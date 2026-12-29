@@ -96,7 +96,33 @@ type Verdict struct {
 	State   string
 	Reason  string
 	Limited bool
+	// Run is the run of the service that the verdict is about: the running one
+	// or the last that ended; the zero value when no run is known.
+	Run Run
 }
+
+// Run names one run of a service: its process id and when it started. Two of
+// RunOf's are compared with ==. A run whose process nobody saw, a start that the
+// operating system refused among them, has no process id and the time of its end.
+type Run struct {
+	PID   int
+	Start time.Time
+}
+
+// RunOf is the run of the process that a service's state names; the zero value
+// for a state without one.
+func RunOf(p ipc.ServiceProc) Run {
+	if p.PID == 0 {
+		return Run{}
+	}
+	return Run{PID: p.PID, Start: runTime(p.Start)}
+}
+
+// EndedAt is the run that ended at a time, of which nothing else is known.
+func EndedAt(at time.Time) Run { return Run{Start: runTime(at)} }
+
+// runTime is a time in the one form in which equal times are ==.
+func runTime(t time.Time) time.Time { return t.UTC().Round(0) }
 
 // ReasonAlreadyServed is the reason of a folder that is starting while Claude
 // Code refuses its service because it still holds the folder as served, as it

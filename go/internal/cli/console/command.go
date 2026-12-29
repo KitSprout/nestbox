@@ -130,7 +130,7 @@ func Positionals(c decl.Command) []Positional {
 			// An argument with an alternative after it ("<id> | --folder <s>")
 			// may be left out when the alternative is given.
 			alt := i+1 < len(toks) && toks[i+1] == "|" || strings.HasSuffix(tok, "|")
-			out = append(out, Positional{Name: name, Optional: depth > 0 || alt, Rest: strings.HasSuffix(bare, "..."), With: inside})
+			out = append(out, Positional{Name: name, Optional: depth > 0 || alt, Rest: strings.HasSuffix(bare, "..."), With: inside && open == 0})
 			inside = depth > 0
 		}
 		if depth -= strings.Count(tok, "]"); depth == 0 {

@@ -54,6 +54,9 @@ func (s Changes) Records() ([]confirm.Record, error) { return s.h.w.changes.Reco
 // Withdraw ends a pending change of the module's that is moot, as superseded with the reason.
 func (s Changes) Withdraw(id, reason string) { s.h.w.changes.Withdraw(id, reason) }
 
+// FellBack records that the start options which an applied change set went.
+func (s Changes) FellBack(id string) { s.h.w.changes.FellBack(id) }
+
 // Prune deletes the ended changes decided before cutoff, for the log sweep.
 func (s Changes) Prune(cutoff time.Time) (int, error) { return s.h.w.changes.Prune(cutoff) }
 

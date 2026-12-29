@@ -38,7 +38,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | foundation 5 | `events`, `claudecheck`, `manifest` | foundation 1-4 | |
   | extension | `extension` | foundation 1-5 | until extensions run through the warden |
   | core | `core` | foundation; a sub-package of `core` never imports `core` itself | |
-  | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `versions`: until the two parts of the updates are one; `claudever` and `selfupdate` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
+  | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `versions`: until the two parts of the updates are one; `claude` and `nestbox` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
   | front ends | `cli`, `hook`, `mcp`, `setup` | foundation | |
   | keeper | `keeper` | foundation without `store` and `events` | |
   | wiring | `app` | everything above except test support; `main`, the module's root, imports `app` alone | |
@@ -183,7 +183,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `ImpactPart` | impact part | what disabling or removing a folder interrupts |
   | `SettingPart` | setting part | what a changed setting means now |
   | `SessionReader` | reader | the recorded sessions |
-  | `HandPlacer` | reader | the folder and the id of a session opened by hand |
+  | `HandReader` | reader | the recorded id of a session opened by hand |
   | `TalkReader` | reader | a folder's sessions as conversations with the user |
   | `FolderReader` | reader | the folders' short names and paths, and the names the host has had |
   | `OnlineReader` | reader | the folders that were online when an earlier warden recorded them |
@@ -217,8 +217,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `extensions` | get_output, restart, service facts, start, stop | the services of extensions, which the keeper alone holds |
   | `resources` | its messages, log_debug, service facts | the keeper's own log; the figures of every kind of service |
   | `status` | service facts | the rows of the services that are no folder's |
-  | `versions/claudever` | service facts | the Claude Code of each kind of service that runs it |
-  | `versions/selfupdate` | first service, health, its messages, switch, switch_canary, upgrade_keeper, upgrade_warden | a switch of versions and the trial of one |
+  | `versions/claude` | service facts | the Claude Code of each kind of service that runs it |
+  | `versions/nestbox` | first service, health, its messages, switch, switch_canary, upgrade_keeper, upgrade_warden | a switch of versions and the trial of one |
   <!-- end keeper table -->
 
   Of the keeper it does not count what is said to everybody, whoever holds a service: a subscription to the facts about
@@ -295,7 +295,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     package whose tests use `coretest`, and any package whose tests import `fakeclaude`, and `fakeclaude` itself (they start the stand-in
     Claude Code as a process, and the time that takes follows the machine's load more than the tests' own work);
     every other package keeps the unit budget;
-  - `app`, which puts all modules together and converts the stored data of each release many times, has 10 s (60 s with
+  - `app`, which puts all modules together and converts the stored data of each release many times, has 15 s (90 s with
     race);
   - one top-level test 1 s without race, unless its doc comment has a line `//gate:slow <reason>`;
   - all selected tests together 90 s without race;

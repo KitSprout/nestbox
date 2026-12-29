@@ -53,7 +53,7 @@ func (installModule) Declare(d *decl.Decl) {
 			"whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox " +
 			"uninstall and a new install. Steps already done are skipped, so it can be run again. " +
 			"Optional afterwards: nestbox autostart on (start at boot on macOS), " +
-			"nestbox settings claude-set autoUpdatesChannel stable --user (Claude Code's stable channel) and " +
+			"nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and " +
 			"nestbox plugin full (nestbox's tools in Claude Code sessions you open yourself)."})
 	d.Command(decl.Command{Name: "autostart on", Brief: "start nestbox at boot",
 		Examples: []decl.Example{
@@ -78,17 +78,18 @@ func (installModule) Declare(d *decl.Decl) {
 			{Line: "nestbox plugin", Doc: "See whether a claude you start yourself has nestbox's tools."},
 		},
 		Synopsis: "nestbox plugin", Kind: decl.CommandQuery, Group: "plugin", NoFields: true,
-		Help: "Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools and hooks) or off, " +
+		Help: "Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools) or off, " +
 			"the default. The value is read from your Claude Code user settings, where nestbox plugin full and off change it. " +
-			"Sessions of nestbox's services always load it."})
+			"Sessions of nestbox's services always load a plugin of their own, with hooks."})
 	d.Command(decl.Command{Name: "plugin full", Brief: "load nestbox's plugin in sessions you open yourself",
 		Examples: []decl.Example{
-			{Line: "nestbox plugin full", Doc: "Give a claude you start yourself nestbox's tools and hooks."},
+			{Line: "nestbox plugin full", Doc: "Give a claude you start yourself nestbox's tools."},
 		},
-		Details: "Outside the folders nestbox lists such a session can read and query only: anything else, sending a message " +
-			"among it, is refused, saying to open it in a listed folder or to list the folder. In a listed folder it acts as that " +
-			"folder's session, and in the entry's folder as the entry, whose changes still wait for your confirmation. " +
-			"Claude Code loads the files of the nestbox version in use, also after an update.",
+		Details: "Such a session has nestbox's tools and nothing else of it: no message comes in by itself, and `nestbox sessions` lists it " +
+			"only when `nestbox claude` opened it. In a listed folder, or below one, it acts as that folder, by the folder it is in at the time, but it changes no " +
+			"settings, the entry's folder included; what it sends comes from the folder, and an answer goes there. Outside the folders " +
+			"nestbox lists it can query only: anything else, sending a message among it, is refused, saying to open it in a listed " +
+			"folder or to list the folder. Claude Code loads the files of the nestbox version in use, also after an update.",
 		Synopsis: "nestbox plugin full", Kind: decl.CommandInstall, Group: "plugin", NoFields: true,
 		Help: "Load nestbox's plugin in the Claude Code sessions you open yourself, from their next start. It lists Claude Code's " +
 			"own commands it runs (claude plugin marketplace add, then claude plugin install), which write your Claude Code user " +

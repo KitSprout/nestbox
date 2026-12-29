@@ -222,9 +222,11 @@ type Flag struct {
 	// inside another after a dot; "" is the option's own name, its dashes read as
 	// underscores.
 	Field string
-	// Gives is, for a switch that stands for a value of a member, that value:
-	// --user gives target the value user.
-	Gives string
+	// Op is, for an option that makes the command one about something else, the
+	// operation it then asks for; ArgFields names the members of that one which its
+	// positional arguments fill, as the command's own ArgFields does.
+	Op        string
+	ArgFields map[string]string
 }
 
 // Column is one column of a list: its heading, the member of a row it shows
@@ -557,6 +559,9 @@ type Limit struct {
 	Text         string   // the rule and what holds instead, in plain English
 	Environments []string // where it holds; none: everywhere
 	AsRoot       bool     // holds only while nestbox runs as root
+	// AtTimes: it holds only at times, for a cause the module sees. The module lists
+	// it in the status by itself then, with what it says (statusdoc.Builder.Limit).
+	AtTimes bool
 }
 
 // The names of Claude Code's hook events that the plugin registers. A module

@@ -260,7 +260,7 @@ func TestAClaudeCodeSettingIsWrittenAndRevertedLeavingAHandEditAlone(t *testing.
 	m := newHost(t, under)
 	m.startSystemService()
 	m.waitStatus()
-	out := m.confirmAtTerminal("settings", "claude-set", "model", `"opus"`, "--user")
+	out := m.confirmAtTerminal("settings", "set", "--claude", "user", "model", `"opus"`)
 	file := filepath.Join(m.home, ".claude", "settings.json")
 	var doc map[string]any
 	read := func() {

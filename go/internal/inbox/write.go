@@ -77,7 +77,10 @@ func (m *Module) SourceOf(call *core.Call) (Source, error) {
 		return Source{}, &api.Error{Code: "message_" + ReasonSource, Exit: api.ExitError,
 			Message: "Only a session of a listed folder or of the entry writes to the inbox."}
 	}
-	s := Source{Type: SourceSession, ID: c.Session, Folder: c.Folder}
+	s := Source{Type: SourceSession, ID: m.fromSession(call), Folder: c.Folder}
+	if c.Hand {
+		s.Address = s.ID
+	}
 	if cv, ok := m.c.Facts().Session(c.Session); ok {
 		s.Address = cv.Address
 	}

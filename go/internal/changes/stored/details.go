@@ -176,3 +176,13 @@ type Applied struct {
 	Change   string            `json:"change"`
 	Previous map[string]string `json:"previous"` // key -> TOML text that last worked ("" unset)
 }
+
+// SettingDetails is what a change of one nestbox setting found.
+type SettingDetails struct {
+	// Own is what the setting's own place held, "" for nothing: what counts can come
+	// from the host or be the default, and an undoing gives the place back as it was.
+	Own string `json:"own"`
+	// Leaves is the host's key whose list counted for the folder, or the entry, until the
+	// change gave it a list of its own.
+	Leaves string `json:"leaves,omitempty"`
+}

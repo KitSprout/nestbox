@@ -140,7 +140,7 @@ func (rd *Reader) Menu(call *core.Call) {
 // names, since the menu saves files only.
 func handPluginRow(userSettings string) MenuSetting {
 	s := MenuSetting{Key: "nestbox plugin", Group: "Other", About: "Whether Claude Code sessions you open yourself load " +
-		"nestbox's plugin: full, its tools and hooks, or off.", Form: string(settings.FormTable), Value: "off",
+		"nestbox's plugin: full, its tools, or off.", Form: string(settings.FormTable), Value: "off",
 		From: levelWords([]string{"user"}), Under: "off", UnderFrom: fromDefault, Nothing: "off", Claude: true,
 		Fixed: "Changed with: nestbox plugin full | off; per project in Claude Code's /plugin."}
 	if h, err := ccsettings.ReadHandPlugin(userSettings); err != nil {

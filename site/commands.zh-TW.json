@@ -648,8 +648,8 @@
     "to": "在這台主機安裝與移除 Nestbox。"
   },
   "install/help": {
-    "en": "Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings claude-set autoUpdatesChannel stable --user (Claude Code's stable channel) and nestbox plugin full (nestbox's tools in Claude Code sessions you open yourself).",
-    "to": "在這台主機設定 Nestbox：放置程式、下載並驗證 Claude Code、檢查登入，並註冊系統服務。過程只會問登入，以及 --entry 指定的資料夾已經有 CLAUDE.md 時，要不要用入口自己的內容覆寫（預設不覆寫）。之後要更換入口的位置，只能先執行 nestbox uninstall 再重新安裝。已完成的步驟會略過，所以可以重複執行。安裝後可以選擇執行：`nestbox autostart on`（在 macOS 上開機啟動）、`nestbox settings claude-set autoUpdatesChannel stable --user`（使用 Claude Code 的穩定通道）與 `nestbox plugin full`（讓你自己開啟的 Claude Code 對話有 Nestbox 的工具）。"
+    "en": "Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and nestbox plugin full (nestbox's tools in Claude Code sessions you open yourself).",
+    "to": "在這台主機設定 Nestbox：放置程式、下載並驗證 Claude Code、檢查登入，並註冊系統服務。過程只會問登入，以及 --entry 指定的資料夾已經有 CLAUDE.md 時，要不要用入口自己的內容覆寫（預設不覆寫）。之後要更換入口的位置，只能先執行 nestbox uninstall 再重新安裝。已完成的步驟會略過，所以可以重複執行。安裝後可以選擇執行：`nestbox autostart on`（在 macOS 上開機啟動）、`nestbox settings set --claude user autoUpdatesChannel stable`（使用 Claude Code 的穩定通道）與 `nestbox plugin full`（讓你自己開啟的 Claude Code 對話有 Nestbox 的工具）。"
   },
   "install/details/1": {
     "en": "The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be changed. If the folder of the `nestbox` command is not on your PATH, install says whether a new terminal (on Linux, a new log-in) finds it, or which line to add to which startup file.",
@@ -696,8 +696,8 @@
     "to": "Nestbox 的外掛程式在你自己開啟的對話中。"
   },
   "plugin/help": {
-    "en": "Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools and hooks) or off, the default. The value is read from your Claude Code user settings, where nestbox plugin full and off change it. Sessions of nestbox's services always load it.",
-    "to": "顯示你自己開啟的 Claude Code 對話是否載入 Nestbox 的外掛程式：full（它的工具與 hook）或 off（預設）。這個值從你的 Claude Code 使用者設定讀取，nestbox plugin full 與 off 會變更它。Nestbox 服務的對話一律載入。"
+    "en": "Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools) or off, the default. The value is read from your Claude Code user settings, where nestbox plugin full and off change it. Sessions of nestbox's services always load a plugin of their own, with hooks.",
+    "to": "顯示你自己開啟的 Claude Code 對話是否載入 Nestbox 的外掛程式：full（它的工具）或 off（預設）。這個值從你的 Claude Code 使用者設定讀取，nestbox plugin full 與 off 會變更它。Nestbox 服務的對話一律載入自己的外掛程式，其中包含 hook。"
   },
   "plugin/examples/1": {
     "en": "See whether a claude you start yourself has nestbox's tools.",
@@ -708,12 +708,12 @@
     "to": "讓你自己開啟的 Claude Code 對話載入 Nestbox 的外掛程式，從下次啟動起生效。它會列出要執行的 Claude Code 指令（claude plugin marketplace add，再 claude plugin install），這些指令會寫入你的 Claude Code 使用者設定，並詢問是或否（預設否）。"
   },
   "plugin full/details/1": {
-    "en": "Outside the folders nestbox lists such a session can read and query only: anything else, sending a message among it, is refused, saying to open it in a listed folder or to list the folder. In a listed folder it acts as that folder's session, and in the entry's folder as the entry, whose changes still wait for your confirmation. Claude Code loads the files of the nestbox version in use, also after an update.",
-    "to": "在 Nestbox 列出的資料夾以外，這種對話只能讀取與查詢：其他任何操作（包括傳送訊息）都會被拒絕，並說明要在列出的資料夾中開啟，或把該資料夾加入清單。在列出的資料夾中，它就是該資料夾的對話；在 entry 的資料夾中，它就是 entry，提出的變更仍要等你確認。Claude Code 載入使用中 Nestbox 版本的檔案，更新後也一樣。"
+    "en": "Such a session has nestbox's tools and nothing else of it: no message comes in by itself, and `nestbox sessions` lists it only when `nestbox claude` opened it. In a listed folder, or below one, it acts as that folder, by the folder it is in at the time, but it changes no settings, the entry's folder included; what it sends comes from the folder, and an answer goes there. Outside the folders nestbox lists it can query only: anything else, sending a message among it, is refused, saying to open it in a listed folder or to list the folder. Claude Code loads the files of the nestbox version in use, also after an update.",
+    "to": "這種對話只有 Nestbox 的工具，沒有其他功能：訊息不會自動帶入，只有用 `nestbox claude` 開啟的對話才會列在 `nestbox sessions`。在列出的資料夾或其下層資料夾中，它以該資料夾的身分操作，依對話當時所在的資料夾判定；但它不能變更設定，在 entry 的資料夾中也一樣。它送出的訊息以該資料夾為寄件者，回覆也送到該資料夾。在 Nestbox 列出的資料夾以外，它只能查詢：其他任何操作（包括傳送訊息）都會被拒絕，並說明要在列出的資料夾中開啟，或把該資料夾加入清單。Claude Code 載入使用中 Nestbox 版本的檔案，更新後也一樣。"
   },
   "plugin full/examples/1": {
-    "en": "Give a claude you start yourself nestbox's tools and hooks.",
-    "to": "讓你自己啟動的 claude 有 Nestbox 的工具與 hook。"
+    "en": "Give a claude you start yourself nestbox's tools.",
+    "to": "讓你自己啟動的 claude 有 Nestbox 的工具。"
   },
   "plugin off/help": {
     "en": "Stop loading nestbox's plugin in the Claude Code sessions you open yourself, from their next start: it runs Claude Code's own claude plugin marketplace remove after asking yes or no (default no). nestbox uninstall asks the same, and with --purge turns it off without asking.",
@@ -976,28 +976,52 @@
     "to": "列出所有生效的設定與規則，以及所在的檔案。"
   },
   "settings set/help": {
-    "en": "Change settings in a menu or, with a key, one nestbox setting or start option; a start option applies at the service's next restart, when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
-    "to": "在選單中更改設定；加上設定的名稱則更改那一項 Nestbox 設定或啟動選項。啟動選項在服務下次重啟時生效，也就是資料夾閒置時，加上 --now 則立刻生效。Claude Code 的更新模式是 update.claude 這項設定。"
+    "en": "Change settings in a menu or, with a key, one setting: nestbox's own or, with --claude, one of Claude Code's in the file it names. A start option applies when the services it changes restart, each when its folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
+    "to": "在選單中更改設定；加上設定的名稱則只更改那一項：Nestbox 自己的設定，或加上 --claude 時，更改 Claude Code 在指定檔案裡的設定。啟動選項在受影響的服務重啟時生效，各服務在資料夾閒置時重啟，加上 --now 則立刻重啟。Claude Code 的更新模式是 update.claude 這項設定。"
   },
   "settings set/details/1": {
-    "en": "Without a key it opens a menu of the settings: each with its value, where that comes from and what it is for. Typing searches them. Nothing is changed until you save: the menu then lists what changes and when it takes effect, and all of it is one change, confirmed once and reverted together. The menu needs a terminal of your own.",
-    "to": "不加設定名稱會開啟設定選單，列出每項設定的值、值的來源和用途，直接打字就能搜尋。儲存之前不會更改任何設定；儲存時選單會列出要更改的項目和生效時間，全部算一筆變更，確認一次，也一起還原。選單需要在你自己的終端機中使用。"
+    "en": "Without a key it opens a menu of the settings: each with its value, where that comes from and what it is for. Typing searches them. Nothing is changed until you save, and all of it is one change, reverted together. Where one of the settings asks for confirmation, and when you leave with Esc, the menu first lists what changes and when it takes effect. The menu needs a terminal of your own.",
+    "to": "不加設定名稱會開啟設定選單，列出每項設定的值、值的來源和用途，直接打字就能搜尋。儲存之前不會更改任何設定；全部算一筆變更，也一起還原。其中有需要確認的設定，或按 Esc 離開時，選單會先列出要更改的項目和生效時間。選單需要在你自己的終端機中使用。"
   },
   "settings set/details/2": {
-    "en": "`nestbox settings keys` lists the keys, which of them ask for confirmation and when each takes effect. Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.",
-    "to": "`nestbox settings keys` 列出所有設定、哪些需要確認，以及各自何時生效。文字直接寫（`30m`、`auto`），清單用方括號，項目加引號。"
+    "en": "With a key, give one operation: a value, `--remove`, or for a list `--add` or `--drop`, each of them several times if you like; an item that is there already, or is not there, is left out and named. A folder that follows the host's list gets one of its own when you add an item to it or drop one.",
+    "to": "加上設定名稱時，請指定一個動作：一個值、`--remove`，清單則可用 `--add` 或 `--drop`，兩者都可以給多次；已經在清單裡的項目，或清單裡沒有的項目，會略過並說明。沿用主機清單的資料夾，加入或移除一個項目後，就有自己的清單。"
   },
   "settings set/details/3": {
+    "en": "`nestbox settings keys` lists nestbox's keys, which of them ask for confirmation and when each takes effect. Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.",
+    "to": "`nestbox settings keys` 列出 Nestbox 的所有設定、哪些需要確認，以及各自何時生效。文字直接寫（`30m`、`auto`），清單用方括號，項目加引號。"
+  },
+  "settings set/details/4": {
+    "en": "With `--claude` it is a setting of Claude Code's, and the option names the file: `user` (your user settings), `entry` (the entry folder's `.claude/settings.json`), or, with `--folder`, `local` or `shared` (that folder's `.claude/settings.local.json` or `.claude/settings.json`). Values and items are JSON; other text is a string. It shows the file and what changes in it, and asks before it writes. In the key path, a name with a dot in it is in double quotes; a key that is there already is found without them too. The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered by `blacklist.settings` is never written.",
+    "to": "加上 `--claude` 時更改的是 Claude Code 的設定，選項的值指定檔案：`user`（你的使用者設定）、`entry`（入口資料夾的 `.claude/settings.json`），或搭配 `--folder` 的 `local`、`shared`（該資料夾的 `.claude/settings.local.json` 或 `.claude/settings.json`）。值與項目使用 JSON；其他文字視為字串。它會顯示檔案與會變動的內容，詢問後才寫入。設定的路徑裡，名稱本身含有點的要加上雙引號；檔案裡已經有的設定，不加也找得到。你自己啟動的對話，只要 Claude Code 會讀取那個檔案，也會套用這項設定。`blacklist.settings` 列出的設定一律不寫入。"
+  },
+  "settings set/details/5": {
     "en": "If a service fails to start three times with a new start option, or is not online within three minutes, the previous option is put back and the event `settings_rolled_back` says why.",
     "to": "服務使用新的啟動選項後，如果連續三次啟動失敗，或三分鐘內沒有上線，就會放回原本的選項，並由事件 `settings_rolled_back` 說明原因。"
+  },
+  "settings set/options/--claude <target>": {
+    "en": "a setting of Claude Code's, in the user settings (user), the entry folder's file (entry) or, with --folder, the folder's local or shared file (local, shared)",
+    "to": "Claude Code 的設定，位於使用者設定（user）、入口資料夾的檔案（entry），或搭配 --folder 時該資料夾的本機或共用檔案（local、shared）"
   },
   "settings set/options/--folder <name>": {
     "en": "the folder whose setting it is (entry for the entry)",
     "to": "要更改哪個資料夾的設定（入口用 entry）"
   },
+  "settings set/options/--remove": {
+    "en": "take the value out, so that the default or another level's value counts",
+    "to": "取出這個值，改為採用預設值或其他層級的值"
+  },
+  "settings set/options/--add <item>": {
+    "en": "add an item to a list; can be given several times",
+    "to": "在清單中加入一個項目；可以給多次"
+  },
+  "settings set/options/--drop <item>": {
+    "en": "take an item out of a list; can be given several times",
+    "to": "從清單中移除一個項目；可以給多次"
+  },
   "settings set/options/--now": {
-    "en": "with a key: restart at once, not when the folder is idle",
-    "to": "更改單項設定時立刻重啟，不等資料夾閒置"
+    "en": "with a start option: restart at once, not when the folder is idle",
+    "to": "更改啟動選項時立刻重啟，不等資料夾閒置"
   },
   "settings set/examples/1": {
     "en": "See and change every setting in a menu.",
@@ -1027,67 +1051,19 @@
     "en": "Put a setting back to its default.",
     "to": "把設定改回預設值。"
   },
-  "settings claude-set/help": {
-    "en": "Write one Claude Code setting: into the user settings, the entry folder's file, or a folder's local file (its shared file with --shared). Values and items are JSON; other text is a string.",
-    "to": "寫入一項 Claude Code 設定：寫入使用者設定、入口資料夾的檔案，或某個資料夾的本機檔案（加上 --shared 則是共用檔案）。值與項目使用 JSON；其他文字視為字串。"
-  },
-  "settings claude-set/details/1": {
-    "en": "It shows the file and what changes in it, and asks before it writes. Name one place (`--user`, `--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`). `--add` and `--drop` can be given several times; an item that is there already, or is not there, is left out and named.",
-    "to": "它會顯示檔案與會變動的內容，詢問後才寫入。請指定一個位置（`--user`、`--entry` 或 `--folder`）和一個動作（一個值、`--remove`、`--add` 或 `--drop`）。`--add` 與 `--drop` 可以給多次；已經在清單裡的項目，或清單裡沒有的項目，會略過並說明。"
-  },
-  "settings claude-set/details/2": {
-    "en": "In the key path, a name with a dot in it is in double quotes. A key that is there already is found without them too.",
-    "to": "設定的路徑裡，名稱本身含有點的要加上雙引號。檔案裡已經有的設定，不加也找得到。"
-  },
-  "settings claude-set/details/3": {
-    "en": "The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered by `blacklist.settings` is never written.",
-    "to": "你自己啟動的對話，只要 Claude Code 會讀取那個檔案，也會套用這項設定。`blacklist.settings` 列出的設定一律不寫入。"
-  },
-  "settings claude-set/options/--user": {
-    "en": "the user settings",
-    "to": "使用者設定"
-  },
-  "settings claude-set/options/--entry": {
-    "en": "the entry folder's file",
-    "to": "入口資料夾的檔案"
-  },
-  "settings claude-set/options/--folder <name>": {
-    "en": "a listed folder's local file",
-    "to": "清單上某個資料夾的本機檔案"
-  },
-  "settings claude-set/options/--shared": {
-    "en": "the folder's shared file instead",
-    "to": "改用資料夾的共用檔案"
-  },
-  "settings claude-set/options/--remove": {
-    "en": "remove the key",
-    "to": "移除這項設定"
-  },
-  "settings claude-set/options/--add <item>": {
-    "en": "add an item to a list; can be given several times",
-    "to": "在清單中加入一個項目；可以給多次"
-  },
-  "settings claude-set/options/--drop <item>": {
-    "en": "remove an item from a list; can be given several times",
-    "to": "從清單中移除一個項目；可以給多次"
-  },
-  "settings claude-set/examples/1": {
+  "settings set/examples/8": {
     "en": "Set the model in your user settings.",
     "to": "在你的使用者設定裡指定模型。"
   },
-  "settings claude-set/examples/2": {
-    "en": "Allow one command in one folder.",
-    "to": "在一個資料夾裡允許一個指令。"
+  "settings set/examples/9": {
+    "en": "Allow several commands in one folder, as one change.",
+    "to": "以一項變更在一個資料夾裡允許多個指令。"
   },
-  "settings claude-set/examples/3": {
-    "en": "Allow several commands as one change.",
-    "to": "以一項變更允許多個指令。"
-  },
-  "settings claude-set/examples/4": {
+  "settings set/examples/10": {
     "en": "Turn a plugin off in one folder.",
     "to": "在一個資料夾裡關閉一個外掛。"
   },
-  "settings claude-set/examples/5": {
+  "settings set/examples/11": {
     "en": "Remove a key from a folder's file, so that the value from another level (shared or user settings) applies.",
     "to": "從資料夾的檔案移除一項設定，改為採用其他層級的值（共用設定或使用者設定）。"
   },

@@ -424,9 +424,15 @@ type whoamiOut struct {
 // the figure is kept in the record.
 func (m *Module) whoami(call *core.Call) {
 	folder, id := call.Caller.Folder, call.Caller.Session
-	switch call.Caller.Class {
-	case decl.ToolProcess, decl.Hook:
-	default: // a command that a session runs asks as that session
+	switch {
+	case call.Caller.Hand:
+		rec := m.handRecord(id)
+		if rec == nil {
+			call.Reply(m.identity(folder, "", nil, whoamiOut{}))
+			return
+		}
+		id = rec.id
+	case call.Caller.Class != decl.ToolProcess && call.Caller.Class != decl.Hook: // a command that a session runs asks as that session
 		folder, id = call.Caller.RunFolder, call.Caller.RunSession
 	}
 	if id == "" {
@@ -485,7 +491,7 @@ func readWhoami(_ context.Context, in whoamiIn) (whoamiOut, error) {
 func (m *Module) identity(folder, id string, cv *session, out whoamiOut) Identity {
 	now := m.c.Now()
 	local := now.In(time.Local)
-	ident := Identity{Schema: IdentitySchema, Host: m.c.Host(), ID: id, Folder: folder,
+	ident := Identity{Schema: IdentitySchema, Host: m.c.Host(), ID: orNil(id), Folder: orNil(folder),
 		Now: local.Format(time.RFC3339), TimeZone: clock.ZoneName(local), NotRead: []string{}}
 	if cv == nil {
 		return ident
@@ -503,7 +509,9 @@ func (m *Module) identity(folder, id string, cv *session, out whoamiOut) Identit
 			m.save(cv)
 		}
 	}
-	ident.Folder = cv.folder
+	if cv.kind != kindHand { // which can go to another folder than it was opened in
+		ident.Folder = orNil(cv.folder)
+	}
 	ident.Address, ident.Title, ident.TranscriptPath = orNil(cv.address), orNil(cv.title), orNil(out.path)
 	ident.StartedAt = timeOrNil(cv.created)
 	if r := cv.tr.Context; r != nil {

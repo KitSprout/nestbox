@@ -36,6 +36,9 @@ func (a edits) content() stored.Many {
 	var out stored.Many
 	for _, k := range a.Keys {
 		p := stored.Part{Key: k.Key, Folder: k.Folder, Value: text(k.Value)}
+		if k.Value == "" { // as the menu asks for it
+			p.Value, p.Remove = nil, true
+		}
 		if k.Old != nil {
 			p.Old = text(*k.Old)
 		}

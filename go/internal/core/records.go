@@ -114,13 +114,12 @@ func CapabilityReader(fn func(version, name string) (claudecheck.Finding, bool))
 	return Part{func(h *handle) { h.w.capabilityReader = fn }}
 }
 
-// HandPlacer contributes where a session the user opened by hand is: the
-// listed folder it was opened in and its id in the sessions' records, given
-// the session a tool process names ("pid:<n>" or the id on Claude Code's
-// command line); folder "" when it is in none of them. service says that the
-// session is one of a service's, which no longer runs under it.
-func HandPlacer(fn func(session string) (folder, id string, service bool)) Part {
-	return Part{func(h *handle) { h.w.handPlacer = fn }}
+// HandReader contributes what is recorded of a session the user opened by hand,
+// given the session its tool process names ("pid:<n>" or the id on Claude Code's
+// command line): the id it is recorded under, the given one when it is not, and
+// whether it is one of a service's, which no longer runs under it.
+func HandReader(fn func(session string) (id string, service bool)) Part {
+	return Part{func(h *handle) { h.w.handReader = fn }}
 }
 
 // AccountReader contributes the reader of every account the login was read

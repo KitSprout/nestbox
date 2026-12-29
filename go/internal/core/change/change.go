@@ -344,7 +344,7 @@ type (
 		Kind   string `json:"kind" doc:"what sort of change it is, such as setting or folder_add"`
 		Target string `json:"target" doc:"what it changes: a setting, a folder or a file"`
 		State  string `json:"state" doc:"pending, applying, applied, failed, rejected, expired or superseded"`
-		Reason string `json:"reason,omitempty" doc:"why it failed or ended, or is not applied yet"`
+		Reason string `json:"reason,omitempty" doc:"why it failed or ended, or is not applied yet; fell_back once the start options it set were put back, since a service did not come online with them"`
 		// What is the change in one line, so a list says what each change does.
 		What string `json:"what" doc:"the change in one line"`
 		// Folder is the folder the change is for, "" for the host or for several.
@@ -1115,6 +1115,18 @@ func (s *Service) Withdraw(id, reason string) {
 	s.h.Log().Info("core.change", "a change was withdrawn by its module", "id", r.ID, "reason", reason)
 }
 
+// ReasonFellBack is the reason of an applied change whose start options were put
+// back, since a service did not come online with them.
+const ReasonFellBack = "fell_back"
+
+// FellBack records that the start options which an applied change set went.
+func (s *Service) FellBack(id string) {
+	if r, err := s.get(id); err == nil && r.State == confirm.Applied {
+		r.Reason = ReasonFellBack
+		s.save(r)
+	}
+}
+
 // Display shows a pending change to a terminal that asks the yes/no
 // question about it.
 func (s *Service) Display(id string) (Proposed, error) {
@@ -1140,6 +1152,8 @@ func (s *Service) outcome(r confirm.Record) string {
 		return r.ID + " " + s.waitText(o) + "."
 	}
 	switch {
+	case r.State == confirm.Applied && r.Reason == ReasonFellBack:
+		return r.ID + " was applied, but a service did not come online with its start options, so those of before are back."
 	case ok && k.Outcome != nil && r.State == confirm.Applied:
 		return k.Outcome(r)
 	case ok && k.Waiting != nil && r.State == confirm.Applying:

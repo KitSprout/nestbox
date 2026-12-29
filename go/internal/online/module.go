@@ -105,6 +105,8 @@ type Module struct {
 // folderState is what the module keeps about one folder.
 type folderState struct {
 	pid     int       // the running service's pid; 0 when none runs
+	run     facts.Run // the run a verdict is about: the running one or the last that ended
+	before  facts.Run // the last run with a process before that one
 	ran     bool      // a run ended by itself since the service was last stopped or held
 	started time.Time // when it started
 	verdict facts.Verdict
@@ -123,6 +125,7 @@ type folderState struct {
 
 	needs        string // the module's hold reason, while it holds the folder
 	needsDetail  string
+	needsRun     facts.Run    // the run that showed the cause; the zero value when none is known
 	trialAt      time.Time    // when a held folder gets its trial start
 	trial        bool         // a trial run is under way
 	notified     int          // the pid whose trust refusal was sent on
@@ -134,16 +137,18 @@ type folderState struct {
 	// folder_down event quotes and points to.
 	lastOutput   string
 	outputLogged bool
-	lastEnd      string        // how the last run that ended ended ("exit 1")
-	reported     bool          // this warden has had a report of the folder's service
-	recorded     bool          // a verdict was recorded since the start
-	restored     facts.Verdict // the verdict an earlier warden recorded, until this warden judges
-	restoredPID  int           // the run that verdict was judged for
-	loginAsked   int           // the pid whose login error was sent on to the login's module
-	logTold      int           // the pid whose empty debug log was reported
-	logRead      int           // the pid whose readable debug log was reported
-	staleRun     int           // the run whose stale heartbeats stretch is followed
-	staleSince   time.Time     // when that stretch began; zero when the heartbeats are fresh
+	lastEnd      string               // how the last run that ended ended ("exit 1")
+	reported     bool                 // this warden has had a report of the folder's service
+	recorded     bool                 // a verdict was recorded since the start
+	restored     facts.Verdict        // the verdict an earlier warden recorded, until this warden judges
+	restoredPID  int                  // the run that verdict was judged for
+	sessions     map[string]time.Time // the logs of the sessions whose processes run, with when each was first seen
+	takenUp      int                  // the run that was there before this warden and whose start is not known
+	loginAsked   int                  // the pid whose login error was sent on to the login's module
+	logTold      int                  // the pid whose empty debug log was reported
+	logRead      int                  // the pid whose readable debug log was reported
+	staleRun     int                  // the run whose stale heartbeats stretch is followed
+	staleSince   time.Time            // when that stretch began; zero when the heartbeats are fresh
 	// lacks is since when the run lackRun shows nothing of a capability that it
 	// should show by now (see).
 	lackRun int
@@ -240,6 +245,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnService(facts.FactService, decl.JudgedOnline, core.Observe, m.onService))
 	c.On(core.OnService(facts.FactWaitsFor, decl.JudgedOnline, core.Observe, func(ch facts.Change) { m.judgeWaiting(ch.Service.Name) }))
 	c.On(core.OnFact(facts.FactEnabled, core.Judge, m.onEnabled))
+	c.On(core.OnNotify(core.NotifySessionProcesses, core.Observe, m.sessionsRun))
 	c.On(core.OnFact(facts.FactSwitch, core.Observe, func(facts.Change) {
 		for folder, s := range m.f {
 			if s.unsaved {
@@ -317,6 +323,7 @@ func (m *Module) onService(ch facts.Change) {
 	}
 	first := !s.reported
 	s.reported = true
+	s.noteRun(p, m.c.Now())
 	switch {
 	case first && p.State == ipc.StateRunning && s.pid == 0 && s.restored.State != "" &&
 		(p.PID == s.restoredPID || s.restoredPID == 0):
@@ -328,12 +335,12 @@ func (m *Module) onService(ch facts.Change) {
 		// an earlier build names no run and is taken up as before.
 		s.pid, s.started = p.PID, p.Start
 		if s.started.IsZero() {
-			s.started = m.c.Now()
+			s.started, s.takenUp = m.c.Now(), p.PID
 		}
 		s.verdict = s.restored
 		s.cutFrom = s.restoredCut
 		m.takeUpAccount(folder)
-		m.c.Publish(facts.SetOnline(ch.Service, s.restored))
+		m.publish(folder, s.restored)
 		m.c.At(m.c.Now().Add(firstLooks[0]), core.Judge, "online.first_look", func() {
 			if cur, ok := m.c.Servers().State(folder); ok && cur.State == ipc.StateRunning && cur.PID == p.PID {
 				m.readOutput(folder, 0, time.Time{}, cur)
@@ -417,4 +424,47 @@ func (m *Module) onService(ch facts.Change) {
 		}
 		m.judgeStopped(folder, p)
 	}
+}
+
+// noteRun keeps which run the folder's verdicts are about: the one with a process,
+// else the last that ended. A start that was refused is a run of its own, and so is
+// one that ended by itself before this warden saw its process; the end of a run
+// that the keeper was asked to end says nothing of another.
+func (s *folderState) noteRun(p ipc.ServiceProc, now time.Time) {
+	r := facts.RunOf(p)
+	if r == (facts.Run{}) {
+		refused := p.State == ipc.StateExited && p.EndReason() == ipc.ReasonStartRefused
+		if !refused && (s.run != (facts.Run{}) || p.Asked || p.EndReason() == "") {
+			return
+		}
+		if r = facts.EndedAt(p.Since); p.Since.IsZero() {
+			r = facts.EndedAt(now)
+		}
+	}
+	if r != s.run && s.run.PID != 0 {
+		s.before = s.run
+	}
+	s.run = r
+}
+
+// runOf is the run of a process of the folder's service; the zero value for one of
+// long ago.
+func (s *folderState) runOf(pid int) facts.Run {
+	for _, r := range []facts.Run{s.run, s.before} {
+		if pid != 0 && r.PID == pid {
+			return r
+		}
+	}
+	return facts.Run{}
+}
+
+// publish writes the folder's verdict with the run it is about: for a cause only a
+// person can fix the run that showed it, whichever runs by now.
+func (m *Module) publish(folder string, v facts.Verdict) {
+	s := m.state(folder)
+	v.Run = s.run
+	if s.needs != "" && !s.trial {
+		v.Run = s.needsRun
+	}
+	m.c.Publish(facts.SetOnline(ipc.Folder(folder), v))
 }

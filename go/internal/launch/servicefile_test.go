@@ -41,7 +41,7 @@ func TestTheServiceFileHoldsOnlyWhatNestboxNeeds(t *testing.T) {
 	if m["disableAllHooks"] != false {
 		t.Error("hooks are on")
 	}
-	if p := m["enabledPlugins"].(map[string]any); p["nestbox@inline"] != true || len(p) != 1 {
+	if p := m["enabledPlugins"].(map[string]any); p["nestbox@inline"] != true || p["nestbox@nestbox-local"] != false || len(p) != 2 {
 		t.Errorf("plugins %v", p)
 	}
 	perms := m["permissions"].(map[string]any)

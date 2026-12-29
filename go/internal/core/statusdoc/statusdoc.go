@@ -32,7 +32,12 @@ type Doc struct {
 	Host     Fields
 	Folders  map[string]Fields
 	Services map[ipc.Service]Fields
+	Limits   []Limit
 }
+
+// Limit is a declared limit that holds now, for a cause a module sees, with what
+// it says of that.
+type Limit struct{ Name, Text string }
 
 // FolderNames lists the folders the contributors named, sorted.
 func (d *Doc) FolderNames() []string {
@@ -103,6 +108,11 @@ func (b *Builder) ServiceAt(of ipc.Service, field string, v any, source string, 
 		return
 	}
 	f[field] = Value{Value: v, Source: source, At: at}
+}
+
+// Limit lists a limit declared as one that holds at times.
+func (b *Builder) Limit(name, text string) {
+	b.doc.Limits = append(b.doc.Limits, Limit{Name: name, Text: text})
 }
 
 // UnknownHost gives a host field that could not be read.

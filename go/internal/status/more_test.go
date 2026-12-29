@@ -163,7 +163,32 @@ type limited struct{ feature }
 
 func (l *limited) Declare(d *decl.Decl) {
 	d.Limit(decl.Limit{Name: "one_place", Text: "One service for each folder."},
-		decl.Limit{Name: "unraid_boot", Text: "Unraid starts nestbox at array start.", Environments: []string{"unraid"}})
+		decl.Limit{Name: "unraid_boot", Text: "Unraid starts nestbox at array start.", Environments: []string{"unraid"}},
+		decl.Limit{Name: "a_quiet_line", Text: "A line may no longer come.", AtTimes: true})
+}
+
+// A limit that holds at times is listed only while its module says so, with what the
+// module says, once for each time it says it.
+func TestALimitThatHoldsAtTimesIsListedWhileItsModuleSaysSo(t *testing.T) {
+	var held []string
+	m := &limited{feature{name: "limited", parts: []statusdoc.Contributor{func(b *statusdoc.Builder) {
+		for _, text := range held {
+			b.Limit("a_quiet_line", text)
+		}
+	}}}}
+	h := coretest.New(t, coretest.Options{Env: layout.Linux, Folders: []string{"web"}}, status.New(), m)
+	for _, c := range [][]string{{}, {"The second line.", "The first line."}, {}} {
+		held = c
+		got := []string{}
+		for _, l := range getStatus(t, h).Host["limits"].([]any) {
+			if l := l.(map[string]any); l["name"] == "a_quiet_line" {
+				got = append(got, l["text"].(string))
+			}
+		}
+		if !slices.Equal(got, c) {
+			t.Errorf("listed %q, want %q", got, c)
+		}
+	}
 }
 
 func TestTheStatusListsTheLimitsOfThisEnvironmentAlone(t *testing.T) {

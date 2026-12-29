@@ -37,8 +37,8 @@ var defaultKeeperAsks = []keeperAsk{
 	{"extensions", []string{"get_output", "restart", "service facts", "start", "stop"}, "the services of extensions, which the keeper alone holds"},
 	{"resources", []string{"its messages", "log_debug", "service facts"}, "the keeper's own log; the figures of every kind of service"},
 	{"status", []string{"service facts"}, "the rows of the services that are no folder's"},
-	{"versions/claudever", []string{"service facts"}, "the Claude Code of each kind of service that runs it"},
-	{"versions/selfupdate", []string{"first service", "health", "its messages", "switch", "switch_canary", "upgrade_keeper", "upgrade_warden"}, "a switch of versions and the trial of one"},
+	{"versions/claude", []string{"service facts"}, "the Claude Code of each kind of service that runs it"},
+	{"versions/nestbox", []string{"first service", "health", "its messages", "switch", "switch_canary", "upgrade_keeper", "upgrade_warden"}, "a switch of versions and the trial of one"},
 }
 
 // toKeeper are the types of the messages that ask the keeper for something, by their

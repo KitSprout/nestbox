@@ -152,9 +152,10 @@ var (
 	keyBlacklistFlags = settings.Strings("blacklist.flags", []string{}, decl.Host,
 		settings.Confirm(decl.Confirmed),
 		settings.Doc("Start options nestbox never passes to a service."),
-		settings.Details("An option named here is refused in `folder.service.extra_flags` and `entry.service.extra_flags`, and left "+
-			"out at each service's next start; no restart is arranged. The change is refused while one of those "+
-			"two keys uses the option."),
+		settings.Details("An option named here is refused in `folder.service.extra_flags` and `entry.service.extra_flags`. One "+
+			"that a hand edit put there all the same is left out of the service's start, and a change of this list "+
+			"that has the service start otherwise restarts it when it is idle. The change is refused while one of "+
+			"those two keys uses the option."),
 		settings.Example(`'["--verbose"]'`, "Never pass this option to a service."))
 )
 

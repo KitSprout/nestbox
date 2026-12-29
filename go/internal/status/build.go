@@ -70,7 +70,7 @@ func Build(c core.Core) Doc {
 		m.set(name, v.Value, v.Source, v.At)
 	}
 	serviceRows(c, m, given.Services, now)
-	hostDefaults(c, m, doc.Folders, now)
+	hostDefaults(c, m, doc.Folders, given.Limits, now)
 	doc.Host = m.fields
 
 	doc.Events, doc.EventsUnread = openEvents(c)
@@ -159,7 +159,7 @@ func folderDefaults(c core.Core, s *section, folder string, now time.Time) {
 // hostDefaults fills the host's fields: the schema, the name, the
 // version, the keeper, the limits, the time and the summary: the host's own
 // state, which is the entry's. A folder that needs something says so itself.
-func hostDefaults(c core.Core, s *section, folders []map[string]any, now time.Time) {
+func hostDefaults(c core.Core, s *section, folders []map[string]any, held []statusdoc.Limit, now time.Time) {
 	s.put("schema", SchemaVersion, sourceStatus, now)
 	s.put("name", c.Host(), sourceProgram, now)
 	s.put("nestbox_version", c.Version(), sourceProgram, now)
@@ -180,7 +180,7 @@ func hostDefaults(c core.Core, s *section, folders []map[string]any, now time.Ti
 	}
 	s.put("keeper", keeper, sourceKeeper, now)
 
-	s.put("limits", limits(c), sourceDeclared, now)
+	s.put("limits", limits(c, held), sourceDeclared, now)
 }
 
 // limit is one stated limit that holds on this host.
@@ -189,13 +189,17 @@ type limit struct {
 	Text string `json:"text" doc:"the rule and what holds instead"`
 }
 
-// limits lists the declared limits that hold in this environment.
-func limits(c core.Core) []limit {
+// limits lists the declared limits that hold in this environment, and those that
+// the modules say hold now.
+func limits(c core.Core, held []statusdoc.Limit) []limit {
 	out := []limit{}
+	for _, l := range held {
+		out = append(out, limit(l))
+	}
 	for _, l := range c.Limits() {
 		out = append(out, limit{Name: l.Name, Text: l.Text})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 

@@ -39,12 +39,12 @@ func TestImportRules(t *testing.T) {
 		{in("folders"), in("core"), false, true},
 		{in("folders"), in("core/confirm"), false, true},
 		{in("folders"), in("online"), false, false},
-		{in("versions/claudever"), in("versions/claudever/rollout"), false, true},
-		{in("versions/claudever/repair"), in("versions/claudever/rollout"), false, true},
-		{in("versions/claudever/repair"), in("online"), false, false},
+		{in("versions/claude"), in("versions/claude/rollout"), false, true},
+		{in("versions/claude/repair"), in("versions/claude/rollout"), false, true},
+		{in("versions/claude/repair"), in("online"), false, false},
 		// the two parts of the updates never import each other
-		{in("versions/claudever"), in("versions/selfupdate"), false, false},
-		{in("versions/selfupdate/x"), in("versions/claudever/repair"), false, false},
+		{in("versions/claude"), in("versions/nestbox"), false, false},
+		{in("versions/nestbox/x"), in("versions/claude/repair"), false, false},
 		{in("folders"), in("cli"), false, false},
 		// front ends: the foundation only
 		{in("cli"), in("store"), false, true},

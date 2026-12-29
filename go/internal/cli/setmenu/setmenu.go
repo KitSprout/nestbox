@@ -73,8 +73,12 @@ func inJSON(text string) json.RawMessage {
 	return b
 }
 
-// Plan is a change of the edits, proposed and not yet confirmed.
+// Plan is a change of the edits, proposed and not yet confirmed, or applied already
+// where none of them asks for a confirmation.
 type Plan struct {
+	Applied bool `json:"-"`
+	Asks    bool `json:"asks"` // of one looked at: it needs the user's yes
+
 	ID    string   `json:"id"`
 	Rows  []Row    `json:"rows"`
 	Notes []string `json:"notes"`
@@ -92,6 +96,8 @@ type Host interface {
 	// Parse reads a value typed for one of nestbox's own keys as its file
 	// writes it.
 	Parse(key, typed string) (string, error)
+	// Look says what a change of the edits would do, and proposes nothing.
+	Look(Edits) (Plan, error)
 	// Propose proposes a change of the edits; the error says why it is
 	// refused.
 	Propose(Edits) (Plan, error)
@@ -247,12 +253,13 @@ func about(text string) textfmt.MenuLine {
 }
 
 // leave ends a page that saves: with changes it shows them. done: the menu is
-// over, with the change to carry out, if any; else note is why it goes on.
-func (p *page) leave() (plan *Plan, done bool, note string) {
+// over, with the change to carry out, if any; else note is why it goes on. out says
+// that the user pressed Esc: they want to get out, so nothing is saved by that alone.
+func (p *page) leave(out bool) (plan *Plan, done bool, note string) {
 	if len(p.changed()) == 0 {
 		return nil, true, ""
 	}
-	return p.save()
+	return p.save(out)
 }
 
 // main runs the list of every setting.
@@ -327,7 +334,7 @@ func (p *page) main() *Plan {
 			return nil
 		}
 		if leave {
-			plan, done, why := p.leave()
+			plan, done, why := p.leave(key == menu.Esc)
 			if done {
 				return plan
 			}
@@ -441,7 +448,7 @@ func (p *page) folder(f string, alone bool) *Plan {
 			return nil
 		}
 		if leave {
-			plan, done, why := p.leave()
+			plan, done, why := p.leave(key == menu.Esc)
 			if done {
 				return plan
 			}
@@ -602,8 +609,10 @@ func (p *page) only(it *item, why, command string) {
 }
 
 // save proposes what was changed and shows what it does; done when the user
-// saves it or discards it all, else the menu goes on, with why it was refused.
-func (p *page) save() (plan *Plan, done bool, note string) {
+// saves it or discards it all, or when it needed no yes and is applied already; else the
+// menu goes on, with why it was refused. With out the list is shown whatever the settings,
+// and one that needs no yes is proposed only by the list's own Save.
+func (p *page) save(out bool) (plan *Plan, done bool, note string) {
 	var e Edits
 	items, wide := p.changed(), 0
 	for _, it := range items {
@@ -626,9 +635,24 @@ func (p *page) save() (plan *Plan, done bool, note string) {
 		}
 		e.Changes = append(e.Changes, c)
 	}
-	made, err := p.host.Propose(e)
+	var made Plan
+	var err error
+	if out {
+		made, err = p.host.Look(e)
+	}
+	if err == nil && (!out || made.Asks) {
+		made, err = p.host.Propose(e)
+	}
 	if err != nil {
 		return nil, false, err.Error()
+	}
+	drop := func() {
+		if made.ID != "" {
+			p.host.Drop(made.ID)
+		}
+	}
+	if made.Applied {
+		return &made, true, ""
 	}
 	when := func(it *item) string {
 		for _, r := range made.Rows {
@@ -665,16 +689,21 @@ func (p *page) save() (plan *Plan, done bool, note string) {
 		case menu.Enter, menu.Space:
 			switch at {
 			case 0:
+				if made.ID == "" {
+					if made, err = p.host.Propose(e); err != nil {
+						return nil, false, err.Error()
+					}
+				}
 				return &made, true, ""
 			case 1:
-				p.host.Drop(made.ID)
+				drop()
 				return nil, false, ""
 			case 2:
-				p.host.Drop(made.ID)
+				drop()
 				return nil, true, ""
 			}
 		case menu.Esc:
-			p.host.Drop(made.ID)
+			drop()
 			return nil, p.Stopped(), ""
 		}
 		cur, _ = menu.Move(key, cur, len(items)+3)

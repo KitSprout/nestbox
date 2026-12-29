@@ -277,7 +277,7 @@ func (st *state) askHandPlugin(ctx context.Context) ([][]string, error) {
 	if off == nil {
 		return nil, nil
 	}
-	yes, err := st.confirm(ctx, fmt.Sprintf("Sessions you open yourself load nestbox's plugin; its tools and hooks then fail in every such session. "+
+	yes, err := st.confirm(ctx, fmt.Sprintf("Sessions you open yourself load nestbox's plugin; its tools then fail in every such session. "+
 		"Turn that off too (claude plugin marketplace remove %s)? [y/N] ", ccsettings.HandMarket))
 	if err != nil || !yes {
 		return nil, err

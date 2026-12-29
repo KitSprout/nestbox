@@ -28,6 +28,32 @@ type SaveReply struct {
 	Notes []string     `json:"notes,omitempty" doc:"what else there is to know"`
 }
 
+// LookReply is what a change of several settings would do.
+type LookReply struct {
+	Rows  []stored.Row `json:"rows" doc:"the settings it changes"`
+	Notes []string     `json:"notes,omitempty" doc:"what else there is to know"`
+	Asks  bool         `json:"asks" doc:"it needs the user's yes"`
+}
+
+// look serves what a change of several settings would do.
+func (m *Module) look(call *core.Call) {
+	var a stored.Many
+	if err := call.Args(&a); err != nil {
+		call.FailErr(err)
+		return
+	}
+	p, err := m.many(a)
+	if err != nil {
+		call.FailErr(err)
+		return
+	}
+	call.Reply(LookReply{Rows: p.Rows, Notes: p.notes, Asks: p.needsYes()})
+}
+
+// needsYes says whether one of the settings asks for the user's yes; every write of
+// Claude Code's does.
+func (p *many) needsYes() bool { return p.asks || len(p.writes) > 0 }
+
 // many is what a change of several settings does.
 type many struct {
 	stored.ManyDetails
@@ -35,6 +61,7 @@ type many struct {
 	edits  map[settings.File][]func([]byte) ([]byte, error)
 	writes []ccsettings.Write
 	notes  []string
+	asks   bool     // one of nestbox's own needs the user's yes, as every write of Claude Code's does
 	also   []string // the folders that read a file it writes without being named, or every folder
 	// targets are what it writes, and content the change with every list as it is
 	// to be, so that what is applied later is what was shown.
@@ -85,7 +112,7 @@ func (m *Module) many(a stored.Many) (*many, error) {
 	items := map[int]string{} // what is added or dropped, by target
 	var left [][2]string      // the items that a list has already, or has not
 	var none []int            // the parts that change nothing, which are not done later either
-	var reached []string      // the services whose start options may change; "" for every one
+	var options []string      // the services whose start options may change; "" for every one
 	for i, e := range a.Changes {
 		if err := e.Check(); err != nil {
 			return nil, err
@@ -112,7 +139,7 @@ func (m *Module) many(a stored.Many) (*many, error) {
 		old := placed.Own(cur, t.folder)
 		text, done, err := sc.TextOf(t.key, values.Text(t.key, cur, t.folder))
 		if err != nil && !errors.Is(err, settings.ErrNoItem) {
-			return nil, stored.Usage(err.Error())
+			return nil, sc.Refused(err, false)
 		}
 		c := &p.content.Changes[i]
 		if sc.Remove {
@@ -154,29 +181,38 @@ func (m *Module) many(a stored.Many) (*many, error) {
 		targets, p.targets = append(targets, t), append(p.targets, wrote...)
 		if sc.ByItems() {
 			items[len(targets)-1] = wording.Items(len(sc.Add) > 0, done.Did)
+			if parent := follows(t, cur); parent != "" {
+				p.note(m.leavesText(t, parent))
+			}
 		}
 		if set := stored.TextIn(e.Set); set != nil && *set != old {
 			since[len(targets)-1] = changedSince(values.Listed(*set))
 		}
+		p.asks = p.asks || t.key.Confirm() == decl.Confirmed
 		if t.key.Effect() == decl.AtRestart || strings.HasPrefix(t.key.Name(), "blacklist.") {
-			reached = append(reached, t.service)
+			options = append(options, t.service)
 		}
 	}
 	next, err := m.after(p)
 	if err != nil {
 		return nil, err
 	}
-	if slices.Contains(reached, "") {
-		reached = []string{""}
+	if slices.Contains(options, "") {
+		options = []string{""}
 	}
-	slices.Sort(reached)
-	for _, s := range slices.Compact(reached) {
+	slices.Sort(options)
+	for _, s := range slices.Compact(options) {
 		if problems := m.startOptionProblems(next, s); len(problems) > 0 {
 			return nil, change.Refuse("blacklisted", strings.Join(problems, " "))
 		}
 	}
+	reached := m.reach(cur, next)
+	p.Restarts = reached.restarts()
+	if names, why := reached.unsure(); len(names) > 0 {
+		p.note("It cannot be told now whether " + list(names) + " " + values.Plural(len(names), "restarts", "restart") + ": " + why)
+	}
 	for i, t := range targets {
-		row := stored.Row{Folder: t.of(), Key: t.key.Name(), When: m.whenOf(t, p, cur, next),
+		row := stored.Row{Folder: t.of(), Key: t.key.Name(), When: reached.of(t.file, t.folder, t.path).when(t.key.Effect()),
 			Items: items[i], Old: values.Listed(values.Text(t.key, cur, t.folder)), New: values.Listed(values.Text(t.key, next, t.folder))}
 		if row.Old == row.New { // the value is only written, or only taken out
 			if p.Keys[i].Old == "" {
@@ -273,7 +309,7 @@ func (m *Module) claudeEdit(p *many, e *stored.Part, cc stored.Claude, next *set
 	if e.Any && !now.Equal(valueOf(e.Set)) {
 		since = changedSince(wording.Cell(valueOf(e.Set)))
 	}
-	w, others, err := m.planWrite(cc, next)
+	w, others, err := m.planWrite(cc, next, e.Any)
 	if errors.Is(err, ccsettings.ErrNoChange) {
 		if all := append(slices.Clip(cc.Add), cc.Drop...); len(all) > 0 {
 			p.leftOut(stored.SettingOf(e.Path, folder), wording.ItemsText(all))
@@ -389,70 +425,6 @@ func meanwhile(key, folder, now string) error {
 	return change.Refuse("changed_since", fmt.Sprintf("%s was changed meanwhile and is %s now; nothing was changed.", stored.SettingOf(key, folder), now))
 }
 
-// whenOf says when a setting of p takes effect, the settings going from cur to
-// next, and notes the services that restart for it.
-func (m *Module) whenOf(t target, p *many, cur, next *settings.Set) string {
-	switch t.key.Effect() {
-	case decl.AtNextStart:
-		return "when a service next starts"
-	case decl.WhenIdle:
-		return "when idle"
-	case decl.AtRestart:
-	default:
-		return "now"
-	}
-	reached, all := []string{t.service}, false
-	if t.service == "" {
-		reached, all = m.reachedBy(t.key, cur, next)
-	}
-	for _, f := range reached {
-		if _, runs := m.c.Servers().Spec(f); runs && !slices.Contains(p.Restarts, f) {
-			p.Restarts = append(p.Restarts, f)
-		}
-	}
-	switch {
-	case all:
-		return "restarts every service when idle"
-	case len(reached) == 0:
-		return "now"
-	}
-	return "restarts " + strings.Join(reached, ", ") + " when idle"
-}
-
-// reachedBy are the enabled folders, the entry among them, where the host's
-// key k changes the value in effect from cur to next, and whether that is every
-// one: one with a value of its own keeps it. A key that no folder's key stands
-// over reaches every one.
-func (m *Module) reachedBy(k decl.Key, cur, next *settings.Set) (out []string, all bool) {
-	var over []decl.Key
-	for _, d := range m.c.Declarations() {
-		for _, x := range d.Keys() {
-			if p, ok := x.(settings.Placed); ok && p.Parent() == k.Name() {
-				over = append(over, x)
-			}
-		}
-	}
-	folders := slices.DeleteFunc(slices.Clone(m.c.Facts().Folders()), func(f string) bool {
-		enabled, _ := m.c.Facts().Enabled(f)
-		return !enabled
-	})
-	if len(over) == 0 {
-		return folders, true
-	}
-	for _, f := range folders {
-		scope := decl.Folder
-		if f == core.EntryFolder {
-			scope = decl.Entry
-		}
-		if slices.ContainsFunc(over, func(x decl.Key) bool {
-			return x.Scope() == scope && values.Text(x, cur, f) != values.Text(x, next, f)
-		}) {
-			out = append(out, f)
-		}
-	}
-	return out, len(out) == len(folders)
-}
-
 // counts is "1 setting", "3 settings".
 func counts(n int) string { return values.Counted(n, [2]string{"setting", "settings"}) }
 
@@ -494,8 +466,8 @@ func (p *many) summary() string {
 	return begins + ": " + values.NamesOf(must, names) + ends
 }
 
-// planMany plans a change of several settings. It always asks: what it
-// changes is shown once, for all of it.
+// planMany plans a change of several settings. It asks once for all of them, where one
+// of them needs the yes.
 func (m *Module) planMany(r change.PlanRequest) (change.Plan, error) {
 	var a stored.Many
 	if err := json.Unmarshal(r.Content, &a); err != nil {
@@ -528,7 +500,7 @@ func (m *Module) planMany(r change.PlanRequest) (change.Plan, error) {
 		diffs = append(diffs, values.Home(w.File.Path)+":\n"+w.Diff)
 	}
 	out := change.Plan{Target: n, What: n + ": " + strings.Join(what, "; "), Diff: strings.Join(diffs, ""),
-		Sentence: p.summary(), Lines: append(lines, p.notes...), Targets: p.targets, Content: p.content, NeedsConfirm: true, Details: p.ManyDetails}
+		Sentence: p.summary(), Lines: append(lines, p.notes...), Targets: p.targets, Content: p.content, NeedsConfirm: p.needsYes(), Details: p.ManyDetails}
 	if len(folders) == 1 {
 		out.Folder = folders[0]
 		out.Target = map[string]string{"": "the host", core.EntryFolder: "the entry"}[folders[0]]
@@ -551,13 +523,14 @@ func (m *Module) save(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
+	does, unfit := m.many(a) // before it is proposed, which can apply it
 	p, err := m.c.Changes().Propose(change.Proposal{Kind: KindMany, Content: given, Caller: call.Caller, TTY: call.TTY})
 	if err != nil {
 		call.FailErr(err)
 		return
 	}
 	out := SaveReply{Proposed: p}
-	if does, err := m.many(a); err == nil {
+	if unfit == nil {
 		out.Rows, out.Notes = does.Rows, does.notes
 		// Below the settings the menu says all that the change's text says, such as
 		// which change it replaces.
@@ -725,7 +698,7 @@ func (m *Module) applyKeys(a *change.Applying, p *many) {
 	if err != nil {
 		wrote(a, written)
 	}
-	m.effects(m.c.SettingsFiles().Registry().Diff(before, m.c.Settings()), a.Change.ID, false)
+	m.effects(before, true, a.Change.ID, false)
 	if err != nil {
 		a.Fail(err)
 		return
@@ -796,7 +769,11 @@ func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
 		if back, ok := m.itemsBack(did, k); ok && listed(k.Folder) {
 			a.Changes = append(a.Changes, back)
 		} else if listed(k.Folder) {
-			a.Changes = append(a.Changes, stored.Part{Key: k.Name, Folder: k.Folder, Value: stored.InJSON(k.Old), Set: stored.InJSON(k.New)})
+			back := stored.Part{Key: k.Name, Folder: k.Folder, Remove: k.Old == "", Set: stored.InJSON(k.New)}
+			if !back.Remove {
+				back.Value = stored.InJSON(k.Old)
+			}
+			a.Changes = append(a.Changes, back)
 		}
 	}
 	for _, c := range d.Claude {
@@ -836,12 +813,8 @@ func (m *Module) manyOutcome(r confirm.Record) string {
 		}
 		out += "."
 	}
-	switch n := len(d.Restarts); n {
-	case 0:
-	case 1:
-		out += " " + d.Restarts[0] + " restarts when it is idle."
-	default:
-		out += " " + strings.Join(d.Restarts[:n-1], ", ") + " and " + d.Restarts[n-1] + " restart when they are idle."
+	if text := restartText(d.Restarts); text != "" {
+		out += " " + text
 	}
 	// What the modules say, once each, after the folders it is said of; a
 	// setting of the host by its key.

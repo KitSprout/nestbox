@@ -114,6 +114,9 @@ func (m *Module) resolve(w world, to string) (resolved, bool) {
 		}
 	}
 	if c, ok := w.session(to); ok && (c.Folder == "" || w.isFolder(c.Folder)) {
+		if c.Address == "" && c.Folder != "" { // opened by hand: its folder stands for it
+			return resolved{Target: Target{Type: TargetFolder, Address: w.hosts[0] + "/" + c.Folder, Folder: c.Folder}}, true
+		}
 		return resolved{Target: Target{Type: TargetSession, Address: c.Address, Folder: c.Folder, Session: c.ID}}, true
 	}
 	return resolved{}, false
