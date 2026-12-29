@@ -125,7 +125,7 @@ func Choose(q Question) (Choice, error) {
 
 // taken is the choice of a folder that is there and the user's.
 func taken(dir string) Choice {
-	c := Choice{Place: Place{Path: dir, HadSettings: fileThere(filepath.Join(dir, SettingsFile))}, Record: true, Exists: true}
+	c := Choice{Place: Place{Path: dir, HadSettings: FileThere(filepath.Join(dir, SettingsFile))}, Record: true, Exists: true}
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		c.NonEmpty = c.NonEmpty || e.Name() != ClaudeMDFile
@@ -154,7 +154,7 @@ func foundAtDefault(q Question) Place {
 		return p
 	}
 	p.HadSettings = true
-	if fileThere(filepath.Join(p.Path, ClaudeMDFile)) {
+	if FileThere(filepath.Join(p.Path, ClaudeMDFile)) {
 		p.ClaudeMD = ClaudeMDKept
 	}
 	return p
@@ -189,7 +189,8 @@ func installedBefore(lay layout.Layout, reader int, steps []string) (bool, error
 	return n > 0, err
 }
 
-func fileThere(p string) bool {
+// FileThere says whether something is at p, a link that leads nowhere included.
+func FileThere(p string) bool {
 	_, err := os.Lstat(p)
 	return err == nil
 }

@@ -500,7 +500,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			return err
 		})
 	}
-	entry, known, err := st.entryPlaceOf(ctx)
+	entry, known, err := st.theEntry().Place(ctx)
 	if err != nil {
 		return uninstallPlan{}, err
 	}
@@ -532,7 +532,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		if !entry.Created {
 			text = "remove what nestbox put in the entry's working folder " + entry.Path
 			deletes = data
-			if entry.ClaudeMD != entryplace.ClaudeMDKept && fileThere(filepath.Join(entry.Path, entryplace.ClaudeMDFile)) {
+			if entry.ClaudeMD != entryplace.ClaudeMDKept && entryplace.FileThere(filepath.Join(entry.Path, entryplace.ClaudeMDFile)) {
 				deletes += " and what nestbox put in " + st.tilde(entry.Path) + " (" + entryplace.ClaudeMDFile + ")"
 			}
 			plan.kept = "Kept: the entry folder " + st.tilde(entry.Path) + " (" + created + "), " + keptRest
@@ -540,14 +540,14 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		if !known { // nothing says what of it is nestbox's
 			deletes = data
 			plan.kept = "Kept: " + keptRest
-			if fileThere(entry.Path) {
+			if entryplace.FileThere(entry.Path) {
 				plan.kept = "Kept: the entry folder " + st.tilde(entry.Path) + " (nothing says that nestbox created it), " + keptRest
 			}
 			entry.ClaudeMD = entryplace.ClaudeMDKept
 		}
 		// The records go last: until then a purge that failed or was cut off
 		// finds them when it is run again.
-		last(text, func(ctx context.Context) error { return st.purgeEntry(ctx, entry) })
+		last(text, func(ctx context.Context) error { return st.theEntry().Purge(ctx, entry) })
 		text = "delete the data location " + lay.Data + " (the records, settings, inbox and extensions go)"
 		last(text, func(context.Context) error {
 			if st.rec.DB != nil {
@@ -576,7 +576,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			for row := range mustList(ctx, st.rec, sysservice.BootFilePrefix) {
 				names = append(names, sysservice.BootFileRow(row))
 			}
-			if err := st.leaveEntry(ctx, entry); err != nil {
+			if err := st.theEntry().Leave(ctx, entry); err != nil {
 				return err
 			}
 			return st.rec.Delete(ctx, names...)

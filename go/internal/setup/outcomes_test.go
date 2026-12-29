@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/placing"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
 )
 
@@ -46,7 +47,7 @@ func (m *host) loggedOutNow() {
 
 // atCall is a warden at whose requests something happens.
 type atCall struct {
-	Warden
+	reach.Warden
 	does func(req api.Request)
 }
 
@@ -271,7 +272,7 @@ func TestHowAnInstallEndsWhereNestboxWasInPlace(t *testing.T) {
 
 // pressing is a warden at whose requests, once at is set, something happens.
 type pressing struct {
-	Warden
+	reach.Warden
 	at func()
 }
 
@@ -363,7 +364,7 @@ func TestWhatCtrlCDoesToASwitch(t *testing.T) {
 
 // waitsFor is a warden that has a backup under way.
 type waitsFor struct {
-	Warden
+	reach.Warden
 	press func()
 }
 

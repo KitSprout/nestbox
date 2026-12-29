@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"nestbox/internal/decl"
@@ -188,9 +189,43 @@ func ms(t time.Time) int64 {
 }
 
 // Load reads every row, by the extension's name.
-func Load(tx *store.Tx) (map[string]extension.Row, error) {
-	q, err := tx.Query(`SELECT name, revision, built_from, source_kind, source, version, previous_version, environment, previous_environment,
-		added_at, manifest, credential, choices, failure, unread, unsettled, moving, says FROM extensions_installed`)
+func Load(tx *store.Tx) (map[string]extension.Row, error) { return load(tx, columns) }
+
+// LoadAsKept is Load for a program that works on a database which another version kept and
+// nothing has brought to this one's tables: what a column says that is not there yet is
+// empty. There is asked before.
+func LoadAsKept(tx *store.Tx) (map[string]extension.Row, error) {
+	q, err := tx.Query(`SELECT name FROM pragma_table_info('extensions_installed')`)
+	if err != nil {
+		return nil, err
+	}
+	defer q.Close()
+	there := map[string]bool{}
+	for q.Next() {
+		var name string
+		if err := q.Scan(&name); err != nil {
+			return nil, err
+		}
+		there[name] = true
+	}
+	if err := q.Err(); err != nil {
+		return nil, err
+	}
+	from := slices.Clone(columns)
+	for i, c := range from {
+		if !there[c] {
+			from[i] = "''" // each column that was added later is a text
+		}
+	}
+	return load(tx, from)
+}
+
+// columns are those of extensions_installed, as load reads them.
+var columns = []string{"name", "revision", "built_from", "source_kind", "source", "version", "previous_version", "environment", "previous_environment",
+	"added_at", "manifest", "credential", "choices", "failure", "unread", "unsettled", "moving", "says"}
+
+func load(tx *store.Tx, from []string) (map[string]extension.Row, error) {
+	q, err := tx.Query(`SELECT ` + strings.Join(from, ", ") + ` FROM extensions_installed`)
 	if err != nil {
 		return nil, err
 	}
