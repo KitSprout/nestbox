@@ -90,6 +90,10 @@ func (h changeWarden) Mode(c change.Caller) string {
 	return h.w.modeReader(c.Folder)
 }
 
+func (h changeWarden) HooksRun(c change.Caller) bool {
+	return c.Folder == "" || h.w.facts.PluginHealthy(ipc.Folder(c.Folder))
+}
+
 // session is a session as it is recorded, by either of its ids.
 func (h changeWarden) session(id string) (out SessionRecord) {
 	if id != "" && h.w.sessionReader != nil {

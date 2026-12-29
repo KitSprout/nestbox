@@ -12,7 +12,7 @@ Backups of sessions and folders.
 
 Show the backup state: the destination, the schedule, the retention and the last run.
 
-A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out.
+A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out, `entry.backup.exclude` the entry.
 
 A run copies what changed and refers to earlier runs for the rest, so leave the run folders to nestbox: it deletes the old ones itself.
 
@@ -38,7 +38,7 @@ $ nestbox backup run
 
 Restore a session, or with --folder a folder, from the backups after confirmation; files in the way keep their content under their name with .pre-restore-\<time> added, never overwritten.
 
-The newest intact copy of each file is used, and the question says how many files are written and how many of them replace one. A session in progress is not restored in place; use `--to` for it.
+The newest intact copy of each file is used, and the question says how many files are written and names those that are replaced, ten of them at most. One that changes before the yes is not written over: nothing is restored then. A session in progress is not restored in place; use `--to` for it.
 
 `nestbox changes revert` does not undo a restore; the renamed files are the way back.
 
@@ -774,29 +774,29 @@ The host's inbox: messages for its folders and sessions.
 
 ### `nestbox inbox [--folder <name>] [--state <state>] [--from <sender>] [--all] [--since <time>] [--until <time>]`
 
-List the inbox's unhandled messages and the open action events; --all adds the ended messages, newest first.
+List the inbox's unread and failed messages and the open action events; --all adds the ended messages, newest first.
 
-A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows all of it.
+A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself any more: you put it off at the question, or the turn in which a session had it was broken off. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.
 
 NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. A message that a subscription with `when` `auto` brings in by itself shows `next turn` as well; past the limit of 20 such turns in a folder in an hour a line under the list says so. It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is open again. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
 
-Ended messages are deleted after `inbox.finished_retention`.
+Read, expired and failed messages are deleted after `inbox.finished_retention`.
 
 Kind: query.
 
-A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
 | `--folder <name>` | only messages for this folder and its sessions |
-| `--state <state>` | only messages in this state: unread, read, in_progress, done, skipped, expired or failed |
+| `--state <state>` | only messages in this state: unread, read, expired or failed |
 | `--from <sender>` | only messages of this sender: a session's address, a folder, extension:\<name> or person:\<name> |
-| `--all` | include handled, skipped and expired messages |
+| `--all` | include read and expired messages |
 | `--since <time>` | only messages received from this time or this long ago |
 | `--until <time>` | only messages received up to this time or this long ago |
 
 ```console
-# List the messages still to be handled, and the open events.
+# List the messages that wait or failed, and the open events.
 $ nestbox inbox
 
 # List what a folder has not read yet.
@@ -819,7 +819,7 @@ $ nestbox inbox read msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y
 
 ### `nestbox inbox mark <id> <state>`
 
-Mark a message done, skipped or unread.
+Mark a message read or unread.
 
 A message that has expired cannot be marked, only deleted.
 
@@ -827,9 +827,9 @@ Kind: action.
 
 ```console
 # Close a message you have dealt with yourself.
-$ nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y done
+$ nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y read
 
-# Put a message back to be handled again.
+# Have a message wait again, as if it had just arrived.
 $ nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y unread
 ```
 
@@ -1023,6 +1023,8 @@ Sessions of the services, current and earlier.
 
 List the active sessions, or show one; a search filter (--all, --since, --until, --title, --state) searches every session, newest first. CACHE is the time left before the session's prompt cache runs out, estimated from its transcript.
 
+The sessions of the account in use are listed, and those of which nestbox does not know the account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.
+
 STATE says what an active session is doing: working, waiting (for your answer), background (its turn has ended and work it began goes on) or idle; it is unknown while the folder's service is not running, and - for a session opened by hand. CONTEXT is the tokens in use and, when the window is known, their share of it; it reads - until the first reply. CACHE reads cold once the prompt cache has run out.
 
 Kind: query.
@@ -1059,6 +1061,8 @@ $ nestbox sessions --all --title release
 ### `nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>]`
 
 List the sessions history, newest first; 50 rows unless --limit says otherwise. A row is written when a session's turns, context, state, title or model changed since its last row; CACHE is the time its prompt cache had left at the row's time.
+
+The rows of sessions of another account than the one in use are left out, as in `nestbox sessions`; a line says how many.
 
 nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back between two looks is not seen. Rows are kept for `sessions.history_retention`, and `sessions.history` turns the record off.
 
@@ -1348,9 +1352,11 @@ Kind: query.
 $ nestbox usage
 ```
 
-### `nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [--login <login>] [-v]`
+### `nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [-v]`
 
 List recorded usage readings, newest first; 50 unless --limit says otherwise.
+
+The readings of the account in use are listed, and those without an account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.
 
 While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the newest recorded interval reading did (the same reason and account) is kept once, until the outcome changes.
 
@@ -1363,7 +1369,6 @@ A list with the columns ID, READ AT, TRIGGER, STATE, FIGURES, and with `-v` LOGI
 | `--since <time>` | only readings from this time or this long ago |
 | `--until <time>` | only readings up to this time or this long ago |
 | `--kind <kind>` | only readings that have this quota kind, as --json names it: five_hour, session, weekly_all, weekly_scoped |
-| `--login <login>` | only this account, by the first digits of its id |
 | `-v, --verbose` | add the column LOGIN; with --json every field |
 
 ```console

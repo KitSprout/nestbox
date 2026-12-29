@@ -95,10 +95,10 @@ func (l *live) turnSteps() []step {
 				l.p.Bin+" settings set "+probeKey+" []  [terminal, yes typed]",
 				"check: "+l.p.Bin+" settings --json: "+probeKey+" no longer holds "+probeItem)},
 		{name: "turn 3: the entry sends a message to " + workName, action: (*live).turnSend,
-			plan: append(wait(3, entryName, "the same session of the entry", "inbox --folder "+workName+" --json holds "+pingText+" from that session"),
-				"check: "+l.p.Bin+" inbox --folder "+workName+" --json: one message "+pingText+", unread (or read by a session, when turn 4",
+			plan: append(wait(3, entryName, "the same session of the entry", "inbox --folder "+workName+" --all --json holds "+pingText+" from that session"),
+				"check: "+l.p.Bin+" inbox --folder "+workName+" --all --json: one message "+pingText+", unread (or read by a session, when turn 4",
 				"  was given before this check), from the entry's session;",
-				"  "+l.p.Bin+" inbox --folder "+workName+" lists it; without it the step fails with the session's last reply")},
+				"  "+l.p.Bin+" inbox --folder "+workName+" --all lists it; without it the step fails with the session's last reply")},
 		{name: "turn 4: " + workName + " reads the message and replies", action: (*live).turnReply,
 			plan: append(wait(4, workName, "a session of "+workName+" (a new one when none is listed)",
 				"inbox --all --verbose --json holds a reply to the message of turn 3 from a session of "+workName),
@@ -107,10 +107,10 @@ func (l *live) turnSteps() []step {
 				"  "+l.p.Bin+" inbox --all lists both; without them the step fails with the session's last reply",
 				"check, with --model: "+l.p.Bin+" sessions <address> --json: the session's model names the model given")},
 		{name: "turn 5: " + workName + " sends a message to " + mailName, action: (*live).turnSendMail,
-			plan: append(wait(5, workName, "the same session of "+workName, "inbox --folder "+mailName+" --json holds "+mailText+" from that session"),
-				"check: "+l.p.Bin+" inbox --folder "+mailName+" --json: one message "+mailText+", unread (or read by a session, when turn 6",
+			plan: append(wait(5, workName, "the same session of "+workName, "inbox --folder "+mailName+" --all --json holds "+mailText+" from that session"),
+				"check: "+l.p.Bin+" inbox --folder "+mailName+" --all --json: one message "+mailText+", unread (or read by a session, when turn 6",
 				"  was given before this check), from the session of "+workName+" of turn 4;",
-				"  "+l.p.Bin+" inbox --folder "+mailName+" lists it; without it the step fails with the session's last reply")},
+				"  "+l.p.Bin+" inbox --folder "+mailName+" --all lists it; without it the step fails with the session's last reply")},
 		{name: "turn 6: a session of " + mailName + " gets the message at its turn's start", action: (*live).turnDelivered,
 			plan: append(wait(6, mailName, "a session of "+mailName+" (a new one when none is listed)",
 				"the history of "+mailText+" in inbox --all --verbose --json has a delivered step by a session of "+mailName),
@@ -121,8 +121,8 @@ func (l *live) turnSteps() []step {
 				"check, with --model: "+l.p.Bin+" sessions <address> --json: the session's model names the model given")},
 		{name: "turn 7: " + workName + " sends to the extension, which answers", action: (*live).turnAsksExtension,
 			plan: append(wait(7, workName, "the same session of "+workName, "inbox --all --verbose --json holds "+jobText+" for "+extAddress),
-				"check: "+l.p.Bin+" inbox --all --verbose --json: the message is done; the extension's answer "+donePrefix+jobText+" is for that session,",
-				"  next next_turn; the extension's own message "+noticeText+" came into that session at the start of a turn, and is done",
+				"check: "+l.p.Bin+" inbox --all --verbose --json: the message is answered; the extension's answer "+donePrefix+jobText+" is for that session,",
+				"  next next_turn; the extension's own message "+noticeText+" came into that session at the start of a turn, and is read",
 				"check: what the extension's program kept under "+l.p.Items+": the message, from that session, given by nestbox itself")},
 	}
 }
@@ -1071,9 +1071,9 @@ type messageRow struct {
 	ReplyTo string `json:"reply_to"`
 	// CreatedAt is when it was written.
 	CreatedAt time.Time `json:"created_at"`
-	// ReadBy are the addresses of the sessions that read it; History its
-	// steps. Both come with --verbose.
-	ReadBy  []string      `json:"read_by"`
+	// Session is the address of the session that has it; History its steps, which
+	// come with --verbose.
+	Session string        `json:"session"`
 	History []historyStep `json:"history"`
 	Next    *nextStep     `json:"next"`
 }
@@ -1153,12 +1153,12 @@ func replyOf(d inboxDoc, pingID, host string) []string {
 }
 
 func (l *live) turnSend() []string {
-	row, p := l.waitTurn(3, entryName, l.entrySession, l.messageFound([]string{"inbox", "--folder", workName, "--verbose", "--json"},
+	row, p := l.waitTurn(3, entryName, l.entrySession, l.messageFound([]string{"inbox", "--folder", workName, "--all", "--verbose", "--json"},
 		func(m messageRow) bool { return m.Text == pingText && m.From == l.entrySession }, pingText+" from "+orNone(l.entrySession)))
 	if p != nil {
 		return p
 	}
-	r, out := l.call(false, "inbox", "--folder", workName, "--verbose", "--json")
+	r, out := l.call(false, "inbox", "--folder", workName, "--all", "--verbose", "--json")
 	if !ended(r) {
 		return out
 	}
@@ -1172,9 +1172,9 @@ func (l *live) turnSend() []string {
 	}
 	l.pingID = m.ID
 	l.sayReadEarly(m)
-	r, p = l.call(false, "inbox", "--folder", workName)
+	r, p = l.call(false, "inbox", "--folder", workName, "--all")
 	if out = append(out, p...); ended(r) && m.ID != "" && !strings.Contains(stripEscapes(r.Stdout), m.ID) {
-		out = append(out, "inbox --folder "+workName+" does not list "+m.ID)
+		out = append(out, "inbox --folder "+workName+" --all does not list "+m.ID)
 	}
 	return out
 }

@@ -2,19 +2,13 @@ package extension
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
-	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
 
@@ -86,76 +80,28 @@ type RunEnd struct {
 	ExitCode *int      `json:"exit_code" doc:"its exit code, -1 when the system could not start its program; null when a signal ended it"`
 }
 
-// ServiceEnd is how the last run of a background service that ended by
-// itself ended, with the end of what it printed, at most 1,000 bytes.
-type ServiceEnd struct {
-	RunEnd
-	Lines []string `json:"lines"`
-}
-
 // Refused says the operating system refused to start the program: the run
 // printed nothing, and the lines of an earlier run are not its.
 func (e *RunEnd) Refused() bool {
 	return e.ExitCode != nil && *e.ExitCode == ipc.ExitStartRefused
 }
 
-// ServiceNote is what the warden keeps beside an extension's record of its
-// background service, which the keeper's output buffer does not keep across
-// a restart of the keeper or of the computer.
+// ServiceNote is how an extension's background service stands: what the keeper says of
+// it and what the record of the service holds.
 type ServiceNote struct {
 	// State is the keeper's state of its process (ipc.StateRunning and the
-	// others); Since when it began.
-	State string    `json:"state"`
-	Since time.Time `json:"since,omitzero"`
+	// others), "" while the keeper has not said it; Since when it began.
+	State string
+	Since time.Time
 	// Ends are the runs in a row that ended before the keeper's stable time.
-	Ends    int         `json:"ends"`
-	LastEnd *ServiceEnd `json:"last_end"`
+	Ends    int
+	LastEnd *RunEnd
+	// Lines are the last lines of the last run that ended by itself, where they are
+	// asked for (KeepsEnding).
+	Lines []string
 	// WaitsFor is what its launch spec waits for while it does not run, a reason
 	// code; "" when it waits for nothing.
-	WaitsFor string `json:"waits_for,omitempty"`
-	// Record is the digest of the extension's record the spec the keeper
-	// holds was built from (RecordDigest).
-	Record string `json:"record,omitempty"`
-}
-
-// RecordDigest is a digest of the extension's record as it is on disk; ""
-// when it cannot be read.
-func RecordDigest(lay layout.Layout, name string) string {
-	b, err := os.ReadFile(lay.ExtensionRecord(name))
-	if err != nil {
-		return ""
-	}
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
-
-// NoteService writes what the warden keeps of the extension name's
-// background service.
-func NoteService(lay layout.Layout, name string, n ServiceNote) error {
-	if manifest.CheckName(name) != nil {
-		return nil
-	}
-	if _, err := os.Stat(lay.ExtensionRecord(name)); err != nil {
-		return nil // removed meanwhile
-	}
-	b, err := json.Marshal(n)
-	if err != nil {
-		return err
-	}
-	return fsx.WriteFile(lay.ExtensionService(name), append(b, '\n'), layout.FileMode)
-}
-
-// ReadServiceNote is what NoteService kept; the zero note when nothing was.
-func ReadServiceNote(lay layout.Layout, name string) ServiceNote {
-	var n ServiceNote
-	if manifest.CheckName(name) != nil {
-		return n
-	}
-	b, ok, err := fsx.ReadIfExists(lay.ExtensionService(name))
-	if !ok || err != nil || json.Unmarshal(b, &n) != nil {
-		return ServiceNote{}
-	}
-	return n
+	WaitsFor string
 }
 
 // ListedService is an extension's background service in nestbox extensions
@@ -165,7 +111,7 @@ type ListedService struct {
 	Reason   string     `json:"reason" doc:"why it does not run: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; start_refused, the system could not start its program; null for none of these" is:"text or null"`
 	Since    *time.Time `json:"since" doc:"since when it runs; null while it does not"`
 	Restarts int        `json:"restarts" doc:"how often it was started again after it had ended by itself, since you last added, set or updated it"`
-	LastEnd  *RunEnd    `json:"last_end" doc:"how its last run that ended by itself ended; null before any did"`
+	LastEnd  *RunEnd    `json:"last_end" doc:"how its last run ended; null before any did"`
 	MemoryMB *int64     `json:"memory_mb" doc:"the memory its processes use"`
 	LogsMB   *int64     `json:"logs_mb" doc:"the size of its log, without the data of the extension"`
 	Log      string     `json:"log" doc:"the file with what its runs printed that ended by themselves"`
@@ -177,11 +123,8 @@ func (x *Installed) listedService() *ListedService {
 	if x.Manifest == nil || x.Manifest.Service == nil {
 		return nil
 	}
-	n := ReadServiceNote(x.lay, x.Name)
-	l := &ListedService{State: ServiceShown(n.State, x.Record.ServiceOff), NotRead: []string{}}
-	if n.LastEnd != nil {
-		l.LastEnd = &n.LastEnd.RunEnd
-	}
+	n := x.Stand.Service
+	l := &ListedService{State: ServiceShown(n.State, x.Record.ServiceOff), LastEnd: n.LastEnd, NotRead: []string{}}
 	if x.ServiceHeld() {
 		l.State = ServiceHeld
 	}
@@ -212,25 +155,26 @@ func ServiceShown(state string, off bool) string {
 	return ServiceStarting
 }
 
-// keepsEnding says why the extension's background service is a problem: it
-// ended ServiceEnds times in a row before the keeper's stable time; "" when
-// it is not.
+// KeepsEnding says whether the extension's background service is a problem: it ended
+// ServiceEnds times in a row before the keeper's stable time.
+func (x *Installed) KeepsEnding() bool {
+	return x.Manifest != nil && x.Manifest.Service != nil && !x.Record.ServiceOff && !x.ServiceHeld() &&
+		x.Stand.Service.Ends >= ServiceEnds && x.Stand.Service.LastEnd != nil
+}
+
+// keepsEnding says so with its last line; "" when it does not.
 func (x *Installed) keepsEnding() string {
-	if x.Manifest == nil || x.Manifest.Service == nil || x.Record.ServiceOff || x.ServiceHeld() {
+	if !x.KeepsEnding() {
 		return ""
 	}
-	n := ReadServiceNote(x.lay, x.Name)
-	if n.Ends < ServiceEnds || n.LastEnd == nil {
-		return ""
-	}
-	last := ""
-	if k := len(n.LastEnd.Lines); k > 0 {
-		last = n.LastEnd.Lines[k-1]
+	n, last := x.Stand.Service, ""
+	if k := len(n.Lines); k > 0 {
+		last = n.Lines[k-1]
 	}
 	switch {
-	case last != "":
-	case n.LastEnd.Refused():
+	case n.LastEnd.Refused(): // it printed nothing; the lines are of a run before
 		last = "its program could not be started"
+	case last != "":
 	case n.LastEnd.ExitCode != nil:
 		last = fmt.Sprintf("exit code %d", *n.LastEnd.ExitCode)
 	default:

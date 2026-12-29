@@ -85,6 +85,9 @@ type Env struct {
 	// commands of extensions; nil: no, and not known.
 	FromClaude func() bool
 	Folders    func() []string
+	// Installed are the names of the installed extensions with where each is from, read
+	// without the warden; nil: not known.
+	Installed func() map[string]string
 	// Host gives this host's name, for the answers made without the warden;
 	// nil: not known.
 	Host func() string

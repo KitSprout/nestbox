@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// Who reads what is kept of the extensions. The module extensions alone reads their
-// records and manifests, with the packages extension and manifest below it: the
+// Who reads what is kept of the extensions. The module extensions alone keeps their
+// rows and reads their manifests, with the packages extension and manifest below it: the
 // other modules ask it by its contributor, the front ends by an operation. A
 // package that uses the files by itself all the same is in the table below with what
 // it uses and why. The README of this tool holds the same table, and a test compares
@@ -31,20 +31,16 @@ const (
 )
 
 var defaultExtReaders = []extReader{
-	{"app", []string{"Layout.Extensions", "Layout.ExtensionsLock", "extension.LockExtension", "record.json"},
-		"a switch of versions, which keeps every change of an extension out and copies the records, with no warden there"},
-	{"cli", []string{"extension.Clashes"},
-		"an install, which looks for an extension with the name of a command before there is a warden"},
-	{"cli/extcmd", []string{"Layout.ExtensionData", "Layout.ExtensionVersion", "extension.Credential", "extension.Data", "extension.DropSending", "extension.Get", "extension.IssueCredential", "extension.List", "extension.Lock", "extension.Open", "extension.ReadServiceNote", "extension.Remove", "extension.SaveSending", "extension.SaveWith", "extension.Settle", "extension.Steps", "extension.TryLockExtension", "manifest.Check", "manifest.CheckPrepared"},
-		"adding, setting, updating and removing write by the command line, which also starts a command of an extension; `extensions check` reads a folder that is not installed"},
-	{"mcp", []string{"extension.Open"},
-		"the tool process of a session starts what a tool of an extension runs"},
+	{"app", []string{"Layout.Extensions", "Layout.ExtensionsLock", "extension.FormerNames", "extension.LockExtension", "record.json"},
+		"a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which looks for an extension with the name of a command, both with no warden there"},
+	{"cli/extcmd", []string{"Layout.ExtensionVersion", "extension.Credential", "extension.Data", "extension.DataAt", "extension.Get", "extension.IssueCredential", "extension.Lock", "extension.Look", "extension.Remove", "extension.SaveSecrets", "extension.Steps", "extension.TryLockExtension", "manifest.Check", "manifest.CheckPrepared"},
+		"adding, setting, updating and removing place the code, move the data and write the secrets by the command line; `extensions check` reads a folder that is not installed"},
 	{"setup/purging", []string{"Layout.ExtensionSecrets", "Layout.Extensions"},
 		"an uninstall that deletes the data"},
 }
 
 // The packages that the files belong to.
-var ownsExtensions = set("extensions", "extension", "manifest", "layout")
+var ownsExtensions = set("extensions", "extensions/tables", "extension", "manifest", "layout")
 
 // fileNames are the files of an extension's record and manifest: a text that ends in
 // one names such a file.

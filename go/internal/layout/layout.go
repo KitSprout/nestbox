@@ -268,30 +268,18 @@ func (l Layout) SecretsBlocked() string { return l.data("secrets", "blocked") }
 func (l Layout) SecretsSources() string { return l.data("secrets", "sources") }
 
 // Extensions holds the installed extensions, a folder each, named as it is
-// installed: its record, its lock while it is prepared, the code of each
+// installed: its lock while it is prepared, the code of each
 // version kept (none for one that runs from a folder of the user's), its
 // data, and its data as it was before the last update. Its secret settings
 // are apart, under Secrets.
 func (l Layout) Extensions() string               { return l.data("extensions") }
 func (l Layout) ExtensionsLock() string           { return l.data("extensions", ".lock") }
 func (l Layout) Extension(name string) string     { return l.data("extensions", name) }
-func (l Layout) ExtensionRecord(n string) string  { return l.data("extensions", n, "record.json") }
 func (l Layout) ExtensionLock(name string) string { return l.data("extensions", name, "lock") }
 
-// ExtensionFailure holds why the last item of the inbox could not be handed
-// to the extension.
-func (l Layout) ExtensionFailure(name string) string {
-	return l.data("extensions", name, "failure.json")
-}
-
-// ExtensionService holds what the warden keeps of the extension's
-// background service.
-func (l Layout) ExtensionService(name string) string {
-	return l.data("extensions", name, "service.json")
-}
-
-// ExtensionReport holds how far the report of the host is with the extension.
-func (l Layout) ExtensionReport(name string) string { return l.data("extensions", name, "report.json") }
+// ExtensionRecord is where an earlier version kept what is in the database now. It stays
+// where it could not be read.
+func (l Layout) ExtensionRecord(name string) string { return l.data("extensions", name, "record.json") }
 
 func (l Layout) ExtensionVersion(name, version string) string {
 	return l.data("extensions", name, "versions", version)

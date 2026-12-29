@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -119,10 +120,8 @@ func TestNoCommandChangesAnExtensionWhileTheDataIsConverted(t *testing.T) {
 		res.err != "error: nestbox is updating to 0.5.0 (convert)\n" {
 		t.Errorf("%+v", res)
 	}
-	for _, lay := range []layout.Layout{hostSwitching(t, switchlog.StageCheck, nil), coretest.TempLayout(t)} {
-		if res := runOn(t, lay, downClient{}, "extensions", "remove", "notes"); strings.Contains(res.err, "updating") {
-			t.Errorf("%+v", res)
-		}
+	if res := runOn(t, coretest.TempLayout(t), downClient{}, "extensions", "remove", "notes"); strings.Contains(res.err, "updating") {
+		t.Errorf("%+v", res)
 	}
 	if res := runOn(t, hostSwitching(t, switchlog.StageConvert, nil), downClient{}, "extensions", "check", t.TempDir()); strings.Contains(res.err, "updating") {
 		t.Errorf("one that changes nothing: %+v", res)
@@ -384,11 +383,8 @@ func TestAnExtensionIsNotAddedOrRemovedOnceTheUpdateHasBegun(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := os.Stat(env.Layout.ExtensionRecord("demo")); err != nil {
-		t.Errorf("demo was removed: %v", err)
-	}
-	if _, err := os.Stat(env.Layout.ExtensionRecord("two")); err == nil {
-		t.Error("two was added")
+	if got := coretest.ExtensionNames(env.Layout); !slices.Equal(got, []string{"demo"}) {
+		t.Errorf("installed: %q", got)
 	}
 }
 

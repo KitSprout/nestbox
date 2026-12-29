@@ -27,11 +27,14 @@ type askSide struct{ m *Module }
 // it is shown senders only.
 func (a askSide) Waiting(tx *store.Tx) (map[string][]asking.Message, error) {
 	m := a.m
-	list, err := unhandledRecords(tx)
+	list, err := m.bringable(tx)
 	if err != nil {
 		return nil, err
 	}
-	now := m.c.Now()
+	accounts, err := m.accounts(tx)
+	if err != nil {
+		return nil, err
+	}
 	subs := map[string][]events.Subscription{}
 	subsOf := func(folder, session string) []events.Subscription {
 		key := folder + "\x00" + session
@@ -43,12 +46,15 @@ func (a askSide) Waiting(tx *store.Tx) (map[string][]asking.Message, error) {
 	out := map[string][]asking.Message{}
 	for _, r := range list {
 		folder := r.Target.Folder
-		if r.State != StateUnread || r.ExpiresAt != nil && !r.ExpiresAt.After(now) || folder == "" ||
+		if folder == "" ||
 			folder == core.EntryFolder && keySenderOnly.Get(m.c.Settings()) {
 			continue
 		}
 		w := asking.Message{ID: r.ID, Session: r.Target.Session, Quiet: quiet(r)}
 		for _, s := range m.c.Facts().Sessions(folder) {
+			if !sameAccount(r.Organization, accounts[s]) {
+				continue
+			}
 			cl := classOf(r, folder, s)
 			if cl == forFolder && r.Source.Type == SourceSession && r.Source.ID == s {
 				continue
@@ -127,6 +133,7 @@ func (m *Module) onAskSignal(s core.Signal) {
 		delete(m.answers, s.Session)
 		delete(m.asked, s.Session)
 		delete(m.delivering, s.Session)
+		m.settle(s.Session, s.At)
 	}
 	m.ask.Signal(s)
 }

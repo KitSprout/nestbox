@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
+	"time"
 )
 
 // SettingsForm is the form of nestbox's settings files that this program reads
@@ -62,6 +63,10 @@ type Converter struct {
 	// that are not there when the copy is made go when it is put back.
 	Makes func(set string) []string
 	Run   func(Conversion) error
+	// Drops gives, of the files that a converter carried into the database, those that
+	// go once that is written for good: whoever begins the conversion again after it was
+	// cut off still finds them. Tx is then for reading what was written. nil: none.
+	Drops func(Conversion) ([]string, error)
 }
 
 // Conversion is what a converter works with. It has no network, no warden and
@@ -69,6 +74,8 @@ type Converter struct {
 type Conversion interface {
 	// Set is the name of the copy made before the conversion.
 	Set() string
+	// Now is the time of the conversion.
+	Now() time.Time
 	// Tx is the one transaction the database is converted in; nil for a
 	// converter of another format.
 	Tx() *sql.Tx

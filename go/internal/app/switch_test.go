@@ -66,6 +66,9 @@ func asBefore(t *testing.T, lay layout.Layout, before map[string]string, when st
 func TestTheCopyHoldsAllThatAConversionCanChange(t *testing.T) {
 	t.Parallel()
 	lay := form1Location(t)
+	for _, n := range []string{"data.copy", "data.swap", "data.prev.new", "data.prev.old"} { // of a change that was cut off
+		putFile(t, filepath.Join(lay.Extension("notes"), n, "x"), "x")
+	}
 	before := filesOf(t, lay)
 	s := newSwitching(lay)
 	j := save(t, s)
@@ -107,6 +110,33 @@ func TestTheCopyHoldsAllThatAConversionCanChange(t *testing.T) {
 	}
 	if v := l.Versions; v.Nestbox != "0.4.1" || v.ClaudeCode != "2.1.340" || !maps.Equal(v.Extensions, map[string]string{"notes": "1.2.0"}) {
 		t.Errorf("versions %+v", v)
+	}
+}
+
+// The copy of either form names the Claude Code in use, which is kept for as long as
+// the copy is: the way back needs it.
+func TestACopyOfEitherFormNamesItsClaudeCode(t *testing.T) {
+	t.Parallel()
+	lay := releaseLocation(t, "0.4.1")
+	s := newSwitching(lay)
+	named := func(j *switchlog.Journal) string {
+		t.Helper()
+		l, err := switchlog.ReadList(lay.BackupSet(j.Set))
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept, err := switchlog.KeptVersions(lay)
+		if err != nil || !kept.ClaudeCode[l.Versions.ClaudeCode] {
+			t.Errorf("%q is not among the versions kept: %+v, %v", l.Versions.ClaudeCode, kept, err)
+		}
+		return l.Versions.ClaudeCode
+	}
+	if v := named(convertData(t, s)); v != "2.1.330" {
+		t.Errorf("of the release's data: %q", v)
+	}
+	execRaw(t, lay, `UPDATE versions_checks SET in_use = '2.1.331' WHERE kind = 'claude'`)
+	if v := named(save(t, s)); v != "2.1.331" {
+		t.Errorf("of this version's: %q", v)
 	}
 }
 
@@ -212,7 +242,7 @@ func TestWhatIsConvertedAndHowItIsRecorded(t *testing.T) {
 			counted[l.What] = l.Entries
 		}
 	}
-	if want := map[string]int{"changes": 3, "events": 1, "changes_snapshots": 2, "changes_applies": 1, "holds": 1, "waits": 1, "launch_files": 1, "usage_reads": 1, "sessions": 1, "sessions_history": 1, "config/host.toml": 2, "config/folders.toml": 4, "config/rules.toml": 0,
+	if want := map[string]int{"changes": 3, "events": 1, "changes_snapshots": 2, "changes_applies": 1, "holds": 1, "inbox_messages": 1, "inbox_history": 1, "inbox_progress": 1, "waits": 1, "launch_files": 1, "extensions/*/record.json": 1, "usage_reads": 1, "sessions": 1, "sessions_history": 1, "claudever_versions": 1, "claudever_state": 1, "selfupdate_versions": 1, "selfupdate_state": 1, "config/host.toml": 2, "config/folders.toml": 4, "config/rules.toml": 0,
 		"state/confirmed/host.toml": 2, "state/confirmed/folders.toml": 3, "state/confirmed/rules.toml": 0}; !maps.Equal(counted, want) {
 		t.Errorf("counted %v", counted)
 	}
@@ -444,7 +474,7 @@ func TestALostDatabaseIsSavedAsItIsAndItsNewestCopyIsConverted(t *testing.T) {
 				t.Errorf("recovery %+v", db.Recovery())
 			}
 			db.Close()
-			if got := queryAll(t, openRaw(t, lay.DB()), `SELECT active FROM claudever_state`); !slices.Equal(got, []string{"2.1.340"}) {
+			if got := queryAll(t, openRaw(t, lay.DB()), `SELECT in_use FROM versions_checks WHERE kind = 'claude'`); !slices.Equal(got, []string{"2.1.340"}) {
 				t.Errorf("rows %q", got)
 			}
 			lines, _ := switchlog.ReadRecord(lay, j.ID)
@@ -463,6 +493,9 @@ func TestALostDatabaseIsSavedAsItIsAndItsNewestCopyIsConverted(t *testing.T) {
 func TestADamagedDatabaseWithoutACopyStopsNoConversion(t *testing.T) {
 	t.Parallel()
 	lay := form1Location(t)
+	if err := os.RemoveAll(lay.Extensions()); err != nil { // no file is carried into it
+		t.Fatal(err)
+	}
 	lostDatabases["no database at all"](t, lay)
 	was := filesOf(t, lay)
 	convertData(t, newSwitching(lay))
@@ -479,6 +512,65 @@ func TestADamagedDatabaseWithoutACopyStopsNoConversion(t *testing.T) {
 	defer db.Close()
 	if db.Recovery().Kind != store.StartedEmpty {
 		t.Errorf("recovery %+v", db.Recovery())
+	}
+}
+
+// What other files hold is to become a part of the database: where it is lost without a
+// copy, an empty one of the former form takes its place first, and the start tells of
+// it. A copy that a try before left, in the form of now, is not taken for one.
+func TestALostDatabaseWithoutACopyStillTakesWhatOtherFilesHold(t *testing.T) {
+	t.Parallel()
+	for name, lose := range lostDatabases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := form1Location(t)
+			lose(t, lay)
+			before := filesOf(t, lay)
+			s := newSwitching(lay)
+			d := decl.New("probe")
+			d.Converter(decl.Converter{Format: store.FormatName, From: 1, Converts: []string{"extensions/*/record.json"}, Run: func(c decl.Conversion) error {
+				_, err := c.Tx().Exec(`INSERT INTO setup_steps (name, value, at) VALUES ('probe', 'carried', 1)`)
+				return err
+			}})
+			s.decls = append(s.decls, d)
+			var j *switchlog.Journal
+			for try := range 2 {
+				j = convertData(t, s)
+				if got := queryAll(t, openRaw(t, lay.DB()), `SELECT value FROM setup_steps WHERE name = 'probe'`); !slices.Equal(got, []string{"carried"}) {
+					t.Fatalf("try %d: carried %q", try, got)
+				}
+				if try > 0 {
+					break
+				}
+				if err := switchlog.PutBack(lay, j.Set); err != nil {
+					t.Fatal(err)
+				}
+				asBefore(t, lay, before, "put back")
+			}
+			lines, _ := switchlog.ReadRecord(lay, j.ID)
+			told := switchlog.Told(lines) // of both tries, which have one id here
+			if len(told) != 2 || told[1].What != databasePath || !strings.Contains(told[1].Text, "has no copy, so an empty one took its place") ||
+				strings.Contains(told[1].Text, "damaged") != (name == "no database at all" || name == "damaged inside") {
+				t.Errorf("told %+v", told)
+			}
+			for start := range 2 { // and only the first start tells of it
+				w := startCore(t, lay)
+				open, err := w.Events().List(ctx, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				n := 0
+				for _, e := range open {
+					if e.Code == "state_restored" {
+						n++
+					}
+				}
+				if n != 1 {
+					t.Errorf("start %d: %d events of it", start, n)
+				}
+				w.Close()
+			}
+		})
 	}
 }
 
@@ -1313,10 +1405,10 @@ func TestTheLogOfADatabaseBehindALink(t *testing.T) {
 			}
 			logged(t, lay, `UPDATE claudever_state SET active = 'in the log'`)
 			j := convertData(t, newSwitching(lay))
-			if got := queryAll(t, openRaw(t, lay.DB()), `SELECT active FROM claudever_state`); !slices.Equal(got, []string{"in the log"}) {
+			if got := queryAll(t, openRaw(t, lay.DB()), `SELECT in_use FROM versions_checks WHERE kind = 'claude'`); !slices.Equal(got, []string{"in the log"}) {
 				t.Errorf("converted: %q", got)
 			}
-			logged(t, lay, `UPDATE claudever_state SET active = 'after the conversion'`, `CREATE TABLE later (x)`)
+			logged(t, lay, `UPDATE versions_checks SET in_use = 'after the conversion'`, `CREATE TABLE later (x)`)
 			if err := switchlog.PutBack(lay, j.Set); err != nil {
 				t.Fatal(err)
 			}
@@ -1357,7 +1449,7 @@ func TestADamagedDatabaseBehindALinkGoesBackAsItWas(t *testing.T) {
 		putFile(t, p, b)
 	}
 	j := convertData(t, newSwitching(lay))
-	if got := queryAll(t, openRaw(t, lay.DB()), `SELECT active FROM claudever_state`); !slices.Equal(got, []string{"2.1.340"}) {
+	if got := queryAll(t, openRaw(t, lay.DB()), `SELECT in_use FROM versions_checks WHERE kind = 'claude'`); !slices.Equal(got, []string{"2.1.340"}) {
 		t.Errorf("converted: %q", got)
 	}
 	if err := switchlog.PutBack(lay, j.Set); err != nil {

@@ -79,9 +79,8 @@ func (m *Module) SourceOf(call *core.Call) (Source, error) {
 	}
 	s := Source{Type: SourceSession, ID: m.fromSession(call), Folder: c.Folder}
 	if c.Hand {
-		s.Address = s.ID
-	}
-	if cv, ok := m.c.Facts().Session(c.Session); ok {
+		s.Type, s.Address = SourceFolder, s.ID
+	} else if cv, ok := m.c.Facts().Session(c.Session); ok {
 		s.Address = cv.Address
 	}
 	return s, nil
@@ -169,7 +168,7 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 			if err := m.answered(tx, *r, now); err != nil {
 				return err
 			}
-			out[i] = WriteReply{ID: r.ID, NotSupported: r.State == StateSkipped, Next: m.nextOf(tx, *r)}
+			out[i] = WriteReply{ID: r.ID, NotSupported: notSupported(r.Steps), Next: m.nextOf(tx, *r)}
 			out[i].Delivery = deliveryOf(out[i].Next)
 			if isItem(r.Target) {
 				tx.AfterCommit(m.hand.Look)
@@ -216,7 +215,7 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 	if d.Source.Type == SourceExternal {
 		return nil, &Refusal{Reason: ReasonSource, Message: fmt.Sprintf("The source type %s is reserved and not supported.", d.Source.Type)}, nil
 	}
-	if !nestbox && (d.Source.Type != SourceSession && !ext || d.Source.ID == "") {
+	if !nestbox && (!bySession(d.Source) && !ext || d.Source.ID == "") {
 		return nil, &Refusal{Reason: ReasonSource, Message: "Only a session of a listed folder or of the entry, an installed " +
 			"extension that sends messages, or nestbox writes to the inbox."}, nil
 	}
@@ -241,6 +240,9 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 		if !ok {
 			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host has no folder or session %s; nothing was sent.", d.To)}, nil
 		}
+		if bySession(d.Source) && !m.c.Facts().OfAccountInUse(t.organization) {
+			return nil, refuseOtherAccount(d.To), nil
+		}
 		if t.otherHost && t.Type == TargetFolder {
 			if why := m.otherHostRefusal(d.To); why != nil {
 				return nil, why, nil
@@ -249,7 +251,8 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 	}
 	r := &record{Message: Message{Schema: schema, ID: "msg-" + logx.NewCID(now), Kind: d.Kind, Source: d.Source,
 		Target: t.Target, Body: d.Body, CreatedAt: now, ReplyTo: d.ReplyTo, Event: d.Event, Labels: d.Labels,
-		SourceMsgID: d.SourceMsgID, Handling: d.Handling, Person: d.Person}}
+		SourceMsgID: d.SourceMsgID, Handling: d.Handling, Person: d.Person,
+		Organization: m.account(w, d.Source, t)}}
 	if fromPerson {
 		r.Via = d.Via
 	}
@@ -329,21 +332,25 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 		}
 	}
 	if t.otherHost {
-		r.setState(StateSkipped, "nestbox", now, noteOtherHost+"carrying messages between hosts is not supported yet")
+		r.setState(StateFailed, "nestbox", now, noteOtherHost+"carrying messages between hosts is not supported yet")
 		return r, nil, nil
 	}
 	if t.Type == TargetExtension && !taken {
-		r.setState(StateDone, "nestbox", now, "the extension takes no replies; kept here")
+		r.setState(StateRead, "nestbox", now, "the extension takes no replies; kept here")
 		return r, nil, nil
 	}
-	full, err := m.makeRoom(tx, now)
+	full, others, err := m.makeRoom(tx, now)
 	if err != nil {
 		return nil, nil, err
 	}
 	if full && !nestbox && d.Kind == KindMessage {
+		of := ""
+		if others > 0 {
+			of = fmt.Sprintf(" %d of them %s to another account.", others, plural(others, "belongs", "belong"))
+		}
 		return nil, &Refusal{Reason: ReasonCapacity, Message: fmt.Sprintf("The inbox is full (inbox.capacity, %d messages); "+
-			"nothing was sent. Handled messages are cleared first; unhandled ones wait to be handled or deleted.",
-			keyCapacity.Get(set))}, nil
+			"nothing was sent. Read messages are cleared first; unread ones wait to be read or deleted.%s",
+			keyCapacity.Get(set), of)}, nil
 	}
 	return r, nil, nil
 }
@@ -360,52 +367,60 @@ func rateKey(s Source, via string) string {
 	return s.ID
 }
 
-// answered marks the message a reply answers done, when the reply comes from
-// whom the message is for or from its claimer, and no other session has
-// claimed it.
+// answered marks the message that a reply answers read and answered. A session's
+// reply to one nobody has takes it: its receiver does not get it any more.
 func (m *Module) answered(tx *store.Tx, reply record, now time.Time) error {
 	if reply.Kind != KindReply || reply.ReplyTo == "" {
 		return nil
 	}
 	orig, err := get(tx, reply.ReplyTo)
-	if err != nil || orig.ended() {
-		return nil // gone, or closed already
-	}
-	src := reply.Source
-	var by string
 	switch {
-	case src.Type == SourceExtension && orig.Target.Type == TargetExtension && orig.Target.Address == src.Address:
-		by = src.Address
-	case src.Type != SourceSession || orig.State == StateInProgress && orig.ClaimedBy != src.ID:
-		return nil
-	case orig.ClaimedBy == src.ID || forSession(orig, src.ID, src.Folder):
-		by = src.ID
+	case err != nil || orig.State != StateUnread && orig.State != StateRead:
+		return nil // gone, or it ended without having been read
+	case orig.State == StateRead:
+	case bySession(reply.Source):
+		orig.given(reply.Source.ID, now, "answered with "+reply.ID)
 	default:
-		return nil
+		orig.setState(StateRead, reply.Source.Address, now, "answered with "+reply.ID)
 	}
-	orig.setState(StateDone, by, now, "answered with "+reply.ID)
+	orig.Answered = true
+	if orig.Session == reply.Source.ID { // an answer settles it, however the turn ends
+		if err := tables.Settle(tx, orig.Session, now, orig.ID); err != nil {
+			return err
+		}
+	}
 	return m.saveStatus(tx, orig)
 }
 
-// makeRoom clears ended messages, oldest first, while the inbox is full;
-// it reports whether it is still full.
-func (m *Module) makeRoom(tx *store.Tx, now time.Time) (bool, error) {
+// makeRoom clears ended messages, those first whose retention began first, while
+// the inbox is full; it reports whether it is still full, and how many of the
+// messages that are left belong to another account than the one in use.
+func (m *Module) makeRoom(tx *store.Tx, now time.Time) (full bool, others int, err error) {
 	n, err := tables.Count(tx)
 	if err != nil {
-		return false, err
+		return false, 0, err
 	}
 	capacity := keyCapacity.Get(m.c.Settings())
 	if n < capacity {
-		return false, nil
+		return false, 0, nil
 	}
 	gone, err := tables.DeleteEnded(tx, n-capacity+1, now, ended...)
 	if err != nil {
-		return false, err
+		return false, 0, err
 	}
 	if gone > 0 {
 		m.c.Log().Info("inbox.capacity", "ended messages were cleared to make room", "deleted", gone)
 	}
-	return n-gone >= capacity, nil
+	if n-gone < capacity {
+		return false, 0, nil
+	}
+	accounts, err := tables.Accounts(tx)
+	for organization, k := range accounts {
+		if !m.c.Facts().OfAccountInUse(organization) {
+			others += k
+		}
+	}
+	return true, others, err
 }
 
 // openFull opens inbox_full.
@@ -414,11 +429,11 @@ func (m *Module) openFull() {
 		Fields: map[string]string{"capacity": fmt.Sprint(keyCapacity.Get(m.c.Settings()))}})
 }
 
-// closeFullIfRoom closes inbox_full once fewer messages than the capacity
-// are still to be handled; handled ones are cleared when room is needed.
+// closeFullIfRoom closes inbox_full once fewer messages than the capacity are
+// unread; ended ones are cleared when room is needed.
 func (m *Module) closeFullIfRoom() {
 	var n int
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { n, err = tables.CountUnhandled(tx, unhandled...); return }); err != nil {
+	if err := m.c.Tx(func(tx *store.Tx) (err error) { n, err = tables.CountIn(tx, StateUnread); return }); err != nil {
 		return
 	}
 	if n < keyCapacity.Get(m.c.Settings()) {

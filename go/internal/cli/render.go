@@ -3,6 +3,8 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -98,6 +100,7 @@ type record struct {
 	RevertedBy  string    `json:"reverted_by"`
 	Output      string    `json:"output"`
 	Diff        string    `json:"diff"`
+	Replaces    []string  `json:"replaces"`
 	Expires     time.Time `json:"expires_at"`
 }
 
@@ -111,7 +114,8 @@ var builtin = map[string]func(data json.RawMessage, out decl.Out, zone *time.Loc
 
 // renderRecord is nestbox changes show: one change as Label: value lines,
 // the labels the list's columns, and after an empty line the text that a yes is
-// asked for and the lines that change in a file.
+// asked for, the files it replaces where that text names the first ones alone, and
+// the lines that change in a file.
 func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error {
 	var c record
 	if err := json.Unmarshal(data, &c); err != nil {
@@ -151,11 +155,33 @@ func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error
 		out.Blank()
 		out.Verbatim(c.Statement)
 	}
+	if !allNamed(c.Replaces, c.Statement) {
+		out.Blank()
+		out.Verbatim(fmt.Sprintf("All %d files replaced:", len(c.Replaces)))
+		for _, p := range c.Replaces {
+			out.Verbatim("  " + homePath(p))
+		}
+	}
 	if c.Diff != "" {
 		out.Blank()
 		out.Verbatim(c.Diff)
 	}
 	return nil
+}
+
+// allNamed says whether a change's text names every one of the files that it replaces.
+func allNamed(files []string, text string) bool {
+	text += "\n"
+	return !slices.ContainsFunc(files, func(p string) bool {
+		// A name can begin as another one does; what it is follows in brackets.
+		return !strings.Contains(text, ": "+homePath(p)+"\n") && !strings.Contains(text, ": "+homePath(p)+" (")
+	})
+}
+
+// homePath is a path on its line as a change's text has it, the home folder as ~.
+func homePath(p string) string {
+	home, _ := os.UserHomeDir()
+	return oneLine(textfmt.HomePath(p, home))
 }
 
 // callerName names a change's caller as recorded ("terminal (pid 7)",

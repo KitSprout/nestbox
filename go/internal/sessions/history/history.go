@@ -72,12 +72,14 @@ type Recording struct {
 
 // Reply is the sessions history, newest first.
 type Reply struct {
-	Schema    int       `json:"schema" doc:"the version of this answer's form"`
-	Host      string    `json:"host" doc:"this host's name"`
-	Truncated bool      `json:"truncated" doc:"whether rows were left out at the limit"`
-	Total     int       `json:"total" doc:"how many rows match, those left out included"`
-	Records   []Record  `json:"records" as:"rows" doc:"the rows, newest first"`
-	Recording Recording `json:"recording" doc:"the settings of this record"`
+	Schema    int    `json:"schema" doc:"the version of this answer's form"`
+	Host      string `json:"host" doc:"this host's name"`
+	Truncated bool   `json:"truncated" doc:"whether rows were left out at the limit"`
+	Total     int    `json:"total" doc:"how many rows match, those left out at the limit included"`
+	// OfOtherAccounts are the rows that match of sessions that are not shown.
+	OfOtherAccounts int       `json:"of_other_accounts" doc:"how many rows match and are left out since their session is of another account than the one in use; they are not in total"`
+	Records         []Record  `json:"records" as:"rows" doc:"the rows, newest first"`
+	Recording       Recording `json:"recording" doc:"the settings of this record"`
 }
 
 // Mark is what a row is compared by: a new row is written only when one of
@@ -137,6 +139,9 @@ type Config struct {
 	Retention func() settings.Cap[time.Duration]
 	// Look starts one look at now.
 	Look func(now time.Time) Looker
+	// Others gives the accounts of recorded sessions, as they are recorded, that are
+	// another one than the account in use: their rows are not shown.
+	Others func(tx *store.Tx) ([]string, error)
 	// BadArgs answers a call that is wrong in its arguments.
 	BadArgs func(call *core.Call, format string, a ...any)
 }
@@ -361,9 +366,29 @@ func (h *History) Answer(call *core.Call) {
 		h.cfg.BadArgs(call, "limit: must be 0 or more")
 		return
 	}
+	core.WithLogin(h.c, call, func() { h.answer(call, strings.Join(where, " AND "), args, limit) })
+}
+
+// answer answers with the rows that cond selects of the sessions that are shown, newest
+// first and at most limit, and counts the others.
+func (h *History) answer(call *core.Call, cond string, args []any, limit int) {
 	rep := Reply{Schema: schema, Host: h.c.Host(), Records: []Record{}, Recording: h.recording()}
-	cond := strings.Join(where, " AND ")
 	err := h.c.Tx(func(tx *store.Tx) error {
+		others, err := h.cfg.Others(tx)
+		if err != nil {
+			return err
+		}
+		if len(others) > 0 {
+			of := `session IN (SELECT id FROM sessions WHERE organization IN (?` + strings.Repeat(`, ?`, len(others)-1) + `))`
+			args = slices.Clone(args)
+			for _, o := range others {
+				args = append(args, o)
+			}
+			if err := tx.QueryRow(`SELECT count(*) FROM sessions_history WHERE `+cond+` AND `+of, args...).Scan(&rep.OfOtherAccounts); err != nil {
+				return err
+			}
+			cond += ` AND NOT ` + of
+		}
 		if err := tx.QueryRow(`SELECT count(*) FROM sessions_history WHERE `+cond, args...).Scan(&rep.Total); err != nil {
 			return err
 		}

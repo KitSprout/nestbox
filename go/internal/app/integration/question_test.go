@@ -54,7 +54,7 @@ func TestASilentUserIsAskedInAnIdleSessionAndTheAnswerBringsTheMessageIn(t *test
 	if text := read("answered.txt"); !strings.Contains(text, "the build is red") {
 		t.Fatalf("the answer brings %q", text)
 	}
-	if !within(commandTime, func() bool { return m.inboxState(id) == "done" }) {
+	if !within(commandTime, func() bool { return m.inboxState(id) == "read" }) {
 		t.Fatalf("after the answer the message is %s", m.inboxState(id))
 	}
 }

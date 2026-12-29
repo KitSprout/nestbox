@@ -17,7 +17,9 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/app"
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/formone"
+	"nestbox/internal/extension"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/fsx"
 	"nestbox/internal/keeper"
@@ -202,7 +204,7 @@ func (o *older) startedOnceOn(v string) {
 	}
 	for f := range o.pids {
 		if !slices.Equal(runs[f], []string{v}) {
-			o.t.Errorf("the service of %s was started with %q, want once with %s\n%s", f, runs[f], v, o.logLines("switch.", "keeper.", "service.start", "selfupdate"))
+			o.t.Errorf("the service of %s was started with %q, want once with %s\n%s", f, runs[f], v, o.logLines("switch.", "keeper.", "service.start", "nestbox."))
 		}
 	}
 	o.look()
@@ -232,7 +234,7 @@ func (o *older) onlineOn(v string) {
 		}
 		return true
 	}) {
-		o.t.Fatalf("not every service came online on %s: %s\n%s", v, why, o.logLines("switch.", "keeper.", "service.start", "selfupdate"))
+		o.t.Fatalf("not every service came online on %s: %s\n%s", v, why, o.logLines("switch.", "keeper.", "service.start", "nestbox."))
 	}
 }
 
@@ -241,6 +243,17 @@ func (o *older) onlineOn(v string) {
 func (o *older) plantFormOne() {
 	o.t.Helper()
 	lay := o.p.layout(o.home)
+	// That version kept what it knew of an extension in a file.
+	for _, name := range coretest.ExtensionNames(lay) {
+		row, _ := coretest.ExtensionRow(lay, name)
+		b, err := json.Marshal(struct {
+			V int `json:"v"`
+			extension.Record
+		}{1, row.Record})
+		if err := errors.Join(err, os.WriteFile(lay.ExtensionRecord(name), b, 0o600)); err != nil {
+			o.t.Fatal(err)
+		}
+	}
 	formone.Rewrite(o.t, lay, realClock, app.Declarations())
 	st, err := keeper.ReadState(lay)
 	if err != nil {
@@ -447,7 +460,7 @@ func (o *older) waitResult(id string) switchlog.Result {
 	o.t.Helper()
 	var j *switchlog.Journal
 	if !eventually(func() bool { j = o.journal(); return j != nil && j.ID == id && j.Result != nil }) {
-		o.t.Fatalf("the switch %s did not end: %+v\n%s\n%s", id, j, o.logLines("switch.", "keeper.", "selfupdate"), o.systemServiceOutput())
+		o.t.Fatalf("the switch %s did not end: %+v\n%s\n%s", id, j, o.logLines("switch.", "keeper.", "nestbox."), o.systemServiceOutput())
 	}
 	return *j.Result
 }

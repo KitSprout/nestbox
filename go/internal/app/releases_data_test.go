@@ -28,12 +28,13 @@ import (
 //	        chosen by a condition: its columns before as quote() shows them, and
 //	        the columns that hold something else after, with what they hold;
 //	        where a column went, the condition and the columns of after;
-//	        also has more such rows
+//	        also has more such rows; a table can be added or removed as a whole
 //	changes for each recorded change its kind, what it writes, its folder and
 //	        its content after, with its details where they change; the content of a
 //	        hand edit is its text in the new form
 //	files   for each settings file the values after the conversion, key by key
 //	new     the files that the conversion adds
+//	dropped the files whose content is in the database after it; no other goes
 //	copies  files that it adds with the content that a file had before
 //
 // A form that a converter changes is changed in its table's entry alone: its
@@ -46,13 +47,15 @@ type expectation struct {
 	Changes map[string]changeExpect `json:"changes,omitempty"`
 	Files   map[string]fileExpect   `json:"files"`
 	New     []string                `json:"new,omitempty"`
+	Dropped []string                `json:"dropped,omitempty"`
 	Copies  map[string]string       `json:"copies,omitempty"` // a pattern for the new file: the file whose content it has
 }
 
 type tableExpect struct {
-	Added  bool `json:"added,omitempty"` // the conversion makes the table: there is none before
-	Before int  `json:"before"`
-	After  int  `json:"after"`
+	Added   bool `json:"added,omitempty"`   // the conversion makes the table: there is none before
+	Removed bool `json:"removed,omitempty"` // the conversion takes it away: there is none after
+	Before  int  `json:"before"`
+	After   int  `json:"after"`
 	rowExpect
 	Also []rowExpect `json:"also,omitempty"`
 }
@@ -174,6 +177,15 @@ func TestTheDataOfEachReleaseIsConvertedAsWrittenAndPutBack(t *testing.T) {
 					t.Errorf("the conversion made no %s", p)
 				}
 			}
+			var gone []string
+			for _, p := range slices.Sorted(maps.Keys(files)) {
+				if _, ok := after[p]; !ok {
+					gone = append(gone, p)
+				}
+			}
+			if !slices.Equal(gone, want.Dropped) {
+				t.Errorf("gone after the conversion: %q, want %q", gone, want.Dropped)
+			}
 			for pattern, old := range want.Copies {
 				var found []string
 				for p, text := range after {
@@ -224,7 +236,7 @@ func checkTables(t *testing.T, db *sql.DB, want expectation, after bool, when st
 	t.Helper()
 	for _, table := range slices.Sorted(maps.Keys(want.Tables)) {
 		x := want.Tables[table]
-		if x.Added && !after {
+		if x.Added && !after || x.Removed && after {
 			if n := queryAll(t, db, fmt.Sprintf(`SELECT count(*) FROM sqlite_master WHERE name = '%s'`, table)); n[0] != "0" {
 				t.Errorf("%s is there %s", table, when)
 			}
@@ -378,6 +390,7 @@ func checkChanges(t *testing.T, want map[string]changeExpect, before, after map[
 // settingsNow writes the settings of the releases' data that this version names
 // or writes in another way: in the contents of changes and in the files.
 var settingsNow = strings.NewReplacer(`"entry.extra_flags"`, `"entry.service.extra_flags"`, "::entry.extra_flags", "::entry.service.extra_flags",
+	`["claudever", "selfupdate"`, `["versions"`, `[\"claudever\", \"selfupdate\"`, `[\"versions\"`,
 	`"+3:30`, `"03:30`, "[entry]\nextra_flags = ", "[entry]\nservice.extra_flags = ")
 
 // inFormTwo is a settings file of form 1 with the new number, the settings that
@@ -584,6 +597,13 @@ func TestWriteTheExpectationOfARelease(t *testing.T) {
 		x.Gone = []string{"folder"}
 		want.Tables[table] = x
 	}
+	want.Tables["holds"].Becomes["module"] = sqlQuote("versions")
+	// The tables of the versions go; those that take their place are written by hand.
+	for _, table := range []string{"claudever_state", "claudever_versions", "selfupdate_state", "selfupdate_versions"} {
+		x := want.Tables[table]
+		x.Removed, x.After = true, 0
+		want.Tables[table] = x
+	}
 	// The tables that the modules of this version bring up.
 	inbox := want.Tables["schema"]
 	inbox.Becomes = map[string]string{"version": "4", "min_reader": "2", "written_by": sqlQuote("0.5.0")}
@@ -615,7 +635,8 @@ func TestWriteTheExpectationOfARelease(t *testing.T) {
 		want.Copies["state/confirmed/"+name+".toml.form-1"] = "state/confirmed/" + name + ".toml"
 	}
 	if _, err := os.Stat(filepath.Join(releasesDir, version, "expect.json")); err == nil {
-		want.Changes = readExpectation(t, version).Changes // written by hand
+		was := readExpectation(t, version) // written by hand
+		want.Changes, want.Dropped = was.Changes, was.Dropped
 	}
 	out, err := json.MarshalIndent(want, "", "  ")
 	if err != nil {

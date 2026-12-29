@@ -38,9 +38,10 @@ type fakeServer struct {
 	out   serverholder.Output
 }
 
-// NewFakeHolder is a holder of the servers of folders, none of which runs.
+// NewFakeHolder is a holder of the servers of folders, none of which runs. Its process
+// numbers are such as no system gives, since tests ask for real processes beside them.
 func NewFakeHolder(t testing.TB, folders ...string) *FakeHolder {
-	return &FakeHolder{T: t, PID: 700, folders: folders, servers: map[string]*fakeServer{}, nextPID: 7000}
+	return &FakeHolder{T: t, PID: 5_000_700, folders: folders, servers: map[string]*fakeServer{}, nextPID: 5_007_000}
 }
 
 var _ serverholder.Other = (*FakeHolder)(nil)

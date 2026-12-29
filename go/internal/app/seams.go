@@ -15,11 +15,12 @@ import (
 	"nestbox/internal/download"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/asking"
-	"nestbox/internal/launch"
 	"nestbox/internal/online"
 	"nestbox/internal/releases"
-	"nestbox/internal/versions/claudever"
-	"nestbox/internal/versions/selfupdate"
+	"nestbox/internal/versions"
+	"nestbox/internal/versions/claude"
+	"nestbox/internal/versions/items"
+	"nestbox/internal/versions/nestbox"
 )
 
 // The test build's release sites: read only when testBuild is set, so a
@@ -94,7 +95,7 @@ func steeredPoints(getenv func(string) string, test bool, command string) func(p
 
 // wardenModules are the warden's modules, with the test build's stand-in
 // release sites when test is set and the variables name them; standIns names
-// the modules given one.
+// the modules given one, and of the versions the kinds.
 func wardenModules(getenv func(string) string, test bool) (mods []core.Module, standIns []string) {
 	mods = programModules()
 	if !test {
@@ -102,24 +103,10 @@ func wardenModules(getenv func(string) string, test bool) (mods []core.Module, s
 	}
 	for i, m := range mods {
 		switch m.(type) {
-		case *selfupdate.Module:
-			var opts []selfupdate.Option
-			if o, ok := nestboxSite(getenv); ok {
-				opts = append(opts, o)
-			}
-			sc := wardenScale(getenv, true)
-			if sc != 1 {
-				opts = append(opts, selfupdate.WithTimerScale(sc))
-			}
-			if len(opts) > 0 {
-				standIns = append(standIns, selfupdate.Name)
-			}
-			if _, ok := nestboxSite(getenv); !ok {
-				// no stand-in: the built-in keys are not used, so the
-				// tests never reach the official site
-				opts = append(opts, selfupdate.WithoutKeys())
-			}
-			mods[i] = selfupdate.New(append(opts, selfupdate.WithSetSize(dataSetSize))...)
+		case *versions.Module:
+			o, given := versionsSeams(getenv)
+			mods[i] = versions.New(o)
+			standIns = append(standIns, given...)
 		case *bootfile.Module:
 			if root := getenv(unraidRootEnv); root != "" {
 				mods[i] = bootfile.New(bootfile.WithRoot(root))
@@ -136,36 +123,53 @@ func wardenModules(getenv func(string) string, test bool) (mods []core.Module, s
 				mods[i] = inbox.New(inbox.WithDrop(dir), inbox.WithHost(asking.Host{Quick: quick}))
 				standIns = append(standIns, inbox.Name)
 			}
-		case *claudever.Module:
-			var opts []claudever.Option
-			if o, ok := claudeSite(getenv); ok {
-				opts = append(opts, o)
-				standIns = append(standIns, claudever.Name)
-			}
-			if sc := wardenScale(getenv, true); sc != 1 {
-				opts = append(opts, claudever.WithTimerScale(sc))
-				if len(opts) == 1 {
-					standIns = append(standIns, claudever.Name)
-				}
-			}
-			if len(opts) > 0 {
-				mods[i] = claudever.New(append(opts, claudever.WithNeeds(launch.Needs))...)
-			}
 		}
 	}
 	return mods, standIns
 }
 
-func nestboxSite(getenv func(string) string) (selfupdate.Option, bool) {
+// versionsSeams are the options of the versions in the test build; given names the
+// kinds that have a stand-in.
+func versionsSeams(getenv func(string) string) (o versions.Options, given []string) {
+	o = versionsOptions()
+	scale := wardenScale(getenv, true)
+	own, ok := nestboxSite(getenv)
+	if ok {
+		o.Nestbox = append(o.Nestbox, own)
+	} else {
+		// no stand-in: the built-in keys are not used, so the tests never reach
+		// the official site
+		o.Nestbox = append(o.Nestbox, nestbox.WithoutKeys())
+	}
+	if scale != 1 {
+		o.Nestbox = append(o.Nestbox, nestbox.WithTimerScale(scale))
+	}
+	if ok || scale != 1 {
+		given = append(given, items.Nestbox)
+	}
+	site, ok := claudeSite(getenv)
+	if ok {
+		o.Claude = append(o.Claude, site)
+	}
+	if scale != 1 {
+		o.Claude = append(o.Claude, claude.WithTimerScale(scale))
+	}
+	if ok || scale != 1 {
+		given = append(given, items.Claude)
+	}
+	return o, given
+}
+
+func nestboxSite(getenv func(string) string) (nestbox.Option, bool) {
 	base, repo := getenv(releaseSiteEnv), getenv(releaseRepoEnv)
 	key, err := releases.ParseKey(getenv(releaseKeyEnv))
 	if base == "" || repo == "" || err != nil {
 		return nil, false
 	}
-	return selfupdate.WithSite(base, repo, key, nil), true
+	return nestbox.WithSite(base, repo, key, nil), true
 }
 
-func claudeSite(getenv func(string) string) (claudever.Option, bool) {
+func claudeSite(getenv func(string) string) (claude.Option, bool) {
 	base, file, pin := getenv(claudeSiteEnv), getenv(claudeKeyEnv), getenv(claudeFingerprintEnv)
 	if base == "" || file == "" || pin == "" {
 		return nil, false
@@ -174,7 +178,7 @@ func claudeSite(getenv func(string) string) (claudever.Option, bool) {
 	if err != nil {
 		return nil, false
 	}
-	return claudever.WithDist(func(c core.Core) (download.Dist, error) {
+	return claude.WithDist(func(c core.Core) (download.Dist, error) {
 		return download.New(download.Config{BaseURL: base, Key: key, Fingerprint: pin, AllowHTTP: true, Layout: c.Layout(),
 			Clock: c.Clock(), Log: c.Log()})
 	}), true

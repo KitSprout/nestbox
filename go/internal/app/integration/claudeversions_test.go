@@ -139,7 +139,7 @@ func (m *host) waitEntryVersion(want string) {
 		last = entryVersion(doc)
 		return ok && last == want
 	}) {
-		m.t.Fatalf("the entry never ran %s; it runs %q\n%s", want, last, m.logLines("claudever"))
+		m.t.Fatalf("the entry never ran %s; it runs %q\n%s", want, last, m.logLines("claude."))
 	}
 }
 
@@ -241,7 +241,7 @@ func TestASwitchToAVersionThatNeverComesOnlineIsRolledBack(t *testing.T) {
 		r := m.command("events", "--all", "--json")
 		return r.code == 0 && strings.Contains(r.stdout, "version_rolled_back")
 	}) {
-		t.Fatalf("no rollback event\n%s", m.logLines("claudever"))
+		t.Fatalf("no rollback event\n%s", m.logLines("claude."))
 	}
 	m.waitEntryVersion(activeClaude)
 	m.waitEntry("online again", isOnline)
@@ -266,7 +266,7 @@ func TestAVersionThatLacksWhatASettingNeedsWaitsForTheSetting(t *testing.T) {
 	if !eventually(func() bool {
 		return strings.Contains(m.command("events", "--all", "--json").stdout, "Claude Code "+nextClaude+" is not used: "+lacks)
 	}) {
-		t.Fatalf("no event\n%s", m.logLines("claudever"))
+		t.Fatalf("no event\n%s", m.logLines("claude."))
 	}
 	if u := m.command("update"); !strings.Contains(strings.Join(strings.Fields(u.stdout), " "), "newest version not used: "+lacks) {
 		t.Errorf("the state of the updates:\n%s", u.stdout)
@@ -324,7 +324,7 @@ func TestAFirstInstallsDownloadOutlastsTheWardensFirstSweep(t *testing.T) {
 	m.waitStatus()
 	release()
 	if err := <-done; err != nil {
-		t.Fatalf("the install: %v\n%s", err, m.logLines("claudever"))
+		t.Fatalf("the install: %v\n%s", err, m.logLines("claude."))
 	}
 	if _, err := os.Stat(m.data("versions", "claude", nextClaude, "claude")); err != nil {
 		t.Fatal(err)

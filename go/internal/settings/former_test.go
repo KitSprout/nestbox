@@ -62,6 +62,45 @@ func TestAConversionNamesAKeyAnewWhereItStands(t *testing.T) {
 	}
 }
 
+// The list of the parts that are logged in more detail names the versions once where
+// it had one of the parts they were before; the rest of it stays in its order. The
+// same goes for a value by itself, as a change holds it.
+func TestAConversionNamesTheVersionsInTheDebugSetting(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ in, want string }{
+		{`["claudever", "selfupdate", "folder:web"]`, `["versions", "folder:web"]`},
+		{`["folder:web", "selfupdate"]`, `["folder:web", "versions"]`},
+		{`["claudedist"]`, `["versions"]`},
+		{`["versions", "claudever"]`, `["versions"]`},
+		{`["keeper", "folder:claudever", "*"]`, `["keeper", "folder:claudever", "*"]`},
+		{`["keeper", "keeper"]`, `["keeper", "keeper"]`},
+		{`[]`, `[]`},
+		{`"claudever"`, `"claudever"`}, // no version took it
+	} {
+		text := func(form, value string) string {
+			return "schema = " + form + "\n# mine\n[log]\ndebug = " + value + " # why\nfile_mb = 3\n"
+		}
+		got, notes, err := settings.Convert(settings.HostFile, []byte(text("1", c.in)), 1)
+		if err != nil || len(notes) > 0 || string(got) != text("2", c.want) {
+			t.Errorf("%s:\n%s\n%v %v", c.in, got, notes, err)
+		}
+		if got := settings.NowWritten("log.debug", c.in, 1); got != c.want {
+			t.Errorf("the value %s: %s, want %s", c.in, got, c.want)
+		}
+	}
+	for _, c := range []struct{ in, want string }{
+		{"[ # two\n  \"claudever\", # Claude Code\n  'selfupdate' , # its own\n  \"folder:web\", # \"selfupdate\"\n]",
+			"[ # two\n  \"versions\", # Claude Code\n   # its own\n  \"folder:web\", # \"selfupdate\"\n]"},
+		{"[\n  \"keeper\", # claudever\n  \"selfupdate\"\n]", "[\n  \"keeper\", # claudever\n  \"versions\"\n]"},
+		{"[\n  \"claudever\",\n  \"keeper\",\n]", "[\"versions\", \"keeper\"]"},
+	} {
+		got, _, err := settings.Convert(settings.HostFile, []byte("schema = 1\n[log]\ndebug = "+c.in+"\n"), 1)
+		if want := "schema = 2\n[log]\ndebug = " + c.want + "\n"; err != nil || string(got) != want {
+			t.Errorf("over several lines:\n%s\nwant\n%s\n%v", got, want, err)
+		}
+	}
+}
+
 // Of a key that is there under both names the one in force was the former one:
 // the other had no effect. It stays readable, as a comment where it had lines of
 // its own, and is told.

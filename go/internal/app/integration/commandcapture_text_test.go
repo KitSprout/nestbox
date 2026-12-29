@@ -38,7 +38,7 @@ var (
 // specColumns are the columns each list must show, by command: each is in
 // the table's header.
 var specColumns = map[string][]string{
-	"inbox":   {"ID", "STATE", "FROM", "TO", "RECEIVED", "CLAIMED BY", "TEXT"},
+	"inbox":   {"ID", "STATE", "FROM", "TO", "RECEIVED", "SESSION", "TEXT"},
 	"blocked": {"ID", "FROM", "TO", "TIME", "REASON", "SIZE"},
 	"status":  {"FOLDER", "STATE", "SESSIONS", "LAST ACTIVE", "EVENTS", "REASON"},
 }
@@ -335,7 +335,7 @@ func TestTheTextRulesCatchWhatTheyAreMadeFor(t *testing.T) {
 		t.Errorf("a cut time header was not found: %v", got)
 	}
 	if got := missingHeads(specColumns["inbox"], nil, "ID  STATE  FROM  TO  RECEIVED  TEXT\nmsg-1  unread  a  b  c  d\n"); len(got) != 1 {
-		t.Errorf("the missing CLAIMED BY was not found: %v", got)
+		t.Errorf("the missing SESSION was not found: %v", got)
 	}
 	if !reMoreLine.MatchString("a\nmore: nestbox x --all\n") || reMoreLine.MatchString("no more: here\n") {
 		t.Errorf("the more: line rule")

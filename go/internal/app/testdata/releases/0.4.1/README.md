@@ -16,7 +16,7 @@ release's own commands, tools and hooks can bring about was brought about with t
 
 - the entry and ten folders (`notes`, `web`, `docs`, `api`, `mobile`, `infra`, `data`, `ops`, `blog`, `lab`), `lab` turned off
 - settings with every kind of subscription item, `inbox.waiting_notice_after`, `inbox.claim_warn_after`,
-  `entry.extra_flags`, `folder.service.extra_flags` of `web`, `log.debug` with `claudever`, a backup destination, a
+  `entry.extra_flags`, `folder.service.extra_flags` of `web`, `log.debug` with `claudever` and `selfupdate`, a backup destination, a
   backup time written as `+3:30`, which 0.4.1 takes, and a Claude Code setting, each confirmed at a terminal, so each is
   an applied change that can be reverted
 - hand edits of the settings files: comments added to `host.toml` (taken in at once); a comment and a `capacity` of `ops`
@@ -57,6 +57,10 @@ Into the stopped host:
 - one message `expired` and one `failed` (an extension could not take it), which only time brings about; one message that
   carries an event (`evt-9`), which no command of this version writes
 - `extensions/relay/failure.json`, written by the release's own function for it
+- four more extensions, by the form of their records: `mail`, fetched from an address, with a version before, both with
+  an environment, a tick for sessions opened by hand and a live report; `desk`, whose folder is not there, with words of
+  the user's for its messages, a choice of who may write to it and no credential; `torn`, whose record is cut off; and
+  `undone`, whose `--back` was killed after its first step, so that its data stands in `data.swap/`
 
 Through the release's own test helpers, as its integration layer does: the events `hook_broken` (then acknowledged with
 the command), `folder_recovered`, `disk_low`, `memory_low` and `extension_name_clash`, and the rows of `sessions_history`.

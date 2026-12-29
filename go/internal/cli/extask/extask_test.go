@@ -63,7 +63,7 @@ func TestOneEnterAddsWithTheDefaults(t *testing.T) {
 	if !ok || last != want {
 		t.Errorf("%v\n%s\nwant\n%s", ok, last, want)
 	}
-	if a.Settings["dir"] != "/home/u/notes" || !reflect.DeepEqual(a.Allowed["add"], extension.Allowed{All: true, ByHand: true}) || len(a.Allowed) != 1 {
+	if a.Settings["dir"] != "/home/u/notes" || !reflect.DeepEqual(a.Allowed["add"], extension.Allowed{All: true}) || len(a.Allowed) != 1 {
 		t.Errorf("answers: %+v", a)
 	}
 }
@@ -95,7 +95,7 @@ func TestAValueIsTypedAndCheckedAndClaudeIsLetInSomeFolders(t *testing.T) {
 	if !ok || a.Settings["dir"] != "/home/u/here/my \u7b46\u8a18" || a.Settings["port"] != "8080" || a.Settings["lan"] != manifest.On || a.Settings["mode"] != "a" {
 		t.Errorf("%v settings %+v", ok, a.Settings)
 	}
-	if got := a.Allowed["add"]; got.All || got.ByHand || strings.Join(got.Folders, ",") != "entry,docs" {
+	if got := a.Allowed["add"]; got.All || strings.Join(got.Folders, ",") != "entry,docs" {
 		t.Errorf("allowed %+v", got)
 	}
 	_, _, _, last = show(t, m, nil, enter+enter+"x"+enter+down+enter+"\x7f\x7fx"+enter)
