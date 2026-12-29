@@ -188,7 +188,7 @@ func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t 
 			t.Errorf("%s: %v", name, e)
 		}
 	}
-	if l := w.list(inbox.ListArgs{All: true, Folder: "*", State: "done"}); len(l.Messages) != 0 || len(w.handed) != 0 {
+	if l := w.list(inbox.ListArgs{All: true, Folder: "*", State: "read"}); len(l.Messages) != 0 || len(w.handed) != 0 {
 		t.Fatalf("written after a refusal: %+v", l.Messages)
 	}
 	// Who may write to people is the extension's row.
@@ -205,7 +205,7 @@ func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t 
 		t.Fatalf("handed: %+v", w.handed)
 	}
 	id := w.handed[0].ID
-	if r := w.read(id); r.Via != "relay" || r.Target.Type != "person" || r.Remote == nil || r.Remote.State != "held" || r.State != "done" {
+	if r := w.read(id); r.Via != "relay" || r.Target.Type != "person" || r.Remote == nil || r.Remote.State != "held" || r.State != "read" {
 		t.Fatalf("the message: %+v", r)
 	}
 	// The extension says how far it has come; the sender sees it.
@@ -276,12 +276,12 @@ func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExten
 	if l := w.list(inbox.ListArgs{From: "person:amy", Folder: "*"}); len(l.Messages) != 1 {
 		t.Fatalf("by sender: %+v", l.Messages)
 	}
-	// Reading it hands its new state back: information only, it is done once read.
+	// Reading it hands its new state back: it is read once a session has it.
 	if _, e := w.tool("notes", "a", "inbox_read", inbox.IDArgs{ID: got.ID}); e != nil {
 		t.Fatal(e)
 	}
 	w.h.Settle()
-	if len(w.handed) != 1 || w.handed[0].Form.Kind != "state" || w.handed[0].Form.State != "done" || w.handed[0].Form.ReplyTo != got.ID ||
+	if len(w.handed) != 1 || w.handed[0].Form.Kind != "state" || w.handed[0].Form.State != "read" || w.handed[0].Form.ReplyTo != got.ID ||
 		w.handed[0].Form.SourceMsgID != "srv-9" {
 		t.Fatalf("the state item: %+v", w.handed)
 	}
@@ -347,7 +347,7 @@ func TestAPersonsMessageWithoutAStateEntryHandsNothingBack(t *testing.T) {
 	if e != nil || w.read(got.ID).To != "entry (untargeted)" {
 		t.Fatalf("untargeted: %+v %v", got, e)
 	}
-	w.mark(got.ID, "done")
+	w.mark(got.ID, "read")
 	if len(w.handed) != 0 {
 		t.Fatalf("handed: %+v", w.handed)
 	}
@@ -406,7 +406,7 @@ func TestAnInboxExtensionIsWrittenToAsPeopleOnlyAndItsRefusalsSayWhatToDo(t *tes
 		t.Fatal(err)
 	}
 	w.changed("relay")
-	if r := w.read(id); r.State != "skipped" || r.Remote == nil || r.Remote.State != "failed" || r.Remote.Note != "the extension was removed" {
+	if r := w.read(id); r.State != "failed" || r.Remote == nil || r.Remote.State != "failed" || r.Remote.Note != "the extension was removed" {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -467,15 +467,15 @@ func TestTheExampleRelayKeepsWhatIsHandedToIt(t *testing.T) {
 	id := idOf(t, text)
 	b, err = os.ReadFile(filepath.Join(server, "out", id+".json"))
 	var item map[string]any
-	if err != nil || json.Unmarshal(b, &item) != nil || item["to"] != "person:amy/docs" || item["text"] != "lunch?" || w.state(id) != "done" {
+	if err != nil || json.Unmarshal(b, &item) != nil || item["to"] != "person:amy/docs" || item["text"] != "lunch?" || w.state(id) != "read" {
 		t.Fatalf("the item: %s %v, state %s", b, err, w.state(id))
 	}
 	in, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, To: "notes", Text: "hi", ID: "srv-1", Person: &extension.PersonInput{Name: "amy"}})
 	if e != nil {
 		t.Fatal(e)
 	}
-	w.mark(in.ID, "done")
-	if b, err := os.ReadFile(filepath.Join(server, "states.log")); err != nil || string(b) != in.ID+" done srv-1\n" {
+	w.mark(in.ID, "read")
+	if b, err := os.ReadFile(filepath.Join(server, "states.log")); err != nil || string(b) != in.ID+" read srv-1\n" {
 		t.Fatalf("states: %q %v", b, err)
 	}
 }

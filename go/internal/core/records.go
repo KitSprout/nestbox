@@ -39,6 +39,9 @@ type SessionRecord struct {
 	// come back: it was archived, or its folder was removed.
 	Ended time.Time
 	Gone  bool
+	// Organization is the account it was begun under, as the hash of its
+	// organisation; "" while it is not known.
+	Organization string
 }
 
 // AccountRead is an account the login was read as, by the hashes of its

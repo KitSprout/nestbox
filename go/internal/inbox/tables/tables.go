@@ -12,12 +12,13 @@ import (
 	"time"
 
 	"nestbox/internal/decl"
+	"nestbox/internal/inbox/plan"
 	"nestbox/internal/store"
 )
 
 // Declare declares the inbox's tables and their migrations.
 func Declare(d *decl.Decl) {
-	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions", "inbox_progress", "extension_people")
+	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions", "inbox_progress", "inbox_items", "inbox_told", "extension_people")
 	d.Migration(Migrations...)
 }
 
@@ -80,14 +81,28 @@ CREATE TABLE inbox_progress (
 	PRIMARY KEY (msg_id, receiver)
 );
 ALTER TABLE inbox_messages ADD COLUMN ended TEXT NOT NULL DEFAULT '';`},
-	// A message its sender lowered to information only.
-	{Version: 3, SQL: `ALTER TABLE inbox_messages ADD COLUMN handling TEXT NOT NULL DEFAULT '';`},
-	// Messages to and from people elsewhere, carried by inbox extensions:
-	// which extension, who wrote it, how far it has come, and the people each
-	// extension registered.
-	{Version: 4, SQL: `
+	// What a message is beside its text: lowered to information only by its
+	// sender (handling), brought in or carried by an inbox extension (via, with
+	// sender, who wrote it, and group_name, the group it was sent to), and the
+	// account it belongs to. Of its status: the session that has it, since when
+	// its retention counts, why no session gets it by itself, who looked at it,
+	// whether it was answered. The people each inbox extension registered; since
+	// when an item stands in a delivery list; what a session or the host was told.
+	{Version: 3, SQL: `
+ALTER TABLE inbox_messages ADD COLUMN handling TEXT NOT NULL DEFAULT '';
 ALTER TABLE inbox_messages ADD COLUMN via TEXT NOT NULL DEFAULT '';
-ALTER TABLE inbox_messages ADD COLUMN person TEXT NOT NULL DEFAULT '';
+ALTER TABLE inbox_messages ADD COLUMN sender TEXT NOT NULL DEFAULT '';
+ALTER TABLE inbox_messages ADD COLUMN group_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE inbox_messages ADD COLUMN organization TEXT NOT NULL DEFAULT '';
+DROP INDEX inbox_messages_dedup;
+CREATE UNIQUE INDEX inbox_messages_dedup ON inbox_messages (source_type, source_id, via, source_msg_id) WHERE source_msg_id != '';
+ALTER TABLE inbox_history ADD COLUMN session TEXT NOT NULL DEFAULT '';
+ALTER TABLE inbox_history ADD COLUMN ended_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE inbox_history ADD COLUMN unclaimed TEXT NOT NULL DEFAULT '';
+ALTER TABLE inbox_history ADD COLUMN unclaimed_session TEXT NOT NULL DEFAULT '';
+ALTER TABLE inbox_history ADD COLUMN unclaimed_since INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE inbox_history ADD COLUMN looked TEXT NOT NULL DEFAULT '';
+ALTER TABLE inbox_history ADD COLUMN answered INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE inbox_history ADD COLUMN remote TEXT NOT NULL DEFAULT '';
 CREATE TABLE extension_people (
 	extension TEXT NOT NULL,
@@ -98,8 +113,47 @@ CREATE TABLE extension_people (
 	PRIMARY KEY (extension, pos)
 );
 CREATE INDEX extension_people_name ON extension_people (name);
-DROP INDEX inbox_messages_dedup;
-CREATE UNIQUE INDEX inbox_messages_dedup ON inbox_messages (source_type, source_id, via, source_msg_id) WHERE source_msg_id != '';`},
+CREATE TABLE inbox_items (
+	list TEXT NOT NULL,
+	item TEXT NOT NULL,
+	since INTEGER NOT NULL,
+	PRIMARY KEY (list, item)
+);
+CREATE TABLE inbox_told (
+	what TEXT NOT NULL,
+	way TEXT NOT NULL DEFAULT '',
+	receiver TEXT NOT NULL DEFAULT '',
+	at INTEGER NOT NULL DEFAULT 0,
+	times INTEGER NOT NULL DEFAULT 0,
+	since INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (what, way, receiver)
+);`},
+	// What the columns above took the place of goes. A question, a delivery and
+	// a notice of one message for one session each have a row of progress, a
+	// notice also without a message; opened says that its line opened the
+	// session, one_line that one line was given and not the message.
+	{Version: 4, MinReader: 2, SQL: `
+ALTER TABLE inbox_history DROP COLUMN claimed_by;
+ALTER TABLE inbox_history DROP COLUMN claimed_at;
+ALTER TABLE inbox_history DROP COLUMN read_by;
+CREATE TABLE inbox_progress_next (
+	msg_id TEXT NOT NULL DEFAULT '',
+	receiver TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	tries INTEGER NOT NULL DEFAULT 0,
+	faults INTEGER NOT NULL DEFAULT 0,
+	last_at INTEGER NOT NULL DEFAULT 0,
+	next_at INTEGER NOT NULL DEFAULT 0,
+	result TEXT NOT NULL DEFAULT '',
+	opened INTEGER NOT NULL DEFAULT 0,
+	one_line INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (msg_id, receiver, kind)
+);
+INSERT INTO inbox_progress_next (msg_id, receiver, kind, tries, faults, last_at, next_at, result)
+	SELECT msg_id, receiver, kind, tries, faults, last_at, next_at, result FROM inbox_progress ORDER BY rowid;
+DROP TABLE inbox_progress;
+ALTER TABLE inbox_progress_next RENAME TO inbox_progress;
+CREATE TRIGGER inbox_progress_gone AFTER DELETE ON inbox_messages BEGIN DELETE FROM inbox_progress WHERE msg_id = old.id; END;`},
 }
 
 // MS is a time as the tables keep it, in milliseconds; 0 for none.
@@ -158,6 +212,69 @@ func BySourceMsg(tx *store.Tx, srcType, srcID, via, msgID string) (string, bool,
 	return id, err == nil, err
 }
 
+// The rows of progress of the kind delivery: a session was given a message, in
+// a turn that has not ended.
+const (
+	kindDelivery = string(plan.KindDelivery)
+	stageGiven   = string(plan.Given)
+)
+
+// Give records that the session was given a message at a time of its turn.
+func Give(tx *store.Tx, id, session string, at time.Time) error {
+	_, err := tx.Exec(`INSERT OR REPLACE INTO inbox_progress (msg_id, receiver, kind, last_at, result) VALUES (?, ?, ?, ?, ?)`,
+		id, session, kindDelivery, MS(at), stageGiven)
+	return err
+}
+
+// Settle ends what the session was given up to a time, since its turn ended by
+// then; with ids these messages alone.
+func Settle(tx *store.Tx, session string, until time.Time, ids ...string) error {
+	q := `DELETE FROM inbox_progress WHERE kind = ? AND receiver = ? AND last_at <= ?`
+	args := []any{kindDelivery, session, MS(until)}
+	if len(ids) > 0 {
+		q += ` AND msg_id IN (` + strings.TrimSuffix(strings.Repeat("?, ", len(ids)), ", ") + `)`
+		for _, id := range ids {
+			args = append(args, id)
+		}
+	}
+	_, err := tx.Exec(q, args...)
+	return err
+}
+
+// SettleMessage ends that a message was given, whoever has it.
+func SettleMessage(tx *store.Tx, id string) error {
+	_, err := tx.Exec(`DELETE FROM inbox_progress WHERE kind = ? AND msg_id = ?`, kindDelivery, id)
+	return err
+}
+
+// Given is a message that a session was given in a turn that has not ended.
+type Given struct {
+	ID, Session  string
+	At           time.Time
+	Organization string // the account of the message
+}
+
+// InTurn are the messages given in turns that have not ended.
+func InTurn(tx *store.Tx) ([]Given, error) {
+	rows, err := tx.Query(`SELECT p.msg_id, p.receiver, p.last_at, m.organization FROM inbox_progress p
+		JOIN inbox_messages m ON m.id = p.msg_id WHERE p.kind = ? ORDER BY p.rowid`, kindDelivery)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Given
+	for rows.Next() {
+		var g Given
+		var at int64
+		if err := rows.Scan(&g.ID, &g.Session, &at, &g.Organization); err != nil {
+			return nil, err
+		}
+		g.At = FromMS(at)
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
 // Count is the number of messages held.
 func Count(tx *store.Tx) (int, error) {
 	var n int
@@ -165,26 +282,45 @@ func Count(tx *store.Tx) (int, error) {
 	return n, err
 }
 
-// CountUnhandled is the number of messages in the states unhandled: what makes
-// the inbox refuse a session's message once the capacity is reached.
-func CountUnhandled(tx *store.Tx, unhandled ...string) (int, error) {
-	w, args := InStates(unhandled...)
+// CountIn is the number of messages in a state.
+func CountIn(tx *store.Tx, state string) (int, error) {
 	var n int
-	err := tx.QueryRow(`SELECT count(*) FROM inbox_history h WHERE `+w, args...).Scan(&n)
+	err := tx.QueryRow(`SELECT count(*) FROM inbox_history WHERE state = ?`, state).Scan(&n)
 	return n, err
 }
 
-// DeleteEnded deletes up to n messages in the states ended, oldest first by their last
-// change; n < 0 deletes those that ended before cutoff.
+// Accounts is how many messages belong to each account.
+func Accounts(tx *store.Tx) (map[string]int, error) {
+	rows, err := tx.Query(`SELECT organization, count(*) FROM inbox_messages GROUP BY organization`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var organization string
+		var n int
+		if err := rows.Scan(&organization, &n); err != nil {
+			return nil, err
+		}
+		out[organization] = n
+	}
+	return out, rows.Err()
+}
+
+// DeleteEnded deletes up to n messages in the states ended, those first whose
+// retention began first; n < 0 deletes those whose retention began before cutoff. One
+// that a session was given in a turn that has not ended stays.
 func DeleteEnded(tx *store.Tx, n int, cutoff time.Time, ended ...string) (int, error) {
 	w, args := InStates(ended...)
 	w = strings.ReplaceAll(w, "h.", "")
-	q := `DELETE FROM inbox_messages WHERE id IN (SELECT msg_id FROM inbox_history WHERE ` + w
+	q := `DELETE FROM inbox_messages WHERE id IN (SELECT msg_id FROM inbox_history WHERE ` + w +
+		` AND msg_id NOT IN (SELECT msg_id FROM inbox_progress WHERE kind = '` + kindDelivery + `')`
 	if n < 0 {
-		q += ` AND state_changed_at < ?)`
+		q += ` AND ended_at < ?)`
 		args = append(args, MS(cutoff))
 	} else {
-		q += ` ORDER BY state_changed_at, msg_id LIMIT ?)`
+		q += ` ORDER BY ended_at, msg_id LIMIT ?)`
 		args = append(args, n)
 	}
 	res, err := tx.Exec(q, args...)
@@ -201,12 +337,11 @@ func Remove(tx *store.Tx, id string) error {
 	return err
 }
 
-// NextExpiry is the earliest end of validity of a message in the states unhandled.
-func NextExpiry(tx *store.Tx, unhandled ...string) (time.Time, bool, error) {
-	w, args := InStates(unhandled...)
+// NextExpiry is the earliest end of validity of a message in a state.
+func NextExpiry(tx *store.Tx, state string) (time.Time, bool, error) {
 	var v sql.NullInt64
 	err := tx.QueryRow(`SELECT min(m.expires_at) FROM inbox_messages m JOIN inbox_history h ON h.msg_id = m.id
-		WHERE m.expires_at IS NOT NULL AND `+w, args...).Scan(&v)
+		WHERE m.expires_at IS NOT NULL AND h.state = ?`, state).Scan(&v)
 	if err != nil || !v.Valid {
 		return time.Time{}, false, err
 	}

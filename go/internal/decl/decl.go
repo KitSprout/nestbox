@@ -203,7 +203,10 @@ type Tool struct {
 	// ServiceOnly says it needs a session of a service: what it does stays with the
 	// session, and nestbox brings nothing into one opened by hand.
 	ServiceOnly bool
-	Group       string // the commands' group it is listed under in the documents
+	// ListedOnly says of a query that it is about what sessions of the listed folders
+	// did: outside them it can never answer anything.
+	ListedOnly bool
+	Group      string // the commands' group it is listed under in the documents
 
 	// Proposes says that the tool proposes a change of any kind a session may ask
 	// for: its schema and its place in the documents are made of the declared kinds.

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
+	"time"
 )
 
 // SettingsForm is the form of nestbox's settings files that this program reads
@@ -69,6 +70,8 @@ type Converter struct {
 type Conversion interface {
 	// Set is the name of the copy made before the conversion.
 	Set() string
+	// Now is the time of the conversion.
+	Now() time.Time
 	// Tx is the one transaction the database is converted in; nil for a
 	// converter of another format.
 	Tx() *sql.Tx

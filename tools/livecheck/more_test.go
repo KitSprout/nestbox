@@ -180,7 +180,7 @@ func TestTheMailFolderAndItsTurns(t *testing.T) {
 	}
 	order := []string{"nestbox add " + l.p.Mail, "nestbox settings set folder.subscribe ['messages'] --folder mail",
 		"nestbox folders --json", "nestbox sessions --folder entry --verbose --json", "nestbox sessions --folder work --verbose --json",
-		"nestbox inbox --folder mail --verbose --json", "nestbox sessions --folder mail --verbose --json", "nestbox inbox --all --verbose --json",
+		"nestbox inbox --folder mail --all --verbose --json", "nestbox sessions --folder mail --verbose --json", "nestbox inbox --all --verbose --json",
 		"nestbox remove mail --now", "nestbox settings set backup.destination", "nestbox disable work"}
 	if at := inOrder(w.calls, order); at != "" {
 		t.Fatalf("out of order at %q:\n%s", at, strings.Join(w.calls, "\n"))
@@ -218,7 +218,7 @@ func TestAMessageNotDeliveredFails(t *testing.T) {
 func TestDeliveredTo(t *testing.T) {
 	pause := time.Date(2026, 12, 18, 9, 10, 0, 0, time.UTC)
 	all := `{"schema":3,"rows":[{"id":"msg-03","kind":"message","state":"read","from":"nb-live/work/1","to":"nb-live/mail",` +
-		`"text":"live-check-mail","read_by":["nb-live/mail/1"],"history":[{"at":"2026-12-18T09:09:00Z","action":"written","by":"nb-live/work/1"},` +
+		`"text":"live-check-mail","session":"nb-live/mail/1","history":[{"at":"2026-12-18T09:09:00Z","action":"written","by":"nb-live/work/1"},` +
 		`{"at":"2026-12-18T09:10:02Z","action":"delivered","by":"nb-live/mail/1"},{"at":"2026-12-18T09:10:03Z","action":"state","by":"nb-live/mail/1","state":"read"}]}]}`
 	d, err := parseInbox(all)
 	if err != nil {
