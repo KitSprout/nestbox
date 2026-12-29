@@ -329,7 +329,8 @@ func (s *Server) identify(pid, uid int) Caller {
 			if real, err := fsx.RealPath(dir); err == nil {
 				dir = real
 			}
-			if here, _ := s.o.Opened.Opening(dir); !here {
+			// Where the table is another one by now, c is of the one before: look again.
+			if here, now := s.o.Opened.Opening(dir); !here && now == changed {
 				return c
 			}
 		}
