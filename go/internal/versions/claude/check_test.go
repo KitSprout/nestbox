@@ -294,6 +294,32 @@ func TestTheSweepDeletesNothingWhileTheJournalCannotBeRead(t *testing.T) {
 	}
 }
 
+// A folder whose name has not the form of a version is somebody else's.
+func TestTheSweepLeavesAFolderThatIsNoVersion(t *testing.T) {
+	t.Parallel()
+	var folder string
+	others := []string{"my-notes", "2.1", "2.1.348-old", "2.1.348 copy", "my-notes.partial"}
+	e := newEnv(t, setup{before: func(l layout.Layout) {
+		folder = l.ClaudeVersions()
+		plant(t, l, "2.1.348", content("2.1.348"))
+		for _, name := range others {
+			if err := os.MkdirAll(filepath.Join(folder, name), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}})
+	e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
+	e.Settle()
+	for _, name := range others {
+		if _, err := os.Stat(filepath.Join(folder, name)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(e.Layout.ClaudeExe("2.1.348")); err == nil {
+		t.Error("2.1.348 was not deleted")
+	}
+}
+
 func TestTheSweepLeavesTheInstallLockFileAloneAndNamesOnlyVersionsItDeleted(t *testing.T) {
 	t.Parallel()
 	var lock string

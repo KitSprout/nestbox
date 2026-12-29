@@ -40,6 +40,12 @@ const lockName = ".lock"
 // partialSuffix names a version folder being downloaded.
 const partialSuffix = ".partial"
 
+// IsVersionFolder tells by its name whether a folder is that of a version, or what a
+// download that was cut off left of one.
+func IsVersionFolder(name string) bool {
+	return ValidVersion(strings.TrimSuffix(name, partialSuffix))
+}
+
 // inProcess keeps this process's installs into one versions folder one at a
 // time; the file lock keeps other processes out. Each versions folder has its
 // own, so installs into different data locations do not meet.

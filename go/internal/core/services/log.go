@@ -49,6 +49,7 @@ type End struct {
 type segment struct {
 	End
 	output []byte
+	note   []byte // in place of a run's end
 }
 
 // NewLog is a log with nothing to write yet.
@@ -65,7 +66,7 @@ func (l *Log) Ended(e End) {
 		if out.Err != nil { // that the run ended is written all the same
 			l.o.Failed(e.Service, out.Err)
 		}
-		l.waiting[e.Service] = append(l.waiting[e.Service], segment{e, out.Run(e.PID)})
+		l.waiting[e.Service] = append(l.waiting[e.Service], segment{End: e, output: out.Run(e.PID)})
 		l.write(e.Service)
 	})
 }
@@ -93,8 +94,22 @@ func (l *Log) write(of ipc.Service) {
 	})
 }
 
-// runHead begins the line above what a run printed.
-const runHead = "=== "
+// Note writes lines about the run pid that is under way, below a line that says what.
+func (l *Log) Note(of ipc.Service, pid int, what string, lines []string) {
+	note := fmt.Appendf(nil, noteHead+"%s pid %d %s\n", l.o.Clock.Now().UTC().Format(time.RFC3339), pid, what)
+	for _, line := range lines {
+		note = append(append(note, claudetext.StripANSI([]byte(line))...), '\n')
+	}
+	l.waiting[of] = append(l.waiting[of], segment{note: note})
+	l.write(of)
+}
+
+// runHead begins the line above what a run printed, and noteHead the one above a note,
+// which is of the run after the one above it.
+const (
+	runHead  = "=== "
+	noteHead = "==- "
+)
 
 // LastRun is the end of the service's log at path that belongs to the last run in it, at
 // most limit bytes, and "" when there is none or it cannot be read.
@@ -116,12 +131,18 @@ func LastRun(path string, limit int64) string {
 	} else if int64(n) < fi.Size() {
 		_, text, _ = strings.Cut(text, "\n") // the first line may be cut
 	}
+	if i := strings.Index("\n"+text, "\n"+noteHead); i >= 0 {
+		text = text[:i]
+	}
 	return text
 }
 
 // text is the segment as it is written: a line with the time, the pid and how the run
 // ended, then what it printed, without terminal codes.
 func (s segment) text() []byte {
+	if s.note != nil {
+		return s.note
+	}
 	head := fmt.Appendf(nil, runHead+"%s pid %d ended (%s)\n", s.At.UTC().Format(time.RFC3339), s.PID, s.How)
 	out := claudetext.StripANSI(s.output)
 	for len(out) > 0 && out[len(out)-1] == '\n' {

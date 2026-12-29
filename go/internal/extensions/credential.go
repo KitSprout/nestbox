@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/store"
 )
 
 // proveAgain is how long after a try to give every extension its credential the next one
@@ -71,6 +72,12 @@ type asking struct{ *book }
 func (a asking) Known(name, credential string) bool {
 	r, ok := a.row(name)
 	return ok && r.Known(credential)
+}
+
+// SetTargets tells the extension's program too, whose configuration they are a part of.
+func (a asking) SetTargets(tx *store.Tx, name, scheme string, targets []extension.Target) error {
+	a.c.At(a.c.Now(), core.Act, "extensions.targets", func() { a.channels.Changed(name) })
+	return a.book.SetTargets(tx, name, scheme, targets)
 }
 
 func (a asking) One(name string, then func(x *extension.Installed)) {

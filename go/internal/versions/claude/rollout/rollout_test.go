@@ -650,6 +650,26 @@ func TestTheRunReplacedJudgesNothing(t *testing.T) {
 	}
 }
 
+// A run is known by the name of its start where both have one, whatever the clock was
+// set to; against one that was stored without a name, by the time.
+func TestARunIsKnownByTheNameOfItsStart(t *testing.T) {
+	run := Run{PID: 7, Start: t0, Name: "boot-b:100"}
+	for name, c := range map[string]struct {
+		x    Run
+		same bool
+	}{
+		"the clock set since":              {Run{PID: 7, Start: t0.Add(27 * time.Hour), Name: "boot-b:100"}, true},
+		"another start at nearly the time": {Run{PID: 7, Start: t0.Add(time.Second / 2), Name: "boot-b:130"}, false},
+		"stored without a name":            {Run{PID: 7, Start: t0.Add(time.Second / 2)}, true},
+		"stored without, another time":     {Run{PID: 7, Start: t0.Add(2 * time.Second)}, false},
+		"another process":                  {Run{PID: 8, Start: t0, Name: "boot-b:100"}, false},
+	} {
+		if run.Same(c.x) != c.same || c.x.Same(run) != c.same {
+			t.Errorf("%s: same %v and %v, want %v", name, run.Same(c.x), c.x.Same(run), c.same)
+		}
+	}
+}
+
 // A new run that has ended goes on saying what its output showed.
 func TestAnEndedNewRunIsJudged(t *testing.T) {
 	s, _ := Step(New("2.0.0", "1.0.0", t0), obs(t0, idle("a"), idle("b")))

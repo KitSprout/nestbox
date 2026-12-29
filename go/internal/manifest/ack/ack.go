@@ -6,6 +6,7 @@ package ack
 import (
 	"strings"
 	"time"
+	"unicode"
 
 	"nestbox/internal/manifest/envelope"
 )
@@ -27,6 +28,32 @@ const reasonMax = 300
 func Reason(text string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
 	return Cut(line)
+}
+
+// Line is the first line of a text from outside as it is kept.
+func Line(text string) string { return Reason(Plain(text)) }
+
+// Plain is a text from outside without what a terminal would act on.
+func Plain(text string) string {
+	return strings.Map(func(c rune) rune {
+		switch {
+		case c == '\r', c == '\n':
+			return '\n'
+		case unicode.IsControl(c):
+			return ' '
+		}
+		return c
+	}, text)
+}
+
+// SaidOf is what an acknowledgement says, with words of nestbox's own where it gives no
+// reason for something that was not taken.
+func SaidOf(a *envelope.Ack) Said {
+	said := Said{Outcome: a.Outcome, Reason: Line(a.Reason)}
+	if said.Reason == "" {
+		said.Reason = map[string]string{envelope.OutcomeLater: "it asked to be tried again", envelope.OutcomeFailed: "it failed and gave no reason"}[a.Outcome]
+	}
+	return said
 }
 
 // Cut is a line as it is kept, ending in "..." where it was longer.

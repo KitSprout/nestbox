@@ -36,7 +36,8 @@ import (
 
 // ExtChannelBuffer is how much of a program's output the keeper keeps for a
 // warden that does not take it; then the program is not read any more, and waits
-// when it writes.
+// when it writes. As much waits for a program that does not read, and no line for one is
+// longer.
 //
 //nestbox:fixed ext_channel_buffer
 const ExtChannelBuffer = 4 << 20
@@ -287,8 +288,8 @@ func (c *Hub) Tell(svc ipc.Service, pid int) {
 // kept for it is refused.
 func (c *Hub) Put(svc ipc.Service, pid int, line string) error {
 	switch {
-	case len(line) > ipc.ExtLineMax:
-		return logx.Code(fmt.Errorf("the line has %d bytes, more than %d", len(line), ipc.ExtLineMax), ipc.CodeLineTooLong)
+	case len(line) >= ExtChannelBuffer: // it would never have room: a report can be longer than what a program may write
+		return logx.Code(fmt.Errorf("the line has %d bytes, more than %d", len(line), ExtChannelBuffer-1), ipc.CodeLineTooLong)
 	case line == "" || strings.Contains(line, "\n"):
 		return logx.Code(errors.New("not one line"), ipc.CodeBadLine)
 	}

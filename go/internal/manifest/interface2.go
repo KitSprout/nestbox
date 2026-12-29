@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"nestbox/internal/schedule"
 	"nestbox/internal/textfmt"
@@ -129,7 +130,7 @@ func (p *parser) interface2(m *Manifest, top map[string]json.RawMessage) {
 	}
 	for _, c := range capabilities {
 		switch {
-		case !c.has(m) || !c.waits(m):
+		case !c.has(m) || !c.waits:
 		case slices.Contains(p.can, c.of.Name):
 			m.skip(c)
 		default:
@@ -473,12 +474,25 @@ func (p *parser) address(f map[string]json.RawMessage, m *Manifest) string {
 	if strings.HasPrefix(s, "{settings.") {
 		filled = "http://1" // the whole address, or its beginning, is a setting
 	}
-	u, err := url.Parse(filled)
-	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
-		strings.Contains(s, " ") || strings.Contains(settingIn.ReplaceAllString(s, ""), "{settings.") {
+	if _, err := PageAddress(filled); err != nil || strings.Contains(s, " ") || strings.Contains(settingIn.ReplaceAllString(s, ""), "{settings.") {
 		p.bad("url of page: %q is not an address, http://... or https://..., without a name or a password in it", s)
 	}
 	return s
+}
+
+// PageAddress reads the address of a page as it is given to a browser: one of the web, with
+// no name and no password in it. Nothing else that a browser or the system opens is one.
+func PageAddress(s string) (*url.URL, error) {
+	const most = 2000
+	if len(s) > most {
+		return nil, fmt.Errorf("the address is longer than %d bytes", most)
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return nil, fmt.Errorf("%q is not an address, http://... or https://..., without a name or a password in it", s)
+	}
+	return u, nil
 }
 
 // AndList writes words as a sentence does: a, b and c.

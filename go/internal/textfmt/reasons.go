@@ -17,6 +17,8 @@ var StateReasons = map[string]string{
 	"already_served":          "waiting for Claude Code to accept it",
 	"claude_repairing":        "Claude Code repairing",
 	"start_refused":           "its program could not be started",
+	"not_allowed":             "nobody has allowed its background service yet",
+	"not_run":                 "nothing of it is run",
 	"waiting_environment":     "waiting for the login shell's environment",
 	"waiting_preparation":     "waiting for its preparation",
 	"waiting_settings":        "waiting for its settings",

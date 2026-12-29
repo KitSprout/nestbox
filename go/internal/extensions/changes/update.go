@@ -360,6 +360,7 @@ func (m *Module) goOn(a *change.Applying, name string, d details) {
 				fail(err)
 				return
 			}
+			m.book.Renewed(name)
 			m.finish(a, name, d)
 		})
 	}

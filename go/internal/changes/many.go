@@ -191,6 +191,8 @@ func (m *Module) many(a stored.Many) (*many, error) {
 		edit := t.edit(text)
 		if sc.ByItems() {
 			edit = m.itemsEdit(sc, t, text)
+		} else if sc.Undoes != nil {
+			edit = m.undoEdit(sc, t, text)
 		}
 		p.edits[t.file] = append(p.edits[t.file], edit)
 		p.Keys = append(p.Keys, stored.KeyChange{Folder: t.folder, Path: t.path, Name: t.key.Name(), Old: old, New: text})
@@ -765,12 +767,12 @@ func (m *Module) applyKeys(a *change.Applying, p *many) {
 }
 
 // itemsBack takes back the items that a change of several settings added to a list, or
-// dropped from it, where the list has become another one since; false where the value
-// before can be put back as it was, or where the change set the whole of it.
+// dropped from it, where the list has become another one since; else false, with what the
+// value before is put back over, if the change was one of items.
 func (m *Module) itemsBack(did stored.Many, k stored.KeyChange) (stored.Part, bool) {
 	for _, p := range did.Changes {
-		sc := p.Setting()
-		if p.Key == "" || !sc.ByItems() {
+		sc, items := p.Setting().AsItems()
+		if p.Key == "" || !items {
 			continue
 		}
 		t, err := m.resolve(sc)
@@ -778,12 +780,15 @@ func (m *Module) itemsBack(did stored.Many, k stored.KeyChange) (stored.Part, bo
 			continue
 		}
 		placed, ok := t.key.(settings.Placed)
-		if !ok || placed.Own(m.c.Settings(), t.folder) == k.New {
+		if !ok {
 			return stored.Part{}, false
 		}
-		back, ok := undone(sc, k.Old, k.New)
+		back, ok := undone(t.key, sc, k.Old, k.New)
 		if !ok { // the folder had no list of its own before
 			back.Add, back.Drop = sc.Drop, sc.Add
+		}
+		if placed.Own(m.c.Settings(), t.folder) == k.New {
+			return stored.Part{Undoes: &stored.Undoes{Left: k.New, Add: back.Add, Drop: back.Drop}}, false
 		}
 		return stored.Part{Key: p.Key, Folder: p.Folder, Add: back.Add, Drop: back.Drop}, true
 	}
@@ -824,10 +829,10 @@ func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
 	var a, did stored.Many
 	_ = json.Unmarshal([]byte(r.Content), &did)
 	for _, k := range d.Keys {
-		if back, ok := m.itemsBack(did, k); ok && listed(k.Folder) {
-			a.Changes = append(a.Changes, back)
+		if items, ok := m.itemsBack(did, k); ok && listed(k.Folder) {
+			a.Changes = append(a.Changes, items)
 		} else if listed(k.Folder) {
-			back := stored.Part{Key: k.Name, Folder: k.Folder, Remove: k.Old == "", Set: stored.InJSON(k.New)}
+			back := stored.Part{Key: k.Name, Folder: k.Folder, Remove: k.Old == "", Set: stored.InJSON(k.New), Undoes: items.Undoes}
 			if !back.Remove {
 				back.Value = stored.InJSON(k.Old)
 			}

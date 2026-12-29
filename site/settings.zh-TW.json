@@ -484,16 +484,20 @@
     "to": "Nestbox 是否在你的對話裡顯示未結束的事件，以及如何顯示。"
   },
   "events.notice.way/doc": {
-    "en": "Whether nestbox tells you of open events that need you: with your next turn in any session, or not at all.",
-    "to": "Nestbox 是否告訴你需要你處理的未結束事件：隨著你在任何對話的下一個回合顯示，或完全不顯示。"
+    "en": "Whether nestbox tells you of open events that need you: with your next turn in any session, or in a turn of its own in one session, which spends usage; or not at all.",
+    "to": "Nestbox 是否告訴你需要你處理的未結束事件：隨著你在任何對話的下一個回合顯示；或在指定的一個對話開始專用的回合告知，會使用用量；或完全不告知。"
   },
   "events.notice.way/details/1": {
-    "en": "As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage. It is left out in a turn in which the session listed the events.",
-    "to": "與 `inbox.notice.way` 相同，對象是 `nestbox events` 列為未結束的事件。Claude 不會收到這些內容，也不使用用量。對話在該回合列出過事件時不顯示。"
+    "en": "As `inbox.notice.way`, for the events that `nestbox events` lists as open. With `next_turn` Claude is not given it and it spends no usage; it is left out in a turn in which the session listed the events. Each notice of `automatic` and `scheduled` is a turn of its own, which spends usage.",
+    "to": "與 `inbox.notice.way` 相同，對象是 `nestbox events` 列為未結束的事件。設為 `next_turn` 時，Claude 不會收到這些內容，也不使用用量；對話在該回合列出過事件時不顯示。`automatic` 與 `scheduled` 的每次提醒都是一個專用的回合，會使用用量。"
   },
-  "values/`off` or `next_turn`": {
-    "en": "`off` or `next_turn`",
-    "to": "`off` 或 `next_turn`"
+  "events.notice.way/details/2": {
+    "en": "Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting `crossSessionInbound` at `accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too.",
+    "to": "略過權限詢問時，Claude Code 只有在其設定 `crossSessionInbound` 為 `accept` 時，才讓 Nestbox 開始回合。若你沒有自行設定，Nestbox 會從該對話的服務下次啟動起設定它。此後，其他對話以 Claude Code 自己的工具寄出的訊息，也會送進同樣略過這些詢問的對話。"
+  },
+  "values/`off`, `next_turn`, `automatic` or `scheduled`": {
+    "en": "`off`, `next_turn`, `automatic` or `scheduled`",
+    "to": "`off`、`next_turn`、`automatic` 或 `scheduled`"
   },
   "events.notice.way/examples/1": {
     "en": "Be shown in your turns what needs you.",
@@ -524,8 +528,8 @@
     "to": "新事件以表格顯示，之後依 events.notice.format 的設定。"
   },
   "events.notice.repeat/doc": {
-    "en": "When a session shows the notice of events again while nothing is new, as inbox.notice.repeat.",
-    "to": "沒有新事件時，對話何時再次顯示事件提醒，與 inbox.notice.repeat 相同。"
+    "en": "When the notice of events comes again while nothing is new, as inbox.notice.repeat.",
+    "to": "沒有新事件時，事件提醒何時再次出現，與 inbox.notice.repeat 相同。"
   },
   "values/`always`, `once` or a length of time": {
     "en": "`always`, `once` or a length of time",
@@ -558,6 +562,38 @@
   "events.notice.folders/examples/1": {
     "en": "Show it in the entry and in one folder alone.",
     "to": "只在入口與一個資料夾顯示。"
+  },
+  "events.notice.timing/doc": {
+    "en": "When the notice of events is told with the way scheduled, which needs it.",
+    "to": "以 scheduled 方式告知時，事件提醒的時間；scheduled 必須設定這一項。"
+  },
+  "values/a table with `at` and `days`, or `every`, such as `{at = \"18:00\"}`": {
+    "en": "a table with `at` and `days`, or `every`, such as `{at = \"18:00\"}`",
+    "to": "含有 `at` 與 `days`，或 `every` 的表格，例如 `{at = \"18:00\"}`"
+  },
+  "events.notice.timing/examples/1": {
+    "en": "Be told at six in the evening.",
+    "to": "每天傍晚六點告知。"
+  },
+  "events.notice.timing/examples/2": {
+    "en": "Be told twice on two days of the week.",
+    "to": "每週其中兩天，各告知兩次。"
+  },
+  "events.notice.show_in/doc": {
+    "en": "The session that tells of events with the ways automatic and scheduled, which need it.",
+    "to": "以 automatic 與 scheduled 方式告知事件的對話；這兩種方式必須設定這一項。"
+  },
+  "events.notice.show_in/details/1": {
+    "en": "As `inbox.notice.show_in`: each notice is a turn there, which spends usage.",
+    "to": "與 `inbox.notice.show_in` 相同：每次提醒都是該對話的一個回合，會使用用量。"
+  },
+  "values/a session's address, such as `entry/1`": {
+    "en": "a session's address, such as `entry/1`",
+    "to": "對話的地址，例如 `entry/1`"
+  },
+  "events.notice.show_in/examples/1": {
+    "en": "Be told in a session of the entry.",
+    "to": "在入口的一個對話告知。"
   },
   "folder/about": {
     "en": "One folder's own values. Set them with `--folder <name>`.",
@@ -820,16 +856,32 @@
     "to": "這種訊息超過三天才計入。"
   },
   "inbox.notice.way/doc": {
-    "en": "Whether nestbox tells you of the inbox's unclaimed messages: with your next turn in any session, or not at all.",
-    "to": "Nestbox 是否告訴你收件夾裡無人認領的訊息：隨著你在任何對話的下一個回合顯示，或完全不顯示。"
+    "en": "Whether nestbox tells you of the inbox's unclaimed messages: with your next turn in any session, or in a turn of its own in one session, which spends usage; or not at all.",
+    "to": "Nestbox 是否告訴你收件夾裡無人認領的訊息：隨著你在任何對話的下一個回合顯示；或在指定的一個對話開始專用的回合告知，會使用用量；或完全不告知。"
   },
   "inbox.notice.way/details/1": {
     "en": "With `next_turn` nestbox itself shows how many there are, with their senders and first words, in each turn that you begin. Claude is not given it and it spends no usage. The messages stay as they are: ask a session for them, or run `nestbox inbox --unclaimed`. It is left out in a turn in which the session listed or read the inbox, and in sessions you opened by hand.",
     "to": "設為 `next_turn` 時，由 Nestbox 在你開始的每個回合顯示訊息數量、寄件者與開頭文字。Claude 不會收到這些內容，也不使用用量。訊息維持原狀：請某個對話處理，或執行 `nestbox inbox --unclaimed`。對話在該回合列出或讀取過收件夾時不顯示；你自行開啟的對話也不顯示。"
   },
+  "inbox.notice.way/details/2": {
+    "en": "`automatic` tells of them as soon as one is unclaimed, `scheduled` at the times of `inbox.notice.timing`: nestbox begins a turn in the session of `inbox.notice.show_in`, once it is idle, and Claude says in one line how many there are and from whom. Each such turn spends usage and reads that session's whole context. None begins while a usage limit is met.",
+    "to": "`automatic` 在出現無人認領的訊息時立即告知，`scheduled` 在 `inbox.notice.timing` 的時間告知：`inbox.notice.show_in` 的對話閒置後，Nestbox 在其中開始一個回合，由 Claude 以一行說明數量與寄件者。每個這樣的回合都會使用用量，並讀取該對話的完整內容。達到用量上限期間不會開始。"
+  },
+  "inbox.notice.way/details/3": {
+    "en": "Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting `crossSessionInbound` at `accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too.",
+    "to": "略過權限詢問時，Claude Code 只有在其設定 `crossSessionInbound` 為 `accept` 時，才讓 Nestbox 開始回合。若你沒有自行設定，Nestbox 會從該對話的服務下次啟動起設定它。此後，其他對話以 Claude Code 自己的工具寄出的訊息，也會送進同樣略過這些詢問的對話。"
+  },
+  "inbox.notice.way/details/4": {
+    "en": "Several ways are written as a list.",
+    "to": "使用多種方式時，以清單填寫。"
+  },
   "inbox.notice.way/examples/1": {
     "en": "Be shown in your turns what nobody has.",
     "to": "在你的回合裡顯示無人認領的訊息。"
+  },
+  "inbox.notice.way/examples/2": {
+    "en": "Be told of it at once as well, in the session of inbox.notice.show_in.",
+    "to": "同時也在 inbox.notice.show_in 的對話立即告知。"
   },
   "inbox.notice.format/doc": {
     "en": "How the notice of unclaimed messages looks: a folded row at the end of the turn, or a table, a quote or a line below the answer.",
@@ -864,12 +916,12 @@
     "to": "新訊息以表格顯示，之後依 inbox.notice.format 的設定。"
   },
   "inbox.notice.repeat/doc": {
-    "en": "When a session shows the notice again while nothing is new: always, at each turn; after a length of time; or once, not at all.",
-    "to": "沒有新訊息時，對話何時再次顯示提醒：always，每個回合；經過一段時間後；或 once，不再顯示。"
+    "en": "When the notice comes again while nothing is new: always, after a length of time, or once, not at all; unset: always with next_turn, else after a day.",
+    "to": "沒有新訊息時，提醒何時再次出現：always，每次都出現；經過一段時間後；或 once，不再出現。未設定時，next_turn 為 always，其他方式為一天後。"
   },
   "inbox.notice.repeat/details/1": {
-    "en": "A message that is new to the session brings the whole notice back, with those that it has shown before.",
-    "to": "出現對話尚未顯示過的訊息時，整則提醒會再次顯示，包含先前顯示過的訊息。"
+    "en": "`always` is at each of your turns and at each time of `scheduled`; `automatic`, which would begin one turn after another, takes it as a day, and never comes again within the hour. A new message brings the whole notice back, with those that it has told of before.",
+    "to": "`always` 是在你的每個回合，以及 `scheduled` 的每個時間；`automatic` 若照此執行會不斷開始新的回合，因此視為一天一次，且一小時內不會重複。有新訊息時，整則提醒會再次出現，包含先前告知過的訊息。"
   },
   "inbox.notice.repeat/examples/1": {
     "en": "Be shown the notice again only when there is something new.",
@@ -902,6 +954,34 @@
   "inbox.notice.folders/examples/1": {
     "en": "Show it in the entry and in one folder alone.",
     "to": "只在入口與一個資料夾顯示。"
+  },
+  "inbox.notice.timing/doc": {
+    "en": "When the notice of unclaimed messages is told with the way scheduled, which needs it.",
+    "to": "以 scheduled 方式告知時，無人認領訊息的提醒的時間；scheduled 必須設定這一項。"
+  },
+  "inbox.notice.timing/details/1": {
+    "en": "With nothing to tell no turn begins. A time at which the session could not be reached has passed, and the next one tells; while it is at work the notice waits until it is idle.",
+    "to": "沒有需要告知的內容時，不會開始回合。無法聯絡該對話的時間視為已過，由下一個時間告知；對話正在工作時，提醒會等到它閒置。"
+  },
+  "inbox.notice.timing/examples/1": {
+    "en": "Be told at six in the evening.",
+    "to": "每天傍晚六點告知。"
+  },
+  "inbox.notice.timing/examples/2": {
+    "en": "Be told twice on two days of the week.",
+    "to": "每週其中兩天，各告知兩次。"
+  },
+  "inbox.notice.show_in/doc": {
+    "en": "The session that tells of unclaimed messages with the ways automatic and scheduled, which need it.",
+    "to": "以 automatic 與 scheduled 方式告知無人認領的訊息的對話；這兩種方式必須設定這一項。"
+  },
+  "inbox.notice.show_in/details/1": {
+    "en": "Each notice is a turn there, which spends usage and reads the session's whole context, so a session with little in it costs least. While that session is archived, gone or of another account than the one in use, the notice is shown with your next turn instead, with a line that says so.",
+    "to": "每次提醒都是該對話的一個回合，會使用用量並讀取該對話的完整內容，因此內容少的對話花費最少。該對話已封存、不存在或屬於目前未使用的帳號時，改在你的下一個回合顯示提醒，並附上一行說明。"
+  },
+  "inbox.notice.show_in/examples/1": {
+    "en": "Be told in a session of the entry.",
+    "to": "在入口的一個對話告知。"
   },
   "limits/about": {
     "en": "The caps on nestbox's own logs, and the free disk and memory below which you are told.",

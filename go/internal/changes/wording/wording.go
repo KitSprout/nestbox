@@ -546,13 +546,22 @@ func Cell(v ccsettings.Value) string {
 
 // ItemRows name the items that a change adds or drops, and those it leaves out.
 func ItemRows(add bool, key string, did, left []string) []string {
-	names := []string{"Drop from " + key + ": ", "Not there, left out: "}
+	verb := "Drop from "
 	if add {
-		names = []string{"Add to " + key + ": ", "There already, left out: "}
+		verb = "Add to "
 	}
-	out := []string{names[0] + strings.Join(did, ", ")}
+	out := []string{verb + key + ": " + strings.Join(did, ", ")}
 	if len(left) > 0 {
-		out = append(out, names[1]+strings.Join(left, ", "))
+		out = append(out, LeftOut(add, left))
 	}
 	return out
+}
+
+// LeftOut names the items that a change does not add, or drop, since they are there
+// already, or are not there.
+func LeftOut(add bool, left []string) string {
+	if add {
+		return "There already, left out: " + strings.Join(left, ", ")
+	}
+	return "Not there, left out: " + strings.Join(left, ", ")
 }
