@@ -217,6 +217,9 @@ type Proposed struct {
 	// Outcome is, for a change applied at once, what is true now of its
 	// target (StateReply.Outcome).
 	Outcome string `json:"outcome,omitempty"`
+	// Sessions are the changes that sessions had asked for and that waited, whose place
+	// this one takes.
+	Sessions []string `json:"replaces_of_sessions,omitempty"`
 }
 
 // refused is an error a kind returns from Plan for the content.
@@ -749,6 +752,9 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 			out.AtTerminal, out.HooksBroken = s.h.Mode(p.Caller) == modeDenies, !s.h.HooksRun(p.Caller)
 		}
 		for _, old := range replaced {
+			if sessionIn(old.AskedBy) != "" {
+				out.Sessions = append(out.Sessions, old.ID)
+			}
 			old.State, old.Decided, old.Reason = confirm.Superseded, now, "replaced by "+id
 			s.end(old)
 		}

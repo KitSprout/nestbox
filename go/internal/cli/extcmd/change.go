@@ -55,19 +55,36 @@ const (
 // set, is done once nestbox has taken the change and before it is confirmed, such as
 // giving it what it does not hold itself.
 func change(r *console.Run, kind string, content any, beside func(id string) *api.Error) (standing, *api.Error) {
-	b, err := json.Marshal(content)
-	if err != nil {
-		return standing{}, failure("The change cannot be written: %v.", err)
-	}
-	var made struct {
-		ID string `json:"id"`
-	}
-	if e := ask(r, kind, json.RawMessage(b), &made); e != nil {
+	made, e := propose(r, kind, content)
+	if e != nil {
 		return standing{}, e
 	}
+	if n := len(made.Sessions); n > 0 {
+		r.Say("This takes the place of %s, which a session proposed and which was not confirmed yet.", strings.Join(made.Sessions, ", "))
+	}
+	return confirmed(r, made, beside)
+}
+
+// asked is a change that was made and is not confirmed.
+type asked struct {
+	ID        string   `json:"id"`
+	Statement string   `json:"statement"`
+	Sessions  []string `json:"replaces_of_sessions"`
+}
+
+func propose(r *console.Run, kind string, content any) (made asked, e *api.Error) {
+	b, err := json.Marshal(content)
+	if err != nil {
+		return made, failure("The change cannot be written: %v.", err)
+	}
+	return made, ask(r, kind, json.RawMessage(b), &made)
+}
+
+// confirmed confirms the change that was made, after beside, and follows it.
+func confirmed(r *console.Run, made asked, beside func(id string) *api.Error) (standing, *api.Error) {
 	if beside != nil {
 		if e := beside(made.ID); e != nil {
-			_ = ask(r, opReject, made, nil) // else it expires
+			_ = ask(r, opReject, changeID{ID: made.ID}, nil) // else it expires
 			return standing{}, e
 		}
 	}

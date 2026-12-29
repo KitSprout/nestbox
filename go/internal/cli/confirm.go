@@ -19,27 +19,16 @@ import (
 // unless the answer is yes.
 func created(r *console.Run, p proposed) int {
 	if !p.Ask {
-		state(r, strings.Split(strings.TrimRight(p.Statement, "\n"), "\n"))
+		r.State(p.Statement)
 		line := "To confirm it, run: nestbox changes confirm " + p.ID
 		r.Say("%s", line)
 		return endedAs(r, p.raw, line)
 	}
 	if p.Yes {
-		state(r, strings.Split(strings.TrimRight(p.Statement, "\n"), "\n"))
+		r.State(p.Statement)
 		return sendConfirm(r, p)
 	}
 	return ask(r, p, true)
-}
-
-// state prints the lines of a statement, its empty line too.
-func state(r *console.Run, lines []string) {
-	for _, l := range lines {
-		if l == "" {
-			r.Prose().Blank()
-			continue
-		}
-		r.Prose().Line(0, 2, l)
-	}
 }
 
 // appliedAtOnce tells a change that needed no confirmation in one line:
@@ -128,7 +117,7 @@ func ask(r *console.Run, p proposed, own bool) int {
 		if s, asks := strings.CutSuffix(lines[0], "?"); asks {
 			lines[0] = s + "."
 		}
-		state(r, lines)
+		r.State(strings.Join(lines, "\n"))
 		r.Prose().Question(textfmt.Continue)
 	}
 	line, ok := r.ReadLine()

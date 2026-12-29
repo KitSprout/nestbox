@@ -454,36 +454,43 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 	if e := OwnTerminal(r); e != nil {
 		return r.PrintError(e)
 	}
-	x, l, e := open(r, p.Args[0])
+	x, _, e := open(r, p.Args[0])
 	if e != nil {
 		return r.PrintError(e)
 	}
-	ask := fmt.Sprintf("Remove %s?", x.Name)
-	if l.Data != "" {
-		ask += " Its data is kept in " + l.Data + "."
+	made, e := propose(r, extension.KindRemove, extension.RemoveContent{Extension: x.Name, From: x.Revision})
+	if e != nil {
+		return r.PrintError(e)
 	}
+	r.State(made.Statement)
 	r.Hear()
-	if !asker(r, "").Yes(ask) {
+	if !asker(r, "").Yes(fmt.Sprintf("Remove %s?", x.Name)) {
+		_ = ask(r, opReject, changeID{ID: made.ID}, nil) // else it expires
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
 	var before func(string) *api.Error
 	if x.Record.Messages != nil {
-		if _, e := messagesReady(r, x.Name, "removed"); e != nil {
-			return r.PrintError(e)
-		}
 		// The folders' subscriptions that name it go once it is sure that it can be
 		// removed, and before it is.
 		before = func(string) *api.Error {
+			if now, _, e := open(r, x.Name); e != nil {
+				return e
+			} else if now.Revision != x.Revision {
+				return failure("%s was changed meanwhile, so nothing was changed; ask for the change again", x.Name)
+			}
+			if _, e := messagesReady(r, x.Name, "removed"); e != nil {
+				return e
+			}
 			if e := deliver(r, x.Name, nil, "", "", false); e != nil {
 				return failure("%s was not removed: the folders' subscriptions that name it were not changed: %s", x.Name, strings.TrimSuffix(e.Error(), "."))
 			}
 			return nil
 		}
 	}
-	made, e := change(r, extension.KindRemove, extension.RemoveContent{Extension: x.Name, From: x.Revision}, before)
+	s, e := confirmed(r, made, before)
 	if e != nil {
 		return r.PrintError(e)
 	}
-	return finish(r, x.Name, "", made)
+	return finish(r, x.Name, "", s)
 }
