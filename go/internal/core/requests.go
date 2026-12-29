@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/core/answer"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/refusal"
@@ -375,39 +376,14 @@ func (w *Warden) Public(req api.Request, r api.Response) (made api.Response) {
 	defer func() { // no answer's form may end the warden
 		if p := recover(); p != nil {
 			w.log.Error("core.answer", logx.Code(fmt.Errorf("panic: %v", p), "panic"), "making the public form of an answer failed", "op", req.Op)
-			made = refusedIn(r.Host, &api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "The answer could not be written in its form."})
+			made = answer.Refused(r.Host, &api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "The answer could not be written in its form."})
 		}
 	}()
-	made = PublicAnswer(w.forms, req, r)
+	made = answer.Public(w.forms, req, r)
 	if r.OK && !made.OK {
 		w.log.Warn("core.answer", made.Error.Code, "an answer could not be given its public form", "op", req.Op, "why", made.Error.Message)
 	}
 	return made
-}
-
-// PublicAnswer is the answer r to req as the warden writes it to the socket;
-// forms are decl.PublicForms of the program.
-func PublicAnswer(forms map[string]decl.Command, req api.Request, r api.Response) api.Response {
-	c, ok := forms[req.Op]
-	if req.Want == nil || !ok || !r.OK || r.WaitingFor != "" {
-		return r
-	}
-	pick, err := c.Pick(req.Want.Fields, req.Want.Verbose)
-	if err != nil {
-		return refusedIn(r.Host, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: err.Error()})
-	}
-	r.Public = true
-	if r.Data, err = c.Public(r.Data, r.Host, pick, req.Want.Limit); err != nil {
-		return refusedIn(r.Host, &api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "The answer could not be written in its form: " + err.Error() + "."})
-	}
-	return r
-}
-
-// refusedIn is the answer with an error e of this host.
-func refusedIn(host string, e *api.Error) api.Response {
-	r := api.Fail(e)
-	r.Host = host
-	return r
 }
 
 // callerError says why the caller may not make the call and where it can.

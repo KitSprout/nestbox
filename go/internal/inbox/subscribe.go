@@ -252,11 +252,38 @@ func (m *Module) listFacts(changed []change.ListChange) subscribe.Facts {
 		folder, _, _ := strings.Cut(session, "/")
 		return records.StartMode(m.c, folder)
 	}
+	f.Opens = m.opens
 	f.Line = func(session string) subscribe.Line {
 		folder, _, _ := strings.Cut(session, "/")
 		return subscribe.Line{Now: records.TakesLine(m.c, folder, f.Mode(session)), Later: records.TakesLineLater(m.c, folder)}
 	}
 	return f
+}
+
+// modeSkips is the permission mode in which a session skips permission questions.
+const modeSkips = "bypassPermissions"
+
+// opens are the folders, of the one named or for "" of those that go by the host's list,
+// into whose sessions an item that begins turns lets more than it brings in itself: such a
+// session takes a line from outside only with a setting that lets in other sessions' too.
+func (m *Module) opens(folder string) (out []string) {
+	set := m.c.Settings()
+	all := []string{folder}
+	if folder == "" {
+		all = slices.DeleteFunc(append([]string{core.EntryFolder}, set.Folders()...), func(f string) bool { _, own := lists.Own(set, f); return own })
+	}
+	for _, f := range all {
+		skips := records.StartMode(m.c, f) == modeSkips
+		_ = m.c.Tx(func(tx *store.Tx) error {
+			list, err := records.Talks(m.c, tx, f)
+			skips = skips || slices.ContainsFunc(list, func(t records.Talk) bool { return t.Open && t.Mode == modeSkips })
+			return err
+		})
+		if skips && records.TakesLineLater(m.c, f) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // peersData says whether the messages of other sessions are information alone in the
