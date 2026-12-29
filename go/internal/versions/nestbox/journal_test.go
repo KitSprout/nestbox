@@ -630,8 +630,8 @@ func TestAnUpdateThatWaitsStaysBackWhileOneThatConvertsIsPrepared(t *testing.T) 
 	e.wantProceeds("while the other is on its way", 0)
 }
 
-// With the updates off no folder is what the rest of an update waits for.
-func TestAnUpdateThatIsHeldByOffModeNamesNoFolders(t *testing.T) {
+// With the updates off no folder is what the rest of an update waits for, but the user.
+func TestAnUpdateThatOffModePausesSaysHowItIsFinished(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{journal: atServices()})
 	e.busy(true, "a")
@@ -644,9 +644,14 @@ func TestAnUpdateThatIsHeldByOffModeNamesNoFolders(t *testing.T) {
 	if n := e.open("keeper_update_delayed"); n != 0 {
 		t.Errorf("turned off: %d open", n)
 	}
-	e.busy(false, "a")
-	if got := e.switchText(); got != "switching to 1.1.0: services" {
-		t.Errorf("shown as %q", got)
+	for _, busy := range []bool{true, false} {
+		e.busy(busy, "a")
+		if got := e.switchText(); got != "switching to 1.1.0: services, paused while update.nestbox is off: run 'nestbox update run' to finish it" {
+			t.Errorf("shown as %q", got)
+		}
+		if s := e.m.Versions().Switch; s.WaitingFor != "" || len(s.Folders) != 0 || s.Unsettled != pausedOff {
+			t.Errorf("in nestbox version: %+v", s)
+		}
 	}
 	e.w.set("nestbox = \"auto\"")
 	e.Settle()

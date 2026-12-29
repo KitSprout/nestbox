@@ -123,8 +123,7 @@ func limitParallel() {
 // so macOS, which checks a newly written executable at its first run, has
 // nothing new to check). The run's own link (selfLink) is named nestbox too:
 // with no mode file beside it, it goes on as the relay or the helper keeper. It notes each start in launches beside it, then does
-// what the mode file beside it says: "hang" ignores SIGTERM and never
-// connects, "exit" exits at once (status 7); anything else goes on as the
+// what the mode file beside it says: "exit" exits at once (status 7); anything else goes on as the
 // test relay or the helper keeper, as the arguments say.
 func placedWarden() {
 	if filepath.Base(os.Args[0]) != "nestbox" {
@@ -133,21 +132,11 @@ func placedWarden() {
 	d := filepath.Dir(os.Args[0])
 	mode, _ := os.ReadFile(filepath.Join(d, "mode"))
 	m := strings.TrimSpace(string(mode))
-	if m == "hang" {
-		// The start is noted only once SIGTERM is ignored, so a noted start
-		// can be signalled at once.
-		signal.Ignore(syscall.SIGTERM)
-	}
 	if f, err := os.OpenFile(filepath.Join(d, "launches"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
 		fmt.Fprintln(f, filepath.Base(d))
 		f.Close()
 	}
-	switch m {
-	case "hang":
-		for {
-			<-realClock.NewTimer(time.Hour).C()
-		}
-	case "exit":
+	if m == "exit" {
 		os.Exit(7)
 	}
 }

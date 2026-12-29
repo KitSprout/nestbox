@@ -62,11 +62,17 @@ func (m *Part) switchForm() *api.SwitchUnderWay {
 	return nil
 }
 
+// pausedOff is said of an update whose services have come over, or do so, while updates
+// are off: it ends once the user asks for one.
+const pausedOff = "paused while update.nestbox is off: run 'nestbox update run' to finish it"
+
 // bringsForm is the stage in which the services come over, with what this warden
 // knows of the wait and the journal does not: the job, or the folders at work.
 func (m *Part) bringsForm(j *switchlog.Journal) *api.SwitchUnderWay {
 	u := j.Form()
 	switch job := m.jobBefore(); {
+	case !m.mayProceed():
+		u.WaitingFor, u.Unsettled = "", pausedOff
 	case job != "":
 		u.WaitingFor = job
 	case m.immediate():
@@ -76,9 +82,6 @@ func (m *Part) bringsForm(j *switchlog.Journal) *api.SwitchUnderWay {
 			if en, _ := m.c.Facts().Enabled(folder); en && m.c.Servers().OfKeeper(folder) && m.c.Facts().Busy(ipc.Folder(folder)) {
 				u.Folders = append(u.Folders, folder)
 			}
-		}
-		if len(u.Folders) == 0 && !m.mayProceed() {
-			u.WaitingFor = "" // updates are off: no folder holds it back
 		}
 	}
 	return u

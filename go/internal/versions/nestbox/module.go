@@ -594,7 +594,9 @@ func (m *Part) underWay() *switchlog.Journal {
 func (m *Part) until(j *switchlog.Journal) string {
 	u := j.Form()
 	if m.brings() != nil {
-		u = m.bringsForm(j)
+		if u = m.bringsForm(j); u.Unsettled != "" {
+			return u.Unsettled
+		}
 	}
 	switch {
 	case u.WaitingFor == switchlog.WaitIdle:
