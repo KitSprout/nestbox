@@ -379,6 +379,7 @@ func checkChanges(t *testing.T, want map[string]changeExpect, before, after map[
 // settingsNow writes the settings of the releases' data that this version names
 // or writes in another way: in the contents of changes and in the files.
 var settingsNow = strings.NewReplacer(`"entry.extra_flags"`, `"entry.service.extra_flags"`, "::entry.extra_flags", "::entry.service.extra_flags",
+	`["claudever", "selfupdate"`, `["versions"`, `[\"claudever\", \"selfupdate\"`, `[\"versions\"`,
 	`"+3:30`, `"03:30`, "[entry]\nextra_flags = ", "[entry]\nservice.extra_flags = ")
 
 // inFormTwo is a settings file of form 1 with the new number, the settings that

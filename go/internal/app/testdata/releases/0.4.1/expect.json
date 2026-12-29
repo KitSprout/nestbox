@@ -215,7 +215,7 @@
         "file": "'host.toml'"
       },
       "becomes": {
-        "content": "'schema = 2\n# host.toml: this host''s nestbox settings and the host entry''s start options. A key left out takes its default; nestbox settings keys lists them.\n\n# my host\n[entry]\nservice.extra_flags = [\"--verbose\"]\nsubscribe = [\"messages\", { at = \"18:00\", from = \"notes\" }, { when = \"start\" }, { do = \"notice\" }, { code = \"disk_low\", kind = \"event\", when = \"start\" }]\n\n[defaults]\nsubscribe = [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }]\n\n[inbox]\nwaiting_notice_after = \"12h\" # twice a day\nclaim_warn_after = \"6h\"\n\n[log]\ndebug = [\"claudever\", \"selfupdate\", \"folder:web\"]\n\n[backup]\ndestination = \"/Users/you/backups\"\nschedule = \"03:30\"\n'"
+        "content": "'schema = 2\n# host.toml: this host''s nestbox settings and the host entry''s start options. A key left out takes its default; nestbox settings keys lists them.\n\n# my host\n[entry]\nservice.extra_flags = [\"--verbose\"]\nsubscribe = [\"messages\", { at = \"18:00\", from = \"notes\" }, { when = \"start\" }, { do = \"notice\" }, { code = \"disk_low\", kind = \"event\", when = \"start\" }]\n\n[defaults]\nsubscribe = [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }]\n\n[inbox]\nwaiting_notice_after = \"12h\" # twice a day\nclaim_warn_after = \"6h\"\n\n[log]\ndebug = [\"versions\", \"folder:web\"]\n\n[backup]\ndestination = \"/Users/you/backups\"\nschedule = \"03:30\"\n'"
       }
     },
     "claudever_state": {
@@ -1550,7 +1550,7 @@
       ],
       "content": {
         "key": "log.debug",
-        "value": "[\"claudever\", \"selfupdate\", \"folder:web\"]"
+        "value": "[\"versions\", \"folder:web\"]"
       },
       "what": "log.debug: add claudever, selfupdate, folder:web"
     },
@@ -1961,8 +1961,7 @@
         },
         "log": {
           "debug": [
-            "claudever",
-            "selfupdate",
+            "versions",
             "folder:web"
           ]
         },
@@ -2094,8 +2093,7 @@
         },
         "log": {
           "debug": [
-            "claudever",
-            "selfupdate",
+            "versions",
             "folder:web"
           ]
         },
