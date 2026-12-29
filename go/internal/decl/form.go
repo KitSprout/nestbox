@@ -414,6 +414,9 @@ func (c Command) checkText(f *Form) (missing []string) {
 	for _, e := range l.EmptyBecause {
 		look(f.Fields, e.Member)
 	}
+	if l.Unshown != "" {
+		look(f.Fields, OfOtherAccounts)
+	}
 	return missing
 }
 

@@ -47,7 +47,7 @@ func (m *Module) judgeRunning(folder string, output []byte, whole bool, dbg debu
 	}
 	if j.State == StateDown && j.Reason == reasonNotOnline && m.probeState == probeOK {
 		if v, ok := m.offVar(folder); ok {
-			m.hold(folder, reasonRCEnv, v)
+			m.hold(folder, s.run, reasonRCEnv, v)
 			return
 		}
 	}
@@ -132,7 +132,7 @@ func (m *Module) ended(folder string, pid int, since time.Time, p ipc.ServicePro
 	}
 	if p.ExitCode != nil && *p.ExitCode == claudetext.ExitCannotRegister && m.probeState == probeOK && !refused {
 		if v, ok := m.offVar(folder); ok {
-			m.hold(folder, reasonRCEnv, v)
+			m.hold(folder, m.state(folder).runOf(pid), reasonRCEnv, v)
 			return
 		}
 	}
@@ -179,17 +179,17 @@ func (m *Module) cause(folder string, pid int, reason string) bool {
 		if m.probeState == probeFailed {
 			return false
 		}
-		m.hold(folder, reasonLoginInvalid, loginPolicyDetail)
+		m.hold(folder, s.runOf(pid), reasonLoginInvalid, loginPolicyDetail)
 		return true
 	case claudetext.NeedDisabled:
 		if m.probeState == probeFailed {
 			return false
 		}
-		m.hold(folder, reason, "")
+		m.hold(folder, s.runOf(pid), reason, "")
 		return true
 	case claudetext.NeedEnv:
 		v, _ := m.offVar(folder)
-		m.hold(folder, reasonRCEnv, v)
+		m.hold(folder, s.runOf(pid), reasonRCEnv, v)
 		return true
 	}
 	m.c.Log().Info("online.cause", "the service stopped at a question nobody answered", "folder", folder,
@@ -286,7 +286,7 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 	changed := s.reported && (v != s.verdict || !s.recorded)
 	s.recorded = s.recorded || s.reported
 	s.verdict = v
-	m.c.Publish(facts.SetOnline(ipc.Folder(folder), v))
+	m.publish(folder, v)
 	if !en || !f.PathPresent(folder) {
 		if changed {
 			m.save(folder)

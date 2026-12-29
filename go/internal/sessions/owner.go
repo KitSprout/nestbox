@@ -49,21 +49,57 @@ func (m *Module) startOwners() {
 		}
 	}))
 	m.c.On(core.OnFact(facts.FactAccount, core.Observe, func(fc facts.Change) {
-		if fc.Old == nil {
-			return // the first account known, not another one
+		if fc.Old != nil { // else the first account known, not another one
+			// The active sessions at once, those opened by hand too, since the query that
+			// brought the change to light is answered after this; they are few. The others follow.
+			m.readActiveOwners()
+			m.readOwners()
 		}
-		// The active sessions of the services at once, since the query that brought the change
-		// to light is answered after this; they are few. Their rows, and the others, follow.
-		for _, cv := range m.sessions {
-			followOwner(cv)
-		}
-		m.readOwners()
+		m.judge()
+		m.renameIdle()
 	}))
 	m.readOwners()
 }
 
+// otherAccounts are the accounts of recorded sessions that are another one than the
+// account in use.
+func (m *Module) otherAccounts(tx *store.Tx) ([]string, error) {
+	rows, err := tx.Query(`SELECT DISTINCT organization FROM sessions WHERE organization <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var o string
+		if err := rows.Scan(&o); err != nil {
+			return nil, err
+		}
+		if !m.c.Facts().OfAccountInUse(o) {
+			out = append(out, o)
+		}
+	}
+	return out, rows.Err()
+}
+
 // ownerJob is a recorded session of which it is not known whose it is.
 type ownerJob struct{ id, localID, transcript string }
+
+// activeOwnersTimeout bounds the reading in the warden's loop.
+const activeOwnersTimeout = time.Second
+
+// readActiveOwners reads whose the active sessions are of which it is not known.
+func (m *Module) readActiveOwners() {
+	jobs, err := m.unowned(`AND state = '` + stateActive + `'`)
+	if err == nil && len(jobs) > 0 {
+		ctx, cancel := clock.WithTimeout(context.Background(), m.c.Clock(), activeOwnersTimeout)
+		defer cancel()
+		err = m.keepOwners(ownersOf(ctx, m.c.Layout().ConfigDir, jobs).owners)
+	}
+	if err != nil {
+		m.c.Log().WarnErr("sessions.owners", logx.Code(err, "session_save_failed"), "whose the active sessions are could not be recorded")
+	}
+}
 
 // readOwners reads the transcripts of the recorded sessions of which it is not known whose
 // they are, the newest first. One whose transcript is gone or does not say stays unknown.
@@ -73,9 +109,22 @@ func (m *Module) readOwners() {
 		return
 	}
 	m.owners.at = clock.Calendar(m.c.Now())
-	var jobs []ownerJob
-	err := m.c.Tx(func(tx *store.Tx) error {
-		rows, err := tx.Query(`SELECT id, local_id, transcript FROM sessions WHERE organization = '' ORDER BY created DESC, id`)
+	jobs, err := m.unowned("")
+	if err != nil {
+		m.c.Log().WarnErr("sessions.owners", logx.Code(err, "db_read"), "the sessions of no known account could not be read")
+		return
+	}
+	if len(jobs) > 0 {
+		m.owners.busy = true
+		m.nextOwners(jobs, len(jobs), 0, m.c.Now())
+	}
+}
+
+// unowned are the recorded sessions of which it is not known whose they are, the newest
+// first, those that the condition and leaves.
+func (m *Module) unowned(and string) (jobs []ownerJob, err error) {
+	err = m.c.Tx(func(tx *store.Tx) error {
+		rows, err := tx.Query(`SELECT id, local_id, transcript FROM sessions WHERE organization = '' ` + and + ` ORDER BY created DESC, id`)
 		if err != nil {
 			return err
 		}
@@ -89,14 +138,7 @@ func (m *Module) readOwners() {
 		}
 		return rows.Err()
 	})
-	if err != nil {
-		m.c.Log().WarnErr("sessions.owners", logx.Code(err, "db_read"), "the sessions of no known account could not be read")
-		return
-	}
-	if len(jobs) > 0 {
-		m.owners.busy = true
-		m.nextOwners(jobs, len(jobs), 0, m.c.Now())
-	}
+	return jobs, err
 }
 
 // nextOwners reads the next batch of jobs in a worker and records what it found.
@@ -127,6 +169,10 @@ func (m *Module) nextOwners(jobs []ownerJob, all, found int, began time.Time) {
 		}
 		if out.read == 0 {
 			out.read = len(batch) // passed over, or it would go on for good
+		}
+		if len(out.owners) > 0 {
+			m.judge() // one that keeps its folder busy, or that an event names, may be known not to be shown now
+			m.renameIdle()
 		}
 		m.nextOwners(jobs[out.read:], all, found+len(out.owners), began)
 	})

@@ -55,7 +55,7 @@ func Subject(decls []*decl.Decl, op decl.Op, asked, tool string, args json.RawMe
 	}
 	for _, d := range decls {
 		for _, c := range d.Commands() {
-			if c.Op == name && (asked != name || c.Makes(name, args)) {
+			if c.Asks(name) && (asked != name || c.Makes(name, args)) {
 				return "nestbox " + c.Name
 			}
 		}

@@ -452,8 +452,8 @@
     "to": "讀取用量耗了用量"
   },
   "version_switch_delayed/doc": {
-    "en": "A folder has been busy so long that its switch to a new Claude Code version or to the new nestbox plugin still waits; it closes once switched. nestbox restart <name> alone waits for the folder to be idle again, so use --now when the work can stop.",
-    "to": "資料夾忙碌太久，切換到新版 Claude Code 或新版 Nestbox plugin 的動作還在等待；切換後事件就會關閉。單獨執行 `nestbox restart <name>` 也會等資料夾閒置，所以工作可以中斷時請加上 `--now`。"
+    "en": "A folder has been busy, or its service could not be restarted, for so long that its switch to a new Claude Code version or to the new nestbox plugin still waits; it closes once switched. nestbox restart <name> alone waits for the folder to be idle again, so use --now when the work can stop.",
+    "to": "資料夾忙碌太久，或它的服務一直無法重新啟動，切換到新版 Claude Code 或新版 Nestbox plugin 的動作還在等待；切換後事件就會關閉。單獨執行 `nestbox restart <name>` 也會等資料夾閒置，所以工作可以中斷時請加上 `--now`。"
   },
   "version_switch_delayed/messages/1": {
     "en": "Busy, so its switch to Claude Code <version> waits: if its work can stop, run 'nestbox restart <folder> --now' to switch now.",
@@ -466,6 +466,10 @@
   "version_switch_delayed/messages/3": {
     "en": "Busy, so its switch to Claude Code <version> and its restart onto the new nestbox version wait: if its work can stop, run 'nestbox restart <folder> --now' to switch now.",
     "to": "忙碌中，切換到 Claude Code <version> 與改用新版 Nestbox 的重啟都在等待：工作可以中斷時，執行 `nestbox restart <folder> --now` 立刻切換。"
+  },
+  "version_switch_delayed/messages/4": {
+    "en": "Its switch to Claude Code <version> waits, since its service could not be restarted: see 'nestbox status <folder>'.",
+    "to": "切換到 Claude Code <version> 的動作正在等待，因為它的服務無法重新啟動：請看 `nestbox status <folder>`。"
   },
   "version_switch_delayed/status": {
     "en": "switch waiting",

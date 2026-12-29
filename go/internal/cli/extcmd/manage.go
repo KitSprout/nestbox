@@ -504,7 +504,7 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 	if service {
 		// Stopped before its files go; one that cannot be stopped now stops
 		// once nestbox runs, told below.
-		_ = stopService(r)(x.Name)
+		_ = stopService(r, "its background service")(x.Name)
 	}
 	release, err := extension.Lock(r.Env.Layout, r.Env.Clock)
 	if err != nil {

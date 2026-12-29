@@ -36,9 +36,7 @@ var defaultExtReaders = []extReader{
 	{"cli", []string{"extension.Clashes"},
 		"an install, which looks for an extension with the name of a command before there is a warden"},
 	{"cli/extcmd", []string{"Layout.ExtensionData", "Layout.ExtensionVersion", "extension.Credential", "extension.Data", "extension.DropSending", "extension.Get", "extension.IssueCredential", "extension.List", "extension.Lock", "extension.Open", "extension.ReadServiceNote", "extension.Remove", "extension.SaveSending", "extension.SaveWith", "extension.Settle", "extension.Steps", "extension.TryLockExtension", "manifest.Check", "manifest.CheckPrepared"},
-		"adding, setting, updating and removing write by the command line, which also starts a command of an extension; `extensions check` reads a folder that is not installed"},
-	{"mcp", []string{"extension.Open"},
-		"the tool process of a session starts what a tool of an extension runs"},
+		"adding, setting, updating and removing write by the command line; `extensions check` reads a folder that is not installed"},
 	{"setup/purging", []string{"Layout.ExtensionSecrets", "Layout.Extensions"},
 		"an uninstall that deletes the data"},
 }

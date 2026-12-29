@@ -225,9 +225,11 @@ type Flag struct {
 	// inside another after a dot; "" is the option's own name, its dashes read as
 	// underscores.
 	Field string
-	// Gives is, for a switch that stands for a value of a member, that value:
-	// --user gives target the value user.
-	Gives string
+	// Op is, for an option that makes the command one about something else, the
+	// operation it then asks for; ArgFields names the members of that one which its
+	// positional arguments fill, as the command's own ArgFields does.
+	Op        string
+	ArgFields map[string]string
 }
 
 // Column is one column of a list: its heading, the member of a row it shows
@@ -343,6 +345,10 @@ type List struct {
 	// Below gives the paragraphs under the table, made of the answer's rows: what
 	// is too long for a column.
 	Below func(rows []map[string]json.RawMessage) []string
+	// Unshown is what the rows are called in the line under the table that says how
+	// many of another account than the one in use are left out ("sessions"); the
+	// answer has their number in OfOtherAccounts. "" for a list that leaves none out.
+	Unshown string
 	// Footer is a line printed under the table, in the text form only; one
 	// without a text prints none. "<id>" in its text or its arguments stands for
 	// the key of the first row it applies to, so the line names one a reader can
@@ -357,6 +363,10 @@ type List struct {
 	// never travels whole.
 	LimitArg bool
 }
+
+// OfOtherAccounts is the member of a list's answer that counts the rows left out since
+// they are of another account than the one in use.
+const OfOtherAccounts = "of_other_accounts"
 
 // Shown are the columns of the list's text: all of them in the full one.
 func (l *List) Shown(full bool) []Column {

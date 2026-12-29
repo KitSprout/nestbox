@@ -22,7 +22,7 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/textfmt"
-	"nestbox/internal/versions/claudever"
+	"nestbox/internal/versions/claude"
 )
 
 const (
@@ -119,7 +119,7 @@ func (s *switching) saveDatabase(ctx context.Context, l *switchlog.List, sides m
 		return err
 	}
 	inUse := func(tx *sql.Tx) (err error) {
-		l.Versions.ClaudeCode, err = claudever.InUse(tx)
+		l.Versions.ClaudeCode, err = claude.InUse(tx)
 		return err
 	}
 	db, err := store.Snapshot(ctx, s.lay.DB(), inUse)

@@ -2,7 +2,6 @@ package usage
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"nestbox/internal/api"
@@ -39,7 +38,7 @@ func (m *Module) historyOp(call *core.Call) {
 		return
 	}
 	now := m.c.Now()
-	q := historyQuery{Kind: a.Kind, Account: strings.ToLower(a.Login), Limit: a.Limit}
+	q := historyQuery{Kind: a.Kind, Limit: a.Limit}
 	var err error
 	if a.Since != "" {
 		if q.Since, err = textfmt.ReadTime(a.Since, now, nil); err != nil {
@@ -59,13 +58,27 @@ func (m *Module) historyOp(call *core.Call) {
 		badArgs(call, "limit: must be 0 or more")
 		return
 	}
+	core.WithLogin(m.c, call, func() { m.answerHistory(call, q) })
+}
+
+// answerHistory answers with the readings that q selects of the account in use now.
+func (m *Module) answerHistory(call *core.Call, q historyQuery) {
 	var got []storedRead
-	var total int
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { got, total, err = queryReads(tx, q); return }); err != nil {
+	var total, others int
+	err := m.c.Tx(func(tx *store.Tx) (err error) {
+		if q.Others, err = m.otherAccounts(tx); err != nil {
+			return err
+		}
+		if others, err = countOthers(tx, q); err == nil {
+			got, total, err = queryReads(tx, q)
+		}
+		return err
+	})
+	if err != nil {
 		call.FailErr(err)
 		return
 	}
-	rep := HistoryReply{Schema: schema, Host: m.c.Host(), Truncated: total > len(got), Total: total, Records: []Record{},
+	rep := HistoryReply{Schema: schema, Host: m.c.Host(), Truncated: total > len(got), Total: total, OfOtherAccounts: others, Records: []Record{},
 		Recording: m.recording()}
 	for _, s := range got {
 		l := loginOut(s.reading, "")

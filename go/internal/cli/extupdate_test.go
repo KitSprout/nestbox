@@ -93,15 +93,29 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 		t.Errorf("up to date: %d %q", code, out)
 	}
 
-	// Nothing new to ask: no question. The data is copied first.
+	// Nothing new to ask: no question. The data is copied first, once the warden runs no
+	// command of it any more; one that does not say so leaves the version in use, and one
+	// that is away runs none.
 	if err := os.WriteFile(filepath.Join(env.Layout.ExtensionData("fetched"), "first"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	tagged(t, repo, "1.1.0", map[string]string{manifest.File: fetchedManifest("1.1.0", "", "")})
+	asked, plain := 0, env
+	env.Client = listing{lay: env.Layout, stop: func(string) *api.Error {
+		asked++
+		return &api.Error{Code: "x", Exit: api.ExitError, Message: "It is busy."}
+	}}
+	if code, _, errOut := manage(env, nil, "extensions", "update", "fetched"); code != 1 || asked != 1 ||
+		errOut != "error: fetched stays at version 1.0.0: its commands could not be stopped: It is busy\n" {
+		t.Errorf("a stop that failed: %d, asked %d times, %q", code, asked, errOut)
+	}
+	env = plain
+	env.Client = listing{lay: env.Layout, stop: func(string) *api.Error { return &api.Error{Code: "x", Exit: api.ExitWardenDown, Message: "Away."} }}
 	if code, out, _ := manage(env, nil, "extensions", "update", "fetched"); code != 0 ||
 		out != "fetched was updated from version 1.0.0 to 1.1.0; 'nestbox extensions update fetched --back' goes back.\n" {
 		t.Errorf("update: %d %q", code, out)
 	}
+	env = plain
 	if code, out, _ := runDemo(env, "fetched", "go"); code != 0 || out != "1.1.0\nfirst\n" {
 		t.Errorf("after the update: %d %q", code, out)
 	}

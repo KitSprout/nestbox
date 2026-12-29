@@ -28,6 +28,32 @@ type SaveReply struct {
 	Notes []string     `json:"notes,omitempty" doc:"what else there is to know"`
 }
 
+// LookReply is what a change of several settings would do.
+type LookReply struct {
+	Rows  []stored.Row `json:"rows" doc:"the settings it changes"`
+	Notes []string     `json:"notes,omitempty" doc:"what else there is to know"`
+	Asks  bool         `json:"asks" doc:"it needs the user's yes"`
+}
+
+// look serves what a change of several settings would do.
+func (m *Module) look(call *core.Call) {
+	var a stored.Many
+	if err := call.Args(&a); err != nil {
+		call.FailErr(err)
+		return
+	}
+	p, err := m.many(a)
+	if err != nil {
+		call.FailErr(err)
+		return
+	}
+	call.Reply(LookReply{Rows: p.Rows, Notes: p.notes, Asks: p.needsYes()})
+}
+
+// needsYes says whether one of the settings asks for the user's yes; every write of
+// Claude Code's does.
+func (p *many) needsYes() bool { return p.asks || len(p.writes) > 0 }
+
 // many is what a change of several settings does.
 type many struct {
 	stored.ManyDetails
@@ -35,6 +61,7 @@ type many struct {
 	edits  map[settings.File][]func([]byte) ([]byte, error)
 	writes []ccsettings.Write
 	notes  []string
+	asks   bool     // one of nestbox's own needs the user's yes, as every write of Claude Code's does
 	also   []string // the folders that read a file it writes without being named, or every folder
 	// targets are what it writes, and content the change with every list as it is
 	// to be, so that what is applied later is what was shown.
@@ -112,7 +139,7 @@ func (m *Module) many(a stored.Many) (*many, error) {
 		old := placed.Own(cur, t.folder)
 		text, done, err := sc.TextOf(t.key, values.Text(t.key, cur, t.folder))
 		if err != nil && !errors.Is(err, settings.ErrNoItem) {
-			return nil, stored.Usage(err.Error())
+			return nil, sc.Refused(err, false)
 		}
 		c := &p.content.Changes[i]
 		if sc.Remove {
@@ -154,10 +181,14 @@ func (m *Module) many(a stored.Many) (*many, error) {
 		targets, p.targets = append(targets, t), append(p.targets, wrote...)
 		if sc.ByItems() {
 			items[len(targets)-1] = wording.Items(len(sc.Add) > 0, done.Did)
+			if parent := follows(t, cur); parent != "" {
+				p.note(m.leavesText(t, parent))
+			}
 		}
 		if set := stored.TextIn(e.Set); set != nil && *set != old {
 			since[len(targets)-1] = changedSince(values.Listed(*set))
 		}
+		p.asks = p.asks || t.key.Confirm() == decl.Confirmed
 		if t.key.Effect() == decl.AtRestart || strings.HasPrefix(t.key.Name(), "blacklist.") {
 			options = append(options, t.service)
 		}
@@ -278,7 +309,7 @@ func (m *Module) claudeEdit(p *many, e *stored.Part, cc stored.Claude, next *set
 	if e.Any && !now.Equal(valueOf(e.Set)) {
 		since = changedSince(wording.Cell(valueOf(e.Set)))
 	}
-	w, others, err := m.planWrite(cc, next)
+	w, others, err := m.planWrite(cc, next, e.Any)
 	if errors.Is(err, ccsettings.ErrNoChange) {
 		if all := append(slices.Clip(cc.Add), cc.Drop...); len(all) > 0 {
 			p.leftOut(stored.SettingOf(e.Path, folder), wording.ItemsText(all))
@@ -435,8 +466,8 @@ func (p *many) summary() string {
 	return begins + ": " + values.NamesOf(must, names) + ends
 }
 
-// planMany plans a change of several settings. It always asks: what it
-// changes is shown once, for all of it.
+// planMany plans a change of several settings. It asks once for all of them, where one
+// of them needs the yes.
 func (m *Module) planMany(r change.PlanRequest) (change.Plan, error) {
 	var a stored.Many
 	if err := json.Unmarshal(r.Content, &a); err != nil {
@@ -469,7 +500,7 @@ func (m *Module) planMany(r change.PlanRequest) (change.Plan, error) {
 		diffs = append(diffs, values.Home(w.File.Path)+":\n"+w.Diff)
 	}
 	out := change.Plan{Target: n, What: n + ": " + strings.Join(what, "; "), Diff: strings.Join(diffs, ""),
-		Sentence: p.summary(), Lines: append(lines, p.notes...), Targets: p.targets, Content: p.content, NeedsConfirm: true, Details: p.ManyDetails}
+		Sentence: p.summary(), Lines: append(lines, p.notes...), Targets: p.targets, Content: p.content, NeedsConfirm: p.needsYes(), Details: p.ManyDetails}
 	if len(folders) == 1 {
 		out.Folder = folders[0]
 		out.Target = map[string]string{"": "the host", core.EntryFolder: "the entry"}[folders[0]]
@@ -492,13 +523,14 @@ func (m *Module) save(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
+	does, unfit := m.many(a) // before it is proposed, which can apply it
 	p, err := m.c.Changes().Propose(change.Proposal{Kind: KindMany, Content: given, Caller: call.Caller, TTY: call.TTY})
 	if err != nil {
 		call.FailErr(err)
 		return
 	}
 	out := SaveReply{Proposed: p}
-	if does, err := m.many(a); err == nil {
+	if unfit == nil {
 		out.Rows, out.Notes = does.Rows, does.notes
 		// Below the settings the menu says all that the change's text says, such as
 		// which change it replaces.
@@ -737,7 +769,11 @@ func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
 		if back, ok := m.itemsBack(did, k); ok && listed(k.Folder) {
 			a.Changes = append(a.Changes, back)
 		} else if listed(k.Folder) {
-			a.Changes = append(a.Changes, stored.Part{Key: k.Name, Folder: k.Folder, Value: stored.InJSON(k.Old), Set: stored.InJSON(k.New)})
+			back := stored.Part{Key: k.Name, Folder: k.Folder, Remove: k.Old == "", Set: stored.InJSON(k.New)}
+			if !back.Remove {
+				back.Value = stored.InJSON(k.Old)
+			}
+			a.Changes = append(a.Changes, back)
 		}
 	}
 	for _, c := range d.Claude {

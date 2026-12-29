@@ -1,0 +1,9 @@
+{
+  "short": "all",
+  "now": false,
+  "waiting": false,
+  "all": true,
+  "folders": 3,
+  "unshown": ["docs", "web"],
+  "ends_job": false
+}

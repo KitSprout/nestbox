@@ -50,7 +50,9 @@ func five() edits {
 // carriedOut confirms a change and gives its state once its files are written.
 func (w *world) carriedOut(p change.Proposed) change.StateReply {
 	w.T.Helper()
-	w.confirmByCode(p)
+	if p.NeedsConfirm {
+		w.confirmByCode(p)
+	}
 	w.Settle()
 	var st change.StateReply
 	w.Decode(w.Call(coretest.Terminal(), true, coredecl.OpStatus, change.IDArgs{ID: p.ID}), &st)

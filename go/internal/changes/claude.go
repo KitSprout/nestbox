@@ -80,8 +80,9 @@ func (m *Module) file(cc stored.Claude) (ccsettings.File, []string, error) {
 
 // planWrite makes the write of a change from the file as it is now. A key
 // that blacklist.settings covers now and in after, the settings once the whole
-// change is applied, is refused.
-func (m *Module) planWrite(cc stored.Claude, after *settings.Set) (ccsettings.Write, []string, error) {
+// change is applied, is refused. An undoing writes at the path that was written before,
+// whatever that looks like.
+func (m *Module) planWrite(cc stored.Claude, after *settings.Set, undoes bool) (ccsettings.Write, []string, error) {
 	f, others, err := m.file(cc)
 	if err != nil {
 		return ccsettings.Write{}, nil, err
@@ -93,6 +94,10 @@ func (m *Module) planWrite(cc stored.Claude, after *settings.Set) (ccsettings.Wr
 	content, readErr := ccsettings.Read(f)
 	if readErr == nil {
 		p = content.Find(p)
+		if quoted, ok := content.WantsQuotes(p); ok && !cc.Remove && !undoes {
+			return ccsettings.Write{}, nil, stored.Usage(fmt.Sprintf("%s holds no objects, so a name with a dot in it is written in double quotes: %s. Nothing was changed.",
+				p[0], quoted))
+		}
 	}
 	_, blocked := ccsettings.Blocked(p, keyBlacklistSettings.Get(m.c.Settings()))
 	if e, stays := ccsettings.Blocked(p, keyBlacklistSettings.Get(after)); blocked && stays {
@@ -115,6 +120,8 @@ func (m *Module) planWrite(cc stored.Claude, after *settings.Set) (ccsettings.Wr
 			// already finishes it; a proposal shows the message.
 			if text := wording.NoItem(cc); text != "" {
 				err = errors.New(text)
+			} else if cc.Remove {
+				err = errors.New(cc.Path + " is not in the file; there is nothing to take out")
 			}
 			return w, nil, noChange{stored.Usage(err.Error())}
 		case errors.Is(err, ccsettings.ErrManaged):
@@ -148,7 +155,7 @@ func (m *Module) planClaude(r change.PlanRequest) (change.Plan, error) {
 	if err := cc.Check(r.Caller.Class == decl.Terminal); err != nil {
 		return change.Plan{}, err
 	}
-	w, others, err := m.planWrite(cc, m.c.Settings())
+	w, others, err := m.planWrite(cc, m.c.Settings(), false)
 	if nc, ok := err.(noChange); ok {
 		return change.Plan{}, nc.refusal
 	}
@@ -317,7 +324,7 @@ func (m *Module) applyClaude(a *change.Applying) {
 		}
 	} else {
 		var err error
-		if w, _, err = m.planWrite(cc, m.c.Settings()); err != nil {
+		if w, _, err = m.planWrite(cc, m.c.Settings(), false); err != nil {
 			if errors.Is(err, ccsettings.ErrNoChange) {
 				a.Done()
 				return

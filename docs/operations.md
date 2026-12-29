@@ -24,6 +24,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `events_ack` | action | status | Acknowledge an open event; who acknowledged it is recorded. |
 | `settings_show` | query | changes | Show a service's nestbox settings, start options and Claude Code settings by file, or in effect. |
 | `settings_menu` | query | changes | Give the settings as the settings menu shows them: each with its value, where that comes from and how it is given. |
+| `settings_look` | query | changes | Say what a change of several settings would do, and change and propose nothing. |
 | `setting` | change | changes | Changes one nestbox setting or start option. |
 | `claude_setting` | change | changes | Writes one Claude Code setting into the file it belongs in. |
 | `settings` | change | changes | Changes several settings, nestbox's own and Claude Code's, as one change. |
@@ -51,7 +52,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `login_renew_code` | action | login | Hand the code the login page showed to the renewal under way and answer how it ended. A session's tool call gets the answer as text. |
 | `login_renew_cancel` | action | login | End the renewal that waits for its code, when whoever started it gives none; the earlier login stays. |
 | `usage_show` | query | usage | Read the account's usage through Claude Code, or reuse a reading under thirty seconds old; spends no usage. |
-| `usage_history` | query | usage | List recorded usage readings, newest first, by time range, account and quota kind. |
+| `usage_history` | query | usage | List recorded usage readings, newest first, by time range and quota kind. |
 | `time_show` | query | usage | Give the host's current date, time and time zone. |
 | `logs_debug` | query | resources | Turn debug records on for a selector for a time, beside the log.debug setting; unconfirmed. Reading the logs needs no warden and is the command line's own. |
 | `backup_restore` | change | backup | Restores a session or a folder from the backups, to its place or under another path. |
@@ -78,10 +79,10 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `api_progress` | query | inbox | Keep how far a message an inbox extension carries to a person has come. |
 | `extension_changed` | query | inbox | Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back. |
 | `inbox_targets` | query | inbox | List whom a session can write to: this host's folders, then each inbox extension's people. |
-| `extension_run` | tool | extensions | Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action. |
+| `extension_run` | tool | extensions | Give the tool process, or the command line, the run of an extension's command, which it then starts: refused where the caller may not run it, or the extension cannot be used. |
 | `extensions_list` | query | extensions | List the installed extensions as their folders and records say now, with what the user chose for each and how each stands. |
 | `tools_list` | tool | extensions | Give the tool process the list of tools its session is offered; with the mark of the list it has, once the list is another. |
-| `extension_service_stop` | action | extensions | Stop an extension's background service and answer once it has ended, before an update copies or swaps its data; the update's end starts it again. |
+| `extension_service_stop` | action | extensions | Run none of an extension's commands and stop its background service, and answer once that has ended, before an update copies or swaps its data; the update's end starts it again. |
 | `extension_service_lines` | query | extensions | Answer the last lines an extension's background service printed: those of the run under way, or of the last one that ended by itself. |
 | `report_show` | query | reports | Make the report of this host from a time on, as an extension is given it. |
 | `report_send` | action | reports | Give an extension whose report is on the report of a period once, and answer how that ended; its interval goes on as it was. |
@@ -96,8 +97,8 @@ What nestbox changes for good is a change of one of these kinds, whoever asks fo
 | --- | --- | --- | --- | --- |
 | `change_revert` | Undoes a recorded change, as a change of the same kind that names the one it undoes. | `nestbox changes revert`, a session of the entry | as the change it undoes, and whenever a session asks | by a revert of its own |
 | `setting` | Changes one nestbox setting or start option. | `nestbox settings set`, a session of the entry | where the setting asks for it, and whenever a session asks | the value before |
-| `claude_setting` | Writes one Claude Code setting into the file it belongs in. | `nestbox settings claude-set`, a session of the entry | always | the value before |
-| `settings` | Changes several settings, nestbox's own and Claude Code's, as one change. | the settings menu, the `nestbox extensions` commands for an extension's messages, a session of the entry | always | all of them together |
+| `claude_setting` | Writes one Claude Code setting into the file it belongs in. | `nestbox settings set --claude`, a session of the entry | always | the value before |
+| `settings` | Changes several settings, nestbox's own and Claude Code's, as one change. | the settings menu, the `nestbox extensions` commands for an extension's messages, a session of the entry | where one of the settings asks for it, and whenever a session asks | all of them together |
 | `direct_edit` | Takes up what was changed by hand in one of nestbox's settings files. | a hand edit of one of nestbox's settings files | where one of the settings it changes asks for it | the values before |
 | `folder_add` | Adds a folder to the list and starts its service. | `nestbox add`, a session of the entry | always | no; `nestbox remove <name>` takes it off the list again |
 | `folder_state` | Enables a folder, whose service then starts, or disables it, whose service stops and stays stopped. | `nestbox disable`, `nestbox enable`, a session of the entry | always | the state before |

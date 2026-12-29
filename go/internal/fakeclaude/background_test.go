@@ -174,6 +174,8 @@ func TestStopEndsASessionOfBackground(t *testing.T) {
 }
 
 // claude stop of a session that goes on ends with 1 and says so.
+//
+//gate:slow it starts the stand-in as processes and waits for one that does not end; the time follows the host's load
 func TestStopFailsWhereTheSessionGoesOn(t *testing.T) {
 	t.Parallel()
 	s, _ := backgroundLines(t, Session{})

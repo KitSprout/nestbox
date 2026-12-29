@@ -865,7 +865,7 @@ Setting up and removing nestbox on this host.
 
 ### `nestbox install [--entry <path>]`
 
-Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings claude-set autoUpdatesChannel stable --user (Claude Code's stable channel) and nestbox plugin full (nestbox's tools in Claude Code sessions you open yourself).
+Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and nestbox plugin full (nestbox's tools in Claude Code sessions you open yourself).
 
 The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be changed. If the folder of the `nestbox` command is not on your PATH, install says whether a new terminal (on Linux, a new log-in) finds it, or which line to add to which startup file.
 
@@ -1062,6 +1062,8 @@ Sessions of the services, current and earlier.
 
 List the active sessions, or show one; a search filter (--all, --since, --until, --title, --state) searches every session, newest first. CACHE is the time left before the session's prompt cache runs out, estimated from its transcript.
 
+The sessions of the account in use are listed, and those of which nestbox does not know the account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.
+
 STATE says what an active session is doing: working, waiting (for your answer), background (its turn has ended and work it began goes on) or idle; it is unknown while the folder's service is not running, and - for a session opened by hand. CONTEXT is the tokens in use and, when the window is known, their share of it; it reads - until the first reply. CACHE reads cold once the prompt cache has run out.
 
 Kind: query.
@@ -1098,6 +1100,8 @@ $ nestbox sessions --all --title release
 ### `nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>]`
 
 List the sessions history, newest first; 50 rows unless --limit says otherwise. A row is written when a session's turns, context, state, title or model changed since its last row; CACHE is the time its prompt cache had left at the row's time.
+
+The rows of sessions of another account than the one in use are left out, as in `nestbox sessions`; a line says how many.
 
 nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back between two looks is not seen. Rows are kept for `sessions.history_retention`, and `sessions.history` turns the record off.
 
@@ -1186,13 +1190,17 @@ folder.peer_messages     request        -
 $ nestbox settings --folder journal --effective
 ```
 
-### `nestbox settings set [<key> <value>] [--folder <name>] [--now]`
+### `nestbox settings set [<key> [<value>]] [--claude <target>] [--folder <name>] [--remove | --add <item> | --drop <item>] [--now]`
 
-Change settings in a menu or, with a key, one nestbox setting or start option; a start option applies at the service's next restart, when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.
+Change settings in a menu or, with a key, one setting: nestbox's own or, with --claude, one of Claude Code's in the file it names. A start option applies when the services it changes restart, each when its folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.
 
-Without a key it opens a menu of the settings: each with its value, where that comes from and what it is for. Typing searches them. Nothing is changed until you save: the menu then lists what changes and when it takes effect, and all of it is one change, confirmed once and reverted together. The menu needs a terminal of your own.
+Without a key it opens a menu of the settings: each with its value, where that comes from and what it is for. Typing searches them. Nothing is changed until you save, and all of it is one change, reverted together. Where one of the settings asks for confirmation, and when you leave with Esc, the menu first lists what changes and when it takes effect. The menu needs a terminal of your own.
 
-`nestbox settings keys` lists the keys, which of them ask for confirmation and when each takes effect. Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.
+With a key, give one operation: a value, `--remove`, or for a list `--add` or `--drop`, each of them several times if you like; an item that is there already, or is not there, is left out and named. A folder that follows the host's list gets one of its own when you add an item to it or drop one.
+
+`nestbox settings keys` lists nestbox's keys, which of them ask for confirmation and when each takes effect. Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.
+
+With `--claude` it is a setting of Claude Code's, and the option names the file: `user` (your user settings), `entry` (the entry folder's `.claude/settings.json`), or, with `--folder`, `local` or `shared` (that folder's `.claude/settings.local.json` or `.claude/settings.json`). Values and items are JSON; other text is a string. It shows the file and what changes in it, and asks before it writes. In the key path, a name with a dot in it is in double quotes; a key that is there already is found without them too. The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered by `blacklist.settings` is never written.
 
 If a service fails to start three times with a new start option, or is not online within three minutes, the previous option is put back and the event `settings_rolled_back` says why.
 
@@ -1200,8 +1208,12 @@ Kind: change.
 
 | Option | Does |
 | --- | --- |
+| `--claude <target>` | a setting of Claude Code's, in the user settings (user), the entry folder's file (entry) or, with --folder, the folder's local or shared file (local, shared) |
 | `--folder <name>` | the folder whose setting it is (entry for the entry) |
-| `--now` | with a key: restart at once, not when the folder is idle |
+| `--remove` | take the value out, so that the default or another level's value counts |
+| `--add <item>` | add an item to a list; can be given several times |
+| `--drop <item>` | take an item out of a list; can be given several times |
+| `--now` | with a start option: restart at once, not when the folder is idle |
 
 ```console
 # See and change every setting in a menu.
@@ -1223,49 +1235,22 @@ backup.schedule is 03:00.
 $ nestbox settings set folder.capacity 4 --folder notes --now
 
 # Bring the messages sent to a folder into its sessions.
-$ nestbox settings set folder.subscribe '["messages"]' --folder notes
+$ nestbox settings set folder.subscribe --add messages --folder notes
 
 # Put a setting back to its default.
-$ nestbox settings set usage.interval ""
-```
+$ nestbox settings set usage.interval --remove
 
-### `nestbox settings claude-set <key_path> [<value>] [--user | --entry | --folder <name> [--shared]] [--remove | --add <item> | --drop <item>]`
-
-Write one Claude Code setting: into the user settings, the entry folder's file, or a folder's local file (its shared file with --shared). Values and items are JSON; other text is a string.
-
-It shows the file and what changes in it, and asks before it writes. Name one place (`--user`, `--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`). `--add` and `--drop` can be given several times; an item that is there already, or is not there, is left out and named.
-
-In the key path, a name with a dot in it is in double quotes. A key that is there already is found without them too.
-
-The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered by `blacklist.settings` is never written.
-
-Kind: change.
-
-| Option | Does |
-| --- | --- |
-| `--user` | the user settings |
-| `--entry` | the entry folder's file |
-| `--folder <name>` | a listed folder's local file |
-| `--shared` | the folder's shared file instead |
-| `--remove` | remove the key |
-| `--add <item>` | add an item to a list; can be given several times |
-| `--drop <item>` | remove an item from a list; can be given several times |
-
-```console
 # Set the model in your user settings.
-$ nestbox settings claude-set model sonnet --user
+$ nestbox settings set --claude user model sonnet
 
-# Allow one command in one folder.
-$ nestbox settings claude-set permissions.allow --add "Bash(git status)" --folder notes
-
-# Allow several commands as one change.
-$ nestbox settings claude-set permissions.allow --add "Bash(ls:*)" --add "Bash(cat:*)" --folder notes
+# Allow several commands in one folder, as one change.
+$ nestbox settings set --claude local --folder notes permissions.allow --add "Bash(ls:*)" --add "Bash(cat:*)"
 
 # Turn a plugin off in one folder.
-$ nestbox settings claude-set 'enabledPlugins."helper@my.market"' false --folder notes
+$ nestbox settings set --claude local --folder notes 'enabledPlugins."helper@my.market"' false
 
 # Remove a key from a folder's file, so that the value from another level (shared or user settings) applies.
-$ nestbox settings claude-set model --remove --folder notes
+$ nestbox settings set --claude local --folder notes model --remove
 ```
 
 ### `nestbox settings keys`
@@ -1399,9 +1384,11 @@ Kind: query.
 $ nestbox usage
 ```
 
-### `nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [--login <login>] [-v]`
+### `nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [-v]`
 
 List recorded usage readings, newest first; 50 unless --limit says otherwise.
+
+The readings of the account in use are listed, and those without an account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.
 
 While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the newest recorded interval reading did (the same reason and account) is kept once, until the outcome changes.
 
@@ -1414,7 +1401,6 @@ A list with the columns ID, READ AT, TRIGGER, STATE, FIGURES, and with `-v` LOGI
 | `--since <time>` | only readings from this time or this long ago |
 | `--until <time>` | only readings up to this time or this long ago |
 | `--kind <kind>` | only readings that have this quota kind, as --json names it: five_hour, session, weekly_all, weekly_scoped |
-| `--login <login>` | only this account, by the first digits of its id |
 | `-v, --verbose` | add the column LOGIN; with --json every field |
 
 ```console

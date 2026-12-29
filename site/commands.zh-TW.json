@@ -648,8 +648,8 @@
     "to": "在這台主機安裝與移除 Nestbox。"
   },
   "install/help": {
-    "en": "Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings claude-set autoUpdatesChannel stable --user (Claude Code's stable channel) and nestbox plugin full (nestbox's tools in Claude Code sessions you open yourself).",
-    "to": "在這台主機設定 Nestbox：放置程式、下載並驗證 Claude Code、檢查登入，並註冊系統服務。過程只會問登入，以及 --entry 指定的資料夾已經有 CLAUDE.md 時，要不要用入口自己的內容覆寫（預設不覆寫）。之後要更換入口的位置，只能先執行 nestbox uninstall 再重新安裝。已完成的步驟會略過，所以可以重複執行。安裝後可以選擇執行：`nestbox autostart on`（在 macOS 上開機啟動）、`nestbox settings claude-set autoUpdatesChannel stable --user`（使用 Claude Code 的穩定通道）與 `nestbox plugin full`（讓你自己開啟的 Claude Code 對話有 Nestbox 的工具）。"
+    "en": "Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and nestbox plugin full (nestbox's tools in Claude Code sessions you open yourself).",
+    "to": "在這台主機設定 Nestbox：放置程式、下載並驗證 Claude Code、檢查登入，並註冊系統服務。過程只會問登入，以及 --entry 指定的資料夾已經有 CLAUDE.md 時，要不要用入口自己的內容覆寫（預設不覆寫）。之後要更換入口的位置，只能先執行 nestbox uninstall 再重新安裝。已完成的步驟會略過，所以可以重複執行。安裝後可以選擇執行：`nestbox autostart on`（在 macOS 上開機啟動）、`nestbox settings set --claude user autoUpdatesChannel stable`（使用 Claude Code 的穩定通道）與 `nestbox plugin full`（讓你自己開啟的 Claude Code 對話有 Nestbox 的工具）。"
   },
   "install/details/1": {
     "en": "The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be changed. If the folder of the `nestbox` command is not on your PATH, install says whether a new terminal (on Linux, a new log-in) finds it, or which line to add to which startup file.",
@@ -852,6 +852,10 @@
     "to": "列出進行中的對話，或顯示其中一個；使用搜尋條件（--all、--since、--until、--title、--state）時會搜尋所有對話，最新的在前。CACHE 是對話的提示快取還剩多久，依逐字紀錄估算。"
   },
   "sessions/details/1": {
+    "en": "The sessions of the account in use are listed, and those of which nestbox does not know the account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.",
+    "to": "列出目前使用帳號的對話，以及 Nestbox 不知道屬於哪個帳號的對話。其他帳號的對話會保留，並有一行說明有幾個；換回那個帳號後就會再次列出。"
+  },
+  "sessions/details/2": {
     "en": "STATE says what an active session is doing: working, waiting (for your answer), background (its turn has ended and work it began goes on) or idle; it is unknown while the folder's service is not running, and - for a session opened by hand. CONTEXT is the tokens in use and, when the window is known, their share of it; it reads - until the first reply. CACHE reads cold once the prompt cache has run out.",
     "to": "STATE 說明進行中的對話在做什麼：working（工作中）、waiting（等你回應）、background（這輪已結束，它開始的工作還在進行）或 idle（閒置）；資料夾的服務沒有執行時則是 unknown（未知），手動開啟的對話則是 -。CONTEXT 是上下文已使用的 token 數，知道上下文視窗大小時，括號內附上所占比例；第一次回覆前顯示 -。提示快取過期後，CACHE 顯示 cold。"
   },
@@ -908,6 +912,10 @@
     "to": "列出對話的歷史，最新的在前；沒有指定 --limit 時列出 50 列。對話的回合數、上下文、狀態、標題或模型與上一列不同時，就寫入新的一列；CACHE 是那一列的時間點，提示快取還剩多久。"
   },
   "sessions history/details/1": {
+    "en": "The rows of sessions of another account than the one in use are left out, as in `nestbox sessions`; a line says how many.",
+    "to": "與 `nestbox sessions` 相同，不列出其他帳號的對話的紀錄，並有一行說明有幾列。"
+  },
+  "sessions history/details/2": {
     "en": "nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back between two looks is not seen. Rows are kept for `sessions.history_retention`, and `sessions.history` turns the record off.",
     "to": "Nestbox 每隔 `sessions.history_interval` 查看一次進行中的對話；兩次之間改變又變回來的不會記錄。紀錄保留 `sessions.history_retention` 這麼久；`sessions.history` 可以關閉紀錄。"
   },
@@ -968,28 +976,52 @@
     "to": "列出所有生效的設定與規則，以及所在的檔案。"
   },
   "settings set/help": {
-    "en": "Change settings in a menu or, with a key, one nestbox setting or start option; a start option applies at the service's next restart, when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
-    "to": "在選單中更改設定；加上設定的名稱則更改那一項 Nestbox 設定或啟動選項。啟動選項在服務下次重啟時生效，也就是資料夾閒置時，加上 --now 則立刻生效。Claude Code 的更新模式是 update.claude 這項設定。"
+    "en": "Change settings in a menu or, with a key, one setting: nestbox's own or, with --claude, one of Claude Code's in the file it names. A start option applies when the services it changes restart, each when its folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
+    "to": "在選單中更改設定；加上設定的名稱則只更改那一項：Nestbox 自己的設定，或加上 --claude 時，更改 Claude Code 在指定檔案裡的設定。啟動選項在受影響的服務重啟時生效，各服務在資料夾閒置時重啟，加上 --now 則立刻重啟。Claude Code 的更新模式是 update.claude 這項設定。"
   },
   "settings set/details/1": {
-    "en": "Without a key it opens a menu of the settings: each with its value, where that comes from and what it is for. Typing searches them. Nothing is changed until you save: the menu then lists what changes and when it takes effect, and all of it is one change, confirmed once and reverted together. The menu needs a terminal of your own.",
-    "to": "不加設定名稱會開啟設定選單，列出每項設定的值、值的來源和用途，直接打字就能搜尋。儲存之前不會更改任何設定；儲存時選單會列出要更改的項目和生效時間，全部算一筆變更，確認一次，也一起還原。選單需要在你自己的終端機中使用。"
+    "en": "Without a key it opens a menu of the settings: each with its value, where that comes from and what it is for. Typing searches them. Nothing is changed until you save, and all of it is one change, reverted together. Where one of the settings asks for confirmation, and when you leave with Esc, the menu first lists what changes and when it takes effect. The menu needs a terminal of your own.",
+    "to": "不加設定名稱會開啟設定選單，列出每項設定的值、值的來源和用途，直接打字就能搜尋。儲存之前不會更改任何設定；全部算一筆變更，也一起還原。其中有需要確認的設定，或按 Esc 離開時，選單會先列出要更改的項目和生效時間。選單需要在你自己的終端機中使用。"
   },
   "settings set/details/2": {
-    "en": "`nestbox settings keys` lists the keys, which of them ask for confirmation and when each takes effect. Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.",
-    "to": "`nestbox settings keys` 列出所有設定、哪些需要確認，以及各自何時生效。文字直接寫（`30m`、`auto`），清單用方括號，項目加引號。"
+    "en": "With a key, give one operation: a value, `--remove`, or for a list `--add` or `--drop`, each of them several times if you like; an item that is there already, or is not there, is left out and named. A folder that follows the host's list gets one of its own when you add an item to it or drop one.",
+    "to": "加上設定名稱時，請指定一個動作：一個值、`--remove`，清單則可用 `--add` 或 `--drop`，兩者都可以給多次；已經在清單裡的項目，或清單裡沒有的項目，會略過並說明。沿用主機清單的資料夾，加入或移除一個項目後，就有自己的清單。"
   },
   "settings set/details/3": {
+    "en": "`nestbox settings keys` lists nestbox's keys, which of them ask for confirmation and when each takes effect. Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.",
+    "to": "`nestbox settings keys` 列出 Nestbox 的所有設定、哪些需要確認，以及各自何時生效。文字直接寫（`30m`、`auto`），清單用方括號，項目加引號。"
+  },
+  "settings set/details/4": {
+    "en": "With `--claude` it is a setting of Claude Code's, and the option names the file: `user` (your user settings), `entry` (the entry folder's `.claude/settings.json`), or, with `--folder`, `local` or `shared` (that folder's `.claude/settings.local.json` or `.claude/settings.json`). Values and items are JSON; other text is a string. It shows the file and what changes in it, and asks before it writes. In the key path, a name with a dot in it is in double quotes; a key that is there already is found without them too. The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered by `blacklist.settings` is never written.",
+    "to": "加上 `--claude` 時更改的是 Claude Code 的設定，選項的值指定檔案：`user`（你的使用者設定）、`entry`（入口資料夾的 `.claude/settings.json`），或搭配 `--folder` 的 `local`、`shared`（該資料夾的 `.claude/settings.local.json` 或 `.claude/settings.json`）。值與項目使用 JSON；其他文字視為字串。它會顯示檔案與會變動的內容，詢問後才寫入。設定的路徑裡，名稱本身含有點的要加上雙引號；檔案裡已經有的設定，不加也找得到。你自己啟動的對話，只要 Claude Code 會讀取那個檔案，也會套用這項設定。`blacklist.settings` 列出的設定一律不寫入。"
+  },
+  "settings set/details/5": {
     "en": "If a service fails to start three times with a new start option, or is not online within three minutes, the previous option is put back and the event `settings_rolled_back` says why.",
     "to": "服務使用新的啟動選項後，如果連續三次啟動失敗，或三分鐘內沒有上線，就會放回原本的選項，並由事件 `settings_rolled_back` 說明原因。"
+  },
+  "settings set/options/--claude <target>": {
+    "en": "a setting of Claude Code's, in the user settings (user), the entry folder's file (entry) or, with --folder, the folder's local or shared file (local, shared)",
+    "to": "Claude Code 的設定，位於使用者設定（user）、入口資料夾的檔案（entry），或搭配 --folder 時該資料夾的本機或共用檔案（local、shared）"
   },
   "settings set/options/--folder <name>": {
     "en": "the folder whose setting it is (entry for the entry)",
     "to": "要更改哪個資料夾的設定（入口用 entry）"
   },
+  "settings set/options/--remove": {
+    "en": "take the value out, so that the default or another level's value counts",
+    "to": "取出這個值，改為採用預設值或其他層級的值"
+  },
+  "settings set/options/--add <item>": {
+    "en": "add an item to a list; can be given several times",
+    "to": "在清單中加入一個項目；可以給多次"
+  },
+  "settings set/options/--drop <item>": {
+    "en": "take an item out of a list; can be given several times",
+    "to": "從清單中移除一個項目；可以給多次"
+  },
   "settings set/options/--now": {
-    "en": "with a key: restart at once, not when the folder is idle",
-    "to": "更改單項設定時立刻重啟，不等資料夾閒置"
+    "en": "with a start option: restart at once, not when the folder is idle",
+    "to": "更改啟動選項時立刻重啟，不等資料夾閒置"
   },
   "settings set/examples/1": {
     "en": "See and change every setting in a menu.",
@@ -1019,67 +1051,19 @@
     "en": "Put a setting back to its default.",
     "to": "把設定改回預設值。"
   },
-  "settings claude-set/help": {
-    "en": "Write one Claude Code setting: into the user settings, the entry folder's file, or a folder's local file (its shared file with --shared). Values and items are JSON; other text is a string.",
-    "to": "寫入一項 Claude Code 設定：寫入使用者設定、入口資料夾的檔案，或某個資料夾的本機檔案（加上 --shared 則是共用檔案）。值與項目使用 JSON；其他文字視為字串。"
-  },
-  "settings claude-set/details/1": {
-    "en": "It shows the file and what changes in it, and asks before it writes. Name one place (`--user`, `--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`). `--add` and `--drop` can be given several times; an item that is there already, or is not there, is left out and named.",
-    "to": "它會顯示檔案與會變動的內容，詢問後才寫入。請指定一個位置（`--user`、`--entry` 或 `--folder`）和一個動作（一個值、`--remove`、`--add` 或 `--drop`）。`--add` 與 `--drop` 可以給多次；已經在清單裡的項目，或清單裡沒有的項目，會略過並說明。"
-  },
-  "settings claude-set/details/2": {
-    "en": "In the key path, a name with a dot in it is in double quotes. A key that is there already is found without them too.",
-    "to": "設定的路徑裡，名稱本身含有點的要加上雙引號。檔案裡已經有的設定，不加也找得到。"
-  },
-  "settings claude-set/details/3": {
-    "en": "The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered by `blacklist.settings` is never written.",
-    "to": "你自己啟動的對話，只要 Claude Code 會讀取那個檔案，也會套用這項設定。`blacklist.settings` 列出的設定一律不寫入。"
-  },
-  "settings claude-set/options/--user": {
-    "en": "the user settings",
-    "to": "使用者設定"
-  },
-  "settings claude-set/options/--entry": {
-    "en": "the entry folder's file",
-    "to": "入口資料夾的檔案"
-  },
-  "settings claude-set/options/--folder <name>": {
-    "en": "a listed folder's local file",
-    "to": "清單上某個資料夾的本機檔案"
-  },
-  "settings claude-set/options/--shared": {
-    "en": "the folder's shared file instead",
-    "to": "改用資料夾的共用檔案"
-  },
-  "settings claude-set/options/--remove": {
-    "en": "remove the key",
-    "to": "移除這項設定"
-  },
-  "settings claude-set/options/--add <item>": {
-    "en": "add an item to a list; can be given several times",
-    "to": "在清單中加入一個項目；可以給多次"
-  },
-  "settings claude-set/options/--drop <item>": {
-    "en": "remove an item from a list; can be given several times",
-    "to": "從清單中移除一個項目；可以給多次"
-  },
-  "settings claude-set/examples/1": {
+  "settings set/examples/8": {
     "en": "Set the model in your user settings.",
     "to": "在你的使用者設定裡指定模型。"
   },
-  "settings claude-set/examples/2": {
-    "en": "Allow one command in one folder.",
-    "to": "在一個資料夾裡允許一個指令。"
+  "settings set/examples/9": {
+    "en": "Allow several commands in one folder, as one change.",
+    "to": "以一項變更在一個資料夾裡允許多個指令。"
   },
-  "settings claude-set/examples/3": {
-    "en": "Allow several commands as one change.",
-    "to": "以一項變更允許多個指令。"
-  },
-  "settings claude-set/examples/4": {
+  "settings set/examples/10": {
     "en": "Turn a plugin off in one folder.",
     "to": "在一個資料夾裡關閉一個外掛。"
   },
-  "settings claude-set/examples/5": {
+  "settings set/examples/11": {
     "en": "Remove a key from a folder's file, so that the value from another level (shared or user settings) applies.",
     "to": "從資料夾的檔案移除一項設定，改為採用其他層級的值（共用設定或使用者設定）。"
   },
@@ -1212,6 +1196,10 @@
     "to": "列出記錄下來的用量，最新的在前；沒有指定 --limit 時列出 50 筆。"
   },
   "usage history/details/1": {
+    "en": "The readings of the account in use are listed, and those without an account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.",
+    "to": "列出目前使用帳號的紀錄，以及沒有帳號的紀錄。其他帳號的紀錄會保留，並有一行說明有幾筆；換回那個帳號後就會再次列出。"
+  },
+  "usage history/details/2": {
     "en": "While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the newest recorded interval reading did (the same reason and account) is kept once, until the outcome changes.",
     "to": "`usage.record` 為 true 時（預設如此），每隔 `usage.interval` 保留一筆，保留 `usage.retention` 這麼久。定時讀取的失敗若與最新一筆定時紀錄相同（原因與帳號都相同），只保留一次，直到結果改變。"
   },
@@ -1230,10 +1218,6 @@
   "usage history/options/--kind <kind>": {
     "en": "only readings that have this quota kind, as --json names it: five_hour, session, weekly_all, weekly_scoped",
     "to": "只列出含有這種額度的紀錄，名稱與 --json 相同：five_hour、session、weekly_all、weekly_scoped"
-  },
-  "usage history/options/--login <login>": {
-    "en": "only this account, by the first digits of its id",
-    "to": "只列出這個帳號，用它 id 的開頭幾碼指定"
   },
   "usage history/options/-v, --verbose": {
     "en": "add the column LOGIN; with --json every field",

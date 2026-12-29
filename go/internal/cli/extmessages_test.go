@@ -40,6 +40,8 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 	}
 	reply := func(v any) (api.Response, error) { return api.Reply(v) }
 	switch req.Op {
+	case extension.OpServiceStop:
+		return api.Reply(struct{}{})
 	case extension.OpDelivery:
 		var a extension.DeliveryArgs
 		_ = req.DecodeArgs(&a)
