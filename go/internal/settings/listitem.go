@@ -77,8 +77,8 @@ func WithItems(k decl.Key, now string, typed []string, add bool) (text string, d
 
 // WithItemsBack is WithItems for items that come back to a list, of which was is what it
 // held as they stood there. Those that stood beside one another come back together: before
-// the item that followed them, where that is still there, else behind the one that stood
-// before them, else at the end.
+// the nearest of the items that followed them which is still there, else behind the nearest
+// of those before them, else at the end.
 func WithItemsBack(k decl.Key, now string, typed []string, was string) (text string, did, left []string, err error) {
 	text, did, left, err = WithItems(k, now, typed, true)
 	if err != nil {
@@ -93,6 +93,7 @@ func WithItemsBack(k decl.Key, now string, typed []string, was string) (text str
 	for i, d := range did {
 		back[i] = ItemText(k, d)
 	}
+	isThere := func(x string) bool { return slices.Contains(here, x) }
 	for i := 0; i < len(stood); {
 		n := i
 		for n < len(stood) && slices.Contains(back, stood[n]) {
@@ -103,10 +104,15 @@ func WithItemsBack(k decl.Key, now string, typed []string, was string) (text str
 			continue
 		}
 		at := len(here)
-		if n < len(stood) && slices.Contains(here, stood[n]) {
-			at = slices.Index(here, stood[n])
-		} else if i > 0 && slices.Contains(here, stood[i-1]) {
-			at = slices.Index(here, stood[i-1]) + 1
+		if before := slices.IndexFunc(stood[n:], isThere); before >= 0 {
+			at = slices.Index(here, stood[n+before])
+		} else {
+			for _, x := range slices.Backward(stood[:i]) {
+				if isThere(x) {
+					at = slices.Index(here, x) + 1
+					break
+				}
+			}
 		}
 		here = slices.Insert(here, at, stood[i:n]...)
 		back = slices.DeleteFunc(back, func(b string) bool { return slices.Contains(stood[i:n], b) })

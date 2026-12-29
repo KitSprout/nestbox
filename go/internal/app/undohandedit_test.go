@@ -117,8 +117,8 @@ func TestUndoingAnUndoingLeavesWhatCameInSince(t *testing.T) {
 }
 
 // An item that comes back takes the place it had, since the first item of a delivery list
-// that takes a message decides: before the one that followed it, else behind the one that
-// stood before it, else at the end.
+// that takes a message decides: before the nearest that followed it and is still there,
+// else behind the nearest that stood before it, else at the end.
 func TestAnItemThatComesBackTakesThePlaceItHad(t *testing.T) {
 	const exclude = "settings set env.exclude "
 	for name, c := range map[string]struct {
@@ -128,6 +128,8 @@ func TestAnItemThatComesBackTakesThePlaceItHad(t *testing.T) {
 		"the first one":                          {`["A", "B"]`, "--drop A", "--add D", `["A", "B", "D"]`},
 		"behind the one that stood before it":    {`["A", "B", "C"]`, "--drop B", "--drop C", `["A", "B"]`},
 		"behind that, before what came since":    {`["A", "B"]`, "--drop B", "--add D", `["A", "B", "D"]`},
+		"the one that followed it is gone":       {`["A", "B", "ALL"]`, "--drop A", "--drop B", `["A", "ALL"]`},
+		"the one before it is gone":              {`["A", "B", "C"]`, "--drop C", `'["A", "D"]'`, `["A", "C", "D"]`},
 		"neither is there":                       {`["A", "B", "C"]`, "--drop B", `'["D"]'`, `["D", "B"]`},
 		"two that stood beside one another":      {`["A", "B", "C", "D"]`, "--drop C --drop B", "--add E", `["A", "B", "C", "D", "E"]`},
 		"two apart":                              {`["A", "B", "C", "D"]`, "--drop A --drop D", "--add E", `["A", "B", "C", "D", "E"]`},
