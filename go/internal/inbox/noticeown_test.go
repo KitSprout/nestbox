@@ -280,3 +280,19 @@ func TestANoticeThatBeginsTurnsCountsAsAnItemThatDoes(t *testing.T) {
 		t.Error("not in the entry alone")
 	}
 }
+
+func TestAMessageThatTheUserPutOffBeginsNoTurnForADay(t *testing.T) {
+	t.Parallel()
+	w := telling(t, "defaults.deliver = [{way = \"ask_first\"}]\n"+toldInEntry)
+	w.mustSend("e", "box/web/1", "one")
+	w.wantLines(1, "the question")
+	w.lineTaken("web", "w1")
+	w.box("web", "w1")
+	w.answer("web", "w1", "Later")
+	w.turnEnds("web", "w1")
+	w.h.Advance(23 * time.Hour)
+	w.wantLines(1, "within a day")
+	w.h.Advance(time.Hour)
+	w.wantNotice(2, "after a day")
+	contains(t, w.lineTaken("entry", "e"), "1 message that no session has")
+}

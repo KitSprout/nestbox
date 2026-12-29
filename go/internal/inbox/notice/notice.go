@@ -58,7 +58,8 @@ const formTakes = "`folded`, `folded_line`, `table`, `quote`, `plain`, `count`, 
 // ownTurns says of the ways automatic and scheduled what they do.
 const ownTurns = "`automatic` tells of them as soon as one is unclaimed, `scheduled` at the times of `inbox.notice.timing`: nestbox begins a turn in " +
 	"the session of `inbox.notice.show_in`, once it is idle, and Claude says in one line how many there are and from whom. Each such turn " +
-	"spends usage and reads that session's whole context. None begins while a usage limit is met.\n\n" +
+	"spends usage and reads that session's whole context. None begins while a usage limit is met. `automatic` tells of what you put off with " +
+	"`Later` only after a day.\n\n" +
 	letsIn
 
 // letsIn says what the ways let into a session beside nestbox's own line.
@@ -111,7 +112,8 @@ var (
 	keyInboxTiming = settings.OptTable[map[string]any](inboxGroup+".timing", decl.Host, settings.Confirm(decl.AtOnce), settings.Takes(timingTakes), settings.Valid(checkTiming),
 		settings.Doc("When the notice of unclaimed messages is told with the way scheduled, which needs it."),
 		settings.Details("With nothing to tell no turn begins. A time at which the session could not be reached has passed, and the next one tells; "+
-			"while it is at work the notice waits until it is idle."),
+			"while it is at work the notice waits until it is idle. Of two times a day the second tells only what is new, unless "+
+			"`inbox.notice.repeat` is `always`."),
 		settings.Example(`'{at = "18:00"}'`, "Be told at six in the evening."),
 		settings.Example(`'{at = ["09:00", "18:00"], days = ["mon", "fri"]}'`, "Be told twice on two days of the week."))
 	keyInboxShowIn = settings.OptString(inboxGroup+".show_in", decl.Host, settings.Confirm(decl.AtOnce), settings.Takes("a session's address, such as `entry/1`"), settings.Valid(checkText),

@@ -300,3 +300,28 @@ func TestANoticeIsNotToldAgainWithoutEnd(t *testing.T) {
 	in.Folders["entry"] = Folder{OtherAccount: true}
 	want(t, "under another account", lines(New(in).Plan())+shows(in, "git/1"), "m1 first needs")
 }
+
+// What the user put off is told of by the way automatic only after a day, also beside what is
+// new; by the others as before.
+func TestWhatWasPutOffIsNotToldOfAtOnce(t *testing.T) {
+	in := unclaimed(2)
+	in.Messages[0].Unclaimed = Unclaimed{PutOff, "git/3", noon}
+	in.Notices.Inbox = Notice{Automatic: true, ShowIn: "entry/1"}
+	want(t, "beside a new one", lines(New(in).Plan()), "notice entry/1: m2")
+	in.Notices.Told = []Told{{What: "m2", Way: items.Automatic, At: noon}}
+	in.Notices.Inbox.Repeat = Repeat{Once: true}
+	want(t, "alone", lines(New(in).Plan()), "")
+	if look := New(in).Plan().Look; !look.Equal(noon.AddDate(0, 0, 1)) {
+		t.Errorf("looks again at %s", look)
+	}
+	in.Now = noon.AddDate(0, 0, 1).Add(-time.Minute)
+	want(t, "before a day", lines(New(in).Plan()), "")
+	in.Now = noon.AddDate(0, 0, 1)
+	want(t, "after a day", lines(New(in).Plan()), "notice entry/1: m2 m1")
+
+	in.Now, in.Notices.Told = noon, nil
+	in.Notices.Inbox = Notice{Turn: true}
+	want(t, "in the user's turn", shows(in, "git/1"), "m2 m1 first")
+	in.Notices.Inbox = Notice{Automatic: true, Scheduled: true, ShowIn: "entry/1", Timing: schedule.Schedule{At: []int{12 * 60}, CatchUp: true}}
+	want(t, "at a set time", lines(New(in).Plan()), "notice entry/1: m2 m1")
+}

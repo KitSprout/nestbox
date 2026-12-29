@@ -49,6 +49,8 @@ type thing struct {
 	at time.Time
 	// since is when it came to be so: what was told before is told as new.
 	since time.Time
+	// putOff is when the user put it off; zero for never.
+	putOff time.Time
 }
 
 type toldKey struct{ what, way, session string }
@@ -67,7 +69,7 @@ func (p *Planner) things(name string) []thing {
 	if name == NoticeEvents {
 		for _, e := range p.in.Notices.Open {
 			if !n.Codes.Given || slices.Contains(n.Codes.Values, e.Code) {
-				out = append(out, thing{e.ID, e.Opened, e.Opened})
+				out = append(out, thing{id: e.ID, at: e.Opened, since: e.Opened})
 			}
 		}
 	} else {
@@ -78,6 +80,9 @@ func (p *Planner) things(name string) []thing {
 				t := thing{id: m.ID, at: m.Arrived, since: m.Arrived} // it arrives anew when it is marked unread
 				if why == m.Unclaimed.Reason && m.Unclaimed.Since.After(t.since) {
 					t.since = m.Unclaimed.Since
+				}
+				if m.Unclaimed.Reason == PutOff {
+					t.putOff = m.Unclaimed.Since
 				}
 				out = append(out, t)
 			}
@@ -190,12 +195,18 @@ func (p *Planner) own(name string) Own {
 	if !n.Automatic && !n.Scheduled || !p.tells(n) {
 		return out
 	}
-	things := p.things(name)
-	for _, t := range things {
-		out.What = append(out.What, t.id)
+	all := p.things(name)
+	// The user, who put something off, knows of it: automatic leaves it out for a day.
+	known := func(t thing) bool {
+		end := Repeat{}.next(t.putOff, p.zone)
+		if t.putOff.IsZero() || !end.After(p.in.Now) {
+			return false
+		}
+		p.look(end)
+		return true
 	}
-	out.At = p.tellAt(things)
-	due := func(way string, again func(at time.Time) bool) bool {
+	fresh := slices.DeleteFunc(slices.Clone(all), known)
+	due := func(things []thing, way string, again func(at time.Time) bool) bool {
 		return slices.ContainsFunc(things, func(t thing) bool {
 			at, before := told.of(t, way, "")
 			return !before || again(at)
@@ -209,7 +220,7 @@ func (p *Planner) own(name string) Own {
 		if r.Every > 0 {
 			r.Every = max(r.Every, leastRepeat)
 		}
-		if due(items.Automatic, func(at time.Time) bool {
+		if due(fresh, items.Automatic, func(at time.Time) bool {
 			if !r.Once {
 				p.look(r.next(at, p.zone))
 			}
@@ -218,9 +229,17 @@ func (p *Planner) own(name string) Own {
 			out.Ways = append(out.Ways, items.Automatic)
 		}
 	}
-	if at := p.time(n); !at.IsZero() && due(items.Scheduled, func(last time.Time) bool { return n.Repeat.again(p.occurrence(n.Timing, last), at, p.zone) }) {
+	if at := p.time(n); !at.IsZero() && due(all, items.Scheduled, func(last time.Time) bool { return n.Repeat.again(p.occurrence(n.Timing, last), at, p.zone) }) {
 		out.Ways, out.For = append(out.Ways, items.Scheduled), at
 	}
+	things := all
+	if out.For.IsZero() {
+		things = fresh
+	}
+	for _, t := range things {
+		out.What = append(out.What, t.id)
+	}
+	out.At = p.tellAt(things)
 	return out
 }
 
