@@ -299,7 +299,7 @@ func TestTheNestboxUpdateLineOfABuildWithNoReleaseKeySaysSo(t *testing.T) {
 	d.Host["nestbox_update"] = map[string]any{"mode": "off", "last_outcome": "not_checked", "last_reason": "no_release_key", "last_text": "not checked: this build has no release key", "last_check_at": "",
 		"last_success_at": "", "check_warning": false}
 	text := status.Text(d, time.UTC, 0)
-	if !hasValue(text, "nestbox_update", "off; not checked: this build has no release key") {
+	if !hasValue(text, "nestbox_update", "off: this build has no release key") {
 		t.Errorf("the nestbox_update line:\n%s", text)
 	}
 }

@@ -192,7 +192,7 @@ func (t *texter) fields(prefix string, m map[string]any, first, skip []string, s
 			continue
 		}
 		if k == "nestbox_update" && str(obj(v)["last_reason"]) == coredecl.ReasonNoKey {
-			lines = append(lines, line{k, "off; " + str(obj(v)["last_text"]) + read})
+			lines = append(lines, line{k, "off: " + strings.TrimPrefix(str(obj(v)["last_text"]), "not checked: ") + read})
 			continue
 		}
 		if on, ok := switchOf(k, v); ok && !on {
