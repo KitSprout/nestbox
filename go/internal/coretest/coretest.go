@@ -260,6 +260,14 @@ func (h *Harness) Restart() {
 	h.start()
 }
 
+// RestartAs is Restart with a warden of another version, as in an update that runs the
+// services on.
+func (h *Harness) RestartAs(version string) {
+	h.T.Helper()
+	h.o.Version = version
+	h.Restart()
+}
+
 // RestartKeeper ends the warden and the keeper and starts both again, as after
 // a reboot or once the keeper has replaced itself: no service runs, and the
 // keeper holds the specs of before.

@@ -31,6 +31,7 @@ func (m *Part) update(r *core.UpdateRequest) {
 			Channel: m.channelShown(), Mode: keyMode.Get(m.c.Settings()), LastCheck: m.chk.lastAt, State: m.stateWords()})
 		return
 	}
+	defer m.tellJudged()
 	by := asked.By(m.c, r)
 	for name, v := range m.vers {
 		if v.State == items.Downloading || v.Asked != nil || name == m.fetching {
@@ -385,6 +386,7 @@ func (m *Part) fetched(name string, r fetched, err error) {
 	m.saveState()
 	m.scheduleCheck()
 	m.wantedLook()
+	m.tellJudged()
 }
 
 // refuse sets a version aside whose release is wrong, with the mark of what the site
@@ -448,13 +450,14 @@ func (m *Part) taken(data any) {
 		m.saveState()
 		m.tellVersions()
 		m.wantedLook()
+		m.tellJudged()
 		return
 	}
 	m.setVersion(name, items.Verified, "")
 	m.tellVersions()
 	m.ro, m.resumed, m.cut = rollout.New(name, m.active, m.c.Now()), true, nil
 	m.ro.Now, m.ro.By = want.Now, want.By
-	m.beginRecord()
+	m.rec, m.recTried = nil, false // once it is not to come with a new nestbox
 	m.saveState()
 	m.c.Log().Info("claude.rollout", "rollout begins", "version", name, "from", m.active)
 	m.advance()

@@ -58,6 +58,13 @@ type world struct {
 	judging  bool              // a service is being judged on another Claude Code
 	judged   func()            // called once none is any more
 	cut      []string          // the folders whose turn that Claude Code interrupted
+	// comes is a Claude Code that comes along, lent the folder that tries it, and verdict
+	// what was said of it last; shows and known are what the sessions there show, takes the
+	// folders that its rollout restarts. old says that the one before cannot run.
+	comes, lent, verdict, shows string
+	known, old, fetching        bool
+	takes                       []string
+	coming                      func() bool
 }
 
 // wanted is a request for a Claude Code.
@@ -72,7 +79,33 @@ type wanted struct {
 func (w *world) Want(minimum string, by *switchlog.Asker, begin func(), done func(why string)) {
 	w.wanted = &wanted{minimum, by, begin, done}
 }
-func (w *world) WantNone()              { w.wanted = nil }
+func (w *world) WantNone()                 { w.wanted = nil }
+func (w *world) Beside(coming func() bool) { w.coming = coming }
+func (w *world) Wake()                     {}
+func (w *world) Fetching() bool            { return w.fetching }
+func (w *world) Comes() *switchlog.Claude {
+	if w.comes == "" {
+		return nil
+	}
+	return &switchlog.Claude{From: "2.1.350", To: w.comes}
+}
+func (w *world) Tries() bool { return w.comes != "" && w.lent == "" && w.verdict == "" }
+func (w *world) Lend(folder string) bool {
+	if !w.Tries() {
+		return false
+	}
+	w.lent = folder
+	return true
+}
+func (w *world) Lent() string                { return w.lent }
+func (w *world) Shown(string) (string, bool) { return w.shows, w.known }
+func (w *world) Passed(folder string)        { w.lent, w.verdict = "", "passed in "+folder }
+func (w *world) SetAside(folder, state, reason string) {
+	w.lent, w.verdict = "", state+" in "+folder+": "+reason
+}
+func (w *world) TakeBack() bool           { w.lent, w.verdict = "", "taken back"; return !w.old }
+func (w *world) Takes(folder string) bool { return slices.Contains(w.takes, folder) }
+
 func (w *world) Interrupted() []string  { return w.cut }
 func (w *world) Judging() bool          { return w.judging }
 func (w *world) WhenJudged(then func()) { w.judged = then }

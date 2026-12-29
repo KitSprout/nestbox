@@ -116,6 +116,7 @@ func (m *Part) checkingRun() *run {
 func (m *Part) changed() {
 	m.seq++
 	m.run.p.Seq = m.seq
+	m.claude.Wake() // an update of nestbox may be on its way by now, or no more
 	waiting := m.followers
 	m.followers = nil
 	for _, f := range waiting {
@@ -416,6 +417,9 @@ func (m *Part) goOn() {
 		}
 		return
 	}
+	if r.kind == switchlog.KindRolling && !needs && m.claude.Fetching() {
+		return // it comes along, and says when it is there or cannot come
+	}
 	if m.up != nil && m.up.j.WaitingFor != nil { // the job has ended
 		if err := m.rewrite(func(j *switchlog.Journal) { j.WaitingFor = nil }); err != nil {
 			m.notWritten(err)
@@ -552,6 +556,7 @@ func (m *Part) handOver() {
 		now := m.c.Now()
 		j.Driver, j.Extensions = nil, r.p.Extensions
 		if r.kind == switchlog.KindRolling {
+			j.Claude = m.comesAlong(r.kind)
 			j.Begin(switchlog.StageWarden, now)
 			return
 		}

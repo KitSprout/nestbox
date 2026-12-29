@@ -194,6 +194,8 @@ type Part struct {
 	cut        []string // the folders in whose turn the rollout under way was switched
 	judged     func()
 	judgedTold bool
+	recTried   bool        // the record of the rollout was begun, or could not be
+	coming     func() bool // Beside
 }
 
 type runLogState struct {
@@ -254,6 +256,8 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	m.publishInUse()
 	m.wasOff = m.off()
 	m.resumed, m.judgedTold = m.ro.Over(), false
+	m.recTried = true
+	m.resumeAlong()
 	m.resumeRecord()
 	if d, err := m.newDist(c); err != nil {
 		c.Log().WarnErr("claude.start", err, "the release site cannot be reached; no download until restart")
@@ -591,7 +595,7 @@ func (m *Part) observe() rollout.Obs {
 	// Nor is one switched once an update of nestbox was written down for the keeper,
 	// which has not taken it yet. One that an install left there may never be taken.
 	handed := f.Switching() == nil && f.Switch().Begun() && f.Switch().Caller != switchlog.CallerInstall
-	later := len(core.Jobs(m.c)) > 0 || handed
+	later := len(core.Jobs(m.c)) > 0 || handed || m.isComing()
 	o := rollout.Obs{Later: later, Now: m.c.Now(), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings()),
 		Immediate: (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && !later}
 	for _, name := range f.Folders() {
@@ -640,6 +644,12 @@ func (m *Part) advance() {
 	m.holdBelowMinimum()
 	defer m.holdBelowMinimum()
 	defer m.tellJudged()
+	if m.ro.Lent { // the switch of nestbox judges it, by what is new
+		if m.judged != nil {
+			m.c.At(m.c.Now(), core.Act, "claude.lent", m.judged)
+		}
+		return
+	}
 	if j := m.c.Facts().Switching(); j != nil && (j.Stage != switchlog.StageServices || j.Caller != switchlog.CallerAutomatic) {
 		// Everything stops and starts for nestbox's own version, and which
 		// service starts is the switch's to say. The rollout is taken up
@@ -655,6 +665,11 @@ func (m *Part) advance() {
 			m.timer = nil
 		}
 		return
+	}
+	if !m.recTried && !m.ro.Over() && !m.isComing() {
+		m.recTried = true
+		m.beginRecord()
+		m.saveState()
 	}
 	defer m.wantedLook()
 	m.hurryWanted()

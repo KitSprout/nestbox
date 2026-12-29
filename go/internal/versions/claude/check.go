@@ -207,6 +207,7 @@ func (m *Part) checkEnds(reached bool) {
 	m.saveState()
 	m.scheduleCheck()
 	m.wantedLook()
+	m.tellJudged()
 }
 
 // checkSucceeded notes that the site was reached, and that a version found there was

@@ -1,0 +1,533 @@
+package versions
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/claudecheck"
+	"nestbox/internal/claudecli"
+	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/download"
+	"nestbox/internal/fakerelease"
+	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
+	"nestbox/internal/settings"
+	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
+	"nestbox/internal/sysservice"
+	"nestbox/internal/versions/claude"
+	"nestbox/internal/versions/nestbox"
+)
+
+// A new nestbox and a new Claude Code in one update, with both parts as they are and the
+// keeper's side of the switch played by the test.
+
+const (
+	wasN, nowN = "1.0.0", "1.1.0"
+	wasC, nowC = "2.1.350", "2.1.351"
+)
+
+// pair is a host whose services come online unless works says that the two versions do not.
+type pair struct {
+	*coretest.Harness
+	c      core.Core
+	works  func(folder, nestbox, claude string) bool
+	busy   map[string]bool
+	starts map[string][]string // of each folder, the versions of each run
+	runs   map[string]facts.Run
+	site   *fakerelease.ClaudeSite
+	own    *fakerelease.NestboxSite
+}
+
+func (*pair) Name() string       { return "pair" }
+func (*pair) Declare(*decl.Decl) {}
+func (p *pair) Start(c core.Core) error {
+	p.c = c
+	folders := c.Facts().Folders()
+	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) {
+		d.Env = append(d.Env, "CLAUDE_CODE_PLUGIN_DIRS="+c.Layout().NestboxPlugin(c.Version()))
+	}))
+	c.Contribute(core.OnlineReader(func() []string { return folders }))
+	for _, f := range folders {
+		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), p.busy[f]))
+	}
+	c.On(core.OnService(facts.FactService, decl.JudgedOnline, core.Judge, func(ch facts.Change) {
+		s, ok := ch.New.(ipc.ServiceProc)
+		if !ok {
+			return
+		}
+		name := ch.Service.Name
+		n, v := p.on(name)
+		if r := facts.RunOf(s); s.State == ipc.StateRunning && r != p.runs[name] {
+			p.runs[name] = r
+			p.starts[name] = append(p.starts[name], n+" "+v)
+		}
+		verdict := facts.Verdict{State: "online", Run: p.runs[name]}
+		if s.State != ipc.StateRunning || !p.works(name, n, v) {
+			verdict.State, verdict.Reason = "down", "not_online_after_start"
+		}
+		c.Publish(facts.SetOnline(ch.Service, verdict))
+	}))
+	return nil
+}
+
+// on is the nestbox and the Claude Code that the keeper's spec for the folder names.
+func (p *pair) on(folder string) (n, v string) {
+	sp, _ := p.c.Facts().Spec(ipc.Folder(folder))
+	for _, kv := range sp.Env {
+		if dir, ok := cut(kv, "CLAUDE_CODE_PLUGIN_DIRS="); ok {
+			n = filepath.Base(filepath.Dir(dir))
+		}
+	}
+	return n, p.Layout.ClaudeVersionOf(sp.Exe)
+}
+
+func cut(s, prefix string) (string, bool) {
+	if len(s) < len(prefix) || s[:len(prefix)] != prefix {
+		return s, false
+	}
+	return s[len(prefix):], true
+}
+
+func newPair(t *testing.T) *pair {
+	t.Helper()
+	p := &pair{works: func(string, string, string) bool { return true }, busy: map[string]bool{}, starts: map[string][]string{}, runs: map[string]facts.Run{},
+		site: fakerelease.NewClaude(t), own: fakerelease.NewNestbox(t)}
+	m := New(Options{
+		Nestbox: []nestbox.Option{nestbox.WithSite(p.own.URL, fakerelease.NestboxRepo, p.own.Pub, p.own.Client())},
+		Claude: []claude.Option{claude.WithNeeds(func(*settings.Set) []claudecheck.Need { return claudecheck.Always() }),
+			claude.WithDist(func(c core.Core) (download.Dist, error) {
+				return download.New(p.site.Config(t, c.Layout(), "linux-x64", c.Clock(), c.Log()))
+			}),
+			claude.WithClaude(func(_ core.Core, exe string) (claudecli.Claude, error) {
+				return coretest.NewFakeClaude(filepath.Base(filepath.Dir(exe))), nil
+			})}})
+	p.Harness = coretest.New(t, coretest.Options{Version: wasN, Folders: []string{"a", "b", "c"}, Before: func(l layout.Layout) {
+		p.Harness = &coretest.Harness{Layout: l}
+		if err := os.MkdirAll(filepath.Dir(l.ClaudeExe(wasC)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(l.ClaudeExe(wasC), program(wasC), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}}, &rowsBefore{}, p, m)
+	p.Keeper.Hello()
+	p.Settle()
+	p.site.AddVersion(t, nowC, "linux-x64", program(nowC))
+	p.site.SetChannel("latest", nowC)
+	p.own.Publish(nowN, []byte("#!/bin/sh\necho '{\"version\":\""+nowN+"\",\"words\":[]}'\n"))
+	return p
+}
+
+// rowsBefore has a Claude Code in use before the module starts.
+type rowsBefore struct{}
+
+func (*rowsBefore) Name() string { return "rowsbefore" }
+func (*rowsBefore) Declare(d *decl.Decl) {
+	d.Table("setup_steps")
+	d.Migration(decl.Migration{Version: 1, SQL: `CREATE TABLE setup_steps (name TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL)`})
+}
+func (*rowsBefore) Start(c core.Core) error {
+	return c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps VALUES (?, ?, 0)`, sysservice.ClaudeRow, `{"version":"`+wasC+`","sha256":"","channel":"latest"}`)
+		return err
+	})
+}
+
+func (p *pair) setBusy(folder string, busy bool) {
+	p.busy[folder] = busy
+	p.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(folder), busy))
+	p.Settle()
+}
+
+// asked has the update asked for, by a session of the folder or, with "", at a terminal.
+func (p *pair) asked(folder string) {
+	p.T.Helper()
+	r := api.Response{}
+	if folder == "" {
+		r = p.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, nil)
+	} else {
+		r = p.Tool(folder, "s-"+folder, coredecl.ToolCheckUpdate, map[string]any{})
+	}
+	if !r.OK {
+		p.T.Fatalf("%+v", r.Error)
+	}
+	p.Settle()
+}
+
+// given is the journal that the keeper was handed last.
+func (p *pair) given() *switchlog.Journal {
+	p.T.Helper()
+	if len(p.Keeper.Given) == 0 {
+		p.T.Fatal("the keeper was handed nothing")
+	}
+	return p.Keeper.Given[len(p.Keeper.Given)-1].Clone()
+}
+
+// stage has the keeper go on to a stage, with a new warden of the version in the ones that
+// begin with one.
+func (p *pair) stage(j *switchlog.Journal, stage string) {
+	p.T.Helper()
+	j.Driver = &switchlog.Driver{PID: 1}
+	j.Begin(stage, p.Clock.Now())
+	coretest.PlantJournal(p.T, p.Layout, j)
+	switch stage {
+	case switchlog.StageServices:
+		p.RestartAs(j.To)
+		p.Keeper.Hello()
+	case switchlog.StageStart:
+		p.W.Close()
+		p.Keeper.StartAgain()
+		p.RestartAs(j.To)
+	}
+	p.Keeper.TellSwitch(j)
+	p.Settle()
+	p.Advance(2 * time.Second)
+}
+
+// canary is what the warden said of the first service last, which the keeper writes down.
+func (p *pair) canary(j *switchlog.Journal) *ipc.SwitchCanary {
+	p.T.Helper()
+	m, ok := p.Keeper.Last(ipc.TypeSwitchCanary)
+	if !ok {
+		return nil
+	}
+	j.Canary = &switchlog.Canary{Folder: m.Canary.Folder, OK: m.Canary.OK, ClaudeOK: m.Canary.ClaudeOK, Reason: m.Canary.Reason}
+	return m.Canary
+}
+
+func (p *pair) writes(j *switchlog.Journal) {
+	coretest.PlantJournal(p.T, p.Layout, j)
+	p.Keeper.TellSwitch(j)
+	p.Settle()
+}
+
+func (p *pair) ends(j *switchlog.Journal, outcome, code string) {
+	j.End(outcome, code, "", p.Clock.Now())
+	p.writes(j)
+}
+
+func (p *pair) wantRuns(when string, want map[string][]string) {
+	p.T.Helper()
+	for f, runs := range want {
+		if got := p.starts[f]; !slices.Equal(got, runs) {
+			p.T.Errorf("%s: %s ran %q, want %q", when, f, got, runs)
+		}
+	}
+}
+
+func ok(b *bool) string {
+	switch {
+	case b == nil:
+		return "nothing"
+	case *b:
+		return "works"
+	}
+	return "fails"
+}
+
+const (
+	before = wasN + " " + wasC
+	both   = nowN + " " + nowC
+	ownNew = nowN + " " + wasC
+)
+
+// Asked for in a session of a: the update waits for both versions, one folder tries both,
+// then every service starts once on both, that of the session after the end.
+func TestAnUpdateAskedForTakesBothVersionsWithOneRestart(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.asked("a")
+	j := p.given()
+	if j.Kind != switchlog.KindRolling || j.Claude == nil || j.Claude.From != wasC || j.Claude.To != nowC || len(p.starts["b"]) != 1 {
+		t.Fatalf("handed over %+v, b ran %q", j, p.starts["b"])
+	}
+	p.stage(j, switchlog.StageWarden)
+	p.stage(j, switchlog.StageServices)
+	p.wantRuns("in services", map[string][]string{"a": {before}, "b": {before, both}, "c": {before}, "entry": {before}})
+	if c := p.canary(j); c != nil {
+		t.Fatalf("judged before a session's hook: %+v", c)
+	}
+	p.Signal("b", "c1", decl.HookSessionStart, nil)
+	p.Settle()
+	if c := p.canary(j); c == nil || !c.OK || ok(c.ClaudeOK) != "works" || c.Folder != "b" {
+		t.Fatalf("told the keeper %+v", c)
+	}
+	p.writes(j)
+	if len(p.Keeper.Sent(ipc.TypeSwitchProceed)) != 1 {
+		t.Fatal("not gone on")
+	}
+	p.stage(j, switchlog.StageStart)
+	p.wantRuns("in start", map[string][]string{"a": {before}, "b": {before, both, both}, "c": {before, both}, "entry": {before, both}})
+	p.ends(j, switchlog.OutcomeDone, "")
+	p.Advance(time.Minute)
+	p.wantRuns("at the end", map[string][]string{"a": {before, both}, "b": {before, both, both}, "c": {before, both}, "entry": {before, both}})
+	if v := p.c.Facts().ClaudeInUse(); v != nowC {
+		t.Errorf("%s in use", v)
+	}
+	p.Advance(48 * time.Hour)
+	p.wantRuns("days after", map[string][]string{"a": {before, both}, "b": {before, both, both}, "c": {before, both}, "entry": {before, both}})
+}
+
+// toServices has the update asked for at a terminal and brought to the stage in which one
+// folder tries it.
+func (p *pair) toServices() *switchlog.Journal {
+	p.T.Helper()
+	p.asked("")
+	j := p.given()
+	p.stage(j, switchlog.StageWarden)
+	p.stage(j, switchlog.StageServices)
+	return j
+}
+
+func (p *pair) state(v string) (s string) {
+	_ = p.c.Tx(func(tx *store.Tx) error {
+		return tx.QueryRow(`SELECT state FROM versions_items WHERE kind = 'claude' AND version = ?`, v).Scan(&s)
+	})
+	return s
+}
+
+// What comes of a first service that is not online with both: once more with the Claude
+// Code before, which tells whose fault it is.
+func TestTheFirstServiceIsTriedOnceMoreWithTheClaudeCodeBefore(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		works  func(folder, n, v string) bool
+		passes bool
+		claude string
+		state  string
+	}{
+		"the Claude Code fails": {func(_, _, v string) bool { return v == wasC }, true, "fails", "bad"},
+		"nestbox fails":         {func(_, n, _ string) bool { return n == wasN }, false, "nothing", "verified"},
+	} {
+		for _, restarts := range []bool{false, true} {
+			p := newPair(t)
+			p.works = c.works
+			j := p.toServices()
+			if restarts { // the warden, while the first service is judged
+				p.Restart()
+				p.Keeper.Hello()
+				p.Settle()
+			}
+			p.Advance(api.OnlineWait + 5*time.Second)
+			p.wantRuns(name+": the second try", map[string][]string{"a": {before, both, ownNew}, "b": {before}})
+			p.Advance(api.OnlineWait + 5*time.Second)
+			got := p.canary(j)
+			if got == nil || got.OK != c.passes || ok(got.ClaudeOK) != c.claude || p.state(nowC) != c.state {
+				t.Fatalf("%s: told the keeper %+v, the version is %s", name, got, p.state(nowC))
+			}
+			if n := len(p.EventsOf("version_rolled_back")); (n == 1) != (c.state == "bad") {
+				t.Errorf("%s: told %d times", name, n)
+			}
+			if !c.passes {
+				continue
+			}
+			p.writes(j)
+			p.stage(j, switchlog.StageStart)
+			p.ends(j, switchlog.OutcomeDone, "")
+			p.Advance(time.Hour)
+			p.wantRuns(name+": at the end", map[string][]string{"a": {before, both, ownNew, ownNew}, "b": {before, ownNew}, "c": {before, ownNew}, "entry": {before, ownNew}})
+		}
+	}
+}
+
+// The new nestbox goes back: every service is on both versions before, and the new Claude
+// Code is tried by itself then.
+func TestAnUpdateThatGoesBackTakesTheClaudeCodeBackToo(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{switchlog.StageServices, switchlog.StageStart} {
+		p := newPair(t)
+		j := p.toServices()
+		p.Signal("a", "c1", decl.HookSessionStart, nil)
+		p.Settle()
+		p.canary(j)
+		p.writes(j)
+		if stage == switchlog.StageStart {
+			p.stage(j, stage)
+			p.wantRuns("in start", map[string][]string{"b": {before, both}})
+			p.Keeper.StartAgain()
+		}
+		p.busy["b"] = true
+		j.End(switchlog.OutcomeReturned, switchlog.CodeStartFailed, "", p.Clock.Now())
+		coretest.PlantJournal(t, p.Layout, j)
+		p.RestartAs(wasN)
+		p.Keeper.Hello()
+		p.Settle()
+		for f, runs := range p.starts {
+			if n := len(runs); f != "a" && runs[n-1] != before && runs[n-1] != wasN+" "+nowC {
+				t.Errorf("%s: %s runs %q", stage, f, runs)
+			}
+		}
+		p.Signal("a", "c2", decl.HookSessionStart, nil)
+		p.Settle()
+		p.Advance(10 * time.Minute)
+		if v := p.c.Facts().ClaudeInUse(); v != nowC {
+			t.Errorf("%s: afterwards %s in use, a ran %q", stage, v, p.starts["a"])
+		}
+		for _, runs := range p.starts {
+			if n := len(runs); runs[n-1] != wasN+" "+nowC {
+				t.Errorf("%s: at the end %q", stage, runs)
+			}
+		}
+	}
+}
+
+// By itself: each folder is restarted once for both, when it is idle, one after another.
+func TestAnUpdateByItselfRestartsEachFolderOnceForBoth(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	for _, f := range []string{"a", "b", "c", "entry"} {
+		p.setBusy(f, true)
+	}
+	p.Advance(25 * time.Hour)
+	j := p.given()
+	if j.Caller != switchlog.CallerAutomatic {
+		t.Fatalf("%+v", j)
+	}
+	p.stage(j, switchlog.StageWarden)
+	p.stage(j, switchlog.StageServices)
+	j.WaitingFor = &switchlog.Waiting{What: switchlog.WaitIdle}
+	p.writes(j)
+	p.Advance(5 * time.Second)
+	p.wantRuns("while all are at work", map[string][]string{"a": {before}, "b": {before}, "c": {before}, "entry": {before}})
+	p.setBusy("c", false)
+	p.setBusy("entry", false)
+	p.Advance(5 * time.Second)
+	p.wantRuns("the first one", map[string][]string{"c": {before, both}, "entry": {before}})
+	p.Signal("c", "c1", decl.HookSessionStart, nil)
+	p.Settle()
+	if c := p.canary(j); c == nil || !c.OK || c.Folder != "c" {
+		t.Errorf("told the keeper %+v; ran %q", c, p.starts)
+	}
+	p.writes(j)
+	p.Advance(time.Minute)
+	if n := len(p.Keeper.Sent(ipc.TypeSwitchProceed)); n != 0 {
+		t.Errorf("gone on %d times while folders are at work", n)
+	}
+	for _, f := range []string{"a", "b"} {
+		if len(p.starts[f]) > 2 || p.starts[f][len(p.starts[f])-1] == both {
+			t.Errorf("%s was interrupted: %q", f, p.starts[f])
+		}
+		p.setBusy(f, false)
+		p.Advance(time.Minute)
+	}
+	if n := len(p.Keeper.Sent(ipc.TypeSwitchProceed)); n != 1 {
+		t.Errorf("gone on %d times once all are idle", n)
+	}
+	for f, runs := range p.starts {
+		if runs[len(runs)-1] != both || slices.Contains(runs, ownNew) || slices.Contains(runs, wasN+" "+nowC) {
+			t.Errorf("%s ran %q", f, runs)
+		}
+	}
+}
+
+// Without a new nestbox the new Claude Code is taken by itself, with its record.
+func TestWithoutANewNestboxTheClaudeCodeIsTakenAlone(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.own.Withdraw(nowN)
+	p.asked("")
+	p.Signal("a", "c1", decl.HookSessionStart, nil)
+	p.Settle()
+	j, err := switchlog.Read(p.Layout.SwitchJournal())
+	if err != nil || j == nil || j.Kind != switchlog.KindClaude || j.Result == nil || p.c.Facts().ClaudeInUse() != nowC {
+		t.Fatalf("%+v, %v; %q", j, err, p.starts)
+	}
+}
+
+// What says nothing against either version ends the trial of both: the update goes on, and
+// the Claude Code is tried by itself after it.
+func TestAFirstServiceThatIsHeldLeavesTheClaudeCodeForAfterTheUpdate(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.works = func(_, n, v string) bool { return n+" "+v != both }
+	j := p.toServices()
+	p.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "needs_action", Reason: "login_invalid", Run: p.runs["a"]}))
+	p.Settle()
+	if c := p.canary(j); c == nil || !c.OK || c.ClaudeOK != nil || c.Reason != "login_invalid" || p.state(nowC) != "verified" {
+		t.Fatalf("told the keeper %+v, the version is %s", c, p.state(nowC))
+	}
+	p.works = func(string, string, string) bool { return true }
+	p.writes(j)
+	p.stage(j, switchlog.StageStart)
+	p.wantRuns("in start", map[string][]string{"b": {before, ownNew}})
+	p.ends(j, switchlog.OutcomeDone, "")
+	p.Signal("a", "c1", decl.HookSessionStart, nil)
+	p.Settle()
+	p.Advance(10 * time.Minute)
+	if v := p.c.Facts().ClaudeInUse(); v != nowC {
+		t.Errorf("%s in use, ran %q", v, p.starts)
+	}
+}
+
+// A new Claude Code that cannot be had does not hold the update up.
+func TestAnUpdateGoesOnWithoutAClaudeCodeThatCannotBeFetched(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.site.SetChannel("latest", "2.1.399") // of which nothing is there
+	p.asked("")
+	if j := p.given(); j.Claude != nil || j.To != nowN {
+		t.Errorf("%+v", j)
+	}
+}
+
+// A new nestbox that comes while one folder still waits for the new Claude Code restarts
+// that folder once for both, the others for itself.
+func TestARolloutThatWaitsGoesOnWithTheNewNestbox(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.own.Withdraw(nowN)
+	p.setBusy("b", true)
+	p.Advance(25 * time.Hour)
+	p.Signal("a", "c1", decl.HookSessionStart, nil)
+	p.Settle()
+	first := wasN + " " + nowC
+	p.wantRuns("the Claude Code alone", map[string][]string{"a": {before, first}, "b": {before}, "c": {before, first}})
+	p.own.Publish(nowN, []byte("#!/bin/sh\necho '{\"version\":\""+nowN+"\",\"words\":[]}'\n"))
+	p.Advance(25 * time.Hour)
+	j := p.given()
+	p.stage(j, switchlog.StageWarden)
+	p.stage(j, switchlog.StageServices)
+	p.Advance(5 * time.Minute)
+	p.wantRuns("in services", map[string][]string{"a": {before, first, both}, "b": {before}, "c": {before, first, both}})
+	p.setBusy("b", false)
+	p.Advance(5 * time.Minute)
+	p.wantRuns("once idle", map[string][]string{"a": {before, first, both}, "b": {before, both}, "c": {before, first, both}})
+	if n := len(p.Keeper.Sent(ipc.TypeSwitchProceed)); n != 1 {
+		t.Errorf("gone on %d times", n)
+	}
+}
+
+// By itself too, a first service that is not online is started once more with the Claude
+// Code before; the others then come over for the new nestbox alone.
+func TestByItselfTheUpdateGoesOnWithoutAClaudeCodeThatFails(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.works = func(_, _, v string) bool { return v == wasC }
+	for _, f := range []string{"a", "b", "c", "entry"} {
+		p.setBusy(f, true)
+	}
+	p.Advance(25 * time.Hour)
+	j := p.given()
+	p.stage(j, switchlog.StageWarden)
+	p.stage(j, switchlog.StageServices)
+	p.setBusy("b", false)
+	p.Advance(3 * api.OnlineWait)
+	if c := p.canary(j); c == nil || !c.OK || ok(c.ClaudeOK) != "fails" || c.Folder != "b" || p.state(nowC) != "bad" {
+		t.Fatalf("told the keeper %+v, the version is %s, ran %q", c, p.state(nowC), p.starts)
+	}
+	p.writes(j)
+	for _, f := range []string{"a", "c", "entry"} {
+		p.setBusy(f, false)
+	}
+	p.Advance(time.Minute)
+	p.wantRuns("at the end", map[string][]string{"a": {before, ownNew}, "b": {before, both, ownNew}, "c": {before, ownNew}, "entry": {before, ownNew}})
+}

@@ -379,3 +379,21 @@ func TestAJobThatHasEndedIsNotWaitedForAnyMore(t *testing.T) {
 		t.Errorf("while Claude Code is updated first: %+v", s)
 	}
 }
+
+// An update asked for waits for the Claude Code that is asked for with it, and says that
+// it comes along.
+func TestAnUpdateAskedForWaitsForTheClaudeCodeThatComesAlong(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }, update: "nestbox = \"off\"\n"})
+	e.w.fetching = true
+	e.updateNow()
+	if n := len(e.Keeper.Given); n != 0 || !e.w.coming() {
+		t.Fatalf("handed over %d times while it is fetched", n)
+	}
+	e.w.fetching, e.w.comes = false, "2.1.351"
+	e.w.judged()
+	e.Settle()
+	if g := e.Keeper.Given; len(g) != 1 || g[0].Claude == nil || g[0].Claude.To != "2.1.351" {
+		t.Errorf("handed over %+v", g)
+	}
+}

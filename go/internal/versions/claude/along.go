@@ -1,0 +1,173 @@
+package claude
+
+import (
+	"slices"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/core"
+	"nestbox/internal/events"
+	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/claude/rollout"
+	"nestbox/internal/versions/items"
+)
+
+// A new version that comes with an update of nestbox: each service is restarted once for
+// both. While such an update is on its way no service is switched. The warden of the new
+// nestbox then has one service try both and judges it: this part lends it the version
+// (Lend), says what only a session shows of it (Shown), and is told what came of it
+// (Passed, SetAside, TakeBack). In an update that the user asked for, every other service
+// starts on both once the keepers have changed (State.All); in one that comes by itself
+// the rollout goes on folder by folder, each on both (Takes). Either way each folder is
+// judged by its own run afterwards, as in any rollout.
+
+// Beside has coming say whether an update of nestbox is on its way that a version could
+// come with.
+func (m *Part) Beside(coming func() bool) { m.coming = coming }
+
+// Wake has the rollout looked at after the current message.
+func (m *Part) Wake() { m.c.At(m.c.Now(), core.Act, "claude.wake", m.advance) }
+
+// Fetching says whether a version that the user asked for is still being looked for,
+// fetched or verified.
+func (m *Part) Fetching() bool {
+	v := m.vers[m.fetching]
+	return m.taking.Load() && (m.takeBy != nil || m.took != nil || v != nil && v.Asked != nil)
+}
+
+// Comes is the version that is being taken into use, and the one before; nil for none.
+func (m *Part) Comes() *switchlog.Claude {
+	if m.ro.Over() || m.ro.Stage == rollout.Back {
+		return nil
+	}
+	return &switchlog.Claude{From: m.ro.Previous, To: m.ro.Version}
+}
+
+// Tries says whether a version waits for a first service to try it.
+func (m *Part) Tries() bool {
+	return !m.ro.Over() && m.ro.Stage == rollout.Canary && !m.ro.AnyJudged()
+}
+
+// Lend has the folder's service run the version at its next start, which the caller
+// orders and judges; false where none waits for that.
+func (m *Part) Lend(folder string) bool {
+	if !m.Tries() || m.lacks(m.ro.Version) != "" {
+		return false
+	}
+	m.write(func(*store.Tx) error {
+		if m.ro.Moving != "" {
+			m.effect(rollout.Effect{Kind: rollout.Cancel, Folder: m.ro.Moving})
+		}
+		m.ro = rollout.Lend(m.ro, folder, m.replacedRun(folder, false), m.c.Now())
+		m.setVersion(m.ro.Version, items.Trial, "")
+		m.saveState()
+		return nil
+	})
+	m.resumed = true
+	m.c.Services().InvalidateSpecs()
+	return true
+}
+
+// Lent is the folder whose service has the version so, "" for none.
+func (m *Part) Lent() string {
+	if m.ro.Over() || !m.ro.Lent {
+		return ""
+	}
+	return m.ro.Moving
+}
+
+// Shown is what the online service of the folder that was lent the version shows of it: ""
+// where its sessions' hooks reach nestbox, else what is wrong; false while neither is known.
+func (m *Part) Shown(folder string) (reason string, known bool) {
+	o := m.observe()
+	i := slices.IndexFunc(o.Folders, func(f rollout.Folder) bool { return f.Name == folder })
+	switch {
+	case i < 0:
+	case o.Folders[i].Limited:
+		return rollout.ReasonLimited, true
+	case o.Folders[i].HookSilent:
+		return rollout.ReasonNoHookSignal, true
+	case o.Folders[i].Hook:
+		return "", true
+	}
+	return "", false
+}
+
+// Passed ends the trial in the folder: the version goes on to the others.
+func (m *Part) Passed(folder string) {
+	m.ro = rollout.PassedLent(m.ro, clock.Calendar(m.c.Now()))
+	m.saveState()
+	m.c.Log().Info("claude.rollout", "the version passed in the first service of a new nestbox", "folder", folder, "version", m.ro.Version)
+	m.Wake()
+}
+
+// SetAside ends the trial with the version set aside, as bad or held for the reason; no
+// other service was switched to it.
+func (m *Part) SetAside(folder, state, reason string) {
+	if m.ro.Over() {
+		return
+	}
+	failed := m.ro
+	failed.Stage, failed.Reason = rollout.Back, reason
+	m.write(func(*store.Tx) error {
+		m.effect(rollout.Effect{Kind: rollout.SetState, Version: failed.Version, State: state, Reason: reason})
+		m.c.Emit(codeRolledBack, events.Occurrence{Folder: folder, Fields: map[string]string{"version": failed.Version, "reason": reason, "to": m.active}})
+		m.ro, m.last = rollout.State{}, switchOf(failed, m.c.Now())
+		m.saveState()
+		return nil
+	})
+	m.c.Services().InvalidateSpecs()
+	m.Wake()
+}
+
+// TakeBack ends the trial without a verdict on the version: the folder's service has the
+// one before at its next start, and the version is tried by itself later. It says whether
+// the one before can run at all.
+func (m *Part) TakeBack() bool {
+	if m.ro.Over() {
+		return true
+	}
+	before := m.ro.Previous
+	m.write(func(*store.Tx) error {
+		m.setVersion(m.ro.Version, items.Verified, "")
+		m.ro = rollout.Anew(m.ro, m.c.Now())
+		m.saveState()
+		return nil
+	})
+	m.c.Services().InvalidateSpecs()
+	return !belowMinimum(before)
+}
+
+// Takes says whether the rollout is to restart the folder's service: whoever else has it
+// restarted leaves that to it. Not while a cause that can last keeps the first folder from
+// its verdict.
+func (m *Part) Takes(folder string) bool {
+	switch {
+	case m.ro.Over() || m.ro.Stage == rollout.Back || len(m.heldForRollout(folder)) > 0:
+		return false
+	case slices.Contains(m.ro.Switched, folder) || slices.Contains(m.ro.Again, folder):
+		return false
+	}
+	return !m.ro.AnyJudged() || m.Judging()
+}
+
+// resumeAlong looks, at the warden's start, at the rollout by the switch of nestbox that
+// it goes with. Once that has the keepers changed every service starts on the version
+// that has passed. Where it has gone back or was cut short the version is tried anew.
+func (m *Part) resumeAlong() {
+	if m.ro.Over() {
+		return
+	}
+	j := m.c.Facts().Switch()
+	mine := j != nil && j.Kind == switchlog.KindRolling && j.Caller != switchlog.CallerInstall && j.To == m.c.Version() &&
+		(j.Result == nil || j.Result.Outcome == switchlog.OutcomeDone)
+	switch {
+	case mine && j.Result == nil && j.Stage == switchlog.StageStart && m.ro.Stage == rollout.Rolling:
+		m.ro.All = true
+	case m.ro.All && !mine, m.ro.Lent && !(mine && j.Result == nil && j.Stage == switchlog.StageServices):
+		m.ro = rollout.Anew(m.ro, m.c.Now())
+	default:
+		return
+	}
+	m.saveState()
+}

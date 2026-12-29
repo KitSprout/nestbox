@@ -216,11 +216,14 @@ func same(a, b *switchlog.Journal) bool {
 // switch, which would restart it once more, waits for that.
 func (m *Part) Judging() bool { return !m.ro.Over() && rollout.Judging(m.ro, m.observe()) }
 
-// WhenJudged has then called in the loop each time no service is being judged any more.
+// WhenJudged has then called in the loop each time no service is being judged and no
+// version that was asked for fetched any more.
 func (m *Part) WhenJudged(then func()) { m.judged = then }
 
+func (m *Part) isComing() bool { return m.coming != nil && m.coming() }
+
 func (m *Part) tellJudged() {
-	is := m.Judging()
+	is := m.Judging() || m.Fetching()
 	if m.judgedTold == is {
 		return
 	}

@@ -105,6 +105,12 @@ type State struct {
 	First string `json:"first,omitempty"`
 	// ID names the switch in the journal; "" where that has no record of it.
 	ID string `json:"id,omitempty"`
+	// Lent says that Moving's service was switched together with a new nestbox, by
+	// which it is judged.
+	Lent bool `json:"lent,omitempty"`
+	// All says that every service was started on Version together with a new nestbox;
+	// each is judged from the next Resume on.
+	All bool `json:"all,omitempty"`
 }
 
 // Moved is one of the folders switched together: At, Replaced and Arrived are its own,
@@ -129,6 +135,31 @@ type Returning struct {
 // New begins moving the services from previous onto version.
 func New(version, previous string, now time.Time) State {
 	return State{Version: version, Previous: previous, Stage: Canary, Waiting: clock.Calendar(now), StartedAt: now}
+}
+
+// Anew is the rollout s begun anew at now, with nothing switched: what the user asked for
+// of it stays.
+func Anew(s State, now time.Time) State {
+	n := New(s.Version, s.Previous, now)
+	n.Now, n.By, n.ID = s.Now, s.By, s.ID
+	return n
+}
+
+// Lend has the folder's service, whose run is replaced, run the version by the hand of a
+// switch of nestbox.
+func Lend(s State, folder string, replaced Run, now time.Time) State {
+	s = clone(s)
+	s.Moving, s.At, s.Replaced, s.Arrived, s.Forced, s.Lent = folder, now, replaced, false, false, true
+	s.Switched = append(s.Switched, folder)
+	return s
+}
+
+// PassedLent is s once the folder that was lent the version has passed at now.
+func PassedLent(s State, now time.Time) State {
+	s = clone(s)
+	s.Stage, s.Waiting, s.First, s.Lent = Rolling, now, s.Moving, false
+	s.unmove()
+	return s
 }
 
 // Pause drops the switches that are ordered and not carried out, while services are
@@ -193,7 +224,7 @@ func (s State) asker() string {
 // VersionFor is the version the folder's service is to run: the rollout's
 // for a switched folder, else other (the version in use).
 func (s State) VersionFor(folder, other string) string {
-	if !s.Over() && slices.Contains(s.Switched, folder) {
+	if !s.Over() && (s.All || slices.Contains(s.Switched, folder)) {
 		return s.Version
 	}
 	return other
@@ -798,6 +829,16 @@ func Resume(s State, o Obs) (State, []Effect) {
 			}
 		}
 		return s, effs
+	}
+	if s.All {
+		s.All, s.Switched, s.Together = false, nil, nil
+		s.unmove()
+		for _, f := range o.Folders {
+			if !f.Held && f.Version == s.Version {
+				s.Switched, s.Together = append(s.Switched, f.Name), append(s.Together, Moved{Folder: f.Name, At: o.Now})
+			}
+		}
+		return s, nil
 	}
 	for _, name := range slices.Clone(s.Switched) {
 		if f, ok := o.folder(name); ok && f.Version != s.Version {
