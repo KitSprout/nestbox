@@ -283,11 +283,11 @@ func (m *Module) refuse(a *change.Applying, name string, why error) {
 	a.Refuse(why)
 }
 
-// Applying says whether one of the records is an update of the extension name that is
-// confirmed and not through.
+// Applying says whether one of the records is an add or an update of the extension name
+// that is confirmed and not through.
 func Applying(all []confirm.Record, name string) bool {
 	return slices.ContainsFunc(all, func(r confirm.Record) bool {
-		return r.State == confirm.Applying && r.Kind == extension.KindUpdate && nameIn(r) == name
+		return r.State == confirm.Applying && (r.Kind == extension.KindUpdate || r.Kind == extension.KindAdd) && nameIn(r) == name
 	})
 }
 

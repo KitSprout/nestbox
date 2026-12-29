@@ -905,7 +905,19 @@ func TestAnUpdateAndTheSweepOfVersionsKeepOutOfEachOthersWay(t *testing.T) {
 	if s := w.state(id); s.State != "applied" {
 		t.Fatalf("%+v", s)
 	}
-	if _, busy := lock(); busy {
-		t.Error("busy after it")
+	release, busy = lock()
+	if busy {
+		t.Fatal("busy after it")
+	}
+	// Removed and added again beside a deletion, it waits too.
+	w.must(extension.KindRemove, `{"extension":"notes"}`)
+	id = w.must(extension.KindAdd, `{"source":"`+r.address()+`"}`)
+	w.Advance(time.Minute)
+	if s := w.state(id); s.State != "applying" || w.row("notes").Revision != 0 {
+		t.Fatalf("added beside a sweep: %+v", s)
+	}
+	release()
+	if w.Advance(time.Second); w.state(id).State != "applied" {
+		t.Errorf("%+v", w.state(id))
 	}
 }

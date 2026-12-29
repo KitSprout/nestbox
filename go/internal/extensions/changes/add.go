@@ -300,8 +300,13 @@ func (m *Module) over(a *change.Applying, name string, why error) {
 func (m *Module) applyAdd(a *change.Applying) {
 	var c extension.AddContent
 	_ = json.Unmarshal([]byte(a.Change.Content), &c)
-	d, name, lay := detailsOf(a.Change), c.Name, m.c.Layout()
+	d, name := detailsOf(a.Change), c.Name
 	m.busy[name] = true
+	m.book.Swept(name, func() { m.addFree(a, c, d) }) // one that was removed may have been swept as it went
+}
+
+func (m *Module) addFree(a *change.Applying, c extension.AddContent, d details) {
+	name, lay := c.Name, m.c.Layout()
 	fail := func(err error) {
 		delete(m.busy, name)
 		a.Fail(err)
