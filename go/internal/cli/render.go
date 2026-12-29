@@ -45,6 +45,7 @@ func declaredKeys(decls []*decl.Decl) json.RawMessage {
 // change by a yes at a terminal.
 const (
 	opVersionShow = "version_show"
+	opUpdateShow  = "update_show"
 
 	opConfirm = "changes_confirm"
 	opReject  = "changes_reject"
@@ -109,7 +110,7 @@ type record struct {
 var builtin = map[string]func(data json.RawMessage, out decl.Out, zone *time.Location) error{
 	"changes_show":   renderRecord,
 	"changes_status": renderState,
-	opVersionShow:    renderUpdate,
+	opUpdateShow:     renderUpdate,
 }
 
 // renderRecord is nestbox changes show: one change as Label: value lines,

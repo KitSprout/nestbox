@@ -11,7 +11,6 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
@@ -268,7 +267,7 @@ func (rd *Reader) overview(starts string) (Shown, error) {
 		return out, err
 	}
 	out.Folders = rows
-	if _, err := ccsettings.ReadHandPlugin(rd.c.Layout().UserSettings()); err != nil {
+	if _, err := ccsettings.ReadHandPlugin(rd.c.Layout().UserSettings(), rd.c.Layout().PluginMarket()); err != nil {
 		out.Warnings = append(out.Warnings, values.Home(rd.c.Layout().UserSettings())+" cannot be read, so whether "+values.KeyByHand+" is on is not known")
 	}
 	out.Warnings = append(out.Warnings, rd.rulesWithoutTool(files)...)
@@ -279,10 +278,10 @@ func (rd *Reader) overview(starts string) (Shown, error) {
 func (rd *Reader) nestboxValue(k decl.Key, set *settings.Set, short string) NestboxValue {
 	v := NestboxValue{Key: k.Name(), Value: values.Text(k, set, short), Scope: k.Scope().String(), Default: k.Default()}
 	if k.Name() == values.KeyByHand { // its value is Claude Code's
-		switch h, err := ccsettings.ReadHandPlugin(rd.c.Layout().UserSettings()); {
+		switch h, err := ccsettings.ReadHandPlugin(rd.c.Layout().UserSettings(), rd.c.Layout().PluginMarket()); {
 		case err != nil:
 			v.Value, v.Set, v.Level = settings.Quoted(unknownWord), true, ccsettings.User.String()
-		case h.Plugin.Present:
+		case h.Plugin.Present && h.Other == "":
 			v.Value, v.Set, v.Level = settings.Quoted(values.ByHand(h)), true, ccsettings.User.String()
 		}
 		return v
@@ -301,7 +300,7 @@ func (rd *Reader) noteOf(key string) string {
 		return ""
 	}
 	v, ok := rd.c.Status().Host["nestbox_update"].Value.(map[string]any)
-	if ok && v["last_reason"] == coredecl.ReasonNoKey {
+	if ok && v["last_reason"] == api.ReasonNoKey {
 		return "not in effect: this build has no release key"
 	}
 	return ""

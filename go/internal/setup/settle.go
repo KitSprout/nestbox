@@ -93,7 +93,8 @@ func (e *switchRuns) Error() string {
 // settle ends a switch of versions that was cut off, by the rules that a keeper
 // goes by when it starts, so that what follows finds the stored data whole and
 // of one version. One that another process drives is refused with a
-// *switchRuns. One that nobody drives is left for settleWait to the keeper of a
+// *switchRuns, but for an install one that only waits for idle folders, whose place it
+// takes (over). One that nobody drives is left for settleWait to the keeper of a
 // system service that runs; then that is stopped, and this process is the driver.
 // rerun says that this program is the version in place, whose install has nothing
 // else to do: a switch that nobody took, or that converts nothing, is then given
@@ -116,6 +117,11 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 		st.cfg.Log.WarnErr("switch.journal", logx.Code(err, "journal_unreadable"), "the journal of the last switch cannot be read; it is moved aside, and the backup sets stay", "kept", aside,
 			"sets", strings.Join(sets, " "))
 		return nil, nil
+	}
+	if again, err := st.settleAside(ctx, j); err != nil {
+		return nil, err
+	} else if again {
+		return st.settle(ctx, rerun)
 	}
 	if !j.UnderWay() {
 		return nil, nil
@@ -142,6 +148,10 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 		}
 	}
 	if st.driven(j) {
+		if st.removal == nil && j.WaitsIdle() {
+			st.over = &waiting{j: j}
+			return nil, nil
+		}
 		runs := &switchRuns{j}
 		return nil, &outcome.SwitchError{From: j.From, To: st.cfg.Version, Stage: switchlog.StageCheck, Code: switchlog.CodeRunning,
 			Reason: runs.Error(), Runs: st.runs(), Err: runs}
@@ -150,8 +160,9 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 		st.cancel(j)
 		return nil, nil
 	}
-	if j.Caller == switchlog.CallerInstall && !st.cfg.Platform.Supervised() {
-		// Its install stopped the system service before its first stage.
+	if (j.Caller == switchlog.CallerInstall || j.WaitsIdle()) && !st.cfg.Platform.Supervised() {
+		// Its install stopped the system service before its first stage, or an
+		// install did that was to take the place of the update.
 		on, err := st.up(ctx)
 		if err != nil {
 			return nil, err

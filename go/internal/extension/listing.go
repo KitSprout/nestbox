@@ -226,6 +226,9 @@ func (x *Installed) Choices() *Choices {
 	if m.Service != nil && !x.ServiceHeld() {
 		c.Service = &ServiceChoice{On: !x.Record.ServiceOff}
 	}
+	if m.Health != nil {
+		c.Health = &EveryChoice{Every: "look"} // nobody can choose another yet
+	}
 	if r := x.Record.Report; m.Report != nil && r != nil {
 		c.Report = &ReportEvery{On: r.On, Every: r.EveryText()}
 	}

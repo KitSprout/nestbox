@@ -485,7 +485,7 @@ func TestADiskThatGetsFullDuringTheDownloadIsToldAsThat(t *testing.T) {
 	e.fullAt(1 << 39)
 	e.updateRun(coredecl.UpdateArgs{})
 	r := e.Logs.Find(items.Module, "nestbox.check", switchlog.CodeNoSpace, "")
-	if len(r) != 1 || !strings.Contains(fmt.Sprintf("%+v", r[0]), "local") || e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeCheckFailed {
+	if len(r) != 1 || !strings.Contains(fmt.Sprintf("%+v", r[0]), "local") || e.nestboxUpdate()["last_outcome"] != api.OutcomeCheckFailed {
 		t.Errorf("logged %+v", e.Logs.Find(items.Module, "", "", ""))
 	}
 }

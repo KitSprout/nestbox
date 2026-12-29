@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"nestbox/internal/api"
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
@@ -108,39 +109,39 @@ func (m *Part) stateWords() string { return m.standing().Text() }
 
 // standing is how Claude Code's updates stand by now: a switch under way, else what
 // the last check found, and what has become of the version it found since.
-func (m *Part) standing() coredecl.Standing {
+func (m *Part) standing() api.Standing {
 	if !m.ro.Over() {
-		s := coredecl.Standing{Outcome: coredecl.OutcomeSwitching, Version: m.ro.Version, Stage: string(m.ro.Stage)}
+		s := api.Standing{Outcome: api.OutcomeSwitching, Version: m.ro.Version, Stage: string(m.ro.Stage)}
 		if m.ro.Stage == rollout.Canary {
 			s.Stage = items.OfClaude.Trial
 		}
 		return s
 	}
 	found := m.chk.found
-	v, s := m.vers[found], coredecl.Standing{Outcome: m.chk.outcome, Reason: m.chk.reason, Version: found}
+	v, s := m.vers[found], api.Standing{Outcome: m.chk.outcome, Reason: m.chk.reason, Version: found}
 	switch s.Outcome {
-	case "", coredecl.OutcomeNotChecked:
-		return coredecl.Standing{Outcome: coredecl.OutcomeNotChecked}
-	case coredecl.OutcomeCheckFailed:
-		return coredecl.Standing{Outcome: s.Outcome, Reason: s.Reason}
+	case "", api.OutcomeNotChecked:
+		return api.Standing{Outcome: api.OutcomeNotChecked}
+	case api.OutcomeCheckFailed:
+		return api.Standing{Outcome: s.Outcome, Reason: s.Reason}
 	}
 	switch {
 	case !lower(m.active, found):
 		if belowMinimum(m.active) { // also where the channel has no newer one
 			return m.belowTheMinimum(m.active)
 		}
-		return coredecl.Standing{Outcome: coredecl.OutcomeUpToDate}
+		return api.Standing{Outcome: api.OutcomeUpToDate}
 	case v.SetAside() && v.Asked == nil && found != m.fetching: // else it is being fetched once more
 		return m.setAside(found, v)
-	case s.Outcome == coredecl.OutcomeRefused && s.Reason == coredecl.ReasonBelowMinimum:
+	case s.Outcome == api.OutcomeRefused && s.Reason == api.ReasonBelowMinimum:
 		return m.belowTheMinimum(found)
 	}
-	return coredecl.Standing{Outcome: coredecl.OutcomeNewVersion, Version: found}
+	return api.Standing{Outcome: api.OutcomeNewVersion, Version: found}
 }
 
 // setAside is the standing of a version set aside; its state is the word for it.
-func (m *Part) setAside(name string, v *items.Item) coredecl.Standing {
-	s := coredecl.Standing{Outcome: v.State, Version: name, Reason: v.Reason}
+func (m *Part) setAside(name string, v *items.Item) api.Standing {
+	s := api.Standing{Outcome: v.State, Version: name, Reason: v.Reason}
 	if v.State == items.Held && v.Reason == reasonCapability {
 		s.Detail = m.lacks(name)
 	}
@@ -149,8 +150,8 @@ func (m *Part) setAside(name string, v *items.Item) coredecl.Standing {
 
 // belowTheMinimum is the standing of a version below the lowest one allowed: that of
 // nestbox, or the one that the user's own settings give.
-func (m *Part) belowTheMinimum(version string) coredecl.Standing {
-	s := coredecl.Standing{Outcome: coredecl.OutcomeRefused, Version: version, Reason: coredecl.ReasonBelowMinimum}
+func (m *Part) belowTheMinimum(version string) api.Standing {
+	s := api.Standing{Outcome: api.OutcomeRefused, Version: version, Reason: api.ReasonBelowMinimum}
 	if belowMinimum(version) {
 		s.Detail = "below " + claudecli.MinVersion.String() + ", the lowest version that nestbox runs"
 	}
@@ -176,15 +177,15 @@ func (m *Part) take(name, minimum string, requested bool) (outcome, reason strin
 	if err != nil {
 		m.c.Log().Warn("claude.check", "unreadable_version", "the channel names an unreadable version",
 			"version", name)
-		return coredecl.OutcomeCheckFailed, coredecl.ReasonCheckFailed
+		return api.OutcomeCheckFailed, api.ReasonCheckFailed
 	}
 	if cur, err := claudecli.ParseVersion(m.active); err == nil && !cur.Less(want) {
-		return coredecl.OutcomeUpToDate, "" // nestbox never downgrades
+		return api.OutcomeUpToDate, "" // nestbox never downgrades
 	}
 	if below(name, minimum) {
 		m.c.Log().Info("claude.check", "a version below the minimum is left out", "version", name,
 			"minimum", floor(minimum).String())
-		return coredecl.OutcomeRefused, coredecl.ReasonBelowMinimum
+		return api.OutcomeRefused, api.ReasonBelowMinimum
 	}
 	v := m.vers[name]
 	requested = requested || m.takeBy != nil || v != nil && v.Asked != nil // or asked for while the check ran
@@ -201,7 +202,7 @@ func (m *Part) take(name, minimum string, requested bool) (outcome, reason strin
 			m.dropUnfetched(items.Available)
 			m.setVersion(name, items.Available, "")
 		}
-		return coredecl.OutcomeNewVersion, ""
+		return api.OutcomeNewVersion, ""
 	}
 	m.taking.Store(true)
 	if v == nil {
@@ -235,7 +236,7 @@ func (m *Part) take(name, minimum string, requested bool) (outcome, reason strin
 		m.fetching = ""
 		m.fetched(name, r, err)
 	})
-	return coredecl.OutcomeNewVersion, ""
+	return api.OutcomeNewVersion, ""
 }
 
 // leftOut says that a version set aside is not to be tried again now.
@@ -390,7 +391,7 @@ func (m *Part) refuse(name, code, mark string, err error) {
 	told := v.State == items.Refused && v.Reason == code && v.SHA == mark && v.HeldBy == m.c.Version()
 	m.c.Log().WarnErr("claude.refused", err, "a new Claude Code version was refused", "version", name, "reason", code)
 	v.Asked, v.SHA = nil, mark
-	m.chk.outcome, m.chk.reason = coredecl.OutcomeRefused, code
+	m.chk.outcome, m.chk.reason = api.OutcomeRefused, code
 	m.checkSucceeded()
 	m.write(func(*store.Tx) error {
 		m.setVersion(name, items.Refused, code)
