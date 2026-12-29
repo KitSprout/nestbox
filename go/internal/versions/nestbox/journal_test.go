@@ -628,6 +628,7 @@ func TestAnUpdateThatWaitsStaysBackWhileOneThatConvertsIsPrepared(t *testing.T) 
 	if !e.m.going() {
 		t.Fatalf("not prepared: %+v", e.progress())
 	}
+	e.m.giveOpts("1.0.0", coredecl.UpdateArgs{Now: true}, nil) // asked for before
 	e.w.jobs.Set(jobs.Backup, false)
 	if e.m.immediate() {
 		t.Error("the update that waits would cut a turn")
@@ -635,6 +636,20 @@ func TestAnUpdateThatWaitsStaysBackWhileOneThatConvertsIsPrepared(t *testing.T) 
 	e.m.advance()
 	e.busy(false, "a", core.EntryFolder)
 	e.wantProceeds("while the other is on its way", 0)
+}
+
+// With the updates off, one that is asked for is no reason to say how to ask for it.
+func TestAnUpdateAskedForIsNotToldToBeAskedFor(t *testing.T) {
+	t.Parallel()
+	waits := atServices()
+	waits.From, waits.To = "0.9.0", "1.0.0"
+	e := convertEnv(t, setup{journal: waits}, toOne())
+	e.busy(true, "a", core.EntryFolder)
+	e.job(jobs.Backup, true)
+	e.updateRun(coredecl.UpdateArgs{})
+	if s := e.switchText(); !e.m.going() || s != "switching to 1.0.0: services, waiting for the backup to end" {
+		t.Errorf("shown as %q, %+v", s, e.progress())
+	}
 }
 
 // With the updates off no folder is what the rest of an update waits for, but the user.

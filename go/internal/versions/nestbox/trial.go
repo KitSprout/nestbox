@@ -312,10 +312,10 @@ func (m *Part) endingVersion(folder string) (v string, known bool) {
 }
 
 // immediate says services restart without waiting for idle: update.restart is
-// now, or update now asked for the running version, and no job that a restart would cut
-// short is under way.
+// now, or update now asked for the running version and none to a newer one is being
+// prepared, and no job that a restart would cut short is under way.
 func (m *Part) immediate() bool {
-	return (coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || m.optsFor(m.c.Version()).Now) &&
+	return (coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || m.optsFor(m.c.Version()).Now && !m.going()) &&
 		m.jobBefore() == ""
 }
 

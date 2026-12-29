@@ -106,8 +106,8 @@ func (m *Part) write(j, before *switchlog.Journal) error {
 }
 
 // dropOwn looks, at the warden's start, at the journal of an update that had changed
-// nothing and whose driver was the warden before: nobody goes on with it, so that one
-// asked for is told as dropped. It is taken away where it names this very process.
+// nothing and whose driver was the warden before: nobody goes on with it, so that it is
+// taken away, and one asked for is told as dropped, once.
 func (m *Part) dropOwn() {
 	j := m.c.Facts().Switch()
 	if !j.UnderWay() || j.Changed() {
@@ -121,10 +121,8 @@ func (m *Part) dropOwn() {
 		m.dropped, m.droppedAt = j.To, j.Since[j.Stage].Time
 		m.c.Log().Info("nestbox.dropped", "an update asked for was dropped at the warden's start", "version", j.To)
 	}
-	if by == switchlog.Own {
-		m.toPutBack = &update{j: j}
-		m.putBack()
-	}
+	m.toPutBack = &update{j: j}
+	m.putBack()
 }
 
 // noteSwitch adds a line to the log of the switches, whose writer the driver is.

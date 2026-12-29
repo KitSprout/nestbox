@@ -73,7 +73,7 @@ const pausedOff = "paused while update.nestbox is off: run 'nestbox update run' 
 func (m *Part) bringsForm(j *switchlog.Journal) *api.SwitchUnderWay {
 	u := j.Form()
 	switch job := m.jobBefore(); {
-	case !m.mayProceed():
+	case !m.mayProceed() && !m.going():
 		u.WaitingFor, u.Unsettled = "", pausedOff
 	case job != "":
 		u.WaitingFor = job

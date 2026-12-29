@@ -222,7 +222,7 @@ func TestTheClaudeCodeToBeFetchedIsCountedToo(t *testing.T) {
 	}
 }
 
-// On a real host the warden before was another process: its journal stays, and says who asked.
+// On a real host the warden before was another process: its journal is there, and says who asked.
 func TestAnUpdateOfAWardenThatIsGoneIsToldAsDropped(t *testing.T) {
 	t.Parallel()
 	for caller, want := range map[string]string{
@@ -233,10 +233,10 @@ func TestAnUpdateOfAWardenThatIsGoneIsToldAsDropped(t *testing.T) {
 		j := journalAt(switchlog.KindConversion, caller, switchlog.StageFetch)
 		j.Driver = &switchlog.Driver{PID: 1 << 30}
 		coretest.PlantJournal(t, e.Layout, j)
-		for range 2 {
+		for _, want := range []string{want, ""} { // once
 			e.Restart()
 			if s := e.switchText(); s != "1.1.0 needs 'nestbox update run'"+want {
-				t.Errorf("%s: shown as %q", caller, s)
+				t.Errorf("%s: shown as %q, want %q", caller, s, want)
 			}
 		}
 	}
