@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 )
 
@@ -453,7 +454,7 @@ func (k *keeper) checkUpgrade(exe, version string) (string, error) {
 	if k.onKeeperTrial() {
 		return "", errOnTrial(k.st.KeeperTrial)
 	}
-	if err := k.checkVersionPath(exe, version); err != nil {
+	if err := checkVersionPath(k.cfg.Layout, exe, version); err != nil {
 		return "", err
 	}
 	if version == k.knownGood().Version {
@@ -462,17 +463,17 @@ func (k *keeper) checkUpgrade(exe, version string) (string, error) {
 	if slices.Contains(k.bad(), version) {
 		return "", logx.Code(fmt.Errorf("version %s is on the keeper's bad list", version), ipc.CodeBadVersion)
 	}
-	return k.checkVersionFile(exe, version)
+	return checkVersionFile(k.cfg.Layout, exe, version)
 }
 
 // checkVersionPath is the first half of the upgrade checks of a new version's
 // executable, for upgrade_warden and upgrade_keeper: the version is one path
 // element and exe is exactly <data>/versions/nestbox/<version>/nestbox.
-func (k *keeper) checkVersionPath(exe, version string) error {
+func checkVersionPath(lay layout.Layout, exe, version string) error {
 	if version == "" || version == "." || version == ".." || strings.ContainsAny(version, "/\x00") {
 		return logx.Code(fmt.Errorf("version %q is not one path element", version), ipc.CodeNotVersionPath)
 	}
-	want := k.cfg.Layout.NestboxExe(version)
+	want := lay.NestboxExe(version)
 	if !filepath.IsAbs(exe) || exe != want {
 		return logx.Code(fmt.Errorf("exe %q is not %s", exe, want), ipc.CodeNotVersionPath)
 	}
@@ -481,7 +482,7 @@ func (k *keeper) checkVersionPath(exe, version string) error {
 
 // checkVersionFile is the second half: exe, resolved, stays inside its
 // version's folder and passes checkWardenFile. It returns exe resolved.
-func (k *keeper) checkVersionFile(exe, version string) (string, error) {
+func checkVersionFile(lay layout.Layout, exe, version string) (string, error) {
 	res, err := filepath.EvalSymlinks(exe)
 	if err != nil {
 		return "", logx.Code(err, ipc.CodeMissing)
@@ -489,7 +490,7 @@ func (k *keeper) checkVersionFile(exe, version string) (string, error) {
 	// The version folder is taken under versions/nestbox resolved, not
 	// resolved itself: a version folder that is a link elsewhere does not
 	// count (the data location itself may be under one: /tmp on macOS).
-	dir := k.cfg.Layout.NestboxDir(version)
+	dir := lay.NestboxDir(version)
 	root, err := filepath.EvalSymlinks(filepath.Dir(dir))
 	if err != nil {
 		return "", logx.Code(err, ipc.CodeMissing)

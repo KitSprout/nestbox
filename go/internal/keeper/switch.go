@@ -249,9 +249,9 @@ func targets(j *switchlog.Journal) []string { return slices.Concat(j.ByWay, []st
 // version's file.
 func (k *keeper) checkTarget(version string) (string, error) {
 	exe := k.cfg.Layout.NestboxExe(version)
-	err := k.checkVersionPath(exe, version)
+	err := checkVersionPath(k.cfg.Layout, exe, version)
 	if err == nil {
-		_, err = k.checkVersionFile(exe, version)
+		_, err = checkVersionFile(k.cfg.Layout, exe, version)
 	}
 	if err != nil {
 		return "", logx.Code(fmt.Errorf("the executable of version %s is refused: %s: %w", version, logx.CodeOf(err), err), switchlog.CodeFileRefused)

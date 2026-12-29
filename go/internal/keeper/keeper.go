@@ -277,7 +277,7 @@ func (k *keeper) endListed() {
 }
 
 // killLeftovers ends the processes recorded by the previous run, but only
-// those that still run by their pid and start (ProcRef.is); each with its process
+// those that still run by their pid and start (ProcRef.Is); each with its process
 // group when leftoverTarget allows it, else alone.
 func (k *keeper) killLeftovers() {
 	for svc, r := range k.st.Services {
@@ -293,7 +293,7 @@ func (k *keeper) endLeftover(what string, log *logx.Logger, r ProcRef) {
 		return
 	}
 	live, err := k.procs.Get(r.PID)
-	if err != nil || !r.is(live) {
+	if err != nil || !r.Is(live) {
 		return
 	}
 	target, group := leftoverTarget(r, live, syscall.Getpgrp())
@@ -331,7 +331,7 @@ func leftoverTarget(r ProcRef, live proc.Info, own int) (target int, group bool)
 // gone.
 func (k *keeper) waitPidGone(r ProcRef, max time.Duration) {
 	for deadline := k.os.Now().Add(max); k.os.Now().Before(deadline); sleepOS(k.os, osPoll) {
-		if live, err := k.procs.Get(r.PID); err != nil || !r.is(live) {
+		if live, err := k.procs.Get(r.PID); err != nil || !r.Is(live) {
 			return
 		}
 	}

@@ -379,7 +379,7 @@ func (k *keeper) checkKeeperUpgrade(exe, version string) error {
 	if t := k.trial(); t != nil {
 		return logx.Code(fmt.Errorf("a warden trial is running (%s, start %d of %d)", t.Version, t.Attempts, trialFailLimit), ipc.CodeTrialRunning)
 	}
-	if err := k.checkVersionPath(exe, version); err != nil {
+	if err := checkVersionPath(k.cfg.Layout, exe, version); err != nil {
 		return err
 	}
 	if version == k.cfg.Version {
@@ -388,7 +388,7 @@ func (k *keeper) checkKeeperUpgrade(exe, version string) error {
 	if slices.Contains(k.bad(), version) {
 		return logx.Code(fmt.Errorf("version %s is on the keeper's bad list", version), ipc.CodeBadVersion)
 	}
-	_, err := k.checkVersionFile(exe, version)
+	_, err := checkVersionFile(k.cfg.Layout, exe, version)
 	return err
 }
 
@@ -413,7 +413,7 @@ func (k *keeper) replaceSelf(ctx context.Context) error {
 		k.log.Info("keeper.upgrade", "Asked to stop while upgrading the keeper: stopping, without starting the new keeper.")
 		return nil
 	}
-	_, err := k.checkVersionFile(t.Exe, t.Version)
+	_, err := checkVersionFile(k.cfg.Layout, t.Exe, t.Version)
 	if err == nil {
 		k.log.Info("keeper.exec", "Replacing this keeper with the new keeper on trial.", "from", k.cfg.Version, "pid", os.Getpid(), "version", t.Version, "exe", t.Exe)
 		if err = k.execKeeper(t.Exe); err == nil {
