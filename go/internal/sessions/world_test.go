@@ -159,3 +159,9 @@ func spoolFiles(t *testing.T, lay layout.Layout) []string {
 	m, _ := filepath.Glob(filepath.Join(lay.Spool(), "*.json"))
 	return m
 }
+
+// claudeInUse says which Claude Code version services are started with.
+func (w *world) claudeInUse(version string) {
+	w.c.Publish(facts.SetClaudeInUse(version))
+	w.Settle()
+}

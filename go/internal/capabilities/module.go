@@ -128,6 +128,9 @@ type Module struct {
 	// had is, by capability, the version in use that last had it; "" once one in use
 	// was without it, and none while no version in use told.
 	had map[string]string
+	// tried is when what a version counts as without was last found missing or
+	// tried, of what several folders tell.
+	tried map[[2]string]time.Time
 	// there are the versions there are, looked when this warden last looked at
 	// each. The texts of the program files and the commands are looked at beside
 	// one another: a service's launch spec can wait for a text, and the search is
@@ -173,6 +176,7 @@ func (*Module) Declare(d *decl.Decl) {
 func (m *Module) Start(c core.Core) error {
 	m.c, m.kept, m.there, m.looked = c, map[string]map[string]claudecheck.Finding{}, map[string]bool{}, map[string]time.Time{}
 	m.told, m.had = map[string]map[string][]string{}, map[string]string{}
+	m.tried = map[[2]string]time.Time{}
 	m.texts, m.commands, m.repaired = lane{}, lane{}, map[string]int{}
 	if err := m.load(); err != nil {
 		return err
@@ -220,7 +224,11 @@ func (m *Module) capability(version, name string) (claudecheck.Finding, bool) {
 		return claudecheck.Finding{Capability: name, Result: claudecheck.Unknown}, true
 	}
 	f, known := m.kept[version][name]
-	if !known && slices.ContainsFunc(claudecheck.Capabilities, func(c decl.Capability) bool { return c.Name == name && !c.Found.OfExecutable() }) {
+	d, _ := claudecheck.Of(name)
+	if d.ByFolders && f.Result == claudecheck.No {
+		f.Try = func() bool { return m.try(version, name) }
+	}
+	if !known && d.Name != "" && !d.Found.OfExecutable() {
 		return claudecheck.Finding{Capability: name, Result: claudecheck.Unknown}, true // until it is seen at work
 	}
 	at, looked := m.looked[version]
@@ -241,15 +249,16 @@ const lookAgain = 5 * time.Minute
 // that is there, since the file may have been damaged and put right since.
 func (m *Module) load() error {
 	return m.c.Tx(func(tx *store.Tx) error {
-		rows, err := tx.Query(`SELECT version, capability, result, found_by, detail, told FROM versions_capabilities WHERE kind = ?`, kindClaude)
+		rows, err := tx.Query(`SELECT version, capability, result, found_by, detail, told, at FROM versions_capabilities WHERE kind = ?`, kindClaude)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var version, detail, told string
+			var at int64
 			var f claudecheck.Finding
-			if err := rows.Scan(&version, &f.Capability, &f.Result, &f.By, &detail, &told); err != nil {
+			if err := rows.Scan(&version, &f.Capability, &f.Result, &f.By, &detail, &told, &at); err != nil {
 				return err
 			}
 			if told != "" {
@@ -265,6 +274,9 @@ func (m *Module) load() error {
 			}
 			if f.By != "" && (detail == "" || json.Unmarshal([]byte(detail), &f.Detail) == nil) {
 				m.keep(version, f)
+				if f.Result == claudecheck.No {
+					m.tried[[2]string{version, f.Capability}] = time.UnixMilli(at)
+				}
 			}
 		}
 		if err := rows.Err(); err != nil {
@@ -341,8 +353,8 @@ func (m *Module) tell(version string) {
 }
 
 // tellOptional records an event for each optional thing that the version in use
-// lacks and the one before had, or that the version was seen without at work: until
-// that it counted as there. Each is told once for a version, also where the version
+// lacks and the one before had, or that its services were seen without: until that
+// it counted as there. Each is told once for a version, also where the version
 // comes into use again.
 func (m *Module) tellOptional(version string) {
 	for _, c := range claudecheck.Capabilities {
@@ -358,7 +370,7 @@ func (m *Module) tellOptional(version string) {
 			continue
 		}
 		told := m.told[version][c.Name]
-		tell := (before != "" || c.Found == decl.FoundByTrial) && !slices.Contains(told, toldLost)
+		tell := (before != "" || c.Found == decl.FoundByTrial || c.ByFolders) && !slices.Contains(told, toldLost)
 		if known && before == "" {
 			continue
 		}
@@ -424,26 +436,85 @@ func (m *Module) everHad(version, capability string) bool {
 
 // seen takes what another module saw a version do. What was there once counts from
 // then on; that something is missing counts only where nothing told that the version
-// has it, since a version does not change: a use without it had a cause of its own.
+// has it, unless it is one that varies, since a version does not change: a use
+// without it had a cause of its own.
 func (m *Module) seen(s core.CapabilitySeen) {
-	i := slices.IndexFunc(claudecheck.Capabilities, func(c decl.Capability) bool { return c.Name == s.Capability })
+	c, ok := claudecheck.Of(s.Capability)
 	old := m.kept[s.Version][s.Capability]
-	if i < 0 || !m.there[s.Version] || !s.There && old.Result == claudecheck.Yes {
+	if !ok || !m.there[s.Version] || !s.There && old.Result == claudecheck.Yes && !c.Varies {
 		return
 	}
-	f := claudecheck.Finding{Capability: s.Capability, Result: claudecheck.No, By: claudecheck.Capabilities[i].Found, Detail: old.Detail}
+	f := claudecheck.Finding{Capability: s.Capability, Result: claudecheck.No, By: c.Found, Detail: old.Detail}
 	if s.There {
 		f.Result = claudecheck.Yes
 	}
-	if f.Result == old.Result {
+	if c.ByFolders {
+		if f, ok = m.byFolders(s, old, f); !ok {
+			return
+		}
+	} else if f.Result == old.Result {
 		return
 	}
 	m.save(s.Version, []claudecheck.Finding{f})
+	if f.Result == old.Result {
+		return
+	}
 	m.c.Log().Info("capabilities.seen", "a Claude Code version showed at work what it can do", "version", s.Version,
 		"capability", s.Capability, "there", s.There, "folder", s.Folder)
 	if s.Version == m.c.Facts().ClaudeInUse() {
 		m.tell(s.Version)
 	}
+}
+
+const (
+	// lineFailLimit is in how many different folders a use has to fail, with no
+	// success between them, before a version counts as without it.
+	//
+	//nestbox:fixed line_fail_limit
+	lineFailLimit = 2
+	// linePassOver is how often one use on the host tries again what the version
+	// counts as without.
+	//
+	//nestbox:fixed line_pass_over
+	linePassOver = 24 * time.Hour
+)
+
+// byFolders is what a use makes of a capability that several folders tell, f being
+// what it would be by itself: a failure counts its folder, once, and only as many
+// folders as lineFailLimit make it missing; a success forgets them. ok is false
+// where nothing changes.
+func (m *Module) byFolders(s core.CapabilitySeen, old, f claudecheck.Finding) (_ claudecheck.Finding, ok bool) {
+	if s.There {
+		f.Detail = nil
+		return f, old.Result != claudecheck.Yes || len(old.Detail) > 0
+	}
+	if old.Result == claudecheck.No || slices.Contains(old.Detail, s.Folder) || s.Folder == "" {
+		return f, false
+	}
+	f.Detail = append(slices.Clone(old.Detail), s.Folder)
+	if len(f.Detail) < lineFailLimit {
+		f.Result = claudecheck.Unknown
+		if old.Result != "" {
+			f.Result = old.Result
+		}
+	}
+	return f, true
+}
+
+// try takes the one try in linePassOver of what the version counts as without.
+func (m *Module) try(version, capability string) bool {
+	key := [2]string{version, capability}
+	now := m.c.Now()
+	if last, ok := m.tried[key]; ok && now.Sub(last) < linePassOver {
+		return false
+	}
+	m.tried[key] = now
+	m.write(func(tx *store.Tx) error {
+		_, err := tx.Exec(`UPDATE versions_capabilities SET at = ? WHERE kind = ? AND version = ? AND capability = ?`,
+			now.UnixMilli(), kindClaude, version, capability)
+		return err
+	})
+	return true
 }
 
 func belowMinimum(version string) bool {
@@ -573,6 +644,9 @@ func (m *Module) save(version string, found []claudecheck.Finding) {
 	at := m.c.Now().UnixMilli()
 	for _, f := range found {
 		m.keep(version, f)
+		if f.Result == claudecheck.No {
+			m.tried[[2]string{version, f.Capability}] = m.c.Now()
+		}
 	}
 	m.write(func(tx *store.Tx) error {
 		for _, f := range found {
@@ -619,6 +693,7 @@ func (m *Module) forget(version string) {
 	delete(m.kept, version)
 	delete(m.told, version)
 	delete(m.looked, version)
+	maps.DeleteFunc(m.tried, func(k [2]string, _ time.Time) bool { return k[0] == version })
 	m.write(func(tx *store.Tx) error {
 		_, err := tx.Exec(`DELETE FROM versions_capabilities WHERE kind = ? AND version = ?`, kindClaude, version)
 		return err

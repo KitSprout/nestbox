@@ -55,6 +55,9 @@ type UsageAnswer struct {
 	Quotas []Quota
 	Plan   string          // the account's plan, as Claude Code names it; "" when it did not say
 	Answer json.RawMessage // with OK, the whole usage answer as it came
+	// Has says whether an answer to the usage request came in the form known; untold
+	// where none came whole, or an error in its place.
+	Has Has
 }
 
 // OutputMax is the most of what a command prints that is kept, and so the
@@ -163,12 +166,13 @@ func ParseUsage(stream []byte) (UsageAnswer, error) {
 	case usage == nil:
 		return unreadable(res, errors.New("no answer to the usage request"))
 	}
+	res.Has = HasNot
 	rows, reason, err := limitsOf(usage)
 	if err != nil {
 		return unreadable(res, err)
 	}
 	if reason != "" {
-		res.Reason = reason
+		res.Reason, res.Has = reason, HasIt
 		return res, nil
 	}
 	quotas := make([]Quota, 0, len(rows))
@@ -179,7 +183,7 @@ func ParseUsage(stream []byte) (UsageAnswer, error) {
 		}
 		quotas = append(quotas, q)
 	}
-	res.OK, res.Quotas, res.Answer = true, quotas, answer
+	res.OK, res.Quotas, res.Answer, res.Has = true, quotas, answer, HasIt
 	res.Cached = cachedAt(answer)
 	return res, nil
 }

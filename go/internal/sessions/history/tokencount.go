@@ -3,9 +3,11 @@ package history
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"time"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/logx"
@@ -33,6 +35,7 @@ func (h *History) CountTokens(from, to time.Time) core.Count {
 		// its call is written.
 		judged = to.Add(-10 * time.Minute).Truncate(time.Hour)
 	}
+	h.lookForPrices()
 	turns := h.hadTurns(from, judged)
 	reader := &h.tokens
 	if to.Sub(from) > readAgainMax {
@@ -60,6 +63,24 @@ func (h *History) CountTokens(from, to time.Time) core.Count {
 		}
 		return out, nil
 	}
+}
+
+// lookForPrices tells whether the version in use keeps its prices in the form known. It
+// looks at each count: what an earlier version wrote stays in the file for a while.
+func (h *History) lookForPrices() {
+	const prices = "model_prices"
+	version := h.c.Facts().ClaudeInUse()
+	if version == "" {
+		return
+	}
+	core.Go(h.c, "sessions.prices", 0, h.c.Layout().GlobalConfig(), func(_ context.Context, path string) (claudetext.Has, error) {
+		b, err := os.ReadFile(path)
+		return claudetext.HasPrices(b), err
+	}, func(has claudetext.Has, err error) {
+		if err == nil && has != claudetext.HasUntold {
+			core.SeeCapability(h.c, core.CapabilitySeen{Version: version, Capability: prices, There: has == claudetext.HasIt})
+		}
+	})
 }
 
 // hadTurns says whether a session is known to have had a turn from from up

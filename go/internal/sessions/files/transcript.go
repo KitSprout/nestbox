@@ -304,6 +304,51 @@ type ServiceLog struct {
 	// exit is the newest line naming an ended session process, for
 	// the failure line that follows it.
 	exit exitLine
+	// run is when the service whose log it follows now began, ended whether a line of
+	// it since then named an ended process of a session, begun the sessions whose
+	// process it named since then, and gone when each of those was first found
+	// without its process.
+	run   time.Time
+	ended bool
+	begun map[string]bool
+	gone  map[string]time.Time
+}
+
+// goneWait is how long the line that a session's process ended may come after the
+// process is gone.
+const goneWait = time.Minute
+
+// Follow says since when the service runs that writes the log now. What an earlier one
+// wrote, or left open, says nothing of it: it may have been another version, and one
+// that ends need not say that its sessions did.
+func (s *ServiceLog) Follow(run time.Time) {
+	if s.begun == nil || !s.run.Equal(run) {
+		s.run, s.ended, s.begun, s.gone = run, false, map[string]bool{}, map[string]time.Time{}
+	}
+}
+
+// Gone notes that the process of a session of this run is gone.
+func (s *ServiceLog) Gone(id string, now time.Time) {
+	if _, ok := s.gone[id]; !ok && s.begun[id] {
+		s.gone[id] = now
+	}
+}
+
+// Runs notes that the session has a process, perhaps again.
+func (s *ServiceLog) Runs(id string) { delete(s.gone, id) }
+
+// TellsEnds tells whether the log has the line of an ended process: not where one is
+// gone for goneWait without it, though the log named the session when it began.
+func (s *ServiceLog) TellsEnds(now time.Time) claudetext.Has {
+	if s.ended {
+		return claudetext.HasIt
+	}
+	for _, at := range s.gone {
+		if now.Sub(at) >= goneWait {
+			return claudetext.HasNot
+		}
+	}
+	return claudetext.HasUntold
 }
 
 // exitLine is one line naming an ended session process.
@@ -401,7 +446,13 @@ func (s *ServiceLog) note(text string) (OpenLine, bool) {
 	said := l.OfProcesses()
 	if c, ok := said.(claudetext.CopyNamed); ok {
 		s.name(c.Path)
+		if id, ok := claudetext.CopySession(filepath.Base(c.Path)); ok && s.begun != nil && !l.At.Before(s.run) {
+			s.begun[id] = true
+		}
 		return OpenLine{}, false
+	}
+	if e, ok := said.(claudetext.ProcessEnded); ok && !l.At.Before(s.run) && e.Session != "" {
+		s.ended = true // one before this follower's start too
 	}
 	if l.At.Before(s.Since) {
 		// A failure to open before this follower's start was a former

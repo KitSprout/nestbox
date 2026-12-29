@@ -97,6 +97,41 @@ var Capabilities = []decl.Capability{
 		Without: "The hook program's own signals and its self-test tell whether it runs.",
 		Lost:    "the lines of a session's debug log about the hooks",
 		Instead: "a hook of nestbox's that fails in a session is noticed only by its self-test"},
+	{Name: "session_end_lines", Owner: "sessions", Doc: "The line of a service's log that a session's process ended, which names the session.",
+		Patterns: []string{"session_process_ended"}, Found: decl.FoundByUse, Need: decl.Optional,
+		Without: "The failure of a session that could not open names no session.",
+		Lost:    "the name of a session that ended in its log",
+		Instead: "when a session cannot open, nestbox does not say which one"},
+	{Name: "session_record", Owner: "sessions", Doc: "The record of a session that runs, with its state and its socket.",
+		Patterns: []string{"open_session_record"}, Found: decl.FoundByUse, Need: decl.Optional,
+		Without: "The hooks tell the state, and no turn is started.",
+		Lost:    "the record of a session that runs",
+		Instead: "messages start no turn by themselves; they come in when you next write in the session"},
+	{Name: "transcript", Owner: "sessions", Doc: "The fields read of a session's transcript.",
+		Patterns: []string{"transcript_record"}, Found: decl.FoundByUse, Need: decl.Optional,
+		Without: "The context, the titles and the tokens are unknown.",
+		Lost:    "transcripts in a form that nestbox reads",
+		Instead: "the context, the titles and the tokens of sessions are not known"},
+	{Name: "usage_request", Owner: "usage", Doc: "The usage, asked for without a turn.",
+		Patterns: []string{"usage_answer"}, Found: decl.FoundByUse, Need: decl.Optional, Varies: true,
+		Without: "A read of the usage is unreadable and is tried at the next time.",
+		Lost:    "the usage in a form that nestbox reads",
+		Instead: "nestbox usage has no new figures; /usage in a session shows them"},
+	{Name: "model_prices", Owner: "usage", Doc: "Claude Code's own prices of the models.",
+		Patterns: []string{"model_prices"}, Found: decl.FoundByUse, Need: decl.Optional, Varies: true,
+		Without: "No cost is given.",
+		Lost:    "the prices of the models in a form that nestbox reads",
+		Instead: "tokens are counted without their cost"},
+	{Name: "session_line", Owner: "inbox", Doc: "A line on a session's socket that starts a turn.",
+		Patterns: []string{"prompt_line"}, Found: decl.FoundByUse, Need: decl.Optional, Varies: true, ByFolders: true,
+		Without: "Messages wait for the user's next turn.",
+		Lost:    "a way for nestbox to start a turn in a session",
+		Instead: "messages come in when you next write in the session"},
+	{Name: "user_question", Owner: "inbox", Doc: "The box in which a session asks the user, and its answer.",
+		Found: decl.FoundByUse, Need: decl.Optional, Varies: true, ByFolders: true,
+		Without: "The message waits for the user's next turn.",
+		Lost:    "the box in which a session asks you about waiting messages",
+		Instead: "they come in when you next write in the session"},
 }
 
 // Of is the capability of that name; false for none.
@@ -138,8 +173,13 @@ type Finding struct {
 	// or the program file could not be read. It is worth another look then.
 	By decl.FoundBy
 	// Detail is the list that was read on the way: the options, the modes or the
-	// commands.
+	// commands; of what several folders tell, those that failed since the last
+	// success.
 	Detail []string
+	// Try, of a No that several folders tell (decl.Capability.ByFolders), says
+	// whether one use on the host may try it all the same now, and takes that try:
+	// the next one is a day later. Nil for any other.
+	Try func() bool
 }
 
 // Once is p with each short command that answered run a single time, for a

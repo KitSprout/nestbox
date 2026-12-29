@@ -20,13 +20,13 @@ func TestOnlyWhatIsSurelyNotThereIsLacking(t *testing.T) {
 		need  Need
 		lacks bool
 	}{
-		"an option of the help":       {Finding{"start_options", Yes, decl.FoundByHelp, []string{"--name", "--x"}}, option, false},
-		"one that is not":             {Finding{"start_options", Yes, decl.FoundByHelp, []string{"--name"}}, option, true},
-		"of a help that lacks others": {Finding{"start_options", No, decl.FoundByHelp, []string{"--x"}}, option, false},
+		"an option of the help":       {Finding{Capability: "start_options", Result: Yes, By: decl.FoundByHelp, Detail: []string{"--name", "--x"}}, option, false},
+		"one that is not":             {Finding{Capability: "start_options", Result: Yes, By: decl.FoundByHelp, Detail: []string{"--name"}}, option, true},
+		"of a help that lacks others": {Finding{Capability: "start_options", Result: No, By: decl.FoundByHelp, Detail: []string{"--x"}}, option, false},
 		"no answer":                   {Finding{Capability: "start_options", Result: Unknown}, option, false},
 		"nothing found":               {Finding{}, option, false},
-		"a text":                      {Finding{"keep_environment", Yes, decl.FoundByText, nil}, keeps, false},
-		"a text that is not there":    {Finding{"keep_environment", No, decl.FoundByText, nil}, keeps, true},
+		"a text":                      {Finding{Capability: "keep_environment", Result: Yes, By: decl.FoundByText}, keeps, false},
+		"a text that is not there":    {Finding{Capability: "keep_environment", Result: No, By: decl.FoundByText}, keeps, true},
 		"a file not read":             {Finding{Capability: "keep_environment", Result: Unknown}, keeps, false},
 	} {
 		if got := Lacking([]Need{c.need}, In([]Finding{c.found})); (len(got) == 1) != c.lacks {

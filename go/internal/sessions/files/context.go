@@ -84,6 +84,17 @@ func LastContext(path string) (Figure, error) {
 	return fig, nil
 }
 
+// HasRecords tells whether the end of the transcript at path holds a record in a form
+// known.
+func HasRecords(path string) claudetext.Has {
+	f, err := os.Open(path)
+	if err != nil {
+		return claudetext.HasUntold
+	}
+	defer f.Close()
+	return claudetext.HasRecords(bytes.Split(tailOf(f), []byte{'\n'}))
+}
+
 // findClaudeTranscript is the transcript of a session whose hooks never
 // named one: the file named by its session id under one of the config
 // folder's project folders; "" when there is none.

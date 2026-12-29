@@ -162,6 +162,12 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 			d.Capability(capability(func(c *Capability) { c.Need, c.Lost, c.Instead = RequiredWhile, "", "" }), capability(func(c *Capability) { c.Name, c.While = "other", "m.key" }))
 		}, []string{`capability "login": a settings key goes with one required while a setting needs it, and with no other`,
 			`capability "other": a settings key goes with one required while a setting needs it, and with no other`}},
+		{"a capability that varies", func(d *Decl) {
+			d.Pattern(pattern)
+			d.Capability(capability(func(c *Capability) { c.Varies = true }), capability(func(c *Capability) { c.Name, c.Found, c.ByFolders = "other", FoundByUse, true }),
+				capability(func(c *Capability) { c.Name, c.Found, c.ByFolders, c.Varies = "good", FoundByUse, true, true }))
+		}, []string{`capability "login": only what a use tells can vary, and what several folders tell does`,
+			`capability "other": only what a use tells can vary, and what several folders tell does`}},
 		{"what a user is told of a capability", func(d *Decl) {
 			d.Pattern(pattern)
 			d.Capability(capability(func(c *Capability) { c.Instead = "" }), capability(func(c *Capability) { c.Name, c.Lost = "other", "the login." }),
