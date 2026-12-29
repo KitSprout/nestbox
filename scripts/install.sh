@@ -42,7 +42,7 @@ x86_64 | amd64) arch=amd64 ;;
 arm64 | aarch64) arch=arm64 ;;
 *) fail "the $m architecture is not supported (arm64 and amd64 only)" ;;
 esac
-name=nestbox-$os-$arch
+name=nestbox_${version}_${os}_$arch
 
 if command -v curl >/dev/null 2>&1; then
 	fetch() { curl --proto '=https' --tlsv1.2 -fsSL -o "$2" "$1"; }

@@ -11,12 +11,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
@@ -125,7 +127,13 @@ type Kind struct {
 	// Replaces, when set, gives every file that a change replaces, or was to: its text
 	// can name the first ones alone.
 	Replaces func(r confirm.Record) []string
-	module   string
+	// Stop, when set, ends what an apply under way waits for, a preparation, which the
+	// change then fails with; false when there is nothing that can be ended.
+	Stop func(r confirm.Record) bool
+	// Output, when set, is the path of the file that holds what a program printed that
+	// ran for the change; "" when none did.
+	Output func(r confirm.Record) string
+	module string
 }
 
 // ThisChange stands in a plan's rows for the id of the change, which it gets once it
@@ -209,6 +217,9 @@ type Proposed struct {
 	// Outcome is, for a change applied at once, what is true now of its
 	// target (StateReply.Outcome).
 	Outcome string `json:"outcome,omitempty"`
+	// Sessions are the changes that sessions had asked for and that waited, whose place
+	// this one takes.
+	Sessions []string `json:"replaces_of_sessions,omitempty"`
 }
 
 // refused is an error a kind returns from Plan for the content.
@@ -220,6 +231,15 @@ func (r *refused) Error() string { return r.msg }
 // (a forbidden bypass, a blacklisted key, a settings file that cannot be
 // written): the request is refused, exit 1, and change_refused recorded.
 func Refuse(reason, message string) error { return &refused{reason, message} }
+
+// ReasonOf is the reason code of an error that Refuse made; "" for any other.
+func ReasonOf(err error) string {
+	var r *refused
+	if errors.As(err, &r) {
+		return r.reason
+	}
+	return ""
+}
 
 // recordedForATerminal are the refusals of a person's own request at a
 // terminal that are still recorded: a forbidden bypass, a blacklisted key and
@@ -328,6 +348,11 @@ type (
 	IDArgs struct {
 		ID string `json:"id"`
 	}
+	StatusArgs struct {
+		ID string `json:"id"`
+		// Offset, when given, asks for what the file of the output holds from there on.
+		Offset *int64 `json:"offset,omitempty"`
+	}
 	// QuestionReply is the text of a change for Claude Code's question. The summary is
 	// called "change" there: the app on a phone orders a question's fields by their
 	// names, and it is to stand above the details.
@@ -353,6 +378,10 @@ type (
 		// Stuck says that it waits for a change that only the user can end: nothing
 		// happens however long one looks.
 		Stuck bool `json:"stuck,omitempty"`
+		// Printed is what the file of the output holds from the offset that was asked
+		// for, and Offset where that ends.
+		Printed string `json:"printed,omitempty"`
+		Offset  int64  `json:"offset,omitempty"`
 	}
 	// RecordReply is a change as every answer gives it.
 	RecordReply struct {
@@ -723,6 +752,9 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 			out.AtTerminal, out.HooksBroken = s.h.Mode(p.Caller) == modeDenies, !s.h.HooksRun(p.Caller)
 		}
 		for _, old := range replaced {
+			if sessionIn(old.AskedBy) != "" {
+				out.Sessions = append(out.Sessions, old.ID)
+			}
 			old.State, old.Decided, old.Reason = confirm.Superseded, now, "replaced by "+id
 			s.end(old)
 		}
@@ -1119,6 +1151,12 @@ func (s *Service) Reject(by Caller, id string) (StateReply, error) {
 	if stalled(r) && s.running[r.ID] == 0 {
 		return s.stateOf(s.stop(r, by)), nil
 	}
+	if k := s.kinds[r.Kind]; r.State == confirm.Applying && k.Stop != nil && k.Stop(r) {
+		out := s.stateOf(r)
+		out.Outcome = r.ID + " is being ended; 'nestbox changes show " + r.ID + "' tells how."
+		s.h.Log().Info("core.change", "the preparation of a change is ended", "id", r.ID)
+		return out, nil
+	}
 	if r.State != confirm.Pending {
 		out := s.stateOf(r)
 		if o, waits := s.waitsFor(r); waits {
@@ -1332,8 +1370,12 @@ func (s *Service) row(r confirm.Record) RecordReply {
 	if o, ok := s.waitsFor(r); ok {
 		out.WaitsFor, out.Reason = o.ID, s.waitText(o)
 	}
-	if k := s.kinds[r.Kind]; k.Replaces != nil {
+	k := s.kinds[r.Kind]
+	if k.Replaces != nil {
 		out.Replaces = k.Replaces(r)
+	}
+	if k.Output != nil {
+		out.Output = k.Output(r)
 	}
 	return out
 }
@@ -1406,13 +1448,45 @@ func (s *Service) Show(id string) (RecordReply, error) {
 	return rr, nil
 }
 
-// Status is a change's state as recorded, without asking again.
-func (s *Service) Status(id string) (StateReply, error) {
-	r, err := s.lookup(id)
+// Status is a change's state as recorded, without asking again, with what the output
+// holds from an offset where one is given.
+func (s *Service) Status(a StatusArgs) (StateReply, error) {
+	r, err := s.lookup(a.ID)
 	if err != nil {
 		return StateReply{}, err
 	}
-	return s.reply(r), nil
+	out := s.reply(r)
+	if a.Offset != nil {
+		out.Offset = max(*a.Offset, 0)
+		out.Printed = printedFrom(out.Output, out.Offset)
+		out.Offset += int64(len(out.Printed))
+		out.Printed = strings.ToValidUTF8(out.Printed, "?")
+	}
+	return out, nil
+}
+
+// printedMax is the most of an output that one answer gives.
+const printedMax = 64 << 10
+
+// printedFrom reads on in the file of an output, whole characters alone.
+func printedFrom(path string, offset int64) string {
+	f, err := os.Open(path)
+	if path == "" || err != nil {
+		return ""
+	}
+	defer f.Close()
+	b := make([]byte, printedMax)
+	n, _ := f.ReadAt(b, offset)
+	b = b[:n]
+	for i := 1; i < utf8.UTFMax && i < len(b); i++ { // a character of which the rest is still to come
+		if utf8.RuneStart(b[len(b)-i]) {
+			if !utf8.FullRune(b[len(b)-i:]) {
+				b = b[:len(b)-i]
+			}
+			break
+		}
+	}
+	return string(b)
 }
 
 // RefusedBy is the wording of a change_refused record for its caller and the

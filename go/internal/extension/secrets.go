@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"nestbox/internal/fsx"
@@ -65,6 +66,35 @@ func DropWaiting(lay layout.Layout, name, change string) error {
 	err := os.RemoveAll(waitingSecrets(lay, name, change))
 	_ = os.Remove(lay.ExtensionSecrets(name)) // only an empty one
 	return err
+}
+
+// DropSecrets deletes the secrets in force of an extension that is not there; those that
+// wait for another change stay.
+func DropSecrets(lay layout.Layout, name string) error {
+	entries, err := os.ReadDir(lay.ExtensionSecrets(name))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), waitingPrefix) {
+			errs = append(errs, os.RemoveAll(filepath.Join(lay.ExtensionSecrets(name), e.Name())))
+		}
+	}
+	_ = os.Remove(lay.ExtensionSecrets(name)) // only an empty one
+	return errors.Join(errs...)
+}
+
+// Secrets says whether a secret setting of the extension name has a value; its own
+// credential, which nobody typed, is none.
+func Secrets(lay layout.Layout, name string) bool {
+	entries, _ := os.ReadDir(lay.ExtensionSecrets(name))
+	return slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		return e.Name() != filepath.Base(credentialFile(lay, name)) && !strings.HasPrefix(e.Name(), waitingPrefix)
+	})
 }
 
 // WaitingSecrets are the changes, by id, for which secrets wait, each with its extension.

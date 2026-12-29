@@ -118,10 +118,10 @@ func TestAMessageWhoseSessionIsArchivedInItsTurnWaitsAgainUnclaimed(t *testing.T
 			if got := w.turn("notes", "b"); got != "" {
 				t.Errorf("%s: brought in again: %q", name, got)
 			}
-			if l := ids(w.list(inbox.ListArgs{})); len(l) != 1 || w.host("unread_messages").(map[string]any)["count"] != 1 {
-				t.Errorf("%s: list %v, status %v", name, l, w.host("unread_messages"))
+			if l := ids(w.list(inbox.ListArgs{})); len(l) != 1 || w.unclaimed() != 1 {
+				t.Errorf("%s: list %v, status %v", name, l, w.host("inbox"))
 			}
-			if got, _ := w.tool("web", "s", "inbox_sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "unread, broken off in box/notes/1") {
+			if got, _ := w.tool("web", "s", "inbox_sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "unread, unclaimed: broken off (box/notes/1); it waits in the inbox until somebody takes it") {
 				t.Errorf("%s: the sender sees %q", name, got)
 			}
 			w.claim("notes", "b", id)
@@ -213,7 +213,7 @@ func TestAMessageMarkedUnreadWaitsAsIfItHadJustArrived(t *testing.T) {
 	contains(t, w.turn("notes", "a"), "1 unread message")
 	w.ack("notes", "a")
 	w.h.Advance(2 * time.Hour)
-	if n := w.host("unread_messages").(map[string]any)["count"]; n != 0 {
+	if n := w.unclaimed(); n != 0 {
 		t.Fatalf("its time did not begin anew: %v", n)
 	}
 	for _, state := range []string{"done", "skipped", "in_progress", "failed"} {
@@ -243,7 +243,7 @@ func TestAMessageIsThereWhileItsAccountIsInUse(t *testing.T) {
 	contains(t, got, nobodys)
 	lacks(t, got, mine)
 	w.h.Advance(25 * time.Hour)
-	if n := w.host("unread_messages").(map[string]any)["count"]; n != 1 { // the one of none
+	if n := w.unclaimed(); n != 1 { // the one of none
 		t.Errorf("counted under B: %v", n)
 	}
 	if lines := w.c.Impact("notes", core.ImpactDisable); len(lines) != 1 || !strings.HasPrefix(lines[0], "1 unread") {
@@ -578,8 +578,9 @@ func TestAMessageTakenWhoseFolderWentIsUnclaimedAndNamesIt(t *testing.T) {
 	}
 }
 
-// A session opened by hand has no turns that nestbox knows: what it read stays read.
-func TestWhatASessionOpenedByHandReadIsNotBrokenOff(t *testing.T) {
+// A session opened by hand has no turns that nestbox knows, so no message is its own:
+// what it reads it only looked at.
+func TestASessionOpenedByHandOnlyLooksAtAMessage(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("s", "web", "1")
@@ -589,8 +590,9 @@ func TestWhatASessionOpenedByHandReadIsNotBrokenOff(t *testing.T) {
 		t.Fatal(r.Error)
 	}
 	w.h.Restart()
-	if r := w.read(id); r.State != "read" || r.Session != "box/notes" {
-		t.Errorf("%s with %s", r.State, r.Session)
+	if r := w.read(id); r.State != "unclaimed" || r.Session != "" || r.Unclaimed.Reason != "needs_session" || len(r.Looked) != 1 ||
+		r.Looked[0].Session != "box/notes" {
+		t.Errorf("%+v", r)
 	}
 }
 

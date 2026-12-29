@@ -171,14 +171,24 @@ func (m *Module) dispatch(w world, src Source, labels []string) (folder, why str
 	return core.EntryFolder, "no rule or default handler: the entry"
 }
 
+// scopeText says what a session of the folder may do only within its scope.
+func scopeText(from, may string) string {
+	if from == core.EntryFolder {
+		return fmt.Sprintf("The entry may %s only to itself and its scope pairs (entry.messaging.scope)", may)
+	}
+	return fmt.Sprintf("Folder %s may %s only to its own folder, the entry and its scope pairs (folder.messaging.scope)", from, may)
+}
+
 // inScope reports whether a session of folder from may send to folder
 // to: anywhere under scope host; under scope folder only to its own
-// folder, the entry and its scope pairs. The entry sends under the host's
-// default.
+// folder, the entry and its scope pairs.
 func (m *Module) inScope(from, to string) bool {
 	set := m.c.Settings()
 	scope, pairs := keyDefaultScope.Get(set), keyDefaultPairs.Get(set)
-	if from != core.EntryFolder && set.HasFolder(from) {
+	switch {
+	case from == core.EntryFolder:
+		scope, pairs = keyEntryScope.Get(set), keyEntryPairs.Get(set)
+	case set.HasFolder(from):
 		scope, pairs = keyFolderScope.For(set, from), keyFolderPairs.For(set, from)
 	}
 	if scope != scopeFolder || to == from || to == core.EntryFolder {

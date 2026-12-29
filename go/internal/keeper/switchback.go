@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/switchlog"
@@ -287,7 +288,7 @@ func (k *keeper) settleDone() error {
 		return nil
 	}
 	err := switchlog.DropSets(k.cfg.Layout, j.Set)
-	if !wroteOlderFile(j.From) {
+	if !statefile.WroteOlder(j.From) {
 		if rerr := os.Remove(k.cfg.Layout.KeeperState()); !errors.Is(rerr, fs.ErrNotExist) {
 			err = errors.Join(err, rerr)
 		}

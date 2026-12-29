@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/channel"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
 )
@@ -351,7 +352,7 @@ func TestTheEndOfAServiceIsKeptForTheNextWarden(t *testing.T) {
 		if err := putFile(end, ""); err != nil {
 			t.Fatal(err)
 		}
-		waitStateFile(t, l, "the end of the service", func(st State) bool {
+		waitStateFile(t, l, "the end of the service", func(st statefile.State) bool {
 			return len(st.PendingRecords) == 1 && st.PendingRecords[0].Detail == "a exit 3"
 		})
 		h.clk.Advance(ipc.StopGrace) // the warden is killed

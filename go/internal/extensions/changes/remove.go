@@ -25,10 +25,12 @@ func (m *Module) planRemove(r change.PlanRequest) (change.Plan, error) {
 	lay := m.c.Layout()
 	d := details{From: now.Revision, Source: now.Source.Shown()}
 	if extension.Data(lay, x.Name) {
-		d.Data = extension.DataAt(lay, x.Name, m.home)
+		if d.Data = extension.DataAt(lay, x.Name, m.home); now.Moving != "" { // where it is once the move is settled
+			d.Data = m.home(lay.ExtensionData(x.Name))
+		}
 	}
 	goes := []string{"its commands", "its settings", "what Claude may run"}
-	if entries, _ := os.ReadDir(lay.ExtensionSecrets(x.Name)); len(entries) > 0 {
+	if extension.Secrets(lay, x.Name) {
 		goes = append(goes, "its secrets")
 	}
 	if _, err := os.Stat(lay.ExtensionDataPrev(x.Name)); err == nil {
@@ -96,7 +98,19 @@ func (m *Module) removalEnded(r confirm.Record) {
 }
 
 func (m *Module) takeAway(a *change.Applying, name string, d details) {
-	m.free(a, name, func() {
+	// By the note of a move alone it is known which folder holds its data.
+	m.settle(name, func(err error) {
+		if err != nil {
+			a.Fail(err)
+			return
+		}
+		m.dropRow(a, name, d)
+	})
+}
+
+// dropRow takes the row away, and then the files.
+func (m *Module) dropRow(a *change.Applying, name string, d details) {
+	m.free(a, func() {
 		_, now, there := m.book.Now(name)
 		if there && now.Revision != d.From {
 			a.Refuse(meanwhile(name))
@@ -112,10 +126,7 @@ func (m *Module) takeAway(a *change.Applying, name string, d details) {
 			}
 		}
 		a.Step(stepRemove) // told only once it is so
-		m.files(name, func() error {
-			if m.book.Installed(name) { // added again since
-				return nil
-			}
+		m.files(func() error {
 			return extension.Remove(m.c.Layout(), name)
 		}, func(err error) {
 			if err != nil {

@@ -1,16 +1,17 @@
-studio  online  nestbox 1.0.0  Claude Code 2.1.352 -> 2.1.353 (canary 0/2)  login valid  unread 2  late reports 1  zone +00:00
+studio  online  nestbox 1.0.0  Claude Code 2.1.352 -> 2.1.353 (canary 0/2)  login valid  unclaimed 2  failed messages 1  late reports 1  zone +00:00
 
 Host, read 2026-12-31 09:30
   keeper:              running since 2026-12-31 08:00
+  blocked:             1 item, 192 B, oldest 2026-12-30 08:00
   claude_code:         2.1.352 ok
   claude_logs_outside: unknown
   claude_missing:      the time by which your login ends; the day that Claude Code's text gives is used
   claude_missing:      the lines of a session's debug log about the hooks; a hook of nestbox's that fails in a session is noticed only by its self-test
   claude_update:       auto; switching to 2.1.353: canary
   entry_sender_only:   off
+  inbox:               3 unread (studio/docs/1 1, studio/web 2), 2 unclaimed (needs session 1, put off 1); 1 failed; 1 delivery item needs another session
   late_reports:        count 1, extensions post
   logins:              valid, expiry unknown
-  unread_messages:     count 2, per target studio/web 2
 
 entry, read 2026-12-31 09:30
   logs_mb:   12
