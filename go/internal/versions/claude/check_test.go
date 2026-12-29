@@ -581,7 +581,7 @@ func TestASwitchThatWaitsIsToldByTheCalendar(t *testing.T) {
 	e := newEnv(t, setup{laptop: true, folders: []string{"a", "b"}, world: func(w *world) { w.busy["b"], w.delay = true, "48h" }})
 	e.w.setBusy(core.EntryFolder, true)
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	e.Signal("a", "c1", "SessionStart", nil)
 	e.Advance(8 * time.Hour)
 	e.Clock.Sleep(16 * time.Hour)
@@ -673,7 +673,7 @@ func TestTheFormOfASwitchOfClaudeCodeUnderWayAndAfter(t *testing.T) {
 	e := newEnv(t, setup{world: func(w *world) { w.busy["a"], w.busy["b"], w.bad[newV] = true, true, "down" }})
 	e.w.setBusy(core.EntryFolder, true)
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	v := e.m.Versions()
 	if s := v.Switch; v.Outcome != "switching" || s == nil || s.To != newV || s.Stage != "canary" || s.WaitingFor != "idle" || len(s.Folders) != 3 || s.Since == "" || s.EndsAt != "" {
 		t.Fatalf("while it waits: %+v, %+v", v, v.Switch)
@@ -683,6 +683,7 @@ func TestTheFormOfASwitchOfClaudeCodeUnderWayAndAfter(t *testing.T) {
 	if s := e.m.Versions().Switch; s == nil || s.EndsAt == "" || s.WaitingFor != "" {
 		t.Fatalf("on trial: %+v", s)
 	}
+	e.updateNow()
 	e.Advance(2 * api.OnlineWait)
 	for _, f := range []string{"a", "b"} {
 		e.w.setBusy(f, false)

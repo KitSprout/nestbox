@@ -374,8 +374,58 @@ func TestAJobThatHasEndedIsNotWaitedForAnyMore(t *testing.T) {
 	if s := e.m.Versions().Switch; s == nil || s.WaitingFor != jobs.Backup {
 		t.Fatalf("shown %+v", s)
 	}
+	e.w.fetching = true
 	e.job(jobs.Backup, false)
-	if s := e.m.Versions().Switch; e.w.wanted == nil || s == nil || s.Stage != "check" || s.WaitingFor != "" {
-		t.Errorf("while Claude Code is updated first: %+v", s)
+	if s := e.m.Versions().Switch; s == nil || s.Stage != "check" || s.WaitingFor != "" {
+		t.Errorf("while Claude Code is fetched: %+v", s)
 	}
+}
+
+// An update asked for waits for the Claude Code that is asked for with it, and says that
+// it comes along.
+func TestAnUpdateAskedForWaitsForTheClaudeCodeThatComesAlong(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }, update: "nestbox = \"off\"\n"})
+	e.w.fetching = true
+	e.updateNow()
+	if n := len(e.Keeper.Given); n != 0 || !e.w.coming() {
+		t.Fatalf("handed over %d times while it is fetched", n)
+	}
+	e.w.fetching, e.w.comes = false, "2.1.351"
+	e.w.judged()
+	e.Settle()
+	if g := e.Keeper.Given; len(g) != 1 || g[0].Claude == nil || g[0].Claude.To != "2.1.351" {
+		t.Errorf("handed over %+v", g)
+	}
+}
+
+// Where the Claude Code before is below the lowest one there is no second try: the update
+// goes back, and nothing is said against the new one.
+func TestThereIsNoSecondTryWithAClaudeCodeThatIsTooOld(t *testing.T) {
+	t.Parallel()
+	for _, old := range []bool{false, true} {
+		e := updated(t, setup{folders: []string{"web"}, journal: askedAt(switchlog.StageWarden, ""), were: []string{"web"}})
+		e.w.comes, e.w.old = "2.1.401", old
+		e.online("web", "starting", "")
+		e.SwitchGoesTo(askedAt(switchlog.StageServices, ""))
+		e.Advance(specLook)
+		e.Advance(api.OnlineWait + time.Second)
+		if got := e.judged(); (len(got) == 1 && !got[0].OK) != old || e.w.verdict != "taken back" {
+			t.Errorf("too old %v: told the keeper %+v, the Claude Code %q", old, got, e.w.verdict)
+		}
+	}
+}
+
+// A new Claude Code is held back from the check on, not only once an update is found.
+func TestAnUpdateMayComeWhileItIsLookedFor(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	if e.w.coming() {
+		t.Error("with nothing under way")
+	}
+	e.m.checking = true
+	if !e.w.coming() {
+		t.Error("during a check")
+	}
+	e.m.checking = false
 }

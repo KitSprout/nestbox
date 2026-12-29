@@ -1401,27 +1401,22 @@ $ nestbox update
 
 Check for updates of Claude Code and nestbox and install them now. The Claude Code update mode is the setting update.claude (nestbox settings set update.claude auto|off).
 
-The command follows the update to its end: it says each stage of a new nestbox as it begins and then the result, or that there is no newer one, and how Claude Code stands. Its exit code is 0 when the update is done or nothing was new, and 1 when it failed, went back, was cancelled or a check failed; a release that was refused and a switch that failed are recorded as events too. A new nestbox is switched to at once: one folder tries it first, then every service restarts together, that of the folder that asked last, and turns in progress are interrupted. An update that waits for idle folders is finished at once.
-
-A new Claude Code is tried on one folder first, and every other service moves to it once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now; the command does not wait for that, and `nestbox version` shows it. While a login is renewed, a backup made or the usage read, the update moves no service but one that goes back from a version that failed.
+The command follows the update to its end: it says each stage of a new nestbox, and of a new Claude Code that comes alone, as it begins and then the result, or that there is no newer one, and how Claude Code stands. Its exit code is 0 when the update is done or nothing was new, and 1 when it failed, went back, was cancelled or a check failed; a release that was refused and a switch that failed are recorded as events too. A new version of either is switched to at once: one folder tries it first, then every service restarts together, that of the folder that asked last, and turns in progress are interrupted. An update that waits for idle folders is finished at once. While a login is renewed, a backup made or the usage read, the update moves no service but one that goes back from a version that failed.
 
 A new nestbox is fetched and checked while everything runs, and the extensions that cannot run on it and the folders at work are named. Until the switch begins Ctrl+C cancels the update, with exit code 1, and a restart of nestbox ends it; after that Ctrl+C ends the command alone. A version that needs all services stopped, as `nestbox update` then says, is never taken by itself, only by this command and the tool update_run. When the switch does not work, the earlier version runs again on its data as it was.
 
-Before the switch the command waits for a login renewal, a backup or a usage reading, and first takes a newer Claude Code into use where the version needs one, at once and also without `--now`. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.
+Before the switch the command waits for a login renewal, a backup or a usage reading, and until a new Claude Code is there too, which comes with the same switch. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.
 
 Kind: action.
 
 | Option | Does |
 | --- | --- |
-| `--now` | do not wait for the folders to be idle with a new Claude Code, as with update.restart now |
+| `--now` | without effect: an update asked for waits for no folder |
 | `--no-trial` | without effect: an update asked for waits for no trial |
 
 ```console
 # Check both programs now instead of waiting for the next check.
 $ nestbox update run
-
-# Take a new Claude Code at once in every folder too, interrupting turns in progress.
-$ nestbox update run --now
 ```
 
 ## usage

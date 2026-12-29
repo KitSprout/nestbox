@@ -153,12 +153,12 @@ func (e *trialOf) begin(connects bool) string {
 }
 
 // A version whose service comes online in the first folder and in no other is taken
-// back: the folders after the first are judged by what runs there now, not by what
-// ran before.
+// back: the folders after the first, switched together, are judged by what runs there
+// now, not by what ran before.
 func TestAVersionOnlineInTheFirstFolderAloneIsTakenBack(t *testing.T) {
 	e := newTrial(t)
 	e.begin(true)
-	if n := e.on(triedV); n != 2 {
+	if n := e.on(triedV); n != 3 {
 		t.Fatalf("%d services on the new version once the first folder passed", n)
 	}
 	e.Advance(2 * api.OnlineWait)
@@ -186,7 +186,7 @@ func TestTheFirstFolderIsNotPassedByWhatStillEndsThere(t *testing.T) {
 		t.Fatalf("%d services on the new version before a hook signal of its own sessions", n)
 	}
 	e.Signal(first, "c1", decl.HookSessionStart, nil)
-	if n := e.on(triedV); n != 2 {
+	if n := e.on(triedV); n != 3 {
 		t.Fatalf("%d services on the new version once its own session's hook came", n)
 	}
 }
@@ -204,7 +204,7 @@ func TestALaterFolderIsNotPassedByWhatStillEndsThere(t *testing.T) {
 	e.Settle()
 	e.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(first), false))
 	e.Advance(20 * time.Second)
-	if n := e.on(triedV); n != 2 {
+	if n := e.on(triedV); n != 3 {
 		t.Fatalf("%d services on the new version while the second one's before still ends", n)
 	}
 	e.Keeper.EndStopped()

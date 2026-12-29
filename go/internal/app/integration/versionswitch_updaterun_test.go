@@ -206,22 +206,51 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 	o.sys.down()
 }
 
-// The new version needs a newer Claude Code than the one in use: the same
-// command has it fetched and the service switched to it, and only then
-// everything switches to the new version.
-func TestAVersionThatNeedsANewerClaudeCodeGetsItFirst(t *testing.T) {
+// The new version needs a newer Claude Code than the one in use: the same command has it
+// fetched, and every service starts once, on both.
+func TestAVersionThatNeedsANewerClaudeCodeBringsItAlong(t *testing.T) {
 	scenario(t)
 	o := newOlder(t)
-	o.takesClaudeFirst(o.claudeSite(activeClaude), nextClaude)
+	site := o.claudeSite(activeClaude)
+	o.hurry()
+	o.released(nextClaude)
+	o.beginTurn("entry")
+	site.SetChannel("latest", nextClaude)
+
+	goOn := o.holdBackup()
+	o.updateRun("Working now and interrupted by the update: entry.")
+	o.waitLocked()
+	o.sameServices("while the data is saved")
+	o.look()
+	j := o.journal()
+	if j.Claude == nil || j.Claude.From != activeClaude || j.Claude.To != nextClaude {
+		t.Errorf("the journal names %+v", j.Claude)
+	}
+	goOn()
+	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	o.startedOnceOn(newVersion)
+	o.runsClaude("entry", nextClaude, newVersion, "after it")
+	o.sys.down()
 }
 
-// The same with the release before and a Claude Code that is too old for this
+// The release before does it in two steps: it takes the Claude Code first, and only then
+// everything switches to the new version. The Claude Code before is too old for this
 // version: no service is left without a usable one.
 func TestTheReleaseBeforeTakesANewerClaudeCodeWithThisOne(t *testing.T) {
 	before := releaseProgram(t)
 	scenario(t)
 	o, site := releaseOnOlderClaude(t, before)
 	o.takesClaudeFirst(site, claudecli.MinVersion.String())
+}
+
+// runsClaude checks which Claude Code the folder's service runs, and with whose plugin.
+func (o *older) runsClaude(folder, claude, plugin, when string) {
+	o.t.Helper()
+	r := o.running()[folder]
+	info, err := proc.System().Get(r.PID)
+	if err != nil || pluginOf(r) != plugin || filepath.Base(filepath.Dir(info.Exe)) != claude {
+		o.t.Errorf("%s the service of %s runs %q with the plugin of %s (%v)\n%s", when, folder, info.Exe, pluginOf(r), err, o.logLines("claude.", "core.wait", "service."))
+	}
 }
 
 // takesClaudeFirst updates the host to the new version, which needs that Claude
@@ -237,22 +266,14 @@ func (o *older) takesClaudeFirst(site *fakerelease.ClaudeSite, needed string) {
 	goOn := o.holdBackup()
 	ends := o.updateRun("Updating Claude Code first: nestbox "+newVersion+" needs "+needed+" or newer.", "Working now and interrupted by the update: entry.")
 	o.waitLocked()
-	runsNext := func(when, plugin string) {
-		t.Helper()
-		r := o.running()["entry"]
-		info, err := proc.System().Get(r.PID)
-		if err != nil || pluginOf(r) != plugin || filepath.Base(filepath.Dir(info.Exe)) != nextClaude {
-			t.Errorf("%s the service runs %q with the plugin of %s (%v)\n%s", when, info.Exe, pluginOf(r), err, o.logLines("claude.", "core.wait", "service."))
-		}
-	}
-	runsNext("as the switch begins", oldVersion)
+	o.runsClaude("entry", nextClaude, oldVersion, "as the switch begins")
 	o.look()
 	j := o.journal()
 	goOn()
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	ends()
 	o.startedOnceOn(newVersion)
-	runsNext("after it", newVersion)
+	o.runsClaude("entry", nextClaude, newVersion, "after it")
 	if ev := o.command("events", "--all", "--json"); ev.code != 0 || strings.Contains(ev.stdout, "claude_unavailable") {
 		t.Errorf("a service had no usable Claude Code: %s", ev)
 	}

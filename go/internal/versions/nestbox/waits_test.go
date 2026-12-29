@@ -7,6 +7,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/jobs"
+	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
@@ -246,5 +247,32 @@ func TestWhenASwitchIsAJobForTheOthers(t *testing.T) {
 	w.SwitchGoesTo(j)
 	if core.JobRuns(w.w.c, jobs.Switch) || w.w.jobsTold == told {
 		t.Error("one that waits for idle folders holds the others back, or they are not told")
+	}
+}
+
+// While a service is judged on another Claude Code no switch of nestbox restarts it once
+// more: neither an update, by itself or asked for, nor an install is handed over.
+func TestASwitchOfNestboxWaitsForTheJudgingOfAClaudeCode(t *testing.T) {
+	t.Parallel()
+	for _, asked := range []bool{false, true} {
+		e := newEnv(t, setup{update: hourly})
+		e.w.judging = true
+		e.site.Publish("1.1.0", script("1.1.0"))
+		if asked {
+			e.updateNow()
+		} else {
+			e.Advance(time.Hour)
+		}
+		e.wantUpgrades("while it is judged", 0)
+		if s := e.m.Versions().Switch; s == nil || s.Stage != switchlog.StageCheck || s.WaitingFor != jobs.Switch {
+			t.Errorf("asked for %v: shown %+v", asked, s)
+		}
+		if r := e.Call(coretest.Terminal(), true, opSwitchBegin, map[string]string{"journal": e.Layout.SwitchJournal()}); r.WaitingFor != jobs.Switch {
+			t.Errorf("an install is answered %+v", r)
+		}
+		e.w.judging = false
+		e.w.judged()
+		e.Settle()
+		e.wantUpgrades("once it is judged", 1)
 	}
 }

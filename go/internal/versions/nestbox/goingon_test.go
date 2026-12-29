@@ -99,22 +99,15 @@ func TestAnUpdateRunAfterACancelledOneIsCheckedForAnew(t *testing.T) {
 	}
 }
 
-func TestClaudeCodeCanBeCancelledUntilItsFirstServiceIsSwitched(t *testing.T) {
+func TestAnUpdateCanBeCancelledWhileItsClaudeCodeIsFetched(t *testing.T) {
 	t.Parallel()
-	i := needsClaude("1.1.0")
-	e := convertEnv(t, setup{}, i)
+	e := convertEnv(t, setup{}, needsClaude("1.1.0"))
+	e.w.fetching = true
 	e.updateRun(coredecl.UpdateArgs{})
-	was := e.w.wanted
-	if e.w.wanted == nil || !e.cancel() || e.standing() != nothingStands {
+	if !e.cancel() || e.standing() != nothingStands || e.w.coming() {
 		t.Fatalf("%+v, standing %q", e.progress(), e.standing())
 	}
-	e.Settle()
-	if e.w.wanted != nil {
-		t.Error("the version is still wanted")
-	}
-	was.Begin() // too late: nothing of it counts any more
-	was.Done("")
-	e.Settle()
+	e.claudeIs("2.1.401", "") // too late: nothing of it counts any more
 	if p := e.progress(); p.Outcome != outcomeCancelled || e.journal().Begun() || e.standing() != nothingStands {
 		t.Errorf("%+v, standing %q", p, e.standing())
 	}
@@ -183,8 +176,9 @@ func TestAnAutomaticCheckLeavesAnUpdateTakenUpAgainAlone(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{update: hourly}, needsClaude("1.1.0"), info("1.0.1", "1.0.0", "1.0.0"))
 	took := len(e.tried())
+	e.w.fetching = true
 	e.updateRun(coredecl.UpdateArgs{})
-	e.w.wanted.Begin()
+	e.begins()
 	e.Advance(time.Hour - 45*time.Second) // due between the second and the third try
 	src := e.m.src
 	e.m.site.APIBase, e.m.site.DownloadBase = "http://127.0.0.1:1", "http://127.0.0.1:1"
@@ -205,8 +199,9 @@ func TestAnAutomaticCheckLeavesAnUpdateTakenUpAgainAlone(t *testing.T) {
 func TestAnUpdateRunThatJoinsOneTakenUpAgainEndsWithIt(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{update: hourly}, needsClaude("1.1.0"))
+	e.w.fetching = true
 	e.updateRun(coredecl.UpdateArgs{})
-	e.w.wanted.Begin()
+	e.begins()
 	src := e.m.src
 	e.m.site.APIBase, e.m.site.DownloadBase = "http://127.0.0.1:1", "http://127.0.0.1:1"
 	e.restarted()
@@ -348,7 +343,7 @@ func TestTheClaudeCodeToBeFetchedIsCountedToo(t *testing.T) {
 	}
 	e.disk.SetDisk(sysinfo.Disk{Total: 1 << 40, Free: 45 << 20}) // enough for one of them
 	e.updateRun(coredecl.UpdateArgs{})
-	if p := e.progress(); p.Code != switchlog.CodeNoSpace || e.w.wanted != nil {
+	if p := e.progress(); p.Code != switchlog.CodeNoSpace {
 		t.Errorf("%+v", p)
 	}
 }
@@ -364,7 +359,7 @@ func TestAnotherSwitchIsSeenBeforeAnythingStops(t *testing.T) {
 		coretest.PlantJournal(t, e.Layout, other)
 		e.w.jobs.Set("backup", false)
 		e.Settle()
-		if p := e.progress(); p.Code != switchlog.CodeRunning || p.Begun || e.w.wanted != nil {
+		if p := e.progress(); p.Code != switchlog.CodeRunning || p.Begun {
 			t.Errorf("%s: %+v", name, p)
 		}
 	}

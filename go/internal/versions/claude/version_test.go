@@ -31,21 +31,6 @@ func (e *env) lookWith(meanwhile func()) *api.ClaudeVersions {
 func TestWhatIsAskedForDuringALookIsNotLost(t *testing.T) {
 	t.Parallel()
 	off := setup{world: func(w *world) { w.update = "claude = \"off\"\n" }}
-	w := newEnv(t, off)
-	w.publish(newV)
-	told := &[]string{}
-	w.lookWith(func() { w.m.Want(newV, nil, func() {}, func(why string) { *told = append(*told, why) }) })
-	w.Signal("a", "c1", "SessionStart", nil)
-	onlyTold(t, "one that wants a version", told, "")
-	if v := w.w.c.Facts().ClaudeInUse(); v != newV {
-		t.Errorf("in use %q", v)
-	}
-	none := newEnv(t, off)
-	none.publish(oldV)
-	told = &[]string{}
-	none.lookWith(func() { none.m.Want(newV, nil, func() {}, func(why string) { *told = append(*told, why) }) })
-	onlyTold(t, "with none that will do", told, "the newest on the channel")
-
 	n := newEnv(t, off)
 	n.publish(newV)
 	n.lookWith(func() {
@@ -93,7 +78,7 @@ func TestTheRolloutAfterTheFirstFolderNamesTheFoldersItWaitsFor(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{folders: []string{"a", "b", "c"}, world: func(w *world) { w.busy["c"], w.late = true, true }})
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	for range 60 {
 		if e.m.ro.Stage == rollout.Rolling {
 			s := e.m.Versions().Switch
@@ -138,7 +123,7 @@ func TestAFolderThatIsBusyAfterTheJobIsNotWaitedForAlone(t *testing.T) {
 	e := newEnv(t, setup{})
 	e.w.jobs.Set("login_renewal", true)
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	e.Settle()
 	e.w.setBusy("a", true)
 	e.w.jobs.Set("login_renewal", false)
@@ -155,7 +140,7 @@ func TestTheWayBackWaitsForNoJob(t *testing.T) {
 	for _, busy := range []bool{false, true} {
 		e := newEnv(t, setup{world: func(w *world) { w.bad[newV] = "down" }})
 		e.publish(newV)
-		e.updateNow()
+		e.byItself()
 		e.Settle()
 		if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
 			t.Fatalf("a runs %s", e.exeOf("a"))

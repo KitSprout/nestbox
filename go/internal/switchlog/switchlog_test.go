@@ -109,6 +109,30 @@ func TestTheSharedFilesAreReadAndWrittenAsTheyAre(t *testing.T) {
 	}
 }
 
+// The record of a switch of Claude Code alone, as its warden writes it: no switch of
+// nestbox is under way by it, whether or not it has ended.
+func TestTheRecordOfASwitchOfClaudeCodeIsNoSwitchOfNestbox(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "switch.json")
+	put(t, path, string(sample(t, "switch-claude.json")))
+	j, err := Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(path, j); err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, path); compact(t, []byte(got)) != compact(t, sample(t, "switch-claude.json")) {
+		t.Errorf("the journal was written as\n%s", got)
+	}
+	for range 2 {
+		if j.Kind != KindClaude || j.Claude.To != "2.1.360" || j.UnderWay() || j.Begun() || j.Stands() || j.AtRisk() || j.Undriven() || j.WaitsIdle() {
+			t.Errorf("read as a switch under way: %+v", j)
+		}
+		j.Result = nil
+	}
+}
+
 // Fields a later version added stay in the file, in the inner objects too,
 // while a field this program takes away goes.
 func TestUnknownFieldsAreKept(t *testing.T) {

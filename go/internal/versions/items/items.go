@@ -54,6 +54,12 @@ const (
 	Held        = choice.Held    // it runs, but something stands against its use
 )
 
+// Why a new Claude Code is bad, for either part.
+const (
+	DidNotRun = "did_not_run"
+	NotOnline = "not_online"
+)
+
 // SetAside says that a version stands aside, with the reason.
 func (it *Item) SetAside() bool {
 	return it != nil && (it.State == Refused || it.State == Bad || it.State == Held)

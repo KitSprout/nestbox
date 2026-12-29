@@ -46,6 +46,7 @@ func (m *Part) SweepLater(do func()) { m.passedOver = do }
 // checkEnded says that a check, or what it fetched, is over.
 func (m *Part) checkEnded() {
 	m.checking = false
+	m.claude.Wake()
 	m.makeUpSweep()
 }
 
