@@ -40,9 +40,15 @@ func TestStatusListsTheOneLoginWithBothEndsOfItsWindow(t *testing.T) {
 		e.ObservedAt == nil || e.AccountChanged {
 		t.Fatalf("entry %+v", e)
 	}
-	doc := f.w.c.Status()
-	if _, ok := doc.Host["logins"]; !ok {
-		t.Fatal("status has no host.logins")
+	inStatus := func() map[string]any {
+		rows, _ := f.w.c.Status().Host["logins"].Value.([]map[string]any)
+		if len(rows) != 1 {
+			t.Fatalf("host.logins %+v", f.w.c.Status().Host["logins"])
+		}
+		return rows[0]
+	}
+	if r := inStatus(); r["login"] != "default" || r["state"] != login.StateValid {
+		t.Fatalf("host.logins %+v", r)
 	}
 	// An unreadable window is unknown, and the login is judged by whether
 	// it works.
@@ -810,5 +816,18 @@ func TestARenewalIsAJobWhoseBeginningAndEndAreTold(t *testing.T) {
 	f.h.Advance(15 * time.Minute)
 	if !slices.Equal(told, []bool{true, false}) {
 		t.Errorf("told %v", told)
+	}
+}
+
+// Who is logged out has no account and no end, neither of which is one that could not be
+// read.
+func TestALoginThatIsNoneHasNoAccountAndNoEndInTheStatus(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.writeLogin(credFile{LoggedIn: false})
+	f.h.Advance(time.Hour)
+	rows, _ := f.w.c.Status().Host["logins"].Value.([]map[string]any)
+	if len(rows) != 1 || rows[0]["state"] != login.StateInvalid || rows[0]["account"].(*string) != nil || rows[0]["expires"] != (login.Window{}) {
+		t.Errorf("host.logins %+v", rows)
 	}
 }

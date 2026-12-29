@@ -87,7 +87,7 @@ func TestOnlyActionEventsAreInTheStatusAndRecordsAreOnQueryAsRecords(t *testing.
 	if open := listed(t, h, false); len(open) != 1 {
 		t.Fatalf("open events: %+v", open)
 	}
-	text := status.Text(d, time.UTC, 0)
+	text := status.Text(d, time.UTC)
 	if !strings.Contains(text, "\nID  CODE  FOLDER  STATE  CREATED  MESSAGE\n") ||
 		!strings.Contains(text, "\nevt-1  folder_down  web  open  2026-12-01 09:00  The folder has been down") ||
 		strings.Contains(text, "setup_done") {
@@ -189,7 +189,7 @@ func TestAnEventOfACodeANewerVersionStoredIsShownGenerically(t *testing.T) {
 	if len(got) != 1 || got[0].Known || got[0].Code != "future_thing" || got[0].What != "Something new happened." {
 		t.Fatalf("events %+v", got)
 	}
-	text := status.Text(getStatus(t, h), time.UTC, 0)
+	text := status.Text(getStatus(t, h), time.UTC)
 	if !strings.Contains(text, "\nevt-1  future_thing  web  open  2026-12-01 09:00  Something new happened: look at it.\n") {
 		t.Fatalf("status text:\n%s", text)
 	}

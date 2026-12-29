@@ -51,8 +51,8 @@ type Extensions interface {
 	Listed(name string, then func([]extension.Listed, error))
 
 	// Looked says that somebody looks at how the host stands: the health checks run that
-	// run then. Nobody waits for them, as nothing that is shown there is theirs.
-	Looked()
+	// run then, and then is called once they have ended, or were waited for long enough.
+	Looked(then func())
 
 	// NoteFailure keeps why an item could not be handed to the extension, which
 	// its state then shows; "" takes it back. Failing are the extensions that
@@ -107,6 +107,9 @@ type Known interface {
 	// Reporters are the extensions whose report is turned on, with what was
 	// chosen; unread are those whose record cannot be read.
 	Reporters() (on map[string]manifest.ReportChoice, unread []string)
+	// Read says whether it is known which extensions are installed: false while their
+	// rows could not be read since the warden's start.
+	Read() bool
 	// Versions are the versions that each installed extension has.
 	Versions() []Versions
 }

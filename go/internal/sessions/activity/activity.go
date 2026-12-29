@@ -88,6 +88,9 @@ type Track struct {
 	// known to have ended, while it has not signalled or run since; zero
 	// while that run lasts.
 	RunEndedAt time.Time `json:",omitzero"`
+	// AtStop says that a session that ended was open until its service stopped, the last
+	// one that ran under its account.
+	AtStop bool `json:",omitempty"`
 	// Box is how far nestbox's own question to the user is in this session;
 	// "" when there is none. It outlasts a stop and start of the service, as
 	// the box does.

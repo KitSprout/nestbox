@@ -55,8 +55,7 @@ func (e *env) setUpdate(lines string) {
 }
 
 func (e *env) claudeUpdate() map[string]any {
-	u, _ := e.w.c.Status().Host["claude_update"].Value.(map[string]any)
-	return u
+	return e.m.updateState()
 }
 
 // fast is a short check interval and failure limit, so a test advances

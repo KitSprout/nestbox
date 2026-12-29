@@ -10,17 +10,17 @@
 package status
 
 import (
+	"encoding/json"
+	"slices"
 	"sort"
 	"time"
 
-	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/decl"
 )
 
-// SchemaVersion is the format version of the document.
-const SchemaVersion = 1
-
-// Unknown is the value of a field that could not be read.
-const Unknown = statusdoc.Unknown
+// Unknown is the word of a state that could not be read, and what a text shows of any
+// value that could not be.
+const Unknown = "unknown"
 
 // The fixed set of folder states.
 const (
@@ -30,34 +30,68 @@ const (
 	StateDisabled    = "disabled"
 	StateMissing     = "missing"
 	StateNeedsAction = "needs_action"
-	StateUnknown     = "unknown"
+	StateUnknown     = Unknown
 )
 
-// Doc is the status document. Host and each folder are objects of the
-// fields the reference names (host.* and folder.*); Sources tells, for
-// each value, where it was read from and when.
+// Doc is the status document, by the names of the answer (jsonForm): Host has the
+// host's own fields, those of one module in one object, and each folder is an object of
+// its fields. A value that is nil is one that there is none of; what could not be read is
+// nil too and named in not_read of its object. Sources tells where the values were read
+// from and when.
 type Doc struct {
-	Schema  int               `json:"schema"`
 	Host    map[string]any    `json:"host"`
 	Folders []map[string]any  `json:"folders"`
 	Events  []EventItem       `json:"events"`
 	Sources map[string]Source `json:"sources"`
 	// EventsUnread says the open events could not be read, so Events is empty.
 	EventsUnread bool `json:"events_unread,omitempty"`
+	// CheckFailedAfter is how long the checks for new versions may fail before the full
+	// text says so.
+	CheckFailedAfter time.Duration `json:"check_failed_after,omitempty"`
 }
 
-// Source is where a value was read from and when. Its key in Doc.Sources is
-// "host.<field>" or "folders.<name>.<field>".
+// Source is where a value was read from and when. Its key in Doc.Sources is the path of
+// the value: "summary", "folders.<name>.state", "inbox"; a member of an object has a key of
+// its own where it was read apart from the rest, as "inbox.blocked".
 type Source struct {
-	Source string    `json:"source"`
-	ReadAt time.Time `json:"read_at"`
+	Source string    `json:"source" doc:"what it was read from"`
+	ReadAt time.Time `json:"read_at" doc:"when"`
 }
 
-// hostOrder and folderOrder are the orders fields are shown in, before the rest by name.
-var (
-	hostOrder   = []string{"name", "summary", "observed_at", "nestbox_version", "keeper", "limits"}
-	folderOrder = []string{"short", "state", "reason", "version", "observed_at"}
-)
+// unread says whether the field of an object could not be read.
+func unread(m map[string]any, field string) bool { return slices.Contains(notRead(m), field) }
+
+// notRead are the names of the fields of an object that could not be read.
+func notRead(m map[string]any) (names []string) {
+	switch l := m[decl.NotRead].(type) {
+	case []string:
+		return l
+	case []any:
+		for _, x := range l {
+			names = append(names, str(x))
+		}
+	}
+	return names
+}
+
+// jsonShape gives a value of the document the shape it has after the JSON form is
+// read back (objects and lists of plain values), so the text reads the same
+// document whether or not it went through JSON.
+func jsonShape(v any) any {
+	switch v.(type) {
+	case nil, string, bool, float64, int, int64, time.Time, []any, map[string]any:
+		return v
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	var out any
+	if json.Unmarshal(b, &out) != nil {
+		return v
+	}
+	return out
+}
 
 func orderedKeys(m map[string]any, first []string) []string {
 	var out, rest []string

@@ -208,8 +208,8 @@ func (w *world) state(name string) string {
 	return "not listed"
 }
 
-func (w *world) late() map[string]any {
-	v, _ := w.c.Status().Host["late_reports"].Value.(map[string]any)
+func (w *world) late() []string {
+	v, _ := w.c.Status().Host["extensions.late_reports"].Value.([]string)
 	return v
 }
 

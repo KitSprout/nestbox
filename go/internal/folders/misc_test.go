@@ -86,7 +86,7 @@ func TestARenamedHostKeepsItsEarlierNamesAndTheStatusKeepsTheNameInUseUntilTheNe
 	}
 	// The warden names the host in its addresses as it did at its start;
 	// the status shows that name, not the setting just edited.
-	if got := w.c.Status().Host["name"].Value; got != w.c.Host() || got == "studio" {
+	if got := w.c.Status().Host["host"].Value; got != w.c.Host() || got == "studio" {
 		t.Fatalf("host %v, in use %q", got, w.c.Host())
 	}
 	// A name that is not valid is not taken up.
