@@ -146,7 +146,7 @@ func (o *others) Start(c core.Core) error {
 	c.On(core.OnIdle("noop", func(ipc.Service, json.RawMessage) {}))
 	if o.noKey {
 		c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {
-			b.Host("nestbox_update", map[string]any{"mode": "off", "last_outcome": "no_key"}, "nestbox updates")
+			b.Host("nestbox_update", map[string]any{"mode": "off", "last_outcome": "not_checked", "last_reason": "no_release_key"}, "nestbox updates")
 		}))
 	}
 	if o.restarts != nil {

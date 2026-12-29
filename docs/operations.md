@@ -115,3 +115,14 @@ What nestbox changes for good is a change of one of these kinds, whoever asks fo
 | `extension_set` | Changes the settings of an extension and what Claude may run of it. | `nestbox extensions set`, a session of the entry | always | the choices before; of a secret setting nestbox keeps no former value |
 | `extension_remove` | Removes an extension and keeps its data. | `nestbox extensions remove`, a session of the entry | always | no; `nestbox extensions add` adds it again, and it takes up its data |
 
+
+## Kinds of version
+
+What has versions on the host is one of these kinds. All of them stand in the same states, and one set of words says how the updates of each stand.
+
+| Kind | Versions | Looked for by itself | Tried first | Goes back to |
+| --- | --- | --- | --- | --- |
+| `claude` | The versions of Claude Code, from the channel that its own setting names, verified by the signature, the size and the SHA-256 of the release. | yes | yes, the canary | the last usable version |
+| `nestbox` | The versions of nestbox itself, from its published releases, verified by the signature and the signed SHA-256. | yes | yes, the trial | the version before |
+| `extension` | The versions of an installed extension, from the repository that it was added from, held against its manifest and prepared. | no | no | the version before, by `nestbox extensions update <name> --back` |
+

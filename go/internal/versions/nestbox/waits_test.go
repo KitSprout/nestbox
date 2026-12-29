@@ -1,6 +1,7 @@
 package nestbox
 
 import (
+	"nestbox/internal/core/coredecl"
 	"testing"
 	"time"
 
@@ -135,7 +136,7 @@ func TestANewWardenThatWaitsIsForgottenWhenALaterCheckFindsItMayNotRun(t *testin
 		t.Fatal(err)
 	}
 	e.Advance(time.Hour)
-	if u := e.nestboxUpdate(); u["last_outcome"] != outcomeClash {
+	if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeWaiting {
 		t.Fatalf("nestbox_update %+v", u)
 	}
 	e.job("login", false)

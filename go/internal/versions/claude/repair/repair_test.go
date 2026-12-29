@@ -42,6 +42,7 @@ func TestPickAnother(t *testing.T) {
 		{Version: "2.9.0", State: items.Verified, RanHere: true, Sound: true},
 		{Version: "3.1.0", State: items.Verified, RanHere: false, Sound: true},
 		{Version: "3.2.0", State: "bad", RanHere: true, Sound: true},
+		{Version: "3.3.0", State: items.Refused, RanHere: true, Sound: true},
 		{Version: "2.8.0", State: items.Verified, RanHere: true, Sound: false},
 	}
 	if v, ok := Pick(cands, "3.0.0", false); !ok || v != "2.9.0" {

@@ -335,7 +335,7 @@ func (s *switching) convert(ctx context.Context, j *switchlog.Journal) error {
 	}
 	recorded, err := switchlog.ReadRecord(s.lay, j.ID)
 	if err == nil && len(recorded) == 0 { // else it was cut off after this
-		err = switchlog.WriteRecord(s.lay, s.clk, j.ID, s.version, append(c.lines, handNote(s.lay, j.From)...))
+		err = switchlog.WriteRecord(s.lay, s.clk, j.ID, s.version, c.lines)
 	}
 	if err != nil {
 		return fmt.Errorf("recording what was converted: %w", err)

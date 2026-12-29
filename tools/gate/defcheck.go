@@ -461,11 +461,15 @@ func checkTool(s *defScan, v written) {
 	}
 }
 
-// checkWay: a way is shown by its label and confirmed with its statement.
-func checkWay(s *defScan, v written) {
-	for _, field := range []string{"Label", "Statement"} {
-		if text, ok := constString(v.in.info, v.fields[field]); v.fields[field] == nil || ok && text == "" {
-			s.bad("%s: delivery way %q has no %s", v.of.where, v.of.name, field)
+// needsText: a member has a text in each of these fields, as a delivery way, which is
+// shown by its label and confirmed with its statement, or a kind of version, which
+// the texts call by its program and which says what it goes back to.
+func needsText(fields ...string) func(*defScan, written) {
+	return func(s *defScan, v written) {
+		for _, field := range fields {
+			if text, ok := constString(v.in.info, v.fields[field]); v.fields[field] == nil || ok && text == "" {
+				s.bad("%s: %s %q has no %s", v.of.where, v.of.registry.kind, v.of.name, field)
+			}
 		}
 	}
 }

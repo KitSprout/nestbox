@@ -2,6 +2,7 @@ package claude
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -106,12 +107,16 @@ func TestWhatAVersionCanDoIsToldAndDecidesNothing(t *testing.T) {
 }
 
 // A held version that was tried again and not taken is no longer there, whether
-// its content was wrong or its download failed.
-func TestAVersionThatIsDroppedIsToldOfAsGone(t *testing.T) {
+// its content was wrong, for which it is refused, or its download failed, which leaves
+// it held.
+func TestAVersionThatIsNotTakenIsToldOfAsGone(t *testing.T) {
 	t.Parallel()
-	for name, release := range map[string]func(*env){
-		"wrong content":     func(e *env) { e.site.Set("/"+newV+"/"+platform+"/claude", []byte("something else")) },
-		"no such a release": func(e *env) { e.site.Set("/"+newV+"/manifest.json", nil) },
+	for name, c := range map[string]struct {
+		release func(*env)
+		state   string
+	}{
+		"wrong content":     {func(e *env) { e.site.Set("/"+newV+"/"+platform+"/claude", []byte("something else")) }, items.Refused},
+		"no such a release": {func(e *env) { e.site.Set("/"+newV+"/manifest.json", nil) }, items.Held},
 	} {
 		h := &hearer{}
 		e := newEnv(t, setup{after: h, before: func(l layout.Layout) { plant(t, l, newV, content(newV)) },
@@ -120,12 +125,12 @@ func TestAVersionThatIsDroppedIsToldOfAsGone(t *testing.T) {
 			t.Fatalf("%s: before: %+v", name, h.last(t))
 		}
 		e.publish(newV)
-		release(e)
-		if err := os.Remove(e.Layout.ClaudeExe(newV)); err != nil {
+		c.release(e)
+		if err := os.RemoveAll(filepath.Dir(e.Layout.ClaudeExe(newV))); err != nil {
 			t.Fatal(err)
 		}
 		e.updateNow()
-		if got := h.last(t); e.versionState(newV) != "none" || !slices.Equal(got, []core.ClaudeVersion{{Version: oldV, Usable: true}}) {
+		if got := h.last(t); e.versionState(newV) != c.state || !slices.Equal(got, []core.ClaudeVersion{{Version: oldV, Usable: true}}) {
 			t.Errorf("%s: the version is %q, told %+v", name, e.versionState(newV), got)
 		}
 	}
@@ -174,7 +179,7 @@ func TestNothingIsToldOfAVersionThatWasNotTaken(t *testing.T) {
 	}})
 	e.publish(newV)
 	e.updateNow()
-	if len(h.checked) != 0 || e.versionState(newV) != "bad" {
+	if len(h.checked) != 0 || e.versionState(newV) != items.Refused {
 		t.Errorf("told %+v of a version that is %s", h.checked, e.versionState(newV))
 	}
 }

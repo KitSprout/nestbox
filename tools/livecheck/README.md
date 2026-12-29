@@ -165,9 +165,9 @@ so that it never reaches the account's own nestbox. These steps need no model tu
   gives it as `ok`, and `folders --json` gives `work` a delivery item for it.
 - `api send --from livecheck`, twice with one `--id`: the inbox of `work` holds the message once, unread, its next step
   `next_turn`. The same to the entry, which was not chosen, ends with 3.
-- A second message is marked `skipped`, which nestbox tells the extension by running its program. The program first ends
+- A second message is marked `read`, which nestbox tells the extension by running its program. The program first ends
   with 6, as if the outside were away: `inbox` shows `retry` for the item. After `extensions update livecheck` it is
-  tried at once, before the time `retry` gave, and what the program kept is the status `skipped` of that message, given
+  tried at once, before the time `retry` gave, and what the program kept is the status `done` of that message, given
   by nestbox itself in the extension's data folder.
 - `extensions remove`, after the turn steps: the extension and its delivery item are gone, its folder is still there.
 

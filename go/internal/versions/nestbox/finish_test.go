@@ -1,6 +1,7 @@
 package nestbox
 
 import (
+	"nestbox/internal/core/coredecl"
 	"slices"
 	"testing"
 	"time"
@@ -9,7 +10,6 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
-	"nestbox/internal/versions/choice"
 	"nestbox/internal/versions/items"
 )
 
@@ -32,7 +32,7 @@ func TestARetriedBadVersionThatFailsAgainIsListedBadAgainAndNotAskedForByItself(
 	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 2 {
 		t.Fatalf("the version was asked for %d times", n)
 	}
-	if e.nestboxUpdate()["last_outcome"] != choice.OutcomeBad {
+	if e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeBad {
 		t.Fatalf("status %+v", e.nestboxUpdate())
 	}
 }

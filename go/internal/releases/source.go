@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"runtime"
 	"slices"
@@ -49,7 +50,7 @@ const (
 	RefusedNoSuchVersion = "no_such_version" // it has no release.json: it is older than any version that is come to by one
 	RefusedUnsigned      = "unsigned"        // no signature line by a trusted key
 	RefusedBadSignature  = "bad_signature"   // a trusted key's line does not verify
-	RefusedHashMismatch  = "hash_mismatch"   // the executable differs from its signed line, twice
+	RefusedHashMismatch  = "hash_mismatch"   // the executable differs from its signed line, or is too large, twice
 	RefusedUnreadable    = "unreadable"      // the executable does not say its version
 )
 
@@ -65,6 +66,8 @@ type RefusedError struct {
 	ID      int64
 	Version string
 	Reason  string
+	// Mark tells what the site had for the release, as Source.Mark does.
+	Mark string
 }
 
 func (e *RefusedError) Error() string {
@@ -138,6 +141,7 @@ type Release struct {
 	Version string
 
 	assets map[string]int64 // the sizes of its files by their names; nil when not known
+	mark   string           // of what was read of it, for its refusal
 }
 
 // lacks says whether the release is known to have no file of this name.
@@ -149,7 +153,21 @@ func (r Release) has(name string) bool { _, ok := r.assets[name]; return ok }
 func (r Release) Described() bool { return r.has(InfoAsset) }
 
 func (r Release) refused(reason string) *RefusedError {
-	return &RefusedError{ID: r.ID, Version: r.Version, Reason: reason}
+	if r.mark == "" {
+		r.mark = r.markOf(nil, nil)
+	}
+	return &RefusedError{ID: r.ID, Version: r.Version, Reason: reason, Mark: r.mark}
+}
+
+// markOf tells what the site lists and signs for the release from another state of
+// it: the SHA-256 of its files' names and sizes, of SHA256SUMS and of its signature.
+func (r Release) markOf(sums, sig []byte) string {
+	h := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(r.assets)) {
+		fmt.Fprintf(h, "%q %d\n", name, r.assets[name])
+	}
+	fmt.Fprintf(h, "%x\n%x\n", sums, sig)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // Contents is what a release signs about itself.
@@ -162,6 +180,9 @@ type Contents struct {
 	// Size is its size as the site gives it; 0 when not known.
 	Size int64
 }
+
+// Unreadable refuses the release whose executable does not say its version.
+func (c Contents) Unreadable() *RefusedError { return c.refused(RefusedUnreadable) }
 
 // Config says where releases come from and what downloads them. Zero Repo and
 // bases mean the official ones.
@@ -285,33 +306,57 @@ func (s *Source) Read(ctx context.Context, r Release) (Contents, error) {
 		c, err := s.readOnce(ctx, r)
 		reason := ""
 		switch {
+		case err == nil:
+			return c, nil
 		case errors.Is(err, errMismatch):
 			reason = RefusedHashMismatch
 		case errors.Is(err, errInfo):
 			reason = RefusedInfo
 		default:
-			return c, err
+			return Contents{}, err
 		}
 		s.cfg.Log.Warn("releases.read", reason, "a release's files do not match what it signs",
 			"version", r.Version, "error", err.Error())
 		if again {
-			return Contents{}, r.refused(reason)
+			return Contents{}, c.refused(reason)
 		}
 	}
 }
 
-func (s *Source) readOnce(ctx context.Context, r Release) (Contents, error) {
+// signed reads SHA256SUMS and its signature; none of a release that lacks one.
+func (s *Source) signed(ctx context.Context, r Release) (sums, sig []byte, err error) {
 	if r.lacks(sumsAsset) || r.lacks(sigAsset) {
-		return Contents{}, r.refused(RefusedMissingAssets)
+		return nil, nil, r.refused(RefusedMissingAssets)
 	}
-	sums, err := s.small(ctx, r.Version, sumsAsset, capSums)
+	if sums, err = s.small(ctx, r.Version, sumsAsset, capSums); err != nil {
+		return nil, nil, err
+	}
+	sig, err = s.small(ctx, r.Version, sigAsset, capSig)
+	return sums, sig, err
+}
+
+// Mark tells one state of what the site has for r from another, without judging it:
+// a release refused with this Mark is still as it was then.
+func (s *Source) Mark(ctx context.Context, r Release) (string, error) {
+	sums, sig, err := s.signed(ctx, r)
+	var ref *RefusedError
+	switch {
+	case errors.As(err, &ref):
+		return ref.Mark, nil
+	case err != nil:
+		return "", err
+	}
+	return r.markOf(sums, sig), nil
+}
+
+// readOnce is one try of Read; with an error of the content its Release tells what was
+// read.
+func (s *Source) readOnce(ctx context.Context, r Release) (Contents, error) {
+	sums, sig, err := s.signed(ctx, r)
 	if err != nil {
 		return Contents{}, err
 	}
-	sig, err := s.small(ctx, r.Version, sigAsset, capSig)
-	if err != nil {
-		return Contents{}, err
-	}
+	r.mark = r.markOf(sums, sig)
 	switch err := Verify(sig, r.Version, sums, s.cfg.Keys); {
 	case errors.Is(err, ErrUnsigned):
 		return Contents{}, r.refused(RefusedUnsigned)
@@ -320,7 +365,7 @@ func (s *Source) readOnce(ctx context.Context, r Release) (Contents, error) {
 	}
 	c := Contents{Release: r}
 	if c.Info, err = s.info(ctx, r, sums); err != nil {
-		return Contents{}, err
+		return c, err
 	}
 	if c.File = c.Info.Files[platform]; c.File == "" || r.lacks(c.File) {
 		return Contents{}, r.refused(RefusedMissingAssets)
@@ -328,7 +373,7 @@ func (s *Source) readOnce(ctx context.Context, r Release) (Contents, error) {
 	c.Size = r.assets[c.File]
 	ok := false
 	if c.SHA, ok = sumOf(sums, c.File); !ok {
-		return Contents{}, fmt.Errorf("%w: SHA256SUMS has no line for %s", errMismatch, c.File)
+		return c, fmt.Errorf("%w: SHA256SUMS has no line for %s", errMismatch, c.File)
 	}
 	return c, nil
 }
@@ -380,7 +425,7 @@ func (s *Source) Fetch(ctx context.Context, c Contents, dest string) (string, er
 		}
 		return s.assetURL(c.Version, c.File), c.SHA, nil
 	})
-	if faultOf(err) == faultDiffers {
+	if fault := faultOf(err); fault == faultDiffers || fault == faultTooLarge {
 		return "", c.refused(RefusedHashMismatch)
 	}
 	if err != nil {

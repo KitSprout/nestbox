@@ -1199,7 +1199,10 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 | `claude_code.rollout` | text or null | by default | how far that is: canary (one folder first), rollout (every folder) or rollback; null when there is none |
 | `claude_code.mode` | text | by default | auto or off |
 | `claude_code.last_check_at` | time or null | by default | when it last checked for a new version; null before the first time |
-| `claude_code.last_outcome` | text or null | by default | what that check found, as a code; null before the first time |
+| `claude_code.last_outcome` | text | by default | how its updates stand: up_to_date, new_version, switching (a switch is under way), waiting (an update by itself does not take the version), refused (its content is wrong, or it is below the lowest version allowed), bad (it did not run here), held (something stands against its use), check_failed, or not_checked |
+| `claude_code.last_reason` | text or null | by default | why, as a code, such as conversion, bad_signature or no_hook_signal; null when there is none |
+| `claude_code.last_found` | text or null | by default | the version that is about, one not yet in use; null when there is none |
+| `claude_code.last_text` | text | by default | the same in words, as nestbox update and nestbox status show it |
 | `claude_code.last_success_at` | time or null | by default | when a check last succeeded; null before the first time |
 | `claude_code.check_warning` | true or false | by default | whether the checks have failed for long |
 | `nestbox` | object | by default | nestbox itself |
@@ -1210,7 +1213,10 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 | `nestbox.other_version_in` | list of text | by default | the folders whose service still runs another nestbox version than the one running; empty when none does |
 | `nestbox.mode` | text | by default | auto or off |
 | `nestbox.last_check_at` | time or null | by default | when it last checked for a new version; null before the first time |
-| `nestbox.last_outcome` | text or null | by default | what that check found, as a code; null before the first time |
+| `nestbox.last_outcome` | text | by default | how its updates stand: up_to_date, new_version, switching (a switch is under way), waiting (an update by itself does not take the version), refused (its content is wrong, or it is below the lowest version allowed), bad (it did not run here), held (something stands against its use), check_failed, or not_checked |
+| `nestbox.last_reason` | text or null | by default | why, as a code, such as conversion, bad_signature or no_hook_signal; null when there is none |
+| `nestbox.last_found` | text or null | by default | the version that is about, one not yet in use; null when there is none |
+| `nestbox.last_text` | text | by default | the same in words, as nestbox update and nestbox status show it |
 | `nestbox.last_success_at` | time or null | by default | when a check last succeeded; null before the first time |
 | `nestbox.check_warning` | true or false | by default | whether the checks have failed for long |
 
