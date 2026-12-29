@@ -598,9 +598,10 @@ func TestAListThatIsSetAnewIsCheckedAgainstTheSessionsAndSaysWhatItDoes(t *testi
 	w.idle("n2", "notes", "2", 0)
 	w.end("n2")
 	for value, want := range map[string]string{
-		`[{way = "automatic", session = "notes/99"}]`:  "item 1: there is no session notes/99; it is one of notes/1",
-		`[{way = "automatic", session = "notes/2"}]`:   "item 1: there is no session notes/2; it is one of notes/1",
-		`[{way = "automatic", session = "notes/new"}]`: `item 1: session "notes/new" is no session: it is an address such as git/3`,
+		`[{way = "automatic", session = "notes/99"}]`:  "item 1: there is no session notes/99; it is one of notes/1, notes/new",
+		`[{way = "automatic", session = "notes/2"}]`:   "item 1: there is no session notes/2; it is one of notes/1, notes/new",
+		`[{way = "automatic", session = "notes/new"}]`: "",
+		`[{way = "automatic", session = "docs/new"}]`:  `item 1: session names the folder "docs", which is not listed`,
 		`[{way = "automatic", session = "notes/1"}]`:   "",
 	} {
 		err := core.SettingRefused(w.c, "folder.deliver", "notes", "[]", value)

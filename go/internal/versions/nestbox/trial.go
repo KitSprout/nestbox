@@ -134,6 +134,10 @@ func (m *Part) advance() {
 	}
 	m.judgeWaiting()
 	m.goOn()
+	if j != nil && m.optsFor(v).Now && !m.converting() {
+		m.proceed(j) // at once: the keepers' change restarts every service together
+		return
+	}
 	now := m.immediate()
 	if now {
 		m.restartInTurn()
@@ -153,7 +157,7 @@ func (m *Part) advance() {
 		return
 	}
 	if j != nil {
-		if !m.converting() { // one that converts takes its place
+		if !m.converting() { // that one takes its place
 			m.proceed(j)
 		}
 		return
@@ -309,11 +313,10 @@ func (m *Part) endingVersion(folder string) (v string, known bool) {
 }
 
 // immediate says services restart without waiting for idle: update.restart is
-// now, or update now said so for the running version, or for a later one that waits
-// for this update's end, and no job that a restart would cut short is under way.
+// now, or update now asked for the running version, and no job that a restart would cut
+// short is under way.
 func (m *Part) immediate() bool {
-	now := m.optsFor(m.c.Version()).Now || m.brings() != nil && m.forced() && m.st.Opts.Now && !m.st.Standing
-	return (coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || now) &&
+	return (coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || m.optsFor(m.c.Version()).Now) &&
 		m.jobBefore() == ""
 }
 
@@ -326,18 +329,17 @@ func (m *Part) askUpdate(a coredecl.UpdateArgs) {
 	m.asked.Now, m.asked.NoTrial = m.asked.Now || a.Now, m.asked.NoTrial || a.NoTrial
 }
 
-// hurryWaiting gives update now's options to the update the running version
-// is still in, whatever the check that follows finds. One whose services come over
-// goes on by it in off mode too, without any option.
-func (m *Part) hurryWaiting(a coredecl.UpdateArgs) {
+// hurryWaiting has the update that the running version is still in made at once, in off
+// mode too: the user asked for one and there is nothing newer to go to.
+func (m *Part) hurryWaiting() {
 	v := m.c.Version()
-	if m.brings() == nil && (a == (coredecl.UpdateArgs{}) || len(m.behind()) == 0) {
+	if m.brings() == nil && len(m.behind()) == 0 {
 		return
 	}
 	if x := m.vers[v]; x != nil && x.State == items.Bad {
 		return // tried again only by a check that says so
 	}
-	m.giveOpts(v, a, m.askedRun())
+	m.giveOpts(v, coredecl.UpdateArgs{Now: true}, m.askedRun())
 	m.saveState()
 	m.advance()
 }
@@ -372,14 +374,6 @@ func (m *Part) optsFor(v string) coredecl.UpdateArgs {
 		return coredecl.UpdateArgs{}
 	}
 	return m.st.Opts
-}
-
-// trialTime is how long version v runs on trial.
-func (m *Part) trialTime(v string) time.Duration {
-	if m.optsFor(v).NoTrial {
-		return 0
-	}
-	return keyTrial.Get(m.c.Settings())
 }
 
 // restartInTurn restarts the services still on the previous plugin at once,

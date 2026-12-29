@@ -18,12 +18,19 @@ type Request struct {
 	// Words are put behind the address in the title, cut to the length of a
 	// title's first words; "" leaves the address alone.
 	Words string
-	// Line is the session's first prompt, one of nestbox's own lines.
-	Line string
+	// Line gives the session's first prompt, one of nestbox's own lines; began is when
+	// the opening is recorded.
+	Line func(began time.Time) string
 	// Named, where given, is told how the session will be named, in the transaction
 	// that records that it is being opened; its error calls the opening off.
-	Named func(tx *store.Tx, n Name) error
+	Named func(tx *store.Tx, n Name, began time.Time) error
 }
+
+// NotDue is the code of the error by which who asked for a session calls its opening off.
+const NotDue = "not_due"
+
+// Kind is the word that the records of the sessions have for one that nestbox opened.
+const Kind = "background"
 
 // Name is how a session is named before it is there.
 type Name struct {
@@ -146,6 +153,19 @@ func (t *Table) Of(pid int, start time.Time, run string) (Session, bool) {
 		return Session{}, false
 	}
 	return s, true
+}
+
+// BeingOpened are the addresses of the sessions that are being opened, in no order.
+func (t *Table) BeingOpened() (out []string) {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for address := range t.opening {
+		out = append(out, address)
+	}
+	return out
 }
 
 // Opening reports whether a session is being opened, in the folder at dir where that

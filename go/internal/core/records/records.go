@@ -25,7 +25,7 @@ type Readers struct {
 	Delivery   func(folder string) Delivery
 	Talk       func(tx *store.Tx, folder string) ([]Talk, error)
 	UsageLimit func(tx *store.Tx) UsageLimit
-	Line       func(folder, mode string) bool
+	Line       func(folder string, own int, mode string) bool
 	LineLater  func(folder string) bool
 	Mode       func(folder string) string
 	Capability func(version, name string) (claudecheck.Finding, bool)
@@ -97,6 +97,9 @@ type Delivery struct {
 	// Turns says that nestbox begins turns there by itself, with a line of its own
 	// that the sessions have to take.
 	Turns bool
+	// NewOnly says that each such turn is one of a new session, and none one of a
+	// session of the folder's service.
+	NewOnly bool
 	// Below says that nestbox shows the user something there below an answer.
 	Below bool
 }
@@ -113,9 +116,10 @@ func DeliveryOf(c Core, folder string) Delivery {
 // Talk is one of a folder's sessions as a conversation with the user.
 type Talk struct {
 	ID, LocalID string
-	// Open: it runs in the folder's service, not one opened by hand. Idle: it
-	// is in no turn, waits for no answer and has no background work.
-	Open, Idle bool
+	// Open: it runs, and was not opened by hand. Idle: it
+	// is in no turn, waits for no answer and has no background work. Waits: it waits
+	// for the user's answer, by what its hooks told.
+	Open, Idle, Waits bool
 	// Said is the user's last word there, zero when none is recorded; Prompted
 	// is its newest prompt, whoever sent it, and Started its start.
 	Said, Prompted, Started time.Time
@@ -249,10 +253,11 @@ func Talks(c Core, tx *store.Tx, folder string) ([]Talk, error) {
 
 // TakesLine reports whether a session of the folder in the permission mode, ""
 // when that is not known, takes a line from outside; it does when
-// no module says otherwise.
-func TakesLine(c Core, folder, mode string) bool {
+// no module says otherwise. own is the number of a session that nestbox opened, which
+// has a settings file of its own, and 0 for one of the folder's service.
+func TakesLine(c Core, folder string, own int, mode string) bool {
 	r := c.Records()
-	return r.Line == nil || r.Line(folder, mode)
+	return r.Line == nil || r.Line(folder, own, mode)
 }
 
 // TakesLineLater reports whether a session of the folder in any permission mode takes such a

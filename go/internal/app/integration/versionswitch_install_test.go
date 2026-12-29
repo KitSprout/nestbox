@@ -380,5 +380,17 @@ func TestAVersionThatWasGoneBackFromIsNotTakenByItselfAgain(t *testing.T) {
 	if now := o.journal(); now.ID != j.ID {
 		t.Errorf("another switch began: %+v", now)
 	}
+
+	// The user can go forward to it again.
+	c = o.version(oldVersion)
+	c.termTime = 2 * patience
+	out, code = c.onTerminal("update", "run")
+	says(t, "update run", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, "nestbox updates to "+newVersion+" now")
+	now := o.journal()
+	if now.ID == j.ID || now.Kind != switchlog.KindRolling || now.Caller != switchlog.CallerUpdate || now.To != newVersion {
+		t.Fatalf("the journal: %+v", now)
+	}
+	o.wantResult(now.ID, switchlog.OutcomeDone, "done", "")
+	o.onlineOn(newVersion)
 	o.sys.down()
 }

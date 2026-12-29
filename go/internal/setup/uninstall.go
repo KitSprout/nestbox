@@ -288,7 +288,7 @@ func (st *state) toRemove() removal.Host {
 	cfg := st.cfg
 	return removal.Host{Layout: cfg.Layout, Platform: cfg.Platform, Purge: st.removal.Purge, Listed: cfg.Listed, Rec: &st.rec,
 		RecordsGone: st.recordsGone, During: st.during, HandUnread: st.handUnread, Own: cfg.ownText, ClaudeEnv: cfg.claudeEnv(),
-		StopSessions: cfg.StopSessions, Contents: cfg.contents, AfterPurge: cfg.afterPurge, Out: st.out, Warn: st.warn, Tilde: st.tilde,
+		StopSessions: cfg.StopSessions, OpenSessions: cfg.OpenSessions, Contents: cfg.contents, AfterPurge: cfg.afterPurge, Out: st.out, Warn: st.warn, Tilde: st.tilde,
 		Rows: []string{stepSystemService, stepEntry, stepAnswers, stepShortcut, sysservice.SpecRow, rowAutostart, legacyBootAnswer, rowSetupComplete,
 			answers.WrittenConsent, answers.WrittenEntryTrust, entryplace.RowEntryDir},
 		Hand: st.hand(), HandPlugin: st.handPlugin, RemoveHand: st.removeHandPlugin, Answers: st.advance, Entry: st.theEntry, BootOn: st.bootServiceOn,

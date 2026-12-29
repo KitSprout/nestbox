@@ -199,6 +199,8 @@ type Config struct {
 	// by the records in db; newest is nestbox's newest Claude Code, "" for none, and
 	// env what it runs with. nil: there are none.
 	StopSessions func(ctx context.Context, db *store.DB, newest string, env []string) error
+	// OpenSessions is how many of them run. nil: none.
+	OpenSessions func(ctx context.Context, db *store.DB) (int, error)
 	// Procs is the process table install and uninstall read to see that this
 	// install's warden and services have ended, and who drives a switch of
 	// versions; nil: the system's.

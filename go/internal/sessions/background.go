@@ -3,7 +3,9 @@ package sessions
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
@@ -29,6 +31,12 @@ func (b book) Name(tx *store.Tx, folder, words string) (opened.Name, error) {
 		return opened.Name{}, err
 	}
 	n := opened.Name{Seq: seq, Address: b.m.c.Host() + "/" + folder + "/" + strconv.Itoa(seq), Title: folder + "/" + strconv.Itoa(seq)}
+	words = strings.Map(func(r rune) rune { // the title is an argument of a command, and is shown in terminals
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, words)
 	if w := firstWords(words, titleFirstWords); w != "" {
 		n.Title += " " + w
 	}
@@ -61,7 +69,8 @@ func (b book) Record(tx *store.Tx, s opened.Session, n opened.Name, claude strin
 // onSessionGone ends a session whose process is gone.
 func (m *Module) onSessionGone(data any) {
 	e, _ := data.(opened.Ended)
-	if e.ID == "" {
+	if e.ID == "" { // it did not open
+		m.judge()
 		return
 	}
 	cv := m.sessions[e.ID]

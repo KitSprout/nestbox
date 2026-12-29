@@ -372,6 +372,9 @@ func (m *Module) mark(call *core.Call, a MarkArgs) {
 			}
 			return nil, tables.SettleMessage(tx, r.ID) // it stays read, whatever becomes of a turn
 		}
+		if opening, err := opensFor(tx, r.ID); err != nil || opening && r.State == StateUnread {
+			return nil, err // it waits for a session that is being opened, and needs no second one
+		}
 		r.SetState(StateUnread, by, m.c.Now(), "")
 		if isItem(r.Target) {
 			r.ExpiresAt = lastDay(nil, m.c.Now()) // it is handed over anew

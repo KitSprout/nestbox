@@ -347,7 +347,7 @@ func TestTheFoldersAtWorkAreNamedBeforeTheFirstServiceStops(t *testing.T) {
 	e = busyEnv(i)
 	e.updateRun(coredecl.UpdateArgs{})
 	want := []string{"Updating Claude Code first: nestbox 1.1.0 needs 2.1.400 or newer."}
-	if p := e.progress(); !slices.Equal(p.Lines, want) || p.Begun || p.State != runGoing || e.w.wanted == nil || e.journal() != nil {
+	if p := e.progress(); !slices.Equal(p.Lines, want) || p.Begun || p.State != runGoing || e.w.wanted == nil || e.journal().Begun() {
 		t.Fatalf("Claude Code is looked for: %+v", p)
 	}
 	e.w.wanted.Begin() // it is there, and the first service is about to be switched
@@ -393,7 +393,7 @@ func TestTheUpdateWaitsForWhatItWouldCutShortAndSaysForWhat(t *testing.T) {
 	look := func(line string) {
 		t.Helper()
 		want = append(want, line)
-		if p := e.progress(); !slices.Equal(p.Lines, want) || p.Begun || e.journal() != nil {
+		if p := e.progress(); !slices.Equal(p.Lines, want) || p.Begun || e.journal().Begun() || e.journal().Stage != switchlog.StageCheck {
 			t.Fatalf("%+v, want %q", p, want)
 		}
 	}
@@ -477,10 +477,11 @@ func TestADiskThatGetsFullDuringTheDownloadIsToldAsThat(t *testing.T) {
 		})
 	}
 
-	// An update with the services running says it in the log.
-	e := newEnv(t, setup{update: "nestbox = \"off\"\n", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
+	// An update by itself says it in the log.
+	e := newEnv(t, setup{})
 	e.fullAt(1 << 39)
-	e.updateRun(coredecl.UpdateArgs{})
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.checkNow()
 	r := e.Logs.Find(items.Module, "nestbox.check", switchlog.CodeNoSpace, "")
 	if len(r) != 1 || !strings.Contains(fmt.Sprintf("%+v", r[0]), "local") || e.nestboxUpdate()["last_outcome"] != api.OutcomeCheckFailed {
 		t.Errorf("logged %+v", e.Logs.Find(items.Module, "", "", ""))
@@ -501,7 +502,7 @@ func TestAnUpdateIsCancelledUntilTheFirstServiceStops(t *testing.T) {
 	waits.w.jobs.Set("backup", false)
 	waits.Settle()
 	waits.Restart()
-	if p := waits.progress(); waits.journal() != nil || p.State == runGoing {
+	if p := waits.progress(); waits.journal().UnderWay() || waits.journal().Result.Code != switchlog.CodeCancelled || p.State == runGoing {
 		t.Errorf("went on: %+v", p)
 	}
 
@@ -514,7 +515,7 @@ func TestAnUpdateIsCancelledUntilTheFirstServiceStops(t *testing.T) {
 		return readTarget(ctx, clk, exe)
 	}
 	fetches.updateRun(coredecl.UpdateArgs{})
-	if p := fetches.progress(); p.Outcome != outcomeCancelled || p.Code != switchlog.CodeCancelled || fetches.journal() != nil ||
+	if p := fetches.progress(); p.Outcome != outcomeCancelled || p.Code != switchlog.CodeCancelled || fetches.journal().UnderWay() ||
 		fetches.standing() != nothingStands || len(fetches.upgrades(ipc.TypeSwitch)) != 0 {
 		t.Errorf("%+v, standing %q", p, fetches.standing())
 	}
@@ -553,7 +554,7 @@ func TestAnUpdateCancelledDuringItsCheckTakesNothing(t *testing.T) {
 		}
 		ask(e, coredecl.OpUpdateNw)
 		e.Settle()
-		if e.m.vers["1.1.0"] == nil || e.progress().State != runNone {
+		if e.m.vers["1.1.0"] == nil || e.progress().To != "1.1.0" {
 			t.Errorf("%s: the next update run takes nothing: %+v", name, e.progress())
 		}
 	}
@@ -598,9 +599,14 @@ func TestTheCommandLearnsWhichUpdateThereIsAndWhyACheckFailed(t *testing.T) {
 	if p := none.progress(); p.State != "" {
 		t.Errorf("nothing asked for: %+v", p)
 	}
-	publish(none.site, info("1.1.0", "1.0.0", "1.0.0"))
+	none.site.Publish("1.0.0", script("1.0.0"))
 	none.updateNow()
 	if p := none.progress(); p.State != runNone || p.To != "" || p.Outcome != "" {
+		t.Errorf("nothing new: %+v", p)
+	}
+	publish(none.site, info("1.1.0", "1.0.0", "1.0.0"))
+	none.updateNow()
+	if p := none.progress(); p.Outcome != outcomeStarted || p.To != "1.1.0" {
 		t.Errorf("a rolling update: %+v", p)
 	}
 
@@ -805,7 +811,7 @@ func TestABackupThatBeginsAtTheLastMomentIsWaitedFor(t *testing.T) {
 	e := convertEnv(t, setup{}, toOne())
 	e.m.sys = &lateBackup{Sysinfo: e.disk, begin: func() { e.w.jobs.Set("backup", true) }}
 	e.updateRun(coredecl.UpdateArgs{})
-	if p := e.progress(); !slices.Equal(p.Lines, []string{"Waiting for the backup to end."}) || p.Begun || e.journal() != nil {
+	if p := e.progress(); !slices.Equal(p.Lines, []string{"Waiting for the backup to end."}) || p.Begun || e.journal().Begun() {
 		t.Fatalf("%+v", p)
 	}
 	e.w.jobs.Set("backup", false)

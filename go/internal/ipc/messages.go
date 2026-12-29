@@ -158,6 +158,8 @@ type Message struct {
 	Canary   *SwitchCanary `json:"canary,omitempty"`
 	Switch   *SwitchState  `json:"switch,omitempty"`
 	SwitchID string        `json:"switch_id,omitempty"`
+	// Asked, on switch_proceed: who asked that an update by itself be made at once.
+	Asked *Asked `json:"asked,omitempty"`
 
 	// ack. Code is the reason a program decides by, one that is declared
 	// (Refusal, or a code of a refused switch); Error says it to a person.
@@ -390,6 +392,14 @@ type OutputRun struct {
 	Stdout int       `json:"stdout"`
 	Stderr int       `json:"stderr"`
 	Cut    bool      `json:"cut,omitempty"`
+}
+
+// Asked is who asked for a switch: a terminal, a session of a folder or a program.
+type Asked struct {
+	Type    string `json:"type"`
+	Folder  string `json:"folder,omitempty"`
+	Session string `json:"session,omitempty"`
+	Address string `json:"address,omitempty"`
 }
 
 // Record is something the keeper noted while the warden was away.

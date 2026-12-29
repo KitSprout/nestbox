@@ -63,6 +63,7 @@ type switching struct {
 	// time is not (startPassed).
 	passed bool
 	tries  int    // of what is tried again until it succeeds
+	ended  int    // how often in a row the new warden ended in the stage `services`
 	stop   func() // ends the job under way and waits for its end, nil when none
 }
 
@@ -381,6 +382,8 @@ func (k *keeper) switchWardenExited(err error) bool {
 	case switchlog.StageStart:
 		k.stopGrace()
 		k.startWardenEnded(err)
+	case switchlog.StageServices:
+		return k.servicesWardenEnded(err)
 	default:
 		return false
 	}

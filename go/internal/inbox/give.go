@@ -145,7 +145,10 @@ func (m *Module) give(tx *store.Tx, r hooktext.Request, t *talk, room int) (stri
 	case r.Event == eventAnswer:
 		none = asking.Elsewhere
 	case t.own == plan.KindDelivery:
-		if head, none = asking.Delivered, asking.NoDelivery; v.joined(r.Session, t) {
+		switch head, none = asking.Delivered, asking.NoDelivery; {
+		case slices.ContainsFunc(v.line(r.Session, t), func(row tables.Row) bool { return row.New }):
+			head = asking.Opened
+		case v.joined(r.Session, t):
 			head = asking.Joined
 		}
 	}
@@ -260,6 +263,12 @@ func heldBy(tx *store.Tx, id string) (string, error) {
 		}
 	}
 	return "", err
+}
+
+// opensFor says whether a session is being opened for the message.
+func opensFor(tx *store.Tx, id string) (bool, error) {
+	rows, err := tables.Rows(tx)
+	return slices.ContainsFunc(rows, func(r tables.Row) bool { return r.Message == id && r.New && r.Stage == string(plan.Sent) }), err
 }
 
 // delivered is the hook's report that its text reached Claude Code: the session has

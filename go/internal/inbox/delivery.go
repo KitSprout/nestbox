@@ -7,10 +7,12 @@ package inbox
 // so that nothing is decided twice and a restart of the warden comes to the same plan.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/opened"
 	"nestbox/internal/core/question"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/turns"
@@ -35,6 +38,7 @@ import (
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/sessions"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/ipc"
@@ -47,12 +51,6 @@ const (
 	eventTurnStart = decl.HookUserPromptSubmit
 	// eventAnswer is the hook event of an answered question.
 	eventAnswer = decl.HookPostToolUse
-)
-
-// What a session last did not do, as the table of what was told keeps it.
-const (
-	toldLine = "line" // it did not take the line
-	toldBox  = "box"  // it took the line and showed no question
 )
 
 // talk is what is kept in memory of a session's turn, by the hooks' signals.
@@ -75,6 +73,14 @@ type talk struct {
 	notices notice.Turn
 	began   time.Time
 	late    bool
+}
+
+// talked is what a plan goes by of that.
+func (m *Module) talked(session string) (out sessions.Talk) {
+	if t := m.talks[session]; t != nil {
+		out = sessions.Talk{Spoke: t.spoke, Looked: t.notices.Looked, LookedAtEvents: t.notices.LookedAtEvents}
+	}
+	return out
 }
 
 func (m *Module) talkOf(session string) *talk {
@@ -106,7 +112,7 @@ func (m *Module) onPrompt(s core.Signal) {
 	} else if id, own := question.Notice(prompt); own {
 		t.own, t.id = plan.KindNotice, id
 	}
-	if t.own != "" {
+	if t.own != "" && !m.isFirst(s.Session) {
 		m.sees(s.Session, s.Folder, able.Line, true)
 	}
 	if t.away = !hooktext.FromUserAfter(prompt, answered); !t.away {
@@ -116,6 +122,20 @@ func (m *Module) onPrompt(s core.Signal) {
 		}
 	}
 	m.follow(s.Session, s.Folder)
+}
+
+// isFirst says whether the turn that begins is the first one of a session that nestbox
+// opened. Its line came with the command that opened it, and shows nothing of whether a
+// session takes one.
+func (m *Module) isFirst(session string) (is bool) {
+	_ = m.c.Tx(func(tx *store.Tx) error {
+		all, err := records.Sessions(m.c, tx)
+		is = slices.ContainsFunc(all, func(s records.SessionRecord) bool {
+			return s.ID == session && s.Kind == opened.Kind && len(s.Turns) <= 1
+		})
+		return err
+	})
+	return is
 }
 
 // asks says whether a question that its session took stands there.
@@ -153,7 +173,17 @@ func (m *Module) onTurnEnd(s core.Signal) {
 
 // sees tells what a session showed of what its version of Claude Code can do.
 func (m *Module) sees(session, folder, capability string, there bool) {
-	core.SeeCapability(m.c, core.CapabilitySeen{Version: m.c.Facts().ClaudeVersion(ipc.Folder(folder)),
+	version := m.c.Facts().ClaudeVersion(ipc.Folder(folder))
+	_ = m.c.Tx(func(tx *store.Tx) error {
+		all, err := records.Sessions(m.c, tx)
+		for _, s := range all {
+			if s.ID == session {
+				version = sessions.Version(m.c, s)
+			}
+		}
+		return err
+	})
+	core.SeeCapability(m.c, core.CapabilitySeen{Version: version,
 		Capability: capability, Folder: folder, There: there})
 	if !there {
 		m.c.Log().Info("inbox.line", "a session did not do what a line of nestbox's asks for", "session", session, "capability", capability)
@@ -319,9 +349,19 @@ func (m *Module) readWith(tx *store.Tx, open map[string]claudetext.OpenSession, 
 		Waits:   plan.Waits{Ack: coredecl.DeliveryAckWait, Retry: retry, Lost: lost, PassOver: asking.PassOver, Resume: coredecl.ResumeWindow},
 		Folders: map[string]plan.Folder{}, WaitingAfter: keyUnreadWarn.Get(m.c.Settings()),
 		Handing: plan.Handing{Running: m.hand.Running(), Parallel: handover.Parallel}}
-	addresses := map[string]string{}
+	if n := keyNewSessions.Get(m.c.Settings()); n.Off {
+		v.in.NewSessions = math.MaxInt
+	} else {
+		v.in.NewSessions = n.V
+	}
+	v.in.Heard = m.from
+	for _, a := range core.Opened(m.c).BeingOpened() {
+		v.in.Opening = append(v.in.Opening, parties.WithoutHost(a))
+	}
+	addresses, own := map[string]string{}, map[string]bool{}
 	for _, s := range w.Sessions {
 		if s.Address != "" {
+			own[s.ID] = s.Kind == opened.Kind
 			addresses[s.ID] = parties.WithoutHost(s.Address)
 			v.ids[parties.WithoutHost(s.Address)] = s.ID
 		}
@@ -332,22 +372,25 @@ func (m *Module) readWith(tx *store.Tx, open map[string]claudetext.OpenSession, 
 		}
 		return id
 	}
+	if v.rows, err = tables.Rows(tx); err != nil {
+		return nil, err
+	}
+	if err = v.known(tx, v.ids); err != nil {
+		return nil, err
+	}
 	list, err := stored.Query(tx, "h.state = ? OR m.id IN (SELECT msg_id FROM inbox_progress)", StateUnread)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range list {
 		v.messages[r.ID] = r
-		v.in.Messages = append(v.in.Messages, messageOf(r, addressOf))
-	}
-	if v.rows, err = tables.Rows(tx); err != nil {
-		return nil, err
+		v.in.Messages = append(v.in.Messages, messageOf(r, addressOf, func(id string) bool { return own[id] }))
 	}
 	for _, r := range v.rows {
 		if r.Kind == plan.KindQuestion && r.Stage == stageAnswered {
 			continue // of an earlier version; what came of it stands with the message
 		}
-		row := plan.Row{Message: r.Message, Session: addressOf(r.Receiver), Kind: r.Kind, Stage: plan.Stage(r.Stage), At: r.At, Next: r.Next, OneLine: r.OneLine}
+		row := plan.Row{Message: r.Message, Session: addressOf(r.Receiver), Kind: r.Kind, Stage: plan.Stage(r.Stage), At: r.At, Next: r.Next, OneLine: r.OneLine, New: r.New}
 		if row.Kind == plan.KindQuestion && r.Stage == "" {
 			row.Stage = plan.Sent
 		}
@@ -363,14 +406,14 @@ func (m *Module) readWith(tx *store.Tx, open map[string]claudetext.OpenSession, 
 	suppose(&v.in)
 	for _, f := range w.Folders {
 		enabled, told := m.c.Facts().Enabled(f)
-		v.in.Folders[f] = plan.Folder{OtherAccount: m.c.Facts().OtherAccount(ipc.Folder(f)), Disabled: told && !enabled,
+		v.in.Folders[f] = plan.Folder{OtherAccount: m.c.Facts().OtherAccount(ipc.Folder(f)), Disabled: told && !enabled, NotBefore: m.opening.again[f],
 			SenderOnly: f == core.EntryFolder && keySenderOnly.Get(m.c.Settings())}
 	}
 	if v.notices, v.in.Notices, v.events, err = notice.Read(m.c, tx, w.Hosts, addressOf); err != nil {
 		return nil, err
 	}
 	v.in.Jobs = len(core.Jobs(m.c)) > 0
-	if err := m.readSessions(tx, v, w, open); err != nil {
+	if v.next, err = sessions.Read(m.c, tx, &v.in, w, open, m.talked); err != nil {
 		return nil, err
 	}
 	v.Planner = plan.New(v.in)
@@ -380,8 +423,9 @@ func (m *Module) readWith(tx *store.Tx, open map[string]claudetext.OpenSession, 
 // stageAnswered is a question that an earlier version kept after its answer.
 const stageAnswered = "answered"
 
-// messageOf is a message as the plan looks at it.
-func messageOf(r stored.Record, addressOf func(string) string) plan.Message {
+// messageOf is a message as the plan looks at it; opened says of a session's id whether
+// nestbox opened it.
+func messageOf(r stored.Record, addressOf func(string) string, opened func(string) bool) plan.Message {
 	p := plan.Message{ID: r.ID, Arrived: r.UnreadSince, Account: r.Organization, Read: r.State != StateUnread, Answered: r.Answered,
 		LineGiven: len(r.Notices) > 0}
 	p.Reply, p.Labels, p.Folder, p.Group = r.Kind == KindReply, r.Labels, r.Target.Folder, r.Group
@@ -395,8 +439,11 @@ func messageOf(r stored.Record, addressOf func(string) string) plan.Message {
 	case SourcePerson:
 		p.From = items.Sender{Extension: r.Via, Target: r.Source.Address}
 	}
-	if r.Target.Type == TargetSession {
-		p.Session = parties.WithoutHost(r.Target.Address)
+	switch {
+	case r.Target.Type == TargetSession:
+		p.Session, p.Opened = parties.WithoutHost(r.Target.Address), opened(r.Target.Session)
+	case r.State == StateUnread && opened(r.Session): // it was opened for this one, which waits for its text
+		p.Session, p.Opened = addressOf(r.Session), true
 	}
 	p.Extension, _ = receiver(r)
 	if r.ExpiresAt != nil {
@@ -406,110 +453,6 @@ func messageOf(r stored.Record, addressOf func(string) string) plan.Message {
 		p.Unclaimed = plan.Unclaimed{Reason: plan.Reason(u.Reason), Session: addressOf(u.Session), Since: u.Since}
 	}
 	return p
-}
-
-// readSessions adds the sessions. What only a line to one needs is read for those that
-// a message, an item or something begun can be about.
-func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[string]claudetext.OpenSession) error {
-	if open != nil {
-		v.in.Records = plan.RecordsRead
-	}
-	wanted, folders := map[string]bool{v.in.Notices.Inbox.ShowIn: true, v.in.Notices.Events.ShowIn: true}, map[string]bool{}
-	for _, x := range v.in.Messages {
-		wanted[x.Session] = true
-	}
-	for _, r := range v.in.Rows {
-		wanted[r.Session] = true
-	}
-	for _, l := range append(slices.Collect(mapValues(v.in.Lists)), v.in.Default) {
-		for _, it := range l.Items {
-			wanted[it.Session.Address] = true
-		}
-	}
-	delete(wanted, "")
-	noLine, err := tables.Told(tx, toldLine)
-	if err != nil {
-		return err
-	}
-	noBox, err := tables.Told(tx, toldBox)
-	if err != nil {
-		return err
-	}
-	for _, s := range w.Sessions {
-		folders[s.Folder] = folders[s.Folder] || wanted[parties.WithoutHost(s.Address)]
-	}
-	talks := map[string]records.Talk{}
-	for f, is := range folders {
-		if !is {
-			continue
-		}
-		list, err := records.Talks(m.c, tx, f)
-		if err != nil && !errors.Is(err, records.ErrNoReader) {
-			return err
-		}
-		for _, t := range list {
-			talks[t.ID] = t
-		}
-	}
-	takes := map[[2]string]bool{} // read from files, once for a plan
-	var met map[string]plan.Limit
-	first := map[string]records.Named{}
-	named := func(folder string) records.Named {
-		n, known := first[folder]
-		if !known {
-			n = records.NamedFirst(m.c, folder)
-			first[folder] = n
-		}
-		return n
-	}
-	v.in.Limit, met = able.Limits(records.UsageLimitOf(m.c, tx), w.Sessions, m.c.Facts().OfAccountInUse)
-	v.in.Versions = map[string]plan.Version{}
-	for _, s := range w.Sessions {
-		address := parties.WithoutHost(s.Address)
-		if address == "" {
-			continue // opened by hand
-		}
-		p := plan.Session{Address: address, Folder: s.Folder, Account: s.Organization, Open: s.Active, Archived: s.Gone, Stopped: s.Ended, Limit: met[s.ID], AtStop: s.OpenAtStop}
-		p.AwaitedUntil, p.Awaited = named(s.Folder)[s.ID]
-		if n := len(s.Turns); n > 0 {
-			p.Turn, p.Before = s.Turns[n-1], s.Turns[:n-1]
-		}
-		if !s.Active && !s.Gone && !s.Ended.IsZero() {
-			until := s.Ended.Add(coredecl.ResumeWindow)
-			p.Ended = !until.After(v.in.Now)
-			if wanted[address] && !p.Ended && (v.next.IsZero() || until.Before(v.next)) {
-				v.next = until
-			}
-		}
-		if t := m.talks[s.ID]; t != nil {
-			p.Spoke, p.Looked, p.LookedAtEvents = t.spoke, t.notices.Looked, t.notices.LookedAtEvents
-		}
-		if wanted[address] {
-			t := talks[s.ID]
-			p.Version, p.Signalled = m.c.Facts().ClaudeVersion(ipc.Folder(s.Folder)), t.Signalled
-			v.in.Versions[p.Version] = plan.Version{Line: able.Of(m.c, p.Version, able.Line), Question: able.Of(m.c, p.Version, able.Question)}
-			p.NoRecord = able.Of(m.c, p.Version, able.Record).No
-			p.LineLost, p.BoxLost = noLine[s.ID], noBox[s.ID]
-			if run, ok := m.c.Servers().State(s.Folder); ok {
-				p.ServiceStarted = run.Start
-			}
-			mode := t.Mode
-			if mode == "" {
-				mode = records.StartMode(m.c, s.Folder)
-			}
-			k := [2]string{s.Folder, mode}
-			if _, known := takes[k]; !known {
-				takes[k] = records.TakesLine(m.c, s.Folder, mode)
-			}
-			p.Takes, p.DontAsk = takes[k], mode == modeDontAsk
-			if s.Active {
-				o := open[s.LocalID]
-				p.Socket, p.Status = o.Socket, plan.Status(o.Status)
-			}
-		}
-		v.in.Sessions = append(v.in.Sessions, p)
-	}
-	return nil
 }
 
 // first is the session that is to be open first after the folder's service starts.
@@ -527,19 +470,6 @@ func (m *Module) first(folder string) (session string) {
 	return session
 }
 
-// modeDontAsk is the permission mode in which Claude Code denies a question.
-const modeDontAsk = "dontAsk"
-
-func mapValues[K comparable, V any](in map[K]V) func(func(V) bool) {
-	return func(yield func(V) bool) {
-		for _, v := range in {
-			if !yield(v) {
-				return
-			}
-		}
-	}
-}
-
 // look plans anew and does what is due. It is called whenever something changed that a
 // plan rests on.
 func (m *Module) look() {
@@ -550,9 +480,20 @@ func (m *Module) look() {
 		m.stale = true
 		return
 	}
-	p := m.plan(nil)
-	if now := m.c.Now(); p.NeedRecords && !m.reading && !m.from.After(now) && !m.again.After(now) {
+	m.act(m.plan(nil))
+}
+
+// act does what a plan that knew nothing of Claude Code's own records wants done.
+func (m *Module) act(p plan.Plan) {
+	now := m.c.Now()
+	if m.from.After(now) {
+		return
+	}
+	if p.NeedRecords && !m.reading && !m.again.After(now) {
 		m.readRecords()
+	}
+	if len(p.Openings) > 0 && !m.opening.asked {
+		m.openNew()
 	}
 }
 
@@ -634,7 +575,7 @@ func (m *Module) writeLine(l plan.Line) {
 		}
 		for _, s := range v.Sessions {
 			if s.Address != "" && parties.WithoutHost(s.Address) == l.Session {
-				session, version = s.ID, m.c.Facts().ClaudeVersion(ipc.Folder(s.Folder))
+				session, version = s.ID, sessions.Version(m.c, s)
 			}
 		}
 		if l.Kind == plan.KindQuestion { // one that was lost is asked anew
@@ -741,20 +682,24 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 					return true
 				})
 			}
+		case plan.NotOpened:
+			if err = drop(plan.KindDelivery); err == nil {
+				err = m.notOpened(tx, c.Messages, c.At)
+			}
 		case plan.WasPutOff:
 			if err = tables.DropRows(tx, plan.KindQuestion, session); err == nil {
 				err = m.putOff(tx, session, c.At, c.Messages)
 			}
 		case plan.NotTaken:
 			if err = drop(c.Kind); err == nil {
-				err = tables.SetTold(tx, toldLine, session, c.At)
+				err = tables.SetTold(tx, sessions.ToldLine, session, c.At)
 			}
 			if folder, _, _ := strings.Cut(c.Session, "/"); c.Ran {
 				tx.AfterCommit(func() { m.sees(session, folder, able.Line, false) })
 			}
 		case plan.NoBox:
 			if err = drop(plan.KindQuestion); err == nil {
-				err = tables.SetTold(tx, toldBox, session, c.At)
+				err = tables.SetTold(tx, sessions.ToldBox, session, c.At)
 			}
 			if folder, _, _ := strings.Cut(c.Session, "/"); c.Ran {
 				tx.AfterCommit(func() { m.sees(session, folder, able.Question, false) })
@@ -803,7 +748,7 @@ func (m *Module) decisions(tx *store.Tx) (map[string]plan.Decision, *view, error
 // shown adds to a message what a plan says of it, for an answer: the session it is for,
 // where an item names one, and why nobody has it.
 func (v *view) shown(r stored.Record, d plan.Decision) stored.Record {
-	if r.State == StateUnread && d.Next != nil && d.Session != "" {
+	if r.State == StateUnread && d.Next != nil && d.Session != "" && (d.Next.Action != plan.NewSession || v.ids[d.Session] != "") {
 		r.Target.Session = v.id(d.Session)
 	}
 	if r.State != StateUnread || d.Next == nil && d.Unclaimed == "" {
@@ -838,6 +783,8 @@ func (v *view) why(d plan.Decision, ok bool) string {
 	switch {
 	case !ok || d.Next == nil && d.Unclaimed != plan.NeedsSession:
 		return ""
+	case d.Next != nil && len(d.Next.Behind) > 0:
+		return fmt.Sprintf(able.Behind, strings.Join(d.Next.Behind, ", "))
 	case d.Next != nil && d.Next.Why != plan.WhyHeld:
 		return able.Whys[d.Next.Why]
 	}
@@ -964,6 +911,7 @@ func (m *Module) settingRefused(key, folder, was, now string) error {
 	if !is {
 		return notice.Refused(key, now, k)
 	}
+	k.New = able.Opens(m.c)
 	return lists.Refuse(list, was, now, k)
 }
 
@@ -1012,6 +960,9 @@ func (m *Module) listSays(list string, isNew func(item any) bool) string {
 		}
 		modes := map[string]string{}
 		for _, it := range c.Now.Items {
+			if f := cmp.Or(it.Session.Folder, c.Now.Folder); it.Session.New && f != "" {
+				modes[f+"/new"] = records.StartMode(m.c, f)
+			}
 			if f := it.Session.Folder; it.Session.Address != "" {
 				modes[it.Session.Address] = records.StartMode(m.c, f)
 				list, err := records.Talks(m.c, tx, f)
