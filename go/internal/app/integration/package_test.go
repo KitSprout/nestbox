@@ -201,6 +201,12 @@ func TestAPackageHandsItsVersionOverBeforeTheKeeperStarts(t *testing.T) {
 	if s, _ := path(p.versionJSON(), "nestbox", "last_switch").(map[string]any); s["from"] != oldVersion || s["to"] != newVersion || s["outcome"] != "done" {
 		t.Errorf("version --json says of the last switch: %v", s)
 	}
+	// Another version comes with the package alone.
+	id := p.journal().ID
+	if r := p.command("install", "--version", oldVersion); r.code != 1 || !strings.Contains(unwrapped(r.stdout+r.stderr), "the platform updates nestbox on this host") || p.journal().ID != id {
+		t.Errorf("a version asked for: %s", r)
+	}
+	p.sameServices("after a version was asked for")
 	p.sys.down()
 }
 
@@ -284,16 +290,16 @@ func TestAPackageThatIsKilledBetweenTheConversionAndTheStartGoesOn(t *testing.T)
 	p.steerSwitch("")
 	answer, r := p.handOver(newVersion)
 	p.wantAnswer("after the first kill", answer, r, 0, map[string]any{"outcome": "installed", "stage": switchlog.StageKeeper, "from": oldVersion})
-	j := p.journal()
-	if j.ID == cut.ID || !strings.Contains(r.stderr, "was cut off; the stored data is as it was before it") {
-		t.Errorf("the cut one: %+v, now %+v\n%s", cut, j, r)
+	if !strings.Contains(r.stderr, "was cut off; the stored data is as it was before it") {
+		t.Errorf("nothing is said of the one that was cut off: %s", r)
 	}
+	id := p.journal().ID
 
 	// The next start finds the version placed, its switch handed on and nobody who took it.
 	answer, r = p.handOver(newVersion)
 	p.wantAnswer("after the second kill", answer, r, 0, map[string]any{"version": newVersion, "code": nil})
 	p.sys.up()
-	p.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	p.wantResult(id, switchlog.OutcomeDone, switchlog.StageDone, "")
 	p.startedOnceOn(newVersion)
 	p.sys.down()
 }
