@@ -195,6 +195,9 @@ type Options struct {
 	// Home is the home folder a path in a text is written under as ~;
 	// "": paths are written in full.
 	Home string
+	// Hosts gives the names that the host has and had, which an address in a text is
+	// written without; nil: Host alone.
+	Hosts func(tx *store.Tx) []string
 }
 
 // Store records the events of one host in its database.
@@ -208,6 +211,7 @@ type Store struct {
 	host    string
 	outputs []Output
 	home    string
+	hosts   func(tx *store.Tx) []string
 }
 
 // New returns the store over db, which holds the migrated events table.
@@ -219,7 +223,10 @@ func New(db *store.DB, o Options) (*Store, error) {
 		o.Tx = db.Tx
 	}
 	s := &Store{tx: o.Tx, clk: o.Clock, log: o.Log.WithComp("events"), codes: map[string]decl.Code{},
-		host: o.Host, home: o.Home}
+		host: o.Host, home: o.Home, hosts: o.Hosts}
+	if s.hosts == nil {
+		s.hosts = func(*store.Tx) []string { return []string{o.Host} }
+	}
 	for _, c := range o.Codes {
 		if _, dup := s.codes[c.Name()]; dup {
 			return nil, fmt.Errorf("event code %q is declared twice", c.Name())
@@ -300,7 +307,7 @@ func (s *Store) EmitTx(ctx context.Context, tx *store.Tx, c *Code, o Occurrence)
 			}
 			parts["folder"] = o.Folder
 		}
-		what, todo, err := c.Compose(o.Form, parts, s.home)
+		what, todo, err := c.Compose(o.Form, parts, s.home, s.hosts(tx)...)
 		if err != nil {
 			return 0, err
 		}

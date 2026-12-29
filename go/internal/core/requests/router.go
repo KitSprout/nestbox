@@ -34,6 +34,8 @@ type Warden interface {
 	// Unattended reports whether a program without a terminal may do what the setting
 	// for it allows.
 	Unattended() bool
+	// Hosts are the names that the host has and had, and whether they could be read.
+	Hosts() (names []string, read bool)
 	// PluginBehind notes whether the folder's service has a plugin that is not served.
 	PluginBehind(folder string, behind bool)
 	// FolderAt is the listed folder of the directory, "" for none.
@@ -69,6 +71,20 @@ type Router struct {
 	tools    map[string]decl.Tool
 	routes   map[string]Handler
 	refusals map[string]time.Time // op|reason -> last logged
+	was      []string             // the host's earlier names, once they were read
+	wasRead  bool
+}
+
+// hostWas are the earlier names of the host. They stay the same while the warden runs,
+// so they are read once.
+func (r *Router) hostWas() []string {
+	if !r.wasRead {
+		var names []string
+		if names, r.wasRead = r.w.Hosts(); len(names) > 1 {
+			r.was = names[1:]
+		}
+	}
+	return r.was
 }
 
 // New is a router that knows every declared operation and serves none yet.
@@ -209,7 +225,7 @@ func (r *Router) callerError(op decl.Op) *api.Error {
 
 // toolTexts lays out the answers of the session tools.
 func (r *Router) toolTexts() tooltext.Texts {
-	return tooltext.Texts{Host: r.o.Host, Home: r.o.Home, Decls: r.o.Decls, Now: r.w.Now}
+	return tooltext.Texts{Host: r.o.Host, HostWas: r.hostWas(), Home: r.o.Home, Decls: r.o.Decls, Now: r.w.Now}
 }
 
 // refuse answers a refusal: one log line naming the failed check (for plugin

@@ -229,7 +229,7 @@ func TestTheHistoryFiltersBySessionFolderTimeAndLimit(t *testing.T) {
 	// A tool call is cut at the default and takes a limit from 1 to 500.
 	text, err := w.historyTool(history.Args{Limit: 1, Folder: "web"})
 	if err != nil || !strings.HasPrefix(text, "READ AT") ||
-		!strings.Contains(text, "box/web/2") || !strings.HasSuffix(text, "... 3 more (limit takes up to 500)\n") {
+		!strings.Contains(text, " web/2 ") || !strings.HasSuffix(text, "... 3 more (limit takes up to 500)\n") {
 		t.Errorf("tool (%v):\n%s", err, text)
 	}
 	if _, err := w.historyTool(history.Args{Limit: 501}); err == nil {

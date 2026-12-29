@@ -300,7 +300,7 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 	}
 	if !t.OtherHost && !nestbox && !ext && !isItem(t.Target) && !skipScope && !parties.InScope(m.c, d.Source.Folder, r.Target.Folder) {
 		return nil, &Refusal{Reason: ReasonScope, Message: fmt.Sprintf("%s; %s is outside it, so nothing was sent.",
-			parties.ScopeText(d.Source.Folder, "send"), form.ToText(r.Message))}, nil
+			parties.ScopeText(d.Source.Folder, "send"), core.Address(m.c, form.ToText(r.Message)))}, nil
 	}
 	key := rateKey(d.Source, d.Via)
 	if !nestbox {
@@ -451,9 +451,14 @@ func (m *Module) refuse(d Draft, r *Refusal, now time.Time) {
 	sender := form.FromText(Message{Source: d.Source})
 	target := strings.TrimSpace(d.To)
 	_, scheme := manifest.TargetOf(target)
-	if _, ext := extension.Named(target); target != "" && !ext && !scheme && !strings.Contains(target, "/") && target != m.c.Host() {
-		// A folder's short name is written as its address on this host.
-		target = m.c.Host() + "/" + target
+	if _, ext := extension.Named(target); target != "" && !ext && !scheme {
+		_ = m.c.Tx(func(tx *store.Tx) error {
+			w, err := parties.Look(m.c, tx)
+			if err == nil {
+				target = w.Whole(target)
+			}
+			return err
+		})
 	}
 	r.Kept = m.c.Keep(core.Refused{Kind: "message", Sender: sender, Target: target, Time: now, Reason: r.Reason,
 		Content: []byte(d.Body)})

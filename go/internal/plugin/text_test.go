@@ -23,7 +23,7 @@ func TestTheSessionStartTextHasNoEventAndStatusShowsIt(t *testing.T) {
 			t.Errorf("%s: an event is in the text:\n%s", folder, got.Context)
 		}
 	}
-	if got := w.text("web", "c1", plugin.OpSessionStartText); got.Context != "This session's address in nestbox is box/web/1." {
+	if got := w.text("web", "c1", plugin.OpSessionStartText); got.Context != "This session's address in nestbox is web/1." {
 		t.Errorf("the text is not the address alone:\n%s", got.Context)
 	}
 	if n := len(w.open("test_needs_you")); n != 1 {
@@ -65,7 +65,7 @@ func TestTheTextHasTheSessionsAddressAndTitleFromWhatSessionsPublished(t *testin
 	w := newWorld(t, nil, "web")
 	w.s.c.Publish(facts.SetSession("c1", &facts.Session{ID: "c1", Folder: "web", Address: "box/web/3", HookTitle: "web/3 topic"}))
 	got := w.text("web", "c1", plugin.OpSessionStartText)
-	if got.Context != "This session's address in nestbox is box/web/3." || got.Title != "web/3 topic" {
+	if got.Context != "This session's address in nestbox is web/3." || got.Title != "web/3 topic" {
 		t.Fatalf("%+v", got)
 	}
 	if turn := w.text("web", "c1", plugin.OpTurnText); turn.Context != "" || turn.Title != "web/3 topic" {

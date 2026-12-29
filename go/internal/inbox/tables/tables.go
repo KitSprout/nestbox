@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -358,7 +359,10 @@ func Noticed(tx *store.Tx) ([]plan.Told, error) {
 func ForgetNoticed(tx *store.Tx, open []string) error {
 	_, err := tx.Exec(`DELETE FROM inbox_told WHERE way != '' AND what NOT IN (SELECT id FROM inbox_messages)
 		AND what NOT IN (SELECT value FROM json_each(?))`, cmp.Or(JSONText(open), "[]"))
-	return err
+	if err != nil {
+		return err
+	}
+	return sweepTried(tx, cmp.Or(JSONText(open), "[]"))
 }
 
 // ItemKey names an item of a delivery list: the folder whose list it is, "" for the
@@ -390,6 +394,11 @@ func KeepItems(tx *store.Tx, now time.Time, keys []ItemKey) error {
 	had, err := Items(tx)
 	if err != nil {
 		return err
+	}
+	if slices.ContainsFunc(keys, func(k ItemKey) bool { _, ok := had[k]; return !ok }) { // by the user
+		if err := ForgetAllTried(tx); err != nil {
+			return err
+		}
 	}
 	for _, k := range keys {
 		if _, ok := had[k]; !ok {

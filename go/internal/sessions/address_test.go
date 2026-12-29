@@ -2,10 +2,13 @@ package sessions_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
+	"nestbox/internal/clitest"
 	"nestbox/internal/core"
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
@@ -19,18 +22,25 @@ import (
 func renamed(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t, "2.1.356", nil)
-	w.c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
-		return records.FolderRecords{HostNames: []string{"attic", "box"}}, nil
-	}))
 	w.Signal("web", "cse_a", "SessionStart", nil)
+	w.Signal("web", "cse_b", "SessionStart", nil)
+	w.Advance(10 * time.Minute) // the sessions history has a row of each
 	if err := w.c.Tx(func(tx *store.Tx) error {
-		_, err := tx.Exec(`UPDATE sessions SET address = 'attic/web/1' WHERE id = 'cse_a'`)
-		return err
+		for _, table := range []string{"sessions", "sessions_history"} {
+			if _, err := tx.Exec(`UPDATE ` + table + ` SET address = 'attic/web/1' WHERE address = 'box/web/1'`); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	w.Signal("web", "cse_b", "SessionStart", nil)
-	w.Advance(10 * time.Minute) // the sessions history has a row of each
+	w.Restart() // the sessions are read from the records again
+	w.c = w.v.c
+	w.c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
+		return records.FolderRecords{HostNames: []string{"attic", "box"}}, nil
+	}))
+	w.serviceUp()
 	return w
 }
 
@@ -88,4 +98,47 @@ func TestTheHistoryOfOneSessionIsFoundByItsAddressWithAnyNameOfTheHostOrNone(t *
 			}
 		}
 	}
+}
+
+// Of cse_a, which began while the host was attic, every text shows web/1; the answer in
+// JSON has the address as it is recorded, and the answer the names a text is made without.
+func TestAnEarlierNameOfTheHostIsInNoTextAndStaysInTheAnswer(t *testing.T) {
+	t.Parallel()
+	w := renamed(t)
+	list, err := w.toolOf(sessions.ToolList, sessions.ListArgs{})
+	if err != nil || !strings.Contains(list, "\nweb/1  -  idle") || !strings.Contains(list, "\nweb/2  -") {
+		t.Errorf("the tool's list (%v):\n%s", err, list)
+	}
+	at := func(args ...string) string {
+		return clitest.AtTerminal(t, core.Decls(w.v, sessions.New()), terminal{w.Harness}, "", args...)
+	}
+	for _, args := range [][]string{{"sessions"}, {"sessions", "-q"}, {"sessions", "history"}, {"sessions", "web/1"}} {
+		if text := at(args...); !strings.Contains(text, "web/1") || strings.Contains(text, "attic") || strings.Contains(text, "box/") {
+			t.Errorf("%q prints\n%s", args, text)
+		}
+	}
+	if text := at("sessions", "--json"); !strings.Contains(text, `"attic/web/1"`) || !strings.Contains(text, `"box/web/2"`) {
+		t.Errorf("the JSON is not whole:\n%s", text)
+	}
+	if r := w.Call(coretest.Terminal(), true, sessions.OpList, sessions.ListArgs{}); r.Host != "box" || !slices.Equal(r.HostWas, []string{"attic"}) {
+		t.Errorf("the answer is of %s, which was %q", r.Host, r.HostWas)
+	}
+}
+
+// A warden of before says nothing of earlier names: the present one alone is taken off.
+func TestAnAnswerOfAWardenThatTellsNoEarlierNamesIsShownWithoutThePresentOne(t *testing.T) {
+	t.Parallel()
+	w := renamed(t)
+	text := clitest.AtTerminal(t, core.Decls(w.v, sessions.New()), untold{terminal{w.Harness}}, "", "sessions")
+	if !strings.Contains(text, "\nattic/web/1") || !strings.Contains(text, "\nweb/2 ") {
+		t.Errorf("it prints\n%s", text)
+	}
+}
+
+type untold struct{ terminal }
+
+func (u untold) Call(req api.Request) (api.Response, error) {
+	r, err := u.terminal.Call(req)
+	r.HostWas = nil
+	return r, err
 }

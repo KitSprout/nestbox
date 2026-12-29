@@ -999,7 +999,7 @@ func TestASessionThatIsBeingOpenedIsNotForgottenWithoutAWarden(t *testing.T) {
 	all := background.All{DB: db, Output: lay.SessionOutput, Settings: lay.SessionSettings, Files: lay.SessionsOpening(), Exe: func(string) string { return "" }, Newest: lay.ClaudeExe(claudeV),
 		Env: r.login, ConfigDir: config, Proc: proc.System(), UID: os.Getuid(), Clock: clock.Real()}
 	began(time.Minute)
-	if err := background.StopAll(context.Background(), all); err == nil || !strings.Contains(err.Error(), "box/alpha/1") || !alive(s.PID) {
+	if err := background.StopAll(context.Background(), all); err == nil || !strings.HasPrefix(err.Error(), "alpha/1: ") || !alive(s.PID) {
 		t.Errorf("without a record: %v", err)
 	}
 	began(0)

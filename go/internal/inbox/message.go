@@ -75,7 +75,7 @@ func (m *Module) present(msg Message, title, folder string, answered *Message, m
 	if msg.Source.Type == SourcePerson {
 		title = personTitle(msg)
 	}
-	h := messaging.Header{ID: msg.ID, From: form.FromText(msg), Title: title, Handling: how, Task: task,
+	h := messaging.Header{ID: msg.ID, From: core.Address(m.c, form.FromText(msg)), Title: title, Handling: how, Task: task,
 		Extension: msg.Source.Type == SourceExtension || msg.Source.Type == SourcePerson, Reply: msg.Kind == KindReply, ReplyTo: msg.ReplyTo}
 	if msg.Source.Type == SourceExtension {
 		h.From = "extension " + msg.Source.ID

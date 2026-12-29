@@ -85,8 +85,9 @@ type ServiceNote struct {
 	// Lines are the last lines of the last run that ended by itself, where they are
 	// asked for.
 	Lines []string
-	// Mute says that it has a channel and did not answer on it in time.
-	Mute bool
+	// Mute says that it has a channel and did not answer on it in time, Loud that it writes
+	// there without a pause, so that nestbox holds it back.
+	Mute, Loud bool
 }
 
 // ListedService is an extension's background service in nestbox extensions

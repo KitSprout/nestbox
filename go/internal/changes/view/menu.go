@@ -218,7 +218,7 @@ func (rd *Reader) openSessions() (out, titles []string) {
 		slices.SortFunc(all, func(a, b records.SessionRecord) int { return strings.Compare(a.Address, b.Address) })
 		for _, s := range all {
 			if s.Active && s.Address != "" && rd.c.Facts().OfAccountInUse(s.Organization) {
-				address := strings.TrimPrefix(s.Address, rd.c.Host()+"/")
+				address := core.Address(rd.c, s.Address)
 				out, titles = append(out, address), append(titles, strings.TrimSpace(address+"  "+s.Title))
 			}
 		}

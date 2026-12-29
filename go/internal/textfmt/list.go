@@ -231,6 +231,9 @@ func (r ListText) cell(raw json.RawMessage, col decl.Column) string {
 				return leftUntil(t.Sub(r.Now), col.Past)
 			}
 		}
+		if col.Address {
+			return r.Out.Address(s)
+		}
 		if col.Path {
 			return HomePath(s, r.Home)
 		}

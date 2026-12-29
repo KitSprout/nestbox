@@ -75,9 +75,15 @@ func unwell(x *Installed) string {
 	return h.Message
 }
 
-// mute says that its background service does not answer; "" when it does, or has not to.
+// mute says that its background service writes on its channel without a pause, or does not
+// answer there; "" when neither holds, or it has none.
 func mute(x *Installed) string {
-	if !channel(x) || !x.Stand.Service.Mute {
+	switch {
+	case !channel(x):
+		return ""
+	case x.Stand.Service.Loud:
+		return "its background service writes on its channel without a pause and is held back"
+	case !x.Stand.Service.Mute:
 		return ""
 	}
 	return "its background service does not answer on its channel"

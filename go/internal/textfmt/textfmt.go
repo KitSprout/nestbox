@@ -61,6 +61,8 @@ type Out struct {
 	hints *Out
 	// toolOf names the tool of a command, for a session; nil at a terminal.
 	toolOf func(command string) string
+	// hosts are the names that this host has and had.
+	hosts []string
 	// wrote says this stream has printed a line; hinted that a hint line
 	// followed it.
 	wrote, hinted bool

@@ -121,6 +121,12 @@ func Read(o Options, tx *store.Tx, open map[string]claudetext.OpenSession, suppo
 	if err = v.known(tx); err != nil {
 		return nil, err
 	}
+	if v.In.Tried, err = tables.Tried(tx); err != nil {
+		return nil, err
+	}
+	for i, t := range v.In.Tried {
+		v.In.Tried[i].Session = addressOf(t.Session)
+	}
 	list, err := stored.Query(tx, "h.state = ? OR m.id IN (SELECT msg_id FROM inbox_progress)", form.StateUnread)
 	if err != nil {
 		return nil, err

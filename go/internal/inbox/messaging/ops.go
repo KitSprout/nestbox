@@ -492,10 +492,10 @@ func (s *Service) replyTo(call *core.Call, a ReplyArgs, from Sender) {
 		return
 	}
 	if name, ok := extension.Named(e.SenderID); ok && r.Next == nil {
-		call.Reply(fmt.Sprintf("Reply %s to %s, in reply to %s, is kept in the inbox; extension %s takes no such reply.", r.ID, e.From, a.ID, name))
+		call.Reply(fmt.Sprintf("Reply %s to %s, in reply to %s, is kept in the inbox; extension %s takes no such reply.", r.ID, core.Address(s.c, e.From), a.ID, name))
 		return
 	}
-	call.Reply(fmt.Sprintf("Reply %s sent to %s, in reply to %s; delivery: %s%s.", r.ID, e.From, a.ID, r.Delivery, deliveryNote(r.Next)))
+	call.Reply(fmt.Sprintf("Reply %s sent to %s, in reply to %s; delivery: %s%s.", r.ID, core.Address(s.c, e.From), a.ID, r.Delivery, deliveryNote(r.Next)))
 }
 
 func (s *Service) sentStatus(call *core.Call) {
@@ -554,7 +554,7 @@ func (s *Service) status(call *core.Call, a StatusArgs, from Sender) {
 		reply.Refused, reply.refused = s.refusals(from, since, limit)
 	}
 	if call.Tool != "" {
-		call.Reply(statusText(reply))
+		call.Reply(statusText(reply, func(a string) string { return core.Address(s.c, a) }))
 		return
 	}
 	reply.Schema, reply.Host = 1, s.c.Host()
@@ -591,7 +591,7 @@ func (s *Service) refusals(from Sender, since time.Time, limit int) (out []Refus
 const statusWords = 40
 
 // statusText is the sender's view as text.
-func statusText(r StatusReply) string {
+func statusText(r StatusReply, address func(string) string) string {
 	if len(r.entries) == 0 && len(r.Refused) == 0 {
 		return "No sent messages to show.\n"
 	}
@@ -601,13 +601,13 @@ func statusText(r StatusReply) string {
 		if len(words) > statusWords {
 			words = append(words[:statusWords], []rune("...")...)
 		}
-		fmt.Fprintf(&b, "%s to %s at %s %q: %s\n", e.ID, e.To, e.CreatedAt.Local().Format("2006-01-02 15:04"), string(words), stateText(e))
+		fmt.Fprintf(&b, "%s to %s at %s %q: %s\n", e.ID, address(e.To), e.CreatedAt.Local().Format("2006-01-02 15:04"), string(words), stateText(e, address))
 	}
 	if more := r.Total - len(r.entries); more > 0 {
 		fmt.Fprintf(&b, "... %d more (a higher limit shows them)\n", more)
 	}
 	for _, x := range r.Refused {
-		fmt.Fprintf(&b, "refused, to %s at %s: %s\n", orNone(x.To), x.At.Local().Format("2006-01-02 15:04"), x.Reason)
+		fmt.Fprintf(&b, "refused, to %s at %s: %s\n", orNone(address(x.To)), x.At.Local().Format("2006-01-02 15:04"), x.Reason)
 	}
 	if more := r.refused - len(r.Refused); more > 0 {
 		fmt.Fprintf(&b, "... %d more refused (a higher limit shows them)\n", more)
@@ -624,7 +624,7 @@ func orNone(s string) string {
 
 // stateText is what the sender sees of a message's state: never "read" for an
 // unread message, and for an answered one the reply linked to it.
-func stateText(e Entry) string {
+func stateText(e Entry, address func(string) string) string {
 	var s string
 	switch {
 	case e.NotSupported:
@@ -634,11 +634,11 @@ func stateText(e Entry) string {
 	}
 	switch {
 	case e.State == "read" && e.Session != "", e.State == "answered" && e.Session != "":
-		s = "read by " + e.sessionName(e.Session)
+		s = "read by " + address(e.sessionName(e.Session))
 	case e.State == "answered":
 		s = "read"
 	case e.State == "unclaimed" && e.Next == nil:
-		s = "unread, unclaimed: " + e.Unclaimed.Text(e.sessionName(e.Unclaimed.Session)) + "; it waits in the inbox until somebody takes it"
+		s = "unread, unclaimed: " + e.Unclaimed.Text(address(e.sessionName(e.Unclaimed.Session))) + "; it waits in the inbox until somebody takes it"
 	case e.State == "unclaimed":
 		s = "unread, unclaimed: " + e.Unclaimed.Text("") + "; " + e.Next.Says(time.Local)
 	case e.State == "unread":

@@ -127,6 +127,11 @@ func (m *Module) give(tx *store.Tx, r hooktext.Request, t *talk, room int) (stri
 		if len(lineOf(v, r.Session, t)) > 0 {
 			own = v.ForOwn(v.Address(r.Session))
 		}
+		if len(own) > 0 {
+			if err := tables.ForgetTold(tx, r.Session); err != nil {
+				return "", err
+			}
+		}
 		return v.Source().TellOwn(tx, own)
 	}
 	if r.Event == eventTurnStart && t.own == plan.KindQuestion {
@@ -162,7 +167,7 @@ func (m *Module) question(tx *store.Tx, v *view, r hooktext.Request, due []plan.
 			return "", err
 		}
 	}
-	return asking.Ask(r.Folder, len(due), text.Senders(from(about))), nil
+	return asking.Ask(r.Folder, len(due), text.Senders(from(m.c, about))), nil
 }
 
 // compose writes what is due into room characters below head.
@@ -180,7 +185,7 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 		lines = append(lines, head)
 	}
 	if len(short) > 0 {
-		lines = append(lines, text.Short(from(short)))
+		lines = append(lines, text.Short(from(m.c, short)))
 	}
 	_, titles := records.SessionNames(m.c, tx)
 	var messages []text.Message
@@ -193,7 +198,7 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 		}
 		messages = append(messages, text.Message{Body: x.Body, Present: func(max int) string {
 			return m.present(x.Message, titles[x.Source.ID], r.Folder, answers, max)
-		}, Alone: messaging.TooLong(x.ID, form.FromText(x.Message))})
+		}, Alone: messaging.TooLong(x.ID, core.Address(m.c, form.FromText(x.Message)))})
 	}
 	out, took, fits := text.Fit(room, lines, messages)
 	at := ms(m.c.Now())
@@ -223,10 +228,33 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 			}
 		}
 	}
+	if t := m.talks[r.Session]; t != nil && t.own == plan.KindDelivery && r.Event == eventTurnStart {
+		if err := m.goesOn(tx, v, r.Session, full[:took], full[took:]); err != nil {
+			return "", err
+		}
+	}
 	if took > 0 { // one line tells nothing of what they wrote
 		tx.AfterCommit(func() { m.c.Notify(core.NotifyOthersGiven, r.Session) })
 	}
 	return out, aside(full[:took], false)
+}
+
+// goesOn takes the try back of the messages for which there was no room beside others that
+// are given for the first time: the line that brings them next is another one.
+func (m *Module) goesOn(tx *store.Tx, v *view, session string, given, left []stored.Record) error {
+	first := slices.ContainsFunc(given, func(r stored.Record) bool {
+		return !slices.ContainsFunc(v.In.Tried, func(t plan.Tried) bool {
+			return t.Kind == plan.KindDelivery && t.What == r.ID && t.Session == v.Address(session) && t.Times > 1
+		})
+	})
+	if !first {
+		return nil
+	}
+	var ids []string
+	for _, r := range left {
+		ids = append(ids, r.ID)
+	}
+	return tables.Untry(tx, plan.KindDelivery, session, ids...)
 }
 
 // handed notes when the text id had messages set aside, for the last few texts.
@@ -239,10 +267,10 @@ func (m *Module) handed(session, id string, at time.Time) {
 }
 
 // from are the senders of messages, as a session is told them.
-func from(rs []stored.Record) []string {
+func from(c core.Core, rs []stored.Record) []string {
 	out := make([]string, len(rs))
 	for i, r := range rs {
-		out[i] = form.FromText(r.Message)
+		out[i] = core.Address(c, form.FromText(r.Message))
 	}
 	return out
 }
