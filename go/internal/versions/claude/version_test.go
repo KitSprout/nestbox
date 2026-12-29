@@ -155,7 +155,7 @@ func TestTheWayBackWaitsForNoJob(t *testing.T) {
 	for _, busy := range []bool{false, true} {
 		e := newEnv(t, setup{world: func(w *world) { w.bad[newV] = "down" }})
 		e.publish(newV)
-		e.updateNow()
+		e.byItself()
 		e.Settle()
 		if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
 			t.Fatalf("a runs %s", e.exeOf("a"))
