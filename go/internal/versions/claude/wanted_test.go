@@ -184,9 +184,8 @@ func TestAFolderHeldAfterTheFirstOnePassedEndsTheRequest(t *testing.T) {
 	}
 }
 
-// A version that failed goes back once each folder is idle, which can take days:
-// the request ends as soon as it has failed, that of a lower version that stood
-// in the way too. The return goes on by itself.
+// The request ends as soon as the version has failed, that of a lower one that stood in the
+// way too. The services go back by themselves, at once, since the user asked for it.
 //
 //gate:slow several whole wardens, each through a trial of a version, beside the other tests of the package
 func TestARequestDoesNotWaitForTheReturnOfAVersionThatFailed(t *testing.T) {
@@ -211,11 +210,6 @@ func TestARequestDoesNotWaitForTheReturnOfAVersionThatFailed(t *testing.T) {
 		if !slices.Equal(*told, []string{c.want}) {
 			t.Errorf("%s: told %q, want %q; %+v", name, *told, c.want, e.m.ro)
 		}
-		if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
-			t.Errorf("%s: a was interrupted for the return", name)
-		}
-		e.w.setBusy("a", false)
-		e.Settle()
 		if e.exeOf("a") != e.Layout.ClaudeExe(oldV) || !e.m.ro.Over() {
 			t.Errorf("%s: a runs %s, %+v", name, e.exeOf("a"), e.m.ro)
 		}

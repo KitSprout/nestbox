@@ -495,3 +495,31 @@ func TestAnUpdateAskedForStaysAtOnceWhenAWantEnds(t *testing.T) {
 		t.Errorf("%+v", e.m.ro)
 	}
 }
+
+// One of the folders switched together fails while a turn runs in another: in an update that
+// the user asked for every service goes back at once and the record has its end; a held one
+// that runs is left until its hold ends. A version that came by itself waits for the turn.
+func TestInAnUpdateAskedForEveryServiceGoesBackAtOnce(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ asked, held bool }{"asked for": {true, false}, "asked for, one is held": {true, true}, "by itself": {false, false}} {
+		e := newEnv(t, four())
+		e.publish(newV)
+		e.w.badIn["c"] = "down"
+		if c.asked {
+			e.updateNow()
+		} else {
+			e.byItself()
+		}
+		e.Signal("a", "c1", "SessionStart", nil)
+		e.Settle()
+		e.w.setBusy("b", true)
+		if c.held {
+			e.w.c.Services().Hold(ipc.Folder("b"), "test")
+		}
+		e.Advance(2 * api.OnlineWait)
+		back := c.asked && !c.held
+		if e.runsNew("a") || e.runsNew("c") || e.runsNew("b") == back || (e.ended() == switchlog.OutcomeReturned) != back {
+			t.Errorf("%s: with a turn in b: on the new version %q, the record %q", name, e.on(), e.ended())
+		}
+	}
+}
