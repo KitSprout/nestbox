@@ -148,8 +148,11 @@ func (p *packaged) wantAnswer(what string, answer map[string]any, r result, code
 			p.t.Errorf("%s: %s is %v, want %v", what, k, answer[k], v)
 		}
 	}
-	if r.code != code || p.t.Failed() {
-		p.t.Fatalf("%s: want exit %d, %s\n%s", what, code, r, p.logLines("switch.", "install."))
+	if r.code != code {
+		p.t.Errorf("%s: want exit %d", what, code)
+	}
+	if p.t.Failed() {
+		p.t.Fatalf("%s: %s\n%s", what, r, p.logLines("switch.", "install."))
 	}
 }
 
@@ -175,7 +178,7 @@ func (p *packaged) versionJSON() (doc map[string]any) {
 	return doc
 }
 
-// containerEnds ends all that runs in the container, as its stop does or a loss of power.
+// containerEnds ends all that runs in the container, as its stop does.
 func (p *packaged) containerEnds() {
 	p.t.Helper()
 	p.sys.down()

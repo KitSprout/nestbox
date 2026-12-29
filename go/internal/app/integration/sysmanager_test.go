@@ -163,10 +163,9 @@ func (s *sysManager) do(args []string) (code int, out string) {
 	case "-o": // s6-svstat -o up,wantedup
 		return 0, fmt.Sprintf("%t %t\n", s.runs(), s.loaded)
 	case "-u", "-d", "-r": // s6-svc, which only signals the supervisor
-		if args[0] != "-u" {
-			s.stop()
-		}
-		if args[0] != "-d" {
+		if up := args[0] == "-u" || args[0] == "-r" && s.loaded; args[0] == "-u" {
+			load()
+		} else if s.stop(); up {
 			load()
 		}
 	case "show":
