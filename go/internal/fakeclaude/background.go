@@ -38,11 +38,12 @@ import (
 // session (it stays); how a session ends that nobody stops (the stand-in's session
 // ends once its folder is gone or after orphanLimit); which hooks run when the
 // supervisor ends (none here; the real session ends about a minute later, this one at
-// once); the form of the id of the
-// backend ("cse_" and what follows); the words about a --settings file that is
+// once); what follows "session_" in the
+// id of the backend; the words about a --settings file that is
 // not there. The real supervisor holds all sessions; here each has one of its
-// own, which ends with it. Whether the message may follow --remote-control
-// directly is not settled: by the help it is the name there, and so it is here.
+// own, which ends with it.
+//
+// The word after --remote-control is the session's name and starts no turn (2.1.358).
 
 // heldBy are the command lines of a session of claude --bg, last, and of its
 // parents, first the one that has none (2.1.358, Linux; of the second the options are
@@ -239,7 +240,7 @@ func bgIDs() (job, local, bridge string) {
 	job = fmt.Sprintf("%08x", h.Sum32())
 	s := sha1.Sum([]byte(job))
 	local = fmt.Sprintf("%s-%x-%x-%x-%x", job, s[0:2], s[2:4], s[4:6], s[6:12])
-	return job, local, "cse_fake" + job
+	return job, local, "session_fake" + job
 }
 
 // background is claude --bg: it starts the session, held by processes of their

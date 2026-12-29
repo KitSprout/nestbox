@@ -74,7 +74,7 @@
 == archive_end_stale 2.1.358 2026-12-28 program
 [DEBUG] [print.ts] stale 'archived' end_session ignored on epoch>1 — from prior lifecycle
 
-== session_archived_elsewhere 2.1.352 2026-12-27 run
+== session_archived_elsewhere 2.1.358 2026-12-29 run
 this session was ended or archived from another device or app (code 4090)
 
 == epoch_mismatch/archived 2.1.328 2026-11-20 run
@@ -421,8 +421,8 @@ Your claude.ai usage limit has reset. Continue the task you were working on when
 == open_session_record 2.1.358 2026-12-28 program
 {"pid":{{pid}},"sessionId":"{{session}}","status":"{{status}}","messagingSocketPath":"{{socket}}"}
 
-== open_session_record/background 2.1.358 2026-12-28 program
-{"pid":{{pid}},"sessionId":"{{session}}","jobId":"{{job}}","status":"{{status}}","messagingSocketPath":"{{socket}}","bridgeSessionId":"{{bridge}}"}
+== open_session_record/background 2.1.358 2026-12-29 run
+{"pid":{{pid}},"kind":"bg","name":"{{name}}","sessionId":"{{session}}","jobId":"{{job}}","status":"{{status}}","messagingSocketPath":"{{socket}}","bridgeSessionId":"{{bridge}}"}
 
 == opened_job 2.1.358 2026-12-28 run
 {{job}}

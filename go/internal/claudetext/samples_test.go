@@ -297,8 +297,8 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 
 		"open_session_record": {with: []string{"pid", "12", "session", "local-a", "status", "idle", "socket", "/run/12.sock"},
 			want: OpenSession{ID: "local-a", Status: SessionIdle, Socket: "/run/12.sock"}},
-		"open_session_record/background": {with: []string{"pid", "12", "session", "local-a", "job", "local", "status", "busy",
-			"socket", "/run/12.sock", "bridge", "cse_a"}, want: OpenSession{ID: "local-a", Status: "busy", Socket: "/run/12.sock", Job: "local", Bridge: "cse_a"}},
+		"open_session_record/background": {with: []string{"pid", "12", "session", "local-a", "job", "local", "name", "web/1", "status", "busy",
+			"socket", "/run/12.sock", "bridge", "session_a"}, want: OpenSession{ID: "local-a", Status: "busy", Socket: "/run/12.sock", Job: "local", Bridge: "session_a"}},
 		"opened_job":                 {with: []string{"job", "0a1b2c3d"}, want: "0a1b2c3d"},
 		"session_archived_elsewhere": {want: true},
 		"prompt_line":                {want: true},
