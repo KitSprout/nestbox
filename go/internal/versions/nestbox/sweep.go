@@ -64,20 +64,17 @@ func (m *Part) makeUpSweep() {
 	})
 }
 
-// grounds are why versions stay. In use are the running warden's, the keeper's, the
-// known-good warden and bin/nestbox's target.
+// grounds are why versions stay. In use are the running warden's, the keeper's and the
+// known-good one, which bin/nestbox names.
 func (m *Part) grounds() kept.Grounds {
 	f := m.c.Facts()
 	k := f.Keeper()
-	g := kept.Grounds{InUse: m.c.Version(), Previous: m.st.PreviousBin, Running: []string{k.Version, k.KnownGoodWarden}, Placing: []string{m.st.Forced}}
+	g := kept.Grounds{InUse: m.c.Version(), Previous: m.st.PreviousBin, Running: []string{k.Version}, Placing: []string{m.st.Forced}}
 	if t, err := os.Readlink(m.c.Layout().Bin()); err == nil {
 		g.Running = append(g.Running, versionOf(t))
 	}
 	if k.State == facts.KeeperUnknown {
 		g.Unknown = "the keeper"
-	}
-	if k.Trial != nil {
-		g.Trial = append(g.Trial, k.Trial.Version)
 	}
 	for name, v := range m.vers {
 		if v.State == items.Verified && releases.Compare(name, m.c.Version()) > 0 {

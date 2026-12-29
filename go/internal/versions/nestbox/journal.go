@@ -203,7 +203,7 @@ func (m *Part) takeNext() {
 		m.leave()
 		return
 	}
-	if m.c.Facts().Switching() != nil || m.onTrial() || m.keeperOlder() || m.converting() {
+	if m.c.Facts().Switching() != nil || m.converting() {
 		m.leave()
 		return
 	}
@@ -225,17 +225,6 @@ func (m *Part) takeNext() {
 		return
 	}
 	m.hand()
-}
-
-// keeperOlder says whether the keeper is of an earlier version than this warden and is
-// still to become this one: a next version waits for that. One whose own trial failed
-// stays as it is, and nothing waits for it.
-func (m *Part) keeperOlder() bool {
-	v, k := m.c.Version(), m.c.Facts().Keeper().Version
-	if x := m.vers[v]; x != nil && x.State == items.Bad {
-		return false
-	}
-	return releases.ValidVersion(v) && releases.ValidVersion(k) && releases.Compare(k, v) < 0
 }
 
 // converting says whether an update that converts, which the user asked for, is on its way

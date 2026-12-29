@@ -345,3 +345,14 @@ func TestTheLossIsNeverSaidShorterThanItIs(t *testing.T) {
 		}
 	}
 }
+
+// A copy that names no extension is no reason to check those installed since.
+func TestACopyWithoutExtensionsHasNoneChecked(t *testing.T) {
+	t.Parallel()
+	in := In{From: "0.6.0", To: release("0.5.0", "0.5.0", 2, 2), Forms: host(3, 2, 1), Copies: []Copy{saved(0, "0.5.0", 2, 2)},
+		InUse: switchlog.Versions{Extensions: map[string]string{"mail": "1.1.0"}}, Zone: time.UTC}
+	w, err := Find(in)
+	if err != nil || w.Check == nil || len(w.Check) != 0 || len(w.Added) != 1 {
+		t.Errorf("%+v, %v", w, err)
+	}
+}

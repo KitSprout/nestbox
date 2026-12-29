@@ -50,21 +50,21 @@ type HealthNote struct {
 
 // channel says whether the background service has a channel, on which it says how the
 // extension stands and where its page is.
-func (x *Installed) channel() bool {
+func channel(x *Installed) bool {
 	return x.Manifest != nil && x.Manifest.Service != nil && x.Manifest.Service.Channel != ""
 }
 
 // CountsOf is what of says still counts, run being the process of the background
 // service, 0 where none runs, and began when that did.
-func (x *Installed) CountsOf(says Says, run int, began time.Time) Says {
-	if x.channel() != (says.Run != 0) || says.Run != 0 && (says.Run != run || !says.Began.Equal(began)) || says.Run == 0 && says.Revision != x.Revision {
+func CountsOf(x *Installed, says Says, run int, began time.Time) Says {
+	if channel(x) != (says.Run != 0) || says.Run != 0 && (says.Run != run || !says.Began.Equal(began)) || says.Run == 0 && says.Revision != x.Revision {
 		return Says{}
 	}
 	return says
 }
 
 // unwell is why it does not work by its own word; "" when it says so nowhere.
-func (x *Installed) unwell() string {
+func unwell(x *Installed) string {
 	h := x.Stand.Health.Last
 	switch {
 	case h == nil || h.State != HealthProblem:
@@ -76,18 +76,18 @@ func (x *Installed) unwell() string {
 }
 
 // mute says that its background service does not answer; "" when it does, or has not to.
-func (x *Installed) mute() string {
-	if !x.channel() || !x.Stand.Service.Mute {
+func mute(x *Installed) string {
+	if !channel(x) || !x.Stand.Service.Mute {
 		return ""
 	}
 	return "its background service does not answer on its channel"
 }
 
 // listedHealth is nil when it has nothing to say how it stands with, or said nothing yet.
-func (x *Installed) listedHealth() *ListedHealth {
+func listedHealth(x *Installed) *ListedHealth {
 	n := x.Stand.Health
 	switch {
-	case x.Manifest.Health == nil && !x.channel():
+	case x.Manifest.Health == nil && !channel(x):
 	case n.Last != nil:
 		return &ListedHealth{State: n.Last.State, Message: n.Last.Message, At: &n.Last.At}
 	case n.Checking:
@@ -96,18 +96,18 @@ func (x *Installed) listedHealth() *ListedHealth {
 	return nil
 }
 
-func (x *Installed) listedPage() *ListedPage {
+func listedPage(x *Installed) *ListedPage {
 	if x.Manifest.Page == nil {
 		return nil
 	}
-	return &ListedPage{URL: x.PageURL()}
+	return &ListedPage{URL: PageURL(x)}
 }
 
 var settingIn = regexp.MustCompile(`\{settings\.([^{}]*)\}`)
 
 // PageURL is the address of its page: that of its manifest with the settings filled in,
 // or what its service said; "" while there is none.
-func (x *Installed) PageURL() string {
+func PageURL(x *Installed) string {
 	if x.Manifest == nil || x.Manifest.Page == nil {
 		return ""
 	}

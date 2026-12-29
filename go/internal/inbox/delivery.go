@@ -303,6 +303,11 @@ func (v *view) id(address string) string {
 // read makes the reading. open are Claude Code's own records of the sessions, nil while
 // nobody read them.
 func (m *Module) read(tx *store.Tx, open map[string]claudetext.OpenSession) (*view, error) {
+	return m.readWith(tx, open, func(*plan.Input) {})
+}
+
+// readWith is read with other lists than those in force, which suppose puts in.
+func (m *Module) readWith(tx *store.Tx, open map[string]claudetext.OpenSession, suppose func(*plan.Input)) (*view, error) {
 	now := m.c.Now()
 	w, err := parties.Look(m.c, tx)
 	if err != nil {
@@ -355,6 +360,7 @@ func (m *Module) read(tx *store.Tx, open map[string]claudetext.OpenSession) (*vi
 	known := parties.Known(m.c, w)
 	h := lists.Host{Set: m.c.Settings(), Known: known, Since: func(list, item string) time.Time { return since[tables.ItemKey{List: list, Item: item}] }}
 	v.in.Lists, v.in.Default = h.All()
+	suppose(&v.in)
 	for _, f := range w.Folders {
 		enabled, told := m.c.Facts().Enabled(f)
 		v.in.Folders[f] = plan.Folder{OtherAccount: m.c.Facts().OtherAccount(ipc.Folder(f)), Disabled: told && !enabled,
@@ -447,6 +453,15 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[s
 	}
 	takes := map[[2]string]bool{} // read from files, once for a plan
 	var met map[string]plan.Limit
+	first := map[string]records.Named{}
+	named := func(folder string) records.Named {
+		n, known := first[folder]
+		if !known {
+			n = records.NamedFirst(m.c, folder)
+			first[folder] = n
+		}
+		return n
+	}
 	v.in.Limit, met = able.Limits(records.UsageLimitOf(m.c, tx), w.Sessions, m.c.Facts().OfAccountInUse)
 	v.in.Versions = map[string]plan.Version{}
 	for _, s := range w.Sessions {
@@ -454,7 +469,8 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[s
 		if address == "" {
 			continue // opened by hand
 		}
-		p := plan.Session{Address: address, Folder: s.Folder, Account: s.Organization, Open: s.Active, Archived: s.Gone, Stopped: s.Ended, Limit: met[s.ID]}
+		p := plan.Session{Address: address, Folder: s.Folder, Account: s.Organization, Open: s.Active, Archived: s.Gone, Stopped: s.Ended, Limit: met[s.ID], AtStop: s.OpenAtStop}
+		p.AwaitedUntil, p.Awaited = named(s.Folder)[s.ID]
 		if n := len(s.Turns); n > 0 {
 			p.Turn, p.Before = s.Turns[n-1], s.Turns[:n-1]
 		}
@@ -494,6 +510,21 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[s
 		v.in.Sessions = append(v.in.Sessions, p)
 	}
 	return nil
+}
+
+// first is the session that is to be open first after the folder's service starts.
+func (m *Module) first(folder string) (session string) {
+	err := m.c.Tx(func(tx *store.Tx) error {
+		v, err := m.read(tx, nil)
+		if err == nil {
+			session = v.ids[v.First(folder)]
+		}
+		return err
+	})
+	if err != nil {
+		m.c.Log().WarnErr("inbox.first", logx.Code(err, "db_read"), "which session is to be open first could not be read", "folder", folder)
+	}
+	return session
 }
 
 // modeDontAsk is the permission mode in which Claude Code denies a question.
@@ -942,7 +973,13 @@ func (m *Module) settingSays(key, folder string) string {
 	if !is {
 		return notice.Says(m.c.Settings(), key, parties.Hosts(m.c))
 	}
-	c := lists.Changed{Data: m.isData, Carriers: func(string) []string { return nil }, Waiting: map[int]lists.Waiting{}}
+	return m.listSays(list, nil)
+}
+
+// listSays tells that of a list; isNew, where it is given, says which items a change put in
+// that was told of already.
+func (m *Module) listSays(list string, isNew func(item any) bool) string {
+	c := lists.Changed{Quiet: notice.Off(m.c.Settings()), Data: m.isData, Carriers: m.carriers(), Waiting: map[int]lists.Waiting{}}
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := m.read(tx, nil)
 		if err != nil {
@@ -955,6 +992,13 @@ func (m *Module) settingSays(key, folder string) string {
 			return nil // it follows the host's list again
 		}
 		c.Was = items.Read(list, m.before[list], nil)
+		if isNew != nil {
+			c.New = map[int]bool{}
+			for i, it := range c.Now.Items {
+				c.New[i] = isNew(it.Written)
+			}
+			c.Told = c.New
+		}
 		for id, d := range v.Plan().Decisions {
 			if d.Item < 0 || d.List != c.Now.Folder || !d.Next.ComesIn() {
 				continue

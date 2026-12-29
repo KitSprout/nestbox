@@ -69,6 +69,11 @@ var Capabilities = []decl.Capability{
 		Without: "An option that is not there is left out.",
 		Lost:    "all the options that keep a read of the usage small",
 		Instead: "the usage is read without those that are missing"},
+	{Name: "first_session", Owner: "launch", Doc: "The record of a service that names the session it takes up first.",
+		Patterns: []string{"first_session"}, Found: decl.FoundByText, Need: decl.Optional,
+		Without: "Messages wait until the user opens their session.",
+		Lost:    "a way to choose the session that is open again after a restart",
+		Instead: "after a restart a message waits until you open its session"},
 	{Name: "command_names", Owner: "versions", Doc: "The names of Claude Code's own commands, for which nestbox claude opens no session.",
 		Patterns: []string{"command_names"}, Found: decl.FoundByHelp, Need: decl.Optional,
 		Without: "The built-in list holds.",
@@ -409,6 +414,7 @@ func (f *finder) trustQuery() found {
 var texts = map[string]string{
 	"keep_environment": claudetext.KeepEnvironment,
 	"consent_key":      claudetext.ConsentKey,
+	"first_session":    claudetext.HostPointer,
 }
 
 // byText reads the program file once for all the texts.

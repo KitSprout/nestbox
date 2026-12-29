@@ -2,6 +2,7 @@ package coretest
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -88,11 +89,14 @@ func ExtensionNames(lay layout.Layout) (names []string) {
 	return names
 }
 
+// ErrNotInstalled says no extension has the name.
+var ErrNotInstalled = errors.New("no extension has this name")
+
 // OpenExtension is the extension name as the host h finds it; ErrNotInstalled for none.
 func OpenExtension(lay layout.Layout, h manifest.Host, name string) (*extension.Installed, error) {
 	r, ok := ExtensionRow(lay, name)
 	if !ok {
-		return nil, extension.ErrNotInstalled
+		return nil, ErrNotInstalled
 	}
 	return extension.Look(lay, h, name, r), nil
 }
@@ -104,5 +108,5 @@ func SendingOf(lay layout.Layout, name string) (extension.Sending, bool) {
 	if err != nil {
 		return extension.Sending{}, false
 	}
-	return x.Sends()
+	return extension.Sends(x)
 }

@@ -339,3 +339,46 @@ func TestInstallBringsAPublishedVersionToARunningHost(t *testing.T) {
 	}
 	o.sys.down()
 }
+
+// Going back to a version that reads the data asks nothing and keeps the data; that
+// version then does not take the one it was left for by itself again, at its next start
+// neither.
+func TestAVersionThatWasGoneBackFromIsNotTakenByItselfAgain(t *testing.T) {
+	scenario(t)
+	o := newOlder(t, "web")
+	site := fakerelease.NewNestbox(t)
+	for _, v := range []string{oldVersion, newVersion} {
+		b, err := os.ReadFile(versioned[v])
+		if err != nil {
+			t.Fatal(err)
+		}
+		site.PublishInfo(releases.Info{Version: v, MinimumCompatible: oldVersion, ConvertsFrom: oldVersion,
+			Reads: map[string]int{"database": 2, "settings": 2, "switch": 1, "backup_set": 1, "spool": 1, "session_backup": 1}}, b)
+	}
+	says(t, "install", <-o.atTerminal(newVersion), 0, saysInstalled)
+	o.onlineOn(newVersion)
+	env := []string{"NESTBOX_TEST_RELEASE_SITE=" + site.URL, "NESTBOX_TEST_RELEASE_REPO=" + fakerelease.NestboxRepo, "NESTBOX_TEST_RELEASE_KEY=" + site.KeyBase64()}
+	c := o.version(newVersion)
+	c.cmdEnv = append(slices.Clone(c.cmdEnv), env...)
+	c.termTime = 2 * patience
+	out, code := c.onTerminal("install", "--version", oldVersion)
+	says(t, "going back", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, "Checking this host for nestbox "+oldVersion+"...", "nestbox is installed. The entry is online")
+	j := o.journal()
+	if strings.Contains(out, "[y/N]") || j.Kind != switchlog.KindRolling || j.From != newVersion || j.To != oldVersion {
+		t.Errorf("the journal: %+v; it says\n%s", j, out)
+	}
+	o.wantResult(j.ID, switchlog.OutcomeDone, "done", "")
+	o.onlineOn(oldVersion)
+	o.restartWith(env...)
+	last := ""
+	if !eventually(func() bool {
+		last = o.command("update", "--json").stdout
+		return strings.Contains(last, `"last_outcome": "held"`) || strings.Contains(last, `"last_outcome":"held"`)
+	}) {
+		t.Errorf("the check that follows says %q\n%s", last, o.logLines("nestbox.", "releases."))
+	}
+	if now := o.journal(); now.ID != j.ID {
+		t.Errorf("another switch began: %+v", now)
+	}
+	o.sys.down()
+}

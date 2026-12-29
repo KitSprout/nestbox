@@ -44,26 +44,6 @@ func (m *Part) jobBefore() string {
 	return ""
 }
 
-// onTrial says whether a new warden or keeper is on trial, or the keeper was asked for one:
-// its end replaces this warden.
-func (m *Part) onTrial() bool {
-	k := m.c.Facts().Keeper()
-	return k.KnownGoodWarden != "" && k.KnownGoodWarden != m.c.Version() || k.Trial != nil && k.Trial.Version == k.Version ||
-		m.keeperAsked && !m.keeperRefused
-}
-
-// jobUnderWay names a job that the end of this warden would cut short, "" for
-// none. A switch that the journal names is the keeper's to refuse.
-func (m *Part) jobUnderWay() string {
-	if job := m.jobBefore(); job != "" {
-		return job
-	}
-	if m.c.Facts().Switching() == nil && m.onTrial() {
-		return jobs.Switch
-	}
-	return ""
-}
-
 // jobs is the switch of nestbox under way that would cut another job short: not while it
 // waits for idle folders, which lets one run.
 func (m *Part) jobs() []jobs.Job {
@@ -76,8 +56,6 @@ func (m *Part) jobs() []jobs.Job {
 	case f.Switching() != nil:
 	case f.Keeper().State == facts.KeeperUnknown: // it has not said yet whether this warden is on trial
 		return []jobs.Job{{Name: jobs.Switch, Since: m.started}}
-	case m.onTrial() && !(f.Keeper().Trial != nil && f.Keeper().Trial.Stable): // a stable one replaces nothing any more
-		return []jobs.Job{{Name: jobs.Switch, Since: m.st.UpdatedAt}}
 	}
 	return nil
 }
@@ -108,7 +86,7 @@ func (m *Part) switchBegin(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	if job := m.jobUnderWay(); job != "" {
+	if job := m.jobBefore(); job != "" {
 		call.Wait(job)
 		return
 	}

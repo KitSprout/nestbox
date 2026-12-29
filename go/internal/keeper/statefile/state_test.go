@@ -42,3 +42,23 @@ func TestStateCorrupt(t *testing.T) {
 		t.Fatal("corrupt state accepted silently")
 	}
 }
+
+// A key that this version reads whatever its case is no unknown one: written back beside
+// the real one it would take its place.
+func TestAKeyInAnotherCaseIsNotKeptBesideItsOwn(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "keeper.json")
+	if err := os.WriteFile(p, []byte(`{"schema": 2, "Desired": {"disabled": [{"kind": "folder", "name": "old"}]}, "later": 1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Desired.Disabled = []ipc.Service{ipc.Folder("new")}
+	if err := Save(p, st); err != nil {
+		t.Fatal(err)
+	}
+	if st, err = Load(p); err != nil || len(st.Desired.Disabled) != 1 || st.Desired.Disabled[0] != ipc.Folder("new") || string(st.unknown["later"]) != "1" {
+		t.Fatalf("%+v, %v", st, err)
+	}
+}

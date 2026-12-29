@@ -52,6 +52,10 @@ type world struct {
 	busy     map[string]bool
 	// turns are the folders in which nestbox begins turns by itself, as the inbox says.
 	turns map[string]bool
+	// chosen are the sessions that are to be open first, by their folder.
+	chosen map[string]string
+	// first is whether Claude Code can be told which session it takes up first.
+	first claudecheck.Result
 	// sessions are those that are recorded.
 	sessions []records.SessionRecord
 	// below are the folders in which a notice stands below an answer.
@@ -72,6 +76,9 @@ func (s standIn) Start(c core.Core) error {
 		d.ClaudeVersion = claudeV
 	}))
 	c.Contribute(core.CapabilityReader(func(version, name string) (claudecheck.Finding, bool) {
+		if name == "first_session" {
+			return claudecheck.Finding{Capability: name, Result: s.w.first}, true
+		}
 		if version != claudeV {
 			s.w.t.Errorf("asked for %s of %q", name, version)
 		}

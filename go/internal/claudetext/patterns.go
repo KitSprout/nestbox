@@ -101,6 +101,8 @@ var Patterns = []decl.Pattern{
 		Words: []string{"hook_response", "hook_started", "end_session"}},
 	{Name: "computer_pointer", Seen: "2.1.358", In: "layout", Doc: "The files in which Claude Code keeps the computer that a folder is in the app.",
 		Without: "A folder that is added again may be the former computer.", Words: []string{"bridge-pointer.json", "bridge-pointer.host.json"}},
+	{Name: "first_session", Seen: "2.1.358", Doc: "What the same files hold: the computer, and the session that the service takes up first when it starts.",
+		Without: "Which session is open after a start is Claude Code's choice.", Words: []string{pointerSession, pointerComputer}},
 	{Name: "project_folder_name", Seen: "2026-12-26", Documented: true, In: "layout", Doc: "The name of the folder in which Claude Code keeps the records of a project, made from its path.",
 		Without: "The records of the folder are not found."},
 	{Name: "consent_key", Seen: "2.1.358", Doc: "The key of Claude Code's global file that says Remote Control may be used.",

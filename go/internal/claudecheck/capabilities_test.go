@@ -90,7 +90,7 @@ func whole() *answering {
 
 func TestAGoodVersionHasEveryCapability(t *testing.T) {
 	p := whole()
-	got := find(t, p, program(t, claudetext.KeepEnvironment, claudetext.ConsentKey), "2.1.358")
+	got := find(t, p, program(t, claudetext.KeepEnvironment, claudetext.ConsentKey, claudetext.HostPointer), "2.1.358")
 	for _, c := range OfExecutable() {
 		want := Yes
 		if c.Name == notYet {
@@ -130,7 +130,7 @@ func TestWhatAVersionLacksIsFoundOutByEachWay(t *testing.T) {
 		}
 		return out(strings.Join(kept, "\n"))
 	}
-	both := []string{claudetext.KeepEnvironment, claudetext.ConsentKey}
+	both := []string{claudetext.KeepEnvironment, claudetext.ConsentKey, claudetext.HostPointer}
 	refused := claudecli.Printed{Stderr: []byte("error: unknown option '--json'"), Code: 1}
 	for _, c := range []struct {
 		what, version string
@@ -147,7 +147,8 @@ func TestWhatAVersionLacksIsFoundOutByEachWay(t *testing.T) {
 		{"no way to open one in the background", "2.1.358", map[string]claudecli.Printed{askClaude: without(askClaude, "  --bg, --background")}, both, []string{"background_session"}},
 		{"no command of a plugin", "2.1.358", map[string]claudecli.Printed{askPlugin: without(askPlugin, "  uninstall|remove")}, both, []string{"plugin_by_hand"}},
 		{"no text", "2.1.358", nil, both[1:], []string{"keep_environment"}},
-		{"nor the other", "2.1.358", nil, nil, []string{"keep_environment", "consent_key"}},
+		{"no file of a service without a session", "2.1.358", nil, both[:2], []string{"first_session"}},
+		{"nor the other", "2.1.358", nil, nil, []string{"keep_environment", "consent_key", "first_session"}},
 		{"no loggedIn", "2.1.358", map[string]claudecli.Printed{askLogin: out(`{"authMethod": "claude.ai"}`)}, both, []string{"login_state"}},
 		{"no method", "2.1.358", map[string]claudecli.Printed{askLogin: out(`{"loggedIn": true}`)}, both, []string{"login_state"}},
 		{"no end", "2.1.358", map[string]claudecli.Printed{askLogin: out(`{"loggedIn": true, "authMethod": "claude.ai", "email": "a", "orgId": "b"}`)},
@@ -187,7 +188,7 @@ func TestWhatAVersionLacksIsFoundOutByEachWay(t *testing.T) {
 // that cannot be read say nothing of a version: unknown, told by nothing, so
 // that it is looked at again.
 func TestNoAnswerIsNoVerdict(t *testing.T) {
-	exe := program(t, claudetext.KeepEnvironment, claudetext.ConsentKey)
+	exe := program(t, claudetext.KeepEnvironment, claudetext.ConsentKey, claudetext.HostPointer)
 	backend := claudecli.Printed{Stdout: []byte("API Error: 503")}
 	account := []string{"login_state", "login_end", "login_end_early", "account_identity"}
 	broken := claudecli.Printed{Stderr: []byte("cannot read its settings"), Code: 1}
@@ -221,7 +222,7 @@ func TestNoAnswerIsNoVerdict(t *testing.T) {
 		{"nothing for the login", "", map[string]claudecli.Printed{askLogin: {}}, exe, account},
 		{"an error of the backend, for the login's text", "", map[string]claudecli.Printed{askEnds: backend}, exe, []string{"login_end_early"}},
 		{"nothing for the login's text", "", map[string]claudecli.Printed{askEnds: {}}, exe, []string{"login_end_early"}},
-		{"the program file", "", nil, filepath.Join(t.TempDir(), "none"), []string{"keep_environment", "consent_key"}},
+		{"the program file", "", nil, filepath.Join(t.TempDir(), "none"), []string{"keep_environment", "consent_key", "first_session"}},
 	} {
 		p := whole()
 		p.fails = map[string]error{c.fails: claudecli.ErrNoAnswer}
@@ -251,7 +252,7 @@ func TestNoAnswerIsNoVerdict(t *testing.T) {
 // Without a login with an account the status answers and says nothing of an
 // account or of an end: unknown, but told, so that it is not asked again.
 func TestAStatusWithoutAnAccountTellsNothingOfOne(t *testing.T) {
-	exe := program(t, claudetext.KeepEnvironment, claudetext.ConsentKey)
+	exe := program(t, claudetext.KeepEnvironment, claudetext.ConsentKey, claudetext.HostPointer)
 	for _, c := range []struct {
 		what   string
 		status claudecli.Printed

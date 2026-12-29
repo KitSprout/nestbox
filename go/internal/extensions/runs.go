@@ -73,7 +73,7 @@ func (r *runs) order(call *core.Call, a extension.RunArgs, who extension.RunCall
 		}
 		o.there = true
 		h.LookPath = manifest.LookPathIn([]string{"PATH=" + string(a.Path)})
-		o.reply, o.refused = found[0].Order(a, who, h, now, folders)
+		o.reply, o.refused = extension.Order(r.c.Layout(), found[0], a, who, h, now, folders)
 		return o
 	}, func(o ordered, err error) {
 		refused := r.verdict(a, who, o)
@@ -110,7 +110,7 @@ func (r *runs) verdict(a extension.RunArgs, who extension.RunCaller, o ordered) 
 	case o.refused != nil:
 		return o.refused
 	}
-	return latest.May(who, a.Command)
+	return extension.May(latest, who, a.Command)
 }
 
 // caller is who asks, by what the system says of its process: a command with no
