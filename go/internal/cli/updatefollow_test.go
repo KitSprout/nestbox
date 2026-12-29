@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -26,6 +28,7 @@ import (
 // follow takes the next step.
 type updates struct {
 	*warden
+	mu        sync.Mutex // of what follows: the command leaves a request behind where it goes on without it
 	steps     []func() (api.Response, error)
 	next      int
 	cancelled bool // what a cancel answers
@@ -40,22 +43,37 @@ func (u *updates) Call(req api.Request) (api.Response, error) {
 	case "update_run":
 		return api.Response{V: 1, OK: true, Data: json.RawMessage(u.now)}, nil
 	case "update_follow":
-		i := min(u.next, len(u.steps)-1)
-		u.next++
-		return u.steps[i]()
+		return u.step()()
 	case "version_show":
-		v := u.versions[0]
-		if len(u.versions) > 1 {
-			u.versions = u.versions[1:]
-		}
-		return api.Reply(v)
+		return api.Reply(u.shown())
 	case "update_cancel":
+		u.mu.Lock()
+		defer u.mu.Unlock()
 		if u.cancels++; u.cancels <= u.away {
 			return gone()
 		}
 		return api.Reply(map[string]bool{"cancelled": u.cancelled})
 	}
 	return u.warden.Call(req)
+}
+
+// step is the next one, the last one for good.
+func (u *updates) step() func() (api.Response, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	i := min(u.next, len(u.steps)-1)
+	u.next++
+	return u.steps[i]
+}
+
+func (u *updates) shown() api.VersionForm {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	v := u.versions[0]
+	if len(u.versions) > 1 {
+		u.versions = u.versions[1:]
+	}
+	return v
 }
 
 const nowAnswer = `{"parts":[{"module":"claudever","text":"Claude Code is being checked for a new version.","key":"claude","state":{"checking":true}},` +
@@ -107,14 +125,13 @@ func (o runOf) run(t *testing.T) (result, *updates) {
 	sigs := make(chan os.Signal, 1)
 	block := make(chan struct{})
 	t.Cleanup(func() { close(block) })
-	sent := false
+	var sent atomic.Bool
 	for i, s := range o.steps {
 		u.steps = append(u.steps, func() (api.Response, error) {
 			if o.journal != nil {
 				o.journal(w.h.Layout, i+1)
 			}
-			if o.sig != nil && i+1 == o.sigAt && !sent {
-				sent = true
+			if o.sig != nil && i+1 == o.sigAt && sent.CompareAndSwap(false, true) {
 				sigs <- o.sig
 				<-block // the warden has nothing new
 			}
@@ -480,6 +497,8 @@ func TestTheJournalSaysHowItEndedWhereTheWardenEndedFirst(t *testing.T) {
 }
 
 // The command does not wait for ever for a switch of which nothing more can be told.
+//
+//gate:slow the command looks at the journal for 20 minutes of the test's clock
 func TestAnUpdateWhoseEndCannotBeTold(t *testing.T) {
 	other := withEnd(switchAt(switchlog.KindRolling, "start"), switchlog.OutcomeDone, "", "")
 	other.ID, other.To = "sw-3", "0.6.0"
@@ -618,6 +637,8 @@ func TestUpdateRunJoinsAnUpdateByItself(t *testing.T) {
 
 // A switch of Claude Code that was asked for is followed by its journal too, but not for as
 // long as no folder can try the version.
+//
+//gate:slow the command looks at the journal for 20 minutes of the test's clock
 func TestUpdateRunFollowsClaudeCodeToItsEnd(t *testing.T) {
 	const from, to = "2.1.358", "2.1.400"
 	of := func(id, outcome, code, detail string, through ...string) *switchlog.Journal {
