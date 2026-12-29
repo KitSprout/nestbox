@@ -26,11 +26,8 @@ type listing struct {
 	// who asks for a run; the zero value is whoever sits at the terminal.
 	who extension.RunCaller
 	run error // when set, the request for a run fails with it
-	// answers changes the answer to one; stop is asked when a service is to be stopped.
+	// answers changes the answer to one.
 	answers func(*extension.RunReply)
-	stop    func(name string) *api.Error
-	// lost loses the answer to that many writes, each written all the same.
-	lost *int
 }
 
 // stands is how extensions stand by what the real warden knows beside their rows, by
@@ -69,54 +66,13 @@ func (w *messagesWarden) isAway() bool { return w.down }
 func (w *reportWarden) isAway() bool   { return w.down }
 
 func (w listing) Call(req api.Request) (api.Response, error) {
-	if n, ok := w.next.(away); ok && n.isAway() && (req.Op == extension.OpRow || req.Op == extension.OpWrite) {
+	if n, ok := w.next.(away); ok && n.isAway() && coretest.OfExtension(req.Op) {
 		return api.Response{}, wardenDown("")
 	}
 	if resp, ok := w.change(req); ok {
 		return resp, nil
 	}
 	switch req.Op {
-	case extension.OpRow:
-		var a extension.RowArgs
-		if err := req.DecodeArgs(&a); err != nil {
-			return api.Response{}, err
-		}
-		r, ok := coretest.ExtensionRow(w.lay, a.Extension)
-		if !ok {
-			return api.Fail(&api.Error{Code: api.CodeNotFound, Exit: api.ExitError, Message: "none"}), nil
-		}
-		reply := extension.RowReply{Row: r}
-		if x, err := w.look(manifest.ThisHost("0.3.0"), a.Extension); err == nil {
-			reply.ReportReason = x.Stand.Report.Reason
-		}
-		return api.Reply(reply)
-	case extension.OpWrite:
-		var a extension.WriteArgs
-		if err := req.DecodeArgs(&a); err != nil {
-			return api.Response{}, err
-		}
-		if r, there := coretest.ExtensionRow(w.lay, a.Extension); a.Record == nil && !there || a.Record != nil && r.Revision == a.From+1 {
-			return api.Reply(struct{}{}) // it is asked again
-		} else if r.Revision != a.From {
-			return api.Fail(&api.Error{Code: extension.CodeChanged, Exit: api.ExitError, Message: "changed"}), nil
-		}
-		err := error(nil)
-		if a.Record == nil {
-			err = coretest.RemoveExtension(w.lay, a.Extension)
-		} else {
-			if a.Record.Messages != nil { // the warden goes by the manifest
-				a.Record.Messages.Subscribe, a.Record.Messages.Inbox = nil, nil
-			}
-			err = coretest.SaveExtension(w.lay, a.Extension, *a.Record)
-		}
-		if err != nil {
-			return api.Response{}, err
-		}
-		if w.lost != nil && *w.lost > 0 {
-			*w.lost--
-			return api.Response{}, wardenDown("")
-		}
-		return api.Reply(struct{}{})
 	case extension.OpList:
 		var refused *api.Error
 		if errors.As(w.list, &refused) && refused.Exit != api.ExitWardenDown {
@@ -160,18 +116,6 @@ func (w listing) Call(req api.Request) (api.Response, error) {
 			w.answers(&reply)
 		}
 		return api.Reply(reply)
-	case extension.OpServiceStop:
-		var a extension.ServiceArgs
-		_ = req.DecodeArgs(&a)
-		if w.stop != nil {
-			if e := w.stop(a.Extension); e != nil {
-				return api.Response{}, e
-			}
-			return api.Reply(struct{}{})
-		}
-		if w.next == nil {
-			return api.Reply(struct{}{})
-		}
 	case extension.OpServiceLines:
 		var a extension.ServiceArgs
 		_ = req.DecodeArgs(&a)

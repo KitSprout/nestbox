@@ -1,4 +1,4 @@
-package keeper
+package statefile
 
 import (
 	"os"
@@ -12,10 +12,10 @@ import (
 func TestStateRoundTrip(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "keeper-state.json")
 	st := State{Schema: 1, Services: map[ipc.Service]ProcRef{ipc.Folder("a"): {PID: 12, PGID: 12, Start: time.Unix(1700000000, 0).UTC()}}, Desired: Desired{Disabled: []ipc.Service{ipc.Folder("b")}}}
-	if err := saveState(p, st); err != nil {
+	if err := Save(p, st); err != nil {
 		t.Fatal(err)
 	}
-	got, err := loadState(p)
+	got, err := Load(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestStateRoundTrip(t *testing.T) {
 }
 
 func TestStateMissingIsEmpty(t *testing.T) {
-	got, err := loadState(filepath.Join(t.TempDir(), "none.json"))
+	got, err := Load(filepath.Join(t.TempDir(), "none.json"))
 	if err != nil || len(got.Services) != 0 {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -38,7 +38,7 @@ func TestStateMissingIsEmpty(t *testing.T) {
 func TestStateCorrupt(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "s.json")
 	_ = os.WriteFile(p, []byte("{"), 0o600)
-	if _, err := loadState(p); err == nil {
+	if _, err := Load(p); err == nil {
 		t.Fatal("corrupt state accepted silently")
 	}
 }

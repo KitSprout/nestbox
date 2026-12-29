@@ -188,7 +188,7 @@ $ nestbox changes reject chg-7K3M
 
 Undo a recorded change by restoring the previous version.
 
-Settings, Claude Code settings, what was chosen for an extension, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or removing a folder, removing an extension, a restore and a deletion cannot: add or remove it again instead.
+Settings, Claude Code settings, what was chosen for an extension, an extension's update while the version before is kept, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or removing a folder or an extension, a restore and a deletion cannot: add or remove it again instead.
 
 Undoing is a change of its own: it asks first where the original did, and is recorded with the id of the change it undoes. In an entry session Claude can propose it too, and it always asks you.
 
@@ -459,6 +459,8 @@ Add an extension: show what it is, what it runs and what it needs, then a menu o
 
 An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. Claude can always run its queries, and its actions in every conversation unless you choose no, or only some folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with the defaults.
 
+An extension that prepares an environment does so after your yes, and what that prints is shown as it comes; it is also in the file that `nestbox changes show` names. Ctrl+C ends the preparation and adds nothing; a terminal that is closed leaves it to nestbox. In an entry session Claude can propose an extension too, and asks you before anything of it is run.
+
 Kind: change.
 
 | Option | Does |
@@ -491,9 +493,11 @@ $ nestbox extensions available
 
 ### `nestbox extensions update [<name>] [--back]`
 
-Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. The data is copied first, so --back returns the previous version with its data as it was; the newer version's data is then the copy, which the next update replaces. One added from a folder runs in place and is not updated. It needs a terminal of your own.
+Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what is new. The data is copied first, so --back returns the previous version with its data as it was; the newer version's data is then the copy, which the next update replaces. One added from a folder runs in place: what is new in its folder is asked about, and its environment is prepared again. It needs a terminal of your own.
 
-An extension's background service is stopped before its data is copied or swapped, and started again after; when it cannot be stopped, the version in use stays.
+The background service is stopped before the data is copied or swapped, and started again after. A command of the extension waits for that some seconds at most; when the service, or a command that runs, does not end, the version in use stays.
+
+An update is a change, listed by `nestbox changes --all`, and `nestbox changes revert` takes it back while the version before is kept. In an entry session Claude can propose one too, and asks you.
 
 Kind: change.
 

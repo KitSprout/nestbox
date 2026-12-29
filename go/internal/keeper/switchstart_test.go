@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
@@ -62,7 +63,7 @@ func TestTheNewVersionTakesOverFromAnOlderKeeper(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Its own file from an earlier time counts for nothing.
-	writeState(t, l, State{Desired: Desired{Disabled: []ipc.Service{ipc.Folder("stale")}}})
+	writeState(t, l, statefile.State{Desired: statefile.Desired{Disabled: []ipc.Service{ipc.Folder("stale")}}})
 
 	h, _ := switchKeeper(t, l, to, exe)
 	m := h.keeperHello()
@@ -228,7 +229,7 @@ func TestAWayBackThatIsHeldUp(t *testing.T) {
 	if err := errors.Join(os.Remove(l.HostSettings()), putFile(filepath.Join(l.HostSettings(), "in the way"), "")); err != nil {
 		t.Fatal(err)
 	}
-	writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
+	writeState(t, l, statefile.State{Desired: statefile.Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
 	writeJournal(t, l, aSwitch(handedOver))
 	h, execs := nextKeeper(t, l)
 	h.keeperHello()
@@ -287,7 +288,7 @@ func TestAWayBackWithoutTheVolumeOfTheSet(t *testing.T) {
 				t.Fatal(err)
 			}
 			converted(t, l)
-			writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
+			writeState(t, l, statefile.State{Desired: statefile.Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
 			gone := func(there bool) {
 				t.Helper()
 				from, to := volume, volume+".away"
@@ -363,7 +364,7 @@ func TestTheServicesDoNotWaitForTheData(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			l := switchHost(t)
-			writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
+			writeState(t, l, statefile.State{Desired: statefile.Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
 			release := func() {}
 			if tc.locked {
 				halfConverted(t, l, false)
@@ -452,7 +453,7 @@ func TestAnInstallCutOffInItsStart(t *testing.T) {
 	if err := putFile(l.KeeperState(), olderState); err != nil {
 		t.Fatal(err)
 	}
-	writeState(t, l, State{Desired: Desired{Disabled: []ipc.Service{ipc.Folder("mine")}}})
+	writeState(t, l, statefile.State{Desired: statefile.Desired{Disabled: []ipc.Service{ipc.Folder("mine")}}})
 	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) {
 		byInstall(j)
 		j.From, j.Stage, j.Driver, j.Trial = "0.4.1", switchlog.StageStart, goneDriver(), &switchlog.Trial{Attempts: 1}
@@ -886,7 +887,7 @@ func TestASwitchThatHadSucceededIsEnded(t *testing.T) {
 	if err := errors.Join(putFile(l.KeeperState(), olderState), putFile(filepath.Join(l.OlderServiceFiles(), "web", "settings.json"), "{}")); err != nil {
 		t.Fatal(err)
 	}
-	writeState(t, l, State{})
+	writeState(t, l, statefile.State{})
 	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { j.From, j.Stage, j.Driver = "0.5.8", switchlog.StageDone, goneDriver() }))
 	h, _ := nextKeeper(t, l)
 	h.keeperHello()
@@ -983,7 +984,7 @@ func TestAProcessThatCannotBeHandedOn(t *testing.T) {
 func TestASwitchThatAnotherProcessDrives(t *testing.T) {
 	t.Parallel()
 	l := switchHost(t)
-	writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
+	writeState(t, l, statefile.State{Desired: statefile.Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
 	halfConverted(t, l, false)
 	driver := exec.Command("/bin/sleep", "600")
 	if err := driver.Start(); err != nil {
@@ -1066,7 +1067,7 @@ func TestAJournalThatCannotBeRead(t *testing.T) {
 func TestAJournalThatCannotBeReadForTheMoment(t *testing.T) {
 	t.Parallel()
 	l := switchHost(t)
-	writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
+	writeState(t, l, statefile.State{Desired: statefile.Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
 	halfConverted(t, l, false)
 	unreadable(t, l)
 	h, _ := switchKeeper(t, l, harnessVersion, "")
@@ -1112,7 +1113,7 @@ func TestTheStateIsOpenedAgainOnceTheJournalCanBeRead(t *testing.T) {
 	if err := putFile(l.KeeperState(), olderState); err != nil {
 		t.Fatal(err)
 	}
-	writeState(t, l, State{Desired: Desired{Disabled: []ipc.Service{ipc.Folder("stale")}}})
+	writeState(t, l, statefile.State{Desired: statefile.Desired{Disabled: []ipc.Service{ipc.Folder("stale")}}})
 	unreadable(t, l)
 	h, _ := nextKeeper(t, l)
 	h.waitRecords("switch.journal", 2) // the first try again comes at once
@@ -1133,14 +1134,14 @@ func TestTheStateIsOpenedAgainOnceTheJournalCanBeRead(t *testing.T) {
 func TestNoServiceIsLeftWhereADamagedJournalSendsTheProcessBack(t *testing.T) {
 	t.Parallel()
 	l := switchHost(t)
-	writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
+	writeState(t, l, statefile.State{Desired: statefile.Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
 	converted(t, l)
 	unreadable(t, l)
 	h, execs := switchKeeper(t, l, switchTo, l.NestboxExe(switchTo))
 	h.waitRecords("switch.journal", 2)
 	h.waitWaiters(2, "the next try and the desired state")
 	h.clk.Advance(keeperWardenWait)
-	eventually(t, "the service", func() bool { st, _ := loadState(l.KeeperFile()); return st.Services[ipc.Folder("a")].PID != 0 })
+	eventually(t, "the service", func() bool { st, _ := statefile.Load(l.KeeperFile()); return st.Services[ipc.Folder("a")].PID != 0 })
 	a := readState(t, l).Services[ipc.Folder("a")]
 	if err := errors.Join(os.Remove(l.SwitchJournal()), putFile(l.SwitchJournal(), "{")); err != nil {
 		t.Fatal(err)

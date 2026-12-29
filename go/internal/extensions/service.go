@@ -3,10 +3,10 @@ package extensions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
-	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
@@ -18,14 +18,12 @@ import (
 	"nestbox/internal/ipc"
 )
 
-// updateWait is how long a service stopped for an update stays stopped when
-// the update's end never comes (the command was interrupted): then it is
-// started again.
-const updateWait = 10 * time.Minute
-
-// lockTaken is how long after the stop of its service a command takes at most to hold
-// the locks it moves an extension's data under.
-const lockTaken = 10 * time.Second
+// runsWait is how long an update waits for the commands of the extension that run when
+// its data is to be moved, and runsLook how often it looks.
+const (
+	runsWait = extension.ServiceStopWait
+	runsLook = 200 * time.Millisecond
+)
 
 // wanted is what is known of one extension's background service.
 type wanted struct {
@@ -85,26 +83,26 @@ type services struct {
 	again map[string]bool
 	// looking is the look that is due (lookSoon).
 	looking *core.Timer
-	// updating are the services stopped for an update, until its end.
-	updating map[string]*core.Timer
-	// changing are the extensions whose files a command is about to change, since its
-	// stop of the service: until when it has surely taken the locks that say so from
-	// then on, or was cut off.
-	changing map[string]time.Time
+	// waits are who waits for an extension that may not be run now (whenOpen).
+	waits map[string][]*waiter
 }
 
 func newServices(c core.Core, b *book) *services {
 	s := &services{c: c, book: b, want: map[string]wanted{}, stops: map[string][]*stop{}, fresh: map[string]bool{},
-		again: map[string]bool{}, updating: map[string]*core.Timer{}, changing: map[string]time.Time{}}
+		again: map[string]bool{}, waits: map[string][]*waiter{}}
 	c.Contribute(core.ServicesBeside(s.services))
 	c.Contribute(core.SpecPartOf(decl.OfKind(ipc.KindExtension), s.spec))
-	c.Handle(extension.OpServiceStop, s.stopOp)
 	c.Handle(extension.OpServiceLines, s.linesOp)
 	c.On(core.OnNotify(installed.NotifyChanged, core.Act, func(v any) {
 		name, _ := v.(string)
 		s.changed(name)
 	}))
 	c.On(core.OnService(facts.FactService, decl.OfKind(ipc.KindExtension), core.Observe, s.state))
+	for name, r := range *b.rows.Load() {
+		if r.Moving != "" {
+			b.use.close(name) // until the change that was cut off is settled
+		}
+	}
 	s.look()
 	return s
 }
@@ -213,7 +211,9 @@ func (s *services) spec(of ipc.Service, d *core.SpecDraft) {
 	}
 	x := &extension.Installed{Name: name}
 	why := ""
-	if !installed {
+	if installed && row.Moving != "" {
+		why = "its data is being moved"
+	} else if !installed {
 		why = "it is not installed"
 	} else if x = extension.Look(s.c.Layout(), s.book.host(env), name, row); x.Problem != "" && row.Unsettled != "" {
 		why = x.Problem
@@ -276,9 +276,9 @@ func sortedKeys(m map[string]wanted) []string {
 // restarts it and an update's stop ends.
 func (s *services) changed(name string) {
 	before, had := s.want[name]
-	s.updating[name].Stop()
-	delete(s.updating, name)
-	delete(s.changing, name)
+	if r, ok := s.book.row(name); !ok || r.Moving == "" {
+		s.opened(name)
+	}
 	s.fresh[name] = true
 	s.look()
 	now, has := s.want[name]
@@ -308,11 +308,11 @@ func (s *services) state(ch facts.Change) {
 		}
 	case ipc.StateStopped, ipc.StateHeld:
 		s.stopped(name)
-		// Stopped while it is neither held nor stopped for an update: it is
+		// Stopped while it is neither held nor stopped for a change: it is
 		// started again.
 		// One without a spec waits for that.
 		_, has := s.c.Facts().Spec(sp.Service)
-		if w, ok := s.want[name]; ok && has && w.held == "" && s.updating[name] == nil {
+		if w, ok := s.want[name]; ok && has && w.held == "" && !s.book.use.isClosed(name) {
 			s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStart, Service: sp.Service}, nil)
 		}
 	}
@@ -321,34 +321,16 @@ func (s *services) state(ch facts.Change) {
 // stop is somebody who waits for the end of a service; done gets why it did not end.
 type stop struct{ done func(error) }
 
-// stopOp is StopService for a command, before it copies or swaps the extension's data.
-func (s *services) stopOp(call *core.Call) {
-	var a extension.ServiceArgs
-	if err := call.Args(&a); err != nil {
-		call.FailErr(err)
-		return
-	}
-	call.Later()
-	s.StopService(a.Extension, func(err error) {
-		if err != nil {
-			call.Fail(&api.Error{Code: "service_running", Exit: api.ExitError, Message: err.Error()})
-			return
-		}
-		call.Reply(struct{}{})
-	})
-}
-
 // ServiceRuns says whether the background service of the extension name runs.
 func (s *services) ServiceRuns(name string) bool {
 	sp, ok := s.c.Facts().Service(ipc.Extension(name))
 	return ok && sp.State == ipc.StateRunning
 }
 
-// StopService stops the background service of the extension name and calls done once
-// it has ended, at once where none runs; the next change of the extension starts it
-// again. None of its commands is run from now on until then.
+// StopService has nothing of the extension name begun until it is changed, stops its
+// background service and calls done once that has ended, or with why it did not.
 func (s *services) StopService(name string, done func(error)) {
-	s.changing[name] = s.c.Now().Add(extension.ServiceStopWait + lockTaken)
+	s.book.use.close(name)
 	sp, ok := s.c.Facts().Service(ipc.Extension(name))
 	if !ok || sp.State == ipc.StateStopped || sp.State == ipc.StateHeld {
 		done(nil)
@@ -356,11 +338,6 @@ func (s *services) StopService(name string, done func(error)) {
 	}
 	w := &stop{done}
 	s.stops[name] = append(s.stops[name], w)
-	s.updating[name].Stop()
-	s.updating[name] = s.c.At(s.c.Now().Add(updateWait), core.Act, "extensions.service_update", func() {
-		delete(s.updating, name)
-		s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStart, Service: ipc.Extension(name)}, nil)
-	})
 	s.c.At(s.c.Now().Add(extension.ServiceStopWait), core.Act, "extensions.service_stop", func() {
 		s.answer(name, w, errors.New("its background service did not end"))
 	})
@@ -369,6 +346,56 @@ func (s *services) StopService(name string, done func(error)) {
 			s.answer(name, w, nil)
 		}
 	})
+}
+
+// Quiet calls done once no program of the extension name runs any more, or with one that
+// does not end. It is asked after StopService, so none begins meanwhile.
+func (s *services) Quiet(name string, done func(error)) { s.quiet(name, s.c.Now().Add(runsWait), done) }
+
+// quiet calls done once no program of the extension name runs, or at until with one
+// that does.
+func (s *services) quiet(name string, until time.Time, done func(error)) {
+	left := s.book.use.under(name)
+	switch {
+	case len(left) == 0:
+		done(nil)
+	case !s.c.Now().Before(until):
+		done(fmt.Errorf("'%s' still runs", left[0]))
+	default:
+		s.c.At(s.c.Now().Add(runsLook), core.Act, "extensions.runs", func() { s.quiet(name, until, done) })
+	}
+}
+
+// waiter waits for an extension that may not be run now.
+type waiter struct {
+	then func()
+	late *core.Timer
+}
+
+// whenOpen calls then at once, or, while the extension name may not be run, once it may
+// again, at the latest after wait.
+func (s *services) whenOpen(name string, wait time.Duration, then func()) {
+	if !s.book.use.isClosed(name) {
+		then()
+		return
+	}
+	w := &waiter{then: then}
+	w.late = s.c.At(s.c.Now().Add(wait), core.Act, "extensions.run_waits", func() {
+		s.waits[name] = slices.DeleteFunc(s.waits[name], func(o *waiter) bool { return o == w })
+		then()
+	})
+	s.waits[name] = append(s.waits[name], w)
+}
+
+// opened lets the extension name be run again.
+func (s *services) opened(name string) {
+	s.book.use.open(name)
+	waits := s.waits[name]
+	delete(s.waits, name)
+	for _, w := range waits {
+		w.late.Stop()
+		w.then()
+	}
 }
 
 // stopped answers the stops that wait for the service of the extension name.

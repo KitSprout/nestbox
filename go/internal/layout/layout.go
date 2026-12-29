@@ -400,6 +400,9 @@ func (l Layout) KeeperLog() string  { return l.data("logs", "keeper.jsonl") }
 func (l Layout) InstallLog() string { return l.data("logs", "install.jsonl") }
 func (l Layout) HookLogs() string   { return l.data("logs", "hooks") }
 
+// SetupLog is what the preparation of an extension printed that ran for the change.
+func (l Layout) SetupLog(change string) string { return l.data("logs", "setup", change+".log") }
+
 // ServiceLogs is the folder of a service's logs, which is named by its kind and
 // its name: what its runs printed (ServiceLog) and, of one that runs Claude Code,
 // its debug log (ServiceDebugLog) and those of its sessions.

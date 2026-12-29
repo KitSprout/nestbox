@@ -12,6 +12,8 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
+	"nestbox/internal/keeper/versionfile"
 	"nestbox/internal/logx"
 )
 
@@ -99,14 +101,14 @@ type upgrade struct {
 var errUnproven = logx.Code(errors.New("refused: this warden is on trial and has not said its hello"), ipc.CodeUnproven)
 
 // versions is the state's warden record, created when missing.
-func (k *keeper) versions() *WardenVersions {
+func (k *keeper) versions() *statefile.WardenVersions {
 	if k.st.WardenVersions == nil {
-		k.st.WardenVersions = &WardenVersions{}
+		k.st.WardenVersions = &statefile.WardenVersions{}
 	}
 	return k.st.WardenVersions
 }
 
-func (k *keeper) trial() *WardenTrial {
+func (k *keeper) trial() *statefile.WardenTrial {
 	if k.st.WardenVersions == nil {
 		return nil
 	}
@@ -132,7 +134,7 @@ func (k *keeper) bad() []string {
 
 // knownGood is the known-good warden: the record, or the keeper's own
 // executable while there is none (chooseWarden records one at start).
-func (k *keeper) knownGood() KnownGoodWarden {
+func (k *keeper) knownGood() statefile.KnownGoodWarden {
 	if v := k.st.WardenVersions; v != nil && v.KnownGood != nil {
 		return *v.KnownGood
 	}
@@ -144,7 +146,7 @@ func (k *keeper) knownGood() KnownGoodWarden {
 // link does. It is resolved once, the first time it is asked (the keeper's
 // start): bin/nestbox moving while this keeper runs does not change what its
 // own executable is.
-func (k *keeper) ownWarden() KnownGoodWarden {
+func (k *keeper) ownWarden() statefile.KnownGoodWarden {
 	if k.own == nil {
 		exe := k.cfg.WardenExe
 		if abs, err := filepath.Abs(exe); err == nil {
@@ -153,7 +155,7 @@ func (k *keeper) ownWarden() KnownGoodWarden {
 		if r, err := filepath.EvalSymlinks(exe); err == nil {
 			exe = r
 		}
-		k.own = &KnownGoodWarden{Exe: exe, Version: k.cfg.Version, Keeper: k.cfg.Version}
+		k.own = &statefile.KnownGoodWarden{Exe: exe, Version: k.cfg.Version, Keeper: k.cfg.Version}
 	}
 	return *k.own
 }
@@ -163,7 +165,7 @@ func (k *keeper) ownWarden() KnownGoodWarden {
 // it is the new keeper on trial (keepertrial.go) and the keeper it came from
 // was of that lineage; so a new keeper does not start its own executable as
 // the warden, which would upgrade the warden without a warden trial.
-func (k *keeper) ofLineage(kg KnownGoodWarden) bool {
+func (k *keeper) ofLineage(kg statefile.KnownGoodWarden) bool {
 	v := k.cfg.Version
 	if kg.Keeper == v || kg.Version == v {
 		return true
@@ -196,7 +198,7 @@ func (k *keeper) chooseWarden() bool {
 	case kg.Exe == own.Exe:
 		return k.claimKnownGood() // the keeper's own executable: started as it is
 	default:
-		err := checkWardenFile(kg.Exe, os.Getuid())
+		err := versionfile.CheckFile(kg.Exe, os.Getuid())
 		if err == nil {
 			return k.claimKnownGood()
 		}
@@ -307,7 +309,7 @@ func (k *keeper) startTrialWarden() {
 	}
 	t.Attempts++
 	k.save()
-	err := checkWardenFile(t.Exe, os.Getuid())
+	err := versionfile.CheckFile(t.Exe, os.Getuid())
 	pid := 0
 	if err != nil {
 		k.refuseWardenFile(t.Version, err, "The warden on trial fails its file check; it is not started.")
@@ -378,7 +380,7 @@ func (k *keeper) rollBack() {
 	k.log.Info("warden.rollback", "Rolled back to the known-good warden.", "from", t.Version, "to", to, "detail", wardenDetail(t, to))
 }
 
-func wardenDetail(t *WardenTrial, to string) string {
+func wardenDetail(t *statefile.WardenTrial, to string) string {
 	return rollbackDetail("warden", t.Version, to, t.Failures, "starts")
 }
 
@@ -402,7 +404,7 @@ func rollbackDetail(role, from, to string, failures []string, unit string) strin
 func (k *keeper) endTrial(kept bool) {
 	v := k.versions()
 	if t := v.Trial; t != nil && kept {
-		v.KnownGood = &KnownGoodWarden{Exe: t.Exe, Version: t.Version, Keeper: k.cfg.Version}
+		v.KnownGood = &statefile.KnownGoodWarden{Exe: t.Exe, Version: t.Version, Keeper: k.cfg.Version}
 	}
 	v.Trial = nil
 	k.stopUpgradeTimers()
@@ -427,7 +429,7 @@ func (k *keeper) onUpgradeWarden(m ipc.Message, ack func(error)) {
 		return
 	}
 	ack(nil)
-	k.versions().Trial = &WardenTrial{Exe: exe, Version: m.Version, TrialTime: m.TrialTime}
+	k.versions().Trial = &statefile.WardenTrial{Exe: exe, Version: m.Version, TrialTime: m.TrialTime}
 	k.save()
 	if k.wardenExit == nil { // no warden process: cannot happen, the request came from one
 		log.Info("warden.upgrade", "Upgrading the warden; no warden runs.", "from", k.knownGood().Version)
@@ -453,7 +455,7 @@ func (k *keeper) checkUpgrade(exe, version string) (string, error) {
 	if k.onKeeperTrial() {
 		return "", errOnTrial(k.st.KeeperTrial)
 	}
-	if err := k.checkVersionPath(exe, version); err != nil {
+	if err := versionfile.CheckPath(k.cfg.Layout, exe, version); err != nil {
 		return "", err
 	}
 	if version == k.knownGood().Version {
@@ -462,70 +464,7 @@ func (k *keeper) checkUpgrade(exe, version string) (string, error) {
 	if slices.Contains(k.bad(), version) {
 		return "", logx.Code(fmt.Errorf("version %s is on the keeper's bad list", version), ipc.CodeBadVersion)
 	}
-	return k.checkVersionFile(exe, version)
-}
-
-// checkVersionPath is the first half of the upgrade checks of a new version's
-// executable, for upgrade_warden and upgrade_keeper: the version is one path
-// element and exe is exactly <data>/versions/nestbox/<version>/nestbox.
-func (k *keeper) checkVersionPath(exe, version string) error {
-	if version == "" || version == "." || version == ".." || strings.ContainsAny(version, "/\x00") {
-		return logx.Code(fmt.Errorf("version %q is not one path element", version), ipc.CodeNotVersionPath)
-	}
-	want := k.cfg.Layout.NestboxExe(version)
-	if !filepath.IsAbs(exe) || exe != want {
-		return logx.Code(fmt.Errorf("exe %q is not %s", exe, want), ipc.CodeNotVersionPath)
-	}
-	return nil
-}
-
-// checkVersionFile is the second half: exe, resolved, stays inside its
-// version's folder and passes checkWardenFile. It returns exe resolved.
-func (k *keeper) checkVersionFile(exe, version string) (string, error) {
-	res, err := filepath.EvalSymlinks(exe)
-	if err != nil {
-		return "", logx.Code(err, ipc.CodeMissing)
-	}
-	// The version folder is taken under versions/nestbox resolved, not
-	// resolved itself: a version folder that is a link elsewhere does not
-	// count (the data location itself may be under one: /tmp on macOS).
-	dir := k.cfg.Layout.NestboxDir(version)
-	root, err := filepath.EvalSymlinks(filepath.Dir(dir))
-	if err != nil {
-		return "", logx.Code(err, ipc.CodeMissing)
-	}
-	if !strings.HasPrefix(res, filepath.Join(root, version)+string(filepath.Separator)) {
-		return "", logx.Code(fmt.Errorf("%s resolves to %s, outside %s", exe, res, dir), ipc.CodeOutsideVersion)
-	}
-	if err := checkWardenFile(res, os.Getuid()); err != nil {
-		return "", err
-	}
-	return res, nil
-}
-
-// checkWardenFile says whether path may be started as a warden or a keeper
-// (the upgrade's file checks): after resolving links a regular file,
-// executable by its owner, owned by uid (the keeper's) and writable by no one
-// else. The error carries the failed check as its reason code.
-func checkWardenFile(path string, uid int) error {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return logx.Code(err, ipc.CodeMissing)
-	}
-	if !fi.Mode().IsRegular() {
-		return logx.Code(fmt.Errorf("%s is not a regular file", path), ipc.CodeNotRegular)
-	}
-	perm := fi.Mode().Perm()
-	if perm&0o100 == 0 {
-		return logx.Code(fmt.Errorf("%s is not executable (%v)", path, perm), ipc.CodeNotExecutable)
-	}
-	if perm&0o022 != 0 {
-		return logx.Code(fmt.Errorf("%s is writable by group or others (%v)", path, perm), ipc.CodeWritable)
-	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != uid {
-		return logx.Code(fmt.Errorf("%s is not owned by uid %d", path, uid), ipc.CodeNotOwner)
-	}
-	return nil
+	return versionfile.Check(k.cfg.Layout, exe, version)
 }
 
 // trialUnproven says whether the connected warden is on trial and has not said

@@ -54,5 +54,9 @@ func (x *ExtensionChanges) Answer(req api.Request) api.Response {
 
 // OfExtension says whether an operation changes an extension.
 func OfExtension(op string) bool {
-	return op == extension.KindSet || op == extension.KindRemove || op == extension.OpSecrets
+	switch op {
+	case extension.KindAdd, extension.KindUpdate, extension.KindSet, extension.KindRemove, extension.OpLook, extension.OpLookEnd, extension.OpSecrets:
+		return true
+	}
+	return false
 }

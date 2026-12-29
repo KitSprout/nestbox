@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/switchlog"
 )
 
@@ -39,10 +40,10 @@ func TestTheStateFileNamesServicesByKindAndName(t *testing.T) {
 		return sp.WithID()
 	}
 	notes, sameName, run := ipc.Extension("notes"), ipc.Folder("notes"), ipc.Service{Kind: "run", Name: "7"}
-	st := State{Schema: StateSchema, Services: map[ipc.Service]ProcRef{notes: {PID: 3}, sameName: {PID: 2}, run: {PID: 4}}, Desired: Desired{
+	st := statefile.State{Schema: statefile.Schema, Services: map[ipc.Service]statefile.ProcRef{notes: {PID: 3}, sameName: {PID: 2}, run: {PID: 4}}, Desired: statefile.Desired{
 		Specs: []ipc.LaunchSpec{spec(ipc.Folder("entry")), spec(sameName), spec(notes), spec(run)}, Disabled: []ipc.Service{sameName},
 		Holds: []ipc.Hold{{Service: notes, Module: "m", Reason: "r"}}}}
-	if err := saveState(path, st); err != nil {
+	if err := statefile.Save(path, st); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(path)
@@ -73,7 +74,7 @@ func TestTheStateFileNamesServicesByKindAndName(t *testing.T) {
 			t.Errorf("the file names %q, want %q", x.got, x.want)
 		}
 	}
-	got, err := loadState(path)
+	got, err := statefile.Load(path)
 	if err != nil || !reflect.DeepEqual(got, st) {
 		t.Errorf("read back as %+v, %v; want %+v", got, err, st)
 	}
@@ -87,7 +88,7 @@ func TestTheOlderStateIsTakenOverOnce(t *testing.T) {
 	if err := putFile(l.KeeperState(), olderState); err != nil {
 		t.Fatal(err)
 	}
-	specs, err := ReadSpecs(l)
+	specs, err := statefile.ReadSpecs(l)
 	if err != nil || len(specs) != 1 || specs[0].Name != "web" {
 		t.Fatalf("the specs read: %+v, %v", specs, err)
 	}
@@ -96,8 +97,8 @@ func TestTheOlderStateIsTakenOverOnce(t *testing.T) {
 	if st := readState(t, l); len(st.Desired.Specs) != 1 || len(st.PendingRecords) != 1 || st.WardenVersions != nil || st.KeeperTrial != nil {
 		t.Errorf("taken over: %+v", st)
 	}
-	k.applyDesired(Desired{})
-	if st, err := ReadState(l); err != nil || len(st.Desired.Specs) != 0 {
+	k.applyDesired(statefile.Desired{})
+	if st, err := statefile.Read(l); err != nil || len(st.Desired.Specs) != 0 {
 		t.Errorf("the state read: %+v, %v", st.Desired, err)
 	}
 	k, _ = quietKeeper(l)
@@ -137,9 +138,9 @@ func TestTheStateIsReadFromTheFileOfTheVersionInUse(t *testing.T) {
 			}
 		}
 		if slices.Contains(tc.have, own) {
-			writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec(own, "x")}}})
+			writeState(t, l, statefile.State{Desired: statefile.Desired{Specs: []ipc.LaunchSpec{shSpec(own, "x")}}})
 		}
-		st, err := ReadState(l)
+		st, err := statefile.Read(l)
 		if err != nil || len(st.Desired.Specs) != 1 || st.Desired.Specs[0].Name != tc.want {
 			t.Errorf("%s: read %+v, %v; want that of %s", name, st.Desired.Specs, err, tc.want)
 		}
@@ -160,7 +161,7 @@ func TestTheStateOfARealOlderKeeperIsTakenOver(t *testing.T) {
 			Specs    []map[string]any
 			Disabled []string
 		}
-		Services map[string]ProcRef
+		Services map[string]statefile.ProcRef
 	}
 	if err := json.Unmarshal(b, &left); err != nil || len(left.Desired.Specs) == 0 || len(left.Services) == 0 {
 		t.Fatalf("the file of 0.4.1: %v, %+v", err, left)
@@ -191,11 +192,11 @@ func TestTheStateOfARealOlderKeeperIsTakenOver(t *testing.T) {
 		if !slices.Equal(got.Desired.Disabled, []ipc.Service{ipc.Folder(left.Desired.Disabled[0])}) || got.Warden == nil || got.WardenVersions != nil {
 			t.Errorf("%s: %+v, the warden %+v, the versions %+v", try, got.Desired.Disabled, got.Warden, got.WardenVersions)
 		}
-		if own, err := loadState(l.KeeperFile()); err != nil || !reflect.DeepEqual(toFile(own), toFile(got)) {
+		if own, err := statefile.Load(l.KeeperFile()); err != nil || !reflect.DeepEqual(statefile.ToFile(own), statefile.ToFile(got)) {
 			t.Errorf("%s: its own file holds %+v, %v", try, own, err)
 		}
 	}
-	if err := saveState(l.KeeperFile(), State{Desired: Desired{Disabled: []ipc.Service{ipc.Extension("notes")}}}); err != nil {
+	if err := statefile.Save(l.KeeperFile(), statefile.State{Desired: statefile.Desired{Disabled: []ipc.Service{ipc.Extension("notes")}}}); err != nil {
 		t.Fatal(err)
 	}
 	k, _ := quietKeeper(l)
@@ -216,7 +217,7 @@ func TestTheRecordsOfAnEarlierKeeperSaySo(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	web := ipc.Folder("web")
-	st := emptyState()
+	st := statefile.Empty()
 	st.PendingRecords = []ipc.Record{{At: time.Date(2027, 3, 2, 14, 0, 0, 0, time.UTC), Kind: ipc.RecordServiceExited, Service: &web,
 		Detail: "web exit 1", Proc: &ipc.ServiceProc{Service: web, State: ipc.StateExited, Restarts: 5}}}
 	writeState(t, l, st)
