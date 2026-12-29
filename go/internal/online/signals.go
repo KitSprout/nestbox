@@ -74,14 +74,15 @@ func (m *Module) readOutput(folder string, ended int, since time.Time, p ipc.Ser
 		}
 		text := out.Run(s.pid)
 		in := debugInput{Logs: m.debugLogs(folder), Since: s.started, Now: m.c.Now()}
+		in.Texts = m.textsFor(folder)
 		pid := s.pid
 		core.Go(m.c, "online.debug_log", 0, in, func(_ context.Context, in debugInput) (debugSignals, error) {
-			return readDebug(in.Logs, in.Since, in.Now), nil
+			return readDebug(in.Logs, in.Since, in.Now, in.Texts), nil
 		}, func(dbg debugSignals, _ error) {
 			if s.pid != pid {
 				return
 			}
-			m.judgeRunning(folder, text, wholeRun(out, pid), dbg)
+			m.judgeRunning(folder, text, wholeRun(out, pid), dbg, in.Texts)
 		})
 	})
 }
@@ -96,6 +97,7 @@ func (m *Module) debugLogs(folder string) []string {
 type debugInput struct {
 	Logs       []string
 	Since, Now time.Time
+	Texts      *texts // takes the texts of a run that goes on
 }
 
 // noteRunLog tells once per run whether its debug log has a line of the run:
@@ -121,7 +123,7 @@ func (m *Module) noteEndedRunLog(folder string, s *folderState, pid int, since t
 	}
 	in := debugInput{Logs: m.debugLogs(folder), Since: since, Now: m.c.Now()}
 	core.Go(m.c, "online.debug_log", 0, in, func(_ context.Context, in debugInput) (debugSignals, error) {
-		return readDebug(in.Logs, in.Since, in.Now), nil
+		return readDebug(in.Logs, in.Since, in.Now, nil), nil
 	}, func(dbg debugSignals, _ error) {
 		if s.logRead == pid || s.logTold == pid {
 			return

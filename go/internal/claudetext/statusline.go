@@ -132,13 +132,16 @@ func classify(line string) (kind, text string) {
 		kind = KindGaveUp
 	case strings.Contains(l, statusReconnecting):
 		kind = KindReconnecting
-	case strings.Contains(l, statusReconnected), hasWord(l, statusConnected), hasWord(l, statusReady):
+	case reconnected(l), hasWord(l, statusConnected), hasWord(l, statusReady):
 		kind = KindConnected
 	default:
 		return "", ""
 	}
 	return kind, spinner.ReplaceAllString(l, "")
 }
+
+// reconnected tells the line of a connection that is there again.
+func reconnected(l string) bool { return strings.Contains(l, statusReconnected) }
 
 // hasWord reports whether w occurs in l not preceded by a letter.
 func hasWord(l, w string) bool {

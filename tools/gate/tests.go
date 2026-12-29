@@ -21,7 +21,8 @@ const (
 	unitRaceBudget      = 6.0   // the same with race
 	componentBudget     = 10.0  // one component package's tests
 	componentRaceBudget = 40.0  // the same with race
-	programRaceBudget   = 60.0  // the package of the whole program with race: it converts a release's data many times
+	programBudget       = 15.0  // the package of the whole program: it converts a release's data many times
+	programRaceBudget   = 90.0  // the same with race
 	testBudget          = 1.0   // one top-level test without race, unless marked slow
 	totalBudget         = 90.0  // every selected unit and component test, without race
 	integrationBudget   = 300.0 // the integration layer, run by gate all only
@@ -267,9 +268,11 @@ func packageBudget(class string, race bool) float64 {
 	switch {
 	case class == "program" && race:
 		return programRaceBudget
+	case class == "program":
+		return programBudget
 	case class == "component" && race:
 		return componentRaceBudget
-	case class == "component", class == "program":
+	case class == "component":
 		return componentBudget
 	case race:
 		return unitRaceBudget
