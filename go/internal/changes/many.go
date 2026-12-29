@@ -152,10 +152,15 @@ func (m *Module) many(a stored.Many) (*many, error) {
 		var text string
 		var done stored.Done
 		if e.Place != nil {
+			if e.Place.IfOwn && old == "" {
+				continue // it counts once the folder has a list of its own
+			}
 			text, err = m.placed(t, *e.Place, cur)
 			if err == nil && text == values.Text(t.key, cur, t.folder) {
-				none = append(none, i)
-				p.note(leftOutText + stored.SettingOf(t.key.Name(), t.of()))
+				if !e.Place.IfOwn {
+					none = append(none, i)
+					p.note(leftOutText + stored.SettingOf(t.key.Name(), t.of()))
+				}
 				continue
 			}
 		} else {
@@ -769,6 +774,10 @@ func did(a *change.Applying, verb string, what []string) {
 // applyKeys writes nestbox's own settings of a change of several, a file at a
 // time, and arranges what they need.
 func (m *Module) applyKeys(a *change.Applying, p *many) {
+	if err := m.listsHold(p); err != nil && a.Progress() == "" { // before anything is written
+		a.Refuse(err)
+		return
+	}
 	before := m.c.Settings()
 	m.copies.ChangeID = a.Change.ID
 	var err error
@@ -788,6 +797,7 @@ func (m *Module) applyKeys(a *change.Applying, p *many) {
 		a.Fail(err)
 		return
 	}
+	m.answerLists(a)
 	a.Done()
 }
 
@@ -854,7 +864,7 @@ func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
 	var a, did stored.Many
 	_ = json.Unmarshal([]byte(r.Content), &did)
 	for _, k := range d.Keys {
-		if back, ok := m.placeBack(did, d, k); ok && listed(k.Folder) {
+		if back, ok := m.placeBack(r, did, d, k); ok && listed(k.Folder) {
 			a.Changes = append(a.Changes, back)
 		} else if items, ok := m.itemsBack(did, k); ok && listed(k.Folder) {
 			a.Changes = append(a.Changes, items)
@@ -898,8 +908,8 @@ func (m *Module) manyOutcome(r confirm.Record) string {
 	if len(d.Rows) == 0 {
 		return "Every setting was as asked for already."
 	}
-	if lists := listsIn(r); r.AskedSession != "" && len(lists) > 0 {
-		return m.listsOutcome(lists)
+	if d.Answer != "" {
+		return d.Answer
 	}
 	out := counts(len(d.Rows)) + " were changed."
 	if len(d.Rows) == 1 {

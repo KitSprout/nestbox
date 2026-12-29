@@ -22,8 +22,9 @@ type Lists struct {
 	// that are each true alone, the first a summary; none where there is nothing to say
 	// of it, as where only the order changes. Done is what is true once it was made, a
 	// paragraph each, and
-	// More what there is to know of it beside its text while it waits.
-	Asked, Done, More func(lists []ListChange) []string
+	// More what it does to the lists, made says whether it was made.
+	Asked, Done func(lists []ListChange) []string
+	More        func(lists []ListChange, made bool) []string
 	// Undo is the change that takes back what another one made of a list.
 	Undo func(c ListChange) Placing
 }
@@ -37,6 +38,8 @@ type ListChange struct {
 	Now    string `json:"now"`
 	// Leaves says that the folder had no list of its own, so that the host's counted.
 	Leaves bool `json:"leaves,omitempty"`
+	// Returns says that the folder's own list goes, so that the host's counts again.
+	Returns bool `json:"returns,omitempty"`
 }
 
 // Placing is a change of a list by its items, each put where the list's module has it
@@ -48,6 +51,8 @@ type Placing struct {
 	In   decl.Items `json:"in,omitempty"`
 	Out  decl.Items `json:"out,omitempty"`
 	Undo bool       `json:"undo,omitempty"`
+	// IfOwn: it counts only where the folder has a list of its own when it is made.
+	IfOwn bool `json:"if_own,omitempty"`
 	// Was, for an Undo, is the list before, by which what comes back finds its place.
 	Was decl.Items `json:"was,omitempty"`
 }

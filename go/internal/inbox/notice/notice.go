@@ -264,3 +264,9 @@ func In(set *settings.Set, folder string) (end, below bool) {
 func IsKey(key string) bool {
 	return strings.HasPrefix(key, inboxGroup+".") || strings.HasPrefix(key, eventsGroup+".")
 }
+
+// Off says that nothing tells the user of the messages that nobody has.
+func Off(set *settings.Set) bool {
+	ways := keyInboxWay.Get(set)
+	return len(ways) == 0 || slices.Contains(ways, off)
+}

@@ -941,7 +941,7 @@ func (m *Module) settingSays(key, folder string) string {
 // listSays tells that of a list; isNew, where it is given, says which items a change put in
 // that was told of already.
 func (m *Module) listSays(list string, isNew func(item any) bool) string {
-	c := lists.Changed{Data: m.isData, Carriers: m.carriers(), Waiting: map[int]lists.Waiting{}}
+	c := lists.Changed{Quiet: notice.Off(m.c.Settings()), Data: m.isData, Carriers: m.carriers(), Waiting: map[int]lists.Waiting{}}
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := m.read(tx, nil)
 		if err != nil {

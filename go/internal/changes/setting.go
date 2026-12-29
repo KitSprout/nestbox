@@ -413,16 +413,16 @@ func (m *Module) settingOutcome(r confirm.Record) string {
 	if json.Unmarshal([]byte(r.Content), &sc) != nil || sc.Key == "" {
 		return ""
 	}
-	if lists := listsIn(r); r.AskedSession != "" && len(lists) > 0 {
-		return m.listsOutcome(lists)
-	}
 	of := ""
 	if short, ok := strings.CutPrefix(r.Target, "folder "); ok {
 		of = " for " + short
 	}
-	out := fmt.Sprintf("%s is %s%s.", sc.Key, values.Person(r.New), of)
 	var d stored.SettingDetails
 	_ = json.Unmarshal([]byte(r.Details), &d)
+	if d.Answer != "" {
+		return d.Answer
+	}
+	out := fmt.Sprintf("%s is %s%s.", sc.Key, values.Person(r.New), of)
 	if len(d.Left) > 0 && !r.NeedsConfirm { // else the text that was asked about says it
 		out += " " + wording.LeftOut(len(sc.Add) > 0, d.Left) + "."
 	}
@@ -581,6 +581,7 @@ func (m *Module) applySetting(a *change.Applying) {
 		return
 	}
 	m.effects(before, true, a.Change.ID, sc.Now)
+	m.answerLists(a)
 	a.Done()
 }
 

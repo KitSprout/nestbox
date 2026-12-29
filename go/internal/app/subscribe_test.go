@@ -257,8 +257,8 @@ Each turn uses usage and reads the whole context of git/2 (252k now).`)
 		t.Errorf("the question shows %+v", q)
 	}
 	sameText(t, "waiting, in nestbox changes show", recordShown(a, id).More, `
-Set in defaults.deliver, which counts for the whole host, as item 1: from person:kim, automatic, session git/2.
-Taken out of defaults.deliver, which counts for the whole host: from person:kim, automatic, session git/3.`)
+Puts into defaults.deliver, which counts for the whole host, as item 1: from person:kim, automatic, session git/2.
+Takes out of defaults.deliver, which counts for the whole host: from person:kim, automatic, session git/3.`)
 	answer := a.mustYes("git/2", id)
 	kim2 := strings.Replace(kim3, "git/3", "git/2", 1)
 	a.want("after it", kim2, "-")
@@ -266,7 +266,7 @@ Taken out of defaults.deliver, which counts for the whole host: from person:kim,
 The user said yes to: Messages from person:kim start a turn in git/2 as soon as they arrive.
 Messages from person:kim come into git/2; until now git/3 got them. 14 come in now.
 Set in defaults.deliver, which counts for the whole host, as item 1: from person:kim, automatic, session git/2. Taken out of defaults.deliver, which counts for the whole host: from person:kim, automatic, session git/3.
-Each turn that item 1 begins spends usage and reads the whole context of git/2. Claude tells you about the messages of pigeon and does not act on them; 'nestbox extensions set pigeon' changes that. git/2 asks before it runs commands, so a turn can wait there for your answer. Once git/2 is archived, its messages wait in the inbox until an item names another session.
+Each turn that item 1 begins spends usage and reads the whole context of git/2. Claude tells you about the messages of pigeon and does not act on them; 'nestbox extensions set pigeon' changes that. git/2 asks before it runs commands, so a turn can wait there for your answer. Once git/2 is archived, its messages wait in the inbox until an item names another session. Nothing tells you of messages that wait so; 'nestbox settings set inbox.notice.way next_turn' has nestbox do it.
 And another module's word.`)
 	if r := recordShown(a, id); r.AskedByAddress != "box/git/2" || r.What != "Messages from person:kim start a turn in git/2 as soon as they arrive." || !strings.Contains(r.More, "as item 1: from person:kim, automatic, session git/2.") {
 		t.Errorf("%+v", r)
@@ -333,8 +333,24 @@ func TestTheTextOfWhatASessionAsksForSaysOnlyWhatIsTrue(t *testing.T) {
 		{name: "a wider item of another session", how: "data", host: `{ session = "git/3", way = "automatic" }, ` + kim3, items: `{"from":"person:kim","way":"next_turn"}`,
 			want: "Messages from person:kim come into git/2 with your next message there." + wait14 + not3 + "\nClaude tells you about them and does not act on them."},
 		{name: "several at once", how: "data", host: kim3, items: `{"from":"person:kim","way":"automatic"},{"from":"docs/1","way":"automatic"}`,
-			want: "Messages from docs/1 start a turn in git/2 as soon as they arrive.\nClaude acts on what they ask for.\nMessages from person:kim start a turn in git/2 as soon as they arrive.\n14 are waiting and come in now, the oldest from 2026-12-01 09:00." + not3 +
-				"\nClaude tells you about them and does not act on them." + usage},
+			want: "Messages from person:kim start a turn in git/2 as soon as they arrive.\n14 are waiting and come in now, the oldest from 2026-12-01 09:00." + not3 +
+				"\nClaude tells you about them and does not act on them.\nMessages from docs/1 start a turn in git/2 as soon as they arrive.\nClaude acts on what they ask for." + usage},
+		{name: "one that stands behind a wider one", how: "data", host: `{ way = "manual" }, { from = "person:kim", session = "git/2", way = "automatic" }`, items: `{"from":"person:kim","way":"automatic"}`,
+			want: "Messages from person:kim start a turn in git/2 as soon as they arrive.\nClaude tells you about them and does not act on them." + usage},
+		{name: "a group with words of its own", how: "data", items: `{"to":"group:a team. Nobody else's","from":"extension:pigeon","way":"manual"}`,
+			want: "Messages from extension:pigeon sent to the group \"a team. Nobody else's\" wait in the inbox until you ask for them."},
+		{name: "one that kept them", how: "data", host: `{ from = "person:kim", session = "git/3", way = "manual" }`, items: `{"from":"person:kim","way":"next_turn"}`,
+			want: "Messages from person:kim come into git/2 with your next message there.\nClaude tells you about them and does not act on them."},
+		{name: "sessions' messages as information", how: "data", items: `{"from":"docs","way":"next_turn"}`, set: func(a *asks) {
+			if r := a.h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: "setting", Content: json.RawMessage(`{"key":"folder.peer_messages","folder":"git","value":"data"}`)}); !r.OK {
+				a.t.Fatalf("%+v", r.Error)
+			} else {
+				var p change.Proposed
+				a.h.Decode(r, &p)
+				a.h.Call(coretest.Terminal(), true, coredecl.OpConfirm, change.ConfirmArgs{ID: p.ID})
+				a.h.Settle()
+			}
+		}, want: "Messages from docs come into git/2 with your next message there.\nClaude tells you about them and does not act on them."},
 		{name: "no longer", how: "data", op: inbox.OpUnsubscribe, host: strings.Replace(kim3, "git/3", "git/2", 1), want: "Messages from person:kim no longer come into git/2 by themselves."},
 		{name: "no longer, and another item takes them", how: "data", op: inbox.OpUnsubscribe, host: strings.Replace(kim3, "git/3", "git/2", 1) + `, { session = "git/4", way = "automatic" }`,
 			want: "Messages from person:kim no longer come into git/2 by themselves.\nBy the next item, messages from anyone start a turn in git/4 as soon as they arrive."},
@@ -582,13 +598,20 @@ func TestAYesCountsForTheListsAsTheyStandThen(t *testing.T) {
 		t.Error(text)
 	}
 
-	// An edit of the file that nestbox has not taken up yet stays.
-	a, id = begin()
-	file := a.c.Layout().HostSettings()
-	b, _ := os.ReadFile(file)
-	putFile(t, file, strings.Replace(string(b), "automatic", "manual", 1))
-	a.mustYes("git/2", id)
-	a.want("a hand edit", kim2+", "+strings.Replace(kim3, "automatic", "manual", 1), "-")
+	// An edit of the file that nestbox has not taken up yet counts like any other: it stays,
+	// and refuses the change where it is of an item that goes.
+	for edit, applied := range map[string]bool{"# mine": true, "automatic": false} {
+		a, id = begin()
+		file := a.c.Layout().HostSettings()
+		b, _ := os.ReadFile(file)
+		by := map[bool]string{true: "# yours", false: "manual"}[applied]
+		putFile(t, file, strings.Replace(string(b), edit, by, 1))
+		a.mustYes("git/2", id)
+		b, _ = os.ReadFile(file)
+		if (recordShown(a, id).State == "applied") != applied || !strings.Contains(string(b), by) || strings.Contains(string(b), "git/2") != applied {
+			t.Errorf("a hand edit of %q: %s\n%s", edit, recordShown(a, id).State, b)
+		}
+	}
 
 	// A list that the change gave the folder goes with the last of its items.
 	a = asksWith(t, "", "")
@@ -628,6 +651,7 @@ func TestWhatASessionCannotAskForIsRefusedWithTheReason(t *testing.T) {
 		{"git/9", inbox.OpSubscribe, `{"way":"next_turn"}`, "does not know this session's address yet"},
 		{"git/2", inbox.OpUnsubscribe, `{"from":"person:lee"}`, "no item for git/2 is within what you name; there is automatic, session git/2; from person:kim, kind reply, next turn, session git/2"},
 		{"git/2", inbox.OpUnsubscribe, `{"from":"person:kim","kind":"reply"}`, "Replies from person:kim would still come into git/2 by another item: automatic, session git/2; name that one too"},
+		{"git/2", inbox.OpSubscribe, `{"from":"git/2","way":"automatic"}`, "item 1 is for what this session sends itself, which does not come back to it"},
 		{"git/3", inbox.OpUnsubscribe, ``, "=Nothing was asked for: no item names git/3, so nothing comes in here by one."},
 	} {
 		r := a.tool(c.from, c.op, json.RawMessage(`{"items":[`+c.items+`]}`))
@@ -677,7 +701,7 @@ func TestTheEntrysProposalOfADeliveryListHasTheSameText(t *testing.T) {
 			t.Errorf("%s: %s", kind, answer)
 		}
 		back, text := propose(a, change.KindRevert, `{"id":"`+id+`"}`)
-		sameText(t, "undone", text, "Messages from docs no longer come into git/3 by themselves, undoing "+id+".")
+		sameText(t, "undone", text, "Messages from docs no longer come into git/3 by themselves, undoing "+id+".\ngit follows defaults.deliver again.")
 		a.mustYes("entry/1", back)
 		a.want("undone", "", "-")
 	}
@@ -694,11 +718,18 @@ func TestTheEntrysProposalOfADeliveryListHasTheSameText(t *testing.T) {
 	a.h.Settle()
 	a.want("at a terminal", `{ way = "next_turn" }`, "-")
 
-	// Where only the order changes, or not all can be told so, it has the text of any setting.
+	// An item that comes to stand before others is told of as a new one is; where an item goes
+	// that kept messages in the inbox, the change has the text of any setting.
 	a = asksWith(t, kim3+`, { way = "next_turn" }`, "")
 	_, text = propose(a, "setting", `{"key":"defaults.deliver","value":"[{way = \"next_turn\"}, {from = \"person:kim\", session = \"git/3\", way = \"automatic\"}, {from = \"docs\"}]"}`)
-	if !strings.HasPrefix(text, "Set defaults.deliver to ") || !strings.Contains(text, "Value now: ") {
-		t.Errorf("another order: %s", text)
+	sameText(t, "another order", text, `Messages from docs wait in the inbox until you ask for them.
+Messages from anyone come into the session each is for with your next message there.
+They no longer come into git/3.
+Claude acts on what sessions ask for; extensions' messages are handled as set for each.`)
+	a = asksWith(t, `{ from = "docs", way = "manual" }`, "")
+	_, text = propose(a, "setting", `{"key":"defaults.deliver","value":"[]"}`)
+	if !strings.HasPrefix(text, "Set defaults.deliver to ") || !strings.Contains(text, "(currently [{ from") {
+		t.Errorf("one that kept messages goes: %s", text)
 	}
 }
 
@@ -744,4 +775,116 @@ func TestTheEntrysSessionAsksForItsOwnMessages(t *testing.T) {
 	id, text = a.subscribe("entry/1", inbox.OpUnsubscribe, "")
 	sameText(t, "taken out", text, "Messages from docs no longer come into entry/1 by themselves.\nBy the next item, messages from anyone come into the session each is for with your next message there.")
 	a.mustYes("entry/1", id)
+}
+
+func (a *asks) revert(id string) {
+	a.t.Helper()
+	if r := a.h.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: id}); !r.OK {
+		a.t.Fatalf("%+v", r.Error)
+	}
+	a.h.Settle()
+}
+
+// What a session asks for holds for that session: the item that serves every session, and
+// another session's for the answers to it, stay.
+func TestASessionsItemTakesNothingFromOtherSessions(t *testing.T) {
+	t.Parallel()
+	const wide, reply2 = `{ way = "next_turn" }`, `{ kind = "reply", session = "git/2", way = "next_turn" }`
+	a := asksWith(t, wide, "")
+	id, _ := a.subscribe("git/2", inbox.OpSubscribe, `{"way":"next_turn"}`)
+	a.mustYes("git/2", id)
+	all := `{ session = "git/2", way = "next_turn" }, ` + wide
+	a.want("the general item", all, all)
+
+	a = asksWith(t, `{ kind = "reply", way = "next_turn" }`, reply2)
+	id, text := a.subscribe("git/3", inbox.OpSubscribe, `{"kind":"reply","way":"next_turn"}`)
+	if strings.Contains(text, "no longer") {
+		t.Error(text)
+	}
+	a.mustYes("git/3", id)
+	a.want("answers", `{ kind = "reply", way = "next_turn" }`, strings.Replace(reply2, "git/2", "git/3", 1)+", "+reply2)
+}
+
+// A folder that gets a list of its own before the yes gets the item too, since that list
+// decides for its messages then; and all of several items go into one that is made.
+func TestAnItemReachesTheFoldersListAlsoWhereItCameSince(t *testing.T) {
+	t.Parallel()
+	const kim, docs = `{ from = "person:kim", session = "git/2", way = "next_turn" }`, `{ from = "docs", session = "git/3", way = "next_turn" }`
+	for _, first := range []string{"git/2", "git/3"} {
+		a := asksWith(t, "", "")
+		a.pigeon(extension.HandlingData, "")
+		ids := map[string]string{}
+		ids["git/2"], _ = a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"}`)
+		ids["git/3"], _ = a.subscribe("git/3", inbox.OpSubscribe, `{"from":"docs","way":"next_turn"}`)
+		a.mustYes(first, ids[first])
+		a.mustYes(map[string]string{"git/2": "git/3", "git/3": "git/2"}[first], ids[map[string]string{"git/2": "git/3", "git/3": "git/2"}[first]])
+		if h, g := a.lists(); h != "["+kim+"]" || !strings.Contains(g, kim) || !strings.Contains(g, docs) {
+			t.Errorf("%s first: %s and %s", first, h, g)
+		}
+	}
+	a := asksWith(t, "", "")
+	a.pigeon(extension.HandlingData, "")
+	id, _ := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"},{"from":"docs","way":"next_turn"}`)
+	a.mustYes("git/2", id)
+	a.want("both at once", kim, kim+", "+strings.Replace(docs, "git/3", "git/2", 1))
+}
+
+// Each revert takes back its own, in whatever order, and the folder follows the host again
+// after the last; one that is undone itself brings the item back and keeps what came since.
+func TestRevertsOfAFoldersListKeepWhatOthersPutIn(t *testing.T) {
+	t.Parallel()
+	const host, docs1 = `{ from = "web", way = "manual" }`, `{ from = "docs/1", session = "git/4", way = "next_turn" }`
+	for _, firstToo := range []bool{true, false} {
+		a := asksWith(t, host, "")
+		one, _ := a.subscribe("git/3", inbox.OpSubscribe, `{"from":"docs","way":"next_turn"}`)
+		a.mustYes("git/3", one)
+		two, _ := a.subscribe("git/4", inbox.OpSubscribe, `{"from":"docs/1","way":"next_turn"}`)
+		a.mustYes("git/4", two)
+		if firstToo {
+			a.revert(one)
+			if _, g := a.lists(); !strings.Contains(g, docs1) || !strings.Contains(g, host) || strings.Contains(g, "git/3") {
+				t.Errorf("the first undone: %s", g)
+			}
+			a.revert(two)
+		} else {
+			a.revert(two)
+			a.revert(one)
+		}
+		a.want("both undone", host, "-")
+	}
+	a := asksWith(t, host, "")
+	a.pigeon(extension.HandlingData, "")
+	id, _ := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"}`)
+	a.mustYes("git/2", id)
+	a.revert(id)
+	a.want("undone", host, "-")
+	var recs change.ListReply
+	a.h.Decode(a.h.Call(coretest.Terminal(), true, coredecl.OpList, change.ListArgs{All: true}), &recs)
+	lee, _ := a.subscribe("git/4", inbox.OpSubscribe, `{"from":"person:lee","way":"next_turn"}`)
+	a.mustYes("git/4", lee)
+	a.revert(recs.Changes[0].ID)
+	if h, _ := a.lists(); !strings.Contains(h, "person:kim") || !strings.Contains(h, "person:lee") || !strings.Contains(h, host) {
+		t.Errorf("the undoing undone: %s", h)
+	}
+	if r := recordShown(a, id); !strings.Contains(r.More, "come into git/2") {
+		t.Errorf("what was told: %s", r.More)
+	}
+	// What waits for several is told of each.
+	a = asksWith(t, "", "")
+	a.pigeon(extension.HandlingData, "")
+	a.writes("kim", 1)
+	a.writes("lee", 1)
+	if _, text := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"},{"from":"person:lee","way":"next_turn"}`); strings.Count(text, "This includes 1 that is waiting") != 2 {
+		t.Error(text)
+	}
+}
+
+// That the session read others' messages in the turn stands below the sentences.
+func TestThatTheSessionReadOthersMessagesStandsBelow(t *testing.T) {
+	t.Parallel()
+	a := asksWith(t, "", "")
+	a.c.Publish(facts.SetReadOthers("cse_g2", true))
+	a.h.Settle()
+	_, text := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"docs","way":"next_turn"}`)
+	sameText(t, "read others", text, "Messages from docs come into git/2 with your next message there.\nClaude acts on what they ask for.\nThe session that asked read other sessions' messages in the same turn.")
 }

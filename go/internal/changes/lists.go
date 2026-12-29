@@ -2,6 +2,7 @@ package changes
 
 import (
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
+	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
 )
@@ -28,7 +30,7 @@ func (m *Module) listChange(t target, next *settings.Set) *change.ListChange {
 		return nil
 	}
 	return &change.ListChange{Key: t.key.Name(), Folder: t.of(), Was: values.Text(t.key, cur, t.folder), Now: values.Text(t.key, next, t.folder),
-		Leaves: follows(t, cur) != "" && follows(t, next) == ""}
+		Leaves: follows(t, cur) != "" && follows(t, next) == "", Returns: follows(t, cur) == "" && follows(t, next) != ""}
 }
 
 // ofSession has the targets that are such lists count as the asking session's alone: what
@@ -58,14 +60,36 @@ func (m *Module) placeEdit(p change.Placing, t target, text string) func([]byte)
 			return t.edit(text)(src)
 		}
 		own, err := m.placed(t, p, set)
-		if change.ReasonOf(err) != "" { // a hand edit changed an item that goes
-			p.Undo = true
-			own, err = m.placed(t, p, set)
-		}
 		if err != nil {
 			return nil, err
 		}
 		return t.edit(own)(src)
+	}
+}
+
+// listsHold refuses a change of such lists where the file has another list than the one in
+// force, by an edit by hand, and an item that goes was changed there.
+func (m *Module) listsHold(p *many) error {
+	if len(p.Lists) == 0 {
+		return nil
+	}
+	for _, f := range p.files {
+		src, err := os.ReadFile(settingsfile.Path(m.c.Layout(), f))
+		if err != nil {
+			continue // which the write tells
+		}
+		if _, err := p.edit(f)(src); change.ReasonOf(err) != "" {
+			return err
+		}
+	}
+	return nil
+}
+
+// answerLists records what is true once a session's change of such lists alone was made.
+func (m *Module) answerLists(a *change.Applying) {
+	r := a.Record()
+	if lists := listsIn(r); r.AskedSession != "" && len(lists) > 0 {
+		a.Answer(m.listsOutcome(lists))
 	}
 }
 
@@ -92,11 +116,11 @@ func (m *Module) placedAlready(args *stored.Many, was stored.ManyDetails, again 
 // placeBack undoes what a change made of such a list where the list may have become another
 // one since: what it put in goes, what it took out comes back, and all else stays, an edit by
 // hand that is not taken up yet too. false for any other setting.
-func (m *Module) placeBack(did stored.Many, d stored.ManyDetails, k stored.KeyChange) (stored.Part, bool) {
+func (m *Module) placeBack(r confirm.Record, did stored.Many, d stored.ManyDetails, k stored.KeyChange) (stored.Part, bool) {
 	l := core.ListsOf(m.c)
 	i := slices.IndexFunc(did.Changes, func(p stored.Part) bool {
 		t, err := m.resolve(p.Setting())
-		return p.Place != nil && err == nil && t.key.Name() == k.Name && t.folder == k.Folder
+		return (p.Place != nil || r.RevertOf != "") && p.Key != "" && err == nil && t.key.Name() == k.Name && t.folder == k.Folder
 	})
 	if i < 0 || !l.Owns(k.Name) {
 		return stored.Part{}, false
@@ -116,13 +140,36 @@ func (m *Module) placeBack(did stored.Many, d stored.ManyDetails, k stored.KeyCh
 		}
 		return out, true
 	}
-	if left, err := m.placed(t, back, m.c.Settings()); err == nil && d.Lists[at].Leaves && len(emptied(left)) == 0 {
+	if left, err := m.placed(t, back, m.c.Settings()); err == nil && t.folder+t.service != "" && own.Own(m.c.Settings(), t.folder) != "" &&
+		(d.Lists[at].Leaves && empty(t.key, left) || left == m.parentText(t) && m.gaveList(k.Name, t.of())) {
 		return stored.Part{Key: part.Key, Folder: part.Folder, Remove: true}, true
 	}
 	return stored.Part{Key: part.Key, Folder: part.Folder, Place: &back}, true
 }
 
-func emptied(list string) []string { items, _ := values.Items(list); return items }
+func empty(k decl.Key, list string) bool {
+	items, reads := settings.ItemTexts(k, list)
+	return reads && len(items) == 0
+}
+
+// parentText is the list that would count for the target without one of its own.
+func (m *Module) parentText(t target) string {
+	if p, ok := t.key.(settings.Placed); ok {
+		if host, ok := values.KeyNamed(m.c, p.Parent()); ok {
+			return values.Text(host, m.c.Settings(), "")
+		}
+	}
+	return ""
+}
+
+// gaveList says that the folder had no list of its own until a change that is recorded
+// gave it one: such a list goes once nothing but the host's is in it.
+func (m *Module) gaveList(key, folder string) bool {
+	recs, _ := m.c.Changes().Records()
+	return slices.ContainsFunc(recs, func(r confirm.Record) bool {
+		return r.State == confirm.Applied && slices.ContainsFunc(listsIn(r), func(l change.ListChange) bool { return l.Key == key && l.Folder == folder && l.Leaves })
+	})
+}
 
 // listsText is the text of a change that a session asks for, where it changes such lists: in
 // their module's words, alone or below the other settings; false where that has none.
@@ -167,16 +214,17 @@ func (m *Module) listsOutcome(lists []change.ListChange) string {
 }
 
 // listsMore is what there is to know of a session's change of such lists beside its text:
-// what is true now once it is applied, else what it is to do to them.
+// what was told once it was applied, else what it does to them.
 func (m *Module) listsMore(r confirm.Record) string {
 	lists := listsIn(r)
-	switch {
-	case r.AskedSession == "" || len(lists) == 0:
+	if r.AskedSession == "" || len(lists) == 0 {
 		return ""
-	case r.State == confirm.Applied:
-		return m.listsOutcome(lists)
 	}
-	return strings.Join(core.ListsOf(m.c).More(lists), "\n")
+	var d stored.ManyDetails
+	if _ = json.Unmarshal([]byte(r.Details), &d); r.State == confirm.Applied && d.Answer != "" {
+		return d.Answer
+	}
+	return strings.Join(core.ListsOf(m.c).More(lists, r.State == confirm.Applied), "\n")
 }
 
 // listsIn are the lists that a recorded change changes, where it changes nothing else.

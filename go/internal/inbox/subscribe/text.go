@@ -62,8 +62,8 @@ func (f Facts) edits(changed []change.ListChange) (out []edit) {
 }
 
 // differ are the items that the lists have since the change, and those they had before.
-// moved says that others change their order.
-func differ(all []edit) (added, gone []made, moved bool) {
+// One that comes to stand in front of others is among the first.
+func differ(all []edit) (added, gone []made) {
 	add := func(to []made, e edit, it items.Item) []made {
 		for i, m := range to {
 			if lists.Text(m.item.Written) == lists.Text(it.Written) {
@@ -94,28 +94,45 @@ func differ(all []edit) (added, gone []made, moved bool) {
 				gone = add(gone, e, it)
 			}
 		}
-		moved = moved || !equal(kept[0], kept[1])
+		for !equal(kept[0], kept[1]) {
+			i := 0
+			for lists.Text(kept[0][i]) == lists.Text(kept[1][i]) {
+				i++
+			}
+			x := kept[0][i]
+			added = add(added, e, e.now.Items[indexOf(e.raw, x)])
+			for k := range kept {
+				if at := indexOf(kept[k][i:], x); at >= 0 {
+					kept[k] = slices.Delete(slices.Clone(kept[k]), i+at, i+at+1)
+				}
+			}
+			if len(kept[0]) != len(kept[1]) { // one stands there twice
+				break
+			}
+		}
 	}
-	return added, gone, moved
+	return added, gone
 }
 
 // Asked is the text by which the change of the lists is confirmed: short sentences, each
-// only where it is true. None where it does not tell all that changes: items that only
-// change places, or one that kept messages in the inbox and goes.
+// only where it is true. None where it does not tell all that changes, as of an item that
+// kept messages in the inbox and goes.
 func (f Facts) Asked(changed []change.ListChange) []string {
-	added, gone, moved := differ(f.edits(changed))
-	if moved {
-		return nil
-	}
+	added, gone := differ(f.edits(changed))
 	var blocks [][]string
+	alone := map[string]bool{} // what is said of one item's messages
 	for _, m := range added {
-		blocks = append(blocks, f.of(m))
+		of, own := f.of(m)
+		blocks = append(blocks, of)
+		for _, line := range of[:own] {
+			alone[line] = true
+		}
 	}
 	// What is the same for all stands once, below them.
 	var common []string
 	if len(blocks) > 1 {
 		for _, line := range blocks[0][1:] {
-			if !slices.ContainsFunc(blocks, func(b []string) bool { return !slices.Contains(b[1:], line) }) {
+			if !alone[line] && !slices.ContainsFunc(blocks, func(b []string) bool { return !slices.Contains(b[1:], line) }) {
 				common = append(common, line)
 			}
 		}
@@ -133,7 +150,21 @@ func (f Facts) Asked(changed []change.ListChange) []string {
 	if !all {
 		return nil
 	}
-	return append(out, taken...)
+	out = append(out, taken...)
+	for _, c := range changed {
+		if c.Returns {
+			out = append(out, f.who(c)+" follows defaults.deliver again.")
+		}
+	}
+	return out
+}
+
+// who is the folder of a list at the beginning of a sentence.
+func (Facts) who(c change.ListChange) string {
+	if c.Folder == "entry" {
+		return "The entry"
+	}
+	return c.Folder
 }
 
 // comesAs is the way by which the messages of an item really come into its session: one
@@ -159,17 +190,19 @@ const (
 	modeAsks   = "default"
 )
 
-// of are the sentences on an item that is put in.
-func (f Facts) of(m made) []string {
+// of are the sentences on an item that is put in; the first own of them are of its messages
+// alone.
+func (f Facts) of(m made) (out []string, own int) {
 	it, line := f.comesAs(m.item)
 	way, _ := items.WayOf(it.Way)
-	out := []string{it.Statement()}
+	out = []string{it.Statement()}
 	if w := f.Waiting[lists.Text(m.item.Written)]; w.Messages > 0 && it.Way != items.Manual {
 		out = append(out, waits(w, it.Way == items.Automatic && line.Now && w.Now, f.Zone))
 	}
 	if lost := f.lost(m); len(lost) > 0 {
 		out = append(out, "They no longer come into "+and(lost)+".")
 	}
+	own = len(out)
 	acts := false
 	if it.Way != items.Manual && it.Way != items.AskFirst {
 		var how string
@@ -201,7 +234,7 @@ func (f Facts) of(m made) []string {
 		}
 		out = append(out, "Until "+service+" is restarted, they come in with your next message there.")
 	}
-	return out
+	return out, own
 }
 
 func waits(w Waiting, now bool, zone *time.Location) string {
@@ -225,6 +258,12 @@ func (f Facts) lost(m made) (out []string) {
 				continue
 			}
 			s := was.Session.Address
+			if was.Session.New {
+				s = "a new session"
+			}
+			if s != "" && m.item.Replies() && indexOf(e.raw, was.Written) >= 0 {
+				continue // the answers to that session still do
+			}
 			if s != "" && s != m.item.Session.Address && was.Way != items.Manual && !slices.Contains(out, s) {
 				out = append(out, s)
 			}
@@ -302,7 +341,7 @@ func (f Facts) taken(gone, added []made) (out []string, all bool) {
 		it := m.item
 		for _, e := range m.in {
 			if slices.ContainsFunc(added, func(a made) bool {
-				return items.Match(a.item.Written) == items.Match(it.Written) && slices.ContainsFunc(a.in, func(x edit) bool { return x.Key == e.Key && x.Folder == e.Folder })
+				return items.Match(a.item.Written) == items.Match(it.Written) && (a.item.Session == it.Session || a.item.Session.Named() && it.Session.Named()) && slices.ContainsFunc(a.in, func(x edit) bool { return x.Key == e.Key && x.Folder == e.Folder })
 			}) {
 				continue // that one's sentences tell of it
 			}
@@ -335,7 +374,7 @@ func (f Facts) taken(gone, added []made) (out []string, all bool) {
 
 // Done is what is true once the change was made: which messages come where.
 func (f Facts) Done(changed []change.ListChange) []string {
-	added, gone, _ := differ(f.edits(changed))
+	added, gone := differ(f.edits(changed))
 	var out []string
 	for _, m := range added {
 		it, _ := f.comesAs(m.item)
@@ -363,10 +402,13 @@ func (f Facts) Done(changed []change.ListChange) []string {
 	return append(out, taken...)
 }
 
-// More are the items of the change and the lists they go into, or are taken out of.
-func (f Facts) More(changed []change.ListChange) []string {
-	all := f.edits(changed)
-	added, gone, _ := differ(all)
+// More are the items of the change and the lists they go into, or are taken out of: made says
+// that it was made.
+func (f Facts) More(changed []change.ListChange, done bool) []string {
+	puts, takes, gets, follows := "Puts into %s as item %d: %s.", "Takes out of %s: %s.", " gets a list of its own and no longer follows defaults.deliver.", " follows defaults.deliver again."
+	if done {
+		puts, takes, gets = "Set in %s as item %d: %s.", "Taken out of %s: %s.", " has a list of its own now and no longer follows defaults.deliver."
+	}
 	var out []string
 	where := func(e edit) string {
 		if e.Folder == "" {
@@ -377,24 +419,28 @@ func (f Facts) More(changed []change.ListChange) []string {
 		}
 		return e.Key + " of " + e.Folder
 	}
+	var all []edit
+	for _, e := range f.edits(changed) {
+		if e.Returns {
+			out = append(out, f.who(e.ListChange)+follows)
+		} else {
+			all = append(all, e)
+		}
+	}
+	added, gone := differ(all)
 	for _, m := range added {
 		for _, e := range m.in {
-			i := indexOf(e.raw, m.item.Written)
-			out = append(out, fmt.Sprintf("Set in %s as item %d: %s.", where(e), i+1, Words(m.item)))
+			out = append(out, fmt.Sprintf(puts, where(e), indexOf(e.raw, m.item.Written)+1, Words(m.item)))
 		}
 	}
 	for _, m := range gone {
 		for _, e := range m.in {
-			out = append(out, "Taken out of "+strings.TrimSuffix(where(e), ",")+": "+Words(m.item)+".")
+			out = append(out, fmt.Sprintf(takes, strings.TrimSuffix(where(e), ","), Words(m.item)))
 		}
 	}
 	for _, e := range all {
 		if e.Leaves {
-			who := e.Folder
-			if who == "entry" {
-				who = "The entry"
-			}
-			out = append(out, who+" has a list of its own now and no longer follows defaults.deliver.")
+			out = append(out, f.who(e.ListChange)+gets)
 		}
 	}
 	return out

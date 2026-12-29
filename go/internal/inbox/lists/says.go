@@ -22,6 +22,8 @@ type Changed struct {
 	Data func(extension string) bool
 	// Mode is the permission mode of a session, by its address.
 	Mode func(session string) string
+	// Quiet says that nothing tells the user of messages that nobody has.
+	Quiet bool
 	// Told are the items, by their index, of which how many wait and who had their messages
 	// is told already, New those that the change put in: of others nothing is told but that
 	// they never decide. nil: all are new and nothing is told.
@@ -110,6 +112,9 @@ func (c Changed) Says(zone *time.Location) string {
 			say("%s is in the mode dontAsk, which denies the question: its messages come in when you next speak there.", where)
 		}
 		say("Once %s is archived, its messages wait in the inbox until an item names another session.", where)
+		if c.Quiet {
+			say("Nothing tells you of messages that wait so; 'nestbox settings set inbox.notice.way next_turn' has nestbox do it.")
+		}
 	}
 	return strings.Join(out, " ")
 }

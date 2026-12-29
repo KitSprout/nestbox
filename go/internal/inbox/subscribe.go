@@ -159,7 +159,7 @@ func (m *Module) listKeeper() change.Lists {
 		},
 		Asked: func(l []change.ListChange) []string { return m.listFacts(l).Asked(l) },
 		Undo:  func(c change.ListChange) change.Placing { return subscribe.Undo(c) },
-		More:  func(l []change.ListChange) []string { return m.listFacts(nil).More(l) },
+		More:  func(l []change.ListChange, made bool) []string { return m.listFacts(nil).More(l, made) },
 		Done:  m.listsDone,
 	}
 }
@@ -168,7 +168,7 @@ func (m *Module) listKeeper() change.Lists {
 // session, the items in their lists, and what these do that their text does not show.
 func (m *Module) listsDone(l []change.ListChange) []string {
 	f := m.listFacts(l)
-	out := []string{strings.Join(f.Done(l), " "), strings.Join(f.More(l), " ")}
+	out := []string{strings.Join(f.Done(l), " "), strings.Join(f.More(l, true), " ")}
 	for _, c := range l {
 		list := c.Folder
 		says := m.listSays(list, func(raw any) bool {

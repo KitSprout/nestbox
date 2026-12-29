@@ -298,6 +298,22 @@ func (a *Applying) Wrote(old, new string, details any) {
 	a.s.save(a.rec)
 }
 
+// Answer has the record keep what is told of the change once it is applied, which is true
+// then and may not be later: the kind's own part of its details, under the name answer.
+func (a *Applying) Answer(text string) {
+	d := map[string]json.RawMessage{}
+	if a.ended || json.Unmarshal([]byte(a.rec.Details), &d) != nil {
+		return
+	}
+	d["answer"], _ = json.Marshal(text)
+	b, _ := json.Marshal(d)
+	a.rec.Details = string(b)
+	a.s.save(a.rec)
+}
+
+// Record is the change as it is recorded now.
+func (a *Applying) Record() confirm.Record { return a.rec }
+
 // Done says the change is applied.
 func (a *Applying) Done() {
 	if a.ended {

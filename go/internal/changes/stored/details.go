@@ -156,6 +156,8 @@ type ManyDetails struct {
 	// Lists are those of its settings that are lists of a module which has words of its own
 	// for a change of them.
 	Lists []change.ListChange `json:"lists,omitempty"`
+	// Answer is what was told once it was applied (change.Applying.Answer).
+	Answer string `json:"answer,omitempty"`
 }
 
 // HandDetails is what a change of plugin.by_hand found in Claude Code's user settings.
@@ -206,4 +208,6 @@ type SettingDetails struct {
 	Hand *HandDetails `json:"hand,omitempty"`
 	// List is set for a list as those of ManyDetails.
 	List *change.ListChange `json:"list,omitempty"`
+	// Answer is as that of ManyDetails.
+	Answer string `json:"answer,omitempty"`
 }

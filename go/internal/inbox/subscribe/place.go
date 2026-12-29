@@ -59,9 +59,21 @@ func (e *ErrChanged) Error() string {
 	return "an item that it takes out was changed or taken out meanwhile: " + e.Item
 }
 
+// replaces says that an item takes the place of one that is there: the one that matches the
+// same as it and names a session too. One without a session is for each message's own, and
+// one of another session for replies alone is for the answers to that session: these stay,
+// behind it.
+func (h Host) replaces(raw, there any) bool {
+	if items.Match(raw) != items.Match(there) {
+		return false
+	}
+	it, old := h.one(raw), h.one(there)
+	return it.Session == old.Session || it.Session.Named() && old.Session.Named() && !it.Replies()
+}
+
 // Place is the list with the change made of it. An item that is put in stands in front of
-// the first one that would take its messages, and in the place of one that matches the
-// same as it; several stand in the order in which they are given. A change that was made
+// the first one that would take its messages, and in the place of one that it replaces;
+// several stand in the order in which they are given. A change that was made
 // already leaves the list as it is.
 func (h Host) Place(list []any, p change.Placing) ([]any, error) {
 	in, out := itemsIn(p.In), itemsIn(p.Out)
@@ -84,6 +96,7 @@ func (h Host) Place(list []any, p change.Placing) ([]any, error) {
 	if p.Undo {
 		return h.back(next, in, itemsIn(p.Was)), nil
 	}
+	last := -1 // where the one after it was put
 	for _, it := range slices.Backward(in) {
 		m := items.Match(it)
 		to, was := at[m]
@@ -91,13 +104,16 @@ func (h Host) Place(list []any, p change.Placing) ([]any, error) {
 			to = len(next)
 		}
 		for i := 0; i < len(next); {
-			if items.Match(next[i]) == m {
+			if h.replaces(it, next[i]) {
 				next, to = slices.Delete(next, i, i+1), min(to, i)
 			} else {
 				i++
 			}
 		}
-		next = slices.Insert(next, min(to, h.before(next, it)), it)
+		if to = min(to, h.before(next, it)); to == len(next) && last >= 0 {
+			to = last // none is in its way, so they stand as they were given
+		}
+		next, last = slices.Insert(next, to, it), to
 	}
 	return next, nil
 }
@@ -203,6 +219,9 @@ func (s Stand) Named(given []any, h Host) ([]any, error) {
 			return nil, fmt.Errorf("item %d is for the same messages as item %d", i+1, before)
 		}
 		seen[items.Match(named)] = i + 1
+		if from := h.one(named).From; from.Given && len(from.Values) > 0 && !slices.ContainsFunc(from.Values, func(x items.Sender) bool { return x.Session != s.Session }) {
+			return nil, fmt.Errorf("item %d is for what this session sends itself, which does not come back to it", i+1)
+		}
 		out[i] = named
 	}
 	return out, nil
@@ -211,41 +230,42 @@ func (s Stand) Named(given []any, h Host) ([]any, error) {
 // Subscribe are the changes that have the messages of the items come into the session.
 // What an extension brings in can be of no folder, for which the host's list alone counts;
 // what a session sends is for a folder, whose own list it goes into, so that no other
-// folder's messages are reached. None: it is so already.
+// folder's messages are reached. Where the folder has a list of its own all of them go into
+// it, also where it gets that list only before the yes. None: it is so already.
 func (s Stand) Subscribe(named []any, h Host) ([]change.ListEdit, error) {
-	var own, host []any
+	var host []any
+	makes := false // the folder needs a list of its own
 	for _, raw := range named {
 		it := h.one(raw)
 		sessions, outside, anyone := it.Senders()
 		if outside && !(anyone && it.Replies()) {
 			host = append(host, raw)
 		}
-		if sessions || s.HasOwn {
-			own = append(own, raw)
-		}
+		makes = makes || sessions
 	}
-	var out []change.ListEdit
-	for _, l := range []struct {
-		edit change.ListEdit
-		now  []any
-		in   []any
-	}{{s.key(), s.counts(), own}, {change.ListEdit{Key: lists.KeyDefaults.Name()}, s.Host, host}} {
-		if len(l.in) == 0 {
-			continue
-		}
-		p := change.Placing{In: asGiven(l.in), Out: asGiven(slices.DeleteFunc(slices.Clone(l.now), func(x any) bool {
-			return !slices.ContainsFunc(l.in, func(n any) bool { return items.Match(n) == items.Match(x) })
+	edit := func(e change.ListEdit, now, in []any) (change.ListEdit, bool, error) {
+		e.Place = change.Placing{In: asGiven(in), Out: asGiven(slices.DeleteFunc(slices.Clone(now), func(x any) bool {
+			return !slices.ContainsFunc(in, func(n any) bool { return h.replaces(n, x) })
 		}))}
-		next, err := h.Place(l.now, p)
-		if err != nil {
-			return nil, err
-		}
-		if !equal(next, l.now) {
-			l.edit.Place = p
-			out = append(out, l.edit)
-		}
+		next, err := h.Place(now, e.Place)
+		return e, !equal(next, now), err
 	}
-	return out, nil
+	own, changesOwn, err := edit(s.key(), s.counts(), named)
+	if err != nil {
+		return nil, err
+	}
+	if own.Place.IfOwn = !makes; !makes && !s.HasOwn {
+		own.Place.Out, changesOwn = nil, false
+	}
+	all, changesHost, err := edit(change.ListEdit{Key: lists.KeyDefaults.Name()}, s.Host, host)
+	var out []change.ListEdit
+	if changesOwn || changesHost && own.Place.IfOwn {
+		out = append(out, own)
+	}
+	if changesHost {
+		out = append(out, all)
+	}
+	return out, err
 }
 
 // Unsubscribe are the changes that take out the items which name the session: all, or

@@ -128,7 +128,7 @@ func withItem(k decl.Key, now, typed string, add bool) (string, error) {
 func itemOf(s setting, typed string) (item any, alone string, err error) {
 	tries := []any{typed}
 	if table := map[string]any(nil); json.Unmarshal([]byte(typed), &table) == nil && table != nil {
-		tries = []any{table}
+		tries = []any{table, typed}
 	} else if raw, perr := parseValue(typed); perr == nil {
 		switch raw.(type) {
 		case string, map[string]any:
