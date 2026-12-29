@@ -44,9 +44,11 @@ func (m *Part) Comes() *switchlog.Claude {
 	return &switchlog.Claude{From: m.ro.Previous, To: m.ro.Version}
 }
 
-// Tries says whether a version waits for a first service to try it.
+// Tries says whether a version waits for a first service to try it, also where the one that
+// was switched to it gets no verdict for a cause that can last.
 func (m *Part) Tries() bool {
-	return !m.ro.Over() && m.ro.Stage == rollout.Canary && !m.ro.AnyJudged() && m.ro.Failed == ""
+	return !m.ro.Over() && m.ro.Stage == rollout.Canary && !m.ro.Lent && !m.ro.All && m.ro.Failed == "" &&
+		(!m.ro.AnyJudged() || rollout.Suspended(m.ro, m.observedOnly()))
 }
 
 // Lend has the folder's service run the version at its next start, which the caller
@@ -59,6 +61,9 @@ func (m *Part) Lend(folder string) bool {
 		if m.ro.Moving != "" {
 			m.effect(rollout.Effect{Kind: rollout.Cancel, Folder: m.ro.Moving})
 		}
+		if m.ro.AnyJudged() {
+			m.ro = rollout.Anew(m.ro, m.c.Now())
+		}
 		m.ro = rollout.Lend(m.ro, folder, m.replacedRun(folder, false), m.c.Now())
 		m.setVersion(m.ro.Version, items.Trial, "")
 		m.saveState()
@@ -66,6 +71,7 @@ func (m *Part) Lend(folder string) bool {
 	})
 	m.resumed = true
 	m.c.Services().InvalidateSpecs()
+	m.holdBelowMinimum()
 	return true
 }
 
@@ -206,6 +212,21 @@ func (m *Part) resumeAlong() {
 	m.saveState()
 }
 
+// TakeNewer has the channel looked at again where the last check found a newer version than
+// the one that was being judged then, which it could not take: false where there is none, or
+// where that has to wait still.
+func (m *Part) TakeNewer(by *switchlog.Asker) bool {
+	v := m.vers[m.chk.found]
+	if v == nil || v.State != items.Available || !m.ro.Over() && !m.replaceable(m.chk.found) || !lower(m.active, m.chk.found) {
+		return false
+	}
+	m.takeNow = true
+	if m.takeBy == nil {
+		m.takeBy = by
+	}
+	return m.check(true)
+}
+
 // Interrupted are the folders in whose turn the version under way was switched to.
 func (m *Part) Interrupted() []string {
 	if m.ro.Over() {
@@ -220,6 +241,8 @@ func (m *Part) WhyNot(minimum string) string {
 	found := m.chk.found
 	v := m.vers[found]
 	switch {
+	case found == "":
+		return "a newer version could not be looked up"
 	case !m.ro.Over() && m.ro.Stage == rollout.Back:
 		return m.ro.Version + " did not work here"
 	case m.chk.outcome == api.OutcomeCheckFailed && !m.chk.notFetched:

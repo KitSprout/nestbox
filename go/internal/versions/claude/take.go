@@ -242,7 +242,8 @@ func (m *Part) take(name, minimum string, requested bool) (outcome, reason strin
 // replaceable says whether the version may take the place of the one that is being taken
 // into use: a newer one, while no service is judged or on its way back.
 func (m *Part) replaceable(name string) bool {
-	return !m.ro.Over() && m.ro.Stage != rollout.Back && !m.ro.AnyJudged() && lower(m.ro.Version, name)
+	ofNestbox := m.ro.Lent || m.ro.All || m.ro.Failed != "" // its update goes by this one
+	return !m.ro.Over() && m.ro.Stage != rollout.Back && !ofNestbox && !m.ro.AnyJudged() && lower(m.ro.Version, name)
 }
 
 // replaced drops the rollout under way for a newer version that the user asked for. A
@@ -408,6 +409,7 @@ func (m *Part) fetched(name string, r fetched, err error) {
 	m.saveState()
 	m.scheduleCheck()
 	m.tellJudged()
+	m.Wake()
 }
 
 // refuse sets a version aside whose release is wrong, with the mark of what the site
@@ -471,6 +473,7 @@ func (m *Part) taken(data any) {
 		m.saveState()
 		m.tellVersions()
 		m.tellJudged()
+		m.Wake()
 		return
 	}
 	m.setVersion(name, items.Verified, "")

@@ -64,6 +64,7 @@ type run struct {
 	w            *choice.Conversion
 	kind         string // of its switch
 	ready        bool   // everything is fetched and judged
+	newest       bool   // the newest Claude Code was asked for once more
 	handing      bool   // the last look before the switch is under way, or the keeper has the switch
 	siteTries    int    // how often the site was read in vain after a restart
 	ended        time.Time
@@ -415,17 +416,8 @@ func (m *Part) goOn() {
 			return
 		}
 	}
-	if m.claude.Fetching() {
-		return // it comes along, and says when it is there or cannot come
-	}
-	if m.otherSwitch() {
+	if m.otherSwitch() || !m.claudeThere() {
 		return
-	}
-	if low, used := r.w.Target.Info.ClaudeMinimum, m.c.Facts().ClaudeInUse(); below(used, low) {
-		if c := m.claude.Comes(); c == nil || below(c.To, low) {
-			m.fail(codeClaudeMinimum, "nestbox %s needs Claude Code %s or newer: %s.", r.p.To, low, m.claude.WhyNot(low))
-			return
-		}
 	}
 	m.lastLook()
 }
@@ -514,7 +506,7 @@ func (m *Part) lastLook() {
 			m.prepareFailed(err)
 		case m.jobBefore() != "":
 			m.goOn()
-		default:
+		case m.claudeThere(): // the settings may have changed meanwhile
 			m.handOver()
 		}
 	})

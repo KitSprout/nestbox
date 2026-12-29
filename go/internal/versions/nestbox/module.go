@@ -202,6 +202,9 @@ type ClaudeVersions interface {
 	Passed(folder string)
 	// Online is said in the stage in which every service starts: the others start with it.
 	Online(folder string)
+	// TakeNewer has the newest version fetched where the last check found one that could
+	// not be taken then.
+	TakeNewer(by *switchlog.Asker) bool
 	// WhyNot is why none of at least minimum is being taken into use.
 	WhyNot(minimum string) string
 	SetAside(folder, state, reason string, back bool)

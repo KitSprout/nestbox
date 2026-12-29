@@ -587,13 +587,19 @@ func damageSign(p ipc.ServiceProc) bool {
 
 // observe is what the rollout needs of the enabled folders.
 func (m *Part) observe() rollout.Obs {
-	f := m.c.Facts()
+	f, o := m.c.Facts(), m.observedOnly()
 	// Nor is one switched once an update of nestbox was written down for the keeper,
 	// which has not taken it yet. One that an install left there may never be taken.
 	handed := f.Switching() == nil && f.Switch().Begun() && f.Switch().Caller != switchlog.CallerInstall
-	later := len(core.Jobs(m.c)) > 0 || handed || m.isComing() || m.Fetching()
-	o := rollout.Obs{Later: later, Now: m.c.Now(), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings()),
-		Immediate: (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && !later}
+	o.Later = len(core.Jobs(m.c)) > 0 || handed || m.isComing() || m.Fetching()
+	o.Immediate = (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && !o.Later
+	return o
+}
+
+// observedOnly is that without what says whether a service may be switched now.
+func (m *Part) observedOnly() rollout.Obs {
+	f := m.c.Facts()
+	o := rollout.Obs{Now: m.c.Now(), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings())}
 	for _, name := range f.Folders() {
 		if en, _ := f.Enabled(name); !en {
 			continue
@@ -612,7 +618,8 @@ func (m *Part) observe() rollout.Obs {
 			Running: p.State == ipc.StateRunning, Process: rollout.Run(facts.RunOf(p)), Version: m.c.Layout().ClaudeVersionOf(sp.Exe), Run: rollout.Run(v.Run),
 			Online: v.State, Reason: v.Reason, Limited: v.State == "online" && v.Limited,
 			Held: len(m.heldForRollout(name)) > 0, HeldElsewhere: heldElsewhere(m.heldForRollout(name)),
-			Hook:       !m.ro.At.IsZero() && !m.hookAt[name].Before(m.ro.At),
+			// Once its new run has come, every signal kept is of that (newRun).
+			Hook:       !m.ro.At.IsZero() && (!m.hookAt[name].Before(m.ro.At) || m.ro.Arrived && !m.hookAt[name].IsZero()),
 			HookSilent: !m.ro.At.IsZero() && !m.silent[name].IsZero(),
 		})
 	}

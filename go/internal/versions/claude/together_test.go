@@ -570,3 +570,34 @@ func TestInAnUpdateAskedForEveryServiceGoesBackAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// Where the newest version cannot be fetched the one that waits goes on, for the user's
+// request, at once; and an automatic check replaces nothing.
+func TestARolloutGoesOnWhereTheNewestCannotBeFetched(t *testing.T) {
+	t.Parallel()
+	const nextV = "2.1.352"
+	for _, asked := range []bool{true, false} {
+		e := newEnv(t, four())
+		e.w.setBusy("b", true)
+		e.publish(newV)
+		e.byItself()
+		e.Signal("a", "c1", "SessionStart", nil)
+		e.Settle()
+		if e.runsNew("b") || e.m.ro.Version != newV {
+			t.Fatalf("before: %+v", e.m.ro)
+		}
+		if asked {
+			e.site.SetChannel("latest", nextV) // of which nothing is there
+			e.updateNow()
+			if !e.runsNew("b") {
+				t.Errorf("b still waits: %+v", e.m.ro)
+			}
+			continue
+		}
+		e.publish(nextV)
+		e.byItself()
+		if e.m.ro.Version != newV || e.versionState(nextV) != items.Available {
+			t.Errorf("a check by itself: %+v, %s is %s", e.m.ro, nextV, e.versionState(nextV))
+		}
+	}
+}

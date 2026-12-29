@@ -132,7 +132,7 @@ func (m *Part) wereOnline() (out []candidate) {
 	for _, folder := range records.WereOnline(m.c) {
 		if en, _ := f.Enabled(folder); en && f.PathPresent(folder) && m.c.Servers().OfKeeper(folder) {
 			out = append(out, candidate{name: folder, entry: folder == core.EntryFolder,
-				session: len(f.ServiceSessions(folder)) > 0, held: len(m.c.Services().Holds(ipc.Folder(folder))) > 0})
+				session: len(f.ServiceSessions(folder)) > 0, held: m.heldFirst(folder)})
 		}
 	}
 	return out
@@ -224,18 +224,20 @@ func (m *Part) chooseBrought(j *switchlog.Journal) {
 		m.firstDone("", true, "", nil)
 		return
 	}
-	pid := m.staleService(folder)
+	// Lent first: without that no launch spec can be built where the Claude Code before is
+	// too old for this nestbox.
+	pid, lent := m.tryWithClaude(folder)
+	if !lent {
+		pid = m.staleService(folder)
+	}
 	if pid != 0 && !m.newSpecReady(folder) {
+		if lent {
+			m.claude.TakeBack()
+		}
 		if m.starting() {
 			return // it looks again soon
 		}
-		pid = 0 // it cannot be moved: how it does as it is says something too
-	}
-	lent := false
-	if pid != 0 || m.staleService(folder) == 0 { // else it cannot be restarted
-		if p, ok := m.tryWithClaude(folder); ok {
-			pid, lent = p, true
-		}
+		pid, lent = 0, false // it cannot be moved: how it does as it is says something too
 	}
 	m.c.Log().Info("nestbox.first", "one service is restarted onto the new version first", "folder", folder, "claude", lent)
 	m.first = &firstService{of: []*judged{{folder: folder, pid: pid, claude: lent, by: m.c.Now().Add(m.scaled(api.OnlineWait))}}}
@@ -251,7 +253,7 @@ func (m *Part) chooseBrought(j *switchlog.Journal) {
 func (m *Part) moved(asked string) string {
 	last := ""
 	for _, folder := range m.c.Facts().Folders() {
-		if en, _ := m.c.Facts().Enabled(folder); !en || !m.c.Servers().OfKeeper(folder) || len(m.c.Services().Holds(ipc.Folder(folder))) > 0 {
+		if en, _ := m.c.Facts().Enabled(folder); !en || !m.c.Servers().OfKeeper(folder) || m.heldFirst(folder) {
 			continue
 		}
 		if sp, ok := m.c.Servers().Spec(folder); ok && pluginVersion(m.c.Layout().NestboxVersions(), sp.Env) == m.c.Version() {
@@ -282,6 +284,8 @@ func (l firstLook) judge() (done, ok bool, reason string) {
 	switch {
 	case v.State == "online":
 		return true, true, ""
+	case v.State == "needs_action" && v.Reason == holdUnavailable: // of this very version
+		return l.waited, false, v.Reason
 	case v.State == "needs_action", v.Reason == facts.ReasonAlreadyServed:
 		return true, true, v.Reason
 	case !l.network:

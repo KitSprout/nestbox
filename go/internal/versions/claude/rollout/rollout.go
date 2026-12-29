@@ -844,7 +844,7 @@ func Resume(s State, o Obs) (State, []Effect) {
 			case f.Held || f.Version != s.Version:
 				continue
 			case s.Stage == Canary && f.Name == first:
-				s.Moving, s.At = first, o.Now
+				s.Moving, s.At, s.Arrived = first, o.Now, true
 			default:
 				s.Together = append(s.Together, Moved{Folder: f.Name, At: o.Now})
 			}

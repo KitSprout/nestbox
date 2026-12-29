@@ -917,3 +917,139 @@ func TestAWardenThatEndsInTheSecondTryGoesOnWithIt(t *testing.T) {
 		t.Errorf("told the keeper %+v, the version is %s", c, p.state(nowC))
 	}
 }
+
+// tooOld has the new nestbox need a newer Claude Code than the one in use, for the rest of
+// the test, in which no other runs beside it.
+func (p *pair) tooOld(t *testing.T, publish func(releases.Info)) (raise func()) {
+	was := claudecli.MinVersion
+	t.Cleanup(func() { claudecli.MinVersion = was })
+	publish(releases.Info{Version: nowN, MinimumCompatible: wasN, ConvertsFrom: wasN, Reads: map[string]int{"database": 1}, ClaudeMinimum: nowC})
+	return func() { claudecli.MinVersion, _ = claudecli.ParseVersion(nowC) }
+}
+
+func (p *pair) publishes(i releases.Info) {
+	p.own.Withdraw(nowN)
+	p.own.PublishInfo(i, []byte("#!/bin/sh\necho '{\"version\":\""+nowN+"\",\"words\":[]}'\n"))
+}
+
+// The Claude Code in use is too old for the new nestbox: the first service tries both all the
+// same, and where the new one fails the update goes back, instead of ending with no service.
+func TestAClaudeCodeThatIsTooOldDoesNotKeepTheFirstServiceFromBeingTried(t *testing.T) {
+	was := claudecli.MinVersion
+	for _, works := range []bool{true, false} {
+		for _, converts := range []bool{false, true} {
+			p := newPair(t)
+			raise := p.tooOld(t, func(i releases.Info) {
+				if converts {
+					i.MinimumCompatible = nowN
+				}
+				p.publishes(i)
+			})
+			p.asked("")
+			j := p.given()
+			if !works {
+				p.works = func(_, _, v string) bool { return v == wasC }
+			}
+			raise()
+			if converts {
+				p.stage(j, switchlog.StageStart)
+			} else {
+				p.stage(j, switchlog.StageWarden)
+				p.stage(j, switchlog.StageServices)
+			}
+			p.wantRuns("the first one", map[string][]string{"a": {before, both}})
+			p.Signal("a", "c1", decl.HookSessionStart, nil)
+			p.Settle()
+			p.Advance(api.OnlineWait + 5*time.Second)
+			c := p.canary(j)
+			if c == nil || c.OK != works || c.Folder != "a" {
+				t.Fatalf("works %v, converts %v: told the keeper %+v", works, converts, c)
+			}
+			if works {
+				if p.writes(j); !converts {
+					p.stage(j, switchlog.StageStart)
+				}
+				p.ends(j, switchlog.OutcomeDone, "")
+				p.Advance(time.Minute)
+				p.wantRuns("the others", map[string][]string{"b": {before, both}, "c": {before, both}, "entry": {before, both}})
+				if v := p.c.Facts().ClaudeInUse(); v != nowC {
+					t.Errorf("%s in use", v)
+				}
+			}
+			claudecli.MinVersion = was
+		}
+	}
+}
+
+// The folder that was switched to the new Claude Code is held for another cause and gives no
+// verdict: another one tries it with the new nestbox.
+func TestAnotherFolderTriesWhereTheFirstGivesNoVerdict(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.own.Withdraw(nowN)
+	p.byClaudeAlone()
+	p.c.Services().Hold(ipc.Folder("a"), "path_missing")
+	p.Settle()
+	p.converts()
+	p.asked("")
+	j := p.given()
+	if j.Claude == nil || j.Claude.To != nowC {
+		t.Fatalf("handed over %+v", j)
+	}
+	p.stage(j, switchlog.StageStart)
+	if c := p.canary(j); c == nil || !c.OK || c.Folder != "b" {
+		t.Fatalf("told the keeper %+v, ran %q", c, p.starts)
+	}
+	p.wantRuns("in start", map[string][]string{"b": {before, both}, "c": {before, both}, "entry": {before, both}})
+}
+
+// byClaudeAlone has the periodic check begin to try the new Claude Code in a, which is not
+// online yet.
+func (p *pair) byClaudeAlone() {
+	p.T.Helper()
+	works := p.works
+	p.works = func(_, _, v string) bool { return v == wasC }
+	for i := 0; i < 48 && len(p.starts["a"]) == 1; i++ {
+		p.Advance(time.Hour)
+	}
+	p.works = works
+	if !slices.Equal(p.starts["a"], []string{before, wasN + " " + nowC}) {
+		p.T.Fatalf("a ran %q", p.starts["a"])
+	}
+}
+
+const laterC = "2.1.352"
+
+// A newer Claude Code comes out while the one before is judged: the update waits for that and
+// brings the newest along. In the second try of an update it takes nobody's place.
+func TestANewerClaudeCodeThatComesOutMeanwhile(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.own.Withdraw(nowN)
+	p.byClaudeAlone()
+	p.site.AddVersion(t, laterC, "linux-x64", program(laterC))
+	p.site.SetChannel("latest", laterC)
+	p.publishes(releases.Info{Version: nowN, MinimumCompatible: nowN, ConvertsFrom: wasN, Reads: map[string]int{"database": 1}, ClaudeMinimum: laterC})
+	p.asked("")
+	p.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "online", Run: p.runs["a"]}))
+	p.Signal("a", "c1", decl.HookSessionStart, nil)
+	p.Settle()
+	p.Advance(time.Minute)
+	if j := p.given(); j.Claude == nil || j.Claude.To != laterC {
+		t.Errorf("handed over %+v", j)
+	}
+
+	p = newPair(t)
+	p.works = func(_, _, v string) bool { return v == wasC }
+	j := p.byItself("a")
+	p.setBusy("a", true)
+	p.Advance(time.Hour) // the second try waits for the turn
+	p.site.AddVersion(t, laterC, "linux-x64", program(laterC))
+	p.site.SetChannel("latest", laterC)
+	p.asked("")
+	p.setBusy("a", false)
+	p.Advance(2 * api.OnlineWait)
+	if c := p.canary(j); c == nil || !c.OK || p.state(nowC) != "bad" || p.state(laterC) == "bad" {
+		t.Errorf("told the keeper %+v; %s is %q, %s is %q", c, nowC, p.state(nowC), laterC, p.state(laterC))
+	}
+}

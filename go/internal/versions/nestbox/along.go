@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"nestbox/internal/api"
+	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/ipc"
@@ -26,6 +27,35 @@ import (
 func (m *Part) coming() bool {
 	r := m.run
 	return r != nil && (r.p.State == runChecking || r.p.State == runGoing) || m.checking || m.up != nil || m.bringsFirst() != nil || m.hurried()
+}
+
+// holdUnavailable is the hold of the part of Claude Code on a folder whose Claude Code is
+// below the lowest version that this nestbox runs.
+const holdUnavailable = "claude_unavailable"
+
+// heldFirst says whether a hold keeps the folder from being the first one: not that of a
+// Claude Code that is too old while a new one waits for a folder to try it.
+func (m *Part) heldFirst(folder string) bool {
+	return slices.ContainsFunc(m.c.Services().Holds(ipc.Folder(folder)), func(h core.Hold) bool {
+		return h.Module != items.Module || h.Reason != holdUnavailable || !m.claude.Tries()
+	})
+}
+
+// claudeThere says whether nothing stands against the update on the part of Claude Code: a
+// newer version than the one that comes is fetched first, and without one that is new enough
+// the update ends.
+func (m *Part) claudeThere() bool {
+	r := m.run
+	if m.claude.Fetching() || !r.newest && m.claude.TakeNewer(&r.by) {
+		r.newest = true
+		return false // it says when it is there or cannot come
+	}
+	low, used := r.w.Target.Info.ClaudeMinimum, m.c.Facts().ClaudeInUse()
+	if c := m.claude.Comes(); !below(used, low) || c != nil && !below(c.To, low) {
+		return true
+	}
+	m.fail(codeClaudeMinimum, "nestbox %s needs Claude Code %s or newer: %s.", r.p.To, low, m.claude.WhyNot(low))
+	return false
 }
 
 // hurried says whether the update that this warden brings the services over for is one by

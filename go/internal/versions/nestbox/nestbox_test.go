@@ -70,11 +70,12 @@ type world struct {
 }
 
 // The world is the part that keeps Claude Code's versions.
-func (w *world) WhyNot(string) string      { return w.why }
-func (w *world) Online(folder string)      { w.lent, w.verdict = "", "online in "+folder }
-func (w *world) Beside(coming func() bool) { w.coming = coming }
-func (w *world) Wake()                     {}
-func (w *world) Fetching() bool            { return w.fetching }
+func (w *world) TakeNewer(*switchlog.Asker) bool { return false }
+func (w *world) WhyNot(string) string            { return w.why }
+func (w *world) Online(folder string)            { w.lent, w.verdict = "", "online in "+folder }
+func (w *world) Beside(coming func() bool)       { w.coming = coming }
+func (w *world) Wake()                           {}
+func (w *world) Fetching() bool                  { return w.fetching }
 func (w *world) Comes() *switchlog.Claude {
 	if w.comes == "" {
 		return nil
