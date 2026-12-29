@@ -104,6 +104,9 @@ func TestWhatEachFailureOfANewVersionBecomes(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			if name == "a folder that takes no write" && os.Getuid() == 0 {
+				t.Skip("root writes where the mode forbids it")
+			}
 			e := newEnv(t, setup{claude: c.claude})
 			e.publish(oldV)
 			e.publish(newV)

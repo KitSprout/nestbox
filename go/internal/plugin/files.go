@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
 	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
@@ -30,13 +31,8 @@ const (
 	// confirmEvent what the hook program is run with before it (hook.ConfirmEvent).
 	confirmTool  = "mcp__plugin_" + pluginName + "_" + serverName + "__" + coredecl.ToolConfirm
 	confirmEvent = "ChangesConfirm"
-	// Shell is the executable every hook entry runs: it turns any ending of
-	// the hook program but 0 into 1, so Claude Code never sees 2 (which it
-	// takes as "block").
-	Shell = "/bin/sh"
-	// shellLine is the shell's script. The executable and the event follow
-	// it as $0 and $1, so a path with spaces needs no quoting.
-	shellLine = `"$0" hook "$1" || exit 1`
+	// Shell is the executable every hook entry runs.
+	Shell = hooktext.Shell
 )
 
 // Claude Code's limits on a hook entry, in seconds.
@@ -109,11 +105,8 @@ func HookEvents() []string {
 	return out
 }
 
-// HookArgs are the arguments the shell gets for one event's entry: the
-// script, then the executable and the event.
-func HookArgs(exe, event string) []string {
-	return []string{"-c", shellLine, exe, event}
-}
+// HookArgs are the arguments the shell gets for one event's entry.
+func HookArgs(exe, event string) []string { return hooktext.EntryArgs(exe, event) }
 
 // helpBody is the body of the help skill: what nestbox is, what can be done
 // from a session and where changes are made. It is loaded only when the

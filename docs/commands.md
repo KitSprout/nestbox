@@ -27,6 +27,8 @@ $ nestbox backup
 
 Run a backup now, without confirmation; nestbox backup shows its result.
 
+While a new nestbox is on trial or being switched to, the backup begins once that has ended.
+
 Kind: action.
 
 ```console
@@ -1045,6 +1047,8 @@ Renew the login in this terminal: open the URL shown, log in, and paste the code
 
 It works over SSH too: open the URL in a browser on any device. The code has to be given within 15 minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running service restarts once, when it is idle, to use the new login. A service of another account than the new login's is not restarted, and the renewal names its folder.
 
+While a new nestbox is on trial or being switched to, the renewal begins once that has ended.
+
 If the renewal fails, the earlier login is put back, except where the macOS keychain holds it: there it cannot be copied first.
 
 Kind: action.
@@ -1200,7 +1204,7 @@ FOLDER   PERMISSION MODE  SANDBOX  MODEL   DELIVER  MESSAGING  INBOUND
 entry    default          off      opus    -        host       -
 journal  acceptEdits      off      sonnet  1 item   folder     -
 
-53 other keys are at their default; run 'nestbox settings -v' to list them.
+65 other keys are at their default; run 'nestbox settings -v' to list them.
 Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.
 
 # See one folder's settings and where each value comes from.
@@ -1388,7 +1392,7 @@ $ nestbox update
 
 Check for updates of Claude Code and nestbox and install them now. The Claude Code update mode is the setting update.claude (nestbox settings set update.claude auto|off).
 
-The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.
+The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same. While a login is renewed, a backup made or the usage read, the update moves no service.
 
 A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by itself, only by this command and the tool update_run. The command fetches and checks the version while everything runs, names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.
 

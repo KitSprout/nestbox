@@ -47,6 +47,7 @@ func sum(b []byte) string {
 // the keeper's service states (online unless bad names the version the
 // service runs).
 type world struct {
+	jobs coretest.Jobs // those of the other modules
 	c    core.Core
 	busy map[string]bool
 	bad  map[string]string // version -> the verdict state its services get
@@ -92,6 +93,7 @@ func (w *world) Declare(d *decl.Decl) {
 }
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	_ = w.jobs.Start(c)
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 		if w.lacks[folder] {
 			d.Missing = "a test's input"

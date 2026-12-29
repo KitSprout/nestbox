@@ -586,6 +586,9 @@ const (
 	HookPostToolUse      = "PostToolUse"
 	HookConfigChange     = "ConfigChange"
 	HookSessionEnd       = "SessionEnd"
+	// HookMessageDisplay is registered by a service's settings file, and only while
+	// something is to be shown below an answer; no module is told of it.
+	HookMessageDisplay = "MessageDisplay"
 )
 
 // HookEvent is a hook event of Claude Code that nestbox's plugin registers, so

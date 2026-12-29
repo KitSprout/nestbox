@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/events"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -441,9 +442,13 @@ func (m *Part) refused(ref *releases.RefusedError) {
 // it: the version waits for their end then, and advance asks. So it does
 // while a switch of versions is under way.
 func (m *Part) upgradeWarden(v string, retry bool) {
-	if m.c.Facts().RestartBlocked() || m.c.Facts().Switching() != nil {
+	job := m.jobBefore()
+	if job == "" && m.c.Facts().Switching() != nil {
+		job = jobs.Switch
+	}
+	if job != "" {
 		if m.wardenWaits != v {
-			m.c.Log().Info("nestbox.upgrade", "a new warden waits for the end of a login renewal, a backup or a switch of versions", "version", v)
+			m.c.Log().Info("nestbox.upgrade", "a new warden waits for the end of a job that may not be cut short", "version", v, "job", job)
 		}
 		// A retry stays one: the version counts as placed since it was asked for.
 		m.wardenRetry = retry || m.wardenRetry && m.wardenWaits == v

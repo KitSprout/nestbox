@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/download"
@@ -228,6 +229,7 @@ type Part struct {
 	warnTimer, waitTimer *core.Timer
 	warned               bool
 	keeperAsked          bool
+	keeperRefused        bool                 // what it was asked for last
 	asked                *coredecl.UpdateArgs // update now's options, until the check under way ends
 	keeperRetry          bool                 // the next upgrade_keeper asks the keeper to forget its bad list
 	// wardenWaits is the placed version whose trial as the warden waits for
@@ -258,10 +260,9 @@ type Part struct {
 	specTimer *core.Timer
 	// first is the service judged for a version that is being started, nil when
 	// there is none; scale is WithTimerScale.
-	first *firstService
-	scale float64
-	// readsUsage says that a usage read runs.
-	readsUsage bool
+	first   *firstService
+	scale   float64
+	jobTold bool // the other modules were told of a switch that they wait for
 }
 
 // runningService is a service's process and the nestbox version whose plugin
@@ -366,7 +367,7 @@ func (m *Part) source(cfg releases.Config) (*releases.Source, error) {
 // claude is asked for the Claude Code that an update needs.
 func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error {
 	m.c, m.rows, m.claude, m.started = c, rows, claude, c.Now()
-	m.first, m.readsUsage = nil, false
+	m.first, m.jobTold = nil, false
 	m.run, m.followers, m.taking, m.dropped, m.unsent, m.unsentOut, m.trialEndAsked = nil, nil, nil, "", 0, false, false
 	if err := m.load(); err != nil {
 		return err
@@ -395,7 +396,15 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	c.On(core.OnService(facts.FactService, decl.RunsClaudeCode, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnFact(facts.FactKeeper, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Act, func(facts.Change) { m.advance() }))
-	c.On(core.OnFact(facts.FactRestartBlock, core.Act, func(facts.Change) { m.advance() }))
+	c.Contribute(core.JobsUnderWay(m.jobs))
+	m.jobTold = len(m.jobs()) > 0 // whoever asks from now on finds it
+	c.On(core.OnNotify(jobs.Notify, core.Act, func(of any) {
+		if of != items.Module { // its own switch is not news to it
+			m.advance()
+			m.goOn()
+		}
+	}))
+	c.On(core.OnFact(facts.FactKeeper, core.Act, func(facts.Change) { m.tellJobs() }))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.advance() }))
 	// A hook program that stops running may be a damaged executable.
 	c.On(core.OnService(facts.FactPluginHealthy, decl.HoldsSessions, core.Act, func(ch facts.Change) {
@@ -406,8 +415,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	c.Handle(opSwitchBegin, m.switchBegin)
 	c.Handle(OpUpdateFollow, m.follow)
 	c.Handle(OpUpdateCancel, m.cancelRun)
-	c.On(core.OnNotify(core.NotifyUsageRead, core.Act, func(on any) { m.readsUsage, _ = on.(bool); m.goOn() }))
-	c.On(core.OnFact(facts.FactSwitch, core.Act, func(facts.Change) { m.switchChanged(); m.advance() }))
+	c.On(core.OnFact(facts.FactSwitch, core.Act, func(facts.Change) { m.switchChanged(); m.advance(); m.tellJobs() }))
 	c.On(core.OnFact(facts.FactNetwork, core.Act, func(facts.Change) { m.lookAtFirst() }))
 	c.On(core.OnFact(facts.FactEnabled, core.Act, func(facts.Change) { m.lookAtFirst() }))
 	m.newWarden()

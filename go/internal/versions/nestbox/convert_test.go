@@ -20,7 +20,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
-	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
 	"nestbox/internal/download"
 	"nestbox/internal/extension"
@@ -383,10 +383,10 @@ func TestAClaudeCodeThatCannotBeHadEndsTheUpdate(t *testing.T) {
 func TestTheUpdateWaitsForWhatItWouldCutShortAndSaysForWhat(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{}, toOne())
-	block := func(source string, on bool) { e.w.c.Publish(facts.SetRestartBlock(source, on)); e.Settle() }
+	block := func(source string, on bool) { e.w.jobs.Set(source, on); e.Settle() }
 	e.health("1.0.0", "0.9.0", nil) // this version is on trial as the warden
-	e.w.c.Notify(core.NotifyUsageRead, true)
-	block("login", true)
+	e.w.jobs.Set(jobs.UsageRead, true)
+	block("login_renewal", true)
 	block("backup", true)
 	e.updateRun(coredecl.UpdateArgs{})
 	var want []string
@@ -400,9 +400,9 @@ func TestTheUpdateWaitsForWhatItWouldCutShortAndSaysForWhat(t *testing.T) {
 	look("Waiting for the backup to end.")
 	block("backup", false)
 	look("Waiting for the login renewal to end.")
-	block("login", false)
+	block("login_renewal", false)
 	look("Waiting for the usage reading to end.")
-	e.w.c.Notify(core.NotifyUsageRead, false)
+	e.w.jobs.Set(jobs.UsageRead, false)
 	e.Settle()
 	look("Waiting for the update on trial to end.")
 	e.health("1.0.0", "1.0.0", nil)
@@ -437,10 +437,10 @@ func TestAnUpdateWithoutEnoughDiskIsRefusedWithBothFigures(t *testing.T) {
 
 	// It gets full while the update waits: looked at once more at the end.
 	e.disk.SetDisk(sysinfo.Disk{Total: 1 << 40, Free: 1 << 39})
-	e.w.c.Publish(facts.SetRestartBlock("backup", true))
+	e.w.jobs.Set("backup", true)
 	e.updateRun(coredecl.UpdateArgs{})
 	e.disk.SetDisk(sysinfo.Disk{Total: 1 << 40, Free: 1 * mb})
-	e.w.c.Publish(facts.SetRestartBlock("backup", false))
+	e.w.jobs.Set("backup", false)
 	e.Settle()
 	if p := e.progress(); p.Code != switchlog.CodeNoSpace || e.journal() != nil || len(e.upgrades(ipc.TypeSwitch)) != 0 {
 		t.Errorf("full at the end: %+v", p)
@@ -493,7 +493,7 @@ func TestADiskThatGetsFullDuringTheDownloadIsToldAsThat(t *testing.T) {
 func TestAnUpdateIsCancelledUntilTheFirstServiceStops(t *testing.T) {
 	t.Parallel()
 	waits := convertEnv(t, setup{}, toOne())
-	waits.w.c.Publish(facts.SetRestartBlock("backup", true))
+	waits.w.jobs.Set("backup", true)
 	waits.updateRun(coredecl.UpdateArgs{})
 	if s := waits.standing(); !strings.HasPrefix(s, "1.1.0 false {") {
 		t.Errorf("standing %q", s)
@@ -501,7 +501,7 @@ func TestAnUpdateIsCancelledUntilTheFirstServiceStops(t *testing.T) {
 	if !waits.cancel() || waits.standing() != nothingStands {
 		t.Errorf("standing %q", waits.standing())
 	}
-	waits.w.c.Publish(facts.SetRestartBlock("backup", false))
+	waits.w.jobs.Set("backup", false)
 	waits.Settle()
 	waits.Restart()
 	if p := waits.progress(); waits.journal() != nil || p.State == runGoing {
@@ -664,7 +664,7 @@ func (e *env) follow(after int) *[]Progress {
 func TestAFollowerIsAnsweredWhenThereIsSomethingNewOrAfterAWait(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{}, toOne())
-	e.w.c.Publish(facts.SetRestartBlock("login", true))
+	e.w.jobs.Set("login_renewal", true)
 	e.updateRun(coredecl.UpdateArgs{})
 	seq := e.progress().Seq
 	got := e.follow(seq)
@@ -676,7 +676,7 @@ func TestAFollowerIsAnsweredWhenThereIsSomethingNewOrAfterAWait(t *testing.T) {
 		t.Fatalf("after the wait: %+v", *got)
 	}
 	got = e.follow(seq)
-	e.w.c.Publish(facts.SetRestartBlock("login", false))
+	e.w.jobs.Set("login_renewal", false)
 	e.Settle()
 	if len(*got) != 1 || (*got)[0].Seq <= seq {
 		t.Fatalf("something new: %+v", *got)
@@ -690,13 +690,13 @@ func TestAFollowerIsAnsweredWhenThereIsSomethingNewOrAfterAWait(t *testing.T) {
 func TestASecondUpdateRunJoinsTheOneUnderWay(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{}, toOne())
-	e.w.c.Publish(facts.SetRestartBlock("backup", true))
+	e.w.jobs.Set("backup", true)
 	e.updateRun(coredecl.UpdateArgs{})
 	r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, struct{}{})
 	if !strings.Contains(string(r.Data), "nestbox is already being updated to 1.1.0.") {
 		t.Errorf("%s", r.Data)
 	}
-	e.w.c.Publish(facts.SetRestartBlock("backup", false))
+	e.w.jobs.Set("backup", false)
 	e.Settle()
 	if n := len(e.upgrades(ipc.TypeSwitch)); n != 1 {
 		t.Errorf("%d switches", n)
@@ -730,10 +730,10 @@ func TestTheToolNamesTheFoldersAtWorkWhereAConversionIsKnownToWait(t *testing.T)
 func TestNothingStandsInTheDatabaseWhenTheSwitchIsSent(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{}, toOne())
-	e.w.c.Publish(facts.SetRestartBlock("backup", true))
+	e.w.jobs.Set("backup", true)
 	e.updateRun(coredecl.UpdateArgs{})
 	e.Keeper.Silent = true
-	e.w.c.Publish(facts.SetRestartBlock("backup", false))
+	e.w.jobs.Set("backup", false)
 	e.Settle()
 	if len(e.upgrades(ipc.TypeSwitch)) != 1 || e.journal() == nil || e.progress().State != runGoing {
 		t.Fatalf("%+v", e.progress())
@@ -806,12 +806,12 @@ func (l *lateBackup) Disk(path string) (sysinfo.Disk, error) {
 func TestABackupThatBeginsAtTheLastMomentIsWaitedFor(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{}, toOne())
-	e.m.sys = &lateBackup{Sysinfo: e.disk, begin: func() { e.w.c.Publish(facts.SetRestartBlock("backup", true)) }}
+	e.m.sys = &lateBackup{Sysinfo: e.disk, begin: func() { e.w.jobs.Set("backup", true) }}
 	e.updateRun(coredecl.UpdateArgs{})
 	if p := e.progress(); !slices.Equal(p.Lines, []string{"Waiting for the backup to end."}) || p.Begun || e.journal() != nil {
 		t.Fatalf("%+v", p)
 	}
-	e.w.c.Publish(facts.SetRestartBlock("backup", false))
+	e.w.jobs.Set("backup", false)
 	e.Settle()
 	if e.progress().Outcome != outcomeStarted {
 		t.Errorf("%+v", e.progress())
