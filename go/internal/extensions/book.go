@@ -2,6 +2,7 @@ package extensions
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"sync/atomic"
@@ -12,6 +13,7 @@ import (
 	servicelog "nestbox/internal/core/services"
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions/tables"
+	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
@@ -377,6 +379,20 @@ func (b *book) Inboxes() []extension.InboxExtension {
 		if s, ok := x.Sends(); ok && s.Inbox != nil {
 			out = append(out, extension.InboxExtension{Name: x.Name, Inbox: *s.Inbox, Sending: s})
 		}
+	}
+	return out
+}
+
+// Versions are the versions that each extension has, as the rows are now.
+func (b *book) Versions() []installed.Versions {
+	var out []installed.Versions
+	rows := *b.rows.Load()
+	for _, name := range slices.Sorted(maps.Keys(rows)) {
+		r := rows[name]
+		out = append(out, installed.Versions{Name: name, InUse: r.Version, Previous: r.Previous, Unread: r.Unread != "", Folder: b.lay.ExtensionVersion(name, ""), Lock: func() (func(), bool, error) {
+			release, err := fsx.TryLock(b.lay.ExtensionLock(name))
+			return release, errors.Is(err, fsx.ErrLocked), err
+		}})
 	}
 	return out
 }

@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/events"
+	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
@@ -232,6 +233,7 @@ func place(ctx context.Context, in checkIn, c releases.Contents) (sha string, wo
 			err = logx.Code(err, switchlog.CodeNoSpace)
 		}
 	}()
+	in.afterSweep(ctx)
 	final, placed := in.lay.NestboxDir(c.Version), in.lay.NestboxExe(c.Version)
 	if sum, err := fileSHA(placed); err == nil && sum == c.SHA {
 		if says, err := runsAs(ctx, in, placed, c.Version); err == nil {
@@ -241,7 +243,7 @@ func place(ctx context.Context, in checkIn, c releases.Contents) (sha string, wo
 	if err := os.MkdirAll(in.lay.NestboxVersions(), 0o700); err != nil {
 		return "", nil, err
 	}
-	tmp, err := os.MkdirTemp(in.lay.NestboxVersions(), ".placing-"+c.Version+"-")
+	tmp, err := os.MkdirTemp(in.lay.NestboxVersions(), placing+c.Version+"-")
 	if err != nil {
 		return "", nil, err
 	}
@@ -271,6 +273,15 @@ func place(ctx context.Context, in checkIn, c releases.Contents) (sha string, wo
 		return "", nil, err
 	}
 	return sum, says.Words, nil
+}
+
+// afterSweep waits until a sweep that had begun before the check has ended, which may be
+// deleting the version that is looked for here; none begins during the check. It goes on
+// where an install keeps the lock for long.
+func (in checkIn) afterSweep(ctx context.Context) {
+	if release, err := fsx.LockWithin(ctx, clock.Real(), in.lay.NestboxVersionsLock(), sweepWait); err == nil {
+		release()
+	}
 }
 
 // errOtherVersion is a new executable that ran and did not name the version

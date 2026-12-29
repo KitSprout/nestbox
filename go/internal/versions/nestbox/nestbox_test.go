@@ -32,6 +32,7 @@ import (
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
 	"nestbox/internal/versions/items"
+	"nestbox/internal/versions/kept"
 )
 
 // world stands in for the modules that own the busy fact and read the
@@ -77,6 +78,11 @@ func (a alone) Declare(d *decl.Decl) {
 	a.Part.Declare(d)
 }
 func (a alone) Start(c core.Core) error {
+	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) {
+		if s, now := a.Shelf(); now {
+			kept.Sweep(c, s)
+		}
+	}))
 	return a.Part.Start(c, items.Of(items.Nestbox, c.Log()), a.claude)
 }
 
@@ -276,7 +282,7 @@ func TestTheAutoModePlacesAVerifiedNewerVersionAndAsksForTheWardenTrial(t *testi
 	}
 	entries, _ := os.ReadDir(e.Layout.NestboxVersions())
 	for _, x := range entries {
-		if strings.HasPrefix(x.Name(), ".") {
+		if strings.HasPrefix(x.Name(), placing) {
 			t.Fatalf("left %s", x.Name())
 		}
 	}

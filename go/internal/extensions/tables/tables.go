@@ -3,6 +3,7 @@
 package tables
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -282,4 +283,28 @@ func Targets(tx *store.Tx) (map[string][]extension.Target, error) {
 		out[ext] = append(out[ext], t)
 	}
 	return out, q.Err()
+}
+
+// InUse are the versions of the installed extensions by their names, read from the
+// database as it stands, for a program that works on it without a warden; none where it
+// is of a form without these rows, and none for one that runs in a folder of the user's.
+func InUse(tx *sql.Tx) (map[string]string, error) {
+	var n int
+	if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'extensions_installed'`).Scan(&n); err != nil || n == 0 {
+		return nil, err
+	}
+	rows, err := tx.Query(`SELECT name, version FROM extensions_installed WHERE version != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var name, version string
+		if err := rows.Scan(&name, &version); err != nil {
+			return nil, err
+		}
+		out[name] = version
+	}
+	return out, rows.Err()
 }

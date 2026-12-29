@@ -9,12 +9,13 @@ import (
 
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/switchlog"
 )
 
 // Advance makes version, placed beside the one that runs, the extension's
 // current one: its data is copied beside data.prev first and takes its place
 // only once whole, then the record is switched with rec's settings and
-// ticks, then the version before the one that ran is removed. One previous
+// ticks, then the version before the one that ran is removed, unless a backup set names it. One previous
 // version and one data.prev are kept; if a step fails, the data.prev there
 // was stays. env is the entry of the environment version was prepared with, and write
 // has the record written.
@@ -46,10 +47,17 @@ func Advance(lay layout.Layout, name string, rec Record, version, env string, wr
 		return rec, errors.Join(err, os.RemoveAll(prev), renameIfThere(old, prev))
 	}
 	_ = os.RemoveAll(old) // only space is lost if it stays
-	if older != "" && older != next.Version && older != next.Previous {
+	if older != "" && older != next.Version && older != next.Previous && !named(lay, name, older) {
 		_ = os.RemoveAll(lay.ExtensionVersion(name, older)) // only space is lost if it stays
 	}
 	return next, nil
+}
+
+// named says whether a switch or a kept backup set needs the version, or whether that
+// cannot be read: the warden's sweep deletes it once nothing does.
+func named(lay layout.Layout, name, version string) bool {
+	k, err := switchlog.KeptVersions(lay)
+	return err != nil || k.Unread != nil || k.Extensions[name][version]
 }
 
 // Back makes the previous version and data.prev current again, and the

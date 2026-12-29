@@ -165,6 +165,7 @@ type Part struct {
 	sweepListed               func()           // a test's hook: the sweep's worker has listed the folder
 	timer                     *core.Timer
 	delayTimer                *core.Timer
+	startedWith               map[string]int    // folder -> the process whose version is known, by the spec that it was seen to run
 	told                      map[string]string // folder -> what its delay event names; "" none
 	hookAt                    map[string]time.Time
 
@@ -193,7 +194,7 @@ type runLogState struct {
 
 // New returns the part.
 func New(opts ...Option) *Part {
-	m := &Part{vers: map[string]*items.Item{}, hookAt: map[string]time.Time{}, silent: map[string]time.Time{}, runLog: map[string]runLogState{}, silentRuns: map[string]int{}, told: map[string]string{}}
+	m := &Part{vers: map[string]*items.Item{}, hookAt: map[string]time.Time{}, silent: map[string]time.Time{}, runLog: map[string]runLogState{}, silentRuns: map[string]int{}, told: map[string]string{}, startedWith: map[string]int{}}
 	m.needs = func(*settings.Set) []claudecheck.Need { return claudecheck.Always() }
 	m.newDist = func(c core.Core) (download.Dist, error) {
 		return download.Official(c.Layout(), c.Clock(), c.Log())
@@ -236,6 +237,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	m.c, m.rows = c, rows
 	m.took, m.takeNow, m.takeBy, m.fetching = nil, false, nil, ""
 	m.rep.init()
+	clear(m.startedWith)
 	if err := m.load(); err != nil {
 		return err
 	}
@@ -262,7 +264,6 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	c.On(core.OnNotify(core.NotifySettings, core.Act, m.settingsChanged))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.takeNeeded() }))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.tellDelays() }))
-	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	c.On(core.OnNotify(core.NotifyClaudeChecked, core.Act, m.taken))
 	// A waiting plugin restart has no notice of its own; the hourly sweep
 	// and every busy or service change look at the waits.
@@ -504,6 +505,9 @@ func (m *Part) service(ch facts.Change) {
 	switch {
 	case p.State == ipc.StateRunning:
 		sp, _ := m.c.Servers().SpecOf(ch.Service)
+		if name := ch.Service.Name; p.SpecID == "" || p.SpecID == m.c.Servers().SpecID(name) {
+			m.startedWith[name] = p.PID
+		}
 		m.c.Publish(facts.SetClaudeVersion(ch.Service, m.c.Layout().ClaudeVersionOf(sp.Exe)))
 		if was, _ := ch.Old.(ipc.ServiceProc); facts.RunOf(was) != facts.RunOf(p) {
 			m.newRun(ch.Service.Name, p)
