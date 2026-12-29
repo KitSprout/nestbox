@@ -1,4 +1,6 @@
-package inbox
+// Package reading is one reading of the inbox and of the sessions, from which a plan is made,
+// and what an answer says of a message by that plan.
+package reading
 
 import (
 	"fmt"
@@ -27,8 +29,8 @@ import (
 	"nestbox/internal/store"
 )
 
-// ViewOptions are what a reading goes by beside what is stored.
-type ViewOptions struct {
+// Options are what a reading goes by beside what is stored.
+type Options struct {
 	C core.Core
 	// Retry is how soon what waits for a session is looked at again, Lost how long a
 	// question that was lost waits until it is asked anew (plan.Waits).
@@ -82,9 +84,9 @@ func (v *View) Address(session string) string {
 	return ""
 }
 
-// ReadView makes the reading. open are Claude Code's own records of the sessions, nil while
+// Read makes the reading. open are Claude Code's own records of the sessions, nil while
 // nobody read them. suppose puts in other lists than those in force; it is always given.
-func ReadView(o ViewOptions, tx *store.Tx, open map[string]claudetext.OpenSession, suppose func(*plan.Input)) (*View, error) {
+func Read(o Options, tx *store.Tx, open map[string]claudetext.OpenSession, suppose func(*plan.Input)) (*View, error) {
 	now := o.C.Now()
 	w, err := parties.Look(o.C, tx)
 	if err != nil {

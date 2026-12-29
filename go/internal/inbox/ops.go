@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/reading"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
@@ -156,7 +157,7 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 		if a.State != "" && row.State != a.State {
 			continue
 		}
-		row.Next = NextOf(d, ok)
+		row.Next = reading.NextOf(d, ok)
 		rows = append(rows, row)
 		if session != "" && r.State == StateUnread && !isItem(r.Target) && !v.Belongs(r, d, session) && v.GivenTo(r.ID) == "" {
 			others = true
@@ -291,7 +292,7 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 		decided, v, err := m.decisions(tx)
 		if err == nil {
 			d, ok := decided[r.ID]
-			r, next, why = v.Shown(r, d), NextOf(d, ok), v.Why(d, ok)
+			r, next, why = v.Shown(r, d), reading.NextOf(d, ok), v.Why(d, ok)
 			given = v.GivenTo(r.ID)
 		}
 		return err

@@ -34,6 +34,7 @@ import (
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
+	"nestbox/internal/inbox/listdesk"
 	"nestbox/internal/inbox/lists"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/notice"
@@ -60,7 +61,7 @@ type Module struct {
 	talks map[string]*talk
 	// noticeIn is where a notice can be shown at the end of a turn; any goroutine reads it.
 	noticeIn atomic.Pointer[notice.Places]
-	lists    *ListDesk // the delivery lists, what may stand in them and what a change does
+	lists    *listdesk.Desk // the delivery lists, what may stand in them and what a change does
 	// rulesWarned are the rules (by folder and line) already announced as
 	// naming a folder that is not listed.
 	rulesWarned map[string]bool
@@ -112,7 +113,7 @@ func (m *Module) Start(c core.Core) error {
 	m.host = m.host.Of(c.Layout().ConfigDir)
 	retry, _ := m.host.Waits()
 	m.from, m.again, m.reading, m.opening = c.Now().Add(retry), time.Time{}, false, opening{again: map[string]time.Time{}}
-	m.lists = NewListDesk(ListDeskOptions{C: c, Read: func(tx *store.Tx, suppose func(*plan.Input)) (*view, error) { return m.readWith(tx, nil, suppose) },
+	m.lists = listdesk.New(listdesk.Options{C: c, Read: func(tx *store.Tx, suppose func(*plan.Input)) (*view, error) { return m.readWith(tx, nil, suppose) },
 		Handling: func(extension string) string {
 			how, _ := m.handling(Message{Source: Source{Type: SourceExtension, ID: extension}}, "")
 			return how

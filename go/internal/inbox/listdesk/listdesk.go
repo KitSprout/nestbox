@@ -1,4 +1,6 @@
-package inbox
+// Package listdesk is the inbox's side of the delivery lists: what a list may hold, and what
+// the user reads before and after a change of one.
+package listdesk
 
 import (
 	"cmp"
@@ -20,6 +22,7 @@ import (
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/reading"
 	"nestbox/internal/inbox/sessions"
 	"nestbox/internal/inbox/subscribe"
 	"nestbox/internal/inbox/tables"
@@ -28,30 +31,30 @@ import (
 	"nestbox/internal/store"
 )
 
-// ListDesk is the inbox's side of the delivery lists: what a list may hold, what the user
+// Desk is the inbox's side of the delivery lists: what a list may hold, what the user
 // reads before and after a change of one, whoever asked for it, and since when each item
 // stands there.
-type ListDesk struct {
-	o ListDeskOptions
+type Desk struct {
+	o Options
 	// lists are the delivery lists that count, by folder, and before what each was until
 	// it was changed last.
 	lists, before map[string][]any
 }
 
-// ListDeskOptions are what a ListDesk is built with.
-type ListDeskOptions struct {
+// Options are what a ListDesk is built with.
+type Options struct {
 	C core.Core
 	// Read is a reading of the inbox with the lists that suppose puts in.
-	Read func(tx *store.Tx, suppose func(*plan.Input)) (*View, error)
+	Read func(tx *store.Tx, suppose func(*plan.Input)) (*reading.View, error)
 	// Handling is how a session takes what the extension sends.
 	Handling func(extension string) string
 }
 
-// NewListDesk is a desk that knows no list yet; Keep reads them.
-func NewListDesk(o ListDeskOptions) *ListDesk { return &ListDesk{o: o} }
+// New is a desk that knows no list yet; Keep reads them.
+func New(o Options) *Desk { return &Desk{o: o} }
 
 // Keep has the inbox know since when each item stands in its list.
-func (d *ListDesk) Keep() {
+func (d *Desk) Keep() {
 	set := d.o.C.Settings()
 	keys := notice.Timings(set)
 	for _, f := range append([]string{"", core.EntryFolder}, set.Folders()...) {
@@ -85,7 +88,7 @@ func (d *ListDesk) Keep() {
 }
 
 // Refused says why a delivery list cannot be set as now.
-func (d *ListDesk) Refused(key, folder, was, now string) error {
+func (d *Desk) Refused(key, folder, was, now string) error {
 	list, is := lists.Of(key, folder)
 	if !is && !notice.IsKey(key) {
 		return nil
@@ -102,7 +105,7 @@ func (d *ListDesk) Refused(key, folder, was, now string) error {
 }
 
 // Says tells of a delivery list that was changed what its text does not show.
-func (d *ListDesk) Says(key, folder string) string {
+func (d *Desk) Says(key, folder string) string {
 	list, is := lists.Of(key, folder)
 	if !is {
 		return notice.Says(d.o.C.Settings(), key, parties.Hosts(d.o.C))
@@ -112,7 +115,7 @@ func (d *ListDesk) Says(key, folder string) string {
 
 // listSays tells that of a list; isNew, where it is given, says which items a change put in
 // that was told of already.
-func (d *ListDesk) listSays(list string, isNew func(item any) bool) string {
+func (d *Desk) listSays(list string, isNew func(item any) bool) string {
 	c := lists.Changed{Quiet: notice.Off(d.o.C.Settings()), Data: d.isData, Carriers: d.carriers(), Waiting: map[int]lists.Waiting{}}
 	err := d.o.C.Tx(func(tx *store.Tx) error {
 		v, err := d.o.Read(tx, func(*plan.Input) {})
@@ -172,18 +175,18 @@ func (d *ListDesk) listSays(list string, isNew func(item any) bool) string {
 }
 
 // isData says whether a session takes the extension's messages as information alone.
-func (d *ListDesk) isData(name string) bool {
+func (d *Desk) isData(name string) bool {
 	return d.o.Handling(name) == extension.HandlingData
 }
 
 // Host is what items are held against each other by.
-func (d *ListDesk) Host() subscribe.Host {
+func (d *Desk) Host() subscribe.Host {
 	return subscribe.Host{Names: parties.Hosts(d.o.C), Carriers: d.carriers()}
 }
 
 // carriers gives the installed extensions that bring in the messages of a target: those
 // that registered it, else those whose manifest has its scheme.
-func (d *ListDesk) carriers() func(target string) []string {
+func (d *Desk) carriers() func(target string) []string {
 	known := map[string][]string{}
 	return func(target string) []string {
 		by, there := known[target]
@@ -196,7 +199,7 @@ func (d *ListDesk) carriers() func(target string) []string {
 }
 
 // Keeper is the inbox's side of a change of the delivery lists.
-func (d *ListDesk) Keeper() change.Lists {
+func (d *Desk) Keeper() change.Lists {
 	return change.Lists{
 		Owns: func(key string) bool {
 			return slices.ContainsFunc(lists.Keys(), func(k decl.Key) bool { return k.Name() == key })
@@ -217,7 +220,7 @@ func (d *ListDesk) Keeper() change.Lists {
 
 // listsDone says what is true once lists were changed: which messages come into which
 // session, the items in their lists, and what these do that their text does not show.
-func (d *ListDesk) listsDone(l []change.ListChange) []string {
+func (d *Desk) listsDone(l []change.ListChange) []string {
 	f := d.listFacts(l)
 	out := []string{strings.Join(f.Done(l), " "), strings.Join(f.More(l, true), " ")}
 	for _, c := range l {
@@ -234,7 +237,7 @@ func (d *ListDesk) listsDone(l []change.ListChange) []string {
 
 // listFacts is what the texts on changed lists go by, the messages that wait counted as
 // the lists are to be.
-func (d *ListDesk) listFacts(changed []change.ListChange) subscribe.Facts {
+func (d *Desk) listFacts(changed []change.ListChange) subscribe.Facts {
 	f := subscribe.Facts{Host: d.Host(), Zone: time.Local, Waiting: map[string]subscribe.Waiting{},
 		Handling: d.o.Handling, PeersData: d.peersData}
 	talks := map[string]records.Talk{}
@@ -318,7 +321,7 @@ const modeSkips = "bypassPermissions"
 // opens are the folders, of the one named or for "" of those that go by the host's list,
 // into whose sessions an item that begins turns lets more than it brings in itself: such a
 // session takes a line from outside only with a setting that lets in other sessions' too.
-func (d *ListDesk) opens(folder string) (out []string) {
+func (d *Desk) opens(folder string) (out []string) {
 	set := d.o.C.Settings()
 	all := []string{folder}
 	if folder == "" {
@@ -340,7 +343,7 @@ func (d *ListDesk) opens(folder string) (out []string) {
 
 // peersData says whether the messages of other sessions are information alone in the
 // folder, for "" in every folder.
-func (d *ListDesk) peersData(folder string) bool {
+func (d *Desk) peersData(folder string) bool {
 	set := d.o.C.Settings()
 	if folder != "" {
 		return peersDataIn(set, folder)

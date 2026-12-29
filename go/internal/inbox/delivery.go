@@ -31,6 +31,7 @@ import (
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/reading"
 	"nestbox/internal/inbox/sessions"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
@@ -304,7 +305,7 @@ func (m *Module) each(tx *store.Tx, messages []string, fn func(*stored.Record) b
 }
 
 // view is one reading of the inbox and of the sessions.
-type view = View
+type view = reading.View
 
 // read reads the inbox and the sessions as they are. open are Claude Code's own records of
 // the sessions, nil while nobody read them.
@@ -315,13 +316,13 @@ func (m *Module) read(tx *store.Tx, open map[string]claudetext.OpenSession) (*vi
 // readWith is read with other lists than those in force, which suppose puts in.
 func (m *Module) readWith(tx *store.Tx, open map[string]claudetext.OpenSession, suppose func(*plan.Input)) (*view, error) {
 	set := m.c.Settings()
-	o := ViewOptions{C: m.c, WaitingAfter: keyUnreadWarn.Get(set), SenderOnly: keySenderOnly.Get(set), Handing: m.hand.Running(),
+	o := reading.Options{C: m.c, WaitingAfter: keyUnreadWarn.Get(set), SenderOnly: keySenderOnly.Get(set), Handing: m.hand.Running(),
 		NewSessions: math.MaxInt, NotBefore: m.opening.again, Heard: m.from, Talk: m.talked}
 	if n := keyNewSessions.Get(set); !n.Off {
 		o.NewSessions = n.V
 	}
 	o.Retry, o.Lost = m.host.Waits()
-	return ReadView(o, tx, open, suppose)
+	return reading.Read(o, tx, open, suppose)
 }
 
 // first is the session that is to be open first after the folder's service starts.
@@ -603,7 +604,7 @@ func (m *Module) decisions(tx *store.Tx) (map[string]plan.Decision, *view, error
 
 // answerOf is what a write is answered with.
 func answerOf(id string, d plan.Decision, ok bool) WriteReply {
-	out := WriteReply{ID: id, Delivery: DeliveryWaits, Next: NextOf(d, ok)}
+	out := WriteReply{ID: id, Delivery: DeliveryWaits, Next: reading.NextOf(d, ok)}
 	if ok && d.Next.ComesIn() {
 		out.Delivery = DeliverySubscribed
 	}
