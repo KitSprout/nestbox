@@ -79,7 +79,7 @@ func (*Module) Declare(d *decl.Decl) {
 			"nestbox help <name> shows the commands of one.",
 		Details: "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its " +
 			"manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 " +
-			"minutes of its start or does not answer nestbox, when the extension itself says that it does not work, when a " +
+			"minutes of its start or does not answer nestbox or writes to it without a pause, when the extension itself says that it does not work, when a " +
 			"message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the " +
 			"first hold up nothing else. The reason is the first of these that holds.\n\n" +
 			"The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), " +

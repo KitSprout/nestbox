@@ -53,8 +53,18 @@ func TestAnEntryOfTheSentStatusHasEveryFieldOfItsForm(t *testing.T) {
 func TestRefusalsThatAreLeftOutAreCounted(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
-	got := statusText(StatusReply{Refused: []Refused{{At: at, To: "box/web", Reason: "scope"}}, refused: 6})
+	got := statusText(StatusReply{Refused: []Refused{{At: at, To: "box/web", Reason: "scope"}}, refused: 6}, func(a string) string { return a })
 	if !strings.HasSuffix(got, ": scope\n... 5 more refused (a higher limit shows them)\n") {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestATitleThatOnlyRepeatsTheAddressIsNotShownBesideIt(t *testing.T) {
+	t.Parallel()
+	for _, c := range [][3]string{{"web/1", "web/1", "web/1"}, {"box/web/1", "web/1", "box/web/1"}, {"web/1", "", "web/1"},
+		{"web/1", "Fix the build", `web/1 "Fix the build"`}, {"web/11", "1", `web/11 "1"`}, {"web/1", "web/2", `web/1 "web/2"`}} {
+		if got := SenderText(c[0], c[1]); got != c[2] {
+			t.Errorf("%s titled %q is shown as %s, want %s", c[0], c[1], got, c[2])
+		}
 	}
 }

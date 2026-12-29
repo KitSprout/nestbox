@@ -537,3 +537,106 @@ func TestAConfigurationThatDidNotArriveIsToldLater(t *testing.T) {
 		t.Errorf("%d stray lines are kept", n)
 	}
 }
+
+// taken is how many lines the keeper was told are dealt with, and in how many words.
+func (w *world) taken() (lines, words int) {
+	for _, m := range w.Keeper.Sent(ipc.TypeChannelTaken) {
+		lines, words = lines+m.Lines, words+1
+	}
+	return lines, words
+}
+
+// The keeper sends no more lines than it is told are dealt with. A program that prints
+// without a pause gets that word at a pace, its lines are counted and not each answered,
+// and its state says so until it pauses.
+func TestAProgramThatWritesWithoutAPauseIsHeldBackAndSaysSo(t *testing.T) {
+	w := newWorld(t)
+	w.speaker(extension.Record{}, "")
+	w.opens()
+	w.heard()
+	half := make([]string, ipc.ExtChannelWindow/2)
+	for i := range half {
+		half[i] = "connection closed"
+	}
+	before, _ := w.taken()
+	const loud = "problem its background service writes on its channel without a pause and is held back"
+	state := func() string { l := w.listed(); return strings.TrimSpace(l.State + " " + l.Reason) }
+	prints := func(times int) { // as many as the keeper sends: what is taken in 100 ms
+		for range times {
+			w.Keeper.Channel(service, w.Keeper.PIDOf(service), ipc.Message{Line: "connection closed", Held: true})
+			w.Keeper.Wrote(service, half...)
+			w.Keeper.Wrote(service, half...)
+			w.Advance(100 * time.Millisecond)
+		}
+	}
+	for i := range 20 {
+		prints(1)
+		if _, words := w.taken(); words > i+2 {
+			t.Fatalf("%d words after %d ms", words, (i+1)*100)
+		}
+	}
+	if n, _ := w.taken(); n-before < 38*len(half) || n-before > 40*len(half)+21 { // the answer to the hello is a line too
+		t.Errorf("%d lines are said to be dealt with", n-before)
+	}
+	if got := w.heard(); len(got) != 50 {
+		t.Errorf("%d answers", len(got))
+	}
+	if got := state(); got != "ok" {
+		t.Errorf("after two seconds: %s", got)
+	}
+	prints(100)
+	if got := state(); got != loud {
+		t.Errorf("after twelve seconds: %s", got)
+	}
+	if n := len(w.Logs.Find("extensions", "extensions.channel", "no_pause", "")); n != 1 {
+		t.Errorf("%d warnings", n)
+	}
+	w.Advance(11 * time.Second)
+	if got := state(); got != "ok" {
+		t.Errorf("once it paused: %s", got)
+	}
+	// What a busy one writes is taken as it comes, in bursts too: the keeper held nothing back.
+	for range 11 {
+		for range 4 {
+			w.Keeper.Wrote(service, half...)
+		}
+		w.Advance(time.Second)
+	}
+	if got := state(); got != "ok" {
+		t.Errorf("2,000 lines a second: %s", got)
+	}
+	// Nor does a new run have the name of the one before.
+	prints(120)
+	if got := state(); got != loud {
+		t.Errorf("again: %s", got)
+	}
+	w.Keeper.ExitOf(service, 1)
+	w.Settle()
+	w.Advance(time.Second)
+	if got := state(); got == loud {
+		t.Errorf("a new run: %s", got)
+	}
+}
+
+// A request is dealt with once it is answered, so no more of them wait than may come.
+func TestARequestIsDealtWithOnceItIsAnswered(t *testing.T) {
+	w := newWorld(t)
+	w.speaker(extension.Record{}, "")
+	w.opens()
+	w.heard()
+	total := 1 // the answer to the hello
+	for round := range 3 {
+		var lines []string
+		for i := range ipc.ExtChannelWindow {
+			lines = append(lines, says("config", fmt.Sprintf("c%d-%d", round, i), ""))
+		}
+		w.Keeper.Wrote(service, lines...)
+		w.Settle()
+		w.Advance(time.Second)
+		total += len(lines)
+		// What is under the half of what may be on its way is said with the next.
+		if n, _ := w.taken(); len(w.heard()) != len(lines) || n > total || n <= total-ipc.ExtChannelWindow/2 {
+			t.Errorf("%d of %d are said to be dealt with", n, total)
+		}
+	}
+}

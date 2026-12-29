@@ -224,7 +224,7 @@ var hostLines = []hostValue{
 		return out
 	}},
 	{"Login", "logins", (*texter).logins},
-	{"Inbox", "inbox.unread", func(_ *texter, _ any, in map[string]any) []string { return said(inboxWords(in)) }},
+	{"Inbox", "inbox.unread", func(t *texter, _ any, in map[string]any) []string { return said(inboxWords(in, t.out.Address)) }},
 	{"Entry sees senders only", "inbox.entry_sender_only", yes},
 	{"Blocked content", "inbox.blocked", func(t *texter, v any, _ map[string]any) []string {
 		m := obj(v)
@@ -352,7 +352,7 @@ func (t *texter) switched(v any, in map[string]any) []string {
 	if l == nil {
 		return nil
 	}
-	s := textfmt.LastSwitchText(l, t.zone)
+	s := textfmt.LastSwitchText(l, t.zone, t.out.Address)
 	if n := len(l.Notes); n > 0 {
 		s += fmt.Sprintf("; nestbox version has %d %s on it", n, plural(n, "note", "notes"))
 	}

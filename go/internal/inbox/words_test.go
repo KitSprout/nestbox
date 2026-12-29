@@ -194,8 +194,8 @@ func TestALookLeavesAMessageAndOffersWhatCanBeDoneWithIt(t *testing.T) {
 	}
 	// The next one is told who looked.
 	list, _ = w.tool("notes", "b", inbox.ToolList, inbox.ListArgs{})
-	contains(t, list, "Looked at before: "+folders+" by box/notes/1 (")
-	lacks(t, list, others+" by box/notes/1")
+	contains(t, list, "Looked at before: "+folders+" by notes/1 (")
+	lacks(t, list, others+" by notes/1")
 	// Its own it has once it reads it, with nothing to offer.
 	text, _ := w.tool("notes", "b", inbox.OpRead, inbox.IDArgs{ID: others})
 	lacks(t, text, "Offer the user")
@@ -220,7 +220,7 @@ func TestTheEntrysOwnScopeBindsItAloneAndAPairOpensOneDirection(t *testing.T) {
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
 	text, err := w.send2("entry", "e", "web", "x")
-	if err == nil || !strings.Contains(text, "The entry may send only to itself and its scope pairs (entry.messaging.scope); box/web is outside it, so nothing was sent.") {
+	if err == nil || !strings.Contains(text, "The entry may send only to itself and its scope pairs (entry.messaging.scope); web is outside it, so nothing was sent.") {
 		t.Errorf("the entry to web: %q %v", text, err)
 	}
 	for _, x := range [][3]string{{"entry", "e", "notes"}, {"entry", "e", "entry"}, {"notes", "a", "web"}, {"web", "b", "notes"}, {"web", "b", "entry"}} {

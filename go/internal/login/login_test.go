@@ -286,14 +286,14 @@ func TestOnlyTheSessionThatStartedARenewalGivesItsCodeAndOneRunsAtATime(t *testi
 		t.Fatal(r.Error)
 	}
 	if r := f.h.Tool("a", "session-2", login.OpRenewStart, map[string]any{}); r.OK || r.Error.Code != "renewal_in_progress" ||
-		!strings.Contains(r.Error.Message, "begun by box/a/1 at") {
+		!strings.Contains(r.Error.Message, "begun by a/1 at") {
 		t.Fatalf("a second renewal: %+v", r)
 	}
 	if r := f.h.Call(coretest.Terminal(), true, login.OpRenewStart, nil); r.OK {
 		t.Fatal("a terminal's renewal started beside a session's")
 	}
 	if r := f.h.Tool("a", "session-2", login.OpRenewCode, map[string]any{"code": theCode}); r.OK || r.Error.Code != "not_yours" ||
-		!strings.Contains(r.Error.Message, "begun by box/a/1,") {
+		!strings.Contains(r.Error.Message, "begun by a/1,") {
 		t.Fatalf("another session's code: %+v", r)
 	}
 	// Another process cannot take the lock meanwhile; a usage read sees it.

@@ -65,8 +65,8 @@ func TestAFullServiceNamesItsIdleSessionsAndAnArchivedOneFreesThePlace(t *testin
 		t.Fatalf("no event for the full service\n%s", m.systemServiceOutput())
 	}
 	text := fmt.Sprint(full)
-	if len(full) != 1 || !strings.Contains(text, "Service full") || !strings.Contains(text, m.addressOf(first)) ||
-		!strings.Contains(text, m.addressOf(second)) {
+	short := func(id string) string { _, a, _ := strings.Cut(m.addressOf(id), "/"); return a }
+	if len(full) != 1 || !strings.Contains(text, "Service full") || !strings.Contains(text, "such as "+short(first)+", "+short(second)+".") {
 		t.Fatalf("the full service's event: %v", full)
 	}
 

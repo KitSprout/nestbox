@@ -26,7 +26,6 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/switchlog"
-	"nestbox/internal/textfmt"
 )
 
 // What the program gives a run of the command line, as package console names
@@ -377,7 +376,7 @@ func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) i
 			// What was done is told by the line a person reads, beside the change or,
 			// where the command has no form of its own, the members of the reply.
 			var b bytes.Buffer
-			if err := c.Render(data, textfmt.New(&b, textfmt.Plain, 0)); err == nil {
+			if err := c.Render(data, r.Out.Plain(&b)); err == nil {
 				return r.Changed(strings.TrimSpace(b.String()), data)
 			}
 		}

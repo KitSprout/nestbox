@@ -39,10 +39,10 @@ const (
 const titleMax = 80
 
 // SenderText is a message's sender for a text: its address and, quoted since the
-// session chose it, its title.
+// session chose it, its title, where that is more than the end of the address.
 func SenderText(from, title string) string {
 	title = strings.Join(strings.Fields(title), " ")
-	if title == "" {
+	if title == "" || strings.HasSuffix("/"+from, "/"+title) {
 		return from
 	}
 	shown := strconv.Quote(title)

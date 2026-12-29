@@ -140,13 +140,13 @@ func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error
 			rows = append(rows, [2]string{label, v})
 		}
 	}
-	optional("From", callerName(c.AskedBy))
+	optional("From", out.Address(callerName(c.AskedBy)))
 	optional("Created", textfmt.Time(c.Created, zone))
 	decider := "Confirmed by"
 	if c.State == "rejected" {
 		decider = "Rejected by"
 	}
-	optional(decider, callerName(c.ConfirmedBy))
+	optional(decider, out.Address(callerName(c.ConfirmedBy)))
 	optional("Decided", textfmt.Time(c.Decided, zone))
 	optional("Applied", textfmt.Time(c.Applied, zone))
 	optional("Reverts", c.RevertOf)

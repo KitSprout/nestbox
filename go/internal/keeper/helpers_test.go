@@ -448,6 +448,9 @@ func (h *harness) readLoop(c net.Conn) {
 		case ipc.TypeAck, ipc.TypeOutput, ipc.TypeHealthReply:
 			h.replys <- m
 		default:
+			if m.Type == ipc.TypeChannelOut { // as the warden says it, to a keeper that may be gone
+				_ = ipc.WriteMessage(c, ipc.Message{Type: ipc.TypeChannelTaken, Service: m.Service, Lines: 1})
+			}
 			h.events <- m
 		}
 	}

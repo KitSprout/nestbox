@@ -156,7 +156,7 @@ func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
 	}
 	return change.Plan{Target: "kept blocked item " + e.ID,
 		Sentence: fmt.Sprintf("Delete the kept content (%s) of %s for good.", textfmt.Size(int64(e.Size)), e.ID),
-		Lines: []string{fmt.Sprintf("Item: %s from %s to %s, refused at %s (%s)", orElse(e.Kind, "input"), orDash(e.Sender), orDash(e.Target),
+		Lines: []string{fmt.Sprintf("Item: %s from %s to %s, refused at %s (%s)", orElse(e.Kind, "input"), core.Address(m.c, orDash(e.Sender)), core.Address(m.c, orDash(e.Target)),
 			textfmt.Time(e.At, time.Local), orDash(e.Reason))},
 		What:    fmt.Sprintf("delete the content of %s (%s)", e.ID, textfmt.Size(int64(e.Size))),
 		Targets: []confirm.Target{{File: "blocked/" + e.ID}}, NeedsConfirm: true}, nil

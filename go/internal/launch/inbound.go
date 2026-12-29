@@ -198,7 +198,7 @@ func (m *Module) skipping(folder string) (out []string) {
 		all, err := records.Sessions(m.c, tx)
 		for _, s := range all {
 			if s.Folder == folder && s.Active && s.Mode == bypassMode && s.Address != "" && s.Kind != opened.Kind {
-				out = append(out, strings.TrimPrefix(s.Address, m.c.Host()+"/"))
+				out = append(out, core.Address(m.c, s.Address))
 			}
 		}
 		return err

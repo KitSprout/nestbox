@@ -36,7 +36,7 @@ const (
 	// that writes a great many does not hold up the others.
 	batch = 100
 	// strayWait is how long the lines that are no envelopes gather for the service's log,
-	// strayMax how many of them are written then, and strayCut how much of each.
+	// strayMax how many of them are written then, and answered, and strayCut how much of each.
 	strayWait = 10 * time.Second
 	strayMax  = 50
 	strayCut  = 1000
@@ -67,6 +67,7 @@ type Channels struct {
 	asked map[string]*asked
 	stray map[string]*stray
 	waits map[string][]*waiting
+	flows map[string]*flow
 }
 
 // line is the channel of one run.
@@ -110,8 +111,9 @@ type asked struct {
 }
 
 type request struct {
-	pid int
-	e   envelope.Envelope
+	pid   int
+	bytes int // of its line
+	e     envelope.Envelope
 }
 
 // stray are lines that are no envelopes, for the service's log.
@@ -123,7 +125,7 @@ type stray struct {
 
 // New follows the channels; the keeper's messages begin them.
 func New(c core.Core, h Host) *Channels {
-	x := &Channels{c: c, host: h, of: map[string]*line{}, asked: map[string]*asked{}, stray: map[string]*stray{}, waits: map[string][]*waiting{}}
+	x := &Channels{c: c, host: h, of: map[string]*line{}, asked: map[string]*asked{}, stray: map[string]*stray{}, waits: map[string][]*waiting{}, flows: map[string]*flow{}}
 	c.On(core.OnKeeper(x.hear))
 	return x
 }
@@ -146,7 +148,16 @@ func (x *Channels) hear(m ipc.Message) {
 		}
 	case ipc.TypeChannelOut:
 		if m.Kind == ipc.KindExtension {
-			x.wrote(m)
+			if m.Held {
+				x.held(m.Name)
+			}
+			asks := false
+			defer func() { // also where the line made its handler fail
+				if !asks {
+					x.took(m.Name, len(m.Line))
+				}
+			}()
+			asks = x.wrote(m)
 		}
 	case ipc.TypePendingRecords:
 		for _, r := range m.Records {
@@ -178,6 +189,7 @@ func (x *Channels) state(p ipc.ServiceProc, earlier bool) {
 	}
 	l = &line{name: p.Name, pid: p.PID, earlier: earlier, hello: newID(), handed: map[string]*handed{}}
 	x.of[p.Name] = l
+	x.quiet(p.Name)
 	x.greet(l)
 }
 
@@ -280,8 +292,9 @@ func (x *Channels) write(l *line, e envelope.Envelope, refused func(code string)
 	})
 }
 
-// wrote takes a line that a program wrote.
-func (x *Channels) wrote(m ipc.Message) {
+// wrote takes a line that a program wrote; asks says that it is a request, which is dealt
+// with once it is answered.
+func (x *Channels) wrote(m ipc.Message) (asks bool) {
 	name := m.Name
 	l := x.of[name]
 	if l != nil && l.pid != m.PID {
@@ -289,11 +302,11 @@ func (x *Channels) wrote(m ipc.Message) {
 	}
 	if m.Lost > 0 {
 		x.c.Log().Warn("extensions.channel", "lines_lost", "a background service wrote more than was kept until its lines could be taken", "extension", name, "lines", m.Lost)
-		return
+		return false
 	}
 	text := []byte(m.Line)
 	if m.Cut == "" && len(bytes.TrimSpace(text)) == 0 {
-		return
+		return false
 	}
 	var e envelope.Envelope
 	var refused *envelope.Error
@@ -304,23 +317,24 @@ func (x *Channels) wrote(m ipc.Message) {
 		refused = envelope.Refuse(envelope.BadArguments, "the line is longer than %d bytes", envelope.ChannelLineMax)
 	default: // the program ended in it
 		x.strays(name, m.PID, m.Line)
-		return
+		return false
 	}
 	if refused == nil && l != nil && !l.open && !l.earlier && e.Type != envelope.TypeHello.Name {
 		refused = envelope.Refuse(envelope.BadArguments, "the channel is not open: the first line answers the hello")
 	}
 	if refused != nil {
-		if e.Type == "" {
-			x.strays(name, m.PID, m.Line)
+		// A program that prints without end is not told of each line.
+		if e.Type != "" || x.strays(name, m.PID, m.Line) {
+			x.answer(l, e.ID, envelope.Answer{Error: refused})
 		}
-		x.answer(l, e.ID, envelope.Answer{Error: refused})
-		return
+		return false
 	}
 	switch body := e.Body.(type) {
 	case *envelope.Hello:
 		x.greeted(l, e.ID)
 	case *envelope.Ack:
-		if !x.host.Acknowledged(name, e.ID, ack.SaidOf(body)) {
+		if f := x.flowOf(name); !x.host.Acknowledged(name, e.ID, ack.SaidOf(body)) && (f.unasked.IsZero() || x.c.Now().Sub(f.unasked) >= strayWait) {
+			f.unasked = x.c.Now()
 			x.c.Log().Info("extensions.channel", "a background service acknowledged what does not wait for it", "extension", name, "id", e.ID)
 		}
 	case *envelope.Health:
@@ -342,9 +356,11 @@ func (x *Channels) wrote(m ipc.Message) {
 			q = &asked{}
 			x.asked[name] = q
 		}
-		q.queue = append(q.queue, request{m.PID, e})
+		q.queue = append(q.queue, request{m.PID, len(m.Line), e})
 		x.ask(name, q)
+		return true
 	}
+	return false
 }
 
 // greeted opens the channel, once.
@@ -382,6 +398,9 @@ func (x *Channels) ask(name string, q *asked) {
 	}
 	x.host.Answer(name, list, func(answers []envelope.Answer) {
 		q.busy = false
+		for _, r := range now {
+			x.took(name, r.bytes)
+		}
 		for i, a := range answers {
 			if l := x.of[name]; l != nil && l.pid == now[i].pid {
 				x.answer(l, list[i].ID, a)
@@ -401,8 +420,9 @@ func (x *Channels) answer(l *line, id string, a envelope.Answer) {
 	}
 }
 
-// strays keeps a line that is no envelope for the service's log.
-func (x *Channels) strays(name string, pid int, text string) {
+// strays keeps a line that is no envelope for the service's log; false where so many came
+// already that it is only counted.
+func (x *Channels) strays(name string, pid int, text string) bool {
 	s := x.stray[name]
 	if s != nil && s.pid != pid {
 		x.writeStray(name)
@@ -419,12 +439,13 @@ func (x *Channels) strays(name string, pid int, text string) {
 	}
 	if len(s.lines) == strayMax {
 		s.more++
-		return
+		return false
 	}
 	if len(text) > strayCut {
 		text = strings.ToValidUTF8(text[:strayCut], "") + "..."
 	}
 	s.lines = append(s.lines, "  "+text) // no line of it is taken for a heading of the log
+	return true
 }
 
 func (x *Channels) writeStray(name string) {

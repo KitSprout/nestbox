@@ -274,7 +274,7 @@ var argDocs = map[string]string{
 	"<value>":                  "the new value",
 	"<time>":                   "when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d",
 	"<action>":                 "what happens at expiry: disable or remove",
-	"<address-or-id>":          "a session's address or id",
+	"<address-or-id>":          "a session's address, such as web/3, or its id",
 	"<argument>":               "an argument for Claude Code, passed on as it is",
 	"<state>":                  "done, skipped or unread",
 	"<key_path>":               "a Claude Code setting's key path, such as permissions.allow",

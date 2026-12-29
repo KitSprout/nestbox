@@ -276,6 +276,7 @@ func TestCheckFindsCommandOptionsAndListsThatBreakTheSharedRules(t *testing.T) {
 type verbatimOut struct{ text string }
 
 func (o *verbatimOut) Do(Hint)                                                 {}
+func (o *verbatimOut) Address(a string) string                                 { return a }
 func (o *verbatimOut) Heading(string)                                          {}
 func (o *verbatimOut) Line(int, int, string)                                   {}
 func (o *verbatimOut) Detail(int, int, string)                                 {}

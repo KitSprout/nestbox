@@ -1,6 +1,6 @@
 ID:      blk-1a2b3c4d
-From:    studio/web/1
-To:      studio/docs
+From:    web/1
+To:      docs
 Time:    2026-12-31 09:00
 Reason:  size
 Size:    68 KB (only its start is kept)

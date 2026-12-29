@@ -54,7 +54,7 @@ func TestTheSessionsListPrintsItsExpectedText(t *testing.T) {
 	h.Signal(core.EntryFolder, "cse_e", "UserPromptSubmit", map[string]string{"prompt": "and then", "transcript_path": tr})
 	clitest.Expected(t, "sessions.txt", clitest.AtTerminal(t, core.Decls(mods...), terminal{h}, "", "sessions"), nil)
 	// -q prints the column a later command takes back: the addresses.
-	if got := clitest.AtTerminal(t, core.Decls(mods...), terminal{h}, "", "sessions", "-q"); got != "$ nestbox sessions -q\nstudio/entry/1\nstudio/journal/1\n" {
+	if got := clitest.AtTerminal(t, core.Decls(mods...), terminal{h}, "", "sessions", "-q"); got != "$ nestbox sessions -q\nentry/1\njournal/1\n" {
 		t.Errorf("sessions -q prints\n%s", got)
 	}
 }

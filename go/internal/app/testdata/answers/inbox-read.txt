@@ -1,10 +1,10 @@
 ID:            msg-1
 State:         answered
-From:          studio/entry/1 "setup"
-To:            studio/web
+From:          entry/1 "setup"
+To:            web
 Received:      2026-12-31 09:00
 Labels:        ci
-Session:       studio/web/1
+Session:       web/1
 Looked at by:  session cse_gone (2026-12-31 09:01)
 Valid until:   2027-01-01 09:00
 
@@ -15,5 +15,5 @@ Replies:
   msg-2  2026-12-31 09:10  extension:notes  Done.
 
 History:
-  2026-12-31 09:00  written studio/entry/1
-  2026-12-31 09:02  state read studio/web/1 answered with msg-2
+  2026-12-31 09:00  written entry/1
+  2026-12-31 09:02  state read web/1 answered with msg-2

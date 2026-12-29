@@ -96,3 +96,17 @@ func TestALineGivesTheFolderBesideTheTextNotInsideIt(t *testing.T) {
 }
 
 var _ decl.Code = codeSays
+
+func TestAnAddressPartIsWrittenWithoutTheHostsNamesAndItsFieldKeepsItWhole(t *testing.T) {
+	c := events.Define("sent_nowhere", events.Record, events.Says("", "From {from:address} to {to:address}.", ""))
+	fields := map[string]string{"from": "studio/web/1", "to": "attic/docs/2 (The index), shed/web/1"}
+	what, _, err := c.Compose("", fields, "", "studio", "attic")
+	if want := "From web/1 to docs/2 (The index), shed/web/1."; err != nil || what != want {
+		t.Errorf("got %q %v, want %q", what, err, want)
+	}
+	e := newEnvWith(t, c)
+	id := e.emit(t, c, events.Occurrence{Fields: map[string]string{"from": "mini/web/1", "to": "shed/web/1"}})
+	if ev := find(t, e.list(t, true), id); ev.What != "From web/1 to shed/web/1." || ev.Fields["from"] != "mini/web/1" {
+		t.Errorf("%q, fields %v", ev.What, ev.Fields)
+	}
+}

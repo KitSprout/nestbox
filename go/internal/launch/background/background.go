@@ -202,14 +202,14 @@ func StopAll(ctx context.Context, a All) error {
 			}
 		}
 		if !r.Known() && r.Job != "" && a.Clock.Now().Before(r.Began.Add(Late)) {
-			errs = append(errs, fmt.Errorf("%s: it was opened a short while ago and Claude Code keeps no record of it yet, so it may still run", r.Name.Address))
+			errs = append(errs, fmt.Errorf("%s: it was opened a short while ago and Claude Code keeps no record of it yet, so it may still run", r.Name.Title))
 			continue
 		}
 		if r.Known() {
 			err := claudecli.StopBackground(ctx, claudecli.Stopping{Exe: cmp.Or(a.Exe(r.Claude), a.Newest), Env: env, ConfigDir: a.ConfigDir,
 				Job: r.Job, PID: r.PID, UID: a.UID, Start: r.Start, Run: r.Run, Proc: a.Proc, Clock: a.Clock})
 			if err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", r.Name.Address, err))
+				errs = append(errs, fmt.Errorf("%s: %w", r.Name.Title, err))
 				continue
 			}
 		}

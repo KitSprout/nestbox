@@ -4,7 +4,7 @@ State:        pending
 Expires:      <time>
 Folder:       -
 Description:  defaults.messaging.scope: host -> folder
-From:         studio/entry/1
+From:         entry/1
 Created:      <time>
 
 Set defaults.messaging.scope to folder now for every folder without its own (currently host). The session that asked was given others' messages in the same turn.
