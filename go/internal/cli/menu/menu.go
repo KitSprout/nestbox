@@ -155,9 +155,14 @@ func head(title string) []textfmt.MenuLine {
 // Pick has one of items chosen, starting on cur, with a text about them;
 // false when the user goes back.
 func (m *Menu) Pick(title, about string, items []string, cur int) (int, bool) {
+	return m.PickEach(title, func(int) string { return about }, items, cur)
+}
+
+// PickEach is Pick with a text about the item that the cursor is on.
+func (m *Menu) PickEach(title string, about func(i int) string, items []string, cur int) (int, bool) {
 	at := 0
 	for {
-		p := textfmt.Page{Top: head(title), Foot: Foot(pickHint, Line(textfmt.MenuAbout, about)), At: &at}
+		p := textfmt.Page{Top: head(title), Foot: Foot(pickHint, Line(textfmt.MenuAbout, about(cur))), At: &at}
 		for i, t := range items {
 			p.List = append(p.List, Row(i == cur, t, ""))
 		}
@@ -173,40 +178,96 @@ func (m *Menu) Pick(title, about string, items []string, cur int) (int, bool) {
 	}
 }
 
+// Ticking is a page on which some of Names are ticked.
+type Ticking struct {
+	Title, About string
+	Names        []string
+	Ticked       []int
+	// Least, when not "", is said when none is ticked, which is then not taken.
+	Least string
+	// Other, when not "", is a row below the names that has a further one typed: Type
+	// gives it, false when the user goes back. It comes ticked.
+	Other string
+	Type  func() (name string, ok bool)
+}
+
 // Tick has some of names ticked; false when the user goes back. least, when
 // not "", is said when none is ticked, which is then not taken.
 func (m *Menu) Tick(title, about string, names, ticked []string, least string) ([]string, bool) {
-	on := map[string]bool{}
-	for _, f := range ticked {
-		on[f] = true
+	t := Ticking{Title: title, About: about, Names: names, Least: least}
+	for i, n := range names {
+		if slices.Contains(ticked, n) {
+			t.Ticked = append(t.Ticked, i)
+		}
 	}
+	on, all, ok := m.TickOf(t)
+	if !ok {
+		return nil, false
+	}
+	out := make([]string, 0, len(on))
+	for _, i := range on {
+		out = append(out, all[i])
+	}
+	return out, true
+}
+
+// TickOf gives the indexes of those ticked among all, which are the names and behind them
+// what was typed; false when the user goes back.
+func (m *Menu) TickOf(t Ticking) (ticked []int, all []string, ok bool) {
+	on := map[int]bool{}
+	for _, i := range t.Ticked {
+		on[i] = true
+	}
+	all = slices.Clone(t.Names)
 	cur, at, note := 0, 0, ""
 	for {
-		p := textfmt.Page{Top: head(title), At: &at,
-			Foot: Foot(tickHint, Line(textfmt.MenuNote, note), Line(textfmt.MenuAbout, about))}
-		for i, f := range names {
+		p := textfmt.Page{Top: head(t.Title), At: &at,
+			Foot: Foot(tickHint, Line(textfmt.MenuNote, note), Line(textfmt.MenuAbout, t.About))}
+		for i, f := range all {
 			box := "[ ] "
-			if on[f] {
+			if on[i] {
 				box = "[x] "
 			}
 			p.List = append(p.List, Row(i == cur, box+f, ""))
 		}
+		rows := len(all)
+		if t.Other != "" {
+			p.List = append(p.List, Row(cur == rows, t.Other, ""))
+			rows++
+		}
 		m.Show(p)
 		note = ""
 		key := m.Key()
-		switch key {
-		case Space:
-			on[names[cur]] = !on[names[cur]]
-		case Enter:
-			out := slices.DeleteFunc(slices.Clone(names), func(f string) bool { return !on[f] })
-			if len(out) > 0 || least == "" {
-				return out, true
+		switch {
+		case key == Esc:
+			return nil, nil, false
+		case cur == len(all) && (key == Space || key == Enter):
+			name, typed := t.Type()
+			if m.stopped {
+				return nil, nil, false
 			}
-			note = least
-		case Esc:
-			return nil, false
+			if !typed {
+				continue
+			}
+			if cur = slices.Index(all, name); cur < 0 {
+				all, cur = append(all, name), len(all)
+			}
+			on[cur] = true
+			continue
+		case key == Space:
+			on[cur] = !on[cur]
+		case key == Enter:
+			for i := range all {
+				if on[i] {
+					ticked = append(ticked, i)
+				}
+			}
+			if len(ticked) > 0 || t.Least == "" {
+				return ticked, all, true
+			}
+			note = t.Least
 		}
-		cur, _ = Move(key, cur, len(names))
+		cur, _ = Move(key, cur, rows)
 	}
 }
 

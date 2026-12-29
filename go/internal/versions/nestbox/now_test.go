@@ -191,7 +191,7 @@ func TestUpdateRunFinishesTheUpdateThatWaitsAtOnce(t *testing.T) {
 	e.wantRestarts("while a is at work", core.EntryFolder)
 	e.updateNow()
 	if p := e.progress(); p.Outcome != outcomeStarted || p.To != "1.1.0" || !slices.Equal(p.Interrupts, []string{"a"}) ||
-		len(p.Lines) != 2 || p.Lines[0] != "Working now and interrupted by the update: a." {
+		p.Switch != "sw-1" || len(p.Lines) != 1 || p.Lines[0] != "Working now and interrupted by the update: a." {
 		t.Errorf("%+v", p)
 	}
 	e.wantProceeds("asked for", 1)
@@ -293,7 +293,7 @@ func TestAnUpdateAskedForNamesTheExtensionsThatWillRest(t *testing.T) {
 	publish(e.site, info("1.1.0", "1.0.0", "1.0.0"))
 	e.updateNow()
 	p, up := e.progress(), e.handed()
-	if len(up) != 1 || len(up[0].Extensions) != 1 || up[0].Extensions[0].Name != "notes" || len(p.Extensions) != 1 || len(p.Lines) != 2 || !strings.Contains(p.Lines[0], "notes") {
+	if len(up) != 1 || len(up[0].Extensions) != 1 || up[0].Extensions[0].Name != "notes" || len(p.Extensions) != 1 || len(p.Lines) != 1 || !strings.Contains(p.Lines[0], "notes") {
 		t.Fatalf("%+v, handed over %+v", p, up)
 	}
 }

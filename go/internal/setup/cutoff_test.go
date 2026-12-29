@@ -14,9 +14,9 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/placing"
-	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/switchlog/stages"
 )
 
 // dies runs an install that a hook ends in the middle, as a kill does.
@@ -158,6 +158,8 @@ func TestAnInstallOverASettledSwitchNamesTheVersionItLeft(t *testing.T) {
 
 // Another build of the version in place that was placed and no more is no
 // install yet, wherever install was killed and whichever way it is run again.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestAnotherBuildThatWasOnlyPlacedIsInstalledByTheNextInstall(t *testing.T) {
 	t.Parallel()
 	const before = "nestbox program of 1.0.0"
@@ -464,10 +466,10 @@ func TestASwitchThatNobodyWillTakeIsEnded(t *testing.T) {
 func TestTheWaitForAnUpdateOnTrialIsNamed(t *testing.T) {
 	t.Parallel()
 	j := &switchlog.Journal{WaitingFor: &switchlog.Waiting{What: "switch"}}
-	if w := outcome.WaitWords(j); w != "Waiting for the update on trial to end." {
+	if w := stages.Waits(j); w != "Waiting for the update on trial to end." {
 		t.Errorf("install says %q", w)
 	}
-	if strings.Contains(outcome.WaitWords(&switchlog.Journal{}), "Waiting") {
+	if strings.Contains(stages.Waits(&switchlog.Journal{}), "Waiting") {
 		t.Error("a switch that waits for nothing waits")
 	}
 }

@@ -273,7 +273,7 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 				"write to person:<name>, and call inbox_targets to see whom it reaches. Nothing was sent.", name)}, nil
 		}
 		var why *Refusal
-		if taken, why = forExtension(tx, d, name, s); why != nil {
+		if taken, why = forExtension(tx, w.Hosts, d, name, s); why != nil {
 			return nil, why, nil
 		}
 		if taken {
@@ -281,7 +281,7 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 		}
 	}
 	if via != nil {
-		if why := mayWritePerson(d, *via); why != nil {
+		if why := mayWritePerson(w.Hosts, d, *via); why != nil {
 			return nil, why, nil
 		}
 		r.Via, r.ExpiresAt = via.Name, lastDay(r.ExpiresAt, now)

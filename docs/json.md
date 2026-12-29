@@ -12,7 +12,7 @@ What another program reads from nestbox: the JSON of the queries, of the changes
 - **Absent.** Only a field marked "may be absent" is left out when it has no value.
 - **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for people and may be worded anew.
 - **Names.** `folder` is a folder's short name; a time ends in `_at`, in RFC 3339, such as `2026-12-31T09:30:00Z`; a span is `since` and `until`; a measure has its unit. A duration is written with its units, such as `10m`, `2160h` or `90d`.
-- **Failure.** The exit code is not 0, and standard output holds an object with `error` alone: its `code`, `message` and `exit`. A change or an action that succeeded answers with `message`, the line a person reads, beside its own fields. An `update run` that was cancelled, or that failed after it had begun to prepare a nestbox that needs all services stopped, has its whole answer instead, with `outcome` and `code` under `nestbox`. `extensions check` always answers with `schema`, `name`, `version`, `ok`, `problems`, `warnings` and `skipped`, and ends with exit code 1 when `ok` is false. Exit code 4: nestbox is not running, not installed, did not answer, or is being updated. Exit code 2: the command line is not one this version takes, as an earlier one that has no `--verbose`.
+- **Failure.** The exit code is not 0, and standard output holds an object with `error` alone: its `code`, `message` and `exit`. A change or an action that succeeded answers with `message`, the line a person reads, beside its own fields. An `update run` that nestbox began has its whole answer also where the update failed, went back or was cancelled, with `outcome` and `code`. `extensions check` always answers with `schema`, `name`, `version`, `ok`, `problems`, `warnings` and `skipped`, and ends with exit code 1 when `ok` is false. Exit code 4: nestbox is not running, not installed, did not answer, or is being updated. Exit code 2: the command line is not one this version takes, as an earlier one that has no `--verbose`.
 
 A field of an object inside another is written with a dot, and `[]` stands for each row of a list. `logs`, `version`, `report`, `report send` and `api send` answer in a form of their own: an empty text there is `""`. `logs` and `report send` refuse `--verbose`; the others have nothing more to give with it.
 
@@ -654,7 +654,7 @@ List the inbox's unread and failed messages.
 | `rows[].kind` | text | by default | message, reply, or state, which tells an extension what became of a message it sent or brought in |
 | `rows[].state` | text | by default | unread, unclaimed (unread, and nobody has it, as unclaimed says), read, answered (read, and answered), expired or failed |
 | `rows[].unclaimed` | object or null | by default | why nobody has it; null for any other |
-| `rows[].unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
+| `rows[].unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; open_failed: no new session could be opened for it; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
 | `rows[].unclaimed.session` | text or null | by default | the session it was with, by its address, or its id where none is known |
 | `rows[].unclaimed.since` | time | `--verbose` | since when |
 | `rows[].session` | text or null | by default | the session that has it, or that it is for while it is unread, by its address, or its id where none is known |
@@ -707,7 +707,7 @@ Show one message in full, with its state and history.
 | `kind` | text | by default | message, reply, or state, which tells an extension what became of a message it sent or brought in |
 | `state` | text | by default | unread, unclaimed (unread, and nobody has it, as unclaimed says), read, answered (read, and answered), expired or failed |
 | `unclaimed` | object or null | by default | why nobody has it; null for any other |
-| `unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
+| `unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; open_failed: no new session could be opened for it; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
 | `unclaimed.session` | text or null | by default | the session it was with, by its address, or its id where none is known |
 | `unclaimed.since` | time | `--verbose` | since when |
 | `session` | text or null | by default | the session that has it, or that it is for while it is unread, by its address, or its id where none is known |
@@ -1325,6 +1325,34 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 | `nestbox.last_text` | text | by default | the same in words, as nestbox update and nestbox status show it |
 | `nestbox.last_success_at` | time or null | by default | when a check last succeeded; null before the first time |
 | `nestbox.check_warning` | true or false | by default | whether the checks have failed for long |
+
+## `nestbox update run --json`
+
+Check for updates of Claude Code and nestbox and install them now.
+
+It is given once the update has ended, or the command before it, also where the exit code is not 0. An object with `error` stands for a request that nestbox did not take.
+
+| Field | Type | Given | Meaning |
+| --- | --- | --- | --- |
+| `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `message` | text | by default | the result as a person reads it |
+| `outcome` | text | by default | done (the new version runs), up_to_date, returned (the version before runs again), failed (nothing was changed), started (the command ended before the update, which goes on), unknown (the command could not follow it to its end), or not_checked |
+| `from` | text or null | by default | the nestbox that ran before |
+| `to` | text or null | by default | the nestbox it was updated to, or was to be; null when there was none |
+| `stage` | text or null | by default | the stage in which it failed or was seen last, as nestbox version names it; null when it did not fail, or before the first one |
+| `code` | text or null | by default | why it failed, as one word, such as no_space, running, check_failed, bad_signature, start_failed, unknown_run or cancelled; null when it did not |
+| `detail` | text or null | by default | why it failed, in words |
+| `claude_code` | object | by default | how Claude Code stands by then, which is updated beside it and can go on after the command |
+| `claude_code.from` | text or null | by default | the version in use when the command began |
+| `claude_code.to` | text or null | by default | the version now in use, or the one a switch under way goes to; null when it is the same one |
+| `claude_code.outcome` | text or null | by default | done, or the outcome that nestbox version gives; null when it is not known |
+| `extensions` | list | by default | the installed extensions that do not run on the new nestbox |
+| `extensions[].name` | text | by default | its name |
+| `extensions[].version` | text | by default | its version |
+| `extensions[].reason` | text | by default | why it does not run |
+| `notes` | list of text | by default | what a conversion of the stored data could not keep as it was |
 
 ## `nestbox usage --json`
 

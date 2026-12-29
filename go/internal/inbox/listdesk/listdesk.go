@@ -122,7 +122,7 @@ func (d *Desk) listSays(list string, isNew func(item any) bool) string {
 		if err != nil {
 			return err
 		}
-		c.Now, c.Host = v.In.Default.List, v.In.Default.List
+		c.Now, c.Host, c.SendersOnly = v.In.Default.List, v.In.Default.List, sendersOnly(v)
 		if own, has := v.In.Lists[list]; has {
 			c.Now = own.List
 		} else if list != "" {
@@ -172,6 +172,12 @@ func (d *Desk) listSays(list string, isNew func(item any) bool) string {
 		return ""
 	}
 	return c.Says(time.Local)
+}
+
+// sendersOnly gives the folders whose sessions are told only of the senders, as the plan
+// that brings messages in has them.
+func sendersOnly(v *reading.View) func(folder string) bool {
+	return func(folder string) bool { return v.In.Folders[folder].SenderOnly }
 }
 
 // isData says whether a session takes the extension's messages as information alone.
@@ -239,7 +245,7 @@ func (d *Desk) listsDone(l []change.ListChange) []string {
 // the lists are to be.
 func (d *Desk) listFacts(changed []change.ListChange) subscribe.Facts {
 	f := subscribe.Facts{Host: d.Host(), Zone: time.Local, Waiting: map[string]subscribe.Waiting{},
-		Handling: d.o.Handling, PeersData: d.peersData}
+		Handling: d.o.Handling, PeersData: d.peersData, SendersOnly: func(string) bool { return false }}
 	talks := map[string]records.Talk{}
 	err := d.o.C.Tx(func(tx *store.Tx) error {
 		folders := map[string]bool{}
@@ -263,6 +269,7 @@ func (d *Desk) listFacts(changed []change.ListChange) subscribe.Facts {
 		if err != nil {
 			return err
 		}
+		f.SendersOnly = sendersOnly(v)
 		for folder := range folders {
 			list, err := records.Talks(d.o.C, tx, folder)
 			if err != nil && !errors.Is(err, records.ErrNoReader) {

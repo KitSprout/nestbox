@@ -30,20 +30,22 @@ func (it Item) Who(whole bool) string {
 	}
 	b += " from " + words(it.From, "anyone", func(s Sender) string { return s.name(whole) })
 	if it.To.Given {
-		b += " sent to " + words(it.To, "", func(r Receiver) string {
-			if r.Group == "" {
-				return "me"
-			}
-			if !plainName.MatchString(r.Group) {
-				return "the group " + strconv.Quote(r.Group)
-			}
-			return "the group " + r.Group
-		})
+		b += " sent to " + words(it.To, "", Receiver.words)
 	}
 	if it.Labels.Given {
 		b += " with the label " + either(it.Labels, strconv.Quote)
 	}
 	return b
+}
+
+func (r Receiver) words() string {
+	if r.Group == "" {
+		return "me"
+	}
+	if !plainName.MatchString(r.Group) {
+		return "the group " + strconv.Quote(r.Group)
+	}
+	return "the group " + r.Group
 }
 
 func (s Sender) name(whole bool) string {
@@ -112,23 +114,28 @@ func (it Item) Statement() string {
 	return text
 }
 
-// Line is the item in one line of the menu: what it matches, its way, its time
-// and its session.
-func (it Item) Line() string {
+// Line is the item in one line of the menu: what it matches, its way, its time and its
+// session.
+func (it Item) Line() string { return it.Name() + it.Tail() }
+
+// Name is what the item matches, as its line in the menu begins, and Tail the rest of it.
+func (it Item) Name() string { return capital(it.Who(false)) }
+
+func (it Item) Tail() string {
 	way, _ := WayOf(it.Way)
-	out := []string{capital(it.Who(false)), way.Label}
+	out := " · " + way.Label
 	if it.Way == Scheduled {
-		out = append(out, When(it.Timing))
+		out += " · " + When(it.Timing)
 	}
 	switch s := it.Session; {
 	case s.New && s.Folder != "":
-		out = append(out, "a new session in "+s.Folder)
+		out += " · a new session in " + s.Folder
 	case s.New:
-		out = append(out, "a new session")
+		out += " · a new session"
 	case s.Address != "":
-		out = append(out, s.Address)
+		out += " · " + s.Address
 	}
-	return strings.Join(out, " · ")
+	return out
 }
 
 func capital(s string) string {

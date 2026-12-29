@@ -65,6 +65,7 @@ type world struct {
 	known, old, fetching        bool
 	takes                       []string
 	coming                      func() bool
+	checking                    bool // Claude Code is being checked
 }
 
 // wanted is a request for a Claude Code.
@@ -111,6 +112,10 @@ func (w *world) Takes(folder string) bool       { return slices.Contains(w.takes
 func (w *world) Interrupted() []string  { return w.cut }
 func (w *world) Judging() bool          { return w.judging }
 func (w *world) WhenJudged(then func()) { w.judged = then }
+
+func (w *world) Checking() bool { return w.checking }
+
+func (w *world) Stuck() string { return "" }
 
 // alone is the module of the versions with this part of it only.
 type alone struct {

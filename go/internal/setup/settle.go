@@ -11,9 +11,9 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/setup/outcome"
-	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/switchlog/stages"
 )
 
 // settleWait is how long a keeper that runs has to take up a switch that was
@@ -366,7 +366,7 @@ func (st *state) finish(ctx context.Context, j *switchlog.Journal, loaded bool) 
 // ErrNotSettled.
 func (st *state) settleBeforeRemoval(ctx context.Context) (changed bool, err error) {
 	clk := st.cfg.Clock
-	var stage stageclock.Clock
+	var stage stages.Clock
 	var install *switchlog.Journal // the switch as an install drove it
 	var ended time.Time            // when that switch was seen to have ended
 	for {
@@ -391,9 +391,9 @@ func (st *state) settleBeforeRemoval(ctx context.Context) (changed bool, err err
 			if ended.IsZero() {
 				ended = clk.Now()
 			}
-			if clk.Now().Sub(ended) >= stageclock.Limit {
+			if clk.Now().Sub(ended) >= stages.Limit {
 				return changed, st.notSettled(install, fmt.Sprintf("the install that drove it (pid %d) has not ended within %s", install.Driver.PID,
-					stopping.Seconds(stageclock.Limit)))
+					stopping.Seconds(stages.Limit)))
 			}
 			if err := clock.Sleep(ctx, clk, followPoll); err != nil {
 				return changed, err

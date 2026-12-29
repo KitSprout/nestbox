@@ -133,6 +133,7 @@ func (m *Part) progress() Progress {
 	case m.st.Standing && m.st.Opts.Now: // it goes on at the keeper's hello
 		p = Progress{State: runChecking, Begun: true, To: m.st.Forced}
 	}
+	p.ClaudeChecking, p.ClaudeStuck = m.claude.Checking(), m.claude.Stuck()
 	p.Lines = append([]string{}, p.Lines...)
 	p.Extensions = append([]switchlog.Extension{}, p.Extensions...)
 	p.Interrupts = append([]string{}, p.Interrupts...)
@@ -175,6 +176,9 @@ func (m *Part) tell(line string) {
 func (m *Part) end(outcome, code, text string) {
 	r := m.run
 	r.cancel()
+	if outcome == outcomeFailed && r.p.State == runGoing {
+		r.p.Stage = r.stage()
+	}
 	if r.claudeAsked {
 		r.claudeAsked = false
 		m.claude.WantNone()
@@ -263,12 +267,10 @@ func (m *Part) failAgain(code, format string, a ...any) {
 	m.asked = nil
 }
 
-// handed ends the run whose update now goes on without the command. The last
-// line and the end come in one answer, since the keeper ends this warden at
-// once.
-func (m *Part) handed(v string) {
-	m.run.p.Lines = append(m.run.p.Lines,
-		fmt.Sprintf("nestbox updates to %s now and goes on without this command. Run 'nestbox version' to see which version runs.", v))
+// handed ends the run whose update j the keeper goes on with: what follows is in its
+// journal.
+func (m *Part) handed(j *switchlog.Journal) {
+	m.run.p.Switch = j.ID
 	m.end(outcomeStarted, "", "")
 }
 
@@ -284,7 +286,7 @@ func (m *Part) nothingNew() {
 			r.p.Lines = append(r.p.Lines, "Waiting for "+api.JobEnd(job)+".")
 		}
 		m.nameInterrupts()
-		m.handed(j.To)
+		m.handed(j)
 	case j != nil:
 		r.p.To = j.To
 		m.fail(switchlog.CodeRunning, "Another switch, to nestbox %s, is under way (%s).", j.To, j.Stage)
@@ -335,6 +337,7 @@ func (m *Part) convert(w *choice.Conversion, kind string) {
 			m.notWritten(err)
 			return
 		}
+		m.changed()
 	}
 	m.stand(v, r.by, r.p.Begun)
 	core.Go(m.c, "nestbox.prepare", 0, m.prepareIn(r), prepare, func(got prepared, err error) {
@@ -586,7 +589,7 @@ func (m *Part) handOver() {
 		m.up = nil
 		defer m.tellJobs()
 		if !a.Refused() {
-			m.handed(j.To)
+			m.handed(j)
 			return
 		}
 		m.fail(m.switchRefused(j, a), "nestbox %s was not switched to: %s.", j.To, oneLine(a.Error))

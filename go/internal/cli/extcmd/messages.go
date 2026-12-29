@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/clock"
+	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 )
 
@@ -57,25 +58,35 @@ func ask(r *console.Run, op string, args, out any) *api.Error {
 	return nil
 }
 
-// messagesReady asks how the messages of the extension name come into the folders'
-// sessions, before anything is written for an extension with messages: nestbox must be
-// running, since it writes the folders' delivery lists.
-func messagesReady(r *console.Run, name, what string) (extension.DeliveryReply, *api.Error) {
-	var d extension.DeliveryReply
-	e := ask(r, extension.OpDelivery, extension.DeliveryArgs{Extension: name}, &d)
+// messagesReady has asks ask how the messages of the extension name come into the sessions of
+// the folders that it sends to, had, before anything is written for an extension with
+// messages: nestbox must be running, since it writes the delivery lists.
+func messagesReady(r *console.Run, asks *extask.Asker, name string, had []string, what string) *api.Error {
+	asks.Deliver = func(folders []string, shown *extension.DeliveryShown, do *decl.ListDo) (d extension.DeliveryReply, _ error) {
+		if e := ask(r, extension.OpDelivery, extension.DeliveryArgs{Extension: name, Folders: folders, Had: notNil(had), Shown: shown, Do: do}, &d); e != nil {
+			return d, e
+		}
+		return d, nil
+	}
+	e := ask(r, extension.OpDelivery, extension.DeliveryArgs{Extension: name, Folders: had, Had: notNil(had)}, &asks.Now)
 	if e != nil {
-		return d, &api.Error{Code: e.Code, Exit: e.Exit, Message: fmt.Sprintf("nestbox sets up the messages of %s while "+
+		return &api.Error{Code: e.Code, Exit: e.Exit, Message: fmt.Sprintf("nestbox sets up the messages of %s while "+
 			"it runs, and it does not answer (%s); nothing was %s", name, strings.TrimSuffix(e.Message, "."), what)}
 	}
-	return d, nil
+	return nil
 }
 
-// deliver changes the folders' delivery lists as a says, by one change, which the menu's
-// answer confirmed. It gives whose lists were changed.
-func deliver(r *console.Run, a extension.DeliveryArgs) (changed []string, e *api.Error) {
+// entryFolder is the entry's name among the folders.
+const entryFolder = "entry"
+
+func notNil(names []string) []string { return append([]string{}, names...) }
+
+// deliver changes the delivery lists as a says, by one change, which the menu's
+// answer confirmed. It gives whose lists were changed, and who has one of its own by that.
+func deliver(r *console.Run, a extension.DeliveryArgs) (changed, own []string, e *api.Error) {
 	var d extension.DeliveryReply
 	if e := ask(r, extension.OpDelivery, a, &d); e != nil || len(d.Edits) == 0 {
-		return nil, e
+		return nil, nil, e
 	}
 	var made struct {
 		ID           string `json:"id"`
@@ -84,14 +95,14 @@ func deliver(r *console.Run, a extension.DeliveryArgs) (changed []string, e *api
 	if e := ask(r, opSettings, struct {
 		Changes []extension.DeliveryEdit `json:"changes"`
 	}{d.Edits}, &made); e != nil {
-		return nil, e
+		return nil, nil, e
 	}
-	if made.ID == "" || !made.NeedsConfirm {
-		return ofWhom(d.Edits), nil
+	if made.ID != "" && made.NeedsConfirm {
+		e = ask(r, opConfirm, struct {
+			ID string `json:"id"`
+		}{made.ID}, nil)
 	}
-	return ofWhom(d.Edits), ask(r, opConfirm, struct {
-		ID string `json:"id"`
-	}{made.ID}, nil)
+	return ofWhom(d.Edits), d.Own, e
 }
 
 // ofWhom names whose lists the edits change.
@@ -118,17 +129,11 @@ type lists struct {
 }
 
 // listsFor asks what a does for the extension name. had are the folders that it sent to so
-// far. Unless the way was chosen in the menu their lists stay as they are, and a folder
-// newly chosen gets the way shown, manual where that differs. what is what is not done
-// where nestbox does not answer.
+// far. What was not picked in the menu leaves their lists as they are, and a folder newly
+// chosen gets what is shown, manual where that differs. what is what is not done where
+// nestbox does not answer.
 func listsFor(r *console.Run, name string, had []string, a extask.Answers, what string) (lists, *api.Error) {
-	args := extension.DeliveryArgs{Extension: name, Folders: a.Sending.Folders, Had: append([]string{}, had...), Way: a.Delivery, Every: a.Every, Keep: !a.Rechosen}
-	switch {
-	case a.Delivery == extask.Differs:
-		args.Way = extask.Manual
-	case a.Delivery == extension.WayScheduled && a.Every == "": // of a timing that the menu does not offer
-		args.Every = "30m"
-	}
+	args := extension.DeliveryArgs{Extension: name, Folders: a.Sending.Folders, Had: notNil(had), Shown: &a.Delivery.Shown}
 	var d extension.DeliveryReply
 	if e := ask(r, extension.OpDelivery, args, &d); e != nil {
 		return lists{}, &api.Error{Code: e.Code, Exit: e.Exit, Message: strings.TrimSuffix(e.Message, ".") + "; nothing was " + what + "."}
@@ -139,14 +144,21 @@ func listsFor(r *console.Run, name string, had []string, a extask.Answers, what 
 // write changes the lists, as they are by then, and gives the sentence that names whose
 // were changed, "" for none.
 func (l lists) write(r *console.Run) (string, *api.Error) {
-	changed, e := deliver(r, l.args)
+	changed, own, e := deliver(r, l.args)
 	if e != nil {
 		return "", failure("%s: %s; %s", l.were(l.due, "not changed"), strings.TrimSuffix(e.Error(), "."), byHand)
 	}
 	if len(changed) == 0 {
 		return "", nil
 	}
-	return l.were(changed, "changed") + ".", nil
+	said := l.were(changed, "changed") + "."
+	for _, f := range own {
+		if f == entryFolder {
+			f = "the entry"
+		}
+		said += " " + strings.ToUpper(f[:1]) + f[1:] + " has a list of its own now and follows the host default no longer."
+	}
+	return said, nil
 }
 
 // waiting says of a change that is not applied yet that the lists do not follow it.

@@ -97,6 +97,9 @@ func (m *Part) write(j, before *switchlog.Journal) error {
 		return logx.Code(err, switchlog.CodeNotRecorded)
 	}
 	m.up = &update{j: j, before: before, run: j.AskedBy != nil}
+	if m.up.run && m.run != nil {
+		m.run.p.Switch = j.ID
+	}
 	m.noteSwitch(switchlog.NoteStage(m.c.Layout(), m.c.Clock(), j))
 	m.c.Services().ReadSwitch()
 	return nil

@@ -274,9 +274,6 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 			return codeFollow(r, c, op, resp.Data, f)
 		}
 	}
-	if op.Name == opUpdateNow {
-		return updateRun(r, c, op, resp.Data)
-	}
 	// An option that selects a change operation (settings set) makes the
 	// command a change.
 	if c.Kind == decl.CommandChange || op.Name != c.Op && op.Kind == decl.Change {
@@ -343,6 +340,7 @@ func apiProgress(r *console.Run, c console.Command, p console.Parsed) int {
 // location without the warden.
 var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"version":       runVersion,
+	"update run":    updateRun,
 	"install":       runSetup,
 	"uninstall":     runSetup,
 	"autostart on":  runSetup,
@@ -375,9 +373,6 @@ func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) i
 		return r.ShowList(c, data)
 	}
 	if r.JSON {
-		if op.Name == opUpdateNow {
-			data = api.UpdateFields(data)
-		}
 		if (c.JSON == nil || op.Kind == decl.Change) && op.Kind != decl.Query && c.Render != nil {
 			// What was done is told by the line a person reads, beside the change or,
 			// where the command has no form of its own, the members of the reply.
