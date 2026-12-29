@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
@@ -84,7 +85,7 @@ func shipping(t *testing.T) (console.Env, *reportWarden) {
 
 func choiceOf(t *testing.T, env console.Env, name string) *manifest.ReportChoice {
 	t.Helper()
-	x, err := extension.Open(env.Layout, manifest.ThisHost("0.4.0"), name)
+	x, err := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.4.0"), name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestAddWithAReportSaysWhatGoesOutAndHowTheFirstEnded(t *testing.T) {
 		t.Fatalf("add: %d %q\n%s", code, errOut, out)
 	}
 	c := choiceOf(t, env, "ship")
-	if c == nil || !c.On || c.Every != time.Hour || clock.Real().Now().Sub(c.From) < 7*24*time.Hour || strings.Join(w.changed, " ") != "ship" {
+	if c == nil || !c.On || c.Every != time.Hour || strings.Join(w.changed, " ") != "ship" {
 		t.Fatalf("the record %+v, told %v", c, w.changed)
 	}
 	// Changing the interval of one that is taken waits for nothing.
@@ -109,7 +110,7 @@ func TestAddWithAReportSaysWhatGoesOutAndHowTheFirstEnded(t *testing.T) {
 		strings.Contains(out, "sends it where it likes") || w.asked != asked || len(w.changed) != 2 {
 		t.Fatalf("another interval: %d, asked %d, told %v\n%s", code, w.asked-asked, w.changed, out)
 	}
-	if n := choiceOf(t, env, "ship"); n.Every != 6*time.Hour || !n.From.Equal(c.From) {
+	if n := choiceOf(t, env, "ship"); n.Every != 6*time.Hour {
 		t.Fatalf("after set: %+v", n)
 	}
 	// Turned off, nothing is waited for; turned on, the line is there again.
@@ -124,20 +125,18 @@ func TestAddWithAReportSaysWhatGoesOutAndHowTheFirstEnded(t *testing.T) {
 		t.Fatalf("turned on again: %d\n%s", code, out)
 	}
 	// One that was not taken is tried after any change, and waited for.
-	if err := extension.NoteReport(env.Layout, "ship", extension.ReportNote{Reason: "no route"}); err != nil {
-		t.Fatal(err)
-	}
+	stand(env.Layout, "ship", extension.Stand{Report: extension.ReportNote{Reason: "no route"}})
 	w.tried = extension.ReportTried{Taken: true}
 	if code, out, _ := inMenu(env, down+enter, "extensions", "set", "ship"); code != 0 || !strings.HasSuffix(out, "Its report was taken.\n") {
 		t.Fatalf("a correction: %d\n%s", code, out)
 	}
 }
 
-func TestAReportIsTurnedOnWithTheWardenAwayAndCtrlCEndsTheWaitingOnly(t *testing.T) {
+func TestNothingIsAddedWithTheWardenAwayAndCtrlCEndsTheWaitingOnly(t *testing.T) {
 	env, w := shipping(t)
 	w.down = true
-	if code, out, errOut := inMenu(env, enter, "extensions", "add", "./ship"); code != 0 || !strings.Contains(out, "ship was added.") ||
-		!strings.HasSuffix(out, "nestbox does not answer now; its first report goes out once nestbox runs.\n") || !choiceOf(t, env, "ship").On {
+	if code, out, errOut := inMenu(env, enter, "extensions", "add", "./ship"); code != api.ExitWardenDown || out != "" || !strings.HasSuffix(errOut, "; nothing was added\n") ||
+		len(coretest.ExtensionNames(env.Layout)) != 1 {
 		t.Fatalf("the warden away: %d %q\n%s", code, errOut, out)
 	}
 	env2, w2 := shipping(t)
@@ -159,9 +158,7 @@ func TestReportShowsWhichExtensionsGetItAndSendSaysHowItEnded(t *testing.T) {
 	}
 	taken := time.Date(2026, 12, 1, 9, 0, 0, 0, env.Zone)
 	next := taken.Add(time.Hour)
-	if err := extension.NoteReport(env.Layout, "ship", extension.ReportNote{TakenAt: &taken, NextAt: &next, Reason: "no route"}); err != nil {
-		t.Fatal(err)
-	}
+	stand(env.Layout, "ship", extension.Stand{Report: extension.ReportNote{TakenAt: &taken, NextAt: &next, Reason: "no route"}})
 	code, out, _ := runDemo(env, "report", "--since", "3d")
 	if want := "the report\n\nship gets it every 1h: last taken 2026-12-01 09:00, next at 2026-12-01 10:00; the last one was not taken: no route\n"; code != 0 || out != want || w.since[0] != "3d" {
 		t.Fatalf("report: %d %v\n%q\nwant\n%q", code, w.since, out, want)
@@ -195,7 +192,7 @@ func TestAnUpdateThatBringsAReportShowsWhatGoesOutAndAsks(t *testing.T) {
 	code, out, errOut := inMenu(env, enter, "extensions", "update", "chat")
 	c := choiceOf(t, env, "chat")
 	if code != 0 || !strings.Contains(out, "Gets a report every 2h and sends it where it likes") || c == nil || !c.On || c.Every != 2*time.Hour ||
-		c.From.IsZero() || strings.Join(w.changed, " ") != "chat" {
+		strings.Join(w.changed, " ") != "chat" {
 		t.Fatalf("update: %d %q %+v, told %v\n%s", code, errOut, c, w.changed, out)
 	}
 	// The next version asks nothing and keeps what was chosen.

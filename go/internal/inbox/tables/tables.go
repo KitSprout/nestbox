@@ -17,7 +17,7 @@ import (
 
 // Declare declares the inbox's tables and their migrations.
 func Declare(d *decl.Decl) {
-	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions", "inbox_progress", "extension_people")
+	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions", "inbox_progress")
 	d.Migration(Migrations...)
 }
 
@@ -83,21 +83,11 @@ ALTER TABLE inbox_messages ADD COLUMN ended TEXT NOT NULL DEFAULT '';`},
 	// A message its sender lowered to information only.
 	{Version: 3, SQL: `ALTER TABLE inbox_messages ADD COLUMN handling TEXT NOT NULL DEFAULT '';`},
 	// Messages to and from people elsewhere, carried by inbox extensions:
-	// which extension, who wrote it, how far it has come, and the people each
-	// extension registered.
+	// which extension, who wrote it, and how far it has come.
 	{Version: 4, SQL: `
 ALTER TABLE inbox_messages ADD COLUMN via TEXT NOT NULL DEFAULT '';
 ALTER TABLE inbox_messages ADD COLUMN person TEXT NOT NULL DEFAULT '';
 ALTER TABLE inbox_history ADD COLUMN remote TEXT NOT NULL DEFAULT '';
-CREATE TABLE extension_people (
-	extension TEXT NOT NULL,
-	pos INTEGER NOT NULL,
-	name TEXT NOT NULL,
-	title TEXT NOT NULL DEFAULT '',
-	folders TEXT NOT NULL DEFAULT '',
-	PRIMARY KEY (extension, pos)
-);
-CREATE INDEX extension_people_name ON extension_people (name);
 DROP INDEX inbox_messages_dedup;
 CREATE UNIQUE INDEX inbox_messages_dedup ON inbox_messages (source_type, source_id, via, source_msg_id) WHERE source_msg_id != '';`},
 }

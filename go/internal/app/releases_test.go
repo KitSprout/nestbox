@@ -520,15 +520,15 @@ func staleKeeps(t *testing.T, k keeps, decls []*decl.Decl, locations ...layout.L
 func TestEveryLineOfTheKeptFormsStillHolds(t *testing.T) {
 	t.Parallel()
 	k, lay := readKeeps(t), aheadLocation(t)
-	if got := staleKeeps(t, k, programDecls(), lay); len(got) > 0 {
+	if got := staleKeeps(t, k, programDecls(), lay, releaseLocation(t, "0.4.1")); len(got) > 0 {
 		t.Errorf("stale lines of keeps.txt:\n%s", strings.Join(got, "\n"))
 	}
 	k.columns["events.gone"] = true
 	k.files = append(k.files, "run/gone.json")
 	d := decl.New("later")
-	d.Converter(decl.Converter{Converts: []string{"inbox_progress", "changes.state", "extensions/*/report.json"}})
+	d.Converter(decl.Converter{Converts: []string{"inbox_progress", "changes.state", "extensions/*/lock"}})
 	got := staleKeeps(t, k, append(programDecls(), d), lay)
-	for _, want := range []string{"events.gone", "run/gone.json", "inbox_progress.kind", "changes.state", "extensions/*/report.json"} {
+	for _, want := range []string{"events.gone", "run/gone.json", "inbox_progress.kind", "changes.state", "extensions/*/lock"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("%s is not found stale: %q", want, got)
 		}

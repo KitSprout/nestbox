@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
+	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
@@ -52,7 +53,7 @@ func orders(t *testing.T, lay layout.Layout, allowed func() bool) func(api.Reque
 			t.Errorf("asked for %s: %v", req.Op, err)
 		}
 		h := manifest.ThisHost("0.3.0")
-		x, err := extension.Open(lay, h, a.Extension)
+		x, err := coretest.OpenExtension(lay, h, a.Extension)
 		if err != nil {
 			return api.Fail(extension.Gone(a.Extension, a.Command)), true
 		}
@@ -80,7 +81,7 @@ func addDemo(t *testing.T, lay layout.Layout) {
 			t.Fatal(err)
 		}
 	}
-	if err := extension.Save(lay, "demo", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
+	if err := coretest.SaveExtension(lay, "demo", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
 		t.Fatal(err)
 	}
 }

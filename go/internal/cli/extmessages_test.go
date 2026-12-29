@@ -139,7 +139,8 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheF
 		t.Fatalf("the subscription: %v, %d confirmed", w.saved, w.confirm)
 	}
 	// The list gives what was chosen.
-	for _, x := range extension.ListAll(extension.List(env.Layout, manifest.ThisHost("0.3.0")), manifest.ThisHost("0.3.0")).Rows {
+	installed, _ := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "nightly")
+	for _, x := range extension.ListAll([]*extension.Installed{installed}, manifest.ThisHost("0.3.0")).Rows {
 		if b, _ := json.Marshal(x.Choices.Messages); x.Name == "nightly" &&
 			(string(b) != `{"folders":["web"],"handling":"task","task":"find out why","senders":null,"events":null}` || x.Messages.Send != "the result of each backup") {
 			t.Fatalf("the list: %s", b)
@@ -286,7 +287,8 @@ func TestAnExtensionThatOnlyTakesMessagesAsksWhoMaySendToItAndNoFolder(t *testin
 	if s, _ := coretest.SendingOf(env.Layout, "ci"); s.From.All || strings.Join(s.From.Folders, ",") != "web" || !s.From.In("web") || s.From.In("docs") {
 		t.Fatalf("after set: %+v", s.From)
 	}
-	for _, x := range extension.ListAll(extension.List(env.Layout, manifest.ThisHost("0.3.0")), manifest.ThisHost("0.3.0")).Rows {
+	installed, _ := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "ci")
+	for _, x := range extension.ListAll([]*extension.Installed{installed}, manifest.ThisHost("0.3.0")).Rows {
 		if b, _ := json.Marshal(x.Choices); x.Name == "ci" && !strings.Contains(string(b), `"senders":{"all":false,"folders":["web"]}`) {
 			t.Fatalf("the list: %s", b)
 		}
@@ -301,7 +303,7 @@ func TestAnExtensionThatOnlyTakesMessagesAsksWhoMaySendToItAndNoFolder(t *testin
 		t.Fatalf("after update: %+v", s)
 	}
 	// An item it could not take is a problem of its state, and nothing else.
-	if err := extension.NoteFailure(env.Layout, "ci", "no token"); err != nil {
+	if err := coretest.ChangeExtension(env.Layout, "ci", func(r *extension.Row) { r.Failure = "no token" }); err != nil {
 		t.Fatal(err)
 	}
 	if _, out, _ := manage(env, nil, "extensions"); !strings.Contains(out, "a message could not be handed to it: no token") {
@@ -360,7 +362,7 @@ func inPlace(t *testing.T, env console.Env, initial string, s extension.Sending)
 	}
 	put(initial)
 	s.Credential, _ = extension.IssueCredential(env.Layout, "chat")
-	if err := extension.Save(env.Layout, "chat", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir},
+	if err := coretest.SaveExtension(env.Layout, "chat", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir},
 		Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}, Messages: &s}); err != nil {
 		t.Fatal(err)
 	}

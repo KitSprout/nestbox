@@ -51,7 +51,7 @@ func (w *world) run(c core.Caller, tty bool, a extension.RunArgs) (extension.Run
 // Who may run which command, by a tool and by a command, however it is asked.
 func TestTheWardenSaysWhoMayRunAnExtensionsCommand(t *testing.T) {
 	const allowed, notAllowed, scope, gone = "", api.CodeNotAllowed, core.CodeScope, api.CodeNotFound
-	everywhere, inWeb := extension.Allowed{All: true, ByHand: true}, extension.Allowed{Folders: []string{"web"}}
+	everywhere, inWeb := extension.Allowed{All: true}, extension.Allowed{Folders: []string{"web"}}
 	for _, c := range []struct {
 		name            string
 		caller          core.Caller
@@ -71,7 +71,7 @@ func TestTheWardenSaysWhoMayRunAnExtensionsCommand(t *testing.T) {
 		{"a command of a session nobody knows", coretest.Other(), true, "", everywhere, allowed, notAllowed, notAllowed},
 		{"a tool of one opened by hand in the folder", handTool(), false, "web", inWeb, allowed, allowed, gone},
 		{"its command", handCommand(), true, "web", inWeb, allowed, allowed, notAllowed},
-		{"the former tick of one opened by hand", handCommand(), false, "web", extension.Allowed{ByHand: true}, allowed, notAllowed, notAllowed},
+		{"the former tick of one opened by hand", handCommand(), false, "web", extension.Allowed{}, allowed, notAllowed, notAllowed},
 		{"a tool of one opened by hand elsewhere", handTool(), false, "", everywhere, allowed, scope, gone},
 		{"its command there", handCommand(), true, "", everywhere, allowed, scope, notAllowed},
 	} {
@@ -261,7 +261,7 @@ func TestNoCommandRunsWhileTheExtensionIsChanged(t *testing.T) {
 	w.Settle()
 	runs("once it is through", "")
 	own()
-	if err := extension.Remove(w.Layout, "acts"); err != nil {
+	if err := coretest.RemoveExtension(w.Layout, "acts"); err != nil {
 		t.Fatal(err)
 	}
 	runs("while it is removed", api.CodeNotFound)

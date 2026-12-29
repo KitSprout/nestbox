@@ -25,7 +25,7 @@ func (w *world) install(name, handling, task string, folders ...string) string {
 	}
 	rec := extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/" + name},
 		Messages: &extension.Sending{Credential: hash, Folders: folders, Handling: handling, Task: task}}
-	if err := extension.Save(lay, name, rec); err != nil {
+	if err := coretest.SaveExtension(lay, name, rec); err != nil {
 		w.t.Fatal(err)
 	}
 	core.Extensions(w.c).Changed(name)

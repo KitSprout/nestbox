@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
+	"nestbox/internal/extensions/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/envelope"
@@ -31,6 +32,8 @@ func (*Module) Name() string { return Name }
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("extensions", "Extensions: programs of their own that add commands to nestbox.")
 	d.ServiceKind(extension.KindOfService)
+	tables.Declare(d)
+	declareWrites(d)
 	d.ExtensionCapability(manifest.MessagesCapability, manifest.InboxCapability, manifest.FetchCapability, manifest.ReportCapability,
 		manifest.ServiceCapability, manifest.HealthCapability, manifest.PageCapability)
 	d.ProtocolType(envelope.TypeHello, envelope.TypeItem, envelope.TypeReport, envelope.TypeNotice, envelope.TypeAnswer, envelope.TypeAck,
@@ -43,7 +46,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Op(decl.Op{Name: extension.OpRun, Kind: decl.ToolCall, AnyCommand: true, Args: extension.RunArgs{}, Reply: extension.RunReply{},
 		Doc: "Give the tool process, or the command line, the run of an extension's command, which it then starts: refused where the caller may not run it, or the extension cannot be used."},
 		decl.Op{Name: extension.OpList, Kind: decl.Query, Args: extension.ListArgs{}, Reply: extension.Listing{},
-			Doc: "List the installed extensions as their folders and records say now, with what the user chose for each and how each stands."},
+			Doc: "List the installed extensions as they are kept and as their folders say now, with what the user chose for each and how each stands."},
 		decl.Op{Name: extension.OpToolsList, Kind: decl.ToolCall, Args: extension.ToolsListArgs{}, Reply: extension.ToolsListReply{},
 			Doc: "Give the tool process the list of tools its session is offered; with the mark of the list it has, once the list is another."},
 		decl.Op{Name: extension.OpServiceStop, Kind: decl.Action, Args: extension.ServiceArgs{}, Reply: struct{}{},
@@ -178,7 +181,9 @@ func (m *Module) Start(c core.Core) error {
 			call.Reply(extension.Listing{Rows: append([]extension.Listed{}, rows...)})
 		})
 	})
-	newToolLists(c, b)
+	b.settle()
+	lists := newToolLists(c, b)
+	newWrites(c, b, lists.look)
 	newRuns(c, b, newServices(c, b))
 	return nil
 }

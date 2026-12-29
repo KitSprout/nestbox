@@ -98,7 +98,7 @@ const Manual = ""
 
 // Everywhere lets Claude run an action in every conversation; what adding
 // gives.
-var Everywhere = extension.Allowed{All: true, ByHand: true}
+var Everywhere = extension.Allowed{All: true}
 
 // Defaults are the answers of an extension added without changing
 // anything; missing are the questions of the settings that have no value

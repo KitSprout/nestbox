@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
+	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
@@ -45,12 +46,13 @@ func demo(t *testing.T, allowed map[string]extension.Allowed) console.Env {
 	home := t.TempDir()
 	writeExtension(t, home, "demo", demoManifest, map[string]string{"demo.sh": demoScript})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	if err := extension.Save(lay, "demo", extension.Record{Allowed: allowed,
+	if err := coretest.SaveExtension(lay, "demo", extension.Record{Allowed: allowed,
 		Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "demo")}}); err != nil {
 		t.Fatal(err)
 	}
 	return console.Env{Decls: extensionDecls(), Client: listing{lay: lay}, Version: "0.3.0", Terminal: true, Layout: lay, Zone: time.FixedZone("", 8*3600), Host: func() string { return "studio" },
-		Getwd: func() (string, error) { return home, nil }, Signals: func() (<-chan os.Signal, func()) { return make(chan os.Signal), func() {} }}
+		Installed: func() map[string]string { return installedIn(lay) },
+		Getwd:     func() (string, error) { return home, nil }, Signals: func() (<-chan os.Signal, func()) { return make(chan os.Signal), func() {} }}
 }
 
 func runDemo(env console.Env, args ...string) (int, string, string) {
@@ -121,8 +123,8 @@ func TestWhoMayRunAnExtensionsCommand(t *testing.T) {
 		{"allowed here", false, web, extension.Allowed{Folders: []string{"web"}}, "demo say x", "session says x\n", "", 0},
 		{"allowed elsewhere", false, web, extension.Allowed{Folders: []string{"docs"}}, "demo say x", "", refused, 3},
 		{"one opened by hand counts as its folder", false, byHand, extension.Allowed{Folders: []string{"web"}}, "demo say x", "session says x\n", "", 0},
-		{"the former tick of those opened by hand counts for nothing", false, byHand, extension.Allowed{ByHand: true}, "demo say x", "", refused, 3},
-		{"one opened by hand elsewhere", false, hand, extension.Allowed{All: true, ByHand: true}, "demo say x", "", outside, 3},
+		{"the former tick of those opened by hand counts for nothing", false, byHand, extension.Allowed{}, "demo say x", "", refused, 3},
+		{"one opened by hand elsewhere", false, hand, extension.Allowed{All: true}, "demo say x", "", outside, 3},
 		{"its query", false, hand, extension.Allowed{}, "demo list -q --all", "one\ntwo\n", "", 0},
 		{"a session that is not known", false, extension.RunCaller{Session: true}, extension.Allowed{All: true}, "demo say x", "", refused, 3},
 		{"a session's change", true, web, extension.Allowed{All: true}, "demo log in", "", noTerminal, 3},

@@ -1,0 +1,285 @@
+// Package tables is what the module extensions keeps in the database: a row for each
+// installed extension, and the targets that each registered. Nobody else writes them.
+package tables
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"nestbox/internal/decl"
+	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
+	"nestbox/internal/store"
+)
+
+// Module is the name of the module whose tables these are.
+const Module = "extensions"
+
+// Declare declares the tables, their migrations and what is converted into them.
+func Declare(d *decl.Decl) {
+	d.Table("extensions_installed", "extensions_targets")
+	d.Migration(Migrations...)
+	d.Converter(convertRecords)
+}
+
+// Migrations make and change the tables, in order.
+var Migrations = []decl.Migration{
+	// revision rises with each change of what was chosen or of the version; built_from is
+	// the one that the launch spec at the keeper was built from. manifest is the text that
+	// was last taken up, choices what the user chose, credential the hash of what it
+	// signs its messages with. failure is why its last item was not taken, unread why the
+	// record of an earlier version could not be read, unsettled how a change of its data
+	// was left that was cut off.
+	{Version: 1, SQL: `
+CREATE TABLE extensions_installed (
+	name TEXT PRIMARY KEY,
+	revision INTEGER NOT NULL,
+	built_from INTEGER NOT NULL DEFAULT 0,
+	source_kind TEXT NOT NULL,
+	source TEXT NOT NULL,
+	version TEXT NOT NULL DEFAULT '',
+	previous_version TEXT NOT NULL DEFAULT '',
+	environment TEXT NOT NULL DEFAULT '',
+	previous_environment TEXT NOT NULL DEFAULT '',
+	added_at INTEGER NOT NULL DEFAULT 0,
+	manifest TEXT NOT NULL DEFAULT '',
+	credential TEXT NOT NULL DEFAULT '',
+	choices TEXT NOT NULL,
+	failure TEXT NOT NULL DEFAULT '',
+	unread TEXT NOT NULL DEFAULT '',
+	unsettled TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE extensions_targets (
+	extension TEXT NOT NULL,
+	pos INTEGER NOT NULL,
+	scheme TEXT NOT NULL,
+	name TEXT NOT NULL,
+	title TEXT NOT NULL DEFAULT '',
+	folders TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (extension, pos)
+);
+CREATE INDEX extensions_targets_name ON extensions_targets (scheme, name);`},
+}
+
+// choices are what the user chose, as the column holds it: the object that is shown,
+// but for the settings, which are kept as texts, and what the manifest asks for, which
+// is not looked at.
+type choices struct {
+	Settings map[string]string `json:"settings"`
+	Sessions map[string]who    `json:"sessions"`
+	Messages *messages         `json:"messages,omitempty"`
+	Service  *onOff            `json:"service"` // null while nobody was asked
+	Health   every             `json:"health"`
+	Report   *reportEvery      `json:"report,omitempty"`
+}
+
+type who struct {
+	All     bool     `json:"all"`
+	Folders []string `json:"folders"`
+}
+
+type messages struct {
+	Folders  []string `json:"folders"`
+	Handling string   `json:"handling"`
+	Task     string   `json:"task,omitempty"`
+	Senders  who      `json:"senders"`
+	// Events are those turned off or on by their codes; one that is not named is on.
+	Events map[string]bool `json:"events"`
+}
+
+type onOff struct {
+	On bool `json:"on"`
+}
+
+type every struct {
+	Every string `json:"every"`
+}
+
+type reportEvery struct {
+	On    bool   `json:"on"`
+	Every string `json:"every"`
+}
+
+// look is when a check runs that nobody chose a time for.
+const look = "look"
+
+func whoOf(a extension.Allowed) who { return who{a.All, append([]string{}, a.Folders...)} }
+
+func (w who) allowed() extension.Allowed {
+	a := extension.Allowed{All: w.All}
+	if len(w.Folders) > 0 {
+		a.Folders = w.Folders
+	}
+	return a
+}
+
+func choicesOf(r extension.Record) choices {
+	c := choices{Settings: map[string]string{}, Sessions: map[string]who{}, Health: every{look}}
+	for k, v := range r.Settings {
+		c.Settings[k] = v
+	}
+	for k, a := range r.Allowed {
+		c.Sessions[k] = whoOf(a)
+	}
+	if m := r.Messages; m != nil {
+		c.Messages = &messages{Folders: append([]string{}, m.Folders...), Handling: m.Handling, Task: m.Task, Senders: whoOf(m.From), Events: map[string]bool{}}
+	}
+	if r.ServiceAsked {
+		c.Service = &onOff{!r.ServiceOff}
+	}
+	if r.Report != nil {
+		c.Report = &reportEvery{r.Report.On, r.Report.EveryText()}
+	}
+	return c
+}
+
+func (c choices) into(r *extension.Record) error {
+	r.Settings, r.Allowed = map[string]string{}, map[string]extension.Allowed{}
+	for k, v := range c.Settings {
+		r.Settings[k] = v
+	}
+	for k, w := range c.Sessions {
+		r.Allowed[k] = w.allowed()
+	}
+	if m := c.Messages; m != nil {
+		r.Messages = &extension.Sending{Folders: m.Folders, Handling: m.Handling, Task: m.Task, From: m.Senders.allowed()}
+	}
+	if c.Service != nil {
+		r.ServiceAsked, r.ServiceOff = true, !c.Service.On
+	}
+	if c.Report != nil {
+		chosen, err := manifest.ReportAt(c.Report.On, c.Report.Every)
+		if err != nil {
+			return err
+		}
+		r.Report = &chosen
+	}
+	return nil
+}
+
+func ms(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
+}
+
+// Load reads every row, by the extension's name.
+func Load(tx *store.Tx) (map[string]extension.Row, error) {
+	q, err := tx.Query(`SELECT name, revision, built_from, source_kind, source, version, previous_version, environment, previous_environment,
+		added_at, manifest, credential, choices, failure, unread, unsettled FROM extensions_installed`)
+	if err != nil {
+		return nil, err
+	}
+	defer q.Close()
+	out := map[string]extension.Row{}
+	for q.Next() {
+		var name, credential, chosen string
+		var added int64
+		var r extension.Row
+		if err := q.Scan(&name, &r.Revision, &r.BuiltFrom, &r.Source.Kind, &r.Source.Address, &r.Version, &r.Previous, &r.Environment, &r.PreviousEnvironment,
+			&added, &r.Manifest, &credential, &chosen, &r.Failure, &r.Unread, &r.Unsettled); err != nil {
+			return nil, err
+		}
+		if added != 0 {
+			r.Added = time.UnixMilli(added).UTC()
+		}
+		var c choices
+		err := json.Unmarshal([]byte(chosen), &c)
+		if err == nil {
+			err = c.into(&r.Record)
+		}
+		if err != nil && r.Unread == "" {
+			r.Unread = fmt.Sprintf("what was chosen for it cannot be read: %v", err)
+		}
+		if r.Messages != nil {
+			r.Messages.Credential = credential
+			r.Messages.Subscribe, r.Messages.Inbox = manifest.TakenUp(r.Manifest)
+		}
+		out[name] = r
+	}
+	return out, q.Err()
+}
+
+// Save writes the row of the extension name.
+func Save(tx *store.Tx, name string, r extension.Row) error {
+	query, args := saved(name, r)
+	_, err := tx.Exec(query, args...)
+	return err
+}
+
+// Same says whether two records are kept as one and the same.
+func Same(a, b extension.Record) bool {
+	_, x := saved("", extension.Row{Record: a})
+	_, y := saved("", extension.Row{Record: b})
+	return slices.Equal(x, y)
+}
+
+func saved(name string, r extension.Row) (query string, args []any) {
+	credential := ""
+	if r.Messages != nil {
+		credential = r.Messages.Credential
+	}
+	chosen, _ := json.Marshal(choicesOf(r.Record))
+	return `INSERT OR REPLACE INTO extensions_installed (name, revision, built_from, source_kind, source, version, previous_version, environment,
+		previous_environment, added_at, manifest, credential, choices, failure, unread, unsettled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		[]any{name, r.Revision, r.BuiltFrom, r.Source.Kind, r.Source.Address, r.Version, r.Previous, r.Environment, r.PreviousEnvironment, ms(r.Added), r.Manifest,
+			credential, string(chosen), r.Failure, r.Unread, r.Unsettled}
+}
+
+// Remove takes the row of the extension name away, with the targets it registered.
+func Remove(tx *store.Tx, name string) error {
+	_, err := tx.Exec(`DELETE FROM extensions_installed WHERE name = ?`, name)
+	_, terr := tx.Exec(`DELETE FROM extensions_targets WHERE extension = ?`, name)
+	return errors.Join(err, terr)
+}
+
+// SetTargets puts the targets of the scheme that the extension name registers in place
+// of its earlier ones.
+func SetTargets(tx *store.Tx, name, scheme string, targets []extension.Target) error {
+	all, err := Targets(tx)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM extensions_targets WHERE extension = ?`, name); err != nil {
+		return err
+	}
+	keep := slices.DeleteFunc(slices.Clone(all[name]), func(t extension.Target) bool { return t.Scheme == scheme })
+	for i, t := range append(keep, targets...) {
+		folders := ""
+		if len(t.Folders) > 0 {
+			b, _ := json.Marshal(t.Folders)
+			folders = string(b)
+		}
+		if _, err := tx.Exec(`INSERT INTO extensions_targets (extension, pos, scheme, name, title, folders) VALUES (?, ?, ?, ?, ?, ?)`,
+			name, i, t.Scheme, t.Name, t.Title, folders); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Targets are the targets of each extension, by its name, in the order it gave them.
+func Targets(tx *store.Tx) (map[string][]extension.Target, error) {
+	q, err := tx.Query(`SELECT extension, scheme, name, title, folders FROM extensions_targets ORDER BY extension, pos`)
+	if err != nil {
+		return nil, err
+	}
+	defer q.Close()
+	out := map[string][]extension.Target{}
+	for q.Next() {
+		var ext, folders string
+		var t extension.Target
+		if err := q.Scan(&ext, &t.Scheme, &t.Name, &t.Title, &folders); err != nil {
+			return nil, err
+		}
+		if folders != "" {
+			_ = json.Unmarshal([]byte(folders), &t.Folders)
+		}
+		out[ext] = append(out[ext], t)
+	}
+	return out, q.Err()
+}

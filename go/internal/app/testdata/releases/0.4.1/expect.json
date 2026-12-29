@@ -488,6 +488,120 @@
         }
       ]
     },
+    "extensions_installed": {
+      "added": true,
+      "before": 0,
+      "after": 5,
+      "where": "name = 'relay'",
+      "row": {
+        "name": "'relay'",
+        "revision": "1",
+        "built_from": "0",
+        "source_kind": "'folder'",
+        "source": "'/Users/you/src/relay'",
+        "version": "''",
+        "previous_version": "''",
+        "environment": "''",
+        "previous_environment": "''",
+        "added_at": "1798387195050",
+        "manifest": "'{\"interface\":1,\"messages\":{\"subscribe\":[{\"kind\":\"message\",\"run\":[\"./src/take.sh\"],\"timeout\":\"1m0s\"},{\"kind\":\"reply\",\"run\":[\"./src/take.sh\"]},{\"kind\":\"status\",\"run\":[\"./src/take.sh\"]}]}}'",
+        "credential": "'a8ae6e6ee929abea3afcfc5258c8ccd6f85273e0d4626d26c7279f3250f77c8e'",
+        "choices": "'{\"settings\":{\"dir\":\"/Users/you/relay\"},\"sessions\":{},\"messages\":{\"folders\":[\"entry\",\"notes\",\"web\"],\"handling\":\"data\",\"senders\":{\"all\":true,\"folders\":[]},\"events\":{}},\"service\":null,\"health\":{\"every\":\"look\"},\"report\":{\"on\":true,\"every\":\"1h\"}}'",
+        "failure": "'the script cannot take it'",
+        "unread": "''",
+        "unsettled": "''"
+      },
+      "also": [
+        {
+          "where": "name = 'mail'",
+          "row": {
+            "name": "'mail'",
+            "revision": "1",
+            "built_from": "0",
+            "source_kind": "'git'",
+            "source": "'https://git.example/nestbox-mail'",
+            "version": "'1.1.0'",
+            "previous_version": "'1.0.0'",
+            "environment": "'pip'",
+            "previous_environment": "'uv'",
+            "added_at": "1798383600000",
+            "manifest": "'{\"interface\": 1, \"name\": \"mail\", \"version\": \"1.1.0\", \"brief\": \"look into a mailbox\", \"settings\": [{\"key\": \"box\", \"ask\": \"Mailbox\"}], \"environment\": [{\"name\": \"uv\", \"needs\": [\"uv\"]}, {\"name\": \"pip\"}], \"commands\": [{\"name\": \"fetch\", \"kind\": \"action\", \"brief\": \"fetch the mail\", \"run\": [\"sh\", \"./mail.sh\"]}, {\"name\": \"drop\", \"kind\": \"action\", \"brief\": \"drop a mail\", \"run\": [\"sh\", \"./mail.sh\"]}], \"report\": {\"every\": \"live\", \"run\": [\"sh\", \"./mail.sh\"]}}\n'",
+            "credential": "''",
+            "choices": "'{\"settings\":{\"box\":\"in\"},\"sessions\":{\"drop\":{\"all\":true,\"folders\":[]},\"fetch\":{\"all\":false,\"folders\":[\"web\"]}},\"service\":null,\"health\":{\"every\":\"look\"},\"report\":{\"on\":true,\"every\":\"live\"}}'",
+            "failure": "''",
+            "unread": "''",
+            "unsettled": "''"
+          }
+        },
+        {
+          "where": "name = 'desk'",
+          "row": {
+            "name": "'desk'",
+            "revision": "1",
+            "built_from": "0",
+            "source_kind": "'folder'",
+            "source": "'/Users/you/src/desk'",
+            "version": "''",
+            "previous_version": "''",
+            "environment": "''",
+            "previous_environment": "''",
+            "added_at": "1798384200000",
+            "manifest": "'{\"interface\":1,\"messages\":{\"subscribe\":[{\"kind\":\"message\",\"label\":[\"desk\"],\"run\":[\"./take.sh\"]}]}}'",
+            "credential": "''",
+            "choices": "'{\"settings\":{},\"sessions\":{},\"messages\":{\"folders\":[\"docs\"],\"handling\":\"task\",\"task\":\"Sort it into the list.\",\"senders\":{\"all\":false,\"folders\":[\"docs\",\"web\"]},\"events\":{}},\"service\":null,\"health\":{\"every\":\"look\"}}'",
+            "failure": "''",
+            "unread": "''",
+            "unsettled": "''"
+          }
+        },
+        {
+          "where": "name = 'undone'",
+          "row": {
+            "name": "'undone'",
+            "revision": "1",
+            "built_from": "0",
+            "source_kind": "'git'",
+            "source": "'https://git.example/nestbox-undone'",
+            "version": "'2.0.0'",
+            "previous_version": "'1.9.0'",
+            "environment": "''",
+            "previous_environment": "''",
+            "added_at": "1798384800000",
+            "manifest": "''",
+            "credential": "''",
+            "choices": "'{\"settings\":{},\"sessions\":{},\"service\":null,\"health\":{\"every\":\"look\"}}'",
+            "failure": "''",
+            "unread": "''",
+            "unsettled": "'before'"
+          }
+        },
+        {
+          "where": "name = 'torn'",
+          "row": {
+            "name": "'torn'",
+            "revision": "1",
+            "built_from": "0",
+            "source_kind": "''",
+            "source": "''",
+            "version": "''",
+            "previous_version": "''",
+            "environment": "''",
+            "previous_environment": "''",
+            "added_at": "0",
+            "manifest": "''",
+            "credential": "''",
+            "choices": "'{\"settings\":{},\"sessions\":{},\"service\":null,\"health\":{\"every\":\"look\"}}'",
+            "failure": "''",
+            "unsettled": "''"
+          }
+        }
+      ]
+    },
+    "extensions_targets": {
+      "added": true,
+      "before": 0,
+      "after": 0
+    },
     "folders_host_names": {
       "before": 1,
       "after": 1,
@@ -738,7 +852,7 @@
     },
     "schema": {
       "before": 17,
-      "after": 18,
+      "after": 19,
       "where": "module = 'inbox'",
       "row": {
         "min_reader": "1",
@@ -1904,6 +2018,14 @@
   },
   "new": [
     "logs/switch.jsonl"
+  ],
+  "dropped": [
+    "extensions/desk/record.json",
+    "extensions/mail/record.json",
+    "extensions/relay/failure.json",
+    "extensions/relay/record.json",
+    "extensions/relay/report.json",
+    "extensions/undone/record.json"
   ],
   "copies": {
     "config/rejected/*-unreadable-rules.toml": "config/rules.toml",

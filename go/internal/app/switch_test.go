@@ -66,6 +66,9 @@ func asBefore(t *testing.T, lay layout.Layout, before map[string]string, when st
 func TestTheCopyHoldsAllThatAConversionCanChange(t *testing.T) {
 	t.Parallel()
 	lay := form1Location(t)
+	for _, n := range []string{"data.copy", "data.swap", "data.prev.new", "data.prev.old"} { // of a change that was cut off
+		putFile(t, filepath.Join(lay.Extension("notes"), n, "x"), "x")
+	}
 	before := filesOf(t, lay)
 	s := newSwitching(lay)
 	j := save(t, s)
@@ -212,7 +215,7 @@ func TestWhatIsConvertedAndHowItIsRecorded(t *testing.T) {
 			counted[l.What] = l.Entries
 		}
 	}
-	if want := map[string]int{"changes": 3, "events": 1, "changes_snapshots": 2, "changes_applies": 1, "holds": 1, "waits": 1, "launch_files": 1, "usage_reads": 1, "sessions": 1, "sessions_history": 1, "config/host.toml": 2, "config/folders.toml": 4, "config/rules.toml": 0,
+	if want := map[string]int{"changes": 3, "events": 1, "changes_snapshots": 2, "changes_applies": 1, "holds": 1, "waits": 1, "launch_files": 1, "extensions/*/record.json": 1, "usage_reads": 1, "sessions": 1, "sessions_history": 1, "config/host.toml": 2, "config/folders.toml": 4, "config/rules.toml": 0,
 		"state/confirmed/host.toml": 2, "state/confirmed/folders.toml": 3, "state/confirmed/rules.toml": 0}; !maps.Equal(counted, want) {
 		t.Errorf("counted %v", counted)
 	}
@@ -463,6 +466,9 @@ func TestALostDatabaseIsSavedAsItIsAndItsNewestCopyIsConverted(t *testing.T) {
 func TestADamagedDatabaseWithoutACopyStopsNoConversion(t *testing.T) {
 	t.Parallel()
 	lay := form1Location(t)
+	if err := os.RemoveAll(lay.Extensions()); err != nil { // no file is carried into it
+		t.Fatal(err)
+	}
 	lostDatabases["no database at all"](t, lay)
 	was := filesOf(t, lay)
 	convertData(t, newSwitching(lay))

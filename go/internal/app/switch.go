@@ -308,6 +308,9 @@ func (s *switching) convert(ctx context.Context, j *switchlog.Journal) error {
 			return fmt.Errorf("converting %s: %w", f.Label, err)
 		}
 	}
+	if err := s.dropFiles(ctx, c); err != nil {
+		return err
+	}
 	if database {
 		// A copy of the new form exists from now on: the earlier ones are of
 		// no use to this version.
@@ -323,6 +326,49 @@ func (s *switching) convert(ctx context.Context, j *switchlog.Journal) error {
 	}
 	if err := switchlog.WriteRecord(s.lay, s.clk, j.ID, s.version, c.lines); err != nil {
 		return fmt.Errorf("recording what was converted: %w", err)
+	}
+	return nil
+}
+
+// dropFiles deletes the files whose content is in the database now; also those that a
+// conversion left which was cut off before it came to it.
+func (s *switching) dropFiles(ctx context.Context, c *conversion) error {
+	forms := formsIn(s.lay, s.decls)
+	if f := forms[slices.IndexFunc(forms, hostFormNamed(store.FormatName))]; !f.Present || f.Form != store.Form {
+		return nil // nothing was carried into it
+	}
+	var drops [][]string
+	db, err := store.OpenReadOnly(s.lay.DB(), store.Form)
+	if err != nil {
+		return err
+	}
+	err = db.Tx(ctx, func(tx *store.Tx) error {
+		c.tx = tx.Tx
+		defer func() { c.tx = nil }()
+		for _, d := range s.decls {
+			for _, v := range d.Converters() {
+				if v.Drops == nil {
+					continue
+				}
+				files, err := v.Drops(c)
+				if err != nil {
+					return err
+				}
+				drops = append(drops, files)
+			}
+		}
+		return nil
+	})
+	if err := errors.Join(err, db.Close()); err != nil {
+		return err
+	}
+	for _, f := range slices.Concat(drops...) {
+		if err := s.point("dropping files"); err != nil {
+			return err
+		}
+		if err := c.Remove(f); err != nil {
+			return err
+		}
 	}
 	return nil
 }

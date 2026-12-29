@@ -36,7 +36,7 @@ func (w *world) inboxExt(name string, state bool, maxKB int, from ...string) str
 	if state {
 		s.Subscribe = append(s.Subscribe, manifest.Take{Kind: "state", Run: []string{"./relay"}})
 	}
-	if err := extension.Save(lay, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/" + name}, Messages: &s}); err != nil {
+	if err := coretest.SaveExtension(lay, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/" + name}, Messages: &s}); err != nil {
 		w.t.Fatal(err)
 	}
 	return extension.Credential(lay, name)
@@ -63,7 +63,7 @@ func TestAnInboxExtensionOfAnInterfaceNotRunYetChangesNothing(t *testing.T) {
 	s, _ := coretest.SendingOf(w.c.Layout(), "relay")
 	s.Folders = []string{"notes"}
 	rec.Messages = &s
-	if err := extension.Save(w.c.Layout(), "relay", rec); err != nil {
+	if err := coretest.SaveExtension(w.c.Layout(), "relay", rec); err != nil {
 		t.Fatal(err)
 	}
 	write := func(number string) {
@@ -326,7 +326,7 @@ func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExten
 	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
 		t.Fatal(e)
 	}
-	if err := os.Remove(w.c.Layout().ExtensionRecord("relay")); err != nil {
+	if err := coretest.RemoveExtension(w.c.Layout(), "relay"); err != nil {
 		t.Fatal(err)
 	}
 	w.changed("relay")
@@ -387,7 +387,7 @@ func TestAnInboxExtensionIsWrittenToAsPeopleOnlyAndItsRefusalsSayWhatToDo(t *tes
 	lay := w.c.Layout()
 	s, _ := coretest.SendingOf(lay, "relay")
 	s.Subscribe[0].Label = []string{"urgent"}
-	if err := extension.SaveSending(lay, w.h.Clock, "relay", s); err != nil {
+	if err := coretest.ChangeExtension(lay, "relay", func(r *extension.Row) { r.Manifest = manifest.TakenText(s.Subscribe, s.Inbox) }); err != nil {
 		t.Fatal(err)
 	}
 	if _, e := w.sendTool("notes", "a", "person:amy", "hi"); e == nil || !strings.Contains(e.Message, "takes only messages labelled urgent") {
@@ -402,7 +402,7 @@ func TestAnInboxExtensionIsWrittenToAsPeopleOnlyAndItsRefusalsSayWhatToDo(t *tes
 		t.Fatal(e)
 	}
 	id := idOf(t, text)
-	if err := os.Remove(w.c.Layout().ExtensionRecord("relay")); err != nil {
+	if err := coretest.RemoveExtension(w.c.Layout(), "relay"); err != nil {
 		t.Fatal(err)
 	}
 	w.changed("relay")
@@ -445,17 +445,14 @@ func TestTheExampleRelayKeepsWhatIsHandedToIt(t *testing.T) {
 	}
 	server := t.TempDir()
 	lay := w.c.Layout()
-	rec := extension.Record{}
-	b, _ := os.ReadFile(lay.ExtensionRecord("relay"))
-	if err := json.Unmarshal(b, &rec); err != nil {
-		t.Fatal(err)
-	}
+	row, _ := coretest.ExtensionRow(lay, "relay")
+	rec := row.Record
 	rec.Source.Address, rec.Settings = dir, map[string]string{"dir": server}
-	if err := extension.Save(lay, "relay", rec); err != nil {
+	if err := coretest.SaveExtension(lay, "relay", rec); err != nil {
 		t.Fatal(err)
 	}
 	w.run = handover.Programs(func(ctx context.Context, h extension.Handing, environ []string) extension.Outcome {
-		return h.Do(ctx, lay, "0.5.0", w.h.Clock, environ)
+		return h.Do(ctx, lay, func(name string) (extension.Row, bool) { return coretest.ExtensionRow(lay, name) }, "0.5.0", w.h.Clock, environ)
 	}, nil)
 	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
 		t.Fatal(e)
@@ -465,7 +462,7 @@ func TestTheExampleRelayKeepsWhatIsHandedToIt(t *testing.T) {
 		t.Fatal(e)
 	}
 	id := idOf(t, text)
-	b, err = os.ReadFile(filepath.Join(server, "out", id+".json"))
+	b, err := os.ReadFile(filepath.Join(server, "out", id+".json"))
 	var item map[string]any
 	if err != nil || json.Unmarshal(b, &item) != nil || item["to"] != "person:amy/docs" || item["text"] != "lunch?" || w.state(id) != "done" {
 		t.Fatalf("the item: %s %v, state %s", b, err, w.state(id))

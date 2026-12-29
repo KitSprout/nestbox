@@ -373,7 +373,7 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows[].service.reason` | text or null | `--verbose` | why it does not run: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; start_refused, the system could not start its program; null for none of these |
 | `rows[].service.since` | time or null | `--verbose` | since when it runs; null while it does not |
 | `rows[].service.restarts` | number | `--verbose` | how often it was started again after it had ended by itself, since you last added, set or updated it |
-| `rows[].service.last_end` | object or null | `--verbose` | how its last run that ended by itself ended; null before any did |
+| `rows[].service.last_end` | object or null | `--verbose` | how its last run ended; null before any did |
 | `rows[].service.last_end.at` | time | `--verbose` | when it ended |
 | `rows[].service.last_end.exit_code` | number or null | `--verbose` | its exit code, -1 when the system could not start its program; null when a signal ended it |
 | `rows[].service.memory_mb` | number or null | `--verbose` | the memory its processes use |
