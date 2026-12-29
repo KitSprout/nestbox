@@ -3,12 +3,14 @@ package core
 import (
 	"time"
 
-	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/ipc"
 )
 
+// ServiceUnknown is the state of a service of which the keeper has not said it.
+const ServiceUnknown = "unknown"
+
 // ServiceState is how a service stands, in the words all kinds share, why, and since
-// when; statusdoc.Unknown while the keeper has not said what runs.
+// when; ServiceUnknown while the keeper has not said what runs.
 func ServiceState(c Core, of ipc.Service) (state, reason string, since time.Time) {
 	p, reported := c.Servers().StateOf(of)
 	holds := c.Services().Holds(of)
@@ -16,7 +18,7 @@ func ServiceState(c Core, of ipc.Service) (state, reason string, since time.Time
 	case reported && (p.State == ipc.StateRunning || p.State == ipc.StateStarting):
 		return p.State, "", p.Since
 	case !reported && c.Facts().Keeper().Version == "":
-		return statusdoc.Unknown, "", time.Time{}
+		return ServiceUnknown, "", time.Time{}
 	case len(holds) > 0:
 		for _, h := range holds {
 			if h.Reason == ipc.HoldOff {

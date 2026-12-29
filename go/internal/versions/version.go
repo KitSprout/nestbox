@@ -61,7 +61,7 @@ func (m *Module) version(c core.Core, call *core.Call) {
 	answer := func() {
 		r := api.VersionForm{Version: c.Version(), Words: []string{}, Nestbox: m.nestbox.Versions(), ClaudeCode: m.claude.Versions()}
 		// What the version in use lacks is another module's part of the status.
-		b, _ := json.Marshal(c.Status().Host["claude_missing"].Value)
+		b, _ := json.Marshal(c.Status().Host["claude_code.missing"].Value)
 		_ = json.Unmarshal(b, &r.ClaudeCode.Missing)
 		if r.ClaudeCode.Missing == nil {
 			r.ClaudeCode.Missing = []api.Missing{}

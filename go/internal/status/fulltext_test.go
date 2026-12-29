@@ -17,14 +17,13 @@ import (
 // folder with one session and no reason.
 func fullDoc(t *testing.T) status.Doc {
 	t.Helper()
-	raw := `{"host":{"name":"box","summary":"online","schema":1,"nestbox_version":"1.4.0",
-	  "observed_at":"2026-12-01T09:00:00Z","entry_sender_only":false,
-	  "usage_recording":{"interval":"10m","last_record_at":null,"on":false},
-	  "claude_update":{"mode":"off","channel":"latest"},
-	  "claude_logs_outside":{"bytes":0,"path":"/home/u/.claude"},
-	  "logins":[{"account_changed":false,"expires":{"earlier":"unknown","later":"unknown"},"state":"valid","source":"claude auth status"}],
-	  "blocked":{"bytes":192,"count":1,"caps":{"max_entry_kb":64,"retention":"720h","total_mb":100}}},
-	 "folders":[{"short":"entry","state":"online","reason":null,"version":"2.1.350","observed_at":"2026-12-01T09:00:00Z",
+	raw := `{"host":{"host":"box","summary":"online","observed_at":"2026-12-01T09:00:00Z","nestbox":{"version":"1.4.0"},
+	  "inbox":{"entry_sender_only":false,"blocked":{"bytes":192,"count":1,"caps":{"max_entry_kb":64,"retention":"720h","total_mb":100}}},
+	  "usage":{"recording":{"interval":"10m","last_record_at":null,"on":false}},
+	  "claude_code":{"mode":"off","channel":"latest"},
+	  "resources":{"claude_logs_outside":{"bytes":0,"path":"/home/u/.claude"}},
+	  "logins":[{"account_changed":false,"expires":{"earlier":"unknown","later":"unknown"},"state":"valid"}]},
+	 "folders":[{"folder":"entry","state":"online","reason":null,"claude_version":"2.1.350",
 	  "hook_broken":false,"limited":false,"sandbox":{"in_effect":false,"source":""},
 	  "sessions":[{"activity":"working","address":"box/entry/1","id":"pid:7","last_signal_at":"2026-12-01T08:58:00Z"}]}],
 	 "events":[],"sources":{}}`
@@ -35,6 +34,16 @@ func fullDoc(t *testing.T) status.Doc {
 	return d
 }
 
+// in is the object of the host of a name, made where there is none.
+func in(d status.Doc, object string) map[string]any {
+	m, _ := d.Host[object].(map[string]any)
+	if m == nil {
+		m = map[string]any{}
+		d.Host[object] = m
+	}
+	return m
+}
+
 // hasValue says whether the text has the line "label: value", the value
 // aligned with its block's and nothing after it.
 func hasValue(text, label, value string) bool {
@@ -42,7 +51,7 @@ func hasValue(text, label, value string) bool {
 }
 
 func TestTheFullTextNeverLeavesOutAValueThatChangesWhatItsNeighboursMean(t *testing.T) {
-	text := status.Text(fullDoc(t), time.UTC, 0)
+	text := status.Text(fullDoc(t), time.UTC)
 	for _, label := range []string{"usage_recording", "entry_sender_only", "sandbox", "claude_update"} {
 		if !hasValue(text, label, "off") {
 			t.Errorf("the text lacks %s: off:\n%s", label, text)
@@ -56,7 +65,7 @@ func TestTheFullTextNeverLeavesOutAValueThatChangesWhatItsNeighboursMean(t *test
 func TestTheFullTextLeavesOutTheBlockedCapsAndSmallOutsideFilesAndSaysTheBypassMarkOnTheSandboxLine(t *testing.T) {
 	d := fullDoc(t)
 	d.Folders[0]["can_bypass_confirmation"] = true
-	text := status.Text(d, time.UTC, 0)
+	text := status.Text(d, time.UTC)
 	for _, banned := range []string{"caps", "max_entry", "claude_logs_outside", "can_bypass_confirmation"} {
 		if strings.Contains(text, banned) {
 			t.Errorf("the text holds %q:\n%s", banned, text)
@@ -67,12 +76,12 @@ func TestTheFullTextLeavesOutTheBlockedCapsAndSmallOutsideFilesAndSaysTheBypassM
 	}
 	// Files Claude Code keeps outside the data location need no attention
 	// until they take much room; then the line says what they are.
-	d.Host["claude_logs_outside"] = map[string]any{"bytes": float64(2048), "path": "/home/u/.claude"}
-	if text := status.Text(d, time.UTC, 0); strings.Contains(text, "claude_logs_outside") {
+	in(d, "resources")["claude_logs_outside"] = map[string]any{"bytes": float64(2048), "path": "/home/u/.claude"}
+	if text := status.Text(d, time.UTC); strings.Contains(text, "claude_logs_outside") {
 		t.Errorf("a few KB of Claude Code's files outside are shown:\n%s", text)
 	}
-	d.Host["claude_logs_outside"] = map[string]any{"bytes": float64(600 << 20), "path": "/home/u/.claude", "limit_mb": float64(500)}
-	if text := status.Text(d, time.UTC, 0); !hasValue(text, "claude_logs_outside",
+	in(d, "resources")["claude_logs_outside"] = map[string]any{"bytes": float64(600 << 20), "path": "/home/u/.claude", "limit_mb": float64(500)}
+	if text := status.Text(d, time.UTC); !hasValue(text, "claude_logs_outside",
 		"600 MB of Claude Code's session files in /home/u/.claude, outside nestbox's log limits") {
 		t.Errorf("Claude Code's files outside that take room are not said in words:\n%s", text)
 	}
@@ -87,8 +96,8 @@ func TestClaudeCodesFilesOutsideAreNormalBelowTheLogTotalCapAsSet(t *testing.T) 
 		limit any
 		shown bool
 	}{{float64(1000), false}, {float64(100), true}, {nil, false}} {
-		d.Host["claude_logs_outside"] = map[string]any{"bytes": float64(600 << 20), "path": "/home/u/.claude", "limit_mb": tc.limit}
-		if text := status.Text(d, time.UTC, 0); strings.Contains(text, "claude_logs_outside") != tc.shown {
+		in(d, "resources")["claude_logs_outside"] = map[string]any{"bytes": float64(600 << 20), "path": "/home/u/.claude", "limit_mb": tc.limit}
+		if text := status.Text(d, time.UTC); strings.Contains(text, "claude_logs_outside") != tc.shown {
 			t.Errorf("600 MB against a cap of %v: shown %v, want %v:\n%s", tc.limit, !tc.shown, tc.shown, text)
 		}
 	}
@@ -100,15 +109,15 @@ func TestClaudeCodesFilesOutsideAreNormalBelowTheLogTotalCapAsSet(t *testing.T) 
 func TestAnUnknownValueOfTheFullTextNamesItsSource(t *testing.T) {
 	d := fullDoc(t)
 	block := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	d.Folders[0]["memory_mb"] = "unknown"
-	d.Folders[0]["logs_mb"] = "unknown"
+	d.Folders[0]["memory_mb"], d.Folders[0]["logs_mb"] = nil, nil
+	d.Folders[0]["not_read"] = []any{"memory_mb", "logs_mb"}
 	d.Folders[0]["hook_broken"] = true
 	d.Sources = map[string]status.Source{
 		"folders.entry.memory_mb":   {Source: "process table", ReadAt: block},
 		"folders.entry.logs_mb":     {Source: "data location", ReadAt: block.Add(-6 * time.Minute)},
 		"folders.entry.hook_broken": {Source: "hook reports", ReadAt: block},
 	}
-	text := status.Text(d, time.UTC, 0)
+	text := status.Text(d, time.UTC)
 	if !hasValue(text, "memory_mb", "unknown, from process table") {
 		t.Errorf("an unknown value does not name its source:\n%s", text)
 	}
@@ -129,8 +138,8 @@ func TestAValueReadFiveMinutesBeforeItsBlockSaysWhen(t *testing.T) {
 	d := fullDoc(t)
 	block := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	for at, note := range map[time.Duration]string{status.StaleAfter: ", read 2026-12-01 08:55", status.StaleAfter - time.Second: ""} {
-		d.Sources = map[string]status.Source{"host.blocked": {Source: "kept blocked content", ReadAt: block.Add(-at)}}
-		if text := status.Text(d, time.UTC, 0); !hasValue(text, "blocked", "1 item, 192 B"+note) {
+		d.Sources = map[string]status.Source{"inbox.blocked": {Source: "kept blocked content", ReadAt: block.Add(-at)}}
+		if text := status.Text(d, time.UTC); !hasValue(text, "blocked", "1 item, 192 B"+note) {
 			t.Errorf("read %v before its block:\n%s", at, text)
 		}
 	}
@@ -138,8 +147,8 @@ func TestAValueReadFiveMinutesBeforeItsBlockSaysWhen(t *testing.T) {
 
 func TestTheFullTextIsTheHostLineThenLabelValueLinesInWordsAndOneLineASession(t *testing.T) {
 	d := fullDoc(t)
-	d.Host["claude_code"] = map[string]any{"state": "ok", "version": "2.1.350"}
-	text := status.Text(d, time.UTC, 0)
+	in(d, "claude_code")["state"], in(d, "claude_code")["version"] = "ok", "2.1.350"
+	text := status.Text(d, time.UTC)
 	if first := strings.SplitN(text, "\n", 2)[0]; first != "box  online  nestbox 1.4.0  Claude Code 2.1.350  login valid  keeper unknown  zone +00:00" {
 		t.Errorf("the first line is the default status's host line, not %q", first)
 	}
@@ -163,7 +172,7 @@ func TestTheFullTextIsTheHostLineThenLabelValueLinesInWordsAndOneLineASession(t 
 }
 
 func TestTheFullTextCountsEveryValueItLeavesOutTheReasonIncluded(t *testing.T) {
-	text := status.Text(fullDoc(t), time.UTC, 0)
+	text := status.Text(fullDoc(t), time.UTC)
 	// entry: hook_broken, limited, reason and its state online; the sandbox
 	// is a switch, shown.
 	if !strings.Contains(text, "\n  4 values at their normal state are not shown.\n") {
@@ -173,24 +182,24 @@ func TestTheFullTextCountsEveryValueItLeavesOutTheReasonIncluded(t *testing.T) {
 
 func TestAFeatureThatIsOnShowsItsValues(t *testing.T) {
 	d := fullDoc(t)
-	d.Host["usage_recording"] = map[string]any{"on": true, "interval": "10m"}
-	if text := status.Text(d, time.UTC, 0); !hasValue(text, "usage_recording", "on, every 10m") {
+	in(d, "usage")["recording"] = map[string]any{"on": true, "interval": "10m"}
+	if text := status.Text(d, time.UTC); !hasValue(text, "usage_recording", "on, every 10m") {
 		t.Errorf("the text:\n%s", text)
 	}
 }
 
 func TestTheFullTextNamesTheSystemServiceOnTheStartAtBootLine(t *testing.T) {
 	d := fullDoc(t)
-	d.Host["start_at_boot"] = map[string]any{"state": "ok", "checked_at": "2026-12-01T08:00:00Z", "when": "none", "todo": "nestbox autostart on"}
-	d.Host["system_service"] = map[string]any{"name": "nestbox.keeper.1a2b3c4d",
+	in(d, "install")["start_at_boot"] = map[string]any{"state": "ok", "checked_at": "2026-12-01T08:00:00Z", "when": "none", "todo": "nestbox autostart on"}
+	in(d, "install")["system_service"] = map[string]any{"name": "nestbox.keeper.1a2b3c4d",
 		"definition": "/home/u/Library/LaunchAgents/nestbox.keeper.1a2b3c4d.plist"}
-	text := status.Text(d, time.UTC, 0)
-	taken := d.Host["start_at_boot"]
-	d.Host["start_at_boot"] = map[string]any{"state": "ok", "checked_at": "2026-12-01T08:00:00Z", "when": "boot", "todo": "", "by": "Claude Code"}
-	if other := status.Text(d, time.UTC, 0); !strings.Contains(other, "ok at boot, started by Claude Code, checked ") {
+	text := status.Text(d, time.UTC)
+	taken := in(d, "install")["start_at_boot"]
+	in(d, "install")["start_at_boot"] = map[string]any{"state": "ok", "checked_at": "2026-12-01T08:00:00Z", "when": "boot", "todo": "", "by": "Claude Code"}
+	if other := status.Text(d, time.UTC); !strings.Contains(other, "ok at boot, started by Claude Code, checked ") {
 		t.Errorf("who starts nestbox with the host is not said:\n%s", other)
 	}
-	d.Host["start_at_boot"] = taken
+	in(d, "install")["start_at_boot"] = taken
 	if !regexp.MustCompile(`(?m)^  start_at_boot: +ok, not at boot \(nestbox autostart on\), checked .*, system service nestbox\.keeper\.1a2b3c4d$`).MatchString(text) {
 		t.Errorf("the start-at-boot line does not name the system service:\n%s", text)
 	}
@@ -203,11 +212,11 @@ func TestTheFullTextGivesNoSourceAndAReadTimeOnlyForAValueReadWellBeforeItsBlock
 	d := fullDoc(t)
 	block := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	d.Sources = map[string]status.Source{
-		"host.logins":            {Source: "claude auth status", ReadAt: block.Add(-18 * time.Minute)},
-		"host.blocked":           {Source: "kept blocked content", ReadAt: block.Add(-70 * time.Second)},
-		"host.entry_sender_only": {Source: "host.toml", ReadAt: block},
+		"logins":                  {Source: "claude auth status", ReadAt: block.Add(-18 * time.Minute)},
+		"inbox.blocked":           {Source: "kept blocked content", ReadAt: block.Add(-70 * time.Second)},
+		"inbox.entry_sender_only": {Source: "host.toml", ReadAt: block},
 	}
-	text := status.Text(d, time.UTC, 0)
+	text := status.Text(d, time.UTC)
 	if strings.Contains(text, "[") {
 		t.Errorf("a value carries its source:\n%s", text)
 	}
@@ -225,7 +234,7 @@ func TestASessionsTitleIsShownOnlyWhenItSaysMoreThanItsAddress(t *testing.T) {
 		map[string]any{"activity": "idle", "address": "box/entry/1", "title": "entry/1", "last_signal_at": "2026-12-01T08:58:00Z"},
 		map[string]any{"activity": "working", "address": "box/entry/2", "title": "entry/2 fix the build", "last_signal_at": "2026-12-01T08:59:00Z"},
 	}
-	text := status.Text(d, time.UTC, 0)
+	text := status.Text(d, time.UTC)
 	if !hasValue(text, "session", "box/entry/1  idle, last signal 2026-12-01 08:58") {
 		t.Errorf("a title that only repeats the address is shown:\n%s", text)
 	}
@@ -239,7 +248,7 @@ func TestTheLastRestartIsItsTimeAndItsCauseInWords(t *testing.T) {
 	for reason, words := range map[string]string{"exited": "after the service exited",
 		"system_service": "when nestbox's system service restarted", "requested": "on request"} {
 		d.Folders[0]["last_restart"] = map[string]any{"at": "2026-12-01T08:30:00Z", "reason": reason}
-		if text := status.Text(d, time.UTC, 0); !hasValue(text, "last_restart", "2026-12-01 08:30, "+words) {
+		if text := status.Text(d, time.UTC); !hasValue(text, "last_restart", "2026-12-01 08:30, "+words) {
 			t.Errorf("last restart by %s:\n%s", reason, text)
 		}
 	}
@@ -260,7 +269,7 @@ func TestTheCountOfValuesNotShownIsWhatTheJSONHoldsAndTheTextDoesNotShow(t *test
 	} {
 		d := fullDoc(t)
 		d.Folders[0]["sandbox"], d.Folders[0]["can_bypass_confirmation"] = tc.sandbox, tc.bypass
-		text := status.Text(d, time.UTC, 0)
+		text := status.Text(d, time.UTC)
 		want := "\n  " + strconv.Itoa(tc.count) + " values at their normal state are not shown.\n"
 		if !strings.Contains(text, want) {
 			t.Errorf("%s: the folder's count line is not %d:\n%s", tc.name, tc.count, text)
@@ -274,7 +283,7 @@ func TestNoServiceOfAnExtensionIsCountedAsAValueNotShown(t *testing.T) {
 	count := func(host map[string]any) int {
 		d := fullDoc(t)
 		maps.Copy(d.Host, host)
-		text := status.Text(d, time.UTC, 0)
+		text := status.Text(d, time.UTC)
 		m := regexp.MustCompile(`(?s)\nHost, read .*?\n  (\d+) values? at (?:its|their) normal state`).FindStringSubmatch(text)
 		if m == nil {
 			t.Fatalf("no count in the host's block:\n%s", text)
@@ -296,9 +305,8 @@ func TestNoServiceOfAnExtensionIsCountedAsAValueNotShown(t *testing.T) {
 // "off" alone and never auto.
 func TestTheNestboxUpdateLineOfABuildWithNoReleaseKeySaysSo(t *testing.T) {
 	d := fullDoc(t)
-	d.Host["nestbox_update"] = map[string]any{"mode": "off", "last_outcome": "not_checked", "last_reason": "no_release_key", "last_text": "not checked: this build has no release key", "last_check_at": "",
-		"last_success_at": "", "check_warning": false}
-	text := status.Text(d, time.UTC, 0)
+	in(d, "nestbox")["mode"], in(d, "nestbox")["outcome"], in(d, "nestbox")["reason"] = "off", "not_checked", "no_release_key"
+	text := status.Text(d, time.UTC)
 	if !hasValue(text, "nestbox_update", "off: this build has no release key") {
 		t.Errorf("the nestbox_update line:\n%s", text)
 	}

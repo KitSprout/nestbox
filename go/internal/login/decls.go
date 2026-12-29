@@ -141,7 +141,7 @@ type Entry struct {
 }
 
 // InUse is one login in use, as the login query gives it: with whose it is,
-// which status leaves out.
+// of which status has the account alone.
 type InUse struct {
 	Account      *string `json:"account" doc:"the id of its account, the same for the same account; null when logged out or not read yet"`
 	Email        *string `json:"email" doc:"the account's e-mail address"`

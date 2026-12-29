@@ -255,7 +255,7 @@ func countRules(c *decl.Command, text, jsonText string) []string {
 		n, _ := strconv.Atoi(m[1])
 		return n, true
 	}
-	if doc["nestbox_version"] != nil {
+	if doc["claude_code"] != nil && doc["keeper"] != nil {
 		doc = statusDocument(doc)
 		host, _ := doc["host"].(map[string]any)
 		if n, ok := count(`(\d+) limits? appl`); ok {
@@ -360,11 +360,39 @@ func statusDocument(answer map[string]any) map[string]any {
 		}
 		return out
 	}
-	host := section(answer, map[string]string{"host": "name", "folders": "", "events": "", "sources": "", "not_read": "",
-		"zone": "", "pending_changes": "", "late_report_extensions": ""})
-	host["late_reports"] = map[string]any{"count": answer["late_reports"], "extensions": answer["late_report_extensions"]}
-	if cc, ok := host["claude_code"].(map[string]any); ok {
-		host["claude_code"] = section(cc, map[string]string{"pending_version": "", "rollout": ""})
+	host := map[string]any{}
+	part := func(object string, labels map[string]string) { // the values of an object that have a line of their own
+		m, _ := answer[object].(map[string]any)
+		for k, v := range section(m, map[string]string{"not_read": ""}) {
+			if label, ok := labels[k]; ok {
+				host[label] = v
+			}
+		}
+	}
+	rest := func(label, object string, without map[string]string) {
+		if m, ok := answer[object].(map[string]any); ok {
+			without["not_read"] = ""
+			host[label] = section(m, without)
+		}
+	}
+	for label, field := range map[string]string{"name": "host", "summary": "summary", "observed_at": "observed_at", "keeper": "keeper", "logins": "logins", "limits": "limits"} {
+		host[label] = answer[field]
+	}
+	part("claude_code", map[string]string{"missing": "claude_missing"})
+	part("extensions", map[string]string{"problem": "extension_problem", "late_reports": "late_reports"})
+	part("install", map[string]string{"link": "link", "start_at_boot": "start_at_boot"})
+	part("usage", map[string]string{"recording": "usage_recording"})
+	part("resources", map[string]string{"claude_logs_outside": "claude_logs_outside"})
+	part("inbox", map[string]string{"entry_sender_only": "entry_sender_only", "blocked": "blocked"})
+	rest("extensions", "extensions", map[string]string{"problem": "", "late_reports": ""})
+	rest("backup", "backup", map[string]string{})
+	rest("inbox", "inbox", map[string]string{"entry_sender_only": "", "blocked": ""})
+	cc, _ := answer["claude_code"].(map[string]any)
+	host["claude_code"] = map[string]any{"state": cc["state"], "version": cc["version"]}
+	for label, object := range map[string]string{"claude_update": "claude_code", "nestbox_update": "nestbox"} {
+		if m, _ := answer[object].(map[string]any); m["mode"] != nil {
+			host[label] = m
+		}
 	}
 	folders := []any{}
 	list, _ := answer["folders"].([]any)
@@ -389,7 +417,7 @@ func countIn(block string) (int, bool) {
 var statusSwitches = map[string]func(any) (on, has bool){
 	"usage_recording":   memberIs("on", func(x any) bool { return x == true }),
 	"sandbox":           memberIs("in_effect", func(x any) bool { return x == true }),
-	"backup":            memberIs("destination", func(x any) bool { return x != "" && x != "not set" }),
+	"backup":            memberIs("destination", func(x any) bool { return x != nil }),
 	"claude_update":     memberIs("mode", func(x any) bool { return x != "off" }),
 	"nestbox_update":    memberIs("mode", func(x any) bool { return x != "off" }),
 	"entry_sender_only": func(v any) (bool, bool) { b, ok := v.(bool); return b, ok },
@@ -526,12 +554,14 @@ func TestTheFormRulesCatchWhatTheyAreMadeFor(t *testing.T) {
 		t.Error("the placeholder rule")
 	}
 	status := &decl.Command{Name: "status"}
-	doc := `{"host":"m","nestbox_version":"1","summary":"online","late_reports":0,"late_report_extensions":["a"],"limits":[{},{}],` +
-		`"usage_recording":{"on":false,"interval":"10m"},"entry_sender_only":false,"x":0,"not_read":[],"folders":[]}`
-	if got := countRules(status, "m  online\n\nHost, read 2026-12-16 18:00\n  usage_recording:   off  [s]\n  entry_sender_only: off\n  1 value at its normal state is not shown.\n\n2 limits apply; run 'nestbox status --json --verbose' to list them.\n", doc); len(got) != 0 {
+	doc := `{"host":"m","nestbox":{"version":"1"},"claude_code":{"version":"2","missing":[{}]},"keeper":{"state":"running"},"summary":"online",` +
+		`"extensions":{"late_reports":["a"]},"limits":[{},{}],"logins":[{"state":"valid"}],` +
+		`"usage":{"recording":{"on":false,"interval":"10m"}},"backup":{"destination":"/b"},` +
+		`"inbox":{"entry_sender_only":false,"blocked":{"count":0}},"not_read":[],"folders":[]}`
+	if got := countRules(status, "m  online\n\nHost, read 2026-12-16 18:00\n  usage_recording:   off  [s]\n  entry_sender_only: off\n  3 values at their normal state are not shown.\n\n2 limits apply; run 'nestbox status --json --verbose' to list them.\n", doc); len(got) != 0 {
 		t.Errorf("a good status: %v", got)
 	}
-	if got := countRules(status, "m  online\n\nHost, read 2026-12-16 18:00\n  usage_recording: interval 10m\n  2 values at their normal state are not shown.\n\n3 limits apply; run 'nestbox status --json --verbose' to list them.\n", doc); len(got) != 4 {
+	if got := countRules(status, "m  online\n\nHost, read 2026-12-16 18:00\n  usage_recording: interval 10m\n  4 values at their normal state are not shown.\n\n3 limits apply; run 'nestbox status --json --verbose' to list them.\n", doc); len(got) != 4 {
 		t.Errorf("a bad status: %v", got)
 	}
 	list := &decl.Command{Name: "blocked", List: &decl.List{Rows: "entries", Columns: []decl.Column{{Head: "ID"}}}}

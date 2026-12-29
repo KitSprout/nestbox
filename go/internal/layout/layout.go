@@ -477,6 +477,9 @@ func (l Layout) ClaudeProjectDir(folder string) string {
 	return filepath.Join(l.ConfigDir, "projects", string(b))
 }
 
+// Unfinished ends the name of the file beside one of BridgePointers that takes its place.
+const Unfinished = ".nestbox"
+
 // BridgePointers are the files a service reads to register back as the same
 // computer: one for a service that starts with a session, and one for a
 // service that starts with none and keeps its environment.

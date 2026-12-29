@@ -96,9 +96,9 @@ func exists(path string) bool {
 
 func status(t *testing.T, w *world) map[string]any {
 	t.Helper()
-	v, ok := w.c.Status().Host["blocked"]
+	v, ok := w.c.Status().Host["inbox.blocked"]
 	if !ok {
-		t.Fatalf("no blocked field in the status: %+v", w.c.Status().Host)
+		t.Fatalf("no inbox.blocked in the status: %+v", w.c.Status().Host)
 	}
 	b, _ := json.Marshal(v.Value)
 	var m map[string]any

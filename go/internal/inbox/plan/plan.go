@@ -102,6 +102,7 @@ const (
 	WasLost       Outcome = "lost"      // a question's box is gone unanswered; its rows stay, as Lost since then
 	Over          Outcome = "over"      // a question of which nothing waits any more
 	TimePassed    Outcome = "time_passed"
+	TimeWaits     Outcome = "time_waits" // a notice's time came, and its session is at work
 )
 
 // Change is something the plan found to have ended. Whoever acts on the plan

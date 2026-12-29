@@ -549,6 +549,7 @@ func (w *Warden) restart(of ipc.Service, acts []whenidle.Action, now bool) {
 		w.notify(whenidle.NotifyRestart, n)
 	}
 	switch {
+	case running && (restart || swap) && w.stopFirst(of):
 	case swap:
 		w.swapSpec(of) // the keeper replaces the service with the new spec
 	case restart:

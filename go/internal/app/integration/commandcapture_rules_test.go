@@ -145,6 +145,7 @@ var viewTime = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2} \d{2}:\d{2}\b`)
 // and viewHidden its count of values not shown.
 var (
 	viewReading     = regexp.MustCompile(`(?m)^  (memory_mb|logs_mb): .*\n`)
+	viewLabel       = regexp.MustCompile(`(?m)^  [a-z_]+: +`)
 	viewHidden      = regexp.MustCompile(`(?m)^(  )\d+ values at their normal state are not shown\.`)
 	viewLimits      = regexp.MustCompile(`\b\d+ limits apply`)
 	viewEvent       = regexp.MustCompile(`evt-\d+`)
@@ -173,7 +174,8 @@ func (c *capture) expectView(args []string, term bool, r result) {
 	blocks := strings.Split(got, "\n\n")
 	for i, b := range blocks {
 		if viewReading.MatchString(b) || i > 0 && !strings.HasPrefix(b, "Host") && viewHidden.MatchString(b) {
-			b = viewReading.ReplaceAllString(b, "")
+			// Its label is among the longest of a block, and gone it leaves the others wider.
+			b = viewLabel.ReplaceAllStringFunc(viewReading.ReplaceAllString(b, ""), func(l string) string { return fmt.Sprintf("  %-10s ", strings.TrimSpace(l)) })
 			blocks[i] = viewHidden.ReplaceAllString(b, "${1}<n> values at their normal state are not shown.")
 		}
 	}

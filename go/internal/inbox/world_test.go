@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/question"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/turns"
@@ -55,6 +56,7 @@ type world struct {
 	status map[string]string
 	lines  []string
 	deaf   bool // no line can be written
+	job    bool // another module does something that may not be cut short
 	// turned is a session that Claude Code's records give as turnedTo from the second read
 	// on.
 	turned, turnedTo string
@@ -80,6 +82,8 @@ type world struct {
 	asks   []*newSession
 	cannot error
 	holds  func(open func())
+	// named are the sessions named to Claude Code at their folder's last start.
+	named map[string]records.Named
 }
 
 func (w *world) Name() string { return "world" }
@@ -107,6 +111,12 @@ func (w *world) Start(c core.Core) error {
 		}
 		return out, nil
 	}))
+	c.Contribute(core.JobsUnderWay(func() []jobs.Job {
+		if w.job {
+			return []jobs.Job{{Name: jobs.Switch}}
+		}
+		return nil
+	}))
 	c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
 		return records.FolderRecords{HostNames: []string{"oldbox", "box"}}, nil
 	}))
@@ -132,6 +142,7 @@ func (w *world) Start(c core.Core) error {
 	c.Contribute(core.LineTaker(func(folder string, _ int, mode string) bool { return !w.closed[folder] && !w.closed[mode] }))
 	c.Contribute(core.SessionOpener(w.opener))
 	c.Contribute(core.UsageLimitReader(func(*store.Tx) records.UsageLimit { return w.limit }))
+	c.Contribute(core.FirstNamer(func(folder string) records.Named { return w.named[folder] }))
 	c.Publish(facts.SetEnviron([]string{"PATH=/usr/bin:/bin"}))
 	c.Contribute(core.TextPart(func(hooktext.Request) hooktext.Piece { return hooktext.Piece{Context: w.beside} }))
 	if w.modes != nil {
@@ -299,7 +310,7 @@ func (w *world) runs(id string, active bool) {
 			s.Active, s.State, s.Ended, s.Gone = true, "active", time.Time{}, false
 			w.c.Publish(facts.SetSession(id, &facts.Session{ID: id, Folder: s.Folder, Address: s.Address}))
 		} else {
-			s.Active, s.State, s.Ended = false, "ended", w.c.Now()
+			s.Active, s.State, s.Ended, s.OpenAtStop = false, "ended", w.c.Now(), true
 			w.c.Publish(facts.SetSession(id, nil))
 		}
 	}

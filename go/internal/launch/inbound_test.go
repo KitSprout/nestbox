@@ -217,3 +217,21 @@ func numberOf(s opened.Session) int {
 	n, _ := strconv.Atoi(s.Address[strings.LastIndex(s.Address, "/")+1:])
 	return n
 }
+
+// A notice that begins turns lets the line in as an item does, and its answer says so in its own words.
+func TestANoticeThatBeginsTurnsSaysWhatItLetsIn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "web", "docs")
+	w.writeSettings("", bypassWeb)
+	w.restartNow("web")
+	w.turns = map[string]bool{"web": true}
+	for key, want := range map[string]string{
+		"inbox.notice.way": "Permission questions are skipped in web, so until its service starts again nestbox begins no turn there. " +
+			"While nestbox begins turns there, messages that other sessions send with Claude Code's own tools come into web too.",
+		"inbox.notice.repeat": "",
+	} {
+		if got := w.c.SettingSays(key, ""); got != want {
+			t.Errorf("%s: %q", key, got)
+		}
+	}
+}

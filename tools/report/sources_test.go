@@ -28,7 +28,7 @@ func standIn(t *testing.T, dir string) string {
 	write(t, exe, `#!/bin/sh
 echo "$*" >>"`+dir+`/asked"
 case "$*" in
-"status --json") echo '{"schema":2,"host":"studio","nestbox_version":"0.3.0","claude_code":{"version":"2.1.353"},"folders":[{"folder":"web","memory_mb":536}]}' ;;
+"status --json") echo '{"schema":3,"host":"studio","nestbox":{"version":"0.3.0"},"claude_code":{"version":"2.1.353"},"folders":[{"folder":"web","memory_mb":536}]}' ;;
 "folders states "*) echo '{"schema":2,"rows":[{"folder":"web","since":"2026-12-21T04:00:00Z","reason":null,"state":"online","until":null}]}' ;;
 "folders history "*) echo '{"schema":2,"rows":[{"day":"2026-12-21","folder":"web","restarts":2,"unplanned_restarts":1}]}' ;;
 "events "*) echo '{"schema":3,"rows":[{"state":"record","created_at":"2026-12-21T05:00:00Z","closed_at":null}]}' ;;
@@ -61,7 +61,7 @@ func TestEverySourceIsReadAndTheOnesMissingAreNamed(t *testing.T) {
 	write(t, o.tests, `{"schema":2}`)
 
 	s := collect(context.Background(), o, noon.AddDate(0, 0, -7), noon)
-	if s.status == nil || s.status.Host != "studio" || len(s.states) != 1 || len(s.history) != 1 || len(s.events) != 1 {
+	if s.status == nil || s.status.Host != "studio" || s.status.Nestbox.Version != "0.3.0" || len(s.states) != 1 || len(s.history) != 1 || len(s.events) != 1 {
 		t.Errorf("nestbox's answers: %+v", s)
 	}
 	if want := time.Date(2026, 12, 21, 4, 0, 0, 0, time.UTC); !s.from.Equal(want) {

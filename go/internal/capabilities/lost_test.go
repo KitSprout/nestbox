@@ -44,9 +44,9 @@ func (e *env) checked(v string, lacks ...string) {
 
 func (e *env) missing() []string {
 	e.T.Helper()
-	rows, ok := e.w.c.Status().Host["claude_missing"].Value.([]missingRow)
+	rows, ok := e.w.c.Status().Host["claude_code.missing"].Value.([]missingRow)
 	if !ok {
-		e.T.Fatalf("the status has %v", e.w.c.Status().Host["claude_missing"])
+		e.T.Fatalf("the status has %v", e.w.c.Status().Host["claude_code.missing"])
 	}
 	out := []string{}
 	for _, r := range rows {

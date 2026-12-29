@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/clock"
 )
 
@@ -41,6 +42,9 @@ type Service struct {
 	// environment, env_fake<pid> (EnvID is not used). A normal stop keeps
 	// the file. A start while Offline cannot register: it prints the
 	// resolver's error and exits 69, leaving the file as it is.
+	// A service that starts with no session keeps bridge-pointer.host.json instead, and
+	// takes up the session that it names (measured, 2.1.358). That the name is empty once
+	// the service runs is the stand-in's own choice.
 	Pointer bool `json:"pointer,omitempty"`
 	// ExitAfterMS: it exits with ExitCode this many milliseconds after it
 	// started; 0 runs until it is stopped.
@@ -456,7 +460,12 @@ func trusted() bool {
 
 // pointerFile is the service's pointer file: bridge-pointer.json in the
 // working folder's project folder.
-func pointerFile() string { return filepath.Join(projectDir(), "bridge-pointer.json") }
+func pointerFile(args []string) string {
+	if contains(args, noFirstSession) {
+		return filepath.Join(projectDir(), claudetext.HostPointer)
+	}
+	return filepath.Join(projectDir(), "bridge-pointer.json")
+}
 
 // configDir is Claude Code's configuration folder.
 func configDir() string {
@@ -486,24 +495,20 @@ func projectDir() string {
 
 // pointer is what the pointer file holds (a real one holds more).
 type pointer struct {
+	SessionID     string `json:"sessionId"`
 	EnvironmentID string `json:"environmentId"`
 }
 
-// readPointer reads the environment id of a pointer file and its age.
-func readPointer(path string) (string, time.Duration, bool) {
+// readPointer reads a pointer file and its age.
+func readPointer(path string) (p pointer, age time.Duration, ok bool) {
 	b, err := os.ReadFile(path)
-	if err != nil {
-		return "", 0, false
+	if err != nil || json.Unmarshal(b, &p) != nil || p.EnvironmentID == "" {
+		return pointer{}, 0, false
 	}
-	var p pointer
-	if json.Unmarshal(b, &p) != nil || p.EnvironmentID == "" {
-		return "", 0, false
-	}
-	var age time.Duration
 	if st, err := os.Stat(path); err == nil {
 		age = clock.Real().Now().Sub(st.ModTime())
 	}
-	return p.EnvironmentID, age, true
+	return p, age, true
 }
 
 // writePointer writes the pointer file of the environment id.
@@ -535,15 +540,16 @@ func serve(c Control, args []string) {
 	if s.envID == "" {
 		s.envID = "env_fake"
 	}
+	first := "" // the session that the pointer names
 	if sc.Pointer {
 		if sc.Offline {
 			fmt.Println(fill("start_no_network"))
 			os.Exit(69)
 		}
-		s.pointer = pointerFile()
-		if id, age, ok := readPointer(s.pointer); ok {
-			appendLines(s.debugFile, fill("pointer_reused", "env", id, "age", strconv.FormatInt(age.Milliseconds(), 10)))
-			s.envID = id
+		s.pointer = pointerFile(args)
+		if p, age, ok := readPointer(s.pointer); ok {
+			appendLines(s.debugFile, fill("pointer_reused", "env", p.EnvironmentID, "age", strconv.FormatInt(age.Milliseconds(), 10)))
+			s.envID, first = p.EnvironmentID, p.SessionID
 		} else {
 			s.envID = "env_fake" + strconv.Itoa(os.Getpid())
 		}
@@ -571,6 +577,9 @@ func serve(c Control, args []string) {
 		}
 		if !contains(args, noFirstSession) {
 			s.startSession(s.dir, id, adopted)
+		} else if first != "" {
+			appendLines(s.debugFile, fill("session_adopted", "id", first))
+			s.startSession(filepath.Join(s.dir, first), first, true)
 		}
 		if s.debugFile != "" && cv.RefuseEarlier && len(earlier) > 0 {
 			go refuse(s.debugFile, earlier, time.Duration(cv.ResumeAfterMS)*time.Millisecond)

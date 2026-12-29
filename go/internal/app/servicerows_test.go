@@ -125,17 +125,17 @@ func TestAKindOfServiceOnlyATestDeclaresHasAllThatEveryKindHas(t *testing.T) {
 	rows, doc := j.rows(t)
 	log := h.Layout.ServiceLog(of.Parts())
 	want := map[string]any{"name": "sort", "state": "running", "reason": nil, "since": rows["sort"]["since"], "restarts": 1.0,
-		"memory_mb": 40.0, "logs_mb": 2.0, "log": log}
+		"memory_mb": 40.0, "logs_mb": 2.0, "log": log, "not_read": []any{}}
 	if !reflect.DeepEqual(rows["sort"], want) {
 		t.Errorf("the row is %v\nwant %v", rows["sort"], want)
 	}
 	if b, err := os.ReadFile(log); err != nil || strings.Count(string(b), " ended (exit 1)\nrun ") != 5 {
 		t.Errorf("the log: %v\n%s", err, b)
 	}
-	if src := doc.Sources["host.jobs.services.sort.memory_mb"]; src.Source == "" || src.ReadAt.IsZero() {
+	if src := doc.Sources["jobs.services.sort.memory_mb"]; src.Source == "" || src.ReadAt.IsZero() {
 		t.Errorf("the memory is read from %+v", src)
 	}
-	text := status.Text(doc, time.UTC, 0)
+	text := status.Text(doc, time.UTC)
 	if !strings.Contains(text, "\nServices of jobs\nNAME  STATE  RESTARTS  MEMORY  LOGS  LOG\nsort  running  1  40 MB  2 MB  "+log+"\n") {
 		t.Errorf("the text:\n%s", text)
 	}
@@ -206,23 +206,23 @@ func TestTheFiguresAreThoseOfTheServiceThatIsThere(t *testing.T) {
 	sys.SetResident(map[int]int64{70: 7 * mb, 80: 8 * mb})
 	h.Advance(time.Minute)
 	rows, doc := j.rows(t)
-	if folder := doc.Folders[1]; rows["web"]["memory_mb"] != 7.0 || folder["short"] != "web" || folder["memory_mb"] != 8.0 {
+	if folder := doc.Folders[1]; rows["web"]["memory_mb"] != 7.0 || folder["folder"] != "web" || folder["memory_mb"] != 8.0 {
 		t.Errorf("the service %v, the folder %v", rows["web"], folder["memory_mb"])
 	}
-	if text := status.Text(doc, time.UTC, 0); !strings.Contains(text, "\nServices of jobs\n") {
+	if text := status.Text(doc, time.UTC); !strings.Contains(text, "\nServices of jobs\n") {
 		t.Errorf("a figure of now says when it was read:\n%s", text)
 	}
-	src := doc.Sources["host.jobs.services.web.logs_mb"]
+	src := doc.Sources["jobs.services.web.logs_mb"]
 	src.ReadAt = src.ReadAt.Add(-time.Hour)
-	doc.Sources["host.jobs.services.web.logs_mb"] = src
-	if text := status.Text(doc, time.UTC, 0); !strings.Contains(text, "\nServices of jobs, read ") {
+	doc.Sources["jobs.services.web.logs_mb"] = src
+	if text := status.Text(doc, time.UTC); !strings.Contains(text, "\nServices of jobs, read ") {
 		t.Errorf("a figure of an hour ago does not say so:\n%s", text)
 	}
 	j.names = nil
 	j.c.Services().InvalidateSpecs()
 	h.Advance(time.Minute)
 	j.names = []string{"web"}
-	if rows, _ = j.rows(t); rows["web"]["memory_mb"] != status.Unknown {
-		t.Errorf("the figure of a service that is gone: %v", rows["web"])
+	if rows, _ = j.rows(t); rows["web"]["memory_mb"] != nil || len(rows["web"]["not_read"].([]any)) != 0 {
+		t.Errorf("the figure of a service that was not measured yet: %v", rows["web"])
 	}
 }

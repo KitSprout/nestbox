@@ -123,11 +123,11 @@ func isAccept(value json.RawMessage) bool {
 	return json.Unmarshal(value, &s) == nil && s == inboundAccept
 }
 
-// inboundSays names, once a delivery list was changed, the folders where the line
+// inboundSays names, once a delivery list or a notice was changed, the folders where the line
 // waits for the service's next start, or the sessions where only they skip permission
 // questions, and says what else comes in with it.
 func (m *Module) inboundSays(key, _ string) string {
-	if !slices.Contains(deliveryKeys, key) {
+	if !slices.Contains(deliveryKeys, key) && !turnsOfNotice(key) {
 		return ""
 	}
 	var wait, open, still []string
@@ -155,12 +155,16 @@ func (m *Module) inboundSays(key, _ string) string {
 	slices.Sort(open)
 	slices.Sort(still)
 	var out []string
+	instead, with := " and messages come in when you next speak there", "With such an item"
+	if turnsOfNotice(key) {
+		instead, with = "", "While nestbox begins turns there"
+	}
 	if len(wait) > 0 {
-		out = append(out, fmt.Sprintf("Permission questions are skipped in %s, so until its service starts again nestbox begins no turn there and messages come in "+
-			"when you next speak there.", strings.Join(wait, ", ")))
+		out = append(out, fmt.Sprintf("Permission questions are skipped in %s, so until its service starts again nestbox begins no turn there%s.",
+			strings.Join(wait, ", "), instead))
 	}
 	if len(open) > 0 {
-		out = append(out, fmt.Sprintf("With such an item, messages that other sessions send with Claude Code's own tools come into %s too.",
+		out = append(out, fmt.Sprintf(with+", messages that other sessions send with Claude Code's own tools come into %s too.",
 			strings.Join(open, ", ")))
 	}
 	if len(still) > 0 {

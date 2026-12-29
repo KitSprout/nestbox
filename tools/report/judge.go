@@ -141,7 +141,7 @@ func judge(s *sources, now time.Time) *page {
 	p.Head = fmt.Sprintf("Made %s, covering %s to now.", now.Format("2006-01-02 15:04 (-07:00)"), s.from.In(now.Location()).Format("2006-01-02 15:04"))
 	if s.status != nil {
 		h := s.status
-		p.Head = fmt.Sprintf("%s, nestbox %s, Claude Code %s. %s", h.Host, h.Version, h.Claude.Version, p.Head)
+		p.Head = fmt.Sprintf("%s, nestbox %s, Claude Code %s. %s", h.Host, h.Nestbox.Version, h.Claude.Version, p.Head)
 	}
 	p.Aspects = []aspect{judgeUse(p, s, now), judgeSpeed(p, s), judgeResources(p, s), judgeTests(p, s)}
 	return p

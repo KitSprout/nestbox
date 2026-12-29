@@ -81,9 +81,11 @@ func WithTimerScale(f float64) Option {
 
 // Module is the online module.
 type Module struct {
-	c     core.Core
-	probe func(ctx context.Context, proxy string) error
-	scale float64 // WithTimerScale; zero is 1
+	// unloaded says that what earlier wardens recorded could not be read.
+	unloaded bool
+	c        core.Core
+	probe    func(ctx context.Context, proxy string) error
+	scale    float64 // WithTimerScale; zero is 1
 
 	loc      *time.Location // WithLocation; nil is the local zone
 	day      map[string]*dayTrack
@@ -231,7 +233,8 @@ func (m *Module) Start(c core.Core) error {
 	m.bootRetries = 0
 	m.looking, m.lookAgain = false, false
 	m.loadInstall()
-	if err := m.load(); err != nil {
+	err := m.load()
+	if m.unloaded = err != nil; m.unloaded {
 		c.Log().WarnErr("online.start", logx.Code(err, "db_read"), "what earlier wardens recorded could not be read")
 	}
 	m.adoptDownEvents()
@@ -268,7 +271,9 @@ func (m *Module) Start(c core.Core) error {
 func (m *Module) status(b *statusdoc.Builder) {
 	for _, folder := range m.c.Facts().Folders() {
 		s := m.state(folder)
-		if s.lastRestart.At.IsZero() {
+		if s.lastRestart.At.IsZero() && m.unloaded {
+			b.UnreadFolder(folder, "last_restart", Name, b.Now())
+		} else if s.lastRestart.At.IsZero() {
 			b.Folder(folder, "last_restart", nil, Name)
 		} else {
 			b.Folder(folder, "last_restart", map[string]string{"at": s.lastRestart.At.UTC().Format(time.RFC3339),

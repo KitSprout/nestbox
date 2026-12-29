@@ -248,7 +248,7 @@ func TestAnOutdatedDefinitionIsLeftWithRestoreOffAndWhenItCannotBeWritten(t *tes
 		r.in.put(t, sysservice.BootFileRow(unit), "the digest of before")
 		r.chk.states[unit] = sysservice.Outdated
 		r.checkNow()
-		v, _ := r.in.c.Status().Host["start_at_boot"].Value.(map[string]any)
+		v, _ := r.in.c.Status().Host["install.start_at_boot"].Value.(map[string]any)
 		if len(r.chk.restored) != 0 || len(r.all()) != 0 || v["state"] != "ok" {
 			t.Errorf("restore off %v: restored %v, events %+v, status %v", off, r.chk.restored, r.all(), v)
 		}
@@ -260,7 +260,7 @@ func TestTheStatusSaysWhatStartsNestboxWithTheHost(t *testing.T) {
 		r := newRig(t, true, unitFile)
 		r.chk.todo = todo
 		r.checkNow()
-		v, _ := r.in.c.Status().Host["start_at_boot"].Value.(map[string]any)
+		v, _ := r.in.c.Status().Host["install.start_at_boot"].Value.(map[string]any)
 		if v["when"] != when || v["todo"] != todo {
 			t.Errorf("%q: %v", todo, v)
 		}
@@ -268,7 +268,7 @@ func TestTheStatusSaysWhatStartsNestboxWithTheHost(t *testing.T) {
 	r := newRig(t, true, unitFile)
 	r.chk.boot = true
 	r.checkNow()
-	if v, _ := r.in.c.Status().Host["start_at_boot"].Value.(map[string]any); v["when"] != "none" || v["todo"] != "nestbox autostart on" {
+	if v, _ := r.in.c.Status().Host["install.start_at_boot"].Value.(map[string]any); v["when"] != "none" || v["todo"] != "nestbox autostart on" {
 		t.Errorf("macOS without its boot system service: %v", v)
 	}
 }
@@ -340,14 +340,14 @@ func TestTheStatusHasTheLinkAndTheBootFileState(t *testing.T) {
 		v, _ := r.in.c.Status().Host[name].Value.(map[string]any)
 		return v
 	}
-	if sc := field("link"); sc["state"] != "missing" || sc["path"] != r.h.Layout.Shortcut() {
+	if sc := field("install.link"); sc["state"] != "missing" || sc["path"] != r.h.Layout.Shortcut() {
 		t.Fatalf("shortcut %v, want the missing state of %s", sc, r.h.Layout.Shortcut())
 	}
-	if boot := field("start_at_boot"); boot["state"] != "not_checked" {
+	if boot := field("install.start_at_boot"); boot["state"] != "not_checked" {
 		t.Fatalf("start_at_boot %v, want not_checked before any check", boot)
 	}
 	r.checkNow()
-	if boot := field("start_at_boot"); boot["state"] != "ok" {
+	if boot := field("install.start_at_boot"); boot["state"] != "ok" {
 		t.Fatalf("start_at_boot %v, want ok after a check that found a match", boot)
 	}
 	if err := os.MkdirAll(filepath.Dir(r.h.Layout.Shortcut()), 0o755); err != nil {
@@ -358,7 +358,7 @@ func TestTheStatusHasTheLinkAndTheBootFileState(t *testing.T) {
 	}
 	r.chk.states[unit] = sysservice.Missing
 	r.checkNow()
-	if sc, boot := field("link"), field("start_at_boot"); sc["state"] != "ours" || boot["state"] != "put_back" {
+	if sc, boot := field("install.link"), field("install.start_at_boot"); sc["state"] != "ours" || boot["state"] != "put_back" {
 		t.Fatalf("shortcut %v boot %v, want ours and put_back", sc, boot)
 	}
 }
@@ -377,7 +377,7 @@ func TestASystemServiceOfAnotherInstallIsReportedAndNothingIsPutBack(t *testing.
 		e.Text() != "nestbox.service belongs to another nestbox install (/o/nestbox.service); nothing was put back." {
 		t.Fatalf("event %+v: %s", e.Fields, e.Text())
 	}
-	boot, _ := r.in.c.Status().Host["start_at_boot"].Value.(map[string]any)
+	boot, _ := r.in.c.Status().Host["install.start_at_boot"].Value.(map[string]any)
 	if boot["state"] != "other_install" {
 		t.Fatalf("start_at_boot %v, want other_install", boot)
 	}
@@ -391,7 +391,7 @@ func TestASystemServiceOfAnotherInstallIsReportedAndNothingIsPutBack(t *testing.
 
 func TestTheStatusSaysWhetherTheSystemServiceStartsAtBoot(t *testing.T) {
 	when := func(r *rig) any {
-		v, _ := r.in.c.Status().Host["start_at_boot"].Value.(map[string]any)
+		v, _ := r.in.c.Status().Host["install.start_at_boot"].Value.(map[string]any)
 		return v["when"]
 	}
 	// Where start at boot comes with the system service.
@@ -424,7 +424,7 @@ func TestTheStatusSaysWhetherTheSystemServiceStartsAtBoot(t *testing.T) {
 
 func TestTheStatusNamesTheSystemServiceAndItsDefinition(t *testing.T) {
 	r := newRig(t, true, unitFile)
-	v, _ := r.in.c.Status().Host["system_service"].Value.(map[string]any)
+	v, _ := r.in.c.Status().Host["install.system_service"].Value.(map[string]any)
 	if v["name"] != "nestbox.service" || v["definition"] != unit {
 		t.Fatalf("system_service %v", v)
 	}
@@ -492,7 +492,7 @@ func TestWhereAnotherStartsNestboxWithTheHostItsOwnFileGoesAndIsCheckedNoLonger(
 	in.put(t, sysservice.SpecRow, text)
 	in.put(t, sysservice.BootFileRow(file.Path), sysservice.Hash(file.Content))
 	status := func() map[string]any {
-		v, _ := in.c.Status().Host["start_at_boot"].Value.(map[string]any)
+		v, _ := in.c.Status().Host["install.start_at_boot"].Value.(map[string]any)
 		return v
 	}
 	there := func() bool { _, err := os.Stat(file.Path); return err == nil }
