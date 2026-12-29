@@ -43,17 +43,12 @@ func (b *book) proveAll() {
 		if r.Unread != "" || r.Known(extension.Credential(b.lay, name)) {
 			continue
 		}
-		release, err := extension.TryLockExtension(b.lay, name)
-		if err != nil { // a command that is at work on it may be writing one
-			left = true
-			continue
-		}
-		if err = prove(b.lay, name, &r); err != nil {
+		err := prove(b.lay, name, &r)
+		if err != nil {
 			err = logx.Code(err, "file_write")
 		} else {
 			err = b.keep(name, func(row *extension.Row) { row.Credential, row.Messages = r.Credential, r.Messages })
 		}
-		release()
 		if err != nil {
 			left = true
 			b.c.Log().WarnErr("extensions.credential", err, "an extension could not be given a credential", "extension", name)

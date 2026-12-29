@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
@@ -274,7 +275,7 @@ func (m *Module) list(call *core.Call) {
 		badArgs(call, "%v", err)
 		return
 	}
-	core.WithLogin(m.c, call, func() { m.answerList(call, q) })
+	records.WithLogin(m.c, call, func() { m.answerList(call, q) })
 }
 
 // answerList answers a list or a search by the account in use now.

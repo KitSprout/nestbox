@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/records"
 	"nestbox/internal/download"
 	"nestbox/internal/events"
 	"nestbox/internal/store"
@@ -278,7 +279,7 @@ func (m *Part) lookAgain(name, minimum string) {
 // force, as claudecheck.Lacks does; "" when it lacks nothing.
 func (m *Part) lacks(name string) string {
 	return claudecheck.Lacks(claudecheck.Lacking(m.needs(m.c.Settings()), func(capability string) claudecheck.Finding {
-		f, _ := core.Capability(m.c, name, capability)
+		f, _ := records.Capability(m.c, name, capability)
 		return f
 	}))
 }

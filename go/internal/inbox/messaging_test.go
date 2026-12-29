@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/messaging"
@@ -459,8 +460,8 @@ func TestAMessageOfASessionOpenedByHandComesFromItsFolderAndTheAnswerGoesThere(t
 	if got := hand("pid:778", "inbox_read", inbox.IDArgs{ID: rid}); !strings.Contains(got, "built") {
 		t.Errorf("the answer read:\n%s", got)
 	}
-	if r := w.read(rid); r.Session != "box/notes" || r.State != "read" {
-		t.Errorf("read by %s, %s", r.Session, r.State)
+	if r := w.read(rid); r.State != "unclaimed" || len(r.Looked) != 1 || r.Looked[0].Session != "box/notes" {
+		t.Errorf("after the look: %s, %+v", r.State, r.Looked)
 	}
 	if out := w.h.Call(coretest.Terminal(), false, inbox.OpRead, inbox.IDArgs{ID: rid}); strings.Contains(string(out.Data), "pid:") {
 		t.Errorf("a process id is told: %s", out.Data)
@@ -474,7 +475,7 @@ func TestAMessageToASessionOpenedByHandGoesToItsFolder(t *testing.T) {
 	w := newWorld(t, opt{folders: toFirst})
 	w.open("b", "web", "1")
 	w.open("local-1", "notes", "1")
-	i := slices.IndexFunc(w.sessions, func(s core.SessionRecord) bool { return s.ID == "local-1" })
+	i := slices.IndexFunc(w.sessions, func(s records.SessionRecord) bool { return s.ID == "local-1" })
 	w.sessions[i].Address, w.sessions[i].Kind = "", "by_hand"
 	to := w.mustSend("b", "local-1", "one")
 	if r := w.read(to); r.Target.Type != "folder" || r.Target.Address != "box/notes" {

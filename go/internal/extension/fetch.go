@@ -6,13 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"nestbox/internal/clock"
@@ -21,6 +19,9 @@ import (
 	"nestbox/internal/manifest"
 	"nestbox/internal/proc"
 )
+
+// fetchPrefix begins the name of a folder that holds what was fetched.
+const fetchPrefix = ".fetch-"
 
 // versionTag is the form of a tag that names a version.
 var versionTag = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
@@ -32,6 +33,24 @@ type Fetched struct {
 	Version string // as its tag names it, without the v
 	Dir     string // its code
 	tmp     string
+}
+
+// Copy is the folder that holds all that was fetched; CopyOf is what lies in one.
+func (f Fetched) Copy() string { return f.tmp }
+
+func CopyOf(folder, version string) Fetched {
+	return Fetched{Version: version, Dir: filepath.Join(folder, "code"), tmp: folder}
+}
+
+// KeepAddress keeps beside what was fetched the address that it came from, which can
+// hold what signs in there and so stands in no record; Address reads it.
+func (f Fetched) KeepAddress(address string) error {
+	return fsx.WriteFile(filepath.Join(f.tmp, "address"), []byte(address), layout.FileMode)
+}
+
+func (f Fetched) Address() (string, error) {
+	b, err := os.ReadFile(filepath.Join(f.tmp, "address"))
+	return string(b), err
 }
 
 // Discard removes what was fetched and is not placed.
@@ -47,8 +66,8 @@ type Git struct {
 	Clock clock.Clock
 }
 
-// fetchLimit is how long Get waits for git.
-const fetchLimit = 10 * time.Minute
+// FetchLimit is how long Get waits for git.
+const FetchLimit = 10 * time.Minute
 
 // gitStopWait is how long after git's end its output may stay open; a variable
 // for the tests.
@@ -87,7 +106,7 @@ func (g Git) Fetch(ctx context.Context, lay layout.Layout, address, version stri
 	if err := fsx.EnsureDir(lay.Extensions()); err != nil {
 		return Fetched{}, err
 	}
-	tmp, err := os.MkdirTemp(lay.Extensions(), ".fetch-")
+	tmp, err := os.MkdirTemp(lay.Extensions(), fetchPrefix)
 	if err != nil {
 		return Fetched{}, err
 	}
@@ -122,7 +141,6 @@ func (f Fetched) Place(lay layout.Layout, name string) error {
 	if err := os.Rename(f.Dir, to); err != nil {
 		return errors.Join(err, renameIfThere(before(lay, name, f.Version), to))
 	}
-	f.Discard()
 	return nil
 }
 
@@ -150,7 +168,7 @@ func (g Git) run(ctx context.Context, args ...string) (string, error) {
 	}
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return "", fmt.Errorf("git did not finish within %d minutes", int(fetchLimit.Minutes()))
+			return "", fmt.Errorf("git did not finish within %d minutes", int(FetchLimit.Minutes()))
 		} else if ctx.Err() != nil {
 			return "", errors.New("the fetch was stopped")
 		}
@@ -232,12 +250,8 @@ func (f Fetched) Check(h manifest.Host) manifest.Report {
 // Get fetches a version of the extension at address, the highest when
 // version is "", and checks it; nil, with the reason in the report, when it
 // cannot be fetched.
-func (g Git) Get(lay layout.Layout, address, version string, h manifest.Host) (*Fetched, manifest.Report) {
-	// Ctrl+C or a stalled remote ends git and what it fetched, not nestbox
-	// alone, which would leave them behind.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer stop()
-	ctx, cancel := clock.WithTimeout(ctx, g.clock(), fetchLimit)
+func (g Git) Get(ctx context.Context, lay layout.Layout, address, version string, h manifest.Host) (*Fetched, manifest.Report) {
+	ctx, cancel := clock.WithTimeout(ctx, g.clock(), FetchLimit)
 	defer cancel()
 	var err error
 	if version == "" {

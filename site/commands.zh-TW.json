@@ -180,8 +180,8 @@
     "to": "還原一筆已記錄的變更，恢復成變更前的內容。"
   },
   "changes revert/details/1": {
-    "en": "Settings, Claude Code settings, what was chosen for an extension, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or removing a folder, removing an extension, a restore and a deletion cannot: add or remove it again instead.",
-    "to": "設定、Claude Code 設定、替擴充功能選的內容、到期時間、資料夾的啟用與停用，以及先前的還原，都可以還原。加入或移除資料夾、移除擴充功能、從備份還原與刪除則不行；資料夾或擴充功能請重新加入或移除。"
+    "en": "Settings, Claude Code settings, what was chosen for an extension, an extension's update while the version before is kept, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or removing a folder or an extension, a restore and a deletion cannot: add or remove it again instead.",
+    "to": "設定、Claude Code 設定、替擴充功能選的內容、擴充功能的更新（前一版還保留時）、到期時間、資料夾的啟用與停用，以及先前的還原，都可以還原。加入或移除資料夾或擴充功能、從備份還原與刪除則不行；請重新加入或移除。"
   },
   "changes revert/details/2": {
     "en": "Undoing is a change of its own: it asks first where the original did, and is recorded with the id of the change it undoes. In an entry session Claude can propose it too, and it always asks you.",
@@ -564,12 +564,12 @@
     "to": "列出收件夾裡未讀與失敗的訊息；加上 --all 也列出已結束的訊息，最新的在前。"
   },
   "inbox/details/1": {
-    "en": "A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no session is certain for it, its session is archived, you put it off at the question, its turn ended early, or its session did not say that it got it; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.",
-    "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話收下它，或由你標記。STATE 是 `unread`（未讀）；有對話收下後是 `read`（已讀），有人回覆後是 `answered`（已回覆）；`unclaimed` 是不會自行送進任何對話的未讀訊息，原因有幾種：沒有確定的對話、它的對話已封存、你在詢問時選擇延後、收下它的那一回合提早結束，或對話沒有回報已收到；等待超過 `inbox.unread_warn_after` 的訊息也是。SESSION 是收下它的對話，或它要送去的對話。TEXT 是訊息的開頭；`nestbox inbox read` 顯示全文。"
+    "en": "A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.",
+    "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話收下它，或由你標記。STATE 是 `unread`（未讀）；有對話收下後是 `read`（已讀），有人回覆後是 `answered`（已回覆）；`unclaimed` 是不會自行送進任何對話的未讀訊息，原因有幾種：沒有確定的對話、它的對話已封存、你在詢問時選擇延後、收下它的那一回合提早結束，對話沒有回報已收到，或無法開啟新的對話；等待超過 `inbox.unread_warn_after` 的訊息也是。SESSION 是收下它的對話，或它要送去的對話。TEXT 是訊息的開頭；`nestbox inbox read` 顯示全文。"
   },
   "inbox/details/2": {
-    "en": "NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `your answer`, it waits for your answer there; `when open`, its session is not open; `other account` and `needs restart`, its session or its folder runs under another account; `manual`, it comes in only when you ask for it; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. It is empty for a message that nobody gets by itself. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.",
-    "to": "NEXT 說明 Nestbox 接下來怎麼處理等待中的訊息，依資料夾的送達清單（`folder.deliver`）決定：`next turn` 是你下次在它的對話裡說話時送進去；`now` 是對話能接收時就送；`at` 加上時間，是到那個時間送；`ask` 是對話閒置後詢問你；`your answer` 是在對話裡等你回答；`when open` 是它的對話沒有開著；`other account` 與 `needs restart` 是它的對話或資料夾在另一個帳號下執行；`manual` 是只在你要求時才送；`expires` 是在那之前就會過期；`queued` 與 `retry` 加上時間，是交給擴充功能的程式處理。空白表示不會自行送進任何對話。擴充功能沒能接收的訊息是 `failed`，會留在清單上，直到你標記它；標記成 `unread` 會再試一次。"
+    "en": "NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, `put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for `your answer`, `when open`, `other account`, `needs restart` and `manual`. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.",
+    "to": "NEXT 說明 Nestbox 接下來怎麼處理等待中的訊息，依資料夾的送達清單（`folder.deliver`）決定：`next turn` 是你下次在它的對話裡說話時送進去；`now` 是對話能接收時就送；`at` 加上時間，是到那個時間送；`ask` 是對話閒置後詢問你；`expires` 是在那之前就會過期；`queued` 與 `retry` 加上時間，是交給擴充功能的程式處理。沒有對話收下的訊息，這一欄改為說明原因：`needs session`、`session gone`、`put off`、`broken off`、`maybe received` 或 `open failed`。清單下方對每個這樣的詞各有一行，說明該怎麼做；`your answer`、`when open`、`other account`、`needs restart` 與 `manual` 也一樣。擴充功能沒能接收的訊息是 `failed`，會留在清單上，直到你標記它；標記成 `unread` 會再試一次。"
   },
   "inbox/details/3": {
     "en": "Read, expired and failed messages are deleted after `inbox.finished_retention`.",
@@ -584,8 +584,8 @@
     "to": "只列出給這個資料夾與其中對話的訊息"
   },
   "inbox/options/--state <state>": {
-    "en": "only messages in this state: unread, read, expired or failed",
-    "to": "只列出這個狀態的訊息：unread（未讀）、read（已讀）、expired（過期）或 failed（失敗）"
+    "en": "only messages in this state, as the list shows it: unread, unclaimed, read, answered, expired or failed",
+    "to": "只列出這個狀態的訊息，寫法與清單相同：unread（未讀）、unclaimed（沒有對話收下）、read（已讀）、answered（已回覆）、expired（過期）或 failed（失敗）"
   },
   "inbox/options/--all": {
     "en": "include read and expired messages",
@@ -604,8 +604,8 @@
     "to": "列出等待中或失敗的訊息。"
   },
   "inbox/examples/2": {
-    "en": "List what a folder has not read yet.",
-    "to": "列出某個資料夾還沒讀的訊息。"
+    "en": "List a folder's messages that nobody has.",
+    "to": "列出某個資料夾裡沒有對話收下的訊息。"
   },
   "inbox/examples/3": {
     "en": "List at most 100 messages, ended ones included.",
@@ -1279,6 +1279,10 @@
     "en": "An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. Claude can always run its queries, and its actions in every conversation unless you choose no, or only some folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with the defaults.",
     "to": "擴充功能以你的使用者身分執行，Nestbox 只檢查它的說明檔，不檢查其他內容：只加入你信任的。Claude 隨時可以執行它的查詢；它的動作則在每個對話都能執行，除非你在選單裡選「否」或「只在某些資料夾」。這個指令要在你自己的終端機執行；無法顯示選單的終端機，會帶著預設值問一次 yes 或 no。"
   },
+  "extensions add/details/2": {
+    "en": "An extension that prepares an environment does so after your yes, and what that prints is shown as it comes; it is also in the file that `nestbox changes show` names. Ctrl+C ends the preparation and adds nothing; a terminal that is closed leaves it to nestbox. In an entry session Claude can propose an extension too, and asks you before anything of it is run.",
+    "to": "需要準備環境的擴充功能，在你同意後才準備，準備時印出的內容會即時顯示，也會寫進 `nestbox changes show` 列出的檔案。按 Ctrl+C 會結束準備，什麼都不加入；關掉終端機則由 Nestbox 繼續完成。在入口的對話裡，Claude 也可以提出加入擴充功能，並且在執行它的任何程式之前先問你。"
+  },
   "extensions add/options/--as <name>": {
     "en": "the name its commands start with, instead of its own",
     "to": "指令開頭用的名稱，取代它自己的名稱"
@@ -1308,12 +1312,16 @@
     "to": "列出 nestbox extensions add 可以依名稱加入的擴充功能。"
   },
   "extensions update/help": {
-    "en": "Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. The data is copied first, so --back returns the previous version with its data as it was; the newer version's data is then the copy, which the next update replaces. One added from a folder runs in place and is not updated. It needs a terminal of your own.",
-    "to": "抓取從網址加入的擴充功能的最高版本標籤，通過檢查後就切換過去；設定和 Claude 可以執行的動作都會沿用，選單只問新版本新增的部分。資料會先複製一份，所以 --back 可以回到上一版，資料也回到當時的樣子；新版本的資料則成為那份副本，下次更新時會被取代。從資料夾加入的直接在原處執行，不會更新。這個指令要在你自己的終端機執行。"
+    "en": "Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what is new. The data is copied first, so --back returns the previous version with its data as it was; the newer version's data is then the copy, which the next update replaces. One added from a folder runs in place: what is new in its folder is asked about, and its environment is prepared again. It needs a terminal of your own.",
+    "to": "取得從位址加入的擴充功能最高的版本標籤，通過檢查就切換過去；設定和 Claude 可以執行的動作會沿用，選單只問新的部分。資料會先複製，所以 --back 會回到前一版和它當時的資料；較新版本的資料就成為那份副本，下次更新時會被取代。從資料夾加入的在原地執行：會詢問資料夾裡新增的部分，並重新準備它的環境。需要在你自己的終端機執行。"
   },
   "extensions update/details/1": {
-    "en": "An extension's background service is stopped before its data is copied or swapped, and started again after; when it cannot be stopped, the version in use stays.",
-    "to": "複製或交換資料前，會先停止擴充功能的背景服務，完成後再啟動；無法停止時，維持目前使用的版本。"
+    "en": "The background service is stopped before the data is copied or swapped, and started again after. A command of the extension waits for that some seconds at most; when the service, or a command that runs, does not end, the version in use stays.",
+    "to": "複製或交換資料之前會先停止背景服務，之後再啟動。這時執行擴充功能的指令最多會等幾秒；如果服務或正在執行的指令沒有結束，就維持使用中的版本。"
+  },
+  "extensions update/details/2": {
+    "en": "An update is a change, listed by `nestbox changes --all`, and `nestbox changes revert` takes it back while the version before is kept. In an entry session Claude can propose one too, and asks you.",
+    "to": "更新是一筆變更，列在 `nestbox changes --all`；前一版還保留時，`nestbox changes revert` 可以退回。在入口的對話裡，Claude 也可以提出更新，並且會先問你。"
   },
   "extensions update/options/--back": {
     "en": "with an extension's name: go back to the version before the last update, with its data as it was then",
@@ -1542,5 +1550,13 @@
   "inbox targets/examples/1": {
     "en": "List this host's folders and the people each inbox extension reaches.",
     "to": "列出這台主機的資料夾，以及每個收件夾擴充功能能送達的人。"
+  },
+  "extensions/options/-v, --verbose": {
+    "en": "add each background service's last lines, or how it last ended",
+    "to": "加上每個背景服務最後的幾行紀錄，或它上次怎麼結束"
+  },
+  "inbox/options/--unclaimed": {
+    "en": "only messages that nobody has",
+    "to": "只列出沒有對話收下的訊息"
   }
 }

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/store"
 )
 
@@ -235,15 +235,15 @@ func b2i(b bool) int {
 
 // readRecords reads every short name with a path and every name the host
 // has had, oldest first, for the other modules, as the core's folder reader.
-func readRecords(tx *store.Tx) (core.FolderRecords, error) {
-	var out core.FolderRecords
+func readRecords(tx *store.Tx) (records.FolderRecords, error) {
+	var out records.FolderRecords
 	rows, err := tx.Query(`SELECT short, path, state = ? FROM folders_names WHERE path <> '' AND state <> ? ORDER BY short`, nameRetired, nameReserved)
 	if err != nil {
 		return out, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var k core.KnownFolder
+		var k records.KnownFolder
 		if err := rows.Scan(&k.Short, &k.Path, &k.Retired); err != nil {
 			return out, err
 		}

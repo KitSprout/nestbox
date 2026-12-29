@@ -28,6 +28,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/events"
 	"nestbox/internal/layout"
@@ -222,12 +223,12 @@ type runOut struct {
 func (m *Module) gather() (runIn, error) {
 	set := m.c.Settings()
 	var rows []sessionRow
-	var recs core.FolderRecords
+	var recs records.FolderRecords
 	names := []string{}
 	if err := m.c.Tx(func(tx *store.Tx) (err error) { rows, err = m.readSessions(tx); return }); err != nil {
 		return runIn{}, err
 	}
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { recs, err = core.Folders(m.c, tx); return }); err != nil {
+	if err := m.c.Tx(func(tx *store.Tx) (err error) { recs, err = records.Folders(m.c, tx); return }); err != nil {
 		m.c.Log().WarnErr("backup.folders", logx.Code(err, "db_read"), "the folders' paths and the host's earlier names could not be read")
 	}
 	names = append(names, recs.HostNames...)

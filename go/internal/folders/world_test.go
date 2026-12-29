@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -58,8 +59,8 @@ func (s standIn) Start(c core.Core) error {
 			d.Exe = c.Layout().ClaudeExe(s.w.version)
 		}
 	}))
-	c.Contribute(core.DeliveryReader(func(folder string) core.Delivery {
-		return core.Delivery{Items: append([]any{}, s.w.delivery[folder]...)}
+	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
+		return records.Delivery{Items: append([]any{}, s.w.delivery[folder]...)}
 	}))
 	c.Contribute(core.ImpactPart(func(folder string, k core.ImpactKind) []string {
 		switch k {

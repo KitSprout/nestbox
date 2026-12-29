@@ -27,21 +27,6 @@ func (l rowsOf) Row(name string) (Row, error) {
 	return r, nil
 }
 
-func (l rowsOf) Write(name string, from int64, rec *Record) error {
-	kept.Lock()
-	defer kept.Unlock()
-	r := kept.rows[l.Data][name]
-	if r.Revision != from {
-		return ErrChanged
-	}
-	if rec == nil {
-		delete(kept.rows[l.Data], name)
-		return nil
-	}
-	l.put(name, Row{Record: *rec, Revision: from + 1})
-	return nil
-}
-
 func (l rowsOf) put(name string, r Row) {
 	if kept.rows[l.Data] == nil {
 		kept.rows[l.Data] = map[string]Row{}
@@ -62,15 +47,6 @@ func change(lay layout.Layout, name string, fn func(*Row)) {
 func save(lay layout.Layout, name string, rec Record) error {
 	change(lay, name, func(r *Row) { r.Record = rec })
 	return nil
-}
-
-func saves(lay layout.Layout, name string) func(Record) error {
-	return func(r Record) error { return save(lay, name, r) }
-}
-
-func version(lay layout.Layout, name string) string {
-	r, _ := rowsOf(lay).Row(name)
-	return r.Version
 }
 
 func open(lay layout.Layout, h manifest.Host, name string) (*Installed, error) {

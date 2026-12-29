@@ -52,8 +52,8 @@ func (c socketClient) Call(req api.Request) (api.Response, error) {
 		wait = confirmAnswerTimeout
 	case extension.OpReport, extension.OpReportSend, extension.OpReportTried:
 		wait = reportAnswerTimeout
-	case extension.OpServiceStop:
-		wait = extension.ServiceStopWait + api.AnswerWait
+	case extension.OpLook: // a version may be fetched for it
+		wait = extension.FetchLimit + api.AnswerWait
 	}
 	// The wait for the answer is counted from the start of the request; the
 	// connect has its own, shorter bound inside it.

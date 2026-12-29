@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/releases"
@@ -224,7 +225,7 @@ func (rd *Reader) Show(call *core.Call) {
 		return
 	}
 	call.Later()
-	core.WithBoot(rd.c, func(starts string) { reply(rd.overview(starts)) })
+	records.WithBoot(rd.c, func(starts string) { reply(rd.overview(starts)) })
 }
 
 // KeyAutostart is the row of the start at boot, which is no setting: the system service
