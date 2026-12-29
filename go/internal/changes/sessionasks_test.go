@@ -306,3 +306,34 @@ func TestARefusalOfSeveralSettingsSaysWhy(t *testing.T) {
 	w.Decode(w.Call(coretest.Other(), false, coredecl.OpList, nil), &l)
 	refused(change.KindRevert, change.RevertContent{ID: l.Changes[0].ID}, "ends it. That puts the file back as it was confirmed.")
 }
+
+// One setting alone is held against the value that its question named, too.
+func TestASettingOfASessionIsHeldAgainstTheValueItsQuestionNamed(t *testing.T) {
+	t.Parallel()
+	for what, c := range map[string]struct {
+		kind, asked, says string
+		meanwhile         func(w *world)
+	}{
+		"nestbox's own": {changes.KindSetting, `{"key":"usage.interval","value":"20m"}`, "usage.interval was changed meanwhile and is 45m now; nothing was changed.", func(w *world) {
+			w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "usage.interval", Value: "45m"}))
+		}},
+		"Claude Code's": {changes.KindClaudeSetting, `{"folder":"web","key_path":"model","value":"opus"}`, "model of web was changed meanwhile and is haiku now; nothing was changed.",
+			func(w *world) { writeFile(w.T.(*testing.T), localOf(w.web), `{"model":"haiku"}`) }},
+	} {
+		w := newWorld(t, "")
+		same := w.proposed(w.propose(w.entry(), c.kind, raw(c.asked)))
+		c.meanwhile(w)
+		host, local := readFile(t, w.Layout.HostSettings()), readFile(t, localOf(w.web))
+		w.confirmInEntry(same)
+		w.Settle()
+		if st := w.stored(same.ID); st.State != "failed" || st.Reason != c.says || readFile(t, w.Layout.HostSettings()) != host || readFile(t, localOf(w.web)) != local {
+			t.Errorf("%s: %s: %s", what, st.State, st.Reason)
+		}
+		again := w.proposed(w.propose(w.entry(), c.kind, raw(c.asked)))
+		w.confirmInEntry(again)
+		w.Settle()
+		if st := w.stored(again.ID); st.State != "applied" {
+			t.Errorf("%s, asked anew: %s: %s", what, st.State, st.Reason)
+		}
+	}
+}

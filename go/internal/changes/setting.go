@@ -498,6 +498,12 @@ func (m *Module) applySetting(a *change.Applying) {
 			a.Refuse(err)
 			return
 		}
+		// The question named the value there was: another one since is not written over.
+		// One that is the new one already is an earlier try of this change.
+		if now := values.Text(t.key, before, t.folder); now != a.Change.Old && now != a.Change.New {
+			a.Refuse(meanwhile(t.key.Name(), t.folder, values.Listed(now)))
+			return
+		}
 	}
 	m.copies.ChangeID = a.Change.ID
 	write := t.edit(text)
