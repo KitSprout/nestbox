@@ -9,6 +9,7 @@ import (
 	"slices"
 	"syscall"
 
+	"nestbox/internal/fsx"
 	"nestbox/internal/logx"
 	"nestbox/internal/placing"
 	"nestbox/internal/releases"
@@ -18,9 +19,13 @@ import (
 )
 
 // `nestbox install --version` installs a published release and not the program that
-// runs. Where nestbox runs on this host, this process fetches the release, and the
-// switch to it is driven as one to the running program is (switch.go). Where it does not,
-// or where the release is the one in place, that program's own install does the rest.
+// runs. Where a version is in place, this process fetches the release, and the switch to
+// it is driven as one to the running program is (switch.go). What is left is done by that
+// program's own install, which takes the place of this process: all of it where nothing
+// was in place or that very version was, the other steps after a switch.
+
+// errAimed: the version in place is another one than the release was chosen for.
+var errAimed = errors.New("another version of nestbox was put in place meanwhile")
 
 // Codes of a release that cannot be installed, beside those by which a release is refused.
 const (
@@ -33,6 +38,7 @@ type published struct {
 	fetch []releases.Contents // those that convert the data on the way, in order, then the release
 	byWay []string
 	host  placing.Host
+	from  string // the version in place that it was chosen for
 }
 
 // platformUpdates is the stop where the platform brings nestbox's versions.
@@ -48,14 +54,22 @@ func (st *state) platformUpdates() error {
 // *outcome.Own says that the install of another program goes on from here.
 func (st *state) aim(ctx context.Context) error {
 	want := st.cfg.Target
-	if want == "" || want == st.cfg.Version {
+	if want == "" || want == st.program0 {
 		return nil // the running program is that version
 	}
+	st.target = nil
 	at := st.standing()
 	st.report.From, st.report.Version, st.cfg.Version = at.version, want, want
+	if st.cfg.ReadExe == nil {
+		st.cfg.ReadExe = placing.ReadExe
+	}
+	inPlace := at.version
 	switch {
 	case at.version == want:
-		return &outcome.Own{Exe: at.link}
+		if says, err := st.cfg.ReadExe(ctx, st.cfg.Clock, at.link); err == nil && says.Version == want {
+			return &outcome.Own{Exe: at.link}
+		}
+		inPlace = "" // its program is damaged or gone: it is fetched, whatever is in place
 	case otherVersion(want, at.version) && releases.Compare(want, at.version) < 0:
 		return st.refusal(switchlog.StageCheck, "", fmt.Errorf("it is older than the version in place, %s", at.version))
 	}
@@ -63,29 +77,67 @@ func (st *state) aim(ctx context.Context) error {
 	if err != nil {
 		return st.refusal(switchlog.StageFetch, logx.CodeOf(err), err)
 	}
-	set := &published{host: placing.Host{Src: src, Layout: st.cfg.Layout, Clock: st.cfg.Clock, ReadExe: st.cfg.ReadExe}}
-	if set.host.ReadExe == nil {
-		set.host.ReadExe = placing.ReadExe
-	}
-	if err := st.find(ctx, set, at.version); err != nil {
+	set := &published{from: at.version, host: placing.Host{Src: src, Layout: st.cfg.Layout, Clock: st.cfg.Clock, ReadExe: st.cfg.ReadExe}}
+	if err := st.find(ctx, set, inPlace); err != nil {
 		return st.orCancelled(ctx, err)
 	}
 	to := set.fetch[len(set.fetch)-1].Info
 	st.cfg.Forms = func(ctx context.Context) (DataForms, error) { return st.cfg.FormsFor(ctx, to.Reads) }
 	if err := st.room(ctx, set); err != nil {
-		return err
+		return st.orCancelled(ctx, err)
 	}
-	if err := st.fetchAll(ctx, set); err != nil {
+	if at.version == want {
+		if err := st.mend(ctx, set); err != nil {
+			return st.orCancelled(ctx, err)
+		}
+		return &outcome.Own{Exe: at.link}
+	}
+	if err := st.fetchAll(ctx, set); err != nil || st.all.Pressed() {
 		return st.orCancelled(ctx, err)
 	}
 	exe := st.cfg.Layout.NestboxExe(want)
-	if at.link == "" || !st.registered() {
+	// Without a system service that program switches the host itself, but it does not know
+	// by way of which releases.
+	if at.link == "" || !st.registered() && len(set.byWay) == 0 {
 		return &outcome.Own{Exe: exe}
 	}
 	st.target = set
 	// Its own start writes its plugins.
 	st.cfg.Self, st.cfg.WritePlugin, st.cfg.WriteMarket = exe, nil, nil
 	return nil
+}
+
+// aimed says whether the version in place is still the one that the release was chosen
+// for; errAimed where it is not.
+func (st *state) aimed() error {
+	if st.target != nil && st.standing().version != st.target.from {
+		return errAimed
+	}
+	return nil
+}
+
+// goesOver is the end of this process after its switch: the program that is in place now
+// does the other steps of an install.
+func (st *state) goesOver() error {
+	own := &outcome.Own{Exe: st.cfg.Self}
+	if j, err := switchlog.Read(st.cfg.Layout.SwitchJournal()); err == nil && j != nil {
+		own.After = &outcome.After{Switch: j.ID, Online: st.wereOnline}
+	}
+	return own
+}
+
+// after takes up what the install before this one, of another program, did: the switch
+// to this version.
+func (st *state) after() {
+	if st.cfg.After == nil {
+		return
+	}
+	j, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
+	if err != nil || j == nil || j.ID != st.cfg.After.Switch || j.To != st.cfg.Version {
+		return
+	}
+	st.report.From, st.report.Extensions = j.From, j.Extensions
+	st.ran, st.switched, st.wereOnline = true, true, st.cfg.After.Online
 }
 
 // orCancelled is err, or that the user ended the install before anything had changed.
@@ -109,9 +161,11 @@ func (st *state) find(ctx context.Context, t *published, inPlace string) error {
 	case out.Refused != nil:
 		return st.refusal(switchlog.StageFetch, out.Refused.Reason, out.Refused)
 	case w.Code == choice.DataTooOld:
-		return st.refusal(switchlog.StageCheck, codeDataTooOld, fmt.Errorf("it does not convert the data of nestbox %s; install nestbox %s first", inPlace, w.First))
+		return st.refusal(switchlog.StageCheck, codeDataTooOld, fmt.Errorf("it does not convert the data of nestbox %s; install nestbox %s first: %s",
+			inPlace, w.First, t.host.Src.Page(w.First)))
 	case w.Code != "":
-		return st.refusal(switchlog.StageCheck, w.Code, fmt.Errorf("the data goes to it by a release that was refused (%s)", w.Code))
+		return st.refusal(switchlog.StageCheck, w.Code, fmt.Errorf("the data goes to it by way of a release that was refused (%s); "+
+			"install nestbox %s first: %s", w.Code, w.First, t.host.Src.Page(w.First)))
 	}
 	for _, c := range w.ByWay {
 		t.byWay = append(t.byWay, c.Version)
@@ -159,24 +213,69 @@ func (st *state) fetchAll(ctx context.Context, t *published) error {
 		if sum, err := placing.FileSHA(st.cfg.Layout.NestboxExe(c.Version)); err != nil || sum != c.SHA {
 			fmt.Fprintf(st.warn, "Downloading nestbox %s...\n", c.Version)
 		}
-		_, _, err := t.host.Place(ctx, c)
-		var ref *releases.RefusedError
-		switch {
-		case err == nil:
-		case errors.As(err, &ref):
-			return st.refusal(switchlog.StageFetch, ref.Reason, ref)
-		case errors.Is(err, syscall.ENOSPC):
-			return st.refusal(switchlog.StageFetch, switchlog.CodeNoSpace, err)
-		default:
-			return st.refusal(switchlog.StageFetch, codeFetchFailed, fmt.Errorf("nestbox %s could not be fetched: %w", c.Version, err))
+		sum, _, err := t.host.Place(ctx, c)
+		if err == nil {
+			err = st.noteSum(c.Version, sum)
+		}
+		if err != nil {
+			return st.notFetched(c, err)
 		}
 	}
 	return nil
 }
 
+// noteSum keeps the SHA-256 of a program that this install brought, by which the
+// warden's check knows it from a damaged one of that number. A sweep can have taken it.
+func (st *state) noteSum(version, sum string) error {
+	err := os.WriteFile(st.cfg.Layout.NestboxInstalledSum(version), []byte(sum), 0o644)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// notFetched is the refusal of an install whose release c did not come.
+func (st *state) notFetched(c releases.Contents, err error) error {
+	var ref *releases.RefusedError
+	switch {
+	case errors.As(err, &ref):
+		return st.refusal(switchlog.StageFetch, ref.Reason, ref)
+	case errors.Is(err, syscall.ENOSPC):
+		return st.refusal(switchlog.StageFetch, switchlog.CodeNoSpace, err)
+	}
+	return st.refusal(switchlog.StageFetch, codeFetchFailed, fmt.Errorf("nestbox %s could not be fetched: %w", c.Version, err))
+}
+
+// mend fetches the program of the version in place anew, whose file is damaged or gone.
+// The rest of its folder stays: services run with it.
+func (st *state) mend(ctx context.Context, t *published) error {
+	c := t.fetch[len(t.fetch)-1]
+	release, err := st.program().LockVersions(ctx)
+	if err != nil {
+		return st.refusal(switchlog.StageFetch, "", err)
+	}
+	defer release()
+	fmt.Fprintf(st.warn, "Downloading nestbox %s...\n", c.Version)
+	exe := st.cfg.Layout.NestboxExe(c.Version)
+	tmp := exe + ".mending"
+	defer os.Remove(tmp)
+	err = fsx.EnsureDir(st.cfg.Layout.NestboxDir(c.Version))
+	sum := ""
+	if err == nil {
+		sum, err = t.host.Src.Fetch(ctx, c, tmp)
+	}
+	if err == nil {
+		err = errors.Join(st.noteSum(c.Version, sum), os.Rename(tmp, exe))
+	}
+	if err != nil {
+		return st.notFetched(c, err)
+	}
+	return nil
+}
+
 // lockTarget takes the lock of the versions folder, as LockVersions does, with every
-// fetched release there: nothing names one before the journal does, so a sweep of the
-// running warden may have taken it, and it is fetched once more.
+// fetched release there: nothing names one before the journal of its switch does, so a
+// sweep of the running warden may have taken it, and it is fetched once more.
 func (st *state) lockTarget(ctx context.Context) (release func(), err error) {
 	for range 2 {
 		if release, err = st.program().LockVersions(ctx); err != nil || st.target == nil {

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -122,7 +123,7 @@ func window(stdout io.Writer) func() (columns, rows int) {
 
 // installedExtensions are the installed extensions by their names, by the database, and
 // those whose records an earlier version keeps as files.
-func installedExtensions(lay layout.Layout) map[string]extension.Row {
+func installedExtensions(lay layout.Layout) (map[string]extension.Row, error) {
 	out := map[string]extension.Row{}
 	for _, name := range extension.FormerNames(lay) {
 		var r extension.Row
@@ -136,22 +137,29 @@ func installedExtensions(lay layout.Layout) map[string]extension.Row {
 		out[name] = r
 	}
 	db, err := store.OpenReadOnly(lay.DB(), readerVersion)
+	if older := (*store.OlderError)(nil); errors.Is(err, store.ErrMissing) || errors.As(err, &older) {
+		return out, nil // none before they were kept there
+	}
 	if err != nil {
-		return out
+		return out, err
 	}
 	defer db.Close()
-	_ = db.Tx(context.Background(), func(tx *store.Tx) error { // none before they were kept there
+	err = db.Tx(context.Background(), func(tx *store.Tx) error {
+		if there, err := tables.There(tx.Tx); err != nil || !there {
+			return err
+		}
 		rows, err := tables.Load(tx)
 		maps.Copy(out, rows)
 		return err
 	})
-	return out
+	return out, err
 }
 
 // extensionNames are their names with where each is from.
 func extensionNames(lay layout.Layout) map[string]string {
 	out := map[string]string{}
-	for name, r := range installedExtensions(lay) {
+	rows, _ := installedExtensions(lay) // without the database, those that are known
+	for name, r := range rows {
 		out[name] = r.Source.Address
 	}
 	return out
@@ -240,7 +248,7 @@ func realTerminal(in io.Reader, out io.Writer) bool {
 }
 
 // becomes replaces this process by the program exe, run with args: nothing of this one
-// is left to wait for it.
-func becomes(exe string, args ...string) error {
-	return fmt.Errorf("%s could not be started: %w", exe, syscall.Exec(exe, append([]string{exe}, args...), os.Environ()))
+// is left to wait for it. env is added to its environment.
+func becomes(exe string, args []string, env ...string) error {
+	return fmt.Errorf("%s could not be started: %w", exe, syscall.Exec(exe, append([]string{exe}, args...), append(os.Environ(), env...)))
 }

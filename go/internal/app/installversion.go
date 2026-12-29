@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
+	"os"
 	"slices"
 
 	"nestbox/internal/api"
@@ -17,6 +19,7 @@ import (
 	"nestbox/internal/placing"
 	"nestbox/internal/releases"
 	"nestbox/internal/setup"
+	"nestbox/internal/setup/outcome"
 )
 
 // installSite is the site from which `nestbox install --version` fetches: the official
@@ -77,7 +80,10 @@ func installFormsFor(lay layout.Layout) func(context.Context, map[string]int) (s
 // checkExtensions has the program exe check each installed extension.
 func checkExtensions(lay layout.Layout, clk clock.Clock) func(context.Context, string) ([]placing.Resting, error) {
 	return func(ctx context.Context, exe string) ([]placing.Resting, error) {
-		rows := installedExtensions(lay)
+		rows, err := installedExtensions(lay)
+		if err != nil {
+			return nil, &setup.ExtensionsUnread{Err: err}
+		}
 		if len(rows) == 0 {
 			return nil, nil
 		}
@@ -94,6 +100,34 @@ func checkExtensions(lay layout.Layout, clk clock.Clock) func(context.Context, s
 		host := placing.Host{Layout: lay, Clock: clk, Check: placing.CheckedBy, NameTaken: manifest.NameTaken}
 		return host.Resting(ctx, exe, installed, says.Words), nil
 	}
+}
+
+// installAfterEnv tells an install what the install of another program did before it went
+// on with this one (outcome.After, as JSON).
+const installAfterEnv = "NESTBOX_INSTALL_AFTER"
+
+// takeAfter is what the variable says, which no process that this one starts is to see.
+func takeAfter() *outcome.After {
+	text := os.Getenv(installAfterEnv)
+	_ = os.Unsetenv(installAfterEnv)
+	var a outcome.After
+	if json.Unmarshal([]byte(text), &a) != nil || a.Switch == "" {
+		return nil
+	}
+	return &a
+}
+
+// goOnWith goes on with the install of another program in the place of this process.
+func goOnWith(own *outcome.Own, opts cli.SetupOptions) error {
+	var env []string
+	if own.After != nil {
+		b, err := json.Marshal(own.After)
+		if err != nil {
+			return err
+		}
+		env = append(env, installAfterEnv+"="+string(b))
+	}
+	return becomes(own.Exe, installArgs(opts), env...)
 }
 
 // installArgs is the command line of an install that goes on by another program.

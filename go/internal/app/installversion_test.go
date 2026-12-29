@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/setup"
+	"nestbox/internal/setup/outcome"
 )
 
 // Without a stand-in the tests' own build has no key, so that it can install nothing
@@ -123,8 +125,13 @@ esac
 	if !strings.Contains(got["mail"], "it needs nestbox 9") || !strings.Contains(got["relay"], "--as") || !strings.Contains(string(b), lay.Extension("mail")) {
 		t.Errorf("rests: %q; asked was\n%s", got, b)
 	}
-	if installed := installedExtensions(lay); len(installed) < 3 || installed["torn"].Unread == "" || installed["mail"].Source.Address == "" {
-		t.Errorf("installed: %+v", installed)
+	if installed, err := installedExtensions(lay); err != nil || len(installed) < 3 || installed["torn"].Unread == "" || installed["mail"].Source.Address == "" {
+		t.Errorf("installed: %+v, %v", installed, err)
+	}
+	putFile(t, lay.DB(), "no database")
+	var unread *setup.ExtensionsUnread
+	if _, err := checkExtensions(lay, clock.Real())(ctx, exe); !errors.As(err, &unread) {
+		t.Errorf("with a database that cannot be read: %v", err)
 	}
 	none := layout.Layout{Home: t.TempDir(), Data: filepath.Join(t.TempDir(), "nestbox")}
 	if rest, err := checkExtensions(none, clock.Real())(ctx, "/no/such/program"); err != nil || len(rest) != 0 {
@@ -141,7 +148,30 @@ func TestAnotherProgramsInstallIsGivenTheSameOptions(t *testing.T) {
 	if got := installArgs(cli.SetupOptions{Version: "1.1.0"}); !slices.Equal(got, []string{"install"}) {
 		t.Errorf("%q", got)
 	}
-	if err := becomes(filepath.Join(t.TempDir(), "gone"), "install"); err == nil || !strings.Contains(err.Error(), "could not be started") {
+	if err := becomes(filepath.Join(t.TempDir(), "gone"), []string{"install"}); err == nil || !strings.Contains(err.Error(), "could not be started") {
 		t.Errorf("a program that is not there: %v", err)
+	}
+}
+
+// What a switch leaves for the program that goes on is told to it alone, and to no process
+// that it starts.
+func TestAnInstallIsToldOfTheSwitchBeforeIt(t *testing.T) {
+	t.Setenv(installAfterEnv, `{"switch": "sw-1", "online": ["entry", "web"]}`)
+	if a := takeAfter(); a == nil || a.Switch != "sw-1" || !slices.Equal(a.Online, []string{"entry", "web"}) {
+		t.Errorf("%+v", a)
+	}
+	if _, set := os.LookupEnv(installAfterEnv); set {
+		t.Error("the variable stays")
+	}
+	for _, text := range []string{"", "nonsense", "{}"} {
+		t.Setenv(installAfterEnv, text)
+		if a := takeAfter(); a != nil {
+			t.Errorf("%q: %+v", text, a)
+		}
+	}
+	exe := filepath.Join(t.TempDir(), "nestbox")
+	putFile(t, exe, "#!/bin/sh\n")
+	if err := goOnWith(&outcome.Own{Exe: exe, After: &outcome.After{Switch: "sw-1"}}, cli.SetupOptions{}); err == nil {
+		t.Error("a file that may not be run is run")
 	}
 }

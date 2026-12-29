@@ -312,12 +312,19 @@ func Targets(tx *store.Tx) (map[string][]extension.Target, error) {
 	return out, q.Err()
 }
 
+// There says whether the database keeps the installed extensions; one of an earlier form
+// does not.
+func There(tx *sql.Tx) (bool, error) {
+	var n int
+	err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'extensions_installed'`).Scan(&n)
+	return n > 0, err
+}
+
 // InUse are the versions of the installed extensions by their names, read from the
 // database as it stands, for a program that works on it without a warden; none where it
 // is of a form without these rows, and none for one that runs in a folder of the user's.
 func InUse(tx *sql.Tx) (map[string]string, error) {
-	var n int
-	if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'extensions_installed'`).Scan(&n); err != nil || n == 0 {
+	if there, err := There(tx); err != nil || !there {
 		return nil, err
 	}
 	rows, err := tx.Query(`SELECT name, version FROM extensions_installed WHERE version != ''`)

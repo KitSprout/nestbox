@@ -123,7 +123,7 @@ func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.S
 	case "install":
 		report, err := setup.Run(ctx, cfg)
 		if own := (*outcome.Own)(nil); errors.As(err, &own) {
-			return api.ExitError, becomes(own.Exe, installArgs(opts)...)
+			return api.ExitError, goOnWith(own, opts)
 		}
 		if opts.Install != nil {
 			*opts.Install = installForm(report)
@@ -250,6 +250,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 	if u, err := user.Current(); err == nil {
 		name = u.Username
 	}
+	after := takeAfter()
 	set := installSettings(lay)
 	addWait := folders.AddWait(set)
 	hostname, _ := os.Hostname()
@@ -261,7 +262,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 		Needs:  launch.Needs(set),
 		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(), OwnText: folders.IsEntryText,
 		TerminalLookPath: proc.TerminalLookPath, Forms: installForms(lay), SetSize: installSetSize(lay),
-		Target: opts.Version, Releases: func() (*releases.Source, error) { return installSite(os.Getenv, isTestBuild(), clk) },
+		After: after, Target: opts.Version, Releases: func() (*releases.Source, error) { return installSite(os.Getenv, isTestBuild(), clk) },
 		FormsFor: installFormsFor(lay), CheckExtensions: checkExtensions(lay, clk),
 		KeeperProcs:  func() stopping.KeeperProcs { return keeperProcs(lay) },
 		StopSessions: stopSessions(lay, clk),

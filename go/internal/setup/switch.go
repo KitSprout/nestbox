@@ -119,7 +119,14 @@ func (st *state) changeVersion(ctx context.Context) (ended bool, err error) {
 	for range movedTries {
 		st.over, st.byItself = nil, false
 		st.goingOn.Store(false)
-		if ended, err = st.toThisVersion(ctx); !errors.Is(err, errMoved) {
+		ended, err = st.toThisVersion(ctx)
+		if errors.Is(err, errAimed) {
+			if err := st.aim(ctx); err != nil {
+				return st.startedAgain(ctx, false, err)
+			}
+			continue
+		}
+		if !errors.Is(err, errMoved) {
 			break
 		}
 		if st.handOver.Pressed() {
@@ -128,9 +135,15 @@ func (st *state) changeVersion(ctx context.Context) (ended bool, err error) {
 		}
 		st.handOver.End()
 	}
-	if errors.Is(err, errMoved) {
+	if errors.Is(err, errMoved) || errors.Is(err, errAimed) {
 		err = st.refusal(switchlog.StageCheck, switchlog.CodeRunning, err)
 	}
+	return st.startedAgain(ctx, ended, err)
+}
+
+// startedAgain is the end of changeVersion: where err leaves nestbox stopped that an
+// install before this one had stopped, the version in place is started again.
+func (st *state) startedAgain(ctx context.Context, ended bool, err error) (bool, error) {
 	if err == nil || !st.leftDown || !st.registered() || st.runs() {
 		return ended, err
 	}
@@ -178,6 +191,9 @@ func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 		return false, err
 	}
 	st.wasUp = loaded || st.leftDown && st.registered()
+	if err := st.aimed(); err != nil && cutOff == nil {
+		return false, err
+	}
 	if cutOff != nil {
 		return true, st.goOn(ctx, cutOff, loaded)
 	}
@@ -419,6 +435,9 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 		return nil, st.refusal(switchlog.StageFetch, "", err)
 	}
 	defer release()
+	if err := st.aimed(); err != nil {
+		return nil, err
+	}
 	// Another install may have begun one meanwhile: of two the lock lets the
 	// first write its journal, and the second finds it here.
 	switch now, err := switchlog.Read(st.cfg.Layout.SwitchJournal()); {
@@ -524,6 +543,13 @@ func (st *state) whoami(ctx context.Context, a *switchlog.Asker) error {
 	return nil
 }
 
+// ExtensionsUnread: the records of the extensions cannot be read, so that none can be
+// checked, which stops no install.
+type ExtensionsUnread struct{ Err error }
+
+func (e *ExtensionsUnread) Error() string { return e.Err.Error() }
+func (e *ExtensionsUnread) Unwrap() error { return e.Err }
+
 // checkHost finds which kind of switch this version needs on this host, and
 // refuses one that cannot be made.
 func (st *state) checkHost(ctx context.Context) (kind string, err error) {
@@ -560,7 +586,9 @@ func (st *state) checkHost(ctx context.Context) (kind string, err error) {
 	}
 	if st.cfg.CheckExtensions != nil {
 		rests, err := st.cfg.CheckExtensions(ctx, st.cfg.Self)
-		if err != nil {
+		if unread := (*ExtensionsUnread)(nil); errors.As(err, &unread) {
+			fmt.Fprintf(st.warn, "Which installed extensions will rest on nestbox %s is not known: %v.\n", st.cfg.Version, unread.Err)
+		} else if err != nil {
 			return "", st.refusal(switchlog.StageCheck, "", fmt.Errorf("the installed extensions cannot be checked: %w", err))
 		}
 		st.report.Extensions = nil
@@ -863,9 +891,17 @@ func (st *state) drive(ctx context.Context, j *switchlog.Journal) error {
 			return st.goBack(ctx, j, switchlog.CodeNotRecorded, err)
 		}
 	}
-	release, err := st.program().LockVersions(ctx)
+	lock := st.lockTarget
+	if j.To != st.cfg.Version {
+		lock = st.program().LockVersions
+	}
+	release, err := lock(ctx)
 	if err != nil {
-		return st.stays(ctx, j, "", err, func() error { return st.goBack(ctx, j, "", err) })
+		code := ""
+		if sw := (*outcome.SwitchError)(nil); errors.As(err, &sw) {
+			code, err = sw.Code, errors.New(sw.Reason)
+		}
+		return st.stays(ctx, j, code, err, func() error { return st.goBack(ctx, j, code, err) })
 	}
 	// A warden of a version that does not read the journal may have swept the
 	// program away.
