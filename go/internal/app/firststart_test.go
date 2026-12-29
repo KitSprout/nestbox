@@ -12,7 +12,8 @@ import (
 
 // A first start that ends at any moment while it makes the tables, by a kill or
 // with the power, is made up for by the next one. The write-ahead log up to each
-// of its transactions is what such an end leaves.
+// of its transactions is what such an end leaves, so the migrations have to run here
+// (store.Options.OwnTables).
 func TestAFirstStartCutOffAfterAnyTransactionIsMadeUpFor(t *testing.T) {
 	t.Parallel()
 	var mods []store.Module
@@ -29,7 +30,7 @@ func TestAFirstStartCutOffAfterAnyTransactionIsMadeUpFor(t *testing.T) {
 		return lay
 	}
 	start := func(lay layout.Layout) (*store.DB, error) {
-		db, err := store.Open(lay, store.Options{Reader: store.Form, Version: "0.5.0"})
+		db, err := store.Open(lay, store.Options{Reader: store.Form, Version: "0.5.0", OwnTables: true})
 		if err != nil {
 			return nil, err
 		}

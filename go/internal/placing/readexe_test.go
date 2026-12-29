@@ -1,10 +1,12 @@
-package nestbox
+package placing
 
 import (
 	"bufio"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -72,7 +74,7 @@ func TestANewExecutableThatDoesNotAnswerIsEnded(t *testing.T) {
 			defer cancel()
 			exe, started := program(t, `sleep 60 & echo $! >"$said"; wait`)
 			done := make(chan error, 1)
-			go func() { _, err := readExe(ctx, clk, exe); done <- err }()
+			go func() { _, err := ReadExe(ctx, clk, exe); done <- err }()
 			pid := started()
 			clk.BlockUntil(1) // the timer of the limit is made once the program runs
 			clk.Advance(versionRunTimeout - time.Second)
@@ -99,11 +101,42 @@ func TestANewExecutableThatDoesNotAnswerIsEnded(t *testing.T) {
 func TestWhatANewExecutableLeavesRunningDoesNotHoldUpTheCheck(t *testing.T) {
 	t.Parallel()
 	exe, started := program(t, `sleep 60 & echo $! >"$said"; echo '{"version":"1.1.0"}'`)
-	says, err := readExe(t.Context(), clock.Real(), exe)
+	says, err := ReadExe(t.Context(), clock.Real(), exe)
 	if err != nil || says.Version != "1.1.0" {
 		t.Errorf("%+v, %v", says, err)
 	}
 	if !runs(started()) {
 		t.Error("what it left running was ended")
+	}
+}
+
+// What a new executable says of itself is read by one run of version --json.
+//
+//gate:slow the system looks at each new file at its first start
+func TestWhatANewExecutableSaysOfItselfDecides(t *testing.T) {
+	t.Parallel()
+	in := Host{Clock: clock.Real(), ReadExe: ReadExe}
+	for _, c := range []struct {
+		name, body string
+		words      []string
+		other, bad bool // it named another version; another failure
+	}{
+		{"its version and commands", `echo "$*" >>"$0.runs"; echo '{"version":"1.1.0","switching_to":"1.3.0","words":["status","up"]}'`, []string{"status", "up"}, false, false},
+		{"no commands", `echo '{"version":"1.1.0","test":false}'`, nil, false, false},
+		{"another version", `echo '{"version":"1.2.0"}'`, nil, true, false},
+		{"its version for a person", `echo nestbox 1.1.0`, nil, true, false},
+		{"a failed run", `exit 3`, nil, false, true},
+	} {
+		exe := filepath.Join(t.TempDir(), "nestbox")
+		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+c.body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		says, err := in.runsAs(t.Context(), exe, "1.1.0")
+		if errors.Is(err, ErrOtherVersion) != c.other || (err != nil) != (c.other || c.bad) || err == nil && !slices.Equal(says.Words, c.words) {
+			t.Errorf("%s: %+v, %v", c.name, says, err)
+		}
+		if b, err := os.ReadFile(exe + ".runs"); err == nil && string(b) != "version --json\n" {
+			t.Errorf("%s: run as %q", c.name, b)
+		}
 	}
 }
