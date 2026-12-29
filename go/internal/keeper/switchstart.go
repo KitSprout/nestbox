@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -111,8 +112,19 @@ func (k *keeper) settleSwitch() {
 	}
 }
 
+// attemptsUsed says whether the switch is not tried again. Where the only attempt was cut
+// off, by the end of the keeper or of the host, it has a second one, since that says nothing
+// of the version; no third, so that a version that takes the keeper or the host down with it
+// is not tried without end.
 func attemptsUsed(j *switchlog.Journal) bool {
-	return j.Trial != nil && j.Trial.Attempts >= attemptLimit(j)
+	if j.Trial == nil {
+		return false
+	}
+	limit := attemptLimit(j)
+	if slices.ContainsFunc(j.Trial.Failures, func(f switchlog.Failure) bool { return f.Code == switchlog.CodeCutOff }) {
+		limit = max(limit, 2)
+	}
+	return j.Trial.Attempts >= limit
 }
 
 // notStarted says how often the new version was tried, and what is known of why
@@ -417,7 +429,7 @@ func (k *keeper) startAgain(ctx context.Context) error {
 		return k.goBack(ctx, switchlog.CodeNotRecorded, oneLine(err.Error()))
 	}
 	exe := k.ownExe()
-	s.log.Info("keeper.exec", "Starting this keeper again for the next attempt.", "attempts", s.j.Trial.Attempts, "of", trialFailLimit)
+	s.log.Info("keeper.exec", "Starting this keeper again for the next attempt.", "attempts", s.j.Trial.Attempts)
 	err := k.execKeeper(exe)
 	if err == nil {
 		return nil // only a test's Exec returns
