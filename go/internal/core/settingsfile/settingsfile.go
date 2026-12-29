@@ -11,11 +11,13 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strings"
 
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/settings"
+	"nestbox/internal/textfmt"
 )
 
 // Keeper is the module that keeps the last confirmed copy of each of
@@ -141,6 +143,34 @@ func (s *Files) Read() (*settings.Set, error) {
 	}
 	s.Unknown.Note(s.Log, rep)
 	return set, nil
+}
+
+// Unreadable says why the settings file of that name does not read as it stands, with
+// its path and, where it is known, the line; "" when it does, or when no settings file
+// has the name. A file that the system does not give now says nothing of what it holds.
+func (s *Files) Unreadable(name string) string {
+	for _, f := range []settings.File{settings.HostFile, settings.FoldersFile, settings.RulesFile} {
+		if f.Name() != name {
+			continue
+		}
+		var why []string
+		now, ok, err := s.read(f)
+		raw, errConfirmed := s.confirmedRaw()
+		if ok && err == nil && errConfirmed == nil {
+			raw[f] = now
+			_, rep := s.Registry.ParseOver(s.inForce(), raw)
+			for _, p := range rep.Problems {
+				if p.File == f {
+					why = append(why, strings.TrimPrefix(p.String(), name+": "))
+				}
+			}
+		}
+		if len(why) == 0 {
+			return ""
+		}
+		return textfmt.HomePath(Path(s.Layout, f), s.Layout.Home) + " cannot be read (" + strings.Join(why, "; ") + ")"
+	}
+	return ""
 }
 
 // Edit is the one write of nestbox's settings files by a module, for a

@@ -138,7 +138,14 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	}
 	old := values.Text(t.key, cur, t.folder)
 	now := values.Text(t.key, next, t.folder)
-	if old == now && r.RevertOf == "" && !m.leftOut(t) {
+	own := old // what a revert takes out can count for the same as what is there then
+	if placed, ok := t.key.(settings.Placed); ok && r.RevertOf != "" {
+		own = placed.Own(cur, t.folder)
+	}
+	if old == now && (r.RevertOf == "" || own == text) && !m.leftOut(t) {
+		if r.RevertOf != "" {
+			return change.Plan{}, stored.Usage(fmt.Sprintf("%s is %s already, as before %s; there is nothing to undo.", t.key.Name(), values.Plain(values.Person(old)), r.RevertOf))
+		}
 		return change.Plan{}, stored.Usage(fmt.Sprintf("%s is %s already.", t.key.Name(), orDefault(old)))
 	}
 	targetText := "the host"
@@ -150,7 +157,8 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	}
 	timing := effectText(t.key.Effect(), sc.Now)
 	notes := append(modeNotes(t, now), startNotes(t, old, now)...)
-	sentence, lines := m.settingText(t, old, now, timing, notes)
+	since := m.setSince(r.RevertOf, old)
+	sentence, lines := m.settingText(t, old, now, timing, since, notes)
 	targets := []confirm.Target{t.written()}
 	if sc.ByItems() {
 		sentence, lines = m.itemsText(t, len(sc.Add) > 0, done, timing, notes)
@@ -159,6 +167,20 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	return change.Plan{Target: targetText, What: t.key.Name() + ": " + values.Change(old, now),
 		Sentence: sentence, Lines: lines, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
 		Targets: targets, Folder: t.of(), Content: sc, Old: old, New: now}, nil
+}
+
+// setSince says of a revert that somebody changed the value after the change it undoes,
+// and what that one had set; "" where the value is still that one's, and for no revert.
+func (m *Module) setSince(undoes, now string) string {
+	if undoes == "" {
+		return ""
+	}
+	recs, _ := m.c.Changes().Records()
+	i := slices.IndexFunc(recs, func(r confirm.Record) bool { return r.ID == undoes })
+	if i < 0 || recs[i].New == now {
+		return ""
+	}
+	return undoes + " set it to " + values.Plain(values.Person(recs[i].New))
 }
 
 // written is the target as the record of a change has it.
@@ -237,21 +259,27 @@ func startNotes(t target, old, now string) []string {
 
 // settingText is what is asked about a setting: a question of one line where that
 // says all of it ("Set backup.destination to ~/backups now (currently unset)?"),
-// else a summary with rows, notes among them.
-func (m *Module) settingText(t target, old, now, timing string, notes []string) (sentence string, lines []string) {
+// else a summary with rows, notes among them. since, when it is not "", says that a
+// revert undoes what is no longer there.
+func (m *Module) settingText(t target, old, now, timing, since string, notes []string) (sentence string, lines []string) {
 	where, reach := m.reaches(t)
 	was, is := values.Plain(values.Person(old)), values.Plain(values.Person(now))
 	value, short := values.Short(is)
 	_, shortBefore := values.Short(was)
 	one := fmt.Sprintf("Set %s to %s%s now%s (currently %s)?", t.key.Name(), is, where, reach, was)
-	if short && shortBefore && timing == "now" && len(notes) == 0 && wording.Fits(one) {
+	if short && shortBefore && timing == "now" && since == "" && len(notes) == 0 && wording.Fits(one) {
 		return one, nil
 	}
 	if !short {
 		lines = append(lines, "New value: "+is)
 	}
-	lines = append(append(lines, "Value now: "+was), notes...)
-	return fmt.Sprintf("Set %s to %s%s.", t.key.Name(), value, where+reach), append(lines, "Applies "+timing+".")
+	lines = append(lines, "Value now: "+was)
+	sentence = fmt.Sprintf("Set %s to %s%s", t.key.Name(), value, where+reach)
+	if since != "" {
+		sentence += ", though it was changed since"
+		lines = append(lines, "Changed since: "+since)
+	}
+	return sentence + ".", append(append(lines, notes...), "Applies "+timing+".")
 }
 
 // reaches says whose setting a target is: a folder's, or one that counts for every

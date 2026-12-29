@@ -80,7 +80,7 @@ const (
 	OpPropose  = "changes_propose"
 	OpConfirm  = "changes_confirm"
 	OpReject   = "changes_reject"
-	OpRevert   = "changes_revert"
+	OpRevert   = change.KindRevert
 	OpDisplay  = "changes_statement"
 	OpList     = "changes_list"
 	OpShow     = "changes_show"
@@ -177,13 +177,11 @@ type UpdateReply struct {
 
 var ops = []decl.Op{
 	{Name: OpPropose, Kind: decl.Change, Args: change.ProposeArgs{}, Reply: change.Proposed{},
-		Doc: "Propose a nestbox change, or apply one that needs no confirmation."},
+		Doc: "Propose a nestbox change, of any kind that a session can ask for."},
 	{Name: OpConfirm, Kind: decl.Change, Args: change.ConfirmArgs{}, Reply: change.StateReply{},
 		Doc: "Confirm a pending change: from the entry with its statement, which Claude Code's question showed, from a terminal after the yes."},
 	{Name: OpReject, Kind: decl.Change, Args: change.IDArgs{}, Reply: change.StateReply{},
 		Doc: "Withdraw or reject a pending change."},
-	{Name: OpRevert, Kind: decl.Change, Args: change.IDArgs{}, Reply: change.Proposed{},
-		Doc: "Undo a recorded change, by proposing the previous version."},
 	{Name: OpDisplay, Kind: decl.Change, Args: change.IDArgs{}, Reply: change.Proposed{},
 		Doc: "Show a pending change to a terminal that asks the yes/no question about it."},
 	{Name: OpList, Kind: decl.Query, Args: change.ListArgs{}, Reply: change.ListReply{},
@@ -202,15 +200,19 @@ var ops = []decl.Op{
 		Doc: "Take one hook signal; it is acknowledged when it is queued."},
 }
 
-// changeKinds are the kinds of change of what nestbox does not have yet.
+// changeKinds are the revert of any change, and the kinds of what nestbox does not
+// have yet.
 var changeKinds = []decl.ChangeKind{
+	{Name: change.KindRevert, Content: change.RevertContent{}, Session: true, Doc: "Undoes a recorded change, as a change of the same kind that names the one it undoes.",
+		Confirmed: "as the change it undoes, and whenever a session asks", Undone: "by a revert of its own"},
 	{Name: "schedule", Reserved: "nestbox has no timed triggers", Doc: "Sets a time at which nestbox does something by itself."},
 	{Name: "run", Reserved: "nestbox has no one-shot runs", Doc: "Starts one task in a folder, without a session of yours."},
 }
 
 var tools = []decl.Tool{
 	{Name: ToolPropose, Op: OpPropose, Render: change.RenderProposed, Alone: "each kind of change has a command of its own", Confirm: decl.Propose, EntryOnly: true, Group: "changes",
-		Description: "Propose a nestbox change, or apply one that needs no confirmation.", Proposes: true},
+		Description: "Propose a nestbox change, which waits until the user says yes to changes_confirm: settings asked for together are one change of the kind settings, " +
+			"with one question, and undoing a change is one of the kind change_revert.", Proposes: true},
 	{Name: ToolConfirm, Op: OpConfirm, Command: "changes confirm", Confirm: decl.Asks, EntryOnly: true, Group: "changes",
 		Description: "Confirm a pending nestbox change by its id and the first line of the text changes_propose gave: Claude Code shows the user that line and asks, " +
 			"so call it at once, without asking them first; status shows when an added folder's service is online.",
@@ -272,10 +274,10 @@ var commands = []decl.Command{
 		Examples: []decl.Example{
 			{Line: "nestbox changes revert chg-7K3M", Doc: "Put back what an applied change replaced."},
 		},
-		Details: "Settings, Claude Code settings, expiries and enabling or disabling a folder can be undone. Adding or " +
+		Details: "Settings, Claude Code settings, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or " +
 			"removing a folder, a restore and a deletion cannot: add or remove the folder again instead.\n\n" +
 			"Undoing is a change of its own: it asks first where the original did, and is recorded with the id of " +
-			"the change it undoes.",
+			"the change it undoes. In an entry session Claude can propose it too, and it always asks you.",
 		Synopsis: "nestbox changes revert <id>", Kind: decl.CommandChange, Op: OpRevert,
 		Group: "changes", Help: "Undo a recorded change by restoring the previous version.", Render: renderJSON},
 	{Name: "update", JSON: UpdateForm{}, Schema: 3, Answer: answerUpdate, TextOfReply: true, Brief: "show versions, channel and update state",

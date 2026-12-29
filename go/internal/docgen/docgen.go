@@ -125,7 +125,7 @@ func confirmation(k decl.Key) string {
 
 func settings(decls []*decl.Decl) string {
 	b := head("Settings", "Every settings key with its default, values, scope, confirmation and meaning, grouped by the first word of "+
-		"its name. In the confirmation column C needs the user's confirmation and A is applied at once and recorded; a suffix "+
+		"its name. In the confirmation column C needs the user's confirmation and A is applied at once and recorded, but asked for in a session it is confirmed too; a suffix "+
 		"says when it takes effect: r at the service's next restart, s at each service's next start, i when the folder is idle "+
 		"or at once on request; no suffix, at once.")
 	for _, g := range settingGroups(decls) {
@@ -319,7 +319,7 @@ const mcpIntro = "MCP (Model Context Protocol) is how Claude Code calls tools ou
 // the introduction, in the same block.
 const mcpConfirmations = "Each tool has one of three confirmations:\n" +
 	"- none: nestbox allows the tool in the sessions it starts, so a call does not ask.\n" +
-	"- propose: allowed as none is, and only what the tool proposes waits for your confirmation.\n" +
+	"- propose: allowed as none is, and what the tool proposes waits for your confirmation.\n" +
 	"- asks: Claude Code asks before every call. An allow rule does not skip it, and dontAsk mode or a `-p` run denies " +
 	"it (the limit `dontask_entry_confirms_by_terminal`)."
 

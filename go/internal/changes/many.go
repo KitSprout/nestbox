@@ -139,6 +139,9 @@ func (m *Module) many(a stored.Many) (*many, error) {
 		if was := stored.TextIn(e.Old); was != nil && *was != old {
 			return nil, meanwhile(t.key.Name(), t.folder, values.Listed(values.Text(t.key, cur, t.folder)))
 		}
+		if !sc.ByItems() { // items go into the list as it is then
+			c.Old = stored.InJSON(old)
+		}
 		if len(p.edits[t.file]) == 0 {
 			p.files = append(p.files, t.file)
 		}
@@ -252,16 +255,22 @@ func (m *Module) claudeEdit(p *many, e *stored.Part, cc stored.Claude, next *set
 	now, err := m.claudeOwn(cc)
 	valueOf := func(raw json.RawMessage) ccsettings.Value { return ccsettings.Value{Present: len(raw) > 0, Raw: raw} }
 	since := ""
-	switch {
-	case err != nil:
+	if err != nil {
 		return false, err
-	case !e.Any && len(e.Old) > 0:
+	}
+	if len(e.Old) > 0 {
 		was := now.Equal(valueOf(e.Old)) || string(e.Old) == "null" && !now.Present
 		wanted := (len(e.Value) > 0 || e.Remove) && now.Equal(valueOf(e.Value)) // one that an earlier try wrote
 		if !was && !wanted {
 			return false, meanwhile(e.Path, folder, wording.Cell(now))
 		}
-	case e.Any && !now.Equal(valueOf(e.Set)):
+	}
+	if len(cc.Add)+len(cc.Drop) == 0 { // items go into the list as it is then
+		if e.Old = now.Raw; !now.Present {
+			e.Old = json.RawMessage("null")
+		}
+	}
+	if e.Any && !now.Equal(valueOf(e.Set)) {
 		since = changedSince(wording.Cell(valueOf(e.Set)))
 	}
 	w, others, err := m.planWrite(cc, next)
@@ -770,7 +779,7 @@ func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
 	}
 	if len(a.Changes) == 0 {
 		return nil, &api.Error{Code: "not_revertible", Exit: api.ExitError,
-			Message: fmt.Sprintf("Change %s cannot be reverted; its folders are no longer listed.", r.ID)}
+			Message: fmt.Sprintf("Change %s cannot be undone, since its folders are no longer listed; there is nothing left to put back.", r.ID)}
 	}
 	return json.Marshal(a)
 }

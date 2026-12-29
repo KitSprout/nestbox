@@ -107,13 +107,13 @@ type Part struct {
 	Remove bool            `json:"remove,omitempty" doc:"take the value out"`
 	Add    decl.Items      `json:"add,omitempty" doc:"what to add to a list" is:"an item, or a list of several"`
 	Drop   decl.Items      `json:"drop,omitempty" doc:"what to take out of a list" is:"an item, or a list of several"`
-	// Old, when given, is what the setting's own place held when the user looked:
-	// of nestbox's own a text as its file writes it, "" for nothing, of Claude
-	// Code's the value, null for nothing. The change is refused when the place holds
-	// something else.
+	// Old is what the setting's own place holds for whoever asks: what the user saw, as
+	// the menu gives it, else what was there when the change was proposed. Of nestbox's
+	// own it is a text as its file writes it, "" for nothing, of Claude Code's the value,
+	// null for nothing. The change is refused when the place holds something else.
 	Old json.RawMessage `json:"old,omitempty" set:"command"`
-	// Any takes the value of a Claude Code setting whatever the file holds now; Set,
-	// for a revert, is what the change undone set.
+	// Any is set for the revert of a Claude Code setting; Set, for a revert, is what the
+	// change undone set.
 	Any bool            `json:"any,omitempty" set:"nestbox"`
 	Set json.RawMessage `json:"set,omitempty" set:"nestbox"`
 }

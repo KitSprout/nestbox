@@ -95,10 +95,10 @@ var ops = []decl.Op{
 // changeKinds are the changes of settings.
 var changeKinds = []decl.ChangeKind{
 	{Name: KindSetting, Content: stored.Setting{}, Session: true, Rule: "one of value, remove, add and drop",
-		Doc: "Changes one nestbox setting or start option.", Confirmed: "where the setting asks for it", Undone: "the value before"},
+		Doc: "Changes one nestbox setting or start option.", Confirmed: "where the setting asks for it, and whenever a session asks", Undone: "the value before"},
 	{Name: KindClaudeSetting, Content: stored.Claude{}, Session: true, Rule: "one of value, remove, add and drop",
 		Doc: "Writes one Claude Code setting into the file it belongs in.", Undone: "the value before"},
-	{Name: KindMany, Content: stored.Many{}, Also: "the settings menu, the `nestbox extensions` commands for an extension's messages", Undone: "all of them together",
+	{Name: KindMany, Content: stored.Many{}, Session: true, Rule: "all that is asked for together, for one yes; each has key or key_path, and one of value, remove, add and drop", Also: "the settings menu, the `nestbox extensions` commands for an extension's messages", Undone: "all of them together",
 		Doc: "Changes several settings, nestbox's own and Claude Code's, as one change."},
 	{Name: KindDirectEdit, Content: stored.Direct{}, Also: "a hand edit of one of nestbox's settings files",
 		Confirmed: "where one of the settings it changes asks for it", Undone: "the values before",

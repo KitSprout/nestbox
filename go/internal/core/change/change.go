@@ -62,6 +62,11 @@ type Warden interface {
 	ReadOthers(session string) bool
 	// Address is a session's address, "" when it is not known.
 	Address(session string) string
+	// Mode is the permission mode of the session that calls, "" when it is not known.
+	Mode(c Caller) string
+	// Unreadable says why one of nestbox's settings files, by its name, cannot be read
+	// as it stands; "" when it can, and for any other name.
+	Unreadable(file string) string
 }
 
 // Timer is a timer of the loop.
@@ -93,6 +98,10 @@ type Kind struct {
 	// Revert gives the content of the change that undoes r; nil: the kind
 	// cannot be reverted.
 	Revert func(r confirm.Record) (json.RawMessage, error)
+	// Instead, when set, says of a change that cannot be reverted what to do, in a
+	// sentence ("Run 'nestbox remove docs' to take docs off the list."); else it is
+	// what the kind's declaration says.
+	Instead func(r confirm.Record) string
 	// Stored, when set, brings a change that waits, as an earlier build stored it, to
 	// the form of today.
 	Stored func(r *confirm.Record)
@@ -142,7 +151,9 @@ type Plan struct {
 	Folder  string // the folder it is for; "" for the host, or for several
 	// Content, when set, replaces the content that was given: the same change
 	// asked for in two ways is recorded as one.
-	Content      any
+	Content any
+	// NeedsConfirm says that the kind asks for a yes whoever proposes; what a session
+	// asks for needs one all the same.
 	NeedsConfirm bool
 	Yes          bool   // the content says that the command does not ask (Proposal.Yes)
 	NoExpiry     bool   // a pending direct edit never expires
@@ -175,6 +186,9 @@ type Proposed struct {
 	Yes           bool `json:"yes,omitempty"`
 	NeedsConfirm  bool `json:"needs_confirmation"`
 	AppliedAtOnce bool `json:"applied_at_once"`
+	// AtTerminal says that the session that asked cannot confirm it: its permission
+	// mode denies the question.
+	AtTerminal bool `json:"at_terminal,omitempty"`
 	// Outcome is, for a change applied at once, what is true now of its
 	// target (StateReply.Outcome).
 	Outcome string `json:"outcome,omitempty"`
@@ -473,10 +487,10 @@ func (s *Service) get(id string) (confirm.Record, error) {
 	return r, err
 }
 
-// sourceOf names where a change came from.
 // entryFolder is the entry's name among the folders.
 const entryFolder = "entry"
 
+// sourceOf names where a change came from.
 func (s *Service) sourceOf(c Caller) string {
 	switch c.Class {
 	case decl.Terminal:
@@ -550,9 +564,28 @@ func (s *Service) canonical(p Proposal, plan Plan) string {
 	return string(b)
 }
 
+// given is a content, an empty one where none was given.
+func given(content json.RawMessage) json.RawMessage {
+	if len(content) == 0 {
+		return json.RawMessage("{}")
+	}
+	return content
+}
+
 // Propose submits a change: one that needs a confirmation is kept pending,
-// any other applied at once and recorded.
+// any other applied at once and recorded. The revert of a change is the change that
+// undoes it.
 func (s *Service) Propose(p Proposal) (Proposed, error) {
+	p.Content = given(p.Content)
+	if err := s.checkContent(p); err != nil {
+		return Proposed{}, err
+	}
+	if p.Kind == KindRevert {
+		var err error
+		if p, err = s.reverting(p); err != nil {
+			return Proposed{}, err
+		}
+	}
 	out, err := s.propose(p)
 	out.Yes = (p.Yes || out.Yes) && out.Ask
 	return out, err
@@ -566,19 +599,26 @@ func (s *Service) ProposeThen(p Proposal, done func(Proposed, error)) {
 		done(s.Propose(p))
 		return
 	}
-	k.Prepare(PlanRequest{Content: p.Content, Caller: p.Caller, RevertOf: p.RevertOf}, func() { done(s.Propose(p)) })
+	k.Prepare(PlanRequest{Content: given(p.Content), Caller: p.Caller, RevertOf: p.RevertOf}, func() { done(s.Propose(p)) })
 }
 
+// askedInSession says that a change needs the user's yes whatever it is, since a
+// session asks for it. Only a person at a terminal, and nestbox itself, which carries
+// out what was confirmed or set before, go by what the kind says.
+func askedInSession(c Caller) bool { return c.Class != 0 && c.Class != decl.Terminal }
+
 func (s *Service) propose(p Proposal) (Proposed, error) {
-	if err := s.checkContent(p); err != nil {
-		return Proposed{}, err
-	}
 	k, ok := s.kinds[p.Kind]
 	if !ok {
 		return Proposed{}, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage,
 			Message: fmt.Sprintf("nestbox has no change kind %q.", p.Kind)}
 	}
 	plan, err := k.Plan(PlanRequest{Content: p.Content, Caller: p.Caller, RevertOf: p.RevertOf})
+	if err == nil && p.Caller.Class != 0 {
+		if err = s.unreadable(plan.Targets); err != nil && k.Ended != nil { // what planning it set aside is given back
+			s.h.Run(k.module, func() { k.Ended(confirm.Record{Kind: p.Kind, State: confirm.Rejected, Details: detailsOf(plan)}) })
+		}
+	}
 	if err != nil {
 		var rf *refused
 		if errors.As(err, &rf) {
@@ -591,6 +631,7 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 		}
 		return Proposed{}, err
 	}
+	plan.NeedsConfirm = plan.NeedsConfirm || askedInSession(p.Caller)
 	now := s.h.Now()
 	var id string
 	s.h.Tx(func(tx *store.Tx) error {
@@ -614,15 +655,9 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 	}
 	statement := confirm.Statement(confirm.Parts{Target: plan.Target, What: plan.What, Timing: plan.Timing, Sentence: plan.Sentence,
 		Lines: plan.Lines, ReadOthers: p.Caller.Class == decl.ToolProcess && s.h.ReadOthers(p.Caller.Session), RevertOf: p.RevertOf})
-	details := "{}"
-	if plan.Details != nil {
-		if b, err := json.Marshal(plan.Details); err == nil {
-			details = string(b)
-		}
-	}
 	r.Content, r.What, r.Statement, r.StatementHash = s.canonical(p, plan), plan.What, statement, confirm.Hash(statement)
 	r.Source, r.AskedBy, r.NeedsConfirm, r.Created = source, p.Caller.String(), plan.NeedsConfirm, now
-	r.Old, r.New, r.Details, r.RevertOf, r.Diff = plan.Old, plan.New, details, p.RevertOf, plan.Diff
+	r.Old, r.New, r.Details, r.RevertOf, r.Diff = plan.Old, plan.New, detailsOf(plan), p.RevertOf, plan.Diff
 	out := Proposed{NeedsConfirm: plan.NeedsConfirm, Yes: plan.Yes}
 	if plan.NeedsConfirm {
 		r.State = confirm.Pending
@@ -630,6 +665,7 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 			r.Expires = clock.Calendar(now).Add(s.h.Expiry())
 		}
 		out.Ask = p.TTY && p.Caller.Class == decl.Terminal
+		out.AtTerminal = askedInSession(p.Caller) && s.h.Mode(p.Caller) == modeDenies
 		for _, old := range replaced {
 			old.State, old.Decided, old.Reason = confirm.Superseded, now, "replaced by "+id
 			s.end(old)
@@ -650,6 +686,14 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 	cur, _ := s.get(id)
 	out.RecordReply, out.AppliedAtOnce, out.Outcome = s.row(cur), true, s.outcome(cur)
 	return out, nil
+}
+
+// detailsOf are a plan's details as the record has them.
+func detailsOf(p Plan) string {
+	if b, err := json.Marshal(p.Details); err == nil && p.Details != nil {
+		return string(b)
+	}
+	return "{}"
 }
 
 // pending are the changes that wait for a yes.
@@ -972,6 +1016,9 @@ func (s *Service) Confirm(by Caller, viaTool, tty bool, a ConfirmArgs) (StateRep
 	default:
 		return StateReply{}, NotAllowed()
 	}
+	if err := s.stillReads(r); err != nil {
+		return StateReply{}, err
+	}
 	who := by.String()
 	if a.Yes && !viaTool {
 		who += ", by --yes"
@@ -1042,25 +1089,10 @@ func (s *Service) Display(id string) (Proposed, error) {
 	if e := confirm.CheckTerminal(r, s.h.Now()); e != nil {
 		return Proposed{}, refusalError(e)
 	}
+	if err := s.stillReads(r); err != nil {
+		return Proposed{}, err
+	}
 	return Proposed{RecordReply: s.row(r), Ask: true, NeedsConfirm: true}, nil
-}
-
-// Revert proposes the change that undoes an applied one.
-func (s *Service) Revert(by Caller, tty bool, id string) (Proposed, error) {
-	r, err := s.lookup(id)
-	if err != nil {
-		return Proposed{}, err
-	}
-	k, known := s.kinds[r.Kind]
-	if r.State != confirm.Applied || !known || k.Revert == nil {
-		return Proposed{}, &api.Error{Code: "not_revertible", Exit: api.ExitError,
-			Message: fmt.Sprintf("Change %s cannot be reverted; it is %s.", r.ID, r.State)}
-	}
-	content, err := k.Revert(r)
-	if err != nil {
-		return Proposed{}, err
-	}
-	return s.Propose(Proposal{Kind: r.Kind, Content: content, Caller: by, TTY: tty, RevertOf: r.ID})
 }
 
 // outcome is what the kind of an applied change says is true now, or of

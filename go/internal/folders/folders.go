@@ -105,10 +105,10 @@ func (m *Module) Start(c core.Core) error {
 
 	c.Contribute(core.FolderReader(readRecords))
 	c.Handle(OpList, m.listOp)
-	c.Changes().Register(change.Kind{Name: KindAdd, Plan: m.planAdd, Prepare: m.prepareAdd, Apply: m.applyAdd, Ended: m.endedAdd, Outcome: m.addOutcome, Waiting: addWaiting})
+	c.Changes().Register(change.Kind{Name: KindAdd, Plan: m.planAdd, Prepare: m.prepareAdd, Apply: m.applyAdd, Ended: m.endedAdd, Outcome: m.addOutcome, Waiting: addWaiting, Instead: m.addInstead})
 	c.Changes().Register(change.Kind{Name: KindState, Plan: m.planState, Apply: m.applyState, Revert: revertState,
 		Outcome: m.stateOutcome, Waiting: stateWaiting})
-	c.Changes().Register(change.Kind{Name: KindRemove, Plan: m.planRemove, Apply: m.applyRemove, Outcome: removeOutcome, Waiting: removeWaiting})
+	c.Changes().Register(change.Kind{Name: KindRemove, Plan: m.planRemove, Apply: m.applyRemove, Outcome: removeOutcome, Waiting: removeWaiting, Instead: m.removeInstead})
 	c.Changes().Register(change.Kind{Name: KindExpiry, Plan: m.planExpiry, Apply: m.applyExpiry, Revert: revertExpiry,
 		Outcome: m.expiryOutcome})
 	c.Contribute(core.SpecPart(m.specPart))

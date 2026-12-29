@@ -434,7 +434,7 @@ func (m *Module) revertDirect(r confirm.Record) (json.RawMessage, error) {
 	_ = json.Unmarshal([]byte(r.Details), &d)
 	if d.Keys == nil {
 		return nil, &api.Error{Code: "not_revertible", Exit: api.ExitError,
-			Message: fmt.Sprintf("Change %s was recorded without its keys and cannot be reverted; edit %s by hand.", r.ID, dc.File)}
+			Message: fmt.Sprintf("Change %s was recorded without its keys and cannot be undone by a revert; edit %s by hand.", r.ID, dc.File)}
 	}
 	rv := &stored.Revert{Keys: []stored.KeyChange{}, List: stored.ListChanges{Adds: d.List.Removes, Removes: d.List.Adds}}
 	moved := map[string]bool{}
@@ -520,6 +520,9 @@ func (m *Module) planRevertDirect(of string, f settings.File, dc stored.Direct) 
 	}
 	cur := m.c.Settings()
 	diff := reg.Diff(cur, set)
+	if len(diff)+len(rv.List.Adds)+len(rv.List.Removes) == 0 && len(rv.Keys) > 0 {
+		return change.Plan{}, stored.Usage(fmt.Sprintf("Everything that %s changed in %s is as it was before already.", of, f.Name()))
+	}
 	var lines, rows []string
 	changed := 0 // the settings that somebody has changed since
 	for _, k := range rv.Keys {

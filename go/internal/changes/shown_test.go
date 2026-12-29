@@ -63,7 +63,7 @@ func TestAValueThatIsThereAlreadyIsNoPartOfTheChange(t *testing.T) {
 	w := newWorld(t, "[usage]\ninterval = \"20m\"\n")
 	w.holdLocal(`{"model":"opus"}`)
 	p := w.proposed(w.propose(w.entry(), changes.KindMany, raw(`{"changes":[{"key":"usage.interval","value":"20m"},{"folder":"web","key_path":"model","value":"opus"},{"key":"defaults.messaging.scope","value":"folder"}]}`)))
-	if got := w.stored(p.ID).Content; got != `{"changes":[{"key":"defaults.messaging.scope","value":"folder"}]}` ||
+	if got := w.stored(p.ID).Content; got != `{"changes":[{"key":"defaults.messaging.scope","value":"folder","old":""}]}` ||
 		!strings.Contains(p.Statement, "\nLeft out, as nothing changes: usage.interval\nLeft out, as nothing changes: model of web") {
 		t.Errorf("%s\n%s", got, p.Statement)
 	}

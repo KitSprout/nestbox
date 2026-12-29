@@ -82,13 +82,14 @@ func TestAChangeHasOneContentWhoeverAsksForIt(t *testing.T) {
 	}
 }
 
-// So are several settings: a value of "" takes one out, and a folder named alone
-// means its local file.
+// So are several settings: a value of "" takes one out, a folder named alone means its
+// local file, and each has what its place held, given or not.
 func TestSeveralSettingsHaveOneContentWhoeverAsksForThem(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "[update]\nclaude = \"off\"\n")
-	const want = `{"changes":[{"key":"update.claude","remove":true},{"target":"local","folder":"web","key_path":"model","value":"opus"},{"target":"entry","key_path":"model","value":"opus"}]}`
+	const want = `{"changes":[{"key":"update.claude","remove":true,"old":"\"off\""},{"target":"local","folder":"web","key_path":"model","value":"opus","old":null},{"target":"entry","key_path":"model","value":"opus","old":null}]}`
 	for _, given := range []string{want,
+		`{"changes":[{"key":"update.claude","remove":true},{"target":"local","folder":"web","key_path":"model","value":"opus"},{"target":"entry","key_path":"model","value":"opus"}]}`,
 		`{"changes":[{"value":"","key":"update.claude"},{"key_path":"model","folder":"web","value":"opus"},{"value":"opus","key_path":"model","folder":"entry"}]}`} {
 		p := w.byCommand(changes.KindMany, raw(given))
 		if got := w.stored(p.ID).Content; got != want {
@@ -98,8 +99,8 @@ func TestSeveralSettingsHaveOneContentWhoeverAsksForThem(t *testing.T) {
 		w.Settle()
 		back := w.revert(p.ID)
 		w.Settle()
-		const undone = `{"changes":[{"key":"update.claude","value":"\"off\"","set":""},{"target":"local","folder":"web","key_path":"model","remove":true,"any":true,"set":"opus"},` +
-			`{"target":"entry","key_path":"model","remove":true,"any":true,"set":"opus"}]}`
+		const undone = `{"changes":[{"key":"update.claude","value":"\"off\"","old":"","set":""},{"target":"local","folder":"web","key_path":"model","remove":true,"old":"opus","any":true,"set":"opus"},` +
+			`{"target":"entry","key_path":"model","remove":true,"old":"opus","any":true,"set":"opus"}]}`
 		if got := w.stored(back.ID); got.Content != undone || got.State != confirm.Applied {
 			t.Errorf("the revert is %s and holds\n%s\nwant\n%s", got.State, got.Content, undone)
 		}

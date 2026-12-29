@@ -255,14 +255,14 @@ func TestAChangeNeedingNoConfirmationIsAppliedAtOnceRecordedAndRevertible(t *tes
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, k)
 	k.modes["web"] = "default"
 	b, _ := json.Marshal(modeContent{Folder: "web", Mode: "plan", AtOnce: true})
-	p := mustProposed(t, h, h.Tool("entry", "cse_1", coredecl.ToolPropose, change.ProposeArgs{Kind: "start_mode", Content: b}))
+	p := mustProposed(t, h, h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: "start_mode", Content: b}))
 	if !p.AppliedAtOnce || p.State != "applied" || k.modes["web"] != "plan" {
 		t.Fatalf("proposed %+v", p)
 	}
 	var list change.ListReply
 	h.Decode(h.Call(coretest.Other(), false, coredecl.OpList, change.ListArgs{All: true}), &list)
 	if len(list.Changes) != 1 || list.Changes[0].Old != "default" || list.Changes[0].New != "plan" ||
-		list.Changes[0].Source != "the entry's session" || list.Changes[0].What != "start mode plan" || list.Changes[0].Folder != "web" {
+		list.Changes[0].Source != "terminal" || list.Changes[0].What != "start mode plan" || list.Changes[0].Folder != "web" {
 		t.Fatalf("history %+v", list.Changes)
 	}
 	rv := mustProposed(t, h, h.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
@@ -362,8 +362,8 @@ func TestRejectingAStalledChangeEndsItWithTheStepsMadeAndTheNextOfItsFileProceed
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, k)
 	b1, _ := json.Marshal(modeContent{Folder: "web", Mode: "plan", AtOnce: true})
 	b2, _ := json.Marshal(modeContent{Folder: "web", Mode: "acceptEdits", AtOnce: true})
-	first := mustProposed(t, h, h.Tool("entry", "cse_1", coredecl.ToolPropose, change.ProposeArgs{Kind: "start_mode", Content: b1}))
-	second := mustProposed(t, h, h.Tool("entry", "cse_1", coredecl.ToolPropose, change.ProposeArgs{Kind: "start_mode", Content: b2}))
+	first := mustProposed(t, h, h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: "start_mode", Content: b1}))
+	second := mustProposed(t, h, h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: "start_mode", Content: b2}))
 	// Failing, not yet stalled: a rejection leaves it as it is.
 	var st change.StateReply
 	h.Decode(h.Tool("entry", "cse_1", coredecl.ToolReject, change.IDArgs{ID: first.ID}), &st)
@@ -404,8 +404,8 @@ func TestChangesOfOneFileApplyOneAfterTheOther(t *testing.T) {
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, k)
 	b1, _ := json.Marshal(modeContent{Folder: "web", Mode: "plan", AtOnce: true})
 	b2, _ := json.Marshal(modeContent{Folder: "web", Mode: "acceptEdits", AtOnce: true})
-	first := mustProposed(t, h, h.Tool("entry", "cse_1", coredecl.ToolPropose, change.ProposeArgs{Kind: "start_mode", Content: b1}))
-	second := mustProposed(t, h, h.Tool("entry", "cse_1", coredecl.ToolPropose, change.ProposeArgs{Kind: "start_mode", Content: b2}))
+	first := mustProposed(t, h, h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: "start_mode", Content: b1}))
+	second := mustProposed(t, h, h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: "start_mode", Content: b2}))
 	if first.State != "applying" || second.State != "applying" || k.applies != 1 {
 		t.Fatalf("first %+v second %+v applies %d", first, second, k.applies)
 	}
@@ -436,7 +436,7 @@ func TestOldChangeRecordsArePruned(t *testing.T) {
 	k := newModeKind()
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, k)
 	b, _ := json.Marshal(modeContent{Folder: "web", Mode: "plan", AtOnce: true})
-	h.Tool("entry", "cse_1", coredecl.ToolPropose, change.ProposeArgs{Kind: "start_mode", Content: b})
+	h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: "start_mode", Content: b})
 	pending := mustProposed(t, h, h.Tool("entry", "cse_1", coredecl.ToolPropose, proposeArgs("api", "plan")))
 	n, err := k.c.Changes().Prune(coretest.Start.Add(time.Hour))
 	if err != nil || n != 1 {
@@ -454,7 +454,7 @@ func TestRejectingAChangeThatIsNotPendingChangesNothing(t *testing.T) {
 	k := newModeKind()
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, k)
 	b, _ := json.Marshal(modeContent{Folder: "web", Mode: "plan", AtOnce: true})
-	p := mustProposed(t, h, h.Tool("entry", "cse_1", coredecl.ToolPropose, change.ProposeArgs{Kind: "start_mode", Content: b}))
+	p := mustProposed(t, h, h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: "start_mode", Content: b}))
 	var st change.StateReply
 	h.Decode(h.Tool("entry", "cse_1", coredecl.ToolReject, change.IDArgs{ID: p.ID}), &st)
 	if st.State != "applied" || len(k.ended) != 0 {
@@ -614,7 +614,7 @@ func TestAnAppliedChangeSaysWhatIsTrueNowOfItsTarget(t *testing.T) {
 		t.Fatalf("applied %+v", st)
 	}
 	b, _ := json.Marshal(modeContent{Folder: "docs", Mode: "plan", AtOnce: true})
-	at := mustProposed(t, h, h.Tool("entry", "cse_1", coredecl.ToolPropose, change.ProposeArgs{Kind: "start_mode", Content: b}))
+	at := mustProposed(t, h, h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: "start_mode", Content: b}))
 	if !at.AppliedAtOnce || at.Outcome != "docs starts in mode plan." {
 		t.Fatalf("applied at once %+v", at)
 	}
