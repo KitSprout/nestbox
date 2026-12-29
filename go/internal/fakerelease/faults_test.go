@@ -403,7 +403,7 @@ func TestADownloadThatGoesSilentEndsAtItsLimitAndACancelEndsItAtOnce(t *testing.
 					ended := make(chan error, 1)
 					start := u.clk.Now()
 					go func() { ended <- get(ctx) }()
-					<-asked
+					clocktest.Receive(t, "the request", asked)
 					// The limit in force once what was sent has been read.
 					u.limitAt(t, start.Add(c.limit))
 					if cancelled {
@@ -411,7 +411,7 @@ func TestADownloadThatGoesSilentEndsAtItsLimitAndACancelEndsItAtOnce(t *testing.
 					} else {
 						u.clk.Advance(c.limit)
 					}
-					err := <-ended
+					err := clocktest.Receive(t, "the end of the download", ended)
 					if u.kind(err) != "network" || errors.Is(err, context.Canceled) != cancelled || u.f.hits != 1 || len(u.left(t)) != 0 {
 						t.Errorf("%v: %q after %d requests, left %q", err, u.kind(err), u.f.hits, u.left(t))
 					}
@@ -464,7 +464,7 @@ func TestASlowDownloadThatGoesOnIsNotAbandoned(t *testing.T) {
 			u.clk.Advance(100 * time.Second)
 			next <- struct{}{}
 		}
-		if err := <-ended; err != nil || u.f.hits != 1 {
+		if err := clocktest.Receive(t, "the end of the download", ended); err != nil || u.f.hits != 1 {
 			t.Errorf("%v after %d requests", err, u.f.hits)
 		}
 	})

@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
@@ -588,20 +589,16 @@ func TestFollowingSaysWhatTheSwitchWaitsForAndEndsWhereAStageDoesNot(t *testing.
 	if err := switchlog.Write(m.lay.SwitchJournal(), j); err != nil {
 		t.Fatal(err)
 	}
-	for {
-		select {
-		case err := <-ended:
-			if e := switchError(t, err); e.InPlace || e.Reason != "it has not ended after 20 minutes" {
-				t.Errorf("the error is %+v", e)
-			}
-			contains(t, m.warn.String(), "Waiting for the login renewal to end.\n")
-			return
-		default:
-			if m.clk.Waiters() > 0 {
-				m.clk.Advance(time.Minute)
-			}
+	clocktest.Until("the end of what follows the switch", func() bool {
+		if m.clk.Waiters() > 0 {
+			m.clk.Advance(time.Minute)
 		}
+		return len(ended) > 0
+	})
+	if e := switchError(t, <-ended); e.InPlace || e.Reason != "it has not ended after 20 minutes" {
+		t.Errorf("the error is %+v", e)
 	}
+	contains(t, m.warn.String(), "Waiting for the login renewal to end.\n")
 }
 
 // The journal cannot be written: nothing is stopped or changed.

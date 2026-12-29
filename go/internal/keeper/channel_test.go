@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/channel"
 	"nestbox/internal/keeper/statefile"
@@ -308,7 +309,7 @@ func TestLinesWaitForTheNextWarden(t *testing.T) {
 	})
 	h.hello()
 	for i, want := range []string{"two", "three", "half"} {
-		if m := (<-h.events); m.Type != ipc.TypeChannelOut || m.Line != want || m.PID != first.PID {
+		if m := clocktest.Receive(t, "the line "+want, h.events); m.Type != ipc.TypeChannelOut || m.Line != want || m.PID != first.PID {
 			t.Fatalf("message %d is %+v, want the line %q", i, m, want)
 		}
 	}
@@ -378,7 +379,9 @@ func TestEveryPipeIsClosed(t *testing.T) { // alone, since it counts the files o
 	events := make(chan ipc.ServiceProc, 256)
 	c := channel.New(nil, realClock)
 	before := 0
-	for i, script := range []string{"echo warm", "echo x; exit 3", "", holder, "cat"} {
+	up := filepath.Join(t.TempDir(), "up")
+	reads := "echo up > '" + up + "'; cat" // a shell can pass over a SIGINT before its first command
+	for i, script := range []string{"echo warm", "echo x; exit 3", "", holder, reads} {
 		if i == 1 {
 			before = open()
 		}
@@ -392,8 +395,10 @@ func TestEveryPipeIsClosed(t *testing.T) { // alone, since it counts the files o
 		s := newSupervisor(supConfig{svc: sp.Service, lines: c, groups: &serviceGroups{}, clk: realClock, os: realClock, procs: sysProcs, out: events})
 		sp.Restart.Delays = []ipc.Duration{ipc.Duration(time.Hour)}
 		s.setSpec(sp, 0)
-		for ev := range events {
-			if ev.State == ipc.StateRunning && script == "cat" {
+		for {
+			ev := clocktest.Receive(t, "the end of the program", events)
+			if ev.State == ipc.StateRunning && script == reads {
+				waitLaunches(t, up, 1)
 				s.stop(ipc.StopGraceful)
 			}
 			if ev.State == ipc.StateBackoff || ev.State == ipc.StateStopped {
@@ -401,7 +406,7 @@ func TestEveryPipeIsClosed(t *testing.T) { // alone, since it counts the files o
 			}
 		}
 		s.shutdown()
-		<-s.done
+		clocktest.Receive(t, "the end of the supervisor", s.done)
 		for len(events) > 0 {
 			<-events
 		}
