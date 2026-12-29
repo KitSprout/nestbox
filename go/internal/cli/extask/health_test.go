@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
@@ -19,7 +19,7 @@ func TestTheMenuChoosesWhenTheHealthCheckRuns(t *testing.T) {
 		t.Helper()
 		var drawn strings.Builder
 		k := Asker{Home: "/home/u", Keys: strings.NewReader(keys), Screen: textfmt.NewScreen(&drawn, 100), Service: true}
-		a, ok := k.Menu("share", m, &extension.Installed{Name: "share", Manifest: m, Record: extension.Record{HealthEvery: every, ServiceAsked: true}})
+		a, ok := k.Menu("share", m, &extform.Installed{Name: "share", Manifest: m, Record: extform.Record{HealthEvery: every, ServiceAsked: true}})
 		if !ok {
 			t.Fatalf("cancelled:\n%s", drawn.String())
 		}

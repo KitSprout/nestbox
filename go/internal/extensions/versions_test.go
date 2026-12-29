@@ -16,8 +16,10 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
-	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
+	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extform"
+	"nestbox/internal/extrun"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
@@ -118,7 +120,7 @@ func TestAnExtensionIsAddedInTheEntryAfterAYes(t *testing.T) {
 	w, _ := newVersionsWith(t, os.Getenv("PATH"), 1<<30, nil)
 	ask := func() change.Proposed {
 		t.Helper()
-		p, e := w.propose(extension.KindAdd, `{"source":"`+r.address()+`","choices":{"sessions":{"add":{"folders":["web"]}},"report":{"on":false}}}`)
+		p, e := w.propose(extform.KindAdd, `{"source":"`+r.address()+`","choices":{"sessions":{"add":{"folders":["web"]}},"report":{"on":false}}}`)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -150,15 +152,15 @@ Applies once it is prepared.`
 	if p.Output != "" || fileIn(filepath.Dir(ran), "ran") != "nothing" || len(coretest.ExtensionNames(w.Layout)) != 0 {
 		t.Fatal("something of it ran, or is there, before the yes")
 	}
-	if len(extension.Copies(w.Layout)) != 1 {
-		t.Fatalf("fetched: %v", extension.Copies(w.Layout))
+	if len(disk.Copies(w.Layout)) != 1 {
+		t.Fatalf("fetched: %v", disk.Copies(w.Layout))
 	}
 	// Declined, nothing of it stays; so does one that another takes the place of.
 	w.Call(coretest.Terminal(), true, coredecl.OpReject, change.IDArgs{ID: p.ID})
 	ask()
 	p = ask()
-	if w.Settle(); len(extension.Copies(w.Layout)) != 1 {
-		t.Errorf("of a proposal that ended there stays: %v", extension.Copies(w.Layout))
+	if w.Settle(); len(disk.Copies(w.Layout)) != 1 {
+		t.Errorf("of a proposal that ended there stays: %v", disk.Copies(w.Layout))
 	}
 	w.Confirm("e", p.ID)
 	s := w.state(p.ID)
@@ -184,10 +186,10 @@ Applies once it is prepared.`
 	if _, e := w.revert(p.ID); e == nil || !strings.HasSuffix(e.Message, "Run 'nestbox extensions remove notes' to remove it.") {
 		t.Errorf("undone: %+v", e)
 	}
-	if _, e := w.propose(extension.KindAdd, `{"source":"`+address+`"}`); e == nil || e.Message != `An extension named "notes" is already installed.` {
+	if _, e := w.propose(extform.KindAdd, `{"source":"`+address+`"}`); e == nil || e.Message != `An extension named "notes" is already installed.` {
 		t.Errorf("the same again: %+v", e)
 	}
-	if _, e := w.propose(extension.KindAdd, `{"source":"`+address+`","name":"status-2"}`); e != nil {
+	if _, e := w.propose(extform.KindAdd, `{"source":"`+address+`","name":"status-2"}`); e != nil {
 		t.Errorf("under another name: %+v", e)
 	}
 }
@@ -214,17 +216,17 @@ func TestWhatCannotBeAddedIsRefusedAndLeavesNothing(t *testing.T) {
 		`{"source":"` + r.address() + `","choices":{"settings":{"port":1,"token":"hush-5"}}}`: `The setting "token" of notes is a secret`,
 		`{"source":"` + r.address() + `","choices":{"service":{"on":true}}}`:                  `Notes has no background service`,
 	} {
-		if _, e := w.propose(extension.KindAdd, content); e == nil || !strings.HasPrefix(e.Message, want) {
+		if _, e := w.propose(extform.KindAdd, content); e == nil || !strings.HasPrefix(e.Message, want) {
 			t.Errorf("%s: %+v", content, e)
 		}
 	}
-	if w.Settle(); len(extension.Copies(w.Layout)) != 0 {
-		t.Errorf("there stays %v", extension.Copies(w.Layout))
+	if w.Settle(); len(disk.Copies(w.Layout)) != 0 {
+		t.Errorf("there stays %v", disk.Copies(w.Layout))
 	}
 	w.everywhere("hush-5")
-	coretest.CheckContentFields(t, w.Harness, extension.KindAdd)
-	coretest.CheckContentFields(t, w.Harness, extension.KindUpdate)
-	for _, op := range []string{extension.OpLook, extension.OpLookEnd, extension.KindAdd, extension.KindUpdate} {
+	coretest.CheckContentFields(t, w.Harness, extform.KindAdd)
+	coretest.CheckContentFields(t, w.Harness, extform.KindUpdate)
+	for _, op := range []string{extform.OpLook, extform.OpLookEnd, extform.KindAdd, extform.KindUpdate} {
 		for _, c := range []core.Caller{coretest.Other(), coretest.ToolOf("web", "s"), coretest.ToolOf(core.EntryFolder, "e")} {
 			if r := w.Call(c, true, op, map[string]string{"extension": "notes", "source": r.address()}); r.OK || r.Error.Exit != api.ExitNotAllowed {
 				t.Errorf("%s by %s: %+v", op, c, r)
@@ -239,30 +241,30 @@ func TestACommandAddsWhatItsMenuShowed(t *testing.T) {
 	r.tag("1.0.0", `, "settings": [{"key": "token", "ask": "Token", "secret": true}], "commands": [`+goes+`],
 		"environment": [{"name": "plain", "setup": ["sh", "-c", "echo $ONLY_HERE"]}]`)
 	w, _ := newVersions(t, 1<<30, nil)
-	look := func() (l extension.LookReply) {
+	look := func() (l extform.LookReply) {
 		t.Helper()
-		w.Decode(w.Call(coretest.Terminal(), true, extension.OpLook, extension.LookArgs{Source: extension.Text(r.address()),
-			Environ: []extension.Text{extension.Text("PATH=" + w.path), "ONLY_HERE=from-the-terminal"}}), &l)
+		w.Decode(w.Call(coretest.Terminal(), true, extform.OpLook, extform.LookArgs{Source: api.Text(r.address()),
+			Environ: []api.Text{api.Text("PATH=" + w.path), "ONLY_HERE=from-the-terminal"}}), &l)
 		return l
 	}
 	l := look()
 	if l.Name != "notes" || l.Version != "1.0.0" || l.Look == "" || l.Environment != "plain" || !strings.Contains(l.New, `"keep short notes"`) {
 		t.Fatalf("%+v", l)
 	}
-	w.Call(coretest.Terminal(), true, extension.OpLookEnd, extension.LookEndArgs{Look: l.Look})
-	if w.Settle(); len(extension.Copies(w.Layout)) != 0 {
+	w.Call(coretest.Terminal(), true, extform.OpLookEnd, extform.LookEndArgs{Look: l.Look})
+	if w.Settle(); len(disk.Copies(w.Layout)) != 0 {
 		t.Error("the copy of a menu that was left stays")
 	}
-	if _, e := w.atTerminal(extension.KindAdd, extension.AddContent{Source: r.address(), Name: "notes", Look: l.Look}); e == nil || !strings.Contains(e.Message, "no longer there") {
+	if _, e := w.atTerminal(extform.KindAdd, extform.AddContent{Source: r.address(), Name: "notes", Look: l.Look}); e == nil || !strings.Contains(e.Message, "no longer there") {
 		t.Errorf("one that was left: %+v", e)
 	}
 	l = look()
 	r.tag("2.0.0", `, "commands": [`+goes+`]`) // not what the menu showed
-	p, e := w.atTerminal(extension.KindAdd, extension.AddContent{Source: r.address(), Name: "notes", Look: l.Look, Secrets: []string{"token"}})
+	p, e := w.atTerminal(extform.KindAdd, extform.AddContent{Source: r.address(), Name: "notes", Look: l.Look, Secrets: []string{"token"}})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e := w.Call(coretest.Terminal(), true, extension.OpSecrets, extension.SecretsArgs{ID: p.ID, Values: map[string]string{"token": "hush-6"}}).Error; e != nil {
+	if e := w.Call(coretest.Terminal(), true, extform.OpSecrets, extform.SecretsArgs{ID: p.ID, Values: map[string]string{"token": "hush-6"}}).Error; e != nil {
 		t.Fatal(e)
 	}
 	w.yes(p.ID)
@@ -291,7 +293,7 @@ func TestAPreparationThatFailsInstallsNothing(t *testing.T) {
 	r := newRepo(t)
 	r.tag("1.0.0", `, "commands": [`+goes+`], "environment": [{"name": "uv", "needs": ["no-such-program"]}, {"name": "pip", "setup": ["sh", "-c", "echo one; echo two; exit 3"]}]`)
 	w, _ := newVersions(t, 1<<30, nil)
-	id := w.must(extension.KindAdd, `{"source":"`+r.address()+`"}`)
+	id := w.must(extform.KindAdd, `{"source":"`+r.address()+`"}`)
 	const why = "notes cannot be installed: no environment could be prepared:\n  uv: needs the program \"no-such-program\", which is not in PATH\n  pip: setup failed (exit 3)\n    one\n    two"
 	if s := w.state(id); s.State != "failed" || s.Reason != why || s.Output == "" {
 		t.Errorf("%s: %s", s.State, s.Reason)
@@ -312,7 +314,7 @@ func TestAnAddThatIsCutOffIsWholeOrNotThere(t *testing.T) {
 	r.tag("1.0.0", `, "commands": [`+goes+`], "environment": [{"name": "plain", "setup": ["true"]}]`)
 	for through, installed := range []bool{true, false, false, true, true} {
 		w, goesOn := newVersions(t, through, nil)
-		id := w.must(extension.KindAdd, `{"source":"`+r.address()+`"}`)
+		id := w.must(extform.KindAdd, `{"source":"`+r.address()+`"}`)
 		if s := w.state(id); s.State != "applying" && through < 4 {
 			t.Fatalf("%d: %+v", through, s)
 		}
@@ -329,7 +331,7 @@ func TestAnAddThatIsCutOffIsWholeOrNotThere(t *testing.T) {
 			t.Errorf("%d: its code: %v", through, err)
 		}
 		if !installed { // it can be added again
-			if id := w.must(extension.KindAdd, `{"source":"`+r.address()+`"}`); w.state(id).State != "applied" {
+			if id := w.must(extform.KindAdd, `{"source":"`+r.address()+`"}`); w.state(id).State != "applied" {
 				t.Errorf("%d: again: %+v", through, w.state(id))
 			}
 		}
@@ -343,8 +345,8 @@ func installedOne(t *testing.T, r repo) func(layout.Layout) {
 	return func(lay layout.Layout) {
 		t.Helper()
 		r.place(lay, "1.0.0")
-		save(t, lay, "notes", extension.Record{Source: extension.Source{Kind: extension.FromGit, Address: r.address()}, Version: "1.0.0", ServiceAsked: true,
-			Allowed: map[string]extension.Allowed{"add": {Folders: []string{"web"}}}})
+		save(t, lay, "notes", extform.Record{Source: extform.Source{Kind: extform.FromGit, Address: r.address()}, Version: "1.0.0", ServiceAsked: true,
+			Allowed: map[string]extform.Allowed{"add": {Folders: []string{"web"}}}})
 	}
 }
 
@@ -353,17 +355,17 @@ func TestAnUpdateAsksForWhatIsNewAndIsUndone(t *testing.T) {
 	r.tag("1.0.0", `, "commands": [`+goes+`, `+adds+`]`)
 	w, _ := newVersionsWith(t, os.Getenv("PATH"), 1<<30, func(lay layout.Layout) {
 		installedOne(t, r)(lay)
-		if err := coretest.ChangeExtension(lay, "notes", func(r *extension.Row) { r.ServiceAsked = false }); err != nil {
+		if err := coretest.ChangeExtension(lay, "notes", func(r *extform.Row) { r.ServiceAsked = false }); err != nil {
 			t.Fatal(err)
 		}
 	})
-	cred := extension.Credential(w.Layout, "notes")
+	cred := extform.Credential(w.Layout, "notes")
 	w.put("one")
-	if _, e := w.propose(extension.KindUpdate, `{"extension":"notes"}`); e == nil || e.Message != "notes is up to date (version 1.0.0)." {
+	if _, e := w.propose(extform.KindUpdate, `{"extension":"notes"}`); e == nil || e.Message != "notes is up to date (version 1.0.0)." {
 		t.Errorf("nothing newer: %+v", e)
 	}
 	r.tag("1.1.0", `, "commands": [`+adds+`, `+drops+`], "service": {"run": ["sh", "-c", "sleep 1000"]}`)
-	p, e := w.propose(extension.KindUpdate, `{"extension":"notes","choices":{"sessions":{"drop":{}}}}`)
+	p, e := w.propose(extform.KindUpdate, `{"extension":"notes","choices":{"sessions":{"drop":{}}}}`)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -380,10 +382,10 @@ Applies at once.`
 	if p.Statement != want {
 		t.Errorf("the statement:\n%s", p.Statement)
 	}
-	if _, e := w.propose(extension.KindUpdate, `{"extension":"notes","choices":{"sessions":{"add":{"all":true}}}}`); e == nil || !strings.HasPrefix(e.Message, `"Claude can add a note" is chosen for notes already`) {
+	if _, e := w.propose(extform.KindUpdate, `{"extension":"notes","choices":{"sessions":{"add":{"all":true}}}}`); e == nil || !strings.HasPrefix(e.Message, `"Claude can add a note" is chosen for notes already`) {
 		t.Errorf("a choice that is not new: %+v", e)
 	}
-	id := w.must(extension.KindUpdate, `{"extension":"notes","choices":{"sessions":{"drop":{}}}}`)
+	id := w.must(extform.KindUpdate, `{"extension":"notes","choices":{"sessions":{"drop":{}}}}`)
 	if s := w.state(id); s.State != "applied" || s.Outcome != "notes was updated from version 1.0.0 to 1.1.0; 'nestbox extensions update notes --back' goes back." {
 		t.Fatalf("%+v", s)
 	}
@@ -401,7 +403,7 @@ Applies at once.`
 		fileIn(w.Layout.ExtensionDataPrev("notes"), "is") != "two" || w.Keeper.PIDOf(ipc.Extension("notes")) != 0 {
 		t.Errorf("%+v, data %s", s, fileIn(w.Layout.ExtensionData("notes"), "is"))
 	}
-	if now := extension.Credential(w.Layout, "notes"); now == "" || now != cred || !w.row("notes").Known(cred) {
+	if now := extform.Credential(w.Layout, "notes"); now == "" || now != cred || !w.row("notes").Known(cred) {
 		t.Errorf("its credential was %q and is %q", cred, now)
 	}
 	if _, e := w.revert(id); e == nil {
@@ -414,7 +416,7 @@ Applies at once.`
 	}
 	// Two versions on, the first change cannot be undone any more.
 	r.tag("1.2.0", `, "commands": [`+adds+`]`)
-	w.must(extension.KindUpdate, `{"extension":"notes"}`)
+	w.must(extform.KindUpdate, `{"extension":"notes"}`)
 	if _, e := w.revert(id); e == nil || !strings.Contains(e.Message, "is at version 1.2.0 now") {
 		t.Errorf("%+v", e)
 	}
@@ -431,12 +433,12 @@ func TestAnUpdateWithoutItsServiceLeavesItOff(t *testing.T) {
 	r.tag("1.0.0", `, "commands": [`+goes+`, `+adds+`]`)
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
 		installedOne(t, r)(lay)
-		if err := coretest.ChangeExtension(lay, "notes", func(r *extension.Row) { r.ServiceAsked = false }); err != nil {
+		if err := coretest.ChangeExtension(lay, "notes", func(r *extform.Row) { r.ServiceAsked = false }); err != nil {
 			t.Fatal(err)
 		}
 	})
 	r.tag("1.1.0", twoCommands)
-	id := w.must(extension.KindUpdate, `{"extension":"notes","choices":{"service":{"on":false}}}`)
+	id := w.must(extform.KindUpdate, `{"extension":"notes","choices":{"service":{"on":false}}}`)
 	if s := w.state(id); s.State != "applied" || s.Outcome != "notes is updated to 1.1.0; its service is off; run 'nestbox extensions set notes' to turn it on." {
 		t.Errorf("%+v", s)
 	}
@@ -469,7 +471,7 @@ func TestAVersionAndItsDataAreSwitchedTogetherWhereverItIsCutOff(t *testing.T) {
 		if row.Moving != "" || len(w.left("notes")) != 0 {
 			t.Errorf("%s: moving %q, there stays %v", step, row.Moving, w.left("notes"))
 		}
-		if _, e := w.run(coretest.Terminal(), true, extension.RunArgs{Extension: "notes", Command: "go"}); e != nil {
+		if _, e := w.run(coretest.Terminal(), true, extrun.RunArgs{Extension: "notes", Command: "go"}); e != nil {
 			t.Errorf("%s: a command: %+v", step, e)
 		}
 		if w.Keeper.PIDOf(ipc.Extension("notes")) == 0 {
@@ -483,7 +485,7 @@ func TestAVersionAndItsDataAreSwitchedTogetherWhereverItIsCutOff(t *testing.T) {
 	for through := range 12 {
 		w, goesOn := newVersions(t, through, installedOne(t, r))
 		w.put("one")
-		id := w.must(extension.KindUpdate, `{"extension":"notes"}`)
+		id := w.must(extform.KindUpdate, `{"extension":"notes"}`)
 		during := w.state(id).State
 		goesOn()
 		settled(w, "update "+string(rune('a'+through)), id)
@@ -503,11 +505,11 @@ func TestAVersionAndItsDataAreSwitchedTogetherWhereverItIsCutOff(t *testing.T) {
 		w, goesOn := newVersions(t, 0, installedOne(t, r))
 		goesOn()
 		w.put("one")
-		w.must(extension.KindUpdate, `{"extension":"notes"}`)
+		w.must(extform.KindUpdate, `{"extension":"notes"}`)
 		w.put("two")
 		left := through
 		w.limit(&left)
-		id := w.must(extension.KindUpdate, `{"extension":"notes","back":true}`)
+		id := w.must(extform.KindUpdate, `{"extension":"notes","back":true}`)
 		during := w.state(id).State
 		w.limit(nil)
 		w.Restart()
@@ -536,7 +538,7 @@ func TestAnExtensionIsChangedByOneChangeAtATime(t *testing.T) {
 	r.tag("1.1.0", twoCommands+`, "environment": [{"name": "plain", "setup": ["true"]}]`)
 	left := 2 // the preparation hangs
 	w.limit(&left)
-	p, e := w.propose(extension.KindUpdate, `{"extension":"notes"}`)
+	p, e := w.propose(extform.KindUpdate, `{"extension":"notes"}`)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -544,13 +546,13 @@ func TestAnExtensionIsChangedByOneChangeAtATime(t *testing.T) {
 	if s := w.state(p.ID); s.State != "applying" || !strings.HasPrefix(s.Outcome, "notes is being prepared; its output is in ~/") || !strings.Contains(s.Outcome, "'nestbox changes show "+p.ID+"' tells how it ended.") {
 		t.Fatalf("%+v, %+v", s, r2)
 	}
-	for kind, content := range map[string]string{extension.KindSet: `{"extension":"notes","choices":{"service":{"on":false}}}`, extension.KindRemove: `{"extension":"notes"}`,
-		extension.KindUpdate: `{"extension":"notes"}`} {
+	for kind, content := range map[string]string{extform.KindSet: `{"extension":"notes","choices":{"service":{"on":false}}}`, extform.KindRemove: `{"extension":"notes"}`,
+		extform.KindUpdate: `{"extension":"notes"}`} {
 		if _, e := w.propose(kind, content); e == nil || e.Message != "Notes is being prepared; try again when it is done." {
 			t.Errorf("%s meanwhile: %+v", kind, e)
 		}
 	}
-	if _, e := w.run(coretest.Terminal(), true, extension.RunArgs{Extension: "notes", Command: "go"}); e != nil {
+	if _, e := w.run(coretest.Terminal(), true, extrun.RunArgs{Extension: "notes", Command: "go"}); e != nil {
 		t.Errorf("the old version while the new one is prepared: %+v", e)
 	}
 	if r := w.Call(coretest.Terminal(), true, coredecl.OpReject, change.IDArgs{ID: p.ID}); !r.OK {
@@ -567,10 +569,10 @@ func TestAnExtensionIsChangedByOneChangeAtATime(t *testing.T) {
 	// A command that does not end keeps the version in use.
 	tool := coretest.ToolOf("web", "s")
 	tool.PID = os.Getpid()
-	if _, e := w.run(tool, false, extension.RunArgs{Extension: "notes", Command: "go"}); e != nil {
+	if _, e := w.run(tool, false, extrun.RunArgs{Extension: "notes", Command: "go"}); e != nil {
 		t.Fatal(e)
 	}
-	id := w.must(extension.KindUpdate, `{"extension":"notes"}`)
+	id := w.must(extform.KindUpdate, `{"extension":"notes"}`)
 	w.Advance(5 * time.Minute)
 	if s := w.state(id); s.State != "failed" || s.Reason != "notes stays at version 1.0.0: 'nestbox notes go' still runs" || w.Keeper.PIDOf(ipc.Extension("notes")) == 0 {
 		t.Errorf("beside a command: %s: %s; its service runs as %d", s.State, s.Reason, w.Keeper.PIDOf(ipc.Extension("notes")))
@@ -588,22 +590,22 @@ func TestAnUpdateSaysWhatIsMissingOfTheVersionInUse(t *testing.T) {
 	if err := os.Remove(filepath.Join(w.Layout.ExtensionVersion("notes", "1.0.0"), "go.sh")); err != nil {
 		t.Fatal(err)
 	}
-	if _, e := w.propose(extension.KindUpdate, `{"extension":"notes"}`); e == nil || e.Message != "notes is up to date (version 1.0.0) but has a problem: go.sh is missing" {
+	if _, e := w.propose(extform.KindUpdate, `{"extension":"notes"}`); e == nil || e.Message != "notes is up to date (version 1.0.0) but has a problem: go.sh is missing" {
 		t.Errorf("%+v", e)
 	}
-	put(t, w.Layout, "here", extdir.Head("here", "1.0.0", "b")+`, "commands": [`+goes+`]}`, extension.Record{})
+	put(t, w.Layout, "here", extdir.Head("here", "1.0.0", "b")+`, "commands": [`+goes+`]}`, extform.Record{})
 	core.Extensions(w.c).Changed("here")
 	w.Settle()
-	if _, e := w.propose(extension.KindUpdate, `{"extension":"here"}`); e == nil || e.Message != "here cannot be used: go.sh is missing" {
+	if _, e := w.propose(extform.KindUpdate, `{"extension":"here"}`); e == nil || e.Message != "here cannot be used: go.sh is missing" {
 		t.Errorf("in place: %+v", e)
 	}
 	if err := os.WriteFile(filepath.Join(w.Layout.Home, "here", "go.sh"), nil, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, e := w.propose(extension.KindUpdate, `{"extension":"here"}`); e == nil || e.Message != "here runs in place from ~/here; a change there takes effect at once." {
+	if _, e := w.propose(extform.KindUpdate, `{"extension":"here"}`); e == nil || e.Message != "here runs in place from ~/here; a change there takes effect at once." {
 		t.Errorf("in place, whole: %+v", e)
 	}
-	if _, e := w.propose(extension.KindUpdate, `{"extension":"here","back":true}`); e == nil || !strings.Contains(e.Message, "has no previous version") {
+	if _, e := w.propose(extform.KindUpdate, `{"extension":"here","back":true}`); e == nil || !strings.Contains(e.Message, "has no previous version") {
 		t.Errorf("in place, back: %+v", e)
 	}
 }
@@ -614,7 +616,7 @@ func TestWhatNoChangeGoesOnWithIsSettledAtTheStart(t *testing.T) {
 	r.tag("1.0.0", twoCommands)
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
 		installedOne(t, r)(lay)
-		if err := errors.Join(coretest.ChangeExtension(lay, "notes", func(r *extension.Row) { r.Moving = extension.MoveBack }),
+		if err := errors.Join(coretest.ChangeExtension(lay, "notes", func(r *extform.Row) { r.Moving = disk.MoveBack }),
 			os.MkdirAll(filepath.Join(lay.Extension("notes"), "data.copy"), 0o700), os.WriteFile(filepath.Join(lay.Extension("notes"), "data.copy", "is"), []byte("one"), 0o600),
 			os.MkdirAll(filepath.Join(lay.Extensions(), ".fetch-1", "code"), 0o700)); err != nil {
 			t.Fatal(err)
@@ -635,7 +637,7 @@ func moved(t *testing.T, r repo) func(layout.Layout) {
 		t.Helper()
 		installedOne(t, r)(lay)
 		r.place(lay, "1.1.0")
-		if err := coretest.ChangeExtension(lay, "notes", func(r *extension.Row) { r.Version, r.Previous, r.Moving = "1.1.0", "1.0.0", extension.MoveBack }); err != nil {
+		if err := coretest.ChangeExtension(lay, "notes", func(r *extform.Row) { r.Version, r.Previous, r.Moving = "1.1.0", "1.0.0", disk.MoveBack }); err != nil {
 			t.Fatal(err)
 		}
 		for dir, text := range map[string]string{"data.copy": "two", "data.prev": "one"} {
@@ -689,7 +691,7 @@ func TestDataThatIsStillToBeMovedIsNeverLostWithItsExtension(t *testing.T) {
 	if w.row("notes").Moving == "" {
 		t.Fatal("the move is through")
 	}
-	p, e := w.propose(extension.KindRemove, `{"extension":"notes"}`)
+	p, e := w.propose(extform.KindRemove, `{"extension":"notes"}`)
 	if e != nil || !strings.Contains(p.Statement, "keep its data in ~/") || strings.Contains(p.Statement, "data.copy") {
 		t.Fatalf("%+v %s", e, p.Statement)
 	}
@@ -715,7 +717,7 @@ func TestDataThatCouldNotBeMovedIsMovedOnceItCan(t *testing.T) {
 	})
 	w.shut()()
 	w.Advance(2 * time.Minute)
-	if _, e := w.run(coretest.Terminal(), true, extension.RunArgs{Extension: "notes", Command: "go"}); e != nil || fileIn(w.Layout.ExtensionData("notes"), "is") != "two" ||
+	if _, e := w.run(coretest.Terminal(), true, extrun.RunArgs{Extension: "notes", Command: "go"}); e != nil || fileIn(w.Layout.ExtensionData("notes"), "is") != "two" ||
 		w.Keeper.PIDOf(ipc.Extension("notes")) == 0 || w.row("notes").Moving != "" {
 		t.Errorf("%+v, moving %q", e, w.row("notes").Moving)
 	}
@@ -730,8 +732,8 @@ func TestAnUpdateThatIsGivenUpLeavesTheExtensionToRun(t *testing.T) {
 	w.put("one")
 	left := 4 // free, place, begin the move, switch; settling it hangs
 	w.limit(&left)
-	id := w.must(extension.KindUpdate, `{"extension":"notes"}`)
-	if row := w.row("notes"); row.Moving != extension.Switched(extension.MoveUpdate) {
+	id := w.must(extform.KindUpdate, `{"extension":"notes"}`)
+	if row := w.row("notes"); row.Moving != disk.Switched(disk.MoveUpdate) {
 		t.Fatalf("it is at %q", row.Moving)
 	}
 	open := w.shut()
@@ -747,7 +749,7 @@ func TestAnUpdateThatIsGivenUpLeavesTheExtensionToRun(t *testing.T) {
 	}
 	open()
 	w.Advance(5 * time.Minute)
-	if _, e := w.run(coretest.Terminal(), true, extension.RunArgs{Extension: "notes", Command: "go"}); e != nil || w.row("notes").Moving != "" || len(w.left("notes")) != 0 ||
+	if _, e := w.run(coretest.Terminal(), true, extrun.RunArgs{Extension: "notes", Command: "go"}); e != nil || w.row("notes").Moving != "" || len(w.left("notes")) != 0 ||
 		w.Keeper.PIDOf(ipc.Extension("notes")) == 0 || fileIn(w.Layout.ExtensionDataPrev("notes"), "is") != "one" {
 		t.Errorf("%+v, %+v, there stays %v", e, w.row("notes"), w.left("notes"))
 	}
@@ -760,18 +762,18 @@ func TestAnUpdateThatKeepsTheVersionInUseDoesNotBeginAgain(t *testing.T) {
 	w, _ := newVersions(t, 1<<30, installedOne(t, r))
 	tool := coretest.ToolOf("web", "s")
 	tool.PID = os.Getpid()
-	if _, e := w.run(tool, false, extension.RunArgs{Extension: "notes", Command: "go"}); e != nil {
+	if _, e := w.run(tool, false, extrun.RunArgs{Extension: "notes", Command: "go"}); e != nil {
 		t.Fatal(e)
 	}
 	left := 2 // free, place; to take it back hangs
 	w.limit(&left)
-	id := w.must(extension.KindUpdate, `{"extension":"notes"}`)
+	id := w.must(extform.KindUpdate, `{"extension":"notes"}`)
 	w.Advance(2 * time.Minute)
 	if s := w.state(id); s.State != "applying" {
 		t.Fatalf("%+v", s)
 	}
-	for _, copied := range extension.Copies(w.Layout) {
-		if err := extension.UndoPlace(w.Layout, "notes", "1.1.0", "1.0.0", copied); err != nil {
+	for _, copied := range disk.Copies(w.Layout) {
+		if err := disk.UndoPlace(w.Layout, "notes", "1.1.0", "1.0.0", copied); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -790,14 +792,14 @@ func TestTheSentenceOfAnUpdateNamesAnInbox(t *testing.T) {
 	r.tag("1.0.0", takes+`]}`)
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
 		installedOne(t, r)(lay)
-		if err := coretest.ChangeExtension(lay, "notes", func(r *extension.Row) {
-			r.Messages = &extension.Sending{From: extension.Everywhere, Handling: extension.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./go.sh"}}}}
+		if err := coretest.ChangeExtension(lay, "notes", func(r *extform.Row) {
+			r.Messages = &extform.Sending{From: extform.Everywhere, Handling: extform.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./go.sh"}}}}
 		}); err != nil {
 			t.Fatal(err)
 		}
 	})
 	r.tag("1.1.0", takes+`, {"kind": "reply", "run": ["./go.sh"]}]}`)
-	p, e := w.propose(extension.KindUpdate, `{"extension":"notes"}`)
+	p, e := w.propose(extform.KindUpdate, `{"extension":"notes"}`)
 	if e != nil || !strings.HasPrefix(p.Statement, "Update notes from version 1.0.0 to 1.1.0; it gets more of the inbox.\n") {
 		t.Errorf("%+v\n%s", e, p.Statement)
 	}
@@ -830,7 +832,7 @@ func TestAnUpdateAndTheSweepOfVersionsKeepOutOfEachOthersWay(t *testing.T) {
 	if _, again := lock(); !again {
 		t.Error("two sweeps at once")
 	}
-	id := w.must(extension.KindUpdate, `{"extension":"notes"}`)
+	id := w.must(extform.KindUpdate, `{"extension":"notes"}`)
 	w.Advance(time.Minute)
 	if s := w.state(id); s.State != "applying" || fileIn(w.Layout.ExtensionVersion("notes", "1.1.0"), "go.sh") != "nothing" {
 		t.Fatalf("beside a sweep: %+v", s)
@@ -861,8 +863,8 @@ func TestAnUpdateAndTheSweepOfVersionsKeepOutOfEachOthersWay(t *testing.T) {
 		t.Fatal("busy after it")
 	}
 	// Removed and added again beside a deletion, it waits too.
-	w.must(extension.KindRemove, `{"extension":"notes"}`)
-	id = w.must(extension.KindAdd, `{"source":"`+r.address()+`"}`)
+	w.must(extform.KindRemove, `{"extension":"notes"}`)
+	id = w.must(extform.KindAdd, `{"source":"`+r.address()+`"}`)
 	w.Advance(time.Minute)
 	if s := w.state(id); s.State != "applying" || w.row("notes").Revision != 0 {
 		t.Fatalf("added beside a sweep: %+v", s)
@@ -886,7 +888,7 @@ func TestAnExtensionThatThisNestboxCannotRunRests(t *testing.T) {
 		t.Fatal(err)
 	}
 	goes := func() *api.Error {
-		_, e := w.run(coretest.Terminal(), true, extension.RunArgs{Extension: "notes", Command: "go"})
+		_, e := w.run(coretest.Terminal(), true, extrun.RunArgs{Extension: "notes", Command: "go"})
 		return e
 	}
 	for what, c := range map[string][2]string{
@@ -920,7 +922,7 @@ func TestAnExtensionThatThisNestboxCannotRunRests(t *testing.T) {
 // told, and its service runs again.
 func TestAServiceThatRestedForAMistakeRunsAgainOnceItIsCorrected(t *testing.T) {
 	whole := extdir.Head("here", "1.0.0", "b") + `, "service": {"run": ["sh", "-c", "sleep 1000"]}}`
-	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) { put(t, lay, "here", whole, extension.Record{ServiceAsked: true}) })
+	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) { put(t, lay, "here", whole, extform.Record{ServiceAsked: true}) })
 	write := func(text string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(w.Layout.Home, "here", manifest.File), []byte(text), 0o600); err != nil {
@@ -946,7 +948,7 @@ func TestAServiceThatRestedForAMistakeRunsAgainOnceItIsCorrected(t *testing.T) {
 func TestAnExtensionNamedAsACommandOfNestboxsRestsAndIsTold(t *testing.T) {
 	const word = "extensions"
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
-		put(t, lay, word, extdir.Head(word, "1.0.0", "b")+`, "commands": [`+strings.ReplaceAll(goes, "./go.sh", "sh")+`], "service": {"run": ["sh", "-c", "sleep 1000"]}}`, extension.Record{ServiceAsked: true})
+		put(t, lay, word, extdir.Head(word, "1.0.0", "b")+`, "commands": [`+strings.ReplaceAll(goes, "./go.sh", "sh")+`], "service": {"run": ["sh", "-c", "sleep 1000"]}}`, extform.Record{ServiceAsked: true})
 	})
 	open := func() (out []string) {
 		for _, e := range w.Events(false) {
@@ -960,19 +962,19 @@ func TestAnExtensionNamedAsACommandOfNestboxsRestsAndIsTold(t *testing.T) {
 	if got := open(); len(got) != 1 || got[0] != says {
 		t.Fatalf("%q", got)
 	}
-	_, e := w.run(coretest.Terminal(), true, extension.RunArgs{Extension: word, Command: "go"})
+	_, e := w.run(coretest.Terminal(), true, extrun.RunArgs{Extension: word, Command: "go"})
 	if e == nil || !strings.Contains(e.Message, "nestbox has a command of this name; run 'nestbox extensions remove extensions', then add it again with --as <another name>") || w.Keeper.PIDOf(ipc.Extension(word)) != 0 {
 		t.Errorf("%+v", e)
 	}
-	if got := core.Extensions(w.c).Hand(t.Context(), extension.Handing{Extension: word, Entry: func(*manifest.Manifest) ([]string, time.Duration, string) {
+	if got := core.Extensions(w.c).Hand(t.Context(), extform.Handing{Extension: word, Entry: func(*manifest.Manifest) ([]string, time.Duration, string) {
 		return []string{"true"}, time.Minute, ""
-	}}, gitEnv); got.End != extension.Later || got.Reason != manifest.NameTaken {
+	}}, gitEnv); got.End != extform.Later || got.Reason != manifest.NameTaken {
 		t.Errorf("handed to it: %+v", got)
 	}
 	if why := core.Extensions(w.c).Silent(word); why != manifest.NameTaken {
 		t.Errorf("it may send: %q", why)
 	}
-	if id := w.must(extension.KindSet, `{"extension":"`+word+`","choices":{"service":{"on":false}}}`); w.state(id).State != "applied" {
+	if id := w.must(extform.KindSet, `{"extension":"`+word+`","choices":{"service":{"on":false}}}`); w.state(id).State != "applied" {
 		t.Errorf("set: %+v", w.state(id))
 	}
 	w.Restart()
@@ -980,13 +982,13 @@ func TestAnExtensionNamedAsACommandOfNestboxsRestsAndIsTold(t *testing.T) {
 	if got := open(); len(got) != 1 {
 		t.Errorf("after a restart: %q", got)
 	}
-	if id := w.must(extension.KindRemove, `{"extension":"`+word+`"}`); w.state(id).State != "applied" || len(open()) != 0 {
+	if id := w.must(extform.KindRemove, `{"extension":"`+word+`"}`); w.state(id).State != "applied" || len(open()) != 0 {
 		t.Errorf("removed: %+v, %q", w.state(id), open())
 	}
 	// One that a nestbox before told of a version that waited is closed at the start, and
 	// what rests now is told by one of its own.
 	extensions.TellFormer(w.c, word)
-	put(t, w.Layout, word, extdir.Head(word, "1.0.0", "b")+"}", extension.Record{})
+	put(t, w.Layout, word, extdir.Head(word, "1.0.0", "b")+"}", extform.Record{})
 	w.Restart()
 	w.Settle()
 	if got, all := open(), w.EventsOf("extension_name_clash"); len(got) != 1 || got[0] != says || len(all) != 3 {
@@ -998,7 +1000,7 @@ func TestAnExtensionNamedAsACommandOfNestboxsRestsAndIsTold(t *testing.T) {
 	core.Extensions(w.c).Changed(word)
 	w.Settle()
 	// One of an extension that went meanwhile is closed.
-	put(t, w.Layout, word, "", extension.Record{})
+	put(t, w.Layout, word, "", extform.Record{})
 	core.Extensions(w.c).Changed(word)
 	w.Settle()
 	if len(open()) != 1 {

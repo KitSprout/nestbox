@@ -24,7 +24,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -991,7 +991,7 @@ func TestAWardenTrialTheKeeperRefusedIsAskedAgainAfterTheRetryInterval(t *testin
 func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRenamed(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extform.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	e.site.Publish("1.1.0", script("1.1.0"))
@@ -1018,7 +1018,7 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 func TestTheNoticeOfAVersionThatWaitsForAnExtensionsName(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extform.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	e.site.Publish("1.1.0", script("1.1.0"))
@@ -1042,7 +1042,7 @@ func TestTheNoticeOfAVersionThatWaitsForAnExtensionsName(t *testing.T) {
 func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extform.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	e.site.Publish("1.1.0", script("1.1.0"))

@@ -12,7 +12,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/records"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
@@ -45,11 +45,11 @@ type Sent struct {
 	Delivery string `json:"delivery"`
 	// Next is what nestbox does next with it; nil when nothing is planned as
 	// things stand.
-	Next *extension.Next `json:"next"`
+	Next *extform.Next `json:"next"`
 	// ReplyNext is the step of an answer from there; nil where it would wait until
 	// somebody takes it, and for a reply.
-	ReplyNext    *extension.Next `json:"reply_next"`
-	NotSupported bool            `json:"not_supported,omitempty"`
+	ReplyNext    *extform.Next `json:"reply_next"`
+	NotSupported bool          `json:"not_supported,omitempty"`
 	// Each are the answers of a send to several targets, in their order.
 	Each []Sent `json:"each,omitempty"`
 }
@@ -103,7 +103,7 @@ type Entry struct {
 	CreatedAt time.Time
 	ChangedAt time.Time
 	// Next is what nestbox does next with it.
-	Next *extension.Next
+	Next *extform.Next
 	// SenderID is what a reply is sent to: the sending session's id, or an
 	// extension's address; empty for nestbox.
 	SenderID string
@@ -173,14 +173,14 @@ type SentRow struct {
 	CreatedAt time.Time `json:"created_at"`
 	// State is the word that the list shows, and Reason why it failed: a code of
 	// nestbox's or what the extension said.
-	State     string          `json:"state"`
-	Reason    *string         `json:"reason"`
-	Unclaimed *SentUnclaimed  `json:"unclaimed"`
-	Next      *extension.Next `json:"next"`
-	Session   *string         `json:"session"`
-	Replies   []SentReply     `json:"replies"`
-	Remote    *Remote         `json:"remote"`
-	ChangedAt time.Time       `json:"state_changed_at"`
+	State     string         `json:"state"`
+	Reason    *string        `json:"reason"`
+	Unclaimed *SentUnclaimed `json:"unclaimed"`
+	Next      *extform.Next  `json:"next"`
+	Session   *string        `json:"session"`
+	Replies   []SentReply    `json:"replies"`
+	Remote    *Remote        `json:"remote"`
+	ChangedAt time.Time      `json:"state_changed_at"`
 }
 
 // SentUnclaimed is why nobody has a message, SentReply an answer to one.
@@ -402,10 +402,10 @@ func orHost(to string) string {
 }
 
 // deliveryNote says what becomes of a message just written.
-func deliveryNote(n *extension.Next) string { return " (" + n.Says(time.Local) + ")" }
+func deliveryNote(n *extform.Next) string { return " (" + n.Says(time.Local) + ")" }
 
 // answerNote says whether an answer comes into the session that sent.
-func answerNote(n *extension.Next, hand bool) string {
+func answerNote(n *extform.Next, hand bool) string {
 	if n != nil && hand {
 		return " An answer goes to this folder and not into this session: " + n.Says(time.Local) + "."
 	}
@@ -415,13 +415,13 @@ func answerNote(n *extension.Next, hand bool) string {
 			at = " at " + textfmt.Time(*n.At, time.Local)
 		}
 		switch n.What {
-		case extension.NextTurn:
+		case extform.NextTurn:
 			return " An answer comes in here at the user's next turn."
-		case extension.NextNow:
+		case extform.NextNow:
 			return " An answer comes in here as soon as this session can take it."
-		case extension.NextAt:
+		case extform.NextAt:
 			return " An answer comes in here" + at + "."
-		case extension.NextAsk:
+		case extform.NextAsk:
 			return " The user is asked here about an answer as soon as this session is idle."
 		}
 		return " For an answer: " + n.Says(time.Local) + "."
@@ -491,7 +491,7 @@ func (s *Service) replyTo(call *core.Call, a ReplyArgs, from Sender) {
 		call.Reply(r)
 		return
 	}
-	if name, ok := extension.Named(e.SenderID); ok && r.Next == nil {
+	if name, ok := extform.Named(e.SenderID); ok && r.Next == nil {
 		call.Reply(fmt.Sprintf("Reply %s to %s, in reply to %s, is kept in the inbox; extension %s takes no such reply.", r.ID, core.Address(s.c, e.From), a.ID, name))
 		return
 	}

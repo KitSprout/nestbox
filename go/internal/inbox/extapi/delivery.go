@@ -10,7 +10,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/lists"
 	"nestbox/internal/manifest"
@@ -65,7 +65,7 @@ type carried struct {
 // deliveryOp answers how an extension's messages come in and which
 // settings make that as asked; it changes nothing.
 func (s *service) deliveryOp(call *core.Call) {
-	var a extension.DeliveryArgs
+	var a extform.DeliveryArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
@@ -80,7 +80,7 @@ func (s *service) deliveryOp(call *core.Call) {
 		return
 	}
 	d := carried{a.Extension, s.c.Settings(), known.Hosts}
-	reply := extension.DeliveryReply{Edits: []extension.DeliveryEdit{}}
+	reply := extform.DeliveryReply{Edits: []extform.DeliveryEdit{}}
 	if a.Shown != nil {
 		reply.Shown = *a.Shown
 	} else {
@@ -119,7 +119,7 @@ const (
 
 // modes says where the permission mode of the folders' sessions stops a turn of its own,
 // or denies the question, while no session is named whose own mode would say so.
-func (s *service) modes(shown extension.DeliveryShown, folders []string) (out []string) {
+func (s *service) modes(shown extform.DeliveryShown, folders []string) (out []string) {
 	way, _ := items.WayOf(shown.Way)
 	if shown.Session != "" || !way.Turn {
 		return nil
@@ -170,13 +170,13 @@ func (d carried) deciding(list string, raw []any) int {
 }
 
 // wayIn is how the extension's messages come in by the list of a folder, "" for the host's.
-func (d carried) wayIn(list string, raw []any) extension.DeliveryWay {
+func (d carried) wayIn(list string, raw []any) extform.DeliveryWay {
 	i := d.deciding(list, raw)
 	if i < 0 {
-		return extension.DeliveryWay{Way: items.Manual}
+		return extform.DeliveryWay{Way: items.Manual}
 	}
 	it := d.read(list, raw)[i]
-	out := extension.DeliveryWay{Way: it.Way, Session: it.Session.Text()}
+	out := extform.DeliveryWay{Way: it.Way, Session: it.Session.Text()}
 	if it.Way == items.Scheduled {
 		t, _ := raw[i].(map[string]any)
 		out.Timing, _ = t[fieldTiming].(map[string]any)
@@ -199,17 +199,17 @@ func sameTime(a, b map[string]any) bool {
 // present is how they come in by the lists of the folders and the host's: a field that is
 // not the same in all differs. A session holds for the host's list and its own folder's.
 // had is false for an extension that is not there yet, whose messages nothing was said of.
-func (d carried) present(folders []string, had bool) extension.DeliveryShown {
-	out := extension.DeliveryShown{DeliveryWay: extension.DeliveryWay{Way: items.Manual}}
+func (d carried) present(folders []string, had bool) extform.DeliveryShown {
+	out := extform.DeliveryShown{DeliveryWay: extform.DeliveryWay{Way: items.Manual}}
 	if !had || len(folders) == 0 {
 		return out
 	}
-	of := map[string]extension.DeliveryWay{"": d.wayIn("", lists.Effective(d.set, ""))}
+	of := map[string]extform.DeliveryWay{"": d.wayIn("", lists.Effective(d.set, ""))}
 	for _, f := range folders {
 		of[f] = d.wayIn(f, lists.Effective(d.set, f))
 	}
 	all := slices.Sorted(maps.Keys(of))
-	out.DeliveryWay = extension.DeliveryWay{Way: of[""].Way}
+	out.DeliveryWay = extform.DeliveryWay{Way: of[""].Way}
 	for _, l := range all {
 		if of[l].Way != out.Way {
 			out.Way, out.Differs = "", []string{fieldWay}
@@ -243,8 +243,8 @@ func (d carried) present(folders []string, had bool) extension.DeliveryShown {
 }
 
 // item is an item for the extension that has what is given; a way "" is left out.
-func (d carried) item(w extension.DeliveryWay) map[string]any {
-	t := map[string]any{"from": extension.Address(d.name)}
+func (d carried) item(w extform.DeliveryWay) map[string]any {
+	t := map[string]any{"from": extform.Address(d.name)}
 	if w.Way != "" {
 		t[fieldWay] = w.Way
 	}
@@ -258,7 +258,7 @@ func (d carried) item(w extension.DeliveryWay) map[string]any {
 }
 
 // check says why what is shown is none that an item can have.
-func (d carried) check(s extension.DeliveryShown) error {
+func (d carried) check(s extform.DeliveryShown) error {
 	w := s.DeliveryWay
 	if slices.Contains(s.Differs, fieldWay) {
 		return nil // its fields are those of several ways
@@ -266,11 +266,11 @@ func (d carried) check(s extension.DeliveryShown) error {
 	if slices.Contains(s.Differs, fieldTiming) {
 		w.Timing = map[string]any{"every": "30m"}
 	}
-	return items.Check("", d.item(extension.DeliveryWay{Way: w.Way, Timing: w.Timing}), items.Known{})
+	return items.Check("", d.item(extform.DeliveryWay{Way: w.Way, Timing: w.Timing}), items.Known{})
 }
 
 // pick is what is shown with one field picked in its row.
-func (d carried) pick(s extension.DeliveryShown, do decl.ListDo, folders []string, k items.Known) (extension.DeliveryShown, error) {
+func (d carried) pick(s extform.DeliveryShown, do decl.ListDo, folders []string, k items.Known) (extform.DeliveryShown, error) {
 	if !slices.Contains([]string{fieldWay, fieldTiming, fieldSession}, do.Field) {
 		return s, fmt.Errorf("the menu has no row %q", do.Field)
 	}
@@ -278,7 +278,7 @@ func (d carried) pick(s extension.DeliveryShown, do decl.ListDo, folders []strin
 	if err != nil {
 		return s, err
 	}
-	next := extension.DeliveryShown{Picked: slices.Clone(s.Picked)}
+	next := extform.DeliveryShown{Picked: slices.Clone(s.Picked)}
 	next.Way, _ = t[fieldWay].(string)
 	next.Timing, _ = t[fieldTiming].(map[string]any)
 	next.Session, _ = t[fieldSession].(string)
@@ -312,7 +312,7 @@ func (d carried) pick(s extension.DeliveryShown, do decl.ListDo, folders []strin
 }
 
 // rows are the rows of the menu, each only where a list has a way that takes its field.
-func (d carried) rows(s extension.DeliveryShown, o items.Offer) []decl.ListRow {
+func (d carried) rows(s extform.DeliveryShown, o items.Offer) []decl.ListRow {
 	w := s.DeliveryWay
 	if w.Way == items.Scheduled && len(w.Timing) == 0 { // it differs
 		w.Timing = map[string]any{"every": "30m"}
@@ -344,8 +344,8 @@ func (d carried) rows(s extension.DeliveryShown, o items.Offer) []decl.ListRow {
 // edits are the lists as what is shown asks, and the folders that get one of their own:
 // what was picked goes into every list, and one that the extension did not have, a folder
 // newly chosen or the host's at an add, gets all that is shown.
-func (d carried) edits(s extension.DeliveryShown, folders, had []string) (edits []extension.DeliveryEdit, own []string) {
-	edits = []extension.DeliveryEdit{}
+func (d carried) edits(s extform.DeliveryShown, folders, had []string) (edits []extform.DeliveryEdit, own []string) {
+	edits = []extform.DeliveryEdit{}
 	host := lists.Effective(d.set, "") // as it is to be, once it was looked at
 	change := func(list string, sends, isNew bool) {
 		now := lists.Effective(d.set, list)
@@ -366,7 +366,7 @@ func (d carried) edits(s extension.DeliveryShown, folders, had []string) (edits 
 		if !changed {
 			return
 		}
-		e := extension.DeliveryEdit{Key: lists.KeyFolder.Name(), Folder: list, Value: lists.KeyDefaults.Text(next)}
+		e := extform.DeliveryEdit{Key: lists.KeyFolder.Name(), Folder: list, Value: lists.KeyDefaults.Text(next)}
 		switch list {
 		case "":
 			e.Key = lists.KeyDefaults.Name()
@@ -400,7 +400,7 @@ func (d carried) edits(s extension.DeliveryShown, folders, had []string) (edits 
 func (d carried) serves(folder string, own, host []any) bool {
 	names := func(raw []any) (n int) { // the extension's own items that can be for the folder
 		for i, it := range d.read("", raw) {
-			if is, _ := namesOnly(raw[i], extension.Address(d.name)); is && (it.Session.Folder == "" || it.Session.Folder == folder) {
+			if is, _ := namesOnly(raw[i], extform.Address(d.name)); is && (it.Session.Folder == "" || it.Session.Folder == folder) {
 				n++
 			}
 		}
@@ -414,7 +414,7 @@ func (d carried) serves(folder string, own, host []any) bool {
 func (d carried) without(now []any) (next []any, changed bool) {
 	next = []any{}
 	for _, it := range now {
-		if _, rest := namesOnly(it, extension.Address(d.name)); rest != nil {
+		if _, rest := namesOnly(it, extform.Address(d.name)); rest != nil {
 			next = append(next, rest)
 		}
 	}
@@ -432,8 +432,8 @@ func same(a, b []any) bool {
 // before the first that would take them, since the first decides. For manual, where no
 // other item would bring its messages in, it has none. isNew: the list gets all that is
 // shown and not only what was picked, unless it has an item for the extension.
-func (d carried) placed(list string, now []any, s extension.DeliveryShown, isNew bool) (next []any, changed bool) {
-	address := extension.Address(d.name)
+func (d carried) placed(list string, now []any, s extform.DeliveryShown, isNew bool) (next []any, changed bool) {
+	address := extform.Address(d.name)
 	has := slices.ContainsFunc(now, func(it any) bool { names, _ := namesOnly(it, address); return names })
 	give := func(field string) bool {
 		return slices.Contains(s.Picked, field) || isNew && !has && !slices.Contains(s.Differs, field)
@@ -441,7 +441,7 @@ func (d carried) placed(list string, now []any, s extension.DeliveryShown, isNew
 	was := d.wayIn(list, now)
 	want := was
 	if isNew && !has && slices.Contains(s.Differs, fieldWay) {
-		want = extension.DeliveryWay{Way: items.Manual} // what is shown is none that it could get
+		want = extform.DeliveryWay{Way: items.Manual} // what is shown is none that it could get
 	}
 	if give(fieldWay) {
 		want.Way = s.Way
@@ -469,7 +469,7 @@ func (d carried) placed(list string, now []any, s extension.DeliveryShown, isNew
 	if !opens(want.Way, want.Session) {
 		want.Session = ""
 	}
-	asWanted := func(w extension.DeliveryWay) bool {
+	asWanted := func(w extform.DeliveryWay) bool {
 		return w.Way == want.Way && sameTime(w.Timing, want.Timing) && (w.Session == want.Session || want.Way == items.Manual)
 	}
 	if asWanted(was) {
@@ -505,7 +505,7 @@ func (d carried) placed(list string, now []any, s extension.DeliveryShown, isNew
 func (d carried) once(list []any) []any {
 	seen := map[string]bool{}
 	return slices.DeleteFunc(slices.Clone(list), func(it any) bool {
-		names, rest := namesOnly(it, extension.Address(d.name))
+		names, rest := namesOnly(it, extform.Address(d.name))
 		if !names || rest != nil {
 			return false
 		}
@@ -517,9 +517,9 @@ func (d carried) once(list []any) []any {
 
 // changed is a copy of the item, for the extension alone, with the fields of want that were
 // given; its others stay where the way takes them.
-func (d carried) changed(item any, want extension.DeliveryWay, give func(string) bool) map[string]any {
+func (d carried) changed(item any, want extform.DeliveryWay, give func(string) bool) map[string]any {
 	t := maps.Clone(item.(map[string]any))
-	t["from"] = extension.Address(d.name)
+	t["from"] = extform.Address(d.name)
 	it := d.read("", []any{t})[0]
 	if give(fieldWay) && it.Way != want.Way {
 		t, _ = items.With(t, fieldWay, []string{want.Way}, d.hosts)
@@ -537,7 +537,7 @@ func (d carried) changed(item any, want extension.DeliveryWay, give func(string)
 }
 
 // Removed are the settings without the items that name an extension which is gone.
-func Removed(set *settings.Set, name string) (edits []extension.DeliveryEdit) {
-	edits, _ = carried{name: name, set: set}.edits(extension.DeliveryShown{}, nil, append([]string{core.EntryFolder}, set.Folders()...))
+func Removed(set *settings.Set, name string) (edits []extform.DeliveryEdit) {
+	edits, _ = carried{name: name, set: set}.edits(extform.DeliveryShown{}, nil, append([]string{core.EntryFolder}, set.Folders()...))
 	return edits
 }

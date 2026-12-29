@@ -15,7 +15,8 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -32,7 +33,7 @@ type looked struct {
 	token  string
 	what   string // lookAdd and the others below
 	name   string
-	source extension.Source
+	source extform.Source
 	// from is the revision of the row, was the version that runs.
 	from int64
 	was  string
@@ -47,8 +48,8 @@ type looked struct {
 	environ []string
 	// nothing says why there is nothing to change.
 	nothing string
-	x       *extension.Installed
-	row     extension.Row
+	x       *extform.Installed
+	row     extform.Row
 	late    *core.Timer
 	// caller's folder, for a relative default.
 	at string
@@ -85,8 +86,8 @@ type lookedFor struct {
 	dir     string
 	environ []string
 	back    bool
-	x       *extension.Installed
-	row     extension.Row
+	x       *extform.Installed
+	row     extform.Row
 	home    func(string) string
 }
 
@@ -113,7 +114,7 @@ func (m *Module) find(in lookedFor, words []string, done func(*looked, error)) {
 		work = lookForUpdate
 	}
 	core.Go(m.c, "look", 0, in, func(ctx context.Context, in lookedFor) (*looked, error) {
-		if err := extension.Unswitched(in.lay); err != nil {
+		if err := disk.Unswitched(in.lay); err != nil {
 			return nil, err
 		}
 		return work(ctx, in)
@@ -164,16 +165,16 @@ func (m *Module) nameFree(name string, words []string) error {
 const codeTaken = "name_taken"
 
 func lookForAdd(ctx context.Context, in lookedFor) (*looked, error) {
-	src, ok := extension.SourceOf(in.source, in.lay.Home, in.dir)
+	src, ok := SourceOf(in.source, in.lay.Home, in.dir)
 	if !ok {
 		return nil, notListed(in.source)
 	}
 	l := &looked{what: addsNew, source: src, dir: src.Address, environ: in.environ, at: in.dir}
 	title := src.Shown()
 	var rep manifest.Report
-	if src.Kind == extension.FromGit {
-		var f *extension.Fetched
-		if f, rep = (extension.Git{Env: in.environ, LookPath: in.host.LookPath, Clock: in.clk}).Get(ctx, in.lay, src.Address, "", in.host); f != nil {
+	if src.Kind == extform.FromGit {
+		var f *disk.Fetched
+		if f, rep = (disk.Git{Env: in.environ, LookPath: in.host.LookPath, Clock: in.clk}).Get(ctx, in.lay, src.Address, "", in.host); f != nil {
 			l.version, l.dir, l.copy = f.Version, f.Dir, f.Copy()
 			if err := f.KeepAddress(src.Address); err != nil {
 				return l, err
@@ -191,15 +192,15 @@ func lookForAdd(ctx context.Context, in lookedFor) (*looked, error) {
 		return l, &unfit{title, rep.Problems}
 	}
 	l.took(rep)
-	if _, byName := extension.ListAvailable().Find(in.source); byName && l.m.Name != in.source {
+	if _, byName := extform.ListAvailable().Find(in.source); byName && l.m.Name != in.source {
 		return l, &unfit{src.Shown(), []string{fmt.Sprintf("the list names it %q and its manifest %q", in.source, l.m.Name)}}
 	}
 	l.name = cmp.Or(in.name, l.m.Name)
 	if err := manifest.CheckName(l.name); err != nil {
 		return l, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: err.Error()}
 	}
-	if extension.Data(in.lay, l.name) {
-		l.data = extension.DataAt(in.lay, l.name, in.home)
+	if disk.Data(in.lay, l.name) {
+		l.data = disk.DataAt(in.lay, l.name, in.home)
 	}
 	return l, nil
 }
@@ -213,7 +214,7 @@ func (l *looked) took(rep manifest.Report) {
 // notListed is the error of a name that is not on the list of extensions.
 func notListed(name string) error {
 	msg := fmt.Sprintf("no extension named %q is listed", name)
-	if names := extension.ListAvailable().Names(); len(names) > 0 {
+	if names := extform.ListAvailable().Names(); len(names) > 0 {
 		msg += " (listed: " + strings.Join(names, ", ") + ")"
 	}
 	return &api.Error{Code: "not_listed", Exit: api.ExitError,
@@ -227,12 +228,12 @@ func stays(format string, a ...any) error {
 
 func lookForUpdate(ctx context.Context, in lookedFor) (*looked, error) {
 	x, r, name := in.x, in.row, in.x.Name
-	l := &looked{what: updates, name: name, source: extension.Source{Kind: r.Source.Kind, Address: r.Source.Shown()}, from: r.Revision, was: r.Version, environ: in.environ, x: x, row: r}
+	l := &looked{what: updates, name: name, source: extform.Source{Kind: r.Source.Kind, Address: r.Source.Shown()}, from: r.Revision, was: r.Version, environ: in.environ, x: x, row: r}
 	fix := func() string { return strings.TrimSuffix(x.Unusable(), ".") }
 	if r.Unread != "" {
 		return nil, stays("%s cannot be used: %s", name, fix())
 	}
-	if r.Source.Kind == extension.FromFolder {
+	if r.Source.Kind == extform.FromFolder {
 		place := in.home(r.Source.Address)
 		if in.back {
 			return nil, stays("%s runs in place from %s and has no previous version", name, place)
@@ -245,7 +246,7 @@ func lookForUpdate(ctx context.Context, in lookedFor) (*looked, error) {
 		l.took(rep)
 		l.was, l.version = l.m.Version, l.m.Version
 		was, _ := manifest.Parse([]byte(r.Manifest), in.host.Version)
-		g := extension.Gain(x, was, l.m)
+		g := extform.Gain(x, was, l.m)
 		serves := l.m.Service != nil && !r.ServiceOff // which takes a change up at its next start
 		if !serves && len(l.m.Environment) == 0 && l.text == r.Manifest && len(g.Labels)+len(g.Permissions) == 0 {
 			l.nothing = fmt.Sprintf("%s runs in place from %s; a change there takes effect at once.", name, place)
@@ -267,7 +268,7 @@ func lookForUpdate(ctx context.Context, in lookedFor) (*looked, error) {
 		l.took(rep)
 		return l, nil
 	}
-	f, rep := (extension.Git{Env: in.environ, LookPath: in.host.LookPath, Clock: in.clk}).Get(ctx, in.lay, r.Source.Address, "", in.host)
+	f, rep := (disk.Git{Env: in.environ, LookPath: in.host.LookPath, Clock: in.clk}).Get(ctx, in.lay, r.Source.Address, "", in.host)
 	if f == nil {
 		return nil, stays("%s stays at version %s: %s", name, r.Version, strings.Join(rep.Problems, "; "))
 	}
@@ -290,7 +291,7 @@ func lookForUpdate(ctx context.Context, in lookedFor) (*looked, error) {
 			return nil, stays("%s is up to date (version %s) but cannot be used: %s", name, r.Version, fix())
 		}
 		return nil, stays("%s is up to date (version %s) but has a problem: %s", name, r.Version, strings.Join(now.Problems, "; "))
-	case extension.Earlier(f.Version, r.Version): // a tag was deleted: no quiet step back
+	case disk.Earlier(f.Version, r.Version): // a tag was deleted: no quiet step back
 		return l, stays("%s stays at version %s: the highest version tag of its repository is v%s, an earlier one", name, r.Version, f.Version)
 	case !rep.OK():
 		return l, stays("%s stays at version %s: %s", name, r.Version, strings.Join(rep.Problems, "; "))
@@ -301,7 +302,7 @@ func lookForUpdate(ctx context.Context, in lookedFor) (*looked, error) {
 
 // lookOp answers a command that shows a menu.
 func (m *Module) lookOp(call *core.Call) {
-	var a extension.LookArgs
+	var a extform.LookArgs
 	if err := call.Args(&a); err != nil {
 		call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: "The request does not read."})
 		return
@@ -312,7 +313,7 @@ func (m *Module) lookOp(call *core.Call) {
 	}
 	in := lookedFor{source: string(a.Source), name: a.Name, dir: string(a.Dir), environ: environ, back: a.Back}
 	reply := func(l *looked, err error) {
-		out := extension.LookReply{Name: a.Extension}
+		out := extform.LookReply{Name: a.Extension}
 		if in.x != nil {
 			m.shows(&out, in.x, in.row)
 		}
@@ -363,7 +364,7 @@ func (m *Module) lookOp(call *core.Call) {
 // failed answers with why, whatever sort of error it is.
 func (m *Module) failed(call *core.Call, err error) {
 	var e *api.Error
-	var u *extension.UpdatingError
+	var u *extform.UpdatingError
 	switch {
 	case errors.As(err, &e):
 		call.Fail(e)
@@ -375,9 +376,9 @@ func (m *Module) failed(call *core.Call, err error) {
 }
 
 // shows is what a menu needs of an installed extension.
-func (m *Module) shows(out *extension.LookReply, x *extension.Installed, r extension.Row) {
+func (m *Module) shows(out *extform.LookReply, x *extform.Installed, r extform.Row) {
 	r.Source.Address = r.Source.Shown()
-	out.Row, out.Agreed, out.Secrets = r, r.Manifest, extension.HeldSecrets(x)
+	out.Row, out.Agreed, out.Secrets = r, r.Manifest, HeldSecrets(x)
 	out.Problem, out.Fix, out.Rests, out.Source = x.Problem, x.Fix, x.Rests, r.Source
 	if x.Manifest != nil {
 		out.Manifest = manifestOf(x)
@@ -385,13 +386,13 @@ func (m *Module) shows(out *extension.LookReply, x *extension.Installed, r exten
 	if r.Report != nil && r.Report.On {
 		out.ReportReason = m.book.ReportReason(x.Name)
 	}
-	if extension.Data(m.c.Layout(), x.Name) {
-		out.Data = extension.DataAt(m.c.Layout(), x.Name, m.home)
+	if disk.Data(m.c.Layout(), x.Name) {
+		out.Data = disk.DataAt(m.c.Layout(), x.Name, m.home)
 	}
 }
 
 func (m *Module) lookEndOp(call *core.Call) {
-	var a extension.LookEndArgs
+	var a extform.LookEndArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return

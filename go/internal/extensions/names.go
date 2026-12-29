@@ -8,7 +8,6 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/events"
-	"nestbox/internal/extension"
 	"nestbox/internal/logx"
 )
 
@@ -56,7 +55,7 @@ func (n *names) look() {
 	for name := range *n.book.rows.Load() {
 		taken = append(taken, name)
 	}
-	taken = extension.Clashes(taken, n.book.words)
+	taken = Clashes(taken, n.book.words)
 	slices.Sort(taken)
 	text := strings.Join(taken, ", ")
 	if text == n.told {

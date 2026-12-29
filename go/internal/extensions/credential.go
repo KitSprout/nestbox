@@ -6,7 +6,8 @@ import (
 	"time"
 
 	"nestbox/internal/core"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -19,11 +20,11 @@ const proveAgain = time.Minute
 
 // prove gives the extension name of the row r a credential of its own where it has none:
 // none was made yet, or its file does not hold the one that the row knows.
-func prove(lay layout.Layout, name string, r *extension.Row) error {
-	if r.Unread != "" || r.Known(extension.Credential(lay, name)) {
+func prove(lay layout.Layout, name string, r *extform.Row) error {
+	if r.Unread != "" || r.Known(extform.Credential(lay, name)) {
 		return nil
 	}
-	hash, err := extension.IssueCredential(lay, name)
+	hash, err := disk.IssueCredential(lay, name)
 	if err != nil {
 		return err
 	}
@@ -41,14 +42,14 @@ func (b *book) proveAll() {
 	left, given := false, false
 	for _, name := range slices.Sorted(maps.Keys(*b.rows.Load())) {
 		r, _ := b.row(name)
-		if r.Unread != "" || r.Known(extension.Credential(b.lay, name)) {
+		if r.Unread != "" || r.Known(extform.Credential(b.lay, name)) {
 			continue
 		}
 		err := prove(b.lay, name, &r)
 		if err != nil {
 			err = logx.Code(err, "file_write")
 		} else {
-			err = b.keep(name, func(row *extension.Row) { row.Credential, row.Messages = r.Credential, r.Messages })
+			err = b.keep(name, func(row *extform.Row) { row.Credential, row.Messages = r.Credential, r.Messages })
 		}
 		if err != nil {
 			left = true
@@ -75,11 +76,11 @@ func (a asking) Known(name, credential string) bool {
 }
 
 // SetTargets tells the extension's program too, whose configuration they are a part of.
-func (a asking) SetTargets(tx *store.Tx, name, scheme string, targets []extension.Target) error {
+func (a asking) SetTargets(tx *store.Tx, name, scheme string, targets []extform.Target) error {
 	a.c.At(a.c.Now(), core.Act, "extensions.targets", func() { a.channels.Changed(name) })
 	return a.book.SetTargets(tx, name, scheme, targets)
 }
 
-func (a asking) One(name string, then func(x *extension.Installed)) {
+func (a asking) One(name string, then func(x *extform.Installed)) {
 	a.Fresh(name, func() { then(a.of(name)) })
 }

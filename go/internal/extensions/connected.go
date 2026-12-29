@@ -6,8 +6,9 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/listing"
 	"nestbox/internal/extensions/requests"
+	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -28,11 +29,11 @@ func (x connected) Config(name string) (*envelope.Config, int, error) {
 	if e == nil || e.Manifest == nil || e.Manifest.Service == nil {
 		return nil, 0, errNoManifest
 	}
-	var targets map[string][]extension.Target
+	var targets map[string][]extform.Target
 	if err := x.c.Tx(func(tx *store.Tx) (err error) { targets, err = x.Targets(tx); return }); err != nil {
 		return nil, 0, logx.Code(err, "db_read")
 	}
-	cfg, err := requests.ConfigOf(name, e.Manifest, extension.ChoicesOf(e), targets[name])
+	cfg, err := requests.ConfigOf(name, e.Manifest, listing.ChoicesOf(e), targets[name])
 	return cfg, max(e.Manifest.Service.Window, 1), err
 }
 
@@ -45,21 +46,21 @@ func (x connected) Answer(name string, asked []envelope.Envelope, done func([]en
 const saysWrite = time.Second
 
 // saidBy is what was said last by the extension name of the row r.
-func (b *book) saidBy(name string, r extension.Row) extension.Says {
+func (b *book) saidBy(name string, r extform.Row) extform.Says {
 	if s, ok := b.said[name]; ok {
 		return s
 	}
 	return r.Says
 }
 
-func (x connected) Says(name string, pid int, change func(*extension.Says)) {
+func (x connected) Says(name string, pid int, change func(*extform.Says)) {
 	r, ok := x.row(name)
 	if !ok {
 		return
 	}
 	record, _ := x.c.Services().Record(ipc.Extension(name))
 	last := x.saidBy(name, r)
-	says := extension.Says{Run: pid, Began: record.Started}
+	says := extform.Says{Run: pid, Began: record.Started}
 	if last.Run == pid && last.Began.Equal(record.Started) {
 		says = last
 	}
@@ -74,14 +75,14 @@ func (x connected) Says(name string, pid int, change func(*extension.Says)) {
 	x.c.At(x.c.Now().Add(saysWrite), core.Act, "extensions.says", func() {
 		says := x.said[name]
 		delete(x.said, name)
-		if err := x.keep(name, func(r *extension.Row) { r.Says = says }); err != nil {
+		if err := x.keep(name, func(r *extform.Row) { r.Says = says }); err != nil {
 			x.c.Log().WarnErr("extensions.says", err, "what an extension says of itself could not be kept", "extension", name)
 		}
 	})
 }
 
 // same says whether nothing differs but the time at which the same was said again.
-func same(a, b extension.Says) bool {
+func same(a, b extform.Says) bool {
 	return a.Run == b.Run && a.Began.Equal(b.Began) && a.Page == b.Page && (a.Health == nil) == (b.Health == nil) &&
 		(a.Health == nil || a.Health.State == b.Health.State && a.Health.Message == b.Health.Message)
 }
@@ -91,7 +92,7 @@ func (x connected) Opened(name string) { x.c.Notify(installed.NotifyOpened, name
 // Carry hands something to the extension name over the channel of its background service,
 // where that is what takes it: false where a program is run for it, as while the user keeps
 // the service off.
-func (b *book) Carry(name, id string, form func(number int) (envelope.Envelope, error), limit func(m *manifest.Manifest) time.Duration, done func(extension.Outcome)) bool {
+func (b *book) Carry(name, id string, form func(number int) (envelope.Envelope, error), limit func(m *manifest.Manifest) time.Duration, done func(extform.Outcome)) bool {
 	x := b.of(name)
 	if b.channels == nil || x == nil || x.Problem != "" || x.Manifest == nil || x.Manifest.Service == nil || x.Manifest.Service.Channel != ipc.ChannelStdio ||
 		x.Record.ServiceOff || x.ServiceHeld() {
@@ -99,7 +100,7 @@ func (b *book) Carry(name, id string, form func(number int) (envelope.Envelope, 
 	}
 	e, err := form(x.Manifest.Interface)
 	if err != nil {
-		done(extension.Outcome{End: extension.Fault, Reason: err.Error()})
+		done(extform.Outcome{End: extform.Fault, Reason: err.Error()})
 		return true
 	}
 	b.channels.Hand(name, e, limit(x.Manifest), done)

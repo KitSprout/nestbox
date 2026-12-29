@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 )
 
 // Command is a declared terminal command with what the command line reads
@@ -16,8 +16,8 @@ type Command struct {
 	Pos   []Positional
 	// Ext is set for a command of an installed extension: the extension, the
 	// command as its manifest declares it, and what each argument is.
-	Ext        *extension.Listed
-	ExtCommand extension.ListedCommand
+	Ext        *extform.Listed
+	ExtCommand extform.ListedCommand
 	ArgDocs    map[string]string
 }
 

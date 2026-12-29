@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 	"nestbox/internal/switchlog"
@@ -183,7 +183,7 @@ func TestWhereACutOffUpdateStoodIsKnownAfterTheDataWasPutBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := []string{"mail " + extension.LeftBefore, "relay " + extension.LeftSwitched}
+	want := []string{"mail " + disk.LeftBefore, "relay " + disk.LeftSwitched}
 	for try := range 2 {
 		j := convertData(t, newSwitching(lay))
 		if got := queryAll(t, openRaw(t, lay.DB()), `SELECT name || ' ' || unsettled FROM extensions_installed WHERE name IN ('mail', 'relay') ORDER BY name`); !slices.Equal(got, want) {

@@ -10,7 +10,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 )
 
 // Roles of the session a tool process runs under, from the service's
@@ -81,7 +81,7 @@ func (s *server) follow(ctx context.Context, first chan<- struct{}) {
 
 // list asks the warden for the list of tools once, and waits for as long as the
 // warden holds the answer back; false when it gave none.
-func (r relay) list(ctx context.Context, mark string) (reply extension.ToolsListReply, ok bool) {
+func (r relay) list(ctx context.Context, mark string) (reply extform.ToolsListReply, ok bool) {
 	dctx, cancel := clock.WithTimeout(ctx, r.clk, dialTimeout)
 	conn, err := api.Dial(dctx, r.lay.Socket())
 	cancel()
@@ -90,7 +90,7 @@ func (r relay) list(ctx context.Context, mark string) (reply extension.ToolsList
 	}
 	defer conn.Close()
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
-	req, err := api.NewPluginRequest(extension.OpToolsList, r.cid(), extension.ToolsListArgs{Mark: mark})
+	req, err := api.NewPluginRequest(extform.OpToolsList, r.cid(), extform.ToolsListArgs{Mark: mark})
 	if err != nil {
 		return reply, false
 	}

@@ -20,7 +20,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest/envelope"
 )
 
@@ -90,11 +90,11 @@ func Run(r *console.Run, c console.Command, p console.Parsed) int {
 	if name == "" {
 		return refuse(r, c.Synopsis, e, envelope.Refuse(envelope.BadArguments, "--extension is missing: whose request it is"))
 	}
-	credential := extension.Credential(r.Env.Layout, name)
+	credential := extform.Credential(r.Env.Layout, name)
 	if credential == "" {
 		return refuse(r, c.Synopsis, e, envelope.Refuse(envelope.NotAllowed, "no credential of an extension %q can be read", name))
 	}
-	return answered(r, c, e, ask(r, extension.RequestArgs{Extension: name, Credential: credential, Request: line}))
+	return answered(r, c, e, ask(r, extform.RequestArgs{Extension: name, Credential: credential, Request: line}))
 }
 
 // Wrong refuses a command line of which not even the options could be read.
@@ -131,7 +131,7 @@ func request(r *console.Run, e envelope.Envelope, given map[string][]string) (en
 }
 
 // ask makes the request until there is an answer or the wait is over.
-func ask(r *console.Run, a extension.RequestArgs) *envelope.Answer {
+func ask(r *console.Run, a extform.RequestArgs) *envelope.Answer {
 	ctx, cancel := clock.WithTimeout(context.Background(), r.Env.Clock, Wait)
 	defer cancel()
 	for {
@@ -143,14 +143,14 @@ func ask(r *console.Run, a extension.RequestArgs) *envelope.Answer {
 }
 
 // once makes the request once; away says that no warden took it, or one that is not ready.
-func once(r *console.Run, a extension.RequestArgs) (answer *envelope.Answer, away bool) {
+func once(r *console.Run, a extform.RequestArgs) (answer *envelope.Answer, away bool) {
 	failed := func(format string, with ...any) *envelope.Answer {
 		return &envelope.Answer{Error: envelope.Refuse(envelope.Internal, format, with...)}
 	}
 	if r.Env.Client == nil {
 		return failed("nestbox cannot be reached"), false
 	}
-	resp, err := r.Call(extension.OpRequest, a)
+	resp, err := r.Call(extform.OpRequest, a)
 	var e *api.Error
 	if err != nil && !errors.As(err, &e) {
 		return failed("nestbox did not answer: %v", err), false
@@ -167,7 +167,7 @@ func once(r *console.Run, a extension.RequestArgs) (answer *envelope.Answer, awa
 		}
 		return failed("%s", why), false
 	}
-	var reply extension.RequestReply
+	var reply extform.RequestReply
 	if err := resp.DecodeData(&reply); err != nil {
 		return failed("the answer of nestbox cannot be read: %v", err), false
 	}

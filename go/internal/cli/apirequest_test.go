@@ -13,21 +13,21 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest/envelope"
 )
 
 // requestWarden answers the requests of the extensions' programs.
 type requestWarden struct {
-	asked  []extension.RequestArgs
+	asked  []extform.RequestArgs
 	away   int // the first calls that find no warden, or one that starts; -1: every one
 	starts bool
 	answer func(e envelope.Envelope) *envelope.Answer
 }
 
 func (w *requestWarden) Call(req api.Request) (api.Response, error) {
-	var a extension.RequestArgs
-	if req.Op != extension.OpRequest || req.DecodeArgs(&a) != nil {
+	var a extform.RequestArgs
+	if req.Op != extform.OpRequest || req.DecodeArgs(&a) != nil {
 		return api.Response{}, errors.New("another operation: " + req.Op)
 	}
 	w.asked = append(w.asked, a)
@@ -46,7 +46,7 @@ func (w *requestWarden) Call(req api.Request) (api.Response, error) {
 	if err != nil {
 		return api.Response{}, err
 	}
-	return api.Reply(extension.RequestReply{Answer: line})
+	return api.Reply(extform.RequestReply{Answer: line})
 }
 
 func requestEnv(t *testing.T) (console.Env, *requestWarden) {
@@ -58,7 +58,7 @@ func requestEnv(t *testing.T) (console.Env, *requestWarden) {
 	env.Decls[0].Command(decl.Command{Name: "api config", Synopsis: "nestbox api config [--extension <name>]", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeConfig)})
 	env.Decls[0].Command(decl.Command{Name: "api ack", Synopsis: "nestbox api ack --id <id> --outcome <outcome>", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeAck)})
 	env.Decls[0].Command(decl.Command{Name: "api targets", Synopsis: "nestbox api targets", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeTargets)})
-	env.Decls[0].Command(decl.Command{Name: "api progress", Synopsis: "nestbox api progress", Kind: decl.CommandQuery, JSON: extension.ProgressReply{},
+	env.Decls[0].Command(decl.Command{Name: "api progress", Synopsis: "nestbox api progress", Kind: decl.CommandQuery, JSON: extform.ProgressReply{},
 		Flags: append(flags(envelope.TypeProgress), decl.Flag{Name: "id", Value: "id"}, decl.Flag{Name: "from", Value: "extension"})})
 	for _, name := range []string{"notes", "mail"} {
 		if _, err := coretest.IssueCredential(env.Layout, name); err != nil {
@@ -91,7 +91,7 @@ func TestARequestIsTheSameByOptionsAndAsOneObject(t *testing.T) {
 		if refused != nil || e.ID != "rep-1" || *e.Body.(*envelope.Ack) != want {
 			t.Errorf("%s: %+v, %v", name, e, refused)
 		}
-		if a := w.asked[0]; a.Extension != "mail" || a.Credential != extension.Credential(env.Layout, "mail") {
+		if a := w.asked[0]; a.Extension != "mail" || a.Credential != extform.Credential(env.Layout, "mail") {
 			t.Errorf("%s: as %s, with another credential", name, a.Extension)
 		}
 		if line := `{"protocol":2,"type":"answer","id":"rep-1","error":null}` + "\n"; len(c.args) == 1 && out != line || len(c.args) != 1 && out != "Noted: rep-1 is later.\n" {

@@ -8,13 +8,13 @@ import (
 	"strings"
 
 	"nestbox/internal/api"
-	"nestbox/internal/extension"
+	"nestbox/internal/extrun"
 	"nestbox/internal/manifest"
 )
 
 // codeExtensionFailed is the reason code of an extension's program that failed, for
 // the trace.
-const codeExtensionFailed = extension.CodeFailed
+const codeExtensionFailed = extrun.CodeFailed
 
 // begin gives an extension's call a context of its own, which ends when
 // Claude Code cancels the call or the session ends.
@@ -75,10 +75,10 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 	name := fmt.Sprintf("'nestbox %s %s'", x, command)
 	dir, _ := os.Getwd()
 	environ := os.Environ()
-	var run extension.RunReply
-	asked := s.relay.ask(ctx, extension.OpRun, cid, extension.RunArgs{Extension: x, Command: command, Input: args}.From(dir, environ, s.env.Clock.Now(), nil), &run)
+	var run extrun.RunReply
+	asked := s.relay.ask(ctx, extrun.OpRun, cid, extrun.RunArgs{Extension: x, Command: command, Input: args}.From(dir, environ, s.env.Clock.Now(), nil), &run)
 	over := func() {
-		s.relay.ask(context.WithoutCancel(ctx), extension.OpRunEnded, cid, extension.RunEndedArgs{Extension: x, Run: cid}, new(struct{}))
+		s.relay.ask(context.WithoutCancel(ctx), extrun.OpRunEnded, cid, extrun.RunEndedArgs{Extension: x, Run: cid}, new(struct{}))
 	}
 	if asked.isError && (ctx.Err() != nil || asked.code == codeTimeout) {
 		over() // it may be noted all the same

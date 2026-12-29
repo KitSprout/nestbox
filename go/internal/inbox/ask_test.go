@@ -12,7 +12,7 @@ import (
 	"nestbox/internal/core/question"
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/store"
@@ -566,7 +566,7 @@ func TestAMessageHandedOverGoesByTheListOfWhereItGoes(t *testing.T) {
 	w.answer("notes", "n1", "Later")
 	w.turnEnds("notes", "n1")
 	out, err := w.m.Reassign(id, "w1", inbox.Source{}, true)
-	if err != nil || out.Delivery != inbox.DeliverySubscribed || out.Next == nil || out.Next.What != extension.NextAsk {
+	if err != nil || out.Delivery != inbox.DeliverySubscribed || out.Next == nil || out.Next.What != extform.NextAsk {
 		t.Fatalf("%+v %v", out, err)
 	}
 	w.h.Settle()
@@ -764,7 +764,7 @@ func TestWhatDoesNotFitAfterTheAnswerIsNotAskedAboutAgainAtOnce(t *testing.T) {
 func TestAMessageWhoseNoteFillsTheTextIsNamedOnce(t *testing.T) {
 	t.Parallel()
 	w := lineWorld(t, automatic)
-	cred := w.install("ci", extension.HandlingTask, strings.Repeat("w", 8900), "notes")
+	cred := w.install("ci", extform.HandlingTask, strings.Repeat("w", 8900), "notes")
 	got, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "box/notes/1", Text: "red"})
 	if e != nil {
 		t.Fatal(e)

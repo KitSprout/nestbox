@@ -14,7 +14,8 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
+	"nestbox/internal/extrun"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/stored"
@@ -26,20 +27,20 @@ import (
 // The operations and their forms are the extension package's, which the
 // command line shares.
 const (
-	OpAPISend     = extension.OpAPISend
-	OpDelivery    = extension.OpDelivery
-	OpAPIPeople   = extension.OpAPIPeople
-	OpAPIProgress = extension.OpAPIProgress
+	OpAPISend     = extform.OpAPISend
+	OpDelivery    = extform.OpDelivery
+	OpAPIPeople   = extform.OpAPIPeople
+	OpAPIProgress = extform.OpAPIProgress
 )
 
 type (
-	APISendArgs   = extension.APISendArgs
-	APISendReply  = extension.APISendReply
-	DeliveryArgs  = extension.DeliveryArgs
-	DeliveryEdit  = extension.DeliveryEdit
-	DeliveryReply = extension.DeliveryReply
-	DeliveryShown = extension.DeliveryShown
-	DeliveryWay   = extension.DeliveryWay
+	APISendArgs   = extform.APISendArgs
+	APISendReply  = extform.APISendReply
+	DeliveryArgs  = extform.DeliveryArgs
+	DeliveryEdit  = extform.DeliveryEdit
+	DeliveryReply = extform.DeliveryReply
+	DeliveryShown = extform.DeliveryShown
+	DeliveryWay   = extform.DeliveryWay
 )
 
 // refusedSend is a refusal as an extension's program gets it: exit 3, or 7
@@ -47,7 +48,7 @@ type (
 func refusedSend(r *Refusal) *api.Error {
 	e := &api.Error{Code: "message_" + r.Reason, Message: r.Message, Exit: api.ExitNotAllowed}
 	if r.Reason == ReasonRate || r.Reason == ReasonCapacity {
-		e.Exit = extension.ExitLater
+		e.Exit = extrun.ExitLater
 	}
 	return e
 }
@@ -74,7 +75,7 @@ func (m *Module) apiSend(call *core.Call) {
 // apiSendKnown takes the message once the extension that sends it was read again.
 func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 	now := m.c.Now()
-	src := Source{Type: SourceExtension, ID: a.From, Address: extension.Address(a.From)}
+	src := Source{Type: SourceExtension, ID: a.From, Address: extform.Address(a.From)}
 	d := Draft{Kind: KindMessage, Source: src, To: a.To, Body: a.Text, Labels: a.Labels, ReplyTo: a.ReplyTo, SourceMsgID: a.ID,
 		Handling: a.Handling}
 	sending, ok := core.Extensions(m.c).Sending(a.From)
@@ -95,7 +96,7 @@ func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 		badArgs(call, "A message needs text.")
 		return
 	}
-	if a.Handling != "" && a.Handling != extension.HandlingData {
+	if a.Handling != "" && a.Handling != extform.HandlingData {
 		badArgs(call, "handling: a message can only be lowered to data, information only.")
 		return
 	}
@@ -170,5 +171,5 @@ func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 		call.FailErr(err)
 		return
 	}
-	call.Reply(APISendReply{Schema: extension.APISendSchema, ID: out.ID, Delivery: out.Delivery, Next: out.Next, Duplicate: out.Duplicate})
+	call.Reply(APISendReply{Schema: extform.APISendSchema, ID: out.ID, Delivery: out.Delivery, Next: out.Next, Duplicate: out.Duplicate})
 }

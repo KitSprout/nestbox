@@ -20,7 +20,8 @@ import (
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/layout"
@@ -109,19 +110,19 @@ func asksWith(t *testing.T, host, git string) *asks {
 func (a *asks) pigeon(how, task string) {
 	a.t.Helper()
 	lay := a.c.Layout()
-	hash, err := extension.IssueCredential(lay, "pigeon")
+	hash, err := disk.IssueCredential(lay, "pigeon")
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	s := extension.Sending{Credential: hash, Folders: []string{"git", "docs"}, Handling: how, Task: task, From: extension.Allowed{All: true},
+	s := extform.Sending{Credential: hash, Folders: []string{"git", "docs"}, Handling: how, Task: task, From: extform.Allowed{All: true},
 		Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./p"}}, {Kind: "reply", Run: []string{"./p"}}}, Inbox: &manifest.Inbox{Kinds: []string{manifest.KindPerson}}}
-	if err := coretest.SaveExtension(lay, "pigeon", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/pigeon"}, Messages: &s}); err != nil {
+	if err := coretest.SaveExtension(lay, "pigeon", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: "/x/pigeon"}, Messages: &s}); err != nil {
 		a.t.Fatal(err)
 	}
 	core.Extensions(a.c).Changed("pigeon")
 	a.h.Settle()
-	a.cred["pigeon"] = extension.Credential(lay, "pigeon")
-	if r := a.h.Call(coretest.Other(), false, inbox.OpAPIPeople, extension.PeopleArgs{From: "pigeon", Credential: a.cred["pigeon"], People: []extension.Person{{Name: "kim"}, {Name: "lee"}}}); !r.OK {
+	a.cred["pigeon"] = extform.Credential(lay, "pigeon")
+	if r := a.h.Call(coretest.Other(), false, inbox.OpAPIPeople, extform.PeopleArgs{From: "pigeon", Credential: a.cred["pigeon"], People: []extform.Person{{Name: "kim"}, {Name: "lee"}}}); !r.OK {
 		a.t.Fatalf("%+v", r.Error)
 	}
 	a.h.Settle()
@@ -130,7 +131,7 @@ func (a *asks) pigeon(how, task string) {
 func (a *asks) writes(person string, n int) {
 	a.t.Helper()
 	for i := range n {
-		if r := a.h.Call(coretest.Other(), false, inbox.OpAPISend, inbox.APISendArgs{From: "pigeon", Credential: a.cred["pigeon"], Person: &extension.PersonInput{Name: person}, Text: fmt.Sprint("hello ", i)}); !r.OK {
+		if r := a.h.Call(coretest.Other(), false, inbox.OpAPISend, inbox.APISendArgs{From: "pigeon", Credential: a.cred["pigeon"], Person: &extform.PersonInput{Name: person}, Text: fmt.Sprint("hello ", i)}); !r.OK {
 			a.t.Fatalf("%+v", r.Error)
 		}
 		a.h.Advance(time.Second)
@@ -249,7 +250,7 @@ func TestASessionAsksForMessagesAndTheListsChangeOnTheYes(t *testing.T) {
 	t.Parallel()
 	a := asksWith(t, kim3, "")
 	a.sessions[2].Active = false // git/3 is closed, so the messages wait for it
-	a.pigeon(extension.HandlingData, "")
+	a.pigeon(extform.HandlingData, "")
 	a.writes("kim", 14)
 	a.modes["cse_g2"] = "default"
 	id, text := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"automatic"}`)
@@ -412,7 +413,7 @@ func TestTheTextOfAnItemForTheEntryThatSeesSendersAloneSaysSo(t *testing.T) {
 	a.h.Decode(r, &p)
 	a.h.Call(coretest.Terminal(), true, coredecl.OpConfirm, change.ConfirmArgs{ID: p.ID})
 	a.h.Settle()
-	a.pigeon(extension.HandlingData, "")
+	a.pigeon(extform.HandlingData, "")
 	a.modes["cse_e1"], a.modes["cse_g2"] = "default", "default"
 	id, text := a.subscribe("entry/1", inbox.OpSubscribe, `{"from":"extension:pigeon","way":"automatic"}`)
 	sameText(t, "into the entry", text, "Messages from extension:pigeon start a turn in entry/1 as soon as they arrive."+told+
@@ -449,7 +450,7 @@ func TestAnItemGoesIntoTheListThatDecidesForItsMessages(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			a := asksWith(t, c.host, c.git)
-			a.pigeon(extension.HandlingData, "")
+			a.pigeon(extform.HandlingData, "")
 			id, _ := a.subscribe("git/2", inbox.OpSubscribe, c.items)
 			answer := a.mustYes("git/2", id)
 			a.want(c.name, c.wantHost, c.wantGit)
@@ -480,7 +481,7 @@ func TestAnItemGoesIntoTheListThatDecidesForItsMessages(t *testing.T) {
 func TestAFoldersSessionAnswersOnlyWhatItAskedForItself(t *testing.T) {
 	t.Parallel()
 	a := asksWith(t, "", "")
-	a.pigeon(extension.HandlingData, "")
+	a.pigeon(extform.HandlingData, "")
 	id, _ := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"}`)
 	set := a.tool("entry/1", coredecl.ToolPropose, change.ProposeArgs{Kind: "setting", Content: json.RawMessage(`{"key":"inbox.capacity","value":"20"}`)})
 	var said string
@@ -543,7 +544,7 @@ func TestTwoSessionsAskAndBothAreAnsweredInEitherOrder(t *testing.T) {
 	const kim, lee = `{ from = "person:kim", session = "git/3", way = "next_turn" }`, `{ from = "person:lee", session = "git/4", way = "next_turn" }`
 	for first, second := range map[string]string{"git/3": "git/4", "git/4": "git/3"} {
 		a := asksWith(t, "", "")
-		a.pigeon(extension.HandlingData, "")
+		a.pigeon(extform.HandlingData, "")
 		ids := map[string]string{}
 		ids["git/3"], _ = a.subscribe("git/3", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"}`)
 		ids["git/4"], _ = a.subscribe("git/4", inbox.OpSubscribe, `{"from":"person:lee","way":"next_turn"}`)
@@ -565,7 +566,7 @@ func TestTwoSessionsAskAndBothAreAnsweredInEitherOrder(t *testing.T) {
 		a.want("all undone", "", "-")
 	}
 	a := asksWith(t, "", "")
-	a.pigeon(extension.HandlingData, "")
+	a.pigeon(extform.HandlingData, "")
 	other, _ := a.subscribe("git/3", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"}`)
 	old, _ := a.subscribe("git/4", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"}`)
 	id, text := a.subscribe("git/4", inbox.OpSubscribe, `{"from":"person:kim","way":"automatic"}`)
@@ -599,7 +600,7 @@ func TestAYesCountsForTheListsAsTheyStandThen(t *testing.T) {
 	}
 	begin := func() (*asks, string) {
 		a := asksWith(t, kim3, "")
-		a.pigeon(extension.HandlingData, "")
+		a.pigeon(extform.HandlingData, "")
 		id, _ := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"automatic"}`)
 		return a, id
 	}
@@ -678,7 +679,7 @@ func TestAYesCountsForTheListsAsTheyStandThen(t *testing.T) {
 func TestWhatASessionCannotAskForIsRefusedWithTheReason(t *testing.T) {
 	t.Parallel()
 	a := asksWith(t, `{ session = "git/2", way = "automatic" }, { from = "person:kim", kind = "reply", session = "git/2", way = "next_turn" }`, "")
-	a.pigeon(extension.HandlingData, "")
+	a.pigeon(extform.HandlingData, "")
 	a.sessions = append(a.sessions, records.SessionRecord{ID: "cse_g9", Folder: "git", State: "active", Active: true}) // no address yet
 	for _, c := range []struct{ from, op, items, want string }{
 		{"git/2", inbox.OpSubscribe, ``, "Name in items which messages are to come in"},
@@ -778,7 +779,7 @@ Claude acts on what sessions ask for; extensions' messages are handled as set fo
 func TestASessionOpenedByHandAsksForNoMessages(t *testing.T) {
 	t.Parallel()
 	a := asksWith(t, "", "")
-	a.pigeon(extension.HandlingData, "")
+	a.pigeon(extform.HandlingData, "")
 	id, _ := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"}`)
 	for dir, want := range map[string]string{"/x/git": "opened by hand", "/elsewhere": "outside the folders nestbox lists"} {
 		for tool, args := range map[string]string{inbox.OpSubscribe: `{"items":[{"way":"next_turn"}]}`, inbox.OpUnsubscribe: `{}`,
@@ -852,7 +853,7 @@ func TestAnItemReachesTheFoldersListAlsoWhereItCameSince(t *testing.T) {
 	const kim, docs = `{ from = "person:kim", session = "git/2", way = "next_turn" }`, `{ from = "docs", session = "git/3", way = "next_turn" }`
 	for _, first := range []string{"git/2", "git/3"} {
 		a := asksWith(t, "", "")
-		a.pigeon(extension.HandlingData, "")
+		a.pigeon(extform.HandlingData, "")
 		ids := map[string]string{}
 		ids["git/2"], _ = a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"}`)
 		ids["git/3"], _ = a.subscribe("git/3", inbox.OpSubscribe, `{"from":"docs","way":"next_turn"}`)
@@ -863,7 +864,7 @@ func TestAnItemReachesTheFoldersListAlsoWhereItCameSince(t *testing.T) {
 		}
 	}
 	a := asksWith(t, "", "")
-	a.pigeon(extension.HandlingData, "")
+	a.pigeon(extform.HandlingData, "")
 	id, _ := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"},{"from":"docs","way":"next_turn"}`)
 	a.mustYes("git/2", id)
 	a.want("both at once", kim, kim+", "+strings.Replace(docs, "git/3", "git/2", 1))
@@ -893,7 +894,7 @@ func TestRevertsOfAFoldersListKeepWhatOthersPutIn(t *testing.T) {
 		a.want("both undone", host, "-")
 	}
 	a := asksWith(t, host, "")
-	a.pigeon(extension.HandlingData, "")
+	a.pigeon(extform.HandlingData, "")
 	id, _ := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"}`)
 	a.mustYes("git/2", id)
 	a.revert(id)
@@ -911,7 +912,7 @@ func TestRevertsOfAFoldersListKeepWhatOthersPutIn(t *testing.T) {
 		t.Errorf("an archived session's item did not come back: %s", h)
 	}
 	a = asksWith(t, host, "")
-	a.pigeon(extension.HandlingData, "")
+	a.pigeon(extform.HandlingData, "")
 	id, _ = a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"}`)
 	a.mustYes("git/2", id)
 	a.revert(id)
@@ -928,7 +929,7 @@ func TestRevertsOfAFoldersListKeepWhatOthersPutIn(t *testing.T) {
 	}
 	// What waits for several is told of each.
 	a = asksWith(t, "", "")
-	a.pigeon(extension.HandlingData, "")
+	a.pigeon(extform.HandlingData, "")
 	a.writes("kim", 1)
 	a.writes("lee", 1)
 	if _, text := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"},{"from":"person:lee","way":"next_turn"}`); strings.Count(text, "This includes 1 that is waiting") != 2 {

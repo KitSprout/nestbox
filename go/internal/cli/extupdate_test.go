@@ -12,7 +12,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 )
 
@@ -224,7 +224,7 @@ func TestAnExtensionIsAddedByItsNameOnTheList(t *testing.T) {
 	tagged(t, repo, "1.0.0", map[string]string{manifest.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
 	tagged(t, other, "1.0.0", map[string]string{manifest.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
 
-	defer extension.SetAvailable(extension.Available{Extensions: []extension.Offered{}})()
+	defer extform.SetAvailable(extform.Available{Extensions: []extform.Offered{}})()
 	if code, out, errOut := manage(env, nil, "extensions", "available"); code != 0 || out != "" || errOut != "No extensions listed.\n" {
 		t.Errorf("an empty list: %d %q %q", code, out, errOut)
 	}
@@ -233,7 +233,7 @@ func TestAnExtensionIsAddedByItsNameOnTheList(t *testing.T) {
 		t.Errorf("a name with an empty list: %d %q", code, errOut)
 	}
 
-	defer extension.SetAvailable(extension.Available{Extensions: []extension.Offered{
+	defer extform.SetAvailable(extform.Available{Extensions: []extform.Offered{
 		{Name: "fetched", Repository: "file://" + repo, Homepage: "https://fetched.example.com/", Description: "Fetched from a repository."},
 		{Name: "renamed", Repository: "file://" + other, Description: "Listed under another name."}}})()
 	if code, out, errOut := manage(env, nil, "extensions", "available"); code != 0 || errOut != "" ||

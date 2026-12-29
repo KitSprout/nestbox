@@ -10,7 +10,7 @@ import (
 
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
@@ -377,7 +377,7 @@ func TestAnAnswerOfAPersonAddressedWithTheirFolderIsForetoldAsItComes(t *testing
 	w := newWorld(t, opt{keep: true, folders: notes(`{from = "person:amy", way = "next_turn"}`)})
 	w.open("a", "notes", "1")
 	cred := w.inboxExt("relay", true, 0)
-	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
+	if e := w.people("relay", cred, extform.Person{Name: "amy"}); e != nil {
 		t.Fatal(e)
 	}
 	for _, to := range []string{"person:amy", "person:amy/relay"} {

@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 )
 
 // OpTargets lists whom a session can write to; the tool has its name.
@@ -21,16 +21,16 @@ func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
 func Declare(d *decl.Decl) {
 	d.Noun("api", "What an extension's program asks of nestbox.")
 	d.Op(
-		decl.Op{Name: extension.OpAPISend, Kind: decl.Query, Args: extension.APISendArgs{}, Reply: extension.APISendReply{},
+		decl.Op{Name: extform.OpAPISend, Kind: decl.Query, Args: extform.APISendArgs{}, Reply: extform.APISendReply{},
 			Doc: "Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, an open session that called one of its tools, the session whose message it answers, or no folder."},
-		decl.Op{Name: extension.OpDelivery, Kind: decl.Query, Args: extension.DeliveryArgs{}, Reply: extension.DeliveryReply{},
+		decl.Op{Name: extform.OpDelivery, Kind: decl.Query, Args: extform.DeliveryArgs{}, Reply: extform.DeliveryReply{},
 			Doc: "Say how an extension's messages come into each folder's sessions, and which settings would make that as asked."},
-		decl.Op{Name: extension.OpAPIPeople, Kind: decl.Query, Args: extension.PeopleArgs{}, Reply: extension.PeopleReply{},
+		decl.Op{Name: extform.OpAPIPeople, Kind: decl.Query, Args: extform.PeopleArgs{}, Reply: extform.PeopleReply{},
 			Doc: "Take an inbox extension's whole list of the people it carries messages to, in place of its earlier one."},
-		decl.Op{Name: extension.OpAPIProgress, Kind: decl.Query, Args: extension.ProgressArgs{}, Reply: extension.ProgressReply{},
+		decl.Op{Name: extform.OpAPIProgress, Kind: decl.Query, Args: extform.ProgressArgs{}, Reply: extform.ProgressReply{},
 			Doc: "Keep how far a message an inbox extension carries to a person has come."},
 	)
-	d.Command(decl.Command{Name: "api send", Brief: "send a message from an extension", JSON: extension.APISendReply{},
+	d.Command(decl.Command{Name: "api send", Brief: "send a message from an extension", JSON: extform.APISendReply{},
 		Examples: []decl.Example{
 			{Line: `nestbox api send --from nightly --text "Backup failed: the disk is full"`, Doc: "Send a message that belongs to no folder."},
 			{Line: `nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Backup done"`, Doc: "Send to the folder notes, once for this id, valid for two days."},
@@ -60,7 +60,7 @@ func Declare(d *decl.Decl) {
 			{Name: "expires", Value: "time", Doc: "when it expires unhandled: a time, or a duration from now"},
 			{Name: "handling", Value: "data", Doc: "this message is information only, whatever you chose for the extension's messages"},
 			{Name: "person", Value: "json", Doc: "an inbox extension's only: the person elsewhere who wrote it, as JSON with name required"}}})
-	d.Command(decl.Command{Name: "api people", Brief: "register the people an inbox extension reaches", JSON: extension.PeopleReply{},
+	d.Command(decl.Command{Name: "api people", Brief: "register the people an inbox extension reaches", JSON: extform.PeopleReply{},
 		Examples: []decl.Example{
 			{Line: "nestbox api people --from relay", Doc: "Register the people the inbox extension relay reaches, read as JSON from standard input, such as {\"people\": [{\"name\": \"amy\", \"title\": \"Amy\", \"folders\": [\"notes\"]}]}."},
 		},
@@ -73,7 +73,7 @@ func Declare(d *decl.Decl) {
 			"The exit code is 0 when the list was taken, 2 when one entry is wrong (the list is refused whole, naming it), " +
 			"3 when the extension is no inbox extension, and 7 when it can be sent again later.",
 		Flags: []decl.Flag{{Name: "from", Value: "extension", Doc: "the inbox extension, by the name it is installed under"}}})
-	d.Command(decl.Command{Name: "api progress", Brief: "say how far a message to a target has come", JSON: extension.ProgressReply{},
+	d.Command(decl.Command{Name: "api progress", Brief: "say how far a message to a target has come", JSON: extform.ProgressReply{},
 		JSONNote: "This is the answer to an extension of interface 1. With `--message-id`, or an object on standard input, it is the envelope `answer` of the contract.",
 		Examples: []decl.Example{
 			{Line: "nestbox api progress --extension relay --message-id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --state delivered", Doc: "Say that a message the extension relay carries has reached the person."},

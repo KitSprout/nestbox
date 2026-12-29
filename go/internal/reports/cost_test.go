@@ -8,7 +8,7 @@ import (
 
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/reports"
 	"nestbox/internal/textfmt"
 )
@@ -35,7 +35,7 @@ func TestTheCostIsGivenToTheMillionthAndNotKnownWhereAPartOfItIsNot(t *testing.T
 	row("org-x", "pair", 0, 0.2)
 	row("", "torn", 0, 0.1)
 	row("org-x", "torn", 0)
-	answer := w.Call(coretest.Terminal(), true, extension.OpReport, extension.ReportArgs{})
+	answer := w.Call(coretest.Terminal(), true, extform.OpReport, extform.ReportArgs{})
 	doc := string(answer.Data)
 	for _, want := range []string{`"cost_usd":1234.567891}`, `"cost_usd":0.3}`, `"cost_usd":0.000001}`, `"cost_usd":0}`, `"cost_usd":2}`, `"cost_usd":null}`} {
 		if !strings.Contains(doc, want) {

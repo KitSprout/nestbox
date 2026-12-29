@@ -14,7 +14,7 @@ import (
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/parties"
@@ -293,7 +293,7 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 		return
 	}
 	m.looks(call)
-	var next *extension.Next
+	var next *extform.Next
 	why, given := "", ""
 	_ = m.c.Tx(func(tx *store.Tx) error {
 		decided, v, err := m.decisions(tx)

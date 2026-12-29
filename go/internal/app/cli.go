@@ -20,9 +20,10 @@ import (
 	"nestbox/internal/cli"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
+	"nestbox/internal/extensions/disk"
 	"nestbox/internal/extensions/tables"
+	"nestbox/internal/extform"
 	"nestbox/internal/folders"
 	"nestbox/internal/inbox"
 	"nestbox/internal/keeper/statefile"
@@ -128,16 +129,16 @@ const anyReader = math.MaxInt32
 
 // installedExtensions are the installed extensions by their names, by the database, and
 // those whose records an earlier version keeps as files.
-func installedExtensions(lay layout.Layout, reader int) (map[string]extension.Row, error) {
-	out := map[string]extension.Row{}
-	for _, name := range extension.FormerNames(lay) {
-		var r extension.Row
+func installedExtensions(lay layout.Layout, reader int) (map[string]extform.Row, error) {
+	out := map[string]extform.Row{}
+	for _, name := range disk.FormerNames(lay) {
+		var r extform.Row
 		b, err := os.ReadFile(lay.ExtensionRecord(name))
 		if err == nil {
 			err = json.Unmarshal(b, &r.Record)
 		}
 		if err != nil {
-			r = extension.Row{Unread: "its record cannot be read: " + err.Error()}
+			r = extform.Row{Unread: "its record cannot be read: " + err.Error()}
 		}
 		out[name] = r
 	}

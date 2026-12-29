@@ -17,7 +17,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/core/records"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/parties"
@@ -39,7 +39,7 @@ const outgoingExpiry = 7 * 24 * time.Hour
 // whether it takes it.
 // A reply to a message of its own is always let through, and kept as read
 // where it takes none.
-func forExtension(tx *store.Tx, hosts []string, d *Draft, name string, s extension.Sending) (taken bool, refusal *Refusal) {
+func forExtension(tx *store.Tx, hosts []string, d *Draft, name string, s extform.Sending) (taken bool, refusal *Refusal) {
 	_, matches := manifest.TakeFor(s.Subscribe, d.Kind, parties.NamesOf(hosts, d.Source), d.Labels)
 	if d.Kind == KindReply {
 		if orig, err := stored.Get(tx, d.ReplyTo); err == nil && orig.Source.Type == SourceExtension && orig.Source.ID == name {
@@ -184,7 +184,7 @@ func (s itemSide) end(tx *store.Tx, t handover.Task, state, note string) (bool, 
 }
 
 func (s itemSide) HandedOver(tx *store.Tx, t handover.Task) error {
-	_, err := s.end(tx, t, StateRead, "handed to "+extension.Address(t.Extension))
+	_, err := s.end(tx, t, StateRead, "handed to "+extform.Address(t.Extension))
 	tx.AfterCommit(func() { s.m.failure(t.Extension, "") })
 	return err
 }
@@ -231,7 +231,7 @@ func (m *Module) settleFailure(name string) {
 	err := m.c.Tx(func(tx *store.Tx) error {
 		w, args := itemsWhere(StateFailed)
 		list, err := stored.Query(tx, w+" AND (m.target_address = ? OR m.target_type = ? AND m.via = ?)",
-			append(args, extension.Address(name), TargetPerson, name)...)
+			append(args, extform.Address(name), TargetPerson, name)...)
 		failed = len(list)
 		return err
 	})

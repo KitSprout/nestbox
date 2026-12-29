@@ -11,7 +11,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/coretest"
 	"nestbox/internal/download"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/claude"
 	"nestbox/internal/versions/nestbox"
@@ -49,7 +49,7 @@ func TestTheVersionsOfAnExtensionAreSweptToo(t *testing.T) {
 			t.Errorf("%s: %v, want %v", when, got, versions)
 		}
 	}
-	record := func(change func(*extension.Row)) {
+	record := func(change func(*extform.Row)) {
 		t.Helper()
 		if err := coretest.ChangeExtension(h.Layout, "notes", change); err != nil {
 			t.Fatal(err)
@@ -57,8 +57,8 @@ func TestTheVersionsOfAnExtensionAreSweptToo(t *testing.T) {
 		core.Extensions(x.c).Changed("notes")
 		h.Settle()
 	}
-	record(func(r *extension.Row) {
-		r.Record = extension.Record{Version: "1.3.0", Previous: "1.2.0", Source: extension.Source{Kind: extension.FromGit, Address: "https://git.example/notes"}}
+	record(func(r *extform.Row) {
+		r.Record = extform.Record{Version: "1.3.0", Previous: "1.2.0", Source: extform.Source{Kind: extform.FromGit, Address: "https://git.example/notes"}}
 	})
 	fill()
 	set := h.Layout.BackupSet("set-20270302T141007Z-0.4.1")
@@ -66,9 +66,9 @@ func TestTheVersionsOfAnExtensionAreSweptToo(t *testing.T) {
 		Versions: switchlog.Versions{Extensions: map[string]string{"notes": "1.0.0", "other": "1.1.0"}}})); err != nil {
 		t.Fatal(err)
 	}
-	record(func(r *extension.Row) { r.Unread = "damaged" })
+	record(func(r *extform.Row) { r.Unread = "damaged" })
 	want("with a record that cannot be read", "1.0.0", "1.1.0", "1.2.0", "1.3.0")
-	record(func(r *extension.Row) { r.Unread = "" })
+	record(func(r *extform.Row) { r.Unread = "" })
 	want("with a set", "1.0.0", "1.2.0", "1.3.0")
 	if err := os.RemoveAll(set); err != nil {
 		t.Fatal(err)

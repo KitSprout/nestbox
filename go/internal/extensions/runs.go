@@ -8,7 +8,9 @@ import (
 	"nestbox/internal/core/installed"
 	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/programs"
+	"nestbox/internal/extform"
+	"nestbox/internal/extrun"
 	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 )
@@ -27,9 +29,9 @@ const movedWait = 5 * time.Second
 
 func newRuns(c core.Core, b *book, s *services) {
 	r := &runs{c: c, book: b, services: s}
-	c.Handle(extension.OpRun, r.asked)
-	c.Handle(extension.OpRunEnded, func(call *core.Call) {
-		var a extension.RunEndedArgs
+	c.Handle(extrun.OpRun, r.asked)
+	c.Handle(extrun.OpRunEnded, func(call *core.Call) {
+		var a extrun.RunEndedArgs
 		if err := call.Args(&a); err != nil {
 			call.FailErr(err)
 			return
@@ -41,13 +43,13 @@ func newRuns(c core.Core, b *book, s *services) {
 
 // ordered is what the worker made of a request.
 type ordered struct {
-	reply   extension.RunReply
+	reply   extrun.RunReply
 	refused *api.Error
 	there   bool
 }
 
 func (r *runs) asked(call *core.Call) {
-	var a extension.RunArgs
+	var a extrun.RunArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
@@ -56,7 +58,7 @@ func (r *runs) asked(call *core.Call) {
 	if call.Caller.Hand {
 		r.c.Notify(core.NotifyHandPlaced, call.Caller)
 		if dir := call.Caller.Dir; dir != "" {
-			a.Dir = extension.Text(dir) // its tool process stays in the folder the session was opened in
+			a.Dir = api.Text(dir) // its tool process stays in the folder the session was opened in
 		}
 	}
 	call.Later()
@@ -65,21 +67,21 @@ func (r *runs) asked(call *core.Call) {
 
 // order answers with the run, once the extension's data is in its place or was waited
 // for as long as may be.
-func (r *runs) order(call *core.Call, a extension.RunArgs, who extension.RunCaller) {
+func (r *runs) order(call *core.Call, a extrun.RunArgs, who programs.RunCaller) {
 	name, now, folders := a.Extension, r.c.Now(), r.c.Facts().Folders()
-	reading(r.book, name, nil, nil, func(found []*extension.Installed, h manifest.Host) (o ordered) {
+	reading(r.book, name, nil, nil, func(found []*extform.Installed, h manifest.Host) (o ordered) {
 		if len(found) == 0 {
 			return o
 		}
 		o.there = true
 		h.LookPath = manifest.LookPathIn([]string{"PATH=" + string(a.Path)})
-		o.reply, o.refused = extension.Order(r.c.Layout(), found[0], a, who, h, now, folders)
+		o.reply, o.refused = programs.Order(r.c.Layout(), found[0], a, who, h, now, folders)
 		return o
 	}, func(o ordered, err error) {
 		refused := r.verdict(a, who, o)
 		if refused == nil {
 			if !r.book.use.begin(name, &run{runID: runID{call.CID, call.Caller.PID}, what: "nestbox " + name + " " + a.Command}) {
-				refused = extension.Changing(who, name)
+				refused = programs.Changing(who, name)
 			}
 		}
 		if refused == nil {
@@ -102,26 +104,26 @@ func (r *runs) order(call *core.Call, a extension.RunArgs, who extension.RunCall
 
 // verdict is why the run is refused all the same, now that the loop has it: what a
 // later reading found counts, which may have ended first.
-func (r *runs) verdict(a extension.RunArgs, who extension.RunCaller, o ordered) *api.Error {
+func (r *runs) verdict(a extrun.RunArgs, who programs.RunCaller, o ordered) *api.Error {
 	latest := r.book.of(a.Extension)
 	switch {
 	case !o.there || latest == nil:
-		return extension.Gone(a.Extension, a.Command)
+		return programs.Gone(a.Extension, a.Command)
 	case o.refused != nil:
 		return o.refused
 	}
-	return extension.May(latest, who, a.Command)
+	return programs.May(latest, who, a.Command)
 }
 
 // caller is who asks, by what the system says of its process: a command with no
 // Claude Code above it is a person's or a program's of the host, any other a
 // session's.
-func (r *runs) caller(call *core.Call) extension.RunCaller {
+func (r *runs) caller(call *core.Call) programs.RunCaller {
 	if call.Caller.Class == decl.Terminal {
-		return extension.RunCaller{OwnTerminal: call.TTY}
+		return programs.RunCaller{OwnTerminal: call.TTY}
 	}
 	folder, place := call.Place()
-	who := extension.RunCaller{Session: true, Tool: call.Caller.Class == decl.ToolProcess || call.Caller.Hand, Hand: place.Hand, Folder: folder,
+	who := programs.RunCaller{Session: true, Tool: call.Caller.Class == decl.ToolProcess || call.Caller.Hand, Hand: place.Hand, Folder: folder,
 		Unread: place.Hand && call.Caller.Dir == ""}
 	if who.Tool {
 		_ = r.c.Tx(func(tx *store.Tx) error {

@@ -164,7 +164,7 @@ class Changed(unittest.TestCase):
         self.root, self.out = Path(folder.name) / "repository", Path(folder.name) / "site"
         for name in ("site", "docs", "brand"):
             shutil.copytree(ROOT / name, self.root / name)
-        self.listed = self.root / "go" / "internal" / "extension" / "available.json"
+        self.listed = self.root / "go" / "internal" / "extform" / "available.json"
         self.listed.parent.mkdir(parents=True)
         write_list(self.listed, [])
 

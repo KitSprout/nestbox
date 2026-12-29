@@ -9,7 +9,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/manifest"
@@ -89,7 +89,7 @@ func TestASessionOfAFolderWithTheHostsNameIsReachedWithoutTheHost(t *testing.T) 
 	w.open("c", "notes", "1")
 	w.open("p", "box", "1")
 	w.open("q", "oldbox", "1")
-	cred := w.install("ci", extension.HandlingData, "", "box", "oldbox")
+	cred := w.install("ci", extform.HandlingData, "", "box", "oldbox")
 	for name, want := range map[string]string{
 		"box/1": "box/box/1", "box/box/1": "box/box/1", "oldbox/box/1": "box/box/1",
 		"oldbox/1": "box/oldbox/1", "box/oldbox/1": "box/oldbox/1", "box/oldbox": "box/oldbox", "oldbox/box": "box/box",
@@ -142,7 +142,7 @@ func TestAnExtensionNamesWhoseMessagesItTakesWithAnyNameOfTheHostOrNone(t *testi
 	w := ofOldbox(t)
 	for name, is := range fromNames {
 		w.takes("ci", []string{"message"})
-		if err := coretest.ChangeExtension(w.c.Layout(), "ci", func(r *extension.Row) {
+		if err := coretest.ChangeExtension(w.c.Layout(), "ci", func(r *extform.Row) {
 			r.Manifest = manifest.TakenText([]manifest.Take{{Kind: "message", From: []string{name}, Run: []string{"./take.sh"}}}, nil)
 		}); err != nil {
 			t.Fatal(err)
