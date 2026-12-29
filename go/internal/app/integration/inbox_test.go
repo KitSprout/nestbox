@@ -146,8 +146,8 @@ func TestTheInboxDeliversAtATurnByTheListAndKeepsItsMessages(t *testing.T) {
 	}
 
 	if text, isErr := toolText(t, ask(t, session, pid, "subscribe", call(1, "inbox_subscribe", map[string]any{"items": []string{"direct"}}))[1]); !isErr ||
-		!strings.Contains(text, "folder.deliver") {
-		t.Fatalf("a session asks for messages of its own: %s", text)
+		!strings.Contains(text, "Nothing was asked for: item 1: an item is a table.") {
+		t.Fatalf("a session asks in the words of an earlier version: %s", text)
 	}
 	// A restart of its service ends a session and resumes it: what it has stays its own.
 	hookRun(t, session, pid, "SessionEnd")
