@@ -54,7 +54,9 @@ func (h Hint) Line(tool string) string {
 	}
 	do := "nestbox " + h.Command
 	for _, a := range h.Args {
-		if a.Flag {
+		if a.Flag && a.Name == "verbose" {
+			do += " -v"
+		} else if a.Flag {
 			do += " --" + strings.ReplaceAll(a.Name, "_", "-")
 		}
 		if a.Value != "" {

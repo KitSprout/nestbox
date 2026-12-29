@@ -286,6 +286,11 @@ func (r *Registry) check(f File, short, display string, m map[string]any, rep *R
 			rep.Problems = append(rep.Problems, Problem{File: f, Key: display + path, Reason: ReservedReason, value: value})
 			return
 		}
+		if k.keptElsewhere() {
+			rep.Problems = append(rep.Problems, Problem{File: f, Key: display + path, value: value,
+				Reason: "is not kept in this file; take it out, and set it with 'nestbox settings set " + k.Name() + " <value>'"})
+			return
+		}
 		if _, err := k.canonical(raw); err != nil {
 			rep.Problems = append(rep.Problems, Problem{File: f, Key: display + path, Reason: err.Error(), value: value})
 		}

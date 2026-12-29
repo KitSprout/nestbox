@@ -1,5 +1,5 @@
 // Package installed is what the module extensions tells the other modules of the
-// installed extensions. That module alone reads their records and manifests; the
+// installed extensions. That module alone keeps their rows and reads their manifests; the
 // others ask it for what they need by the contributor of this interface
 // (core.ExtensionReader).
 package installed
@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
+	"nestbox/internal/store"
 )
 
 // NotifyChanged is sent, with the extension's name, when an extension was added,
@@ -47,15 +48,17 @@ type Extensions interface {
 	// have such a reason.
 	NoteFailure(name, reason string) error
 	Failing() []string
-	// CountTargets says how the targets that the extensions registered are counted,
-	// by the extension and the scheme; the inbox, which keeps them, does at its
-	// start.
-	CountTargets(of func() map[string]map[string]int)
+	// Targets are the targets that the extensions registered, by the extension, in the
+	// order it gave them; SetTargets puts those of the scheme that one registers in place
+	// of its earlier ones.
+	Targets(tx *store.Tx) (map[string][]extension.Target, error)
+	SetTargets(tx *store.Tx, name, scheme string, targets []extension.Target) error
 	// ServicesTake says what the background service of an extension takes, each -1
 	// when it is not known; the module that measures the services does at its start.
 	ServicesTake(of func(name string) (memoryMB, logsMB int64))
-	// NoteReport keeps how far the report of the host is with the extension.
-	NoteReport(name string, n extension.ReportNote) error
+	// ReportsStand says how far the report of the host is with an extension; the module
+	// that gives it does at its start.
+	ReportsStand(of func(name string) extension.ReportNote)
 }
 
 // Known is what was read last. It is asked in the loop and looks at no file.
@@ -91,7 +94,7 @@ type Files interface {
 // Found is an installed extension as a switch of versions looks at it.
 type Found struct {
 	Name, Version string
-	Dir           string // where its manifest and code are; "" when its record does not say
+	Dir           string // where its manifest and code are; "" when that is not known
 	InPlace       string // the folder of the user's it runs in; "" for one that was fetched
 	Problem       string // why it cannot be used; "" when it can
 }

@@ -28,9 +28,9 @@ Commands:
   backup  show the backup state
   backup run  back up now
   backup restore <address-or-id>  restore a backup
-  inbox  list unhandled messages
+  inbox  list waiting messages
   inbox read <id>  show one message
-  inbox mark <id> <state>  mark a message done, skipped or unread
+  inbox mark <id> <state>  mark a message read or unread
   inbox delete <id>  delete a message
   inbox targets  list whom a session can write to
   blocked  list kept blocked content
@@ -52,9 +52,6 @@ Commands:
   uninstall  remove nestbox from this host
   autostart on  start nestbox at boot
   autostart off  stop starting nestbox at boot
-  plugin  show whether sessions you open yourself load nestbox's plugin
-  plugin full  load nestbox's plugin in sessions you open yourself
-  plugin off  stop loading nestbox's plugin in sessions you open yourself
   version  show nestbox's version
 
 Run 'nestbox help' for the everyday commands.

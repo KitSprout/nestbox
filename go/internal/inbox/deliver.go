@@ -29,6 +29,7 @@ import (
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
@@ -42,9 +43,7 @@ const (
 // pending is a batch of messages given in full to one session, waiting
 // for the hook's report.
 type pending struct {
-	ids []string
-	// whole are those of ids whose text was given uncut.
-	whole []string
+	ids   []string
 	timer *core.Timer
 }
 
@@ -74,6 +73,14 @@ func (m *Module) onPrompt(s core.Signal) {
 	}
 	delete(m.answers, s.Session)
 	delete(m.away, s.Session)
+}
+
+// settle ends what the session was given in a turn that ended by a time. A prompt
+// does not say so: one can come into a turn that goes on.
+func (m *Module) settle(session string, by time.Time) {
+	if err := m.c.Tx(func(tx *store.Tx) error { return tables.Settle(tx, session, by) }); err != nil {
+		m.c.Log().WarnErr("inbox.deliver", logx.Code(err, "db_write"), "the end of a turn could not be recorded", "session", session)
+	}
 }
 
 // textPart is the inbox's part of the session-start and turn-start text.
@@ -129,7 +136,11 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int,
 	if len(subs) == 0 {
 		return "", nil
 	}
-	list, err := unhandledRecords(tx)
+	list, err := m.bringable(tx)
+	if err != nil {
+		return "", err
+	}
+	of, err := m.accountOf(tx, session)
 	if err != nil {
 		return "", err
 	}
@@ -137,8 +148,7 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int,
 	senderOnly := folder == core.EntryFolder && keySenderOnly.Get(m.c.Settings())
 	var full, notice, senders []record
 	for _, r := range list {
-		if r.State != StateUnread || r.ExpiresAt != nil && !r.ExpiresAt.After(now) || m.held(r.ID) ||
-			bySelf && quiet(r) {
+		if m.heldBy(r.ID) != "" || !sameAccount(r.Organization, of) || bySelf && quiet(r) {
 			continue
 		}
 		cl := classOf(r, folder, session)
@@ -204,7 +214,7 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int,
 			}
 		}
 	}
-	var given, whole []string
+	var given []string
 	var titles map[string]string
 	if len(full) > 0 {
 		_, titles = core.SessionNames(m.c, tx)
@@ -217,8 +227,7 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int,
 				answers = &orig.Message
 			}
 		}
-		shown := turnTextPerMessage
-		s := m.present(r.Message, title, folder, answers, shown)
+		s := m.present(r.Message, title, folder, answers, turnTextPerMessage)
 		tail := 0
 		if rest := len(full) - i - 1; rest > 0 {
 			tail = utf8.RuneCountInString(moreLine(rest)) + 1
@@ -232,8 +241,7 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int,
 				max = n - over - utf8.RuneCountInString(messaging.CutLine(r.ID))
 			}
 			if max >= minBodyShown {
-				shown = max
-				s = m.present(r.Message, title, folder, answers, shown)
+				s = m.present(r.Message, title, folder, answers, max)
 			}
 		}
 		if utf8.RuneCountInString(s)+1+tail > room {
@@ -243,12 +251,9 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int,
 		room -= utf8.RuneCountInString(s) + 1
 		parts = append(parts, s)
 		given = append(given, r.ID)
-		if utf8.RuneCountInString(r.Body) <= shown {
-			whole = append(whole, r.ID)
-		}
 	}
 	if len(given) > 0 {
-		m.hold(session, given, whole)
+		m.hold(session, given)
 	}
 	return strings.Join(parts, "\n"), nil
 }
@@ -365,24 +370,32 @@ func (m *Module) eventsAtTurn(tx *store.Tx, subs []events.Subscription, session 
 	return strings.Join(lines, "\n"), ids
 }
 
-// held reports whether a message was given in full and waits for its
-// session's report.
-func (m *Module) held(id string) bool {
-	for _, p := range m.pending {
+// heldBy is the session that a message was given in full and that has not reported
+// it yet; "" for none.
+func (m *Module) heldBy(id string) string {
+	for session, p := range m.pending {
 		if slices.Contains(p.ids, id) {
-			return true
+			return session
 		}
 	}
-	return false
+	return ""
+}
+
+// unhold has the report of a text count for a message no more, which the user marked
+// or handed over meanwhile.
+func (m *Module) unhold(id string) {
+	for _, p := range m.pending {
+		p.ids = slices.DeleteFunc(p.ids, func(x string) bool { return x == id })
+	}
 }
 
 // hold keeps the messages given to session until the hook reports the text
 // delivered, or asking.DeliveryAckWait passes.
-func (m *Module) hold(session string, ids, whole []string) {
+func (m *Module) hold(session string, ids []string) {
 	if old, ok := m.pending[session]; ok {
 		old.timer.Stop()
 	}
-	p := &pending{ids: ids, whole: whole}
+	p := &pending{ids: ids}
 	p.timer = m.c.At(m.c.Now().Add(asking.DeliveryAckWait), core.Act, "deliver.unacknowledged", func() {
 		if m.pending[session] == p {
 			delete(m.pending, session)
@@ -417,10 +430,8 @@ func (m *Module) delivered(call *core.Call) {
 				continue
 			}
 			r.step(Step{At: now, What: stepDelivered, By: session})
-			if slices.Contains(p.whole, id) && m.closesWhenHad(r.Message, call.Caller.Folder) {
-				hadWhole(&r, session, now)
-			} else {
-				markRead(&r, session, now)
+			if err := give(tx, &r, session, now, ""); err != nil {
+				return err
 			}
 			if err := m.saveEnding(tx, r); err != nil {
 				return err
@@ -432,21 +443,4 @@ func (m *Module) delivered(call *core.Call) {
 		m.c.Log().WarnErr("inbox.deliver", logx.Code(err, "db_write"), "delivered messages could not be marked read")
 	}
 	call.Reply(struct{}{})
-}
-
-// hadWhole marks a message done that session has whole and that asks for
-// nothing more: a reply, or a message that is data.
-func hadWhole(r *record, session string, at time.Time) {
-	r.setState(StateDone, session, at, "had whole")
-	if !slices.Contains(r.ReadBy, session) {
-		r.ReadBy = append(r.ReadBy, session)
-	}
-}
-
-// markRead marks a message read by session.
-func markRead(r *record, session string, at time.Time) {
-	r.setState(StateRead, session, at, "")
-	if !slices.Contains(r.ReadBy, session) {
-		r.ReadBy = append(r.ReadBy, session)
-	}
 }

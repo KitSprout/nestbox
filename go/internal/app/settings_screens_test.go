@@ -40,6 +40,7 @@ func (programKeys) Declare(d *decl.Decl) {
 }
 
 func (p programKeys) Start(c core.Core) error {
+	c.Contribute(core.BootReader(func(answer func(string)) { answer("on") }))
 	for f, v := range p.versions {
 		c.Publish(facts.SetClaudeVersion(ipc.Folder(f), v))
 	}

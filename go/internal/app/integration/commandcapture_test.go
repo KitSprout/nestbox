@@ -207,7 +207,7 @@ func capTable() []capForm {
 			lazy(func(s *capStage) []string { return []string{"changes", "show", s.chgShow, "--json"} }),
 			failing([]int{exitError}, "changes", "show", "chg-nosuch")}},
 		{name: "settings", runs: join(levels("settings"), levels("settings", "--folder", "web"),
-			both("settings", "--folder", "entry"), both("settings", "--effective"),
+			both("settings", "-v"), both("settings", "--folder", "web", "-v"), both("settings", "--folder", "entry"), both("settings", "--effective"),
 			levels("settings", "--folder", "entry", "--effective"), atWidths("settings"),
 			atWidths("settings", "--folder", "web"), atWidths("settings", "--folder", "entry"))},
 		{name: "settings keys", runs: join(levels("settings", "keys"), []capRun{plain("settings", "keys", "-q")})},
@@ -227,7 +227,7 @@ func capTable() []capForm {
 		{name: "time", runs: both("time")},
 		{name: "usage", runs: levels("usage")},
 		{name: "usage history", runs: join(levels("usage", "history"), both("usage", "history", "-v"),
-			both("usage", "history", "--since", "1d", "--until", "1h", "--kind", "five_hour", "--login", "ab"))},
+			both("usage", "history", "--since", "1d", "--until", "1h", "--kind", "five_hour"))},
 		{name: "update", runs: both("update")},
 		{name: "update run", runs: []capRun{term("update", "run"), term("update", "run", "--json"),
 			term("update", "run", "--now", "--no-trial"),
@@ -267,7 +267,6 @@ func capTable() []capForm {
 			failing([]int{1}, "extensions", "check", "."), failing([]int{1}, "extensions", "check", ".", "--json"),
 			failing([]int{2}, "extensions", "check")})},
 		{name: "version", runs: join(both("version"))},
-		{name: "plugin", runs: join(both("plugin"))},
 		{name: "backup", runs: levels("backup")},
 
 		// Forms that change the host, in an order that keeps each one's
@@ -280,9 +279,9 @@ func capTable() []capForm {
 			termExit([]int{exitError}, "events", "ack", "evt-999"),
 			termExit([]int{exitError}, "events", "ack", "evt-999", "--json")}},
 		{name: "inbox mark", runs: []capRun{
-			lazy(func(s *capStage) []string { return []string{"inbox", "mark", s.msgMark, "done"} }),
+			lazy(func(s *capStage) []string { return []string{"inbox", "mark", s.msgMark, "read"} }),
 			lazy(func(s *capStage) []string { return []string{"inbox", "mark", s.msgMark, "unread", "--json"} }),
-			failing([]int{exitError}, "inbox", "mark", "msg-nosuch", "done")}},
+			failing([]int{exitError}, "inbox", "mark", "msg-nosuch", "read")}},
 		{name: "blocked read", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"blocked", "read", s.blk} }, onTerm),
 			lazy(func(s *capStage) []string { return []string{"blocked", "read", s.blk, "--json"} }, onTerm),
@@ -302,6 +301,9 @@ func capTable() []capForm {
 			term("settings", "set", "--claude", "shared", "--folder", "web", "permissions.allow", "--drop", `"Bash(ls)"`),
 			term("settings", "set", "--claude", "entry", "outputStyle", `"concise"`),
 			term("settings", "set", "--claude", "user", "cleanupPeriodDays", "--remove", "--json"),
+			term("settings", "set", "plugin.by_hand", "on"),
+			termExit([]int{exitUsage}, "settings", "set", "plugin.by_hand", "on"),
+			term("settings", "set", "plugin.by_hand", "off", "--json"),
 			failing([]int{exitNotHere}, "settings", "set", "--claude", "user", "model", `"opus"`)}},
 		{name: "changes confirm", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"changes", "confirm", s.chgConfirm} }, onTerm),
@@ -360,8 +362,6 @@ func capTable() []capForm {
 		{name: "install", setup: setupTest},
 		{name: "autostart on", setup: setupTest},
 		{name: "autostart off", setup: setupTest},
-		{name: "plugin full", setup: setupTest},
-		{name: "plugin off", setup: setupTest},
 		{name: "uninstall", setup: setupTest},
 	}
 }

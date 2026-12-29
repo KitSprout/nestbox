@@ -171,6 +171,7 @@ func convertRecords(c decl.Conversion) error {
 		kind := r[0]
 		if kind == "restore" { // the kind has the name of its operation now
 			kind = "backup_restore"
+			now = restoreNow(was)
 		}
 		if targets == nil {
 			targets = lockNow(was.lock)
@@ -225,6 +226,30 @@ func lockNow(lock string) []confirm.Target {
 		return []confirm.Target{{File: "inbox/" + id}}
 	}
 	return []confirm.Target{{File: lock}}
+}
+
+// restoreNow parts what a restore held: what was asked for is its content, and the
+// files that were found for it stand in the details.
+func restoreNow(r recorded) recorded {
+	var was struct {
+		Request struct {
+			AddressOrID string `json:"address_or_id"`
+			Folder      string `json:"folder"`
+			To          string `json:"to"`
+		} `json:"request"`
+	}
+	var found map[string]json.RawMessage
+	if json.Unmarshal([]byte(r.content), &was) != nil || json.Unmarshal([]byte(r.content), &found) != nil {
+		return r
+	}
+	r.content = stored.AsJSON(struct {
+		Session string `json:"session,omitempty"`
+		Folder  string `json:"folder,omitempty"`
+		To      string `json:"to,omitempty"`
+	}{was.Request.AddressOrID, was.Request.Folder, was.Request.To})
+	delete(found, "request")
+	r.details = stored.AsJSON(found)
+	return r
 }
 
 // folderNow converts a change of the folder list: every name of the folder in its

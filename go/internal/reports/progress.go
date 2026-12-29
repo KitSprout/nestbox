@@ -12,7 +12,7 @@ import (
 // progress is how far the report is with one extension. Its times are the
 // calendar's.
 type progress struct {
-	began  time.Time // what is given begins here: extension.ReportChoice.From
+	began  time.Time // what is given begins here
 	until  time.Time // until when the report was taken
 	tokens time.Time // the first hour of tokens still to be given
 	due    time.Time // the last time one was due; zero: the first is due at once
@@ -22,7 +22,7 @@ type progress struct {
 	reason string    // why the last try was not taken
 }
 
-// begin is the progress of a report just turned on.
+// begin is the progress of a report just turned on, which is given what was since from.
 func begin(from time.Time) progress {
 	return progress{began: from, until: from.Truncate(time.Second), tokens: from.Truncate(time.Hour)}
 }

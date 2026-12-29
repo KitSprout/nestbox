@@ -2,7 +2,6 @@ package extension
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +10,7 @@ import (
 	"syscall"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
@@ -23,6 +23,7 @@ import (
 // waiting meanwhile.
 type Steps struct {
 	Lay     layout.Layout
+	Rows    Rows
 	Clock   clock.Clock
 	Host    manifest.Host
 	Environ []string // the user's environment, for a setup
@@ -33,6 +34,17 @@ type Steps struct {
 	// extension's data: it stops its background service. An error leaves
 	// the version in use.
 	BeforeData func(name string) error
+}
+
+// Rows is where the rows of the installed extensions are: with the warden, which alone
+// writes them.
+type Rows interface {
+	// Row is the row of the extension name; the error is ErrNotInstalled for none.
+	Row(name string) (Row, error)
+	// Write writes the record of the extension name, made from its row of the revision
+	// from, 0 for one that is added; nil takes the row away. The error is ErrChanged
+	// where the row is another by now.
+	Write(name string, from int64, r *Record) error
 }
 
 // prepare prepares the extension name in dir with m, as Prepare does; an
@@ -89,10 +101,50 @@ func (s Steps) undo(name string, f *Fetched, err error) error {
 		}
 		return err
 	}
-	if uerr := settle(s.Lay, name); uerr != nil {
+	if uerr := s.settle(name); uerr != nil {
 		return fmt.Errorf("%w; %v", err, uerr)
 	}
 	return err
+}
+
+// settle is the package's, with the version that the row names; without a row nothing is
+// in use, and one that cannot be read says nothing.
+func (s Steps) settle(name string) error {
+	r, err := s.Rows.Row(name)
+	switch {
+	case errors.Is(err, ErrNotInstalled):
+		err = nil
+	case err == nil && r.Unread != "":
+		err = errors.New(r.Unread)
+	}
+	return settle(s.Lay, name, r.Version, err)
+}
+
+// Settle puts back what a step on the extension name that was cut off had
+// replaced, unless another is at work on it.
+func (s Steps) Settle(name string) error {
+	release, err := fsx.TryLock(s.Lay.ExtensionLock(name))
+	if errors.Is(err, fsx.ErrLocked) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer release()
+	return s.settle(name)
+}
+
+// SetSending writes what was chosen for the messages of the installed extension name,
+// nil for none.
+func (s Steps) SetSending(name string, to *Sending) error {
+	return s.locked(func() error {
+		r, err := s.Rows.Row(name)
+		if err != nil {
+			return err
+		}
+		r.Record.Messages = to
+		return s.Rows.Write(name, r.Revision, &r.Record)
+	})
 }
 
 // own takes the extension's own lock, and settles what a step before left that
@@ -104,7 +156,18 @@ func (s Steps) own(name string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := settle(s.Lay, name); err != nil {
+	r, err := s.Rows.Row(name)
+	if err == nil && r.Unsettled != "" {
+		if why := unsettledText(s.Lay, name); why != "" { // the warden does it, once it may
+			err = errors.New(why)
+		}
+	} else if errors.Is(err, ErrNotInstalled) {
+		err = nil
+	}
+	if err == nil {
+		err = s.settle(name)
+	}
+	if err != nil {
 		release()
 		return nil, err
 	}
@@ -139,7 +202,12 @@ func (s Steps) Install(name string, rec Record, m *manifest.Manifest, f *Fetched
 		return err
 	}
 	err = s.locked(func() error {
-		if err := SaveWith(s.Lay, name, rec, m); err != nil {
+		settings, err := SaveSecrets(s.Lay, name, m, rec.Settings)
+		if err == nil {
+			rec.Settings = settings
+			err = s.Rows.Write(name, 0, &rec)
+		}
+		if err != nil {
 			return errors.Join(err, Remove(s.Lay, name))
 		}
 		return nil
@@ -147,7 +215,7 @@ func (s Steps) Install(name string, rec Record, m *manifest.Manifest, f *Fetched
 	if err != nil {
 		return s.undo(name, f, err)
 	}
-	_ = settle(s.Lay, name) // only space is lost if something stays
+	_ = s.settle(name) // only space is lost if something stays
 	return nil
 }
 
@@ -155,19 +223,20 @@ func (s Steps) Install(name string, rec Record, m *manifest.Manifest, f *Fetched
 // the record rec and the manifest m; f nil takes it back to its previous
 // version, which keeps the environment it was prepared with. A new version
 // is prepared in its own folder, so the one in use runs on meanwhile and
-// stays when the preparation fails. from is the version in use, which no
+// stays when the preparation fails. from is the revision that rec was made from, which no
 // other command may have changed.
-func (s Steps) Update(name string, rec Record, m *manifest.Manifest, from string, f *Fetched) error {
+func (s Steps) Update(name string, rec Record, m *manifest.Manifest, from int64, f *Fetched) error {
 	unlock, err := s.own(name)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	unchanged := func() error {
-		if b, err := os.ReadFile(s.Lay.ExtensionRecord(name)); err != nil || recordVersion(b) != from {
+		r, err := s.Rows.Row(name)
+		if err == nil && r.Revision != from || errors.Is(err, ErrNotInstalled) {
 			return ErrChanged
 		}
-		return nil
+		return err
 	}
 	env := rec.PreviousEnvironment
 	if f != nil {
@@ -199,17 +268,18 @@ func (s Steps) Update(name string, rec Record, m *manifest.Manifest, from string
 			return err
 		}
 		rec.Settings = settings
+		write := func(r Record) error { return s.Rows.Write(name, from, &r) }
 		if f == nil {
-			_, err = Back(s.Lay, name, rec)
+			_, err = Back(s.Lay, name, rec, write)
 		} else {
-			_, err = Advance(s.Lay, name, rec, f.Version, env)
+			_, err = Advance(s.Lay, name, rec, f.Version, env, write)
 		}
 		return err
 	})
 	if err != nil {
 		return s.undo(name, f, err) // the record is written last
 	}
-	_ = settle(s.Lay, name) // only space is lost if something stays
+	_ = s.settle(name) // only space is lost if something stays
 	return nil
 }
 
@@ -226,25 +296,14 @@ func (s Steps) PrepareAgain(x *Installed) (string, error) {
 		return "", err
 	}
 	return env, s.locked(func() error {
-		b, err := os.ReadFile(s.Lay.ExtensionRecord(x.Name))
-		if err != nil || recordVersion(b) != x.Record.Version {
-			return ErrChanged
-		}
-		var rec Record
-		if err := json.Unmarshal(b, &rec); err != nil {
+		r, err := s.Rows.Row(x.Name)
+		if err != nil {
 			return err
 		}
-		rec.Environment = env
-		return Save(s.Lay, x.Name, rec)
+		if r.Version != x.Record.Version {
+			return ErrChanged
+		}
+		r.Record.Environment = env
+		return s.Rows.Write(x.Name, r.Revision, &r.Record)
 	})
-}
-
-// recordVersion is the version a record names; one no version is when it
-// cannot be read.
-func recordVersion(b []byte) string {
-	var r Record
-	if json.Unmarshal(b, &r) != nil {
-		return "\x00"
-	}
-	return r.Version
 }

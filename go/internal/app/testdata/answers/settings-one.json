@@ -32,6 +32,9 @@
   ],
   "no_effect": [],
   "folders": [],
+  "warnings": [
+    "web restarts when idle"
+  ],
   "claude_code": {
     "claude_version": "2.1.352",
     "path": "/Users/you/git/web",
@@ -103,16 +106,11 @@
       }
     ],
     "other_keys": 2,
-    "warnings": [
-      "web restarts when idle"
-    ],
     "denied_tools": [],
-    "notes": [],
     "restart": {
       "waits_for": [
         "apply since 2026-12-31 09:00"
       ],
-      "new_start_options": true,
       "until_then": [
         "--verbose"
       ]
@@ -137,22 +135,17 @@
       "mode_source": null,
       "mode_file": null,
       "ignored_mode": null,
-      "managed_level": "unknown",
       "unread_files": [],
       "sandbox": {
         "in_effect": null,
-        "source": null,
-        "can_bypass_confirmation": null,
         "not_read": [
-          "in_effect",
-          "can_bypass_confirmation"
+          "in_effect"
         ]
       },
       "not_read": [
         "mode",
         "mode_source",
-        "mode_file",
-        "managed_level"
+        "mode_file"
       ]
     }
   }

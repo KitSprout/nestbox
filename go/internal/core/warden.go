@@ -171,6 +171,7 @@ type Warden struct {
 	folderReader   func(tx *store.Tx) (FolderRecords, error)
 	accountReader  func(tx *store.Tx) ([]AccountRead, error)
 	loginReader    func(answer func())
+	bootReader     func(answer func(starts string))
 	onlineReader   func() []string
 	extensions     installed.Extensions
 	reportParts    []reportdoc.Contributor

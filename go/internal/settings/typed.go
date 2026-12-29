@@ -153,3 +153,6 @@ func ParseTyped(k decl.Key, typed string) (string, error) {
 	}
 	return ParseText(k, "["+strings.Join(items, ", ")+"]")
 }
+
+// Quoted is a text as a settings file writes it.
+func Quoted(s string) string { return quote(s) }

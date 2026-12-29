@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
@@ -61,7 +62,7 @@ func TestAnExtensionFromAnAddressIsPreparedRunsWithItsEnvironmentAndIsPreparedAg
 	if b, _ := os.ReadFile(filepath.Join(dir, "cache")); strings.TrimSpace(string(b)) != filepath.Join(env.Layout.ExtensionsShared(), "cache") {
 		t.Errorf("the shared cache: %q", b)
 	}
-	if x, err := extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "fetched"); err != nil || x.Record.Environment != "made" {
+	if x, err := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "fetched"); err != nil || x.Record.Environment != "made" {
 		t.Errorf("the record: %+v %v", x, err)
 	}
 
@@ -120,7 +121,7 @@ func TestAnExtensionFromAnAddressIsPreparedRunsWithItsEnvironmentAndIsPreparedAg
 		strings.Contains(errOut, "Preparing") || !strings.HasPrefix(out, "fetched went back from version 1.2.0 to 1.0.0") {
 		t.Errorf("back: %d %q %q", code, out, errOut)
 	}
-	if x, err := extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "fetched"); err != nil || x.Problem != "" ||
+	if x, err := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "fetched"); err != nil || x.Problem != "" ||
 		x.Record.Environment != "made" || x.Record.PreviousEnvironment != "made" {
 		t.Errorf("the record after back: %+v %v", x, err)
 	}

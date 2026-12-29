@@ -115,6 +115,8 @@ var Patterns = []decl.Pattern{
 		Without: "A command that the built-in list lacks opens a session."},
 	{Name: "daemon_help", Seen: "2.1.358", Doc: "What claude daemon --help says of installing Claude Code's own service.",
 		Without: "Such a service is told by its process alone.", Texts: []string{daemonUsage, installOff}},
+	{Name: "plugin_help", Seen: "2.1.358", Doc: "The commands that claude plugin --help lists, by which a plugin of a marketplace is added and taken out.",
+		Without: "The setting plugin.by_hand cannot be turned on."},
 	{Name: "keep_environment", Seen: "2.1.358", Doc: "The option that keeps a service's computer without a first session, as a text in the program file.",
 		Without: "The version is not used while a setting needs it.", Words: []string{KeepEnvironment}},
 	{Name: "login_status", Seen: "2.1.358", Doc: "The fields of claude auth status, with those of the account that no page gives.",

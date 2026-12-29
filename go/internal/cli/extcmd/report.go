@@ -3,7 +3,6 @@ package extcmd
 import (
 	"encoding/json"
 	"strings"
-	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
@@ -13,15 +12,8 @@ import (
 	"nestbox/internal/textfmt"
 )
 
-// chosen is what the answers make of an extension's report, after old; nil
-// when it asks for none.
-func chosen(a extask.Answers, old *manifest.ReportChoice, now time.Time) *manifest.ReportChoice {
-	if a.Report == nil {
-		return nil
-	}
-	c := a.Report.After(old, now)
-	return &c
-}
+// chosen is what the answers make of an extension's report; nil when it asks for none.
+func chosen(a extask.Answers) *manifest.ReportChoice { return a.Report }
 
 // sayReport shows what goes out with a report that a menu can turn on.
 func sayReport(r *console.Run, c manifest.ReportChoice) { r.Prose().Line(2, 4, extask.ReportText(c)) }

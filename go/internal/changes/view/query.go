@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
+	"nestbox/internal/releases"
 	"nestbox/internal/settings"
 )
 
@@ -69,6 +71,7 @@ type Shown struct {
 	// host's nestbox settings alone.
 	Scope         string         `json:"scope,omitempty"`
 	Folder        string         `json:"folder"`
+	Verbose       bool           `json:"verbose,omitempty"` // the text is to list every key
 	Nestbox       []NestboxValue `json:"nestbox"`
 	ClaudeVersion string         `json:"claude_version,omitempty"`
 	Running       *Running       `json:"running,omitempty"`
@@ -99,8 +102,12 @@ type NestboxValue struct {
 	Scope string `json:"scope,omitempty"`
 	// Level is where the value is written: default for none of the files.
 	Level string `json:"level,omitempty"`
+	// Default is what counts where no file writes it.
+	Default string `json:"default,omitempty"`
 	// Note says why the value does not take effect; "" when it does.
 	Note string `json:"note,omitempty"`
+	// Command is what changes a value that is no setting of nestbox's files.
+	Command string `json:"command,omitempty"`
 }
 
 // Running is what the running service uses beside what the list says.
@@ -110,8 +117,8 @@ type Running struct {
 	Waiting        []string `json:"waiting,omitempty"`
 	// NewOptions: the restart that waits takes new start options.
 	NewOptions bool `json:"new_start_options,omitempty"`
-	// UntilRestart are the start options the service runs with until the
-	// restart (beyond those nestbox always gives), when they are known.
+	// UntilRestart are the start options the service runs with now, until a restart that
+	// waits (beyond those nestbox always gives), when they are known.
 	UntilRestart *[]string `json:"until_restart,omitempty"`
 }
 
@@ -147,6 +154,8 @@ type Effective struct {
 	Sandbox       SandboxShown   `json:"sandbox"`
 	// ModeUnread says a level that could set the mode could not be read.
 	ModeUnread bool `json:"mode_unread,omitempty"`
+	// CheckedWith is the Claude Code version whose rules combined them.
+	CheckedWith string `json:"checked_with,omitempty"`
 }
 
 // SandboxShown is the sandbox in effect and the bypass mark.
@@ -203,23 +212,33 @@ func (rd *Reader) Show(call *core.Call) {
 	if short == "" {
 		short = core.EntryFolder
 	}
-	var out Shown
-	var err error
-	if host {
-		out, err = rd.overview()
-	} else {
-		out, err = rd.shown(short, a.Effective)
+	reply := func(out Shown, err error) {
+		if err != nil {
+			call.FailErr(err)
+			return
+		}
+		out.Verbose = a.Verbose
+		call.Reply(out)
 	}
-	if err != nil {
-		call.FailErr(err)
+	if !host {
+		reply(rd.shown(short, a))
 		return
 	}
-	call.Reply(out)
+	call.Later()
+	core.WithBoot(rd.c, func(starts string) { reply(rd.overview(starts)) })
 }
 
+// KeyAutostart is the row of the start at boot, which is no setting: the system service
+// manager has it, and the command changes it.
+const (
+	KeyAutostart     = "autostart"
+	commandAutostart = "nestbox autostart on|off"
+)
+
 // overview is the settings query with no folder named: the host's
-// nestbox settings and a row of values in effect per folder.
-func (rd *Reader) overview() (Shown, error) {
+// nestbox settings, those it always shows first, and a row of values in effect per
+// folder. starts says whether nestbox starts with the host.
+func (rd *Reader) overview(starts string) (Shown, error) {
 	out := Shown{Scope: "host", Folder: core.EntryFolder}
 	set := rd.c.Settings()
 	for _, d := range rd.c.Declarations() {
@@ -227,23 +246,46 @@ func (rd *Reader) overview() (Shown, error) {
 			if k.Reserved() != "" || k.Scope() != decl.Host {
 				continue
 			}
-			v := nestboxValue(k, set, "")
+			v := rd.nestboxValue(k, set, "")
 			v.Note = rd.noteOf(k.Name())
 			out.Nestbox = append(out.Nestbox, v)
 		}
 	}
-	slices.SortFunc(out.Nestbox, func(x, y NestboxValue) int { return strings.Compare(x.Key, y.Key) })
-	rows, err := rd.folderRows()
+	out.Nestbox = append(out.Nestbox, NestboxValue{Key: KeyAutostart, Value: settings.Quoted(starts), Set: true, Command: commandAutostart})
+	always := append(slices.Clone(hostKeys), KeyAutostart)
+	place := func(v NestboxValue) int {
+		if i := slices.Index(always, v.Key); i >= 0 {
+			return i
+		}
+		return len(always)
+	}
+	slices.SortFunc(out.Nestbox, func(x, y NestboxValue) int {
+		return cmp.Or(place(x)-place(y), strings.Compare(x.Key, y.Key))
+	})
+	rows, files, err := rd.folderRows()
 	if err != nil {
 		return out, err
 	}
 	out.Folders = rows
+	if _, err := ccsettings.ReadHandPlugin(rd.c.Layout().UserSettings()); err != nil {
+		out.Warnings = append(out.Warnings, values.Home(rd.c.Layout().UserSettings())+" cannot be read, so whether "+values.KeyByHand+" is on is not known")
+	}
+	out.Warnings = append(out.Warnings, rd.rulesWithoutTool(files)...)
 	return out, nil
 }
 
 // nestboxValue is a key's value, for a folder key that of the folder short.
-func nestboxValue(k decl.Key, set *settings.Set, short string) NestboxValue {
-	v := NestboxValue{Key: k.Name(), Value: values.Text(k, set, short), Scope: k.Scope().String()}
+func (rd *Reader) nestboxValue(k decl.Key, set *settings.Set, short string) NestboxValue {
+	v := NestboxValue{Key: k.Name(), Value: values.Text(k, set, short), Scope: k.Scope().String(), Default: k.Default()}
+	if k.Name() == values.KeyByHand { // its value is Claude Code's
+		switch h, err := ccsettings.ReadHandPlugin(rd.c.Layout().UserSettings()); {
+		case err != nil:
+			v.Value, v.Set, v.Level = settings.Quoted(unknownWord), true, ccsettings.User.String()
+		case h.Plugin.Present:
+			v.Value, v.Set, v.Level = settings.Quoted(values.ByHand(h)), true, ccsettings.User.String()
+		}
+		return v
+	}
 	if at := writtenAt(k, set, short); at != nil {
 		v.Set, v.Level = true, at[0]
 	}
@@ -264,7 +306,7 @@ func (rd *Reader) noteOf(key string) string {
 	return ""
 }
 
-func (rd *Reader) shown(short string, effective bool) (Shown, error) {
+func (rd *Reader) shown(short string, a ShowArgs) (Shown, error) {
 	path, ok := values.FolderPath(rd.c, short)
 	if !ok {
 		return Shown{}, &api.Error{Code: api.CodeNotFound, Exit: api.ExitError,
@@ -285,7 +327,7 @@ func (rd *Reader) shown(short string, effective bool) (Shown, error) {
 			default:
 				continue
 			}
-			out.Nestbox = append(out.Nestbox, nestboxValue(k, set, in))
+			out.Nestbox = append(out.Nestbox, rd.nestboxValue(k, set, in))
 		}
 	}
 	slices.SortFunc(out.Nestbox, func(x, y NestboxValue) int { return strings.Compare(x.Key, y.Key) })
@@ -304,25 +346,25 @@ func (rd *Reader) shown(short string, effective bool) (Shown, error) {
 		out.Files = append(out.Files, fs)
 	}
 	eff := ccsettings.ReadEffective(files, startMode)
-	if effective {
+	if a.Effective {
 		out.Effective = effectiveOf(eff)
 	}
 	out.Notes = append(out.Notes, rd.notes(short, eff)...)
-	view, err := rd.claudeView(short, path)
+	view, read, err := rd.claudeView(short, path)
 	if err != nil {
 		return out, err
 	}
 	k := keysFor(short)
 	out.Path = path
 	rows, others := claudeRows(view, k)
-	out.Rows, out.OtherKeys = append(rows, rd.nestboxRows(short, k)...), others
+	out.Rows, out.OtherKeys = append(rows, rd.nestboxRows(short, k, a.Verbose)...), others
 	for i := range out.Rows {
 		if out.Rows[i].Levels == nil {
 			out.Rows[i].Levels = []string{} // JSON: no level, not null
 		}
 	}
-	out.Warnings = screenWarnings(short, view, out.Running)
-	out.DeniedTools = deniedTools(view.Rules.Deny)
+	out.Warnings = append(screenWarnings(short, view, out.Running), rd.rulesWithoutTool(read)...)
+	out.DeniedTools = rd.deniedTools(view.Rules.Deny)
 	return out, nil
 }
 
@@ -359,7 +401,7 @@ func shownOf(e ccsettings.Effective, withFile bool) []ShownSetting {
 
 func effectiveOf(e ccsettings.Effective) *Effective {
 	out := &Effective{Mode: e.Mode.Value, ModeSource: e.Mode.Source, ManagedLevel: "read", TemporaryNote: noTemporaryMode,
-		Sandbox: SandboxOf(e), ModeUnread: modeRow(e, folderKeys{}).NotRead}
+		Sandbox: SandboxOf(e), ModeUnread: modeRow(e, folderKeys{}).NotRead, CheckedWith: ccsettings.CheckedWith}
 	if e.Mode.Source == ccsettings.ModeFromSettings {
 		out.ModeFile = e.Mode.File.Path
 	}
@@ -369,10 +411,8 @@ func effectiveOf(e ccsettings.Effective) *Effective {
 	if e.ManagedUnknown() {
 		out.ManagedLevel = "unknown"
 	}
-	for _, l := range e.Levels {
-		if l.State == ccsettings.LevelUnparsable {
-			out.UnreadFiles = append(out.UnreadFiles, l.File.Path)
-		}
+	for _, f := range e.LeftOut() {
+		out.UnreadFiles = append(out.UnreadFiles, f.Path)
 	}
 	all := shownOf(ccsettings.Effective{Settings: e.Settings, Lists: e.Lists}, true)
 	out.Settings = all
@@ -395,14 +435,7 @@ func effectiveOf(e ccsettings.Effective) *Effective {
 // the entry in dontAsk, an unreadable managed level.
 func (rd *Reader) notes(short string, e ccsettings.Effective) []string {
 	var out []string
-	var off []string
-	for _, r := range e.Rules.Deny {
-		if r.Text == toolPrefix || r.Text == toolPrefix+"__*" {
-			off = append(off, "every nestbox tool")
-		} else if t, ok := strings.CutPrefix(r.Text, toolPrefix+"__"); ok {
-			off = append(off, t)
-		}
-	}
+	off := rd.deniedTools(e.Rules.Deny)
 	if len(off) > 0 {
 		out = append(out, "A deny rule turns off these nestbox tools here: "+strings.Join(off, ", ")+".")
 	}
@@ -440,6 +473,7 @@ func Render(reply json.RawMessage, out decl.Out) error {
 // comes from so that a path is written once, then the mode, the sandbox and
 // the managed level.
 func renderEffective(s *Shown, out decl.Out) error {
+	printWarnings(s, out)
 	e := s.Effective
 	from := map[string]string{ccsettings.ModeFromStart: "the folder's start mode",
 		ccsettings.ModeFromSettings: "settings", ccsettings.ModeFromClaudeCode: "Claude Code's default"}[e.ModeSource]
@@ -498,7 +532,14 @@ func renderEffective(s *Shown, out decl.Out) error {
 		out.Line(0, 2, l)
 	}
 	for _, f := range e.UnreadFiles {
-		out.Line(0, 2, "Left out, not valid JSON: "+values.Home(f))
+		out.Line(0, 2, "Left out, since it cannot be read: "+values.Home(f))
+	}
+	if e.CheckedWith != "" {
+		line := "Combined by the rules of Claude Code " + e.CheckedWith
+		if s.ClaudeVersion != "" && releases.Compare(s.ClaudeVersion, e.CheckedWith) > 0 {
+			line += "; the service runs " + s.ClaudeVersion + ", which may have others"
+		}
+		out.Line(0, 2, line+".")
 	}
 	for _, n := range s.Notes {
 		out.Line(0, 2, n)

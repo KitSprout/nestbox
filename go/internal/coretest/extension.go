@@ -8,17 +8,16 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
+	"nestbox/internal/extensions/tables"
 	"nestbox/internal/ipc"
-	"nestbox/internal/layout"
-	"nestbox/internal/manifest"
 )
 
 // extensionName is the name of the module that owns the extensions' services.
 const extensionName = "extensions"
 
 // extensionModule stands in for that module where a test does not bring it: it
-// declares their kind of service, answers about the extensions in the data
-// location as that module does, and has the keeper run one (ExtensionLives).
+// declares their kind of service and their tables, answers about the extensions as
+// that module does, and has the keeper run one (ExtensionLives).
 type extensionModule struct {
 	c    core.Core
 	spec *ipc.LaunchSpec
@@ -26,7 +25,10 @@ type extensionModule struct {
 
 func (x *extensionModule) Name() string { return extensionName }
 
-func (x *extensionModule) Declare(d *decl.Decl) { d.ServiceKind(extension.KindOfService) }
+func (x *extensionModule) Declare(d *decl.Decl) {
+	d.ServiceKind(extension.KindOfService)
+	tables.Declare(d)
+}
 
 func (x *extensionModule) Answer(c core.Core) {
 	c.Contribute(core.ExtensionReader(extensions.Reader(c)))
@@ -100,14 +102,4 @@ func (h *Harness) ExtensionLives(name string) {
 // "extensions: service".
 func (h *Harness) ToldOfExtensions() []string {
 	return slices.Compact(slices.Sorted(slices.Values(h.told)))
-}
-
-// SendingOf is what the record of the extension name in lay says of its messages;
-// false when none is installed under the name or it was given no credential.
-func SendingOf(lay layout.Layout, name string) (extension.Sending, bool) {
-	x, err := extension.Open(lay, manifest.ThisHost("1.0.0"), name)
-	if err != nil {
-		return extension.Sending{}, false
-	}
-	return x.Sends()
 }

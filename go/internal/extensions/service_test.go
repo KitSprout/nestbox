@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/services"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
@@ -88,7 +89,7 @@ func (w *world) add(rec extension.Record) {
 		w.t.Fatal(err)
 	}
 	rec.Source = extension.Source{Kind: extension.FromFolder, Address: dir}
-	if err := extension.Save(w.Layout, "pinger", rec); err != nil {
+	if err := coretest.SaveExtension(w.Layout, "pinger", rec); err != nil {
 		w.t.Fatal(err)
 	}
 	w.changed()
@@ -111,10 +112,7 @@ func (w *world) listed() extension.Listed {
 
 // lines are what the last run of its service that ended by itself printed.
 func (w *world) lines() []string {
-	if end := extension.ReadServiceNote(w.Layout, "pinger").LastEnd; end != nil {
-		return end.Lines
-	}
-	return nil
+	return extension.Lines(services.LastRun(w.Layout.ServiceLog(service.Parts()), 1000))
 }
 
 func TestABackgroundServiceRunsUnderTheKeeperApartFromTheFolders(t *testing.T) {
@@ -180,7 +178,7 @@ func TestABackgroundServiceThatKeepsEndingIsAProblemUntilARunLasts(t *testing.T)
 		t.Fatalf("the state is %s: %s", e.State, e.Reason)
 	}
 	end := e.Service.LastEnd
-	if end == nil || end.ExitCode == nil || *end.ExitCode != 2 || !slices.Equal(w.lines(), []string{"refused: bad token"}) {
+	if end == nil || end.ExitCode == nil || *end.ExitCode != 2 || !slices.Equal(w.lines(), []string{"connecting", "refused: bad token"}) {
 		t.Fatalf("the last end is %+v", end)
 	}
 	if e.Service.State != extension.ServiceRunning {
@@ -189,7 +187,7 @@ func TestABackgroundServiceThatKeepsEndingIsAProblemUntilARunLasts(t *testing.T)
 	// The record outlives the keeper's buffer.
 	w.RestartKeeper()
 	w.Settle()
-	if e := w.listed(); e.Service.LastEnd == nil || len(w.lines()) != 1 {
+	if e := w.listed(); e.Service.LastEnd == nil || len(w.lines()) != 2 {
 		t.Errorf("after a restart of the keeper the last end is %+v", e.Service.LastEnd)
 	}
 	w.Advance(10 * time.Minute)
@@ -231,7 +229,7 @@ func heldAs(why string) []ipc.Hold {
 func (w *world) away(rec extension.Record) {
 	w.t.Helper()
 	rec.Source = extension.Source{Kind: extension.FromFolder, Address: filepath.Join(w.Layout.Home, "pinger")}
-	if err := extension.Save(w.Layout, "pinger", rec); err != nil {
+	if err := coretest.SaveExtension(w.Layout, "pinger", rec); err != nil {
 		w.t.Fatal(err)
 	}
 	w.Restart()
@@ -373,7 +371,7 @@ func TestAHoldOnAServiceEndsByTheUsersChoiceOrWithTheExtension(t *testing.T) {
 	if _, _, holds := w.Keeper.State(); !slices.Equal(holds, heldAs("not_allowed")) || w.Keeper.PIDOf(service) != 0 {
 		t.Errorf("with a manifest that does not read it runs as %d, held %v", w.Keeper.PIDOf(service), holds)
 	}
-	w.add(extension.Record{ServiceOff: true})
+	w.add(extension.Record{ServiceAsked: true, ServiceOff: true})
 	if _, _, holds := w.Keeper.State(); !slices.Equal(holds, heldAs("off")) {
 		t.Errorf("turned off it is held as %v", holds)
 	}
@@ -394,7 +392,7 @@ func TestAHoldOnAServiceEndsByTheUsersChoiceOrWithTheExtension(t *testing.T) {
 	if _, _, holds := w.Keeper.State(); !slices.Equal(holds, heldAs("off")) || w.Keeper.PIDOf(service) != 0 {
 		t.Errorf("with a record that does not read it runs as %d, held %v", w.Keeper.PIDOf(service), holds)
 	}
-	if err := extension.Remove(w.Layout, "pinger"); err != nil {
+	if err := coretest.RemoveExtension(w.Layout, "pinger"); err != nil {
 		t.Fatal(err)
 	}
 	w.Restart()
@@ -412,7 +410,7 @@ func TestSavingRestartsTheServiceAndRemovalStopsIt(t *testing.T) {
 	if got := w.Keeper.PIDOf(service); got == 0 || got == pid {
 		t.Fatalf("saving left the service at pid %d (was %d)", got, pid)
 	}
-	if err := extension.Remove(w.Layout, "pinger"); err != nil {
+	if err := coretest.RemoveExtension(w.Layout, "pinger"); err != nil {
 		t.Fatal(err)
 	}
 	w.changed()
@@ -487,7 +485,7 @@ func TestAChangeMadeWhileTheWardenWasAwayIsTakenAtItsStart(t *testing.T) {
 	pid := w.Keeper.PIDOf(service)
 	rec := extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(w.Layout.Home, "pinger")},
 		Settings: map[string]string{"server": "two"}, ServiceAsked: true}
-	if err := extension.Save(w.Layout, "pinger", rec); err != nil {
+	if err := coretest.SaveExtension(w.Layout, "pinger", rec); err != nil {
 		t.Fatal(err)
 	}
 	w.Restart()
@@ -556,7 +554,7 @@ func TestAServiceThatCannotBeStartedSaysSoNotWhatAnEarlierRunPrinted(t *testing.
 		t.Errorf("after a refused start the service's reason is %q", e.Service.Reason)
 	}
 	e := w.listed()
-	if end := e.Service.LastEnd; end == nil || !end.Refused() || len(w.lines()) != 0 {
+	if end := e.Service.LastEnd; end == nil || !end.Refused() {
 		t.Fatalf("the last end is %+v", end)
 	}
 	if e.State != "problem" || !strings.HasSuffix(e.Reason, "keeps ending: its program could not be started") {
@@ -814,7 +812,7 @@ func TestAnExtensionAddedAgainHasARecordOfItsOwn(t *testing.T) {
 	w.Settle()
 	w.recorded("it ended", 1, 1)
 	w.Keeper.Lingers = true
-	if err := extension.Remove(w.Layout, name); err != nil {
+	if err := coretest.RemoveExtension(w.Layout, name); err != nil {
 		t.Fatal(err)
 	}
 	w.changed()

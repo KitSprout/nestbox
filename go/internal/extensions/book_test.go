@@ -20,6 +20,7 @@ import (
 
 // asker is a module that asks about the extensions, also while it starts.
 type asker struct {
+	c     core.Core
 	x     installed.Extensions
 	first []string // the inbox extensions known at its start
 }
@@ -29,7 +30,7 @@ func (*asker) Name() string { return "asker" }
 func (*asker) Declare(*decl.Decl) {}
 
 func (a *asker) Start(c core.Core) error {
-	a.x = core.Extensions(c)
+	a.c, a.x = c, core.Extensions(c)
 	for _, x := range a.x.Inboxes() {
 		a.first = append(a.first, x.Name)
 	}
@@ -38,13 +39,13 @@ func (a *asker) Start(c core.Core) error {
 
 func save(t *testing.T, lay layout.Layout, name string, r extension.Record) {
 	t.Helper()
-	if err := extension.Save(lay, name, r); err != nil {
+	if err := coretest.SaveExtension(lay, name, r); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestAModuleAsksAboutTheExtensionsByWhatWasReadLast(t *testing.T) {
-	on := manifest.ReportChoice{On: true, Every: time.Hour, From: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
+	on := manifest.ReportChoice{On: true, Every: time.Hour}
 	carries := &extension.Sending{Credential: "x", Inbox: &manifest.Inbox{Kinds: []string{manifest.KindPerson}}}
 	a := &asker{}
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
@@ -52,10 +53,7 @@ func TestAModuleAsksAboutTheExtensionsByWhatWasReadLast(t *testing.T) {
 			"relay": {Messages: carries}, "mute": {Messages: &extension.Sending{}}} {
 			save(t, lay, name, r)
 		}
-		if err := os.MkdirAll(lay.Extension("torn"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(lay.ExtensionRecord("torn"), []byte("{"), 0o600); err != nil {
+		if err := coretest.ChangeExtension(lay, "torn", func(r *extension.Row) { r.Unread = "its record x cannot be read" }); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.MkdirAll(filepath.Join(lay.Extension("removed"), "data"), 0o700); err != nil {
@@ -79,11 +77,13 @@ func TestAModuleAsksAboutTheExtensionsByWhatWasReadLast(t *testing.T) {
 		}
 	}
 	check("at first")
-	// No question goes to the files: they are as they were until they are read again.
-	if err := os.RemoveAll(w.Layout.Extensions()); err != nil {
-		t.Fatal(err)
+	// No question goes to what is kept: it is as it was until it is read again.
+	for _, name := range []string{"ship", "quiet", "plain", "relay", "mute", "torn"} {
+		if err := coretest.RemoveExtension(w.Layout, name); err != nil {
+			t.Fatal(err)
+		}
 	}
-	check("the files gone")
+	check("the rows gone")
 	then := false
 	a.x.Fresh("relay", func() {
 		then = true

@@ -13,6 +13,7 @@
 package changes
 
 import (
+	"context"
 	"runtime"
 	"time"
 
@@ -50,6 +51,8 @@ type Module struct {
 	// start options of a service without what one lacks.
 	needs   func(*settings.Set) []claudecheck.Need
 	without func(set *settings.Set, folder string, lacking []claudecheck.Need) map[string]string
+	// claude gives what runs the claude plugin commands of an executable.
+	claude func(c core.Core, exe string) (func(context.Context, ...string) error, error)
 }
 
 // Option configures the module.
@@ -68,7 +71,7 @@ func WithNeeds(needs func(*settings.Set) []claudecheck.Need, without func(*setti
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{applies: map[string]apply{}, rolledBack: map[string]time.Time{},
+	m := &Module{claude: claudePlugin, applies: map[string]apply{}, rolledBack: map[string]time.Time{},
 		needs:   func(*settings.Set) []claudecheck.Need { return nil },
 		without: func(*settings.Set, string, []claudecheck.Need) map[string]string { return nil }}
 	for _, o := range opts {

@@ -147,7 +147,7 @@ func TestUpdateRunSaysWhyAReleaseWasSetAside(t *testing.T) {
 func TestAReleaseThatWaitsSaysForWhat(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly})
-	if err := extension.Save(e.Layout, "notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extension.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	publish(e.site, info("1.1.0", "1.0.0", "1.0.0")) // it has a command of that name

@@ -152,6 +152,10 @@ var readers = map[string]func(string) any{
 		later := strings.ReplaceAll(strings.Replace(s, "  uninstall ", "  install           Install the background service\n  uninstall ", 1), "disabled", "there")
 		return [3]bool{ParseHelp(s).ServiceInstall, ParseHelp(later).ServiceInstall, ParseHelp(strings.Replace(later, "claude daemon", "claude", 1)).ServiceInstall}
 	},
+	"plugin_help": func(s string) any {
+		without := func(line string) bool { return ParseHelp(strings.Replace(s, line, "  other", 1)).Plugins }
+		return [4]bool{ParseHelp(s).Plugins, without("  disable"), without("  uninstall|remove"), ParseHelp(strings.Replace(s, "claude plugin", "claude", 1)).Plugins}
+	},
 	"trust_answer": func(s string) any { t, _ := ParseTrust([]byte(s)); return t },
 }
 
@@ -274,7 +278,8 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"login_window": {with: []string{"earlier", "2027-01-28", "later", "2027-01-30", "exact", "2027-01-30T10:00:00.000Z"},
 			want: window{"2027-01-28T00:00:00Z", "2027-01-30T10:00:00Z"}},
 		"login_text":     {with: []string{"method", "Claude Max account"}, want: true},
-		"daemon_help":    {want: [3]bool{false, true, false}}, // as it is, with the install, and as another command's help
+		"daemon_help":    {want: [3]bool{false, true, false}},        // as it is, with the install, and as another command's help
+		"plugin_help":    {want: [4]bool{true, false, false, false}}, // as it is, without a command, and as another command's help
 		"option_refused": {with: []string{"option", "--json"}, want: true},
 		"login_address": {with: []string{"client", "c1", "state", "s1"},
 			want: "https://claude.com/cai/oauth/authorize?code=true&client_id=c1&state=s1"},

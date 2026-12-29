@@ -272,10 +272,10 @@ func TestAnExtensionRemovedOrTurnedOffByHandIsGivenNothing(t *testing.T) {
 	w := newWorld(t)
 	w.choose("ship", true, time.Hour)
 	w.choose("log", true, time.Hour)
-	if err := extension.Remove(w.Layout, "ship"); err != nil {
+	if err := coretest.RemoveExtension(w.Layout, "ship"); err != nil {
 		t.Fatal(err)
 	}
-	if err := extension.Save(w.Layout, "log", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(w.Layout.Home, "log")},
+	if err := coretest.SaveExtension(w.Layout, "log", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(w.Layout.Home, "log")},
 		Report: &manifest.ReportChoice{Every: time.Hour}}); err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestARemovedExtensionIsForgotten(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.choose("ship", true, time.Hour)
-	if err := extension.Remove(w.Layout, "ship"); err != nil {
+	if err := coretest.RemoveExtension(w.Layout, "ship"); err != nil {
 		t.Fatal(err)
 	}
 	w.changed("ship")

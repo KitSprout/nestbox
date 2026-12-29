@@ -178,7 +178,7 @@ func TestALineThatComesTooLateAsksNothing(t *testing.T) {
 	t.Parallel()
 	for name, meanwhile := range map[string]func(*world, string){
 		"the user has spoken":   func(w *world, _ string) { w.said("n1", 0) },
-		"the message was taken": func(w *world, id string) { w.mark(id, "done") },
+		"the message was taken": func(w *world, id string) { w.mark(id, "read") },
 	} {
 		w := askWorld(t, asks12h)
 		id := w.mustSend("w1", "notes", "the build is red")
@@ -313,7 +313,7 @@ func TestAnAnswerWhoseMessagesWentElsewhereSaysSo(t *testing.T) {
 	if len(w.lines) != 2 || !strings.HasPrefix(w.lines[1], "n2 ") {
 		t.Fatalf("lines %q", w.lines)
 	}
-	w.mark(later, "done")
+	w.mark(later, "read")
 	if got := w.answer("notes", "n1", "Bring it in"); !strings.Contains(got, "elsewhere") || w.state(id) != "read" {
 		t.Fatalf("the old box's answer brings %q", got)
 	}
@@ -461,7 +461,7 @@ func TestAnAnsweredMessageNamedAgainInAQuestionNotTakenStaysAnswered(t *testing.
 	if len(w.lines) != 2 {
 		t.Fatalf("lines %q", w.lines)
 	}
-	w.mark(second, "done")
+	w.mark(second, "read")
 	w.h.Advance(14 * time.Hour)
 	if len(w.lines) != 2 {
 		t.Fatalf("asked again about a message answered Later: %q", w.lines)

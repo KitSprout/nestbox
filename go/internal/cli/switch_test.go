@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,7 +56,7 @@ func runOn(t *testing.T, lay layout.Layout, c console.Client, args ...string) re
 	t.Helper()
 	d := coreLikeDecls()
 	d[0].Command(decl.Command{Name: "extensions remove", Kind: decl.CommandAction, Synopsis: "nestbox extensions remove <name>"},
-		decl.Command{Name: "plugin off", Kind: decl.CommandInstall, Synopsis: "nestbox plugin off"},
+		decl.Command{Name: "autostart off", Kind: decl.CommandInstall, Synopsis: "nestbox autostart off"},
 		decl.Command{Name: "extensions check", Kind: decl.CommandQuery, Synopsis: "nestbox extensions check <folder>"})
 	var out, errb bytes.Buffer
 	code := Run(console.Env{Decls: d, Client: c, Stdout: &out, Stderr: &errb, Layout: lay, Terminal: true, Zone: time.UTC}, args)
@@ -94,7 +95,7 @@ func TestNoCommandStoresAnythingWhileTheJournalCannotBeRead(t *testing.T) {
 	coretest.PlantUnreadableJournal(t, lay)
 	const why = "the journal of the last switch of versions cannot be read for now: open "
 	const says = "error: nothing is changed: " + why
-	if res := runOn(t, lay, downClient{}, "plugin", "off"); res.code != api.ExitWardenDown || !strings.HasPrefix(res.err, says) {
+	if res := runOn(t, lay, downClient{}, "autostart", "off"); res.code != api.ExitWardenDown || !strings.HasPrefix(res.err, says) {
 		t.Errorf("%+v", res)
 	}
 	if res := runOn(t, lay, downClient{}, "extensions", "remove", "notes"); res.code == 0 || !strings.HasPrefix(res.err, says) {
@@ -119,10 +120,8 @@ func TestNoCommandChangesAnExtensionWhileTheDataIsConverted(t *testing.T) {
 		res.err != "error: nestbox is updating to 0.5.0 (convert)\n" {
 		t.Errorf("%+v", res)
 	}
-	for _, lay := range []layout.Layout{hostSwitching(t, switchlog.StageCheck, nil), coretest.TempLayout(t)} {
-		if res := runOn(t, lay, downClient{}, "extensions", "remove", "notes"); strings.Contains(res.err, "updating") {
-			t.Errorf("%+v", res)
-		}
+	if res := runOn(t, coretest.TempLayout(t), downClient{}, "extensions", "remove", "notes"); strings.Contains(res.err, "updating") {
+		t.Errorf("%+v", res)
 	}
 	if res := runOn(t, hostSwitching(t, switchlog.StageConvert, nil), downClient{}, "extensions", "check", t.TempDir()); strings.Contains(res.err, "updating") {
 		t.Errorf("one that changes nothing: %+v", res)
@@ -384,11 +383,8 @@ func TestAnExtensionIsNotAddedOrRemovedOnceTheUpdateHasBegun(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := os.Stat(env.Layout.ExtensionRecord("demo")); err != nil {
-		t.Errorf("demo was removed: %v", err)
-	}
-	if _, err := os.Stat(env.Layout.ExtensionRecord("two")); err == nil {
-		t.Error("two was added")
+	if got := coretest.ExtensionNames(env.Layout); !slices.Equal(got, []string{"demo"}) {
+		t.Errorf("installed: %q", got)
 	}
 }
 

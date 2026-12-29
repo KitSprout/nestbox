@@ -55,7 +55,7 @@ type Caller struct {
 	// calls as the warden places the session, by Dir.
 	Hand bool
 	// Dir is the folder that the Claude Code process of a session opened by
-	// hand runs in as its tool process asks: Claude Code takes the process
+	// hand runs in as its tool process or a command it runs asks: Claude Code takes the process
 	// along when the session changes its folder. "" when it could not be read;
 	// Why says the reason then.
 	Dir string
@@ -63,6 +63,11 @@ type Caller struct {
 	// runs, that service's folder and the session. They say who asks and give
 	// the command no right: its class stays other.
 	RunFolder, RunSession string
+	// RunHand names, for a command that a session opened by hand runs, that session
+	// as Session does for its tool process. RunUnknown says that the warden does not
+	// know yet whether a service is above it.
+	RunHand    string
+	RunUnknown bool
 }
 
 // String names the caller for logs and records.
@@ -106,7 +111,7 @@ func Classify(chain []proc.Info, uid int, data string, held Held, holder func(pi
 	return c
 }
 
-// classify is Classify, with the Claude Code process of a session opened by hand.
+// classify is Classify, with the Claude Code process of the session opened by hand.
 func classify(chain []proc.Info, uid int, data string, held Held, holder func(pid int) bool) (c Caller, by proc.Info) {
 	c = Caller{Class: decl.Other}
 	if len(chain) == 0 {
@@ -138,8 +143,12 @@ func classify(chain []proc.Info, uid int, data string, held Held, holder func(pi
 	}
 	for _, a := range chain[1:] {
 		if proc.MayBeClaude(a, uid) {
-			if f, session, _, why := underService(chain, uid, len(chain), held, holder); why == "" {
+			f, session, by, why := underService(chain, uid, len(chain), held, holder)
+			switch {
+			case why == "":
 				c.RunFolder, c.RunSession = f, session
+			case by.PID != 0:
+				c.RunHand, c.RunUnknown = sessionID(by), why == WhyServicesUnknown
 			}
 			return c, by
 		}
@@ -198,10 +207,7 @@ func underService(chain []proc.Info, uid, limit int, held Held, holder func(pid 
 		if !proc.IsClaude(p) {
 			continue
 		}
-		id := proc.BackendID(p.Args)
-		if id == "" {
-			id = "pid:" + strconv.Itoa(p.PID)
-		}
+		id := sessionID(p)
 		if hand == "" {
 			hand, by = id, p
 		}
@@ -222,6 +228,14 @@ func underService(chain []proc.Info, uid, limit int, held Held, holder func(pid 
 		}
 	}
 	return "", hand, by, whyNoService
+}
+
+// sessionID is how the session of a Claude Code process is named.
+func sessionID(p proc.Info) string {
+	if id := proc.BackendID(p.Args); id != "" {
+		return id
+	}
+	return "pid:" + strconv.Itoa(p.PID)
 }
 
 // whyNoService: a would-be hook or tool process with no service the warden
@@ -250,7 +264,8 @@ func Identify(p proc.Proc, pid, uid int, data string, held Held, holder func(pid
 	if c.Why == whyNoService && ready != nil && !ready() {
 		c.Why = WhyServicesUnknown
 	}
-	if c.Hand && c.Event == "" && c.Why == whyNoService {
+	c.RunUnknown = c.RunUnknown || c.RunHand != "" && ready != nil && !ready()
+	if c.Hand && c.Event == "" && c.Why == whyNoService || c.RunHand != "" && !c.RunUnknown {
 		if c.Dir, err = folderOf(p, by, cwd); err != nil {
 			c.Dir, c.Why = "", "the folder its session runs in could not be read: "+err.Error()
 		}

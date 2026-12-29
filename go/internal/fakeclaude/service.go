@@ -457,14 +457,19 @@ func trusted() bool {
 // working folder's project folder.
 func pointerFile() string { return filepath.Join(projectDir(), "bridge-pointer.json") }
 
+// configDir is Claude Code's configuration folder.
+func configDir() string {
+	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+		return d
+	}
+	return filepath.Join(os.Getenv("HOME"), ".claude")
+}
+
 // projectDir is the working folder's project folder: the config folder's
 // projects/<the working folder's real path, each character not a letter or
 // digit a dash>.
 func projectDir() string {
-	config := filepath.Join(os.Getenv("HOME"), ".claude")
-	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
-		config = d
-	}
+	config := configDir()
 	wd, _ := os.Getwd()
 	if dir, err := filepath.EvalSymlinks(wd); err == nil {
 		wd = dir

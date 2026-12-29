@@ -9,8 +9,10 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
 	"nestbox/internal/store"
 )
 
@@ -116,6 +118,26 @@ func TestASessionInDontAskIsToldTheCommandThatConfirms(t *testing.T) {
 		h.Decode(h.Call(coretest.Terminal(), true, coredecl.OpConfirm, change.ConfirmArgs{ID: p.ID}), &st)
 		if st.State != "applied" || k.modes["web"] != "plan" {
 			t.Errorf("confirmed at a terminal: %+v", st)
+		}
+	}
+}
+
+// Where nestbox knows that the hooks of the session's folder do not run, the question
+// would show nothing of the change, so the answer names the terminal at once.
+func TestASessionWhoseHooksDoNotRunIsToldTheCommandThatConfirms(t *testing.T) {
+	t.Parallel()
+	k := newModeKind()
+	h := coretest.New(t, coretest.Options{NoKeeper: true}, k)
+	for _, run := range []bool{true, false, true} {
+		k.c.Publish(facts.SetPluginHealthy(ipc.Folder("entry"), run))
+		h.Settle()
+		r := h.Tool("entry", "cse_1", coredecl.ToolPropose, change.ProposeArgs{Kind: "start_mode", Content: atOnce("web", "plan")})
+		var text string
+		_ = json.Unmarshal(r.Data, &text)
+		p := mustProposed(t, h, r)
+		names, asks := strings.Contains(text, "hooks do not run in it") && strings.Contains(text, "'nestbox changes confirm "+p.ID+"' in a terminal"), strings.Contains(text, "Now use changes_confirm")
+		if names == run || asks != run || k.applies != 0 || p.State != "pending" {
+			t.Errorf("the hooks run %v: %s\n%s", run, p.State, text)
 		}
 	}
 }

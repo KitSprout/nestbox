@@ -58,6 +58,7 @@ Each kind takes these fields in `content`; another field is refused.
 | `folder_state` | `folder`: the folder's short name. `state`: what it becomes (enabled or disabled). `now` (optional): disable it at once, not when it is idle. |
 | `folder_remove` | `folder`: the folder's short name. `now` (optional): remove it at once, not when it is idle. |
 | `folder_expiry` | `folder`: the folder's short name. `at` (optional): when it expires (a time with its zone, or a length from now such as 30d). `action` (optional): what happens then (disable or remove). `cancel` (optional): take the expiry away. Give at with action, or cancel. |
+| `backup_restore` | `session` (optional): the session, by its address or its id. `folder` (optional): the folder whose sessions and memory are restored, by its short name (entry for the entry). `to` (optional): the path it is restored under, not its own place (an absolute path; without it each file goes back to its own place). Give one of session and folder. |
 | `blocked_delete` | `id`: the item, as nestbox blocked lists it. |
 | `inbox_delete` | `id`: the message, as nestbox inbox lists it. |
 
@@ -119,7 +120,7 @@ List the daily record per folder, newest first, optionally by folder, since, unt
 
 ### `inbox_list`
 
-List the inbox's unhandled messages for this folder, or another folder's, with their ids, senders and first words.
+List the inbox's unread and failed messages for this folder, or another folder's, with their ids, senders and first words.
 
 - Confirmation: none
 - Operation: `inbox_list`
@@ -127,7 +128,7 @@ List the inbox's unhandled messages for this folder, or another folder's, with t
 
 ### `inbox_read`
 
-Read one inbox message in full by its id; an unread one becomes read by this session.
+Read one inbox message in full by its id; one for this session or its folder becomes read by it, of any other the look is noted.
 
 - Confirmation: none
 - Operation: `inbox_read`
@@ -135,7 +136,7 @@ Read one inbox message in full by its id; an unread one becomes read by this ses
 
 ### `inbox_claim`
 
-Claim an inbox message so this session handles it; mark it done or skipped when finished.
+Take an inbox message to handle it in this session, and get it whole; the session it was for no longer gets it.
 
 - Confirmation: none
 - Operation: `inbox_claim`
@@ -143,7 +144,7 @@ Claim an inbox message so this session handles it; mark it done or skipped when 
 
 ### `inbox_mark`
 
-Mark an inbox message done, skipped or unread.
+Mark an inbox message read, or unread to have it wait again.
 
 - Confirmation: none
 - Operation: `inbox_mark`
@@ -183,7 +184,7 @@ Send a message to another session, folder or extension on this host and learn wh
 
 ### `inbox_reply`
 
-Reply to an inbox message this session was sent or handled; the reply reaches the sender's inbox.
+Reply to an inbox message this session was sent, has or looked at; the reply reaches the sender's inbox.
 
 - Confirmation: none
 - Operation: `inbox_reply`
@@ -191,7 +192,7 @@ Reply to an inbox message this session was sent or handled; the reply reaches th
 
 ### `inbox_sent_status`
 
-Show the state of the messages this session sent: unread, read or claimed by whom, done with its reply, or refused.
+Show the state of the messages this session sent: unread, read by whom, answered with which reply, failed or refused.
 
 - Confirmation: none
 - Operation: `inbox_sent_status`
@@ -257,7 +258,7 @@ Show nestbox settings, start options and Claude Code settings by file, or the se
 
 - Confirmation: none
 - Operation: `settings_show`
-- Parameters: `folder`, `effective`
+- Parameters: `folder`, `effective`, `verbose`
 
 ## status
 
@@ -291,8 +292,8 @@ Show the account's usage: each quota's percent used and reset time, from Claude 
 
 ### `usage_history`
 
-List recorded usage readings, newest first, optionally by since, until, kind, login and limit.
+List recorded usage readings, newest first, optionally by since, until, kind and limit.
 
 - Confirmation: none
 - Operation: `usage_history`
-- Parameters: `since`, `until`, `kind`, `login`, `limit`, `verbose`
+- Parameters: `since`, `until`, `kind`, `limit`, `verbose`

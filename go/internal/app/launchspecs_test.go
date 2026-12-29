@@ -65,7 +65,7 @@ func (s *starts) pinger(lay layout.Layout) {
 	dir := filepath.Join(lay.Home, "pinger")
 	writeText(s.t, filepath.Join(dir, manifest.File), extdir.Head("pinger", "1.0.0", "b")+`, "service": {"run": ["sh", "./run.sh"]}}`)
 	writeText(s.t, filepath.Join(dir, "run.sh"), "sleep 1000\n")
-	if err := extension.Save(lay, "pinger", extension.Record{ServiceAsked: true, Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
+	if err := coretest.SaveExtension(lay, "pinger", extension.Record{ServiceAsked: true, Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -89,7 +89,9 @@ func (s *starts) shows() map[string]string {
 		v := s.c.Facts().Online(ipc.Folder(f))
 		out[f] = v.State + " " + v.Reason
 	}
-	for _, e := range extension.ListAll(extension.List(s.Layout, manifest.ThisHost("1.0.0")), manifest.ThisHost("1.0.0")).Rows {
+	var l extension.Listing
+	s.Decode(s.Call(coretest.Terminal(), true, extension.OpList, extension.ListArgs{}), &l)
+	for _, e := range l.Rows {
 		out["ext "+e.Name] = e.Service.State + " " + e.Service.Reason
 	}
 	return out

@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/backup"
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/store"
@@ -23,7 +24,8 @@ type world struct {
 	c        core.Core
 	sessions []core.SessionRecord
 	folders  core.FolderRecords
-	readErr  error // when set, reading the sessions fails
+	readErr  error  // when set, reading the sessions fails
+	blocks   []bool // each change of whether a restart is held back
 }
 
 func (w *world) Name() string       { return "world" }
@@ -39,16 +41,17 @@ func (w *world) Start(c core.Core) error {
 	c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
 		return core.FolderRecords{Known: slices.Clone(w.folders.Known), HostNames: slices.Clone(w.folders.HostNames)}, nil
 	}))
+	c.On(core.OnFact(facts.FactRestartBlock, core.Observe, func(facts.Change) { w.blocks = append(w.blocks, c.Facts().RestartBlocked()) }))
 	_, _ = c.SettingsFiles().Reload()
 	return nil
 }
 
 // newWorld starts a warden over the backup module and the world, on a data
 // location whose home holds the destination and the folders.
-func newWorld(t *testing.T) (*world, *coretest.Harness) {
+func newWorld(t *testing.T, opts ...backup.Option) (*world, *coretest.Harness) {
 	t.Helper()
 	w := &world{t: t}
-	h := coretest.New(t, coretest.Options{Folders: []string{}}, w, backup.New())
+	h := coretest.New(t, coretest.Options{Folders: []string{}}, w, backup.New(opts...))
 	return w, h
 }
 

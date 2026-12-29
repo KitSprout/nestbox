@@ -42,6 +42,7 @@ var defaultContributors = []contributor{
 	{"OnlineReader", "reader", "the folders that were online when an earlier warden recorded them"},
 	{"AccountReader", "reader", "the accounts the login was read as"},
 	{"LoginReader", "reader", "the login, read again before a query that goes by the account in use"},
+	{"BootReader", "reader", "whether nestbox starts with the host, read for the settings query"},
 	{"ModeReader", "reader", "the permission mode a folder's sessions start in"},
 	{"LineTaker", "reader", "whether a session in a permission mode takes a line from outside"},
 	{"CapabilityReader", "reader", "what is known of a capability of a Claude Code version"},

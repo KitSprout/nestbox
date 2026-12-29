@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -15,7 +16,9 @@ import (
 	"nestbox/internal/cli"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
+	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
+	"nestbox/internal/extensions/tables"
 	"nestbox/internal/folders"
 	"nestbox/internal/inbox"
 	"nestbox/internal/keeper"
@@ -29,6 +32,7 @@ import (
 	"nestbox/internal/resources"
 	"nestbox/internal/sessions"
 	"nestbox/internal/status"
+	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 	"nestbox/internal/usage"
 	"nestbox/internal/versions"
@@ -90,7 +94,8 @@ func runCLIWith(stdin io.Reader, args []string, stdout, stderr io.Writer) int {
 		Stderr: stderr, Terminal: realTerminal(stdin, stdout), Setup: setupFor(stdin, stdout, stderr), Layout: lay, Version: version, Reader: readerVersion, TestBuild: isTestBuild(), FollowScale: scaleFrom(os.Getenv(applyFollowScaleEnv), isTestBuild()),
 		Exec: syscall.Exec, Offline: func() (cli.Offline, error) { return offline(lay) },
 		FromClaude: ancestorsHaveClaude, Folders: func() []string { return folderNames(lay) }, Host: func() string { return hostNameOf(lay) },
-		KeysMode: keysMode(stdin, stdout), Window: window(stdout), Out: streamOf(stdout), Err: streamOf(stderr)}, args)
+		Installed: func() map[string]string { return installedExtensions(lay) },
+		KeysMode:  keysMode(stdin, stdout), Window: window(stdout), Out: streamOf(stdout), Err: streamOf(stderr)}, args)
 }
 
 // keysMode is the call that readies the terminal of stdin for a menu; nil
@@ -111,6 +116,28 @@ func window(stdout io.Writer) func() (columns, rows int) {
 		return nil
 	}
 	return func() (int, int) { return textfmt.Window(f.Fd()) }
+}
+
+// installedExtensions are the names of the installed extensions with where each is from,
+// by the database, and those whose records an earlier version keeps as files.
+func installedExtensions(lay layout.Layout) map[string]string {
+	out := map[string]string{}
+	for _, name := range extension.FormerNames(lay) {
+		out[name] = ""
+	}
+	db, err := store.OpenReadOnly(lay.DB(), readerVersion)
+	if err != nil {
+		return out
+	}
+	defer db.Close()
+	_ = db.Tx(context.Background(), func(tx *store.Tx) error { // none before they were kept there
+		rows, err := tables.Load(tx)
+		for name, r := range rows {
+			out[name] = r.Source.Address
+		}
+		return err
+	})
+	return out
 }
 
 // hostNameOf is the host's name by the confirmed settings, "" when they and

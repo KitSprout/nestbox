@@ -34,7 +34,7 @@ type MenuSetting struct {
 	Key     string   `json:"key" doc:"the key"`
 	Group   string   `json:"group,omitempty" doc:"the heading it is under; absent for those always shown first"`
 	About   string   `json:"about" doc:"what it is"`
-	Form    string   `json:"form" doc:"how its value is given: switch, choice, words, list, text, or table for one that is only shown"`
+	Form    string   `json:"form" doc:"how its value is given: switch (true or false, or its two choices), choice, words, list, text, or table for one that is only shown"`
 	Choices []string `json:"choices,omitempty" doc:"what the value is picked from"`
 	Own     string   `json:"own,omitempty" doc:"what its own place holds, as its file writes it; absent for nothing"`
 	Value   string   `json:"value" doc:"its value in effect"`
@@ -53,6 +53,8 @@ type MenuSetting struct {
 const (
 	fromDefault = "default"
 	fromHost    = "host default"
+	// fromSystem is what the system service manager says.
+	fromSystem = "system service"
 	// claudesOwn is a value left to Claude Code.
 	claudesOwn = "Claude Code's own"
 )
@@ -87,6 +89,11 @@ var notInMenu = []string{"folder.short", "folder.path", "folder.state", "folder.
 // Menu answers the query of the settings menu, read from the files at the
 // request.
 func (rd *Reader) Menu(call *core.Call) {
+	call.Later()
+	core.WithBoot(rd.c, func(starts string) { rd.replyMenu(call, starts) })
+}
+
+func (rd *Reader) replyMenu(call *core.Call, starts string) {
 	set := rd.c.Settings()
 	var out Menu
 	if k, ok := values.KeyNamed(rd.c, "host_name"); ok {
@@ -103,22 +110,24 @@ func (rd *Reader) Menu(call *core.Call) {
 	host := append(keys[decl.Host], keys[decl.Rules]...)
 	for _, name := range hostKeys {
 		if i := slices.IndexFunc(host, func(k decl.Key) bool { return k.Name() == name }); i >= 0 {
-			out.Settings = append(out.Settings, menuSetting(host[i], set, ""))
+			out.Settings = append(out.Settings, rd.menuSetting(host[i], set, ""))
 			host = slices.Delete(host, i, i+1)
 		}
 	}
+	out.Settings = append(out.Settings, MenuSetting{Key: KeyAutostart, About: "Whether nestbox starts with this host, before anyone logs in where the system allows it.",
+		Form: string(settings.FormTable), Value: starts, Under: starts, UnderFrom: fromSystem, From: fromSystem, Nothing: "unknown",
+		Fixed: "The system service manager has it. Changed with: " + commandAutostart})
 	for _, g := range menuGroups {
 		host = slices.DeleteFunc(host, func(k decl.Key) bool {
 			if !slices.ContainsFunc(g.starts, func(s string) bool { return strings.HasPrefix(k.Name(), s) }) {
 				return false
 			}
-			s := menuSetting(k, set, "")
+			s := rd.menuSetting(k, set, "")
 			s.Group = g.name
 			out.Settings = append(out.Settings, s)
 			return true
 		})
 	}
-	out.Settings = append(out.Settings, handPluginRow(rd.c.Layout().UserSettings()))
 	for _, short := range append([]string{core.EntryFolder}, set.Folders()...) {
 		own := keys[decl.Folder]
 		if short == core.EntryFolder {
@@ -134,19 +143,16 @@ func (rd *Reader) Menu(call *core.Call) {
 	call.Reply(out)
 }
 
-// handPluginRow is the one host row whose value is Claude Code's: whether
-// sessions opened by hand load nestbox's plugin, read from the user settings
-// at the request. It is only shown; a command changes it, which its text
-// names, since the menu saves files only.
-func handPluginRow(userSettings string) MenuSetting {
-	s := MenuSetting{Key: "nestbox plugin", Group: "Other", About: "Whether Claude Code sessions you open yourself load " +
-		"nestbox's plugin: full, its tools, or off.", Form: string(settings.FormTable), Value: "off",
-		From: levelWords([]string{"user"}), Under: "off", UnderFrom: fromDefault, Nothing: "off", Claude: true,
-		Fixed: "Changed with: nestbox plugin full | off; per project in Claude Code's /plugin."}
-	if h, err := ccsettings.ReadHandPlugin(userSettings); err != nil {
-		s.Value, s.Fixed = "", sentenceOf(err)+" "+s.Fixed
-	} else {
-		s.Value = h.Value()
+// byHand is plugin.by_hand as the menu shows it: its value is Claude Code's, read from
+// the user settings, and a switch turns it over.
+func (rd *Reader) byHand(s MenuSetting) MenuSetting {
+	s.Form, s.Choices = string(settings.FormSwitch), []string{values.ByHandOff, values.ByHandOn}
+	s.Value, s.From = values.ByHandOff, fromDefault
+	switch h, err := ccsettings.ReadHandPlugin(rd.c.Layout().UserSettings()); {
+	case err != nil:
+		s.Value, s.From, s.Fixed = "", levelWords([]string{ccsettings.User.String()}), sentenceOf(err)
+	case h.On():
+		s.Own, s.Value, s.From = settings.Quoted(values.ByHandOn), values.ByHandOn, ""
 	}
 	return s
 }
@@ -158,7 +164,7 @@ func sentenceOf(err error) string {
 }
 
 // menuSetting is one of nestbox's own settings as the menu shows it.
-func menuSetting(k decl.Key, set *settings.Set, short string) MenuSetting {
+func (rd *Reader) menuSetting(k decl.Key, set *settings.Set, short string) MenuSetting {
 	s := MenuSetting{Key: k.Name(), About: k.Doc(), Form: string(settings.FormTable), Value: typedCell(values.Text(k, set, short)), UnderFrom: fromDefault,
 		Nothing: "none"}
 	p, ok := k.(settings.Placed)
@@ -177,6 +183,9 @@ func menuSetting(k decl.Key, set *settings.Set, short string) MenuSetting {
 		s.Nothing = claudesOwn // the option is not given
 	}
 	s.Form, s.Choices, s.Own, s.Under, s.Parent = string(form), choices, p.Own(set, short), typedCell(under), p.Parent()
+	if k.Name() == values.KeyByHand {
+		return rd.byHand(s)
+	}
 	if s.Own == "" {
 		s.From = s.UnderFrom
 	}
@@ -204,7 +213,7 @@ func (rd *Reader) menuOf(short string, own []decl.Key) ([]MenuSetting, error) {
 	set, k := rd.c.Settings(), keysFor(short)
 	out := []MenuSetting{rd.menuClaude(short, ccModel, contents, files.ManagedErr), rd.menuClaude(short, ccSandbox, contents, files.ManagedErr)}
 	for _, key := range own {
-		s := menuSetting(key, set, short)
+		s := rd.menuSetting(key, set, short)
 		if key.Name() == k.mode {
 			// Without a start mode the one of Claude Code's own files counts.
 			r := modeRow(ccsettings.Combine(contents, files.ManagedErr, ""), k)

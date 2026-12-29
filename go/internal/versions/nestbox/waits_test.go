@@ -132,7 +132,7 @@ func TestInOffModeUpdateNowsNewWardenWaitsForARenewalToo(t *testing.T) {
 func TestANewWardenThatWaitsIsForgottenWhenALaterCheckFindsItMayNotRun(t *testing.T) {
 	t.Parallel()
 	e := heldUpdate(t)
-	if err := extension.Save(e.Layout, "notes", extension.Record{}); err != nil { // 1.1.0 has a command of that name
+	if err := e.install("notes", extension.Record{}); err != nil { // 1.1.0 has a command of that name
 		t.Fatal(err)
 	}
 	e.Advance(time.Hour)

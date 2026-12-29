@@ -38,6 +38,8 @@ var notInTheText = map[string]string{
 	"inbox labels":                    "inbox read shows it",
 	"inbox expires_at":                "inbox read shows it",
 	"inbox state_changed_at":          "inbox read shows it",
+	"inbox unclaimed":                 "the column STATE says that it is, SESSION with which session it was; inbox read says why",
+	"inbox looked":                    "inbox read shows it",
 	"inbox remote":                    "the sender's address says it",
 	"inbox from_title":                "the sender's address says who it is",
 	"inbox held":                      "the column NEXT says what it waits for",

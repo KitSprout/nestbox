@@ -6,7 +6,6 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
-	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
@@ -51,8 +50,16 @@ func Check(r *console.Run, c console.Command, p console.Parsed) int {
 	if m := rep.Manifest; m != nil {
 		f.Name, f.Version, what = m.Name, m.Version, m.Name+" "+m.Version
 		f.Skipped = append(f.Skipped, m.Skipped...)
-		x, err := extension.Open(r.Env.Layout, host(r), m.Name) // the author's own, added in place, takes no warning
-		if why := nameTaken(r, m.Name); why != "" && (err != nil || x.Record.Source.Address != dir) {
+		var from string
+		var there bool
+		if r.Env.Installed != nil {
+			from, there = r.Env.Installed()[m.Name]
+		}
+		why := ownWord(r, m.Name)
+		if why == "" && there && from != dir { // the author's own, added in place, takes no warning
+			why = alreadyInstalled(m.Name)
+		}
+		if why != "" {
 			f.Warnings = append(f.Warnings, why+", so it is added with --as <name>")
 		}
 	}

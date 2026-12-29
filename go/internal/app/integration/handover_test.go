@@ -55,7 +55,7 @@ func TestAMessageToAnExtensionIsHandedToItsProgramWhichAnswersTheSession(t *test
 		return reMsg.FindString(tool("inbox_send", map[string]any{"to": "extension:ci", "text": body}))
 	}
 	first := sent("main")
-	if !within(commandTime, func() bool { return m.inboxState(first) == "done" }) {
+	if !within(commandTime, func() bool { return m.inboxState(first) == "answered" }) {
 		t.Fatalf("the message is %s\n%s", m.inboxState(first), m.logLines("inbox.handover"))
 	}
 	if b, err := os.ReadFile(m.data("extensions", "ci", "data", "item.json")); err != nil || !strings.Contains(string(b), `"text":"main"`) {
@@ -81,7 +81,7 @@ func TestAMessageToAnExtensionIsHandedToItsProgramWhichAnswersTheSession(t *test
 		t.Fatalf("set: exit %d\n%s", code, out)
 	}
 	m.termAnswer = ""
-	if !within(commandTime, func() bool { return m.inboxState(second) == "done" }) {
+	if !within(commandTime, func() bool { return m.inboxState(second) == "answered" }) {
 		t.Fatalf("after set the message is %s\n%s", m.inboxState(second), m.logLines("inbox.handover"))
 	}
 	m.stopSystemService()
