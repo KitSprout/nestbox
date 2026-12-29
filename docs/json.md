@@ -1032,13 +1032,7 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 
 ## `nestbox settings set --json`
 
-Change settings in a menu or, with a key, one nestbox setting or start option.
-
-The fields are those of `nestbox backup restore --json`.
-
-## `nestbox settings claude-set --json`
-
-Write one Claude Code setting: into the user settings, the entry folder's file, or a folder's local file (its shared file with --shared).
+Change settings in a menu or, with a key, one setting: nestbox's own or, with --claude, one of Claude Code's in the file it names.
 
 The fields are those of `nestbox backup restore --json`.
 

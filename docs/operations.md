@@ -24,6 +24,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `events_ack` | action | status | Acknowledge an open event; who acknowledged it is recorded. |
 | `settings_show` | query | changes | Show a service's nestbox settings, start options and Claude Code settings by file, or in effect. |
 | `settings_menu` | query | changes | Give the settings as the settings menu shows them: each with its value, where that comes from and how it is given. |
+| `settings_look` | query | changes | Say what a change of several settings would do, and change and propose nothing. |
 | `setting` | change | changes | Changes one nestbox setting or start option. |
 | `claude_setting` | change | changes | Writes one Claude Code setting into the file it belongs in. |
 | `settings` | change | changes | Changes several settings, nestbox's own and Claude Code's, as one change. |
@@ -96,8 +97,8 @@ What nestbox changes for good is a change of one of these kinds, whoever asks fo
 | --- | --- | --- | --- | --- |
 | `change_revert` | Undoes a recorded change, as a change of the same kind that names the one it undoes. | `nestbox changes revert`, a session of the entry | as the change it undoes, and whenever a session asks | by a revert of its own |
 | `setting` | Changes one nestbox setting or start option. | `nestbox settings set`, a session of the entry | where the setting asks for it, and whenever a session asks | the value before |
-| `claude_setting` | Writes one Claude Code setting into the file it belongs in. | `nestbox settings claude-set`, a session of the entry | always | the value before |
-| `settings` | Changes several settings, nestbox's own and Claude Code's, as one change. | the settings menu, the `nestbox extensions` commands for an extension's messages, a session of the entry | always | all of them together |
+| `claude_setting` | Writes one Claude Code setting into the file it belongs in. | `nestbox settings set --claude`, a session of the entry | always | the value before |
+| `settings` | Changes several settings, nestbox's own and Claude Code's, as one change. | the settings menu, the `nestbox extensions` commands for an extension's messages, a session of the entry | where one of the settings asks for it, and whenever a session asks | all of them together |
 | `direct_edit` | Takes up what was changed by hand in one of nestbox's settings files. | a hand edit of one of nestbox's settings files | where one of the settings it changes asks for it | the values before |
 | `folder_add` | Adds a folder to the list and starts its service. | `nestbox add`, a session of the entry | always | no; `nestbox remove <name>` takes it off the list again |
 | `folder_state` | Enables a folder, whose service then starts, or disables it, whose service stops and stays stopped. | `nestbox disable`, `nestbox enable`, a session of the entry | always | the state before |

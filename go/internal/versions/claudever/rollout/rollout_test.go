@@ -13,12 +13,15 @@ const (
 	delay = 168 * time.Hour
 )
 
+// oldRun is every folder's run before its switch, newRun the one after it.
+var oldRun, newRun = Run{PID: 1, Start: t0.Add(-time.Hour)}, Run{PID: 2, Start: t0}
+
 func obs(now time.Time, fs ...Folder) Obs {
 	return Obs{Now: now, Folders: fs, OnlineWait: wait, DelayAfter: delay}
 }
 
 func idle(name string) Folder {
-	return Folder{Name: name, Idle: true, Running: true, Online: "online", Version: "1.0.0"}
+	return Folder{Name: name, Idle: true, Running: true, Online: "online", Version: "1.0.0", Process: oldRun, Run: oldRun}
 }
 
 func kinds(effs []Effect) []Kind {
@@ -97,14 +100,16 @@ func TestNoIdleFolderOrdersNothing(t *testing.T) {
 
 func switched(t *testing.T, s State, folder string, at time.Time) State {
 	t.Helper()
-	s, ok := Applied(s, SwitchApplied, folder, at)
+	s, ok := Applied(s, SwitchApplied, folder, oldRun, at)
 	if !ok {
 		t.Fatalf("switch of %s not taken: %+v", folder, s)
 	}
+	s.Arrived = true // its new run came at once
 	return s
 }
 
-func onNew(f Folder) Folder { f.Version = "2.0.0"; return f }
+// onNew is the folder's service on the new version, with its verdict on the new run.
+func onNew(f Folder) Folder { f.Version, f.Process, f.Run = "2.0.0", newRun, newRun; return f }
 
 func TestCanaryPassesOnlineWithAHookSignalThenTheRestFollowOneAtATime(t *testing.T) {
 	s, _ := Step(New("2.0.0", "1.0.0", t0), obs(t0, idle("a"), idle("b"), idle("c")))
@@ -136,7 +141,7 @@ func TestCanaryPassesOnlineWithAHookSignalThenTheRestFollowOneAtATime(t *testing
 	}
 	s = switched(t, s, "c", t0.Add(4*time.Minute))
 	s, effs = Step(s, obs(t0.Add(5*time.Minute), a, b, onNew(idle("c"))))
-	if !slices.Equal(kinds(effs), []Kind{SetState, Finished}) || effs[0].State != StateActive {
+	if !slices.Equal(kinds(effs), []Kind{Passed, SetState, Finished}) || effs[1].State != StateActive {
 		t.Fatalf("effects %+v", effs)
 	}
 	if !s.Over() {
@@ -166,7 +171,7 @@ func TestCanaryNotConnectingRollsBackAsBad(t *testing.T) {
 	if _, ok := find(effs, Switch); ok {
 		t.Fatalf("b switched: %+v", effs)
 	}
-	s, _ = Applied(s, ReturnApplied, "a", t0.Add(wait))
+	s, _ = Applied(s, ReturnApplied, "a", oldRun, t0.Add(wait))
 	if _, effs := Step(s, obs(t0.Add(wait), idle("a"), idle("b"))); !slices.Equal(kinds(effs), []Kind{Finished}) {
 		t.Fatalf("effects %+v", effs)
 	}
@@ -275,7 +280,7 @@ func TestBusyFolderPastTheDelayGetsOneEventAndItEndsWhenSwitched(t *testing.T) {
 	}
 	b.Idle = true
 	s, _ = Step(s, obs(t0.Add(2*delay), a, b))
-	s, _ = Applied(s, SwitchApplied, "b", t0.Add(2*delay))
+	s, _ = Applied(s, SwitchApplied, "b", oldRun, t0.Add(2*delay))
 	if len(s.Delayed) != 0 {
 		t.Fatalf("state %+v", s)
 	}
@@ -294,7 +299,7 @@ func TestDisabledCanaryIsReplaced(t *testing.T) {
 
 func TestStaleSwitchIsNotTaken(t *testing.T) {
 	s, _ := Step(New("2.0.0", "1.0.0", t0), obs(t0, idle("a"), idle("b")))
-	if _, ok := Applied(s, SwitchApplied, "b", t0); ok {
+	if _, ok := Applied(s, SwitchApplied, "b", oldRun, t0); ok {
 		t.Fatal("a switch nobody ordered was taken")
 	}
 }
@@ -476,12 +481,10 @@ func TestImmediateModeFollowsOnePassedFolderWithTheNextAtOnceAndNeverTellsOfDela
 	o := obs(t0, idle("a"), busy)
 	o.Immediate = true
 	s, _ := Step(New("2.0.0", "1.0.0", t0), o)
-	s, _ = Applied(s, SwitchApplied, "a", t0)
+	s = switched(t, s, "a", t0)
 	later := obs(t0.Add(delay*2), idle("a"), busy)
 	later.Immediate = true
-	a := later.Folders[0]
-	a.Version = "2.0.0"
-	later.Folders[0] = a
+	later.Folders[0] = onNew(later.Folders[0])
 	s, effs := Step(s, later)
 	if s.Stage != Rolling || s.Moving != "b" {
 		t.Fatalf("state %+v", s)
@@ -525,5 +528,213 @@ func TestAFolderClaudeCodeStillHoldsAsServedExtendsTheWaitInsteadOfMarkingTheVer
 	a.Reason = ""
 	if _, effs := Step(s, obs(t0.Add(2*wait), a, idle("b"))); len(effs) == 0 {
 		t.Fatal("never judged once the folder is let go")
+	}
+}
+
+// The run that a switch replaces judges nothing, whatever it says; its limits, its
+// need of a person and its silent sessions are the version's before.
+func TestTheRunReplacedJudgesNothing(t *testing.T) {
+	s, _ := Step(New("2.0.0", "1.0.0", t0), obs(t0, idle("a"), idle("b")))
+	s = switched(t, s, "a", t0)
+	for name, say := range map[string]func(*Folder){
+		"online":        func(f *Folder) { f.Hook = true },
+		"limited":       func(f *Folder) { f.Limited = true },
+		"silent":        func(f *Folder) { f.HookSilent = true },
+		"needs action":  func(f *Folder) { f.Online, f.Reason = "needs_action", "login_invalid" },
+		"served":        func(f *Folder) { f.Online, f.Reason = "starting", ReasonAlreadyServed },
+		"no run known":  func(f *Folder) { f.Run = Run{} },
+		"no longer run": func(f *Folder) { f.Running, f.Online = false, "down" },
+	} {
+		for _, sent := range []bool{false, true} { // the keeper has the new spec
+			a := idle("a")
+			if sent {
+				a.Version = "2.0.0"
+			}
+			say(&a)
+			if s2, effs := Step(s, obs(t0.Add(wait-time.Second), a, idle("b"))); len(effs) != 0 || s2.Moving != "a" || !s2.At.Equal(t0) {
+				t.Errorf("%s, sent %v: %+v %+v", name, sent, s2, effs)
+			}
+		}
+	}
+	// A run of the spec before is none of the version's, though it began later.
+	a := idle("a")
+	a.Process, a.Run, a.Hook = newRun, newRun, true
+	if s2, effs := Step(s, obs(t0.Add(time.Minute), a, idle("b"))); len(effs) != 0 || s2.Stage != Canary {
+		t.Errorf("a new run of the old version: %+v %+v", s2, effs)
+	}
+	// Online counts for the run that runs now alone.
+	a = onNew(idle("a"))
+	a.Hook, a.Process = true, Run{PID: 3}
+	if s2, effs := Step(s, obs(t0.Add(time.Minute), a, idle("b"))); len(effs) != 0 || s2.Stage != Canary {
+		t.Errorf("online of a run that ended: %+v %+v", s2, effs)
+	}
+}
+
+// A new run that has ended goes on saying what its output showed.
+func TestAnEndedNewRunIsJudged(t *testing.T) {
+	s, _ := Step(New("2.0.0", "1.0.0", t0), obs(t0, idle("a"), idle("b")))
+	s = switched(t, s, "a", t0)
+	a := onNew(idle("a"))
+	a.Running, a.Process, a.Online, a.Reason = false, Run{}, "needs_action", "remote_control_disabled"
+	if _, effs := Step(s, obs(t0.Add(time.Minute), a, idle("b"))); len(effs) == 0 || effs[0].State != StateHeld {
+		t.Errorf("effects %+v", effs)
+	}
+	a.Online, a.Reason = "starting", ReasonAlreadyServed
+	if s2, effs := Step(s, obs(t0.Add(wait), a, idle("b"))); len(effs) != 0 || !s2.At.Equal(t0.Add(wait)) {
+		t.Errorf("%+v %+v", s2, effs)
+	}
+}
+
+// A switch that no new run follows is taken back after the wait: the folders whose
+// switch brings none take turns behind the others, and none keeps another waiting.
+func TestFoldersWhoseSwitchBringsNoNewRunTakeTurnsBehindTheOthers(t *testing.T) {
+	now := t0
+	folders := []Folder{idle("a"), idle("b"), idle("c"), idle("d")}
+	step := func(s State) (State, []Effect) { return Step(s, obs(now, folders...)) }
+	s, _ := step(New("2.0.0", "1.0.0", t0))
+	var order []string
+	for range 7 {
+		order = append(order, s.Moving)
+		moving := s.Moving
+		s = switched(t, s, moving, now)
+		now = now.Add(wait)
+		if moving == "c" {
+			c := onNew(idle("c"))
+			c.Hook = true
+			folders[2] = c
+		}
+		var effs []Effect
+		s, effs = step(s)
+		if _, back := find(effs, TakenBack); back == (moving == "c") {
+			t.Fatalf("%s: %+v", moving, effs)
+		}
+		if _, bad := find(effs, RolledBack); bad || slices.Contains(s.Switched, moving) != (moving == "c") {
+			t.Fatalf("%s: %+v %+v", moving, s, effs)
+		}
+	}
+	if want := []string{"a", "b", "c", "d", "a", "b", "d"}; !slices.Equal(order, want) {
+		t.Errorf("ordered %v, want %v", order, want)
+	}
+	// One that is busy waits; the others whose switch was taken back do not wait for it.
+	s.Moving, s.Again = "", []string{"a", "b"}
+	folders[3].Idle = false
+	if s, _ = step(s); s.Moving != "a" {
+		t.Errorf("%+v", s)
+	}
+}
+
+// A service before that is still ending, or a new one without a verdict, is no order
+// that came to nothing: the wait begins anew.
+func TestASwitchUnderWayIsNotTakenBack(t *testing.T) {
+	s, _ := Step(New("2.0.0", "1.0.0", t0), obs(t0, idle("a")))
+	s = switched(t, s, "a", t0)
+	ending := idle("a")
+	ending.Version = "2.0.0"
+	unjudged := ending
+	unjudged.Process = newRun
+	for _, a := range []Folder{ending, unjudged} {
+		if s2, effs := Step(s, obs(t0.Add(wait), a)); len(effs) != 0 || !s2.At.Equal(t0.Add(wait)) || s2.Replaced != oldRun {
+			t.Errorf("%+v %+v", s2, effs)
+		}
+	}
+	// Ended and held, as by a cause that its last run showed: no new one comes.
+	ended := ending
+	ended.Running, ended.Process, ended.Held, ended.Online, ended.Reason = false, Run{}, true, "needs_action", "remote_control_disabled"
+	s2, effs := Step(s, obs(t0.Add(wait), ended, idle("b")))
+	if _, back := find(effs, TakenBack); !back || s2.Moving != "b" {
+		t.Errorf("%+v %+v", s2, effs)
+	}
+}
+
+// Told once, though its switch is ordered again and again, and over with a new run.
+func TestAFolderWhoseSwitchBringsNoNewRunIsToldLikeABusyOne(t *testing.T) {
+	for _, immediate := range []bool{false, true} {
+		at := func(now time.Time, fs ...Folder) Obs {
+			o := obs(now, fs...)
+			o.Immediate = immediate
+			return o
+		}
+		s, _ := Step(New("2.0.0", "1.0.0", t0), at(t0, idle("a")))
+		told := 0
+		now := t0
+		for ; now.Before(t0.Add(delay + time.Hour)); now = now.Add(time.Hour) {
+			s = switched(t, s, "a", now)
+			var effs []Effect
+			s, effs = Step(s, at(now.Add(wait), idle("a")))
+			if e, ok := find(effs, Delayed); ok && e.Folder == "a" {
+				told++
+			}
+			if _, over := find(effs, Undelayed); over {
+				t.Fatalf("over at %v", now)
+			}
+		}
+		if told != 1 {
+			t.Errorf("immediate %v: told %d times", immediate, told)
+		}
+		s = switched(t, s, "a", now)
+		s, effs := Step(s, at(now.Add(time.Minute), onNew(idle("a"))))
+		if _, over := find(effs, Undelayed); !over || len(s.Delayed)+len(s.Again) != 0 {
+			t.Errorf("immediate %v: with a new run %+v %+v", immediate, s, effs)
+		}
+	}
+}
+
+func TestImmediateModeTriesAnOrdinaryFolderWithASessionFirstBusyOrNot(t *testing.T) {
+	entry, busy := idle("entry"), idle("b")
+	entry.Entry, entry.Sessions = true, true
+	busy.Idle, busy.Sessions = false, true
+	o := obs(t0, entry, idle("a"), busy)
+	o.Immediate = true
+	if s, _ := Step(New("2.0.0", "1.0.0", t0), o); s.Moving != "b" {
+		t.Fatalf("state %+v", s)
+	}
+}
+
+// After a restart of the warden the run replaced still judges nothing.
+func TestResumeKeepsTheRunReplaced(t *testing.T) {
+	s, _ := Step(New("2.0.0", "1.0.0", t0), obs(t0, idle("a")))
+	s = switched(t, s, "a", t0)
+	ending := idle("a")
+	ending.Version, ending.Hook = "2.0.0", true
+	r, _ := Resume(s, obs(t0.Add(time.Hour), ending))
+	if r.Replaced != oldRun {
+		t.Fatalf("%+v", r)
+	}
+	if r, effs := Step(r, obs(t0.Add(time.Hour), ending)); len(effs) != 0 || r.Moving != "a" {
+		t.Errorf("%+v %+v", r, effs)
+	}
+	// One whose spec never went out is dropped with it.
+	if r, _ = Resume(s, obs(t0.Add(time.Hour), idle("a"))); r.Moving != "" || r.Replaced != (Run{}) {
+		t.Errorf("%+v", r)
+	}
+}
+
+// A new run that comes late has the whole wait, once: a later one does not begin it
+// anew.
+func TestTheWaitCountsFromTheFirstNewRun(t *testing.T) {
+	s, _ := Step(New("2.0.0", "1.0.0", t0), obs(t0, idle("a")))
+	s, _ = Applied(s, SwitchApplied, "a", oldRun, t0)
+	came := t0.Add(wait - time.Second)
+	a := onNew(idle("a"))
+	a.Online = "starting"
+	s, effs := Step(s, obs(came, a))
+	if len(effs) != 0 || !s.At.Equal(came) {
+		t.Fatalf("%+v %+v", s, effs)
+	}
+	a.Process, a.Run = Run{PID: 3}, Run{PID: 3}
+	if s, effs = Step(s, obs(came.Add(wait-time.Second), a)); len(effs) != 0 || !s.At.Equal(came) {
+		t.Fatalf("%+v %+v", s, effs)
+	}
+	if s, _ = Step(s, obs(came.Add(wait), a)); s.Stage != Back {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// Another warden can read the start of the same process a little apart.
+func TestARunIsKnownByItsProcessThoughItsStartIsReadALittleApart(t *testing.T) {
+	near, reused := oldRun, oldRun
+	near.Start, reused.Start = near.Start.Add(500*time.Millisecond), reused.Start.Add(time.Hour)
+	if !near.Same(oldRun) || reused.Same(oldRun) || newRun.Same(oldRun) || (Run{Start: t0}).Same(Run{Start: t0.Add(500 * time.Millisecond)}) {
+		t.Error("runs are told apart wrongly")
 	}
 }

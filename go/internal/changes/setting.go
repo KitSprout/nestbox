@@ -83,7 +83,9 @@ func (m *Module) resolve(sc stored.Setting) (target, error) {
 	case decl.Entry:
 		t.service = core.EntryFolder
 	case decl.Rules:
-		t.path = strings.TrimPrefix(name, "rules.")
+		if t.path = strings.TrimPrefix(name, "rules."); t.path == "schema" {
+			return target{}, change.Refuse("not_allowed", name+" is the form of the file, which nestbox writes; it is no setting.")
+		}
 	default:
 		if sc.Folder != "" && sc.Folder != core.EntryFolder {
 			return target{}, stored.Usage(fmt.Sprintf("%s is a host setting; leave --folder out.", name))
@@ -105,12 +107,12 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	if err := json.Unmarshal(r.Content, &sc); err != nil {
 		return change.Plan{}, stored.Usage("The content of a setting change does not read: " + err.Error())
 	}
-	sc = sc.Normal()
 	t, err := m.resolve(sc)
 	if err != nil {
 		return change.Plan{}, err
 	}
-	if err := sc.Check(); err != nil {
+	terminal := r.Caller.Class == decl.Terminal
+	if err := sc.Check(terminal); err != nil {
 		return change.Plan{}, err
 	}
 	cur := m.c.Settings()
@@ -119,7 +121,7 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		return change.Plan{}, stored.Usage(fmt.Sprintf("What %s changed in %s is as it was before already; there is nothing to undo.", r.RevertOf, t.key.Name()))
 	}
 	if err != nil {
-		return change.Plan{}, stored.Usage(err.Error())
+		return change.Plan{}, sc.Refused(err, terminal)
 	}
 	raw := m.copies.With(t.file, nil)
 	base, ok := m.copies.Confirmed(t.file)
@@ -141,13 +143,17 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	}
 	old := values.Text(t.key, cur, t.folder)
 	now := values.Text(t.key, next, t.folder)
-	own := old // what a revert takes out can count for the same as what is there then
-	if placed, ok := t.key.(settings.Placed); ok && r.RevertOf != "" {
+	own := old // what is taken out can count for the same as what is there then
+	byPlace := r.RevertOf != "" || sc.Remove
+	if placed, ok := t.key.(settings.Placed); ok && byPlace {
 		own = placed.Own(cur, t.folder)
 	}
-	if old == now && (r.RevertOf == "" || own == text) && !m.leftOut(t) {
+	if old == now && (!byPlace || own == text) && !m.leftOut(t) {
 		if r.RevertOf != "" {
 			return change.Plan{}, stored.Usage(fmt.Sprintf("%s is %s already, as before %s; there is nothing to undo.", t.key.Name(), values.Plain(values.Person(old)), r.RevertOf))
+		}
+		if sc.Remove {
+			return change.Plan{}, stored.Usage(fmt.Sprintf("%s has no value of its own to take out; it is %s.", t.key.Name(), values.Plain(values.Person(old))))
 		}
 		return change.Plan{}, stored.Usage(fmt.Sprintf("%s is %s already.", t.key.Name(), orDefault(old)))
 	}
@@ -162,14 +168,51 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	notes := append(modeNotes(t, now), startNotes(t, old, now)...)
 	since := m.setSince(r.RevertOf, t, old)
 	sentence, lines := m.settingText(t, old, now, timing, since, notes)
+	if sc.Remove && r.RevertOf == "" {
+		// What the place held goes, and what counts then comes from elsewhere.
+		sentence = strings.Replace(sentence, "Set "+t.key.Name()+" to ", "Take out "+t.key.Name()+", so that it is ", 1)
+	}
 	targets := []confirm.Target{t.written()}
 	if sc.ByItems() {
+		if parent := follows(t, cur); parent != "" {
+			notes = append(notes, m.leavesText(t, parent))
+		}
 		sentence, lines = m.itemsText(t, len(sc.Add) > 0, done, timing, notes)
 		sc, targets = sc.Only(done.Items), t.writtenItems(done.Items)
 	}
 	return change.Plan{Target: targetText, What: t.key.Name() + ": " + values.Change(old, now),
 		Sentence: sentence, Lines: lines, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
-		Targets: targets, Folder: t.of(), Content: sc, Old: old, New: now}, nil
+		Targets: targets, Folder: t.of(), Content: sc, Old: old, New: now, Details: found(t, cur, sc)}, nil
+}
+
+// found is what a change of the target finds in the settings.
+func found(t target, set *settings.Set, sc stored.Setting) stored.SettingDetails {
+	d := stored.SettingDetails{Own: values.Text(t.key, set, t.folder)}
+	if placed, ok := t.key.(settings.Placed); ok {
+		d.Own = placed.Own(set, t.folder)
+	}
+	if sc.ByItems() {
+		d.Leaves = follows(t, set)
+	}
+	return d
+}
+
+// follows is the host's key whose list counts for the target's folder, or for the entry,
+// which has none of its own; "" for any other target.
+func follows(t target, set *settings.Set) string {
+	if placed, ok := t.key.(settings.Placed); ok && placed.Own(set, t.folder) == "" {
+		return placed.Parent()
+	}
+	return ""
+}
+
+// leavesText says that a folder goes its own way with a list from here on.
+func (m *Module) leavesText(t target, parent string) string {
+	who := t.of()
+	if who == core.EntryFolder {
+		who = "the entry"
+	}
+	return fmt.Sprintf("From here on: %s has a list of its own and no longer follows %s", who, parent)
 }
 
 // setSince says of a revert that somebody changed the value after the change it undoes,
@@ -353,6 +396,10 @@ func (m *Module) settingOutcome(r confirm.Record) string {
 	}
 	out := fmt.Sprintf("%s is %s%s.", sc.Key, values.Person(r.New), of)
 	if t, err := m.resolve(sc); err == nil { // the entry's key, where it was named as a folder
+		var d stored.SettingDetails
+		if _ = json.Unmarshal([]byte(r.Details), &d); d.Leaves != "" {
+			out += " " + m.leavesText(t, d.Leaves) + "."
+		}
 		if s := m.c.SettingSays(t.key.Name(), t.folder); s != "" {
 			out += " " + s
 		}
@@ -455,7 +502,7 @@ func (m *Module) applySetting(a *change.Applying) {
 			a.Refuse(err)
 			return
 		}
-		a.Wrote(now, text, nil)
+		a.Wrote(now, text, found(t, before, sc)) // another change may have made the list since
 	case sc.ByItems():
 		// The list that was shown is written, and only over the one it was made from.
 		text = a.Change.New
@@ -464,7 +511,7 @@ func (m *Module) applySetting(a *change.Applying) {
 			return
 		}
 	default:
-		if text, _, err = sc.Normal().TextOf(t.key, ""); err != nil {
+		if text, _, err = sc.TextOf(t.key, ""); err != nil {
 			a.Refuse(err)
 			return
 		}
@@ -519,6 +566,12 @@ func (m *Module) revertSetting(r confirm.Record) (json.RawMessage, error) {
 	if err := json.Unmarshal([]byte(r.Content), &sc); err != nil {
 		return nil, err
 	}
+	own := r.Old // of a change that an earlier build recorded, what counted
+	var d stored.SettingDetails
+	known := r.Details != "" && strings.Contains(r.Details, `"own"`) && json.Unmarshal([]byte(r.Details), &d) == nil
+	if known {
+		own = d.Own
+	}
 	if sc.ByItems() && byItem(r) {
 		if r.Old == r.New {
 			return nil, &api.Error{Code: "not_revertible", Exit: api.ExitError, Message: fmt.Sprintf("Change %s changed nothing, so there is nothing to undo.", r.ID)}
@@ -527,11 +580,14 @@ func (m *Module) revertSetting(r confirm.Record) (json.RawMessage, error) {
 		if t, err := m.resolve(sc); err == nil {
 			now = values.Text(t.key, m.c.Settings(), t.folder)
 		}
+		if d.Leaves != "" && now == r.New { // the list was made by it, and goes with it
+			return json.Marshal(stored.PutBack(sc.Key, sc.Folder, ""))
+		}
 		if back, ok := undone(sc, r.Old, r.New); ok && (len(sc.Add) > 0 || now != r.New) {
 			return json.Marshal(back)
 		}
 	}
-	return json.Marshal(stored.Setting{Key: sc.Key, Folder: sc.Folder, Value: &r.Old}.Normal())
+	return json.Marshal(stored.PutBack(sc.Key, sc.Folder, own))
 }
 
 // undone is the content that takes back what a change of items did to a list, which

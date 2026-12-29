@@ -65,12 +65,21 @@ type world struct {
 	// late has the verdict on a service follow its state only after the module
 	// under test has seen that state, as the online module's does.
 	late bool
+	// runs is each folder's running run, or the last that ended.
+	runs map[string]facts.Run
+	// starts is how often each folder's service was started, badIn the verdict that
+	// the new version's service gets in a folder, lacks the folders whose launch
+	// spec cannot be built.
+	starts map[string]int
+	badIn  map[string]string
+	lacks  map[string]bool
 	// cwd gives every folder but c the path /srv/<name> in its launch spec.
 	cwd bool
 }
 
 func newWorld() *world {
-	return &world{busy: map[string]bool{}, bad: map[string]string{}, limited: map[string]bool{}}
+	return &world{busy: map[string]bool{}, bad: map[string]string{}, limited: map[string]bool{}, runs: map[string]facts.Run{},
+		starts: map[string]int{}, badIn: map[string]string{}, lacks: map[string]bool{}}
 }
 
 func (w *world) Name() string { return "world" }
@@ -81,6 +90,11 @@ func (w *world) Declare(d *decl.Decl) {
 }
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
+		if w.lacks[folder] {
+			d.Missing = "a test's input"
+		}
+	}))
 	if w.cwd {
 		c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 			if folder != "c" {
@@ -96,6 +110,10 @@ func (w *world) Start(c core.Core) error {
 		if !ok {
 			return
 		}
+		if r := facts.RunOf(p); r != (facts.Run{}) && r != w.runs[ch.Service.Name] {
+			w.starts[ch.Service.Name]++
+			w.runs[ch.Service.Name] = r
+		}
 		v := facts.Verdict{State: "online"}
 		if p.State != ipc.StateRunning {
 			v = facts.Verdict{State: "down", Reason: "stopped"}
@@ -104,6 +122,10 @@ func (w *world) Start(c core.Core) error {
 		} else if w.bad[c.Layout().ClaudeVersionOf(sp.Exe)] != "" {
 			v = facts.Verdict{State: w.bad[c.Layout().ClaudeVersionOf(sp.Exe)], Reason: "not_online_after_start"}
 		}
+		if sp, _ := c.Facts().Spec(ch.Service); w.badIn[ch.Service.Name] != "" && c.Layout().ClaudeVersionOf(sp.Exe) == newV {
+			v = facts.Verdict{State: w.badIn[ch.Service.Name], Reason: "not_online_after_start"}
+		}
+		v.Run = w.runs[ch.Service.Name]
 		if w.late {
 			c.At(c.Now(), core.Act, "world.verdict", func() { c.Publish(facts.SetOnline(ch.Service, v)) })
 			return
@@ -158,6 +180,12 @@ func (w *world) Start(c core.Core) error {
 func (w *world) remove(f string) {
 	w.list = slices.DeleteFunc(w.list, func(x string) bool { return x == f })
 	w.c.Publish(facts.RemoveFolder(f))
+}
+
+// says has the online verdict on the folder's present run be v.
+func (w *world) says(f string, v facts.Verdict) {
+	v.Run = w.runs[f]
+	w.c.Publish(facts.SetOnline(ipc.Folder(f), v))
 }
 
 func (w *world) setBusy(f string, b bool) {

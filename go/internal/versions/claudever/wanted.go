@@ -92,6 +92,9 @@ func (m *Module) whileTrying() {
 	if why == "" {
 		why = m.cannotTry()
 	}
+	if why == "" && rollout.Stuck(m.ro, m.observe()) {
+		why = m.ro.Version + " cannot be tried now, since " + strings.Join(m.ro.Again, ", ") + " could not be restarted"
+	}
 	if why == "" && m.outageLasts() {
 		why = m.ro.Version + " cannot be tried now, since nothing can be reached from this host"
 	}
