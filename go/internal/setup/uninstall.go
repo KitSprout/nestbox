@@ -284,14 +284,19 @@ func (st *state) askHandPlugin(ctx context.Context) (yes bool, err error) {
 // handPlugin is what the user settings say of nestbox's plugin in the sessions that the
 // user opens; nothing where they cannot be read, which handUnread says.
 func (st *state) handPlugin() ccsettings.HandPlugin {
-	hand, err := ccsettings.ReadHandPlugin(st.cfg.Layout.UserSettings())
+	hand, err := ccsettings.ReadHandPlugin(st.cfg.Layout.UserSettings(), st.cfg.Layout.PluginMarket())
 	st.handUnread = err
 	return hand
 }
 
 // removeHandPlugin takes the plugin out by Claude Code's own commands. Ctrl+C does not
 // come between them: half of it would stay in the user's settings.
+// What leads to another install by now is that one's and stays.
 func (st *state) removeHandPlugin(ctx context.Context) error {
+	hand := st.handPlugin()
+	if !hand.Any() {
+		return st.handUnread
+	}
 	if ok, err := claudeInPlace(ctx, st); err != nil || !ok {
 		// Updates have taken the place of the one that install recorded.
 		if st.claudeExe = st.newestClaude(); st.claudeExe == "" {
@@ -304,7 +309,7 @@ func (st *state) removeHandPlugin(ctx context.Context) error {
 	}
 	lay := st.cfg.Layout
 	_, err = ccsettings.HandPluginChange{UserSettings: lay.UserSettings(), Market: lay.PluginMarket(), Run: c.Plugin}.
-		Apply(context.WithoutCancel(ctx), ccsettings.HandPlugin{})
+		Apply(context.WithoutCancel(ctx), hand.Turned(false))
 	return err
 }
 
@@ -511,13 +516,15 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		plan.places = purging.Places(lay)
 		plan.stays = purging.Says(plan.places, lay.Home)
 		created := "not created by nestbox"
-		if entry.Created && !entry.Whole(lay, cfg.ownText) {
-			// Nobody made sure that what else is in it is not the user's.
-			created, entry = "it holds more than nestbox's own files", entry.Shared(cfg.ownText)
-		}
-		var why string
-		if entry, why = purging.Entry(plan.places, entry, cfg.ownText, lay.Home); why != "" {
+		entry, why := purging.Entry(plan.places, entry, cfg.ownText, lay.Home)
+		switch {
+		case why != "":
 			created = why
+		case entry.Created && !entry.Whole(lay, cfg.ownText):
+			// Nobody made sure that what else is in it is not the user's.
+			created, entry = entry.NotWhole(), entry.Shared(cfg.ownText)
+		case !entry.Created && !entryplace.OwnText(entry.Path, cfg.ownText):
+			entry.ClaudeMD = entryplace.ClaudeMDKept // what is there is not nestbox's text
 		}
 		plan.kept = "Kept: " + keptRest
 		deletes = data + " and the entry folder " + st.tilde(entry.Path)
@@ -546,7 +553,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		}
 		// The records go last: until then a purge that failed or was cut off
 		// finds them when it is run again.
-		last(text, func(context.Context) error { return entryplace.Purge(entry) })
+		last(text, func(ctx context.Context) error { return st.purgeEntry(ctx, entry) })
 		text = "delete the data location " + lay.Data + " (the records, settings, inbox and extensions go)"
 		last(text, func(context.Context) error {
 			if st.rec.DB != nil {
@@ -575,12 +582,19 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			for row := range mustList(ctx, st.rec, sysservice.BootFilePrefix) {
 				names = append(names, sysservice.BootFileRow(row))
 			}
+			if err := st.leaveEntry(ctx, entry); err != nil {
+				return err
+			}
 			return st.rec.Delete(ctx, names...)
 		})
 		link()
 	}
-	if h := st.handPlugin(); !opt.Purge && h.Market.Present && !h.Plugin.Present { // it leads nowhere without nestbox
+	h := st.handPlugin()
+	if !opt.Purge && h.Any() && !h.Plugin.Present { // it leads nowhere without nestbox
 		plan.hand = "removes nestbox's marketplace from your Claude Code settings"
+	}
+	if h.Other != "" {
+		plan.kept += fmt.Sprintf("\nKept: the marketplace %s in Claude Code's settings leads to another nestbox (%s).", ccsettings.HandMarket, st.tilde(h.Other))
 	}
 	services := len(cfg.Listed) + 1
 	if st.during {

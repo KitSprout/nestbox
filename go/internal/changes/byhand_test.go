@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -76,11 +79,20 @@ func (p *pluginCommands) failing(fails ...string) {
 
 func (w *world) handState() ccsettings.HandPlugin {
 	w.T.Helper()
-	s, err := ccsettings.ReadHandPlugin(w.Layout.UserSettings())
+	s, err := ccsettings.ReadHandPlugin(w.Layout.UserSettings(), w.Layout.PluginMarket())
 	if err != nil {
 		w.T.Fatal(err)
 	}
 	return s
+}
+
+// userHolds writes the user settings, in which /mine stands for this install's marketplace.
+func (w *world) userHolds(text string) {
+	w.T.Helper()
+	text = strings.ReplaceAll(text, `"/mine"`, strconv.Quote(w.Layout.PluginMarket()))
+	if err := errors.Join(os.MkdirAll(filepath.Dir(w.Layout.UserSettings()), 0o700), os.WriteFile(w.Layout.UserSettings(), []byte(text), 0o600)); err != nil {
+		w.T.Fatal(err)
+	}
 }
 
 func (w *world) userSettings() (m map[string]any) {
@@ -128,7 +140,7 @@ func TestThePluginOfSessionsOpenedByHandIsASetting(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t, "")
 			if c.holds != "" {
-				writeFile(t, w.Layout.UserSettings(), c.holds)
+				w.userHolds(c.holds)
 			}
 			before := w.userSettings()
 			if before == nil {
@@ -230,7 +242,7 @@ func TestThePluginSettingIsReadFromTheUserSettings(t *testing.T) {
 		{`{"extraKnownMarketplaces": {` + market + `}, "enabledPlugins": {` + plugID + `: false}}`, "off", "user", "", "default"},
 		{`{"enabledPlugins": {` + plugID + `: true}}`, "off", "user", "", "default"}, // from nowhere
 	} {
-		writeFile(t, w.Layout.UserSettings(), c.holds)
+		w.userHolds(c.holds)
 		if v := shown(); v.Value != `"`+c.value+`"` || v.Level != c.level {
 			t.Errorf("%s: %+v", c.holds, v)
 		}
@@ -466,7 +478,7 @@ func TestAPluginTurnedOffInPartIsTurnedOffWhole(t *testing.T) {
 		changes.KindMany:    `{"changes":[{"key":"plugin.by_hand","value":"off"},{"key":"usage.interval","value":"20m"}]}`,
 	} {
 		w := newWorld(t, "")
-		writeFile(t, w.Layout.UserSettings(), on)
+		w.userHolds(on)
 		before := w.userSettings()
 		w.plugin.failing("marketplace")
 		p := w.proposed(w.Call(coretest.Terminal(), true, kind, raw(content)))
@@ -520,7 +532,7 @@ func TestTurningThePluginOffTakesOutWhatIsLeftOfIt(t *testing.T) {
 		} {
 			kind, content = content, kind
 			w := newWorld(t, "")
-			writeFile(t, w.Layout.UserSettings(), c.holds)
+			w.userHolds(c.holds)
 			before := w.userSettings()
 			p := w.proposed(w.Call(coretest.Terminal(), true, kind, raw(content)))
 			says := "Take what is left of nestbox's plugin out of your Claude Code user settings; plugin.by_hand stays off.\n"
@@ -545,6 +557,67 @@ func TestTurningThePluginOffTakesOutWhatIsLeftOfIt(t *testing.T) {
 			}
 			if st := w.undone(on.ID); st.State != "applied" || !reflect.DeepEqual(w.userSettings(), before) {
 				t.Errorf("%s, on and undone: %+v\n%v", name, st, w.userSettings())
+			}
+		}
+	}
+}
+
+// Two installs of one user have one name for the marketplace. What leads to another's
+// folder is off for this one and not taken out by it; on replaces it, says so before the
+// yes, and its undoing leads back there.
+func TestThePluginOfAnotherInstallIsReplacedKnowinglyAndGivenBack(t *testing.T) {
+	t.Parallel()
+	const other = `{"model": "opus", "extraKnownMarketplaces": {"nestbox-local": {"source": {"source": "directory", "path": "/work/other/nestbox/plugin-market"}, "autoUpdate": true}}, "enabledPlugins": {` + plugID + `: %s}}`
+	for _, c := range []struct {
+		theirs string
+		runs   []string
+	}{{"true", []string{"marketplace add"}}, {"false", []string{"marketplace add", "enable"}}} {
+		for _, kind := range []string{changes.KindSetting, changes.KindMany} {
+			w := newWorld(t, "")
+			w.userHolds(fmt.Sprintf(other, c.theirs))
+			before := w.userSettings()
+			for _, x := range w.show(coretest.Other(), view.ShowArgs{}).Nestbox {
+				if x.Key == "plugin.by_hand" && (x.Value != `"off"` || x.Set) {
+					t.Errorf("shown as %+v", x)
+				}
+			}
+			if s := settingIn(t, w.menu(), "", "plugin.by_hand"); s.Value != "off" || s.Own != "" {
+				t.Errorf("in the menu %+v", s)
+			}
+			r := w.Call(coretest.Terminal(), true, changes.KindSetting, raw(`{"key":"plugin.by_hand","value":"off"}`))
+			if want := "plugin.by_hand is off already. The marketplace nestbox-local in your Claude Code user settings leads to another nestbox " +
+				"(/work/other/nestbox/plugin-market) and stays."; r.OK || !strings.Contains(r.Error.Message, want) {
+				t.Errorf("off: %+v", r.Error)
+			}
+			content := `{"key":"plugin.by_hand","value":"on"}`
+			if kind == changes.KindMany {
+				content = `{"changes":[{"key":"plugin.by_hand","value":"on"},{"key":"usage.interval","value":"20m"}]}`
+			}
+			p := w.proposed(w.Call(coretest.Terminal(), true, kind, raw(content)))
+			lose := map[string]string{"true": "; sessions you open yourself lose that one's tools"}[c.theirs]
+			if !strings.Contains(p.Statement, "\nReplaces: the marketplace nestbox-local, which leads to another nestbox now (/work/other/nestbox/plugin-market)"+
+				lose+"\nRuns: claude plugin marketplace add "+w.Layout.PluginMarket()) {
+				t.Errorf("stated:\n%s", p.Statement)
+			}
+			if st := w.carriedOut(p); st.State != "applied" || !w.handState().On() {
+				t.Fatalf("%+v %+v", st, w.handState())
+			}
+			ran := w.plugin.taken()
+			for i, want := range c.runs {
+				if len(ran) != len(c.runs) || !strings.HasPrefix(ran[i], want) {
+					t.Errorf("ran %q", ran)
+				}
+			}
+			back := w.revert(p.ID)
+			if !strings.Contains(back.Statement, "\nLeads back: the marketplace nestbox-local to the other nestbox (/work/other/nestbox/plugin-market)\n") {
+				t.Errorf("the undoing is stated:\n%s", back.Statement)
+			}
+			if kind == changes.KindSetting && !strings.Contains(back.Statement, "nestbox's plugin in your Claude Code user settings is the other nestbox's again") {
+				t.Errorf("the undoing is stated:\n%s", back.Statement)
+			}
+			back.NeedsConfirm = false
+			if st := w.carriedOut(back); st.State != "applied" || !reflect.DeepEqual(w.userSettings(), before) {
+				t.Errorf("undone %+v\n%v\nwant\n%v", st, w.userSettings(), before)
 			}
 		}
 	}

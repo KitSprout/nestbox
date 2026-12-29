@@ -978,7 +978,7 @@ Kind: install.
 
 | Option | Does |
 | --- | --- |
-| `--purge` | also delete the data location and the entry's working folder (a folder nestbox did not create stays, without what nestbox put in it) |
+| `--purge` | also delete the data location and the entry's working folder (a folder nestbox did not create stays, without what nestbox put in it; one given by --entry that holds something of yours stays too, without nestbox's CLAUDE.md) |
 
 ```console
 # Remove nestbox and keep its data.

@@ -708,8 +708,8 @@
     "to": "資料位置本身是連結，或其中的資料夾、資料庫或設定檔是通往資料位置以外的連結時，--purge 只刪除連結：連結所指位置的內容全部保留，包括 Nestbox 的資料，uninstall 會指出該位置。"
   },
   "uninstall/options/--purge": {
-    "en": "also delete the data location and the entry's working folder (a folder nestbox did not create stays, without what nestbox put in it)",
-    "to": "同時刪除資料位置與入口的工作資料夾（不是 Nestbox 建立的資料夾會保留，只移除 Nestbox 放進去的內容）"
+    "en": "also delete the data location and the entry's working folder (a folder nestbox did not create stays, without what nestbox put in it; one given by --entry that holds something of yours stays too, without nestbox's CLAUDE.md)",
+    "to": "同時刪除資料位置與入口的工作資料夾（不是 Nestbox 建立的資料夾會保留，只移除 Nestbox 放進去的內容；用 --entry 指定且其中有你的檔案的資料夾也會保留，只移除 Nestbox 的 CLAUDE.md）"
   },
   "uninstall/examples/1": {
     "en": "Remove nestbox and keep its data.",

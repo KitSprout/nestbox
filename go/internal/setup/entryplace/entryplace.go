@@ -49,8 +49,8 @@ type Place struct {
 	// Created: nestbox made the folder, or took it over at the default place, so a
 	// purge deletes it whole (but see Whole).
 	Created bool `json:"created"`
-	// Made: install saw that nothing of anybody else's was in it. A record of an
-	// earlier version says Created of whatever stood at the default place.
+	// Made: install saw at the default place that nothing of anybody else's was in it. A
+	// record of an earlier version says Created of whatever stood there.
 	Made bool `json:"made,omitempty"`
 	// ClaudeMD is what install did about a CLAUDE.md already there:
 	// "kept", "overwritten", or "" when none was there.
@@ -218,12 +218,20 @@ func OnlyOwn(dir string, own func([]byte) bool) bool {
 	return only("")
 }
 
-// Whole says whether all of the folder is nestbox's. Where no install has made
-// sure of it, at the default place, what is in it now decides: a folder of the
-// user's could stand there before nestbox did, and nestbox put its text beside
-// what it held.
+// Whole says whether all of the folder is nestbox's. At the default place an install
+// made sure of it (Made); where none has, and at a place that was given, what is in it
+// now decides: a folder of the user's could stand there before nestbox did, or the user
+// put something into it since. A link is not nestbox's, nor what it leads to.
 func (p Place) Whole(lay layout.Layout, own func([]byte) bool) bool {
-	return p.Created && (p.Made || !SamePlace(p.Path, lay.DefaultEntry()) || OnlyOwn(p.Path, own))
+	return p.Created && !isLink(p.Path) && (p.Made && SamePlace(p.Path, lay.DefaultEntry()) || OnlyOwn(p.Path, own))
+}
+
+// NotWhole says why a folder that is recorded as nestbox's does not go.
+func (p Place) NotWhole() string {
+	if isLink(p.Path) {
+		return "it is a link"
+	}
+	return "it holds more than nestbox's own files"
 }
 
 // Shared is the place where the folder holds more than nestbox's own files. The
@@ -237,11 +245,17 @@ func (p Place) Shared(own func([]byte) bool) Place {
 }
 
 // Purge is what uninstall --purge does to the entry's folder: the
-// folder goes whole if nestbox created it; otherwise only what nestbox put
+// folder goes whole if nestbox created it, which the caller has made sure of (Whole);
+// otherwise only what nestbox put
 // there goes (its CLAUDE.md, the settings file a confirmed write created, and
 // the .claude folder once empty), and the folder and the rest stay.
 func Purge(p Place) error {
 	if p.Created {
+		// The settings before the text: by the text a purge that failed or was cut off
+		// is known to have been at work in a folder of nestbox's.
+		if err := os.RemoveAll(filepath.Join(p.Path, filepath.Dir(SettingsFile))); err != nil {
+			return err
+		}
 		return os.RemoveAll(p.Path)
 	}
 	var errs []error
