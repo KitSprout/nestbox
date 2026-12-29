@@ -93,6 +93,9 @@ type Kind struct {
 	// Revert gives the content of the change that undoes r; nil: the kind
 	// cannot be reverted.
 	Revert func(r confirm.Record) (json.RawMessage, error)
+	// Stored, when set, brings a change that waits, as an earlier build stored it, to
+	// the form of today.
+	Stored func(r *confirm.Record)
 	// Ended, when set, learns that a pending change ended without being
 	// applied (rejected, expired or superseded): an add releases the short
 	// name it reserved, a direct edit restores the file.
@@ -218,6 +221,22 @@ func (a *Applying) Step(progress string) {
 // holds what is gone once it is applied.
 func (a *Applying) Restate(statement string) {
 	a.rec.Statement, a.rec.StatementHash = statement, confirm.Hash(statement)
+}
+
+// Wrote records what the change found and wrote where it is applied to a value as it
+// is then, not as it was when it was asked for: the values before and after, and the
+// kind's details, nil to keep them.
+func (a *Applying) Wrote(old, new string, details any) {
+	if a.ended {
+		return
+	}
+	a.rec.Old, a.rec.New = old, new
+	if details != nil {
+		if b, err := json.Marshal(details); err == nil {
+			a.rec.Details = string(b)
+		}
+	}
+	a.s.save(a.rec)
 }
 
 // Done says the change is applied.
@@ -377,6 +396,11 @@ func (s *Service) Register(module string, k Kind) {
 	}
 	k.module = module
 	s.kinds[k.Name] = k
+	for _, r := range s.active {
+		if k.Stored != nil && r.Kind == k.Name {
+			k.Stored(r)
+		}
+	}
 }
 
 // Load takes up the pending and applying changes a previous warden left:

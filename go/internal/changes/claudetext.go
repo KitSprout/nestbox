@@ -141,6 +141,10 @@ func claudeSummary(w ccsettings.Write, in string) string {
 	case ccsettings.OpRemove:
 		text = "Remove " + key + " " + in
 	default:
+		if group, ok := membersOf(w.After); ok && len(group) > 0 {
+			names := slices.Sorted(maps.Keys(group))
+			return withNames("Set "+key+" "+in+" to "+values.Counted(len(names), [2]string{"value", "values"}), values.Names(names))
+		}
 		value, _ := values.Short(values.Shown(w.Value))
 		text = "Set " + key + " to " + value + " " + in
 	}

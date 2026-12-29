@@ -9,6 +9,17 @@ import (
 	"nestbox/internal/decl"
 )
 
+// ItemText is an item typed of k's list in one form, however it was typed; the text
+// itself where the key does not take it.
+func ItemText(k decl.Key, typed string) string {
+	if s, ok := k.(setting); ok {
+		if _, alone, err := itemOf(s, typed); err == nil {
+			return strings.TrimSuffix(strings.TrimPrefix(alone, "["), "]")
+		}
+	}
+	return typed
+}
+
 // ErrNoItem: every item is in the list already, or none is.
 var ErrNoItem = errors.New("nothing to add or drop")
 

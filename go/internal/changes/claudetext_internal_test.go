@@ -61,7 +61,8 @@ func TestTheSummaryOfAWriteSaysWhatItDoesAndWhere(t *testing.T) {
 		{user, nil, ccsettings.Write{Path: ccsettings.Path{"permissions", "deny"}, Op: ccsettings.OpRemove}, "Remove the deny list in every folder."},
 		{user, nil, ccsettings.Write{Path: ccsettings.Path{"model"}, Op: ccsettings.OpSet, Value: json.RawMessage(`"opus"`)}, "Set the model to opus for new sessions in every folder."},
 		{ClaudeContent{Target: "entry"}, nil, ccsettings.Write{Path: ccsettings.Path{"model"}, Op: ccsettings.OpRemove}, "Remove the model setting in the entry."},
-		{work, nil, ccsettings.Write{Path: ccsettings.Path{"hooks"}, Op: ccsettings.OpSet, Value: json.RawMessage(`{"a":"` + strings.Repeat("x", 60) + `"}`)}, "Set hooks to a value of 68 characters in the folder work."},
+		{work, nil, ccsettings.Write{Path: ccsettings.Path{"hooks"}, Op: ccsettings.OpSet, After: val(`{"b":1,"a":2}`)}, "Set hooks in the folder work to 2 values: a, b."},
+		{work, nil, ccsettings.Write{Path: ccsettings.Path{"language"}, Op: ccsettings.OpSet, Value: json.RawMessage(`"` + strings.Repeat("x", 61) + `"`)}, "Set language to a value of 61 characters in the folder work."},
 		{work, nil, ccsettings.Write{Path: ccsettings.Path{"permissions", "defaultMode"}, Op: ccsettings.OpSet, Value: json.RawMessage(`"auto"`), NoEffect: "x"}, "Set permissions.defaultMode to auto in the folder work, where it has no effect."},
 	} {
 		if got := claudeSummary(c.w, c.cc.in(c.others)); got != c.want {

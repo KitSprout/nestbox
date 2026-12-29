@@ -320,7 +320,7 @@ func claudeNow(r recorded, of map[string]recorded) (recorded, []confirm.Target) 
 	if len(rec.Path) > 0 {
 		key = rec.Path.String()
 	}
-	return r, []confirm.Target{{File: strings.TrimPrefix(r.lock, "claude:"), Key: key}}
+	return r, itemTargets(confirm.Target{File: strings.TrimPrefix(r.lock, "claude:"), Key: key}, append(slices.Clip(cc.Add), cc.Drop...))
 }
 
 // nameNow is the key that a change names as key for a folder: the name that the

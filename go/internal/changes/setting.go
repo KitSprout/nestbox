@@ -2,6 +2,7 @@ package changes
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -90,7 +91,10 @@ func (sc SettingContent) items() bool { return len(sc.Add)+len(sc.Drop) > 0 }
 // itemsDone are the items that a change adds to a list or takes out of it, and those
 // that it leaves out, since they are there already or are not there, as a text names
 // them.
-type itemsDone struct{ did, left []string }
+type itemsDone struct {
+	did, left []string
+	items     decl.Items // those of did, as they were given
+}
 
 // textOf is what the key's place is to hold, as TOML text, "" for nothing; now is
 // the value in effect, which a list is changed from.
@@ -100,6 +104,9 @@ func (sc SettingContent) textOf(k decl.Key, now string) (text string, done items
 		return "", done, nil
 	case sc.items():
 		text, done.did, done.left, err = settings.WithItems(k, now, typed(append(slices.Clip(sc.Add), sc.Drop...)), len(sc.Add) > 0)
+		for _, it := range done.did {
+			done.items = append(done.items, inJSON(it))
+		}
 		for _, names := range [][]string{done.did, done.left} {
 			for i, it := range names {
 				names[i] = values.ShownText(it)
@@ -233,17 +240,46 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	timing := effectText(t.key.Effect(), sc.Now)
 	notes := append(modeNotes(t, now), startNotes(t, old, now)...)
 	sentence, lines := m.settingText(t, old, now, timing, notes)
+	targets := []confirm.Target{t.written()}
 	if sc.items() {
 		sentence, lines = m.itemsText(t, len(sc.Add) > 0, done, timing, notes)
+		sc, targets = sc.only(done.items), t.writtenItems(done.items)
 	}
 	return change.Plan{Target: targetText, What: t.key.Name() + ": " + values.Change(old, now),
 		Sentence: sentence, Lines: lines, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
-		Targets: []confirm.Target{t.written()}, Folder: t.of(), Content: sc, Old: old, New: now}, nil
+		Targets: targets, Folder: t.of(), Content: sc, Old: old, New: now}, nil
 }
 
 // written is the target as the record of a change has it.
 func (t target) written() confirm.Target {
 	return confirm.Target{File: t.file.Name(), Folder: t.folder, Key: t.path}
+}
+
+// writtenItems are the items of the target's list, a target each.
+func (t target) writtenItems(items decl.Items) []confirm.Target {
+	out := make([]confirm.Target, len(items))
+	for i, it := range items {
+		out[i] = t.written()
+		out[i].Item = settings.ItemText(t.key, *textIn(it))
+	}
+	return out
+}
+
+// only is the content with these items alone: what it leaves out now is not added or
+// dropped later either, since the text says that it is left out.
+func (sc SettingContent) only(items decl.Items) SettingContent {
+	if len(sc.Add) > 0 {
+		sc.Add = items
+	} else {
+		sc.Drop = items
+	}
+	return sc
+}
+
+// byItem says whether a stored change is about items of a list. One of an earlier
+// build that adds an item was shown with the whole list, and is about that.
+func byItem(r confirm.Record) bool {
+	return slices.ContainsFunc(r.Targets, func(t confirm.Target) bool { return t.Item != "" })
 }
 
 // of is the folder the setting is for: a short name, the entry, or "" for the host.
@@ -501,17 +537,34 @@ func (m *Module) applySetting(a *change.Applying) {
 	}
 	before := m.c.Settings()
 	text := ""
-	if sc.items() {
-		// The list that was shown is written, and only over the one it was made
-		// from: what somebody else did to the list since stays.
+	switch {
+	case sc.items() && byItem(a.Change):
+		// The items go into the list as it is now, or out of it: what somebody else did
+		// to the list since stays.
+		now := values.Text(t.key, before, t.folder)
+		text, _, err = sc.textOf(t.key, now)
+		if errors.Is(err, settings.ErrNoItem) { // somebody else did it
+			a.Wrote(now, now, nil)
+			a.Done()
+			return
+		}
+		if err != nil {
+			a.Refuse(err)
+			return
+		}
+		a.Wrote(now, text, nil)
+	case sc.items():
+		// The list that was shown is written, and only over the one it was made from.
 		text = a.Change.New
 		if now := values.Text(t.key, before, t.folder); now != a.Change.Old && now != text {
 			a.Refuse(meanwhile(t.key.Name(), t.folder, values.Listed(now)))
 			return
 		}
-	} else if text, _, err = sc.normal().textOf(t.key, ""); err != nil {
-		a.Refuse(err)
-		return
+	default:
+		if text, _, err = sc.normal().textOf(t.key, ""); err != nil {
+			a.Refuse(err)
+			return
+		}
 	}
 	m.copies.ChangeID = a.Change.ID
 	_, err = m.c.SettingsFiles().Edit(t.file, t.edit(text))
@@ -524,13 +577,45 @@ func (m *Module) applySetting(a *change.Applying) {
 	a.Done()
 }
 
-// revertSetting is the change that puts back the value before.
-func revertSetting(r confirm.Record) (json.RawMessage, error) {
+// revertSetting is the change that puts back the value before. Of items it takes back
+// these alone, since the list can have others since; dropped ones come back to their
+// places where the list is as it was left.
+func (m *Module) revertSetting(r confirm.Record) (json.RawMessage, error) {
 	var sc SettingContent
 	if err := json.Unmarshal([]byte(r.Content), &sc); err != nil {
 		return nil, err
 	}
+	if sc.items() && byItem(r) {
+		if r.Old == r.New {
+			return nil, &api.Error{Code: "not_revertible", Exit: api.ExitError, Message: fmt.Sprintf("Change %s changed nothing, so there is nothing to undo.", r.ID)}
+		}
+		now := r.New
+		if t, err := m.resolve(sc); err == nil {
+			now = values.Text(t.key, m.c.Settings(), t.folder)
+		}
+		if back, ok := undone(sc, r.Old, r.New); ok && (len(sc.Add) > 0 || now != r.New) {
+			return json.Marshal(back)
+		}
+	}
 	return json.Marshal(SettingContent{Key: sc.Key, Folder: sc.Folder, Value: &r.Old}.normal())
+}
+
+// undone is the content that takes back what a change of items did to a list, which
+// was old before it and now after it; false where the lists do not read.
+func undone(sc SettingContent, old, now string) (SettingContent, bool) {
+	was, ok := values.Items(old)
+	is, okNow := values.Items(now)
+	if !ok || !okNow {
+		return SettingContent{}, false
+	}
+	items := func(texts []string) (out decl.Items) {
+		for _, x := range texts {
+			out = append(out, inJSON(x))
+		}
+		return out
+	}
+	back := SettingContent{Key: sc.Key, Folder: sc.Folder, Add: items(values.Missing(was, is)), Drop: items(values.Missing(is, was))}
+	return back, (len(back.Add) == 0) != (len(back.Drop) == 0)
 }
 
 // effects arranges what applied settings need: a start option restarts its

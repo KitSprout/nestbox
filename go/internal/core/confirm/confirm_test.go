@@ -158,12 +158,41 @@ func TestANewPendingChangeReplacesThoseThatShareATargetWithIt(t *testing.T) {
 	}
 }
 
+// A value and one inside it are the same thing, whichever was first; items of a list
+// are, where they are the same item, and the whole list is the same as any of them.
+func TestTwoTargetsAreAboutTheSameThing(t *testing.T) {
+	item := func(key, it string) Target { return Target{File: "/f", Key: key, Item: it} }
+	for _, c := range []struct {
+		a, b Target
+		want bool
+	}{
+		{at("/f", "", "permissions"), at("/f", "", "permissions.allow"), true},
+		{at("/f", "", "permissions"), item("permissions.allow", `"a"`), true},
+		{at("/f", "", "permissions.allow"), item("permissions.allow", `"a"`), true},
+		{item("permissions.allow", `"a"`), item("permissions.allow", `"a"`), true},
+		{item("permissions.allow", `"a"`), item("permissions.allow", `"b"`), false},
+		{item("permissions.allow", `"a"`), item("permissions.deny", `"a"`), false},
+		{at("/f", "", "permissions.all"), at("/f", "", "permissions.allow"), false},
+		{at("/f", "", "permissions"), at("/g", "", "permissions.allow"), false},
+		{at("folders.toml", "a", "x"), at("folders.toml", "b", "x.y"), false},
+		// The entry of a folder is not all that is in it, and the hand edit of a file
+		// not all of its settings; a path has no other one inside.
+		{at("folders.toml", "a", ""), at("folders.toml", "a", "capacity"), false},
+		{at("host.toml", "", ""), at("host.toml", "", "usage.interval"), false},
+		{at("folders.toml", "", "/srv/site"), at("folders.toml", "", "/srv/site.old"), false},
+	} {
+		if a, b := c.a.shares(c.b), c.b.shares(c.a); a != c.want || b != c.want {
+			t.Errorf("%v and %v: %v, %v", c.a, c.b, a, b)
+		}
+	}
+}
+
 func TestWhatIsReplacedIsNamedWithWhatThenDoesNotHappen(t *testing.T) {
 	r := Record{Targets: []Target{at("host.toml", "", "usage.interval")}}
 	for want, targets := range map[string][]Target{
 		"Replaces: chg-A": r.Targets,
 		"Replaces: chg-A, which also changes backup.schedule, folder.capacity of web, model in /home/a/.claude/settings.json": {
-			at("host.toml", "", "backup.schedule"), r.Targets[0], at("folders.toml", "web", "capacity"), at("/home/a/.claude/settings.json", "", "model")},
+			at("host.toml", "", "backup.schedule"), at("host.toml", "", "usage.interval.x"), r.Targets[0], at("folders.toml", "web", "capacity"), at("/home/a/.claude/settings.json", "", "model")},
 	} {
 		if got := ReplacesText(r, Record{ID: "chg-A", Targets: targets}); got != want {
 			t.Errorf("%q, want %q", got, want)

@@ -230,14 +230,57 @@ func (m *Module) planClaude(r change.PlanRequest) (change.Plan, error) {
 	if view.HeadingOf(w.Path.String()) == view.HeadingSandbox {
 		sandbox, _ = m.sandboxNow(cc)
 	}
+	switch w.Op { // what it leaves out now it does not do later either
+	case ccsettings.OpAddItem:
+		cc.Add = w.Items
+	case ccsettings.OpRemoveItem:
+		cc.Drop = w.Items
+	}
 	return change.Plan{Target: w.File.Path, What: writeText(w),
 		Sentence: claudeSummary(w, cc.in(others)), Lines: writeRows(cc, w, others, sandbox), Diff: w.Diff,
-		NeedsConfirm: true, Targets: []confirm.Target{claudeTarget(w)}, Folder: cc.of(), Content: cc, Details: w.Record()}, nil
+		NeedsConfirm: true, Targets: claudeTargets(w), Folder: cc.of(), Content: cc, Details: w.Record()}, nil
 }
 
-// claudeTarget is a write as the record of a change has it.
-func claudeTarget(w ccsettings.Write) confirm.Target {
-	return confirm.Target{File: w.File.Path, Key: w.Path.String()}
+// claudeTargets are what a write is about, as the record of a change has it: a value,
+// or items of a list.
+func claudeTargets(w ccsettings.Write) []confirm.Target {
+	return itemTargets(confirm.Target{File: w.File.Path, Key: w.Path.String()}, w.Items)
+}
+
+// itemTargets are the items of the list at t, a target each; t itself without any.
+func itemTargets(t confirm.Target, items []json.RawMessage) []confirm.Target {
+	if len(items) == 0 {
+		return []confirm.Target{t}
+	}
+	out := make([]confirm.Target, len(items))
+	for i, it := range items {
+		var v any
+		_ = json.Unmarshal(it, &v)
+		b, _ := json.Marshal(v) // in one form, however it was written
+		out[i], out[i].Item = t, string(b)
+	}
+	return out
+}
+
+// storedClaude takes up a change that an earlier build stored: it added or dropped one
+// item, a list among them, and named the key alone as what it is about.
+func storedClaude(r *confirm.Record) {
+	var cc struct{ Add, Drop json.RawMessage }
+	var whole ClaudeContent
+	if len(r.Targets) != 1 || r.Targets[0].Item != "" || json.Unmarshal([]byte(r.Content), &cc) != nil || json.Unmarshal([]byte(r.Content), &whole) != nil {
+		return
+	}
+	switch {
+	case len(cc.Add) > 0:
+		whole.Add = decl.Items{cc.Add}
+		r.Targets = itemTargets(r.Targets[0], whole.Add)
+	case len(cc.Drop) > 0:
+		whole.Drop = decl.Items{cc.Drop}
+		r.Targets = itemTargets(r.Targets[0], whole.Drop)
+	default:
+		return
+	}
+	r.Content = asJSON(whole)
 }
 
 // planClaudeRevert plans writing back the recorded value before. Where the
@@ -282,7 +325,7 @@ func (m *Module) planClaudeRevert(cc ClaudeContent) (change.Plan, error) {
 	what := "write back the value of " + key + " before nestbox's write"
 	p := change.Plan{Target: rec.File, What: what, Diff: rev.Write.Diff,
 		Sentence: revertSummary(key, in, rec.Before, rev.Changed), Lines: writeRows(cc, rev.Write, others, ""),
-		NeedsConfirm: true, Targets: []confirm.Target{claudeTarget(rev.Write)}, Folder: cc.of(), Details: rev.Write.Record()}
+		NeedsConfirm: true, Targets: claudeTargets(rev.Write), Folder: cc.of(), Details: rev.Write.Record()}
 	if rev.Changed {
 		p.Lines = append(p.Lines, fmt.Sprintf("Changed since nestbox wrote it: now %s; a yes puts back what it was before that write, %s",
 			valueText(rev.Present), valueText(rec.Before)))

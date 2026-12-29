@@ -9,8 +9,8 @@ import (
 
 // Target is one thing that a change writes: what holds it and where in that. Two
 // changes with one target are about the same thing, so a newer one that waits for
-// its yes takes the place of the older one. Two that only write the same file
-// both stand, and are applied one after the other.
+// its yes takes the place of the older one. Two that only write the same file, or
+// different items of one list, both stand, and are applied one after the other.
 type Target struct {
 	// File is what is written: a settings file by its name or its path, or what
 	// else holds the thing, as "inbox/<id>" for a message.
@@ -20,11 +20,38 @@ type Target struct {
 	Folder string `json:"folder,omitempty"`
 	// Key is the place of the value in it; "" for the whole of it.
 	Key string `json:"key,omitempty"`
+	// Item is the one item of the list there that is added or taken out, as JSON; ""
+	// for the value as a whole.
+	Item string `json:"item,omitempty"`
+}
+
+// shares says whether two targets are about the same thing: one value, or one inside
+// the other; of a list the same item, or the whole of it.
+func (t Target) shares(o Target) bool { return t.covers(o) || o.covers(t) }
+
+// covers says whether o is t or a part of it.
+func (t Target) covers(o Target) bool {
+	if t.File != o.File || t.Folder != o.Folder {
+		return false
+	}
+	return t.Key == o.Key && (t.Item == "" || t.Item == o.Item) || t.Item == "" && inside(o.Key, t.Key)
+}
+
+// inside says whether a key is below another one. A path, which names a folder, has
+// none below it.
+func inside(key, above string) bool {
+	return above != "" && !strings.HasPrefix(above, "/") && strings.HasPrefix(key, above+".")
 }
 
 // String is the target as a person knows it: "usage.interval",
 // "folder.capacity of web", "model in ~/.claude/settings.json".
 func (t Target) String() string {
+	if t.Item != "" {
+		item := t.Item
+		_ = json.Unmarshal([]byte(t.Item), &item) // a text without its quotes
+		t.Item = ""
+		return item + " in " + t.String()
+	}
 	toml := strings.HasSuffix(t.File, ".toml")
 	switch {
 	case t.Folder != "" && t.Key != "":
@@ -59,7 +86,7 @@ func targetsOf(text string) []Target {
 
 // SharesTarget says whether two changes are about the same thing.
 func (r Record) SharesTarget(o Record) bool {
-	return slices.ContainsFunc(r.Targets, func(t Target) bool { return slices.Contains(o.Targets, t) })
+	return slices.ContainsFunc(r.Targets, func(t Target) bool { return slices.ContainsFunc(o.Targets, t.shares) })
 }
 
 // SharesFile says whether two changes write the same file.
@@ -88,7 +115,7 @@ func ReplacesText(r, o Record) string {
 	text := "Replaces: " + o.ID
 	var also []string
 	for _, t := range o.Targets {
-		if name := t.String(); !slices.Contains(r.Targets, t) && !slices.Contains(also, name) {
+		if name := t.String(); !slices.ContainsFunc(r.Targets, func(x Target) bool { return x.covers(t) }) && !slices.Contains(also, name) {
 			also = append(also, name)
 		}
 	}

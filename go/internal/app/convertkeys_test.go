@@ -393,7 +393,11 @@ func TestTheKeysInEveryStoredChangeAreNamedAsNow(t *testing.T) {
 	change("e", func(c *storedChange) { c.lock = `[{"file":"x"}]` })
 	for id, content := range map[string]string{"m": `{"target":"shared","folder":"web","key_path":"env","add":[[1]]}`, "n": `{"target":"entry","key_path":"env","drop":"a"}`,
 		"o": `{"target":"entry","key_path":"env","remove":true}`} {
-		change(id, func(c *storedChange) { c.lock, c.content = `[{"file":"/x","key":"env"}]`, content })
+		change(id, func(c *storedChange) {
+			// One item is what the change is about, not the list.
+			item := map[string]string{"m": `,"item":"[1]"`, "n": `,"item":"\"a\""`}[id]
+			c.lock, c.content = `[{"file":"/x","key":"env"`+item+`}]`, content
+		})
 	}
 	change("p", func(c *storedChange) {
 		c.lock, c.content = `[{"file":"host.toml","key":"usage.interval"}]`, `{"key":"usage.interval","remove":true}`

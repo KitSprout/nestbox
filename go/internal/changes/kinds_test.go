@@ -233,20 +233,21 @@ func TestAnItemIsAddedToAListAndDroppedFromIt(t *testing.T) {
 			t.Errorf("%v: %+v", content, r.Error)
 		}
 	}
-	// The list became another one before the yes: what was shown cannot be done.
+	// The list became another one before the yes: the item goes into that.
 	add := w.byCommand(changes.KindSetting, item("add", "--x"))
 	if _, err := w.o.c.SettingsFiles().Edit(settings.HostFile, func(b []byte) ([]byte, error) {
 		return settings.SetText(b, settings.HostFile, "", "blacklist.flags", `["--y"]`)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if st := w.confirmByCode(add); st.State != "failed" || !strings.Contains(st.Reason, "changed meanwhile") || flags() != "--y" {
+	if st := w.confirmByCode(add); st.State != "applied" || st.Outcome != "blacklist.flags is [--y, --x]." || flags() != "--y --x" {
 		t.Errorf("%+v; %s", st, flags())
 	}
-	// Among several the list as shown is what is stored.
+	w.confirmByCode(w.byCommand(changes.KindSetting, item("drop", "--x")))
+	// Among several an item is stored as an item too.
 	many := w.byCommand(changes.KindMany, changes.ManyContent{Changes: []changes.Part{{Key: "blacklist.flags", Add: decl.Items{raw(`"--z"`)}},
 		{Folder: "web", Path: "permissions.deny", Add: decl.Items{raw(`"WebFetch"`)}}}})
-	want := `{"changes":[{"key":"blacklist.flags","value":"[\"--y\", \"--z\"]","old":"[\"--y\"]"},{"target":"local","folder":"web","key_path":"permissions.deny","add":"WebFetch"}]}`
+	want := `{"changes":[{"key":"blacklist.flags","add":"--z"},{"target":"local","folder":"web","key_path":"permissions.deny","add":"WebFetch"}]}`
 	if got := w.stored(many.ID).Content; got != want {
 		t.Errorf("stored\n%s\nwant\n%s", got, want)
 	}
@@ -307,7 +308,7 @@ func TestSeveralItemsAreOneChange(t *testing.T) {
 
 	p = w.byCommand(changes.KindMany, raw(`{"changes":[{"key":"blacklist.flags","add":["--x","--y","--b"]},{"target":"shared","folder":"web","key_path":"permissions.deny","add":["WebFetch","Read"]}]}`))
 	for _, want := range []string{"Change 2 settings: blacklist.flags add --x, --y, permissions.deny of web add WebFetch, Read.\n\n", "\nblacklist.flags: add --x, --y, now\n",
-		"\npermissions.deny of web: add WebFetch, Read, now\n", "\nLeft out, as they change nothing: blacklist.flags: --b"} {
+		"\npermissions.deny of web: add WebFetch, Read, now\n", "\nLeft out, as nothing changes: --b in blacklist.flags"} {
 		if !strings.Contains(p.Statement, want) {
 			t.Errorf("no %q in\n%s", want, p.Statement)
 		}

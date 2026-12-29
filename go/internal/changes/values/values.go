@@ -25,7 +25,7 @@ var spanText = regexp.MustCompile(`^[0-9]+[hms]$`)
 // as its items in brackets ("[messages]", "[]"); "unset" for an empty text.
 func Person(toml string) string {
 	toml = strings.TrimSpace(toml)
-	if items, ok := listItems(toml); ok {
+	if items, ok := Items(toml); ok {
 		return "[" + strings.Join(items, ", ") + "]"
 	}
 	s, err := strconv.Unquote(toml)
@@ -55,8 +55,8 @@ func Home(s string) string {
 	return textfmt.HomePath(s, home)
 }
 
-// listItems reads a list of texts as the settings files write it.
-func listItems(toml string) ([]string, bool) {
+// Items reads a list of texts as the settings files write it.
+func Items(toml string) ([]string, bool) {
 	if !strings.HasPrefix(toml, "[") {
 		return nil, false
 	}
@@ -79,14 +79,14 @@ func listItems(toml string) ([]string, bool) {
 // Change says what a setting's change does: "host -> folder", or
 // for a list the items it adds and drops, "add --beta".
 func Change(old, now string) string {
-	a, okA := listItems(old)
-	b, okB := listItems(now)
+	a, okA := Items(old)
+	b, okB := Items(now)
 	if okA && okB {
 		var parts []string
-		if added := missing(b, a); len(added) > 0 {
+		if added := Missing(b, a); len(added) > 0 {
 			parts = append(parts, "add "+strings.Join(added, ", "))
 		}
-		if dropped := missing(a, b); len(dropped) > 0 {
+		if dropped := Missing(a, b); len(dropped) > 0 {
 			parts = append(parts, "drop "+strings.Join(dropped, ", "))
 		}
 		if len(parts) > 0 {
@@ -105,8 +105,8 @@ func Listed(toml string) string {
 	return "-"
 }
 
-// missing are the items of a that b lacks.
-func missing(a, b []string) []string {
+// Missing are the items of a that b lacks.
+func Missing(a, b []string) []string {
 	var out []string
 	for _, x := range a {
 		found := false

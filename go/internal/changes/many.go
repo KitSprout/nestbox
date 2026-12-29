@@ -182,6 +182,11 @@ func (p *many) note(s string) {
 	}
 }
 
+// leftOut notes the items of a setting that are there already, or are not there.
+func (p *many) leftOut(setting, items string) {
+	p.note("Left out, as nothing changes: " + items + " in " + setting)
+}
+
 // many works out a change of several settings from the files as they are now:
 // each value checked against its key, and the files, the blacklist and the
 // start options as they are once every setting is changed.
@@ -200,7 +205,8 @@ func (m *Module) many(a ManyContent) (*many, error) {
 	var targets []target
 	since := map[int]string{} // what a revert finds changed since, by target
 	items := map[int]string{} // what is added or dropped, by target
-	var left []string         // the items that a list has already, or has not
+	var left [][2]string      // the items that a list has already, or has not
+	var none []int            // the parts that this leaves without any
 	var reached []string      // the services whose start options may change; "" for every one
 	for i, e := range a.Changes {
 		if err := e.check(); err != nil {
@@ -227,18 +233,25 @@ func (m *Module) many(a ManyContent) (*many, error) {
 		}
 		old := placed.Own(cur, t.folder)
 		text, done, err := sc.textOf(t.key, values.Text(t.key, cur, t.folder))
-		if err != nil {
+		if err != nil && !errors.Is(err, settings.ErrNoItem) {
 			return nil, usage(err.Error())
 		}
 		c := &p.content.Changes[i]
 		if sc.Remove {
 			c.Value, c.Remove = nil, true
 		}
-		if sc.items() {
-			c.Value, c.Add, c.Drop = inJSON(text), nil, nil
-			if c.Old == nil {
-				c.Old = inJSON(old)
-			}
+		if len(done.left) > 0 {
+			left = append(left, [2]string{settingOf(t.key.Name(), t.of()), strings.Join(done.left, ", ")})
+		}
+		if err != nil { // the list has every item already, or none
+			none = append(none, i)
+			continue
+		}
+		wrote := []confirm.Target{t.written()}
+		if sc.items() { // what is left out now is not done later either
+			only := sc.only(done.items)
+			c.Add, c.Drop = only.Add, only.Drop
+			wrote = t.writtenItems(done.items)
 		}
 		if text == old && !m.leftOut(t) { // also a value an earlier try wrote
 			continue
@@ -251,12 +264,9 @@ func (m *Module) many(a ManyContent) (*many, error) {
 		}
 		p.edits[t.file] = append(p.edits[t.file], t.edit(text))
 		p.Keys = append(p.Keys, keyChange{Folder: t.folder, Path: t.path, Name: t.key.Name(), Old: old, New: text})
-		targets, p.targets = append(targets, t), append(p.targets, t.written())
+		targets, p.targets = append(targets, t), append(p.targets, wrote...)
 		if sc.items() {
 			items[len(targets)-1] = itemsDoneText(len(sc.Add) > 0, done.did)
-			if len(done.left) > 0 {
-				left = append(left, settingOf(t.key.Name(), t.of())+": "+strings.Join(done.left, ", "))
-			}
 		}
 		if set := textIn(e.Set); set != nil && *set != old {
 			since[len(targets)-1] = changedSince(values.Listed(*set))
@@ -303,12 +313,19 @@ func (m *Module) many(a ManyContent) (*many, error) {
 		if err := once(e.Path, cc.Target+" "+cc.of()); err != nil {
 			return nil, err
 		}
-		if err := m.claudeEdit(p, e, cc, next); err != nil {
+		does, err := m.claudeEdit(p, &p.content.Changes[i], cc, next)
+		if err != nil {
 			return nil, err
 		}
+		if !does && len(cc.Add)+len(cc.Drop) > 0 {
+			none = append(none, i)
+		}
+	}
+	for _, i := range slices.Backward(slices.Sorted(slices.Values(none))) {
+		p.content.Changes = slices.Delete(p.content.Changes, i, i+1)
 	}
 	for _, l := range left {
-		p.note("Left out, as they change nothing: " + l)
+		p.leftOut(l[0], l[1])
 	}
 	order := append([]string{"", core.EntryFolder}, cur.Folders()...)
 	slices.SortStableFunc(p.Rows, func(x, y SaveRow) int { return slices.Index(order, x.Folder) - slices.Index(order, y.Folder) })
@@ -345,30 +362,40 @@ func (m *Module) after(p *many) (*settings.Set, error) {
 }
 
 // claudeEdit adds one Claude Code setting to p, the part e as cc; next are
-// nestbox's settings once p is applied.
-func (m *Module) claudeEdit(p *many, e Part, cc ClaudeContent, next *settings.Set) error {
+// nestbox's settings once p is applied. It says whether the setting changes, and
+// leaves of its items those that do something.
+func (m *Module) claudeEdit(p *many, e *Part, cc ClaudeContent, next *settings.Set) (does bool, err error) {
 	folder := cc.of()
 	now, err := m.claudeOwn(cc)
 	valueOf := func(raw json.RawMessage) ccsettings.Value { return ccsettings.Value{Present: len(raw) > 0, Raw: raw} }
 	since := ""
 	switch {
 	case err != nil:
-		return err
+		return false, err
 	case !e.Any && len(e.Old) > 0:
 		was := now.Equal(valueOf(e.Old)) || string(e.Old) == "null" && !now.Present
 		wanted := (len(e.Value) > 0 || e.Remove) && now.Equal(valueOf(e.Value)) // one that an earlier try wrote
 		if !was && !wanted {
-			return meanwhile(e.Path, folder, claudeCell(now))
+			return false, meanwhile(e.Path, folder, claudeCell(now))
 		}
 	case e.Any && !now.Equal(valueOf(e.Set)):
 		since = changedSince(claudeCell(valueOf(e.Set)))
 	}
 	w, others, err := m.planWrite(cc, next)
 	if errors.Is(err, ccsettings.ErrNoChange) {
-		return nil
+		if all := append(slices.Clip(cc.Add), cc.Drop...); len(all) > 0 {
+			p.leftOut(settingOf(e.Path, folder), itemsText(all))
+		}
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
+	}
+	switch w.Op {
+	case ccsettings.OpAddItem:
+		e.Add = w.Items
+	case ccsettings.OpRemoveItem:
+		e.Drop = w.Items
 	}
 	when := "now"
 	if claudeTiming(w.Path, w.Op) == "to new sessions" {
@@ -379,26 +406,26 @@ func (m *Module) claudeEdit(p *many, e Part, cc ClaudeContent, next *settings.Se
 	})
 	if same < 0 {
 		p.writes = append(p.writes, w)
-		p.targets = append(p.targets, claudeTarget(w))
+		p.targets = append(p.targets, claudeTargets(w)...)
 		written := claudeWrite{Folder: folder, Record: w.Record()}
 		if cc.Target != "entry" && (cc.Target != "local" || cc.Folder == core.EntryFolder) {
 			written.Target = cc.Target
 		}
 		p.Claude = append(p.Claude, written)
 	} else if !p.writes[same].After.Equal(w.After) {
-		return usage(fmt.Sprintf("%s and %s share %s, which holds one %s for both; give them the same value.",
+		return false, usage(fmt.Sprintf("%s and %s share %s, which holds one %s for both; give them the same value.",
 			p.Claude[same].Folder, folder, values.Home(w.File.Path), e.Path))
 	}
 	row := SaveRow{Folder: folder, Key: e.Path, Old: claudeCell(w.Before) + since, New: claudeCell(w.After), When: when}
 	if w.Op == ccsettings.OpAddItem || w.Op == ccsettings.OpRemoveItem {
 		row.Items = itemsDoneText(w.Op == ccsettings.OpAddItem, shown(w.Items))
 		if len(w.Left) > 0 {
-			p.note("Left out, as they change nothing: " + settingOf(e.Path, folder) + ": " + itemsText(w.Left))
+			p.leftOut(settingOf(e.Path, folder), itemsText(w.Left))
 		}
 	}
 	p.Rows = append(p.Rows, row)
 	if same >= 0 {
-		return nil // its file is named already
+		return true, nil // its file is named already
 	}
 	note := fileRow(w, cc.Target == "shared") + ", which sessions you start by hand read too"
 	if len(others) > 0 {
@@ -416,7 +443,7 @@ func (m *Module) claudeEdit(p *many, e Part, cc ClaudeContent, next *settings.Se
 	if w.NoEffect != "" {
 		p.note("No effect: " + w.NoEffect)
 	}
-	return nil
+	return true, nil
 }
 
 // claudeOwnOf is the file a Claude Code setting of a folder is written into,
@@ -654,6 +681,13 @@ func (m *Module) applyMany(a *change.Applying) {
 		a.Refuse(err)
 		return
 	}
+	if a.Progress() == "" && byItem(a.Change) { // the lists can be others than when it was asked for
+		old, now := a.Change.Old, a.Change.New
+		if len(p.Rows) == 1 && len(p.Keys) == 1 {
+			old, now = p.Keys[0].Old, p.Keys[0].New
+		}
+		a.Wrote(old, now, p.manyDetails)
+	}
 	if len(p.writes) == 0 {
 		m.applyKeys(a, p)
 		return
@@ -715,6 +749,32 @@ func (m *Module) applyKeys(a *change.Applying, p *many) {
 	a.Done()
 }
 
+// itemsBack takes back the items that a change of several settings added to a list, or
+// dropped from it, where the list has become another one since; false where the value
+// before can be put back as it was, or where the change set the whole of it.
+func (m *Module) itemsBack(did ManyContent, k keyChange) (Part, bool) {
+	for _, p := range did.Changes {
+		sc := p.setting()
+		if p.Key == "" || !sc.items() {
+			continue
+		}
+		t, err := m.resolve(sc)
+		if err != nil || t.key.Name() != k.Name || t.folder != k.Folder {
+			continue
+		}
+		placed, ok := t.key.(settings.Placed)
+		if !ok || placed.Own(m.c.Settings(), t.folder) == k.New {
+			return Part{}, false
+		}
+		back, ok := undone(sc, k.Old, k.New)
+		if !ok { // the folder had no list of its own before
+			back.Add, back.Drop = sc.Drop, sc.Add
+		}
+		return Part{Key: p.Key, Folder: p.Folder, Add: back.Add, Drop: back.Drop}, true
+	}
+	return Part{}, false
+}
+
 // revertMany is the change that puts back every value a change of several
 // settings changed; a folder no longer listed is left out.
 func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
@@ -725,9 +785,12 @@ func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
 	listed := func(folder string) bool {
 		return folder == "" || folder == core.EntryFolder || m.c.Settings().HasFolder(folder)
 	}
-	var a ManyContent
+	var a, did ManyContent
+	_ = json.Unmarshal([]byte(r.Content), &did)
 	for _, k := range d.Keys {
-		if listed(k.Folder) {
+		if back, ok := m.itemsBack(did, k); ok && listed(k.Folder) {
+			a.Changes = append(a.Changes, back)
+		} else if listed(k.Folder) {
 			a.Changes = append(a.Changes, Part{Key: k.Name, Folder: k.Folder, Value: inJSON(k.Old), Set: inJSON(k.New)})
 		}
 	}
