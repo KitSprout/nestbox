@@ -282,11 +282,11 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 					}
 				}()
 				defer func() { <-ended }()
-				if !eventually(func() bool { // earlier than that it would go back
+				if !eventually(func() bool { // the new warden has only just been started, or not yet
 					j, err := switchlog.Read(m.p.layout(m.home).SwitchJournal())
-					return err == nil && j != nil && j.Stage == switchlog.StageServices
+					return err == nil && j != nil && j.Changed()
 				}) {
-					t.Fatalf("the services never came over to %s\n%s", newVersion, m.logLines("nestbox.", "keeper."))
+					t.Fatalf("the switch to %s never began\n%s", newVersion, m.logLines("nestbox.", "keeper."))
 				}
 				m.manager.down()
 				m.manager.up()
