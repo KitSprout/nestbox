@@ -45,7 +45,7 @@ func (m *Part) scheduleCheck() {
 			}
 		}
 	}
-	if soon := m.c.Now().Add(checkWait); (m.checking || m.going() || m.resuming()) && at.Before(soon) {
+	if soon := m.c.Now().Add(checkWait); (m.checking || m.going()) && at.Before(soon) {
 		at = soon
 	}
 	m.checkTimer = m.c.At(at, core.Act, "nestbox.periodic", func() {
@@ -79,10 +79,9 @@ func runCheck(ctx context.Context, in checkIn) (checkOut, error) {
 // check asks the site for the highest release and places it when it is
 // newer. requested is update now, which runs in either mode. Before the
 // keeper has said what runs, the check waits for it: which release can be
-// taken depends on the oldest part. None runs while a conversion is prepared,
-// or while one that had begun is taken up again.
+// taken depends on the oldest part. None runs while a conversion is prepared.
 func (m *Part) check(requested bool) bool {
-	if m.src == nil || m.checking || m.platform() || m.going() || m.resuming() {
+	if m.src == nil || m.checking || m.platform() || m.going() {
 		if !requested {
 			m.scheduleCheck()
 		}

@@ -87,10 +87,6 @@ type Item struct {
 type Asked struct {
 	Now bool             `json:"now,omitempty"` // without waiting for idle folders
 	By  *switchlog.Asker `json:"by,omitempty"`
-	// Conversion says that the update stops every service, Begun that it has
-	// stopped one already.
-	Conversion bool `json:"conversion,omitempty"`
-	Begun      bool `json:"begun,omitempty"`
 }
 
 // Checks is how the checks and the switches of a kind stand.

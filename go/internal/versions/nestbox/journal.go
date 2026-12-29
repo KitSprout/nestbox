@@ -105,14 +105,24 @@ func (m *Part) write(j, before *switchlog.Journal) error {
 	return nil
 }
 
-// dropOwn takes away, at the warden's start, a journal that names this very process as
-// the driver of an update that had changed nothing: nobody goes on with it.
+// dropOwn looks, at the warden's start, at the journal of an update that had changed
+// nothing and whose driver was the warden before: nobody goes on with it, so that it is
+// taken away, and one asked for is told as dropped, once.
 func (m *Part) dropOwn() {
 	j := m.c.Facts().Switch()
-	if j.UnderWay() && !j.Changed() && j.DrivenBy(proc.System(), switchlog.Self(proc.System())) == switchlog.Own {
-		m.toPutBack = &update{j: j}
-		m.putBack()
+	if !j.UnderWay() || j.Changed() {
+		return
 	}
+	by := j.DrivenBy(proc.System(), switchlog.Self(proc.System()))
+	if by != switchlog.Own && by != switchlog.Gone {
+		return
+	}
+	if j.Caller == switchlog.CallerUpdate {
+		m.dropped, m.droppedAt = j.To, j.Since[j.Stage].Time
+		m.c.Log().Info("nestbox.dropped", "an update asked for was dropped at the warden's start", "version", j.To)
+	}
+	m.toPutBack = &update{j: j}
+	m.putBack()
 }
 
 // noteSwitch adds a line to the log of the switches, whose writer the driver is.
@@ -263,7 +273,7 @@ func (m *Part) cancelled() {
 // converting says whether an update that the user asked for is on its way to its
 // switch: no other one goes on beside it.
 func (m *Part) converting() bool {
-	return m.st.Standing || m.unsentOut || m.going() || m.run != nil && m.run.handing
+	return m.unsentOut || m.going() || m.run != nil && m.run.handing
 }
 
 // hand writes the stage that the keeper begins with, without a driver, and sends the

@@ -180,6 +180,7 @@ func readsJournal(version string) bool {
 // handed on or gone on with.
 func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 	defer func() { st.hand().Settle(ctx, st.standing().version, st.tookOut) }()
+	defer st.freeClaude()
 	before := st.standing()
 	cutOff, err := st.settle(ctx, before.same)
 	if err != nil {
@@ -487,7 +488,7 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 		return nil, st.refusal(switchlog.StageFetch, code, err)
 	}
 	j := &switchlog.Journal{ID: id, Caller: switchlog.CallerInstall, Kind: kind, From: from,
-		To: st.cfg.Version, OnFailure: switchlog.OnFailureReport, Extensions: st.report.Extensions, AskedBy: st.asker(ctx)}
+		To: st.cfg.Version, OnFailure: switchlog.OnFailureReport, Extensions: st.report.Extensions, Claude: st.along, AskedBy: st.asker(ctx)}
 	if st.target != nil {
 		j.ByWay = st.target.byWay
 	}
@@ -589,7 +590,7 @@ func (e *ExtensionsUnread) Unwrap() error { return e.Err }
 // checkHost finds which kind of switch this version needs on this host, and
 // refuses one that cannot be made.
 func (st *state) checkHost(ctx context.Context) (kind string, err error) {
-	st.back = nil
+	st.back, st.along = nil, nil
 	if inPlace := st.standing().version; st.earlier(inPlace) {
 		return st.checkBack(ctx, inPlace)
 	}
@@ -626,6 +627,9 @@ func (st *state) checkHost(ctx context.Context) (kind string, err error) {
 	}
 	rests, err := st.checkExtensions(ctx, nil)
 	if err != nil {
+		return "", err
+	}
+	if err := st.bringClaude(ctx, kind == switchlog.KindConversion); err != nil {
 		return "", err
 	}
 	st.nameResting(rests)

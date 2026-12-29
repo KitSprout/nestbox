@@ -188,17 +188,23 @@ func nestboxSiteOf(getenv func(string) string) (base, repo string, key ed25519.P
 	return base, repo, key, base != "" && repo != "" && err == nil
 }
 
+// claudeSite is the stand-in for Claude Code's release site that the variables name.
 func claudeSite(getenv func(string) string) (claude.Option, bool) {
-	base, file, pin := getenv(claudeSiteEnv), getenv(claudeKeyEnv), getenv(claudeFingerprintEnv)
-	if base == "" || file == "" || pin == "" {
-		return nil, false
-	}
-	key, err := os.ReadFile(file)
-	if err != nil {
+	cfg, ok := claudeSiteOf(getenv)
+	if !ok {
 		return nil, false
 	}
 	return claude.WithDist(func(c core.Core) (download.Dist, error) {
-		return download.New(download.Config{BaseURL: base, Key: key, Fingerprint: pin, AllowHTTP: true, Layout: c.Layout(),
-			Clock: c.Clock(), Log: c.Log()})
+		cfg.Layout, cfg.Clock, cfg.Log = c.Layout(), c.Clock(), c.Log()
+		return download.New(cfg)
 	}), true
+}
+
+func claudeSiteOf(getenv func(string) string) (download.Config, bool) {
+	base, file, pin := getenv(claudeSiteEnv), getenv(claudeKeyEnv), getenv(claudeFingerprintEnv)
+	if base == "" || file == "" || pin == "" {
+		return download.Config{}, false
+	}
+	key, err := os.ReadFile(file)
+	return download.Config{BaseURL: base, Key: key, Fingerprint: pin, AllowHTTP: true}, err == nil
 }
