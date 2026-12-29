@@ -89,13 +89,13 @@ func (w *world) add(rec extension.Record) {
 }
 
 func (w *world) changed() {
-	w.c.Notify(core.NotifyExtensionChanged, "pinger")
+	core.Extensions(w.c).Changed("pinger")
 	w.Settle()
 }
 
 func (w *world) listed() extension.Listed {
 	w.t.Helper()
-	for _, e := range extension.ListAll(w.Layout, manifest.ThisHost("1.0.0")).Extensions {
+	for _, e := range extension.ListAll(extension.List(w.Layout, manifest.ThisHost("1.0.0")), manifest.ThisHost("1.0.0")).Extensions {
 		if e.Name == "pinger" {
 			return e
 		}
@@ -454,7 +454,7 @@ func TestAChangeOfTheFoldersEnvironmentRestartsNoService(t *testing.T) {
 	if sp, _ := w.c.Facts().Spec(ipc.Folder("entry")); !slices.Contains(sp.Env, "PLUGIN=1.0.1") {
 		t.Fatalf("the entry's spec did not change: %v", sp.Env)
 	}
-	w.c.Notify(core.NotifyExtensionChanged, "other") // another extension was set
+	core.Extensions(w.c).Changed("other") // another extension was set
 	w.Settle()
 	w.Restart() // and the warden was updated
 	w.Settle()

@@ -76,7 +76,7 @@ func (m *Module) tellEnded(tx *store.Tx, r record) error {
 	if r.Source.Type != SourceExtension || !slices.Contains([]string{StateExpired, StateSkipped, StateDone}, r.State) {
 		return nil
 	}
-	s, ok := extension.SendingOf(m.c.Layout(), r.Source.ID)
+	s, ok := core.Extensions(m.c).Sending(r.Source.ID)
 	if !ok || !manifest.Takes(s.Subscribe, KindStatus) {
 		return nil
 	}
@@ -226,7 +226,7 @@ func (s itemSide) Environ() ([]string, bool) { return s.m.c.Facts().Environ() }
 // failure keeps, or with "" takes back, why the last item could not be handed
 // to the extension, for its state.
 func (m *Module) failure(name, reason string) {
-	if err := extension.NoteFailure(m.c.Layout(), name, reason); err != nil {
+	if err := core.Extensions(m.c).NoteFailure(name, reason); err != nil {
 		m.c.Log().WarnErr("inbox.handover", logx.Code(err, "file_write"), "an extension's problem could not be recorded", "extension", name)
 	}
 }
@@ -234,7 +234,7 @@ func (m *Module) failure(name, reason string) {
 // settleFailures takes back the problem of each extension without a failed
 // item: the sweep and a full inbox delete those unmarked.
 func (m *Module) settleFailures() {
-	for _, name := range extension.Failing(m.c.Layout()) {
+	for _, name := range core.Extensions(m.c).Failing() {
 		m.settleFailure(name)
 	}
 }
@@ -279,7 +279,7 @@ func (m *Module) changedOp(call *core.Call) {
 	}
 	// The other modules (an extension's background service, its report) go
 	// by the notice whether or not the inbox's own write below succeeds.
-	m.c.Notify(core.NotifyExtensionChanged, a.Extension)
+	core.Extensions(m.c).Changed(a.Extension)
 	if err := m.c.Tx(func(tx *store.Tx) error { return m.hand.Again(tx, a.Extension) }); err != nil {
 		call.FailErr(logx.Code(err, "db_write"))
 		return
@@ -304,7 +304,7 @@ func (m *Module) takeBack() {
 		}
 		for _, r := range list {
 			name, _ := receiver(r)
-			if !extension.Gone(m.c.Layout(), name) && (r.Target.Type != TargetPerson || inboxNamed(m.c.Layout(), name)) {
+			if !core.Extensions(m.c).Gone(name) && (r.Target.Type != TargetPerson || m.inboxNamed(name)) {
 				continue
 			}
 			r.setState(StateSkipped, "nestbox", m.c.Now(), "the extension was removed")
@@ -325,7 +325,7 @@ func (m *Module) takeBack() {
 // startHandover starts handing items over.
 func (m *Module) startHandover(c core.Core) {
 	if m.runner == nil {
-		m.runner = handover.Programs(c.Layout(), c.Version(), c.Clock(), c.Log())
+		m.runner = handover.Programs(core.Extensions(c).Hand, c.Log())
 	}
 	m.hand = handover.New(c, itemSide{m}, m.runner)
 	c.Handle(extension.OpChanged, m.changedOp)

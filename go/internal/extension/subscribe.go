@@ -50,20 +50,6 @@ func Failing(lay layout.Layout) []string {
 	return out
 }
 
-// Gone says whether no extension of the name is installed, or one that has
-// no messages; one whose record cannot be read is not gone.
-func Gone(lay layout.Layout, name string) bool {
-	if manifest.CheckName(name) != nil {
-		return true
-	}
-	b, ok, err := fsx.ReadIfExists(lay.ExtensionRecord(name))
-	if err != nil {
-		return false
-	}
-	var r Record
-	return !ok || json.Unmarshal(b, &r) == nil && r.Messages == nil
-}
-
 // lastFailure is what NoteFailure kept; "" when nothing is.
 func lastFailure(lay layout.Layout, name string) string {
 	b, ok, err := fsx.ReadIfExists(lay.ExtensionFailure(name))

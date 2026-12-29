@@ -110,7 +110,7 @@ func Report(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	r.Out.Blank()
 	any := false
-	for _, x := range extension.ListAll(r.Env.Layout, host(r)).Extensions {
+	for _, x := range extension.ListAll(extension.List(r.Env.Layout, host(r)), host(r)).Extensions {
 		if x.Report == nil || !x.Report.On {
 			continue
 		}

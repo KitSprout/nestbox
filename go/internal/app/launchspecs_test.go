@@ -77,7 +77,7 @@ func (s *starts) shows() map[string]string {
 		v := s.c.Facts().Online(ipc.Folder(f))
 		out[f] = v.State + " " + v.Reason
 	}
-	for _, e := range extension.ListAll(s.Layout, manifest.ThisHost("1.0.0")).Extensions {
+	for _, e := range extension.ListAll(extension.List(s.Layout, manifest.ThisHost("1.0.0")), manifest.ThisHost("1.0.0")).Extensions {
 		out["ext "+e.Name] = e.Service.State + " " + e.Service.Reason
 	}
 	return out

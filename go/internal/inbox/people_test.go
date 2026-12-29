@@ -1,6 +1,7 @@
 package inbox_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -59,7 +60,7 @@ func TestAnInboxExtensionOfAnInterfaceNotRunYetChangesNothing(t *testing.T) {
 	cred := w.inboxExt("relay", false, 0)
 	dir := t.TempDir()
 	rec := extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}}
-	s, _ := extension.SendingOf(w.c.Layout(), "relay")
+	s, _ := coretest.SendingOf(w.c.Layout(), "relay")
 	s.Folders = []string{"notes"}
 	rec.Messages = &s
 	if err := extension.Save(w.c.Layout(), "relay", rec); err != nil {
@@ -378,7 +379,7 @@ func TestAnInboxExtensionIsWrittenToAsPeopleOnlyAndItsRefusalsSayWhatToDo(t *tes
 	}
 	// An entry that takes only some labels says so.
 	lay := w.c.Layout()
-	s, _ := extension.SendingOf(lay, "relay")
+	s, _ := coretest.SendingOf(lay, "relay")
 	s.Subscribe[0].Label = []string{"urgent"}
 	if err := extension.SaveSending(lay, w.h.Clock, "relay", s); err != nil {
 		t.Fatal(err)
@@ -447,7 +448,9 @@ func TestTheExampleRelayKeepsWhatIsHandedToIt(t *testing.T) {
 	if err := extension.Save(lay, "relay", rec); err != nil {
 		t.Fatal(err)
 	}
-	w.run = handover.Programs(lay, "0.5.0", w.h.Clock, nil)
+	w.run = handover.Programs(func(ctx context.Context, h extension.Handing, environ []string) extension.Outcome {
+		return h.Do(ctx, lay, "0.5.0", w.h.Clock, environ)
+	}, nil)
 	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
 		t.Fatal(e)
 	}

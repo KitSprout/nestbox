@@ -7,6 +7,7 @@ package extensions
 
 import (
 	"nestbox/internal/core"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
@@ -19,7 +20,7 @@ import (
 const Name = "extensions"
 
 // Module declares the extensions' commands.
-type Module struct{}
+type Module struct{ book *book }
 
 // New makes the module.
 func New() *Module { return &Module{} }
@@ -148,27 +149,40 @@ func (*Module) Declare(d *decl.Decl) {
 			"`warnings` and `skipped`, the capabilities passed over."})
 }
 
+// Answer reads the installed extensions, which the other modules ask about.
+func (m *Module) Answer(c core.Core) {
+	m.book = newBook(c)
+	c.Contribute(core.ExtensionReader(m.book))
+}
+
 // Start serves the tool process's question who its session is, and runs the
 // extensions' background services under the keeper.
-func (*Module) Start(c core.Core) error {
-	newServices(c)
-	newToolLists(c)
+func (m *Module) Start(c core.Core) error {
+	b := m.book
+	newServices(c, b)
+	newToolLists(c, b)
 	c.Handle(extension.OpCaller, func(call *core.Call) {
 		var a extension.CallerArgs
 		if err := call.Args(&a); err != nil {
 			call.FailErr(err)
 			return
 		}
-		folder, _ := call.Place()
-		r := extension.CallerReply{Folder: folder, Allowed: extension.AllowedFor(c.Layout(), a.Extension, a.Command).In(folder)}
-		_ = c.Tx(func(tx *store.Tx) error {
-			r.Session = core.SessionAddresses(c, tx)[call.Caller.Session]
-			return nil
+		call.Later()
+		b.Fresh(a.Extension, func() {
+			folder, _ := call.Place()
+			r := extension.CallerReply{Folder: folder}
+			if x := b.of(a.Extension); x != nil {
+				r.Allowed = x.Record.Allowed[a.Command].In(folder)
+			}
+			_ = c.Tx(func(tx *store.Tx) error {
+				r.Session = core.SessionAddresses(c, tx)[call.Caller.Session]
+				return nil
+			})
+			if call.Caller.Session != "" {
+				c.Notify(installed.NotifyCalled, installed.Called{Extension: a.Extension, Session: call.Caller.Session})
+			}
+			call.Reply(r)
 		})
-		if call.Caller.Session != "" {
-			c.Notify(core.NotifyExtensionCalled, core.ExtensionCalled{Extension: a.Extension, Session: call.Caller.Session})
-		}
-		call.Reply(r)
 	})
 	return nil
 }

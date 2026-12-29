@@ -7,6 +7,7 @@ import (
 	"syscall"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/extension"
 )
 
@@ -16,6 +17,7 @@ import (
 // folder was listed or taken off. No process looks at intervals.
 type toolLists struct {
 	c    core.Core
+	book *book
 	held map[int]heldList // by the process that asks, which keeps one request open
 	// alive says whether a process is there; one that ended is forgotten.
 	alive func(pid int) bool
@@ -26,10 +28,13 @@ type heldList struct {
 	mark string
 }
 
-func newToolLists(c core.Core) *toolLists {
-	l := &toolLists{c: c, held: map[int]heldList{}, alive: func(pid int) bool { return syscall.Kill(pid, 0) != syscall.ESRCH }}
-	c.Handle(extension.OpToolsList, l.asked)
-	c.On(core.OnNotify(core.NotifyExtensionChanged, core.Observe, func(any) { l.look() }))
+func newToolLists(c core.Core, b *book) *toolLists {
+	l := &toolLists{c: c, book: b, held: map[int]heldList{}, alive: func(pid int) bool { return syscall.Kill(pid, 0) != syscall.ESRCH }}
+	c.Handle(extension.OpToolsList, func(call *core.Call) {
+		call.Later()
+		b.Fresh("", func() { l.asked(call) }) // one changed by hand since the last list is seen
+	})
+	c.On(core.OnNotify(installed.NotifyChanged, core.Observe, func(any) { l.look() }))
 	c.On(core.OnNotify(core.NotifyHandPlaced, core.Observe, func(any) { l.look() }))
 	return l
 }
@@ -67,7 +72,7 @@ func (l *toolLists) look() {
 
 func (l *toolLists) listOf(call *core.Call) extension.ToolsListReply {
 	folder, place := call.Place()
-	r := extension.ToolsListReply{Tools: extension.ToolsAt(l.c.Declarations(), l.c.Layout(), l.c.Version(), folder, place)}
+	r := extension.ToolsListReply{Tools: extension.ToolsAt(l.c.Declarations(), l.book.list, folder, place)}
 	b, _ := json.Marshal(r.Tools)
 	sum := sha256.Sum256(b)
 	r.Mark = hex.EncodeToString(sum[:8])

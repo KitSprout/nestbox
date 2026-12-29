@@ -21,7 +21,7 @@ func List(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
 		return r.Usage(&c, "unknown command %q", c.Name+" "+p.Args[0])
 	}
-	l := extension.ListAll(r.Env.Layout, host(r))
+	l := extension.ListAll(extension.List(r.Env.Layout, host(r)), host(r))
 	data, err := json.Marshal(l)
 	if err != nil {
 		return failed(r, "The extensions cannot be shown", err)

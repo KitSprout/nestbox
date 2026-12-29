@@ -37,6 +37,8 @@ func (w *world) takes(name string, kinds []string, from ...string) string {
 	if err := extension.Save(lay, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/" + name}, Messages: &s}); err != nil {
 		w.t.Fatal(err)
 	}
+	core.Extensions(w.c).Changed(name)
+	w.h.Settle()
 	return extension.Credential(lay, name)
 }
 
@@ -437,7 +439,7 @@ func TestTheProblemOfAnExtensionGoesWithItsLastFailedItemAndAnUnreadableRecordTa
 	w.ends = func(handover.Task) extension.Outcome {
 		return extension.Outcome{End: extension.Fault, Reason: "no token"}
 	}
-	failed := func() bool { return len(extension.Failing(w.c.Layout())) > 0 }
+	failed := func() bool { return len(core.Extensions(w.c).Failing()) > 0 }
 	id := w.mustSend("a", "extension:ci", "one")
 	w.h.Advance(time.Minute)
 	if !failed() {

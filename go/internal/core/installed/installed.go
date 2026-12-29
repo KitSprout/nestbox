@@ -1,0 +1,88 @@
+// Package installed is what the module extensions tells the other modules of the
+// installed extensions. That module alone reads their records and manifests; the
+// others ask it for what they need by the contributor of this interface
+// (core.ExtensionReader).
+package installed
+
+import (
+	"context"
+
+	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
+)
+
+// NotifyChanged is sent, with the extension's name, when an extension was added,
+// set, updated or removed, once it was read again.
+const NotifyChanged = "extension_changed"
+
+// NotifyCalled is sent with a Called when a session calls an extension's tool;
+// the inbox lets that extension report to the session while it is open.
+const NotifyCalled = "extension_called"
+
+// Called is the data of NotifyCalled.
+type Called struct {
+	Extension string
+	Session   string // the calling session's id
+}
+
+// Extensions answers about the installed extensions.
+type Extensions interface {
+	Known
+	Files
+
+	// Fresh reads the extension name again, or every one when name is "", in a
+	// worker, and then calls then in the loop: whoever answers a question from
+	// outside asks first, so that an extension changed on the disk is seen.
+	Fresh(name string, then func())
+	// Changed reads every extension again at once and tells the modules that the
+	// one of the name was added, set, updated or removed.
+	Changed(name string)
+	// Listed gives then, in the loop, the extensions as nestbox extensions lists
+	// them, or the one of the name; read in a worker.
+	Listed(name string, then func([]extension.Listed))
+
+	// NoteFailure keeps why an item could not be handed to the extension, which
+	// its state then shows; "" takes it back. Failing are the extensions that
+	// have such a reason.
+	NoteFailure(name, reason string) error
+	Failing() []string
+	// NoteReport keeps how far the report of the host is with the extension.
+	NoteReport(name string, n extension.ReportNote) error
+}
+
+// Known is what was read last. It is asked in the loop and looks at no file.
+type Known interface {
+	// Sending is what the user chose for the extension's messages; false when
+	// none of the name is installed or it was given no credential.
+	Sending(name string) (extension.Sending, bool)
+	// Silent says why the extension may not send nor say anything of messages
+	// now, whatever is kept of it; "" when it may.
+	Silent(name string) string
+	// Inboxes are the inbox extensions, by their names.
+	Inboxes() []extension.InboxExtension
+	// Gone says whether no extension of the name is installed, or one that has
+	// no messages; one whose record cannot be read is not gone.
+	Gone(name string) bool
+	// Reporters are the extensions whose report is turned on, with what was
+	// chosen; unread are those whose record cannot be read.
+	Reporters() (on map[string]manifest.ReportChoice, unread []string)
+}
+
+// Files reads the files as they are. It is asked in a worker.
+type Files interface {
+	// Hand hands something to an extension once, its program run with environ.
+	Hand(ctx context.Context, h extension.Handing, environ []string) extension.Outcome
+	// Found are the installed extensions, by their names.
+	Found() []Found
+	// Clashes are the names of the installed extensions that are among words, the
+	// first words of a nestbox's own commands.
+	Clashes(words []string) []string
+}
+
+// Found is an installed extension as a switch of versions looks at it.
+type Found struct {
+	Name, Version string
+	Dir           string // where its manifest and code are; "" when its record does not say
+	InPlace       string // the folder of the user's it runs in; "" for one that was fetched
+	Problem       string // why it cannot be used; "" when it can
+}

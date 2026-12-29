@@ -26,6 +26,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/events"
 	"nestbox/internal/inbox/asking"
@@ -121,7 +122,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpDelivered, m.delivered)
 	c.Handle(OpAPISend, m.apiSend)
 	m.called = map[string][]string{}
-	c.On(core.OnNotify(core.NotifyExtensionCalled, core.Act, m.onExtensionCalled))
+	c.On(core.OnNotify(installed.NotifyCalled, core.Act, m.onExtensionCalled))
 	messaging.Start(c, inboxSide{m})
 	extapi.Start(c, apiSide{m})
 	c.Changes().Register(change.Kind{Name: KindDelete, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})

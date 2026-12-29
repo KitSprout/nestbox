@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/core/keeperlink"
 	"nestbox/internal/core/launchspec"
 	"nestbox/internal/core/reportdoc"
@@ -170,9 +171,10 @@ type Warden struct {
 	accountReader  func(tx *store.Tx) ([]AccountRead, error)
 	loginReader    func(answer func())
 	onlineReader   func() []string
+	extensions     installed.Extensions
 	reportParts    []reportdoc.Contributor
 	reportAccounts func() reportdoc.Accounts
-	tokenCounter   func(from, to time.Time) Count
+	tokenCounter   func(from, to time.Time) reportdoc.Count
 
 	subscriptionReader func(tx *store.Tx, session string) ([]any, error)
 	talkReader         func(tx *store.Tx, folder string) ([]Talk, error)
@@ -390,6 +392,11 @@ func (w *Warden) Start(ctx context.Context) error {
 	w.registerOwn()
 	if err := w.changes.Load(); err != nil { // a module can propose one in its start
 		return err
+	}
+	for _, m := range w.mods {
+		if a, ok := m.(Answering); ok {
+			a.Answer(w.handleFor(m.Name()))
+		}
 	}
 	for _, m := range w.mods {
 		if err := m.Start(w.handleFor(m.Name())); err != nil {

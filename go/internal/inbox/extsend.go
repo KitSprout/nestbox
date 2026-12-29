@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/manifest"
@@ -49,7 +50,7 @@ func refusedSend(r *Refusal) *api.Error {
 }
 
 func (m *Module) onExtensionCalled(data any) {
-	c, ok := data.(core.ExtensionCalled)
+	c, ok := data.(installed.Called)
 	if !ok || c.Extension == "" || c.Session == "" || slices.Contains(m.called[c.Extension], c.Session) {
 		return
 	}
@@ -63,11 +64,17 @@ func (m *Module) apiSend(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
+	call.Later()
+	core.Extensions(m.c).Fresh(a.From, func() { m.apiSendKnown(call, a) })
+}
+
+// apiSendKnown takes the message once the extension that sends it was read again.
+func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 	now := m.c.Now()
 	src := Source{Type: SourceExtension, ID: a.From, Address: extension.Address(a.From)}
 	d := Draft{Kind: KindMessage, Source: src, To: a.To, Body: a.Text, Labels: a.Labels, ReplyTo: a.ReplyTo, SourceMsgID: a.ID,
 		Handling: a.Handling}
-	sending, ok := extension.SendingOf(m.c.Layout(), a.From)
+	sending, ok := core.Extensions(m.c).Sending(a.From)
 	if !ok || !sending.Holds(a.Credential) {
 		r := &Refusal{Reason: ReasonSource, Message: fmt.Sprintf("No installed extension %q sends messages with this "+
 			"credential; nothing was sent.", a.From)}
@@ -75,7 +82,7 @@ func (m *Module) apiSend(call *core.Call) {
 		call.Fail(refusedSend(r))
 		return
 	}
-	if why := extension.Silent(m.c.Layout(), m.c.Version(), a.From); why != "" {
+	if why := core.Extensions(m.c).Silent(a.From); why != "" {
 		r := &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Extension %s cannot send now: %s; nothing was sent.", a.From, why)}
 		m.refuse(d, r, now)
 		call.Fail(refusedSend(r))

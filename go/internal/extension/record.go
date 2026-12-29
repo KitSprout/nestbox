@@ -80,8 +80,11 @@ const recordForm = 1
 
 // Installed is one installed extension.
 type Installed struct {
-	Name     string // as it is installed
-	Record   Record
+	Name   string // as it is installed
+	Record Record
+	// Unread says that the record cannot be read; what Record holds then counts
+	// for nothing.
+	Unread   bool
 	Dir      string             // where its manifest and code are
 	Manifest *manifest.Manifest // nil when it cannot be read
 	// Env is the entry of the manifest's environment its commands run with;
@@ -127,6 +130,7 @@ func Open(lay layout.Layout, h manifest.Host, name string) (*Installed, error) {
 	if err == nil {
 		err = json.Unmarshal(b, &x.Record)
 	}
+	x.Unread = err != nil
 	if err != nil || x.Record.V > recordForm {
 		x.Problem = fmt.Sprintf("its record %s cannot be read", lay.ExtensionRecord(name))
 		return x, nil
@@ -136,18 +140,6 @@ func Open(lay layout.Layout, h manifest.Host, name string) (*Installed, error) {
 	}
 	x.look(h)
 	return x, nil
-}
-
-// AllowedFor is what the user allowed for an installed extension's command,
-// read from its record alone.
-func AllowedFor(lay layout.Layout, name, command string) Allowed {
-	var r Record
-	if manifest.CheckName(name) == nil {
-		if b, ok, err := fsx.ReadIfExists(lay.ExtensionRecord(name)); ok && err == nil {
-			_ = json.Unmarshal(b, &r)
-		}
-	}
-	return r.Allowed[command]
 }
 
 // look reads the manifest and finds what keeps the extension from running.
@@ -182,15 +174,11 @@ func (x *Installed) look(h manifest.Host) {
 	}
 }
 
-// Silent says why the installed extension name may not send nor say anything of
-// messages now, read from its folder, whatever is kept of it: it rests, or its
-// messages are passed over. "" when it may.
-func Silent(lay layout.Layout, version, name string) string {
-	x, err := Open(lay, manifest.ThisHost(version), name)
-	switch {
-	case err != nil:
-		return ""
-	case x.Rests:
+// Silent says why the extension may not send nor say anything of messages now,
+// whatever is kept of it: it rests, or its messages are passed over. "" when it
+// may.
+func (x *Installed) Silent() string {
+	if x.Rests {
 		return x.Problem
 	}
 	return x.passedOver(manifest.MessagesCapability.Name)

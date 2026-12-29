@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/extension"
@@ -92,7 +93,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(extension.OpReportSend, m.sendOp)
 	c.Handle(extension.OpReportTried, m.triedOp)
 	c.Contribute(core.StatusPart(m.statusPart))
-	c.On(core.OnNotify(core.NotifyExtensionChanged, core.Act, m.changed))
+	c.On(core.OnNotify(installed.NotifyChanged, core.Act, m.changed))
 	c.On(core.OnNotify(core.NotifyLoginRead, core.Act, m.loginRead))
 	c.On(core.OnNotify(core.NotifyUsageKept, core.Act, m.usageKept))
 	c.On(core.OnFact(facts.FactEnviron, core.Act, func(ch facts.Change) {
@@ -107,14 +108,14 @@ func (m *Module) Start(c core.Core) error {
 
 // programs is the Runner that starts the extensions' programs.
 func programs(c core.Core) Runner {
-	lay, version, clk := c.Layout(), c.Version(), c.Clock()
+	x := core.Extensions(c)
 	return func(ctx context.Context, name string, input []byte, environ []string) extension.Outcome {
-		return extension.Handing{Extension: name, Input: input, Entry: func(x *manifest.Manifest) ([]string, time.Duration, string) {
-			if x.Report == nil {
+		return x.Hand(ctx, extension.Handing{Extension: name, Input: input, Entry: func(m *manifest.Manifest) ([]string, time.Duration, string) {
+			if m.Report == nil {
 				return nil, 0, "its manifest asks for no report any more"
 			}
-			return x.Report.Run, x.Report.Limit(), ""
-		}, Log: c.Log()}.Do(ctx, lay, version, clk, environ)
+			return m.Report.Run, m.Report.Limit(), ""
+		}, Log: c.Log()}, environ)
 	}
 }
 
@@ -126,7 +127,7 @@ func (m *Module) now() time.Time { return clock.Calendar(m.c.Now()) }
 func (m *Module) look() {
 	m.timer.Stop()
 	m.timer = nil
-	on, unread := extension.Reporters(m.c.Layout())
+	on, unread := core.Extensions(m.c).Reporters()
 	for _, name := range slices.Sorted(maps.Keys(m.far)) {
 		if _, still := on[name]; !still && !slices.Contains(unread, name) {
 			m.forget(name)
@@ -171,9 +172,13 @@ func (m *Module) look() {
 		if soon := now.Add(lookAgain); soon.Before(next) {
 			next = soon
 		}
-		m.timer = m.c.At(next, core.Act, "reports", m.look)
+		m.timer = m.c.At(next, core.Act, "reports", m.lookAnew)
 	}
 }
+
+// lookAnew looks once the extensions were read again: one whose record was changed
+// by hand is seen.
+func (m *Module) lookAnew() { core.Extensions(m.c).Fresh("", m.look) }
 
 // give makes the report that is due for an extension and hands it over.
 func (m *Module) give(name string, choice manifest.ReportChoice, p progress, env []string) {
@@ -273,7 +278,7 @@ func (m *Module) note(name string, p progress, at time.Time) {
 	if m.noted[name] == string(b) {
 		return
 	}
-	if err := extension.NoteReport(m.c.Layout(), name, n); err != nil {
+	if err := core.Extensions(m.c).NoteReport(name, n); err != nil {
 		m.c.Log().WarnErr("reports.note", logx.Code(err, "file_write"), "how far a report is could not be noted", "extension", name)
 		return
 	}
@@ -295,7 +300,7 @@ func (m *Module) changed(data any) {
 
 // usageKept gives every live report: the usage was just read.
 func (m *Module) usageKept(any) {
-	on, _ := extension.Reporters(m.c.Layout())
+	on, _ := core.Extensions(m.c).Reporters()
 	for name, choice := range on {
 		if choice.Live {
 			m.read[name] = true
@@ -308,7 +313,7 @@ func (m *Module) usageKept(any) {
 
 // statusPart counts the reports that are overdue.
 func (m *Module) statusPart(b *statusdoc.Builder) {
-	on, _ := extension.Reporters(m.c.Layout())
+	on, _ := core.Extensions(m.c).Reporters()
 	late := []string{}
 	for _, name := range slices.Sorted(maps.Keys(on)) {
 		if p, ok := m.far[name]; ok && p.late(on[name].Interval(), m.now()) {
@@ -359,7 +364,12 @@ func (m *Module) sendOp(call *core.Call) {
 	if !ok {
 		return
 	}
-	on, _ := extension.Reporters(m.c.Layout())
+	call.Later()
+	core.Extensions(m.c).Fresh(a.Extension, func() { m.sendTo(call, a, since) })
+}
+
+func (m *Module) sendTo(call *core.Call, a extension.ReportSendArgs, since time.Time) {
+	on, _ := core.Extensions(m.c).Reporters()
 	choice, ok := on[a.Extension]
 	if !ok {
 		call.Fail(&api.Error{Code: "report_off", Exit: api.ExitError, Message: fmt.Sprintf(
@@ -373,7 +383,6 @@ func (m *Module) sendOp(call *core.Call) {
 	}
 	w := m.asked(since)
 	w.every, w.live = choice.EveryText(), choice.Live
-	call.Later()
 	m.make(w, func(r reportdoc.Report) {
 		m.hand(a.Extension, r, env, func(o extension.Outcome) {
 			call.Reply(extension.ReportTried{Taken: o.End == extension.Done, Reason: o.Reason})
@@ -403,7 +412,7 @@ func (m *Module) answer(name string) {
 	if len(calls) == 0 {
 		return
 	}
-	on, _ := extension.Reporters(m.c.Layout())
+	on, _ := core.Extensions(m.c).Reporters()
 	p := m.far[name]
 	out := extension.ReportTried{Taken: p.tries == 0 && !p.taken.IsZero(), Reason: p.reason}
 	if at := p.at(on[name].Interval()); !at.IsZero() {

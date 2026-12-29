@@ -1,9 +1,6 @@
 package extension
 
-import (
-	"nestbox/internal/layout"
-	"nestbox/internal/manifest"
-)
+import "nestbox/internal/manifest"
 
 // Listing is the answer of nestbox extensions --json: what another program
 // needs to show the extensions and to run their queries.
@@ -74,10 +71,10 @@ type InUse struct {
 	ByHand  bool     `json:"by_hand" doc:"whether sessions the user opens with claude may"`
 }
 
-// ListAll is the listing of every installed extension.
-func ListAll(lay layout.Layout, h manifest.Host) Listing {
+// ListAll is the listing of the extensions of list.
+func ListAll(list []*Installed, h manifest.Host) Listing {
 	l := Listing{Extensions: []Listed{}}
-	for _, x := range List(lay, h) {
+	for _, x := range list {
 		l.Extensions = append(l.Extensions, x.listed(h))
 	}
 	return l

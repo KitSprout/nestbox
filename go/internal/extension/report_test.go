@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -123,31 +122,11 @@ func reporter(t *testing.T, name string, c *manifest.ReportChoice) (layout.Layou
 	return lay, dir
 }
 
-func TestTheExtensionsThatGetTheReportAreReadFromTheirRecords(t *testing.T) {
-	on := manifest.ReportChoice{On: true, Every: time.Hour, From: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
-	lay, _ := reporter(t, "ship", &on)
-	for name, r := range map[string]Record{"quiet": {Report: &manifest.ReportChoice{Every: time.Hour}}, "plain": {}} {
-		if err := Save(lay, name, r); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.MkdirAll(lay.Extension("torn"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(lay.ExtensionRecord("torn"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got, unread := Reporters(lay)
-	if len(got) != 1 || !reflect.DeepEqual(got["ship"], on) || !slices.Equal(unread, []string{"torn"}) {
-		t.Fatalf("%+v, not read %v", got, unread)
-	}
-}
-
 func TestAReportThatWasNotTakenIsAProblemOfItsOwnUntilItIsOrIsTurnedOff(t *testing.T) {
 	lay, dir := reporter(t, "ship", &manifest.ReportChoice{On: true, Every: time.Hour})
 	h := manifest.ThisHost("0.4.0")
 	state := func() (string, string, *ListedReport) {
-		l := ListAll(lay, h).Extensions
+		l := ListAll(List(lay, h), h).Extensions
 		if len(l) != 1 {
 			t.Fatalf("%d listed", len(l))
 		}
