@@ -204,7 +204,7 @@ Show the state of the messages this session sent: unread, read by whom, answered
 
 ### `inbox_targets`
 
-List whom this session can write to with inbox_send: this host's folders and the people each inbox extension reaches.
+List whom this session can write to with inbox_send: this host's folders and the targets that extensions registered.
 
 - Confirmation: none
 - Operation: `inbox_targets`
