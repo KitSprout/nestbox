@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/files"
 	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
 )
 
 // activity is what the session does as listed: unknown until the
@@ -80,12 +80,12 @@ func (m *Module) queryOf(call *core.Call, a ListArgs) (query, error) {
 	now := m.c.Now()
 	var err error
 	if a.Since != "" {
-		if q.since, err = when(a.Since, now); err != nil {
+		if q.since, err = textfmt.ReadTime(a.Since, now, nil); err != nil {
 			return q, fmt.Errorf("since: %v", err)
 		}
 	}
 	if a.Until != "" {
-		if q.until, err = when(a.Until, now); err != nil {
+		if q.until, err = textfmt.ReadTime(a.Until, now, nil); err != nil {
 			return q, fmt.Errorf("until: %v", err)
 		}
 	}
@@ -100,26 +100,6 @@ func (m *Module) queryOf(call *core.Call, a ListArgs) (query, error) {
 	}
 	q.words = strings.Fields(strings.ToLower(a.Title))
 	return q, nil
-}
-
-// when reads a time of the search filters: RFC 3339, a date, or a duration
-// back from now ("24h", "7d").
-func when(s string, now time.Time) (time.Time, error) {
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t, nil
-	}
-	if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil {
-		return t, nil
-	}
-	if days, ok := strings.CutSuffix(s, "d"); ok {
-		if n, err := strconv.Atoi(days); err == nil && n >= 0 {
-			return now.Add(-time.Duration(n) * 24 * time.Hour), nil
-		}
-	}
-	if d, err := time.ParseDuration(s); err == nil && d >= 0 {
-		return now.Add(-d), nil
-	}
-	return time.Time{}, fmt.Errorf("%q is not a time (RFC 3339 or a date) or a duration such as 24h or 7d", s)
 }
 
 // cand is a session a list or a search found: its row as far as the

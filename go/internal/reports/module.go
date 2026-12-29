@@ -26,6 +26,7 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
 )
 
 // Runner runs the program of the extension name with a report on standard
@@ -322,7 +323,7 @@ func (m *Module) since(call *core.Call, text string) (time.Time, bool) {
 	if text == "" {
 		return m.now().Add(-askedSpan), true
 	}
-	t, err := manifest.ReadTime(text, m.now(), nil)
+	t, err := textfmt.ReadTime(text, m.now(), nil)
 	if err == nil && t.After(m.now()) {
 		err = fmt.Errorf("%q is not in the past", text)
 	}

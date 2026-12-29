@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/confirm"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/fsx"
@@ -76,16 +77,12 @@ type StatusReply struct {
 type EventsArgs struct {
 	All bool `json:"all"`
 	// Limit cuts the listing with All to that many rows, newest first;
-	// eventsCut without it, 0 for no cut.
+	// coredecl.ListRows without it, 0 for no cut.
 	Limit *int `json:"limit,omitempty"`
 }
 
 // codeNoFolder is the answer to a folder the status does not know.
 const codeNoFolder = "folder_not_found"
-
-// eventsCut is how many rows `nestbox events --all` shows unless --limit says
-// otherwise: the list of every event keeps growing.
-const eventsCut = 30
 
 // EventsReply is the events listing.
 type EventsReply struct {
@@ -138,7 +135,7 @@ func (*Module) Declare(d *decl.Decl) {
 				`"verbose":{"type":"boolean","description":"The full status, with each value's source and time."}}}`)},
 		decl.Tool{Name: ToolEvents, Op: OpEvents, Command: "events", Confirm: decl.NoConfirm, Group: eventsGroup,
 			Description: "List the open events of this host, or with all every event, with their ids.",
-			Schema:      json.RawMessage(`{"type":"object","properties":{"all":{"type":"boolean"},"limit":{"type":"integer","description":"The most rows to show, up to 500; without it all lists 30, and the open events are all listed."}}}`)},
+			Schema:      json.RawMessage(`{"type":"object","properties":{"all":{"type":"boolean"},"limit":{"type":"integer","description":"The most rows to show, up to 500; without it all lists ` + coredecl.RowsText + `, and the open events are all listed."}}}`)},
 		decl.Tool{Name: ToolEventAck, Op: OpEventAck, Command: "events ack", Confirm: decl.NoConfirm, Group: eventsGroup,
 			Description: "Mark an open event handled by its id; it closes and your session is recorded as who marked it.",
 			Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":["integer","string"],"description":"An event's id, as listed: evt-5."}},"required":["id"]}`)},
@@ -168,7 +165,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Group: eventsGroup,
 			Help:  "List the open events with their ids, newest first; --all adds the closed ones and the records.",
 			Flags: []decl.Flag{{Name: "all", Doc: "include closed events and records"}},
-			List: &decl.List{Rows: "events", Limit: eventsCut, CutWith: []string{"all"}, Key: "id",
+			List: &decl.List{Rows: "events", Limit: coredecl.ListRows, CutWith: []string{"all"}, Key: "id",
 				Empty: "No open events.", Below: belowEvents, Footer: decl.Hint{Text: "When done: {do}", Command: "events ack", Args: []decl.HintArg{{Name: "id", Value: "<id>"}}}, FooterWhen: map[string]string{"kind": "action", "state": "open"},
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "CODE", Field: "code"}, {Head: "FOLDER", Field: "folder", Key: true},
 					{Head: "STATE", Field: "state"},

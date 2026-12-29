@@ -15,9 +15,9 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/extapi"
-	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/manifest"
 	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
 )
 
 // The operations and their forms are the extension package's, which the
@@ -105,7 +105,7 @@ func (m *Module) apiSend(call *core.Call) {
 		d.Via, d.Person = a.From, extapi.PersonOf(a.Person)
 	}
 	if a.Expires != "" {
-		t, err := messaging.ParseTime(a.Expires, now, false)
+		t, err := textfmt.ReadTimeAhead(a.Expires, now, nil)
 		if err != nil {
 			badArgs(call, "expires: %v", err)
 			return
