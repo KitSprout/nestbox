@@ -12,7 +12,7 @@ import (
 	"nestbox/internal/sysinfo"
 )
 
-// prepareIn is what the worker that prepares a conversion needs.
+// prepareIn is what the worker that prepares an update needs.
 type prepareIn struct {
 	checkIn
 	ctx    context.Context // ends when the update is cancelled
@@ -22,32 +22,40 @@ type prepareIn struct {
 	claude string                             // the Claude Code in use; "" when not known
 }
 
-// prepare fetches and verifies the target and the releases the data goes by
-// way of, and gives the installed extensions that the target cannot run. The
+// prepared is what came of it: the installed extensions that the target cannot run, and
+// the SHA-256 of the target's executable.
+type prepared struct {
+	rests []placing.Resting
+	sha   string
+}
+
+// prepare fetches and verifies the target and the releases the data goes by way of. The
 // free disk is looked at before the first download.
-func prepare(_ context.Context, in prepareIn) ([]placing.Resting, error) {
+func prepare(_ context.Context, in prepareIn) (prepared, error) {
 	all := append(slices.Clone(in.w.ByWay), in.w.Target)
 	if err := in.disk().Space(all); err != nil {
-		return nil, err
+		return prepared{}, err
 	}
 	var words []string
+	var out prepared
 	for _, c := range all {
-		_, w, err := in.host.Place(in.ctx, c)
+		sha, w, err := in.host.Place(in.ctx, c)
 		if errors.Is(err, syscall.ENOSPC) { // it got full since: told with both figures
 			if full := in.disk().Space(all); full != nil {
 				err = full
 			}
 		}
 		if err != nil {
-			return nil, err
+			return prepared{}, err
 		}
-		words = w
+		words, out.sha = w, sha
 	}
 	var installed []placing.Installed
 	for _, x := range in.exts.Found() {
 		installed = append(installed, placing.Installed(x))
 	}
-	return in.host.Resting(in.ctx, in.host.Layout.NestboxExe(in.w.Target.Version), installed, words), nil
+	out.rests = in.host.Resting(in.ctx, in.host.Layout.NestboxExe(in.w.Target.Version), installed, words)
+	return out, nil
 }
 
 // disk is what the free space is held against.

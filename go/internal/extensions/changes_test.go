@@ -376,7 +376,10 @@ func TestASecretGoesBesideItsChangeAndIsInNothingElse(t *testing.T) {
 		"rejected": func(id string) {
 			w.Call(coretest.Terminal(), true, coredecl.OpReject, change.IDArgs{ID: id})
 		},
-		"expired":  func(string) { w.Advance(8 * 24 * time.Hour) },
+		"expired": func(string) { // the computer slept meanwhile: nothing is asked of each minute
+			w.Clock.Advance(8 * 24 * time.Hour)
+			w.Settle()
+		},
 		"replaced": func(string) { ask() },
 	} {
 		id := ask().ID

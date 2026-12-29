@@ -112,6 +112,12 @@ var (
 		settings.Details("It still comes in as its delivery item says. A message that no session is certain for counts at once. "+
 			"`nestbox status` shows the count, without sender or content."),
 		settings.Example("3d", "Count such a message only after three days."))
+	keyNewSessions = settings.IntOrOff("inbox.new_sessions", settings.On(3), decl.Host,
+		settings.Confirm(decl.AtOnce), settings.Min(1),
+		settings.Doc("How many new sessions opened for messages work on them at a time, on the whole host; off: no bound."),
+		settings.Details("A delivery item with a `session` such as `notes/new` has Nestbox open one. Further messages wait "+
+			"until one of these sessions has ended its turn."),
+		settings.Example("1", "Have messages handled one after the other."))
 	keyRate = settings.IntOrOff("messaging.rate_per_minute", settings.On(60), decl.Host,
 		settings.Confirm(decl.AtOnce), settings.Min(1),
 		settings.Doc("The messages one session may send per minute; off: no cap."),
@@ -246,7 +252,7 @@ var limits = []decl.Limit{
 	{Name: "messaging_label_is_a_hint",
 		Text: "Whether a message is a request or data is a hint to the model; a session may still act on a message labelled data."},
 	{Name: "inbox_no_delivery_without_hook",
-		Text: "Where the hook cannot bring text into a session, or in a session not opened by a nestbox service, the inbox brings nothing in; messages stay unread and are found by query."},
+		Text: "Where the hook cannot bring text into a session, or in a session opened by hand, the inbox brings nothing in; messages stay unread and are found by query."},
 }
 
 func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
@@ -254,7 +260,7 @@ func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("inbox", "The host's inbox: messages for its folders and sessions.")
-	d.Key(keyCapacity, keyFinishedRetention, keyUnreadWarn, keyRate, keyMaxBody, keySenderOnly)
+	d.Key(keyCapacity, keyFinishedRetention, keyUnreadWarn, keyNewSessions, keyRate, keyMaxBody, keySenderOnly)
 	d.Key(parties.Keys()...)
 	d.Key(lists.Keys()...)
 	notice.Declare(d)
@@ -329,7 +335,8 @@ func (*Module) Declare(d *decl.Decl) {
 				"all of it.\n\n" +
 				"NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): " +
 				"`next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; " +
-				"`ask`, you are asked about it once its session is idle; `expires`, its validity ends before that; `queued` and `retry` with a " +
+				"`ask`, you are asked about it once its session is idle; `new session`, a new session opens for it, once fewer than " +
+				"`inbox.new_sessions` are at work; `expires`, its validity ends before that; `queued` and `retry` with a " +
 				"time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, " +
 				"`put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for " +
 				"`your answer`, `when open`, `other account`, `needs restart` and `manual`. A message an extension could not take is " +

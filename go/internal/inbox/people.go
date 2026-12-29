@@ -23,7 +23,6 @@ import (
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/items"
-	"nestbox/internal/inbox/lists"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/logx"
@@ -73,37 +72,9 @@ func (a apiSide) Progress(tx *store.Tx, id, from string, rem Remote) (changed, h
 	return changed, true, stored.StoreStatus(tx, r)
 }
 
-func (a apiSide) Nameable() (k items.Known, sessions []decl.ListChoice, err error) {
-	err = a.m.c.Tx(func(tx *store.Tx) error {
-		w, err := parties.Look(a.m.c, tx)
-		k, sessions = named(a.m.c, w), sessionsFor(a.m.c, w, "")
-		return err
-	})
-	return k, sessions, err
-}
+func (a apiSide) Nameable() (items.Known, []decl.ListChoice, error) { return a.m.lists.Nameable() }
 
-func (a apiSide) ListsSay(edits []extension.DeliveryEdit) []string {
-	if len(edits) == 0 {
-		return nil
-	}
-	set := a.m.c.Settings()
-	var changed []change.ListChange
-	for _, e := range edits {
-		list, _ := lists.Of(e.Key, e.Folder)
-		_, own := lists.Own(set, list)
-		changed = append(changed, change.ListChange{Key: e.Key, Folder: list, Was: lists.KeyDefaults.Text(lists.Effective(set, list)), Now: e.Value, Leaves: !own})
-	}
-	f := a.m.listFacts(changed)
-	var out []string
-	for _, c := range changed {
-		for _, s := range f.Saves(c, nil) {
-			if !slices.Contains(out, s) {
-				out = append(out, s)
-			}
-		}
-	}
-	return out
-}
+func (a apiSide) ListsSay(edits []extension.DeliveryEdit) []string { return a.m.lists.EditsSay(edits) }
 
 // dropGone takes the items that name the extension out of the delivery lists once it is
 // gone, or has no messages any more, whoever removed it. One that was never there is none

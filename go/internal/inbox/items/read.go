@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/schedule"
 )
@@ -100,9 +101,6 @@ type Known struct {
 // is new or changed: one that stands is read by Read, whatever is in it.
 func Check(folder string, item any, k Known) error {
 	it, err := read(item, k.Hosts)
-	if it.Session.New && !k.New {
-		return it.Session.check(folder, k)
-	}
 	if err != nil {
 		return err
 	}
@@ -148,7 +146,7 @@ func (s Session) check(folder string, k Known) error {
 	}
 	switch {
 	case s.New && !k.New:
-		return noSession(strings.TrimPrefix(s.Folder+"/"+sessionNew, "/"))
+		return errors.New("the Claude Code in use opens no new session for messages")
 	case !s.Named() || s.New && s.Folder == "":
 		return nil
 	case !slices.Contains(k.Folders, s.Folder):
@@ -178,7 +176,7 @@ func sessionsOf(folder string, k Known) string {
 }
 
 func noSession(written string) error {
-	return fmt.Errorf("session %q is no session: it is an address such as git/3", written)
+	return fmt.Errorf("session %q is no session: it is an address such as git/3, or git/new for a new session", written)
 }
 
 // folderOf is the folder of a session's address without the host.
@@ -419,13 +417,13 @@ func (r *reader) way(t map[string]any) {
 		f, takes := way.Takes(name)
 		switch {
 		case given && !takes:
-			r.hold(fmt.Errorf("%s goes with way %s, not with %s", name, waysWith(name), way.Name))
+			r.hold(fmt.Errorf("%s goes with way %s, not with %s", name, waysWith(func(w decl.DeliveryWay) bool { _, ok := w.Takes(name); return ok }), way.Name))
 		case !given && f.Required:
 			r.hold(fmt.Errorf("way %s needs %s", way.Name, name))
 		}
 	}
 	if r.it.Session.New && way.New == "" {
-		r.hold(noSession(strings.TrimPrefix(r.it.Session.Folder+"/new", "/")))
+		r.hold(fmt.Errorf("a new session goes with way %s, not with %s", waysWith(func(w decl.DeliveryWay) bool { return w.New != "" }), way.Name))
 	}
 	if v, given := t[fieldContent]; given {
 		switch v {
@@ -445,11 +443,11 @@ func (r *reader) way(t map[string]any) {
 	}
 }
 
-// waysWith names the ways that take the field.
-func waysWith(field string) string {
+// waysWith names the ways that are so.
+func waysWith(is func(decl.DeliveryWay) bool) string {
 	var out []string
 	for _, w := range Ways {
-		if _, ok := w.Takes(field); ok {
+		if is(w) {
 			out = append(out, w.Name)
 		}
 	}

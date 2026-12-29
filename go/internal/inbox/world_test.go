@@ -77,6 +77,14 @@ type world struct {
 	// usage readings tell of.
 	closed map[string]bool
 	limit  records.UsageLimit
+	// asks are the sessions that the inbox asked for; cannot, where set, is why none is
+	// opened, and holds, where set, keeps a request before anything is recorded of it.
+	asks   []*newSession
+	cannot error
+	never  string // the folder in which none can be opened for now
+	// spent is a version that counts as taking no line and was tried today.
+	spent string
+	holds func(open func())
 	// named are the sessions named to Claude Code at their folder's last start.
 	named map[string]records.Named
 }
@@ -124,7 +132,9 @@ func (w *world) Start(c core.Core) error {
 	}
 	c.Contribute(core.CapabilityReader(func(version, name string) (claudecheck.Finding, bool) {
 		f := claudecheck.Finding{Capability: name, Result: claudecheck.Unknown}
-		if tried, no := w.lacks[name]; no {
+		if name == "session_line" && w.spent != "" && version == w.spent {
+			f.Result, f.Tried, f.Try = claudecheck.No, c.Now(), func() bool { return false }
+		} else if tried, no := w.lacks[name]; no {
 			f.Result, f.Tried = claudecheck.No, tried
 			f.Try = func() bool { w.lacks[name] = c.Now(); return true }
 		}
@@ -134,8 +144,17 @@ func (w *world) Start(c core.Core) error {
 		s := d.(core.CapabilitySeen)
 		w.seen = append(w.seen, fmt.Sprintf("%s %s %v", s.Capability, s.Folder, s.There))
 	}))
-	c.Contribute(core.LineTaker(func(folder, mode string) bool { return !w.closed[folder] && !w.closed[mode] },
+	c.Contribute(core.LineTaker(func(folder string, own int, mode string) bool {
+		if own > 0 { // which has a settings file of its own
+			return !w.closed[fmt.Sprintf("%s/%d", folder, own)]
+		}
+		return !w.closed[folder] && !w.closed[mode]
+	},
 		func(folder string) bool { return !w.closed[folder] }))
+	c.Contribute(core.SessionOpener(w.opener))
+	for _, s := range w.asks {
+		w.tells(s)
+	}
 	c.Contribute(core.UsageLimitReader(func(*store.Tx) records.UsageLimit { return w.limit }))
 	c.Contribute(core.FirstNamer(func(folder string) records.Named { return w.named[folder] }))
 	c.Publish(facts.SetEnviron([]string{"PATH=/usr/bin:/bin"}))

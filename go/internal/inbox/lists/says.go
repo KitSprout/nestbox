@@ -1,6 +1,7 @@
 package lists
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -20,7 +21,8 @@ type Changed struct {
 	// Data says that an extension's messages are information for a session, and not
 	// something to act on.
 	Data func(extension string) bool
-	// Mode is the permission mode of a session, by its address.
+	// Mode is the permission mode of a session, by its address, and by <folder>/new that
+	// of a new one.
 	Mode func(session string) string
 	// Quiet says that nothing tells the user of messages that nobody has.
 	Quiet bool
@@ -68,7 +70,10 @@ func (c Changed) Says(zone *time.Location) string {
 		}
 		way, _ := items.WayOf(it.Way)
 		where := it.Session.Address
-		if where == "" && (!it.Kinds.Given || slices.Contains(it.Kinds.Values, items.KindMessage)) {
+		if it.Session.New && it.Session.Folder == "" && c.Now.Folder == "" {
+			say("Item %d opens a new session in each message's own folder: a message of no folder waits in the inbox.", i+1)
+		}
+		if !it.Session.New && where == "" && (!it.Kinds.Given || slices.Contains(it.Kinds.Values, items.KindMessage)) {
 			say("Item %d names no session: a message that was sent to none waits in the inbox.", i+1)
 		}
 		if w := c.Waiting[i]; w.Messages > 0 && !c.Told[i] {
@@ -82,7 +87,11 @@ func (c Changed) Says(zone *time.Location) string {
 			if where != "" {
 				in = where
 			}
-			say("Each turn that item %d begins spends usage and reads the whole context of %s.", i+1, in)
+			if it.Session.New {
+				say("Each new session that item %d opens spends usage, about 48,000 tokens or more in its first turn.", i+1)
+			} else {
+				say("Each turn that item %d begins spends usage and reads the whole context of %s.", i+1, in)
+			}
 			for _, s := range it.From.Values {
 				names := []string{s.Extension}
 				if s.Target != "" && c.Carriers != nil {
@@ -101,6 +110,9 @@ func (c Changed) Says(zone *time.Location) string {
 					say("Messages of %s for no folder go by defaults.deliver alone, where no item for them names a session.", s.Extension)
 				}
 			}
+		}
+		if f := cmp.Or(it.Session.Folder, c.Now.Folder); it.Session.New && f != "" && c.Mode(f+"/new") == "default" {
+			say("A new session in %s asks before it runs commands, so its turn can wait there for your answer.", f)
 		}
 		if where == "" {
 			continue
@@ -129,7 +141,7 @@ func (c Changed) hostNames(s items.Sender) bool {
 // before is the session that another one takes the messages of the item from: the one
 // that the item of the former list named which took them all.
 func (c Changed) before(it items.Item) string {
-	if it.Session.Address == "" {
+	if !it.Session.Named() {
 		return ""
 	}
 	for _, was := range c.Was.Items {

@@ -229,6 +229,11 @@ func converse(c Control, args []string) {
 // and the message that is its first turn, "" for none.
 func (cv *session) live(settings, message string) {
 	cv.begun, cv.settings = clock.Real().Now(), settings
+	if f, err := readSettings(settings); settings != "" && err == nil {
+		for name, value := range f.Env {
+			_ = os.Setenv(name, value)
+		}
+	}
 	if cv.session != nil {
 		cv.hooks = readHooks(settings, os.Getenv(envPlugins), cv.session.Registered)
 	}

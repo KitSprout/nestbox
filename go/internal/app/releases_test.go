@@ -614,17 +614,44 @@ func TestEveryFormAReleaseStoredIsConvertedOrKept(t *testing.T) {
 	}
 }
 
+// moreOfARelease are rows that the data of the release does not hold, each looked at by
+// one test: they are converted together, once.
+var moreOfARelease = struct {
+	sync.Once
+	by   string // the test that converted them
+	rows []string
+	data saved
+}{rows: []string{
+	// services waited for and held
+	`INSERT INTO holds VALUES ('entry', 'login', 'login_invalid', 7)`,
+	`INSERT INTO waits VALUES ('web', 'apply', 'claudever', 'switch', 'version_switch', '', 1), ('entry', 'restart', 'selfupdate', '', 'nestbox_update', '', 2),
+		('entry', 'restart', 'login', '', 'renewal', '', 1798387226335), ('web', 'restart', 'online', '', 'requested', '{"by":"terminal"}', 3)`,
+	// a session with a state that does not read
+	`UPDATE sessions SET track = 'not JSON' WHERE address = 'studio/lab/1'`,
+	// an event that was acknowledged
+	`UPDATE events SET state = 'acknowledged', marked_by = 'terminal' WHERE id = 5`,
+}}
+
+func convertedWithMore(t *testing.T) layout.Layout {
+	t.Helper()
+	m := &moreOfARelease
+	m.Do(func() {
+		m.by = t.Name() // first: the next line may end this test
+		m.data = convertedWith(t, m.rows...)
+	})
+	if len(m.data.entries) == 0 {
+		t.Fatalf("the data was not converted: %s did it for all, and says why", m.by)
+	}
+	return m.data.copy(t)
+}
+
 // The holds, the waiting actions and the recorded settings files name their
 // services by kind and name. A restart that waited for a new version is dropped and
 // recorded; whatever else waited stays, in its order.
 func TestTheConversionNamesServicesByKindAndDropsTheVersionsRestarts(t *testing.T) {
 	t.Parallel()
-	lay := releaseLocation(t, "0.4.1")
-	execRaw(t, lay, `INSERT INTO holds VALUES ('entry', 'login', 'login_invalid', 7)`,
-		`INSERT INTO waits VALUES ('web', 'apply', 'claudever', 'switch', 'version_switch', '', 1), ('entry', 'restart', 'selfupdate', '', 'nestbox_update', '', 2),
-			('entry', 'restart', 'login', '', 'renewal', '', 1798387226335), ('web', 'restart', 'online', '', 'requested', '{"by":"terminal"}', 3)`)
-	before := queryAll(t, openRaw(t, lay.DB()), `SELECT folder || ' ' || hex(content) FROM launch_files ORDER BY folder`)
-	convertData(t, newSwitching(lay))
+	before := queryAll(t, openRaw(t, releaseLocation(t, "0.4.1").DB()), `SELECT folder || ' ' || hex(content) FROM launch_files ORDER BY folder`)
+	lay := convertedWithMore(t)
 	db := openRaw(t, lay.DB())
 	for q, want := range map[string][]string{
 		`SELECT service_kind || ' ' || service_name || ' ' || module || ' ' || reason || ' ' || since FROM holds ORDER BY rowid`: {
@@ -699,11 +726,10 @@ func TestTheFirstStartAfterAReleaseEndsWhatWaitedForThisVersion(t *testing.T) {
 	const waits = `SELECT state FROM events WHERE code = 'nestbox_update_waiting'`
 	const stands = `SELECT waits || '|' || last_outcome || '|' || last_reason || '|' || in_use FROM versions_checks WHERE kind = 'nestbox'`
 	const asked = `SELECT version FROM versions_items WHERE asked != '' OR state = 'available'`
-	lay := releaseLocation(t, "0.4.1")
-	if got := queryAll(t, openRaw(t, lay.DB()), waits); !slices.Equal(got, []string{"open"}) {
+	if got := queryAll(t, openRaw(t, releaseLocation(t, "0.4.1").DB()), waits); !slices.Equal(got, []string{"open"}) {
 		t.Fatalf("the notice before: %q", got)
 	}
-	j := convertData(t, newSwitching(lay))
+	lay, j := convertedRelease(t)
 	j.Begin(switchlog.StageDone, switchTime)
 	j.End(switchlog.OutcomeDone, "", "", switchTime)
 	if err := switchlog.Write(lay.SwitchJournal(), j); err != nil {
@@ -737,9 +763,7 @@ func TestTheFirstStartAfterAReleaseEndsWhatWaitedForThisVersion(t *testing.T) {
 // holds that is no JSON stays as it is, and the conversion goes on.
 func TestTheConversionLeavesNoFormerWordOfASession(t *testing.T) {
 	t.Parallel()
-	lay := releaseLocation(t, "0.4.1")
-	execRaw(t, lay, `UPDATE sessions SET track = 'not JSON' WHERE address = 'studio/lab/1'`)
-	convertData(t, newSwitching(lay))
+	lay := convertedWithMore(t)
 	db := openRaw(t, lay.DB())
 	for q, want := range map[string][]string{
 		`SELECT DISTINCT kind FROM sessions ORDER BY 1`:             {"by_hand", "service"},
@@ -759,9 +783,7 @@ func TestTheConversionLeavesNoFormerWordOfASession(t *testing.T) {
 // new one, and the copy of an event inside a message has the word of now too.
 func TestAnEventOfAReleaseIsNeitherOpenedAgainNorForgotten(t *testing.T) {
 	t.Parallel()
-	lay := releaseLocation(t, "0.4.1")
-	execRaw(t, lay, `UPDATE events SET state = 'acknowledged', marked_by = 'terminal' WHERE id = 5`)
-	convertData(t, newSwitching(lay))
+	lay := convertedWithMore(t)
 	db, err := store.Open(lay, store.Options{Reader: readerVersion, Version: "0.5.0", Clock: clocktest.New(switchTime)})
 	if err != nil {
 		t.Fatal(err)

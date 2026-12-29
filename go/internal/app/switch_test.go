@@ -1398,11 +1398,9 @@ func TestTheLogOfADatabaseBehindALink(t *testing.T) {
 	}{
 		"the database": {database, "elsewhere"},
 		"its folder":   {func(lay layout.Layout) string { return filepath.Dir(lay.DB()) }, "elsewhere"},
-		// Names that mean something in SQLite's address of a file.
-		"into Disk #1": {database, "Disk #1"},
-		"into what?":   {database, "what?"},
-		"into 100%41":  {database, "100%41"},
-		"into a b":     {database, "a b"},
+		// What means something in SQLite's address of a file: each of the four leads
+		// elsewhere where it is taken for that.
+		"into a name with all that an address has": {database, "a b 100%41 #1 what?"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
