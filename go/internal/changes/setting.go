@@ -1,6 +1,7 @@
 package changes
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,10 +22,12 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/serverholder"
+	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
@@ -150,6 +153,11 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	if problems := m.startOptionProblems(next, t.service); len(problems) > 0 && t.key.Effect() == decl.AtRestart ||
 		len(problems) > 0 && strings.HasPrefix(t.key.Name(), "blacklist.") {
 		return change.Plan{}, change.Refuse("blacklisted", strings.Join(problems, " "))
+	}
+	if r.RevertOf != "" && !sc.ByItems() && sc.Undoes == nil {
+		if err := m.editWaits(t, text); err != nil {
+			return change.Plan{}, err
+		}
 	}
 	old := values.Text(t.key, cur, t.folder)
 	now := values.Text(t.key, next, t.folder)
@@ -547,6 +555,12 @@ func (m *Module) applySetting(a *change.Applying) {
 			a.Refuse(meanwhile(t.key.Name(), t.folder, values.Listed(now)))
 			return
 		}
+		if a.Change.RevertOf != "" && sc.Undoes == nil {
+			if err := m.editWaits(t, text); err != nil {
+				a.Refuse(err)
+				return
+			}
+		}
 	}
 	m.copies.ChangeID = a.Change.ID
 	write := t.edit(text)
@@ -583,6 +597,39 @@ func (m *Module) itemsEdit(sc stored.Setting, t target, text string) func([]byte
 		}
 		return t.edit(own)(src)
 	}
+}
+
+// editWaits refuses an undoing that would write text over an edit by hand of the same
+// setting that is not taken up yet, and names that; nil where there is none, or where it
+// says the same.
+func (m *Module) editWaits(t target, text string) error {
+	disk, there, err := fsx.ReadIfExists(settingsfile.Path(m.c.Layout(), t.file))
+	conf, has := m.copies.Confirmed(t.file)
+	if err != nil || !has || there && bytes.Equal(disk, conf) {
+		return nil // what cannot be read cannot be written either, and that says so
+	}
+	if !there {
+		disk = settings.NewFile(t.file)
+	}
+	own := func(b []byte) string {
+		set, _ := m.copies.Read(m.copies.With(t.file, b))
+		if set == nil || t.folder != "" && !set.HasFolder(t.folder) {
+			return text
+		}
+		if placed, ok := t.key.(settings.Placed); ok {
+			return placed.Own(set, t.folder)
+		}
+		return values.Text(t.key, set, t.folder)
+	}
+	if by := own(disk); by == own(conf) || by == text {
+		return nil
+	}
+	which := "nestbox changes lists it once it is taken up"
+	if edits, _ := m.waitingEdits(); edits[t.file] != nil {
+		which = "it waits as " + edits[t.file].ID + ", which nestbox changes shows"
+	}
+	return change.Refuse("changed_since", fmt.Sprintf("%s was edited by hand in %s, and that is not confirmed yet; %s. Nothing was changed.",
+		stored.SettingOf(t.key.Name(), t.folder), t.file.Name(), which))
 }
 
 // undoEdit puts text back where the list that a text has is as the change undone left it,

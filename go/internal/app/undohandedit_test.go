@@ -5,8 +5,11 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/changes"
+	"nestbox/internal/core/change"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 )
 
@@ -143,4 +146,81 @@ func TestAnItemThatComesBackTakesThePlaceItHad(t *testing.T) {
 	drop := m.records(t)[0].ID
 	m.all(t, []typedSetting{{command: "settings set defaults.deliver --add '" + others + "'"},
 		{command: "changes revert " + drop, last: "defaults.deliver is [" + ofDocs + ", " + replies + ", " + others + "]."}})
+}
+
+// The undoing of a value writes over no edit by hand of the same setting that waits: it is
+// refused and names it, alone and among several settings, also where the edit comes
+// between the question and the yes. An edit of another setting is not in the way.
+func TestUndoingAValueIsRefusedWhileAnEditByHandOfItWaits(t *testing.T) {
+	hand := func(m *menuHost, from, to string) {
+		t.Helper()
+		s := m.file(t, m.Layout.HostSettings())
+		if !strings.Contains(s, from) {
+			t.Fatalf("no %s in\n%s", from, s)
+		}
+		if err := os.WriteFile(m.Layout.HostSettings(), []byte(strings.Replace(s, from, to, 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	still := func(m *menuHost, want string) {
+		t.Helper()
+		if s := m.file(t, m.Layout.HostSettings()); !strings.Contains(s, want) {
+			t.Errorf("no %s in\n%s", want, s)
+		}
+	}
+	m := newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set backup.destination ~/copies", answer: "y\n"}})
+	id := m.records(t)[0].ID
+	hand(m, `"~/copies"`, `"~/mine"`)
+	m.all(t, []typedSetting{{command: "changes revert " + id, code: 1, says: []string{"backup.destination was edited by hand in host.toml, and that is not confirmed yet; nestbox changes lists it once it is taken up"}}})
+	still(m, `"~/mine"`)
+	m.Advance(time.Minute) // taken up, it waits for its yes
+	m.all(t, []typedSetting{{command: "changes revert " + id, code: 1, says: []string{"it waits as " + m.records(t)[0].ID}}})
+	still(m, `"~/mine"`)
+
+	m = newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set backup.destination ~/copies", answer: "y\n"}})
+	id = m.records(t)[0].ID
+	if r := m.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: id}); !r.OK {
+		t.Fatalf("%+v", r)
+	}
+	hand(m, `"~/copies"`, `"~/mine"`)
+	m.all(t, []typedSetting{{command: "changes confirm " + m.records(t)[0].ID, answer: "y\n", code: 1, says: []string{"backup.destination was edited by hand"}}})
+	still(m, `"~/mine"`)
+
+	m = newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set usage.interval 20m"}})
+	id = m.records(t)[0].ID
+	hand(m, "20m", "30m")
+	m.all(t, []typedSetting{{command: "changes revert " + id, code: 1, says: []string{"usage.interval was edited by hand"}}})
+	still(m, "30m")
+
+	m = newMenuHost(t)
+	if r := m.Call(coretest.Terminal(), true, changes.KindMany, json.RawMessage(`{"changes":[{"key":"usage.interval","value":"20m"},{"key":"usage.record","value":"true"}]}`)); !r.OK {
+		t.Fatalf("%+v", r)
+	}
+	id = m.records(t)[0].ID
+	hand(m, "20m", "30m")
+	m.all(t, []typedSetting{{command: "changes revert " + id, code: 1, says: []string{"usage.interval was edited by hand"}}})
+	still(m, "30m")
+
+	// The undoing of an edit by hand itself, with a later one of the same setting waiting.
+	m = newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set usage.interval 15m"}})
+	hand(m, "15m", "20m")
+	m.Advance(time.Minute)
+	id = m.records(t)[0].ID
+	hand(m, "20m", "30m")
+	m.all(t, []typedSetting{{command: "changes revert " + id, answer: "y\n", code: 1, says: []string{"usage.interval was edited by hand"}}})
+	still(m, "30m")
+	hand(m, "30m", "20m")
+	m.all(t, []typedSetting{{command: "changes revert " + id, answer: "y\n"}})
+	still(m, "15m")
+
+	m = newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set usage.interval 20m"}})
+	id = m.records(t)[0].ID
+	hand(m, "schema = 2\n", "schema = 2 # mine\n")
+	m.all(t, []typedSetting{{command: "changes revert " + id, last: "usage.interval is 10m."}})
+	still(m, "# mine")
 }

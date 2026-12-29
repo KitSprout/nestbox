@@ -185,6 +185,11 @@ func (m *Module) many(a stored.Many) (*many, error) {
 				return nil, stored.Usage(t.key.Name() + ": " + err.Error() + ".")
 			}
 		}
+		if e.Set != nil && !sc.ByItems() && sc.Undoes == nil {
+			if err := m.editWaits(t, text); err != nil {
+				return nil, err
+			}
+		}
 		if len(p.edits[t.file]) == 0 {
 			p.files = append(p.files, t.file)
 		}
