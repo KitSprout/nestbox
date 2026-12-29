@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -17,6 +18,9 @@ type Help struct {
 	// ServiceInstall says that it is the help of claude daemon and offers to install
 	// Claude Code's own service.
 	ServiceInstall bool
+	// Plugins says that it is the help of claude plugin and lists the commands that add
+	// a plugin of a marketplace, turn it on and off and take it out again.
+	Plugins bool
 }
 
 // Has reports whether the help defines the option opt ("--spawn", "-c").
@@ -53,7 +57,7 @@ func (h Help) Missing(want []string) []string {
 // ParseHelp reads a help text.
 func ParseHelp(text string) Help {
 	modes, _ := permissionModes(text)
-	return Help{options: helpOptions(text), PermissionModes: modes, Commands: ParseCommands(text), ServiceInstall: serviceInstall(text)}
+	return Help{options: helpOptions(text), PermissionModes: modes, Commands: ParseCommands(text), ServiceInstall: serviceInstall(text), Plugins: pluginCommands(text)}
 }
 
 // helpOptions collects the options a help text defines: the leading
@@ -169,4 +173,17 @@ func serviceInstall(text string) bool {
 		}
 	}
 	return false
+}
+
+// pluginUsage begins the help of claude plugin.
+const pluginUsage = "Usage: claude plugin"
+
+// pluginCommands reads it: each command by which nestbox changes a plugin is listed.
+func pluginCommands(text string) bool {
+	if !strings.Contains(text, pluginUsage) {
+		return false
+	}
+	listed := ParseCommands(text)
+	return !slices.ContainsFunc([]string{"marketplace", "install", "uninstall", "enable", "disable"},
+		func(c string) bool { return !slices.Contains(listed, c) })
 }

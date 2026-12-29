@@ -17,6 +17,7 @@ Settings of the host that belong to no larger group.
 | `host_name` | `the hostname` | lowercase letters, digits and hyphens, at most 32 characters | host | As | This host's name in session addresses and in the app: lowercase letters, digits and hyphens, at most 32; earlier names still resolve. |
 | `log.debug` | `[]` | a list of texts | host | A | Components, folder:\<name> or * logged at debug level. |
 | `login.remind_days` | `[7, 3, 1]` | a list of whole numbers | host | A | How many days before the login's earlier end its one reminder opens or is updated, as a list. |
+| `plugin.by_hand` | `"off"` | `on` or `off` | host | C | Whether Claude Code sessions you open yourself have nestbox's tools. |
 | `protect.files` | `true` | `true` or `false` | host | Cs | On: every service's settings file keeps file tools from reading the login data and from changing files in the data location. Off: it carries no such rule. |
 | `report.tokens` | `true` | `true` or `false` | host | A | Count the tokens used in the Claude Code folder nestbox uses, for the report an extension is given. |
 | `system_service.restore` | `true` | `true` or `false` | host | A | Put back a missing or changed start-at-boot file; off: only record an event. |
@@ -82,6 +83,20 @@ On each of these days before the login ends, the event `login_expiring` opens or
 ```console
 # Be reminded two weeks, one week and one day before.
 $ nestbox settings set login.remind_days '[14, 7, 1]'
+```
+
+### `plugin.by_hand`
+
+Such a session has nestbox's tools and nothing else of it: no message comes in by itself, and `nestbox sessions` lists it only when `nestbox claude` opened it. In a listed folder, or below one, it acts as that folder, by the folder it is in at the time, but it changes no settings, the entry's folder included; what it sends comes from the folder, and an answer goes there. Outside the folders nestbox lists it can query only: anything else, sending a message among it, is refused, saying to open it in a listed folder or to list the folder.
+
+The value is kept in your Claude Code user settings, not in nestbox's files, and read from there: turned off in Claude Code's `/plugin`, it is off. nestbox changes it by Claude Code's own `claude plugin` commands, which the confirmation lists. Claude Code loads the files of the nestbox version in use, also after an update. The sessions of nestbox's services always have a plugin of their own.
+
+```console
+# Give the sessions you open with claude nestbox's tools.
+$ nestbox settings set plugin.by_hand on
+
+# Leave nestbox out of the sessions you open yourself.
+$ nestbox settings set plugin.by_hand off
 ```
 
 ### `protect.files`

@@ -108,6 +108,10 @@ type others struct {
 	// noKey: the status says this build has no release key, as the
 	// self-update module says it.
 	noKey bool
+	// noClaude: no Claude Code is in use yet.
+	noClaude bool
+	// lacks is a capability that every version but the one at the start is without.
+	lacks string
 }
 
 func (o *others) Name() string { return "others" }
@@ -146,11 +150,16 @@ func (o *others) Start(c core.Core) error {
 		if text == "" {
 			text = fakeclaude.DefaultHelp()
 		}
+		if name == o.lacks {
+			return claudecheck.Finding{Capability: name, Result: claudecheck.No, By: decl.FoundByHelp}, true
+		}
 		help := claudetext.ParseHelp(text)
 		return claudecheck.Finding{Capability: name, Result: claudecheck.Yes, By: decl.FoundByHelp,
 			Detail: map[string][]string{"start_options": help.Options(), "permission_mode": help.PermissionModes}[name]}, true
 	}))
-	c.Publish(facts.SetClaudeInUse(unreadV))
+	if !o.noClaude {
+		c.Publish(facts.SetClaudeInUse(unreadV))
+	}
 	for _, k := range []string{"folder_add", "folder_remove"} {
 		c.Changes().Register(change.Kind{Name: k,
 			Plan: func(r change.PlanRequest) (change.Plan, error) {
@@ -190,6 +199,7 @@ func (o *others) Start(c core.Core) error {
 type world struct {
 	*coretest.Harness
 	o      *others
+	plugin *pluginCommands
 	web    string
 	folder string // folders.toml as written at the start
 }
@@ -212,14 +222,14 @@ func newWorldWith(t *testing.T, host string, o *others) *world {
 func newWorldAt(t *testing.T, host string, o *others, start time.Time) *world {
 	t.Helper()
 	web := t.TempDir()
-	w := &world{o: o, web: web}
+	w := &world{o: o, web: web, plugin: &pluginCommands{}}
 	w.folder = strings.Replace(folders, "%q", `"`+web+`"`, 1)
 	h := coretest.New(t, coretest.Options{Folders: []string{"web"}, Start: start, Before: func(l layout.Layout) {
 		writeFile(t, l.FolderSettings(), w.folder)
 		if host != "" {
 			writeFile(t, l.HostSettings(), host)
 		}
-	}}, w.o, changes.New(changes.WithNeeds(needs, without), changes.WithManagedDir(filepath.Join(web, "managed"))))
+	}}, w.o, changes.New(changes.WithNeeds(needs, without), changes.WithManagedDir(filepath.Join(web, "managed")), w.plugin.option()))
 	w.Harness = h
 	return w
 }

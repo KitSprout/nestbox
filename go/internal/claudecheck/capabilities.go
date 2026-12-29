@@ -74,6 +74,11 @@ var Capabilities = []decl.Capability{
 		Without: "The built-in list holds.",
 		Lost:    "a list of its commands",
 		Instead: "nestbox claude goes by its own list; for a command that is not in it, run claude itself"},
+	{Name: "plugin_by_hand", Owner: "changes", Doc: "The commands and keys by which a plugin of a local marketplace is added to the sessions a person opens.",
+		Patterns: []string{"plugin_help"}, Documented: true, Found: decl.FoundByHelp, Need: decl.Optional,
+		Without: "The setting plugin.by_hand cannot be turned on.",
+		Lost:    "the commands that add a plugin",
+		Instead: "plugin.by_hand cannot be turned on"},
 	{Name: "own_service", Owner: "online", Doc: "Whether Claude Code can install a service of its own, which runs beside nestbox's.",
 		Patterns: []string{"daemon_help"}, Found: decl.FoundByHelp, Need: decl.Optional,
 		Without: "A service of Claude Code's own is told by its process alone.",
@@ -267,6 +272,9 @@ var helps = map[string]struct {
 }{
 	"own_service": {[]string{"daemon", "--help"}, func(h claudetext.Help) (bool, []string) {
 		return h.ServiceInstall, nil
+	}},
+	"plugin_by_hand": {[]string{"plugin", "--help"}, func(h claudetext.Help) (bool, []string) {
+		return h.Plugins, nil
 	}},
 	"start_options": {remoteControlHelp, func(h claudetext.Help) (bool, []string) {
 		return len(h.Missing(ServiceOptions)) == 0, h.Options()

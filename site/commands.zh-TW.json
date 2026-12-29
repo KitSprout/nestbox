@@ -208,8 +208,8 @@
     "to": "`claude.remote_control` 可以關閉這類對話的 Remote Control。使用 `-p`，或執行 Claude Code 自己的指令（例如 `mcp`、`doctor`）時，也不會開啟。"
   },
   "claude/details/3": {
-    "en": "`nestbox sessions` lists the session until you close it. It has nestbox's tools only after `nestbox plugin full`, and it does not keep the folder's service from restarting.",
-    "to": "在你關閉對話之前，`nestbox sessions` 會列出它。這個對話只有在 `nestbox plugin full` 之後才有 Nestbox 的工具，也不會讓資料夾的服務延後重新啟動。"
+    "en": "`nestbox sessions` lists the session until you close it. It has nestbox's tools only while `plugin.by_hand` is on, and it does not keep the folder's service from restarting.",
+    "to": "在你關閉對話之前，`nestbox sessions` 會列出它。這個對話只有在 `plugin.by_hand` 開啟時才有 Nestbox 的工具，也不會讓資料夾的服務延後重新啟動。"
   },
   "claude/details/4": {
     "en": "When Claude Code closes it names the command that goes on with the conversation, `claude --resume <id>`. Where nestbox's Claude Code is the only one, type `nestbox claude --resume <id>`.",
@@ -648,8 +648,8 @@
     "to": "在這台主機安裝與移除 Nestbox。"
   },
   "install/help": {
-    "en": "Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and nestbox plugin full (nestbox's tools in Claude Code sessions you open yourself).",
-    "to": "在這台主機設定 Nestbox：放置程式、下載並驗證 Claude Code、檢查登入，並註冊系統服務。過程只會問登入，以及 --entry 指定的資料夾已經有 CLAUDE.md 時，要不要用入口自己的內容覆寫（預設不覆寫）。之後要更換入口的位置，只能先執行 nestbox uninstall 再重新安裝。已完成的步驟會略過，所以可以重複執行。安裝後可以選擇執行：`nestbox autostart on`（在 macOS 上開機啟動）、`nestbox settings set --claude user autoUpdatesChannel stable`（使用 Claude Code 的穩定通道）與 `nestbox plugin full`（讓你自己開啟的 Claude Code 對話有 Nestbox 的工具）。"
+    "en": "Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and nestbox settings set plugin.by_hand on (nestbox's tools in Claude Code sessions you open yourself).",
+    "to": "在這台主機設定 Nestbox：放置程式、下載並驗證 Claude Code、檢查登入，並註冊系統服務。過程只會問登入，以及 --entry 指定的資料夾已經有 CLAUDE.md 時，要不要用入口自己的內容覆寫（預設不覆寫）。之後要更換入口的位置，只能先執行 nestbox uninstall 再重新安裝。已完成的步驟會略過，所以可以重複執行。安裝後可以選擇執行：`nestbox autostart on`（在 macOS 上開機啟動）、`nestbox settings set --claude user autoUpdatesChannel stable`（使用 Claude Code 的穩定通道）與 `nestbox settings set plugin.by_hand on`（讓你自己開啟的 Claude Code 對話有 Nestbox 的工具）。"
   },
   "install/details/1": {
     "en": "The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be changed. If the folder of the `nestbox` command is not on your PATH, install says whether a new terminal (on Linux, a new log-in) finds it, or which line to add to which startup file.",
@@ -690,38 +690,6 @@
   "autostart off/examples/1": {
     "en": "Stop starting nestbox at boot.",
     "to": "取消 Nestbox 的開機啟動。"
-  },
-  "plugin/about": {
-    "en": "nestbox's plugin in the sessions you open yourself.",
-    "to": "Nestbox 的外掛程式在你自己開啟的對話中。"
-  },
-  "plugin/help": {
-    "en": "Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools) or off, the default. The value is read from your Claude Code user settings, where nestbox plugin full and off change it. Sessions of nestbox's services always load a plugin of their own, with hooks.",
-    "to": "顯示你自己開啟的 Claude Code 對話是否載入 Nestbox 的外掛程式：full（它的工具）或 off（預設）。這個值從你的 Claude Code 使用者設定讀取，nestbox plugin full 與 off 會變更它。Nestbox 服務的對話一律載入自己的外掛程式，其中包含 hook。"
-  },
-  "plugin/examples/1": {
-    "en": "See whether a claude you start yourself has nestbox's tools.",
-    "to": "查看你自己啟動的 claude 是否有 Nestbox 的工具。"
-  },
-  "plugin full/help": {
-    "en": "Load nestbox's plugin in the Claude Code sessions you open yourself, from their next start. It lists Claude Code's own commands it runs (claude plugin marketplace add, then claude plugin install), which write your Claude Code user settings, and asks yes or no (default no).",
-    "to": "讓你自己開啟的 Claude Code 對話載入 Nestbox 的外掛程式，從下次啟動起生效。它會列出要執行的 Claude Code 指令（claude plugin marketplace add，再 claude plugin install），這些指令會寫入你的 Claude Code 使用者設定，並詢問是或否（預設否）。"
-  },
-  "plugin full/details/1": {
-    "en": "Such a session has nestbox's tools and nothing else of it: no message comes in by itself, and `nestbox sessions` lists it only when `nestbox claude` opened it. In a listed folder, or below one, it acts as that folder, by the folder it is in at the time, but it changes no settings, the entry's folder included; what it sends comes from the folder, and an answer goes there. Outside the folders nestbox lists it can query only: anything else, sending a message among it, is refused, saying to open it in a listed folder or to list the folder. Claude Code loads the files of the nestbox version in use, also after an update.",
-    "to": "這種對話只有 Nestbox 的工具，沒有其他功能：訊息不會自動帶入，只有用 `nestbox claude` 開啟的對話才會列在 `nestbox sessions`。在列出的資料夾或其下層資料夾中，它以該資料夾的身分操作，依對話當時所在的資料夾判定；但它不能變更設定，在 entry 的資料夾中也一樣。它送出的訊息以該資料夾為寄件者，回覆也送到該資料夾。在 Nestbox 列出的資料夾以外，它只能查詢：其他任何操作（包括傳送訊息）都會被拒絕，並說明要在列出的資料夾中開啟，或把該資料夾加入清單。Claude Code 載入使用中 Nestbox 版本的檔案，更新後也一樣。"
-  },
-  "plugin full/examples/1": {
-    "en": "Give a claude you start yourself nestbox's tools.",
-    "to": "讓你自己啟動的 claude 有 Nestbox 的工具。"
-  },
-  "plugin off/help": {
-    "en": "Stop loading nestbox's plugin in the Claude Code sessions you open yourself, from their next start: it runs Claude Code's own claude plugin marketplace remove after asking yes or no (default no). nestbox uninstall asks the same, and with --purge turns it off without asking.",
-    "to": "讓你自己開啟的 Claude Code 對話不再載入 Nestbox 的外掛程式，從下次啟動起生效：詢問是或否（預設否）後，執行 Claude Code 自己的 claude plugin marketplace remove。nestbox uninstall 也會詢問同一件事，加上 --purge 則不詢問，直接關閉。"
-  },
-  "plugin off/examples/1": {
-    "en": "Leave nestbox out of the sessions you open yourself.",
-    "to": "讓你自己開啟的對話不載入 Nestbox。"
   },
   "uninstall/help": {
     "en": "Remove nestbox from this host: stop every service, remove its system service and the link to the nestbox command, and take back the Remote Control consent and the entry folder's trust where nestbox wrote them; its records, settings, inbox and extensions stay, and --purge also deletes them (the data location) and the entry's working folder. It lists what it will do and asks yes or no (default no); the login is not touched.",
@@ -1152,8 +1120,8 @@
     "to": "有些新版 Nestbox 必須停止所有服務才能切換過去，`nestbox update` 會寫出來；這種版本不會自動採用，只有這個指令與工具 update_run 會採用。指令會在一切照常執行時下載並檢查新版，列出無法在新版上執行的擴充功能，以及正在工作、回合會被中斷的資料夾；切換一開始，指令就結束，切換會自行繼續。在第一個服務停止之前，都可以按 Ctrl+C 取消更新；Nestbox 在那之前重新啟動，更新也會結束。切換沒有成功時，會恢復執行先前的版本，資料維持原樣，並由事件說明原因。"
   },
   "update run/details/3": {
-    "en": "Before it stops the services for such a version, the command waits for a login renewal, a backup, a usage reading or an update on trial, and first takes a newer Claude Code into use where the version needs one, at once and also without `--now`. An update that fails before the switch is told by the command and by `nestbox update`; a release or a switch that was refused, and a new Claude Code that did not work, are recorded as events too. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off`, `plugin full`, `plugin off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.",
-    "to": "為這種版本停止服務之前，指令會先等進行中的登入更新、備份、用量讀取，或試用中的更新結束；新版需要較新的 Claude Code 時，會先採用較新的版本，而且立刻進行，不加 `--now` 也一樣。如果更新在切換之前就失敗，指令與 `nestbox update` 會說明；版本或切換被拒絕，以及新的 Claude Code 無法正常運作時，也會記錄事件。這時結束代碼是 1，用 Ctrl+C 取消後也是 1。切換進行期間，`install` 會被拒絕，結束代碼是 1；`autostart on`、`autostart off`、`plugin full`、`plugin off` 以及會變更擴充功能的指令也會被拒絕，結束代碼是 4；`uninstall` 則會等切換結束。"
+    "en": "Before it stops the services for such a version, the command waits for a login renewal, a backup, a usage reading or an update on trial, and first takes a newer Claude Code into use where the version needs one, at once and also without `--now`. An update that fails before the switch is told by the command and by `nestbox update`; a release or a switch that was refused, and a new Claude Code that did not work, are recorded as events too. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.",
+    "to": "為這種版本停止服務之前，指令會先等進行中的登入更新、備份、用量讀取，或試用中的更新結束；新版需要較新的 Claude Code 時，會先採用較新的版本，而且立刻進行，不加 `--now` 也一樣。如果更新在切換之前就失敗，指令與 `nestbox update` 會說明；版本或切換被拒絕，以及新的 Claude Code 無法正常運作時，也會記錄事件。這時結束代碼是 1，用 Ctrl+C 取消後也是 1。切換進行期間，`install` 會被拒絕，結束代碼是 1；`autostart on`、`autostart off` 以及會變更擴充功能的指令也會被拒絕，結束代碼是 4；`uninstall` 則會等切換結束。"
   },
   "update run/details/4": {
     "en": "As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure, or `cancelled`.",

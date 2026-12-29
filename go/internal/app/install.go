@@ -116,7 +116,7 @@ func setupStream(w io.Writer, str textfmt.Stream) io.Writer {
 	return textfmt.New(w, str.Mode, str.Width).LineWriter()
 }
 
-// runSetupStep runs install, autostart, plugin full or off, or uninstall.
+// runSetupStep runs install, autostart or uninstall.
 func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.SetupOptions) (int, error) {
 	switch name {
 	case "install":
@@ -125,9 +125,6 @@ func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.S
 			*opts.Install = installForm(report)
 		}
 		return report.Exit, err
-	case "plugin full", "plugin off":
-		err := setup.HandPlugin(ctx, cfg, name == "plugin full")
-		return setupExit(err), err
 	case "autostart on", "autostart off":
 		err := setup.Autostart(ctx, cfg, name == "autostart on")
 		return setupExit(err), err

@@ -42,7 +42,7 @@ func sessionHostShaped(t *testing.T, shape func(*fakeclaude.Session), plant func
 func sessionHostOf(t *testing.T, p program, shape func(*fakeclaude.Session), plant func(m *host),
 	extraEnv ...string) (m *host, records, session string) {
 	t.Helper()
-	m, records, exe := claudeFilesOf(t, p, fakeclaude.Control{Service: fakeclaude.Service{Register: true}}, extraEnv...)
+	m, records, exe := claudeFilesOf(t, p, fakeclaude.Control{Plugins: true, Service: fakeclaude.Service{Register: true}}, extraEnv...)
 	session = filepath.Join(m.home, "session")
 	tool := m.data("versions", "nestbox", "test", "nestbox")
 	if err := os.MkdirAll(filepath.Dir(tool), 0o700); err != nil {
@@ -61,7 +61,7 @@ func sessionHostOf(t *testing.T, p program, shape func(*fakeclaude.Session), pla
 	}
 	// A real session begins only after its service has registered. One that
 	// begins at once can run its first hook before the warden knows the service.
-	steer(t, m, records, fakeclaude.Control{Service: fakeclaude.Service{Register: true, StartDelayMS: 300, Session: c}})
+	steer(t, m, records, fakeclaude.Control{Plugins: true, Service: fakeclaude.Service{Register: true, StartDelayMS: 300, Session: c}})
 	m.startSystemService()
 	m.waitStatus()
 	m.stopSystemService()

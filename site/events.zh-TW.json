@@ -452,7 +452,7 @@
     "to": "讀取用量耗了用量"
   },
   "version_switch_delayed/doc": {
-    "en": "A folder has been busy, or its service could not be restarted, for so long that its switch to a new Claude Code version or to the new nestbox plugin still waits; it closes once switched. nestbox restart <name> alone waits for the folder to be idle again, so use --now when the work can stop.",
+    "en": "A folder has been busy, or its service could not be restarted, for so long that its switch to a new Claude Code version or to the plugin of a new nestbox version still waits; it closes once switched. nestbox restart <name> alone waits for the folder to be idle again, so use --now when the work can stop.",
     "to": "資料夾忙碌太久，或它的服務一直無法重新啟動，切換到新版 Claude Code 或新版 Nestbox plugin 的動作還在等待；切換後事件就會關閉。單獨執行 `nestbox restart <name>` 也會等資料夾閒置，所以工作可以中斷時請加上 `--now`。"
   },
   "version_switch_delayed/messages/1": {

@@ -24,6 +24,9 @@ func isOwnAllow(x ShownSetting) bool {
 // keys (the fixed ones, then any other not at its default), then a row of
 // values in effect per folder, then where to look further.
 func renderOverview(s *Shown, out decl.Out) {
+	for _, w := range s.Warnings {
+		out.Notice("warning: " + w)
+	}
 	var rows [][2]string
 	byKey := map[string]NestboxValue{}
 	for _, v := range s.Nestbox {

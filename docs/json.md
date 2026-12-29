@@ -879,18 +879,6 @@ One object for each record, on a line of its own, the oldest first; nothing is p
 | `dur_us` | number, may be absent | by default | the same in microseconds |
 | `kind` | text, may be absent | by default | span for a timing record |
 
-## `nestbox plugin --json`
-
-Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools) or off, the default.
-
-| Field | Type | Given | Meaning |
-| --- | --- | --- | --- |
-| `value` | text | by default | full: sessions you open yourself load nestbox's plugin; off: they do not |
-| `registered` | true or false | by default | whether Claude Code knows nestbox's local marketplace, from which the plugin is loaded |
-| `schema` | number | by default | the version of this answer's form |
-| `host` | text | by default | this host's name |
-| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
-
 ## `nestbox sessions --json`
 
 List the active sessions, or show one.
@@ -980,7 +968,7 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `nestbox` | list | by default | nestbox's own settings that apply there; for one folder its own keys and those that are set, all of them with --verbose |
 | `nestbox[].key` | text | by default | the key |
 | `nestbox[].value` | any or null | by default | its value in effect, the default when no file sets it; null when it has none |
-| `nestbox[].level` | text | by default | where the value is from: default, host, folder, entry or rules |
+| `nestbox[].level` | text | by default | where the value is from: default, host, folder, entry or rules; user for plugin.by_hand, which Claude Code's user settings hold |
 | `no_effect` | list | by default | the settings whose value does not take effect |
 | `no_effect[].key` | text | by default | the key |
 | `no_effect[].reason` | text | by default | why, as a sentence |
