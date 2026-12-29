@@ -52,6 +52,7 @@ func (k *keeper) switchFailed(err error) {
 		return
 	case switchlog.StageStart:
 		k.noteFailure(code, detail)
+		k.noteJournal(failureUnwritten)
 	}
 	if !returns(s.j) {
 		k.stopHealthWatch()
@@ -62,7 +63,7 @@ func (k *keeper) switchFailed(err error) {
 		}
 		return
 	}
-	if s.j.Stage == switchlog.StageStart && s.j.Trial.Attempts < attemptLimit(s.j) {
+	if s.j.Stage == switchlog.StageStart && !attemptsUsed(s.j) {
 		k.leave = k.startAgain
 		return
 	}
