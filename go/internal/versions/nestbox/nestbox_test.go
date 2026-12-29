@@ -270,7 +270,7 @@ func (e *env) updateNow() {
 	e.Settle()
 }
 
-func TestTheAutoModePlacesAVerifiedNewerVersionAndAsksForTheWardenTrial(t *testing.T) {
+func TestTheAutoModePlacesAVerifiedNewerVersionAndHandsItToTheKeeper(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
 	exe := e.Layout.NestboxExe("1.1.0")
@@ -278,14 +278,14 @@ func TestTheAutoModePlacesAVerifiedNewerVersionAndAsksForTheWardenTrial(t *testi
 	if err != nil || string(got) != string(script("1.1.0")) {
 		t.Fatalf("placed %q, %v", got, err)
 	}
-	up := e.upgrades(ipc.TypeUpgradeWarden)
-	if len(up) != 1 || up[0].Exe != exe || up[0].Version != "1.1.0" {
-		t.Fatalf("upgrade_warden %+v", up)
+	up := e.handed()
+	if len(up) != 1 || up[0].From != "1.0.0" || up[0].To != "1.1.0" || up[0].Stage != switchlog.StageWarden || up[0].Driver != nil || up[0].AskedBy != nil {
+		t.Fatalf("handed over %+v", up)
 	}
-	if v := e.m.vers["1.1.0"]; v == nil || v.SHA != shaOf(script("1.1.0")) || v.State != items.Verified {
+	if v := e.m.vers["1.1.0"]; v == nil || v.SHA != shaOf(script("1.1.0")) || v.State != items.Trial {
 		t.Fatalf("record %+v", v)
 	}
-	if u := e.nestboxUpdate(); u["mode"] != "auto" || u["last_outcome"] != api.OutcomeNewVersion || u["check_warning"] != false {
+	if u := e.nestboxUpdate(); u["mode"] != "auto" || u["last_outcome"] != api.OutcomeSwitching || u["switching_to"] != "1.1.0" || u["check_warning"] != false {
 		t.Fatalf("nestbox_update %+v", u)
 	}
 	entries, _ := os.ReadDir(e.Layout.NestboxVersions())
@@ -299,7 +299,7 @@ func TestTheAutoModePlacesAVerifiedNewerVersionAndAsksForTheWardenTrial(t *testi
 func TestAnOlderOrEqualReleaseChangesNothing(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{before: func(s *fakerelease.NestboxSite) { s.Publish("1.0.0", script("1.0.0")) }})
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.nestboxUpdate()["last_outcome"] != api.OutcomeUpToDate {
+	if len(e.tried()) != 0 || e.nestboxUpdate()["last_outcome"] != api.OutcomeUpToDate {
 		t.Fatalf("outcome %+v", e.nestboxUpdate())
 	}
 }
@@ -309,12 +309,12 @@ func TestTheOffModeChecksNothingAndUpdateNowStillUpdates(t *testing.T) {
 	e := newEnv(t, setup{update: "nestbox = \"off\"\ncheck_interval = \"1h\"\n",
 		before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
 	e.Advance(5 * time.Hour)
-	if e.site.Hits("1.1.0", "SHA256SUMS") != 0 || len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 {
+	if e.site.Hits("1.1.0", "SHA256SUMS") != 0 || len(e.tried()) != 0 {
 		t.Fatal("off mode checked")
 	}
 	e.updateNow()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.m.st.Forced != "1.1.0" || e.m.st.By == nil || e.m.st.By.Type != switchlog.AskedByTerminal {
-		t.Fatalf("update now: %d upgrades, forced %q", len(e.upgrades(ipc.TypeUpgradeWarden)), e.m.st.Forced)
+	if len(e.tried()) != 1 || e.m.st.Forced != "1.1.0" || e.m.st.By == nil || e.m.st.By.Type != switchlog.AskedByTerminal {
+		t.Fatalf("update now: %d upgrades, forced %q", len(e.tried()), e.m.st.Forced)
 	}
 	if e.nestboxUpdate()["mode"] != "off" {
 		t.Fatal("the mode changed")
@@ -330,7 +330,7 @@ func TestARefusedReleaseIsRecordedOncePerReleaseAndNothingOpens(t *testing.T) {
 	}
 	e := newEnv(t, setup{update: "check_interval = \"1h\"\n", before: func(s *fakerelease.NestboxSite) { unsigned(s, "1.1.0") }})
 	ev := e.EventsOf("nestbox_update_refused")
-	if len(ev) != 1 || len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 {
+	if len(ev) != 1 || len(e.tried()) != 0 {
 		t.Fatalf("events %+v", ev)
 	}
 	if ev[0].Kind != events.Record || ev[0].State == events.Open || e.open("nestbox_update_refused") != 0 {
@@ -371,14 +371,12 @@ func TestFailingChecksPastTheLimitOpenOneEventAndASuccessClosesIt(t *testing.T) 
 func TestARolledBackVersionLeavesAnEventAndIsNeverTriedAgain(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: "check_interval = \"1h\"\n", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
-	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "1.1.0",
-		Detail: "warden 1.1.0 -> 1.0.0: no hello within 60s in 3 starts"})
-	e.Restart()
+	e.returned()
 	if len(e.EventsOf("nestbox_rolled_back")) != 1 {
 		t.Fatalf("rolled back events %+v", e.EventsOf("nestbox_rolled_back"))
 	}
 	e.Advance(3 * time.Hour)
-	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 1 {
+	if n := len(e.tried()); n != 1 {
 		t.Fatalf("the bad version was asked for %d times", n)
 	}
 	if e.nestboxUpdate()["last_outcome"] != api.OutcomeBad {
@@ -386,20 +384,18 @@ func TestARolledBackVersionLeavesAnEventAndIsNeverTriedAgain(t *testing.T) {
 	}
 }
 
-func TestUpdateNowTriesARolledBackVersionOnceMoreAndAsksTheKeeperToForgetItsBadList(t *testing.T) {
+func TestUpdateNowTriesARolledBackVersionOnceMore(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: "check_interval = \"1h\"\n", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
-	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "1.1.0", Detail: "no hello"})
-	e.Restart()
+	e.returned()
 	e.Advance(3 * time.Hour)
-	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 1 {
+	if n := len(e.tried()); n != 1 {
 		t.Fatalf("asked %d times by itself", n)
 	}
 	e.updateNow()
 	e.Settle()
-	up := e.upgrades(ipc.TypeUpgradeWarden)
-	if len(up) != 2 || !up[1].Retry || up[1].Version != "1.1.0" || up[0].Retry {
-		t.Fatalf("upgrade_warden %+v", up)
+	if up := e.handed(); len(up) != 2 || up[1].To != "1.1.0" || up[1].AskedBy == nil {
+		t.Fatalf("handed over %+v", up)
 	}
 }
 
@@ -919,7 +915,7 @@ func TestInTheHomeAssistantAddOnThePlatformUpdatesAndNestboxChecksNothing(t *tes
 	if _, err := os.Stat(e.Layout.NestboxExe("1.1.0")); err == nil || !strings.Contains(string(r.Data), "platform") {
 		t.Fatalf("update now inside the add-on: %s", r.Data)
 	}
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 {
+	if len(e.tried()) != 0 {
 		t.Fatal("a warden trial was asked inside the add-on")
 	}
 }
@@ -1066,12 +1062,12 @@ func TestAWardenTrialTheKeeperRefusedIsAskedAgainAfterTheRetryInterval(t *testin
 	e.Keeper.Refuse = &ipc.Message{Code: ipc.CodeShuttingDown, Error: "the keeper is stopping"}
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.updateNow()
-	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 1 {
+	if n := len(e.tried()); n != 1 {
 		t.Fatalf("first ask: %d", n)
 	}
 	e.Keeper.Refuse = nil
 	e.Advance(coredecl.ReleaseCheckRetry + time.Minute)
-	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 2 {
+	if n := len(e.tried()); n != 2 {
 		t.Fatalf("after the retry interval: %d asks", n)
 	}
 }
@@ -1084,7 +1080,7 @@ func TestUpdateNowRetriesAKeeperVersionThatFailedItsTrial(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{version: "1.1.0", update: "check_interval = \"1h\"\n",
 		before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
-	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "1.1.0", Detail: "no health"})
+	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "1.1.0", Detail: "keeper 1.0.0 -> 1.1.0: health"})
 	e.Restart()
 	e.health("1.0.0", "1.1.0", nil)
 	e.Advance(3 * time.Hour)
@@ -1108,8 +1104,8 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.updateNow()
 	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.open("nestbox_update_waiting") != 1 || e.nestboxUpdate()["last_outcome"] != api.OutcomeWaiting {
-		t.Fatalf("with a clash: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("nestbox_update_waiting"), e.nestboxUpdate())
+	if len(e.tried()) != 0 || e.open("nestbox_update_waiting") != 1 || e.nestboxUpdate()["last_outcome"] != api.OutcomeWaiting {
+		t.Fatalf("with a clash: %d upgrades, %d open, %+v", len(e.tried()), e.open("nestbox_update_waiting"), e.nestboxUpdate())
 	}
 	if err := coretest.RemoveExtension(e.Layout, "notes"); err != nil {
 		t.Fatal(err)
@@ -1120,8 +1116,8 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 	}
 	e.updateNow()
 	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("nestbox_update_waiting") != 0 {
-		t.Fatalf("after the removal: %d upgrades, %d open", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("nestbox_update_waiting"))
+	if len(e.tried()) != 1 || e.open("nestbox_update_waiting") != 0 {
+		t.Fatalf("after the removal: %d upgrades, %d open", len(e.tried()), e.open("nestbox_update_waiting"))
 	}
 }
 
@@ -1168,7 +1164,7 @@ func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	}
 	e.updateNow()
 	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("nestbox_update_waiting") != 0 || e.nestboxUpdate()["last_outcome"] != api.OutcomeNewVersion {
-		t.Fatalf("without its commands: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("nestbox_update_waiting"), e.nestboxUpdate())
+	if len(e.tried()) != 1 || e.open("nestbox_update_waiting") != 0 || e.nestboxUpdate()["last_outcome"] != api.OutcomeSwitching {
+		t.Fatalf("without its commands: %d upgrades, %d open, %+v", len(e.tried()), e.open("nestbox_update_waiting"), e.nestboxUpdate())
 	}
 }

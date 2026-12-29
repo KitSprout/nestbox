@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/jobs"
 	"nestbox/internal/ipc"
+	"nestbox/internal/logx"
 	"nestbox/internal/placing"
 	"nestbox/internal/releases"
 	"nestbox/internal/releases/choice"
@@ -422,7 +423,7 @@ func (m *Part) otherSwitch() bool {
 		return true
 	}
 	j := switchlog.Current(path)
-	if j == nil {
+	if j == nil || j.WaitsIdle() { // the keeper gives the place of one that waits to this
 		return false
 	}
 	settle := j.ToSettle()
@@ -523,7 +524,7 @@ func (m *Part) handOver() {
 			m.handed(r.p.To)
 			return
 		}
-		if r.keeperTries++; a.Code == switchlog.CodeRunning && r.keeperTries < switchTries && os.Remove(path) == nil {
+		if r.keeperTries++; a.Code == switchlog.CodeRunning && r.keeperTries < switchTries && m.stillMine(j) && os.Remove(path) == nil {
 			// A keeper counts itself on trial a little longer than it
 			// says so: its next answer to a health request tells.
 			m.c.Services().ReadSwitch()
@@ -561,8 +562,15 @@ func (m *Part) switchRefused(j *switchlog.Journal, a ipc.Message) string {
 	if code == "" {
 		code = codeKeeperRefused
 	}
+	if !m.stillMine(j) {
+		// Another switch waits for idle folders, whose journal the keeper has put
+		// back: it stays, and the refusal is only told.
+		m.c.Services().ReadSwitch()
+		return code
+	}
 	j = j.Clone()
 	j.End(switchlog.OutcomeFailed, code, a.Error, m.c.Now())
+	m.noteSwitch(switchlog.NoteEnd(m.c.Layout(), m.c.Clock(), j))
 	path := m.c.Layout().SwitchJournal()
 	if err := switchlog.Write(path, j); err != nil {
 		// Without its end the switch would be begun by a later warden or keeper.
@@ -582,8 +590,13 @@ func (m *Part) switchRefused(j *switchlog.Journal, a ipc.Message) string {
 // did not send: at its first stage, and taken by nobody. nil when there is none.
 func (m *Part) unsentSwitch() *switchlog.Journal {
 	j := m.c.Facts().Switch()
-	if !j.UnderWay() || m.c.Facts().Switching() != nil || j.Caller != switchlog.CallerUpdate || j.Kind != switchlog.KindConversion ||
-		j.Stage != switchlog.StageBackup || j.Driver != nil {
+	if !j.UnderWay() || m.c.Facts().Switching() != nil || j.Driver != nil {
+		return nil
+	}
+	switch {
+	case j.Kind == switchlog.KindConversion && j.Caller == switchlog.CallerUpdate && j.Stage == switchlog.StageBackup:
+	case j.Kind == switchlog.KindRolling && j.Caller == switchlog.CallerAutomatic && j.Stage == switchlog.StageWarden:
+	default:
 		return nil
 	}
 	return j
@@ -599,6 +612,17 @@ func (m *Part) sendUnsent() {
 	j := m.unsentSwitch()
 	if j == nil {
 		m.unsent = 0
+		return
+	}
+	if j.Kind == switchlog.KindRolling && !m.mayTake(j.To) { // turned off since
+		m.unsent = 0
+		j = j.Clone()
+		j.End(switchlog.OutcomeFailed, switchlog.CodeCancelled, "", m.c.Now())
+		m.noteSwitch(switchlog.NoteEnd(m.c.Layout(), m.c.Clock(), j))
+		if err := switchlog.Write(m.c.Layout().SwitchJournal(), j); err != nil {
+			m.c.Log().WarnErr("nestbox.upgrade", logx.Code(err, switchlog.CodeNotRecorded), "the end of an update that nobody took could not be written down")
+		}
+		m.c.Services().ReadSwitch()
 		return
 	}
 	m.unsent, m.unsentOut = m.unsent-1, true

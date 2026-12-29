@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/coretest"
 	"nestbox/internal/download"
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
@@ -665,5 +666,32 @@ func TestTheFormOfASwitchOfClaudeCodeUnderWayAndAfter(t *testing.T) {
 	if l := v.LastSwitch; v.Outcome != "bad" || v.Available != newV || v.Switch != nil || l == nil || l.From != oldV || l.To != newV || l.Outcome != "returned" || l.Code != "not_online" ||
 		l.AskedBy == nil || l.AskedBy.Type != "terminal" || l.At == "" {
 		t.Errorf("after it: %+v, %+v", v, v.LastSwitch)
+	}
+}
+
+// While a new nestbox brings the services over, which can take days, a new Claude Code
+// still comes; in the stages that stop and start everything it waits.
+func TestANewClaudeCodeComesWhileNestboxBringsTheServicesOver(t *testing.T) {
+	t.Parallel()
+	at := func(stage string) *switchlog.Journal {
+		j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerAutomatic, Kind: switchlog.KindRolling, From: "0.9.0", To: "1.0.0", Driver: &switchlog.Driver{PID: 1}}
+		j.Begin(stage, coretest.Start)
+		return j
+	}
+	for stage, goesOn := range map[string]bool{switchlog.StageWarden: false, switchlog.StageServices: true, switchlog.StageKeeper: false} {
+		e := newEnv(t, setup{world: func(w *world) { w.update = fast }})
+		e.SwitchGoesTo(at(stage))
+		e.publish(newV)
+		e.Advance(time.Hour)
+		if came := e.exeOf("a") == e.Layout.ClaudeExe(newV); came != goesOn {
+			t.Errorf("%s: a runs %q", stage, e.exeOf("a"))
+		}
+		j := at(stage)
+		j.End(switchlog.OutcomeDone, "", "", e.Clock.Now())
+		e.SwitchGoesTo(j)
+		e.Advance(time.Minute)
+		if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+			t.Errorf("%s: after the switch a runs %q", stage, e.exeOf("a"))
+		}
 	}
 }

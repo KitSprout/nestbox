@@ -2,6 +2,7 @@ package nestbox
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -11,14 +12,14 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
-	"nestbox/internal/core/jobs"
 	"nestbox/internal/events"
-	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/placing"
 	"nestbox/internal/releases"
 	"nestbox/internal/releases/choice"
+	"nestbox/internal/switchlog"
+	"nestbox/internal/sysinfo"
 	"nestbox/internal/versions/items"
 )
 
@@ -130,9 +131,14 @@ func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
 		m.checkDone(out, err, requested)
 		return
 	}
+	if err := m.fetches(out.Take.Version, requested || m.asked != nil); err != nil {
+		m.checking = false
+		m.checkDone(checkOut{Out: choice.Out{Version: out.Version, Waiting: out.Waiting}}, err, requested)
+		return
+	}
 	m.taking = &out
 	core.Go(m.c, "nestbox.take", 0, out, func(ctx context.Context, found checkOut) (checkOut, error) {
-		out, err := take(ctx, in, *found.Take)
+		out, err := take(ctx, in, m.sys, *found.Take)
 		out.Waiting = found.Waiting
 		return out, err
 	}, func(out checkOut, err error) {
@@ -154,16 +160,35 @@ func (m *Part) checkIn(requested bool) checkIn {
 	in := m.workIn()
 	in.Oldest, in.Skip = m.oldestPart(), map[string]choice.Aside{}
 	for name, v := range m.vers {
-		if (v.State == items.Bad || v.State == items.Refused) && !requested {
+		if v.SetAside() && !requested {
 			in.Skip[name] = choice.Aside{State: v.State, Reason: v.Reason, Mark: v.SHA}
 		}
 	}
 	return in
 }
 
+// fetches writes that the update to v begins with its download. While another switch
+// is under way it is fetched all the same, and waits for its turn.
+func (m *Part) fetches(v string, requested bool) error {
+	if m.c.Facts().Switching() != nil || m.onTrial() {
+		return nil
+	}
+	var by *switchlog.Asker
+	if requested {
+		by = m.askedRun()
+	}
+	if err := m.begin(v, switchlog.StageFetch, by); err != nil && !errors.Is(err, errOther) {
+		return err
+	}
+	return nil
+}
+
 // take places the release c for its trial, unless an installed extension is
-// named as one of its commands.
-func take(ctx context.Context, in checkIn, c releases.Contents) (checkOut, error) {
+// named as one of its commands. The free disk is looked at before the download.
+func take(ctx context.Context, in checkIn, sys sysinfo.Sysinfo, c releases.Contents) (checkOut, error) {
+	if err := (placing.Disk{Layout: in.host.Layout, Sys: sys}).Space([]releases.Contents{c}); err != nil {
+		return checkOut{Out: choice.Out{Version: c.Version}}, logx.Code(err, switchlog.CodeNoSpace)
+	}
 	sha, words, err := in.host.Place(ctx, c)
 	if err != nil {
 		out, err := choice.RefusedOr(c.Release, err)
@@ -220,6 +245,9 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 		m.placed(out.Version, out.SHA)
 		out.Version, out.Outcome = "", ""
 	}
+	if out.Outcome != api.OutcomeNewVersion {
+		m.leave() // nothing is switched to
+	}
 	now := clock.Calendar(m.c.Now()) // the intervals of the checks are days
 	m.st.LastCheck = now
 	m.trialRefused = false
@@ -252,7 +280,7 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 		asked, requested, m.asked = *m.asked, true, nil
 	}
 	if older := out.Outcome == api.OutcomeUpToDate && out.Version != m.c.Version(); requested && out.Version != "" && out.Waiting == nil && !older &&
-		out.Outcome != api.OutcomeRefused && out.Outcome != api.OutcomeBad && out.Outcome != api.OutcomeWaiting {
+		out.Outcome != api.OutcomeRefused && out.Outcome != api.OutcomeBad && out.Outcome != api.OutcomeHeld && out.Outcome != api.OutcomeWaiting {
 		if err != nil {
 			asked = coredecl.UpdateArgs{} // no update started for them
 		}
@@ -262,7 +290,7 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 		m.judgeClash(out.Version, out.Clashes)
 	}
 	if err == nil && out.Outcome != api.OutcomeNewVersion {
-		m.wardenWaits = "" // the version that waited is no longer the one to try
+		m.next = "" // the version that waited is no longer the one to try
 	}
 	switch {
 	case out.Refused != nil:
@@ -271,9 +299,9 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 		// Kept placed, so that it is not fetched again, but not tried.
 		m.placed(out.Version, out.SHA)
 	case out.Outcome == api.OutcomeNewVersion:
-		retry := requested && m.vers[out.Version] != nil && m.vers[out.Version].State == items.Bad
 		m.placed(out.Version, out.SHA)
-		m.upgradeWarden(out.Version, retry)
+		m.next = out.Version
+		defer m.takeNext() // once all that the check found is noted
 	case requested && out.Outcome == api.OutcomeUpToDate && out.Version == m.c.Version() &&
 		m.vers[out.Version] != nil && m.vers[out.Version].State == items.Bad:
 		// The running warden's own version failed as the keeper: update now
@@ -303,43 +331,6 @@ func (m *Part) refused(ref *releases.RefusedError) {
 	}
 	m.c.Emit(codeRefused, events.Occurrence{Key: ref.Version,
 		Fields: map[string]string{"version": ref.Version, "reason": ref.Reason}})
-}
-
-// upgradeWarden asks the keeper to trial version as the warden. The exchange
-// would end a login renewal or a backup under way with the warden that runs
-// it: the version waits for their end then, and advance asks. So it does
-// while a switch of versions is under way.
-func (m *Part) upgradeWarden(v string, retry bool) {
-	job := m.jobBefore()
-	if job == "" && m.c.Facts().Switching() != nil {
-		job = jobs.Switch
-	}
-	if job != "" {
-		if m.wardenWaits != v {
-			m.c.Log().Info("nestbox.upgrade", "a new warden waits for the end of a job that may not be cut short", "version", v, "job", job)
-		}
-		// A retry stays one: the version counts as placed since it was asked for.
-		m.wardenRetry = retry || m.wardenRetry && m.wardenWaits == v
-		m.wardenWaits = v
-		return
-	}
-	m.wardenWaits = ""
-	exe := m.c.Layout().NestboxExe(v)
-	m.c.Log().Info("nestbox.upgrade", "asking the keeper to trial a new warden", "version", v)
-	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeUpgradeWarden, Exe: exe, Version: v, Retry: retry,
-		TrialTime: m.trialTime(v)}, func(r ipc.Message) {
-		if r.Refused() {
-			m.c.Log().Warn("nestbox.upgrade", "warden_refused", "the keeper refused the warden trial",
-				"version", v, "code", r.Code, "error", r.Error)
-			// The placed version is offered again by the next check, which
-			// then comes sooner than the periodic one.
-			m.trialRefused = true
-			if r.Code == ipc.CodeBadVersion {
-				m.setVersion(v, items.Bad, r.Error, "") // update now tries it once more
-			}
-			m.scheduleCheck()
-		}
-	})
 }
 
 // judgeChecks opens one nestbox_check_failed for the host when no check

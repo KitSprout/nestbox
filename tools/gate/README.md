@@ -232,7 +232,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `resources` | its messages, log_debug, service facts | the keeper's own log; the figures of every kind of service |
   | `status` | service facts | the rows of the services that are no folder's |
   | `versions/claude` | service facts | the Claude Code of each kind of service that runs it |
-  | `versions/nestbox` | first service, health, its messages, switch, switch_canary, upgrade_keeper, upgrade_warden | a switch of versions and the trial of one |
+  | `versions/nestbox` | first service, health, its messages, switch, switch_canary, switch_proceed, upgrade_keeper | a switch of versions and the trial of one |
   <!-- end keeper table -->
 
   Of the keeper it does not count what is said to everybody, whoever holds a service: a subscription to the facts about

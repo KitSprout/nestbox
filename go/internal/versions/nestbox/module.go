@@ -44,9 +44,6 @@ const (
 	//
 	//nestbox:fixed repair_retry_after
 	repairRetryAfter = 24 * time.Hour
-	// trialUnknown is the trial time of a keeper that does not say when its
-	// trial ends.
-	trialUnknown = 10 * time.Minute
 	// trialMin is the shortest trial besides none.
 	trialMin = time.Minute
 	// keeperUpdateDelayedAfter is how long a new keeper may wait for every
@@ -228,10 +225,12 @@ type Part struct {
 	keeperRefused        bool                 // what it was asked for last
 	asked                *coredecl.UpdateArgs // update now's options, until the check under way ends
 	keeperRetry          bool                 // the next upgrade_keeper asks the keeper to forget its bad list
-	// wardenWaits is the placed version whose trial as the warden waits for
-	// the end of a login renewal or a backup, wardenRetry its retry.
-	wardenWaits string
-	wardenRetry bool
+	// next is the placed version that waits for its turn, up its journal while this
+	// warden drives it; proceeded is the switch whose services this one has said to
+	// be over.
+	next      string
+	up        *update
+	proceeded string
 	// readExe runs an executable to read what it says of itself; tests
 	// replace it.
 	readExe func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error)
@@ -364,6 +363,7 @@ func (m *Part) source(cfg releases.Config) (*releases.Source, error) {
 func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error {
 	m.c, m.rows, m.claude, m.started = c, rows, claude, c.Now()
 	m.first, m.jobTold = nil, false
+	m.next, m.up, m.proceeded = "", nil, ""
 	m.run, m.followers, m.taking, m.dropped, m.unsent, m.unsentOut, m.trialEndAsked = nil, nil, nil, "", 0, false, false
 	if err := m.load(); err != nil {
 		return err
@@ -423,6 +423,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 		m.unsent = switchTries
 	}
 	m.switchChanged()
+	m.noteTrial()
 	c.At(c.Now(), core.Act, "nestbox.first", m.chooseFirst)
 	c.At(c.Now(), core.Act, "nestbox.repair", m.repairCheck)
 	c.At(c.Now(), core.Act, "nestbox.clash", func() {
@@ -461,7 +462,13 @@ func (m *Part) status(b *statusdoc.Builder) {
 // its mode is off.
 func (m *Part) updateState() map[string]any {
 	s := m.standing()
-	to, done := m.switching()
+	to, done := "", time.Time{}
+	if j := m.underWay(); j != nil {
+		to = j.To
+		if j.Trial != nil && j.Trial.EndsAt != nil {
+			done = j.Trial.EndsAt.Time
+		}
+	}
 	return map[string]any{"mode": m.mode(), "last_check_at": stamp(m.st.LastCheck),
 		"last_outcome": s.Outcome, "last_reason": s.Reason, "last_found": s.Version, "last_text": s.Text(), "last_success_at": stamp(m.st.LastSuccess), "check_warning": m.checkWarning(),
 		"switching_to": to, "switching_done_at": stamp(done), "other_version_in": m.behind()}
@@ -561,16 +568,43 @@ func (m *Part) standing() api.Standing {
 	if why := m.noChecks(); why != "" {
 		return api.Standing{Outcome: api.OutcomeNotChecked, Reason: why}
 	}
-	if j := m.c.Facts().Switching(); j != nil {
-		return api.Standing{Outcome: api.OutcomeSwitching, Version: j.To, Stage: j.Stage}
+	if j := m.underWay(); j != nil {
+		return api.Standing{Outcome: api.OutcomeSwitching, Version: j.To, Stage: j.Stage, Detail: m.until(j)}
 	}
 	if m.going() {
 		return api.Standing{Outcome: api.OutcomeSwitching, Version: m.run.p.To, Stage: m.run.stage()}
 	}
-	if to, done := m.switching(); to != "" {
-		return m.switchStanding(to, done)
-	}
 	return m.lastFound()
+}
+
+// underWay is the switch under way by its journal: one that the keeper has, or the
+// update that this warden drives; nil for none.
+func (m *Part) underWay() *switchlog.Journal {
+	if j := m.c.Facts().Switching(); j != nil {
+		return j
+	}
+	if m.up != nil {
+		return m.up.j
+	}
+	return nil
+}
+
+// until is when the switch j, which is under way, should be done with its stage, or
+// what that waits for; "" where neither is known.
+func (m *Part) until(j *switchlog.Journal) string {
+	u := j.Form()
+	if m.brings() != nil {
+		u = m.bringsForm(j)
+	}
+	switch {
+	case u.WaitingFor == switchlog.WaitIdle:
+		return "waiting for idle folders"
+	case u.WaitingFor != "":
+		return "waiting for " + api.JobEnd(u.WaitingFor)
+	case u.EndsAt != "":
+		return "done about " + j.Trial.EndsAt.Local().Format("15:04")
+	}
+	return ""
 }
 
 // lastFound is what the last check found, as it stands by now: the version may since have
@@ -590,6 +624,8 @@ func (m *Part) lastFound() api.Standing {
 	bad := v != nil && v.State == items.Bad
 	clash := s.Outcome == api.OutcomeWaiting && s.Reason == api.ReasonExtension
 	switch w := m.waiting(); {
+	case !runs && v != nil && v.State == items.Held:
+		return api.Standing{Outcome: api.OutcomeHeld, Reason: v.Reason, Version: s.Version}
 	case !runs && !bad && (clash || s.Outcome == api.OutcomeNewVersion):
 		return s
 	case !runs && s.Outcome == api.OutcomeRefused:

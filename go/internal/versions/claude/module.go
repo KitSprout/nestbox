@@ -620,10 +620,11 @@ func heldElsewhere(holds []core.Hold) bool {
 func (m *Part) advance() {
 	m.holdBelowMinimum()
 	defer m.holdBelowMinimum()
-	if m.c.Facts().Switching() != nil {
+	if j := m.c.Facts().Switching(); j != nil && j.Stage != switchlog.StageServices {
 		// Everything stops and starts for nestbox's own version, and which
 		// service starts is the switch's to say. The rollout is taken up
-		// afterwards as after a restart of the warden, its wait begun anew.
+		// afterwards as after a restart of the warden, its wait begun anew. While
+		// the services come over one by one, which can take days, it goes on.
 		m.resumed = false
 		if m.timer != nil {
 			m.timer.Stop()
