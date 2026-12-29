@@ -131,8 +131,12 @@ func confirmedAsShown(t *testing.T, w *core.Warden, id, text string) change.Reco
 	}
 	q := questionOf(t, w, id)
 	// A text of this version is divided; one of before stands whole below its one line.
-	if whole := strings.TrimSpace(text); q.Summary+"\n\n"+q.Details != whole && q.Details != whole && q.Summary != whole || strings.Contains(q.Summary, "\n") || q.Summary == "" {
-		t.Errorf("the question shows %q above\n%s\nwant below it\n%s", q.Summary, q.Details, text)
+	whole := strings.TrimSpace(text)
+	if line, asks := strings.CutSuffix(whole, "?"); asks && !strings.Contains(line, "\n") {
+		whole = line + "." // Claude Code asks
+	}
+	if q.Summary+"\n\n"+q.Details != whole && q.Details != whole && q.Summary != whole || strings.Contains(q.Summary, "\n") || q.Summary == "" {
+		t.Errorf("the question shows %q above\n%s\nwant below it\n%s", q.Summary, q.Details, whole)
 	}
 	r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: id, Summary: q.Summary, Details: q.Details})
 	if !r.OK {

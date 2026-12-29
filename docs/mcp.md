@@ -68,7 +68,7 @@ Confirm a pending nestbox change by its id: Claude Code shows the user the chang
 - Confirmation: asks
 - Where: entry only
 - Operation: `changes_confirm`
-- Parameters: `id` (required), `summary`, `details`
+- Parameters: `id` (required), `change`, `details`
 
 ### `changes_reject`
 

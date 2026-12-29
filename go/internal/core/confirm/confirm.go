@@ -242,13 +242,17 @@ func notPending(r Record) *Refusal {
 }
 
 // Question is the text of a change as Claude Code's question shows it: the summary
-// of its statement, and the rows below it, each on its line. A statement of an
+// of its statement, always as a statement, since Claude Code asks the question itself,
+// and the rows below it, each on its line. A statement of an
 // earlier version has no summary: the change's one line stands for it then, and the
 // whole text that it was shown with is below.
 func Question(r Record) (summary, details string) {
 	summary, rows := Split(r.Statement)
 	if line, _, more := strings.Cut(summary, "\n"); more {
 		return cmp.Or(oneLine(r.What), oneLine(line)), strings.ToValidUTF8(r.Statement, "\uFFFD") // as the hook gives it back
+	}
+	if s, asks := strings.CutSuffix(summary, "?"); asks {
+		summary = s + "."
 	}
 	return summary, strings.Join(rows, "\n")
 }

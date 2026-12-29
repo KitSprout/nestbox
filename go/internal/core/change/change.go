@@ -304,7 +304,7 @@ type (
 		ID string `json:"id"`
 		// Summary and Details are what Claude Code's question showed, for a session's
 		// call: the hook puts them in (QuestionReply).
-		Summary string `json:"summary,omitempty"`
+		Summary string `json:"change,omitempty"`
 		Details string `json:"details,omitempty"`
 		// Yes: the command was given --yes and did not ask.
 		Yes bool `json:"yes,omitempty"`
@@ -312,9 +312,11 @@ type (
 	IDArgs struct {
 		ID string `json:"id"`
 	}
-	// QuestionReply is the text of a change for Claude Code's question.
+	// QuestionReply is the text of a change for Claude Code's question. The summary is
+	// called "change" there: the app on a phone orders a question's fields by their
+	// names, and it is to stand above the details.
 	QuestionReply struct {
-		Summary string `json:"summary"`
+		Summary string `json:"change"`
 		Details string `json:"details"`
 	}
 	// StateReply is a change once it was answered or looked at: the change as it is

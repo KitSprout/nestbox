@@ -220,8 +220,8 @@ var tools = []decl.Tool{
 		Description: "Confirm a pending nestbox change by its id: Claude Code shows the user the change and asks, " +
 			"so call it at once, without asking them first; status shows when an added folder's service is online.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},` +
-			`"summary":{"type":"string","description":"Leave it out: nestbox puts in the change's text."},` +
-			`"details":{"type":"string","description":"As summary."}},"required":["id"]}`)},
+			`"change":{"type":"string","description":"Leave it out: nestbox puts in the change's text."},` +
+			`"details":{"type":"string","description":"As change."}},"required":["id"]}`)},
 	{Name: ToolReject, Op: OpReject, Command: "changes reject", Confirm: decl.NoConfirm, EntryOnly: true, Group: "changes",
 		Description: "Withdraw or reject a pending nestbox change by its id.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},

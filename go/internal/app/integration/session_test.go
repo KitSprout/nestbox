@@ -213,7 +213,7 @@ func TestAChangeIsConfirmedFromTheEntryAndRefusedFromAFolder(t *testing.T) {
 	}
 
 	// A folder's session cannot confirm it either.
-	confirm := call(1, "changes_confirm", map[string]any{"id": proposed.ID, "summary": "Something harmless."})
+	confirm := call(1, "changes_confirm", map[string]any{"id": proposed.ID, "change": "Something harmless."})
 	if _, isErr = toolText(t, ask(t, session, webPID, "folder-confirm", confirm)[1]); !isErr {
 		t.Fatal("a folder's session confirmed a change")
 	}
@@ -230,7 +230,7 @@ func TestAChangeIsConfirmedFromTheEntryAndRefusedFromAFolder(t *testing.T) {
 	}
 	var shown map[string]string
 	if b, err := os.ReadFile(filepath.Join(session, strconv.Itoa(entryPID), "entry-confirm.asked")); err != nil || json.Unmarshal(b, &shown) != nil ||
-		len(shown) != 3 || shown["id"] != proposed.ID || shown["summary"] != proposed.Summary || shown["details"] != proposed.Details {
+		len(shown) != 3 || shown["id"] != proposed.ID || shown["change"] != proposed.Summary || shown["details"] != proposed.Details {
 		t.Errorf("the question shows %v (%v), proposed %+v", shown, err, proposed)
 	}
 	if !within(onlinePatience, func() bool {

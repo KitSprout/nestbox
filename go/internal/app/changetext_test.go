@@ -116,7 +116,11 @@ func TestAChangeHasOneTextForASessionAndATerminal(t *testing.T) {
 		own := terminal(c.kind, json.RawMessage(c.content))
 		check(name+", by command", own.Statement, own)
 		q := questionOf(t, w, own.ID)
-		if summary, rows := confirm.Split(own.Statement); q.Summary != summary || q.Details != strings.Join(rows, "\n") {
+		summary, rows := confirm.Split(own.Statement)
+		if s, asks := strings.CutSuffix(summary, "?"); asks {
+			summary = s + "." // Claude Code asks
+		}
+		if q.Summary != summary || q.Details != strings.Join(rows, "\n") {
 			t.Errorf("%s: the question shows %+v", name, q)
 		}
 		if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: own.ID, Summary: q.Summary, Details: q.Details + " And more."}); r.OK || r.Error.Code != "description_mismatch" {

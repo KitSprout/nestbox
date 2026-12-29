@@ -16,14 +16,14 @@ import (
 )
 
 const confirmInput = `{"session_id":"sess-1","hook_event_name":"PreToolUse","tool_name":"mcp__plugin_nestbox_nestbox__changes_confirm",` +
-	`"tool_input":{"id":"chg-7K3M","summary":"Something harmless.","details":"x","more":1}}`
+	`"tool_input":{"id":"chg-7K3M","change":"Something harmless.","details":"x","more":1}}`
 
 // The question of a confirmation has the warden's text in place of all that the session
 // gave but the id; no signal is sent beside it, which the entry of every tool does.
 func TestTheQuestionOfAConfirmationHasTheChangesTextWhateverTheSessionGave(t *testing.T) {
 	lay := coretest.TempLayout(t)
 	reqs := fakeWarden(t, lay, func(api.Request) (api.Response, bool) {
-		r, _ := api.Reply(map[string]string{"summary": "Allow <ls> & \"cat\".", "details": "File: a\nAdd: ls, cat"})
+		r, _ := api.Reply(map[string]string{"change": "Allow <ls> & \"cat\".", "details": "File: a\nAdd: ls, cat"})
 		return r, true
 	})
 	r := runHook(t, lay, clocktest.New(t0), ConfirmEvent, confirmInput)
@@ -33,11 +33,13 @@ func TestTheQuestionOfAConfirmationHasTheChangesTextWhateverTheSessionGave(t *te
 	}
 	want := map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PreToolUse", "permissionDecision": "ask",
 		"permissionDecisionReason": "nestbox asks before it changes anything.",
-		"updatedInput":             map[string]any{"id": "chg-7K3M", "summary": "Allow <ls> & \"cat\".", "details": "File: a\nAdd: ls, cat"}}}
+		"updatedInput":             map[string]any{"id": "chg-7K3M", "change": "Allow <ls> & \"cat\".", "details": "File: a\nAdd: ls, cat"}}}
 	if !reflect.DeepEqual(out, want) {
 		t.Fatalf("got %v\nwant %v", out, want)
 	}
-	if !strings.Contains(r.stdout, `"updatedInput":{"id":"chg-7K3M","summary":`) {
+	// First as written; the app on a phone orders the fields by their names, and there
+	// "change" stands before "details" too.
+	if !strings.Contains(r.stdout, `"updatedInput":{"change":"Allow`) {
 		t.Fatalf("the summary does not stand before the details: %s", r.stdout)
 	}
 	req := <-reqs
@@ -56,11 +58,11 @@ func TestTheQuestionOfAConfirmationHasTheChangesTextWhateverTheSessionGave(t *te
 func TestTheQuestionOfAChangeWithoutRowsHasNoDetails(t *testing.T) {
 	lay := coretest.TempLayout(t)
 	fakeWarden(t, lay, func(api.Request) (api.Response, bool) {
-		r, _ := api.Reply(map[string]string{"summary": "Set usage.interval to 25m now (currently 10m)?", "details": ""})
+		r, _ := api.Reply(map[string]string{"change": "Set usage.interval to 25m now (currently 10m).", "details": ""})
 		return r, true
 	})
 	r := runHook(t, lay, clocktest.New(t0), ConfirmEvent, confirmInput)
-	if !strings.Contains(r.stdout, `"updatedInput":{"id":"chg-7K3M","summary":"Set usage.interval to 25m now (currently 10m)?"}`) {
+	if !strings.Contains(r.stdout, `"updatedInput":{"change":"Set usage.interval to 25m now (currently 10m).","id":"chg-7K3M"}`) {
 		t.Fatalf("stdout %q", r.stdout)
 	}
 }
@@ -87,7 +89,7 @@ func TestWithoutTheWardensTextTheHookOfAConfirmationSaysNothing(t *testing.T) {
 		"a warden without it":      {confirmInput, api.CodeUnknownOp, failWith(api.CodeUnknownOp)},
 		"a warden that starts":     {confirmInput, api.CodeStarting, failWith(api.CodeStarting)},
 		"an empty answer":          {confirmInput, codeReplyLost, func(api.Request) (api.Response, bool) { return api.Response{V: 1, OK: true}, true }},
-		"no id":                    {`{"tool_input":{"summary":"x"}}`, codeInputInvalid, nil},
+		"no id":                    {`{"tool_input":{"change":"x"}}`, codeInputInvalid, nil},
 		"an id that is no text":    {`{"tool_input":{"id":7}}`, codeInputInvalid, nil},
 		"no JSON":                  {`{`, codeInputInvalid, nil},
 		"nothing":                  {``, codeInputInvalid, nil},
@@ -130,7 +132,7 @@ func TestAWardenThatHangsHoldsTheQuestionUpForTheHooksOwnTimeAlone(t *testing.T)
 func TestATextThatCannotBeWrittenFailsTheHookOfAConfirmation(t *testing.T) {
 	lay := coretest.TempLayout(t)
 	fakeWarden(t, lay, func(api.Request) (api.Response, bool) {
-		r, _ := api.Reply(map[string]string{"summary": "x"})
+		r, _ := api.Reply(map[string]string{"change": "x"})
 		return r, true
 	})
 	_, w := io.Pipe()

@@ -391,11 +391,12 @@ func putQuestion(ctx context.Context, d time.Duration, o Options, in input, tr *
 	w := dialWarden(ctx, o.Layout)
 	defer w.close()
 	resp, code := w.call(ctx, OpQuestion, tr.CID, map[string]string{"id": call.Input.ID})
-	// The question shows the fields in the order in which they are written.
+	// The question shows the fields in the order in which they are written, or by
+	// their names (the app on a phone): the summary comes first in both.
 	var text struct {
-		ID      string `json:"id"`
-		Summary string `json:"summary"`
+		Summary string `json:"change"`
 		Details string `json:"details,omitempty"`
+		ID      string `json:"id"`
 	}
 	switch {
 	case code != "":

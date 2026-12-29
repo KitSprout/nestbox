@@ -72,7 +72,7 @@ func TestTheQuestionOfAChangeOfAnEarlierVersionHasItsOneLineAndTheWholeText(t *t
 	for _, c := range []struct{ what, statement, summary, details string }{
 		{"a: 1 -> 2", old, "a: 1 -> 2", old},
 		{"", old, "Change chg-AAAA", old},
-		{"a: 1 -> 2", "Set a to 2 now?", "Set a to 2 now?", ""},
+		{"a: 1 -> 2", "Set a to 2 now?", "Set a to 2 now.", ""}, // Claude Code asks, not the text
 	} {
 		r := Record{ID: "chg-AAAA", State: Pending, NeedsConfirm: true, What: c.what, Statement: c.statement, StatementHash: Hash(c.statement)}
 		if s, d := Question(r); s != c.summary || d != c.details {
