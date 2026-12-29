@@ -1,7 +1,9 @@
 package facts
 
 import (
+	"encoding/json"
 	"testing"
+	"time"
 
 	"nestbox/internal/ipc"
 )
@@ -30,5 +32,26 @@ func TestWhatIsOfNoKnownAccountIsNeverAnothers(t *testing.T) {
 		if got := f.OtherAccount(web); got == c.want {
 			t.Errorf("%s: a service under another account %v", c.what, got)
 		}
+	}
+}
+
+// The keeper's report is read anew each time, and by the next warden: one start is
+// one run in whatever zone it is written.
+func TestOneStartIsOneRunInEveryForm(t *testing.T) {
+	at := time.Date(2026, 12, 1, 9, 0, 0, 123456789, time.UTC)
+	p := ipc.ServiceProc{PID: 7, Start: at}
+	b, err := json.Marshal(at.In(time.FixedZone("", 8*3600)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read time.Time
+	if err := json.Unmarshal(b, &read); err != nil {
+		t.Fatal(err)
+	}
+	if q := (ipc.ServiceProc{PID: 7, Start: read}); RunOf(p) != RunOf(q) || RunOf(p) == (Run{}) {
+		t.Errorf("%+v and %+v", RunOf(p), RunOf(q))
+	}
+	if RunOf(ipc.ServiceProc{Start: at}) != (Run{}) {
+		t.Error("a state without a process names a run")
 	}
 }

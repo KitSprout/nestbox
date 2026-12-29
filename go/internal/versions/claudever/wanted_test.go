@@ -159,7 +159,7 @@ func TestAFolderHeldAfterTheFirstOnePassedEndsTheRequest(t *testing.T) {
 	e.publish(newV)
 	got := e.ask(newV)
 	e.w.bad[newV] = "starting" // the next one is not online, and does not come online
-	e.w.c.Publish(facts.SetOnline(ipc.Folder("b"), facts.Verdict{State: "starting"}))
+	e.w.says("b", facts.Verdict{State: "starting"})
 	e.Signal("a", "c1", "SessionStart", nil)
 	e.Settle()
 	if len(*got) != 1 || e.m.ro.Moving != "b" {
@@ -175,7 +175,7 @@ func TestAFolderHeldAfterTheFirstOnePassedEndsTheRequest(t *testing.T) {
 		t.Errorf("the rollout does not wait for the hold: %+v", e.m.ro)
 	}
 	delete(e.w.bad, newV)
-	e.w.c.Publish(facts.SetOnline(ipc.Folder("b"), facts.Verdict{State: "online"}))
+	e.w.says("b", facts.Verdict{State: "online"})
 	e.w.c.Services().Release(ipc.Folder("b"), "login_invalid")
 	e.Settle()
 	e.Advance(api.OnlineWait)
@@ -235,7 +235,7 @@ func TestARequestDoesNotWaitForTheNetwork(t *testing.T) {
 	told := e.wanted(newV)
 	network := func(v facts.Verdict) {
 		for _, f := range []string{"a", "b", core.EntryFolder} {
-			e.w.c.Publish(facts.SetOnline(ipc.Folder(f), v))
+			e.w.says(f, v)
 		}
 		e.Settle()
 	}

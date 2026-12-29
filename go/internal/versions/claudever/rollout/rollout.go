@@ -5,7 +5,9 @@
 // service that does not run or does not connect sends every switched service
 // back to the previous version, and the version is bad; one whose cause only
 // a person can fix, whose hooks stay silent or that runs limited holds the
-// version instead. The package only decides: Step takes the stored state and
+// version instead. Each is judged by a run that began after its switch, never
+// by the one that the switch replaces; a switch that no new run follows is taken
+// back and ordered again. The package only decides: Step takes the stored state and
 // what the module observed and returns the new state and the effects the
 // module carries out.
 package rollout
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/proc"
 )
 
 // Stage is where a rollout stands.
@@ -50,6 +53,12 @@ const (
 	ReasonAlreadyServed = "already_served"
 )
 
+// Run names one run of a folder's service, as facts.Run does.
+type Run struct {
+	PID   int       `json:"pid,omitempty"`
+	Start time.Time `json:"start,omitzero"`
+}
+
 // State is a rollout in progress, stored by the module; the zero value is
 // no rollout.
 type State struct {
@@ -60,10 +69,19 @@ type State struct {
 	// when its switch was carried out, zero while it waits for idle.
 	Moving string    `json:"moving,omitempty"`
 	At     time.Time `json:"at,omitzero"`
+	// Replaced is the run that Moving's switch replaces: the one that ran, or
+	// had ended last, when it was carried out. It says nothing of Version.
+	Replaced Run `json:"replaced,omitzero"`
+	// Arrived says that another run came: from then on At is when it was first
+	// seen, so that it has the whole wait, however long the one before took to go.
+	Arrived bool `json:"arrived,omitempty"`
 	// Switched are the folders whose services run Version.
 	Switched []string `json:"switched,omitempty"`
 	// Delayed are the folders told that their switch waits.
 	Delayed []string `json:"delayed,omitempty"`
+	// Again are the folders whose switch brought no new run and was taken back,
+	// the latest last: they are ordered again after every other.
+	Again []string `json:"again,omitempty"`
 	// Waiting is when the folders not yet switched began to wait, by the
 	// calendar: it is told after days.
 	Waiting   time.Time `json:"waiting"`
@@ -102,7 +120,9 @@ type Folder struct {
 	// and its hooks show that the version still loads nestbox's plugin.
 	Sessions bool
 	Running  bool   // the keeper reports its service running
-	Version  string // the version of the spec its service runs
+	Process  Run    // the run it reports, while one runs
+	Version  string // the version of the spec the keeper holds for its service
+	Run      Run    // the run the online verdict is about; zero when none is known
 	Online   string // the online verdict's state
 	Reason   string // and its reason
 	Limited  bool   // online on process and probe only
@@ -114,8 +134,8 @@ type Folder struct {
 	// folder list's, the login's) is among them: it says nothing of the
 	// version, so a switched folder's wait is extended while it lasts.
 	HeldElsewhere bool
-	// Hook says a hook signal of its sessions came since the switch;
-	// HookSilent that a session of this run is known to send none.
+	// Hook says a hook signal of its sessions came since the switch, in the run
+	// that runs now; HookSilent that a session of this run is known to send none.
 	Hook       bool
 	HookSilent bool
 }
@@ -155,6 +175,8 @@ const (
 	Delayed                    // tell that Folder's switch waits on its being busy
 	Undelayed                  // Folder's waiting switch is over
 	Finished                   // the rollout is over
+	Passed                     // Folder's service, on Version, passed
+	TakenBack                  // Folder's switch brought no new run: it waits again
 )
 
 // Effect is one thing the module carries out.
@@ -190,7 +212,7 @@ func Step(s State, o Obs) (State, []Effect) {
 			if s.At.IsZero() {
 				effs = append(effs, Effect{Kind: Cancel, Folder: s.Moving})
 			}
-			s.Moving, s.At = "", time.Time{}
+			s.unmove()
 		case s.At.IsZero():
 			if o.Immediate && !s.Forced {
 				// The mode changed while the switch waited for idle.
@@ -229,16 +251,17 @@ func Step(s State, o Obs) (State, []Effect) {
 		return State{}, append(effs, Effect{Kind: SetState, Version: s.Version, State: StateActive},
 			Effect{Kind: Finished, Version: s.Version})
 	}
-	if next, ok := pick(s.Stage, rest, o.Immediate); ok {
+	if next, ok := pickAfter(s, rest, o.Immediate); ok {
 		s.Moving, s.At, s.Forced = next, time.Time{}, o.Immediate
 		effs = append(effs, Effect{Kind: Switch, Folder: next, Version: s.Version, Now: o.Immediate})
 		if s.Stage == Canary {
 			effs = append(effs, Effect{Kind: SetState, Version: s.Version, State: StateCanary})
 		}
 	}
-	if !o.Immediate && !o.Now.Before(s.Waiting.Add(o.DelayAfter)) {
+	if !o.Now.Before(s.Waiting.Add(o.DelayAfter)) {
 		for _, f := range rest {
-			if !f.Idle && !slices.Contains(s.Delayed, f.Name) {
+			waits := !o.Immediate && !f.Idle || slices.Contains(s.Again, f.Name)
+			if waits && !slices.Contains(s.Delayed, f.Name) {
 				s.Delayed = append(s.Delayed, f.Name)
 				effs = append(effs, Effect{Kind: Delayed, Folder: f.Name, Version: s.Version})
 			}
@@ -250,13 +273,88 @@ func Step(s State, o Obs) (State, []Effect) {
 // judge looks at the switched folder being judged; done says it passed and
 // the next one may be picked.
 func judge(s State, f Folder, o Obs) (State, bool, []Effect) {
-	if f.HeldElsewhere || f.Reason == ReasonAlreadyServed || outage(s, f, o) {
+	if f.HeldElsewhere || outage(s, f, o) {
 		// Not the version's cause: the wait starts again once it is over.
 		s.At = o.Now
 		return s, false, nil
 	}
-	online := f.Online == "online"
 	waited := !o.Now.Before(s.At.Add(o.OnlineWait))
+	if !ofVersion(s, f) {
+		switch {
+		case !waited:
+		case f.Running && f.Version == s.Version:
+			// The switch is under way: the service before is still ending, or
+			// the new one has no verdict yet.
+			s.At = o.Now
+		default:
+			return takeBack(s)
+		}
+		return s, false, nil
+	}
+	if !s.Arrived {
+		s.Arrived, s.At, waited = true, o.Now, false
+	}
+	s, effs := arrived(s, f.Name)
+	s, done, more := verdict(s, f, o, waited)
+	return s, done, append(effs, more...)
+}
+
+// ofVersion reports whether the folder's online verdict is about a run of the
+// rollout's version: the keeper has the switched spec, and the run is another
+// than the one replaced, whether it runs or has ended.
+func ofVersion(s State, f Folder) bool {
+	return f.Version == s.Version && f.Run != (Run{}) && !f.Run.Same(s.Replaced)
+}
+
+// Same reports whether two names are of one run. Two wardens can read the start of
+// one process a little apart, so that of a process is not compared to the instant.
+func (r Run) Same(x Run) bool {
+	return r == x || r.PID != 0 && r.PID == x.PID && proc.SameStart(r.Start, x.Start)
+}
+
+// Stuck reports whether nothing is left to switch but folders whose switch brought
+// no new run: none has one yet, and that may last.
+func Stuck(s State, o Obs) bool {
+	if s.Over() || s.Stage == Back || len(s.Again) == 0 {
+		return false
+	}
+	return !slices.ContainsFunc(o.Folders, func(f Folder) bool {
+		switched := slices.Contains(s.Switched, f.Name) && f.Name != s.Moving
+		return !switched && !f.Held && !slices.Contains(s.Again, f.Name)
+	})
+}
+
+// arrived notes that the folder's switch brought a new run.
+func arrived(s State, folder string) (State, []Effect) {
+	if !slices.Contains(s.Again, folder) {
+		return s, nil
+	}
+	s.Again = without(s.Again, folder)
+	if !slices.Contains(s.Delayed, folder) {
+		return s, nil
+	}
+	s.Delayed = without(s.Delayed, folder)
+	return s, []Effect{{Kind: Undelayed, Folder: folder}}
+}
+
+// takeBack takes back a switch that no new run followed, as when no launch spec
+// could be built for it: no fault of the version. The folder waits with the
+// others again, behind them.
+func takeBack(s State) (State, bool, []Effect) {
+	folder := s.Moving
+	s.Switched = without(s.Switched, folder)
+	s.Again = append(without(s.Again, folder), folder)
+	s.unmove()
+	return s, true, []Effect{{Kind: TakenBack, Folder: folder, Version: s.Version}}
+}
+
+// verdict judges the switched folder by the online verdict on its new run.
+func verdict(s State, f Folder, o Obs, waited bool) (State, bool, []Effect) {
+	if f.Reason == ReasonAlreadyServed {
+		s.At = o.Now // not the version's cause either
+		return s, false, nil
+	}
+	online := f.Online == "online" && f.Running && f.Run == f.Process
 	switch {
 	case online && f.Limited:
 		return fail(s, StateHeld, ReasonLimited, o)
@@ -268,8 +366,8 @@ func judge(s State, f Folder, o Obs) (State, bool, []Effect) {
 		if s.Stage == Canary {
 			s.Stage, s.Waiting = Rolling, clock.Calendar(o.Now)
 		}
-		s.Moving, s.At = "", time.Time{}
-		return s, true, nil
+		s.unmove()
+		return s, true, []Effect{{Kind: Passed, Folder: f.Name, Version: s.Version}}
 	case f.Online == "needs_action" && f.Reason != "":
 		return fail(s, StateHeld, f.Reason, o)
 	case waited && !f.Running:
@@ -306,12 +404,13 @@ func outage(s State, f Folder, o Obs) bool {
 func fail(s State, state, reason string, o Obs) (State, bool, []Effect) {
 	effs := []Effect{{Kind: SetState, Version: s.Version, State: state, Reason: reason},
 		{Kind: RolledBack, Folder: s.Moving, Version: s.Version, Reason: reason}}
-	s.Stage, s.Reason, s.Moving, s.At = Back, reason, "", time.Time{}
+	s.Stage, s.Reason = Back, reason
+	s.unmove()
 	effs = append(effs, returns(s, o)...)
 	for _, d := range s.Delayed {
 		effs = append(effs, Effect{Kind: Undelayed, Folder: d})
 	}
-	s.Delayed = nil
+	s.Delayed, s.Again = nil, nil
 	return s, false, effs
 }
 
@@ -324,13 +423,29 @@ func returns(s State, o Obs) []Effect {
 	return effs
 }
 
+// pickAfter picks among the folders whose switch was not taken back before those
+// whose was, these in the order in which it was.
+func pickAfter(s State, rest []Folder, immediate bool) (string, bool) {
+	fresh := slices.DeleteFunc(slices.Clone(rest), func(f Folder) bool { return slices.Contains(s.Again, f.Name) })
+	if next, ok := pick(s.Stage, fresh, immediate); ok {
+		return next, true
+	}
+	for _, name := range s.Again {
+		i := slices.IndexFunc(rest, func(f Folder) bool { return f.Name == name })
+		if i >= 0 && (rest[i].Idle || immediate) {
+			return name, true
+		}
+	}
+	return "", false
+}
+
 // pick chooses the next folder to switch: an idle one (any one when the
 // switch is at once), and for the canary an ordinary folder before the entry,
 // one with a session first.
 func pick(stage Stage, rest []Folder, immediate bool) (string, bool) {
 	if stage == Canary {
 		for _, f := range rest {
-			if f.Idle && f.Sessions && !f.Entry {
+			if (f.Idle || immediate) && f.Sessions && !f.Entry {
 				return f.Name, true
 			}
 		}
@@ -356,9 +471,10 @@ const (
 )
 
 // Applied records that an ordered switch or return was carried out on the
-// folder; ok is false for one the rollout no longer wants, whose spec then
-// stays as it is.
-func Applied(s State, kind, folder string, now time.Time) (State, bool) {
+// folder, whose run then was replaced (zero when it had none, or one of the
+// version already); ok is false for one the rollout no longer wants, whose spec
+// then stays as it is.
+func Applied(s State, kind, folder string, replaced Run, now time.Time) (State, bool) {
 	if s.Over() {
 		return s, false
 	}
@@ -368,15 +484,17 @@ func Applied(s State, kind, folder string, now time.Time) (State, bool) {
 		if s.Stage == Back || s.Moving != folder || !s.At.IsZero() {
 			return s, false
 		}
-		s.At, s.Forced = now, false
+		s.At, s.Replaced, s.Arrived, s.Forced = now, replaced, false, false
 		s.Switched = append(s.Switched, folder)
-		s.Delayed = slices.DeleteFunc(s.Delayed, func(d string) bool { return d == folder })
+		if !slices.Contains(s.Again, folder) { // else it waits until a new run comes
+			s.Delayed = without(s.Delayed, folder)
+		}
 		return s, true
 	case ReturnApplied:
 		if !slices.Contains(s.Switched, folder) {
 			return s, false
 		}
-		s.Switched = slices.DeleteFunc(s.Switched, func(d string) bool { return d == folder })
+		s.Switched = without(s.Switched, folder)
 		return s, true
 	}
 	return s, false
@@ -421,7 +539,7 @@ func Resume(s State, o Obs) (State, []Effect) {
 	}
 	for _, name := range slices.Clone(s.Switched) {
 		if f, ok := o.folder(name); ok && f.Version != s.Version {
-			s.Switched = slices.DeleteFunc(s.Switched, func(d string) bool { return d == name })
+			s.Switched = without(s.Switched, name)
 			if name == s.Moving {
 				s.At = time.Time{}
 			}
@@ -433,7 +551,7 @@ func Resume(s State, o Obs) (State, []Effect) {
 			if s.Stage == Canary {
 				effs = append(effs, Effect{Kind: SetState, Version: s.Version, State: StateVerified})
 			}
-			s.Moving = ""
+			s.unmove()
 		} else {
 			s.At = o.Now
 		}
@@ -452,6 +570,15 @@ func listedOnly(switched []string, o Obs) []string {
 }
 
 func clone(s State) State {
-	s.Switched, s.Delayed = slices.Clone(s.Switched), slices.Clone(s.Delayed)
+	s.Switched, s.Delayed, s.Again = slices.Clone(s.Switched), slices.Clone(s.Delayed), slices.Clone(s.Again)
 	return s
+}
+
+// unmove ends the switch or the judging of Moving.
+func (s *State) unmove() {
+	s.Moving, s.At, s.Replaced, s.Arrived = "", time.Time{}, Run{}, false
+}
+
+func without(list []string, name string) []string {
+	return slices.DeleteFunc(list, func(x string) bool { return x == name })
 }
