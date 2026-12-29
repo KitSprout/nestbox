@@ -357,14 +357,16 @@ func (c lateLimit) NewTimer(d time.Duration) clock.Timer {
 }
 
 // untilConverted waits until the stand-in has written its half of the
-// conversion.
-func (m *host) untilConverted() {
-	for {
+// conversion, and says whether it has: one that never began is not waited for
+// without end.
+func (m *host) untilConverted() bool {
+	for end := clock.Real().Now().Add(time.Minute); clock.Real().Now().Before(end); {
 		if b, _ := os.ReadFile(m.lay.HostSettings()); string(b) == dataConverted {
-			return
+			return true
 		}
 		_ = clock.Sleep(context.Background(), clock.Real(), time.Millisecond)
 	}
+	return false
 }
 
 //gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
