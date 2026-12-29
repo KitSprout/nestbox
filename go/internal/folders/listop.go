@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 )
 
 // listSchema is the version of the list's reply.
@@ -45,9 +46,9 @@ type ListedExpiry struct {
 func (m *Module) listOp(call *core.Call) {
 	rep := ListReply{Schema: listSchema, Host: m.c.Host(),
 		Folders: []ListedFolder{{Short: core.EntryFolder, Path: m.c.Layout().Entry, State: stateEnabled,
-			Deliver: core.DeliveryOf(m.c, core.EntryFolder).Items}}}
+			Deliver: records.DeliveryOf(m.c, core.EntryFolder).Items}}}
 	for _, e := range m.list() {
-		f := ListedFolder{Short: e.Short, Path: e.Path, State: stateDisabled, Deliver: core.DeliveryOf(m.c, e.Short).Items}
+		f := ListedFolder{Short: e.Short, Path: e.Path, State: stateDisabled, Deliver: records.DeliveryOf(m.c, e.Short).Items}
 		if e.Enabled {
 			f.State = stateEnabled
 		}

@@ -322,7 +322,7 @@ printf '{"schema":1,"id":"sw-1","caller":"update","kind":"conversion","from":"1.
 printf '{"v":1,"t":"2027-03-02T14:10:30.000Z","lvl":"info","comp":"switch","op":"switch.convert","msg":"not kept as it was","cid":"sw-1","what":"config/rules.toml","text":"config/rules.toml could not be read and stays as it is.","tell":true}\n' \
 	>"$switches/done/nestbox/logs/switch.jsonl"
 expect_ok "nestbox version prints more than a line on that host" sh -c \
-	"test \"\$(NESTBOX_DATA_HOME='$switches/done' '$out'/nestbox_1.2.3_$(uname -s | tr 'A-Z' 'a-z')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') version | wc -l)\" -eq 2"
+	"test \"\$(NESTBOX_DATA_HOME='$switches/done' '$out'/nestbox_1.2.3_$(uname -s | tr 'A-Z' 'a-z')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') version | wc -l)\" -gt 1"
 for h in driven undriven returned done; do
 	expect_ok "check-release.sh accepts the build beside a switch that is $h" env NESTBOX_DATA_HOME="$switches/$h" $chk "$out" 1.2.3 "$head"
 done

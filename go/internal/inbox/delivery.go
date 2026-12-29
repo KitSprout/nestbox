@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/asking"
@@ -390,13 +391,13 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w world, open map[string]cl
 	for _, s := range w.sessions {
 		folders[s.Folder] = folders[s.Folder] || wanted[withoutHost(s.Address)]
 	}
-	talks := map[string]core.Talk{}
+	talks := map[string]records.Talk{}
 	for f, is := range folders {
 		if !is {
 			continue
 		}
-		list, err := core.Talks(m.c, tx, f)
-		if err != nil && !errors.Is(err, core.ErrNoReader) {
+		list, err := records.Talks(m.c, tx, f)
+		if err != nil && !errors.Is(err, records.ErrNoReader) {
 			return err
 		}
 		for _, t := range list {
@@ -429,11 +430,11 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w world, open map[string]cl
 			}
 			mode := t.Mode
 			if mode == "" {
-				mode = core.StartMode(m.c, s.Folder)
+				mode = records.StartMode(m.c, s.Folder)
 			}
 			k := [2]string{s.Folder, mode}
 			if _, known := takes[k]; !known {
-				takes[k] = core.TakesLine(m.c, s.Folder, mode)
+				takes[k] = records.TakesLine(m.c, s.Folder, mode)
 			}
 			p.Takes, p.DontAsk = takes[k], mode == modeDontAsk
 			if s.Active {
@@ -535,7 +536,7 @@ func (m *Module) readRecords() {
 				m.reading = false
 				return
 			}
-			core.AfterLogin(m.c, func() {
+			records.AfterLogin(m.c, func() {
 				m.reading = false
 				for _, l := range m.plan(open).Lines {
 					m.writeLine(l)
@@ -867,7 +868,7 @@ func (m *Module) settingRefused(key, folder, was, now string) error {
 	var k items.Known
 	if err := m.c.Tx(func(tx *store.Tx) error {
 		w, err := m.lookWorld(tx)
-		w.sessions = slices.DeleteFunc(w.sessions, func(s core.SessionRecord) bool { return s.Gone })
+		w.sessions = slices.DeleteFunc(w.sessions, func(s records.SessionRecord) bool { return s.Gone })
 		k = m.known(w)
 		return err
 	}); err != nil {
@@ -909,9 +910,9 @@ func (m *Module) settingSays(key, folder string) string {
 		modes := map[string]string{}
 		for _, it := range c.Now.Items {
 			if f := it.Session.Folder; it.Session.Address != "" {
-				modes[it.Session.Address] = core.StartMode(m.c, f)
-				list, err := core.Talks(m.c, tx, f)
-				if err != nil && !errors.Is(err, core.ErrNoReader) {
+				modes[it.Session.Address] = records.StartMode(m.c, f)
+				list, err := records.Talks(m.c, tx, f)
+				if err != nil && !errors.Is(err, records.ErrNoReader) {
 					return err
 				}
 				for _, t := range list {

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
@@ -84,7 +85,7 @@ func (m *Part) writeState(tx *store.Tx) error {
 	c := items.Checks{InUse: s.WardenVersion, InUseSince: s.UpdatedAt, Previous: s.PreviousBin, LastCheck: s.LastCheck, LastSuccess: s.LastSuccess,
 		FailingSince: s.FailingSince, Outcome: s.Outcome, Reason: s.Reason, Found: s.Found, WaitingSince: s.KeeperWaitSince, LastSwitch: s.LastSwitch}
 	if s.Waiting != "" {
-		c.Waits = &items.Waiting{Version: s.Waiting, Minimum: s.WaitingMinimum, First: s.WaitingFirst, Reason: coredecl.ReasonConversion}
+		c.Waits = &items.Waiting{Version: s.Waiting, Minimum: s.WaitingMinimum, First: s.WaitingFirst, Reason: api.ReasonConversion}
 	}
 	if err := m.rows.PutChecks(tx, c); err != nil {
 		return err

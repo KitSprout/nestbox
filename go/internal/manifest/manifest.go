@@ -256,6 +256,9 @@ type ManifestError struct {
 	// that nothing of the extension may be run, also not what was kept of it
 	// from before it had that number.
 	Rests bool
+	// Whole is the manifest where nothing is wrong with it but that it asks for something
+	// that this nestbox does not run yet; nil otherwise.
+	Whole *Manifest
 }
 
 func (e *ManifestError) Error() string { return strings.Join(e.Problems, "; ") }

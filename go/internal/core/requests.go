@@ -539,10 +539,10 @@ func (w *Warden) placeHand(call *Call, t decl.Tool, op decl.Op) bool {
 // handSession is the id a session opened by hand is recorded under, its own
 // where there is no record, and whether it is a service's session after all.
 func (w *Warden) handSession(session string) (id string, service bool) {
-	if w.handReader == nil {
+	if w.readers.Hand == nil {
 		return session, false
 	}
-	return w.handReader(session)
+	return w.readers.Hand(session)
 }
 
 // CodeScope is the code of a call refused for where its session is: one

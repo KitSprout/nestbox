@@ -33,7 +33,7 @@ func (c cannedReply) Call(api.Request) (api.Response, error) {
 func answerOf(t *testing.T, reply []byte, args ...string) []byte {
 	t.Helper()
 	var out, errOut strings.Builder
-	code := cli.Run(cli.Env{Decls: Declarations(), Client: coretest.Wire(Declarations(), cannedReply(reply)), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut,
+	code := cli.Run(cli.Env{Version: "1.0.0", Decls: Declarations(), Client: coretest.Wire(Declarations(), cannedReply(reply)), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut,
 		Clock: clock.Real(), Host: func() string { return "studio" }}, args)
 	if code != 0 {
 		t.Fatalf("nestbox %s: exit %d\n%s%s", strings.Join(args, " "), code, out.String(), errOut.String())
@@ -298,7 +298,7 @@ func checkText(t *testing.T, c decl.Command, file string, reply []byte) {
 	time.Local = time.UTC
 	defer func() { time.Local = local }()
 	var out, errOut strings.Builder
-	code := cli.Run(cli.Env{Decls: Declarations(), Client: coretest.Wire(Declarations(), cannedReply(reply)), Stdin: strings.NewReader(""), Stdout: &out,
+	code := cli.Run(cli.Env{Version: "1.0.0", Decls: Declarations(), Client: coretest.Wire(Declarations(), cannedReply(reply)), Stdin: strings.NewReader(""), Stdout: &out,
 		Stderr: &errOut, Clock: clocktest.New(coretest.Start), Terminal: true, Zone: time.UTC, Host: func() string { return "studio" }}, args)
 	got := out.String()
 	if errOut.Len() > 0 {

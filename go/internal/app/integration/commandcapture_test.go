@@ -184,7 +184,7 @@ func capTable() []capForm {
 		{name: "inbox", runs: join(both("inbox"), levels("inbox", "--all"),
 			both("inbox", "--folder", "web", "--state", "unread"), both("inbox", "--unclaimed"),
 			both("inbox", "--since", "1d", "--until", "1h"), both("inbox", "--from", "person:amy"), []capRun{plain("inbox", "-q")})},
-		{name: "inbox targets", runs: join(both("inbox", "targets"), []capRun{plain("inbox", "targets", "--json", "--fields", "target,kind")})},
+		{name: "inbox targets", runs: join(both("inbox", "targets"), []capRun{plain("inbox", "targets", "--json", "--fields", "target,via")})},
 		{name: "inbox read", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"inbox", "read", s.msgRead} }),
 			lazy(func(s *capStage) []string { return []string{"inbox", "read", s.msgRead, "--json"} }),
@@ -201,9 +201,13 @@ func capTable() []capForm {
 		{name: "api ack", runs: []capRun{failing([]int{exitNotHere}, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "later", "--reason", "no route"),
 			failing([]int{exitNotHere}, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "done", "--json"),
 			failing([]int{exitUsage}, "api", "ack", "--extension", "notes", "--id", "rep-1")}},
+		{name: "api targets", runs: []capRun{failing([]int{exitNotHere}, "api", "targets", "--extension", "notes", "--scheme", "person", "--targets", "[]"),
+			failing([]int{exitNotHere}, "api", "targets", "--extension", "notes", "--scheme", "person", "--targets", "[]", "--json")}},
 		{name: "api people", runs: []capRun{failing([]int{exitNotHere}, "api", "people", "--from", "notes"),
 			failing([]int{exitNotHere}, "api", "people", "--from", "notes", "--json")}},
 		{name: "api progress", runs: []capRun{
+			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "delivered"),
+			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "read", "--json"),
 			failing([]int{exitNotHere}, "api", "progress", "--from", "notes", "--id", "msg-nosuch", "--state", "delivered", "--note", "seen"),
 			failing([]int{exitNotHere}, "api", "progress", "--from", "notes", "--id", "msg-nosuch", "--state", "read", "--json")}},
 		{name: "changes", runs: join(both("changes"), levels("changes", "--all"), []capRun{plain("changes", "-q"), plain("changes", "--limit", "1")})},
@@ -271,7 +275,7 @@ func capTable() []capForm {
 		{name: "extensions check", runs: join(both("extensions", "check", exampleDir()), []capRun{
 			failing([]int{1}, "extensions", "check", "."), failing([]int{1}, "extensions", "check", ".", "--json"),
 			failing([]int{2}, "extensions", "check")})},
-		{name: "version", runs: join(both("version"))},
+		{name: "version", runs: append(levels("version"), plain("version", "--check"))},
 		{name: "backup", runs: levels("backup")},
 
 		// Forms that change the host, in an order that keeps each one's

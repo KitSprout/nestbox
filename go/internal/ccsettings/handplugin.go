@@ -1,10 +1,12 @@
 package ccsettings
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -41,6 +43,9 @@ type HandPlugin struct {
 	Plugin  Value `json:"plugin"`
 	Markets bool  `json:"markets"`
 	Plugins bool  `json:"plugins"`
+	// Other is where the marketplace leads when that is not this install's folder: the
+	// plugin is then that of another nestbox, which has the same names.
+	Other string `json:"other,omitempty"`
 }
 
 // Enabled says that the plugin is there and turned on.
@@ -48,30 +53,40 @@ func (s HandPlugin) Enabled() bool {
 	return s.Plugin.Present && strings.TrimSpace(string(s.Plugin.Raw)) == "true"
 }
 
-// On says that sessions opened by hand load the plugin: it is turned on, and Claude Code
-// knows where it comes from.
-func (s HandPlugin) On() bool { return s.Market.Present && s.Enabled() }
+// On says that sessions opened by hand load this install's plugin: it is turned on, and
+// Claude Code knows where it comes from.
+func (s HandPlugin) On() bool { return s.Other == "" && s.Market.Present && s.Enabled() }
 
-// Any says that the settings name the plugin or its marketplace.
-func (s HandPlugin) Any() bool { return s.Market.Present || s.Plugin.Present }
+// Any says that the settings name the plugin or its marketplace, and that they are not
+// another install's.
+func (s HandPlugin) Any() bool { return s.Other == "" && (s.Market.Present || s.Plugin.Present) }
 
 // Same says that both states hold the same of the two.
 func (s HandPlugin) Same(o HandPlugin) bool {
 	return s.Market.Equal(o.Market) && s.Plugin.Equal(o.Plugin)
 }
 
-// Turned is the state with the plugin on, or with neither it nor its marketplace.
+// Turned is the state with this install's plugin on, or with neither it nor its
+// marketplace; what is another install's stays when it is turned off and is replaced
+// when it is turned on.
 func (s HandPlugin) Turned(on bool) HandPlugin {
+	if !on && s.Other != "" {
+		return s
+	}
 	if !on {
 		return HandPlugin{Markets: s.Markets, Plugins: s.Plugins}
 	}
 	out := HandPlugin{Market: s.Market, Plugin: Value{Present: true, Raw: json.RawMessage("true")}, Markets: true, Plugins: true}
+	if s.Other != "" {
+		out.Market = Value{}
+	}
 	out.Market.Present = true
 	return out
 }
 
-// ReadHandPlugin reads the state from the user settings file.
-func ReadHandPlugin(userSettings string) (HandPlugin, error) {
+// ReadHandPlugin reads the state from the user settings file, for the install whose
+// marketplace is the folder market.
+func ReadHandPlugin(userSettings, market string) (HandPlugin, error) {
 	c, err := Read(File{Scope: User, Path: userSettings})
 	if err == nil {
 		err = c.ParseErr
@@ -96,6 +111,9 @@ func ReadHandPlugin(userSettings string) (HandPlugin, error) {
 	if err != nil {
 		return HandPlugin{}, fmt.Errorf("%s cannot be read: %w", userSettings, err)
 	}
+	if at := s.folder(market); !sameFolder(at, market) {
+		s.Other = at
+	}
 	return s, nil
 }
 
@@ -105,7 +123,8 @@ func (s HandPlugin) next(want HandPlugin, market string) []string {
 	switch {
 	case s.Plugin.Present && !want.Plugin.Present:
 		return []string{"uninstall", HandPluginID}
-	case want.Market.Present && !s.Market.Present:
+	case want.Market.Present && (!s.Market.Present || !sameFolder(s.folder(market), want.folder(market))):
+		// One that leads to another folder is replaced: the name is the same.
 		return []string{"marketplace", "add", want.folder(market)}
 	case s.Market.Present && !want.Market.Present:
 		return []string{"marketplace", "remove", HandMarket}
@@ -120,15 +139,30 @@ func (s HandPlugin) next(want HandPlugin, market string) []string {
 	return nil
 }
 
-// folder is the folder that the state's marketplace names, else market.
+// folder is the folder, or for a source of another kind the place, that the state's
+// marketplace names, else market.
 func (s HandPlugin) folder(market string) string {
 	var m struct {
-		Source struct{ Path string } `json:"source"`
+		Source struct{ Path, URL, Repo string } `json:"source"`
 	}
-	if json.Unmarshal(s.Market.Raw, &m) == nil && m.Source.Path != "" {
-		return m.Source.Path
+	if json.Unmarshal(s.Market.Raw, &m) != nil {
+		return market
 	}
-	return market
+	return cmp.Or(m.Source.Path, m.Source.URL, m.Source.Repo, market)
+}
+
+// sameFolder says whether a and b name one folder, by whichever links.
+func sameFolder(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	same := func(a, b string) bool {
+		ra, erra := filepath.EvalSymlinks(a)
+		rb, errb := filepath.EvalSymlinks(b)
+		return erra == nil && errb == nil && ra == rb
+	}
+	// The marketplace is a link that an install which has not finished lacks.
+	return same(a, b) || filepath.Base(a) == filepath.Base(b) && same(filepath.Dir(a), filepath.Dir(b))
 }
 
 // Commands are the claude plugin commands that lead from s to want, in their order.
@@ -144,9 +178,8 @@ func (s HandPlugin) Commands(want HandPlugin, market string) [][]string {
 			s.Plugin = on("true")
 		case "disable":
 			s.Plugin = on("false")
-		default:
-			s.Market = Value{Present: args[1] == "add"}
-			if !s.Market.Present {
+		case "marketplace":
+			if s.Market = want.Market; !s.Market.Present {
 				s.Plugin = Value{} // it goes with its marketplace
 			}
 		}
@@ -170,7 +203,7 @@ func (h HandPluginChange) Apply(ctx context.Context, want HandPlugin) (ran []str
 	var last []string
 	var failed error
 	for {
-		now, err := ReadHandPlugin(h.UserSettings)
+		now, err := ReadHandPlugin(h.UserSettings, h.Market)
 		if err != nil {
 			return ran, errors.Join(failed, err)
 		}

@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/messaging"
@@ -474,7 +475,7 @@ func TestAMessageToASessionOpenedByHandGoesToItsFolder(t *testing.T) {
 	w := newWorld(t, opt{folders: toFirst})
 	w.open("b", "web", "1")
 	w.open("local-1", "notes", "1")
-	i := slices.IndexFunc(w.sessions, func(s core.SessionRecord) bool { return s.ID == "local-1" })
+	i := slices.IndexFunc(w.sessions, func(s records.SessionRecord) bool { return s.ID == "local-1" })
 	w.sessions[i].Address, w.sessions[i].Kind = "", "by_hand"
 	to := w.mustSend("b", "local-1", "one")
 	if r := w.read(to); r.Target.Type != "folder" || r.Target.Address != "box/notes" {

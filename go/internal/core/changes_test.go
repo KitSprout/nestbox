@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/store"
@@ -623,8 +624,8 @@ func TestAnAppliedChangeSaysWhatIsTrueNowOfItsTarget(t *testing.T) {
 func TestAChangeConfirmedByASessionNamesItsAddressBesideTheRecordedCaller(t *testing.T) {
 	k := newModeKind()
 	sessions := &testModule{name: "sessions", start: func(c core.Core) error {
-		c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
-			return []core.SessionRecord{{ID: "cse_1", Address: "box/entry/1", Folder: "entry"}}, nil
+		c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
+			return []records.SessionRecord{{ID: "cse_1", Address: "box/entry/1", Folder: "entry"}}, nil
 		}))
 		return nil
 	}}

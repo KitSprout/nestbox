@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/bootfile"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -589,7 +590,7 @@ func TestTheStartAtBootIsReadWhenItIsAsked(t *testing.T) {
 		r.chk.restored = nil
 		r.chk.mu.Unlock()
 		got, n := "", 0
-		core.WithBoot(r.in.c, func(s string) { got = s; n++ })
+		records.WithBoot(r.in.c, func(s string) { got = s; n++ })
 		r.h.Settle()
 		if got != c.want || n != 1 || len(r.chk.restored) != 0 || len(r.open()) != 0 {
 			t.Errorf("%s: %q, %d answers, put back %q", name, got, n, r.chk.restored)

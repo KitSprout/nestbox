@@ -168,12 +168,16 @@ func (p *Program) KeepBefore(id string) error {
 		return nil
 	}
 	p.DropBefore(p.Version)
-	return linkOrCopy(exe, p.kept(p.Version, id), os.Link)
+	return LinkOrCopy(exe, p.kept(p.Version, id), 0o755)
 }
 
-// linkOrCopy gives the file at from a second name, and where the file system
+// LinkOrCopy gives the file at from a second name, and where the file system
 // has no hard links, copies it.
-func linkOrCopy(from, to string, link func(string, string) error) error {
+func LinkOrCopy(from, to string, mode os.FileMode) error {
+	return linkOrCopy(from, to, mode, os.Link)
+}
+
+func linkOrCopy(from, to string, mode os.FileMode, link func(string, string) error) error {
 	if link(from, to) == nil {
 		return nil
 	}
@@ -181,7 +185,7 @@ func linkOrCopy(from, to string, link func(string, string) error) error {
 	if err != nil {
 		return err
 	}
-	return fsx.WriteFile(to, b, 0o755)
+	return fsx.WriteFile(to, b, mode)
 }
 
 // PutBefore puts a program of version that was kept back in its place. Where
@@ -196,7 +200,7 @@ func (p *Program) PutBefore(version string) {
 	exe := lay.NestboxExe(version)
 	b, err := os.ReadFile(keeps[0])
 	if same, serr := fsx.SameFile(p.Self, exe); err == nil && serr == nil && same {
-		if err = linkOrCopy(exe, p.ownPath(), os.Link); err == nil {
+		if err = LinkOrCopy(exe, p.ownPath(), 0o755); err == nil {
 			p.Self = p.ownPath()
 		}
 	}

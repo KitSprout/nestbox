@@ -8,7 +8,7 @@ import (
 	"errors"
 	"slices"
 
-	"nestbox/internal/core/coredecl"
+	"nestbox/internal/api"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/releases"
 	"nestbox/internal/versions/items"
@@ -88,7 +88,7 @@ func Below(oldest, minimum string) bool {
 func Find(ctx context.Context, in In) (Out, error) {
 	list, err := in.Src.List(ctx)
 	if errors.Is(err, releases.ErrNoRelease) {
-		return Out{Outcome: coredecl.OutcomeUpToDate}, nil
+		return Out{Outcome: api.OutcomeUpToDate}, nil
 	}
 	if err != nil {
 		return Out{}, err
@@ -108,7 +108,7 @@ func Find(ctx context.Context, in In) (Out, error) {
 		}
 		aside := in.Skip[r.Version]
 		if aside.State == items.Refused && in.AsRefused(ctx, r, aside) {
-			return Out{Version: r.Version, Outcome: coredecl.OutcomeRefused, Reason: aside.Reason, Waiting: waits}, nil
+			return Out{Version: r.Version, Outcome: api.OutcomeRefused, Reason: aside.Reason, Waiting: waits}, nil
 		}
 		c, err := read(ctx, r)
 		if err != nil {
@@ -129,7 +129,7 @@ func Find(ctx context.Context, in In) (Out, error) {
 			continue
 		}
 		if aside.State == items.Bad {
-			return Out{Version: r.Version, Outcome: coredecl.OutcomeBad, Waiting: waits}, nil
+			return Out{Version: r.Version, Outcome: api.OutcomeBad, Waiting: waits}, nil
 		}
 		return Out{Version: r.Version, Take: &c, Waiting: waits}, nil
 	}
@@ -137,9 +137,9 @@ func Find(ctx context.Context, in In) (Out, error) {
 	case waits != nil:
 		return Out{Waiting: waits}, nil
 	case badWaits != "":
-		return Out{Version: badWaits, Outcome: coredecl.OutcomeBad}, nil
+		return Out{Version: badWaits, Outcome: api.OutcomeBad}, nil
 	}
-	return Out{Version: list[0].Version, Outcome: coredecl.OutcomeUpToDate}, nil
+	return Out{Version: list[0].Version, Outcome: api.OutcomeUpToDate}, nil
 }
 
 // AsRefused says whether the site still has for a refused release what it was refused
@@ -205,7 +205,7 @@ func byWay(ctx context.Context, in In, read func(context.Context, releases.Relea
 func RefusedOr(r releases.Release, err error) (Out, error) {
 	var ref *releases.RefusedError
 	if errors.As(err, &ref) {
-		return Out{Version: r.Version, Outcome: coredecl.OutcomeRefused, Reason: ref.Reason, Refused: ref}, nil
+		return Out{Version: r.Version, Outcome: api.OutcomeRefused, Reason: ref.Reason, Refused: ref}, nil
 	}
 	return Out{Version: r.Version}, err
 }

@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/serverholder"
 	"nestbox/internal/core/socket"
 	"nestbox/internal/core/statusdoc"
@@ -147,6 +148,8 @@ type Core interface {
 	// ReportAccounts or TokenCounter. Status, Text, Impact and SettingSays ask every contributor
 	// of their kind, in the order they were added.
 	Contribute(p Part)
+	// Records are the readers among them, for the package records.
+	Records() *records.Readers
 	Status() *statusdoc.Doc
 	Text(r hooktext.Request) hooktext.Piece
 	Impact(folder string, kind ImpactKind) []string

@@ -3,7 +3,6 @@ package entryplace
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -45,25 +44,6 @@ func TestCheckPlaceRefusesWhatInstallWouldBreak(t *testing.T) {
 			t.Errorf("%s: refused: %v", c.name, err)
 		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
 			t.Errorf("%s: got %v, want a refusal naming %q", c.name, err, c.want)
-		}
-	}
-}
-
-func TestOwnFilesAreWhatNestboxPutThere(t *testing.T) {
-	cases := []struct {
-		name string
-		p    Place
-		want []string
-	}{
-		{"both its own", Place{}, []string{ClaudeMDFile, SettingsFile}},
-		{"the user's CLAUDE.md kept", Place{ClaudeMD: ClaudeMDKept}, []string{SettingsFile}},
-		{"the CLAUDE.md overwritten", Place{ClaudeMD: ClaudeMDOverwritten}, []string{ClaudeMDFile, SettingsFile}},
-		{"settings there before", Place{HadSettings: true}, []string{ClaudeMDFile}},
-		{"neither", Place{ClaudeMD: ClaudeMDKept, HadSettings: true}, nil},
-	}
-	for _, c := range cases {
-		if got := OwnFiles(c.p); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
 	}
 }

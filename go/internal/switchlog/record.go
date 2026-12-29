@@ -39,6 +39,56 @@ type records struct{ bytes.Buffer }
 
 func (r *records) Write(rec logx.Record) { r.Buffer.Write(logx.Encode(rec)) }
 
+// The operations of the other lines: how far a switch is, an attempt that failed,
+// and its end. What reads the conversions passes them over.
+const (
+	opStage = "switch.stage"
+	opFail  = "switch.fail"
+	opEnd   = "switch.end"
+)
+
+// NoteStage adds to the log of the switches that the stage of j begins.
+func NoteStage(lay layout.Layout, clk clock.Clock, j *Journal) error {
+	return note(lay, clk, j, func(log *logx.Logger) {
+		log.Info(opStage, "a stage begins", "stage", j.Stage, "kind", j.Kind, "caller", j.Caller, "from", j.From, "to", j.To)
+	})
+}
+
+// NoteFailure adds that an attempt at a stage of j failed as f says.
+func NoteFailure(lay layout.Layout, clk clock.Clock, j *Journal, f Failure) error {
+	return note(lay, clk, j, func(log *logx.Logger) {
+		log.Warn(opFail, f.Code, "an attempt failed", "stage", f.Stage, "attempts", j.Trial.Attempts, "detail", f.Detail, "to", j.To)
+	})
+}
+
+// NoteEnd adds how j ended.
+func NoteEnd(lay layout.Layout, clk clock.Clock, j *Journal) error {
+	return note(lay, clk, j, func(log *logx.Logger) {
+		log.Info(opEnd, "the switch ended", "outcome", j.Result.Outcome, "stage", j.Result.Stage, "why", j.Result.Code, "detail", j.Result.Detail,
+			"from", j.From, "to", j.To)
+	})
+}
+
+// note adds what say logs for the switch j to the log of the switches. Its one
+// writer is the driver, and what the driver runs while it waits for that.
+func note(lay layout.Layout, clk clock.Clock, j *Journal, say func(*logx.Logger)) error {
+	was, _, err := fsx.ReadIfExists(lay.SwitchLog())
+	if err != nil {
+		return err
+	}
+	var out records
+	out.Buffer.Write(was)
+	say(logx.New(&out, clk, nil, "switch").WithCID(j.ID))
+	return writeLog(lay, &out)
+}
+
+func writeLog(lay layout.Layout, out *records) error {
+	if err := fsx.EnsureDir(filepath.Dir(lay.SwitchLog())); err != nil {
+		return err
+	}
+	return fsx.WriteFile(lay.SwitchLog(), out.Bytes(), layout.FileMode)
+}
+
 // WriteRecord adds the lines of one conversion, made by the nestbox version in
 // the switch id, to the log of the switches. The log holds the last two
 // conversions, those of one switch being one, with whatever was written since
@@ -59,10 +109,7 @@ func WriteRecord(lay layout.Layout, clk clock.Clock, id, version string, lines [
 		}
 		log.Info(opConvert, "not kept as it was", "what", l.What, "entry", l.Entry, "text", l.Text, "tell", l.Tell, "version", version)
 	}
-	if err := fsx.EnsureDir(filepath.Dir(lay.SwitchLog())); err != nil {
-		return err
-	}
-	return fsx.WriteFile(lay.SwitchLog(), out.Bytes(), layout.FileMode)
+	return writeLog(lay, &out)
 }
 
 // sincePrevious is the log from the first line of the last conversion of a
