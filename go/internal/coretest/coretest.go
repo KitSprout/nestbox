@@ -91,6 +91,8 @@ type Options struct {
 	KeeperPID int
 	// Holder holds the servers of its folders in the keeper's place.
 	Holder *FakeHolder
+	// At is the data location; nil is a fresh one.
+	At *layout.Layout
 	// Before runs on the data location before the warden starts: to plant
 	// a damaged database, say.
 	Before func(layout.Layout)
@@ -169,7 +171,12 @@ type Harness struct {
 // and settles it.
 func New(t testing.TB, o Options, mods ...core.Module) *Harness {
 	t.Helper()
-	lay := TempLayout(t)
+	var lay layout.Layout
+	if o.At != nil {
+		lay = *o.At
+	} else {
+		lay = TempLayout(t)
+	}
 	if o.Before != nil {
 		o.Before(lay)
 	}

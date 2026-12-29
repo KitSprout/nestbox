@@ -16,26 +16,29 @@ import (
 func chosen(a extask.Answers) *manifest.ReportChoice { return a.Report }
 
 // sayReport shows what goes out with a report that a menu can turn on.
-func sayReport(r *console.Run, c manifest.ReportChoice) { r.Prose().Line(2, 4, extask.ReportText(c)) }
+func sayReport(r *console.Run, c manifest.ReportChoice) {
+	r.Prose().Line(2, 4, extension.ReportText(c))
+}
 
-// finish ends a command that wrote an extension's record with the line said.
+// finish ends a command that changed an extension with the line said; reply is the
+// change as the warden answered last about it, nil for none.
 // With first, "first report" or "report", it then waits for how the try that
 // follows the change ends; an interrupt ends the waiting alone.
-func finish(r *console.Run, name, first, said string) int {
-	if first == "" {
-		return r.Result("%s", said)
-	}
-	if !r.JSON {
-		r.Say("%s", said)
-		if r.ErrOut.Styled() {
-			r.Note("Giving %s its %s... (Ctrl+C ends the waiting only)", name, first)
+func finish(r *console.Run, name, first, said string, reply json.RawMessage) int {
+	if first != "" {
+		if !r.JSON {
+			r.Say("%s", said)
+			if r.ErrOut.Styled() {
+				r.Note("Giving %s its %s... (Ctrl+C ends the waiting only)", name, first)
+			}
+			said = ""
 		}
+		said = strings.TrimSpace(said + " " + tried(r, name, first))
 	}
-	how := tried(r, name, first)
-	if r.JSON {
-		how = said + " " + how
+	if r.JSON && reply != nil {
+		return r.Changed(said, reply)
 	}
-	return r.Result("%s", how)
+	return r.Result("%s", said)
 }
 
 func tried(r *console.Run, name, first string) string {

@@ -50,24 +50,10 @@ func appliedAtOnce(r *console.Run, p proposed) int {
 		line = fmt.Sprintf("%s is %s; run 'nestbox changes show %s' to follow it.", p.ID, p.State, p.ID)
 	}
 	if r.JSON {
-		return changed(r, line, p.raw)
+		return r.Changed(line, p.raw)
 	}
 	r.Say("%s", line)
 	return api.ExitOK
-}
-
-// changed prints the JSON of a command that made or answered a change: the change as
-// the warden's last reply about it has it, in the form of nestbox changes show, with
-// the line that a person reads.
-func changed(r *console.Run, line string, reply json.RawMessage) int {
-	if r.Cmd.JSON == nil {
-		return r.EmitResult(line, reply)
-	}
-	m := map[string]json.RawMessage{}
-	_ = json.Unmarshal(reply, &m)
-	m["message"], _ = json.Marshal(line)
-	b, _ := json.Marshal(m)
-	return r.Answer(r.Cmd, b)
 }
 
 const (
@@ -165,7 +151,7 @@ func endedAs(r *console.Run, reply json.RawMessage, line string) int {
 	if !r.JSON {
 		return api.ExitOK
 	}
-	return changed(r, line, reply)
+	return r.Changed(line, reply)
 }
 
 // notSo tells that a change did not become what was asked, or that it is not
@@ -289,7 +275,7 @@ func finishConfirmed(r *console.Run, s stateReply, resp api.Response) int {
 	case code != api.ExitOK:
 		return notSo(r, codeNotApplied, line)
 	case r.JSON:
-		return changed(r, line, resp.Data)
+		return r.Changed(line, resp.Data)
 	}
 	r.Say("%s", line)
 	return code

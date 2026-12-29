@@ -351,7 +351,7 @@ func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) i
 			// where the command has no form of its own, the members of the reply.
 			var b bytes.Buffer
 			if err := c.Render(data, textfmt.New(&b, textfmt.Plain, 0)); err == nil {
-				return changed(r, strings.TrimSpace(b.String()), data)
+				return r.Changed(strings.TrimSpace(b.String()), data)
 			}
 		}
 		return r.Answer(c, data)

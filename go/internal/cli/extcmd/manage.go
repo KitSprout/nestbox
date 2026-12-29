@@ -224,9 +224,9 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		first = "first report"
 	}
 	if len(m.Commands) == 0 {
-		return finish(r, name, first, name+" was added.")
+		return finish(r, name, first, name+" was added.", nil)
 	}
-	return finish(r, name, first, fmt.Sprintf("%s was added; run 'nestbox help %s' to see its commands.", name, name))
+	return finish(r, name, first, fmt.Sprintf("%s was added; run 'nestbox help %s' to see its commands.", name, name), nil)
 }
 
 // Available lists the extensions that can be added by name.
@@ -423,78 +423,52 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
-	first, code := set(r, x, m, a)
-	if code != nil {
-		return *code
+	first, made, e := set(r, x, m, a)
+	if e != nil {
+		return r.PrintError(e)
 	}
 	if a.Sending != nil && m.Messages.Send != "" { // else nobody was asked where its messages come in
-		e = deliverAs(r, x.Name, a)
+		if e := deliverAs(r, x.Name, a); e != nil {
+			return r.PrintError(failure("%s was changed, but the folders' subscriptions were not: %s; run 'nestbox extensions set %s' again",
+				x.Name, strings.TrimSuffix(e.Error(), "."), x.Name))
+		}
 	}
-	// Once the locks are let go: a program is not run while they are held.
-	if a.Sending != nil || a.Report != nil || m.Service != nil {
-		told(r, x.Name, m.Service != nil)
-	}
-	if e != nil {
-		return r.PrintError(failure("%s was changed, but the folders' subscriptions were not: %s; run 'nestbox extensions set %s' again",
-			x.Name, strings.TrimSuffix(e.Error(), "."), x.Name))
-	}
-	return finish(r, x.Name, first, x.Name+" was changed.")
+	return finish(r, x.Name, first, made.said, made.reply)
 }
 
-// set writes the answers of an installed extension's menu into its record. It
-// gives what of its report is tried next, "" when there is nothing to wait
-// for; the exit code says it was not written.
-func set(r *console.Run, x *extension.Installed, m *manifest.Manifest, a extask.Answers) (first string, code *int) {
-	stop := func(n int) (string, *int) { return "", &n }
-	unlock, err := extension.TryLockExtension(r.Env.Layout, x.Name) // an update being prepared would write over it
-	if err != nil {
-		return stop(r.PrintError(failure("%v", err)))
-	}
-	defer unlock()
-	release, err := extension.Lock(r.Env.Layout, r.Env.Clock)
-	if err != nil {
-		return stop(failed(r, x.Name+" was not changed", err))
-	}
-	defer release()
-	now, e := open(r, x.Name)
-	if e != nil {
-		return stop(r.PrintError(e))
-	}
-	if now.Manifest == nil || now.Record.Version != x.Record.Version {
-		// The answers were given for the version the menu showed.
-		return stop(r.PrintError(failure("%s was updated meanwhile and is not changed; run 'nestbox extensions set %s' again", x.Name, x.Name)))
-	}
-	rec := now.Record
-	rec.Settings, rec.Allowed = a.Settings, a.Allowed
+// set has what the menu changed made as a change, the secrets typed beside it. It gives
+// what of its report is tried next, "" when there is nothing to wait for, and how the
+// change stands.
+func set(r *console.Run, x *extension.Installed, m *manifest.Manifest, a extask.Answers) (first string, made standing, e *api.Error) {
+	to := x.Record
+	to.Settings, to.Allowed, to.Report = a.Settings, a.Allowed, chosen(a)
 	if a.ServiceOff != nil {
-		rec.ServiceOff, rec.ServiceAsked = *a.ServiceOff, true
+		to.ServiceOff, to.ServiceAsked = *a.ServiceOff, true
 	}
 	if a.Sending != nil {
-		s, err := sendingOf(r, x.Name, a, rec.Messages)
-		if err != nil {
-			return stop(failed(r, x.Name+" was not changed", err))
-		}
-		rec.Messages = &s
+		to.Messages = a.Sending
 	}
-	old := rec.Report
-	rec.Report = chosen(a)
-	switch {
-	case rec.Report == nil || !rec.Report.On:
+	c := extension.SetContent{Extension: x.Name, Choices: extension.Between(x, to), From: x.Revision}
+	typed := map[string]string{}
+	for _, s := range m.Settings {
+		if v, given := a.Settings[s.Key]; s.Secret && given && v != extension.KeptSecret {
+			typed[s.Key], c.Secrets = v, append(c.Secrets, s.Key)
+		}
+	}
+	switch old := x.Record.Report; {
+	case to.Report == nil || !to.Report.On:
 	case old == nil || !old.On:
 		first = "first report"
-	case now.NotTaken() != "":
+	case x.NotTaken() != "":
 		first = "report"
 	}
-	settings, err := extension.SaveSecrets(r.Env.Layout, x.Name, m, rec.Settings)
-	if err == nil {
-		rec.Settings = settings
-		err = rows{r}.Write(x.Name, now.Revision, &rec)
-	}
-	if err != nil {
-		return stop(failed(r, x.Name+" was not changed", err))
-	}
-	record(r, "extension.set", "an extension's settings were changed", x.Name)
-	return first, nil
+	made, e = change(r, extension.KindSet, c, func(id string) *api.Error {
+		if len(typed) == 0 {
+			return nil
+		}
+		return ask(r, extension.OpSecrets, extension.SecretsArgs{ID: id, Values: typed}, nil)
+	})
+	return first, made, e
 }
 
 // Remove takes an extension away after a yes; its data stays.
@@ -522,17 +496,6 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
-	unlock, err := extension.TryLockExtension(r.Env.Layout, x.Name)
-	if err != nil {
-		return r.PrintError(failure("%v", err))
-	}
-	defer unlock()
-	switch now, err := (rows{r}).Row(x.Name); { // the question may have stood for long
-	case errors.Is(err, extension.ErrNotInstalled) || err == nil && now.Revision != x.Revision:
-		return failed(r, x.Name+" was not removed", extension.ErrChanged)
-	case err != nil:
-		return failed(r, x.Name+" was not removed", err)
-	}
 	if x.Record.Messages != nil {
 		// The folders' subscriptions that name it go first: nestbox writes them.
 		if _, e := messagesReady(r, x.Name, "removed"); e != nil {
@@ -543,30 +506,9 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 				x.Name, strings.TrimSuffix(e.Error(), ".")))
 		}
 	}
-	service := x.Manifest != nil && x.Manifest.Service != nil || x.Record.ServiceAsked
-	if service {
-		// Stopped before its files go; one that cannot be stopped now stops
-		// once nestbox runs, told below.
-		_ = stopService(r, "its background service")(x.Name)
+	made, e := change(r, extension.KindRemove, extension.RemoveContent{Extension: x.Name, From: x.Revision}, nil)
+	if e != nil {
+		return r.PrintError(e)
 	}
-	release, err := extension.Lock(r.Env.Layout, r.Env.Clock)
-	if err != nil {
-		told(r, x.Name, service) // the service stopped above starts again at once
-		return failed(r, x.Name+" was not removed", err)
-	}
-	defer release()
-	err = rows{r}.Write(x.Name, x.Revision, nil) // first, so that its commands are gone at once
-	if err == nil {
-		err = extension.Remove(r.Env.Layout, x.Name)
-	}
-	if err != nil {
-		told(r, x.Name, service) // what is left of it runs as it is, its service again at once
-		return failed(r, x.Name+" was not removed whole", err)
-	}
-	record(r, "extension.remove", "an extension was removed", x.Name)
-	told(r, x.Name, service) // also without a manifest: a service the keeper holds is stopped
-	if kept != "" {
-		return r.Result("%s was removed; %s.", x.Name, kept)
-	}
-	return r.Result("%s was removed.", x.Name)
+	return finish(r, x.Name, "", made.said, made.reply)
 }

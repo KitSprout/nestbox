@@ -228,6 +228,17 @@ func (m *Manifest) Command(name string) (Command, bool) {
 	return Command{}, false
 }
 
+// Actions are the commands that Claude may be let run.
+func (m *Manifest) Actions() []Command {
+	var out []Command
+	for _, c := range m.Commands {
+		if c.Kind == Action && c.Disabled == "" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // Setting finds a setting by its key.
 func (m *Manifest) Setting(key string) (Setting, bool) {
 	for _, s := range m.Settings {

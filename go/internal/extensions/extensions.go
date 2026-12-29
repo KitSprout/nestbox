@@ -9,8 +9,10 @@ import (
 	"fmt"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
+	"nestbox/internal/extensions/changes"
 	"nestbox/internal/extensions/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -34,6 +36,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.ServiceKind(extension.KindOfService)
 	tables.Declare(d)
 	declareWrites(d)
+	changes.Declare(d)
 	d.ExtensionCapability(manifest.MessagesCapability, manifest.InboxCapability, manifest.FetchCapability, manifest.ReportCapability,
 		manifest.ServiceCapability, manifest.HealthCapability, manifest.PageCapability)
 	d.ProtocolType(envelope.TypeHello, envelope.TypeItem, envelope.TypeReport, envelope.TypeNotice, envelope.TypeAnswer, envelope.TypeAck,
@@ -122,26 +125,30 @@ func (*Module) Declare(d *decl.Decl) {
 			"is not updated. It needs a terminal of your own.",
 		Details: "An extension's background service is stopped before its data is copied or swapped, and started again after; " +
 			"when it cannot be stopped, the version in use stays."})
-	d.Command(decl.Command{Name: "extensions set", Brief: "change an extension's settings and what Claude may run",
+	d.Command(decl.Command{Name: "extensions set", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "change an extension's settings and what Claude may run",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions set notes", Doc: "Change the settings of notes in a menu."},
 		},
 		Synopsis: "nestbox extensions set <name>",
-		Kind:     decl.CommandChange, Group: "extensions", NoFields: true,
+		Kind:     decl.CommandChange, Op: extension.KindSet, Group: "extensions", NoFields: true,
 		Help: "Show the menu of an extension's settings and of what Claude may run, with their present values; Enter on its " +
 			"Save row keeps the changes. A folder changed there does not move the files already in the old one. It needs a " +
 			"terminal of your own.",
 		Details: "For an extension with a background service the menu has the row `Runs its background service`: `no` stops " +
-			"it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs."})
-	d.Command(decl.Command{Name: "extensions remove", Brief: "remove an extension and keep its data", Cancelled: "Not removed.",
+			"it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs.\n\n" +
+			"What is saved is one change, listed by `nestbox changes --all`; `nestbox changes revert` puts the choices before back, but for a " +
+			"secret setting, of which no former value is kept. In an entry session Claude can propose such a change too, and asks you; " +
+			"a secret setting is given here alone."})
+	d.Command(decl.Command{Name: "extensions remove", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "remove an extension and keep its data", Cancelled: "Not removed.",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions remove notes", Doc: "Remove notes."},
 		},
 		Synopsis: "nestbox extensions remove <name>",
-		Kind:     decl.CommandChange, Group: "extensions", NoFields: true,
+		Kind:     decl.CommandChange, Op: extension.KindRemove, Group: "extensions", NoFields: true,
 		Help: "Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox " +
 			"keeps for it stays and is used again when it is added under the same name, but not the copy of it from before " +
-			"its last update; a folder it runs in is not touched. Its background service is stopped."})
+			"its last update; a folder it runs in is not touched. Its background service is stopped.",
+		Details: "The removal is listed by `nestbox changes --all`. In an entry session Claude can propose one too, and asks you."})
 	d.Command(decl.Command{Name: "extensions check", Brief: "check an extension you are writing",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions check ./notes", Doc: "Check the extension in the folder notes."},
@@ -184,6 +191,16 @@ func (m *Module) Start(c core.Core) error {
 	b.settle()
 	lists := newToolLists(c, b)
 	newWrites(c, b, lists.look)
-	newRuns(c, b, newServices(c, b))
+	running := newServices(c, b)
+	newRuns(c, b, running)
+	changes.Start(c, changeable{b, running})
 	return nil
 }
+
+// changeable is what the changes of an extension need of this module.
+type changeable struct {
+	*book
+	*services
+}
+
+func (x changeable) Changed(name string) { x.book.Changed(name) }

@@ -421,6 +421,18 @@ List the extensions this version of nestbox adds by name, each with what it is f
 | `rows[].homepage` | text or null | by default | the address of its own page; null when it names none |
 | `rows[].description` | text | by default | what it is for, in one line |
 
+## `nestbox extensions set --json`
+
+Show the menu of an extension's settings and of what Claude may run, with their present values.
+
+The fields are those of `nestbox backup restore --json`.
+
+## `nestbox extensions remove --json`
+
+Remove an extension after a yes or no: its commands, settings and what Claude may run go.
+
+The fields are those of `nestbox backup restore --json`.
+
 ## `nestbox report --json`
 
 Show the report of this host as an extension that asks for it is given it, and which extensions get it.
