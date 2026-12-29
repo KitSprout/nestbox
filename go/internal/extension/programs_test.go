@@ -45,14 +45,10 @@ func fifo(t *testing.T) (path string, line func() string) {
 // reading gives the lines of f one by one, each once it is there.
 func reading(t *testing.T, f *os.File) func() string {
 	r := bufio.NewReader(f)
-	return func() string {
-		t.Helper()
+	return clocktest.Lines(t, "a line of the program", func() (string, error) {
 		s, err := r.ReadString('\n')
-		if err != nil {
-			t.Fatalf("after %q: %v", s, err)
-		}
-		return strings.TrimSuffix(s, "\n")
-	}
+		return strings.TrimSuffix(s, "\n"), err
+	})
 }
 
 // shell is a run of body with /bin/sh as the program of an extension's command,
@@ -187,7 +183,7 @@ sleep 300 2>/dev/null >&2 & echo $!; i=0; while [ $i -lt 1000 ]; do i=$((i+1)); 
 				default:
 				}
 				clk.Advance(StopGrace)
-				d := <-got
+				d := clocktest.Receive(t, "the end of the run", got)
 				if d.err != nil || d.res.TimedOut != limit || d.res.Stopped == limit || d.res.Code != 1 {
 					t.Errorf("%+v", d)
 				}
@@ -214,7 +210,7 @@ func TestAProgramThatEndsWhenAskedLeavesNothing(t *testing.T) {
 	got := doing(ctx, r)
 	left := child(t, next())
 	clk.Advance(time.Minute)
-	if d := <-got; d.err != nil || !d.res.Stopped || d.res.TimedOut || d.res.Code != 1 {
+	if d := clocktest.Receive(t, "the end of the run", got); d.err != nil || !d.res.Stopped || d.res.TimedOut || d.res.Code != 1 {
 		t.Errorf("%+v", d)
 	}
 	gone(t, "what it started", left)
@@ -417,7 +413,7 @@ func TestAFetchThatIsStoppedEndsGitWithWhatItStarted(t *testing.T) {
 		t.Errorf("git runs in session %d, %v; want one of its own, %d", sid, err, pid)
 	}
 	cancel()
-	if err := <-got; err == nil || err.Error() != "the fetch was stopped" {
+	if err := clocktest.Receive(t, "the end of the fetch", got); err == nil || err.Error() != "the fetch was stopped" {
 		t.Errorf("%v", err)
 	}
 	gone(t, "what git started", left)
@@ -469,7 +465,7 @@ i=0; while [ $i -lt 1000 ]; do i=$((i+1)); sleep 0.01; done`, w)
 		t.Errorf("group %s, want its own, %d", group, pid)
 	}
 	cancel()
-	if why := <-got; !strings.Contains(why, "asked") {
+	if why := clocktest.Receive(t, "the end of the set-up", got); !strings.Contains(why, "asked") {
 		t.Errorf("%q", why)
 	}
 	gone(t, "the set-up", pid)

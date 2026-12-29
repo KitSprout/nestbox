@@ -237,7 +237,7 @@ func TestAFetchThatHangsIsEndedWithWhatItStartedAndLeavesNothing(t *testing.T) {
 	clk.BlockUntil(1)
 	start := clock.Real().Now()
 	clk.Advance(FetchLimit)
-	rep := <-done
+	rep := clocktest.Receive(t, "the end of the fetch", done)
 	// The program git started holds git's output open: had it stayed, Get
 	// would have waited out gitStopWait.
 	if waited := clock.Real().Now().Sub(start); waited >= gitStopWait {

@@ -175,7 +175,7 @@ func TestTheDetailsNameOnlyWhatExists(t *testing.T) {
 // refusals are the words with an underscore that details name and that are
 // not events: reasons a message is refused for, and what an item of a delivery list can
 // say.
-var refusals = []string{"target_unknown", "needs_action", "next_turn", "ask_first", "content = \"one_line\""}
+var refusals = []string{"target_unknown", "needs_action", "next_turn", "ask_first", "folded_line", "content = \"one_line\""}
 
 // Every group of settings keys has its introduction, and none is left over
 // from keys that are gone.

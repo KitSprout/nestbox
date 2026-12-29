@@ -152,6 +152,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Examples: []decl.Example{
 				{Line: "nestbox backup run", Doc: "Back up now, outside the daily schedule."},
 			},
+			Details:  "While a new nestbox is on trial or being switched to, the backup begins once that has ended.",
 			Synopsis: "nestbox backup run", Kind: decl.CommandAction, Op: OpBackupNow,
 			Group: "backup", Render: renderRun,
 			Help: "Run a backup now, without confirmation; nestbox backup shows its result."},

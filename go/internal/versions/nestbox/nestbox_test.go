@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/opened"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/whenidle"
@@ -40,6 +41,8 @@ import (
 // world stands in for the modules that own the busy fact and read the
 // settings files.
 type world struct {
+	jobs     coretest.Jobs // those of the other modules
+	jobsTold int           // how often jobs were told to have changed
 	c        core.Core
 	update   string            // lines of the host file's [update] table
 	restarts []string          // the restarts carried out: folder and reason
@@ -85,6 +88,7 @@ func (a alone) Start(c core.Core) error {
 			kept.Sweep(c, s)
 		}
 	}))
+	c.Contribute(core.RestartsAfterJobs()) // as the other part does
 	return a.Part.Start(c, items.Of(items.Nestbox, c.Log()), a.claude)
 }
 
@@ -103,6 +107,8 @@ func (*world) Name() string       { return "world" }
 func (*world) Declare(*decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	_ = w.jobs.Start(c)
+	c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { w.jobsTold++ }))
 	if w.plugin != "" {
 		c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 			d.Exe, d.Missing = "/c/claude", w.missing[folder]
@@ -640,11 +646,11 @@ func TestWithRestartIdleBusyServicesWaitAndTheModeChangeToNowRestartsThem(t *tes
 func TestWithRestartNowNoServiceRestartsWhileAJobThatARestartWouldCutIsUnderWay(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"now\"\n"})
-	e.w.c.Publish(facts.SetRestartBlock("backup", true))
+	e.w.jobs.Set("backup", true)
 	e.busy(true, "a", core.EntryFolder)
 	e.health("1.0.0", "1.0.0", nil)
 	e.wantRestarts("during the job")
-	e.w.c.Publish(facts.SetRestartBlock("backup", false))
+	e.w.jobs.Set("backup", false)
 	e.Settle()
 	e.wantRestarts("after it", "a", core.EntryFolder)
 }
@@ -1042,12 +1048,12 @@ func TestTheKeeperUpdateWaitsForAJobThatARestartWouldCutEvenWhenEveryFolderIsIdl
 	if err := os.Symlink(e.Layout.NestboxExe("1.0.0"), e.Layout.Bin()); err != nil {
 		t.Fatal(err)
 	}
-	e.w.c.Publish(facts.SetRestartBlock("login", true))
+	e.w.jobs.Set("login_renewal", true)
 	e.health("1.0.0", "1.1.0", nil)
 	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
 		t.Fatal("asked during a login renewal")
 	}
-	e.w.c.Publish(facts.SetRestartBlock("login", false))
+	e.w.jobs.Set("login_renewal", false)
 	e.Settle()
 	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 1 {
 		t.Fatalf("upgrade_keeper %+v", e.upgrades(ipc.TypeUpgradeKeeper))

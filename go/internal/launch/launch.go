@@ -164,6 +164,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.LineTaker(m.takesLine))
 	c.Contribute(core.ModeReader(m.startMode))
 	c.Contribute(core.SettingPart(m.inboundSays))
+	c.Contribute(core.SettingPart(m.belowSays))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) {
 		m.publishEnviron()
 		c.Services().InvalidateSpecs()
@@ -376,8 +377,12 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 // service with the settings s, whose start options are o; dir is the folder's path.
 func (m *Module) serviceFile(s *settings.Set, folder, dir string, o options) (serviceEnv, []byte) {
 	env := buildServiceEnv(m.inherited(s, roleOf(folder)))
+	below := ""
+	if records.DeliveryOf(m.c, folder).Below { // by the settings in force, as letsIn
+		below = m.c.Layout().NestboxExe(m.c.Version())
+	}
 	return env, buildServiceFile(fileInput{lay: m.c.Layout(), tools: m.tools, block: env.Block,
-		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode, accept: m.letsIn(s, folder, dir)})
+		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode, accept: m.letsIn(s, folder, dir), below: below})
 }
 
 // argv is the command line after the executable.

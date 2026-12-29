@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"nestbox/internal/api"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/setup/outcome"
@@ -18,10 +19,11 @@ import (
 )
 
 // dies runs an install that a hook ends in the middle, as a kill does.
-func dies(run func()) {
+func dies(t *testing.T, run func()) {
+	t.Helper()
 	ended := make(chan struct{})
 	go func() { defer close(ended); run() }()
-	<-ended
+	clocktest.Receive(t, "the end of the install", ended)
 }
 
 // inPlace has version placed and in place with the program that install runs
@@ -188,7 +190,7 @@ func TestAnotherBuildThatWasOnlyPlacedIsInstalledByTheNextInstall(t *testing.T) 
 				build := string(must(os.ReadFile(m.self)))
 				first := m.cfg
 				kill(m)
-				dies(func() { _, _ = m.change() })
+				dies(t, func() { _, _ = m.change() })
 				if m.program("1.0.0") != build {
 					t.Fatal("it was not killed after the program was placed")
 				}
@@ -219,7 +221,7 @@ func TestAnotherBuildThatWasOnlyPlacedIsInstalledByTheNextInstall(t *testing.T) 
 				m.converts(targetOK)
 				first := m.cfg
 				kill(m)
-				dies(func() { _, _ = m.change() })
+				dies(t, func() { _, _ = m.change() })
 				m.cfg = first
 				if typed {
 					m.cfg.Self = m.lay.NestboxExe("1.0.0")

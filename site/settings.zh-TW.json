@@ -479,6 +479,86 @@
     "en": "Have the entry treat messages as information only.",
     "to": "讓入口只把訊息當成參考資訊。"
   },
+  "events/about": {
+    "en": "Whether nestbox shows you its open events in your sessions, and how.",
+    "to": "Nestbox 是否在你的對話裡顯示未結束的事件，以及如何顯示。"
+  },
+  "events.notice.way/doc": {
+    "en": "Whether nestbox tells you of open events that need you: with your next turn in any session, or not at all.",
+    "to": "Nestbox 是否告訴你需要你處理的未結束事件：隨著你在任何對話的下一個回合顯示，或完全不顯示。"
+  },
+  "events.notice.way/details/1": {
+    "en": "As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage. It is left out in a turn in which the session listed the events.",
+    "to": "與 `inbox.notice.way` 相同，對象是 `nestbox events` 列為未結束的事件。Claude 不會收到這些內容，也不使用用量。對話在該回合列出過事件時不顯示。"
+  },
+  "values/`off` or `next_turn`": {
+    "en": "`off` or `next_turn`",
+    "to": "`off` 或 `next_turn`"
+  },
+  "events.notice.way/examples/1": {
+    "en": "Be shown in your turns what needs you.",
+    "to": "在你的回合裡顯示需要你處理的事件。"
+  },
+  "events.notice.format/doc": {
+    "en": "How the notice of events looks, as inbox.notice.format.",
+    "to": "事件提醒的樣式，與 inbox.notice.format 相同。"
+  },
+  "events.notice.format/details/1": {
+    "en": "The event's code stands where a message has its sender, and the folder with what happened where it has its first words.",
+    "to": "訊息顯示寄件者的位置改為事件代碼，顯示開頭文字的位置改為資料夾與發生的情況。"
+  },
+  "values/`folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}`": {
+    "en": "`folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}`",
+    "to": "`folded`、`folded_line`、`table`、`quote`、`plain`、`count`，或一行含有 `{count}`、`{senders}` 或 `{excerpt}` 的文字"
+  },
+  "events.notice.format/examples/1": {
+    "en": "Show one line below the answer.",
+    "to": "在回覆下方顯示一行。"
+  },
+  "events.notice.first/doc": {
+    "en": "Another form of the notice for the first time a session shows an event; unset: as events.notice.format.",
+    "to": "對話第一次顯示某個事件時使用的另一種樣式；未設定時與 events.notice.format 相同。"
+  },
+  "events.notice.first/examples/1": {
+    "en": "Show a new event in a table, and later ones as events.notice.format says.",
+    "to": "新事件以表格顯示，之後依 events.notice.format 的設定。"
+  },
+  "events.notice.repeat/doc": {
+    "en": "When a session shows the notice of events again while nothing is new, as inbox.notice.repeat.",
+    "to": "沒有新事件時，對話何時再次顯示事件提醒，與 inbox.notice.repeat 相同。"
+  },
+  "values/`always`, `once` or a length of time": {
+    "en": "`always`, `once` or a length of time",
+    "to": "`always`、`once` 或時間長度"
+  },
+  "events.notice.repeat/examples/1": {
+    "en": "Be shown the notice again only when there is a new event.",
+    "to": "只在有新事件時再次顯示提醒。"
+  },
+  "events.notice.codes/doc": {
+    "en": "Only events of these codes are told of; unset: of all that need you.",
+    "to": "只顯示這些代碼的事件；未設定時顯示所有需要你處理的事件。"
+  },
+  "values/an event's code or a list of them": {
+    "en": "an event's code or a list of them",
+    "to": "一個事件代碼，或事件代碼的清單"
+  },
+  "events.notice.codes/examples/1": {
+    "en": "Be told of a full disk alone.",
+    "to": "只顯示磁碟空間不足。"
+  },
+  "events.notice.folders/doc": {
+    "en": "The folders, the entry among them, in whose sessions the notice of events is shown; unset: in all.",
+    "to": "在哪些資料夾（可包含入口）的對話顯示事件提醒；未設定時全部顯示。"
+  },
+  "values/a folder's short name or `entry`, or a list of them": {
+    "en": "a folder's short name or `entry`, or a list of them",
+    "to": "一個資料夾的短名稱或 `entry`，或它們的清單"
+  },
+  "events.notice.folders/examples/1": {
+    "en": "Show it in the entry and in one folder alone.",
+    "to": "只在入口與一個資料夾顯示。"
+  },
   "folder/about": {
     "en": "One folder's own values. Set them with `--folder <name>`.",
     "to": "單一資料夾自己的值。用 `--folder <name>` 設定。"
@@ -700,8 +780,8 @@
     "to": "兩種紀錄都保留一年。"
   },
   "inbox/about": {
-    "en": "How much the host's inbox holds, and when status counts a message that is left lying.",
-    "to": "主機的收件夾可以容納多少訊息，以及訊息擱置多久會計入狀態。"
+    "en": "How much the host's inbox holds, when status counts a message that is left lying, and whether nestbox shows you in your sessions what nobody has.",
+    "to": "主機的收件夾可以容納多少訊息、訊息擱置多久會計入狀態，以及 Nestbox 是否在你的對話裡顯示無人認領的訊息。"
   },
   "inbox.capacity/doc": {
     "en": "The number of messages the inbox holds before it refuses writes from sessions.",
@@ -738,6 +818,90 @@
   "inbox.unread_warn_after/examples/1": {
     "en": "Count such a message only after three days.",
     "to": "這種訊息超過三天才計入。"
+  },
+  "inbox.notice.way/doc": {
+    "en": "Whether nestbox tells you of the inbox's unclaimed messages: with your next turn in any session, or not at all.",
+    "to": "Nestbox 是否告訴你收件夾裡無人認領的訊息：隨著你在任何對話的下一個回合顯示，或完全不顯示。"
+  },
+  "inbox.notice.way/details/1": {
+    "en": "With `next_turn` nestbox itself shows how many there are, with their senders and first words, in each turn that you begin. Claude is not given it and it spends no usage. The messages stay as they are: ask a session for them, or run `nestbox inbox --unclaimed`. It is left out in a turn in which the session listed or read the inbox, and in sessions you opened by hand.",
+    "to": "設為 `next_turn` 時，由 Nestbox 在你開始的每個回合顯示訊息數量、寄件者與開頭文字。Claude 不會收到這些內容，也不使用用量。訊息維持原狀：請某個對話處理，或執行 `nestbox inbox --unclaimed`。對話在該回合列出或讀取過收件夾時不顯示；你自行開啟的對話也不顯示。"
+  },
+  "inbox.notice.way/examples/1": {
+    "en": "Be shown in your turns what nobody has.",
+    "to": "在你的回合裡顯示無人認領的訊息。"
+  },
+  "inbox.notice.format/doc": {
+    "en": "How the notice of unclaimed messages looks: a folded row at the end of the turn, or a table, a quote or a line below the answer.",
+    "to": "無人認領訊息的提醒樣式：回合結束時的一列摺疊內容，或回覆下方的表格、引用或一行文字。"
+  },
+  "inbox.notice.format/details/1": {
+    "en": "`folded` is a row at the end of the turn with a line for each message, and `folded_line` one with a single line; an app may show either unfolded. `table`, `quote` and `plain` stand below the first text of the turn, `count` there as the number alone.",
+    "to": "`folded` 是回合結束時的一列，每則訊息一行；`folded_line` 則只有一行；App 可能不摺疊而直接顯示。`table`、`quote` 與 `plain` 顯示在該回合第一段回覆的下方，`count` 在同一位置只顯示數量。"
+  },
+  "inbox.notice.format/details/2": {
+    "en": "A line of your own stands there too: `{count}` is the number, `{senders}` who wrote, `{excerpt}` the first words of the newest. Markdown in it counts.",
+    "to": "自訂的一行也顯示在該處：`{count}` 是數量，`{senders}` 是寄件者，`{excerpt}` 是最新一則的開頭文字。其中的 Markdown 有效。"
+  },
+  "inbox.notice.format/details/3": {
+    "en": "What stands below an answer needs a hook in the service's settings, so a folder shows it from its service's next start. A session that nestbox opened by itself shows it as `folded_line`. In a session that others can read on claude.ai it looks like Claude's own words.",
+    "to": "顯示在回覆下方的樣式需要服務設定中的 hook，因此資料夾從其服務下次啟動起才會顯示。由 Nestbox 自行開啟的對話改以 `folded_line` 顯示。對話若開放他人在 claude.ai 閱讀，這些文字看起來會像是 Claude 所寫。"
+  },
+  "inbox.notice.format/examples/1": {
+    "en": "Show a table below the answer.",
+    "to": "在回覆下方顯示表格。"
+  },
+  "inbox.notice.format/examples/2": {
+    "en": "Show a line of your own below the answer.",
+    "to": "在回覆下方顯示自訂的一行。"
+  },
+  "inbox.notice.first/doc": {
+    "en": "Another form of the notice for the first time a session shows a message; unset: as inbox.notice.format.",
+    "to": "對話第一次顯示某則訊息時使用的另一種樣式；未設定時與 inbox.notice.format 相同。"
+  },
+  "inbox.notice.first/examples/1": {
+    "en": "Show a new message in a table, and later ones as inbox.notice.format says.",
+    "to": "新訊息以表格顯示，之後依 inbox.notice.format 的設定。"
+  },
+  "inbox.notice.repeat/doc": {
+    "en": "When a session shows the notice again while nothing is new: always, at each turn; after a length of time; or once, not at all.",
+    "to": "沒有新訊息時，對話何時再次顯示提醒：always，每個回合；經過一段時間後；或 once，不再顯示。"
+  },
+  "inbox.notice.repeat/details/1": {
+    "en": "A message that is new to the session brings the whole notice back, with those that it has shown before.",
+    "to": "出現對話尚未顯示過的訊息時，整則提醒會再次顯示，包含先前顯示過的訊息。"
+  },
+  "inbox.notice.repeat/examples/1": {
+    "en": "Be shown the notice again only when there is something new.",
+    "to": "只在有新訊息時再次顯示提醒。"
+  },
+  "inbox.notice.repeat/examples/2": {
+    "en": "Be shown it again after four hours, or when there is something new.",
+    "to": "四小時後，或有新訊息時，再次顯示。"
+  },
+  "inbox.notice.from/doc": {
+    "en": "Only messages of these senders are told of; unset: of all.",
+    "to": "只顯示這些寄件者的訊息；未設定時顯示全部。"
+  },
+  "inbox.notice.from/details/1": {
+    "en": "A sender is written as in `folder.deliver`: a folder, a session such as `notes/3`, `extension:<name>`, or a target's address such as `person:<name>`.",
+    "to": "寄件者的寫法與 `folder.deliver` 相同：資料夾、對話（例如 `notes/3`）、`extension:<name>`，或擴充功能對象的地址（例如 `person:<name>`）。"
+  },
+  "values/a sender or a list of them": {
+    "en": "a sender or a list of them",
+    "to": "一個寄件者，或寄件者的清單"
+  },
+  "inbox.notice.from/examples/1": {
+    "en": "Be told of the messages of two senders alone.",
+    "to": "只顯示兩個寄件者的訊息。"
+  },
+  "inbox.notice.folders/doc": {
+    "en": "The folders, the entry among them, in whose sessions the notice of unclaimed messages is shown; unset: in all.",
+    "to": "在哪些資料夾（可包含入口）的對話顯示無人認領訊息的提醒；未設定時全部顯示。"
+  },
+  "inbox.notice.folders/examples/1": {
+    "en": "Show it in the entry and in one folder alone.",
+    "to": "只在入口與一個資料夾顯示。"
   },
   "limits/about": {
     "en": "The caps on nestbox's own logs, and the free disk and memory below which you are told.",

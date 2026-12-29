@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 )
@@ -76,6 +77,9 @@ func (p *pair) connect(t *testing.T) (*Link, net.Conn) {
 	}
 	there := end(fds[1])
 	t.Cleanup(func() { there.Close() })
+	if err := there.SetReadDeadline(realClock.Now().Add(patience)); err != nil { // a line that does not come ends the test
+		t.Fatal(err)
+	}
 	return p.c.Link(end(fds[0])), there
 }
 
@@ -115,7 +119,7 @@ func TestNoLineIsLostOrDoubledBetweenWardens(t *testing.T) {
 			}
 			m, err := ipc.ReadMessage(there)
 			if err != nil {
-				<-l.ended
+				clocktest.Receive(t, "the end of the connection", l.ended)
 				break
 			}
 			if m.Line != text(next) {
@@ -160,7 +164,7 @@ func TestAProgramWaitsWhenNobodyTakesItsLines(t *testing.T) {
 			t.Fatalf("line %d: %v", i, err)
 		}
 	}
-	if n := <-wrote; n != 8<<10 {
+	if n := clocktest.Receive(t, "the program to have written all", wrote); n != 8<<10 {
 		t.Errorf("the program wrote %d lines", n)
 	}
 	p.c.Cut(l)
@@ -317,7 +321,7 @@ func TestAProgramThatClosesItsOutput(t *testing.T) {
 	p := newPair(t)
 	p.c.Tell(p.r.svc, 7)
 	p.write.Close()
-	<-p.r.read
+	clocktest.Receive(t, "the end of the output", p.r.read)
 	p.c.mu.Lock()
 	p.c.of[p.r.svc].front() // as the connection looks for lines
 	p.c.mu.Unlock()

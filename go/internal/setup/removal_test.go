@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -126,14 +126,19 @@ func (m *host) goesOn(run func(), at func(waited time.Duration)) (waited time.Du
 	ended := make(chan struct{})
 	go func() { defer close(ended); run() }()
 	for {
-		select {
-		case <-ended:
+		over := false
+		clocktest.Until("the command to end, or to sleep until its next look", func() bool {
+			select {
+			case <-ended:
+				over = true
+				return true
+			default:
+			}
+			next, armed := m.clk.Next()
+			return armed && next.Sub(m.clk.Now()) <= entryPollInterval
+		})
+		if over {
 			return m.clk.Now().Sub(began)
-		default:
-		}
-		if next, armed := m.clk.Next(); !armed || next.Sub(m.clk.Now()) > entryPollInterval {
-			_ = clock.Sleep(context.Background(), clock.Real(), 100*time.Microsecond)
-			continue
 		}
 		if at != nil {
 			at(m.clk.Now().Sub(began))

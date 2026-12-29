@@ -24,6 +24,7 @@ const testExe = "/opt/claude/2.1.350/claude"
 // setup_steps table), a busy source, extra environment for the launch spec,
 // and a listener for the trust refusals sent on.
 type world struct {
+	jobs          coretest.Jobs // those of the other modules
 	c             core.Core
 	setupDone     bool
 	noClaude      bool
@@ -44,6 +45,7 @@ func (w *world) Declare(d *decl.Decl) {
 }
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	_ = w.jobs.Start(c)
 	err := c.Tx(func(tx *store.Tx) error {
 		if !w.noClaude {
 			if _, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps VALUES (?, ?, 0)`, sysservice.ClaudeRow,

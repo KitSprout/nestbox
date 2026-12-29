@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/installed"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/keeperlink"
 	"nestbox/internal/core/launchspec"
 	"nestbox/internal/core/opened"
@@ -161,12 +162,14 @@ type Warden struct {
 	idleFns        map[string]func(ipc.Service, []byte)
 	specs          launchspec.Builder
 	startInputs    []func(done func()) bool
+	jobs           jobs.Book
 	statusParts    []statusdoc.Part
 	textParts      []hooktext.Contributor
 	gates          []helloGate
 	hello          helloState
 	impactParts    []ImpactContributor
 	settingParts   []func(key, folder string) string
+	turnTeller     func(folder string, opened bool) bool
 	settingChecks  []func(key, folder, was, now string) error
 	keepSink       KeepSink
 	readers        records.Readers // of what one module keeps and others need

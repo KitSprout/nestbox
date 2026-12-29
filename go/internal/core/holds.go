@@ -358,7 +358,8 @@ func (w *Warden) setWaits(of ipc.Service, list []whenidle.Wait) {
 // ends, or once the held service has ended by itself (a restart then stops
 // nothing, and the next start takes the newest spec). Just after the warden's
 // start they also wait a while for a launch spec that cannot be built yet, and
-// always for an input of it that is too old for a start (readFirst). The restarts and
+// always for an input of it that is too old for a start (readFirst). Those of some modules
+// also wait for the jobs that may not be cut short (RestartsAfterJobs). The restarts and
 // applies due now, of every module, are carried out by one restart.
 func (w *Warden) serviceIdle(of ipc.Service) {
 	if w.exiting || w.facts.Busy(of) {
@@ -380,7 +381,7 @@ func (w *Warden) serviceIdle(of ipc.Service) {
 	}
 	var run, keep []whenidle.Wait
 	for _, wt := range w.waits[of] {
-		if later && restarts(wt) {
+		if restarts(wt) && (later || w.jobs.Holds(wt.Module)) {
 			keep = append(keep, wt)
 		} else {
 			run = append(run, wt)
