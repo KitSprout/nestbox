@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudecheck"
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/records"
@@ -307,5 +308,62 @@ func TestNothingIsNamedWhileTheServiceIsHeldOrWaitsAfterACrash(t *testing.T) {
 	w.h.Settle()
 	if got := w.holds(record); got != recordOfB || w.h.Keeper.PID("web") == 0 {
 		t.Errorf("no longer held: %s", got)
+	}
+}
+
+// Claude Code takes up the session of a fresh record alone, so that one which names the
+// session already, as after a start that came to nothing, is written again at the start.
+func TestARecordThatNamesTheSessionAlreadyIsWrittenFresh(t *testing.T) {
+	t.Parallel()
+	for _, start := range []string{"a restart", "a boot"} {
+		w, record := firstWorld(t, strings.Replace(recordOfB, "cse_b", "session_b", 1)) // the other form of its id
+		old := clock.Real().Now().Add(-5 * time.Hour)
+		if err := os.Chtimes(record, old, old); err != nil {
+			t.Fatal(err)
+		}
+		if start == "a boot" {
+			w.h.RestartKeeper()
+			w.h.Settle()
+		} else {
+			w.restartNow("web")
+		}
+		info, err := os.Stat(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.ModTime().After(old.Add(time.Hour)) {
+			t.Errorf("%s: it is still of %s", start, info.ModTime())
+		}
+		if got := w.holds(record); got != strings.Replace(recordOfB, "cse_b", "session_b", 1) {
+			t.Errorf("%s: it holds %s", start, got)
+		}
+		if got := records.NamedFirst(w.c, "web"); len(got) != 1 {
+			t.Errorf("%s: named %+v", start, got)
+		}
+	}
+}
+
+// A start that was still to come when the service was held, as without a network after a
+// boot: the record is written again once it is held no longer.
+func TestARecordWrittenBeforeAHoldIsWrittenAgainAfterIt(t *testing.T) {
+	t.Parallel()
+	w, record := firstWorld(t, recordOfNone)
+	w.h.Keeper.Refuse = &ipc.Message{Type: ipc.TypeAck, Code: "not_now", Error: "not now"} // so nothing starts
+	w.h.RestartKeeper()
+	w.h.Settle()
+	if got := w.holds(record); got != recordOfB {
+		t.Fatalf("before the start: %s", got)
+	}
+	w.c.Services().Hold(ipc.Folder("web"), "login_invalid")
+	w.h.Settle()
+	old := clock.Real().Now().Add(-5 * time.Hour)
+	if err := os.Chtimes(record, old, old); err != nil {
+		t.Fatal(err)
+	}
+	w.h.Keeper.Refuse = nil
+	w.c.Services().Release(ipc.Folder("web"), "login_invalid")
+	w.h.Advance(time.Minute)
+	if info, err := os.Stat(record); err != nil || !info.ModTime().After(old.Add(time.Hour)) {
+		t.Errorf("after the hold it is still of %s, %v", info.ModTime(), err)
 	}
 }
