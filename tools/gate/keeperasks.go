@@ -38,7 +38,7 @@ var defaultKeeperAsks = []keeperAsk{
 	{"extensions/channel", []string{"channel_in", "its messages", "service facts"}, "the channels of the extensions' services, whose lines the keeper passes on"},
 	{"resources", []string{"its messages", "log_debug", "service facts"}, "the keeper's own log; the figures of every kind of service"},
 	{"versions/claude", []string{"service facts"}, "the Claude Code of each kind of service that runs it"},
-	{"versions/nestbox", []string{"first service", "health", "its messages", "switch", "switch_canary", "switch_proceed"}, "a switch of versions"},
+	{"versions/nestbox", []string{"first service", "its messages", "switch", "switch_canary", "switch_proceed"}, "a switch of versions"},
 }
 
 // toKeeper are the types of the messages that ask the keeper for something, by their
