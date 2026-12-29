@@ -8,6 +8,11 @@ an update. The program built from the tag `v0.4.1` ran each of its hook events (
 (`nestbox mcp`, as in the entry) against a socket that took the requests down and answered them; the input of the hooks and
 the arguments of the tools are made up, and the ids are replaced. `renew_login_code` has a code that never was one.
 
+`declared.json` holds what 0.4.1 declared: settings keys, answers, stored formats, operations, events and tools. The program of
+the tag `v0.4.1` wrote it from its own declarations, by a test laid over its source for that, since the one that writes it for
+later versions (`TestWriteWhatAReleaseDeclared`) is not in that version. The numbers of its answers and formats, all 1, were read
+from the constants in the same source. `changed.txt` names what of it went on purpose, and why.
+
 ## How it was made
 
 The program is built from the tag `v0.4.1` with the tests' own build switch and run as that release's integration layer
