@@ -17,7 +17,7 @@ type In struct {
 	Src     *releases.Source
 	Running string
 	Oldest  string // the lowest version of a running part; "" when none is known
-	// Skip are the versions set aside, refused or bad. A refused one is passed over
+	// Skip are the versions set aside: refused, bad or held. A refused one is passed over
 	// only while the site has for it what it was refused with.
 	Skip map[string]Aside
 	// Extensions says whether an extension is installed; it is asked for a conversion
@@ -32,11 +32,23 @@ type In struct {
 const (
 	Refused = "refused" // its content failed the verification
 	Bad     = "bad"     // it did not run here
+	Held    = "held"    // it runs, but something stands against its use
 )
 
 // Aside is a version set aside: its state, the reason, and for a refused one the mark
 // of what the site had for it.
 type Aside struct{ State, Reason, Mark string }
+
+// isSet says whether nothing the site has changes what speaks against it.
+func (a Aside) isSet() bool { return a.State == Bad || a.State == Held }
+
+// out is what is found where the version set aside is the one that would be taken.
+func (a Aside) out(version string, waits *Conversion) *Out {
+	if a.State == Held {
+		return &Out{Version: version, Outcome: api.OutcomeHeld, Reason: a.Reason, Waiting: waits}
+	}
+	return &Out{Version: version, Outcome: api.OutcomeBad, Waiting: waits}
+}
 
 // Out is what was found.
 type Out struct {
@@ -109,7 +121,7 @@ func Find(ctx context.Context, in In) (Out, error) {
 	}
 	read := in.reader()
 	var waits *Conversion
-	badWaits := ""
+	var asideWaits *Out // the highest one that needs a conversion, where it is set aside
 	for _, r := range list {
 		if in.Want != "" && r.Version != in.Want {
 			break
@@ -129,9 +141,9 @@ func Find(ctx context.Context, in In) (Out, error) {
 		}
 		if in.converts(c) {
 			switch {
-			case waits != nil || badWaits != "": // only the highest counts
-			case aside.State == Bad:
-				badWaits = r.Version
+			case waits != nil || asideWaits != nil: // only the highest counts
+			case aside.isSet():
+				asideWaits = aside.out(r.Version, nil)
 			default:
 				if waits, err = byWay(ctx, in, read, list, c); err != nil {
 					return Out{}, err
@@ -139,16 +151,16 @@ func Find(ctx context.Context, in In) (Out, error) {
 			}
 			continue
 		}
-		if aside.State == Bad {
-			return Out{Version: r.Version, Outcome: api.OutcomeBad, Waiting: waits}, nil
+		if aside.isSet() {
+			return *aside.out(r.Version, waits), nil
 		}
 		return Out{Version: r.Version, Take: &c, Waiting: waits}, nil
 	}
 	switch {
 	case waits != nil:
 		return Out{Waiting: waits}, nil
-	case badWaits != "":
-		return Out{Version: badWaits, Outcome: api.OutcomeBad}, nil
+	case asideWaits != nil:
+		return *asideWaits, nil
 	}
 	return Out{Version: list[0].Version, Outcome: api.OutcomeUpToDate}, nil
 }

@@ -171,7 +171,7 @@ func (u *updateFake) run(w *world, c Cmd) Result {
 		r := w.play(c)
 		if line == "status --verbose --json" && r.Code == 0 {
 			doc := u.decode(w, r)
-			doc["nestbox_version"] = u.newV
+			doc["nestbox"] = map[string]any{"version": u.newV}
 			return asJSON(w.t, doc)
 		}
 		return r
@@ -274,7 +274,7 @@ func (u *updateFake) olderStatus(w *world, c Cmd) Result {
 		folders = []any{}
 	}
 	return asJSON(w.t, map[string]any{"schema": 1, "folders": folders, "events": doc["events"],
-		"host": map[string]any{"name": doc["host"], "nestbox_version": runs, "system_service": doc["system_service"]}})
+		"host": map[string]any{"name": doc["host"], "nestbox_version": runs, "system_service": doc["install"].(map[string]any)["system_service"]}})
 }
 
 // newUpdateWorld is a world whose run starts with an older version.

@@ -100,7 +100,7 @@ func convertEnv(t *testing.T, s setup, i releases.Info, also ...releases.Info) *
 	}
 	e := newEnv(t, s)
 	e.m.readExe, e.m.checked = readTarget, checkTarget
-	e.health(s.version, s.version, nil)
+	e.health(s.version, s.version)
 	return e
 }
 
@@ -255,7 +255,7 @@ func TestUpdateRunHandsAConversionToTheKeeper(t *testing.T) {
 	if s := e.standing(); s != nothingStands {
 		t.Errorf("%q still stands: it would begin again on the data put back", s)
 	}
-	if len(e.tried()) != 0 || len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
+	if len(e.tried()) != 0 {
 		t.Error("another way was taken too")
 	}
 }
@@ -385,7 +385,6 @@ func TestTheUpdateWaitsForWhatItWouldCutShortAndSaysForWhat(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{}, toOne())
 	block := func(source string, on bool) { e.w.jobs.Set(source, on); e.Settle() }
-	e.health("1.0.0", "0.9.0", nil) // this version is on trial as the warden
 	e.w.jobs.Set(jobs.UsageRead, true)
 	block("login_renewal", true)
 	block("backup", true)
@@ -403,10 +402,7 @@ func TestTheUpdateWaitsForWhatItWouldCutShortAndSaysForWhat(t *testing.T) {
 	look("Waiting for the login renewal to end.")
 	block("login_renewal", false)
 	look("Waiting for the usage reading to end.")
-	e.w.jobs.Set(jobs.UsageRead, false)
-	e.Settle()
-	look("Waiting for the update on trial to end.")
-	e.health("1.0.0", "1.0.0", nil)
+	block(jobs.UsageRead, false)
 	if p := e.progress(); p.Outcome != outcomeStarted || e.journal() == nil {
 		t.Errorf("%+v", p)
 	}

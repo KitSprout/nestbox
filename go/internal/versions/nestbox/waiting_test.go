@@ -55,11 +55,11 @@ func (e *env) waits() string {
 	return v
 }
 
-// tried are the versions the keeper was asked to try as the warden.
+// tried are the versions whose update the keeper was handed.
 func (e *env) tried() []string {
 	var out []string
-	for _, m := range e.upgrades(ipc.TypeUpgradeWarden) {
-		out = append(out, m.Version)
+	for _, j := range e.handed() {
+		out = append(out, j.To)
 	}
 	return out
 }
@@ -186,11 +186,11 @@ func TestALowerReleaseIsTakenMeanwhile(t *testing.T) {
 			t.Errorf("the executable of %s was fetched %d times", v, n)
 		}
 	}
-	if s := e.switchText(); s != "new version 1.0.2" {
+	if s := e.switchText(); s != "switching to 1.0.2: warden" {
 		t.Errorf("shown as %q", s)
 	}
-	e.rolledBack("1.0.2")
-	if s := e.switchText(); s != "1.2.0 needs 'nestbox update run'" {
+	e.returned()
+	if s := e.switchText(); s != "1.2.0 needs 'nestbox update run'; the switch to 1.0.2 failed (warden: no hello)" {
 		t.Errorf("after the lower one failed its trial: shown as %q", s)
 	}
 }
@@ -244,18 +244,18 @@ func TestTheOldestRunningPartDecides(t *testing.T) {
 			e.w.plugin = c.plugin
 			e.Restart()
 		}
-		e.health(c.keeper, "1.0.0", nil)
+		e.health(c.keeper, "1.0.0")
 		if got := e.m.oldestPart(); got != c.oldest {
 			t.Errorf("%s: the oldest part is %q, want %q", c.name, got, c.oldest)
 		}
 	}
 	publish(e.site, info("1.1.0", "1.0.0", "0.9.0"))
-	e.health("0.9.0", "1.0.0", nil)
+	e.health("0.9.0", "1.0.0")
 	e.Advance(time.Hour)
 	if e.waits() != "1.1.0" || len(e.tried()) != 0 {
 		t.Errorf("below its minimum: waits %q, tried %v", e.waits(), e.tried())
 	}
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.Advance(time.Hour)
 	if e.waits() != "" || !slices.Equal(e.tried(), []string{"1.1.0"}) {
 		t.Errorf("all of this version: waits %q, tried %v", e.waits(), e.tried())

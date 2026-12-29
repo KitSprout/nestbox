@@ -490,6 +490,12 @@ bridge-transcript-{{id}}.jsonl
 == transcript_copy/end_session 2.1.328 2026-12-03 run
 {"request":{"reason":"archived","subtype":"end_session"},"request_id":"{{request}}","type":"control_request","uuid":"{{uuid}}"}
 
+== first_session/none 2.1.352 2026-12-24 run
+{"sessionId":"","environmentId":"{{environment}}","source":"standalone","pid":4711,"procStart":"Wed Dec  2 13:26:08 2026","dir":"/srv/web","machineId":"00000000-0000-0000-0000-000000000003","accountUuid":"00000000-0000-0000-0000-000000000002","organizationUuid":"00000000-0000-0000-0000-000000000001","environmentRevivedAt":1796217131097}
+
+== first_session/named 2.1.332 2026-12-02 run
+{"sessionId":"{{session}}","environmentId":"{{environment}}","source":"standalone","pid":4711,"procStart":"Wed Dec  2 13:26:08 2026","dir":"/srv/web","machineId":"00000000-0000-0000-0000-000000000003","accountUuid":"00000000-0000-0000-0000-000000000002","organizationUuid":"00000000-0000-0000-0000-000000000001","environmentRevivedAt":1796217131097}
+
 == consent_key 2.1.358 2026-12-28 program
 {"remoteDialogSeen":true}
 

@@ -16,7 +16,7 @@ import (
 	"nestbox/internal/textfmt"
 )
 
-func TestWithNoDestinationNoBackupRunsStatusShowsNotSetAndNoEventIsRecorded(t *testing.T) {
+func TestWithNoDestinationNoBackupRunsStatusHasNoneAndNoEventIsRecorded(t *testing.T) {
 	w, h := newWorld(t)
 	w.settings(h, `[backup]
 schedule = "`+localClock(h, time.Hour)+`"
@@ -25,7 +25,7 @@ schedule = "`+localClock(h, time.Hour)+`"
 	if s := state(t, h); s.Last != nil || s.Destination != "" {
 		t.Fatalf("a backup ran without a destination: %+v", s)
 	}
-	if got := w.hostBackup()["destination"]; got != "not set" {
+	if got := w.destination(); got != "" {
 		t.Fatalf("host.backup.destination = %v, want not set", got)
 	}
 	if evs := h.Events(true); len(evs) != 0 {

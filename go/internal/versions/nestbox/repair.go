@@ -16,14 +16,13 @@ import (
 	"nestbox/internal/store"
 )
 
-// relied are the versions the host relies on: the running warden's,
-// bin/nestbox's target and the known-good warden.
+// relied are the versions the host relies on: the running warden's, and the known-good
+// one, which bin/nestbox names.
 func (m *Part) relied() []string {
 	out := []string{m.c.Version()}
 	if t, err := os.Readlink(m.c.Layout().Bin()); err == nil {
 		out = append(out, versionOf(t))
 	}
-	out = append(out, m.c.Facts().Keeper().KnownGoodWarden)
 	var vs []string
 	for _, v := range out {
 		if releases.ValidVersion(v) && !slices.Contains(vs, v) {

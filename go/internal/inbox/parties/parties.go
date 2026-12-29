@@ -288,3 +288,14 @@ func itoa(n int) string {
 	}
 	return itoa(n/10) + string(rune('0'+n%10))
 }
+
+// Nameable is what a setting can name on this host now.
+func Nameable(c core.Core) (k items.Known, err error) {
+	err = c.Tx(func(tx *store.Tx) error {
+		w, err := Look(c, tx)
+		w.Sessions = slices.DeleteFunc(w.Sessions, func(s records.SessionRecord) bool { return s.Gone })
+		k = Known(c, w)
+		return err
+	})
+	return k, err
+}

@@ -95,6 +95,7 @@ type Module struct {
 	locator ccsettings.Locator
 	login   loginEnv
 	files   map[string]*fileState
+	firsts  map[string]*firstState
 	bg      sessions
 }
 
@@ -160,8 +161,9 @@ func (m *Module) Start(c core.Core) error {
 	}
 	c.Contribute(core.SpecPart(m.specPart))
 	c.Contribute(core.StartInput(m.readBeforeStart))
+	m.startFirst(c)
 	c.Contribute(core.StatusPart(m.statusPart))
-	c.Contribute(core.LineTaker(m.takesLine))
+	c.Contribute(core.LineTaker(m.takesLine, func(folder string) bool { return m.mayLetIn(folder, "") }))
 	c.Contribute(core.ModeReader(m.startMode))
 	c.Contribute(core.SettingPart(m.inboundSays))
 	c.Contribute(core.SettingPart(m.belowSays))
@@ -172,6 +174,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, func(d any) {
 		if r, ok := d.(core.FolderRemoved); ok {
 			m.forget(r.Short)
+			delete(m.firsts, r.Short)
 			m.stopRemoved(r.Short)
 		}
 	}))
@@ -371,6 +374,9 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	// carries it.
 	d.Env = setEnv(d.Env, envSettingsGen, digest(file))
 	d.TTY = false
+	if d.Sending && !d.Comparing {
+		d.Taken = func() { m.nameFirst(folder, d.LaunchSpec, d.ClaudeVersion) }
+	}
 }
 
 // serviceFile is the environment and the content of the settings file of the folder's
@@ -729,6 +735,10 @@ func (m *Module) forget(folder string) {
 // read from the settings files now.
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	const source = "Claude Code's settings files"
+	unread := func(folder string) {
+		b.UnreadFolder(folder, "sandbox", source, b.Now())
+		b.UnreadFolder(folder, "can_bypass_confirmation", source, b.Now())
+	}
 	s := m.c.Settings()
 	for _, folder := range m.c.Facts().Folders() {
 		path := m.c.Layout().Entry
@@ -737,21 +747,18 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 			path = spec.Cwd
 		}
 		if path == "" {
-			b.UnknownFolder(folder, "sandbox", source)
-			b.UnknownFolder(folder, "can_bypass_confirmation", source)
+			unread(folder)
 			continue
 		}
 		set, err := m.locator.Files(path)
 		if err != nil {
-			b.UnknownFolder(folder, "sandbox", source)
-			b.UnknownFolder(folder, "can_bypass_confirmation", source)
+			unread(folder)
 			continue
 		}
 		set.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())}
 		st := ccsettings.Sandbox(ccsettings.ReadEffective(set, optionsOf(s, folder).mode))
 		if st.Unknown {
-			b.UnknownFolder(folder, "sandbox", source)
-			b.UnknownFolder(folder, "can_bypass_confirmation", source)
+			unread(folder)
 			continue
 		}
 		b.Folder(folder, "sandbox", map[string]any{"in_effect": st.InEffect, "source": st.Source}, source)

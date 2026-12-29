@@ -6,30 +6,25 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/core/facts"
 	"nestbox/internal/decl"
 	"nestbox/internal/fakerelease"
-	"nestbox/internal/ipc"
 	"nestbox/internal/versions/items"
 )
 
 func TestARetriedBadVersionThatFailsAgainIsListedBadAgainAndNotAskedForByItself(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: "check_interval = \"1h\"\n", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
-	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "1.1.0", Detail: "no hello"})
-	e.Restart()
+	e.returned()
+	e.Advance(time.Minute)
 	e.updateNow()
-	if up := e.upgrades(ipc.TypeUpgradeWarden); len(up) != 2 || !up[1].Retry {
-		t.Fatalf("upgrade_warden %+v", up)
-	}
+	e.wantUpgrades("asked for", 2)
 	// The trial fails again: the keeper rolls back and the warden restarts.
-	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "1.1.0", Detail: "no hello"})
-	e.Restart()
+	e.returned()
 	if n := len(e.EventsOf("nestbox_rolled_back")); n != 2 {
 		t.Fatalf("rolled back events %d", n)
 	}
 	e.Advance(3 * time.Hour)
-	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 2 {
+	if n := len(e.tried()); n != 2 {
 		t.Fatalf("the version was asked for %d times", n)
 	}
 	if e.nestboxUpdate()["last_outcome"] != api.OutcomeBad {
@@ -72,9 +67,8 @@ func TestANestboxCheckThatFallsDueInASleepWhileAnotherRunsWaitsForIt(t *testing.
 
 func TestAKeeperThatWaitsIsToldByTheCalendar(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{laptop: true, version: "1.1.0"})
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true))
-	e.health("1.0.0", "1.1.0", nil)
+	e := updated(t, setup{laptop: true, journal: atServices()})
+	e.busy(true, "a")
 	for range 7 { // a laptop awake eight hours a day
 		if e.open("keeper_update_delayed") != 0 {
 			t.Fatal("told before a week was over")

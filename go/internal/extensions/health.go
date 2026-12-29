@@ -89,7 +89,7 @@ func (h *health) look(name string, then func()) {
 		}
 	}
 	for _, x := range h.book.list {
-		if name != "" && x.Name != name || !x.HasCheck() || x.Record.HealthEvery != 0 {
+		if name != "" && x.Name != name || !extension.HasCheck(x) || x.Record.HealthEvery != 0 {
 			continue
 		}
 		if last := h.last(x.Name); last == nil || h.age(last.At) >= extension.HealthRecheck {
@@ -106,11 +106,13 @@ func (h *health) look(name string, then func()) {
 	one()
 }
 
-// Looked has the checks run that run when somebody looks.
-func (b *book) Looked() {
-	if b.health != nil {
-		b.health.look("", func() {})
+// Looked has the checks run that run when somebody looks, and then calls then.
+func (b *book) Looked(then func()) {
+	if b.health == nil {
+		then()
+		return
 	}
+	b.health.look("", then)
 }
 
 // plan has the check of the extension name run at its interval, counted from its last answer.
@@ -133,7 +135,7 @@ func (h *health) plan(name string) {
 	h.timer[name] = h.c.At(h.c.Now().Add(wait), core.Act, "extensions.health", func() {
 		delete(h.timer, name)
 		h.book.Fresh(name, func() {
-			if x := h.book.of(name); x != nil && x.HasCheck() {
+			if x := h.book.of(name); x != nil && extension.HasCheck(x) {
 				h.start(x)
 			}
 			if h.runs[name] == nil && h.timer[name] == nil {
@@ -169,7 +171,7 @@ func (h *health) start(x *extension.Installed) {
 		switch {
 		case !there:
 		case row.Revision != r.revision: // it was changed meanwhile: the answer is of what was
-			if x := h.book.of(name); x != nil && x.HasCheck() && len(r.then) > 0 {
+			if x := h.book.of(name); x != nil && extension.HasCheck(x) && len(r.then) > 0 {
 				h.start(x)
 				if again := h.runs[name]; again != nil {
 					again.then = r.then

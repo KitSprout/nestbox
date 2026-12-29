@@ -314,6 +314,31 @@ func TestAStartOptionChangedByAConfirmedHandEditFallsBack(t *testing.T) {
 	}
 }
 
+// The fall-back writes over an edit by hand of the same option that waits, since the folder
+// has to come online again, and its event says which; one of another option stays.
+func TestAFallBackNamesTheEditByHandThatItWritesOver(t *testing.T) {
+	t.Parallel()
+	for edit, want := range map[string]string{"capacity = 9\n": "folder.capacity = 9", "capacity = \"nine\"\n": `folder.capacity = "nine"`,
+		"capacity = 9\nspawn = \"nowhere\"\n": "folder.capacity = 9", "capacity = 8\nmodel = \"opus\"\n": ""} {
+		w := newWorld(t, "")
+		w.confirmCapacity()
+		before := readFile(t, w.Layout.FolderSettings())
+		if !strings.Contains(before, "capacity = 8\n") {
+			t.Fatalf("the folder's file:\n%s", before)
+		}
+		writeFile(t, w.Layout.FolderSettings(), strings.Replace(before, "capacity = 8\n", edit, 1))
+		w.Advance(3*time.Minute + time.Second)
+		w.Advance(6 * time.Second)
+		ev := w.EventsOf("settings_rolled_back")
+		if len(ev) != 1 || ev[0].Fields["edited"] != want || strings.Contains(ev[0].What, "over an edit by hand that was not confirmed yet (folder.capacity = ") != (want != "") {
+			t.Errorf("%q: %+v", edit, ev)
+		}
+		if s := readFile(t, w.Layout.FolderSettings()); strings.Contains(s, "capacity") || strings.Contains(edit, "opus") != strings.Contains(s, "opus") {
+			t.Errorf("%q: the file:\n%s", edit, s)
+		}
+	}
+}
+
 func TestTheRolledBackStatusIsRebuiltAtAWardenRestart(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")

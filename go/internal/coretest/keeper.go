@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/channel"
 	"nestbox/internal/logx"
+	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
 )
 
@@ -54,15 +55,12 @@ type FakeKeeper struct {
 	// answered with; Taken runs once a switch was acknowledged.
 	Refusals map[string]*ipc.Message
 	Taken    func()
-	Version  string // its version, and the known-good warden's it names
+	// Given are the journals of the switches it was sent, as they stood then.
+	Given   []*switchlog.Journal
+	Version string // its version, and the known-good warden's it names
 	// KnownGood, when set, is the known-good warden's version it names
 	// instead of Version: a new warden that passed its trial.
 	KnownGood string
-	Trial     *ipc.KeeperTrial
-	// TrialEnds, asked at each health request, says that the trial of its own
-	// version is over, as the keeper sees it by bin/nestbox; nil: never. With
-	// it set the keeper takes no switch while it reports a trial.
-	TrialEnds func(ipc.KeeperTrial) bool
 	services  map[ipc.Service]ipc.ServiceProc // each one's last reported state
 	sups      map[ipc.Service]*fakeSup
 	specs     map[ipc.Service]ipc.LaunchSpec
@@ -135,6 +133,11 @@ func (k *FakeKeeper) Send(m ipc.Message) error {
 	m = k.wire(m)
 	k.mu.Lock()
 	k.sent = append(k.sent, m)
+	if m.Type == ipc.TypeSwitch {
+		if j, err := switchlog.Read(m.Journal); err == nil && j != nil {
+			k.Given = append(k.Given, j)
+		}
+	}
 	if !k.Silent {
 		k.take(m)
 	}
@@ -149,14 +152,18 @@ func (k *FakeKeeper) Send(m ipc.Message) error {
 // TellSwitch tells the warden of the switch of versions j, as the keeper does
 // at each change of its journal.
 func (k *FakeKeeper) TellSwitch(j *switchlog.Journal) {
+	k.mu.Lock()
+	k.queue(switchState(j))
+	k.mu.Unlock()
+	k.flush()
+}
+
+func switchState(j *switchlog.Journal) ipc.Message {
 	st := &ipc.SwitchState{To: j.To, Stage: j.Stage, Since: j.Since[j.Stage].Time}
 	if r := j.Result; r != nil {
 		st.Result = &ipc.SwitchResult{Outcome: r.Outcome, Stage: r.Stage, Code: r.Code, Detail: r.Detail, At: r.At.Time}
 	}
-	k.mu.Lock()
-	k.queue(ipc.Message{Type: ipc.TypeSwitchState, CID: j.ID, Switch: st})
-	k.mu.Unlock()
-	k.flush()
+	return ipc.Message{Type: ipc.TypeSwitchState, CID: j.ID, Switch: st}
 }
 
 // take acts on one message of the warden; the lock is held.
@@ -187,15 +194,12 @@ func (k *FakeKeeper) take(m ipc.Message) {
 			k.queue(ipc.Message{Type: ipc.TypeServiceState, Proc: &s})
 		}
 	case ipc.TypeHealth:
-		if t := k.Trial; t != nil && k.TrialEnds != nil && k.TrialEnds(*t) {
-			k.Trial = nil
-		}
 		var services []ipc.ServiceProc
 		for _, f := range k.reported() {
 			services = append(services, k.services[f])
 		}
 		k.queue(ipc.Message{Type: ipc.TypeHealthReply, ID: m.ID, CID: m.CID, Version: k.Version, Services: services,
-			KnownGoodWarden: k.knownGood(), KeeperTrial: k.Trial})
+			KnownGoodWarden: k.knownGood()})
 	case ipc.TypeSetState:
 		k.setState(m)
 		ack(nil)
@@ -240,12 +244,16 @@ func (k *FakeKeeper) take(m ipc.Message) {
 		default:
 			ack(nil)
 		}
-	case ipc.TypeSwitch: // it takes the switch; the journal is left alone and the warden runs on
-		if k.Trial != nil && k.TrialEnds != nil {
-			k.queue(ipc.Message{Type: ipc.TypeAck, ID: m.ID, CID: m.CID, Code: switchlog.CodeRunning, Error: "a keeper trial is under way"})
-			return
-		}
+	case ipc.TypeSwitch: // it takes the switch; the warden runs on, and of an update by itself it is told
 		ack(nil)
+		if j, err := switchlog.Read(m.Journal); err == nil && j != nil && j.Kind == switchlog.KindRolling && j.Caller == switchlog.CallerAutomatic {
+			self := switchlog.Self(proc.System())
+			j.Driver = &self
+			if err := switchlog.Write(m.Journal, j); err != nil {
+				k.T.Fatal(err)
+			}
+			k.queue(switchState(j))
+		}
 	default:
 		if !ipc.Known(m.Type) {
 			ack(logx.Code(fmt.Errorf("unknown message type %s", m.Type), ipc.CodeUnknownMessage))
@@ -293,7 +301,7 @@ func (k *FakeKeeper) Hello() {
 		services = append(services, k.services[f])
 	}
 	k.queue(ipc.Message{Type: ipc.TypeHello, Program: "keeper", Version: k.Version,
-		Versions: []int{ipc.ProtocolVersion}, KnownGoodWarden: k.knownGood(), KeeperTrial: k.Trial, Specs: specs,
+		Versions: []int{ipc.ProtocolVersion}, KnownGoodWarden: k.knownGood(), Specs: specs,
 		Services: services})
 	k.mu.Unlock()
 	k.flush()

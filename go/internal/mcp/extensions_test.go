@@ -60,12 +60,12 @@ func orders(t *testing.T, lay layout.Layout, allowed func() bool) func(api.Reque
 		h := manifest.ThisHost("0.3.0")
 		x, err := coretest.OpenExtension(lay, h, a.Extension)
 		if err != nil {
-			return api.Fail(extension.Gone(a.Extension, a.Command)), true
+			return api.Fail(coretest.RunGone(a.Extension, a.Command)), true
 		}
 		if x.Record.Allowed = nil; allowed() {
 			x.Record.Allowed = map[string]extension.Allowed{"issue add": {All: true}}
 		}
-		r, refused := x.Order(a, extension.RunCaller{Session: true, Tool: true, Folder: "web", Address: "studio/web/2"}, h, t0, nil)
+		r, refused := coretest.OrderRun(lay, x, a, coretest.RunCaller{Session: true, Tool: true, Folder: "web", Address: "studio/web/2"}, h, t0)
 		if refused != nil {
 			return api.Fail(refused), true
 		}

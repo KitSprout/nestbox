@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
@@ -14,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/app"
+	"nestbox/internal/docgen"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/status"
 )
@@ -295,29 +298,71 @@ func TestTheEntryComesOnlineWhenClaudeCodeIsVerifiedAfterTheSystemServiceStarted
 	m.stopSystemService()
 }
 
-// Every field a module writes into the status document has a place in the
-// default text.
-func TestEveryStatusFieldHasAPlaceInTheDefaultText(t *testing.T) {
+// Each field of the status has a place in the default text, and each is given by the
+// module it belongs to: one that is left out would read as none, or as no.
+func TestEveryStatusFieldIsGivenAndHasAPlaceInTheDefaultText(t *testing.T) {
 	scenario(t)
 	m, _ := claudeHost(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}})
 	m.waitEntry("online", isOnline)
-	var doc map[string]any
+	var reply struct {
+		Host    map[string]any
+		Folders []map[string]any
+		Sources map[string]status.Source
+	}
 	req, err := api.NewRequest("status_show", "test", map[string]bool{"verbose": true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.answer(req).DecodeData(&doc); err != nil {
+	if err := m.answer(req).DecodeData(&reply); err != nil {
 		t.Fatal(err)
 	}
-	check := func(section string, fields map[string]any) {
-		for f := range fields {
-			if _, ok := status.PlacementOf(section, f); !ok {
-				t.Errorf("the %s field %q has no place in the default text", section, f)
+	r := m.command("status", "--json", "--verbose")
+	var answer map[string]any
+	if err := json.Unmarshal([]byte(r.stdout), &answer); r.code != 0 || err != nil {
+		t.Fatalf("%v: %s", err, r)
+	}
+	if out := status.Unplaced(answer); len(out) > 0 {
+		t.Errorf("fields with no place in the default text: %q", out)
+	}
+	for _, d := range app.Declarations() {
+		for _, c := range d.Commands() {
+			if c.Name == "status" {
+				if err := docgen.CheckJSON(c, []byte(r.stdout), true); err != nil {
+					t.Error(err)
+				}
 			}
 		}
 	}
-	check("host", doc["host"].(map[string]any))
-	for _, f := range doc["folders"].([]any) {
-		check("folder", f.(map[string]any))
+	made := map[string]bool{"schema": true, "sources": true, "events": true, "folders": true}
+	for field, v := range answer {
+		given, there := reply.Host[field]
+		if !there && !made[field] {
+			t.Errorf("no module gives %s", field)
+		}
+		of, isObject := v.(map[string]any)
+		if in, _ := given.(map[string]any); isObject && !made[field] {
+			for member := range of {
+				if _, there := in[member]; !there && (member != "not_read" || field != "keeper") {
+					t.Errorf("no module gives %s.%s", field, member)
+				}
+				_, own := reply.Sources[field+"."+member]
+				if _, whole := reply.Sources[field]; !own && !whole && member != "not_read" {
+					t.Errorf("%s.%s has no source", field, member)
+				}
+			}
+		} else if _, has := reply.Sources[field]; !has && field != "schema" && field != "sources" && field != "folders" && field != "not_read" {
+			t.Errorf("%s has no source", field)
+		}
+	}
+	for i, f := range answer["folders"].([]any) {
+		for field := range f.(map[string]any) {
+			if _, there := reply.Folders[i][field]; !there {
+				t.Errorf("no module gives %s of the folder %v", field, reply.Folders[i]["folder"])
+			}
+		}
+	}
+	// The file has the same, whole.
+	if out := status.Unplaced(m.statusFile()); len(out) > 0 {
+		t.Errorf("in the file: %q", out)
 	}
 }

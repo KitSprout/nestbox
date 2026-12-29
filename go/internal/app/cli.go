@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"syscall"
 
@@ -121,9 +122,13 @@ func window(stdout io.Writer) func() (columns, rows int) {
 	return func() (int, int) { return textfmt.Window(f.Fd()) }
 }
 
+// anyReader opens a database of whatever later form to read in it what is there, where
+// a program works for another version than its own.
+const anyReader = math.MaxInt32
+
 // installedExtensions are the installed extensions by their names, by the database, and
 // those whose records an earlier version keeps as files.
-func installedExtensions(lay layout.Layout) (map[string]extension.Row, error) {
+func installedExtensions(lay layout.Layout, reader int) (map[string]extension.Row, error) {
 	out := map[string]extension.Row{}
 	for _, name := range extension.FormerNames(lay) {
 		var r extension.Row
@@ -136,7 +141,7 @@ func installedExtensions(lay layout.Layout) (map[string]extension.Row, error) {
 		}
 		out[name] = r
 	}
-	db, err := store.OpenReadOnly(lay.DB(), readerVersion)
+	db, err := store.OpenReadOnly(lay.DB(), reader)
 	if errors.Is(err, store.ErrMissing) {
 		return out, nil
 	}
@@ -158,7 +163,7 @@ func installedExtensions(lay layout.Layout) (map[string]extension.Row, error) {
 // extensionNames are their names with where each is from.
 func extensionNames(lay layout.Layout) map[string]string {
 	out := map[string]string{}
-	rows, _ := installedExtensions(lay) // without the database, those that are known
+	rows, _ := installedExtensions(lay, readerVersion) // without the database, those that are known
 	for name, r := range rows {
 		out[name] = r.Source.Address
 	}

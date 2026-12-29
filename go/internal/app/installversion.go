@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli"
 	"nestbox/internal/clock"
+	"nestbox/internal/decl"
 	"nestbox/internal/download"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
@@ -19,7 +20,11 @@ import (
 	"nestbox/internal/placing"
 	"nestbox/internal/releases"
 	"nestbox/internal/setup"
+	"nestbox/internal/setup/goback"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
+	"nestbox/internal/versions"
 )
 
 // installSite is the site from which `nestbox install --version` fetches: the official
@@ -77,10 +82,71 @@ func installFormsFor(lay layout.Layout) func(context.Context, map[string]int) (s
 	}
 }
 
-// checkExtensions has the program exe check each installed extension.
-func checkExtensions(lay layout.Layout, clk clock.Clock) func(context.Context, string) ([]placing.Resting, error) {
-	return func(ctx context.Context, exe string) ([]placing.Resting, error) {
-		rows, err := installedExtensions(lay)
+// installBack is what a way back to an earlier version goes by on this host: the forms
+// of the stored data, the saved copies and the versions in use.
+func installBack(lay layout.Layout) func(context.Context) (goback.In, error) {
+	return func(ctx context.Context) (goback.In, error) {
+		in := goback.In{InUse: switchlog.Versions{Nestbox: linkedVersion(lay), Extensions: map[string]string{}}}
+		formats := programFormats(programDecls())
+		for _, f := range hostForms(lay) {
+			if f.Name == switchlog.FormatSet && f.Problem != "" {
+				continue // a list that cannot be read counts where a copy is needed
+			}
+			if f.Problem != "" {
+				return in, errors.New(f.Label + ": " + f.Problem)
+			}
+			if f.Present {
+				// The copy's own list goes with the copy.
+				goes := f.Name == switchlog.FormatSet || slices.ContainsFunc(formats, func(d decl.Format) bool { return d.Name == f.Name && d.Copied })
+				in.Forms = append(in.Forms, goback.Form{Name: f.Name, Have: f.Form, InCopy: goes})
+			}
+		}
+		names, err := switchlog.SetNames(lay)
+		if err != nil {
+			return in, err
+		}
+		for _, name := range names {
+			l, err := switchlog.ReadList(lay.BackupSet(name))
+			in.Copies = append(in.Copies, goback.Copy{Name: name, List: l, Err: err})
+		}
+		rows, unread := installedExtensions(lay, anyReader)
+		for name, r := range rows {
+			in.InUse.Extensions[name] = r.Version // "" for one in a folder of the user's
+			if r.Version == "" && r.Source.Kind != extension.FromFolder {
+				in.InUse.Extensions[name] = "(version not known)"
+			}
+		}
+		in.InUse.ClaudeCode, err = claudeInUse(ctx, lay)
+		if err = errors.Join(unread, err); err != nil {
+			err = &setup.ExtensionsUnread{Err: err} // the way back is there all the same
+		}
+		return in, err
+	}
+}
+
+// claudeInUse is the version of Claude Code that the services run, by the database; ""
+// where it is not recorded.
+func claudeInUse(ctx context.Context, lay layout.Layout) (version string, err error) {
+	db, err := store.OpenReadOnly(lay.DB(), anyReader)
+	if errors.Is(err, store.ErrMissing) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	err = db.Tx(ctx, func(tx *store.Tx) error {
+		version, err = versions.ClaudeInUse(tx.Tx)
+		return err
+	})
+	return version, err
+}
+
+// checkExtensions has the program exe check each installed extension, or those named in
+// versions, at the version given there.
+func checkExtensions(lay layout.Layout, clk clock.Clock) func(context.Context, string, map[string]string) ([]placing.Resting, error) {
+	return func(ctx context.Context, exe string, versions map[string]string) ([]placing.Resting, error) {
+		rows, err := installedExtensions(lay, anyReader)
 		if err != nil {
 			return nil, &setup.ExtensionsUnread{Err: err}
 		}
@@ -95,7 +161,15 @@ func checkExtensions(lay layout.Layout, clk clock.Clock) func(context.Context, s
 		h.LookPath = func(name string) (string, error) { return name, nil } // that program looks itself
 		var installed []placing.Installed
 		for _, name := range slices.Sorted(maps.Keys(rows)) {
-			installed = append(installed, extension.Look(lay, h, name, rows[name]).Found())
+			r := rows[name]
+			if v, there := versions[name]; there {
+				if r.Version = v; v != "" {
+					r.Source.Kind, r.Unread = extension.FromGit, "" // the version fetched then
+				}
+			} else if versions != nil {
+				continue
+			}
+			installed = append(installed, extension.Look(lay, h, name, r).Found())
 		}
 		host := placing.Host{Layout: lay, Clock: clk, Check: placing.CheckedBy, NameTaken: manifest.NameTaken}
 		return host.Resting(ctx, exe, installed, says.Words), nil

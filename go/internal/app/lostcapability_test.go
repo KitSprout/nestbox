@@ -108,7 +108,7 @@ func TestAVersionThatNoLongerNamesTheEndOfTheLogin(t *testing.T) {
 		if err := json.Unmarshal(b, &doc); err != nil {
 			t.Fatal(err)
 		}
-		text := status.Text(doc, time.UTC, 0)
+		text := status.Text(doc, time.UTC)
 		if got := strings.Contains(text, "claude_missing"); got != (listed != "") || !strings.Contains(text, listed) {
 			t.Errorf("%s: the full status:\n%s", when, text)
 		}
