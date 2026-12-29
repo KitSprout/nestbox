@@ -244,7 +244,7 @@ func TestEachFaultOfADownloadIsToldAsWhatItIs(t *testing.T) {
 		{name: "too many requests", fault: status(http.StatusTooManyRequests), kind: network, code: "fetch_failed", asked: 1, small: true},
 		{name: "a server error", fault: status(http.StatusBadGateway), kind: network, code: "fetch_failed", asked: 1, small: true},
 		{name: "cut off", fault: send(int64(len(exe)), exe[:100]), kind: network, code: "fetch_failed", asked: 1, small: true},
-		{name: "announced as too large", fault: send(1<<40, nil), kind: content, code: "fetch_failed", asked: 2},
+		{name: "announced as too large", fault: send(1<<40, nil), kind: content, code: "hash_mismatch", asked: 2},
 		{name: "shorter once", fault: first(send(-1, exe[:100])), asked: 2},
 		{name: "shorter twice", fault: send(-1, exe[:100]), kind: content, code: "hash_mismatch", asked: 2},
 		{name: "empty twice", fault: send(0, nil), kind: content, code: "hash_mismatch", asked: 2},

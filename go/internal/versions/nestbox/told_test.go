@@ -1,6 +1,7 @@
 package nestbox
 
 import (
+	"nestbox/internal/core/coredecl"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ func beforeSwitch(t *testing.T) *env {
 
 // waitsForOne has 1.1.0 wait as a check has found it.
 func (e *env) waitsForOne() {
-	e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), outcomeWaiting, "1.1.0"
+	e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), coredecl.OutcomeWaiting, "1.1.0"
 	e.m.conversionFound(&choice.Conversion{Target: contentsOf(toOne())})
 	e.Settle()
 }
@@ -55,7 +56,7 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 	}{
 		"it returned": {end(switchlog.OutcomeReturned, switchlog.CodeConvertFailed, "a table is damaged"),
 			"The switch to nestbox 1.1.0 failed at its stage convert (convert_failed); the previous version runs again.", true,
-			"newest release failed its trial; the switch to 1.1.0 failed (convert: a table is damaged)"},
+			"1.1.0 did not run here; the switch to 1.1.0 failed (convert: a table is damaged)"},
 		"it returned without a word": {end(switchlog.OutcomeReturned, switchlog.CodeStartFailed, ""),
 			"The switch to nestbox 1.1.0 failed at its stage convert (start_failed); the previous version runs again.", true,
 			"; the switch to 1.1.0 failed (convert: it did not start)"},

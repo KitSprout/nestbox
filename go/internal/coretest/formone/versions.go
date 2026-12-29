@@ -81,10 +81,11 @@ ALTER TABLE selfupdate_state ADD COLUMN switch_told TEXT NOT NULL DEFAULT '';`}}
 const versionsWere = `
 INSERT OR REPLACE INTO claudever_versions (version, state, reason, sha256, verified_at, ran_here, held_by)
 	SELECT version, CASE state WHEN 'in_use' THEN 'active' WHEN 'trial' THEN 'canary' ELSE state END, reason, sha256, verified_at, ran_here, held_by
-	FROM versions_items WHERE kind = 'claude' AND state != 'available';
+	FROM versions_items WHERE kind = 'claude' AND state NOT IN ('available', 'refused');
 INSERT OR REPLACE INTO claudever_state (id, channel, active, previous, last_check_at, last_outcome, last_success_at, failing_since, last_found)
-	SELECT 1, channel, in_use, previous, last_check_at, CASE last_outcome WHEN 'check_failed' THEN 'failed' WHEN 'refused' THEN 'below_minimum'
-	ELSE last_outcome END, last_success_at, failing_since, last_found FROM versions_checks WHERE kind = 'claude';
+	SELECT 1, channel, in_use, previous, last_check_at, CASE last_outcome WHEN 'check_failed' THEN 'failed'
+	WHEN 'refused' THEN CASE last_reason WHEN 'below_minimum' THEN 'below_minimum' ELSE 'up_to_date' END WHEN 'bad' THEN 'up_to_date'
+	WHEN 'held' THEN 'up_to_date' WHEN 'not_checked' THEN '' ELSE last_outcome END, last_success_at, failing_since, last_found FROM versions_checks WHERE kind = 'claude';
 INSERT OR REPLACE INTO selfupdate_versions (version, state, reason, sha256, placed_at)
 	SELECT version, CASE state WHEN 'in_use' THEN 'placed' WHEN 'verified' THEN 'placed' ELSE state END, reason, sha256, placed_at / 1000
 	FROM versions_items WHERE kind = 'nestbox' AND state != 'available';

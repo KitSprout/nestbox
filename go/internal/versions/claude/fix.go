@@ -64,7 +64,7 @@ func (m *Part) checkFiles() {
 	inUse := m.inUse()
 	var ts []target
 	for name, v := range m.vers {
-		if v.State == items.Downloading || v.State == items.Bad && !slices.Contains(inUse, name) {
+		if v.State == items.Downloading || v.State == items.Refused || v.State == items.Bad && !slices.Contains(inUse, name) {
 			continue
 		}
 		ts = append(ts, target{Version: name, Exe: m.c.Layout().ClaudeExe(name), Link: m.c.Layout().ClaudeLink(name),
@@ -433,7 +433,7 @@ func (m *Part) keepLinks() {
 	// A link of a version something may still start from stays: removing
 	// it could kill that start on macOS. The sweep deletes it with the
 	// version.
-	inUse := m.keep()
+	inUse := m.grounds().Keep(nil)
 	core.Go(m.c, "claude.links", 0, keep, func(_ context.Context, keep map[string]bool) (struct{}, error) {
 		if err := os.MkdirAll(l.ClaudeLinks(), layout.DirMode); err != nil {
 			return struct{}{}, err

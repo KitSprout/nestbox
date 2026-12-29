@@ -10,11 +10,11 @@ Host, read <time>
   claude_missing:    the time by which your login ends; the day that Claude Code's text gives is used, and without that nobody reminds you; claude auth status shows the login
   claude_missing:    which account is logged in; nestbox does not notice a login to another account; claude auth status shows it
   claude_missing:    a way to agree to Remote Control beforehand; a service asks once, and you answer it in a terminal
-  claude_update:     auto, channel latest; last check <time> found no new version
+  claude_update:     auto, channel latest; up to date; last check <time>
   entry_sender_only: off
   link:              missing: ~/.local/bin/nestbox
   logins:            valid, expiry unknown
-  nestbox_update:    off: this build has no release key, so no update checks
+  nestbox_update:    off: this build has no release key
   start_at_boot:     not checked, system service <name>
   usage_recording:   on, every 10m, last reading <time>
   4 values at their normal state are not shown.
