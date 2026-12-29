@@ -550,9 +550,10 @@ func firstWords(msg string, max int) string {
 }
 
 // readerTools are the tools whose answer carries other sessions' text:
-// nestbox's own by name, and Remote Control's reads of other sessions.
+// nestbox's own by name, and Remote Control's reads of other sessions. The status is
+// none: of a session it has at most the title of one that waits for the user.
 var readerTools = map[string]bool{"sessions_list": true, "sessions_history": true, "events_list": true,
-	"status_show": true, "inbox_list": true, "inbox_read": true, "inbox_claim": true, "blocked_read": true}
+	"inbox_list": true, "inbox_read": true, "inbox_claim": true, "blocked_read": true}
 
 // nestboxToolPrefix is the full name's prefix of nestbox's tools.
 const nestboxToolPrefix = "mcp__plugin_nestbox_nestbox__"
