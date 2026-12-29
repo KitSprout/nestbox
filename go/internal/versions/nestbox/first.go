@@ -72,7 +72,7 @@ func (m *Part) bringsFirst() *switchlog.Journal {
 		return nil
 	case j.Caller == switchlog.CallerUpdate:
 		return j
-	case j.Canary == nil && m.toldFirst != j.ID && (m.first != nil || m.claude.Tries() || m.claude.Lent() != ""):
+	case j.Canary == nil && m.toldFirst != j.ID && (m.first != nil || m.claude.Tries() || m.triedBefore() != ""):
 		return j
 	}
 	return nil
@@ -172,12 +172,15 @@ func (m *Part) chooseFirst() {
 		m.lookAtFirst()
 		return
 	}
-	if l := m.claude.Lent(); l != "" { // a warden before this one had it started
-		folder = l
+	s := &judged{folder: folder, by: by}
+	if m.triedBefore() != "" { // a warden before this one had it started
+		s = m.takeUp()
+		folder = s.folder
+	} else {
+		s.claude = m.claude.Lend(folder)
 	}
-	lent := m.claude.Lend(folder) || m.claude.Lent() == folder
-	m.c.Log().Info("nestbox.first", "one service starts first on the new version", "folder", folder, "were_online", len(from), "claude", lent)
-	m.first = &firstService{of: []*judged{{folder: folder, by: by, claude: lent}}}
+	m.c.Log().Info("nestbox.first", "one service starts first on the new version", "folder", folder, "were_online", len(from), "claude", s.claude)
+	m.first = &firstService{of: []*judged{s}}
 	m.c.Services().StartFirst(ipc.Folder(folder))
 	m.lookAtFirst()
 }
@@ -195,15 +198,15 @@ func (m *Part) chooseBrought(j *switchlog.Journal) {
 	if m.toldFirst == j.ID || m.c.Facts().Keeper().State != facts.KeeperRunning {
 		return
 	}
-	if folder := m.claude.Lent(); folder != "" { // a warden before this one had it restarted
-		m.first = &firstService{of: []*judged{{folder: folder, claude: true, by: m.c.Now().Add(m.scaled(api.OnlineWait))}}}
+	if m.triedBefore() != "" { // a warden before this one had it restarted
+		m.first = &firstService{of: []*judged{m.takeUp()}}
 		m.lookAtFirst()
 		return
 	}
-	now := j.Caller == switchlog.CallerUpdate || m.immediate()
+	now, asker := m.atOnce(), m.askerOf(j)
 	folder := ""
 	if j.Caller == switchlog.CallerUpdate {
-		folder = m.moved(askedFrom(j))
+		folder = m.moved(asker)
 	}
 	if folder == "" {
 		from := slices.DeleteFunc(m.wereOnline(), func(c candidate) bool { return c.held })
@@ -214,7 +217,7 @@ func (m *Part) chooseBrought(j *switchlog.Journal) {
 				return // it looks again once one of them is idle
 			}
 		}
-		folder = pickFirst(from, askedFrom(j))
+		folder = pickFirst(from, asker)
 	}
 	if folder == "" {
 		m.toldFirst = j.ID
@@ -237,8 +240,7 @@ func (m *Part) chooseBrought(j *switchlog.Journal) {
 	m.c.Log().Info("nestbox.first", "one service is restarted onto the new version first", "folder", folder, "claude", lent)
 	m.first = &firstService{of: []*judged{{folder: folder, pid: pid, claude: lent, by: m.c.Now().Add(m.scaled(api.OnlineWait))}}}
 	if pid != 0 {
-		m.order(folder, pid)
-		m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate, Now: now})
+		m.restartFirst(folder, pid, now)
 	}
 	m.lookAtFirst()
 }
@@ -308,7 +310,7 @@ func (m *Part) lookAtFirst() {
 	}
 	m.first.of = slices.DeleteFunc(m.first.of, func(s *judged) bool { en, _ := f.Enabled(s.folder); return !en })
 	if len(m.first.of) == 0 { // turned off meanwhile: another one
-		if m.claude.Lent() != "" {
+		if m.triedBefore() != "" {
 			m.claude.TakeBack()
 		}
 		m.endFirst()
@@ -321,6 +323,15 @@ func (m *Part) lookAtFirst() {
 		p, _ := m.c.Servers().State(s.folder)
 		running := p.State == ipc.StateRunning && p.PID != s.pid
 		if m.waitsIdle(s, p) {
+			if m.cannotWait(s) {
+				m.c.Services().CancelWait(ipc.Folder(s.folder), whenidle.Restart, "")
+				if m.claude.Lent() != "" {
+					m.claude.TakeBack()
+				}
+				m.endFirst()
+				m.chooseFirst()
+				return
+			}
 			s.by = now.Add(m.scaled(api.OnlineWait))
 		}
 		if running && !s.ran {

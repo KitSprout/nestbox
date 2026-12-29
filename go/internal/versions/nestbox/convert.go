@@ -460,14 +460,14 @@ func (m *Part) otherSwitch() bool {
 }
 
 // beginStops comes before the first step that stops a service: from here on
-// the update cannot be cancelled. The folders in which a turn runs and that
-// the switch reaches are named.
-func (m *Part) beginStops() {
+// the update cannot be cancelled. The folders in which a turn runs are named:
+// those that the switch of nestbox reaches, or, with a new Claude Code, all of them.
+func (m *Part) beginStops(all bool) {
 	p := &m.run.p
 	if p.Begun {
 		return
 	}
-	p.Begun, p.Interrupts = true, m.working(false)
+	p.Begun, p.Interrupts = true, m.working(all)
 	for _, folder := range m.claude.Interrupted() {
 		if !slices.Contains(p.Interrupts, folder) {
 			p.Interrupts = append(p.Interrupts, folder)
@@ -527,7 +527,7 @@ func (m *Part) handOver() {
 	if m.otherSwitch() {
 		return
 	}
-	m.beginStops()
+	m.beginStops(m.claude.Comes() != nil) // its rollout restarts every service
 	r.handing = true
 	m.dropStanding()
 	ready := func(j *switchlog.Journal) {

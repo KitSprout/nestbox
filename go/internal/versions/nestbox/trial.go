@@ -267,7 +267,7 @@ func (m *Part) lookAtServices() {
 		sp, _ := m.c.Servers().Spec(folder)
 		v := pluginVersion(m.c.Layout().NestboxVersions(), sp.Env)
 		m.running[folder] = runningService{pid: s.PID, version: v}
-		if v == m.c.Version() {
+		if v == m.c.Version() && !m.isFirst(folder) { // that one is restarted for another Claude Code
 			m.c.Services().CancelWait(ipc.Folder(folder), whenidle.Restart, "")
 		}
 	}

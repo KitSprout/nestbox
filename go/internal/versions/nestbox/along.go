@@ -1,7 +1,10 @@
 package nestbox
 
 import (
+	"slices"
+
 	"nestbox/internal/api"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
@@ -22,7 +25,82 @@ import (
 // with, so that no service is switched to that by itself.
 func (m *Part) coming() bool {
 	r := m.run
-	return r != nil && (r.p.State == runChecking || r.p.State == runGoing) || m.checking || m.up != nil || m.bringsFirst() != nil
+	return r != nil && (r.p.State == runChecking || r.p.State == runGoing) || m.checking || m.up != nil || m.bringsFirst() != nil || m.hurried()
+}
+
+// hurried says whether the update that this warden brings the services over for is one by
+// itself that the user has asked to finish at once: every service restarts with the keepers
+// then, and none before but the first.
+func (m *Part) hurried() bool { return m.brings() != nil && m.optsFor(m.c.Version()).Now }
+
+// atOnce says whether the first service is restarted whatever its sessions do.
+func (m *Part) atOnce() bool {
+	return m.wasAsked() || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow
+}
+
+// wasAsked says whether the user asked for the update under way, or to finish it at once.
+func (m *Part) wasAsked() bool {
+	j := m.c.Facts().Switching()
+	return j != nil && j.Caller == switchlog.CallerUpdate || m.hurried()
+}
+
+// askerOf is the folder that asked for the update j, or to finish it, "" for none.
+func (m *Part) askerOf(j *switchlog.Journal) string {
+	if by := m.st.By; m.hurried() && by != nil {
+		return by.Folder
+	}
+	return askedFrom(j)
+}
+
+// isFirst says whether the folder's service is being judged.
+func (m *Part) isFirst(folder string) bool {
+	return m.first != nil && slices.ContainsFunc(m.first.of, func(s *judged) bool { return s.folder == folder })
+}
+
+// triedBefore is the folder that tries a new Claude Code, or that is started once more
+// without it, as the rows have it; "" for none.
+func (m *Part) triedBefore() string {
+	if folder := m.claude.Lent(); folder != "" {
+		return folder
+	}
+	folder, _ := m.claude.Tried()
+	return folder
+}
+
+// takeUp is that folder's service, to be judged by this warden. Where the keeper was not
+// given what it is to run any more, its restart is ordered again.
+func (m *Part) takeUp() *judged {
+	folder := m.triedBefore()
+	_, failed := m.claude.Tried()
+	s := &judged{folder: folder, claude: failed == "", failed: failed, by: m.c.Now().Add(m.scaled(api.OnlineWait))}
+	p, _ := m.c.Servers().State(folder)
+	sp, held := m.c.Servers().Spec(folder)
+	if p.State != ipc.StateRunning || !held {
+		return s
+	}
+	comes := m.claude.Comes()
+	runs := comes != nil && (m.c.Layout().ClaudeVersionOf(sp.Exe) == comes.To) == s.claude && m.otherVersion(folder) == ""
+	if !runs || m.beingReplaced(folder) {
+		s.pid = p.PID
+	}
+	if !runs {
+		m.restartFirst(folder, p.PID, m.atOnce())
+	}
+	return s
+}
+
+// restartFirst has the first service of the process pid restarted, at once or once idle.
+func (m *Part) restartFirst(folder string, pid int, now bool) {
+	m.order(folder, pid)
+	m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate, Now: now})
+}
+
+// cannotWait says whether a first service that has not been restarted yet is given up for
+// another one: its folder is held, or at work in an update that cuts no turn. One that is
+// started once more waits, since only it tells whose fault it is.
+func (m *Part) cannotWait(s *judged) bool {
+	of := ipc.Folder(s.folder)
+	return s.failed == "" && (len(m.c.Services().Holds(of)) > 0 || !m.atOnce() && m.c.Facts().Busy(of))
 }
 
 // judgeClaude goes on with a first service that is judged for a new Claude Code too, by
@@ -36,8 +114,10 @@ func (m *Part) judgeClaude(s *judged, p ipc.ServiceProc, done, ok bool, reason s
 		return false, false, ""
 	case !s.claude: // without one, or by the one before
 		if s.failed != "" && online {
-			m.claude.SetAside(s.folder, items.Bad, s.failed)
+			m.claude.SetAside(s.folder, items.Bad, s.failed, false)
 			s.claudeOK = &no
+		} else if s.failed != "" {
+			m.claude.TakeBack() // nothing is said against it
 		}
 	case online && m.inStart() != nil:
 		m.claude.Online(s.folder)
@@ -48,7 +128,8 @@ func (m *Part) judgeClaude(s *judged, p ipc.ServiceProc, done, ok bool, reason s
 		}
 		if s.claudeOK = &yes; shows != "" {
 			s.claudeOK = &no
-			m.claude.SetAside(s.folder, items.Held, shows)
+			// In an update asked for the keepers restart it next.
+			m.claude.SetAside(s.folder, items.Held, shows, !m.wasAsked())
 			break
 		}
 		m.claude.Passed(s.folder)
@@ -59,13 +140,13 @@ func (m *Part) judgeClaude(s *judged, p ipc.ServiceProc, done, ok bool, reason s
 		if p.State != ipc.StateRunning {
 			s.failed = rollout.ReasonDidNotRun
 		}
-		if !m.claude.TakeBack() {
+		if !m.claude.Again(s.folder, s.failed) {
+			m.claude.TakeBack()
 			break // the one before is not started: there is no second try
 		}
 		m.c.Log().Info("nestbox.first", "the first service is started once more with the Claude Code before", "folder", s.folder, "why", s.failed)
 		s.pid, s.ran, s.by = p.PID, false, m.c.Now().Add(m.scaled(api.OnlineWait))
-		m.order(s.folder, p.PID)
-		m.c.Services().WhenIdle(ipc.Folder(s.folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate, Now: true})
+		m.restartFirst(s.folder, p.PID, m.atOnce() || p.State != ipc.StateRunning)
 		return false, false, ""
 	}
 	return done, ok, reason

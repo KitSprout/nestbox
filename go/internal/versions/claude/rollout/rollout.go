@@ -111,6 +111,11 @@ type State struct {
 	// All says that every service was started on Version together with a new nestbox;
 	// each is judged from the next Resume on.
 	All bool `json:"all,omitempty"`
+	// Tried is the folder whose service did not come online with Version and a new
+	// nestbox, for the reason Failed, and is started once more with Previous: that tells
+	// whose fault it is.
+	Tried  string `json:"tried,omitempty"`
+	Failed string `json:"failed,omitempty"`
 }
 
 // Moved is one of the folders switched together: At, Replaced and Arrived are its own,
@@ -178,6 +183,15 @@ func Pause(s State) (State, []Effect) {
 		s.Together = slices.DeleteFunc(s.Together, func(x Moved) bool { return x.Folder == m.Folder })
 	}
 	return s, effs
+}
+
+// GoesBack is the rollout s that has failed in the folder that was lent the version, the only
+// one that runs it.
+func GoesBack(s State) State {
+	s = clone(s)
+	s.First, s.Lent = s.Moving, false
+	s.unmove()
+	return s
 }
 
 // Over reports whether no rollout is in progress.
@@ -549,6 +563,15 @@ func verdict(s State, f Folder, o Obs, waited bool) (State, bool, []Effect) {
 		return fail(s, items.Bad, ReasonNotOnline, o)
 	}
 	return s, false, nil
+}
+
+// Suspended reports whether a switched service gets no verdict for a cause that can last: a
+// hold of another module, or no network.
+func Suspended(s State, o Obs) bool {
+	return slices.ContainsFunc(o.Folders, func(f Folder) bool {
+		_, judged := s.Judged(f.Name)
+		return judged && (f.HeldElsewhere || outage(s, f, o))
+	})
 }
 
 // Judging reports whether a switched service is being judged that is to have its verdict

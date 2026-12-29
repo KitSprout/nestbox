@@ -98,7 +98,7 @@ func cut(s, prefix string) (string, bool) {
 	return s[len(prefix):], true
 }
 
-func newPair(t *testing.T) *pair {
+func newPair(t *testing.T, also ...core.Module) *pair {
 	t.Helper()
 	p := &pair{works: func(string, string, string) bool { return true }, busy: map[string]bool{}, starts: map[string][]string{}, runs: map[string]facts.Run{},
 		site: fakerelease.NewClaude(t), own: fakerelease.NewNestbox(t)}
@@ -119,7 +119,7 @@ func newPair(t *testing.T) *pair {
 		if err := os.WriteFile(l.ClaudeExe(wasC), program(wasC), 0o755); err != nil {
 			t.Fatal(err)
 		}
-	}}, &rowsBefore{}, p, m)
+	}}, append([]core.Module{&rowsBefore{}, p, m}, also...)...)
 	p.Keeper.Hello()
 	p.Settle()
 	p.site.AddVersion(t, nowC, "linux-x64", program(nowC))
@@ -627,5 +627,288 @@ func TestAnUpdateThatConvertsGoesOnWithoutAClaudeCodeThatFails(t *testing.T) {
 			p.Advance(time.Hour)
 			p.wantRuns(name, map[string][]string{"a": {before, both, ownNew}, "b": {before, ownNew}, "c": {before, ownNew}, "entry": {before, ownNew}})
 		}
+	}
+}
+
+var all = []string{"a", "b", "c", "entry"}
+
+// byItself brings an update by itself to the stage in which the services come over, with
+// every folder at work but those named.
+func (p *pair) byItself(idle ...string) *switchlog.Journal {
+	p.T.Helper()
+	for _, f := range all {
+		p.setBusy(f, true)
+	}
+	p.Advance(25 * time.Hour)
+	j := p.given()
+	if j.Caller != switchlog.CallerAutomatic || (j.Claude != nil) != (p.state(nowC) == "verified") {
+		p.T.Fatalf("handed over %+v, the version is %q", j, p.state(nowC))
+	}
+	p.stage(j, switchlog.StageWarden)
+	p.stage(j, switchlog.StageServices)
+	j.WaitingFor = &switchlog.Waiting{What: switchlog.WaitIdle}
+	p.writes(j)
+	for _, f := range idle {
+		p.setBusy(f, false)
+	}
+	return j
+}
+
+// judged has the first service's sessions show their hooks, and the keeper write down what
+// it is told.
+func (p *pair) judged(j *switchlog.Journal, folder string) {
+	p.T.Helper()
+	p.Signal(folder, "s-"+folder, decl.HookSessionStart, nil)
+	p.Settle()
+	if c := p.canary(j); c == nil || c.Folder != folder || !c.OK || ok(c.ClaudeOK) != "works" {
+		p.T.Fatalf("told the keeper %+v; ran %q", c, p.starts)
+	}
+	p.writes(j)
+}
+
+// slowRead is an input of the launch specs that is read again before a start, once it is a
+// minute old, and that takes a second.
+type slowRead struct{ at time.Time }
+
+func (*slowRead) Name() string       { return "slowread" }
+func (*slowRead) Declare(*decl.Decl) {}
+func (r *slowRead) Start(c core.Core) error {
+	r.at = c.Now()
+	c.Contribute(core.StartInput(func(done func()) bool {
+		if c.Now().Sub(r.at) < time.Minute {
+			return false
+		}
+		c.At(c.Now().Add(time.Second), core.Observe, "slowread", func() { r.at = c.Now(); done() })
+		return true
+	}))
+	return nil
+}
+
+// A new Claude Code found while the services come over is tried at once in a folder that has
+// come over already; whatever else happens meanwhile, it is not judged before it has run.
+func TestAClaudeCodeFoundWhileTheServicesComeOverIsReallyTried(t *testing.T) {
+	t.Parallel()
+	p := newPair(t, &slowRead{})
+	p.site.SetChannel("latest", wasC)
+	j := p.byItself("a")
+	p.Advance(5 * time.Minute)
+	p.wantRuns("nestbox alone", map[string][]string{"a": {before, ownNew}, "b": {before}})
+	p.site.SetChannel("latest", nowC)
+	p.Advance(24*time.Hour + 30*time.Minute)
+	p.setBusy("c", false)
+	p.setBusy("c", true)
+	p.Advance(time.Hour)
+	if got := p.starts["a"]; !slices.Equal(got, []string{before, ownNew, both}) || p.state(nowC) == "bad" {
+		t.Fatalf("a ran %q, the version is %s", got, p.state(nowC))
+	}
+	if c := p.canary(j); c == nil || ok(c.ClaudeOK) != "works" {
+		t.Errorf("told the keeper %+v", c)
+	}
+}
+
+// The restart of the second try waits for what the start needs; what happens in another
+// folder in that moment does not drop it.
+func TestTheSecondTryIsNotDroppedWhileItWaits(t *testing.T) {
+	t.Parallel()
+	for _, asked := range []bool{true, false} {
+		p := newPair(t, &slowRead{})
+		p.works = func(_, _, v string) bool { return v == wasC }
+		var j *switchlog.Journal
+		if asked {
+			j = p.toServices()
+		} else {
+			j = p.byItself("a")
+			p.Advance(3 * time.Second)
+		}
+		for i := 0; i < 4000 && p.state(nowC) != "verified"; i++ {
+			p.Advance(100 * time.Millisecond)
+		}
+		p.setBusy("c", !p.busy["c"])
+		p.Advance(2 * api.OnlineWait)
+		if c := p.canary(j); c == nil || !c.OK || ok(c.ClaudeOK) != "fails" || p.state(nowC) != "bad" {
+			t.Errorf("asked %v: told the keeper %+v, the version is %s, a ran %q", asked, c, p.state(nowC), p.starts["a"])
+		}
+	}
+}
+
+// The user asks for the update that waits for idle folders: the first service twice, every
+// other one once with the keepers, that of the session last, before or after the first was
+// judged.
+func TestAnUpdateThatWaitsAndIsAskedForRestartsEachFolderOnce(t *testing.T) {
+	t.Parallel()
+	for _, judged := range []bool{false, true} {
+		p := newPair(t)
+		var j *switchlog.Journal
+		first, asker := "b", "a"
+		if judged {
+			j = p.byItself("b")
+			p.judged(j, "b")
+			p.asked(asker)
+		} else {
+			j = p.byItself()
+			p.asked(asker)
+			p.judged(j, first)
+		}
+		p.Advance(time.Minute)
+		p.wantRuns("before the keepers change", map[string][]string{"a": {before}, "b": {before, both}, "c": {before}, "entry": {before}})
+		if n := len(p.Keeper.Sent(ipc.TypeSwitchProceed)); n != 1 {
+			t.Fatalf("judged %v: gone on %d times", judged, n)
+		}
+		j.Caller, j.AskedBy = switchlog.CallerUpdate, &switchlog.Asker{Type: switchlog.AskedBySession, Folder: asker}
+		p.stage(j, switchlog.StageStart)
+		p.wantRuns("in start", map[string][]string{"a": {before}, "c": {before, both}})
+		p.ends(j, switchlog.OutcomeDone, "")
+		p.Advance(time.Minute)
+		p.wantRuns("at the end", map[string][]string{"a": {before, both}, "b": {before, both, both}, "c": {before, both}, "entry": {before, both}})
+	}
+}
+
+// The first service waits for a job. Its folder comes to be at work, or is held: another one
+// is tried. The warden ends meanwhile: the next one has it restarted, and does not judge
+// what runs there still.
+func TestAFirstServiceThatWaitsIsNeitherJudgedNorWaitedForWithoutEnd(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(p *pair){
+		"at work": func(p *pair) { p.setBusy("a", true) },
+		"held":    func(p *pair) { p.c.Services().Hold(ipc.Folder("a"), "test") },
+		"the warden ends": func(p *pair) {
+			p.Restart()
+			p.Keeper.Hello()
+			p.Settle()
+		},
+	} {
+		w := &coretest.Jobs{}
+		p := newPair(t, w)
+		j := p.byItself()
+		w.Set("backup", true)
+		p.setBusy("a", false)
+		p.Advance(10 * time.Second)
+		p.setBusy("b", false)
+		change(p)
+		p.Advance(2 * api.OnlineWait)
+		if c := p.canary(j); c != nil {
+			t.Errorf("%s: judged before it was restarted: %+v", name, c)
+		}
+		w.Set("backup", false)
+		p.Settle()
+		p.Advance(2 * api.OnlineWait)
+		want := "b"
+		if name == "the warden ends" {
+			want = "a"
+		}
+		if c := p.canary(j); c == nil || c.Folder != want || ok(c.ClaudeOK) != "works" || p.starts[want][len(p.starts[want])-1] != both {
+			t.Errorf("%s: told the keeper %+v, ran %q", name, c, p.starts)
+		}
+	}
+}
+
+// Online, and wrong all the same: the version is held and the update goes on. The first
+// service goes back once idle; in one asked for it is restarted next in any case.
+func TestAClaudeCodeThatIsOnlineAndWrongIsHeldAndLeft(t *testing.T) {
+	t.Parallel()
+	for name, shows := range map[string]func(p *pair){
+		"limited": func(p *pair) {
+			p.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "online", Limited: true, Run: p.runs["a"]}))
+		},
+		"no_hook_signal": func(p *pair) {
+			p.c.Notify(core.NotifySessionProcesses, core.SessionProcesses{Folder: "a", Running: []string{"s"}, Unsignalled: []string{"s"}})
+		},
+	} {
+		for _, asked := range []bool{true, false} {
+			p := newPair(t)
+			var j *switchlog.Journal
+			if asked {
+				j = p.toServices()
+			} else {
+				j = p.byItself("a")
+			}
+			shows(p)
+			p.Settle()
+			if c := p.canary(j); c == nil || !c.OK || ok(c.ClaudeOK) != "fails" || p.state(nowC) != "held" || p.c.Facts().ClaudeInUse() != wasC {
+				t.Fatalf("%s, asked %v: told the keeper %+v, the version is %s", name, asked, c, p.state(nowC))
+			}
+			p.writes(j)
+			p.Advance(time.Hour)
+			want := []string{before, both, ownNew}
+			if asked {
+				want = want[:2]
+			}
+			p.wantRuns(name, map[string][]string{"a": want})
+			if n := len(p.EventsOf("version_rolled_back")); n != 1 {
+				t.Errorf("%s, asked %v: told %d times", name, asked, n)
+			}
+		}
+	}
+}
+
+// In an update by itself the second try waits for the turn that runs.
+func TestTheSecondTryByItselfCutsNoTurn(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.works = func(_, _, v string) bool { return v == wasC }
+	j := p.byItself("a")
+	p.setBusy("a", true)
+	p.Advance(time.Hour)
+	p.wantRuns("in the turn", map[string][]string{"a": {before, both}})
+	p.setBusy("a", false)
+	p.Advance(2 * api.OnlineWait)
+	p.wantRuns("after it", map[string][]string{"a": {before, both, ownNew}})
+	if c := p.canary(j); c == nil || !c.OK || ok(c.ClaudeOK) != "fails" {
+		t.Errorf("told the keeper %+v", c)
+	}
+}
+
+// A later folder that Claude Code still counts as served delays the others for a moment, and
+// restarts none of them twice; one that is held for its login delays none.
+func TestALaterFolderWithoutAVerdictRestartsNoOtherTwice(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	j := p.byItself("a")
+	p.judged(j, "a")
+	p.works = func(f, n, v string) bool { return f != "b" || n+" "+v != both }
+	p.setBusy("b", false)
+	p.c.Publish(facts.SetOnline(ipc.Folder("b"), facts.Verdict{State: "down", Reason: "already_served", Run: p.runs["b"]}))
+	p.Settle()
+	p.setBusy("c", false)
+	p.Advance(5 * time.Second)
+	p.wantRuns("still served", map[string][]string{"c": {before}})
+	p.works = func(string, string, string) bool { return true }
+	p.c.Publish(facts.SetOnline(ipc.Folder("b"), facts.Verdict{State: "online", Run: p.runs["b"]}))
+	p.Settle()
+	p.Advance(time.Minute)
+	p.wantRuns("at the end", map[string][]string{"b": {before, both}, "c": {before, both}})
+
+	p = newPair(t)
+	j = p.byItself("a")
+	p.judged(j, "a")
+	p.works = func(f, n, v string) bool { return f != "b" || n+" "+v != both }
+	p.setBusy("b", false)
+	p.c.Services().Hold(ipc.Folder("b"), "login_invalid")
+	p.Settle()
+	p.setBusy("c", false)
+	p.Advance(time.Minute)
+	if n := len(p.starts["c"]); n != 2 {
+		t.Errorf("beside a held one c ran %q", p.starts["c"])
+	}
+}
+
+// Wardens that end in the second try do not begin the first one anew.
+func TestAWardenThatEndsInTheSecondTryGoesOnWithIt(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.works = func(_, _, v string) bool { return v == wasC && p.c.Now().Sub(coretest.Start) > 6*time.Minute }
+	j := p.toServices()
+	p.Advance(api.OnlineWait + 5*time.Second)
+	for range 2 {
+		p.Restart()
+		p.Keeper.Hello()
+		p.Settle()
+		p.Advance(10 * time.Second)
+	}
+	p.wantRuns("after two restarts", map[string][]string{"a": {before, both, ownNew}})
+	p.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "online", Run: p.runs["a"]}))
+	p.Settle()
+	if c := p.canary(j); c == nil || !c.OK || ok(c.ClaudeOK) != "fails" || p.state(nowC) != "bad" {
+		t.Errorf("told the keeper %+v, the version is %s", c, p.state(nowC))
 	}
 }

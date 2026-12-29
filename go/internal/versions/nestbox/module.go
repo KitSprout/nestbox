@@ -193,8 +193,8 @@ type ClaudeVersions interface {
 	Comes() *switchlog.Claude
 	// Tries says that one waits for a first service. Lend has the folder's service start
 	// with it, Lent is that folder, and Shown what its sessions show of it. What came of
-	// it is said by Passed, SetAside, or, without a verdict, TakeBack, which is false where
-	// the version before cannot run.
+	// it is said by Passed, SetAside, with back where the folder's service still runs it, or,
+	// without a verdict, TakeBack, which is false where the version before cannot run.
 	Tries() bool
 	Lend(folder string) bool
 	Lent() string
@@ -204,8 +204,12 @@ type ClaudeVersions interface {
 	Online(folder string)
 	// WhyNot is why none of at least minimum is being taken into use.
 	WhyNot(minimum string) string
-	SetAside(folder, state, reason string)
+	SetAside(folder, state, reason string, back bool)
 	TakeBack() bool
+	// Again is TakeBack where the folder is started once more to tell whose fault it is
+	// that it did not come online, Tried that folder and the reason.
+	Again(folder, reason string) bool
+	Tried() (folder, reason string)
 	// Takes says that the folder's service will be restarted for one.
 	Takes(folder string) bool
 	// Interrupted are the folders in whose turn the version under way was switched to.

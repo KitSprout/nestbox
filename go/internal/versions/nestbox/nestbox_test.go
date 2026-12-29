@@ -92,11 +92,13 @@ func (w *world) Lend(folder string) bool {
 func (w *world) Lent() string                { return w.lent }
 func (w *world) Shown(string) (string, bool) { return w.shows, w.known }
 func (w *world) Passed(folder string)        { w.lent, w.verdict = "", "passed in "+folder }
-func (w *world) SetAside(folder, state, reason string) {
+func (w *world) SetAside(folder, state, reason string, _ bool) {
 	w.lent, w.verdict = "", state+" in "+folder+": "+reason
 }
-func (w *world) TakeBack() bool           { w.lent, w.verdict = "", "taken back"; return !w.old }
-func (w *world) Takes(folder string) bool { return slices.Contains(w.takes, folder) }
+func (w *world) Again(string, string) bool      { return w.TakeBack() }
+func (w *world) Tried() (folder, reason string) { return "", "" }
+func (w *world) TakeBack() bool                 { w.lent, w.verdict = "", "taken back"; return !w.old }
+func (w *world) Takes(folder string) bool       { return slices.Contains(w.takes, folder) }
 
 func (w *world) Interrupted() []string  { return w.cut }
 func (w *world) Judging() bool          { return w.judging }
@@ -135,7 +137,7 @@ func (e *env) claudeIs(v, why string) {
 // begins has the update begin to stop services, and its warden end before it hands over.
 func (e *env) begins() {
 	e.T.Helper()
-	e.m.beginStops()
+	e.m.beginStops(true)
 	e.Settle()
 	e.w.there = true
 }

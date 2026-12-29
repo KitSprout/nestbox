@@ -46,7 +46,7 @@ func (m *Part) Comes() *switchlog.Claude {
 
 // Tries says whether a version waits for a first service to try it.
 func (m *Part) Tries() bool {
-	return !m.ro.Over() && m.ro.Stage == rollout.Canary && !m.ro.AnyJudged()
+	return !m.ro.Over() && m.ro.Stage == rollout.Canary && !m.ro.AnyJudged() && m.ro.Failed == ""
 }
 
 // Lend has the folder's service run the version at its next start, which the caller
@@ -113,9 +113,24 @@ func (m *Part) Online(folder string) {
 	m.holdBelowMinimum()
 }
 
+// Again has the folder's service, which did not come online with both for the reason, have
+// the version before at its next start, which the caller orders and judges. It says whether
+// that one can run at all.
+func (m *Part) Again(folder, reason string) bool {
+	can := m.TakeBack()
+	m.ro.Tried, m.ro.Failed = folder, reason
+	m.saveState()
+	return can
+}
+
+// Tried is the folder that is judged so, and why it did not come online with both; "" for
+// none.
+func (m *Part) Tried() (folder, reason string) { return m.ro.Tried, m.ro.Failed }
+
 // SetAside ends the trial with the version set aside, as bad or held for the reason; no
-// other service was switched to it.
-func (m *Part) SetAside(folder, state, reason string) {
+// other service was switched to it. With back the folder's service still runs it, and goes
+// back as in any rollout; else it is started anew in any case.
+func (m *Part) SetAside(folder, state, reason string, back bool) {
 	if m.ro.Over() {
 		return
 	}
@@ -125,6 +140,10 @@ func (m *Part) SetAside(folder, state, reason string) {
 		m.effect(rollout.Effect{Kind: rollout.SetState, Version: failed.Version, State: state, Reason: reason})
 		m.c.Emit(codeRolledBack, events.Occurrence{Folder: folder, Fields: map[string]string{"version": failed.Version, "reason": reason, "to": m.active}})
 		m.ro, m.last = rollout.State{}, switchOf(failed, m.c.Now())
+		if back {
+			m.ro = rollout.GoesBack(failed)
+			m.resumed = false // which orders the way back
+		}
 		m.saveState()
 		return nil
 	})
@@ -151,8 +170,8 @@ func (m *Part) TakeBack() bool {
 }
 
 // Takes says whether the rollout is to restart the folder's service: whoever else has it
-// restarted leaves that to it. Not while a cause that can last keeps the first folder from
-// its verdict.
+// restarted leaves that to it. Not while a cause that can last keeps a folder from its
+// verdict, and the rollout with it.
 func (m *Part) Takes(folder string) bool {
 	switch {
 	case m.ro.Over() || m.ro.Stage == rollout.Back || len(m.heldForRollout(folder)) > 0:
@@ -160,7 +179,7 @@ func (m *Part) Takes(folder string) bool {
 	case slices.Contains(m.ro.Switched, folder) || slices.Contains(m.ro.Again, folder):
 		return false
 	}
-	return !m.ro.AnyJudged() || m.Judging()
+	return !rollout.Suspended(m.ro, m.observe())
 }
 
 // resumeAlong looks, at the warden's start, at the rollout by the switch of nestbox that
@@ -176,7 +195,10 @@ func (m *Part) resumeAlong() {
 	switch {
 	case mine && j.Result == nil && j.Stage == switchlog.StageStart && m.ro.Stage == rollout.Rolling:
 		m.ro.All = true
-	case m.ro.All && !mine, m.ro.Lent && !(mine && j.Result == nil && (j.Stage == switchlog.StageServices || j.Stage == switchlog.StageStart)):
+	case mine && j.Result == nil && j.Stage == switchlog.StageStart && m.ro.Stage == rollout.Back:
+		// Every service starts anew, on the version in use.
+		m.last, m.ro = switchOf(m.ro, m.c.Now()), rollout.State{}
+	case m.ro.All && !mine, (m.ro.Lent || m.ro.Failed != "") && !(mine && j.Result == nil && (j.Stage == switchlog.StageServices || j.Stage == switchlog.StageStart)):
 		m.ro = rollout.Anew(m.ro, m.c.Now())
 	default:
 		return
