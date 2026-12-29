@@ -134,7 +134,7 @@ func (m *Module) statedAdd(r change.PlanRequest, l *looked) (change.Plan, error)
 	add("Passed over", manifest.SkippedText(l.m.Skipped))
 	d := details{Manifest: digest(l.text), Look: l.token, Copy: l.copy, Version: l.version, At: &l.source, Secrets: c.Secrets,
 		After: kept(open(rec, l.m)), Setup: len(l.m.Environment) > 0}
-	for _, w := range x.ChoiceRows() {
+	for _, w := range extension.ChoiceRows(x) {
 		if s := secretAsk(l.m, w[0]); s == "" {
 			d.Rows = append(d.Rows, row{Label: w[0], New: w[1]})
 			add(w[0], w[1])

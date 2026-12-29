@@ -51,7 +51,7 @@ const (
 	InUse       = "in_use"
 	Refused     = choice.Refused // its content failed the verification
 	Bad         = choice.Bad     // it did not run here
-	Held        = "held"         // it runs, but something stands against its use
+	Held        = choice.Held    // it runs, but something stands against its use
 )
 
 // SetAside says that a version stands aside, with the reason.

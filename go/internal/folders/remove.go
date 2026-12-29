@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/events"
+	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 )
 
@@ -115,9 +116,11 @@ func (m *Module) applyRemove(a *change.Applying) {
 			{stepPointer, func(done func(error)) {
 				// A later add at the path is a new computer, not this one back.
 				for _, p := range m.c.Layout().BridgePointers(d.Path) {
-					if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-						done(err)
-						return
+					for _, f := range []string{p, p + layout.Unfinished} {
+						if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+							done(err)
+							return
+						}
 					}
 				}
 				done(nil)

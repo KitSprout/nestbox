@@ -654,10 +654,10 @@ func (m *host) answer(req api.Request) api.Response {
 // what the scenarios read of it.
 func asNow(doc map[string]any) {
 	host, ok := doc["host"].(map[string]any)
-	if !ok || doc["nestbox_version"] != nil {
+	if !ok || doc["nestbox"] != nil {
 		return
 	}
-	doc["nestbox_version"], doc["keeper"] = host["nestbox_version"], host["keeper"]
+	doc["nestbox"], doc["keeper"] = map[string]any{"version": host["nestbox_version"]}, host["keeper"]
 	folders, _ := doc["folders"].([]any)
 	for _, f := range folders {
 		if f, ok := f.(map[string]any); ok {

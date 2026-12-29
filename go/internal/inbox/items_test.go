@@ -20,7 +20,7 @@ import (
 func (w *world) takes(name string, kinds []string, from ...string) string {
 	w.t.Helper()
 	lay := w.c.Layout()
-	hash, err := extension.IssueCredential(lay, name)
+	hash, err := coretest.IssueCredential(lay, name)
 	if err != nil {
 		w.t.Fatal(err)
 	}

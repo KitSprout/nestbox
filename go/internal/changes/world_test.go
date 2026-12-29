@@ -122,9 +122,13 @@ type others struct {
 }
 
 func (o *others) Name() string { return "others" }
+
+// keyShowIn stands for the setting of the inbox that names a session.
+var keyShowIn = settings.OptString("inbox.notice.show_in", decl.Host, settings.Doc("A session."))
+
 func (o *others) Declare(d *decl.Decl) {
 	d.Key(keyPath, keyShort, keyMode, keyCapacity, keyAllSpawn, keySpawn, keyEntrySp, keyCreate, keyFlags, keyEntryMode, keyBlackFl, keyInterval, keyRetention, keyUpdate, keyScope,
-		keyFolderScope, keyEntryScope, keyFolderPeer, keyEntryPeer, keyDeliver, keyEntryDeliver, keyFolderDeliver)
+		keyFolderScope, keyEntryScope, keyFolderPeer, keyEntryPeer, keyDeliver, keyEntryDeliver, keyFolderDeliver, keyShowIn)
 	if o.noKey {
 		d.Key(keyNestboxUpd)
 	}
@@ -148,7 +152,7 @@ func (o *others) Start(c core.Core) error {
 	c.On(core.OnIdle("noop", func(ipc.Service, json.RawMessage) {}))
 	if o.noKey {
 		c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {
-			b.Host("nestbox_update", map[string]any{"mode": "off", "last_outcome": "not_checked", "last_reason": "no_release_key"}, "nestbox updates")
+			b.Host("nestbox", &api.NestboxVersions{KindVersions: api.KindVersions{Mode: "off", Outcome: "not_checked", Reason: "no_release_key"}}, "nestbox versions")
 		}))
 	}
 	if o.restarts != nil {

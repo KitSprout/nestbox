@@ -120,7 +120,7 @@ func (a *accountHost) marked() string {
 	var out []string
 	for _, f := range doc.Folders {
 		if f["other_account"] == true {
-			out = append(out, f["short"].(string))
+			out = append(out, f["folder"].(string))
 		}
 	}
 	return strings.Join(out, " ")
@@ -469,7 +469,7 @@ func (a *accountHost) status() string {
 	var out []string
 	for _, f := range doc.Folders {
 		if f["other_account"] == true {
-			out = append(out, f["short"].(string))
+			out = append(out, f["folder"].(string))
 		}
 	}
 	return strings.Join(out, " ")

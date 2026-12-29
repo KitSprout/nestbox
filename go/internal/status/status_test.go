@@ -1,6 +1,7 @@
 package status_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +69,7 @@ func getStatus(t *testing.T, h *coretest.Harness) status.Doc {
 func folder(t *testing.T, d status.Doc, short string) map[string]any {
 	t.Helper()
 	for _, f := range d.Folders {
-		if f["short"] == short {
+		if f["folder"] == short {
 			return f
 		}
 	}
@@ -136,7 +137,7 @@ func TestASectionAppearsOnlyWhenItsOwnerContributesIt(t *testing.T) {
 			t.Errorf("folder field %q appears with no module to give it", absent)
 		}
 	}
-	for _, absent := range []string{"logins", "claude_update", "backup"} {
+	for _, absent := range []string{"logins", "claude_code", "backup"} {
 		if _, ok := d.Host[absent]; ok {
 			t.Errorf("host field %q appears with no module to give it", absent)
 		}
@@ -156,7 +157,7 @@ func TestTheHostsSummaryIsItsOwnStateAndNotThatOfAFolder(t *testing.T) {
 	var raw struct {
 		Host    map[string]any `json:"host"`
 		Folders []struct {
-			Short  string  `json:"short"`
+			Folder string  `json:"folder"`
 			State  string  `json:"state"`
 			Reason *string `json:"reason"`
 		} `json:"folders"`
@@ -166,22 +167,22 @@ func TestTheHostsSummaryIsItsOwnStateAndNotThatOfAFolder(t *testing.T) {
 		} `json:"sources"`
 	}
 	h.Decode(r, &raw)
-	if raw.Host["summary"] != "online" || raw.Host["schema"] != float64(status.SchemaVersion) ||
-		raw.Host["name"] != "box" || raw.Host["nestbox_version"] != "1.0.0" {
+	if raw.Host["summary"] != "online" || raw.Host["host"] != "box" ||
+		raw.Host["nestbox"].(map[string]any)["version"] != "1.0.0" {
 		t.Fatalf("host %v", raw.Host)
 	}
 	got := map[string]string{}
 	for _, f := range raw.Folders {
-		got[f.Short] = f.State
+		got[f.Folder] = f.State
 	}
 	want := map[string]string{"entry": "online", "web": "down", "api": "needs_action"}
 	if len(got) != 3 || got["entry"] != want["entry"] || got["web"] != want["web"] || got["api"] != want["api"] {
 		t.Fatalf("folder states %v", got)
 	}
-	if raw.Folders[0].Short != "entry" || raw.Folders[1].Short != "api" || raw.Folders[2].Short != "web" {
+	if raw.Folders[0].Folder != "entry" || raw.Folders[1].Folder != "api" || raw.Folders[2].Folder != "web" {
 		t.Fatalf("folder order %+v", raw.Folders)
 	}
-	for _, key := range []string{"host.summary", "host.keeper", "folders.web.state", "folders.api.reason"} {
+	for _, key := range []string{"summary", "keeper", "nestbox", "zone", "events", "folders.web.state", "folders.api.reason"} {
 		s, ok := raw.Sources[key]
 		if !ok || s.Source == "" || s.ReadAt == "" {
 			t.Errorf("no source and time for %s: %+v", key, s)
@@ -208,14 +209,15 @@ func TestAValueThatCannotBeReadShowsUnknownAndItsSourceAndContributedTimeAreInTh
 		b.FolderAt("web", "sandbox", map[string]any{"in_effect": true, "source": "web/.claude/settings.json"},
 			"Claude Code settings", read)
 		b.Folder("web", "can_bypass_confirmation", false, "Claude Code settings")
-		b.UnknownFolder("api", "sandbox", "Claude Code settings")
-		b.UnknownFolder("api", "can_bypass_confirmation", "Claude Code settings")
-		b.Host("entry_sender_only", true, "host.toml")
+		b.UnreadFolder("api", "sandbox", "Claude Code settings", b.Now())
+		b.UnreadFolder("api", "can_bypass_confirmation", "Claude Code settings", b.Now())
+		b.Host("inbox.entry_sender_only", true, "host.toml")
 	}}}
 	h, _ := start(t, coretest.Options{Folders: []string{"web", "api"}}, f)
 	d := getStatus(t, h)
-	if folder(t, d, "api")["sandbox"] != "unknown" || folder(t, d, "api")["can_bypass_confirmation"] != "unknown" {
-		t.Fatalf("api %v", folder(t, d, "api"))
+	if api := folder(t, d, "api"); api["sandbox"] != nil || api["can_bypass_confirmation"] != nil ||
+		!reflect.DeepEqual(api["not_read"], []any{"can_bypass_confirmation", "sandbox", "claude_version"}) {
+		t.Fatalf("api %v", api)
 	}
 	if s := d.Sources["folders.web.sandbox"]; s.Source != "Claude Code settings" || !s.ReadAt.Equal(read) {
 		t.Fatalf("source of the sandbox %+v", s)
@@ -223,27 +225,30 @@ func TestAValueThatCannotBeReadShowsUnknownAndItsSourceAndContributedTimeAreInTh
 	if s := d.Sources["folders.api.sandbox"]; s.Source != "Claude Code settings" || !s.ReadAt.Equal(coretest.Start) {
 		t.Fatalf("source of the unknown sandbox %+v", s)
 	}
-	if d.Host["entry_sender_only"] != true {
+	if d.Host["inbox"].(map[string]any)["entry_sender_only"] != true {
 		t.Fatalf("host %v", d.Host)
 	}
 	// The text gives no source but where a value could not be read; a
 	// value read a minute and a half before the status is as current as the
 	// status.
-	text := status.Text(d, time.FixedZone("test", 8*3600), 0)
+	text := status.Text(d, time.FixedZone("test", 8*3600))
 	if !hasValue(text, "sandbox", "on, from web/.claude/settings.json") || !hasValue(text, "sandbox", "unknown, from Claude Code settings") ||
 		strings.Contains(text, "[") || !strings.Contains(text, "values at their normal state are not shown") {
 		t.Errorf("the sandboxes:\n%s", text)
 	}
 }
 
+// enabledAndNot lists web, old, which is disabled, and gone, whose path is missing.
+func enabledAndNot(c core.Core) {
+	for _, name := range []string{core.EntryFolder, "web", "old", "gone"} {
+		c.Publish(facts.SetEnabled(name, true))
+	}
+	c.Publish(facts.SetEnabled("old", false))
+	c.Publish(facts.SetPathPresent("gone", false))
+}
+
 func TestAFolderWithoutAVerdictIsUnknownAndADisabledOrMissingOneSaysSo(t *testing.T) {
-	f := &feature{name: "folders", begin: func(c core.Core) {
-		for _, name := range []string{core.EntryFolder, "web", "old", "gone"} {
-			c.Publish(facts.SetEnabled(name, true))
-		}
-		c.Publish(facts.SetEnabled("old", false))
-		c.Publish(facts.SetPathPresent("gone", false))
-	}}
+	f := &feature{name: "folders", begin: enabledAndNot}
 	h, _ := start(t, coretest.Options{}, f)
 	d := getStatus(t, h)
 	for short, want := range map[string]string{"web": "unknown", "old": "disabled", "gone": "missing"} {

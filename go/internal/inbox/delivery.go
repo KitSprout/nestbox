@@ -103,6 +103,8 @@ func (m *Module) onPrompt(s core.Signal) {
 		t.own, t.id, t.answered = plan.KindQuestion, id, false
 	} else if id, own := question.Delivery(prompt); own {
 		t.own, t.id = plan.KindDelivery, id
+	} else if id, own := question.Notice(prompt); own {
+		t.own, t.id = plan.KindNotice, id
 	}
 	if t.own != "" {
 		m.sees(s.Session, s.Folder, able.Line, true)
@@ -135,11 +137,16 @@ func stands(r tables.Row) bool {
 func (m *Module) onTurnEnd(s core.Signal) {
 	at := s.At
 	t := m.talkOf(s.Session)
+	if t.late { // the end before this one, whose hook did not ask for a notice
+		m.follow(s.Session, s.Folder)
+	}
 	if s.Event == decl.HookInterrupt && t.own != "" && turns.Interrupts(at, t.at).Equal(t.at) {
 		at = time.Time{} // of the turn before the line's
 	}
 	if t.late = t.at.After(at); !t.late {
 		t.own, t.id, t.answered = "", "", false
+	} else if s.Event != decl.HookStop { // whose hook asks for none
+		m.follow(s.Session, s.Folder)
 	}
 	m.look()
 }
@@ -296,6 +303,11 @@ func (v *view) id(address string) string {
 // read makes the reading. open are Claude Code's own records of the sessions, nil while
 // nobody read them.
 func (m *Module) read(tx *store.Tx, open map[string]claudetext.OpenSession) (*view, error) {
+	return m.readWith(tx, open, func(*plan.Input) {})
+}
+
+// readWith is read with other lists than those in force, which suppose puts in.
+func (m *Module) readWith(tx *store.Tx, open map[string]claudetext.OpenSession, suppose func(*plan.Input)) (*view, error) {
 	now := m.c.Now()
 	w, err := parties.Look(m.c, tx)
 	if err != nil {
@@ -348,15 +360,17 @@ func (m *Module) read(tx *store.Tx, open map[string]claudetext.OpenSession) (*vi
 	known := parties.Known(m.c, w)
 	h := lists.Host{Set: m.c.Settings(), Known: known, Since: func(list, item string) time.Time { return since[tables.ItemKey{List: list, Item: item}] }}
 	v.in.Lists, v.in.Default = h.All()
+	suppose(&v.in)
 	for _, f := range w.Folders {
 		enabled, told := m.c.Facts().Enabled(f)
 		v.in.Folders[f] = plan.Folder{OtherAccount: m.c.Facts().OtherAccount(ipc.Folder(f)), Disabled: told && !enabled,
 			SenderOnly: f == core.EntryFolder && keySenderOnly.Get(m.c.Settings())}
 	}
-	if err := m.readSessions(tx, v, w, open); err != nil {
+	if v.notices, v.in.Notices, v.events, err = notice.Read(m.c, tx, w.Hosts, addressOf); err != nil {
 		return nil, err
 	}
-	if v.notices, v.in.Notices, v.events, err = notice.Read(m.c, tx, w.Hosts, addressOf); err != nil {
+	v.in.Jobs = len(core.Jobs(m.c)) > 0
+	if err := m.readSessions(tx, v, w, open); err != nil {
 		return nil, err
 	}
 	v.Planner = plan.New(v.in)
@@ -400,7 +414,7 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[s
 	if open != nil {
 		v.in.Records = plan.RecordsRead
 	}
-	wanted, folders := map[string]bool{}, map[string]bool{}
+	wanted, folders := map[string]bool{v.in.Notices.Inbox.ShowIn: true, v.in.Notices.Events.ShowIn: true}, map[string]bool{}
 	for _, x := range v.in.Messages {
 		wanted[x.Session] = true
 	}
@@ -412,6 +426,7 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[s
 			wanted[it.Session.Address] = true
 		}
 	}
+	delete(wanted, "")
 	noLine, err := tables.Told(tx, toldLine)
 	if err != nil {
 		return err
@@ -438,6 +453,15 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[s
 	}
 	takes := map[[2]string]bool{} // read from files, once for a plan
 	var met map[string]plan.Limit
+	first := map[string]records.Named{}
+	named := func(folder string) records.Named {
+		n, known := first[folder]
+		if !known {
+			n = records.NamedFirst(m.c, folder)
+			first[folder] = n
+		}
+		return n
+	}
 	v.in.Limit, met = able.Limits(records.UsageLimitOf(m.c, tx), w.Sessions, m.c.Facts().OfAccountInUse)
 	v.in.Versions = map[string]plan.Version{}
 	for _, s := range w.Sessions {
@@ -445,7 +469,8 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[s
 		if address == "" {
 			continue // opened by hand
 		}
-		p := plan.Session{Address: address, Folder: s.Folder, Account: s.Organization, Open: s.Active, Archived: s.Gone, Stopped: s.Ended, Limit: met[s.ID]}
+		p := plan.Session{Address: address, Folder: s.Folder, Account: s.Organization, Open: s.Active, Archived: s.Gone, Stopped: s.Ended, Limit: met[s.ID], AtStop: s.OpenAtStop}
+		p.AwaitedUntil, p.Awaited = named(s.Folder)[s.ID]
 		if n := len(s.Turns); n > 0 {
 			p.Turn, p.Before = s.Turns[n-1], s.Turns[:n-1]
 		}
@@ -485,6 +510,21 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[s
 		v.in.Sessions = append(v.in.Sessions, p)
 	}
 	return nil
+}
+
+// first is the session that is to be open first after the folder's service starts.
+func (m *Module) first(folder string) (session string) {
+	err := m.c.Tx(func(tx *store.Tx) error {
+		v, err := m.read(tx, nil)
+		if err == nil {
+			session = v.ids[v.First(folder)]
+		}
+		return err
+	})
+	if err != nil {
+		m.c.Log().WarnErr("inbox.first", logx.Code(err, "db_read"), "which session is to be open first could not be read", "folder", folder)
+	}
+	return session
 }
 
 // modeDontAsk is the permission mode in which Claude Code denies a question.
@@ -600,7 +640,11 @@ func (m *Module) writeLine(l plan.Line) {
 		if l.Kind == plan.KindQuestion { // one that was lost is asked anew
 			err = tables.DropRows(tx, l.Kind, session)
 		}
-		for _, id := range l.What {
+		about := l.What
+		if l.Kind == plan.KindNotice { // what it tells of is seen when its text is given
+			about = []string{""}
+		}
+		for _, id := range about {
 			if err == nil {
 				err = tables.SetRow(tx, tables.Row{Message: id, Receiver: session, Kind: l.Kind, Stage: string(plan.Sent), At: at})
 			}
@@ -618,8 +662,11 @@ func (m *Module) writeLine(l plan.Line) {
 		return
 	}
 	text := question.DeliveryLine(len(l.What), asking.ID(at))
-	if l.Kind == plan.KindQuestion {
+	switch l.Kind {
+	case plan.KindQuestion:
 		text = question.Line(len(l.What), asking.ID(at))
+	case plan.KindNotice:
+		text = question.NoticeLine(asking.ID(at))
 	}
 	core.Go(m.c, "inbox.line", coredecl.DeliveryAckWait, l.Socket, func(ctx context.Context, socket string) (struct{}, error) {
 		return struct{}{}, m.host.Write(ctx, socket, text, l.Kind == plan.KindDelivery)
@@ -720,6 +767,8 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 			}
 		case plan.Over:
 			err = drop(plan.KindQuestion)
+		case plan.TimePassed, plan.TimeWaits:
+			err = notice.SetTime(tx, c.Outcome, c.Messages[0], c.At)
 		}
 		if err != nil {
 			return err
@@ -871,7 +920,7 @@ func answerOf(id string, d plan.Decision, ok bool) WriteReply {
 // keepLists has the inbox know since when each item stands in its list.
 func (m *Module) keepLists() {
 	set := m.c.Settings()
-	var keys []tables.ItemKey
+	keys := notice.Timings(set)
 	for _, f := range append([]string{"", core.EntryFolder}, set.Folders()...) {
 		list, own := lists.Own(set, f)
 		if !own {
@@ -908,13 +957,8 @@ func (m *Module) settingRefused(key, folder, was, now string) error {
 	if !is && !notice.IsKey(key) {
 		return nil
 	}
-	var k items.Known
-	if err := m.c.Tx(func(tx *store.Tx) error {
-		w, err := parties.Look(m.c, tx)
-		w.Sessions = slices.DeleteFunc(w.Sessions, func(s records.SessionRecord) bool { return s.Gone })
-		k = parties.Known(m.c, w)
-		return err
-	}); err != nil {
+	k, err := parties.Nameable(m.c)
+	if err != nil {
 		return err
 	}
 	if !is {
@@ -927,9 +971,15 @@ func (m *Module) settingRefused(key, folder, was, now string) error {
 func (m *Module) settingSays(key, folder string) string {
 	list, is := lists.Of(key, folder)
 	if !is {
-		return ""
+		return notice.Says(m.c.Settings(), key, parties.Hosts(m.c))
 	}
-	c := lists.Changed{Data: m.isData, Carriers: func(string) []string { return nil }, Waiting: map[int]lists.Waiting{}}
+	return m.listSays(list, nil)
+}
+
+// listSays tells that of a list; isNew, where it is given, says which items a change put in
+// that was told of already.
+func (m *Module) listSays(list string, isNew func(item any) bool) string {
+	c := lists.Changed{Quiet: notice.Off(m.c.Settings()), Data: m.isData, Carriers: m.carriers(), Waiting: map[int]lists.Waiting{}}
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := m.read(tx, nil)
 		if err != nil {
@@ -942,6 +992,13 @@ func (m *Module) settingSays(key, folder string) string {
 			return nil // it follows the host's list again
 		}
 		c.Was = items.Read(list, m.before[list], nil)
+		if isNew != nil {
+			c.New = map[int]bool{}
+			for i, it := range c.Now.Items {
+				c.New[i] = isNew(it.Written)
+			}
+			c.Told = c.New
+		}
 		for id, d := range v.Plan().Decisions {
 			if d.Item < 0 || d.List != c.Now.Folder || !d.Next.ComesIn() {
 				continue

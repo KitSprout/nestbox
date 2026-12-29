@@ -427,6 +427,7 @@ func (h *harness) waitRecords(op string, n int) {
 type foundSwitch struct {
 	own   string // the keeper's executable
 	usual bool   // it chose its warden as at any start
+	good  string // the version of the known-good warden for it
 	exec  *execCall
 }
 
@@ -442,7 +443,7 @@ func findSwitch(t *testing.T, l layout.Layout, version string) foundSwitch {
 		out.exec = &execCall{argv: argv, journal: j}
 		return nil
 	}
-	defer k.stopTrialWatchdog()
+	defer k.stopHealthWatch()
 	j, _ := switchlog.Read(l.SwitchJournal())
 	k.open(j)
 	k.settleSwitch()
@@ -455,6 +456,7 @@ func findSwitch(t *testing.T, l layout.Layout, version string) foundSwitch {
 		}
 	}
 	out.usual = k.usual && k.leave == nil
+	_, out.good = k.knownGood()
 	if k.leave != nil {
 		if err := k.leave(context.Background()); err != nil {
 			t.Fatal(err)

@@ -50,6 +50,8 @@ type keeperState struct {
 	// with the next desired state although they run: a restart or
 	// an apply is being carried out for them.
 	swap map[ipc.Service]bool
+	// between are the services that a restart has stopped and not started again yet.
+	between map[ipc.Service]betweenRuns
 	// firstBy is when the first desired state goes to the keeper at the
 	// latest; zero once one went.
 	firstBy time.Time
@@ -150,8 +152,7 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		k.helloSeen = true
 		defer w.helloIfReady()
 		w.setKeeperInfo(func(i *facts.KeeperInfo) {
-			i.Version, i.KnownGoodWarden, i.Trial = m.Version, m.KnownGoodWarden, m.KeeperTrial
-			i.WardenTrialEnds = m.WardenTrialEnds
+			i.Version, i.KnownGoodWarden = m.Version, m.KnownGoodWarden
 		})
 		w.markResponsive()
 		w.keeperSpecs(m.Specs)
@@ -176,8 +177,7 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		k.health.HealthAnswered()
 		w.readSwitchAgain()
 		w.setKeeperInfo(func(i *facts.KeeperInfo) {
-			i.Version, i.KnownGoodWarden, i.Trial = m.Version, m.KnownGoodWarden, m.KeeperTrial
-			i.WardenTrialEnds = m.WardenTrialEnds
+			i.Version, i.KnownGoodWarden = m.Version, m.KnownGoodWarden
 		})
 		w.markResponsive()
 		w.settled()
@@ -275,6 +275,7 @@ func (w *Warden) serviceState(s ipc.ServiceProc) ipc.ServiceProc {
 		return s
 	}
 	w.changed(w.facts.SetOf(facts.FactService, s.Service, s))
+	w.endBetween(s)
 	return s
 }
 
@@ -624,12 +625,13 @@ func (w *Warden) pushState() {
 	}
 	w.keeper.swap = nil
 	w.wantServers(others)
-	m := ipc.Message{Type: ipc.TypeSetState, Specs: specs, Disabled: disabled, Holds: append(w.allHolds(), w.waitForFirst(specs)...)}
+	m := ipc.Message{Type: ipc.TypeSetState, Specs: specs, Disabled: disabled, Holds: slices.Concat(w.allHolds(), w.waitForFirst(specs), w.heldBetween(specs))}
 	if last := w.keeper.lastState; last != nil && keeperlink.SameState(*last, m) {
 		return
 	}
 	w.keeper.lastState = &m
 	w.keeperSpecs(specs)
+	defer w.stopHeld()
 	w.sendKeeper(m, func(a ipc.Message) {
 		if a.Refused() {
 			// Sent again at the next health check, if nothing else

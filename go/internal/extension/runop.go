@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/decl"
+	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
@@ -78,7 +79,7 @@ func (t *Text) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-func texts(in []string) []Text {
+func Texts(in []string) []Text {
 	out := make([]Text, len(in))
 	for i, s := range in {
 		out[i] = Text(s)
@@ -86,7 +87,7 @@ func texts(in []string) []Text {
 	return out
 }
 
-func plain(in []Text) []string {
+func Plain(in []Text) []string {
 	out := make([]string, len(in))
 	for i, t := range in {
 		out[i] = string(t)
@@ -96,7 +97,7 @@ func plain(in []Text) []string {
 
 // Given are the arguments of a command line.
 func (a RunArgs) Given(flags map[string]string, args []string) RunArgs {
-	a.Flags, a.Args = map[string]Text{}, texts(args)
+	a.Flags, a.Args = map[string]Text{}, Texts(args)
 	for name, v := range flags {
 		a.Flags[name] = Text(v)
 	}
@@ -149,7 +150,7 @@ func (r RunReply) Start(environ []string) Program {
 	for name, v := range r.Variables {
 		variables[name] = string(v)
 	}
-	return Program{Name: r.Name, Args: plain(r.Program), Variables: variables, Path: plain(r.Path), Dir: string(r.Dir), Environ: environ,
+	return Program{Name: r.Name, Args: Plain(r.Program), Variables: variables, Path: Plain(r.Path), Dir: string(r.Dir), Environ: environ,
 		Timeout: time.Duration(r.TimeoutMS) * time.Millisecond}
 }
 
@@ -191,7 +192,7 @@ var unread = api.Error{Code: "scope", Exit: api.ExitNotAllowed,
 // May says why who may not run the extension's command of the name; nil when it may: a
 // query anyone, an action a person at a terminal and a session in a folder the user
 // ticked, a change a person at a terminal alone.
-func (x *Installed) May(who RunCaller, command string) *api.Error {
+func May(x *Installed, who RunCaller, command string) *api.Error {
 	c, there := manifest.Command{}, false
 	if x.Manifest != nil {
 		c, there = x.Manifest.Command(command)
@@ -229,16 +230,16 @@ func Changing(who RunCaller, name string) *api.Error {
 	return &api.Error{Code: CodeChanging, Exit: api.ExitError, Message: text}
 }
 
-// Order is the run that a asks for, or why there is none. h is the host as the
+// Order is the run of x that a asks for, or why there is none. h is the host as the
 // caller finds programs there, folders are the listed ones. What the program finds in
 // its variables is made for it.
-func (x *Installed) Order(a RunArgs, who RunCaller, h manifest.Host, now time.Time, folders []string) (RunReply, *api.Error) {
+func Order(lay layout.Layout, x *Installed, a RunArgs, who RunCaller, h manifest.Host, now time.Time, folders []string) (RunReply, *api.Error) {
 	name := fmt.Sprintf("'nestbox %s %s'", x.Name, a.Command)
 	if x.Manifest == nil || x.Problem != "" {
-		return RunReply{}, x.cannotRun(who, x.Problem, x.Fix)
+		return RunReply{}, cannotRun(x, who, x.Problem, x.Fix)
 	}
 	if un := x.Manifest.Unmet(h); len(un) > 0 {
-		return RunReply{}, x.cannotRun(who, un[0], "")
+		return RunReply{}, cannotRun(x, who, un[0], "")
 	}
 	c, there := x.Manifest.Command(a.Command)
 	switch {
@@ -247,7 +248,7 @@ func (x *Installed) Order(a RunArgs, who RunCaller, h manifest.Host, now time.Ti
 	case c.Disabled != "":
 		return RunReply{}, &api.Error{Code: CodeUnusable, Exit: api.ExitError, Message: name + " is turned off: " + c.Disabled}
 	}
-	flags, words := map[string]string{}, plain(a.Args)
+	flags, words := map[string]string{}, Plain(a.Args)
 	for name, v := range a.Flags {
 		flags[name] = string(v)
 	}
@@ -262,7 +263,7 @@ func (x *Installed) Order(a RunArgs, who RunCaller, h manifest.Host, now time.Ti
 				flags[name] = at
 			}
 		}
-		values, err = c.Bind(flags, words, manifest.Places{Dir: string(a.Dir), Home: x.lay.Home, Now: now, Folders: folders})
+		values, err = c.Bind(flags, words, manifest.Places{Dir: string(a.Dir), Home: lay.Home, Now: now, Folders: folders})
 	}
 	if err != nil {
 		text := err.Error()
@@ -271,13 +272,13 @@ func (x *Installed) Order(a RunArgs, who RunCaller, h manifest.Host, now time.Ti
 		}
 		return RunReply{}, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: text}
 	}
-	if e := x.May(who, a.Command); e != nil {
+	if e := May(x, who, a.Command); e != nil {
 		return RunReply{}, e
 	}
-	if err := x.makeDirs(); err != nil {
+	if err := makeDirs(lay, x); err != nil {
 		return RunReply{}, &api.Error{Code: CodeFailed, Exit: api.ExitError, Message: name + " failed: " + err.Error() + "."}
 	}
-	r := Run{Ext: x, Command: c, Values: values, Caller: ByUser, Dir: string(a.Dir)}
+	r := Run{Layout: lay, Ext: x, Command: c, Values: values, Caller: ByUser, Dir: string(a.Dir)}
 	if who.Session {
 		r.Caller = BySession
 	}
@@ -285,7 +286,7 @@ func (x *Installed) Order(a RunArgs, who RunCaller, h manifest.Host, now time.Ti
 		r.Folder, r.Session = who.Folder, who.Address
 	}
 	p := r.program()
-	out := RunReply{Kind: c.Kind, Name: p.Name, Program: texts(p.Args), Dir: Text(p.Dir), Variables: map[string]Text{}, Path: texts(p.Path),
+	out := RunReply{Kind: c.Kind, Name: p.Name, Program: Texts(p.Args), Dir: Text(p.Dir), Variables: map[string]Text{}, Path: Texts(p.Path),
 		TimeoutMS: c.Limit().Milliseconds(), Output: c.Output}
 	for name, v := range p.Variables {
 		out.Variables[name] = Text(v)
@@ -297,7 +298,7 @@ func (x *Installed) Order(a RunArgs, who RunCaller, h manifest.Host, now time.Ti
 }
 
 // cannotRun is the error of an extension none of whose commands runs.
-func (x *Installed) cannotRun(who RunCaller, problem, fix string) *api.Error {
+func cannotRun(x *Installed, who RunCaller, problem, fix string) *api.Error {
 	text := x.Name + " cannot be used: " + problem
 	if fix != "" {
 		text += "; " + fix

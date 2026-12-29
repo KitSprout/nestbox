@@ -189,7 +189,8 @@ func (in In) unfit(l *switchlog.List) string {
 // goesTo has the data go back to the copy c.
 func (w *Way) goesTo(c *Copy, now switchlog.Versions) {
 	then := c.List.Versions
-	w.Copy, w.Check = c, maps.Clone(then.Extensions)
+	w.Copy, w.Check = c, map[string]string{} // none is not all
+	maps.Copy(w.Check, then.Extensions)
 	if then.ClaudeCode != "" && then.ClaudeCode != now.ClaudeCode {
 		w.Claude = Moved{"Claude Code", now.ClaudeCode, then.ClaudeCode}
 	}
@@ -207,9 +208,6 @@ func (w *Way) goesTo(c *Copy, now switchlog.Versions) {
 		switch v := now.Extensions[name]; {
 		case there:
 		case v == "":
-			if w.Check == nil {
-				w.Check = map[string]string{}
-			}
 			w.Check[name] = ""
 		default:
 			w.Added = append(w.Added, Moved{Name: name, From: v})

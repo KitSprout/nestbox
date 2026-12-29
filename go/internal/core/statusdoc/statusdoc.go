@@ -1,6 +1,8 @@
 // Package statusdoc is the status document the modules' status contributors
 // fill in: the host's fields, each folder's and each service's, each with where
-// it was read from and when.
+// it was read from and when. The names are those of the answer. The fields of one
+// module stand in one object of the host; a member that another module gives, or that is
+// read by itself, is named by its path: "inbox.blocked" beside "inbox".
 package statusdoc
 
 import (
@@ -10,19 +12,18 @@ import (
 	"nestbox/internal/ipc"
 )
 
-// Unknown is the value of a status field that could not be read.
-const Unknown = "unknown"
-
-// Value is one value of the status with where it was read from and
-// when.
+// Value is one value of the status with where it was read from and when. A nil value
+// says that there is none, or that it is not known yet; Unread that it could not be
+// read, which is another thing.
 type Value struct {
 	Value  any
+	Unread bool
 	Source string
 	At     time.Time
 }
 
-// Fields are the values of one status section by field name: the
-// host's, one folder's, or one service's.
+// Fields are the values of one status section by field name, of the host by their
+// paths: the host's, one folder's, or one service's.
 type Fields map[string]Value
 
 // Doc is what the status contributors gave: the host's fields and
@@ -62,18 +63,23 @@ type Builder struct {
 // Now is the moment the status is made, the time of a value read at once.
 func (b *Builder) Now() time.Time { return b.now }
 
-// Host gives a host field, read now from source.
+// Host gives a field of the host, or by its path a member of one that is an object,
+// read now from source.
 func (b *Builder) Host(field string, v any, source string) {
 	b.HostAt(field, v, source, b.now)
 }
 
 // HostAt gives a host field read from source at at.
 func (b *Builder) HostAt(field string, v any, source string, at time.Time) {
-	if _, dup := b.doc.Host[field]; dup {
-		b.dup(b.module, "host", field)
+	b.put(b.doc.Host, "host", field, Value{Value: v, Source: source, At: at})
+}
+
+func (b *Builder) put(in Fields, scope, field string, v Value) {
+	if _, dup := in[field]; dup {
+		b.dup(b.module, scope, field)
 		return
 	}
-	b.doc.Host[field] = Value{Value: v, Source: source, At: at}
+	in[field] = v
 }
 
 // Folder gives a field of a folder (the entry included), read now from
@@ -84,30 +90,30 @@ func (b *Builder) Folder(folder, field string, v any, source string) {
 
 // FolderAt gives a folder's field read from source at at.
 func (b *Builder) FolderAt(folder, field string, v any, source string, at time.Time) {
+	b.put(b.folder(folder), "folder "+folder, field, Value{Value: v, Source: source, At: at})
+}
+
+func (b *Builder) folder(folder string) Fields {
 	f := b.doc.Folders[folder]
 	if f == nil {
 		f = Fields{}
 		b.doc.Folders[folder] = f
 	}
-	if _, dup := f[field]; dup {
-		b.dup(b.module, "folder "+folder, field)
-		return
-	}
-	f[field] = Value{Value: v, Source: source, At: at}
+	return f
 }
 
 // ServiceAt gives a field of a service's row, read at from source.
 func (b *Builder) ServiceAt(of ipc.Service, field string, v any, source string, at time.Time) {
+	b.put(b.service(of), "service "+of.Kind+"/"+of.Name, field, Value{Value: v, Source: source, At: at})
+}
+
+func (b *Builder) service(of ipc.Service) Fields {
 	f := b.doc.Services[of]
 	if f == nil {
 		f = Fields{}
 		b.doc.Services[of] = f
 	}
-	if _, dup := f[field]; dup {
-		b.dup(b.module, "service "+of.Kind+"/"+of.Name, field)
-		return
-	}
-	f[field] = Value{Value: v, Source: source, At: at}
+	return f
 }
 
 // Limit lists a limit declared as one that holds at times.
@@ -115,12 +121,20 @@ func (b *Builder) Limit(name, text string) {
 	b.doc.Limits = append(b.doc.Limits, Limit{Name: name, Text: text})
 }
 
-// UnknownHost gives a host field that could not be read.
-func (b *Builder) UnknownHost(field, source string) { b.Host(field, Unknown, source) }
+// UnreadHost gives a field of the host, or a member of one by its path, that could not be
+// read from source at at.
+func (b *Builder) UnreadHost(field, source string, at time.Time) {
+	b.put(b.doc.Host, "host", field, Value{Unread: true, Source: source, At: at})
+}
 
-// UnknownFolder gives a folder's field that could not be read.
-func (b *Builder) UnknownFolder(folder, field, source string) {
-	b.Folder(folder, field, Unknown, source)
+// UnreadFolder gives a folder's field that could not be read.
+func (b *Builder) UnreadFolder(folder, field, source string, at time.Time) {
+	b.put(b.folder(folder), "folder "+folder, field, Value{Unread: true, Source: source, At: at})
+}
+
+// UnreadService gives a field of a service's row that could not be read.
+func (b *Builder) UnreadService(of ipc.Service, field, source string, at time.Time) {
+	b.put(b.service(of), "service "+of.Kind+"/"+of.Name, field, Value{Unread: true, Source: source, At: at})
 }
 
 // Contributor gives the values of the module's part of the status. It

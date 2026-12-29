@@ -4,33 +4,31 @@
   "observed_at": "2026-12-31T09:30:00Z",
   "zone": "+08:00",
   "summary": "online",
-  "nestbox_version": "1.0.0",
+  "nestbox": {
+    "version": "1.0.0",
+    "switch": null,
+    "not_read": []
+  },
   "claude_code": {
-    "state": "unavailable",
-    "reason": "claude_unavailable",
     "version": null,
-    "pending_version": null,
-    "rollout": null
+    "state": "unavailable",
+    "switch": null,
+    "not_read": []
   },
   "keeper": {
     "state": "unknown",
-    "since": null,
     "not_read": [
       "state"
     ]
   },
   "logins": [
     {
-      "state": "valid",
+      "state": "invalid",
       "expires": {
         "earlier": null,
         "later": null,
-        "not_read": [
-          "earlier",
-          "later"
-        ]
+        "not_read": []
       },
-      "account_changed": false,
       "not_read": []
     }
   ],
@@ -38,19 +36,27 @@
     "unclaimed": null,
     "failed": null,
     "not_read": [
-      "unclaimed",
-      "failed"
+      "failed",
+      "unclaimed"
     ]
   },
-  "late_reports": 0,
-  "pending_changes": null,
-  "not_read": [
-    "pending_changes",
-    "events"
-  ],
+  "extensions": {
+    "problem": null,
+    "late_reports": null,
+    "not_read": [
+      "late_reports",
+      "problem"
+    ]
+  },
+  "changes": {
+    "pending": null,
+    "not_read": [
+      "pending"
+    ]
+  },
   "folders": [
     {
-      "folder": "unknown",
+      "folder": "entry",
       "state": "unknown",
       "reason": null,
       "limited": false,
@@ -72,5 +78,8 @@
       ]
     }
   ],
-  "events": null
+  "events": null,
+  "not_read": [
+    "events"
+  ]
 }

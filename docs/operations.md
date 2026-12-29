@@ -7,7 +7,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | Operation | Kind | Module | Does |
 | --- | --- | --- | --- |
 | `changes_propose` | change | core | Propose a nestbox change, of any kind that a session can ask for. |
-| `changes_confirm` | change | core | Confirm a pending change: from the entry with its text, which Claude Code's question showed, from a terminal after the yes. |
+| `changes_confirm` | change | core | Confirm a pending change: from the session that asked for it, or one of the entry, with its text, which Claude Code's question showed, from a terminal after the yes. |
 | `changes_reject` | change | core | Withdraw or reject a pending change. |
 | `changes_statement` | change | core | Show a pending change to a terminal that asks the yes/no question about it. |
 | `changes_list` | query | core | List the changes waiting for the user, or with all every recorded change, newest first. |
@@ -69,8 +69,8 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `inbox_mark` | action | inbox | Mark a message read or unread. |
 | `inbox_claim` | action | inbox | Take a message into the calling session, which has it from then on, whichever session it was for; it is unread again if the session is archived before that turn ended. |
 | `inbox_reassign` | action | inbox | Hand a message over to another folder or session, within the sending scope; it becomes unread there. |
-| `inbox_subscribe` | action | inbox | Refused: which messages come into a session is set in the settings. |
-| `inbox_unsubscribe` | action | inbox | Refused: which messages come into a session is set in the settings. |
+| `inbox_subscribe` | action | inbox | Ask for a change of the delivery lists that has messages come into the calling session; it waits for the user's yes. |
+| `inbox_unsubscribe` | action | inbox | Ask for a change of the delivery lists that takes out the items which name the calling session, all or some; it waits for the user's yes. |
 | `hook_delivered` | hook | inbox | The hook program's report that the text it was given reached Claude Code: the messages it carried are read, or what a notice told of was told. |
 | `inbox_send` | action | inbox | Send a message to a folder, a session, an extension, a person through an inbox extension or the host, or one to each of several; the answer gives its id and what nestbox does next with it. |
 | `inbox_reply` | action | inbox | Reply to a message this session was sent, has or looked at; the reply goes to the sender's inbox, linked to it. |

@@ -454,8 +454,11 @@ func (w *fakeWarden) Call(_ context.Context, req api.Request) (api.Response, err
 	if !own {
 		reason = w.reason
 	}
-	return api.Reply(map[string]any{"host": map[string]any{"nestbox_version": w.version}, "folders": []map[string]any{
-		{"short": "entry", "state": state, "reason": reason}}})
+	host, name := map[string]any{"nestbox": map[string]any{"version": w.version}}, "folder"
+	if w.former {
+		host, name = map[string]any{"nestbox_version": w.version}, "short"
+	}
+	return api.Reply(map[string]any{"host": host, "folders": []map[string]any{{name: "entry", "state": state, "reason": reason}}})
 }
 
 func (w *fakeWarden) asked() int {

@@ -22,7 +22,7 @@ import (
 const selfUpdateScale = "0.1"
 
 // selfUpdateWardenScale is the warden's: its first health request comes at
-// 6 s, well inside the new keeper's own 30 s watchdog, and a service that
+// 6 s, well inside the new keeper's own 30 s watch on it, and a service that
 // starts slowly on a loaded host (a freshly written executable is checked
 // by the system on its first run) is not yet judged by the 36 s the online
 // wait has become.
@@ -107,7 +107,7 @@ func (m *host) nestboxVersion() string {
 	if !ok {
 		return ""
 	}
-	v, _ := path(doc, "nestbox_version").(string)
+	v, _ := path(doc, "nestbox", "version").(string)
 	return v
 }
 
@@ -152,7 +152,7 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 	}
 	// Stopped once the new keeper runs its loop (the replaced process takes
 	// a moment to set up its signal handling).
-	if !eventually(func() bool { return strings.Contains(m.logLines("keeper.trial"), "is the new keeper on trial") }) {
+	if !eventually(func() bool { return strings.Contains(m.logLines("keeper.start"), `"version":"`+newVersion+`"`) }) {
 		t.Fatalf("the new keeper never ran\n%s", m.logLines("keeper."))
 	}
 	oldLink, newLink := m.data("versions", "nestbox", oldVersion, "nestbox"), m.data("versions", "nestbox", newVersion, "nestbox")
@@ -167,6 +167,11 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 	}
 	if info, err := proc.System().Get(m.systemServicePID()); err != nil || !runsVersion(info, newVersion) {
 		t.Fatalf("the system service no longer runs the new version after the move: %v %q", err, info.Exe)
+	}
+	if !eventually(func() bool {
+		return strings.Contains(m.command("version").stdout, "last switch: "+oldVersion+" to "+newVersion)
+	}) {
+		t.Errorf("the update is not told as the last switch:\n%s\n%s", m.command("version").stdout, m.logLines("switch.", "nestbox."))
 	}
 	m.manager.down()
 }

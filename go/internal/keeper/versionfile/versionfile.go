@@ -15,8 +15,8 @@ import (
 	"nestbox/internal/logx"
 )
 
-// CheckPath is the first half of the upgrade checks of a new version's
-// executable, for upgrade_warden and upgrade_keeper: the version is one path
+// CheckPath is the first half of the checks of a new version's
+// executable: the version is one path
 // element and exe is exactly <data>/versions/nestbox/<version>/nestbox.
 func CheckPath(lay layout.Layout, exe, version string) error {
 	if version == "" || version == "." || version == ".." || strings.ContainsAny(version, "/\x00") {
@@ -54,7 +54,7 @@ func Check(lay layout.Layout, exe, version string) (string, error) {
 }
 
 // CheckFile says whether path may be started as a warden or a keeper
-// (the upgrade's file checks): after resolving links a regular file,
+// (the file checks of a version): after resolving links a regular file,
 // executable by its owner, owned by uid (the keeper's) and writable by no one
 // else. The error carries the failed check as its reason code.
 func CheckFile(path string, uid int) error {

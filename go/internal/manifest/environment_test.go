@@ -33,7 +33,7 @@ func TestTheEnvironmentIsRead(t *testing.T) {
 
 // host has only the programs named in PATH.
 func host(programs ...string) Host {
-	return Host{Version: "0.3.0", Platform: "linux", LookPath: func(name string) (string, error) {
+	return Host{Version: "0.5.0", Platform: "linux", LookPath: func(name string) (string, error) {
 		if slices.Contains(programs, name) {
 			return "/usr/bin/" + name, nil
 		}

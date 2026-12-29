@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
@@ -19,6 +20,7 @@ import (
 	"nestbox/internal/placing"
 	"nestbox/internal/releases"
 	"nestbox/internal/setup/entryplace"
+	"nestbox/internal/setup/goback"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
@@ -77,6 +79,18 @@ func withSite(t *testing.T) *publishedHost {
 		}
 		v, _, _ := strings.Cut(after, "\n")
 		return placing.Says{Version: v}, nil
+	}
+	m.cfg.Back = func(context.Context) (goback.In, error) {
+		in := goback.In{Zone: time.UTC, Forms: []goback.Form{{Name: "settings", Have: 1, InCopy: true}}}
+		if b, _ := os.ReadFile(m.lay.HostSettings()); string(b) == dataConverted {
+			in.Forms[0].Have = 2
+		}
+		names, err := switchlog.SetNames(m.lay)
+		for _, name := range names {
+			l, err := switchlog.ReadList(m.lay.BackupSet(name))
+			in.Copies = append(in.Copies, goback.Copy{Name: name, List: l, Err: err})
+		}
+		return in, err
 	}
 	m.cfg.WritePlugin = func(_, _, version string) error {
 		t.Errorf("the plugin of %s was written by another version", version)
@@ -176,7 +190,7 @@ func TestAPublishedVersionIsComeToByWayOfOthers(t *testing.T) {
 			p.publishes("1.2.0", "1.0.5", 2)
 			p.publishes("1.3.0", "1.1.0", 2)
 			if !answers {
-				p.cfg.Warden = &unanswering{p.warden, true}
+				p.cfg.Warden = &unanswering{p.warden, "1.0.0"}
 			}
 			var handed *switchlog.Journal
 			begin := p.warden.begin
@@ -205,14 +219,14 @@ func TestAPublishedVersionIsComeToByWayOfOthers(t *testing.T) {
 	}
 }
 
-// unanswering is a warden that answers nothing until the switch is over.
+// unanswering is a warden that answers nothing until the switch from before is over.
 type unanswering struct {
 	reach.Warden
-	off bool
+	before string
 }
 
 func (w *unanswering) Call(ctx context.Context, req api.Request) (api.Response, error) {
-	if w.off && w.Warden.(*fakeWarden).version == "1.0.0" {
+	if w.Warden.(*fakeWarden).version == w.before {
 		return api.Response{}, errors.New("no answer")
 	}
 	return w.Warden.Call(ctx, req)
@@ -263,7 +277,7 @@ func TestAPublishedVersionThatCannotBeInstalledChangesNothing(t *testing.T) {
 		fetched     bool // its executable was asked for
 	}{
 		"not published":            {"1.5.0", nil, "fetch", "no_such_version", "there is no such release that can be installed; the oldest is 1.1.0", false},
-		"without a release.json":   {"0.9.0", nil, "check", "", "it is older than the version in place, 1.0.0", false},
+		"without a release.json":   {"0.9.0", nil, "fetch", "no_such_version", "there is no such release that can be installed; the oldest is 1.1.0", false},
 		"later, without one":       {"1.0.9", nil, "fetch", "no_such_version", "the oldest is 1.1.0", false},
 		"nothing is published":     {"1.1.0", func(p *publishedHost) { p.site.Withdraw("1.1.0"); p.site.Withdraw("1.0.9"); p.site.Withdraw("0.9.0") }, "fetch", "no_such_version", "there is no such release", false},
 		"not signed":               {"1.1.0", func(p *publishedHost) { p.site.SetAsset("1.1.0", "SHA256SUMS.sig", []byte("")) }, "fetch", "unsigned", "refused", false},
@@ -320,7 +334,7 @@ func TestAFetchedReleaseThatWasSweptIsFetchedAgain(t *testing.T) {
 	t.Parallel()
 	p := withSite(t)
 	p.publishes("1.1.0", "1.0.0", 1)
-	p.cfg.CheckExtensions = func(context.Context, string) ([]placing.Resting, error) {
+	p.cfg.CheckExtensions = func(context.Context, string, map[string]string) ([]placing.Resting, error) {
 		return nil, os.RemoveAll(p.lay.NestboxDir("1.1.0"))
 	}
 	if _, err := p.brings("1.1.0"); err != nil || linked(p.host) != "1.1.0" || p.site.Hits("1.1.0", fakerelease.Named("1.1.0")) != 2 {
@@ -333,7 +347,7 @@ func TestTheFetchedProgramChecksTheExtensions(t *testing.T) {
 	t.Parallel()
 	p := withSite(t)
 	p.publishes("1.1.0", "1.0.0", 1)
-	p.cfg.CheckExtensions = func(_ context.Context, exe string) ([]placing.Resting, error) {
+	p.cfg.CheckExtensions = func(_ context.Context, exe string, _ map[string]string) ([]placing.Resting, error) {
 		if exe != p.lay.NestboxExe("1.1.0") {
 			t.Errorf("asked was %s", exe)
 		}
@@ -375,7 +389,7 @@ func (p *publishedHost) during(first func()) {
 }
 
 // What came into place since the release was chosen is judged like what was there before:
-// an earlier version than that does not take its place, and a later one goes on.
+// where the release is an earlier version than that by now, it is a way back.
 func TestAnotherVersionThatComesIntoPlaceIsJudgedAnew(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -392,11 +406,15 @@ func TestAnotherVersionThatComesIntoPlaceIsJudgedAnew(t *testing.T) {
 			p.putJournal(j)
 		}},
 	} {
-		for came, says := range map[string]string{"1.2.0": "it is older than the version in place, 1.2.0", "1.0.5": ""} {
+		for came, says := range map[string]string{"1.2.0": "nestbox 1.2.0 reads it", "1.0.5": "", "1.2.5": ""} {
 			t.Run(name+", "+came, func(t *testing.T) {
 				t.Parallel()
 				p := withSite(t)
 				p.publishes("1.1.0", "1.0.0", 1)
+				if says != "" { // its data is of a form that the release does not read
+					p.converted()
+					p.cfg.FormsFor = func(context.Context, map[string]int) (DataForms, error) { return DataForms{}, nil }
+				}
 				c.comes(p, came)
 				var err error
 				p.goesOnWhile(func() { _, err = p.installs("1.1.0") })
@@ -555,7 +573,7 @@ func TestAnInstallGoesOnWhereTheExtensionsCannotBeRead(t *testing.T) {
 	t.Parallel()
 	p := withSite(t)
 	p.publishes("1.1.0", "1.0.0", 1)
-	p.cfg.CheckExtensions = func(context.Context, string) ([]placing.Resting, error) {
+	p.cfg.CheckExtensions = func(context.Context, string, map[string]string) ([]placing.Resting, error) {
 		return nil, &ExtensionsUnread{Err: errors.New("no database")}
 	}
 	if _, err := p.brings("1.1.0"); err != nil {

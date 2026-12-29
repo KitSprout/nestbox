@@ -221,8 +221,8 @@ func (o *older) onlineOn(v string) {
 			return false
 		}
 		doc, r, ok := o.statusJSON()
-		if !ok || doc["nestbox_version"] != v {
-			why = fmt.Sprintf("status: %v %s", doc["nestbox_version"], r.stderr)
+		if !ok || path(doc, "nestbox", "version") != v {
+			why = fmt.Sprintf("status: %v %s", path(doc, "nestbox", "version"), r.stderr)
 			return false
 		}
 		now := o.running()
@@ -291,7 +291,7 @@ func (o *older) plantFormOne() {
 		}
 	}
 	b, err := json.Marshal(map[string]any{"schema": 1, "desired": map[string]any{"specs": specs, "disabled": off, "holds": holds},
-		"warden": st.Warden, "services": services, "pending_records": st.PendingRecords, "warden_versions": st.WardenVersions})
+		"warden": st.Warden, "services": services, "pending_records": st.PendingRecords})
 	if err != nil {
 		o.t.Fatal(err)
 	}

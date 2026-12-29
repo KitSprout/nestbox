@@ -25,6 +25,7 @@ const alone = "Without a note from nestbox, do nothing."
 var (
 	line     = regexp.MustCompile(`^\s*nestbox: \d+ messages? waits? for this session; question (\S+)\. ` + regexp.QuoteMeta(alone) + `\s*$`)
 	delivery = regexp.MustCompile(`^\s*nestbox: \d+ messages? for this session; delivery (\S+)\. ` + regexp.QuoteMeta(alone) + `\s*$`)
+	notice   = regexp.MustCompile(`^\s*nestbox: notice (\S+)\. ` + regexp.QuoteMeta(alone) + `\s*$`)
 )
 
 // Line is the line that starts the turn of the question id, about n messages.
@@ -78,10 +79,24 @@ func Delivery(prompt string) (string, bool) {
 	return m[1], true
 }
 
-// Own tells whether a prompt is one of nestbox's own lines: a question's or a
-// delivery's. Neither is the user speaking.
+// NoticeLine is the line that starts the turn of the notice id, in which the session tells
+// the user of what nobody has.
+func NoticeLine(id string) string { return fmt.Sprintf("nestbox: notice %s. %s", id, alone) }
+
+// Notice is the notice a prompt starts, when it is nestbox's line for one.
+func Notice(prompt string) (string, bool) {
+	m := notice.FindStringSubmatch(prompt)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+// Own tells whether a prompt is one of nestbox's own lines: a question's, a delivery's
+// or a notice's. None is the user speaking.
 func Own(prompt string) bool {
 	_, q := ID(prompt)
 	_, d := Delivery(prompt)
-	return q || d
+	_, n := Notice(prompt)
+	return q || d || n
 }

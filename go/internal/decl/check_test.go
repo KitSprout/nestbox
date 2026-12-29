@@ -61,7 +61,7 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 		{"a tool of a change", func(d *Decl) {
 			d.Op(Op{Name: "things_set", Kind: Change})
 			d.Tool(Tool{Name: "things_set", Op: "things_set", Alone: "it is a test", Description: "Set it.", Group: "things"})
-		}, []string{`tool "things_set": a tool of the change operation "things_set" must be entry-only`}},
+		}, []string{`tool "things_set": a tool of the change operation "things_set" must be entry-only, or answer only what its session asked for`}},
 		{"a command's name", command(func(c *Command) { c.Name, c.Examples[0].Line = "Things", "nestbox Things" }), []string{`command "Things": not lowercase words`}},
 		{"a command's operation", command(func(c *Command) { c.Op = "gone" }), []string{`command "things": operation "gone" is not declared`}},
 		{"no example", command(func(c *Command) { c.Examples = nil }), []string{`command "things": help needs at least one example`}},

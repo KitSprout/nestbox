@@ -146,7 +146,7 @@ func (s *Service) config(x *extension.Installed) envelope.Answer {
 	err := s.c.Tx(func(tx *store.Tx) (err error) { targets, err = s.x.Targets(tx); return })
 	var out *envelope.Config
 	if err == nil {
-		out, err = ConfigOf(x.Name, x.Manifest, x.Choices(), targets[x.Name])
+		out, err = ConfigOf(x.Name, x.Manifest, extension.ChoicesOf(x), targets[x.Name])
 	}
 	if err != nil {
 		s.c.Log().WarnErr("extensions.config", logx.Code(err, "db_read"), "what the user chose for an extension could not be given to it", "extension", x.Name)
