@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/outcome"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
 )
@@ -172,6 +173,73 @@ func TestAnInstallIsRefusedWhileAnotherSwitchRuns(t *testing.T) {
 		t.Errorf("the error is %+v", e)
 	}
 	m.wantData(dataConverted)
+}
+
+// An update of the warden's that is still fetched, or waits in its check for a job, has
+// changed nothing: an install takes its place. One of another install does not give way.
+func TestAnInstallTakesThePlaceOfAnUpdateThatHasChangedNothing(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{switchlog.StageFetch, switchlog.StageCheck} {
+		for _, caller := range []string{switchlog.CallerAutomatic, switchlog.CallerUpdate, switchlog.CallerInstall} {
+			m := placed(t, layout.Linux)
+			j := &switchlog.Journal{ID: "sw-warden", Caller: caller, Kind: switchlog.KindRolling, From: "1.0.0", To: "1.0.5",
+				OnFailure: switchlog.OnFailureReturn, Driver: keeperDriver()}
+			j.Begin(stage, m.clk.Now())
+			if err := switchlog.Write(m.lay.SwitchJournal(), j); err != nil {
+				t.Fatal(err)
+			}
+			m.keeperWorks()
+			_, err := m.change()
+			got, _ := switchlog.Read(m.lay.SwitchJournal())
+			if caller == switchlog.CallerInstall {
+				if e := switchError(t, err); e.Code != switchlog.CodeRunning || got.ID != j.ID {
+					t.Errorf("beside another install at %s: %+v, the journal of %s", stage, e, got.ID)
+				}
+				continue
+			}
+			if err != nil || got == nil || got.ID == j.ID || got.Result == nil || got.Result.Outcome != switchlog.OutcomeDone {
+				t.Errorf("beside one %s at %s: %v, the journal %+v", caller, stage, err, got)
+			}
+		}
+	}
+}
+
+// handsOver writes to where install tells its steps, and does something once it puts the
+// program in its place.
+type handsOver struct{ do func() }
+
+func (h *handsOver) Write(b []byte) (int, error) {
+	if h.do != nil && strings.HasPrefix(string(b), "Placing") {
+		h.do()
+		h.do = nil
+	}
+	return len(b), nil
+}
+
+// The warden hands its update to the keeper while an install puts its program in place:
+// from then on the journal is the keeper's, and the install is refused.
+func TestAnInstallThatMeetsTheHandOverOfAnUpdateIsRefused(t *testing.T) {
+	t.Parallel()
+	m := placed(t, layout.Linux)
+	j := &switchlog.Journal{ID: "sw-warden", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "1.0.0", To: "1.0.5",
+		Set: "set-20261212T080000Z-1.0.0", OnFailure: switchlog.OnFailureReturn, Driver: keeperDriver()}
+	j.Begin(switchlog.StageCheck, m.clk.Now())
+	m.putJournal(j)
+	m.keeperWorks()
+	h := &handsOver{do: func() {
+		n := j.Clone()
+		n.Begin(switchlog.StageConvert, m.clk.Now())
+		m.putJournal(n)
+	}}
+	st := &state{cfg: m.cfg, out: m.out, warn: h, report: outcome.Report{Version: m.cfg.Version}}
+	defer st.program().DropOwn()
+	_, err := st.changeVersion(context.Background())
+	if e := switchError(t, err); h.do != nil || e.Code != switchlog.CodeRunning {
+		t.Fatalf("the hand-over came: %v; %+v", h.do == nil, e)
+	}
+	if got, _ := switchlog.Read(m.lay.SwitchJournal()); got == nil || got.ID != j.ID || got.Stage != switchlog.StageConvert || got.Result != nil {
+		t.Errorf("the journal is %+v", got)
+	}
 }
 
 // A set that cannot be put back whole: no warden is started on the half of it,

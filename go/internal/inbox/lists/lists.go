@@ -7,7 +7,6 @@ package lists
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"time"
 
 	"nestbox/internal/core"
@@ -43,7 +42,12 @@ var (
 			"`from` (a folder, a session, `extension:<name>` or a target's address such as `person:<name>`), `to` (`me` or "+
 			"`group:<name>`), `kind` (`message` or `reply`) and `label` say which messages an item is for, each one value or "+
 			"a list; what is left out matches all. An item with `session` is for that session's messages and for those of no "+
-			"certain session.\n\n"+
+			"certain session. With `automatic` and `scheduled` it can be a new one, `notes/new`, or `new` for one in the message's "+
+			"own folder: Nestbox opens a session in Claude Code's background for each message, or for all that have gathered by "+
+			"the time, with no service needed. An answer goes to the session that asked. The Claude app shows such a session "+
+			"under the computer, without a folder, so its title begins with its address. It goes on until you archive it, Claude "+
+			"Code ends it or its folder is removed. `inbox.new_sessions` says how many work at a time, and each spends usage, "+
+			"about 48,000 tokens or more in its first turn.\n\n"+
 			"`way` is `manual` (they wait until they are asked for, the default), `next_turn` (when you next speak there), "+
 			"`automatic` (as they arrive: a session that is idle begins a turn with them, one at work takes them at its next "+
 			"step and goes on with its work), `scheduled` (all together at the "+
@@ -58,6 +62,7 @@ var (
 			"sessions send with Claude Code's own tools then come into a session that skips these questions too."),
 		settings.Example(`'[{way = "next_turn"}]'`, "Bring each message into the session it was sent to when you next speak there."),
 		settings.Example(`--add '{from = "docs", way = "automatic", session = "notes/3"}'`, "Bring a folder's messages into one session as they arrive."),
+		settings.Example(`--add '{from = "extension:relay", way = "automatic", session = "notes/new"}'`, "Open a new session in the folder for each message of an extension."),
 		settings.Example(`--add '{from = "extension:backup", way = "scheduled", timing = {at = "18:00"}, session = "notes/3"}'`, "Gather an extension's messages until six in the evening."))
 )
 
@@ -107,15 +112,20 @@ func Effective(set *settings.Set, folder string) []any {
 
 // Turns says that an item has nestbox begin turns by itself in a session of the folder:
 // one of the list that counts for it, or one of the host's list that names a session there.
-// hosts are the names that this host has and had.
-func Turns(set *settings.Set, folder string, hosts []string) bool {
-	there := func(raw []any, all bool) bool {
-		return slices.ContainsFunc(items.Read(folder, raw, hosts).Items, func(it items.Item) bool {
-			way, _ := items.WayOf(it.Way)
-			return way.Turn && (it.Session.Folder == folder || all && it.Session.Folder == "")
-		})
+// newOnly: each such item has it open new sessions, so that no session of the folder's
+// service is given a turn. hosts are the names that this host has and had.
+func Turns(set *settings.Set, folder string, hosts []string) (is, newOnly bool) {
+	open := false
+	look := func(raw []any, all bool) {
+		for _, it := range items.Read(folder, raw, hosts).Items {
+			if way, _ := items.WayOf(it.Way); way.Turn && (it.Session.Folder == folder || all && it.Session.Folder == "") {
+				is, open = true, open || !it.Session.New
+			}
+		}
 	}
-	return there(Effective(set, folder), true) || there(KeyDefaults.Get(set), false)
+	look(Effective(set, folder), true)
+	look(KeyDefaults.Get(set), false)
+	return is, is && !open
 }
 
 // Text is an item in one form, by which it is known as the same.

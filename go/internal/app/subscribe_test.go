@@ -69,7 +69,7 @@ func (a *asks) Start(c core.Core) error {
 		return records.FolderRecords{HostNames: []string{"box"}, Known: []records.KnownFolder{{Short: "git", Path: "/x/git"}, {Short: "docs", Path: "/x/docs"}}}, nil
 	}))
 	c.Contribute(core.ModeReader(func(string) string { return "auto" }))
-	c.Contribute(core.LineTaker(func(folder, _ string) bool { return !a.shut[folder] && !a.never[folder] }, func(folder string) bool { return !a.never[folder] }))
+	c.Contribute(core.LineTaker(func(folder string, _ int, _ string) bool { return !a.shut[folder] && !a.never[folder] }, func(folder string) bool { return !a.never[folder] }))
 	c.Contribute(core.SettingPart(func(key, _ string) string {
 		if strings.HasSuffix(key, ".deliver") {
 			return "And another module's word."

@@ -40,7 +40,8 @@ func TestAnItemThatNestboxCannotDoIsRefusedWhereItIsSet(t *testing.T) {
 	w := startCoreAt(t, lay, soonAfter)
 	for value, want := range map[string]string{
 		`[{way = "new"}]`: "item 1: ",
-		`[{way = "automatic", session = "entry/new"}]`:   "item 1: ",
+		`[{way = "next_turn", session = "entry/new"}]`:   "item 1: a new session goes with way automatic or scheduled",
+		`[{way = "automatic", session = "gone/new"}]`:    "item 1: session names the folder \"gone\", which is not listed",
 		`[{way = "automatic", session = "entry/7"}]`:     "item 1: there is no session entry/7",
 		`[{way = "next_turn", timing = {every = "1h"}}]`: "item 1: timing goes with way scheduled",
 	} {
@@ -49,7 +50,7 @@ func TestAnItemThatNestboxCannotDoIsRefusedWhereItIsSet(t *testing.T) {
 			changes.KindMany:    map[string]any{"changes": []setting{{Key: "defaults.deliver", Value: value}}},
 		} {
 			r := asked(t, w, kind, content)
-			if r.OK || !strings.Contains(r.Error.Message, want) || strings.Contains(r.Error.Message, "/new,") {
+			if r.OK || !strings.Contains(r.Error.Message, want) {
 				t.Errorf("%s by %s: %+v", value, kind, r.Error)
 			}
 		}

@@ -222,11 +222,14 @@ type Row struct {
 	Stage             string
 	At, Next          time.Time
 	OneLine           bool
+	// New: the line opened the session, by its first prompt. Receiver is its address
+	// without the host until its id is known.
+	New bool
 }
 
 // Rows are the rows of progress, the earliest begun first.
 func Rows(tx *store.Tx) ([]Row, error) {
-	rows, err := tx.Query(`SELECT msg_id, receiver, kind, result, last_at, next_at, one_line FROM inbox_progress ORDER BY last_at, rowid`)
+	rows, err := tx.Query(`SELECT msg_id, receiver, kind, result, last_at, next_at, one_line, opened FROM inbox_progress ORDER BY last_at, rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +238,7 @@ func Rows(tx *store.Tx) ([]Row, error) {
 	for rows.Next() {
 		var r Row
 		var at, next int64
-		if err := rows.Scan(&r.Message, &r.Receiver, &r.Kind, &r.Stage, &at, &next, &r.OneLine); err != nil {
+		if err := rows.Scan(&r.Message, &r.Receiver, &r.Kind, &r.Stage, &at, &next, &r.OneLine, &r.New); err != nil {
 			return nil, err
 		}
 		r.At, r.Next = FromMS(at), FromMS(next)
@@ -246,8 +249,18 @@ func Rows(tx *store.Tx) ([]Row, error) {
 
 // SetRow writes a row of progress in place of what stood there.
 func SetRow(tx *store.Tx, r Row) error {
-	_, err := tx.Exec(`INSERT OR REPLACE INTO inbox_progress (msg_id, receiver, kind, last_at, next_at, result, one_line) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		r.Message, r.Receiver, r.Kind, MS(r.At), MS(r.Next), r.Stage, r.OneLine)
+	_, err := tx.Exec(`INSERT OR REPLACE INTO inbox_progress (msg_id, receiver, kind, last_at, next_at, result, one_line, opened) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.Message, r.Receiver, r.Kind, MS(r.At), MS(r.Next), r.Stage, r.OneLine, r.New)
+	return err
+}
+
+// SessionKnown puts the id of a session that a line opened in the place of its address,
+// and notes with the message, as long as it waits, that it is for that session.
+func SessionKnown(tx *store.Tx, message, address, id string) error {
+	if _, err := tx.Exec(`UPDATE inbox_progress SET receiver = ? WHERE msg_id = ? AND receiver = ? AND kind = ?`, id, message, address, kindDelivery); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE inbox_history SET session = ? WHERE msg_id = ? AND state = 'unread'`, id, message)
 	return err
 }
 
