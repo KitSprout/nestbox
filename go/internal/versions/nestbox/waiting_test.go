@@ -1,4 +1,4 @@
-package selfupdate
+package nestbox
 
 import (
 	"crypto/ed25519"

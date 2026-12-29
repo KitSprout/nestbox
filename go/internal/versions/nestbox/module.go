@@ -1,11 +1,11 @@
-// Package selfupdate is the warden's module for nestbox's own updates: it
+// Package nestbox is the warden's module for nestbox's own updates: it
 // checks the signed releases, places a verified new version, asks the keeper
 // to trial it as the warden and then as the keeper, moves bin/nestbox once
 // the new keeper is healthy, restarts each service onto the new plugin when it
 // is idle, repairs the versions the host relies on, and deletes the
 // versions nothing needs. Downloads and file checks run in workers and touch
 // no database.
-package selfupdate
+package nestbox
 
 import (
 	"context"

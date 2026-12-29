@@ -1,4 +1,4 @@
-package claudever
+package claude
 
 import (
 	"fmt"
@@ -12,7 +12,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/download"
 	"nestbox/internal/ipc"
-	"nestbox/internal/versions/claudever/rollout"
+	"nestbox/internal/versions/claude/rollout"
 )
 
 // wanted asks for a version of at least minimum and gives what it was told.

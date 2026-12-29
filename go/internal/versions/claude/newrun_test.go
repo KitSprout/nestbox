@@ -1,4 +1,4 @@
-package claudever
+package claude
 
 import (
 	"encoding/json"
@@ -10,7 +10,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/ipc"
 	"nestbox/internal/store"
-	"nestbox/internal/versions/claudever/rollout"
+	"nestbox/internal/versions/claude/rollout"
 )
 
 // runsNew reports whether the keeper holds the new version's spec for the folder.

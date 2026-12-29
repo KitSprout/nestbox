@@ -1,4 +1,4 @@
-package claudever
+package claude
 
 import (
 	"context"
@@ -19,8 +19,8 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
-	"nestbox/internal/versions/claudever/repair"
-	"nestbox/internal/versions/claudever/rollout"
+	"nestbox/internal/versions/claude/repair"
+	"nestbox/internal/versions/claude/rollout"
 )
 
 // repairs is the little a repair keeps between checks; the rest is read

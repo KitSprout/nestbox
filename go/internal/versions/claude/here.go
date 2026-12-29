@@ -1,4 +1,4 @@
-package claudever
+package claude
 
 import (
 	"nestbox/internal/core"

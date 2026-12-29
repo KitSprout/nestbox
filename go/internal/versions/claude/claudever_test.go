@@ -1,4 +1,4 @@
-package claudever
+package claude
 
 import (
 	"nestbox/internal/api"
@@ -19,7 +19,7 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
-	"nestbox/internal/versions/claudever/rollout"
+	"nestbox/internal/versions/claude/rollout"
 )
 
 func TestMain(m *testing.M) {

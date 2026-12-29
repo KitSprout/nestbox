@@ -1,4 +1,4 @@
-package claudever
+package claude
 
 import (
 	"context"
@@ -20,7 +20,7 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
-	"nestbox/internal/versions/claudever/rollout"
+	"nestbox/internal/versions/claude/rollout"
 )
 
 // keep lists the versions whose files stay: the one in use, the previous

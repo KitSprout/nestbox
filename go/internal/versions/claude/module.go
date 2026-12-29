@@ -1,4 +1,4 @@
-// Package claudever is the warden's module that manages the Claude Code
+// Package claude is the warden's module that manages the Claude Code
 // versions the services run: it gives every service its executable in the
 // launch spec, takes a verified new version into use folder by folder when
 // each is idle (rollout), sends the services back when a switched one fails
@@ -6,7 +6,7 @@
 // in the sub-packages rollout and repair; this package observes, stores and
 // carries out their effects. Downloads, verification and file repairs run
 // in workers and touch no database.
-package claudever
+package claude
 
 import (
 	"database/sql"
@@ -32,7 +32,7 @@ import (
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
-	"nestbox/internal/versions/claudever/rollout"
+	"nestbox/internal/versions/claude/rollout"
 )
 
 // Name is the module's name; its tables are prefixed with it.

@@ -1,4 +1,4 @@
-package claudever
+package claude
 
 import (
 	"slices"
@@ -8,7 +8,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
-	"nestbox/internal/versions/claudever/rollout"
+	"nestbox/internal/versions/claude/rollout"
 )
 
 // wants is the request of another module for a version of at least a minimum.

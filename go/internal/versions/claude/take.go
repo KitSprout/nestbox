@@ -1,4 +1,4 @@
-package claudever
+package claude
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"nestbox/internal/download"
 	"nestbox/internal/events"
 	"nestbox/internal/store"
-	"nestbox/internal/versions/claudever/rollout"
+	"nestbox/internal/versions/claude/rollout"
 )
 
 // update answers the update request: the state, or with r.Now a check of

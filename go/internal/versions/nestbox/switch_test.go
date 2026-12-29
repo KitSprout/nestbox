@@ -1,4 +1,4 @@
-package selfupdate
+package nestbox
 
 import (
 	"encoding/json"
