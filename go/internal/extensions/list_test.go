@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
@@ -267,4 +268,44 @@ func TestRowsThatCannotBeReadTakeNoExtensionAway(t *testing.T) {
 	if _, sends := a.x.Sending("relay"); !sends || !a.x.Gone("nope") {
 		t.Error("it is not known once the rows can be read")
 	}
+}
+
+// problems are the extensions that the status names, and whether they could be read.
+func problems(c core.Core) statusdoc.Value { return c.Status().Host["extensions.problem"] }
+
+// The status has what was found when somebody looked last, and none before.
+func TestTheStatusNamesTheExtensionsInProblem(t *testing.T) {
+	b := &beside{}
+	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
+		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "keep notes")+query+`]}`, extension.Record{})
+		put(t, lay, "broken", `{"interface": 1,`, extension.Record{})
+		put(t, lay, "bare", "", extension.Record{})
+	}}, extensions.New(), b)
+	if v := problems(b.c); v.Value != nil || v.Unread {
+		t.Errorf("before anybody looked: %+v", v)
+	}
+	listOf(w, "broken") // of one alone nothing is said of the others
+	if v := problems(b.c); v.Value != nil {
+		t.Errorf("after a look at one: %+v", v)
+	}
+	listOf(w, "")
+	if v := problems(b.c); !slices.Equal(v.Value.([]string), []string{"bare", "broken"}) || v.Source == "" || !v.At.Equal(w.Clock.Now()) {
+		t.Errorf("after a look: %+v", v)
+	}
+	table := func(from, to string) {
+		t.Helper()
+		if err := b.c.Tx(func(tx *store.Tx) error {
+			_, err := tx.Exec("ALTER TABLE " + from + " RENAME TO " + to)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	table("extensions_installed", "away")
+	core.Extensions(b.c).Listed("", func([]extension.Listed, error) {})
+	w.Settle()
+	if v := problems(b.c); v.Value != nil || !v.Unread {
+		t.Errorf("rows that cannot be read: %+v", v)
+	}
+	table("away", "extensions_installed")
 }

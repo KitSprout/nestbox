@@ -1,7 +1,6 @@
 package status
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"sort"
@@ -20,24 +19,28 @@ import (
 // only the JSON form gives: the host line, the host's values and each
 // folder's as Label: value lines, a value read well before its block's time
 // followed by when it was read, the open events as the events list's table,
-// and the limits and pending changes as count lines. pending is the number
-// of changes waiting for the user.
-func Text(d Doc, zone *time.Location, pending int) string {
+// and the limits and pending changes as count lines.
+func Text(d Doc, zone *time.Location) string {
 	var b strings.Builder
-	WriteText(textfmt.New(&b, textfmt.Plain, 0), d, zone, pending)
+	WriteText(textfmt.New(&b, textfmt.Plain, 0), d, zone, false)
 	return b.String()
 }
 
-// WriteText writes the full status to out.
-func WriteText(out decl.Out, d Doc, zone *time.Location, pending int) {
-	t := &texter{zone: zone, doc: d, out: out}
+// WriteText writes the full status to out; one says that a folder was named, whose status
+// leaves out the changes that wait.
+func WriteText(out decl.Out, d Doc, zone *time.Location, one bool) {
 	at, _ := timeOf(d.Host["observed_at"])
 	out.Heading(hostLine(plain(d)) + "  zone " + textfmt.Zone(at, zone))
+	pending := pendingChanges(d)
+	if one {
+		pending = 0
+	}
+	d = fullText(d)
+	t := &texter{zone: zone, doc: d, out: out}
 	out.Blank()
 	out.Heading("Host" + blockTime(d.Host, zone))
-	// The schema is the JSON form's format version, which the text has no
-	// use for; the name, summary and version are on the host line.
-	skipped := append([]string{"name", "summary", "schema", "nestbox_version"}, shownInBlocks(d.Host)...)
+	// The name and the summary are on the host line.
+	skipped := append([]string{"name", "summary"}, shownInBlocks(d.Host)...)
 	limits := t.fields("host", d.Host, hostOrder, skipped, d.Host["observed_at"])
 	hostVersion := str(obj(jsonShape(d.Host["claude_code"]))["version"])
 	for _, f := range d.Folders {
@@ -68,11 +71,8 @@ func WriteText(out decl.Out, d Doc, zone *time.Location, pending int) {
 	if limits > 0 {
 		out.Do(decl.Hint{Text: fmt.Sprintf("%d %s; run {do} to list them.", limits, plural(limits, "limit applies", "limits apply")), Command: "status", Options: "--json --verbose"})
 	}
-	switch {
-	case pending == 1:
-		out.Hint("1 pending change; run 'nestbox changes' to answer it.")
-	case pending > 1:
-		out.Hint(fmt.Sprintf("%d pending changes; run 'nestbox changes' to answer them.", pending))
+	if line := changesLine(pending); line != "" {
+		out.Hint(line)
 	}
 }
 
@@ -82,6 +82,12 @@ func plural(n int, one, many string) string {
 	}
 	return many
 }
+
+// hostOrder and folderOrder are the orders values are shown in, before the rest by name.
+var (
+	hostOrder   = []string{"keeper"}
+	folderOrder = []string{"state", "reason", "version"}
+)
 
 type texter struct {
 	zone *time.Location
@@ -307,25 +313,6 @@ func (t *texter) readNote(prefix, k string, sectionTime any) string {
 		return ""
 	}
 	return ", read " + textfmt.Time(src.ReadAt, t.zone)
-}
-
-// jsonShape gives a value of the document the shape it has after the JSON form is
-// read back (objects and lists of plain values), so the text reads the same
-// document whether or not it went through JSON.
-func jsonShape(v any) any {
-	switch v.(type) {
-	case nil, string, bool, float64, int, int64, time.Time, []any, map[string]any:
-		return v
-	}
-	b, err := json.Marshal(v)
-	if err != nil {
-		return v
-	}
-	var out any
-	if json.Unmarshal(b, &out) != nil {
-		return v
-	}
-	return out
 }
 
 // sessionText is one session of a folder: its address, its title in quotes

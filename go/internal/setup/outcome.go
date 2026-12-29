@@ -53,7 +53,7 @@ const stateOnline = "online"
 func onlineIn(v statusView) []string {
 	var out []string
 	for _, f := range v.Folders {
-		if short, _ := f["short"].(string); short != "" && f["state"] == stateOnline {
+		if short := nameOf(f); short != "" && f["state"] == stateOnline {
 			out = append(out, short)
 		}
 	}
@@ -114,7 +114,7 @@ func (st *state) waitOnline(ctx context.Context, folders []string) ([]outcome.No
 func notOnline(v statusView, folders []string) []outcome.NotOnline {
 	rows := map[string]map[string]any{}
 	for _, f := range v.Folders {
-		if short, _ := f["short"].(string); short != "" {
+		if short := nameOf(f); short != "" {
 			rows[short] = f
 		}
 	}

@@ -339,7 +339,7 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 // many failed, by the same reading as the list, with what the full status adds, and
 // whether the entry sees senders only.
 func (m *Module) statusPart(b *statusdoc.Builder) {
-	b.Host("entry_sender_only", keySenderOnly.Get(m.c.Settings()), "host.toml")
+	b.Host("inbox.entry_sender_only", keySenderOnly.Get(m.c.Settings()), "host.toml")
 	var list []record
 	var v *view
 	if err := m.c.Tx(func(tx *store.Tx) (err error) {
@@ -357,7 +357,9 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 		}
 		return nil
 	}); err != nil {
-		b.UnknownHost("inbox", "the inbox")
+		for _, name := range []string{"unclaimed", "failed", "unread", "unclaimed_by_reason", "unread_per_target", "items_without_session", "new_sessions"} {
+			b.UnreadHost("inbox."+name, "the inbox", b.Now())
+		}
 		return
 	}
 	unread, unclaimed, failed := 0, 0, 0

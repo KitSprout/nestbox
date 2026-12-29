@@ -26,6 +26,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
+	"nestbox/internal/logx"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
@@ -952,9 +953,16 @@ func (m *Module) loadRolledBack() {
 	})
 }
 
-// status gives folder.settings_rolled_back for a folder whose start options
-// fell back; the mark stays until new start options come online.
+// status gives host.changes, and folder.settings_rolled_back for a folder whose start
+// options fell back; that mark stays until new start options come online.
 func (m *Module) status(b *statusdoc.Builder) {
+	const pending, source = "changes.pending", "the changes"
+	if n, err := m.waiting(); err != nil {
+		m.c.Log().WarnErr("changes.status", logx.Code(err, "db_read"), "the pending changes could not be read for the status")
+		b.UnreadHost(pending, source, b.Now())
+	} else {
+		b.Host(pending, n, source)
+	}
 	for _, f := range m.c.Facts().Folders() {
 		if _, ok := m.rolledBack[f]; !ok {
 			b.Folder(f, "settings_rolled_back", false, "the start options' fall-back")
@@ -963,6 +971,20 @@ func (m *Module) status(b *statusdoc.Builder) {
 	for f, at := range m.rolledBack {
 		b.FolderAt(f, "settings_rolled_back", true, "the start options' fall-back", at)
 	}
+}
+
+// waiting counts the changes that wait for the user's answer.
+func (m *Module) waiting() (n int, err error) {
+	var recs []confirm.Record
+	if err = m.c.Tx(func(tx *store.Tx) (err error) { recs, err = confirm.Active(tx.Tx); return }); err != nil {
+		return 0, err
+	}
+	for _, r := range recs {
+		if r.State == confirm.Pending && r.NeedsConfirm {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // lastLineMax bounds the line of a service's output an event quotes.

@@ -380,7 +380,7 @@ func (w *world) play(c Cmd) Result {
 			return r
 		}
 		doc := map[string]any{"schema": 3, "host": w.l.cfg.HostName,
-			"system_service": map[string]any{"name": p.Label, "definition": p.Plist}}
+			"install": map[string]any{"system_service": map[string]any{"name": p.Label, "definition": p.Plist}}}
 		w.tickExpiry()
 		var folders []any
 		for short, st := range w.states {

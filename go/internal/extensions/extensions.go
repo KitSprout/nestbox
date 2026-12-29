@@ -198,6 +198,7 @@ func (m *Module) Start(c core.Core) error {
 			call.Reply(extension.Listing{Rows: append([]extension.Listed{}, rows...)})
 		})
 	})
+	c.Contribute(core.StatusPart(b.status))
 	b.settle()
 	b.proveAll()
 	newToolLists(c, b)

@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
 	servicelog "nestbox/internal/core/services"
+	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions/changes"
 	"nestbox/internal/extensions/tables"
@@ -108,6 +109,7 @@ type book struct {
 	// found never takes the place of a later one's. While whole is 0 their rows
 	// could not be read yet, and nothing is known.
 	reads, whole int
+	stood        stood
 	one          map[string]int
 	// takes says what the service of an extension takes, and report how far the report of
 	// the host is with one.
@@ -245,8 +247,39 @@ func (b *book) Listed(name string, then func([]extension.Listed, error)) {
 	}, func(rows []extension.Listed, err error) {
 		b.figures(rows)
 		b.registered(rows)
+		if name == "" {
+			b.stood = stood{b.c.Now(), rows, err}
+		}
 		then(rows, err)
 	})
+}
+
+// stood is how the extensions stood when somebody asked last.
+type stood struct {
+	at   time.Time // zero before the first time
+	rows []extension.Listed
+	err  error
+}
+
+// status names the extensions whose state is problem. Whoever makes a status that is
+// waited for has them looked at first (Listed).
+func (b *book) status(d *statusdoc.Builder) {
+	const field, source = "extensions.problem", "the installed extensions"
+	switch {
+	case b.stood.at.IsZero():
+		d.Host(field, nil, source) // not known yet
+		return
+	case b.stood.err != nil:
+		d.UnreadHost(field, source, b.stood.at)
+		return
+	}
+	names := []string{}
+	for _, x := range b.stood.rows {
+		if _, there := b.row(x.Name); there && x.State == "problem" {
+			names = append(names, x.Name)
+		}
+	}
+	d.HostAt(field, names, source, b.stood.at)
 }
 
 // stands is how each extension stands by what the keeper, the record of its service and

@@ -316,7 +316,7 @@ func (m *Module) usageKept(any) {
 	}
 }
 
-// statusPart counts the reports that are overdue.
+// statusPart names the extensions whose report is overdue.
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	on, _ := core.Extensions(m.c).Reporters()
 	late := []string{}
@@ -325,7 +325,7 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 			late = append(late, name)
 		}
 	}
-	b.Host("late_reports", map[string]any{"count": len(late), "extensions": late}, "the reports")
+	b.Host("extensions.late_reports", late, "the reports")
 }
 
 // since reads the beginning of a period somebody asks for.

@@ -205,10 +205,10 @@ func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 		answers = err == nil
 	}
 	if at.same && !older && st.over == nil {
-		if !answers || !otherVersion(v.Host.Version, st.cfg.Version) {
+		if !answers || !otherVersion(v.version(), st.cfg.Version) {
 			return false, st.rerun(ctx, loaded, err)
 		}
-		from = v.Host.Version // it runs, whatever the link names
+		from = v.version() // it runs, whatever the link names
 	}
 	replaces := st.pending
 	st.pending, st.ran, st.switched = "", true, true

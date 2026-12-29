@@ -30,12 +30,32 @@ const (
 )
 
 // statusView is what install reads of the status: the version of the running
-// warden and the entry's state.
+// warden and the entry's state. Up to 0.4 both had other names.
 type statusView struct {
 	Host struct {
-		Version string `json:"nestbox_version"`
+		Nestbox struct {
+			Version string `json:"version"`
+		} `json:"nestbox"`
+		Former string `json:"nestbox_version"`
 	} `json:"host"`
 	Folders []map[string]any `json:"folders"`
+}
+
+// version is that of the running warden.
+func (v statusView) version() string {
+	if v.Host.Former != "" {
+		return v.Host.Former
+	}
+	return v.Host.Nestbox.Version
+}
+
+// nameOf is the short name of a folder of the status.
+func nameOf(f map[string]any) string {
+	name, ok := f["folder"].(string)
+	if !ok {
+		name, _ = f["short"].(string)
+	}
+	return name
 }
 
 // The operation that answers the status, and its name up to 0.4: the warden
@@ -76,7 +96,7 @@ func (st *state) entryState(ctx context.Context) (state, reason string, err erro
 		return "", "", err
 	}
 	for _, f := range v.Folders {
-		if f["short"] == "entry" {
+		if nameOf(f) == "entry" {
 			state, _ = f["state"].(string)
 			reason, _ = f["reason"].(string)
 			return state, reason, nil

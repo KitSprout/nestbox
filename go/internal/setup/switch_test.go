@@ -543,7 +543,7 @@ func TestAServiceThatDoesNotComeOnlineAfterTheSwitchIsNamed(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
 	row := func(short, state, reason string) map[string]any {
-		return map[string]any{"short": short, "state": state, "reason": reason}
+		return map[string]any{"folder": short, "state": state, "reason": reason}
 	}
 	before := []map[string]any{row("entry", "online", ""), row("web", "online", ""), row("docs", "online", ""), row("old", "disabled", "")}
 	after := []map[string]any{row("entry", "online", ""), row("web", "down", "exit 1"), row("docs", "starting", ""), row("old", "disabled", "")}
@@ -582,7 +582,7 @@ func (w *rowsWarden) Call(ctx context.Context, req api.Request) (api.Response, e
 		return w.fakeWarden.Call(ctx, req)
 	}
 	w.seen <- struct{}{}
-	return api.Reply(map[string]any{"host": map[string]any{"nestbox_version": "1.0.0"}, "folders": w.rows})
+	return api.Reply(map[string]any{"host": map[string]any{"nestbox": map[string]any{"version": "1.0.0"}}, "folders": w.rows})
 }
 
 func TestFollowingSaysWhatTheSwitchWaitsForAndEndsWhereAStageDoesNot(t *testing.T) {

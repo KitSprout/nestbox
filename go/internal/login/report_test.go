@@ -126,6 +126,10 @@ func TestTheLoginQuerySaysWhoseTheLoginInUseIsAndNothingElseDoes(t *testing.T) {
 	check := func(when string) {
 		t.Helper()
 		l := f.status().Logins
+		rows, _ := f.w.c.Status().Host["logins"].Value.([]map[string]any)
+		if len(rows) != 1 || len(l) == 1 && *rows[0]["account"].(*string) != *l[0].Account {
+			t.Errorf("host.logins %+v, the login %+v", rows, l)
+		}
 		if len(l) != 1 || l[0].Account == nil || *l[0].Account != claudecli.ShortName(work.Account()) ||
 			text(l[0].Email) != "dana@example.com" || text(l[0].Organization) != "acme Inc" {
 			t.Fatalf("%s: %+v", when, l)

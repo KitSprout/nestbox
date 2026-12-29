@@ -257,8 +257,7 @@ func (e *env) open(code string) int {
 }
 
 func (e *env) nestboxUpdate() map[string]any {
-	u, _ := e.w.c.Status().Host["nestbox_update"].Value.(map[string]any)
-	return u
+	return e.m.updateState()
 }
 
 func (e *env) updateNow() {

@@ -4,13 +4,64 @@
   "observed_at": "2026-12-31T09:30:00Z",
   "zone": "+08:00",
   "summary": "online",
-  "nestbox_version": "1.0.0",
-  "claude_code": {
-    "state": "ok",
+  "nestbox": {
+    "version": "1.0.0",
+    "switch": null,
+    "outcome": "waiting",
     "reason": null,
+    "detail": null,
+    "available": "1.1.0",
+    "mode": "auto",
+    "last_check_at": "2026-12-31T09:00:00Z",
+    "check_failed_since": null,
+    "last_switch": {
+      "from": "0.9.0",
+      "to": "1.0.0",
+      "at": "2026-12-30T08:00:00Z",
+      "outcome": "done",
+      "asked_by": {
+        "type": "session",
+        "session": "studio/entry/1"
+      },
+      "stage": null,
+      "code": null,
+      "detail": null,
+      "notes": [
+        "The time of a scheduled delivery is gone."
+      ]
+    },
+    "not_read": [],
+    "updated_by": "nestbox",
+    "folders_on_other_version": [
+      {
+        "folder": "web",
+        "version": "0.9.0",
+        "hold": "login_invalid"
+      }
+    ]
+  },
+  "claude_code": {
     "version": "2.1.352",
-    "pending_version": "2.1.353",
-    "rollout": "canary",
+    "state": "ok",
+    "switch": {
+      "to": "2.1.353",
+      "stage": "canary",
+      "since": "2026-12-31T09:28:00Z",
+      "ends_at": "2026-12-31T09:33:00Z",
+      "waiting_for": null,
+      "folders": [],
+      "unsettled": null
+    },
+    "outcome": "switching",
+    "reason": null,
+    "detail": null,
+    "available": null,
+    "mode": "auto",
+    "last_check_at": "2026-12-31T09:00:00Z",
+    "check_failed_since": null,
+    "last_switch": null,
+    "not_read": [],
+    "channel": "latest",
     "missing": [
       {
         "capability": "login_end",
@@ -40,9 +91,9 @@
           "later"
         ]
       },
+      "login": "default",
+      "account": "1f0c2a9b",
       "account_changed": false,
-      "source": "claude auth status",
-      "read_at": "2026-12-31T09:00:00Z",
       "not_read": []
     }
   ],
@@ -76,11 +127,13 @@
     },
     "not_read": []
   },
-  "late_reports": 1,
-  "late_report_extensions": [
-    "post"
-  ],
   "extensions": {
+    "problem": [
+      "notes"
+    ],
+    "late_reports": [
+      "post"
+    ],
     "services": [
       {
         "name": "notes",
@@ -104,12 +157,13 @@
         "log": "/srv/data/nestbox/logs/services/extension/post/service.log",
         "not_read": []
       }
-    ]
+    ],
+    "not_read": []
   },
-  "pending_changes": 3,
-  "not_read": [
-    "claude_logs_outside"
-  ],
+  "changes": {
+    "pending": 3,
+    "not_read": []
+  },
   "folders": [
     {
       "folder": "entry",
@@ -129,16 +183,16 @@
       "memory_mb": 300,
       "logs_mb": 12,
       "sessions": [],
-      "not_read": [],
-      "adding": null,
-      "can_bypass_confirmation": false,
-      "expiry_blocked": null,
-      "hook_broken": false,
-      "new_computer": false,
       "sandbox": {
         "in_effect": false,
         "source": null
-      }
+      },
+      "can_bypass_confirmation": false,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "adding": null,
+      "new_computer": false,
+      "not_read": []
     },
     {
       "folder": "web",
@@ -182,17 +236,83 @@
           "not_read": []
         }
       ],
-      "not_read": [
-        "memory_mb",
-        "sandbox",
-        "claude_version"
-      ],
-      "adding": null,
+      "sandbox": null,
       "can_bypass_confirmation": false,
       "expiry_blocked": null,
       "hook_broken": false,
+      "adding": null,
       "new_computer": false,
-      "sandbox": null
+      "not_read": [
+        "claude_version",
+        "memory_mb",
+        "sandbox"
+      ]
+    },
+    {
+      "folder": "old",
+      "state": "disabled",
+      "reason": "expired",
+      "limited": false,
+      "claude_version": null,
+      "pending_version": null,
+      "other_nestbox_version": null,
+      "needs_restart": false,
+      "other_account": true,
+      "pending_action": null,
+      "settings_rolled_back": false,
+      "served_elsewhere": null,
+      "last_restart": null,
+      "expires": {
+        "at": "2026-12-30T08:00:00Z",
+        "action": "disable"
+      },
+      "memory_mb": 0,
+      "logs_mb": 1,
+      "sessions": [],
+      "sandbox": {
+        "in_effect": false,
+        "source": null
+      },
+      "can_bypass_confirmation": false,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "adding": null,
+      "new_computer": false,
+      "not_read": []
+    },
+    {
+      "folder": "fresh",
+      "state": "starting",
+      "reason": "waiting_environment",
+      "limited": false,
+      "claude_version": null,
+      "pending_version": null,
+      "other_nestbox_version": null,
+      "needs_restart": false,
+      "other_account": false,
+      "pending_action": null,
+      "settings_rolled_back": true,
+      "served_elsewhere": null,
+      "last_restart": null,
+      "expires": null,
+      "memory_mb": null,
+      "logs_mb": null,
+      "sessions": [],
+      "sandbox": {
+        "in_effect": false,
+        "source": null
+      },
+      "can_bypass_confirmation": false,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "adding": {
+        "step": "starting",
+        "since": "2026-12-31T09:29:00Z"
+      },
+      "new_computer": false,
+      "not_read": [
+        "claude_version"
+      ]
     }
   ],
   "events": [
@@ -207,6 +327,44 @@
       "updated_at": "2026-12-31T09:05:00Z"
     }
   ],
+  "not_read": [],
+  "usage": {
+    "recording": {
+      "on": true,
+      "interval": "10m",
+      "last_record_at": "2026-12-31T09:20:00Z"
+    },
+    "not_read": []
+  },
+  "backup": {
+    "destination": "/srv/backups",
+    "not_read": []
+  },
+  "install": {
+    "link": {
+      "path": "/srv/bin/nestbox",
+      "state": "ours"
+    },
+    "start_at_boot": {
+      "state": "ok",
+      "checked_at": "2026-12-31T08:00:00Z",
+      "when": "boot",
+      "todo": null,
+      "by": null
+    },
+    "system_service": {
+      "name": "nestbox.keeper",
+      "definition": "/srv/nestbox.keeper.service"
+    },
+    "not_read": []
+  },
+  "resources": {
+    "claude_logs_outside": {
+      "bytes": 4096,
+      "path": "/srv/.claude"
+    },
+    "not_read": []
+  },
   "limits": [
     {
       "name": "no_active_notification",
@@ -214,46 +372,53 @@
     }
   ],
   "sources": {
+    "claude_code": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-31T09:30:00Z"
+    },
+    "events": {
+      "source": "the events",
+      "read_at": "2026-12-31T09:30:00Z"
+    },
     "folders.web.claude_version": {
-      "source": "status",
+      "source": "Claude Code versions",
       "read_at": "2026-12-31T09:30:00Z"
     },
     "folders.web.folder": {
-      "source": "status",
+      "source": "folders.toml",
       "read_at": "2026-12-31T09:30:00Z"
     },
     "folders.web.state": {
-      "source": "status",
+      "source": "online verdict",
       "read_at": "2026-12-31T09:30:00Z"
     },
     "host": {
-      "source": "status",
+      "source": "nestbox settings",
+      "read_at": "2026-12-31T09:30:00Z"
+    },
+    "inbox": {
+      "source": "the inbox",
+      "read_at": "2026-12-31T09:30:00Z"
+    },
+    "inbox.blocked": {
+      "source": "kept blocked content",
+      "read_at": "2026-12-31T09:30:00Z"
+    },
+    "keeper": {
+      "source": "keeper",
+      "read_at": "2026-12-31T09:30:00Z"
+    },
+    "logins": {
+      "source": "claude auth status",
+      "read_at": "2026-12-31T09:30:00Z"
+    },
+    "nestbox": {
+      "source": "nestbox versions",
       "read_at": "2026-12-31T09:30:00Z"
     },
     "summary": {
       "source": "status",
       "read_at": "2026-12-31T09:30:00Z"
     }
-  },
-  "blocked": {
-    "bytes": 192,
-    "caps": {
-      "max_entry_kb": 64,
-      "retention": "720h",
-      "total_mb": 100
-    },
-    "count": 1,
-    "oldest_at": "2026-12-30T08:00:00Z"
-  },
-  "claude_logs_outside": null,
-  "claude_update": {
-    "last_found": "2.1.353",
-    "last_outcome": "switching",
-    "last_reason": null,
-    "last_text": "switching to 2.1.353: canary",
-    "mode": "auto",
-    "rollout": "canary",
-    "waiting": "2.1.353"
-  },
-  "entry_sender_only": false
+  }
 }

@@ -32,12 +32,10 @@ type serviceForm struct {
 }
 
 type extensionsForm struct {
-	Services []serviceForm `json:"services" doc:"a row for each extension with a background service"`
-}
-
-// serviceList is the value of a host's field that has the rows of services.
-type serviceList struct {
-	Services []map[string]any `json:"services"`
+	Problem     []string      `json:"problem" doc:"the names of those that do not work as they should, as nestbox extensions says; null before they were looked at" is:"list of text or null"`
+	LateReports []string      `json:"late_reports" doc:"the names of those that did not get their report in time"`
+	Services    []serviceForm `json:"services" doc:"a row for each extension with a background service"`
+	NotRead     []string      `json:"not_read" doc:"the names of the fields of this object that could not be read"`
 }
 
 // serviceRows puts a row for each service whose kind has a field of the host into
@@ -55,15 +53,13 @@ func serviceRows(c core.Core, host *section, given map[ipc.Service]statusdoc.Fie
 		if field == "" {
 			continue
 		}
-		row := &section{prefix: "host." + field + "." + rowsField + "." + of.Name, fields: map[string]any{}, doc: host.doc}
-		for name, v := range given[of] {
-			row.set(name, v.Value, v.Source, v.At)
-		}
+		row := host.doc.section(field + "." + rowsField + "." + of.Name + ".")
+		row.take(given[of])
 		serviceDefaults(c, row, of, now)
 		rows[field] = append(rows[field], row.fields)
 	}
 	for field, of := range rows {
-		host.put(field, serviceList{of}, sourceKeeper, now)
+		host.set(field+"."+rowsField, statusdoc.Value{Value: of, Source: sourceKeeper, At: now})
 	}
 }
 
@@ -132,7 +128,7 @@ func (t *texter) serviceTables(host map[string]any) {
 				log = textfmt.HomePath(log, home)
 			}
 			table = append(table, []string{str(r["name"]), str(r["state"]), strconv.Itoa(count(r["restarts"])),
-				megabytes(r["memory_mb"]), megabytes(r["logs_mb"]), log})
+				megabytes(r, "memory_mb"), megabytes(r, "logs_mb"), log})
 		}
 		t.out.Blank()
 		t.out.Heading("Services of " + field + t.rowsRead(field, rows))
@@ -175,9 +171,12 @@ func shownInBlocks(host map[string]any) []string {
 
 func rowsOf(v any) []any { return list(obj(jsonShape(v))[rowsField]) }
 
-func megabytes(v any) string {
-	if v == Unknown {
+func megabytes(row map[string]any, field string) string {
+	switch {
+	case unread(row, field):
 		return Unknown
+	case row[field] == nil:
+		return "-"
 	}
-	return fmt.Sprintf("%d MB", count(v))
+	return fmt.Sprintf("%d MB", count(row[field]))
 }

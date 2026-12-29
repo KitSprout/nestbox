@@ -448,15 +448,15 @@ func (m *Part) forced() bool {
 	return m.st.Forced != "" && releases.Compare(m.st.Forced, m.c.Version()) >= 0
 }
 
-// status gives host.nestbox_update.
+// status gives host.nestbox.
 func (m *Part) status(b *statusdoc.Builder) {
-	b.Host("nestbox_update", m.updateState(), "nestbox updates")
+	b.Host("nestbox", m.Versions(), "nestbox versions")
 	for _, folder := range m.c.Facts().Folders() {
 		b.Folder(folder, "other_nestbox_version", m.behindOn(folder), "the service's launch spec")
 	}
 }
 
-// updateState is host.nestbox_update.
+// updateState is the state of the updates as the update request answers it.
 // A build without a release key does not check, whatever the mode says, so
 // its mode is off.
 func (m *Part) updateState() map[string]any {
