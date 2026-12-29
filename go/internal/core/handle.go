@@ -189,6 +189,15 @@ func OnIdle(name string, fn func(of ipc.Service, data json.RawMessage)) Subscrip
 	}}
 }
 
+// OnIdleOfAll is OnIdle for what ends the folder's sessions that nestbox opened as well:
+// it waits until these are idle too.
+func OnIdleOfAll(name string, fn func(of ipc.Service, data json.RawMessage)) Subscription {
+	return Subscription{func(h *handle) {
+		OnIdle(name, fn).add(h)
+		h.w.idleOfAll[h.module+"."+name] = true
+	}}
+}
+
 func (h *handle) At(t time.Time, p Phase, name string, f func()) *Timer {
 	return h.w.at(t, p, h.module+"."+name, f)
 }
@@ -319,6 +328,9 @@ func (w *Warden) changed(c *facts.Change) {
 	if c.Fact == facts.Fact(facts.FactBusy) && c.New == false || process && len(w.waits[c.Service]) > 0 {
 		// Idle, or a held service ended: the waiting actions may run.
 		w.post(func() { w.serviceIdle(c.Service) })
+	}
+	if c.Fact == facts.FactBusyOpened && c.New == false {
+		w.checkIdle(ipc.Folder(c.Key))
 	}
 	if c.Fact == facts.FactSwitch {
 		for of := range w.waits { // what waited for the end of the switch

@@ -381,7 +381,8 @@ func (w *Warden) serviceIdle(of ipc.Service) {
 	}
 	var run, keep []whenidle.Wait
 	for _, wt := range w.waits[of] {
-		if restarts(wt) && (later || w.jobs.Holds(wt.Module, wt.Name)) {
+		if restarts(wt) && (later || w.jobs.Holds(wt.Module, wt.Name)) ||
+			w.idleOfAll[wt.Module+"."+wt.Name] && w.facts.BusyOpened(of.Name) {
 			keep = append(keep, wt)
 		} else {
 			run = append(run, wt)

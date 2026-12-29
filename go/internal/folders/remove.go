@@ -135,7 +135,7 @@ func (m *Module) applyRemove(a *change.Applying) {
 		run()
 		return
 	}
-	m.afterIdle(a, short, "remove", run)
+	m.afterIdle(a, short, callbackRemove, "remove", run)
 }
 
 // removeOutcome says what a removal left.

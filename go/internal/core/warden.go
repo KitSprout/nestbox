@@ -160,6 +160,7 @@ type Warden struct {
 	keeperSubs     []func(ipc.Message)
 	updateSubs     []subscriber[func(*UpdateRequest)]
 	idleFns        map[string]func(ipc.Service, []byte)
+	idleOfAll      map[string]bool // those of them that wait for the sessions nestbox opened too
 	specs          launchspec.Builder
 	startInputs    []func(done func()) bool
 	jobs           jobs.Book
@@ -225,7 +226,7 @@ func New(o Options, mods ...Module) (*Warden, error) {
 		routes: map[string]Handler{}, signalSubs: map[string][]subscriber[func(Signal)]{},
 		handSubs: map[string][]subscriber[func(Signal)]{},
 		factSubs: map[facts.Fact][]subscriber[func(facts.Change)]{}, factOwner: map[facts.Fact]string{}, notifySubs: map[string][]subscriber[func(any)]{},
-		idleFns: map[string]func(ipc.Service, []byte){}, holds: map[ipc.Service]map[holdKey]time.Time{},
+		idleFns: map[string]func(ipc.Service, []byte){}, idleOfAll: map[string]bool{}, holds: map[ipc.Service]map[holdKey]time.Time{},
 		waits: map[ipc.Service][]whenidle.Wait{}, refusals: map[string]time.Time{}, signalIDs: socket.NewSignalIDs(signalIDsKept), opened: opened.NewTable()}
 	w.plugin = o.PluginProtocol
 	if w.plugin == 0 {

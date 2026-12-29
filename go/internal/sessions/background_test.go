@@ -106,8 +106,8 @@ func TestASessionThatNestboxOpenedAndTheServiceDoNotTouchEachOther(t *testing.T)
 	if e := w.one(ownID); e.Activity != "working" {
 		t.Errorf("a look at the service's processes changed it: %+v", e)
 	}
-	if w.busy("web") {
-		t.Error("it keeps the folder busy")
+	if w.busy("web") || !w.c.Facts().BusyOpened("web") {
+		t.Error("it keeps the folder's service busy, or its turn is not known")
 	}
 	if n := len(w.c.Facts().ServiceSessions("web")); n != 0 || len(w.c.Facts().Sessions("web")) != 1 {
 		t.Errorf("%d sessions of the service", n)

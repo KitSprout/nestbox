@@ -114,6 +114,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.SpecPart(m.specPart))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.On(core.OnIdle(callbackContinue, m.onContinue))
+	c.On(core.OnIdleOfAll(callbackRemove, m.onContinue))
 	c.On(core.OnIdle(callbackExpiry, m.runExpiry))
 	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Judge, m.onFactOnline))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) {

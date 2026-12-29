@@ -641,7 +641,7 @@ func (m *Module) sessionBusy(cv *session, now time.Time) (bool, time.Time) {
 // arms the next check.
 func (m *Module) judge() {
 	now := m.c.Now()
-	busy, unshown := map[string]bool{}, map[string]bool{}
+	busy, unshown, opened := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	var next time.Time
 	timeout := keyTurnTimeout.Get(m.c.Settings())
 	for _, cv := range m.sessions {
@@ -672,7 +672,10 @@ func (m *Module) judge() {
 			}
 		}
 		b, at := m.sessionBusy(cv, now)
-		if b && cv.kind != kindBackground { // which no restart of the service touches
+		switch {
+		case cv.kind == kindBackground: // which no restart of the service touches
+			opened[cv.folder] = opened[cv.folder] || b || !m.spoolRead
+		case b:
 			busy[cv.folder] = true
 			unshown[cv.folder] = unshown[cv.folder] || !m.shown(cv)
 		}
@@ -688,6 +691,7 @@ func (m *Module) judge() {
 		blind := m.running[f] && !m.c.Facts().PluginHealthy(ipc.Folder(f))
 		m.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), !ready || busy[f] || m.unregistered[f] || blind))
 		m.c.Publish(facts.SetBusyUnshown(f, unshown[f]))
+		m.c.Publish(facts.SetBusyOpened(f, opened[f]))
 	}
 	if m.recheck != nil {
 		m.recheck.Stop()
