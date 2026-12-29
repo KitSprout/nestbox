@@ -18,7 +18,6 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
-	"nestbox/internal/core/installed"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -26,6 +25,7 @@ import (
 	"nestbox/internal/proc"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/choice"
 )
 
 // scheduleCheck arms the periodic check: one update.check_interval after
@@ -61,30 +61,23 @@ func (m *Module) scheduleCheck() {
 
 // checkIn is what a check's worker needs; checkOut what it found.
 type checkIn struct {
-	src     *releases.Source
+	choice.In
 	lay     layout.Layout
-	exts    installed.Files // the installed extensions
-	running string
-	oldest  string            // the lowest version of a running part; "" when none is known
-	skip    map[string]string // version -> its state, for refused and bad versions
-	want    string            // the one version looked for; "" for the highest
 	clk     clock.Clock
 	readExe func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error)
 	checked func(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error)
 }
 
 type checkOut struct {
-	// Version is the release taken by itself, with the services running, and
-	// Outcome what became of it; both "" when only Waiting was found.
-	Version, SHA, Outcome string
-	Refused               *releases.RefusedError
-	Clashes               []string // installed extensions named as one of its commands
-	// Take is the release to take by itself, whose outcome is not known yet.
-	Take *releases.Contents
-	// Waiting is the highest release when it needs a conversion.
-	Waiting *conversion
-	// Gone: the version wanted is not on the site.
-	Gone bool
+	choice.Out
+	SHA     string
+	Clashes []string // installed extensions named as one of its commands
+}
+
+// runCheck is the check's worker.
+func runCheck(ctx context.Context, in checkIn) (checkOut, error) {
+	out, err := choice.Find(ctx, in.In)
+	return checkOut{Out: out}, err
 }
 
 // check asks the site for the highest release and places it when it is
@@ -158,30 +151,20 @@ func (m *Module) found(in checkIn, out checkOut, err error, requested bool) {
 
 // workIn is what a worker of a conversion needs of the host.
 func (m *Module) workIn() checkIn {
-	return checkIn{src: m.src, lay: m.c.Layout(), exts: core.Extensions(m.c), running: m.c.Version(), clk: m.c.Clock(), readExe: m.readExe, checked: m.checked}
+	return checkIn{In: choice.In{Src: m.src, Exts: core.Extensions(m.c), Running: m.c.Version()}, lay: m.c.Layout(), clk: m.c.Clock(), readExe: m.readExe, checked: m.checked}
 }
 
 // checkIn is what a check's worker needs. Update now, requested, tries a
 // version that failed its trial once more and reads a refused release anew.
 func (m *Module) checkIn(requested bool) checkIn {
 	in := m.workIn()
-	in.oldest, in.skip = m.oldestPart(), map[string]string{}
+	in.Oldest, in.Skip = m.oldestPart(), map[string]string{}
 	for name, v := range m.vers {
 		if v.State != statePlaced && !requested {
-			in.skip[name] = v.State
+			in.Skip[name] = v.State
 		}
 	}
 	return in
-}
-
-// refusedOr is the outcome of a release that failed verification; any other
-// failure is the check's.
-func refusedOr(r releases.Release, err error) (checkOut, error) {
-	var ref *releases.RefusedError
-	if errors.As(err, &ref) {
-		return checkOut{Version: r.Version, Outcome: outcomeRefused, Refused: ref}, nil
-	}
-	return checkOut{Version: r.Version}, err
 }
 
 // take places the release c for its trial, unless an installed extension is
@@ -189,12 +172,13 @@ func refusedOr(r releases.Release, err error) (checkOut, error) {
 func take(ctx context.Context, in checkIn, c releases.Contents) (checkOut, error) {
 	sha, words, err := place(ctx, in, c)
 	if err != nil {
-		return refusedOr(c.Release, err)
+		out, err := choice.RefusedOr(c.Release, err)
+		return checkOut{Out: out}, err
 	}
-	if names := in.exts.Clashes(words); len(names) > 0 {
-		return checkOut{Version: c.Version, SHA: sha, Outcome: outcomeClash, Clashes: names}, nil
+	if names := in.Exts.Clashes(words); len(names) > 0 {
+		return checkOut{Out: choice.Out{Version: c.Version, Outcome: outcomeClash}, SHA: sha, Clashes: names}, nil
 	}
-	return checkOut{Version: c.Version, SHA: sha, Outcome: outcomeNew}, nil
+	return checkOut{Out: choice.Out{Version: c.Version, Outcome: outcomeNew}, SHA: sha}, nil
 }
 
 // exeSays is what an executable says of itself: its version and the first
@@ -265,7 +249,7 @@ func place(ctx context.Context, in checkIn, c releases.Contents) (sha string, wo
 		return "", nil, err
 	}
 	exe := filepath.Join(tmp, "nestbox")
-	sum, err := in.src.Fetch(ctx, c, exe)
+	sum, err := in.Src.Fetch(ctx, c, exe)
 	if err != nil {
 		return "", nil, err
 	}
@@ -344,7 +328,7 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 	case out.Waiting != nil && m.off() && !requested && m.asked == nil: // turned off while it ran
 	case out.Waiting != nil:
 		m.conversionFound(out.Waiting)
-	case err == nil && !(out.Outcome == outcomeRefused && releases.Compare(out.Version, m.st.Waiting) > 0):
+	case err == nil && !(out.Outcome == choice.OutcomeRefused && releases.Compare(out.Version, m.st.Waiting) > 0):
 		// A newer release that is refused does not take the place of the one
 		// that waits.
 		m.endWaiting()
@@ -353,8 +337,8 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 	if m.asked != nil {
 		asked, requested, m.asked = *m.asked, true, nil
 	}
-	if older := out.Outcome == outcomeCurrent && out.Version != m.c.Version(); requested && out.Version != "" && out.Waiting == nil && !older &&
-		out.Outcome != outcomeRefused && out.Outcome != outcomeBad && out.Outcome != outcomeClash {
+	if older := out.Outcome == choice.OutcomeCurrent && out.Version != m.c.Version(); requested && out.Version != "" && out.Waiting == nil && !older &&
+		out.Outcome != choice.OutcomeRefused && out.Outcome != choice.OutcomeBad && out.Outcome != outcomeClash {
 		if err != nil {
 			asked = coredecl.UpdateArgs{} // no update started for them
 		}
@@ -373,11 +357,11 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		// Kept placed, so that it is not fetched again, but not tried.
 		m.setVersion(out.Version, statePlaced, "", out.SHA)
 	case out.Outcome == outcomeNew:
-		retry := requested && m.vers[out.Version] != nil && m.vers[out.Version].State == stateBad
+		retry := requested && m.vers[out.Version] != nil && m.vers[out.Version].State == choice.StateBad
 		m.setVersion(out.Version, statePlaced, "", out.SHA)
 		m.upgradeWarden(out.Version, retry)
-	case requested && out.Outcome == outcomeCurrent && out.Version == m.c.Version() &&
-		m.vers[out.Version] != nil && m.vers[out.Version].State == stateBad:
+	case requested && out.Outcome == choice.OutcomeCurrent && out.Version == m.c.Version() &&
+		m.vers[out.Version] != nil && m.vers[out.Version].State == choice.StateBad:
 		// The running warden's own version failed as the keeper: update now
 		// tries the keeper once more.
 		m.setVersion(out.Version, statePlaced, "", "")
@@ -396,10 +380,10 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 
 // refused records a release that failed verification, once for each reason.
 func (m *Module) refused(ref *releases.RefusedError) {
-	if v := m.vers[ref.Version]; v != nil && v.State == stateRefused && v.Reason == ref.Reason {
+	if v := m.vers[ref.Version]; v != nil && v.State == choice.StateRefused && v.Reason == ref.Reason {
 		return
 	}
-	m.setVersion(ref.Version, stateRefused, ref.Reason, "")
+	m.setVersion(ref.Version, choice.StateRefused, ref.Reason, "")
 	m.c.Emit(codeRefused, events.Occurrence{Key: ref.Version,
 		Fields: map[string]string{"version": ref.Version, "reason": ref.Reason}})
 }
@@ -430,7 +414,7 @@ func (m *Module) upgradeWarden(v string, retry bool) {
 			// then comes sooner than the periodic one.
 			m.trialRefused = true
 			if r.Code == ipc.CodeBadVersion {
-				m.setVersion(v, stateBad, r.Error, "") // update now tries it once more
+				m.setVersion(v, choice.StateBad, r.Error, "") // update now tries it once more
 			}
 			m.scheduleCheck()
 		}

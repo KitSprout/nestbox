@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
+	"nestbox/internal/versions/choice"
 )
 
 // The rows as nestbox 0.4.1 wrote them: a release waited for the user, who had
@@ -35,7 +36,7 @@ func TestWhatTheVersionBeforeLeftOfAWaitingReleaseIsClosed(t *testing.T) {
 	} {
 		e := newEnv(t, setup{version: "1.1.0", update: "nestbox = \"off\"\n"})
 		i := info("1.1.0", "1.1.0", "1.0.0")
-		e.m.conversionFound(&conversion{Target: releases.Contents{Release: releases.Release{Version: "1.1.0"}, Info: &i}})
+		e.m.conversionFound(&choice.Conversion{Target: releases.Contents{Release: releases.Release{Version: "1.1.0"}, Info: &i}})
 		err := e.w.c.Tx(func(tx *store.Tx) error {
 			_, err := tx.Exec(`UPDATE selfupdate_state SET last_check_at = 1796115600, last_outcome = 'waiting', last_found = '1.1.0',
 				waiting = '1.1.0 1.1.0', forced = '1.1.0', forced_now = 1, forced_by = ?`, c.by)

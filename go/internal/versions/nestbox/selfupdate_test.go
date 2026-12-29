@@ -31,6 +31,7 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
+	"nestbox/internal/versions/choice"
 )
 
 // world stands in for the modules that own the busy fact and read the
@@ -261,7 +262,7 @@ func TestTheAutoModePlacesAVerifiedNewerVersionAndAsksForTheWardenTrial(t *testi
 func TestAnOlderOrEqualReleaseChangesNothing(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{before: func(s *fakerelease.NestboxSite) { s.Publish("1.0.0", script("1.0.0")) }})
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.nestboxUpdate()["last_outcome"] != outcomeCurrent {
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.nestboxUpdate()["last_outcome"] != choice.OutcomeCurrent {
 		t.Fatalf("outcome %+v", e.nestboxUpdate())
 	}
 }
@@ -343,7 +344,7 @@ func TestARolledBackVersionLeavesAnEventAndIsNeverTriedAgain(t *testing.T) {
 	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 1 {
 		t.Fatalf("the bad version was asked for %d times", n)
 	}
-	if e.nestboxUpdate()["last_outcome"] != outcomeBad {
+	if e.nestboxUpdate()["last_outcome"] != choice.OutcomeBad {
 		t.Fatalf("status %+v", e.nestboxUpdate())
 	}
 }
@@ -936,7 +937,7 @@ func TestASlowFirstRunOfANewReleaseIsRetriedNotRefused(t *testing.T) {
 		return fakeReadExe(ctx, clk, exe)
 	}
 	e.updateNow()
-	if e.open("nestbox_update_refused") != 0 || e.m.vers["1.1.0"] != nil && e.m.vers["1.1.0"].State == stateRefused {
+	if e.open("nestbox_update_refused") != 0 || e.m.vers["1.1.0"] != nil && e.m.vers["1.1.0"].State == choice.StateRefused {
 		t.Fatal("a slow first run refused the release")
 	}
 	e.updateNow()

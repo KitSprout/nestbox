@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
+	"nestbox/internal/versions/choice"
 )
 
 // job says that a login renewal or a backup, which a restart would end, runs
@@ -78,7 +79,7 @@ func TestAWardenTheKeeperHasOnItsBadListIsRecordedBad(t *testing.T) {
 	e.Keeper.Refuse = &ipc.Message{Code: ipc.CodeBadVersion, Error: "version 1.1.0 failed before"}
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.Advance(2 * time.Hour)
-	if v := e.m.vers["1.1.0"]; v == nil || v.State != stateBad {
+	if v := e.m.vers["1.1.0"]; v == nil || v.State != choice.StateBad {
 		t.Fatalf("record %+v", v)
 	}
 	e.updateNow()

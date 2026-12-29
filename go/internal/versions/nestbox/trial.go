@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
+	"nestbox/internal/versions/choice"
 )
 
 // newWarden notes, at the warden's start, that a new version runs: the
@@ -36,7 +37,7 @@ func (m *Module) newWarden() {
 	// refused them, which may not read them as this one does. Both are stored
 	// together, since only the first start of a version comes here.
 	err := m.c.Tx(func(tx *store.Tx) error {
-		if _, err := tx.Exec(`DELETE FROM selfupdate_versions WHERE state = ?`, stateRefused); err != nil {
+		if _, err := tx.Exec(`DELETE FROM selfupdate_versions WHERE state = ?`, choice.StateRefused); err != nil {
 			return err
 		}
 		return m.writeState(tx)
@@ -45,7 +46,7 @@ func (m *Module) newWarden() {
 		m.c.Log().WarnErr("selfupdate.warden", err, "the start of a new nestbox version could not be stored")
 	}
 	for name, v := range m.vers {
-		if v.State == stateRefused {
+		if v.State == choice.StateRefused {
 			delete(m.vers, name)
 		}
 	}
@@ -82,7 +83,7 @@ func (m *Module) record(r ipc.Record) {
 	switch r.Kind {
 	case ipc.RecordRolledBack:
 		if releases.ValidVersion(r.Version) {
-			m.setVersion(r.Version, stateBad, r.Detail, "")
+			m.setVersion(r.Version, choice.StateBad, r.Detail, "")
 		}
 		if r.Version == m.st.Forced {
 			m.endOpts()
@@ -339,7 +340,7 @@ func (m *Module) hurryWaiting(a coredecl.UpdateArgs) {
 	if a == (coredecl.UpdateArgs{}) || !m.newerThanBin() && len(m.behind()) == 0 {
 		return
 	}
-	if x := m.vers[v]; x != nil && x.State == stateBad {
+	if x := m.vers[v]; x != nil && x.State == choice.StateBad {
 		return // tried again only by a check that says so
 	}
 	m.giveOpts(v, a)
@@ -399,7 +400,7 @@ func (m *Module) switching() (to string, done time.Time) {
 	if !m.newerThanBin() || !m.mayProceed() {
 		return "", time.Time{}
 	}
-	if x := m.vers[v]; x != nil && x.State == stateBad {
+	if x := m.vers[v]; x != nil && x.State == choice.StateBad {
 		return "", time.Time{}
 	}
 	k := m.c.Facts().Keeper()
@@ -497,7 +498,7 @@ func (m *Module) keeperUpgrade(k facts.KeeperInfo) {
 	if t := k.Trial; t != nil && t.Version == v && t.Stable {
 		return // waiting for bin/nestbox to move
 	}
-	if x := m.vers[v]; x != nil && x.State == stateBad {
+	if x := m.vers[v]; x != nil && x.State == choice.StateBad {
 		return
 	}
 	if m.c.Facts().RestartBlocked() || !m.immediate() && !m.c.Servers().KeeperIdle() {
@@ -530,7 +531,7 @@ func (m *Module) keeperUpgrade(k facts.KeeperInfo) {
 				m.c.Log().Warn("selfupdate.upgrade", "keeper_refused", "the keeper refused the keeper trial",
 					"version", v, "code", r.Code, "error", r.Error)
 				if r.Code == ipc.CodeBadVersion {
-					m.setVersion(v, stateBad, r.Error, "")
+					m.setVersion(v, choice.StateBad, r.Error, "")
 				}
 			}
 		})

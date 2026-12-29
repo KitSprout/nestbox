@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/choice"
 )
 
 // followWait is how long a request that follows an update waits for something
@@ -60,7 +61,7 @@ type run struct {
 	own, resumed bool
 	ctx          context.Context // ends with it, and so do its workers
 	cancel       context.CancelFunc
-	w            *conversion
+	w            *choice.Conversion
 	ready        bool // everything is fetched and judged
 	claudeAsked  bool // the Claude Code it needs was asked for
 	handing      bool // the last look before the switch is under way, or the keeper has the switch
@@ -257,7 +258,7 @@ func (m *Module) findAgain(r *run) {
 	}
 	m.checking = true
 	in := m.checkIn(true)
-	in.want = r.p.To
+	in.Want = r.p.To
 	core.Go(m.c, "selfupdate.resume", 0, in, runCheck, func(out checkOut, err error) {
 		m.checking = false
 		switch {
@@ -333,7 +334,7 @@ func (m *Module) hurryAsked() {
 }
 
 // convert begins the conversion that the check of an update run found.
-func (m *Module) convert(w *conversion) {
+func (m *Module) convert(w *choice.Conversion) {
 	r := m.run
 	if r == nil || r.p.State != runChecking {
 		return // cancelled meanwhile
@@ -346,7 +347,7 @@ func (m *Module) convert(w *conversion) {
 	}
 	switch w.Code {
 	case "":
-	case dataTooOld:
+	case choice.DataTooOld:
 		m.fail(w.Code, "nestbox %s does not convert the data of %s. Update to %s first.", v, m.c.Version(), w.Target.Info.ConvertsFrom)
 		return
 	default:

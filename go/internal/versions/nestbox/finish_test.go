@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
+	"nestbox/internal/versions/choice"
 )
 
 func TestARetriedBadVersionThatFailsAgainIsListedBadAgainAndNotAskedForByItself(t *testing.T) {
@@ -30,7 +31,7 @@ func TestARetriedBadVersionThatFailsAgainIsListedBadAgainAndNotAskedForByItself(
 	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 2 {
 		t.Fatalf("the version was asked for %d times", n)
 	}
-	if e.nestboxUpdate()["last_outcome"] != outcomeBad {
+	if e.nestboxUpdate()["last_outcome"] != choice.OutcomeBad {
 		t.Fatalf("status %+v", e.nestboxUpdate())
 	}
 }

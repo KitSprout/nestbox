@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/choice"
 )
 
 // journalAt is the journal of a switch from 1.0.0 to 1.1.0 at stage.
@@ -358,7 +359,7 @@ func TestASwitchThatFailedIsToldOnce(t *testing.T) {
 				}
 			}
 			check("at the start")
-			if v := e.m.vers["1.1.0"]; (v != nil && v.State == stateBad) != c.bad {
+			if v := e.m.vers["1.1.0"]; (v != nil && v.State == choice.StateBad) != c.bad {
 				t.Errorf("record %+v, want bad %v", v, c.bad)
 			}
 			e.Keeper.TellSwitch(j) // the keeper says it once more

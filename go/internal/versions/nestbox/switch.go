@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/choice"
 )
 
 // A switch of versions, driven by the keeper by its journal: the warden hands
@@ -147,7 +148,7 @@ func (m *Module) switchEnded(j *switchlog.Journal) {
 		m.st.Told = j.ID // in the event's transaction
 		m.saveState()
 		if !install && r.AgainstVersion() && (returned || tried(r.Stage)) && releases.ValidVersion(j.To) && j.To != m.c.Version() {
-			m.setVersion(j.To, stateBad, r.Code, "")
+			m.setVersion(j.To, choice.StateBad, r.Code, "")
 			if m.st.Waiting == j.To {
 				m.endWaiting() // update run still tries it once more
 			}

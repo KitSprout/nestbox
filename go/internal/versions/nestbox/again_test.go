@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
+	"nestbox/internal/versions/choice"
 )
 
 // Another version may refuse a release that this one can read, as one with
@@ -16,7 +17,7 @@ import (
 func TestAReleaseThatAnotherVersionRefusedIsReadAnew(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly})
-	e.m.setVersion("1.1.0", stateRefused, "missing_assets", "")
+	e.m.setVersion("1.1.0", choice.StateRefused, "missing_assets", "")
 	e.m.st.WardenVersion = "0.9.0" // the one that ran before this start
 	e.m.saveState()
 	publish(e.site, info("1.1.0", "1.1.0", "1.0.0"), info("1.0.1", "1.0.0", "1.0.0"))
@@ -32,7 +33,7 @@ func TestAReleaseThatAnotherVersionRefusedIsReadAnew(t *testing.T) {
 func TestTheRefusedReleasesAreForgottenAtALaterStartWhereTheFirstCouldNotStoreIt(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: "nestbox = \"off\"\n"})
-	e.m.setVersion("1.1.0", stateRefused, "missing_assets", "")
+	e.m.setVersion("1.1.0", choice.StateRefused, "missing_assets", "")
 	e.m.st.WardenVersion = "0.9.0"
 	e.m.saveState()
 	sql := func(stmt string) {

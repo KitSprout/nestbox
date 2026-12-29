@@ -18,13 +18,14 @@ import (
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
 	"nestbox/internal/textfmt"
+	"nestbox/internal/versions/choice"
 )
 
 // prepareIn is what the worker that prepares a conversion needs.
 type prepareIn struct {
 	checkIn
 	ctx    context.Context // ends when the update is cancelled
-	w      *conversion
+	w      *choice.Conversion
 	sys    sysinfo.Sysinfo
 	set    func(layout.Layout) (int64, error) // how much the backup set will hold; nil: not known
 	claude string                             // the Claude Code in use; "" when not known
@@ -81,7 +82,7 @@ func (x resting) line(to string) string {
 func (in prepareIn) resting(words []string) []resting {
 	exe := in.lay.NestboxExe(in.w.Target.Version)
 	var out []resting
-	for _, x := range in.exts.Found() {
+	for _, x := range in.Exts.Found() {
 		var problems []string
 		if x.Dir == "" {
 			problems = []string{x.Problem} // its record names no folder to check

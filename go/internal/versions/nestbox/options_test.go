@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
+	"nestbox/internal/versions/choice"
 )
 
 // binAt points bin/nestbox at version v.
@@ -217,13 +218,13 @@ func TestAfterASwitchTheUpdateListSaysUpToDate(t *testing.T) {
 		{"1.1.0", "1.1.0", statePlaced, "up to date"},
 		{"1.1.0", "", "", "up to date"}, // recorded by the nestbox before this one
 		{"1.1.0", "1.2.0", statePlaced, "new version placed"},
-		{"1.1.0", "1.2.0", stateBad, "newest release failed its trial"},
-		{"1.3.0", "1.2.0", stateBad, "up to date"}, // a newer one was installed since
+		{"1.1.0", "1.2.0", choice.StateBad, "newest release failed its trial"},
+		{"1.3.0", "1.2.0", choice.StateBad, "up to date"}, // a newer one was installed since
 		{"dev", "1.2.0", statePlaced, "new version placed"},
 	} {
 		e := newEnv(t, setup{version: c.running})
 		e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), outcomeNew, c.found
-		e.m.setVersion("9.9.9", stateBad, "warden", "") // an older finding, withdrawn since
+		e.m.setVersion("9.9.9", choice.StateBad, "warden", "") // an older finding, withdrawn since
 		if c.found != "" {
 			e.m.setVersion(c.found, c.state, "", "aa")
 		}
@@ -252,7 +253,7 @@ func TestAVersionListedBadIsNoSwitch(t *testing.T) {
 	e := newEnv(t, setup{version: "1.1.0"})
 	e.binAt("1.0.0")
 	e.health("1.0.0", "1.1.0", nil)
-	e.m.setVersion("1.1.0", stateBad, "keeper", "")
+	e.m.setVersion("1.1.0", choice.StateBad, "keeper", "")
 	if to, _ := e.m.switching(); to != "" {
 		t.Fatalf("switching to %s", to)
 	}
@@ -366,7 +367,7 @@ func TestTheOptionsOfAFailedCheckDoNotReachALaterUpdate(t *testing.T) {
 	e := newEnv(t, setup{})
 	asked := coredecl.UpdateArgs{Now: true, NoTrial: true}
 	e.m.asked = &asked
-	e.m.checkDone(checkOut{Version: "1.1.0"}, errors.New("the download broke off"), false)
+	e.m.checkDone(checkOut{Out: choice.Out{Version: "1.1.0"}}, errors.New("the download broke off"), false)
 	if o := e.m.optsFor("1.1.0"); o.Now || o.NoTrial {
 		t.Fatalf("after the failed check: %+v", o)
 	}

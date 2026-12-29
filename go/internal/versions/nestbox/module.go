@@ -31,6 +31,7 @@ import (
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/sysinfo"
+	"nestbox/internal/versions/choice"
 )
 
 // Name is the module's name; its tables are prefixed with it.
@@ -184,20 +185,15 @@ ALTER TABLE selfupdate_state ADD COLUMN waiting TEXT NOT NULL DEFAULT '';
 ALTER TABLE selfupdate_state ADD COLUMN forced_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE selfupdate_state ADD COLUMN switch_told TEXT NOT NULL DEFAULT '';`}}
 
-// The states of a version in selfupdate_versions.
+// The states of a version in selfupdate_versions, beside those of choice.
 const (
-	statePlaced  = "placed"  // verified and placed; its SHA-256 recorded
-	stateBad     = "bad"     // failed its trial; never tried again
-	stateRefused = "refused" // failed verification; not fetched again
+	statePlaced = "placed" // verified and placed; its SHA-256 recorded
 )
 
-// Outcomes of a check, as status shows them.
+// Outcomes of a check, as status shows them, beside those of choice.
 const (
-	outcomeCurrent = "current" // no newer release
 	outcomeNew     = "new"     // a newer version was placed and its trial asked
-	outcomeRefused = "refused" // the newest release failed verification
 	outcomeFailed  = "failed"  // the site could not be read
-	outcomeBad     = "bad"     // the newest release failed its trial before
 	outcomeClash   = "clash"   // the newest release has a command named as an installed extension
 	outcomeWaiting = "waiting" // the newest release needs a conversion, and none was placed
 	// outcomeNoKey: the build has no release key, so it does not check.
@@ -464,14 +460,14 @@ func (m *Module) Start(c core.Core) error {
 	c.At(c.Now(), core.Act, "selfupdate.first", m.chooseFirst)
 	c.At(c.Now(), core.Act, "selfupdate.repair", m.repairCheck)
 	if m.platform() { // the platform switched already: its own command wins, and the user is told
-		in := checkIn{exts: core.Extensions(c), clk: c.Clock(), readExe: m.readExe}
+		in := checkIn{In: choice.In{Exts: core.Extensions(c)}, clk: c.Clock(), readExe: m.readExe}
 		core.Go(c, "selfupdate.names", 0, in, func(ctx context.Context, in checkIn) ([]string, error) {
 			exe, err := os.Executable()
 			if err != nil {
 				return nil, err
 			}
 			says, err := in.readExe(ctx, in.clk, exe)
-			return in.exts.Clashes(says.Words), err
+			return in.Exts.Clashes(says.Words), err
 		}, func(names []string, err error) {
 			if err != nil { // the event stays as it is
 				c.Log().WarnErr("selfupdate.names", err, "the names of nestbox's own commands could not be read")
@@ -767,21 +763,21 @@ func (m *Module) outcomeNow() string {
 	}
 	runs := releases.Compare(found, m.c.Version()) <= 0
 	v := m.vers[found]
-	bad := v != nil && v.State == stateBad
+	bad := v != nil && v.State == choice.StateBad
 	switch {
 	case m.st.Outcome == outcomeNew && !runs && !bad:
 		return outcomeNew
 	case m.waiting() != "" || m.st.Outcome == outcomeWaiting && !runs && !bad:
 		return outcomeWaiting
 	case bad && !runs:
-		return outcomeBad
+		return choice.OutcomeBad
 	}
-	return outcomeCurrent
+	return choice.OutcomeCurrent
 }
 
 // outcomeWords write a check's outcome in words; the JSON keeps the codes.
-var outcomeWords = map[string]string{outcomeCurrent: "up to date", outcomeNew: "new version placed",
-	outcomeRefused: "newest release refused", outcomeFailed: "check failed", outcomeBad: "newest release failed its trial",
+var outcomeWords = map[string]string{choice.OutcomeCurrent: "up to date", outcomeNew: "new version placed",
+	choice.OutcomeRefused: "newest release refused", outcomeFailed: "check failed", choice.OutcomeBad: "newest release failed its trial",
 	outcomeClash: "newest release waits: an extension has the name of one of its commands"}
 
 // checkText says how the checks stand, in words: why there are none, or

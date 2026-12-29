@@ -31,6 +31,7 @@ import (
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
+	"nestbox/internal/versions/choice"
 )
 
 // target is a stand-in executable of version v that answers version --json
@@ -562,7 +563,7 @@ func TestAKeepersRefusalOfTheSwitchIsWrittenAndShown(t *testing.T) {
 		j.Result.Detail != "its file is writable by others" || j.Result.Stage != switchlog.StageBackup {
 		t.Fatalf("journal %+v", j)
 	}
-	if v := e.m.vers["1.1.0"]; v != nil && v.State == stateBad || e.waits() != "1.1.0" {
+	if v := e.m.vers["1.1.0"]; v != nil && v.State == choice.StateBad || e.waits() != "1.1.0" {
 		t.Errorf("the version is %+v, waits %q", v, e.waits())
 	}
 }
@@ -602,7 +603,7 @@ func TestTheCommandLearnsWhichUpdateThereIsAndWhyACheckFailed(t *testing.T) {
 
 	old := convertEnv(t, setup{}, info("1.9.0", "1.9.0", "1.5.0"))
 	old.updateNow()
-	if p := old.progress(); p.Outcome != outcomeFailed || p.Code != dataTooOld ||
+	if p := old.progress(); p.Outcome != outcomeFailed || p.Code != choice.DataTooOld ||
 		p.Error != "nestbox 1.9.0 does not convert the data of 1.0.0. Update to 1.5.0 first." || old.waits() != "1.9.0" {
 		t.Errorf("no way: %+v, waits %q", p, old.waits())
 	}
@@ -842,7 +843,7 @@ func TestTheSweepLeavesTheVersionsOfASwitchWithoutAResult(t *testing.T) {
 	}
 	e.m.st.Forced = ""
 	place()
-	e.m.run = &run{w: &conversion{}, p: Progress{State: runGoing}} // its versions are being placed
+	e.m.run = &run{w: &choice.Conversion{}, p: Progress{State: runGoing}} // its versions are being placed
 	if got := left(""); len(got) != 3 {
 		t.Errorf("being prepared: %v", got)
 	}

@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
+	"nestbox/internal/versions/choice"
 )
 
 // info is the release.json of version: from minimum on a host comes to it
@@ -136,7 +137,7 @@ func TestTheNoticeClosesOnceItsVersionRunsOrIsNoLongerFound(t *testing.T) {
 	for _, v := range []string{"1.1.0", "1.0.5"} {
 		runs := newEnv(t, setup{version: "1.1.0"})
 		i := info(v, "2.0.0", "1.0.0")
-		runs.m.conversionFound(&conversion{Target: releases.Contents{Release: releases.Release{Version: v}, Info: &i}})
+		runs.m.conversionFound(&choice.Conversion{Target: releases.Contents{Release: releases.Release{Version: v}, Info: &i}})
 		runs.Settle()
 		if runs.waits() != v {
 			t.Fatalf("no notice for %s", v)
@@ -207,9 +208,9 @@ func TestARefusedLowerReleaseIsNotPassedOverForOneBelowIt(t *testing.T) {
 func TestAReleaseThatDidNotRunHereIsNotOfferedByItselfAndALowerOneIsStillTaken(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, info("1.1.0", "1.1.0", "1.0.0")) }})
-	e.m.setVersion("1.1.0", stateBad, "convert", "")
+	e.m.setVersion("1.1.0", choice.StateBad, "convert", "")
 	e.Advance(time.Hour)
-	if e.waits() != "" || e.switchText() != outcomeWords[outcomeBad] {
+	if e.waits() != "" || e.switchText() != outcomeWords[choice.OutcomeBad] {
 		t.Errorf("waits %q, shown as %q", e.waits(), e.switchText())
 	}
 	publish(e.site, info("1.0.1", "1.0.0", "1.0.0"))
@@ -293,9 +294,9 @@ func TestTheWayOfAConversionGoesByTheHighestReleasesThatConvert(t *testing.T) {
 			info("1.3.0", "1.3.0", "1.0.0")}, "", "1.3.0", []string{"1.4.0"}, "", ""},
 		{"by way of two", []releases.Info{info("1.6.0", "1.6.0", "1.3.0"), info("1.5.0", "1.5.0", "1.4.0"), info("1.3.0", "1.3.0", "1.0.0")},
 			"", "1.6.0", []string{"1.3.0", "1.6.0"}, "", ""},
-		{"no release between", nil, "", "1.3.0", nil, dataTooOld, "1.3.0"},
-		{"none that converts it", []releases.Info{info("1.5.0", "1.5.0", "1.2.0")}, "", "1.3.0", nil, dataTooOld, "1.3.0"},
-		{"a way that ends below", []releases.Info{info("1.2.0", "1.2.0", "1.0.0")}, "", "1.3.0", nil, dataTooOld, "1.3.0"},
+		{"no release between", nil, "", "1.3.0", nil, choice.DataTooOld, "1.3.0"},
+		{"none that converts it", []releases.Info{info("1.5.0", "1.5.0", "1.2.0")}, "", "1.3.0", nil, choice.DataTooOld, "1.3.0"},
+		{"a way that ends below", []releases.Info{info("1.2.0", "1.2.0", "1.0.0")}, "", "1.3.0", nil, choice.DataTooOld, "1.3.0"},
 		{"a refused one on the way", []releases.Info{info("1.4.0", "1.4.0", "1.0.0"), info("1.3.0", "1.3.0", "1.0.0")},
 			"1.4.0", "1.3.0", nil, releases.RefusedInfo, "1.3.0"},
 	} {
@@ -313,7 +314,7 @@ func TestTheWayOfAConversionGoesByTheHighestReleasesThatConvert(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, err := runCheck(t.Context(), checkIn{src: src, lay: lay, exts: noExtensions{}, running: "1.0.0", oldest: "1.0.0", clk: clk, readExe: fakeReadExe})
+			out, err := runCheck(t.Context(), checkIn{In: choice.In{Src: src, Exts: noExtensions{}, Running: "1.0.0", Oldest: "1.0.0"}, lay: lay, clk: clk, readExe: fakeReadExe})
 			if err != nil || out.Waiting == nil {
 				t.Fatalf("%+v, %v", out, err)
 			}
@@ -348,7 +349,7 @@ func TestWhereNothingConvertsThisHostsDataTheOneToInstallFirstIsNamed(t *testing
 		ev := e.EventsOf("nestbox_update_waiting")
 		if len(ev) != 1 || ev[0].What != "nestbox 1.9.0 is available, needs all services to stop briefly and does not convert this host's data." ||
 			ev[0].ToDo != "Download nestbox 1.3.0 from "+page+" and run its 'install' first."+rest ||
-			ev[0].Fields["first"] != "1.3.0" || ev[0].Fields["address"] != page || ev[0].Fields["code"] != dataTooOld {
+			ev[0].Fields["first"] != "1.3.0" || ev[0].Fields["address"] != page || ev[0].Fields["code"] != choice.DataTooOld {
 			t.Errorf("the notice: %+v", ev)
 		}
 		if s := e.switchText(); !strings.HasPrefix(s, "1.9.0 needs nestbox 1.3.0 first") {
