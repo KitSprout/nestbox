@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
+	"nestbox/internal/store"
 )
 
 // Menu are the settings as the settings menu shows and changes them.
@@ -187,10 +188,30 @@ func (rd *Reader) menuSetting(k decl.Key, set *settings.Set, short string) MenuS
 	if k.Name() == values.KeyByHand {
 		return rd.byHand(s)
 	}
+	if strings.HasSuffix(k.Name(), ".notice.show_in") {
+		if open := rd.openSessions(); len(open) > 0 {
+			s.Form, s.Choices = string(settings.FormChoice), open
+		}
+	}
 	if s.Own == "" {
 		s.From = s.UnderFrom
 	}
 	return s
+}
+
+// openSessions are the addresses of the open sessions of the account in use, without the host.
+func (rd *Reader) openSessions() (out []string) {
+	_ = rd.c.Tx(func(tx *store.Tx) error {
+		all, err := records.Sessions(rd.c, tx)
+		for _, s := range all {
+			if s.Active && s.Address != "" && rd.c.Facts().OfAccountInUse(s.Organization) {
+				out = append(out, strings.TrimPrefix(s.Address, rd.c.Host()+"/"))
+			}
+		}
+		return err
+	})
+	slices.Sort(out)
+	return out
 }
 
 func typedCell(toml string) string { return values.Home(settings.Typed(toml)) }

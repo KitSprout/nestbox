@@ -81,6 +81,9 @@ func (p *Planner) able(s *Session, kind Kind) bool {
 	if limited, _ := p.limited(s.Limit); limited || !s.Open || p.in.Folders[s.Folder].Disabled || p.line[s.Address] {
 		return false
 	}
+	if kind == KindNotice && p.in.Jobs {
+		return false // told once it has ended, of which the module hears
+	}
 	if p.in.Records == RecordsUnread {
 		p.plan.NeedRecords = true
 		return false

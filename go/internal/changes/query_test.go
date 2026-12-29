@@ -386,7 +386,7 @@ func TestWithNoFolderNamedTheCommandShowsTheHostsKeysAndEachFoldersValuesInEffec
 		"FOLDER  PERMISSION MODE  SANDBOX  MODEL  DELIVER  MESSAGING  INBOUND\n" +
 		"entry  default  off  claude-sonnet-5-5  -  host  hold\n" +
 		"web  default  on  opus  -  host  hold\n\n" +
-		"11 other keys are at their default; run 'nestbox settings -v' to list them.\n" +
+		"12 other keys are at their default; run 'nestbox settings -v' to list them.\n" +
 		"Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.\n"
 	if text != want {
 		t.Errorf("the text is\n%s\nwant\n%s", text, want)
