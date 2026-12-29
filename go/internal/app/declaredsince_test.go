@@ -170,7 +170,7 @@ func undone(version string, was, now declared, decls []*decl.Decl, reads map[str
 		}
 		// Who never set a key gets the default of now. That of rules.schema is the form
 		// that the settings files are written in, which the formats have.
-		if _, told := out[what]; !told && value != is.Default && key != "rules.schema" {
+		if there && value != is.Default && key != "rules.schema" {
 			bad("default "+name, "it was %s and is %s", value, is.Default)
 		}
 	}
@@ -409,6 +409,7 @@ func TestWhatIsGoneSinceAReleaseIsNamed(t *testing.T) {
 		version string // of the release; "" for one whose sessions go on
 		more    *decl.Decl
 		what    string // "" for what is carried over
+		also    string // what is found beside it
 		says    string
 	}{
 		"nothing changed": {change: func(was, now declared) {}},
@@ -440,7 +441,10 @@ func TestWhatIsGoneSinceAReleaseIsNamed(t *testing.T) {
 		"another default": {what: "default backup.schedule", says: `it was "04:30" and is "03:30"`, change: func(was, now declared) {
 			key(was, "backup.schedule", func(k *declaredKey) { k.Default = `"04:30"` })
 		}},
-		"a value refused": {what: "setting backup.schedule", says: `"soon", is refused`, change: func(was, now declared) {
+		"another default of a key that takes less": {what: "setting update.claude", also: "default update.claude", says: "and takes", change: func(was, now declared) {
+			key(now, "update.claude", func(k *declaredKey) { k.Values, k.Default = "one of off", `"off"` })
+		}},
+		"a value refused": {what: "setting backup.schedule", also: "default backup.schedule", says: `"soon", is refused`, change: func(was, now declared) {
 			key(was, "backup.schedule", func(k *declaredKey) { k.Default = `"soon"` })
 		}},
 		"a field gone": {what: "field folders rows[].path", says: "gone", change: func(was, now declared) {
@@ -497,6 +501,10 @@ func TestWhatIsGoneSinceAReleaseIsNamed(t *testing.T) {
 				version = releases.Declared("9.9.9", "").MinimumCompatible
 			}
 			found := undone(version, was, now, decls, releases.Declared(version, "").Reads)
+			if c.also != "" && found[c.also] == "" {
+				t.Errorf("found %v, want %q too", found, c.also)
+			}
+			delete(found, c.also)
 			if c.what == "" && len(found) > 0 || c.what != "" && (len(found) != 1 || !strings.Contains(found[c.what], c.says)) {
 				t.Errorf("found %v, want %q with %q", found, c.what, c.says)
 			}

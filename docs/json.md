@@ -276,7 +276,7 @@ Send a message into the inbox as an installed extension whose manifest has messa
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `id` | text | by default | the message, as nestbox inbox read takes it |
-| `delivery` | text | by default | subscribed: it comes into a session, or a session is told of it, as next says; waits: it waits in the inbox until somebody takes it |
+| `delivery` | text | by default | subscribed: it comes into a session, or a session is told of it, as next says; waits: nothing brings it into a session, so it waits in the inbox until somebody takes it; a duplicate may have been handled before |
 | `next` | object or null | by default | what nestbox does next with it; null when nobody gets it by itself, or it was handled before |
 | `next.what` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual |
 | `next.at` | time, may be absent | by default | when, where a time is known |
