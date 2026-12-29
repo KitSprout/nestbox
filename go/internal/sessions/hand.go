@@ -78,6 +78,9 @@ func (m *Module) onHandSignal(s core.Signal) {
 		if sig.Transcript != "" {
 			cv.transcript = sig.Transcript
 		}
+		if titleEvents[s.Event] {
+			followOwner(cv)
+		}
 		if s.Event == "UserPromptSubmit" && fromUser(sig, cv.transcript) {
 			cv.tr.CountTurn(at)
 			cv.tr.SaidAt = at

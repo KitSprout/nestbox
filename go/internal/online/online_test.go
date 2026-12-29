@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
+	"nestbox/internal/core/services"
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
@@ -1061,7 +1062,7 @@ func TestARunWhoseDebugLogStaysEmptyAfterTheWaitIsReportedSilentOnce(t *testing.
 	f.h.Advance(api.OnlineWait + 2*signalInterval)
 	f.h.Advance(2 * signalInterval)
 	pid := f.service("a").PID
-	if got := w.runLogsOf("a"); len(got) != 1 || got[0] != (core.ServiceRunLog{Folder: "a", PID: pid, Silent: true}) {
+	if got := w.runLogsOf("a"); len(got) != 1 || got[0] != (services.RunLog{Folder: "a", PID: pid, Silent: true}) {
 		t.Fatalf("reports %+v", w.runLogs)
 	}
 }
@@ -1074,7 +1075,7 @@ func TestARunWhoseDebugLogHasLinesIsReportedNotSilent(t *testing.T) {
 	os.WriteFile(f.h.Layout.ServiceDebugLog("folder", "a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
 	f.h.Advance(api.OnlineWait + 2*signalInterval)
 	pid := f.service("a").PID
-	if got := w.runLogsOf("a"); len(got) != 1 || got[0] != (core.ServiceRunLog{Folder: "a", PID: pid}) {
+	if got := w.runLogsOf("a"); len(got) != 1 || got[0] != (services.RunLog{Folder: "a", PID: pid}) {
 		t.Fatalf("reports %+v", w.runLogs)
 	}
 }

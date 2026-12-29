@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
@@ -27,6 +28,12 @@ import (
 type switchedLogin struct {
 	*coretest.FakeClaude
 	renewsTo claudecli.Auth
+	reads    int
+}
+
+func (c *switchedLogin) Login(ctx context.Context) (claudecli.Auth, error) {
+	c.reads++
+	return c.FakeClaude.Login(ctx)
 }
 
 func (c *switchedLogin) StartLogin(context.Context) (claudecli.LoginSession, string, error) {
@@ -49,6 +56,8 @@ type accountHost struct {
 	t  *testing.T
 	m  *hosted
 	cl *switchedLogin
+
+	readTakes time.Duration // how long a read of the login takes
 }
 
 func loginOf(who string, ends time.Duration) claudecli.Auth {
@@ -61,7 +70,12 @@ func newAccountHost(t *testing.T) *accountHost {
 	t.Helper()
 	a := &accountHost{t: t, m: &hosted{}, cl: &switchedLogin{FakeClaude: coretest.NewFakeClaude("2.1.358")}}
 	a.cl.SetAuth(loginOf("sam", 0))
-	a.Harness = coretest.New(t, coretest.Options{Folders: []string{"infra", "web"}}, a.m,
+	a.Harness = coretest.New(t, coretest.Options{Folders: []string{"infra", "web"}, WorkerTakes: func(name string) time.Duration {
+		if name == "login.login.read" {
+			return a.readTakes
+		}
+		return 0
+	}}, a.m, status.New(),
 		// New modules at each start, so that a restart forgets what they keep in memory.
 		&anew{name: login.Name, mk: func() core.Module {
 			return login.New(login.WithClaude(func(core.Core, string, []string) (claudecli.Claude, error) { return a.cl, nil }))
@@ -444,5 +458,117 @@ func TestNothingOfAnAccountIsToldBesideWhatWasAskedFor(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// status runs nestbox status, and gives the folders that it marks.
+func (a *accountHost) status() string {
+	a.t.Helper()
+	var doc status.Doc
+	a.Decode(a.Call(coretest.Terminal(), true, status.OpStatus, nil), &doc)
+	var out []string
+	for _, f := range doc.Folders {
+		if f["other_account"] == true {
+			out = append(out, f["short"].(string))
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func TestTheFirstStatusAfterAChangeOfTheAccountMarksTheFolders(t *testing.T) {
+	t.Parallel()
+	a := newAccountHost(t)
+	before := a.pids()
+	a.cl.SetAuth(loginOf("dana", 0))
+	reads := a.cl.reads
+	a.Advance(5 * time.Minute) // the file of the status is written ten times
+	if a.cl.reads != reads {
+		t.Errorf("the login was read %d times without a query", a.cl.reads-reads)
+	}
+	if got := a.status(); got != "entry infra web" {
+		t.Errorf("the first status marks %q", got)
+	}
+	a.want("the first status", "entry infra web", elsewhereAll)
+	a.status()
+	if a.cl.reads != reads+1 {
+		t.Errorf("%d reads for two queries at once, want 1", a.cl.reads-reads)
+	}
+	if now := a.pids(); now["web"] != before["web"] || now["infra"] != before["infra"] {
+		t.Errorf("services were restarted: %v, before %v", now, before)
+	}
+	a.restart("web")
+	if got := a.status(); got != "entry infra" {
+		t.Errorf("one restarted: %q", got)
+	}
+	a.cl.SetAuth(loginOf("sam", 0))
+	a.Advance(10 * time.Second)
+	if got := a.status(); got != "web" {
+		t.Errorf("the first account again: %q", got)
+	}
+	a.want("the first account again", "web", "The earlier account is logged in again, but not yet used in web: run 'nestbox restart web'.")
+	a.restart("web")
+	a.want("restarted", "", "")
+}
+
+// An account is known by its organisation: one address can have two, and two addresses of
+// one organisation count as one.
+func TestAnAccountIsToldByItsOrganisation(t *testing.T) {
+	t.Parallel()
+	a := newAccountHost(t)
+	colleague := loginOf("sam", 0)
+	colleague.EmailHash = "email-dana"
+	a.cl.SetAuth(colleague)
+	a.Advance(10 * time.Second)
+	if got := a.status(); got != "" {
+		t.Errorf("another address of the organisation marks %q", got)
+	}
+	own := loginOf("sam", 0)
+	own.OrgHash = "org-of-sam-alone"
+	a.cl.SetAuth(own)
+	a.Advance(10 * time.Second)
+	if got := a.status(); got != "entry infra web" {
+		t.Errorf("another account of the address marks %q", got)
+	}
+}
+
+// A login that hangs holds a status up for two seconds, and nothing is wrong in its answer.
+func TestAStatusWaitsTwoSecondsForALoginThatHangs(t *testing.T) {
+	t.Parallel()
+	a := newAccountHost(t)
+	a.cl.SetAuth(loginOf("dana", 0))
+	a.readTakes = time.Minute
+	var got []api.Response
+	began := a.Clock.Now()
+	var took time.Duration
+	for range 2 {
+		req, err := api.NewRequest(status.OpStatus, "", status.StatusArgs{Folder: "web"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.W.Request(coretest.Terminal(), req, func(r api.Response) { got, took = append(got, r), a.Clock.Now().Sub(began) })
+	}
+	a.Settle()
+	if len(got) != 0 {
+		t.Fatal("answered before the login was read")
+	}
+	a.Advance(10 * time.Second)
+	if len(got) != 2 || took != 2*time.Second {
+		t.Fatalf("%d answers after %s", len(got), took)
+	}
+	for _, r := range got {
+		if !r.OK || strings.Contains(string(r.Data), `"other_account":true`) {
+			t.Errorf("the answer of before was wanted: %v %s", r.Error, r.Data)
+		}
+	}
+	a.Advance(time.Minute)
+	a.want("once the read has ended", "entry infra web", elsewhereAll)
+}
+
+// Before a launch spec names the Claude Code, nothing can read the login.
+func TestAStatusOfAHostWithoutAClaudeCodeIsAnsweredAtOnce(t *testing.T) {
+	t.Parallel()
+	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, status.New(), login.New())
+	if r := h.Call(coretest.Terminal(), true, status.OpStatus, nil); !r.OK {
+		t.Fatal(r.Error)
 	}
 }

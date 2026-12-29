@@ -60,26 +60,30 @@ func LatestTitle(path string) string {
 	return tailTitle(f)
 }
 
-func tailTitle(f *os.File) string {
+func tailTitle(f *os.File) string { return titleIn(tailOf(f)) }
+
+// tailOf is the whole lines among the last titleTail bytes of a file; nil when it cannot
+// be read.
+func tailOf(f *os.File) []byte {
 	st, err := f.Stat()
 	if err != nil {
-		return ""
+		return nil
 	}
 	start := max(0, st.Size()-titleTail)
 	buf := make([]byte, st.Size()-start)
 	n, err := f.ReadAt(buf, start)
 	if err != nil && err != io.EOF {
-		return ""
+		return nil
 	}
 	buf = buf[:n]
 	if start > 0 { // the first line is cut: drop it
 		i := bytes.IndexByte(buf, '\n')
 		if i < 0 {
-			return ""
+			return nil
 		}
 		buf = buf[i+1:]
 	}
-	return titleIn(buf)
+	return buf
 }
 
 // titleIn finds the title in a part of a transcript: a title the user or a

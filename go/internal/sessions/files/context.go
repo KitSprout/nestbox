@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -90,11 +91,15 @@ func findClaudeTranscript(configDir, id string) string {
 	if configDir == "" || id == "" || strings.ContainsAny(id, `/\`) || strings.HasPrefix(id, "pid:") {
 		return ""
 	}
-	hits, err := fsx.Match(configDir, "projects/*/"+id+".jsonl")
-	if err != nil || len(hits) == 0 {
-		return ""
+	// The file is asked for by its name: a project's folder can hold thousands.
+	projects, _ := fsx.Match(configDir, "projects/*")
+	for _, dir := range projects {
+		p := filepath.Join(dir, id+".jsonl")
+		if _, err := os.Lstat(p); err == nil {
+			return p
+		}
 	}
-	return hits[0]
+	return ""
 }
 
 // TranscriptOf is the path of a session's Claude Code transcript: the

@@ -241,6 +241,21 @@ func replyStatus(c core.Core, call *core.Call) {
 		call.FailErr(err)
 		return
 	}
+	// Which account is in use decides what it says, and the login can have changed since
+	// it was last read.
+	call.Later()
+	core.WithLogin(c, func() { answerStatus(c, call, a) })
+}
+
+// answerStatus answers with the status as it is now.
+func answerStatus(c core.Core, call *core.Call, a StatusArgs) {
+	defer func() {
+		// Nobody else answers a call that is answered later; the loop logs the panic.
+		if p := recover(); p != nil {
+			call.Fail(&api.Error{Code: api.CodeInternal, Message: "The status could not be made.", Exit: api.ExitError})
+			panic(p)
+		}
+	}()
 	folder := a.Folder
 	if folder == "" {
 		folder = a.Short

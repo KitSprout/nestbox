@@ -24,10 +24,13 @@ const (
 // session is one session as the module keeps it.
 type session struct {
 	id, localID, address, folder, title, kind, state, transcript string
-	seq                                                          int
-	titled                                                       bool
-	tr                                                           activity.Track
-	created                                                      time.Time
+	// organization is the account it was begun under, as the hash of its organisation;
+	// "" while that is not known. Once recorded it stays, whoever goes on with it.
+	organization string
+	seq          int
+	titled       bool
+	tr           activity.Track
+	created      time.Time
 	// endedAt is when the session last left active; zero while active.
 	endedAt time.Time
 	// copyAt, copyKnown and copyEnded: what the transcript copy said of the
@@ -42,7 +45,7 @@ type session struct {
 	spoken *spoken
 }
 
-const sessionColumns = `id, local_id, address, folder, seq, title, titled, kind, state, track, transcript, created, ended`
+const sessionColumns = `id, local_id, address, folder, seq, title, titled, kind, state, track, transcript, created, ended, organization`
 
 func scanSession(sc interface{ Scan(...any) error }) (*session, error) {
 	var c session
@@ -50,7 +53,7 @@ func scanSession(sc interface{ Scan(...any) error }) (*session, error) {
 	var titled int
 	var created, ended int64
 	if err := sc.Scan(&c.id, &c.localID, &c.address, &c.folder, &c.seq, &c.title, &titled, &c.kind, &c.state,
-		&tr, &c.transcript, &created, &ended); err != nil {
+		&tr, &c.transcript, &created, &ended, &c.organization); err != nil {
 		return nil, err
 	}
 	c.titled = titled != 0
@@ -141,14 +144,15 @@ func saveSession(tx *store.Tx, c *session, now time.Time) error {
 		model = c.tr.Context.Model
 	}
 	_, err := tx.Exec(`INSERT INTO sessions (`+sessionColumns+`, activity, model, last_signal, last_signal_at, updated)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET local_id = excluded.local_id, title = excluded.title,
 			titled = excluded.titled, state = excluded.state, track = excluded.track,
 			transcript = excluded.transcript, ended = excluded.ended, activity = excluded.activity,
 			model = excluded.model, last_signal = excluded.last_signal,
-			last_signal_at = excluded.last_signal_at, updated = excluded.updated`,
+			last_signal_at = excluded.last_signal_at, updated = excluded.updated,
+			organization = CASE organization WHEN '' THEN excluded.organization ELSE organization END`,
 		c.id, c.localID, c.address, c.folder, c.seq, c.title, titled, c.kind, c.state, string(tr), c.transcript,
-		c.created.UnixMilli(), ended, c.tr.Activity, model, c.tr.LastSignal, signalAt, now.UnixMilli())
+		c.created.UnixMilli(), ended, c.organization, c.tr.Activity, model, c.tr.LastSignal, signalAt, now.UnixMilli())
 	return err
 }
 

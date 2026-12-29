@@ -126,6 +126,20 @@ func AccountReader(fn func(tx *store.Tx) ([]AccountRead, error)) Part {
 	return Part{func(h *handle) { h.w.accountReader = fn }}
 }
 
+// LoginReader contributes the read of the login before a query (WithLogin).
+func LoginReader(fn func(answer func())) Part {
+	return Part{func(h *handle) { h.w.loginReader = fn }}
+}
+
+// WithLogin calls answer, once, when the login was read just now or waited for enough.
+func WithLogin(c Core, answer func()) {
+	if h, ok := c.(*handle); ok && h.w.loginReader != nil {
+		h.w.loginReader(answer)
+		return
+	}
+	answer()
+}
+
 // OnlineReader contributes the folders whose services were online when an
 // earlier warden last recorded them.
 func OnlineReader(fn func() []string) Part {

@@ -188,6 +188,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `FolderReader` | reader | the folders' short names and paths, and the names the host has had |
   | `OnlineReader` | reader | the folders that were online when an earlier warden recorded them |
   | `AccountReader` | reader | the accounts the login was read as |
+  | `LoginReader` | reader | the login, read again before a query that goes by the account in use |
   | `ModeReader` | reader | the permission mode a folder's sessions start in |
   | `LineTaker` | reader | whether a session in a permission mode takes a line from outside |
   | `CapabilityReader` | reader | what is known of a capability of a Claude Code version |

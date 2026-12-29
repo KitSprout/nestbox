@@ -2,7 +2,7 @@
 // nestbox knows it. It reads the login through Claude Code (`claude auth
 // status`) every hour, the text that gives the earlier end of its window every hour
 // too and when the login changed, at once when a service or a turn says the login failed,
-// and every minute while a read fails or the login is invalid; it writes the
+// before a query that goes by the account in use, and every minute while a read fails or the login is invalid; it writes the
 // login fact other modules read, holds every service while the login cannot be
 // used, keeps the one reminder before the login ends, notices an account
 // change, and runs a renewal: Claude Code's login on a pseudo-terminal of the
@@ -65,8 +65,11 @@ type Module struct {
 	stage      int            // the reminder stage last given, -1 for none
 
 	reading     bool      // a read worker runs
+	runBegan    time.Time // when it began
 	again       bool      // a read was asked for while one ran
 	asked       bool      // a read was asked for while a renewal ran
+	readBegan   time.Time // when the newest read that ended began, whatever came of it
+	queries     []*query  // those that wait for a read
 	textAt      time.Time // when the text with the login's window was last read; zero for not yet
 	readThisRun bool
 	readTimer   *core.Timer
@@ -125,6 +128,8 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.AccountReader(accountsRead))
 	c.Contribute(core.ReportAccounts(m.reportAccounts))
+	c.Contribute(core.LoginReader(m.beforeQuery))
+	c.On(core.OnNotify(core.NotifyLoginRead, core.Report, m.answerQueries))
 	c.On(core.OnNotify(core.NotifyLoginCheck, core.Observe, func(data any) {
 		if lc, ok := data.(core.LoginCheck); ok && lc.Reason != core.ServiceStarted {
 			c.Log().Info("login.check", "a service's output asks for a login read", "folder", lc.Folder, "reason", lc.Reason)
@@ -212,6 +217,7 @@ func (m *Module) read() {
 	}
 	m.reading, m.again, m.asked, m.readThisRun = true, false, false, true
 	began := m.c.Now()
+	m.runBegan = began
 	in := readIn{claude: claude, creds: credentialsPath(m.c.Layout()), secrets: m.c.Layout().Secrets(), settle: m.settle,
 		before: m.auth, text: m.textAt.IsZero() || !began.Before(m.textAt.Add(textInterval))}
 	core.Go(m.c, "login.read", readTimeout, in, doRead, func(out readOut, err error) { m.readDone(began, out, err) })

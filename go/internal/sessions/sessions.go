@@ -88,6 +88,8 @@ type Module struct {
 	deaths map[string][]time.Time
 	// openedAt is when a session of each folder last registered.
 	openedAt map[string]time.Time
+	// owners is the reading of whose the recorded sessions are.
+	owners ownersRead
 	// hist keeps the sessions history and the token count of the report.
 	hist *history.History
 }
@@ -185,6 +187,7 @@ func (m *Module) Start(c core.Core) error {
 	c.At(c.Now().Add(spoolScanInterval), core.Observe, "sessions_spool", m.spoolTick)
 	c.At(c.Now().Add(processScanInterval), core.Observe, "sessions_processes", m.processTick)
 	m.hist.Start(c)
+	m.startOwners()
 	return nil
 }
 
@@ -236,6 +239,9 @@ func (m *Module) onSignal(s core.Signal) {
 			delete(m.ending, cv.id)
 		}
 		m.followTitle(cv, s.Event)
+		if titleEvents[s.Event] {
+			followOwner(cv)
+		}
 		if s.Event == "Stop" || s.Event == "StopFailure" {
 			m.stopContext(cv)
 		}
