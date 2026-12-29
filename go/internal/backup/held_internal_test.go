@@ -3,8 +3,8 @@ package backup
 import "testing"
 
 func TestARefusalNamesTheHeldSessionsOfTheAccountInUseAndCountsTheOthers(t *testing.T) {
-	rows := []sessionRow{{ID: "cse_a", LocalID: "a", Address: "box/web/1", Account: "mine"},
-		{ID: "cse_b", LocalID: "b", Address: "box/web/2", Account: "theirs"}}
+	rows := []sessionRow{{ID: "cse_a", LocalID: "a", Address: "box/web/1", Organization: "mine"},
+		{ID: "cse_b", LocalID: "b", Address: "box/web/2", Organization: "theirs"}}
 	shown := func(account string) bool { return account == "" || account == "mine" }
 	for _, c := range []struct {
 		held []string
