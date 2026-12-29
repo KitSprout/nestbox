@@ -17,10 +17,12 @@ import (
 	"nestbox/internal/switchlog"
 )
 
-var (
-	schemeForm = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
-	scpForm    = regexp.MustCompile(`^[A-Za-z0-9_.-]+@[A-Za-z0-9.-]+:.`)
-)
+var schemeForm = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+
+// HasScheme says whether address begins with a scheme, such as https://.
+func HasScheme(address string) bool { return schemeForm.MatchString(address) }
+
+var scpForm = regexp.MustCompile(`^[A-Za-z0-9_.-]+@[A-Za-z0-9.-]+:.`)
 
 // SourceOf reads what the user names to add: an address with a scheme or as
 // user@host:path, a local folder (it holds a slash or starts with . or ~),
@@ -28,7 +30,7 @@ var (
 // name that is not on it.
 func SourceOf(text, home, dir string) (src Source, ok bool) {
 	switch {
-	case schemeForm.MatchString(text):
+	case HasScheme(text):
 		scheme, rest, _ := strings.Cut(text, "://")
 		return Source{Kind: FromGit, Address: strings.ToLower(scheme) + "://" + rest}, true
 	case scpForm.MatchString(text):
@@ -44,7 +46,7 @@ func SourceOf(text, home, dir string) (src Source, ok bool) {
 // to sign in, which is a name and password or a token before the host, or a token after
 // "?" or "#". The name alone stays for ssh, which it is part of.
 func (s Source) Shown() string {
-	if s.Kind != FromGit || !schemeForm.MatchString(s.Address) {
+	if s.Kind != FromGit || !HasScheme(s.Address) {
 		return s.Address
 	}
 	scheme, rest, _ := strings.Cut(s.Address, "://")
@@ -101,7 +103,7 @@ func Unswitched(lay layout.Layout) error {
 	case err != nil:
 		return fmt.Errorf("nothing is changed: %w", err)
 	case j != nil:
-		return &UpdatingError{j}
+		return &UpdatingError{Journal: j}
 	}
 	return nil
 }

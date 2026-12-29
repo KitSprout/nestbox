@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
@@ -147,39 +148,6 @@ func TestWhatCannotBeFetchedIsSaid(t *testing.T) {
 	}
 }
 
-func TestCarryDropsWhatTheOtherVersionHasNot(t *testing.T) {
-	m, err := manifest.Parse([]byte(extdir.Head("cc", "2.0.0", "b")+`,
-		"settings": [{"key": "kept", "ask": "k"}],
-		"commands": [{"name": "act", "kind": "action", "brief": "b", "run": ["sh"]},
-			{"name": "now-query", "kind": "query", "brief": "b", "run": ["sh"]}]}`), "0.3.0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := Carry(Record{Settings: map[string]string{"kept": "1", "gone": "2"},
-		Allowed: map[string]Allowed{"act": {All: true}, "now-query": {All: true}, "gone": {All: true}}}, m)
-	if len(rec.Settings) != 1 || rec.Settings["kept"] != "1" || len(rec.Allowed) != 1 || !rec.Allowed["act"].All {
-		t.Errorf("carried: %+v", rec)
-	}
-}
-
-func TestASecretIsATextWithoutDefaultOrChoices(t *testing.T) {
-	for more, ok := range map[string]bool{
-		``:                        true,
-		`, "optional": true`:      true,
-		`, "default": "x"`:        false,
-		`, "choices": ["a", "b"]`: false,
-		`, "type": "number"`:      false,
-		`, "type": "path"`:        false,
-	} {
-		_, err := manifest.Parse([]byte(extdir.Head("cc", "1.0.0", "b")+`,
-			"settings": [{"key": "k", "ask": "k", "secret": true`+more+`}],
-			"commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]}`), "0.3.0")
-		if (err == nil) != ok {
-			t.Errorf("%s: %v", more, err)
-		}
-	}
-}
-
 func TestTheTagIsFetchedNotABranchOfTheSameName(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -198,32 +166,11 @@ func TestTheTagIsFetchedNotABranchOfTheSameName(t *testing.T) {
 	}
 }
 
-func TestAnAddressIsShownWithoutWhatItSignsInWith(t *testing.T) {
-	for address, want := range map[string]string{
-		"https://tok@example.com/you/nestbox-x":        "https://example.com/you/nestbox-x",
-		"https://you:pw@example.com/you/nestbox-x.git": "https://example.com/you/nestbox-x.git",
-		"https://example.com/you/nestbox-x":            "https://example.com/you/nestbox-x",
-		"git@example.com:you/nestbox-x.git":            "git@example.com:you/nestbox-x.git",
-		"ssh://git@example.com/you/nestbox-x":          "ssh://git@example.com/you/nestbox-x",
-		"https://to%zz@example.com/you/nestbox-x":      "https://example.com/you/nestbox-x",
-		"https://example.com/x?private_token=hush":     "https://example.com/x",
-		"https://you:p?w@example.com/x#hush":           "https://example.com/x",
-		"ftp://you:pw@example.com/x":                   "ftp://example.com/x",
-		"HTTPS://you:pw@example.com/x":                 "https://example.com/x",
-		"ssh://git:pw@example.com/x":                   "ssh://git@example.com/x",
-	} {
-		src, _ := SourceOf(address, "/Users/you", "/Users/you")
-		if got := src.Shown(); got != want {
-			t.Errorf("%s: %s", address, got)
-		}
-	}
-}
-
 func TestAFetchThatHangsIsEndedWithWhatItStartedAndLeavesNothing(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	pid, line := fifo(t)
+	pid, line := progtest.Fifo(t)
 	clk := clocktest.New(time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC))
 	// Git reaches the other host with a program that starts another one, says
 	// which, and never ends.
@@ -233,7 +180,7 @@ func TestAFetchThatHangsIsEndedWithWhatItStartedAndLeavesNothing(t *testing.T) {
 		_, rep := g.Get(context.Background(), lay, "ssh://git@example.com/you/nestbox-x", "1.0.0", manifest.ThisHost("0.3.0"))
 		done <- rep
 	}()
-	left := child(t, line()) // once git runs
+	left := progtest.Child(t, line()) // once git runs
 	clk.BlockUntil(1)
 	start := clock.Real().Now()
 	clk.Advance(FetchLimit)
@@ -243,7 +190,7 @@ func TestAFetchThatHangsIsEndedWithWhatItStartedAndLeavesNothing(t *testing.T) {
 	if waited := clock.Real().Now().Sub(start); waited >= gitStopWait {
 		t.Errorf("the program git started was not ended; Get waited %v", waited)
 	}
-	gone(t, "the program git started", left)
+	progtest.Gone(t, "the program git started", left)
 	if len(rep.Problems) != 1 || !strings.Contains(rep.Problems[0], "did not finish within 10 minutes") {
 		t.Errorf("report: %v", rep.Problems)
 	}

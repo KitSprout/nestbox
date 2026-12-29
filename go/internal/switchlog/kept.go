@@ -53,7 +53,7 @@ func KeptVersions(lay layout.Layout) (Kept, error) {
 			add(k.ClaudeCode, j.Claude.From, j.Claude.To)
 		}
 	}
-	names, err := setNames(lay)
+	names, err := SetNames(lay)
 	if err != nil {
 		return k, err
 	}

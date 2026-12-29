@@ -264,7 +264,7 @@ func (s *services) spec(of ipc.Service, d *core.SpecDraft) {
 		// not read then and has gained a service: the hold comes first.
 		why = "it changed since it was looked at"
 		s.lookSoon()
-	} else if why = x.ServiceSpec(env, &d.LaunchSpec); why == "" {
+	} else if why = extension.ServiceSpec(s.c.Layout(), x, env, &d.LaunchSpec); why == "" {
 		if err := fsx.EnsureDir(s.c.Layout().ExtensionData(name)); err != nil {
 			why = err.Error()
 		}

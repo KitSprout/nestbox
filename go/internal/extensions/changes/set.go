@@ -86,7 +86,7 @@ func open(r extension.Record, m *manifest.Manifest) extension.Record {
 // rowsOf are the choices in which y differs from x, what Claude may do and what runs by
 // itself before the settings: the summary names the first ones for sure.
 func rowsOf(x, y *extension.Installed) []row {
-	was, is := x.ChoiceRows(), y.ChoiceRows()
+	was, is := extension.ChoiceRows(x), extension.ChoiceRows(y)
 	var settings, others []row
 	for i := range is {
 		if was[i][1] == is[i][1] {
@@ -214,7 +214,7 @@ func (m *Module) since(of string, x *extension.Installed, rows []row) []string {
 	var out []string
 	rec := x.Record
 	if tables.FromChoices(d.After, &rec) == nil {
-		for _, left := range x.With(x.Manifest, rec).ChoiceRows() {
+		for _, left := range extension.ChoiceRows(x.With(x.Manifest, rec)) {
 			i := slices.IndexFunc(rows, func(w row) bool { return w.Label == left[0] })
 			if i >= 0 && rows[i].Old != left[1] {
 				out = append(out, fmt.Sprintf("Changed since: %s, which %s set to %s", left[0], of, left[1]))
