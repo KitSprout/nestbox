@@ -2,16 +2,7 @@ package nestbox
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"nestbox/internal/api"
@@ -19,15 +10,13 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/core/jobs"
 	"nestbox/internal/events"
-	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
-	"nestbox/internal/layout"
 	"nestbox/internal/logx"
-	"nestbox/internal/proc"
+	"nestbox/internal/manifest"
 	"nestbox/internal/releases"
-	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/choice"
 	"nestbox/internal/versions/items"
 )
@@ -66,10 +55,8 @@ func (m *Part) scheduleCheck() {
 // checkIn is what a check's worker needs; checkOut what it found.
 type checkIn struct {
 	choice.In
-	lay     layout.Layout
-	clk     clock.Clock
-	readExe func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error)
-	checked func(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error)
+	exts installed.Files
+	host Host
 }
 
 type checkOut struct {
@@ -155,7 +142,9 @@ func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
 
 // workIn is what a worker of a conversion needs of the host.
 func (m *Part) workIn() checkIn {
-	return checkIn{In: choice.In{Src: m.src, Exts: core.Extensions(m.c), Running: m.c.Version()}, lay: m.c.Layout(), clk: m.c.Clock(), readExe: m.readExe, checked: m.checked}
+	exts := core.Extensions(m.c)
+	return checkIn{In: choice.In{Src: m.src, Extensions: func() bool { return len(exts.Found()) > 0 }, Running: m.c.Version()}, exts: exts,
+		host: Host{Src: m.src, Layout: m.c.Layout(), Clock: m.c.Clock(), ReadExe: m.readExe, Check: m.checked, NameTaken: manifest.NameTaken}}
 }
 
 // checkIn is what a check's worker needs. Update now, requested, tries a
@@ -174,41 +163,15 @@ func (m *Part) checkIn(requested bool) checkIn {
 // take places the release c for its trial, unless an installed extension is
 // named as one of its commands.
 func take(ctx context.Context, in checkIn, c releases.Contents) (checkOut, error) {
-	sha, words, err := place(ctx, in, c)
+	sha, words, err := in.host.Place(ctx, c)
 	if err != nil {
 		out, err := choice.RefusedOr(c.Release, err)
 		return checkOut{Out: out}, err
 	}
-	if names := in.Exts.Clashes(words); len(names) > 0 {
+	if names := in.exts.Clashes(words); len(names) > 0 {
 		return checkOut{Out: choice.Out{Version: c.Version, Outcome: api.OutcomeWaiting, Reason: api.ReasonExtension}, SHA: sha, Clashes: names}, nil
 	}
 	return checkOut{Out: choice.Out{Version: c.Version, Outcome: api.OutcomeNewVersion}, SHA: sha}, nil
-}
-
-// exeSays is what an executable says of itself: its version and the first
-// words of its commands, none for one that does not say them.
-type exeSays struct {
-	Version string   `json:"version"`
-	Words   []string `json:"words"`
-}
-
-// readExe runs exe version --json, whose two fields every version of nestbox
-// gives in the same place.
-func readExe(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) {
-	// Ended.KillErr is left: the command starts nothing, and there is no log here.
-	e, err := proc.Run(ctx, proc.Command{Path: exe, Args: []string{"version", "--json"},
-		Stdout: proc.Output{Keep: proc.All}, Limit: versionRunTimeout, Clock: clk})
-	if err == nil {
-		err = e.Err()
-	}
-	if err != nil {
-		return exeSays{}, fmt.Errorf("%s version --json: %w", exe, err)
-	}
-	var says exeSays
-	if err := json.Unmarshal(e.Stdout, &says); err != nil {
-		return exeSays{}, fmt.Errorf("%w: %s version --json: %w", errOtherVersion, exe, err)
-	}
-	return says, nil
 }
 
 // judgeClash opens the notice that version waits when names, installed extensions, are
@@ -228,9 +191,9 @@ func (m *Part) judgeClash(version string, names []string) {
 // clashGone closes such a notice once none of the extensions that it names is installed;
 // the next check then takes the version.
 func (m *Part) clashGone() {
-	installed := core.Extensions(m.c)
+	now := core.Extensions(m.c)
 	m.closeClash(func(e events.Event) bool {
-		return len(installed.Clashes(strings.Split(e.Fields["extension"], ", "))) == 0
+		return len(now.Clashes(strings.Split(e.Fields["extension"], ", "))) == 0
 	})
 }
 
@@ -246,102 +209,6 @@ func (m *Part) closeClash(over func(events.Event) bool) {
 			m.c.Resolve(codeWaiting, "", e.Key)
 		}
 	}
-}
-
-// place puts the executable of c at versions/nestbox/<version>/nestbox:
-// fetched and verified into a fresh folder beside it, run once to read what
-// it says of itself, then the folder renamed into place. It returns its
-// SHA-256 and the first words of its commands. A version already placed is
-// kept when it is the signed file and runs as that version.
-func place(ctx context.Context, in checkIn, c releases.Contents) (sha string, words []string, err error) {
-	defer func() {
-		if errors.Is(err, syscall.ENOSPC) {
-			err = logx.Code(err, switchlog.CodeNoSpace)
-		}
-	}()
-	if err := in.afterSweep(ctx); err != nil {
-		return "", nil, err
-	}
-	final, placed := in.lay.NestboxDir(c.Version), in.lay.NestboxExe(c.Version)
-	if sum, err := fileSHA(placed); err == nil && sum == c.SHA {
-		if says, err := runsAs(ctx, in, placed, c.Version); err == nil {
-			return sum, says.Words, nil
-		}
-	}
-	if err := os.MkdirAll(in.lay.NestboxVersions(), 0o700); err != nil {
-		return "", nil, err
-	}
-	tmp, err := os.MkdirTemp(in.lay.NestboxVersions(), placing+c.Version+"-")
-	if err != nil {
-		return "", nil, err
-	}
-	defer os.RemoveAll(tmp)
-	if err := os.Chmod(tmp, 0o755); err != nil {
-		return "", nil, err
-	}
-	exe := filepath.Join(tmp, "nestbox")
-	sum, err := in.Src.Fetch(ctx, c, exe)
-	if err != nil {
-		return "", nil, err
-	}
-	says, err := runsAs(ctx, in, exe, c.Version)
-	if err != nil {
-		// Only a program that ran and named another version fails
-		// verification; a slow or failed start is this host's and is
-		// tried again.
-		if errors.Is(err, errOtherVersion) {
-			return "", nil, c.Unreadable()
-		}
-		return "", nil, err
-	}
-	// A folder left by an earlier try holds nothing that runs: nothing was
-	// started from a version before it was recorded as placed.
-	_ = os.RemoveAll(final)
-	if err := os.Rename(tmp, final); err != nil {
-		return "", nil, err
-	}
-	return sum, says.Words, nil
-}
-
-// afterSweep waits until a sweep that had begun before the check has ended, which may be
-// deleting the version that is looked for here; none begins during the check. An install
-// that keeps the lock for longer places a version itself: the check is made again later.
-func (in checkIn) afterSweep(ctx context.Context) error {
-	if err := fsx.EnsureDir(in.lay.NestboxVersions()); err != nil {
-		return err
-	}
-	release, err := fsx.LockWithin(ctx, clock.Real(), in.lay.NestboxVersionsLock(), sweepWait)
-	if err != nil {
-		return fmt.Errorf("the versions of nestbox are being changed: %w", err)
-	}
-	release()
-	return nil
-}
-
-// errOtherVersion is a new executable that ran and did not name the version
-// it was published as.
-var errOtherVersion = errors.New("the executable names another version")
-
-// runsAs runs exe once and checks that it names the version want.
-func runsAs(ctx context.Context, in checkIn, exe, want string) (exeSays, error) {
-	says, err := in.readExe(ctx, in.clk, exe)
-	if err == nil && says.Version != want {
-		err = fmt.Errorf("%w: %s says %q, not %s", errOtherVersion, exe, says.Version, want)
-	}
-	return says, err
-}
-
-func fileSHA(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // checkDone records a check's outcome and acts on it.

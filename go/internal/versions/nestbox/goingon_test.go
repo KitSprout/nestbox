@@ -87,17 +87,17 @@ func TestACommandThatJoinsACheckIsNeverLeftWaiting(t *testing.T) {
 	}
 	// Each joins while the release found is being fetched.
 	for name, c := range map[string]struct {
-		exe  func(*env) (exeSays, error)
+		exe  func(*env) (Says, error)
 		more func(*fakerelease.NestboxSite)
 	}{
-		"it is placed":        {func(*env) (exeSays, error) { return exeSays{Version: "1.0.1"}, nil }, nil},
-		"it cannot be placed": {func(*env) (exeSays, error) { return exeSays{}, os.ErrPermission }, nil},
-		"it is refused":       {func(*env) (exeSays, error) { return exeSays{Version: "9.9.9"}, nil }, nil},
+		"it is placed":        {func(*env) (Says, error) { return Says{Version: "1.0.1"}, nil }, nil},
+		"it cannot be placed": {func(*env) (Says, error) { return Says{}, os.ErrPermission }, nil},
+		"it is refused":       {func(*env) (Says, error) { return Says{Version: "9.9.9"}, nil }, nil},
 	} {
 		e := auto(nil)
 		publish(e.site, info("1.0.1", "1.0.0", "1.0.0"))
 		joined := false
-		e.m.readExe = func(context.Context, clock.Clock, string) (exeSays, error) {
+		e.m.readExe = func(context.Context, clock.Clock, string) (Says, error) {
 			if !joined {
 				joined = true
 				e.post(coredecl.OpUpdateNw, struct{}{})
@@ -114,7 +114,7 @@ func TestACommandThatJoinsACheckIsNeverLeftWaiting(t *testing.T) {
 	e := auto(nil)
 	publish(e.site, info("1.1.0", "1.1.0", "1.0.0"), info("1.0.1", "1.0.0", "1.0.0"))
 	joined := false
-	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) {
+	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (Says, error) {
 		if !joined {
 			joined = true
 			e.post(coredecl.OpUpdateNw, struct{}{})

@@ -189,16 +189,16 @@ func script(v string) []byte { return []byte("#!/bin/sh\necho nestbox " + v + "\
 // ownWords are the first words of the stand-in's commands.
 var ownWords = []string{"status", "notes"}
 
-func fakeReadExe(_ context.Context, _ clock.Clock, exe string) (exeSays, error) {
+func fakeReadExe(_ context.Context, _ clock.Clock, exe string) (Says, error) {
 	b, err := os.ReadFile(exe)
 	if err != nil {
-		return exeSays{}, err
+		return Says{}, err
 	}
 	v, ok := strings.CutPrefix(string(b), "#!/bin/sh\necho nestbox ")
 	if !ok {
-		return exeSays{}, fmt.Errorf("%s is no stand-in", exe)
+		return Says{}, fmt.Errorf("%s is no stand-in", exe)
 	}
-	return exeSays{Version: strings.TrimSpace(v), Words: ownWords}, nil
+	return Says{Version: strings.TrimSpace(v), Words: ownWords}, nil
 }
 
 func newEnv(t *testing.T, s setup) *env {
@@ -290,7 +290,7 @@ func TestTheAutoModePlacesAVerifiedNewerVersionAndAsksForTheWardenTrial(t *testi
 	}
 	entries, _ := os.ReadDir(e.Layout.NestboxVersions())
 	for _, x := range entries {
-		if strings.HasPrefix(x.Name(), placing) {
+		if strings.HasPrefix(x.Name(), Unfinished) {
 			t.Fatalf("left %s", x.Name())
 		}
 	}
@@ -969,10 +969,10 @@ func TestASlowFirstRunOfANewReleaseIsRetriedNotRefused(t *testing.T) {
 	e.m.vers = map[string]*items.Item{}
 	os.RemoveAll(e.Layout.NestboxDir("1.1.0"))
 	slow := true
-	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) {
+	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (Says, error) {
 		if slow {
 			slow = false
-			return exeSays{}, fmt.Errorf("%s version: %w", exe, context.DeadlineExceeded)
+			return Says{}, fmt.Errorf("%s version: %w", exe, context.DeadlineExceeded)
 		}
 		return fakeReadExe(ctx, clk, exe)
 	}
@@ -1162,9 +1162,9 @@ func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	if e.open("nestbox_update_waiting") != 1 || e.m.optsFor("1.1.0").NoTrial {
 		t.Fatalf("with a clash: %d open, %+v", e.open("nestbox_update_waiting"), e.m.optsFor("1.1.0"))
 	}
-	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) {
+	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (Says, error) {
 		says, err := fakeReadExe(ctx, clk, exe)
-		return exeSays{Version: says.Version}, err
+		return Says{Version: says.Version}, err
 	}
 	e.updateNow()
 	e.Settle()
@@ -1178,7 +1178,7 @@ func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 //gate:slow the system looks at each new file at its first start
 func TestWhatANewExecutableSaysOfItselfDecides(t *testing.T) {
 	t.Parallel()
-	in := checkIn{clk: clock.Real(), readExe: readExe}
+	in := Host{Clock: clock.Real(), ReadExe: ReadExe}
 	for _, c := range []struct {
 		name, body string
 		words      []string
@@ -1194,8 +1194,8 @@ func TestWhatANewExecutableSaysOfItselfDecides(t *testing.T) {
 		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+c.body+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		says, err := runsAs(t.Context(), in, exe, "1.1.0")
-		if errors.Is(err, errOtherVersion) != c.other || (err != nil) != (c.other || c.bad) || err == nil && !slices.Equal(says.Words, c.words) {
+		says, err := in.runsAs(t.Context(), exe, "1.1.0")
+		if errors.Is(err, ErrOtherVersion) != c.other || (err != nil) != (c.other || c.bad) || err == nil && !slices.Equal(says.Words, c.words) {
 			t.Errorf("%s: %+v, %v", c.name, says, err)
 		}
 		if b, err := os.ReadFile(exe + ".runs"); err == nil && string(b) != "version --json\n" {

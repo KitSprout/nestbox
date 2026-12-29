@@ -72,7 +72,7 @@ func TestANewExecutableThatDoesNotAnswerIsEnded(t *testing.T) {
 			defer cancel()
 			exe, started := program(t, `sleep 60 & echo $! >"$said"; wait`)
 			done := make(chan error, 1)
-			go func() { _, err := readExe(ctx, clk, exe); done <- err }()
+			go func() { _, err := ReadExe(ctx, clk, exe); done <- err }()
 			pid := started()
 			clk.BlockUntil(1) // the timer of the limit is made once the program runs
 			clk.Advance(versionRunTimeout - time.Second)
@@ -99,7 +99,7 @@ func TestANewExecutableThatDoesNotAnswerIsEnded(t *testing.T) {
 func TestWhatANewExecutableLeavesRunningDoesNotHoldUpTheCheck(t *testing.T) {
 	t.Parallel()
 	exe, started := program(t, `sleep 60 & echo $! >"$said"; echo '{"version":"1.1.0"}'`)
-	says, err := readExe(t.Context(), clock.Real(), exe)
+	says, err := ReadExe(t.Context(), clock.Real(), exe)
 	if err != nil || says.Version != "1.1.0" {
 		t.Errorf("%+v, %v", says, err)
 	}

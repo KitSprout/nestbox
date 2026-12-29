@@ -324,7 +324,7 @@ func (m *Part) convert(w *choice.Conversion) {
 		return
 	}
 	m.stand(v, r.by, r.p.Begun)
-	core.Go(m.c, "nestbox.prepare", 0, m.prepareIn(r), prepare, func(rests []resting, err error) {
+	core.Go(m.c, "nestbox.prepare", 0, m.prepareIn(r), prepare, func(rests []Resting, err error) {
 		if m.run != r || r.p.State != runGoing {
 			return // cancelled meanwhile
 		}
@@ -337,7 +337,7 @@ func (m *Part) convert(w *choice.Conversion) {
 			r.p.Extensions = append(r.p.Extensions, x.Extension)
 		}
 		for _, x := range rests {
-			m.tell(x.line(v))
+			m.tell(x.Line(v))
 		}
 		m.goOn()
 	})
@@ -349,11 +349,11 @@ func (m *Part) prepareIn(r *run) prepareIn {
 
 func (m *Part) prepareFailed(err error) {
 	var ref *releases.RefusedError
-	var space *noSpace
+	var space *NoSpace
 	v := m.run.p.To
 	switch {
 	case errors.As(err, &space):
-		need, free := space.figures()
+		need, free := space.Figures()
 		m.fail(switchlog.CodeNoSpace, "nestbox %s needs %s free to update, and %s are free.", v, need, free)
 	case errors.As(err, &ref):
 		m.refused(ref)
@@ -472,7 +472,7 @@ func (m *Part) lastLook() {
 	r := m.run
 	r.handing = true
 	core.Go(m.c, "nestbox.space", 0, m.prepareIn(r), func(_ context.Context, in prepareIn) (struct{}, error) {
-		return struct{}{}, in.space(nil)
+		return struct{}{}, in.disk().Space(nil)
 	}, func(_ struct{}, err error) {
 		if m.run != r || r.p.State != runGoing {
 			return
