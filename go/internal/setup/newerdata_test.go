@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,6 +96,69 @@ func TestAnUninstallOverDataOfALaterVersionNamesTheWaysOut(t *testing.T) {
 	db.Close()
 	_, err := m.uninstall(UninstallOptions{}, "y")
 	if err == nil || !strings.Contains(err.Error(), "Run 'nestbox install --version 1.2.0' to bring the version that wrote it. Or move ") || !m.sh.loaded || !fileExists(m.lay.Bin()) {
+		t.Errorf("%v", err)
+	}
+}
+
+// A conversion that was cut off has data of the later version in place as well, but that
+// goes back when the switch is settled: the way by other releases is that of the version in
+// place, and one that reads its data is not refused.
+func TestTheDataOfASwitchThatWasCutOffIsNoNewerData(t *testing.T) {
+	t.Parallel()
+	for version, want := range map[string][]string{"1.3.0": {"1.3.0:backup", "1.2.0:convert", "1.3.0:convert"}, "1.1.0": nil} {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+			p := newer(t)
+			p.publishes("1.1.0", "1.0.0", 1)
+			p.publishes("1.2.0", "1.0.0", 2)
+			p.cfg.Warden = &unanswering{p.warden, "1.0.0"}
+			j := p.goesTo(switchlog.StageConvert, &switchlog.Driver{PID: 1 << 30})
+			j.From, j.To, j.Caller = "1.0.0", "1.2.0", switchlog.CallerInstall
+			p.saved(j, true)
+			p.putJournal(j)
+			forms := p.cfg.FormsFor
+			p.cfg.FormsFor = func(ctx context.Context, reads map[string]int) (DataForms, error) {
+				f, err := forms(ctx, reads)
+				if f.State == DataTooNew {
+					f.By = "1.2.0"
+				}
+				return f, err
+			}
+			var err error
+			p.goesOnWhile(func() { _, err = p.installs(version) })
+			if !errors.As(err, new(*outcome.Own)) || linked(p.host) != version || !slices.Equal(p.stages(), want) {
+				t.Errorf("%v, the link names %s, ran %q, want %q\n%s", err, linked(p.host), p.stages(), want, p.warn)
+			}
+		})
+	}
+}
+
+// The version in place that is installed again, and an earlier one, name the ways out as
+// well; neither says that the version in place reads the data.
+func TestWhateverDoesNotReadTheDataNamesTheVersionThatWroteIt(t *testing.T) {
+	t.Parallel()
+	const brings = "nestbox install --version 1.2.0' to bring the version that wrote it"
+	for name, version := range map[string]string{"the running program": "", "the version in place": "1.0.0", "an earlier one": "0.9.0"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newer(t)
+			p.publishes("0.9.0", "0.9.0", 1)
+			p.publishes("1.0.0", "0.9.0", 1)
+			r, err := p.installs(version)
+			if err == nil || r.Code != codeDataTooNew || !strings.Contains(err.Error(), brings) || strings.Contains(err.Error(), "nestbox 1.0.0 reads it") || linked(p.host) != "1.0.0" {
+				t.Errorf("%v; the report is %+v", err, r)
+			}
+		})
+	}
+}
+
+// Where a platform brings nestbox's versions no install of one is named.
+func TestOnAPlatformThatUpdatesNestboxTheUpdateIsTheWayOut(t *testing.T) {
+	t.Parallel()
+	p := newer(t)
+	p.cfg.Platform = supervised{p.cfg.Platform}
+	_, err := p.installs("")
+	if err == nil || !strings.Contains(err.Error(), "Update the app to nestbox 1.2.0, which wrote it, or later") || strings.Contains(err.Error(), "--version") {
 		t.Errorf("%v", err)
 	}
 }

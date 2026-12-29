@@ -477,6 +477,9 @@ func (st *state) install(ctx context.Context) (err error) {
 		return st.goesOver(ctx)
 	}
 	st.after()
+	if err := st.readsData(ctx); err != nil {
+		return err
+	}
 	if later || st.switched {
 		// A database that was lost has its records back only now.
 		if entry, err = st.chooseEntry(); err != nil {

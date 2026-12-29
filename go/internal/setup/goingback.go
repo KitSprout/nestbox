@@ -97,9 +97,14 @@ func (st *state) wayBack(ctx context.Context, to releases.Info, inPlace string, 
 	in.From, in.To = inPlace, to
 	way, err := goback.Find(in)
 	no := (*goback.RefusedError)(nil)
-	if errors.As(err, &no) && no.Code == goback.CodeDataTooNew && known != nil {
-		in.Releases = known()
-		way, err = goback.Find(in)
+	if errors.As(err, &no) && no.Code == goback.CodeDataTooNew {
+		// The version in place need not read the data itself.
+		if in.From = st.dataOf(ctx, inPlace); known != nil {
+			in.Releases = known()
+		}
+		if way, err = goback.Find(in); in.From != inPlace && errors.As(err, &no) {
+			return nil, st.refusal(switchlog.StageCheck, no.Code, fmt.Errorf("%w. %s", no, st.waysOut(in.From, false)))
+		}
 	}
 	if errors.As(err, &no) {
 		return nil, st.refusal(switchlog.StageCheck, no.Code, no)
@@ -173,23 +178,19 @@ func (st *state) goesTo() releases.Info {
 }
 
 // waysOut are the ways out of a database that the version by wrote and this install's
-// version does not read.
-// alone: only the form of the database stands against it, so that one can be moved away.
+// version does not read. alone: only the form of the database stands against it, so that
+// it can be moved away.
 func (st *state) waysOut(by string, alone bool) string {
-	if !releases.ValidVersion(by) {
-		by = ""
-	}
-	kept := false
+	n := goback.Newer{By: by, Running: st.cfg.Version, Platform: st.cfg.Platform.Supervised()}
 	if in, err := st.quietBack(); err == nil {
 		in.From, in.To = by, st.goesTo()
 		way, err := goback.Find(in)
-		kept = err == nil && way.Copy != nil
+		n.Kept = err == nil && way.Copy != nil
 	}
-	database := ""
 	if alone {
-		database = st.tilde(st.cfg.Layout.DB())
+		n.Database = st.tilde(st.cfg.Layout.DB())
 	}
-	return switchlog.WaysOut(by, st.cfg.Version, database, kept)
+	return n.WaysOut()
 }
 
 // quietBack is what a way back goes by on this host, without a word on what cannot be read.

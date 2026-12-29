@@ -11,9 +11,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
-	"nestbox/internal/releases"
 	"nestbox/internal/store"
-	"nestbox/internal/switchlog"
 )
 
 // Text is what a command refused outside a terminal of the user's own
@@ -75,17 +73,12 @@ func OfChangeTool(name string) bool {
 const CodeNewer = "database_newer"
 
 // Newer is the answer of every request while the database is for a
-// newer reader: the versions and the ways out, the one back to a saved copy of the
-// data among them where one is kept.
-func Newer(n *store.NewerError, version, db string, kept bool) *api.Error {
-	by := n.WrittenBy
-	if !releases.ValidVersion(by) {
-		by = ""
-	}
+// newer reader: the versions and the ways out, in the words of whoever knows them.
+func Newer(n *store.NewerError, version, ways string) *api.Error {
 	return &api.Error{Code: CodeNewer, Exit: api.ExitError,
 		Message: fmt.Sprintf("The database was written by nestbox %s for readers of version %d or newer; this "+
 			"nestbox %s reads version %d, so it manages nothing.", n.WrittenBy, n.MinReader, version, n.Reader),
-		Where: switchlog.WaysOut(by, version, db, kept)}
+		Where: ways}
 }
 
 // Older is the answer of every request while the stored data is of an

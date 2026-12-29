@@ -332,8 +332,8 @@ func TestACopyThatThisVersionReadsIsAWayBack(t *testing.T) {
 			t.Fatal(err)
 		}
 		db.Close()
-		if keptCopy(lay, "9.0.0") {
-			t.Error("a way back without a copy")
+		if kept, err := keptCopy(lay, "9.0.0"); kept || err != nil {
+			t.Errorf("a way back without a copy: %v", err)
 		}
 		name := switchlog.NewSet(clock.Real().Now(), version)
 		if err := os.MkdirAll(lay.BackupSet(name), 0o700); err != nil {
@@ -342,8 +342,8 @@ func TestACopyThatThisVersionReadsIsAWayBack(t *testing.T) {
 		if err := switchlog.WriteList(lay.BackupSet(name), &switchlog.List{ID: name, Versions: switchlog.Versions{Nestbox: "0.5.0"}, Formats: map[string]int{"database": form, "settings": 2}}); err != nil {
 			t.Fatal(err)
 		}
-		if got := keptCopy(lay, "9.0.0"); got != want {
-			t.Errorf("a copy of form %d: %v", form, got)
+		if got, err := keptCopy(lay, "9.0.0"); got != want || err != nil {
+			t.Errorf("a copy of form %d: %v, %v", form, got, err)
 		}
 	}
 }

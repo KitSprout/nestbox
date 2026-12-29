@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"runtime"
 	"slices"
 	"sync/atomic"
@@ -66,9 +68,9 @@ type Options struct {
 	// before a conversion: the new version has passed, or the switch has ended.
 	// It may be called more than once.
 	Passed func()
-	// KeptCopy says whether a copy of the stored data from before the version by is there
-	// that this one can go back to; nil: none is.
-	KeptCopy func(by string) bool
+	// WaysOut says what the user can do about a database that a later version wrote; nil:
+	// nothing is said.
+	WaysOut func(*store.NewerError) string
 	// BeforeSocket is called once with the settings in force, before the first
 	// answer to anybody: the stored data stays as it is by then.
 	BeforeSocket func(*settings.Set)
@@ -138,12 +140,12 @@ type Warden struct {
 	started    bool
 	closed     bool
 
-	db    *store.DB
-	ev    *events.Store
-	newer *store.NewerError // set: the database is for a newer reader; nothing is managed
-	kept  bool              // beside newer: a saved copy of before is there that this version reads
-	older *store.OlderError // set: the stored data is of an earlier form, or lost with copies that cannot be read; nothing is managed
-	set   *settings.Set
+	db      *store.DB
+	ev      *events.Store
+	newer   *store.NewerError // set: the database is for a newer reader; nothing is managed
+	waysOut string            // beside newer: what the user can do
+	older   *store.OlderError // set: the stored data is of an earlier form, or lost with copies that cannot be read; nothing is managed
+	set     *settings.Set
 	// read: the settings files gave a reading at some time; unread: they gave none
 	// since the start, so set is the defaults and nothing is changed by them.
 	read, unread bool
@@ -348,10 +350,13 @@ func (w *Warden) Start(ctx context.Context) error {
 		return nil
 	case errors.As(err, &newer):
 		w.newer = newer
-		w.kept = w.o.KeptCopy != nil && w.o.KeptCopy(newer.WrittenBy)
 		w.log.Warn("core.start", "database_newer", "the database was written for a newer nestbox; managing nothing",
 			"written_by", newer.WrittenBy, "min_reader", newer.MinReader, "reader", newer.Reader)
 		w.connect()
+		if w.o.WaysOut != nil { // it looks at the disk, and the keeper has its hello by now
+			w.waysOut = w.o.WaysOut(newer)
+		}
+		w.movedAway()
 		w.unreadableIsNoStart(refusal.CodeNewer)
 		return nil
 	case err != nil:
@@ -530,6 +535,23 @@ func (w *Warden) copiesAgain() {
 					w.copiesAgain()
 				}
 			})
+	})
+}
+
+// movedAway ends a warden over a database that a later version wrote once the user has
+// moved that away: the next one goes on without it.
+func (w *Warden) movedAway() {
+	w.at(w.clk.Now().Add(w.scaled(healthInterval)), Observe, "database_moved", func() {
+		w.work("database_moved", 0, func(context.Context) (any, error) {
+			_, err := os.Stat(w.o.Layout.DB())
+			return errors.Is(err, fs.ErrNotExist), nil
+		}, func(gone any, _ error) {
+			if gone == true {
+				w.exit()
+			} else {
+				w.movedAway()
+			}
+		})
 	})
 }
 

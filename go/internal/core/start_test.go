@@ -24,7 +24,7 @@ import (
 func TestAWardenOnADatabaseForANewerReaderManagesNothingAndSaysWhy(t *testing.T) {
 	started := false
 	m := &testModule{name: "feature", start: func(core.Core) error { started = true; return nil }}
-	h := coretest.New(t, coretest.Options{Reader: 1, Before: func(lay layout.Layout) {
+	h := coretest.New(t, coretest.Options{Reader: 1, WaysOut: func(n *store.NewerError) string { return "Bring " + n.WrittenBy + "." }, Before: func(lay layout.Layout) {
 		if err := os.MkdirAll(lay.Data+"/state", 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -43,7 +43,7 @@ func TestAWardenOnADatabaseForANewerReaderManagesNothingAndSaysWhy(t *testing.T)
 		t.Fatalf("newer %v, module started %v", h.W.Newer(), started)
 	}
 	r := h.Call(coretest.Terminal(), true, coredecl.OpList, nil)
-	if r.OK || r.Error.Code != "database_newer" {
+	if r.OK || r.Error.Code != "database_newer" || r.Error.Where != "Bring 9.0.0." {
 		t.Fatalf("answer %+v", r)
 	}
 	// The keeper still gets the hello, and nothing of the desired state.
@@ -57,6 +57,18 @@ func TestAWardenOnADatabaseForANewerReaderManagesNothingAndSaysWhy(t *testing.T)
 	}
 	if len(h.Logs.Find("core", "core.start", "database_newer", "")) != 1 {
 		t.Fatal("not logged once")
+	}
+	// Once the user has moved the database away the next warden goes on without it.
+	h.Advance(time.Minute)
+	if h.W.Exiting() {
+		t.Error("ended while the database is there")
+	}
+	if err := os.Rename(h.Layout.DB(), h.Layout.DB()+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	h.Advance(time.Minute)
+	if !h.W.Exiting() {
+		t.Error("the warden goes on over a database that was moved away")
 	}
 }
 

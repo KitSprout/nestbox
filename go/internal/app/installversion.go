@@ -61,7 +61,7 @@ func installSite(getenv func(string) string, test bool, clk clock.Clock) (*relea
 func installFormsFor(lay layout.Layout) func(context.Context, map[string]int) (setup.DataForms, error) {
 	return func(_ context.Context, reads map[string]int) (setup.DataForms, error) {
 		var newer, older []setup.DataForm
-		by := linkedVersion(lay)
+		by := "" // the settings do not say who wrote them
 		for _, f := range hostForms(lay) {
 			up, uses := reads[f.Name]
 			switch d := (setup.DataForm{Name: f.Label, Have: f.Form, Reads: up}); {
@@ -127,16 +127,28 @@ func installBack(lay layout.Layout) func(context.Context) (goback.In, error) {
 	}
 }
 
+// waysOut says what the user can do about the database that a later version wrote.
+func waysOut(lay layout.Layout, env layout.Env, n *store.NewerError, log *logx.Logger) string {
+	kept, err := keptCopy(lay, n.WrittenBy)
+	if err != nil {
+		log.WarnErr("core.start", logx.Code(err, "copies_unread"), "it is not known whether a saved copy of the data is there that this version reads")
+	}
+	return goback.Newer{By: n.WrittenBy, Running: version, Database: lay.DB(), Kept: kept, Platform: env == layout.HAAddon}.WaysOut()
+}
+
 // keptCopy says whether this program could go back from the version by to a saved copy of
 // the data that it reads.
-func keptCopy(lay layout.Layout, by string) bool {
+func keptCopy(lay layout.Layout, by string) (bool, error) {
 	in, err := installBack(lay)(context.Background())
 	if unread := (*setup.ExtensionsUnread)(nil); err != nil && !errors.As(err, &unread) {
-		return false
+		return false, err
 	}
 	in.From, in.To = by, releases.Declared(version, "")
 	way, err := goback.Find(in)
-	return err == nil && way.Copy != nil
+	if no := (*goback.RefusedError)(nil); errors.As(err, &no) && no.Code == goback.CodeDataTooNew {
+		return false, nil
+	}
+	return err == nil && way.Copy != nil, err
 }
 
 // claudeInUse is the version of Claude Code that the services run, by the database; ""

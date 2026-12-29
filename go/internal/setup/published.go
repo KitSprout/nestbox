@@ -92,7 +92,7 @@ func (st *state) aim(ctx context.Context) error {
 	}
 	set.info = *set.fetch[len(set.fetch)-1].Info
 	st.cfg.Forms = func(ctx context.Context) (DataForms, error) { return st.cfg.FormsFor(ctx, set.info.Reads) }
-	if forms, err := st.cfg.Forms(ctx); err == nil && !back && forms.State == DataTooNew {
+	if forms, err := st.cfg.Forms(ctx); err == nil && !back && at.version != want && !st.unsettled() && forms.State == DataTooNew {
 		st.target = set // of which the ways out tell
 		return st.dataTooNew(forms)
 	}
@@ -159,7 +159,7 @@ func (st *state) after() {
 // dataOf is the version whose data is there: the one in place, whose link moves with the
 // data alone, but for a database that a later version wrote and that came under this one.
 func (st *state) dataOf(ctx context.Context, inPlace string) string {
-	if st.forms0 == nil {
+	if st.forms0 == nil || st.unsettled() {
 		return inPlace
 	}
 	forms, err := st.forms0(ctx)
@@ -167,6 +167,13 @@ func (st *state) dataOf(ctx context.Context, inPlace string) string {
 		return forms.By
 	}
 	return inPlace
+}
+
+// unsettled says whether a switch is under way that has changed something, or it is not
+// known: the data can be of a form then that goes when that is settled.
+func (st *state) unsettled() bool {
+	j, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
+	return err != nil || j.Begun()
 }
 
 // orCancelled is err, or that the user ended the install before anything had changed.

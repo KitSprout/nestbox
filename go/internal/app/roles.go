@@ -24,6 +24,7 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/resources"
 	"nestbox/internal/settings"
+	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
 
@@ -219,7 +220,7 @@ func runWarden(ctx context.Context, s wardenSetup) error {
 		}
 	}
 	unknown := &settingsfile.UnknownKeys{}
-	w, err := core.New(core.Options{KeptCopy: func(by string) bool { return keptCopy(s.lay, by) }, Layout: s.lay, Env: s.env, Version: version, Reader: readerVersion, Host: host,
+	w, err := core.New(core.Options{WaysOut: func(n *store.NewerError) string { return waysOut(s.lay, s.env, n, log) }, Layout: s.lay, Env: s.env, Version: version, Reader: readerVersion, Host: host,
 		Clock: s.clk, Log: log, Keeper: link, KeeperPID: s.keeperPID, Passed: s.passed, Socket: true, BeforeSocket: func(set *settings.Set) {
 			toolRules(ctx, s.lay, set, s.clk, log, version)
 		}, UID: os.Getuid(),

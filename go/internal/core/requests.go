@@ -285,7 +285,7 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 		call.log = call.log.WithSession(caller.Session)
 	}
 	if w.newer != nil {
-		call.Fail(refusal.Newer(w.newer, w.o.Version, w.o.Layout.DB(), w.kept))
+		call.Fail(refusal.Newer(w.newer, w.o.Version, w.waysOut))
 		return
 	}
 	if w.older != nil {
