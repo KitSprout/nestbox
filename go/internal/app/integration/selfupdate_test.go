@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/proc"
+	"nestbox/internal/switchlog"
 )
 
 // selfUpdateScale is the keeper's timer scale in these scenarios: the warden's
@@ -271,7 +272,12 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 				m.confirmAtTerminal(run...)
 			}
 			if name == rebooted {
-				if !eventually(func() bool { return m.nestboxVersion() == newVersion }) {
+				// Past the start of its warden, whose one try a reboot would use up.
+				begun := func() bool {
+					j, err := switchlog.Read(m.p.layout(m.home).SwitchJournal())
+					return err == nil && j != nil && j.Stage != switchlog.StageWarden
+				}
+				if !eventually(func() bool { return m.nestboxVersion() == newVersion && begun() }) {
 					t.Fatalf("the warden never ran %s\n%s", newVersion, m.logLines("nestbox.", "keeper."))
 				}
 				m.manager.down()
