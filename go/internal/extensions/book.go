@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/ack"
 	"nestbox/internal/store"
 )
 
@@ -99,6 +100,8 @@ type book struct {
 	// the host is with one.
 	takes  func(name string) (memoryMB, logsMB int64)
 	report func(name string) extension.ReportNote
+	// acks are those that take what an extension says of what it was handed.
+	acks []func(name, id string, said ack.Said) bool
 }
 
 // Reader reads the installed extensions and gives the answers about them.
@@ -312,6 +315,16 @@ func (b *book) SetTargets(tx *store.Tx, name, scheme string, targets []extension
 func (b *book) ServicesTake(of func(name string) (memoryMB, logsMB int64)) { b.takes = of }
 
 func (b *book) ReportsStand(of func(name string) extension.ReportNote) { b.report = of }
+
+func (b *book) AcknowledgedBy(take func(name, id string, said ack.Said) bool) {
+	b.acks = append(b.acks, take)
+}
+
+// Acknowledged gives what the extension name says of the id to who handed it over; false
+// where nobody did.
+func (b *book) Acknowledged(name, id string, said ack.Said) bool {
+	return slices.ContainsFunc(b.acks, func(take func(name, id string, said ack.Said) bool) bool { return take(name, id, said) })
+}
 
 // linesMax bounds what is read of the end of a service's log for its last lines.
 const linesMax = 16 << 10

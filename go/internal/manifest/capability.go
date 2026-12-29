@@ -92,7 +92,8 @@ var capabilities = []capability{
 			}
 			return "fetch needs messages.send, one line that says what the extension sends: what its program prints is written into the inbox"
 		}},
-	{of: ReportCapability, has: func(m *Manifest) bool { return m.Report != nil }, drop: func(m *Manifest) { m.Report = nil }, waits: all,
+	{of: ReportCapability, has: func(m *Manifest) bool { return m.Report != nil }, drop: func(m *Manifest) { m.Report = nil },
+		waits: func(m *Manifest) bool { return len(m.Report.Run) == 0 }, // the channel of a service takes it
 		needs: "service", why: func(m *Manifest) string {
 			if len(m.Report.Run) > 0 || m.channel() {
 				return ""

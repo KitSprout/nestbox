@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest/ack"
 )
 
 // Parallel is how many items are handed over at the same time, for all
@@ -35,15 +36,8 @@ type Progress struct {
 // after is the progress of an item whose try ended Later or in a Fault, and
 // whether it is given up.
 func after(p Progress, o extension.Outcome, now time.Time) (Progress, bool) {
-	p.Tries++
-	p.Last, p.Result = now, o.Reason
-	if o.End == extension.Fault {
-		p.Faults++
-		p.Next = now.Add(extension.WaitAfter(1))
-		return p, p.Faults > 1
-	}
-	p.Next = now.Add(extension.WaitAfter(p.Tries))
-	return p, false
+	t, over := ack.Tries{Count: p.Tries, Failed: p.Faults}.Item(o.Said(), now)
+	return Progress{Tries: t.Count, Faults: t.Failed, Last: now, Next: t.Next, Result: t.Reason}, over
 }
 
 // plan says which of the waiting items, oldest first, are handed over now,

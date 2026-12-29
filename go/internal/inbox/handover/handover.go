@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/extension"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest/ack"
 	"nestbox/internal/store"
 )
 
@@ -148,7 +149,7 @@ func (s *Service) finish(t Task, o extension.Outcome) {
 		log.WarnErr("inbox.handover", logx.Code(err, "db_write"), "the end of a handover could not be recorded", "id", t.ID)
 		// Without its record the item would be tried again at once.
 		s.timer.Stop()
-		s.timer = s.c.At(now.Add(extension.WaitAfter(1)), core.Act, "handover", s.Look)
+		s.timer = s.c.At(now.Add(ack.Wait(1)), core.Act, "handover", s.Look)
 		return
 	case o.End == extension.Done:
 		log.Info("inbox.handover", "a message was handed to its extension", "id", t.ID, "extension", t.Extension)
