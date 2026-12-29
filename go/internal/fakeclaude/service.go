@@ -503,7 +503,9 @@ type pointer struct {
 }
 
 // pointerCounts is how old a pointer file may be for the session that it names to be taken
-// up; its environment is taken up all the same. Measured with 2.1.352: 4 h 10 min is too old.
+// up; its environment is taken up all the same. Measured with 2.1.352: 4 h 10 min is too
+// old, and a file just written is not. That the limit is four hours, as long as a session
+// that ended is taken up again, is assumed.
 const pointerCounts = 4 * time.Hour
 
 // readPointer reads a pointer file and its age.
