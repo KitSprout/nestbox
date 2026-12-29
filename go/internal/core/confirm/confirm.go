@@ -252,6 +252,10 @@ func CheckStatement(r Record, given string, now time.Time) *Refusal {
 			return refusal("description_mismatch", "The description is not the one of change %s, so nothing was changed; "+
 				"it is this line alone: %s", r.ID, summary)
 		}
+		if strings.HasPrefix(r.AskedBy, "tool of session ") {
+			return refusal("description_mismatch", "The description is not the one of change %s, so nothing was changed; "+
+				"the text of this one is of an earlier version and is given whole, with all its lines:\n%s", r.ID, summary)
+		}
 		return refusal("description_mismatch", "The description does not match change %s; show it again "+
 			"and confirm what it says.", r.ID)
 	}

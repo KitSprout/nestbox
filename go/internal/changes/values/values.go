@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -162,10 +163,14 @@ func Short(s string) (string, bool) {
 
 // Names lists items in a sentence: the whole ones that fit, at least one, and how
 // many more there are.
-func Names(items []string) string {
+func Names(items []string) string { return NamesOf(nil, items) }
+
+// NamesOf is Names with items that stand first and are never counted away.
+func NamesOf(first, rest []string) string {
+	items := append(slices.Clone(first), rest...)
 	out, long := "", 0
 	for i, it := range items {
-		if long += utf8.RuneCountInString(it) + 2; i > 0 && long > shownMax {
+		if long += utf8.RuneCountInString(it) + 2; i > 0 && i >= len(first) && long > shownMax {
 			return fmt.Sprintf("%s and %d more", out, len(items)-i)
 		}
 		if i > 0 {

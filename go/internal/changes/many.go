@@ -108,6 +108,10 @@ type SaveRow struct {
 	When   string `json:"when" doc:"when it takes effect"`
 	// Items says what a change of items does to the list.
 	Items string `json:"items,omitempty" doc:"the items that it adds or takes out"`
+	// says is the setting in the summary, where its name alone does not do: it is
+	// never counted away there. since says that somebody changed it meanwhile.
+	says  string
+	since bool
 }
 
 // text is the row in the text that is asked about.
@@ -206,7 +210,7 @@ func (m *Module) many(a ManyContent) (*many, error) {
 	since := map[int]string{} // what a revert finds changed since, by target
 	items := map[int]string{} // what is added or dropped, by target
 	var left [][2]string      // the items that a list has already, or has not
-	var none []int            // the parts that this leaves without any
+	var none []int            // the parts that change nothing, which are not done later either
 	var reached []string      // the services whose start options may change; "" for every one
 	for i, e := range a.Changes {
 		if err := e.check(); err != nil {
@@ -254,6 +258,8 @@ func (m *Module) many(a ManyContent) (*many, error) {
 			wrote = t.writtenItems(done.items)
 		}
 		if text == old && !m.leftOut(t) { // also a value an earlier try wrote
+			none = append(none, i)
+			p.note("Left out, as nothing changes: " + settingOf(t.key.Name(), t.of()))
 			continue
 		}
 		if was := textIn(e.Old); was != nil && *was != old {
@@ -262,7 +268,11 @@ func (m *Module) many(a ManyContent) (*many, error) {
 		if len(p.edits[t.file]) == 0 {
 			p.files = append(p.files, t.file)
 		}
-		p.edits[t.file] = append(p.edits[t.file], t.edit(text))
+		edit := t.edit(text)
+		if sc.items() {
+			edit = m.itemsEdit(sc, t, text)
+		}
+		p.edits[t.file] = append(p.edits[t.file], edit)
 		p.Keys = append(p.Keys, keyChange{Folder: t.folder, Path: t.path, Name: t.key.Name(), Old: old, New: text})
 		targets, p.targets = append(targets, t), append(p.targets, wrote...)
 		if sc.items() {
@@ -299,6 +309,13 @@ func (m *Module) many(a ManyContent) (*many, error) {
 			}
 		}
 		row.Old += since[i]
+		row.since = since[i] != ""
+		if _, every := m.reaches(t); every != "" {
+			row.says = t.key.Name() + every
+			if row.Items == "" {
+				row.says = t.key.Name() + " to " + values.Plain(strings.TrimSuffix(row.New, " (default)")) + every
+			}
+		}
 		p.Rows = append(p.Rows, row)
 		for _, n := range append(modeNotes(t, p.Keys[i].New), startNotes(t, p.Keys[i].Old, p.Keys[i].New)...) {
 			p.note(n)
@@ -317,7 +334,7 @@ func (m *Module) many(a ManyContent) (*many, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !does && len(cc.Add)+len(cc.Drop) > 0 {
+		if !does {
 			none = append(none, i)
 		}
 	}
@@ -330,6 +347,38 @@ func (m *Module) many(a ManyContent) (*many, error) {
 	order := append([]string{"", core.EntryFolder}, cur.Folders()...)
 	slices.SortStableFunc(p.Rows, func(x, y SaveRow) int { return slices.Index(order, x.Folder) - slices.Index(order, y.Folder) })
 	return p, nil
+}
+
+// permissionText says what a write does to a setting of the permissions, for a
+// sentence.
+func permissionText(w ccsettings.Write) string {
+	key := w.Path.String()
+	named := func(items []json.RawMessage) string {
+		count, names := listNames(key, items)
+		if names != "" {
+			count += " (" + names + ")"
+		}
+		return count
+	}
+	switch w.Op {
+	case ccsettings.OpAddItem:
+		return "adds " + named(w.Items)
+	case ccsettings.OpRemoveItem:
+		return "drops " + named(w.Items)
+	case ccsettings.OpRemove:
+		if items, ok := itemsIn(w.Before); ok && len(items) > 0 {
+			return "taken out with " + named(items)
+		}
+		return "taken out"
+	}
+	if group, ok := membersOf(w.After); ok && len(group) > 0 {
+		return "to " + groupText(w.Path, w.Before, w.After)
+	}
+	if items, ok := itemsIn(w.After); ok {
+		return "to " + named(items) + droppedText(key, w.Before, w.After)
+	}
+	value, _ := values.Short(values.Shown(w.Value))
+	return "to " + value
 }
 
 // itemsDoneText says in a row which items a change adds or drops.
@@ -385,6 +434,8 @@ func (m *Module) claudeEdit(p *many, e *Part, cc ClaudeContent, next *settings.S
 	if errors.Is(err, ccsettings.ErrNoChange) {
 		if all := append(slices.Clip(cc.Add), cc.Drop...); len(all) > 0 {
 			p.leftOut(settingOf(e.Path, folder), itemsText(all))
+		} else {
+			p.note("Left out, as nothing changes: " + settingOf(e.Path, folder))
 		}
 		return false, nil
 	}
@@ -422,6 +473,10 @@ func (m *Module) claudeEdit(p *many, e *Part, cc ClaudeContent, next *settings.S
 		if len(w.Left) > 0 {
 			p.leftOut(settingOf(e.Path, folder), itemsText(w.Left))
 		}
+	}
+	row.since = since != ""
+	if key := w.Path.String(); strings.HasPrefix(key+".", "permissions.") {
+		row.says = settingOf(key, folder) + " " + permissionText(w)
 	}
 	p.Rows = append(p.Rows, row)
 	if same >= 0 {
@@ -576,8 +631,17 @@ func (p *many) summary() string {
 		begins += ", also for " + values.Names(p.also)
 	}
 	short, names := []string{}, []string{}
+	since := 0
+	var must []string
 	for _, r := range p.Rows {
 		name := settingOf(r.Key, r.Folder)
+		if r.since {
+			since++
+		}
+		if r.says != "" {
+			short, must = append(short, r.says), append(must, r.says)
+			continue
+		}
 		names = append(names, name)
 		if r.Items != "" {
 			short = append(short, name+" "+r.Items)
@@ -587,10 +651,14 @@ func (p *many) summary() string {
 			short = append(short, name+" to "+values.Plain(to))
 		}
 	}
-	if whole := begins + ": " + strings.Join(short, ", ") + "."; fits(whole) {
+	ends := "."
+	if since > 0 {
+		ends = "; " + values.Counted(since, [2]string{"setting was", "settings were"}) + " changed since."
+	}
+	if whole := begins + ": " + strings.Join(short, ", ") + ends; fits(whole) {
 		return whole
 	}
-	return begins + ": " + values.Names(names) + "."
+	return begins + ": " + values.NamesOf(must, names) + ends
 }
 
 // planMany plans a change of several settings. It always asks: what it
@@ -681,13 +749,12 @@ func (m *Module) applyMany(a *change.Applying) {
 		a.Refuse(err)
 		return
 	}
-	if a.Progress() == "" && byItem(a.Change) { // the lists can be others than when it was asked for
-		old, now := a.Change.Old, a.Change.New
-		if len(p.Rows) == 1 && len(p.Keys) == 1 {
-			old, now = p.Keys[0].Old, p.Keys[0].New
-		}
-		a.Wrote(old, now, p.manyDetails)
+	d := m.found(a.Change, p.manyDetails, a.Progress() != "")
+	old, now := "", ""
+	if len(d.Rows) == 1 && len(d.Keys) == 1 {
+		old, now = d.Keys[0].Old, d.Keys[0].New
 	}
+	a.Wrote(old, now, d)
 	if len(p.writes) == 0 {
 		m.applyKeys(a, p)
 		return
@@ -710,6 +777,84 @@ func (m *Module) applyMany(a *change.Applying) {
 		}
 		m.applyKeys(a, p)
 	})
+}
+
+// found is what a change of several settings does, with each value before as this try
+// finds it. What it finds done already keeps what was recorded of it where an earlier
+// try did it: one that wrote something, or whose end could not be recorded, so that
+// the value is the recorded one.
+func (m *Module) found(r confirm.Record, d manyDetails, again bool) manyDetails {
+	var was manyDetails
+	if json.Unmarshal([]byte(r.Details), &was) != nil {
+		return d
+	}
+	keep := func(folder, key string) {
+		for _, row := range was.Rows {
+			if row.Folder == folder && row.Key == key {
+				d.Rows = append(d.Rows, row)
+			}
+		}
+	}
+	for _, k := range was.Keys {
+		if slices.ContainsFunc(d.Keys, func(o keyChange) bool { return o.Folder == k.Folder && o.Name == k.Name }) {
+			continue
+		}
+		declared, ok := values.KeyNamed(m.c, k.Name)
+		placed, is := declared.(settings.Placed)
+		if again || ok && is && placed.Own(m.c.Settings(), k.Folder) == k.New {
+			d.Keys = append(d.Keys, k)
+			folder := k.Folder
+			if ok && declared.Scope() == decl.Entry {
+				folder = core.EntryFolder
+			}
+			keep(folder, k.Name)
+		}
+	}
+	for _, c := range was.Claude {
+		if slices.ContainsFunc(d.Claude, func(o claudeWrite) bool {
+			return o.Record.File == c.Record.File && o.Record.Path.String() == c.Record.Path.String()
+		}) {
+			continue
+		}
+		content, err := ccsettings.Read(ccsettings.File{Path: c.Record.File})
+		if err != nil {
+			continue
+		}
+		if v, err := content.Get(c.Record.Path); again || err == nil && v.Equal(c.Record.Written) {
+			d.Claude = append(d.Claude, c)
+			keep(c.Folder, c.Record.Path.String())
+		}
+	}
+	for _, s := range was.Restarts {
+		if again && !slices.Contains(d.Restarts, s) {
+			d.Restarts = append(d.Restarts, s)
+		}
+	}
+	return d
+}
+
+// storedMany takes up a change of several settings that an earlier build stored:
+// what it added to a list of Claude Code's, or took out, was one item, a list too.
+func storedMany(r *confirm.Record) {
+	var a ManyContent
+	var was struct {
+		Changes []struct{ Add, Drop json.RawMessage }
+	}
+	if byItem(*r) || json.Unmarshal([]byte(r.Content), &a) != nil || json.Unmarshal([]byte(r.Content), &was) != nil {
+		return
+	}
+	nested := false
+	for i, c := range was.Changes {
+		if a.Changes[i].Path != "" && decl.IsList(c.Add) {
+			a.Changes[i].Add, nested = decl.Items{c.Add}, true
+		}
+		if a.Changes[i].Path != "" && decl.IsList(c.Drop) {
+			a.Changes[i].Drop, nested = decl.Items{c.Drop}, true
+		}
+	}
+	if nested {
+		r.Content = asJSON(a)
+	}
 }
 
 // wrote records what a try has written, for the ones after it.
@@ -800,6 +945,9 @@ func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
 				Remove: !c.Record.Before.Present, Any: true, Set: c.Record.Written.Raw})
 		}
 	}
+	if len(d.Rows) == 0 {
+		return nil, &api.Error{Code: "not_revertible", Exit: api.ExitError, Message: fmt.Sprintf("Change %s changed nothing, so there is nothing to undo.", r.ID)}
+	}
 	if len(a.Changes) == 0 {
 		return nil, &api.Error{Code: "not_revertible", Exit: api.ExitError,
 			Message: fmt.Sprintf("Change %s cannot be reverted; its folders are no longer listed.", r.ID)}
@@ -811,8 +959,11 @@ func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
 // services that restart for them.
 func (m *Module) manyOutcome(r confirm.Record) string {
 	var d manyDetails
-	if json.Unmarshal([]byte(r.Details), &d) != nil || len(d.Rows) == 0 {
+	if json.Unmarshal([]byte(r.Details), &d) != nil {
 		return ""
+	}
+	if len(d.Rows) == 0 {
+		return "Every setting was as asked for already."
 	}
 	out := counts(len(d.Rows)) + " were changed."
 	if len(d.Rows) == 1 {

@@ -93,7 +93,7 @@ func TestTwoWaitingItemsOfAListBothStand(t *testing.T) {
 			// does the whole list, which any item of it then replaces.
 			first := ask(true, `"add":["--x","--y"]`)
 			same := ask(false, `"add":"--y"`)
-			if w.state(first.ID) != "superseded" || !strings.HasSuffix(same.Statement, "\nReplaces: "+first.ID+", which also changes --x in "+l.key+
+			if w.state(first.ID) != "superseded" || !strings.HasSuffix(same.Statement, "\nReplaces: "+first.ID+", which also changes 1 other item of "+l.key+
 				map[bool]string{true: " in " + w.local()}[l.kind == changes.KindClaudeSetting]) {
 				t.Errorf("%s: %s", w.state(first.ID), same.Statement)
 			}

@@ -43,29 +43,114 @@ var ruleLists = map[string]struct{ adds, after, name string }{
 // are of; names is "" where the count says it all.
 func rulesText(items []json.RawMessage) (count, names string) {
 	const every = "every command"
-	commands, rules, only := []string{}, []string{}, true
+	commands, rules, wide, only := []string{}, []string{}, []string{}, true
 	for _, it := range items {
 		var rule string
 		_ = json.Unmarshal(it, &rule)
 		command, is := commandOf(rule)
 		switch {
 		case is && command == "":
-			commands, rules = append(commands, every), append(rules, every)
+			wide = append(wide, every)
 			continue
 		case is:
 			commands = append(commands, values.ShownText(command))
 		default:
 			only = false
 		}
-		rules = append(rules, values.Shown(it))
+		if isWide(rule) {
+			wide = append(wide, values.Shown(it))
+		} else {
+			rules = append(rules, values.Shown(it))
+		}
 	}
 	switch {
-	case only && len(items) == 1 && commands[0] == every:
+	case only && len(items) == 1 && len(wide) == 1:
 		return every, ""
 	case only:
-		return values.Counted(len(items), [2]string{"command", "commands"}), values.Names(commands)
+		return values.Counted(len(items), [2]string{"command", "commands"}), values.NamesOf(wide, commands)
 	}
-	return values.Counted(len(items), [2]string{"tool use", "tool uses"}), values.Names(rules)
+	return values.Counted(len(items), [2]string{"tool use", "tool uses"}), values.NamesOf(wide, rules)
+}
+
+// isWide says whether a rule is of all that a tool can do, or a folder is all of the
+// disk or the home folder: a sentence names it whatever else it leaves out.
+func isWide(rule string) bool {
+	_, in, of := strings.Cut(strings.TrimSuffix(rule, ")"), "(")
+	if !of {
+		in = rule
+		if !strings.ContainsAny(rule, "/~") {
+			return !strings.HasPrefix(rule, "mcp__") || strings.Count(rule, "__") < 2
+		}
+	}
+	return strings.Trim(in, "/*~.:") == "" || values.Home(in) == "~"
+}
+
+// listNames names the items of a list for a sentence; for a list of permission rules
+// what they cover, and what is wide first in a list of folders.
+func listNames(key string, items []json.RawMessage) (count, names string) {
+	if _, rules := ruleLists[key]; rules {
+		return rulesText(items)
+	}
+	var wide, rest []string
+	for _, it := range items {
+		var s string
+		if _ = json.Unmarshal(it, &s); key == "permissions.additionalDirectories" && isWide(s) {
+			wide = append(wide, values.Shown(it))
+		} else {
+			rest = append(rest, values.Shown(it))
+		}
+	}
+	return itemCount(items), values.NamesOf(wide, rest)
+}
+
+// droppedText says which items a list loses that is written anew; "" for none.
+func droppedText(key string, before, after ccsettings.Value) string {
+	was, _ := itemsIn(before)
+	now, _ := itemsIn(after)
+	gone := lacking(was, now)
+	if len(gone) == 0 {
+		return ""
+	}
+	count, names := listNames(key, gone)
+	if names != "" {
+		names = " (" + names + ")"
+	}
+	return ", dropping " + count + names
+}
+
+// groupText says what a group of settings holds once it is written: each member by
+// its name, a short value and the rules of a permission list with it, and what goes.
+func groupText(p ccsettings.Path, before, after ccsettings.Value) string {
+	was, _ := membersOf(before)
+	now, _ := membersOf(after)
+	var first, rest, gone []string
+	for _, name := range slices.Sorted(maps.Keys(now)) {
+		v, key := memberOf(now, name), append(slices.Clone(p), name).String()
+		_, rules := ruleLists[key]
+		items, list := itemsIn(v)
+		switch {
+		case list && (rules || key == "permissions.additionalDirectories"):
+			count, names := listNames(key, items)
+			if names != "" {
+				count += " (" + names + ")"
+			}
+			first = append(first, name+" "+count+droppedText(key, memberOf(was, name), v))
+		case p.String() == "permissions" && !hasParts(v):
+			first = append(first, name+" "+values.Shown(v.Raw))
+		default:
+			rest = append(rest, name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(was)) {
+		if !memberOf(now, name).Present {
+			gone = append(gone, name)
+		}
+	}
+	text := values.Counted(len(now), [2]string{"value", "values"}) + ": " + values.NamesOf(first, rest)
+	if len(gone) > 0 {
+		text += ", removing " + strings.Join(gone, ", ")
+	}
+	return text
 }
 
 // commandOf is the command that a rule of the command tool covers, without the mark
@@ -84,7 +169,7 @@ func commandOf(rule string) (command string, ok bool) {
 	} else if short, any := strings.CutSuffix(in, " *"); any {
 		in = short
 	}
-	if in == "*" {
+	if strings.Trim(in, "*") == "" {
 		in = ""
 	}
 	return in, true
@@ -121,10 +206,10 @@ func claudeSummary(w ccsettings.Write, in string) string {
 		return "Remove the " + rules.name + " " + in + "."
 	case daily:
 		if items, ok := itemsIn(w.After); ok && len(items) == 0 {
-			return "Empty the " + rules.name + " " + in + "."
+			return "Empty the " + rules.name + " " + in + droppedText(key, w.Before, w.After) + "."
 		} else if ok {
 			count, names := rulesText(items)
-			return withNames("Set the "+rules.name+" "+in+" to "+count, names)
+			return strings.TrimSuffix(withNames("Set the "+rules.name+" "+in+" to "+count, names), ".") + droppedText(key, w.Before, w.After) + "."
 		}
 	case key == "model" && w.Op == ccsettings.OpRemove:
 		return "Remove the model setting " + in + "."
@@ -135,15 +220,15 @@ func claudeSummary(w ccsettings.Write, in string) string {
 	var text string
 	switch w.Op {
 	case ccsettings.OpAddItem:
-		return withNames("Add "+itemCount(w.Items)+" to "+key+" "+in, values.Names(shown(w.Items)))
+		count, names := listNames(key, w.Items)
+		return withNames("Add "+count+" to "+key+" "+in, names)
 	case ccsettings.OpRemoveItem:
 		return withNames("Drop "+itemCount(w.Items)+" from "+key+" "+in, values.Names(shown(w.Items)))
 	case ccsettings.OpRemove:
 		text = "Remove " + key + " " + in
 	default:
 		if group, ok := membersOf(w.After); ok && len(group) > 0 {
-			names := slices.Sorted(maps.Keys(group))
-			return withNames("Set "+key+" "+in+" to "+values.Counted(len(names), [2]string{"value", "values"}), values.Names(names))
+			return "Set " + key + " " + in + " to " + groupText(w.Path, w.Before, w.After) + "."
 		}
 		value, _ := values.Short(values.Shown(w.Value))
 		text = "Set " + key + " to " + value + " " + in

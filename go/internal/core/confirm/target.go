@@ -3,6 +3,7 @@ package confirm
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -46,12 +47,6 @@ func inside(key, above string) bool {
 // String is the target as a person knows it: "usage.interval",
 // "folder.capacity of web", "model in ~/.claude/settings.json".
 func (t Target) String() string {
-	if t.Item != "" {
-		item := t.Item
-		_ = json.Unmarshal([]byte(t.Item), &item) // a text without its quotes
-		t.Item = ""
-		return item + " in " + t.String()
-	}
 	toml := strings.HasSuffix(t.File, ".toml")
 	switch {
 	case t.Folder != "" && t.Key != "":
@@ -114,8 +109,21 @@ func Replaced(pending []Record, r Record) []Record {
 func ReplacesText(r, o Record) string {
 	text := "Replaces: " + o.ID
 	var also []string
+	items := map[Target]int{} // by their list: an item can hold what the new change's reader is not shown
 	for _, t := range o.Targets {
-		if name := t.String(); !slices.ContainsFunc(r.Targets, func(x Target) bool { return x.covers(t) }) && !slices.Contains(also, name) {
+		if t.Item != "" && !slices.ContainsFunc(r.Targets, func(x Target) bool { return x.covers(t) }) {
+			t.Item = ""
+			items[t]++
+		}
+	}
+	for _, t := range o.Targets {
+		covered := slices.ContainsFunc(r.Targets, func(x Target) bool { return x.covers(t) })
+		name := t.String()
+		if t.Item != "" {
+			t.Item = ""
+			name = fmt.Sprintf("%d other %s of %s", items[t], map[bool]string{true: "item", false: "items"}[items[t] == 1], t)
+		}
+		if !covered && !slices.Contains(also, name) {
 			also = append(also, name)
 		}
 	}

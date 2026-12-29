@@ -300,7 +300,7 @@ func TestAHandAddedFolderEntryIsPendingAndOnConfirmationGoesThroughTheFoldersAdd
 	writeFile(t, w.Layout.FolderSettings(), w.folder+"\n[[folder]]\nshort = \"api\"\npath = \"/srv/api\"\n")
 	w.Advance(6 * time.Second)
 	rec, ok := w.pendingEdit()
-	if !ok || !strings.Contains(rec.Statement, "which adds and trusts the folder api.\n\nAdd folder api: at /srv/api") {
+	if !ok || !strings.Contains(rec.Statement, "which adds and trusts /srv/api as api.\n\nAdd folder api: at /srv/api") {
 		t.Fatalf("not pending: %+v", rec)
 	}
 	if w.o.c.Settings().HasFolder("api") {

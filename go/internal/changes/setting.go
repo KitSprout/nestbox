@@ -543,8 +543,12 @@ func (m *Module) applySetting(a *change.Applying) {
 		// to the list since stays.
 		now := values.Text(t.key, before, t.folder)
 		text, _, err = sc.textOf(t.key, now)
-		if errors.Is(err, settings.ErrNoItem) { // somebody else did it
-			a.Wrote(now, now, nil)
+		if errors.Is(err, settings.ErrNoItem) {
+			// An earlier try of this change wrote it and could not record its end, or
+			// somebody else did it.
+			if a.Change.New != now {
+				a.Wrote(now, now, nil)
+			}
 			a.Done()
 			return
 		}
@@ -567,7 +571,11 @@ func (m *Module) applySetting(a *change.Applying) {
 		}
 	}
 	m.copies.ChangeID = a.Change.ID
-	_, err = m.c.SettingsFiles().Edit(t.file, t.edit(text))
+	write := t.edit(text)
+	if sc.items() && byItem(a.Change) {
+		write = m.itemsEdit(sc, t, text)
+	}
+	_, err = m.c.SettingsFiles().Edit(t.file, write)
 	m.copies.ChangeID = ""
 	if err != nil {
 		a.Fail(err)
@@ -575,6 +583,26 @@ func (m *Module) applySetting(a *change.Applying) {
 	}
 	m.effects(m.c.SettingsFiles().Registry().Diff(before, m.c.Settings()), a.Change.ID, sc.Now)
 	a.Done()
+}
+
+// itemsEdit puts the items into the list that each text has: the file can hold another
+// one than the confirmed copy, by a hand edit that nestbox has not taken up yet, and
+// that stays. text is the list for a file that does not read.
+func (m *Module) itemsEdit(sc SettingContent, t target, text string) func([]byte) ([]byte, error) {
+	return func(src []byte) ([]byte, error) {
+		set, _ := m.copies.Read(m.copies.With(t.file, src))
+		if set == nil || t.folder != "" && !set.HasFolder(t.folder) {
+			return t.edit(text)(src)
+		}
+		own, _, err := sc.textOf(t.key, values.Text(t.key, set, t.folder))
+		if errors.Is(err, settings.ErrNoItem) {
+			return src, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return t.edit(own)(src)
+	}
 }
 
 // revertSetting is the change that puts back the value before. Of items it takes back

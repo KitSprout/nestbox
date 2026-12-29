@@ -24,7 +24,7 @@ func TestPermissionRulesAreNamedByWhatTheyCover(t *testing.T) {
 		{`["Bash"]`, "every command", ""},
 		{`["Bash(*)"]`, "every command", ""},
 		{`["Bash(:*)"]`, "every command", ""},
-		{`["Bash(ls:*)","Bash"]`, "2 commands", "ls, every command"},
+		{`["Bash(ls:*)","Bash"]`, "2 commands", "every command, ls"},
 		{`["Bash(*)","WebFetch(domain:a.example)"]`, "2 tool uses", "every command, WebFetch(domain:a.example)"},
 		{`["Bash(ls:*)","Read(./src/**)"]`, "2 tool uses", "Bash(ls:*), Read(./src/**)"},
 		{`["Bash(echo a, b)"]`, "1 command", `"echo a, b"`},

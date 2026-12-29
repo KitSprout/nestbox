@@ -460,6 +460,12 @@ func (m *Module) applyClaude(a *change.Applying) {
 		if rec.Before.Present {
 			ch = ccsettings.Change{Path: rec.Path, Op: ccsettings.OpSet, Value: rec.Before.Raw}
 		}
+		// What was shown is the way from the value there was: another one since is not
+		// written over.
+		if present, err := content.Get(rec.Path); err == nil && !present.Equal(d.Before) && !present.Equal(d.Written) {
+			a.Refuse(meanwhile(rec.Path.String(), cc.of(), claudeCell(present)))
+			return
+		}
 		if w, err = ccsettings.Plan(content, ch); err != nil {
 			if errors.Is(err, ccsettings.ErrNoChange) {
 				a.Done()

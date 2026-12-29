@@ -307,7 +307,7 @@ func TestSeveralItemsAreOneChange(t *testing.T) {
 	}
 
 	p = w.byCommand(changes.KindMany, raw(`{"changes":[{"key":"blacklist.flags","add":["--x","--y","--b"]},{"target":"shared","folder":"web","key_path":"permissions.deny","add":["WebFetch","Read"]}]}`))
-	for _, want := range []string{"Change 2 settings: blacklist.flags add --x, --y, permissions.deny of web add WebFetch, Read.\n\n", "\nblacklist.flags: add --x, --y, now\n",
+	for _, want := range []string{"Change 2 settings: blacklist.flags add --x, --y, permissions.deny of web adds 2 tool uses (WebFetch, Read).\n\n", "\nblacklist.flags: add --x, --y, now\n",
 		"\npermissions.deny of web: add WebFetch, Read, now\n", "\nLeft out, as nothing changes: --b in blacklist.flags"} {
 		if !strings.Contains(p.Statement, want) {
 			t.Errorf("no %q in\n%s", want, p.Statement)

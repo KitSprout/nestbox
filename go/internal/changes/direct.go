@@ -308,24 +308,18 @@ func (m *Module) planDirect(r change.PlanRequest) (change.Plan, error) {
 }
 
 // editText says in a sentence what an edit does, or its undoing: n settings, and
-// the folders that come onto the list, which nestbox then trusts, and leave it.
+// the folders that come onto the list, each with its path, since nestbox then trusts
+// it, and those that leave it.
 func editText(n int, list listChanges) string {
-	names := func(refs []folderRef) string {
-		out := make([]string, len(refs))
-		for i, r := range refs {
-			out[i] = r.Short
-		}
-		return values.Plural(len(refs), "folder ", "folders ") + values.Names(out)
-	}
 	var parts []string
 	if n > 0 {
 		parts = append(parts, "changes "+counts(n))
 	}
-	if len(list.Adds) > 0 {
-		parts = append(parts, "adds and trusts the "+names(list.Adds))
+	for _, a := range list.Adds {
+		parts = append(parts, "adds and trusts "+values.Plain(values.Home(a.Path))+" as "+a.Short)
 	}
-	if len(list.Removes) > 0 {
-		parts = append(parts, "removes the "+names(list.Removes))
+	for _, r := range list.Removes {
+		parts = append(parts, "removes the folder "+r.Short)
 	}
 	if len(parts) == 0 {
 		return "changes no setting, only comments or layout"
