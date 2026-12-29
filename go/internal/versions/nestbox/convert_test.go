@@ -195,8 +195,8 @@ func TestUpdateRunHandsAConversionToTheKeeper(t *testing.T) {
 	e.updateNow()
 
 	p := e.progress()
-	line := "notes 1.2.0 rests until it is updated: interface 1 is not served by this version. " +
-		"Then run 'nestbox extensions update notes'."
+	line := "notes 1.2.0 rests until it is updated: interface 1 is not served by this version; " +
+		"nestbox updates it after the switch where a version is out."
 	want := []string{line}
 	if p.State != runEnded || p.Outcome != outcomeStarted || p.To != "1.9.0" || !slices.Equal(p.Lines, want) || len(p.Interrupts) != 0 {
 		t.Errorf("progress %+v", p)
@@ -286,7 +286,7 @@ func TestEachRestingExtensionIsToldWithWhatHelpsIt(t *testing.T) {
 		renamed("jobs 2.0.0", "jobs"),
 		renamed("known 1.0.0", "known"),
 		"mine 0.3.0 rests until it is changed: " + old + ". It runs in place from " + mine + "; change it there.",
-		"notes 1.2.0 rests until it is updated: " + old + ". Then run 'nestbox extensions update notes'.",
+		"notes 1.2.0 rests until it is updated: " + old + "; nestbox updates it after the switch where a version is out.",
 		renamed("runs 2.1.0", "runs"),
 	}
 	p := e.progress()

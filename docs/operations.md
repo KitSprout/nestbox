@@ -87,6 +87,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `extension_update` | change | extensions | Updates an extension to its latest version, or takes it back to the version before. |
 | `extension_look` | action | extensions | Give the command that changes an extension what its menu shows: what is chosen now, and for an add or an update the version fetched and checked; nothing of it is run. |
 | `extension_look_end` | action | extensions | Delete what was fetched for a menu that was left. |
+| `extension_after_switch` | query | extensions | Say what became of the extensions that the version in use did not run after the last switch that was asked for, and which are being changed now. |
 | `extension_secrets` | action | extensions | Give a change of an extension that waits for its yes the secret settings typed for it; they are kept apart from the change. |
 | `extension_run` | tool | extensions | Give the tool process, or the command line, the run of an extension's command, which it then starts: refused where the caller may not run it, or the extension cannot be used. |
 | `extensions_list` | query | extensions | List the installed extensions as they are kept and as their folders say now, with what the user chose for each and how each stands. |

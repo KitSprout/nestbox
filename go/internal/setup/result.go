@@ -7,8 +7,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/clock"
+	"nestbox/internal/extform"
+	"nestbox/internal/extform/brought"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
@@ -35,6 +39,11 @@ func (st *state) conclude(ctx context.Context, quiet bool) (err error) {
 			if err = st.restartApart(ctx); err != nil {
 				err = fmt.Errorf("the new nestbox program is in place but %w; it runs from the system service's next start", err)
 			}
+		}
+	}()
+	defer func() {
+		if err == nil && st.switched {
+			st.followExtensions(ctx)
 		}
 	}()
 	switch {
@@ -172,4 +181,54 @@ func (st *state) entryLine(ctx context.Context) string {
 		return fmt.Sprintf("The entry is %s (%s).", state, reach.ReasonWords(reason))
 	}
 	return "The entry is " + state + "."
+}
+
+// followExtensions says what becomes of the extensions that the version switched to does not
+// run, which the warden updates by itself, and leaves those in the report that still rest.
+func (st *state) followExtensions(ctx context.Context) {
+	j, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
+	if err != nil || j == nil || j.Result == nil || j.Result.Outcome != switchlog.OutcomeDone || st.cfg.Warden == nil {
+		return
+	}
+	var names []string
+	for _, x := range j.Extensions {
+		names = append(names, x.Name)
+	}
+	follow := brought.Follow{Clock: st.cfg.Clock, Switch: j.ID, Say: func(line string) { fmt.Fprintln(st.warn, line) },
+		Ask:   func() (api.Response, error) { return st.askAfterSwitch(ctx) },
+		Pause: func(d time.Duration) bool { return clock.Sleep(ctx, st.cfg.Clock, d) == nil }}
+	for _, b := range follow.Rows(names) {
+		if b.Runs {
+			st.report.Extensions = slices.DeleteFunc(st.report.Extensions, func(x switchlog.Extension) bool { return x.Name == b.Name })
+		}
+	}
+}
+
+func (st *state) askAfterSwitch(ctx context.Context) (api.Response, error) {
+	req, err := api.NewRequest(extform.OpAfterSwitch, "install", nil)
+	if err != nil {
+		return api.Response{}, err
+	}
+	return st.cfg.Warden.Call(ctx, req)
+}
+
+// waitForExtensions waits, before nestbox is removed, for the extensions that a change
+// prepares or switches now: cut off, an extension is left between two versions.
+func (st *state) waitForExtensions(ctx context.Context) {
+	if st.cfg.Warden == nil {
+		return
+	}
+	said := false
+	for began := st.cfg.Clock.Now(); st.cfg.Clock.Now().Sub(began) < settleWait; said = true {
+		a, ok := brought.Read(st.askAfterSwitch(ctx))
+		if !ok || len(a.Changing) == 0 {
+			return
+		}
+		if !said {
+			fmt.Fprintf(st.warn, "Waiting for a change of these extensions to end: %s.\n", strings.Join(a.Changing, ", "))
+		}
+		if clock.Sleep(ctx, st.cfg.Clock, followPoll) != nil {
+			return
+		}
+	}
 }

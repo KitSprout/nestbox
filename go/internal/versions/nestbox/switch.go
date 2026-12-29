@@ -255,6 +255,9 @@ var codeWords = map[string]string{
 	switchlog.CodeCutOff:        "the switch was cut off",
 }
 
+// LastSwitch is the last switch of nestbox, told or not; nil for none.
+func (m *Part) LastSwitch() *items.Switch { return m.st.LastSwitch }
+
 // Ended is the last switch of nestbox while the session that asked for it is to be told how
 // it ended, and what notes that it was; nil for none, or one that the user ended.
 func (m *Part) Ended() (*items.Switch, func()) {

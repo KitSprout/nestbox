@@ -44,8 +44,14 @@ func newVersions(t *testing.T, through int, before func(layout.Layout)) (w *worl
 // newVersionsWith is newVersions with another PATH.
 func newVersionsWith(t *testing.T, path string, through int, before func(layout.Layout)) (w *world, goesOn func()) {
 	t.Helper()
+	return newVersionsOn(t, "", path, through, before)
+}
+
+// newVersionsOn is newVersionsWith under this version of nestbox.
+func newVersionsOn(t *testing.T, version, path string, through int, before func(layout.Layout)) (w *world, goesOn func()) {
+	t.Helper()
 	w = &world{t: t, plugin: "1.0.0", claude: "/opt/claude", path: path, mod: extensions.New()}
-	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web", "docs"}, Before: before, WorkerTakes: func(worker string) time.Duration {
+	w.Harness = coretest.New(t, coretest.Options{Version: version, Folders: []string{"web", "docs"}, Before: before, WorkerTakes: func(worker string) time.Duration {
 		if worker != "extensions.change_files" && worker != "extensions.setup" {
 			return 0
 		}

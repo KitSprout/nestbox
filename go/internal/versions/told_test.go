@@ -9,8 +9,10 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/coretest"
 	"nestbox/internal/download"
+	"nestbox/internal/extform"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/claude"
@@ -45,7 +47,7 @@ func (h *teller) text(event, folder, session, local string) string {
 func (h *teller) lost(event, folder, session, local string) string {
 	p := h.x.c.Text(hooktext.Request{Event: event, Folder: folder, Session: session, LocalSession: local, ID: "t-1", User: true})
 	line, _, _ := strings.Cut(p.Shown, "\n")
-	if want := "nestbox has shown the user this: " + line; p.Shown == "" && p.Context != "" || p.Shown != "" && p.Context != want {
+	if want := "nestbox has shown the user this: " + line; p.Shown == "" && p.Context != "" || p.Shown != "" && !strings.HasPrefix(p.Context, want) {
 		h.T.Errorf("the user is shown %q, and Claude is told %q", p.Shown, p.Context)
 	}
 	return p.Shown
@@ -220,3 +222,34 @@ func TestTheEndOfAClaudeCodeSwitchIsToldToWhoAskedAlone(t *testing.T) {
 		t.Errorf("once more: %q", got)
 	}
 }
+
+// What became of the extensions that rested comes once they were all gone through, to the
+// session that asked, also where it was told of the switch before.
+func TestTheSessionThatAskedIsToldOfTheExtensions(t *testing.T) {
+	t.Parallel()
+	h := newTeller(t)
+	rested := &restingReader{}
+	h.x.c.Contribute(core.ExtensionReader(rested))
+	h.ended("sw-1", switchlog.OutcomeDone, switchlog.StageDone, "", "", nil)
+	rested.after = extform.AfterSwitch{Switch: "sw-1", Rows: []extform.Brought{{Name: "feeds", Text: "feeds runs again."}}}
+	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got != "nestbox was updated from 0.5.0 to 0.5.1." {
+		t.Errorf("while they are gone through: %q", got)
+	}
+	rested.after.Over, rested.after.Rows = true, append(rested.after.Rows, extform.Brought{Name: "notes", Text: "notes stays."})
+	if got := h.text("UserPromptSubmit", "web", "cse_2", "local-2"); got != "" {
+		t.Errorf("another session: %q", got)
+	}
+	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got != "feeds runs again.\nnotes stays." {
+		t.Errorf("then: %q", got)
+	}
+	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got != "" {
+		t.Errorf("once more: %q", got)
+	}
+}
+
+type restingReader struct {
+	installed.Extensions
+	after extform.AfterSwitch
+}
+
+func (r *restingReader) AfterSwitch() extform.AfterSwitch { return r.after }

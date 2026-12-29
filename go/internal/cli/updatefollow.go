@@ -13,6 +13,8 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
+	"nestbox/internal/extform"
+	"nestbox/internal/extform/brought"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/switchlog/stages"
 	"nestbox/internal/textfmt"
@@ -385,7 +387,7 @@ func (f *updateFollower) stages(j *switchlog.Journal) {
 // ended says how the switch went.
 func (f *updateFollower) ended(j *switchlog.Journal) int {
 	r := j.Result
-	f.result.From, f.p.To = j.From, j.To
+	f.result.From, f.p.To, f.p.Switch = j.From, j.To, j.ID
 	if len(j.Extensions) > 0 {
 		f.p.Extensions = j.Extensions
 	}
@@ -598,11 +600,41 @@ func (f *updateFollower) end(outcome, code, message string, exit int) int {
 	for _, n := range f.result.Notes {
 		f.r.Say("%s", n)
 	}
+	if outcome == switchlog.OutcomeDone {
+		f.extensions()
+	}
 	if failure := f.claude(); failure != "" {
 		f.says("", failure, api.ExitError)
 		exit = api.ExitError
 	}
 	return f.answer(exit)
+}
+
+// extensions follows what becomes of the extensions that the new version does not run, and
+// leaves those in the result that still rest.
+func (f *updateFollower) extensions() {
+	var names []string
+	for _, x := range f.p.Extensions {
+		names = append(names, x.Name)
+	}
+	follow := brought.Follow{Clock: f.r.Env.Clock, Switch: f.p.Switch, Scale: f.r.Env.FollowScale, Say: f.tell,
+		Ask: func() (api.Response, error) { return f.call(extform.OpAfterSwitch, nil) },
+		Pause: func(d time.Duration) bool {
+			poll := f.r.Env.Clock.NewTimer(d)
+			select {
+			case <-poll.C():
+				return true
+			case <-f.r.Sig:
+				poll.Stop()
+				return false
+			}
+		}}
+	for _, b := range follow.Rows(names) {
+		f.result.Message = strings.TrimSpace(f.result.Message + " " + b.Text)
+		if b.Runs {
+			f.p.Extensions = slices.DeleteFunc(f.p.Extensions, func(x switchlog.Extension) bool { return x.Name == b.Name })
+		}
+	}
 }
 
 // finish says the result and ends the command, without a word of Claude Code.

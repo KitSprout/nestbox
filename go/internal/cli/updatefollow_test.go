@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
+	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
@@ -31,6 +32,7 @@ type updates struct {
 	mu        sync.Mutex // of what follows: the command leaves a request behind where it goes on without it
 	steps     []func() (api.Response, error)
 	next      int
+	after     []extform.Brought
 	cancelled bool // what a cancel answers
 	away      int  // how many cancels find no warden
 	cancels   int
@@ -44,6 +46,8 @@ func (u *updates) Call(req api.Request) (api.Response, error) {
 		return api.Response{V: 1, OK: true, Data: json.RawMessage(u.now)}, nil
 	case "update_follow":
 		return u.step()()
+	case "extension_after_switch":
+		return api.Reply(extform.AfterSwitch{Switch: "sw-2", Over: true, Rows: u.after})
 	case "version_show":
 		return api.Reply(u.shown())
 	case "update_cancel":
@@ -100,6 +104,7 @@ func versionsAt(nestbox, claude string, change func(*api.VersionForm)) api.Versi
 
 type runOf struct {
 	steps     []func() (api.Response, error)
+	after     []extform.Brought // what became of the extensions that rested
 	cancelled bool
 	away      int
 	now       string            // the answer of update_run; "" for nowAnswer
@@ -115,7 +120,7 @@ type runOf struct {
 func (o runOf) run(t *testing.T) (result, *updates) {
 	t.Helper()
 	w := newWarden(t)
-	u := &updates{warden: w, cancelled: o.cancelled, away: o.away, now: nowAnswer, versions: o.versions}
+	u := &updates{warden: w, cancelled: o.cancelled, away: o.away, now: nowAnswer, versions: o.versions, after: o.after}
 	if o.now != "" {
 		u.now = o.now
 	}
@@ -232,6 +237,17 @@ func TestUpdateRunFollowsAnUpdateToItsEnd(t *testing.T) {
 	}
 
 	o.args = []string{"--json"}
+	o.after = []extform.Brought{{Name: "notes", Text: "notes stays."}}
+	res, _ = o.run(t)
+	if u := answerOf(t, res); len(u.Extensions) != 1 || u.Message != "nestbox is updated from 0.4.1 to 0.5.0. notes stays." || res.code != 0 {
+		t.Errorf("an extension that stays: %+v", u)
+	}
+	o.after = []extform.Brought{{Name: "notes", Runs: true, Text: "notes runs again."}}
+	res, _ = o.run(t)
+	if u := answerOf(t, res); len(u.Extensions) != 0 || u.Message != "nestbox is updated from 0.4.1 to 0.5.0. notes runs again." || res.code != 0 {
+		t.Errorf("an extension that was updated: %+v", u)
+	}
+	o.after = nil
 	res, _ = o.run(t)
 	u := answerOf(t, res)
 	if res.code != 0 || u.Outcome != "done" || u.From != "0.4.1" || u.To != "0.5.0" || u.Message != "nestbox is updated from 0.4.1 to 0.5.0." || u.Code != "" || u.Stage != "" ||

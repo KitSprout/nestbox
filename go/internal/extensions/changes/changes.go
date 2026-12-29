@@ -85,6 +85,10 @@ type Module struct {
 	stops map[string]func()
 	// settling are who waits for the data of an extension to be in its place.
 	settling map[string][]func(error)
+	// after is what the switch before has left to do, and ends are who waits for the end
+	// of an update, by the extension.
+	after after
+	ends  map[string]func(why string)
 }
 
 // Declare declares the kinds of change and what goes with them.
@@ -106,13 +110,15 @@ func Declare(d *decl.Decl) {
 		Doc: "Give the command that changes an extension what its menu shows: what is chosen now, and for an add or an update the version fetched and checked; nothing of it is run."},
 		decl.Op{Name: extform.OpLookEnd, Kind: decl.Action, Args: extform.LookEndArgs{}, Reply: struct{}{},
 			Doc: "Delete what was fetched for a menu that was left."})
+	d.Op(decl.Op{Name: extform.OpAfterSwitch, Kind: decl.Query, Reply: extform.AfterSwitch{},
+		Doc: "Say what became of the extensions that the version in use did not run after the last switch that was asked for, and which are being changed now."})
 	d.Op(decl.Op{Name: extform.OpSecrets, Kind: decl.Action, Args: extform.SecretsArgs{}, Reply: struct{}{},
 		Doc: "Give a change of an extension that waits for its yes the secret settings typed for it; they are kept apart from the change."})
 }
 
-// Start registers the kinds.
-func Start(c core.Core, b Book) {
-	m := &Module{c: c, book: b, looks: map[string]*looked{}, busy: map[string]bool{}, stops: map[string]func(){}, settling: map[string][]func(error){}}
+// Start registers the kinds, and gives what tells how the extensions stand after a switch.
+func Start(c core.Core, b Book) func() extform.AfterSwitch {
+	m := &Module{c: c, book: b, ends: map[string]func(why string){}, looks: map[string]*looked{}, busy: map[string]bool{}, stops: map[string]func(){}, settling: map[string][]func(error){}}
 	c.Changes().Register(change.Kind{Name: extform.KindSet, Plan: m.planSet, Apply: m.applySet, Revert: m.revertSet, Ended: m.ended, Outcome: m.setOutcome})
 	c.Changes().Register(change.Kind{Name: extform.KindRemove, Plan: m.planRemove, Apply: m.applyRemove, Instead: m.addAgain, Ended: m.removalEnded,
 		Outcome: m.removed, Waiting: m.removing})
@@ -126,6 +132,8 @@ func Start(c core.Core, b Book) {
 	c.Handle(extform.OpLook, m.lookOp)
 	c.Handle(extform.OpLookEnd, m.lookEndOp)
 	m.sweep()
+	m.followSwitches()
+	return m.afterSwitch
 }
 
 // details are what nestbox keeps beside what was asked for.

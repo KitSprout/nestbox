@@ -112,6 +112,9 @@ type Known interface {
 	Read() bool
 	// Versions are the versions that each installed extension has.
 	Versions() []Versions
+	// AfterSwitch is what became of the extensions that the version in use did not run,
+	// after the last switch that the user asked for.
+	AfterSwitch() extform.AfterSwitch
 }
 
 // Versions are those of one extension: the one in use and the one that --back goes to.

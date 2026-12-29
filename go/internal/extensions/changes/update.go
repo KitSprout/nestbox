@@ -153,7 +153,8 @@ func (m *Module) statedUpdate(r change.PlanRequest, l *looked) (change.Plan, err
 		applies += map[bool]string{true: "; its background service is stopped meanwhile", false: "; its background service is started again"}[l.what == updates || l.what == goesBack]
 	}
 	p := change.Plan{Target: "extension " + name, Sentence: sentenceOfUpdate(l, x, y, g), Lines: append(lines, applies+"."),
-		Targets: target(name), Content: c, NeedsConfirm: true, Details: d, Old: l.was, New: l.version}
+		Targets: target(name), Content: c, NeedsConfirm: r.Caller.Class != 0 || r.RevertOf != "", // nestbox itself, after a switch
+		Details: d, Old: l.was, New: l.version}
 	p.What = name + ": version " + l.was + " -> " + l.version
 	if l.what == again || l.what == inPlace {
 		p.What = name + ": prepared and taken up again at version " + l.version
@@ -183,7 +184,14 @@ func sentenceOfUpdate(l *looked, x, y *extform.Installed, g extform.Gained) stri
 	default:
 		s = fmt.Sprintf("Update %s from version %s to %s", l.name, l.was, l.version)
 	}
-	// What it may do from then on and nobody was asked about so far.
+	if more := gainsMore(l, x, y, g); len(more) > 0 {
+		s += "; " + strings.Join(more, "; ")
+	}
+	return s + "."
+}
+
+// gainsMore is what it may do from then on and nobody was asked about so far.
+func gainsMore(l *looked, x, y *extform.Installed, g extform.Gained) []string {
 	old := x.With(l.m, extform.Carry(x.Record, l.m))
 	old.Record.ServiceOff = old.Record.ServiceOff || g.Service
 	more := widened(old, y)
@@ -193,10 +201,7 @@ func sentenceOfUpdate(l *looked, x, y *extform.Installed, g extform.Gained) stri
 	if was := x.Record.Messages; was != nil && l.m.Messages != nil && slices.ContainsFunc(l.m.Messages.Subscribe, func(t manifest.Take) bool { return !manifest.Takes(was.Subscribe, t.Kind) }) {
 		more = append(more, "it gets more of the inbox")
 	}
-	if len(more) > 0 {
-		s += "; " + strings.Join(more, "; ")
-	}
-	return s + "."
+	return more
 }
 
 const (
@@ -562,6 +567,7 @@ func (m *Module) finish(a *change.Applying, name string, d details) {
 		m.letGo(d)
 		m.book.Changed(name)
 		a.Done()
+		m.tellEnd(name, "")
 	})
 }
 

@@ -222,7 +222,7 @@ func (m *Module) Start(c core.Core) error {
 	b.channels = channel.New(c, connected{b, answers})
 	m.services = newServices(c, b, b.channels)
 	newRuns(c, b, m.services)
-	changes.Start(c, changeable{b, m.services})
+	b.after = changes.Start(c, changeable{b, m.services})
 	return nil
 }
 
