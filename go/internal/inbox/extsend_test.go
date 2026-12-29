@@ -51,7 +51,7 @@ func TestAnExtensionSendsToTheFoldersChosenForItWithItsCredentialAndToNoOther(t 
 	w := newWorld(t, opt{keep: true})
 	cred := w.install("backup", extension.HandlingData, "", "notes")
 	got, e := w.apiSend(inbox.APISendArgs{From: "backup", Credential: cred, Text: "backup failed", ID: "run-1"})
-	if e != nil || got.Delivery != inbox.DeliveryWaits {
+	if e != nil || got.Schema != extension.APISendSchema || got.Delivery != inbox.DeliveryWaits {
 		t.Fatalf("send: %+v %v", got, e)
 	}
 	row := w.read(got.ID)

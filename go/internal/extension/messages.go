@@ -216,10 +216,16 @@ type APISendArgs struct {
 	Person *PersonInput `json:"person,omitempty"`
 }
 
+// APISendSchema is the version of the form of that answer. Under 1 next had after for a
+// message held until a time, which is scheduled now, among other words, and waits meant
+// that no open session had it on its list.
+const APISendSchema = 2
+
 // APISendReply answers a message taken.
 type APISendReply struct {
+	Schema    int    `json:"schema" doc:"the version of this answer's form"`
 	ID        string `json:"id" doc:"the message, as nestbox inbox read takes it"`
-	Delivery  string `json:"delivery" doc:"subscribed: it comes into a session, as next says; waits: it waits in the inbox until it is asked for"`
+	Delivery  string `json:"delivery" doc:"subscribed: it comes into a session, or a session is told of it, as next says; waits: it waits in the inbox until somebody takes it"`
 	Next      *Next  `json:"next" doc:"what nestbox does next with it; null when nobody gets it by itself, or it was handled before"`
 	Duplicate bool   `json:"duplicate,omitempty" doc:"whether a message with the same own id was taken before"`
 }

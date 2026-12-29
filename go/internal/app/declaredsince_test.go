@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
+	"nestbox/internal/extension"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/releases"
@@ -84,9 +85,9 @@ func declares(t *testing.T, decls []*decl.Decl) declared {
 	return out
 }
 
-// ownNumber are the numbers of the answers that have that of something else and not
-// one in their declaration: a line of the log, and the contract with extensions.
-var ownNumber = map[string]int{"logs": logx.FormatVersion, "report": manifest.Interface}
+// ownNumber are the numbers of the answers that have one of their own and not in their
+// declaration: a line of the log, the contract with extensions, a message taken.
+var ownNumber = map[string]int{"logs": logx.FormatVersion, "report": manifest.Interface, "api send": extension.APISendSchema}
 
 func formDeclared(t *testing.T, c decl.Command) declaredAnswer {
 	t.Helper()
@@ -166,6 +167,11 @@ func undone(version string, was, now declared, decls []*decl.Decl, reads map[str
 			if _, err := settings.ParseText(keys[key], value); err != nil {
 				bad(what, "its default of then, %s, is refused: %v", value, err)
 			}
+		}
+		// Who never set a key gets the default of now. That of rules.schema is the form
+		// that the settings files are written in, which the formats have.
+		if _, told := out[what]; !told && value != is.Default && key != "rules.schema" {
+			bad("default "+name, "it was %s and is %s", value, is.Default)
 		}
 	}
 
@@ -430,6 +436,9 @@ func TestWhatIsGoneSinceAReleaseIsNamed(t *testing.T) {
 		}},
 		"a value less that a key takes": {what: "setting update.claude", says: "and takes", change: func(was, now declared) {
 			key(now, "update.claude", func(k *declaredKey) { k.Values = "one of off" })
+		}},
+		"another default": {what: "default backup.schedule", says: `it was "04:30" and is "03:30"`, change: func(was, now declared) {
+			key(was, "backup.schedule", func(k *declaredKey) { k.Default = `"04:30"` })
 		}},
 		"a value refused": {what: "setting backup.schedule", says: `"soon", is refused`, change: func(was, now declared) {
 			key(was, "backup.schedule", func(k *declaredKey) { k.Default = `"soon"` })
