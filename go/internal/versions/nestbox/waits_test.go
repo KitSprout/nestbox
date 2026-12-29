@@ -276,3 +276,20 @@ func TestASwitchOfNestboxWaitsForTheJudgingOfAClaudeCode(t *testing.T) {
 		e.wantUpgrades("once it is judged", 1)
 	}
 }
+
+// The Claude Code that is judged may be the one that an update needs: that is asked for at
+// once, and only then the judging waited for.
+func TestAnUpdateThatNeedsAClaudeCodeAsksForItWhileOneIsJudged(t *testing.T) {
+	t.Parallel()
+	e := convertEnv(t, setup{}, needsClaude("1.1.0"))
+	e.w.judging = true
+	e.updateNow()
+	if e.w.wanted == nil {
+		t.Fatalf("not asked for: %+v", e.progress())
+	}
+	e.w.cut = []string{"b"}
+	e.w.wanted.Begin()
+	if got := e.progress().Interrupts; len(got) != 1 || got[0] != "b" {
+		t.Errorf("interrupted %q", got)
+	}
+}

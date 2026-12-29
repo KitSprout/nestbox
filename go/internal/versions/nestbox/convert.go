@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/placing"
@@ -406,7 +407,9 @@ func (m *Part) goOn() {
 	if !m.going() || !r.ready || r.claudeAsked || r.handing || m.c.Facts().Keeper().State != facts.KeeperRunning {
 		return
 	}
-	if job := m.jobBefore(); job != "" {
+	low, used := r.w.Target.Info.ClaudeMinimum, m.c.Facts().ClaudeInUse()
+	needs := low != "" && releases.ValidVersion(used) && releases.Compare(used, low) < 0
+	if job := m.jobBefore(); job != "" && !(needs && job == jobs.Switch) { // else the one that is judged may be what it needs
 		m.tell("Waiting for " + api.JobEnd(job) + ".")
 		if w := m.up; w != nil && (w.j.WaitingFor == nil || w.j.WaitingFor.What != job) {
 			m.waitsFor(job)
@@ -422,8 +425,7 @@ func (m *Part) goOn() {
 	if m.otherSwitch() {
 		return
 	}
-	low, used := r.w.Target.Info.ClaudeMinimum, m.c.Facts().ClaudeInUse()
-	if low != "" && releases.ValidVersion(used) && releases.Compare(used, low) < 0 {
+	if needs {
 		m.tell(fmt.Sprintf("Updating Claude Code first: nestbox %s needs %s or newer.", r.p.To, low))
 		r.claudeAsked = true
 		m.claude.Want(low, &r.by, func() {
@@ -484,6 +486,11 @@ func (m *Part) beginStops(all bool) {
 		return
 	}
 	p.Begun, p.Interrupts = true, m.working(all)
+	for _, folder := range m.claude.Interrupted() {
+		if !slices.Contains(p.Interrupts, folder) {
+			p.Interrupts = append(p.Interrupts, folder)
+		}
+	}
 	m.stand(p.To, m.run.by, true)
 	if len(p.Interrupts) > 0 {
 		m.tell(interruptsLine(p.Interrupts))

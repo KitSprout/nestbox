@@ -54,6 +54,9 @@ func (m *Part) ask(w *wants) {
 	m.c.At(m.c.Now(), core.Act, "claude.wanted", func() {
 		m.dropWanted()
 		m.wanted = w
+		if w != nil && len(m.ro.Switched) > 0 && !lower(m.ro.Version, w.minimum) {
+			m.beginWanted() // it came first
+		}
 		m.advance()
 	})
 }
@@ -76,6 +79,14 @@ func (m *Part) beginWanted() {
 		w.begun = true
 		w.begin()
 	}
+}
+
+// Interrupted are the folders in whose turn the version under way was switched to.
+func (m *Part) Interrupted() []string {
+	if m.ro.Over() {
+		return nil
+	}
+	return m.cut
 }
 
 // wantedLook tells the one that wants a version once it is there or cannot be

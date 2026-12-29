@@ -190,6 +190,8 @@ type ClaudeVersions interface {
 	Want(minimum string, by *switchlog.Asker, begin func(), done func(why string))
 	// WantNone takes that back.
 	WantNone()
+	// Interrupted are the folders in whose turn the version under way was switched to.
+	Interrupted() []string
 	// Judging says that a service was restarted on a new version and is to have its
 	// verdict soon; WhenJudged has a function called each time none is any more.
 	Judging() bool

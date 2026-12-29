@@ -190,6 +190,7 @@ type Part struct {
 	// is to be; nil for none. judged is told when no service is being judged any
 	// more, judgedTold what it was told of last.
 	rec        *switchlog.Journal
+	cut        []string // the folders in whose turn the rollout under way was switched
 	judged     func()
 	judgedTold bool
 }
@@ -733,6 +734,9 @@ func (m *Part) effect(e rollout.Effect) {
 	switch e.Kind {
 	case rollout.Switch:
 		m.beginWanted()
+		if e.Now && c.Facts().Busy(ipc.Folder(e.Folder)) {
+			m.cut = append(m.cut, e.Folder)
+		}
 		c.Services().WhenIdle(ipc.Folder(e.Folder), whenidle.Action{Kind: whenidle.Apply, Name: idleSwitch, Reason: reasonSwitch, Now: e.Now})
 	case rollout.Cancel:
 		c.Services().CancelWait(ipc.Folder(e.Folder), whenidle.Apply, idleSwitch)

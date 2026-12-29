@@ -365,3 +365,22 @@ func TestTheEndOfTheJudgingIsTold(t *testing.T) {
 		t.Errorf("held for the login: %v, told %d times, %+v", e.m.Judging(), told, e.m.ro)
 	}
 }
+
+// Who wants a version whose first folder was switched before is told at once that it has
+// begun, and which turns that has interrupted.
+func TestTheOneWhoWantsAVersionLearnsWhatItHasInterruptedAlready(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, four())
+	e.publish(newV)
+	e.w.setBusy("a", true)
+	e.updateNow()
+	if got := e.m.Interrupted(); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("interrupted %q", got)
+	}
+	begun := false
+	e.m.Want(newV, nil, func() { begun = true }, func(string) {})
+	e.Settle()
+	if !begun {
+		t.Error("not told that it has begun")
+	}
+}

@@ -449,7 +449,7 @@ func (m *Part) taken(data any) {
 	}
 	m.setVersion(name, items.Verified, "")
 	m.tellVersions()
-	m.ro, m.resumed = rollout.New(name, m.active, m.c.Now()), true
+	m.ro, m.resumed, m.cut = rollout.New(name, m.active, m.c.Now()), true, nil
 	m.ro.Now, m.ro.By = want.Now, want.By
 	m.beginRecord()
 	m.saveState()
