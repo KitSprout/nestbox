@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
+	"nestbox/internal/placing"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/switchlog"
 )
@@ -525,13 +526,13 @@ func TestACheckThatFailsChangesNothing(t *testing.T) {
 func TestAnInstallNamesTheExtensionsThatRest(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
-	m.cfg.CheckExtensions = func(context.Context) ([]switchlog.Extension, error) {
-		return []switchlog.Extension{{Name: "notes", Version: "1.2.0", Problems: []string{"interface 1 is not served by this version"}}}, nil
+	m.cfg.CheckExtensions = func(context.Context, string) ([]placing.Resting, error) {
+		return []placing.Resting{{Extension: switchlog.Extension{Name: "notes", Version: "1.2.0", Problems: []string{"interface 1 is not served by this version"}}}}, nil
 	}
 	if _, err := m.change(); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, m.warn.String(), "notes 1.2.0 rests until it is updated: interface 1 is not served by this version.\n")
+	contains(t, m.warn.String(), "notes 1.2.0 rests until it is updated: interface 1 is not served by this version. Then run 'nestbox extensions update notes'.\n")
 	if j := m.journal(); len(j.Extensions) != 1 || j.Extensions[0].Name != "notes" {
 		t.Errorf("the journal names %v", j.Extensions)
 	}

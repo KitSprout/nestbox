@@ -2,14 +2,11 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
-	"maps"
-	"slices"
 	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
-	"nestbox/internal/extension"
+	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/textfmt"
 )
@@ -139,6 +136,11 @@ func runSetup(r *console.Run, c console.Command, p console.Parsed) int {
 			return r.Usage(&c, "--entry needs a path")
 		}
 	}
+	if v := p.Flags["version"]; len(v) > 0 {
+		if opts.Version = v[len(v)-1]; !releases.ValidVersion(opts.Version) {
+			return r.Usage(&c, "--version needs a version, such as 0.5.0, not %q", opts.Version)
+		}
+	}
 	if r.Env.Setup == nil {
 		r.Errf("%s is not available here.", c.Name)
 		return api.ExitError
@@ -146,15 +148,6 @@ func runSetup(r *console.Run, c console.Command, p console.Parsed) int {
 	opts.JSON = r.JSON
 	if r.JSON && c.Name == "install" {
 		opts.Install = &console.InstallForm{}
-	}
-	var names []string
-	if c.Name == "install" && r.Env.Installed != nil {
-		names = extension.Clashes(slices.Collect(maps.Keys(r.Env.Installed())), r.OwnWords)
-	}
-	if len(names) > 0 {
-		return r.PrintError(&api.Error{Code: "extension_name_clash", Exit: api.ExitError, Message: fmt.Sprintf("nestbox %s has a command "+
-			"of its own named %s, which an installed extension is named; run 'nestbox extensions remove %[2]s', then add it again with "+
-			"--as <name>, before installing it", r.Env.Version, names[0])})
 	}
 	code, result, err := r.Env.Setup(c.Name, opts)
 	if f := opts.Install; f != nil && f.Outcome != "" {

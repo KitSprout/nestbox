@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/ed25519"
 	"fmt"
 	"os"
 	"slices"
@@ -173,12 +174,18 @@ func versionsSeams(getenv func(string) string) (o versions.Options, given []stri
 }
 
 func nestboxSite(getenv func(string) string) (nestbox.Option, bool) {
-	base, repo := getenv(releaseSiteEnv), getenv(releaseRepoEnv)
-	key, err := releases.ParseKey(getenv(releaseKeyEnv))
-	if base == "" || repo == "" || err != nil {
+	base, repo, key, ok := nestboxSiteOf(getenv)
+	if !ok {
 		return nil, false
 	}
 	return nestbox.WithSite(base, repo, key, nil), true
+}
+
+// nestboxSiteOf is the stand-in for nestbox's release site that the variables name.
+func nestboxSiteOf(getenv func(string) string) (base, repo string, key ed25519.PublicKey, ok bool) {
+	base, repo = getenv(releaseSiteEnv), getenv(releaseRepoEnv)
+	key, err := releases.ParseKey(getenv(releaseKeyEnv))
+	return base, repo, key, base != "" && repo != "" && err == nil
 }
 
 func claudeSite(getenv func(string) string) (claude.Option, bool) {
