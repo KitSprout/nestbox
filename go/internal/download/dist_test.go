@@ -9,9 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
@@ -163,18 +167,22 @@ func TestManifestRefusals(t *testing.T) {
 	if err := subkeyed.AddSigningSubkey(nil); err != nil {
 		t.Fatal(err)
 	}
-	cases := map[string]func(e env) (manifest, sig []byte){
-		"no signature":      func(e env) ([]byte, []byte) { return body, nil },
-		"empty signature":   func(e env) ([]byte, []byte) { return body, []byte{} },
-		"garbage signature": func(e env) ([]byte, []byte) { return body, []byte("not a signature") },
-		"another key":       func(e env) ([]byte, []byte) { return body, fakerelease.Sign(t, other, body) },
-		"tampered manifest": func(e env) ([]byte, []byte) {
+	bad, none := download.RefusedBadSignature, download.RefusedUnsigned
+	for name, c := range map[string]struct {
+		make func(e env) (manifest, sig []byte)
+		code string // it is refused with; "" where nothing is said of the release
+	}{
+		"no signature yet":  {func(e env) ([]byte, []byte) { return body, nil }, ""},
+		"no manifest yet":   {func(e env) ([]byte, []byte) { return nil, fakerelease.Sign(t, e.site.Key, body) }, ""},
+		"empty signature":   {func(e env) ([]byte, []byte) { return body, []byte{} }, none},
+		"garbage signature": {func(e env) ([]byte, []byte) { return body, []byte("not a signature") }, bad},
+		"another key":       {func(e env) ([]byte, []byte) { return body, fakerelease.Sign(t, other, body) }, none},
+		"tampered manifest": {func(e env) ([]byte, []byte) {
 			return bytes.Replace(body, []byte("76d48205"), []byte("00000000"), 1), fakerelease.Sign(t, e.site.Key, body)
-		},
-		"signed by a subkey":  func(e env) ([]byte, []byte) { return body, fakerelease.Sign(t, subkeyed, body) },
-		"armored, wrong data": func(e env) ([]byte, []byte) { return body, fakerelease.SignArmored(t, e.site.Key, []byte("x")) },
-	}
-	for name, mk := range cases {
+		}, bad},
+		"signed by a subkey":  {func(e env) ([]byte, []byte) { return body, fakerelease.Sign(t, subkeyed, body) }, none},
+		"armored, wrong data": {func(e env) ([]byte, []byte) { return body, fakerelease.SignArmored(t, e.site.Key, []byte("x")) }, bad},
+	} {
 		e := newEnv(t)
 		if name == "signed by a subkey" {
 			src, err := download.New(download.Config{BaseURL: e.site.URL, Key: fakerelease.ArmoredPublicKey(t, subkeyed),
@@ -184,13 +192,71 @@ func TestManifestRefusals(t *testing.T) {
 			}
 			e.src = src
 		}
-		m, sig := mk(e)
+		m, sig := c.make(e)
 		e.site.Set("/2.1.327/manifest.json", m)
 		e.site.Set("/2.1.327/manifest.json.sig", sig)
-		_, err := e.src.Manifest(context.Background(), "2.1.327")
-		if !errors.Is(err, download.ErrSignature) || download.KindOf(err) != download.Content {
-			t.Errorf("%s: err = %v", name, err)
+		got, err := e.src.Manifest(context.Background(), "2.1.327")
+		if errors.Is(err, download.ErrSignature) != (c.code != "") || download.RefusedAs(err) != c.code || (download.KindOf(err) == download.Content) != (c.code != "") {
+			t.Errorf("%s: refused as %q: %v", name, download.RefusedAs(err), err)
 		}
+		mark, err := e.src.Mark(context.Background(), "2.1.327")
+		if mark != got.Mark || (err != nil) != (c.code == "") || (mark == "") != (c.code == "") {
+			t.Errorf("%s: marked %q with the refusal, then %q, %v", name, got.Mark, mark, err)
+		}
+		// Either file put right is another state of the version.
+		for path, was := range map[string][]byte{"/2.1.327/manifest.json": m, "/2.1.327/manifest.json.sig": sig} {
+			if c.code == "" {
+				continue
+			}
+			e.site.Set(path, []byte("another"))
+			if now, err := e.src.Mark(context.Background(), "2.1.327"); err != nil || now == mark {
+				t.Errorf("%s: with another %s marked %q as before, %v", name, path, now, err)
+			}
+			e.site.Set(path, was)
+		}
+	}
+}
+
+// A signature that is not valid yet, or any more, by this host's clock says something of
+// the clock: the version is not refused for it.
+func TestASignatureThatIsNotValidAtThisHostsTimeRefusesNothing(t *testing.T) {
+	body := testdata(t, "manifest-2.1.327.json")
+	now := clock.Real().Now()
+	key, err := openpgp.NewEntity("old", "", "old@example.com", &packet.Config{Time: func() time.Time { return now.Add(-2 * time.Hour) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, cfg := range map[string]*packet.Config{
+		"dated in the future": {Time: func() time.Time { return now.Add(48 * time.Hour) }},
+		"expired":             {Time: func() time.Time { return now.Add(-time.Hour) }, SigLifetimeSecs: 60},
+	} {
+		e := newEnv(t)
+		src, err := download.New(download.Config{BaseURL: e.site.URL, Key: fakerelease.ArmoredPublicKey(t, key),
+			Fingerprint: fakerelease.Fingerprint(key), Platform: platform, Layout: e.lay, HTTP: e.site.Client(), AllowHTTP: true, Clock: e.clk})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sig bytes.Buffer
+		if err := openpgp.DetachSign(&sig, key, bytes.NewReader(body), cfg); err != nil {
+			t.Fatal(err)
+		}
+		e.site.Set("/2.1.327/manifest.json", body)
+		e.site.Set("/2.1.327/manifest.json.sig", sig.Bytes())
+		if _, err := src.Manifest(context.Background(), "2.1.327"); err == nil || download.RefusedAs(err) != "" || download.KindOf(err) != download.Local ||
+			!strings.Contains(err.Error(), "check its clock") {
+			t.Errorf("%s: %q, %v", name, download.RefusedAs(err), err)
+		}
+	}
+}
+
+// A manifest over its size cannot be told from another such one, and is no fault of the
+// network.
+func TestAManifestOverItsSizeHasNoMark(t *testing.T) {
+	e := newEnv(t)
+	e.site.Set("/2.1.327/manifest.json", make([]byte, 1<<20+1))
+	e.site.Set("/2.1.327/manifest.json.sig", []byte("x"))
+	if mark, err := e.src.Mark(context.Background(), "2.1.327"); err != nil || mark != "" {
+		t.Errorf("%q, %v", mark, err)
 	}
 }
 

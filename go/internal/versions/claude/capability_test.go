@@ -91,7 +91,7 @@ func TestAVersionThatLacksWhatTheSettingsNeedIsHeld(t *testing.T) {
 	if _, err := os.Stat(e.Layout.ClaudeExe(newV)); err == nil {
 		t.Fatal("the sweep left the version")
 	}
-	if got := e.m.stateWords(); got != "newest version not used: "+lacksGone {
+	if got := e.m.stateWords(); got != newV+" held: "+lacksGone {
 		t.Errorf("the state: %q", got)
 	}
 	e.Restart()
@@ -101,7 +101,7 @@ func TestAVersionThatLacksWhatTheSettingsNeedIsHeld(t *testing.T) {
 	e.Settle()
 	var u coredecl.UpdateReply
 	e.Decode(e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, nil), &u)
-	if len(u.Parts) != 1 || !strings.Contains(u.Parts[0].Text, newV+", found before, is not used: "+lacksGone+".") {
+	if len(u.Parts) != 1 || !strings.Contains(u.Parts[0].Text, newV+" held: "+lacksGone+".") {
 		t.Errorf("update now says %+v", u.Parts)
 	}
 	e.Settle()

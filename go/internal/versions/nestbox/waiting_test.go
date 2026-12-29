@@ -85,7 +85,7 @@ func TestAReleaseThatTheHostIsBelowWaitsWithOneNoticeAndWithoutItsExecutable(t *
 			ev[0].What+" "+ev[0].ToDo != "nestbox 1.1.0 is available and needs all services to stop briefly. Run 'nestbox update run' to update." {
 			t.Errorf("%s: %+v", when, ev[0])
 		}
-		if s := e.switchText(); s != "1.1.0 needs 'nestbox update run'" || e.nestboxUpdate()["last_outcome"] != outcomeWaiting {
+		if s := e.switchText(); s != "1.1.0 needs 'nestbox update run'" || e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeWaiting {
 			t.Errorf("%s: shown as %q, %+v", when, s, e.nestboxUpdate())
 		}
 		if n := e.site.Hits("1.1.0", fakerelease.Named("1.1.0")); n != 0 || len(e.tried()) != 0 {
@@ -186,7 +186,7 @@ func TestALowerReleaseIsTakenMeanwhile(t *testing.T) {
 			t.Errorf("the executable of %s was fetched %d times", v, n)
 		}
 	}
-	if s := e.switchText(); s != "new version placed" {
+	if s := e.switchText(); s != "new version 1.0.2" {
 		t.Errorf("shown as %q", s)
 	}
 	e.rolledBack("1.0.2")
@@ -214,7 +214,7 @@ func TestAReleaseThatDidNotRunHereIsNotOfferedByItselfAndALowerOneIsStillTaken(t
 	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, info("1.1.0", "1.1.0", "1.0.0")) }})
 	e.m.setVersion("1.1.0", items.Bad, "convert", "")
 	e.Advance(time.Hour)
-	if e.waits() != "" || e.switchText() != outcomeWords[choice.OutcomeBad] {
+	if e.waits() != "" || e.switchText() != "1.1.0 did not run here" {
 		t.Errorf("waits %q, shown as %q", e.waits(), e.switchText())
 	}
 	publish(e.site, info("1.0.1", "1.0.0", "1.0.0"))
@@ -433,7 +433,7 @@ func TestAnUnreachableSiteChangesNothingAboutAReleaseThatWaits(t *testing.T) {
 	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, info("1.1.0", "1.1.0", "1.0.0")) }})
 	e.offline()
 	e.Advance(time.Hour)
-	if e.waits() != "1.1.0" || e.nestboxUpdate()["last_outcome"] != outcomeFailed || len(e.EventsOf("nestbox_update_refused")) != 0 {
+	if e.waits() != "1.1.0" || e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeCheckFailed || len(e.EventsOf("nestbox_update_refused")) != 0 {
 		t.Fatalf("waits %q, %+v", e.waits(), e.nestboxUpdate())
 	}
 }
@@ -487,7 +487,7 @@ func TestUpdateRunDoesNotNeedALowerReleaseToBeReadable(t *testing.T) {
 	}
 
 	e = newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, toOne()); unread(s) }})
-	if e.waits() != "1.1.0" || e.nestboxUpdate()["last_outcome"] != outcomeFailed {
+	if e.waits() != "1.1.0" || e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeCheckFailed {
 		t.Errorf("the automatic check: %q waits, %+v", e.waits(), e.nestboxUpdate())
 	}
 

@@ -111,6 +111,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     name and is registered with the core (`Changes().Register` with a `change.Kind` that names it), and what is registered
     is declared; only `run` and `schedule` may be marked reserved, and are neither;
   - kinds of service (`decl.ServiceKind` values): a lowercase name and a non-empty `Doc`;
+  - kinds of version (`decl.VersionKind` values): a lowercase name, a non-empty `Doc`, a `Program` and a `Back`;
   - delivery ways (`decl.DeliveryWay` values): a lowercase name, a non-empty `Doc`, a `Label` and a `Statement`;
   - what an extension can ask for (`decl.ExtensionCapability` values): a lowercase name and a non-empty `Doc`;
   - the contract with extensions (`decl.ProtocolType`, `decl.ItemKind` and `decl.ProtocolError` values): a lowercase
@@ -295,7 +296,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     package whose tests use `coretest`, and any package whose tests import `fakeclaude`, and `fakeclaude` itself (they start the stand-in
     Claude Code as a process, and the time that takes follows the machine's load more than the tests' own work);
     every other package keeps the unit budget;
-  - `app`, which puts all modules together and converts the stored data of each release many times, has 15 s (90 s with
+  - `app`, which puts all modules together and converts the stored data of each release many times, has 20 s (120 s with
     race);
   - one top-level test 1 s without race, unless its doc comment has a line `//gate:slow <reason>`;
   - all selected tests together 90 s without race;

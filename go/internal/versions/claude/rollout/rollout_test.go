@@ -173,9 +173,87 @@ func TestCanaryNotConnectingRollsBackAsBad(t *testing.T) {
 	if _, ok := find(effs, Switch); ok {
 		t.Fatalf("b switched: %+v", effs)
 	}
-	s, _ = Applied(s, ReturnApplied, "a", oldRun, t0.Add(wait))
+	s, _ = Applied(s, ReturnApplied, "a", newRun, t0.Add(wait))
+	if s.VersionFor("a", "1.0.0") != "1.0.0" {
+		t.Fatalf("a is still to run the version that failed: %+v", s)
+	}
+	if _, effs := Step(s, obs(t0.Add(wait), a, idle("b"))); len(effs) != 0 {
+		t.Fatalf("while the run of the version that failed goes on: %+v", effs)
+	}
 	if _, effs := Step(s, obs(t0.Add(wait), idle("a"), idle("b"))); !slices.Equal(kinds(effs), []Kind{Finished}) {
 		t.Fatalf("effects %+v", effs)
+	}
+}
+
+// What the way back makes of what is seen of a folder once its return was carried out.
+func TestAReturnedFolderIsBackByARunOfThePreviousVersion(t *testing.T) {
+	third := Run{PID: 3, Start: t0.Add(wait)}
+	for name, c := range map[string]struct {
+		see   func(*Folder)
+		later time.Duration
+		want  string // over, waits, again
+	}{
+		"the new run runs":                           {func(f *Folder) { f.Version, f.Process, f.Run = "1.0.0", third, newRun }, 0, "over"},
+		"the new run has ended":                      {func(f *Folder) { f.Version, f.Running, f.Process, f.Run = "1.0.0", false, Run{}, third }, 0, "over"},
+		"the run before still ends":                  {func(f *Folder) { f.Version = "1.0.0" }, 0, "waits"},
+		"the run before is slow to end":              {func(f *Folder) { f.Version = "1.0.0" }, 2 * wait, "waits"},
+		"it has ended, and the new one starts":       {func(f *Folder) { f.Version, f.Running, f.Process = "1.0.0", false, Run{} }, 0, "waits"},
+		"no spec yet":                                {func(*Folder) {}, wait - time.Second, "waits"},
+		"no spec in time":                            {func(*Folder) {}, wait, "again"},
+		"started anew on the version that failed":    {func(f *Folder) { f.Process, f.Run = third, third }, wait, "again"},
+		"held, not running":                          {func(f *Folder) { f.Held, f.Running, f.Process = true, false, Run{} }, 0, "over"},
+		"held, still on the version that failed":     {func(f *Folder) { f.Held = true }, 0, "waits"},
+		"nothing known of its runs":                  {func(f *Folder) { f.Version, f.Running, f.Process, f.Run = "1.0.0", false, Run{}, Run{} }, 0, "waits"},
+		"the new run, seen by a warden started anew": {func(f *Folder) { f.Version, f.Process, f.Run = "1.0.0", third, Run{} }, 0, "over"},
+	} {
+		s, ok := Applied(State{Version: "2.0.0", Previous: "1.0.0", Stage: Back, Switched: []string{"a"}}, ReturnApplied, "a", newRun, t0)
+		if !ok || !Due(s, obs(t0, idle("a"))).Equal(t0.Add(wait)) {
+			t.Fatalf("%s: %+v, due %v", name, s, Due(s, obs(t0, idle("a"))))
+		}
+		f := onNew(idle("a"))
+		c.see(&f)
+		got := "waits"
+		next, effs := Step(s, obs(t0.Add(c.later), f))
+		if e, again := find(effs, Return); again && e.Folder == "a" && e.Version == "1.0.0" && e.Now == !f.Running {
+			got = "again"
+		} else if next.Over() {
+			got = "over"
+		} else if len(effs) != 0 {
+			got = "other"
+		}
+		if got != c.want {
+			t.Errorf("%s: %s, %+v, %+v", name, got, next, effs)
+		}
+		if got != "again" {
+			continue
+		}
+		if _, effs := Step(next, obs(t0.Add(5*wait), f)); len(effs) != 0 {
+			t.Errorf("%s: ordered twice: %+v", name, effs)
+		}
+		if next, ok = Applied(next, ReturnApplied, "a", newRun, t0.Add(5*wait)); !ok || len(next.Returning) != 1 || next.Returning[0].At.IsZero() {
+			t.Errorf("%s: carried out again: %+v", name, next)
+		}
+	}
+}
+
+// A return ordered and not carried out is ordered again after a warden's restart; the
+// new run of one carried out is waited for from then on.
+func TestResumeGoesOnWithAWayBack(t *testing.T) {
+	now := t0.Add(time.Hour)
+	s := State{Version: "2.0.0", Previous: "1.0.0", Stage: Back, Switched: []string{"a"},
+		Returning: []Returning{{Folder: "b", At: t0, Replaced: newRun}, {Folder: "c"}, {Folder: "gone", At: t0}}}
+	r, effs := Resume(s, obs(now, onNew(idle("a")), onNew(idle("b")), onNew(idle("c"))))
+	var ordered []string
+	for _, e := range effs {
+		if e.Kind == Return {
+			ordered = append(ordered, e.Folder)
+		}
+	}
+	if !slices.Equal(ordered, []string{"a", "c"}) || len(r.Returning) != 2 || !r.Returning[0].At.Equal(now) || !r.Returning[0].Replaced.Same(newRun) {
+		t.Fatalf("ordered %v, %+v", ordered, r)
+	}
+	if !s.Returning[0].At.Equal(t0) {
+		t.Error("the state given was changed")
 	}
 }
 

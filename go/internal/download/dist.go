@@ -55,6 +55,7 @@ const (
 type Dist interface {
 	Channel(ctx context.Context, name string) (string, error)
 	Manifest(ctx context.Context, version string) (Manifest, error)
+	Mark(ctx context.Context, version string) (string, error)
 	Install(ctx context.Context, m Manifest) (Installed, error)
 	InstallThen(ctx context.Context, m Manifest, then func(Installed) error) (Installed, error)
 	Download(ctx context.Context, m Manifest, path string) (Binary, error)

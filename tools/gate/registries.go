@@ -24,6 +24,7 @@ const (
 	kindHook     = "hook event"
 	kindService  = "kind of service"
 	kindChange   = "kind of change"
+	kindVersion  = "kind of version"
 	kindWay      = "delivery way"
 	kindCapable  = "capability"
 	kindExtCap   = "extension capability"
@@ -84,7 +85,9 @@ func init() {
 		{kind: kindChange, many: "kinds of change", name: wordNamePattern, nameIs: "a lowercase name", give: "ChangeKind", value: "ChangeKind", doc: true,
 			more: checkChange, use: registersChange, unused: "is never registered with Changes().Register outside the tests"},
 		{kind: kindService, many: "kinds of service", name: wordNamePattern, nameIs: "a lowercase name", give: "ServiceKind", value: "ServiceKind", doc: true},
-		{kind: kindWay, many: "delivery ways", name: wordNamePattern, nameIs: "a lowercase name", give: "DeliveryWay", value: "DeliveryWay", doc: true, more: checkWay},
+		{kind: kindVersion, many: "kinds of version", name: wordNamePattern, nameIs: "a lowercase name", give: "VersionKind", value: "VersionKind", doc: true,
+			more: needsText("Program", "Back")},
+		{kind: kindWay, many: "delivery ways", name: wordNamePattern, nameIs: "a lowercase name", give: "DeliveryWay", value: "DeliveryWay", doc: true, more: needsText("Label", "Statement")},
 		{kind: kindCapable, many: "capabilities", name: wordNamePattern, nameIs: "a lowercase name", give: "Capability", value: "Capability", doc: true},
 		{kind: kindExtCap, many: "extension capabilities", name: wordNamePattern, nameIs: "a lowercase name", give: "ExtensionCapability", value: "ExtensionCapability", doc: true},
 		{kind: kindEnvelope, many: "protocol types", name: wordNamePattern, nameIs: "a lowercase name", give: "ProtocolType", value: "ProtocolType", doc: true},
