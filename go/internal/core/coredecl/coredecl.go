@@ -234,8 +234,8 @@ var tools = []decl.Tool{
 		Description: "Withdraw or reject a pending nestbox change by its id.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
 	{Name: ToolCheckUpdate, Op: OpUpdateNw, Command: "update run", Confirm: decl.NoConfirm, Group: "update",
-		Description: "Check for and start updates of Claude Code and nestbox now. A new nestbox is switched to at once: every service " +
-			"restarts, the asking folder's last, and turns in progress are interrupted. Folders take a new Claude Code as update.restart says. Results come later in status and events.",
+		Description: "Check for and start updates of Claude Code and nestbox now; a new nestbox is switched to at once, which restarts every " +
+			"service, the asking folder's last, and interrupts turns in progress; folders take a new Claude Code as update.restart says; results come later in status and events.",
 		Schema: json.RawMessage(`{"type":"object","properties":{}}`)},
 }
 
@@ -318,7 +318,7 @@ var commands = []decl.Command{
 			"is renewed, a backup made or the usage read, the update moves no service but one that goes back from a version that " +
 			"failed.\n\n" +
 			"The command fetches and checks a new nestbox while everything runs, and names the extensions that cannot run on it " +
-			"and the folders at work, whose turns are interrupted. Ctrl+C cancels the update until the first service is stopped, " +
+			"and the folders at work, whose turns are interrupted. Ctrl+C cancels the update until the switch begins, " +
 			"and a restart of nestbox before that ends it. A version that needs all services stopped, as `nestbox update` then " +
 			"says, is never taken by itself, only by this command and the tool update_run. When the switch does not work, the " +
 			"earlier version runs again on its data as it was, and an event says why.\n\n" +

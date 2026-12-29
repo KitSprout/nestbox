@@ -312,10 +312,8 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 		m.convert(out.Asked, switchlog.KindRolling)
 	case err != nil:
 		m.fail(codeCheckFailure, "The check for a new nestbox failed: %s.", oneLine(err.Error()))
-		m.hurryWaiting()
 	case out.Outcome == api.OutcomeRefused:
 		m.fail(out.Reason, "nestbox %s was refused (%s).", out.Version, out.Reason)
-		m.hurryWaiting()
 	default:
 		m.nothingNew()
 	}

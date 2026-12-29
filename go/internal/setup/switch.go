@@ -501,6 +501,12 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 	if st.over != nil {
 		return j, nil // its journal is written when the other gives way (waiting.go)
 	}
+	// The warden may have handed its update to the keeper while this program was put in
+	// its place: from then on the journal is the keeper's.
+	if now, err := switchlog.Read(st.cfg.Layout.SwitchJournal()); err == nil && now.UnderWay() && now.ID != replaces && !givesWay(now) {
+		st.putBefore(j.To)
+		return nil, st.refusal(switchlog.StageCheck, switchlog.CodeRunning, &switchRuns{now})
+	}
 	if err := st.record(j); err != nil {
 		st.putBefore(j.To)
 		return nil, st.refusal(stage, switchlog.CodeNotRecorded, fmt.Errorf("the journal of the switch could not be written: %w", err))
@@ -767,7 +773,9 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 			return false, st.movedOr(err, st.refusal(j.Stage, refused.Code, refused))
 		}
 		j.End(switchlog.OutcomeFailed, refused.Code, refused.Message, st.cfg.Clock.Now())
-		if err := st.record(j); err != nil {
+		if now, err := switchlog.Read(st.cfg.Layout.SwitchJournal()); err == nil && now != nil && now.ID != j.ID {
+			// The keeper has put the journal of the one that it drives back: it stays.
+		} else if err := st.record(j); err != nil {
 			st.cfg.Log.WarnErr("switch.journal", logx.Code(err, switchlog.CodeNotRecorded), "the refusal could not be written into the journal")
 		}
 		st.putBefore(j.To)

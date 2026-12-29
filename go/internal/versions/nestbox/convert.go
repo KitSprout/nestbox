@@ -258,9 +258,6 @@ func (m *Part) findAgain(r *run) {
 // update run that has joined it: no check follows that would take its options.
 func (m *Part) failAgain(code, format string, a ...any) {
 	m.fail(code, format, a...)
-	if m.asked != nil {
-		m.hurryWaiting()
-	}
 	m.asked = nil
 }
 
@@ -274,24 +271,38 @@ func (m *Part) handed(v string) {
 }
 
 // nothingNew ends the run that found nothing to update to. An update to this very
-// version whose services come over is made at once instead of waiting for idle folders.
+// version whose services come over is made at once instead of waiting for idle folders, any
+// other switch under way is named, and a service that still runs the version before moves.
 func (m *Part) nothingNew() {
 	r := m.run
-	if j := m.brings(); j != nil {
+	switch j := m.c.Facts().Switching(); {
+	case m.brings() != nil:
 		r.p.To, r.p.Interrupts = j.To, m.working(false)
 		if job := m.jobBefore(); job != "" {
 			r.p.Lines = append(r.p.Lines, "Waiting for "+api.JobEnd(job)+".")
 		}
-		if len(r.p.Interrupts) > 0 {
-			r.p.Lines = append(r.p.Lines, interruptsLine(r.p.Interrupts))
-		}
+		m.nameInterrupts()
 		m.handed(j.To)
-	} else {
+	case j != nil:
+		r.p.To = j.To
+		m.fail(switchlog.CodeRunning, "Another switch, to nestbox %s, is under way (%s).", j.To, j.Stage)
+		return
+	default:
+		behind := m.behind()
+		r.p.Interrupts = slices.DeleteFunc(m.working(false), func(f string) bool { return !slices.Contains(behind, f) })
+		m.nameInterrupts()
 		r.p.State = runNone
 		m.dropStanding()
 		m.changed()
 	}
 	m.hurryWaiting()
+}
+
+// nameInterrupts adds the line that names the folders whose turns the run interrupts.
+func (m *Part) nameInterrupts() {
+	if p := &m.run.p; len(p.Interrupts) > 0 {
+		p.Lines = append(p.Lines, interruptsLine(p.Interrupts))
+	}
 }
 
 // convert begins the update that the check of an update run found, by a switch of
@@ -401,6 +412,12 @@ func (m *Part) goOn() {
 			m.waitsFor(job)
 		}
 		return
+	}
+	if m.up != nil && m.up.j.WaitingFor != nil { // the job has ended
+		if err := m.rewrite(func(j *switchlog.Journal) { j.WaitingFor = nil }); err != nil {
+			m.notWritten(err)
+			return
+		}
 	}
 	if m.otherSwitch() {
 		return

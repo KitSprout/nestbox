@@ -1,18 +1,21 @@
 package nestbox
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/jobs"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
+	"nestbox/internal/placing"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/items"
 )
@@ -33,42 +36,36 @@ func (e *env) online(folder, state, reason string) {
 	e.Settle()
 }
 
-// brought is the new version's warden in the stage `services` of an update asked for from
-// the folder asked, with the services online that ran before.
-func brought(t *testing.T, asked string) *env {
-	t.Helper()
-	folders := []string{"docs", "web"}
-	e := updated(t, setup{folders: folders, journal: askedAt(switchlog.StageWarden, asked), were: folders})
-	e.SwitchGoesTo(askedAt(switchlog.StageServices, asked))
-	return e
-}
-
 // One service is restarted onto the new version though a turn runs in it, the others run
-// on, and once it is online the keeper is told to go on, once.
+// on, and once it is online, and not by what is known of the one before, the keeper is told
+// to go on, once and not during a job.
 func TestAnUpdateAskedForTriesOneServiceWhileTheOthersRunOn(t *testing.T) {
 	t.Parallel()
-	e := brought(t, "docs")
+	folders := []string{"docs", "web"}
+	e := updated(t, setup{folders: folders, journal: askedAt(switchlog.StageWarden, "docs"), were: folders})
+	e.Keeper.Lingers = true
+	e.SwitchGoesTo(askedAt(switchlog.StageServices, "docs"))
 	e.busy(true, "web", "docs", core.EntryFolder)
 	e.Advance(specLook)
 	e.wantRestarts("in the stage services", "web")
-	if e.runs("web") != "1.1.0" || len(e.judged()) != 1 && len(e.judged()) != 0 {
-		t.Fatalf("web runs %q", e.runs("web"))
-	}
 	if !core.JobRuns(e.w.c, jobs.Switch) {
 		t.Error("a job would begin meanwhile")
 	}
-	got := e.judged()
-	if len(got) == 0 {
-		e.online("web", "online", "")
-		got = e.judged()
+	if n := len(e.judged()); n != 0 {
+		t.Fatalf("judged by the service that ends: %+v", e.judged())
 	}
-	if !slices.Equal(got, []ipc.SwitchCanary{{Folder: "web", OK: true}}) {
-		t.Fatalf("told the keeper %+v", got)
+	e.Keeper.EndStopped()
+	e.Settle()
+	if got := e.judged(); e.runs("web") != "1.1.0" || !slices.Equal(got, []ipc.SwitchCanary{{Folder: "web", OK: true}}) {
+		t.Fatalf("web runs %q, told the keeper %+v", e.runs("web"), got)
 	}
 	e.wantProceeds("before the keeper has written it down", 0)
+	e.job(jobs.LoginRenewal, true)
 	j := askedAt(switchlog.StageServices, "docs")
 	j.Canary = &switchlog.Canary{Folder: "web", OK: true}
 	e.SwitchGoesTo(j)
+	e.wantProceeds("during a job", 0)
+	e.job(jobs.LoginRenewal, false)
 	e.wantProceeds("after it", 1)
 	e.busy(false, "web", "docs", core.EntryFolder)
 	e.wantProceeds("later", 1)
@@ -80,6 +77,28 @@ func TestAnUpdateAskedForTriesOneServiceWhileTheOthersRunOn(t *testing.T) {
 		t.Errorf("judged once more: %+v", e.judged())
 	}
 	e.wantProceeds("after a restart", 2)
+}
+
+// A new warden that starts again takes up the service that was restarted before, though it
+// was not online yet and counts as none that was.
+func TestTheServiceThatWasTriedIsTakenUpAgainByTheNextWarden(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{folders: []string{"docs", "web"}, journal: askedAt(switchlog.StageWarden, ""), were: []string{"docs", "web"}})
+	e.online("docs", "starting", "")
+	e.SwitchGoesTo(askedAt(switchlog.StageServices, ""))
+	e.Advance(specLook)
+	e.wantRestarts("the first one", "docs")
+	e.w.were = []string{"web"} // docs is on its way
+	e.Restart()
+	e.Advance(specLook)
+	e.wantRestarts("after a restart", "docs")
+	if n := len(e.judged()); n != 0 {
+		t.Fatalf("judged: %+v", e.judged())
+	}
+	e.online("docs", "online", "")
+	if got := e.judged(); !slices.Equal(got, []ipc.SwitchCanary{{Folder: "docs", OK: true}}) {
+		t.Errorf("told the keeper %+v", got)
+	}
 }
 
 func TestAFirstServiceThatDoesNotComeBackInTheStageServices(t *testing.T) {
@@ -142,6 +161,17 @@ func TestEveryServiceStartsTogetherAfterOneWasTried(t *testing.T) {
 		t.Errorf("running %v after the end", got)
 	}
 
+	// One that waits for a person says nothing for the version while others can.
+	h := start()
+	h.online("api", "needs_action", "login_invalid")
+	if got := h.judged(); len(got) != 0 {
+		t.Errorf("by a service that needs a person: %+v", got)
+	}
+	h.online("web", "needs_action", "login_invalid")
+	if got := h.judged(); len(got) != 1 || !got[0].OK || got[0].Reason != "login_invalid" {
+		t.Errorf("with no other: %+v", got)
+	}
+
 	f := start()
 	f.online("api", "down", "exit 1")
 	f.online("web", "down", "exit 2")
@@ -166,6 +196,92 @@ func TestUpdateRunFinishesTheUpdateThatWaitsAtOnce(t *testing.T) {
 	}
 	e.wantProceeds("asked for", 1)
 	e.wantRestarts("asked for", core.EntryFolder)
+	if m, _ := e.Keeper.Last(ipc.TypeSwitchProceed); m.Asked == nil || m.Asked.Type != switchlog.AskedByTerminal {
+		t.Errorf("the keeper was told %+v", m.Asked)
+	}
+}
+
+// Beside any other switch under way update run changes nothing and names it, also one to
+// the version that it would take.
+func TestUpdateRunNamesTheSwitchUnderWay(t *testing.T) {
+	t.Parallel()
+	automatic := journalAt(switchlog.KindRolling, switchlog.CallerAutomatic, switchlog.StageWarden)
+	for name, j := range map[string]*switchlog.Journal{"on trial by itself": automatic, "asked for": askedAt(switchlog.StageServices, "")} {
+		e := newEnv(t, setup{version: "1.1.0", plugin: "1.1.0", journal: j, held: []string{"a", core.EntryFolder}})
+		e.site.Publish("1.1.0", script("1.1.0"))
+		e.updateNow()
+		if p := e.progress(); p.Outcome != outcomeFailed || p.Code != switchlog.CodeRunning || !strings.HasPrefix(p.Error, "Another switch, to nestbox 1.1.0, is under way (") {
+			t.Errorf("%s: %+v", name, p)
+		}
+		if e.m.st.Forced != "" {
+			t.Errorf("%s: kept for later: %+v", name, e.m.st)
+		}
+	}
+}
+
+// Where the check fails, or the newer release is refused, the update that waits goes on
+// waiting: nothing is cut short for a command that says it failed.
+func TestAFailedUpdateRunLeavesTheUpdateThatWaits(t *testing.T) {
+	t.Parallel()
+	for name, spoil := range map[string]func(e *env){
+		"no site": func(e *env) { e.offline() },
+		"a refused release": func(e *env) {
+			e.site.Publish("1.2.0", script("1.2.0"))
+			e.site.SetAsset("1.2.0", "SHA256SUMS.sig", []byte("ed25519 0000000000000000 AAAA\n"))
+		},
+	} {
+		e := updated(t, setup{journal: atServices()})
+		e.busy(true, "a")
+		spoil(e)
+		e.updateNow()
+		if p := e.progress(); p.Outcome != outcomeFailed {
+			t.Errorf("%s: %+v", name, p)
+		}
+		e.wantProceeds(name, 0)
+	}
+}
+
+// With nothing newer a service that still runs the version before moves at once, and a
+// turn that this ends is named.
+func TestUpdateRunNamesTheTurnOfAServiceLeftBehind(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{})
+	e.binAt("1.1.0")
+	e.busy(true, "a")
+	e.health("1.1.0", "1.1.0")
+	e.updateNow()
+	if p := e.progress(); p.State != runNone || !slices.Equal(p.Lines, []string{"Working now and interrupted by the update: a."}) || e.runs("a") != "1.1.0" {
+		t.Errorf("%+v, a runs %q", p, e.runs("a"))
+	}
+}
+
+// An update that was written down for the keeper and not sent is sent by the next warden.
+func TestAnUpdateAskedForThatWasNotSentIsSentByTheNextWarden(t *testing.T) {
+	t.Parallel()
+	j := askedAt(switchlog.StageWarden, "")
+	j.Driver = nil
+	e := newEnv(t, setup{update: "nestbox = \"off\"\n", journal: j})
+	if up := e.handed(); len(up) != 1 || up[0].ID != j.ID {
+		t.Fatalf("handed over %+v", up)
+	}
+}
+
+// Ctrl+C on an update run that joined a check by itself ends what the user asked for, and
+// not the other's journal.
+func TestACancelLeavesTheUpdateByItselfThatWasJoined(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{update: hourly})
+	publish(e.site, info("1.1.0", "1.0.0", "1.0.0"))
+	read := e.m.readExe
+	e.m.readExe = func(ctx context.Context, c clock.Clock, exe string) (placing.Says, error) {
+		e.post(coredecl.OpUpdateNw, struct{}{})
+		e.post(OpUpdateCancel, struct{}{})
+		return read(ctx, c, exe)
+	}
+	e.Advance(time.Hour)
+	if p, up := e.progress(), e.handed(); p.Outcome != outcomeCancelled || len(up) != 1 || up[0].Caller != switchlog.CallerAutomatic || e.m.st.LastSwitch != nil {
+		t.Fatalf("%+v, handed over %+v, the last switch %+v", p, up, e.m.st.LastSwitch)
+	}
 }
 
 // An update asked for goes on beside an extension that the new version cannot run, and
@@ -246,5 +362,20 @@ func TestAnUpdateAskedForSaysThatItsReleaseWasRefused(t *testing.T) {
 				t.Errorf("%s, refused before %v: %+v", name, again, p)
 			}
 		}
+	}
+}
+
+// What an update waited for is not shown any more once it has ended.
+func TestAJobThatHasEndedIsNotWaitedForAnyMore(t *testing.T) {
+	t.Parallel()
+	e := convertEnv(t, setup{}, needsClaude("1.1.0"))
+	e.job(jobs.Backup, true)
+	e.updateNow()
+	if s := e.m.Versions().Switch; s == nil || s.WaitingFor != jobs.Backup {
+		t.Fatalf("shown %+v", s)
+	}
+	e.job(jobs.Backup, false)
+	if s := e.m.Versions().Switch; e.w.wanted == nil || s == nil || s.Stage != "check" || s.WaitingFor != "" {
+		t.Errorf("while Claude Code is updated first: %+v", s)
 	}
 }

@@ -245,7 +245,7 @@ func (m *Part) waitsFor(job string) {
 
 // cancelled writes that the user ended the update that this warden drives.
 func (m *Part) cancelled() {
-	if m.up == nil {
+	if m.up == nil || !m.up.run { // one by itself, which it had joined, is not the user's to end
 		return
 	}
 	err := m.rewrite(func(j *switchlog.Journal) { j.End(switchlog.OutcomeFailed, switchlog.CodeCancelled, "", m.c.Now()) })
@@ -353,7 +353,11 @@ func (m *Part) goOnWith(j *switchlog.Journal) {
 	m.proceeded = j.ID
 	m.tellJobs() // from now on this warden can end at any moment
 	m.c.Log().Info("nestbox.upgrade", "the services have come over: the keeper goes on with the update", "version", j.To, "switch", j.ID)
-	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeSwitchProceed, CID: j.ID, SwitchID: j.ID}, func(a ipc.Message) {
+	msg := ipc.Message{Type: ipc.TypeSwitchProceed, CID: j.ID, SwitchID: j.ID}
+	if by := m.st.By; j.Caller == switchlog.CallerAutomatic && by != nil && m.optsFor(j.To).Now {
+		msg.Asked = &ipc.Asked{Type: by.Type, Folder: by.Folder, Session: by.Session, Address: by.Address}
+	}
+	m.c.Services().Keeper(msg, func(a ipc.Message) {
 		if !a.Refused() {
 			return
 		}

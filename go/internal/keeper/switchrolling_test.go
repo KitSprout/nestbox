@@ -1027,6 +1027,12 @@ func TestANewWardenThatKeepsEndingWhileTheServicesComeOver(t *testing.T) {
 				r.sayHello("warden", switchTo)
 				r.waitRecords("warden.hello", len(r.findRecords("warden.start", nil)))
 			}
+			for range 3 { // by its own request, which is no failure
+				if a := r.request(ipc.Message{Type: ipc.TypeWardenEnding, ID: "end"}); !a.OK {
+					t.Fatal(a.Error)
+				}
+				end(0)
+			}
 			end(0)
 			end(1)
 			if caller == "by itself" { // which waits for longer than that
@@ -1068,5 +1074,43 @@ func TestAnUpdateWhoseFirstServiceIsNeverJudged(t *testing.T) {
 	s.clk.Advance(3 * 24 * time.Hour)
 	if j := readJournal(t, s.layout); j.Result != nil || j.Stage != switchlog.StageServices {
 		t.Fatalf("by itself: %+v", j)
+	}
+}
+
+// How the first service did is what the warden goes on by: where it cannot be written down
+// the update goes back, and says nothing against the version.
+func TestAFirstServiceWhoseVerdictCannotBeWrittenDown(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("the superuser writes everywhere")
+	}
+	r := startRolling(t, switchHost(t))
+	r.toServices(askedFor)
+	dir := filepath.Dir(r.layout.SwitchJournal())
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	r.send(ipc.Message{Type: ipc.TypeSwitchCanary, ID: "c", Canary: &ipc.SwitchCanary{Folder: "a", OK: true}})
+	r.waitRecord("switch.end", nil)
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.untilResult()
+	r.wantReturned(switchlog.StageServices, switchlog.CodeNotRecorded, false)
+}
+
+// An update by itself that the user has made at once is one asked for from there on: it
+// has no trial, and its journal names who asked.
+func TestAnUpdateThatIsMadeAtOnceHasNoTrialAnyMore(t *testing.T) {
+	t.Parallel()
+	r := startRolling(t, switchHost(t))
+	id := r.toServices(byItself).ID
+	if a := r.request(ipc.Message{Type: ipc.TypeSwitchProceed, ID: "go", SwitchID: id, Asked: &ipc.Asked{Type: "session", Folder: "web"}}); !a.OK {
+		t.Fatal(a.Error)
+	}
+	j := r.waitExec(r.execs, r.layout.NestboxExe(switchTo)).journal
+	if j.Caller != switchlog.CallerUpdate || stabilityWait(j) != 0 || j.AskedBy == nil || j.AskedBy.Folder != "web" || j.WaitingFor != nil {
+		t.Errorf("the journal %+v, asked by %+v", j, j.AskedBy)
 	}
 }

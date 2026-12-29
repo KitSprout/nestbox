@@ -179,7 +179,10 @@ func (m *Part) chooseBrought(j *switchlog.Journal) {
 	if m.toldFirst == j.ID || m.c.Facts().Keeper().State != facts.KeeperRunning {
 		return
 	}
-	folder := pickFirst(slices.DeleteFunc(m.wereOnline(), func(c candidate) bool { return c.held }), askedFrom(j))
+	folder := m.moved(askedFrom(j))
+	if folder == "" {
+		folder = pickFirst(slices.DeleteFunc(m.wereOnline(), func(c candidate) bool { return c.held }), askedFrom(j))
+	}
 	if folder == "" {
 		m.toldFirst = j.ID
 		m.firstDone("", true, "")
@@ -199,6 +202,25 @@ func (m *Part) chooseBrought(j *switchlog.Journal) {
 		m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate, Now: true})
 	}
 	m.lookAtFirst()
+}
+
+// moved is a folder whose service is to run this version already, "" for none: the one that
+// a warden before this one had restarted, whether or not it has come online since. That of
+// the folder that asked counts only where no other has.
+func (m *Part) moved(asked string) string {
+	last := ""
+	for _, folder := range m.c.Facts().Folders() {
+		if en, _ := m.c.Facts().Enabled(folder); !en || !m.c.Servers().OfKeeper(folder) || len(m.c.Services().Holds(ipc.Folder(folder))) > 0 {
+			continue
+		}
+		if sp, ok := m.c.Servers().Spec(folder); ok && pluginVersion(m.c.Layout().NestboxVersions(), sp.Env) == m.c.Version() {
+			if folder != asked {
+				return folder
+			}
+			last = folder
+		}
+	}
+	return last
 }
 
 // firstLook is what the warden sees of the first service at one moment.
@@ -252,7 +274,7 @@ func (m *Part) lookAtFirst() {
 		return
 	}
 	now, next := m.c.Now(), time.Time{}
-	failed := ""
+	failed, passed, why := "", "", "" // passed: one that says nothing against the version, by why
 	for _, s := range m.first.of {
 		p, _ := m.c.Servers().State(s.folder)
 		running := p.State == ipc.StateRunning && p.PID != s.pid
@@ -266,6 +288,8 @@ func (m *Part) lookAtFirst() {
 		reachable, known := f.Network()
 		done, ok, reason := firstLook{verdict: v, running: running, network: reachable || !known, waited: !now.Before(s.by)}.judge()
 		switch {
+		case done && ok && reason != "":
+			passed, why = s.folder, reason
 		case done && ok:
 			m.endFirst()
 			m.firstDone(s.folder, true, reason)
@@ -275,6 +299,11 @@ func (m *Part) lookAtFirst() {
 		case next.IsZero() || s.by.Before(next):
 			next = s.by
 		}
+	}
+	if next.IsZero() && passed != "" {
+		m.endFirst()
+		m.firstDone(passed, true, why)
+		return
 	}
 	if next.IsZero() {
 		folder := m.first.of[len(m.first.of)-1].folder

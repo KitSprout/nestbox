@@ -214,12 +214,8 @@ func TestWhatUpdateRunAskedForEndsOnceItIsComplete(t *testing.T) {
 func TestUpdateRunsOptionsReachAWaitingUpdateWhateverTheCheckFinds(t *testing.T) {
 	t.Parallel()
 	for name, site := range map[string]func(e *env){
-		"no release":       func(e *env) {},
-		"an older release": func(e *env) { e.site.Publish("1.0.0", script("1.0.0")) },
-		"a bad release": func(e *env) {
-			e.site.Publish("1.2.0", script("1.2.0"))
-			e.site.SetAsset("1.2.0", "SHA256SUMS.sig", []byte("ed25519 0000000000000000 AAAA\n"))
-		},
+		"no release":        func(e *env) {},
+		"an older release":  func(e *env) { e.site.Publish("1.0.0", script("1.0.0")) },
 		"a check under way": func(e *env) { e.post(coredecl.OpUpdateNw, struct{}{}) },
 	} {
 		e := updated(t, setup{journal: atServices()})

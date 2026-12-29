@@ -235,7 +235,12 @@ func (k *keeper) onSwitchProceed(m ipc.Message, ack func(error)) {
 		ack(logx.Code(errors.New("no such switch of versions waits for its services"), ipc.CodeNoProceed))
 		return
 	}
-	err := k.begin(switchlog.StageKeeper, nil)
+	err := k.begin(switchlog.StageKeeper, func(j *switchlog.Journal) {
+		if a := m.Asked; a != nil { // from here on it is one that the user asked for: without a trial, that folder last
+			j.Caller, j.Trial = switchlog.CallerUpdate, nil
+			j.AskedBy = &switchlog.Asker{Type: a.Type, Folder: a.Folder, Session: a.Session, Address: a.Address}
+		}
+	})
 	ack(err)
 	if err != nil {
 		k.switchFailed(err)

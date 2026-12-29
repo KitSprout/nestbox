@@ -79,8 +79,8 @@ var keyTrial = settings.DurationOrZero("update.trial", "2m", decl.Host, settings
 	}),
 	settings.Takes("a duration of at least 1m, or 0 for no trial"),
 	settings.Doc("How long a new nestbox must run well before it replaces the old one; 0 does not wait."),
-	settings.Details("An update that keeps the services running has two such waits, for the background process and then for the "+
-		"program that keeps them running; one that needs them all stopped has none. The earlier version comes back when the new one fails within its time. At 0 a version that "+
+	settings.Details("An update by itself that keeps the services running has two such waits, for the background process and then for the "+
+		"program that keeps them running; one that needs them all stopped, or that you ask for, has none. The earlier version comes back when the new one fails within its time. At 0 a version that "+
 		"does not start still goes back, and a failure after its start does not. A change counts from the next trial."),
 	settings.Example("1m", "Take a new version after about two minutes."),
 	settings.Example("0", "Do not wait for a new version to prove itself."))
