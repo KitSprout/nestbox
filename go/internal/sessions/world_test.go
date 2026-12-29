@@ -116,9 +116,41 @@ func (w *world) sessionProc(pid int, id string, start time.Time) {
 
 func (w *world) busy(folder string) bool { return w.c.Facts().Busy(ipc.Folder(folder)) }
 
-func (w *world) list(all bool) []sessions.Entry {
+// entry is a session as it is listed, "" and 0 where the answer has null.
+type entry struct {
+	sessions.Entry
+	Address, Title, Activity, Model string
+	Turns                           int
+	LastSignalAt                    time.Time
+}
+
+// listing is the answer of a list with its sessions read so.
+type listing struct {
+	sessions.ListReply
+	Sessions []entry
+}
+
+func (l *listing) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, &l.ListReply); err != nil {
+		return err
+	}
+	for _, e := range l.ListReply.Sessions {
+		l.Sessions = append(l.Sessions, entry{Entry: e, Address: plain(e.Address), Title: plain(e.Title), Activity: plain(e.Activity),
+			Model: plain(e.Model), Turns: plain(e.Turns), LastSignalAt: plain(e.LastSignalAt)})
+	}
+	return nil
+}
+
+func plain[T any](v *T) (out T) {
+	if v != nil {
+		out = *v
+	}
+	return out
+}
+
+func (w *world) list(all bool) []entry {
 	w.t.Helper()
-	var r sessions.ListReply
+	var r listing
 	w.Decode(w.Call(coretest.Terminal(), true, sessions.OpList, sessions.ListArgs{All: all}), &r)
 	return r.Sessions
 }

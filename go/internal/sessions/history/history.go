@@ -17,8 +17,6 @@ package history
 
 import (
 	"database/sql"
-	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -56,8 +54,8 @@ type Record struct {
 	Address  *string     `json:"address" doc:"its address"`
 	Title    *string     `json:"title" doc:"its title"`
 	Folder   string      `json:"folder" doc:"its folder's short name"`
-	State    string      `json:"state" doc:"as in nestbox sessions" unsure:"unknown"`
-	Activity string      `json:"activity" doc:"as in nestbox sessions" words:"turn=working" unsure:"unknown"`
+	State    string      `json:"state" doc:"as in nestbox sessions"`
+	Activity string      `json:"activity" doc:"as in nestbox sessions" is:"text or null" unsure:"unknown"`
 	Turns    int         `json:"turns" doc:"how many turns it had had"`
 	Model    *string     `json:"model" doc:"the model of its last reply"`
 	Context  *ContextUse `json:"context" doc:"its context use then"`
@@ -127,9 +125,11 @@ type Looker interface {
 
 // Config is what the module declares and gives.
 type Config struct {
-	// Active is the state of an active session; Rows is how many rows a
+	// Active is the state of an active session, Unknown what one does whose folder's
+	// service is not running; Rows is how many rows a
 	// tool's reply has without a limit and MaxRows the largest limit it takes.
 	Active        string
+	Unknown       string
 	Rows, MaxRows int
 	// The settings of the history, read when they are needed.
 	On        func() bool
@@ -139,6 +139,15 @@ type Config struct {
 	Look func(now time.Time) Looker
 	// BadArgs answers a call that is wrong in its arguments.
 	BadArgs func(call *core.Call, format string, a ...any)
+}
+
+// activity is what a row says that its session did: an active one always does
+// something, and the rows of before have nothing for one whose service was not running.
+func (c Config) activity(state, activity string) string {
+	if activity == "" && state == c.Active {
+		return c.Unknown
+	}
+	return activity
 }
 
 // History is the sessions history of one module.
@@ -191,6 +200,7 @@ func (h *History) lastRows(tx *store.Tx, into map[string]Mark) error {
 			return err
 		}
 		mk.HasUsed, mk.Used = used.Valid, used.Int64
+		mk.Activity = h.cfg.activity(mk.State, mk.Activity)
 		into[id] = mk
 	}
 	return rows.Err()
@@ -368,10 +378,14 @@ func (h *History) Answer(call *core.Call) {
 		}
 		defer rows.Close()
 		for rows.Next() {
-			rec, err := scanRecord(rows)
+			rec, ttl, err := scanRecord(rows)
 			if err != nil {
 				return err
 			}
+			if rec.State == h.cfg.Active && rec.Context != nil {
+				rec.Context.WithCache(ttl)
+			}
+			rec.Activity = h.cfg.activity(rec.State, rec.Activity)
 			rep.Records = append(rep.Records, rec)
 		}
 		return rows.Err()
@@ -384,14 +398,15 @@ func (h *History) Answer(call *core.Call) {
 	call.Reply(rep)
 }
 
-func scanRecord(sc interface{ Scan(...any) error }) (Record, error) {
+// scanRecord reads a row, and the lifetime that its session's cache had.
+func scanRecord(sc interface{ Scan(...any) error }) (Record, time.Duration, error) {
 	var r Record
 	var at, responseAt, ttl int64
 	var address, title, model, source string
 	var used, window sql.NullInt64
 	if err := sc.Scan(&at, &r.ID, &address, &r.Folder, &title, &r.State, &r.Activity, &r.Turns, &model, &used, &window,
 		&source, &responseAt, &ttl); err != nil {
-		return r, err
+		return r, 0, err
 	}
 	r.ReadAt = time.UnixMilli(at).UTC()
 	null := func(s string) *string {
@@ -402,42 +417,7 @@ func scanRecord(sc interface{ Scan(...any) error }) (Record, error) {
 	}
 	r.Address, r.Title, r.Model = null(address), null(title), null(model)
 	if used.Valid {
-		u := &ContextUse{UsedTokens: used.Int64, WindowSource: source, ResponseAt: time.UnixMilli(responseAt).UTC()}
-		if window.Valid && window.Int64 > 0 {
-			w := window.Int64
-			p := math.Round(float64(used.Int64)*1000/float64(w)) / 10
-			u.WindowTokens, u.Percent = &w, &p
-		}
-		r.Context = u.WithCache(time.Duration(ttl) * time.Second)
+		r.Context = Use(used.Int64, time.UnixMilli(responseAt), window.Int64, source)
 	}
-	return r, nil
-}
-
-// leftAt is the time a cache had left, in its largest whole unit, or cold.
-func leftAt(d time.Duration) string {
-	switch {
-	case d < time.Second:
-		return "cold"
-	case d < time.Minute:
-		return fmt.Sprintf("%ds", d/time.Second)
-	case d < time.Hour:
-		return fmt.Sprintf("%dm", d/time.Minute)
-	}
-	return fmt.Sprintf("%dh", d/time.Hour)
-}
-
-func orDash(s *string) string {
-	if s == nil {
-		return "-"
-	}
-	return *s
-}
-
-// recordingLine says whether the history is kept, as the reply's
-// recording member does.
-func recordingLine(r Recording) string {
-	if !r.On {
-		return "Recording is off."
-	}
-	return fmt.Sprintf("Recording is on (every %s, kept %s).", r.Interval, r.Retention)
+	return r, time.Duration(ttl) * time.Second, nil
 }

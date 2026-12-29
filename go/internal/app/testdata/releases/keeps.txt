@@ -28,8 +28,8 @@ reports_host: id
 reports_progress: began, due, extension, next, reason, taken, tokens, tries, until
 selfupdate_state: failing_since, forced, forced_by, forced_no_trial, forced_now, id, keeper_wait_since, last_check_at, last_found, last_outcome, last_success_at, prev_warden, previous_bin, switch_told, updated_at, waiting, warden_version
 selfupdate_versions: placed_at, reason, sha256, state, version
-sessions: activity, address, created, ended, folder, id, kind, last_signal, last_signal_at, local_id, model, seq, state, title, titled, track, transcript, updated
-sessions_history: activity, address, at, cache_ttl, folder, id, model, response_at, session, state, title, turns, used, window, window_source
+sessions: address, created, ended, folder, id, last_signal, last_signal_at, local_id, model, seq, state, title, titled, transcript, updated
+sessions_history: address, at, cache_ttl, folder, id, model, response_at, session, state, title, turns, used, window, window_source
 sessions_seq: next, short
 sessions_signals: at, id
 setup_steps: at, name, value

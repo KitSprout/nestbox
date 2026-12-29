@@ -189,12 +189,12 @@ func (m *Module) takeScan(services map[int]string, out scan.Out) {
 // its end ended without a Stop. A turn still sending signals, or one just
 // started whose start the copy may not show yet, is left to its hooks.
 func interrupted(t activity.Track, now time.Time) bool {
-	return (t.Activity == activity.Turn || t.Activity == activity.Waiting) && now.Sub(t.LastSignalAt) >= idleDetectBound
+	return (t.Activity == activity.Working || t.Activity == activity.Waiting) && now.Sub(t.LastSignalAt) >= idleDetectBound
 }
 
 // inTurn reports a turn under way: one whose end is not judged yet.
 func inTurn(t activity.Track, now time.Time) bool {
-	return (t.Activity == activity.Turn || t.Activity == activity.Waiting) && !interrupted(t, now)
+	return (t.Activity == activity.Working || t.Activity == activity.Waiting) && !interrupted(t, now)
 }
 
 // NotifyProcesses and ProcessesNotice are the core's notification of the

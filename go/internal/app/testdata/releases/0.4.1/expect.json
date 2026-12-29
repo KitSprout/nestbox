@@ -819,7 +819,64 @@
       },
       "becomes": {
         "organization": "''"
-      }
+      },
+      "also": [
+        {
+          "where": "address = 'studio/web/2'",
+          "row": {
+            "activity": "'turn'",
+            "address": "'studio/web/2'",
+            "created": "1798387225606",
+            "ended": "0",
+            "folder": "'web'",
+            "id": "'cse_fake51961_1798387224484988000'",
+            "kind": "'service'",
+            "last_signal": "'UserPromptSubmit'",
+            "last_signal_at": "1798387225676",
+            "local_id": "'local-web-2'",
+            "model": "''",
+            "seq": "2",
+            "state": "'active'",
+            "title": "''",
+            "titled": "0",
+            "track": "'{\"Activity\":\"turn\",\"Since\":\"2026-12-27T16:00:25.676826Z\",\"LastSignal\":\"UserPromptSubmit\",\"LastSignalAt\":\"2026-12-27T16:00:25.676826Z\",\"Tasks\":null,\"Turns\":1,\"FirstTurnAt\":\"2026-12-27T16:00:25.676826Z\",\"Context\":null,\"ContextFor\":\"0001-01-01T00:00:00Z\",\"ActivityAt\":\"2026-12-27T16:00:25.676826Z\",\"ActivityBy\":\"UserPromptSubmit\",\"PromptAt\":\"2026-12-27T16:00:25.676826Z\",\"SaidAt\":\"2026-12-27T16:00:25.676826Z\",\"HeardAt\":\"2026-12-27T16:00:25.676826Z\"}'",
+            "transcript": "''",
+            "updated": "1798387225676"
+          },
+          "becomes": {
+            "activity": "'working'",
+            "organization": "''",
+            "track": "'{\"Activity\":\"working\",\"Since\":\"2026-12-27T16:00:25.676826Z\",\"LastSignal\":\"UserPromptSubmit\",\"LastSignalAt\":\"2026-12-27T16:00:25.676826Z\",\"Tasks\":null,\"Turns\":1,\"FirstTurnAt\":\"2026-12-27T16:00:25.676826Z\",\"Context\":null,\"ContextFor\":\"0001-01-01T00:00:00Z\",\"ActivityAt\":\"2026-12-27T16:00:25.676826Z\",\"ActivityBy\":\"UserPromptSubmit\",\"PromptAt\":\"2026-12-27T16:00:25.676826Z\",\"SaidAt\":\"2026-12-27T16:00:25.676826Z\",\"HeardAt\":\"2026-12-27T16:00:25.676826Z\"}'"
+          }
+        },
+        {
+          "where": "id = 'd7eaceef-954c-4e87-a283-5f0aa153dfd8'",
+          "row": {
+            "activity": "'idle'",
+            "address": "''",
+            "created": "1798387178662",
+            "ended": "1798387183272",
+            "folder": "'infra'",
+            "id": "'d7eaceef-954c-4e87-a283-5f0aa153dfd8'",
+            "kind": "'manual'",
+            "last_signal": "''",
+            "last_signal_at": "0",
+            "local_id": "'d7eaceef-954c-4e87-a283-5f0aa153dfd8'",
+            "model": "''",
+            "seq": "0",
+            "state": "'ended'",
+            "title": "''",
+            "titled": "0",
+            "track": "'{\"Activity\":\"idle\",\"Since\":\"0001-01-01T00:00:00Z\",\"LastSignal\":\"\",\"LastSignalAt\":\"0001-01-01T00:00:00Z\",\"Tasks\":null,\"Turns\":0,\"FirstTurnAt\":\"0001-01-01T00:00:00Z\",\"HandPID\":45073,\"HandRun\":\"1798387178.655122\",\"HandClaude\":\"2.1.330\",\"Context\":null,\"ContextFor\":\"0001-01-01T00:00:00Z\",\"ActivityAt\":\"0001-01-01T00:00:00Z\",\"ActivityBy\":\"\",\"PromptAt\":\"0001-01-01T00:00:00Z\"}'",
+            "transcript": "''",
+            "updated": "1798387183272"
+          },
+          "becomes": {
+            "kind": "'by_hand'",
+            "organization": "''"
+          }
+        }
+      ]
     },
     "sessions_history": {
       "before": 27,
@@ -841,6 +898,9 @@
         "used": "20000",
         "window": "200000",
         "window_source": "'model'"
+      },
+      "becomes": {
+        "activity": "'working'"
       }
     },
     "sessions_seq": {

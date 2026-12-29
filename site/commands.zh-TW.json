@@ -852,12 +852,12 @@
     "to": "列出進行中的對話，或顯示其中一個；使用搜尋條件（--all、--since、--until、--title、--state）時會搜尋所有對話，最新的在前。CACHE 是對話的提示快取還剩多久，依逐字紀錄估算。"
   },
   "sessions/details/1": {
-    "en": "STATE says what an active session is doing: working, waiting for you, background work or idle; it is unknown while the folder's service is not running. CONTEXT is the tokens in use and, when the window is known, their share of it; it reads - until the first reply. CACHE reads cold once the prompt cache has run out.",
-    "to": "STATE 說明進行中的對話在做什麼：working（工作中）、waiting for you（等你回應）、background work（背景工作）或 idle（閒置）；資料夾的服務沒有執行時則是 unknown（未知）。CONTEXT 是上下文已使用的 token 數，知道上下文視窗大小時，括號內附上所占比例；第一次回覆前顯示 -。提示快取過期後，CACHE 顯示 cold。"
+    "en": "STATE says what an active session is doing: working, waiting (for your answer), background (its turn has ended and work it began goes on) or idle; it is unknown while the folder's service is not running, and - for a session opened by hand. CONTEXT is the tokens in use and, when the window is known, their share of it; it reads - until the first reply. CACHE reads cold once the prompt cache has run out.",
+    "to": "STATE 說明進行中的對話在做什麼：working（工作中）、waiting（等你回應）、background（這輪已結束，它開始的工作還在進行）或 idle（閒置）；資料夾的服務沒有執行時則是 unknown（未知），手動開啟的對話則是 -。CONTEXT 是上下文已使用的 token 數，知道上下文視窗大小時，括號內附上所占比例；第一次回覆前顯示 -。提示快取過期後，CACHE 顯示 cold。"
   },
   "sessions/list": {
-    "en": "A list with the columns ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE; `-q` prints only the addresses, one per line. With `--all` or `--since` or `--until` or `--title` or `--state` it keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
-    "to": "清單的欄位是 ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE；`-q` 只印出位址，一行一個。使用 `--all`、`--since`、`--until`、`--title` 或 `--state` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
+    "en": "A list with the columns ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE, and with `-v` MODEL, TURNS, STARTED, FOLDER, ID; `-q` prints only the addresses, one per line. With `--all` or `--since` or `--until` or `--title` or `--state` it keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE，加上 `-v` 時還有 MODEL, TURNS, STARTED, FOLDER, ID；`-q` 只印出位址，一行一個。使用 `--all`、`--since`、`--until`、`--title` 或 `--state` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
   },
   "sessions/options/--folder <name>": {
     "en": "only this folder's sessions",
@@ -882,6 +882,10 @@
   "sessions/options/--state <state>": {
     "en": "only this state: active, ended, archived or folder_removed (repeat it for more)",
     "to": "只列出這個狀態：active（進行中）、ended（已結束）、archived（已封存）或 folder_removed（資料夾已移除）；要列出多種時重複使用"
+  },
+  "sessions/options/-v, --verbose": {
+    "en": "add the columns MODEL, TURNS, STARTED, FOLDER and ID; with --json every field",
+    "to": "加上 MODEL、TURNS、STARTED、FOLDER 與 ID 欄；與 --json 一起時給出所有欄位"
   },
   "sessions/examples/1": {
     "en": "List the active sessions.",

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/history"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
@@ -18,7 +19,7 @@ import (
 // warden's loop, as the history's own handlers and timers do.
 func (m *Module) historyConfig() history.Config {
 	return history.Config{
-		Active: stateActive, Rows: coredecl.ListRows, MaxRows: coredecl.ListMaxRows,
+		Active: stateActive, Unknown: activity.Unknown, Rows: coredecl.ListRows, MaxRows: coredecl.ListMaxRows,
 		On:        func() bool { return keyHistory.Get(m.c.Settings()) },
 		Interval:  func() time.Duration { return keyHistoryInterval.Get(m.c.Settings()) },
 		Retention: func() settings.Cap[time.Duration] { return keyHistoryRetention.Get(m.c.Settings()) },

@@ -676,7 +676,7 @@ func (m *Module) judge() {
 func (m *Module) armQuietScan(now time.Time) {
 	var at time.Time
 	for _, cv := range m.sessions {
-		if cv.tr.Activity != activity.Turn && cv.tr.Activity != activity.Waiting {
+		if cv.tr.Activity != activity.Working && cv.tr.Activity != activity.Waiting {
 			continue
 		}
 		q := cv.tr.LastSignalAt.Add(idleDetectBound)

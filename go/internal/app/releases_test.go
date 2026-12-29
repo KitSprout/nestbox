@@ -720,6 +720,28 @@ func TestTheFirstStartAfterAReleaseEndsWhatWaitedForThisVersion(t *testing.T) {
 	}
 }
 
+// The words of the sessions are those of this version after the conversion, in every place
+// that holds one, so none stays busy, or by hand, by a word that nobody reads. What a row
+// holds that is no JSON stays as it is, and the conversion goes on.
+func TestTheConversionLeavesNoFormerWordOfASession(t *testing.T) {
+	t.Parallel()
+	lay := releaseLocation(t, "0.4.1")
+	execRaw(t, lay, `UPDATE sessions SET track = 'not JSON' WHERE address = 'studio/lab/1'`)
+	convertData(t, newSwitching(lay))
+	db := openRaw(t, lay.DB())
+	for q, want := range map[string][]string{
+		`SELECT DISTINCT kind FROM sessions ORDER BY 1`:             {"by_hand", "service"},
+		`SELECT DISTINCT activity FROM sessions ORDER BY 1`:         {"idle", "working"},
+		`SELECT DISTINCT activity FROM sessions_history ORDER BY 1`: {"idle", "working"},
+		`SELECT count(*) FROM sessions WHERE CASE WHEN json_valid(track) THEN json_extract(track, '$.Activity') ELSE activity END != activity`: {"0"},
+		`SELECT track FROM sessions WHERE address = 'studio/lab/1'`:                                                                            {"not JSON"},
+	} {
+		if got := queryAll(t, db, q); !slices.Equal(got, want) {
+			t.Errorf("%s\n got  %q\n want %q", q, got, want)
+		}
+	}
+}
+
 // After the conversion an event is the one that was there: a matter that goes on
 // opens no second one, whether it is open or acknowledged, one that ended opens a
 // new one, and the copy of an event inside a message stays as it was written.

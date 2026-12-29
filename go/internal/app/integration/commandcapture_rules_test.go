@@ -359,7 +359,7 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 				bad("the JSON has no schema")
 			}
 			if c != nil && c.JSON != nil {
-				if err := docgen.CheckJSON(*c, []byte(out), slices.Contains(args, "--verbose") || slices.Contains(args, "-v")); err != nil {
+				if err := docgen.CheckJSON(*c, []byte(out), full || c.WholeWith != "" && len(args) > 1 && !strings.HasPrefix(args[1], "-")); err != nil {
 					bad("not as docs/json.md says: %v", err)
 				}
 			}
@@ -427,10 +427,12 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 	}
 
 	// Rule: the STATE of a session is its activity while it is active,
-	// else ended, archived or folder_removed; never "-".
+	// else ended, archived or folder_removed; "-" only for one opened by hand,
+	// which has no address.
 	if len(args) > 0 && args[0] == "sessions" && !isJSON && !slices.Contains(args, "-q") {
-		for _, cell := range columnCells(text, "ADDRESS", "STATE") {
-			if cell == "-" || cell == "" {
+		addresses := columnCells(text, "ADDRESS", "ADDRESS")
+		for i, cell := range columnCells(text, "ADDRESS", "STATE") {
+			if (cell == "-" || cell == "") && addresses[i] != "-" {
 				bad("a session's STATE is %q", cell)
 			}
 		}

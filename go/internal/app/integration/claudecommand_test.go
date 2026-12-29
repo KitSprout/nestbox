@@ -30,14 +30,14 @@ func unwrapped(s string) string { return strings.Join(strings.Fields(s), " ") }
 // handSessions are the sessions opened by hand, of every state.
 func (m *host) handSessions() []map[string]any {
 	m.t.Helper()
-	r := m.command("sessions", "--all", "--json")
+	r := m.command("sessions", "--all", "--json", "--verbose")
 	var doc struct {
 		Sessions []map[string]any `json:"rows"`
 	}
 	if err := json.Unmarshal([]byte(r.stdout), &doc); r.code != 0 || err != nil {
 		m.t.Fatalf("sessions: %v\n%s", err, r)
 	}
-	return slices.DeleteFunc(doc.Sessions, func(s map[string]any) bool { return s["kind"] != "manual" })
+	return slices.DeleteFunc(doc.Sessions, func(s map[string]any) bool { return s["kind"] != "by_hand" })
 }
 
 // nestbox claude opens Claude Code in a listed folder only: the session is
@@ -104,7 +104,7 @@ func TestNestboxClaudeOpensClaudeCodeInAListedFolder(t *testing.T) {
 		t.Fatalf("not listed: %v\n%s", listed, m.logLines("sessions"))
 	}
 	run := m.openedRuns(records)[0]
-	if s := listed[0]; s["folder"] != "web" || s["state"] != "active" || s["activity"] != "idle" || s["address"] != nil ||
+	if s := listed[0]; s["folder"] != "web" || s["state"] != "active" || s["activity"] != nil || s["turns"] != nil || s["address"] != nil ||
 		!slices.Contains(run.Args, s["id"].(string)) {
 		t.Errorf("listed as %v, opened with %q", s, run.Args)
 	}

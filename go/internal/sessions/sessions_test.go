@@ -148,7 +148,7 @@ func TestSpooledSignalsArePlacedDuplicatesDroppedAcrossARestartAndFilesDeleted(t
 	os.WriteFile(filepath.Join(w.Layout.Spool(), "bad.json"), []byte("{"), 0o600)
 	w.Restart() // the keeper's hello names web's running service
 	es := w.list(false)
-	if len(es) != 2 || es[0].Address != "box/web/1" || es[0].Activity != "turn" || es[1].ID != "cse_x" {
+	if len(es) != 2 || es[0].Address != "box/web/1" || es[0].Activity != "working" || es[1].ID != "cse_x" {
 		t.Fatalf("list %+v", es)
 	}
 	if f := spoolFiles(t, w.Layout); len(f) != 0 {
@@ -403,14 +403,14 @@ func TestASessionOpenedByHandInAListedFolderIsListedWithoutAddressAndNeverBusy(t
 	hand("SessionStart", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-1"})
 	hand("UserPromptSubmit", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-1", "prompt": "hi"})
 	hand("SessionStart", map[string]string{"cwd": "/elsewhere", "session_id": "local-2"})
-	var got []sessions.Entry
+	var got []entry
 	for _, e := range w.list(true) {
 		if e.ID == "local-1" || e.ID == "local-2" {
 			got = append(got, e)
 		}
 	}
 	if len(got) != 1 || got[0].ID != "local-1" || got[0].Address != "" || got[0].Folder != "web" ||
-		got[0].State != "active" || got[0].Kind != "manual" {
+		got[0].State != "active" || got[0].Kind != "by_hand" {
 		t.Fatalf("listed: %+v", got)
 	}
 	if w.busy("web") {

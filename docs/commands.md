@@ -1058,15 +1058,15 @@ $ nestbox plugin off
 
 Sessions of the services, current and earlier.
 
-### `nestbox sessions [<address-or-id>] [--folder <name>] [--all] [--since <time>] [--until <time>] [--title <words>] [--state <state>]`
+### `nestbox sessions [<address-or-id>] [--folder <name>] [--all] [--since <time>] [--until <time>] [--title <words>] [--state <state>] [-v]`
 
 List the active sessions, or show one; a search filter (--all, --since, --until, --title, --state) searches every session, newest first. CACHE is the time left before the session's prompt cache runs out, estimated from its transcript.
 
-STATE says what an active session is doing: working, waiting for you, background work or idle; it is unknown while the folder's service is not running. CONTEXT is the tokens in use and, when the window is known, their share of it; it reads - until the first reply. CACHE reads cold once the prompt cache has run out.
+STATE says what an active session is doing: working, waiting (for your answer), background (its turn has ended and work it began goes on) or idle; it is unknown while the folder's service is not running, and - for a session opened by hand. CONTEXT is the tokens in use and, when the window is known, their share of it; it reads - until the first reply. CACHE reads cold once the prompt cache has run out.
 
 Kind: query.
 
-A list with the columns ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE; `-q` prints only the addresses, one per line. With `--all` or `--since` or `--until` or `--title` or `--state` it keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE, and with `-v` MODEL, TURNS, STARTED, FOLDER, ID; `-q` prints only the addresses, one per line. With `--all` or `--since` or `--until` or `--title` or `--state` it keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
@@ -1076,6 +1076,7 @@ A list with the columns ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE; `-q`
 | `--until <time>` | only sessions whose last signal is before this time |
 | `--title <words>` | only sessions whose title has all these words |
 | `--state <state>` | only this state: active, ended, archived or folder_removed (repeat it for more) |
+| `-v, --verbose` | add the columns MODEL, TURNS, STARTED, FOLDER and ID; with --json every field |
 
 ```console
 # List the active sessions.

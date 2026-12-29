@@ -20,29 +20,49 @@ import (
 	"nestbox/internal/textfmt"
 )
 
-// activity is what the session does as listed: unknown until the
-// module has judged it after a start, and nothing for a session that is
-// no longer active (ended, archived, of a removed folder).
+// activity is what the session does as listed: unknown until the module has
+// judged it after a start and while its folder's service is not running, since
+// nothing can be continued until that is back; nothing for a session that is
+// no longer active (ended, archived, of a removed folder) and for one opened by
+// hand, which does not tell.
 func (m *Module) activity(cv *session) string {
-	if cv.state != stateActive {
+	switch {
+	case cv.state != stateActive || cv.kind == kindHand:
 		return ""
-	}
-	if cv.kind == kindHand {
-		return cv.tr.Activity // under no service
-	}
-	// While the folder's service is not running nothing can be continued:
-	// the lists show no activity until it is back.
-	if s, ok := m.c.Servers().State(cv.folder); ok && s.State != ipc.StateRunning {
-		return ""
-	}
-	if !m.spoolRead || !m.checked {
+	case m.serviceDown(cv.folder) || !m.spoolRead || !m.checked || cv.tr.Activity == "":
 		return activity.Unknown
 	}
 	return cv.tr.Activity
 }
 
+// serviceDown says whether the folder's service is known not to run.
+func (m *Module) serviceDown(folder string) bool {
+	s, ok := m.c.Servers().State(folder)
+	return ok && s.State != ipc.StateRunning
+}
+
+// orNil is a text of an answer; one that is not there is null.
+func orNil(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// timeOrNil is a time of an answer, in UTC; one that is not known is null.
+func timeOrNil(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	t = t.UTC()
+	return &t
+}
+
 // listTimeout bounds the transcript reads of a list or a search.
 const listTimeout = 10 * time.Second
+
+// listSchema is the version of the reply of a list or a search.
+const listSchema = 1
 
 // query is what a list or a search was asked for, read from its arguments.
 type query struct {
@@ -106,11 +126,12 @@ func (m *Module) queryOf(call *core.Call, a ListArgs) (query, error) {
 // record tells it, where its transcript is, and what its record keeps of its
 // context.
 type cand struct {
-	e    Entry
-	path string
-	last time.Time
-	rec  *activity.ContextRecord
-	live bool
+	e     Entry
+	title string
+	path  string
+	last  time.Time
+	rec   *activity.ContextRecord
+	live  bool
 	// follow: a live service session whose transcript the hooks named;
 	// its stored title follows the transcript's latest one.
 	follow bool
@@ -132,14 +153,13 @@ func (m *Module) candOf(cv *session) cand {
 	if live != nil {
 		cv = live
 	}
-	e := Entry{ID: cv.id, Address: cv.address, Title: cv.title, Folder: cv.folder, Kind: cv.kind,
-		State: cv.state, Activity: m.activity(cv), LastSignalAt: utcOrZero(cv.tr.LastSignalAt), StartedAt: cv.created.UTC(),
-		Turns: cv.tr.Turns}
-	if !cv.endedAt.IsZero() {
-		at := cv.endedAt.UTC()
-		e.EndedAt = &at
+	e := Entry{ID: cv.id, Address: orNil(cv.address), Folder: cv.folder, Kind: cv.kind, State: cv.state,
+		Activity: orNil(m.activity(cv)), LastSignalAt: timeOrNil(cv.tr.LastSignalAt), StartedAt: cv.created.UTC(), EndedAt: timeOrNil(cv.endedAt)}
+	if cv.kind != kindHand {
+		turns := cv.tr.Turns
+		e.Turns = &turns
 	}
-	c := cand{e: e, last: lastOf(cv), live: live != nil, follow: live != nil && cv.kind == kindService && cv.transcript != ""}
+	c := cand{e: e, title: cv.title, last: lastOf(cv), live: live != nil, follow: live != nil && cv.kind == kindService && cv.transcript != ""}
 	if r := cv.tr.Context; r != nil {
 		cp := *r
 		c.rec = &cp
@@ -200,6 +220,7 @@ type transcriptRead struct {
 	title  string
 	latest string // the newest title at the transcript's end
 	ctx    bool   // the context was read
+	failed bool   // or could not be
 	fig    files.Figure
 }
 
@@ -216,7 +237,8 @@ func readTranscripts(_ context.Context, jobs []transcriptJob) (map[string]transc
 		}
 		if j.ctx {
 			r.ctx = true
-			if fig, err := files.LastContext(j.path); err == nil {
+			fig, err := files.LastContext(j.path)
+			if r.failed = err != nil; !r.failed {
 				r.fig = fig
 			}
 		}
@@ -263,7 +285,7 @@ func (m *Module) list(call *core.Call) {
 	var jobs []transcriptJob
 	for i, c := range cands {
 		needed := len(q.words) > 0 || i < len(shown)
-		wantTitle := c.e.Title == "" && c.path != "" && needed
+		wantTitle := c.title == "" && c.path != "" && needed
 		latest := c.follow && needed
 		ctx := c.path != "" && (q.one != "" || needed && m.noCacheRead(c))
 		if wantTitle || latest || ctx {
@@ -300,17 +322,17 @@ func (m *Module) listAnswer(call *core.Call, q query, cands []cand, read map[str
 	var rows []cand
 	for _, c := range cands {
 		if cv := m.sessions[c.e.ID]; cv != nil && m.takeTitle(cv, read[c.e.ID].latest) {
-			c.e.Title = cv.title
+			c.title = cv.title
 		}
-		if t := read[c.e.ID].title; t != "" && c.e.Title == "" {
-			c.e.Title = t
+		if t := read[c.e.ID].title; t != "" && c.title == "" {
+			c.title = t
 		}
-		if !hasWords(c.e.Title, q.words) {
+		if !hasWords(c.title, q.words) {
 			continue
 		}
 		rows = append(rows, c)
 	}
-	rep := ListReply{Schema: IdentitySchema, Host: m.c.Host(), ObservedAt: m.c.Now().UTC(),
+	rep := ListReply{Schema: listSchema, Host: m.c.Host(), ObservedAt: m.c.Now().UTC(),
 		Total: len(rows), Sessions: []Entry{}}
 	if q.limit > 0 && len(rows) > q.limit {
 		rows, rep.Truncated = rows[:q.limit], true
@@ -318,6 +340,7 @@ func (m *Module) listAnswer(call *core.Call, q query, cands []cand, read map[str
 	confs := windowConfs{}
 	for _, c := range rows {
 		e := c.e
+		e.Title = orNil(c.title)
 		if cv := m.sessions[e.ID]; cv != nil && read[e.ID].ctx {
 			cv.ctxRead = true
 		}
@@ -332,10 +355,12 @@ func (m *Module) listAnswer(call *core.Call, q query, cands []cand, read map[str
 			c.rec = rec
 		}
 		if r := c.rec; r != nil {
-			e.Model, e.Context = r.Model, contextUse(m.confOf(confs, e.Folder), r.Model, r.Used, r.At)
+			e.Model, e.Context = orNil(r.Model), contextUse(m.confOf(confs, e.Folder), r.Model, r.Used, r.At)
 			if e.State == stateActive {
 				e.Context.WithCache(r.TTL)
 			}
+		} else if read[e.ID].failed {
+			e.Unread = []string{"model", "context"}
 		}
 		rep.Sessions = append(rep.Sessions, e)
 	}
@@ -367,6 +392,7 @@ type whoamiIn struct {
 // the figure of its last model reply.
 type whoamiOut struct {
 	path   string
+	failed bool // the transcript could not be read
 	fig    files.Figure
 	latest string // the newest title at the end of the transcript the hooks named
 }
@@ -397,7 +423,7 @@ func (m *Module) whoami(call *core.Call) {
 	}
 	call.Later()
 	core.Go(m.c, "sessions.whoami", whoamiTimeout, in, readWhoami, func(out whoamiOut, err error) {
-		if err != nil {
+		if out.failed = err != nil; out.failed {
 			m.c.Log().WarnErr("sessions.whoami", logx.Code(err, "transcript_unreadable"),
 				"a transcript could not be read for a session's identity", "session", id)
 		}
@@ -437,10 +463,8 @@ func readWhoami(_ context.Context, in whoamiIn) (whoamiOut, error) {
 func (m *Module) identity(folder, id string, cv *session, out whoamiOut) Identity {
 	now := m.c.Now()
 	local := now.In(time.Local)
-	_, off := local.Zone()
 	ident := Identity{Schema: IdentitySchema, Host: m.c.Host(), ID: id, Folder: folder,
-		Now: local.Format(time.RFC3339), UTC: now.UTC().Round(time.Second).Format(time.RFC3339),
-		TimeZone: clock.ZoneName(local), UTCOffset: clock.OffsetText(off)}
+		Now: local.Format(time.RFC3339), TimeZone: clock.ZoneName(local), NotRead: []string{}}
 	if cv == nil {
 		return ident
 	}
@@ -458,26 +482,16 @@ func (m *Module) identity(folder, id string, cv *session, out whoamiOut) Identit
 		}
 	}
 	ident.Folder = cv.folder
-	if cv.address != "" {
-		ident.Address = &cv.address
-	}
-	if cv.title != "" {
-		ident.Title = &cv.title
-	}
-	ident.StartedAt, ident.Turns = cv.created.UTC(), cv.tr.Turns
-	if !cv.tr.FirstTurnAt.IsZero() {
-		at := cv.tr.FirstTurnAt.UTC()
-		ident.FirstTurnAt = &at
-	}
-	if out.path != "" {
-		ident.TranscriptPath = &out.path
-	}
+	ident.Address, ident.Title, ident.TranscriptPath = orNil(cv.address), orNil(cv.title), orNil(out.path)
+	ident.StartedAt = timeOrNil(cv.created)
 	if r := cv.tr.Context; r != nil {
-		model := r.Model
-		ident.Model, ident.Context = &model, contextUse(m.confOf(windowConfs{}, cv.folder), r.Model, r.Used, r.At)
-		if cv.state == stateActive {
-			ident.Context.WithCache(r.TTL)
+		u := contextUse(m.confOf(windowConfs{}, cv.folder), r.Model, r.Used, r.At)
+		ident.Model, ident.Context = orNil(r.Model), &IdentityContext{u.UsedTokens, u.WindowTokens, u.Percent, []string{}}
+		if u.WindowTokens == nil {
+			ident.Context.NotRead = append(ident.Context.NotRead, "window_tokens", "percent")
 		}
+	} else if out.failed {
+		ident.NotRead = append(ident.NotRead, "model", "context")
 	}
 	return ident
 }
@@ -512,7 +526,13 @@ func (m *Module) status(b *statusdoc.Builder) {
 		per[f] = []statusEntry{}
 	}
 	for _, cv := range m.sessions {
-		per[cv.folder] = append(per[cv.folder], statusEntryOf(cv, m.activity(cv)))
+		// The status counts the sessions that do something; its folder says why there is
+		// none while the service is not running.
+		does := m.activity(cv)
+		if m.serviceDown(cv.folder) {
+			does = ""
+		}
+		per[cv.folder] = append(per[cv.folder], statusEntryOf(cv, does))
 	}
 	for f, es := range per {
 		slices.SortFunc(es, func(a, b statusEntry) int { return strings.Compare(a.Address, b.Address) })
@@ -549,13 +569,4 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 		s += "; they stay in the Claude app, where they can be archived by hand"
 	}
 	return []string{s}
-}
-
-// utcOrZero is a time as every JSON form writes it, in UTC; the zero time
-// stays zero.
-func utcOrZero(t time.Time) time.Time {
-	if t.IsZero() {
-		return t
-	}
-	return t.UTC()
 }

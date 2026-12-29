@@ -21,7 +21,7 @@ func TestAWaitForTheUserEndsByItsNotificationAndATurnByInterrupt(t *testing.T) {
 		t.Fatalf("got %s, want waiting", tr.Activity)
 	}
 	tr = step(tr, "Notification", 2, `{"notification_type":"elicitation_response"}`)
-	if tr.Activity != Turn {
+	if tr.Activity != Working {
 		t.Fatalf("got %s after the answer, want turn", tr.Activity)
 	}
 	tr = step(tr, "Interrupt", 3, `{}`)

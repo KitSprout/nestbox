@@ -4,16 +4,20 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"nestbox/internal/sessions/activity"
+	"fmt"
+	"slices"
+	"testing"
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/sessions/activity"
 	"nestbox/internal/store"
 )
 
 // Kinds and states of a session.
 const (
-	kindService = "service"
+	kindService    = "service"
+	kindBackground = "background" // opened by nestbox for a message
 
 	stateActive        = "active"
 	stateEnded         = "ended"
@@ -62,6 +66,15 @@ func scanSession(sc interface{ Scan(...any) error }) (*session, error) {
 		c.endedAt = time.UnixMilli(ended)
 	}
 	_ = json.Unmarshal([]byte(tr), &c.tr)
+	if !activity.Known(c.tr.Activity) || !slices.Contains([]string{kindService, kindBackground, kindHand}, c.kind) {
+		if testing.Testing() {
+			return nil, fmt.Errorf("session %s of the kind %q does %q: no word that nestbox has", c.id, c.kind, c.tr.Activity)
+		}
+		// Busy, as one whose end is not known, but no longer than a silent turn.
+		if !activity.Known(c.tr.Activity) {
+			c.tr.Activity = activity.Working
+		}
+	}
 	if c.tr.Activity == "" {
 		c.tr.Activity = activity.Idle
 	}

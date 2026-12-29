@@ -327,10 +327,6 @@ func jsonShape(v any) any {
 	return out
 }
 
-// activityWords write a session's activity as the sessions table
-// writes it, so both views use one word; the JSON keeps the values.
-var activityWords = map[string]string{"turn": "working", "waiting": "waiting for you", "background": "background work"}
-
 // sessionText is one session of a folder: its address, its title in quotes
 // where it says more than the address's end, its activity and last signal;
 // its internal id is in the JSON form.
@@ -343,11 +339,7 @@ func sessionText(v any, zone *time.Location) string {
 	if title := str(m["title"]); title != "" && !strings.HasSuffix(s, "/"+title) {
 		s += fmt.Sprintf(" %q", title)
 	}
-	a := str(m["activity"])
-	if w, ok := activityWords[a]; ok {
-		a = w
-	}
-	s += "  " + a
+	s += "  " + str(m["activity"])
 	if at := m["last_signal_at"]; !normal(at) {
 		s += ", last signal " + valueText(at, zone)
 	}
