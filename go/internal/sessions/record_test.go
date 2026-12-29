@@ -647,9 +647,9 @@ func TestTheListShowsTheTimeLeftOfTheCacheThenCold(t *testing.T) {
 		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": prompt, "transcript_path": tr})
 		w.Signal("web", "cse_a", "Stop", map[string]any{"background_tasks": []any{}})
 	}
-	cache := func(want string) {
+	cache := func(want string, options ...string) {
 		t.Helper()
-		out := clitest.AtTime(t, core.Decls(w.v, sessions.New()), terminal{w.Harness}, w.Clock, "sessions", "--all")
+		out := clitest.AtTime(t, core.Decls(w.v, sessions.New()), terminal{w.Harness}, w.Clock, append([]string{"sessions"}, options...)...)
 		_, out, _ = strings.Cut(out, "\n")
 		head, row, _ := strings.Cut(out, "\n")
 		at := strings.Index(head, "CACHE")
@@ -667,7 +667,7 @@ func TestTheListShowsTheTimeLeftOfTheCacheThenCold(t *testing.T) {
 	w.Advance(20 * time.Minute)
 	cache("40m")
 	w.Signal("web", "cse_a", "SessionEnd", map[string]string{"reason": "other"})
-	cache("-")
+	cache("-", "--all")
 	if e := w.entry("cse_a"); e.State != "ended" || e.Context == nil || e.Context.CacheUntil != nil || e.Context.CacheTTL != nil {
 		t.Errorf("ended: %s, context %+v", e.State, e.Context)
 	}

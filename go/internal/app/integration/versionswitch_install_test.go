@@ -19,6 +19,7 @@ import (
 // goes on; what comes back is its output, laid out in one line, and its exit code.
 func (o *older) atTerminal(v string) <-chan result {
 	c := o.version(v)
+	c.termTime = 2 * patience // it stays until every service is online on the new version
 	done := make(chan result, 1)
 	go func() {
 		out, code := c.onTerminal("install")
@@ -143,6 +144,10 @@ func TestInstallOfALaterVersionConvertsARunningHostInOneOutage(t *testing.T) {
 	scenario(t)
 	o := newOlder(t, "web", "docs", "api")
 	o.beginTurn("web")
+	atWork := o.sessionStates("web")
+	if len(atWork) != 1 {
+		t.Fatalf("the sessions of web: %v", atWork)
+	}
 	o.change(formone.Back) // the warden runs on
 	o.steerSwitch("convert/in the database hold")
 	done := o.atTerminal(newVersion)
@@ -156,6 +161,12 @@ func TestInstallOfALaterVersionConvertsARunningHostInOneOutage(t *testing.T) {
 		t.Errorf("the journal: %+v", j)
 	}
 	o.startedOnceOn(newVersion)
+	for id := range atWork { // its service was replaced in the middle of its turn
+		o.waitState("web", id, "ended")
+	}
+	if b, _ := os.ReadFile(o.p.layout(o.home).HostSettings()); string(b) != hostSettings {
+		t.Errorf("host.toml after:\n%s", b)
+	}
 	says(t, "once more", <-o.atTerminal(newVersion), 0, "nestbox is already installed. The entry is online.")
 	o.sys.down()
 }
