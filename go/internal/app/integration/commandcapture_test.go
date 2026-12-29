@@ -196,6 +196,11 @@ func capTable() []capForm {
 				"--reply-to", "none", "--id", "build-1", "--label", "ci", "--expires", "1h", "--handling", "data"),
 			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--json"),
 			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "hi", "--person", `{"name": "amy"}`)}},
+		{name: "api config", runs: []capRun{failing([]int{exitNotHere}, "api", "config", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "config", "--extension", "notes", "--json"), failing([]int{exitUsage}, "api", "config", "--colour")}},
+		{name: "api ack", runs: []capRun{failing([]int{exitNotHere}, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "later", "--reason", "no route"),
+			failing([]int{exitNotHere}, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "done", "--json"),
+			failing([]int{exitUsage}, "api", "ack", "--extension", "notes", "--id", "rep-1")}},
 		{name: "api people", runs: []capRun{failing([]int{exitNotHere}, "api", "people", "--from", "notes"),
 			failing([]int{exitNotHere}, "api", "people", "--from", "notes", "--json")}},
 		{name: "api progress", runs: []capRun{

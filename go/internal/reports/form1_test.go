@@ -47,7 +47,7 @@ func (p *parts) Start(c core.Core) error {
 		read := func(d time.Duration) string { return at(period.Until.Add(-d)) }
 		out.Usage = reportdoc.Given([]reportdoc.Usage{
 			{Login: text("1f2e3d4c"), Plan: text("max_5x"), ReadAt: read(3 * time.Hour), State: "ok", Quotas: []reportdoc.Quota{
-				{Kind: "session", Percent: number(41.25), ResetsAt: text(at(period.Until.Add(time.Hour))), Severity: text("normal")},
+				{Kind: "session", Percent: number(0.25), ResetsAt: text(at(period.Until.Add(time.Hour))), Severity: text("normal")},
 				{Kind: "weekly", Scope: text("model-a")}}},
 			{Login: text("1f2e3d4c"), ReadAt: read(2 * time.Hour), State: "unavailable", Reason: text("timeout"), Quotas: []reportdoc.Quota{}},
 			{ReadAt: read(time.Hour), State: "unavailable", Reason: text("login_invalid"), Quotas: []reportdoc.Quota{}}})

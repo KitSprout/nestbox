@@ -20,7 +20,6 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
-	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest/envelope"
 )
@@ -71,25 +70,25 @@ func Run(r *console.Run, c console.Command, p console.Parsed) int {
 	delete(given, extensionOption)
 	e, line, refused := request(r, e, given)
 	if refused != nil {
-		return refuse(r, c, e, refused)
+		return refuse(r, c.Synopsis, e, refused)
 	}
 	name := environ(r, "NESTBOX_EXT_NAME")
 	if v := p.Flags[extensionOption]; len(v) > 0 {
 		name = v[len(v)-1]
 	}
 	if name == "" {
-		return refuse(r, c, e, envelope.Refuse(envelope.BadArguments, "--extension is missing: whose request it is"))
+		return refuse(r, c.Synopsis, e, envelope.Refuse(envelope.BadArguments, "--extension is missing: whose request it is"))
 	}
 	credential := extension.Credential(r.Env.Layout, name)
 	if credential == "" {
-		return refuse(r, c, e, envelope.Refuse(envelope.NotAllowed, "no credential of an extension %q can be read", name))
+		return refuse(r, c.Synopsis, e, envelope.Refuse(envelope.NotAllowed, "no credential of an extension %q can be read", name))
 	}
 	return answered(r, c, e, ask(r, extension.RequestArgs{Extension: name, Credential: credential, Request: line}))
 }
 
 // Wrong refuses a command line of which not even the options could be read.
 func Wrong(r *console.Run, c console.Command, err error) int {
-	return refuse(r, c, envelope.Envelope{Type: typeOf(c), ID: newID()}, envelope.Refuse(envelope.BadArguments, "%v", err))
+	return refuse(r, c.Synopsis, envelope.Envelope{Type: typeOf(c), ID: newID()}, envelope.Refuse(envelope.BadArguments, "%v", err))
 }
 
 // Group says whether the first word of a command line is that of the requests.
@@ -99,7 +98,7 @@ func Group(word string) bool { return word+" " == words }
 func Unknown(r *console.Run, word string) int {
 	why := envelope.Refuse(envelope.UnknownOperation, "this version of nestbox has no request %q", word)
 	e := envelope.Envelope{Type: envelope.CommandType(word), ID: newID()}
-	return refuse(r, console.Command{Command: decl.Command{Synopsis: "nestbox help api"}}, e, why)
+	return refuse(r, "nestbox help api", e, why)
 }
 
 func newID() string {
@@ -171,11 +170,11 @@ func once(r *console.Run, a extension.RequestArgs) (answer *envelope.Answer, awa
 // answered prints the answer and gives its exit code.
 func answered(r *console.Run, c console.Command, e envelope.Envelope, a *envelope.Answer) int {
 	if a.Error != nil {
-		return refuse(r, c, e, a.Error)
+		return refuse(r, c.Synopsis, e, a.Error)
 	}
 	of, err := a.To(e.Type)
 	if err != nil {
-		return refuse(r, c, e, envelope.Refuse(envelope.Internal, "the answer of nestbox cannot be read: %v", err))
+		return refuse(r, c.Synopsis, e, envelope.Refuse(envelope.Internal, "the answer of nestbox cannot be read: %v", err))
 	}
 	if r.JSON {
 		emit(r, e, a)
@@ -185,15 +184,15 @@ func answered(r *console.Run, c console.Command, e envelope.Envelope, a *envelop
 	return envelope.ExitTaken
 }
 
-// refuse prints why the request was not done.
-func refuse(r *console.Run, c console.Command, e envelope.Envelope, why *envelope.Error) int {
+// refuse prints why the request was not done; form is that of the command.
+func refuse(r *console.Run, form string, e envelope.Envelope, why *envelope.Error) int {
 	code := why.Exit()
 	if r.JSON {
 		emit(r, e, &envelope.Answer{Error: why})
 		return code
 	}
 	if code == envelope.ExitUsage {
-		return r.UsageError(why.Message, c.Synopsis)
+		return r.UsageError(why.Message, form)
 	}
 	r.Errf("%s", why.Message)
 	return code
