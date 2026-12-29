@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"nestbox/internal/api"
@@ -126,8 +125,7 @@ func (m *Part) installRecorded() string {
 func (m *Part) Shelf() (kept.Shelf, bool) {
 	l := m.c.Layout()
 	return kept.Shelf{Kind: items.OfClaude, Folder: l.ClaudeVersions(),
-		// The install lock's file and anything else that begins with a dot is none.
-		IsVersion: func(name string) bool { return !strings.HasPrefix(name, ".") },
+		IsVersion: download.IsVersionFolder, // a folder of any other name is not nestbox's
 		Lock: func() (func(), error) {
 			release, err := download.Lock(l)
 			if errors.Is(err, download.ErrBusy) {

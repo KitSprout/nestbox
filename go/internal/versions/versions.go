@@ -6,11 +6,10 @@
 package versions
 
 import (
-	"strings"
-
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/decl"
+	"nestbox/internal/releases"
 	"nestbox/internal/versions/claude"
 	"nestbox/internal/versions/items"
 	"nestbox/internal/versions/kept"
@@ -74,10 +73,10 @@ func (m *Module) sweep(c core.Core) {
 	}
 }
 
-// extensionShelf is where the versions of the installed extension of stand. A folder that a step set aside begins with a dot; the next step settles it.
+// extensionShelf is where the versions of the installed extension of stand. A folder that a step set aside begins with a dot and is none; the next step settles it.
 func extensionShelf(c core.Core, of installed.Versions) kept.Shelf {
 	return kept.Shelf{Kind: items.OfExtension, Name: of.Name, Folder: of.Folder,
-		IsVersion: func(v string) bool { return !strings.HasPrefix(v, ".") },
+		IsVersion: releases.ValidVersion,
 		Lock: func() (func(), error) {
 			release, busy, err := of.Lock()
 			if busy {
