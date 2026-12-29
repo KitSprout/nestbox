@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/core/turns"
 	"nestbox/internal/inbox/items"
 	. "nestbox/internal/inbox/plan"
 )
@@ -413,7 +414,7 @@ func TestNothingIsSentToASessionThatWaitsForTheUser(t *testing.T) {
 	}
 	s.Status = StatusBusy
 	want(t, "answered", lines(New(in).Plan()), "delivery git/3: next")
-	s.Status, s.Turn.Ended, s.Turn.End = StatusIdle, clock("11:59"), EndFailed
+	s.Status, s.Turn.Ended, s.Turn.End = StatusIdle, clock("11:59"), turns.Failed
 	in.Limit = Limit{Met: true, Since: clock("11:59"), Reset: clock("13:00")}
 	p = New(in).Plan()
 	want(t, "at the limit", lines(p)+changes(p), "broken_off git/3 working")
@@ -566,7 +567,7 @@ func busyWorld() Input {
 	ext.Extension = "ci"
 	in.Messages = []Message{label(msg("n1", "", noon), "new"), label(msg("n2", "", noon), "new"), msg("a", "git/3", noon), msg("b", "git/3", noon),
 		label(msg("q", "git/1", noon), "ask"), broken, ext}
-	at(&in, "docs/1").Turn = Turn{Began: clock("09:00"), Ended: clock("09:30"), End: EndInterrupt}
+	at(&in, "docs/1").Turn = Turn{Began: clock("09:00"), Ended: clock("09:30"), End: turns.Interrupted}
 	in.Rows = []Row{{Message: "broken", Session: "docs/1", Kind: KindDelivery, Stage: Given, At: clock("09:01")}}
 	in.Notices.Inbox = Notice{Turn: true, Automatic: true, ShowIn: "entry/1"}
 	return in

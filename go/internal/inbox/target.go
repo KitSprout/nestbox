@@ -46,6 +46,17 @@ func (m *Module) lookWorld(tx *store.Tx) (world, error) {
 	return w, nil
 }
 
+// hosts are the names that this host has and had.
+func (m *Module) hosts() []string {
+	out := []string{m.c.Host()}
+	_ = m.c.Tx(func(tx *store.Tx) error { // without the records the present name alone is known
+		recs, err := records.Folders(m.c, tx)
+		out = append(out, recs.HostNames...)
+		return err
+	})
+	return out
+}
+
 // account is the account a message belongs to: for a session that session's,
 // whoever wrote it; else, where a session wrote it, that session's, or the one in
 // use while that is not known; else none.

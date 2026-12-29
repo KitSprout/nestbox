@@ -249,7 +249,7 @@ func (m *Module) capability(version, name string) (claudecheck.Finding, bool) {
 	f, known := m.kept[version][name]
 	d, _ := claudecheck.Of(name)
 	if d.ByFolders && f.Result == claudecheck.No {
-		f.Try = func() bool { return m.try(version, name) }
+		f.Try, f.Tried = func() bool { return m.try(version, name) }, m.tried[[2]string{version, name}]
 	}
 	if !known && d.Name != "" && !d.Found.OfExecutable() {
 		return claudecheck.Finding{Capability: name, Result: claudecheck.Unknown}, true // until it is seen at work

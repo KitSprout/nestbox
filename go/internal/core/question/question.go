@@ -45,6 +45,19 @@ func ID(prompt string) (string, bool) {
 	return m[1], true
 }
 
+// Text is what the box asks: about n messages of the senders, in a session of the folder.
+func Text(folder string, n int, senders string) string {
+	if n == 1 {
+		return fmt.Sprintf("%s: 1 message waiting, from %s. Bring it in now?", folder, senders)
+	}
+	return fmt.Sprintf("%s: %d messages waiting, from %s. Bring them in now?", folder, n, senders)
+}
+
+var text = regexp.MustCompile(`^\s*\S+: \d+ messages? waiting, from .+\. Bring (it|them) in now\?\s*$`)
+
+// IsText tells whether a question is nestbox's own, by its words.
+func IsText(s string) bool { return text.MatchString(s) }
+
 // DeliveryLine is the line that starts the turn of the delivery id, in which n
 // messages come in by themselves.
 func DeliveryLine(n int, id string) string {

@@ -514,3 +514,25 @@ func (w *world) told() (n int) {
 	}
 	return n
 }
+
+// The prompt of a waiting line is heard before the end of the user's turn: the notice still
+// stands at that end, and not at the end of nestbox's own turn.
+func TestTheNoticeStandsAtTheEndOfItsTurnThoughTheNextOneIsHeardFirst(t *testing.T) {
+	t.Parallel()
+	w := noticing(t, noticeOn(""), "one")
+	w.speaks("notes", "a")
+	w.h.Clock.Advance(time.Second)
+	ended := w.h.Clock.Now()
+	w.h.Clock.Advance(60 * time.Millisecond)
+	w.h.Signal("notes", "a", decl.HookUserPromptSubmit, map[string]string{"prompt": question.DeliveryLine(1, "k1")})
+	w.signalAt("notes", "a", decl.HookStop, ended)
+	if got := w.shows("notes", "a", decl.HookStop); got != "Nestbox inbox: 1 unclaimed\nweb/1: one" {
+		t.Errorf("at the end of the user's turn: %q", got)
+	}
+	if got := w.stops("notes", "a"); got != "" {
+		t.Errorf("at the end of nestbox's own: %q", got)
+	}
+	if got := w.turnShows("notes", "a"); got == "" {
+		t.Error("nothing at the end of the user's next one")
+	}
+}

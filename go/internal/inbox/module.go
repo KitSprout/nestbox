@@ -127,7 +127,6 @@ func (m *Module) Start(c core.Core) error {
 	c.Changes().Register(change.Kind{Name: KindDelete, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
 	c.On(core.OnSignal(eventTurnStart, core.Act, m.onPrompt))
 	c.On(core.OnSignal(eventAnswer, core.Act, m.onAnswer))
-	c.On(core.OnSignal(decl.HookSessionStart, core.Act, m.onStart))
 	for _, ev := range []string{decl.HookPreToolUse, decl.HookNotification} {
 		c.On(core.OnSignal(ev, core.Act, m.onBox))
 	}
@@ -140,7 +139,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.SettingPart(m.settingSays))
 	c.Contribute(core.SettingCheck(m.settingRefused))
 	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
-		d := records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder)}
+		d := records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder, m.hosts())}
 		_, d.Below = notice.In(c.Settings(), folder)
 		return d
 	}))
@@ -148,7 +147,9 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.TurnTeller(func(folder string, opened bool) bool { return m.noticeIn.Load().At(folder, opened) }))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))
-	c.On(core.OnNotify(core.NotifySessionArchived, core.Act, func(any) { m.look() }))
+	for _, name := range []string{core.NotifySessionArchived, core.NotifyTurnEnded, core.NotifyUsageLimit} {
+		c.On(core.OnNotify(name, core.Act, func(any) { m.look() }))
+	}
 	c.On(core.OnFact(facts.FactAccount, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnFact(facts.FactEnabled, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnService(facts.FactStartedUnder, decl.HoldsSessions, core.Act, func(facts.Change) { m.look() }))

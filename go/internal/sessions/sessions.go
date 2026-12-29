@@ -658,6 +658,18 @@ func (m *Module) judge() {
 		if m.spoolRead && activity.TimedOut(cv.tr, now, timeout) {
 			cv.tr = activity.Expire(cv.tr, now)
 			m.save(cv)
+			m.c.Notify(core.NotifyTurnEnded, cv.id)
+		}
+		if m.spoolRead {
+			tr, due, ended := activity.Unfinished(cv.tr, now, timeout)
+			if ended {
+				cv.tr = tr
+				m.save(cv)
+				m.c.Notify(core.NotifyTurnEnded, cv.id)
+			}
+			if !due.IsZero() && (next.IsZero() || due.Before(next)) {
+				next = due
+			}
 		}
 		b, at := m.sessionBusy(cv, now)
 		if b && cv.kind != kindBackground { // which no restart of the service touches

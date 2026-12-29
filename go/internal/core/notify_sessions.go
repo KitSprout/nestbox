@@ -23,6 +23,10 @@ type SessionProcesses struct {
 // first: the session's fact may be gone already.
 const NotifySessionArchived = "session_archived"
 
+// NotifyTurnEnded is sent by the same module, with the session's id, once a turn counts
+// as over that no hook told the end of (SessionRecord.Turns).
+const NotifyTurnEnded = "session_turn_ended"
+
 // NotifyHandPlaced is sent with the Caller, a tool process of a session opened by
 // hand, each time it makes a call: the session may run in another folder than at
 // the call before.

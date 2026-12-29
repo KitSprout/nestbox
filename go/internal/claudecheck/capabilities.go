@@ -190,6 +190,8 @@ type Finding struct {
 	// whether one use on the host may try it all the same now, and takes that try:
 	// the next one is a day later. Nil for any other.
 	Try func() bool
+	// Tried is when it was last tried, or found missing.
+	Tried time.Time
 }
 
 // Once is p with each short command that answered run a single time, for a
