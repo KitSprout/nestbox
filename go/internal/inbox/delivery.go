@@ -421,7 +421,9 @@ func (m *Module) readRecords() {
 				m.look()
 				return
 			}
-			if len(m.plan(open).Lines) == 0 {
+			p := m.plan(open)
+			m.stop(p.Stops)
+			if len(p.Lines) == 0 {
 				m.reading = false
 				return
 			}
