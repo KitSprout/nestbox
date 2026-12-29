@@ -85,7 +85,7 @@ func (o *older) beginTurn(folder string) {
 // switch. ends waits for the command and checks that it printed want, in this order, and
 // last that the host is on the new version, or, of the release before, that the update goes
 // on without it.
-func (o *older) updateRun(want ...string) (ends func()) {
+func (o *older) updateRun(want ...string) (ends func() string) {
 	o.t.Helper()
 	before := ""
 	if j := o.journal(); j != nil {
@@ -123,7 +123,7 @@ func (o *older) updateRun(want ...string) (ends func()) {
 	if !begun {
 		o.t.Fatalf("no switch began\n%s", o.logLines("nestbox.", "claude.", "switch.", "keeper."))
 	}
-	ends = func() {
+	ends = func() string {
 		o.t.Helper()
 		if end == nil {
 			s := <-got
@@ -140,6 +140,7 @@ func (o *older) updateRun(want ...string) (ends func()) {
 		if end.code != 0 {
 			o.t.Fatalf("the update: exit %d\n%s", end.code, end.out)
 		}
+		return unwrapped
 	}
 	if end != nil {
 		ends()
@@ -222,7 +223,7 @@ func TestAVersionThatNeedsANewerClaudeCodeBringsItAlong(t *testing.T) {
 	site.SetChannel("latest", nextClaude)
 
 	goOn := o.holdBackup()
-	o.updateRun("Working now and interrupted by the update: entry.")
+	ends := o.updateRun("Working now and interrupted by the update: entry.")
 	o.waitLocked()
 	o.sameServices("while the data is saved")
 	o.look()
@@ -232,6 +233,9 @@ func TestAVersionThatNeedsANewerClaudeCodeBringsItAlong(t *testing.T) {
 	}
 	goOn()
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	if out, want := ends(), "Claude Code is updated from "+activeClaude+" to "+nextClaude+"."; !strings.Contains(out, want) {
+		t.Errorf("the command does not say %q:\n%s", want, out)
+	}
 	o.startedOnceOn(newVersion)
 	o.runsClaude("entry", nextClaude, newVersion, "after it")
 	o.sys.down()
