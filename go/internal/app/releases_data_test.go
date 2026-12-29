@@ -414,9 +414,9 @@ var listsNow = strings.NewReplacer(
 const (
 	formerWeb = `["direct", { do = "deliver", when = "turn" }]`
 	formerAPI = `["messages", { kind = "reply" }, { do = "notice", from = "web", when = "start" }]`
-	// noticeNow is what became of the items for events: every folder had one but api.
+	// noticeNow is what became of the items for events: every folder had one, api by its session's {when = "start"}.
 	noticeNow = "\n[events.notice]\nway = \"next_turn\"\nrepeat = \"once\"\n" +
-		`folders = ["entry", "notes", "web", "docs", "mobile", "infra", "data", "ops", "blog", "lab"]` + "\n"
+		`folders = ["entry", "notes", "web", "docs", "api", "mobile", "infra", "data", "ops", "blog", "lab"]` + "\n"
 )
 
 // asNow writes a text of the releases' data as this version has it.

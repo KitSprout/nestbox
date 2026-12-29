@@ -171,6 +171,10 @@ func TestTheNoticeOfEventsTakesThePlaceOfTheItemsForThem(t *testing.T) {
 			`folders = ["entry", "web"]` + "\n"},
 		"codes alone": {"[entry]\nsubscribe = [{code = \"disk_low\"}]\n", "[[folder]]\nshort = \"web\"\nsubscribe = [{kind = \"event\", code = [\"folder_down\", \"disk_low\"]}]\n", nil,
 			`folders = ["entry", "web"]` + "\n" + `codes = ["disk_low", "folder_down"]` + "\n"},
+		"no kind, so events too": {"[defaults]\nsubscribe = [\"messages\"]\n[entry]\nsubscribe = [\"messages\", {when = \"start\"}]\n",
+			"[[folder]]\nshort = \"web\"\nsubscribe = [{do = \"notice\"}]\n", nil, `folders = ["entry", "web"]` + "\n"},
+		"a sender, a label or another kind, so none": {"[defaults]\nsubscribe = [{from = \"docs\"}, {label = \"ci\"}, {kind = \"reply\"}]\n",
+			"[[folder]]\nshort = \"web\"\n", nil, ""},
 		"a session's own": {"", "[[folder]]\nshort = \"web\"\n", []settings.OwnList{{Folder: "web", Session: "web/1", Items: []any{"events"}}}, `folders = ["web"]` + "\n"},
 	} {
 		files := map[settings.File][]byte{settings.HostFile: []byte("schema = 1\n" + c.host), settings.FoldersFile: []byte("schema = 1\n" + c.folders)}
