@@ -15,6 +15,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
+	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/proc"
 )
 
@@ -24,9 +25,7 @@ import (
 func program(t *testing.T, body string) (exe string, started func() int) {
 	t.Helper()
 	exe = filepath.Join(t.TempDir(), "nestbox")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nsaid=\"$0.said\"\n"+body+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, exe, `said="$0.said"`+"\n"+body)
 	if err := syscall.Mkfifo(exe+".said", 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -126,9 +125,7 @@ func TestWhatANewExecutableSaysOfItselfDecides(t *testing.T) {
 		{"a failed run", `exit 3`, nil, false, true},
 	} {
 		exe := filepath.Join(t.TempDir(), "nestbox")
-		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+c.body+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		progtest.Script(t, exe, c.body)
 		says, err := in.runsAs(t.Context(), exe, "1.1.0")
 		if errors.Is(err, ErrOtherVersion) != c.other || (err != nil) != (c.other || c.bad) || err == nil && !slices.Equal(says.Words, c.words) {
 			t.Errorf("%s: %+v, %v", c.name, says, err)

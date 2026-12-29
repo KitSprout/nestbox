@@ -5,6 +5,7 @@ package claudecli
 import (
 	"context"
 	"errors"
+	"nestbox/internal/coretest/progtest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -24,9 +25,7 @@ func TestAnExecutableWithABrokenHeaderIsDamaged(t *testing.T) {
 func TestAnExecutableKilledBySIGKILLIsDamaged(t *testing.T) {
 	c := newTestCLI(t, fakeControl{})
 	c.exe = filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(c.exe, []byte("#!/bin/sh\nkill -9 $$\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, c.exe, "kill -9 $$")
 	if _, err := c.Version(context.Background()); !errors.Is(err, ErrDamaged) {
 		t.Fatalf("err = %v, want ErrDamaged", err)
 	}
@@ -35,9 +34,7 @@ func TestAnExecutableKilledBySIGKILLIsDamaged(t *testing.T) {
 func TestAnExecutableEndedByAnotherSignalIsNotDamaged(t *testing.T) {
 	c := newTestCLI(t, fakeControl{})
 	c.exe = filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(c.exe, []byte("#!/bin/sh\nkill -TERM $$\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, c.exe, "kill -TERM $$")
 	if _, err := c.Version(context.Background()); err == nil || errors.Is(err, ErrDamaged) {
 		t.Fatalf("err = %v, want an error that is not ErrDamaged", err)
 	}

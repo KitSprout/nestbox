@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/progtest"
 )
 
 func TestNewRefusesARelativeExecutable(t *testing.T) {
@@ -149,10 +150,8 @@ func TestACallersEarlierDeadlineIsNotTheRunsOwnLimit(t *testing.T) {
 func TestARunKeepsTheFirstOfALongOutputAndReadsTheRest(t *testing.T) {
 	c := newTestCLI(t, fakeControl{})
 	c.exe = filepath.Join(t.TempDir(), "claude")
-	const script = "#!/bin/sh\nprintf first\nhead -c 5000000 /dev/zero\nprintf second >&2\nhead -c 5000000 /dev/zero >&2\nexit 3\n"
-	if err := os.WriteFile(c.exe, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	const script = "printf first\nhead -c 5000000 /dev/zero\nprintf second >&2\nhead -c 5000000 /dev/zero >&2\nexit 3\n"
+	progtest.Script(t, c.exe, script)
 	res, err := c.run(context.Background(), runSpec{timeout: commandTimeout})
 	if err != nil || res.code != 3 {
 		t.Fatalf("exit %d, %v; want 3", res.code, err)

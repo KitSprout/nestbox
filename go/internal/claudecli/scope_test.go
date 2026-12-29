@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/progtest"
 )
 
 // What systemd-run says of a scope that it cannot start is told, and an option that Claude
@@ -36,9 +37,7 @@ func TestWhyASessionCouldNotBeOpenedIsToldWhereSystemdRunSaysIt(t *testing.T) {
 		if err := os.WriteFile(said, []byte(c.said+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(exe, []byte("#!/bin/sh\ncat '"+said+"'\nexit 1\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		progtest.Script(t, exe, "cat '"+said+"'; exit 1")
 		b := Background{Exe: exe, Dir: dir, Env: os.Environ(), Title: "web/1 the build is red", Output: filepath.Join(dir, "out"), Clock: clock.Real()}
 		if c.scope {
 			b.Outside = []string{exe, "--"}

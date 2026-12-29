@@ -130,3 +130,42 @@ func Together(t *testing.T, try func(t *testing.T, code int, body string)) {
 type Refusing struct{}
 
 func (Refusing) Write([]byte) (int, error) { return 0, errors.New("full") }
+
+// Script makes path a program that runs body with /bin/sh; called again for the same path
+// it changes the body. macOS looks at each program file that is new when it is first
+// started, for seconds at times: so path is a link to the one script of testdata, which is
+// never written anew, and what it runs is read from path + ".body".
+func Script(t testing.TB, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path+".body.part", []byte(body+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".body.part", path+".body"); err != nil { // one that runs reads on in what it began with
+		t.Fatal(err)
+	}
+	script := theScript(t)
+	if to, err := os.Readlink(path); err == nil && to == script {
+		return
+	}
+	_ = os.Remove(path)
+	if err := os.Symlink(script, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// theScript is the path of testdata/script, from the package that is tested.
+func theScript(t testing.TB) string {
+	t.Helper()
+	at, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for dir := at; ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return filepath.Join(dir, "internal", "coretest", "progtest", "testdata", "script")
+		}
+		if dir == filepath.Dir(dir) {
+			t.Fatalf("no go.mod above %s", at)
+		}
+	}
+}

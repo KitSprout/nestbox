@@ -1,0 +1,3 @@
+#!/bin/sh
+# What it does stands beside the name that it was started by (progtest.Script).
+. "$0.body"
