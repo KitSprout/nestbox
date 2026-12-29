@@ -8,8 +8,8 @@
     "to": "顯示備份狀態：目的地、排程、保留期間與上次執行。"
   },
   "backup/details/1": {
-    "en": "A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out.",
-    "to": "備份包含資料夾對話的逐字紀錄和 Claude Code 的記憶檔，不含你的專案檔案。`backup.destination` 指定資料夾後，每天在 `backup.schedule` 的時間執行；主機關機時錯過的會補做。`folder.backup.exclude` 可以把某個資料夾排除在外。"
+    "en": "A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out, `entry.backup.exclude` the entry.",
+    "to": "備份包含資料夾對話的逐字紀錄和 Claude Code 的記憶檔，不含你的專案檔案。`backup.destination` 指定資料夾後，每天在 `backup.schedule` 的時間執行；主機關機時錯過的會補做。`folder.backup.exclude` 可以把某個資料夾排除在外，`entry.backup.exclude` 則排除入口。"
   },
   "backup/details/2": {
     "en": "A run copies what changed and refers to earlier runs for the rest, so leave the run folders to nestbox: it deletes the old ones itself.",

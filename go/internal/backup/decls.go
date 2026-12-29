@@ -54,6 +54,10 @@ var (
 		settings.Confirm(decl.AtOnce),
 		settings.Doc("Leave the folder out of backups and summaries; its sessions are still listed."),
 		settings.Example("true", "Leave a folder out of the backups."))
+	keyEntryExclude = settings.Bool("entry.backup.exclude", false, decl.Entry,
+		settings.Confirm(decl.AtOnce),
+		settings.Doc("As folder.backup.exclude, for the entry."),
+		settings.Example("true", "Leave the entry's sessions out of the backups."))
 )
 
 // Event codes.
@@ -121,7 +125,7 @@ var limits = []decl.Limit{
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("backup", "Backups of sessions and folders.")
-	d.Key(keyDestination, keySchedule, keyKeepCount, keyKeepAge, keyExclude)
+	d.Key(keyDestination, keySchedule, keyKeepCount, keyKeepAge, keyExclude, keyEntryExclude)
 	d.Code(codeUnusable, codeRetentionFailed)
 	d.Format(decl.Format{Name: "session_backup", Label: "the backups of session records", Where: "the manifests under the folder that backup.destination names",
 		Writes: manifestSchema, Reads: manifestSchema})
@@ -146,7 +150,7 @@ func (*Module) Declare(d *decl.Decl) {
 			},
 			Details: "A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files " +
 				"of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run " +
-				"missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out.\n\n" +
+				"missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out, `entry.backup.exclude` the entry.\n\n" +
 				"A run copies what changed and refers to earlier runs for the rest, so leave the run folders to nestbox: " +
 				"it deletes the old ones itself.",
 			Synopsis: "nestbox backup", Kind: decl.CommandQuery, Op: OpBackup,

@@ -3,6 +3,7 @@ package backup_test
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -137,6 +138,36 @@ exclude = true
 	must(t, err)
 	if !strings.Contains(string(b), "w1.jsonl") || strings.Contains(string(b), "s1.jsonl") {
 		t.Fatalf("manifest:\n%s", b)
+	}
+}
+
+// The entry is left out by its own key, its sessions wherever they are recorded among
+// them, and it alone; without the key it is backed up.
+func TestAnExcludedEntryIsNotInTheBackup(t *testing.T) {
+	for _, excluded := range []bool{false, true} {
+		w, h := newWorld(t)
+		d := dest(t, h)
+		web, worktree := filepath.Join(h.Layout.Home, "web"), filepath.Join(h.Layout.Home, "elsewhere")
+		w.folder("web", web)
+		t1 := transcript(t, h, web, "w1", "{}\n")
+		t2 := transcript(t, h, h.Layout.Entry, "e1", "{}\n")
+		t3 := transcript(t, h, worktree, "e2", "{}\n")
+		write(t, filepath.Join(h.Layout.ClaudeProjectDir(h.Layout.Entry), "memory", "MEMORY.md"), "notes\n")
+		w.session("w1", "box/web/1", "web", "", "ended", t1, h.Clock.Now())
+		w.session("e1", "box/entry/1", "entry", "", "ended", t2, h.Clock.Now())
+		w.session("e2", "box/entry/2", "entry", "", "ended", t3, h.Clock.Now())
+		w.settings(h, "[backup]\ndestination = \""+d+"\"\n\n[entry.backup]\nexclude = "+strconv.FormatBool(excluded)+"\n",
+			"[[folder]]\nshort = \"web\"\npath = \""+web+"\"\n")
+		if r := h.Call(coretest.Terminal(), true, backup.OpBackupNow, nil); !r.OK {
+			t.Fatalf("backup now: %+v", r.Error)
+		}
+		b, err := os.ReadFile(filepath.Join(d, "box", runDirs(t, d)[0], "manifest.json"))
+		must(t, err)
+		for name, want := range map[string]bool{"w1.jsonl": true, "e1.jsonl": !excluded, "e2.jsonl": !excluded, "MEMORY.md": !excluded} {
+			if strings.Contains(string(b), name) != want {
+				t.Errorf("excluded %v: %s in the backup: %v", excluded, name, !want)
+			}
+		}
 	}
 }
 

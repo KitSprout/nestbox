@@ -240,7 +240,7 @@ func (m *Module) gather() (runIn, error) {
 	for _, s := range set.Folders() {
 		listed[s] = true
 	}
-	folders := []folder{{Short: core.EntryFolder, Path: m.c.Layout().Entry}}
+	folders := []folder{{Short: core.EntryFolder, Path: m.c.Layout().Entry, Exclude: keyEntryExclude.Get(set)}}
 	for _, k := range recs.Known {
 		f := folder{Short: k.Short, Path: k.Path, Removed: !listed[k.Short]}
 		if listed[k.Short] {
