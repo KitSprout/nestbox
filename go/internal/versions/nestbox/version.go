@@ -43,10 +43,13 @@ func (m *Part) Versions() *api.NestboxVersions {
 	return v
 }
 
-// switchForm is the switch under way: that of the record, one that is being prepared, or an
-// update whose new version is still to prove itself; nil for none.
+// switchForm is the switch under way: that of the record, or a conversion that is being
+// prepared; nil for none.
 func (m *Part) switchForm() *api.SwitchUnderWay {
-	if j := m.c.Facts().Switching(); j != nil {
+	if j := m.brings(); j != nil {
+		return m.bringsForm(j)
+	}
+	if j := m.underWay(); j != nil {
 		return j.Form()
 	}
 	if m.going() {
@@ -56,27 +59,26 @@ func (m *Part) switchForm() *api.SwitchUnderWay {
 		}
 		return u
 	}
-	to, done := m.switching()
-	if to == "" {
-		return nil
-	}
-	u := &api.SwitchUnderWay{To: to, Stage: m.switchStanding(to, done).Stage, Folders: []string{}}
-	if !done.IsZero() {
-		u.EndsAt = stamp(done)
-		return u
-	}
-	u.Since = stamp(m.st.KeeperWaitSince)
-	if m.jobBefore() != "" {
-		u.WaitingFor = m.jobUnderWay()
-		return u
-	}
-	if m.immediate() || m.c.Servers().KeeperIdle() {
-		return u
-	}
-	u.WaitingFor = switchlog.WaitIdle
-	for _, folder := range m.c.Facts().Folders() {
-		if m.c.Facts().Busy(ipc.Folder(folder)) {
-			u.Folders = append(u.Folders, folder)
+	return nil
+}
+
+// bringsForm is the stage in which the services come over, with what this warden
+// knows of the wait and the journal does not: the job, or the folders at work.
+func (m *Part) bringsForm(j *switchlog.Journal) *api.SwitchUnderWay {
+	u := j.Form()
+	switch job := m.jobBefore(); {
+	case job != "":
+		u.WaitingFor = job
+	case m.immediate():
+		u.WaitingFor = ""
+	default:
+		for _, folder := range m.c.Facts().Folders() {
+			if en, _ := m.c.Facts().Enabled(folder); en && m.c.Servers().OfKeeper(folder) && m.c.Facts().Busy(ipc.Folder(folder)) {
+				u.Folders = append(u.Folders, folder)
+			}
+		}
+		if len(u.Folders) == 0 && !m.mayProceed() {
+			u.WaitingFor = "" // updates are off: no folder holds it back
 		}
 	}
 	return u

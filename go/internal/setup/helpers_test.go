@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/records"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -434,7 +435,7 @@ func (w *fakeWarden) Call(_ context.Context, req api.Request) (api.Response, err
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if knows := map[bool]string{true: opStatusFormer, false: opStatus}[w.former]; req.Op != knows {
+	if knows := map[bool]string{true: reach.OpStatusFormer, false: reach.OpStatus}[w.former]; req.Op != knows {
 		return api.Fail(&api.Error{Code: api.CodeUnknownOp, Message: "nestbox has no operation " + req.Op}), nil
 	}
 	i := min(w.calls, len(w.states)-1)

@@ -121,8 +121,9 @@ type Part struct {
 	// change undone set.
 	Any bool            `json:"any,omitempty" set:"nestbox"`
 	Set json.RawMessage `json:"set,omitempty" set:"nestbox"`
-	// Back and Undoes are as those of Setting.
+	// Back, Stood and Undoes are as those of Setting.
 	Back   *ccsettings.HandPlugin `json:"back,omitempty" set:"nestbox"`
+	Stood  *string                `json:"stood,omitempty" set:"nestbox"`
 	Undoes *Undoes                `json:"undoes,omitempty" set:"nestbox"`
 }
 
@@ -144,7 +145,7 @@ func InJSON(text string) json.RawMessage {
 
 // Setting is the part as a change of one nestbox setting.
 func (p Part) Setting() Setting {
-	return Setting{Key: p.Key, Folder: p.Folder, Value: TextIn(p.Value), Remove: p.Remove, Add: p.Add, Drop: p.Drop, Back: p.Back, Undoes: p.Undoes}
+	return Setting{Key: p.Key, Folder: p.Folder, Value: TextIn(p.Value), Remove: p.Remove, Add: p.Add, Drop: p.Drop, Back: p.Back, Stood: p.Stood, Undoes: p.Undoes}
 }
 
 // Claude is the part as a change of one Claude Code setting. Among several the
@@ -182,6 +183,9 @@ type Setting struct {
 	// Unset is set for the revert of items added to a list that was not set: what
 	// counted then. The key goes out once the list holds that alone again.
 	Unset *string `json:"unset,omitempty" set:"nestbox"`
+	// Stood is set for the revert of items taken out of a list: what it held then, by
+	// which they come back to their places.
+	Stood *string `json:"stood,omitempty" set:"nestbox"`
 	// Undoes is set for the revert of items that puts back the whole list.
 	Undoes *Undoes `json:"undoes,omitempty" set:"nestbox"`
 	// Back is set for the revert of a change of plugin.by_hand: what Claude Code's user
@@ -196,13 +200,15 @@ type Undoes struct {
 	Left string     `json:"left"`
 	Add  decl.Items `json:"add,omitempty"`
 	Drop decl.Items `json:"drop,omitempty"`
+	// Stood is as that of Setting.
+	Stood *string `json:"stood,omitempty"`
 }
 
 // AsItems is the change as one of the items that it adds or takes out, also where it puts
 // back a whole list; false for any other.
 func (sc Setting) AsItems() (Setting, bool) {
 	if u := sc.Undoes; u != nil {
-		sc = Setting{Key: sc.Key, Folder: sc.Folder, Add: u.Add, Drop: u.Drop}
+		sc = Setting{Key: sc.Key, Folder: sc.Folder, Add: u.Add, Drop: u.Drop, Stood: u.Stood}
 	}
 	return sc, sc.ByItems()
 }
@@ -271,7 +277,11 @@ func (sc Setting) TextOf(k decl.Key, now string) (text string, done Done, err er
 	case sc.Remove:
 		return "", done, nil
 	case sc.ByItems():
-		text, done.Did, done.Left, err = settings.WithItems(k, now, typed(append(slices.Clip(sc.Add), sc.Drop...)), len(sc.Add) > 0)
+		if sc.Stood != nil && len(sc.Add) > 0 {
+			text, done.Did, done.Left, err = settings.WithItemsBack(k, now, typed(sc.Add), *sc.Stood)
+		} else {
+			text, done.Did, done.Left, err = settings.WithItems(k, now, typed(append(slices.Clip(sc.Add), sc.Drop...)), len(sc.Add) > 0)
+		}
 		for _, it := range done.Did {
 			done.Items = append(done.Items, InJSON(it))
 		}

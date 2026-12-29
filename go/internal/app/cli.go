@@ -137,8 +137,8 @@ func installedExtensions(lay layout.Layout) (map[string]extension.Row, error) {
 		out[name] = r
 	}
 	db, err := store.OpenReadOnly(lay.DB(), readerVersion)
-	if older := (*store.OlderError)(nil); errors.Is(err, store.ErrMissing) || errors.As(err, &older) {
-		return out, nil // none before they were kept there
+	if errors.Is(err, store.ErrMissing) {
+		return out, nil
 	}
 	if err != nil {
 		return out, err
@@ -148,7 +148,7 @@ func installedExtensions(lay layout.Layout) (map[string]extension.Row, error) {
 		if there, err := tables.There(tx.Tx); err != nil || !there {
 			return err
 		}
-		rows, err := tables.Load(tx)
+		rows, err := tables.LoadAsKept(tx)
 		maps.Copy(out, rows)
 		return err
 	})

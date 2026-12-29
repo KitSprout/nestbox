@@ -139,20 +139,19 @@ func TestUndoingAnItemLeavesTheOthersOfItsList(t *testing.T) {
 	}
 	undo(x, "--a --b --y")
 	undo(y, "--a --b")
-	// What was dropped comes back to its place, or to the end of a list that became
-	// another one since.
+	// What was dropped comes back to its place, also in a list that became another one since.
 	a := set(`"drop":"--a"`)
 	w.confirmByCode(a)
 	undo(a, "--a --b")
 	a = set(`"drop":"--a"`)
 	w.confirmByCode(a)
 	w.confirmByCode(set(`"add":"--c"`))
-	undo(a, "--b --c --a")
+	undo(a, "--a --b --c")
 	// One of several settings.
 	many := w.byCommand(changes.KindMany, raw(`{"changes":[{"key":"blacklist.flags","add":"--m"},{"key":"usage.interval","value":"20m"}]}`))
 	w.confirmByCode(many)
 	w.confirmByCode(set(`"add":"--n"`))
-	undo(many, "--b --c --a --n")
+	undo(many, "--a --b --c --n")
 	if got := keyInterval.Get(w.o.c.Settings()); got != 10*time.Minute {
 		t.Errorf("the other setting is %s", got)
 	}

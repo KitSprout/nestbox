@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/placing"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
 )
 
@@ -267,7 +268,7 @@ func TestAnAnswerCutOffByTheSwitchItselfIsNoReasonToDriveIt(t *testing.T) {
 }
 
 type cutWarden struct {
-	Warden
+	reach.Warden
 	does func()
 }
 
@@ -562,7 +563,7 @@ func TestAServiceThatDoesNotComeOnlineAfterTheSwitchIsNamed(t *testing.T) {
 	for len(w.seen) > 0 {
 		<-w.seen
 	}
-	defer advanceWhileBlocked(m, w.seen, 10*entryPollInterval)()
+	defer advanceWhileBlocked(m, w.seen, 10*reach.PollInterval)()
 	left, err := st.waitOnline(context.Background(), st.wereOnline)
 	if err != nil {
 		t.Fatal(err)
@@ -671,7 +672,7 @@ func TestAWardenThatHasJustStartedIsAskedAgain(t *testing.T) {
 	takes, asked := m.warden.begin, 0
 	m.warden.begin = func() *api.Error {
 		if asked++; asked == 1 {
-			go func() { m.clk.BlockUntil(1); m.clk.Advance(entryPollInterval) }()
+			go func() { m.clk.BlockUntil(1); m.clk.Advance(reach.PollInterval) }()
 			return &api.Error{Code: api.CodeStarting}
 		}
 		return takes()
@@ -755,7 +756,7 @@ func TestAJobThatMayNotBeCutShortIsWaitedFor(t *testing.T) {
 		if j := m.journal(); j.Stage != switchlog.StageCheck || j.Driver == nil || j.WaitingFor == nil || j.Changed() {
 			t.Errorf("while it waits the journal holds %+v", j)
 		}
-		m.clk.Advance(entryPollInterval)
+		m.clk.Advance(reach.PollInterval)
 	}
 	takes := m.warden.begin
 	m.warden.begin = func() *api.Error {

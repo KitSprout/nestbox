@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/releases"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/program"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
@@ -83,8 +84,6 @@ const (
 // Codes of a refused check, beside those of the journal.
 const (
 	codeDataTooNew = "data_too_new"
-	codeUnknownRun = "unknown_run"
-	codeNoManager  = "no_service_manager"
 	codeDataTooOld = "data_too_old"
 )
 
@@ -211,29 +210,29 @@ func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 		return false, nil // no version yet: the first step places this one
 	}
 	from := at.version
-	var v statusView
+	var v reach.View
 	answers := false
 	if loaded && st.cfg.Warden != nil {
-		v, err = st.status(ctx)
+		v, err = reach.Status(ctx, st.cfg.Warden)
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
 		answers = err == nil
 	}
 	if at.same && !older && st.over == nil {
-		if !answers || !otherVersion(v.version(), st.cfg.Version) {
+		if !answers || !otherVersion(v.Version, st.cfg.Version) {
 			return false, st.rerun(ctx, loaded, err)
 		}
-		from = v.version() // it runs, whatever the link names
+		from = v.Version // it runs, whatever the link names
 	}
 	replaces := st.pending
 	st.pending, st.ran, st.switched = "", true, true
 	st.report.From = from
 	// Without an answer it is not known what was online: the entry is waited
 	// for, by which a person sees that nestbox runs.
-	st.wereOnline = []string{entryShort}
+	st.wereOnline = []string{reach.EntryShort}
 	if answers {
-		st.wereOnline = onlineIn(v)
+		st.wereOnline = reach.OnlineIn(v)
 	}
 	inside := st.cfg.insideService()
 	j, err := st.begin(ctx, from, replaces, !answers && !inside)
@@ -337,7 +336,7 @@ func (st *state) rerun(ctx context.Context, loaded bool, asked error) error {
 	if st.pending == "" {
 		return nil
 	}
-	st.ran, st.switched, st.wereOnline = true, true, []string{entryShort}
+	st.ran, st.switched, st.wereOnline = true, true, []string{reach.EntryShort}
 	if !loaded {
 		return nil // the step of the system service starts the keeper, which goes on
 	}
@@ -738,7 +737,7 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 			return false, nil
 		}
 		if refused.Code == api.CodeStarting && st.cfg.Clock.Now().Sub(began) < api.AnswerWait {
-			if err := clock.Sleep(ctx, st.cfg.Clock, entryPollInterval); err != nil {
+			if err := clock.Sleep(ctx, st.cfg.Clock, reach.PollInterval); err != nil {
 				st.cancel(j)
 				return false, err
 			}
@@ -803,7 +802,7 @@ func (st *state) waitFor(ctx context.Context, j *switchlog.Journal, stage, job s
 		*said = w
 		fmt.Fprintln(st.warn, w)
 	}
-	if err := clock.Sleep(ctx, st.cfg.Clock, entryPollInterval); err != nil {
+	if err := clock.Sleep(ctx, st.cfg.Clock, reach.PollInterval); err != nil {
 		st.cancel(j)
 		return err
 	}

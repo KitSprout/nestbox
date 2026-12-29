@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/proc"
 	"nestbox/internal/setup/ctrlc"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
 )
 
@@ -386,7 +387,7 @@ func TestAnInstallIsRefusedBesideASwitchAtWork(t *testing.T) {
 
 // answering is a warden of which does may answer a request in its place.
 type answering struct {
-	Warden
+	reach.Warden
 	does func(req api.Request) (api.Response, bool)
 }
 
@@ -454,7 +455,7 @@ func TestALostAnswerIsNotTakenForAYes(t *testing.T) {
 }
 
 // lost is a warden whose answer to a switch does not arrive.
-type lost struct{ Warden }
+type lost struct{ reach.Warden }
 
 func (w lost) Call(ctx context.Context, req api.Request) (api.Response, error) {
 	if req.Op == opSwitchBegin {

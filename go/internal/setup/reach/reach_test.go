@@ -1,4 +1,4 @@
-package setup
+package reach
 
 import (
 	"encoding/json"
@@ -13,12 +13,12 @@ func TestTheStatusOfEitherVersionIsRead(t *testing.T) {
 		"now":  `{"host":{"nestbox":{"version":"1.1.0"}},"folders":[{"folder":"entry","state":"online"},{"folder":"web","state":"down","reason":"exit 1"}]}`,
 		"then": `{"host":{"nestbox_version":"1.1.0"},"folders":[{"short":"entry","state":"online"},{"short":"web","state":"down","reason":"exit 1"}]}`,
 	} {
-		var v statusView
+		var v View
 		if err := json.Unmarshal([]byte(text), &v); err != nil {
 			t.Fatal(err)
 		}
-		if v.version() != "1.1.0" || !slices.Equal(onlineIn(v), []string{"entry"}) {
-			t.Errorf("%s: %q, online %q", name, v.version(), onlineIn(v))
+		if v.Version != "1.1.0" || !slices.Equal(OnlineIn(v), []string{"entry"}) {
+			t.Errorf("%s: %q, online %q", name, v.Version, OnlineIn(v))
 		}
 		if off := notOnline(v, []string{"entry", "web", "gone"}); len(off) != 1 || off[0].Folder != "web" {
 			t.Errorf("%s: not online %+v", name, off)
