@@ -180,6 +180,8 @@ func (s *sweeper) Start(c core.Core) error { s.c = c; return nil }
 // The first sweeps after the conversion, weeks after the messages ended, delete what
 // the version before would have deleted, and nothing that it kept for good, until
 // its time from the conversion on is over.
+//
+//gate:slow it converts the data of a whole release and starts three wardens on it
 func TestTheFirstSweepAfterAConversionDeletesNothingThatWasKeptForGood(t *testing.T) {
 	t.Parallel()
 	lay := releaseLocation(t, "0.4.1")
