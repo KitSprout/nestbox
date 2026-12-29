@@ -137,18 +137,21 @@ func TestOnlyTheTimeOfRunningServicesCounts(t *testing.T) {
 		"the services on the version before": func(e *env) { e.ran(oldV, half, lacks(beat)) },
 		"it came once":                       func(e *env) { e.ran(newV, look, writes(beat)) },
 	} {
-		e := begun(t, beat)
-		e.ran(newV, half, lacks(beat))
-		between(e)
-		e.ran(newV, day-half-time.Hour, lacks(beat))
-		e.wantSilent(what + ", 23 hours")
-		if what == "it came once" {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			e := begun(t, beat)
+			e.ran(newV, half, lacks(beat))
+			between(e)
+			e.ran(newV, day-half-time.Hour, lacks(beat))
+			e.wantSilent(what + ", 23 hours")
+			if what == "it came once" {
+				e.ran(newV, 2*time.Hour, lacks(beat))
+				e.wantSilent(what + ", 25 hours of which 12 since")
+				return
+			}
 			e.ran(newV, 2*time.Hour, lacks(beat))
-			e.wantSilent(what + ", 25 hours of which 12 since")
-			continue
-		}
-		e.ran(newV, 2*time.Hour, lacks(beat))
-		e.wantSilent(what+", 25 hours", beat)
+			e.wantSilent(what+", 25 hours", beat)
+		})
 	}
 }
 
