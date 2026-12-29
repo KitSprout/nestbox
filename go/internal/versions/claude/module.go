@@ -252,7 +252,9 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	}
 	c.Contribute(core.SpecPart(m.spec))
 	c.Contribute(core.StatusPart(m.status))
-	c.Contribute(core.RestartsAfterJobs()) // for the other part too
+	// For the other part too. A service on a version that failed goes back at once: its end
+	// cuts none of those jobs short.
+	c.Contribute(core.RestartsAfterJobs(idleReturn))
 	c.On(core.OnNotify(jobs.Notify, core.Act, func(of any) {
 		if of != items.Module { // it waits for no switch of nestbox's
 			m.advance()
@@ -594,7 +596,7 @@ func (m *Part) observe() rollout.Obs {
 			Online: v.State, Reason: v.Reason, Limited: v.State == "online" && v.Limited,
 			Held: len(m.heldForRollout(name)) > 0, HeldElsewhere: heldElsewhere(m.heldForRollout(name)),
 			Hook:       !m.ro.At.IsZero() && !m.hookAt[name].Before(m.ro.At),
-			HookSilent: !m.ro.At.IsZero() && !m.silent[name].IsZero() && !m.silent[name].Before(m.ro.At),
+			HookSilent: !m.ro.At.IsZero() && !m.silent[name].IsZero(),
 		})
 	}
 	return o

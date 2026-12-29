@@ -376,7 +376,7 @@ func (w *Warden) serviceIdle(of ipc.Service) {
 	}
 	var run, keep []whenidle.Wait
 	for _, wt := range w.waits[of] {
-		if restarts(wt) && (later || w.jobs.Holds(wt.Module)) {
+		if restarts(wt) && (later || w.jobs.Holds(wt.Module, wt.Name)) {
 			keep = append(keep, wt)
 		} else {
 			run = append(run, wt)

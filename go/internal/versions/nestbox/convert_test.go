@@ -27,11 +27,12 @@ import (
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/placing"
 	"nestbox/internal/proc"
 	"nestbox/internal/releases"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
-	"nestbox/internal/versions/choice"
 	"nestbox/internal/versions/items"
 )
 
@@ -57,16 +58,16 @@ esac
 
 // readTarget and checkTarget answer for a stand-in without running it: only
 // one test runs it, since the system looks at each new file at its first start.
-func readTarget(_ context.Context, _ clock.Clock, exe string) (exeSays, error) {
+func readTarget(_ context.Context, _ clock.Clock, exe string) (placing.Says, error) {
 	b, err := os.ReadFile(exe)
 	if err != nil {
-		return exeSays{}, err
+		return placing.Says{}, err
 	}
 	m := regexp.MustCompile(`"version --json"\) echo '(.*)' ;;`).FindSubmatch(b)
 	if m == nil {
-		return exeSays{}, fmt.Errorf("%s is no stand-in", exe)
+		return placing.Says{}, fmt.Errorf("%s is no stand-in", exe)
 	}
-	var says exeSays
+	var says placing.Says
 	return says, json.Unmarshal(m[1], &says)
 }
 
@@ -209,11 +210,11 @@ func TestUpdateRunHandsAConversionToTheKeeper(t *testing.T) {
 	e := convertEnv(t, setup{}, info("1.9.0", "1.9.0", "1.4.0"), info("1.4.0", "1.4.0", "1.0.0"))
 	// On the real clock: the system may refuse the start of
 	// a file just written for a moment, which no test's clock lets pass.
-	e.m.readExe = func(ctx context.Context, _ clock.Clock, exe string) (exeSays, error) {
-		return readExe(ctx, clock.Real(), exe)
+	e.m.readExe = func(ctx context.Context, _ clock.Clock, exe string) (placing.Says, error) {
+		return placing.ReadExe(ctx, clock.Real(), exe)
 	}
 	e.m.checked = func(ctx context.Context, _ clock.Clock, exe, dir string) ([]string, error) {
-		return checkedBy(ctx, clock.Real(), exe, dir)
+		return placing.CheckedBy(ctx, clock.Real(), exe, dir)
 	}
 	e.fetched("notes", "1.2.0", 1)
 	e.fetched("jobs", "2.0.0", 2)
@@ -510,7 +511,7 @@ func TestAnUpdateIsCancelledUntilTheFirstServiceStops(t *testing.T) {
 
 	// While the target is fetched: what the worker brings counts for nothing.
 	fetches := convertEnv(t, setup{}, toOne())
-	fetches.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) {
+	fetches.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error) {
 		req, _ := api.NewRequest(OpUpdateCancel, "", struct{}{})
 		req.TTY = true
 		fetches.W.Request(coretest.Terminal(), req, func(api.Response) {})
@@ -625,8 +626,8 @@ func TestTheCommandLearnsWhichUpdateThereIsAndWhyACheckFailed(t *testing.T) {
 func TestAnUpdateThatCannotBeFetchedEndsWithTheReason(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{}, toOne())
-	e.m.readExe = func(context.Context, clock.Clock, string) (exeSays, error) {
-		return exeSays{}, errors.New("it does not start")
+	e.m.readExe = func(context.Context, clock.Clock, string) (placing.Says, error) {
+		return placing.Says{}, errors.New("it does not start")
 	}
 	e.updateRun(coredecl.UpdateArgs{})
 	if p := e.progress(); p.Outcome != outcomeFailed || p.Error != "nestbox 1.1.0 could not be fetched: it does not start." || e.standing() != nothingStands {

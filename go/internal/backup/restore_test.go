@@ -818,6 +818,44 @@ func TestUndoingARestoreNamesWhatItAddedToo(t *testing.T) {
 	}
 }
 
+// Of a backup that is given up the copies stay that a kept one names: a session that
+// has not changed since is restored from there by the newest.
+func TestASessionIsRestoredFromTheCopyInABackupThatWasGivenUp(t *testing.T) {
+	r := newRestoring(t, 2) // the first backup, of w0, w1 and more, each "old"
+	r.w.settings(r.h, "[backup]\ndestination = \""+r.dest+"\"\nkeep_count = 2\nkeep_age = \"1h\"\n", "")
+	for _, text := range []string{"newer\n", "newest\n"} {
+		r.h.Advance(2 * time.Hour)
+		write(t, r.transcripts[1], text)
+		if a := r.h.Call(coretest.Terminal(), true, backup.OpBackupNow, nil); !a.OK {
+			t.Fatalf("backup now: %+v", a.Error)
+		}
+	}
+	dirs := runDirs(t, r.dest)
+	if len(dirs) != 3 {
+		t.Fatalf("run folders %v, want the first one's too", dirs)
+	}
+	first := filepath.Join(r.dest, "box", dirs[0])
+	in := func(run, transcript string) string {
+		rel, err := filepath.Rel(r.h.Layout.ConfigDir, transcript)
+		must(t, err)
+		return filepath.Join(run, rel)
+	}
+	r.holds(filepath.Join(first, "manifest.json"), "")
+	r.holds(in(first, r.transcripts[1]), "")
+	r.holds(in(first, r.transcripts[0]), "old\n")
+	for _, later := range dirs[1:] {
+		r.holds(in(filepath.Join(r.dest, "box", later), r.transcripts[0]), "") // copied once only
+	}
+
+	must(t, os.Remove(r.transcripts[0]))
+	p := r.proposed(r.atTerminal(backup.RestoreContent{Session: "w0"}))
+	if st := r.confirmed(p.ID); st.State != "applied" {
+		t.Errorf("the restore: %+v", st)
+	}
+	r.holds(r.transcripts[0], "old\n")
+	r.holds(r.transcripts[1], "newest\n")
+}
+
 // A new version on trial, which no journal names, is waited for in the same way.
 func TestARestoreWaitsForATrial(t *testing.T) {
 	r := newRestoring(t, 1)

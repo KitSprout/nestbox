@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"nestbox/internal/coretest"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/switchlog"
-	"nestbox/internal/versions/choice"
 	"nestbox/internal/versions/items"
 )
 

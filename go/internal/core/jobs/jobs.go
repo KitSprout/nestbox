@@ -29,7 +29,7 @@ type Job struct {
 // Book is what the modules contribute.
 type Book struct {
 	parts []part
-	after []string
+	after map[string][]string // by module, the actions of its that wait for none
 }
 
 type part struct {
@@ -41,12 +41,18 @@ type part struct {
 func (b *Book) Add(module string, fn func() []Job) { b.parts = append(b.parts, part{module, fn}) }
 
 // AfterOthers has the restarts that the module orders for when a service is idle wait for
-// the end of every other module's jobs too.
-func (b *Book) AfterOthers(module string) { b.after = append(b.after, module) }
+// the end of every other module's jobs too, but for the actions named.
+func (b *Book) AfterOthers(module string, but ...string) {
+	if b.after == nil {
+		b.after = map[string][]string{}
+	}
+	b.after[module] = but
+}
 
-// Holds says whether such a restart of the module waits now.
-func (b *Book) Holds(module string) bool {
-	return slices.Contains(b.after, module) && len(b.Beside(module)) > 0
+// Holds says whether such a restart of the module, with the action called name, waits now.
+func (b *Book) Holds(module, name string) bool {
+	but, waits := b.after[module]
+	return waits && !(name != "" && slices.Contains(but, name)) && len(b.Beside(module)) > 0
 }
 
 // Beside are the jobs under way of every module but this one, by their names.
