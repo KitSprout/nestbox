@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
@@ -72,6 +73,9 @@ func setupFor(stdin io.Reader, stdout, stderr io.Writer) func(string, cli.SetupO
 		defer stop()
 		code, err := runSetupStep(ctx, cfg, name, opts)
 		if held != nil {
+			if opts.Install != nil && opts.Install.Outcome == outcome.NeedsConfirmation && held.held {
+				fmt.Fprintln(errOut, held.last) // of the list, and no result
+			}
 			return code, held.last, err
 		}
 		return code, "", err
@@ -161,6 +165,9 @@ func installForm(r outcome.Report) cli.InstallForm {
 	f := cli.InstallForm{Outcome: r.Outcome, Message: r.Message, Version: r.Version, From: text(r.From), Stage: text(r.Stage),
 		Code: text(r.Code), Detail: text(r.Detail), Log: text(r.Log), Entry: text(r.Entry),
 		Extensions: []console.InstallExtension{}, NotOnline: []console.InstallNotOnline{}}
+	if !r.CopyAt.IsZero() {
+		f.CopyAt = text(r.CopyAt.UTC().Format(time.RFC3339))
+	}
 	for _, e := range r.Extensions {
 		f.Extensions = append(f.Extensions, console.InstallExtension{Name: e.Name, Version: e.Version, Reason: strings.Join(e.Problems, "; ")})
 	}
@@ -264,6 +271,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 		TerminalLookPath: proc.TerminalLookPath, Forms: installForms(lay), SetSize: installSetSize(lay),
 		After: after, Target: opts.Version, Releases: func() (*releases.Source, error) { return installSite(os.Getenv, isTestBuild(), clk) },
 		FormsFor: installFormsFor(lay), CheckExtensions: checkExtensions(lay, clk),
+		Back: installBack(lay), Declares: func() releases.Info { return releases.Declared(version, claudecli.MinVersion.String()) },
 		KeeperProcs:  func() stopping.KeeperProcs { return keeperProcs(lay) },
 		StopSessions: stopSessions(lay, clk),
 	}, nil

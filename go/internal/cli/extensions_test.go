@@ -49,7 +49,7 @@ func runExtension(t *testing.T, home string, args ...string) (code int, out, err
 	t.Helper()
 	var o, e strings.Builder
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	code = Run(console.Env{Decls: extensionDecls(), Client: listing{t: t, lay: lay}, Stdout: &o, Stderr: &e, Version: "0.3.0",
+	code = Run(console.Env{Decls: extensionDecls(), Client: extWarden{t: t, lay: lay}, Stdout: &o, Stderr: &e, Version: "0.3.0",
 		Layout: lay,
 		Getwd:  func() (string, error) { return home, nil }}, args)
 	return code, o.String(), e.String()
@@ -413,7 +413,7 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 	}
 	code := 1
 	at := time.Date(2026, 12, 20, 1, 2, 0, 0, time.UTC)
-	note := extension.ServiceNote{State: ipc.StateBackoff, Since: at, Ends: extension.ServiceEnds,
+	note := extension.ServiceNote{State: ipc.StateBackoff, Since: at, Ends: coretest.EndsOfAProblem,
 		LastEnd: &extension.RunEnd{At: at, ExitCode: &code}, Lines: []string{"connecting", "refused: bad token"}}
 	stand(lay, "pinger", extension.Stand{Service: note})
 	if code, out, _ := runExtension(t, home, "extensions", "-v"); code != 0 ||

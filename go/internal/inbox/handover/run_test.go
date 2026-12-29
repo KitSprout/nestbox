@@ -38,7 +38,7 @@ func taker(t *testing.T, body string) (layout.Layout, Runner, []string) {
 		t.Fatal(err)
 	}
 	return lay, Programs(func(ctx context.Context, h extension.Handing, environ []string) extension.Outcome {
-		return h.Do(ctx, lay, func(name string) (extension.Row, bool) { return coretest.ExtensionRow(lay, name) }, "0.4.0", clock.Real(), environ)
+		return coretest.HandTo(ctx, lay, h, "0.4.0", clock.Real(), environ)
 	}, nil), []string{"PATH=/usr/bin:/bin", "NESTBOX_EXT_NAME=other"}
 }
 

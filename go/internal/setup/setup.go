@@ -40,6 +40,7 @@ import (
 	"nestbox/internal/releases"
 	"nestbox/internal/setup/ctrlc"
 	"nestbox/internal/setup/entryplace"
+	"nestbox/internal/setup/goback"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/prompt"
 	"nestbox/internal/setup/purging"
@@ -171,8 +172,9 @@ type Config struct {
 	// system's answer.
 	FreeSpace func(path string) (int64, error)
 	// CheckExtensions names the installed extensions that the program exe cannot
-	// run; nil: none is named.
-	CheckExtensions func(ctx context.Context, exe string) ([]placing.Resting, error)
+	// run, only those named in versions, and at those, where that is given; nil: none is
+	// named.
+	CheckExtensions func(ctx context.Context, exe string, versions map[string]string) ([]placing.Resting, error)
 
 	// Target is the version given by --version, "" for the running program. Releases
 	// is the site it is fetched from, an error with a code where none can be used;
@@ -182,6 +184,11 @@ type Config struct {
 	Releases func() (*releases.Source, error)
 	FormsFor func(ctx context.Context, reads map[string]int) (DataForms, error)
 	ReadExe  func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error)
+	// Back gives what a way back to an earlier version goes by, but for the versions and
+	// the releases; nil: nothing of the data stands against one. Declares is what the running
+	// program says of itself as a release.
+	Back     func(ctx context.Context) (goback.In, error)
+	Declares func() releases.Info
 	// After is what the install of another program did before it went on with this one;
 	// nil for none.
 	After *outcome.After
@@ -266,6 +273,13 @@ type state struct {
 	// whose version is program0.
 	target   *published
 	program0 string
+	// back is the way that this install goes back to an earlier version, nil for none;
+	// agreed is what the user said yes to for it.
+	back, agreed *goingBack
+	saidUnread   bool
+	tookOut      bool // of the plugin in the sessions opened by hand
+	// restores: the switch puts a saved copy of the data back.
+	restores bool
 	// over is the switch that waits for idle folders and whose place this install's
 	// takes; nil for none.
 	over *waiting
@@ -451,14 +465,14 @@ func (st *state) install(ctx context.Context) (err error) {
 	if on := (*goesOn)(nil); errors.As(err, &on) {
 		return st.leave(on)
 	}
-	if sw := (*outcome.SwitchError)(nil); ctx.Err() != nil && (!errors.As(err, &sw) || !sw.InPlace && !sw.Half && sw.Code != switchlog.CodeCancelled) {
+	if sw := (*outcome.SwitchError)(nil); ctx.Err() != nil && (!errors.As(err, &sw) || !sw.InPlace && !sw.Half && !sw.Onwards && sw.Code != switchlog.CodeCancelled) {
 		return interrupted(steps()[0])
 	}
 	if err != nil || ended {
 		return err
 	}
 	if st.target != nil {
-		return st.goesOver()
+		return st.goesOver(ctx)
 	}
 	st.after()
 	if later || st.switched {

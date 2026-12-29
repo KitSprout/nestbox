@@ -159,23 +159,23 @@ type ListedCommand struct {
 func ListAll(list []*Installed, h manifest.Host) Listing {
 	l := Listing{Rows: []Listed{}}
 	for _, x := range list {
-		l.Rows = append(l.Rows, x.listed(h))
+		l.Rows = append(l.Rows, listed(x, h))
 	}
 	return l
 }
 
-func (x *Installed) listed(h manifest.Host) Listed {
+func listed(x *Installed, h manifest.Host) Listed {
 	e := Listed{Name: x.Name, Source: x.Record.Source.Shown(), InPlace: x.Record.Source.Kind == FromFolder,
 		Previous: x.Record.Previous, Skipped: []string{}, Commands: []ListedCommand{}}
-	e.State, e.Reason = x.State(h)
+	e.State, e.Reason = State(x, h)
 	m := x.Manifest
 	if m == nil {
 		return e
 	}
 	e.Skipped = append(e.Skipped, m.Skipped...)
-	e.Version, e.Description, e.Docs = m.Version, m.Brief, x.Docs()
-	e.Choices, e.Report, e.Service = x.Choices(), x.listedReport(), x.listedService()
-	e.Health, e.Page = x.listedHealth(), x.listedPage()
+	e.Version, e.Description, e.Docs = m.Version, m.Brief, docs(x)
+	e.Choices, e.Report, e.Service = ChoicesOf(x), listedReport(x), listedService(x)
+	e.Health, e.Page = listedHealth(x), listedPage(x)
 	if m.Messages != nil {
 		e.Messages = &ListedMessages{Send: m.Messages.Send}
 	}
@@ -200,14 +200,14 @@ func ListedOf(c manifest.Command) ListedCommand {
 		Args: c.Args, Flags: c.Flags, Output: c.Output, Examples: append([]string{}, c.Examples...)}
 }
 
-// Choices are what the user chose for the extension, whose manifest is read.
-func (x *Installed) Choices() *Choices {
+// ChoicesOf are what the user chose for the extension, whose manifest is read.
+func ChoicesOf(x *Installed) *Choices {
 	m, c := x.Manifest, &Choices{}
 	if len(m.Settings) > 0 {
 		c.Settings = map[string]any{}
 	}
 	for _, s := range m.Settings {
-		c.Settings[s.Key] = x.chosen(s)
+		c.Settings[s.Key] = chosen(x, s)
 	}
 	for _, a := range m.Commands {
 		if a.Kind != manifest.Action || a.Disabled != "" {
@@ -216,13 +216,13 @@ func (x *Installed) Choices() *Choices {
 		if c.Sessions == nil {
 			c.Sessions = map[string]Who{}
 		}
-		c.Sessions[a.Name] = x.Record.Allowed[a.Name].who()
+		c.Sessions[a.Name] = x.Record.Allowed[a.Name].Who()
 	}
 	if m.Messages != nil {
 		s := x.Record.Sending()
 		c.Messages = &MessageChoices{Folders: append([]string{}, s.Folders...), Handling: s.Handling, Task: s.Task}
 		if manifest.Takes(m.Messages.Subscribe, manifest.TakesMessage) {
-			from := s.From.who()
+			from := s.From.Who()
 			c.Messages.Senders = &from
 		}
 	}
@@ -238,11 +238,12 @@ func (x *Installed) Choices() *Choices {
 	return c
 }
 
-func (a Allowed) who() Who { return Who{All: a.All, Folders: append([]string{}, a.Folders...)} }
+// Who is the same as the choices show it.
+func (a Allowed) Who() Who { return Who{All: a.All, Folders: append([]string{}, a.Folders...)} }
 
 // chosen is a setting's value in force as JSON has it, by the setting's type; nil
 // without one. A secret says only whether it has one.
-func (x *Installed) chosen(s manifest.Setting) any {
+func chosen(x *Installed, s manifest.Setting) any {
 	text, ok := x.Value(s)
 	switch {
 	case s.Secret:
