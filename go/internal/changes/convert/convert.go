@@ -358,7 +358,9 @@ func settingNow(r recorded) (recorded, []confirm.Target) {
 		value = ""
 	}
 	r.old, r.new = written(known, r.old), written(known, r.new)
-	r.content = stored.AsJSON(stored.Setting{Key: now, Folder: was.Folder, Value: &value, Now: was.Now}.Normal())
+	sc := stored.PutBack(now, was.Folder, value)
+	sc.Now = was.Now
+	r.content = stored.AsJSON(sc)
 	return r, targets
 }
 

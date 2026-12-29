@@ -117,6 +117,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(KindMany, m.save)
 	c.Handle(OpShow, m.view.Show)
 	c.Handle(OpMenu, m.view.Menu)
+	c.Handle(OpLook, m.look)
 	if err := m.loadApplies(); err != nil {
 		return err
 	}

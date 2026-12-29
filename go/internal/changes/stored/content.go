@@ -48,10 +48,14 @@ func (cc Claude) Check(terminal bool) error {
 	}
 	inFolder := cc.Target == "local" || cc.Target == "shared"
 	switch {
-	case cc.Target == "" || !inFolder && cc.Folder != "":
-		return said("Name exactly one target: --user, --entry or --folder <name>.", "Name one target: user, entry, or local or shared with a folder.")
+	case !slices.Contains([]string{"", "user", "entry", "local", "shared", "managed"}, cc.Target):
+		return said("--claude takes user, entry, local or shared, not "+cc.Target+".", "The target is user, entry, local or shared, not "+cc.Target+".")
+	case cc.Target != "" && cc.Target != "managed" && !inFolder && cc.Folder != "":
+		return said("--claude "+cc.Target+" goes without --folder.", "The target "+cc.Target+" goes without a folder.")
+	case cc.Target == "":
+		return said("Name one target: --claude user, entry, local or shared.", "Name one target: user, entry, or local or shared with a folder.")
 	case inFolder && cc.Folder == "":
-		return said("--shared goes with --folder <name>.", "The target "+cc.Target+" goes with a folder.")
+		return said("--claude "+cc.Target+" goes with --folder <name>.", "The target "+cc.Target+" goes with a folder.")
 	}
 	if n := len(cc.Ops()); n != 1 {
 		return said("Give exactly one operation: a value, --remove, --add <item> or --drop <item>.", "Give one of value, remove, add and drop.")
@@ -136,7 +140,7 @@ func InJSON(text string) json.RawMessage {
 
 // Setting is the part as a change of one nestbox setting.
 func (p Part) Setting() Setting {
-	return Setting{Key: p.Key, Folder: p.Folder, Value: TextIn(p.Value), Remove: p.Remove, Add: p.Add, Drop: p.Drop}.Normal()
+	return Setting{Key: p.Key, Folder: p.Folder, Value: TextIn(p.Value), Remove: p.Remove, Add: p.Add, Drop: p.Drop}
 }
 
 // Claude is the part as a change of one Claude Code setting. Among several the
@@ -156,7 +160,7 @@ func (p Part) Check() error {
 	case p.Key != "" && p.Target != "":
 		return Usage(p.Key + " is a nestbox setting, which has no target.")
 	case p.Key != "":
-		return p.Setting().Check()
+		return p.Setting().Check(false)
 	}
 	return p.Claude().Check(false)
 }
@@ -173,21 +177,25 @@ type Setting struct {
 	Now    bool       `json:"now,omitempty" doc:"restart the service at once for a start option, not when it is idle"`
 }
 
-// Normal is the content in its one form: an empty value takes the key out.
-func (sc Setting) Normal() Setting {
-	if sc.Value != nil && *sc.Value == "" {
-		sc.Value, sc.Remove = nil, true
+// PutBack is the change of a setting to the TOML text it had, "" for none.
+func PutBack(key, folder, text string) Setting {
+	if text == "" {
+		return Setting{Key: key, Folder: folder, Remove: true}
 	}
-	return sc
+	return Setting{Key: key, Folder: folder, Value: &text}
 }
 
-// Check refuses a content without its one operation.
-func (sc Setting) Check() error {
+// Check refuses a content without its one operation, in the words of a person at a
+// terminal or of a session.
+func (sc Setting) Check(terminal bool) error {
 	n := 0
 	for _, given := range []bool{sc.Value != nil, sc.Remove, len(sc.Add) > 0, len(sc.Drop) > 0} {
 		if given {
 			n++
 		}
+	}
+	if n != 1 && terminal {
+		return Usage("Give exactly one operation for " + sc.Key + ": a value, --remove, --add <item> or --drop <item>.")
 	}
 	if n != 1 {
 		return Usage("Give one of value, remove, add and drop for " + sc.Key + ".")
@@ -246,6 +254,18 @@ func (sc Setting) TextOf(k decl.Key, now string) (text string, done Done, err er
 		text, err = settings.ParseText(k, *sc.Value)
 	}
 	return text, done, err
+}
+
+// Refused is the error of a value that the key does not take. An empty one was meant to
+// take the setting out, which is an operation of its own.
+func (sc Setting) Refused(err error, terminal bool) error {
+	if sc.Value == nil || *sc.Value != "" {
+		return Usage(err.Error())
+	}
+	if terminal {
+		return Usage(sc.Key + " takes no empty value; --remove takes the setting out, so that its default counts.")
+	}
+	return Usage(sc.Key + " takes no empty value; remove takes the setting out, so that its default counts.")
 }
 
 // Only is the content with these items alone: what it leaves out now is not added or

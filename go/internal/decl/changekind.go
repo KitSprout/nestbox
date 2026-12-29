@@ -255,10 +255,16 @@ func (t Tool) SchemaIn(decls []*Decl) json.RawMessage {
 	return b
 }
 
+// Asks says whether the command asks for the operation op, by itself or with one of its
+// options.
+func (c Command) Asks(op string) bool {
+	return c.Op == op || slices.ContainsFunc(c.Flags, func(f Flag) bool { return f.Op != "" && f.Op == op })
+}
+
 // Makes says whether the command makes a change by the operation op with these
 // arguments: enable and disable make one kind, each with a state of its own.
 func (c Command) Makes(op string, args json.RawMessage) bool {
-	if c.Op != op {
+	if !c.Asks(op) {
 		return false
 	}
 	var given map[string]any

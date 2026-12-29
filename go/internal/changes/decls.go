@@ -34,7 +34,7 @@ const (
 var keyBlacklistSettings = settings.Strings("blacklist.settings", []string{}, decl.Host,
 	settings.Confirm(decl.Confirmed),
 	settings.Doc("Claude Code setting key paths nestbox never writes; a hand edit of Claude Code's files is not affected."),
-	settings.Details("Write a key as `nestbox settings claude-set` takes it, such as `permissions.defaultMode`; it also "+
+	settings.Details("Write a key as `nestbox settings set --claude` takes it, such as `permissions.defaultMode`; it also "+
 		"covers the keys under it. A change of such a key is refused, whoever asks for it."),
 	settings.Example(`'["permissions.defaultMode"]'`, "Keep nestbox from ever writing the default permission mode."))
 
@@ -73,6 +73,7 @@ var (
 const (
 	OpShow   = "settings_show"
 	OpMenu   = "settings_menu"
+	OpLook   = "settings_look"
 	ToolShow = "settings_show"
 )
 
@@ -90,6 +91,8 @@ var ops = []decl.Op{
 		Doc: "Show a service's nestbox settings, start options and Claude Code settings by file, or in effect."},
 	{Name: OpMenu, Kind: decl.Query, Args: struct{}{}, Reply: view.Menu{},
 		Doc: "Give the settings as the settings menu shows them: each with its value, where that comes from and how it is given."},
+	{Name: OpLook, Kind: decl.Query, Args: stored.Many{}, Reply: LookReply{},
+		Doc: "Say what a change of several settings would do, and change and propose nothing."},
 }
 
 // changeKinds are the changes of settings.
@@ -98,7 +101,8 @@ var changeKinds = []decl.ChangeKind{
 		Doc: "Changes one nestbox setting or start option.", Confirmed: "where the setting asks for it, and whenever a session asks", Undone: "the value before"},
 	{Name: KindClaudeSetting, Content: stored.Claude{}, Session: true, Rule: "one of value, remove, add and drop",
 		Doc: "Writes one Claude Code setting into the file it belongs in.", Undone: "the value before"},
-	{Name: KindMany, Content: stored.Many{}, Session: true, Rule: "all that is asked for together, for one yes; each has key or key_path, and one of value, remove, add and drop", Also: "the settings menu, the `nestbox extensions` commands for an extension's messages", Undone: "all of them together",
+	{Name: KindMany, Content: stored.Many{}, Session: true, Rule: "all that is asked for together, for one yes; each has key or key_path, and one of value, remove, add and drop", Also: "the settings menu, the `nestbox extensions` commands for an extension's messages",
+		Confirmed: "where one of the settings asks for it, and whenever a session asks", Undone: "all of them together",
 		Doc: "Changes several settings, nestbox's own and Claude Code's, as one change."},
 	{Name: KindDirectEdit, Content: stored.Direct{}, Also: "a hand edit of one of nestbox's settings files",
 		Confirmed: "where one of the settings it changes asks for it", Undone: "the values before",
@@ -137,46 +141,43 @@ var commands = []decl.Command{
 			{Line: "nestbox settings set backup.destination ~/backups", Doc: "Change a setting that asks for confirmation.", Output: "settings-set"},
 			{Line: "nestbox settings set backup.schedule 03:00", Doc: "Change a setting that is applied at once.", Output: "settings-set-schedule"},
 			{Line: "nestbox settings set folder.capacity 4 --folder notes --now", Doc: "Change a start option of one folder and restart its service now."},
-			{Line: `nestbox settings set folder.subscribe '["messages"]' --folder notes`, Doc: "Bring the messages sent to a folder into its sessions."},
-			{Line: `nestbox settings set usage.interval ""`, Doc: "Put a setting back to its default."},
+			{Line: "nestbox settings set folder.subscribe --add messages --folder notes", Doc: "Bring the messages sent to a folder into its sessions."},
+			{Line: "nestbox settings set usage.interval --remove", Doc: "Put a setting back to its default."},
+			{Line: "nestbox settings set --claude user model sonnet", Doc: "Set the model in your user settings."},
+			{Line: `nestbox settings set --claude local --folder notes permissions.allow --add "Bash(ls:*)" --add "Bash(cat:*)"`, Doc: "Allow several commands in one folder, as one change."},
+			{Line: `nestbox settings set --claude local --folder notes 'enabledPlugins."helper@my.market"' false`, Doc: "Turn a plugin off in one folder."},
+			{Line: "nestbox settings set --claude local --folder notes model --remove", Doc: "Remove a key from a folder's file, so that the value from another level (shared or user settings) applies."},
 		},
 		Details: "Without a key it opens a menu of the settings: each with its value, where that comes from and what it is " +
-			"for. Typing searches them. Nothing is changed until you save: the menu then lists what changes and when it takes " +
-			"effect, and all of it is one change, confirmed once and reverted together. The menu needs a terminal of your own.\n\n" +
-			"`nestbox settings keys` lists the keys, which of them ask for confirmation and when each takes effect. " +
+			"for. Typing searches them. Nothing is changed until you save, and all of it is one change, reverted together. Where one " +
+			"of the settings asks for confirmation, and when you leave with Esc, the menu first lists what changes and when it takes effect. The menu needs a " +
+			"terminal of your own.\n\n" +
+			"With a key, give one operation: a value, `--remove`, or for a list `--add` or `--drop`, each of them several " +
+			"times if you like; an item that is there already, or is not there, is left out and named. A folder that follows the " +
+			"host's list gets one of its own when you add an item to it or drop one.\n\n" +
+			"`nestbox settings keys` lists nestbox's keys, which of them ask for confirmation and when each takes effect. " +
 			"Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.\n\n" +
+			"With `--claude` it is a setting of Claude Code's, and the option names the file: `user` (your user settings), " +
+			"`entry` (the entry folder's `.claude/settings.json`), or, with `--folder`, `local` or `shared` (that folder's " +
+			"`.claude/settings.local.json` or `.claude/settings.json`). Values and items are JSON; other text is a string. It shows " +
+			"the file and what changes in it, and asks before it writes. In the key path, a name with a dot in it is in double " +
+			"quotes; a key that is there already is found without them too. The setting also applies to sessions you start by hand " +
+			"where Claude Code reads that file. A key covered by `blacklist.settings` is never written.\n\n" +
 			"If a service fails to start three times with a new start option, or is not online within three minutes, " +
 			"the previous option is put back and the event `settings_rolled_back` says why.",
-		Synopsis: "nestbox settings set [<key> <value>] [--folder <name>] [--now]",
+		Synopsis: "nestbox settings set [<key> [<value>]] [--claude <target>] [--folder <name>] [--remove | --add <item> | --drop <item>] [--now]",
 		Kind:     decl.CommandChange, Op: KindSetting, Group: "settings",
-		Help: "Change settings in a menu or, with a key, one nestbox setting or start option; a start option applies at the service's next restart, " +
-			"when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
-		Flags: []decl.Flag{{Name: "folder", Value: "name", Doc: "the folder whose setting it is (entry for the entry)"},
-			{Name: "now", Doc: "with a key: restart at once, not when the folder is idle"}}},
-	{Name: "settings claude-set", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "write one Claude Code setting", NoFields: true,
-		Examples: []decl.Example{
-			{Line: "nestbox settings claude-set model sonnet --user", Doc: "Set the model in your user settings."},
-			{Line: `nestbox settings claude-set permissions.allow --add "Bash(git status)" --folder notes`, Doc: "Allow one command in one folder."},
-			{Line: `nestbox settings claude-set permissions.allow --add "Bash(ls:*)" --add "Bash(cat:*)" --folder notes`, Doc: "Allow several commands as one change."},
-			{Line: `nestbox settings claude-set 'enabledPlugins."helper@my.market"' false --folder notes`, Doc: "Turn a plugin off in one folder."},
-			{Line: "nestbox settings claude-set model --remove --folder notes", Doc: "Remove a key from a folder's file, so that the value from another level (shared or user settings) applies."},
-		},
-		Details: "It shows the file and what changes in it, and asks before it writes. Name one place (`--user`, " +
-			"`--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`). `--add` and `--drop` can be given " +
-			"several times; an item that is there already, or is not there, is left out and named.\n\n" +
-			"In the key path, a name with a dot in it is in double quotes. A key that is there already is found without them too.\n\n" +
-			"The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered " +
-			"by `blacklist.settings` is never written.",
-		Kind: decl.CommandChange, Op: KindClaudeSetting, Group: "settings",
-		Synopsis: "nestbox settings claude-set <key_path> [<value>] [--user | --entry | --folder <name> [--shared]] " +
-			"[--remove | --add <item> | --drop <item>]",
-		Help: "Write one Claude Code setting: into the user settings, the entry folder's file, or a folder's local " +
-			"file (its shared file with --shared). Values and items are JSON; other text is a string.",
-		Flags: []decl.Flag{{Name: "user", Field: "target", Gives: "user", Doc: "the user settings"}, {Name: "entry", Field: "target", Gives: "entry", Doc: "the entry folder's file"},
-			{Name: "folder", Value: "name", Doc: "a listed folder's local file"},
-			{Name: "shared", Field: "target", Gives: "shared", Doc: "the folder's shared file instead"}, {Name: "remove", Doc: "remove the key"},
+		Help: "Change settings in a menu or, with a key, one setting: nestbox's own or, with --claude, one of Claude Code's in the file " +
+			"it names. A start option applies when the services it changes restart, each when its folder is idle, or at once with --now. " +
+			"The Claude Code update mode is the setting update.claude.",
+		Flags: []decl.Flag{
+			{Name: "claude", Value: "target", Field: "target", Op: KindClaudeSetting, ArgFields: map[string]string{"key": "key_path"},
+				Doc: "a setting of Claude Code's, in the user settings (user), the entry folder's file (entry) or, with --folder, the folder's local or shared file (local, shared)"},
+			{Name: "folder", Value: "name", Doc: "the folder whose setting it is (entry for the entry)"},
+			{Name: "remove", Doc: "take the value out, so that the default or another level's value counts"},
 			{Name: "add", Value: "item", Doc: "add an item to a list; can be given several times"},
-			{Name: "drop", Value: "item", Doc: "remove an item from a list; can be given several times"}}},
+			{Name: "drop", Value: "item", Doc: "take an item out of a list; can be given several times"},
+			{Name: "now", Doc: "with a start option: restart at once, not when the folder is idle"}}},
 }
 
 var migrations = []decl.Migration{
