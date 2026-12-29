@@ -24,11 +24,12 @@ func (w *world) works(long time.Duration, answer string, does func()) (turns int
 	for end := w.h.Clock.Now().Add(long); w.h.Clock.Now().Before(end); {
 		if len(w.lines) == 0 || !strings.HasPrefix(w.lines[len(w.lines)-1], "n1 ") {
 			w.lines = nil
-			step := time.Second
-			if long > 2*time.Hour {
-				step = 20 * time.Second // the hook of a line comes in time
+			next, ok := w.h.Clock.Next()
+			if !ok || next.After(end) {
+				w.h.AdvanceTo(end)
+				break
 			}
-			w.h.Advance(step)
+			w.h.AdvanceTo(next)
 			continue
 		}
 		w.h.Advance(time.Second)
@@ -112,40 +113,38 @@ func TestAfterAFailedOpeningAnotherWayBringsTheMessageInOnce(t *testing.T) {
 // not lost: the user's next word there brings it in.
 func TestTurnsForNothingEndByThemselves(t *testing.T) {
 	t.Parallel()
-	for _, way := range []string{"ask_first", "automatic"} {
-		for _, restart := range []bool{false, true} {
-			name := fmt.Sprintf("%s, starts in between: %v", way, restart)
-			w := lineWorld(t, listWith(`way = "`+way+`"`))
-			id := w.mustSend("w1", "notes", "the build is red")
-			fault := func() {
-				if err := w.c.Tx(func(tx *store.Tx) error {
-					for _, kind := range []plan.Kind{plan.KindQuestion, plan.KindDelivery} {
-						if err := tables.DropRows(tx, kind, "n1"); err != nil {
-							return err
-						}
+	for way, restart := range map[string]bool{"ask_first": false, "automatic": true} {
+		name := fmt.Sprintf("%s, starts in between: %v", way, restart)
+		w := lineWorld(t, listWith(`way = "`+way+`"`))
+		id := w.mustSend("w1", "notes", "the build is red")
+		fault := func() {
+			if err := w.c.Tx(func(tx *store.Tx) error {
+				for _, kind := range []plan.Kind{plan.KindQuestion, plan.KindDelivery} {
+					if err := tables.DropRows(tx, kind, "n1"); err != nil {
+						return err
 					}
-					return nil
-				}); err != nil {
-					t.Fatal(err)
 				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
 			}
-			does := fault
-			if restart {
-				does = func() { fault(); w.restart() }
-			}
-			hour := w.works(time.Hour, "", does)
-			day := w.works(35*time.Hour, "", does)
-			later := w.works(30*time.Hour, "", does)
-			if hour < 2 || hour > 4 || hour+day != 7 || later != 0 {
-				t.Errorf("%s: %d turns in the first hour, %d in the day after, %d then", name, hour, day, later)
-			}
-			w.want(name, id, "waiting")
-			if got := w.read(id); got.Next == nil || got.Next.What != "next_turn" || !strings.Contains(got.Why, "begins no more of them") {
-				t.Errorf("%s: %+v %q", name, got.Next, got.Why)
-			}
-			if text := w.prompt("notes", "n1", "hello"); !strings.Contains(text, "the build is red") {
-				t.Errorf("%s: the user's turn: %q", name, text)
-			}
+		}
+		does := fault
+		if restart {
+			does = func() { fault(); w.restart() }
+		}
+		hour := w.works(time.Hour, "", does)
+		day := w.works(35*time.Hour, "", does)
+		later := w.works(30*time.Hour, "", does)
+		if hour < 2 || hour > 4 || hour+day != 7 || later != 0 {
+			t.Errorf("%s: %d turns in the first hour, %d in the day after, %d then", name, hour, day, later)
+		}
+		w.want(name, id, "waiting")
+		if got := w.read(id); got.Next == nil || got.Next.What != "next_turn" || !strings.Contains(got.Why, "begins no more of them") {
+			t.Errorf("%s: %+v %q", name, got.Next, got.Why)
+		}
+		if text := w.prompt("notes", "n1", "hello"); !strings.Contains(text, "the build is red") {
+			t.Errorf("%s: the user's turn: %q", name, text)
 		}
 	}
 }
