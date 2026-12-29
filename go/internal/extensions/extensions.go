@@ -194,7 +194,7 @@ func (m *Module) Start(c core.Core) error {
 			if call.Caller.Hand {
 				c.Notify(core.NotifyHandPlaced, call.Caller)
 			}
-			r := extension.CallerReply{Folder: folder}
+			r := extension.CallerReply{Folder: folder, Dir: call.Caller.Dir}
 			if x := b.of(a.Extension); x != nil {
 				r.Allowed = x.Record.Allowed[a.Command].In(folder)
 			}

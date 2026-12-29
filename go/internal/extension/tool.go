@@ -59,4 +59,7 @@ type CallerReply struct {
 	Allowed bool   `json:"allowed" doc:"whether the user lets this folder's sessions run the command"`
 	Folder  string `json:"folder" doc:"the session's folder"`
 	Session string `json:"session" doc:"the session's address, empty while it has none"`
+	// Dir is where a session opened by hand is now; its tool process stays in the
+	// folder the session was opened in.
+	Dir string `json:"dir,omitempty" doc:"the folder a session opened by hand is in; empty for any other"`
 }

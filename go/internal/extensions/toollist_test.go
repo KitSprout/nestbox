@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
@@ -156,7 +157,14 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 	if r := read("listed again", held); r.Mark != inside.Mark {
 		t.Errorf("listed again: %v", listedNames(r))
 	}
-	// So does a disabled one, which has no service.
+	// A call of nestbox's own tool tells as an extension's does.
+	held = ask(hand, inside.Mark)
+	hand.Dir = "/elsewhere"
+	w.Call(hand, false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: coredecl.ToolCheckUpdate})
+	if r := read("gone elsewhere", held); r.Mark != outside.Mark {
+		t.Errorf("gone elsewhere: %v", listedNames(r))
+	}
+	// A folder that is listed and disabled has no service, and counts too.
 	hand.Dir = "/x/docs"
 	held = ask(hand, read("in docs", ask(hand, "")).Mark)
 	w.SetEnabled("docs", false)

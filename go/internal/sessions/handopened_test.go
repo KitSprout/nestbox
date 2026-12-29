@@ -89,6 +89,20 @@ func TestASessionNestboxClaudeOpenedIsKnownByItsRecordWhereverItGoes(t *testing.
 	}
 }
 
+func TestARecordNamedByAProcessIsNotTakenForALaterOneOfTheSameID(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.356", nil)
+	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web"})
+	w.claudeProc(900, coretest.Start, "")
+	if id, r := w.whoamiByHand("pid:900", "/srv/web"); !r.OK || plain(id.ID) != "pid:900" {
+		t.Fatalf("%+v %+v", id, r.Error)
+	}
+	w.claudeProc(900, w.Clock.Now().Add(time.Hour), "another start")
+	if id, r := w.whoamiByHand("pid:900", "/srv/web"); !r.OK || id.ID != nil || id.StartedAt != nil {
+		t.Fatalf("another process: %+v %+v", id, r.Error)
+	}
+}
+
 func TestASessionOpenedWithHooksIsKnownByItsRecordAndNoProcessAfterItIs(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.356", nil)

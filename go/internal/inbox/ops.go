@@ -285,9 +285,10 @@ func (m *Module) named(row Row) Row {
 }
 
 // forSession says whether the message is for the session: it is
-// the target, or of the target folder.
+// the target, or of the target folder. A target without an address is a session
+// opened by hand, which an earlier version kept: its folder stands for it.
 func forSession(r record, session, folder string) bool {
-	if r.Target.Type == TargetSession {
+	if r.Target.Type == TargetSession && r.Target.Address != "" {
 		return r.Target.Session == session
 	}
 	return r.Target.Folder != "" && r.Target.Folder == folder

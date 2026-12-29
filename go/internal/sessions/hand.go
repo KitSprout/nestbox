@@ -182,8 +182,12 @@ func (m *Module) handRecord(named string) (cv *session) {
 	if cv == nil || cv.kind == kindHand && cv.state != stateActive {
 		return nil
 	}
-	if pid != 0 && cv.tr.HandRun == "" { // told apart by the start alone
-		if i, err := m.proc.Get(pid); err == nil && i.Start.After(cv.created.Add(time.Second)) {
+	if i, err := m.proc.Get(pid); pid != 0 && err == nil {
+		if run := cv.tr.HandRun; run != "" && i.Run != "" {
+			if run != i.Run {
+				return nil
+			}
+		} else if i.Start.After(cv.created.Add(time.Second)) {
 			return nil
 		}
 	}

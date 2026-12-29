@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/store"
 )
 
 const twoSubscribed = "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [\"messages\"]\n" +
@@ -467,5 +468,60 @@ func TestAMessageOfASessionOpenedByHandComesFromItsFolderAndTheAnswerGoesThere(t
 	}
 	if out := w.h.Call(coretest.Terminal(), false, inbox.OpRead, inbox.IDArgs{ID: rid}); strings.Contains(string(out.Data), "pid:") {
 		t.Errorf("a process id is told: %s", out.Data)
+	}
+}
+
+// An earlier version kept a session opened by hand with its messages by the
+// session's own id. They stay the folder's: one to it is read and answered, one
+// from it is seen and gets its answer, by whatever session is opened there.
+func TestTheMessagesOfASessionThatAnEarlierVersionRecordedByHandAreItsFolders(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{folders: twoSubscribed})
+	w.open("b", "web", "1")
+	w.open("local-1", "notes", "1")
+	i := slices.IndexFunc(w.sessions, func(s core.SessionRecord) bool { return s.ID == "local-1" })
+	w.sessions[i].Address, w.sessions[i].Kind = "", "by_hand"
+	hand := func(name string, args any) string {
+		t.Helper()
+		raw, _ := json.Marshal(args)
+		r := w.h.Call(coretest.HandToolOf("pid:777", "/x/notes"), false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: name, Args: raw})
+		if !r.OK {
+			t.Fatalf("%s: %+v", name, r.Error)
+		}
+		var s string
+		w.h.Decode(r, &s)
+		return s
+	}
+	// Written to its id now, a message goes to the folder.
+	to := w.mustSend("b", "local-1", "one")
+	if r := w.read(to); r.Target.Type != "folder" || r.Target.Address != "box/notes" {
+		t.Fatalf("sent to %+v", r.Target)
+	}
+	// As the version before wrote them.
+	kept := w.mustSend("b", "notes", "two")
+	from := w.mustSend("local-1", "web", "three")
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`UPDATE inbox_messages SET target_type = 'session', target_address = '', target_session = 'local-1' WHERE id = ?`, kept)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if hand("inbox_read", inbox.IDArgs{ID: kept}); w.state(kept) != "read" {
+		t.Errorf("read: %s", w.state(kept))
+	}
+	if hand("inbox_reply", messaging.ReplyArgs{ID: kept, Text: "done so"}); w.state(kept) != "done" {
+		t.Errorf("answered: %s", w.state(kept))
+	}
+	for _, a := range []messaging.StatusArgs{{}, {ID: from}} {
+		if got := hand("inbox_sent_status", a); !strings.Contains(got, from) {
+			t.Errorf("what was sent: %s", got)
+		}
+	}
+	text, e := w.tool("web", "b", "inbox_reply", messaging.ReplyArgs{ID: from, Text: "yes"})
+	if e != nil || !strings.Contains(text, "in reply to "+from) {
+		t.Fatalf("the answer: %q %v", text, e)
+	}
+	if r := w.read(idOf(t, text)); r.Target.Address != "box/notes" {
+		t.Errorf("the answer goes to %+v", r.Target)
 	}
 }
