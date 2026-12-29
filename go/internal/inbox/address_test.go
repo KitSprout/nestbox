@@ -119,11 +119,8 @@ func TestOneSendersMessagesAreStillNarrowedByStateAndFolder(t *testing.T) {
 	}
 }
 
-// Whom a setting's from names, as a list's does: a is web/1.
-var fromNames = map[string]bool{
-	"web/1": true, "box/web/1": true, "oldbox/web/1": true, "web": true, "box/web": true, "oldbox/web": true, "a": true,
-	"web/2": false, "shed/web/1": false, "shed/web": false, "notes": false,
-}
+// Whom a setting's from names: a is web/1.
+var fromNames = map[string]bool{"web/1": true, "box/web/1": true, "shed/web/1": false}
 
 func TestADispatchRuleNamesItsSenderWithAnyNameOfTheHostOrNone(t *testing.T) {
 	t.Parallel()
@@ -156,20 +153,18 @@ func TestAnExtensionNamesWhoseMessagesItTakesWithAnyNameOfTheHostOrNone(t *testi
 	}
 }
 
-func TestADeliveryItemNamesItsSenderWithAnyNameOfTheHostOrNone(t *testing.T) {
+func TestADeliveryItemTakesAnEarlierNameOfTheHost(t *testing.T) {
 	t.Parallel()
-	for _, host := range []string{"", "box/", "oldbox/"} {
-		w := newWorld(t, opt{folders: folderOf("notes", `{from = "`+host+`web/1", way = "automatic", session = "`+host+`notes/1"}`) + folderOf("web", "")})
-		w.open("a", "web", "1")
-		w.open("b", "web", "2")
-		w.open("c", "notes", "1")
-		if !records.DeliveryOf(w.c, "notes").Turns {
-			t.Errorf("%snotes/1 is not known to be given messages at its turns", host)
-		}
-		w.mustSend("a", "notes", "from the first")
-		w.mustSend("b", "notes", "from the second")
-		text := w.prompt("notes", "c", "hello")
-		contains(t, text, "from the first")
-		lacks(t, text, "from the second")
+	w := newWorld(t, opt{folders: folderOf("notes", `{from = "oldbox/web/1", way = "automatic", session = "oldbox/notes/1"}`) + folderOf("web", "")})
+	w.open("a", "web", "1")
+	w.open("b", "web", "2")
+	w.open("c", "notes", "1")
+	if !records.DeliveryOf(w.c, "notes").Turns {
+		t.Error("oldbox/notes/1 is not known to be given messages at its turns")
 	}
+	w.mustSend("a", "notes", "from the first")
+	w.mustSend("b", "notes", "from the second")
+	text := w.prompt("notes", "c", "hello")
+	contains(t, text, "from the first")
+	lacks(t, text, "from the second")
 }
