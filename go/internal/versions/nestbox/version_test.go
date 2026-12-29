@@ -170,3 +170,24 @@ func TestAFolderOnTheEarlierVersionIsNamedWithItsHold(t *testing.T) {
 		t.Errorf("%s", b)
 	}
 }
+
+// Once the warden has proved itself the services take the new plugin when they are idle, and
+// after them the keeper is tried.
+func TestTheServicesComeBetweenTheWardenAndTheKeeper(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{})
+	e.binAt("1.0.0")
+	e.busy(true, "a")
+	e.health("1.0.0", "1.0.0", nil)
+	if s := e.m.Versions().Switch; s == nil || s.Stage != "warden" {
+		t.Errorf("the warden on trial: %+v", s)
+	}
+	e.health("1.0.0", "1.1.0", nil)
+	if s := e.m.Versions().Switch; s == nil || s.Stage != "services" || s.WaitingFor != "idle" || !slices.Equal(s.Folders, []string{"a"}) {
+		t.Errorf("a service still on the version before: %+v", s)
+	}
+	e.busy(false, "a")
+	if s := e.m.Versions().Switch; s == nil || s.Stage != "keeper" {
+		t.Errorf("every service on the new one: %+v", s)
+	}
+}

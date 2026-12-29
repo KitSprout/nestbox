@@ -476,11 +476,15 @@ func (m *Part) switching() (to string, done time.Time) {
 }
 
 // switchStanding is how the switch that switching gives stands: the program that is
-// tried, the warden and after it the keeper, and when that should end.
+// tried, the warden and after it the keeper, or between them the services that still run the
+// plugin of the version before, and when that should end.
 func (m *Part) switchStanding(to string, done time.Time) api.Standing {
 	s := api.Standing{Outcome: api.OutcomeSwitching, Version: to, Stage: switchlog.StageKeeper, Detail: "waiting for idle folders"}
-	if m.c.Facts().Keeper().KnownGoodWarden != to {
+	switch k := m.c.Facts().Keeper(); {
+	case k.KnownGoodWarden != to:
 		s.Stage = switchlog.StageWarden
+	case k.Version != to && len(m.behind()) > 0:
+		s.Stage = switchlog.StageServices
 	}
 	if !done.IsZero() {
 		s.Detail = "done about " + done.Local().Format("15:04")
