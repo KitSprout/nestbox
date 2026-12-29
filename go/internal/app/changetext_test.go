@@ -102,7 +102,7 @@ func TestAChangeHasOneTextForASessionAndATerminal(t *testing.T) {
 		// Its id and state, the text, what to do with it.
 		head, rest, _ := strings.Cut(answer, "\n\n")
 		text, then, ok := strings.Cut(rest, "\n\nNow use changes_confirm with id chg-")
-		if summary, _ := confirm.Split(text); !ok || !strings.Contains(then, "the line that begins ") || !strings.HasPrefix(summary, begun(then)) {
+		if !ok || !strings.Contains(then, ". Do not ask the user first: Claude Code shows them this text and asks,") {
 			t.Errorf("%s: the answer is\n%s", name, answer)
 			continue
 		}
@@ -113,23 +113,15 @@ func TestAChangeHasOneTextForASessionAndATerminal(t *testing.T) {
 
 		own := terminal(c.kind, json.RawMessage(c.content))
 		check(name+", by command", own.Statement, own)
-		if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: own.ID, Description: own.Statement + " And more."}); r.OK || r.Error.Code != "description_mismatch" {
+		q := questionOf(t, w, own.ID)
+		if summary, rows := confirm.Split(own.Statement); q.Summary != summary || q.Details != strings.Join(rows, "\n") {
+			t.Errorf("%s: the question shows %+v", name, q)
+		}
+		if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: own.ID, Summary: q.Summary, Details: q.Details + " And more."}); r.OK || r.Error.Code != "description_mismatch" {
 			t.Errorf("%s: confirmed with another text: %+v", name, r.Error)
 		}
-		if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: own.ID, Description: summaryOf(own)}); !r.OK {
+		if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: own.ID, Summary: q.Summary, Details: q.Details}); !r.OK {
 			t.Errorf("%s: %+v", name, r.Error)
 		}
 	}
-}
-
-func summaryOf(p change.Proposed) string {
-	s, _ := confirm.Split(p.Statement)
-	return s
-}
-
-// begun is how the line begins that the answer to a proposal names.
-func begun(then string) string {
-	_, after, _ := strings.Cut(then, "the line that begins ")
-	line, _, _ := strings.Cut(after, ", alone")
-	return strings.Trim(line, `"'`)
 }

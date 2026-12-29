@@ -301,13 +301,21 @@ type (
 		Content json.RawMessage `json:"content"`
 	}
 	ConfirmArgs struct {
-		ID          string `json:"id"`
-		Description string `json:"description,omitempty"`
+		ID string `json:"id"`
+		// Summary and Details are what Claude Code's question showed, for a session's
+		// call: the hook puts them in (QuestionReply).
+		Summary string `json:"summary,omitempty"`
+		Details string `json:"details,omitempty"`
 		// Yes: the command was given --yes and did not ask.
 		Yes bool `json:"yes,omitempty"`
 	}
 	IDArgs struct {
 		ID string `json:"id"`
+	}
+	// QuestionReply is the text of a change for Claude Code's question.
+	QuestionReply struct {
+		Summary string `json:"summary"`
+		Details string `json:"details"`
 	}
 	// StateReply is a change once it was answered or looked at: the change as it is
 	// recorded, and what is to be told of it.
@@ -321,6 +329,9 @@ type (
 		// Outcome is what is true now of an applied change's target, as
 		// its kind says it; "" when the kind says nothing.
 		Outcome string `json:"outcome,omitempty"`
+		// Said is, for a session that confirmed it, the summary that the user said yes
+		// to: Claude is not told what the question showed.
+		Said string `json:"said,omitempty"`
 		// Stuck says that it waits for a change that only the user can end: nothing
 		// happens however long one looks.
 		Stuck bool `json:"stuck,omitempty"`
@@ -995,7 +1006,25 @@ func (s *Service) lookup(id string) (confirm.Record, error) {
 	return r, err
 }
 
-// Confirm confirms a pending change: with its statement, which Claude Code's
+// Question is the text of a pending change for the question that Claude Code asks
+// when a session confirms it. It is given to the sessions that may confirm it alone,
+// before anything is said of the change.
+func (s *Service) Question(by Caller, id string) (QuestionReply, error) {
+	if by.Folder != entryFolder {
+		return QuestionReply{}, NotFromHere()
+	}
+	r, err := s.lookup(id)
+	if err != nil {
+		return QuestionReply{}, err
+	}
+	if e := confirm.CheckTerminal(r, s.h.Now()); e != nil {
+		return QuestionReply{}, refusalError(e)
+	}
+	summary, details := confirm.Question(r)
+	return QuestionReply{Summary: summary, Details: details}, nil
+}
+
+// Confirm confirms a pending change: with its text, which Claude Code's
 // question showed, through the entry's changes_confirm (viaTool), or after the yes
 // at a real terminal (tty). Any other caller is refused.
 func (s *Service) Confirm(by Caller, viaTool, tty bool, a ConfirmArgs) (StateReply, error) {
@@ -1007,7 +1036,7 @@ func (s *Service) Confirm(by Caller, viaTool, tty bool, a ConfirmArgs) (StateRep
 	now := s.h.Now()
 	switch {
 	case viaTool:
-		if e := confirm.CheckStatement(r, a.Description, now); e != nil {
+		if e := confirm.CheckStatement(r, a.Summary, a.Details, now); e != nil {
 			return StateReply{}, refusalError(e)
 		}
 	case tty:
@@ -1024,7 +1053,11 @@ func (s *Service) Confirm(by Caller, viaTool, tty bool, a ConfirmArgs) (StateRep
 	if a.Yes && !viaTool {
 		who += ", by --yes"
 	}
-	return s.reply(s.confirmed(r, who)), nil
+	out := s.reply(s.confirmed(r, who))
+	if viaTool {
+		out.Said, _ = confirm.Question(r)
+	}
+	return out, nil
 }
 
 // reasonStoppedApply is the reason a stalled change carries once ended by a

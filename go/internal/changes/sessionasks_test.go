@@ -131,7 +131,7 @@ func TestAChangeOfAFileThatDoesNotReadIsRefusedAtOnce(t *testing.T) {
 			refused(what, r.Error.Code, r.Error.Message)
 		}
 	}
-	if r := w.Tool("entry", "cse_e", coredecl.ToolConfirm, change.ConfirmArgs{ID: waits.ID, Description: waits.Statement}); r.OK {
+	if r := w.Confirm("cse_e", waits.ID); r.OK {
 		t.Errorf("confirmed in the entry: %s", r.Data)
 	} else {
 		refused("confirmed in the entry", r.Error.Code, r.Error.Message)

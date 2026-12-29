@@ -7,7 +7,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | Operation | Kind | Module | Does |
 | --- | --- | --- | --- |
 | `changes_propose` | change | core | Propose a nestbox change, of any kind that a session can ask for. |
-| `changes_confirm` | change | core | Confirm a pending change: from the entry with its statement, which Claude Code's question showed, from a terminal after the yes. |
+| `changes_confirm` | change | core | Confirm a pending change: from the entry with its text, which Claude Code's question showed, from a terminal after the yes. |
 | `changes_reject` | change | core | Withdraw or reject a pending change. |
 | `changes_statement` | change | core | Show a pending change to a terminal that asks the yes/no question about it. |
 | `changes_list` | query | core | List the changes waiting for the user, or with all every recorded change, newest first. |
@@ -17,6 +17,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `update_run` | action | core | Check for and start updates of Claude Code and nestbox now. |
 | `tool_call` | tool | core | Carry out one call of a session tool. |
 | `hook_signal` | hook | core | Take one hook signal; it is acknowledged when it is queued. |
+| `hook_confirm` | hook | core | Give the text of a pending change for the question that Claude Code asks before changes_confirm runs. |
 | `change_revert` | change | core | Undoes a recorded change, as a change of the same kind that names the one it undoes. |
 | `status_show` | query | status | Make the status: the host, each folder, the open events, each value with its source and time. Without verbose the reply also carries the default text, a short form of the same data; a session's tool call gets that text, or with verbose the full text. |
 | `events_list` | query | status | List the open events, or with all every event. A session's tool call gets them as text. |

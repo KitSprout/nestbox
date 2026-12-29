@@ -88,6 +88,22 @@ func askedByEntry(t *testing.T, w *core.Warden, tool string, args any) api.Respo
 	return *got
 }
 
+// questionOf is what the hook of a session of the entry puts into the question.
+func questionOf(t *testing.T, w *core.Warden, id string) (q change.QuestionReply) {
+	t.Helper()
+	req, err := api.NewPluginRequest(coredecl.OpQuestion, "", change.IDArgs{ID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got *api.Response
+	w.Request(coretest.HookOf(core.EntryFolder, "cse_entry", "ChangesConfirm"), req, func(r api.Response) { got = &r })
+	quiet(t, w)
+	if got == nil || !got.OK || json.Unmarshal(got.Data, &q) != nil {
+		t.Fatalf("the question of %s: %+v", id, got)
+	}
+	return q
+}
+
 // quiet runs the warden's loop until nothing of it is under way.
 func quiet(t *testing.T, w *core.Warden) {
 	t.Helper()
@@ -113,7 +129,12 @@ func confirmedAsShown(t *testing.T, w *core.Warden, id, text string) change.Reco
 	if r := asked(t, w, coredecl.OpDisplay, change.IDArgs{ID: id}); !r.OK || json.Unmarshal(r.Data, &stated) != nil || stated.Statement != strings.TrimSpace(text) {
 		t.Errorf("a terminal states\n%s\nwant\n%s", stated.Statement, text)
 	}
-	r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: id, Description: text})
+	q := questionOf(t, w, id)
+	// A text of this version is divided; one of before stands whole below its one line.
+	if whole := strings.TrimSpace(text); q.Summary+"\n\n"+q.Details != whole && q.Details != whole && q.Summary != whole || strings.Contains(q.Summary, "\n") || q.Summary == "" {
+		t.Errorf("the question shows %q above\n%s\nwant below it\n%s", q.Summary, q.Details, text)
+	}
+	r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: id, Summary: q.Summary, Details: q.Details})
 	if !r.OK {
 		t.Fatalf("%s: %+v", id, r.Error)
 	}
@@ -156,7 +177,7 @@ func TestEveryKindOfWaitingChangeDoesAfterTheConversionWhatItSaid(t *testing.T) 
 			// other text of before is refused.
 			text := was["description"]
 			if was["kind"] == "direct_edit" {
-				if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: c.id, Description: text}); r.OK || r.Error.Code != "description_mismatch" {
+				if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: c.id, Summary: recordOf(t, w, c.id).What, Details: text}); r.OK || r.Error.Code != "description_mismatch" {
 					t.Errorf("confirmed with a text that nothing shows: %+v", r.Error)
 				}
 				text = was["statement"]

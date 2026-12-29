@@ -245,7 +245,7 @@ func (w *world) proposed(r api.Response) change.Proposed {
 // confirmInEntry confirms a pending change through changes_confirm.
 func (w *world) confirmInEntry(p change.Proposed) change.StateReply {
 	w.T.Helper()
-	r := w.Tool(core.EntryFolder, "cse_e", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Statement})
+	r := w.Confirm("cse_e", p.ID)
 	if !r.OK {
 		w.T.Fatalf("confirm refused: %+v", r.Error)
 	}
