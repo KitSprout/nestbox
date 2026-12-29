@@ -136,11 +136,13 @@ const (
 )
 
 // nestbox install of a later version on a terminal, over a host that runs: the
-// keeper drives the switch, the services run until the change itself, and
-// install says each stage and ends when everything is online.
+// keeper drives the switch, the services run until the change itself, that of a
+// folder whose session is at work too, and install says each stage and ends when
+// everything is online.
 func TestInstallOfALaterVersionConvertsARunningHostInOneOutage(t *testing.T) {
 	scenario(t)
-	o := newOlder(t, "web", "docs")
+	o := newOlder(t, "web", "docs", "api")
+	o.beginTurn("web")
 	o.change(formone.Back) // the warden runs on
 	o.steerSwitch("convert/in the database hold")
 	done := o.atTerminal(newVersion)

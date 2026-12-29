@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/clitest"
 	"nestbox/internal/core"
 	"nestbox/internal/coretest"
 	"nestbox/internal/layout"
@@ -634,4 +635,40 @@ func TestTheListReadsTheCacheOfAnActiveSessionThatHasNoneStored(t *testing.T) {
 		}
 	}
 	check("second list")
+}
+
+// The list shows the end of the prompt cache as the time left of its last write's
+// lifetime, then cold; a reply that only read the cache begins that lifetime anew, and a
+// session that ended has none.
+func TestTheListShowsTheTimeLeftOfTheCacheThenCold(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.365", nil)
+	turn := func(prompt, tr string) {
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": prompt, "transcript_path": tr})
+		w.Signal("web", "cse_a", "Stop", map[string]any{"background_tasks": []any{}})
+	}
+	cache := func(want string) {
+		t.Helper()
+		out := clitest.AtTime(t, core.Decls(w.v, sessions.New()), terminal{w.Harness}, w.Clock, "sessions", "--all")
+		_, out, _ = strings.Cut(out, "\n")
+		head, row, _ := strings.Cut(out, "\n")
+		at := strings.Index(head, "CACHE")
+		if at < 0 || len(row) <= at || strings.Fields(row[at:])[0] != want {
+			t.Errorf("CACHE is not %q:\n%s", want, out)
+		}
+	}
+	wrote := cacheReply(w.Clock.Now(), 50, 0, "")
+	turn("hello", w.transcript("cse_a", userLine, wrote))
+	w.Advance(8 * time.Minute)
+	cache("52m")
+	w.Advance(53 * time.Minute)
+	cache("cold")
+	turn("again", w.transcript("cse_a", userLine, wrote, userLine, cacheReply(w.Clock.Now(), 0, 0, "")))
+	w.Advance(20 * time.Minute)
+	cache("40m")
+	w.Signal("web", "cse_a", "SessionEnd", map[string]string{"reason": "other"})
+	cache("-")
+	if e := w.entry("cse_a"); e.State != "ended" || e.Context == nil || e.Context.CacheUntil != nil || e.Context.CacheTTL != nil {
+		t.Errorf("ended: %s, context %+v", e.State, e.Context)
+	}
 }
