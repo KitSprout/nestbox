@@ -7,6 +7,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
 )
 
@@ -49,5 +50,5 @@ func (st *state) waitOnline(ctx context.Context, folders []string) ([]outcome.No
 	if st.cfg.Warden == nil {
 		return nil, nil
 	}
-	return onlineWait{Warden: st.cfg.Warden, Clock: st.cfg.Clock, Keys: st.keys, Warn: st.warn, Held: st.noLogin != "", Ended: &st.waitEnded}.For(ctx, folders)
+	return reach.Wait{Warden: st.cfg.Warden, Clock: st.cfg.Clock, Keys: st.keys, Warn: st.warn, Held: st.noLogin != "", Ended: &st.waitEnded}.For(ctx, folders)
 }

@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"nestbox/internal/setup/entryfolder"
 	"nestbox/internal/setup/entryplace"
 )
 
@@ -13,7 +14,7 @@ func (st *state) chooseEntry() (entryplace.Choice, error) {
 }
 
 // theEntry is its folder with what this command has for it.
-func (st *state) theEntry() entryFolder {
-	return entryFolder{Layout: st.cfg.Layout, Rec: st.rec, Own: st.cfg.ownText, Text: st.cfg.EntryText, Terminal: st.cfg.Terminal,
+func (st *state) theEntry() entryfolder.Folder {
+	return entryfolder.Folder{Layout: st.cfg.Layout, Rec: st.rec, Own: st.cfg.ownText, Text: st.cfg.EntryText, Terminal: st.cfg.Terminal,
 		Lines: st.lines, Out: st.out, Warn: st.warn, Log: st.cfg.Log, Tilde: st.tilde}
 }

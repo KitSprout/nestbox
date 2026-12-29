@@ -1,4 +1,6 @@
-package setup
+// Package entryfolder makes the entry's working folder and records it, and leaves or
+// deletes it at an uninstall.
+package entryfolder
 
 import (
 	"context"
@@ -16,9 +18,9 @@ import (
 	"nestbox/internal/setup/records"
 )
 
-// entryFolder is the entry's working folder as install sets it up and records it, and as
+// Folder is the entry's working folder as install sets it up and records it, and as
 // an uninstall leaves or deletes it.
-type entryFolder struct {
+type Folder struct {
 	Layout    layout.Layout
 	Rec       records.Table
 	Own       func([]byte) bool // whether a text is one of the entry's own
@@ -33,7 +35,7 @@ type entryFolder struct {
 // SetUp records the place chosen, makes the folder, notes a folder that
 // is not empty and asks about a CLAUDE.md already there. A place already
 // recorded is left as it is: nothing is asked or written again.
-func (f entryFolder) SetUp(ctx context.Context, c entryplace.Choice) error {
+func (f Folder) SetUp(ctx context.Context, c entryplace.Choice) error {
 	if !c.Record {
 		return nil
 	}
@@ -73,7 +75,7 @@ func (f entryFolder) SetUp(ctx context.Context, c entryplace.Choice) error {
 // askClaudeMD asks whether to overwrite a CLAUDE.md already in the entry's
 // folder with the entry's own text, default no; without a real terminal it
 // is kept unasked.
-func (f entryFolder) askClaudeMD(ctx context.Context, dir string) (string, error) {
+func (f Folder) askClaudeMD(ctx context.Context, dir string) (string, error) {
 	file := filepath.Join(dir, entryplace.ClaudeMDFile)
 	answer := ""
 	if f.Terminal {
@@ -100,7 +102,7 @@ func (f entryFolder) askClaudeMD(ctx context.Context, dir string) (string, error
 
 // Leave records, for after an uninstall that keeps the data, that nestbox made the
 // entry's folder, where only a record can tell it.
-func (f entryFolder) Leave(ctx context.Context, p entryplace.Place) error {
+func (f Folder) Leave(ctx context.Context, p entryplace.Place) error {
 	if left, ok := entryplace.Leave(p, f.Layout, f.Own); ok {
 		b, err := json.Marshal(left)
 		if err != nil {
@@ -113,7 +115,7 @@ func (f entryFolder) Leave(ctx context.Context, p entryplace.Place) error {
 
 // Purge deletes what the purge said of the entry's folder. What was not so when
 // the user was asked stays, and the next purge says it.
-func (f entryFolder) Purge(ctx context.Context, p entryplace.Place) error {
+func (f Folder) Purge(ctx context.Context, p entryplace.Place) error {
 	own := f.Own
 	switch text := filepath.Join(p.Path, entryplace.ClaudeMDFile); {
 	case p.Created && !p.Whole(f.Layout, own):
@@ -138,7 +140,7 @@ func (f entryFolder) Purge(ctx context.Context, p entryplace.Place) error {
 // Place is the recorded place of an open database, the folder that an earlier
 // uninstall left there, or the default when neither is recorded, with whether it is known that nestbox made the folder or
 // not: without a record it did if the folder is empty or holds its own text.
-func (f entryFolder) Place(ctx context.Context) (p entryplace.Place, known bool, err error) {
+func (f Folder) Place(ctx context.Context) (p entryplace.Place, known bool, err error) {
 	v, ok, err := f.Rec.Get(ctx, entryplace.RowEntryDir)
 	if err != nil {
 		return p, false, err

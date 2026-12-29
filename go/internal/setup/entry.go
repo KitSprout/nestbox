@@ -8,6 +8,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/sysservice"
 )
 
@@ -41,24 +42,24 @@ func runEntry(ctx context.Context, st *state) error {
 	// Ctrl+C ends the wait alone.
 	kctx, key := st.keys.Context(ctx)
 	defer key.End()
-	wait := max(st.cfg.AddWait, entryPollInterval) // the caller gives the setting's value
+	wait := max(st.cfg.AddWait, reach.PollInterval) // the caller gives the setting's value
 	wctx, cancel := clock.WithTimeout(kctx, st.cfg.Clock, wait)
 	defer func() { cancel() }()
 	last := ""
-	is, why := "", wardenNotYet // the entry's state as the warden said it last
+	is, why := "", reach.NotYet // the entry's state as the warden said it last
 	silent := api.ErrNoWarden   // why it does not say it
 	var refused time.Time       // when Claude Code was first seen to refuse the entry
 	for {
-		state, reason, err := entryStateOf(wctx, st.cfg.Warden)
+		state, reason, err := reach.EntryState(wctx, st.cfg.Warden)
 		if err != nil && ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err == nil && state == stateOnline {
+		if err == nil && state == reach.StateOnline {
 			return st.rec.Put(ctx, rowSetupComplete, st.cfg.Clock.Now().UTC().Format(time.RFC3339))
 		}
 		switch {
 		case err == nil && state != "no warden":
-			is, why, silent = state, notOnlineWhy(state, reason), nil
+			is, why, silent = state, reach.NotOnlineWhy(state, reason), nil
 		case wctx.Err() == nil: // else the wait ended in the middle of the question
 			if silent = err; err == nil {
 				silent = api.ErrNoWarden
@@ -68,7 +69,7 @@ func runEntry(ctx context.Context, st *state) error {
 		if err != nil {
 			seen = "error: " + err.Error()
 		} else if reason != "" {
-			seen += " (" + reasonWords(reason) + ")"
+			seen += " (" + reach.ReasonWords(reason) + ")"
 		}
 		if err == nil && reason == reasonAlreadyServed {
 			if refused.IsZero() {
@@ -78,7 +79,7 @@ func runEntry(ctx context.Context, st *state) error {
 			if st.cfg.Clock.Now().Sub(refused) < api.ServedMax {
 				// It comes back by itself: the wait begins when this ends.
 				last = seen
-				if clock.Sleep(kctx, st.cfg.Clock, entryPollInterval) == nil {
+				if clock.Sleep(kctx, st.cfg.Clock, reach.PollInterval) == nil {
 					cancel()
 					wctx, cancel = clock.WithTimeout(kctx, st.cfg.Clock, wait)
 					continue
@@ -89,7 +90,7 @@ func runEntry(ctx context.Context, st *state) error {
 			fmt.Fprintf(st.warn, "The entry is %s.\n", seen)
 		}
 		last = seen
-		if err := clock.Sleep(wctx, st.cfg.Clock, entryPollInterval); err == nil {
+		if err := clock.Sleep(wctx, st.cfg.Clock, reach.PollInterval); err == nil {
 			continue
 		}
 		if ctx.Err() != nil {

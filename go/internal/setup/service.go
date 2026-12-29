@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/servicespec"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
@@ -23,7 +24,7 @@ const (
 
 // systemServiceSpec is the Spec that this command would write.
 func (st *state) systemServiceSpec() sysservice.Spec {
-	return serviceSpec(st.cfg.Environ, st.cfg.Layout, st.cfg.User)
+	return servicespec.Of(st.cfg.Environ, st.cfg.Layout, st.cfg.User)
 }
 
 // installSpec is the Spec this run writes the definitions from. A rerun keeps
@@ -40,7 +41,7 @@ func (st *state) installSpec(ctx context.Context) (sysservice.Spec, error) {
 		return sysservice.Spec{}, err
 	}
 	if ok {
-		if old, err := sysservice.DecodeSpec(text); err == nil && sameApartFromPath(old, spec) {
+		if old, err := sysservice.DecodeSpec(text); err == nil && servicespec.SameApartFromPath(old, spec) {
 			spec = old
 		}
 	}
@@ -162,12 +163,12 @@ func (st *state) restartApart(ctx context.Context) error {
 func (st *state) mayInstall(ctx context.Context) error {
 	stop := st.platformUpdates()
 	if stop == nil {
-		stop = unknownRun(st.cfg.Layout, st.cfg.Reader, st.cfg.Version)
+		stop = servicespec.UnknownRun(st.cfg.Layout, st.cfg.Reader, st.cfg.Version)
 	}
 	// In a session of a service the keeper that runs takes the switch, which needs no
 	// systemd.
 	if stop == nil && !st.cfg.insideService() {
-		stop = managerAway(ctx, st.cfg.Platform, st.cfg.User)
+		stop = servicespec.ManagerAway(ctx, st.cfg.Platform, st.cfg.User)
 	}
 	if stop == nil {
 		return nil
