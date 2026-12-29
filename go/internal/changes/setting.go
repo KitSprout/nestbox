@@ -191,12 +191,13 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	}
 	return change.Plan{Target: targetText, What: t.key.Name() + ": " + values.Change(old, now),
 		Sentence: sentence, Lines: lines, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
-		Targets: targets, Folder: t.of(), Content: sc, Old: old, New: now, Details: found(t, cur, sc)}, nil
+		Targets: targets, Folder: t.of(), Content: sc, Old: old, New: now, Details: found(t, cur, sc, done.Left)}, nil
 }
 
-// found is what a change of the target finds in the settings.
-func found(t target, set *settings.Set, sc stored.Setting) stored.SettingDetails {
-	d := stored.SettingDetails{Own: values.Text(t.key, set, t.folder)}
+// found is what a change of the target finds in the settings; left are the items it
+// leaves out.
+func found(t target, set *settings.Set, sc stored.Setting, left []string) stored.SettingDetails {
+	d := stored.SettingDetails{Own: values.Text(t.key, set, t.folder), Left: left}
 	if placed, ok := t.key.(settings.Placed); ok {
 		d.Own = placed.Own(set, t.folder)
 	}
@@ -404,9 +405,13 @@ func (m *Module) settingOutcome(r confirm.Record) string {
 		of = " for " + short
 	}
 	out := fmt.Sprintf("%s is %s%s.", sc.Key, values.Person(r.New), of)
+	var d stored.SettingDetails
+	_ = json.Unmarshal([]byte(r.Details), &d)
+	if len(d.Left) > 0 && !r.NeedsConfirm { // else the text that was asked about says it
+		out += " " + wording.LeftOut(len(sc.Add) > 0, d.Left) + "."
+	}
 	if t, err := m.resolve(sc); err == nil { // the entry's key, where it was named as a folder
-		var d stored.SettingDetails
-		if _ = json.Unmarshal([]byte(r.Details), &d); d.Leaves != "" {
+		if d.Leaves != "" {
 			out += " " + m.leavesText(t, d.Leaves) + "."
 		}
 		if s := m.c.SettingSays(t.key.Name(), t.folder); s != "" {
@@ -515,7 +520,9 @@ func (m *Module) applySetting(a *change.Applying) {
 			a.Refuse(err)
 			return
 		}
-		a.Wrote(now, text, found(t, before, sc)) // another change may have made the list since
+		var was stored.SettingDetails
+		_ = json.Unmarshal([]byte(a.Change.Details), &was)
+		a.Wrote(now, text, found(t, before, sc, was.Left)) // another change may have made the list since
 	case sc.ByItems():
 		// The list that was shown is written, and only over the one it was made from.
 		text = a.Change.New

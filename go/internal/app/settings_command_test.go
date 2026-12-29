@@ -74,6 +74,21 @@ func TestOneCommandChangesNestboxsSettingsAndClaudeCodes(t *testing.T) {
 	}
 }
 
+// Of several items one that does nothing is left out and named, in nestbox's lists as
+// in Claude Code's.
+func TestAnItemThatDoesNothingIsNamedInAListOfNestboxs(t *testing.T) {
+	m := newMenuHost(t)
+	m.all(t, []typedSetting{
+		{command: "settings set env.exclude --add FOO --add BAR", last: "env.exclude is [FOO, BAR]."},
+		{command: "settings set env.exclude --add FOO --add BAZ --add BAR", last: "env.exclude is [FOO, BAR, BAZ]. There already, left out: FOO, BAR."},
+		{command: "settings set env.exclude --drop BAZ --drop QUX", last: "env.exclude is [FOO, BAR]. Not there, left out: QUX."},
+		// One that is asked about names them in the question, and not again.
+		{command: "settings set blacklist.flags --add --a", answer: "y\n", says: []string{"blacklist.flags is [--a]."}},
+		{command: "settings set blacklist.flags --add --a --add --b", answer: "y\n",
+			says: []string{"\nThere already, left out: --a\n", "blacklist.flags is [--a, --b].\n"}},
+	})
+}
+
 // An empty value is a value: a text takes it, and any other setting names the
 // operation that takes it out.
 func TestAnEmptyValueIsNoWayToTakeASettingOut(t *testing.T) {
