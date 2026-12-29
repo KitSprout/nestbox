@@ -247,7 +247,7 @@ func readTalks(tx *store.Tx, folder string) ([]records.Talk, error) {
 			return nil, err
 		}
 		t := records.Talk{ID: cv.id, LocalID: cv.localID, Open: cv.state == stateActive && cv.kind != kindHand,
-			Idle: cv.tr.Activity == activity.Idle, Said: cv.tr.SaidAt, Prompted: cv.tr.Prompted(), Started: cv.created, Mode: cv.tr.Mode,
+			Idle: cv.tr.Activity == activity.Idle, Said: cv.tr.SaidAt, Prompted: cv.tr.Prompted(), Started: cv.created, Mode: cv.tr.Mode, Turns: cv.tr.Ran,
 			Signalled: cv.tr.LastSignalAt, Ended: cv.endedAt, Archived: cv.state == stateArchived}
 		if cv.tr.AnsweredAt.After(t.Said) {
 			t.Said = cv.tr.AnsweredAt

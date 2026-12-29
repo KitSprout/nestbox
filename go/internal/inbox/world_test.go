@@ -95,7 +95,7 @@ func (w *world) Start(c core.Core) error {
 		for _, s := range w.sessions {
 			if s.Folder == folder {
 				tk := w.talks[s.ID]
-				tk.ID, tk.LocalID, tk.Open = s.ID, s.LocalID, s.Active
+				tk.ID, tk.LocalID, tk.Open, tk.Turns = s.ID, s.LocalID, s.Active, s.Turns
 				tk.Idle = w.status[s.ID] == claudetext.SessionIdle
 				out = append(out, tk)
 			}
@@ -106,7 +106,7 @@ func (w *world) Start(c core.Core) error {
 		return records.FolderRecords{HostNames: []string{"oldbox", "box"}}, nil
 	}))
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe, d.Cwd = "/c/claude", "/x/"+folder }))
-	for _, ev := range []string{"UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "PreToolUse", "PostToolUse", "SessionEnd"} {
+	for _, ev := range []string{"UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "PreToolUse", "PostToolUse", "SessionStart", "SessionEnd"} {
 		c.On(core.OnSignal(ev, core.Observe, w.signal)) // as the sessions module does before the inbox
 	}
 	for _, f := range []string{"notes", "web"} {
@@ -150,6 +150,7 @@ func (w *world) signal(s core.Signal) {
 	var in struct {
 		Error  string `json:"error"`
 		Prompt string `json:"prompt"`
+		Source string `json:"source"`
 	}
 	_ = json.Unmarshal(s.Payload, &in)
 	if s.Event == "UserPromptSubmit" && s.At.After(w.prompts[s.Session]) {
@@ -165,7 +166,7 @@ func (w *world) signal(s core.Signal) {
 	for i := range w.sessions {
 		if r := &w.sessions[i]; r.ID == s.Session {
 			r.Turns = r.Turns.Hook(s.Event, at, in.Error, true, w.prompts[s.Session])
-			if s.Event == "SessionEnd" {
+			if s.Event == "SessionEnd" || s.Event == "SessionStart" && in.Source != "compact" {
 				r.Turns = r.Turns.Leaves(s.At, w.status[r.ID] == "waiting")
 			}
 		}

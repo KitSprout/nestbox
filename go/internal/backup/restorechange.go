@@ -19,7 +19,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
-	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
@@ -427,8 +427,8 @@ func (m *Module) applyRestore(a *change.Applying) {
 		m.cutOff(a, d)
 		return
 	}
-	if m.c.Facts().JobsWait() { // the end of this warden would cut it off
-		a.Fail(errors.New("it waits for the switch of nestbox's version under way"))
+	if core.JobRuns(m.c, jobs.Switch) { // the end of this warden would cut it off
+		a.Later("it waits for the switch of nestbox's version under way")
 		return
 	}
 	by := change.Caller{}
@@ -493,7 +493,11 @@ func (m *Module) applyRestore(a *change.Applying) {
 // warden from being restarted at once, as a backup does.
 func (m *Module) restores(now bool) {
 	m.restoring = now
-	m.c.Publish(facts.SetRestartBlock(Name, m.running || m.restoring))
+	if now && !m.running {
+		m.jobBegins()
+		return
+	}
+	core.JobsChanged(m.c)
 }
 
 // restored records what a restore did, and how it ended.

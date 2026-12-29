@@ -53,6 +53,8 @@ type world struct {
 	turns map[string]bool
 	// sessions are those that are recorded.
 	sessions []records.SessionRecord
+	// below are the folders in which a notice stands below an answer.
+	below map[string]bool
 }
 
 // claudeV is the Claude Code version of every service.
@@ -81,7 +83,9 @@ func (s standIn) Start(c core.Core) error {
 	if s.w.start != nil {
 		s.w.start(c)
 	}
-	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery { return records.Delivery{Turns: s.w.turns[folder]} }))
+	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
+		return records.Delivery{Turns: s.w.turns[folder], Below: s.w.below[folder]}
+	}))
 	for _, f := range c.Facts().Folders() {
 		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), s.w.busy[f]))
 	}

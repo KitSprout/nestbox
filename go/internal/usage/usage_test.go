@@ -7,6 +7,7 @@ import (
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
 	"nestbox/internal/usage"
 )
@@ -262,5 +263,21 @@ func TestAReadSaysWhenItStartsAndEndsSoALoginRenewalCanWaitForIt(t *testing.T) {
 	query(t, h)
 	if len(w.reads) != 2 || !w.reads[0] || w.reads[1] {
 		t.Fatalf("notifications %v, want a start then an end", w.reads)
+	}
+}
+
+// A read and a login renewal do not run together, whichever process the renewal is in.
+func TestNoReadBeginsDuringALoginRenewal(t *testing.T) {
+	w, h := newWorld(t)
+	w.jobs.Set(jobs.LoginRenewal, true)
+	h.Settle()
+	if l := query(t, h).Logins[0]; w.count() != 0 || l.Reason == nil || *l.Reason != "renewing" {
+		t.Errorf("%d reads, %+v", w.count(), l)
+	}
+	w.jobs.Set(jobs.LoginRenewal, false)
+	w.jobs.Set(jobs.Backup, true)
+	h.Settle()
+	if query(t, h); w.count() != 1 {
+		t.Errorf("%d reads beside a backup", w.count())
 	}
 }

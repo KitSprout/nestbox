@@ -320,6 +320,19 @@ func (a *Applying) Fail(err error) {
 	a.s.failed(a.rec, err)
 }
 
+// Later says that nothing was begun, since something else has to end first: the change is
+// tried again after a wait, and none of it counts as a failure.
+func (a *Applying) Later(why string) {
+	if a.ended {
+		return
+	}
+	a.ended = true
+	delete(a.s.running, a.rec.ID)
+	a.rec.Reason, a.rec.NextTry = why, a.s.h.Now().Add(confirm.RetryAfter(1))
+	a.s.save(a.rec)
+	a.s.next()
+}
+
 // Refuse says the change cannot be applied for its content; it ends failed
 // with the reason and is not retried.
 func (a *Applying) Refuse(err error) {

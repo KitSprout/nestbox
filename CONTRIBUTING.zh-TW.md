@@ -21,6 +21,7 @@
     cd go && go build -o ../build/nestbox .     # 程式本身
     cd tools/gate && go run . auto              # 每項檢查，只跑這次變更選出的測試
     cd tools/gate && go run . all               # 每項檢查與每個測試，包含整合層
+    cd tools/gate && go run . all --no-race     # 同上，但不跑 race 那一輪（GitHub Actions 會跑）
     cd tools/gate && go run . all --linux       # 在 Linux 容器裡再跑一次
 
 gate 是變更的判準：每個步驟都通過才以 0 結束。它的步驟（macOS 與 Linux 的建置與 vet、匯入分層、時鐘套件以外不呼叫真實時間、

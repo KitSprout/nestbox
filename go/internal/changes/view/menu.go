@@ -72,7 +72,7 @@ var menuGroups = []struct {
 	{"Usage and login", []string{"usage.", "login."}},
 	{"Sessions and history", []string{"sessions.", "folders.history"}},
 	{"Connection", []string{"online."}},
-	{"Messages", []string{"inbox.", "messaging.", "rules.", "defaults.deliver", "defaults.messaging."}},
+	{"Messages", []string{"inbox.", "events.notice.", "messaging.", "rules.", "defaults.deliver", "defaults.messaging."}},
 	{"Logs and limits", []string{"limits.", "log.", "blocked."}},
 	{"Defaults for folders", []string{"defaults."}},
 	{"Other", []string{""}},

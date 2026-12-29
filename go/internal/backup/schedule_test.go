@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -291,5 +292,18 @@ func TestAnEmptiedDestinationWithEarlierRunsIsUnusableAndGetsNoBackup(t *testing
 	}
 	if evs := h.EventsOf("backup_destination_unusable"); len(evs) != 1 || !strings.Contains(evs[0].ToDo, "mounted") {
 		t.Fatalf("events: %+v", evs)
+	}
+}
+
+func TestABackupIsAJobWhoseBeginningAndEndAreTold(t *testing.T) {
+	w, h := newWorld(t)
+	w.settings(h, destSettings(h, dest(t, h), time.Hour), "")
+	w.blocks = nil
+	if r := h.Call(coretest.Terminal(), true, backup.OpBackupNow, nil); !r.OK {
+		t.Fatalf("%+v", r.Error)
+	}
+	h.Settle()
+	if !slices.Equal(w.blocks, []bool{true, false}) {
+		t.Errorf("told %v", w.blocks)
 	}
 }

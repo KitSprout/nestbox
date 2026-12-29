@@ -75,6 +75,15 @@ type Caller struct {
 	Background bool
 }
 
+// Within is the session of a service that asks, by its tool or by a command that it runs; ""
+// for any other caller.
+func (c Caller) Within() string {
+	if c.Class == decl.ToolProcess && !c.Hand {
+		return c.Session
+	}
+	return c.RunSession
+}
+
 // String names the caller for logs and records.
 func (c Caller) String() string {
 	switch c.Class {

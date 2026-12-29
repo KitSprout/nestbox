@@ -23,6 +23,7 @@ import (
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/turns"
 	"nestbox/internal/decl"
+	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
@@ -30,6 +31,7 @@ import (
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/lists"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/ipc"
@@ -64,6 +66,11 @@ type talk struct {
 	// where it brings the messages in.
 	answered, brings bool
 	spoke            time.Time
+	// notices are those of the turn that began at began, by the sessions' records; ended
+	// late: the turn's end was heard after the next one's prompt, and its hook can still ask.
+	notices notice.Turn
+	began   time.Time
+	late    bool
 }
 
 func (m *Module) talkOf(session string) *talk {
@@ -98,6 +105,7 @@ func (m *Module) onPrompt(s core.Signal) {
 	if t.away = !hooktext.FromUserAfter(prompt, answered); !t.away {
 		t.answered, t.spoke = false, ms(s.At)
 	}
+	m.follow(s.Session, s.Folder)
 }
 
 // asks says whether a question that its session took stands there.
@@ -122,7 +130,7 @@ func (m *Module) onTurnEnd(s core.Signal) {
 	if s.Event == decl.HookInterrupt && t.own != "" && turns.Interrupts(at, t.at).Equal(t.at) {
 		at = time.Time{} // of the turn before the line's
 	}
-	if !t.at.After(at) {
+	if t.late = t.at.After(at); !t.late {
 		t.own, t.id, t.answered = "", "", false
 	}
 	m.look()
@@ -243,6 +251,8 @@ type view struct {
 	ids      map[string]string // the sessions' ids by their addresses without the host
 	rows     []tables.Row
 	next     time.Time // when a session is past the time in which it is taken up again
+	notices  map[string]notice.Setting
+	events   map[string]events.Event // the open ones that need the user, where their notice is on
 }
 
 // id is the id of the session at an address, as the tables keep it.
@@ -321,6 +331,9 @@ func (m *Module) read(tx *store.Tx, open map[string]claudetext.OpenSession) (*vi
 			SenderOnly: f == core.EntryFolder && keySenderOnly.Get(m.c.Settings())}
 	}
 	if err := m.readSessions(tx, v, w, open); err != nil {
+		return nil, err
+	}
+	if v.notices, v.in.Notices, v.events, err = notice.Read(m.c, tx, w.hosts, addressOf); err != nil {
 		return nil, err
 	}
 	v.Planner = plan.New(v.in)
@@ -436,7 +449,7 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w world, open map[string]cl
 			}
 		}
 		if t := m.talks[s.ID]; t != nil {
-			p.Spoke = t.spoke
+			p.Spoke, p.Looked, p.LookedAtEvents = t.spoke, t.notices.Looked, t.notices.LookedAtEvents
 		}
 		if wanted[address] {
 			t := talks[s.ID]
@@ -892,7 +905,7 @@ func (m *Module) keepLists() {
 // settingRefused says why a delivery list cannot be set as now.
 func (m *Module) settingRefused(key, folder, was, now string) error {
 	list, is := lists.Of(key, folder)
-	if !is {
+	if !is && !notice.IsKey(key) {
 		return nil
 	}
 	var k items.Known
@@ -903,6 +916,9 @@ func (m *Module) settingRefused(key, folder, was, now string) error {
 		return err
 	}); err != nil {
 		return err
+	}
+	if !is {
+		return notice.Refused(key, now, k)
 	}
 	return lists.Refuse(list, was, now, k)
 }

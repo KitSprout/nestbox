@@ -267,3 +267,18 @@ func TestUseIsNotGoodWhenAPartOfItWasNotRead(t *testing.T) {
 		t.Errorf("what was found wrong stays: %s %q", a.State, a.Text)
 	}
 }
+
+func TestAGateRunWithoutTheRaceTestsSaysSo(t *testing.T) {
+	const said = "The tests with the race detector were left out."
+	for _, race := range []bool{false, true} {
+		runs := []testRun{{Kind: "plain", Passed: 3}}
+		if race {
+			runs = append(runs, testRun{Kind: "race", Passed: 3})
+		}
+		p := &page{}
+		judgeTests(p, &sources{tests: &testFile{Runs: runs}})
+		if strings.Contains(p.Tests.Ran, said) == race {
+			t.Errorf("race run there: %v; said %q", race, p.Tests.Ran)
+		}
+	}
+}
