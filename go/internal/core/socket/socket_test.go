@@ -134,9 +134,52 @@ func TestACommandOfASessionNamesTheSessionAndIsNothingMore(t *testing.T) {
 		if got.RunFolder != want[0] || got.RunSession != want[1] {
 			t.Errorf("pid %d: %+v", pid, got)
 		}
+		if hand := map[int]string{66: "pid:62"}[pid]; got.RunHand != hand || got.RunUnknown {
+			t.Errorf("pid %d: the session opened by hand: %+v", pid, got)
+		}
 		if want[0] != "" && (got.Class != decl.Other || got.Folder != "" || got.Session != "" || got.Hand) {
 			t.Errorf("pid %d is taken for more than a command: %+v", pid, got)
 		}
+	}
+}
+
+// Below a service that the warden does not know yet, a command's session is not taken
+// for one opened by hand.
+func TestACommandBelowAServiceNotKnownYetSaysSo(t *testing.T) {
+	const uid = 501
+	m := procs(uid)
+	m[70] = proc.Info{PID: 70, PPID: 10, UID: uid, Exe: "/c/claude", Args: []string{"claude", "remote-control"}, Start: t0}
+	m[71] = proc.Info{PID: 71, PPID: 70, UID: uid, Exe: "/c/claude", Args: []string{"claude", "--session-id", "cse_02"}}
+	m[72] = proc.Info{PID: 72, PPID: 71, UID: uid, Exe: "/bin/zsh", Args: []string{"zsh"}}
+	m[73] = proc.Info{PID: 73, PPID: 72, UID: uid, Exe: "/usr/local/bin/nestbox", Args: []string{"nestbox", "notes", "add"}}
+	if got := Classify(chain(m, 73), uid, data, held, keeper); !got.RunUnknown || got.RunFolder != "" || got.Class != decl.Other {
+		t.Errorf("%+v", got)
+	}
+}
+
+// A command brings the folder its session runs in, as the tool process does. Until the
+// keeper said which services it holds, no command's session is taken for one
+// opened by hand either.
+func TestACommandBeforeTheServicesAreKnownSaysSo(t *testing.T) {
+	const uid = 501
+	m := procs(uid)
+	m[66] = proc.Info{PID: 66, PPID: 62, UID: uid, Exe: "/usr/local/bin/nestbox", Args: []string{"nestbox", "notes", "add"}}
+	dir := t.TempDir()
+	cwd := func(pid int) (string, error) {
+		if pid != 62 {
+			t.Errorf("the folder of %d was read", pid)
+		}
+		return dir, nil
+	}
+	for ready, in := range map[bool]string{true: dir, false: ""} {
+		if got := Identify(table(m), 66, uid, data, nil, nil, func() bool { return ready }, cwd); got.RunHand != "pid:62" || got.RunUnknown == ready || got.Dir != in {
+			t.Errorf("ready %v: %+v", ready, got)
+		}
+	}
+	// Its folder that cannot be read is none, and the reason is kept.
+	none := func(int) (string, error) { return "", errors.New("not permitted") }
+	if got := Identify(table(m), 66, uid, data, nil, nil, nil, none); got.RunHand != "pid:62" || got.Dir != "" || !strings.Contains(got.Why, "not permitted") || got.Class != decl.Other {
+		t.Errorf("not read: %+v", got)
 	}
 }
 

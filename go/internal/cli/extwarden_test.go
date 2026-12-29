@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"errors"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
@@ -18,6 +19,12 @@ type listing struct {
 	lay  layout.Layout
 	next console.Client
 	list error // when set, the list of the extensions fails with it
+	// who asks for a run; the zero value is whoever sits at the terminal.
+	who extension.RunCaller
+	run error // when set, the request for a run fails with it
+	// answers changes the answer to one; stop is asked when a service is to be stopped.
+	answers func(*extension.RunReply)
+	stop    func(name string) *api.Error
 }
 
 func (w listing) Call(req api.Request) (api.Response, error) {
@@ -43,6 +50,41 @@ func (w listing) Call(req api.Request) (api.Response, error) {
 			}
 		}
 		return api.Reply(extension.ListAll(list, h))
+	case extension.OpRun:
+		if w.run != nil {
+			return api.Response{}, w.run
+		}
+		var a extension.RunArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return api.Response{}, err
+		}
+		who := w.who
+		who.OwnTerminal = !who.Session && req.TTY
+		h := manifest.ThisHost("0.3.0")
+		x, err := extension.Open(w.lay, h, a.Extension)
+		if err != nil {
+			return api.Fail(extension.Gone(a.Extension, a.Command)), nil
+		}
+		reply, refused := x.Order(a, who, h, time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC), nil)
+		if refused != nil {
+			return api.Fail(refused), nil
+		}
+		if w.answers != nil {
+			w.answers(&reply)
+		}
+		return api.Reply(reply)
+	case extension.OpServiceStop:
+		var a extension.ServiceArgs
+		_ = req.DecodeArgs(&a)
+		if w.stop != nil {
+			if e := w.stop(a.Extension); e != nil {
+				return api.Response{}, e
+			}
+			return api.Reply(struct{}{})
+		}
+		if w.next == nil {
+			return api.Reply(struct{}{})
+		}
 	case extension.OpServiceLines:
 		var a extension.ServiceArgs
 		_ = req.DecodeArgs(&a)

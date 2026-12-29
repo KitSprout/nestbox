@@ -17,16 +17,27 @@ func steps(r *console.Run) extension.Steps {
 	return extension.Steps{Lay: r.Env.Layout, Clock: r.Env.Clock, Host: checkHost(r), Environ: r.Env.Environ(), Out: r.Env.Stderr}
 }
 
-// stopService stops the background service of the extension name and waits
-// for its end; an error says it may still run.
-func stopService(r *console.Run) func(name string) error {
+// stopService has none of the extension's commands run from now on, stops its
+// background service and waits for its end; an error says that what may still run.
+func stopService(r *console.Run, what string) func(name string) error {
 	return func(name string) error {
 		if e := ask(r, extension.OpServiceStop, extension.ServiceArgs{Extension: name}, nil); e != nil {
-			return fmt.Errorf("its background service could not be stopped: %s", strings.TrimSuffix(e.Message, "."))
+			return &notStopped{what, e}
 		}
 		return nil
 	}
 }
+
+// notStopped is the error of a stop that the warden did not carry out.
+type notStopped struct {
+	what string
+	why  *api.Error
+}
+
+func (e *notStopped) Error() string {
+	return e.what + " could not be stopped: " + strings.TrimSuffix(e.why.Message, ".")
+}
+func (e *notStopped) Unwrap() error { return e.why }
 
 // fetch gets a version of the extension at address, the highest when
 // version is "", and checks it; nil, with the reason in the report, when it
@@ -203,12 +214,20 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 	}
 	rec.Report = chosen(a, x.Record.Report, r.Env.Clock.Now())
 	service := x.Manifest != nil && x.Manifest.Service != nil || rep.Manifest.Service != nil
-	if had || has || x.Record.Report != nil || rec.Report != nil || service {
-		defer told(r, name, service) // also after a failure: a message tried meanwhile waits, a service stopped starts
-	}
+	defer told(r, name, service) // also after a failure: its commands run again, a message tried meanwhile waits, a service stopped starts
 	st := steps(r)
-	if x.Manifest != nil && x.Manifest.Service != nil {
-		st.BeforeData = stopService(r)
+	st.BeforeData = func(name string) error {
+		runs := x.Manifest != nil && x.Manifest.Service != nil
+		what := "its commands"
+		if runs {
+			what = "its background service"
+		}
+		err := stopService(r, what)(name)
+		var e *api.Error
+		if errors.As(err, &e) && e.Exit == api.ExitWardenDown && !runs {
+			return nil // nothing of it runs without a warden
+		}
+		return err
 	}
 	if err := st.Update(name, rec, rep.Manifest, from, f); err != nil {
 		var np *extension.NotPrepared

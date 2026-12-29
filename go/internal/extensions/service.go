@@ -22,6 +22,10 @@ import (
 // started again.
 const updateWait = 10 * time.Minute
 
+// lockTaken is how long after the stop of its service a command takes at most to hold
+// the locks it moves an extension's data under.
+const lockTaken = 10 * time.Second
+
 // run is a run of a background service under way: its process, and when
 // the warden heard it began.
 type run struct {
@@ -94,12 +98,16 @@ type services struct {
 	looking *core.Timer
 	// updating are the services stopped for an update, until its end.
 	updating map[string]*core.Timer
+	// changing are the extensions whose files a command is about to change, since its
+	// stop of the service: until when it has surely taken the locks that say so from
+	// then on, or was cut off.
+	changing map[string]time.Time
 }
 
 func newServices(c core.Core, b *book) *services {
 	s := &services{c: c, book: b, want: map[string]wanted{}, notes: map[string]extension.ServiceNote{},
 		runs: map[string]run{}, stable: map[string]*core.Timer{}, stops: map[string][]*core.Call{}, fresh: map[string]bool{},
-		again: map[string]bool{}, updating: map[string]*core.Timer{}}
+		again: map[string]bool{}, updating: map[string]*core.Timer{}, changing: map[string]time.Time{}}
 	c.Contribute(core.ServicesBeside(s.services))
 	c.Contribute(core.SpecPartOf(decl.OfKind(ipc.KindExtension), s.spec))
 	c.Handle(extension.OpServiceStop, s.stopOp)
@@ -287,6 +295,7 @@ func (s *services) changed(name string) {
 	before, had := s.want[name]
 	s.updating[name].Stop()
 	delete(s.updating, name)
+	delete(s.changing, name)
 	s.fresh[name] = true
 	s.look()
 	now, has := s.want[name]
@@ -415,7 +424,7 @@ func (s *services) steady(name string, pid int) {
 
 // stopOp stops an extension's background service and answers once it has
 // ended, before an update copies or swaps its data; the next change of the
-// extension starts it again.
+// extension starts it again. None of its commands is run from now on until then.
 func (s *services) stopOp(call *core.Call) {
 	var a extension.ServiceArgs
 	if err := call.Args(&a); err != nil {
@@ -423,6 +432,7 @@ func (s *services) stopOp(call *core.Call) {
 		return
 	}
 	name := a.Extension
+	s.changing[name] = s.c.Now().Add(extension.ServiceStopWait + lockTaken)
 	sp, ok := s.c.Facts().Service(ipc.Extension(name))
 	if !ok || sp.State == ipc.StateStopped || sp.State == ipc.StateHeld {
 		call.Reply(struct{}{})

@@ -91,7 +91,7 @@ Each `{name, kind, brief, help?, args?, flags?, examples?, output?, run, timeout
 
 A script of the user's, cron included, can run a query only: outside a session an action and a change need a terminal and are refused with 3 without one. A script tells Nestbox something with [`nestbox api send`](#sending).
 
-At install the user chooses, for each action, whether Claude may run it: in every session, only in some folders' sessions, or not at all; `nestbox extensions set <name>` changes it later. An action that an extension run in place gains later starts as not allowed.
+At install the user chooses, for each action, whether Claude may run it: in every session, only in some folders' sessions, or not at all; `nestbox extensions set <name>` changes it later. A session you open by hand counts as one of the listed folder it runs in; outside the listed folders it runs queries only. An action that an extension run in place gains later starts as not allowed.
 
 ## Running
 
@@ -382,7 +382,7 @@ The [website](https://kitsprout.github.io/nestbox/extensions/) shows the list, a
 
 - `nestbox help` lists every extension in a section of its own; `nestbox help <name>` its commands and where its documentation is (`docs`), which is also shown before it is added.
 - `nestbox extensions` lists them with their state, and `nestbox extensions --json` gives everything, as [JSON](json.md#nestbox-extensions---json) describes.
-- Its commands, the list and the help's section need Nestbox to run: without it a command says so and ends with exit code 4, a tool answers so, and `nestbox help` has one line in place of the section.
+- Its commands, the list and the help's section need Nestbox to run: without it a command says so and ends with exit code 4, a tool answers so, and `nestbox help` has one line in place of the section. While an update moves the data of an extension, for a moment, none of its commands runs: they say that it is being changed and end with exit code 1.
 - In the services' Claude Code sessions each query and action is an MCP tool, `ext_<name>_<command>`; open sessions see a new extension without a restart.
 
 An extension's data folder is not in Nestbox's backups. `nestbox uninstall` keeps it; `--purge` deletes it with the rest of Nestbox's data.

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -97,17 +98,27 @@ func (c *Call) Log() *logx.Logger { return c.log }
 // long that takes says nothing of nestbox, so it is not timed.
 func (c *Call) Hold() { c.later, c.held = true, true }
 
-// Place is where the session of a plugin request runs, by the folder it is in
-// now; the folder is "" outside the listed ones.
+// Place is where the session that asks runs, by a plugin request or by a command
+// it runs, by the folder it is in now; the folder is "" outside the listed ones.
 func (c *Call) Place() (folder string, p decl.Place) {
-	folder = c.Caller.Folder
-	if c.Caller.Hand && folder == "" {
-		if _, service := c.w.handSession(c.Caller.Session); !service {
+	folder = cmp.Or(c.Caller.Folder, c.Caller.RunFolder)
+	hand := c.Caller.Hand || c.Caller.RunHand != ""
+	if hand && folder == "" {
+		if _, service := c.w.handSession(cmp.Or(c.Caller.Session, c.Caller.RunHand)); !service {
 			folder = FolderAt(c.w.handleFor(ModuleName), c.Caller.Dir)
 		}
 	}
-	return folder, decl.Place{Listed: folder != "", Entry: folder == EntryFolder, Hand: c.Caller.Hand}
+	return folder, decl.Place{Listed: folder != "", Entry: folder == EntryFolder, Hand: hand}
 }
+
+// Unplaced answers that the service of the session that asks is not known yet.
+func (c *Call) Unplaced() {
+	c.Fail(&api.Error{Code: api.CodeStarting, Exit: api.ExitError,
+		Message: "nestbox does not know this session's service yet: nestbox or the service has just started; try again in a moment."})
+}
+
+// Refuse answers with the refusal e and logs it, by the check that failed.
+func (c *Call) Refuse(check string, e *api.Error) { c.w.refuse(c, c.w.ops[c.Op], check, e) }
 
 // Later says the answer comes later, from a worker's result or another
 // message; the handler keeps c and calls Reply or Fail then.
@@ -293,9 +304,7 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 		// Not a refusal: the warden cannot place the caller until the
 		// keeper has said which services it holds, or until it has handled
 		// the state of the service the keeper has just started.
-		call.Fail(&api.Error{Code: api.CodeStarting, Exit: api.ExitError,
-			Message: "nestbox does not know this session's service yet: nestbox or the service has just " +
-				"started; try again in a moment."})
+		call.Unplaced()
 		return
 	}
 	if req.Op == coredecl.OpSignal && caller.Hand {
@@ -316,7 +325,7 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 			return
 		}
 	}
-	if op.Kind == decl.HookRequest || op.Kind == decl.ToolCall {
+	if caller.Class == decl.Hook || caller.Class == decl.ToolProcess || caller.Hand {
 		e := w.checkPlugin(caller, req.PV)
 		if caller.Folder != "" {
 			// A request of an older protocol the warden no longer serves
