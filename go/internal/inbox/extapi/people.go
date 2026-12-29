@@ -189,7 +189,7 @@ type TargetsReply struct {
 type TargetsCarrier struct {
 	Name    string `json:"name" doc:"the extension"`
 	State   string `json:"state" doc:"ok, or problem, as nestbox extensions shows it"`
-	Service string `json:"service" doc:"its background service: running, starting, restarting, off, or - without one"`
+	Service string `json:"service" doc:"the state of its background service, as nestbox extensions shows it, or - without one"`
 }
 
 // TargetRow is one target.

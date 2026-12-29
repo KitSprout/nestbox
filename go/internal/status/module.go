@@ -244,11 +244,18 @@ func replyStatus(c core.Core, l *looker, call *core.Call) {
 		return
 	}
 	call.Later()
-	l.look(func() {
-		// Which account is in use decides what it says, and the login can have changed since
-		// it was last read.
-		records.WithLogin(c, call, func() { answerStatus(c, call, a) })
-	})
+	answer := func() {
+		l.look(func() {
+			// Which account is in use decides what it says, and the login can have changed
+			// since it was last read.
+			records.WithLogin(c, call, func() { answerStatus(c, call, a) })
+		})
+	}
+	if x := core.Extensions(c); x != nil {
+		x.Looked(answer) // their health checks too, which the writing of the file is no look for
+		return
+	}
+	answer()
 }
 
 // looker has the extensions looked at, whose state is read from their files, once at a

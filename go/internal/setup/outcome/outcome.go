@@ -54,6 +54,22 @@ type SwitchError struct {
 	Err  error
 }
 
+// Own is an install that goes on by the install of another program, which takes the
+// place of this process.
+type Own struct {
+	Exe   string
+	After *After // the switch that this process saw to; nil for none
+}
+
+// After is what an install is told that goes on once another program has switched the
+// host to its version: the switch, and the folders whose service was online before it.
+type After struct {
+	Switch string   `json:"switch"`
+	Online []string `json:"online"`
+}
+
+func (e *Own) Error() string { return "the install goes on with " + e.Exe }
+
 // Stop is an install that ends before it writes anything, since this host is not one
 // it can install on as it stands.
 type Stop struct {

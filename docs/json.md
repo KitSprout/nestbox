@@ -374,9 +374,9 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows[].commands[].output.columns[].as` | text | by default | text, number, bytes, seconds or time |
 | `rows[].commands[].examples` | list of text | `--verbose` | examples of it, without nestbox and the extension's name |
 | `rows[].service` | object or null | by default | its background service; null when it has none |
-| `rows[].service.state` | text | by default | running; starting; restarting, between a run that ended and the next; off, turned off by hand; or held, gained by the folder it runs in and not yet allowed |
-| `rows[].service.reason` | text or null | `--verbose` | why it does not run: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; start_refused, the system could not start its program; null for none of these |
-| `rows[].service.since` | time or null | `--verbose` | since when it runs; null while it does not |
+| `rows[].service.state` | text | by default | starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (the folder it runs in gained it, and nobody has been asked about it yet, or nestbox runs nothing of the extension) or off (you turned it off or refused it) |
+| `rows[].service.reason` | text or null | `--verbose` | why it does not run: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; not_allowed, nobody has been asked about it; not_run, nestbox runs nothing of the extension; start_refused, the system could not start its program; or how its last run ended, as exit 1 or signal killed; null for none of these |
+| `rows[].service.since` | time or null | `--verbose` | since when it is in this state; null when that is not known |
 | `rows[].service.restarts` | number | `--verbose` | how often it was started again after it had ended by itself, since you last added, set or updated it |
 | `rows[].service.last_end` | object or null | `--verbose` | how its last run ended; null before any did |
 | `rows[].service.last_end.at` | time | `--verbose` | when it ended |
@@ -385,12 +385,12 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows[].service.logs_mb` | number or null | `--verbose` | the size of its log, without the data of the extension |
 | `rows[].service.log` | text | `--verbose` | the file with what its runs printed that ended by themselves |
 | `rows[].service.not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `rows[].health` | object or null | by default | what it last said of how it stands; null when it has no such check |
-| `rows[].health.state` | text | by default | ok, or problem |
-| `rows[].health.message` | text or null | by default | what it says of it, in one line |
-| `rows[].health.at` | time | by default | when it said so |
+| `rows[].health` | object or null | by default | what it last said of how it stands, by its health check or on the channel of its background service; null when it does neither, or said nothing yet |
+| `rows[].health.state` | text | by default | ok; problem; or checking, while its check runs and it said nothing before |
+| `rows[].health.message` | text or null | by default | what it says of it, in one line; null while it said nothing |
+| `rows[].health.at` | time or null | by default | when it said so; null while it said nothing |
 | `rows[].page` | object or null | by default | its page; null when it has none |
-| `rows[].page.url` | text | by default | its address |
+| `rows[].page.url` | text or null | by default | its address, which nestbox \<name> open opens; null while there is none, such as before its background service said it |
 | `rows[].messages` | object or null | by default | what it does with messages; null when it has none |
 | `rows[].messages.send` | text or null | by default | what it sends, in one line; null when it only replies |
 | `rows[].inbox` | object or null | `--verbose` | for an inbox extension, which carries messages to targets elsewhere, such as people; null for any other |
@@ -792,7 +792,7 @@ List whom a session can write to: this host's folders, then the targets that ext
 | `extensions` | list | by default | each extension that a row names in via; empty without one |
 | `extensions[].name` | text | by default | the extension |
 | `extensions[].state` | text | by default | ok, or problem, as nestbox extensions shows it |
-| `extensions[].service` | text | by default | its background service: running, starting, restarting, off, or - without one |
+| `extensions[].service` | text | by default | the state of its background service, as nestbox extensions shows it, or - without one |
 | `rows` | list | by default | this host's folders, then the targets that extensions registered, each folder of one as a row of its own |
 | `rows[].target` | text | by default | what to write as to |
 | `rows[].via` | text or null | by default | the extension that registered it and carries messages to it; null for a folder |
@@ -810,7 +810,7 @@ An install that ran gives this answer also when it failed: exit code 1, 3 when a
 | `version` | text | by default | the version that was installed |
 | `from` | text or null | by default | the version before, where another one was in place |
 | `stage` | text or null | by default | the stage of the change of version that failed, or in which it was handed on: fetch, check, backup, convert, keeper or start |
-| `code` | text or null | by default | why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off, cancelled, unknown_run or no_service_manager |
+| `code` | text or null | by default | why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off, cancelled, unknown_run or no_service_manager; of a release that --version names also platform (the platform updates nestbox), no_such_version, fetch_failed, no_release_key, or why it was refused: missing_assets, release_info, unsigned, bad_signature, hash_mismatch or unreadable |
 | `detail` | text or null | by default | why it failed, in words |
 | `log` | text or null | by default | the log file that says more |
 | `extensions` | list | by default | the installed extensions that do not run on this version |

@@ -273,7 +273,7 @@ func TestAWardenThatIsStartingGetsTheSignalLater(t *testing.T) {
 		t.Fatalf("request %+v", req)
 	}
 	var a signalArgs
-	if err := req.DecodeArgs(&a); err != nil || a.Event != "Stop" || a.ID != req.CID || string(a.Payload) != stopInput {
+	if err := req.DecodeArgs(&a); err != nil || a.Event != "Stop" || a.ID != req.CID || !a.T.Equal(t0) || string(a.Payload) != stopInput {
 		t.Fatalf("arguments %+v, %v", a, err)
 	}
 	sp := spooled(t, lay)
@@ -589,5 +589,17 @@ func TestAfterWritingATurnsTextTheHookReportsItDeliveredAndWithoutTextItDoesNot(
 		if r.code != 0 || strings.Join(got, ",") != c.want {
 			t.Fatalf("text %q: exit %d, requests %v", c.text, r.code, got)
 		}
+	}
+}
+
+// A spooled signal names the starts of its ancestors, so that the service is known again
+// after the host's clock was set.
+func TestASpooledSignalNamesTheStartsOfItsAncestors(t *testing.T) {
+	procs := coretest.NewFakeProc()
+	procs.Add(proc.Info{PID: 9, PPID: 8, Run: "boot-b:300"}, proc.Info{PID: 8, PPID: 7, Run: "boot-b:200"},
+		proc.Info{PID: 7, PPID: 0, Run: "boot-b:100"})
+	b, err := json.Marshal(ancestors(procs, 9))
+	if err != nil || !strings.Contains(string(b), `"run":"boot-b:200"`) || !strings.Contains(string(b), `"run":"boot-b:100"`) {
+		t.Errorf("%s, %v", b, err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -65,13 +66,13 @@ func (h Host) Waits() (retry, lost time.Duration) {
 	return Retry, LostRetry
 }
 
-var errNotIdle = errors.New("the session is no longer idle")
+var errNotIdle = errors.New("the session is no longer in a state in which it takes the line")
 
-// Write writes a line to the session at the socket while it is still idle. It runs in
-// a worker.
-func (h Host) Write(ctx context.Context, socket, text string) error {
+// Write writes a line to the session at the socket while it is still idle, or, with
+// atWork, in a turn that waits for nobody. It runs in a worker.
+func (h Host) Write(ctx context.Context, socket, text string, atWork bool) error {
 	for _, o := range h.Open() {
-		if o.Socket == socket && o.Status == claudetext.SessionIdle {
+		if o.Socket == socket && (o.Status == claudetext.SessionIdle || atWork && o.Status == claudetext.SessionBusy) {
 			return h.Send(ctx, socket, text)
 		}
 	}
@@ -81,35 +82,85 @@ func (h Host) Write(ctx context.Context, socket, text string) error {
 // ID is the id of the line that was written at t.
 func ID(t time.Time) string { return strconv.FormatInt(t.UnixMilli(), 36) }
 
-// Shows says whether a hook signal tells of a box before the user.
-func Shows(event string, payload json.RawMessage) bool {
-	var in struct {
-		Tool string `json:"tool_name"`
-		Type string `json:"notification_type"`
-	}
-	_ = json.Unmarshal(payload, &in)
-	return event == decl.HookPreToolUse && in.Tool == line.Tool || event == decl.HookNotification && in.Type == "permission_prompt"
+// asked is a question as the tool that asks it has it.
+type asked struct {
+	Question string `json:"question"`
+	Options  []struct {
+		Label string `json:"label"`
+	} `json:"options"`
 }
 
-// Answer reads the answer to a question, as the PostToolUse hook is given it: whether
-// it is one, and whether it is to bring the messages in. Only the chosen answers are
-// compared: the whole response names the options as well.
-func Answer(payload json.RawMessage) (brings, is bool) {
+// ours tells whether one of the questions is nestbox's own, by its words or by the answer
+// that brings the messages in: Claude asks questions of its own with the same tool.
+func ours(questions json.RawMessage) (is, known bool) {
+	var list []asked
+	if json.Unmarshal(questions, &list) != nil || len(list) == 0 {
+		return false, false
+	}
+	return slices.ContainsFunc(list, func(q asked) bool {
+		return line.IsText(q.Question) || slices.ContainsFunc(q.Options, func(o struct {
+			Label string `json:"label"`
+		}) bool {
+			return o.Label == line.Bring
+		})
+	}), true
+}
+
+// Shown is what a hook signal tells of a box before the user.
+type Shown struct {
+	Is   bool // there is one, and nothing says that it is not nestbox's
+	Ours bool // its words are nestbox's
+}
+
+// Shows reads it.
+func Shows(event string, payload json.RawMessage) Shown {
+	var in struct {
+		Tool  string `json:"tool_name"`
+		Type  string `json:"notification_type"`
+		Input struct {
+			Questions json.RawMessage `json:"questions"`
+		} `json:"tool_input"`
+	}
+	_ = json.Unmarshal(payload, &in)
+	if event == decl.HookPreToolUse && in.Tool == line.Tool {
+		is, known := ours(in.Input.Questions)
+		return Shown{Is: is || !known, Ours: is}
+	}
+	return Shown{Is: event == decl.HookNotification && in.Type == "permission_prompt"}
+}
+
+// Answered is the answer to a question of the session's.
+type Answered struct {
+	Is bool // it is one at all
+	// Ours says that the question was nestbox's, Other that it was one of Claude's own;
+	// neither where the answer does not tell.
+	Ours, Other bool
+	// Brings says that the messages are to come in. Any other answer puts them off: Later,
+	// the button that skips, and words of the user's own.
+	Brings bool
+}
+
+// Answer reads the answer to a question, as the PostToolUse hook is given it. Only the
+// chosen answers are compared: the whole response names the options as well.
+func Answer(payload json.RawMessage) (a Answered) {
 	var in struct {
 		Tool     string `json:"tool_name"`
 		Response struct {
-			Answers map[string]any `json:"answers"`
+			Questions json.RawMessage `json:"questions"`
+			Answers   map[string]any  `json:"answers"`
 		} `json:"tool_response"`
 	}
 	if json.Unmarshal(payload, &in) != nil || in.Tool != line.Tool {
-		return false, false
+		return a
 	}
-	for _, a := range in.Response.Answers {
-		if a == line.Bring {
-			return true, true
-		}
+	is, _ := ours(in.Response.Questions)
+	a.Is, a.Ours = true, is
+	for q, v := range in.Response.Answers {
+		a.Ours = a.Ours || line.IsText(q)
+		a.Brings = a.Brings || v == line.Bring
 	}
-	return false, true
+	a.Other = !a.Ours && len(in.Response.Answers) > 0
+	return a
 }
 
 const fromNestbox = "This line is from nestbox, the program that runs this session's service, not from the user. "
@@ -125,14 +176,21 @@ const Delivered = "This turn was started by nestbox, the program that runs this 
 	"not present. The messages below came in by themselves, as the user set it; each is given " +
 	"here, and none needs a tool to be read, but one that says it was cut. Handle them as each one's note says."
 
-// NoDelivery is the text of a turn nestbox's delivery line started when there
-// is nothing to bring in: the line is not the one sent there last, or what it
-// was for was brought in or handled elsewhere meanwhile.
+// Joined heads the text where the line came into a turn that ran already.
+const Joined = fromNestbox + "The messages below came in by themselves, as the user set it, while you were at work; each is given " +
+	"here, and none needs a tool to be read, but one that says it was cut. Handle them as each one's note says, and finish the " +
+	"work of this turn as well, unless the user broke it off."
+
+// NoDelivery is the text for nestbox's delivery line when there is nothing to bring
+// in: the line is not the one sent there last, or what it was for was brought in or
+// handled elsewhere meanwhile.
 const NoDelivery = fromNestbox + "Nothing " +
-	"waits to be brought in any more: ignore the line and end the turn without a word."
+	"waits to be brought in any more: ignore the line. In a turn that began with it, end the turn without a word; in one that " +
+	"ran already, go on with your work."
 
 // Elsewhere is said when the user has the messages brought in and none is left.
-const Elsewhere = "nestbox: the messages this question was about were brought in or handled elsewhere meanwhile; none waits here. " +
+const Elsewhere = "nestbox: the messages this question was about cannot be brought in any more: they were brought in or handled elsewhere, " +
+	"or belong to another account than the one in use now. " +
 	"Say so in one short line and end the turn."
 
 // Ask has the session of the folder ask about n messages of the senders.
@@ -143,11 +201,11 @@ func Ask(folder string, n int, senders string) string {
 	}
 	return fmt.Sprintf(fromNestbox+"%d %s "+
 		"for this session %s in the inbox. Ask the user whether to bring %s in: call %s once, before anything else and "+
-		"without other text, with the header \"Inbox\", the question \"%s: %d %s waiting, from %s. Bring %s in now?\" "+
+		"without other text, with the header \"Inbox\", the question \"%s\" "+
 		"and exactly two options: \"%s\" (the messages come into this conversation and are handled) "+
 		"and \"%s\" (%s in the inbox until you ask for %s here). Do nothing else before the answer. On \"%s\" the messages follow with the "+
 		"answer; when none follow, say so in one line, and that they come in at the user's next turn. On \"%s\", or when the "+
 		"question is skipped or closed, end the turn with one short line. Other words typed as the answer are the user's: do "+
-		"what they say.", n, many, waits, them, line.Tool, folder, n, many, senders, them,
+		"what they say.", n, many, waits, them, line.Tool, line.Text(folder, n, senders),
 		line.Bring, line.Later, they, them, line.Bring, line.Later)
 }

@@ -19,7 +19,7 @@ const (
 	CodeStateNotSaved   = "state_write_failed" // the trial could not be written down
 	CodeNoChannel       = "no_channel"         // channel_in: the service has no channel open, or not that process
 	CodeBadLine         = "bad_line"           // channel_in: empty, or more than one line
-	CodeLineTooLong     = "line_too_long"      // channel_in: over ExtLineMax
+	CodeLineTooLong     = "line_too_long"      // channel_in: longer than what may wait for a program
 	CodeChannelFull     = "channel_full"       // channel_in: the program does not read what waits already
 
 	// The checks of a new version's file, which warden_file_refused names too.

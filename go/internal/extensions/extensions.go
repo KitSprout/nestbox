@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions/changes"
+	"nestbox/internal/extensions/channel"
 	"nestbox/internal/extensions/requests"
 	"nestbox/internal/extensions/tables"
 	"nestbox/internal/logx"
@@ -64,10 +65,10 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Command(decl.Command{Name: "extensions", Brief: "list the installed extensions",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions", Doc: "List the installed extensions and whether each can be used."},
-			{Line: "nestbox extensions -v", Doc: "Add, for each background service, since when it runs and its last lines, or how it last ended."},
+			{Line: "nestbox extensions -v", Doc: "Add what each extension said of how it stands, and for each background service since when it runs and its last lines, or how it last ended."},
 		},
 		Synopsis: "nestbox extensions [-v]",
-		Flags:    []decl.Flag{{Name: "v", Short: true, Doc: "add each background service's last lines, or how it last ended"}},
+		Flags:    []decl.Flag{{Name: "v", Short: true, Doc: "add what each extension said of how it stands, and each background service's last lines, or how it last ended"}},
 		Kind:     decl.CommandQuery, Op: extension.OpList, Group: "extensions", JSON: extension.Listing{}, Schema: 3,
 		Verbose: []string{"rows.previous_version", "rows.docs", "rows.skipped", "rows.inbox", "rows.commands.help", "rows.commands.examples", "rows.report.next_at", "rows.fetch.next_at",
 			"rows.service.reason", "rows.service.since", "rows.service.restarts", "rows.service.last_end", "rows.service.memory_mb", "rows.service.logs_mb", "rows.service.log"},
@@ -77,12 +78,16 @@ func (*Module) Declare(d *decl.Decl) {
 		Help: "List the installed extensions: programs of their own that add commands, run as nestbox <name> <command>. " +
 			"nestbox help <name> shows the commands of one.",
 		Details: "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its " +
-			"manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer " +
-			"nestbox, when a message or a report was not taken, or when its background service ended 3 times in a row " +
-			"within 10 minutes of its start, which holds up nothing else; the reason says which.\n\n" +
-			"The service column is `running`, `starting`, `restarting` (between a run that ended and the next), `off` " +
-			"(turned off in `nestbox extensions set`), or `-` for an extension without a background service. A background " +
-			"service starts with nestbox and is started again whenever it ends.",
+			"manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 " +
+			"minutes of its start or does not answer nestbox, when the extension itself says that it does not work, when a " +
+			"message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the " +
+			"first hold up nothing else. The reason is the first of these that holds.\n\n" +
+			"The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), " +
+			"`stopped`, `off` (you turned it off or refused it), `held` (the folder it runs in gained it, and `nestbox extensions " +
+			"update` asks you about it), or `-` for an extension without a background service. A background service starts " +
+			"with nestbox and is started again whenever it ends.\n\n" +
+			"An extension with a health check is asked first how it stands, at most once a minute, unless you chose an interval for that. " +
+			"This waits at most 5 seconds, then the last answer is shown.",
 		List: &decl.List{Rows: "rows", Empty: "No extensions installed.", Columns: []decl.Column{
 			{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"}, {Head: "STATE", Field: "state"},
 			{Head: "SERVICE", Field: "service.state"},
@@ -145,7 +150,7 @@ func (*Module) Declare(d *decl.Decl) {
 			"Save row keeps the changes. A folder changed there does not move the files already in the old one. It needs a " +
 			"terminal of your own.",
 		Details: "For an extension with a background service the menu has the row `Runs its background service`: `no` stops " +
-			"it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs.\n\n" +
+			"it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs, but for one that takes the change while it runs.\n\n" +
 			"What is saved is one change, listed by `nestbox changes --all`; `nestbox changes revert` puts the choices before back, but for a " +
 			"secret setting, of which no former value is kept. In an entry session Claude can propose such a change too, and asks you; " +
 			"a secret setting is given here alone."})
@@ -190,21 +195,30 @@ func (m *Module) Start(c core.Core) error {
 			return
 		}
 		call.Later()
-		b.Listed(a.Extension, func(rows []extension.Listed, err error) {
-			if err != nil {
-				call.FailErr(logx.Code(fmt.Errorf("the installed extensions could not be read: %w", err), "file_read"))
-				return
-			}
-			call.Reply(extension.Listing{Rows: append([]extension.Listed{}, rows...)})
-		})
+		list := func() {
+			b.Listed(a.Extension, func(rows []extension.Listed, err error) {
+				if err != nil {
+					call.FailErr(logx.Code(fmt.Errorf("the installed extensions could not be read: %w", err), "file_read"))
+					return
+				}
+				call.Reply(extension.Listing{Rows: append([]extension.Listed{}, rows...)})
+			})
+		}
+		if !a.Look {
+			list()
+			return
+		}
+		b.health.look(a.Extension, list)
 	})
 	c.Contribute(core.StatusPart(b.status))
 	b.settle()
 	b.proveAll()
 	newToolLists(c, b)
 	newNames(c, b)
-	requests.Start(c, asking{b})
-	m.services = newServices(c, b)
+	answers := requests.Start(c, asking{b})
+	b.health = newHealth(c, b)
+	b.channels = channel.New(c, connected{b, answers})
+	m.services = newServices(c, b, b.channels)
 	newRuns(c, b, m.services)
 	changes.Start(c, changeable{b, m.services})
 	return nil
@@ -217,3 +231,9 @@ type changeable struct {
 }
 
 func (x changeable) Changed(name string) { x.book.Changed(name) }
+
+// StopService ends a health check that runs too: nobody waits for its answer any more.
+func (x changeable) StopService(name string, done func(error)) {
+	x.health.stop(name)
+	x.services.StopService(name, done)
+}

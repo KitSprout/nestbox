@@ -6,16 +6,22 @@ package installed
 
 import (
 	"context"
+	"time"
 
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/ack"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/store"
 )
 
 // NotifyChanged is sent, with the extension's name, when an extension was added,
 // set, updated or removed, once it was read again.
 const NotifyChanged = "extension_changed"
+
+// NotifyOpened is sent, with the extension's name, when the channel of its background
+// service was opened: what waits for it can be handed over.
+const NotifyOpened = "extension_opened"
 
 // NotifyCalled is sent with a Called when a session calls an extension's tool;
 // the inbox lets that extension report to the session while it is open.
@@ -44,6 +50,10 @@ type Extensions interface {
 	// not be read.
 	Listed(name string, then func([]extension.Listed, error))
 
+	// Looked says that somebody looks at how the host stands: the health checks run that
+	// run then, and then is called once they have ended, or were waited for long enough.
+	Looked(then func())
+
 	// NoteFailure keeps why an item could not be handed to the extension, which
 	// its state then shows; "" takes it back. Failing are the extensions that
 	// have such a reason.
@@ -60,6 +70,11 @@ type Extensions interface {
 	// ReportsStand says how far the report of the host is with an extension; the module
 	// that gives it does at its start.
 	ReportsStand(of func(name string) extension.ReportNote)
+	// Carry hands something to the extension over the channel of its background service,
+	// where that is what takes it; false where a program is run for it (Hand). form makes it
+	// for the number of the extension's interface, limit is how long it may take, and done
+	// gets what became of it, once: also where the extension says it by a request.
+	Carry(name, id string, form func(number int) (envelope.Envelope, error), limit func(m *manifest.Manifest) time.Duration, done func(extension.Outcome)) bool
 	// AcknowledgedBy takes what an extension says by a request of what it was handed: each
 	// module that hands something over does at its start. known says that the id is of
 	// something the module handed to the extension and that waits for its word, or was the

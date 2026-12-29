@@ -17,7 +17,7 @@ func (m *Module) readSpool() {
 		return
 	}
 	m.spoolBusy = true
-	dir := m.c.Layout().Spool()
+	dir, began := m.c.Layout().Spool(), m.c.Now()
 	core.Go(m.c, "sessions_spool", 0, dir, func(_ context.Context, dir string) ([]scan.SpoolFile, error) {
 		return scan.ReadSpoolDir(dir)
 	}, func(files []scan.SpoolFile, err error) {
@@ -27,6 +27,7 @@ func (m *Module) readSpool() {
 			m.spoolFailed()
 			return
 		}
+		m.spoolAt = began
 		m.takeSpool(files)
 	})
 }
@@ -146,7 +147,7 @@ func spooledToCore(s scan.Spooled) socket.Spooled {
 	out := socket.Spooled{Event: s.Event, ID: s.ID, At: s.T, Payload: s.Payload}
 	for _, a := range s.Ancestors {
 		out.Ancestors = append(out.Ancestors, socket.SpooledAncestor{PID: a.PID, PPID: a.PPID, Start: a.Start,
-			BackendID: a.BackendID})
+			Run: a.Run, BackendID: a.BackendID})
 	}
 	return out
 }

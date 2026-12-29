@@ -36,8 +36,9 @@ import (
 	"nestbox/internal/inbox/lists"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/notice"
+	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
-	"nestbox/internal/inbox/rules"
+	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -127,7 +128,6 @@ func (m *Module) Start(c core.Core) error {
 	c.Changes().Register(change.Kind{Name: KindDelete, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
 	c.On(core.OnSignal(eventTurnStart, core.Act, m.onPrompt))
 	c.On(core.OnSignal(eventAnswer, core.Act, m.onAnswer))
-	c.On(core.OnSignal(decl.HookSessionStart, core.Act, m.onStart))
 	for _, ev := range []string{decl.HookPreToolUse, decl.HookNotification} {
 		c.On(core.OnSignal(ev, core.Act, m.onBox))
 	}
@@ -140,7 +140,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.SettingPart(m.settingSays))
 	c.Contribute(core.SettingCheck(m.settingRefused))
 	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
-		d := records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder)}
+		d := records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder, parties.Hosts(m.c))}
 		_, d.Below = notice.In(c.Settings(), folder)
 		return d
 	}))
@@ -148,7 +148,9 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.TurnTeller(func(folder string, opened bool) bool { return m.noticeIn.Load().At(folder, opened) }))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))
-	c.On(core.OnNotify(core.NotifySessionArchived, core.Act, func(any) { m.look() }))
+	for _, name := range []string{core.NotifySessionArchived, core.NotifyTurnEnded, core.NotifyUsageLimit} {
+		c.On(core.OnNotify(name, core.Act, func(any) { m.look() }))
+	}
 	c.On(core.OnFact(facts.FactAccount, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnFact(facts.FactEnabled, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnService(facts.FactStartedUnder, decl.HoldsSessions, core.Act, func(facts.Change) { m.look() }))
@@ -216,13 +218,13 @@ func (m *Module) onFolderRemoved(data any) {
 	}
 	now := m.c.Now()
 	err := m.c.Tx(func(tx *store.Tx) error {
-		list, err := query(tx, "h.state = ? AND m.target_folder = ?", StateUnread, fr.Short)
+		list, err := stored.Query(tx, "h.state = ? AND m.target_folder = ?", StateUnread, fr.Short)
 		if err != nil {
 			return err
 		}
 		for _, r := range list {
 			r.TargetRemoved = true
-			r.step(Step{At: now, What: stepRemoved, Note: "folder " + fr.Short + " was removed"})
+			r.Step(Step{At: now, What: stepRemoved, Note: "folder " + fr.Short + " was removed"})
 			if err := m.saveStatus(tx, r); err != nil {
 				return err
 			}
@@ -236,21 +238,6 @@ func (m *Module) onFolderRemoved(data any) {
 	m.look()
 }
 
-// ruleLine is one rule of the rules file and the folder it names.
-type ruleLine struct{ line, folder string }
-
-// ruleLines are the default handler and the dispatch rules, as "default
-// handler" and "dispatch rule <n>".
-func (m *Module) ruleLines() []ruleLine {
-	set := m.c.Settings()
-	out := []ruleLine{{"default handler", keyUntargeted.Get(set)}}
-	list, _ := rules.Parse(keyDispatch.Get(set))
-	for i, r := range list {
-		out = append(out, ruleLine{"dispatch rule " + itoa(i+1), r.To})
-	}
-	return out
-}
-
 // checkRules opens rules_disabled for each rule that names a folder that is
 // not listed, whether it was removed or never added. A rule is announced
 // once while it stays as it is, and again if it was fixed and broken again
@@ -258,15 +245,15 @@ func (m *Module) ruleLines() []ruleLine {
 func (m *Module) checkRules() {
 	listed := append([]string{core.EntryFolder}, m.c.Settings().Folders()...)
 	now := map[string]bool{}
-	for _, r := range m.ruleLines() {
-		key := r.folder + ":" + r.line
-		if r.folder == "" || slices.Contains(listed, r.folder) {
+	for _, r := range parties.Rules(m.c.Settings()) {
+		key := r.Folder + ":" + r.Line
+		if r.Folder == "" || slices.Contains(listed, r.Folder) {
 			continue
 		}
 		now[key] = true
 		if !m.rulesWarned[key] {
 			m.c.Emit(codeRulesDisabled, events.Occurrence{Key: key,
-				Fields: map[string]string{"folder": r.folder, "rule": r.line}})
+				Fields: map[string]string{"folder": r.Folder, "rule": r.Line}})
 		}
 	}
 	m.whole(now)
@@ -301,9 +288,9 @@ func (m *Module) whole(now map[string]bool) {
 // rulesNaming lists the rules that name folder.
 func (m *Module) rulesNaming(folder string) []string {
 	var out []string
-	for _, r := range m.ruleLines() {
-		if r.folder == folder {
-			out = append(out, r.line)
+	for _, r := range parties.Rules(m.c.Settings()) {
+		if r.Folder == folder {
+			out = append(out, r.Line)
 		}
 	}
 	return out
@@ -313,7 +300,7 @@ func (m *Module) rulesNaming(folder string) []string {
 func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 	n := 0
 	_ = m.c.Tx(func(tx *store.Tx) error {
-		list, err := query(tx, "h.state = ? AND m.target_folder = ?", StateUnread, folder)
+		list, err := stored.Query(tx, "h.state = ? AND m.target_folder = ?", StateUnread, folder)
 		n = len(m.ofAccount(list))
 		return err
 	})
@@ -340,11 +327,11 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 // whether the entry sees senders only.
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	b.Host("inbox.entry_sender_only", keySenderOnly.Get(m.c.Settings()), "host.toml")
-	var list []record
+	var list []stored.Record
 	var v *view
 	if err := m.c.Tx(func(tx *store.Tx) (err error) {
 		w, args := tables.InStates(StateFailed, StateUnread)
-		if list, err = query(tx, w, args...); err != nil {
+		if list, err = stored.Query(tx, w, args...); err != nil {
 			return err
 		}
 		list = m.ofAccount(list)

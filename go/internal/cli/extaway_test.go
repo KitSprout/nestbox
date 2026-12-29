@@ -130,7 +130,7 @@ func TestTheListHasARowForEachExtensionWhateverIsWrongWithOne(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
 	writeExtension(t, home, "broken", `{"interface": 1,`, nil)
-	writeExtension(t, home, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "service": {"run": ["sh"]}}`, nil)
+	writeExtension(t, home, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "messages": {"send": "s"}}`, nil)
 	for name, address := range map[string]string{"broken": "broken", "newer": "newer", "moved": "gone", "bare": "."} {
 		if err := coretest.SaveExtension(env.Layout, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, address)}}); err != nil {
 			t.Fatal(err)
@@ -140,7 +140,7 @@ func TestTheListHasARowForEachExtensionWhateverIsWrongWithOne(t *testing.T) {
 	if code != 0 || errOut != "" || strings.Count(out, "\n") != 6 {
 		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
-	for name, want := range map[string]string{"broken": "broken  -  problem  -  ", "newer": "it asks for service, which this version of nestbox does not run yet",
+	for name, want := range map[string]string{"broken": "broken  -  problem  -  ", "newer": "it asks for messages, which this version of nestbox does not run yet",
 		"moved": "is missing", "bare": "there is no nestbox-extension.json in ", "demo": "demo  1.0.0  problem"} {
 		if !strings.Contains(out, "\n"+name+"  ") || !strings.Contains(out, want) {
 			t.Errorf("%s: no row with %q:\n%s", name, want, out)

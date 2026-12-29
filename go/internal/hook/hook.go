@@ -133,6 +133,7 @@ func callBudget(d time.Duration) time.Duration { return d - spoolReserve }
 type signalArgs struct {
 	Event   string          `json:"event"`
 	ID      string          `json:"id"`
+	T       time.Time       `json:"t"` // when this program began: two hooks can reach the warden in the other order
 	Payload json.RawMessage `json:"payload,omitempty"`
 }
 
@@ -201,7 +202,7 @@ func Run(parent context.Context, event string, o Options) (code int) {
 	case displayEvent:
 		return showBelow(ctx, o, in, &tr)
 	}
-	args := signalArgs{Event: event, ID: tr.CID, Payload: in.payload}
+	args := signalArgs{Event: event, ID: tr.CID, T: start, Payload: in.payload}
 	tr.Code = in.code
 
 	callCtx, cancelCall := clock.WithTimeout(ctx, clk, callBudget(d))

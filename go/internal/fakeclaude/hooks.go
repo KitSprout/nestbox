@@ -38,13 +38,17 @@ type HookOn struct {
 // its environment at once.
 const envSettings = "FAKECLAUDE_SETTINGS"
 
+// envMode hands it the --permission-mode in the same way.
+const envMode = "FAKECLAUDE_MODE"
+
 // envPlugins names the folders of plugins that Claude Code loads.
 const envPlugins = "CLAUDE_CODE_PLUGIN_DIRS"
 
 // hooksFile is what is read of a settings file and of a plugin's hooks file.
 type hooksFile struct {
-	Off   bool `json:"disableAllHooks"`
-	Hooks map[string][]struct {
+	Off     bool   `json:"disableAllHooks"`
+	Inbound string `json:"crossSessionInbound"`
+	Hooks   map[string][]struct {
 		Matcher string `json:"matcher"`
 		Hooks   []struct {
 			Args []string `json:"args"`
@@ -162,6 +166,9 @@ func (cv *session) hook(event string, extra map[string]any) hookAnswer {
 	in := map[string]any{"session_id": cv.localID(), "hook_event_name": event, "cwd": wd}
 	if cv.transcript != "" {
 		in["transcript_path"] = cv.transcript
+	}
+	if mode := cv.mode(); mode != "" {
+		in["permission_mode"] = mode
 	}
 	for k, v := range extra {
 		in[k] = v

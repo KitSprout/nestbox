@@ -80,8 +80,8 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "keep notes")+query+`]}`, extension.Record{})
 		put(t, lay, "broken", `{"interface": 1,`, extension.Record{})
 		put(t, lay, "bare", "", extension.Record{})
-		put(t, lay, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "service": {"run": ["sh"]}}`, extension.Record{})
-		put(t, lay, "passes", `{"interface": 2, "name": "passes", "version": "1.0.0", "brief": "b", "optional": ["service"], "service": {"run": ["sh"]}`+query+`]}`, extension.Record{})
+		put(t, lay, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "messages": {"send": "s"}}`, extension.Record{})
+		put(t, lay, "passes", `{"interface": 2, "name": "passes", "version": "1.0.0", "brief": "b", "optional": ["messages"], "messages": {"send": "s"}`+query+`]}`, extension.Record{})
 		if err := os.RemoveAll(put(t, lay, "moved", "", extension.Record{})); err != nil {
 			t.Fatal(err)
 		}
@@ -96,7 +96,7 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 	var names []string
 	for _, x := range rows {
 		names = append(names, x.Name)
-		want := map[string]string{"notes": "ok ", "passes": "ok ", "newer": "problem it asks for service, which this version of nestbox does not run yet", "bare": "problem there is no nestbox-extension.json in ",
+		want := map[string]string{"notes": "ok ", "passes": "ok ", "newer": "problem it asks for messages, which this version of nestbox does not run yet", "bare": "problem there is no nestbox-extension.json in ",
 			"broken": "problem nestbox-extension.json", "moved": "problem its folder ", "torn": "problem its record "}[x.Name]
 		if got := x.State + " " + x.Reason; want == "" || !strings.HasPrefix(got, want) {
 			t.Errorf("%s: %q, want %q", x.Name, got, want)
@@ -104,7 +104,7 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 		if whole := x.Name == "notes" || x.Name == "passes"; (x.Version != "") != whole || (x.Choices != nil) != whole || len(x.Commands) == 0 && whole {
 			t.Errorf("%s: %+v", x.Name, x)
 		}
-		if x.Name == "passes" && !slices.Equal(x.Skipped, []string{"service"}) {
+		if x.Name == "passes" && !slices.Equal(x.Skipped, []string{"messages"}) {
 			t.Errorf("passed over: %q", x.Skipped)
 		}
 	}
@@ -222,7 +222,7 @@ func TestTheListSaysWhatTheUserChoseAndHowEachPartStands(t *testing.T) {
 		}
 	}
 	s := pinger.Service
-	if s == nil || s.State != extension.ServiceRunning || s.Since == nil || s.MemoryMB == nil || *s.MemoryMB != 24 || s.LogsMB != nil || !slices.Equal(s.NotRead, []string{"logs_mb"}) ||
+	if s == nil || s.State != ipc.StateRunning || s.Since == nil || s.MemoryMB == nil || *s.MemoryMB != 24 || s.LogsMB != nil || !slices.Equal(s.NotRead, []string{"logs_mb"}) ||
 		s.Log != w.Layout.ServiceLog(ipc.Extension("pinger").Parts()) || s.Restarts != 0 {
 		t.Fatalf("its service: %s", asJSON(s))
 	}

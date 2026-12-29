@@ -63,6 +63,9 @@ type Module struct {
 	latest map[string]reading
 	flight *flight
 	caps   capCounts
+	// limits are the usage limits that the newest reading with figures of each account
+	// tells of.
+	limits map[string]records.UsageLimit
 	// account names the account of the newest read (claudecli.Auth.Account).
 	account string
 	// spentExe is the executable whose read spent usage, kept only for a
@@ -122,6 +125,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpUsage, m.usageOp)
 	c.Handle(OpHistory, m.historyOp)
 	c.Handle(OpTime, m.timeOp)
+	c.Contribute(core.UsageLimitReader(m.limit))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.ReportPart(m.reportPart))
 	c.Contribute(core.JobsUnderWay(m.jobs))
@@ -132,7 +136,13 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnService(facts.FactClaudeVersion, decl.RunsClaudeCode, core.Judge, func(facts.Change) { m.stopped() }))
 	var last reading
 	var found bool
-	err := c.Tx(func(tx *store.Tx) (err error) { last, found, err = newestRecorded(tx); return })
+	m.limits = nil
+	err := c.Tx(func(tx *store.Tx) (err error) {
+		if last, found, err = newestRecorded(tx); err != nil {
+			return err
+		}
+		return m.loadLimits(tx)
+	})
 	if err != nil {
 		c.Log().WarnErr("usage.start", logx.Code(err, "db_read"), "the recorded usage could not be read")
 		m.unloaded = true
@@ -444,6 +454,7 @@ func (m *Module) finish(out readOut, err error) {
 			m.latest = map[string]reading{}
 		}
 		m.latest[rd.Account] = rd
+		m.noteLimit(rd)
 	}
 	if !m.repeated(fl.trigger, rd) {
 		m.logResult(fl.trigger, rd)

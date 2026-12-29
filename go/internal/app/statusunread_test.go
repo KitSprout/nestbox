@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/blocked"
 	"nestbox/internal/changes"
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
@@ -202,5 +203,42 @@ func TestAnExtensionThatIsRemovedIsNotNamedAnyMore(t *testing.T) {
 	core.Extensions(s.m.c).Changed("bare")
 	if v := s.m.c.Status().Host["extensions.problem"]; asText(v.Value) != "[]" || v.At.IsZero() {
 		t.Errorf("%+v", v)
+	}
+}
+
+// Who asks for the status looks at how the extensions stand, so their health checks run and
+// what they say is waited for; the writing of the file is no look.
+func TestTheStatusRunsTheHealthChecksAndItsFileDoesNot(t *testing.T) {
+	t.Parallel()
+	s := newStatusHost(t)
+	dir := filepath.Join(s.Layout.Home, "share")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		manifest.File: `{"interface": 2, "name": "share", "version": "1.0.0", "brief": "b",
+			"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "health": {"run": ["sh", "./health.sh"], "timeout": "20s"}}`,
+		"health.sh": `echo run >> "$NESTBOX_EXT_DIR/runs"; echo '{"state": "problem", "message": "asleep"}'`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := coretest.SaveExtension(s.Layout, "share", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
+		t.Fatal(err)
+	}
+	s.m.c.Publish(facts.SetEnviron([]string{"PATH=/usr/bin:/bin"}))
+	core.Extensions(s.m.c).Changed("share")
+	s.Settle()
+	s.Advance(5 * time.Minute)
+	if _, err := os.Stat(filepath.Join(dir, "runs")); err == nil {
+		t.Error("it ran while nobody looked")
+	}
+	if p := s.whole()["extensions"].(map[string]any)["problem"]; !reflect.DeepEqual(p, []any{"bare", "share"}) {
+		t.Errorf("the answer names %v", p)
+	}
+	s.Advance(5 * time.Minute)
+	if b, _ := os.ReadFile(filepath.Join(dir, "runs")); string(b) != "run\n" {
+		t.Errorf("it ran %q", b)
 	}
 }
