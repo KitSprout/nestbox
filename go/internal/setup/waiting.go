@@ -58,7 +58,7 @@ func (st *state) stillWaits() error {
 // read. The program is placed again where a sweep took it, since only a journal names
 // it.
 func (st *state) putOver(ctx context.Context, j *switchlog.Journal) error {
-	release, err := st.program().LockVersions(ctx)
+	release, err := st.lockTarget(ctx)
 	if err != nil {
 		return err
 	}
@@ -179,10 +179,10 @@ func (st *state) madeWay() error {
 	return nil
 }
 
-// movedOr is errMoved where err is that, by which the look at the host begins anew,
-// else otherwise.
+// movedOr is errMoved where err is that, by which the look at the host begins anew, and
+// err itself where it is a refusal; else otherwise.
 func (st *state) movedOr(err, otherwise error) error {
-	if errors.Is(err, errMoved) {
+	if sw := (*outcome.SwitchError)(nil); errors.Is(err, errMoved) || errors.As(err, &sw) {
 		return err
 	}
 	return otherwise

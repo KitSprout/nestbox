@@ -2,8 +2,11 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"syscall"
 
@@ -94,7 +97,7 @@ func runCLIWith(stdin io.Reader, args []string, stdout, stderr io.Writer) int {
 		Stderr: stderr, Terminal: realTerminal(stdin, stdout), Setup: setupFor(stdin, stdout, stderr), Layout: lay, Version: version, Reader: readerVersion, TestBuild: isTestBuild(), FollowScale: scaleFrom(os.Getenv(applyFollowScaleEnv), isTestBuild()),
 		Exec: syscall.Exec, Offline: func() (cli.Offline, error) { return offline(lay) },
 		Browse: browse, FromClaude: ancestorsHaveClaude, Folders: func() []string { return folderNames(lay) }, Host: func() string { return hostNameOf(lay) },
-		Installed: func() map[string]string { return installedExtensions(lay) },
+		Installed: func() map[string]string { return extensionNames(lay) },
 		KeysMode:  keysMode(stdin, stdout), Window: window(stdout), Out: streamOf(stdout), Err: streamOf(stderr)}, args)
 }
 
@@ -118,25 +121,47 @@ func window(stdout io.Writer) func() (columns, rows int) {
 	return func() (int, int) { return textfmt.Window(f.Fd()) }
 }
 
-// installedExtensions are the names of the installed extensions with where each is from,
-// by the database, and those whose records an earlier version keeps as files.
-func installedExtensions(lay layout.Layout) map[string]string {
-	out := map[string]string{}
+// installedExtensions are the installed extensions by their names, by the database, and
+// those whose records an earlier version keeps as files.
+func installedExtensions(lay layout.Layout) (map[string]extension.Row, error) {
+	out := map[string]extension.Row{}
 	for _, name := range extension.FormerNames(lay) {
-		out[name] = ""
+		var r extension.Row
+		b, err := os.ReadFile(lay.ExtensionRecord(name))
+		if err == nil {
+			err = json.Unmarshal(b, &r.Record)
+		}
+		if err != nil {
+			r = extension.Row{Unread: "its record cannot be read: " + err.Error()}
+		}
+		out[name] = r
 	}
 	db, err := store.OpenReadOnly(lay.DB(), readerVersion)
+	if older := (*store.OlderError)(nil); errors.Is(err, store.ErrMissing) || errors.As(err, &older) {
+		return out, nil // none before they were kept there
+	}
 	if err != nil {
-		return out
+		return out, err
 	}
 	defer db.Close()
-	_ = db.Tx(context.Background(), func(tx *store.Tx) error { // none before they were kept there
-		rows, err := tables.Load(tx)
-		for name, r := range rows {
-			out[name] = r.Source.Address
+	err = db.Tx(context.Background(), func(tx *store.Tx) error {
+		if there, err := tables.There(tx.Tx); err != nil || !there {
+			return err
 		}
+		rows, err := tables.Load(tx)
+		maps.Copy(out, rows)
 		return err
 	})
+	return out, err
+}
+
+// extensionNames are their names with where each is from.
+func extensionNames(lay layout.Layout) map[string]string {
+	out := map[string]string{}
+	rows, _ := installedExtensions(lay) // without the database, those that are known
+	for name, r := range rows {
+		out[name] = r.Source.Address
+	}
 	return out
 }
 
@@ -220,4 +245,10 @@ func realTerminal(in io.Reader, out io.Writer) bool {
 	i, ok1 := in.(*os.File)
 	o, ok2 := out.(*os.File)
 	return ok1 && ok2 && proc.IsTerminal(i.Fd()) && proc.IsTerminal(o.Fd())
+}
+
+// becomes replaces this process by the program exe, run with args: nothing of this one
+// is left to wait for it. env is added to its environment.
+func becomes(exe string, args []string, env ...string) error {
+	return fmt.Errorf("%s could not be started: %w", exe, syscall.Exec(exe, append([]string{exe}, args...), append(os.Environ(), env...)))
 }
