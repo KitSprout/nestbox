@@ -276,8 +276,8 @@ func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExten
 	if l := w.list(inbox.ListArgs{From: "person:amy", Folder: "*"}); len(l.Messages) != 1 {
 		t.Fatalf("by sender: %+v", l.Messages)
 	}
-	// Reading it hands its new state back: it is read once a session has it.
-	if _, e := w.tool("notes", "a", "inbox_read", inbox.IDArgs{ID: got.ID}); e != nil {
+	// Taking it hands its new state back: it is read once a session has it.
+	if _, e := w.tool("notes", "a", "inbox_claim", inbox.IDArgs{ID: got.ID}); e != nil {
 		t.Fatal(e)
 	}
 	w.h.Settle()

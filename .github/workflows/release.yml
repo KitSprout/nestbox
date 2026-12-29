@@ -40,7 +40,7 @@ permissions:
 jobs:
   release:
     # check-release.sh runs this host's executable: ubuntu-latest is linux on
-    # amd64, so it runs nestbox-linux-amd64.
+    # amd64, so it runs the linux_amd64 executable.
     runs-on: ubuntu-latest
     # The signing key is a secret of this environment, whose branch rule
     # allows main only.

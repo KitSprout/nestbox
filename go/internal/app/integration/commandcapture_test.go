@@ -182,7 +182,7 @@ func capTable() []capForm {
 				plain("sessions", "history", "-q"), plain("sessions", "history", "--limit", "2")},
 			atWidths("sessions", "history"))},
 		{name: "inbox", runs: join(both("inbox"), levels("inbox", "--all"),
-			both("inbox", "--folder", "web", "--state", "unread"),
+			both("inbox", "--folder", "web", "--state", "unread"), both("inbox", "--unclaimed"),
 			both("inbox", "--since", "1d", "--until", "1h"), both("inbox", "--from", "person:amy"), []capRun{plain("inbox", "-q")})},
 		{name: "inbox targets", runs: join(both("inbox", "targets"), []capRun{plain("inbox", "targets", "--json", "--fields", "target,kind")})},
 		{name: "inbox read", runs: []capRun{

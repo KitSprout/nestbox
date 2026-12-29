@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
@@ -224,7 +225,7 @@ func TestASwitchBesideTrials(t *testing.T) {
 	k, _, _ := driving(t, l, "0.5.5", aSwitch(nil))
 	k.sw.now, k.cfg.WardenExe = nil, ownExe(t)
 	repoint(t, l.Bin(), l.NestboxExe(switchTo)) // of another keeper than this one
-	k.st.KeeperTrial = &KeeperTrial{Version: "0.5.5", Attempts: 1}
+	k.st.KeeperTrial = &statefile.KeeperTrial{Version: "0.5.5", Attempts: 1}
 	if err := take(t, k); err == nil || logx.CodeOf(err) != switchlog.CodeRunning {
 		t.Errorf("beside this keeper's own trial: %v", err)
 	}
@@ -236,20 +237,20 @@ func TestASwitchBesideTrials(t *testing.T) {
 	}
 	k.sw.now = nil
 	writeJournal(t, l, aSwitch(nil))
-	k.st.KeeperTrial = &KeeperTrial{Version: "0.5.6", From: "0.5.5", Attempts: 1, Failures: []string{"x"}} // failed, and over
+	k.st.KeeperTrial = &statefile.KeeperTrial{Version: "0.5.6", From: "0.5.5", Attempts: 1, Failures: []string{"x"}} // failed, and over
 	if err := take(t, k); err != nil {
 		t.Errorf("beside another keeper's trial that is over: %v", err)
 	}
 
-	writeState(t, l, State{KeeperTrial: &KeeperTrial{Version: switchTo, From: "0.5.8", Attempts: 1}, WardenVersions: &WardenVersions{
-		KnownGood: &KnownGoodWarden{Exe: ownExe(t), Version: "0.5.8", Keeper: "0.5.8"}, Trial: &WardenTrial{Exe: ownExe(t), Version: "0.5.7", Attempts: 1}}})
+	writeState(t, l, statefile.State{KeeperTrial: &statefile.KeeperTrial{Version: switchTo, From: "0.5.8", Attempts: 1}, WardenVersions: &statefile.WardenVersions{
+		KnownGood: &statefile.KnownGoodWarden{Exe: ownExe(t), Version: "0.5.8", Keeper: "0.5.8"}, Trial: &statefile.WardenTrial{Exe: ownExe(t), Version: "0.5.7", Attempts: 1}}})
 	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { j.From = "0.5.8"; handedOver(j) }))
 	found := findSwitch(t, l, switchTo)
 	if st := readState(t, l); st.KeeperTrial != nil || trialOf(st) != nil || knownGood(st).Exe != found.own {
 		t.Errorf("trials left: %+v, %+v", st.KeeperTrial, st.WardenVersions)
 	}
 
-	writeState(t, l, State{KeeperTrial: &KeeperTrial{Version: switchTo, From: "0.5.8", Attempts: 1}})
+	writeState(t, l, statefile.State{KeeperTrial: &statefile.KeeperTrial{Version: switchTo, From: "0.5.8", Attempts: 1}})
 	if err := putFile(l.SwitchJournal(), "{"); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +264,7 @@ func TestASwitchBesideTrials(t *testing.T) {
 func TestTheStateIsReadAgainAfterAnotherDriver(t *testing.T) {
 	t.Parallel()
 	l := switchHost(t)
-	writeState(t, l, State{Desired: Desired{Disabled: []ipc.Service{ipc.Folder("stale")}}})
+	writeState(t, l, statefile.State{Desired: statefile.Desired{Disabled: []ipc.Service{ipc.Folder("stale")}}})
 	if err := putFile(l.KeeperState(), olderState); err != nil {
 		t.Fatal(err)
 	}

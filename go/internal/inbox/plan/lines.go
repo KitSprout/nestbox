@@ -165,7 +165,7 @@ func (p *Planner) countNew() {
 			p.behind = append(p.behind, r.Session)
 		}
 	}
-	p.free = max(p.in.NewSessions-len(at), 0)
+	p.working, p.free = len(at), max(p.in.NewSessions-len(at), 0)
 	if p.free > 0 || waiting < len(at) {
 		p.behind = nil
 	}

@@ -22,7 +22,7 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/fsx"
-	"nestbox/internal/keeper"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
 	setuprecords "nestbox/internal/setup/records"
 	"nestbox/internal/setup/socket"
@@ -243,25 +243,25 @@ func (o *older) onlineOn(v string) {
 func (o *older) plantFormOne() {
 	o.t.Helper()
 	lay := o.p.layout(o.home)
-	// That version kept what it knew of an extension in a file.
+	// That version kept what it knew of an extension in a file of its folder.
 	for _, name := range coretest.ExtensionNames(lay) {
 		row, _ := coretest.ExtensionRow(lay, name)
 		b, err := json.Marshal(struct {
 			V int `json:"v"`
 			extension.Record
 		}{1, row.Record})
-		if err := errors.Join(err, os.WriteFile(lay.ExtensionRecord(name), b, 0o600)); err != nil {
+		if err := errors.Join(err, os.MkdirAll(lay.Extension(name), 0o700), os.WriteFile(lay.ExtensionRecord(name), b, 0o600)); err != nil {
 			o.t.Fatal(err)
 		}
 	}
 	formone.Rewrite(o.t, lay, realClock, app.Declarations())
-	st, err := keeper.ReadState(lay)
+	st, err := statefile.Read(lay)
 	if err != nil {
 		o.t.Fatal(err)
 	}
 	// That version names the entry and the folders by one text and has no other
 	// service.
-	specs, off, holds, services := []map[string]any{}, []string{}, []map[string]string{}, map[string]keeper.ProcRef{}
+	specs, off, holds, services := []map[string]any{}, []string{}, []map[string]string{}, map[string]statefile.ProcRef{}
 	for _, sp := range st.Desired.Specs {
 		if short, ok := sp.Folder(); ok {
 			b, err := json.Marshal(sp)

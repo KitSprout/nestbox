@@ -393,6 +393,8 @@ func TestAPluginChangeThatStallsIsEndedWithItsStepsNamed(t *testing.T) {
 
 // Without a Claude Code in use, with one that lacks the commands, and beside user
 // settings that stopped reading, nothing is run and the reason is said.
+//
+//gate:slow it makes a warden of its own for each reason
 func TestAPluginChangeThatCannotBeMadeSaysWhy(t *testing.T) {
 	t.Parallel()
 	ask := raw(`{"key":"plugin.by_hand","value":"on"}`)

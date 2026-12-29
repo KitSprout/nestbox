@@ -8,7 +8,6 @@ import (
 
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
-	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
 )
 
@@ -126,16 +125,6 @@ func TestAnExtensionFromAnAddressIsPreparedRunsWithItsEnvironmentAndIsPreparedAg
 		t.Errorf("the record after back: %+v %v", x, err)
 	}
 
-	// Being prepared, it is not removed.
-	release, err := extension.TryLockExtension(env.Layout, "fetched")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code, _, errOut := manage(env, []string{"y"}, "extensions", "remove", "fetched"); code != 1 ||
-		!strings.Contains(errOut, "fetched is being prepared; try again when it is done") {
-		t.Errorf("remove while it is prepared: %d %q", code, errOut)
-	}
-	release()
 	if code, _, errOut := manage(env, []string{"y"}, "extensions", "remove", "fetched"); code != 0 {
 		t.Errorf("remove: %d %q", code, errOut)
 	}

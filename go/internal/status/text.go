@@ -474,6 +474,8 @@ func (t *texter) objectWords(k string, m map[string]any) string {
 			s += ", oldest " + o
 		}
 		return s
+	case "inbox":
+		return inboxWords(m)
 	case "logins":
 		s := get("state")
 		exp := obj(m["expires"])
