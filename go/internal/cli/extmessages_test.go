@@ -287,8 +287,8 @@ func TestAnExtensionThatOnlyTakesMessagesAsksWhoMaySendToItAndNoFolder(t *testin
 	}
 	// What it takes is read again from its folder by update, and what the user chose stays.
 	writeExtension(t, env.Layout.Home, "ci", strings.Replace(takingManifest, `"kind": "reply"`, `"kind": "status"`, 1), nil)
-	if code, _, errOut := manage(env, nil, "extensions", "update", "ci"); code != 0 {
-		t.Fatalf("update: %d %q", code, errOut)
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "update", "ci"); code != 0 || !strings.Contains(out, "how its own messages ended") {
+		t.Fatalf("update: %d %q\n%s", code, errOut, out)
 	}
 	if s, _ := coretest.SendingOf(env.Layout, "ci"); manifest.Takes(s.Subscribe, manifest.TakesReply) ||
 		!manifest.Takes(s.Subscribe, manifest.TakesStatus) || !s.From.In("web") {
@@ -334,6 +334,11 @@ func TestAnUpdateAsksForWhatANewVersionTakesAndKeepsWhatWasChosen(t *testing.T) 
 	if !s.Holds(cred) || strings.Join(s.Folders, ",") != "web" || !s.From.All || !manifest.Takes(s.Subscribe, manifest.TakesMessage) || len(w.saved) != 0 {
 		t.Fatalf("after the update: %+v, saved %v", s, w.saved)
 	}
+	// What needs no choice is shown and asked about too.
+	tagged(t, repo, "1.2.0", map[string]string{manifest.File: manifestJSON("1.2.0", `, "subscribe": [{"kind": "message", "run": ["./take.sh"]}, {"kind": "reply", "run": ["./take.sh"]}]`)})
+	if code, out, _ := inMenu(env, "\x1b", "extensions", "update", "chat"); !strings.Contains(out, "chat 1.2.0 adds") || !strings.Contains(out, "Gets from the inbox") || !strings.Contains(out, "Not updated.") {
+		t.Fatalf("new permissions: %d\n%s", code, out)
+	}
 	// A version that asks for nothing new asks nothing, and back takes what the older one takes.
 	if code, _, errOut := manage(env, nil, "extensions", "update", "chat", "--back"); code != 0 {
 		t.Fatalf("back: %d %q", code, errOut)
@@ -358,6 +363,9 @@ func inPlace(t *testing.T, env console.Env, initial string, s extension.Sending)
 	s.Credential, _ = extension.IssueCredential(env.Layout, "chat")
 	if err := coretest.SaveExtension(env.Layout, "chat", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir},
 		Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}, Messages: &s}); err != nil {
+		t.Fatal(err)
+	}
+	if err := coretest.ChangeExtension(env.Layout, "chat", func(r *extension.Row) { r.Manifest = initial }); err != nil {
 		t.Fatal(err)
 	}
 	return put

@@ -1,7 +1,6 @@
 package extensions
 
 import (
-	"strconv"
 	"time"
 
 	"nestbox/internal/api"
@@ -19,7 +18,6 @@ type runs struct {
 	c        core.Core
 	book     *book
 	services *services
-	begun    int // the runs answered so far
 }
 
 // movedWait is how long a command waits while the extension's data is moved, which
@@ -35,7 +33,7 @@ func newRuns(c core.Core, b *book, s *services) {
 			call.FailErr(err)
 			return
 		}
-		b.use.end(a.Extension, func(x *run) bool { return x.id == a.Run && x.pid == call.Caller.PID })
+		b.use.told(a.Extension, runID{a.Run, call.Caller.PID})
 		call.Reply(struct{}{})
 	})
 }
@@ -79,9 +77,7 @@ func (r *runs) order(call *core.Call, a extension.RunArgs, who extension.RunCall
 	}, func(o ordered, err error) {
 		refused := r.verdict(a, who, o)
 		if refused == nil {
-			r.begun++
-			o.reply.Run = strconv.Itoa(r.begun)
-			if !r.book.use.begin(name, &run{id: o.reply.Run, what: "nestbox " + name + " " + a.Command, pid: call.Caller.PID}) {
+			if !r.book.use.begin(name, &run{runID: runID{call.CID, call.Caller.PID}, what: "nestbox " + name + " " + a.Command}) {
 				refused = extension.Changing(who, name)
 			}
 		}

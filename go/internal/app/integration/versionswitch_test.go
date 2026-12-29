@@ -243,14 +243,14 @@ func (o *older) onlineOn(v string) {
 func (o *older) plantFormOne() {
 	o.t.Helper()
 	lay := o.p.layout(o.home)
-	// That version kept what it knew of an extension in a file.
+	// That version kept what it knew of an extension in a file of its folder.
 	for _, name := range coretest.ExtensionNames(lay) {
 		row, _ := coretest.ExtensionRow(lay, name)
 		b, err := json.Marshal(struct {
 			V int `json:"v"`
 			extension.Record
 		}{1, row.Record})
-		if err := errors.Join(err, os.WriteFile(lay.ExtensionRecord(name), b, 0o600)); err != nil {
+		if err := errors.Join(err, os.MkdirAll(lay.Extension(name), 0o700), os.WriteFile(lay.ExtensionRecord(name), b, 0o600)); err != nil {
 			o.t.Fatal(err)
 		}
 	}

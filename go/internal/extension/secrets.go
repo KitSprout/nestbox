@@ -67,6 +67,26 @@ func DropWaiting(lay layout.Layout, name, change string) error {
 	return err
 }
 
+// DropSecrets deletes the secrets in force of an extension that is not there; those that
+// wait for another change stay.
+func DropSecrets(lay layout.Layout, name string) error {
+	entries, err := os.ReadDir(lay.ExtensionSecrets(name))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), waitingPrefix) {
+			errs = append(errs, os.RemoveAll(filepath.Join(lay.ExtensionSecrets(name), e.Name())))
+		}
+	}
+	_ = os.Remove(lay.ExtensionSecrets(name)) // only an empty one
+	return errors.Join(errs...)
+}
+
 // WaitingSecrets are the changes, by id, for which secrets wait, each with its extension.
 func WaitingSecrets(lay layout.Layout) map[string]string {
 	out := map[string]string{}

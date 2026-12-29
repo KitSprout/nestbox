@@ -182,6 +182,9 @@ func sentenceOfAdd(l *looked, x *extension.Installed, from string) string {
 	return s + "."
 }
 
+// What an extension with an inbox does, in a summary.
+const carries = "it carries messages between this host and people elsewhere"
+
 // byItself says in a few words what the extension does without being asked.
 func byItself(x *extension.Installed) string {
 	var out []string
@@ -190,6 +193,9 @@ func byItself(x *extension.Installed) string {
 	}
 	if reports(x) {
 		out = append(out, "it gets the report of this host")
+	}
+	if x.Manifest.Inbox != nil {
+		out = append(out, carries)
 	}
 	if s := x.Record.Messages; s != nil && len(s.Folders) > 0 {
 		out = append(out, "it sends messages to "+strings.Join(s.Folders, ", "))
@@ -212,18 +218,24 @@ func (m *Module) environOf(d details) ([]string, bool) {
 // with the entry of its environment that was prepared. What the programs print goes into
 // the change's log. It ends with stop.
 func (m *Module) setUp(a *change.Applying, name string, mf *manifest.Manifest, dir string, environ []string, then func(entry string, err error)) {
+	id := a.Change.ID
+	if m.stops[id] == nil { // its end was asked for before anything ran
+		then("", extension.ErrCancelled)
+		return
+	}
 	if len(mf.Environment) == 0 {
+		delete(m.stops, id)
 		then("", nil)
 		return
 	}
-	id := a.Change.ID
 	ctx, cancel := context.WithCancel(context.Background())
 	m.stops[id] = cancel
 	type in struct {
 		lay  layout.Layout
 		host manifest.Host
 	}
-	core.Go(m.c, "setup", 0, in{m.c.Layout(), m.hostWith(environ)}, func(_ context.Context, in in) (string, error) {
+	core.Go(m.c, "setup", 0, in{m.c.Layout(), m.hostWith(environ)}, func(warden context.Context, in in) (string, error) {
+		defer context.AfterFunc(warden, cancel)()
 		var out io.Writer = io.Discard
 		path := in.lay.SetupLog(id)
 		if fsx.EnsureDir(filepath.Dir(path)) == nil {
@@ -254,6 +266,9 @@ func (m *Module) stop(r confirm.Record) bool {
 	return end != nil
 }
 
+// stoppable lets the change be ended from now on until it is prepared.
+func (m *Module) stoppable(id string) { m.stops[id] = func() { m.stops[id] = nil } }
+
 // output is the file with what the preparation of a change printed.
 func (m *Module) output(r confirm.Record) string {
 	if !detailsOf(r).Setup || r.State == confirm.Pending || r.Progress == "" {
@@ -273,6 +288,7 @@ func (m *Module) preparing(r confirm.Record) string {
 // over ends a change that is not made: what it fetched and the secrets typed go.
 func (m *Module) over(a *change.Applying, name string, why error) {
 	delete(m.busy, name)
+	delete(m.stops, a.Change.ID)
 	d := detailsOf(a.Change)
 	if len(d.Secrets) > 0 {
 		m.drop(name, a.Change.ID)
@@ -329,6 +345,7 @@ func (m *Module) applyAdd(a *change.Applying) {
 			m.over(a, name, err)
 			return
 		}
+		m.stoppable(a.Change.ID)
 		a.Step(stepPrepare)
 		m.files(func() error {
 			if d.Copy == "" {
@@ -385,6 +402,28 @@ func (m *Module) notAdded(a *change.Applying, name string, d details, why error)
 			why = fmt.Errorf("%w; what was placed in %s could not be removed: %v", why, m.home(m.c.Layout().ExtensionVersion(name, d.Version)), err)
 		}
 		m.over(a, name, why)
+	})
+}
+
+// addEnded lets go of what waited for an add that is not made, and of what one had placed
+// that did not come through and was given up.
+func (m *Module) addEnded(r confirm.Record) {
+	d, name := detailsOf(r), nameIn(r)
+	if _, _, there := m.book.Now(name); there || r.Progress == "" {
+		m.ended(r)
+		return
+	}
+	m.files(func() error {
+		err := extension.DropSecrets(m.c.Layout(), name)
+		if d.Copy != "" {
+			err = errors.Join(err, extension.UndoPlace(m.c.Layout(), name, d.Version, "", d.Copy))
+		}
+		return err
+	}, func(err error) {
+		if err != nil {
+			m.c.Log().WarnErr("extensions.add", err, "what was placed of an extension that is not added could not be deleted", "extension", name)
+		}
+		m.ended(r)
 	})
 }
 

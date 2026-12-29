@@ -221,3 +221,45 @@ func TestTheVersionReplacedGoesOnceTheNewOneIsInUse(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// Files that another user wrote cannot be deleted, and a copy of the data that no move is
+// known of may be the only one.
+func TestAMoveIsNotStoppedByWhatCannotBeDeletedAndDeletesNoOnlyCopy(t *testing.T) {
+	defer func() { deleteAll = os.RemoveAll }()
+	home := t.TempDir()
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	put(t, lay.ExtensionData("x"), "new")
+	put(t, lay.ExtensionDataPrev("x"), "older")
+	put(t, dataCopy(lay, "x"), "only one")
+	if err := BeginMove(lay, "x", MoveUpdate); err != nil {
+		t.Fatal(err)
+	}
+	aside := besides(lay, "x", asidePrefix)
+	if len(aside) != 1 || holds(aside[0]) != "only one" {
+		t.Fatalf("%v", aside)
+	}
+	deleteAll = func(string) error { return errors.New("not yours") }
+	if _, err := EndMove(lay, "x", Switched(MoveUpdate)); err != nil {
+		t.Fatal(err)
+	}
+	if d, p := holds(lay.ExtensionData("x")), holds(lay.ExtensionDataPrev("x")); d != "new" || p != "new" || len(besides(lay, "x", oldPrefix)) != 1 {
+		t.Errorf("%s %s %v", d, p, besides(lay, "x", oldPrefix))
+	}
+	deleteAll = os.RemoveAll
+	if err := BeginMove(lay, "x", MoveBack); err != nil || len(besides(lay, "x", oldPrefix)) != 0 {
+		t.Errorf("%v, there stays %v", err, besides(lay, "x", oldPrefix))
+	}
+	// Removed as it is, nothing that holds data goes.
+	if err := os.RemoveAll(aside[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(lay.ExtensionData("x"), 0o700); err != nil { // a command made it
+		t.Fatal(err)
+	}
+	if err := Remove(lay, "x"); err != nil || holds(dataCopy(lay, "x")) != "new" {
+		t.Errorf("%v, the copy holds %s", err, holds(dataCopy(lay, "x")))
+	}
+	if at := DataAt(lay, "x", func(p string) string { return filepath.Base(p) }); at != "data.copy" {
+		t.Errorf("its data is in %q", at)
+	}
+}

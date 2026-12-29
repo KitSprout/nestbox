@@ -24,7 +24,7 @@ const OpRunEnded = "extension_run_ended"
 // RunEndedArgs name the run.
 type RunEndedArgs struct {
 	Extension string `json:"extension" doc:"the extension"`
-	Run       string `json:"run" doc:"the run, as its answer named it"`
+	Run       string `json:"run" doc:"the run, by the request that asked for it"`
 }
 
 // Reason codes of a run that is refused, beside the socket's own.
@@ -132,7 +132,6 @@ func (a RunArgs) From(dir string, environ []string, now time.Time, zone *time.Lo
 // RunReply is a run the caller may start, whole: it reads nothing of the extension
 // for it. A secret stands in it by the path of its file alone.
 type RunReply struct {
-	Run       string           `json:"run" doc:"the run, as a tool process names it once it is over"`
 	Kind      string           `json:"kind" doc:"the command's kind: query, action or change"`
 	Name      string           `json:"name" doc:"what a failure to start the program calls it"`
 	Program   []Text           `json:"program" doc:"the program and its arguments"`

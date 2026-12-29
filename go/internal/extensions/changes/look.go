@@ -246,7 +246,8 @@ func lookForUpdate(ctx context.Context, in lookedFor) (*looked, error) {
 		l.was, l.version = l.m.Version, l.m.Version
 		was, _ := manifest.Parse([]byte(r.Manifest), in.host.Version)
 		g := extension.Gain(x, was, l.m)
-		if len(l.m.Environment) == 0 && l.text == r.Manifest && len(g.Labels)+len(g.Permissions) == 0 {
+		serves := l.m.Service != nil && !r.ServiceOff // which takes a change up at its next start
+		if !serves && len(l.m.Environment) == 0 && l.text == r.Manifest && len(g.Labels)+len(g.Permissions) == 0 {
 			l.nothing = fmt.Sprintf("%s runs in place from %s; a change there takes effect at once.", name, place)
 		}
 		return l, nil

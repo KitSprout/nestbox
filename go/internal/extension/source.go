@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -19,7 +18,7 @@ import (
 )
 
 var (
-	schemeForm = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://`)
+	schemeForm = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 	scpForm    = regexp.MustCompile(`^[A-Za-z0-9_.-]+@[A-Za-z0-9.-]+:.`)
 )
 
@@ -29,7 +28,10 @@ var (
 // name that is not on it.
 func SourceOf(text, home, dir string) (src Source, ok bool) {
 	switch {
-	case schemeForm.MatchString(text), scpForm.MatchString(text):
+	case schemeForm.MatchString(text):
+		scheme, rest, _ := strings.Cut(text, "://")
+		return Source{Kind: FromGit, Address: strings.ToLower(scheme) + "://" + rest}, true
+	case scpForm.MatchString(text):
 		return Source{Kind: FromGit, Address: text}, true
 	case strings.Contains(text, "/"), strings.HasPrefix(text, "."), strings.HasPrefix(text, "~"):
 		return Source{Kind: FromFolder, Address: manifest.FullPath(text, home, dir)}, true
@@ -38,30 +40,27 @@ func SourceOf(text, home, dir string) (src Source, ok bool) {
 	return Source{Kind: FromGit, Address: e.Repository}, ok
 }
 
-// Shown is the address as logs and listings show it: an https address
-// without what it may carry to sign in, a token or a name and password before
-// the host.
+// Shown is the address as logs, listings and records show it: without what it may carry
+// to sign in, which is a name and password or a token before the host, or a token after
+// "?" or "#". The name alone stays for ssh, which it is part of.
 func (s Source) Shown() string {
-	if u, err := url.Parse(s.Address); err == nil && s.Kind == FromGit && u.User != nil && (u.Scheme == "https" || u.Scheme == "http") {
-		u.User = nil
-		return u.String()
+	if s.Kind != FromGit || !schemeForm.MatchString(s.Address) {
+		return s.Address
 	}
-	if s.Kind == FromGit { // an address url.Parse refuses: cut the sign-in part by hand
-		for _, scheme := range []string{"https://", "http://"} {
-			rest, ok := strings.CutPrefix(s.Address, scheme)
-			if !ok {
-				continue
-			}
-			end := strings.IndexAny(rest, "/?#")
-			if end < 0 {
-				end = len(rest)
-			}
-			if at := strings.LastIndex(rest[:end], "@"); at >= 0 {
-				return scheme + rest[at+1:]
-			}
+	scheme, rest, _ := strings.Cut(s.Address, "://")
+	host, path := rest, ""
+	if i := strings.Index(rest, "/"); i >= 0 {
+		host, path = rest[:i], rest[i:]
+	}
+	if at := strings.LastIndex(host, "@"); at >= 0 {
+		user, _, _ := strings.Cut(host[:at], ":")
+		if host = host[at+1:]; strings.Contains(strings.ToLower(scheme), "ssh") && user != "" {
+			host = user + "@" + host
 		}
 	}
-	return s.Address
+	shown, _, _ := strings.Cut(host+path, "?")
+	shown, _, _ = strings.Cut(shown, "#")
+	return scheme + "://" + shown
 }
 
 // lockRetry is how often LockExtension looks whether the lock is free.
@@ -111,18 +110,24 @@ func Unswitched(lay layout.Layout) error {
 // was cut off set it aside. A folder
 // that cannot be read counts as kept, so it is never removed.
 func Data(lay layout.Layout, name string) bool {
-	return holdsData(lay.ExtensionData(name)) || holdsData(foldersOf(lay, name).swap) || holdsData(dataCopy(lay, name)) && !there(lay.ExtensionData(name))
+	return slices.ContainsFunc(dataIn(lay, name), holdsData)
 }
 
 // DataAt is where its data is, in words.
 func DataAt(lay layout.Layout, name string, shown func(path string) string) string {
-	at, f := []string{}, foldersOf(lay, name)
-	for _, p := range []string{f.data, f.swap} {
+	at := []string{}
+	for _, p := range dataIn(lay, name) {
 		if holdsData(p) {
 			at = append(at, shown(p))
 		}
 	}
 	return strings.Join(at, " and ")
+}
+
+// dataIn are where data of the extension can be, there or not.
+func dataIn(lay layout.Layout, name string) []string {
+	f := foldersOf(lay, name)
+	return append([]string{f.data, f.swap, dataCopy(lay, name)}, besides(lay, name, asidePrefix)...)
 }
 
 func holdsData(path string) bool {

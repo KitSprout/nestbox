@@ -106,7 +106,7 @@ func update(r *console.Run, name string, back bool) (standing, *api.Error) {
 	c := extension.UpdateContent{Extension: name, Back: back, Look: l.Look}
 	var typed map[string]string
 	var a extask.Answers
-	if len(g.Labels) > 0 {
+	if len(g.Labels)+len(g.Permissions) > 0 {
 		var ok bool
 		if a, ok, e = askNew(r, y, m, g, l.Version, in); e != nil {
 			return standing{}, e
@@ -156,7 +156,7 @@ func askNew(r *console.Run, y *extension.Installed, m *manifest.Manifest, g exte
 		r.Prose().Line(2, 4, p)
 	}
 	ask := asker(r, dir)
-	ask.Gains, ask.Service, ask.New = true, g.Service, g.Labels
+	ask.Gains, ask.Service, ask.New = true, g.Service, append([]string{}, g.Labels...)
 	ask.Done = "Update " + y.Name
 	ask.Heard(in)
 	a, ok, shown := menu(r, ask, y.Name, m, y)

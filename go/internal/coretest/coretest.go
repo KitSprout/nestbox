@@ -151,6 +151,9 @@ func TempLayout(t testing.TB) layout.Layout {
 
 // Harness is one warden under test.
 type Harness struct {
+	// CID names the requests of Call; "" has each named by itself.
+	CID string
+
 	T      testing.TB
 	list   *folderList
 	Clock  *clocktest.Fake
@@ -304,7 +307,7 @@ func (h *Harness) AdvanceTo(end time.Time) {
 // Call sends a request as caller and settles; it returns the response.
 func (h *Harness) Call(c core.Caller, tty bool, op string, args any) api.Response {
 	h.T.Helper()
-	req, err := api.NewRequest(op, "", args)
+	req, err := api.NewRequest(op, h.CID, args)
 	if err != nil {
 		h.T.Fatal(err)
 	}

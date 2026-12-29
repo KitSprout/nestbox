@@ -77,6 +77,12 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 	environ := os.Environ()
 	var run extension.RunReply
 	asked := s.relay.ask(ctx, extension.OpRun, cid, extension.RunArgs{Extension: x, Command: command, Input: args}.From(dir, environ, s.env.Clock.Now(), nil), &run)
+	over := func() {
+		s.relay.ask(context.WithoutCancel(ctx), extension.OpRunEnded, cid, extension.RunEndedArgs{Extension: x, Run: cid}, new(struct{}))
+	}
+	if asked.isError && (ctx.Err() != nil || asked.code == codeTimeout) {
+		over() // it may be noted all the same
+	}
 	switch {
 	case asked.code == api.CodeNotFound:
 		return failed(api.CodeNotFound, fmt.Sprintf("There is no tool %q: the extension it belonged to was removed or changed.", tool))
@@ -86,7 +92,7 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 	do := run.Start(environ)
 	do.Apart, do.Clock = true, s.env.Clock
 	res, err := do.Do(ctx)
-	s.relay.ask(context.WithoutCancel(ctx), extension.OpRunEnded, cid, extension.RunEndedArgs{Extension: x, Run: run.Run}, new(struct{}))
+	over()
 	switch {
 	case err != nil:
 		return failed(codeExtensionFailed, fmt.Sprintf("%s failed: %v.", name, err))

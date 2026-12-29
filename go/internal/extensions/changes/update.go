@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/extension"
@@ -147,7 +149,7 @@ func (m *Module) statedUpdate(r change.PlanRequest, l *looked) (change.Plan, err
 		applies = "Applies once it is prepared"
 	}
 	if m.book.ServiceRuns(name) {
-		applies += "; its background service is stopped meanwhile"
+		applies += map[bool]string{true: "; its background service is stopped meanwhile", false: "; its background service is started again"}[l.what == updates || l.what == goesBack]
 	}
 	p := change.Plan{Target: "extension " + name, Sentence: sentenceOfUpdate(l, x, y, g), Lines: append(lines, applies+"."),
 		Targets: target(name), Content: c, NeedsConfirm: true, Details: d, Old: l.was, New: l.version}
@@ -183,13 +185,23 @@ func sentenceOfUpdate(l *looked, x, y *extension.Installed, g extension.Gained) 
 	// What it may do from then on and nobody was asked about so far.
 	old := x.With(l.m, extension.Carry(x.Record, l.m))
 	old.Record.ServiceOff = old.Record.ServiceOff || g.Service
-	if more := widened(old, y); len(more) > 0 {
+	more := widened(old, y)
+	if was := x.Record.Messages; l.m.Inbox != nil && (was == nil || was.Inbox == nil) {
+		more = append(more, carries)
+	}
+	if was := x.Record.Messages; was != nil && l.m.Messages != nil && slices.ContainsFunc(l.m.Messages.Subscribe, func(t manifest.Take) bool { return !manifest.Takes(was.Subscribe, t.Kind) }) {
+		more = append(more, "it gets more of the inbox")
+	}
+	if len(more) > 0 {
 		s += "; " + strings.Join(more, "; ")
 	}
 	return s + "."
 }
 
-const stepMove = "began to switch the version"
+const (
+	stepMove  = "began to switch the version"
+	stepStays = "keeps the version in use" // what was placed of the other goes
+)
 
 func (m *Module) applyUpdate(a *change.Applying) {
 	var c extension.UpdateContent
@@ -201,6 +213,9 @@ func (m *Module) applyUpdate(a *change.Applying) {
 		switch a.Progress() {
 		case stepPrepare: // the warden before was ended in it
 			m.stayed(a, name, d, errors.New("nestbox was stopped while it was being prepared; update it again"))
+			return
+		case stepStays:
+			m.stayed(a, name, d, errors.New(d.Why))
 			return
 		case stepMove:
 			m.goOn(a, name, d)
@@ -237,6 +252,7 @@ func (m *Module) applyUpdate(a *change.Applying) {
 			m.goOn(a, name, d)
 			return
 		}
+		m.stoppable(a.Change.ID)
 		a.Step(stepPrepare)
 		m.files(func() error {
 			if d.Copy == "" {
@@ -263,6 +279,16 @@ func (m *Module) applyUpdate(a *change.Applying) {
 	})
 }
 
+// whole says whether the code that is to run lies in its place with the manifest that the
+// yes was for.
+func (d details) whole(m *Module, name string) bool {
+	if d.At != nil && d.At.Kind == extension.FromFolder {
+		return true // it may be edited at any time, and what it is then is not taken up
+	}
+	b, err := os.ReadFile(filepath.Join(m.c.Layout().ExtensionVersion(name, d.Version), manifest.File))
+	return err == nil && digest(string(b)) == d.Manifest
+}
+
 // dir is where the code of the version that is to run lies before it is placed.
 func (d details) dir(m *Module, name string) string {
 	switch {
@@ -277,6 +303,11 @@ func (d details) dir(m *Module, name string) string {
 // stayed ends an update before the version was switched: the one in use stays, and the
 // new one's code goes.
 func (m *Module) stayed(a *change.Applying, name string, d details, why error) {
+	if a.Progress() != stepStays { // cut off from here on, it does not begin again
+		d.Why = why.Error()
+		a.Wrote(d.Was, d.Version, d)
+		a.Step(stepStays)
+	}
 	m.files(func() error {
 		if d.Copy == "" {
 			return nil
@@ -314,6 +345,8 @@ func (m *Module) goOn(a *change.Applying, name string, d details) {
 		m.finish(a, name, d)
 	case now.Revision != d.From:
 		m.stayed(a, name, d, meanwhile(name))
+	case !d.whole(m, name): // nothing is stopped for what cannot be taken up
+		m.stayed(a, name, d, fmt.Errorf("the code of version %s is not there as it was confirmed; update it again", d.Version))
 	case d.What == updates || d.What == goesBack:
 		m.move(a, name, d, fail)
 	default: // the version stays, and with it the data
@@ -431,13 +464,70 @@ func (m *Module) write(name string, d details, id string, into func(rec *extensi
 	})
 }
 
+// updateEnded lets go of what waited for an update that is not made. One that was given up
+// after it began leaves the version that the row has, with its data, and it runs again.
+func (m *Module) updateEnded(r confirm.Record) {
+	d, name := detailsOf(r), nameIn(r)
+	_, now, there := m.book.Now(name)
+	if r.Progress == "" || !there {
+		m.ended(r)
+		return
+	}
+	m.files(func() error {
+		switch {
+		case d.Copy == "":
+			return nil
+		case now.Version == d.Version:
+			return extension.SettleVersions(m.c.Layout(), name, now.Version)
+		}
+		return extension.UndoPlace(m.c.Layout(), name, d.Version, now.Version, d.Copy)
+	}, func(err error) {
+		if err != nil {
+			m.c.Log().WarnErr("extensions.update", err, "what was placed of a version that is not taken up could not be deleted", "extension", name)
+		}
+		m.ended(r)
+		m.settleOpen(name)
+	})
+}
+
+// settleAgain is how long after a move could not be settled it is tried again.
+const settleAgain = time.Minute
+
+// settleOpen has an extension run again that no change goes on with, once its data is in
+// its place.
+func (m *Module) settleOpen(name string) {
+	if m.busy[name] {
+		return // the change that is under way does both
+	}
+	m.settle(name, func(err error) {
+		if err != nil {
+			m.c.Log().WarnErr("extensions.move", err, "the data of an extension could not be put in its place; it is tried again", "extension", name)
+			m.c.At(m.c.Now().Add(settleAgain), core.Act, "extensions.settle_move", func() { m.settleOpen(name) })
+			return
+		}
+		m.book.Changed(name)
+	})
+}
+
 // settle puts the data of the extension in its place by the note of a move, and takes the
-// note away.
+// note away. It is done by one at a time, and who asks meanwhile gets the same answer.
 func (m *Module) settle(name string, then func(error)) {
+	if waits, ok := m.settling[name]; ok {
+		m.settling[name] = append(waits, then)
+		return
+	}
 	_, now, ok := m.book.Now(name)
 	if !ok || now.Moving == "" {
 		then(nil)
 		return
+	}
+	m.settling[name] = []func(error){then}
+	answer := func(err error) {
+		waits := m.settling[name]
+		delete(m.settling, name)
+		for _, w := range waits {
+			w(err)
+		}
 	}
 	aside := ""
 	m.files(func() (err error) {
@@ -450,7 +540,7 @@ func (m *Module) settle(name string, then func(error)) {
 		if err == nil {
 			err = m.book.Note(name, "")
 		}
-		then(err)
+		answer(err)
 	})
 }
 

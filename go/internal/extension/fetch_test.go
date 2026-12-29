@@ -205,7 +205,12 @@ func TestAnAddressIsShownWithoutWhatItSignsInWith(t *testing.T) {
 		"https://example.com/you/nestbox-x":            "https://example.com/you/nestbox-x",
 		"git@example.com:you/nestbox-x.git":            "git@example.com:you/nestbox-x.git",
 		"ssh://git@example.com/you/nestbox-x":          "ssh://git@example.com/you/nestbox-x",
-		"https://to%zz@example.com/you/nestbox-x":      "https://example.com/you/nestbox-x", // url.Parse refuses it
+		"https://to%zz@example.com/you/nestbox-x":      "https://example.com/you/nestbox-x",
+		"https://example.com/x?private_token=hush":     "https://example.com/x",
+		"https://you:p?w@example.com/x#hush":           "https://example.com/x",
+		"ftp://you:pw@example.com/x":                   "ftp://example.com/x",
+		"HTTPS://you:pw@example.com/x":                 "https://example.com/x",
+		"ssh://git:pw@example.com/x":                   "ssh://git@example.com/x",
 	} {
 		src, _ := SourceOf(address, "/Users/you", "/Users/you")
 		if got := src.Shown(); got != want {

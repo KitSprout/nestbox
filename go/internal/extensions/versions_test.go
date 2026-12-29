@@ -71,6 +71,9 @@ const (
 	drops = `{"name": "drop", "kind": "action", "brief": "drop a note", "run": ["./go.sh"]}`
 )
 
+// hangs is how long a worker takes that is not to get through.
+const hangs = 10 * time.Hour
+
 // newVersions is a warden whose changes are cut off once as many of their workers are
 // through as through says; goesOn has the next one start.
 func newVersions(t *testing.T, through int, before func(layout.Layout)) (w *world, goesOn func()) {
@@ -82,12 +85,12 @@ func newVersions(t *testing.T, through int, before func(layout.Layout)) (w *worl
 		}
 		if left := limits[w]; left != nil {
 			if *left--; *left < 0 {
-				return 1000 * time.Hour
+				return hangs
 			}
 			return 0
 		}
 		if through--; through < 0 {
-			return 1000 * time.Hour
+			return hangs
 		}
 		return 0
 	}}, w, w.mod)
@@ -597,7 +600,7 @@ func TestAnExtensionIsChangedByOneChangeAtATime(t *testing.T) {
 		t.Fatal(r.Error)
 	}
 	w.limit(nil)
-	w.Advance(2000 * time.Hour)
+	w.Advance(hangs)
 	if s := w.state(p.ID); s.State != "failed" || s.Reason != "notes stays at version 1.0.0: version 1.1.0: its preparation was ended" || w.row("notes").Version != "1.0.0" {
 		t.Errorf("%+v", s)
 	}
@@ -665,5 +668,182 @@ func TestWhatNoChangeGoesOnWithIsSettledAtTheStart(t *testing.T) {
 	}
 	if !slices.Equal(coretest.ExtensionNames(w.Layout), []string{"notes"}) {
 		t.Error(coretest.ExtensionNames(w.Layout))
+	}
+}
+
+// moved installs 1.1.0 of notes, with 1.0.0 beside it, as a way back left it that was
+// ended in the middle.
+func moved(t *testing.T, old, r repo) func(layout.Layout) {
+	return func(lay layout.Layout) {
+		t.Helper()
+		installedOne(t, old, r)(lay)
+		dir := lay.ExtensionVersion("notes", "1.1.0")
+		if err := errors.Join(os.CopyFS(dir, os.DirFS(r.dir)), os.RemoveAll(filepath.Join(dir, ".git")), os.Chmod(filepath.Join(dir, "go.sh"), 0o700),
+			coretest.ChangeExtension(lay, "notes", func(r *extension.Row) { r.Version, r.Previous, r.Moving = "1.1.0", "1.0.0", extension.MoveBack })); err != nil {
+			t.Fatal(err)
+		}
+		for dir, text := range map[string]string{"data.copy": "two", "data.prev": "one"} {
+			dir = filepath.Join(lay.Extension("notes"), dir)
+			if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "is"), []byte(text), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// both are two versions of notes, the first in a repository of its own.
+func both(t *testing.T) (old, r repo) {
+	r = newRepo(t)
+	r.tag("1.0.0", two)
+	base := filepath.Join(t.TempDir(), "base")
+	r.git("clone", "--quiet", r.dir, base)
+	r.tag("1.1.0", strings.Replace(two, "sleep 1000", "sleep 1001", 1))
+	return repo{t, base}, r
+}
+
+// shut keeps the folders of notes from being moved until the function it gives is called.
+func (w *world) shut() (open func()) {
+	w.t.Helper()
+	dir := w.Layout.Extension("notes")
+	if err := os.Chmod(dir, 0o500); err != nil {
+		w.t.Fatal(err)
+	}
+	open = func() { _ = os.Chmod(dir, 0o700) }
+	w.t.Cleanup(open)
+	return open
+}
+
+func notRoot(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root moves the folders all the same")
+	}
+}
+
+// Data that cannot be put in its place is tried again, and until then a removal waits:
+// it would not know which folder holds it.
+func TestDataThatIsStillToBeMovedIsNeverLostWithItsExtension(t *testing.T) {
+	notRoot(t)
+	old, r := both(t)
+	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
+		moved(t, old, r)(lay)
+		if err := os.Chmod(lay.Extension("notes"), 0o500); err != nil {
+			t.Fatal(err)
+		}
+	})
+	open := w.shut()
+	if w.row("notes").Moving == "" {
+		t.Fatal("the move is through")
+	}
+	p, e := w.propose(extension.KindRemove, `{"extension":"notes"}`)
+	if e != nil || !strings.Contains(p.Statement, "keep its data in ~/") || strings.Contains(p.Statement, "data.copy") {
+		t.Fatalf("%+v %s", e, p.Statement)
+	}
+	w.Confirm("e", p.ID)
+	if s := w.state(p.ID); s.State != "applying" || w.row("notes").Revision == 0 {
+		t.Fatalf("%+v", s)
+	}
+	open()
+	w.Advance(time.Hour)
+	if s := w.state(p.ID); s.State != "applied" || fileIn(w.Layout.ExtensionData("notes"), "is") != "two" {
+		t.Errorf("%+v, its data is %s", s, fileIn(w.Layout.ExtensionData("notes"), "is"))
+	}
+}
+
+func TestDataThatCouldNotBeMovedIsMovedOnceItCan(t *testing.T) {
+	notRoot(t)
+	old, r := both(t)
+	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
+		moved(t, old, r)(lay)
+		if err := os.Chmod(lay.Extension("notes"), 0o500); err != nil {
+			t.Fatal(err)
+		}
+	})
+	w.shut()()
+	w.Advance(2 * time.Minute)
+	if _, e := w.run(coretest.Terminal(), true, extension.RunArgs{Extension: "notes", Command: "go"}); e != nil || fileIn(w.Layout.ExtensionData("notes"), "is") != "two" ||
+		w.Keeper.PIDOf(ipc.Extension("notes")) == 0 || w.row("notes").Moving != "" {
+		t.Errorf("%+v, moving %q", e, w.row("notes").Moving)
+	}
+}
+
+// An update that stalls after its version was switched and is given up leaves the
+// extension whole: its data is moved, and it runs again.
+func TestAnUpdateThatIsGivenUpLeavesTheExtensionToRun(t *testing.T) {
+	notRoot(t)
+	old, r := both(t)
+	w, _ := newVersions(t, 1<<30, installedOne(t, old, r))
+	w.put("one")
+	left := 4 // free, place, begin the move, switch; settling it hangs
+	w.limit(&left)
+	id := w.must(extension.KindUpdate, `{"extension":"notes"}`)
+	if row := w.row("notes"); row.Moving != extension.Switched(extension.MoveUpdate) {
+		t.Fatalf("it is at %q", row.Moving)
+	}
+	open := w.shut()
+	w.limit(nil)
+	w.Restart()
+	w.Settle()
+	w.Advance(time.Hour)
+	if r := w.Call(coretest.Terminal(), true, coredecl.OpReject, change.IDArgs{ID: id}); !r.OK {
+		t.Fatal(r.Error)
+	}
+	if s := w.state(id); s.State != "rejected" {
+		t.Fatalf("%+v", s)
+	}
+	open()
+	w.Advance(5 * time.Minute)
+	if _, e := w.run(coretest.Terminal(), true, extension.RunArgs{Extension: "notes", Command: "go"}); e != nil || w.row("notes").Moving != "" || len(w.left("notes")) != 0 ||
+		w.Keeper.PIDOf(ipc.Extension("notes")) == 0 || fileIn(w.Layout.ExtensionDataPrev("notes"), "is") != "one" {
+		t.Errorf("%+v, %+v, there stays %v", e, w.row("notes"), w.left("notes"))
+	}
+}
+
+// The warden ends just after the code of a version that is not taken up was deleted: the
+// update ends as it was to, and does not begin again without it.
+func TestAnUpdateThatKeepsTheVersionInUseDoesNotBeginAgain(t *testing.T) {
+	old, r := both(t)
+	w, _ := newVersions(t, 1<<30, installedOne(t, old, r))
+	tool := coretest.ToolOf("web", "s")
+	tool.PID = os.Getpid()
+	if _, e := w.run(tool, false, extension.RunArgs{Extension: "notes", Command: "go"}); e != nil {
+		t.Fatal(e)
+	}
+	left := 2 // free, place; to take it back hangs
+	w.limit(&left)
+	id := w.must(extension.KindUpdate, `{"extension":"notes"}`)
+	w.Advance(2 * time.Minute)
+	if s := w.state(id); s.State != "applying" {
+		t.Fatalf("%+v", s)
+	}
+	for _, copied := range extension.Copies(w.Layout) {
+		if err := extension.UndoPlace(w.Layout, "notes", "1.1.0", "1.0.0", copied); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.limit(nil)
+	w.Restart()
+	w.Settle()
+	if s := w.state(id); s.State != "failed" || s.Reason != "notes stays at version 1.0.0: 'nestbox notes go' still runs" || w.row("notes").Version != "1.0.0" || w.Keeper.PIDOf(ipc.Extension("notes")) == 0 {
+		t.Errorf("%+v", s)
+	}
+}
+
+// What an update may do from then on stands in its one sentence.
+func TestTheSentenceOfAnUpdateNamesAnInbox(t *testing.T) {
+	r := newRepo(t)
+	const takes = `, "messages": {"subscribe": [{"kind": "message", "run": ["./go.sh"]}`
+	r.tag("1.0.0", takes+`]}`)
+	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
+		installedOne(t, r)(lay)
+		if err := coretest.ChangeExtension(lay, "notes", func(r *extension.Row) {
+			r.Messages = &extension.Sending{From: extension.Everywhere, Handling: extension.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./go.sh"}}}}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	r.tag("1.1.0", takes+`, {"kind": "reply", "run": ["./go.sh"]}]}`)
+	p, e := w.propose(extension.KindUpdate, `{"extension":"notes"}`)
+	if e != nil || !strings.HasPrefix(p.Statement, "Update notes from version 1.0.0 to 1.1.0; it gets more of the inbox.\n") {
+		t.Errorf("%+v\n%s", e, p.Statement)
 	}
 }

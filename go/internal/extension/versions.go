@@ -116,10 +116,13 @@ func unplace(lay layout.Layout, name, version string) error {
 	return err
 }
 
+// deleteAll is a variable for the tests.
+var deleteAll = os.RemoveAll
+
 // removeTree deletes path with all that it holds, folders that are only for
 // reading too. What stays is tried again by the next step.
 func removeTree(path string) {
-	if os.RemoveAll(path) == nil {
+	if deleteAll(path) == nil {
 		return
 	}
 	_ = filepath.WalkDir(path, func(at string, e os.DirEntry, _ error) error {
@@ -128,5 +131,5 @@ func removeTree(path string) {
 		}
 		return nil
 	})
-	_ = os.RemoveAll(path)
+	_ = deleteAll(path)
 }

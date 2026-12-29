@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
+	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 )
 
@@ -182,7 +183,7 @@ func TestTheAnswerIsTheWholeRun(t *testing.T) {
 	add := extension.RunArgs{Command: "add", Input: json.RawMessage(`{"text": "call Dana", "file": "a.txt", "since": "2026-12-01 09:00", "folder": "web"}`)}.
 		From("/work", []string{"PATH=/usr/bin"}, w.Clock.Now(), time.FixedZone("", 8*3600))
 	got, e := ask(add)
-	want := extension.RunReply{Run: "1", Kind: manifest.Action, Name: "n.sh", Dir: "/work", Path: []extension.Text{extension.Text(filepath.Join(dir, "bin"))},
+	want := extension.RunReply{Kind: manifest.Action, Name: "n.sh", Dir: "/work", Path: []extension.Text{extension.Text(filepath.Join(dir, "bin"))},
 		Program: []extension.Text{extension.Text(filepath.Join(dir, "n.sh")), "add", "--since", "2026-12-01T01:00:00Z", "--folder", "web", "--", "call Dana", "/work/a.txt"},
 		Variables: map[string]extension.Text{"NESTBOX_EXT_NAME": "notes", "NESTBOX_EXT_DIR": extension.Text(dir), "NESTBOX_EXT_DATA": extension.Text(w.Layout.ExtensionData("notes")), "NESTBOX_EXT_CALLER": "session",
 			"NESTBOX_EXT_FOLDER": "web", "NESTBOX_EXT_SET_PLACE": "the-attic", "NESTBOX_EXT_SECRET_TOKEN": extension.Text(filepath.Join(secrets, "token")),
@@ -302,9 +303,10 @@ func TestWhatRunsOfAnExtensionIsKnown(t *testing.T) {
 	w.addActs(extension.Allowed{All: true})
 	tool := coretest.ToolOf("web", "s")
 	tool.PID = os.Getpid()
-	r, e := w.run(tool, false, extension.RunArgs{Extension: "acts", Command: "look"})
-	if e != nil || r.Run == "" {
-		t.Fatalf("%+v %+v", r, e)
+	first, second := logx.NewCID(time.Unix(1, 0)), logx.NewCID(time.Unix(2, 0))
+	w.CID = first
+	if _, e := w.run(tool, false, extension.RunArgs{Extension: "acts", Command: "look"}); e != nil {
+		t.Fatal(e)
 	}
 	quiet := func() (done bool, why error) {
 		w.mod.Quiet("acts", func(err error) { done, why = true, err })
@@ -316,14 +318,15 @@ func TestWhatRunsOfAnExtensionIsKnown(t *testing.T) {
 	}
 	other := tool
 	other.PID++
-	w.Call(other, false, extension.OpRunEnded, extension.RunEndedArgs{Extension: "acts", Run: r.Run})
+	w.Call(other, false, extension.OpRunEnded, extension.RunEndedArgs{Extension: "acts", Run: first})
 	if done, _ := quiet(); done {
 		t.Fatal("another process ended it")
 	}
-	w.Call(tool, false, extension.OpRunEnded, extension.RunEndedArgs{Extension: "acts", Run: r.Run})
+	w.Call(tool, false, extension.OpRunEnded, extension.RunEndedArgs{Extension: "acts", Run: first})
 	if done, why := quiet(); !done || why != nil {
 		t.Fatalf("after its end: %v %v", done, why)
 	}
+	w.CID = second
 	// One that does not end is named after a while, and one whose process is gone counts no more.
 	if _, e := w.run(tool, false, extension.RunArgs{Extension: "acts", Command: "look"}); e != nil {
 		t.Fatal(e)
@@ -337,9 +340,18 @@ func TestWhatRunsOfAnExtensionIsKnown(t *testing.T) {
 	if _, e := w.run(coretest.Terminal(), true, extension.RunArgs{Extension: "acts", Command: "look"}); e != nil {
 		t.Fatal(e)
 	}
-	w.Call(tool, false, extension.OpRunEnded, extension.RunEndedArgs{Extension: "acts", Run: "2"})
+	w.Call(tool, false, extension.OpRunEnded, extension.RunEndedArgs{Extension: "acts", Run: second})
 	if done, why := quiet(); !done || why != nil {
 		t.Errorf("one of a process that is gone: %v %v", done, why)
+	}
+	// The end of one that the tool process gave up can come before the run is noted.
+	w.CID = logx.NewCID(time.Unix(3, 0))
+	w.Call(tool, false, extension.OpRunEnded, extension.RunEndedArgs{Extension: "acts", Run: w.CID})
+	if _, e := w.run(tool, false, extension.RunArgs{Extension: "acts", Command: "look"}); e != nil {
+		t.Fatal(e)
+	}
+	if done, why := quiet(); !done || why != nil {
+		t.Errorf("one whose end was told first: %v %v", done, why)
 	}
 }
 

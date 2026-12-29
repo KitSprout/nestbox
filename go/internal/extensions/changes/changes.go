@@ -73,6 +73,8 @@ type Module struct {
 	// preparation of a change, by the change.
 	busy  map[string]bool
 	stops map[string]func()
+	// settling are who waits for the data of an extension to be in its place.
+	settling map[string][]func(error)
 }
 
 // Declare declares the kinds of change and what goes with them.
@@ -100,15 +102,15 @@ func Declare(d *decl.Decl) {
 
 // Start registers the kinds.
 func Start(c core.Core, b Book) {
-	m := &Module{c: c, book: b, looks: map[string]*looked{}, busy: map[string]bool{}, stops: map[string]func(){}}
+	m := &Module{c: c, book: b, looks: map[string]*looked{}, busy: map[string]bool{}, stops: map[string]func(){}, settling: map[string][]func(error){}}
 	c.Changes().Register(change.Kind{Name: extension.KindSet, Plan: m.planSet, Apply: m.applySet, Revert: m.revertSet, Ended: m.ended, Outcome: m.setOutcome})
 	c.Changes().Register(change.Kind{Name: extension.KindRemove, Plan: m.planRemove, Apply: m.applyRemove, Instead: m.addAgain, Ended: m.removalEnded,
 		Outcome: m.removed, Waiting: m.removing})
-	c.Changes().Register(change.Kind{Name: extension.KindAdd, Prepare: m.lookAdd, Plan: m.planAdd, Apply: m.applyAdd, Ended: m.ended, Stop: m.stop, Output: m.output,
+	c.Changes().Register(change.Kind{Name: extension.KindAdd, Prepare: m.lookAdd, Plan: m.planAdd, Apply: m.applyAdd, Ended: m.addEnded, Stop: m.stop, Output: m.output,
 		Instead: func(r confirm.Record) string {
 			return fmt.Sprintf("Run 'nestbox extensions remove %s' to remove it.", nameIn(r))
 		}, Outcome: m.added, Waiting: m.preparing})
-	c.Changes().Register(change.Kind{Name: extension.KindUpdate, Prepare: m.lookUpdate, Plan: m.planUpdate, Apply: m.applyUpdate, Revert: m.revertUpdate, Ended: m.ended,
+	c.Changes().Register(change.Kind{Name: extension.KindUpdate, Prepare: m.lookUpdate, Plan: m.planUpdate, Apply: m.applyUpdate, Revert: m.revertUpdate, Ended: m.updateEnded,
 		Stop: m.stop, Output: m.output, Outcome: m.updated, Waiting: m.preparing})
 	c.Handle(extension.OpSecrets, m.secretsOp)
 	c.Handle(extension.OpLook, m.lookOp)
@@ -155,6 +157,8 @@ type details struct {
 	// Setup says that it is prepared, and What of an update which one it is.
 	Setup bool   `json:"setup,omitempty"`
 	What  string `json:"what,omitempty"`
+	// Why is why the version in use stays, once that is so.
+	Why string `json:"why,omitempty"`
 }
 
 // row is one choice that changes, as its menu names it.
@@ -334,7 +338,7 @@ func (m *Module) sweep() {
 	}
 	for _, name := range m.book.Moving() {
 		if !moves[name] {
-			m.settle(name, func(error) { m.book.Changed(name) })
+			m.settleOpen(name)
 		}
 	}
 }
