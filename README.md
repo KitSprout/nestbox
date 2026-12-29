@@ -71,10 +71,10 @@ If `~/.local/bin` is not on your `PATH`, install says whether a new terminal (on
 <details>
 <summary><b>By hand</b>: download the binary for your system from Releases</summary>
 
-1. From the [latest release](https://github.com/KitSprout/nestbox/releases/latest), download `nestbox-<os>-<arch>` for this host (`darwin-arm64`, `darwin-amd64`, `linux-arm64` or `linux-amd64`) and `SHA256SUMS`.
-2. Check the binary: `awk '$2 == "nestbox-<os>-<arch>"' SHA256SUMS` must print the same hash as `shasum -a 256 nestbox-<os>-<arch>` (or `sha256sum`).
-3. `chmod +x nestbox-<os>-<arch>`. On macOS, a file downloaded with a browser carries a quarantine mark that Gatekeeper refuses for an unsigned binary: remove it with `xattr -d com.apple.quarantine nestbox-<os>-<arch>`.
-4. Run `./nestbox-<os>-<arch> install` once, in a real terminal. The downloaded file may be deleted afterwards.
+1. From the [latest release](https://github.com/KitSprout/nestbox/releases/latest), download `nestbox_<version>_<os>_<arch>` for this host (`darwin_arm64`, `darwin_amd64`, `linux_arm64` or `linux_amd64`) and `SHA256SUMS`.
+2. Check the binary: `awk '$2 == "nestbox_<version>_<os>_<arch>"' SHA256SUMS` must print the same hash as `shasum -a 256 nestbox_<version>_<os>_<arch>` (or `sha256sum`).
+3. `chmod +x nestbox_<version>_<os>_<arch>`. On macOS, a file downloaded with a browser carries a quarantine mark that Gatekeeper refuses for an unsigned binary: remove it with `xattr -d com.apple.quarantine nestbox_<version>_<os>_<arch>`.
+4. Run `./nestbox_<version>_<os>_<arch> install` once, in a real terminal. The downloaded file may be deleted afterwards.
 
 </details>
 

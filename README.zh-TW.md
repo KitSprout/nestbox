@@ -71,10 +71,10 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 <details>
 <summary><b>手動安裝</b>：從 Releases 下載你的系統用的執行檔</summary>
 
-1. 從[最新發行版](https://github.com/KitSprout/nestbox/releases/latest)下載這台主機用的 `nestbox-<os>-<arch>`（`darwin-arm64`、`darwin-amd64`、`linux-arm64` 或 `linux-amd64`）和 `SHA256SUMS`。
-2. 檢查執行檔：`awk '$2 == "nestbox-<os>-<arch>"' SHA256SUMS` 印出的雜湊，必須和 `shasum -a 256 nestbox-<os>-<arch>`（或 `sha256sum`）的相同。
-3. `chmod +x nestbox-<os>-<arch>`。在 macOS 上，用瀏覽器下載的檔案帶有隔離標記，Gatekeeper 會拒絕未簽署的執行檔：用 `xattr -d com.apple.quarantine nestbox-<os>-<arch>` 移除。
-4. 在真正的終端機裡執行一次 `./nestbox-<os>-<arch> install`。之後可以刪掉下載的檔案。
+1. 從[最新發行版](https://github.com/KitSprout/nestbox/releases/latest)下載這台主機用的 `nestbox_<version>_<os>_<arch>`（`darwin_arm64`、`darwin_amd64`、`linux_arm64` 或 `linux_amd64`）和 `SHA256SUMS`。
+2. 檢查執行檔：`awk '$2 == "nestbox_<version>_<os>_<arch>"' SHA256SUMS` 印出的雜湊，必須和 `shasum -a 256 nestbox_<version>_<os>_<arch>`（或 `sha256sum`）的相同。
+3. `chmod +x nestbox_<version>_<os>_<arch>`。在 macOS 上，用瀏覽器下載的檔案帶有隔離標記，Gatekeeper 會拒絕未簽署的執行檔：用 `xattr -d com.apple.quarantine nestbox_<version>_<os>_<arch>` 移除。
+4. 在真正的終端機裡執行一次 `./nestbox_<version>_<os>_<arch> install`。之後可以刪掉下載的檔案。
 
 </details>
 
