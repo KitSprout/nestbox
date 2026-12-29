@@ -57,6 +57,11 @@ func (st *state) platformUpdates() error {
 // aim makes the release that was asked for the target of this install and fetches it.
 // *outcome.Own says that the install of another program goes on from here.
 func (st *state) aim(ctx context.Context) error {
+	if st.cfg.Update && st.cfg.Target == "" {
+		if err := st.aimNewest(ctx); err != nil {
+			return st.orCancelled(ctx, err)
+		}
+	}
 	want := st.cfg.Target
 	if want == "" || want == st.program0 {
 		return nil // the running program is that version
@@ -70,6 +75,9 @@ func (st *state) aim(ctx context.Context) error {
 	inPlace := st.dataOf(ctx, at.version)
 	if inPlace != at.version && releases.ValidVersion(want) && releases.Compare(want, inPlace) <= 0 {
 		inPlace = "" // the data is of that version already, or of a later one
+	}
+	if forms, err := st.forms0From(ctx); err == nil && forms.State == DataTooNew && forms.By == "" {
+		inPlace = "" // nor is it known whose data it is
 	}
 	switch {
 	case at.version == want:
@@ -132,8 +140,8 @@ func (st *state) aimed() error {
 // goesOver is the end of this process after its switch: the program that is in place now
 // does the other steps of an install.
 func (st *state) goesOver(ctx context.Context) error {
-	if v := st.cfg.Version; releases.Compare(v, afterSince) < 0 && st.pending == "" {
-		return st.conclude(ctx, false) // it could not say what this one did
+	if v := st.cfg.Version; (releases.Compare(v, afterSince) < 0 || st.cfg.Update) && st.pending == "" {
+		return st.conclude(ctx, false) // it could not say what this one did, or has nothing to do
 	}
 	own := &outcome.Own{Exe: st.cfg.Self}
 	if j, err := switchlog.Read(st.cfg.Layout.SwitchJournal()); err == nil && j != nil {
@@ -159,14 +167,19 @@ func (st *state) after() {
 // dataOf is the version whose data is there: the one in place, whose link moves with the
 // data alone, but for a database that a later version wrote and that came under this one.
 func (st *state) dataOf(ctx context.Context, inPlace string) string {
-	if st.forms0 == nil || st.unsettled() {
-		return inPlace
-	}
-	forms, err := st.forms0(ctx)
+	forms, err := st.forms0From(ctx)
 	if err == nil && forms.State == DataTooNew && otherVersion(forms.By, inPlace) && releases.Compare(forms.By, inPlace) > 0 {
 		return forms.By
 	}
 	return inPlace
+}
+
+// forms0From is the look of the running program at the data that no switch may put back.
+func (st *state) forms0From(ctx context.Context) (DataForms, error) {
+	if st.forms0 == nil || st.unsettled() {
+		return DataForms{}, nil
+	}
+	return st.forms0(ctx)
 }
 
 // unsettled says whether a switch is under way that has changed something, or it is not

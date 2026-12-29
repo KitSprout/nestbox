@@ -7,6 +7,7 @@ func TestTheWaysOutOfADatabaseOfALaterVersionAreNamed(t *testing.T) {
 	const (
 		brings = "Run 'nestbox install --version 0.6.0' to bring the version that wrote it"
 		back   = "; 'nestbox install --version 0.5.0' after that goes back to this one, with the data as it was saved before the update"
+		newest = "Run 'nestbox update' to bring the newest nestbox"
 		moves  = ". Or move /data/nestbox.db away: nestbox then goes on with its newest copy of the database that it can read, or with an empty one."
 	)
 	for _, c := range []struct {
@@ -15,6 +16,9 @@ func TestTheWaysOutOfADatabaseOfALaterVersionAreNamed(t *testing.T) {
 	}{
 		{Newer{By: "0.6.0", Database: "/data/nestbox.db", Kept: true}, brings + back + moves},
 		{Newer{By: "0.6.0", Database: "/data/nestbox.db"}, brings + moves},
+		{Newer{By: "0.6.0", Newest: true, Kept: true}, newest + ", or 'nestbox install --version 0.6.0' to bring the version that wrote it" + back + "."},
+		{Newer{By: "0.6.0-dev", Newest: true, Database: "/data/nestbox.db"}, newest + moves},
+		{Newer{By: "0.6.0", Newest: true, Platform: true}, "Update the app to nestbox 0.6.0, which wrote it, or later."},
 		{Newer{By: "0.6.0", Kept: true}, brings + back + "."},
 		{Newer{By: "0.6.0", Running: "0.5.0-dev", Kept: true}, brings + "."},
 		{Newer{By: "0.6.0-dev", Database: "/data/nestbox.db", Kept: true}, "Install a newer nestbox" + moves},

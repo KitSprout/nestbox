@@ -145,7 +145,7 @@ func waysOut(lay layout.Layout, env layout.Env, n *store.NewerError, log *logx.L
 	if err != nil {
 		log.WarnErr("core.start", logx.Code(err, "copies_unread"), "it is not known whether a saved copy of the data is there that this version reads")
 	}
-	return goback.Newer{By: n.WrittenBy, Running: version, Database: lay.DB(), Kept: kept, Platform: env == layout.HAAddon}.WaysOut()
+	return goback.Newer{By: n.WrittenBy, Running: version, Database: lay.DB(), Kept: kept, Newest: true, Platform: env == layout.HAAddon}.WaysOut()
 }
 
 // keptCopy says whether this program could go back from the version by to a saved copy of

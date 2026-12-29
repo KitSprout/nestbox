@@ -146,6 +146,11 @@ func (st *state) newestClaude(ctx context.Context) (c channelClaude, err error) 
 // in the background way. then, when not nil, runs before the install lock goes.
 // placed says that the executable came.
 func (st *state) placeClaude(ctx context.Context, c channelClaude, m download.Manifest, then func(claudeRecord) error) (r claudeRecord, placed bool, err error) {
+	release, err := st.lockClaude(ctx) // which says what it waits for; the download takes it anew
+	if err != nil {
+		return r, false, fmt.Errorf("downloading Claude Code %s: %w", c.version, err)
+	}
+	release()
 	if !fileExists(st.cfg.Layout.ClaudeExe(c.version)) {
 		fmt.Fprintf(st.warn, "Downloading Claude Code %s...\n", c.version)
 	}

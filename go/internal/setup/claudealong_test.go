@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/download"
@@ -237,5 +239,38 @@ func TestTheStepsAfterItUseTheClaudeCodeThatCameAlong(t *testing.T) {
 		if err := m.run(); err != nil || m.claude.exe != m.lay.ClaudeExe(want) {
 			t.Errorf("where %s is the lowest: %v, the login was read with %s", lowest, err, m.claude.exe)
 		}
+	}
+}
+
+// Another download of Claude Code is waited for, which is said after a while, and in the
+// end what to do.
+func TestAnotherDownloadOfClaudeCodeIsWaitedForAndTold(t *testing.T) {
+	t.Parallel()
+	for name, ends := range map[string]bool{"it ends": true, "it goes on": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := placed(t, layout.Linux)
+			m.usesClaude(usedClaude, "2.1.345")
+			release, err := download.Lock(m.lay)
+			if err != nil {
+				t.Fatal(err)
+			}
+			free := sync.OnceFunc(release)
+			defer free()
+			waited := m.goesOn(func() { _, err = m.change() }, func(waited time.Duration) {
+				if ends && waited >= claudeBusyTold {
+					free()
+				}
+			})
+			if !ends && waited < claudeBusyLimit {
+				t.Errorf("it waited %s", waited)
+			}
+			if n := strings.Count(m.warn.String(), "Waiting for another download of Claude Code to end.\n"); n != 1 {
+				t.Errorf("it is said %d times:\n%s", n, m.warn)
+			}
+			if ends && err != nil || !ends && (err == nil || !strings.Contains(err.Error(), "another Claude Code install is under way; try again in a minute.")) {
+				t.Errorf("it ended with %v", err)
+			}
+		})
 	}
 }

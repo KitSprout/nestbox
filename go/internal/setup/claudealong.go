@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"syscall"
+	"time"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/download"
 	"nestbox/internal/logx"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
@@ -89,7 +91,7 @@ func (st *state) holdClaude(ctx context.Context) error {
 	if st.along == nil || st.keepClaude != nil {
 		return nil
 	}
-	release, err := st.cfg.Dist.LockWithin(ctx)
+	release, err := st.lockClaude(ctx)
 	if err == nil {
 		st.keepClaude = release
 	}
@@ -101,4 +103,26 @@ func (st *state) freeClaude() {
 		st.keepClaude()
 		st.keepClaude = nil
 	}
+}
+
+// How long another download of Claude Code is waited for, and after which time that is said.
+const (
+	claudeBusyLimit = 30 * time.Second
+	claudeBusyTold  = 5 * time.Second
+)
+
+// lockClaude takes the lock under which Claude Code versions are placed and swept. The
+// running warden holds it while it fetches one.
+func (st *state) lockClaude(ctx context.Context) (release func(), err error) {
+	told := false
+	release, err = download.LockWithin(ctx, st.cfg.Clock, st.cfg.Layout, claudeBusyLimit, followPoll, func(waited time.Duration) {
+		if waited >= claudeBusyTold && !told {
+			told = true
+			fmt.Fprintln(st.warn, "Waiting for another download of Claude Code to end.")
+		}
+	})
+	if errors.Is(err, download.ErrBusy) {
+		err = fmt.Errorf("%w; try again in a minute", err)
+	}
+	return release, err
 }
