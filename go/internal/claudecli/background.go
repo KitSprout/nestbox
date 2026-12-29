@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -77,13 +78,27 @@ func OpenBackground(ctx context.Context, b Background) error {
 	case ended.Err() != nil:
 		said, _ := os.ReadFile(b.Output)
 		why := claudetext.FirstLine(said)
-		if !claudetext.OptionRefused(said) { // any other line can hold words of the title
+		switch refused := claudetext.RefusedOption(said); {
+		case refused != "":
+			why = refused
+		case len(b.Outside) > 0 && scopeFailed(why):
+			why = "systemd-run: " + why
+		default: // any other line can hold words of the title
 			why = "it said why in no form that is known"
 		}
 		return fmt.Errorf("claude --bg: %w: %s", ended.Err(), why)
 	}
 	return nil
 }
+
+// scopeFailed tells whether a line is systemd-run's own, which it prints where it
+// cannot start the scope, and so before Claude Code runs. It holds no words of the
+// command that it was to run.
+func scopeFailed(line string) bool {
+	return systemdFailed.MatchString(line)
+}
+
+var systemdFailed = regexp.MustCompile(`^Failed to (connect to( \S+ scope)? bus\b.*|create bus connection|start transient scope unit): `)
 
 // outputRead bounds what is read of the output of claude --bg.
 const outputRead = 64 << 10

@@ -354,10 +354,14 @@ func (r RestartPolicy) DelayFor(n int) time.Duration {
 // ServiceProc is one service process as the keeper sees it.
 type ServiceProc struct {
 	Service
-	State    string    `json:"state"`
-	PID      int       `json:"pid,omitempty"`
-	PGID     int       `json:"pgid,omitempty"`
-	Start    time.Time `json:"start,omitzero"`
+	State string    `json:"state"`
+	PID   int       `json:"pid,omitempty"`
+	PGID  int       `json:"pgid,omitempty"`
+	Start time.Time `json:"start,omitzero"`
+	// Run names the start of the process (proc.Info.Run): with it Start is what
+	// the host's clock said then. An earlier keeper never gives it, and its Start
+	// can be off by as much as the clock was set.
+	Run      string    `json:"run,omitempty"`
 	ExitCode *int      `json:"exit_code,omitempty"`
 	Signal   string    `json:"signal,omitempty"`
 	Restarts int       `json:"restarts"`

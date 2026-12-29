@@ -93,9 +93,10 @@ func (c Caller) String() string {
 	return fmt.Sprintf("%s (pid %d)", c.Class, c.PID)
 }
 
-// Held tells whether the process pid that started at start is a service the
-// keeper holds, and its folder's short name.
-type Held func(pid int, start time.Time) (folder string, ok bool)
+// Held tells whether the process pid that started at start, a start named run
+// (proc.Info.Run; "" when not known), is a service the keeper holds, and its
+// folder's short name.
+type Held func(pid int, start time.Time, run string) (folder string, ok bool)
 
 // Classify decides a caller's class from its process and its ancestors
 // (self first) as seen by the warden running as uid:
@@ -246,7 +247,7 @@ func (up above) service(chain []proc.Info, uid, limit int) (folder, session stri
 			continue
 		}
 		if up.held != nil {
-			if f, ok := up.held(srv.PID, srv.Start); ok {
+			if f, ok := up.held(srv.PID, srv.Start, srv.Run); ok {
 				return f, id, p, ""
 			}
 		}
@@ -637,6 +638,7 @@ type SpooledAncestor struct {
 	PID       int
 	PPID      int
 	Start     time.Time
+	Run       string // the name of the start (proc.Info.Run); "" where none was recorded
 	BackendID string
 }
 
@@ -658,7 +660,7 @@ func PlaceSpooled(anc []SpooledAncestor, held Held) (folder, session string) {
 		if c.PPID != srv.PID {
 			continue
 		}
-		f, ok := held(srv.PID, srv.Start)
+		f, ok := held(srv.PID, srv.Start, srv.Run)
 		if !ok {
 			continue
 		}

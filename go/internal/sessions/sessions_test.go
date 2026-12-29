@@ -1,6 +1,7 @@
 package sessions_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -176,6 +177,28 @@ func TestSpooledSignalsArePlacedDuplicatesDroppedAcrossARestartAndFilesDeleted(t
 	}
 	if f := spoolFiles(t, w.Layout); len(f) != 0 {
 		t.Fatalf("spool files left: %v", f)
+	}
+}
+
+// The service above a spooled signal is known by the name of its start, which the
+// signal's own time of it, read after the host's clock was set, does not tell.
+func TestASpooledSignalIsPlacedWhateverTheClockWasSetTo(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.350", nil)
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: servicePID,
+		Start: coretest.Start.Add(-28 * time.Hour), Run: "boot-b:100"})
+	w.Settle()
+	at := coretest.Start.Add(-time.Minute)
+	writeSpool(t, w.Layout, "s1", "SessionStart", at, "cse_a", nil)
+	path := filepath.Join(w.Layout.Spool(), "s1.json")
+	b, _ := os.ReadFile(path)
+	b = bytes.Replace(b, []byte(`"ppid":1,`), []byte(`"ppid":1,"run":"boot-b:100",`), 1)
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.Restart()
+	if es := w.list(false); len(es) != 1 || es[0].ID != "cse_a" {
+		t.Errorf("list %+v", es)
 	}
 }
 
