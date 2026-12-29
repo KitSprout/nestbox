@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/sysservice"
 )
 
 // newer is a host on which 1.0.0 is in place and runs over data that 1.2.0 wrote, which it
@@ -239,7 +241,18 @@ func TestAnUpdateThatFindsNoReleaseForTheDataChangesNothing(t *testing.T) {
 		"no release can be used": {func(p *publishedHost) {
 			p.cfg.Releases = func() (*releases.Source, error) { return nil, logx.Code(errors.New("no key"), "no_release_key") }
 		}, "no_release_key", "nestbox was not updated: no key"},
-		"the platform updates it": {func(p *publishedHost) { p.cfg.Platform = supervised{p.svc} }, codeDataTooNew, "Update the app to nestbox 1.2.0, which wrote it, or later."},
+		"it is the one in place": {func(p *publishedHost) { p.publishes("1.0.0", "1.0.0", 1) }, codeDataTooNew, "There is no newer nestbox, and "},
+		"it is not set up as a service": {func(p *publishedHost) {
+			p.publishes("1.3.0", "1.0.0", 2)
+			if err := p.svc.Remove(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}, codeNotSetUp, "nestbox was not updated: nestbox is not set up as a service on this host; '~/.local/share/nestbox/bin/nestbox install --version 1.3.0' does that with the newest release."},
+		"the service manager is out of reach": {func(p *publishedHost) {
+			p.publishes("1.3.0", "1.0.0", 2)
+			_ = os.MkdirAll(p.sh.runDir, 0o755)
+			p.sh.fail["systemctl --user show -p Version"] = &sysservice.ExitError{Code: 1, Out: []byte("no medium found")}
+		}, "no_service_manager", "cannot be reached here (no medium found); nothing was changed."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -257,14 +270,48 @@ func TestAnUpdateThatFindsNoReleaseForTheDataChangesNothing(t *testing.T) {
 	}
 }
 
-// Data that this version reads is for the running nestbox to update: install does nothing.
-func TestAnUpdateOverDataThatIsReadIsNotTheInstalls(t *testing.T) {
+// Data that this version reads is for the running nestbox to update, and a host whose
+// platform brings the versions for that: install does nothing.
+func TestAnUpdateThatIsNotTheInstallsDoesNothing(t *testing.T) {
 	t.Parallel()
-	p := withSite(t)
+	for name, change := range map[string]func(*publishedHost){
+		"the data is read": func(p *publishedHost) {
+			p.cfg.Forms = func(context.Context) (DataForms, error) { return DataForms{}, nil }
+		},
+		"the platform updates it": func(p *publishedHost) { p.cfg.Platform = supervised{p.svc} },
+	} {
+		p := newer(t)
+		change(p)
+		r, err := p.updates()
+		if !errors.Is(err, outcome.ErrNoNewerData) || r.Outcome != "" || linked(p.host) != "1.0.0" || p.out.Len()+p.warn.Len() != 0 {
+			t.Errorf("%s: %v, the report is %+v, it says %s%s", name, err, r, p.out, p.warn)
+		}
+	}
+}
+
+// Newer settings do not say who wrote them: the newest release that reads them is taken,
+// also one that does not convert from the version in place.
+func TestAnUpdateOverNewerSettingsOfAnUnknownWriterTakesTheNewestRelease(t *testing.T) {
+	t.Parallel()
+	p := newer(t)
+	p.cfg.Forms = func(context.Context) (DataForms, error) {
+		return DataForms{State: DataTooNew, Forms: []DataForm{{Name: "settings", Have: 2, Reads: 1}}}, nil
+	}
+	if _, err := p.updates(); err != nil || linked(p.host) != "1.3.0" || p.journal().Kind != switchlog.KindRolling {
+		t.Errorf("%v, the link names %s, the journal is %+v", err, linked(p.host), p.journal())
+	}
+}
+
+// A refused install of the newest release does not send to an update, which would bring
+// that very release.
+func TestTheWaysOutOfTheNewestReleaseLeaveTheUpdateOut(t *testing.T) {
+	t.Parallel()
+	p := newerAlone(t)
 	p.publishes("1.1.0", "1.0.0", 1)
-	p.cfg.Forms = func(context.Context) (DataForms, error) { return DataForms{}, nil }
-	r, err := p.updates()
-	if !errors.Is(err, outcome.ErrNoNewerData) || r.Outcome != "" || linked(p.host) != "1.0.0" || p.out.Len()+p.warn.Len() != 0 {
-		t.Errorf("%v, the report is %+v, it says %s%s", err, r, p.out, p.warn)
+	p.cfg.FormsFor = func(context.Context, map[string]int) (DataForms, error) {
+		return DataForms{State: DataTooNew, By: "1.2.0", Forms: []DataForm{{Name: "the database", Have: 2, Reads: 1}}}, nil
+	}
+	if r, err := p.installs("1.1.0"); err == nil || r.Code != codeDataTooNew || strings.Contains(err.Error(), "nestbox update'") {
+		t.Errorf("%v; the report is %+v", err, r)
 	}
 }

@@ -440,7 +440,7 @@ func Run(ctx context.Context, cfg Config) (outcome.Report, error) {
 
 func (st *state) install(ctx context.Context) (err error) {
 	lay := st.cfg.Layout
-	if st.cfg.Update && !st.newerData(ctx) {
+	if st.cfg.Update && (st.cfg.Platform.Supervised() || !st.newerData(ctx)) { // a platform brings the versions itself
 		return outcome.ErrNoNewerData
 	}
 	if err := lay.CheckSocket(); err != nil {

@@ -84,15 +84,16 @@ func TestAWardenOnADatabaseForANewerReaderKeepsServicesUpUntilTheDatabaseIsMoved
 			t.Errorf("the answer does not name %q:\n%s", want, out)
 		}
 	}
-	// The update looks for the newest release itself; that one does not read this data.
+	// The update looks for the newest release itself; a host that no install has set up it leaves alone.
 	site := fakerelease.NewNestbox(t)
 	site.PublishInfo(releases.Info{Version: "0.0.1", MinimumCompatible: "0.0.1", ConvertsFrom: "0.0.1", Reads: map[string]int{"database": 1}}, []byte("a program"))
 	own := m.cmdEnv
 	m.cmdEnv = append(slices.Clone(own), "NESTBOX_TEST_RELEASE_SITE="+site.URL, "NESTBOX_TEST_RELEASE_REPO="+fakerelease.NestboxRepo, "NESTBOX_TEST_RELEASE_KEY="+site.KeyBase64())
-	r = m.command("update")
+	text, code := m.onTerminal("update")
 	m.cmdEnv = own
-	if out := unwrapped(r.stdout + r.stderr); r.code != 1 || !strings.Contains(out, "nestbox 0.0.1 is not installed: ") || !strings.Contains(out, "the stored data was written by nestbox 9.0.0 in a later form") ||
-		!strings.Contains(out, "run 'nestbox install --version 9.0.0' to bring the version that wrote it") {
+	r = result{stdout: text, code: code}
+	if out := unwrapped(stripEscapes(text)); r.code != 1 || !strings.Contains(out, "nestbox was not updated: nestbox is not set up as a service on this host") ||
+		!strings.Contains(out, "install --version 0.0.1'") {
 		t.Errorf("the update: %s", r)
 	}
 	// No restart loop: the same warden still runs a while later.

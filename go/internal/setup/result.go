@@ -98,7 +98,11 @@ func (st *state) conclude(ctx context.Context, quiet bool) (err error) {
 // standard error.
 func (st *state) end(how, line string) {
 	if st.cfg.Update {
-		line = strings.Replace(line, "nestbox is installed.", fmt.Sprintf("nestbox is updated from %s to %s.", st.report.From, st.report.Version), 1)
+		from := ""
+		if st.report.From != "" {
+			from = " from " + st.report.From
+		}
+		line = strings.Replace(line, "nestbox is installed.", "nestbox is updated"+from+" to "+st.report.Version+".", 1)
 	}
 	st.report.Outcome, st.report.Message = how, line
 	fmt.Fprintln(st.out, line)

@@ -176,14 +176,23 @@ func (s *Source) lock() (func(), error) {
 // what it waits for is another goroutine or process. Whoever deletes takes
 // the lock without waiting, so it gives way to a download.
 func (s *Source) lockWithin(ctx context.Context) (func(), error) {
-	rc := clock.Real()
-	deadline := rc.Now().Add(s.lockWait)
+	return LockWithin(ctx, clock.Real(), s.layout, s.lockWait, lockPoll, nil)
+}
+
+// LockWithin is Lock tried again for up to limit, every poll; waits, when not nil, is told
+// each time how long it has waited.
+func LockWithin(ctx context.Context, clk clock.Clock, l layout.Layout, limit, poll time.Duration, waits func(time.Duration)) (release func(), err error) {
+	began := clk.Now()
 	for {
-		unlock, err := lockVersions(s.layout)
-		if !errors.Is(err, ErrBusy) || !rc.Now().Before(deadline) {
-			return unlock, err
+		release, err := lockVersions(l)
+		waited := clk.Now().Sub(began)
+		if !errors.Is(err, ErrBusy) || waited >= limit {
+			return release, err
 		}
-		if err := clock.Sleep(ctx, rc, lockPoll); err != nil {
+		if waits != nil {
+			waits(waited)
+		}
+		if err := clock.Sleep(ctx, clk, poll); err != nil {
 			return nil, err
 		}
 	}

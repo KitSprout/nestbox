@@ -190,7 +190,7 @@ func (st *state) mayInstall(ctx context.Context) error {
 		return nil
 	}
 	st.report.From = st.standing().version
-	if st.cfg.Forms != nil && st.cfg.Target == "" { // else another program than this one is to read it
+	if st.cfg.Forms != nil && st.cfg.Target == "" && !st.cfg.Update { // else another program than this one is to read it
 		if forms, err := st.cfg.Forms(ctx); err == nil && forms.State == DataTooNew {
 			return st.dataTooNew(forms)
 		}

@@ -89,7 +89,7 @@ func (e *Unconfirmed) Error() string {
 }
 
 // ErrNoNewerData: an update that install was to do goes the usual way, since this version
-// reads the data that is there.
+// reads the data that is there, or a platform updates nestbox.
 var ErrNoNewerData = errors.New("the stored data is not of a later form")
 
 // Stop is an install that ends before it writes anything, since this host is not one

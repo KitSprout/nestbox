@@ -10,6 +10,9 @@ import (
 	"nestbox/internal/setup/outcome"
 )
 
+// codeNotSetUp: an update does not set nestbox up.
+const codeNotSetUp = "not_set_up"
+
 // newerData says whether the stored data was written by a later version, in a form that
 // this one does not read, so that its warden can update nothing.
 func (st *state) newerData(ctx context.Context) bool {
@@ -31,6 +34,10 @@ func (st *state) aimNewest(ctx context.Context) error {
 	list, err := src.List(ctx)
 	if err != nil && !errors.Is(err, releases.ErrNoRelease) {
 		return &outcome.Stop{Code: codeFetchFailed, Detail: err.Error(), Text: fmt.Sprintf("nestbox was not updated: the releases could not be read: %v", err)}
+	}
+	if len(list) > 0 && (st.standing().link == "" || !st.registered()) {
+		text := fmt.Sprintf("nestbox is not set up as a service on this host; 'nestbox install --version %s' does that with the newest release.", list[0].Version)
+		return &outcome.Stop{Code: codeNotSetUp, Detail: text, Text: "nestbox was not updated: " + text}
 	}
 	if len(list) > 0 && (!releases.ValidVersion(in) || releases.Compare(list[0].Version, in) > 0) {
 		st.cfg.Target = list[0].Version
