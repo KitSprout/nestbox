@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/question"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/turns"
@@ -55,6 +56,7 @@ type world struct {
 	status map[string]string
 	lines  []string
 	deaf   bool // no line can be written
+	job    bool // another module does something that may not be cut short
 	// turned is a session that Claude Code's records give as turnedTo from the second read
 	// on.
 	turned, turnedTo string
@@ -103,6 +105,12 @@ func (w *world) Start(c core.Core) error {
 			}
 		}
 		return out, nil
+	}))
+	c.Contribute(core.JobsUnderWay(func() []jobs.Job {
+		if w.job {
+			return []jobs.Job{{Name: jobs.Switch}}
+		}
+		return nil
 	}))
 	c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
 		return records.FolderRecords{HostNames: []string{"oldbox", "box"}}, nil

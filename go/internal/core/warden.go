@@ -170,6 +170,7 @@ type Warden struct {
 	impactParts    []ImpactContributor
 	settingParts   []func(key, folder string) string
 	turnTeller     func(folder string, opened bool) bool
+	nextSettings   []func(next *settings.Set, keys []string) (string, error)
 	settingChecks  []func(key, folder, was, now string) error
 	keepSink       KeepSink
 	between        []betweenPart   // whether a restart has something to do while the service is stopped
@@ -576,6 +577,8 @@ func (w *Warden) Emit(code *events.Code, o events.Occurrence) {
 	if _, err := w.ev.Emit(context.Background(), code, o); err != nil {
 		w.log.WarnErr("core.event", logx.Code(err, "event_failed"), "an event could not be recorded",
 			"code", code.Name())
+	} else if code.Kind() == events.Action {
+		w.notify(NotifyEventOpened, nil)
 	}
 }
 

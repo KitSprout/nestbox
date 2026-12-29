@@ -220,6 +220,17 @@ func (m *Module) many(a stored.Many) (*many, error) {
 	if err != nil {
 		return nil, err
 	}
+	keys := make([]string, len(p.Keys))
+	for i, k := range p.Keys {
+		keys[i] = k.Name
+	}
+	notes, err := core.SettingsNext(m.c, next, keys...)
+	if err != nil {
+		return nil, stored.Usage(sentence(err))
+	}
+	for _, n := range notes {
+		p.note(n)
+	}
 	if slices.Contains(options, "") {
 		options = []string{""}
 	}

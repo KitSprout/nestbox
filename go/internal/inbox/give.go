@@ -130,6 +130,13 @@ func (m *Module) give(tx *store.Tx, r hooktext.Request, t *talk, room int) (stri
 			}
 		}
 	}
+	if r.Event == eventTurnStart && t.own == plan.KindNotice {
+		var own []plan.Own
+		if len(v.line(r.Session, t)) > 0 {
+			own = v.ForOwn(v.address(r.Session))
+		}
+		return v.source().TellOwn(tx, own)
+	}
 	if r.Event == eventTurnStart && t.own == plan.KindQuestion {
 		return m.question(tx, v, r, due)
 	}

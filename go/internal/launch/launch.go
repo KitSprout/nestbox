@@ -735,6 +735,10 @@ func (m *Module) forget(folder string) {
 // read from the settings files now.
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	const source = "Claude Code's settings files"
+	unread := func(folder string) {
+		b.UnreadFolder(folder, "sandbox", source, b.Now())
+		b.UnreadFolder(folder, "can_bypass_confirmation", source, b.Now())
+	}
 	s := m.c.Settings()
 	for _, folder := range m.c.Facts().Folders() {
 		path := m.c.Layout().Entry
@@ -743,21 +747,18 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 			path = spec.Cwd
 		}
 		if path == "" {
-			b.UnknownFolder(folder, "sandbox", source)
-			b.UnknownFolder(folder, "can_bypass_confirmation", source)
+			unread(folder)
 			continue
 		}
 		set, err := m.locator.Files(path)
 		if err != nil {
-			b.UnknownFolder(folder, "sandbox", source)
-			b.UnknownFolder(folder, "can_bypass_confirmation", source)
+			unread(folder)
 			continue
 		}
 		set.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())}
 		st := ccsettings.Sandbox(ccsettings.ReadEffective(set, optionsOf(s, folder).mode))
 		if st.Unknown {
-			b.UnknownFolder(folder, "sandbox", source)
-			b.UnknownFolder(folder, "can_bypass_confirmation", source)
+			unread(folder)
 			continue
 		}
 		b.Folder(folder, "sandbox", map[string]any{"in_effect": st.InEffect, "source": st.Source}, source)

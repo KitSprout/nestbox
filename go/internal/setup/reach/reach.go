@@ -4,6 +4,7 @@ package reach
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -27,12 +28,37 @@ type Warden interface {
 const PollInterval = 2 * time.Second
 
 // View is what install reads of the status: the version of the running
-// warden and the entry's state.
+// warden and how the entry and the folders stand.
 type View struct {
-	Host struct {
-		Version string `json:"nestbox_version"`
-	} `json:"host"`
-	Folders []map[string]any `json:"folders"`
+	Version string
+	Folders []map[string]any
+}
+
+// UnmarshalJSON reads the status of this version, and that of one up to 0.4, which has
+// other names for the version and for a folder.
+func (v *View) UnmarshalJSON(b []byte) error {
+	var a struct {
+		Host struct {
+			Nestbox struct {
+				Version string `json:"version"`
+			} `json:"nestbox"`
+			Former string `json:"nestbox_version"`
+		} `json:"host"`
+		Folders []map[string]any `json:"folders"`
+	}
+	if err := json.Unmarshal(b, &a); err != nil {
+		return err
+	}
+	*v = View{a.Host.Nestbox.Version, a.Folders}
+	if a.Host.Former != "" {
+		v.Version = a.Host.Former
+	}
+	for _, f := range v.Folders {
+		if name, former := f["short"]; former {
+			f["folder"] = name
+		}
+	}
+	return nil
 }
 
 // The operation that answers the status, and its name up to 0.4: the warden
@@ -73,7 +99,7 @@ func EntryState(ctx context.Context, w Warden) (state, reason string, err error)
 		return "", "", err
 	}
 	for _, f := range v.Folders {
-		if f["short"] == "entry" {
+		if f["folder"] == "entry" {
 			state, _ = f["state"].(string)
 			reason, _ = f["reason"].(string)
 			return state, reason, nil
@@ -112,7 +138,7 @@ const EntryShort = "entry"
 func OnlineIn(v View) []string {
 	var out []string
 	for _, f := range v.Folders {
-		if short, _ := f["short"].(string); short != "" && f["state"] == StateOnline {
+		if short, _ := f["folder"].(string); short != "" && f["state"] == StateOnline {
 			out = append(out, short)
 		}
 	}
@@ -180,7 +206,7 @@ func (w Wait) For(ctx context.Context, folders []string) ([]outcome.NotOnline, e
 func notOnline(v View, folders []string) []outcome.NotOnline {
 	rows := map[string]map[string]any{}
 	for _, f := range v.Folders {
-		if short, _ := f["short"].(string); short != "" {
+		if short, _ := f["folder"].(string); short != "" {
 			rows[short] = f
 		}
 	}

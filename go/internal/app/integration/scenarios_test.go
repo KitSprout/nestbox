@@ -48,7 +48,7 @@ func TestTheSystemServiceStartsTheWardenAndStatusAnswersInTextJSONAndTheStatusFi
 	if got, want := keys(file), keys(whole); !slices.Equal(got, want) {
 		t.Errorf("the status file has %q, the answer %q", got, want)
 	}
-	for _, k := range []string{"schema", "host", "nestbox_version", "zone"} {
+	for _, k := range []string{"schema", "host", "zone"} {
 		if file[k] != whole[k] || whole[k] == nil {
 			t.Errorf("%s: the status file says %v, the answer %v", k, file[k], whole[k])
 		}

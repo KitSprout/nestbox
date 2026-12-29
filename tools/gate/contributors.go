@@ -49,6 +49,7 @@ var defaultContributors = []contributor{
 	{"LineTaker", "reader", "whether a session in a permission mode takes a line from outside"},
 	{"CapabilityReader", "reader", "what is known of a capability of a Claude Code version"},
 	{"SettingCheck", "setting part", "why a value that somebody sets cannot be taken"},
+	{"NextSettings", "setting part", "why settings cannot stand together as a change leaves them, and what they cost"},
 	{"DeliveryReader", "reader", "what is set to come into a folder's sessions"},
 	{"UsageLimitReader", "reader", "the usage limit of the account that the readings tell of"},
 	{"BetweenRuns", "spec part", "whether something is to be done for a folder between the end of its service and the next start, and what is done before a start"},

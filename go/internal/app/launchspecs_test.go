@@ -27,6 +27,8 @@ import (
 // starts is the program's own way to a service's start: the modules that build the
 // launch specs, with a login shell and a Claude Code of the test's.
 type starts struct {
+	more []core.Module // more modules that run
+
 	*coretest.Harness
 	t      *testing.T
 	c      core.Core

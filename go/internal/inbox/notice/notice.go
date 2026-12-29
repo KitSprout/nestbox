@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
+	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/plan"
@@ -49,16 +51,34 @@ const (
 	eventsGroup = "events.notice"
 )
 
+var groups = map[string]string{plan.NoticeInbox: inboxGroup, plan.NoticeEvents: eventsGroup}
+
 const formTakes = "`folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}`"
+
+// ownTurns says of the ways automatic and scheduled what they do.
+const ownTurns = "`automatic` tells of them as soon as one is unclaimed, `scheduled` at the times of `inbox.notice.timing`: nestbox begins a turn in " +
+	"the session of `inbox.notice.show_in`, once it is idle, and Claude says in one line how many there are and from whom. Each such turn " +
+	"spends usage and reads that session's whole context. None begins while a usage limit is met. `automatic` tells of what you put off with " +
+	"`Later` only after a day.\n\n" +
+	letsIn
+
+// letsIn says what the ways let into a session beside nestbox's own line.
+const letsIn = "Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting `crossSessionInbound` at " +
+	"`accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other " +
+	"sessions send with Claude Code's own tools then come into a session that skips these questions too."
+
+const timingTakes = "a table with `at` and `days`, or `every`, such as `{at = \"18:00\"}`"
 
 // The settings of the two notices.
 var (
-	keyInboxWay = settings.Texts(inboxGroup+".way", []string{off}, decl.Host, settings.Confirm(decl.AtOnce), settings.OneOf(off, items.NextTurn), settings.Valid(checkWay),
-		settings.Doc("Whether nestbox tells you of the inbox's unclaimed messages: with your next turn in any session, or not at all."),
+	keyInboxWay = settings.Texts(inboxGroup+".way", []string{off}, decl.Host, settings.Confirm(decl.AtOnce), settings.OneOf(off, items.NextTurn, items.Automatic, items.Scheduled), settings.Valid(checkWay),
+		settings.Doc("Whether nestbox tells you of the inbox's unclaimed messages: with your next turn in any session, or in a turn of its own in one session, which spends usage; or not at all."),
 		settings.Details("With `next_turn` nestbox itself shows how many there are, with their senders and first words, in each turn that you "+
 			"begin. Claude is not given it and it spends no usage. The messages stay as they are: ask a session for them, or run "+
-			"`nestbox inbox --unclaimed`. It is left out in a turn in which the session listed or read the inbox, and in sessions you opened by hand."),
-		settings.Example("next_turn", "Be shown in your turns what nobody has."))
+			"`nestbox inbox --unclaimed`. It is left out in a turn in which the session listed or read the inbox, and in sessions you opened by hand.\n\n"+
+			ownTurns+"\n\nSeveral ways are written as a list."),
+		settings.Example("next_turn", "Be shown in your turns what nobody has."),
+		settings.Example(`'["next_turn", "automatic"]'`, "Be told of it at once as well, in the session of inbox.notice.show_in."))
 	keyInboxFormat = settings.String(inboxGroup+".format", formatDefault, decl.Host, settings.Confirm(decl.AtOnce), settings.Takes(formTakes), settings.Valid(checkForm),
 		settings.Doc("How the notice of unclaimed messages looks: a folded row at the end of the turn, or a table, a quote or a line below the answer."),
 		settings.Details("`folded` is a row at the end of the turn with a line for each message, and `folded_line` one with a single line; an app may show either unfolded. "+
@@ -73,9 +93,10 @@ var (
 	keyInboxFirst = settings.OptString(inboxGroup+".first", decl.Host, settings.Confirm(decl.AtOnce), settings.Takes(formTakes), settings.Valid(checkForm),
 		settings.Doc("Another form of the notice for the first time a session shows a message; unset: as inbox.notice.format."),
 		settings.Example("table", "Show a new message in a table, and later ones as inbox.notice.format says."))
-	keyInboxRepeat = settings.String(inboxGroup+".repeat", always, decl.Host, settings.Confirm(decl.AtOnce), settings.Takes("`always`, `once` or a length of time"), settings.Valid(checkRepeat),
-		settings.Doc("When a session shows the notice again while nothing is new: always, at each turn; after a length of time; or once, not at all."),
-		settings.Details("A message that is new to the session brings the whole notice back, with those that it has shown before."),
+	keyInboxRepeat = settings.OptString(inboxGroup+".repeat", decl.Host, settings.Confirm(decl.AtOnce), settings.Takes("`always`, `once` or a length of time"), settings.Valid(checkRepeat),
+		settings.Doc("When the notice comes again while nothing is new: always, after a length of time, or once, not at all; unset: always with next_turn, else after a day."),
+		settings.Details("`always` is at each of your turns and at each time of `scheduled`; `automatic`, which would begin one turn after another, "+
+			"takes it as a day, and never comes again within the hour. A new message brings the whole notice back, with those that it has told of before."),
 		settings.Example("once", "Be shown the notice again only when there is something new."),
 		settings.Example("4h", "Be shown it again after four hours, or when there is something new."))
 	keyInboxFrom = settings.Texts(inboxGroup+".from", nil, decl.Host, settings.Confirm(decl.AtOnce), settings.DefaultText("unset"),
@@ -88,10 +109,24 @@ var (
 		settings.Takes("a folder's short name or `entry`,"+takesOne), settings.Valid(checkTexts),
 		settings.Doc("The folders, the entry among them, in whose sessions the notice of unclaimed messages is shown; unset: in all."),
 		settings.Example(`'["entry", "notes"]'`, "Show it in the entry and in one folder alone."))
-	keyEventsWay = settings.Texts(eventsGroup+".way", []string{off}, decl.Host, settings.Confirm(decl.AtOnce), settings.OneOf(off, items.NextTurn), settings.Valid(checkWay),
-		settings.Doc("Whether nestbox tells you of open events that need you: with your next turn in any session, or not at all."),
-		settings.Details("As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage. It is left "+
-			"out in a turn in which the session listed the events."),
+	keyInboxTiming = settings.OptTable[map[string]any](inboxGroup+".timing", decl.Host, settings.Confirm(decl.AtOnce), settings.Takes(timingTakes), settings.Valid(checkTiming),
+		settings.Doc("When the notice of unclaimed messages is told with the way scheduled, which needs it."),
+		settings.Details("With nothing to tell no turn begins. A time at which the session could not be reached has passed, and the next one tells; "+
+			"while it is at work the notice waits until it is idle. Of two times a day the second tells only what is new, unless "+
+			"`inbox.notice.repeat` is `always`."),
+		settings.Example(`'{at = "18:00"}'`, "Be told at six in the evening."),
+		settings.Example(`'{at = ["09:00", "18:00"], days = ["mon", "fri"]}'`, "Be told twice on two days of the week."))
+	keyInboxShowIn = settings.OptString(inboxGroup+".show_in", decl.Host, settings.Confirm(decl.AtOnce), settings.Takes("a session's address, such as `entry/1`"), settings.Valid(checkText),
+		settings.Doc("The session that tells of unclaimed messages with the ways automatic and scheduled, which need it."),
+		settings.Details("Each notice is a turn there, which spends usage and reads the session's whole context, so a session with little in it "+
+			"costs least. While that session is archived, gone or of another account than the one in use, the notice is shown with your next turn "+
+			"instead, with a line that says so."),
+		settings.Example("entry/1", "Be told in a session of the entry."))
+	keyEventsWay = settings.Texts(eventsGroup+".way", []string{off}, decl.Host, settings.Confirm(decl.AtOnce), settings.OneOf(off, items.NextTurn, items.Automatic, items.Scheduled), settings.Valid(checkWay),
+		settings.Doc("Whether nestbox tells you of open events that need you: with your next turn in any session, or in a turn of its own in one session, which spends usage; or not at all."),
+		settings.Details("As `inbox.notice.way`, for the events that `nestbox events` lists as open. With `next_turn` Claude is not given it and it spends no usage; "+
+			"it is left out in a turn in which the session listed the events. Each notice of `automatic` and `scheduled` is a turn of its own, which "+
+			"spends usage.\n\n"+letsIn),
 		settings.Example("next_turn", "Be shown in your turns what needs you."))
 	keyEventsFormat = settings.String(eventsGroup+".format", formatDefault, decl.Host, settings.Confirm(decl.AtOnce), settings.Takes(formTakes), settings.Valid(checkForm),
 		settings.Doc("How the notice of events looks, as inbox.notice.format."),
@@ -100,8 +135,8 @@ var (
 	keyEventsFirst = settings.OptString(eventsGroup+".first", decl.Host, settings.Confirm(decl.AtOnce), settings.Takes(formTakes), settings.Valid(checkForm),
 		settings.Doc("Another form of the notice for the first time a session shows an event; unset: as events.notice.format."),
 		settings.Example("table", "Show a new event in a table, and later ones as events.notice.format says."))
-	keyEventsRepeat = settings.String(eventsGroup+".repeat", always, decl.Host, settings.Confirm(decl.AtOnce), settings.Takes("`always`, `once` or a length of time"), settings.Valid(checkRepeat),
-		settings.Doc("When a session shows the notice of events again while nothing is new, as inbox.notice.repeat."),
+	keyEventsRepeat = settings.OptString(eventsGroup+".repeat", decl.Host, settings.Confirm(decl.AtOnce), settings.Takes("`always`, `once` or a length of time"), settings.Valid(checkRepeat),
+		settings.Doc("When the notice of events comes again while nothing is new, as inbox.notice.repeat."),
 		settings.Example("once", "Be shown the notice again only when there is a new event."))
 	keyEventsCodes = settings.Texts(eventsGroup+".codes", nil, decl.Host, settings.Confirm(decl.AtOnce), settings.DefaultText("unset"),
 		settings.Takes("an event's code"+takesOne), settings.Valid(checkTexts),
@@ -111,12 +146,20 @@ var (
 		settings.Takes("a folder's short name or `entry`,"+takesOne), settings.Valid(checkTexts),
 		settings.Doc("The folders, the entry among them, in whose sessions the notice of events is shown; unset: in all."),
 		settings.Example(`'["entry", "notes"]'`, "Show it in the entry and in one folder alone."))
+	keyEventsTiming = settings.OptTable[map[string]any](eventsGroup+".timing", decl.Host, settings.Confirm(decl.AtOnce), settings.Takes(timingTakes), settings.Valid(checkTiming),
+		settings.Doc("When the notice of events is told with the way scheduled, which needs it."),
+		settings.Example(`'{at = "18:00"}'`, "Be told at six in the evening."),
+		settings.Example(`'{at = ["09:00", "18:00"], days = ["mon", "fri"]}'`, "Be told twice on two days of the week."))
+	keyEventsShowIn = settings.OptString(eventsGroup+".show_in", decl.Host, settings.Confirm(decl.AtOnce), settings.Takes("a session's address, such as `entry/1`"), settings.Valid(checkText),
+		settings.Doc("The session that tells of events with the ways automatic and scheduled, which need it."),
+		settings.Details("As `inbox.notice.show_in`: each notice is a turn there, which spends usage."),
+		settings.Example("entry/1", "Be told in a session of the entry."))
 )
 
 // Keys are the settings of the notices.
 func Keys() []decl.Key {
-	return []decl.Key{keyInboxWay, keyInboxFormat, keyInboxFirst, keyInboxRepeat, keyInboxFrom, keyInboxFolders,
-		keyEventsWay, keyEventsFormat, keyEventsFirst, keyEventsRepeat, keyEventsCodes, keyEventsFolders}
+	return []decl.Key{keyInboxWay, keyInboxFormat, keyInboxFirst, keyInboxRepeat, keyInboxFrom, keyInboxFolders, keyInboxTiming, keyInboxShowIn,
+		keyEventsWay, keyEventsFormat, keyEventsFirst, keyEventsRepeat, keyEventsCodes, keyEventsFolders, keyEventsTiming, keyEventsShowIn}
 }
 
 // Names are the notices, in the order they are shown.
@@ -147,10 +190,17 @@ func checkRepeat(v string) error {
 	if v == always || v == once {
 		return nil
 	}
-	if d, err := settings.ParseDuration(v); err != nil || d <= 0 {
-		return fmt.Errorf("%q is not always, once or a length of time such as \"24h\"", v)
+	if d, err := settings.ParseDuration(v); err != nil || d < time.Minute {
+		return fmt.Errorf("%q is not always, once or a length of time of a minute or more, such as \"24h\"", v)
 	}
 	return nil
+}
+
+func checkText(v string) error { return checkTexts([]string{v}) }
+
+func checkTiming(t map[string]any) error {
+	_, err := items.Timing(t)
+	return err
 }
 
 func checkTexts(list []string) error {
@@ -161,8 +211,8 @@ func checkTexts(list []string) error {
 }
 
 // Refused says why a value that somebody sets for a setting of a notice cannot be taken
-// on this host: a sender, an event or a folder that it does not know. now is the value as
-// TOML text. It is nil for any other setting.
+// on this host: a sender, an event, a folder or a session that it does not know. now is the
+// value as TOML text, "" where the setting is taken out. It is nil for any other setting.
 func Refused(key, now string, k items.Known) error {
 	var check func(string) error
 	switch key {
@@ -177,6 +227,14 @@ func Refused(key, now string, k items.Known) error {
 			}
 			return nil
 		}
+	case keyInboxShowIn.Name(), keyEventsShowIn.Name():
+		check = func(v string) error {
+			address, err := items.ReadSession(v, k.Hosts)
+			if err == nil {
+				err = items.CheckSession(address, k)
+			}
+			return err
+		}
 	default:
 		return nil
 	}
@@ -186,6 +244,48 @@ func Refused(key, now string, k items.Known) error {
 		}
 	}
 	return nil
+}
+
+// Next says of settings that a change of keys would leave what a way of a notice lacks then,
+// and else what it costs.
+func Next(set *settings.Set, keys []string, k items.Known) (note string, refused error) {
+	var out []string
+	for _, name := range Names {
+		group := groups[name]
+		if !slices.ContainsFunc(keys, func(key string) bool {
+			field, is := strings.CutPrefix(key, group+".")
+			return is && slices.Contains([]string{"way", "show_in", "timing", "repeat"}, field)
+		}) {
+			continue
+		}
+		s := Of(set, name, k.Hosts)
+		if !s.Automatic && !s.Scheduled {
+			continue
+		}
+		way := items.Automatic
+		if s.Scheduled {
+			way = items.Scheduled
+		}
+		var says []string
+		if s.showIn == "" {
+			says = append(says, group+".show_in names the session that tells; "+entrySessions(k))
+		}
+		if s.Untimed {
+			says = append(says, group+`.timing says when, such as {at = "18:00"}`)
+		}
+		if len(says) > 0 {
+			return "", fmt.Errorf("%s.way %s needs what is not set: %s", group, way, strings.Join(says, "; "))
+		}
+		out = append(out, s.cost())
+	}
+	return strings.Join(out, " "), nil
+}
+
+func entrySessions(k items.Known) string {
+	if l := items.SessionsOf(core.EntryFolder, k); l != "" {
+		return "of the entry there is " + l
+	}
+	return "the entry has no session yet"
 }
 
 func checkCode(code string) error {
@@ -202,19 +302,22 @@ func checkCode(code string) error {
 type Setting struct {
 	plan.Notice
 	format, first string
+	showIn        string // as it is written
 }
 
 // Of reads the settings of a notice. hosts are the names that this host has and had.
 func Of(set *settings.Set, name string, hosts []string) Setting {
 	var out Setting
-	ways, repeat := keyInboxWay.Get(set), keyInboxRepeat.Get(set)
+	ways, repeat, timing := keyInboxWay.Get(set), keyInboxRepeat.Get(set), keyInboxTiming.Get(set)
 	if name == plan.NoticeEvents {
-		ways, repeat = keyEventsWay.Get(set), keyEventsRepeat.Get(set)
+		ways, repeat, timing = keyEventsWay.Get(set), keyEventsRepeat.Get(set), keyEventsTiming.Get(set)
 		out.format, out.first, out.Folders = keyEventsFormat.Get(set), keyEventsFirst.Get(set).V, keyEventsFolders.Get(set)
+		out.showIn = keyEventsShowIn.Get(set).V
 		codes := keyEventsCodes.Get(set)
 		out.Codes = items.Field[string]{Given: len(codes) > 0, Values: codes}
 	} else {
 		out.format, out.first, out.Folders = keyInboxFormat.Get(set), keyInboxFirst.Get(set).V, keyInboxFolders.Get(set)
+		out.showIn = keyInboxShowIn.Get(set).V
 		from := keyInboxFrom.Get(set)
 		out.From.Given = len(from) > 0
 		for _, v := range from { // one that is not known, or not any more, is nobody's
@@ -224,15 +327,54 @@ func Of(set *settings.Set, name string, hosts []string) Setting {
 		}
 	}
 	out.Turn = slices.Contains(ways, items.NextTurn)
-	switch repeat {
+	out.Automatic, out.Scheduled = slices.Contains(ways, items.Automatic), slices.Contains(ways, items.Scheduled)
+	out.ShowIn, _ = items.ReadSession(out.showIn, hosts)
+	out.Untimed = out.Scheduled
+	if timing.Set {
+		if s, err := items.Timing(timing.V); err == nil {
+			out.Timing, out.Untimed = s, false
+		}
+	}
+	switch repeat.V {
+	case "": // each way's own
 	case always:
 		out.Repeat.Always = true
 	case once:
 		out.Repeat.Once = true
 	default:
-		out.Repeat.Every, _ = settings.ParseDuration(repeat)
+		out.Repeat.Every, _ = settings.ParseDuration(repeat.V)
 	}
 	return out
+}
+
+// Turns says that a notice has nestbox begin turns in a session of the folder.
+func Turns(set *settings.Set, folder string, hosts []string) bool {
+	return slices.ContainsFunc(Names, func(name string) bool {
+		s := Of(set, name, hosts)
+		of, _, _ := strings.Cut(s.ShowIn, "/")
+		return (s.Automatic || s.Scheduled) && of == folder
+	})
+}
+
+// cost is what the turns that a notice begins cost, and where and when it begins them.
+func (s Setting) cost() string {
+	var when []string
+	if s.Automatic {
+		when = append(when, "as soon as there is something to tell")
+	}
+	if s.Scheduled {
+		when = append(when, items.When(s.Timing))
+	}
+	return "Nestbox begins a turn in " + s.ShowIn + " " + strings.Join(when, " and ") + ": each one spends usage and reads that session's whole context."
+}
+
+// Says is what a changed setting of a notice does that its value does not show.
+func Says(set *settings.Set, key string, hosts []string) string {
+	if !IsKey(key) {
+		return ""
+	}
+	note, _ := Next(set, []string{key}, items.Known{Hosts: hosts})
+	return note
 }
 
 // Form is the form in which something is shown; first says that a session shows
@@ -255,6 +397,8 @@ func In(set *settings.Set, folder string) (end, below bool) {
 	for _, name := range Names {
 		if s := Of(set, name, nil); s.Turn && (len(s.Folders) == 0 || slices.Contains(s.Folders, folder)) {
 			end, below = end || s.Shows(false), below || s.Shows(true)
+		} else if (s.Automatic || s.Scheduled) && (len(s.Folders) == 0 || slices.Contains(s.Folders, folder)) {
+			end = true // in place of the session that was to tell, once that is gone
 		}
 	}
 	return end, below

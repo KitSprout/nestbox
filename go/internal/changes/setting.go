@@ -31,6 +31,7 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
+	"nestbox/internal/logx"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
@@ -185,7 +186,11 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		targetText = "the entry"
 	}
 	timing := m.reach(cur, next).timing(t.key.Effect(), sc.Now)
-	notes := append(modeNotes(t, now), startNotes(t, old, now)...)
+	notes, err := core.SettingsNext(m.c, next, t.key.Name())
+	if err != nil && r.RevertOf == "" {
+		return change.Plan{}, stored.Usage(sentence(err))
+	}
+	notes = append(append(modeNotes(t, now), startNotes(t, old, now)...), notes...)
 	since := m.setSince(r.RevertOf, t, old)
 	sentence, lines := m.settingText(t, old, now, timing, since, notes)
 	if sc.Remove && r.RevertOf == "" {
@@ -1081,7 +1086,7 @@ func (m *Module) saveApply(folder string, ap apply) {
 // loadRolledBack reads the folders whose start options are fallen back, so a
 // warden restart keeps the mark until new start options come online.
 func (m *Module) loadRolledBack() {
-	_ = m.c.Tx(func(tx *store.Tx) error {
+	err := m.c.Tx(func(tx *store.Tx) error {
 		q, err := tx.Query(`SELECT folder, at FROM changes_fallen`)
 		if err != nil {
 			return err
@@ -1097,19 +1102,45 @@ func (m *Module) loadRolledBack() {
 		}
 		return q.Err()
 	})
+	if m.rolledBackUnread = err != nil; err != nil {
+		m.c.Log().WarnErr("changes.fallen", logx.Code(err, "db_read"), "which folders' start options fell back could not be read")
+	}
 }
 
-// status gives folder.settings_rolled_back for a folder whose start options
-// fell back; the mark stays until new start options come online.
+// status gives host.changes, and folder.settings_rolled_back for a folder whose start
+// options fell back; that mark stays until new start options come online.
 func (m *Module) status(b *statusdoc.Builder) {
+	const pending, source = "changes.pending", "the changes"
+	if n, err := m.waiting(); err != nil {
+		m.c.Log().WarnErr("changes.status", logx.Code(err, "db_read"), "the pending changes could not be read for the status")
+		b.UnreadHost(pending, source, b.Now())
+	} else {
+		b.Host(pending, n, source)
+	}
 	for _, f := range m.c.Facts().Folders() {
-		if _, ok := m.rolledBack[f]; !ok {
+		if _, ok := m.rolledBack[f]; !ok && m.rolledBackUnread {
+			b.UnreadFolder(f, "settings_rolled_back", "the start options' fall-back", b.Now())
+		} else if !ok {
 			b.Folder(f, "settings_rolled_back", false, "the start options' fall-back")
 		}
 	}
 	for f, at := range m.rolledBack {
 		b.FolderAt(f, "settings_rolled_back", true, "the start options' fall-back", at)
 	}
+}
+
+// waiting counts the changes that wait for the user's answer.
+func (m *Module) waiting() (n int, err error) {
+	var recs []confirm.Record
+	if err = m.c.Tx(func(tx *store.Tx) (err error) { recs, err = confirm.Active(tx.Tx); return }); err != nil {
+		return 0, err
+	}
+	for _, r := range recs {
+		if r.State == confirm.Pending && r.NeedsConfirm {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // lastLineMax bounds the line of a service's output an event quotes.
@@ -1128,4 +1159,14 @@ func lastLine(output string) string {
 		}
 	}
 	return ""
+}
+
+// sentence is an error of a module's as a sentence; one that begins with a setting's name
+// keeps it as it is written.
+func sentence(err error) string {
+	t := err.Error()
+	if first, _, _ := strings.Cut(t, " "); !strings.Contains(first, ".") {
+		t = strings.ToUpper(t[:1]) + t[1:]
+	}
+	return t + "."
 }

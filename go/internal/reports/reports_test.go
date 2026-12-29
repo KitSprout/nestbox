@@ -2,6 +2,7 @@ package reports_test
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -94,7 +95,7 @@ func TestAReportNotTakenIsTriedAgainAndTheNextCoversAllSince(t *testing.T) {
 	// A week later status has long marked it, and one report brings it all.
 	w.Clock.Sleep(6 * day)
 	w.Advance(3 * time.Hour)
-	if l := w.late(); l["count"] != 1 {
+	if l := w.late(); !slices.Equal(l, []string{"ship"}) {
 		t.Fatalf("status: %v", l)
 	}
 	w.ends = func(string) extension.Outcome { return extension.Outcome{End: extension.Done} }
@@ -103,7 +104,7 @@ func TestAReportNotTakenIsTriedAgainAndTheNextCoversAllSince(t *testing.T) {
 	if r := w.last("ship"); len(w.given["ship"]) != n+1 || r.Since != taken {
 		t.Fatalf("after a week: %d more, from %s, want from %s", len(w.given["ship"])-n, r.Since, taken)
 	}
-	if w.late()["count"] != 0 || w.state("ship") != "ok " {
+	if len(w.late()) != 0 || w.state("ship") != "ok " {
 		t.Fatalf("after it was taken: %v %s", w.late(), w.state("ship"))
 	}
 	// The interval goes on as if none had failed: on the full hour.
@@ -178,7 +179,7 @@ func TestTurnedOffNoProgramRunsAndTurnedOnAgainItBeginsAWeekBack(t *testing.T) {
 	w.choose("ship", false, time.Hour)
 	n := len(w.given["ship"])
 	w.Advance(3 * day)
-	if len(w.given["ship"]) != n || w.state("ship") != "ok " || w.late()["count"] != 0 {
+	if len(w.given["ship"]) != n || w.state("ship") != "ok " || len(w.late()) != 0 {
 		t.Fatalf("turned off: %d more, %s, %v", len(w.given["ship"])-n, w.state("ship"), w.late())
 	}
 	w.ends = func(string) extension.Outcome { return extension.Outcome{End: extension.Done} }
@@ -319,7 +320,7 @@ func TestAClockThatRanAheadHoldsUpNoReportAndLosesNoHour(t *testing.T) {
 	w.Clock.SetBack(20 * day)
 	w.Advance(2 * time.Hour)
 	r := w.last("ship")
-	if len(w.given["ship"]) != 3 || r.Until > at(real.Add(3*time.Hour)) || r.Since > at(real) || w.late()["count"] != 0 {
+	if len(w.given["ship"]) != 3 || r.Until > at(real.Add(3*time.Hour)) || r.Since > at(real) || len(w.late()) != 0 {
 		t.Fatalf("%d given, the last from %s to %s", len(w.given["ship"]), r.Since, r.Until)
 	}
 	if h := r.Tokens.Rows[0].Hour; h > at(real) {
@@ -340,7 +341,7 @@ func TestAnExtensionWhoseManifestAsksForNoReportAnyMoreIsNoProblem(t *testing.T)
 		return extension.Outcome{End: extension.Refused, Reason: "none asked for"}
 	}
 	w.Advance(2 * day)
-	if n := len(w.given["ship"]); w.state("ship") != "ok " || w.late()["count"] != 0 || n > 50 {
+	if n := len(w.given["ship"]); w.state("ship") != "ok " || len(w.late()) != 0 || n > 50 {
 		t.Fatalf("%s, %v, tried %d times", w.state("ship"), w.late(), n)
 	}
 	w.ends = func(string) extension.Outcome { return extension.Outcome{End: extension.Done} }

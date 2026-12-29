@@ -210,6 +210,7 @@ func (m *Module) Start(c core.Core) error {
 		}
 		b.health.look(a.Extension, list)
 	})
+	c.Contribute(core.StatusPart(b.status))
 	b.settle()
 	b.proveAll()
 	newToolLists(c, b)

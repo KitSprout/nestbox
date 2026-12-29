@@ -482,7 +482,7 @@ func occurrence(r fileResult) events.Occurrence {
 // statusPart gives the host fields the module owns.
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	lay := m.c.Layout()
-	b.Host("link", map[string]any{"path": lay.Shortcut(), "state": fsx.ShortcutState(lay.Shortcut(), lay.Bin())},
+	b.Host("install.link", map[string]any{"path": lay.Shortcut(), "state": fsx.ShortcutState(lay.Shortcut(), lay.Bin())},
 		"the nestbox command's link")
 	state := "not_checked"
 	var at, when any
@@ -494,13 +494,16 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	}
 	// when: "boot", it starts at boot; "none", nothing starts it after a
 	// reboot until the command in todo is run; null unknown.
-	boot := map[string]any{"state": state, "checked_at": at, "when": when, "todo": m.last.todo}
+	var by any // null where nestbox's own system service does
 	if m.last.by != "" {
-		boot["by"] = m.last.by
+		by = m.last.by
 	}
-	b.Host("start_at_boot", boot, "the start-at-boot check")
+	b.Host("install.start_at_boot", map[string]any{"state": state, "checked_at": at, "when": when, "todo": m.last.todo, "by": by},
+		"the start-at-boot check")
+	var service any // none where another starts nestbox
 	if m.chk != nil && m.last.by == "" {
 		name, file := m.chk.Definition()
-		b.Host("system_service", map[string]any{"name": name, "definition": file}, "the system service manager")
+		service = map[string]any{"name": name, "definition": file}
 	}
+	b.Host("install.system_service", service, "the system service manager")
 }
