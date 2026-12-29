@@ -311,22 +311,36 @@ const (
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	for _, of := range m.c.Services().All() {
 		give := func(field string, v any, source string, at time.Time) { b.ServiceAt(of, field, v, source, at) }
+		unread := func(field, source string, at time.Time) { b.UnreadService(of, field, source, at) }
 		if folder, ok := of.Folder(); ok {
 			give = func(field string, v any, source string, at time.Time) { b.FolderAt(folder, field, v, source, at) }
+			unread = func(field, source string, at time.Time) { b.UnreadFolder(folder, field, source, at) }
 		}
-		f, ok := m.figures[of]
-		if !ok {
-			f = figures{MemoryMB: -1, LogsMB: -1, At: b.Now()}
+		f, taken := m.figures[of]
+		if !taken { // not measured yet, which is not the same as unread
+			f.At = b.Now()
 		}
-		give("memory_mb", known(f.MemoryMB), sourceProcesses, f.At)
-		give("logs_mb", known(f.LogsMB), sourceData, f.At)
+		for _, x := range []struct {
+			field, source string
+			mb            int64
+		}{{"memory_mb", sourceProcesses, f.MemoryMB}, {"logs_mb", sourceData, f.LogsMB}} {
+			switch {
+			case !taken:
+				give(x.field, nil, x.source, f.At)
+			case x.mb < 0:
+				unread(x.field, x.source, f.At)
+			default:
+				give(x.field, x.mb, x.source, f.At)
+			}
+		}
 	}
+	const outside, source = "resources.claude_logs_outside", "Claude Code's config folder"
 	if m.outside == nil {
-		b.UnknownHost("claude_logs_outside", "Claude Code's config folder")
+		b.Host(outside, nil, source) // not measured yet
 		return
 	}
 	if m.outside.Err {
-		b.HostAt("claude_logs_outside", statusdoc.Unknown, "Claude Code's config folder", m.outside.At)
+		b.UnreadHost(outside, source, m.outside.At)
 		return
 	}
 	// The cap nestbox's own logs have as set, which the full status
@@ -335,8 +349,7 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	if c := keyLogTotalMB.Get(m.c.Settings()); !c.Off {
 		limit = c.V
 	}
-	b.HostAt("claude_logs_outside", map[string]any{"bytes": m.outside.Bytes, "path": m.outside.Path, "limit_mb": limit},
-		"Claude Code's config folder", m.outside.At)
+	b.HostAt(outside, map[string]any{"bytes": m.outside.Bytes, "path": m.outside.Path, "limit_mb": limit}, source, m.outside.At)
 }
 
 // extensionTakes is what the service of an extension takes, each -1 when it is not known.
@@ -345,12 +358,4 @@ func (m *Module) extensionTakes(name string) (memoryMB, logsMB int64) {
 		return f.MemoryMB, f.LogsMB
 	}
 	return -1, -1
-}
-
-// known is a figure as the status has it.
-func known(mb int64) any {
-	if mb < 0 {
-		return statusdoc.Unknown
-	}
-	return mb
 }

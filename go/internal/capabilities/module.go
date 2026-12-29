@@ -200,7 +200,7 @@ func (m *Module) Start(c core.Core) error {
 	}
 	c.Contribute(core.CapabilityReader(m.capability))
 	c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {
-		b.Host("claude_missing", m.lacks(c.Facts().ClaudeInUse()), sourceStatus)
+		b.Host("claude_code.missing", m.lacks(c.Facts().ClaudeInUse()), sourceStatus)
 		m.listSilent(b)
 	}))
 	c.On(core.OnNotify(services.NotifyTexts, core.Observe, func(data any) {

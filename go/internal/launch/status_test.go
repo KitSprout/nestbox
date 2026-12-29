@@ -87,7 +87,9 @@ func TestStatusIsUnknownWhereManagedSettingsCannotBeRead(t *testing.T) {
 	w := newWorld(t, "alpha")
 	// A managed file that is a folder cannot be read as a file.
 	writeRaw(t, filepath.Join(w.locator.ManagedDir, "managed-settings.json", "x"), `{}`)
-	if w.statusField("alpha", "sandbox") != "unknown" || w.statusField("alpha", "can_bypass_confirmation") != "unknown" {
-		t.Fatalf("sandbox %v", w.statusField("alpha", "sandbox"))
+	for _, field := range []string{"sandbox", "can_bypass_confirmation"} {
+		if v := w.c.Status().Folders["alpha"][field]; v.Value != nil || !v.Unread {
+			t.Errorf("%s %+v, want unread", field, v)
+		}
 	}
 }

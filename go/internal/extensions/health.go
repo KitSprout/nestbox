@@ -106,11 +106,13 @@ func (h *health) look(name string, then func()) {
 	one()
 }
 
-// Looked has the checks run that run when somebody looks.
-func (b *book) Looked() {
-	if b.health != nil {
-		b.health.look("", func() {})
+// Looked has the checks run that run when somebody looks, and then calls then.
+func (b *book) Looked(then func()) {
+	if b.health == nil {
+		then()
+		return
 	}
+	b.health.look("", then)
 }
 
 // plan has the check of the extension name run at its interval, counted from its last answer.

@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
@@ -41,6 +42,7 @@ import (
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
+	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
 
@@ -140,20 +142,31 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.SettingPart(m.settingSays))
 	c.Contribute(core.SettingCheck(m.settingRefused))
 	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
-		d := records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder, parties.Hosts(m.c))}
+		d := records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder, parties.Hosts(c)) || notice.Turns(c.Settings(), folder, parties.Hosts(c))}
 		_, d.Below = notice.In(c.Settings(), folder)
 		return d
 	}))
+	c.Contribute(core.FirstChooser(m.first))
 	keepNotices := func() { m.noticeIn.Store(notice.PlacesOf(c)) }
 	c.Contribute(core.TurnTeller(func(folder string, opened bool) bool { return m.noticeIn.Load().At(folder, opened) }))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))
-	for _, name := range []string{core.NotifySessionArchived, core.NotifyTurnEnded, core.NotifyUsageLimit} {
+	for _, name := range []string{core.NotifySessionArchived, core.NotifyTurnEnded, core.NotifyUsageLimit, core.NotifyFirstNamed} {
 		c.On(core.OnNotify(name, core.Act, func(any) { m.look() }))
 	}
 	c.On(core.OnFact(facts.FactAccount, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnFact(facts.FactEnabled, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnService(facts.FactStartedUnder, decl.HoldsSessions, core.Act, func(facts.Change) { m.look() }))
+	c.Contribute(core.NextSettings(func(next *settings.Set, keys []string) (string, error) {
+		k, _ := parties.Nameable(c)
+		return notice.Next(next, keys, k)
+	}))
+	c.On(core.OnNotify(core.NotifyEventOpened, core.Act, func(any) {
+		if notice.Of(c.Settings(), plan.NoticeEvents, nil).Automatic {
+			m.look()
+		}
+	}))
+	c.On(core.OnNotify(jobs.Notify, core.Act, func(any) { m.look() })) // a notice waits for their end
 	c.On(core.OnNotify(core.NotifyEventsListed, core.Act, m.onEventsListed))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) {
@@ -326,7 +339,7 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 // many failed, by the same reading as the list, with what the full status adds, and
 // whether the entry sees senders only.
 func (m *Module) statusPart(b *statusdoc.Builder) {
-	b.Host("entry_sender_only", keySenderOnly.Get(m.c.Settings()), "host.toml")
+	b.Host("inbox.entry_sender_only", keySenderOnly.Get(m.c.Settings()), "host.toml")
 	var list []stored.Record
 	var v *view
 	if err := m.c.Tx(func(tx *store.Tx) (err error) {
@@ -344,7 +357,9 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 		}
 		return nil
 	}); err != nil {
-		b.UnknownHost("inbox", "the inbox")
+		for _, name := range []string{"unclaimed", "failed", "unread", "unclaimed_by_reason", "unread_per_target", "items_without_session", "new_sessions"} {
+			b.UnreadHost("inbox."+name, "the inbox", b.Now())
+		}
 		return
 	}
 	unread, unclaimed, failed := 0, 0, 0

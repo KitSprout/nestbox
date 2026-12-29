@@ -137,11 +137,10 @@ func failure(t *testing.T, r api.Response) *api.Error {
 	return r.Error
 }
 
-// hostBackup is the status document's host.backup.
-func (w *world) hostBackup() map[string]any {
+// destination is where the backups go, as the status says.
+func (w *world) destination() any {
 	w.t.Helper()
-	v, _ := w.c.Status().Host["backup"].Value.(map[string]any)
-	return v
+	return w.c.Status().Host["backup.destination"].Value
 }
 
 // runDirs lists the run folders under the destination for the host.

@@ -45,6 +45,10 @@ type Input struct {
 	// session goes by the one it runs.
 	Versions map[string]Version
 
+	// Jobs says that nestbox does something that may not be cut short, such as a switch
+	// of versions: no notice begins a turn meanwhile.
+	Jobs bool
+
 	// NewSessions is how many new sessions work on their messages at a time.
 	NewSessions int
 	// WaitingAfter is how long a message waits for its session until it counts
@@ -183,7 +187,9 @@ type Session struct {
 	Opened          bool      // nestbox opened it for messages
 	// Awaited says that its service was started with it, so that it opens by
 	// itself; until AwaitedUntil, zero while that is not known yet.
-	Awaited      bool
+	Awaited bool
+	// AtStop says that it was open until its service stopped, or that it is open.
+	AtStop       bool
 	AwaitedUntil time.Time
 
 	// Status and Socket are Claude Code's own record of an open session.
@@ -293,7 +299,12 @@ type Notice struct {
 	Repeat                     Repeat    // the zero value is each way's own
 	Since                      time.Time // since when it is set so
 	Done                       time.Time // the last time of Timing that is done with
+	Untimed                    bool      // Scheduled is set and Timing is not
+	Waits                      time.Time // the time of Timing that waits for its session to be idle
 }
+
+// On says that the notice is told in some way.
+func (n Notice) On() bool { return n.Turn || n.Automatic || n.Scheduled }
 
 // Repeat is when what was told is told again.
 type Repeat struct {

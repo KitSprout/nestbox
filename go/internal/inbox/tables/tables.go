@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/store"
 )
@@ -303,11 +302,12 @@ func Told(tx *store.Tx, what string) (map[string]time.Time, error) {
 	return out, rows.Err()
 }
 
-// SetNoticed records that the session was shown messages or events by the notice.
-func SetNoticed(tx *store.Tx, session string, at time.Time, what ...string) error {
+// SetNoticed records that messages or events were told of by a way of the notice: in the
+// session, or with "" to the user, wherever that was.
+func SetNoticed(tx *store.Tx, way, session string, at time.Time, what ...string) error {
 	for _, w := range what {
 		if _, err := tx.Exec(`INSERT INTO inbox_told (what, way, receiver, at, times) VALUES (?, ?, ?, ?, 1)
-			ON CONFLICT (what, way, receiver) DO UPDATE SET at = excluded.at, times = times + 1`, w, items.NextTurn, session, MS(at)); err != nil {
+			ON CONFLICT (what, way, receiver) DO UPDATE SET at = excluded.at, times = times + 1`, w, way, session, MS(at)); err != nil {
 			return err
 		}
 	}

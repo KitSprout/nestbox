@@ -170,8 +170,10 @@ type Warden struct {
 	impactParts    []ImpactContributor
 	settingParts   []func(key, folder string) string
 	turnTeller     func(folder string, opened bool) bool
+	nextSettings   []func(next *settings.Set, keys []string) (string, error)
 	settingChecks  []func(key, folder, was, now string) error
 	keepSink       KeepSink
+	between        []betweenPart   // whether a restart has something to do while the service is stopped
 	readers        records.Readers // of what one module keeps and others need
 	extensions     installed.Extensions
 	reportParts    []reportdoc.Contributor
@@ -271,7 +273,7 @@ func New(o Options, mods ...Module) (*Warden, error) {
 	w.host = hostName(o.Host, keys, w.set)
 	w.changes = change.New(changeWarden{w})
 	w.servers = serverholder.New(serverholder.Options{Facts: &w.facts.Facts, Other: o.ServerHolder,
-		Keeper: serverholder.Keeper{Send: w.sendKeeper, PID: o.KeeperPID},
+		Keeper: serverholder.Keeper{Send: w.sendKeeper, PID: o.KeeperPID, Before: w.beforeStart},
 		Held:   func(of ipc.Service) bool { return len(w.holds[of]) > 0 },
 		First:  func() bool { return w.keeper.first != (ipc.Service{}) },
 		Post:   func(f func()) { w.post(func() { w.handle("core.server", "output", f) }) }})
@@ -575,6 +577,8 @@ func (w *Warden) Emit(code *events.Code, o events.Occurrence) {
 	if _, err := w.ev.Emit(context.Background(), code, o); err != nil {
 		w.log.WarnErr("core.event", logx.Code(err, "event_failed"), "an event could not be recorded",
 			"code", code.Name())
+	} else if code.Kind() == events.Action {
+		w.notify(NotifyEventOpened, nil)
 	}
 }
 

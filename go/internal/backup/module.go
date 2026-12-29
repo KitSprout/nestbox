@@ -463,11 +463,7 @@ func (m *Module) goOn() {
 
 // statusPart gives host.backup.
 func (m *Module) statusPart(b *statusdoc.Builder) {
-	dest := m.destination()
-	if dest == "" {
-		dest = notSet
-	}
-	b.Host("backup", map[string]any{"destination": dest}, "backup settings")
+	b.Host("backup.destination", m.destination(), "backup settings")
 }
 
 // stateOp answers nestbox backup.

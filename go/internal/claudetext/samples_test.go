@@ -125,6 +125,10 @@ var readers = map[string]func(string) any{
 		r, _ := ParseCopyRecord([]byte(s))
 		return r
 	},
+	"first_session": func(s string) any {
+		b, err := NameFirst([]byte(s), "cse_b")
+		return [2]bool{err == nil, strings.HasPrefix(string(b), `{"sessionId":"cse_b","environmentId":"env_1",`)}
+	},
 	"consent_key": func(s string) any { return jsonOf(s)[ConsentKey] },
 	"folder_trust_key": func(s string) any {
 		projects, _ := jsonOf(s)["projects"].(map[string]any)
@@ -347,11 +351,13 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"transcript_copy/end_session": {with: []string{"request", "req_1", "uuid", "u3"},
 			want: CopyRecord{Kind: CopyEndSession, Archived: true}},
 
-		"consent_key":      {want: true},
-		"folder_trust_key": {with: []string{"folder", "/srv/web"}, want: true},
-		"model_prices":     {with: []string{"model", "model-a"}, want: 3.0},
-		"version_answer":   {with: []string{"version", "2.1.358"}, want: "2.1.358"},
-		"keep_environment": {want: true},
+		"first_session/none":  {with: []string{"environment", "env_1"}, want: [2]bool{true, true}},
+		"first_session/named": {with: []string{"session", "session_a", "environment", "env_1"}, want: [2]bool{true, true}},
+		"consent_key":         {want: true},
+		"folder_trust_key":    {with: []string{"folder", "/srv/web"}, want: true},
+		"model_prices":        {with: []string{"model", "model-a"}, want: 3.0},
+		"version_answer":      {with: []string{"version", "2.1.358"}, want: "2.1.358"},
+		"keep_environment":    {want: true},
 		"login_status": {want: [6]any{true, "claude.ai", "2027-01-30T10:00:00Z", "dana@example.com",
 			"00000000-0000-0000-0000-000000000001", "Example"}},
 		"login_status/logged_out": {want: [6]any{false, "none", "", "", "", ""}},
