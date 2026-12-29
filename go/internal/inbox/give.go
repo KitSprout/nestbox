@@ -7,9 +7,7 @@ package inbox
 
 import (
 	"errors"
-	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"nestbox/internal/core"
@@ -161,7 +159,7 @@ func (m *Module) question(tx *store.Tx, v *view, r hooktext.Request, due []plan.
 			return "", err
 		}
 	}
-	return asking.Ask(r.Folder, len(due), sendersOf(about)), nil
+	return asking.Ask(r.Folder, len(due), text.Senders(from(about))), nil
 }
 
 // compose writes what is due into room characters below head.
@@ -179,7 +177,7 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 		lines = append(lines, head)
 	}
 	if len(short) > 0 {
-		lines = append(lines, shortLine(short))
+		lines = append(lines, text.Short(from(short)))
 	}
 	_, titles := records.SessionNames(m.c, tx)
 	var messages []text.Message
@@ -229,32 +227,13 @@ func (m *Module) handed(session, id string, at time.Time) {
 	t.texts[id] = at
 }
 
-// shortLine tells of messages by their number and their senders alone.
-func shortLine(rs []record) string {
-	return fmt.Sprintf("nestbox inbox: %d %s for this session, from %s; the content is read with inbox_read only when the user asks for it.",
-		len(rs), plural(len(rs), "unread message", "unread messages"), sendersOf(rs))
-}
-
-func sendersOf(rs []record) string {
-	var names []string
-	count := map[string]int{}
-	for _, r := range rs {
-		f := form.FromText(r.Message)
-		if count[f] == 0 {
-			names = append(names, f)
-		}
-		count[f]++
+// from are the senders of messages, as a session is told them.
+func from(rs []record) []string {
+	out := make([]string, len(rs))
+	for i, r := range rs {
+		out[i] = form.FromText(r.Message)
 	}
-	const most = 20 // the line has room for its own words
-	for i, n := range names[:min(len(names), most)] {
-		if c := count[n]; c > 1 {
-			names[i] = fmt.Sprintf("%s x%d", n, c)
-		}
-	}
-	if n := len(names) - most; n > 0 {
-		names = append(names[:most:most], fmt.Sprintf("%d more", n))
-	}
-	return strings.Join(names, ", ")
+	return out
 }
 
 func plural(n int, one, many string) string {

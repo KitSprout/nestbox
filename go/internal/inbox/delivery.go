@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
+	"nestbox/internal/inbox/able"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
@@ -100,7 +101,7 @@ func (m *Module) onPrompt(s core.Signal) {
 		t.own, t.id = plan.KindDelivery, id
 	}
 	if t.own != "" {
-		m.sees(s.Session, s.Folder, capLine, true)
+		m.sees(s.Session, s.Folder, able.Line, true)
 	}
 	if t.away = !hooktext.FromUserAfter(prompt, answered); !t.away {
 		t.answered, t.spoke = false, ms(s.At)
@@ -430,7 +431,7 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w world, open map[string]cl
 	}
 	takes := map[[2]string]bool{} // read from files, once for a plan
 	var met map[string]plan.Limit
-	v.in.Limit, met = limitsMet(records.UsageLimitOf(m.c, tx), w.sessions, m.c.Facts().OfAccountInUse)
+	v.in.Limit, met = able.Limits(records.UsageLimitOf(m.c, tx), w.sessions, m.c.Facts().OfAccountInUse)
 	v.in.Versions = map[string]plan.Version{}
 	for _, s := range w.sessions {
 		address := withoutHost(s.Address)
@@ -454,8 +455,8 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w world, open map[string]cl
 		if wanted[address] {
 			t := talks[s.ID]
 			p.Version, p.Signalled = m.c.Facts().ClaudeVersion(ipc.Folder(s.Folder)), t.Signalled
-			v.in.Versions[p.Version] = plan.Version{Line: able(m.c, p.Version, capLine), Question: able(m.c, p.Version, capQuestion)}
-			p.NoRecord = able(m.c, p.Version, capRecord).No
+			v.in.Versions[p.Version] = plan.Version{Line: able.Of(m.c, p.Version, able.Line), Question: able.Of(m.c, p.Version, able.Question)}
+			p.NoRecord = able.Of(m.c, p.Version, able.Record).No
 			p.LineLost, p.BoxLost = noLine[s.ID], noBox[s.ID]
 			if run, ok := m.c.Servers().State(s.Folder); ok {
 				p.ServiceStarted = run.Start
@@ -605,7 +606,7 @@ func (m *Module) writeLine(l plan.Line) {
 		m.look()
 		return
 	}
-	if !try(m.c, version, l.Kind) {
+	if !able.Try(m.c, version, l.Kind) {
 		m.unwritten(l, session, at)
 		return
 	}
@@ -695,7 +696,7 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 				err = tables.SetTold(tx, toldLine, session, c.At)
 			}
 			if folder, _, _ := strings.Cut(c.Session, "/"); c.Ran {
-				tx.AfterCommit(func() { m.sees(session, folder, capLine, false) })
+				tx.AfterCommit(func() { m.sees(session, folder, able.Line, false) })
 			}
 		case plan.NoBox:
 			if err = drop(plan.KindQuestion); err == nil {
@@ -773,24 +774,13 @@ func (v *view) shown(r record, d plan.Decision) record {
 	return r
 }
 
-// whys are the reasons beside a step, in words.
-var whys = map[plan.Why]string{
-	plan.WhyLine:    "its session takes no turn that nestbox begins, by its permission mode, by Claude Code's settings or until its service starts again",
-	plan.WhyPassed:  "its session did not take nestbox's last line, or showed no question",
-	plan.WhyVersion: "its version of Claude Code takes no turn that nestbox begins",
-	plan.WhyRecord:  "Claude Code's record of its sessions could not be read",
-	plan.WhyDenied:  "its session is in the mode dontAsk, which denies the question",
-	plan.WhyLimit:   "the account's usage limit is reached",
-	plan.WhyTold:    "its session was told of it in one line",
-}
-
 // why says more of a message's step than the word for it does; "" for nothing.
 func (v *view) why(d plan.Decision, ok bool) string {
 	switch {
 	case !ok || d.Next == nil && d.Unclaimed != plan.NeedsSession:
 		return ""
 	case d.Next != nil && d.Next.Why != plan.WhyHeld:
-		return whys[d.Next.Why]
+		return able.Whys[d.Next.Why]
 	}
 	list, there := v.in.Lists[d.List]
 	if !there {
