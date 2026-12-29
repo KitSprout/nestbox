@@ -3,7 +3,7 @@ package main
 // Messages in both directions between an extension and a folder. The run
 // writes an extension of its own, adds it in the menu so that it sends to the
 // work folder and its messages come in there at the next turn, and sends with
-// it. When one of its messages is marked skipped, nestbox runs its program
+// it. When one of its messages is marked read, nestbox runs its program
 // with that: the program first says that the outside is away, so the item
 // waits to be tried again, and then takes it. None of this needs a model
 // turn; turn 7 has a session send to the extension.
@@ -26,8 +26,8 @@ const (
 	// noticeText is the message the extension sends; it comes into the first
 	// turn of a session of the work folder, which is turn 4.
 	noticeText, noticeID = "live-check-notice", "notice-1"
-	// skippedText is the message that is marked skipped.
-	skippedText, skippedID = "live-check-skipped", "notice-2"
+	// endedText is the message that is marked read.
+	endedText, endedID = "live-check-ended", "notice-2"
 	// jobText is what turn 7 sends to the extension, donePrefix how its
 	// program's answer starts.
 	jobText, donePrefix = "live-check-job", "live-check-done: "
@@ -92,12 +92,12 @@ func (l *live) extensionSteps() []step {
 	return append(first, []step{
 		{name: "the same message again", args: extSend(noticeID, noticeText), check: (*live).afterNotice},
 		{name: "the extension sends where it may not", action: (*live).sendRefused,
-			plan: []string{l.p.Bin + " api send --from " + extName + " --to " + entryName + " --text " + skippedText + ": exit 3"}},
-		{name: "the extension is told of a message marked skipped", action: (*live).toldOfTheEnd,
+			plan: []string{l.p.Bin + " api send --from " + extName + " --to " + entryName + " --text " + endedText + ": exit 3"}},
+		{name: "the extension is told of a message marked read", action: (*live).toldOfTheEnd,
 			plan: []string{
 				"write " + l.p.Away + ", with which the extension's program ends with 6",
-				l.p.Bin + " " + join(extSend(skippedID, skippedText)),
-				l.p.Bin + " inbox mark <its id> skipped",
+				l.p.Bin + " " + join(extSend(endedID, endedText)),
+				l.p.Bin + " inbox mark <its id> read",
 				"wait until inbox --json gives the item for " + extAddress + " with next retry",
 				"remove " + l.p.Away + "; " + l.p.Bin + " extensions update " + extName + "  [terminal], which has it tried at once",
 				"wait until the program has kept the item under " + l.p.Items + ", before the time of its own next try, and check it",
@@ -239,7 +239,7 @@ func (l *live) afterNotice(Result) []string {
 }
 
 func (l *live) sendRefused() []string {
-	_, out := l.refused("api", "send", "--from", extName, "--to", entryName, "--text", skippedText)
+	_, out := l.refused("api", "send", "--from", extName, "--to", entryName, "--text", endedText)
 	return out
 }
 
@@ -281,7 +281,7 @@ func (l *live) toldOfTheEnd() []string {
 		return []string{err.Error()}
 	}
 	defer os.Remove(l.p.Away)
-	r, out := l.call(false, "api", "send", "--from", extName, "--id", skippedID, "--text", skippedText)
+	r, out := l.call(false, "api", "send", "--from", extName, "--id", endedID, "--text", endedText)
 	if !ended(r) {
 		return out
 	}
@@ -289,12 +289,12 @@ func (l *live) toldOfTheEnd() []string {
 	out = append(out, p...)
 	id := ""
 	for _, m := range d.Messages {
-		if m.Text == skippedText {
+		if m.Text == endedText {
 			id = m.ID
 		}
 	}
 	if id == "" {
-		return append(out, "the inbox of "+workName+" does not hold "+skippedText)
+		return append(out, "the inbox of "+workName+" does not hold "+endedText)
 	}
 	r, p = l.call(false, "inbox", "mark", id, "read")
 	if out = append(out, p...); !ended(r) {
@@ -306,7 +306,7 @@ func (l *live) toldOfTheEnd() []string {
 		r := l.nestbox(l.context(), false, false, false, "inbox", "--verbose", "--json")
 		d, _ := parseInbox(r.Stdout)
 		for _, m := range d.Messages {
-			if m.Kind == "status" && m.To == extAddress && m.ReplyTo == id {
+			if m.Kind == "state" && m.To == extAddress && m.ReplyTo == id {
 				item = m.ID
 				if m.Next != nil && m.Next.At != nil {
 					retryAt = *m.Next.At
@@ -350,8 +350,8 @@ func (l *live) toldOfTheEnd() []string {
 			now.Format(time.TimeOnly), retryAt.Local().Format(time.TimeOnly)))
 	}
 	l.printf("the program was given: %+v\n", it)
-	if it.ID != item || it.Kind != "status" || it.State != "done" || it.SourceMsgID != skippedID {
-		out = append(out, fmt.Sprintf("the program was given %+v; expected the status done of %s", it, skippedID))
+	if it.ID != item || it.Kind != "status" || it.State != "done" || it.SourceMsgID != endedID {
+		out = append(out, fmt.Sprintf("the program was given %+v; expected the status done of %s", it, endedID))
 	}
 	return append(out, l.ranByItself(it)...)
 }
