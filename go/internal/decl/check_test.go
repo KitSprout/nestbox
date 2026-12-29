@@ -178,6 +178,20 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 		{"a pattern that says nothing", func(d *Decl) { d.Pattern(Pattern{Name: "line", Texts: []string{""}}) }, []string{
 			`pattern "line": what it is and what holds without it must be one sentence each, starting with a capital letter`,
 			`pattern "line": the version or the day it was last seen is missing`, `pattern "line": an empty text`}},
+		{"what the status says of a pattern", func(d *Decl) {
+			told := func(name string, comes Comes, lost, instead string) Pattern {
+				p := pattern
+				p.Name, p.Comes, p.Lost, p.Instead = name, comes, lost, instead
+				return p
+			}
+			d.Pattern(told("good", AtStart, "the line", "it is not told"), told("open", WhileOpen, "", ""), told("half", AtStart, "the line", ""),
+				told("stop", WhileOpen, "the line", "it is not told."), told("rare", ByOccasion, "the line", "it is not told"))
+		}, func() (out []string) {
+			for _, name := range []string{"open", "half", "stop", "rare"} {
+				out = append(out, `pattern "`+name+`": what the status says of it when it no longer comes goes with one that comes by itself, as parts of a sentence, and with no other`)
+			}
+			return out
+		}()},
 		{"a pattern twice", func(d *Decl) { d.Pattern(pattern, pattern) }, []string{`pattern "line" is declared by m and m`}},
 		{"a format twice", func(d *Decl) { d.Format(format, format) }, []string{`format "database" is declared by m and m`}},
 		{"a format's words", func(d *Decl) { d.Format(Format{Name: "database", Writes: 1, Reads: 1}) },
