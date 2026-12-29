@@ -150,26 +150,32 @@ func (p *Planner) mayAsk(session string) bool {
 	return slices.ContainsFunc(p.ForAnswer(session), func(b Bring) bool { return p.decisions[b.Message].way == items.AskFirst })
 }
 
-// countNew counts the new sessions that are in the turn of their messages.
+// countNew counts the new sessions that are in the turn of their messages: those that are
+// being opened, and those in a turn that nestbox began, whatever became of its messages
+// since, or in which a message came to them.
 func (p *Planner) countNew() {
 	at := map[string]bool{}
-	waiting := 0
+	for _, a := range p.in.Opening {
+		at[a] = true
+	}
+	for a, s := range p.sessions {
+		if s.Opened && s.Open && !s.OfUser && !s.Turn.Began.IsZero() && s.Turn.Runs() {
+			at[a] = true
+		}
+	}
 	for _, r := range p.in.Rows {
-		if d, stands := p.deliver[r.Message]; !stands || r.Kind != KindDelivery || d.Session != r.Session || at[r.Session] {
-			continue
+		if d, stands := p.deliver[r.Message]; stands && r.Kind == KindDelivery && d.Session == r.Session &&
+			(r.New || p.sessions[r.Session] != nil && p.sessions[r.Session].Opened) {
+			at[r.Session] = true
 		}
-		s := p.sessions[r.Session]
-		if !r.New && (s == nil || !s.Opened) {
-			continue
-		}
-		at[r.Session] = true
-		if s != nil && p.status(s) == StatusWait {
-			waiting++
-			p.behind = append(p.behind, r.Session)
+	}
+	for a := range at {
+		if s := p.sessions[a]; s != nil && (p.status(s) == StatusWait || p.in.Records != RecordsRead && s.Waits) {
+			p.behind = append(p.behind, a)
 		}
 	}
 	p.working, p.free = len(at), max(p.in.NewSessions-len(at), 0)
-	if p.free > 0 || waiting < len(at) {
+	if p.free > 0 || len(p.behind) < len(at) {
 		p.behind = nil
 	}
 	slices.Sort(p.behind)
@@ -210,6 +216,10 @@ func (p *Planner) open() {
 	for _, m := range p.msgs {
 		d := p.decisions[m.ID]
 		if _, under := p.deliver[m.ID]; under || !d.due || d.folder == "" || d.Next.Action != NewSession || p.in.Folders[d.folder].Disabled {
+			continue
+		}
+		if again := p.in.Folders[d.folder].NotBefore; again.After(p.in.Now) {
+			p.look(again)
 			continue
 		}
 		if i, ok := at[d.batch]; ok && d.batch != "" {

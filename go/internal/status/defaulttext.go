@@ -329,8 +329,12 @@ func claudePart(d Doc) string {
 // unknownFrom is a value that cannot be read, with where it is read from
 // when the document records that: "unknown, from <source>".
 func unknownFrom(d Doc, key string) string {
-	if src := d.Sources[key].Source; src != "" {
-		return Unknown + ", from " + src
+	src, own := d.Sources[key]
+	if object, _, in := strings.Cut(key, "."); in && !own {
+		src = d.Sources[object] // it was read with its object
+	}
+	if src.Source != "" {
+		return Unknown + ", from " + src.Source
 	}
 	return Unknown
 }
@@ -353,24 +357,28 @@ func folderRows(d Doc, only string) []FolderSummary {
 		if r.State == Unknown {
 			shownState = unknownFrom(d, "folders."+short+".state")
 		}
-		// The count is the sessions that are active; the last activity
-		// is the newest signal of any, so a folder whose service is down
-		// still shows when it was last used.
-		for _, s := range list(f["sessions"]) {
-			switch str(obj(s)["activity"]) {
-			case "", "-", "ended", "archived":
-			default:
-				r.Sessions++
-			}
-			if at, err := time.Parse(time.RFC3339Nano, str(obj(s)["last_signal_at"])); err == nil && at.After(r.LastActive) {
-				r.LastActive = at
-			}
-		}
+		r.Sessions, r.LastActive = sessionsOf(f)
 		r.Events, r.Why = attention(d, f, r.State)
 		r.State = shownState
 		rows = append(rows, r)
 	}
 	return rows
+}
+
+// sessionsOf counts a folder's sessions that are active, and gives the newest signal of
+// any, so that a folder whose service is down still shows when it was last used.
+func sessionsOf(f map[string]any) (active int, last time.Time) {
+	for _, s := range list(f["sessions"]) {
+		switch str(obj(s)["activity"]) {
+		case "", "-", "ended", "archived":
+		default:
+			active++
+		}
+		if at, ok := timeOf(obj(s)["last_signal_at"]); ok && at.After(last) {
+			last = at
+		}
+	}
+	return active, last
 }
 
 // attention is what a folder's row says when the folder needs attention:

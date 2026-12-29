@@ -64,12 +64,20 @@ const (
 	Line     = "session_line"
 	Question = "user_question"
 	Record   = "session_record"
+	opens    = "background_session"
 )
 
 // Of is what is known of a version's capability, as a plan takes it.
 func Of(c core.Core, version, capability string) plan.Ability {
 	f, _ := records.Capability(c, version, capability)
 	return plan.Ability{No: f.Result == claudecheck.No, Tried: f.Tried}
+}
+
+// Opens says whether the Claude Code in use can open a session for messages, as far as is
+// known.
+func Opens(c core.Core) bool {
+	f, _ := records.Capability(c, c.Facts().ClaudeInUse(), opens)
+	return f.Result != claudecheck.No
 }
 
 // Try takes the one try a day of what the version counts as without; false where it was
@@ -86,6 +94,9 @@ func Try(c core.Core, version string, kind plan.Kind) bool {
 	}
 	return true
 }
+
+// Behind is why no new session opens yet, where all that work wait for the user.
+const Behind = "each new session that works on messages waits for an answer from you: %s; the next opens once one of them has ended its turn"
 
 // Whys are the reasons beside a step, in words.
 var Whys = map[plan.Why]string{

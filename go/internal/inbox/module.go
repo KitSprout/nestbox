@@ -34,6 +34,7 @@ import (
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
+	"nestbox/internal/inbox/listdesk"
 	"nestbox/internal/inbox/lists"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/notice"
@@ -60,9 +61,7 @@ type Module struct {
 	talks map[string]*talk
 	// noticeIn is where a notice can be shown at the end of a turn; any goroutine reads it.
 	noticeIn atomic.Pointer[notice.Places]
-	// lists are the delivery lists that count, by folder, and before what each was until
-	// it was changed last.
-	lists, before map[string][]any
+	lists    *listdesk.Desk // the delivery lists, what may stand in them and what a change does
 	// rulesWarned are the rules (by folder and line) already announced as
 	// naming a folder that is not listed.
 	rulesWarned map[string]bool
@@ -73,6 +72,7 @@ type Module struct {
 	timer                    *core.Timer
 	from, again              time.Time
 	planning, stale, reading bool
+	opening                  opening
 	// called are the open sessions that called each extension's tools, by
 	// the extension's name; in memory only.
 	called map[string][]string
@@ -112,7 +112,12 @@ func (m *Module) Start(c core.Core) error {
 	m.sent, m.talks = map[string][]time.Time{}, map[string]*talk{}
 	m.host = m.host.Of(c.Layout().ConfigDir)
 	retry, _ := m.host.Waits()
-	m.from, m.again, m.reading, m.lists, m.before = c.Now().Add(retry), time.Time{}, false, nil, nil
+	m.from, m.again, m.reading, m.opening = c.Now().Add(retry), time.Time{}, false, opening{again: map[string]time.Time{}}
+	m.lists = listdesk.New(listdesk.Options{C: c, Read: func(tx *store.Tx, suppose func(*plan.Input)) (*view, error) { return m.readWith(tx, nil, suppose) },
+		Handling: func(extension string) string {
+			how, _ := m.handling(Message{Source: Source{Type: SourceExtension, ID: extension}}, "")
+			return how
+		}})
 	c.Handle(OpList, m.listOp)
 	c.Handle(OpRead, m.readOp)
 	c.Handle(OpMark, m.markOp)
@@ -139,11 +144,15 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.TextPart(m.textPart))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.ImpactPart(m.impact))
-	c.Contribute(core.SettingPart(m.settingSays))
-	c.Contribute(core.SettingCheck(m.settingRefused))
-	c.Contribute(core.ListKeeper(m.listKeeper()))
+	c.Contribute(core.SettingPart(m.lists.Says))
+	c.Contribute(core.SettingCheck(m.lists.Refused))
+	c.Contribute(core.ListKeeper(m.lists.Keeper()))
 	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
-		d := records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder, parties.Hosts(c)) || notice.Turns(c.Settings(), folder, parties.Hosts(c))}
+		d := records.Delivery{Items: lists.Effective(c.Settings(), folder)}
+		d.Turns, d.NewOnly = lists.Turns(c.Settings(), folder, parties.Hosts(m.c))
+		if notice.Turns(c.Settings(), folder, parties.Hosts(c)) {
+			d.Turns, d.NewOnly = true, false
+		}
 		_, d.Below = notice.In(c.Settings(), folder)
 		return d
 	}))
@@ -155,6 +164,7 @@ func (m *Module) Start(c core.Core) error {
 	for _, name := range []string{core.NotifySessionArchived, core.NotifyTurnEnded, core.NotifyUsageLimit, core.NotifyFirstNamed} {
 		c.On(core.OnNotify(name, core.Act, func(any) { m.look() }))
 	}
+	c.On(core.OnNotify(core.NotifySessionGone, core.Act, m.onSessionGone))
 	c.On(core.OnFact(facts.FactAccount, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnFact(facts.FactEnabled, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnService(facts.FactStartedUnder, decl.HoldsSessions, core.Act, func(facts.Change) { m.look() }))
@@ -172,12 +182,12 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) {
 		m.checkRules()
-		m.keepLists()
+		m.lists.Keep()
 		keepNotices()
 		m.look()
 	}))
 	m.checkRules()
-	m.keepLists()
+	m.lists.Keep()
 	keepNotices()
 	m.startHandover(c)
 	m.look()
@@ -354,7 +364,7 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 			return err
 		}
 		for i, r := range list {
-			list[i] = v.shown(r, decided[r.ID])
+			list[i] = v.Shown(r, decided[r.ID])
 		}
 		return nil
 	}); err != nil {

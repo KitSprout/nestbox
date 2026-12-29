@@ -351,6 +351,11 @@ func (k *keeper) greeted() {
 		k.awaitHealth()
 		return
 	}
+	k.awaitCanary()
+}
+
+// awaitCanary bounds the wait for the word of how the first service did.
+func (k *keeper) awaitCanary() {
 	k.sw.wait.set(k.clk, scaled(switchCanaryWithin, k.cfg.TimerScale), func() {
 		k.startFailed(fmt.Errorf("the warden did not say within %s how the first service did", switchCanaryWithin))
 	})
@@ -369,10 +374,11 @@ func (k *keeper) onSwitchCanary(m ipc.Message, ack func(error)) {
 	c := m.Canary
 	k.sw.wait.clear()
 	s.j.Canary = &switchlog.Canary{Folder: c.Folder, OK: c.OK, ClaudeOK: c.ClaudeOK, Reason: c.Reason}
+	var unwritten error
 	if inServices {
-		k.noteJournal("How the first service did could not be written into the journal yet.")
+		unwritten = k.writeJournal() // the warden goes on by it, so the answer says that it stands there
 	}
-	ack(nil)
+	ack(unwritten)
 	s.log.Info("switch.canary", "The warden judged the first service on the new version.", "service", c.Folder, "ok", c.OK, "reason", c.Reason)
 	if !c.OK {
 		detail := "the first service did not come online"
@@ -386,6 +392,10 @@ func (k *keeper) onSwitchCanary(m ipc.Message, ack func(error)) {
 		return
 	}
 	if inServices {
+		if unwritten != nil {
+			k.switchFailed(unwritten)
+			return
+		}
 		k.tellSwitch()
 		return
 	}

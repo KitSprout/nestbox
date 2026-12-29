@@ -65,6 +65,9 @@ type checkOut struct {
 	choice.Out
 	SHA     string
 	Clashes []string // installed extensions named as one of its commands
+	// Asked is the release to go to with the services running, where the user asked
+	// for the update: it is prepared as one that converts is (convert).
+	Asked *choice.Conversion
 }
 
 // runCheck is the check's worker.
@@ -125,13 +128,15 @@ func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
 			out.Version, err = "", nil
 		}
 	}
-	m.kindKnown(out, err)
+	if out.Take != nil && (requested || m.asked != nil) {
+		out.Asked, out.Take, out.Outcome = &choice.Conversion{Target: *out.Take}, nil, api.OutcomeNewVersion
+	}
 	if out.Take == nil {
 		m.checkEnded()
 		m.checkDone(out, err, requested)
 		return
 	}
-	if err := m.fetches(out.Take.Version, requested || m.asked != nil); err != nil {
+	if err := m.fetches(out.Take.Version); err != nil {
 		m.checkEnded()
 		m.checkDone(checkOut{Out: choice.Out{Version: out.Version, Waiting: out.Waiting}}, err, requested)
 		return
@@ -141,8 +146,11 @@ func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
 		out, err := take(ctx, in, m.sys, *found.Take)
 		out.Waiting = found.Waiting
 		return out, err
-	}, func(out checkOut, err error) {
-		m.taking = nil
+	}, func(got checkOut, err error) {
+		if take := m.taking.Take; err == nil && m.asked != nil && got.Waiting == nil && got.Refused == nil { // asked for meanwhile
+			got.Asked = &choice.Conversion{Target: *take}
+		}
+		out, m.taking = got, nil
 		m.checkEnded()
 		m.checkDone(out, err, requested)
 	})
@@ -170,15 +178,11 @@ func (m *Part) checkIn(requested bool) checkIn {
 
 // fetches writes that the update to v begins with its download. While another switch
 // is under way it is fetched all the same, and waits for its turn.
-func (m *Part) fetches(v string, requested bool) error {
+func (m *Part) fetches(v string) error {
 	if m.c.Facts().Switching() != nil {
 		return nil
 	}
-	var by *switchlog.Asker
-	if requested {
-		by = m.askedRun()
-	}
-	if err := m.begin(v, switchlog.StageFetch, by); err != nil && !errors.Is(err, errOther) {
+	if err := m.begin(v, switchlog.StageFetch, switchlog.KindRolling, nil); err != nil && !errors.Is(err, errOther) {
 		return err
 	}
 	return nil
@@ -246,8 +250,8 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 		m.placed(out.Version, out.SHA)
 		out.Version, out.Outcome = "", ""
 	}
-	if out.Outcome != api.OutcomeNewVersion {
-		m.leave() // nothing is switched to
+	if out.Outcome != api.OutcomeNewVersion || out.Asked != nil {
+		m.leave() // nothing is switched to by itself
 	}
 	now := clock.Calendar(m.c.Now()) // the intervals of the checks are days
 	m.st.LastCheck = now
@@ -276,21 +280,13 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 		// that waits.
 		m.endWaiting()
 	}
-	asked := coredecl.UpdateArgs{}
 	if m.asked != nil {
-		asked, requested, m.asked = *m.asked, true, nil
+		requested, m.asked = true, nil
 	}
-	if older := out.Outcome == api.OutcomeUpToDate && out.Version != m.c.Version(); requested && out.Version != "" && out.Waiting == nil && !older &&
-		out.Outcome != api.OutcomeRefused && out.Outcome != api.OutcomeBad && out.Outcome != api.OutcomeHeld && out.Outcome != api.OutcomeWaiting {
-		if err != nil {
-			asked = coredecl.UpdateArgs{} // no update started for them
-		}
-		m.giveOpts(out.Version, asked, m.askedRun())
-	}
-	if err == nil && !m.platform() && !(requested && out.Waiting != nil) && (requested || !m.off()) { // no lower release was looked at then
+	if err == nil && !m.platform() && !(requested && out.Waiting != nil) && (out.Asked == nil || out.Clashes != nil) && (requested || !m.off()) { // no lower release was looked at then
 		m.judgeClash(out.Version, out.Clashes)
 	}
-	if err == nil && out.Outcome != api.OutcomeNewVersion {
+	if err == nil && (out.Outcome != api.OutcomeNewVersion || out.Asked != nil) {
 		m.next = "" // the version that waited is no longer the one to try
 	}
 	switch {
@@ -300,15 +296,26 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 		// Kept placed, so that it is not fetched again, but not tried.
 		m.placed(out.Version, out.SHA)
 	case out.Outcome == api.OutcomeNewVersion:
-		m.placed(out.Version, out.SHA)
-		m.next = out.Version
-		defer m.takeNext() // once all that the check found is noted
+		if out.SHA != "" { // else it is only found
+			m.placed(out.Version, out.SHA)
+		}
+		if out.Asked == nil {
+			m.next = out.Version
+			defer m.takeNext() // once all that the check found is noted
+		}
 	}
-	if requested && out.Waiting != nil {
-		m.convert(out.Waiting)
-	}
-	if m.checkingRun() != nil && !m.checking {
-		m.settleNone()
+	switch {
+	case !requested || m.checkingRun() == nil:
+	case out.Waiting != nil:
+		m.convert(out.Waiting, switchlog.KindConversion)
+	case out.Asked != nil:
+		m.convert(out.Asked, switchlog.KindRolling)
+	case err != nil:
+		m.fail(codeCheckFailure, "The check for a new nestbox failed: %s.", oneLine(err.Error()))
+	case out.Outcome == api.OutcomeRefused:
+		m.fail(out.Reason, "nestbox %s was refused (%s).", out.Version, out.Reason)
+	default:
+		m.nothingNew()
 	}
 	m.saveState()
 	m.scheduleCheck()

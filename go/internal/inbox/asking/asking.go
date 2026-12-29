@@ -176,6 +176,11 @@ const Delivered = "This turn was started by nestbox, the program that runs this 
 	"not present. The messages below came in by themselves, as the user set it; each is given " +
 	"here, and none needs a tool to be read, but one that says it was cut. Handle them as each one's note says."
 
+// Opened heads the text of the first turn of a session that nestbox opened for messages.
+const Opened = "This session was opened by nestbox for the messages below, not by the user, who is not present. They came in by " +
+	"themselves, as the user set it; each is given here, and none needs a tool to be read, but one that says it was cut. Handle " +
+	"them as each one's note says."
+
 // Joined heads the text where the line came into a turn that ran already.
 const Joined = fromNestbox + "The messages below came in by themselves, as the user set it, while you were at work; each is given " +
 	"here, and none needs a tool to be read, but one that says it was cut. Handle them as each one's note says, and finish the " +

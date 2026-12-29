@@ -175,7 +175,7 @@ func capTable() []capForm {
 		// its own opens one.
 		{name: "claude", runs: []capRun{failing([]int{exitError}, "claude"), failing([]int{exitError}, "--json", "claude"),
 			plain("claude", "--help")}},
-		{name: "sessions history", runs: join(levels("sessions", "history"),
+		{name: "sessions history", runs: join(levels("sessions", "history"), both("sessions", "history", "-v"),
 			both("sessions", "history", "--folder", "web", "--since", "1d", "--until", "1m"),
 			[]capRun{lazy(func(s *capStage) []string { return []string{"sessions", "history", s.entryAddr} }),
 				lazy(func(s *capStage) []string { return []string{"sessions", "history", s.entryAddr, "--json"} }),

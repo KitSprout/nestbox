@@ -613,7 +613,7 @@ $ nestbox settings set folder.messaging.scope_pairs '[{to = "docs"}]' --folder n
 
 A message comes only into a session that is certain for it: the one it was sent to, for a reply the one that asked, else the one that the item names with `session`, such as `notes/3`. Any other waits in the inbox until a session is asked to read it.
 
-`from` (a folder, a session, `extension:<name>` or a target's address such as `person:<name>`), `to` (`me` or `group:<name>`), `kind` (`message` or `reply`) and `label` say which messages an item is for, each one value or a list; what is left out matches all. An item with `session` is for that session's messages and for those of no certain session.
+`from` (a folder, a session, `extension:<name>` or a target's address such as `person:<name>`), `to` (`me` or `group:<name>`), `kind` (`message` or `reply`) and `label` say which messages an item is for, each one value or a list; what is left out matches all. An item with `session` is for that session's messages and for those of no certain session. With `automatic` and `scheduled` it can be a new one, `notes/new`, or `new` for one in the message's own folder: Nestbox opens a session in Claude Code's background for each message, or for all that have gathered by the time, with no service needed. An answer goes to the session that asked. The Claude app shows such a session under the computer, without a folder, so its title begins with its address. It goes on until you archive it, Claude Code ends it or its folder is removed. `inbox.new_sessions` says how many work at a time, and each spends usage, about 48,000 tokens or more in its first turn.
 
 `way` is `manual` (they wait until they are asked for, the default), `next_turn` (when you next speak there), `automatic` (as they arrive: a session that is idle begins a turn with them, one at work takes them at its next step and goes on with its work), `scheduled` (all together at the time of `timing`, `{at = "18:00"}`, with `days` where wanted, or `{every = "30m"}`) or `ask_first` (the session asks you as soon as it is idle). `automatic` and `scheduled` act without you, and each turn spends usage and reads the session's whole context; while a usage limit is met they wait for its reset. `content = "one_line"` gives one line with the number and the senders.
 
@@ -627,6 +627,9 @@ $ nestbox settings set folder.deliver '[{way = "next_turn"}]' --folder notes
 
 # Bring a folder's messages into one session as they arrive.
 $ nestbox settings set folder.deliver --add '{from = "docs", way = "automatic", session = "notes/3"}' --folder notes
+
+# Open a new session in the folder for each message of an extension.
+$ nestbox settings set folder.deliver --add '{from = "extension:relay", way = "automatic", session = "notes/new"}' --folder notes
 
 # Gather an extension's messages until six in the evening.
 $ nestbox settings set folder.deliver --add '{from = "extension:backup", way = "scheduled", timing = {at = "18:00"}, session = "notes/3"}' --folder notes
@@ -695,6 +698,7 @@ How much the host's inbox holds, when status counts a message that is left lying
 | `inbox.capacity` | `10000` | a whole number, at least 1 | host | A | The number of messages the inbox holds before it refuses writes from sessions. |
 | `inbox.finished_retention` | `"30d"` | a length of time, at least 1h | host | A | Read, expired and failed messages are deleted after this. |
 | `inbox.unread_warn_after` | `"1d"` | a length of time | host | A | A message that has waited this long for its session counts as unclaimed, in the list and in status. |
+| `inbox.new_sessions` | `3` | a whole number, at least 1, or `off` | host | A | How many new sessions opened for messages work on them at a time, on the whole host; off: no bound. |
 | `inbox.notice.way` | `"off"` | `off`, `next_turn`, `automatic` or `scheduled` | host | A | Whether nestbox tells you of the inbox's unclaimed messages: with your next turn in any session, or in a turn of its own in one session, which spends usage; or not at all. |
 | `inbox.notice.format` | `"folded"` | `folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}` | host | A | How the notice of unclaimed messages looks: a folded row at the end of the turn, or a table, a quote or a line below the answer. |
 | `inbox.notice.first` | `unset` | `folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}` | host | A | Another form of the notice for the first time a session shows a message; unset: as inbox.notice.format. |
@@ -727,6 +731,15 @@ It still comes in as its delivery item says. A message that no session is certai
 ```console
 # Count such a message only after three days.
 $ nestbox settings set inbox.unread_warn_after 3d
+```
+
+### `inbox.new_sessions`
+
+A delivery item with a `session` such as `notes/new` has Nestbox open one. Further messages wait until one of these sessions has ended its turn.
+
+```console
+# Have messages handled one after the other.
+$ nestbox settings set inbox.new_sessions 1
 ```
 
 ### `inbox.notice.way`
@@ -1120,7 +1133,7 @@ $ nestbox settings set update.nestbox off
 
 ### `update.trial`
 
-An update that keeps the services running has two such waits, for the background process and then for the program that keeps them running; one that needs them all stopped has none. The earlier version comes back when the new one fails within its time. At 0 a version that does not start still goes back, and a failure after its start does not. A change counts from the next trial.
+An update by itself that keeps the services running has two such waits, for the background process and then for the program that keeps them running; one that needs them all stopped, or that you ask for, has none. The earlier version comes back when the new one fails within its time. At 0 a version that does not start still goes back, and a failure after its start does not. A change counts from the next trial.
 
 ```console
 # Take a new version after about two minutes.

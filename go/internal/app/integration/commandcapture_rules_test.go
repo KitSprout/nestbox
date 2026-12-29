@@ -143,15 +143,14 @@ var views = map[string]string{
 // viewTime is a time as a view writes it.
 var viewTime = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2} \d{2}:\d{2}\b`)
 
-// viewReading is a line of a folder's memory or log use in the full status,
-// and viewHidden its count of values not shown.
+// viewReading are a folder's memory and log use in the full status, with the numbers of
+// its sessions and events behind them, and viewHidden the count of values not shown.
 var (
-	viewReading     = regexp.MustCompile(`(?m)^  (memory_mb|logs_mb): .*\n`)
-	viewLabel       = regexp.MustCompile(`(?m)^  [a-z_]+: +`)
-	viewHidden      = regexp.MustCompile(`(?m)^(  )\d+ values at their normal state are not shown\.`)
+	viewReading     = regexp.MustCompile(`(?m)  (?:\d+ MB|-|unknown)  (?:\d+ MB|-|unknown)  (\d+  (?:\d+|-)  .*)$`)
+	viewHidden      = regexp.MustCompile(`\b\d+ values at their normal state`)
 	viewLimits      = regexp.MustCompile(`\b\d+ limits apply`)
 	viewEvent       = regexp.MustCompile(`evt-\d+`)
-	viewBlockedSize = regexp.MustCompile(`(?m)^(  blocked: +\d+ items?, )\d+ [KMG]?B(, )`)
+	viewBlockedSize = regexp.MustCompile(`(?m)^(  Blocked content: +\d+ items?, )\d+ [KMG]?B(, )`)
 	viewSysService  = regexp.MustCompile(`, system service \S+`)
 )
 
@@ -173,15 +172,8 @@ func (c *capture) expectView(args []string, term bool, r result) {
 	// A folder's memory and log use are readings of the live host, taken
 	// every minute: whether one is there yet, and its value, depend on the
 	// host and its load, and with them how many values are not shown.
-	blocks := strings.Split(got, "\n\n")
-	for i, b := range blocks {
-		if viewReading.MatchString(b) || i > 0 && !strings.HasPrefix(b, "Host") && viewHidden.MatchString(b) {
-			// Its label is among the longest of a block, and gone it leaves the others wider.
-			b = viewLabel.ReplaceAllStringFunc(viewReading.ReplaceAllString(b, ""), func(l string) string { return fmt.Sprintf("  %-10s ", strings.TrimSpace(l)) })
-			blocks[i] = viewHidden.ReplaceAllString(b, "${1}<n> values at their normal state are not shown.")
-		}
-	}
-	got = strings.Join(blocks, "\n\n")
+	got = regexp.MustCompile(`(?m)^  (Memory|Logs) unknown, from .*\n`).ReplaceAllString(got, "")
+	got = viewHidden.ReplaceAllString(viewReading.ReplaceAllString(got, "  <mb>  <mb>  $1"), "<n> values at their normal state")
 	// The size of kept blocked content holds the message as stored, whose
 	// length follows the run's temporary paths and names.
 	got = viewBlockedSize.ReplaceAllString(got, "${1}<size>${2}")

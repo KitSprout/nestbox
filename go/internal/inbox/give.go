@@ -43,7 +43,7 @@ func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := m.read(tx, nil)
 		if err == nil {
-			due, tells = len(v.due(r, t)) > 0, r.Event == eventTurnStart && !r.Login && v.tells(r.Session, t)
+			due, tells = len(dueFor(v, r, t)) > 0, r.Event == eventTurnStart && !r.Login && canTell(v, r.Session, t)
 		}
 		return err
 	})
@@ -69,32 +69,23 @@ func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 	}}
 }
 
-func (v *view) address(session string) string {
-	for a, id := range v.ids {
-		if id == session {
-			return a
-		}
-	}
-	return ""
-}
-
-// line are the rows of nestbox's line that began the session's turn; none where another
+// lineOf are the rows of nestbox's line that began the session's turn; none where another
 // was written there since, or the turn is not nestbox's.
-func (v *view) line(session string, t *talk) []tables.Row {
-	return slices.DeleteFunc(slices.Clone(v.rows), func(r tables.Row) bool {
+func lineOf(v *view, session string, t *talk) []tables.Row {
+	return slices.DeleteFunc(slices.Clone(v.Rows), func(r tables.Row) bool {
 		return r.Receiver != session || r.Kind != t.own || r.Stage != string(plan.Sent) && r.Stage != "" || asking.ID(r.At) != t.id
 	})
 }
 
 // joined says that the line came into a turn of the session that ran already.
-func (v *view) joined(session string, t *talk) bool {
-	i := slices.IndexFunc(v.in.Sessions, func(s plan.Session) bool { return v.id(s.Address) == session })
-	return i >= 0 && v.in.Sessions[i].Turn.Runs() && v.in.Sessions[i].Turn.Began.Before(ms(t.at))
+func joined(v *view, session string, t *talk) bool {
+	i := slices.IndexFunc(v.In.Sessions, func(s plan.Session) bool { return v.ID(s.Address) == session })
+	return i >= 0 && v.In.Sessions[i].Turn.Runs() && v.In.Sessions[i].Turn.Began.Before(ms(t.at))
 }
 
-// due are the messages that the hook's text brings in or asks about.
-func (v *view) due(r hooktext.Request, t *talk) []plan.Bring {
-	address := v.address(r.Session)
+// dueFor are the messages that the hook's text brings in or asks about.
+func dueFor(v *view, r hooktext.Request, t *talk) []plan.Bring {
+	address := v.Address(r.Session)
 	switch {
 	case address == "":
 		return nil
@@ -102,7 +93,7 @@ func (v *view) due(r hooktext.Request, t *talk) []plan.Bring {
 		return v.ForAnswer(address, t.named...)
 	case t.own == "":
 		return v.ForTurn(address)
-	case len(v.line(r.Session, t)) == 0:
+	case len(lineOf(v, r.Session, t)) == 0:
 		return nil
 	case t.own == plan.KindDelivery:
 		return v.ForLine(address)
@@ -122,9 +113,9 @@ func (m *Module) give(tx *store.Tx, r hooktext.Request, t *talk, room int) (stri
 	if err := m.keep(tx, v, v.Plan().Changes); err != nil {
 		return "", err
 	}
-	due := v.due(r, t)
+	due := dueFor(v, r, t)
 	if r.Event == eventTurnStart && t.own != "" { // the line is taken, whatever it was for
-		for _, row := range v.line(r.Session, t) {
+		for _, row := range lineOf(v, r.Session, t) {
 			if err := tables.DropRows(tx, row.Kind, r.Session, row.Message); err != nil {
 				return "", err
 			}
@@ -132,10 +123,10 @@ func (m *Module) give(tx *store.Tx, r hooktext.Request, t *talk, room int) (stri
 	}
 	if r.Event == eventTurnStart && t.own == plan.KindNotice {
 		var own []plan.Own
-		if len(v.line(r.Session, t)) > 0 {
-			own = v.ForOwn(v.address(r.Session))
+		if len(lineOf(v, r.Session, t)) > 0 {
+			own = v.ForOwn(v.Address(r.Session))
 		}
-		return v.source().TellOwn(tx, own)
+		return v.Source().TellOwn(tx, own)
 	}
 	if r.Event == eventTurnStart && t.own == plan.KindQuestion {
 		return m.question(tx, v, r, due)
@@ -145,7 +136,10 @@ func (m *Module) give(tx *store.Tx, r hooktext.Request, t *talk, room int) (stri
 	case r.Event == eventAnswer:
 		none = asking.Elsewhere
 	case t.own == plan.KindDelivery:
-		if head, none = asking.Delivered, asking.NoDelivery; v.joined(r.Session, t) {
+		switch head, none = asking.Delivered, asking.NoDelivery; {
+		case slices.ContainsFunc(lineOf(v, r.Session, t), func(row tables.Row) bool { return row.New }):
+			head = asking.Opened
+		case joined(v, r.Session, t):
 			head = asking.Joined
 		}
 	}
@@ -162,7 +156,7 @@ func (m *Module) question(tx *store.Tx, v *view, r hooktext.Request, due []plan.
 	}
 	var about []stored.Record
 	for _, b := range due {
-		about = append(about, v.messages[b.Message])
+		about = append(about, v.Messages[b.Message])
 		if err := tables.SetRow(tx, tables.Row{Message: b.Message, Receiver: r.Session, Kind: plan.KindQuestion, Stage: string(plan.Handed), At: ms(m.c.Now())}); err != nil {
 			return "", err
 		}
@@ -175,9 +169,9 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 	var short, full []stored.Record
 	for _, b := range due {
 		if b.OneLine {
-			short = append(short, v.messages[b.Message])
+			short = append(short, v.Messages[b.Message])
 		} else {
-			full = append(full, v.messages[b.Message])
+			full = append(full, v.Messages[b.Message])
 		}
 	}
 	var lines []string
@@ -260,6 +254,12 @@ func heldBy(tx *store.Tx, id string) (string, error) {
 		}
 	}
 	return "", err
+}
+
+// opensFor says whether a session is being opened for the message.
+func opensFor(tx *store.Tx, id string) (bool, error) {
+	rows, err := tables.Rows(tx)
+	return slices.ContainsFunc(rows, func(r tables.Row) bool { return r.Message == id && r.New && r.Stage == string(plan.Sent) }), err
 }
 
 // delivered is the hook's report that its text reached Claude Code: the session has

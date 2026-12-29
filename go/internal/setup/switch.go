@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
+	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/textfmt"
 )
@@ -449,7 +450,7 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 		}
 	case switchlog.ForNow(err):
 		return nil, st.refusal(switchlog.StageCheck, switchlog.CodeNotRecorded, err)
-	case err == nil && now.UnderWay() && now.ID != replaces:
+	case err == nil && now.UnderWay() && now.ID != replaces && !givesWay(now):
 		return nil, st.refusal(switchlog.StageCheck, switchlog.CodeRunning, &switchRuns{now})
 	}
 	if err := switchlog.CheckLock(st.cfg.Layout); err != nil {
@@ -500,6 +501,12 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 	}
 	if st.over != nil {
 		return j, nil // its journal is written when the other gives way (waiting.go)
+	}
+	// The warden may have handed its update to the keeper while this program was put in
+	// its place: from then on the journal is the keeper's.
+	if now, err := switchlog.Read(st.cfg.Layout.SwitchJournal()); err == nil && now.UnderWay() && now.ID != replaces && !givesWay(now) {
+		st.putBefore(j.To)
+		return nil, st.refusal(switchlog.StageCheck, switchlog.CodeRunning, &switchRuns{now})
 	}
 	if err := st.record(j); err != nil {
 		st.putBefore(j.To)
@@ -608,12 +615,32 @@ func (st *state) checkHost(ctx context.Context) (kind string, err error) {
 
 // dataTooNew refuses data that was written in a later form than this version reads.
 func (st *state) dataTooNew(forms DataForms) error {
+	return st.refusal(switchlog.StageCheck, codeDataTooNew, errors.New(st.tooNewWords(forms)))
+}
+
+// tooNewWords say who wrote the data that this version does not read, and the ways out.
+func (st *state) tooNewWords(forms DataForms) string {
 	who := "a later nestbox"
 	if forms.By != "" {
 		who = "nestbox " + forms.By
 	}
-	return st.refusal(switchlog.StageCheck, codeDataTooNew, fmt.Errorf("the stored data was written by %s in a later form than nestbox %s reads%s",
-		who, st.cfg.Version, formsWords(forms.Forms)))
+	alone := len(forms.Forms) == 1 && strings.HasSuffix(forms.Forms[0].Name, store.FormatName)
+	return fmt.Sprintf("the stored data was written by %s in a later form than nestbox %s reads%s. %s",
+		who, st.cfg.Version, formsWords(forms.Forms), st.waysOut(forms.By, alone))
+}
+
+// readsData is the stop of an install that brings no other version and does not read the
+// data that is there.
+func (st *state) readsData(ctx context.Context) error {
+	if st.cfg.Forms == nil {
+		return nil
+	}
+	forms, err := st.cfg.Forms(ctx)
+	if err != nil || forms.State != DataTooNew {
+		return nil // what cannot be read is for the opening of the database to say
+	}
+	words := st.tooNewWords(forms)
+	return &outcome.Stop{Code: codeDataTooNew, Detail: words, Text: "nestbox cannot go on: " + words}
 }
 
 // formsWords names the forms that do not fit: " (database 3, it reads 2)".
@@ -767,7 +794,9 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 			return false, st.movedOr(err, st.refusal(j.Stage, refused.Code, refused))
 		}
 		j.End(switchlog.OutcomeFailed, refused.Code, refused.Message, st.cfg.Clock.Now())
-		if err := st.record(j); err != nil {
+		if now, err := switchlog.Read(st.cfg.Layout.SwitchJournal()); err == nil && now != nil && now.ID != j.ID {
+			// The keeper has put the journal of the one that it drives back: it stays.
+		} else if err := st.record(j); err != nil {
 			st.cfg.Log.WarnErr("switch.journal", logx.Code(err, switchlog.CodeNotRecorded), "the refusal could not be written into the journal")
 		}
 		st.putBefore(j.To)
