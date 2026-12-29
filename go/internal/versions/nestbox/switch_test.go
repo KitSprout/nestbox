@@ -335,7 +335,7 @@ func TestASwitchThatFailedIsToldOnce(t *testing.T) {
 		"cut off":                 {switchlog.CallerUpdate, switchlog.StageConvert, switchlog.OutcomeReturned, switchlog.CodeCutOff, true, false},
 		"a full disk":             {switchlog.CallerUpdate, switchlog.StageConvert, switchlog.OutcomeReturned, switchlog.CodeNoSpace, true, false},
 		"a journal not written":   {switchlog.CallerAutomatic, switchlog.StageStart, switchlog.OutcomeReturned, switchlog.CodeNotRecorded, true, false},
-		"refused by the keeper":   {switchlog.CallerAutomatic, switchlog.StageBackup, switchlog.OutcomeFailed, switchlog.CodeFileRefused, true, false},
+		"refused by the keeper":   {switchlog.CallerUpdate, switchlog.StageBackup, switchlog.OutcomeFailed, switchlog.CodeFileRefused, true, false},
 		"an install that failed":  {switchlog.CallerInstall, switchlog.StageConvert, switchlog.OutcomeReturned, switchlog.CodeConvertFailed, true, false},
 		"an install that stayed":  {switchlog.CallerInstall, switchlog.StageStart, switchlog.OutcomeFailed, switchlog.CodeStartFailed, false, false},
 		"ended by the user":       {switchlog.CallerUpdate, switchlog.StageCheck, switchlog.OutcomeFailed, switchlog.CodeCancelled, false, false},
@@ -540,5 +540,6 @@ func TestNoOtherUpdateBeginsDuringASwitch(t *testing.T) {
 	e.wantUpgrades("during the switch", 0)
 	j.End(switchlog.OutcomeDone, "", "", coretest.Start)
 	e.SwitchGoesTo(j)
+	e.health("1.1.0", "1.1.0", nil)
 	e.wantUpgrades("after it", 1)
 }

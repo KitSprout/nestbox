@@ -43,6 +43,7 @@ import (
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/prompt"
 	"nestbox/internal/setup/purging"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/records"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
@@ -122,7 +123,7 @@ type Config struct {
 
 	// Warden is the running warden, which install asks about the entry. The
 	// real one is that of the package socket.
-	Warden Warden
+	Warden reach.Warden
 	// AddWait is how long install waits for the entry to come online: the
 	// value of the setting for a new folder's wait.
 	AddWait time.Duration
@@ -482,7 +483,8 @@ func (st *state) install(ctx context.Context) (err error) {
 		return fmt.Errorf("preparing the database failed: %w", err)
 	}
 	st.rec = records.Table{DB: db, Clk: cfg.Clock}
-	if err := st.setUpEntry(ctx, entry); ctx.Err() != nil {
+	st.cfg.Layout.Entry = entry.Place.Path
+	if err := st.theEntry().SetUp(ctx, entry); ctx.Err() != nil {
 		return interrupted(step{text: "setting up the entry's working folder"})
 	} else if err != nil {
 		return fmt.Errorf("setting up the entry's working folder failed: %w", err)
