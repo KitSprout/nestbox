@@ -42,7 +42,7 @@ func (m *Module) restart(call *core.Call) {
 			call.Fail(&api.Error{Code: api.CodeNotAllowed, Message: "Restarting everything needs a terminal of your own.", Exit: api.ExitNotAllowed})
 			return
 		}
-		m.restartAll(call, a)
+		core.WithLogin(m.c, call, func() { m.restartAll(call, a) }) // what it says goes by the account in use
 		return
 	}
 	en, known := m.c.Facts().Enabled(a.Folder)
@@ -92,7 +92,17 @@ func (m *Module) restart(call *core.Call) {
 			r.Waiting = true
 		}
 	}
-	m.reply(call, r)
+	if !r.Waiting {
+		m.reply(call, r)
+		return
+	}
+	// Which sessions are listed goes by the account in use.
+	core.WithLogin(m.c, call, func() {
+		if m.c.Facts().BusyUnshown(a.Folder) && len(m.c.Services().Holds(ipc.Folder(a.Folder))) == 0 {
+			r.Unshown = []string{a.Folder}
+		}
+		m.reply(call, r)
+	})
 }
 
 // heldFor reports whether one of the holds has the reason.
@@ -141,6 +151,7 @@ func (m *Module) restartAll(call *core.Call, a RestartArgs) {
 	}
 	data, _ := json.Marshal(restartAllData{All: true, Now: a.Now, Last: last})
 	n := 0
+	var unshown []string
 	f := m.c.Facts()
 	for _, folder := range f.Folders() {
 		if en, _ := f.Enabled(folder); !en {
@@ -148,13 +159,15 @@ func (m *Module) restartAll(call *core.Call, a RestartArgs) {
 		}
 		m.state(folder).pendingBy = by
 		m.order(folder, restartRequested, false, data)
-		n++
+		if n++; !a.Now && f.BusyUnshown(folder) && len(m.c.Services().Holds(ipc.Folder(folder))) == 0 {
+			unshown = append(unshown, folder)
+		}
 	}
 	m.c.Log().Info("online.restart", "a restart of every folder was asked for; the warden ends and its successor restarts them",
 		"by", by, "now", a.Now, "folders", n, "at", m.c.Now().Format(time.RFC3339))
 	m.exiting = true
 	m.c.Exit()
-	m.reply(call, RestartReply{Short: restartAllName, Now: a.Now, All: true, Folders: n, EndsJob: f.RestartBlocked()})
+	m.reply(call, RestartReply{Short: restartAllName, Now: a.Now, All: true, Folders: n, Unshown: unshown, EndsJob: f.RestartBlocked()})
 }
 
 // resumeAll carries out, at once, the restarts of every folder a warden

@@ -1,6 +1,7 @@
 package online
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -369,5 +370,43 @@ func TestARestartOnRequestOfAHeldFolderBeginsTheServicesRecordAnew(t *testing.T)
 	r, _ := f.w.c.Services().Record(ipc.Folder("a"))
 	if f.service("a").State != ipc.StateRunning || was.ShortEnds == 0 || r.Restarts != 0 || r.ShortEnds != 0 {
 		t.Fatalf("held %+v, restarted %+v", was, r)
+	}
+}
+
+func TestARestartThatWaitsForASessionThatIsNotListedSaysSo(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	f.w.busy("a")
+	ask := func(args RestartArgs) string {
+		t.Helper()
+		var r RestartReply
+		f.h.Decode(f.h.Call(coretest.Terminal(), true, OpRestart, args), &r)
+		return r.Text()
+	}
+	const waits = "a restarts once it is idle.\n"
+	if got := ask(RestartArgs{Folder: "a"}); got != waits {
+		t.Errorf("for one that is listed: %q", got)
+	}
+	f.w.c.Publish(facts.SetBusyUnshown("a", true))
+	const says = "A session of another account, which is not listed, is busy in a; run 'nestbox restart %s --now' not to wait for it.\n"
+	if got := ask(RestartArgs{Folder: "a"}); got != waits+fmt.Sprintf(says, "a") {
+		t.Errorf("for one that is not: %q", got)
+	}
+	if got := ask(RestartArgs{All: true}); got != "2 folders will restart when idle.\n"+fmt.Sprintf(says, "--all") {
+		t.Errorf("every folder: %q", got)
+	}
+}
+
+func TestARestartAtOnceSaysNothingOfASessionThatIsNotListed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	f.w.busy("a")
+	f.w.c.Publish(facts.SetBusyUnshown("a", true))
+	var r RestartReply
+	f.h.Decode(f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a", Now: true}), &r)
+	if r.Text() != "a is restarting.\n" {
+		t.Errorf("%q", r.Text())
 	}
 }
