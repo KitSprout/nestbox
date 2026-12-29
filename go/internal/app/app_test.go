@@ -33,6 +33,7 @@ func TestVersionPrintsTheVersion(t *testing.T) {
 }
 
 func TestVersionWorksAsEveryCommandDoes(t *testing.T) {
+	withoutNestbox(t)
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"version", "--plain"}, &out, &errOut); code != 0 || out.String() != "nestbox "+version+"\n" {
 		t.Errorf("version --plain: exit %d, %q (stderr %q)", code, out.String(), errOut.String())
@@ -73,6 +74,7 @@ func TestVersionJSONSaysWhetherThisIsTheTestsOwnBuild(t *testing.T) {
 }
 
 func TestUnknownArgumentsAreAUsageError(t *testing.T) {
+	withoutNestbox(t)
 	for _, args := range [][]string{{"nope"}, {"version", "extra"}, {"version", "--json", "x"}} {
 		var out, errOut bytes.Buffer
 		if code := Main(args, &out, &errOut); code != 2 {
@@ -109,7 +111,11 @@ func tempLayout(t *testing.T) layout.Layout {
 	return lay
 }
 
-func TestACommandWithNoWardenToAnswerEndsWithExitFour(t *testing.T) {
+// withoutNestbox gives a test that runs the program a home folder where nestbox is
+// not installed: a word it does not know, and the help, ask the warden for the
+// extensions, and a test asks no nestbox of the host it runs on.
+func withoutNestbox(t *testing.T) {
+	t.Helper()
 	home, err := os.MkdirTemp("/tmp", "nbapp")
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +124,11 @@ func TestACommandWithNoWardenToAnswerEndsWithExitFour(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv(layout.DataHomeEnv, "")
+}
+
+func TestACommandWithNoWardenToAnswerEndsWithExitFour(t *testing.T) {
+	withoutNestbox(t)
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"changes"}, &out, &errOut); code != 4 {
 		t.Fatalf("exit code %d, want 4 (stderr %q)", code, errOut.String())
@@ -128,6 +139,7 @@ func TestACommandWithNoWardenToAnswerEndsWithExitFour(t *testing.T) {
 }
 
 func TestTheCommandLineKnowsTheCoresCommandsAndHelpListsThem(t *testing.T) {
+	withoutNestbox(t)
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"help", "all"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d (stderr %q)", code, errOut.String())
@@ -154,6 +166,7 @@ func TestTheCommandLineKnowsTheCoresCommandsAndHelpListsThem(t *testing.T) {
 }
 
 func TestHelpAllNamesNoOptionAndVersionOnce(t *testing.T) {
+	withoutNestbox(t)
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"help", "all"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d (stderr %q)", code, errOut.String())
@@ -236,6 +249,7 @@ func TestTheToolRoleListsToolsByTheRoleOfTheServiceAndNeverFails(t *testing.T) {
 }
 
 func TestMainChoosesTheToolRole(t *testing.T) {
+	withoutNestbox(t)
 	// An argument after mcp is no tool process: it falls to the command line.
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"mcp", "extra"}, &out, &errOut); code != 2 {
@@ -297,6 +311,7 @@ func TestEveryCommandsHelpListsJSON(t *testing.T) {
 // line explains ("at most n rows"); --fields, which picks the members of
 // a query's JSON, is offered only by the queries and reads.
 func TestEveryPlaceholderIsAWordAndOnlyQueriesOfferFields(t *testing.T) {
+	withoutNestbox(t)
 	letter := regexp.MustCompile(`<[a-mo-z]>`)
 	for _, d := range programDecls() {
 		for _, c := range d.Commands() {
@@ -375,6 +390,7 @@ func compactJSON(t *testing.T, text string) string {
 }
 
 func TestAutostartIsACommandOfInstallWithOnAndOffAndNothingElse(t *testing.T) {
+	withoutNestbox(t)
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"help", "autostart"}, &out, &errOut); code != 0 ||
 		!strings.Contains(out.String(), "autostart on") || !strings.Contains(out.String(), "autostart off") {
@@ -401,6 +417,7 @@ func TestAutostartIsACommandOfInstallWithOnAndOffAndNothingElse(t *testing.T) {
 }
 
 func TestHelpListsInstallAndHasHelpForIt(t *testing.T) {
+	withoutNestbox(t)
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"help", "all"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d (stderr %q)", code, errOut.String())
