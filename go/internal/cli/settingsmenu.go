@@ -99,6 +99,15 @@ func (h *menuHost) Parse(key, typed string) (string, error) {
 	return "", errors.New("this nestbox has no setting " + key)
 }
 
+func (h *menuHost) List(op string, a decl.ListAsk) (decl.ListShown, error) {
+	var out decl.ListShown
+	resp, err := h.ask(op, a)
+	if err == nil && resp.DecodeData(&out) != nil {
+		err = errors.New("the warden's answer could not be read")
+	}
+	return out, err
+}
+
 func (h *menuHost) Look(e setmenu.Edits) (setmenu.Plan, error) {
 	var plan setmenu.Plan
 	resp, err := h.ask(opSettingsLook, e)
@@ -122,8 +131,8 @@ func (h *menuHost) Propose(e setmenu.Edits) (setmenu.Plan, error) {
 	return plan, nil
 }
 
-// ask gives the answer to an operation on the edits; the error says why it is refused.
-func (h *menuHost) ask(op string, e setmenu.Edits) (api.Response, error) {
+// ask gives the answer to an operation; the error says why it is refused.
+func (h *menuHost) ask(op string, e any) (api.Response, error) {
 	resp, err := h.r.Call(op, e)
 	switch {
 	case err != nil:

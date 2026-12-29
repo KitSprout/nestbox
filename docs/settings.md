@@ -621,6 +621,8 @@ After its service restarts, a session that messages for `automatic`, `scheduled`
 
 Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting `crossSessionInbound` at `accept`. nestbox sets it for a service, from its next start on, while an item with `automatic`, `scheduled` or `ask_first` counts there and you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too.
 
+In the menu of `nestbox settings set` each list has a page, `How messages come in`: its items in words and in order, each to open, carry up or down, or take out, with what it does, how many messages it brings in, and why where it never can.
+
 ```console
 # Bring each message into the session it was sent to when you next speak there.
 $ nestbox settings set folder.deliver '[{way = "next_turn"}]' --folder notes

@@ -38,6 +38,8 @@ type (
 	DeliveryArgs  = extension.DeliveryArgs
 	DeliveryEdit  = extension.DeliveryEdit
 	DeliveryReply = extension.DeliveryReply
+	DeliveryShown = extension.DeliveryShown
+	DeliveryWay   = extension.DeliveryWay
 )
 
 // refusedSend is a refusal as an extension's program gets it: exit 3, or 7

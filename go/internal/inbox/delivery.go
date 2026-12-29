@@ -1,17 +1,15 @@
 package inbox
 
 // What comes into the sessions. The package plan decides all of it, from one reading of
-// what is stored and of the sessions; here that reading is made, what a plan found to
-// have ended is stored, and what it wants done is done: a line written, a question
+// what is stored and of the sessions, which the package reading makes; here what a plan
+// found to have ended is stored, and what it wants done is done: a line written, a question
 // asked, an item handed to its extension. Every trigger ends in look, which plans anew,
 // so that nothing is decided twice and a restart of the warden comes to the same plan.
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -26,18 +24,14 @@ import (
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/turns"
 	"nestbox/internal/decl"
-	"nestbox/internal/events"
-	"nestbox/internal/extension"
 	"nestbox/internal/inbox/able"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
-	"nestbox/internal/inbox/handover"
-	"nestbox/internal/inbox/items"
-	"nestbox/internal/inbox/lists"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/reading"
 	"nestbox/internal/inbox/sessions"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
@@ -310,149 +304,25 @@ func (m *Module) each(tx *store.Tx, messages []string, fn func(*stored.Record) b
 	return nil
 }
 
-// view is one reading of the inbox and of the sessions, for one plan.
-type view struct {
-	*plan.Planner
-	in       plan.Input
-	messages map[string]stored.Record
-	ids      map[string]string // the sessions' ids by their addresses without the host
-	rows     []tables.Row
-	next     time.Time // when a session is past the time in which it is taken up again
-	notices  map[string]notice.Setting
-	events   map[string]events.Event // the open ones that need the user, where their notice is on
-}
+// view is one reading of the inbox and of the sessions.
+type view = reading.View
 
-// id is the id of the session at an address, as the tables keep it.
-func (v *view) id(address string) string {
-	if id := v.ids[address]; id != "" {
-		return id
-	}
-	return address
-}
-
-// read makes the reading. open are Claude Code's own records of the sessions, nil while
-// nobody read them.
+// read reads the inbox and the sessions as they are. open are Claude Code's own records of
+// the sessions, nil while nobody read them.
 func (m *Module) read(tx *store.Tx, open map[string]claudetext.OpenSession) (*view, error) {
 	return m.readWith(tx, open, func(*plan.Input) {})
 }
 
 // readWith is read with other lists than those in force, which suppose puts in.
 func (m *Module) readWith(tx *store.Tx, open map[string]claudetext.OpenSession, suppose func(*plan.Input)) (*view, error) {
-	now := m.c.Now()
-	w, err := parties.Look(m.c, tx)
-	if err != nil {
-		return nil, err
+	set := m.c.Settings()
+	o := reading.Options{C: m.c, WaitingAfter: keyUnreadWarn.Get(set), SenderOnly: keySenderOnly.Get(set), Handing: m.hand.Running(),
+		NewSessions: math.MaxInt, NotBefore: m.opening.again, Heard: m.from, Talk: m.talked}
+	if n := keyNewSessions.Get(set); !n.Off {
+		o.NewSessions = n.V
 	}
-	v := &view{messages: map[string]stored.Record{}, ids: map[string]string{}}
-	retry, lost := m.host.Waits()
-	v.in = plan.Input{Now: now, Zone: time.Local, Account: m.c.Facts().Account(),
-		Waits:   plan.Waits{Ack: coredecl.DeliveryAckWait, Retry: retry, Lost: lost, PassOver: asking.PassOver, Resume: coredecl.ResumeWindow},
-		Folders: map[string]plan.Folder{}, WaitingAfter: keyUnreadWarn.Get(m.c.Settings()),
-		Handing: plan.Handing{Running: m.hand.Running(), Parallel: handover.Parallel}}
-	if n := keyNewSessions.Get(m.c.Settings()); n.Off {
-		v.in.NewSessions = math.MaxInt
-	} else {
-		v.in.NewSessions = n.V
-	}
-	v.in.Heard = m.from
-	for _, a := range core.Opened(m.c).BeingOpened() {
-		v.in.Opening = append(v.in.Opening, parties.WithoutHost(a))
-	}
-	addresses, own := map[string]string{}, map[string]bool{}
-	for _, s := range w.Sessions {
-		if s.Address != "" {
-			own[s.ID] = s.Kind == opened.Kind
-			addresses[s.ID] = parties.WithoutHost(s.Address)
-			v.ids[parties.WithoutHost(s.Address)] = s.ID
-		}
-	}
-	addressOf := func(id string) string {
-		if a := addresses[id]; a != "" {
-			return a
-		}
-		return id
-	}
-	if v.rows, err = tables.Rows(tx); err != nil {
-		return nil, err
-	}
-	if err = v.known(tx, v.ids); err != nil {
-		return nil, err
-	}
-	list, err := stored.Query(tx, "h.state = ? OR m.id IN (SELECT msg_id FROM inbox_progress)", StateUnread)
-	if err != nil {
-		return nil, err
-	}
-	for _, r := range list {
-		v.messages[r.ID] = r
-		v.in.Messages = append(v.in.Messages, messageOf(r, addressOf, func(id string) bool { return own[id] }))
-	}
-	for _, r := range v.rows {
-		if r.Kind == plan.KindQuestion && r.Stage == stageAnswered {
-			continue // of an earlier version; what came of it stands with the message
-		}
-		row := plan.Row{Message: r.Message, Session: addressOf(r.Receiver), Kind: r.Kind, Stage: plan.Stage(r.Stage), At: r.At, Next: r.Next, OneLine: r.OneLine, New: r.New}
-		if row.Kind == plan.KindQuestion && r.Stage == "" {
-			row.Stage = plan.Sent
-		}
-		v.in.Rows = append(v.in.Rows, row)
-	}
-	since, err := tables.Items(tx)
-	if err != nil {
-		return nil, err
-	}
-	known := parties.Known(m.c, w)
-	h := lists.Host{Set: m.c.Settings(), Known: known, Since: func(list, item string) time.Time { return since[tables.ItemKey{List: list, Item: item}] }}
-	v.in.Lists, v.in.Default = h.All()
-	suppose(&v.in)
-	for _, f := range w.Folders {
-		enabled, told := m.c.Facts().Enabled(f)
-		v.in.Folders[f] = plan.Folder{OtherAccount: m.c.Facts().OtherAccount(ipc.Folder(f)), Disabled: told && !enabled, NotBefore: m.opening.again[f],
-			SenderOnly: f == core.EntryFolder && keySenderOnly.Get(m.c.Settings())}
-	}
-	if v.notices, v.in.Notices, v.events, err = notice.Read(m.c, tx, w.Hosts, addressOf); err != nil {
-		return nil, err
-	}
-	v.in.Jobs = len(core.Jobs(m.c)) > 0
-	if v.next, err = sessions.Read(m.c, tx, &v.in, w, open, m.talked); err != nil {
-		return nil, err
-	}
-	v.Planner = plan.New(v.in)
-	return v, nil
-}
-
-// stageAnswered is a question that an earlier version kept after its answer.
-const stageAnswered = "answered"
-
-// messageOf is a message as the plan looks at it; opened says of a session's id whether
-// nestbox opened it.
-func messageOf(r stored.Record, addressOf func(string) string, opened func(string) bool) plan.Message {
-	p := plan.Message{ID: r.ID, Arrived: r.UnreadSince, Account: r.Organization, Read: r.State != StateUnread, Answered: r.Answered,
-		LineGiven: len(r.Notices) > 0}
-	p.Reply, p.Labels, p.Folder, p.Group = r.Kind == KindReply, r.Labels, r.Target.Folder, r.Group
-	switch r.Source.Type {
-	case SourceSession:
-		p.From = items.Sender{Folder: r.Source.Folder, Session: parties.WithoutHost(r.Source.Address)}
-	case SourceFolder:
-		p.From = items.Sender{Folder: r.Source.Folder}
-	case SourceExtension:
-		p.From = items.Sender{Extension: r.Source.ID}
-	case SourcePerson:
-		p.From = items.Sender{Extension: r.Via, Target: r.Source.Address}
-	}
-	switch {
-	case r.Target.Type == TargetSession:
-		p.Session, p.Opened = parties.WithoutHost(r.Target.Address), opened(r.Target.Session)
-	case r.State == StateUnread && opened(r.Session): // it was opened for this one, which waits for its text
-		p.Session, p.Opened = addressOf(r.Session), true
-	}
-	p.Extension, _ = receiver(r)
-	if r.ExpiresAt != nil {
-		p.Expires = *r.ExpiresAt
-	}
-	if u := r.Unclaimed; u != nil {
-		p.Unclaimed = plan.Unclaimed{Reason: plan.Reason(u.Reason), Session: addressOf(u.Session), Since: u.Since}
-	}
-	return p
+	o.Retry, o.Lost = m.host.Waits()
+	return reading.Read(o, tx, open, suppose)
 }
 
 // first is the session that is to be open first after the folder's service starts.
@@ -460,7 +330,7 @@ func (m *Module) first(folder string) (session string) {
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := m.read(tx, nil)
 		if err == nil {
-			session = v.ids[v.First(folder)]
+			session = v.Session(v.First(folder))
 		}
 		return err
 	})
@@ -510,7 +380,7 @@ func (m *Module) plan(open map[string]claudetext.OpenSession) plan.Plan {
 		if err != nil {
 			return err
 		}
-		p, next = v.Plan(), v.next
+		p, next = v.Plan(), v.Again
 		return m.keep(tx, v, p.Changes)
 	})
 	m.planning = false
@@ -647,7 +517,7 @@ func (m *Module) unwritten(l plan.Line, session string, at time.Time) {
 // keep stores what a plan found to have ended, which the plan has counted already.
 func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 	for _, c := range changes {
-		session := v.id(c.Session)
+		session := v.ID(c.Session)
 		drop := func(kind plan.Kind) error { return tables.DropRows(tx, kind, session, c.Messages...) }
 		var err error
 		switch c.Outcome {
@@ -656,7 +526,7 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 				if r.State != StateUnread {
 					return false
 				}
-				r.SetState(StateExpired, "nestbox", v.in.Now, "its validity passed")
+				r.SetState(StateExpired, "nestbox", v.In.Now, "its validity passed")
 				return true
 			})
 		case plan.Settled:
@@ -725,19 +595,6 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 	return nil
 }
 
-// nextOf is the step that a plan has for a message, as an answer gives it.
-func nextOf(d plan.Decision, ok bool) *extension.Next {
-	if !ok || d.Next == nil {
-		return nil
-	}
-	n := &extension.Next{What: string(d.Next.Action)}
-	if !d.Next.At.IsZero() {
-		at := d.Next.At.UTC()
-		n.At = &at
-	}
-	return n
-}
-
 // decisions are what a plan says of the messages as they are stored now.
 func (m *Module) decisions(tx *store.Tx) (map[string]plan.Decision, *view, error) {
 	v, err := m.read(tx, nil)
@@ -747,248 +604,11 @@ func (m *Module) decisions(tx *store.Tx) (map[string]plan.Decision, *view, error
 	return v.Plan().Decisions, v, nil
 }
 
-// shown adds to a message what a plan says of it, for an answer: the session it is for,
-// where an item names one, and why nobody has it.
-func (v *view) shown(r stored.Record, d plan.Decision) stored.Record {
-	if r.State == StateUnread && d.Next != nil && d.Session != "" && (d.Next.Action != plan.NewSession || v.ids[d.Session] != "") {
-		r.Target.Session = v.id(d.Session)
-	}
-	if r.State != StateUnread || d.Next == nil && d.Unclaimed == "" {
-		return r
-	}
-	// What the plan finds goes before what was stored, as a session that was archived since.
-	switch {
-	case d.Unclaimed == "":
-		r.Unclaimed = nil
-	case r.Unclaimed == nil || r.Unclaimed.Reason != string(d.Unclaimed):
-		u := form.Unclaimed{Reason: string(d.Unclaimed), Since: r.UnreadSince}
-		switch d.Unclaimed {
-		case plan.Waiting:
-			u.Since = u.Since.Add(v.in.WaitingAfter)
-		case plan.SessionGone:
-			for _, s := range v.in.Sessions {
-				if s.Address == d.Session && s.Stopped.After(u.Since) {
-					u.Since = s.Stopped
-				}
-			}
-		}
-		if d.Session != "" {
-			u.Session = v.id(d.Session)
-		}
-		r.Unclaimed = &u
-	}
-	return r
-}
-
-// why says more of a message's step than the word for it does; "" for nothing.
-func (v *view) why(d plan.Decision, ok bool) string {
-	switch {
-	case !ok || d.Next == nil && d.Unclaimed != plan.NeedsSession:
-		return ""
-	case d.Next != nil && len(d.Next.Behind) > 0:
-		return fmt.Sprintf(able.Behind, strings.Join(d.Next.Behind, ", "))
-	case d.Next != nil && d.Next.Why != plan.WhyHeld:
-		return able.Whys[d.Next.Why]
-	}
-	list, there := v.in.Lists[d.List]
-	if !there {
-		list = v.in.Default
-	}
-	if d.Item < 0 || d.Item >= len(list.Items) || list.Items[d.Item].Held == "" {
-		return ""
-	}
-	of := "of defaults.deliver"
-	if d.List != "" {
-		of = "of the delivery list of " + d.List
-	}
-	return fmt.Sprintf("item %d %s keeps it: %s", d.Item+1, of, list.Items[d.Item].Held)
-}
-
-// givenTo is the session that is just being given the message; "" for none.
-func (v *view) givenTo(id string) string {
-	for _, r := range v.rows {
-		if r.Message == id && r.Kind == plan.KindDelivery && r.Stage == string(plan.Handed) {
-			return r.Receiver
-		}
-	}
-	return ""
-}
-
-// belongs says whether the message is the session's: the one that is certain for it,
-// or that it was with.
-func (v *view) belongs(r stored.Record, d plan.Decision, session string) bool {
-	switch {
-	case session == "":
-		return false
-	case r.State != StateUnread:
-		return r.Session == session
-	case r.Unclaimed != nil:
-		return r.Unclaimed.Session == session
-	case r.Target.Type == TargetSession:
-		return r.Target.Session == session
-	}
-	return d.Session != "" && v.id(d.Session) == session
-}
-
-// answerTo is the step of an answer to the message, from the one that it is for to the
-// one that wrote it; nil where it would wait until somebody takes it.
-func (v *view) answerTo(r stored.Record) *extension.Next {
-	x := plan.Message{ID: "answer", Account: r.Organization}
-	x.Reply, x.Folder = true, r.Source.Folder
-	if r.Source.Type == SourceSession {
-		x.Session = parties.WithoutHost(r.Source.Address)
-	}
-	switch r.Target.Type {
-	case TargetSession:
-		x.From = items.Sender{Folder: r.Target.Folder, Session: parties.WithoutHost(r.Target.Address)}
-	case TargetExtension:
-		name, _ := extension.Named(r.Target.Address)
-		x.From = items.Sender{Extension: name}
-	case TargetPerson:
-		person, _, _ := strings.Cut(r.Target.Address, "/") // the answer names the person alone
-		x.From = items.Sender{Extension: r.Via, Target: person}
-	default:
-		x.From = items.Sender{Folder: r.Target.Folder}
-	}
-	d := v.Next(x)
-	if n := nextOf(d, true); n != nil && n.What != extension.NextManual {
-		return n
-	}
-	return nil
-}
-
 // answerOf is what a write is answered with.
 func answerOf(id string, d plan.Decision, ok bool) WriteReply {
-	out := WriteReply{ID: id, Delivery: DeliveryWaits, Next: nextOf(d, ok)}
+	out := WriteReply{ID: id, Delivery: DeliveryWaits, Next: reading.NextOf(d, ok)}
 	if ok && d.Next.ComesIn() {
 		out.Delivery = DeliverySubscribed
 	}
 	return out
-}
-
-// keepLists has the inbox know since when each item stands in its list.
-func (m *Module) keepLists() {
-	set := m.c.Settings()
-	keys := notice.Timings(set)
-	for _, f := range append([]string{"", core.EntryFolder}, set.Folders()...) {
-		list, own := lists.Own(set, f)
-		if !own {
-			continue
-		}
-		for _, it := range list {
-			keys = append(keys, tables.ItemKey{List: f, Item: lists.Text(it)})
-		}
-	}
-	if err := m.c.Tx(func(tx *store.Tx) error { return tables.KeepItems(tx, m.c.Now(), keys) }); err != nil {
-		m.c.Log().WarnErr("inbox.lists", logx.Code(err, "db_write"), "since when an item stands in its list could not be recorded")
-	}
-	was := m.lists
-	m.lists = map[string][]any{}
-	for _, f := range append([]string{"", core.EntryFolder}, set.Folders()...) {
-		m.lists[f] = lists.Effective(set, f)
-	}
-	if was == nil {
-		was = m.lists
-	}
-	for f := range m.lists { // what a list was before it was changed last
-		if m.before == nil {
-			m.before = map[string][]any{}
-		}
-		if !slices.EqualFunc(m.lists[f], was[f], func(a, b any) bool { return lists.Text(a) == lists.Text(b) }) || m.before[f] == nil {
-			m.before[f] = was[f]
-		}
-	}
-}
-
-// settingRefused says why a delivery list cannot be set as now.
-func (m *Module) settingRefused(key, folder, was, now string) error {
-	list, is := lists.Of(key, folder)
-	if !is && !notice.IsKey(key) {
-		return nil
-	}
-	k, err := parties.Nameable(m.c)
-	if err != nil {
-		return err
-	}
-	if !is {
-		return notice.Refused(key, now, k)
-	}
-	k.New = able.Opens(m.c)
-	return lists.Refuse(list, was, now, k)
-}
-
-// settingSays tells of a delivery list that was changed what its text does not show.
-func (m *Module) settingSays(key, folder string) string {
-	list, is := lists.Of(key, folder)
-	if !is {
-		return notice.Says(m.c.Settings(), key, parties.Hosts(m.c))
-	}
-	return m.listSays(list, nil)
-}
-
-// listSays tells that of a list; isNew, where it is given, says which items a change put in
-// that was told of already.
-func (m *Module) listSays(list string, isNew func(item any) bool) string {
-	c := lists.Changed{Quiet: notice.Off(m.c.Settings()), Data: m.isData, Carriers: m.carriers(), Waiting: map[int]lists.Waiting{}}
-	err := m.c.Tx(func(tx *store.Tx) error {
-		v, err := m.read(tx, nil)
-		if err != nil {
-			return err
-		}
-		c.Now, c.Host = v.in.Default.List, v.in.Default.List
-		if own, has := v.in.Lists[list]; has {
-			c.Now = own.List
-		} else if list != "" {
-			return nil // it follows the host's list again
-		}
-		c.Was = items.Read(list, m.before[list], nil)
-		if isNew != nil {
-			c.New = map[int]bool{}
-			for i, it := range c.Now.Items {
-				c.New[i] = isNew(it.Written)
-			}
-			c.Told = c.New
-		}
-		for id, d := range v.Plan().Decisions {
-			if d.Item < 0 || d.List != c.Now.Folder || !d.Next.ComesIn() {
-				continue
-			}
-			w := c.Waiting[d.Item]
-			if at := v.messages[id].CreatedAt; w.Messages == 0 || at.Before(w.Oldest) {
-				w.Oldest = at
-			}
-			w.Messages++
-			c.Waiting[d.Item] = w
-		}
-		modes := map[string]string{}
-		for _, it := range c.Now.Items {
-			if f := cmp.Or(it.Session.Folder, c.Now.Folder); it.Session.New && f != "" {
-				modes[f+"/new"] = records.StartMode(m.c, f)
-			}
-			if f := it.Session.Folder; it.Session.Address != "" {
-				modes[it.Session.Address] = records.StartMode(m.c, f)
-				list, err := records.Talks(m.c, tx, f)
-				if err != nil && !errors.Is(err, records.ErrNoReader) {
-					return err
-				}
-				for _, t := range list {
-					if t.ID == v.id(it.Session.Address) && t.Mode != "" {
-						modes[it.Session.Address] = t.Mode
-					}
-				}
-			}
-		}
-		c.Mode = func(session string) string { return modes[session] }
-		return nil
-	})
-	if err != nil || c.Mode == nil {
-		return ""
-	}
-	return c.Says(time.Local)
-}
-
-// isData says whether a session takes the extension's messages as information alone.
-func (m *Module) isData(name string) bool {
-	how, _ := m.handling(Message{Source: Source{Type: SourceExtension, ID: name}}, "")
-	return how == extension.HandlingData
 }

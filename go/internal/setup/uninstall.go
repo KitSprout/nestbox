@@ -188,6 +188,9 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 	if v := st.standing().version; errors.As(err, new(*store.NewerError)) && v != "" && v != cfg.Version {
 		return nil, st.byVersion(v)
 	}
+	if newer := (*store.NewerError)(nil); errors.As(err, &newer) {
+		return nil, st.byName(fmt.Errorf("opening the records failed: %w. %s", err, st.waysOut(newer.WrittenBy, true)))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("opening the records failed: %w", err)
 	}
