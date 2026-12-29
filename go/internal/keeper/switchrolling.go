@@ -14,8 +14,8 @@ import (
 // The two stages that only an update without a conversion has, both in the
 // keeper of the version before and with the services running:
 //
-//   - `warden`: the old warden ends and the new version's starts, up to
-//     attemptLimit times. It says its hello, and in an automatic update then
+//   - `warden`: the old warden ends and the new version's starts, until
+//     attemptsUsed. It says its hello, and in an automatic update then
 //     runs on for the trial's time. Each start is an attempt, written down
 //     before it is made.
 //   - `services`: that warden brings the services onto the new version and says
@@ -69,7 +69,7 @@ func (k *keeper) launchNewWarden() {
 		k.startFailed(fmt.Errorf("the warden could not be started: %w", err))
 		return
 	}
-	s.log.Info("switch.warden", "A start of the new version's warden; waiting for its hello.", "pid", pid, "attempt", s.j.Trial.Attempts, "of", attemptLimit(s.j))
+	s.log.Info("switch.warden", "A start of the new version's warden; waiting for its hello.", "pid", pid, "attempt", s.j.Trial.Attempts)
 	k.awaitHello()
 }
 
@@ -106,6 +106,9 @@ func (k *keeper) trialEnds(at time.Time) {
 	k.noteJournal("The end of the trial could not be written into the journal.")
 	k.tellSwitch()
 }
+
+// failureUnwritten: the keeper that starts next takes the attempt for one that was cut off.
+const failureUnwritten = "The failed attempt could not be written into the journal."
 
 // noteJournal writes the journal where nothing depends on it.
 func (k *keeper) noteJournal(failed string) {
@@ -187,11 +190,12 @@ func (k *keeper) rollingFailed(code, detail string) {
 	s := k.sw.now
 	if s.j.Stage == switchlog.StageWarden && code != switchlog.CodeNotRecorded {
 		k.noteFailure(code, detail)
-		if tried := s.j.Trial.Attempts; tried < attemptLimit(s.j) {
+		k.noteJournal(failureUnwritten)
+		if tried := s.j.Trial.Attempts; !attemptsUsed(s.j) {
 			k.withoutWarden(func() {
 				d := k.retryDelay(tried)
 				k.sw.wait.set(k.clk, d, k.tryNewWarden)
-				s.log.Info("switch.retry", "The next attempt at the new version's warden follows after a delay.", "failed", tried, "of", attemptLimit(s.j), "delay", d)
+				s.log.Info("switch.retry", "The next attempt at the new version's warden follows after a delay.", "attempts", tried, "delay", d)
 			})
 			return
 		}
