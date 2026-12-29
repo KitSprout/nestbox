@@ -277,10 +277,10 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "Take a message into the calling session, which has it from then on, whichever session it was for; it is unread again if the session is archived before that turn ended."},
 		decl.Op{Name: OpReassign, Kind: decl.Action, Args: ReassignArgs{}, Reply: WriteReply{},
 			Doc: "Hand a message over to another folder or session, within the sending scope; it becomes unread there."},
-		decl.Op{Name: OpSubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: struct{}{},
-			Doc: "Refused: which messages come into a session is set in the settings."},
-		decl.Op{Name: OpUnsubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: struct{}{},
-			Doc: "Refused: which messages come into a session is set in the settings."},
+		decl.Op{Name: OpSubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
+			Doc: "Ask for a change of the delivery lists that has messages come into the calling session; it waits for the user's yes."},
+		decl.Op{Name: OpUnsubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
+			Doc: "Ask for a change of the delivery lists that takes out the items which name the calling session, all or some; it waits for the user's yes."},
 		decl.Op{Name: OpDelivered, Kind: decl.HookRequest, Args: DeliveredArgs{}, Reply: struct{}{},
 			Doc: "The hook program's report that the text it was given reached Claude Code: the messages it carried are read, or what a notice told of was told."},
 	)
@@ -291,7 +291,14 @@ func (*Module) Declare(d *decl.Decl) {
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
 		`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most messages to list; without it all lists 30, and the unread ones are all listed."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)
-	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Items as the setting folder.deliver takes them.","items":{}}}}`)
+	const matches = `"from":{"description":"Whose messages: a folder, a session such as docs/2, extension:<name>, a target's address as inbox_targets gives it, or a list of these; left out: anyone's.","type":["string","array"],"items":{"type":"string"}},` +
+		`"to":{"description":"me, or group:<name>, where an extension names groups.","type":["string","array"],"items":{"type":"string"}},` +
+		`"kind":{"enum":["message","reply"],"description":"Left out: both."},"label":{"type":["string","array"],"items":{"type":"string"}}`
+	putSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","minItems":1,"description":"Each says which messages, and how they come into this session.","items":{"type":"object","properties":{` + matches +
+		`,"way":{"enum":["next_turn","automatic","scheduled","ask_first","manual"],"description":"next_turn: with the user's next message here; automatic: as they arrive, each time a turn that spends usage; scheduled: the same at the times of timing; ask_first: the user is asked here first; manual: they wait until they are asked for."},` +
+		`"content":{"enum":["full","one_line"],"description":"one_line: only how many there are and from whom."},` +
+		`"timing":{"type":"object","description":"With scheduled: {\"at\": \"18:00\"}, with days where wanted, or {\"every\": \"30m\"}."}},"required":["way"]}}},"required":["items"]}`)
+	outSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Which messages, such as {\"from\": \"docs\"}; left out: every item that names this session.","items":{"type":"object","properties":{` + matches + `}}}}}`)
 	d.Tool(
 		decl.Tool{Name: ToolList, Op: OpList, Command: "inbox", Confirm: decl.NoConfirm, Group: "inbox", Schema: listSchema, After: form.OfferOf,
 			Description: "List the inbox's unread and failed messages for this folder and for none, or another folder's, with their ids, senders and first words."},
@@ -305,10 +312,10 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Tool{Name: OpReassign, Op: OpReassign, Alone: "messages are handed over by the session that has them", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"to":{"type":"string","description":"A folder's short name or a session's address or id."}},"required":["id","to"]}`),
 			Description: "Hand an inbox message over to another folder or session."},
-		decl.Tool{Name: OpSubscribe, Op: OpSubscribe, ServiceOnly: true, Alone: "a session asks for its own messages", Confirm: decl.NoConfirm, Group: "inbox", Schema: itemsSchema,
-			Description: "Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user."},
-		decl.Tool{Name: OpUnsubscribe, Op: OpUnsubscribe, ServiceOnly: true, Alone: "a session asks for its own messages", Confirm: decl.NoConfirm, Group: "inbox", Schema: itemsSchema,
-			Description: "Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user."},
+		decl.Tool{Name: OpSubscribe, Op: OpSubscribe, ServiceOnly: true, Alone: "a session asks for its own messages", Confirm: decl.Propose, Render: renderSubscribe, Group: "inbox", Schema: putSchema,
+			Description: "Have messages come into this session from now on, those that wait too, when the user asks for that: it changes nothing until the user says yes to changes_confirm."},
+		decl.Tool{Name: OpUnsubscribe, Op: OpUnsubscribe, ServiceOnly: true, Alone: "a session asks for its own messages", Confirm: decl.Propose, Render: renderSubscribe, Group: "inbox", Schema: outSchema,
+			Description: "Have messages no longer come into this session by themselves, all of them or those named: it changes nothing until the user says yes to changes_confirm."},
 	)
 	d.Command(
 		decl.Command{Name: "inbox", JSON: form.AnswerList{}, Schema: 3, Answer: form.Answer, Verbose: form.VerboseFields, Brief: "list waiting messages",

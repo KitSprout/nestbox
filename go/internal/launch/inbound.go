@@ -66,9 +66,12 @@ func (m *Module) startMode(folder string) string {
 // The mode is not asked: a session can be switched to one that skips permission
 // questions at any time, and in the others the value changes nothing.
 func (m *Module) letsIn(folder, dir string) bool {
-	if !records.DeliveryOf(m.c, folder).Turns {
-		return false
-	}
+	return records.DeliveryOf(m.c, folder).Turns && m.mayLetIn(folder, dir)
+}
+
+// mayLetIn reports whether nothing keeps the settings file of the folder's service from
+// letting the line in, which the user or a managed file can.
+func (m *Module) mayLetIn(folder, dir string) bool {
 	set, ok := m.settingsOf(folder, dir)
 	if !ok || set.ManagedErr != nil {
 		return false

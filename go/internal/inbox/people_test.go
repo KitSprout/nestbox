@@ -29,7 +29,7 @@ import (
 func (w *world) inboxExt(name string, state bool, maxKB int, from ...string) string {
 	w.t.Helper()
 	lay := w.c.Layout()
-	hash, err := extension.IssueCredential(lay, name)
+	hash, err := coretest.IssueCredential(lay, name)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -599,7 +599,7 @@ func TestTheExampleRelayKeepsWhatIsHandedToIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.run = handover.Programs(func(ctx context.Context, h extension.Handing, environ []string) extension.Outcome {
-		return h.Do(ctx, lay, func(name string) (extension.Row, bool) { return coretest.ExtensionRow(lay, name) }, "0.5.0", w.h.Clock, environ)
+		return coretest.HandTo(ctx, lay, h, "0.5.0", w.h.Clock, environ)
 	}, nil)
 	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
 		t.Fatal(e)

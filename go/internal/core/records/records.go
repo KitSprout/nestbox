@@ -26,6 +26,7 @@ type Readers struct {
 	Talk       func(tx *store.Tx, folder string) ([]Talk, error)
 	UsageLimit func(tx *store.Tx) UsageLimit
 	Line       func(folder string, own int, mode string) bool
+	LineLater  func(folder string) bool
 	Mode       func(folder string) string
 	Capability func(version, name string) (claudecheck.Finding, bool)
 	Hand       func(session string) (id string, service bool)
@@ -257,6 +258,13 @@ func Talks(c Core, tx *store.Tx, folder string) ([]Talk, error) {
 func TakesLine(c Core, folder string, own int, mode string) bool {
 	r := c.Records()
 	return r.Line == nil || r.Line(folder, own, mode)
+}
+
+// TakesLineLater reports whether a session of the folder in any permission mode takes such a
+// line from the next start of its service on, once something there has nestbox write one.
+func TakesLineLater(c Core, folder string) bool {
+	r := c.Records()
+	return r.LineLater == nil || r.LineLater(folder)
 }
 
 // StartMode is the permission mode the folder's sessions start in; "" when

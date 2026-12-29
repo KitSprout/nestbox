@@ -67,7 +67,8 @@ type many struct {
 	// to be, so that what is applied later is what was shown.
 	targets []confirm.Target
 	content stored.Many
-	hand    *handWork // of plugin.by_hand; nil for none
+	hand    *handWork        // of plugin.by_hand; nil for none
+	ordered []confirm.Target // the lists among them in which the order counts
 }
 
 func (p *many) edit(f settings.File) func([]byte) ([]byte, error) {
@@ -90,7 +91,7 @@ func (p *many) note(s string) {
 
 // leftOut notes the items of a setting that are there already, or are not there.
 func (p *many) leftOut(setting, items string) {
-	p.note("Left out, as nothing changes: " + items + " in " + setting)
+	p.note(leftOutText + items + " in " + setting)
 }
 
 // many works out a change of several settings from the files as they are now:
@@ -148,7 +149,26 @@ func (m *Module) many(a stored.Many) (*many, error) {
 			return nil, stored.Usage(t.key.Name() + " cannot be changed with others; set it by itself.")
 		}
 		old := placed.Own(cur, t.folder)
-		text, done, err := sc.TextOf(t.key, values.Text(t.key, cur, t.folder))
+		var text string
+		var done stored.Done
+		if e.Place != nil {
+			if e.Place.IfOwn && old == "" {
+				continue // it counts once the folder has a list of its own
+			}
+			text, err = m.placed(t, *e.Place, cur)
+			if err == nil && text == values.Text(t.key, cur, t.folder) {
+				if !e.Place.IfOwn {
+					none = append(none, i)
+					p.note(leftOutText + stored.SettingOf(t.key.Name(), t.of()))
+				}
+				continue
+			}
+		} else {
+			text, done, err = sc.TextOf(t.key, values.Text(t.key, cur, t.folder))
+		}
+		if err != nil && e.Place != nil {
+			return nil, err
+		}
 		if err != nil && !errors.Is(err, settings.ErrNoItem) {
 			return nil, sc.Refused(err, false)
 		}
@@ -169,18 +189,18 @@ func (m *Module) many(a stored.Many) (*many, error) {
 			c.Add, c.Drop = only.Add, only.Drop
 			wrote = t.writtenItems(done.Items)
 		}
-		if text == old && !m.leftOut(t) { // also a value an earlier try wrote
+		if text == old && !m.leftOut(t) && e.Place == nil { // also a value an earlier try wrote
 			none = append(none, i)
-			p.note("Left out, as nothing changes: " + stored.SettingOf(t.key.Name(), t.of()))
+			p.note(leftOutText + stored.SettingOf(t.key.Name(), t.of()))
 			continue
 		}
 		if was := stored.TextIn(e.Old); was != nil && *was != old {
 			return nil, meanwhile(t.key.Name(), t.folder, values.Listed(values.Text(t.key, cur, t.folder)))
 		}
-		if !sc.ByItems() { // items go into the list as it is then
+		if !sc.ByItems() && e.Place == nil { // items go into the list as it is then
 			c.Old = stored.InJSON(old)
 		}
-		if e.Set == nil { // no revert, which writes back what stood there
+		if e.Set == nil && (e.Place == nil || !e.Place.Undo) { // no revert, which writes back what stood there
 			if err := core.SettingRefused(m.c, t.key.Name(), t.of(), values.Text(t.key, cur, t.folder), text); err != nil {
 				return nil, stored.Usage(t.key.Name() + ": " + err.Error() + ".")
 			}
@@ -198,6 +218,9 @@ func (m *Module) many(a stored.Many) (*many, error) {
 			edit = m.itemsEdit(sc, t, text)
 		} else if sc.Undoes != nil {
 			edit = m.undoEdit(sc, t, text)
+		}
+		if e.Place != nil {
+			edit = m.placeEdit(*e.Place, t, text)
 		}
 		p.edits[t.file] = append(p.edits[t.file], edit)
 		p.Keys = append(p.Keys, stored.KeyChange{Folder: t.folder, Path: t.path, Name: t.key.Name(), Old: old, New: text})
@@ -262,6 +285,9 @@ func (m *Module) many(a stored.Many) (*many, error) {
 			if row.Items == "" {
 				row.Says = t.key.Name() + " to " + values.Plain(strings.TrimSuffix(row.New, " (default)")) + every
 			}
+		}
+		if l := m.listChange(t, next); l != nil {
+			p.Lists, p.ordered = append(p.Lists, *l), append(p.ordered, t.written())
 		}
 		p.Rows = append(p.Rows, row)
 		for _, n := range append(modeNotes(t, p.Keys[i].New), startNotes(t, p.Keys[i].Old, p.Keys[i].New)...) {
@@ -348,7 +374,7 @@ func (m *Module) claudeEdit(p *many, e *stored.Part, cc stored.Claude, next *set
 		if all := append(slices.Clip(cc.Add), cc.Drop...); len(all) > 0 {
 			p.leftOut(stored.SettingOf(e.Path, folder), wording.ItemsText(all))
 		} else {
-			p.note("Left out, as nothing changes: " + stored.SettingOf(e.Path, folder))
+			p.note(leftOutText + stored.SettingOf(e.Path, folder))
 		}
 		return false, nil
 	}
@@ -535,6 +561,15 @@ func (m *Module) planMany(r change.PlanRequest) (change.Plan, error) {
 	}
 	out := change.Plan{Target: n, What: n + ": " + strings.Join(what, "; "), Diff: strings.Join(diffs, ""),
 		Sentence: p.summary(), Lines: append(lines, p.notes...), Targets: p.targets, Content: p.content, NeedsConfirm: p.needsYes(), Details: p.ManyDetails}
+	if inSession(r.Caller) && len(p.Lists) > 0 {
+		ofSession(out.Targets, p.ordered, r.Caller)
+		if sentence, lines, short, ok := m.listsText(p); ok {
+			out.Sentence, out.Lines, out.Short = sentence, lines, short
+			if short {
+				out.What = sentence
+			}
+		}
+	}
 	if len(folders) == 1 {
 		out.Folder = folders[0]
 		out.Target = map[string]string{"": "the host", core.EntryFolder: "the entry"}[folders[0]]
@@ -592,6 +627,7 @@ func (m *Module) applyMany(a *change.Applying) {
 			args.Changes[i].Old, args.Changes[i].Any = nil, c.Path != "" || c.Key == values.KeyByHand && was.Hand != nil && was.Hand.Begun
 		}
 	}
+	m.placedAlready(&args, was, again)
 	p, err := m.many(args)
 	if err != nil {
 		if again {
@@ -674,6 +710,11 @@ func (m *Module) found(r confirm.Record, d stored.ManyDetails, again bool) store
 		placed, is := declared.(settings.Placed)
 		if again || ok && is && placed.Own(m.c.Settings(), k.Folder) == k.New {
 			d.Keys = append(d.Keys, k)
+			for _, l := range was.Lists {
+				if l.Key == k.Name && (l.Folder == k.Folder || l.Folder == core.EntryFolder) {
+					d.Lists = append(d.Lists, l)
+				}
+			}
 			folder := k.Folder
 			if ok && declared.Scope() == decl.Entry {
 				folder = core.EntryFolder
@@ -749,6 +790,10 @@ func did(a *change.Applying, verb string, what []string) {
 // applyKeys writes nestbox's own settings of a change of several, a file at a
 // time, and arranges what they need.
 func (m *Module) applyKeys(a *change.Applying, p *many) {
+	if err := m.listsHold(p); err != nil && a.Progress() == "" { // before anything is written
+		a.Refuse(err)
+		return
+	}
 	before := m.c.Settings()
 	m.copies.ChangeID = a.Change.ID
 	var err error
@@ -768,6 +813,7 @@ func (m *Module) applyKeys(a *change.Applying, p *many) {
 		a.Fail(err)
 		return
 	}
+	m.answerLists(a)
 	a.Done()
 }
 
@@ -834,7 +880,9 @@ func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
 	var a, did stored.Many
 	_ = json.Unmarshal([]byte(r.Content), &did)
 	for _, k := range d.Keys {
-		if items, ok := m.itemsBack(did, k); ok && listed(k.Folder) {
+		if back, ok := m.placeBack(r, did, d, k); ok && listed(k.Folder) {
+			a.Changes = append(a.Changes, back)
+		} else if items, ok := m.itemsBack(did, k); ok && listed(k.Folder) {
 			a.Changes = append(a.Changes, items)
 		} else if listed(k.Folder) {
 			back := stored.Part{Key: k.Name, Folder: k.Folder, Remove: k.Old == "", Set: stored.InJSON(k.New), Undoes: items.Undoes}
@@ -875,6 +923,9 @@ func (m *Module) manyOutcome(r confirm.Record) string {
 	}
 	if len(d.Rows) == 0 {
 		return "Every setting was as asked for already."
+	}
+	if d.Answer != "" {
+		return d.Answer
 	}
 	out := counts(len(d.Rows)) + " were changed."
 	if len(d.Rows) == 1 {

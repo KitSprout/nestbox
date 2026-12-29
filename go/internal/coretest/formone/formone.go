@@ -51,6 +51,7 @@ CREATE TABLE launch_files_was (folder TEXT PRIMARY KEY, content BLOB NOT NULL);
 INSERT INTO launch_files_was SELECT service_name, content FROM launch_files;
 DROP TABLE launch_files;
 ALTER TABLE launch_files_was RENAME TO launch_files;
+ALTER TABLE changes DROP COLUMN asked_session;
 ALTER TABLE changes DROP COLUMN diff;
 ALTER TABLE changes DROP COLUMN folder;
 ALTER TABLE changes RENAME COLUMN what TO description;

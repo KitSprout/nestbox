@@ -49,8 +49,8 @@ type ReportNote struct {
 	Reason  string     // why the last try was not taken; "" when it was
 }
 
-// reportNote is how far the report is; nothing while it is off.
-func (x *Installed) reportNote() ReportNote {
+// ReportNow is how far the report is; nothing while it is off.
+func (x *Installed) ReportNow() ReportNote {
 	if x.Record.Report == nil || !x.Record.Report.On {
 		return ReportNote{}
 	}
@@ -59,7 +59,7 @@ func (x *Installed) reportNote() ReportNote {
 
 // NotTaken says why the last report was not taken; "" when it was.
 func (x *Installed) NotTaken() string {
-	n := x.reportNote()
+	n := x.ReportNow()
 	if n.Reason == "" {
 		return ""
 	}
@@ -71,10 +71,10 @@ func (x *Installed) NotTaken() string {
 }
 
 // listedReport is nil when the extension asks for no report.
-func (x *Installed) listedReport() *LastRun {
+func listedReport(x *Installed) *LastRun {
 	if x.Manifest.Report == nil {
 		return nil
 	}
-	n := x.reportNote()
+	n := x.ReportNow()
 	return &LastRun{LastAt: n.TakenAt, NextAt: n.NextAt, Reason: n.Reason}
 }

@@ -337,6 +337,11 @@ func (v *view) id(address string) string {
 // read makes the reading. open are Claude Code's own records of the sessions, nil while
 // nobody read them.
 func (m *Module) read(tx *store.Tx, open map[string]claudetext.OpenSession) (*view, error) {
+	return m.readWith(tx, open, func(*plan.Input) {})
+}
+
+// readWith is read with other lists than those in force, which suppose puts in.
+func (m *Module) readWith(tx *store.Tx, open map[string]claudetext.OpenSession, suppose func(*plan.Input)) (*view, error) {
 	now := m.c.Now()
 	w, err := parties.Look(m.c, tx)
 	if err != nil {
@@ -398,6 +403,7 @@ func (m *Module) read(tx *store.Tx, open map[string]claudetext.OpenSession) (*vi
 	known := parties.Known(m.c, w)
 	h := lists.Host{Set: m.c.Settings(), Known: known, Since: func(list, item string) time.Time { return since[tables.ItemKey{List: list, Item: item}] }}
 	v.in.Lists, v.in.Default = h.All()
+	suppose(&v.in)
 	for _, f := range w.Folders {
 		enabled, told := m.c.Facts().Enabled(f)
 		v.in.Folders[f] = plan.Folder{OtherAccount: m.c.Facts().OtherAccount(ipc.Folder(f)), Disabled: told && !enabled,
@@ -1050,7 +1056,13 @@ func (m *Module) settingSays(key, folder string) string {
 	if !is {
 		return notice.Says(m.c.Settings(), key, parties.Hosts(m.c))
 	}
-	c := lists.Changed{Data: m.isData, Carriers: func(string) []string { return nil }, Waiting: map[int]lists.Waiting{}}
+	return m.listSays(list, nil)
+}
+
+// listSays tells that of a list; isNew, where it is given, says which items a change put in
+// that was told of already.
+func (m *Module) listSays(list string, isNew func(item any) bool) string {
+	c := lists.Changed{Quiet: notice.Off(m.c.Settings()), Data: m.isData, Carriers: m.carriers(), Waiting: map[int]lists.Waiting{}}
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := m.read(tx, nil)
 		if err != nil {
@@ -1063,6 +1075,13 @@ func (m *Module) settingSays(key, folder string) string {
 			return nil // it follows the host's list again
 		}
 		c.Was = items.Read(list, m.before[list], nil)
+		if isNew != nil {
+			c.New = map[int]bool{}
+			for i, it := range c.Now.Items {
+				c.New[i] = isNew(it.Written)
+			}
+			c.Told = c.New
+		}
 		for id, d := range v.Plan().Decisions {
 			if d.Item < 0 || d.List != c.Now.Folder || !d.Next.ComesIn() {
 				continue

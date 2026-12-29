@@ -203,6 +203,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `LineTaker` | reader | whether a session in a permission mode takes a line from outside |
   | `CapabilityReader` | reader | what is known of a capability of a Claude Code version |
   | `SettingCheck` | setting part | why a value that somebody sets cannot be taken |
+  | `ListKeeper` | setting part | where an item goes in a list whose order counts, and a change of it in words |
   | `NextSettings` | setting part | why settings cannot stand together as a change leaves them, and what they cost |
   | `DeliveryReader` | reader | what is set to come into a folder's sessions |
   | `UsageLimitReader` | reader | the usage limit of the account that the readings tell of |

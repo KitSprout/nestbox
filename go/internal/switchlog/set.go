@@ -392,7 +392,7 @@ type Set struct {
 // Sets are the complete sets of the data location, the newest first. The error
 // names those whose list cannot be read; the others are given all the same.
 func Sets(lay layout.Layout) ([]Set, error) {
-	names, err := setNames(lay)
+	names, err := SetNames(lay)
 	var out []Set
 	for _, n := range names {
 		l, lerr := ReadList(lay.BackupSet(n))
@@ -414,7 +414,7 @@ func DropSets(lay layout.Layout, keep string) error {
 	if l, err := ReadList(lay.BackupSet(keep)); err != nil || l == nil {
 		return err
 	}
-	names, err := setNames(lay)
+	names, err := SetNames(lay)
 	for _, n := range names {
 		if n < keep {
 			err = errors.Join(err, DropSet(lay, n))
@@ -423,8 +423,8 @@ func DropSets(lay layout.Layout, keep string) error {
 	return err
 }
 
-// setNames are the folders of the sets, the newest first by their names.
-func setNames(lay layout.Layout) ([]string, error) {
+// SetNames are the folders of the sets, the newest first by their names.
+func SetNames(lay layout.Layout) ([]string, error) {
 	entries, err := os.ReadDir(lay.DBBackups())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil

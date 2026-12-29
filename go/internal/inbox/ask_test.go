@@ -617,7 +617,7 @@ func TestAListThatIsSetAnewIsCheckedAgainstTheSessionsAndSaysWhatItDoes(t *testi
 	}
 	w.settings(w.h.Layout.HostSettings, "defaults.deliver = [{way = \"next_turn\", session = \"notes/1\"}]\n")
 	got := w.c.SettingSays("defaults.deliver", "")
-	if !strings.HasPrefix(got, "2 messages are waiting and come in by item 1, the oldest from ") || !strings.HasSuffix(got, "Once notes/1 is archived, its messages wait in the inbox until an item names another session.") {
+	if !strings.HasPrefix(got, "2 messages are waiting and come in by item 1, the oldest from ") || !strings.HasSuffix(got, "Once notes/1 is archived, its messages wait in the inbox until an item names another session. Nothing tells you of messages that wait so; 'nestbox settings set inbox.notice.way next_turn' has nestbox do it.") {
 		t.Errorf("%q", got)
 	}
 	w.settings(w.h.Layout.HostSettings, "defaults.deliver = [{way = \"next_turn\", session = \"web/1\"}]\n")

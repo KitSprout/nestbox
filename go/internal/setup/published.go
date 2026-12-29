@@ -24,6 +24,9 @@ import (
 // program's own install, which takes the place of this process: all of it where nothing
 // was in place or that very version was, the other steps after a switch.
 
+// afterSince is the first version whose install takes up what the one before it did.
+const afterSince = "0.5.0"
+
 // errAimed: the version in place is another one than the release was chosen for.
 var errAimed = errors.New("another version of nestbox was put in place meanwhile")
 
@@ -38,7 +41,8 @@ type published struct {
 	fetch []releases.Contents // those that convert the data on the way, in order, then the release
 	byWay []string
 	host  placing.Host
-	from  string // the version in place that it was chosen for
+	info  releases.Info // of the release itself
+	from  string        // the version in place that it was chosen for
 }
 
 // platformUpdates is the stop where the platform brings nestbox's versions.
@@ -70,19 +74,21 @@ func (st *state) aim(ctx context.Context) error {
 			return &outcome.Own{Exe: at.link}
 		}
 		inPlace = "" // its program is damaged or gone: it is fetched, whatever is in place
-	case otherVersion(want, at.version) && releases.Compare(want, at.version) < 0:
-		return st.refusal(switchlog.StageCheck, "", fmt.Errorf("it is older than the version in place, %s", at.version))
 	}
 	src, err := st.cfg.Releases()
 	if err != nil {
 		return st.refusal(switchlog.StageFetch, logx.CodeOf(err), err)
 	}
 	set := &published{from: at.version, host: placing.Host{Src: src, Layout: st.cfg.Layout, Clock: st.cfg.Clock, ReadExe: st.cfg.ReadExe}}
-	if err := st.find(ctx, set, inPlace); err != nil {
+	find, back := st.find, st.earlier(at.version)
+	if back {
+		find = st.findEarlier
+	}
+	if err := find(ctx, set, inPlace); err != nil {
 		return st.orCancelled(ctx, err)
 	}
-	to := set.fetch[len(set.fetch)-1].Info
-	st.cfg.Forms = func(ctx context.Context) (DataForms, error) { return st.cfg.FormsFor(ctx, to.Reads) }
+	set.info = *set.fetch[len(set.fetch)-1].Info
+	st.cfg.Forms = func(ctx context.Context) (DataForms, error) { return st.cfg.FormsFor(ctx, set.info.Reads) }
 	if err := st.room(ctx, set); err != nil {
 		return st.orCancelled(ctx, err)
 	}
@@ -97,8 +103,8 @@ func (st *state) aim(ctx context.Context) error {
 	}
 	exe := st.cfg.Layout.NestboxExe(want)
 	// Without a system service that program switches the host itself, but it does not know
-	// by way of which releases.
-	if at.link == "" || !st.registered() && len(set.byWay) == 0 {
+	// by way of which releases, and an earlier one not how the data goes back.
+	if at.link == "" || !st.registered() && len(set.byWay) == 0 && !back {
 		return &outcome.Own{Exe: exe}
 	}
 	st.target = set
@@ -118,7 +124,10 @@ func (st *state) aimed() error {
 
 // goesOver is the end of this process after its switch: the program that is in place now
 // does the other steps of an install.
-func (st *state) goesOver() error {
+func (st *state) goesOver(ctx context.Context) error {
+	if v := st.cfg.Version; releases.Compare(v, afterSince) < 0 && st.pending == "" {
+		return st.conclude(ctx, false) // it could not say what this one did
+	}
 	own := &outcome.Own{Exe: st.cfg.Self}
 	if j, err := switchlog.Read(st.cfg.Layout.SwitchJournal()); err == nil && j != nil {
 		own.After = &outcome.After{Switch: j.ID, Online: st.wereOnline}

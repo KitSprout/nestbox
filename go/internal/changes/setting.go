@@ -205,9 +205,21 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		sentence, lines = m.itemsText(t, len(sc.Add) > 0, done, timing, notes)
 		sc, targets = sc.Only(done.Items), t.writtenItems(done.Items)
 	}
-	return change.Plan{Target: targetText, What: t.key.Name() + ": " + values.Change(old, now),
+	details := found(t, cur, sc, done.Left)
+	details.List = m.listChange(t, next)
+	plan := change.Plan{Target: targetText, What: t.key.Name() + ": " + values.Change(old, now),
 		Sentence: sentence, Lines: lines, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
-		Targets: targets, Folder: t.of(), Content: sc, Old: old, New: now, Details: found(t, cur, sc, done.Left)}, nil
+		Targets: targets, Folder: t.of(), Content: sc, Old: old, New: now, Details: details}
+	if details.List != nil && inSession(r.Caller) {
+		ofSession(plan.Targets, []confirm.Target{t.written()}, r.Caller)
+		if asked := core.ListsOf(m.c).Asked([]change.ListChange{*details.List}); len(asked) > 0 {
+			plan.What, plan.Sentence, plan.Lines, plan.Short = asked[0], asked[0], asked[1:], true
+			if len(done.Left) > 0 {
+				plan.Lines = append(plan.Lines, wording.LeftOut(len(sc.Add) > 0, done.Left))
+			}
+		}
+	}
+	return plan, nil
 }
 
 // found is what a change of the target finds in the settings; left are the items it
@@ -420,9 +432,12 @@ func (m *Module) settingOutcome(r confirm.Record) string {
 	if short, ok := strings.CutPrefix(r.Target, "folder "); ok {
 		of = " for " + short
 	}
-	out := fmt.Sprintf("%s is %s%s.", sc.Key, values.Person(r.New), of)
 	var d stored.SettingDetails
 	_ = json.Unmarshal([]byte(r.Details), &d)
+	if d.Answer != "" {
+		return d.Answer
+	}
+	out := fmt.Sprintf("%s is %s%s.", sc.Key, values.Person(r.New), of)
 	if len(d.Left) > 0 && !r.NeedsConfirm { // else the text that was asked about says it
 		out += " " + wording.LeftOut(len(sc.Add) > 0, d.Left) + "."
 	}
@@ -542,7 +557,11 @@ func (m *Module) applySetting(a *change.Applying) {
 		if text == "" { // the key goes out
 			counts = *sc.Unset
 		}
-		a.Wrote(now, counts, found(t, before, sc, was.Left)) // another change may have made the list since
+		details := found(t, before, sc, was.Left) // another change may have made the list since
+		if core.ListsOf(m.c).Owns(t.key.Name()) {
+			details.List = &change.ListChange{Key: t.key.Name(), Folder: t.of(), Was: now, Now: counts, Leaves: details.Leaves != "" && text != ""}
+		}
+		a.Wrote(now, counts, details)
 	case sc.ByItems():
 		// The list that was shown is written, and only over the one it was made from.
 		text = a.Change.New
@@ -583,6 +602,7 @@ func (m *Module) applySetting(a *change.Applying) {
 		return
 	}
 	m.effects(before, true, a.Change.ID, sc.Now)
+	m.answerLists(a)
 	a.Done()
 }
 

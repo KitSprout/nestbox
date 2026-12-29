@@ -14,12 +14,10 @@ import (
 	"nestbox/internal/textfmt"
 )
 
-// What the user chooses for an extension is one object (Choices). What is asked for is
-// that object or the parts of it that are meant: at a terminal those that the menu
-// changed, in the entry those that the session names.
-
 // Wanted are the parts of the choices that a change is to set. One that is left out
-// stays as it is.
+// stays as it is. What the user chooses for an extension is one object (Choices); what is
+// asked for is that object or the parts of it that are meant: at a terminal those that the
+// menu changed, in the entry those that the session names.
 type Wanted struct {
 	Settings map[string]json.RawMessage `json:"settings,omitempty" doc:"by the key of each setting, its value; null takes it out, so that its default counts" is:"an object by key; a secret setting is given at a terminal only"`
 	Sessions map[string]Who             `json:"sessions,omitempty" doc:"by the name of each action, which folders' sessions Claude may run it in" is:"an object by action, each {all, folders}; neither is nowhere"`
@@ -50,9 +48,9 @@ func (w Wanted) Empty() bool {
 
 // The capabilities whose choices can be taken back to where nobody was asked about them.
 const (
-	partMessages = "messages"
-	partService  = "service"
-	partReport   = "report"
+	PartMessages = "messages"
+	PartService  = "service"
+	PartReport   = "report"
 )
 
 // Chooser puts what is wanted into the record of an extension with the manifest M.
@@ -260,7 +258,7 @@ func (c Chooser) messages(rec *Record, w Wanted) error {
 		return nil
 	}
 	if m == nil {
-		return c.none(partMessages, "messages")
+		return c.none(PartMessages, "messages")
 	}
 	s := rec.Sending()
 	if rec.Messages == nil { // nobody was asked about them so far
@@ -315,7 +313,7 @@ func (c Chooser) service(rec *Record, w Wanted) error {
 	switch {
 	case w.Service == nil:
 	case c.M.Service == nil:
-		return c.none(partService, "background service")
+		return c.none(PartService, "background service")
 	default:
 		rec.ServiceAsked, rec.ServiceOff = true, !w.Service.On
 	}
@@ -342,7 +340,7 @@ func (c Chooser) report(rec *Record, w Wanted) error {
 		return nil
 	}
 	if c.M.Report == nil {
-		return c.none(partReport, "report")
+		return c.none(PartReport, "report")
 	}
 	now := c.M.Report.Proposed()
 	if rec.Report != nil {
@@ -412,7 +410,7 @@ func (w *Wanted) others(from, to Record, m *manifest.Manifest) {
 			if w.Sessions == nil {
 				w.Sessions = map[string]Who{}
 			}
-			w.Sessions[a.Name] = to.Allowed[a.Name].who()
+			w.Sessions[a.Name] = to.Allowed[a.Name].Who()
 		}
 	}
 	if m.Messages != nil && to.Messages != nil {
@@ -428,7 +426,7 @@ func (w *Wanted) others(from, to Record, m *manifest.Manifest) {
 			}
 		}
 		if manifest.Takes(m.Messages.Subscribe, manifest.TakesMessage) && (anew || !sameWho(had.From, now.From)) {
-			from := now.From.who()
+			from := now.From.Who()
 			some.Senders = &from
 		}
 		if anew || some != (WantedMessages{}) {
@@ -459,13 +457,13 @@ func PutBack(was, is Record, m *manifest.Manifest) (w Wanted, unasked []string) 
 	}
 	w.others(is, was, m)
 	if m.Messages != nil && was.Messages == nil && is.Messages != nil {
-		unasked = append(unasked, partMessages)
+		unasked = append(unasked, PartMessages)
 	}
 	if m.Service != nil && !was.ServiceAsked && is.ServiceAsked {
-		unasked = append(unasked, partService)
+		unasked = append(unasked, PartService)
 	}
 	if m.Report != nil && was.Report == nil && is.Report != nil {
-		unasked = append(unasked, partReport)
+		unasked = append(unasked, PartReport)
 	}
 	return w, unasked
 }
@@ -474,11 +472,11 @@ func PutBack(was, is Record, m *manifest.Manifest) (w Wanted, unasked []string) 
 func (r *Record) Unask(parts []string) {
 	for _, p := range parts {
 		switch p {
-		case partMessages:
+		case PartMessages:
 			r.Messages = nil
-		case partService:
+		case PartService:
 			r.ServiceAsked, r.ServiceOff = false, false
-		case partReport:
+		case PartReport:
 			r.Report = nil
 		}
 	}
@@ -487,13 +485,13 @@ func (r *Record) Unask(parts []string) {
 // ChoiceRows are what is chosen for the extension as a label and a value each, as its
 // menu names them; how its messages come in is not among them. A secret says only
 // whether it has a value.
-func (x *Installed) ChoiceRows() [][2]string {
+func ChoiceRows(x *Installed) [][2]string {
 	m := x.Manifest
 	var rows [][2]string
 	add := func(label, value string) { rows = append(rows, [2]string{label, value}) }
 	for _, s := range m.Settings {
 		v, ok := x.Value(s)
-		add(s.Ask, SettingShown(s, v, ok, x.lay.Home))
+		add(s.Ask, SettingShown(s, v, ok, x.Home()))
 	}
 	for _, a := range m.Actions() {
 		add("Claude can "+a.Brief, WhoShown(x.Record.Allowed[a.Name]))

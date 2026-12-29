@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
+	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 )
@@ -198,8 +200,8 @@ func TestTheUpdateNamedOnAHostBelowTheMinimumBringsEveryServiceOnline(t *testing
 // The program of the release before, built from its tag, goes to this one by
 // its own update run, its services running. First no service comes online on this
 // version: everything goes back, and that release runs on the data it had, byte
-// for byte. Asked again it switches, and what it had stored is there. From here
-// a journal that puts the copy back brings the host to that release again.
+// for byte. Asked again it switches, and what it had stored is there. An install of
+// that release puts the copy back once it is confirmed and brings the host to it again.
 func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	before := releaseProgram(t) // alone, not beside scenarios whose waits are real time
 	scenario(t)
@@ -292,12 +294,31 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	}
 	lost := send("inbox_send", "text")
 
-	back := &switchlog.Journal{ID: switchlog.NewID(realClock.Now(), oldVersion), Caller: switchlog.CallerInstall, Kind: switchlog.KindRestore,
-		From: newVersion, To: oldVersion, OnFailure: switchlog.OnFailureReport, Set: j.Set}
-	back.Begin(switchlog.StageBackup, realClock.Now())
-	o.writeJournal(back)
-	o.handOver()
+	b, err := os.ReadFile(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := fakerelease.NewNestbox(t)
+	site.PublishInfo(releases.Info{Version: oldVersion, MinimumCompatible: oldVersion, ConvertsFrom: oldVersion,
+		Reads: map[string]int{"database": 1, "settings": 1, "switch": 1, "backup_set": 1, "spool": 1, "session_backup": 1}}, b)
+	c := o.version(newVersion)
+	c.cmdEnv = append(slices.Clone(c.cmdEnv), "NESTBOX_TEST_RELEASE_SITE="+site.URL, "NESTBOX_TEST_RELEASE_REPO="+fakerelease.NestboxRepo,
+		"NESTBOX_TEST_RELEASE_KEY="+site.KeyBase64())
+	c.termTime = 2 * patience
+	asks := []string{"nestbox " + newVersion + " → " + oldVersion, "The data goes back to the copy of ", "Written since then and lost:"}
+	unasked := c.command("install", "--version", oldVersion)
+	says(t, "without a terminal", result{stdout: unwrapped(unasked.stdout), code: unasked.code}, 3, asks...)
+	if !strings.Contains(unasked.stderr, "needs your yes") || o.journal().ID != j.ID {
+		t.Errorf("without a terminal: %s", unasked)
+	}
+	has(newVersion, lost)
+	out, code := c.onTerminal("install", "--version", oldVersion)
+	says(t, "going back", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, append(asks, "Go back to "+oldVersion+"? [y/N]", "nestbox is installed. The entry is online")...)
+	back := o.journal()
 	o.wantResult(back.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	if back.Kind != switchlog.KindRestore || back.Set != j.Set || back.Caller != switchlog.CallerInstall {
+		t.Errorf("the journal: %+v", back)
+	}
 	has(oldVersion, first, second)
 	if r := o.command("inbox", "read", lost); r.code == 0 {
 		t.Errorf("a message of after the copy is there: %s", r)

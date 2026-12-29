@@ -17,7 +17,6 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
-	"nestbox/internal/inbox/lists"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/stored"
@@ -552,14 +551,6 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 	m.marked(was) // for the extension it was for, it is gone
 	return out, nil
 }
-
-// subscribeOp answers a session that asks for messages of its own, or for none any more:
-// that stands in the settings.
-func (m *Module) subscribeOp(call *core.Call) {
-	call.Fail(refusedErr("%s", capital(lists.ErrAskSettings.Error())+"."))
-}
-
-func capital(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 
 // planDelete describes deleting a message.
 func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {

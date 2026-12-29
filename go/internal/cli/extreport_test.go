@@ -70,7 +70,7 @@ func shipping(t *testing.T) (console.Env, *reportWarden) {
 	t.Helper()
 	env := demo(t, nil)
 	w := &reportWarden{tried: extension.ReportTried{Taken: true}}
-	env.Client, env.Decls = listing{t: t, lay: env.Layout, next: w}, reportDecls()
+	env.Client, env.Decls = extWarden{t: t, lay: env.Layout, next: w}, reportDecls()
 	writeExtension(t, env.Layout.Home, "ship", shipManifest, nil)
 	return env, w
 }

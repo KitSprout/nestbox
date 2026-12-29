@@ -58,14 +58,14 @@ func ParseHealthEvery(text string) (time.Duration, error) {
 }
 
 // HasCheck says whether the extension has a health check that can be run now.
-func (x *Installed) HasCheck() bool {
+func HasCheck(x *Installed) bool {
 	return x.Manifest != nil && x.Manifest.Health != nil && x.Problem == ""
 }
 
 // Check runs the health check of the extension once, with environ, and gives what it
 // says; false where it was stopped, or cannot be run.
 func Check(ctx context.Context, lay layout.Layout, x *Installed, clk clock.Clock, environ []string) (Health, bool) {
-	if !x.HasCheck() {
+	if !HasCheck(x) {
 		return Health{}, false
 	}
 	h := x.Manifest.Health
@@ -74,7 +74,7 @@ func Check(ctx context.Context, lay layout.Layout, x *Installed, clk clock.Clock
 		limit = manifest.QueryTimeout
 	}
 	environ = FirstInPath(environ, []string{filepath.Dir(lay.Bin())})
-	res, err := Run{Ext: x, Command: manifest.Command{Run: h.Run}, Caller: ByNestbox, Dir: lay.ExtensionData(x.Name), Environ: environ,
+	res, err := Run{Layout: lay, Ext: x, Command: manifest.Command{Run: h.Run}, Caller: ByNestbox, Dir: lay.ExtensionData(x.Name), Environ: environ,
 		Apart: true, Timeout: limit, Clock: clk, LookPath: manifest.LookPathIn(environ)}.Do(ctx)
 	if res.Stopped {
 		return Health{}, false
