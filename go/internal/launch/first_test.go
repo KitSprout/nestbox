@@ -279,3 +279,33 @@ func TestTheWaitForTheSessionOutlastsACrash(t *testing.T) {
 		t.Errorf("after a crash: %+v, was %+v", got, named)
 	}
 }
+
+// While the keeper waits to start a crashed service again, and while the service is held,
+// its record is left alone: the first starts at a time that the warden does not know.
+func TestNothingIsNamedWhileTheServiceIsHeldOrWaitsAfterACrash(t *testing.T) {
+	t.Parallel()
+	w, record := firstWorld(t, recordOfNone)
+	w.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateBackoff})
+	w.c.Services().InvalidateSpecs()
+	w.h.Settle()
+	w.c.Servers().Start("web")
+	if got := w.holds(record); got != recordOfNone {
+		t.Errorf("after a crash: %s", got)
+	}
+
+	w, record = firstWorld(t, recordOfNone)
+	w.c.Services().Hold(ipc.Folder("web"), "login_invalid")
+	w.h.Settle()
+	w.c.Servers().Stop("web")
+	w.h.Settle()
+	w.c.Services().InvalidateSpecs()
+	w.h.Settle()
+	if got := w.holds(record); got != recordOfNone || w.h.Keeper.PID("web") != 0 {
+		t.Fatalf("held: %s", got)
+	}
+	w.c.Services().Release(ipc.Folder("web"), "login_invalid")
+	w.h.Settle()
+	if got := w.holds(record); got != recordOfB || w.h.Keeper.PID("web") == 0 {
+		t.Errorf("no longer held: %s", got)
+	}
+}

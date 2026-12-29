@@ -10,6 +10,7 @@ Host, read <time>
   claude_missing:    the time by which your login ends; the day that Claude Code's text gives is used, and without that nobody reminds you; claude auth status shows the login
   claude_missing:    which account is logged in; nestbox does not notice a login to another account; claude auth status shows it
   claude_missing:    a way to agree to Remote Control beforehand; a service asks once, and you answer it in a terminal
+  claude_missing:    a way to choose the session that is open again after a restart; after a restart a message waits until you open its session
   claude_update:     auto, channel latest; up to date; last check <time>
   entry_sender_only: off
   inbox:             3 unread (studio/web/1 3)
