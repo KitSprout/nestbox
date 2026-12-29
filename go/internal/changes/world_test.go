@@ -122,9 +122,13 @@ type others struct {
 }
 
 func (o *others) Name() string { return "others" }
+
+// keyShowIn stands for the setting of the inbox that names a session.
+var keyShowIn = settings.OptString("inbox.notice.show_in", decl.Host, settings.Doc("A session."))
+
 func (o *others) Declare(d *decl.Decl) {
 	d.Key(keyPath, keyShort, keyMode, keyCapacity, keyAllSpawn, keySpawn, keyEntrySp, keyCreate, keyFlags, keyEntryMode, keyBlackFl, keyInterval, keyRetention, keyUpdate, keyScope,
-		keyFolderScope, keyEntryScope, keyFolderPeer, keyEntryPeer, keyDeliver, keyEntryDeliver, keyFolderDeliver)
+		keyFolderScope, keyEntryScope, keyFolderPeer, keyEntryPeer, keyDeliver, keyEntryDeliver, keyFolderDeliver, keyShowIn)
 	if o.noKey {
 		d.Key(keyNestboxUpd)
 	}

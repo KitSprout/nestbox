@@ -262,6 +262,25 @@ func (r *reader) unknown(field, value string, why error) {
 // and had.
 func ReadSender(w string, hosts []string) (Sender, error) { return (&reader{hosts: hosts}).sender(w) }
 
+// ReadSession reads the address of a session, which it gives without the host.
+func ReadSession(w string, hosts []string) (string, error) {
+	if _, address, _ := (&reader{hosts: hosts}).address(w); address != "" {
+		return address, nil
+	}
+	return "", noSession(w)
+}
+
+// CheckSession says why the session at the address cannot be named on this host.
+func CheckSession(address string, k Known) error {
+	return Session{Address: address, Folder: folderOf(address)}.check("", k)
+}
+
+// SessionsOf names the sessions of a folder that can be named; "" for none.
+func SessionsOf(folder string, k Known) string { k.New = false; return sessionsOf(folder, k) }
+
+// Timing reads the timing of what is scheduled, a table with at and days, or every.
+func Timing(table map[string]any) (schedule.Schedule, error) { return timing(table) }
+
 // sender reads a value of from.
 func (r *reader) sender(w string) (Sender, error) {
 	const forms = "it is a folder, a session such as git/3, extension:<name> or the address of an extension's target"
