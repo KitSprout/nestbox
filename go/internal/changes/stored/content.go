@@ -178,6 +178,9 @@ type Setting struct {
 	Add    decl.Items `json:"add,omitempty" doc:"what to add to a list" is:"an item, or a list of several"`
 	Drop   decl.Items `json:"drop,omitempty" doc:"what to take out of a list" is:"an item, or a list of several"`
 	Now    bool       `json:"now,omitempty" doc:"restart the service at once for a start option, not when it is idle"`
+	// Unset is set for the revert of items added to a list that was not set: what
+	// counted then. The key goes out once the list holds that alone again.
+	Unset *string `json:"unset,omitempty" set:"nestbox"`
 	// Back is set for the revert of a change of plugin.by_hand: what Claude Code's user
 	// settings held.
 	Back *ccsettings.HandPlugin `json:"back,omitempty" set:"nestbox"`
@@ -255,6 +258,9 @@ func (sc Setting) TextOf(k decl.Key, now string) (text string, done Done, err er
 			for i, it := range names {
 				names[i] = values.ShownText(it)
 			}
+		}
+		if err == nil && sc.Unset != nil && (text == *sc.Unset || text == "[]" && *sc.Unset == "") {
+			text = ""
 		}
 	default:
 		text, err = settings.ParseText(k, *sc.Value)

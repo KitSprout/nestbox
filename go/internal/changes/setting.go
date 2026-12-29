@@ -522,7 +522,11 @@ func (m *Module) applySetting(a *change.Applying) {
 		}
 		var was stored.SettingDetails
 		_ = json.Unmarshal([]byte(a.Change.Details), &was)
-		a.Wrote(now, text, found(t, before, sc, was.Left)) // another change may have made the list since
+		counts := text
+		if text == "" { // the key goes out
+			counts = *sc.Unset
+		}
+		a.Wrote(now, counts, found(t, before, sc, was.Left)) // another change may have made the list since
 	case sc.ByItems():
 		// The list that was shown is written, and only over the one it was made from.
 		text = a.Change.New
@@ -607,6 +611,9 @@ func (m *Module) revertSetting(r confirm.Record) (json.RawMessage, error) {
 			return json.Marshal(stored.PutBack(sc.Key, sc.Folder, ""))
 		}
 		if back, ok := undone(sc, r.Old, r.New); ok && (len(sc.Add) > 0 || now != r.New) {
+			if known && own == "" && len(sc.Add) > 0 {
+				back.Unset = &r.Old
+			}
 			return json.Marshal(back)
 		}
 	}
