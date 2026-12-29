@@ -417,11 +417,13 @@ A folder's service settings file was changed, probably by a command in a session
 
 ### `settings_rolled_back`
 
-A service did not come online with its new start options and the last ones that worked were put back; the reason, the settings put back and the end of the service's output are in the event's fields. Or a service did not start with an option that the Claude Code version in use lacks, and that option was taken out.
+A service did not come online with its new start options and the last ones that worked were put back; the reason, the settings put back and the end of the service's output are in the event's fields. Or a service did not start with an option that the Claude Code version in use lacks, and that option was taken out. Where an edit by hand of the same option was not confirmed yet, it is overwritten, and the event names it.
 
 - Message: `Failed to start with the options of <change> (<reason>); the previous ones were restored: run 'nestbox changes show <change>' to see what it set.`
 - Message: `Failed to start with the options of <change> (<reason>, last output "<last_output>"); the previous ones were restored: run 'nestbox changes show <change>' to see what it set.`
 - Message: `Failed to start (<reason>): Claude Code <version> lacks <what>, which was taken out of the start options.`
+- Message: `Failed to start with the options of <change> (<reason>); the previous ones were restored, over an edit by hand that was not confirmed yet (<edited>): run 'nestbox changes show <change>' to see what it set.`
+- Message: `Failed to start (<reason>): Claude Code <version> lacks <what>, which was taken out of the start options, over an edit by hand that was not confirmed yet (<edited>).`
 - Module: changes
 
 ### `version_rolled_back`

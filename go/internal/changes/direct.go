@@ -370,8 +370,12 @@ func (m *Module) applyDirect(a *change.Applying) {
 	defer func() { m.copies.ChangeID = "" }()
 	if dc.Revert != nil {
 		// Each key is set back in the file as it is now, through the one
-		// settings write, so a later change and a hand edit still waiting
-		// for confirmation stay as they are.
+		// settings write, so a later change of others and a hand edit of them
+		// that still waits stay as they are.
+		if err := m.keysWait(dc.Revert.Keys); err != nil {
+			a.Refuse(err)
+			return
+		}
 		if _, err := m.c.SettingsFiles().Edit(f, putBack(f, dc.Revert.Keys)); err != nil {
 			a.Refuse(err)
 			return
@@ -459,6 +463,20 @@ func (m *Module) revertDirect(r confirm.Record) (json.RawMessage, error) {
 	return json.Marshal(stored.Direct{File: dc.File, Revert: rv})
 }
 
+// keysWait is editWaits for each key that is to be set back.
+func (m *Module) keysWait(keys []stored.KeyChange) error {
+	for _, k := range keys {
+		t, err := m.resolve(stored.Setting{Key: k.Name, Folder: k.Folder})
+		if k.Name == "" || err != nil {
+			continue // one that nestbox does not know, or of a folder that is gone
+		}
+		if err := m.editWaits(t, k.Old); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // putBack is the edit that sets each key to its value before; a folder key
 // of a folder no longer listed is left out.
 func putBack(f settings.File, keys []stored.KeyChange) func([]byte) ([]byte, error) {
@@ -502,6 +520,9 @@ func (m *Module) planRevertDirect(of string, f settings.File, dc stored.Direct) 
 	rv := dc.Revert
 	if rv == nil {
 		return change.Plan{}, stored.Usage("The revert of a direct edit carries no keys.")
+	}
+	if err := m.keysWait(rv.Keys); err != nil {
+		return change.Plan{}, err
 	}
 	base, ok := m.copies.Confirmed(f)
 	if !ok {

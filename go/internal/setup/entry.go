@@ -8,82 +8,18 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/sysservice"
-	"nestbox/internal/textfmt"
 )
-
-// Warden is the running warden as install talks to it: one request, one
-// response, as the command line does over the local socket.
-type Warden interface {
-	Call(ctx context.Context, req api.Request) (api.Response, error)
-}
 
 // Fixed values of the wait for the entry.
 const (
-	// entryPollInterval is the time between two looks at the status.
-	entryPollInterval = 2 * time.Second
 	// rowSetupComplete is the row that records the entry came online.
 	rowSetupComplete = sysservice.SetupCompleteRow
 	// reasonAlreadyServed is the status' reason of an entry Claude Code
 	// refuses for some minutes, after its way of starting changed.
 	reasonAlreadyServed = "already_served"
 )
-
-// statusView is what install reads of the status: the version of the running
-// warden and the entry's state.
-type statusView struct {
-	Host struct {
-		Version string `json:"nestbox_version"`
-	} `json:"host"`
-	Folders []map[string]any `json:"folders"`
-}
-
-// The operation that answers the status, and its name up to 0.4: the warden
-// that install asks can be the one of the version before.
-const (
-	opStatus       = "status_show"
-	opStatusFormer = "status"
-)
-
-// status asks the warden for the status.
-func (st *state) status(ctx context.Context) (v statusView, err error) {
-	for _, op := range []string{opStatus, opStatusFormer} {
-		req, err := api.NewRequest(op, "install", nil)
-		if err != nil {
-			return v, err
-		}
-		req.TTY = true
-		resp, err := st.cfg.Warden.Call(ctx, req)
-		if err != nil {
-			return v, err
-		}
-		if resp.Error == nil || resp.Error.Code != api.CodeUnknownOp || op == opStatusFormer {
-			err = resp.DecodeData(&v)
-			return v, err
-		}
-	}
-	return v, nil
-}
-
-// entryState asks the warden for the status and returns the host entry's
-// state and reason. A warden that cannot be reached is the state "no warden".
-func (st *state) entryState(ctx context.Context) (state, reason string, err error) {
-	v, err := st.status(ctx)
-	if errors.Is(err, api.ErrNoWarden) {
-		return "no warden", wardenNotYet, nil
-	}
-	if err != nil {
-		return "", "", err
-	}
-	for _, f := range v.Folders {
-		if f["short"] == "entry" {
-			state, _ = f["state"].(string)
-			reason, _ = f["reason"].(string)
-			return state, reason, nil
-		}
-	}
-	return "unknown", "the entry is not in the status", nil
-}
 
 // entryUnchanged skips the entry step done earlier unless this run
 // restarted the system service: then the new warden and the entry are waited for
@@ -106,24 +42,24 @@ func runEntry(ctx context.Context, st *state) error {
 	// Ctrl+C ends the wait alone.
 	kctx, key := st.keys.Context(ctx)
 	defer key.End()
-	wait := max(st.cfg.AddWait, entryPollInterval) // the caller gives the setting's value
+	wait := max(st.cfg.AddWait, reach.PollInterval) // the caller gives the setting's value
 	wctx, cancel := clock.WithTimeout(kctx, st.cfg.Clock, wait)
 	defer func() { cancel() }()
 	last := ""
-	is, why := "", wardenNotYet // the entry's state as the warden said it last
+	is, why := "", reach.NotYet // the entry's state as the warden said it last
 	silent := api.ErrNoWarden   // why it does not say it
 	var refused time.Time       // when Claude Code was first seen to refuse the entry
 	for {
-		state, reason, err := st.entryState(wctx)
+		state, reason, err := reach.EntryState(wctx, st.cfg.Warden)
 		if err != nil && ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err == nil && state == stateOnline {
+		if err == nil && state == reach.StateOnline {
 			return st.rec.Put(ctx, rowSetupComplete, st.cfg.Clock.Now().UTC().Format(time.RFC3339))
 		}
 		switch {
 		case err == nil && state != "no warden":
-			is, why, silent = state, notOnlineWhy(state, reason), nil
+			is, why, silent = state, reach.NotOnlineWhy(state, reason), nil
 		case wctx.Err() == nil: // else the wait ended in the middle of the question
 			if silent = err; err == nil {
 				silent = api.ErrNoWarden
@@ -133,7 +69,7 @@ func runEntry(ctx context.Context, st *state) error {
 		if err != nil {
 			seen = "error: " + err.Error()
 		} else if reason != "" {
-			seen += " (" + reasonWords(reason) + ")"
+			seen += " (" + reach.ReasonWords(reason) + ")"
 		}
 		if err == nil && reason == reasonAlreadyServed {
 			if refused.IsZero() {
@@ -143,7 +79,7 @@ func runEntry(ctx context.Context, st *state) error {
 			if st.cfg.Clock.Now().Sub(refused) < api.ServedMax {
 				// It comes back by itself: the wait begins when this ends.
 				last = seen
-				if clock.Sleep(kctx, st.cfg.Clock, entryPollInterval) == nil {
+				if clock.Sleep(kctx, st.cfg.Clock, reach.PollInterval) == nil {
 					cancel()
 					wctx, cancel = clock.WithTimeout(kctx, st.cfg.Clock, wait)
 					continue
@@ -154,7 +90,7 @@ func runEntry(ctx context.Context, st *state) error {
 			fmt.Fprintf(st.warn, "The entry is %s.\n", seen)
 		}
 		last = seen
-		if err := clock.Sleep(wctx, st.cfg.Clock, entryPollInterval); err == nil {
+		if err := clock.Sleep(wctx, st.cfg.Clock, reach.PollInterval); err == nil {
 			continue
 		}
 		if ctx.Err() != nil {
@@ -169,24 +105,4 @@ func runEntry(ctx context.Context, st *state) error {
 		st.entryIs, st.report.Entry, st.entryAgain = why, is, st.fresh
 		return errNotDone
 	}
-}
-
-// wardenNotYet is why nothing is known of a service while the warden starts.
-const wardenNotYet = "the warden is not answering yet"
-
-// notOnlineWhy says why a service in state is not online: the reason in the
-// words of the status, else the state.
-func notOnlineWhy(state, reason string) string {
-	if w := reasonWords(reason); w != "" {
-		return w
-	}
-	return state
-}
-
-// reasonWords is a state's reason as the status says it to a person.
-func reasonWords(reason string) string {
-	if w, ok := textfmt.StateReasons[reason]; ok {
-		return w
-	}
-	return reason
 }

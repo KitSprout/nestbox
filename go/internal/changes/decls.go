@@ -45,6 +45,13 @@ const formOutput = "output"
 // formLacks is that of options that the service's Claude Code version lacks.
 const formLacks = "lacks"
 
+// formEdited and formLacksEdited are those of the first form and of formLacks where the
+// options were put back over an edit by hand of the same ones.
+const (
+	formEdited      = "edited"
+	formLacksEdited = "lacks_edited"
+)
+
 // The wordings of config_invalid for a confirmed copy: one with values this
 // version cannot use, and one it cannot use at all.
 const (
@@ -61,7 +68,10 @@ var (
 		events.Says(formOutput, "Failed to start with the options of {change} ({reason}, last output \"{last_output}\"); the previous ones were restored.",
 			"Run 'nestbox changes show {change}' to see what it set."),
 		events.Says(formLacks, "Failed to start ({reason}): Claude Code {version} lacks {what}, which was taken out of the start options.", ""),
-		events.Doc("A service did not come online with its new start options and the last ones that worked were put back; the reason, the settings put back and the end of the service's output are in the event's fields. Or a service did not start with an option that the Claude Code version in use lacks, and that option was taken out."))
+		events.Says(formEdited, "Failed to start with the options of {change} ({reason}); the previous ones were restored, over an edit by hand that was not confirmed yet ({edited}).",
+			"Run 'nestbox changes show {change}' to see what it set."),
+		events.Says(formLacksEdited, "Failed to start ({reason}): Claude Code {version} lacks {what}, which was taken out of the start options, over an edit by hand that was not confirmed yet ({edited}).", ""),
+		events.Doc("A service did not come online with its new start options and the last ones that worked were put back; the reason, the settings put back and the end of the service's output are in the event's fields. Or a service did not start with an option that the Claude Code version in use lacks, and that option was taken out. Where an edit by hand of the same option was not confirmed yet, it is overwritten, and the event names it."))
 	codeConfigInvalid = events.Define("config_invalid", events.Action, events.Brief("settings file invalid"),
 		events.Says("", "{file} cannot be read ({problems}); the last good copy stays in force.", "Fix {path:path}."),
 		events.Says(formLeftOut, "{file} has a value this version cannot use ({problems}); it counts as not set, the rest applies.", "Correct it in {path:path}."),
