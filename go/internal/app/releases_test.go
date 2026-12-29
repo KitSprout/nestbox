@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -280,7 +281,11 @@ func openRaw(t *testing.T, path string) *sql.DB {
 func filesOf(t *testing.T, lay layout.Layout) map[string]string {
 	t.Helper()
 	out := map[string]string{}
+	run := filepath.Join(lay.Data, "run") + string(filepath.Separator)
 	err := filepath.WalkDir(lay.Data, func(at string, e fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && strings.HasPrefix(at, run) {
+			return nil // a warden that runs took it away meanwhile
+		}
 		if err != nil {
 			return err
 		}
@@ -300,6 +305,9 @@ func filesOf(t *testing.T, lay layout.Layout) map[string]string {
 			return err
 		}
 		b, err := os.ReadFile(at)
+		if errors.Is(err, fs.ErrNotExist) && strings.HasPrefix(at, run) {
+			return nil
+		}
 		out[rel] = string(b)
 		return err
 	})
