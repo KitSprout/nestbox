@@ -16,7 +16,7 @@ const linuxImage = "golang:1.27.5"
 // repository's git folder (gitCommon) lies outside the checkout, so it is
 // mounted read-only too, at the same path, where the worktree's .git file
 // points. Named volumes keep the module and build caches between runs.
-func linuxCommand(root, gitCommon string) []string {
+func linuxCommand(root, gitCommon string, more ...string) []string {
 	args := []string{"docker", "run", "--rm", "-v", root + ":/src:ro"}
 	if gitCommon != "" && gitCommon != root && !strings.HasPrefix(gitCommon, root+string(filepath.Separator)) {
 		args = append(args, "-v", gitCommon+":"+gitCommon+":ro")
@@ -25,8 +25,9 @@ func linuxCommand(root, gitCommon string) []string {
 		"-v", "nestbox-gate-gomod:/go/pkg/mod",
 		"-v", "nestbox-gate-gocache:/root/.cache/go-build",
 		"-w", "/src/tools/gate",
+		"-e", "NESTBOX_ALL_SEEDS",
 		linuxImage,
-		"sh", "-c", `git config --global --add safe.directory '*' && go run . all --no-budgets`,
+		"sh", "-c", `git config --global --add safe.directory '*' && go run . all --no-budgets`+strings.Join(append([]string{""}, more...), " "),
 	)
 }
 
@@ -39,7 +40,11 @@ func stepLinux(e *env, r *report) {
 		r.fail("git rev-parse --git-common-dir: %v%s", err, lastLines(common, 5))
 		return
 	}
-	args := linuxCommand(e.root, strings.TrimSpace(common))
+	var more []string
+	if e.noRace {
+		more = append(more, "--no-race")
+	}
+	args := linuxCommand(e.root, strings.TrimSpace(common), more...)
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = e.root
 	cmd.Env = os.Environ()

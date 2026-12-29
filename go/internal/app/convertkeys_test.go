@@ -127,6 +127,8 @@ func jsonText(t *testing.T, v any) string {
 // names or writes in another way, applies what it said then. The hand edit is
 // one after which nestbox wrote the file itself: it is known by its keys and not
 // by its text.
+//
+//gate:slow its cases each convert the data of a release
 func TestAWaitingChangeOfAKeyWithAnotherNameAppliesWhatItSaid(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -188,6 +190,8 @@ func TestAWaitingChangeOfAKeyWithAnotherNameAppliesWhatItSaid(t *testing.T) {
 
 // A change that the version before applied to such a key can be undone, and what
 // was undone and done again since.
+//
+//gate:slow its cases each convert the data of a release
 func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
 	t.Parallel()
 	edited := storedChange{id: "chg-EDIT", kind: changes.KindDirectEdit, lock: "direct_edit:host.toml", state: "applied",
@@ -249,6 +253,8 @@ func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
 // Somebody had written the name of now beside the one of then, where it had no
 // effect. An edit of it alone, undone after the conversion, leaves the value that
 // was in force all the while, which has that name now; the rest is undone.
+//
+//gate:slow its cases each convert the data of a release
 func TestUndoingAnEditOfANameThatHadNoEffectLeavesTheValueInForce(t *testing.T) {
 	t.Parallel()
 	const (
