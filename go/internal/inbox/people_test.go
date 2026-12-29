@@ -3,6 +3,7 @@ package inbox_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"nestbox/internal/api"
+	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
@@ -18,6 +20,7 @@ import (
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/manifest"
+	"nestbox/internal/store"
 )
 
 // inboxExt installs an inbox extension that carries messages to people for
@@ -108,6 +111,54 @@ func TestAnInboxExtensionOfAnInterfaceNotRunYetChangesNothing(t *testing.T) {
 	}
 }
 
+// What an extension of interface 2 registered stays while it rests, whatever else changes;
+// once its manifest has no inbox any more it goes.
+func TestTheTargetsOfAnExtensionThatRestsStay(t *testing.T) {
+	w := newWorld(t, opt{keep: true})
+	dir := t.TempDir()
+	write := func(more string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(`{"interface": 2, "name": "link", "version": "1.0.0", "brief": "b",
+			"commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`+more+`}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`, "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}, "inbox": {"schemes": [{"scheme": "ticket", "names": ["ticket", "tickets"]}]}`)
+	if err := coretest.SaveExtension(w.c.Layout(), "link", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		return core.Extensions(w.c).SetTargets(tx, "link", "ticket", []extension.Target{{Scheme: "ticket", Name: "42"}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	changed := func() (n int) {
+		t.Helper()
+		if r := w.h.Call(coretest.Terminal(), true, extension.OpChanged, extension.ChangedArgs{Extension: "link"}); !r.OK {
+			t.Fatal(r.Error)
+		}
+		w.h.Settle()
+		if err := w.c.Tx(func(tx *store.Tx) error {
+			all, err := core.Extensions(w.c).Targets(tx)
+			n = len(all["link"])
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := changed(); n != 1 {
+		t.Errorf("%d while it rests", n)
+	}
+	if got := w.targets(); strings.Contains(fmt.Sprint(got), "ticket") || len(got.Extensions) != 0 {
+		t.Errorf("sessions are shown what they cannot write to yet: %+v", got)
+	}
+	write("")
+	if n := changed(); n != 0 {
+		t.Errorf("%d without an inbox", n)
+	}
+}
+
 func (w *world) progress(a extension.ProgressArgs) *api.Error {
 	w.t.Helper()
 	r := w.h.Call(coretest.Other(), false, inbox.OpAPIProgress, a)
@@ -169,7 +220,7 @@ func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t 
 		t.Fatalf("targets: %+v", got)
 	}
 	text, e := w.tool("notes", "a", "inbox_targets", struct{}{})
-	if e != nil || !strings.Contains(text, "person:amy/docs  person  relay  Amy") {
+	if e != nil || !strings.Contains(text, "person:amy/docs  relay  Amy") {
 		t.Fatalf("the tool: %q %v", text, e)
 	}
 	// Each target is checked first; one refused refuses all.
@@ -233,7 +284,29 @@ func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t 
 	if e := w.progress(extension.ProgressArgs{From: "relay", Credential: cred, ID: id, State: "lost"}); e == nil || e.Exit != api.ExitUsage {
 		t.Fatalf("a state outside the list: %v", e)
 	}
+	// One of interface 2 says it by a request of the contract, which the inbox takes as well.
+	far := func(from, id string) (handed bool) {
+		t.Helper()
+		if err := w.c.Tx(func(tx *store.Tx) (err error) {
+			handed, err = core.Extensions(w.c).(interface {
+				Progressed(tx *store.Tx, name, id, state, note string) (bool, error)
+			}).Progressed(tx, from, id, "unclaimed", "no session")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return handed
+	}
+	if !far("relay", id) || w.read(id).Remote.State != "unclaimed" || w.read(id).Remote.Note != "no session" {
+		t.Fatalf("by a request: %+v", w.read(id).Remote)
+	}
+	if far("other", id) || far("relay", "msg-nosuch") {
+		t.Fatal("a message that was not handed to it")
+	}
 	plain := w.mustSend("a", "web", "x")
+	if far("relay", plain) {
+		t.Fatal("a message for a folder")
+	}
 	if e := w.progress(extension.ProgressArgs{From: "relay", Credential: cred, ID: plain, State: "read"}); e == nil || e.Exit != api.ExitNotAllowed {
 		t.Fatalf("not handed to it: %v", e)
 	}

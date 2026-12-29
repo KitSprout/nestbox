@@ -24,6 +24,17 @@ func declareCommands(d *decl.Decl) {
 		Help: "Give an extension's program what you chose for the extension, its settings among them, and the targets it registered. Of a " +
 			"secret setting it says only whether it has a value.",
 		Details: answers})
+	d.Command(decl.Command{Name: "api targets", Brief: "register whom an inbox extension reaches",
+		Synopsis: "nestbox api targets --scheme <scheme> --targets <json> [--extension <name>]", Kind: decl.CommandQuery, Group: "extensions", NoFields: true,
+		Examples: []decl.Example{
+			{Line: `nestbox api targets --extension relay --scheme person --targets '[{"name": "amy", "title": "Amy"}]'`, Doc: "Register one person for the inbox extension relay, who can be written to as person:amy."},
+		},
+		Flags: options(envelope.TypeTargets),
+		Help: "Register for an inbox extension whom or what sessions can write to through it: the whole list of one scheme of its " +
+			"manifest, in place of the one before.",
+		Details: "A name has letters and digits of any script, dots, underscores and hyphens, at most 64 characters. One that is wrong or " +
+			"there twice is left out and named in the answer; the others are registered. Without options one JSON object with scheme and " +
+			"targets is read from standard input.\n\n" + answers})
 	d.Command(decl.Command{Name: "api ack", Brief: "say what became of what an extension was handed",
 		Synopsis: "nestbox api ack --id <id> --outcome <done|later|failed> [--reason <text>] [--extension <name>]", Kind: decl.CommandQuery, Group: "extensions", NoFields: true,
 		Examples: []decl.Example{

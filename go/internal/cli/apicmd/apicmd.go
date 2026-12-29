@@ -50,6 +50,17 @@ func typeOf(c console.Command) string { return envelope.CommandType(strings.Trim
 // says writes the answer to a request of each type in words.
 var says = map[string]func(r *console.Run, e envelope.Envelope, of any){
 	envelope.TypeConfig.Name: func(r *console.Run, _ envelope.Envelope, of any) { sayConfig(r, of.(*envelope.Config)) },
+	envelope.TypeProgress.Name: func(r *console.Run, e envelope.Envelope, _ any) {
+		b := e.Body.(*envelope.Progress)
+		r.Say("Noted: %s is %s.", b.MessageID, b.State)
+	},
+	envelope.TypeTargets.Name: func(r *console.Run, e envelope.Envelope, of any) {
+		asked, out := e.Body.(*envelope.Targets), of.(*envelope.Registered).LeftOut
+		r.Say("Registered for %s: %d of %d.", asked.Scheme, len(asked.Targets)-len(out), len(asked.Targets))
+		for _, t := range out {
+			r.Note("%q was left out: %s.", t.Name, t.Reason)
+		}
+	},
 	envelope.TypeAck.Name: func(r *console.Run, e envelope.Envelope, _ any) {
 		r.Say("Noted: %s is %s.", e.ID, e.Body.(*envelope.Ack).Outcome)
 	},

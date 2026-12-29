@@ -78,7 +78,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `api_people` | query | inbox | Take an inbox extension's whole list of the people it carries messages to, in place of its earlier one. |
 | `api_progress` | query | inbox | Keep how far a message an inbox extension carries to a person has come. |
 | `extension_changed` | query | inbox | Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back. |
-| `inbox_targets` | query | inbox | List whom a session can write to: this host's folders, then each inbox extension's people. |
+| `inbox_targets` | query | inbox | List whom a session can write to: this host's folders, then the targets that extensions registered. |
 | `extension_row` | action | extensions | Give the command that changes an extension what is kept of it: where it is from, its versions and what was chosen. |
 | `extension_write` | action | extensions | Write what the command that adds, sets, updates or removes an extension made of that, unless something else changed it meanwhile. |
 | `api_request` | query | extensions | Answer one request of an installed extension, proven by its credential: an envelope of the contract, which is answered by one, a refusal too. |

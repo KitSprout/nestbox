@@ -2,6 +2,8 @@ package extension
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"nestbox/internal/decl"
@@ -53,6 +55,7 @@ func ToolsAt(decls []*decl.Decl, list []*Installed, folder string, p decl.Place)
 // take messages from the folder; "" when none does.
 func receivers(list []*Installed, folder string) string {
 	var out, people []string
+	others := map[string][]string{} // the extensions of every other scheme
 	for _, x := range list {
 		if x.Manifest == nil {
 			continue
@@ -60,8 +63,12 @@ func receivers(list []*Installed, folder string) string {
 		sending := x.Record.Sending()
 		switch {
 		case sending.Inbox != nil: // an inbox extension is written to as person:<name>
-			if x.Manifest.Inbox.Carries(manifest.KindPerson) {
-				people = append(people, x.Name)
+			for _, s := range x.Manifest.Inbox.AllSchemes() {
+				if s.Scheme == manifest.KindPerson {
+					people = append(people, x.Name)
+				} else {
+					others[s.Scheme] = append(others[s.Scheme], x.Name)
+				}
 			}
 		case manifest.Takes(sending.Subscribe, manifest.TakesMessage) && sending.From.In(folder):
 			out = append(out, fmt.Sprintf("%s (%s)", Address(x.Name), x.Manifest.Brief))
@@ -74,6 +81,9 @@ func receivers(list []*Installed, folder string) string {
 	if len(people) > 0 {
 		said += " People elsewhere, through the inbox extension " + strings.Join(people, " or ") + ", as to: person:<name>, " +
 			"or person:<name>/<folder> for one of their folders; inbox_targets lists them."
+	}
+	for _, scheme := range slices.Sorted(maps.Keys(others)) {
+		said += " Through the inbox extension " + strings.Join(others[scheme], " or ") + ", as to: " + scheme + ":<name>; inbox_targets lists them."
 	}
 	return said
 }

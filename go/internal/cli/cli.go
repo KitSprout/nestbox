@@ -178,7 +178,7 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 		// The error is the JSON error object when --json is among the words,
 		// also when the parse stopped before it.
 		r.JSON = r.JSON || slices.Contains(rest, "--json")
-		if apicmd.Is(c) {
+		if apicmd.Is(c) && !(c.Name == "api progress" && slices.ContainsFunc(rest, former)) {
 			return apicmd.Wrong(r, c, err)
 		}
 		return r.Usage(&c, "%v", err)
@@ -317,6 +317,23 @@ func stores(c decl.Command) bool {
 	return c.Op == "" && (c.Kind == decl.CommandAction || c.Kind == decl.CommandChange || c.Kind == decl.CommandInstall)
 }
 
+// former says whether a word is an option of nestbox api progress for interface 1.
+func former(word string) bool {
+	name, _, _ := strings.Cut(word, "=")
+	return name == "--id" || name == "--from"
+}
+
+// apiProgress is of the contract, but for an extension of interface 1, which names the
+// message by --id and itself by --from.
+func apiProgress(r *console.Run, c console.Command, p console.Parsed) int {
+	_, id := p.Flags["id"]
+	_, from := p.Flags["from"]
+	if id || from {
+		return extcmd.APIProgress(r, c, p)
+	}
+	return apicmd.Run(r, c, p)
+}
+
 // locals are the commands the command line runs itself, reading the data
 // location without the warden.
 var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
@@ -338,7 +355,8 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"extensions check":     extcmd.Check,
 	"api send":             extcmd.APISend,
 	"api people":           extcmd.APIPeople,
-	"api progress":         extcmd.APIProgress,
+	"api progress":         apiProgress,
+	"api targets":          apicmd.Run,
 	"api config":           apicmd.Run,
 	"api ack":              apicmd.Run,
 	"report":               extcmd.Report,

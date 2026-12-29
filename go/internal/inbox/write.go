@@ -442,8 +442,8 @@ func (m *Module) closeFullIfRoom() {
 func (m *Module) refuse(d Draft, r *Refusal, now time.Time) {
 	sender := form.FromText(Message{Source: d.Source})
 	target := strings.TrimSpace(d.To)
-	_, _, person := manifest.PersonOf(target)
-	if _, ext := extension.Named(target); target != "" && !ext && !person && !strings.Contains(target, "/") && target != m.c.Host() {
+	_, scheme := manifest.TargetOf(target)
+	if _, ext := extension.Named(target); target != "" && !ext && !scheme && !strings.Contains(target, "/") && target != m.c.Host() {
 		// A folder's short name is written as its address on this host.
 		target = m.c.Host() + "/" + target
 	}

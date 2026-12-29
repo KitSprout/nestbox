@@ -104,6 +104,8 @@ type book struct {
 	report func(name string) extension.ReportNote
 	// acks are those that take what an extension says of what it was handed.
 	acks []func(name, id string, said ack.Said) bool
+	// progress keeps how far a message has come that an extension carries.
+	progress func(tx *store.Tx, name, id, state, note string) (bool, error)
 }
 
 // Reader reads the installed extensions and gives the answers about them.
@@ -320,6 +322,17 @@ func (b *book) ReportsStand(of func(name string) extension.ReportNote) { b.repor
 
 func (b *book) AcknowledgedBy(take func(name, id string, said ack.Said) bool) {
 	b.acks = append(b.acks, take)
+}
+
+func (b *book) ProgressedBy(take func(tx *store.Tx, name, id, state, note string) (bool, error)) {
+	b.progress = take
+}
+
+func (b *book) Progressed(tx *store.Tx, name, id, state, note string) (handed bool, err error) {
+	if b.progress == nil {
+		return false, nil
+	}
+	return b.progress(tx, name, id, state, note)
 }
 
 // Acknowledged gives what the extension name says of the id to who handed it over; false

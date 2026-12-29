@@ -65,6 +65,10 @@ type Extensions interface {
 	// something the module handed to the extension and that waits for its word, or was the
 	// last to get one.
 	AcknowledgedBy(take func(name, id string, said ack.Said) (known bool))
+	// ProgressedBy takes how far a message has come that an extension carries to one of
+	// its targets; the inbox does at its start. handed is false for a message that was not
+	// handed to the extension for one.
+	ProgressedBy(take func(tx *store.Tx, name, id, state, note string) (handed bool, err error))
 }
 
 // Known is what was read last. It is asked in the loop and looks at no file.

@@ -117,16 +117,19 @@ func (m *Module) handBack(tx *store.Tx, r record, state string) error {
 	return nil
 }
 
-// dropPeople takes away the people of the extensions that are no longer
+// dropPeople takes away the targets of the extensions that are no longer
 // installed inbox extensions.
 func (m *Module) dropPeople(tx *store.Tx) error {
 	all, err := core.Extensions(m.c).Targets(tx)
 	if err != nil {
 		return err
 	}
-	for name := range all {
-		if !m.inboxNamed(name) {
-			if err := core.Extensions(m.c).SetTargets(tx, name, manifest.KindPerson, nil); err != nil {
+	for name, targets := range all {
+		if m.inboxNamed(name) || core.Extensions(m.c).Silent(name) != "" { // one that rests keeps them
+			continue
+		}
+		for _, t := range targets {
+			if err := core.Extensions(m.c).SetTargets(tx, name, t.Scheme, nil); err != nil {
 				return err
 			}
 		}
@@ -134,18 +137,18 @@ func (m *Module) dropPeople(tx *store.Tx) error {
 	return nil
 }
 
-// person is a target that names a person, as a write finds it.
+// person is a target that an extension registered, as a write finds it.
 type person struct {
 	target resolved
 	via    extension.InboxExtension
 }
 
-// resolvePerson reads a target of the form person:<name>[/<folder>], and an
-// x/y whose x is no host this host knows while an inbox extension is
-// installed. handled is false for any other target, which goes on as before.
+// resolvePerson reads a target of the form <scheme>:<name>[@<extension>][/<folder>] whose
+// scheme an installed extension declares, or person. handled is false for any other
+// target, which goes on as before.
 func (m *Module) resolvePerson(tx *store.Tx, w world, d *Draft) (p person, handled bool, why *Refusal) {
-	name, folder, isPerson := manifest.PersonOf(d.To)
-	if !isPerson {
+	at, ok := manifest.TargetOf(d.To)
+	if !ok || at.Scheme != manifest.KindPerson && !extapi.Declared(core.Extensions(m.c), at.Scheme) {
 		return person{}, false, nil
 	}
 	if d.ReplyTo != "" && d.Kind == KindReply {
@@ -160,23 +163,30 @@ func (m *Module) resolvePerson(tx *store.Tx, w world, d *Draft) (p person, handl
 				"extension %s, which was removed, so the reply cannot be carried back; nothing was sent.", orig.ID, orig.Via)}
 		}
 	}
-	x, reason, says := extapi.Find(tx, core.Extensions(m.c), name, d.To)
+	x, address, reason, says := extapi.Find(tx, core.Extensions(m.c), at, d.To)
 	if says != "" {
 		return person{}, true, &Refusal{Reason: reason, Message: says}
 	}
-	return person{target: resolved{Target: Target{Type: TargetPerson, Address: manifest.PersonAddress(name, folder)}}, via: x}, true, nil
+	return person{target: resolved{Target: Target{Type: TargetPerson, Address: address}}, via: x}, true, nil
 }
 
 // otherHostRefusal is the refusal of an x/y whose x is no host this host
 // knows, while an inbox extension is installed: it may be meant for a person.
 func (m *Module) otherHostRefusal(to string) *Refusal {
 	to = strings.TrimSpace(to)
-	if strings.Count(to, "/") != 1 || len(m.inboxes()) == 0 {
+	if strings.Count(to, "/") != 1 {
 		return nil
 	}
 	host, _, _ := strings.Cut(to, "/")
-	return &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host knows no host %s; to write to a person "+
-		"through an inbox extension, write person:%s. Nothing was sent.", host, to)}
+	for _, x := range m.inboxes() {
+		for _, s := range x.Inbox.AllSchemes() {
+			if s.Folders {
+				return &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host knows no host %s; to write to a %s "+
+					"through an inbox extension, write %s:%s. Nothing was sent.", host, s.Names[0], s.Scheme, to)}
+			}
+		}
+	}
+	return nil
 }
 
 // mayWritePerson says why the draft's sender may not write to a person
@@ -185,7 +195,7 @@ func mayWritePerson(d *Draft, x extension.InboxExtension) *Refusal {
 	if d.Kind == KindReply && d.ReplyTo != "" {
 		return nil
 	}
-	if why := extapi.MayWrite(x, bySession(d.Source), d.Source.Folder, namesOf(d.Source), d.Labels); why != "" {
+	if why := extapi.MayWrite(x, d.To, bySession(d.Source), d.Source.Folder, namesOf(d.Source), d.Labels); why != "" {
 		return &Refusal{Reason: ReasonNotAllowed, Message: why}
 	}
 	return nil
