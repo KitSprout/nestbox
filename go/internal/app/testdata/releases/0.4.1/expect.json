@@ -609,6 +609,9 @@
         "org_hash": "'c24787a75cb363e4bc33871cff23a407c2dc0db631898c35b4604a833bfab5f8'",
         "read_at": "1798387228375",
         "state": "'valid'"
+      },
+      "becomes": {
+        "login": "'default'"
       }
     },
     "online_daily": {

@@ -36,6 +36,7 @@ type credFile struct {
 	Earlier  string `json:"earlier,omitempty"`
 	Later    string `json:"later,omitempty"`
 	Email    string `json:"email,omitempty"`
+	Org      string `json:"org,omitempty"`
 	Token    string `json:"token,omitempty"`
 }
 
@@ -48,8 +49,11 @@ type claude struct {
 
 	mu       sync.Mutex
 	reads    int
+	texts    int             // how often the text with the window was asked for
 	keychain *claudecli.Auth // the status of a login with no file
 	readErr  error
+	textErr  error
+	noEnd    bool // the JSON names no end of the login
 	noURL    error
 	// onCode is what the login command does with a code: it may write the
 	// login file and returns how it ended.
@@ -59,32 +63,66 @@ type claude struct {
 	starts int // how many logins were started
 }
 
-func (c *claude) AuthStatus(context.Context) (claudecli.Auth, error) {
+// AuthStatus is Login with the window, as the real one's.
+func (c *claude) AuthStatus(ctx context.Context) (claudecli.Auth, error) {
+	a, err := c.Login(ctx)
+	if err != nil || !a.LoggedIn {
+		return a, err
+	}
+	a, _ = c.LoginWindow(ctx, a)
+	return a, nil
+}
+
+// Login gives the login without the earlier end of its window, which only the
+// text names.
+func (c *claude) Login(context.Context) (claudecli.Auth, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.reads++
 	if c.readErr != nil {
 		return claudecli.Auth{}, c.readErr
 	}
+	a := c.auth()
+	a.Earlier = nil
+	if c.noEnd {
+		a.Later = nil
+	}
+	return a, nil
+}
+
+func (c *claude) LoginWindow(_ context.Context, a claudecli.Auth) (claudecli.Auth, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.texts++
+	if c.textErr != nil {
+		return a, c.textErr
+	}
+	now := c.auth()
+	a.Earlier, a.Later = now.Earlier, now.Later
+	return a, nil
+}
+
+// auth is the login as it is now.
+func (c *claude) auth() claudecli.Auth {
 	if c.keychain != nil {
-		return *c.keychain, nil
+		return *c.keychain
 	}
 	b, err := os.ReadFile(c.creds)
 	if err != nil {
-		return claudecli.Auth{}, nil // no login: logged out
+		return claudecli.Auth{} // no login: logged out
 	}
 	var f credFile
 	if json.Unmarshal(b, &f) != nil {
-		return claudecli.Auth{}, nil
+		return claudecli.Auth{}
 	}
-	a := claudecli.Auth{LoggedIn: f.LoggedIn, Method: f.Method, EmailHash: f.Email}
+	a := claudecli.Auth{LoggedIn: f.LoggedIn, Method: f.Method, EmailHash: f.Email, OrgHash: f.Org}
 	if t, err := time.Parse(time.RFC3339, f.Earlier); err == nil {
 		a.Earlier = &t
 	}
 	if t, err := time.Parse(time.RFC3339, f.Later); err == nil {
 		a.Later = &t
 	}
-	return a, nil
+	return a
 }
 
 func (c *claude) StartLogin(context.Context) (claudecli.LoginSession, string, error) {
@@ -95,6 +133,12 @@ func (c *claude) StartLogin(context.Context) (claudecli.LoginSession, string, er
 		return nil, "", c.noURL
 	}
 	return &loginSession{c: c}, "https://claude.ai/oauth/authorize?code=true&state=s1", nil
+}
+
+func (c *claude) textCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.texts
 }
 
 func (c *claude) readCount() int {
@@ -135,12 +179,14 @@ func (s *loginSession) Close() {
 type world struct {
 	c       core.Core
 	folders []string
+	told    []core.LoginRead // what each read of the login told
 }
 
 func (w *world) Name() string         { return "world" }
 func (w *world) Declare(d *decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	c.On(core.OnNotify(core.NotifyLoginRead, core.Observe, func(data any) { w.told = append(w.told, data.(core.LoginRead)) }))
 	for _, f := range append([]string{core.EntryFolder}, w.folders...) {
 		c.Publish(facts.SetEnabled(f, true))
 		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), false))

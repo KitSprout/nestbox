@@ -15,6 +15,7 @@ type Claude interface {
 	Short(ctx context.Context, args ...string) (Printed, error)
 	AuthStatus(ctx context.Context) (Auth, error)
 	Login(ctx context.Context) (Auth, error)
+	LoginWindow(ctx context.Context, a Auth) (Auth, error)
 	Usage(ctx context.Context, dir string) UsageResult
 	StartLogin(ctx context.Context) (LoginSession, string, error)
 	Plugin(ctx context.Context, args ...string) error
