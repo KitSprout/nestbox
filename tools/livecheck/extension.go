@@ -114,8 +114,9 @@ func (l *live) extensionStart() []step {
 	}
 }
 
+// extSend sends a message to the work folder: without a folder it would be of none.
 func extSend(id, text string) []string {
-	return []string{"api", "send", "--from", extName, "--id", id, "--text", text}
+	return []string{"api", "send", "--from", extName, "--to", workName, "--id", id, "--text", text}
 }
 
 // removeExtension takes the extension away; its folder stays.
@@ -281,7 +282,7 @@ func (l *live) toldOfTheEnd() []string {
 		return []string{err.Error()}
 	}
 	defer os.Remove(l.p.Away)
-	r, out := l.call(false, "api", "send", "--from", extName, "--id", endedID, "--text", endedText)
+	r, out := l.call(false, extSend(endedID, endedText)...)
 	if !ended(r) {
 		return out
 	}

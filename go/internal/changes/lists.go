@@ -89,9 +89,9 @@ func (m *Module) placedAlready(args *stored.Many, was stored.ManyDetails, again 
 	}
 }
 
-// placeBack undoes what a change made of such a list where the list has become another one
-// since: what it put in goes, what it took out comes back, and all else stays. false where
-// the value before is put back as it was.
+// placeBack undoes what a change made of such a list where the list may have become another
+// one since: what it put in goes, what it took out comes back, and all else stays, an edit by
+// hand that is not taken up yet too. false for any other setting.
 func (m *Module) placeBack(did stored.Many, d stored.ManyDetails, k stored.KeyChange) (stored.Part, bool) {
 	l := core.ListsOf(m.c)
 	i := slices.IndexFunc(did.Changes, func(p stored.Part) bool {
@@ -105,10 +105,17 @@ func (m *Module) placeBack(did stored.Many, d stored.ManyDetails, k stored.KeyCh
 	t, _ := m.resolve(part.Setting())
 	at := slices.IndexFunc(d.Lists, func(c change.ListChange) bool { return c.Key == k.Name && c.Folder == t.of() })
 	own, ok := t.key.(settings.Placed)
-	if at < 0 || !ok || own.Own(m.c.Settings(), t.folder) == k.New {
+	if at < 0 || !ok {
 		return stored.Part{}, false
 	}
 	back := l.Undo(d.Lists[at])
+	if d.Lists[at].Leaves && own.Own(m.c.Settings(), t.folder) == k.New { // the list was made by it, and goes with it
+		out := stored.Part{Key: part.Key, Folder: part.Folder, Remove: true}
+		if len(back.In) == 0 {
+			out.Undoes = &stored.Undoes{Left: k.New, Drop: back.Out} // but for an edit by hand
+		}
+		return out, true
+	}
 	if left, err := m.placed(t, back, m.c.Settings()); err == nil && d.Lists[at].Leaves && len(emptied(left)) == 0 {
 		return stored.Part{Key: part.Key, Folder: part.Folder, Remove: true}, true
 	}

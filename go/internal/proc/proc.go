@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -28,9 +29,13 @@ import (
 // read.
 type Info struct {
 	PID, PPID, PGID, UID int
-	Start                time.Time
-	// Run names this start of the process, also after the host's clock was
-	// set, which moves Start on Linux; "" when it cannot be read.
+	// Start is what the host's clock said when the process started. On Linux
+	// it is worked out when this program first sees the process, so one that
+	// started before the clock was set, and is first seen after, is off by as
+	// much. Zero when it cannot be read.
+	Start time.Time
+	// Run names this start of the process, the same to every program and
+	// also after the host's clock was set; "" when it cannot be read.
 	Run string
 	// Ended marks a process that has ended and whose parent has not taken
 	// note of it yet: it keeps its pid and does nothing any more.
@@ -148,12 +153,36 @@ func Alive(p Proc, pid int, start time.Time) bool {
 
 // Is reports whether i, the process that has a recorded pid now, is the one
 // that was recorded with start and run: by the name of its start where both
-// have one, else by the start time, which moves with the clock on Linux.
+// have one, else by the start time, which two programs can read differently
+// on Linux once the host's clock was set.
 func (i Info) Is(start time.Time, run string) bool {
 	if run != "" && i.Run != "" {
 		return run == i.Run
 	}
 	return SameStart(i.Start, start)
+}
+
+// Before reports whether i started before a process that was recorded with
+// start and run: by the time since the boot where both names of a start hold
+// it, as on Linux, else by the start times, beyond their grain.
+func (i Info) Before(start time.Time, run string) bool {
+	boot, at, ok := sinceBootOf(i.Run)
+	boot2, at2, ok2 := sinceBootOf(run)
+	if ok && ok2 && boot == boot2 {
+		return at < at2
+	}
+	return !i.Start.IsZero() && i.Start.Before(start) && !SameStart(i.Start, start)
+}
+
+// sinceBootOf reads the name of a start that holds the host's boot and the
+// time since it.
+func sinceBootOf(run string) (boot string, at int64, ok bool) {
+	boot, ticks, ok := strings.Cut(run, ":")
+	if !ok {
+		return "", 0, false
+	}
+	at, err := strconv.ParseInt(ticks, 10, 64)
+	return boot, at, err == nil
 }
 
 // SameStart reports whether two start times name the same process start; the

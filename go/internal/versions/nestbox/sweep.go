@@ -38,6 +38,32 @@ func (m *Part) Shelf() (kept.Shelf, bool) {
 	}, !m.checking && !m.repairing && (!m.going() || m.run.ready)
 }
 
+// SweepLater has do run once nothing keeps the versions from being swept, for a sweep that
+// passed them over during a check or a repair: the next one would come an hour later, and
+// may meet the next repair again.
+func (m *Part) SweepLater(do func()) { m.passedOver = do }
+
+// checkEnded says that a check, or what it fetched, is over.
+func (m *Part) checkEnded() {
+	m.checking = false
+	m.makeUpSweep()
+}
+
+// makeUpSweep has the sweep that was passed over run, after what ended has been noted, and
+// not before the keeper has said what runs: until then nothing is deleted.
+func (m *Part) makeUpSweep() {
+	if m.passedOver == nil {
+		return
+	}
+	m.c.At(m.c.Now(), core.Act, "nestbox.sweep", func() {
+		if _, now := m.Shelf(); now && m.passedOver != nil && m.c.Facts().Keeper().State != facts.KeeperUnknown {
+			do := m.passedOver
+			m.passedOver = nil
+			do()
+		}
+	})
+}
+
 // grounds are why versions stay. In use are the running warden's, the keeper's, the
 // known-good warden and bin/nestbox's target.
 func (m *Part) grounds() kept.Grounds {

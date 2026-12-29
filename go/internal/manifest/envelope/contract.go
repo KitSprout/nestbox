@@ -181,6 +181,18 @@ const (
 	OutcomeFailed = "failed"
 )
 
+// What a notice tells.
+const (
+	NoticeConfigChanged = "config_changed"
+	NoticeStopping      = "stopping"
+)
+
+// The states of an extension as it says them itself.
+const (
+	HealthOK      = "ok"
+	HealthProblem = "problem"
+)
+
 // OutcomeOf is what the exit code of a program run for an item or a report says.
 func OutcomeOf(exit int) string {
 	switch exit {

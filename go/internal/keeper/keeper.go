@@ -551,11 +551,7 @@ func (k *keeper) onServiceState(ev ipc.ServiceProc) {
 	changed := false
 	ended := k.st.Services[ev.Service]
 	if ev.State == ipc.StateRunning && ev.PID > 0 {
-		ref := statefile.ProcRef{PID: ev.PID, PGID: ev.PGID, Start: ev.Start}
-		if live, err := k.procs.Get(ev.PID); err == nil && proc.SameStart(live.Start, ev.Start) {
-			ref.Run = live.Run
-		}
-		k.st.Services[ev.Service] = ref
+		k.st.Services[ev.Service] = statefile.ProcRef{PID: ev.PID, PGID: ev.PGID, Start: ev.Start, Run: ev.Run}
 		changed = true
 	} else if _, ok := k.st.Services[ev.Service]; ok {
 		delete(k.st.Services, ev.Service)
@@ -567,7 +563,7 @@ func (k *keeper) onServiceState(ev ipc.ServiceProc) {
 	var end []ipc.Record
 	if ev.State == ipc.StateExited {
 		p := ev
-		p.PID, p.PGID, p.Start = ended.PID, ended.PGID, ended.Start
+		p.PID, p.PGID, p.Start, p.Run = ended.PID, ended.PGID, ended.Start, ended.Run
 		end = []ipc.Record{{At: k.clk.Now(), Kind: ipc.RecordServiceExited,
 			Service: &ev.Service, Detail: ev.Name + " " + exitText(ev.ExitCode, ev.Signal), Proc: &p}}
 	}

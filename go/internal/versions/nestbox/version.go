@@ -92,7 +92,7 @@ func (m *Part) Look(then func()) {
 	}
 	m.checking = true
 	core.Go(m.c, "nestbox.look", 0, m.checkIn(false), runCheck, func(out checkOut, err error) {
-		m.checking = false
+		m.checkEnded()
 		m.looked(out, err)
 		then()
 	})

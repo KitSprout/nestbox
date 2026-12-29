@@ -384,7 +384,7 @@ func (w *world) play(c Cmd) Result {
 		w.tickExpiry()
 		var folders []any
 		for short, st := range w.states {
-			row := map[string]any{"folder": short, "state": st, "expires": nil, "last_restart": w.answers.lastRestart(short)}
+			row := map[string]any{"folder": short, "state": st, "expires": nil, "last_restart": w.answers.lastRestart(short, w.l.clk.Now())}
 			if f := w.listed[short]; f != nil && !f.expiresAt.IsZero() {
 				row["expires"] = map[string]any{"at": f.expiresAt, "action": f.action}
 			}
@@ -446,7 +446,12 @@ func (w *world) play(c Cmd) Result {
 		r.Answered, w.states[workName] = 1, "disabled"
 	case strings.HasPrefix(line, "enable "), strings.HasPrefix(line, "restart "):
 		r.Answered, w.states[workName] = 1, "online"
-		w.answers.restarts++
+		switch now := w.l.clk.Now(); {
+		case strings.HasPrefix(line, "enable "): // it is online with its new process alone
+			w.answers.restarts = append(w.answers.restarts, now)
+		case !w.answers.deaf:
+			w.answers.restart(now)
+		}
 	case strings.HasPrefix(line, "remove "):
 		r.Answered = 1
 		short := c.Args[2]

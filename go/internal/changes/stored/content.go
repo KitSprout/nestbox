@@ -122,8 +122,9 @@ type Part struct {
 	// change undone set.
 	Any bool            `json:"any,omitempty" set:"nestbox"`
 	Set json.RawMessage `json:"set,omitempty" set:"nestbox"`
-	// Back is as that of Setting.
-	Back *ccsettings.HandPlugin `json:"back,omitempty" set:"nestbox"`
+	// Back and Undoes are as those of Setting.
+	Back   *ccsettings.HandPlugin `json:"back,omitempty" set:"nestbox"`
+	Undoes *Undoes                `json:"undoes,omitempty" set:"nestbox"`
 	// Place, for a list in which the order counts, is a change of its items, whose places
 	// the module says that owns the list.
 	Place *change.Placing `json:"place,omitempty" set:"nestbox"`
@@ -147,7 +148,7 @@ func InJSON(text string) json.RawMessage {
 
 // Setting is the part as a change of one nestbox setting.
 func (p Part) Setting() Setting {
-	return Setting{Key: p.Key, Folder: p.Folder, Value: TextIn(p.Value), Remove: p.Remove, Add: p.Add, Drop: p.Drop, Back: p.Back}
+	return Setting{Key: p.Key, Folder: p.Folder, Value: TextIn(p.Value), Remove: p.Remove, Add: p.Add, Drop: p.Drop, Back: p.Back, Undoes: p.Undoes}
 }
 
 // Claude is the part as a change of one Claude Code setting. Among several the
@@ -184,9 +185,32 @@ type Setting struct {
 	Add    decl.Items `json:"add,omitempty" doc:"what to add to a list" is:"an item, or a list of several"`
 	Drop   decl.Items `json:"drop,omitempty" doc:"what to take out of a list" is:"an item, or a list of several"`
 	Now    bool       `json:"now,omitempty" doc:"restart the service at once for a start option, not when it is idle"`
+	// Unset is set for the revert of items added to a list that was not set: what
+	// counted then. The key goes out once the list holds that alone again.
+	Unset *string `json:"unset,omitempty" set:"nestbox"`
+	// Undoes is set for the revert of items that puts back the whole list.
+	Undoes *Undoes `json:"undoes,omitempty" set:"nestbox"`
 	// Back is set for the revert of a change of plugin.by_hand: what Claude Code's user
 	// settings held.
 	Back *ccsettings.HandPlugin `json:"back,omitempty" set:"nestbox"`
+}
+
+// Undoes is what a revert undoes that puts back the whole of a list, as it stood before
+// the change of its items: only where the list is Left still, as that change left it.
+// In any other, as after an edit by hand, the items alone are taken back.
+type Undoes struct {
+	Left string     `json:"left"`
+	Add  decl.Items `json:"add,omitempty"`
+	Drop decl.Items `json:"drop,omitempty"`
+}
+
+// AsItems is the change as one of the items that it adds or takes out, also where it puts
+// back a whole list; false for any other.
+func (sc Setting) AsItems() (Setting, bool) {
+	if u := sc.Undoes; u != nil {
+		sc = Setting{Key: sc.Key, Folder: sc.Folder, Add: u.Add, Drop: u.Drop}
+	}
+	return sc, sc.ByItems()
 }
 
 // PutBack is the change of a setting to the TOML text it had, "" for none.
@@ -261,6 +285,9 @@ func (sc Setting) TextOf(k decl.Key, now string) (text string, done Done, err er
 			for i, it := range names {
 				names[i] = values.ShownText(it)
 			}
+		}
+		if err == nil && sc.Unset != nil && (text == *sc.Unset || text == "[]" && *sc.Unset == "") {
+			text = ""
 		}
 	default:
 		text, err = settings.ParseText(k, *sc.Value)
