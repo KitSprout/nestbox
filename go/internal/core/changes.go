@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
