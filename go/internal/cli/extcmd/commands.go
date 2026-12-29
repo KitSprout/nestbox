@@ -14,7 +14,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
@@ -27,7 +27,7 @@ const codeExtension = "extension_failed"
 // then.
 func failure(format string, a ...any) *api.Error {
 	for _, x := range a {
-		var u *extension.UpdatingError
+		var u *extform.UpdatingError
 		if err, ok := x.(error); ok && errors.As(err, &u) {
 			return console.Updating(u.Journal)
 		}
@@ -75,9 +75,9 @@ func maxBodyKB(r *console.Run) int {
 
 // find asks the warden for the installed extensions, the one of the name or every one
 // for "".
-func find(r *console.Run, name string) ([]extension.Listed, *api.Error) {
-	var l extension.Listing
-	e := ask(r, extension.OpList, extension.ListArgs{Extension: name}, &l)
+func find(r *console.Run, name string) ([]extform.Listed, *api.Error) {
+	var l extform.Listing
+	e := ask(r, extform.OpList, extform.ListArgs{Extension: name}, &l)
 	switch {
 	case e == nil:
 		return l.Rows, nil
@@ -101,7 +101,7 @@ func listRefused(e *api.Error) *api.Error {
 // Find asks the warden for an installed extension and adds its commands to the
 // table, so that they are found, parsed and explained like nestbox's own; nil when
 // no extension has the name. An error says why the warden could not be asked.
-func Find(r *console.Run, name string) (*extension.Listed, *api.Error) {
+func Find(r *console.Run, name string) (*extform.Listed, *api.Error) {
 	if manifest.CheckName(name) != nil {
 		return nil, nil
 	}
@@ -121,7 +121,7 @@ func Unknown(word string, e *api.Error) *api.Error {
 	return &told
 }
 
-func add(r *console.Run, x *extension.Listed) {
+func add(r *console.Run, x *extform.Listed) {
 	if x.Version == "" {
 		return
 	}
@@ -142,9 +142,9 @@ const helpWait = 2 * time.Second
 
 // All asks for every installed extension, for the help; known is false while the
 // warden does not say.
-func All(r *console.Run) (list []extension.Listed, known bool) {
+func All(r *console.Run) (list []extform.Listed, known bool) {
 	type answer struct {
-		rows []extension.Listed
+		rows []extform.Listed
 		e    *api.Error
 	}
 	got := make(chan answer, 1)
@@ -171,7 +171,7 @@ func All(r *console.Run) (list []extension.Listed, known bool) {
 // commandOf is an extension's command as the command line handles a
 // declared one. It is made while nestbox runs, so it is no declaration of the
 // program and stands in no document.
-func commandOf(x *extension.Listed, c extension.ListedCommand) console.Command {
+func commandOf(x *extform.Listed, c extform.ListedCommand) console.Command {
 	var d decl.Command
 	d.Name = x.Name + " " + c.Name
 	d.Brief, d.Help, d.Group = c.Brief, c.Help, x.Name
@@ -231,7 +231,7 @@ func withChoices(brief string, choices []string) string {
 }
 
 // Problem says why an extension's commands do not run.
-func Problem(r *console.Run, x *extension.Listed) int { return cannotBeUsed(r, x.Name, x.Reason) }
+func Problem(r *console.Run, x *extform.Listed) int { return cannotBeUsed(r, x.Name, x.Reason) }
 
 func cannotBeUsed(r *console.Run, name, why string) int {
 	return r.PrintError(unusable("%s cannot be used: %s", name, why))

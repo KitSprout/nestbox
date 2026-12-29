@@ -4,14 +4,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest/ack"
 )
 
 // handing is a report that is with an extension, whose program runs.
 type handing struct {
 	name  string
-	ended func(extension.Outcome) // nil once it was called
+	ended func(extform.Outcome) // nil once it was called
 }
 
 // desk knows the reports that are with the extensions, by their ids, and which each
@@ -21,19 +21,19 @@ type desk struct {
 	last map[string]string
 }
 
-func (d desk) give(id, name string, ended func(extension.Outcome)) {
+func (d desk) give(id, name string, ended func(extform.Outcome)) {
 	d.with[id] = &handing{name, ended}
 }
 
 // end is the end of the program, whose exit code counts where the extension had not said
 // anything before.
-func (d desk) end(id string, o extension.Outcome) {
+func (d desk) end(id string, o extform.Outcome) {
 	h := d.with[id]
 	delete(d.with, id)
 	h.end(o)
 }
 
-func (h *handing) end(o extension.Outcome) {
+func (h *handing) end(o extform.Outcome) {
 	if f := h.ended; f != nil {
 		h.ended = nil
 		f(o)
@@ -49,7 +49,7 @@ func (d desk) acknowledged(name, id string, said ack.Said) (known bool) {
 		return d.last[name] == id
 	}
 	d.last[name] = id
-	h.end(extension.OutcomeOf(said))
+	h.end(extform.OutcomeOf(said))
 	return true
 }
 

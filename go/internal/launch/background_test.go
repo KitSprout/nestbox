@@ -484,7 +484,9 @@ func TestASessionArchivedInTheAppIsStopped(t *testing.T) {
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	s, other := r.open("alpha", ""), opened.Session{}
 	other = r.open("alpha", "")
-	r.h.Advance(5 * time.Second) // the id at the backend is seen
+	r.pass("the ids at the backend are seen", func() bool {
+		return !slices.ContainsFunc(r.rows(), func(row background.Row) bool { return !row.Bridged })
+	})
 	fakeclaude.Steer(t, r.folderOf(s), "archive", "")
 	r.pass("the archived one has ended", func() bool { return len(r.ended) > 0 })
 	if want := (opened.Ended{ID: s.ID, Address: s.Address, Archived: true}); r.ended[0] != want {

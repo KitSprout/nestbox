@@ -10,13 +10,13 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/jobs"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/placing"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/items"
 )
 
@@ -201,7 +201,7 @@ func TestUpdateRunFinishesTheUpdateThatWaitsAtOnce(t *testing.T) {
 	}
 }
 
-// Beside any other switch under way update run changes nothing and names it, also one to
+// Beside any other switch under way nestbox update changes nothing and names it, also one to
 // the version that it would take.
 func TestUpdateRunNamesTheSwitchUnderWay(t *testing.T) {
 	t.Parallel()
@@ -266,7 +266,7 @@ func TestAnUpdateAskedForThatWasNotSentIsSentByTheNextWarden(t *testing.T) {
 	}
 }
 
-// Ctrl+C on an update run that joined a check by itself ends what the user asked for, and
+// Ctrl+C on a nestbox update that joined a check by itself ends what the user asked for, and
 // not the other's journal.
 func TestACancelLeavesTheUpdateByItselfThatWasJoined(t *testing.T) {
 	t.Parallel()
@@ -274,7 +274,7 @@ func TestACancelLeavesTheUpdateByItselfThatWasJoined(t *testing.T) {
 	publish(e.site, info("1.1.0", "1.0.0", "1.0.0"))
 	read := e.m.readExe
 	e.m.readExe = func(ctx context.Context, c clock.Clock, exe string) (placing.Says, error) {
-		e.post(coredecl.OpUpdateNw, struct{}{})
+		e.post(asked.OpUpdate, struct{}{})
 		e.post(OpUpdateCancel, struct{}{})
 		return read(ctx, c, exe)
 	}
@@ -356,7 +356,7 @@ func TestAnUpdateAskedForSaysThatItsReleaseWasRefused(t *testing.T) {
 			if again { // refused before by a check of its own
 				e.Advance(time.Hour)
 			}
-			e.updateRun(coredecl.UpdateArgs{})
+			e.updateNow()
 			p := e.progress()
 			if p.Outcome != outcomeFailed || p.Code == "" || !strings.HasPrefix(p.Error, "nestbox 1.1.0 was refused (") {
 				t.Errorf("%s, refused before %v: %+v", name, again, p)

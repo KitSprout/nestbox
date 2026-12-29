@@ -19,7 +19,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 )
 
 // cannedReply answers every operation with one reply of the warden's.
@@ -75,7 +75,7 @@ var more = map[string][]string{"restart": {"restart-all", "restart-all-idle", "r
 
 // local are the queries, and the update, whose answer is not made of a reply; tests of the
 // command line hold them to their form.
-var local = map[string]bool{"extensions available": true, "settings keys": true, "update run": true}
+var local = map[string]bool{"extensions available": true, "settings keys": true, "update": true}
 
 func TestEveryQuerysAnswerIsLaidOutFromAReplyAsItsExpectedFilesSay(t *testing.T) {
 	seen := map[string]bool{}
@@ -152,7 +152,7 @@ func TestEveryCommandOfAChangeAnswersWithTheChangeAsItIsShown(t *testing.T) {
 }
 
 func TestTheAnswersMadeWithoutTheWardenAreAsTheirFormSays(t *testing.T) {
-	defer extension.SetAvailable(extension.Available{Extensions: []extension.Offered{
+	defer extform.SetAvailable(extform.Available{Extensions: []extform.Offered{
 		{Name: "notes", Repository: "https://example.org/notes", Description: "Keeps notes."}}})()
 	for _, c := range commandsNamed("extensions available", "settings keys") {
 		for _, verbose := range []bool{false, true} {

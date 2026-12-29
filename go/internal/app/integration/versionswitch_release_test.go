@@ -180,12 +180,12 @@ func TestTheUpdateNamedOnAHostBelowTheMinimumBringsEveryServiceOnline(t *testing
 	if n := len(o.running()); n != 0 {
 		t.Errorf("%d services run below the minimum", n)
 	}
-	if ev := o.command("events"); !strings.Contains(unwrapped(ev.stdout), "nestbox update run") {
+	if ev := o.command("events"); !strings.Contains(unwrapped(ev.stdout), "nestbox update") {
 		t.Errorf("no event says what to do: %s", ev)
 	}
 
 	site.SetChannel("latest", nextClaude)
-	out, code := o.onTerminal("update", "run")
+	out, code := o.onTerminal("update")
 	if code != 0 {
 		t.Fatalf("the update: exit %d\n%s", code, out)
 	}
@@ -198,7 +198,7 @@ func TestTheUpdateNamedOnAHostBelowTheMinimumBringsEveryServiceOnline(t *testing
 }
 
 // The program of the release before, built from its tag, goes to this one by
-// its own update run, its services running. First no service comes online on this
+// its own nestbox update, its services running. First no service comes online on this
 // version: everything goes back, and that release runs on the data it had, byte
 // for byte. Asked again it switches, and what it had stored is there. An install of
 // that release puts the copy back once it is confirmed and brings the host to it again.
@@ -286,7 +286,7 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	o.startedOnceOn(newVersion)
 	has(newVersion, first, second)
-	if says := o.updateSays(); !strings.Contains(says, "; switched from "+oldVersion+" on ") {
+	if says := o.updateSays(); !strings.Contains(says, "last switch: "+oldVersion+" to "+newVersion+", ") {
 		t.Errorf("update says %q", says)
 	}
 	if n := len(o.openEvents("nestbox_update_waiting")); n != 0 {

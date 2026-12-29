@@ -284,3 +284,38 @@ func TestAWayBackToALowerVersionLosesNothing(t *testing.T) {
 	e.use(later)
 	e.want(1, "login_end")
 }
+
+// A version that stays in use without something that the services need, since there is no
+// other to go back to, is told as lacking it, and the status lists it.
+func TestWhatTheVersionInUseHasToHaveAndLacksIsShown(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil, usable(newV))
+	e.checked(newV)
+	e.use(newV)
+	e.want(0)
+	core.SeeCapability(e.w.c, core.CapabilitySeen{Version: newV, Capability: "service_plugin", Folder: "a"})
+	e.Settle()
+	e.want(1, "service_plugin")
+	if got := e.lost(); got[0] != "Claude Code "+newV+" no longer gives nestbox's plugin in its sessions; nestbox does not see when a session works, and its tools are missing there." {
+		t.Errorf("told %q", got)
+	}
+}
+
+// It counts where it was seen with that version before, as with another nestbox's plugin.
+func TestWhatAVersionNoLongerDoesIsShown(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil, usable(newV))
+	e.checked(newV)
+	e.use(newV)
+	see := func(there, noLonger bool) {
+		core.SeeCapability(e.w.c, core.CapabilitySeen{Version: newV, Capability: "service_plugin", Folder: "a", There: there, NoLonger: noLonger})
+		e.Settle()
+	}
+	see(true, false)
+	see(false, false)
+	e.want(0)
+	see(false, true)
+	e.want(1, "service_plugin")
+	see(true, false)
+	e.want(1)
+}

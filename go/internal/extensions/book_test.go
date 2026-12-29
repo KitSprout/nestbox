@@ -12,8 +12,8 @@ import (
 	"nestbox/internal/core/installed"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
+	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
@@ -37,7 +37,7 @@ func (a *asker) Start(c core.Core) error {
 	return nil
 }
 
-func save(t *testing.T, lay layout.Layout, name string, r extension.Record) {
+func save(t *testing.T, lay layout.Layout, name string, r extform.Record) {
 	t.Helper()
 	if err := coretest.SaveExtension(lay, name, r); err != nil {
 		t.Fatal(err)
@@ -46,14 +46,14 @@ func save(t *testing.T, lay layout.Layout, name string, r extension.Record) {
 
 func TestAModuleAsksAboutTheExtensionsByWhatWasReadLast(t *testing.T) {
 	on := manifest.ReportChoice{On: true, Every: time.Hour}
-	carries := &extension.Sending{Credential: "x", Inbox: &manifest.Inbox{Kinds: []string{manifest.KindPerson}}}
+	carries := &extform.Sending{Credential: "x", Inbox: &manifest.Inbox{Kinds: []string{manifest.KindPerson}}}
 	a := &asker{}
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
-		for name, r := range map[string]extension.Record{"ship": {Report: &on}, "quiet": {Report: &manifest.ReportChoice{Every: time.Hour}}, "plain": {},
-			"relay": {Messages: carries}, "mute": {Messages: &extension.Sending{}}} {
+		for name, r := range map[string]extform.Record{"ship": {Report: &on}, "quiet": {Report: &manifest.ReportChoice{Every: time.Hour}}, "plain": {},
+			"relay": {Messages: carries}, "mute": {Messages: &extform.Sending{}}} {
 			save(t, lay, name, r)
 		}
-		if err := coretest.ChangeExtension(lay, "torn", func(r *extension.Row) { r.Unread = "its record x cannot be read" }); err != nil {
+		if err := coretest.ChangeExtension(lay, "torn", func(r *extform.Row) { r.Unread = "its record x cannot be read" }); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.MkdirAll(filepath.Join(lay.Extension("removed"), "data"), 0o700); err != nil {

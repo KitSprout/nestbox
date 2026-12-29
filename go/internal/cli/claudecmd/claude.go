@@ -153,7 +153,7 @@ func usableClaude(h claudeHere, up bool) *api.Error {
 	e := &api.Error{Code: "claude_unavailable", Exit: api.ExitNoClaude, Message: "nestbox has no usable Claude Code.",
 		Where: "Run 'nestbox install' to get one."}
 	if up {
-		e.Where = "Run 'nestbox update run' to get one."
+		e.Where = "Run 'nestbox update' to get one."
 	}
 	if h.Exe == "" {
 		return e

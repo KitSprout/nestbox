@@ -17,8 +17,9 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
-	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
+	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
@@ -36,10 +37,10 @@ var chooses = extdir.Head("chat", "1.0.0", "carry messages") + `,
 	"report": {"every": "6h", "run": ["sh"]}, "service": {"run": ["sh", "-c", "sleep 1000"]}}`
 
 // chat is the record of that extension as it was added.
-func chat() extension.Record {
-	return extension.Record{ServiceAsked: true, Settings: map[string]string{"port": "80"},
-		Allowed:  map[string]extension.Allowed{"put": {All: true}, "drop": {Folders: []string{"web"}}},
-		Messages: &extension.Sending{Folders: []string{"web"}, Handling: extension.HandlingData, From: extension.Allowed{All: true}},
+func chat() extform.Record {
+	return extform.Record{ServiceAsked: true, Settings: map[string]string{"port": "80"},
+		Allowed:  map[string]extform.Allowed{"put": {All: true}, "drop": {Folders: []string{"web"}}},
+		Messages: &extform.Sending{Folders: []string{"web"}, Handling: extform.HandlingData, From: extform.Allowed{All: true}},
 		Report:   &manifest.ReportChoice{On: true, Every: 6 * time.Hour}}
 }
 
@@ -57,9 +58,9 @@ func newChanging(t *testing.T, o coretest.Options) *world {
 		if err := os.WriteFile(filepath.Join(lay.ExtensionSecrets("chat"), "token"), []byte("former-secret"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		hash, err := extension.IssueCredential(lay, "chat")
+		hash, err := disk.IssueCredential(lay, "chat")
 		if err == nil {
-			err = coretest.ChangeExtension(lay, "chat", func(r *extension.Row) { r.Messages.Credential = hash })
+			err = coretest.ChangeExtension(lay, "chat", func(r *extform.Row) { r.Messages.Credential = hash })
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -74,7 +75,7 @@ func newChanging(t *testing.T, o coretest.Options) *world {
 	return w
 }
 
-func (w *world) row(name string) extension.Row {
+func (w *world) row(name string) extform.Row {
 	r, _ := coretest.ExtensionRow(w.Layout, name)
 	return r
 }
@@ -126,7 +127,7 @@ func (w *world) revert(id string) (change.Proposed, *api.Error) {
 func TestAnExtensionIsSetInTheEntryAfterAYes(t *testing.T) {
 	w := newChanging(t, coretest.Options{})
 	before := w.row("chat")
-	p, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"settings":{"place":"~/lines","port":8080,"lan":true,"mode":"b"},
+	p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"settings":{"place":"~/lines","port":8080,"lan":true,"mode":"b"},
 		"sessions":{"put":{"all":false,"folders":["web"]},"drop":{"all":true,"folders":[]}},
 		"messages":{"folders":["web","entry"],"handling":"task","task":"sort them","senders":{"all":false,"folders":["docs"]}},
 		"report":{"every":"live"},"service":{"on":false}}}`)
@@ -192,12 +193,12 @@ Applies at once.`
 	}
 }
 
-func choicesText(r extension.Row) []byte {
+func choicesText(r extform.Row) []byte {
 	r.Messages.Credential, r.Messages.Subscribe = "", nil
 	b, _ := json.Marshal(struct {
 		S map[string]string
-		A map[string]extension.Allowed
-		M *extension.Sending
+		A map[string]extform.Allowed
+		M *extform.Sending
 		R *manifest.ReportChoice
 		O bool
 	}{r.Settings, r.Allowed, r.Messages, r.Report, r.ServiceOff})
@@ -215,8 +216,8 @@ func (w *world) listOfHeld(name string) string {
 
 func TestWhatCannotBeChosenIsRefusedAndNothingIsRecorded(t *testing.T) {
 	w := newChanging(t, coretest.Options{Before: func(lay layout.Layout) {
-		put(t, lay, "plain", extdir.Head("plain", "1.0.0", "b")+query+`]}`, extension.Record{})
-		put(t, lay, "broken", `{"interface": 1,`, extension.Record{})
+		put(t, lay, "plain", extdir.Head("plain", "1.0.0", "b")+query+`]}`, extform.Record{})
+		put(t, lay, "broken", `{"interface": 1,`, extform.Record{})
 	}})
 	for choices, want := range map[string]string{
 		`{"settings":{"colour":"red"}}`:                               `Chat has no setting "colour"; it has place, port, lan, mode, token.`,
@@ -237,7 +238,7 @@ func TestWhatCannotBeChosenIsRefusedAndNothingIsRecorded(t *testing.T) {
 		`{"sessions":{"put":{"all":true}},"messages":{"deliver":{}}}`: `A change of kind extension_set has no field "deliver"; its fields are`,
 		`{"sessions":{"put":{"all":true}}}`:                           `Nothing would change; everything is chosen for chat so already.`,
 	} {
-		if _, e := w.propose(extension.KindSet, `{"extension":"chat","choices":`+choices+`}`); e == nil || !strings.HasPrefix(e.Message, want) {
+		if _, e := w.propose(extform.KindSet, `{"extension":"chat","choices":`+choices+`}`); e == nil || !strings.HasPrefix(e.Message, want) {
 			t.Errorf("%s: %+v", choices, e)
 		}
 	}
@@ -254,26 +255,26 @@ func TestWhatCannotBeChosenIsRefusedAndNothingIsRecorded(t *testing.T) {
 		`{"extension":"chat","choices":{"service":{"on":false,"off":true}}}`:     `A change of kind extension_set has no field "off"`,
 		`{"extension":"chat","choices":{"settings":{"port":81}},"revert":"yes"}`: `A change of kind extension_set has no field "revert"`,
 	} {
-		if _, e := w.propose(extension.KindSet, content); e == nil || !strings.HasPrefix(e.Message, want) {
+		if _, e := w.propose(extform.KindSet, content); e == nil || !strings.HasPrefix(e.Message, want) {
 			t.Errorf("%s: %+v", content, e)
 		}
 	}
-	for _, kind := range []string{extension.KindSet, extension.KindRemove} { // not from anybody else
+	for _, kind := range []string{extform.KindSet, extform.KindRemove} { // not from anybody else
 		for _, c := range []core.Caller{coretest.Other(), coretest.ToolOf("web", "s")} {
 			if r := w.Call(c, true, kind, map[string]string{"extension": "chat"}); r.OK || r.Error.Exit != api.ExitNotAllowed {
 				t.Errorf("%s by %s: %+v", kind, c, r)
 			}
 		}
 	}
-	if r := w.Tool("web", "s", coredecl.ToolPropose, change.ProposeArgs{Kind: extension.KindRemove, Content: json.RawMessage(`{"extension":"chat"}`)}); r.OK {
+	if r := w.Tool("web", "s", coredecl.ToolPropose, change.ProposeArgs{Kind: extform.KindRemove, Content: json.RawMessage(`{"extension":"chat"}`)}); r.OK {
 		t.Error("a folder's session may propose one")
 	}
 	all, err := w.c.Changes().Records()
 	if err != nil || len(all) != 0 {
 		t.Errorf("recorded: %v %+v", err, all)
 	}
-	coretest.CheckContentFields(t, w.Harness, extension.KindSet)
-	coretest.CheckContentFields(t, w.Harness, extension.KindRemove)
+	coretest.CheckContentFields(t, w.Harness, extform.KindSet)
+	coretest.CheckContentFields(t, w.Harness, extform.KindRemove)
 }
 
 // everywhere looks for a text in all that the warden wrote: its records, its log, the
@@ -303,14 +304,14 @@ func (w *world) secret(key string) string {
 	return string(b)
 }
 
-func (w *world) waiting() map[string]string { return extension.WaitingSecrets(w.Layout) }
+func (w *world) waiting() map[string]string { return disk.WaitingSecrets(w.Layout) }
 
 func TestASecretGoesBesideItsChangeAndIsInNothingElse(t *testing.T) {
 	const typed = "hush-hush-4711"
 	w := newChanging(t, coretest.Options{})
 	ask := func() change.Proposed {
 		t.Helper()
-		p, e := w.atTerminal(extension.KindSet, extension.SetContent{Extension: "chat", From: w.row("chat").Revision, Secrets: []string{"token"}})
+		p, e := w.atTerminal(extform.KindSet, extform.SetContent{Extension: "chat", From: w.row("chat").Revision, Secrets: []string{"token"}})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -318,7 +319,7 @@ func TestASecretGoesBesideItsChangeAndIsInNothingElse(t *testing.T) {
 	}
 	give := func(c core.Caller, id, key string) *api.Error {
 		t.Helper()
-		return w.Call(c, true, extension.OpSecrets, extension.SecretsArgs{ID: id, Values: map[string]string{key: typed}}).Error
+		return w.Call(c, true, extform.OpSecrets, extform.SecretsArgs{ID: id, Values: map[string]string{key: typed}}).Error
 	}
 	p := ask()
 	if p.Statement != "Change chat: Token, a new value.\n\nToken: a new value, not shown\nApplies at once; its background service is started again." {
@@ -334,7 +335,7 @@ func TestASecretGoesBesideItsChangeAndIsInNothingElse(t *testing.T) {
 			t.Errorf("%v: %+v", c, e)
 		}
 	}
-	if r := w.Call(coretest.Terminal(), true, extension.OpSecrets, map[string]any{"id": p.ID, "values": typed}); r.OK || strings.Contains(r.Error.Message, typed) {
+	if r := w.Call(coretest.Terminal(), true, extform.OpSecrets, map[string]any{"id": p.ID, "values": typed}); r.OK || strings.Contains(r.Error.Message, typed) {
 		t.Errorf("one that does not read: %+v", r.Error)
 	}
 	if e := give(coretest.Terminal(), p.ID, "token"); e != nil {
@@ -359,8 +360,8 @@ func TestASecretGoesBesideItsChangeAndIsInNothingElse(t *testing.T) {
 		t.Errorf("undone: %+v", e)
 	}
 	// With another choice, that one goes back and the secret is named.
-	both, e := w.atTerminal(extension.KindSet, extension.SetContent{Extension: "chat", Secrets: []string{"token"},
-		Choices: extension.Wanted{Sessions: map[string]extension.Who{"put": {}}}})
+	both, e := w.atTerminal(extform.KindSet, extform.SetContent{Extension: "chat", Secrets: []string{"token"},
+		Choices: extform.Wanted{Sessions: map[string]extform.Who{"put": {}}}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -392,11 +393,11 @@ func TestASecretGoesBesideItsChangeAndIsInNothingElse(t *testing.T) {
 		}
 	}
 	// Claude is refused it, and a setting that was none before counts as one at once.
-	if _, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"settings":{"token":"`+typed+`"}}}`); e == nil || strings.Contains(e.Message, typed) {
+	if _, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"settings":{"token":"`+typed+`"}}}`); e == nil || strings.Contains(e.Message, typed) {
 		t.Errorf("a secret from a session: %+v", e)
 	}
 	{
-		if r := w.Call(coretest.Terminal(), true, extension.OpSecrets, extension.SecretsArgs{ID: ask().ID, Values: map[string]string{"token": ""}}); r.OK {
+		if r := w.Call(coretest.Terminal(), true, extform.OpSecrets, extform.SecretsArgs{ID: ask().ID, Values: map[string]string{"token": ""}}); r.OK {
 			t.Error("an empty secret is taken")
 		}
 	}
@@ -405,7 +406,7 @@ func TestASecretGoesBesideItsChangeAndIsInNothingElse(t *testing.T) {
 	open.Settings = map[string]string{"port": "80", "token": "was-open-4712"}
 	save(t, w.Layout, "chat", open)
 	core.Extensions(w.c).Changed("chat")
-	if p, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"service":{"on":false}}}`); e != nil {
+	if p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"service":{"on":false}}}`); e != nil {
 		t.Error(e)
 	} else if r, _ := w.c.Changes().Records(); strings.Contains(r[0].Details+r[0].Statement, "was-open-4712") || r[0].ID != p.ID {
 		t.Errorf("the record holds one that became a secret: %+v", r[0])
@@ -441,7 +442,7 @@ func TestAChangeIsMadeOfTheExtensionItWasStatedFor(t *testing.T) {
 		},
 	} {
 		w := newChanging(t, coretest.Options{})
-		p, e := w.propose(extension.KindSet, off)
+		p, e := w.propose(extform.KindSet, off)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -454,12 +455,12 @@ func TestAChangeIsMadeOfTheExtensionItWasStatedFor(t *testing.T) {
 		}
 	}
 	w := newChanging(t, coretest.Options{})
-	if _, e := w.atTerminal(extension.KindSet, extension.SetContent{Extension: "chat", From: w.row("chat").Revision + 1}); e == nil || !strings.Contains(e.Message, "changed meanwhile") {
+	if _, e := w.atTerminal(extform.KindSet, extform.SetContent{Extension: "chat", From: w.row("chat").Revision + 1}); e == nil || !strings.Contains(e.Message, "changed meanwhile") {
 		t.Errorf("a menu of another state: %+v", e)
 	}
 	// The newer of two that wait counts, a removal among them.
-	one, _ := w.propose(extension.KindSet, off)
-	two, e := w.propose(extension.KindRemove, `{"extension":"chat"}`)
+	one, _ := w.propose(extform.KindSet, off)
+	two, e := w.propose(extform.KindRemove, `{"extension":"chat"}`)
 	if e != nil || w.state(one.ID).State != "superseded" {
 		t.Errorf("%+v, the first is %s", e, w.state(one.ID).State)
 	}
@@ -472,7 +473,7 @@ func TestAChangeIsMadeOfTheExtensionItWasStatedFor(t *testing.T) {
 // A change that a switch of versions meets waits until that is through.
 func TestAChangeOfAnExtensionWaitsForASwitchOfVersions(t *testing.T) {
 	w := newChanging(t, coretest.Options{})
-	p, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"service":{"on":false}}}`)
+	p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"service":{"on":false}}}`)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -498,7 +499,7 @@ func TestUndoingSaysWhatChangedSinceAndLeavesOutFoldersThatAreGone(t *testing.T)
 	w := newChanging(t, coretest.Options{})
 	set := func(choices string) string {
 		t.Helper()
-		p, e := w.propose(extension.KindSet, `{"extension":"chat","choices":`+choices+`}`)
+		p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":`+choices+`}`)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -533,12 +534,12 @@ func TestUndoingSaysWhatChangedSinceAndLeavesOutFoldersThatAreGone(t *testing.T)
 // What a folder gained later is asked about by set, and undoing that has it unasked again.
 func TestWhatAFolderGainedIsAskedAboutAndUndone(t *testing.T) {
 	w := newChanging(t, coretest.Options{Before: func(lay layout.Layout) {
-		put(t, lay, "chat", chooses, extension.Record{Settings: map[string]string{"port": "80"}})
+		put(t, lay, "chat", chooses, extform.Record{Settings: map[string]string{"port": "80"}})
 	}})
 	if s := w.listOfHeld("chat"); s != "held" {
 		t.Fatalf("its service is %q", s)
 	}
-	p, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"service":{"on":true},"messages":{"folders":["web"]},"report":{"on":true}}}`)
+	p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"service":{"on":true},"messages":{"folders":["web"]},"report":{"on":true}}}`)
 	if e != nil || !strings.Contains(p.Statement, "\nRuns its background service: from not asked about to yes\n") ||
 		!strings.Contains(p.Statement, "\nPermission: A background service runs all the time and starts with nestbox.\n") ||
 		!strings.Contains(p.Statement, "\nPermission: Gets a report every 6h and sends it where it likes") {
@@ -546,7 +547,7 @@ func TestWhatAFolderGainedIsAskedAboutAndUndone(t *testing.T) {
 	}
 	w.Confirm("e", p.ID)
 	r := w.row("chat")
-	if !r.ServiceAsked || r.ServiceOff || r.Messages == nil || !r.Messages.Holds(extension.Credential(w.Layout, "chat")) || !r.Report.On {
+	if !r.ServiceAsked || r.ServiceOff || r.Messages == nil || !r.Messages.Holds(extform.Credential(w.Layout, "chat")) || !r.Report.On {
 		t.Fatalf("%+v %+v", r.Record, r.Messages)
 	}
 	back, e := w.revert(p.ID)
@@ -564,7 +565,7 @@ func TestAnExtensionIsRemovedInTheEntryAfterAYes(t *testing.T) {
 	if w.listOfHeld("chat") != "running" {
 		t.Fatal("its service does not run")
 	}
-	p, e := w.propose(extension.KindRemove, `{"extension":"chat"}`)
+	p, e := w.propose(extform.KindRemove, `{"extension":"chat"}`)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -634,11 +635,11 @@ func TestARemovalThatIsCutOffIsDoneByTheNextStart(t *testing.T) {
 		"before its row is gone":     {0, nil},
 		"once its row is gone":       {1, nil},
 		"with half its files gone":   {1, func(w *world) { _ = os.RemoveAll(w.Layout.ExtensionSecrets("chat")) }},
-		"with all of its files gone": {1, func(w *world) { _ = extension.Remove(w.Layout, "chat") }},
+		"with all of its files gone": {1, func(w *world) { _ = disk.Remove(w.Layout, "chat") }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, goesOn := cutAfter(t, cut.through)
-			p, e := w.propose(extension.KindRemove, `{"extension":"chat"}`)
+			p, e := w.propose(extform.KindRemove, `{"extension":"chat"}`)
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -680,12 +681,12 @@ func TestASetThatIsCutOffIsDoneByTheNextStart(t *testing.T) {
 	for name, done := range map[string]func(w *world, id string){
 		"before the secret": func(*world, string) {},
 		"after the secret": func(w *world, id string) {
-			if err := extension.PutInForce(w.Layout, "chat", id, []string{"token"}); err != nil {
+			if err := disk.PutInForce(w.Layout, "chat", id, []string{"token"}); err != nil {
 				w.t.Fatal(err)
 			}
 		},
 		"after the row, before that was recorded": func(w *world, id string) {
-			if err := extension.PutInForce(w.Layout, "chat", id, []string{"token"}); err != nil {
+			if err := disk.PutInForce(w.Layout, "chat", id, []string{"token"}); err != nil {
 				w.t.Fatal(err)
 			}
 			r := w.row("chat").Record
@@ -697,12 +698,12 @@ func TestASetThatIsCutOffIsDoneByTheNextStart(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w, goesOn := cutAfter(t, 1)
 			was := w.row("chat").Revision
-			p, e := w.atTerminal(extension.KindSet, extension.SetContent{Extension: "chat", Secrets: []string{"token"},
-				Choices: extension.Wanted{Settings: map[string]json.RawMessage{"port": json.RawMessage("81")}}})
+			p, e := w.atTerminal(extform.KindSet, extform.SetContent{Extension: "chat", Secrets: []string{"token"},
+				Choices: extform.Wanted{Settings: map[string]json.RawMessage{"port": json.RawMessage("81")}}})
 			if e != nil {
 				t.Fatal(e)
 			}
-			if r := w.Call(coretest.Terminal(), true, extension.OpSecrets, extension.SecretsArgs{ID: p.ID, Values: map[string]string{"token": "new"}}); !r.OK {
+			if r := w.Call(coretest.Terminal(), true, extform.OpSecrets, extform.SecretsArgs{ID: p.ID, Values: map[string]string{"token": "new"}}); !r.OK {
 				t.Fatal(r.Error)
 			}
 			w.yes(p.ID)
@@ -740,7 +741,7 @@ const takesMessages = `{"kind": "message", "run": ["sh"]}`
 func TestASetSaysWhatItTakesUpOfAnEditedManifest(t *testing.T) {
 	w := newChanging(t, coretest.Options{})
 	w.edit(takesMessages, takesMessages+`, {"kind": "reply", "run": ["sh"]}`)
-	p, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
+	p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -764,13 +765,13 @@ func TestAnEditDuringAChangeIsTakenUpByNobody(t *testing.T) {
 	for name, secrets := range map[string][]string{"with a secret": {"token"}, "without": nil} {
 		w, goesOn := cutAfter(t, 1)
 		was := w.row("chat")
-		p, e := w.atTerminal(extension.KindSet, extension.SetContent{Extension: "chat", Secrets: secrets,
-			Choices: extension.Wanted{Settings: map[string]json.RawMessage{"port": json.RawMessage("81")}}})
+		p, e := w.atTerminal(extform.KindSet, extform.SetContent{Extension: "chat", Secrets: secrets,
+			Choices: extform.Wanted{Settings: map[string]json.RawMessage{"port": json.RawMessage("81")}}})
 		if e != nil {
 			t.Fatal(e)
 		}
 		if secrets != nil {
-			if r := w.Call(coretest.Terminal(), true, extension.OpSecrets, extension.SecretsArgs{ID: p.ID, Values: map[string]string{"token": "new"}}); !r.OK {
+			if r := w.Call(coretest.Terminal(), true, extform.OpSecrets, extform.SecretsArgs{ID: p.ID, Values: map[string]string{"token": "new"}}); !r.OK {
 				t.Fatal(r.Error)
 			}
 		}
@@ -794,7 +795,7 @@ func TestTheSummaryNamesWhatIsAllowed(t *testing.T) {
 		r.Allowed, r.Report, r.ServiceOff = nil, &manifest.ReportChoice{Every: time.Hour}, true
 		put(t, lay, "chat", chooses, r)
 	}})
-	p, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"sessions":{"put":{"all":true},"drop":{"all":true}},"report":{"on":true},"service":{"on":true}}}`)
+	p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"sessions":{"put":{"all":true},"drop":{"all":true}},"report":{"on":true},"service":{"on":true}}}`)
 	const want = "Change 4 choices of chat; Claude can run 2 actions in more places; it gets the report of this host; its background service runs.\n"
 	if e != nil || !strings.HasPrefix(p.Statement, want) {
 		t.Errorf("%+v\n%s", e, p.Statement)
@@ -805,7 +806,7 @@ func TestWhatIsNotAskedForAnyMoreIsDroppedAndNothingMissingHoldsUpAnother(t *tes
 	w := newChanging(t, coretest.Options{})
 	w.edit(`{"name": "put", "kind": "action"`, `{"name": "put", "kind": "query"`)
 	w.edit(`"report": {"every": "6h", "run": ["sh"]}, `, "")
-	p, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
+	p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
 	if e != nil || !strings.Contains(p.Statement, "\nDropped: what was chosen for the action \"put\", which it no longer has\n") ||
 		!strings.Contains(p.Statement, "\nDropped: what was chosen for its report, which it no longer asks for\n") {
 		t.Fatalf("%+v\n%s", e, p.Statement)
@@ -817,10 +818,10 @@ func TestWhatIsNotAskedForAnyMoreIsDroppedAndNothingMissingHoldsUpAnother(t *tes
 	// The one folder that it sends to is gone: that holds up no narrowing.
 	w.RemoveFolder("web")
 	w.Settle()
-	if _, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"service":{"on":false}}}`); e != nil {
+	if _, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"service":{"on":false}}}`); e != nil {
 		t.Error(e)
 	}
-	if _, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"settings":{"port":null}}}`); e == nil {
+	if _, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"settings":{"port":null}}}`); e == nil {
 		t.Error("a value that it needs is taken out")
 	}
 }
@@ -829,13 +830,13 @@ func TestWhatIsNotAskedForAnyMoreIsDroppedAndNothingMissingHoldsUpAnother(t *tes
 func TestTheServiceFollowsAChange(t *testing.T) {
 	w := newChanging(t, coretest.Options{})
 	pid := w.Keeper.PIDOf(ipc.Extension("chat"))
-	p, _ := w.propose(extension.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
+	p, _ := w.propose(extform.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
 	w.Confirm("e", p.ID)
 	if now := w.Keeper.PIDOf(ipc.Extension("chat")); pid == 0 || now == 0 || now == pid {
 		t.Errorf("after a set it runs as %d, before as %d", now, pid)
 	}
 	w, goesOn := cutAfter(t, 0)
-	p, _ = w.propose(extension.KindRemove, `{"extension":"chat"}`)
+	p, _ = w.propose(extform.KindRemove, `{"extension":"chat"}`)
 	w.Confirm("e", p.ID)
 	goesOn()
 	if !w.stopped {
@@ -847,7 +848,7 @@ func TestTheServiceFollowsAChange(t *testing.T) {
 // A removal whose files are left meets the extension added again: it leaves that alone.
 func TestARemovalLeavesAnExtensionAloneThatWasAddedAgain(t *testing.T) {
 	w, goesOn := cutAfter(t, 1)
-	p, _ := w.propose(extension.KindRemove, `{"extension":"chat"}`)
+	p, _ := w.propose(extform.KindRemove, `{"extension":"chat"}`)
 	w.Confirm("e", p.ID)
 	save(t, w.Layout, "chat", chat())
 	goesOn()
@@ -859,7 +860,7 @@ func TestARemovalLeavesAnExtensionAloneThatWasAddedAgain(t *testing.T) {
 // What a change left that no warden ended is deleted at the next start.
 func TestSecretsOfNoChangeAreDeleted(t *testing.T) {
 	w := newChanging(t, coretest.Options{Before: func(lay layout.Layout) {
-		if err := extension.KeepWaiting(lay, "chat", "chg-ZZZZ", map[string]string{"token": "x"}); err != nil {
+		if err := disk.KeepWaiting(lay, "chat", "chg-ZZZZ", map[string]string{"token": "x"}); err != nil {
 			t.Fatal(err)
 		}
 	}})

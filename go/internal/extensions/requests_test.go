@@ -9,13 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
 	"nestbox/internal/extensions/requests"
+	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/ack"
@@ -63,7 +64,7 @@ type asks struct {
 }
 
 // place writes an extension's manifest and its row.
-func place(t *testing.T, lay layout.Layout, name, text string, r extension.Record) {
+func place(t *testing.T, lay layout.Layout, name, text string, r extform.Record) {
 	t.Helper()
 	dir := filepath.Join(lay.Home, name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -72,7 +73,7 @@ func place(t *testing.T, lay layout.Layout, name, text string, r extension.Recor
 	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r.Source = extension.Source{Kind: extension.FromFolder, Address: dir}
+	r.Source = extform.Source{Kind: extform.FromFolder, Address: dir}
 	save(t, lay, name, r)
 }
 
@@ -83,16 +84,16 @@ func newAsks(t *testing.T) *asks {
 		place(t, lay, "notes", two+`"notes", "settings": [{"key": "token", "ask": "T", "secret": true, "optional": true},
 			{"key": "place", "ask": "P", "default": "attic"}, {"key": "count", "ask": "C", "type": "number", "default": 3}, {"key": "loud", "ask": "L", "type": "switch"},
 			{"key": "none", "ask": "N", "optional": true}], "report": {"every": "1h", "run": ["sh"]}, "optional": ["calendar"], "calendar": {}`+withCommand+`]}`,
-			extension.Record{Settings: map[string]string{"loud": manifest.On}, Report: &manifest.ReportChoice{On: true, Every: time.Hour}})
-		place(t, lay, "former", strings.Replace(two, "2", "1", 1)+`"former"`+withCommand+`]}`, extension.Record{})
-		place(t, lay, "rests", two+`"rests", "service": {"run": ["sh"]}}`, extension.Record{})
+			extform.Record{Settings: map[string]string{"loud": manifest.On}, Report: &manifest.ReportChoice{On: true, Every: time.Hour}})
+		place(t, lay, "former", strings.Replace(two, "2", "1", 1)+`"former"`+withCommand+`]}`, extform.Record{})
+		place(t, lay, "rests", two+`"rests", "service": {"run": ["sh"]}}`, extform.Record{})
 		place(t, lay, "carries", two+`"carries", "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}, "inbox": {"schemes": [
-			{"scheme": "person", "names": ["person", "people"]}, {"scheme": "host", "names": ["computer", "computers"], "folders": true}]}}`, extension.Record{})
+			{"scheme": "person", "names": ["person", "people"]}, {"scheme": "host", "names": ["computer", "computers"], "folders": true}]}}`, extform.Record{})
 		place(t, lay, "passes", two+`"passes", "optional": ["messages", "inbox"], "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}, "inbox": {"schemes": [
-			{"scheme": "person", "names": ["person", "people"]}]}`+withCommand+`]}`, extension.Record{})
-		place(t, lay, "well", two+`"well", "health": {"run": ["sh"]}`+withCommand+`]}`, extension.Record{})
-		place(t, lay, "odd", two+`"odd", "service": {"runs": ["sh"]}}`, extension.Record{})
-		place(t, lay, "broken", "{", extension.Record{})
+			{"scheme": "person", "names": ["person", "people"]}]}`+withCommand+`]}`, extform.Record{})
+		place(t, lay, "well", two+`"well", "health": {"run": ["sh"]}`+withCommand+`]}`, extform.Record{})
+		place(t, lay, "odd", two+`"odd", "service": {"runs": ["sh"]}}`, extform.Record{})
+		place(t, lay, "broken", "{", extform.Record{})
 	}}, extensions.New(), w.k)
 	return w
 }
@@ -100,8 +101,8 @@ func newAsks(t *testing.T) *asks {
 // ask makes the request that line is, as the extension name with the credential.
 func (w *asks) ask(name, credential, line string) (envelope.Envelope, *envelope.Answer) {
 	w.t.Helper()
-	var reply extension.RequestReply
-	w.Decode(w.Call(coretest.Other(), false, extension.OpRequest, extension.RequestArgs{Extension: name, Credential: credential, Request: json.RawMessage(line)}), &reply)
+	var reply extform.RequestReply
+	w.Decode(w.Call(coretest.Other(), false, extform.OpRequest, extform.RequestArgs{Extension: name, Credential: credential, Request: json.RawMessage(line)}), &reply)
 	e, refused := envelope.Decode(reply.Answer)
 	if refused != nil {
 		w.t.Fatalf("no envelope: %s\n%s", refused.Message, reply.Answer)
@@ -116,7 +117,7 @@ func TestAnExtensionIsKnownByItsOwnCredentialAloneAndEveryOneHasOne(t *testing.T
 	w := newAsks(t)
 	creds := map[string]string{}
 	for _, name := range []string{"notes", "former", "rests", "broken"} {
-		if creds[name] = extension.Credential(w.Layout, name); len(creds[name]) != 64 {
+		if creds[name] = extform.Credential(w.Layout, name); len(creds[name]) != 64 {
 			t.Fatalf("%s has the credential %q", name, creds[name])
 		}
 		at := filepath.Join(w.Layout.ExtensionSecrets(name), ".credential")
@@ -139,7 +140,7 @@ func TestAnExtensionIsKnownByItsOwnCredentialAloneAndEveryOneHasOne(t *testing.T
 	}
 	w.Restart()
 	w.Settle()
-	if got := extension.Credential(w.Layout, "notes"); got != creds["notes"] {
+	if got := extform.Credential(w.Layout, "notes"); got != creds["notes"] {
 		t.Error("a start made it anew")
 	}
 	b, err := json.Marshal(w.Logs.Records())
@@ -169,7 +170,7 @@ func (w *asks) hash(name string) string {
 func TestACredentialThatIsGoneOrWrongIsMadeAnewAtTheStart(t *testing.T) {
 	t.Parallel()
 	w := newAsks(t)
-	was := extension.Credential(w.Layout, "notes")
+	was := extform.Credential(w.Layout, "notes")
 	at := filepath.Join(w.Layout.ExtensionSecrets("notes"), ".credential")
 	for what, change := range map[string]func() error{"gone": func() error { return os.Remove(at) }, "cut off": func() error { return os.WriteFile(at, []byte(was[:20]), 0o600) }} {
 		if err := change(); err != nil {
@@ -177,7 +178,7 @@ func TestACredentialThatIsGoneOrWrongIsMadeAnewAtTheStart(t *testing.T) {
 		}
 		w.Restart()
 		w.Settle()
-		now := extension.Credential(w.Layout, "notes")
+		now := extform.Credential(w.Layout, "notes")
 		if _, a := w.ask("notes", now, askConfig); now == was || len(now) != 64 || a.Error != nil {
 			t.Errorf("%s: %q, %+v", what, now, a.Error)
 		}
@@ -193,10 +194,10 @@ func TestAnExtensionWithMessagesWhoseCredentialIsGoneIsGivenAnother(t *testing.T
 	t.Parallel()
 	k := &taker{}
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
-		place(t, lay, "chat", strings.Replace(two, "2", "1", 1)+`"chat", "messages": {"send": "s"}}`, extension.Record{Messages: &extension.Sending{Credential: "gone", Folders: []string{"web"}}})
+		place(t, lay, "chat", strings.Replace(two, "2", "1", 1)+`"chat", "messages": {"send": "s"}}`, extform.Record{Messages: &extform.Sending{Credential: "gone", Folders: []string{"web"}}})
 	}}, extensions.New(), k)
 	w.Settle()
-	cred := extension.Credential(w.Layout, "chat")
+	cred := extform.Credential(w.Layout, "chat")
 	s, ok := core.Extensions(k.c).Sending("chat")
 	r, _ := coretest.ExtensionRow(w.Layout, "chat")
 	if !ok || !s.Holds(cred) || !r.Known(cred) || !r.Messages.Holds(cred) {
@@ -224,19 +225,19 @@ func TestAnAddedExtensionHasACredentialAndAChangeLeavesIt(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(two+`"later"`+withCommand+`]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var l extension.LookReply
-	w.Decode(w.Call(coretest.Terminal(), true, extension.OpLook, extension.LookArgs{Source: extension.Text(dir), Environ: []extension.Text{extension.Text("PATH=" + os.Getenv("PATH"))}}), &l)
-	change(extension.KindAdd, extension.AddContent{Source: dir, Name: "later", Look: l.Look})
-	first := extension.Credential(w.Layout, "later")
+	var l extform.LookReply
+	w.Decode(w.Call(coretest.Terminal(), true, extform.OpLook, extform.LookArgs{Source: api.Text(dir), Environ: []api.Text{api.Text("PATH=" + os.Getenv("PATH"))}}), &l)
+	change(extform.KindAdd, extform.AddContent{Source: dir, Name: "later", Look: l.Look})
+	first := extform.Credential(w.Layout, "later")
 	if _, a := w.ask("later", first, askConfig); first == "" || a.Error != nil {
 		t.Fatalf("%q, %+v", first, a.Error)
 	}
 	r, _ := coretest.ExtensionRow(w.Layout, "later")
-	change(extension.KindSet, extension.SetContent{Extension: "later", From: r.Revision})
+	change(extform.KindSet, extform.SetContent{Extension: "later", From: r.Revision})
 	if now, _ := coretest.ExtensionRow(w.Layout, "later"); now.Revision != r.Revision+1 {
 		t.Fatalf("not changed: %+v", now)
 	}
-	if _, a := w.ask("later", first, askConfig); a.Error != nil || extension.Credential(w.Layout, "later") != first {
+	if _, a := w.ask("later", first, askConfig); a.Error != nil || extform.Credential(w.Layout, "later") != first {
 		t.Errorf("after a change: %+v", a.Error)
 	}
 }
@@ -248,7 +249,7 @@ func TestTheConfigurationIsWhatTheUserChoseByItsTypes(t *testing.T) {
 	if err := os.WriteFile(secret, []byte("hunter2"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e, a := w.ask("notes", extension.Credential(w.Layout, "notes"), askConfig)
+	e, a := w.ask("notes", extform.Credential(w.Layout, "notes"), askConfig)
 	const want = `{"choices":{"report":{"every":"1h","on":true},"settings":{"count":3,"loud":true,"place":"attic","token":{"set":true}}},` +
 		`"name":"notes","skipped":["calendar"],"version":"1.2.0"}`
 	var of map[string]any
@@ -261,11 +262,11 @@ func TestTheConfigurationIsWhatTheUserChoseByItsTypes(t *testing.T) {
 func TestWhatNobodyChoseOrDeclaresAnyMoreInTheConfiguration(t *testing.T) {
 	t.Parallel()
 	w := newAsks(t)
-	if _, a := w.ask("well", extension.Credential(w.Layout, "well"), askConfig); a.Error != nil || !strings.Contains(string(a.Of.(json.RawMessage)), `"health":{"every":"look"}`) {
+	if _, a := w.ask("well", extform.Credential(w.Layout, "well"), askConfig); a.Error != nil || !strings.Contains(string(a.Of.(json.RawMessage)), `"health":{"every":"look"}`) {
 		t.Errorf("a check: %+v %s", a.Error, a.Of)
 	}
 	m := &manifest.Manifest{Inbox: &manifest.Inbox{Schemes: []manifest.Scheme{{Scheme: "person", Names: []string{"person", "people"}}}}}
-	out, err := requests.ConfigOf("n", m, &extension.Choices{}, []extension.Target{{Scheme: "person", Name: "amy", Folders: []string{"docs"}}, {Scheme: "ticket", Name: "42"}})
+	out, err := requests.ConfigOf("n", m, &extform.Choices{}, []extform.Target{{Scheme: "person", Name: "amy", Folders: []string{"docs"}}, {Scheme: "ticket", Name: "42"}})
 	if got, _ := json.Marshal(out.Targets); err != nil || string(got) != `{"person":[{"name":"amy"}]}` {
 		t.Errorf("targets of a manifest before: %s, %v", got, err)
 	}
@@ -295,7 +296,7 @@ func TestEveryRefusalHasItsCodeAndTheIDOfWhatWasAsked(t *testing.T) {
 		"nothing handed over":   {"notes", `{"protocol":2,"type":"ack","id":"rep-2","outcome":"done"}`, envelope.NotFound, "rep-2", "rep-2"},
 		"no envelope":           {"notes", `[1]`, envelope.BadArguments, "", "not one JSON object"},
 	} {
-		e, a := w.ask(c.name, extension.Credential(w.Layout, c.name), c.line)
+		e, a := w.ask(c.name, extform.Credential(w.Layout, c.name), c.line)
 		if a.Error == nil || a.Error.Code != c.code || e.ID != c.id || a.Error.Retry || !strings.Contains(a.Error.Message, c.says) {
 			t.Errorf("%s: id %q, %+v", what, e.ID, a.Error)
 		}
@@ -310,7 +311,7 @@ func TestEveryRefusalHasItsCodeAndTheIDOfWhatWasAsked(t *testing.T) {
 func TestAnInboxExtensionRegistersItsTargetsByTheirSchemesAndIsToldWhatWasLeftOut(t *testing.T) {
 	t.Parallel()
 	w := newAsks(t)
-	cred := extension.Credential(w.Layout, "carries")
+	cred := extform.Credential(w.Layout, "carries")
 	register := func(scheme, list string) *envelope.Registered {
 		t.Helper()
 		_, a := w.ask("carries", cred, `{"protocol":2,"type":"targets","id":"r-1","scheme":"`+scheme+`","targets":`+list+`}`)
@@ -352,7 +353,7 @@ func TestAnInboxExtensionRegistersItsTargetsByTheirSchemesAndIsToldWhatWasLeftOu
 func (w *asks) state(name string) string {
 	w.t.Helper()
 	out := ""
-	core.Extensions(w.k.c).Listed(name, func(rows []extension.Listed, _ error) { out = rows[0].State + " " + rows[0].Reason })
+	core.Extensions(w.k.c).Listed(name, func(rows []extform.Listed, _ error) { out = rows[0].State + " " + rows[0].Reason })
 	w.Settle()
 	return out
 }
@@ -360,7 +361,7 @@ func (w *asks) state(name string) string {
 func TestTheProgressOfAMessageReachesTheInboxInOneLine(t *testing.T) {
 	t.Parallel()
 	w := newAsks(t)
-	cred := extension.Credential(w.Layout, "carries")
+	cred := extform.Credential(w.Layout, "carries")
 	for _, state := range []string{"held", "delivered", "unclaimed", "read", "answered", "failed"} {
 		if _, a := w.ask("carries", cred, `{"protocol":2,"type":"progress","id":"r-1","message_id":"msg-1","state":"`+state+`","note":"on her\u0007phone\nmore"}`); a.Error != nil {
 			t.Errorf("%s: %+v", state, a.Error)
@@ -374,7 +375,7 @@ func TestTheProgressOfAMessageReachesTheInboxInOneLine(t *testing.T) {
 func TestAnAcknowledgementReachesWhoHandedItOverWithAReasonOfOneLine(t *testing.T) {
 	t.Parallel()
 	w := newAsks(t)
-	cred := extension.Credential(w.Layout, "notes")
+	cred := extform.Credential(w.Layout, "notes")
 	for _, more := range []string{`"outcome":"done"`, `"outcome":"later","reason":"no\u001broute\rmore","colour":"red"`, `"outcome":"failed"`} {
 		if _, a := w.ask("notes", cred, `{"protocol":2,"type":"ack","id":"rep-1",`+more+`}`); a.Error != nil {
 			t.Errorf("%s: %+v", more, a.Error)
@@ -388,9 +389,9 @@ func TestAnAcknowledgementReachesWhoHandedItOverWithAReasonOfOneLine(t *testing.
 // The parts of capabilities that this version does not run yet have their form already.
 func TestEveryPartOfTheChoicesHasItsPlaceInTheConfiguration(t *testing.T) {
 	t.Parallel()
-	chosen := &extension.Choices{Messages: &extension.MessageChoices{Folders: []string{"docs"}, Handling: "task", Task: "Answer.", Senders: &extension.Who{Folders: []string{"web"}}, Events: map[string]bool{"folder_down": true}},
-		Service: &extension.ServiceChoice{On: true}, Health: &extension.EveryChoice{Every: "look"}, Fetch: &extension.FetchChoice{On: true, Timing: extension.FetchTiming{Every: "30m"}},
-		Report: &extension.ReportEvery{On: true, Every: "live"}, Sessions: map[string]extension.Who{"go": {All: true}}}
+	chosen := &extform.Choices{Messages: &extform.MessageChoices{Folders: []string{"docs"}, Handling: "task", Task: "Answer.", Senders: &extform.Who{Folders: []string{"web"}}, Events: map[string]bool{"folder_down": true}},
+		Service: &extform.ServiceChoice{On: true}, Health: &extform.EveryChoice{Every: "look"}, Fetch: &extform.FetchChoice{On: true, Timing: extform.FetchTiming{Every: "30m"}},
+		Report: &extform.ReportEvery{On: true, Every: "live"}, Sessions: map[string]extform.Who{"go": {All: true}}}
 	for what, c := range map[string]struct {
 		m    manifest.Manifest
 		want string
@@ -407,7 +408,7 @@ func TestEveryPartOfTheChoicesHasItsPlaceInTheConfiguration(t *testing.T) {
 			t.Errorf("%s:\n%s\nwant\n%s", what, got, c.want)
 		}
 	}
-	out, err := requests.ConfigOf("n", &manifest.Manifest{Service: &manifest.Service{}}, &extension.Choices{}, nil)
+	out, err := requests.ConfigOf("n", &manifest.Manifest{Service: &manifest.Service{}}, &extform.Choices{}, nil)
 	if got, _ := json.Marshal(out.Choices); err != nil || string(got) != `{"service":null}` {
 		t.Errorf("nobody was asked: %s, %v", got, err)
 	}

@@ -90,3 +90,7 @@ func (w *Warden) ReplaySignal(sp socket.Spooled) ReplayResult {
 }
 
 func (h *handle) ReplaySignal(s socket.Spooled) ReplayResult { return h.w.ReplaySignal(s) }
+
+func (h *handle) SpooledIn(s socket.Spooled) (folder, session string) {
+	return socket.PlaceSpooled(s.Ancestors, h.w.heldFolder)
+}

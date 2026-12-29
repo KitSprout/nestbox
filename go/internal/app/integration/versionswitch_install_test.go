@@ -372,8 +372,8 @@ func TestAVersionThatWasGoneBackFromIsNotTakenByItselfAgain(t *testing.T) {
 	o.restartWith(env...)
 	last := ""
 	if !eventually(func() bool {
-		last = o.command("update", "--json").stdout
-		return strings.Contains(last, `"last_outcome": "held"`) || strings.Contains(last, `"last_outcome":"held"`)
+		last = o.command("version", "--json", "--verbose").stdout
+		return strings.Contains(last, `"outcome": "held"`) || strings.Contains(last, `"outcome":"held"`)
 	}) {
 		t.Errorf("the check that follows says %q\n%s", last, o.logLines("nestbox.", "releases."))
 	}
@@ -384,8 +384,8 @@ func TestAVersionThatWasGoneBackFromIsNotTakenByItselfAgain(t *testing.T) {
 	// The user can go forward to it again.
 	c = o.version(oldVersion)
 	c.termTime = 2 * patience
-	out, code = c.onTerminal("update", "run")
-	says(t, "update run", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, "Trying nestbox "+newVersion+" in one folder first...", "nestbox is updated from "+oldVersion+" to "+newVersion+".")
+	out, code = c.onTerminal("update")
+	says(t, "nestbox update", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, "Trying nestbox "+newVersion+" in one folder first...", "nestbox is updated from "+oldVersion+" to "+newVersion+".")
 	now := o.journal()
 	if now.ID == j.ID || now.Kind != switchlog.KindRolling || now.Caller != switchlog.CallerUpdate || now.To != newVersion {
 		t.Fatalf("the journal: %+v", now)

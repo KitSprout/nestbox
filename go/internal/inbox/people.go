@@ -19,7 +19,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/items"
@@ -49,7 +49,7 @@ func (m *Module) inboxNamed(name string) bool {
 }
 
 // inboxes are the installed inbox extensions that carry messages to people.
-func (m *Module) inboxes() []extension.InboxExtension { return extapi.Inboxes(core.Extensions(m.c)) }
+func (m *Module) inboxes() []extform.InboxExtension { return extapi.Inboxes(core.Extensions(m.c)) }
 
 // apiSide is the inbox as the api's package sees it.
 type apiSide struct{ m *Module }
@@ -74,7 +74,7 @@ func (a apiSide) Progress(tx *store.Tx, id, from string, rem Remote) (changed, h
 
 func (a apiSide) Nameable() (items.Known, []decl.ListChoice, error) { return a.m.lists.Nameable() }
 
-func (a apiSide) ListsSay(edits []extension.DeliveryEdit) []string { return a.m.lists.EditsSay(edits) }
+func (a apiSide) ListsSay(edits []extform.DeliveryEdit) []string { return a.m.lists.EditsSay(edits) }
 
 // dropGone takes the items that name the extension out of the delivery lists once it is
 // gone, or has no messages any more, whoever removed it. One that was never there is none
@@ -89,7 +89,7 @@ func (m *Module) dropGone(name string) {
 		return
 	}
 	content, err := json.Marshal(struct {
-		Changes []extension.DeliveryEdit `json:"changes"`
+		Changes []extform.DeliveryEdit `json:"changes"`
 	}{edits})
 	if err == nil {
 		_, err = m.c.Changes().Propose(change.Proposal{Kind: change.KindSettings, Content: content})
@@ -135,7 +135,7 @@ func (m *Module) handBack(tx *store.Tx, r stored.Record, state string) error {
 	}
 	now := m.c.Now()
 	it := stored.Record{Message: Message{Schema: schema, ID: "msg-" + logx.NewCID(now), Kind: KindState, Source: Source{Type: SourceNestbox},
-		Target: Target{Type: TargetExtension, Address: extension.Address(r.Via)}, CreatedAt: now, ReplyTo: r.ID, Organization: r.Organization,
+		Target: Target{Type: TargetExtension, Address: extform.Address(r.Via)}, CreatedAt: now, ReplyTo: r.ID, Organization: r.Organization,
 		Ended:     &Ended{State: state, SourceMsgID: r.SourceMsgID},
 		Body:      fmt.Sprintf("The message from %s is %s: %s", form.FromText(r.Message), state, form.FirstWords(r.Body, firstWordsMax)),
 		ExpiresAt: lastDay(nil, now)}}
@@ -178,7 +178,7 @@ func (m *Module) dropPeople(tx *store.Tx) error {
 // person is a target that an extension registered, as a write finds it.
 type person struct {
 	target parties.Resolved
-	via    extension.InboxExtension
+	via    extform.InboxExtension
 }
 
 // resolvePerson reads a target of the form <scheme>:<name>[@<extension>][/<folder>];
@@ -198,7 +198,7 @@ func (m *Module) resolvePerson(tx *store.Tx, w parties.World, d *Draft) (p perso
 		}
 	}
 	at, ok := manifest.TargetOf(d.To)
-	if _, ext := extension.Named(strings.TrimSpace(d.To)); !ok || ext {
+	if _, ext := extform.Named(strings.TrimSpace(d.To)); !ok || ext {
 		return person{}, false, nil
 	}
 	if t, found := parties.Resolve(m.c, w, d.To); found && !t.OtherHost { // a session's id can have a colon, as pid:629
@@ -222,7 +222,7 @@ func (m *Module) otherHostRefusal(to string) *Refusal {
 
 // mayWritePerson says why the draft's sender may not write to a person
 // through the extension x; nil when it may.
-func mayWritePerson(hosts []string, d *Draft, x extension.InboxExtension) *Refusal {
+func mayWritePerson(hosts []string, d *Draft, x extform.InboxExtension) *Refusal {
 	if d.Kind == KindReply && d.ReplyTo != "" {
 		return nil
 	}

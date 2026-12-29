@@ -1,14 +1,14 @@
 package nestbox
 
 import (
-	"nestbox/internal/api"
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
@@ -133,7 +133,7 @@ func TestInOffModeUpdateNowsNewWardenWaitsForARenewalToo(t *testing.T) {
 func TestANewWardenThatWaitsIsForgottenWhenALaterCheckFindsItMayNotRun(t *testing.T) {
 	t.Parallel()
 	e := heldUpdate(t)
-	if err := e.install("notes", extension.Record{}); err != nil { // 1.1.0 has a command of that name
+	if err := e.install("notes", extform.Record{}); err != nil { // 1.1.0 has a command of that name
 		t.Fatal(err)
 	}
 	e.Advance(time.Hour)

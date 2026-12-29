@@ -31,7 +31,7 @@ var (
 		settings.Details("A new version is verified before it is used, and the services go back to the earlier one when they "+
 			"fail on it. Which versions are offered is set in your Claude Code user settings: "+
 			"`autoUpdatesChannel` (latest or stable) and `minimumVersion`."),
-		settings.Example("off", "Update Claude Code only when you run nestbox update run."))
+		settings.Example("off", "Update Claude Code only when you run nestbox update."))
 )
 
 // The keys Claude Code's user settings hold for its updates.
@@ -295,19 +295,6 @@ func (m *Part) settingsChanged(any) {
 		m.saveState()
 	}
 	m.scheduleCheck()
-}
-
-func (m *Part) checkSummary() map[string]any {
-	at := func(t time.Time) string {
-		if t.IsZero() {
-			return ""
-		}
-		return t.UTC().Format(time.RFC3339)
-	}
-	s := m.standing()
-	return map[string]any{"mode": keyMode.Get(m.c.Settings()), "channel": m.channel,
-		"last_check_at": at(m.chk.lastAt), "last_outcome": s.Outcome, "last_reason": s.Reason, "last_found": s.Version, "last_text": s.Text(),
-		"last_success_at": at(m.chk.lastSuccess), "check_warning": m.checkWarning()}
 }
 
 // loadChecks takes what is kept of the checks, checksKept gives it.

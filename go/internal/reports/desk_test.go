@@ -8,7 +8,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest/ack"
 	"nestbox/internal/manifest/envelope"
 )
@@ -65,15 +65,15 @@ func TestWhatAnExtensionSaysOfAReportWhileItsProgramRunsCountsAndNotItsEnd(t *te
 	t.Parallel()
 	for name, c := range map[string]struct {
 		outcome, reason string
-		ends            extension.Outcome
+		ends            extform.Outcome
 		state           string
 		next            time.Duration // from the try on
 	}{
-		"done, and the program fails":  {"done", "", extension.Outcome{End: extension.Fault, Reason: "broken"}, "ok ", time.Hour},
-		"later, and it ends with 0":    {"later", "the server is away", extension.Outcome{End: extension.Done}, "problem its report was not taken: the server is away", time.Minute},
-		"failed, and it ends with 0":   {"failed", "no such page", extension.Outcome{End: extension.Done}, "problem its report was not taken: no such page", time.Minute},
-		"nothing, and it ends with 0":  {"", "", extension.Outcome{End: extension.Done}, "ok ", time.Hour},
-		"nothing, and it is timed out": {"", "", extension.Outcome{End: extension.Fault, Reason: "it did not end within 2m0s"}, "problem its report was not taken: it did not end within 2m0s", time.Minute},
+		"done, and the program fails":  {"done", "", extform.Outcome{End: extform.Fault, Reason: "broken"}, "ok ", time.Hour},
+		"later, and it ends with 0":    {"later", "the server is away", extform.Outcome{End: extform.Done}, "problem its report was not taken: the server is away", time.Minute},
+		"failed, and it ends with 0":   {"failed", "no such page", extform.Outcome{End: extform.Done}, "problem its report was not taken: no such page", time.Minute},
+		"nothing, and it ends with 0":  {"", "", extform.Outcome{End: extform.Done}, "ok ", time.Hour},
+		"nothing, and it is timed out": {"", "", extform.Outcome{End: extform.Fault, Reason: "it did not end within 2m0s"}, "problem its report was not taken: it did not end within 2m0s", time.Minute},
 	} {
 		w := newWorld(t)
 		w.enveloped(func(ext, id string) {
@@ -81,7 +81,7 @@ func TestWhatAnExtensionSaysOfAReportWhileItsProgramRunsCountsAndNotItsEnd(t *te
 				t.Errorf("%s: not known", name)
 			}
 		})
-		w.ends = func(string) extension.Outcome { return c.ends }
+		w.ends = func(string) extform.Outcome { return c.ends }
 		w.choose("ship", true, time.Hour)
 		if got := w.state("ship"); !strings.HasPrefix(got, c.state) || c.state == "ok " && got != c.state {
 			t.Errorf("%s: %q, want %q", name, got, c.state)
@@ -136,8 +136,8 @@ func TestAReportAskedForIsAnsweredByItsWordAndMovesNothing(t *testing.T) {
 	w.choose("ship", true, time.Hour)
 	before := w.note("ship")
 	w.enveloped(func(name, id string) { w.says(name, id, "later", "the server is away") })
-	var tried extension.ReportTried
-	w.Decode(w.Call(coretest.Terminal(), true, extension.OpReportSend, extension.ReportSendArgs{Extension: "ship"}), &tried)
+	var tried extform.ReportTried
+	w.Decode(w.Call(coretest.Terminal(), true, extform.OpReportSend, extform.ReportSendArgs{Extension: "ship"}), &tried)
 	if after := w.note("ship"); tried.Taken || tried.Reason != "the server is away" || !after.NextAt.Equal(*before.NextAt) || w.state("ship") != "ok " {
 		t.Errorf("%+v, before %+v, after %+v, %s", tried, before, after, w.state("ship"))
 	}
@@ -153,7 +153,7 @@ func TestAReportAskedForBesideTheOneByTheIntervalLeavesThatUnderWay(t *testing.T
 		if n++; n > 1 {
 			return
 		}
-		w.Call(coretest.Terminal(), true, extension.OpReportSend, extension.ReportSendArgs{Extension: name})
+		w.Call(coretest.Terminal(), true, extform.OpReportSend, extform.ReportSendArgs{Extension: name})
 		core.Extensions(w.c).Changed(name) // looks again, and must see the first still running
 		w.says(name, id, "later", "not yet")
 	})
@@ -199,7 +199,7 @@ func TestTheReportShownHasTheFieldsOfTheEnvelope(t *testing.T) {
 	w.read2 = func(_ string, b []byte) { line = b }
 	w.choose("ship", true, time.Hour)
 	var shown, given map[string]json.RawMessage
-	w.Decode(w.Call(coretest.Terminal(), true, extension.OpReport, extension.ReportArgs{Since: "7d"}), &shown)
+	w.Decode(w.Call(coretest.Terminal(), true, extform.OpReport, extform.ReportArgs{Since: "7d"}), &shown)
 	if err := json.Unmarshal(line, &given); err != nil {
 		t.Fatal(err)
 	}

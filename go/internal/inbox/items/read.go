@@ -12,7 +12,7 @@ import (
 	"unicode"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/schedule"
 )
 
@@ -345,7 +345,7 @@ func (r *reader) sender(w string) (Sender, error) {
 	const forms = "it is a folder, a session such as git/3, extension:<name> or the address of an extension's target"
 	if word, name, ok := strings.Cut(w, ":"); ok {
 		switch {
-		case word+":" == extension.AddressPrefix && extensionName.MatchString(name):
+		case word+":" == extform.AddressPrefix && extensionName.MatchString(name):
 			return Sender{Extension: name}, nil
 		case scheme.MatchString(word) && !slices.Contains(ownSchemes, word) && targetName.MatchString(name):
 			return Sender{Target: w}, nil

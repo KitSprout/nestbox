@@ -21,7 +21,7 @@ import (
 	"nestbox/internal/core/refusal"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/folders"
 	"nestbox/internal/inbox"
 	"nestbox/internal/login"
@@ -79,8 +79,7 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 		{"expire web --cancel", folders.KindExpiry, map[string]any{"folder": "web", "cancel": true}},
 		{"inbox delete msg-1", inbox.KindDelete, map[string]any{"id": "msg-1"}},
 		{"restart notes --now", online.OpRestart, map[string]any{"folder": "notes", "now": true}},
-		{"update", coredecl.OpUpdate, nil},
-		{"update run", coredecl.OpUpdateNw, nil},
+		{"update", "update_run", nil},
 		{"backup", backup.OpBackup, nil},
 		{"backup run", backup.OpBackupNow, nil},
 		{"backup restore abc --to /x", backup.KindRestore, map[string]any{"session": "abc", "to": "/x"}},
@@ -95,7 +94,7 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 			t.Errorf("%s: exit %d, nothing sent: %s%s", c.args, code, out, errOut)
 			continue
 		}
-		if c.op == coredecl.OpUpdateNw { // the command asks how the versions stand too, and stays with the update
+		if c.op == "update_run" { // the command asks how the versions stand too, and stays with the update
 			reqs = slices.DeleteFunc(reqs, func(r api.Request) bool { return r.Op == versions.OpVersion || r.Op == nestbox.OpUpdateFollow })
 		}
 		if len(reqs) != 1 || reqs[0].Op != c.op {
@@ -138,8 +137,8 @@ func TestTheHelpSaysOfEveryKindOfChangeWhetherItCanBeUndone(t *testing.T) {
 	words := map[string]string{changes.KindSetting: "Settings", changes.KindClaudeSetting: "Claude Code settings", changes.KindMany: "Settings",
 		changes.KindDirectEdit: "Settings", folders.KindState: "enabling or disabling a folder", folders.KindExpiry: "expiries",
 		folders.KindAdd: "Adding", folders.KindRemove: "removing a folder", backup.KindRestore: "a restore", inbox.KindDelete: "a deletion", blocked.KindDelete: "a deletion",
-		change.KindRevert: "an earlier undoing", extension.KindSet: "what was chosen for an extension", extension.KindRemove: "removing a folder or an extension",
-		extension.KindAdd: "Adding", extension.KindUpdate: "an extension's update"}
+		change.KindRevert: "an earlier undoing", extform.KindSet: "what was chosen for an extension", extform.KindRemove: "removing a folder or an extension",
+		extform.KindAdd: "Adding", extform.KindUpdate: "an extension's update"}
 	for _, k := range decl.ChangeKindsOf(programDecls()) {
 		said, there := words[k.Name], can
 		if k.Undone == "" {
@@ -332,7 +331,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 	const propose = ", or ask in an entry session, where the tool changes_propose does it."
 	want := map[string]string{
 		"backup run": tool("backup_run"), "blocked read": tool("blocked_read"), "events ack": tool("events_ack"),
-		"login renew": tool("login_renew"), "restart": tool("folder_restart"), "update run": tool("update_run"),
+		"login renew": tool("login_renew"), "restart": tool("folder_restart"), "update": tool("update_run"),
 		"changes confirm": entry("changes_confirm"), "changes reject": entry("changes_reject"),
 		"add": propose, "enable": propose, "disable": propose, "remove": propose, "expire": propose,
 		"settings set": propose, "inbox delete": propose, "blocked delete": propose,
@@ -373,7 +372,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 }
 
 // What programs of the host may do without a terminal is a fixed, short list:
-// restart, update run, by which the command stays with the update or ends it,
+// restart, nestbox update, by which the command stays with the update or ends it,
 // and backup run.
 func TestOnlyThreeActionsMayRunWithoutATerminal(t *testing.T) {
 	var got []string
@@ -385,7 +384,7 @@ func TestOnlyThreeActionsMayRunWithoutATerminal(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	if want := []string{backup.OpBackupNow, online.OpRestart, nestbox.OpUpdateCancel, nestbox.OpUpdateFollow, coredecl.OpUpdateNw}; !slices.Equal(got, want) {
+	if want := []string{backup.OpBackupNow, online.OpRestart, nestbox.OpUpdateCancel, nestbox.OpUpdateFollow, "update_run"}; !slices.Equal(got, want) {
 		t.Fatalf("%v, want %v", got, want)
 	}
 }

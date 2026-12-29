@@ -14,7 +14,8 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
 	"nestbox/internal/download"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -126,7 +127,7 @@ func installBack(lay layout.Layout) func(context.Context) (goback.In, error) {
 		rows, unread := installedExtensions(lay, anyReader)
 		for name, r := range rows {
 			in.InUse.Extensions[name] = r.Version // "" for one in a folder of the user's
-			if r.Version == "" && r.Source.Kind != extension.FromFolder {
+			if r.Version == "" && r.Source.Kind != extform.FromFolder {
 				in.InUse.Extensions[name] = "(version not known)"
 			}
 		}
@@ -202,12 +203,12 @@ func checkExtensions(lay layout.Layout, clk clock.Clock) func(context.Context, s
 			r := rows[name]
 			if v, there := versions[name]; there {
 				if r.Version = v; v != "" {
-					r.Source.Kind, r.Unread = extension.FromGit, "" // the version fetched then
+					r.Source.Kind, r.Unread = extform.FromGit, "" // the version fetched then
 				}
 			} else if versions != nil {
 				continue
 			}
-			installed = append(installed, extension.Look(lay, h, name, r).Found())
+			installed = append(installed, disk.Look(lay, h, name, r).Found())
 		}
 		host := placing.Host{Layout: lay, Clock: clk, Check: placing.CheckedBy, NameTaken: manifest.NameTaken}
 		return host.Resting(ctx, exe, installed, says.Words), nil

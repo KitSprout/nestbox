@@ -7,7 +7,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
@@ -17,7 +17,7 @@ func chosen(a extask.Answers) *manifest.ReportChoice { return a.Report }
 
 // sayReport shows what goes out with a report that a menu can turn on.
 func sayReport(r *console.Run, c manifest.ReportChoice) {
-	r.Prose().Line(2, 4, extension.ReportText(c))
+	r.Prose().Line(2, 4, extform.ReportText(c))
 }
 
 // finish ends a command that changed an extension with how its change stands.
@@ -43,14 +43,14 @@ func finish(r *console.Run, name, first string, s standing) int {
 
 func tried(r *console.Run, name, first string, left bool) string {
 	type answer struct {
-		t extension.ReportTried
+		t extform.ReportTried
 		e *api.Error
 	}
 	got := make(chan answer, 1)
 	r.Hear()
 	go func() {
 		var a answer
-		a.e = ask(r, extension.OpReportTried, extension.ReportTriedArgs{Extension: name}, &a.t)
+		a.e = ask(r, extform.OpReportTried, extform.ReportTriedArgs{Extension: name}, &a.t)
 		got <- a
 	}()
 	const notWaited = "Not waited for; 'nestbox extensions' shows whether its report was taken."
@@ -98,7 +98,7 @@ func Report(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	waiting(r, c)
 	var data json.RawMessage
-	if e := ask(r, extension.OpReport, extension.ReportArgs{Since: last(p, "since")}, &data); e != nil {
+	if e := ask(r, extform.OpReport, extform.ReportArgs{Since: last(p, "since")}, &data); e != nil {
 		return r.PrintError(e)
 	}
 	if r.JSON {
@@ -153,10 +153,10 @@ func ReportSend(r *console.Run, c console.Command, p console.Parsed) int {
 	name := p.Args[0]
 	waiting(r, c)
 	var data json.RawMessage
-	if e := ask(r, extension.OpReportSend, extension.ReportSendArgs{Extension: name, Since: last(p, "since")}, &data); e != nil {
+	if e := ask(r, extform.OpReportSend, extform.ReportSendArgs{Extension: name, Since: last(p, "since")}, &data); e != nil {
 		return r.PrintError(e)
 	}
-	var t extension.ReportTried
+	var t extform.ReportTried
 	if err := json.Unmarshal(data, &t); err != nil {
 		return failed(r, "The answer cannot be read", err)
 	}

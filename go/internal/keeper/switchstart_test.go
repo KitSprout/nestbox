@@ -150,6 +150,11 @@ func TestAnUpdateWhoseStartFailsGoesBack(t *testing.T) {
 			waitLaunches(h.t, up, 1)
 			h.request(ipc.Message{Type: ipc.TypeSwitchCanary, ID: "c", Canary: &ipc.SwitchCanary{Folder: "web", Reason: "never\nregistered"}})
 		}, "the service of web did not come online: never registered"},
+		"the canary, for the Claude Code": {func(h *harness) {
+			h.helloTo()
+			no := false
+			h.request(ipc.Message{Type: ipc.TypeSwitchCanary, ID: "c", Canary: &ipc.SwitchCanary{Folder: "web", ClaudeOK: &no, Reason: "no_hook_signal"}})
+		}, "the service of web does not work with the new Claude Code: no_hook_signal"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

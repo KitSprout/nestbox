@@ -9,8 +9,8 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
+	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 )
 
@@ -55,7 +55,7 @@ func (x *ExtensionChanges) Answer(req api.Request) api.Response {
 // OfExtension says whether an operation changes an extension.
 func OfExtension(op string) bool {
 	switch op {
-	case extension.KindAdd, extension.KindUpdate, extension.KindSet, extension.KindRemove, extension.OpLook, extension.OpLookEnd, extension.OpSecrets:
+	case extform.KindAdd, extform.KindUpdate, extform.KindSet, extform.KindRemove, extform.OpLook, extform.OpLookEnd, extform.OpSecrets:
 		return true
 	}
 	return false

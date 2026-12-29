@@ -13,7 +13,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/able"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/items"
@@ -182,7 +182,7 @@ func sendersOnly(v *reading.View) func(folder string) bool {
 
 // isData says whether a session takes the extension's messages as information alone.
 func (d *Desk) isData(name string) bool {
-	return d.o.Handling(name) == extension.HandlingData
+	return d.o.Handling(name) == extform.HandlingData
 }
 
 // Host is what items are held against each other by.

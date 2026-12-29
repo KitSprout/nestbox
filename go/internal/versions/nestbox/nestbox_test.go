@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,7 +25,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -34,6 +35,7 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
+	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/items"
 	"nestbox/internal/versions/kept"
 )
@@ -65,18 +67,17 @@ type world struct {
 	known, old, fetching        bool
 	takes                       []string
 	coming                      func() bool
-	// there says that the one that is fetched is there once the warden starts again.
-	there    bool
-	checking bool // Claude Code is being checked
+	checking                    bool // Claude Code is being checked
 }
 
 // The world is the part that keeps Claude Code's versions.
-func (w *world) TakeNewer(*switchlog.Asker) bool { return false }
-func (w *world) WhyNot(string) string            { return w.why }
-func (w *world) Online(folder string)            { w.lent, w.verdict = "", "online in "+folder }
-func (w *world) Beside(coming func() bool)       { w.coming = coming }
-func (w *world) Wake()                           {}
-func (w *world) Fetching() bool                  { return w.fetching }
+func (w *world) TakeNewer(*switchlog.Asker) bool   { return false }
+func (w *world) WhyNot(string) string              { return w.why }
+func (w *world) WayBack() bool                     { return !w.old }
+func (w *world) Online(folder string, passed bool) { w.lent, w.verdict = "", "online in "+folder }
+func (w *world) Beside(coming func() bool)         { w.coming = coming }
+func (w *world) Wake()                             {}
+func (w *world) Fetching() bool                    { return w.fetching }
 func (w *world) Comes() *switchlog.Claude {
 	if w.comes == "" {
 		return nil
@@ -118,6 +119,9 @@ type alone struct {
 
 func (alone) Name() string { return items.Module }
 func (a alone) Declare(d *decl.Decl) {
+	d.Op(decl.Op{Name: asked.OpUpdate, Kind: decl.Action, Unattended: true, Args: struct{}{}, Reply: asked.Program{}, Doc: "Update."})
+	d.Tool(decl.Tool{Name: asked.ToolUpdate, Op: asked.OpUpdate, Alone: "the module has it", Confirm: decl.NoConfirm, Group: "update", Description: "Update.", Schema: json.RawMessage(`{"type":"object","properties":{}}`)})
+	d.Noun("update", "Updating.")
 	items.Declare(d)
 	a.Part.Declare(d)
 }
@@ -127,6 +131,10 @@ func (a alone) Start(c core.Core) error {
 			kept.Sweep(c, s)
 		}
 	}))
+	c.Handle(asked.OpUpdate, func(call *core.Call) {
+		p := a.Update(asked.By(c, call))
+		call.Reply(answered{p.Text, p.Checking, p.Reason})
+	})
 	c.Contribute(core.RestartsAfterJobs()) // as the other part does
 	return a.Part.Start(c, items.Of(items.Nestbox, c.Log()), a.claude)
 }
@@ -140,21 +148,10 @@ func (e *env) claudeIs(v, why string) {
 	e.Settle()
 }
 
-// begins has the update begin to stop services, and its warden end before it hands over.
-func (e *env) begins() {
-	e.T.Helper()
-	e.m.beginStops(true)
-	e.Settle()
-	e.w.there = true
-}
-
 func (*world) Name() string       { return "world" }
 func (*world) Declare(*decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
-	if w.there {
-		w.there, w.fetching, w.comes = false, false, "2.1.401"
-	}
 	_ = w.jobs.Start(c)
 	c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { w.jobsTold++ }))
 	if w.plugin != "" {
@@ -298,12 +295,18 @@ func (e *env) open(code string) int {
 }
 
 func (e *env) nestboxUpdate() map[string]any {
-	return e.m.updateState()
+	v := e.m.Versions()
+	st := map[string]any{"mode": v.Mode, "last_outcome": v.Outcome, "last_reason": v.Reason, "last_found": e.m.standing().Version, "last_check_at": v.LastCheckAt,
+		"check_warning": e.m.checkWarning(), "other_version_in": e.m.behind(), "switching_to": "", "switching_done_at": ""}
+	if v.Switch != nil {
+		st["switching_to"], st["switching_done_at"] = v.Switch.To, v.Switch.EndsAt
+	}
+	return st
 }
 
 func (e *env) updateNow() {
 	e.T.Helper()
-	r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, struct{}{})
+	r := e.Call(coretest.Terminal(), true, asked.OpUpdate, struct{}{})
 	if !r.OK {
 		e.T.Fatalf("update now: %+v", r.Error)
 	}
@@ -893,7 +896,7 @@ func TestInTheHomeAssistantAddOnThePlatformUpdatesAndNestboxChecksNothing(t *tes
 	if _, err := os.Stat(e.Layout.NestboxExe("1.1.0")); err == nil {
 		t.Fatal("a version was placed inside the add-on")
 	}
-	r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, struct{}{})
+	r := e.Call(coretest.Terminal(), true, asked.OpUpdate, struct{}{})
 	e.Settle()
 	if _, err := os.Stat(e.Layout.NestboxExe("1.1.0")); err == nil || !strings.Contains(string(r.Data), "platform") {
 		t.Fatalf("update now inside the add-on: %s", r.Data)
@@ -1008,7 +1011,7 @@ func TestWithoutABuiltInKeyUpdateNowSaysChecksAreOff(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
 	e.m.src = nil
-	r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, struct{}{})
+	r := e.Call(coretest.Terminal(), true, asked.OpUpdate, struct{}{})
 	if !strings.Contains(string(r.Data), "no release key") {
 		t.Fatalf("answer %s", r.Data)
 	}
@@ -1033,7 +1036,7 @@ func TestAWardenTrialTheKeeperRefusedIsAskedAgainAfterTheRetryInterval(t *testin
 func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRenamed(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extform.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	e.site.Publish("1.1.0", script("1.1.0"))
@@ -1060,7 +1063,7 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 func TestTheNoticeOfAVersionThatWaitsForAnExtensionsName(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extform.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	e.site.Publish("1.1.0", script("1.1.0"))
@@ -1084,7 +1087,7 @@ func TestTheNoticeOfAVersionThatWaitsForAnExtensionsName(t *testing.T) {
 func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extform.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	e.site.Publish("1.1.0", script("1.1.0"))
@@ -1102,4 +1105,11 @@ func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	if len(e.tried()) != 1 || e.open("nestbox_update_waiting") != 0 || e.nestboxUpdate()["last_outcome"] != api.OutcomeSwitching {
 		t.Fatalf("without its commands: %d upgrades, %d open, %+v", len(e.tried()), e.open("nestbox_update_waiting"), e.nestboxUpdate())
 	}
+}
+
+// answered is what the update that was asked for answers.
+type answered struct {
+	Text     string `json:"text"`
+	Checking bool   `json:"checking"`
+	Reason   string `json:"reason"`
 }

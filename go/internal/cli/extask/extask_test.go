@@ -9,7 +9,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
@@ -36,7 +36,7 @@ const notesSettings = `{"key": "dir", "ask": "Where to keep the notes", "type": 
 
 // show runs the menu on the keys and gives the answers, the last screen
 // drawn and every screen drawn, without their escape codes.
-func show(t *testing.T, m *manifest.Manifest, x *extension.Installed, keys string) (a Answers, ok bool, last, all string) {
+func show(t *testing.T, m *manifest.Manifest, x *extform.Installed, keys string) (a Answers, ok bool, last, all string) {
 	t.Helper()
 	var drawn strings.Builder
 	k := Asker{Home: "/home/u", Dir: "/home/u/here", Folders: []string{"entry", "web", "docs"},
@@ -65,7 +65,7 @@ func TestOneEnterAddsWithTheDefaults(t *testing.T) {
 	if !ok || last != want {
 		t.Errorf("%v\n%s\nwant\n%s", ok, last, want)
 	}
-	if a.Settings["dir"] != "/home/u/notes" || !reflect.DeepEqual(a.Allowed["add"], extension.Allowed{All: true}) || len(a.Allowed) != 1 {
+	if a.Settings["dir"] != "/home/u/notes" || !reflect.DeepEqual(a.Allowed["add"], extform.Allowed{All: true}) || len(a.Allowed) != 1 {
 		t.Errorf("answers: %+v", a)
 	}
 }
@@ -108,8 +108,8 @@ func TestAValueIsTypedAndCheckedAndClaudeIsLetInSomeFolders(t *testing.T) {
 
 func TestSetStartsWithThePresentValuesAndSaysFilesAreNotMoved(t *testing.T) {
 	m := manifestOf(t, notesSettings)
-	x := &extension.Installed{Name: "notes", Manifest: m, Record: extension.Record{
-		Settings: map[string]string{"dir": "/home/u/old"}, Allowed: map[string]extension.Allowed{"add": {Folders: []string{"web"}}}}}
+	x := &extform.Installed{Name: "notes", Manifest: m, Record: extform.Record{
+		Settings: map[string]string{"dir": "/home/u/old"}, Allowed: map[string]extform.Allowed{"add": {Folders: []string{"web"}}}}}
 	_, _, last, _ := show(t, m, x, esc)
 	if !strings.Contains(last, "❯ Where to keep the notes  ~/old\n  Claude can add a note    only in web\n\n  Save\n") {
 		t.Errorf("set:\n%s", last)
@@ -119,7 +119,7 @@ func TestSetStartsWithThePresentValuesAndSaysFilesAreNotMoved(t *testing.T) {
 		t.Errorf("a path changed:\n%s", last)
 	}
 	a, ok, _, _ := show(t, m, x, down+enter+down+enter+down+enter)
-	if !ok || a.Settings["dir"] != "/home/u/old" || !reflect.DeepEqual(a.Allowed["add"], extension.Allowed{}) {
+	if !ok || a.Settings["dir"] != "/home/u/old" || !reflect.DeepEqual(a.Allowed["add"], extform.Allowed{}) {
 		t.Errorf("Claude not let: %v %+v", ok, a)
 	}
 	// Ticking nothing does not take the folders away.
@@ -143,8 +143,8 @@ func TestDefaultsSayWhatHasNoValue(t *testing.T) {
 
 func TestAnUnchangedTextIsKeptAsItWasEvenWhenItLooksLikeAPath(t *testing.T) {
 	m := manifestOf(t, `{"key": "title", "ask": "Title", "default": "x"}`)
-	x := &extension.Installed{Name: "notes", Manifest: m, Record: extension.Record{
-		Settings: map[string]string{"title": "/home/u/a"}, Allowed: map[string]extension.Allowed{}}}
+	x := &extform.Installed{Name: "notes", Manifest: m, Record: extform.Record{
+		Settings: map[string]string{"title": "/home/u/a"}, Allowed: map[string]extform.Allowed{}}}
 	a, ok, _, _ := show(t, m, x, enter+enter+down+down+enter)
 	if !ok || a.Settings["title"] != "/home/u/a" {
 		t.Errorf("%v %+v", ok, a.Settings)
@@ -160,7 +160,7 @@ func TestSetTurnsTheBackgroundServiceOffAndAddNamesIt(t *testing.T) {
 	menuOf := func(service bool, keys string) (Answers, bool, string) {
 		var drawn strings.Builder
 		k := Asker{Home: "/home/u", Keys: strings.NewReader(keys), Screen: textfmt.NewScreen(&drawn, 80), Service: service}
-		x := &extension.Installed{Name: "pinger", Manifest: m}
+		x := &extform.Installed{Name: "pinger", Manifest: m}
 		a, ok := k.Menu("pinger", m, x)
 		return a, ok, regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`).ReplaceAllString(drawn.String(), "")
 	}
@@ -176,7 +176,7 @@ func TestSetTurnsTheBackgroundServiceOffAndAddNamesIt(t *testing.T) {
 		t.Errorf("a menu that does not ask shows it: %+v\n%s", a, drawn)
 	}
 	var out strings.Builder
-	Describe(textfmt.New(&out, textfmt.Plain, 100), "pinger", extension.Source{Kind: extension.FromFolder}, m, nil, "~/pinger", "",
+	Describe(textfmt.New(&out, textfmt.Plain, 100), "pinger", extform.Source{Kind: extform.FromFolder}, m, nil, "~/pinger", "",
 		func(manifest.Command) string { return "" })
 	if !strings.Contains(out.String(), "A background service runs all the time and starts with nestbox.") ||
 		strings.Contains(out.String(), "none needed") {
@@ -194,9 +194,9 @@ func TestTheMenuOfAnUpdateHasWhatIsNewAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x := &extension.Installed{Name: "notes", Manifest: old, Record: extension.Record{Settings: map[string]string{"dir": "/home/u/n"},
-		Allowed: map[string]extension.Allowed{"add": {}}}}
-	g := extension.Gain(x, old, m)
+	x := &extform.Installed{Name: "notes", Manifest: old, Record: extform.Record{Settings: map[string]string{"dir": "/home/u/n"},
+		Allowed: map[string]extform.Allowed{"add": {}}}}
+	g := extform.Gain(x, old, m)
 	if strings.Join(g.Labels, ", ") != "Claude can drop a note, Runs its background service, The token" || !g.Service {
 		t.Fatalf("%+v", g)
 	}
@@ -211,7 +211,7 @@ func TestTheMenuOfAnUpdateHasWhatIsNewAlone(t *testing.T) {
 		t.Errorf("the menu shows more:\n%s", drawn.String())
 	}
 	y := x.With(m, g.Record)
-	if g := extension.Gain(y, m, m); g.Service || len(g.Labels) != 1 { // the token, which has no value
+	if g := extform.Gain(y, m, m); g.Service || len(g.Labels) != 1 { // the token, which has no value
 		t.Errorf("asked again: %+v", g)
 	}
 }
@@ -225,11 +225,11 @@ func TestHowTheMessagesComeInIsChosen(t *testing.T) {
 		t.Fatal(err)
 	}
 	var asked [][]string
-	run := func(now extension.DeliveryShown, keys string) (Answers, bool, string, string) {
+	run := func(now extform.DeliveryShown, keys string) (Answers, bool, string, string) {
 		var drawn strings.Builder
 		asked = nil
 		k := Asker{Home: "/home/u", Dir: "/home/u", Folders: []string{"entry", "web", "docs"}, Keys: strings.NewReader(keys), Screen: textfmt.NewScreen(&drawn, 200)}
-		k.Deliver = func(folders []string, shown *extension.DeliveryShown, do *decl.ListDo) (extension.DeliveryReply, error) {
+		k.Deliver = func(folders []string, shown *extform.DeliveryShown, do *decl.ListDo) (extform.DeliveryReply, error) {
 			asked = append(asked, folders)
 			d, err := coretest.Delivery(*shown, do, "web/1")
 			d.Says = []string{"Each turn uses usage."}
@@ -243,11 +243,11 @@ func TestHowTheMessagesComeInIsChosen(t *testing.T) {
 		}
 		return a, ok, plain(frames[len(frames)-2]), plain(drawn.String())
 	}
-	none := extension.DeliveryShown{}
+	none := extform.DeliveryShown{}
 	folders := up + up + up + enter + down + " " + enter // web
 	scheduled := down + enter + down + down + down + enter
 	a, ok, last, all := run(none, folders+scheduled+down+enter+down+enter+down+enter+down+enter+down+down+enter)
-	if want := (extension.DeliveryWay{Way: "scheduled", Timing: map[string]any{"every": "1h"}, Session: "web/1"}); !ok || !reflect.DeepEqual(a.Delivery.Shown.DeliveryWay, want) ||
+	if want := (extform.DeliveryWay{Way: "scheduled", Timing: map[string]any{"every": "1h"}, Session: "web/1"}); !ok || !reflect.DeepEqual(a.Delivery.Shown.DeliveryWay, want) ||
 		!strings.Contains(last, "Message delivery   Scheduled\n  Delivery timing    Every hour\n  Session            web/1\n") {
 		t.Fatalf("scheduled: %v %+v\n%s", ok, a.Delivery.Shown, last)
 	}
@@ -262,7 +262,7 @@ func TestHowTheMessagesComeInIsChosen(t *testing.T) {
 		t.Fatalf("ask first: %+v\n%s", a, last)
 	}
 	// What differs is shown and is no choice.
-	differ := extension.DeliveryShown{Differs: []string{"way"}}
+	differ := extform.DeliveryShown{Differs: []string{"way"}}
 	a, _, last, all = run(differ, folders+down+down+down+enter)
 	if len(a.Delivery.Shown.Picked) != 0 || !strings.Contains(last, "Message delivery   differs by folder") || strings.Contains(all, "❯ differs by folder") {
 		t.Errorf("left alone: %+v\n%s", a.Delivery.Shown, all)

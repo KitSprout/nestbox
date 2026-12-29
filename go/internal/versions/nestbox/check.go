@@ -45,7 +45,7 @@ func (m *Part) scheduleCheck() {
 			}
 		}
 	}
-	if soon := m.c.Now().Add(checkWait); (m.checking || m.going() || m.resuming()) && at.Before(soon) {
+	if soon := m.c.Now().Add(checkWait); (m.checking || m.going()) && at.Before(soon) {
 		at = soon
 	}
 	m.checkTimer = m.c.At(at, core.Act, "nestbox.periodic", func() {
@@ -79,10 +79,9 @@ func runCheck(ctx context.Context, in checkIn) (checkOut, error) {
 // check asks the site for the highest release and places it when it is
 // newer. requested is update now, which runs in either mode. Before the
 // keeper has said what runs, the check waits for it: which release can be
-// taken depends on the oldest part. None runs while a conversion is prepared,
-// or while one that had begun is taken up again.
+// taken depends on the oldest part. None runs while a conversion is prepared.
 func (m *Part) check(requested bool) bool {
-	if m.src == nil || m.checking || m.platform() || m.going() || m.resuming() {
+	if m.src == nil || m.checking || m.platform() || m.going() {
 		if !requested {
 			m.scheduleCheck()
 		}
@@ -119,16 +118,16 @@ func (m *Part) afterAbandoned() {
 // found goes on once a check knows which releases there are. Update now takes
 // the highest one by the update it needs, and no lower one beside it.
 func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
-	if out.Waiting != nil && (requested || m.asked != nil) {
+	if out.Waiting != nil && (requested || m.asked) {
 		if out.Take != nil {
 			out.Take, out.Version = nil, ""
 		}
 		if err != nil {
-			m.c.Log().WarnErr("nestbox.check", err, "a release below the one that update run takes could not be read", "taken", out.Waiting.Target.Version)
+			m.c.Log().WarnErr("nestbox.check", err, "a release below the one that nestbox update takes could not be read", "taken", out.Waiting.Target.Version)
 			out.Version, err = "", nil
 		}
 	}
-	if out.Take != nil && (requested || m.asked != nil) {
+	if out.Take != nil && (requested || m.asked) {
 		out.Asked, out.Take, out.Outcome = &choice.Conversion{Target: *out.Take}, nil, api.OutcomeNewVersion
 	}
 	if out.Take == nil {
@@ -147,7 +146,7 @@ func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
 		out.Waiting = found.Waiting
 		return out, err
 	}, func(got checkOut, err error) {
-		if take := m.taking.Take; err == nil && m.asked != nil && got.Waiting == nil && got.Refused == nil { // asked for meanwhile
+		if take := m.taking.Take; err == nil && m.asked && got.Waiting == nil && got.Refused == nil { // asked for meanwhile
 			got.Asked = &choice.Conversion{Target: *take}
 		}
 		out, m.taking = got, nil
@@ -244,7 +243,7 @@ func (m *Part) closeClash(over func(events.Event) bool) {
 
 // checkDone records a check's outcome and acts on it.
 func (m *Part) checkDone(out checkOut, err error, requested bool) {
-	if out.Outcome == api.OutcomeNewVersion && out.Waiting != nil && (requested || m.asked != nil) {
+	if out.Outcome == api.OutcomeNewVersion && out.Waiting != nil && (requested || m.asked) {
 		// Asked for while the lower release was fetched: update now takes
 		// the highest one instead.
 		m.placed(out.Version, out.SHA)
@@ -272,7 +271,7 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 		m.c.Log().Info("nestbox.check", "nestbox release check", "outcome", m.st.Outcome, "reason", m.st.Reason, "version", m.st.Found)
 	}
 	switch {
-	case out.Waiting != nil && m.off() && !requested && m.asked == nil: // turned off while it ran
+	case out.Waiting != nil && m.off() && !requested && !m.asked: // turned off while it ran
 	case out.Waiting != nil:
 		m.conversionFound(out.Waiting, false)
 	case err == nil && !(out.Outcome == api.OutcomeRefused && releases.Compare(out.Version, m.st.Waiting) > 0):
@@ -280,8 +279,8 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 		// that waits.
 		m.endWaiting()
 	}
-	if m.asked != nil {
-		requested, m.asked = true, nil
+	if m.asked {
+		requested, m.asked = true, false
 	}
 	if err == nil && !m.platform() && !(requested && out.Waiting != nil) && (out.Asked == nil || out.Clashes != nil) && (requested || !m.off()) { // no lower release was looked at then
 		m.judgeClash(out.Version, out.Clashes)

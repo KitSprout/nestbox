@@ -30,7 +30,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   about the migrations sets `store.Options.OwnTables`), and `go/go.mod` is the only `go.mod`. Then
   each import of the program's packages, for both platforms and for test files, against the layer table in
   `table.go`, which is the table below. A package imports only what its row allows; foundation packages import only
-  lower levels. "Foundation" in another row takes in every foundation package, `extension` too. `fakeclaude` holds the
+  lower levels. "Foundation" in another row takes in every foundation package. `fakeclaude` holds the
   stand-in Claude Code's logic, so a test binary can run itself as the stand-in instead of building `cmd/fakeclaude`,
   its thin executable.
 
@@ -42,7 +42,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | foundation 3 | `fsx`, `proc` | foundation 1-2 | |
   | foundation 4 | `settings`, `store`, `ccsettings`, `sysservice`, `sysinfo`, `claudecli`, `textfmt`, `releases`, `download`, `switchlog` | foundation 1-3 | |
   | foundation 5 | `events`, `claudecheck`, `manifest`, `placing` | foundation 1-4 | |
-  | extension | `extension` | foundation 1-5 | until extensions run through the warden |
+  | foundation 6 | `extform`, `extrun` | foundation 1-5 | |
   | core | `core` | foundation; a sub-package of `core` never imports `core` itself | |
   | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `claude` and `nestbox` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
   | front ends | `cli`, `hook`, `mcp`, `setup` | foundation | |
@@ -247,19 +247,19 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   passed on for a message without a readable type.
 
   And it holds who goes to the files of the extensions. The module `extensions` alone keeps their rows and reads their
-  manifests, with the packages `extension` and `manifest` below it; the other modules ask it (`core.Extensions`), the front ends by
-  an operation. What a package uses counts: a function or a struct of `extension` that takes the layout, what of
-  `manifest` reads a manifest's file, the places of the extensions in `layout`, and a text that ends in the name of
-  the record's or the manifest's file. The packages that do so all the same stand in the table of `extreaders.go`, which is the table below; one that is
-  not listed fails, a use that its row lacks too, and so does one that nothing needs any more. A test compares the two
-  tables.
+  manifests, with the packages `extform` and `manifest` below it; the other modules ask it (`core.Extensions`), the
+  front ends by an operation. What a package uses counts: a function or a struct of `extform` and of the packages
+  below `extensions` that takes the layout, what of `manifest` reads a manifest's file, the places of the extensions
+  in `layout`, and a text that ends in the name of the record's or the manifest's file. The packages that do so all
+  the same stand in the table of `extreaders.go`, which is the table below; one that is not listed fails, a use that
+  its row lacks too, and so does one that nothing needs any more. A test compares the two tables.
 
   <!-- extension readers table -->
   | Package under `go/internal/` | Uses | Why itself |
   | --- | --- | --- |
-  | `app` | `Layout.ExtensionRecord`, `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.FormerNames`, `extension.LockExtension`, `extension.Look`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which has the version it brings check every extension, both with no warden there |
-  | `cli/apicmd` | `extension.Credential` | `nestbox api` proves with the extension's credential whose request it is |
-  | `cli/extcmd` | `extension.Credential`, `manifest.Check` | `nestbox api send` signs with the credential of the extension that runs it; `extensions check` reads a folder that is not installed |
+  | `app` | `Layout.ExtensionRecord`, `Layout.Extensions`, `Layout.ExtensionsLock`, `disk.FormerNames`, `disk.LockExtension`, `disk.Look`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which has the version it brings check every extension, both with no warden there |
+  | `cli/apicmd` | `extform.Credential` | `nestbox api` proves with the extension's credential whose request it is |
+  | `cli/extcmd` | `extform.Credential`, `manifest.Check` | `nestbox api send` signs with the credential of the extension that runs it; `extensions check` reads a folder that is not installed |
   | `inbox/convert` | `record.json` | the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there |
   | `setup/purging` | `Layout.ExtensionSecrets`, `Layout.Extensions` | an uninstall that deletes the data |
   <!-- end extension readers table -->

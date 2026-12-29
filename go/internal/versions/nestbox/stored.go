@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/versions/items"
@@ -33,45 +32,21 @@ func (m *Part) load() error {
 	})
 }
 
-// loadAsked takes what was asked for from the versions it was asked of.
+// loadAsked takes what was asked for from the version it was asked of.
 func (m *Part) loadAsked() {
-	var before *before
 	for name, v := range m.vers {
-		switch a := v.Asked; {
-		case a == nil:
-		case a.Conversion:
-			m.st.Forced, m.st.Standing, m.st.Opts, m.st.By = name, true, coredecl.UpdateArgs{Now: a.Begun}, a.By
-		default:
-			before = beforeOf(name, a)
+		if a := v.Asked; a != nil {
+			m.st.Forced, m.st.AtOnce, m.st.By = name, a.Now, a.By
 		}
 	}
-	switch {
-	case before == nil:
-	case m.st.Standing:
-		m.st.Before = before
-	default:
-		m.st.Forced, m.st.Opts, m.st.By = before.Forced, before.Opts, before.By
-	}
-}
-
-func beforeOf(version string, a *items.Asked) *before {
-	return &before{Forced: version, Opts: coredecl.UpdateArgs{Now: a.Now, NoTrial: a.NoTrial}, By: a.By}
 }
 
 // asked is, by its version, what was asked for and still stands.
 func (s state) asked() map[string]*items.Asked {
-	out := map[string]*items.Asked{}
-	was := s.Before
-	if s.Forced != "" && !s.Standing {
-		was = &before{s.Forced, s.Opts, s.By}
+	if s.Forced == "" {
+		return map[string]*items.Asked{}
 	}
-	if was != nil {
-		out[was.Forced] = &items.Asked{Now: was.Opts.Now, NoTrial: was.Opts.NoTrial, By: was.By}
-	}
-	if s.Standing {
-		out[s.Forced] = &items.Asked{Conversion: true, Begun: s.Opts.Now, By: s.By}
-	}
-	return out
+	return map[string]*items.Asked{s.Forced: {Now: s.AtOnce, By: s.By}}
 }
 
 func (m *Part) saveState() {

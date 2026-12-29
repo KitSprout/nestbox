@@ -24,7 +24,7 @@ import (
 	"nestbox/internal/cli/extcmd"
 	"nestbox/internal/cli/logcmd"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/switchlog"
 )
 
@@ -132,7 +132,7 @@ func groupUsage(r *console.Run, words []string, group []console.Command) int {
 
 // dispatchExtension runs a command line whose first word is an installed
 // extension's name.
-func dispatchExtension(r *console.Run, x *extension.Listed, args, shared []string) int {
+func dispatchExtension(r *console.Run, x *extform.Listed, args, shared []string) int {
 	all := append(append([]string{}, shared...), args...)
 	r.JSON = hasOption(all, "--json")
 	if c, rest, ok := r.Table.Find(args); ok {
@@ -339,7 +339,7 @@ func apiProgress(r *console.Run, c console.Command, p console.Parsed) int {
 // location without the warden.
 var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"version":       runVersion,
-	"update run":    updateRun,
+	"update":        updateRun,
 	"install":       runSetup,
 	"uninstall":     runSetup,
 	"autostart on":  runSetup,

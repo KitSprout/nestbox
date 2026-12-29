@@ -7,14 +7,14 @@ import (
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
 	"nestbox/internal/releases/choice"
+	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/items"
 )
 
@@ -137,10 +137,10 @@ func TestUpdateRunSaysWhyAReleaseWasSetAside(t *testing.T) {
 		publish(e.site, info("1.1.0", "1.0.0", "1.0.0"))
 		e.m.setVersion("1.1.0", state, "bad_signature", "")
 		e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Reason, e.m.st.Found = e.Clock.Now(), state, "bad_signature", "1.1.0"
-		var u coredecl.UpdateReply
-		e.Decode(e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, struct{}{}), &u)
+		var u answered
+		e.Decode(e.Call(coretest.Terminal(), true, asked.OpUpdate, struct{}{}), &u)
 		e.Settle()
-		if got := u.Parts[0].Text; got != "nestbox is being checked for a new version. "+want || !slices.Equal(e.tried(), []string{"1.1.0"}) {
+		if got := u.Text; got != "nestbox is being checked for a new version. "+want || !slices.Equal(e.tried(), []string{"1.1.0"}) {
 			t.Errorf("%s: %q, tried %v", state, got, e.tried())
 		}
 	}
@@ -150,7 +150,7 @@ func TestUpdateRunSaysWhyAReleaseWasSetAside(t *testing.T) {
 func TestAReleaseThatWaitsSaysForWhat(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly})
-	if err := e.install("notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extform.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	publish(e.site, info("1.1.0", "1.0.0", "1.0.0")) // it has a command of that name
@@ -162,13 +162,13 @@ func TestAReleaseThatWaitsSaysForWhat(t *testing.T) {
 	publish(e.site, info("1.2.0", "1.2.0", "1.0.0"))
 	e.Advance(time.Hour)
 	if u := e.nestboxUpdate(); u["last_outcome"] != api.OutcomeWaiting || u["last_reason"] != api.ReasonConversion || u["last_found"] != "1.2.0" ||
-		e.switchText() != "1.2.0 needs 'nestbox update run'" {
+		e.switchText() != "1.2.0 needs 'nestbox update'" {
 		t.Errorf("%+v, shown as %q", u, e.switchText())
 	}
 }
 
 // With the updates turned off nothing is checked, whatever was found before; what
-// update run finds then is shown.
+// nestbox update finds then is shown.
 func TestInOffModeNothingIsCheckedButWhatUpdateRunFindsIsShown(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, info("1.0.0", "1.0.0", "1.0.0")) }})
@@ -186,7 +186,7 @@ func TestInOffModeNothingIsCheckedButWhatUpdateRunFindsIsShown(t *testing.T) {
 	}
 	e.updateNow()
 	if u := e.nestboxUpdate(); u["last_outcome"] != api.OutcomeUpToDate {
-		t.Errorf("after update run: %+v", u)
+		t.Errorf("after nestbox update: %+v", u)
 	}
 }
 

@@ -18,7 +18,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
@@ -49,7 +49,7 @@ type switching struct {
 const extensionsLockTry = 2 * time.Second
 
 const switchUsage = "nestbox runs 'nestbox switch' itself while a host goes from one version to another; " +
-	"'nestbox update run' or 'nestbox install' begins that"
+	"'nestbox update' or 'nestbox install' begins that"
 
 // Switch is the role "nestbox switch backup|convert --journal <path>": it saves
 // the stored data, or converts it to this version's forms, for the switch that
@@ -120,7 +120,12 @@ func driverPipe(stdin *os.File) (*os.File, error) {
 	if err != nil || fi.Mode()&(fs.ModeNamedPipe|fs.ModeSocket) == 0 {
 		return nil, errors.New(switchUsage)
 	}
+	syscall.ForkLock.RLock() // no program that is started meanwhile inherits it
 	fd, err := syscall.Dup(int(stdin.Fd()))
+	if err == nil {
+		syscall.CloseOnExec(fd)
+	}
+	syscall.ForkLock.RUnlock()
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +219,7 @@ func (s *switching) lockExtensions(ctx context.Context) (release func(), err err
 		}
 		for _, n := range names {
 			if held[n] == nil {
-				if held[n], err = extension.LockExtension(ctx, s.lay, s.clk, n, func() {
+				if held[n], err = disk.LockExtension(ctx, s.lay, s.clk, n, func() {
 					fmt.Fprintf(s.errOut, "another command holds the extension %s; waiting for it\n", n)
 				}); err != nil {
 					return nil, err

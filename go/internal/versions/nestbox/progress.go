@@ -5,7 +5,7 @@ import (
 	"nestbox/internal/switchlog"
 )
 
-// The operations by which update run stays with an update it asked for.
+// The operations by which nestbox update stays with an update it asked for.
 const (
 	OpUpdateFollow = "update_follow"
 	OpUpdateCancel = "update_cancel"

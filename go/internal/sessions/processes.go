@@ -116,7 +116,9 @@ func (m *Module) takeScan(services map[int]string, out scan.Out) {
 		cv, registered := m.sessions[k.ID]
 		if !registered {
 			if now.Sub(k.Start) >= unregisteredProcessAge {
-				n.Unsignalled = append(n.Unsignalled, k.ID)
+				if m.noSignalOf(k.ID, k.Start.Add(unregisteredProcessAge)) {
+					n.Unsignalled = append(n.Unsignalled, k.ID)
+				}
 				if !(k.NoTurnKnown && k.NoTurn) {
 					m.unregistered[k.Folder] = true
 				}
@@ -128,7 +130,7 @@ func (m *Module) takeScan(services map[int]string, out scan.Out) {
 			if !(k.CopyKnown && k.CopyEnded) {
 				m.unregistered[k.Folder] = true
 			}
-			if m.spoolSince(k.Start.Add(unregisteredProcessAge)) {
+			if m.noSignalOf(k.ID, k.Start.Add(unregisteredProcessAge)) {
 				n.Unsignalled = append(n.Unsignalled, k.ID)
 			}
 		}
@@ -198,15 +200,18 @@ func (m *Module) takeScan(services map[int]string, out scan.Out) {
 	m.checkedNow()
 }
 
-// spoolSince says whether the spool was read at that time or later, so that no signal of
-// before lies in it unseen; else it is read now, and the next look at the processes finds it
-// so.
-func (m *Module) spoolSince(at time.Time) bool {
-	if m.spoolAt.Before(at) {
-		m.readSpool()
-		return false
+// noSignalOf says whether the spool was read at that time or later, so that no signal of the
+// session of before lies in it unseen; else it is read now, and the next look at the
+// processes finds it so. A signal that is there and cannot be taken yet is one.
+func (m *Module) noSignalOf(session string, at time.Time) bool {
+	switch {
+	case !m.spoolAt.Before(at):
+		return true
+	case !m.lookedAt.Before(at):
+		return !m.spooled[session]
 	}
-	return true
+	m.readSpool()
+	return false
 }
 
 // interrupted reports whether a session is in a turn or a wait with no

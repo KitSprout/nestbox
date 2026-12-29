@@ -236,23 +236,24 @@ func TestReadmeHoldsTheTableOfTheCode(t *testing.T) {
 }
 
 func TestTheDefaultTable(t *testing.T) {
-	// the extension row stays above foundation 5, and who may import it as before
+	// foundation 6, which any package above the foundation may import
 	const m = "nestbox"
 	in := func(n string) string { return m + "/internal/" + n }
 	for _, c := range []struct {
 		from, to string
 		ok       bool
 	}{
-		{in("folders"), in("extension"), true},
-		{in("core"), in("extension"), true},
-		{in("app"), in("extension"), true},
-		{in("events"), in("extension"), false},
-		{in("store"), in("extension"), false},
-		{in("cli"), in("extension"), true}, // any foundation package, as before
-		{in("keeper"), in("extension"), true},
-		{in("logx"), in("extension"), false},
-		{in("extension"), in("store"), true},
-		{in("extension"), in("fsx"), true},
+		{in("folders"), in("extform"), true},
+		{in("core"), in("extform"), true},
+		{in("app"), in("extform"), true},
+		{in("events"), in("extform"), false},
+		{in("store"), in("extform"), false},
+		{in("cli"), in("extform"), true}, // any foundation package
+		{in("keeper"), in("extform"), true},
+		{in("logx"), in("extform"), false},
+		{in("extform"), in("store"), true},
+		{in("extform"), in("extrun"), false},
+		{in("extform"), in("fsx"), true},
 	} {
 		if got := importProblem(m, c.from, c.to, false) == ""; got != c.ok {
 			t.Errorf("%s -> %s: allowed %v, want %v", c.from, c.to, got, c.ok)

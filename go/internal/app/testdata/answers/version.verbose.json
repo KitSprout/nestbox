@@ -6,7 +6,6 @@
   "test": false,
   "words": [
     "changes",
-    "update",
     "status",
     "events",
     "settings",
@@ -18,6 +17,7 @@
     "expire",
     "sessions",
     "version",
+    "update",
     "claude",
     "restart",
     "login",
@@ -67,6 +67,7 @@
     },
     "not_read": [],
     "updated_by": "nestbox",
+    "last_try": null,
     "folders_on_other_version": [
       {
         "folder": "web",

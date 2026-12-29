@@ -241,15 +241,12 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const rebooted, slow = "cut off by a reboot", "now with no trial, the services slow to come online"
+	const rebooted, slow = "cut off by a reboot", "the services slow to come online"
 	for name, run := range map[string][]string{
-		"by itself":         nil,
-		"update run":        {"update", "run"},
-		"with now":          {"update", "run", "--now"},
-		"with no trial":     {"update", "run", "--no-trial"},
-		"now with no trial": {"update", "run", "--now", "--no-trial"},
-		rebooted:            {"update", "run"},
-		slow:                {"update", "run", "--now", "--no-trial"},
+		"by itself": nil,
+		"asked for": {"update"},
+		rebooted:    {"update"},
+		slow:        {"update"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -278,7 +275,7 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 				go func() { // it stays with the update, by its journal alone while nothing runs
 					defer close(ended)
 					if out, code := m.onTerminal(run...); code != 0 || !strings.Contains(out, "nestbox is updated from ") {
-						t.Errorf("update run: exit %d\n%s", code, out)
+						t.Errorf("nestbox update: exit %d\n%s", code, out)
 					}
 				}()
 				defer func() { <-ended }()
@@ -329,7 +326,7 @@ func TestAnUpdateDuringALoginRenewalWaitsForItsEnd(t *testing.T) {
 	updated := make(chan string, 1)
 	go func() { // it stays until the switch begins
 		defer close(updated)
-		out, _ := m.onTerminal("update", "run")
+		out, _ := m.onTerminal("update")
 		updated <- out
 	}()
 	waits := eventually(func() bool {
@@ -343,7 +340,7 @@ func TestAnUpdateDuringALoginRenewalWaitsForItsEnd(t *testing.T) {
 		t.Errorf("the renewal ended with:\n%s\n%s", out, m.logLines("login"))
 	}
 	if out := <-updated; !strings.Contains(out, "Waiting for the login renewal to end.") || !strings.Contains(out, "nestbox is updated from "+oldVersion+" to "+newVersion+".") {
-		t.Errorf("update run said:\n%s", out)
+		t.Errorf("nestbox update said:\n%s", out)
 	}
 	m.everyServiceOn(newVersion, records)
 	m.manager.down()

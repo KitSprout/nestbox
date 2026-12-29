@@ -182,9 +182,9 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 			d.Pattern(pattern)
 			d.Capability(capability(func(c *Capability) { c.Instead = "" }), capability(func(c *Capability) { c.Name, c.Lost = "other", "the login." }),
 				capability(func(c *Capability) { c.Name, c.Need = "needed", Required }))
-		}, []string{`capability "login": what the user is told where it is missing goes with an optional one, as parts of a sentence, and with no other`,
-			`capability "other": what the user is told where it is missing goes with an optional one, as parts of a sentence, and with no other`,
-			`capability "needed": what the user is told where it is missing goes with an optional one, as parts of a sentence, and with no other`}},
+		}, []string{`capability "login": what the user is told where it is missing goes with an optional one, or with a required one that a trial finds, as parts of a sentence, and with no other`,
+			`capability "other": what the user is told where it is missing goes with an optional one, or with a required one that a trial finds, as parts of a sentence, and with no other`,
+			`capability "needed": what the user is told where it is missing goes with an optional one, or with a required one that a trial finds, as parts of a sentence, and with no other`}},
 		{"a pattern that says nothing", func(d *Decl) { d.Pattern(Pattern{Name: "line", Texts: []string{""}}) }, []string{
 			`pattern "line": what it is and what holds without it must be one sentence each, starting with a capital letter`,
 			`pattern "line": the version or the day it was last seen is missing`, `pattern "line": an empty text`}},

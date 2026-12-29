@@ -237,10 +237,7 @@ func capTable() []capForm {
 		{name: "usage", runs: levels("usage")},
 		{name: "usage history", runs: join(levels("usage", "history"), both("usage", "history", "-v"),
 			both("usage", "history", "--since", "1d", "--until", "1h", "--kind", "five_hour"))},
-		{name: "update", runs: both("update")},
-		{name: "update run", runs: []capRun{term("update", "run"), term("update", "run", "--json"),
-			term("update", "run", "--now", "--no-trial"),
-			failing([]int{exitNotHere}, "update", "run")}},
+		{name: "update", runs: []capRun{term("update"), term("update", "--json"), failing([]int{exitNotHere}, "update")}},
 		{name: "extensions add", runs: []capRun{
 			lazy(fixed("extensions", "add", exampleDir()), onTerm, answers("")), // the defaults: Enter on Add
 			lazy(fixed("extensions", "add", exampleDir(), "--as", "work-notes"), onTerm,
@@ -619,7 +616,7 @@ func stageCapture(t *testing.T) *capStage {
 	// The first update check is done before any form runs, so every view
 	// shows its outcome.
 	if !eventually(func() bool {
-		r := m.command("update", "--json", "--fields", "claude_code.last_check_at")
+		r := m.command("version", "--json", "--fields", "claude_code.last_check_at")
 		var doc map[string]any
 		return r.code == 0 && json.Unmarshal([]byte(r.stdout), &doc) == nil && path(doc, "claude_code", "last_check_at") != nil
 	}) {

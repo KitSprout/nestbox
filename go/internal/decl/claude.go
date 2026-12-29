@@ -27,8 +27,9 @@ type Capability struct {
 	While      string // of RequiredWhile: the settings key that needs it by its value; a folder's key stands for the entry's too
 	Without    string // what holds for a version without it, in one sentence
 	// Lost and Instead are what the user is told where a version is without an
-	// Optional one, as parts of a sentence: "Claude Code <version> no longer gives
-	// <Lost>; <Instead>." They name what the user misses, and what to do where
+	// Optional one, or stays in use without a Required one that a trial finds, as
+	// parts of a sentence: "Claude Code <version> no longer gives <Lost>;
+	// <Instead>." They name what the user misses, and what to do where
 	// there is something, not what nestbox calls it.
 	Lost, Instead string
 	// Awaited says that no version of Claude Code is known to have it yet, so that
@@ -131,9 +132,9 @@ func (c *checker) capability(x Capability) {
 	if (x.Need == RequiredWhile) != (x.While != "") {
 		bad("a settings key goes with one required while a setting needs it, and with no other")
 	}
-	if told := x.Lost != "" && x.Instead != ""; told != (x.Need == Optional) || !told && x.Lost+x.Instead != "" ||
-		ends(x.Lost, x.Instead) {
-		bad("what the user is told where it is missing goes with an optional one, as parts of a sentence, and with no other")
+	if told := x.Lost != "" && x.Instead != ""; !told && (x.Need == Optional || x.Lost+x.Instead != "") ||
+		told && x.Need != Optional && (x.Need != Required || x.Found != FoundByTrial) || ends(x.Lost, x.Instead) {
+		bad("what the user is told where it is missing goes with an optional one, or with a required one that a trial finds, as parts of a sentence, and with no other")
 	}
 	if (x.Varies || x.ByFolders) && x.Found != FoundByUse || x.ByFolders && !x.Varies {
 		bad("only what a use tells can vary, and what several folders tell does")

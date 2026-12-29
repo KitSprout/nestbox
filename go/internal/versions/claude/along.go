@@ -95,9 +95,9 @@ func (m *Part) Shown(folder string) (reason string, known bool) {
 	case i < 0:
 	case o.Folders[i].Limited:
 		return rollout.ReasonLimited, true
-	case o.Folders[i].HookSilent:
+	case o.Folders[i].HookSilent, m.ro.At.IsZero() && !m.silent[folder].IsZero():
 		return rollout.ReasonNoHookSignal, true
-	case o.Folders[i].Hook:
+	case o.Folders[i].Hook, m.ro.At.IsZero() && !m.hookAt[folder].IsZero(): // of the run there is
 		return "", true
 	}
 	return "", false
@@ -105,16 +105,30 @@ func (m *Part) Shown(folder string) (reason string, known bool) {
 
 // Passed ends the trial in the folder: the version goes on to the others.
 func (m *Part) Passed(folder string) {
-	m.ro = rollout.PassedLent(m.ro, clock.Calendar(m.c.Now()))
+	m.passed()
 	m.saveState()
 	m.c.Log().Info("claude.rollout", "the version passed in the first service of a new nestbox", "folder", folder, "version", m.ro.Version)
 	m.Wake()
 }
 
+func (m *Part) passed() {
+	if m.ro.Stage == rollout.Canary {
+		m.ro = rollout.PassedLent(m.ro, clock.Calendar(m.c.Now()))
+	}
+}
+
+// WayBack says whether the services can go back to the version before the one that is being
+// taken into use: not where that is below the lowest one.
+func (m *Part) WayBack() bool { return m.ro.Over() || !belowMinimum(m.ro.Previous) }
+
 // Online says that the folder's service is online on both in the stage in which every
 // service starts: the others start on the version too, and the rollout judges each of them,
-// and the folder by its sessions' hooks, once the update has ended.
-func (m *Part) Online(folder string) {
+// and the folder by its sessions' hooks, once the update has ended; with passed that was
+// done before.
+func (m *Part) Online(folder string, passed bool) {
+	if passed {
+		m.passed()
+	}
 	m.ro.Lent, m.ro.All = false, true
 	m.saveState()
 	m.c.Log().Info("claude.rollout", "every service starts on the version with a new nestbox", "first", folder, "version", m.ro.Version)

@@ -36,7 +36,7 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 			missing = append(missing, "nestbox")
 		} else {
 			own := m["nestbox"].(map[string]any)
-			own["not_read"] = []string{"version", "outcome", "reason", "detail", "available", "mode", "last_check_at", "check_failed_since", "updated_by", "folders_on_other_version"}
+			own["not_read"] = []string{"version", "outcome", "reason", "detail", "available", "mode", "last_check_at", "check_failed_since", "last_try", "updated_by", "folders_on_other_version"}
 			if own["last_switch"] == nil {
 				own["not_read"] = append(own["not_read"].([]string), "last_switch")
 			}

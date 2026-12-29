@@ -11,7 +11,7 @@ func TestEachOutcomeHasOneText(t *testing.T) {
 		"switching to 1.1.0: warden":          {Outcome: OutcomeSwitching, Version: "1.1.0", Stage: "warden"},
 		"switching to 1.1.0: keeper, waiting": {Outcome: OutcomeSwitching, Version: "1.1.0", Stage: "keeper", Detail: "waiting"},
 		"switching to 1.1.0":                  {Outcome: OutcomeSwitching, Version: "1.1.0"},
-		"1.1.0 needs 'nestbox update run'":    {Outcome: OutcomeWaiting, Version: "1.1.0", Reason: ReasonConversion},
+		"1.1.0 needs 'nestbox update'":        {Outcome: OutcomeWaiting, Version: "1.1.0", Reason: ReasonConversion},
 		"1.1.0 needs nestbox 1.0.5 first":     {Outcome: OutcomeWaiting, Version: "1.1.0", Reason: ReasonConversion, Detail: "nestbox 1.0.5 first"},
 		"1.1.0 waits: an extension has the name of one of its commands": {Outcome: OutcomeWaiting, Version: "1.1.0", Reason: ReasonExtension},
 		"2.1.350 refused: below the minimum version in Claude Code's settings": {Outcome: OutcomeRefused, Version: "2.1.350",
