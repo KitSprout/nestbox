@@ -299,8 +299,8 @@ func (rd *Reader) noteOf(key string) string {
 	if key != "update.nestbox" {
 		return ""
 	}
-	v, ok := rd.c.Status().Host["nestbox_update"].Value.(map[string]any)
-	if ok && v["last_reason"] == api.ReasonNoKey {
+	v, ok := rd.c.Status().Host["nestbox"].Value.(*api.NestboxVersions)
+	if ok && v.Reason == api.ReasonNoKey {
 		return "not in effect: this build has no release key"
 	}
 	return ""

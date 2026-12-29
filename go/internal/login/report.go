@@ -29,16 +29,10 @@ func (m *Module) saveOwner(tx *store.Tx) error {
 // inUse is the login in use with whose it is: nobody's when logged out or not read
 // yet.
 func (m *Module) inUse() InUse {
-	out := InUse{Entry: m.entry(), Login: coredecl.SharedLogin}
-	name := claudecli.ShortName(m.auth.Account())
-	if m.state == StateInvalid && m.auth.Earlier == nil && m.auth.Later == nil {
-		out.Expires = Window{} // it has none, such as one that is logged out
-	}
-	// After a restart a logout has the account recorded before it.
-	if name == "" || !m.auth.LoggedIn {
+	out := m.shown()
+	if out.Account == nil {
 		return out
 	}
-	out.Account = &name
 	err := m.c.Tx(func(tx *store.Tx) error {
 		var email, org string
 		err := tx.QueryRow(`SELECT email, organization FROM login_accounts WHERE account = ?`, m.auth.Account()).Scan(&email, &org)
@@ -51,6 +45,19 @@ func (m *Module) inUse() InUse {
 	if err != nil {
 		m.c.Log().WarnErr("login.account", logx.Code(err, "db_read"), "the account in use could not be read")
 		out.Unread = []string{"email", "organization"}
+	}
+	return out
+}
+
+// shown is the login in use with its account's id alone, which needs no reading.
+func (m *Module) shown() InUse {
+	out := InUse{Entry: m.entry(), Login: coredecl.SharedLogin}
+	if m.state == StateInvalid && m.auth.Earlier == nil && m.auth.Later == nil {
+		out.Expires = Window{} // it has none, such as one that is logged out
+	}
+	// After a restart a logout has the account recorded before it.
+	if name := claudecli.ShortName(m.auth.Account()); name != "" && m.auth.LoggedIn {
+		out.Account = &name
 	}
 	return out
 }

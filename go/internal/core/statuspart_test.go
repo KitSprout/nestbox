@@ -15,7 +15,7 @@ func TestStatusIsMadeFromTheContributorsInTheOrderTheyRegistered(t *testing.T) {
 		c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {
 			b.Host("keeper", "ok", "keeper hello")
 			b.Folder("web", "version", "2.1.350", "claude --version")
-			b.UnknownFolder("web", "memory_mb", "process table")
+			b.UnreadFolder("web", "memory_mb", "process table", b.Now())
 		}))
 		return nil
 	}}
@@ -35,7 +35,7 @@ func TestStatusIsMadeFromTheContributorsInTheOrderTheyRegistered(t *testing.T) {
 	if v := doc.Host["login"]; v.Value != "valid" || !v.At.Equal(h.Clock.Now().Add(-time.Minute)) {
 		t.Fatalf("login %+v", v)
 	}
-	if v := doc.Folders["web"]["memory_mb"]; v.Value != statusdoc.Unknown || v.Source != "process table" {
+	if v := doc.Folders["web"]["memory_mb"]; v.Value != nil || !v.Unread || v.Source != "process table" {
 		t.Fatalf("unreadable value %+v", v)
 	}
 	if got := doc.FolderNames(); !slices.Equal(got, []string{"entry", "web"}) {

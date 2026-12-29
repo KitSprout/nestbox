@@ -31,7 +31,7 @@ func TestAnUpdateThatConvertsTheDataStaysWhereTheLoginHasEnded(t *testing.T) {
 				ok = ok && s != nil && s["state"] == "needs_action" && s["reason"] == "login_invalid"
 			}
 			off := folderStatus(doc, "off")
-			return ok && doc["nestbox_version"] == v && off != nil && off["state"] == "disabled"
+			return ok && path(doc, "nestbox", "version") == v && off != nil && off["state"] == "disabled"
 		}) {
 			t.Fatalf("on %s: %s\n%s", v, o.command("status"), o.logLines("login", "online.cause", "switch.", "keeper."))
 		}

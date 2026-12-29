@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/changes/view"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
@@ -472,4 +473,22 @@ func beforeHint(s string) string {
 	s, _, _ = strings.Cut(s, "\n\nRun ")
 	s, _, _ = strings.Cut(s, "\n\nUse ")
 	return s
+}
+
+func TestTheStatusCountsTheChangesThatWaitForTheUser(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	pending := func() statusdoc.Value { return w.o.c.Status().Host["changes.pending"] }
+	if v := pending(); v.Value != 0 || v.Unread {
+		t.Errorf("with none: %+v", v)
+	}
+	w.propose(w.entry(), changes.KindSetting, map[string]any{"key": "folder.capacity", "value": "4", "folder": "web"})
+	p := w.proposed(w.propose(w.entry(), changes.KindSetting, map[string]any{"key": "usage.interval", "value": "20m"}))
+	if v := pending(); v.Value != 2 {
+		t.Errorf("with two: %+v", v)
+	}
+	w.confirmInEntry(p)
+	if v := pending(); v.Value != 1 {
+		t.Errorf("with one answered: %+v", v)
+	}
 }

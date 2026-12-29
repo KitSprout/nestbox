@@ -42,7 +42,7 @@ func ToolsAt(decls []*decl.Decl, list []*Installed, folder string, p decl.Place)
 		}
 	}
 	for _, x := range list {
-		for _, t := range x.Tools() {
+		for _, t := range Tools(x) {
 			if c, ok := x.Manifest.Command(t.Command); ok && (c.Kind == manifest.Query || x.Record.Allowed[c.Name].In(folder)) {
 				out = append(out, decl.ListedTool{Name: t.Name, Description: t.Description, InputSchema: t.Schema})
 			}

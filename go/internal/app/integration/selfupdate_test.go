@@ -107,7 +107,7 @@ func (m *host) nestboxVersion() string {
 	if !ok {
 		return ""
 	}
-	v, _ := path(doc, "nestbox_version").(string)
+	v, _ := path(doc, "nestbox", "version").(string)
 	return v
 }
 

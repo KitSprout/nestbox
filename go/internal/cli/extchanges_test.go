@@ -20,7 +20,7 @@ func changer(lay layout.Layout) *coretest.ExtensionChanges {
 }
 
 // change answers a request about a change of an extension; false for any other.
-func (w listing) change(req api.Request) (api.Response, bool) {
+func (w extWarden) change(req api.Request) (api.Response, bool) {
 	x := changer(w.lay)
 	switch {
 	case coretest.OfExtension(req.Op):

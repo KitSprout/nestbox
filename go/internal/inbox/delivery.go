@@ -447,6 +447,15 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[s
 	}
 	takes := map[[2]string]bool{} // read from files, once for a plan
 	var met map[string]plan.Limit
+	first := map[string]records.Named{}
+	named := func(folder string) records.Named {
+		n, known := first[folder]
+		if !known {
+			n = records.NamedFirst(m.c, folder)
+			first[folder] = n
+		}
+		return n
+	}
 	v.in.Limit, met = able.Limits(records.UsageLimitOf(m.c, tx), w.Sessions, m.c.Facts().OfAccountInUse)
 	v.in.Versions = map[string]plan.Version{}
 	for _, s := range w.Sessions {
@@ -454,7 +463,8 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[s
 		if address == "" {
 			continue // opened by hand
 		}
-		p := plan.Session{Address: address, Folder: s.Folder, Account: s.Organization, Open: s.Active, Archived: s.Gone, Stopped: s.Ended, Limit: met[s.ID]}
+		p := plan.Session{Address: address, Folder: s.Folder, Account: s.Organization, Open: s.Active, Archived: s.Gone, Stopped: s.Ended, Limit: met[s.ID], AtStop: s.OpenAtStop}
+		p.AwaitedUntil, p.Awaited = named(s.Folder)[s.ID]
 		if n := len(s.Turns); n > 0 {
 			p.Turn, p.Before = s.Turns[n-1], s.Turns[:n-1]
 		}
@@ -494,6 +504,21 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[s
 		v.in.Sessions = append(v.in.Sessions, p)
 	}
 	return nil
+}
+
+// first is the session that is to be open first after the folder's service starts.
+func (m *Module) first(folder string) (session string) {
+	err := m.c.Tx(func(tx *store.Tx) error {
+		v, err := m.read(tx, nil)
+		if err == nil {
+			session = v.ids[v.First(folder)]
+		}
+		return err
+	})
+	if err != nil {
+		m.c.Log().WarnErr("inbox.first", logx.Code(err, "db_read"), "which session is to be open first could not be read", "folder", folder)
+	}
+	return session
 }
 
 // modeDontAsk is the permission mode in which Claude Code denies a question.
