@@ -169,7 +169,7 @@ func folderDefaults(c core.Core, s *section, folder string, now time.Time) {
 		} else {
 			// A folder without a running service has none; of one that runs, or of which the
 			// keeper has not said it, it is not known.
-			p, reported := c.Servers().StateOf(ipc.Folder(folder))
+			p, reported := c.Servers().State(folder)
 			runs := !reported || p.State == ipc.StateRunning || p.State == ipc.StateStarting
 			v.Unread = runs && state != StateDisabled && state != StateMissing
 		}
