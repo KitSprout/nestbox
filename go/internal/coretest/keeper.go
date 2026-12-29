@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -73,6 +74,7 @@ type FakeKeeper struct {
 	nextPID   int
 	out       []ipc.Message // replies queued while the lock is held
 	outputs   map[ipc.Service]*fakeOutput
+	health    map[string]*healthMessage // by type (wire)
 }
 
 // fakeOutput is one service's kept output and where its recent runs begin.
@@ -102,7 +104,7 @@ type fakeSup struct {
 func NewFakeKeeper(t testing.TB) *FakeKeeper {
 	return &FakeKeeper{T: t, Version: "1.0.0", services: map[ipc.Service]ipc.ServiceProc{}, sups: map[ipc.Service]*fakeSup{},
 		specs: map[ipc.Service]ipc.LaunchSpec{}, held: map[ipc.Service]bool{}, listed: map[ipc.Service]bool{}, nextPID: 5000,
-		outputs: map[ipc.Service]*fakeOutput{}}
+		outputs: map[ipc.Service]*fakeOutput{}, health: map[string]*healthMessage{}}
 }
 
 // Attach connects the keeper to a new warden (or a test's receiver) and says
@@ -115,8 +117,46 @@ func (k *FakeKeeper) Attach(r Receiver) {
 	k.Hello()
 }
 
-// wire passes a message through the frame encoding.
+// wire passes a message through the frame encoding. A health check comes every 30 seconds,
+// and a test that moves the clock by days has thousands of them, all the same but for their
+// ids: one that is as the one before it is given as that one was read.
 func (k *FakeKeeper) wire(m ipc.Message) ipc.Message {
+	switch m.Type {
+	case ipc.TypeHealth:
+		bare := m
+		bare.Type, bare.ID, bare.CID, bare.V = "", "", "", 0
+		if !reflect.ValueOf(&bare).Elem().IsZero() { // it says something
+			return k.encoded(m)
+		}
+	case ipc.TypeHealthReply:
+	default:
+		return k.encoded(m)
+	}
+	k.mu.Lock()
+	last := k.health[m.Type]
+	k.mu.Unlock()
+	if last == nil || !last.as(m) {
+		last = &healthMessage{given: m, read: k.encoded(m)}
+		k.mu.Lock()
+		k.health[m.Type] = last
+		k.mu.Unlock()
+	}
+	again := last.read
+	again.ID, again.CID = m.ID, m.CID
+	again.Services = slices.Clone(again.Services)
+	return again
+}
+
+// healthMessage is a health check that says nothing, or an answer, and as it was read.
+type healthMessage struct{ given, read ipc.Message }
+
+// as says whether m is the same, by all that an answer is made of (take).
+func (h *healthMessage) as(m ipc.Message) bool {
+	g := h.given
+	return g.V == m.V && g.Version == m.Version && g.KnownGoodWarden == m.KnownGoodWarden && slices.Equal(g.Services, m.Services)
+}
+
+func (k *FakeKeeper) encoded(m ipc.Message) ipc.Message {
 	var buf bytes.Buffer
 	if err := ipc.WriteMessage(&buf, m); err != nil {
 		k.T.Fatalf("keeper message: %v", err)
@@ -132,7 +172,11 @@ func (k *FakeKeeper) wire(m ipc.Message) ipc.Message {
 func (k *FakeKeeper) Send(m ipc.Message) error {
 	m = k.wire(m)
 	k.mu.Lock()
-	k.sent = append(k.sent, m)
+	if n := len(k.sent); n > 0 && m.Type == ipc.TypeHealth && k.sent[n-1].Type == ipc.TypeHealth {
+		k.sent[n-1] = m // of the checks in a row the last one is kept
+	} else {
+		k.sent = append(k.sent, m)
+	}
 	if m.Type == ipc.TypeSwitch {
 		if j, err := switchlog.Read(m.Journal); err == nil && j != nil {
 			k.Given = append(k.Given, j)

@@ -71,6 +71,7 @@ func (w *world) looked() extform.Listed {
 const good = `echo '{"state": "ok", "message": "connected"}'`
 
 func TestAHealthCheckRunsWhenItIsLookedAtAndNotOtherwise(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.checked(extform.Record{})
 	w.will(good)
@@ -102,6 +103,7 @@ func TestAHealthCheckRunsWhenItIsLookedAtAndNotOtherwise(t *testing.T) {
 }
 
 func TestWhatAHealthCheckDoesInPlaceOfAnAnswer(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	for script, want := range map[string]string{
 		`exit 0`: "its health check gave no answer that can be read",
@@ -120,6 +122,7 @@ func TestWhatAHealthCheckDoesInPlaceOfAnAnswer(t *testing.T) {
 }
 
 func TestAHealthCheckRunsAtItsIntervalCountedFromItsLastAnswer(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.checked(extform.Record{HealthEvery: 10 * time.Minute})
 	if e := w.listed(); w.runs() != 1 || e.State != "problem" {
@@ -170,6 +173,7 @@ func (w *world) asks() func() *extform.Listed {
 const checking = "extensions.extensions.health" // the worker
 
 func TestALookWaitsForACheckForSomeSecondsAlone(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.checked(extform.Record{})
 	w.will(good)
@@ -208,6 +212,7 @@ func TestALookWaitsForACheckForSomeSecondsAlone(t *testing.T) {
 
 // What a check says of the extension as it was before a change says nothing of it now.
 func TestACheckThatRanDuringAChangeIsRunAnewForWhoWaits(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.checked(extform.Record{})
 	w.will(`echo "{\"state\": \"problem\", \"message\": \"$NESTBOX_EXT_SET_SERVER\"}"`)
@@ -227,6 +232,7 @@ func TestACheckThatRanDuringAChangeIsRunAnewForWhoWaits(t *testing.T) {
 
 // A check that hangs is ended at its time, and by an update, which does not wait for it.
 func TestACheckThatHangsIsEnded(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.checked(extform.Record{})
 	w.will(good)
@@ -268,6 +274,7 @@ func (w *world) of() *extform.Installed {
 }
 
 func TestWhenACheckRunsIsChosenAndPutBack(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.checked(extform.Record{Allowed: map[string]extform.Allowed{}, Settings: map[string]string{}})
 	w.will(good)
@@ -299,6 +306,7 @@ func TestWhenACheckRunsIsChosenAndPutBack(t *testing.T) {
 
 // A check that cannot run is tried again after a minute, not at once and not never.
 func TestACheckAtAnIntervalThatCannotRunIsTriedAgain(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.checked(extform.Record{HealthEvery: 10 * time.Minute})
 	w.will(good)
@@ -329,6 +337,7 @@ func TestACheckAtAnIntervalThatCannotRunIsTriedAgain(t *testing.T) {
 
 // After the clock was put back the last answer is of a time to come: it is not taken as new.
 func TestAnAnswerOfATimeToComeIsNoNewOne(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.checked(extform.Record{})
 	w.will(good)

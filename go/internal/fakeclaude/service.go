@@ -502,6 +502,12 @@ type pointer struct {
 	EnvironmentID string `json:"environmentId"`
 }
 
+// pointerCounts is how old a pointer file may be for the session that it names to be taken
+// up; its environment is taken up all the same. Measured with 2.1.352: 4 h 10 min is too
+// old, and a file just written is not. That the limit is four hours, as long as a session
+// that ended is taken up again, is assumed.
+const pointerCounts = 4 * time.Hour
+
 // readPointer reads a pointer file and its age.
 func readPointer(path string) (p pointer, age time.Duration, ok bool) {
 	b, err := os.ReadFile(path)
@@ -552,7 +558,10 @@ func serve(c Control, args []string) {
 		s.pointer = pointerFile(args)
 		if p, age, ok := readPointer(s.pointer); ok {
 			appendLines(s.debugFile, fill("pointer_reused", "env", p.EnvironmentID, "age", strconv.FormatInt(age.Milliseconds(), 10)))
-			s.envID, first = p.EnvironmentID, p.SessionID
+			s.envID = p.EnvironmentID
+			if age < pointerCounts {
+				first = p.SessionID
+			}
 		} else {
 			s.envID = "env_fake" + strconv.Itoa(os.Getpid())
 		}

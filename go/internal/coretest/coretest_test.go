@@ -155,3 +155,49 @@ func TestTheFakeKeeperAnswersOutputWithWhereEachRunBegins(t *testing.T) {
 type outputRecorder struct{ got []ipc.Message }
 
 func (r *outputRecorder) KeeperMessage(m ipc.Message) { r.got = append(r.got, m) }
+
+// receiver keeps what the keeper says.
+type receiver []ipc.Message
+
+func (r *receiver) KeeperMessage(m ipc.Message) { *r = append(*r, m) }
+
+// Health checks that are the same are read once; whatever differs from the one before, in
+// the check or in its answer, is passed on as it is, and each keeps its own ids.
+func TestAHealthCheckThatDiffersIsPassedOnAsItIs(t *testing.T) {
+	k := coretest.NewFakeKeeper(t)
+	var got receiver
+	k.Attach(&got)
+	ask := func(m ipc.Message) (sent, answer ipc.Message) {
+		t.Helper()
+		m.Type, m.V = ipc.TypeHealth, ipc.ProtocolVersion
+		if err := k.Send(m); err != nil {
+			t.Fatal(err)
+		}
+		sent, _ = k.Last(ipc.TypeHealth)
+		return sent, got[len(got)-1]
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		if sent, answer := ask(ipc.Message{ID: id, CID: "of " + id}); sent.ID != id || answer.Type != ipc.TypeHealthReply || answer.ID != id || answer.CID != "of "+id || len(answer.Services) != 0 {
+			t.Errorf("%s: %+v, answered %+v", id, sent, answer)
+		}
+	}
+	if sent, _ := ask(ipc.Message{ID: "d", Mode: ipc.StopNow}); sent.Mode != ipc.StopNow {
+		t.Errorf("what the check says is lost: %+v", sent)
+	}
+	if sent, _ := ask(ipc.Message{ID: "e"}); sent.Mode != "" {
+		t.Errorf("the next one has it still: %+v", sent)
+	}
+	k.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 7})
+	_, answer := ask(ipc.Message{ID: "f"})
+	if len(answer.Services) != 1 || answer.Services[0].PID != 7 {
+		t.Fatalf("a service that runs since: %+v", answer)
+	}
+	answer.Services[0].PID = 8 // of whoever got it
+	if _, answer = ask(ipc.Message{ID: "g"}); answer.Services[0].PID != 7 {
+		t.Errorf("what one reader changed reaches the next: %+v", answer)
+	}
+	k.Version = "2.0.0"
+	if _, answer = ask(ipc.Message{ID: "h"}); answer.Version != "2.0.0" {
+		t.Errorf("another version: %+v", answer)
+	}
+}

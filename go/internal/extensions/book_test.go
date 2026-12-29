@@ -45,6 +45,7 @@ func save(t *testing.T, lay layout.Layout, name string, r extform.Record) {
 }
 
 func TestAModuleAsksAboutTheExtensionsByWhatWasReadLast(t *testing.T) {
+	t.Parallel()
 	on := manifest.ReportChoice{On: true, Every: time.Hour}
 	carries := &extform.Sending{Credential: "x", Inbox: &manifest.Inbox{Kinds: []string{manifest.KindPerson}}}
 	a := &asker{}
