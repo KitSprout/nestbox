@@ -806,7 +806,7 @@ func stageHistory(t *testing.T, s *capStage) {
 	now := realClock.Now().Truncate(time.Minute)
 	var rows []historyRow
 	for _, e := range list.Sessions {
-		if e.Address != s.entryAddr && e.Address != s.webAddr {
+		if !strings.HasSuffix(e.Address, "/"+s.entryAddr) && !strings.HasSuffix(e.Address, "/"+s.webAddr) {
 			continue
 		}
 		title := e.Folder + " build notes"

@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/core/answer"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/refusal"
 	"nestbox/internal/core/requests"
 	"nestbox/internal/core/socket"
@@ -20,6 +21,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
+	"nestbox/internal/store"
 )
 
 // Request takes one socket request with its caller; reply is called once,
@@ -190,6 +192,16 @@ func (h routerWarden) Refuses() *api.Error {
 		return refusal.Older(h.w.older, h.w.o.Version)
 	}
 	return nil
+}
+
+func (h routerWarden) Hosts() (names []string, read bool) {
+	c := h.w.handleFor(ModuleName)
+	err := c.Tx(func(tx *store.Tx) error {
+		_, err := records.Folders(c, tx)
+		names = records.Hosts(c, tx)
+		return err
+	})
+	return names, err == nil
 }
 
 func (h routerWarden) PluginBehind(folder string, behind bool) {

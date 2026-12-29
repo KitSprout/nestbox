@@ -370,7 +370,8 @@ func (w *Warden) Start(ctx context.Context) error {
 		return fmt.Errorf("database migration: %w", err)
 	}
 	w.ev, err = events.New(db, events.Options{Host: w.host, Codes: codes, Clock: w.clk, Log: w.log,
-		Tx: w.joinTx, Home: w.o.Layout.Home})
+		Tx: w.joinTx, Home: w.o.Layout.Home,
+		Hosts: func(tx *store.Tx) []string { return records.Hosts(w.handleFor(ModuleName), tx) }})
 	if err != nil {
 		return fmt.Errorf("events: %w", err)
 	}

@@ -180,7 +180,7 @@ func (m *Module) begin(call *core.Call) {
 	name := by
 	if session != "" {
 		_ = m.c.Tx(func(tx *store.Tx) error {
-			name = records.SessionName(records.SessionAddresses(m.c, tx), session, call.Caller.Folder)
+			name = core.Address(m.c, records.SessionName(records.SessionAddresses(m.c, tx), session, call.Caller.Folder))
 			return nil
 		})
 	}

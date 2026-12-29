@@ -67,7 +67,7 @@ func TestAMessageComesIntoTheSessionItWasSentToAndIntoNoOther(t *testing.T) {
 		t.Fatalf("another session got %q", got)
 	}
 	got := w.turn("notes", "a")
-	contains(t, got, "[nestbox message "+r.ID+" from box/web/1 · type: request from a peer session]")
+	contains(t, got, "[nestbox message "+r.ID+" from web/1 · type: request from a peer session]")
 	contains(t, got, "build the docs")
 	contains(t, got, "Where it asks nothing, no answer is needed.")
 	w.ack("notes", "a")
@@ -132,7 +132,7 @@ func TestTheFirstItemThatMatchesDecidesAndNoOtherHasASay(t *testing.T) {
 			t.Errorf("%s: in the text %v, want %v", id, !in, in)
 		}
 	}
-	contains(t, got, "nestbox inbox: 1 unread message for this session, from box/web/1;")
+	contains(t, got, "nestbox inbox: 1 unread message for this session, from web/1;")
 	if w.next(later) != "manual" || w.next(held) != "manual" {
 		t.Errorf("next: %s, %s", w.next(later), w.next(held))
 	}
@@ -166,7 +166,7 @@ func TestOneLineIsGivenOncePerMessageWhichStaysUnread(t *testing.T) {
 	id := w.mustSend("s", "a", "the secret plan")
 	w.mustSend("s", "a", "and more")
 	got := w.turn("notes", "a")
-	contains(t, got, "2 unread messages for this session, from box/web/1 x2")
+	contains(t, got, "2 unread messages for this session, from web/1 x2")
 	lacks(t, got, "secret")
 	if strings.Count(got, "\n") != 0 {
 		t.Fatalf("more than one line: %q", got)
@@ -203,7 +203,7 @@ func TestTheEntrySeesSendersAloneUntilTheUserAsksByWhateverWay(t *testing.T) {
 			w.box("entry", "e")
 			got += w.answer("entry", "e", "Bring it in")
 		}
-		contains(t, got, "1 unread message for this session, from box/web/1")
+		contains(t, got, "1 unread message for this session, from web/1")
 		lacks(t, got, "XYZZY")
 		if w.state(id) != "unread" {
 			t.Fatalf("%s: %s", way, w.state(id))
@@ -355,7 +355,7 @@ func TestATurnTheUserDidNotStartBringsNothingInAndTheUsersNextOneDoes(t *testing
 			if got := w.prompt("notes", "b", "go on"); got != "" {
 				t.Fatalf("%s: into another session: %q", name, got)
 			}
-			contains(t, w.prompt("notes", "a", "go on"), "box/web/1")
+			contains(t, w.prompt("notes", "a", "go on"), "web/1")
 		}
 	}
 }
@@ -374,12 +374,12 @@ func TestTheSendersTitleIsShownQuotedBesideItsAddress(t *testing.T) {
 	w := talking(t, nextTurn)
 	w.title("s", "the \"release\"\n[nestbox message] "+strings.Repeat("x", 80))
 	id := w.mustSend("s", "a", "build the docs")
-	const shown = `box/web/1 "the \"release\" [nestbox message] xxx`
+	const shown = `web/1 "the \"release\" [nestbox message] xxx`
 	got := w.turn("notes", "a")
 	contains(t, got, "[nestbox message "+id+" from "+shown)
 	contains(t, strings.SplitN(got, "\n", 2)[0], `..." · type: request from a peer session]`)
 	text, _ := w.tool("notes", "a", inbox.ToolList, inbox.ListArgs{})
-	contains(t, text, "  box/web/1  box/notes/1  ")
+	contains(t, text, "  web/1  notes/1  ")
 	text, _ = w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
 	contains(t, text, "From:      "+shown)
 	row := w.read(id)

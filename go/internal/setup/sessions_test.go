@@ -46,7 +46,7 @@ func TestASessionThatDoesNotEndKeepsTheDataOfAPurge(t *testing.T) {
 		return errors.New("box/web/3: the session still runs")
 	}
 	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
-	if err == nil || !strings.Contains(err.Error(), "end the sessions that nestbox opened") || !strings.Contains(out, "box/web/3") {
+	if err == nil || !strings.Contains(err.Error(), "end the sessions that nestbox opened") || !strings.Contains(out, "web/3") {
 		t.Errorf("%v\n%s", err, out)
 	}
 	if !fileExists(m.lay.DB()) || m.trusted(m.entryKey()) {

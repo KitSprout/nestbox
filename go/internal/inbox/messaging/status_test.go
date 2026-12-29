@@ -53,7 +53,7 @@ func TestAnEntryOfTheSentStatusHasEveryFieldOfItsForm(t *testing.T) {
 func TestRefusalsThatAreLeftOutAreCounted(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
-	got := statusText(StatusReply{Refused: []Refused{{At: at, To: "box/web", Reason: "scope"}}, refused: 6})
+	got := statusText(StatusReply{Refused: []Refused{{At: at, To: "box/web", Reason: "scope"}}, refused: 6}, func(a string) string { return a })
 	if !strings.HasSuffix(got, ": scope\n... 5 more refused (a higher limit shows them)\n") {
 		t.Errorf("%q", got)
 	}

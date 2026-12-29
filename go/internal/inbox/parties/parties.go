@@ -74,9 +74,7 @@ func Look(c core.Core, tx *store.Tx) (World, error) {
 
 // Hosts are the names that this host has and had.
 func Hosts(c core.Core) []string {
-	out := []string{c.Host()}
-	_ = c.Tx(func(tx *store.Tx) error { out = records.Hosts(c, tx); return nil })
-	return out
+	return core.Hosts(c)
 }
 
 // Account is the account a message belongs to: for a session that session's,

@@ -79,20 +79,21 @@ func folderServices(t *testing.T, m *host, records string, shorts ...string) (en
 	return entry, folders
 }
 
-var addressPattern = regexp.MustCompile(`[\w.-]+/[\w.-]+/\d+`)
+var addressPattern = regexp.MustCompile(`(?m)^Address: +([\w.-]+/\d+)$`)
 
-// addressOf asks a session who it is and returns its address.
+// addressOf asks a session who it is and returns its address, without the
+// host's name as every text shows it.
 func addressOf(t *testing.T, session string, pid int, name string) string {
 	t.Helper()
 	text, isErr := toolText(t, ask(t, session, pid, name, call(1, "whoami", map[string]any{}))[1])
 	if isErr {
 		t.Fatalf("whoami: %s", text)
 	}
-	a := addressPattern.FindString(text)
-	if a == "" {
+	a := addressPattern.FindStringSubmatch(text)
+	if a == nil {
 		t.Fatalf("no address in %q", text)
 	}
-	return a
+	return a[1]
 }
 
 // A session sends to another by address and learns that it

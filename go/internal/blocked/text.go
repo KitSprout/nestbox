@@ -30,7 +30,7 @@ func renderRead(reply json.RawMessage, out decl.Out) error {
 	if r.ContentTruncated {
 		size += " (only its start is kept)"
 	}
-	out.Fields([][2]string{{"ID", r.ID}, {"From", r.From}, {"To", r.To}, {"Time", timeText(r.Time, time.Local)},
+	out.Fields([][2]string{{"ID", r.ID}, {"From", out.Address(r.From)}, {"To", out.Address(r.To)}, {"Time", timeText(r.Time, time.Local)},
 		{"Reason", r.Reason}, {"Size", size}})
 	out.Blank()
 	out.Verbatim(r.Content)

@@ -162,7 +162,7 @@ func (m *Module) question(tx *store.Tx, v *view, r hooktext.Request, due []plan.
 			return "", err
 		}
 	}
-	return asking.Ask(r.Folder, len(due), text.Senders(from(about))), nil
+	return asking.Ask(r.Folder, len(due), text.Senders(from(m.c, about))), nil
 }
 
 // compose writes what is due into room characters below head.
@@ -180,7 +180,7 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 		lines = append(lines, head)
 	}
 	if len(short) > 0 {
-		lines = append(lines, text.Short(from(short)))
+		lines = append(lines, text.Short(from(m.c, short)))
 	}
 	_, titles := records.SessionNames(m.c, tx)
 	var messages []text.Message
@@ -193,7 +193,7 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 		}
 		messages = append(messages, text.Message{Body: x.Body, Present: func(max int) string {
 			return m.present(x.Message, titles[x.Source.ID], r.Folder, answers, max)
-		}, Alone: messaging.TooLong(x.ID, form.FromText(x.Message))})
+		}, Alone: messaging.TooLong(x.ID, core.Address(m.c, form.FromText(x.Message)))})
 	}
 	out, took, fits := text.Fit(room, lines, messages)
 	at := ms(m.c.Now())
@@ -236,10 +236,10 @@ func (m *Module) handed(session, id string, at time.Time) {
 }
 
 // from are the senders of messages, as a session is told them.
-func from(rs []stored.Record) []string {
+func from(c core.Core, rs []stored.Record) []string {
 	out := make([]string, len(rs))
 	for i, r := range rs {
-		out[i] = form.FromText(r.Message)
+		out[i] = core.Address(c, form.FromText(r.Message))
 	}
 	return out
 }

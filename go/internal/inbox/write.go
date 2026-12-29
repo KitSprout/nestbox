@@ -300,7 +300,7 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 	}
 	if !t.OtherHost && !nestbox && !ext && !isItem(t.Target) && !skipScope && !parties.InScope(m.c, d.Source.Folder, r.Target.Folder) {
 		return nil, &Refusal{Reason: ReasonScope, Message: fmt.Sprintf("%s; %s is outside it, so nothing was sent.",
-			parties.ScopeText(d.Source.Folder, "send"), form.ToText(r.Message))}, nil
+			parties.ScopeText(d.Source.Folder, "send"), core.Address(m.c, form.ToText(r.Message)))}, nil
 	}
 	key := rateKey(d.Source, d.Via)
 	if !nestbox {

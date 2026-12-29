@@ -356,7 +356,7 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 	if err := json.Unmarshal(reply, &r); err != nil {
 		return err
 	}
-	rows := [][2]string{{"ID", r.ID}, {"State", r.State}, {"From", r.Sender()}, {"To", r.To},
+	rows := [][2]string{{"ID", r.ID}, {"State", r.State}, {"From", messaging.SenderText(out.Address(r.From), r.FromTitle)}, {"To", out.Address(r.To)},
 		{"Received", textfmt.Time(r.CreatedAt, time.Local)}}
 	optional := func(label, v string) {
 		if v != "" {
@@ -370,10 +370,10 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 	optional("Labels", strings.Join(r.Labels, ", "))
 	optional("Reply to", r.ReplyTo)
 	if r.Session != "" && (r.State != StateUnread || r.SessionName(r.Session) != r.To) { // else To says it
-		optional("Session", r.SessionName(r.Session))
+		optional("Session", out.Address(r.SessionName(r.Session)))
 	}
 	if u := r.Unclaimed; u != nil {
-		says := u.Text(r.SessionName(u.Session)) + ", since " + textfmt.Time(u.Since, time.Local)
+		says := u.Text(out.Address(r.SessionName(u.Session))) + ", since " + textfmt.Time(u.Since, time.Local)
 		if todo := reasons[u.Reason].todo; todo != "" {
 			says += ". " + todo
 		}
@@ -381,7 +381,7 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 	}
 	looks := make([]string, len(r.Looked))
 	for i, l := range r.Looked {
-		looks[i] = r.SessionName(l.Session) + " (" + textfmt.Time(l.At, time.Local) + ")"
+		looks[i] = out.Address(r.SessionName(l.Session)) + " (" + textfmt.Time(l.At, time.Local) + ")"
 	}
 	optional("Looked at by", strings.Join(looks, ", "))
 	if r.ExpiresAt != nil {
@@ -415,7 +415,7 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 		out.Blank()
 		out.Heading("Replies:")
 		for _, rep := range r.Replies {
-			out.Line(2, 4, rep.ID+"  "+textfmt.Time(rep.At, time.Local)+"  "+rep.From+"  "+rep.Text)
+			out.Line(2, 4, rep.ID+"  "+textfmt.Time(rep.At, time.Local)+"  "+out.Address(rep.From)+"  "+rep.Text)
 		}
 	}
 	// The history is shown when it holds more than the write, which the
@@ -425,7 +425,7 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 		out.Heading("History:")
 		for _, s := range r.Steps {
 			line := textfmt.Time(s.At, time.Local) + "  " + s.What
-			for _, p := range []string{s.State, r.StepBy(s), s.Note} {
+			for _, p := range []string{s.State, out.Address(r.StepBy(s)), s.Note} {
 				if p != "" {
 					line += " " + p
 				}

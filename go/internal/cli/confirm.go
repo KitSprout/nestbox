@@ -95,7 +95,7 @@ func ask(r *console.Run, p proposed, own bool) int {
 	r.Hear()
 	lines := strings.Split(strings.TrimRight(p.Statement, "\n"), "\n")
 	if !own && p.Source != "" {
-		source := p.Source
+		source := r.Out.Address(p.Source)
 		if source == "terminal" {
 			source = "the terminal"
 		}

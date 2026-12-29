@@ -86,7 +86,7 @@ func kindText(k api.KindVersions, out decl.Out, zone *time.Location) {
 	if l == nil {
 		return
 	}
-	out.Line(2, 4, "last switch: "+LastSwitchText(l, zone))
+	out.Line(2, 4, "last switch: "+LastSwitchText(l, zone, out.Address))
 	for _, note := range l.Notes {
 		out.Line(4, 4, note)
 	}
@@ -94,7 +94,7 @@ func kindText(k api.KindVersions, out decl.Out, zone *time.Location) {
 
 // LastSwitchText is how a switch went: between which versions, when, who asked for it, and
 // why it failed.
-func LastSwitchText(l *api.LastSwitch, zone *time.Location) string {
+func LastSwitchText(l *api.LastSwitch, zone *time.Location, address func(string) string) string {
 	text := ""
 	if l.From != "" {
 		text += l.From + " to "
@@ -107,7 +107,7 @@ func LastSwitchText(l *api.LastSwitch, zone *time.Location) string {
 	case by == nil:
 		text += ", by itself"
 	case by.Session != "":
-		text += ", asked for in " + by.Session
+		text += ", asked for in " + address(by.Session)
 	case by.Type == "session":
 		text += ", asked for in a session"
 	case by.Type == "program":

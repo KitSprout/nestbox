@@ -1,8 +1,8 @@
 $ nestbox inbox read msg-<id>
 ID:        msg-<id>
 State:     unread
-From:      studio/docs/1 "docs/1"
-To:        studio/web/1
+From:      docs/1 "docs/1"
+To:        web/1
 Received:  <time>
 Next:      it waits in the inbox until somebody takes it
 

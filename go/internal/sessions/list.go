@@ -592,7 +592,7 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 		case cv.kind == kindBackground: // a disabled folder's go on
 			own++
 		case m.shown(cv):
-			named = append(named, cv.address)
+			named = append(named, core.Address(m.c, cv.address))
 		default:
 			unshown++
 		}

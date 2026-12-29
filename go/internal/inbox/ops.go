@@ -168,7 +168,7 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 		rows = append(rows, row)
 		if session != "" && r.State == StateUnread && !isItem(r.Target) && !v.Belongs(r, d, session) && v.GivenTo(r.ID) == "" {
 			others = true
-			if by := lookedBefore(row, session); by != "" {
+			if by := m.lookedBefore(row, session); by != "" {
 				looked = append(looked, row.ID+" by "+by)
 			}
 		}
@@ -185,11 +185,11 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 }
 
 // lookedBefore names the other sessions that looked at a message, and when.
-func lookedBefore(row Row, session string) string {
+func (m *Module) lookedBefore(row Row, session string) string {
 	var out []string
 	for _, l := range row.Looked {
 		if l.Session != session {
-			out = append(out, row.SessionName(l.Session)+" ("+textfmt.Time(l.At, time.Local)+")")
+			out = append(out, core.Address(m.c, row.SessionName(l.Session))+" ("+textfmt.Time(l.At, time.Local)+")")
 		}
 	}
 	return strings.Join(out, ", ")
@@ -308,7 +308,7 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 	row.Next, row.Why = next, why
 	if session != "" && r.State == StateUnread && !isItem(r.Target) && given == "" { // else it has the message now
 		var looked []string
-		if by := lookedBefore(row, session); by != "" {
+		if by := m.lookedBefore(row, session); by != "" {
 			looked = []string{by}
 		}
 		row.Offer = form.Offer(call.Caller.Hand, looked)
@@ -448,7 +448,7 @@ func (m *Module) claim(call *core.Call, a IDArgs) {
 		case r.State == StateRead && r.Session != "":
 			addresses, _ := records.SessionNames(m.c, tx)
 			return refusedErr("Message %s was already given to %s. To handle it here all the same, once the user says so: "+
-				"mark it unread, then claim it.", r.ID, Row{}.WithAddress(r.Session, addresses[r.Session]).SessionName(r.Session)), nil
+				"mark it unread, then claim it.", r.ID, core.Address(m.c, Row{}.WithAddress(r.Session, addresses[r.Session]).SessionName(r.Session))), nil
 		case r.State == StateExpired || r.State == StateFailed:
 			return refusedErr("Message %s is %s; it cannot be claimed.", r.ID, r.State), nil
 		}
@@ -530,7 +530,7 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 		if who == "" {
 			who = "terminal"
 		}
-		r.Step(Step{At: now, What: stepReassigned, By: who, Note: form.ToText(r.Message) + " -> " + form.ToText(Message{Target: t.Target})})
+		r.Step(Step{At: now, What: stepReassigned, By: who, Note: core.Address(m.c, form.ToText(r.Message)) + " -> " + core.Address(m.c, form.ToText(Message{Target: t.Target}))})
 		if isItem(r.Target) && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoingExpiry)) {
 			r.ExpiresAt = nil // the week was the extension's; an end its sender gave it stays
 		}
@@ -596,12 +596,12 @@ func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
 	if r.Caller.Class == decl.Terminal {
 		words = fmt.Sprintf(": %q", form.FirstWords(rec.Body, firstWordsMax))
 	}
-	return change.Plan{Target: "the inbox", What: "delete " + rec.ID, Sentence: deleteSentence(rec, words),
+	return change.Plan{Target: "the inbox", What: "delete " + rec.ID, Sentence: m.deleteSentence(rec, words),
 		NeedsConfirm: true, Targets: []confirm.Target{{File: "inbox/" + rec.ID}}}, nil
 }
 
-func deleteSentence(r stored.Record, words string) string {
-	return fmt.Sprintf("Delete %s (%s, %s to %s%s) now?", r.ID, r.Shown(), form.FromText(r.Message), form.ToText(r.Message), words)
+func (m *Module) deleteSentence(r stored.Record, words string) string {
+	return fmt.Sprintf("Delete %s (%s, %s to %s%s) now?", r.ID, r.Shown(), core.Address(m.c, form.FromText(r.Message)), core.Address(m.c, form.ToText(r.Message)), words)
 }
 
 // deletedOutcome is the result line of a confirmed deletion.
@@ -630,7 +630,7 @@ func (m *Module) applyDelete(a *change.Applying) {
 	}
 	m.c.Log().Info("inbox.delete", "a message was deleted", "id", args.ID)
 	if r.ID != "" { // the message's words go with it
-		a.Restate(deleteSentence(r, ""))
+		a.Restate(m.deleteSentence(r, ""))
 	}
 	m.marked(r)
 	m.closeFullIfRoom()

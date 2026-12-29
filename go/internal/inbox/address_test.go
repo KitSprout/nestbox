@@ -5,10 +5,12 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/core/change"
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox"
+	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/manifest"
 )
 
@@ -167,4 +169,63 @@ func TestADeliveryItemTakesAnEarlierNameOfTheHost(t *testing.T) {
 	text := w.prompt("notes", "c", "hello")
 	contains(t, text, "from the first")
 	lacks(t, text, "from the second")
+}
+
+// Whatever a session or the user reads names a session of this host without the host,
+// also one that began under an earlier name; what is recorded has the whole address.
+func TestEveryTextOfAMessageNamesASessionWithoutItsHost(t *testing.T) {
+	t.Parallel()
+	w := ofOldbox(t)
+	id := w.mustSend("a", "notes/1", "build the docs")
+	texts := map[string]string{}
+	for name, args := range map[string]any{inbox.ToolList: inbox.ListArgs{All: true}, inbox.OpRead: inbox.IDArgs{ID: id}, "inbox_reply": messaging.ReplyArgs{ID: id, Text: "done"}} {
+		text, e := w.tool("notes", "c", name, args)
+		if e != nil {
+			t.Fatalf("%s: %+v", name, e)
+		}
+		texts[name] = text
+	}
+	texts["inbox_sent_status"], _ = w.tool("web", "a", "inbox_sent_status", messaging.StatusArgs{})
+	var p change.Proposed
+	w.h.Decode(w.h.Call(coretest.Terminal(), true, inbox.KindDelete, inbox.IDArgs{ID: id}), &p)
+	texts["the question of a deletion"] = p.Statement
+	for what, text := range texts {
+		if strings.Contains(text, "box/") || !strings.Contains(text, "web/1") && !strings.Contains(text, "notes/1") {
+			t.Errorf("%s: %s", what, text)
+		}
+	}
+	if r := w.read(id); r.From != "oldbox/web/1" || r.To != "box/notes/1" {
+		t.Errorf("the answer in JSON is from %s to %s", r.From, r.To)
+	}
+}
+
+// An event's sentence is short and its fields are whole, and an address of another host
+// is whole in both.
+func TestARefusalIsToldWithoutTheHostAndRecordedWithIt(t *testing.T) {
+	t.Parallel()
+	w := ofOldbox(t)
+	for _, c := range []struct{ to, field, shown string }{{"nowhere", "box/nowhere", "nowhere"}, {"box/web/9", "box/web/9", "web/9"}, {"shed/web/1/x", "shed/web/1/x", "shed/web/1/x"}} {
+		if _, err := w.send("a", c.to, "x"); err == nil {
+			t.Fatalf("sent to %s", c.to)
+		}
+		evs := w.rejected()
+		ev := evs[len(evs)-1]
+		if want := "Message from web/1 to " + c.shown + " refused (target_unknown)."; ev.What != want {
+			t.Errorf("%q, want %q", ev.What, want)
+		}
+		if ev.Fields["sender"] != "oldbox/web/1" || ev.Fields["target"] != c.field {
+			t.Errorf("the fields: %v", ev.Fields)
+		}
+	}
+}
+
+func TestAnAddressOfAnotherHostIsShownWhole(t *testing.T) {
+	t.Parallel()
+	w := ofOldbox(t)
+	id := w.mustSend("nestbox", "shed/web", "for the other host")
+	text, e := w.tool("entry", "e", inbox.OpRead, inbox.IDArgs{ID: id})
+	if e != nil {
+		t.Fatal(e)
+	}
+	contains(t, text, " shed/web\n")
 }

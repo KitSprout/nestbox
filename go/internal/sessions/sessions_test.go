@@ -327,7 +327,7 @@ func TestASessionLooksUpItsIdentityAndListsTheActiveSessions(t *testing.T) {
 		t.Errorf("whoami: %+v", who)
 	}
 	all := w.toolText("cse_a", sessions.ToolList)
-	if !strings.Contains(all, "box/web/1") || strings.Contains(all, "box/web/2 ") {
+	if !strings.Contains(all, "web/1") || strings.Contains(all, "web/2 ") {
 		t.Fatalf("the list is not the active sessions:\n%s", all)
 	}
 	if r := w.Call(coretest.Terminal(), true, sessions.OpWhoami, nil); r.OK {
@@ -382,7 +382,7 @@ func TestTheStatusShowsEachFoldersSessionsWithTheSameAddressAndTitle(t *testing.
 	if !strings.Contains(string(b), `"address":"box/web/1"`) || !strings.Contains(string(b), `"title":"web/1"`) {
 		t.Fatalf("status %s", b)
 	}
-	if lines := w.c.Impact("web", core.ImpactRemove); len(lines) != 1 || !strings.Contains(lines[0], "box/web/1") {
+	if lines := w.c.Impact("web", core.ImpactRemove); len(lines) != 1 || !strings.Contains(lines[0], "1 session ends (web/1)") {
 		t.Fatalf("impact %v", lines)
 	}
 }
@@ -396,15 +396,15 @@ func TestARemovalSaysItsSessionsStayInTheClaudeApp(t *testing.T) {
 	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	if lines := w.c.Impact("web", core.ImpactRemove); len(lines) != 1 ||
-		lines[0] != "1 session ends (box/web/1); it stays in the Claude app, where it can be archived by hand" {
+		lines[0] != "1 session ends (web/1); it stays in the Claude app, where it can be archived by hand" {
 		t.Fatalf("removal %q", lines)
 	}
 	w.Signal("web", "cse_b", "SessionStart", nil)
 	if lines := w.c.Impact("web", core.ImpactRemove); len(lines) != 1 ||
-		lines[0] != "2 sessions end (box/web/1, box/web/2); they stay in the Claude app, where they can be archived by hand" {
+		lines[0] != "2 sessions end (web/1, web/2); they stay in the Claude app, where they can be archived by hand" {
 		t.Fatalf("removal %q", lines)
 	}
-	if lines := w.c.Impact("web", core.ImpactDisable); len(lines) != 1 || lines[0] != "2 sessions end (box/web/1, box/web/2)" {
+	if lines := w.c.Impact("web", core.ImpactDisable); len(lines) != 1 || lines[0] != "2 sessions end (web/1, web/2)" {
 		t.Fatalf("disabling %q", lines)
 	}
 }

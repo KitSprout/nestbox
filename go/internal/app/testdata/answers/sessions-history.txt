@@ -1,5 +1,5 @@
 READ AT  ADDRESS  TITLE  STATE  MODEL  CONTEXT  CACHE
-2026-12-31 09:30  studio/web/1  -  working  claude-opus-5  102k (51%)  59m
-2026-12-31 09:20  studio/web/2  web/2 hello  ended  a-new-model  45k  -
+2026-12-31 09:30  web/1  -  working  claude-opus-5  102k (51%)  59m
+2026-12-31 09:20  web/2  web/2 hello  ended  a-new-model  45k  -
 
 1 row of another account is not shown.

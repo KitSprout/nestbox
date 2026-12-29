@@ -141,7 +141,7 @@ var (
 			"Run 'nestbox inbox' to handle some, or raise inbox.capacity."),
 		events.Doc("The inbox holds inbox.capacity messages and refuses new ones from sessions, so sessions cannot send until room is made; it closes once the inbox holds fewer."))
 	codeRejected = events.Define("message_rejected", events.Record, events.Brief("message refused"),
-		events.Says("", "Message from {sender} to {target} refused ({reason}).", ""),
+		events.Says("", "Message from {sender:address} to {target:address} refused ({reason}).", ""),
 		events.Doc("A message was refused at the inbox: out of scope, over the rate or size cap, the inbox full, or an unknown target."))
 	codeRulesDisabled = events.Define("rules_disabled", events.Action, events.Brief("rule {rule} off"),
 		events.Says("", "Inbox rule {rule} names folder {folder}, which is not listed, so it is skipped.",
@@ -355,8 +355,8 @@ func (*Module) Declare(d *decl.Decl) {
 				{Name: "until", Value: "time", Doc: "only messages received up to this time or this long ago"}},
 			List: &decl.List{Rows: "messages", Key: "id", Limit: listCut, CutWith: []string{"all"}, Empty: "No messages.",
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"},
-					{Head: "NEXT", Field: "next.action", After: "next.at", Else: "unclaimed.reason", Words: form.NextWords()}, {Head: "FROM", Field: "from", Key: true},
-					{Head: "TO", Field: "to", Key: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "SESSION", Field: "session", Key: true},
+					{Head: "NEXT", Field: "next.action", After: "next.at", Else: "unclaimed.reason", Words: form.NextWords()}, {Head: "FROM", Field: "from", Key: true, Address: true},
+					{Head: "TO", Field: "to", Key: true, Address: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "SESSION", Field: "session", Key: true, Address: true},
 					{Head: "TEXT", Field: "excerpt", Sentence: true}},
 				Below: form.Below}},
 		decl.Command{Name: "inbox read", JSON: form.AnswerOne{}, Schema: 3, TextOfReply: true, Answer: form.AnswerRead, Verbose: form.VerboseRead, Brief: "show one message",

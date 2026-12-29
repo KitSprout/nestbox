@@ -3,13 +3,13 @@ studio  online  nestbox 1.0.0  Claude Code 2.1.352 -> 2.1.353 (canary 0/3)  logi
 Host, read 2026-12-31 09:30
   Keeper:                running since 2026-12-31 08:00
   Nestbox updates:       auto; 1.1.0 needs 'nestbox update run'; last check 2026-12-31 09:00
-  Last nestbox switch:   0.9.0 to 1.0.0, 2026-12-30 08:00, asked for in studio/entry/1; nestbox version has 1 note on it
+  Last nestbox switch:   0.9.0 to 1.0.0, 2026-12-30 08:00, asked for in entry/1; nestbox version has 1 note on it
   Claude Code updates:   auto, channel latest; last check 2026-12-31 09:00
   Claude Code switch:    switching to 2.1.353: canary, done about 09:33
   Claude Code lacks:     the time by which your login ends; the day that Claude Code's text gives is used
   Claude Code lacks:     the lines of a session's debug log about the hooks; a hook of nestbox's that fails in a session is noticed only by its self-test
   Login:                 valid, expiry unknown, account 1f0c2a9b
-  Inbox:                 3 unread (studio/docs/1 1, studio/web 2), 2 unclaimed (needs session 1, put off 1); 1 failed; 1 delivery item needs another session
+  Inbox:                 3 unread (docs/1 1, web 2), 2 unclaimed (needs session 1, put off 1); 1 failed; 1 delivery item needs another session
   Blocked content:       1 item, 192 B, oldest 2026-12-30 08:00
   Extensions in problem: notes
   Reports late for:      post

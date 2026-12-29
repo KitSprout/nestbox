@@ -53,7 +53,7 @@ Kind: change.
 
 ```console
 # Put one session's transcript back in its original place.
-$ nestbox backup restore studio/notes/3
+$ nestbox backup restore notes/3
 
 # Write a folder's sessions and memory under another path and leave the originals alone.
 $ nestbox backup restore --folder notes --to ~/restored
@@ -136,8 +136,8 @@ A list with the columns ID, STATE, FOLDER, DESCRIPTION, FROM; `-q` prints only t
 # List what waits for your answer.
 $ nestbox changes
 ID        STATE    FOLDER  DESCRIPTION                               FROM
-chg-7K3M  pending  -       defaults.messaging.scope: host -> folder  studio/entry/1
-chg-P3QX  pending  web     folder.service.extra_flags: add --beta    studio/entry/1
+chg-7K3M  pending  -       defaults.messaging.scope: host -> folder  entry/1
+chg-P3QX  pending  web     folder.service.extra_flags: add --beta    entry/1
 
 To answer one: nestbox changes confirm chg-7K3M
 
@@ -168,7 +168,7 @@ Kind: confirm.
 # Read a pending change and apply it by answering y.
 $ nestbox changes confirm chg-7K3M
 Set defaults.messaging.scope to folder now for every folder without its own (currently host).
-Asked by studio/entry/1 at 2026-12-16 20:57; expires 2026-12-17 20:57.
+Asked by entry/1 at 2026-12-16 20:57; expires 2026-12-17 20:57.
 Continue? [y/N] y
 defaults.messaging.scope is folder.
 ```
@@ -1132,12 +1132,12 @@ A list with the columns ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE, and 
 ```console
 # List the active sessions.
 $ nestbox sessions
-ADDRESS           TITLE            STATE    CONTEXT       CACHE  LAST ACTIVE
-studio/entry/1    entry/1 hello    working  102k (51.1%)  -      2026-12-16 20:57
-studio/journal/1  journal/1 hello  idle     45k           -      2026-12-16 20:41
+ADDRESS    TITLE            STATE    CONTEXT       CACHE  LAST ACTIVE
+entry/1    entry/1 hello    working  102k (51.1%)  -      2026-12-16 20:57
+journal/1  journal/1 hello  idle     45k           -      2026-12-16 20:41
 
 # Show one session.
-$ nestbox sessions studio/journal/1
+$ nestbox sessions journal/1
 
 # Find a folder's sessions of the last seven days, ended ones included.
 $ nestbox sessions --folder notes --since 7d
@@ -1168,15 +1168,15 @@ A list with the columns READ AT, ADDRESS, TITLE, STATE, MODEL, CONTEXT, CACHE, a
 ```console
 # See how the sessions changed over time.
 $ nestbox sessions history
-READ AT           ADDRESS           TITLE              STATE  MODEL              CONTEXT       CACHE
-2026-12-16 21:10  studio/journal/1  journal/1 hello    ended  claude-test-model  45k           -
-2026-12-16 21:00  studio/journal/1  journal/1 hello    idle   claude-test-model  45k           -
-2026-12-16 20:50  studio/entry/1    entry/1 review...  idle   claude-haiku-5-5   102k (25.5%)  50m
-2026-12-16 20:40  studio/entry/1    -                  idle   -                  -             -
-2026-12-16 20:40  studio/journal/1  -                  idle   -                  -             -
+READ AT           ADDRESS    TITLE                     STATE  MODEL              CONTEXT       CACHE
+2026-12-16 21:10  journal/1  journal/1 hello           ended  claude-test-model  45k           -
+2026-12-16 21:00  journal/1  journal/1 hello           idle   claude-test-model  45k           -
+2026-12-16 20:50  entry/1    entry/1 review the re...  idle   claude-haiku-5-5   102k (25.5%)  50m
+2026-12-16 20:40  entry/1    -                         idle   -                  -             -
+2026-12-16 20:40  journal/1  -                         idle   -                  -             -
 
 # Follow one session over the last day.
-$ nestbox sessions history studio/web/3 --since 1d
+$ nestbox sessions history web/3 --since 1d
 ```
 
 ## settings

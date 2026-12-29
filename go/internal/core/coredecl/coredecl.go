@@ -260,7 +260,7 @@ var commands = []decl.Command{
 			FooterWhen: map[string]string{"state": "pending"},
 			Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"}, {Head: "FOLDER", Field: "folder"},
 				{Head: "DESCRIPTION", Field: "what", Sentence: true, Note: "reverted_by", NoteLabel: "reverted by"},
-				{Head: "FROM", Field: "source", Key: true}}}},
+				{Head: "FROM", Field: "source", Key: true, Address: true}}}},
 	{Name: "changes show", JSON: change.RecordReply{}, Schema: 3, Answer: change.AnswerRecord, Brief: "show one change and its state",
 		Examples: []decl.Example{
 			{Line: "nestbox changes show chg-7K3M", Doc: "See what a change does, who asked for it, when it takes effect and its state."},

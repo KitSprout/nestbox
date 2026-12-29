@@ -93,7 +93,7 @@ func (m *Module) findSubject(a RestoreContent, rows []sessionRow) (subject, erro
 	_ = m.c.Tx(func(tx *store.Tx) error { addresses = records.Addresses(records.Hosts(m.c, tx), name); return nil })
 	for i, r := range rows {
 		if r.ID == name || r.Address != "" && slices.Contains(addresses, r.Address) || r.LocalID != "" && r.LocalID == name {
-			return subject{what: "session " + label(r), row: &rows[i], sel: rowSelection(r)}, nil
+			return subject{what: "session " + m.label(r), row: &rows[i], sel: rowSelection(r)}, nil
 		}
 	}
 	if strings.Contains(name, "/") || !sessionIDShape.MatchString(name) {
@@ -112,7 +112,7 @@ const heldMax = 10
 // when a record knows it, else its local id. No command lists them. Those
 // that shown does not hold for are of another account than the one in use, and
 // are counted alone.
-func heldText(held []string, rows []sessionRow, shown func(account string) bool) string {
+func heldText(held []string, rows []sessionRow, label func(sessionRow) string, shown func(account string) bool) string {
 	if len(held) == 0 {
 		return ", nor of any other session."
 	}
@@ -153,9 +153,9 @@ func heldText(held []string, rows []sessionRow, shown func(account string) bool)
 	return "; give one of: " + strings.Join(names, ", ") + more + others + "."
 }
 
-func label(r sessionRow) string {
+func (m *Module) label(r sessionRow) string {
 	if r.Address != "" {
-		return r.Address
+		return core.Address(m.c, r.Address)
 	}
 	return r.ID
 }
@@ -265,7 +265,7 @@ func (m *Module) prepareRestore(r change.PlanRequest, done func(any, error)) {
 			d.Session = sub.row.ID
 		}
 		if len(p.Items) == 0 && a.Folder == "" {
-			done(nil, refuse("The backups hold no "+sub.what+heldText(p.Held, rows, m.c.Facts().OfAccountInUse)))
+			done(nil, refuse("The backups hold no "+sub.what+heldText(p.Held, rows, m.label, m.c.Facts().OfAccountInUse)))
 			return
 		}
 		done(d, nil)
@@ -298,7 +298,7 @@ func (m *Module) withoutActive(items []item, rows []sessionRow) (keep []item, sk
 		name := ""
 		for _, r := range rows {
 			if r.Active && rowSelection(r).covers(m.c.Layout(), it.Path) {
-				name = "session " + label(r)
+				name = "session " + m.label(r)
 				break
 			}
 		}

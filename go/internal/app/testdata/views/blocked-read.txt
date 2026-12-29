@@ -1,7 +1,7 @@
 $ nestbox blocked read blk-<id> [terminal]
 ID:      blk-<id>
-From:    studio/web/1
-To:      studio/docs
+From:    web/1
+To:      docs
 Time:    <time>
 Reason:  scope
 Size:    10 B

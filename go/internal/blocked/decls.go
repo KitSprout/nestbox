@@ -143,7 +143,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Name: "since", Value: "time", Doc: "only items from this time or this long ago"},
 				{Name: "until", Value: "time", Doc: "only items up to this time or this long ago"}},
 			List: &decl.List{Rows: "entries", Key: "id", Limit: coredecl.ListRows, LimitArg: true, Empty: "No blocked items.",
-				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "FROM", Field: "from", Key: true}, {Head: "TO", Field: "to", Key: true},
+				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "FROM", Field: "from", Key: true, Address: true}, {Head: "TO", Field: "to", Key: true, Address: true},
 					{Head: "TIME", Field: "at", Time: true}, {Head: "REASON", Field: "reason"}, {Head: "SIZE", Field: "size_bytes", Bytes: true}}}},
 		decl.Command{Name: "blocked read", JSON: ReadReply{}, Schema: 3, JSONNote: "It needs a terminal of your own, unlike the queries.", Brief: "show one kept blocked item",
 			Examples: []decl.Example{
