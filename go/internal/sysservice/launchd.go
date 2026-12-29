@@ -149,6 +149,11 @@ func (s *launchd) load(ctx context.Context) error {
 
 func (s *launchd) running(ctx context.Context) (bool, error) { return s.loaded(ctx) }
 
+func (s *launchd) holds(ctx context.Context) (bool, error) { return s.loaded(ctx) }
+
+// unregister has nothing to do: without its definition the agent is not loaded again.
+func (s *launchd) unregister(context.Context) error { return nil }
+
 func (s *launchd) restart(ctx context.Context) error {
 	if out, err := s.cfg.Run(ctx, "launchctl", "kickstart", "-k", s.target()); err != nil {
 		return failed("launchctl kickstart", out, err)

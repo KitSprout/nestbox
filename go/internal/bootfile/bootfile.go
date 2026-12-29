@@ -76,6 +76,11 @@ type Checker interface {
 	// BootTodo is the command that makes the system service start with the
 	// host where it has no separate boot system service, "" when it does.
 	BootTodo() string
+	// StartsAtBoot is what starts nestbox with the host, own where that is
+	// nestbox's own system service, by the files the check is of.
+	StartsAtBoot() (by string, own bool)
+	// Withdraw removes those files where it is not.
+	Withdraw(ctx context.Context, spec sysservice.Spec, rec sysservice.Recorded) (removed, left []string, err error)
 }
 
 var _ Checker = (*sysservice.Manager)(nil)
@@ -139,6 +144,7 @@ type lastCheck struct {
 	files int
 	when  string // "boot": starts at boot; "none": nothing starts it after a reboot; "" unknown
 	todo  string // for "none": the command that changes it
+	by    string // who starts it at boot, where that is not nestbox's own system service
 }
 
 // fileResult is what one check found and did for one file.
@@ -182,6 +188,10 @@ func (m *Module) tick() {
 		return
 	}
 	spec, rec, ok := m.recorded()
+	if by, own := m.chk.StartsAtBoot(); !own {
+		m.withdraw(by, spec, rec, ok)
+		return
+	}
 	if !ok {
 		return
 	}
@@ -190,6 +200,44 @@ func (m *Module) tick() {
 	core.Go(m.c, "boot_file_check", checkTimeout, struct{}{}, func(ctx context.Context, _ struct{}) ([]fileResult, error) {
 		return m.check(ctx, spec, rec, restore)
 	}, m.checked)
+}
+
+// withdraw gives up the start-at-boot files where another starts nestbox with the
+// host: nestbox's own are removed and checked no longer. What install recorded of them
+// stays, by which they are put back once they are nestbox's again; without a record
+// (known is false) there is nothing to remove. A file that is left would start nestbox
+// too: the status says so, and the log once.
+func (m *Module) withdraw(by string, spec sysservice.Spec, rec sysservice.Recorded, known bool) {
+	m.running = true
+	type files struct{ removed, left []string }
+	core.Go(m.c, "boot_file_check", checkTimeout, struct{}{}, func(ctx context.Context, _ struct{}) (files, error) {
+		if !known {
+			return files{}, nil
+		}
+		removed, left, err := m.chk.Withdraw(ctx, spec, rec)
+		return files{removed, left}, err
+	}, func(f files, err error) {
+		m.running = false
+		for _, path := range f.removed {
+			m.c.Log().Info("bootfile.withdraw", "a start-at-boot file of nestbox's was removed, since another starts it with the host", "file", path, "by", by)
+		}
+		if err != nil {
+			m.c.Log().WarnErr("bootfile.withdraw", logx.Code(err, "remove_failed"), "the start-at-boot files could not be removed")
+			return
+		}
+		state := outcomeOK
+		for _, path := range f.left {
+			state = outcomeLeft
+			if m.last.by != by || m.last.state != outcomeLeft {
+				m.c.Log().Warn("bootfile.withdraw", "file_left", "a start-at-boot file was left though another starts nestbox with the host: it was changed, or needs administrator rights",
+					"file", path, "by", by)
+			}
+		}
+		for path := range rec {
+			m.c.Resolve(codeBootFileChanged, "", path)
+		}
+		m.last = lastCheck{at: m.c.Now(), state: state, when: "boot", by: by}
+	})
 }
 
 // recorded reads what install recorded: the Spec and the digests. ok is false
@@ -394,8 +442,12 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	}
 	// when: "boot", it starts at boot; "none", nothing starts it after a
 	// reboot until the command in todo is run; null unknown.
-	b.Host("start_at_boot", map[string]any{"state": state, "checked_at": at, "when": when, "todo": m.last.todo}, "the start-at-boot check")
-	if m.chk != nil {
+	boot := map[string]any{"state": state, "checked_at": at, "when": when, "todo": m.last.todo}
+	if m.last.by != "" {
+		boot["by"] = m.last.by
+	}
+	b.Host("start_at_boot", boot, "the start-at-boot check")
+	if m.chk != nil && m.last.by == "" {
 		name, file := m.chk.Definition()
 		b.Host("system_service", map[string]any{"name": name, "definition": file}, "the system service manager")
 	}

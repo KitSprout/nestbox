@@ -95,6 +95,42 @@ func TestOneReminderOpensAndIsUpdatedAtEachRemindDayAndClosesWhenRenewed(t *test
 	}
 }
 
+func TestWhereAnotherRemindsOfTheLoginsEndNestboxDoesNot(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.reminder = "Claude Code"
+	f.jump(earlier.Add(-7 * 24 * time.Hour))
+	f.jump(earlier.Add(-3 * 24 * time.Hour))
+	if n := len(f.h.EventsOf("login_expiring")); n != 0 {
+		t.Fatalf("%d reminders beside the other's", n)
+	}
+	if r := f.status(); len(r.Logins) != 1 || r.Logins[0].State != login.StateValid || r.Logins[0].Expires.Earlier != rfc(earlier) {
+		t.Errorf("the login is known no longer: %+v", r)
+	}
+	f.reminder = ""
+	f.h.Advance(time.Hour)
+	if ev := f.open("login_expiring"); len(ev) != 1 || ev[0].Fields["days"] != "3" {
+		t.Fatalf("nestbox's own again: %+v", ev)
+	}
+	f.reminder = "Claude Code"
+	f.h.Advance(time.Hour)
+	if n := len(f.open("login_expiring")); n != 0 {
+		t.Errorf("%d reminders open that the other gives now", n)
+	}
+	f.reminder = ""
+	f.h.Advance(time.Hour)
+	if n := len(f.open("login_expiring")); n != 1 {
+		t.Fatalf("%d reminders open on the same day once they are nestbox's again", n)
+	}
+	// A warden that did not give the reminder itself closes it too, whatever the login is.
+	f.writeLogin(credFile{LoggedIn: false})
+	f.reminder = "Claude Code"
+	f.h.Restart()
+	if n := len(f.open("login_expiring")); n != 0 {
+		t.Errorf("%d reminders open after a restart", n)
+	}
+}
+
 func TestAnUnreadableEndGivesNoReminderAndAnEventOnlyWhenTheLoginFails(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

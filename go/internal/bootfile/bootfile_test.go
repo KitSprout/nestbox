@@ -15,6 +15,8 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
@@ -63,6 +65,12 @@ type fakeChecker struct {
 	other    *sysservice.OtherInstall // the system service of this name is another install's
 	boot     bool                     // a separate boot system service exists (macOS)
 	todo     string                   // what starts nestbox with the host, when it does not
+}
+
+func (f *fakeChecker) StartsAtBoot() (string, bool) { return "the system service", true }
+
+func (f *fakeChecker) Withdraw(context.Context, sysservice.Spec, sysservice.Recorded) (removed, left []string, err error) {
+	return nil, nil, errors.New("the files are nestbox's own")
 }
 
 func (f *fakeChecker) BootTodo() string { return f.todo }
@@ -429,4 +437,122 @@ func TestTheBootLimitsAreDeclaredForMacOnly(t *testing.T) {
 			t.Errorf("%s holds in %v", l.Name, l.Environments)
 		}
 	}
+}
+
+// standIn starts nestbox with the host in the place of nestbox's own files.
+type standIn struct{ asked []string }
+
+func (*standIn) Name() string { return "Claude Code" }
+func (s *standIn) Running(context.Context) (bool, error) {
+	s.asked = append(s.asked, "running")
+	return true, nil
+}
+func (s *standIn) Start(context.Context) error   { s.asked = append(s.asked, "start"); return nil }
+func (s *standIn) Stop(context.Context) error    { s.asked = append(s.asked, "stop"); return nil }
+func (s *standIn) Restart(context.Context) error { s.asked = append(s.asked, "restart"); return nil }
+
+// switched is the host's checker, which another one takes the place of.
+type switched struct{ bootfile.Checker }
+
+func TestWhereAnotherStartsNestboxWithTheHostItsOwnFileGoesAndIsCheckedNoLonger(t *testing.T) {
+	home := t.TempDir()
+	lay, err := layout.New(layout.Linux, home, func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ran []string
+	config := sysservice.Config{Layout: lay, Env: layout.Linux, AccountHome: home, User: "sam", LingerDir: home,
+		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			ran = append(ran, strings.Join(append([]string{name}, args...), " "))
+			return nil, nil
+		}}
+	own, err := sysservice.New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := &standIn{}
+	config.Starter = by
+	other, err := sysservice.New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chk, in := &switched{own}, &installTable{}
+	h := coretest.New(t, coretest.Options{Folders: []string{"web"}, Env: layout.Linux}, in, bootfile.New(bootfile.WithChecker(chk)))
+	spec := sysservice.Spec{Exe: "/x/nestbox", User: "sam"}
+	if err := own.Install(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	file := own.Files(spec)[0]
+	text, _ := sysservice.EncodeSpec(spec)
+	in.put(t, sysservice.SpecRow, text)
+	in.put(t, sysservice.BootFileRow(file.Path), sysservice.Hash(file.Content))
+	status := func() map[string]any {
+		v, _ := in.c.Status().Host["start_at_boot"].Value.(map[string]any)
+		return v
+	}
+	there := func() bool { _, err := os.Stat(file.Path); return err == nil }
+
+	h.Advance(time.Hour)
+	if v := status(); !there() || v["state"] != "ok" || v["by"] != nil {
+		t.Fatalf("nestbox's own: %v, the file is there: %v", v, there())
+	}
+	in.c.Emit(eventCode(t), events.Occurrence{Key: file.Path, Form: "left", Fields: map[string]string{"path": file.Path, "how": "missing"}})
+	h.Settle()
+	ran, chk.Checker = nil, other
+	for range 2 { // the second look finds nothing left to do
+		h.Advance(time.Hour)
+		if v := status(); there() || v["state"] != "ok" || v["when"] != "boot" || v["by"] != "Claude Code" {
+			t.Fatalf("the other's: %v, the file is there: %v", v, there())
+		}
+	}
+	for _, c := range ran {
+		if !strings.Contains(c, " show ") && c != "systemctl --user disable "+filepath.Base(file.Path) {
+			t.Errorf("run: %q", c)
+		}
+	}
+	if len(by.asked) != 0 {
+		t.Errorf("asked of the other: %q", by.asked)
+	}
+	if n := len(h.EventsOf("boot_file_changed")); n != 1 { // that of before
+		t.Errorf("%d events", n)
+	}
+	for _, e := range h.EventsOf("boot_file_changed") {
+		if e.State == events.Open {
+			t.Errorf("open: %+v", e)
+		}
+	}
+	for _, typ := range []string{ipc.TypeStop, ipc.TypeRestart} {
+		if sent := h.Keeper.Sent(typ); len(sent) != 0 {
+			t.Errorf("the keeper was asked: %+v", sent)
+		}
+	}
+	if err := os.WriteFile(file.Path, []byte("the user's"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.Advance(time.Hour)
+	if v := status(); !there() || v["state"] != "left" || v["by"] != "Claude Code" {
+		t.Errorf("a changed file: %v, it is there: %v", v, there())
+	}
+	if err := os.Remove(file.Path); err != nil {
+		t.Fatal(err)
+	}
+	chk.Checker = own
+	h.Advance(time.Hour)
+	if got, _ := os.ReadFile(file.Path); string(got) != string(file.Content) || status()["by"] != nil {
+		t.Errorf("nestbox's own again, and its file is %q", got)
+	}
+}
+
+// eventCode is the module's event.
+func eventCode(t *testing.T) *events.Code {
+	t.Helper()
+	for _, d := range core.Decls(bootfile.New()) {
+		for _, c := range d.Codes() {
+			if c.Name() == "boot_file_changed" {
+				return c.(*events.Code)
+			}
+		}
+	}
+	t.Fatal("no event")
+	return nil
 }

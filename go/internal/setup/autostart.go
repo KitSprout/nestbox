@@ -15,7 +15,7 @@ import (
 // where the records cannot be read, by its definition file.
 func (st *state) bootServiceOn(ctx context.Context) (bool, error) {
 	if st.recordsGone {
-		for _, f := range st.cfg.Platform.Files(st.systemServiceSpec()) {
+		for _, f := range st.cfg.Platform.OwnFiles(st.systemServiceSpec()) {
 			if !f.Restorable && fileExists(f.Path) {
 				return true, nil
 			}
@@ -35,18 +35,16 @@ func (st *state) bootServiceOn(ctx context.Context) (bool, error) {
 // is missing for it, and changes nothing. It runs only in a real terminal, on a host install has set up.
 func Autostart(ctx context.Context, cfg Config, on bool) error {
 	cfg.defaults()
-	if !cfg.Platform.HasBootService() {
+	by, own := cfg.Platform.StartsAtBoot()
+	if !own && on || !cfg.Platform.HasBootService() {
 		if todo := cfg.Platform.BootTodo(); todo != "" && on {
 			return fmt.Errorf("start at boot needs an administrator on this host: run '%s'", todo)
 		}
-		fmt.Fprintln(cfg.Out, "Start at boot comes with the system service on this host; nothing to change.")
+		fmt.Fprintf(cfg.Out, "Start at boot comes with %s on this host; nothing to change.\n", by)
 		return nil
 	}
 	if !cfg.Terminal {
-		word := "off"
-		if on {
-			word = "on"
-		}
+		word := map[bool]string{true: "on", false: "off"}[on]
 		return noTerminal("nestbox autostart " + word + " runs in a terminal: it asks for the administrator password")
 	}
 	lay := cfg.Layout
@@ -80,7 +78,7 @@ func Autostart(ctx context.Context, cfg Config, on bool) error {
 			return fmt.Errorf("removing the boot system service failed: %w", err)
 		}
 		names := []string{rowAutostart, legacyBootAnswer}
-		for _, f := range cfg.Platform.Files(spec) {
+		for _, f := range cfg.Platform.OwnFiles(spec) {
 			if !f.Restorable {
 				names = append(names, sysservice.BootFileRow(f.Path))
 			}
@@ -88,7 +86,7 @@ func Autostart(ctx context.Context, cfg Config, on bool) error {
 		if err := st.rec.deleteRows(ctx, names...); err != nil {
 			return err
 		}
-		fmt.Fprintln(cfg.Out, "Start at boot is off.")
+		fmt.Fprintln(cfg.Out, map[bool]string{true: "Start at boot is off.", false: "nestbox's own start at boot is off; " + by + " starts nestbox with this host."}[own])
 		return nil
 	}
 	if err := cfg.Platform.InstallBootService(ctx, spec); err != nil {

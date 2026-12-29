@@ -561,6 +561,9 @@ func (t *texter) objectWords(k string, m map[string]any) string {
 				}
 			}
 		}
+		if by := str(m["by"]); by != "" {
+			s += ", started by " + by
+		}
 		if at := get("checked_at"); at != "" {
 			s += ", checked " + at
 		}
