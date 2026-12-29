@@ -74,7 +74,7 @@ func TestTheTurnOfNestboxsQuestionIsNotTheUsersAndItsBoxHoldsNothingUp(t *testin
 	w.Advance(time.Hour)
 	answered := w.Clock.Now()
 	w.tool("cse_a", "PostToolUse", question.Tool)
-	if e := w.entry("cse_a"); e.Activity != "turn" || !w.busy("web") {
+	if e := w.entry("cse_a"); e.Activity != "working" || !w.busy("web") {
 		t.Fatalf("answered: %s, busy %v", e.Activity, w.busy("web"))
 	}
 	if e := w.entry("cse_a"); e.Turns != 1 || e.Title != title {

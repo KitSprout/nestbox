@@ -34,7 +34,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `folder_expiry` | change | folders | Sets, changes or cancels a folder's expiry. |
 | `sessions_list` | query | sessions | List the sessions in state active, or one by address or id; with a search filter, search every session of the host, earlier ones included, newest first. |
 | `sessions_history` | query | sessions | List the sessions history, newest first: a row per session and look whose turns, context, state, title or model changed, by session, folder and time range. |
-| `whoami` | query | sessions | Give the calling session its id, address, title, host, folder, model, start, turns, context use, transcript path and the host's date, time and time zone. |
+| `whoami` | query | sessions | Give the calling session its id, address, title, host, folder, model, start, context use, transcript path and the host's date, time and time zone. |
 | `sessions_open` | action | sessions | List the session the calling nestbox claude is about to open, known by its process until that ends. |
 | `claude_here` | query | claudever | Say which listed folder holds a place and which Claude Code nestbox claude opens there. |
 | `switch_begin` | action | selfupdate | Hand the switch of nestbox's version that 'nestbox install' has prepared to the keeper; only install asks for it. While a job runs that may not be cut short nothing is done, and the answer names it (waiting_for). |

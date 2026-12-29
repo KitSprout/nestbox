@@ -2,12 +2,13 @@ package sessions
 
 import (
 	"encoding/json"
-	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"nestbox/internal/decl"
+	"nestbox/internal/sessions/activity"
 	"nestbox/internal/textfmt"
 )
 
@@ -31,12 +32,23 @@ func renderWhoami(reply json.RawMessage, out decl.Out) error {
 			context += " (" + strconv.FormatFloat(*u.Percent, 'f', -1, 64) + "%)"
 		}
 	}
+	if slices.Contains(r.NotRead, "context") {
+		context = activity.Unknown
+	}
+	model := text(r.Model)
+	if slices.Contains(r.NotRead, "model") {
+		model = activity.Unknown
+	}
+	started := ""
+	if r.StartedAt != nil {
+		started = textfmt.Time(*r.StartedAt, time.Local)
+	}
 	now := r.Now
 	if t, err := time.Parse(time.RFC3339, r.Now); err == nil {
-		now = t.Format("Monday 2006-01-02 15:04:05")
+		now = t.Format("Monday 2006-01-02 15:04:05 ") + textfmt.Zone(t, t.Location())
 	}
 	out.Fields([][2]string{{"Address", text(r.Address)}, {"ID", r.ID}, {"Title", text(r.Title)}, {"Host", r.Host}, {"Folder", r.Folder},
-		{"Model", text(r.Model)}, {"Started", textfmt.Time(r.StartedAt, time.Local)}, {"Turns", strconv.Itoa(r.Turns)}, {"Context", context},
-		{"Transcript", text(r.TranscriptPath)}, {"Host time", strings.TrimSpace(fmt.Sprintf("%s %s %s", now, r.UTCOffset, r.TimeZone))}})
+		{"Model", model}, {"Started", started}, {"Context", context},
+		{"Transcript", text(r.TranscriptPath)}, {"Host time", strings.TrimSpace(now + " " + r.TimeZone)}})
 	return nil
 }

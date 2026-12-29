@@ -15,13 +15,13 @@ import (
 )
 
 // query asks the list or the search as a terminal command does.
-func (w *world) query(a sessions.ListArgs) sessions.ListReply {
+func (w *world) query(a sessions.ListArgs) listing {
 	w.t.Helper()
 	r := w.Call(coretest.Terminal(), true, sessions.OpList, a)
 	if !r.OK {
 		w.t.Fatalf("query %+v: %+v", a, r.Error)
 	}
-	var rep sessions.ListReply
+	var rep listing
 	w.Decode(r, &rep)
 	return rep
 }
@@ -39,7 +39,7 @@ func (w *world) toolOf(tool string, a sessions.ListArgs) (string, error) {
 	return s, nil
 }
 
-func ids(es []sessions.Entry) string {
+func ids(es []entry) string {
 	var out []string
 	for _, e := range es {
 		out = append(out, e.ID)
@@ -221,7 +221,7 @@ func TestASessionOpenedByHandIsListedWithTheTitleItsTranscriptsHeadGives(t *test
 	hand("SessionStart", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-1", "transcript_path": tr})
 	hand("SessionStart", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-2"})
 	rep := w.query(sessions.ListArgs{})
-	got := map[string]sessions.Entry{}
+	got := map[string]entry{}
 	for _, e := range rep.Sessions {
 		got[e.ID] = e
 	}

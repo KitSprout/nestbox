@@ -61,7 +61,7 @@ func TestTheSessionsTableGainsItsEndTimeAndLastSignalColumnsFilledFromTheRowsAlr
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Migrate(store.Module{Name: Name, Migrations: migrations}); err != nil {
+	if err := db.Migrate(store.Module{Name: Name, Migrations: migrations[:3]}); err != nil {
 		t.Fatal(err)
 	}
 	got := map[string][3]any{}

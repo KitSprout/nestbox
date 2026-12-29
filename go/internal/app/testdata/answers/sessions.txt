@@ -1,3 +1,5 @@
 ADDRESS  TITLE  STATE  CONTEXT  CACHE  LAST ACTIVE
 studio/web/1  unknown  working  102k (51%)  721h  2026-12-31 09:29
--  -  idle  -  -  -
+studio/docs/1  -  unknown  850  -  2026-12-30 08:01
+studio/docs/2  docs/2 hello  ended  -  -  2026-12-29 09:00
+-  -  -  -  -  -

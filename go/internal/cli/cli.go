@@ -194,6 +194,7 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 		return r.Usage(&c, "--verbose goes with --json")
 	}
 	if c.JSON != nil && !c.JSONLines {
+		r.Verbose = r.Verbose || r.JSON && namesOne(c, p)
 		if err := pick(r, c); err != nil {
 			return r.Usage(&c, "%v", err)
 		}
@@ -282,6 +283,12 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 		}
 	}
 	return show(r, c, op, resp.Data)
+}
+
+// namesOne says whether a list is asked for one item, which is given whole.
+func namesOne(c console.Command, p console.Parsed) bool {
+	at := slices.IndexFunc(c.Pos, func(x console.Positional) bool { return x.Name == c.WholeWith })
+	return c.WholeWith != "" && at >= 0 && len(p.Args) > at
 }
 
 // pick reads what --fields and --verbose ask of an answer whose form is

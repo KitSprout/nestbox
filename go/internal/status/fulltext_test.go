@@ -26,7 +26,7 @@ func fullDoc(t *testing.T) status.Doc {
 	  "blocked":{"bytes":192,"count":1,"caps":{"max_entry_kb":64,"retention":"720h","total_mb":100}}},
 	 "folders":[{"short":"entry","state":"online","reason":null,"version":"2.1.350","observed_at":"2026-12-01T09:00:00Z",
 	  "hook_broken":false,"limited":false,"sandbox":{"in_effect":false,"source":""},
-	  "sessions":[{"activity":"turn","address":"box/entry/1","id":"pid:7","last_signal_at":"2026-12-01T08:58:00Z"}]}],
+	  "sessions":[{"activity":"working","address":"box/entry/1","id":"pid:7","last_signal_at":"2026-12-01T08:58:00Z"}]}],
 	 "events":[],"sources":{}}`
 	var d status.Doc
 	if err := json.Unmarshal([]byte(raw), &d); err != nil {
@@ -223,7 +223,7 @@ func TestASessionsTitleIsShownOnlyWhenItSaysMoreThanItsAddress(t *testing.T) {
 	d := fullDoc(t)
 	d.Folders[0]["sessions"] = []any{
 		map[string]any{"activity": "idle", "address": "box/entry/1", "title": "entry/1", "last_signal_at": "2026-12-01T08:58:00Z"},
-		map[string]any{"activity": "turn", "address": "box/entry/2", "title": "entry/2 fix the build", "last_signal_at": "2026-12-01T08:59:00Z"},
+		map[string]any{"activity": "working", "address": "box/entry/2", "title": "entry/2 fix the build", "last_signal_at": "2026-12-01T08:59:00Z"},
 	}
 	text := status.Text(d, time.UTC, 0)
 	if !hasValue(text, "session", "box/entry/1  idle, last signal 2026-12-01 08:58") {

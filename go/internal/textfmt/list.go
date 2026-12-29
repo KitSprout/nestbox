@@ -149,6 +149,13 @@ func (r ListText) noted(row map[string]json.RawMessage, col decl.Column) string 
 			v += " " + at
 		}
 	}
+	if v == "" && col.NotRead != "" {
+		var names []string
+		_ = json.Unmarshal(row[decl.NotRead], &names)
+		if slices.Contains(names, col.NotRead) {
+			return "unknown"
+		}
+	}
 	if col.Note == "" {
 		return v
 	}

@@ -116,7 +116,7 @@ type statusEntry struct {
 	ID           string     `json:"id" doc:"the session's id"`
 	Address      string     `json:"address" doc:"its address"`
 	Title        *string    `json:"title" doc:"its title"`
-	Activity     string     `json:"activity" doc:"as in nestbox sessions" words:"turn=working" unsure:"unknown"`
+	Activity     string     `json:"activity" doc:"as in nestbox sessions" unsure:"unknown"`
 	LastSignalAt *time.Time `json:"last_signal_at" doc:"when it last told of itself"`
 }
 

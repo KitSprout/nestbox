@@ -16,7 +16,7 @@ import (
 // kindHand is a session the user opened by hand in a listed folder,
 // under no service nestbox started. It is listed with its id, has no
 // address, and never makes its folder busy.
-const kindHand = "manual"
+const kindHand = "by_hand"
 
 // onHandSignal records a session opened by hand from its hook signals:
 // the folder is the listed folder its working directory is in; a

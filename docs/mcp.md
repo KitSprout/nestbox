@@ -239,7 +239,7 @@ List the active sessions of this host with address, title, state, activity and c
 
 - Confirmation: none
 - Operation: `sessions_list`
-- Parameters: `address_or_id`, `folder`, `all`, `since`, `until`, `state`, `title`, `limit`
+- Parameters: `address_or_id`, `folder`, `all`, `since`, `until`, `state`, `title`, `limit`, `verbose`
 
 ### `sessions_history`
 

@@ -57,10 +57,13 @@ ALTER TABLE changes RENAME COLUMN statement_hash TO description_hash;
 UPDATE changes SET description = 'Change ' || id || char(10) || 'Change: ' || description || char(10);
 ALTER TABLE events ADD COLUMN shown INTEGER NOT NULL DEFAULT 0;
 UPDATE events SET state = 'resolved' WHERE state IN ('closed', 'record');
+UPDATE sessions SET kind = 'manual' WHERE kind = 'by_hand';
+UPDATE sessions SET activity = 'turn', track = json_set(track, '$.Activity', 'turn') WHERE activity = 'working';
+UPDATE sessions_history SET activity = 'turn' WHERE activity = 'working';
 ALTER TABLE usage_reads DROP COLUMN login;
 ALTER TABLE usage_reads RENAME COLUMN account TO login;
 ALTER TABLE usage_reads ADD COLUMN cached_at INTEGER NOT NULL DEFAULT 0;
-UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 'launch' THEN 1 WHEN 'events' THEN 4 WHEN 'usage' THEN 2 ELSE version END;
+UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 'launch' THEN 1 WHEN 'events' THEN 4 WHEN 'usage' THEN 2 WHEN 'sessions' THEN 5 ELSE version END;
 COMMIT;`
 
 // Open makes the empty database of that release in lay, which has none, with
@@ -179,6 +182,12 @@ func copyRows(db *store.DB, path string) error {
 		}
 		if _, err := tx.Exec(`UPDATE events SET state = 'resolved' WHERE state IN ('closed', 'record')`); err != nil {
 			return err
+		}
+		for _, words := range []string{`UPDATE sessions SET kind = 'manual' WHERE kind = 'by_hand'`, `UPDATE sessions_history SET activity = 'turn' WHERE activity = 'working'`,
+			`UPDATE sessions SET activity = 'turn', track = json_set(track, '$.Activity', 'turn') WHERE activity = 'working'`} {
+			if _, err := tx.Exec(words); err != nil {
+				return err
+			}
 		}
 		_, err = tx.Exec(`UPDATE changes_snapshots SET content = replace(content, 'schema = 2', 'schema = 1')`)
 		return err

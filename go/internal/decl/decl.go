@@ -298,6 +298,9 @@ type Column struct {
 	// subscription): its words joined by commas, or, when it holds a table,
 	// its count of items, as the settings screen writes it.
 	WordList bool
+	// NotRead names the field of the row whose name in its not_read has the cell read
+	// "unknown", where an empty one says that there is none.
+	NotRead string
 	// Full says that only the list's full text (-v) has the column.
 	Full bool
 	// Cell, when set, makes the text of the value from the whole row, for one that
@@ -468,6 +471,9 @@ type Command struct {
 	// (rows.statement), that come only with --verbose, each with what is under
 	// it.
 	Verbose []string
+	// WholeWith is the positional argument that names one item, for a list that can be
+	// asked for one: its answer is then whole, as with --verbose.
+	WholeWith string
 	// Answer, when set, makes of a reply the value whose JSON the form
 	// describes, where names are not all that differs. verbose is --verbose,
 	// for a list whose rows depend on it.
@@ -887,6 +893,9 @@ func checkFlags(c Command, bad func(string, ...any)) {
 		if f.Short && len(f.Name) != 1 {
 			bad("command %q: short option %q is not one letter", c.Name, f.Name)
 		}
+	}
+	if w := c.WholeWith; w != "" && !strings.Contains(c.Synopsis, "<"+w+">") {
+		bad("command %q: it is whole with <%s>, which its synopsis does not have", c.Name, w)
 	}
 	if l := c.List; l != nil {
 		if len(l.Columns) == 0 {

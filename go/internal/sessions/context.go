@@ -7,7 +7,6 @@ package sessions
 
 import (
 	"encoding/json"
-	"math"
 	"runtime"
 	"strings"
 	"time"
@@ -92,15 +91,11 @@ func envValue(env []string, name string) string {
 // effect. The window is null with the source "unknown" when none can be
 // resolved.
 func contextUse(c windowConf, model string, used int64, at time.Time) *history.ContextUse {
-	u := &history.ContextUse{UsedTokens: used, ResponseAt: at.UTC()}
 	w := ccsettings.ResolveAutoCompactWindow(ccsettings.WindowInput{Env: c.env, Settings: c.settings, Model: model, Used: used})
-	u.WindowSource = w.Source
-	if w.Source != ccsettings.WindowUnknown && w.Tokens > 0 {
-		tokens := w.Tokens
-		p := math.Round(float64(used)*1000/float64(tokens)) / 10
-		u.WindowTokens, u.Percent = &tokens, &p
+	if w.Source == ccsettings.WindowUnknown {
+		w.Tokens = 0
 	}
-	return u
+	return history.Use(used, at, w.Tokens, w.Source)
 }
 
 // recordOf is the record of a figure just read; a read that found no

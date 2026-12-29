@@ -1,7 +1,7 @@
 {
   "schema": 3,
   "host": "studio",
-  "total": 2,
+  "total": 4,
   "truncated": false,
   "not_read": [],
   "observed_at": "2026-12-31T09:30:00Z",
@@ -26,22 +26,72 @@
         "percent": 51,
         "response_at": "2026-12-31T09:29:00Z",
         "cache_expires_at": "2026-12-31T10:29:00Z",
-        "cache_ttl_seconds": 3600
+        "cache_ttl_seconds": 3600,
+        "not_read": []
       },
       "not_read": []
     },
     {
-      "id": "cse_2",
+      "id": "cse_3",
+      "address": "studio/docs/1",
+      "title": "docs/1",
+      "folder": "docs",
+      "kind": "service",
+      "state": "active",
+      "activity": "unknown",
+      "last_signal_at": "2026-12-30T08:01:00Z",
+      "started_at": "2026-12-30T08:00:00Z",
+      "ended_at": null,
+      "turns": 0,
+      "model": "a-new-model",
+      "context": {
+        "used_tokens": 850,
+        "window_tokens": null,
+        "window_source": "unknown",
+        "percent": null,
+        "response_at": "2026-12-30T08:01:00Z",
+        "cache_expires_at": null,
+        "cache_ttl_seconds": null,
+        "not_read": [
+          "window_tokens",
+          "window_source",
+          "percent",
+          "cache_expires_at",
+          "cache_ttl_seconds"
+        ]
+      },
+      "not_read": [
+        "activity"
+      ]
+    },
+    {
+      "id": "cse_4",
+      "address": "studio/docs/2",
+      "title": "docs/2 hello",
+      "folder": "docs",
+      "kind": "service",
+      "state": "ended",
+      "activity": null,
+      "last_signal_at": "2026-12-29T09:00:00Z",
+      "started_at": "2026-12-29T08:00:00Z",
+      "ended_at": "2026-12-29T09:00:00Z",
+      "turns": 2,
+      "model": null,
+      "context": null,
+      "not_read": []
+    },
+    {
+      "id": "4f0c2a9e-0000-4000-8000-000000000001",
       "address": null,
       "title": null,
       "folder": "docs",
-      "kind": "manual",
+      "kind": "by_hand",
       "state": "active",
-      "activity": "idle",
+      "activity": null,
       "last_signal_at": null,
       "started_at": "2026-12-31T08:00:00Z",
       "ended_at": null,
-      "turns": 0,
+      "turns": null,
       "model": null,
       "context": null,
       "not_read": []

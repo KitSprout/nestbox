@@ -18,17 +18,23 @@ import (
 // What a session does.
 const (
 	Idle       = "idle"
-	Turn       = "turn"
+	Working    = "working"    // in a turn
 	Waiting    = "waiting"    // a turn waiting for the user's answer: still busy, never timed out
 	Background = "background" // its turn ended, its background work goes on
 	Unknown    = "unknown"    // not yet judged after a warden start
 )
 
+// Known says whether nestbox has a word for what a session does; "" is one that was not
+// judged yet.
+func Known(activity string) bool {
+	return activity == "" || activity == Idle || activity == Unknown || BusyActivity(activity)
+}
+
 // BusyActivity tells whether an activity is work in progress (a turn, a
 // wait for the user's answer, background work; an open session waiting
 // for input is not).
 func BusyActivity(activity string) bool {
-	return activity == Turn || activity == Waiting || activity == Background
+	return activity == Working || activity == Waiting || activity == Background
 }
 
 // task is one piece of background work, by its id: whether the newest
@@ -93,8 +99,27 @@ type Track struct {
 	// LineAt.
 	HeardAt time.Time `json:",omitzero"`
 	LineAt  time.Time `json:",omitzero"`
+	// Named is what became of the titles that hooks' answers gave.
+	Named Named `json:",omitzero"`
 	// Mode is the permission mode the newest hook that names one gave.
 	Mode string `json:",omitempty"`
+}
+
+// Named follows the titles that a hook's answer gave the session. Claude Code writes one
+// into the transcript when the hook has ended, so one that the user gave meanwhile stands
+// before it and is written over.
+type Named struct {
+	// Ours is the title that nestbox made for the first prompt.
+	Ours string `json:",omitempty"`
+	// Gave is the title that an answer gave last, until it was found in the transcript In;
+	// From is where that ended when the hook read it.
+	Gave string `json:",omitempty"`
+	In   string `json:",omitempty"`
+	From int64  `json:",omitempty"`
+	// Back is the user's title that was written over: every hook that can name the session
+	// gives it back until it stands again. Over is the title that stands over it.
+	Back string `json:",omitempty"`
+	Over string `json:",omitempty"`
 }
 
 // How far nestbox's own question is.
@@ -285,21 +310,21 @@ func Apply(s Track, sig HookSignal, now time.Time) Track {
 				s.set(Idle, at)
 			}
 		case "UserPromptSubmit":
-			s.set(Turn, at)
+			s.set(Working, at)
 		case "PreToolUse":
 			if waitingTools[sig.ToolName] {
 				s.set(Waiting, at)
 			} else {
-				s.set(Turn, at)
+				s.set(Working, at)
 			}
 		case "PostToolUse":
-			s.set(Turn, at)
+			s.set(Working, at)
 		case "Notification":
 			switch {
 			case waitingNotifications[sig.NotificationType]:
 				s.set(Waiting, at)
 			case waitEndNotifications[sig.NotificationType] && s.Activity == Waiting:
-				s.set(Turn, at)
+				s.set(Working, at)
 			case sig.NotificationType == "idle_prompt" && s.Activity != Waiting:
 				s.set(Idle, at)
 			}
@@ -343,7 +368,7 @@ func (s *Track) box(sig HookSignal) {
 	switch sig.Event {
 	case "UserPromptSubmit":
 		_, own := question.ID(sig.Prompt)
-		if s.Box = ""; own && s.Activity != Turn {
+		if s.Box = ""; own && s.Activity != Working {
 			s.Box = boxAsked
 		}
 	case "PreToolUse", "Notification":
@@ -511,7 +536,7 @@ func (s *Track) prune() {
 // until its process ends or a signal comes. A zero turnTimeout ends
 // nothing.
 func TimedOut(s Track, now time.Time, turnTimeout time.Duration) bool {
-	if turnTimeout <= 0 || (s.Activity != Turn && s.Activity != Background) {
+	if turnTimeout <= 0 || (s.Activity != Working && s.Activity != Background) {
 		return false
 	}
 	last := s.LastSignalAt
@@ -538,7 +563,7 @@ func Expire(s Track, at time.Time) Track {
 // EndTurn ends a turn or a wait whose end the transcript copy recorded
 // (a result record; an interrupted turn or wait fires no hook at all): idle, or background while work runs. Other activities stay.
 func EndTurn(s Track, at time.Time) Track {
-	if s.Activity == Turn || s.Activity == Waiting {
+	if s.Activity == Working || s.Activity == Waiting {
 		s.set(Idle, at)
 		s.settle(at)
 	}

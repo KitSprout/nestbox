@@ -882,6 +882,8 @@ Show whether Claude Code sessions you open yourself load nestbox's plugin: full 
 
 List the active sessions, or show one.
 
+One session that is asked for by its address or its id is given with every field, also without `--verbose`.
+
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
@@ -892,25 +894,26 @@ List the active sessions, or show one.
 | `observed_at` | time | by default | when this was read |
 | `rows` | list | by default | the sessions |
 | `rows[].id` | text | by default | the session's id, which it keeps |
-| `rows[].address` | text or null | by default | host/folder/number |
+| `rows[].address` | text or null | by default | host/folder/number; null for one opened by hand |
 | `rows[].title` | text or null | by default | its title |
 | `rows[].folder` | text | by default | its folder's short name |
-| `rows[].kind` | text | by default | service (a Remote Control session) or manual (opened with nestbox claude) |
+| `rows[].kind` | text | `--verbose` | service (a Remote Control session), background (opened by nestbox for a message) or by_hand (opened with nestbox claude) |
 | `rows[].state` | text | by default | active, ended, archived or folder_removed |
-| `rows[].activity` | text | by default | what an active session does: working, waiting (for you), background, idle or unknown |
+| `rows[].activity` | text or null | by default | what an active session does: working, waiting (for you), background (its turn ended, its work goes on), idle or unknown (its folder's service is not running); null for one that is not active or was opened by hand |
 | `rows[].last_signal_at` | time or null | by default | when it last told of itself |
 | `rows[].started_at` | time | by default | when it started |
-| `rows[].ended_at` | time or null | by default | when it ended |
-| `rows[].turns` | number | by default | how many turns it has had |
+| `rows[].ended_at` | time or null | `--verbose` | when it ended |
+| `rows[].turns` | number or null | `--verbose` | how many turns it has had; null for one opened by hand |
 | `rows[].model` | text or null | by default | the model of its last reply |
 | `rows[].context` | object or null | by default | its context use; null before the first reply |
 | `rows[].context.used_tokens` | number | by default | the tokens in use at the last reply |
-| `rows[].context.window_tokens` | number or null | by default | the size of the window it is compacted at; null when not known |
+| `rows[].context.window_tokens` | number or null | `--verbose` | the size of the window it is compacted at; null when not known |
 | `rows[].context.window_source` | text | `--verbose` | where that size comes from: env, model_setting, setting, default, raised or unknown |
 | `rows[].context.percent` | number or null | by default | used_tokens as a percentage of the window; above 100 when more is in use than the window set |
 | `rows[].context.response_at` | time | `--verbose` | when the last reply came |
-| `rows[].context.cache_expires_at` | time or null | `--verbose` | when the prompt cache runs out, estimated |
+| `rows[].context.cache_expires_at` | time or null | by default | when the prompt cache runs out, estimated |
 | `rows[].context.cache_ttl_seconds` | number or null | `--verbose` | the cache's lifetime in seconds |
+| `rows[].context.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
 
 ## `nestbox sessions history --json`
@@ -926,27 +929,28 @@ List the sessions history, newest first.
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the rows, newest first |
 | `rows[].read_at` | time | by default | when the row was written |
-| `rows[].id` | text | by default | the session's id |
+| `rows[].id` | text | `--verbose` | the session's id |
 | `rows[].address` | text or null | by default | its address |
 | `rows[].title` | text or null | by default | its title |
-| `rows[].folder` | text | by default | its folder's short name |
+| `rows[].folder` | text | `--verbose` | its folder's short name |
 | `rows[].state` | text | by default | as in nestbox sessions |
-| `rows[].activity` | text | by default | as in nestbox sessions |
-| `rows[].turns` | number | by default | how many turns it had had |
+| `rows[].activity` | text or null | by default | as in nestbox sessions |
+| `rows[].turns` | number | `--verbose` | how many turns it had had |
 | `rows[].model` | text or null | by default | the model of its last reply |
 | `rows[].context` | object or null | by default | its context use then |
 | `rows[].context.used_tokens` | number | by default | the tokens in use at the last reply |
-| `rows[].context.window_tokens` | number or null | by default | the size of the window it is compacted at; null when not known |
+| `rows[].context.window_tokens` | number or null | `--verbose` | the size of the window it is compacted at; null when not known |
 | `rows[].context.window_source` | text | `--verbose` | where that size comes from: env, model_setting, setting, default, raised or unknown |
 | `rows[].context.percent` | number or null | by default | used_tokens as a percentage of the window; above 100 when more is in use than the window set |
 | `rows[].context.response_at` | time | `--verbose` | when the last reply came |
-| `rows[].context.cache_expires_at` | time or null | `--verbose` | when the prompt cache runs out, estimated |
+| `rows[].context.cache_expires_at` | time or null | by default | when the prompt cache runs out, estimated |
 | `rows[].context.cache_ttl_seconds` | number or null | `--verbose` | the cache's lifetime in seconds |
+| `rows[].context.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `recording` | object | by default | the settings of this record |
 | `recording.on` | true or false | by default | whether rows are written |
-| `recording.interval` | text | by default | how often the active sessions are checked for changes |
-| `recording.retention` | text or null | by default | how long rows are kept; null when they are not deleted |
+| `recording.interval` | text | `--verbose` | how often the active sessions are checked for changes |
+| `recording.retention` | text or null | `--verbose` | how long rows are kept; null when they are not deleted |
 
 ## `nestbox settings --json`
 

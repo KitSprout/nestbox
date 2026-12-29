@@ -1,11 +1,12 @@
 package sessions_test
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/layout"
 	"nestbox/internal/sessions"
+	"nestbox/internal/sessions/history"
 	"nestbox/internal/store"
 )
 
@@ -41,14 +43,53 @@ func (w *world) transcript(name string, lines ...string) string {
 	return p
 }
 
-func (w *world) whoami(session string) sessions.Identity {
+// identity is a session's answer about itself, with what its record holds besides.
+type identity struct {
+	sessions.Identity
+	Context     *history.ContextUse `json:"-"` // as the list has it, which the answer agrees with
+	Turns       int                 `json:"-"`
+	FirstTurnAt *time.Time          `json:"-"`
+}
+
+func (w *world) whoami(session string) identity {
 	w.t.Helper()
 	r := w.Tool("web", session, sessions.ToolWhoami, struct{}{})
 	if !r.OK {
 		w.t.Fatalf("whoami: %+v", r.Error)
 	}
-	var id sessions.Identity
+	var id identity
 	w.Decode(r, &id)
+	err := w.c.Tx(func(tx *store.Tx) error {
+		var track string
+		err := tx.QueryRow(`SELECT track FROM sessions WHERE id = ?`, session).Scan(&track)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var kept struct {
+			Turns       int
+			FirstTurnAt time.Time
+		}
+		if err := json.Unmarshal([]byte(track), &kept); err != nil {
+			return err
+		}
+		if id.Turns = kept.Turns; !kept.FirstTurnAt.IsZero() {
+			id.FirstTurnAt = &kept.FirstTurnAt
+		}
+		return nil
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	for _, e := range w.list(true) {
+		if c := id.Identity.Context; e.ID == session && c != nil {
+			if id.Context = e.Context; e.Context == nil || c.UsedTokens != e.Context.UsedTokens || plain(c.WindowTokens) != plain(e.Context.WindowTokens) || plain(c.Percent) != plain(e.Context.Percent) {
+				w.t.Fatalf("whoami says %+v, the list %+v", c, e.Context)
+			}
+		}
+	}
 	return id
 }
 
@@ -71,7 +112,7 @@ func TestACommandRunByASessionLearnsWhichSessionItIs(t *testing.T) {
 	}
 }
 
-func (w *world) entry(id string) sessions.Entry {
+func (w *world) entry(id string) entry {
 	w.t.Helper()
 	for _, e := range w.list(true) {
 		if e.ID == id {
@@ -79,7 +120,7 @@ func (w *world) entry(id string) sessions.Entry {
 		}
 	}
 	w.t.Fatalf("no session %s listed", id)
-	return sessions.Entry{}
+	return entry{}
 }
 
 func TestASessionRecordKeepsItsStartItsFirstTurnAndItsTurnCountWithoutScheduledPrompts(t *testing.T) {
@@ -341,7 +382,7 @@ func TestWhoamiGivesTheSessionItsModelContextTranscriptPathAndTheHostsTime(t *te
 	tr := w.transcript("cse_a", userLine, replyLine("claude-opus-4-6-20260101", at, 100, 1000, 49000, ""))
 	w.Signal("web", "cse_a", "SessionStart", map[string]string{"transcript_path": tr})
 	id := w.whoami("cse_a")
-	if id.Schema != 1 || id.Host != "box" || id.ID != "cse_a" || id.Address == nil || *id.Address != "box/web/1" || id.Folder != "web" || id.Title == nil || *id.Title != "web/1" {
+	if id.Schema != sessions.IdentitySchema || id.Host != "box" || id.ID != "cse_a" || id.Address == nil || *id.Address != "box/web/1" || id.Folder != "web" || id.Title == nil || *id.Title != "web/1" {
 		t.Errorf("identity %+v", id)
 	}
 	if id.Model == nil || *id.Model != "claude-opus-4-6-20260101" {
@@ -357,13 +398,8 @@ func TestWhoamiGivesTheSessionItsModelContextTranscriptPathAndTheHostsTime(t *te
 	if c.WindowTokens == nil || *c.WindowTokens != 200000 || c.Percent == nil || *c.Percent != 25.1 {
 		t.Errorf("window %v percent %v, want the model's 200,000 and 25.1", c.WindowTokens, c.Percent)
 	}
-	now := w.Clock.Now()
-	if id.UTC != now.UTC().Format(time.RFC3339) {
-		t.Errorf("utc %q, want %q", id.UTC, now.UTC().Format(time.RFC3339))
-	}
-	if _, err := time.Parse(time.RFC3339, id.Now); err != nil || id.TimeZone == "" ||
-		!regexp.MustCompile(`^[+-]\d\d:\d\d$`).MatchString(id.UTCOffset) {
-		t.Errorf("host time: now %q zone %q offset %q", id.Now, id.TimeZone, id.UTCOffset)
+	if at, err := time.Parse(time.RFC3339, id.Now); err != nil || !at.Equal(w.Clock.Now().Truncate(time.Second)) || id.TimeZone == "" || id.NotRead == nil {
+		t.Errorf("host time: now %q zone %q, not read %v", id.Now, id.TimeZone, id.NotRead)
 	}
 	// The read is kept in the record, so the list shows it afterwards.
 	if e := w.entry("cse_a"); e.Context == nil || e.Context.UsedTokens != 50100 || e.Model != "claude-opus-4-6-20260101" {
@@ -447,7 +483,7 @@ func TestAFoldersNewestSignalTimeIsReadableFromTheRecordsOfItsEndedSessions(t *t
 	}
 }
 
-func TestASessionOpenedByHandKeepsTurnsAnEndTimeAndItsLastSignalTime(t *testing.T) {
+func TestASessionOpenedByHandHasAnEndTimeAndItsLastSignalTimeButNoTurnsAndNoActivity(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.356", nil)
 	hand := func(event string, payload map[string]string) {
@@ -463,12 +499,15 @@ func TestASessionOpenedByHandKeepsTurnsAnEndTimeAndItsLastSignalTime(t *testing.
 	hand("SessionStart", base)
 	w.Advance(time.Minute)
 	hand("UserPromptSubmit", map[string]string{"cwd": "/srv/web", "session_id": "local-1", "prompt": "hi"})
+	if e := w.entry("local-1"); e.State != "active" || e.Entry.Turns != nil || e.Entry.Activity != nil {
+		t.Fatalf("in a turn: %+v", e)
+	}
 	last := w.Clock.Now()
 	w.Advance(time.Minute)
 	hand("SessionEnd", map[string]string{"cwd": "/srv/web", "session_id": "local-1", "reason": "logout"})
 	e := w.entry("local-1")
-	if e.Turns != 1 || e.EndedAt == nil || !e.EndedAt.Equal(w.Clock.Now()) {
-		t.Fatalf("turns %d, end %v", e.Turns, e.EndedAt)
+	if e.Entry.Turns != nil || e.Entry.Activity != nil || e.EndedAt == nil || !e.EndedAt.Equal(w.Clock.Now()) {
+		t.Fatalf("turns %v, activity %v, end %v", e.Entry.Turns, e.Entry.Activity, e.EndedAt)
 	}
 	if !e.LastSignalAt.Equal(w.Clock.Now()) || last.Equal(w.Clock.Now()) {
 		t.Fatalf("last signal %v, want the end's %v", e.LastSignalAt, w.Clock.Now())

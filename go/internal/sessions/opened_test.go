@@ -25,7 +25,7 @@ func (w *world) open(pid int, start time.Time, a sessions.OpenedArgs) api.Respon
 	return r
 }
 
-func (w *world) entryOf(id string) *sessions.Entry {
+func (w *world) entryOf(id string) *entry {
 	w.t.Helper()
 	for _, e := range w.list(true) {
 		if e.ID == id {
@@ -45,7 +45,7 @@ func TestASessionNestboxClaudeOpensIsListedUntilItsProcessEnds(t *testing.T) {
 			t.Fatalf("%s: %+v", c.name, r.Error)
 		}
 		e := w.entryOf(c.listed)
-		if e == nil || e.Folder != "web" || e.Kind != "manual" || e.State != "active" || e.Activity != "idle" || e.Address != "" {
+		if e == nil || e.Folder != "web" || e.Kind != "by_hand" || e.State != "active" || e.Entry.Activity != nil || e.Entry.Turns != nil || e.Address != "" {
 			t.Fatalf("%s: listed as %+v", c.name, e)
 		}
 		if w.c.Facts().Busy(ipc.Folder("web")) {
@@ -94,7 +94,7 @@ func TestNestboxClaudeNeverTakesAServiceSessionsRow(t *testing.T) {
 	if e := w.entryOf("cse_a"); e == nil || e.Kind != "service" || e.Address == "" {
 		t.Fatalf("the service's session is now %+v", e)
 	}
-	if e := w.entryOf("pid:900"); e == nil || e.Kind != "manual" {
+	if e := w.entryOf("pid:900"); e == nil || e.Kind != "by_hand" {
 		t.Fatalf("the opened one: %+v", e)
 	}
 }

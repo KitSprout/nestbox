@@ -1,6 +1,7 @@
 package history
 
 import (
+	"math"
 	"strconv"
 	"time"
 
@@ -21,6 +22,20 @@ type ContextUse struct {
 	// session is not active.
 	CacheUntil *time.Time `json:"cache_until" as:"cache_expires_at" doc:"when the prompt cache runs out, estimated"`
 	CacheTTL   *int64     `json:"cache_ttl" as:"cache_ttl_seconds" doc:"the cache's lifetime in seconds"`
+	NotRead    []string   `json:"not_read" doc:"the names of the fields of this object that could not be read"`
+}
+
+// Use is the context use of the tokens at a reply, of a window of a size from a source;
+// 0 is a size that is not known.
+func Use(tokens int64, at time.Time, window int64, source string) *ContextUse {
+	u := &ContextUse{UsedTokens: tokens, WindowSource: source, ResponseAt: at.UTC(), NotRead: []string{}}
+	if window <= 0 {
+		u.NotRead = append(u.NotRead, "window_tokens", "window_source", "percent")
+		return u
+	}
+	p := math.Round(float64(tokens)*1000/float64(window)) / 10
+	u.WindowTokens, u.Percent = &window, &p
+	return u
 }
 
 // ContextText is the context as the sessions tables write it: the tokens in
@@ -33,11 +48,14 @@ func ContextText(u *ContextUse) string {
 	return s
 }
 
-// WithCache adds the cache's end for a lifetime ttl; 0 leaves it unknown.
+// WithCache adds the cache's end of an active session for a lifetime ttl; 0 is one that
+// is not known.
 func (u *ContextUse) WithCache(ttl time.Duration) *ContextUse {
-	if ttl > 0 {
-		until, secs := u.ResponseAt.Add(ttl), int64(ttl/time.Second)
-		u.CacheUntil, u.CacheTTL = &until, &secs
+	if ttl <= 0 {
+		u.NotRead = append(u.NotRead, "cache_expires_at", "cache_ttl_seconds")
+		return u
 	}
+	until, secs := u.ResponseAt.Add(ttl), int64(ttl/time.Second)
+	u.CacheUntil, u.CacheTTL = &until, &secs
 	return u
 }

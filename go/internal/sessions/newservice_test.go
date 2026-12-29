@@ -134,19 +134,19 @@ func TestAHookOfANewServiceBeforeItsStateIsHandledIsPlacedOnceItIsAndMakesNoHand
 		w.spoolAs("sig-first", "SessionStart", payload, "cse_new", 600, keeperPID)
 	}
 	for _, e := range w.list(true) {
-		if e.Kind == "manual" {
+		if e.Kind == "by_hand" {
 			t.Fatalf("a hook under the keeper's new service made a session opened by hand: %+v", e)
 		}
 	}
 	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 600, Start: coretest.Start})
 	w.Settle()
-	var got []sessions.Entry
+	var got []entry
 	for _, e := range w.list(true) {
-		if e.ID == "cse_new" || e.ID == "local-9" || e.Kind == "manual" {
+		if e.ID == "cse_new" || e.ID == "local-9" || e.Kind == "by_hand" {
 			got = append(got, e)
 		}
 	}
-	if len(got) != 1 || got[0].ID != "cse_new" || got[0].Folder != "web" || got[0].Kind == "manual" ||
+	if len(got) != 1 || got[0].ID != "cse_new" || got[0].Folder != "web" || got[0].Kind == "by_hand" ||
 		got[0].State != "active" {
 		t.Fatalf("after the service's state was handled: %+v", got)
 	}
@@ -186,13 +186,13 @@ func TestAHookOfASessionOpenedByHandOverTheSocketIsStillRecordedAsManual(t *test
 	if r := w.socketSignal(coredecl.SignalArgs{Event: "SessionStart", ID: "sig-hand", Payload: payload}); !r.OK {
 		t.Fatalf("the hand hook: %+v", r.Error)
 	}
-	var got []sessions.Entry
+	var got []entry
 	for _, e := range w.list(true) {
 		if e.ID == "local-7" {
 			got = append(got, e)
 		}
 	}
-	if len(got) != 1 || got[0].Kind != "manual" || got[0].Folder != "web" {
+	if len(got) != 1 || got[0].Kind != "by_hand" || got[0].Folder != "web" {
 		t.Fatalf("listed: %+v", got)
 	}
 }
@@ -212,7 +212,7 @@ func TestAServiceIsKnownToAWardenStartedAfterTheClockWasSet(t *testing.T) {
 		t.Fatalf("the hook was refused: %+v", r.Error)
 	}
 	for _, e := range w.list(true) {
-		if e.ID == "cse_a" && e.Kind != "manual" && e.Folder == "web" {
+		if e.ID == "cse_a" && e.Kind != "by_hand" && e.Folder == "web" {
 			return
 		}
 	}
