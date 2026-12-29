@@ -77,6 +77,9 @@ func (p *pair) connect(t *testing.T) (*Link, net.Conn) {
 	}
 	there := end(fds[1])
 	t.Cleanup(func() { there.Close() })
+	if err := there.SetReadDeadline(realClock.Now().Add(patience)); err != nil { // a line that does not come ends the test
+		t.Fatal(err)
+	}
 	return p.c.Link(end(fds[0])), there
 }
 

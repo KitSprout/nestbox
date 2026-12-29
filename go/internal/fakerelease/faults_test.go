@@ -440,7 +440,7 @@ func TestASlowDownloadThatGoesOnIsNotAbandoned(t *testing.T) {
 	t.Parallel()
 	both(t, false, func(t *testing.T, u *under) {
 		const pieces = 4
-		next := make(chan struct{})
+		next := make(chan struct{}, pieces) // it ends early only with an error, which ended tells
 		u.f.path = u.exe
 		u.f.fault = func(w http.ResponseWriter, r *http.Request, _ int) bool {
 			w.Header().Set("Content-Length", strconv.Itoa(len(exe)))

@@ -2,6 +2,7 @@ package clocktest
 
 import (
 	"fmt"
+	"runtime/debug"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ func until(limit time.Duration, what string, ok func() bool) {
 	real := clock.Real()
 	for end := real.Now().Add(limit); !ok(); {
 		if !real.Now().Before(end) {
+			debug.SetTraceback("all") // what was waited for stands in another goroutine
 			panic(fmt.Sprintf("clocktest: waited %s for %s", limit, what))
 		}
 		<-real.NewTimer(untilPause).C()

@@ -380,7 +380,7 @@ func TestEveryPipeIsClosed(t *testing.T) { // alone, since it counts the files o
 	c := channel.New(nil, realClock)
 	before := 0
 	up := filepath.Join(t.TempDir(), "up")
-	reads := "echo up > '" + up + "'; cat" // a shell can pass over a SIGINT before its first command
+	reads := "echo up > '" + up + "'; exec cat" // a shell passes over a SIGINT while it waits for its command
 	for i, script := range []string{"echo warm", "echo x; exit 3", "", holder, reads} {
 		if i == 1 {
 			before = open()

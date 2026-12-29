@@ -840,7 +840,7 @@ func TestSecondKeeperExitsAndKillsNothing(t *testing.T) {
 		}
 	case <-within(patience):
 		cancel()
-		<-done
+		clocktest.Receive(t, "the end of the second keeper", done)
 		t.Fatal("the second keeper ran")
 	}
 	if len(sink.Find("keeper", "keeper.lock", "keeper_running", "")) != 1 {

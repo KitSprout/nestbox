@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -722,9 +721,7 @@ func (w *jobWarden) Call(ctx context.Context, req api.Request) (api.Response, er
 
 // untilWaiting returns once install sleeps on the test's clock.
 func (m *host) untilWaiting() {
-	for m.clk.Waiters() == 0 {
-		runtime.Gosched()
-	}
+	clocktest.Until("install to sleep", func() bool { return m.clk.Waiters() > 0 })
 }
 
 func TestAJobThatMayNotBeCutShortIsWaitedFor(t *testing.T) {
