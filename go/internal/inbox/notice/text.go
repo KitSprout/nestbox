@@ -220,11 +220,14 @@ func Tell(rows map[string][]Row) string {
 		"write that line alone and end the turn; in one that ran already, go on with your work after it."
 }
 
-// needsAnother is the line below a notice that is shown in place of the session showIn, in
-// the setting key, that was to tell it.
-func needsAnother(key, showIn string, plain func(string) string) string {
-	if showIn == "" {
-		return key + " names no session that tells of it: set one"
+// needs is the line below a notice that is shown in the user's turn in place of a turn of its
+// own: the session showIn is not to be had, or it has no timing.
+func needs(group, showIn string, session bool, plain func(string) string) string {
+	switch {
+	case !session:
+		return group + ".way scheduled needs a time: set " + group + ".timing"
+	case showIn == "":
+		return group + ".show_in names no session that tells of it: set one"
 	}
-	return "It needs another session: " + plain(outside(showIn)) + " (" + key + ") is archived, gone or of another account"
+	return "It needs another session: " + plain(outside(showIn)) + " (" + group + ".show_in) is archived, gone or of another account"
 }

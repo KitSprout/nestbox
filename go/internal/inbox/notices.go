@@ -120,9 +120,9 @@ func (m *Module) noticeOp(call *core.Call) {
 func (m *Module) noticed(call *core.Call, id string) {
 	session := call.Caller.Session
 	if t := m.talks[session]; t != nil {
-		what := t.notices.Written(id)
+		told := t.notices.Reported(id)
 		if err := m.c.Tx(func(tx *store.Tx) error {
-			return tables.SetNoticed(tx, items.NextTurn, session, ms(m.c.Now()), what...)
+			return tables.SetNoticed(tx, items.NextTurn, session, told.At, told.What...)
 		}); err != nil {
 			m.c.Log().WarnErr("inbox.notice", logx.Code(err, "db_write"), "what the user was shown could not be recorded; it is shown again")
 		}

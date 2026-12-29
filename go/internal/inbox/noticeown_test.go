@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/question"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/inbox"
@@ -224,20 +224,59 @@ func TestANoticeByTwoWays(t *testing.T) {
 func TestTheAnswersToTheSettingsOfANoticeThatBeginsTurns(t *testing.T) {
 	t.Parallel()
 	w := telling(t, "")
-	refused := func(key, now string) string {
-		if err := core.SettingRefused(w.c, key, "", "", now); err != nil {
-			return err.Error()
-		}
-		return ""
-	}
-	if got := refused("inbox.notice.way", `"automatic"`); !strings.Contains(got, "of the entry there is entry/1") {
-		t.Errorf("without a session: %q", got)
-	}
 	w.settings(w.h.Layout.HostSettings, toldInEntry)
-	if got := refused("inbox.notice.way", `"automatic"`); got != "" {
+	if got := w.c.SettingSays("inbox.notice.way", ""); got != "Nestbox begins a turn in entry/1 as soon as there is something to tell: each one spends usage and reads that session's whole context." {
 		t.Errorf("%q", got)
 	}
-	if got := w.c.SettingSays("inbox.notice.way", ""); got != "nestbox begins a turn in entry/1 as soon as there is something to tell: each one spends usage and reads that session's whole context." {
+}
+
+// An event that opens is told of at once, though nothing else happens on the host.
+func TestAnEventIsToldOfAsItOpens(t *testing.T) {
+	t.Parallel()
+	w := telling(t, "[events.notice]\nway = \"automatic\"\nshow_in = \"entry/1\"\ncodes = \"test_action\"\n")
+	w.c.Emit(codeAction, events.Occurrence{Folder: "web", What: "Something is wrong."})
+	w.h.Settle()
+	w.wantNotice(1, "an event")
+	contains(t, w.lineTaken("entry", "e"), "Nestbox events: 1 open event that needs the user (test_action)")
+	w.turnEnds("entry", "e")
+	w.c.Emit(codeAction, events.Occurrence{Folder: "web", What: "Something is wrong."})
+	w.h.Settle()
+	w.wantNotice(1, "the same once more")
+}
+
+// A clock that is set back has nothing told twice.
+func TestAClockThatIsSetBackBeginsNoSecondTurn(t *testing.T) {
+	t.Parallel()
+	w := telling(t, toldInEntry+"repeat = \"once\"\n")
+	w.status["e"] = "busy"
+	w.mustSend("w1", "box/notes", "one")
+	w.h.Clock.Advance(-10 * time.Minute)
+	w.status["e"] = "idle"
+	for range 20 {
+		w.h.Advance(time.Minute)
+		if n := len(w.lines); n > 0 && w.status["e"] == "idle" && w.told() == 0 {
+			w.lineTaken("entry", "e")
+			w.turnEnds("entry", "e")
+		}
+	}
+	w.wantNotice(1, "the clock was set back")
+}
+
+// Where no time is set, the user's turns show it and say so.
+func TestAScheduledNoticeWithoutATimeIsShownInTheUsersTurns(t *testing.T) {
+	t.Parallel()
+	w := telling(t, "[inbox.notice]\nway = \"scheduled\"\nshow_in = \"entry/1\"\nformat = \"folded_line\"\n")
+	w.mustSend("w1", "box/notes", "one")
+	if got := w.turnShows("web", "w1"); got != "Nestbox inbox: 1 unclaimed (web/1)\ninbox.notice.way scheduled needs a time: set inbox.notice.timing" {
 		t.Errorf("%q", got)
+	}
+}
+
+// The service of the session that tells lets nestbox's line in.
+func TestANoticeThatBeginsTurnsCountsAsAnItemThatDoes(t *testing.T) {
+	t.Parallel()
+	w := telling(t, toldInEntry)
+	if !records.DeliveryOf(w.c, "entry").Turns || records.DeliveryOf(w.c, "web").Turns {
+		t.Error("not in the entry alone")
 	}
 }

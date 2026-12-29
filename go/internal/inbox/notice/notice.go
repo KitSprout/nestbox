@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"nestbox/internal/core"
@@ -50,12 +51,20 @@ const (
 	eventsGroup = "events.notice"
 )
 
+var groups = map[string]string{plan.NoticeInbox: inboxGroup, plan.NoticeEvents: eventsGroup}
+
 const formTakes = "`folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}`"
 
 // ownTurns says of the ways automatic and scheduled what they do.
 const ownTurns = "`automatic` tells of them as soon as one is unclaimed, `scheduled` at the times of `inbox.notice.timing`: nestbox begins a turn in " +
 	"the session of `inbox.notice.show_in`, once it is idle, and Claude says in one line how many there are and from whom. Each such turn " +
-	"spends usage and reads that session's whole context. None begins while a usage limit is met."
+	"spends usage and reads that session's whole context. None begins while a usage limit is met.\n\n" +
+	letsIn
+
+// letsIn says what the ways let into a session beside nestbox's own line.
+const letsIn = "Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting `crossSessionInbound` at " +
+	"`accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other " +
+	"sessions send with Claude Code's own tools then come into a session that skips these questions too."
 
 const timingTakes = "a table with `at` and `days`, or `every`, such as `{at = \"18:00\"}`"
 
@@ -86,7 +95,7 @@ var (
 	keyInboxRepeat = settings.OptString(inboxGroup+".repeat", decl.Host, settings.Confirm(decl.AtOnce), settings.Takes("`always`, `once` or a length of time"), settings.Valid(checkRepeat),
 		settings.Doc("When the notice comes again while nothing is new: always, after a length of time, or once, not at all; unset: always with next_turn, else after a day."),
 		settings.Details("`always` is at each of your turns and at each time of `scheduled`; `automatic`, which would begin one turn after another, "+
-			"takes it as a day. A new message brings the whole notice back, with those that it has told of before."),
+			"takes it as a day, and never comes again within the hour. A new message brings the whole notice back, with those that it has told of before."),
 		settings.Example("once", "Be shown the notice again only when there is something new."),
 		settings.Example("4h", "Be shown it again after four hours, or when there is something new."))
 	keyInboxFrom = settings.Texts(inboxGroup+".from", nil, decl.Host, settings.Confirm(decl.AtOnce), settings.DefaultText("unset"),
@@ -113,9 +122,9 @@ var (
 		settings.Example("entry/1", "Be told in a session of the entry."))
 	keyEventsWay = settings.Texts(eventsGroup+".way", []string{off}, decl.Host, settings.Confirm(decl.AtOnce), settings.OneOf(off, items.NextTurn, items.Automatic, items.Scheduled), settings.Valid(checkWay),
 		settings.Doc("Whether nestbox tells you of open events that need you: with your next turn in any session, or in a turn of its own in one session, which spends usage; or not at all."),
-		settings.Details("As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage. It is left "+
-			"out in a turn in which the session listed the events. Each notice of `automatic` and `scheduled` is a turn of its own, which spends "+
-			"usage."),
+		settings.Details("As `inbox.notice.way`, for the events that `nestbox events` lists as open. With `next_turn` Claude is not given it and it spends no usage; "+
+			"it is left out in a turn in which the session listed the events. Each notice of `automatic` and `scheduled` is a turn of its own, which "+
+			"spends usage.\n\n"+letsIn),
 		settings.Example("next_turn", "Be shown in your turns what needs you."))
 	keyEventsFormat = settings.String(eventsGroup+".format", formatDefault, decl.Host, settings.Confirm(decl.AtOnce), settings.Takes(formTakes), settings.Valid(checkForm),
 		settings.Doc("How the notice of events looks, as inbox.notice.format."),
@@ -141,6 +150,7 @@ var (
 		settings.Example(`'{at = ["09:00", "18:00"], days = ["mon", "fri"]}'`, "Be told twice on two days of the week."))
 	keyEventsShowIn = settings.OptString(eventsGroup+".show_in", decl.Host, settings.Confirm(decl.AtOnce), settings.Takes("a session's address, such as `entry/1`"), settings.Valid(checkText),
 		settings.Doc("The session that tells of events with the ways automatic and scheduled, which need it."),
+		settings.Details("As `inbox.notice.show_in`: each notice is a turn there, which spends usage."),
 		settings.Example("entry/1", "Be told in a session of the entry."))
 )
 
@@ -178,8 +188,8 @@ func checkRepeat(v string) error {
 	if v == always || v == once {
 		return nil
 	}
-	if d, err := settings.ParseDuration(v); err != nil || d <= 0 {
-		return fmt.Errorf("%q is not always, once or a length of time such as \"24h\"", v)
+	if d, err := settings.ParseDuration(v); err != nil || d < time.Minute {
+		return fmt.Errorf("%q is not always, once or a length of time of a minute or more, such as \"24h\"", v)
 	}
 	return nil
 }
@@ -199,10 +209,9 @@ func checkTexts(list []string) error {
 }
 
 // Refused says why a value that somebody sets for a setting of a notice cannot be taken
-// on this host: a sender, an event, a folder or a session that it does not know, or a way
-// without what it needs. now is the value as TOML text, "" where the setting is taken out.
-// It is nil for any other setting.
-func Refused(set *settings.Set, key, now string, k items.Known) error {
+// on this host: a sender, an event, a folder or a session that it does not know. now is the
+// value as TOML text, "" where the setting is taken out. It is nil for any other setting.
+func Refused(key, now string, k items.Known) error {
 	var check func(string) error
 	switch key {
 	case keyInboxFrom.Name():
@@ -216,17 +225,7 @@ func Refused(set *settings.Set, key, now string, k items.Known) error {
 			}
 			return nil
 		}
-	case keyInboxWay.Name():
-		return lacks(set, plan.NoticeInbox, settings.TextsOf(now), k)
-	case keyEventsWay.Name():
-		return lacks(set, plan.NoticeEvents, settings.TextsOf(now), k)
-	case keyInboxShowIn.Name(), keyEventsShowIn.Name(), keyInboxTiming.Name(), keyEventsTiming.Name():
-		if now == "" {
-			return needed(set, key)
-		}
-		if key == keyInboxTiming.Name() || key == keyEventsTiming.Name() {
-			return nil
-		}
+	case keyInboxShowIn.Name(), keyEventsShowIn.Name():
 		check = func(v string) error {
 			address, err := items.ReadSession(v, k.Hosts)
 			if err == nil {
@@ -245,26 +244,39 @@ func Refused(set *settings.Set, key, now string, k items.Known) error {
 	return nil
 }
 
-// lacks says what ways need that is not set.
-func lacks(set *settings.Set, name string, ways []string, k items.Known) error {
-	s := Of(set, name, k.Hosts)
-	automatic, scheduled := slices.Contains(ways, items.Automatic), slices.Contains(ways, items.Scheduled)
-	group := map[string]string{plan.NoticeInbox: inboxGroup, plan.NoticeEvents: eventsGroup}[name]
-	var keys, says []string
-	if (automatic || scheduled) && s.showIn == "" {
-		keys, says = append(keys, group+".show_in"), append(says, group+".show_in names the session that tells; "+entrySessions(k))
+// Next says of settings that a change of keys would leave what a way of a notice lacks then,
+// and else what it costs.
+func Next(set *settings.Set, keys []string, k items.Known) (note string, refused error) {
+	var out []string
+	for _, name := range Names {
+		group := groups[name]
+		if !slices.ContainsFunc(keys, func(key string) bool {
+			field, is := strings.CutPrefix(key, group+".")
+			return is && slices.Contains([]string{"way", "show_in", "timing", "repeat"}, field)
+		}) {
+			continue
+		}
+		s := Of(set, name, k.Hosts)
+		if !s.Automatic && !s.Scheduled {
+			continue
+		}
+		way := items.Automatic
+		if s.Scheduled {
+			way = items.Scheduled
+		}
+		var says []string
+		if s.showIn == "" {
+			says = append(says, group+".show_in names the session that tells; "+entrySessions(k))
+		}
+		if s.Untimed {
+			says = append(says, group+`.timing says when, such as {at = "18:00"}`)
+		}
+		if len(says) > 0 {
+			return "", fmt.Errorf("%s.way %s needs what is not set: %s", group, way, strings.Join(says, "; "))
+		}
+		out = append(out, s.cost())
 	}
-	if scheduled && !s.timed {
-		keys, says = append(keys, group+".timing"), append(says, group+`.timing says when, such as {at = "18:00"}`)
-	}
-	if len(keys) == 0 {
-		return nil
-	}
-	word := items.Automatic
-	if scheduled {
-		word = items.Scheduled
-	}
-	return core.NeedsSettings{Keys: keys, Err: fmt.Errorf("%s needs what is not set yet: %s", word, strings.Join(says, "; "))}
+	return strings.Join(out, " "), nil
 }
 
 func entrySessions(k items.Known) string {
@@ -272,21 +284,6 @@ func entrySessions(k items.Known) string {
 		return "of the entry there is " + l
 	}
 	return "the entry has no session yet"
-}
-
-// needed says which way a setting cannot be taken out for.
-func needed(set *settings.Set, key string) error {
-	for _, name := range Names {
-		s := Of(set, name, nil)
-		way, showIn, timing := keyInboxWay.Name(), keyInboxShowIn.Name(), keyInboxTiming.Name()
-		if name == plan.NoticeEvents {
-			way, showIn, timing = keyEventsWay.Name(), keyEventsShowIn.Name(), keyEventsTiming.Name()
-		}
-		if key == showIn && (s.Automatic || s.Scheduled) || key == timing && s.Scheduled {
-			return core.NeedsSettings{Keys: []string{way}, Err: fmt.Errorf("%s needs it; change that first", way)}
-		}
-	}
-	return nil
 }
 
 func checkCode(code string) error {
@@ -304,7 +301,6 @@ type Setting struct {
 	plan.Notice
 	format, first string
 	showIn        string // as it is written
-	timed         bool   // a timing is set
 }
 
 // Of reads the settings of a notice. hosts are the names that this host has and had.
@@ -331,9 +327,10 @@ func Of(set *settings.Set, name string, hosts []string) Setting {
 	out.Turn = slices.Contains(ways, items.NextTurn)
 	out.Automatic, out.Scheduled = slices.Contains(ways, items.Automatic), slices.Contains(ways, items.Scheduled)
 	out.ShowIn, _ = items.ReadSession(out.showIn, hosts)
+	out.Untimed = out.Scheduled
 	if timing.Set {
 		if s, err := items.Timing(timing.V); err == nil {
-			out.Timing, out.timed = s, true
+			out.Timing, out.Untimed = s, false
 		}
 	}
 	switch repeat.V {
@@ -357,24 +354,25 @@ func Turns(set *settings.Set, folder string, hosts []string) bool {
 	})
 }
 
-// Says is what a changed setting of a notice does that its value does not show.
-func Says(set *settings.Set, key string, hosts []string) string {
-	name := plan.NoticeInbox
-	if strings.HasPrefix(key, eventsGroup+".") {
-		name = plan.NoticeEvents
-	}
-	s := Of(set, name, hosts)
-	if !IsKey(key) || !s.Automatic && !s.Scheduled || s.ShowIn == "" {
-		return ""
-	}
+// cost is what the turns that a notice begins cost, and where and when it begins them.
+func (s Setting) cost() string {
 	var when []string
 	if s.Automatic {
 		when = append(when, "as soon as there is something to tell")
 	}
-	if s.Scheduled && s.timed {
+	if s.Scheduled {
 		when = append(when, items.When(s.Timing))
 	}
-	return "nestbox begins a turn in " + s.ShowIn + " " + strings.Join(when, " and ") + ": each one spends usage and reads that session's whole context."
+	return "Nestbox begins a turn in " + s.ShowIn + " " + strings.Join(when, " and ") + ": each one spends usage and reads that session's whole context."
+}
+
+// Says is what a changed setting of a notice does that its value does not show.
+func Says(set *settings.Set, key string, hosts []string) string {
+	if !IsKey(key) {
+		return ""
+	}
+	note, _ := Next(set, []string{key}, items.Known{Hosts: hosts})
+	return note
 }
 
 // Form is the form in which something is shown; first says that a session shows

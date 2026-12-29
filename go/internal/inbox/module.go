@@ -41,6 +41,7 @@ import (
 	"nestbox/internal/inbox/rules"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
+	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
 
@@ -154,6 +155,15 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnFact(facts.FactAccount, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnFact(facts.FactEnabled, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnService(facts.FactStartedUnder, decl.HoldsSessions, core.Act, func(facts.Change) { m.look() }))
+	c.Contribute(core.NextSettings(func(next *settings.Set, keys []string) (string, error) {
+		k, _ := m.nameable()
+		return notice.Next(next, keys, k)
+	}))
+	c.On(core.OnNotify(core.NotifyEventOpened, core.Act, func(any) {
+		if notice.Of(c.Settings(), plan.NoticeEvents, nil).Automatic {
+			m.look()
+		}
+	}))
 	c.On(core.OnNotify(jobs.Notify, core.Act, func(any) { m.look() })) // a notice waits for their end
 	c.On(core.OnNotify(core.NotifyEventsListed, core.Act, m.onEventsListed))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))

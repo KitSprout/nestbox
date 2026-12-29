@@ -93,14 +93,6 @@ func (p *many) leftOut(setting, items string) {
 	p.note("Left out, as nothing changes: " + items + " in " + setting)
 }
 
-// setsToo says that the change sets every setting too without which err holds.
-func setsToo(changes []stored.Part, err error) bool {
-	var needs core.NeedsSettings
-	return errors.As(err, &needs) && !slices.ContainsFunc(needs.Keys, func(key string) bool {
-		return !slices.ContainsFunc(changes, func(c stored.Part) bool { return c.Key == key })
-	})
-}
-
 // many works out a change of several settings from the files as they are now:
 // each value checked against its key, and the files, the blacklist and the
 // start options as they are once every setting is changed.
@@ -189,7 +181,7 @@ func (m *Module) many(a stored.Many) (*many, error) {
 			c.Old = stored.InJSON(old)
 		}
 		if e.Set == nil { // no revert, which writes back what stood there
-			if err := core.SettingRefused(m.c, t.key.Name(), t.of(), values.Text(t.key, cur, t.folder), text); err != nil && !setsToo(a.Changes, err) {
+			if err := core.SettingRefused(m.c, t.key.Name(), t.of(), values.Text(t.key, cur, t.folder), text); err != nil {
 				return nil, stored.Usage(t.key.Name() + ": " + err.Error() + ".")
 			}
 		}
@@ -220,6 +212,17 @@ func (m *Module) many(a stored.Many) (*many, error) {
 	next, err := m.after(p)
 	if err != nil {
 		return nil, err
+	}
+	keys := make([]string, len(p.Keys))
+	for i, k := range p.Keys {
+		keys[i] = k.Name
+	}
+	notes, err := core.SettingsNext(m.c, next, keys...)
+	if err != nil {
+		return nil, stored.Usage(sentence(err))
+	}
+	for _, n := range notes {
+		p.note(n)
 	}
 	if slices.Contains(options, "") {
 		options = []string{""}

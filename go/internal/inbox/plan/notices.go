@@ -25,8 +25,10 @@ type Telling struct {
 	// First says that something of it is new to the session.
 	First bool
 	// NeedsSession says that it is shown here since the session that was to tell
-	// of it is archived, gone or of another account.
-	NeedsSession bool
+	// of it is archived, gone or of another account, NeedsTiming since no time is set
+	// for it.
+	NeedsSession, NeedsTiming bool
+	At                        time.Time // when it counts as told, as Own's
 	// SendersOnly says that no first words are shown.
 	SendersOnly bool
 }
@@ -109,7 +111,7 @@ func (p *Planner) told() tellings {
 // tells says that the session of the notice can tell of it.
 func (p *Planner) tells(n Notice) bool {
 	s := p.sessions[n.ShowIn]
-	return s != nil && !p.other(s.Account) && !p.gone(n.ShowIn)
+	return s != nil && !p.other(s.Account) && !p.gone(n.ShowIn) && !p.in.Folders[s.Folder].OtherAccount
 }
 
 // ForNotice is what the notice shows at the end of a turn that the user began in
@@ -117,16 +119,19 @@ func (p *Planner) tells(n Notice) bool {
 func (p *Planner) ForNotice(name, session string) Telling {
 	q := *p // a look at a session notes no time to look again
 	n, s := q.notice(name), q.sessions[session]
-	instead := (n.Automatic || n.Scheduled) && !q.tells(n)
+	gone := (n.Automatic || n.Scheduled) && !q.tells(n)
+	instead := gone || n.Untimed
 	looked := s != nil && (name == NoticeInbox && s.Looked || name == NoticeEvents && s.LookedAtEvents)
 	if s == nil || !n.Turn && !instead || looked || q.other(s.Account) || q.in.Folders[s.Folder].OtherAccount ||
 		len(n.Folders) > 0 && !slices.Contains(n.Folders, s.Folder) {
 		return Telling{}
 	}
-	out := Telling{NeedsSession: instead, SendersOnly: q.in.Folders[s.Folder].SenderOnly}
+	out := Telling{NeedsSession: gone, NeedsTiming: n.Untimed, SendersOnly: q.in.Folders[s.Folder].SenderOnly}
 	told := q.told()
 	due := false
-	for _, t := range q.things(name) {
+	things := q.things(name)
+	out.At = q.tellAt(things)
+	for _, t := range things {
 		at, again := told.of(t, items.NextTurn, session)
 		due = due || !again || !n.Repeat.Once && (n.Repeat.Every <= 0 || !at.Add(n.Repeat.Every).After(q.in.Now))
 		out.First = out.First || !again
@@ -144,6 +149,25 @@ type Own struct {
 	Ways   []string  // by which it is told now
 	What   []string  // everything that it is about, the newest first
 	For    time.Time // the time of Timing that it is told for; zero for none
+	At     time.Time // when it counts as told
+}
+
+// leastRepeat is how soon the same is told again at the soonest by the way automatic: each
+// time is a turn, and one must not follow another.
+//
+//nestbox:fixed notice_repeat_least
+const leastRepeat = time.Hour
+
+// tellAt is when the things count as told that are told now: not before they came to be,
+// which a clock that was set back since would else have them do, and be told without end.
+func (p *Planner) tellAt(things []thing) time.Time {
+	at := p.in.Now
+	for _, t := range things {
+		if t.since.After(at) {
+			at = t.since
+		}
+	}
+	return at
 }
 
 // ForOwn is what the session tells now, in the turn that nestbox's line began there: also
@@ -170,6 +194,7 @@ func (p *Planner) own(name string) Own {
 	for _, t := range things {
 		out.What = append(out.What, t.id)
 	}
+	out.At = p.tellAt(things)
 	due := func(way string, again func(at time.Time) bool) bool {
 		return slices.ContainsFunc(things, func(t thing) bool {
 			at, before := told.of(t, way, "")
@@ -180,6 +205,9 @@ func (p *Planner) own(name string) Own {
 		r := n.Repeat
 		if r.Always {
 			r = Repeat{} // one turn would follow another
+		}
+		if r.Every > 0 {
+			r.Every = max(r.Every, leastRepeat)
 		}
 		if due(items.Automatic, func(at time.Time) bool {
 			if !r.Once {
@@ -199,7 +227,7 @@ func (p *Planner) own(name string) Own {
 // time is the time of the notice's schedule that is to be told for now; zero for none. One
 // that came while nobody could be told, such as while the host was off, has passed.
 func (p *Planner) time(n Notice) time.Time {
-	if !n.Scheduled {
+	if !n.Scheduled || n.Untimed {
 		return time.Time{}
 	}
 	due, next := n.Timing.Due(n.Since, n.Done, p.in.Now, p.zone)
@@ -214,6 +242,10 @@ func (p *Planner) time(n Notice) time.Time {
 func (p *Planner) notices(line func(Line) bool) {
 	for _, name := range []string{NoticeInbox, NoticeEvents} {
 		n, o := p.notice(name), p.own(name)
+		if n.Scheduled && n.Done.After(p.in.Now.Add(time.Minute)) {
+			p.change(TimePassed, KindNotice, "", p.in.Now, name) // from before the clock was set back
+			continue
+		}
 		if len(o.Ways) > 0 && line(Line{Kind: KindNotice, Session: n.ShowIn, What: o.What, Notice: name, For: o.For}) || !n.Scheduled {
 			if !o.For.IsZero() && !o.For.Equal(n.Waits) {
 				p.change(TimeWaits, KindNotice, "", o.For, name) // until its text is given

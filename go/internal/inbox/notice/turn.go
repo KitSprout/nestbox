@@ -55,7 +55,7 @@ type Turn struct {
 	// done are the notices that were shown in it, and texts what each text of the
 	// hook's told of.
 	done  []string
-	texts map[string][]string
+	texts map[string]Written
 }
 
 // Due are the notices that the event can show in the turn. It is asked at the end of a turn,
@@ -98,7 +98,7 @@ func (s Source) rows(name string, what []string, sendersOnly bool) []Row {
 
 // TellOwn is the text of a turn of the notices' own, and records what it tells of: it is told
 // as it is given, since a turn that began twice would cost more than one that was lost.
-func (s Source) TellOwn(tx *store.Tx, own []plan.Own, at time.Time) (string, error) {
+func (s Source) TellOwn(tx *store.Tx, own []plan.Own) (string, error) {
 	if len(own) == 0 {
 		return NothingToTell, nil
 	}
@@ -106,7 +106,7 @@ func (s Source) TellOwn(tx *store.Tx, own []plan.Own, at time.Time) (string, err
 	for _, o := range own {
 		rows[o.Notice] = s.rows(o.Notice, o.What, true)
 		for _, way := range o.Ways {
-			if err := tables.SetNoticed(tx, way, "", at, o.What...); err != nil {
+			if err := tables.SetNoticed(tx, way, "", o.At, o.What...); err != nil {
 				return "", err
 			}
 		}
@@ -141,7 +141,7 @@ func SetTime(tx *store.Tx, how plan.Outcome, name string, at time.Time) error {
 func Timings(set *settings.Set) []tables.ItemKey {
 	var out []tables.ItemKey
 	for _, name := range Names {
-		if s := Of(set, name, nil); s.Scheduled && s.timed {
+		if s := Of(set, name, nil); s.Scheduled && !s.Untimed {
 			out = append(out, timingKey(name, s))
 		}
 	}
@@ -156,6 +156,7 @@ func timingKey(name string, s Setting) tables.ItemKey {
 func (t *Turn) Text(event, id string, due []string, s Source) string {
 	below := event == decl.HookMessageDisplay
 	var out, what []string
+	var at time.Time
 	for _, name := range due {
 		tells := s.For(name)
 		format := s.Settings[name].Form(tells.First)
@@ -173,12 +174,15 @@ func (t *Turn) Text(event, id string, due []string, s Source) string {
 		}
 		rows := s.rows(name, tells.What, tells.SendersOnly)
 		text := Text(name, format, rows)
-		if tells.NeedsSession {
+		if tells.At.After(at) {
+			at = tells.At
+		}
+		if tells.NeedsSession || tells.NeedsTiming {
 			apart, plain := "\n", rowPlain
 			if below {
 				apart, plain = "\n\n", markdownPlain
 			}
-			text += apart + needsAnother(map[string]string{plan.NoticeInbox: inboxGroup, plan.NoticeEvents: eventsGroup}[name]+".show_in", s.Settings[name].showIn, plain)
+			text += apart + needs(groups[name], s.Settings[name].showIn, tells.NeedsSession, plain)
 		}
 		out, what, t.done = append(out, text), append(what, tells.What...), append(t.done, name)
 	}
@@ -186,17 +190,23 @@ func (t *Turn) Text(event, id string, due []string, s Source) string {
 		return ""
 	}
 	if t.texts == nil {
-		t.texts = map[string][]string{}
+		t.texts = map[string]Written{}
 	}
-	t.texts[id] = what
+	t.texts[id] = Written{what, at}
 	if below {
 		return strings.Join(out, "\n\n")
 	}
 	return strings.Join(out, "\n")
 }
 
-// Written is what the text for the request told of, which the hook has written.
-func (t *Turn) Written(id string) []string {
+// Written is what a text told of, and when that counts as told.
+type Written struct {
+	What []string
+	At   time.Time
+}
+
+// Reported is what the text for the request told of, which the hook has written.
+func (t *Turn) Reported(id string) Written {
 	what := t.texts[id]
 	delete(t.texts, id)
 	return what

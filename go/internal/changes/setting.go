@@ -175,7 +175,11 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		targetText = "the entry"
 	}
 	timing := m.reach(cur, next).timing(t.key.Effect(), sc.Now)
-	notes := append(modeNotes(t, now), startNotes(t, old, now)...)
+	notes, err := core.SettingsNext(m.c, next, t.key.Name())
+	if err != nil && r.RevertOf == "" {
+		return change.Plan{}, stored.Usage(sentence(err))
+	}
+	notes = append(append(modeNotes(t, now), startNotes(t, old, now)...), notes...)
 	since := m.setSince(r.RevertOf, t, old)
 	sentence, lines := m.settingText(t, old, now, timing, since, notes)
 	if sc.Remove && r.RevertOf == "" {
@@ -981,4 +985,10 @@ func lastLine(output string) string {
 		}
 	}
 	return ""
+}
+
+// sentence is an error of a module's as a sentence.
+func sentence(err error) string {
+	t := err.Error()
+	return strings.ToUpper(t[:1]) + t[1:] + "."
 }

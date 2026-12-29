@@ -297,6 +297,7 @@ type Notice struct {
 	Repeat                     Repeat    // the zero value is each way's own
 	Since                      time.Time // since when it is set so
 	Done                       time.Time // the last time of Timing that is done with
+	Untimed                    bool      // Scheduled is set and Timing is not
 	Waits                      time.Time // the time of Timing that waits for its session to be idle
 }
 

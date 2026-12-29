@@ -940,23 +940,29 @@ func (m *Module) keepLists() {
 	}
 }
 
+// nameable is what a setting can name on this host now.
+func (m *Module) nameable() (k items.Known, err error) {
+	err = m.c.Tx(func(tx *store.Tx) error {
+		w, err := m.lookWorld(tx)
+		w.sessions = slices.DeleteFunc(w.sessions, func(s records.SessionRecord) bool { return s.Gone })
+		k = m.known(w)
+		return err
+	})
+	return k, err
+}
+
 // settingRefused says why a delivery list cannot be set as now.
 func (m *Module) settingRefused(key, folder, was, now string) error {
 	list, is := lists.Of(key, folder)
 	if !is && !notice.IsKey(key) {
 		return nil
 	}
-	var k items.Known
-	if err := m.c.Tx(func(tx *store.Tx) error {
-		w, err := m.lookWorld(tx)
-		w.sessions = slices.DeleteFunc(w.sessions, func(s records.SessionRecord) bool { return s.Gone })
-		k = m.known(w)
-		return err
-	}); err != nil {
+	k, err := m.nameable()
+	if err != nil {
 		return err
 	}
 	if !is {
-		return notice.Refused(m.c.Settings(), key, now, k)
+		return notice.Refused(key, now, k)
 	}
 	return lists.Refuse(list, was, now, k)
 }

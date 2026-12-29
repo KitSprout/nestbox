@@ -67,6 +67,7 @@ func TestAValueThatANoticeDoesNotTake(t *testing.T) {
 		`format = "{count}\nmore"`:    "one line",
 		`first = "{count}\u2028more"`: "one line",
 		`repeat = "sometimes"`:        "always, once or a length of time",
+		`repeat = "1s"`:               "of a minute or more",
 		`repeat = "-1h"`:              "always, once or a length of time",
 		`folders = [""]`:              "names nothing",
 	} {
@@ -85,7 +86,7 @@ func TestAValueThatANoticeDoesNotTake(t *testing.T) {
 // What a host does not know is refused when it is set, and does no harm in a file.
 func TestANoticeOfWhatTheHostDoesNotKnowIsRefusedWhenItIsSet(t *testing.T) {
 	k := items.Known{Hosts: []string{"box"}, Folders: []string{"entry", "git"}, Sessions: []string{"entry/1", "entry/4", "git/2"}, Away: []string{"git/1"}}
-	none, _ := read(t, "")
+
 	for _, c := range []struct{ key, now, says string }{
 		{"inbox.notice.from", `["git", "box/git/1", "extension:backup", "person:kim"]`, ""},
 		{"inbox.notice.from", `"other/git/1"`, "it is a folder, a session such as git/3"},
@@ -103,27 +104,36 @@ func TestANoticeOfWhatTheHostDoesNotKnowIsRefusedWhenItIsSet(t *testing.T) {
 		{"inbox.notice.show_in", `"entry"`, "is no session"},
 		{"inbox.notice.show_in", `"entry/new"`, "is no session"},
 		{"inbox.notice.show_in", "", ""},
-		{"inbox.notice.way", `"next_turn"`, ""},
-		{"inbox.notice.way", `"automatic"`, "automatic needs what is not set yet: inbox.notice.show_in names the session that tells; of the entry there is entry/1, entry/4"},
-		{"events.notice.way", `["next_turn", "scheduled"]`, `events.notice.show_in names the session that tells; of the entry there is entry/1, entry/4; events.notice.timing says when`},
 	} {
-		err := notice.Refused(none, c.key, c.now, k)
+		err := notice.Refused(c.key, c.now, k)
 		if (err == nil) != (c.says == "") || err != nil && !strings.Contains(err.Error(), c.says) {
 			t.Errorf("%s = %s: %v, want %q", c.key, c.now, err, c.says)
 		}
 	}
 }
 
-func TestWhatAWayNeedsCannotBeTakenOutUnderIt(t *testing.T) {
+func TestAWayStandsOnlyWithWhatItNeeds(t *testing.T) {
 	set, rep := read(t, "[inbox.notice]\nway = \"scheduled\"\nshow_in = \"box/entry/1\"\ntiming = {at = \"18:00\"}\nrepeat = \"always\"\n[events.notice]\nway = \"automatic\"\nshow_in = \"git/2\"\n")
 	hosts := []string{"box"}
 	in := notice.Of(set, plan.NoticeInbox, hosts)
 	if len(rep.Problems) > 0 || !in.Scheduled || in.Automatic || in.Turn || in.ShowIn != "entry/1" || len(in.Timing.At) != 1 || !in.Timing.CatchUp {
 		t.Fatalf("%+v %v", in, rep.Problems)
 	}
-	for key, refused := range map[string]bool{"inbox.notice.show_in": true, "inbox.notice.timing": true, "events.notice.show_in": true, "events.notice.timing": false, "inbox.notice.repeat": false} {
-		if err := notice.Refused(set, key, "", items.Known{}); (err != nil) != refused {
-			t.Errorf("%s taken out: %v", key, err)
+	k := items.Known{Hosts: hosts, Folders: []string{"entry"}, Sessions: []string{"entry/1", "entry/4"}}
+	for host, says := range map[string]string{
+		`way = "automatic"`:                              `inbox.notice.way automatic needs what is not set: inbox.notice.show_in names the session that tells; of the entry there is entry/1, entry/4`,
+		`way = ["next_turn", "scheduled"]`:               `inbox.notice.show_in names the session that tells; of the entry there is entry/1, entry/4; inbox.notice.timing says when`,
+		"way = \"scheduled\"\nshow_in = \"entry/1\"":     `needs what is not set: inbox.notice.timing says when`,
+		"way = \"scheduled\"\ntiming = {every = \"6h\"}": `needs what is not set: inbox.notice.show_in names`,
+		"way = \"next_turn\"":                            "", "way = \"automatic\"\nshow_in = \"entry/1\"": "",
+	} {
+		next, _ := read(t, "[inbox.notice]\n"+host+"\n")
+		note, err := notice.Next(next, []string{"inbox.notice.show_in"}, k)
+		if (err == nil) != (says == "") || err != nil && !strings.Contains(err.Error(), says) || err == nil && strings.Contains(host, "automatic") != strings.Contains(note, "spends usage") {
+			t.Errorf("%s: %q %v", host, note, err)
+		}
+		if _, err := notice.Next(next, []string{"inbox.notice.format", "events.notice.way", "inbox.capacity"}, k); err != nil {
+			t.Errorf("%s, by a change of something else: %v", host, err)
 		}
 	}
 	for folder, turns := range map[string]bool{"entry": true, "git": true, "docs": false} {
@@ -131,7 +141,7 @@ func TestWhatAWayNeedsCannotBeTakenOutUnderIt(t *testing.T) {
 			t.Errorf("turns in %s: %v", folder, got)
 		}
 	}
-	const says = "nestbox begins a turn in entry/1 every day at 18:00: each one spends usage and reads that session's whole context."
+	const says = "Nestbox begins a turn in entry/1 every day at 18:00: each one spends usage and reads that session's whole context."
 	if got := notice.Says(set, "inbox.notice.way", hosts); got != says {
 		t.Errorf("%q", got)
 	}
@@ -140,7 +150,7 @@ func TestWhatAWayNeedsCannotBeTakenOutUnderIt(t *testing.T) {
 	}
 	// A file without what the way needs is read, and begins no turn.
 	set, rep = read(t, "[inbox.notice]\nway = [\"automatic\", \"scheduled\"]\n")
-	if s := notice.Of(set, plan.NoticeInbox, hosts); len(rep.Problems) > 0 || s.ShowIn != "" || notice.Turns(set, "entry", hosts) {
+	if s := notice.Of(set, plan.NoticeInbox, hosts); len(rep.Problems) > 0 || s.ShowIn != "" || !s.Untimed || notice.Turns(set, "entry", hosts) {
 		t.Errorf("%+v %v", s, rep.Problems)
 	}
 }

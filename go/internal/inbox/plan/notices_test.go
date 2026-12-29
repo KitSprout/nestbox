@@ -267,3 +267,36 @@ func TestWhatTheTurnOfANoticeTells(t *testing.T) {
 		t.Errorf("nothing is left: %+v", got)
 	}
 }
+
+func TestANoticeIsNotToldAgainWithoutEnd(t *testing.T) {
+	in := unclaimed(1)
+	in.Notices.Inbox = Notice{Automatic: true, ShowIn: "entry/1", Repeat: Repeat{Every: time.Second}}
+	in.Notices.Told = []Told{{What: "m1", Way: items.Automatic, At: noon.Add(-time.Minute)}}
+	want(t, "a short time counts as an hour", lines(New(in).Plan()), "")
+	in.Now = noon.Add(time.Hour)
+	want(t, "after it", lines(New(in).Plan()), "notice entry/1: m1")
+	in.Now = noon
+
+	// The message came to be so by a clock that has been set back since.
+	in.Messages[0].Arrived, in.Notices.Told = noon.Add(10*time.Minute), nil
+	got := New(in).ForOwn("entry/1")
+	if len(got) != 1 || !got[0].At.Equal(noon.Add(10*time.Minute)) {
+		t.Fatalf("%+v", got)
+	}
+	in.Notices.Told = []Told{{What: "m1", Way: items.Automatic, At: got[0].At}}
+	want(t, "told", lines(New(in).Plan()), "")
+
+	in.Notices.Inbox = Notice{Scheduled: true, ShowIn: "entry/1", Timing: schedule.Schedule{At: []int{18 * 60}, CatchUp: true}, Done: noon.AddDate(0, 1, 0)}
+	want(t, "a time done with that lies a month ahead", changes(New(in).Plan()), "time_passed inbox")
+	in.Notices.Inbox.Done, in.Notices.Inbox.Since = time.Time{}, noon
+	in.Now = noon.Add(time.Minute)
+	in.Notices.Inbox.Timing.At = []int{12 * 60}
+	want(t, "set after its time", lines(New(in).Plan())+changes(New(in).Plan()), "")
+	in.Now = noon
+	in.Notices.Inbox.Timing.At = []int{18 * 60}
+
+	// A folder that runs under another account tells nothing, and spends nothing of it.
+	in.Notices.Inbox, in.Notices.Told = Notice{Automatic: true, ShowIn: "entry/1"}, nil
+	in.Folders["entry"] = Folder{OtherAccount: true}
+	want(t, "under another account", lines(New(in).Plan())+shows(in, "git/1"), "m1 first needs")
+}

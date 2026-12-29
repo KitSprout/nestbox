@@ -430,7 +430,9 @@ Whether nestbox shows you its open events in your sessions, and how.
 
 ### `events.notice.way`
 
-As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage. It is left out in a turn in which the session listed the events. Each notice of `automatic` and `scheduled` is a turn of its own, which spends usage.
+As `inbox.notice.way`, for the events that `nestbox events` lists as open. With `next_turn` Claude is not given it and it spends no usage; it is left out in a turn in which the session listed the events. Each notice of `automatic` and `scheduled` is a turn of its own, which spends usage.
+
+Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting `crossSessionInbound` at `accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too.
 
 ```console
 # Be shown in your turns what needs you.
@@ -485,6 +487,8 @@ $ nestbox settings set events.notice.timing '{at = ["09:00", "18:00"], days = ["
 ```
 
 ### `events.notice.show_in`
+
+As `inbox.notice.show_in`: each notice is a turn there, which spends usage.
 
 ```console
 # Be told in a session of the entry.
@@ -729,6 +733,8 @@ With `next_turn` nestbox itself shows how many there are, with their senders and
 
 `automatic` tells of them as soon as one is unclaimed, `scheduled` at the times of `inbox.notice.timing`: nestbox begins a turn in the session of `inbox.notice.show_in`, once it is idle, and Claude says in one line how many there are and from whom. Each such turn spends usage and reads that session's whole context. None begins while a usage limit is met.
 
+Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting `crossSessionInbound` at `accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too.
+
 Several ways are written as a list.
 
 ```console
@@ -764,7 +770,7 @@ $ nestbox settings set inbox.notice.first table
 
 ### `inbox.notice.repeat`
 
-`always` is at each of your turns and at each time of `scheduled`; `automatic`, which would begin one turn after another, takes it as a day. A new message brings the whole notice back, with those that it has told of before.
+`always` is at each of your turns and at each time of `scheduled`; `automatic`, which would begin one turn after another, takes it as a day, and never comes again within the hour. A new message brings the whole notice back, with those that it has told of before.
 
 ```console
 # Be shown the notice again only when there is something new.
