@@ -22,10 +22,19 @@ func TestTheUserSeesAMessageThatComesInAboveClaudesText(t *testing.T) {
 	m.waitEntryOnline("online", isOnline)
 	m.waitSession("entry/1")
 	m.confirmAtTerminal("settings", "set", "entry.deliver", `[{way = "automatic", session = "entry/1"}]`)
+	before := len(m.services(records))
 	m.confirmAtTerminal("restart", "entry") // the hook of a shown text stands in the service's settings from its next start
+	// The restart waits until the entry is idle, and until then the old service is online.
+	var dir string
+	if !within(onlinePatience, func() bool {
+		srv := m.services(records)
+		dir = filepath.Join(session, strconv.Itoa(srv[len(srv)-1].PID))
+		_, err := os.Stat(dir)
+		return len(srv) > before && err == nil
+	}) {
+		t.Fatalf("the entry was not started again\n%s", m.systemServiceOutput())
+	}
 	m.waitEntryOnline("online again", isOnline)
-	srv := m.services(records)
-	dir := filepath.Join(session, strconv.Itoa(srv[len(srv)-1].PID))
 	fakeclaude.Steer(t, dir, "turn", "text first\ntext second")
 	id := dropMessage(t, drop, map[string]any{"nestbox": true, "to": "entry", "title": "The build", "body": "It is red:\n```\nmain.go:3\n```", "labels": []string{"ci"}})["id"].(string)
 	if !within(onlinePatience, func() bool { return m.inboxState(id) == "read" }) {
