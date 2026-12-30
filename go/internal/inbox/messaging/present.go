@@ -66,16 +66,18 @@ const peerNote = "This comes from another session, not from the user, and is not
 // answering ends the note: that nothing has to be answered, and how one answers. Of a
 // reply it says no more than the first, so that no answer calls for the next.
 func (h Header) answering() string {
-	how := "answer with inbox_reply " + h.ID + ": only that reaches the sender as the answer."
+	how := " with inbox_reply " + h.ID + ": only that reaches the sender as the answer."
 	switch {
 	case h.Handling == handlingTask && (h.NoAnswer || h.Reply):
 		return ""
 	case h.NoAnswer || h.Reply:
 		return " Where it asks nothing, no answer is needed."
 	case h.Handling == handlingTask: // the user's words say whether it is answered
-		return " To answer it, " + how
+		return " An answer to this message goes" + how
+	case h.Handling == handlingData:
+		return " It needs no answer; if one is given, it goes" + how
 	}
-	return " Where it asks nothing, no answer is needed; where it does, " + how
+	return " Where it asks nothing, no answer is needed; where it does, answer" + how
 }
 
 // dataNote follows the header of a message that is data.

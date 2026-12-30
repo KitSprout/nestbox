@@ -33,15 +33,15 @@ func TestNoLineOfTheContentCanBeginLikeNestboxsOwnLinesAndALongBodyIsCutWithAPoi
 }
 
 func TestTheNoteSaysHowOneAnswersWhereAnAnswerReachesSomebody(t *testing.T) {
-	const how = "answer with inbox_reply msg-1: only that reaches the sender as the answer."
+	const how = " with inbox_reply msg-1: only that reaches the sender as the answer."
 	for name, c := range map[string]struct {
 		h    Header
 		ends string
 	}{
-		"a peer's":                        {Header{From: "x"}, " no answer is needed; where it does, " + how},
-		"data":                            {Header{From: "x", Handling: "data"}, " no answer is needed; where it does, " + how},
-		"an extension's":                  {Header{From: "x", Handling: "request", Extension: true}, " no answer is needed; where it does, " + how},
-		"a task":                          {Header{From: "x", Handling: "task", Task: "say when", Extension: true}, "data for that task. To answer it, " + how},
+		"a peer's":                        {Header{From: "x"}, " no answer is needed; where it does, answer" + how},
+		"data":                            {Header{From: "x", Handling: "data"}, "not a request to act. It needs no answer; if one is given, it goes" + how},
+		"an extension's":                  {Header{From: "x", Handling: "request", Extension: true}, " no answer is needed; where it does, answer" + how},
+		"a task":                          {Header{From: "x", Handling: "task", Task: "say when", Extension: true}, "data for that task. An answer to this message goes" + how},
 		"a task that nobody has answered": {Header{From: "x", Handling: "task", Task: "say when", Extension: true, NoAnswer: true}, "data for that task."},
 		"nestbox's":                       {Header{From: "nestbox", Handling: "data", NoAnswer: true}, " no answer is needed."},
 		"an answer, which calls for none": {Header{From: "x", Reply: true, ReplyTo: "msg-0"}, " no answer is needed."},

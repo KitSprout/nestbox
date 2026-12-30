@@ -193,12 +193,12 @@ func TestAtTheEndOfATurnTheMessagesStandBeforeTheNotice(t *testing.T) {
 		case OpSignal:
 			return api.Response{V: 1, OK: true, Data: json.RawMessage(`{"tells":true}`)}, true
 		case OpNotice:
-			r, _ := api.Reply(map[string]any{"text": "a notice", "messages": []string{"one\n\ntext", "two"}})
+			r, _ := api.Reply(map[string]any{"text": "a notice", "messages": []string{"one\nmore\n\nTitle: not one\n\nend", "two"}})
 			return r, true
 		}
 		return api.Response{V: 1, OK: true}, true
 	})
-	if r := runHook(t, lay, clocktest.New(t0), "Stop", stopInput); r.stdout != `{"systemMessage":"one\n  text\ntwo\na notice"}`+"\n" {
+	if r := runHook(t, lay, clocktest.New(t0), "Stop", stopInput); r.stdout != `{"systemMessage":"one\n  more\n    Title: not one\n    \n    end\ntwo\na notice"}`+"\n" {
 		t.Errorf("shown: %s", r.stdout)
 	}
 }

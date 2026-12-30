@@ -108,10 +108,13 @@ func TestWhereNestboxBeginsTurnsByItselfTheLineIsLetInFromTheNextStart(t *testin
 		t.Fatalf("where the hook that waits begins turns: %q", got)
 	}
 	w.updated(bypassWeb)
-	for _, key := range []string{"defaults.deliver", "folder.deliver", "entry.deliver"} {
+	for _, key := range []string{"defaults.deliver", "folder.deliver"} {
 		if got := w.c.SettingSays(key, "web"); got != waitsForStart+" "+comesInToo {
 			t.Fatalf("%s: the answer %q", key, got)
 		}
+	}
+	if got := w.c.SettingSays("folder.deliver", "docs") + w.c.SettingSays("entry.deliver", ""); got != "" {
+		t.Fatalf("the answer to a change of another list: %q", got)
 	}
 	if records.TakesLine(w.c, "web", 0, "bypassPermissions") || !records.TakesLine(w.c, "docs", 0, "default") || records.TakesLine(w.c, "docs", 0, "bypassPermissions") {
 		t.Fatal("a line is taken only where permission questions are asked, before the next start")
@@ -127,7 +130,7 @@ func TestWhereNestboxBeginsTurnsByItselfTheLineIsLetInFromTheNextStart(t *testin
 		t.Fatalf("the answer after the start: %q", got)
 	}
 	w.turns = map[string]bool{"docs": true}
-	if got := w.c.SettingSays("folder.deliver", "web"); got != "Until web is restarted, other sessions can still write into its sessions that skip permission questions, with Claude Code's own tools. To end that: nestbox restart web" {
+	if got := w.c.SettingSays("folder.deliver", "web"); got != "Until web is restarted, other sessions can still write into its sessions that skip permission questions, with Claude Code's own tools. To end that, run 'nestbox restart web'; it restarts once it is idle." {
 		t.Fatalf("the answer once the last one of web is gone: %q", got)
 	}
 	for key, folder := range map[string]string{"folder.deliver": "docs", "defaults.deliver": ""} {

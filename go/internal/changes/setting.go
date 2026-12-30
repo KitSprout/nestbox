@@ -438,12 +438,8 @@ func (m *Module) settingOutcome(r confirm.Record) string {
 		return d.Answer
 	}
 	out := fmt.Sprintf("%s is %s%s.", sc.Key, values.Person(r.New), of)
-	if sc.Remove {
-		if t, err := m.resolve(sc); err == nil {
-			if parent := follows(t, m.c.Settings()); parent != "" { // the value is not the place's own any more
-				out = fmt.Sprintf("%s follows %s again, which is %s.", capitalEntry(t.of()), parent, values.Person(r.New))
-			}
-		}
+	if s := m.followsAgain(sc, values.Person(r.New)); s != "" {
+		out = s
 	}
 	if len(d.Left) > 0 && !r.NeedsConfirm { // else the text that was asked about says it
 		out += " " + wording.LeftOut(len(sc.Add) > 0, d.Left) + "."
@@ -457,6 +453,20 @@ func (m *Module) settingOutcome(r confirm.Record) string {
 		}
 	}
 	return out
+}
+
+// followsAgain says of a list that was taken out that the host's counts again, which is now;
+// "" for any other change.
+func (m *Module) followsAgain(sc stored.Setting, now string) string {
+	t, err := m.resolve(sc)
+	if err != nil {
+		return ""
+	}
+	parent := follows(t, m.c.Settings())
+	if parent == "" { // the value is the place's own
+		return ""
+	}
+	return fmt.Sprintf("%s follows %s again, which is %s.", capitalEntry(t.of()), parent, now)
 }
 
 // capitalEntry is a folder at the beginning of a sentence.

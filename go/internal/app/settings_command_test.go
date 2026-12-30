@@ -314,3 +314,17 @@ func TestSeveralSettingsSayWhatOneSaysAndAreUndone(t *testing.T) {
 		t.Errorf("the file:\n%s", now)
 	}
 }
+
+// The menu, which changes several settings at once, says the same of a list it takes out.
+func TestAListTakenOutAmongSeveralSettingsSaysThatTheHostsCounts(t *testing.T) {
+	m := newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set folder.deliver '[" + replies + "]' --folder journal"}})
+	raw := json.RawMessage(`{"changes":[{"key":"folder.deliver","folder":"journal","remove":true}]}`)
+	var p change.Proposed
+	m.Decode(m.Tool("entry", "cse_e", coredecl.ToolPropose, change.ProposeArgs{Kind: changes.KindMany, Content: raw}), &p)
+	r := m.Confirm("cse_e", p.ID)
+	m.Settle()
+	if said := string(r.Data); !strings.Contains(said, "journal follows defaults.deliver again, which is ") || strings.Contains(said, "folder.deliver is [") {
+		t.Errorf("the answer: %s", said)
+	}
+}

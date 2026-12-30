@@ -165,8 +165,11 @@ func (m *Module) inboundSays(key, folder string) string {
 	var wait, restart, open []string // restart are the folders of wait
 	still := ""
 	for _, f := range m.c.Facts().Folders() {
+		if of != "" && f != of {
+			continue
+		}
 		if !m.letsIn(f, "") {
-			if f == of && m.stillLetsIn(f) {
+			if of != "" && m.stillLetsIn(f) {
 				still = f
 			}
 			continue
@@ -207,7 +210,7 @@ func (m *Module) inboundSays(key, folder string) string {
 	}
 	if still != "" {
 		out = append(out, fmt.Sprintf("Until %s is restarted, other sessions can still write into its sessions that skip permission questions, with Claude Code's own "+
-			"tools. To end that: nestbox restart %s", inWords([]string{still}), still))
+			"tools. To end that, run 'nestbox restart %s'; it restarts once it is idle.", inWords([]string{still}), still))
 	}
 	return strings.Join(out, " ")
 }

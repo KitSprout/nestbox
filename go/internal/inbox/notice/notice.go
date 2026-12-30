@@ -275,23 +275,23 @@ func Next(set *settings.Set, keys []string, k items.Known) (note string, refused
 		}
 		var says []string
 		if s.showIn == "" {
-			says = append(says, "a session that tells you, set by "+showInBy(group, k))
+			says = append(says, "a session that tells you: "+showInBy(group, k))
 		}
 		if s.Untimed {
-			says = append(says, "a time, set by nestbox settings set "+group+`.timing '{at = "18:00"}'`)
+			says = append(says, "a time: set one with nestbox settings set "+group+`.timing '{at = "18:00"}'`)
 		}
 		if len(says) > 0 {
-			return "", fmt.Errorf("%s.way %s first needs %s", group, way, strings.Join(says, ", and "))
+			return "", fmt.Errorf("%s.way %s needs %s", group, way, strings.Join(says, "; and "))
 		}
 		out = append(out, s.cost())
 	}
 	return strings.Join(out, " "), nil
 }
 
-// showInBy is the command that names the session that tells, one of the entry where it has
-// one, since it is where nestbox is looked after, else any that can be named.
+// showInBy says how the session that tells is named, by the example of one of the entry where
+// it has one, since it is where nestbox is looked after, else of any that can be named.
 func showInBy(group string, k items.Known) string {
-	set := "nestbox settings set " + group + ".show_in "
+	set := "set any of yours, such as with nestbox settings set " + group + ".show_in "
 	for _, a := range k.Sessions {
 		if strings.HasPrefix(a, core.EntryFolder+"/") {
 			return set + a
@@ -300,7 +300,7 @@ func showInBy(group string, k items.Known) string {
 	if len(k.Sessions) > 0 {
 		return set + k.Sessions[0]
 	}
-	return set + "<session>, once one is open, such as entry/1"
+	return "none is there yet; once you have opened one, set its address, such as entry/1, as " + group + ".show_in"
 }
 
 // noForm says of a changed form where it does not count.
@@ -389,14 +389,14 @@ func Turns(set *settings.Set, folder string, hosts []string) bool {
 
 // cost is what the turns that a notice begins cost, and where and when it begins them.
 func (s Setting) cost() string {
-	var when []string
-	if s.Automatic {
-		when = append(when, "as soon as there is something to tell")
+	when := "as soon as there is something to tell"
+	switch {
+	case s.Automatic && s.Scheduled:
+		when += ", and " + items.When(s.Timing) + " if there still is"
+	case s.Scheduled:
+		when = items.When(s.Timing) + ", if there is something to tell"
 	}
-	if s.Scheduled {
-		when = append(when, items.When(s.Timing)+" with something to tell")
-	}
-	return "Nestbox begins a turn in " + s.ShowIn + " " + strings.Join(when, " and ") + ": each one spends usage and reads that session's whole context."
+	return "Nestbox begins a turn in " + s.ShowIn + " " + when + ": each one spends usage and reads that session's whole context."
 }
 
 // Says is what a changed setting of a notice does that its value does not show.

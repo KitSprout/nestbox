@@ -121,10 +121,10 @@ func TestAWayStandsOnlyWithWhatItNeeds(t *testing.T) {
 	}
 	k := items.Known{Hosts: hosts, Folders: []string{"entry"}, Sessions: []string{"entry/1", "entry/4"}}
 	for host, says := range map[string]string{
-		`way = "automatic"`:                              `inbox.notice.way automatic first needs a session that tells you, set by nestbox settings set inbox.notice.show_in entry/1`,
-		`way = ["next_turn", "scheduled"]`:               "set inbox.notice.show_in entry/1, and a time, set by nestbox settings set inbox.notice.timing '{at = \"18:00\"}'",
-		"way = \"scheduled\"\nshow_in = \"entry/1\"":     "first needs a time, set by nestbox settings set inbox.notice.timing '{at = \"18:00\"}'",
-		"way = \"scheduled\"\ntiming = {every = \"6h\"}": `first needs a session that tells you, set by nestbox settings set inbox.notice.show_in entry/1`,
+		`way = "automatic"`:                              `inbox.notice.way automatic needs a session that tells you: set any of yours, such as with nestbox settings set inbox.notice.show_in entry/1`,
+		`way = ["next_turn", "scheduled"]`:               "set inbox.notice.show_in entry/1; and a time: set one with nestbox settings set inbox.notice.timing '{at = \"18:00\"}'",
+		"way = \"scheduled\"\nshow_in = \"entry/1\"":     "needs a time: set one with nestbox settings set inbox.notice.timing '{at = \"18:00\"}'",
+		"way = \"scheduled\"\ntiming = {every = \"6h\"}": `needs a session that tells you: set any of yours, such as with nestbox settings set inbox.notice.show_in entry/1`,
 		"way = \"next_turn\"":                            "", "way = \"automatic\"\nshow_in = \"entry/1\"": "",
 	} {
 		next, _ := read(t, "[inbox.notice]\n"+host+"\n")
@@ -141,7 +141,7 @@ func TestAWayStandsOnlyWithWhatItNeeds(t *testing.T) {
 			t.Errorf("turns in %s: %v", folder, got)
 		}
 	}
-	const says = "Nestbox begins a turn in entry/1 every day at 18:00 with something to tell: each one spends usage and reads that session's whole context."
+	const says = "Nestbox begins a turn in entry/1 every day at 18:00, if there is something to tell: each one spends usage and reads that session's whole context."
 	if got := notice.Says(set, "inbox.notice.way", hosts); got != says {
 		t.Errorf("%q", got)
 	}

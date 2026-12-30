@@ -935,6 +935,9 @@ func (m *Module) manyOutcome(r confirm.Record) string {
 			out += " for " + row.Folder
 		}
 		out += "."
+		if s := m.followsAgain(stored.Setting{Key: row.Key, Folder: row.Folder}, strings.TrimSuffix(row.New, " (default)")); s != "" {
+			out = s
+		}
 	}
 	if text := restartText(d.Restarts); text != "" {
 		out += " " + text
