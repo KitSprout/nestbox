@@ -72,6 +72,28 @@ func TestAMessageReadNamesItsSessionsByAddressAndByIdOnlyWhenItHasNone(t *testin
 	}
 }
 
+func TestAReadSaysWhatBecomesOfAMessageOnlyWhereItIsSo(t *testing.T) {
+	t.Parallel()
+	for next, want := range map[string]bool{"next_turn": true, "expires": false, "kept_out": false, "manual": false} {
+		var out strings.Builder
+		data := `{"id":"msg-1","kind":"message","state":"unclaimed","from":"person:amy","to":"a/web","created_at":"2026-12-16T09:00:40Z","body":"hi",` +
+			`"next":{"what":"` + next + `","at":"2026-12-17T09:00:00Z"},"unclaimed":{"reason":"waiting","since":"2026-12-16T09:04:00Z"},"history":[` +
+			`{"at":"2026-12-16T09:00:40Z","what":"written","state":"unread","by":"person:amy"},` +
+			`{"at":"2026-12-16T09:01:00Z","what":"reassigned","by":"terminal","note":"a/docs -> a/web"},` +
+			`{"at":"2026-12-16T09:01:00Z","what":"state","state":"unread","by":"terminal","note":"handed over"},` +
+			`{"at":"2026-12-16T09:02:00Z","what":"state","state":"read","by":"person:amy","note":"answered with msg-2"}]}`
+		if err := RenderRead([]byte(data), textfmt.New(&out, textfmt.Plain, 0)); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); strings.Contains(got, "It still comes in") != want || !strings.Contains(got, "waiting for long, so unclaimed since") {
+			t.Errorf("%s:\n%s", next, got)
+		}
+		if got := out.String(); strings.Contains(got, "unread again") || !strings.Contains(got, "  read by person:amy: answered with msg-2\n") {
+			t.Errorf("the history:\n%s", got)
+		}
+	}
+}
+
 func TestEachStepOfAMessagesHistoryIsASentence(t *testing.T) {
 	t.Parallel()
 	for want, s := range map[string]struct {

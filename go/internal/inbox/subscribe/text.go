@@ -366,7 +366,7 @@ func (f Facts) handled(it items.Item, folder string) (says string, acts bool) {
 }
 
 // thenCounts begins what is said of the item that decides once another is gone.
-const thenCounts = "The next item in the list then counts for them: "
+const thenCounts = "The next item in the list then counts: "
 
 // taken are the sentences on the items that are taken out, and by which item their
 // messages come in then; all is false where one of them cannot be told so.

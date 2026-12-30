@@ -181,7 +181,7 @@ type Next struct {
 // Sent answers send.
 type Sent struct {
 	MessageID string `json:"message_id" doc:"the message's id" need:"yes"`
-	Delivery  string `json:"delivery" doc:"subscribed: it comes into a session, or a session is told of it; waits: it waits in the inbox until somebody takes it" need:"yes" one:"subscribed waits"`
+	Delivery  string `json:"delivery" doc:"subscribed: it comes into a session, or a session is told of it; waits: it waits in the inbox and comes in only when the user asks for it" need:"yes" one:"subscribed waits"`
 	Next      *Next  `json:"next,omitempty" doc:"what Nestbox does next with it; left out for one that is unclaimed for another reason than waiting"`
 	Duplicate bool   `json:"duplicate" doc:"whether another request had brought the same source_msg_id before; nothing was written then" need:"yes"`
 }

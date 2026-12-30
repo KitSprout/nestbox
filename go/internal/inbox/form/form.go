@@ -234,7 +234,7 @@ func (s Step) shownNote(out decl.Out) string {
 // list does; a step by the terminal or nestbox says so; any other is by a
 // session.
 func (r Row) StepBy(s Step) string {
-	if s.By == "" || s.What == StepWritten || s.By == "terminal" || s.By == "nestbox" {
+	if s.By == "" || s.What == StepWritten || s.By == "terminal" || s.By == "nestbox" || strings.Contains(s.By, ":") { // person:<name>
 		return s.By
 	}
 	return r.SessionName(s.By)
@@ -444,8 +444,12 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 	}
 	if u := r.Unclaimed; u != nil {
 		says := u.Tells(out.Address(r.SessionName(u.Session)), time.Local)
-		if r.Next != nil && r.Next.What != extform.NextManual {
-			says += " It still comes in, as Next says."
+		if r.Next != nil {
+			switch r.Next.What {
+			case extform.NextManual, extform.NextExpires, extform.NextKeptOut: // it does not come in
+			default:
+				says += " It still comes in, as Next says."
+			}
 		}
 		optional("Unclaimed", says)
 	}
@@ -493,7 +497,10 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 	if len(r.Steps) > 1 || len(r.Steps) == 1 && r.Steps[0].What != StepWritten {
 		out.Blank()
 		out.Heading("History:")
-		for _, s := range r.Steps {
+		for i, s := range r.Steps {
+			if i > 0 && r.Steps[i-1].What == StepReassigned && s.What == StepState && s.State == StateUnread {
+				continue // the hand-over says it
+			}
 			out.Line(2, 4, textfmt.Time(s.At, time.Local)+"  "+s.says(out.Address(r.StepBy(s)), s.shownNote(out)))
 		}
 	}

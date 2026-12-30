@@ -213,7 +213,7 @@ const APISendSchema = 2
 type APISendReply struct {
 	Schema    int    `json:"schema" doc:"the version of this answer's form"`
 	ID        string `json:"id" doc:"the message, as nestbox inbox read takes it"`
-	Delivery  string `json:"delivery" doc:"subscribed: it comes into a session, or a session is told of it, as next says; waits: nothing brings it into a session, so it waits in the inbox until somebody takes it; a duplicate may have been handled before"`
+	Delivery  string `json:"delivery" doc:"subscribed: it comes into a session, or a session is told of it, as next says; waits: nothing brings it into a session, so it waits in the inbox and comes in only when the user asks for it; a duplicate may have been handled before"`
 	Next      *Next  `json:"next" doc:"what nestbox does next with it; null when nobody gets it by itself, or it was handled before"`
 	Duplicate bool   `json:"duplicate,omitempty" doc:"whether a message with the same own id was taken before"`
 }

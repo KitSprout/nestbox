@@ -685,7 +685,7 @@ func stateText(e Entry, address func(string) string) string {
 		s = e.State
 	}
 	if e.Remote != nil {
-		s += "; at the person: " + e.Remote.State
+		s += "; delivery: " + e.Remote.State
 		if e.Remote.Note != "" {
 			s += " (" + e.Remote.Note + ")"
 		}

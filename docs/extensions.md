@@ -1194,7 +1194,7 @@ Its answer, beside `error`:
 | Field | Holds | Meaning |
 | --- | --- | --- |
 | `message_id` | a text | always there: the message's id |
-| `delivery` | one of `subscribed`, `waits` | always there: subscribed: it comes into a session, or a session is told of it; waits: it waits in the inbox until somebody takes it |
+| `delivery` | one of `subscribed`, `waits` | always there: subscribed: it comes into a session, or a session is told of it; waits: it waits in the inbox and comes in only when the user asks for it |
 | `next` | an object | what Nestbox does next with it; left out for one that is unclaimed for another reason than waiting |
 | `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown |
 | `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |

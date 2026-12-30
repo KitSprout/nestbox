@@ -410,7 +410,7 @@ func TestWhatSavingAListDoesIsSaidInFull(t *testing.T) {
 		"a manual item becomes another one": {`{ from = "docs", way = "manual" }`, []decl.ListDo{set(0, "from", "entry"), set(0, "way", "automatic"), set(0, "session", "git/3")},
 			[]string{"Messages from docs no longer have this item: from docs, manual.", "Messages from entry start a turn in git/3 as soon as they arrive.", spends}, ""},
 		"a manual item goes, and the next one begins turns": {`{ from = "docs", way = "manual" }, { way = "automatic", session = "git/3" }`, []decl.ListDo{{What: decl.ListDrop}},
-			[]string{"Messages from docs no longer have this item: from docs, manual.", "The next item in the list then counts for them: messages from anyone start a turn in git/3 as soon as they arrive.", spends}, ""},
+			[]string{"Messages from docs no longer have this item: from docs, manual.", "The next item in the list then counts: messages from anyone start a turn in git/3 as soon as they arrive.", spends}, ""},
 		"another item goes, and the next one begins turns": {`{ from = "docs", way = "next_turn", session = "git/1" }, { way = "automatic", session = "git/3" }`, []decl.ListDo{{What: decl.ListDrop}},
 			[]string{"Messages from docs no longer come into git/1 by themselves.", spends}, ""},
 		"one that is added takes nothing from those before it": {`{ from = "docs", way = "automatic", session = "git/3" }`, []decl.ListDo{{What: decl.ListAdd}},

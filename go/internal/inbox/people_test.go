@@ -332,7 +332,7 @@ func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t 
 		t.Fatalf("remote: %+v", r)
 	}
 	status, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: id})
-	contains(t, status, "at the person: delivered (on her phone)")
+	contains(t, status, "delivery: delivered (on her phone)")
 	// A note is kept whole up to 300 characters; of a longer one the end is a
 	// mark that it was cut, within the 300.
 	for _, n := range []struct{ note, kept string }{
