@@ -276,7 +276,7 @@ var argDocs = map[string]string{
 	"<action>":                 "what happens at expiry: disable or remove",
 	"<address-or-id>":          "a session's address, such as web/3, or its id",
 	"<argument>":               "an argument for Claude Code, passed on as it is",
-	"<state>":                  "done, skipped or unread",
+	"<state>":                  "read or unread",
 	"<key_path>":               "a Claude Code setting's key path, such as permissions.allow",
 	"extensions add <source>":  "the extension's folder (./notes), its repository's address, or a name 'nestbox extensions available' lists",
 	"extensions update <name>": "the extension's name, as 'nestbox extensions' shows it; every one when left out",

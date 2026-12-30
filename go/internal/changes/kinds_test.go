@@ -44,6 +44,49 @@ func (w *world) byCommand(kind string, content any) change.Proposed {
 
 func raw(s string) json.RawMessage { return json.RawMessage(s) }
 
+// A session writes a number and true or false as they are: each counts as its text. What
+// cannot be a value, or is of another sort than its field takes, is refused in words.
+func TestAValueThatASessionWritesWithoutQuotesIsTaken(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	ask := func(kind, content string) api.Response {
+		return w.Tool("entry", "s1", coredecl.ToolPropose, change.ProposeArgs{Kind: kind, Content: raw(content)})
+	}
+	for content, stored := range map[string]string{
+		`{"key":"folder.capacity","folder":"web","value":4}`:     `{"key":"folder.capacity","folder":"web","value":"4"}`,
+		`{"value":false,"key":"actions.unattended"}`:             `{"key":"actions.unattended","value":"false"}`,
+		`{"key":"actions.unattended","value":true}`:              `{"key":"actions.unattended","value":"true"}`,
+		`{"key":"folder.capacity","folder":"web","value":" 5 "}`: `{"key":"folder.capacity","folder":"web","value":" 5 "}`,
+	} {
+		r := ask(changes.KindSetting, content)
+		if !r.OK {
+			if stored == `{"key":"actions.unattended","value":"false"}` && !strings.Contains(r.Error.Message, "json") {
+				continue // it has that value already
+			}
+			t.Errorf("%s: %+v", content, r.Error)
+			continue
+		}
+		if got := w.stored(w.proposed(r).ID).Content; got != stored {
+			t.Errorf("%s is stored as %s", content, got)
+		}
+	}
+	const looks = ` is a text as the settings file writes it, such as "4", "true" or, for a list, "[\"a\", \"b\"]"; `
+	const reads = "The content of a change of kind "
+	for _, c := range [][3]string{
+		{changes.KindSetting, `{"key":"blacklist.flags","value":["--a"]}`, "The value of blacklist.flags" + looks + "a list was given."},
+		{changes.KindSetting, `{"value":{"a":1}}`, "The value of a setting" + looks + "an object was given."},
+		{changes.KindSetting, `{"key":4,"value":"4"}`, reads + "setting does not read: key takes a text, not a number."},
+		{changes.KindSetting, `{"key":"folder.capacity","folder":"web","value":4,"now":"yes"}`, reads + "setting does not read: now takes true or false, not a text."},
+		{changes.KindSetting, `"{}"`, reads + "setting does not read: it takes an object with its fields, not a text."},
+		{changes.KindClaudeSetting, `{"target":"user","key_path":["model"],"value":"x"}`, reads + "claude_setting does not read: key_path takes a text, not a list."},
+		{changes.KindMany, `{"changes":{"key":"folder.capacity"}}`, reads + changes.KindMany + " does not read: changes takes a list, not an object."},
+	} {
+		if r := ask(c[0], c[1]); r.OK || r.Error.Code != api.CodeBadArgs || r.Error.Message != c[2] {
+			t.Errorf("%s:\n got %+v\nwant %s", c[1], r.Error, c[2])
+		}
+	}
+}
+
 // One change asked for by a command and by a session is stored alike, whatever
 // the order of its fields and however a value is taken out.
 func TestAChangeHasOneContentWhoeverAsksForIt(t *testing.T) {

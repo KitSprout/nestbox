@@ -3,6 +3,7 @@
 package extdir
 
 import (
+	"nestbox/internal/coretest/progtest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -36,9 +37,7 @@ func Dir(t *testing.T, file, environment string) string {
 	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "bin", "tool"), []byte("#!/bin/sh\necho tool \"$@\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, filepath.Join(dir, "bin", "tool"), `echo tool "$@"`)
 	return dir
 }
 

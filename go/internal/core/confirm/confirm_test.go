@@ -202,12 +202,14 @@ func TestTwoTargetsAreAboutTheSameThing(t *testing.T) {
 
 func TestWhatIsReplacedIsNamedWithWhatThenDoesNotHappen(t *testing.T) {
 	r := Record{Targets: []Target{at("host.toml", "", "usage.interval")}}
+	home := func(p string) string { return strings.Replace(p, "/home/a/", "~/", 1) }
 	for want, targets := range map[string][]Target{
 		"Replaces: chg-A": r.Targets,
-		"Replaces: chg-A, which also changes backup.schedule, folder.capacity of web, model in /home/a/.claude/settings.json": {
-			at("host.toml", "", "backup.schedule"), at("host.toml", "", "usage.interval.x"), r.Targets[0], at("folders.toml", "web", "capacity"), at("/home/a/.claude/settings.json", "", "model")},
+		"Replaces: chg-A, which also changes backup.schedule, folder.capacity of web, model in ~/.claude/settings.json, ~/notes, 1 other item of permissions.allow in ~/.claude/settings.json": {
+			at("host.toml", "", "backup.schedule"), at("host.toml", "", "usage.interval.x"), r.Targets[0], at("folders.toml", "web", "capacity"), at("/home/a/.claude/settings.json", "", "model"),
+			at("folders.toml", "", "/home/a/notes"), {File: "/home/a/.claude/settings.json", Key: "permissions.allow", Item: `"Read"`}},
 	} {
-		if got := ReplacesText(r, Record{ID: "chg-A", Targets: targets}); got != want {
+		if got := ReplacesText(r, Record{ID: "chg-A", Targets: targets}, home); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}

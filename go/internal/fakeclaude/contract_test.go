@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/progtest"
 )
 
 // The captured help defines the options a service is started with; an
@@ -158,11 +159,9 @@ func TestHookOutputIsReadAsClaudeCodeReadsIt(t *testing.T) {
 func TestASessionRefusesAToolProcessAndRecordsAHookAsClaudeCodeWould(t *testing.T) {
 	dir, records := t.TempDir(), t.TempDir()
 	script := filepath.Join(t.TempDir(), "tool")
-	body := "#!/bin/sh\nif [ \"$1\" = hook ]; then echo '{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"x\"}}'; exit 0; fi\n" +
+	body := "if [ \"$1\" = hook ]; then echo '{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"x\"}}'; exit 0; fi\n" +
 		"echo '{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"serviceInfo\":{\"name\":\"n\",\"version\":\"1\"}}}'\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, script, body)
 	exe, env := Setup(t, Control{RecordDir: records, Service: Service{Register: true, Session: &Session{Dir: dir, Command: []string{script}}}})
 	cmd := exec.Command(exe, "remote-control", "--name", "box")
 	cmd.Env = env

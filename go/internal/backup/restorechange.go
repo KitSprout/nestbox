@@ -215,7 +215,7 @@ func (m *Module) restoreAsked(r change.PlanRequest) (RestoreContent, error) {
 		return &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: terminal}
 	}
 	if err := json.Unmarshal(r.Content, &a); err != nil {
-		return a, bad("The restore does not read.", "The content of a restore has session or folder, and to, each a text.")
+		return a, err // the change service has refused what does not read
 	}
 	a.Session, a.Folder, a.To = strings.TrimSpace(a.Session), strings.TrimSpace(a.Folder), strings.TrimSpace(a.To)
 	if (a.Session == "") == (a.Folder == "") {
