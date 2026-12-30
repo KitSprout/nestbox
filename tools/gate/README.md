@@ -373,6 +373,10 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   failed test, or at `go test`'s time limit, is shown with the first lines of its panic, which name the tests that ran
   then; all it wrote, every goroutine among it, is kept in `build/gate/<package>-<run>.txt`.
 
+  A package that passed while a test or a case that began in it has no end fails, and those are named: its test binary did
+  not end by itself, and `go test` says `ok` all the same. A test does that when it replaces its process by a program that ends
+  well (`syscall.Exec`) or ends it with 0 (`syscall.Exit`); whatever had not run by then never ran.
+
   While the tests run, the host's free disk (where the repository, the temporary folder and Go's build cache lie) and
   memory are looked at every two seconds. When only tests failed and the least that was seen is below the limits above,
   the last line says what was short, and the run says nothing about the change: make room and run it again.
