@@ -108,7 +108,7 @@
   "questions.once-so-that-they": "，資料夾就會在開機時啟動；沒有執行的話，重開機後要等你執行它或",
   "questions.then-they-start-again": "，資料夾才會再啟動。",
   "questions.does-restart-interrupt-my": "重啟會打斷我的工作嗎？",
-  "questions.no-restart-setting-new": "只有在全部一起重啟時才會，例如你安裝新版 Nestbox，或自己要求更新。為了套用設定，或 Nestbox 自行採用新版本的重啟，會等資料夾的對話閒置才進行，所以會晚一點生效；加上",
+  "questions.no-restart-setting-new": "全部一起重啟時會，例如你安裝新版 Nestbox，或自己要求更新；Nestbox 自行採用的更新等待超過 <code>update.idle_limit</code> 時也會，預設沒有期限。其他重啟會等資料夾的對話閒置才進行，所以設定會晚一點生效；加上",
   "questions.what-does-removing-folder": "移除資料夾會刪掉什麼？",
   "questions.none-its-files-service": "資料夾裡的檔案都不刪。它的服務會在資料夾閒置後停止，加上 <code>--now</code> 則立刻停止，資料夾從清單上移除；它的對話留在 Claude App 裡。",
   "questions.how-do-i-remove": "怎麼解除安裝 Nestbox？",
