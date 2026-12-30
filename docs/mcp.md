@@ -178,7 +178,7 @@ Have messages no longer come into this session by themselves, all of them or tho
 
 ### `inbox_send`
 
-Send a message to another session, folder or extension on this host and learn when it comes in there.
+Send a message to another session, folder or extension on this host and learn when it comes in there; a message that came in is answered with inbox_reply, not with this.
 
 - Confirmation: none
 - Operation: `inbox_send`
@@ -186,7 +186,7 @@ Send a message to another session, folder or extension on this host and learn wh
 
 ### `inbox_reply`
 
-Reply to an inbox message this session was sent, has or looked at; the reply reaches the sender's inbox.
+Answer an inbox message this session was sent, has or looked at; only this reaches the sender as the answer to it.
 
 - Confirmation: none
 - Operation: `inbox_reply`

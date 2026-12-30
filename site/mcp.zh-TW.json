@@ -52,12 +52,12 @@
     "to": "把一則收件夾訊息交給另一個資料夾或對話。"
   },
   "inbox_reply/doc": {
-    "en": "Reply to an inbox message this session was sent, has or looked at; the reply reaches the sender's inbox.",
-    "to": "回覆寄給這個對話、由它收下或它看過的收件夾訊息；回覆送到寄件者的收件夾。"
+    "en": "Answer an inbox message this session was sent, has or looked at; only this reaches the sender as the answer to it.",
+    "to": "回覆寄給這個對話、由它收下或它看過的收件夾訊息；只有這樣，寄件者收到的才會是那則訊息的回覆。"
   },
   "inbox_send/doc": {
-    "en": "Send a message to another session, folder or extension on this host and learn when it comes in there.",
-    "to": "傳訊息給這台主機上的另一個對話、資料夾或擴充功能，並得知它什麼時候送進去。"
+    "en": "Send a message to another session, folder or extension on this host and learn when it comes in there; a message that came in is answered with inbox_reply, not with this.",
+    "to": "傳訊息給這台主機上的另一個對話、資料夾或擴充功能，並得知它什麼時候送進去；要回覆送進來的訊息，請用 inbox_reply，不要用這個工具。"
   },
   "inbox_sent_status/doc": {
     "en": "Show the state of the messages this session sent: unread, read by whom, answered with which reply, failed or refused.",
