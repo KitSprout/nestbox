@@ -162,6 +162,23 @@ func (i Info) Is(start time.Time, run string) bool {
 	return SameStart(i.Start, start)
 }
 
+// StartedAs reports whether i is the process whose start another program wrote down as text: on
+// Linux the ticks since the boot, which no change of the host's clock touches, elsewhere the
+// time as ps prints it. sure is false where text does not decide it: it has another form, or
+// is another time, whose zone is not known.
+func (i Info) StartedAs(text string) (is, sure bool) {
+	if ticks, err := strconv.ParseInt(text, 10, 64); err == nil {
+		_, at, ok := sinceBootOf(i.Run)
+		return ok && at == ticks, ok
+	}
+	for _, zone := range []*time.Location{time.UTC, time.Local} {
+		if at, err := time.ParseInLocation(time.ANSIC, text, zone); err == nil && at.Equal(i.Start.Truncate(time.Second)) {
+			return true, true
+		}
+	}
+	return false, false
+}
+
 // Before reports whether i started before a process that was recorded with
 // start and run: by the time since the boot where both names of a start hold
 // it, as on Linux, else by the start times, beyond their grain.

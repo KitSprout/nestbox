@@ -19,11 +19,11 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/decl"
 	"nestbox/internal/extensions/disk"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 	"nestbox/internal/settings"
@@ -71,7 +71,7 @@ func (a *asks) Start(c core.Core) error {
 		return records.FolderRecords{HostNames: []string{"box"}, Known: []records.KnownFolder{{Short: "git", Path: "/x/git"}, {Short: "docs", Path: "/x/docs"}}}, nil
 	}))
 	c.Contribute(core.ModeReader(func(string) string { return "auto" }))
-	c.Contribute(core.LineTaker(func(folder string, _ int, _ string) bool { return !a.shut[folder] && !a.never[folder] }, func(folder string) bool { return !a.never[folder] }))
+	c.Contribute(core.LineTaker(func(folder string, _ int, _ string) bool { return !a.shut[folder] && !a.never[folder] }, func(folder string) bool { return !a.never[folder] }, nil))
 	c.Contribute(core.SettingPart(func(key, _ string) string {
 		if strings.HasSuffix(key, ".deliver") {
 			return "And another module's word."
@@ -99,9 +99,9 @@ func asksWith(t *testing.T, host, git string) *asks {
 			git = "deliver = [" + git + "]\n"
 		}
 		putFile(t, l.FolderSettings(), "schema = 2\n[[folder]]\nshort = \"git\"\npath = \"/g\"\n"+git+"[[folder]]\nshort = \"docs\"\npath = \"/d\"\n")
-	}}, a, changes.New(changes.WithManagedDir("")), inbox.New(inbox.WithHost(asking.Host{
+	}}, a, changes.New(changes.WithManagedDir("")), claudeways.New(claudeways.WithHost(claudeways.Host{
 		Open: func() map[string]claudetext.OpenSession { return map[string]claudetext.OpenSession{} },
-		Send: func(context.Context, string, string) error { return nil }})))
+		Send: func(context.Context, string, string) error { return nil }}), claudeways.WithParents(func(int) int { return 70 })), inbox.New())
 	a.h.Settle()
 	return a
 }
@@ -323,6 +323,15 @@ func TestTheTextOfWhatASessionAsksForSaysOnlyWhatIsTrue(t *testing.T) {
 		{name: "a service to start again", how: "task", host: kim3, items: `{"from":"person:kim","way":"automatic"}`, mode: "bypassPermissions", set: func(a *asks) { a.shut["git"] = true },
 			want: "Messages from person:kim start a turn in git/2 as soon as they arrive." + wait14 + not3 + "\nClaude handles them as you wrote for pigeon." + usage +
 				"\nUntil git is restarted, they come in with your next message there." + opens},
+		{name: "a service to start again, and a hook that waits", how: "task", host: kim3, items: `{"from":"person:kim","way":"automatic"}`, mode: "bypassPermissions", set: func(a *asks) {
+			a.shut["git"] = true
+			req, err := api.NewPluginRequest(claudeways.OpWait, "", claudeways.WaitArgs{Event: "Wait", LocalSession: "l-cse_g2"})
+			if err != nil {
+				a.t.Fatal(err)
+			}
+			a.h.W.Request(coretest.HookOf("git", "cse_g2", "Wait"), req, func(api.Response) {})
+			a.h.Settle()
+		}, want: "Messages from person:kim start a turn in git/2 as soon as they arrive." + "\n14 are waiting and come in now, the oldest from 2026-12-01 09:00." + not3 + "\nClaude handles them as you wrote for pigeon." + usage + opens},
 		{name: "one that begins no turn, in a folder that skips the questions", how: "data", items: `{"from":"docs","way":"next_turn"}`, mode: "bypassPermissions",
 			want: "Messages from docs come into git/2 with your next message there.\nClaude acts on what they ask for."},
 		{name: "beside a session that skips the questions", how: "data", items: `{"from":"docs","way":"ask_first"}`, set: func(a *asks) { a.modes["cse_g4"] = "bypassPermissions" },

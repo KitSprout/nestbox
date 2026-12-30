@@ -28,8 +28,12 @@ func TestTheProcessOfASessionIsOneThatItsOpeningCanHaveStarted(t *testing.T) {
 		{"it, and one by hand", []claudecli.BackgroundSession{at(7, time.Second), at(8, time.Hour)}, 7},
 		{"two that can be it", []claudecli.BackgroundSession{at(7, time.Second), at(8, 2*time.Second)}, 0},
 	} {
-		if s, ok := r.Of(c.found); ok != (c.want != 0) || s.PID != c.want {
+		if s, ok := r.Of(c.found, began.Add(2*time.Hour)); ok != (c.want != 0) || s.PID != c.want {
 			t.Errorf("%s: %d %v", c.name, s.PID, ok)
 		}
+	}
+	// While it is waited for, one that seems to have begun later is it: the clock was set.
+	if s, ok := r.Of([]claudecli.BackgroundSession{at(7, time.Hour)}, began.Add(time.Second)); !ok || s.PID != 7 {
+		t.Errorf("the clock set forward meanwhile: %d %v", s.PID, ok)
 	}
 }

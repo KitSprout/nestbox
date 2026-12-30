@@ -53,6 +53,8 @@ type Module struct {
 	// read are the extensions with a live report for which the usage was read
 	// since their last one was made.
 	read map[string]bool
+	// every is the interval each extension was last looked at with.
+	every map[string]string
 	// tried is when the last report was made for each extension.
 	tried   map[string]time.Time
 	waiters map[string][]*core.Call // queries for how a try ends
@@ -62,7 +64,7 @@ type Module struct {
 
 // New makes the module.
 func New(opts ...Option) *Module {
-	m := &Module{far: map[string]progress{}, running: map[string]bool{}, again: map[string]bool{}, read: map[string]bool{}, tried: map[string]time.Time{},
+	m := &Module{far: map[string]progress{}, running: map[string]bool{}, again: map[string]bool{}, read: map[string]bool{}, every: map[string]string{}, tried: map[string]time.Time{},
 		waiters: map[string][]*core.Call{}, desk: desk{with: map[string]*handing{}, last: map[string]string{}}}
 	for _, o := range opts {
 		o(m)
@@ -153,7 +155,12 @@ func (m *Module) look() {
 			p = r
 			m.keep(name, p)
 		}
-		at := p.at(choice.Interval())
+		if was, known := m.every[name]; known && was != choice.EveryText() {
+			p = p.changed(choice, now)
+			m.keep(name, p)
+		}
+		m.every[name] = choice.EveryText()
+		at := p.at(choice)
 		if m.read[name] {
 			// Sessions can ask for the usage again and again.
 			if soon := m.tried[name].Add(manifest.ReportFloor); soon.Before(at) {
@@ -256,7 +263,7 @@ func (m *Module) ended(name string, choice manifest.ReportChoice, p progress, w 
 				tokens = to
 			}
 		}
-		p = p.took(w.period.Until, tokens, choice.Live, choice.Interval(), now)
+		p = p.took(w.period.Until, tokens, choice, now)
 		m.c.Log().Info("reports.hand", "a report was taken by its extension", "extension", name)
 	default:
 		p = p.failed(o.Said(), now)
@@ -279,6 +286,7 @@ func (m *Module) keep(name string, p progress) {
 func (m *Module) forget(name string) {
 	delete(m.far, name)
 	delete(m.read, name)
+	delete(m.every, name)
 	delete(m.tried, name)
 	if err := m.c.Tx(func(tx *store.Tx) error { return dropProgress(tx, name) }); err != nil {
 		m.c.Log().WarnErr("reports.save", logx.Code(err, "db_write"), "how far a report was could not be deleted", "extension", name)
@@ -294,7 +302,7 @@ func (m *Module) stands(name string) extform.ReportNote {
 		return extform.ReportNote{}
 	}
 	n := extform.ReportNote{Reason: p.reason}
-	if at := p.at(choice.Interval()); !at.IsZero() {
+	if at := p.at(choice); !at.IsZero() {
 		n.NextAt = &at
 	}
 	if !p.taken.IsZero() {
@@ -348,7 +356,7 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	}
 	late := []string{}
 	for _, name := range slices.Sorted(maps.Keys(on)) {
-		if p, ok := m.far[name]; ok && p.late(on[name].Interval(), m.now()) {
+		if p, ok := m.far[name]; ok && p.late(on[name], m.now()) {
 			late = append(late, name)
 		}
 	}
@@ -454,7 +462,7 @@ func (m *Module) answer(name string) {
 	on, _ := core.Extensions(m.c).Reporters()
 	p := m.far[name]
 	out := extform.ReportTried{Taken: p.tries == 0 && !p.taken.IsZero(), Reason: p.reason}
-	if at := p.at(on[name].Interval()); !at.IsZero() {
+	if at := p.at(on[name]); !at.IsZero() {
 		out.NextAt = &at
 	}
 	for _, c := range calls {

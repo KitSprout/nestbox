@@ -3,15 +3,17 @@ package backup
 import (
 	"context"
 	"errors"
-	"nestbox/internal/textfmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
+	"nestbox/internal/textfmt"
 )
 
 var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
@@ -205,6 +207,36 @@ func TestTheBackupSetHoldsTranscriptsAndMemoryButNoLoginOrSecretsOrExcludedFolde
 	for _, not := range []string{"o.jsonl", credentialsName, "login-backup", "elsewhere"} {
 		if strings.Contains(got, not) {
 			t.Errorf("%s is in the set: %s", not, got)
+		}
+	}
+}
+
+// A folder is its path, whatever name it had and however the path is written.
+func TestTheFolderThatIsAtAPathDecidesForAllThatWereThere(t *testing.T) {
+	l := testLayout(t)
+	at, link := filepath.Join(l.Home, "web"), filepath.Join(l.Home, "link")
+	must(t, os.MkdirAll(at, 0o700))
+	must(t, os.Symlink(at, link))
+	was := func(short, path string, exclude bool) folder {
+		return folder{Short: short, Path: path, Exclude: exclude, Removed: true}
+	}
+	is := func(short, path string, exclude bool) folder {
+		return folder{Short: short, Path: path, Exclude: exclude}
+	}
+	for name, c := range map[string]struct {
+		folders []folder
+		want    string
+	}{
+		"listed, before it one excluded": {[]folder{was("a", at, true), is("b", at, false)}, ""},
+		"listed and excluded":            {[]folder{was("a", at, false), is("b", at, true)}, "a b"},
+		"by a link":                      {[]folder{was("a", link, false), is("b", at, true)}, "a b"},
+		"two listed, one now a link":     {[]folder{is("a", link, true), is("b", at, false)}, "a"},
+		"none listed, the last excluded": {[]folder{was("a", at, false), was("b", at, true)}, "a b"},
+		"none listed, the last not":      {[]folder{was("a", at, true), was("b", at, false)}, ""},
+		"another path":                   {[]folder{was("a", filepath.Join(l.Home, "gone"), true), is("b", at, false)}, "a"},
+	} {
+		if got := strings.Join(slices.Sorted(maps.Keys(leftOut(c.folders))), " "); got != c.want {
+			t.Errorf("%s: left out %q, want %q", name, got, c.want)
 		}
 	}
 }

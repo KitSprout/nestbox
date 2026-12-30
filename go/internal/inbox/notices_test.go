@@ -11,11 +11,11 @@ import (
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/messaging"
-	"nestbox/internal/inbox/notice"
 	"nestbox/internal/ipc"
 	"nestbox/internal/store"
 )
@@ -65,14 +65,14 @@ func (w *world) shows(folder, session, event string) string {
 
 func (w *world) asksNotice(folder, session, event, id string) string {
 	w.t.Helper()
-	var r notice.Reply
-	w.h.Decode(w.h.Call(coretest.HookOf(folder, session, event), false, notice.Op, notice.Args{Event: event, ID: id}), &r)
+	var r claudeways.NoticeReply
+	w.h.Decode(w.h.Call(coretest.HookOf(folder, session, event), false, claudeways.OpNotice, claudeways.NoticeArgs{Event: event, ID: id}), &r)
 	return r.Text
 }
 
 func (w *world) reports(folder, session, event, id string) {
 	w.t.Helper()
-	if r := w.h.Call(coretest.HookOf(folder, session, event), false, inbox.OpDelivered, inbox.DeliveredArgs{Event: event, ID: id}); !r.OK {
+	if r := w.h.Call(coretest.HookOf(folder, session, event), false, claudeways.OpDelivered, claudeways.DeliveredArgs{Event: event, ID: id}); !r.OK {
 		w.t.Fatal(r.Error)
 	}
 }
@@ -162,12 +162,12 @@ func TestNoNoticeInATurnInWhichTheInboxWasLookedAt(t *testing.T) {
 func TestNoNoticeInASessionThatIsNotAServicesOrNotShown(t *testing.T) {
 	t.Parallel()
 	w := noticing(t, noticeOn(""), "one")
-	var r notice.Reply
-	hand := w.h.Call(coretest.HandHookOf("pid:9", decl.HookStop), false, notice.Op, notice.Args{Event: decl.HookStop})
+	var r claudeways.NoticeReply
+	hand := w.h.Call(coretest.HandHookOf("pid:9", decl.HookStop), false, claudeways.OpNotice, claudeways.NoticeArgs{Event: decl.HookStop})
 	if hand.OK && (hand.DecodeData(&r) != nil || r.Text != "") {
 		t.Errorf("a session opened by hand: %+v", hand)
 	}
-	if term := w.h.Call(coretest.Terminal(), true, notice.Op, notice.Args{Event: decl.HookStop}); term.OK {
+	if term := w.h.Call(coretest.Terminal(), true, claudeways.OpNotice, claudeways.NoticeArgs{Event: decl.HookStop}); term.OK {
 		t.Error("a terminal is answered")
 	}
 	w.c.Publish(facts.SetAccount("B"))
@@ -346,8 +346,8 @@ func TestASessionThatNestboxOpenedIsToldAtTheEndInEveryForm(t *testing.T) {
 			if w.h.Decode(w.h.Call(c, false, coredecl.OpSignal, coredecl.SignalArgs{Event: event}), &s); s.Tells != (event == decl.HookStop) {
 				t.Errorf("%q: the signal of %s says %v", more, event, s.Tells)
 			}
-			var r notice.Reply
-			w.h.Decode(w.h.Call(c, false, notice.Op, notice.Args{Event: event, ID: event}), &r)
+			var r claudeways.NoticeReply
+			w.h.Decode(w.h.Call(c, false, claudeways.OpNotice, claudeways.NoticeArgs{Event: event, ID: event}), &r)
 			return r.Text
 		}
 		if got := ask(decl.HookMessageDisplay); got != "" {

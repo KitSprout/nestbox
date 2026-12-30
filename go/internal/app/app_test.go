@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -194,7 +195,7 @@ func TestEveryDeclaredCommandIsRunnableFromTheCommandLine(t *testing.T) {
 func TestTheHookRoleRunsTheHookProgram(t *testing.T) {
 	lay := tempLayout(t)
 	var out bytes.Buffer
-	code := Hook([]string{"Stop"}, strings.NewReader(`{"session_id":"s"}`), &out, testEnv{lay})
+	code := Hook([]string{"Stop"}, strings.NewReader(`{"session_id":"s"}`), &out, io.Discard, testEnv{lay})
 	if code != 0 || out.Len() != 0 {
 		t.Fatalf("exit %d, stdout %q", code, out.String())
 	}
@@ -207,7 +208,7 @@ func TestTheHookRoleRunsTheHookProgram(t *testing.T) {
 func TestTheHookRoleNeverExitsTwo(t *testing.T) {
 	for _, args := range [][]string{nil, {""}, {"Stop", "extra"}, {"--bad-flag"}} {
 		var out bytes.Buffer
-		code := Hook(args, strings.NewReader(""), &out, testEnv{tempLayout(t)})
+		code := Hook(args, strings.NewReader(""), &out, io.Discard, testEnv{tempLayout(t)})
 		if args != nil && len(args) == 1 && args[0] == "--bad-flag" {
 			if code != 0 { // an unknown event is sent like any other
 				t.Errorf("Hook(%q) exit %d", args, code)

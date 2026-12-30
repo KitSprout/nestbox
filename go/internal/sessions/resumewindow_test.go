@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
+	"nestbox/internal/store"
 )
 
 // resumeWindow is how long after its service run ended Claude Code still
@@ -194,4 +196,52 @@ func TestAnEarlierRunWhoseServiceIsStillDownCountsFromTheWardensFirstLook(t *tes
 	if _, s, _ := w.recordOf("cse_old"); s != "ended" {
 		t.Fatalf("state %q once the window passed from the first look, want ended", s)
 	}
+}
+
+// A session whose process was killed stays idle and active, since a message of the user's has
+// it open again; the other modules are told that it has no process until then. The same holds
+// for one that a restart of its service did not open.
+func TestTheOtherModulesLearnThatASessionHasNoProcess(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.350", nil)
+	none := func(when string, want bool) {
+		t.Helper()
+		err := w.v.c.Tx(func(tx *store.Tx) error {
+			all, err := records.Sessions(w.v.c, tx)
+			for _, s := range all {
+				if s.ID == "cse_a" && (!s.Active || s.NoProcess.IsZero() == want) {
+					t.Errorf("%s: active %v, without a process since %v", when, s.Active, s.NoProcess)
+				}
+			}
+			if len(all) != 1 {
+				t.Errorf("%s: %d sessions", when, len(all))
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "SessionStart", nil)
+	none("at its first signal", false)
+	w.Advance(10 * time.Second)
+	none("while it runs", false)
+	w.proc.Remove(700)
+	w.Advance(10 * time.Second)
+	none("killed", true)
+	w.Restart()
+	w.Advance(10 * time.Second)
+	none("after a restart of the warden", true)
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
+	w.Settle()
+	w.serviceRun(600)
+	none("its service started again", true)
+	w.Advance(time.Minute)
+	none("which did not open it", true)
+	w.sessionProcUnder(600, 701, "cse_a")
+	w.Signal("web", "cse_a", "SessionStart", map[string]string{"source": "resume"})
+	none("open again", false)
+	w.Advance(time.Minute)
+	none("which it stays", false)
 }

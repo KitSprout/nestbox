@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/change"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/lists"
@@ -25,8 +26,8 @@ type Facts struct {
 	// and from whom, whatever an item says.
 	SendersOnly func(folder string) bool
 	// Mode is a session's permission mode, Tokens what its context holds, 0 where that is
-	// not known, and Line whether it takes a line of nestbox's.
-	Mode   func(session string) string
+	// not known, and Line whether nestbox can begin turns there.
+	Mode   func(session string) reach.Mode
 	Tokens func(session string) int64
 	Line   func(session string) Line
 	// Opens are the folders whose services let in, for an item that begins turns there, what
@@ -37,7 +38,7 @@ type Facts struct {
 	Waiting map[string]Waiting
 }
 
-// Line is whether a session takes nestbox's line: now, or from its service's next start on.
+// Line is whether nestbox can begin turns in a session: now, or from its service's next start on.
 type Line struct{ Now, Later bool }
 
 // Waiting are messages that wait.
@@ -202,18 +203,11 @@ func (f Facts) comesAs(it items.Item) (as items.Item, line Line) {
 		return it, line
 	}
 	line = f.Line(it.Session.Address)
-	if !line.Now && !line.Later || it.Way == items.AskFirst && f.Mode(it.Session.Address) == modeDenies {
+	if !line.Now && !line.Later || it.Way == items.AskFirst && f.Mode(it.Session.Address).Denies {
 		it.Way, line.Now = items.NextTurn, true
 	}
 	return it, line
 }
-
-// The permission modes in which Claude Code denies the question's box, and in which a turn
-// stops at a permission question.
-const (
-	modeDenies = "dontAsk"
-	modeAsks   = "default"
-)
 
 // of are the sentences on an item that is put in; the first own of them are of its messages
 // alone.
@@ -248,7 +242,7 @@ func (f Facts) of(m made) (out []string, own int) {
 			now = " (" + textfmt.Count(n) + " now)"
 		}
 		out = append(out, "Each turn uses usage and reads the whole context of "+session+now+".")
-		if acts && f.Mode(session) == modeAsks {
+		if acts && f.Mode(session).Stops {
 			out = append(out, session+" asks before it runs commands, so a turn can wait there for your answer.")
 		}
 	}

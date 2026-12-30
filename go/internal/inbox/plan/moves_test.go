@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/turns"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/inbox/items"
 	. "nestbox/internal/inbox/plan"
 	"nestbox/internal/schedule"
@@ -37,9 +38,9 @@ func TestANewSessionIsOpenedOnceForAMessage(t *testing.T) {
 	s := session("git/4")
 	s.Opened = true
 	in.Sessions = append(in.Sessions, s)
-	in.Now = noon.Add(30 * time.Second)
+	in.Now = noon.Add(60 * time.Second) // half of it for its hook to come
 	p := New(in).Plan()
-	want(t, "it is known and takes no prompt", changes(p)+openings(p), "open_failed git/4 a; open_failed git/4 b")
+	want(t, "it is known and gets no line", changes(p)+openings(p), "open_failed git/4 a; open_failed git/4 b")
 
 	// a went into its first turn, b did not fit.
 	at(&in, "git/4").Turn, at(&in, "git/4").Status = Turn{Began: noon.Add(time.Second)}, StatusBusy
@@ -169,8 +170,7 @@ func TestWhatIsUnclaimedAnewIsToldAnew(t *testing.T) {
 // it alone.
 func TestAVersionCountsForItsOwnSessions(t *testing.T) {
 	in := world(table{"way": "automatic"})
-	in.Versions = map[string]Version{"2.1.0": {Line: Ability{No: true, Tried: noon.Add(-time.Hour)}}}
-	at(&in, "docs/1").Version = "2.1.0"
+	at(&in, "docs/1").Can = claudeways.Can(func(c *claudeways.Session) { c.Version, c.Line = "2.1.0", lacks(noon.Add(-time.Hour)) })
 	in.Messages = []Message{msg("d", "docs/1", noon), msg("g", "git/3", noon)}
 	want(t, "the lines", lines(New(in).Plan()), "delivery git/3: g")
 	decided(t, in, "d", "next_turn (version)")
@@ -209,8 +209,8 @@ func TestWhenToLookAgain(t *testing.T) {
 		}, clock("12:03")},
 		{"until the usage limit is reset", func(in *Input, _ *Session) { in.Limit = Limit{Met: true, Reset: clock("13:00")} }, clock("13:00")},
 		{"at a usage limit without an end", func(in *Input, _ *Session) { in.Limit = Limit{Met: true, Since: clock("11:30")} }, clock("12:30")},
-		{"until a version is tried", func(in *Input, _ *Session) {
-			in.Versions = map[string]Version{"": {Line: Ability{No: true, Tried: clock("13:30").AddDate(0, 0, -1)}}}
+		{"until a version is tried", func(_ *Input, s *Session) {
+			s.Can = claudeways.Can(func(c *claudeways.Session) { c.Line = lacks(clock("13:30").AddDate(0, 0, -1)) })
 		}, clock("13:30")},
 		{"until a session is no longer passed over", func(_ *Input, s *Session) { s.LineLost = clock("13:40").AddDate(0, 0, -1) }, clock("13:40")},
 		{"while a session is at a prompt", func(_ *Input, s *Session) { s.Status = StatusWait }, clock("12:01")},
@@ -270,15 +270,22 @@ func TestTheFirstMomentsOfANewSession(t *testing.T) {
 	s.Opened, s.Signalled = true, noon.Add(20*time.Second)
 	in.Sessions = append(in.Sessions, s)
 
-	in.Now = noon.Add(49 * time.Second)
+	in.Now = noon.Add(79 * time.Second)
 	want(t, "it has shown itself", changes(New(in).Plan()), "")
-	in.Now = noon.Add(50 * time.Second)
-	want(t, "and takes no prompt", changes(New(in).Plan()), "open_failed git/4 m")
+	in.Now = noon.Add(80 * time.Second)
+	want(t, "and gets no line", changes(New(in).Plan()), "open_failed git/4 m")
 	in.Heard = noon.Add(time.Minute)
 	want(t, "before all is heard", changes(New(in).Plan()), "")
 	at(&in, "git/4").Archived, at(&in, "git/4").Open = true, false
 	want(t, "archived all the same", changes(New(in).Plan()), "open_failed git/4 m")
 	at(&in, "git/4").Archived, at(&in, "git/4").Open, in.Heard = false, true, time.Time{}
+
+	// Given at the time, its line has as long as any other.
+	in.Rows[0].Next = noon.Add(60 * time.Second)
+	want(t, "its line was given", changes(New(in).Plan())+lines(New(in).Plan()), "")
+	in.Now = noon.Add(90 * time.Second)
+	want(t, "and was not taken", changes(New(in).Plan()), "open_failed git/4 m")
+	in.Rows[0].Next, in.Now = time.Time{}, noon.Add(54*time.Second)
 
 	at(&in, "git/4").Turn, at(&in, "git/4").Status = Turn{Began: noon.Add(25 * time.Second)}, StatusBusy
 	p := New(in)
@@ -286,4 +293,21 @@ func TestTheFirstMomentsOfANewSession(t *testing.T) {
 	want(t, "its hook asks", ids(p.ForLine("git/4")), "m")
 	in.Now = noon.Add(55 * time.Second)
 	want(t, "its hook never asked", lines(New(in).Plan()), "delivery git/4: m")
+}
+
+// An item that was set after no session could be opened brings the message in anew. Where the
+// clock was set back since, that is so from the time at which it was set, and the plan looks
+// again then.
+func TestAnItemSetInWhatIsNowTheFutureBringsAMessageInOnceThatHasCome(t *testing.T) {
+	in := world(table{"way": "automatic", "session": "git/new"})
+	set(&in, noon.Add(2*time.Hour))
+	m := msg("m", "", clock("10:00"))
+	m.Unclaimed = Unclaimed{OpenFailed, "", clock("11:00")}
+	in.Messages = []Message{m}
+	p := New(in).Plan()
+	if want(t, "before", openings(p), ""); !p.Look.Equal(noon.Add(2 * time.Hour)) {
+		t.Errorf("looks again at %s", p.Look)
+	}
+	in.Now = noon.Add(2 * time.Hour)
+	want(t, "then", openings(New(in).Plan()), "git: m")
 }

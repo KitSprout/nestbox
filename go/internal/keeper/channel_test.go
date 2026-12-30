@@ -15,7 +15,6 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/channel"
 	"nestbox/internal/keeper/statefile"
-	"nestbox/internal/proc"
 )
 
 // chanSpec is the spec of an extension's service with a channel.
@@ -298,7 +297,7 @@ func TestAWardenThatDoesNotReadHoldsUpNoService(t *testing.T) {
 	eventually(t, "the program that writes", func() bool { return readState(t, l).Services[ipc.Extension("a")].PID > 0 })
 	pause(300 * time.Millisecond) // the connection is full by then
 	for n := 2; n < 5; n++ {
-		if !proc.Alive(sysProcs, b.PID, b.Start) {
+		if !stillRuns(b.PID, b.Start, b.Run) {
 			t.Fatalf("the other service's process %d is gone before it is killed", b.PID)
 		}
 		_ = sysProcs.Signal(b.PID, syscall.SIGKILL)

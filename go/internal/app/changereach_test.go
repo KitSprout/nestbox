@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/changes"
 	"nestbox/internal/changes/values"
+	"nestbox/internal/claudeway"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
@@ -507,7 +508,7 @@ func TestLookingWhatAChangeReachesTouchesNothing(t *testing.T) {
 // What the ways of a notice need is looked at as it is after the change, whatever is in it,
 // and what they cost is said before the yes.
 func TestAWayOfANoticeStandsOnlyWithWhatItNeeds(t *testing.T) {
-	s := newReach(t, &starts{more: []core.Module{inbox.New()}}, "[inbox.notice]\nway = \"automatic\"\nshow_in = \"entry/1\"\n", "", "docs", "web")
+	s := newReach(t, &starts{more: []core.Module{claudeway.New(), inbox.New()}}, "[inbox.notice]\nway = \"automatic\"\nshow_in = \"entry/1\"\n", "", "docs", "web")
 	set := func(key, value string) map[string]any {
 		return map[string]any{"key": "inbox.notice." + key, "value": value}
 	}

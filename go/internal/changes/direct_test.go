@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
+	"nestbox/internal/store"
 )
 
 // pendingEdit is the one pending direct edit, if any.
@@ -470,5 +471,28 @@ func TestAMissingQuoteIsNamedByItsLineAndNothingStops(t *testing.T) {
 	}
 	if now := w.Keeper.Services(); !reflect.DeepEqual(now, was) {
 		t.Errorf("the services after it: %+v", now)
+	}
+}
+
+// A hand edit that could not be recorded as a change is taken up once it can be: it was not
+// refused for what it says.
+func TestAHandEditThatCouldNotBeRecordedIsTakenUpLater(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	sql := func(s string) {
+		if err := w.o.c.Tx(func(tx *store.Tx) error { _, err := tx.Exec(s); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sql(`CREATE TRIGGER no_insert BEFORE INSERT ON changes BEGIN SELECT RAISE(FAIL, 'no row'); END`)
+	writeFile(t, w.Layout.HostSettings(), "schema = 2\n\n[usage]\ninterval = \"20m\"\n")
+	w.Advance(6 * time.Second)
+	if keyInterval.Get(w.o.c.Settings()) == 20*time.Minute {
+		t.Fatal("in force without a record")
+	}
+	sql(`DROP TRIGGER no_insert`)
+	w.Advance(6 * time.Second)
+	if keyInterval.Get(w.o.c.Settings()) != 20*time.Minute {
+		t.Error("the edit is not in force")
 	}
 }

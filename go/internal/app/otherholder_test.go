@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudeway"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/hooktext"
@@ -132,7 +133,7 @@ func TestASessionUnderAnotherHoldersServerHasItsAddressItsToolsAndItsMessages(t 
 	folders := "schema = 2\n[[folder]]\nshort = \"api\"\npath = \"/p/api\"\n[[folder]]\nshort = \"web\"\npath = \"/p/web\"\ndeliver = [{way = \"next_turn\"}]\n"
 	procs := coretest.NewFakeProc()
 	h := coretest.New(t, coretest.Options{Folders: []string{"api", "web"}, Socket: true, KeeperPID: 4900, Holder: holder},
-		m, sessions.New(sessions.WithProc(procs)), online.New(online.WithProbe(func(context.Context, string) error { return nil })), inbox.New())
+		m, sessions.New(sessions.WithProc(procs)), online.New(online.WithProbe(func(context.Context, string) error { return nil })), claudeway.New(), inbox.New())
 	w := &besideKeeper{Harness: h, t: t, c: m.c, holder: holder}
 	putFile(t, h.Layout.FolderSettings(), folders)
 	if _, err := w.c.SettingsFiles().Reload(); err != nil {

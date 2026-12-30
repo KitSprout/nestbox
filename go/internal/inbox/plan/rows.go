@@ -16,6 +16,7 @@ type asked struct {
 	at       time.Time
 	messages []string
 	named    map[string]bool
+	unseen   bool      // of one that was sent: in a way that the user does not see
 	again    time.Time // of one that was lost: when it may be asked anew
 }
 
@@ -62,7 +63,7 @@ func (p *Planner) judge() {
 				q = &asked{named: map[string]bool{}}
 				p.asked[r.Session] = q
 			}
-			q.stage, q.at = r.Stage, r.At
+			q.stage, q.at, q.unseen = r.Stage, r.At, r.Unseen
 			q.messages, q.named[r.Message] = append(q.messages, r.Message), true
 		case KindNotice:
 			if r.Stage == Sent {
@@ -86,9 +87,16 @@ func (p *Planner) judge() {
 			}
 			at := gone[0].At // a start of its service after this ends what follows
 			p.change(NotTaken, gone[0].Kind, r.Session, at, messages...)
+			change := &p.plan.Changes[len(p.plan.Changes)-1]
+			change.Unseen = gone[0].Unseen
 			if s := p.sessions[r.Session]; s != nil {
-				s.LineLost = at
-				p.plan.Changes[len(p.plan.Changes)-1].Ran = s.Open && !s.ServiceStarted.After(at)
+				change.Ran = s.Open && !s.ServiceStarted.After(at)
+				if change.Unseen {
+					t, ran := append(slices.Clone(s.Before), s.Turn).At(at)
+					change.Ran = change.Ran && (t.Began.IsZero() || !ran)
+				} else {
+					s.LineLost = at
+				}
 			}
 		}
 	}
@@ -132,7 +140,7 @@ func (p *Planner) sent(r Row, lost map[string][]Row) bool {
 	end := p.deadline(r)
 	if s := p.sessions[r.Session]; s != nil && s.Open && p.in.Records == RecordsUnread && !r.At.Add(p.in.Waits.Ack).After(p.in.Now) &&
 		(end.IsZero() || !end.After(p.in.Now)) {
-		p.plan.NeedRecords = true // Claude Code's own record says whether it is still at work
+		p.plan.NeedRecords = true // the tool's own record says whether it is still at work
 		end = time.Time{}
 	}
 	if !end.IsZero() && !end.After(p.in.Now) {
@@ -176,18 +184,36 @@ func (p *Planner) judgeDelivery(r Row, lost map[string][]Row, taken map[string]b
 			return
 		}
 		if r.New {
-			switch { // one that is there has as long for its first prompt, from its newest sign on
+			again := false
+			switch { // one that is there gets its line within its grace
 			case s != nil && p.gone(r.Session):
 				ack = p.in.Now
-			case s != nil && s.Signalled.After(r.At):
-				ack = s.Signalled.Add(p.in.Waits.Ack)
+			case !r.Next.IsZero():
+				ack = r.Next.Add(p.in.Waits.Ack)
+				if r.Unseen { // one that is lost is followed by one that the user sees
+					p.look(ack)
+					again = !ack.After(p.in.Now)
+					ack = ack.Add(p.in.Waits.Ack)
+				}
+			case s != nil:
+				if s.Signalled.After(r.At) {
+					ack = s.Signalled.Add(p.in.Waits.Ack)
+				}
+				ack = ack.Add(s.Grace)
 			}
-			if p.in.Heard.After(ack) && !(s != nil && p.gone(r.Session)) {
-				ack = p.in.Heard
+			heard := p.in.Heard // before which nothing is begun
+			if s != nil && r.Next.IsZero() {
+				heard = heard.Add(s.Grace)
+			}
+			if heard.After(ack) && !(s != nil && p.gone(r.Session)) {
+				ack = heard
 			}
 			if ack.After(p.in.Now) {
 				p.look(ack)
 				p.deliver[m.ID] = r
+				if s != nil && (r.Next.IsZero() || again) && !m.Read && !m.Answered {
+					p.fresh[r.Session] = append(p.fresh[r.Session], r)
+				}
 				return
 			}
 			m.Session, m.Opened, m.Unclaimed = "", false, Unclaimed{OpenFailed, "", ack}
@@ -311,7 +337,7 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 	case Sent:
 		stands := true
 		for _, id := range q.messages {
-			stands = p.sent(Row{Message: id, Session: session, Kind: KindQuestion, At: q.at}, lost)
+			stands = p.sent(Row{Message: id, Session: session, Kind: KindQuestion, At: q.at, Unseen: q.unseen}, lost)
 		}
 		if !stands {
 			delete(p.asked, session)
@@ -337,7 +363,7 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 				s.BoxLost = own.Ended
 			}
 			end(NoBox, own.Ended)
-			p.plan.Changes[len(p.plan.Changes)-1].Ran = !s.DontAsk
+			p.plan.Changes[len(p.plan.Changes)-1].Ran = !p.can(s, KindQuestion).Denied
 		default:
 			quiet := q.at
 			if s.Signalled.After(quiet) {
@@ -382,7 +408,7 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 	}
 }
 
-// resumes says that Claude Code still resumes a session that does not run.
+// resumes says that a session that does not run can still be resumed.
 func (p *Planner) resumes(s *Session) bool {
 	window := s.Stopped.Add(p.in.Waits.Resume)
 	p.look(window)

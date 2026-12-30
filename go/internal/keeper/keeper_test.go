@@ -215,7 +215,7 @@ func detached(t *testing.T) proc.Info {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if proc.Alive(sysProcs, info.PID, info.Start) {
+		if stillRuns(info.PID, info.Start, info.Run) {
 			_ = syscall.Kill(info.PID, syscall.SIGKILL)
 		}
 	})
@@ -233,7 +233,7 @@ func TestKillsLeftoversOnlyWhenStartMatches(t *testing.T) {
 	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{ipc.Folder("a"): {PID: info.PID, PGID: info.PGID, Start: info.Start.Add(-time.Hour)}}})
 	h := startHarness(t, l)
 	h.hello() // the keeper ends leftovers before it starts the warden
-	if !proc.Alive(sysProcs, info.PID, info.Start) {
+	if !stillRuns(info.PID, info.Start, info.Run) {
 		t.Fatal("killed a process whose start time did not match")
 	}
 	h.stop()
@@ -242,7 +242,7 @@ func TestKillsLeftoversOnlyWhenStartMatches(t *testing.T) {
 	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{ipc.Folder("a"): {PID: info.PID, PGID: info.PGID, Start: info.Start}}})
 	h2 := startHarness(t, l)
 	h2.hello()
-	if proc.Alive(sysProcs, info.PID, info.Start) {
+	if stillRuns(info.PID, info.Start, info.Run) {
 		t.Fatal("leftover service survived")
 	}
 	if len(h2.findRecords("keeper.leftover", attrs("what", "service", "pgid", itoa(info.PGID)))) != 1 {
@@ -260,8 +260,8 @@ func TestLeftoverGroupMustMatchLiveGroup(t *testing.T) {
 	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{ipc.Folder("a"): {PID: left.PID, PGID: other.PGID, Start: left.Start}}})
 	h := startHarness(t, l)
 	h.hello() // the keeper ends leftovers before it starts the warden
-	eventually(t, "the leftover's end", func() bool { return !proc.Alive(sysProcs, left.PID, left.Start) })
-	if !proc.Alive(sysProcs, other.PID, other.Start) {
+	eventually(t, "the leftover's end", func() bool { return !stillRuns(left.PID, left.Start, left.Run) })
+	if !stillRuns(other.PID, other.Start, other.Run) {
 		t.Fatal("the process in the recorded group, which the leftover is not in, was killed")
 	}
 }

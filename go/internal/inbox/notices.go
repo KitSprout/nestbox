@@ -1,8 +1,8 @@
 package inbox
 
 // The notices: what nestbox itself shows the user, in a turn that they began, of the
-// messages that nobody has and of the open events. The hook asks for it below the first
-// text of the turn and at its end; Claude is given nothing of it. What a notice tells of
+// messages that nobody has and of the open events. Its place is below the first
+// text of the turn or at its end; the session is given nothing of it. What a notice tells of
 // is the plan's, how it looks and when it is shown in a turn the package notice's.
 
 import (
@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/core/records"
-	"nestbox/internal/decl"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
@@ -70,50 +70,47 @@ func canTell(v *view, session string, t *talk) bool {
 	return slices.ContainsFunc(notice.Names, func(name string) bool { return len(p.ForNotice(name, v.Address(session)).What) > 0 })
 }
 
-// noticeOp gives the hook what the user is shown now.
-func (m *Module) noticeOp(call *core.Call) {
-	var a notice.Args
-	if err := call.Args(&a); err != nil {
-		call.FailErr(err)
-		return
-	}
+// Show is what the user is shown now: the messages that came in, and the notices.
+func (m *Module) Show(p reach.Place) (out reach.Shown) {
 	var due []string
-	session := call.Caller.Session
-	t := m.talks[session]
+	t := m.talks[p.Session]
 	if t != nil {
-		if t.late && a.Event != decl.HookStop {
-			m.follow(session, call.Caller.Folder)
+		if t.late && !p.End {
+			m.follow(p.Session, p.Folder)
 		}
 		if t.late { // the end that was heard late is this one
-			defer m.follow(session, call.Caller.Folder)
+			defer m.follow(p.Session, p.Folder)
 		}
-		due = t.notices.Due(m.c, a.Event, call.Caller.Background)
+		if p.End || p.Below {
+			due = t.notices.Due(m.c, !p.End, p.EndOnly)
+		}
+	}
+	if p.End || p.Above {
+		out.Messages, out.More = m.show(p.Session, p.ID, p.End)
 	}
 	if len(due) == 0 {
-		call.Reply(notice.Reply{})
-		return
+		return out
 	}
-	text := ""
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := m.read(tx, nil)
 		if err == nil {
-			address := v.Address(session)
+			address := v.Address(p.Session)
 			s := v.Source()
-			s.For, s.Opened = func(name string) plan.Telling { return v.ForNotice(name, address) }, call.Caller.Background
-			text = t.notices.Text(a.Event, a.ID, due, s)
+			s.For, s.Opened = func(name string) plan.Telling { return v.ForNotice(name, address) }, p.EndOnly
+			out.Notice = t.notices.Text(!p.End, p.ID, due, s)
 		}
 		return err
 	})
 	if err != nil {
 		m.c.Log().WarnErr("inbox.notice", logx.Code(err, "db_read"), "what nobody has could not be read, so nothing is shown of it")
 	}
-	call.Reply(notice.Reply{Text: text})
+	return out
 }
 
-// noticed is the hook's report that a notice was written for Claude Code: only then it
-// counts as told. After a restart of the warden in between it is told again.
-func (m *Module) noticed(call *core.Call, id string) {
-	session := call.Caller.Session
+// Seen: what was given for the id is before the user. Only then a notice counts as told: after
+// a restart of the warden in between it is told again.
+func (m *Module) Seen(session, id string) {
+	m.wereShown(session, id)
 	if t := m.talks[session]; t != nil {
 		told := t.notices.Reported(id)
 		if err := m.c.Tx(func(tx *store.Tx) error {
@@ -122,5 +119,4 @@ func (m *Module) noticed(call *core.Call, id string) {
 			m.c.Log().WarnErr("inbox.notice", logx.Code(err, "db_write"), "what the user was shown could not be recorded; it is shown again")
 		}
 	}
-	call.Reply(struct{}{})
 }

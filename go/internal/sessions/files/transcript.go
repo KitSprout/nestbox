@@ -485,7 +485,8 @@ func exitOf(at time.Time, e claudetext.ProcessEnded) exitLine {
 
 // lastError is the message of the last error line a session's debug
 // log stamped since its process started, as an event quotes it; "" when
-// none.
+// none. The end of a hook is no cause: a session goes on after it, and each wake of nestbox's
+// leaves such a line.
 func lastError(sessionDebugLog string, since time.Time) string {
 	lines, _, _, err := linesFrom(sessionDebugLog, 0)
 	if err != nil {
@@ -493,7 +494,7 @@ func lastError(sessionDebugLog string, since time.Time) string {
 	}
 	from, last := since.Add(-time.Second), ""
 	for _, text := range lines {
-		if l, ok := claudetext.ParseDebugLine(text); ok && l.Level == claudetext.LevelError && !l.At.Before(from) {
+		if l, ok := claudetext.ParseDebugLine(text); ok && l.Level == claudetext.LevelError && !l.OfHook() && !l.At.Before(from) {
 			last = strings.TrimPrefix(detail(l), claudetext.ErrorLead)
 		}
 	}

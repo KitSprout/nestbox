@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/plan"
@@ -47,7 +48,7 @@ func (w *world) works(long time.Duration, answer string, does func()) (turns int
 			w.answered("notes", "n1", answer)
 			if answer == "Bring it in" {
 				w.text("notes", "n1", "PostToolUse")
-				w.h.Call(coretest.HookOf("notes", "n1", "PostToolUse"), false, inbox.OpDelivered, inbox.DeliveredArgs{Event: "PostToolUse"})
+				w.h.Call(coretest.HookOf("notes", "n1", "PostToolUse"), false, claudeways.OpDelivered, claudeways.DeliveredArgs{Event: "PostToolUse"})
 			}
 		} else {
 			w.ack("notes", "n1")
@@ -407,7 +408,7 @@ func TestALineThatCouldNotBeWrittenIsNoTry(t *testing.T) {
 	id := w.mustSend("w1", "notes", "x")
 	w.h.Advance(2 * time.Hour)
 	w.deaf = false
-	if n := w.works(2*time.Minute, "", nil); n != 1 {
+	if n := w.works(5*time.Hour, "", nil); n != 1 { // by then the session is tried seldom
 		t.Errorf("%d turns once it can be written", n)
 	}
 	w.want("then", id, "read")

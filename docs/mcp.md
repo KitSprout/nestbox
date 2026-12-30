@@ -182,7 +182,7 @@ Send a message to another session, folder or extension on this host and learn wh
 
 - Confirmation: none
 - Operation: `inbox_send`
-- Parameters: `to`, `text` (required), `labels`, `expires`
+- Parameters: `to`, `text` (required), `title`, `labels`, `expires`
 
 ### `inbox_reply`
 
@@ -190,7 +190,7 @@ Reply to an inbox message this session was sent, has or looked at; the reply rea
 
 - Confirmation: none
 - Operation: `inbox_reply`
-- Parameters: `id` (required), `text` (required)
+- Parameters: `id` (required), `text` (required), `title`
 
 ### `inbox_sent_status`
 

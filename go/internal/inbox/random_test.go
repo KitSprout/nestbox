@@ -27,6 +27,7 @@ import (
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/inbox"
 	"nestbox/internal/store"
 )
@@ -88,7 +89,7 @@ func (s *sim) adv(d time.Duration) {
 	for {
 		s.pull()
 		next, ok := s.h.Clock.Next()
-		if s.auto && !s.in && slices.ContainsFunc([]string{"a", "b", "s", "e"}, func(x string) bool { return len(s.queue[x]) > 0 && s.status[x] == "idle" }) {
+		if s.auto && !s.in && slices.ContainsFunc(slices.Collect(maps.Keys(s.queue)), func(x string) bool { return s.up[x] && len(s.queue[x]) > 0 && s.status[x] == "idle" }) {
 			s.in = true
 			s.step(true)
 			s.in = false
@@ -139,7 +140,7 @@ func (s *sim) hook(session, prompt string) {
 		s.empty++
 	}
 	if text != "" && s.r.Intn(10) != 0 {
-		s.h.Call(coretest.HookOf(f, session, "UserPromptSubmit"), false, inbox.OpDelivered, inbox.DeliveredArgs{Event: "UserPromptSubmit", ID: id})
+		s.h.Call(coretest.HookOf(f, session, "UserPromptSubmit"), false, claudeways.OpDelivered, claudeways.DeliveredArgs{Event: "UserPromptSubmit", ID: id})
 	}
 	if strings.Contains(text, "AskUserQuestion") && s.r.Intn(10) != 0 {
 		s.adv(time.Second)
@@ -164,7 +165,11 @@ func (s *sim) step(calm bool) {
 		s.up[a.id()] = true
 		s.comesUp(a)
 		s.adv(time.Second)
-		s.hook(a.id(), a.line)
+		if s.arms(a) {
+			s.hook(a.id(), a.line)
+		} else {
+			s.say("which is not woken")
+		}
 	}
 	var open []string
 	for id := range s.folder {
@@ -201,7 +206,7 @@ func (s *sim) step(calm bool) {
 			s.say("%s answers %s -> %.60q", id, a, text)
 			s.note(id, text)
 			if text != "" && s.r.Intn(10) != 0 {
-				s.h.Call(coretest.HookOf(f, id, "PostToolUse"), false, inbox.OpDelivered, inbox.DeliveredArgs{Event: "PostToolUse", ID: rid})
+				s.h.Call(coretest.HookOf(f, id, "PostToolUse"), false, claudeways.OpDelivered, claudeways.DeliveredArgs{Event: "PostToolUse", ID: rid})
 			}
 		case st == "busy" && (calm || s.r.Intn(2) == 0):
 			how := "Stop"

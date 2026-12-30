@@ -47,6 +47,7 @@ var (
 	keyExclude = settings.Bool("folder.backup.exclude", false, decl.Folder,
 		settings.Confirm(decl.AtOnce),
 		settings.Doc("Leave the folder out of backups and summaries; its sessions are still listed."),
+		settings.Details("It holds for all that ran at the folder's path, also once the folder is removed, until one is added there again."),
 		settings.Example("true", "Leave a folder out of the backups."))
 	keyEntryExclude = settings.Bool("entry.backup.exclude", false, decl.Entry,
 		settings.Confirm(decl.AtOnce),

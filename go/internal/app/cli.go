@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/bootfile"
 	"nestbox/internal/capabilities"
 	"nestbox/internal/changes"
+	"nestbox/internal/claudeway"
 	"nestbox/internal/cli"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
@@ -71,6 +72,7 @@ func modules() []core.Module {
 		resources.New(),
 		backup.New(),
 		blocked.New(),
+		claudeway.New(), // before the inbox, which reaches the sessions by it
 		inbox.New(),
 		extensions.New(),
 		reports.New(),

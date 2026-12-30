@@ -26,11 +26,11 @@ func Insert(tx *store.Tx, r Record) error {
 	}
 	_, err := tx.Exec(`INSERT INTO inbox_messages (id, schema, kind, source_type, source_id, source_address, source_folder,
 		target_type, target_address, target_folder, target_session, body, created_at, reply_to, event, labels, expires_at, source_msg_id, ended, handling,
-		via, sender, group_name, organization)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		via, sender, group_name, organization, title)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.Schema, r.Kind, r.Source.Type, r.Source.ID, r.Source.Address, r.Source.Folder,
 		r.Target.Type, r.Target.Address, r.Target.Folder, r.Target.Session, r.Body, tables.MS(r.CreatedAt), r.ReplyTo,
-		tables.JSONText(r.Event), tables.JSONText(r.Labels), exp, r.SourceMsgID, ended, r.Handling, r.Via, person, r.Group, r.Organization)
+		tables.JSONText(r.Event), tables.JSONText(r.Labels), exp, r.SourceMsgID, ended, r.Handling, r.Via, person, r.Group, r.Organization, r.Title)
 	if err != nil {
 		return err
 	}
@@ -78,7 +78,7 @@ func StoreStatus(tx *store.Tx, r Record) error {
 
 const selectRecord = `SELECT m.id, m.schema, m.kind, m.source_type, m.source_id, m.source_address, m.source_folder,
 	m.target_type, m.target_address, m.target_folder, m.target_session, m.body, m.created_at, m.reply_to, m.event,
-	m.labels, m.expires_at, m.source_msg_id, m.ended, m.handling, m.via, m.sender, m.group_name, m.organization, h.state, h.state_changed_at,
+	m.labels, m.expires_at, m.source_msg_id, m.ended, m.handling, m.via, m.sender, m.group_name, m.organization, m.title, h.state, h.state_changed_at,
 	h.unread_since, h.ended_at, h.session, h.unclaimed, h.unclaimed_session, h.unclaimed_since, h.looked, h.answered, h.notices,
 	h.target_removed, h.steps, h.remote
 	FROM inbox_messages m JOIN inbox_history h ON h.msg_id = m.id`
@@ -92,7 +92,7 @@ func scanRecord(s interface{ Scan(...any) error }) (Record, error) {
 	var removed int
 	err := s.Scan(&r.ID, &r.Schema, &r.Kind, &r.Source.Type, &r.Source.ID, &r.Source.Address, &r.Source.Folder,
 		&r.Target.Type, &r.Target.Address, &r.Target.Folder, &r.Target.Session, &r.Body, &created, &r.ReplyTo, &event,
-		&labels, &exp, &r.SourceMsgID, &ended, &r.Handling, &r.Via, &person, &r.Group, &r.Organization, &r.State, &changed,
+		&labels, &exp, &r.SourceMsgID, &ended, &r.Handling, &r.Via, &person, &r.Group, &r.Organization, &r.Title, &r.State, &changed,
 		&since, &over, &r.Session, &u.Reason, &u.Session, &why, &looked, &r.Answered, &notices, &removed, &steps, &remote)
 	if err != nil {
 		return r, err

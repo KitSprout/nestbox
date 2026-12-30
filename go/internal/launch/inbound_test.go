@@ -104,6 +104,10 @@ func TestWhereNestboxBeginsTurnsByItselfTheLineIsLetInFromTheNextStart(t *testin
 	}
 	letsIn("where nestbox begins no turn", false)
 	w.turns = map[string]bool{"web": true, "docs": true}
+	if got := w.c.SettingSays("folder.deliver", "web"); got != comesInToo {
+		t.Fatalf("where the hook that waits begins turns: %q", got)
+	}
+	w.updated(bypassWeb)
 	for _, key := range []string{"defaults.deliver", "folder.deliver", "entry.deliver"} {
 		if got := w.c.SettingSays(key, "web"); got != waitsForStart+" "+comesInToo {
 			t.Fatalf("%s: the answer %q", key, got)
@@ -142,6 +146,7 @@ func TestASessionSwitchedToSkipPermissionQuestionsIsNamed(t *testing.T) {
 		{ID: "b", Address: w.c.Host() + "/docs/2", Folder: "docs", Active: true, Mode: "default"},
 		{ID: "c", Address: w.c.Host() + "/docs/3", Folder: "docs", Mode: "bypassPermissions"},
 		{ID: "d", Address: w.c.Host() + "/web/1", Folder: "web", Active: true, Mode: "bypassPermissions"}}
+	w.updated("")
 	want := strings.ReplaceAll(waitsForStart+" "+comesInToo, "in web", "in docs/1")
 	want = strings.ReplaceAll(want, "into web", "into docs/1")
 	if got := w.c.SettingSays("folder.deliver", "docs"); got != want {
@@ -224,6 +229,7 @@ func TestANoticeThatBeginsTurnsSaysWhatItLetsIn(t *testing.T) {
 	w := newWorld(t, "web", "docs")
 	w.writeSettings("", bypassWeb)
 	w.restartNow("web")
+	w.updated(bypassWeb)
 	w.turns = map[string]bool{"web": true}
 	for key, want := range map[string]string{
 		"inbox.notice.way": "Permission questions are skipped in web, so until its service starts again nestbox begins no turn there. " +
@@ -234,4 +240,28 @@ func TestANoticeThatBeginsTurnsSaysWhatItLetsIn(t *testing.T) {
 			t.Errorf("%s: %q", key, got)
 		}
 	}
+}
+
+// Settings that keep out what comes from outside keep out a wake as well, which asks no
+// setting of Claude Code's; without one, and with the value that lets it in, none does.
+func TestASettingThatKeepsOutWhatComesFromOutsideIsTold(t *testing.T) {
+	t.Parallel()
+	for value, shut := range map[string]bool{"": false, "accept": false, "hold": true, "refuse": true} {
+		w := newWorldWith(t, []string{"web"}, func(w *world) {
+			if value != "" {
+				w.userSettings(`{"crossSessionInbound": "` + value + `"}`)
+			}
+		})
+		if got := records.ClosedOutside(w.c, "web", 0); got != shut {
+			t.Errorf("%q: keeps it out %v", value, got)
+		}
+	}
+}
+
+// updated has another version of nestbox run, whose plugin the services have only from their
+// next start.
+func (w *world) updated(folders string) {
+	w.t.Helper()
+	w.h.RestartAs("1.0.1")
+	w.writeSettings("", folders)
 }

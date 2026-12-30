@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/core/reach"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/settings"
 )
@@ -164,13 +165,15 @@ func TestAChangedListSaysWhatItsItemsDo(t *testing.T) {
 		"an extension's, as requests":      {[]any{auto("from", "extension:ci", "session", "git/3")}, nil, []any{auto("session", "git/3")}, nil, "", []string{usage, archived}},
 	} {
 		got := Changed{Now: items.Read("git", c.now, nil), Was: items.Read("git", c.was, nil), Host: items.Read("", c.host, nil), Waiting: c.waiting,
-			Data: func(x string) bool { return x == "relay" }, Mode: func(string) string { return c.mode },
+			Data: func(x string) bool { return x == "relay" }, Mode: func(string) reach.Mode {
+				return reach.Mode{Word: c.mode, Stops: c.mode == "default", Denies: c.mode == "dontAsk"}
+			},
 			SendersOnly: func(string) bool { return false }}.Says(time.UTC)
 		if want := strings.Join(c.want, " "); got != want {
 			t.Errorf("%s:\n%s\nwant\n%s", name, got, want)
 		}
 	}
-	got := Changed{Now: items.Read("", []any{auto("session", "new")}, nil), Mode: func(string) string { return "" }}.Says(time.UTC)
+	got := Changed{Now: items.Read("", []any{auto("session", "new")}, nil), Mode: func(string) reach.Mode { return reach.Mode{} }}.Says(time.UTC)
 	if want := "Item 1 opens a new session in each message's own folder: a message of no folder waits in the inbox. " + newUsage; got != want {
 		t.Errorf("in the host's list: %q", got)
 	}

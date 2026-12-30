@@ -730,6 +730,7 @@
         "handling": "''",
         "organization": "''",
         "sender": "''",
+        "title": "''",
         "via": "''"
       }
     },
@@ -907,7 +908,7 @@
       },
       "becomes": {
         "min_reader": "2",
-        "version": "4",
+        "version": "5",
         "written_by": "'0.5.0'"
       }
     },

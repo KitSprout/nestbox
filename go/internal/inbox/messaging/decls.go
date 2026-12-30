@@ -55,6 +55,7 @@ type SendArgs struct {
 	To string `json:"to,omitempty"`
 	// ToAll are the targets when to is a list: one message to each.
 	ToAll   []string `json:"-"`
+	Title   string   `json:"title,omitempty"`
 	Text    string   `json:"text"`
 	Labels  []string `json:"labels,omitempty"`
 	Expires string   `json:"expires,omitempty"`
@@ -96,8 +97,9 @@ func (a SendArgs) Targets() []string {
 
 // ReplyArgs are what reply takes: the message replied to and the reply.
 type ReplyArgs struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
+	ID    string `json:"id"`
+	Title string `json:"title,omitempty"`
+	Text  string `json:"text"`
 }
 
 // StatusArgs are what inbox_sent_status takes: one message, or the messages since a
@@ -107,6 +109,9 @@ type StatusArgs struct {
 	Since string `json:"since,omitempty"`
 	Limit *int   `json:"limit,omitempty"`
 }
+
+// titleSchema is the title that a session can give a message.
+const titleSchema = `{"type":"string","description":"A few words by which the user knows it again, where the message is longer than a sentence or two; one line."}`
 
 // Declare adds the keys, operations and tools.
 func Declare(d *decl.Decl) {
@@ -123,11 +128,12 @@ func Declare(d *decl.Decl) {
 		decl.Tool{Name: ToolSend, Op: OpSend, Alone: "messages are written by sessions", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema: schema(`{"type":"object","properties":{"to":{"anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}],"description":"A folder's short name, a session's id or address, an extension that takes messages (extension:<name>), or the host; a list of them sends one message to each, and none is sent when one is refused; empty: the inbox rules choose the folder."},` +
 				`"text":{"type":"string","description":"The message, as plain text; send a file's path for more than a few pages."},` +
+				`"title":` + titleSchema + `,` +
 				`"labels":{"type":"array","items":{"type":"string"},"description":"Labels the inbox rules match."},` +
 				`"expires":{"type":"string","description":"How long it stays valid: a duration such as 2h, or a time."}},"required":["text"]}`),
 			Description: "Send a message to another session, folder or extension on this host and learn when it comes in there."},
 		decl.Tool{Name: ToolReply, Op: OpReply, Alone: "messages are written by sessions", Confirm: decl.NoConfirm, Group: "inbox",
-			Schema:      schema(`{"type":"object","properties":{"id":{"type":"string"},"text":{"type":"string"}},"required":["id","text"]}`),
+			Schema:      schema(`{"type":"object","properties":{"id":{"type":"string"},"text":{"type":"string"},"title":` + titleSchema + `},"required":["id","text"]}`),
 			Description: "Reply to an inbox message this session was sent, has or looked at; the reply reaches the sender's inbox."},
 		decl.Tool{Name: ToolSentStatus, Op: OpSentStatus, ListedOnly: true, Alone: "it is about the messages of the session that asks", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema: schema(`{"type":"object","properties":{"id":{"type":"string","description":"One message of this session."},` +

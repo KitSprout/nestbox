@@ -37,6 +37,11 @@ const (
 	//
 	//nestbox:fixed hook_timeout_session_start
 	HookTimeoutSessionStart = 10 * time.Second
+	// WakeTimeout is that limit for the hook that waits for something that is to begin a
+	// turn: below 2^31 milliseconds, past which a timer can fire at once.
+	//
+	//nestbox:fixed wake_timeout
+	WakeTimeout = 24 * 24 * time.Hour
 	// DisplayHookWait is how long the hook of a text that Claude Code is about to
 	// show takes at most, which is that limit for its entry too: nothing is shown
 	// of the text before.

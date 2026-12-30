@@ -149,6 +149,8 @@ INSERT INTO inbox_progress_next (msg_id, receiver, kind, tries, faults, last_at,
 DROP TABLE inbox_progress;
 ALTER TABLE inbox_progress_next RENAME TO inbox_progress;
 CREATE TRIGGER inbox_progress_gone AFTER DELETE ON inbox_messages BEGIN DELETE FROM inbox_progress WHERE msg_id = old.id; END;`},
+	// What the user knows a message again by, where its sender gave it.
+	{Version: 5, SQL: `ALTER TABLE inbox_messages ADD COLUMN title TEXT NOT NULL DEFAULT '';`},
 }
 
 // MS is a time as the tables keep it, in milliseconds; 0 for none.
@@ -226,7 +228,17 @@ type Row struct {
 	// New: the line opened the session, by its first prompt. Receiver is its address
 	// without the host until its id is known.
 	New bool
+	// Unseen: the line went a way that the user does not see.
+	Unseen bool
+	// Shown: the user was shown the message in the session.
+	Shown bool
 }
+
+// stageWoken is how the stage of a line that went by the hook is kept.
+const stageWoken = "woken"
+
+// stageSeen is how the stage of a message that was given and that the user was shown is kept.
+const stageSeen = "given_seen"
 
 // Rows are the rows of progress, the earliest begun first.
 func Rows(tx *store.Tx) ([]Row, error) {
@@ -243,6 +255,12 @@ func Rows(tx *store.Tx) ([]Row, error) {
 			return nil, err
 		}
 		r.At, r.Next = FromMS(at), FromMS(next)
+		if r.Stage == stageWoken {
+			r.Stage, r.Unseen = string(plan.Sent), true
+		}
+		if r.Stage == stageSeen {
+			r.Stage, r.Shown = stageGiven, true
+		}
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -250,6 +268,12 @@ func Rows(tx *store.Tx) ([]Row, error) {
 
 // SetRow writes a row of progress in place of what stood there.
 func SetRow(tx *store.Tx, r Row) error {
+	if r.Unseen && r.Stage == string(plan.Sent) {
+		r.Stage = stageWoken
+	}
+	if r.Shown && r.Stage == stageGiven {
+		r.Stage = stageSeen
+	}
 	_, err := tx.Exec(`INSERT OR REPLACE INTO inbox_progress (msg_id, receiver, kind, last_at, next_at, result, one_line, opened) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.Message, r.Receiver, r.Kind, MS(r.At), MS(r.Next), r.Stage, r.OneLine, r.New)
 	return err

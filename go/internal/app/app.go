@@ -35,11 +35,11 @@ const readerVersion = store.Form
 const hookHardStop = 500 * time.Millisecond
 
 // Main runs the executable with the arguments after its name and returns the
-// process exit code: 0 done, 2 usage error. The hook role never returns 2. Any
+// process exit code: 0 done, 2 usage error. The hook role returns 2 only to wake a session. Any
 // arguments that name no other role are a terminal command (nestbox <command>).
 func Main(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "hook" {
-		return Hook(args[1:], os.Stdin, stdout, hookEnv{})
+		return Hook(args[1:], os.Stdin, stdout, stderr, hookEnv{})
 	}
 	if len(args) == 1 && args[0] == "mcp" {
 		return MCP(os.Stdin, stdout, stderr, osEnv{}, os.Getenv)
@@ -115,9 +115,9 @@ func placeEntry(lay layout.Layout) layout.Layout {
 }
 
 // Hook is the role "nestbox hook <event>", run by Claude Code through the
-// plugin's one-line shell. It exits 0 or 1, never 2: Claude Code takes 2 as
-// "block".
-func Hook(args []string, stdin io.Reader, stdout io.Writer, e env) int {
+// plugin's one-line shell. It exits 0 or 1: Claude Code takes 2 as "block".
+// Only the hook that waits (hook.Wait) ends with 2, by which it wakes its session.
+func Hook(args []string, stdin io.Reader, stdout, stderr io.Writer, e env) int {
 	if len(args) != 1 || args[0] == "" {
 		return 1
 	}
@@ -126,6 +126,9 @@ func Hook(args []string, stdin io.Reader, stdout io.Writer, e env) int {
 		return 1
 	}
 	event := args[0]
+	if event == hook.WaitEvent {
+		return hook.Wait(context.Background(), hook.Options{Layout: lay, Stdin: stdin, PID: os.Getpid()}, stderr, os.Getppid)
+	}
 	stop := clock.Real().AfterFunc(hook.Deadline(event)+hookHardStop, func() { os.Exit(1) })
 	defer stop.Stop()
 	return hook.Run(context.Background(), event, hook.Options{Layout: lay, Stdin: stdin, Stdout: stdout,

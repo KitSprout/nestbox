@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/blocked"
 	"nestbox/internal/changes"
+	"nestbox/internal/claudeway"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
@@ -57,7 +58,7 @@ func newStatusHost(t *testing.T) *statusHost {
 			Report: &manifest.ReportChoice{On: true}}); err != nil {
 			t.Fatal(err)
 		}
-	}}, s.m, inbox.New(), blocked.New(), changes.New(), extensions.New(), reports.New(), status.New())
+	}}, s.m, claudeway.New(), inbox.New(), blocked.New(), changes.New(), extensions.New(), reports.New(), status.New())
 	return s
 }
 

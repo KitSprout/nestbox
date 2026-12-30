@@ -40,7 +40,7 @@ func sourceOf(s messaging.Sender) Source {
 // Send writes a message, or a reply when it names the message replied to.
 func (h inboxSide) Send(o messaging.Out) (messaging.Sent, error) {
 	d := Draft{Source: sourceOf(o.From),
-		To: o.To, Body: o.Body, Labels: o.Labels, ExpiresAt: o.Expires, ReplyTo: o.ReplyTo}
+		To: o.To, Title: o.Title, Body: o.Body, Labels: o.Labels, ExpiresAt: o.Expires, ReplyTo: o.ReplyTo}
 	write := h.m.Write
 	switch {
 	case o.ReplyTo != "" && o.Outside:
@@ -57,7 +57,7 @@ func (h inboxSide) SendAll(outs []messaging.Out) ([]messaging.Sent, error) {
 	ds := make([]Draft, len(outs))
 	for i, o := range outs {
 		ds[i] = Draft{Source: sourceOf(o.From),
-			To: o.To, Body: o.Body, Labels: o.Labels, ExpiresAt: o.Expires}
+			To: o.To, Title: o.Title, Body: o.Body, Labels: o.Labels, ExpiresAt: o.Expires}
 	}
 	rs, err := h.m.WriteAll(ds)
 	if err != nil {
@@ -132,7 +132,7 @@ func entryOf(c core.Core, tx *store.Tx, r stored.Record, v *view, decided map[st
 	target := r.Target.Session
 	r = v.Shown(r, d)
 	e := messaging.Entry{ID: r.ID, Kind: r.Kind, State: r.Shown(), From: form.FromText(r.Message), To: form.ToText(r.Message),
-		CreatedAt: r.CreatedAt, TargetType: r.Target.Type, TargetFolder: r.Target.Folder, TargetSession: target, Excerpt: form.FirstWords(r.Body, stored.TextChars), ChangedAt: r.StateChangedAt, Next: reading.NextOf(d, ok),
+		CreatedAt: r.CreatedAt, TargetType: r.Target.Type, TargetFolder: r.Target.Folder, TargetSession: target, Title: r.Title, Excerpt: form.FirstWords(r.Body, stored.TextChars), ChangedAt: r.StateChangedAt, Next: reading.NextOf(d, ok),
 		Session: r.Session, Unclaimed: r.Unclaimed, TargetRemoved: r.TargetRemoved, Remote: r.Remote}
 	if row := stored.RowOf(r); r.State == StateUnread {
 		e.For = row.Session

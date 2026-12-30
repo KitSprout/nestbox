@@ -7,8 +7,10 @@ package lists
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
+	"nestbox/internal/ccsettings"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/inbox/items"
@@ -60,10 +62,8 @@ var (
 			"the session's whole context; while a usage limit is met they wait for its reset. `content = \"one_line\"` gives one line with the number and the senders.\n\n"+
 			"After its service restarts, a session that messages for `automatic`, `scheduled` or `ask_first` wait for is open again without you, where Claude Code allows it: "+
 			"one for each folder, the one with the longest waiting message, else the first that an item names. The others are open again once you open them.\n\n"+
-			"Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting "+
-			"`crossSessionInbound` at `accept`. nestbox sets it for a service, from its next start on, while an item with "+
-			"`automatic`, `scheduled` or `ask_first` counts there and you have not set it yourself. Messages that other "+
-			"sessions send with Claude Code's own tools then come into a session that skips these questions too.\n\n"+
+			ccsettings.InboundNeeds+"nestbox sets it for a service, from its next start on, while an item with "+
+			"`automatic`, `scheduled` or `ask_first` counts there and you have not set it yourself. "+ccsettings.InboundLets+"\n\n"+
 			"In the menu of `nestbox settings set` each list has a page, `How messages come in`: its items in words and in order, each to "+
 			"open, carry up or down, or take out, with what it does, how many messages it brings in, and why where it never can."),
 		settings.Example(`'[{way = "next_turn"}]'`, "Bring each message into the session it was sent to when you next speak there."),
@@ -132,6 +132,16 @@ func Turns(set *settings.Set, folder string, hosts []string) (is, newOnly bool) 
 	look(Effective(set, folder), true)
 	look(KeyDefaults.Get(set), false)
 	return is, is && !open
+}
+
+// BringsIn says that an item, of whatever way, brings messages into a session of the folder.
+func BringsIn(set *settings.Set, folder string, hosts []string) bool {
+	brings := func(raw []any, all bool) bool {
+		return slices.ContainsFunc(items.Read(folder, raw, hosts).Items, func(it items.Item) bool {
+			return it.Way != items.Manual && (it.Session.Folder == folder || all && it.Session.Folder == "")
+		})
+	}
+	return brings(Effective(set, folder), true) || brings(KeyDefaults.Get(set), false)
 }
 
 // Text is an item in one form, by which it is known as the same.

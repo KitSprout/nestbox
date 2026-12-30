@@ -60,7 +60,7 @@ var defaultTable = &packageTable{rows: []tableRow{
 	{layer: "features", kind: kindFeature, mayImport: "core, foundation, their own sub-packages", pkgs: pkgs(
 		"folders", "online", "launch", "changes", "sessions", "plugin", "status", "bootfile",
 		"capabilities", withApart(tablePackage{name: "versions"}, "claude", "nestbox"),
-		"login", "usage", "resources", "backup", "inbox", "blocked", "extensions", "reports",
+		"login", "usage", "resources", "backup", "inbox", "claudeway", "blocked", "extensions", "reports",
 		planned("runs"), planned("triggers"), planned("summaries"))},
 	{layer: "front ends", kind: kindFrontEnd, mayImport: "foundation", pkgs: pkgs(
 		"cli", "hook", "mcp", "setup")},

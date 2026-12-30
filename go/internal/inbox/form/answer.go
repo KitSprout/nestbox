@@ -19,6 +19,7 @@ type AnswerRow struct {
 	From      string           `json:"from" doc:"who wrote it"`
 	FromTitle *string          `json:"from_title" doc:"the title of the session that wrote it as nestbox last recorded it; chosen there, so it proves nothing"`
 	To        string           `json:"to" doc:"whom it is for"`
+	Title     *string          `json:"title" doc:"the title that its sender gave it, one line; it proves nothing"`
 	Excerpt   string           `json:"excerpt" doc:"the first words of its text"`
 	CreatedAt time.Time        `json:"created_at" doc:"when it was written"`
 	Next      *extform.Next    `json:"next" doc:"what nestbox does next with it; null when it has ended, or for the reason in unclaimed"`
@@ -130,7 +131,7 @@ func (r Row) ForAnswer() AnswerRow {
 		looked = append(looked, Look{Session: name(l.Session), At: l.At})
 	}
 	out := AnswerRow{ID: r.ID, Kind: r.Kind, State: r.State, Unclaimed: r.Unclaimed, Session: orNull(name(r.Session)), Looked: looked, From: r.From,
-		FromTitle: orNull(r.FromTitle), To: r.To, Excerpt: r.Text, CreatedAt: r.CreatedAt, Next: r.Next, ReplyTo: orNull(r.ReplyTo), Remote: r.Remote,
+		FromTitle: orNull(r.FromTitle), To: r.To, Title: orNull(r.Title), Excerpt: r.Text, CreatedAt: r.CreatedAt, Next: r.Next, ReplyTo: orNull(r.ReplyTo), Remote: r.Remote,
 		Labels: r.Labels, ExpiresAt: r.ExpiresAt, ChangedAt: r.StateChangedAt,
 		Source: AnswerSource{Type: r.Source.Type, ID: orNull(r.Source.ID), Address: orNull(r.Source.Address)},
 		Target: AnswerTarget{Type: r.Target.Type, Address: orNull(r.Target.Address)},

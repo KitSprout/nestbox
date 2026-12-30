@@ -92,10 +92,10 @@ func TestANoticeStandsBelowAnAnswerThatStaysAsItWas(t *testing.T) {
 	}
 }
 
-func TestOnlyTheLastPieceOfATextAsksForANotice(t *testing.T) {
+func TestOnlyTheFirstAndTheLastPieceOfATextAsk(t *testing.T) {
 	lay := coretest.TempLayout(t)
 	reqs := fakeWarden(t, lay, noticing("x"))
-	for _, in := range []string{piece("one ", false), `{"session_id":"s","delta":"no word of the end"}`, `{"session_id":"s","final":true}`, `{"delta":3,"final":true}`, `{`, ""} {
+	for _, in := range []string{`{"session_id":"s","index":1,"delta":"one ","final":false}`, `{"session_id":"s","index":7,"delta":"no word of the end"}`, `{"session_id":"s","final":true}`, `{"delta":3,"final":true}`, `{`, ""} {
 		if r := runHook(t, lay, clocktest.New(t0), "MessageDisplay", in); r.code != 0 || r.stdout != "" {
 			t.Errorf("%s: exit %d, %q", in, r.code, r.stdout)
 		}
@@ -140,5 +140,65 @@ func TestWithoutANoticeInTimeTheAnswerIsShownAsItIs(t *testing.T) {
 	}
 	if tr := traces(t, lay, t0); tr[0]["outcome"] != logx.Failed || tr[0]["code"] != codeDeadline {
 		t.Errorf("trace %v", tr)
+	}
+}
+
+// The messages that came in stand above the text, each in a block that its own text cannot
+// end, a line for more of them below the last; the notice stands below the text, which stays
+// as it was.
+func TestTheMessagesThatCameInStandAboveTheText(t *testing.T) {
+	lay := coretest.TempLayout(t)
+	for in, want := range map[string]struct{ shown, piece string }{
+		`"index":0,"final":true`:  {"```nestbox\nInbox\n\n<b>one</b>\n```\n\n`````nestbox\na ````b```` ``` c\n`````\n\n+2 more: nestbox inbox\n\nHi \u2028<x>\n\nx", "only"},
+		`"index":0,"final":false`: {"", "first"},
+		`"index":3,"final":true`:  {"", "last"},
+	} {
+		t.Run(want.piece, func(t *testing.T) {
+			lay := lay
+			if want.piece != "only" {
+				lay = coretest.TempLayout(t)
+			}
+			var asked noticeArgs
+			reqs := fakeWarden(t, lay, func(req api.Request) (api.Response, bool) {
+				if req.Op == OpNotice {
+					_ = req.DecodeArgs(&asked)
+					r, _ := api.Reply(map[string]any{"text": "x", "more": "+2 more: nestbox inbox",
+						"messages": []string{"Inbox\n\n<b>one</b>", "a ````b```` ``` c"}})
+					return r, true
+				}
+				return api.Response{V: 1, OK: true}, true
+			})
+			r := runHook(t, lay, clocktest.New(t0), "MessageDisplay", `{"session_id":"s",`+in+`,"delta":"Hi \u2028<x>"}`)
+			var out struct {
+				S struct{ DisplayContent string } `json:"hookSpecificOutput"`
+			}
+			if err := json.Unmarshal([]byte(r.stdout), &out); err != nil || want.shown != "" && out.S.DisplayContent != want.shown {
+				t.Errorf("%v; shown\n%s\nwant\n%s", err, out.S.DisplayContent, want.shown)
+			}
+			if !strings.Contains(r.stdout, `Hi \u2028<x>`) {
+				t.Errorf("the text's own characters: %s", r.stdout)
+			}
+			if asked.Piece != want.piece || ops(reqs) != "hook_notice,hook_delivered" {
+				t.Errorf("it asked for %q", asked.Piece)
+			}
+		})
+	}
+}
+
+// At the end of a turn they stand without a fence, before the notice.
+func TestAtTheEndOfATurnTheMessagesStandBeforeTheNotice(t *testing.T) {
+	lay := coretest.TempLayout(t)
+	fakeWarden(t, lay, func(req api.Request) (api.Response, bool) {
+		switch req.Op {
+		case OpSignal:
+			return api.Response{V: 1, OK: true, Data: json.RawMessage(`{"tells":true}`)}, true
+		case OpNotice:
+			r, _ := api.Reply(map[string]any{"text": "a notice", "messages": []string{"one\n\ntext", "two"}})
+			return r, true
+		}
+		return api.Response{V: 1, OK: true}, true
+	})
+	if r := runHook(t, lay, clocktest.New(t0), "Stop", stopInput); r.stdout != `{"systemMessage":"one\n  \n  text\n\ntwo\n\na notice"}`+"\n" {
+		t.Errorf("shown: %s", r.stdout)
 	}
 }

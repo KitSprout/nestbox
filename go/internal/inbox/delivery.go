@@ -8,24 +8,17 @@ package inbox
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"math"
 	"slices"
 	"strings"
 	"time"
 
-	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
-	"nestbox/internal/core/hooktext"
-	"nestbox/internal/core/opened"
-	"nestbox/internal/core/question"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/turns"
-	"nestbox/internal/decl"
-	"nestbox/internal/inbox/able"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/notice"
@@ -35,19 +28,11 @@ import (
 	"nestbox/internal/inbox/sessions"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
-	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
 
-// The hook events whose text the inbox adds to.
-const (
-	eventTurnStart = decl.HookUserPromptSubmit
-	// eventAnswer is the hook event of an answered question.
-	eventAnswer = decl.HookPostToolUse
-)
-
-// talk is what is kept in memory of a session's turn, by the hooks' signals.
+// talk is what is kept in memory of a session's turn, as its way tells of it.
 type talk struct {
 	// own is what nestbox began the turn for, a delivery or a question, and id its
 	// line's; "" for any other turn. away: the prompt was not the user's.
@@ -55,7 +40,7 @@ type talk struct {
 	id   string
 	away bool
 	at   time.Time // when the prompt came
-	// texts are when messages were last handed over for which text of the hook's.
+	// texts are when messages were last handed over for which text.
 	texts map[string]time.Time
 	// answered is set from the answer to a question to the end of its turn, brings
 	// where it brings the messages in.
@@ -63,16 +48,27 @@ type talk struct {
 	named            []string // the messages that the answered question named
 	spoke            time.Time
 	// notices are those of the turn that began at began, by the sessions' records; ended
-	// late: the turn's end was heard after the next one's prompt, and its hook can still ask.
+	// late: the turn's end was heard after the next one's beginning, and can still be shown something.
 	notices notice.Turn
 	began   time.Time
 	late    bool
+	// bare are messages of which the session was told in one line and the user was not shown
+	// yet; atEnd what no text of a turn that has ended showed; shows what each text for the
+	// user holds, until it is reported.
+	bare  []string
+	atEnd []shown
+	shows map[string][]shown
+	// notGiven is when a line could not be given to the session, for the misses-th time since
+	// it last showed itself; again when the next is tried. shut: its socket did not take it.
+	notGiven, again time.Time
+	misses          int
+	shut            bool
 }
 
 // talked is what a plan goes by of that.
 func (m *Module) talked(session string) (out sessions.Talk) {
 	if t := m.talks[session]; t != nil {
-		out = sessions.Talk{Spoke: t.spoke, Looked: t.notices.Looked, LookedAtEvents: t.notices.LookedAtEvents}
+		out = sessions.Talk{Spoke: t.spoke, Looked: t.notices.Looked, LookedAtEvents: t.notices.LookedAtEvents, NotGiven: t.notGiven, Again: t.again, Shut: t.shut}
 	}
 	return out
 }
@@ -87,49 +83,28 @@ func (m *Module) talkOf(session string) *talk {
 // ms is a time as the tables keep one, so that both compare.
 func ms(t time.Time) time.Time { return t.Truncate(time.Millisecond) }
 
-// onPrompt notes whose turn begins. The hook sends its signal before it asks for the
-// turn's text.
-func (m *Module) onPrompt(s core.Signal) {
-	var in struct {
-		Prompt string `json:"prompt"`
+// Began notes whose turn begins. It is told of before the turn's text is asked for.
+func (m *Module) Began(b reach.Turn) {
+	t := m.talkOf(b.Session)
+	stood := m.asks(b.Session)
+	t.own, t.id, t.at = b.Kind, b.ID, b.At
+	t.notGiven, t.misses = time.Time{}, 0 // it is there
+	if b.Kind == plan.KindQuestion {
+		t.answered = false
 	}
-	_ = json.Unmarshal(s.Payload, &in)
-	prompt := in.Prompt
-	t := m.talkOf(s.Session)
-	stood := m.asks(s.Session)
-	answered := t.answered || stood
-	t.own, t.id, t.at = "", "", s.At
-	if id, own := question.ID(prompt); own {
-		t.own, t.id, t.answered = plan.KindQuestion, id, false
-	} else if id, own := question.Delivery(prompt); own {
-		t.own, t.id = plan.KindDelivery, id
-	} else if id, own := question.Notice(prompt); own {
-		t.own, t.id = plan.KindNotice, id
-	}
-	if t.own != "" && !m.isFirst(s.Session) {
-		m.sees(s.Session, s.Folder, able.Line, true)
-	}
-	if t.away = !hooktext.FromUserAfter(prompt, answered); !t.away {
-		t.answered, t.spoke = false, ms(s.At)
+	if t.away = !b.User; !t.away {
+		t.answered, t.spoke = false, ms(b.At)
 		if stood { // what the user said in its place is stored at once
 			m.look()
 		}
 	}
-	m.follow(s.Session, s.Folder)
+	m.follow(b.Session, b.Folder)
 }
 
-// isFirst says whether the turn that begins is the first one of a session that nestbox
-// opened. Its line came with the command that opened it, and shows nothing of whether a
-// session takes one.
-func (m *Module) isFirst(session string) (is bool) {
-	_ = m.c.Tx(func(tx *store.Tx) error {
-		all, err := records.Sessions(m.c, tx)
-		is = slices.ContainsFunc(all, func(s records.SessionRecord) bool {
-			return s.ID == session && s.Kind == opened.Kind && len(s.Turns) <= 1
-		})
-		return err
-	})
-	return is
+// Asked says whether a question stands in the session or was answered in this turn.
+func (m *Module) Asked(session string) bool {
+	t := m.talks[session]
+	return t != nil && t.answered || m.asks(session)
 }
 
 // asks says whether a question that its session took stands there.
@@ -146,58 +121,33 @@ func stands(r tables.Row) bool {
 	return r.Kind == plan.KindQuestion && (r.Stage == string(plan.Handed) || r.Stage == string(plan.Shown))
 }
 
-// onTurnEnd has a plan made of how a turn ended, which the sessions' records hold by then.
+// Ended has a plan made of how a turn ended, which the sessions' records hold by then.
 // The end of one can be heard after the prompt that began the next.
-func (m *Module) onTurnEnd(s core.Signal) {
-	at := s.At
-	t := m.talkOf(s.Session)
-	if t.late { // the end before this one, whose hook did not ask for a notice
-		m.follow(s.Session, s.Folder)
+func (m *Module) Ended(e reach.End) {
+	at := e.At
+	t := m.talkOf(e.Session)
+	if t.late { // the end before this one, at which nothing was shown
+		m.follow(e.Session, e.Folder)
 	}
-	if s.Event == decl.HookInterrupt && t.own != "" && turns.Interrupts(at, t.at).Equal(t.at) {
+	if e.BrokenOff && t.own != "" && turns.Interrupts(at, t.at).Equal(t.at) {
 		at = time.Time{} // of the turn before the line's
 	}
 	if t.late = t.at.After(at); !t.late {
+		m.leaves(e.Session, e.Usual)
 		t.own, t.id, t.answered = "", "", false
-	} else if s.Event != decl.HookStop { // whose hook asks for none
-		m.follow(s.Session, s.Folder)
+	} else if !e.Usual { // at which nothing is shown
+		m.follow(e.Session, e.Folder)
 	}
 	m.look()
 }
 
-// sees tells what a session showed of what its version of Claude Code can do.
-func (m *Module) sees(session, folder, capability string, there bool) {
-	version := m.c.Facts().ClaudeVersion(ipc.Folder(folder))
-	_ = m.c.Tx(func(tx *store.Tx) error {
-		all, err := records.Sessions(m.c, tx)
-		for _, s := range all {
-			if s.ID == session {
-				version = sessions.Version(m.c, s)
-			}
-		}
-		return err
-	})
-	core.SeeCapability(m.c, core.CapabilitySeen{Version: version,
-		Capability: capability, Folder: folder, There: there})
-	if !there {
-		m.c.Log().Info("inbox.line", "a session did not do what a line of nestbox's asks for", "session", session, "capability", capability)
-	}
-}
-
-// onBox notes that the question's box is before the user.
-func (m *Module) onBox(s core.Signal) {
-	box := asking.Shows(s.Event, s.Payload)
-	if !box.Is {
-		return
-	}
-	at := ms(s.At)
-	was := m.questionTo(s.Session, plan.Shown, at, func(r tables.Row) bool {
+// Boxed notes that the question's box is before the user.
+func (m *Module) Boxed(b reach.Box) bool {
+	at := ms(b.At)
+	return m.questionTo(b.Session, plan.Shown, at, func(r tables.Row) bool {
 		// One that counted as lost can stand again after a restart.
-		return !at.Before(r.At) && (r.Stage == string(plan.Handed) || box.Ours && r.Stage == string(plan.Lost))
+		return !at.Before(r.At) && (r.Stage == string(plan.Handed) || b.Ours && r.Stage == string(plan.Lost))
 	})
-	if box.Ours || was && s.Event == decl.HookPreToolUse {
-		m.sees(s.Session, s.Folder, able.Question, true)
-	}
 }
 
 // questionTo brings the rows of the session's question that pass to a stage, and says
@@ -219,13 +169,9 @@ func (m *Module) questionTo(session string, stage plan.Stage, at time.Time, whic
 	return any
 }
 
-// onAnswer stores what the user answered to nestbox's question before anything counts it:
-// the messages are to come in, which the hook's text does next, or they are put off.
-func (m *Module) onAnswer(s core.Signal) {
-	a := asking.Answer(s.Payload)
-	if !a.Is {
-		return
-	}
+// Answered stores what the user answered to nestbox's question before anything counts it:
+// the messages are to come in, which the text after it does, or they are put off.
+func (m *Module) Answered(a reach.Answered) {
 	var named []string
 	err := m.c.Tx(func(tx *store.Tx) error {
 		rows, err := tables.Rows(tx)
@@ -233,7 +179,7 @@ func (m *Module) onAnswer(s core.Signal) {
 			return err
 		}
 		for _, r := range rows {
-			if r.Receiver == s.Session && (stands(r) && !a.Other || a.Ours && r.Kind == plan.KindQuestion && r.Stage == string(plan.Lost)) {
+			if r.Receiver == a.Session && (stands(r) && !a.Other || a.Ours && r.Kind == plan.KindQuestion && r.Stage == string(plan.Lost)) {
 				named = append(named, r.Message)
 			}
 		}
@@ -243,21 +189,21 @@ func (m *Module) onAnswer(s core.Signal) {
 		if a.Brings { // should they not reach the session, they are not asked about anew at once
 			for _, id := range named {
 				if err == nil {
-					err = tables.SetRow(tx, tables.Row{Message: id, Receiver: s.Session, Kind: plan.KindQuestion, Stage: string(plan.Lost), At: ms(s.At)})
+					err = tables.SetRow(tx, tables.Row{Message: id, Receiver: a.Session, Kind: plan.KindQuestion, Stage: string(plan.Lost), At: ms(a.At)})
 				}
 			}
 			return err
 		}
-		if err := tables.DropRows(tx, plan.KindQuestion, s.Session); err != nil {
+		if err := tables.DropRows(tx, plan.KindQuestion, a.Session); err != nil {
 			return err
 		}
-		return m.putOff(tx, s.Session, ms(s.At), named)
+		return m.putOff(tx, a.Session, ms(a.At), named)
 	})
 	if err != nil {
-		m.c.Log().WarnErr("inbox.ask", logx.Code(err, "db_write"), "the answer to a question could not be recorded", "session", s.Session)
+		m.c.Log().WarnErr("inbox.ask", logx.Code(err, "db_write"), "the answer to a question could not be recorded", "session", a.Session)
 	}
-	t := m.talkOf(s.Session)
-	if len(named) == 0 && !a.Ours { // to a question of Claude's own, maybe after nestbox's
+	t := m.talkOf(a.Session)
+	if len(named) == 0 && !a.Ours { // to a question of the session's own, maybe after nestbox's
 		t.brings, t.named = false, nil
 		return
 	}
@@ -307,21 +253,21 @@ func (m *Module) each(tx *store.Tx, messages []string, fn func(*stored.Record) b
 // view is one reading of the inbox and of the sessions.
 type view = reading.View
 
-// read reads the inbox and the sessions as they are. open are Claude Code's own records of
+// read reads the inbox and the sessions as they are. open are the tools' own records of
 // the sessions, nil while nobody read them.
-func (m *Module) read(tx *store.Tx, open map[string]claudetext.OpenSession) (*view, error) {
+func (m *Module) read(tx *store.Tx, open []reach.State) (*view, error) {
 	return m.readWith(tx, open, func(*plan.Input) {})
 }
 
 // readWith is read with other lists than those in force, which suppose puts in.
-func (m *Module) readWith(tx *store.Tx, open map[string]claudetext.OpenSession, suppose func(*plan.Input)) (*view, error) {
+func (m *Module) readWith(tx *store.Tx, open []reach.State, suppose func(*plan.Input)) (*view, error) {
 	set := m.c.Settings()
 	o := reading.Options{C: m.c, WaitingAfter: keyUnreadWarn.Get(set), SenderOnly: keySenderOnly.Get(set), Handing: m.hand.Running(),
 		NewSessions: math.MaxInt, NotBefore: m.opening.again, Heard: m.from, Talk: m.talked}
 	if n := keyNewSessions.Get(set); !n.Off {
 		o.NewSessions = n.V
 	}
-	o.Retry, o.Lost = m.host.Waits()
+	o.Retry, o.Lost = m.waits()
 	return reading.Read(o, tx, open, suppose)
 }
 
@@ -353,10 +299,13 @@ func (m *Module) look() {
 	m.act(m.plan(nil))
 }
 
-// act does what a plan that knew nothing of Claude Code's own records wants done.
+// lookSoon is look after what is being done: a way can answer before the plan at hand is through.
+func (m *Module) lookSoon() { m.c.At(m.c.Now(), core.Act, "inbox.plan", m.look) }
+
+// act does what a plan that knew nothing of the sessions' own records wants done.
 func (m *Module) act(p plan.Plan) {
 	now := m.c.Now()
-	if retry, _ := m.host.Waits(); m.from.After(now.Add(retry)) { // the clock was set back since
+	if retry, _ := m.waits(); m.from.After(now.Add(retry)) { // the clock was set back since
 		m.from = now.Add(retry)
 		m.look()
 		return
@@ -370,11 +319,14 @@ func (m *Module) act(p plan.Plan) {
 	if len(p.Openings) > 0 && !m.opening.asked {
 		m.openNew()
 	}
+	for _, l := range p.Lines { // a new session's needs nothing of the records
+		m.writeLine(l)
+	}
 }
 
 // plan makes a plan, stores what it found to have ended, hands over what is due and sets
 // the time to look again. The lines are the caller's.
-func (m *Module) plan(open map[string]claudetext.OpenSession) plan.Plan {
+func (m *Module) plan(open []reach.State) plan.Plan {
 	m.timer.Stop()
 	m.timer = nil
 	m.planning, m.stale = true, false
@@ -395,7 +347,7 @@ func (m *Module) plan(open map[string]claudetext.OpenSession) plan.Plan {
 	}
 	if err != nil {
 		m.c.Log().WarnErr("inbox.plan", logx.Code(err, "db_write"), "what comes into the sessions could not be planned; it is tried again")
-		p, next = plan.Plan{}, now.Add(asking.Retry)
+		p, next = plan.Plan{}, now.Add(reach.Retry)
 	}
 	for _, t := range []time.Time{p.Look, m.again, m.from} {
 		if t.After(now) && (next.IsZero() || t.Before(next)) {
@@ -409,20 +361,28 @@ func (m *Module) plan(open map[string]claudetext.OpenSession) plan.Plan {
 	return p
 }
 
-// readRecords reads Claude Code's own records of the open sessions and the login, and
+// readRecords reads the tools' own records of the open sessions and the login, and
 // writes the lines that are due by then.
 func (m *Module) readRecords() {
 	m.reading = true
-	core.Go(m.c, "inbox.sessions", coredecl.DeliveryAckWait, m.host.Open,
-		func(_ context.Context, read func() map[string]claudetext.OpenSession) (map[string]claudetext.OpenSession, error) {
-			return read(), nil
-		},
-		func(open map[string]claudetext.OpenSession, err error) {
-			if open == nil {
-				open = map[string]claudetext.OpenSession{}
+	core.Go(m.c, "inbox.sessions", coredecl.DeliveryAckWait, core.Ways(m.c),
+		func(ctx context.Context, ways []reach.Way) ([]reach.State, error) {
+			open := make([]reach.State, len(ways))
+			var failed error
+			for i, w := range ways { // one that cannot be read leaves the others' as they are
+				state, err := w.Read(ctx)
+				if open[i] = state; err != nil {
+					failed = err
+				}
 			}
+			if failed != nil && !slices.ContainsFunc(open, func(s reach.State) bool { return s != nil }) {
+				return nil, failed
+			}
+			return open, nil
+		},
+		func(open []reach.State, err error) {
 			if err != nil {
-				m.reading, m.again = false, m.c.Now().Add(asking.Retry)
+				m.reading, m.again = false, m.c.Now().Add(reach.Retry)
 				m.look()
 				return
 			}
@@ -441,10 +401,14 @@ func (m *Module) readRecords() {
 		})
 }
 
-// writeLine writes a line to its session. Its rows are stored first, so that a restart in between writes
-// none twice, and taken back when the line cannot be written.
+// writeLine has a session begin the turn of a line. Its rows are stored first, so that a restart
+// in between writes none twice, and taken back when the line cannot be given.
 func (m *Module) writeLine(l plan.Line) {
-	at, session, version, before := ms(m.c.Now()), "", "", 0
+	if l.New {
+		m.begin(l)
+		return
+	}
+	at, session, before := ms(m.c.Now()), "", 0
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := parties.Look(m.c, tx)
 		if err != nil {
@@ -452,7 +416,7 @@ func (m *Module) writeLine(l plan.Line) {
 		}
 		for _, s := range v.Sessions {
 			if s.Address != "" && parties.WithoutHost(s.Address) == l.Session {
-				session, version = s.ID, sessions.Version(m.c, s)
+				session = s.ID
 			}
 		}
 		if l.Kind == plan.KindQuestion { // one that was lost is asked anew
@@ -464,7 +428,7 @@ func (m *Module) writeLine(l plan.Line) {
 		}
 		for _, id := range about {
 			if err == nil {
-				err = tables.SetRow(tx, tables.Row{Message: id, Receiver: session, Kind: l.Kind, Stage: string(plan.Sent), At: at})
+				err = tables.SetRow(tx, tables.Row{Message: id, Receiver: session, Kind: l.Kind, Stage: string(plan.Sent), At: at, Unseen: l.Unseen})
 			}
 		}
 		if err == nil {
@@ -481,39 +445,43 @@ func (m *Module) writeLine(l plan.Line) {
 	})
 	if err != nil {
 		m.c.Log().WarnErr("inbox.line", logx.Code(err, "db_write"), "a line could not be recorded, so it is not written")
-		m.again = m.c.Now().Add(asking.Retry)
+		m.again = m.c.Now().Add(reach.Retry)
 		m.look()
 		return
 	}
 	if before > 1 { // which nothing should lead to
 		m.c.Log().Warn("inbox.line", "line_again", "a line is written once more for what earlier ones did not end; each comes later than the one before", "session", session, "kind", string(l.Kind), "before", before)
 	}
-	if !able.Try(m.c, version, l.Kind) {
-		m.unwritten(l, session, at)
-		return
-	}
-	text := question.DeliveryLine(len(l.What), asking.ID(at))
-	switch l.Kind {
-	case plan.KindQuestion:
-		text = question.Line(len(l.What), asking.ID(at))
-	case plan.KindNotice:
-		text = question.NoticeLine(asking.ID(at))
-	}
-	core.Go(m.c, "inbox.line", coredecl.DeliveryAckWait, l.Socket, func(ctx context.Context, socket string) (struct{}, error) {
-		return struct{}{}, m.host.Write(ctx, socket, text, l.Kind == plan.KindDelivery)
-	}, func(_ struct{}, err error) {
+	folder, _, _ := strings.Cut(l.Session, "/")
+	if !core.WayOf(m.c, folder).Begin(reach.Begin{Session: session, Folder: folder, Kind: l.Kind, ID: reach.ID(at), Messages: len(l.What), Unseen: l.Unseen}, func(err error) {
 		if err == nil {
-			m.c.Log().Info("inbox.line", "a session was given a line of nestbox's", "session", session, "kind", string(l.Kind), "messages", len(l.What))
-			m.look() // when to look whether it was taken
+			m.c.Log().Info("inbox.line", "a session was given a line of nestbox's", "session", session, "kind", string(l.Kind), "messages", len(l.What), "unseen", l.Unseen)
+			m.lookSoon() // when to look whether it was taken
 			return
 		}
 		m.c.Log().Info("inbox.line", "a line could not be written to a session; it is tried again", "session", session, "kind", string(l.Kind), "reason", err.Error())
 		m.unwritten(l, session, at)
-		retry, _ := m.host.Waits()
-		m.again = m.c.Now().Add(retry)
-		m.timer.Stop()
-		m.timer = m.c.At(m.again, core.Act, "inbox.plan", m.look)
-	})
+		m.holdBack(session, folder, !l.Unseen && !errors.Is(err, reach.ErrNotNow))
+		m.lookSoon()
+	}) {
+		m.unwritten(l, session, at)
+	}
+}
+
+// holdBack has a session to which a line could not be given wait for the next one, each time
+// four times as long, and it alone: a process can be gone while the tool's record still has it
+// idle.
+func (m *Module) holdBack(session, folder string, shut bool) {
+	t, now := m.talkOf(session), m.c.Now()
+	if run, ok := m.c.Servers().State(folder); ok && run.Start.After(t.notGiven) {
+		t.misses = 0
+	}
+	wait, _ := m.waits()
+	for range t.misses {
+		wait = min(4*wait, reach.PassOver)
+	}
+	t.misses++
+	t.notGiven, t.again, t.shut = now, now.Add(wait), shut
 }
 
 // unwritten drops the rows of a line that was not written.
@@ -592,19 +560,16 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 				err = m.putOff(tx, session, c.At, c.Messages)
 			}
 		case plan.NotTaken:
-			if err = drop(c.Kind); err == nil {
+			// A session is passed over only for a line that the user saw: it is asked that way next.
+			if err = drop(c.Kind); err == nil && !c.Unseen {
 				err = tables.SetTold(tx, sessions.ToldLine, session, c.At)
 			}
-			if folder, _, _ := strings.Cut(c.Session, "/"); c.Ran {
-				tx.AfterCommit(func() { m.sees(session, folder, able.Line, false) })
-			}
+			m.missed(tx, session, c)
 		case plan.NoBox:
 			if err = drop(plan.KindQuestion); err == nil {
 				err = tables.SetTold(tx, sessions.ToldBox, session, c.At)
 			}
-			if folder, _, _ := strings.Cut(c.Session, "/"); c.Ran {
-				tx.AfterCommit(func() { m.sees(session, folder, able.Question, false) })
-			}
+			m.missed(tx, session, c)
 		case plan.WasLost:
 			for _, id := range c.Messages {
 				if err == nil {
@@ -622,6 +587,15 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 		m.c.Log().Info("inbox.plan", "what was begun with messages has ended", "how", string(c.Outcome), "kind", string(c.Kind), "session", session, "messages", len(c.Messages))
 	}
 	return nil
+}
+
+// missed tells the session's way of what it did not do, where that says something.
+func (m *Module) missed(tx *store.Tx, session string, c plan.Change) {
+	if folder, _, _ := strings.Cut(c.Session, "/"); c.Ran {
+		tx.AfterCommit(func() {
+			core.WayOf(m.c, folder).Missed(reach.Missed{Session: session, Folder: folder, NoBox: c.Outcome == plan.NoBox, Unseen: c.Unseen})
+		})
+	}
 }
 
 // decisions are what a plan says of the messages as they are stored now.

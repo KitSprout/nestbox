@@ -18,9 +18,9 @@ through it.
   `delivered` with `nestbox api progress` once it is there, and passes on what the other side writes to
   `progress/<id>.json`, such as `{"state": "read"}`. The sending session sees it with `inbox_sent_status`.
 - **A person's message.** The other side writes `in/<any name>.json`: `{"person": {"name": "amy", "title": "Amy",
-  "device": "laptop"}, "text": "...", "to": "notes", "id": "its own id"}`. The service writes it into the inbox with
-  `nestbox api send` and the field `person`; a folder that is not there is left out and the message written again,
-  with a line saying so, so that none is lost. With `reply_to`, the id of a message sent to that person from this
+  "device": "laptop"}, "title": "...", "text": "...", "to": "notes", "id": "its own id"}`; `title` can be left out. The
+  service writes it into the inbox with `nestbox api send` and the field `person`; a folder that is not there is left
+  out and the message written again, with a line saying so, so that none is lost. With `reply_to`, the id of a message sent to that person from this
   host, it is their answer to it.
 - **Answers and states.** A session's `inbox_reply` to a person's message comes as another file in `out/`, with the
   person's own id of the message in `source_msg_id`. Each change of a person's message's state in the inbox (read,

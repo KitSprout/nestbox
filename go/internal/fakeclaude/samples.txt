@@ -116,6 +116,12 @@ this session was ended or archived from another device or app (code 4090)
 == hook_ended/second 2.1.358 2026-12-27 run
 [DEBUG] {{hook}} [command hook] completed with status {{code}}
 
+== hook_failed/wake 2.1.358 2026-12-27 run
+[ERROR] "Hook {{hook}} ({{event}}) error: status code 2\nstderr:\n{{text}}"
+
+== hook_failed/stopped 2.1.358 2026-12-27 run
+[ERROR] Hook {{hook}} ({{event}}) error: status code {{code}}
+
 == session_adopted 2.1.345 2026-12-18 run
 [DEBUG] [bridge:init] Adopted session {{id}} re-queued via bridge/reconnect
 
@@ -421,11 +427,19 @@ Another Claude session sent a message:
 == own_prompt/limit 2.1.358 2026-12-28 program
 Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete.
 
-== open_session_record 2.1.358 2026-12-28 program
-{"pid":{{pid}},"sessionId":"{{session}}","status":"{{status}}","messagingSocketPath":"{{socket}}"}
+== hook_feedback 2.1.358 2026-12-30 run
+<task-notification>
+<summary>Stop hook feedback</summary>
+</task-notification>
+<system-reminder>
+Stop hook blocking error from command "{{command}}": {{text}}
+</system-reminder>
+
+== open_session_record 2.1.358 2026-12-30 run
+{"pid":{{pid}},"procStart":"{{started}}","sessionId":"{{session}}","status":"{{status}}","messagingSocketPath":"{{socket}}"}
 
 == open_session_record/background 2.1.358 2026-12-29 run
-{"pid":{{pid}},"kind":"bg","name":"{{name}}","sessionId":"{{session}}","jobId":"{{job}}","status":"{{status}}","messagingSocketPath":"{{socket}}","bridgeSessionId":"{{bridge}}"}
+{"pid":{{pid}},"procStart":"{{started}}","kind":"bg","name":"{{name}}","sessionId":"{{session}}","jobId":"{{job}}","status":"{{status}}","messagingSocketPath":"{{socket}}","bridgeSessionId":"{{bridge}}"}
 
 == opened_job 2.1.358 2026-12-28 run
 {{job}}
@@ -459,6 +473,9 @@ Your claude.ai usage limit has reset. Continue the task you were working on when
 
 == transcript_record/user_outside 2.1.355 2026-12-22 run
 {"parentUuid":null,"isSidechain":false,"type":"user","isMeta":true,"message":{"role":"user","content":"{{text}}"},"origin":{"kind":"peer"},"promptSource":"system","uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
+
+== transcript_record/user_wake 2.1.352 2026-12-30 run
+{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"{{text}}"},"turnOrigin":"task_notification","uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
 
 == transcript_record/answer 2.1.358 2026-12-27 run
 {"parentUuid":null,"isSidechain":false,"message":{"model":"{{model}}","id":"{{id}}","type":"message","role":"assistant","content":[{"type":"text","text":"{{text}}"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":2,"cache_creation_input_tokens":17997,"cache_read_input_tokens":20532,"output_tokens":4,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"cache_creation":{"ephemeral_1h_input_tokens":17997,"ephemeral_5m_input_tokens":0}}},"type":"assistant","uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}

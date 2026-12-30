@@ -1,20 +1,20 @@
 package inbox
 
 // A session for a message that an item of a delivery list gives a new one. The plan says
-// which are due; here one is asked for, with nestbox's line of a delivery as its first
-// prompt, whose hook gives the messages as any other's does. What it is for is recorded
-// with the opening itself, so a restart in between opens none twice.
+// which are due; here one is asked for, without a prompt. Once it is there it is asked to
+// begin a turn, in which it is given the messages as any other session is. What it is for is
+// recorded with the opening itself, so a restart in between opens none twice.
 
 import (
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/opened"
-	"nestbox/internal/core/question"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/core/records"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
@@ -64,7 +64,6 @@ func (m *Module) openFor(o plan.Opening) {
 		words = ""
 	}
 	core.OpenSession(m.c, opened.Request{Folder: o.Folder, Words: words,
-		Line: func(began time.Time) string { return question.DeliveryLine(len(o.Messages), asking.ID(ms(began))) },
 		Named: func(tx *store.Tx, n opened.Name, began time.Time) error {
 			v, err := m.read(tx, nil)
 			if err != nil {
@@ -98,12 +97,12 @@ func (m *Module) openFor(o plan.Opening) {
 		switch code := logx.CodeOf(err); {
 		case errors.Is(err, errNotDue):
 		case slices.Contains(notNow, code):
-			retry, _ := m.host.Waits()
+			retry, _ := m.waits()
 			m.opening.again[o.Folder] = m.c.Now().Add(retry)
 		default:
 			if e := m.c.Tx(func(tx *store.Tx) error { return m.notOpened(tx, o.Messages, ms(m.c.Now())) }); e != nil {
 				m.c.Log().WarnErr("inbox.open", logx.Code(e, "db_write"), "that no session could be opened for messages could not be recorded; it is tried again")
-				m.opening.again[o.Folder] = m.c.Now().Add(asking.Retry)
+				m.opening.again[o.Folder] = m.c.Now().Add(reach.Retry)
 			}
 		}
 		m.askedFor()
@@ -174,3 +173,53 @@ func (m *Module) stop(addresses []string) {
 		m.c.Notify(core.NotifySessionBlank, s.ID)
 	}
 }
+
+// begin gives a session that was opened for messages the line that begins its first turn. That
+// it was given is stored first; where the line does not go it is taken back and tried again.
+func (m *Module) begin(l plan.Line) {
+	session := ""
+	var before tables.Row // as it was before this line
+	given := func(unseen bool, at time.Time) error {
+		return m.c.Tx(func(tx *store.Tx) error {
+			rows, err := tables.Rows(tx)
+			for _, r := range rows {
+				if err == nil && r.New && r.Stage == string(plan.Sent) && r.At.Equal(l.Began) && slices.Contains(l.What, r.Message) {
+					if session == "" {
+						session, before = r.Receiver, r
+					}
+					r.Unseen, r.Next = unseen, at
+					err = tables.SetRow(tx, r)
+				}
+			}
+			return err
+		})
+	}
+	if err := given(l.Unseen, ms(m.c.Now())); err != nil || session == "" {
+		return // the next plan has it again
+	}
+	folder, _, _ := strings.Cut(l.Session, "/")
+	way := core.WayOf(m.c, folder)
+	ended := func(err error) {
+		if err == nil {
+			m.c.Log().Info("inbox.line", "a new session was given the line that begins its turn", "session", session, "messages", len(l.What), "unseen", l.Unseen)
+			if before.Unseen { // the one before was lost
+				way.Missed(reach.Missed{Session: session, Folder: folder, Unseen: true})
+			}
+			m.lookSoon()
+			return
+		}
+		m.c.Log().Info("inbox.line", "a new session could not be given its line; it is tried again", "session", session, "reason", err.Error())
+		if err := given(before.Unseen, before.Next); err != nil {
+			m.c.Log().WarnErr("inbox.line", logx.Code(err, "db_write"), "a line that was not given could not be taken back", "session", session)
+		}
+		m.c.At(m.c.Now().Add(firstAgain), core.Act, "inbox.plan", m.look)
+	}
+	if !way.Begin(reach.Begin{Session: session, Folder: folder, Kind: plan.KindDelivery, ID: reach.ID(l.Began), Messages: len(l.What), Unseen: l.Unseen, First: true}, ended) {
+		ended(errNotAsked)
+	}
+}
+
+var errNotAsked = errors.New("its way does not ask it now")
+
+// firstAgain is how soon a new session's line that could not be given is tried again.
+const firstAgain = 2 * time.Second

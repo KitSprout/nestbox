@@ -66,10 +66,10 @@ func samples() map[string]Envelope {
 	unknown.Every, unknown.Host.ClaudeCode, unknown.Host.Login = ptr("live"), nil, nil
 	unknown.Usage = Usage{Part{State: "ok"}, []Reading{{Account: "1f2e3d4c", ReadAt: at(8, 30), Login: "default", State: "unknown", Reason: ptr("no_answer"), Quotas: []Quota{}}}}
 	unknown.Tokens, unknown.Days = Tokens{Part{State: "unknown", Reason: ptr("read_failed")}, []Hour{}}, FolderDays{Part{State: "off"}, []FolderDay{}}
-	about := About{ID: asked, Kind: "reply", State: "unread", StateChangedAt: at(9, 30), CreatedAt: at(9, 30), From: "studio/docs/2", FromTitle: "Setup",
+	about := About{ID: asked, Kind: "reply", State: "unread", StateChangedAt: at(9, 30), CreatedAt: at(9, 30), From: "studio/docs/2", FromTitle: "Setup", Title: "Lunch on Monday",
 		To: "extension:relay", Labels: []string{"release"}, ExpiresAt: ptr(at(18, 0)), ReplyTo: own, SourceMsgID: "mail-4711", Next: &Next{Action: "retry", At: ptr(at(9, 35))}}
 	whole := InboxMessage{Message{About: about, Text: "Yes, at noon.\nBring the slides.", Replies: []ReplyID{{ID: "msg-01KD7V2B"}}}}
-	claimed := InboxMessage{Message{About: About{ID: asked, Kind: "message", State: "read", StateChangedAt: at(9, 31), CreatedAt: at(9, 30), To: "person:amy"}, Text: "Lunch?"}}
+	claimed := InboxMessage{Message{About: About{ID: asked, Kind: "message", State: "read", StateChangedAt: at(9, 31), CreatedAt: at(9, 30), To: "person:amy", Title: "Lunch on Monday"}, Text: "Lunch?"}}
 	out := map[string]Envelope{
 		"inbox_list":             ask("r-14", "inbox_list", &InboxList{State: "failed", From: "docs", All: true, Since: &Ago{Before: Duration(24 * time.Hour)}, Until: &Ago{At: at(9, 0)}, Limit: ptr(20)}),
 		"inbox_list-unread":      ask("r-15", "inbox_list", &InboxList{}),
@@ -83,11 +83,11 @@ func samples() map[string]Envelope {
 		"answer-inbox_mark":      answer("r-18", &InboxMarked{MessageID: asked, State: "unread"}),
 		"inbox_reassign":         ask("r-19", "inbox_reassign", &InboxReassign{MessageID: asked, To: "website"}),
 		"answer-inbox_reassign":  answer("r-19", &InboxSent{MessageID: asked, Delivery: "waits"}),
-		"inbox_reply":            ask("r-21", "inbox_reply", &InboxReply{MessageID: asked, Text: "It is online."}),
+		"inbox_reply":            ask("r-21", "inbox_reply", &InboxReply{MessageID: asked, Title: "The demo", Text: "It is online."}),
 		"answer-inbox_reply":     answer("r-21", &InboxSent{MessageID: "msg-01KD7V2B", Delivery: "subscribed", Next: &Next{Action: "scheduled", At: ptr(at(17, 30))}}),
 		"hello-nestbox":          {"hello", "h-7", &Hello{Nestbox: "0.5.0", Host: &Host{Name: "studio"}, Window: 1, Config: config()}},
 		"hello-extension":        {"hello", "h-7", &Hello{}},
-		"item-message": item(asked, Item{Kind: "message", Text: "Post it when it is built.\nBoth languages.", From: "studio/web/1", FromTitle: "Release notes",
+		"item-message": item(asked, Item{Kind: "message", Title: "Release notes 1.4", Text: "Post it when it is built.\nBoth languages.", From: "studio/web/1", FromTitle: "Release notes",
 			To: "extension:notes", Labels: []string{"release"}, ExpiresAt: ptr(at(18, 0))}),
 		"item-message-target": item(asked, Item{Kind: "message", Text: "Lunch?", To: "person:amy"}),
 		"item-reply": item(asked, Item{Kind: "reply", Text: "Yes, at noon.", From: "studio/docs/2", FromTitle: "Setup", To: "extension:relay",
@@ -108,7 +108,7 @@ func samples() map[string]Envelope {
 		"health":                {"health", "s-1", &Health{State: "ok", Message: "connected to example.com as amy"}},
 		"health-problem":        {"health", "s-2", &Health{State: "problem", Message: "signed out"}},
 		"page":                  {"page", "s-3", &Page{URL: "http://127.0.0.1:8420/"}},
-		"send": ask("r-1", "send", &Send{Text: "The backup failed: the disk is full.", To: "docs", SourceMsgID: "backup-2026-12-31",
+		"send": ask("r-1", "send", &Send{Title: "Backup of 31 December", Text: "The backup failed: the disk is full.", To: "docs", SourceMsgID: "backup-2026-12-31",
 			Labels: []string{"backup"}, ExpiresAt: &Moment{After: Duration(48 * time.Hour)}, Handling: "data"}),
 		"send-reply": ask("r-2", "send", &Send{Text: "built in 41 s", ReplyTo: asked}),
 		"send-target": ask("r-3", "send", &Send{Text: "Is the report ready?", SourceMsgID: "mail-4711", From: "person:amy", Group: "team", ExpiresAt: &Moment{At: at(18, 0)},

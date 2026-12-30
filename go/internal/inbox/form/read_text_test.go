@@ -17,7 +17,7 @@ func TestAMessageReadAtATerminalIsItsListsColumnsAsLabelValueLinesThenItsText(t 
 		t.Fatal(err)
 	}
 	received := textfmt.Time(time.Date(2026, 12, 16, 9, 0, 40, 0, time.UTC), time.Local)
-	want := "ID:        msg-1\nState:     unread\nFrom:      a/web/1\nTo:        a/entry/1\nReceived:  " + received + "\n\nhi\n"
+	want := "ID:        msg-1\nFrom:      a/web/1\nState:     unread\nTo:        a/entry/1\nReceived:  " + received + "\n\nhi\n"
 	if got := out.String(); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}

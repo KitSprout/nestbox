@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/turns"
+	"nestbox/internal/coretest/claudeways"
 	. "nestbox/internal/inbox/plan"
 )
 
@@ -101,7 +102,7 @@ func TestALineThatIsLostSaysWhetherItsSessionRan(t *testing.T) {
 func TestAVersionWithoutAReadableRecordIsWrittenNoLine(t *testing.T) {
 	in := world(table{"way": "automatic"})
 	in.Messages = []Message{msg("m", "git/3", noon)}
-	at(&in, "git/3").NoRecord = true
+	at(&in, "git/3").Can = claudeways.Can(func(c *claudeways.Session) { c.NoRecord = true })
 	want(t, "the lines", lines(New(in).Plan()), "")
 	decided(t, in, "m", "next_turn (no_record)")
 }
@@ -123,7 +124,7 @@ func TestALineIsJudgedByTheRecordOfItsSession(t *testing.T) {
 		{"at a permission question", "", StatusWait, Turn{}, RecordsRead, false},
 		{"idle in a turn whose end was lost", "not_taken git/3 m", StatusIdle, Turn{Began: clock("11:00")}, RecordsRead, false},
 		{"nobody looked", "", "", Turn{}, RecordsUnread, true},
-		{"nobody can look", "not_taken git/3 m", "", Turn{}, RecordsUnreadable, false},
+		{"nobody can look", "not_taken git/3 m", "", Turn{}, RecordsRead, false},
 	} {
 		in.Records = c.records
 		at(&in, "git/3").Status, at(&in, "git/3").Turn = c.status, c.turn
@@ -162,7 +163,8 @@ func TestAQuestionWhoseBoxWasNotSeenGoesByHowItsTurnEnded(t *testing.T) {
 	in := asking(1)
 	in.Rows = question(Handed, clock("11:30"), "git/3", "m1")
 	s := at(&in, "git/3")
-	s.Turn, s.DontAsk = Turn{Began: clock("11:29"), Ended: clock("11:31"), End: turns.Usual}, true
+	s.Turn = Turn{Began: clock("11:29"), Ended: clock("11:31"), End: turns.Usual}
+	s.Can = claudeways.Can(func(c *claudeways.Session) { c.DontAsk = true })
 	if c := New(in).Plan().Changes; len(c) != 1 || c[0].Ran {
 		t.Errorf("in a mode that denies the question: %+v", c)
 	}

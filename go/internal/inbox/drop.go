@@ -30,7 +30,7 @@ func (m *Module) writeDropped(d drop.Request) any {
 	} else if cv, ok := m.c.Facts().Session(d.Session); ok {
 		src.Address, src.Folder = cv.Address, cv.Folder
 	}
-	reply, err := m.Write(Draft{Kind: d.Kind, Source: src, To: d.To, Body: d.Body, Labels: d.Labels, SourceMsgID: d.SourceMsgID})
+	reply, err := m.Write(Draft{Kind: d.Kind, Source: src, To: d.To, Title: d.Title, Body: d.Body, Labels: d.Labels, SourceMsgID: d.SourceMsgID})
 	res := droppedResult{WriteReply: reply}
 	if rf, ok := err.(*Refusal); ok {
 		res.Refused = rf.Reason

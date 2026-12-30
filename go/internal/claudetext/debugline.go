@@ -306,6 +306,18 @@ const (
 // a change is so not seen in this form.
 var secondFormHooks = []string{" " + commandHook + " 1] ", " " + commandHook + "] "}
 
+// hookFailed is what stands in the line that Claude Code writes, beside those, of each hook that
+// ended with another status than 0: "Hook <event>[:<value>] (<event>) error: status code S"
+// (2.1.358). It names no program; one that wakes its session ends so.
+const hookFailed = ") error: status code "
+
+// OfHook says that the line tells of a hook's end with a status that is not 0.
+func (l DebugLine) OfHook() bool {
+	rest, is := strings.CutPrefix(strings.TrimPrefix(l.Msg, `"`), "Hook ")
+	event, _, ends := strings.Cut(rest, hookFailed)
+	return is && ends && strings.Count(event, " ") == 1
+}
+
 // HookEnded is what a line says of a hook of a plugin.
 type HookEnded struct {
 	Hook   string // the event with its matched value, as the line names it ("SessionStart:startup")

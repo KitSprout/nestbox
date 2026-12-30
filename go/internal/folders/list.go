@@ -1,17 +1,13 @@
 package folders
 
 import (
-	"bytes"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"nestbox/internal/events"
-	"nestbox/internal/fsx"
-	"nestbox/internal/layout"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
@@ -116,8 +112,8 @@ func (m *Module) setEntryValue(short, path, text string) error {
 }
 
 // removeEntry takes a folder's entry out of folders.toml, saving it, comments
-// included, in config/removed/ so its start options can be read later. A
-// folder that is not in the file is already removed.
+// included, in config/removed/, where its settings are read later. A folder that
+// is not in the file is already removed.
 func (m *Module) removeEntry(short string, now time.Time) error {
 	if err := m.freshList(); err != nil {
 		return err
@@ -125,43 +121,22 @@ func (m *Module) removeEntry(short string, now time.Time) error {
 	if !m.c.Settings().HasFolder(short) {
 		return nil
 	}
-	var removed []byte
-	err := m.editList(func(src []byte) ([]byte, error) {
+	// Kept before it goes: a stop in between leaves both, and the step runs again.
+	if err := settings.SaveRemoved(m.c.Layout(), short, m.entryText(short), now); err != nil {
+		return err
+	}
+	return m.editList(func(src []byte) ([]byte, error) {
 		out, err := settings.RemoveFolder(src, short)
 		if err != nil && strings.Contains(err.Error(), "does not list") {
 			return src, nil // not listed here: a confirmed direct edit took it out
-		} else if err != nil {
-			return nil, err
 		}
-		if d := difference(src, out); len(d) > 0 {
-			removed = d
-		}
-		return out, nil
+		return out, err
 	})
-	if err != nil {
-		return err
-	}
-	dir := m.c.Layout().Removed()
-	if err := fsx.EnsureDir(dir); err != nil {
-		return err
-	}
-	name := fmt.Sprintf("%s-%s.toml", short, now.UTC().Format("20060102T150405Z"))
-	body := append([]byte(fmt.Sprintf("# the entry of folder %s as it was when the folder was removed\n", short)), removed...)
-	return fsx.WriteFile(filepath.Join(dir, name), body, layout.FileMode)
 }
 
-// difference is what a was and b is not, when b is a with one stretch cut
-// out.
-func difference(a, b []byte) []byte {
-	p := 0
-	for p < len(a) && p < len(b) && a[p] == b[p] {
-		p++
-	}
-	s := 0
-	for s < len(a)-p && s < len(b)-p && a[len(a)-1-s] == b[len(b)-1-s] {
-		s++
-	}
-	return bytes.TrimLeft(a[p:len(a)-s], "\n")
+// entryText is a listed folder's entry as the list in force has it.
+func (m *Module) entryText(short string) []byte {
+	return settings.FolderText(m.c.Settings().Raw(settings.FoldersFile), short)
 }
 
 func quote(s string) string { return fmt.Sprintf("%q", s) }

@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudeway"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
@@ -138,7 +139,7 @@ func TestTheHooksOfAnEarlierPluginAreAnswered(t *testing.T) {
 	t.Parallel()
 	for version, rs := range pluginRequests(t) {
 		h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, []core.Module{
-			sessions.New(sessions.WithProc(coretest.NewFakeProc())), inbox.New(),
+			sessions.New(sessions.WithProc(coretest.NewFakeProc())), claudeway.New(), inbox.New(),
 			plugin.New(plugin.WithSelfTest(func(context.Context, string) error { return nil }))}...)
 		served := 0
 		for _, r := range rs {

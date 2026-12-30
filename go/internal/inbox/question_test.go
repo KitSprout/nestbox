@@ -8,8 +8,8 @@ import (
 
 	"nestbox/internal/core/question"
 	"nestbox/internal/core/records"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/inbox"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/ipc"
 )
 
@@ -235,7 +235,7 @@ func TestAnAnswerThatComesAfterTheMessagesValidityBringsNothing(t *testing.T) {
 			w.restart()
 		}
 		w.want("past its validity", id, "expired")
-		if got := w.answer("notes", "n1", "Bring it in"); got != asking.Elsewhere {
+		if got := w.answer("notes", "n1", "Bring it in"); got != claudeways.Elsewhere {
 			t.Errorf("restarted %v: the answer brings %q", restart, got)
 		}
 		w.wantLines(1, "in all")

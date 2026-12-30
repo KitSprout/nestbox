@@ -225,6 +225,7 @@ func (m *Module) readRecords(tx *store.Tx) ([]records.SessionRecord, error) {
 		if _, runs := m.handPIDs[r.ID]; !runs && !(r.Kind == kindBackground && r.Active) {
 			r.Claude = ""
 		}
+		r.NoProcess = m.noProcess(r.ID)
 		r.Created, r.Updated = time.UnixMilli(c).UTC(), time.UnixMilli(u).UTC()
 		if e != 0 {
 			r.Ended = time.UnixMilli(e).UTC()

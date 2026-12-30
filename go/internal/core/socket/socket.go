@@ -6,6 +6,7 @@
 package socket
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -574,9 +575,10 @@ func (s *Server) serveConn(conn net.Conn, h Handler) {
 			Message: "nestbox answers only its own user."}))
 		return
 	}
+	in := bufio.NewReader(conn)
 	for {
 		var req api.Request
-		if err := api.ReadMessage(conn, &req); err != nil {
+		if err := api.ReadMessage(in, &req); err != nil {
 			if !errors.Is(err, io.EOF) {
 				api.WriteMessage(conn, api.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage,
 					Message: "The request could not be read."}))
@@ -584,17 +586,69 @@ func (s *Server) serveConn(conn net.Conn, h Handler) {
 			return
 		}
 		caller := s.identify(pid, uid)
-		done := make(chan api.Response, 1)
-		h(caller, req, func(r api.Response) { s.given(1); done <- r })
+		a := &answer{s: s, given: make(chan api.Response, 1)}
+		h(caller, req, a.give)
+		// A caller that goes before its answer comes, which can be days for a request that is
+		// held, takes the connection along. It sends nothing more until then, so what is read
+		// here is the beginning of its next request.
+		ended := make(chan error, 1)
+		go func() { _, err := in.Peek(1); ended <- err }()
+		var err error
 		select {
-		case r := <-done:
-			err := s.write(conn, req, r)
-			if err != nil {
+		case r := <-a.given:
+			if s.write(conn, req, r) != nil {
 				return
+			}
+			select {
+			case err = <-ended:
+			case <-s.stop:
+				return
+			}
+		case err = <-ended:
+			if err == nil { // it did not wait for the answer to begin the next request
+				select {
+				case r := <-a.given:
+					err = s.write(conn, req, r)
+				case <-s.stop:
+					return
+				}
 			}
 		case <-s.stop:
 			return
 		}
+		if err != nil {
+			a.drop()
+			return
+		}
+	}
+}
+
+// answer is the answer to one request, until the caller is gone.
+type answer struct {
+	s     *Server
+	mu    sync.Mutex
+	gone  bool
+	given chan api.Response
+}
+
+func (a *answer) give(r api.Response) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.gone {
+		a.s.given(1)
+		a.given <- r
+	}
+}
+
+// drop has an answer that comes from now on, or that nobody wrote, not be waited for.
+func (a *answer) drop() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.gone = true
+	select {
+	case <-a.given:
+		a.s.given(-1)
+	default:
 	}
 }
 

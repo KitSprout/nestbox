@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/core/launchspec"
 	"nestbox/internal/core/loop"
 	"nestbox/internal/core/opened"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/requests"
@@ -177,6 +178,8 @@ type Warden struct {
 	between        []betweenPart   // whether a restart has something to do while the service is stopped
 	readers        records.Readers // of what one module keeps and others need
 	extensions     installed.Extensions
+	ways           []reach.Way // into the sessions, and the inbox that goes by them
+	inbox          reach.Inbox
 	reportParts    []reportdoc.Contributor
 	reportAccounts func() reportdoc.Accounts
 	tokenCounter   func(from, to time.Time) reportdoc.Count

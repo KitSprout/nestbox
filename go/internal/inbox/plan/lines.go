@@ -1,10 +1,12 @@
 package plan
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"time"
 
+	"nestbox/internal/core/reach"
 	"nestbox/internal/inbox/items"
 )
 
@@ -22,63 +24,38 @@ func (p *Planner) status(s *Session) Status {
 	return s.Status
 }
 
-// refuses says why no line of the kind is written to the session, whatever it
-// does now; "" where one can be. What it would bring comes in at the user's next
-// turn there.
-func (p *Planner) refuses(s *Session, kind Kind) Why {
-	if p.lacks(s, kind) {
-		return WhyVersion
-	}
-	return p.refusesNow(s, kind)
+// can asks whether a turn of the kind can be begun in the session.
+func (p *Planner) can(s *Session, kind Kind) reach.Answer {
+	return p.ask(s, reach.Ask{Kind: kind, Missed: s.LineLost, NoBox: s.BoxLost, Started: s.ServiceStarted, Shut: s.Shut && p.heldBack(s)})
 }
 
-// lacks says that the session's version does not take the kind of line.
-func (p *Planner) lacks(s *Session, kind Kind) bool {
-	v := p.in.Versions[s.Version]
-	return v.Line.No || kind == KindQuestion && v.Question.No
+func (p *Planner) ask(s *Session, a reach.Ask) reach.Answer {
+	if s.Can == nil {
+		return reach.Answer{Why: reach.NoWay}
+	}
+	a.Now = p.in.Now
+	out := s.Can(a)
+	p.look(out.Look)
+	return out
 }
 
-// refusesNow is refuses but for the version.
-func (p *Planner) refusesNow(s *Session, kind Kind) Why {
-	passed := func(lost time.Time) bool {
-		end := lost.Add(p.in.Waits.PassOver)
-		if lost.IsZero() || s.ServiceStarted.After(lost) || !end.After(p.in.Now) {
-			return false
-		}
-		p.look(end)
-		return true
-	}
-	switch {
-	case kind == KindQuestion && s.DontAsk:
-		return WhyDenied
-	case !s.Takes:
-		return WhyLine
-	case passed(s.LineLost), kind == KindQuestion && passed(s.BoxLost):
-		return WhyPassed
-	case p.in.Records == RecordsUnreadable || s.NoRecord:
-		return WhyRecord
-	}
-	return ""
-}
-
-// tries says that a version that takes no line, or shows no question, may be
-// tried once more now.
-func (p *Planner) tries(a Ability) bool {
-	if !a.No {
-		return true
-	}
-	next := a.Tried.Add(p.in.Waits.PassOver)
-	p.look(next)
-	return !next.After(p.in.Now)
-}
-
-// able says that a line of the kind can be written to the session now, but for
-// its version.
-func (p *Planner) able(s *Session, kind Kind) bool {
-	if p.refusesNow(s, kind) != "" {
+// heldBack says that a line could not be given to the session and the next is not tried yet. It
+// holds up nothing of the other sessions.
+func (p *Planner) heldBack(s *Session) bool {
+	if s.NotGiven.IsZero() || s.ServiceStarted.After(s.NotGiven) || s.Signalled.After(s.NotGiven) || !s.Again.After(p.in.Now) {
 		return false
 	}
+	p.look(s.Again)
+	return true
+}
+
+// now says that the session can be asked for a turn of the kind at this moment, where the
+// answer a says that it can be at all.
+func (p *Planner) now(s *Session, kind Kind, a reach.Answer) bool {
 	if limited, _ := p.limited(s.Limit); limited || !s.Open || p.in.Folders[s.Folder].Disabled || p.line[s.Address] {
+		return false
+	}
+	if p.heldBack(s) {
 		return false
 	}
 	if kind == KindNotice && p.in.Jobs {
@@ -88,11 +65,24 @@ func (p *Planner) able(s *Session, kind Kind) bool {
 		p.plan.NeedRecords = true
 		return false
 	}
-	if st := p.status(s); s.Socket == "" || st != StatusIdle && (st != StatusBusy || kind != KindDelivery) {
-		p.look(p.in.Now.Add(p.in.Waits.Retry))
+	st := p.status(s)
+	if st != StatusIdle && (st != StatusBusy || kind != KindDelivery) {
+		p.soon(s, st, p.in.Now.Add(p.in.Waits.Retry))
 		return false
 	}
-	return true
+	if !a.Ready {
+		p.soon(s, st, a.At)
+	}
+	return a.Ready
+}
+
+// soon has the plan look again at the time, or sooner where the session opened or its turn
+// ended just now: the tool's record of it comes a moment after.
+func (p *Planner) soon(s *Session, does Status, at time.Time) {
+	p.look(at)
+	if does != StatusWait && (s.Turn.Began.IsZero() || !s.Turn.Runs()) && s.Signalled.Add(p.in.Waits.Settle).After(p.in.Now) {
+		p.look(p.in.Now.Add(p.in.Waits.Settle / 10))
+	}
 }
 
 // lines plans the lines: for a session at most one, a delivery before a
@@ -105,16 +95,17 @@ func (p *Planner) lines() {
 		if s == nil || written[l.Session] || p.inVain(l) {
 			return false
 		}
-		v, trial := p.in.Versions[s.Version], p.lacks(s, l.Kind)
-		if trial && (tried[s.Version] || !p.tries(v.Line) || l.Kind == KindQuestion && !p.tries(v.Question)) || !p.able(s, l.Kind) {
+		a := p.can(s, l.Kind)
+		if !a.May || a.Trial && tried[a.Version] || !p.now(s, l.Kind, a) {
 			return false
 		}
-		tried[s.Version] = tried[s.Version] || trial
+		tried[a.Version] = tried[a.Version] || a.Trial
 		written[l.Session] = true
-		l.Socket = s.Socket
+		l.Unseen = a.Unseen
 		p.plan.Lines = append(p.plan.Lines, l)
 		return true
 	}
+	p.firsts()
 	sessions := p.withDue()
 	for _, session := range sessions {
 		if due := ids(p.ForLine(session)); len(due) > 0 {
@@ -127,6 +118,31 @@ func (p *Planner) lines() {
 		}
 	}
 	p.notices(line)
+}
+
+// firsts plans the lines that begin the first turns of the sessions that were opened for
+// messages.
+func (p *Planner) firsts() {
+	for _, address := range slices.Sorted(maps.Keys(p.fresh)) {
+		s, rows := p.sessions[address], p.fresh[address]
+		p.line[address] = true
+		a := p.ask(s, reach.Ask{Kind: KindDelivery, First: true, Since: rows[0].At, Again: !rows[0].Next.IsZero()})
+		switch {
+		case !s.Open || !a.May:
+			continue
+		case !a.Blind && p.in.Records == RecordsUnread:
+			p.plan.NeedRecords = true
+			continue
+		case !a.Ready:
+			p.look(a.At)
+			continue
+		}
+		l := Line{Kind: KindDelivery, Session: address, Unseen: a.Unseen, New: true, Began: rows[0].At}
+		for _, r := range rows {
+			l.What = append(l.What, r.Message)
+		}
+		p.plan.Lines = append(p.plan.Lines, l)
+	}
 }
 
 // withDue are the sessions something waits for, by their oldest message.
@@ -210,6 +226,9 @@ func (p *Planner) anew(m Message, d Decision, it items.Item, since time.Time) De
 			d.Next = &Step{Action: At, At: until, Why: WhyLimit}
 		}
 	}
+	if p.in.Folders[d.folder].Closed {
+		d.Next = &Step{Action: KeptOut, Why: reach.KeptOut}
+	}
 	return d
 }
 
@@ -238,7 +257,7 @@ func (p *Planner) open() {
 
 // stops plans the end of the new sessions that were given nothing: each once its one turn
 // is over for long enough that every hook of it was heard, where nothing is on its way there
-// and Claude Code's own record has it idle.
+// and the tool's own record has it idle.
 func (p *Planner) stops() {
 	busy := map[string]bool{}
 	for _, r := range p.in.Rows {
@@ -248,10 +267,14 @@ func (p *Planner) stops() {
 		busy[m.Session] = true
 	}
 	for a, s := range p.sessions {
-		if !s.Blank || !s.Opened || !s.Open || busy[a] || p.line[a] || len(s.Before) > 0 || s.Turn.Began.IsZero() || s.Turn.Runs() {
+		if !s.Blank || !s.Opened || !s.Open || busy[a] || p.line[a] || len(s.Before) > 0 || !s.Turn.Began.IsZero() && s.Turn.Runs() {
 			continue
 		}
-		switch over := s.Turn.Ended.Add(p.in.Waits.Ack); {
+		last := s.Turn.Ended
+		if s.Turn.Began.IsZero() { // it never had a turn
+			last = s.Signalled
+		}
+		switch over := last.Add(p.in.Waits.Ack); {
 		case over.After(p.in.Now):
 			p.look(over)
 		case p.in.Records == RecordsUnread:

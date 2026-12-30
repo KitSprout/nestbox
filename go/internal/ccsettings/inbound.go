@@ -6,6 +6,15 @@ import "encoding/json"
 // another session sends into it.
 const inboundKey = "crossSessionInbound"
 
+// How nestbox begins a turn with it, and what else comes in, for the help of its own settings.
+const (
+	InboundNeeds = "nestbox begins a turn by a hook of its own that waits in the session. Where none waits it writes a line to the session, " +
+		"which one that skips permission questions takes only with Claude Code's setting `" + inboundKey + "` at `accept`. "
+	InboundKeepsOut = "Claude Code's setting " + inboundKey + " lets nothing begin a turn in its folder."
+	InboundLets     = "Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too. " +
+		"With `hold` or `refuse` there, nestbox begins no turn."
+)
+
 // inboundRank orders the values of crossSessionInbound by strictness; one
 // Claude Code does not know holds every message.
 func inboundRank(v json.RawMessage) int {

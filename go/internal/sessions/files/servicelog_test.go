@@ -31,7 +31,9 @@ func TestAnExitTheServiceNamesCarriesItsSessionAndWhatItsOwnDebugLogSays(t *test
 		"2026-12-17T02:08:01.396Z [ERROR] CCRClient: Epoch mismatch (409, reason=session_not_active), shutting down")
 	write(filepath.Join(dir, "debug-cse_new.log"),
 		"2026-12-16T08:41:30.000Z [ERROR] Error: an error of the day before",
-		"2026-12-17T02:09:00.100Z [ERROR] Error: Workspace not trusted.")
+		"2026-12-17T02:09:00.100Z [ERROR] Error: Workspace not trusted.",
+		`2026-12-17T02:09:00.110Z [ERROR] "Hook SessionStart:resume (SessionStart) error: status code 2\nstderr:\nnestbox: a line"`, // of a hook that woke it
+		"2026-12-17T02:09:00.120Z [ERROR] Hook UserPromptSubmit (UserPromptSubmit) error: status code 137")
 	write(service,
 		"2026-12-17T02:08:01.412Z [DEBUG] [bridge:session] sessionId=[REDACTED] failed exit_code=1 pid=17506",
 		"2026-12-17T02:08:01.413Z [DEBUG] [bridge:session] sessionId=[REDACTED] workId=cse_old exited status=failed duration=2s",

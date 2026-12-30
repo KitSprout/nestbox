@@ -48,7 +48,7 @@ type session struct {
 
 	lmu  sync.Mutex // the lines taken, apart from mu: a line comes in during a turn
 	busy bool       // a turn runs
-	held []string   // the lines kept during it
+	held []kept     // what was kept during it
 	// broken: the last turn was interrupted.
 	broken bool
 	tools  int // the tool calls and pauses it has had, which name their files
@@ -61,6 +61,10 @@ type session struct {
 
 	version string   // the version it says it is
 	hooks   []HookOn // what is registered
+
+	wmu     sync.Mutex         // what follows of the hooks that wait to wake it
+	waiters map[*exec.Cmd]bool // those that run
+	over    bool               // the session ends, so none wakes it any more
 
 	looking         sync.Mutex // one look at a time at what ends the session
 	archived        bool       // the app archived it and its process went on
@@ -176,6 +180,7 @@ func (cv *session) start() {
 // end ends the session as Claude Code does: its SessionEnd hook (reason
 // other) with its end in the second form, then the exit code.
 func (cv *session) end(code int) {
+	cv.endWaiters()
 	cv.mu.Lock() // kept: nothing runs or is written after the end
 	if a := cv.hook("SessionEnd", map[string]any{"reason": "other"}); a.ran {
 		appendLines(cv.debugFile, fill("hook_ended/second", "hook", "SessionEnd:other", "code", strconv.Itoa(a.code)))
@@ -356,7 +361,7 @@ func (cv *session) look() {
 	defer cv.looking.Unlock()
 	if cv.detached {
 		if clock.Real().Now().Sub(cv.begun) > orphanLimit || os.Getppid() != cv.parent {
-			os.Exit(0)
+			cv.gone()
 		}
 		if _, err := os.Stat(filepath.Join(cv.dir, "stop")); err == nil {
 			cv.end(0)
@@ -366,22 +371,28 @@ func (cv *session) look() {
 		}
 	} else if os.Getppid() != cv.parent {
 		if cv.session == nil || !cv.session.Outlive {
-			os.Exit(0)
+			cv.gone()
 		}
 		if cv.orphaned.IsZero() {
 			cv.orphaned = clock.Real().Now()
 		}
 		if clock.Real().Now().Sub(cv.orphaned) > orphanLimit {
-			os.Exit(0)
+			cv.gone()
 		}
 	}
 	if _, err := os.Stat(cv.dir); err != nil {
-		os.Exit(0)
+		cv.gone()
 	}
 	if _, err := os.Stat(filepath.Join(cv.dir, "archive")); err == nil && !cv.detached {
 		appendLines(cv.debugFile, fill("archive_end"))
 		cv.end(0)
 	}
+}
+
+// gone ends the session's process without its hooks.
+func (cv *session) gone() {
+	cv.endWaiters()
+	os.Exit(0)
 }
 
 // heartbeats writes the session's heartbeat line every interval, and the

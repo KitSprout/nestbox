@@ -158,9 +158,6 @@ const (
 	OpSubscribe   = "inbox_subscribe"
 	OpUnsubscribe = "inbox_unsubscribe"
 	OpTargets     = extapi.OpTargets
-	// OpDelivered is the hook program's report that the turn's text it was
-	// given reached Claude Code.
-	OpDelivered = "hook_delivered"
 
 	ToolList = "inbox_list"
 
@@ -215,12 +212,6 @@ type ReassignArgs struct {
 // SubscribeArgs are the items a session asks for, as folder.deliver takes them.
 type SubscribeArgs struct {
 	Items []any `json:"items,omitempty"`
-}
-
-// DeliveredArgs are the hook's report: the event whose text was delivered.
-type DeliveredArgs struct {
-	Event string `json:"event"`
-	ID    string `json:"id,omitempty"`
 }
 
 // MarkReply is a message's state after a mark.
@@ -297,8 +288,6 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "Ask for a change of the delivery lists that has messages come into the calling session; it waits for the user's yes."},
 		decl.Op{Name: OpUnsubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
 			Doc: "Ask for a change of the delivery lists that takes out the items which name the calling session, all or some; it waits for the user's yes."},
-		decl.Op{Name: OpDelivered, Kind: decl.HookRequest, Args: DeliveredArgs{}, Reply: struct{}{},
-			Doc: "The hook program's report that the text it was given reached Claude Code: the messages it carried are read, or what a notice told of was told."},
 	)
 	listSchema := schemaOf(`{"type":"object","properties":{"folder":{"type":"string","description":"A folder's short name, or * for every folder; default: this session's folder."},` +
 		`"state":{"type":"string","description":"unread, unclaimed, read, answered, expired or failed, as the list shows it."},` +
@@ -345,7 +334,7 @@ func (*Module) Declare(d *decl.Decl) {
 				"`answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no " +
 				"session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not " +
 				"say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is " +
-				"for. TEXT holds its first words; `nestbox inbox read` shows " +
+				"for. TEXT holds its title, where its sender gave it one, and its first words; `nestbox inbox read` shows " +
 				"all of it.\n\n" +
 				"NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): " +
 				"`next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; " +
@@ -353,7 +342,7 @@ func (*Module) Declare(d *decl.Decl) {
 				"`inbox.new_sessions` are at work; `expires`, its validity ends before that; `queued` and `retry` with a " +
 				"time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, " +
 				"`put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for " +
-				"`your answer`, `when open`, `other account`, `needs restart` and `manual`. A message an extension could not take is " +
+				"`your answer`, `when open`, `other account`, `needs restart`, `kept out` and `manual`. A message an extension could not take is " +
 				"`failed` and stays in the list until you mark it; marked `unread` it is tried again.\n\n" +
 				"Read, expired and failed messages are deleted after `inbox.finished_retention`.",
 			Synopsis: "nestbox inbox [--folder <name>] [--state <state>] [--unclaimed] [--from <sender>] [--all] [--since <time>] [--until <time>]",
@@ -371,7 +360,7 @@ func (*Module) Declare(d *decl.Decl) {
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"},
 					{Head: "NEXT", Field: "next.action", After: "next.at", Else: "unclaimed.reason", Words: form.NextWords()}, {Head: "FROM", Field: "from", Key: true, Address: true},
 					{Head: "TO", Field: "to", Key: true, Address: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "SESSION", Field: "session", Key: true, Address: true},
-					{Head: "TEXT", Field: "excerpt", Sentence: true}},
+					{Head: "TEXT", Field: "excerpt", Lead: "title", Sentence: true}},
 				Below: form.Below}},
 		decl.Command{Name: "inbox read", JSON: form.AnswerOne{}, Schema: 3, TextOfReply: true, Answer: form.AnswerRead, Verbose: form.VerboseRead, Brief: "show one message",
 			Examples: []decl.Example{

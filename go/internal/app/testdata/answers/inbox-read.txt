@@ -1,9 +1,10 @@
 ID:            msg-1
-State:         answered
 From:          entry/1 "setup"
+Title:         Build of the week
+Labels:        ci
+State:         answered
 To:            web
 Received:      2026-12-31 09:00
-Labels:        ci
 Session:       web/1
 Looked at by:  session cse_gone (2026-12-31 09:01)
 Valid until:   2027-01-01 09:00

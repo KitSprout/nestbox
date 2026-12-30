@@ -58,8 +58,8 @@ const (
 	// OpDelivered reports, on the same connection, that the text was written
 	// for Claude Code: what the text carried counts as delivered only then.
 	OpDelivered = "hook_delivered"
-	// OpNotice gives what the user, and not the model, is shown at the end of a turn or
-	// below an answer.
+	// OpNotice gives what the user, and not the model, is shown at the end of a turn, or
+	// above and below a text of an answer.
 	OpNotice = "hook_notice"
 )
 
@@ -90,6 +90,9 @@ const (
 	codeDataTooOld    = "data_too_old"
 	codeCopiesUnread  = "copies_unreadable"
 )
+
+// later are the refusals of a warden that takes a request at another time.
+var later = []string{api.CodeStarting, codeDatabaseNewer, codeDatabaseOlder, codeDataTooOld, codeCopiesUnread}
 
 // Options are what one run is given.
 type Options struct {
@@ -201,7 +204,7 @@ func Run(parent context.Context, event string, o Options) (code int) {
 	case ConfirmEvent:
 		return putQuestion(ctx, d, o, in, &tr)
 	case displayEvent:
-		return showBelow(ctx, o, in, &tr)
+		return showAround(ctx, o, in, &tr)
 	}
 	args := signalArgs{Event: event, ID: tr.CID, T: start, Payload: in.payload}
 	tr.Code = in.code
@@ -218,7 +221,7 @@ func Run(parent context.Context, event string, o Options) (code int) {
 		tr.Code = code2
 	case resp.OK:
 		tr.Outcome = logx.Sent
-	case resp.Error != nil && slices.Contains([]string{api.CodeStarting, codeDatabaseNewer, codeDatabaseOlder, codeDataTooOld, codeCopiesUnread}, resp.Error.Code):
+	case resp.Error != nil && slices.Contains(later, resp.Error.Code):
 		tr.Code = resp.Error.Code
 	case resp.Error != nil && (resp.Error.Code == api.CodeNotAllowed || resp.Error.Code == api.CodePluginProtocol):
 		tr.Outcome, tr.Code = logx.Refused, resp.Error.Code
@@ -233,7 +236,7 @@ func Run(parent context.Context, event string, o Options) (code int) {
 	if tr.Outcome == logx.Sent {
 		var said struct{ Tells bool }
 		if event == "Stop" && resp.DecodeData(&said) == nil && said.Tells {
-			if t := w.notice(callCtx, event, tr.CID); t != "" {
+			if t := w.notice(callCtx, event, tr.CID, "").atEnd(); t != "" {
 				shown = writeJSON(o.Stdout, struct {
 					Message string `json:"systemMessage"`
 				}{cutRunes(t, api.TurnTextMax)}) == nil

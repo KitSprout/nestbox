@@ -23,6 +23,9 @@ type OpenSession struct {
 	// archived in the app.
 	Job    string `json:"jobId"`
 	Bridge string `json:"bridgeSessionId"`
+	// Started is the start of its process as Claude Code wrote it down (proc.Info.StartedAs);
+	// "" where the record has none that is a text.
+	Started string `json:"-"`
 }
 
 // ParseOpenSession reads the record of one session; ok is false when it is none.
@@ -30,6 +33,11 @@ func ParseOpenSession(b []byte) (s OpenSession, ok bool) {
 	if json.Unmarshal(b, &s) != nil || s.ID == "" {
 		return OpenSession{}, false
 	}
+	var by struct {
+		Started any `json:"procStart"`
+	}
+	_ = json.Unmarshal(b, &by)
+	s.Started, _ = by.Started.(string)
 	return s, true
 }
 

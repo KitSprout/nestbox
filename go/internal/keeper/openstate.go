@@ -33,6 +33,8 @@ func (k *keeper) openState(j *switchlog.Journal) (statefile.State, error) {
 	}
 	if err := statefile.Save(own, st); err != nil {
 		k.log.WarnErr("keeper.state", logx.Code(err, "state_write_failed"), "The state taken over from an earlier version could not be written yet.")
+		k.owes = true
+		k.settleLater()
 		return st, nil
 	}
 	k.log.Info("keeper.state", "The state was taken over from the file of an earlier version.", "specs", len(st.Desired.Specs),

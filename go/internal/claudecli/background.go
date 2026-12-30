@@ -32,7 +32,7 @@ const StopCommand = "stop"
 type Background struct {
 	Exe, Dir string
 	Env      []string
-	// Title is its name, Line its first prompt, Mode its permission mode, "" for
+	// Title is its name, Line its first prompt, "" for none, Mode its permission mode, "" for
 	// Claude Code's own.
 	Title, Line, Mode   string
 	Settings, DebugFile string
@@ -52,7 +52,10 @@ func (b Background) args() []string {
 	if b.Mode != "" {
 		a = append(a, "--permission-mode", b.Mode)
 	}
-	return append(a, b.Line)
+	if b.Line != "" {
+		a = append(a, b.Line)
+	}
+	return a
 }
 
 // OpenBackground runs claude --bg. Its error names neither the title nor the prompt.
@@ -140,7 +143,12 @@ func BackgroundSessions(configDir string, p proc.Proc, uid int, job string) []Ba
 			continue
 		}
 		i, err := p.Get(pid)
-		if err != nil || i.Ended || i.UID != uid || !proc.IsClaude(i) || written.Before(i.Start.Add(-time.Second)) {
+		if err != nil || i.Ended || i.UID != uid || !proc.IsClaude(i) {
+			continue
+		}
+		// The file's time counts only where the record does not name the start: the clock can
+		// have been set since it was written.
+		if its, sure := i.StartedAs(r.Started); !its && (sure || written.Before(i.Start.Add(-time.Second))) {
 			continue
 		}
 		out = append(out, BackgroundSession{OpenSession: r, PID: pid, Start: i.Start, Run: i.Run})

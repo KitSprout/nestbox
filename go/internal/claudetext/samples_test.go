@@ -99,6 +99,11 @@ var readers = map[string]func(string) any{
 	"option_refused": func(s string) any { return OptionRefused([]byte(s)) },
 	"login_address":  func(s string) any { return LoginURL([]byte(s + "\n")) },
 	"own_prompt":     func(s string) any { return [2]bool{OwnPrompt(s), PromptOfSession(s)} },
+	"hook_failed":    func(s string) any { l, _ := ParseDebugLine("2026-12-28T10:00:00.000Z " + s); return l.OfHook() },
+	"hook_feedback": func(s string) any {
+		said, _ := Woken(s)
+		return [2]any{said, OwnPrompt(s)}
+	},
 	"failed_turn": func(s string) any {
 		class, _ := jsonOf(s)["error"].(string)
 		return [2]bool{LoginFailed(class), LimitMet(class)}
@@ -246,6 +251,9 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"hook_ended/second": log("DEBUG", logLine{Hook: hook("SessionEnd:other", "SessionEnd", "completed with status 0", false)},
 			"hook", "SessionEnd:other", "code", "0"),
 
+		"hook_failed/wake":    {with: []string{"hook", "SessionStart:resume", "event", "SessionStart", "text", "a line"}, want: true},
+		"hook_failed/stopped": {with: []string{"hook", "UserPromptSubmit", "event", "UserPromptSubmit", "code", "137"}, want: true},
+
 		"status_connected/connected": status(KindConnected, "Connected · mybox/web", "name", "mybox/web"),
 		"status_connected/ready":     status(KindConnected, "Ready · web", "name", "web"),
 		"status_reconnecting": status(KindReconnecting, "Reconnecting · retrying in 2.3s · disconnected 0s",
@@ -295,15 +303,16 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"own_prompt/background":    {with: []string{"text", "done"}, want: [2]bool{true, false}},
 		"own_prompt/idle":          {with: []string{"text", "web"}, want: [2]bool{true, false}},
 		"own_prompt/limit":         {want: [2]bool{true, false}},
+		"hook_feedback":            {with: []string{"command", "SessionStart:startup", "text", "hi\nthere\n"}, want: [2]any{"hi\nthere", true}},
 		"failed_turn/login":        {want: [2]bool{true, false}},
 		"failed_turn/organization": {want: [2]bool{true, false}},
 		"failed_turn/limit":        {want: [2]bool{false, true}},
 		"failed_turn/account":      {want: [2]bool{true, false}},
 
-		"open_session_record": {with: []string{"pid", "12", "session", "local-a", "status", "idle", "socket", "/run/12.sock"},
-			want: OpenSession{ID: "local-a", Status: SessionIdle, Socket: "/run/12.sock"}},
-		"open_session_record/background": {with: []string{"pid", "12", "session", "local-a", "job", "local", "name", "web/1", "status", "busy",
-			"socket", "/run/12.sock", "bridge", "session_a"}, want: OpenSession{ID: "local-a", Status: "busy", Socket: "/run/12.sock", Job: "local", Bridge: "session_a"}},
+		"open_session_record": {with: []string{"pid", "12", "started", "140", "session", "local-a", "status", "idle", "socket", "/run/12.sock"},
+			want: OpenSession{ID: "local-a", Status: SessionIdle, Socket: "/run/12.sock", Started: "140"}},
+		"open_session_record/background": {with: []string{"pid", "12", "started", "140", "session", "local-a", "job", "local", "name", "web/1", "status", "busy",
+			"socket", "/run/12.sock", "bridge", "session_a"}, want: OpenSession{ID: "local-a", Status: "busy", Socket: "/run/12.sock", Job: "local", Bridge: "session_a", Started: "140"}},
 		"opened_job":                 {with: []string{"job", "0a1b2c3d"}, want: "0a1b2c3d"},
 		"session_archived_elsewhere": {want: true},
 		"prompt_line":                {want: true},
@@ -324,6 +333,8 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 			"session", "local-a", "version", "2.1.358"}, want: recordLine{Prompt: Prompt{Text: "hi", BySystem: true}}},
 		"transcript_record/user_outside": {with: []string{"text", "hi", "uuid", "u1", "time", "2026-12-28T10:00:00Z",
 			"session", "local-a", "version", "2.1.355"}, want: recordLine{Prompt: Prompt{Text: "hi", BySystem: true}}},
+		"transcript_record/user_wake": {with: []string{"text", "hi", "uuid", "u1", "time", "2026-12-28T10:00:00Z",
+			"session", "local-a", "version", "2.1.352"}, want: recordLine{Prompt: Prompt{Text: "hi"}}},
 		"transcript_record/answer_own": {with: []string{"id", "msg_1", "text", "done", "uuid", "u2",
 			"time", "2026-12-28T10:00:00Z", "session", "local-a", "version", "2.1.358"}, want: recordLine{Count: OwnAnswer{At: at}}},
 		"transcript_record/answer_sidechain": {with: []string{"model", "model-a", "id", "msg_1", "text", "done", "uuid", "u2",

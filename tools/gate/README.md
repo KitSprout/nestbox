@@ -44,7 +44,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | foundation 5 | `events`, `claudecheck`, `manifest`, `placing` | foundation 1-4 | |
   | foundation 6 | `extform`, `extrun` | foundation 1-5 | |
   | core | `core` | foundation; a sub-package of `core` never imports `core` itself | |
-  | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `claude` and `nestbox` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
+  | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `claudeway`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `claude` and `nestbox` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
   | front ends | `cli`, `hook`, `mcp`, `setup` | foundation | |
   | keeper | `keeper` | foundation without `store` and `events` | |
   | wiring | `app` | everything above except test support; `main`, the module's root, imports `app` alone | |
@@ -85,6 +85,20 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
 
   Last, no production file uses `filepath.Glob`, which reads the folder's own path as a part of the pattern, so that
   one with a bracket in its name counts as empty: files are looked for by a pattern with `fsx.Match`.
+
+  And what belongs to Claude Code stands apart, since nestbox may serve another tool of its kind later. A package goes
+  by Claude Code where a production file of it imports `claudetext`, `claudecli` or `claudecheck`, uses the constant of
+  one of its hook events (`decl.HookStop`, ...), or has one of its own words in a text (the list `claudeWords` of
+  `toolwords.go`: names of events, modes, tools, settings and fields that mean nothing else). Those that do are listed
+  here and in `toolwords.go`, which a test compares:
+
+  <!-- claude table -->
+  `app`, `capabilities`, `ccsettings`, `changes`, `changes/view`, `claudecheck`, `claudecli`, `claudetext`, `claudeway`, `claudeway/asking`, `cli/claudecmd`, `core`, `core/change`, `core/coredecl`, `core/hooktext`, `core/question`, `core/records`, `core/services`, `core/turns`, `decl`, `docgen`, `folders`, `hook`, `launch`, `launch/background`, `login`, `online`, `plugin`, `proc`, `sessions`, `sessions/activity`, `sessions/files`, `sessions/history`, `sessions/scan`, `sessions/tokens`, `setup`, `setup/answers`, `setup/config`, `setup/firstlogin`, `setup/handtools`, `setup/hostswitch`, `usage`, `versions`, `versions/claude`, `versions/claude/repair`
+  <!-- end claude table -->
+
+  One that is not listed fails, and so does a listed one that goes by Claude Code no more: its name is taken out of
+  both. The list is not there to be added to: whatever is new asks for what it needs in words that name no tool, as
+  `core/reach` has them for the inbox, and has Claude Code's part done by a package that is listed.
 - **time**: no real-time call outside `go/internal/clock`, in production and test files: `time.Now`, `Sleep`,
   `After`, `AfterFunc`, `NewTimer`, `NewTicker`, `Tick`, `Since`, `Until`, and `context.WithTimeout`, `WithDeadline`
   and their `Cause` forms. Everything else is given a clock, so tests move time instead of waiting.
@@ -213,6 +227,8 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `TurnTeller` | reader | whether the user may be shown something at the end of a turn in a folder |
   | `PromptReader` | reader | whether the turn that a session is in began with the user's own prompt |
   | `ExtensionReader` | reader | the installed extensions, and the hand-over of an item or a report to one's program |
+  | `WayPart` | way | a way into the sessions of a tool, by which the inbox reaches them |
+  | `InboxPart` | way | the inbox, to which the ways tell what happens in the sessions |
   | `JobsUnderWay` | jobs under way | which jobs of a module are under way that may not be cut short |
   | `RestartsAfterJobs` | jobs under way | that a module's restarts for an idle service wait for the others' jobs |
   | `KeepPart` | refused content | the place where the content of a refused input is kept |

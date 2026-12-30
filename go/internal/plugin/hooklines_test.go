@@ -144,3 +144,22 @@ func TestTheDebugLogsAreReadInAFolderOfAnyName(t *testing.T) {
 		t.Errorf("read %v, %v", out.pos, err)
 	}
 }
+
+// The end of the hook that waits, by which it wakes its session, by the end of the session
+// or at Claude Code's limit, stands in the log in a form of its own, which names no plugin.
+// It is no failure, whatever its status.
+func TestTheEndOfTheHookThatWaitsIsNoFailure(t *testing.T) {
+	t.Parallel()
+	for _, line := range []string{
+		`[DEBUG] Hooks: SessionStart:startup [command hook 2] (plugin nestbox@inline) moved to the background (3ms)`,
+		`[DEBUG] Hooks: Config-based async hook, backgrounding process async_hook_4711`,
+		`[ERROR] "Hook SessionStart:startup (SessionStart) error: status code 2\nstderr:\nnestbox: 1 message for this session; delivery k3x."`,
+		`[ERROR] "Hook UserPromptSubmit (UserPromptSubmit) error: status code 2\nstderr:\nnestbox: a line"`,
+		`[ERROR] Hook UserPromptSubmit (UserPromptSubmit) error: status code 137`,
+		`[ERROR] Hook SessionStart:startup (SessionStart) error: status code 143`,
+	} {
+		if f, is := parseHooksLine("2026-12-30T02:08:52.261Z " + line); is {
+			t.Errorf("%s: counts as failed: %+v", line, f)
+		}
+	}
+}

@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/core/reach"
 	"nestbox/internal/core/turns"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/inbox/items"
 	. "nestbox/internal/inbox/plan"
 )
@@ -28,10 +30,13 @@ func clock(hhmm string) time.Time {
 
 var waits = Waits{Ack: 30 * time.Second, Retry: time.Minute, Lost: time.Hour, Limit: time.Hour, PassOver: 24 * time.Hour, Resume: 4 * time.Hour}
 
+// lacks is what is known of something that a version does not do, which was tried at t.
+func lacks(t time.Time) claudeways.Ability { return claudeways.Ability{No: true, Tried: t} }
+
 // session is an idle, open session that takes lines.
 func session(address string) Session {
 	folder, _, _ := strings.Cut(address, "/")
-	return Session{Address: address, Folder: folder, Account: "A", Open: true, Status: StatusIdle, Socket: "/s/" + address, Takes: true}
+	return Session{Address: address, Folder: folder, Account: "A", Open: true, Here: reach.Here{Status: StatusIdle, Grace: 30 * time.Second, Can: claudeways.Can(nil)}}
 }
 
 // world is a host with the folders git and docs and the entry.
@@ -177,7 +182,7 @@ func TestEveryWayInEveryStateOfTheSession(t *testing.T) {
 		{"at work", func(_ *Input, s *Session) { s.Status = StatusBusy }, [6]string{manual, turn, "automatic+D", later, "automatic+D", "ask+"}},
 		{"waiting for the user", func(_ *Input, s *Session) { s.Status = StatusWait }, [6]string{manual, turn, "your_answer+", later, "your_answer+", "ask+"}},
 		{"not in the record", func(_ *Input, s *Session) { s.Status = "" }, [6]string{manual, turn, "automatic+", later, "automatic+", "ask+"}},
-		{"without a socket", func(_ *Input, s *Session) { s.Socket = "" }, [6]string{manual, turn, "automatic+", later, "automatic+", "ask+"}},
+		{"without a socket", func(_ *Input, s *Session) { s.Can = claudeways.Can(func(c *claudeways.Session) { c.Socket = "" }) }, [6]string{manual, turn, "automatic+", later, "automatic+", "ask+"}},
 		{"not open", func(_ *Input, s *Session) { s.Open, s.Stopped = false, noon.Add(-time.Hour) }, [6]string{manual, turn, "when_open+", later, "when_open+", "ask+"}},
 		{"ended", func(_ *Input, s *Session) { s.Open, s.Ended = false, true }, none},
 		{"archived", func(_ *Input, s *Session) { s.Open, s.Archived = false, true }, none},
@@ -193,7 +198,8 @@ func TestEveryWayInEveryStateOfTheSession(t *testing.T) {
 			[6]string{manual, turn, "automatic (usage_limit)+", later, "automatic (usage_limit)+", "ask+"}},
 		{"an hour after a usage limit without an end", func(in *Input, _ *Session) { in.Limit = Limit{Met: true, Since: noon.Add(-time.Hour)} },
 			[6]string{manual, turn, "automatic+D", later, "automatic+D", "ask+Q"}},
-		{"that takes no line", func(_ *Input, s *Session) { s.Takes = false }, refused("no_line")},
+		{"that takes no line", func(_ *Input, s *Session) { s.Can = claudeways.Can(func(c *claudeways.Session) { c.Takes = false }) }, refused("no_line")},
+		{"whose settings keep out what comes from outside", func(_ *Input, s *Session) { s.Can = claudeways.Can(func(c *claudeways.Session) { c.Closed = true }) }, refused("closed")},
 		{"that did not take the last line", func(_ *Input, s *Session) { s.LineLost = noon.Add(-time.Hour) }, refused("line_lost")},
 		{"a day after a line it did not take", func(_ *Input, s *Session) { s.LineLost = noon.Add(-24 * time.Hour) },
 			[6]string{manual, turn, "automatic+D", later, "automatic+D", "ask+Q"}},
@@ -203,16 +209,16 @@ func TestEveryWayInEveryStateOfTheSession(t *testing.T) {
 			[6]string{manual, turn, "automatic+D", later, "automatic+D", "ask+Q"}},
 		{"that showed no question", func(_ *Input, s *Session) { s.BoxLost = noon.Add(-time.Hour) },
 			[6]string{manual, turn, "automatic+D", later, "automatic+D", "next_turn (line_lost)+"}},
-		{"whose mode denies a question", func(_ *Input, s *Session) { s.DontAsk = true },
+		{"whose mode denies a question", func(_ *Input, s *Session) { s.Can = claudeways.Can(func(c *claudeways.Session) { c.DontAsk = true }) },
 			[6]string{manual, turn, "automatic+D", later, "automatic+D", "next_turn (question_off)+"}},
-		{"of a version that takes no line", func(in *Input, _ *Session) {
-			in.Versions = map[string]Version{"": {Line: Ability{No: true, Tried: noon.Add(-time.Hour)}}}
+		{"of a version that takes no line", func(_ *Input, s *Session) {
+			s.Can = claudeways.Can(func(c *claudeways.Session) { c.Line = lacks(noon.Add(-time.Hour)) })
 		}, refused("version")},
-		{"of a version that shows no question", func(in *Input, _ *Session) {
-			in.Versions = map[string]Version{"": {Question: Ability{No: true, Tried: noon.Add(-time.Hour)}}}
+		{"of a version that shows no question", func(_ *Input, s *Session) {
+			s.Can = claudeways.Can(func(c *claudeways.Session) { c.Question = lacks(noon.Add(-time.Hour)) })
 		},
 			[6]string{manual, turn, "automatic+D", later, "automatic+D", "next_turn (version)+"}},
-		{"with no record that can be read", func(in *Input, _ *Session) { in.Records = RecordsUnreadable }, refused("no_record")},
+		{"with no record that can be read", func(_ *Input, s *Session) { s.Can = claudeways.Can(func(c *claudeways.Session) { c.NoRecord = true }) }, refused("no_record")},
 	} {
 		for i, w := range ways {
 			in := world(w.item)
@@ -230,7 +236,7 @@ func TestEveryWayInEveryStateOfTheSession(t *testing.T) {
 			}
 			for _, l := range plan.Lines {
 				got += map[Kind]string{KindDelivery: "D", KindQuestion: "Q"}[l.Kind]
-				if l.Session != "git/3" || l.Socket != "/s/git/3" || !slices.Equal(l.What, []string{"m"}) {
+				if l.Session != "git/3" || !slices.Equal(l.What, []string{"m"}) {
 					t.Errorf("%s, %s: the line %+v", w.name, c.state, l)
 				}
 			}
@@ -383,7 +389,7 @@ func TestAMessageOfAnotherAccountIsNotShownAndWaits(t *testing.T) {
 // away: it is listed so, comes into no other, and comes in with the account.
 func TestAnItemsSessionOfAnotherAccount(t *testing.T) {
 	in := world(table{"from": "person:kim", "way": "automatic", "session": "git/1"})
-	*at(&in, "git/1") = Session{Address: "git/1", Folder: "git", Account: "B", Takes: true, Ended: true, Stopped: noon.Add(-9 * time.Hour)}
+	*at(&in, "git/1") = Session{Address: "git/1", Folder: "git", Account: "B", Here: reach.Here{Can: claudeways.Can(nil)}, Ended: true, Stopped: noon.Add(-9 * time.Hour)}
 	in.Messages = []Message{msg("m", "", noon)}
 	if d := decided(t, in, "m", "other_account"); d.Session != "git/1" {
 		t.Errorf("%+v", d)
@@ -405,7 +411,7 @@ func TestAnItemsSessionOfAnotherAccount(t *testing.T) {
 	at(&in, "git/1").Awaited = true
 	decided(t, in, "m", "when_open")
 	s := at(&in, "git/1")
-	s.Open, s.Status, s.Socket, s.Takes = true, StatusIdle, "/s", true
+	s.Open, s.Status = true, StatusIdle
 	want(t, "open again", lines(New(in).Plan()), "delivery git/1: m")
 }
 

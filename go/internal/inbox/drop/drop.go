@@ -41,6 +41,7 @@ type Request struct {
 	Kind        string   `json:"kind,omitempty"`
 	To          string   `json:"to,omitempty"`
 	Body        string   `json:"body"`
+	Title       string   `json:"title,omitempty"`
 	Labels      []string `json:"labels,omitempty"`
 	SourceMsgID string   `json:"source_msg_id,omitempty"`
 }

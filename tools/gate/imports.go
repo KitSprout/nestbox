@@ -275,6 +275,7 @@ func stepImports(e *env, r *report) {
 	}
 	checkStarts(e, r, module)
 	checkPatterns(e, r, module)
+	checkClaude(e, r, module)
 	largest, largestLines := "", 0
 	for _, path := range paths {
 		p := pkgs[path]

@@ -30,6 +30,7 @@ type About struct {
 	CreatedAt      Time     `json:"created_at" doc:"when it was written" need:"yes"`
 	From           string   `json:"from,omitempty" doc:"who wrote it, as in an item; left out for a message to a target"`
 	FromTitle      string   `json:"from_title,omitempty" doc:"the title of the session that wrote it"`
+	Title          string   `json:"title,omitempty" doc:"the title that its sender gave it" line:"yes"`
 	To             string   `json:"to,omitempty" doc:"whom it is for: extension:<name>, or a target of its own"`
 	Labels         []string `json:"labels,omitempty" doc:"its labels"`
 	ExpiresAt      *Time    `json:"expires_at,omitempty" doc:"the end of its validity"`
@@ -87,6 +88,7 @@ type InboxReassign struct {
 // InboxReply answers a message.
 type InboxReply struct {
 	MessageID string `json:"message_id" doc:"the message it answers, by its id" need:"yes"`
+	Title     string `json:"title,omitempty" doc:"as in send" line:"yes"`
 	Text      string `json:"text" doc:"the answer" need:"yes"`
 }
 

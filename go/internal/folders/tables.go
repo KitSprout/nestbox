@@ -234,10 +234,10 @@ func b2i(b bool) int {
 }
 
 // readRecords reads every short name with a path and every name the host
-// has had, oldest first, for the other modules, as the core's folder reader.
+// has had, each oldest first, for the other modules, as the core's folder reader.
 func readRecords(tx *store.Tx) (records.FolderRecords, error) {
 	var out records.FolderRecords
-	rows, err := tx.Query(`SELECT short, path, state = ? FROM folders_names WHERE path <> '' AND state <> ? ORDER BY short`, nameRetired, nameReserved)
+	rows, err := tx.Query(`SELECT short, path, state = ? FROM folders_names WHERE path <> '' AND state <> ? ORDER BY since, rowid`, nameRetired, nameReserved)
 	if err != nil {
 		return out, err
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/ccsettings"
 	"nestbox/internal/extform"
 	"nestbox/internal/textfmt"
 )
@@ -34,6 +35,7 @@ var steps = map[string]said{
 	extform.NextNeedsRestart: {"needs restart", "its folder runs under another account.", ""},
 	extform.NextYourAnswer:   {"your answer", "its session waits for an answer from you.", "Then it comes in."},
 	extform.NextWhenOpen:     {"when open", "its session is not open.", "It comes in once it is."},
+	extform.NextKeptOut:      {"kept out", ccsettings.InboundKeepsOut, ""},
 	extform.NextManual:       {"manual", "comes in only when you ask for it.", ""},
 }
 
@@ -93,7 +95,7 @@ func Below(rows []map[string]json.RawMessage) []string {
 		of    map[string]said
 		order []string
 	}{{reasons, []string{"needs_session", "session_gone", "put_off", "open_failed", "broken_off", "maybe_received"}},
-		{steps, []string{extform.NextOtherAccount, extform.NextNeedsRestart, extform.NextYourAnswer, extform.NextWhenOpen, extform.NextManual}}} {
+		{steps, []string{extform.NextOtherAccount, extform.NextNeedsRestart, extform.NextYourAnswer, extform.NextWhenOpen, extform.NextKeptOut, extform.NextManual}}} {
 		for _, name := range words.order {
 			if !found[name] {
 				continue

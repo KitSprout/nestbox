@@ -57,5 +57,5 @@ func TestAPlacedFileEndsWithItsParent(t *testing.T) {
 	if err := errors.Join(putFile(gate, ""), sh.Wait()); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the keeper's end", func() bool { return !proc.Alive(sysProcs, keeper.PID, keeper.Start) })
+	eventually(t, "the keeper's end", func() bool { return !stillRuns(keeper.PID, keeper.Start, keeper.Run) })
 }

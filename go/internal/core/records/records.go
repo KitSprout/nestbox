@@ -27,6 +27,7 @@ type Readers struct {
 	UsageLimit func(tx *store.Tx) UsageLimit
 	Line       func(folder string, own int, mode string) bool
 	LineLater  func(folder string) bool
+	Closed     func(folder string, own int) bool
 	Mode       func(folder string) string
 	UserBegan  func(session string) bool
 	Capability func(version, name string) (claudecheck.Finding, bool)
@@ -66,6 +67,9 @@ type SessionRecord struct {
 	// come back: it was archived, or its folder was removed.
 	Ended time.Time
 	Gone  bool
+	// NoProcess is since when an active session is known to have no process: the last one
+	// ended, or its service did, and nothing has it open again yet. Zero for one that runs.
+	NoProcess time.Time
 	// Organization is the account it was begun under, as the hash of its
 	// organisation, for Facts.OfAccountInUse; "" while it is not known.
 	Organization string
@@ -88,7 +92,7 @@ type KnownFolder struct {
 }
 
 // FolderRecords is what the folders module records beyond the settings:
-// every short name with its path, and every name the host has had,
+// every short name with its path, and every name the host has had, each
 // oldest first.
 type FolderRecords struct {
 	Known     []KnownFolder
@@ -262,6 +266,14 @@ func Talks(c Core, tx *store.Tx, folder string) ([]Talk, error) {
 func TakesLine(c Core, folder string, own int, mode string) bool {
 	r := c.Records()
 	return r.Line == nil || r.Line(folder, own, mode)
+}
+
+// ClosedOutside reports whether Claude Code's settings keep a session of the folder from
+// what comes from outside: a hook of nestbox's could wake it all the same, which is not
+// done. own is as for TakesLine.
+func ClosedOutside(c Core, folder string, own int) bool {
+	r := c.Records()
+	return r.Closed != nil && r.Closed(folder, own)
 }
 
 // TakesLineLater reports whether a session of the folder in any permission mode takes such a

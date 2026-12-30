@@ -26,11 +26,11 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/core/jobs"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
@@ -40,6 +40,7 @@ import (
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/reading"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
@@ -57,7 +58,7 @@ type Module struct {
 	// sent are the times of each session's messages in the last
 	// minute, for the rate cap; in memory only.
 	sent map[string][]time.Time
-	// talks are the turns of the sessions, by the hooks' signals; in memory only.
+	// talks are the turns of the sessions, as their ways tell; in memory only.
 	talks map[string]*talk
 	// noticeIn is where a notice can be shown at the end of a turn; any goroutine reads it.
 	noticeIn atomic.Pointer[notice.Places]
@@ -77,8 +78,7 @@ type Module struct {
 	// the extension's name; in memory only.
 	called map[string][]string
 
-	// host is Claude Code as a line reaches it.
-	host asking.Host
+	quick time.Duration // the test build's, in place of waits
 
 	// hand gives the messages for extensions to their programs, with runner.
 	hand *handover.Service
@@ -92,8 +92,20 @@ type Module struct {
 // WithRunner replaces what hands an item to an extension's program.
 func WithRunner(r handover.Runner) Option { return func(m *Module) { m.runner = r } }
 
-// WithHost replaces how a session is found idle and given a line.
-func WithHost(h asking.Host) Option { return func(m *Module) { m.host = h } }
+// WithQuick has the module look again, and ask again, after d: the test build's scenarios
+// cannot wait an hour.
+func WithQuick(d time.Duration) Option { return func(m *Module) { m.quick = d } }
+
+// waits are how long to wait before looking again, and before a lost question is asked again.
+func (m *Module) waits() (retry, lost time.Duration) {
+	if m.quick > 0 {
+		return m.quick, m.quick
+	}
+	return reach.Retry, reading.LostRetry
+}
+
+// Look has a plan made anew.
+func (m *Module) Look() { m.look() }
 
 // New returns the module.
 func New(opts ...Option) *Module {
@@ -112,8 +124,7 @@ func (*Module) Name() string { return Name }
 func (m *Module) Start(c core.Core) error {
 	m.c = c
 	m.sent, m.talks = map[string][]time.Time{}, map[string]*talk{}
-	m.host = m.host.Of(c.Layout().ConfigDir)
-	retry, _ := m.host.Waits()
+	retry, _ := m.waits()
 	m.from, m.again, m.reading, m.opening = c.Now().Add(retry), time.Time{}, false, opening{again: map[string]time.Time{}}
 	m.lists = listdesk.New(listdesk.Options{C: c, Read: func(tx *store.Tx, suppose func(*plan.Input)) (*view, error) { return m.readWith(tx, nil, suppose) },
 		Handling: func(extension string) string {
@@ -127,8 +138,6 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpReassign, m.reassignOp)
 	c.Handle(OpSubscribe, func(call *core.Call) { m.subscribeOp(call, true) })
 	c.Handle(OpUnsubscribe, func(call *core.Call) { m.subscribeOp(call, false) })
-	c.Handle(OpDelivered, m.delivered)
-	c.Handle(notice.Op, m.noticeOp)
 	c.Handle(lists.OpPage, m.lists.Page)
 	c.Handle(OpAPISend, m.apiSend)
 	m.called = map[string][]string{}
@@ -136,15 +145,7 @@ func (m *Module) Start(c core.Core) error {
 	messaging.Start(c, inboxSide{m})
 	extapi.Start(c, apiSide{m})
 	c.Changes().Register(change.Kind{Name: KindDelete, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
-	c.On(core.OnSignal(eventTurnStart, core.Act, m.onPrompt))
-	c.On(core.OnSignal(eventAnswer, core.Act, m.onAnswer))
-	for _, ev := range []string{decl.HookPreToolUse, decl.HookNotification} {
-		c.On(core.OnSignal(ev, core.Act, m.onBox))
-	}
-	for _, ev := range []string{decl.HookStop, decl.HookStopFailure, decl.HookInterrupt} {
-		c.On(core.OnSignal(ev, core.Act, m.onTurnEnd))
-	}
-	c.Contribute(core.TextPart(m.textPart))
+	c.Contribute(core.InboxPart(m))
 	c.Contribute(core.PromptReader(func(session string) bool {
 		t := m.talks[session]
 		return t != nil && !t.away && !t.at.IsZero()
@@ -161,10 +162,13 @@ func (m *Module) Start(c core.Core) error {
 			d.Turns, d.NewOnly = true, false
 		}
 		_, d.Below = notice.In(c.Settings(), folder)
+		d.Below = d.Below || lists.BringsIn(c.Settings(), folder, parties.Hosts(m.c))
 		return d
 	}))
 	c.Contribute(core.FirstChooser(m.first))
-	keepNotices := func() { m.noticeIn.Store(notice.PlacesOf(c)) }
+	keepNotices := func() {
+		m.noticeIn.Store(notice.PlacesOf(c, func(folder string) bool { return lists.BringsIn(c.Settings(), folder, parties.Hosts(c)) }))
+	}
 	c.Contribute(core.TurnTeller(func(folder string, opened bool) bool { return m.noticeIn.Load().At(folder, opened) }))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))

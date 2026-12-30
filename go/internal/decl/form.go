@@ -401,7 +401,7 @@ func (c Command) checkText(f *Form) (missing []string) {
 	}
 	look(rows, l.Key)
 	for _, x := range l.Columns {
-		for _, path := range []string{x.Field, x.From, x.Note, x.After, x.Else, x.Share, x.Repeats} {
+		for _, path := range []string{x.Field, x.From, x.Note, x.After, x.Lead, x.Else, x.Share, x.Repeats} {
 			look(rows, path)
 		}
 	}

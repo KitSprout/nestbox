@@ -173,7 +173,7 @@ func TestAUseWritesNothingItself(t *testing.T) {
 	}
 }
 
-// Only the two that a session or its folder can fail by itself go by several folders.
+// Only those that a session or its folder can fail by itself go by several folders.
 func TestTheDeclaredUsesAreTold(t *testing.T) {
 	var got []string
 	for _, c := range claudecheck.Capabilities {
@@ -181,7 +181,7 @@ func TestTheDeclaredUsesAreTold(t *testing.T) {
 			got = append(got, c.Name)
 		}
 	}
-	if !slices.Equal(got, []string{"session_line", "user_question"}) {
+	if !slices.Equal(got, []string{"session_line", "session_wake", "user_question"}) {
 		t.Errorf("told by several folders: %q", got)
 	}
 }

@@ -60,7 +60,7 @@ func TestEveryDefaultFieldOfAListIsInItsTextOrHasAReason(t *testing.T) {
 			var shown []string
 			for _, x := range c.List.Columns {
 				if !x.Full {
-					shown = append(append(shown, x.Field, x.Share, x.Else, x.Note, x.After, x.From, x.Repeats), x.Reads...)
+					shown = append(append(shown, x.Field, x.Share, x.Else, x.Note, x.After, x.Lead, x.From, x.Repeats), x.Reads...)
 				}
 			}
 			var walk func(before string, fields []decl.FormField)

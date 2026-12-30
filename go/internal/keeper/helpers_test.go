@@ -76,7 +76,20 @@ func within(d time.Duration) <-chan time.Time { return realClock.NewTimer(d).C()
 
 var sysProcs = proc.System()
 
-func alive(p ipc.ServiceProc) bool { return proc.Alive(sysProcs, p.PID, p.Start) }
+// alive says whether the process of a service, as the keeper told of it, runs still.
+func alive(p ipc.ServiceProc) bool { return stillRuns(p.PID, p.Start, p.Run) }
+
+// stillRuns says whether the process that a keeper recorded with start and run is there still:
+// by the name of its start, as the keeper itself goes. The keeper that worked the start time
+// out can be another process than this one, and the two differ where the host's clock was
+// set in between.
+func stillRuns(pid int, start time.Time, run string) bool {
+	if pid <= 0 {
+		return false
+	}
+	i, err := sysProcs.Get(pid)
+	return err == nil && i.Is(start, run)
+}
 
 // TestHelperRelay is not a test: it holds the name that the keeper starts this
 // binary by as its warden (relayArg, runPlaced).

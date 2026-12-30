@@ -2,8 +2,10 @@ package plan
 
 import (
 	"slices"
+	"strings"
 	"time"
 
+	"nestbox/internal/core/reach"
 	"nestbox/internal/inbox/items"
 )
 
@@ -25,23 +27,19 @@ const (
 	YourAnswer   Action = "your_answer"
 	WhenOpen     Action = "when_open"
 	Manual       Action = "manual"
+	KeptOut      Action = "kept_out"
 )
 
 // Why says more of a step than its word does, for whoever reads the message
 // alone.
-type Why string
+type Why = reach.Why
 
 // The reasons beside a step.
 const (
-	WhyHeld    Why = "held"         // its item is of another version or written wrongly
-	WhyLine    Why = "no_line"      // its session's mode or settings take no line, or its service has to start first
-	WhyPassed  Why = "line_lost"    // its session did not take the last line, or showed no question
-	WhyVersion Why = "version"      // the version of Claude Code takes none
-	WhyRecord  Why = "no_record"    // Claude Code's record of the sessions cannot be read
-	WhyDenied  Why = "question_off" // its session's mode denies the question
-	WhyLimit   Why = "usage_limit"  // the usage limit is met
-	WhyTold    Why = "told"         // its one line was given
-	WhyVain    Why = "in_vain"      // the turns begun for it did not bring it in
+	WhyHeld  Why = "held"        // its item is of another version or written wrongly
+	WhyLimit Why = "usage_limit" // the usage limit is met
+	WhyTold  Why = "told"        // its one line was given
+	WhyVain  Why = "in_vain"     // the turns begun for it did not bring it in
 )
 
 // Step is what nestbox does next with a message.
@@ -56,7 +54,9 @@ type Step struct {
 
 // ComesIn says that the message comes into a session, or is told of there,
 // without anybody asking for it.
-func (s *Step) ComesIn() bool { return s != nil && s.Action != Manual && s.Action != Expires }
+func (s *Step) ComesIn() bool {
+	return s != nil && s.Action != Manual && s.Action != Expires && s.Action != KeptOut
+}
 
 // Decision is what a plan says of one message.
 type Decision struct {
@@ -70,7 +70,7 @@ type Decision struct {
 	// for long.
 	Unclaimed Reason
 	Next      *Step
-	// Unsure says that Claude Code's records of the sessions, which nobody read
+	// Unsure says that the tools' records of the sessions, which nobody read
 	// for this plan, can make the step another.
 	Unsure bool
 
@@ -79,6 +79,15 @@ type Decision struct {
 	oneLine bool
 	folder  string // of a new session
 	batch   string // the messages that go into one new session together
+}
+
+// Folder is the folder in whose sessions it waits to come in, or that of a new one; "" for none.
+func (d Decision) Folder() string {
+	if d.folder != "" {
+		return d.folder
+	}
+	folder, _, _ := strings.Cut(d.Session, "/")
+	return folder
 }
 
 // comes says that the message is one that a turn can bring in.
@@ -121,13 +130,21 @@ type Change struct {
 	// does what was asked: a stop of it, or of its service, loses a line that it had, and
 	// says nothing of its version.
 	Ran bool
+	// Unseen, of NotTaken, says that the line went a way that the user does not see. Ran says
+	// then that no turn ran as it did: one that is kept for a question is lost with it.
+	Unseen bool
 }
 
 // Line is a line to write to a session now.
 type Line struct {
 	Kind    Kind // KindDelivery, KindQuestion or KindNotice
 	Session string
-	Socket  string
+	// Unseen says that the user sees nothing of it.
+	Unseen bool
+	// New says that it begins the first turn of a session that was opened for the messages,
+	// since Began, by which its id is made.
+	New   bool
+	Began time.Time
 	// What are the messages that the turn is for: that a delivery brings in,
 	// that a question names, or that a notice tells of; of the notice of events
 	// the events.
@@ -154,7 +171,7 @@ type Plan struct {
 	Stops []string
 	// Hand are the messages to hand to their extensions now.
 	Hand []string
-	// NeedRecords says that Claude Code's records of the sessions are needed to
+	// NeedRecords says that the tools' records of the sessions are needed to
 	// go on; the plan is to be asked again with them.
 	NeedRecords bool
 	// Look is when to look again if nothing changes before; zero: never.
@@ -174,6 +191,7 @@ type Planner struct {
 	at        map[string]int    // by id, in msgs
 	decisions map[string]Decision
 	bySession map[string][]string // the messages that a turn of the session can bring in, by arrival
+	fresh     map[string][]Row    // the sessions opened for messages that wait for the line of their first turn
 	begun     map[string]bool     // the new sessions whose first turn runs and whose hook has not asked for its text yet
 	tried     map[tryOf]Tried
 	free      int      // how many new sessions may open
@@ -185,7 +203,7 @@ type Planner struct {
 // New reads the input. It keeps nothing of it but for the answers.
 func New(in Input) *Planner {
 	p := &Planner{in: in, zone: in.Zone, sessions: map[string]*Session{}, deliver: map[string]Row{}, line: map[string]bool{},
-		asked: map[string]*asked{}, begun: map[string]bool{}, tried: map[tryOf]Tried{}, putOff: map[string]bool{}, at: map[string]int{}, decisions: map[string]Decision{}, bySession: map[string][]string{}}
+		asked: map[string]*asked{}, begun: map[string]bool{}, fresh: map[string][]Row{}, tried: map[tryOf]Tried{}, putOff: map[string]bool{}, at: map[string]int{}, decisions: map[string]Decision{}, bySession: map[string][]string{}}
 	if p.zone == nil {
 		p.zone = time.UTC
 	}
@@ -357,6 +375,9 @@ func (p *Planner) decide(m Message) Decision {
 	}
 	since := list.since(d.Item)
 
+	if m.Unclaimed.Reason == OpenFailed && since.After(m.Unclaimed.Since) {
+		p.look(since) // the clock was set back since: from then on the item counts as set anew
+	}
 	switch u := m.Unclaimed; {
 	case u.Reason == PutOff && p.gone(u.Session):
 		d.Session, d.Unclaimed = u.Session, SessionGone
@@ -488,7 +509,7 @@ func (p *Planner) into(m Message, d Decision, it items.Item, since time.Time) De
 	if it.Way == items.AskFirst {
 		kind = KindQuestion
 	}
-	if why := p.refuses(s, kind); why != "" {
+	if why := p.can(s, kind).Why; why != "" {
 		d.Next = &Step{Action: NextTurn, Why: why}
 		return d
 	}

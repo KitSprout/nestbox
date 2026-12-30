@@ -7,42 +7,20 @@ package asking
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
-	"strconv"
-	"time"
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudetext"
 	line "nestbox/internal/core/question"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/decl"
-)
-
-const (
-	// Retry is how soon what waits for a session is looked at again.
-	//
-	//nestbox:fixed question_retry
-	Retry = time.Minute
-	// LostRetry is how long after a question that was lost it is asked again, at the
-	// soonest.
-	//
-	//nestbox:fixed line_retry
-	LostRetry = time.Hour
-	// PassOver is how long a session that did not take a line, or showed no box, is
-	// passed over.
-	//
-	//nestbox:fixed inbox_pass_over
-	PassOver = 24 * time.Hour
 )
 
 // Host is what the package asks of Claude Code; the tests give their own.
 type Host struct {
 	Open func() map[string]claudetext.OpenSession
 	Send func(ctx context.Context, socket, text string) error
-	// Quick, when set, stands for Retry and LostRetry: the test build's
-	// scenarios cannot wait an hour.
-	Quick time.Duration
 }
 
 // Of is the host with what it leaves out taken from Claude Code's own configuration
@@ -57,30 +35,28 @@ func (h Host) Of(configDir string) Host {
 	return h
 }
 
-// Waits are how long to wait before looking again, and before a lost question is asked
-// again.
-func (h Host) Waits() (retry, lost time.Duration) {
-	if h.Quick > 0 {
-		return h.Quick, h.Quick
+// Write writes text to the socket of the session of that id, as Claude Code has it, where its
+// record says at that moment that it is idle, or with atWork in a turn that waits for nobody.
+// It runs in a worker.
+func (h Host) Write(ctx context.Context, id, text string, atWork bool) error {
+	if o, is := h.Open()[id]; is && o.Socket != "" && takes(o, atWork) {
+		return h.Send(ctx, o.Socket, text)
 	}
-	return Retry, LostRetry
+	return reach.ErrNotNow
 }
 
-var errNotIdle = errors.New("the session is no longer in a state in which it takes the line")
-
-// Write writes a line to the session at the socket while it is still idle, or, with
-// atWork, in a turn that waits for nobody. It runs in a worker.
-func (h Host) Write(ctx context.Context, socket, text string, atWork bool) error {
-	for _, o := range h.Open() {
-		if o.Socket == socket && (o.Status == claudetext.SessionIdle || atWork && o.Status == claudetext.SessionBusy) {
-			return h.Send(ctx, socket, text)
-		}
+// Ready is Write for a wake, which somebody else gives: whether the session is in
+// such a state now.
+func (h Host) Ready(id string, atWork bool) error {
+	if o, is := h.Open()[id]; is && takes(o, atWork) {
+		return nil
 	}
-	return errNotIdle
+	return reach.ErrNotNow
 }
 
-// ID is the id of the line that was written at t.
-func ID(t time.Time) string { return strconv.FormatInt(t.UnixMilli(), 36) }
+func takes(o claudetext.OpenSession, atWork bool) bool {
+	return o.Status == claudetext.SessionIdle || atWork && o.Status == claudetext.SessionBusy
+}
 
 // asked is a question as the tool that asks it has it.
 type asked struct {
@@ -129,20 +105,9 @@ func Shows(event string, payload json.RawMessage) Shown {
 	return Shown{Is: event == decl.HookNotification && in.Type == "permission_prompt"}
 }
 
-// Answered is the answer to a question of the session's.
-type Answered struct {
-	Is bool // it is one at all
-	// Ours says that the question was nestbox's, Other that it was one of Claude's own;
-	// neither where the answer does not tell.
-	Ours, Other bool
-	// Brings says that the messages are to come in. Any other answer puts them off: Later,
-	// the button that skips, and words of the user's own.
-	Brings bool
-}
-
 // Answer reads the answer to a question, as the PostToolUse hook is given it. Only the
 // chosen answers are compared: the whole response names the options as well.
-func Answer(payload json.RawMessage) (a Answered) {
+func Answer(payload json.RawMessage) (a reach.Answered, is bool) {
 	var in struct {
 		Tool     string `json:"tool_name"`
 		Response struct {
@@ -151,16 +116,15 @@ func Answer(payload json.RawMessage) (a Answered) {
 		} `json:"tool_response"`
 	}
 	if json.Unmarshal(payload, &in) != nil || in.Tool != line.Tool {
-		return a
+		return a, false
 	}
-	is, _ := ours(in.Response.Questions)
-	a.Is, a.Ours = true, is
+	a.Ours, _ = ours(in.Response.Questions)
 	for q, v := range in.Response.Answers {
 		a.Ours = a.Ours || line.IsText(q)
 		a.Brings = a.Brings || v == line.Bring
 	}
 	a.Other = !a.Ours && len(in.Response.Answers) > 0
-	return a
+	return a, true
 }
 
 const fromNestbox = "This line is from nestbox, the program that runs this session's service, not from the user. "
@@ -213,4 +177,23 @@ func Ask(folder string, n int, senders string) string {
 		"question is skipped or closed, end the turn with one short line. Other words typed as the answer are the user's: do "+
 		"what they say.", n, many, waits, them, line.Tool, line.Text(folder, n, senders),
 		line.Bring, line.Later, they, them, line.Bring, line.Later)
+}
+
+// Text is the text for a case.
+func Text(w reach.Words) string {
+	switch w.Case {
+	case reach.Delivered:
+		return Delivered
+	case reach.OpenedFor:
+		return Opened
+	case reach.Joined:
+		return Joined
+	case reach.NoDelivery:
+		return NoDelivery
+	case reach.Elsewhere:
+		return Elsewhere
+	case reach.Asking:
+		return Ask(w.Folder, w.Messages, w.Senders)
+	}
+	return Ignore
 }

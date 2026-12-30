@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	"nestbox/internal/ccsettings"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/inbox/items"
@@ -63,9 +64,8 @@ const ownTurns = "`automatic` tells of them as soon as one is unclaimed, `schedu
 	letsIn
 
 // letsIn says what the ways let into a session beside nestbox's own line.
-const letsIn = "Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting `crossSessionInbound` at " +
-	"`accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other " +
-	"sessions send with Claude Code's own tools then come into a session that skips these questions too."
+const letsIn = ccsettings.InboundNeeds + "nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. " +
+	ccsettings.InboundLets
 
 const timingTakes = "a table with `at` and `days`, or `every`, such as `{at = \"18:00\"}`"
 
