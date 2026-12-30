@@ -259,6 +259,9 @@ type ManifestError struct {
 	// Whole is the manifest where nothing is wrong with it but that it asks for something
 	// that this nestbox does not run yet; nil otherwise.
 	Whole *Manifest
+	// Version and Brief are what it says of the two all the same, "" for one that does not
+	// read.
+	Version, Brief string
 }
 
 func (e *ManifestError) Error() string { return strings.Join(e.Problems, "; ") }
@@ -305,7 +308,9 @@ func Parse(b []byte, version string) (*Manifest, error) {
 	p := &parser{}
 	m := p.manifest(b, version)
 	if len(p.problems) > 0 {
-		return nil, &ManifestError{Problems: p.problems, Rests: p.number != 0 && p.number != 1 || p.newer > 0 || p.tooOld}
+		e := &ManifestError{Problems: p.problems, Rests: p.number != 0 && p.number != 1 || p.newer > 0 || p.tooOld}
+		e.Version, e.Brief = Said(b)
+		return nil, e
 	}
 	return m, nil
 }

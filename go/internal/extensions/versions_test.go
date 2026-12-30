@@ -929,6 +929,9 @@ func TestAnExtensionThatThisNestboxCannotRunRests(t *testing.T) {
 		if row := w.row("notes"); !row.Allowed["add"].In("web") || fileIn(w.Layout.ExtensionData("notes"), "is") != "one" {
 			t.Errorf("%s: %+v", what, row.Record)
 		}
+		if x := listOf(w.Harness, "notes")[0]; x.State != "problem" || x.Version != "1.0.0" || x.Description != "keep short notes" || x.Reads() {
+			t.Errorf("%s: the list has %+v", what, x)
+		}
 		if err := os.WriteFile(file, whole, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -936,6 +939,43 @@ func TestAnExtensionThatThisNestboxCannotRunRests(t *testing.T) {
 		w.Settle()
 		if e := goes(); e != nil || w.Keeper.PIDOf(ipc.Extension("notes")) == 0 {
 			t.Errorf("%s, no more: %+v", what, e)
+		}
+	}
+}
+
+// Whatever became of its files, the list has the version of the record, and what the
+// extension is for by the manifest that the user took up, but nothing of a record that does
+// not read.
+func TestTheListKnowsTheVersionOfAnExtensionWhoseManifestIsGone(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	r.tag("1.0.0", twoCommands)
+	w, _ := newVersions(t, 1<<30, installedOne(t, r))
+	dir := w.Layout.ExtensionVersion("notes", "1.0.0")
+	for _, c := range []struct {
+		what    string
+		do      func() error
+		version string
+		about   string
+	}{
+		{"it is torn", func() error {
+			return os.WriteFile(filepath.Join(dir, manifest.File), []byte(`{"version": "3.0.0", "brief": `), 0o600)
+		}, "1.0.0", "keep short notes"},
+		{"it names another version", func() error {
+			return os.WriteFile(filepath.Join(dir, manifest.File), []byte(`{"interface": 99, "version": "3.0.0", "brief": "another"}`), 0o600)
+		}, "1.0.0", "another"},
+		{"its folder is gone", func() error { return os.RemoveAll(dir) }, "1.0.0", "keep short notes"},
+		{"its record does not read", func() error {
+			return coretest.ChangeExtension(w.Layout, "notes", func(r *extform.Row) { r.Unread = "its record x cannot be read" })
+		}, "", ""},
+	} {
+		if err := c.do(); err != nil {
+			t.Fatal(err)
+		}
+		core.Extensions(w.c).Changed("notes")
+		w.Settle()
+		if x := listOf(w.Harness, "notes")[0]; x.State != "problem" || x.Version != c.version || x.Description != c.about || x.Reads() {
+			t.Errorf("%s: %+v", c.what, x)
 		}
 	}
 }

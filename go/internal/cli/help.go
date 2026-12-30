@@ -45,7 +45,7 @@ func help(r *console.Run, args []string) int {
 		switch x, e := extcmd.Find(r, asked[0]); {
 		case e != nil:
 			return r.PrintError(extcmd.Unknown(asked[0], e))
-		case x != nil && x.Version == "":
+		case x != nil && !x.Reads():
 			return extcmd.Problem(r, x)
 		}
 	}
@@ -389,7 +389,7 @@ func extensionRows(list []extform.Listed) [][2]string {
 	var rows [][2]string
 	for _, x := range list {
 		brief := "problem; run 'nestbox extensions' to see it"
-		if x.Version != "" {
+		if x.Reads() {
 			brief = x.Description
 		}
 		rows = append(rows, [2]string{x.Name, brief})

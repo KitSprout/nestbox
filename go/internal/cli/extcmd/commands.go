@@ -122,7 +122,7 @@ func Unknown(word string, e *api.Error) *api.Error {
 }
 
 func add(r *console.Run, x *extform.Listed) {
-	if x.Version == "" {
+	if !x.Reads() {
 		return
 	}
 	r.Table.About[x.Name] = x.Description

@@ -139,7 +139,7 @@ func dispatchExtension(r *console.Run, x *extform.Listed, args, shared []string)
 		r.JSON = false
 		return runCommand(r, c, append(shared, rest...))
 	}
-	if x.Version == "" {
+	if !x.Reads() {
 		return extcmd.Problem(r, x)
 	}
 	if len(args) == 1 || strings.HasPrefix(args[1], "-") {
