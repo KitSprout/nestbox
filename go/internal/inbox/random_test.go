@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand"
+	"nestbox/internal/coretest/claudeways"
 	"os"
 	"regexp"
 	"slices"
@@ -139,7 +140,7 @@ func (s *sim) hook(session, prompt string) {
 		s.empty++
 	}
 	if text != "" && s.r.Intn(10) != 0 {
-		s.h.Call(coretest.HookOf(f, session, "UserPromptSubmit"), false, inbox.OpDelivered, inbox.DeliveredArgs{Event: "UserPromptSubmit", ID: id})
+		s.h.Call(coretest.HookOf(f, session, "UserPromptSubmit"), false, claudeways.OpDelivered, claudeways.DeliveredArgs{Event: "UserPromptSubmit", ID: id})
 	}
 	if strings.Contains(text, "AskUserQuestion") && s.r.Intn(10) != 0 {
 		s.adv(time.Second)
@@ -205,7 +206,7 @@ func (s *sim) step(calm bool) {
 			s.say("%s answers %s -> %.60q", id, a, text)
 			s.note(id, text)
 			if text != "" && s.r.Intn(10) != 0 {
-				s.h.Call(coretest.HookOf(f, id, "PostToolUse"), false, inbox.OpDelivered, inbox.DeliveredArgs{Event: "PostToolUse", ID: rid})
+				s.h.Call(coretest.HookOf(f, id, "PostToolUse"), false, claudeways.OpDelivered, claudeways.DeliveredArgs{Event: "PostToolUse", ID: rid})
 			}
 		case st == "busy" && (calm || s.r.Intn(2) == 0):
 			how := "Stop"

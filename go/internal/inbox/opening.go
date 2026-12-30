@@ -1,24 +1,19 @@
 package inbox
 
 // A session for a message that an item of a delivery list gives a new one. The plan says
-// which are due; here one is asked for, without a prompt. Once it is there it is woken with
-// nestbox's line of a delivery, and the hook of that turn gives the messages as any other's
-// does. What it is for is recorded with the opening itself, so a restart in between opens
+// which are due; here one is asked for, without a prompt. Once it is there it is asked to begin a
+// turn, in which it is given the messages as any other session is. What it is for is recorded with the opening itself, so a restart in between opens
 // none twice.
 
 import (
-	"context"
 	"errors"
-	"nestbox/internal/inbox/able"
 	"slices"
 	"strings"
 	"time"
 
-	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/opened"
-	"nestbox/internal/core/question"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/core/records"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/parties"
@@ -102,12 +97,12 @@ func (m *Module) openFor(o plan.Opening) {
 		switch code := logx.CodeOf(err); {
 		case errors.Is(err, errNotDue):
 		case slices.Contains(notNow, code):
-			retry, _ := m.host.Waits()
+			retry, _ := m.waits()
 			m.opening.again[o.Folder] = m.c.Now().Add(retry)
 		default:
 			if e := m.c.Tx(func(tx *store.Tx) error { return m.notOpened(tx, o.Messages, ms(m.c.Now())) }); e != nil {
 				m.c.Log().WarnErr("inbox.open", logx.Code(e, "db_write"), "that no session could be opened for messages could not be recorded; it is tried again")
-				m.opening.again[o.Folder] = m.c.Now().Add(asking.Retry)
+				m.opening.again[o.Folder] = m.c.Now().Add(reach.Retry)
 			}
 		}
 		m.askedFor()
@@ -184,7 +179,7 @@ func (m *Module) stop(addresses []string) {
 func (m *Module) begin(l plan.Line) {
 	session := ""
 	var before tables.Row // as it was before this line
-	given := func(woke bool, at time.Time) error {
+	given := func(unseen bool, at time.Time) error {
 		return m.c.Tx(func(tx *store.Tx) error {
 			rows, err := tables.Rows(tx)
 			for _, r := range rows {
@@ -192,45 +187,39 @@ func (m *Module) begin(l plan.Line) {
 					if session == "" {
 						session, before = r.Receiver, r
 					}
-					r.Woke, r.Next = woke, at
+					r.Unseen, r.Next = unseen, at
 					err = tables.SetRow(tx, r)
 				}
 			}
 			return err
 		})
 	}
-	if err := given(l.Woke, ms(m.c.Now())); err != nil || session == "" {
+	if err := given(l.Unseen, ms(m.c.Now())); err != nil || session == "" {
 		return // the next plan has it again
 	}
-	text := question.DeliveryLine(len(l.What), asking.ID(l.Began))
+	folder, _, _ := strings.Cut(l.Session, "/")
+	way := core.WayOf(m.c, folder)
 	ended := func(err error) {
 		if err == nil {
-			m.c.Log().Info("inbox.line", "a new session was given the line that begins its turn", "session", session, "messages", len(l.What), "woken", l.Woke)
-			if before.Woke { // the wake before was lost
-				folder, _, _ := strings.Cut(l.Session, "/")
-				m.sees(session, folder, able.Wake, false)
+			m.c.Log().Info("inbox.line", "a new session was given the line that begins its turn", "session", session, "messages", len(l.What), "unseen", l.Unseen)
+			if before.Unseen { // the one before was lost
+				way.Missed(reach.Missed{Session: session, Folder: folder, Unseen: true})
 			}
 			m.look()
 			return
 		}
 		m.c.Log().Info("inbox.line", "a new session could not be given its line; it is tried again", "session", session, "reason", err.Error())
-		if err := given(before.Woke, before.Next); err != nil {
+		if err := given(before.Unseen, before.Next); err != nil {
 			m.c.Log().WarnErr("inbox.line", logx.Code(err, "db_write"), "a line that was not given could not be taken back", "session", session)
 		}
 		m.c.At(m.c.Now().Add(firstAgain), core.Act, "inbox.plan", m.look)
 	}
-	if l.Woke {
-		var err error
-		if !m.waiters.Wake(session, question.ForWake(text)) {
-			err = errNoHook
-		}
-		ended(err)
-		return
+	if !way.Begin(reach.Begin{Session: session, Folder: folder, Kind: plan.KindDelivery, ID: reach.ID(l.Began), Messages: len(l.What), Unseen: l.Unseen, First: true}, ended) {
+		ended(errNotAsked)
 	}
-	core.Go(m.c, "inbox.line", coredecl.DeliveryAckWait, l.Socket, func(ctx context.Context, socket string) (struct{}, error) {
-		return struct{}{}, m.host.Write(ctx, socket, text, false)
-	}, func(_ struct{}, err error) { ended(err) })
 }
+
+var errNotAsked = errors.New("its way does not ask it now")
 
 // firstAgain is how soon a new session's line that could not be given is tried again.
 const firstAgain = 2 * time.Second

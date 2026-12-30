@@ -58,7 +58,7 @@ func TestTheProgramsOwnHookWakesItsSession(t *testing.T) {
 	}
 	m.waitEntryOnline("online with the next warden", isOnline)
 	brings("after a restart of the warden", "it is green")
-	if lines := m.logLines("was given a line"); strings.Count(lines, `"woken":true`) != 2 || strings.Contains(lines, `"woken":false`) {
+	if lines := m.logLines("was given a line"); strings.Count(lines, `"unseen":true`) != 2 || strings.Contains(lines, `"unseen":false`) {
 		t.Errorf("how the lines went:\n%s", lines)
 	}
 

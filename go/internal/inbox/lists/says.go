@@ -3,6 +3,7 @@ package lists
 import (
 	"cmp"
 	"fmt"
+	"nestbox/internal/core/reach"
 	"slices"
 	"strings"
 	"time"
@@ -26,7 +27,7 @@ type Changed struct {
 	SendersOnly func(folder string) bool
 	// Mode is the permission mode of a session, by its address, and by <folder>/new that
 	// of a new one.
-	Mode func(session string) string
+	Mode func(session string) reach.Mode
 	// Quiet says that nothing tells the user of messages that nobody has.
 	Quiet bool
 	// Told are the items, by their index, of which how many wait and who had their messages
@@ -117,17 +118,17 @@ func (c Changed) Says(zone *time.Location) string {
 				}
 			}
 		}
-		if f := cmp.Or(it.Session.Folder, c.Now.Folder); it.Session.New && f != "" && c.Mode(f+"/new") == "default" {
+		if f := cmp.Or(it.Session.Folder, c.Now.Folder); it.Session.New && f != "" && c.Mode(f+"/new").Stops {
 			say("A new session in %s asks before it runs commands, so its turn can wait there for your answer.", f)
 		}
 		if where == "" {
 			continue
 		}
 		switch mode := c.Mode(where); {
-		case way.Alone && mode == "default":
+		case way.Alone && mode.Stops:
 			say("%s asks before it runs commands, so a turn can wait there for your answer.", where)
-		case it.Way == items.AskFirst && mode == "dontAsk":
-			say("%s is in the mode dontAsk, which denies the question: its messages come in when you next speak there.", where)
+		case it.Way == items.AskFirst && mode.Denies:
+			say("%s is in the mode %s, which denies the question: its messages come in when you next speak there.", where, mode.Word)
 		}
 		say("Once %s is archived, its messages wait in the inbox until an item names another session.", where)
 		if c.Quiet {

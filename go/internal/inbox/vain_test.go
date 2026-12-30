@@ -3,6 +3,7 @@ package inbox_test
 import (
 	"errors"
 	"fmt"
+	"nestbox/internal/coretest/claudeways"
 	"strings"
 	"testing"
 	"time"
@@ -47,7 +48,7 @@ func (w *world) works(long time.Duration, answer string, does func()) (turns int
 			w.answered("notes", "n1", answer)
 			if answer == "Bring it in" {
 				w.text("notes", "n1", "PostToolUse")
-				w.h.Call(coretest.HookOf("notes", "n1", "PostToolUse"), false, inbox.OpDelivered, inbox.DeliveredArgs{Event: "PostToolUse"})
+				w.h.Call(coretest.HookOf("notes", "n1", "PostToolUse"), false, claudeways.OpDelivered, claudeways.DeliveredArgs{Event: "PostToolUse"})
 			}
 		} else {
 			w.ack("notes", "n1")

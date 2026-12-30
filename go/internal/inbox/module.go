@@ -21,13 +21,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"nestbox/internal/claudeway/asking"
-	"nestbox/internal/claudeway/waiters"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/core/jobs"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
@@ -41,6 +40,7 @@ import (
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/reading"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
@@ -58,7 +58,7 @@ type Module struct {
 	// sent are the times of each session's messages in the last
 	// minute, for the rate cap; in memory only.
 	sent map[string][]time.Time
-	// talks are the turns of the sessions, by the hooks' signals; in memory only.
+	// talks are the turns of the sessions, as their ways tell; in memory only.
 	talks map[string]*talk
 	// noticeIn is where a notice can be shown at the end of a turn; any goroutine reads it.
 	noticeIn atomic.Pointer[notice.Places]
@@ -78,11 +78,7 @@ type Module struct {
 	// the extension's name; in memory only.
 	called map[string][]string
 
-	// host is Claude Code as a line reaches it, waiters the hooks that wait to wake their
-	// sessions, and parentOf, where set, the process above another.
-	host     asking.Host
-	waiters  *waiters.List
-	parentOf func(pid int) int
+	quick time.Duration // the test build's, in place of waits
 
 	// hand gives the messages for extensions to their programs, with runner.
 	hand *handover.Service
@@ -96,11 +92,20 @@ type Module struct {
 // WithRunner replaces what hands an item to an extension's program.
 func WithRunner(r handover.Runner) Option { return func(m *Module) { m.runner = r } }
 
-// WithHost replaces how a session is found idle and given a line.
-func WithHost(h asking.Host) Option { return func(m *Module) { m.host = h } }
+// WithQuick has the module look again, and ask again, after d: the test build's scenarios
+// cannot wait an hour.
+func WithQuick(d time.Duration) Option { return func(m *Module) { m.quick = d } }
 
-// WithParents replaces how the process above a hook that waits is found.
-func WithParents(parentOf func(pid int) int) Option { return func(m *Module) { m.parentOf = parentOf } }
+// waits are how long to wait before looking again, and before a lost question is asked again.
+func (m *Module) waits() (retry, lost time.Duration) {
+	if m.quick > 0 {
+		return m.quick, m.quick
+	}
+	return reach.Retry, reading.LostRetry
+}
+
+// Look has a plan made anew.
+func (m *Module) Look() { m.look() }
 
 // New returns the module.
 func New(opts ...Option) *Module {
@@ -119,9 +124,7 @@ func (*Module) Name() string { return Name }
 func (m *Module) Start(c core.Core) error {
 	m.c = c
 	m.sent, m.talks = map[string][]time.Time{}, map[string]*talk{}
-	m.host = m.host.Of(c.Layout().ConfigDir)
-	m.waiters = waiters.New(c, m.parentOf, m.look)
-	retry, _ := m.host.Waits()
+	retry, _ := m.waits()
 	m.from, m.again, m.reading, m.opening = c.Now().Add(retry), time.Time{}, false, opening{again: map[string]time.Time{}}
 	m.lists = listdesk.New(listdesk.Options{C: c, Read: func(tx *store.Tx, suppose func(*plan.Input)) (*view, error) { return m.readWith(tx, nil, suppose) },
 		Handling: func(extension string) string {
@@ -135,8 +138,6 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpReassign, m.reassignOp)
 	c.Handle(OpSubscribe, func(call *core.Call) { m.subscribeOp(call, true) })
 	c.Handle(OpUnsubscribe, func(call *core.Call) { m.subscribeOp(call, false) })
-	c.Handle(OpDelivered, m.delivered)
-	c.Handle(notice.Op, m.noticeOp)
 	c.Handle(lists.OpPage, m.lists.Page)
 	c.Handle(OpAPISend, m.apiSend)
 	m.called = map[string][]string{}
@@ -144,16 +145,7 @@ func (m *Module) Start(c core.Core) error {
 	messaging.Start(c, inboxSide{m})
 	extapi.Start(c, apiSide{m})
 	c.Changes().Register(change.Kind{Name: KindDelete, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
-	c.On(core.OnSignal(eventTurnStart, core.Act, m.onPrompt))
-	c.On(core.OnSignal(eventAnswer, core.Act, m.onAnswer))
-	c.On(core.OnSignal(decl.HookSessionStart, core.Act, func(s core.Signal) { m.waiters.Begins(s.Session) }))
-	for _, ev := range []string{decl.HookPreToolUse, decl.HookNotification} {
-		c.On(core.OnSignal(ev, core.Act, m.onBox))
-	}
-	for _, ev := range []string{decl.HookStop, decl.HookStopFailure, decl.HookInterrupt} {
-		c.On(core.OnSignal(ev, core.Act, m.onTurnEnd))
-	}
-	c.Contribute(core.TextPart(m.textPart))
+	c.Contribute(core.InboxPart(m))
 	c.Contribute(core.PromptReader(func(session string) bool {
 		t := m.talks[session]
 		return t != nil && !t.away && !t.at.IsZero()
@@ -219,7 +211,6 @@ func (m *Module) Start(c core.Core) error {
 func (m *Module) onSession(ch facts.Change) {
 	if ch.New == nil {
 		delete(m.talks, ch.Key)
-		m.waiters.Forget(ch.Key)
 		for ext, list := range m.called {
 			m.called[ext] = slices.DeleteFunc(list, func(s string) bool { return s == ch.Key })
 		}

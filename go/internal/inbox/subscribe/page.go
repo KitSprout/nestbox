@@ -9,9 +9,6 @@ import (
 	"nestbox/internal/inbox/lists"
 )
 
-// modeBypass is the permission mode that asks nothing.
-const modeBypass = "bypassPermissions"
-
 // Of is what an item of a list does, as the page of the list has it: Says of all of it, and
 // Notes of one of its fields.
 type Of struct {
@@ -66,7 +63,7 @@ func (f Facts) notes(it items.Item, folder string, host items.List, quiet bool) 
 		}
 		add("session", once+".")
 	}
-	if way.Turn && folder != "" && f.Mode(folder+"/"+modeOfNone) == modeBypass {
+	if way.Turn && folder != "" && f.Mode(folder+"/"+modeOfNone).Skips {
 		add("way", "Permission questions are skipped in "+folder+", so messages that other sessions send with Claude Code's own tools come in there too.")
 	}
 	return out

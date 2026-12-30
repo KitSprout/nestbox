@@ -2,6 +2,7 @@ package inbox_test
 
 import (
 	"fmt"
+	"nestbox/internal/coretest/claudeways"
 	"strings"
 	"testing"
 	"time"
@@ -419,7 +420,7 @@ func TestATurnTheUserDidNotStartBringsNothingInAndTheUsersNextOneDoes(t *testing
 func TestTheHooksReportComesFromTheHookProgramOnly(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
-	r := w.h.Call(coretest.Terminal(), true, inbox.OpDelivered, inbox.DeliveredArgs{Event: "UserPromptSubmit"})
+	r := w.h.Call(coretest.Terminal(), true, claudeways.OpDelivered, claudeways.DeliveredArgs{Event: "UserPromptSubmit"})
 	if r.OK {
 		t.Fatal("a terminal reported a delivery")
 	}

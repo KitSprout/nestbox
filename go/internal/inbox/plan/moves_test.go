@@ -1,6 +1,7 @@
 package plan_test
 
 import (
+	"nestbox/internal/coretest/claudeways"
 	"testing"
 	"time"
 
@@ -169,8 +170,7 @@ func TestWhatIsUnclaimedAnewIsToldAnew(t *testing.T) {
 // it alone.
 func TestAVersionCountsForItsOwnSessions(t *testing.T) {
 	in := world(table{"way": "automatic"})
-	in.Versions = map[string]Version{"2.1.0": {Line: Ability{No: true, Tried: noon.Add(-time.Hour)}}}
-	at(&in, "docs/1").Version = "2.1.0"
+	at(&in, "docs/1").Can = claudeways.Can(func(c *claudeways.Session) { c.Version, c.Line = "2.1.0", lacks(noon.Add(-time.Hour)) })
 	in.Messages = []Message{msg("d", "docs/1", noon), msg("g", "git/3", noon)}
 	want(t, "the lines", lines(New(in).Plan()), "delivery git/3: g")
 	decided(t, in, "d", "next_turn (version)")
@@ -209,8 +209,8 @@ func TestWhenToLookAgain(t *testing.T) {
 		}, clock("12:03")},
 		{"until the usage limit is reset", func(in *Input, _ *Session) { in.Limit = Limit{Met: true, Reset: clock("13:00")} }, clock("13:00")},
 		{"at a usage limit without an end", func(in *Input, _ *Session) { in.Limit = Limit{Met: true, Since: clock("11:30")} }, clock("12:30")},
-		{"until a version is tried", func(in *Input, _ *Session) {
-			in.Versions = map[string]Version{"": {Line: Ability{No: true, Tried: clock("13:30").AddDate(0, 0, -1)}}}
+		{"until a version is tried", func(_ *Input, s *Session) {
+			s.Can = claudeways.Can(func(c *claudeways.Session) { c.Line = lacks(clock("13:30").AddDate(0, 0, -1)) })
 		}, clock("13:30")},
 		{"until a session is no longer passed over", func(_ *Input, s *Session) { s.LineLost = clock("13:40").AddDate(0, 0, -1) }, clock("13:40")},
 		{"while a session is at a prompt", func(_ *Input, s *Session) { s.Status = StatusWait }, clock("12:01")},

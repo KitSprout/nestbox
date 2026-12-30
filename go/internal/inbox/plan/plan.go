@@ -1,7 +1,9 @@
 package plan
 
 import (
+	"nestbox/internal/core/reach"
 	"slices"
+	"strings"
 	"time"
 
 	"nestbox/internal/inbox/items"
@@ -29,20 +31,14 @@ const (
 
 // Why says more of a step than its word does, for whoever reads the message
 // alone.
-type Why string
+type Why = reach.Why
 
 // The reasons beside a step.
 const (
-	WhyHeld    Why = "held"         // its item is of another version or written wrongly
-	WhyLine    Why = "no_line"      // no hook waits in its session, whose mode takes no line, or not before a start of its service
-	WhyClosed  Why = "closed"       // Claude Code's settings keep out what comes from outside
-	WhyPassed  Why = "line_lost"    // its session did not take the last line, or showed no question
-	WhyVersion Why = "version"      // the version of Claude Code takes none
-	WhyRecord  Why = "no_record"    // Claude Code's record of the sessions cannot be read
-	WhyDenied  Why = "question_off" // its session's mode denies the question
-	WhyLimit   Why = "usage_limit"  // the usage limit is met
-	WhyTold    Why = "told"         // its one line was given
-	WhyVain    Why = "in_vain"      // the turns begun for it did not bring it in
+	WhyHeld  Why = "held"        // its item is of another version or written wrongly
+	WhyLimit Why = "usage_limit" // the usage limit is met
+	WhyTold  Why = "told"        // its one line was given
+	WhyVain  Why = "in_vain"     // the turns begun for it did not bring it in
 )
 
 // Step is what nestbox does next with a message.
@@ -71,7 +67,7 @@ type Decision struct {
 	// for long.
 	Unclaimed Reason
 	Next      *Step
-	// Unsure says that Claude Code's records of the sessions, which nobody read
+	// Unsure says that the tools' records of the sessions, which nobody read
 	// for this plan, can make the step another.
 	Unsure bool
 
@@ -80,6 +76,15 @@ type Decision struct {
 	oneLine bool
 	folder  string // of a new session
 	batch   string // the messages that go into one new session together
+}
+
+// Folder is the folder in whose sessions it waits to come in, or that of a new one; "" for none.
+func (d Decision) Folder() string {
+	if d.folder != "" {
+		return d.folder
+	}
+	folder, _, _ := strings.Cut(d.Session, "/")
+	return folder
 }
 
 // comes says that the message is one that a turn can bring in.
@@ -122,19 +127,17 @@ type Change struct {
 	// does what was asked: a stop of it, or of its service, loses a line that it had, and
 	// says nothing of its version.
 	Ran bool
-	// Woke, of NotTaken, says that the line went by the hook that waits in the session. Ran
-	// says then that no turn ran as it did: a wake that Claude Code keeps for a question is
-	// lost with it.
-	Woke bool
+	// Unseen, of NotTaken, says that the line went a way that the user does not see. Ran says
+	// then that no turn ran as it did: one that is kept for a question is lost with it.
+	Unseen bool
 }
 
 // Line is a line to write to a session now.
 type Line struct {
 	Kind    Kind // KindDelivery, KindQuestion or KindNotice
 	Session string
-	Socket  string
-	// Woke says that it goes by the hook that waits in the session, not to its socket.
-	Woke bool
+	// Unseen says that the user sees nothing of it.
+	Unseen bool
 	// New says that it begins the first turn of a session that was opened for the messages,
 	// since Began, by which its id is made.
 	New   bool
@@ -165,7 +168,7 @@ type Plan struct {
 	Stops []string
 	// Hand are the messages to hand to their extensions now.
 	Hand []string
-	// NeedRecords says that Claude Code's records of the sessions are needed to
+	// NeedRecords says that the tools' records of the sessions are needed to
 	// go on; the plan is to be asked again with them.
 	NeedRecords bool
 	// Look is when to look again if nothing changes before; zero: never.
@@ -500,7 +503,7 @@ func (p *Planner) into(m Message, d Decision, it items.Item, since time.Time) De
 	if it.Way == items.AskFirst {
 		kind = KindQuestion
 	}
-	if why := p.refuses(s, kind); why != "" {
+	if why := p.can(s, kind).Why; why != "" {
 		d.Next = &Step{Action: NextTurn, Why: why}
 		return d
 	}

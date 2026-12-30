@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"nestbox/internal/core"
-	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/items"
@@ -110,13 +109,6 @@ func (s *service) deliveryOp(call *core.Call) {
 	call.Reply(reply)
 }
 
-// The permission modes in which a turn of a session's own stops at a
-// permission question, and in which Claude Code denies the question.
-const (
-	modeAsks   = "default"
-	modeDenies = "dontAsk"
-)
-
 // modes says where the permission mode of the folders' sessions stops a turn of its own,
 // or denies the question, while no session is named whose own mode would say so.
 func (s *service) modes(shown extform.DeliveryShown, folders []string) (out []string) {
@@ -124,11 +116,19 @@ func (s *service) modes(shown extform.DeliveryShown, folders []string) (out []st
 	if shown.Session != "" || !way.Turn {
 		return nil
 	}
-	mode, says := modeAsks, "start in the mode default, where a turn of its own stops at the first permission question."
+	var word string
+	in := slices.DeleteFunc(slices.Clone(folders), func(f string) bool {
+		mode := core.WayOf(s.c, f).Mode(f, "")
+		if way.Alone && mode.Stops || !way.Alone && mode.Denies {
+			word = mode.Word
+			return false
+		}
+		return true
+	})
+	says := "start in the mode " + word + ", where a turn of its own stops at the first permission question."
 	if !way.Alone {
-		mode, says = modeDenies, "start in the mode dontAsk, which denies the question: there the messages come in when you next speak."
+		says = "start in the mode " + word + ", which denies the question: there the messages come in when you next speak."
 	}
-	in := slices.DeleteFunc(slices.Clone(folders), func(f string) bool { return records.StartMode(s.c, f) != mode })
 	if len(in) == 0 {
 		return nil
 	}

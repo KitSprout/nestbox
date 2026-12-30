@@ -298,8 +298,7 @@ func (p *Planner) notices(line func(Line) bool) {
 // reached says that the session takes the line of a notice once it is idle.
 func (p *Planner) reached(s *Session) bool {
 	limited, _ := p.limited(s.Limit)
-	return !limited && s.Open && !p.in.Folders[s.Folder].Disabled && p.refusesNow(s, KindNotice) == "" &&
-		(!p.lacks(s, KindNotice) || p.tries(p.in.Versions[s.Version].Line))
+	return !limited && s.Open && !p.in.Folders[s.Folder].Disabled && p.can(s, KindNotice).May
 }
 
 // occurrence is the time of the schedule for which something was told at t: a

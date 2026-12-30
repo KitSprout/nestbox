@@ -1,9 +1,9 @@
 package inbox
 
 // What the user is shown of the messages that came into a session: each once, above the next
-// text of Claude's, or at the end of the turn where no text could show it. The session has
+// text of the session's, or at the end of the turn where no text could show it. The session has
 // been given them already; that they are shown changes nothing of them. What stands in such a
-// text is package look's, and how it is put before the user is the hook program's.
+// text is package look's, and how it is put before the user is the way's.
 
 import (
 	"errors"
@@ -16,7 +16,6 @@ import (
 	"nestbox/internal/core/records"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/look"
-	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
@@ -78,13 +77,13 @@ func (m *Module) leaves(session string, usual bool) {
 	t.bare = nil
 }
 
-// show gives the texts that the user is shown now, and keeps which, until the hook reports
-// that they were written.
-func (m *Module) show(session string, a notice.Args) (texts []string, more string) {
+// show gives the texts that the user is shown now, and keeps which, until it is reported that
+// they were written.
+func (m *Module) show(session, id string, end bool) (texts []string, more string) {
 	t := m.talkOf(session)
 	var all []shown
 	err := m.c.Tx(func(tx *store.Tx) (err error) {
-		if all = t.atEnd; a.Piece != "" {
+		if all = t.atEnd; !end {
 			all, err = m.unshown(tx, session)
 		}
 		all = slices.DeleteFunc(slices.Clone(all), func(x shown) bool { // deleted since
@@ -116,11 +115,11 @@ func (m *Module) show(session string, a notice.Args) (texts []string, more strin
 	if t.shows == nil || len(t.shows) > 8 {
 		t.shows = map[string][]shown{}
 	}
-	t.shows[a.ID] = all
+	t.shows[id] = all
 	return texts, more
 }
 
-// wereShown is the hook's report that the text of the request id is before the user.
+// wereShown: the text of the id is before the user.
 func (m *Module) wereShown(session, id string) {
 	t := m.talks[session]
 	if t == nil || len(t.shows[id]) == 0 {

@@ -2,6 +2,7 @@ package inbox_test
 
 import (
 	"fmt"
+	"nestbox/internal/coretest/claudeways"
 	"strings"
 	"testing"
 	"time"
@@ -9,12 +10,11 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/inbox"
-	"nestbox/internal/inbox/notice"
 )
 
 // showing asks for what the user is shown above a text of Claude's, or with "" at the end of
 // the turn, and has it reported where reports says so.
-func (w *world) showing(folder, session, piece string, reports bool) notice.Reply {
+func (w *world) showing(folder, session, piece string, reports bool) claudeways.NoticeReply {
 	w.t.Helper()
 	event := decl.HookMessageDisplay
 	if piece == "" {
@@ -25,10 +25,10 @@ func (w *world) showing(folder, session, piece string, reports bool) notice.Repl
 		c.Background = c.Background || s.ID == session && s.Kind == "background"
 	}
 	id := fmt.Sprintf("%s-%d", event, w.h.Clock.Now().UnixNano())
-	var r notice.Reply
-	w.h.Decode(w.h.Call(c, false, notice.Op, notice.Args{Event: event, ID: id, Piece: piece}), &r)
+	var r claudeways.NoticeReply
+	w.h.Decode(w.h.Call(c, false, claudeways.OpNotice, claudeways.NoticeArgs{Event: event, ID: id, Piece: piece}), &r)
 	if reports {
-		if a := w.h.Call(c, false, inbox.OpDelivered, inbox.DeliveredArgs{Event: event, ID: id}); !a.OK {
+		if a := w.h.Call(c, false, claudeways.OpDelivered, claudeways.DeliveredArgs{Event: event, ID: id}); !a.OK {
 			w.t.Fatalf("reported: %+v", a.Error)
 		}
 	}
@@ -36,7 +36,7 @@ func (w *world) showing(folder, session, piece string, reports bool) notice.Repl
 	return r
 }
 
-func (w *world) wantShown(when string, r notice.Reply, bodies ...string) {
+func (w *world) wantShown(when string, r claudeways.NoticeReply, bodies ...string) {
 	w.t.Helper()
 	ok := len(r.Messages) == len(bodies)
 	for i := range r.Messages {
@@ -68,13 +68,13 @@ func TestTheUserIsShownEachMessageOnceAboveTheNextText(t *testing.T) {
 	w.mustSend("s", "box/notes/1", "and slow")
 	at := w.h.Clock.Now().Local().Format("2006-01-02 15:04")
 	w.comesIn()
-	r := w.showing("notes", "a", notice.Only, false)
+	r := w.showing("notes", "a", claudeways.Only, false)
 	w.wantShown("above the first text", r, "\n\nthe build is red", "\n\nand slow")
 	if want := "\U0001F4EC Inbox (box)\nFrom: Release notes\n  web/1 · " + at + "\nTitle: The build\n#ci\n\nthe build is red"; r.Messages[0] != want {
 		t.Errorf("shown\n%s\nwant\n%s", r.Messages[0], want)
 	}
-	w.wantShown("the hook did not say that it was written", w.showing("notes", "a", notice.First, true), "the build is red", "and slow")
-	w.wantShown("then", w.showing("notes", "a", notice.Only, true))
+	w.wantShown("the hook did not say that it was written", w.showing("notes", "a", claudeways.First, true), "the build is red", "and slow")
+	w.wantShown("then", w.showing("notes", "a", claudeways.Only, true))
 	if w.state(first) != "read" {
 		t.Error("that it was shown changed the message")
 	}
@@ -97,7 +97,7 @@ func TestAnAnswerIsShownWithWhatItAnswers(t *testing.T) {
 		}
 	}
 	w.comesIn()
-	r := w.showing("notes", "a", notice.Only, true)
+	r := w.showing("notes", "a", claudeways.Only, true)
 	if len(r.Messages) != 2 || !strings.Contains(r.Messages[0], "\nReply: The meeting\n") || !strings.Contains(r.Messages[1], "\nReply: where is it?\n") {
 		t.Errorf("shown: %q", r.Messages)
 	}
@@ -120,19 +120,19 @@ func TestWhatNoTextShowedStandsAtTheEndOfTheTurn(t *testing.T) {
 	w.wantShown("after a turn that was broken off", w.showing("notes", "a", "", true))
 	w.mustSend("s", "box/notes/1", "three")
 	w.comesIn()
-	w.wantShown("in the next turn", w.showing("notes", "a", notice.Only, true), "\n\nthree")
+	w.wantShown("in the next turn", w.showing("notes", "a", claudeways.Only, true), "\n\nthree")
 }
 
 func TestOneThatComesInWhileTheTurnRunsStandsAboveTheTextAfterIt(t *testing.T) {
 	t.Parallel()
 	w := lineWorld(t, automatic)
 	w.atWork()
-	w.wantShown("before", w.showing("notes", "n1", notice.Only, true))
+	w.wantShown("before", w.showing("notes", "n1", claudeways.Only, true))
 	w.mustSend("w1", "n1", "the build is red")
-	w.wantShown("before Claude has it", w.showing("notes", "n1", notice.Only, true))
+	w.wantShown("before Claude has it", w.showing("notes", "n1", claudeways.Only, true))
 	w.given()
 	w.wantShown("the last piece of a text", w.showing("notes", "n1", "last", true))
-	w.wantShown("after it", w.showing("notes", "n1", notice.First, true), "\n\nthe build is red")
+	w.wantShown("after it", w.showing("notes", "n1", claudeways.First, true), "\n\nthe build is red")
 }
 
 // A warden that starts again knows what was not shown yet, and shows nothing twice.
@@ -142,9 +142,9 @@ func TestARestartOfTheWardenShowsNothingTwice(t *testing.T) {
 	w.mustSend("s", "box/notes/1", "one")
 	w.comesIn()
 	w.restart()
-	w.wantShown("after a restart", w.showing("notes", "a", notice.Only, true), "\n\none")
+	w.wantShown("after a restart", w.showing("notes", "a", claudeways.Only, true), "\n\none")
 	w.restart()
-	w.wantShown("after another", w.showing("notes", "a", notice.Only, true))
+	w.wantShown("after another", w.showing("notes", "a", claudeways.Only, true))
 	w.turnEnds("notes", "a")
 	w.wantShown("at the end", w.showing("notes", "a", "", true))
 }
@@ -156,12 +156,12 @@ func TestMoreThanAFewAreNamedInOneLine(t *testing.T) {
 		w.mustSend("s", "box/notes/1", fmt.Sprintf("no. %d", i+1))
 	}
 	w.comesIn()
-	r := w.showing("notes", "a", notice.Only, true)
+	r := w.showing("notes", "a", claudeways.Only, true)
 	w.wantShown("the first ones", r, "no. 1", "no. 2", "no. 3", "no. 4", "no. 5")
 	if r.More != "+2 more: nestbox inbox" {
 		t.Errorf("more: %q", r.More)
 	}
-	w.wantShown("all count as shown", w.showing("notes", "a", notice.Only, true))
+	w.wantShown("all count as shown", w.showing("notes", "a", claudeways.Only, true))
 }
 
 // Of a message of which the session is told in one line, the user is shown the sender and the
@@ -171,11 +171,11 @@ func TestOfAMessageToldInOneLineTheContentIsNotShown(t *testing.T) {
 	w := talking(t, `{way = "next_turn", content = "one_line"}`)
 	w.mustSend("s", "box/notes/1", "the build is red", titled("Secret"))
 	w.comesIn()
-	r := w.showing("notes", "a", notice.Only, true)
+	r := w.showing("notes", "a", claudeways.Only, true)
 	if len(r.Messages) != 1 || strings.Contains(r.Messages[0], "Secret") || strings.Contains(r.Messages[0], "red") || !strings.Contains(r.Messages[0], "web/1") {
 		t.Errorf("shown: %q", r.Messages)
 	}
-	w.wantShown("then", w.showing("notes", "a", notice.Only, true))
+	w.wantShown("then", w.showing("notes", "a", claudeways.Only, true))
 }
 
 // The app does not take from a hook what stands above a text of a session that nestbox
@@ -190,7 +190,7 @@ func TestInASessionThatNestboxOpenedTheMessagesStandAtTheEnd(t *testing.T) {
 	}
 	w.mustSend("s", "box/notes/1", "one")
 	w.comesIn()
-	w.wantShown("above a text", w.showing("notes", "a", notice.Only, true))
+	w.wantShown("above a text", w.showing("notes", "a", claudeways.Only, true))
 	w.turnEnds("notes", "a")
 	w.wantShown("at the end", w.showing("notes", "a", "", true), "\n\none")
 }
@@ -207,7 +207,7 @@ func TestADeletedMessageTakesNoOthersPlace(t *testing.T) {
 	for _, id := range ids[:5] {
 		w.h.Confirm("", w.deletes(id))
 	}
-	r := w.showing("notes", "a", notice.Only, true)
+	r := w.showing("notes", "a", claudeways.Only, true)
 	w.wantShown("what is left", r, "no. 6")
 	if r.More != "" {
 		t.Errorf("more: %q", r.More)

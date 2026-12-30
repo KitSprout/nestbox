@@ -4,12 +4,10 @@ package reading
 
 import (
 	"fmt"
-	"nestbox/internal/core/records"
+	"nestbox/internal/core/reach"
 	"strings"
 	"time"
 
-	"nestbox/internal/claudetext"
-	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/opened"
@@ -50,12 +48,16 @@ type Options struct {
 	Heard time.Time
 	// Talk is what the hooks told of a session's turn.
 	Talk func(session string) sessions.Talk
-	// Hook says whether a hook of nestbox's waits in a session, or since when none does.
-	Hook func(session string) (waits bool, since time.Time)
 }
+
+// LostRetry is how long after a question that was lost it is asked again, at the soonest.
+//
+//nestbox:fixed line_retry
+const LostRetry = time.Hour
 
 // View is one reading of the inbox and of the sessions, for one plan.
 type View struct {
+	c core.Core
 	*plan.Planner
 	In       plan.Input
 	Messages map[string]stored.Record
@@ -87,17 +89,17 @@ func (v *View) Address(session string) string {
 	return ""
 }
 
-// Read makes the reading. open are Claude Code's own records of the sessions, nil while
-// nobody read them. suppose puts in other lists than those in force; it is always given.
-func Read(o Options, tx *store.Tx, open map[string]claudetext.OpenSession, suppose func(*plan.Input)) (*View, error) {
+// Read makes the reading. open are the tools' own records of the sessions, nil while nobody
+// read them. suppose puts in other lists than those in force; it is always given.
+func Read(o Options, tx *store.Tx, open []reach.State, suppose func(*plan.Input)) (*View, error) {
 	now := o.C.Now()
 	w, err := parties.Look(o.C, tx)
 	if err != nil {
 		return nil, err
 	}
-	v := &View{Messages: map[string]stored.Record{}, ids: map[string]string{}}
+	v := &View{c: o.C, Messages: map[string]stored.Record{}, ids: map[string]string{}}
 	v.In = plan.Input{Now: now, Zone: time.Local, Account: o.C.Facts().Account(),
-		Waits:   plan.Waits{Ack: coredecl.DeliveryAckWait, Wake: asking.WakeWait, Retry: o.Retry, Lost: o.Lost, Limit: asking.LostRetry, PassOver: asking.PassOver, Resume: coredecl.ResumeWindow},
+		Waits:   plan.Waits{Ack: coredecl.DeliveryAckWait, Retry: o.Retry, Lost: o.Lost, Limit: LostRetry, PassOver: reach.PassOver, Resume: coredecl.ResumeWindow},
 		Folders: map[string]plan.Folder{}, WaitingAfter: o.WaitingAfter,
 		Handing: plan.Handing{Running: o.Handing, Parallel: handover.Parallel}}
 	v.In.NewSessions, v.In.Heard = o.NewSessions, o.Heard
@@ -142,7 +144,7 @@ func Read(o Options, tx *store.Tx, open map[string]claudetext.OpenSession, suppo
 		if r.Kind == plan.KindQuestion && r.Stage == stageAnswered {
 			continue // of an earlier version; what came of it stands with the message
 		}
-		row := plan.Row{Message: r.Message, Session: addressOf(r.Receiver), Kind: r.Kind, Stage: plan.Stage(r.Stage), At: r.At, Next: r.Next, OneLine: r.OneLine, New: r.New, Woke: r.Woke}
+		row := plan.Row{Message: r.Message, Session: addressOf(r.Receiver), Kind: r.Kind, Stage: plan.Stage(r.Stage), At: r.At, Next: r.Next, OneLine: r.OneLine, New: r.New, Unseen: r.Unseen}
 		if row.Kind == plan.KindQuestion && r.Stage == "" {
 			row.Stage = plan.Sent
 		}
@@ -158,14 +160,14 @@ func Read(o Options, tx *store.Tx, open map[string]claudetext.OpenSession, suppo
 	suppose(&v.In)
 	for _, f := range w.Folders {
 		enabled, told := o.C.Facts().Enabled(f)
-		v.In.Folders[f] = plan.Folder{OtherAccount: o.C.Facts().OtherAccount(ipc.Folder(f)), Disabled: told && !enabled, Closed: records.ClosedOutside(o.C, f, 0), NotBefore: o.NotBefore[f],
+		v.In.Folders[f] = plan.Folder{OtherAccount: o.C.Facts().OtherAccount(ipc.Folder(f)), Disabled: told && !enabled, Closed: core.WayOf(o.C, f).Closed(f), NotBefore: o.NotBefore[f],
 			SenderOnly: f == core.EntryFolder && o.SenderOnly}
 	}
 	if v.notices, v.In.Notices, v.events, err = notice.Read(o.C, tx, w.Hosts, addressOf); err != nil {
 		return nil, err
 	}
 	v.In.Jobs = len(core.Jobs(o.C)) > 0
-	if v.Again, err = sessions.Read(o.C, tx, &v.In, w, open, o.Talk, o.Hook); err != nil {
+	if v.Again, err = sessions.Read(o.C, tx, &v.In, w, open, o.Talk); err != nil {
 		return nil, err
 	}
 	v.Planner = plan.New(v.In)
@@ -261,7 +263,7 @@ func (v *View) Why(d plan.Decision, ok bool) string {
 	case d.Next != nil && len(d.Next.Behind) > 0:
 		return fmt.Sprintf(able.Behind, strings.Join(d.Next.Behind, ", "))
 	case d.Next != nil && d.Next.Why != plan.WhyHeld:
-		return able.Whys[d.Next.Why]
+		return able.Says(v.c, d.Folder(), d.Next.Why)
 	}
 	list, there := v.In.Lists[d.List]
 	if !there {

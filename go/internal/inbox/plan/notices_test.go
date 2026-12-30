@@ -1,6 +1,7 @@
 package plan_test
 
 import (
+	"nestbox/internal/coretest/claudeways"
 	"slices"
 	"strings"
 	"testing"
@@ -101,7 +102,7 @@ func TestTheNoticeInATurnOfItsOwn(t *testing.T) {
 	in := unclaimed(2)
 	in.Notices.Inbox = Notice{Automatic: true, ShowIn: "entry/1"}
 	want(t, "at once", lines(New(in).Plan()), "notice entry/1: m2 m1")
-	if l := New(in).Plan().Lines[0]; l.Notice != NoticeInbox || l.Socket != "/s/entry/1" {
+	if l := New(in).Plan().Lines[0]; l.Notice != NoticeInbox {
 		t.Errorf("%+v", l)
 	}
 	at(&in, "entry/1").Status = StatusBusy
@@ -178,7 +179,7 @@ func TestTheNoticeAtSetTimes(t *testing.T) {
 		"closed":                    func(_ *Input, s *Session) { s.Open = false },
 		"at the usage limit":        func(in *Input, _ *Session) { in.Limit = Limit{Met: true, Since: noon, Reset: clock("20:00")} },
 		"a folder that is disabled": func(in *Input, _ *Session) { in.Folders["entry"] = Folder{Disabled: true} },
-		"a mode that takes no line": func(_ *Input, s *Session) { s.Takes = false },
+		"a mode that takes no line": func(_ *Input, s *Session) { s.Can = claudeways.Can(func(c *claudeways.Session) { c.Takes = false }) },
 		"passed over":               func(_ *Input, s *Session) { s.LineLost = clock("17:00") },
 	} {
 		folder, limit, was := in.Folders["entry"], in.Limit, *at(&in, "entry/1")

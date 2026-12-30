@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"nestbox/internal/coretest/claudeways"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +16,6 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudetext"
-	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -232,8 +232,15 @@ type opt struct {
 // and web listed and the settings given.
 func newWorld(t *testing.T, o opt) *world {
 	t.Helper()
+	return newWorldWith(t, o)
+}
+
+// newWorldWith is newWorld with more modules, which start after the way into Claude Code's
+// sessions.
+func newWorldWith(t *testing.T, o opt, more ...core.Module) *world {
+	t.Helper()
 	w := &world{t: t, keep: o.keep, modes: o.modes, talks: map[string]records.Talk{}, prompts: map[string]time.Time{}, lineAt: map[string]time.Time{}, lacks: map[string]time.Time{}, closed: map[string]bool{}, status: map[string]string{}, below: map[int]int{}, shut: map[string]bool{}}
-	m := inbox.New(inbox.WithHost(asking.Host{Open: func() map[string]claudetext.OpenSession {
+	way := claudeways.New(claudeways.WithHost(claudeways.Host{Open: func() map[string]claudetext.OpenSession {
 		out := map[string]claudetext.OpenSession{}
 		for id, st := range w.status {
 			out[id] = claudetext.OpenSession{ID: id, Status: st, Socket: id}
@@ -248,7 +255,8 @@ func newWorld(t *testing.T, o opt) *world {
 		}
 		w.lines = append(w.lines, socket+" "+text)
 		return nil
-	}}), inbox.WithParents(func(pid int) int { return w.below[pid] }), inbox.WithRunner(func(ctx context.Context, t handover.Task, environ []string) extform.Outcome {
+	}}), claudeways.WithParents(func(pid int) int { return w.below[pid] }))
+	m := inbox.New(inbox.WithRunner(func(ctx context.Context, t handover.Task, environ []string) extform.Outcome {
 		if len(environ) == 0 {
 			w.t.Error("an item was handed over without an environment")
 		}
@@ -269,7 +277,7 @@ func newWorld(t *testing.T, o opt) *world {
 		write(t, l.HostSettings(), "schema = 2\n"+o.settings)
 		write(t, l.FolderSettings(), "schema = 2\n"+folders)
 		write(t, l.RulesSettings(), "schema = 2\n"+o.rules)
-	}}, w, m)
+	}}, slices.Concat([]core.Module{w, way}, more, []core.Module{m})...)
 	w.h, w.m = h, m
 	h.Settle()
 	return w
@@ -401,7 +409,7 @@ func (w *world) prompt(folder, session, prompt string) string {
 // ack is the hook's report that the text reached Claude Code.
 func (w *world) ack(folder, session string) {
 	w.t.Helper()
-	r := w.h.Call(coretest.HookOf(folder, session, "UserPromptSubmit"), false, inbox.OpDelivered, inbox.DeliveredArgs{Event: "UserPromptSubmit"})
+	r := w.h.Call(coretest.HookOf(folder, session, "UserPromptSubmit"), false, claudeways.OpDelivered, claudeways.DeliveredArgs{Event: "UserPromptSubmit"})
 	if !r.OK {
 		w.t.Fatalf("delivered: %+v", r.Error)
 	}

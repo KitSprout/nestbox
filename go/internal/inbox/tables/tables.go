@@ -228,8 +228,8 @@ type Row struct {
 	// New: the line opened the session, by its first prompt. Receiver is its address
 	// without the host until its id is known.
 	New bool
-	// Woke: the line went by the hook that waits in the session, not to its socket.
-	Woke bool
+	// Unseen: the line went a way that the user does not see.
+	Unseen bool
 	// Shown: the user was shown the message in the session.
 	Shown bool
 }
@@ -256,7 +256,7 @@ func Rows(tx *store.Tx) ([]Row, error) {
 		}
 		r.At, r.Next = FromMS(at), FromMS(next)
 		if r.Stage == stageWoken {
-			r.Stage, r.Woke = string(plan.Sent), true
+			r.Stage, r.Unseen = string(plan.Sent), true
 		}
 		if r.Stage == stageSeen {
 			r.Stage, r.Shown = stageGiven, true
@@ -268,7 +268,7 @@ func Rows(tx *store.Tx) ([]Row, error) {
 
 // SetRow writes a row of progress in place of what stood there.
 func SetRow(tx *store.Tx, r Row) error {
-	if r.Woke && r.Stage == string(plan.Sent) {
+	if r.Unseen && r.Stage == string(plan.Sent) {
 		r.Stage = stageWoken
 	}
 	if r.Shown && r.Stage == stageGiven {

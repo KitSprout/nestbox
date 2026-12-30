@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"nestbox/internal/coretest/claudeways"
 	"os"
 	"slices"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/changes"
 	"nestbox/internal/claudetext"
-	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
@@ -99,9 +99,9 @@ func asksWith(t *testing.T, host, git string) *asks {
 			git = "deliver = [" + git + "]\n"
 		}
 		putFile(t, l.FolderSettings(), "schema = 2\n[[folder]]\nshort = \"git\"\npath = \"/g\"\n"+git+"[[folder]]\nshort = \"docs\"\npath = \"/d\"\n")
-	}}, a, changes.New(changes.WithManagedDir("")), inbox.New(inbox.WithHost(asking.Host{
+	}}, a, changes.New(changes.WithManagedDir("")), claudeways.New(claudeways.WithHost(claudeways.Host{
 		Open: func() map[string]claudetext.OpenSession { return map[string]claudetext.OpenSession{} },
-		Send: func(context.Context, string, string) error { return nil }})))
+		Send: func(context.Context, string, string) error { return nil }})), inbox.New())
 	a.h.Settle()
 	return a
 }

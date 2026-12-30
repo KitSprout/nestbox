@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"math"
+	"nestbox/internal/claudeway"
 	"os"
 	"syscall"
 
@@ -71,6 +72,7 @@ func modules() []core.Module {
 		resources.New(),
 		backup.New(),
 		blocked.New(),
+		claudeway.New(), // before the inbox, which reaches the sessions by it
 		inbox.New(),
 		extensions.New(),
 		reports.New(),

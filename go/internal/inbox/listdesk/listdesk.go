@@ -5,6 +5,8 @@ package listdesk
 import (
 	"cmp"
 	"errors"
+	"nestbox/internal/core/opened"
+	"nestbox/internal/core/reach"
 	"slices"
 	"strings"
 	"time"
@@ -147,25 +149,25 @@ func (d *Desk) listSays(list string, isNew func(item any) bool) string {
 			w.Messages++
 			c.Waiting[p.Item] = w
 		}
-		modes := map[string]string{}
+		modes := map[string]reach.Mode{}
 		for _, it := range c.Now.Items {
 			if f := cmp.Or(it.Session.Folder, c.Now.Folder); it.Session.New && f != "" {
-				modes[f+"/new"] = records.StartMode(d.o.C, f)
+				modes[f+"/new"] = core.WayOf(d.o.C, f).Mode(f, "")
 			}
 			if f := it.Session.Folder; it.Session.Address != "" {
-				modes[it.Session.Address] = records.StartMode(d.o.C, f)
+				modes[it.Session.Address] = core.WayOf(d.o.C, f).Mode(f, "")
 				list, err := records.Talks(d.o.C, tx, f)
 				if err != nil && !errors.Is(err, records.ErrNoReader) {
 					return err
 				}
 				for _, t := range list {
 					if t.ID == v.ID(it.Session.Address) && t.Mode != "" {
-						modes[it.Session.Address] = t.Mode
+						modes[it.Session.Address] = core.WayOf(d.o.C, f).Mode(f, t.Mode)
 					}
 				}
 			}
 		}
-		c.Mode = func(session string) string { return modes[session] }
+		c.Mode = func(session string) reach.Mode { return modes[session] }
 		return nil
 	})
 	if err != nil || c.Mode == nil {
@@ -302,28 +304,22 @@ func (d *Desk) listFacts(changed []change.ListChange) subscribe.Facts {
 		d.o.C.Log().WarnErr("inbox.subscribe", logx.Code(err, "db_read"), "what waits for the sessions could not be read")
 	}
 	f.Tokens = func(session string) int64 { return talks[session].Tokens }
-	f.Mode = func(session string) string {
-		if mode := talks[session].Mode; mode != "" {
-			return mode
-		}
+	f.Mode = func(session string) reach.Mode {
 		folder, _, _ := strings.Cut(session, "/")
-		return records.StartMode(d.o.C, folder)
+		return core.WayOf(d.o.C, folder).Mode(folder, talks[session].Mode)
 	}
 	f.Opens = d.opens
-	f.Line = func(session string) subscribe.Line {
+	f.Line = func(session string) (out subscribe.Line) {
 		folder, _, _ := strings.Cut(session, "/")
-		for _, s := range core.Opened(d.o.C).All() { // which keeps the settings that it began with
-			if parties.WithoutHost(s.Address) == session {
-				return subscribe.Line{Now: records.TakesLine(d.o.C, folder, sessions.Number(session), f.Mode(session))}
-			}
+		x := reach.Session{Record: records.SessionRecord{ID: talks[session].ID, Folder: folder}, Talk: talks[session]}
+		if slices.ContainsFunc(core.Opened(d.o.C).All(), func(s opened.Session) bool { return parties.WithoutHost(s.Address) == session }) {
+			x.Own = sessions.Number(session) // it keeps the settings that it began with
 		}
-		return subscribe.Line{Now: records.TakesLine(d.o.C, folder, 0, f.Mode(session)), Later: records.TakesLineLater(d.o.C, folder)}
+		out.Now, out.Later = core.WayOf(d.o.C, folder).Begins(x)
+		return out
 	}
 	return f
 }
-
-// modeSkips is the permission mode in which a session skips permission questions.
-const modeSkips = "bypassPermissions"
 
 // opens are the folders, of the one named or for "" of those that go by the host's list,
 // into whose sessions an item that begins turns lets more than it brings in itself: such a
@@ -335,13 +331,14 @@ func (d *Desk) opens(folder string) (out []string) {
 		all = slices.DeleteFunc(append([]string{core.EntryFolder}, set.Folders()...), func(f string) bool { _, own := lists.Own(set, f); return own })
 	}
 	for _, f := range all {
-		skips := records.StartMode(d.o.C, f) == modeSkips
+		way := core.WayOf(d.o.C, f)
+		skips := way.Mode(f, "").Skips
 		_ = d.o.C.Tx(func(tx *store.Tx) error {
 			list, err := records.Talks(d.o.C, tx, f)
-			skips = skips || slices.ContainsFunc(list, func(t records.Talk) bool { return t.Open && t.Mode == modeSkips })
+			skips = skips || slices.ContainsFunc(list, func(t records.Talk) bool { return t.Open && t.Mode != "" && way.Mode(f, t.Mode).Skips })
 			return err
 		})
-		if skips && records.TakesLineLater(d.o.C, f) {
+		if skips && way.LetsOthersIn(f) {
 			out = append(out, f)
 		}
 	}

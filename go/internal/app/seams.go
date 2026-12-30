@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"nestbox/internal/bootfile"
-	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/download"
@@ -133,7 +132,7 @@ func wardenModules(getenv func(string) string, test bool) (mods []core.Module, s
 		case *inbox.Module:
 			if dir := getenv(inboxDropEnv); dir != "" {
 				quick, _ := time.ParseDuration(getenv(questionQuickEnv))
-				mods[i] = inbox.New(inbox.WithDrop(dir), inbox.WithHost(asking.Host{Quick: quick}))
+				mods[i] = inbox.New(inbox.WithDrop(dir), inbox.WithQuick(quick))
 				standIns = append(standIns, inbox.Name)
 			}
 		}

@@ -3,12 +3,12 @@ package inbox_test
 import (
 	"errors"
 	"fmt"
+	"nestbox/internal/coretest/claudeways"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
@@ -182,7 +182,7 @@ func TestEachMessageGetsASessionOfItsOwnAsFarAsTheirNumberGoes(t *testing.T) {
 	}
 	for i, s := range w.asks {
 		text := w.begins(s)
-		if !strings.HasPrefix(text, asking.Opened+"\n") || !strings.Contains(text, fmt.Sprint("number ", i+1)) || strings.Count(text, "[nestbox message ") != 1 {
+		if !strings.HasPrefix(text, claudeways.Opened+"\n") || !strings.Contains(text, fmt.Sprint("number ", i+1)) || strings.Count(text, "[nestbox message ") != 1 {
 			t.Fatalf("the text of the first turn: %s", text)
 		}
 		w.ack("notes", s.id())
@@ -727,7 +727,7 @@ func TestANewSessionThatWasGivenNothingIsEnded(t *testing.T) {
 			w.arms(w.asks[0])
 			taken(w, id)
 			w.status[w.asks[0].id()] = "busy"
-			if text := w.prompt("notes", w.asks[0].id(), coretest.Woken(w.asks[0].line)); text != asking.NoDelivery {
+			if text := w.prompt("notes", w.asks[0].id(), coretest.Woken(w.asks[0].line)); text != claudeways.NoDelivery {
 				t.Errorf("taken as it was woken: %s", text)
 			}
 		}, false},

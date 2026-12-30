@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"nestbox/internal/claudeway/waiters"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
@@ -159,9 +158,6 @@ const (
 	OpSubscribe   = "inbox_subscribe"
 	OpUnsubscribe = "inbox_unsubscribe"
 	OpTargets     = extapi.OpTargets
-	// OpDelivered is the hook program's report that the turn's text it was
-	// given reached Claude Code.
-	OpDelivered = "hook_delivered"
 
 	ToolList = "inbox_list"
 
@@ -216,12 +212,6 @@ type ReassignArgs struct {
 // SubscribeArgs are the items a session asks for, as folder.deliver takes them.
 type SubscribeArgs struct {
 	Items []any `json:"items,omitempty"`
-}
-
-// DeliveredArgs are the hook's report: the event whose text was delivered.
-type DeliveredArgs struct {
-	Event string `json:"event"`
-	ID    string `json:"id,omitempty"`
 }
 
 // MarkReply is a message's state after a mark.
@@ -279,7 +269,6 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Key(parties.Keys()...)
 	d.Key(lists.Keys()...)
 	notice.Declare(d)
-	waiters.Declare(d)
 	d.Code(codeFull, codeRejected, codeRulesDisabled)
 	d.ChangeKind(changeKinds...)
 	d.Op(
@@ -299,8 +288,6 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "Ask for a change of the delivery lists that has messages come into the calling session; it waits for the user's yes."},
 		decl.Op{Name: OpUnsubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
 			Doc: "Ask for a change of the delivery lists that takes out the items which name the calling session, all or some; it waits for the user's yes."},
-		decl.Op{Name: OpDelivered, Kind: decl.HookRequest, Args: DeliveredArgs{}, Reply: struct{}{},
-			Doc: "The hook program's report that the text it was given reached Claude Code: the messages it carried are read, or what a notice told of was told."},
 	)
 	listSchema := schemaOf(`{"type":"object","properties":{"folder":{"type":"string","description":"A folder's short name, or * for every folder; default: this session's folder."},` +
 		`"state":{"type":"string","description":"unread, unclaimed, read, answered, expired or failed, as the list shows it."},` +

@@ -1,12 +1,12 @@
 package inbox_test
 
 import (
+	"nestbox/internal/coretest/claudeways"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/claudeway/waiters"
 	"nestbox/internal/coretest"
 )
 
@@ -19,7 +19,7 @@ func (w *world) waits(folder, session string, pid, above int) {
 	w.below[pid] = above
 	c := coretest.HookOf(folder, session, "Wait")
 	c.PID = pid
-	req, err := api.NewPluginRequest(waiters.Op, "", waiters.Args{Event: "Wait", LocalSession: session})
+	req, err := api.NewPluginRequest(claudeways.OpWait, "", claudeways.WaitArgs{Event: "Wait", LocalSession: session})
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func (w *world) waits(folder, session string, pid, above int) {
 			return
 		}
 		said = true
-		var a waiters.Reply
+		var a claudeways.WaitReply
 		w.h.Decode(r, &a)
 		if delete(w.below, pid); a.Line == "" { // it has ended
 			w.over++

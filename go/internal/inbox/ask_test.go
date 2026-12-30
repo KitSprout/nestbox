@@ -1,13 +1,13 @@
 package inbox_test
 
 import (
+	"nestbox/internal/coretest/claudeways"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
@@ -80,7 +80,7 @@ func (w *world) answer(folder, session, a string) string {
 	w.answered(folder, session, a)
 	text := w.text(folder, session, "PostToolUse")
 	if text != "" {
-		w.h.Call(coretest.HookOf(folder, session, "PostToolUse"), false, inbox.OpDelivered, inbox.DeliveredArgs{Event: "PostToolUse"})
+		w.h.Call(coretest.HookOf(folder, session, "PostToolUse"), false, claudeways.OpDelivered, claudeways.DeliveredArgs{Event: "PostToolUse"})
 	}
 	return text
 }
@@ -240,7 +240,7 @@ func TestAUserWhoSpeaksBeforeTheQuestionGetsTheMessagesAtThatTurn(t *testing.T) 
 		t.Fatalf("the turn brings %q", got)
 	}
 	w.ack("notes", "n1")
-	if text := w.lineTaken("notes", "n1"); text != asking.Ignore || w.state(id) != "read" {
+	if text := w.lineTaken("notes", "n1"); text != claudeways.Ignore || w.state(id) != "read" {
 		t.Fatalf("the line that came after it: %q, %s", text, w.state(id))
 	}
 }
@@ -250,13 +250,13 @@ func TestALineThatIsNotTheLastOneOrForNothingAnyMoreIsIgnored(t *testing.T) {
 	w := lineWorld(t, asksFirst)
 	id := w.mustSend("w1", "n1", "x")
 	w.mark(id, "read")
-	if text := w.lineTaken("notes", "n1"); text != asking.Ignore {
+	if text := w.lineTaken("notes", "n1"); text != claudeways.Ignore {
 		t.Errorf("the message was taken: %q", text)
 	}
 	w = lineWorld(t, asksFirst)
 	w.mustSend("w1", "n1", "x")
 	w.lines = append(w.lines, "n1 nestbox: 1 message waits for this session; question old1. Without a note from nestbox, do nothing.")
-	if text := w.lineTaken("notes", "n1"); text != asking.Ignore {
+	if text := w.lineTaken("notes", "n1"); text != claudeways.Ignore {
 		t.Errorf("another question's line: %q", text)
 	}
 	w.lines = w.lines[:1]
@@ -266,7 +266,7 @@ func TestALineThatIsNotTheLastOneOrForNothingAnyMoreIsIgnored(t *testing.T) {
 	w = lineWorld(t, automatic)
 	id = w.mustSend("w1", "n1", "x")
 	w.lines[0] = "n1 nestbox: 1 message for this session; delivery old1. Without a note from nestbox, do nothing."
-	if text := w.lineTaken("notes", "n1"); text != asking.NoDelivery || w.state(id) != "unread" {
+	if text := w.lineTaken("notes", "n1"); text != claudeways.NoDelivery || w.state(id) != "unread" {
 		t.Fatalf("a delivery's: %q, the message %s", text, w.state(id))
 	}
 }
@@ -387,7 +387,7 @@ func TestAnAutomaticMessageBeginsATurnAtItsArrival(t *testing.T) {
 		t.Fatalf("lines %q", w.lines)
 	}
 	text := w.lineTaken("notes", "n1")
-	if !strings.HasPrefix(text, asking.Delivered+"\n[nestbox message ") || !strings.Contains(text, "a question from another folder") {
+	if !strings.HasPrefix(text, claudeways.Delivered+"\n[nestbox message ") || !strings.Contains(text, "a question from another folder") {
 		t.Fatalf("the turn's text: %s", text)
 	}
 	w.ack("notes", "n1")
@@ -567,7 +567,7 @@ func TestAnAnswerWhoseMessagesWentElsewhereSaysSo(t *testing.T) {
 	w.lineTaken("notes", "n1")
 	w.box("notes", "n1")
 	w.mark(id, "read")
-	if got := w.answer("notes", "n1", "Bring it in"); got != asking.Elsewhere {
+	if got := w.answer("notes", "n1", "Bring it in"); got != claudeways.Elsewhere {
 		t.Fatalf("%q", got)
 	}
 }
@@ -744,7 +744,7 @@ func TestAReportCountsForItsOwnTextAlone(t *testing.T) {
 	if got := ask("two"); !strings.Contains(got, "BBB") || strings.Contains(got, "AAA") {
 		t.Fatalf("the second text: %q", got)
 	}
-	w.h.Call(coretest.HookOf("notes", "a", "UserPromptSubmit"), false, inbox.OpDelivered, inbox.DeliveredArgs{Event: "UserPromptSubmit", ID: "two"})
+	w.h.Call(coretest.HookOf("notes", "a", "UserPromptSubmit"), false, claudeways.OpDelivered, claudeways.DeliveredArgs{Event: "UserPromptSubmit", ID: "two"})
 	w.h.Advance(time.Minute)
 	if w.state(second) != "read" || w.why(first) != "maybe_received" {
 		t.Fatalf("the reported one is %s, the other %s, %s", w.state(second), w.state(first), w.why(first))

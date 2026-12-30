@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"nestbox/internal/coretest/claudeways"
 	"regexp"
 	"slices"
 	"strings"
@@ -11,7 +12,6 @@ import (
 
 	"nestbox/internal/changes"
 	"nestbox/internal/claudetext"
-	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/cli"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
@@ -84,9 +84,9 @@ func place(t *testing.T, host, git, docs string) *menuPlace {
 		}
 		return "deliver = [" + list + "]\n"
 	}
-	mods := []core.Module{p, extensions.New(), changes.New(changes.WithManagedDir("")), inbox.New(inbox.WithHost(asking.Host{
+	mods := []core.Module{p, extensions.New(), changes.New(changes.WithManagedDir("")), claudeways.New(claudeways.WithHost(claudeways.Host{
 		Open: func() map[string]claudetext.OpenSession { return map[string]claudetext.OpenSession{} },
-		Send: func(context.Context, string, string) error { return nil }}))}
+		Send: func(context.Context, string, string) error { return nil }})), inbox.New()}
 	p.Harness = coretest.New(t, coretest.Options{Folders: []string{"git", "docs"}, Before: func(l layout.Layout) {
 		putFile(t, l.HostSettings(), "schema = 2\n[defaults]\ndeliver = ["+host+"]\n")
 		putFile(t, l.FolderSettings(), "schema = 2\n[[folder]]\nshort = \"git\"\npath = \"/g\"\n"+own(git)+"[[folder]]\nshort = \"docs\"\npath = \"/d\"\n"+own(docs))

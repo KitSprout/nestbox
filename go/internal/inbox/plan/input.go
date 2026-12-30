@@ -8,6 +8,7 @@
 package plan
 
 import (
+	"nestbox/internal/core/reach"
 	"slices"
 	"time"
 
@@ -41,9 +42,6 @@ type Input struct {
 	Sessions []Session
 	Records  Records
 	Limit    Limit
-	// Versions are the versions of Claude Code of which something is known; a
-	// session goes by the one it runs.
-	Versions map[string]Version
 
 	// Jobs says that nestbox does something that may not be cut short, such as a switch
 	// of versions: no notice begins a turn meanwhile.
@@ -81,11 +79,10 @@ type Tried struct {
 type Waits struct {
 	Ack      time.Duration // a text not reported by then may have been received, a line without its hook was not taken
 	Retry    time.Duration // how soon what waits for a session is looked at again
-	Wake     time.Duration // how long a session is without a hook that waits before its line goes to its socket
 	Lost     time.Duration // a question that was lost is asked again no sooner
 	Limit    time.Duration // how long a usage limit holds whose end is not known
 	PassOver time.Duration // how long a session that did not take a line is passed over
-	Resume   time.Duration // how long after its end Claude Code still resumes a session
+	Resume   time.Duration // how long after its end a session can still be resumed
 }
 
 // Message is a message that waits or whose row stands.
@@ -147,14 +144,14 @@ func (l List) since(i int) time.Time {
 }
 
 // Kind is what a row is about.
-type Kind string
+type Kind = reach.Kind
 
 // The kinds of row.
 const (
 	KindItem     Kind = "item" // a hand-over to an extension
-	KindDelivery Kind = "delivery"
-	KindQuestion Kind = "question"
-	KindNotice   Kind = "notice"
+	KindDelivery      = reach.Delivery
+	KindQuestion      = reach.Question
+	KindNotice        = reach.Notice
 	// KindNew is the opening of a session, of which no row is.
 	KindNew Kind = "new"
 )
@@ -181,7 +178,7 @@ type Row struct {
 	At      time.Time // when it came to this stage
 	// New says that the session was opened for it; the line begins its first turn.
 	New     bool
-	Woke    bool      // the line went by the hook that waits in the session
+	Unseen  bool      // the line went a way that the user does not see
 	OneLine bool      // of a delivery: one line was given, not the message
 	Next    time.Time // of KindItem: when it is tried again; zero is at once. With New: when the line was given
 }
@@ -192,7 +189,7 @@ type Folder struct {
 	// use.
 	OtherAccount bool
 	Disabled     bool // nothing starts a turn there
-	Closed       bool // Claude Code's settings keep out what comes from outside, so nestbox begins none either
+	Closed       bool // settings keep out what comes from outside, so nestbox begins none either
 	// NotBefore is when a new session can be tried there again, where the last one could not
 	// be opened for now.
 	NotBefore time.Time
@@ -205,8 +202,7 @@ type Session struct {
 	Address string // without the host: git/3
 	Folder  string
 	Account string
-	Version string // of Claude Code
-	Open    bool   // it runs
+	Open    bool // it runs
 	// Archived and Ended say that nothing resumes it; Ended is said by the time
 	// alone, and counts for nothing while its account is not in use.
 	Archived, Ended bool
@@ -225,19 +221,9 @@ type Session struct {
 	AtStop       bool
 	AwaitedUntil time.Time
 
-	// Status and Socket are Claude Code's own record of an open session.
-	Status Status
-	Socket string
-	// Takes says that it takes a line of nestbox's: by its mode, the settings
-	// in force and the settings file its service runs with.
-	Takes   bool
-	DontAsk bool // its mode denies a question
-	// Hook says that a hook of nestbox's waits there, by which it can be woken; where none
-	// does, HookGone is since when. Closed says that settings keep out what comes from
-	// outside, a wake too.
-	Hook     bool
-	HookGone time.Time
-	Closed   bool
+	// Here is how it can be reached: what it does, by the tool's own record, and whether it
+	// can be asked to begin a turn; without Can it cannot.
+	reach.Here
 
 	// Turn is its newest turn, Before are those before it, the oldest first.
 	Turn   Turn
@@ -253,8 +239,6 @@ type Session struct {
 	Looked bool
 	// LookedAtEvents says that the events were listed there in this turn.
 	LookedAtEvents bool
-	// NoRecord says that its version of Claude Code keeps no record of it that can be read.
-	NoRecord bool
 	// Limit is a usage limit that its own newest turn met, whatever others do since.
 	Limit Limit
 }
@@ -267,15 +251,14 @@ func (p *Planner) turnAt(s *Session, at time.Time) (Turn, bool) {
 	return t, ok || !t.Runs() && !t.Began.IsZero() && at.Sub(t.Ended) <= p.in.Waits.Ack
 }
 
-// Status is what a session does, by Claude Code's own record; "" where the
-// record does not say.
-type Status string
+// Status is what a session does, by the tool's own record; "" where that does not say.
+type Status = reach.Status
 
 // The statuses.
 const (
-	StatusIdle Status = "idle"
-	StatusBusy Status = "busy"
-	StatusWait Status = "waiting" // for the user
+	StatusIdle = reach.Idle
+	StatusBusy = reach.Busy
+	StatusWait = reach.Waiting
 )
 
 // Turn is a session's turn. One whose end no hook told is ended by what the session's
@@ -285,15 +268,14 @@ type Turn = turns.Turn
 // The ends of a turn that say that it was not broken off.
 func well(e turns.End) bool { return e == turns.Usual || e == turns.Recorded }
 
-// Records says whether Claude Code's records of the open sessions are in the
+// Records says whether the tool's own records of the open sessions are in the
 // input.
 type Records int
 
 // The states of the records.
 const (
-	RecordsUnread     Records = iota // nobody looked; the plan says when it needs them
-	RecordsRead                      //
-	RecordsUnreadable                // no line is written
+	RecordsUnread Records = iota // nobody looked; the plan says when it needs them
+	RecordsRead
 )
 
 // Limit is a usage limit, of the account or of what a session runs with.
@@ -301,17 +283,6 @@ type Limit struct {
 	Met   bool
 	Since time.Time
 	Reset time.Time // zero: not known
-}
-
-// Version is whether a version of Claude Code takes nestbox's line, by its socket and by the
-// hook that waits, and shows the question it asks for.
-type Version struct{ Line, Wake, Question Ability }
-
-// Ability is what is known of a version's ability. No with Tried says when a
-// message last tried it all the same.
-type Ability struct {
-	No    bool
-	Tried time.Time
 }
 
 // Handing is what the hand-over to extensions goes by.

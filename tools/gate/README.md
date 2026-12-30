@@ -44,7 +44,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | foundation 5 | `events`, `claudecheck`, `manifest`, `placing` | foundation 1-4 | |
   | foundation 6 | `extform`, `extrun` | foundation 1-5 | |
   | core | `core` | foundation; a sub-package of `core` never imports `core` itself | |
-  | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `claude` and `nestbox` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
+  | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `claudeway`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `claude` and `nestbox` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
   | front ends | `cli`, `hook`, `mcp`, `setup` | foundation | |
   | keeper | `keeper` | foundation without `store` and `events` | |
   | wiring | `app` | everything above except test support; `main`, the module's root, imports `app` alone | |
@@ -213,6 +213,8 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `TurnTeller` | reader | whether the user may be shown something at the end of a turn in a folder |
   | `PromptReader` | reader | whether the turn that a session is in began with the user's own prompt |
   | `ExtensionReader` | reader | the installed extensions, and the hand-over of an item or a report to one's program |
+  | `WayPart` | way | a way into the sessions of a tool, by which the inbox reaches them |
+  | `InboxPart` | way | the inbox, to which the ways tell what happens in the sessions |
   | `JobsUnderWay` | jobs under way | which jobs of a module are under way that may not be cut short |
   | `RestartsAfterJobs` | jobs under way | that a module's restarts for an idle service wait for the others' jobs |
   | `KeepPart` | refused content | the place where the content of a refused input is kept |

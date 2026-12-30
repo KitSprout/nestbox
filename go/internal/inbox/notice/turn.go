@@ -18,44 +18,9 @@ import (
 	"nestbox/internal/store"
 )
 
-// Op asks for what the user is shown at the end of a turn, or below an answer.
-const Op = "hook_notice"
-
-// Args name the hook's event and its request.
-type Args struct {
-	Event string `json:"event"`
-	ID    string `json:"id,omitempty"`
-	// Piece says which part of a text of Claude's it is, where that comes in pieces: what
-	// came in stands above the first, a notice below the last. "" is the last one, as a
-	// program of before asks.
-	Piece string `json:"piece,omitempty"`
-}
-
-// The pieces of a text.
-const (
-	First = "first"
-	Only  = "only" // the first and the last one
-)
-
-// Reply is what the user is shown; "" for nothing.
-type Reply struct {
-	Text string `json:"text"`
-	// Messages are those that came in and that the user was not shown yet, each as text,
-	// and More a line for those left out.
-	Messages []string `json:"messages,omitempty"`
-	More     string   `json:"more,omitempty"`
-}
-
 // Declare lists what the notices declare.
 func Declare(d *decl.Decl) {
 	d.Key(Keys()...)
-	d.Op(decl.Op{Name: Op, Kind: decl.HookRequest, Args: Args{}, Reply: Reply{},
-		Doc: "Give what the user is shown in a turn: the messages that came in, above Claude's next text, and the notices of unclaimed messages and of open events, below the first one or at the end of a turn that the user began. Claude is not given it."})
-}
-
-// Hears says that the hook asks for a notice at the event.
-func Hears(event string) bool {
-	return event == decl.HookStop || event == decl.HookMessageDisplay
 }
 
 // Turn is what is kept in memory of the notices in a session's turn.
@@ -72,13 +37,12 @@ type Turn struct {
 	texts map[string]Written
 }
 
-// Due are the notices that the event can show in the turn. It is asked at the end of a turn,
-// and, where a form stands below an answer, for each text of Claude's: only the first of a
+// Due are the notices that can be shown in the turn now, at its end or below a text. It is
+// asked at the end of a turn, and, where a form stands below an answer, for each text of Claude's: only the first of a
 // turn has one below it, since nothing tells which is the last. What stands below an answer
 // does not reach the app from a session that nestbox opened: there all is shown at the end.
-func (t *Turn) Due(c core.Core, event string, opened bool) []string {
-	below := event == decl.HookMessageDisplay
-	if !t.User || !Hears(event) || below && (t.answered || opened) {
+func (t *Turn) Due(c core.Core, below, opened bool) []string {
+	if !t.User || below && (t.answered || opened) {
 		return nil
 	}
 	t.answered = t.answered || below
@@ -166,9 +130,9 @@ func timingKey(name string, s Setting) tables.ItemKey {
 	return tables.ItemKey{List: timesOf(name), Item: items.When(s.Timing)}
 }
 
-// Text is what the event shows of the notices that are due, for the hook's request id.
-func (t *Turn) Text(event, id string, due []string, s Source) string {
-	below := event == decl.HookMessageDisplay
+// Text is what is shown of the notices that are due, below a text or at the end; id is of what
+// is shown.
+func (t *Turn) Text(below bool, id string, due []string, s Source) string {
 	var out, what []string
 	var at time.Time
 	for _, name := range due {

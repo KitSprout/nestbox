@@ -1,17 +1,16 @@
 // Package sessions reads what a plan has to know of the sessions: whether each runs and
-// what it does, which version and mode it has, whether it takes nestbox's line, and what it
-// last did not do.
+// what it does, how it can be reached, and what it last did not do.
 package sessions
 
 import (
 	"errors"
 	"maps"
+	"nestbox/internal/core/reach"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/opened"
@@ -20,7 +19,6 @@ import (
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/tables"
-	"nestbox/internal/ipc"
 	"nestbox/internal/store"
 )
 
@@ -43,11 +41,10 @@ type Talk struct {
 
 // Read adds the sessions to what a plan goes by. What only a line to one needs is read for those that
 // a message, an item or something begun can be about.
-// open are Claude Code's own records of the sessions, nil while nobody read them, and talk
-// is what is known of a session's turn by its hooks; hook says whether one of them waits in a
-// session to wake it, or since when none does. next is when a session is past the
-// time in which it is taken up again.
-func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open map[string]claudetext.OpenSession, talk func(id string) Talk, hook func(id string) (waits bool, since time.Time)) (next time.Time, err error) {
+// open are the tools' own records of the sessions, one for each way, nil while nobody read
+// them, and talk is what is known of a session's turn. next is when a session is past the time
+// in which it is taken up again.
+func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open []reach.State, talk func(id string) Talk) (next time.Time, err error) {
 	if open != nil {
 		in.Records = plan.RecordsRead
 	}
@@ -92,7 +89,7 @@ func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open map[s
 			talks[t.ID] = t
 		}
 	}
-	takes, closed := map[lineTo]bool{}, map[lineTo]bool{} // read from files, once for a plan
+	reached := Reached(c, open)
 	var met map[string]plan.Limit
 	first := map[string]records.Named{}
 	named := func(folder string) records.Named {
@@ -103,8 +100,8 @@ func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open map[s
 		}
 		return n
 	}
-	in.Limit, met = able.Limits(records.UsageLimitOf(c, tx), w.Sessions, c.Facts().OfAccountInUse)
-	in.Versions = map[string]plan.Version{}
+	in.Limit, met = able.Limits(records.UsageLimitOf(c, tx), w.Sessions, c.Facts().OfAccountInUse,
+		func(folder, class string) bool { return core.WayOf(c, folder).Limited(class) })
 	for _, s := range w.Sessions {
 		address := parties.WithoutHost(s.Address)
 		if address == "" {
@@ -133,43 +130,36 @@ func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open map[s
 		}
 		if wanted[address] || p.Opened && p.Open {
 			t := talks[s.ID]
-			p.Version, p.Signalled, p.Waits = Version(c, s), t.Signalled, t.Waits
-			in.Versions[p.Version] = plan.Version{Line: able.Of(c, p.Version, able.Line), Wake: able.Of(c, p.Version, able.Wake), Question: able.Of(c, p.Version, able.Question)}
-			p.NoRecord = able.Of(c, p.Version, able.Record).No
+			p.Signalled, p.Waits = t.Signalled, t.Waits
 			p.LineLost, p.BoxLost = noLine[s.ID], noBox[s.ID]
 			if run, ok := c.Servers().State(s.Folder); ok && !p.Opened { // which no start of the service touches
 				p.ServiceStarted = run.Start
 			}
-			mode := t.Mode
-			if mode == "" {
-				mode = records.StartMode(c, s.Folder)
-			}
-			k := lineTo{s.Folder, 0, mode}
+			x := reach.Session{Record: s, Talk: t}
 			if p.Opened {
-				k.own = Number(address)
+				x.Own = Number(address)
 			}
-			if _, known := takes[k]; !known {
-				takes[k] = records.TakesLine(c, k.folder, k.own, k.mode)
-				closed[k] = records.ClosedOutside(c, k.folder, k.own)
-			}
-			p.Takes, p.Closed, p.DontAsk = takes[k], closed[k], mode == modeDontAsk
-			p.Hook, p.HookGone = hook(s.ID)
-			if s.Active {
-				o := open[s.LocalID]
-				p.Socket, p.Status = o.Socket, plan.Status(o.Status)
-			}
+			p.Here = reached(x)
 		}
 		in.Sessions = append(in.Sessions, p)
 	}
 	return next, nil
 }
 
-// lineTo is what says whether a session takes a line: its folder and mode, and the number
-// of one that nestbox opened, which has settings of its own.
-type lineTo struct {
-	folder string
-	own    int
-	mode   string
+// Reached gives how sessions can be reached, each by the way into its folder's.
+func Reached(c core.Core, open []reach.State) func(reach.Session) reach.Here {
+	ways, readings := core.Ways(c), map[reach.Way]func(reach.Session) reach.Here{}
+	return func(x reach.Session) reach.Here {
+		w := core.WayOf(c, x.Record.Folder)
+		if readings[w] == nil {
+			var state reach.State
+			if i := slices.Index(ways, w); i >= 0 && i < len(open) {
+				state = open[i]
+			}
+			readings[w] = w.Reading(state)
+		}
+		return readings[w](x)
+	}
 }
 
 // Number is the number in a session's address.
@@ -178,17 +168,5 @@ func Number(address string) int {
 	return n
 }
 
-// Version is the Claude Code version that a session runs: its service's, or its own where
-// nestbox opened it.
-func Version(c core.Core, s records.SessionRecord) string {
-	if s.Kind == opened.Kind && s.Claude != "" {
-		return s.Claude
-	}
-	return c.Facts().ClaudeVersion(ipc.Folder(s.Folder))
-}
-
 // ms is a time as the tables keep one, so that both compare.
 func ms(t time.Time) time.Time { return t.Truncate(time.Millisecond) }
-
-// modeDontAsk is the permission mode in which Claude Code denies a question.
-const modeDontAsk = "dontAsk"

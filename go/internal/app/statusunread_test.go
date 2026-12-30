@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"nestbox/internal/claudeway"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -57,7 +58,7 @@ func newStatusHost(t *testing.T) *statusHost {
 			Report: &manifest.ReportChoice{On: true}}); err != nil {
 			t.Fatal(err)
 		}
-	}}, s.m, inbox.New(), blocked.New(), changes.New(), extensions.New(), reports.New(), status.New())
+	}}, s.m, claudeway.New(), inbox.New(), blocked.New(), changes.New(), extensions.New(), reports.New(), status.New())
 	return s
 }
 

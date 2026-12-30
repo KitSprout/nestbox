@@ -3,6 +3,7 @@ package plan_test
 import (
 	"fmt"
 	"math/rand"
+	"nestbox/internal/coretest/claudeways"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -213,7 +214,9 @@ func TestAnotherLineWaitsForTheOneOnItsWay(t *testing.T) {
 func TestAVersionThatTakesNoLineIsTriedWithOneMessageADay(t *testing.T) {
 	in := world(table{"way": "automatic"})
 	in.Messages = []Message{msg("d", "docs/1", clock("10:00")), msg("g", "git/3", clock("11:00"))}
-	in.Versions = map[string]Version{"": {Line: Ability{No: true, Tried: clock("12:01").AddDate(0, 0, -1)}}}
+	for i := range in.Sessions {
+		in.Sessions[i].Can = claudeways.Can(func(c *claudeways.Session) { c.Line = lacks(clock("12:01").AddDate(0, 0, -1)) })
+	}
 	want(t, "before", lines(New(in).Plan()), "")
 	in.Now = clock("12:01")
 	want(t, "a day after", lines(New(in).Plan()), "delivery docs/1: d")

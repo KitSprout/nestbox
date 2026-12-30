@@ -2,12 +2,12 @@ package inbox_test
 
 import (
 	"fmt"
+	"nestbox/internal/coretest/claudeways"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -83,7 +83,7 @@ func TestASessionAtWorkTakesAMessageInItsTurnAndGoesOn(t *testing.T) {
 	w.h.Advance(10 * time.Minute) // a long tool call
 	w.wantLines(1, "while the line is on its way")
 	text := w.given()
-	if !strings.HasPrefix(text, asking.Joined+"\n[nestbox message ") || !strings.Contains(text, "the build is red") {
+	if !strings.HasPrefix(text, claudeways.Joined+"\n[nestbox message ") || !strings.Contains(text, "the build is red") {
 		t.Fatalf("the text: %s", text)
 	}
 	second := w.mustSend("w1", "n1", "it is green again")
@@ -105,7 +105,7 @@ func TestALineThatWaitedForATurnsEndBeginsTheNext(t *testing.T) {
 	w.h.Advance(time.Hour)
 	w.turnEnds("notes", "n1")
 	w.h.Advance(time.Second)
-	if text := w.given(); !strings.HasPrefix(text, asking.Delivered) {
+	if text := w.given(); !strings.HasPrefix(text, claudeways.Delivered) {
 		t.Fatalf("the text: %s", text)
 	}
 	w.turnEnds("notes", "n1")
