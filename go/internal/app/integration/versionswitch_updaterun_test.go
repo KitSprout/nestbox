@@ -218,7 +218,7 @@ func TestAVersionThatNeedsANewerClaudeCodeBringsItAlong(t *testing.T) {
 	site.SetChannel("latest", nextClaude)
 
 	goOn := o.holdBackup()
-	o.updateRun("Working now and interrupted by the update: entry.")
+	ends := o.updateRun("Working now and interrupted by the update: entry.")
 	o.waitLocked()
 	o.sameServices("while the data is saved")
 	o.look()
@@ -228,6 +228,7 @@ func TestAVersionThatNeedsANewerClaudeCodeBringsItAlong(t *testing.T) {
 	}
 	goOn()
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	ends()
 	o.startedOnceOn(newVersion)
 	o.runsClaude("entry", nextClaude, newVersion, "after it")
 	o.sys.down()
