@@ -863,7 +863,7 @@ Read, expired and failed messages are deleted after `inbox.finished_retention`.
 
 Kind: query.
 
-A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |

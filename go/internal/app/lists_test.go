@@ -27,14 +27,6 @@ var growing = map[string][]string{
 	"sessions": {"all", "since", "until", "title", "state"},
 }
 
-// rowsWithout is how many rows a list that grows gives without a limit.
-func rowsWithout(command string) int {
-	if command == "inbox" {
-		return 30 // a number of its own
-	}
-	return coredecl.ListRows
-}
-
 // manyRows answers with a reply of n rows, cut as an operation cuts that is given
 // the limit itself.
 type manyRows struct {
@@ -84,7 +76,7 @@ func TestEveryListThatGrowsIsCutAtTheOneNumberAndSaysWhatIsLeft(t *testing.T) {
 			if err := json.Unmarshal(b, &many.reply); err != nil {
 				t.Fatal(err)
 			}
-			most := rowsWithout(c.Name)
+			most := coredecl.ListRows
 			for _, n := range []int{most - 1, most, most + 1} {
 				many.n = n
 				check := func(want int, more string, args ...string) {
