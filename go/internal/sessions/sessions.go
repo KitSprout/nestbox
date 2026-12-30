@@ -55,7 +55,9 @@ type Module struct {
 	unregistered map[string]bool
 	// running marks folders with a session process under their service,
 	// as the last process scan saw them.
-	running   map[string]bool
+	running map[string]bool
+	// dead is, by the active session, since when a look at the processes finds none of it.
+	dead      map[string]time.Time
 	spoolBusy bool // a spool read is under way
 	procBusy  bool // a process scan is under way
 	rescan    bool // another scan was asked for while one ran
@@ -134,7 +136,7 @@ func (m *Module) Start(c core.Core) error {
 	m.sessions = map[string]*session{}
 	m.handPIDs = map[string]handProcess{}
 	m.unregistered = map[string]bool{}
-	m.running = map[string]bool{}
+	m.running, m.dead = map[string]bool{}, map[string]time.Time{}
 	m.rescan, m.logs, m.seen, m.notices = false, map[string]*files.ServiceLog{}, map[string]scan.Known{}, map[string]ProcessesNotice{}
 	m.noRecord = map[string]time.Time{}
 	m.gone, m.held, m.deaths = map[string][]goneSession{}, map[string][]files.OpenLine{}, map[string][]time.Time{}
@@ -259,6 +261,9 @@ func (m *Module) onSignal(s core.Signal) {
 		cv.tr = activity.Apply(cv.tr, sig, now)
 		runEnded := cv.tr.RunEndedAt
 		signalledAfterRun(cv, activity.SignalTime(sig, now))
+		if activity.SignalTime(sig, now).After(m.dead[cv.id]) { // of a process since
+			delete(m.dead, cv.id)
+		}
 		if sig.SessionID != "" {
 			cv.localID = sig.SessionID
 		}

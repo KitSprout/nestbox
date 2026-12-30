@@ -67,6 +67,9 @@ type SessionRecord struct {
 	// come back: it was archived, or its folder was removed.
 	Ended time.Time
 	Gone  bool
+	// NoProcess is since when an active session is known to have no process: the last one
+	// ended, or its service did, and nothing has it open again yet. Zero for one that runs.
+	NoProcess time.Time
 	// Organization is the account it was begun under, as the hash of its
 	// organisation, for Facts.OfAccountInUse; "" while it is not known.
 	Organization string

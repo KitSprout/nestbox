@@ -6,6 +6,7 @@ import (
 
 	"nestbox/internal/core/records"
 	"nestbox/internal/extform"
+	"nestbox/internal/ipc"
 )
 
 // The hook of a session that is open again waits some milliseconds before Claude Code's own
@@ -83,4 +84,49 @@ func TestAMessageThatTheSettingsKeepOutIsSaidToWait(t *testing.T) {
 	w.h.Advance(time.Minute)
 	w.mustSend("w1", "notes", "y")
 	w.wantAsked(2, "let in again")
+}
+
+// A session whose process is gone is not open, though it is active: nothing is sent there, and
+// its message waits until it is open again.
+func TestAMessageForASessionWithoutAProcessWaitsUntilItIsOpen(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, automatic)
+	runs := func(since time.Time) {
+		for i := range w.sessions {
+			if w.sessions[i].ID == "n1" {
+				w.sessions[i].NoProcess = since
+			}
+		}
+	}
+	runs(w.h.Clock.Now())
+	id := w.mustSend("w1", "n1", "the build is red")
+	w.h.Advance(6 * time.Hour)
+	w.wantWakes(0, 0, "without a process")
+	if got := w.next(id); got != "when_open" {
+		t.Errorf("next: %s", got)
+	}
+	runs(time.Time{})
+	w.waits("notes", "n1", 702, 70)
+	w.h.Advance(time.Second)
+	w.wantWakes(1, 0, "open again")
+}
+
+// One that Claude Code was told to open first, that did open, and whose process ended later:
+// it waits for the user to open it, and does not count as one that never came.
+func TestASessionThatWasOpenedFirstAndWasKilledSinceIsNotGone(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, automatic)
+	start := w.h.Clock.Now()
+	w.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("notes"), State: ipc.StateRunning, PID: 900, Start: start})
+	w.named = map[string]records.Named{"notes": {"n1": start.Add(30 * time.Second)}}
+	w.h.Advance(time.Hour)
+	for i := range w.sessions {
+		if w.sessions[i].ID == "n1" {
+			w.sessions[i].NoProcess = w.h.Clock.Now()
+		}
+	}
+	id := w.mustSend("w1", "n1", "x")
+	if got := w.next(id); got != "when_open" {
+		t.Errorf("next: %s", got)
+	}
 }

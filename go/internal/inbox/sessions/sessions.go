@@ -113,6 +113,12 @@ func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open []rea
 		p := plan.Session{Address: address, Folder: s.Folder, Account: s.Organization, Open: s.Active, Archived: s.Gone, Stopped: s.Ended, Limit: met[s.ID], AtStop: s.OpenAtStop,
 			Opened: s.Kind == opened.Kind}
 		p.AwaitedUntil, p.Awaited = named(s.Folder)[s.ID]
+		if s.Active && !s.NoProcess.IsZero() { // it waits for somebody to open it
+			p.Open, p.Stopped = false, s.NoProcess
+			if run, ok := c.Servers().State(s.Folder); ok && s.NoProcess.After(run.Start) {
+				p.Awaited = false // it did open at that start
+			}
+		}
 		if n := len(s.Turns); n > 0 {
 			p.Turn, p.Before = s.Turns[n-1], s.Turns[:n-1]
 		}

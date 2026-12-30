@@ -72,6 +72,7 @@ func (m *Module) scanProcesses() {
 	}
 	in.Look = m.unseen(in.Services)
 	m.procBusy = true
+	began := m.c.Now()
 	core.Go(m.c, "sessions_processes", idleDetectBound, in, func(_ context.Context, in scan.In) (scan.Out, error) {
 		return scan.Run(in)
 	}, func(out scan.Out, err error) {
@@ -82,6 +83,7 @@ func (m *Module) scanProcesses() {
 			m.checkedNow()
 		} else {
 			m.takeScan(in.Services, out)
+			m.noteDead(in.Services, out, began)
 			m.tellSeen(in.Services, out)
 		}
 		if m.rescan {
@@ -198,6 +200,43 @@ func (m *Module) takeScan(services map[int]string, out scan.Out) {
 	m.takeOpens(out.Opens)
 	m.noticeProcesses(procs)
 	m.checkedNow()
+}
+
+// noteDead keeps which active sessions of the running services had no process as the look began,
+// and since when that is known. One that showed itself since is not judged by it.
+func (m *Module) noteDead(services map[int]string, out scan.Out, began time.Time) {
+	served, running, dead := map[string]bool{}, map[string]bool{}, map[string]time.Time{}
+	for _, f := range services {
+		served[f] = true
+	}
+	for _, k := range out.Kids {
+		running[k.ID] = true
+	}
+	for id, cv := range m.sessions {
+		since, was := m.dead[id]
+		switch {
+		case cv.kind != kindService || running[id]:
+		case was:
+			dead[id] = since
+		case served[cv.folder] && lastActive(cv).Before(began):
+			dead[id] = began
+		}
+	}
+	m.dead = dead
+}
+
+// noProcess is since when the session, which counts as active, is known to have no process: the
+// run of its service that it was in ended, or a look at the processes did not find it. Zero for
+// one that runs, or of which nothing tells.
+func (m *Module) noProcess(id string) time.Time {
+	cv := m.sessions[id]
+	if cv == nil || cv.kind != kindService {
+		return time.Time{}
+	}
+	if !cv.tr.RunEndedAt.IsZero() {
+		return cv.tr.RunEndedAt
+	}
+	return m.dead[id]
 }
 
 // noSignalOf says whether the spool was read at that time or later, so that no signal of the

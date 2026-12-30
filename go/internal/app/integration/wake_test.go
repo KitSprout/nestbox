@@ -77,6 +77,12 @@ func TestTheProgramsOwnHookWakesItsSession(t *testing.T) {
 	if !within(onlinePatience, func() bool { return !alive(left) }) {
 		t.Errorf("the hook of a session that was killed waits on: %v", m.waiting())
 	}
+	if !within(onlinePatience, func() bool { // a look at the processes finds the session's gone
+		id := dropMessage(t, drop, map[string]any{"nestbox": true, "to": "entry", "body": "to nobody"})["id"].(string)
+		return strings.Contains(m.command("inbox", "read", id, "--json").stdout, `"when_open"`)
+	}) {
+		t.Errorf("a message for the killed session does not wait until it is open:\n%s", m.command("inbox").stdout)
+	}
 	m.stopSystemService()
 	if !within(commandTime, func() bool { return len(m.waiting()) == 0 }) {
 		t.Errorf("after the stop of the service %v wait", m.waiting())
