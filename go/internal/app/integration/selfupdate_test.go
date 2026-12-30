@@ -291,9 +291,9 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 					}
 				}()
 				defer func() { <-ended }()
-				if !eventually(func() bool { // the new warden has only just been started, or not yet
+				if !eventually(func() bool { // the keeper has it; the new warden has only just been started, or not yet
 					j, err := switchlog.Read(m.p.layout(m.home).SwitchJournal())
-					return err == nil && j != nil && j.Changed()
+					return err == nil && j != nil && taken(j)
 				}) {
 					t.Fatalf("the switch to %s never began\n%s", newVersion, m.logLines("nestbox.", "keeper."))
 				}
@@ -435,3 +435,7 @@ func (m *host) logLines(words ...string) string {
 	}
 	return b.String()
 }
+
+// taken says whether the keeper has the switch, or it has ended: a cut before that drops it,
+// since the warden that wrote it down ends with the keeper. One handed on names no driver.
+func taken(j *switchlog.Journal) bool { return j.Changed() && (j.Driver != nil || j.Result != nil) }

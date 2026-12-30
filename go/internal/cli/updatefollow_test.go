@@ -291,6 +291,8 @@ func TestUpdateRunSaysHowAnUpdateFailed(t *testing.T) {
 			"nestbox was not updated to 0.5.0: starting it failed (start): the service of web did not come online. nestbox 0.4.1 runs again"},
 		"refused": {withEnd(switchAt(switchlog.KindRolling, rolling[:3]...), switchlog.OutcomeFailed, "file_refused", ""),
 			"nestbox was not updated to 0.5.0: starting its warden failed (warden): file refused. nestbox 0.4.1 runs on"},
+		"never got to the keeper": {withEnd(switchAt(switchlog.KindRolling, rolling[:3]...), switchlog.OutcomeFailed, switchlog.CodeCutOff, "nestbox restarted before it began"),
+			"the update to 0.5.0 was dropped: nestbox restarted before it began"},
 	} {
 		o := runOf{steps: []func() (api.Response, error){is(going), is(started), is(`{}`)}, journal: writes(t, map[int]*switchlog.Journal{2: c.journal})}
 		res, _ := o.run(t)
