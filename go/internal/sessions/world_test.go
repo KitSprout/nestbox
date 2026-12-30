@@ -9,12 +9,14 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/sessions"
+	"nestbox/internal/store"
 )
 
 // versions stands in for the module that writes each folder's Claude Code
@@ -27,11 +29,18 @@ type versions struct {
 	log  string   // the debug log that web's launch spec has, when set
 	// login is the read of the login before a query; nil answers at once.
 	login func(answer func())
+	// known, when set, is the folders' records, as the folders module reads them.
+	known []records.KnownFolder
 }
 
 func (v *versions) Name() string       { return "versions" }
 func (*versions) Declare(d *decl.Decl) {}
 func (v *versions) Start(c core.Core) error {
+	if v.known != nil {
+		c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
+			return records.FolderRecords{Known: v.known}, nil
+		}))
+	}
 	v.c = c
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 		d.Exe, d.Cwd, d.Env = "/c/claude", "/srv/"+folder, v.env
