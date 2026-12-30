@@ -13,7 +13,6 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/channel"
 	"nestbox/internal/keeper/statefile"
-	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
 )
 
@@ -39,7 +38,7 @@ func TestASwitchConvertsWhileTheServicesRun(t *testing.T) {
 		t.Errorf("the warden was told %+v", st)
 	}
 	eventually(t, "the last conversion", func() bool { _, err := os.Stat(filepath.Join(l.Home, "hangs")); return err == nil })
-	if proc.Alive(sysProcs, old.PID, old.Start) {
+	if stillRuns(old.PID, old.Start, old.Run) {
 		t.Error("the warden still runs while the data is converted")
 	}
 	h.noWarden("during the conversion")

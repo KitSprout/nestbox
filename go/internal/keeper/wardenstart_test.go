@@ -16,7 +16,6 @@ import (
 	"nestbox/internal/keeper/versionfile"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
-	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
 )
 
@@ -327,14 +326,14 @@ func TestAnOldWardenThatDoesNotEndForASwitch(t *testing.T) {
 	r.mustSwitch(aSwitch(byItself))
 	r.waitWaiters(1, "the stop grace")
 	r.clk.Advance(ipc.StopGrace - time.Millisecond)
-	if !proc.Alive(sysProcs, old.PID, old.Start) || len(r.findRecords("switch.warden", nil)) != 0 {
+	if !stillRuns(old.PID, old.Start, old.Run) || len(r.findRecords("switch.warden", nil)) != 0 {
 		t.Fatal("before the stop grace the old warden has ended, or the new one has started")
 	}
 	r.clk.Advance(time.Millisecond)
 	r.waitRecord("warden.stop", func(r logx.Record) bool { return r.Code == "stop_grace_passed" })
 	r.newWarden(1)
 	r.waitRecord("warden.exit", attrs("exit", "signal: killed"))
-	if proc.Alive(sysProcs, old.PID, old.Start) {
+	if stillRuns(old.PID, old.Start, old.Run) {
 		t.Fatal("the old warden survived the stop grace")
 	}
 	mustAlive(t, "after it", r.up...)
