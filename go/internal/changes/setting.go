@@ -808,7 +808,7 @@ func (m *Module) onApplied(of ipc.Service, data json.RawMessage) {
 	folder := of.Name
 	var d stored.Applied
 	_ = json.Unmarshal(data, &d)
-	if len(d.Previous) == 0 {
+	if _, known := m.c.Facts().Enabled(folder); len(d.Previous) == 0 || !known {
 		return
 	}
 	if watched, ok := m.applies[folder]; ok { // its options have not come online: put back with these
@@ -874,6 +874,9 @@ func (m *Module) onService(ch facts.Change) {
 		return
 	}
 	folder := ch.Service.Name
+	if _, known := m.c.Facts().Enabled(folder); !known {
+		return // the end of a removed folder's service
+	}
 	ap, ok := m.applies[folder]
 	if !ok && sp.State == ipc.StateExited && failedRun(sp) {
 		ap, ok = m.watchLacking(folder)
@@ -964,6 +967,34 @@ func (m *Module) endWatch(folder string, ap apply) {
 		_, err := tx.Exec(`DELETE FROM changes_applies WHERE folder = ?`, folder)
 		return err
 	})
+}
+
+// forget drops what is kept of a folder that was removed.
+func (m *Module) forget(folder string) {
+	m.endWatch(folder, m.applies[folder])
+	delete(m.ran, folder)
+}
+
+// forgetRemoved forgets, at a start, the folders removed before, of which an earlier version
+// kept it. They are told by the record of the removal: a folder that is only missing in the
+// list may not have been read yet.
+func (m *Module) forgetRemoved() {
+	if len(m.applies) == 0 && len(m.rolledBack) == 0 {
+		return
+	}
+	var recs records.FolderRecords
+	if err := m.c.Tx(func(tx *store.Tx) (err error) { recs, err = records.Folders(m.c, tx); return }); err != nil {
+		if !errors.Is(err, records.ErrNoReader) {
+			m.c.Log().WarnErr("changes.removed", logx.Code(err, "db_read"), "the removed folders could not be read")
+		}
+		return
+	}
+	for _, k := range recs.Known {
+		_, watched := m.applies[k.Short]
+		if _, fell := m.rolledBack[k.Short]; k.Retired && (watched || fell) {
+			m.forget(k.Short)
+		}
+	}
 }
 
 // fallBack puts back the start options that last worked, restarts the
@@ -1138,14 +1169,13 @@ func (m *Module) status(b *statusdoc.Builder) {
 		b.Host(pending, n, source)
 	}
 	for _, f := range m.c.Facts().Folders() {
-		if _, ok := m.rolledBack[f]; !ok && m.rolledBackUnread {
+		if at, ok := m.rolledBack[f]; ok {
+			b.FolderAt(f, "settings_rolled_back", true, "the start options' fall-back", at)
+		} else if m.rolledBackUnread {
 			b.UnreadFolder(f, "settings_rolled_back", "the start options' fall-back", b.Now())
-		} else if !ok {
+		} else {
 			b.Folder(f, "settings_rolled_back", false, "the start options' fall-back")
 		}
-	}
-	for f, at := range m.rolledBack {
-		b.FolderAt(f, "settings_rolled_back", true, "the start options' fall-back", at)
 	}
 }
 

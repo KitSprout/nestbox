@@ -23,6 +23,7 @@ type Started struct {
 	mu       sync.Mutex
 	last     map[ipc.Service]Process
 	starting map[ipc.Service]Start
+	owes     bool // the file is not what it should be: the last writing of it failed
 }
 
 // Start is a start under way: what tells the process it becomes.
@@ -69,7 +70,30 @@ func (s *Started) Failed(svc ipc.Service) error {
 	return s.write()
 }
 
+// Owes says whether the file does not have all of it, since it could not be written.
+func (s *Started) Owes() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.owes
+}
+
+// Settle writes the file if it is owed.
+func (s *Started) Settle() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.owes {
+		return nil
+	}
+	return s.write()
+}
+
 func (s *Started) write() error {
+	err := s.put()
+	s.owes = err != nil
+	return err
+}
+
+func (s *Started) put() error {
 	f := startedFile{Processes: []Process{}, Starting: []Start{}}
 	for _, svc := range SortedServices(s.last) {
 		f.Processes = append(f.Processes, s.last[svc])

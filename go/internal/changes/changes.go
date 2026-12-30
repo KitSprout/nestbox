@@ -125,6 +125,11 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.copies.Sweep))
 	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Judge, m.onOnline))
 	c.On(core.OnService(facts.FactService, decl.JudgedOnline, core.Judge, m.onService))
+	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, func(d any) {
+		if r, ok := d.(core.FolderRemoved); ok {
+			m.forget(r.Short)
+		}
+	}))
 	c.Contribute(core.StatusPart(m.status))
 	c.Handle(KindMany, m.save)
 	c.Handle(OpShow, m.view.Show)
@@ -134,6 +139,7 @@ func (m *Module) Start(c core.Core) error {
 		return err
 	}
 	m.loadRolledBack()
+	c.At(c.Now(), core.Act, "changes_removed", m.forgetRemoved) // the folders' records are not readable before
 	newCompares(m).compare()
 	return nil
 }
