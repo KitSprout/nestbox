@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
@@ -28,11 +29,10 @@ func taker(t *testing.T, body string) (layout.Layout, Runner, []string) {
 	}
 	var manifestText = extdir.Head("ci", "1.0.0", "b") + `, "messages": {"subscribe": [
 		{"kind": "reply", "run": ["./take.sh"]}, {"kind": "message", "label": "deploy", "run": ["sh", "./take.sh", "deploy"]}]}}`
-	for name, text := range map[string]string{manifest.File: manifestText, "take.sh": "#!/bin/sh\n" + body} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(manifestText), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	progtest.Script(t, filepath.Join(dir, "take.sh"), body)
 	if err := coretest.SaveExtension(lay, "ci", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir},
 		Messages: &extform.Sending{Credential: "x"}}); err != nil {
 		t.Fatal(err)

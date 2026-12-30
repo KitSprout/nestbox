@@ -2,7 +2,7 @@
 
 An extension is a program of your own that adds commands to Nestbox, `nestbox <name> <command>`, exchanges [messages](#messages) with its sessions, or both. Nestbox shows its commands in `nestbox help`, checks their arguments, lays out their rows as a table or as JSON, and offers them to Claude Code sessions as MCP tools. It needs a manifest, `nestbox-extension.json`, and the program the manifest names: a shell script, or any other program that can run on its own.
 
-[`examples/extensions/notes`](../examples/extensions/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes. [`examples/extensions/sample`](../examples/extensions/sample) is one in Python with a package, which Nestbox prepares with uv or pip. [`examples/extensions/post-report`](../examples/extensions/post-report) sends the [report of this computer](#the-report-of-this-computer) to an address. [`examples/extensions/jobs`](../examples/extensions/jobs) runs a script when a session sends it a message, and answers with the result. [Designing an extension](extension-design.md) covers the choices around the fields: kinds, output, and calls from Claude Code.
+[`examples/extensions/notes`](../examples/extensions/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes. [`examples/extensions/sample`](../examples/extensions/sample) is one in Python with a package, which Nestbox prepares with uv or pip. [`examples/extensions/post-report`](../examples/extensions/post-report) sends the [report of this computer](#the-report-of-this-computer) to an address. [`examples/extensions/jobs`](../examples/extensions/jobs) runs a script when a session sends it a message, and answers with the result. [`examples/extensions/relay`](../examples/extensions/relay) carries messages to people and back, through a shared folder. [Designing an extension](extension-design.md) covers the choices around the fields: kinds, output, and calls from Claude Code.
 
 ## Extension or MCP server
 
@@ -775,7 +775,7 @@ The codes an entry of the kind `event` can name; [events.md](events.md) says wha
 
 ### What crosses
 
-This part is the contract, so that an extension can be written against it. Of what crosses this version of Nestbox hands over the `report`, to a program or on the channel of a service, answers `config`, `targets`, `progress` and `ack`, and takes `health` and `page` on a channel; the rest is not there yet. `nestbox api send` takes the options of interface 1 still, `nestbox api progress` those too ([Messages](#messages)). The targets that an extension of interface 2 registers are kept, and sessions see them once this Nestbox runs its `inbox`.
+This part is the contract, so that an extension can be written against it. Of what crosses this version of Nestbox hands over the `report`, to a program or on the channel of a service, answers `config`, `targets`, `progress` and `ack`, and takes `health` and `page` on a channel; this version does not run the rest. `nestbox api send` takes the options of interface 1 still, `nestbox api progress` those too ([Messages](#messages)). The targets that an extension of interface 2 registers are kept, but this version does not run its `inbox`.
 
 Everything that crosses between Nestbox and an extension of interface 2 is an envelope: one JSON object in UTF-8 with these three fields and those of its type beside them.
 
@@ -787,7 +787,7 @@ Everything that crosses between Nestbox and an extension of interface 2 is an en
 
 **Give every request a new `id`,** also after your program has started again: Nestbox keeps the `id` with the message a `send` wrote, takes a second request with the same one for a repetition of the first, and writes nothing. So do not count from 1 at each start; take a random one, or the time with a number. Only a request whose answer was lost is written again with the same `id`.
 
-A time is in RFC 3339 in UTC, as `2026-12-31T09:30:00Z`, a duration is written as `30s`, `30m`, `1h30m` or `2d`. A field without a value is left out, and `null` means the same, but where a table below says "or null". Ignore a field, a `notice`, a reason or an action that you do not know, and the same goes for Nestbox: fields are only added within a number. A name that stands twice in an object, a `\u` escape that is half of a character,, text that is not UTF-8, or more than 64 objects and lists inside one another refuses the envelope. The samples are in [examples/envelopes](../examples/envelopes); Nestbox's own tests read them.
+A time is in RFC 3339 in UTC, as `2026-12-31T09:30:00Z`, a duration is written as `30s`, `30m`, `1h30m` or `2d`. A field without a value is left out, and `null` means the same, but where a table below says "or null". Ignore a field, a `notice`, a reason or an action that you do not know, and the same goes for Nestbox: fields are only added within a number. A name that stands twice in an object, a `\u` escape that is half of a character, text that is not UTF-8, or more than 64 objects and lists inside one another refuses the envelope. The samples are in [examples/envelopes](../examples/envelopes); Nestbox's own tests read them.
 
 <!-- generated: envelope types -->
 

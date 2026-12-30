@@ -1,15 +1,20 @@
 package versions
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
@@ -18,6 +23,7 @@ import (
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/placing"
 	"nestbox/internal/releases"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
@@ -104,12 +110,27 @@ func cut(s, prefix string) (string, bool) {
 	return s[len(prefix):], true
 }
 
+// readsProgram has a fetched program of these tests, one line of the shell's that prints
+// what it is, read and not started: that is no more than its version, and macOS looks at each
+// program file that is new for seconds. placing's tests start one.
+var readsProgram = nestbox.WithReadExe(func(_ context.Context, _ clock.Clock, exe string) (says placing.Says, err error) {
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		return says, err
+	}
+	printed := strings.Trim(strings.TrimPrefix(string(b), "#!/bin/sh\necho "), "'\n")
+	if err := json.Unmarshal([]byte(printed), &says); err != nil {
+		return says, fmt.Errorf("%w: %s: %w", placing.ErrOtherVersion, exe, err)
+	}
+	return says, nil
+})
+
 func newPair(t *testing.T, also ...core.Module) *pair {
 	t.Helper()
 	p := &pair{works: func(string, string, string) bool { return true }, busy: map[string]bool{}, starts: map[string][]string{}, runs: map[string]facts.Run{},
 		site: fakerelease.NewClaude(t), own: fakerelease.NewNestbox(t)}
 	m := New(Options{
-		Nestbox: []nestbox.Option{nestbox.WithSite(p.own.URL, fakerelease.NestboxRepo, p.own.Pub, p.own.Client())},
+		Nestbox: []nestbox.Option{nestbox.WithSite(p.own.URL, fakerelease.NestboxRepo, p.own.Pub, p.own.Client()), readsProgram},
 		Claude: []claude.Option{claude.WithNeeds(func(*settings.Set) []claudecheck.Need { return claudecheck.Always() }),
 			claude.WithDist(func(c core.Core) (download.Dist, error) {
 				return download.New(p.site.Config(t, c.Layout(), "linux-x64", c.Clock(), c.Log()))

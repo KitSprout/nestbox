@@ -218,7 +218,7 @@ func TestARestoreInTheEntryTakesItsThreeFieldsAlone(t *testing.T) {
 		`{}`:                                         "A restore needs either session (an address or an id) or folder (a short name).",
 		`{"session":"w0","folder":"web"}`:            "A restore needs either session (an address or an id) or folder (a short name).",
 		`{"session":"w0","to":"restored"}`:           "The field to needs an absolute path.",
-		`{"session":7}`:                              "The content of a restore has session or folder, and to, each a text.",
+		`{"session":7}`:                              "The content of a change of kind backup_restore does not read: session takes a text, not a number.",
 		`{"folder":"nosuch"}`:                        "This host has no folder nosuch (listed, the entry or removed); nestbox folders lists them.",
 		`{"session":"nosuch"}`:                       "The backups hold no session nosuch; give one of: entry/1, web/1.",
 		`{"session":"w0"}`:                           "All 1 backed-up files of session web/1 are already in place with the backup's content.",

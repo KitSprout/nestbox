@@ -436,3 +436,11 @@ func TestTheTextsNameTheRowsOfTheLists(t *testing.T) {
 		t.Error("the schema of sessions_list names no largest limit")
 	}
 }
+
+// The help of nestbox inbox mark names the states that a message can be marked with.
+func TestTheHelpOfMarkingAMessageNamesTheStatesItTakes(t *testing.T) {
+	code, out, errOut := runCanned(t, cannedClient{}, "inbox", "mark", "--help")
+	if code != 0 || !strings.Contains(out, "read or unread\n") || strings.Contains(out, "skipped") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
+}

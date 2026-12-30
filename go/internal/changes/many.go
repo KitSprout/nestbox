@@ -464,12 +464,12 @@ func (m *Module) claudeOwn(cc stored.Claude) (ccsettings.Value, error) {
 	}
 	content, err := ccsettings.Read(f)
 	if err != nil {
-		return ccsettings.Value{}, change.Refuse("settings_file_unwritable", fmt.Sprintf("%s cannot be read: %v", f.Path, err))
+		return ccsettings.Value{}, change.Refuse("settings_file_unwritable", fmt.Sprintf("%s cannot be read: %v", values.Home(f.Path), err))
 	}
 	v, err := content.Get(content.Find(path))
 	if err != nil {
 		return ccsettings.Value{}, change.Refuse("settings_file_invalid", fmt.Sprintf("%s is not valid JSON or not an object; "+
-			"nothing was changed: %v", f.Path, err))
+			"nothing was changed: %v", values.Home(f.Path), err))
 	}
 	return v, nil
 }

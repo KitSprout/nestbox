@@ -247,7 +247,7 @@ func (m *Module) planDirect(r change.PlanRequest) (change.Plan, error) {
 	}
 	settingRows := len(rows)
 	for _, a := range list.Adds {
-		lines = append(lines, fmt.Sprintf("add folder %s at %s (by nestbox's add: path checks, trust, start)", a.Short, a.Path))
+		lines = append(lines, fmt.Sprintf("add folder %s at %s (by nestbox's add: path checks, trust, start)", a.Short, values.Home(a.Path)))
 	}
 	rows = append(rows, listRows(list)...)
 	var affected []string
@@ -574,7 +574,7 @@ func (m *Module) planRevertDirect(of string, f settings.File, dc stored.Direct) 
 	rows = append(rows, listRows(rv.List)...)
 	var affected []string
 	for _, a := range rv.List.Adds {
-		lines = append(lines, fmt.Sprintf("add folder %s at %s again (by nestbox's add: path checks, trust, start)", a.Short, a.Path))
+		lines = append(lines, fmt.Sprintf("add folder %s at %s again (by nestbox's add: path checks, trust, start)", a.Short, values.Home(a.Path)))
 	}
 	for _, r := range rv.List.Removes {
 		lines = append(lines, fmt.Sprintf("remove folder %s (by nestbox's removal: service stopped, trust taken back where nestbox wrote it)", r.Short))

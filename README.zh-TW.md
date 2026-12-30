@@ -40,7 +40,7 @@ Remote Control 讓你從 Claude App 使用電腦上的 Claude Code 對話；Nest
 - **驗證過的更新**：Claude Code 每個新版本都先驗證，逐一切換服務，失敗就退回原版本。
 - **由主機入口設定其他資料夾**：在手機上加入、停用、設定到期或移除資料夾。
 - **每項一個指令，涵蓋整台主機**：生效中的設定、用量、對話及其上下文用量。
-- **主機上的收件匣**：傳給資料夾的任務會留在收件匣，直到那裡的對話讀取它；哪些訊息自動送進對話，由你設定。
+- **主機上的收件夾**：傳給資料夾的任務會留在收件夾，直到那裡的對話讀取它；哪些訊息自動送進對話，由你設定。
 - **自己的指令**：[擴充功能（英文）](docs/extensions.md)為 Nestbox 增加指令，也為它的對話增加工具，並能和對話互傳訊息。
 
 ## 它不是什麼
@@ -78,7 +78,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 
 </details>
 
-主機入口的資料夾與其他安裝選項，見 [`nestbox install`（英文）](docs/commands.md#nestbox-install---entry-path)。
+主機入口的資料夾與其他安裝選項，見 [`nestbox install`（英文）](docs/commands.md#nestbox-install---entry-path---version-xyz)。
 
 ## 快速開始
 
@@ -121,30 +121,36 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 
    ```console
    $ nestbox sessions
-   ADDRESS           TITLE            STATE  CONTEXT  CACHE  LAST ACTIVE
-   studio/journal/1  journal/1 hello  idle   45k      -      2026-12-16 20:41
+   ADDRESS    TITLE            STATE  CONTEXT  CACHE  LAST ACTIVE
+   journal/1  journal/1 hello  idle   45k      -      2026-12-16 20:41
    ```
+
+   `journal/1` 是 `journal` 的第一個對話；指令、工具與其他對話都用這個位址指稱它。
 
 | 指令 | 做什麼 |
 | --- | --- |
 | [`nestbox status`](docs/commands.md#nestbox-status-name--v) | 每個資料夾是否在線上，不在線上的原因 |
-| [`nestbox add <path>`](docs/commands.md#nestbox-add-path---name-name---expires-time---expire-action-action) | 把資料夾加進清單並啟動它的服務 |
+| [`nestbox add <path>`](docs/commands.md#nestbox-add-path---name-name---expires-time---expire-action-action---yes) | 把資料夾加進清單並啟動它的服務 |
 | [`nestbox remove <name>`](docs/commands.md#nestbox-remove-name---now) | 把資料夾移出清單；它的檔案保留 |
 | [`nestbox restart <name>`](docs/commands.md#nestbox-restart-name----all---now) | 等資料夾閒置後重啟它的服務 |
 | [`nestbox sessions`](docs/commands.md#sessions) | 目前使用帳號的每個進行中的對話，以及它的上下文用量 |
 | [`nestbox claude`](docs/commands.md#claude) | 在清單內的資料夾，用這個終端機開啟 Claude Code，並開啟 Remote Control |
+| [`nestbox inbox`](docs/commands.md#inbox) | 等待中的訊息，以及每則接下來會怎樣 |
 | [`nestbox events`](docs/commands.md#nestbox-events---all) | 需要你處理的事 |
 | [`nestbox changes`](docs/commands.md#nestbox-changes---all) | 等你回答的變更 |
 | [`nestbox settings`](docs/commands.md#settings) | 設定；用 `settings set` 開啟選單修改 |
 | [`nestbox extensions`](docs/commands.md#extensions) | 已安裝的擴充功能；用 `extensions add` 加入一個 |
+| [`nestbox update`](docs/commands.md#update) | 立即更新 Claude Code 與 Nestbox；`nestbox version` 顯示兩者的版本與更新的狀態 |
 
 每個指令都接受 `--help`，除了 `nestbox claude` 也都接受 `--json`；`nestbox help` 列出日常指令，`nestbox help all` 列出其他指令。
 
 ## 在對話裡
 
-- Nestbox 開的每個對話都有它的 [MCP 工具](https://kitsprout.github.io/nestbox/zh-TW/mcp/)：狀態、事件、設定、對話、用量與收件匣。
+- Nestbox 開的每個對話都有它的 [MCP 工具](https://kitsprout.github.io/nestbox/zh-TW/mcp/)：狀態、事件、設定、對話、用量與收件夾。
+- 你在 Nestbox 之外自己開的對話，執行 `nestbox settings set plugin.by_hand on` 並確認後，在清單內的資料夾有其中大部分工具，在其他地方只有查詢。
+- 可以在對話裡說明哪些訊息要進到那裡，例如「把 docs 傳來的訊息帶進來」；變更之前，Claude Code 會先問你。
 - 擴充功能的查詢在那裡也是工具；它的動作則在你允許的地方才是；會收訊息的擴充功能，則用工具 `inbox_send` 傳訊息給它。
-- 只有主機入口或終端機能提出設定的變更；在對話裡，不論變更或還原，Claude Code 都會先問你。
+- 其他設定的變更，只有主機入口或終端機能提出；在對話裡，不論變更或還原，Claude Code 都會先問你。
 - 在終端機上，`nestbox changes confirm <id>` 確認一項變更，`nestbox changes revert <id>` 還原一項已套用的變更。
 
 ## 解除安裝

@@ -757,3 +757,12 @@ func TestTheQuestionsTextIsGivenToTheEntrysHookAloneWhileTheChangeWaits(t *testi
 		t.Errorf("applied: %+v", r)
 	}
 }
+
+// Arguments of the wrong sort are refused in words, not in those of the decoder.
+func TestAnArgumentOfTheWrongSortIsRefusedInWords(t *testing.T) {
+	h := coretest.New(t, coretest.Options{})
+	r := h.Call(coretest.Terminal(), false, coredecl.OpShow, map[string]any{"id": 4})
+	if r.OK || r.Error.Code != api.CodeBadArgs || !strings.Contains(r.Error.Message, "id takes a text, not a number") || strings.Contains(r.Error.Message, "json") {
+		t.Errorf("%+v", r.Error)
+	}
+}

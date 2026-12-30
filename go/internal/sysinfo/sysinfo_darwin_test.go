@@ -9,15 +9,14 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
+	"nestbox/internal/coretest/progtest"
 )
 
 // tool is a stand-in for one of the system's tools: a script that runs body.
 func tool(t *testing.T, body string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "tool")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, p, body)
 	return p
 }
 
@@ -38,7 +37,7 @@ func TestTheMemoryIsNotReadableWhereVMStatFails(t *testing.T) {
 
 // What ps prints counts however it ends, as with 1 for pids that do not exist.
 //
-//gate:slow it starts four programs just written; macOS checks a new file at its first start
+//gate:slow it starts four programs
 func TestTheEndOfPsSaysNothing(t *testing.T) {
 	t.Parallel()
 	for body, want := range map[string]map[int]int64{

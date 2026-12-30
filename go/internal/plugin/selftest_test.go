@@ -19,30 +19,8 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
+	"nestbox/internal/coretest/progtest"
 )
-
-// runner is a shell script every test executable is a link to: it runs the
-// body file beside the link it was started through. The first start of a
-// newly written program is slow on some systems (a first-launch check that
-// grows with the load), so the programs of the tests are not newly written:
-// one script is written and started once, before the tests.
-var runnerPath string
-
-func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "nbplugin")
-	if err != nil {
-		panic(err)
-	}
-	runnerPath = filepath.Join(dir, "runner")
-	script := "#!/bin/sh\nexec /bin/sh \"$(dirname \"$0\")/body\" \"$@\"\n"
-	if err := os.WriteFile(runnerPath, []byte(script), 0o755); err != nil {
-		panic(err)
-	}
-	_ = exec.Command(runnerPath).Run() // the first start
-	code := m.Run()
-	os.RemoveAll(dir)
-	os.Exit(code)
-}
 
 // pluginWith writes the plugin of an executable that runs the shell script
 // body, in a folder whose name has a space, as a macOS path may.
@@ -53,12 +31,7 @@ func pluginWith(t *testing.T, body string) (dir string) {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(root, "nestbox")
-	if err := os.Symlink(runnerPath, exe); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "body"), []byte(body+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, exe, body)
 	dir = filepath.Join(root, "plugin")
 	if err := Write(dir, exe, "1.0.0"); err != nil {
 		t.Fatal(err)
