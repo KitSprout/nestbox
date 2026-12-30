@@ -77,6 +77,7 @@ CREATE TABLE inbox_progress_was (msg_id TEXT NOT NULL REFERENCES inbox_messages 
 INSERT INTO inbox_progress_was SELECT msg_id, receiver, kind, tries, faults, last_at, next_at, result FROM inbox_progress WHERE kind != 'delivery';
 DROP TABLE inbox_progress;
 ALTER TABLE inbox_progress_was RENAME TO inbox_progress;
+ALTER TABLE inbox_messages DROP COLUMN title;
 UPDATE inbox_messages SET kind = 'status' WHERE kind = 'state';
 UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 'launch' THEN 1 WHEN 'events' THEN 4 WHEN 'usage' THEN 2 WHEN 'sessions' THEN 5 WHEN 'inbox' THEN 3 WHEN 'versions' THEN 1 ELSE version END;
 ` + versionsWereMade() + `

@@ -157,7 +157,7 @@ func (s itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
 			}
 		}
 	default:
-		t.Form.From, t.Form.To, t.Form.Labels = form.FromText(r.Message), form.ToText(r.Message), r.Labels
+		t.Form.From, t.Form.To, t.Form.Title, t.Form.Labels = form.FromText(r.Message), form.ToText(r.Message), r.Title, r.Labels
 		if orig, err := stored.Get(tx, r.ReplyTo); r.Kind == KindReply && err == nil {
 			t.Form.SourceMsgID = orig.SourceMsgID
 		}

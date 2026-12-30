@@ -1,1 +1,1 @@
-{"protocol":2,"type":"answer","id":"r-17","error":null,"message":{"id":"msg-01KD7Q2W","kind":"message","state":"read","state_changed_at":"2026-12-31T09:31:00Z","created_at":"2026-12-31T09:30:00Z","to":"person:amy","text":"Lunch?","replies":[]}}
+{"protocol":2,"type":"answer","id":"r-17","error":null,"message":{"id":"msg-01KD7Q2W","kind":"message","state":"read","state_changed_at":"2026-12-31T09:31:00Z","created_at":"2026-12-31T09:30:00Z","title":"Lunch on Monday","to":"person:amy","text":"Lunch?","replies":[]}}

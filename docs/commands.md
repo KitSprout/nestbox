@@ -316,7 +316,7 @@ $ nestbox events ack evt-1
 
 Extensions: programs of their own that add commands to nestbox.
 
-### `nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>] [--handling data] [--person <json>]`
+### `nestbox api send [--text <text>] [--title <title>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>] [--handling data] [--person <json>]`
 
 Send a message into the inbox as an installed extension whose manifest has messages. It is run by the extension's program or a script of yours, as your user, and needs no terminal.
 
@@ -331,6 +331,7 @@ Kind: query.
 | Option | Does |
 | --- | --- |
 | `--text <text>` | the message's text; - reads it from standard input |
+| `--title <title>` | a few words by which you know the message again, one line of at most 100 characters |
 | `--from <extension>` | the extension that sends, by the name it is installed under |
 | `--to <target>` | a folder chosen for the extension, or a session of one; without it the message belongs to no folder |
 | `--reply-to <id>` | the message this answers, sent to the extension by a session |
@@ -855,7 +856,7 @@ The host's inbox: messages for its folders and sessions.
 
 List the inbox's unread and failed messages; --all adds the ended ones, newest first.
 
-A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.
+A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is for. TEXT holds its title, where its sender gave it one, and its first words; `nestbox inbox read` shows all of it.
 
 NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `new session`, a new session opens for it, once fewer than `inbox.new_sessions` are at work; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, `put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for `your answer`, `when open`, `other account`, `needs restart` and `manual`. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
 

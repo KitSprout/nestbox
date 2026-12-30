@@ -59,11 +59,12 @@ class Relay(unittest.TestCase):
             json.dump(data, f)
 
     def test_an_item_is_kept_at_once_and_a_state_is_noted(self):
-        item = {"schema": 1, "id": "msg-1", "kind": "message", "text": "lunch?", "to": "person:amy/docs", "from": "box/notes/1"}
+        item = {"schema": 1, "id": "msg-1", "kind": "message", "title": "Monday", "text": "lunch?", "to": "person:amy/docs", "from": "box/notes/1"}
         r = self.run_relay("take", stdin=json.dumps(item))
         self.assertEqual(r.returncode, 0, r.stderr)
         with open(os.path.join(self.dir, "out", "msg-1.json")) as f:
-            self.assertEqual(json.load(f)["to"], "person:amy/docs")
+            kept = json.load(f)
+        self.assertEqual((kept["to"], kept["title"]), ("person:amy/docs", "Monday"))
         state = {"schema": 1, "id": "msg-2", "kind": "state", "reply_to": "msg-9", "state": "read", "source_msg_id": "srv-9"}
         self.assertEqual(self.run_relay("take", stdin=json.dumps(state)).returncode, 0)
         with open(os.path.join(self.dir, "states.log")) as f:
@@ -82,7 +83,7 @@ class Relay(unittest.TestCase):
         self.write("people.json", people)
         self.write("out/msg-1.json", {"id": "msg-1"})
         self.write("progress/msg-1.json", {"state": "read", "note": "on her phone"})
-        self.write("in/1.json", {"person": {"name": "amy", "device": "laptop"}, "text": "hi", "to": "notes", "id": "srv-1"})
+        self.write("in/1.json", {"person": {"name": "amy", "device": "laptop"}, "title": "Hello", "text": "hi", "to": "notes", "id": "srv-1"})
         self.write("in/2.json", {"person": {"name": "bob"}, "text": "where?", "to": "gone", "id": "srv-2"})
         r = self.run_relay("serve", "--once")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -92,7 +93,7 @@ class Relay(unittest.TestCase):
         self.assertEqual(calls[1]["args"], ["api", "progress", "--id", "msg-1", "--state", "delivered"])
         self.assertEqual(calls[2]["args"], ["api", "progress", "--id", "msg-1", "--state", "read", "--note", "on her phone"])
         sent = [json.loads(c["input"]) for c in calls[3:]]
-        self.assertEqual(sent[0], {"person": {"name": "amy", "device": "laptop"}, "text": "hi", "to": "notes", "id": "srv-1"})
+        self.assertEqual(sent[0], {"person": {"name": "amy", "device": "laptop"}, "title": "Hello", "text": "hi", "to": "notes", "id": "srv-1"})
         # A folder that is not there: written again without it, with a line saying so.
         self.assertEqual(sent[1]["to"], "gone")
         self.assertNotIn("to", sent[2])

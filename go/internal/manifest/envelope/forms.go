@@ -100,6 +100,7 @@ type ReportChoice struct {
 type Item struct {
 	Kind        string   `json:"kind" doc:"the kind of item" need:"yes"`
 	CreatedAt   Time     `json:"created_at" doc:"when it was written" need:"yes"`
+	Title       string   `json:"title,omitempty" doc:"the title that its sender gave it" line:"yes"`
 	Text        string   `json:"text,omitempty" doc:"its text; of an event a sentence that stands on its own"`
 	From        string   `json:"from,omitempty" doc:"who wrote it: a session's address as studio/web/1, or a folder's as studio/web. Left out for a message to a target and for a reply to a target's"`
 	FromTitle   string   `json:"from_title,omitempty" doc:"the title of the session that wrote it"`
@@ -148,6 +149,7 @@ type Page struct {
 
 // Send writes a message into the inbox.
 type Send struct {
+	Title       string   `json:"title,omitempty" doc:"a few words by which the user knows it again, at most 100 characters; a longer one is refused" line:"yes"`
 	Text        string   `json:"text" doc:"the message" need:"yes"`
 	To          string   `json:"to,omitempty" doc:"where it belongs: a folder that the user chose, by its short name, entry, or the address or the id of a session there. Without it and reply_to the message stays in the inbox and belongs to no folder"`
 	ReplyTo     string   `json:"reply_to,omitempty" doc:"the message it answers; to is then left out, and the answer goes where that one came from"`

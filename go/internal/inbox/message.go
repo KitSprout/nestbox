@@ -1,6 +1,7 @@
 package inbox
 
 import (
+	"cmp"
 	"strings"
 
 	"nestbox/internal/core"
@@ -76,12 +77,12 @@ func (m *Module) present(msg Message, title, folder string, answered *Message, m
 		title = personTitle(msg)
 	}
 	h := messaging.Header{ID: msg.ID, From: core.Address(m.c, form.FromText(msg)), Title: title, Handling: how, Task: task,
-		Extension: msg.Source.Type == SourceExtension || msg.Source.Type == SourcePerson, Reply: msg.Kind == KindReply, ReplyTo: msg.ReplyTo}
+		Extension: msg.Source.Type == SourceExtension || msg.Source.Type == SourcePerson, Reply: msg.Kind == KindReply, ReplyTo: msg.ReplyTo, Named: msg.Title}
 	if msg.Source.Type == SourceExtension {
 		h.From = "extension " + msg.Source.ID
 	}
 	if answered != nil {
-		h.ReplyText = form.FirstWords(answered.Body, firstWordsMax)
+		h.ReplyText = cmp.Or(form.OneLine(answered.Title), form.FirstWords(answered.Body, firstWordsMax))
 	}
 	return messaging.Present(h, msg.Body, max)
 }

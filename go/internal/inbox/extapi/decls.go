@@ -35,7 +35,7 @@ func Declare(d *decl.Decl) {
 			{Line: `nestbox api send --from nightly --text "Backup failed: the disk is full"`, Doc: "Send a message that belongs to no folder."},
 			{Line: `nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Backup done"`, Doc: "Send to the folder notes, once for this id, valid for two days."},
 		},
-		Synopsis: "nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>] [--handling data] [--person <json>]",
+		Synopsis: "nestbox api send [--text <text>] [--title <title>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>] [--handling data] [--person <json>]",
 		Kind:     decl.CommandQuery, Group: "extensions",
 		Help: "Send a message into the inbox as an installed extension whose manifest has messages. It is run by the " +
 			"extension's program or a script of yours, as your user, and needs no terminal.",
@@ -52,6 +52,7 @@ func Declare(d *decl.Decl) {
 			"person's answer to a message sent to them from this host. Any other extension is refused with `--person`.",
 		Flags: []decl.Flag{
 			{Name: "text", Value: "text", Doc: "the message's text; - reads it from standard input"},
+			{Name: "title", Value: "title", Doc: "a few words by which you know the message again, one line of at most 100 characters"},
 			{Name: "from", Value: "extension", Doc: "the extension that sends, by the name it is installed under"},
 			{Name: "to", Value: "target", Doc: "a folder chosen for the extension, or a session of one; without it the message belongs to no folder"},
 			{Name: "reply-to", Value: "id", Doc: "the message this answers, sent to the extension by a session"},

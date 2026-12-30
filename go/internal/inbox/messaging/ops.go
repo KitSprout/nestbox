@@ -30,6 +30,7 @@ type Sender struct {
 type Out struct {
 	From    Sender
 	To      string
+	Title   string // "" for none
 	Body    string
 	Labels  []string
 	Expires time.Time // zero: valid until handled
@@ -99,6 +100,7 @@ type Entry struct {
 	// State is the word that the list shows.
 	State     string
 	From, To  string
+	Title     string
 	Excerpt   string
 	CreatedAt time.Time
 	ChangedAt time.Time
@@ -169,6 +171,7 @@ type StatusReply struct {
 type SentRow struct {
 	ID        string    `json:"id"`
 	To        string    `json:"to"`
+	Title     *string   `json:"title"`
 	Excerpt   string    `json:"excerpt"`
 	CreatedAt time.Time `json:"created_at"`
 	// State is the word that the list shows, and Reason why it failed: a code of
@@ -203,6 +206,9 @@ func (e Entry) row() SentRow {
 	r := SentRow{ID: e.ID, To: e.To, Excerpt: e.Excerpt, CreatedAt: e.CreatedAt, State: e.State, Next: e.Next, Replies: []SentReply{}, Remote: e.Remote,
 		ChangedAt: e.ChangedAt}
 	text := func(s string) *string { return &s }
+	if e.Title != "" {
+		r.Title = text(e.Title)
+	}
 	switch {
 	case e.NotSupported:
 		r.Reason = text(reasonNotSupported)
@@ -328,7 +334,7 @@ func (s *Service) send(call *core.Call, a SendArgs) {
 		s.sendAll(call, from, targets, a, exp)
 		return
 	}
-	r, err := s.h.Send(Out{From: from, To: a.To, Body: a.Text, Labels: a.Labels, Expires: exp})
+	r, err := s.h.Send(Out{From: from, To: a.To, Title: a.Title, Body: a.Text, Labels: a.Labels, Expires: exp})
 	if err != nil {
 		failWrite(call, err)
 		return
@@ -352,7 +358,7 @@ func (s *Service) sendAll(call *core.Call, from Sender, targets []string, a Send
 	}
 	outs := make([]Out, len(targets))
 	for i, t := range targets {
-		outs[i] = Out{From: from, To: t, Body: a.Text, Labels: a.Labels, Expires: exp}
+		outs[i] = Out{From: from, To: t, Title: a.Title, Body: a.Text, Labels: a.Labels, Expires: exp}
 	}
 	each, err := s.h.SendAll(outs)
 	if err != nil {
@@ -482,7 +488,7 @@ func (s *Service) replyTo(call *core.Call, a ReplyArgs, from Sender) {
 		fail(call, "reply_refused", "Message %s is from nestbox itself, which takes no reply.", a.ID)
 		return
 	}
-	r, err := s.h.Send(Out{From: from, To: e.SenderID, Body: a.Text, ReplyTo: a.ID, Outside: !isHandler(e, from)})
+	r, err := s.h.Send(Out{From: from, To: e.SenderID, Title: a.Title, Body: a.Text, ReplyTo: a.ID, Outside: !isHandler(e, from)})
 	if err != nil {
 		failWrite(call, err)
 		return
@@ -597,7 +603,7 @@ func statusText(r StatusReply, address func(string) string) string {
 	}
 	var b strings.Builder
 	for _, e := range r.entries {
-		words := []rune(e.Excerpt)
+		words := []rune(cmp.Or(strings.Join(strings.Fields(e.Title), " "), e.Excerpt))
 		if len(words) > statusWords {
 			words = append(words[:statusWords], []rune("...")...)
 		}

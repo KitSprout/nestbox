@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
@@ -39,6 +40,7 @@ type Draft struct {
 	Kind        string
 	Source      Source
 	To          string
+	Title       string // a few words, one line; "" for none
 	Body        string
 	Labels      []string
 	ExpiresAt   time.Time // zero: valid until handled
@@ -208,6 +210,22 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 	return out, nil
 }
 
+// titleMax is the longest title of a message.
+//
+//nestbox:fixed message_title_max
+const titleMax = 100
+
+// titleRefusal says why a message cannot have the title; "" where it can.
+func titleRefusal(title string) string {
+	switch n := utf8.RuneCountInString(title); {
+	case strings.ContainsFunc(title, func(r rune) bool { return r == '\u2028' || r == '\u2029' || r == '\u0085' || r >= '\n' && r <= '\r' }):
+		return "The title has a line break; give it one line, and put the rest into the text. Nothing was sent."
+	case n > titleMax:
+		return fmt.Sprintf("The title has %d characters, over the %d that one can have; shorten it, and put the rest into the text. Nothing was sent.", n, titleMax)
+	}
+	return ""
+}
+
 // check runs the checks in order and builds the record; nil without a
 // refusal is a duplicate. counted are the messages of each sender already
 // checked in this write, which count against the rate and are counted here.
@@ -254,7 +272,7 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 		}
 	}
 	r := &stored.Record{Message: Message{Schema: schema, ID: "msg-" + logx.NewCID(now), Kind: d.Kind, Source: d.Source,
-		Target: t.Target, Body: d.Body, CreatedAt: now, ReplyTo: d.ReplyTo, Event: d.Event, Labels: d.Labels,
+		Target: t.Target, Title: d.Title, Body: d.Body, CreatedAt: now, ReplyTo: d.ReplyTo, Event: d.Event, Labels: d.Labels,
 		SourceMsgID: d.SourceMsgID, Handling: d.Handling, Person: d.Person,
 		Organization: parties.Account(m.c, w, d.Source, t)}}
 	if fromPerson {
@@ -312,6 +330,9 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 			return nil, &Refusal{Reason: ReasonRate, Message: fmt.Sprintf("%s sent %d messages in the last minute, "+
 				"the most messaging.rate_per_minute allows; wait and send again.", who, l.V)}, nil
 		}
+	}
+	if why := titleRefusal(d.Title); why != "" {
+		return nil, &Refusal{Reason: ReasonSize, Message: why}, nil
 	}
 	if l := keyMaxBody.Get(set); !l.Off || via != nil && via.Inbox.MaxTextKB > 0 {
 		limit, what := l.V, "messaging.max_body_kb"

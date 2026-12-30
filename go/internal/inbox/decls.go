@@ -347,7 +347,7 @@ func (*Module) Declare(d *decl.Decl) {
 				"`answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no " +
 				"session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not " +
 				"say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is " +
-				"for. TEXT holds its first words; `nestbox inbox read` shows " +
+				"for. TEXT holds its title, where its sender gave it one, and its first words; `nestbox inbox read` shows " +
 				"all of it.\n\n" +
 				"NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): " +
 				"`next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; " +
@@ -373,7 +373,7 @@ func (*Module) Declare(d *decl.Decl) {
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"},
 					{Head: "NEXT", Field: "next.action", After: "next.at", Else: "unclaimed.reason", Words: form.NextWords()}, {Head: "FROM", Field: "from", Key: true, Address: true},
 					{Head: "TO", Field: "to", Key: true, Address: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "SESSION", Field: "session", Key: true, Address: true},
-					{Head: "TEXT", Field: "excerpt", Sentence: true}},
+					{Head: "TEXT", Field: "excerpt", Lead: "title", Sentence: true}},
 				Below: form.Below}},
 		decl.Command{Name: "inbox read", JSON: form.AnswerOne{}, Schema: 3, TextOfReply: true, Answer: form.AnswerRead, Verbose: form.VerboseRead, Brief: "show one message",
 			Examples: []decl.Example{

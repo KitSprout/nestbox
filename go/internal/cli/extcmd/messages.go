@@ -189,6 +189,7 @@ func (s *standing) also(more string) { s.said = strings.TrimSpace(s.said + " " +
 
 // apiInput is the JSON object nestbox api send reads without --text.
 type apiInput struct {
+	Title    string   `json:"title"`
 	Text     string   `json:"text"`
 	From     string   `json:"from"`
 	To       string   `json:"to"`
@@ -216,7 +217,7 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 		}
 		return ""
 	}
-	a := extform.APISendArgs{From: last("from"), To: last("to"), Text: last("text"), ReplyTo: last("reply-to"),
+	a := extform.APISendArgs{From: last("from"), To: last("to"), Title: last("title"), Text: last("text"), ReplyTo: last("reply-to"),
 		ID: last("id"), Labels: p.Flags["label"], Expires: last("expires"), Handling: last("handling")}
 	_, typed := p.Flags["text"]
 	switch {
@@ -241,7 +242,7 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 			to *string
 			v  string
 		}{{&a.From, in.From}, {&a.To, in.To}, {&a.ReplyTo, in.ReplyTo},
-			{&a.ID, in.ID}, {&a.Expires, in.Expires}, {&a.Handling, in.Handling}} {
+			{&a.ID, in.ID}, {&a.Title, in.Title}, {&a.Expires, in.Expires}, {&a.Handling, in.Handling}} {
 			if *f.to == "" {
 				*f.to = f.v
 			}

@@ -179,6 +179,7 @@ type APISendArgs struct {
 	From       string   `json:"from"`
 	Credential string   `json:"credential"`
 	To         string   `json:"to,omitempty"`
+	Title      string   `json:"title,omitempty"`
 	Text       string   `json:"text"`
 	ReplyTo    string   `json:"reply_to,omitempty"`
 	ID         string   `json:"id,omitempty"`

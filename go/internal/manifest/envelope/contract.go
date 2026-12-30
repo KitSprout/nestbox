@@ -74,10 +74,10 @@ func typeOf(name string) decl.ProtocolType {
 var (
 	KindMessage = decl.ItemKind{Name: manifest.TakesMessage,
 		Doc:    "A message to the extension, or to a target that it registered.",
-		Fields: []string{"text", "from", "from_title", "to", "labels", "expires_at"}, Needs: []string{"text", "to"}}
+		Fields: []string{"text", "title", "from", "from_title", "to", "labels", "expires_at"}, Needs: []string{"text", "to"}}
 	KindReply = decl.ItemKind{Name: manifest.TakesReply,
 		Doc:    "An answer to a message that the extension wrote.",
-		Fields: []string{"text", "from", "from_title", "to", "labels", "expires_at", "reply_to", "source_msg_id"}, Needs: []string{"text", "to", "reply_to"}}
+		Fields: []string{"text", "title", "from", "from_title", "to", "labels", "expires_at", "reply_to", "source_msg_id"}, Needs: []string{"text", "to", "reply_to"}}
 	KindState = decl.ItemKind{Name: manifest.TakesState,
 		Doc:    "A new state of a message that the extension wrote.",
 		Fields: []string{"reply_to", "source_msg_id", "state", "reason"}, Needs: []string{"reply_to", "state"}, States: manifest.MessageStates}

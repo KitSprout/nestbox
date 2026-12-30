@@ -26,6 +26,7 @@ type Form struct {
 	ID      string    `json:"id"`
 	Kind    string    `json:"kind"`
 	At      time.Time `json:"at"`
+	Title   string    `json:"title,omitempty"`
 	Text    string    `json:"text"`
 	From    string    `json:"from,omitempty"`
 	To      string    `json:"to,omitempty"`

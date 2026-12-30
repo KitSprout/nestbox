@@ -149,6 +149,8 @@ INSERT INTO inbox_progress_next (msg_id, receiver, kind, tries, faults, last_at,
 DROP TABLE inbox_progress;
 ALTER TABLE inbox_progress_next RENAME TO inbox_progress;
 CREATE TRIGGER inbox_progress_gone AFTER DELETE ON inbox_messages BEGIN DELETE FROM inbox_progress WHERE msg_id = old.id; END;`},
+	// What the user knows a message again by, where its sender gave it.
+	{Version: 5, SQL: `ALTER TABLE inbox_messages ADD COLUMN title TEXT NOT NULL DEFAULT '';`},
 }
 
 // MS is a time as the tables keep it, in milliseconds; 0 for none.

@@ -1,1 +1,1 @@
-{"protocol":2,"type":"send","id":"r-1","text":"The backup failed: the disk is full.","to":"docs","source_msg_id":"backup-2026-12-31","labels":["backup"],"expires_at":"2d","handling":"data"}
+{"protocol":2,"type":"send","id":"r-1","title":"Backup of 31 December","text":"The backup failed: the disk is full.","to":"docs","source_msg_id":"backup-2026-12-31","labels":["backup"],"expires_at":"2d","handling":"data"}

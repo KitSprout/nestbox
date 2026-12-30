@@ -16,7 +16,7 @@ The shared folder, the setting dir:
     people.json         {"people": [{"name", "title", "folders"}]}, kept by the other side
     out/<id>.json       what was handed over, one file each: the other side reads these
     progress/<id>.json  {"state", "note"}: how far a message has come, written by the other side
-    in/<file>.json      {"person": {"name", ...}, "text", "to", "id", "reply_to"}: a person's message
+    in/<file>.json      {"person": {"name", ...}, "title", "text", "to", "id", "reply_to"}: a person's message
     states.log          one line for each state handed back
 """
 
@@ -117,7 +117,7 @@ def bring_in():
                 m = json.load(f)
         except (OSError, ValueError):
             continue
-        sent = {k: m[k] for k in ("person", "text", "to", "id", "reply_to") if m.get(k)}
+        sent = {k: m[k] for k in ("person", "title", "text", "to", "id", "reply_to") if m.get(k)}
         code = nestbox("send", data=sent)
         if code == 3 and sent.get("to") and not sent.get("reply_to"):
             sent["text"] = "(Sent to the folder %s, which is not there.)\n%s" % (sent.pop("to"), sent["text"])

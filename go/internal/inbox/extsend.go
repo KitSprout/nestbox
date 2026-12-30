@@ -76,7 +76,7 @@ func (m *Module) apiSend(call *core.Call) {
 func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 	now := m.c.Now()
 	src := Source{Type: SourceExtension, ID: a.From, Address: extform.Address(a.From)}
-	d := Draft{Kind: KindMessage, Source: src, To: a.To, Body: a.Text, Labels: a.Labels, ReplyTo: a.ReplyTo, SourceMsgID: a.ID,
+	d := Draft{Kind: KindMessage, Source: src, To: a.To, Title: a.Title, Body: a.Text, Labels: a.Labels, ReplyTo: a.ReplyTo, SourceMsgID: a.ID,
 		Handling: a.Handling}
 	sending, ok := core.Extensions(m.c).Sending(a.From)
 	if !ok || !sending.Holds(a.Credential) {

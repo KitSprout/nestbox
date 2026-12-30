@@ -168,6 +168,9 @@ func (r ListText) noted(row map[string]json.RawMessage, col decl.Column) string 
 			v += " (" + sh + "%)"
 		}
 	}
+	if lead := r.cell(member(row, col.Lead), decl.Column{}); col.Lead != "" && v != "" && lead != "" {
+		v = lead + ": " + v
+	}
 	if v != "" && col.After != "" {
 		if at := r.cell(member(row, col.After), decl.Column{Time: true}); at != "" {
 			v += " " + at

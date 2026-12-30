@@ -873,8 +873,8 @@ An item has a `kind`. The manifest says which kinds the extension takes, and a n
 
 | Kind | What it is | Fields beside `kind` and `created_at`; those in bold are always there | `state` |
 | --- | --- | --- | --- |
-| `message` | A message to the extension, or to a target that it registered. | **text**, from, from_title, **to**, labels, expires_at | - |
-| `reply` | An answer to a message that the extension wrote. | **text**, from, from_title, **to**, labels, expires_at, **reply_to**, source_msg_id | - |
+| `message` | A message to the extension, or to a target that it registered. | **text**, title, from, from_title, **to**, labels, expires_at | - |
+| `reply` | An answer to a message that the extension wrote. | **text**, title, from, from_title, **to**, labels, expires_at, **reply_to**, source_msg_id | - |
 | `state` | A new state of a message that the extension wrote. | **reply_to**, source_msg_id, **state**, reason | `unclaimed`, `unread`, `read`, `expired`, `deleted` |
 | `event` | An event of Nestbox that opened or ended. | **text**, **event** | - |
 
@@ -987,6 +987,7 @@ Something for the extension, such as a message; its id is the same each time it 
 | --- | --- | --- |
 | `kind` | a text | always there: the kind of item |
 | `created_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: when it was written |
+| `title` | a text | the title that its sender gave it |
 | `text` | a text | its text; of an event a sentence that stands on its own |
 | `from` | a text | who wrote it: a session's address as studio/web/1, or a folder's as studio/web. Left out for a message to a target and for a reply to a target's |
 | `from_title` | a text | the title of the session that wrote it |
@@ -1163,6 +1164,7 @@ It writes a message into the inbox.
 
 | Field | Holds | Meaning |
 | --- | --- | --- |
+| `title` | a text | a few words by which the user knows it again, at most 100 characters; a longer one is refused |
 | `text` | a text | always there: the message |
 | `to` | a text | where it belongs: a folder that the user chose, by its short name, entry, or the address or the id of a session there. Without it and reply_to the message stays in the inbox and belongs to no folder |
 | `reply_to` | a text | the message it answers; to is then left out, and the answer goes where that one came from |
@@ -1181,7 +1183,7 @@ It writes a message into the inbox.
 | `group` | a text | an inbox extension's only: the group it was sent to, where it was sent to one |
 
 ```json
-{"protocol":2,"type":"send","id":"r-1","text":"The backup failed: the disk is full.","to":"docs","source_msg_id":"backup-2026-12-31","labels":["backup"],"expires_at":"2d","handling":"data"}
+{"protocol":2,"type":"send","id":"r-1","title":"Backup of 31 December","text":"The backup failed: the disk is full.","to":"docs","source_msg_id":"backup-2026-12-31","labels":["backup"],"expires_at":"2d","handling":"data"}
 ```
 
 Samples: [send-reply](../examples/envelopes/2/send-reply.json), [send-target](../examples/envelopes/2/send-target.json)
@@ -1354,6 +1356,7 @@ Its answer, beside `error`:
 | `rows[].created_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: when it was written |
 | `rows[].from` | a text | who wrote it, as in an item; left out for a message to a target |
 | `rows[].from_title` | a text | the title of the session that wrote it |
+| `rows[].title` | a text | the title that its sender gave it |
 | `rows[].to` | a text | whom it is for: extension:\<name>, or a target of its own |
 | `rows[].labels` | a list: each a text | its labels |
 | `rows[].expires_at` | a time in UTC, as `2026-12-31T09:30:00Z` | the end of its validity |
@@ -1405,7 +1408,7 @@ Its answer, beside `error`:
 | `message` | [object](#whole-message) | always there: the message, whole |
 
 ```json
-{"protocol":2,"type":"answer","id":"r-17","error":null,"message":{"id":"msg-01KD7Q2W","kind":"message","state":"read","state_changed_at":"2026-12-31T09:31:00Z","created_at":"2026-12-31T09:30:00Z","to":"person:amy","text":"Lunch?","replies":[]}}
+{"protocol":2,"type":"answer","id":"r-17","error":null,"message":{"id":"msg-01KD7Q2W","kind":"message","state":"read","state_changed_at":"2026-12-31T09:31:00Z","created_at":"2026-12-31T09:30:00Z","title":"Lunch on Monday","to":"person:amy","text":"Lunch?","replies":[]}}
 ```
 
 #### Envelope `inbox_mark`
@@ -1466,10 +1469,11 @@ It answers a message.
 | Field | Holds | Meaning |
 | --- | --- | --- |
 | `message_id` | a text | always there: the message it answers, by its id |
+| `title` | a text | as in send |
 | `text` | a text | always there: the answer |
 
 ```json
-{"protocol":2,"type":"inbox_reply","id":"r-21","message_id":"msg-01KD7Q2W","text":"It is online."}
+{"protocol":2,"type":"inbox_reply","id":"r-21","message_id":"msg-01KD7Q2W","title":"The demo","text":"It is online."}
 ```
 
 Its answer, beside `error`:
@@ -1538,6 +1542,7 @@ Its answer, beside `error`:
 | `created_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: when it was written |
 | `from` | a text | who wrote it, as in an item; left out for a message to a target |
 | `from_title` | a text | the title of the session that wrote it |
+| `title` | a text | the title that its sender gave it |
 | `to` | a text | whom it is for: extension:\<name>, or a target of its own |
 | `labels` | a list: each a text | its labels |
 | `expires_at` | a time in UTC, as `2026-12-31T09:30:00Z` | the end of its validity |

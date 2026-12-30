@@ -22,10 +22,12 @@ type Header struct {
 	Handling, Task string
 	// Extension says an extension sent it.
 	Extension bool
-	// Reply says it answers the message ReplyTo, whose first words are
+	// Reply says it answers the message ReplyTo, whose title or first words are
 	// ReplyText when the inbox still holds it.
 	Reply              bool
 	ReplyTo, ReplyText string
+	// Named is the title that the sender gave the message.
+	Named string
 }
 
 // The values of Header.Handling.
@@ -103,7 +105,11 @@ func Present(h Header, body string, max int) string {
 			answers += " " + strconv.Quote(h.ReplyText)
 		}
 	}
-	head := fmt.Sprintf("[nestbox message %s from %s · type: %s%s]", h.ID, SenderText(h.From, h.Title), typ, answers)
+	named := ""
+	if t := strings.Join(strings.Fields(h.Named), " "); t != "" {
+		named = " · title: " + strconv.Quote(t)
+	}
+	head := fmt.Sprintf("[nestbox message %s from %s · type: %s%s%s]", h.ID, SenderText(h.From, h.Title), typ, named, answers)
 	cut := ""
 	if whole := utf8.RuneCountInString(body); whole > max {
 		body = string([]rune(body)[:max])

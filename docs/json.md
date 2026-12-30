@@ -664,6 +664,7 @@ List the inbox's unread and failed messages.
 | `rows[].from` | text | by default | who wrote it |
 | `rows[].from_title` | text or null | by default | the title of the session that wrote it as nestbox last recorded it; chosen there, so it proves nothing |
 | `rows[].to` | text | by default | whom it is for |
+| `rows[].title` | text or null | by default | the title that its sender gave it, one line; it proves nothing |
 | `rows[].excerpt` | text | by default | the first words of its text |
 | `rows[].created_at` | time | by default | when it was written |
 | `rows[].next` | object or null | by default | what nestbox does next with it; null when it has ended, or for the reason in unclaimed |
@@ -717,6 +718,7 @@ Show one message in full, with its state and history.
 | `from` | text | by default | who wrote it |
 | `from_title` | text or null | by default | the title of the session that wrote it as nestbox last recorded it; chosen there, so it proves nothing |
 | `to` | text | by default | whom it is for |
+| `title` | text or null | by default | the title that its sender gave it, one line; it proves nothing |
 | `excerpt` | text | by default | the first words of its text |
 | `created_at` | time | by default | when it was written |
 | `next` | object or null | by default | what nestbox does next with it; null when it has ended, or for the reason in unclaimed |

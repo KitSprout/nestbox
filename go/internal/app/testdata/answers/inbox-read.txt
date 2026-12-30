@@ -3,6 +3,7 @@ State:         answered
 From:          entry/1 "setup"
 To:            web
 Received:      2026-12-31 09:00
+Title:         Build of the week
 Labels:        ci
 Session:       web/1
 Looked at by:  session cse_gone (2026-12-31 09:01)
