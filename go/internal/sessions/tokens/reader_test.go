@@ -33,12 +33,13 @@ func write(t *testing.T, path, text string, flag int, when time.Duration) {
 // same has r count what a reader that knows nothing yet counts.
 func same(t *testing.T, r *Reader, root, when string, from, to time.Duration) []Row {
 	t.Helper()
-	got, own, err := r.Count(context.Background(), root, nine.Add(from), nine.Add(to), nil)
-	fresh, freshOwn, freshErr := new(Reader).Count(context.Background(), root, nine.Add(from), nine.Add(to), nil)
-	if !reflect.DeepEqual(got, fresh) || own != freshOwn || errors.Is(err, ErrForm) != errors.Is(freshErr, ErrForm) || (err == nil) != (freshErr == nil) {
-		t.Fatalf("%s:\n%+v %v %v\nfrom the beginning\n%+v %v %v", when, got, own, err, fresh, freshOwn, freshErr)
+	p := Period{From: nine.Add(from), To: nine.Add(to), GiveUp: nine.Add(from + time.Hour)} // the first hour is given up
+	got, err := r.Count(context.Background(), root, p, nil)
+	fresh, freshErr := new(Reader).Count(context.Background(), root, p, nil)
+	if !reflect.DeepEqual(got, fresh) || errors.Is(err, ErrForm) != errors.Is(freshErr, ErrForm) || (err == nil) != (freshErr == nil) {
+		t.Fatalf("%s:\n%+v %v\nfrom the beginning\n%+v %v", when, got, err, fresh, freshErr)
 	}
-	return got
+	return got.Rows
 }
 
 func TestASecondCountReadsOnlyWhatIsNew(t *testing.T) {
@@ -91,7 +92,7 @@ func TestALineInAnotherFormFailsTheCountsOfItsHourAlone(t *testing.T) {
 	bad := strings.Replace(answer("m2", "s1", at(2*time.Minute), "large", 0, 1, 0, 0, 0), `"output_tokens":1,`, ``, 1)
 	write(t, path, bad+"\n", os.O_APPEND, 3*time.Minute)
 	for range 2 {
-		if _, _, err := r.Count(context.Background(), root, nine, nine.Add(time.Hour), nil); !errors.Is(err, ErrForm) {
+		if _, err := r.Count(context.Background(), root, Period{From: nine, To: nine.Add(time.Hour)}, nil); !errors.Is(err, ErrForm) {
 			t.Fatalf("%v", err)
 		}
 	}
@@ -132,11 +133,15 @@ func remembersAsOneThatDoesNot(t *testing.T, seed uint64) {
 				if rnd.IntN(3) > 0 {
 					n++
 				}
-				switch model := "large"; rnd.IntN(12) {
+				switch model := "large"; rnd.IntN(14) {
 				case 0:
 					b.WriteString(ownerLine(fmt.Sprintf("s%d", s), "home") + "\n")
 				case 1:
 					b.WriteString(`{"type":"assistant"` + "\n")
+				case 12:
+					b.WriteString(`{"type":"assistant","message":{}}` + "\n")
+				case 13:
+					b.WriteString(`{"type":"assistant","timestamp":"` + at(now) + `"}` + "\n")
 				case 2:
 					model = claudetext.Synthetic
 					fallthrough
