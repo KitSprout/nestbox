@@ -19,17 +19,18 @@ import (
 // Measured of Claude Code, each once or a few times, with 2.1.352, and idle and busy with
 // 2.1.358 too: the idle session begins a turn, whose UserPromptSubmit is given the whole
 // text and whose Stop has stop_hook_active true. In a tool call the text is kept until the
-// call has ended and is then taken in the same turn. While a question waits for a person it
-// is kept: answered, it comes in within the turn; left with Esc, it begins a turn of its
-// own; broken off from outside it is lost, and no turn begins. The hook waits on while
-// turns begin and end, and is not among the background_tasks of a Stop. On Interrupt none
-// is started (the hooks page). Past its timeout the hook is ended without a word. The end
-// of the session, and its archiving, end it with SIGTERM before SessionEnd runs. A session
-// that is killed hard leaves it alive.
+// call has ended and is then taken in the same turn; in a turn without a further tool it
+// begins one of its own right after. While a question waits for a person it is kept:
+// answered, it comes in within the turn; left with Esc, it begins a turn of its own; broken
+// off from outside it is lost, and no turn begins. The hook waits on while turns begin, end
+// and are interrupted, and is not among the background_tasks of a Stop. One that
+// UserPromptSubmit starts is started for the prompt of a wake too. A session that skips
+// permission questions is woken without crossSessionInbound, and one of claude --bg without
+// a prompt begins its first turn so. On Interrupt none is started (the hooks page). Past
+// its timeout the hook is ended without a word. The end of the session, and its archiving,
+// end it with SIGTERM before SessionEnd runs. A session that is killed hard leaves it alive.
 //
 // Not measured, and so only the stand-in's own choice:
-//   - what a session that skips permission questions does with it (it comes in);
-//   - a text that comes in a turn without a further tool (it begins a turn, as a line);
 //   - stop_hook_active at the end of a turn that such a text only joined (false);
 //   - that SIGTERM goes to the process that the entry names and not to what that one
 //     started, and that the timeout ends it with SIGKILL, in the same way;

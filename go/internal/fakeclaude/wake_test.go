@@ -13,9 +13,15 @@ import (
 // withWaiter registers, beside every hook, one that waits to wake its session, armed when it
 // starts and after each turn.
 func withWaiter(seconds int) []HookOn {
-	r := &Rewake{Seconds: seconds}
-	return append(append([]HookOn{}, everyHook...), HookOn{Event: "SessionStart", Word: "Wait", Rewake: r}, HookOn{Event: "Stop", Word: "Wait", Rewake: r},
-		HookOn{Event: "Interrupt", Word: "Wait", Rewake: r})
+	return waiterAt(seconds, "SessionStart", "Stop", "Interrupt") // the last starts none
+}
+
+func waiterAt(seconds int, events ...string) []HookOn {
+	out := append([]HookOn{}, everyHook...)
+	for _, e := range events {
+		out = append(out, HookOn{Event: e, Word: "Wait", Rewake: &Rewake{Seconds: seconds}})
+	}
+	return out
 }
 
 // waiters are the process ids of all that waited so far.
@@ -129,6 +135,35 @@ func TestAWakeIsLostWithAQuestionThatIsBrokenOffFromOutside(t *testing.T) {
 	s.send("two")
 	s.waitEvents("UserPromptSubmit one", "PreToolUse", "PermissionRequest", "Interrupt", "UserPromptSubmit two", "Stop")
 	s.waitWaiters(2) // the first one, and that of the turn that ended
+}
+
+// One that is started as a turn begins waits on after that turn was interrupted, and one is
+// started for the prompt of a wake too.
+func TestAHookThatAPromptStartedOutlivesAnInterruptedTurn(t *testing.T) {
+	t.Parallel()
+	s := serviceLines(t, Session{Registered: waiterAt(0, "UserPromptSubmit"), Script: "pause"})
+	s.waitStatus("idle")
+	s.send("one")
+	s.waitStatus("busy")
+	s.waitWaiters(1)
+	s.touch("interrupt", "")
+	s.waitEvents("UserPromptSubmit one", "Interrupt")
+	s.waitStatus("idle")
+	s.wake("look")
+	s.waitWaiters(2)
+	s.touch("pause.2.release", "")
+	s.waitEvents("UserPromptSubmit one", "Interrupt", "UserPromptSubmit "+feedback("UserPromptSubmit", "look"), "Stop")
+}
+
+// A session of claude --bg without a prompt begins its first turn with a wake, and one that
+// skips permission questions is woken though it lets no line in.
+func TestAWakeNeedsNoPromptBeforeItAndNoSettingThatLetsLinesIn(t *testing.T) {
+	t.Parallel()
+	s, _ := backgroundLines(t, Session{Registered: waiterAt(0, "SessionStart")})
+	s.waitWaiters(1)
+	s.touch("mode", "bypassPermissions")
+	s.wake("look")
+	s.waitEvents("UserPromptSubmit "+feedback("SessionStart:startup", "look"), "Stop")
 }
 
 // Past its time, and when its session ends, a waiting hook is ended without a word; a
