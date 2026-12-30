@@ -3,16 +3,20 @@ package integration
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"nestbox/internal/app"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/coretest/formone"
+	"nestbox/internal/download"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
@@ -138,6 +142,24 @@ func (o *older) claudeSite(inUse string) *fakerelease.ClaudeSite {
 	return site
 }
 
+// laterClaude is a Claude Code after nextClaude.
+const laterClaude = "2.1.370"
+
+// offer has the site name version v, the stand-in too, as its latest.
+func offer(t *testing.T, site *fakerelease.ClaudeSite, v string) {
+	t.Helper()
+	plat, err := download.Platform()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.ReadFile(fakeClaude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site.AddVersion(t, v, plat, exe)
+	site.SetChannel("latest", v)
+}
+
 // onClaude fails unless every folder's service runs that Claude Code and no
 // version was rolled back.
 func (o *older) onClaude(want string) {
@@ -150,6 +172,19 @@ func (o *older) onClaude(want string) {
 	}
 	if ev := o.recordedEvents("version_rolled_back"); len(ev) != 0 {
 		o.t.Errorf("a version was rolled back: %v", ev)
+	}
+}
+
+// backOnClaude fails unless the keeper of the release before has every service from that
+// Claude Code. The process does not tell: the program that a scenario plants as the first
+// one starts another file.
+func (o *older) backOnClaude(want string) {
+	o.t.Helper()
+	lay := o.p.layout(o.home)
+	b, err := os.ReadFile(lay.KeeperState())
+	all, want := filepath.Join(lay.Data, "versions", "claude")+"/", lay.ClaudeExe(want)
+	if n := strings.Count(string(b), want); err != nil || n <= len(o.folders) || n != strings.Count(string(b), all) || len(o.running()) != len(o.folders)+1 {
+		o.t.Errorf("not every service is of %s (%v)\n%s", want, err, o.logLines("claude.", "service.start"))
 	}
 }
 
@@ -197,28 +232,47 @@ func TestTheUpdateNamedOnAHostBelowTheMinimumBringsEveryServiceOnline(t *testing
 	o.sys.down()
 }
 
+// oldRelease names a release site that has the release before alone, which reads
+// the data of form 1.
+func (o *older) oldRelease() []string {
+	o.t.Helper()
+	b, err := os.ReadFile(o.before)
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	site := fakerelease.NewNestbox(o.t)
+	site.PublishInfo(releases.Info{Version: oldVersion, MinimumCompatible: oldVersion, ConvertsFrom: oldVersion,
+		Reads: map[string]int{"database": 1, "settings": 1, "switch": 1, "backup_set": 1, "spool": 1, "session_backup": 1}}, b)
+	return []string{"NESTBOX_TEST_RELEASE_SITE=" + site.URL, "NESTBOX_TEST_RELEASE_REPO=" + fakerelease.NestboxRepo,
+		"NESTBOX_TEST_RELEASE_KEY=" + site.KeyBase64()}
+}
+
 // The program of the release before, built from its tag, goes to this one by
 // its own nestbox update, its services running. First no service comes online on this
 // version: everything goes back, and that release runs on the data it had, byte
 // for byte. Asked again it switches, and what it had stored is there. An install of
-// that release puts the copy back once it is confirmed and brings the host to it again.
+// that release puts the copy back once it is confirmed and brings the host to it again, with
+// the Claude Code and the extensions of then; one that needs this version rests there. The
+// next update brings all of it forward once more, a folder that is turned off included.
 func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	before := releaseProgram(t) // alone, not beside scenarios whose waits are real time
 	scenario(t)
 	o := olderOf(t, before, func(o *older) { ofTheRelease(t, o.p.layout(o.home)) }, "web", "docs", "off")
 	lay := o.p.layout(o.home)
-	addCI(t, o)
+	ci, notes := addCI(t, o), addNotes(t, o)
 	o.confirmAtTerminal("disable", "off", "--now")
 	if !eventually(func() bool { _, on := o.running()["off"]; return !on }) {
 		t.Fatalf("the folder turned off still runs\n%s", o.logLines(`"off"`))
 	}
 	o.folders = []string{"web", "docs"}
+	claude := o.claudeSite(activeClaude)
+	o.hurry()
 	o.released("")
-	send := func(tool, body string) string {
+	send := func(to, tool, body string) string {
 		t.Helper()
 		id := fmt.Sprintf("s-%d", dropSeq.Add(1))
 		hookAs(t, o.session, o.pids["web"], "SessionStart", id)
-		out, isErr := toolText(t, ask(t, o.session, o.pids["web"], "send-"+id, call(1, tool, map[string]any{"to": "docs", body: "look at the logs"}))[1])
+		out, isErr := toolText(t, ask(t, o.session, o.pids["web"], "send-"+id, call(1, tool, map[string]any{"to": to, body: "look at the logs"}))[1])
 		if msg := reMsg.FindString(out); msg != "" && !isErr {
 			return msg
 		}
@@ -229,7 +283,7 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	if err != nil || !strings.HasPrefix(string(settings), "schema = 1\n# my host\n") {
 		t.Fatalf("the settings of the release before: %v\n%s", err, settings)
 	}
-	first := send("send", "body")
+	first := send("docs", "send", "body")
 	// has checks what the host had, on the version v.
 	has := func(v string, messages ...string) {
 		t.Helper()
@@ -276,7 +330,7 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 		t.Errorf("the way back is not told: %s", o.command("events", "--all"))
 	}
 	o.look()
-	second := send("send", "body")
+	second := send("docs", "send", "body")
 
 	if err := os.Remove(o.refuse()); err != nil {
 		t.Fatal(err)
@@ -292,20 +346,40 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	if n := len(o.openEvents("nestbox_update_waiting")); n != 0 {
 		t.Errorf("%d notices are open", n)
 	}
-	lost := send("inbox_send", "text")
+	lost := send("docs", "inbox_send", "text")
 
-	b, err := os.ReadFile(before)
-	if err != nil {
-		t.Fatal(err)
+	// Claude Code and one extension are updated twice, and the other one now needs this version.
+	for i, v := range []string{nextClaude, laterClaude} {
+		offer(t, claude, v)
+		if out, code := o.onTerminal("update"); code != 0 {
+			t.Fatalf("the update to Claude Code %s: exit %d\n%s", v, code, out)
+		}
+		o.onlineOn(newVersion)
+		o.onClaude(v)
+		notes.publish(t, fmt.Sprintf("1.%d.0", i+1))
+		if out, code := o.onTerminal("extensions", "update", "notes"); code != 0 {
+			t.Fatalf("the update of the extension: exit %d\n%s", code, out)
+		}
+		notes.runs(t, o, fmt.Sprintf("1.%d.0", i+1))
 	}
-	site := fakerelease.NewNestbox(t)
-	site.PublishInfo(releases.Info{Version: oldVersion, MinimumCompatible: oldVersion, ConvertsFrom: oldVersion,
-		Reads: map[string]int{"database": 1, "settings": 1, "switch": 1, "backup_set": 1, "spool": 1, "session_backup": 1}}, b)
+	// The next warden first deletes the versions that nothing needs, which those of the copy are not.
+	sweeps := func() int { return strings.Count(o.logLines("resources.sweep"), "the sweep ran") }
+	swept := sweeps()
+	o.sys.down()
+	o.sys.up()
+	if !eventually(func() bool { return sweeps() > swept }) {
+		t.Fatal("no sweep")
+	}
+	o.onlineOn(newVersion)
+	written, rests := notes.data(t, o), "needs nestbox "+newVersion+" or newer; this is "+oldVersion
+	ci.needs(t, newVersion)
+
 	c := o.version(newVersion)
-	c.cmdEnv = append(slices.Clone(c.cmdEnv), "NESTBOX_TEST_RELEASE_SITE="+site.URL, "NESTBOX_TEST_RELEASE_REPO="+fakerelease.NestboxRepo,
-		"NESTBOX_TEST_RELEASE_KEY="+site.KeyBase64())
+	c.cmdEnv = append(slices.Clone(c.cmdEnv), o.oldRelease()...)
 	c.termTime = 2 * patience
-	asks := []string{"nestbox " + newVersion + " → " + oldVersion, "The data goes back to the copy of ", "Written since then and lost:"}
+	asks := []string{"nestbox " + newVersion + " → " + oldVersion, "The data goes back to the copy of ", "Written since then and lost:",
+		"Claude Code goes back to " + activeClaude + ", notes to 1.0.0; the extensions' own data stays as it is.",
+		"Extensions that do not run on " + oldVersion, "ci 1.0.0: " + rests}
 	unasked := c.command("install", "--version", oldVersion)
 	says(t, "without a terminal", result{stdout: unwrapped(unasked.stdout), code: unasked.code}, 3, asks...)
 	if !strings.Contains(unasked.stderr, "needs your yes") || o.journal().ID != j.ID {
@@ -323,5 +397,109 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	if r := o.command("inbox", "read", lost); r.code == 0 {
 		t.Errorf("a message of after the copy is there: %s", r)
 	}
+	o.backOnClaude(activeClaude)
+	if n := claude.Hits("/" + activeClaude + "/manifest.json"); n != 0 {
+		t.Errorf("Claude Code %s was asked for %d times", activeClaude, n)
+	}
+	if now := notes.data(t, o); now != written {
+		t.Errorf("the extension's data was %q and is %q", written, now)
+	}
+	notes.runs(t, o, "1.0.0")
+	if state, why := o.extension("ci"); state != "problem" || why != rests {
+		t.Errorf("the extension that %s cannot run is %q: %q", oldVersion, state, why)
+	}
+	o.look()
+	item := send("extension:ci", "send", "body")
+	if s := o.inboxState(item); s != "unread" {
+		t.Errorf("the message to that extension is %q", s)
+	}
+
+	// Forward again it goes on by itself, and once it is time for the next try gets what waited.
+	o.steerSwitch("convert/recording hold")
+	o.updateRun()()
+	o.waitHeld()
+	o.change(`UPDATE inbox_progress SET next_at = 1`)
+	o.steerSwitch("")
+	o.wantResult(o.journal().ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	has(newVersion, first, second)
+	if state, why := o.extension("ci"); state != "ok" {
+		t.Errorf("the extension that rested is %q: %q", state, why)
+	}
+	if !within(commandTime, func() bool { return o.inboxState(item) == "read" }) {
+		t.Errorf("the message to the extension is %s\n%s", o.inboxState(item), o.logLines("inbox.handover"))
+	}
 	o.sys.down()
+}
+
+// notesExt is an extension of a repository, whose command notes in its data folder which
+// version of it ran.
+type notesExt struct{ repo string }
+
+func addNotes(t *testing.T, o *older) notesExt {
+	t.Helper()
+	n := notesExt{repo: filepath.Join(o.home, "notes-repo")}
+	n.publish(t, "1.0.0")
+	if out, code := o.onTerminal("extensions", "add", "file://"+n.repo); code != 0 || !strings.Contains(out, "notes was added") {
+		t.Fatalf("add: exit %d\n%s", code, out)
+	}
+	n.runs(t, o, "1.0.0")
+	return n
+}
+
+// publish commits version v and its tag to the repository, which it makes at first.
+func (n notesExt) publish(t *testing.T, v string) {
+	t.Helper()
+	if err := os.MkdirAll(n.repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"nestbox-extension.json": extdir.Head("notes", v, "note the version") + `,
+			"commands": [{"name": "add", "kind": "query", "brief": "note the version", "run": ["./add.sh"]}]}`,
+		"add.sh": "#!/bin/sh\nbasename \"$NESTBOX_EXT_DIR\" | tee -a \"$NESTBOX_EXT_DATA/notes\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(n.repo, name), []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("/bin/sh", "-c", `git init -q && git add . && git commit -q -m "$0" && git tag "$0"`, "v"+v)
+	cmd.Dir = n.repo
+	cmd.Env = append([]string{"HOME=" + n.repo, "PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com"}, extdir.GitAtRest...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git: %v\n%s", err, out)
+	}
+}
+
+// runs runs its command, which version v has to answer.
+func (n notesExt) runs(t *testing.T, o *older, v string) {
+	t.Helper()
+	if r := o.command("notes", "add"); r.code != 0 || r.stdout != v+"\n" {
+		t.Errorf("version %s of the extension does not run: %s", v, r)
+	}
+}
+
+// extension is the state of an installed extension and the reason for it.
+func (o *older) extension(name string) (state, why string) {
+	o.t.Helper()
+	type row struct{ Name, State, Reason string }
+	var l struct{ Rows, Extensions []row } // the second as the release before names them
+	r := o.command("extensions", "--json")
+	if err := json.Unmarshal([]byte(r.stdout), &l); err != nil {
+		o.t.Fatalf("extensions --json: %v\n%s", err, r)
+	}
+	for _, x := range append(l.Rows, l.Extensions...) {
+		if x.Name == name {
+			return x.State, x.Reason
+		}
+	}
+	return "", ""
+}
+
+func (n notesExt) data(t *testing.T, o *older) string {
+	t.Helper()
+	b, err := os.ReadFile(o.data("extensions", "notes", "data", "notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

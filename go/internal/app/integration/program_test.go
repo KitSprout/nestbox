@@ -264,8 +264,8 @@ type host struct {
 	// termDelay, when set, is the seconds a command on a terminal waits
 	// before it asks (0.5 when empty).
 	termDelay string
-	// termTime, when set, is the longest a command on a terminal may run;
-	// commandTime when not.
+	// termTime, when set, is the longest a command on a terminal may run, and one
+	// without where it is longer than commandTime; commandTime when not.
 	termTime time.Duration
 	// termEnv is added to the environment of a command on a terminal.
 	termEnv []string
@@ -584,7 +584,8 @@ func (r result) String() string {
 // plus extra variables.
 func (m *host) run(stdin string, extra []string, args ...string) result {
 	m.t.Helper()
-	ctx, cancel := clock.WithTimeout(context.Background(), realClock, commandTime)
+	limit := max(commandTime, m.termTime)
+	ctx, cancel := clock.WithTimeout(context.Background(), realClock, limit)
 	defer cancel()
 	var out, errOut bytes.Buffer
 	err := proc.RetryBusy(ctx, realClock, func() error {
@@ -609,7 +610,7 @@ func (m *host) run(stdin string, extra []string, args ...string) result {
 		m.t.Fatalf("nestbox %s: %v", strings.Join(args, " "), err)
 	}
 	if ctx.Err() != nil {
-		m.t.Fatalf("nestbox %s did not end within %s", strings.Join(args, " "), commandTime)
+		m.t.Fatalf("nestbox %s did not end within %s", strings.Join(args, " "), limit)
 	}
 	return r
 }
