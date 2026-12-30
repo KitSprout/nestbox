@@ -46,6 +46,8 @@ const (
 type Outcome struct {
 	End    End
 	Reason string
+	// Unready: nothing was run, since the extension cannot be run now.
+	Unready bool
 }
 
 // Said is the outcome as the contract has it, of a thing that the extension still takes.

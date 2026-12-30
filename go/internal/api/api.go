@@ -62,6 +62,7 @@ const (
 	CodeBadArgs        = "bad_arguments"
 	CodeNotFound       = "not_found"
 	CodeInternal       = "internal"
+	CodeNewerData      = "database_newer"   // the answer to every request while the database is for a newer reader
 	CodeTooLarge       = "answer_too_large" // the answer is over MaxMessage
 	// CodeStarting: the warden cannot place the caller yet (it has just
 	// started, or the caller's service has just been started); a hook spools its signal as when no warden answers, a tool call

@@ -12,7 +12,7 @@ import (
 
 // A program of the host has no terminal: it restarts one folder once the user
 // allows it, never everything, and adds no folder, with --yes neither. At a
-// terminal --yes adds one without the question.
+// terminal --yes adds one without the question. Its backup is made too.
 func TestWhatAProgramWithoutATerminalMayDoAndAnAddWithoutTheQuestion(t *testing.T) {
 	scenario(t)
 	m, records, exe := claudeFiles(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}, Trust: `{"trusted":false,"directory":"/nowhere"}`})
@@ -50,6 +50,21 @@ func TestWhatAProgramWithoutATerminalMayDoAndAnAddWithoutTheQuestion(t *testing.
 	}
 	if !within(onlinePatience, func() bool { return len(m.services(records)) > runs }) {
 		t.Fatal("the folder was not restarted")
+	}
+	other := filepath.Join(m.home, "other")
+	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if r := m.run("", nil, "add", other, "--yes"); r.code != api.ExitNotAllowed {
+		t.Errorf("added without a terminal, with the setting on: %+v", r)
+	}
+	backups := m.withDestination(false)
+	if r := m.run("", nil, "backup", "run"); r.code != 0 {
+		t.Fatalf("a backup with the setting on: %+v", r)
+	}
+	s := m.waitBackup("ok")
+	if _, err := os.Stat(filepath.Join(backups, filepath.FromSlash(s.Last.RunDir), "manifest.json")); err != nil {
+		t.Errorf("no backup: %v", err)
 	}
 	m.stopSystemService()
 }

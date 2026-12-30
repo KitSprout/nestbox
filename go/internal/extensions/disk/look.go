@@ -4,6 +4,7 @@
 package disk
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -26,6 +27,9 @@ func Look(lay layout.Layout, h manifest.Host, name string, r extform.Row) *extfo
 		x.Dir = lay.ExtensionVersion(name, r.Version)
 	}
 	look(x, h)
+	if x.Manifest == nil {
+		known(x, r)
+	}
 	if slices.Contains(h.Words, name) {
 		x.Rests, x.Problem, x.Fix = true, manifest.NameTaken, fmt.Sprintf("run 'nestbox extensions remove %s', then add it again with --as <another name>", name)
 	}
@@ -33,6 +37,13 @@ func Look(lay layout.Layout, h manifest.Host, name string, r extform.Row) *extfo
 		x.Problem = unsettledText(lay, name)
 	}
 	return x
+}
+
+// known fills in what the row r knows of the version and the purpose of an extension whose
+// manifest does not read. The version of a fetched one is the record's.
+func known(x *extform.Installed, r extform.Row) {
+	version, brief := manifest.Said([]byte(r.Manifest))
+	x.Version, x.Brief = cmp.Or(r.Version, x.Version, version), cmp.Or(x.Brief, brief)
 }
 
 // look reads the manifest and finds what keeps the extension from running.
@@ -45,7 +56,7 @@ func look(x *extform.Installed, h manifest.Host) {
 	if err != nil {
 		var me *manifest.ManifestError
 		if x.Problem = err.Error(); errors.As(err, &me) {
-			x.Rests, x.Asks = me.Rests, me.Whole
+			x.Rests, x.Asks, x.Version, x.Brief = me.Rests, me.Whole, me.Version, me.Brief
 		}
 		return
 	}

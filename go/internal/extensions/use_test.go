@@ -22,6 +22,7 @@ func (n numbers) Get(pid int) (proc.Info, error) {
 
 // A command says nothing of its end: its process is gone, and its number may be another's.
 func TestARunEndsWithItsProcessAndNotWithTheNumber(t *testing.T) {
+	t.Parallel()
 	u, at := newUse(), time.Unix(1000, 0)
 	n := numbers{starts: map[int]time.Time{7: at, 8: at}}
 	u.procs = n

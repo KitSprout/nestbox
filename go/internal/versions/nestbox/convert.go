@@ -28,46 +28,34 @@ const followWait = 10 * time.Second
 // Codes of a conversion that did not come to its switch, beside those of a
 // refused release and of a switch.
 const (
-	codeClaudeMinimum = "claude_minimum"  // no Claude Code as new as the release needs
-	codeCheckFailure  = "check_failed"    // the site was not reached or not read
-	codeFetchFailure  = "fetch_failed"    // an executable could not be fetched or placed
-	codeKeeperRefused = "keeper_refused"  // a keeper that refused without a code
-	codeGone          = "no_such_version" // the version it was given for is no longer published
+	codeClaudeMinimum = "claude_minimum" // no Claude Code as new as the release needs
+	codeCheckFailure  = "check_failed"   // the site was not reached or not read
+	codeFetchFailure  = "fetch_failed"   // an executable could not be fetched or placed
+	codeKeeperRefused = "keeper_refused" // a keeper that refused without a code
 )
 
-const (
-	// resumeTries is how often the site is read for an update that goes on
-	// after a restart before that fails, resumeAgain the time between: the
-	// network may take a moment too.
-	resumeTries = 5
-	resumeAgain = 30 * time.Second
-	// switchTries is how often a keeper that says another switch is
-	// under way is asked again.
-	switchTries = 3
-)
+// switchTries is how often a keeper that says another switch is under way is asked again.
+const switchTries = 3
 
 // run is one update that the user asked for, from its check on. It drives what comes
 // before the switch, which the keeper then carries out, whether or not that converts
 // anything: the executables and the extensions' check (prepare), what the
 // switch would cut short and the Claude Code it needs (goOn), and the journal
 // (handOver). It ends with the switch handed on, a failure or a
-// cancel. A warden started again goes on with it once a service was stopped
-// for it (resume), and drops it before that.
+// cancel. A warden started again drops it, and says so (dropOwn).
 type run struct {
-	by switchlog.Asker
-	p  Progress
-	// own says that the check under way was begun for it, resumed that an
-	// earlier warden began it.
-	own, resumed bool
-	ctx          context.Context // ends with it, and so do its workers
-	cancel       context.CancelFunc
-	w            *choice.Conversion
-	kind         string // of its switch
-	ready        bool   // everything is fetched and judged
-	newest       bool   // the newest Claude Code was asked for once more
-	handing      bool   // the last look before the switch is under way, or the keeper has the switch
-	siteTries    int    // how often the site was read in vain after a restart
-	ended        time.Time
+	by      switchlog.Asker
+	p       Progress
+	own     bool            // the check under way was begun for it
+	ctx     context.Context // ends with it, and so do its workers
+	cancel  context.CancelFunc
+	w       *choice.Conversion
+	kind    string // of its switch
+	ready   bool   // everything is fetched and judged
+	newest  bool   // the newest Claude Code was asked for once more
+	handing bool   // the last look before the switch is under way, or the keeper has the switch
+	ended   time.Time
+	told    bool // the session that asked was told how it failed
 }
 
 // follower is a request that waits for something new.
@@ -98,10 +86,6 @@ func (r *run) stage() string {
 	return switchlog.StageFetch
 }
 
-// resuming says whether an update that an earlier warden had begun is being
-// taken up again: the site is read for it alone, a few times.
-func (m *Part) resuming() bool { r := m.checkingRun(); return r != nil && r.resumed }
-
 // checkingRun is the run that waits to learn which update there is; nil when
 // none does.
 func (m *Part) checkingRun() *run {
@@ -126,11 +110,8 @@ func (m *Part) changed() {
 
 func (m *Part) progress() Progress {
 	var p Progress
-	switch {
-	case m.run != nil:
+	if m.run != nil {
 		p = m.run.p
-	case m.st.Standing && m.st.Opts.Now: // it goes on at the keeper's hello
-		p = Progress{State: runChecking, Begun: true, To: m.st.Forced}
 	}
 	p.ClaudeChecking, p.ClaudeStuck = m.claude.Checking(), m.claude.Stuck()
 	p.Lines = append([]string{}, p.Lines...)
@@ -183,7 +164,6 @@ func (m *Part) end(outcome, code, text string) {
 	if outcome != outcomeStarted {
 		r.handing = false
 	}
-	m.dropStanding()
 	switch outcome {
 	case outcomeFailed:
 		m.c.Log().Warn("nestbox.convert", code, "an update asked for did not come to its switch", "version", r.p.To, "error", text)
@@ -202,66 +182,6 @@ func (m *Part) fail(code, format string, a ...any) {
 	m.end(outcomeFailed, code, fmt.Sprintf(format, a...))
 }
 
-// resume takes up, at the keeper's hello, the conversion for which an earlier
-// warden had begun to stop services, to the version it was given for. What
-// that warden found is found again.
-func (m *Part) resume() {
-	if !m.st.Standing || m.run != nil || m.src == nil || m.platform() {
-		return
-	}
-	by := switchlog.Asker{Type: switchlog.AskedByTerminal}
-	if m.st.By != nil {
-		by = *m.st.By
-	}
-	r := m.newRun(by)
-	r.resumed, r.own, r.p.Begun, r.p.To = true, true, m.st.Opts.Now, m.st.Forced
-	m.c.Log().Info("nestbox.convert", "an update begun before the warden's restart goes on", "version", m.st.Forced)
-	m.findAgain(r)
-}
-
-// findAgain reads what the site says of the version that r was begun for, a
-// few times while the site is not reached.
-func (m *Part) findAgain(r *run) {
-	if m.run != r || r.p.State != runChecking {
-		return
-	}
-	again := func() {
-		m.c.At(m.c.Now().Add(resumeAgain), core.Act, "nestbox.resume", func() { m.findAgain(r) })
-	}
-	if m.checking {
-		again()
-		return
-	}
-	m.checking = true
-	in := m.checkIn(true)
-	in.Want = r.p.To
-	core.Go(m.c, "nestbox.resume", 0, in, runCheck, func(out checkOut, err error) {
-		m.checkEnded()
-		switch {
-		case m.run != r || r.p.State != runChecking:
-			m.afterAbandoned()
-		case err != nil && out.Waiting == nil:
-			if r.siteTries++; r.siteTries < resumeTries {
-				again()
-				return
-			}
-			m.failAgain(codeCheckFailure, "The check for a new nestbox failed: %s.", oneLine(err.Error()))
-		case out.Gone:
-			m.failAgain(codeGone, "nestbox %s is no longer published.", r.p.To)
-		default:
-			m.checking = true
-			m.found(in, out, err, true)
-		}
-	})
-}
-
-// failAgain ends an update that could not be taken up again, and with it an
-// update run that has joined it: no check follows that would take its options.
-func (m *Part) failAgain(code, format string, a ...any) {
-	m.fail(code, format, a...)
-	m.asked = nil
-}
-
 // handed ends the run whose update j the keeper goes on with: what follows is in its
 // journal.
 func (m *Part) handed(j *switchlog.Journal) {
@@ -270,18 +190,20 @@ func (m *Part) handed(j *switchlog.Journal) {
 }
 
 // nothingNew ends the run that found nothing to update to. An update to this very
-// version whose services come over is made at once instead of waiting for idle folders, any
+// version that is under way is followed, and made at once instead of waiting for idle folders, any
 // other switch under way is named, and a service that still runs the version before moves.
 func (m *Part) nothingNew() {
 	r := m.run
 	switch j := m.c.Facts().Switching(); {
 	case m.brings() != nil:
-		r.p.To, r.p.Interrupts = j.To, m.working(false)
 		if job := m.jobBefore(); job != "" {
 			r.p.Lines = append(r.p.Lines, "Waiting for "+api.JobEnd(job)+".")
 		}
-		m.nameInterrupts()
-		m.handed(j)
+		m.join(j)
+		return
+	case m.joins(j, m.c.Version()):
+		m.join(j)
+		return
 	case j != nil:
 		r.p.To = j.To
 		m.fail(switchlog.CodeRunning, "Another switch, to nestbox %s, is under way (%s).", j.To, j.Stage)
@@ -291,10 +213,34 @@ func (m *Part) nothingNew() {
 		r.p.Interrupts = slices.DeleteFunc(m.working(false), func(f string) bool { return !slices.Contains(behind, f) })
 		m.nameInterrupts()
 		r.p.State = runNone
-		m.dropStanding()
 		m.changed()
 	}
 	m.hurryWaiting()
+}
+
+// joins says whether the switch j, which is under way, is an update to the version v that an
+// update asked for would take: it is followed then, whoever began it. An install says itself
+// how it ends.
+func (m *Part) joins(j *switchlog.Journal, v string) bool {
+	return j != nil && j.To == v && j.Result == nil && (j.Caller == switchlog.CallerAutomatic || j.Caller == switchlog.CallerUpdate) &&
+		(j.ToSettle() == "" || m.unsent > 0 || m.unsentOut)
+}
+
+// join has the run follow the update j to its end. One by itself waits for no idle folder
+// from here on; a trial that it is in ends first.
+func (m *Part) join(j *switchlog.Journal) {
+	r := m.run
+	r.p.To = j.To
+	if j.Caller == switchlog.CallerAutomatic && (j.Stage == switchlog.StageWarden || j.Stage == switchlog.StageServices) {
+		r.p.Interrupts = m.working(false)
+		m.nameInterrupts()
+	}
+	m.handed(j)
+	if j.Caller == switchlog.CallerAutomatic {
+		m.askAtOnce(j.To, m.askedRun())
+		m.saveState()
+		m.advance()
+	}
 }
 
 // nameInterrupts adds the line that names the folders whose turns the run interrupts.
@@ -304,7 +250,7 @@ func (m *Part) nameInterrupts() {
 	}
 }
 
-// convert begins the update that the check of an update run found, by a switch of
+// convert begins the update that the check of nestbox update found, by a switch of
 // kind.
 func (m *Part) convert(w *choice.Conversion, kind string) {
 	r := m.run
@@ -334,7 +280,6 @@ func (m *Part) convert(w *choice.Conversion, kind string) {
 		}
 		m.changed()
 	}
-	m.stand(v, r.by, r.p.Begun)
 	core.Go(m.c, "nestbox.prepare", 0, m.prepareIn(r), prepare, func(got prepared, err error) {
 		if m.run != r || r.p.State != runGoing {
 			return // cancelled meanwhile
@@ -430,7 +375,8 @@ func below(version, lowest string) bool {
 	return lowest != "" && releases.ValidVersion(version) && releases.Compare(version, lowest) < 0
 }
 
-// otherSwitch ends the run when a switch of nestbox is under way already, or
+// otherSwitch ends the run when a switch of nestbox is under way already, which it joins
+// where that is an update to the same version, or
 // when that cannot be told for now: its journal is not written over.
 func (m *Part) otherSwitch() bool {
 	if m.up != nil && !m.up.run {
@@ -445,6 +391,10 @@ func (m *Part) otherSwitch() bool {
 	j := switchlog.Current(path)
 	if j == nil || m.up != nil && m.up.j.ID == j.ID || j.WaitsIdle() { // the keeper gives the place of one that waits to this
 		return false
+	}
+	if m.joins(j, m.run.p.To) {
+		m.join(j)
+		return true
 	}
 	settle := j.ToSettle()
 	if m.unsent > 0 || m.unsentOut { // this warden sends it
@@ -468,7 +418,6 @@ func (m *Part) beginStops(all bool) {
 			p.Interrupts = append(p.Interrupts, folder)
 		}
 	}
-	m.stand(p.To, m.run.by, true)
 	if len(p.Interrupts) > 0 {
 		m.tell(interruptsLine(p.Interrupts))
 	}
@@ -477,6 +426,9 @@ func (m *Part) beginStops(all bool) {
 func interruptsLine(folders []string) string {
 	return "Working now and interrupted by the update: " + strings.Join(folders, ", ") + "."
 }
+
+// Working are the folders in whose service a turn runs.
+func (m *Part) Working() []string { return m.working(true) }
 
 // working are the folders in whose service a turn runs; without all only those whose
 // server the keeper holds, which is what a switch of nestbox ends.
@@ -524,7 +476,6 @@ func (m *Part) handOver() {
 	}
 	m.beginStops(m.claude.Comes() != nil) // its rollout restarts every service
 	r.handing = true
-	m.dropStanding()
 	ready := func(j *switchlog.Journal) {
 		now := m.c.Now()
 		j.Driver, j.Extensions, j.Claude = nil, r.p.Extensions, m.claude.Comes()
@@ -561,6 +512,10 @@ func (m *Part) handOver() {
 			m.handed(j)
 			return
 		}
+		if a.Code == ipc.CodeNotSent {
+			m.fail(m.switchRefused(j, a), "the update to %s was dropped: %s.", j.To, notBegun)
+			return
+		}
 		m.fail(m.switchRefused(j, a), "nestbox %s was not switched to: %s.", j.To, oneLine(a.Error))
 	})
 }
@@ -581,11 +536,19 @@ func (m *Part) setAsideUnread() error {
 	return nil
 }
 
+// notBegun says why a switch that the keeper never got did not take: the connection
+// breaks as the keeper ends, and this warden ends with it.
+const notBegun = "nestbox restarted before it began"
+
 // switchRefused writes the keeper's refusal into the journal, by which it is
-// told (switchEnded), and gives its code.
+// told (switchEnded), and gives its code. One that was never sent was cut off, which
+// says nothing of the version.
 func (m *Part) switchRefused(j *switchlog.Journal, a ipc.Message) string {
 	code := switchCode(a)
-	if code == "" {
+	switch {
+	case a.Code == ipc.CodeNotSent:
+		code, a.Error = switchlog.CodeCutOff, notBegun
+	case code == "":
 		code = codeKeeperRefused
 	}
 	if !m.stillMine(j) {
@@ -684,7 +647,7 @@ func (m *Part) abandonCheck() {
 	if r == nil {
 		return
 	}
-	m.asked = nil
+	m.asked = false
 	switch {
 	case !r.own:
 	case m.checking:

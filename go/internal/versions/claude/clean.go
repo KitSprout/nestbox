@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
+	"nestbox/internal/versions/claude/rollout"
 	"nestbox/internal/versions/items"
 	"nestbox/internal/versions/kept"
 )
@@ -205,8 +206,30 @@ func (m *Part) processes(data any) {
 		delete(m.silent, p.Folder)
 	} else {
 		m.silent[p.Folder] = m.c.Now()
+		m.withoutHooks(p.Folder)
 	}
 	m.advance()
+}
+
+// hooksRan takes that the hooks of a folder's sessions run by signals that nobody may take
+// yet.
+func (m *Part) hooksRan(data any) {
+	if h, ok := data.(core.HooksRan); ok {
+		m.hookAt[h.Folder] = m.c.Now()
+		m.advance()
+	}
+}
+
+// withoutHooks notes that a version in use runs no hooks, where nothing but it can be used:
+// it stays, and what it lacks is shown. Another one would have been held by its first folder.
+func (m *Part) withoutHooks(folder string) {
+	of := m.c.Facts().ClaudeVersion(ipc.Folder(folder))
+	inUse := of == m.active && belowMinimum(m.previous) || !m.ro.Over() && of == m.ro.Version && m.ro.Stage == rollout.Rolling && belowMinimum(m.ro.Previous)
+	if inUse {
+		// That its hooks ran counts no more where it was seen before this warden, as with
+		// another nestbox's plugin.
+		core.SeeCapability(m.c, core.CapabilitySeen{Version: of, Capability: "service_plugin", Folder: folder, NoLonger: len(m.hookAt) == 0})
+	}
 }
 
 // onlineChanged takes a folder coming online after the probe failed as the

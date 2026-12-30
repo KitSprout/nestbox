@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/sysservice"
 )
 
@@ -37,7 +39,7 @@ func TestInstallAsksNoQuestionButTheLoginAndLeavesTheUserSettingsAlone(t *testin
 				t.Errorf("env %v: install asked or hinted %q:\n%s", env, q, m.out)
 			}
 		}
-		if fileExists(m.bootPlist()) || m.userSettings()["autoUpdatesChannel"] != nil || m.userSettings()["minimumVersion"] != nil {
+		if hostswitch.FileExists(m.bootPlist()) || m.userSettings()["autoUpdatesChannel"] != nil || m.userSettings()["minimumVersion"] != nil {
 			t.Errorf("env %v: install wrote a boot system service or a setting: %v", env, m.userSettings())
 		}
 	}
@@ -52,7 +54,7 @@ func TestAutostartOnInstallsTheMacBootServiceAndOffRemovesIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("autostart on: %v\n%s", err, out)
 	}
-	if !fileExists(m.bootPlist()) {
+	if !hostswitch.FileExists(m.bootPlist()) {
 		t.Fatal("the boot system service was not installed")
 	}
 	if m.sh.count("sudo /usr/bin/install") != 1 {
@@ -69,7 +71,7 @@ func TestAutostartOnInstallsTheMacBootServiceAndOffRemovesIt(t *testing.T) {
 	if out, err = m.autostart(false); err != nil {
 		t.Fatalf("autostart off: %v\n%s", err, out)
 	}
-	if fileExists(m.bootPlist()) {
+	if hostswitch.FileExists(m.bootPlist()) {
 		t.Error("the boot system service is still there")
 	}
 	if _, ok := m.rows("")[rowAutostart]; ok {
@@ -125,7 +127,7 @@ func TestInstallWritesNoStartAtBootFileWhereAnotherStartsNestboxWithTheHost(t *t
 	m.mustRun()
 	contains(t, m.out.String(), "nestbox is installed. The entry is online")
 	for _, f := range own.Files(sysservice.Spec{}) {
-		if fileExists(f.Path) {
+		if hostswitch.FileExists(f.Path) {
 			t.Errorf("%s was written", f.Path)
 		}
 	}
@@ -140,7 +142,7 @@ func TestInstallWritesNoStartAtBootFileWhereAnotherStartsNestboxWithTheHost(t *t
 }
 
 // startedByOther is the host's system service manager where another starts nestbox.
-type startedByOther struct{ Platform }
+type startedByOther struct{ config.Platform }
 
 func (startedByOther) StartsAtBoot() (string, bool)            { return "Claude Code", false }
 func (startedByOther) Files(sysservice.Spec) []sysservice.File { return nil }
@@ -159,7 +161,7 @@ func TestAutostartOnAMacWhereAnotherStartsNestboxOnlyTakesNestboxsOwnAway(t *tes
 		t.Errorf("on: %q, %v, commands %q", out, err, m.sh.calls[calls:])
 	}
 	out, err := m.autostart(false)
-	if err != nil || out != "nestbox's own start at boot is off; Claude Code starts nestbox with this host.\n" || fileExists(m.bootPlist()) {
+	if err != nil || out != "nestbox's own start at boot is off; Claude Code starts nestbox with this host.\n" || hostswitch.FileExists(m.bootPlist()) {
 		t.Errorf("off: %q, %v", out, err)
 	}
 	if _, ok := m.rows(sysservice.BootFilePrefix)[m.bootPlist()]; ok {
@@ -203,7 +205,7 @@ func TestAutostartNeedsARealTerminalAndAnInstalledHost(t *testing.T) {
 			t.Errorf("err = %v, want %s", err, want)
 		}
 	}
-	if fileExists(m.bootPlist()) {
+	if hostswitch.FileExists(m.bootPlist()) {
 		t.Error("installed without a terminal")
 	}
 }
@@ -239,14 +241,14 @@ func TestAnInstallThatRecordedTheOldQuestionsRerunsAndUninstallsWithoutTakingBac
 	if strings.Contains(m.out.String(), "?") {
 		t.Errorf("a rerun asked:\n%s", m.out)
 	}
-	out, err := m.uninstall(UninstallOptions{}, "y")
+	out, err := m.uninstall(config.UninstallOptions{}, "y")
 	if err != nil {
 		t.Fatalf("uninstall: %v\n%s", err, out)
 	}
 	if doc := m.userSettings(); doc["autoUpdatesChannel"] != "stable" || doc["minimumVersion"] != claudeVersion {
 		t.Errorf("the user's settings were changed: %v", doc)
 	}
-	if fileExists(m.bootPlist()) {
+	if hostswitch.FileExists(m.bootPlist()) {
 		t.Error("the boot system service was not removed")
 	}
 }

@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
+	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
 )
 
@@ -20,9 +22,12 @@ import (
 // by a signal while a step of the switch holds.
 func (o *older) driving(exe string) *exec.Cmd {
 	o.t.Helper()
-	c := exec.Command(exe, "install")
-	c.Env = append(o.p.env(o.home), o.cmdEnv...)
-	if err := c.Start(); err != nil {
+	var c *exec.Cmd
+	if err := proc.RetryBusy(context.Background(), realClock, func() error { // a test can have written exe a moment ago
+		c = exec.Command(exe, "install")
+		c.Env = append(o.p.env(o.home), o.cmdEnv...)
+		return c.Start()
+	}); err != nil {
 		o.t.Fatal(err)
 	}
 	return c

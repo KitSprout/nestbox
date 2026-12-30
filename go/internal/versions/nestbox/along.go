@@ -5,7 +5,6 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
@@ -15,7 +14,8 @@ import (
 // A new Claude Code that comes with an update. The update waits for one that is still being
 // fetched where the user asked for both; its journal names the version. One service tries
 // both: in the stage `services` (chooseBrought), or, in an update that has none, in the
-// stage `start`, where the others start on both once it is online. Where it does
+// stage `start`, where the others start on both once it is online, or, where nothing can go
+// back to the Claude Code before, once its sessions' hooks were seen too. Where it does
 // not come online it is started once more with the Claude Code before: online then, the
 // new one is set aside and the update goes on without it; else the fault is nestbox's.
 // What says nothing against a version of nestbox ends the trial of both, and the new
@@ -60,11 +60,11 @@ func (m *Part) claudeThere() bool {
 // hurried says whether the update that this warden brings the services over for is one by
 // itself that the user has asked to finish at once: every service restarts with the keepers
 // then, and none before but the first.
-func (m *Part) hurried() bool { return m.brings() != nil && m.optsFor(m.c.Version()).Now }
+func (m *Part) hurried() bool { return m.brings() != nil && m.askedFor(m.c.Version()) && !m.going() }
 
 // atOnce says whether the first service is restarted whatever its sessions do.
 func (m *Part) atOnce() bool {
-	return m.wasAsked() || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow
+	return m.wasAsked() || m.cutsTurns()
 }
 
 // wasAsked says whether the user asked for the update under way, or to finish it at once.
@@ -149,7 +149,7 @@ func (m *Part) judgeClaude(s *judged, p ipc.ServiceProc, done, ok bool, reason s
 			m.claude.TakeBack() // nothing is said against it
 		}
 	case online && m.inStart() != nil:
-		m.claude.Online(s.folder)
+		m.claude.Online(s.folder, false)
 	case online:
 		shows, known := m.claude.Shown(s.folder)
 		if !known && m.c.Now().Before(s.by) {
@@ -179,6 +179,31 @@ func (m *Part) judgeClaude(s *judged, p ipc.ServiceProc, done, ok bool, reason s
 		return false, false, ""
 	}
 	return done, ok, reason
+}
+
+// judgeForGood judges the online first service where no service can go back to the Claude
+// Code before: its sessions' hooks are seen, or the time for that is over, before nestbox
+// passes. What is wrong takes the update back, since no service could start again later.
+func (m *Part) judgeForGood(s *judged) (done, ok bool, reason string) {
+	if !s.came {
+		s.came, s.by = true, m.c.Now().Add(m.scaled(api.OnlineWait))
+	}
+	shows, known := m.claude.Shown(s.folder)
+	if !known && m.c.Now().Before(s.by) {
+		return false, false, ""
+	}
+	good := shows == ""
+	if s.claudeOK = &good; !good {
+		m.claude.SetAside(s.folder, items.Held, shows, !s.claude)
+	}
+	return true, good, shows
+}
+
+// forGood says whether the first service is to be judged so: once, in whichever stage of
+// the switch it is tried.
+func (m *Part) forGood() bool {
+	j := m.c.Facts().Switching()
+	return !m.claude.WayBack() && j != nil && (j.Canary == nil || !j.Canary.OK)
 }
 
 // together says whether the folder's restart onto the version of the update j that brings

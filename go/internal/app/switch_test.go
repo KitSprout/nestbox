@@ -255,8 +255,8 @@ func TestWhatIsConvertedAndHowItIsRecorded(t *testing.T) {
 		t.Errorf("the text that does not read has no line of its own: %+v", lines)
 	}
 	told := switchlog.Told(lines)
-	if len(told) != 1 || told[0].What != "config/rules.toml" || !strings.HasPrefix(told[0].Text, "rules.toml could not be read (not valid TOML: ") ||
-		!strings.HasSuffix(told[0].Text, "). The settings in force took its place; the file is kept as "+filepath.Join(lay.Data, kept)+".") {
+	if len(told) != 2 || told[0].Text != updateActs || told[1].What != "config/rules.toml" || !strings.HasPrefix(told[1].Text, "rules.toml could not be read (not valid TOML: ") ||
+		!strings.HasSuffix(told[1].Text, "). The settings in force took its place; the file is kept as "+filepath.Join(lay.Data, kept)+".") {
 		t.Errorf("told %+v", told)
 	}
 	if other, err := switchlog.ReadRecord(lay, "sw-another"); err != nil || len(other) != 0 {
@@ -484,7 +484,7 @@ func TestALostDatabaseIsSavedAsItIsAndItsNewestCopyIsConverted(t *testing.T) {
 			}
 			lines, _ := switchlog.ReadRecord(lay, j.ID)
 			told := switchlog.Told(lines)
-			if len(told) != 1 || told[0].What != databasePath || !strings.Contains(told[0].Text, "daily-20270228-000000.db") {
+			if len(told) != 2 || told[0].Text != updateActs || told[1].What != databasePath || !strings.Contains(told[1].Text, "daily-20270228-000000.db") {
 				t.Errorf("told %+v", told)
 			}
 			if err := switchlog.PutBack(lay, j.Set); err != nil {
@@ -1209,7 +1209,7 @@ func TestTheRoleIsNoCommandOfTheHelp(t *testing.T) {
 	if code := Main([]string{"help", "all"}, &out, &errOut); code != 0 || strings.Contains(out.String(), "\n  switch") {
 		t.Errorf("exit %d, %s", code, out.String())
 	}
-	if code := Main([]string{"switch"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "nestbox update run") {
+	if code := Main([]string{"switch"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "'nestbox update'") {
 		t.Errorf("exit %d, %q", code, errOut.String())
 	}
 }
@@ -1528,3 +1528,6 @@ func TestADataLocationWithBracketsIsSavedWhole(t *testing.T) {
 		t.Errorf("the records of extensions: %q, %v", got, err)
 	}
 }
+
+// updateActs is told with every conversion from a version whose nestbox update only looked.
+const updateActs = "'nestbox update' now updates at once; 'nestbox version' shows what it showed."

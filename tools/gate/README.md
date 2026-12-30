@@ -211,6 +211,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `FirstChooser` | reader | which session of a folder is to be open first after its service starts |
   | `FirstNamer` | reader | which sessions Claude Code was told to take up first, and by when each is open |
   | `TurnTeller` | reader | whether the user may be shown something at the end of a turn in a folder |
+  | `PromptReader` | reader | whether the turn that a session is in began with the user's own prompt |
   | `ExtensionReader` | reader | the installed extensions, and the hand-over of an item or a report to one's program |
   | `JobsUnderWay` | jobs under way | which jobs of a module are under way that may not be cut short |
   | `RestartsAfterJobs` | jobs under way | that a module's restarts for an idle service wait for the others' jobs |
@@ -371,6 +372,10 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   A failed test is shown with the beginning and the end of what it wrote. A test binary that goes down without a
   failed test, or at `go test`'s time limit, is shown with the first lines of its panic, which name the tests that ran
   then; all it wrote, every goroutine among it, is kept in `build/gate/<package>-<run>.txt`.
+
+  A package that passed while a test or a case that began in it has no end fails, and those are named: its test binary did
+  not end by itself, and `go test` says `ok` all the same. A test does that when it replaces its process by a program that ends
+  well (`syscall.Exec`) or ends it with 0 (`syscall.Exit`); whatever had not run by then never ran.
 
   While the tests run, the host's free disk (where the repository, the temporary folder and Go's build cache lie) and
   memory are looked at every two seconds. When only tests failed and the least that was seen is below the limits above,

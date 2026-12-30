@@ -12,6 +12,8 @@ import (
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
@@ -133,15 +135,15 @@ func TestDataOfALaterFormIsToldBeforeAWayOfRunning(t *testing.T) {
 			m.mustRun()
 			prepare(m)
 			m.cfg.Version = "1.1.0"
-			m.cfg.Forms = func(context.Context) (DataForms, error) {
-				return DataForms{State: DataTooNew, By: "1.2.0", Forms: []DataForm{{"settings", 3, 2}}}, nil
+			m.cfg.Forms = func(context.Context) (config.DataForms, error) {
+				return config.DataForms{State: config.DataTooNew, By: "1.2.0", Forms: []config.DataForm{{Name: "settings", Have: 3, Reads: 2}}}, nil
 			}
 			before := m.everyFile()
 			r, err := Run(context.Background(), m.cfg)
-			if err == nil || r.Code != codeDataTooNew || r.From != "1.0.0" {
+			if err == nil || r.Code != hostswitch.CodeDataTooNew || r.From != "1.0.0" {
 				t.Fatalf("it ended with %v, report %+v", err, r)
 			}
-			contains(t, err.Error(), "the stored data was written by nestbox 1.2.0 in a later form than nestbox 1.1.0 reads (settings 3, it reads 2). Run 'nestbox install --version 1.2.0' to bring the version that wrote it. nestbox 1.0.0 ")
+			contains(t, err.Error(), "the stored data was written by nestbox 1.2.0 in a later form than nestbox 1.1.0 reads (settings 3, it reads 2). Run 'nestbox update' to bring the newest nestbox, or 'nestbox install --version 1.2.0' to bring the version that wrote it. nestbox 1.0.0 ")
 			m.sameFiles(before)
 		})
 	}

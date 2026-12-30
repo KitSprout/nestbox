@@ -17,7 +17,6 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/core/jobs"
@@ -33,6 +32,7 @@ import (
 	"nestbox/internal/sysinfo"
 	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/items"
+	"nestbox/internal/versions/nestbox/waiting"
 )
 
 // The fixed values of nestbox's own updates.
@@ -63,10 +63,10 @@ const (
 
 var keyMode = settings.String("update.nestbox", modeAuto, decl.Host, settings.OneOf(modeAuto, modeOff),
 	settings.Confirm(decl.AtOnce),
-	settings.Doc("nestbox's own update mode: auto checks and updates by itself; off only on update run."),
+	settings.Doc("nestbox's own update mode: auto checks and updates by itself; off only on nestbox update."),
 	settings.Details("A new version runs on trial first, and the earlier one comes back when the trial fails. One that can only "+
-		"be switched to with all services stopped is never taken by itself: an event says so, and `nestbox update run` takes it."),
-	settings.Example("off", "Update nestbox only when you run nestbox update run."))
+		"be switched to with all services stopped is never taken by itself: an event says so, and `nestbox update` takes it."),
+	settings.Example("off", "Update nestbox only when you run nestbox update."))
 
 // keyTrial is how long a new version runs on trial, as the warden and then
 // as the keeper.
@@ -93,9 +93,11 @@ var (
 		events.Says("", "nestbox {version} failed its trial ({detail}); the previous version runs again.", ""),
 		events.Says(formSwitch, "The switch to nestbox {version} failed at its stage {stage} ({code}); the previous version runs again.", ""),
 		events.Says(formCutOff, "The switch to nestbox {version} was cut off at its stage {stage}; the previous version runs again.",
-			"Run 'nestbox update run' to try again."),
+			"Run 'nestbox update' to try again."),
+		events.Says(formCutTwice, "The switch to nestbox {version} was cut off twice, by the end of the host or of nestbox; the previous version runs again.",
+			"Run 'nestbox update' to try it again."),
 		events.Says(formDisk, "The switch to nestbox {version} failed at its stage {stage} ({code}); the previous version runs again.",
-			"Check the disk's free space, then run 'nestbox update run' to try again."),
+			"Check the disk's free space, then run 'nestbox update' to try again."),
 		events.Says(formRefused, "nestbox {version} was not switched to ({detail}); nestbox {from} goes on.", ""),
 		events.Doc("A new nestbox version failed its trial, or the switch to it failed, and the previous one runs again; the stage and the code of the reason are in the event's fields. A switch that was refused before anything stopped is told here too."))
 	codeKeeperDelayed = events.Define("keeper_update_delayed", events.Action, events.Brief("keeper update waiting"),
@@ -110,43 +112,18 @@ var (
 		events.Says("", "nestbox {version}'s executable is damaged ({why}) and its repair is retried.",
 			"If this stays, download nestbox again and run its 'install'."),
 		events.Doc("A nestbox version the host relies on is damaged and could not be repaired yet; nestbox tries again and closes the event once it is repaired."))
-	codeWaiting = events.Define("nestbox_update_waiting", events.Action, events.Brief("{version} {waits}"),
-		events.Says("", waitingWhat, waitingToDo),
-		events.Says(formExtensions, waitingWhat, waitingToDo+waitingRest+"; the command lists them."),
-		events.Says(formFirst, waitingFirstWhat, waitingFirstToDo),
-		events.Says(formFirstExtensions, waitingFirstWhat, waitingFirstToDo+waitingRest+"; install names them."),
-		events.Says(formName, "nestbox {version} is available and has a command of its own named {extension}, which an installed extension is named.",
-			"For each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."),
-		events.Doc("A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. Where neither the new version nor a release between converts this host's data, the event names the version to install first. "+
-			"It closes once that version or a newer one runs, once it did not run here, when a later check no longer finds it, or once the older part of nestbox that made the stop necessary has restarted onto the version in use: the next check then takes the new version with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits. "+
-			"A version that has a command named as an installed extension waits too, so that a script's 'nestbox <name> ...' never runs another command; that notice closes once no such extension is installed, or when a later check finds no such name."))
 	codeRefused = events.Define("nestbox_update_refused", events.Record, events.Brief("{version} refused"),
 		events.Says("", "nestbox {version} was not used ({reason}).", ""),
 		events.Doc("A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used, and the version in use stays. It is recorded once for each release and reason, and once more when another version of nestbox reads the release."))
 )
 
-// nestbox_update_waiting's sentences: as they are, where nothing converts this
-// host's data and another version comes first, and what is added where an
-// extension is installed.
-const (
-	waitingWhat      = "nestbox {version} is available and needs all services to stop briefly."
-	waitingToDo      = "Run 'nestbox update run' to update."
-	waitingFirstWhat = "nestbox {version} is available, needs all services to stop briefly and does not convert this host's data."
-	waitingFirstToDo = "Download nestbox {first} from {address} and run its 'install' first."
-	waitingRest      = " Extensions that do not run on it rest until they are updated"
-
-	formName            = "name"
-	formExtensions      = "extensions"
-	formFirst           = "first"
-	formFirstExtensions = "first_extensions"
-)
-
 // The forms of nestbox_rolled_back for a switch with a journal.
 const (
-	formSwitch  = "switch"
-	formCutOff  = "cut_off"
-	formDisk    = "disk"    // full, or it took no write
-	formRefused = "refused" // nothing had stopped
+	formSwitch   = "switch"
+	formCutOff   = "cut_off"
+	formCutTwice = "cut_twice" // the same, the second attempt of an update
+	formDisk     = "disk"      // full, or it took no write
+	formRefused  = "refused"   // nothing had stopped
 )
 
 // Option tunes the part.
@@ -175,6 +152,12 @@ func WithoutKeys() Option {
 // has to come online; the test build sets it. Zero or less means 1.
 func WithTimerScale(f float64) Option { return func(m *Part) { m.scale = f } }
 
+// WithReadExe replaces how a fetched program is asked what it is (placing.ReadExe, which
+// starts it).
+func WithReadExe(f func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error)) Option {
+	return func(m *Part) { m.readExe = f }
+}
+
 // WithSetSize gives how many bytes the copy of the stored data holds that is
 // made before a conversion, by which the free disk is judged.
 func WithSetSize(f func(layout.Layout) (int64, error)) Option {
@@ -200,11 +183,19 @@ type ClaudeVersions interface {
 	Lent() string
 	Shown(folder string) (reason string, known bool)
 	Passed(folder string)
-	// Online is said in the stage in which every service starts: the others start with it.
-	Online(folder string)
+	// Online is said in the stage in which every service starts: the others start with it; passed says that its
+	// sessions' hooks were judged too.
+	Online(folder string, passed bool)
+	// WayBack says whether the services can go back to the version before.
+	WayBack() bool
 	// TakeNewer has the newest version fetched where the last check found one that could
 	// not be taken then.
 	TakeNewer(by *switchlog.Asker) bool
+	// Brings says whether one of at least minimum is being taken into use; soon that one may
+	// be before long. why says why none is, "" where its updates are off.
+	Brings(minimum string) (comes, soon bool, why string)
+	// LookSooner has its next check made now.
+	LookSooner()
 	// WhyNot is why none of at least minimum is being taken into use.
 	WhyNot(minimum string) string
 	SetAside(folder, state, reason string, back bool)
@@ -246,7 +237,7 @@ type Part struct {
 	abandoned            bool      // the check under way was for an update that was cancelled
 	taking               *checkOut // the release the check found, while it is fetched
 	dropped              string    // the version of an update that was asked for and ended with the last warden
-	droppedAt            time.Time // when it was asked for, by the check it began: no other runs while it stands
+	droppedAt            time.Time // when it had begun its stage
 	unsent               int       // how often a switch that an earlier warden did not send may still be sent
 	unsentOut            bool      // it is sent, and the keeper has not answered yet
 	run                  *run      // the update asked for last; nil when none was since the start
@@ -255,8 +246,16 @@ type Part struct {
 	trialRefused         bool // the keeper refused the last update; the next check comes after coredecl.ReleaseCheckRetry
 	checkTimer           *core.Timer
 	warnTimer, waitTimer *core.Timer
-	warned               bool
-	asked                *coredecl.UpdateArgs // update now's options, until the check under way ends
+	// nextClaude is the lowest Claude Code of next.
+	nextClaude string
+	// claudeLooked is the version for which Claude Code's check was made sooner, and
+	// claudeSoon since when one may come before long.
+	claudeLooked string
+	claudeSoon   time.Time
+	waitsTimer   *core.Timer // looks again whether a Claude Code comes
+	idleTimer    *core.Timer // when update.idle_limit has passed
+	warned       bool
+	asked        bool // the user asked for an update that the check under way answers
 	// next is the placed version that waits for its turn, up its journal while this
 	// warden drives it; proceeded is the switch whose services this one has said to
 	// be over.
@@ -272,7 +271,7 @@ type Part struct {
 	// replace it.
 	readExe func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error)
 	// checked has an executable check an extension's folder; tests replace it.
-	checked func(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error)
+	checked func(ctx context.Context, clk clock.Clock, environ []string, exe, dir string) ([]string, error)
 	sys     sysinfo.Sysinfo                    // the host's free disk; tests replace it
 	setSize func(layout.Layout) (int64, error) // WithSetSize
 	ordered map[string]int                     // folder -> the service pid whose idle restart was ordered
@@ -315,13 +314,8 @@ type state struct {
 	Outcome, Reason string
 	// Found is the version the last check that reached the site read.
 	Found string
-	// Waiting is the version nestbox_update_waiting is open for.
-	Waiting string
-	// WaitingMinimum is the minimum_compatible of that version.
-	WaitingMinimum string
-	// WaitingFirst is the version to install before that version, "" where
-	// update run takes that version itself.
-	WaitingFirst string
+	// Waits is the release that waits for the user, nil for none.
+	Waits *items.Waiting
 	// WardenVersion is the warden version that last ran; a new one orders
 	// the idle plugin restarts.
 	WardenVersion string
@@ -333,15 +327,10 @@ type state struct {
 	// Forced is the version update now asked for, which completes in off
 	// mode too.
 	Forced string
-	// Opts are the options update now gave for Forced, By who asked for it, nil
+	// AtOnce says that Forced waits for no idle folder, By who asked for it, nil
 	// where that is not known.
-	Opts coredecl.UpdateArgs
-	By   *switchlog.Asker
-	// Standing says that Forced is a conversion that has not come to its switch.
-	// Opts.Now then says that a service was stopped for it, and Before is what
-	// was asked for the running version's own update.
-	Standing bool
-	Before   *before
+	AtOnce bool
+	By     *switchlog.Asker
 	// LastSwitch is the last switch whose end was taken note of, and told where
 	// it is to be.
 	LastSwitch *items.Switch
@@ -360,7 +349,7 @@ func New(opts ...Option) *Part {
 // Declare lists the part's declarations.
 func (*Part) Declare(d *decl.Decl) {
 	d.Key(keyMode, keyTrial)
-	d.Code(codeCheckFailed, codeRolledBack, codeKeeperDelayed, codeFileRefused, codeDamaged, codeRefused, codeWaiting)
+	d.Code(codeCheckFailed, codeRolledBack, codeKeeperDelayed, codeFileRefused, codeDamaged, codeRefused, waiting.Code)
 	d.Op(decl.Op{Name: opSwitchBegin, Kind: decl.Action, AnyCommand: true, Args: SwitchArgs{}, Reply: SwitchReply{},
 		Doc: "Hand the switch of nestbox's version that 'nestbox install' has prepared to the keeper; only install asks for it. While a job runs that may not be cut short nothing is done, and the answer names it (waiting_for)."})
 	d.Op(progressOps...)
@@ -375,8 +364,8 @@ var limits = []decl.Limit{
 			"replaces it, and a host can be held on an old version when nothing new is published. The first " +
 			"install relies on where nestbox was obtained."},
 	{Name: "keeper_update_all_offline",
-		Text: "A new keeper takes every folder briefly offline together: it waits until every folder is idle, or " +
-			"goes at once when update.restart is now and when update run or the tool update_run asked for the update."},
+		Text: "A new keeper takes every folder briefly offline together: it waits until every folder is idle, at " +
+			"most as long as update.idle_limit says, or goes at once when update.restart is now and when nestbox update or the tool update_run asked for the update."},
 	{Name: "platform_restarts_everything", Environments: []string{"ha-addon"},
 		Text: "In the Home Assistant add-on the platform installs nestbox's updates and decides when; each update " +
 			"restarts everything, so every folder goes briefly offline together."},
@@ -421,7 +410,6 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 		m.src = src
 	}
 	c.Contribute(core.StatusPart(m.status))
-	c.On(core.OnUpdate(m.update))
 	c.On(core.OnKeeper(m.keeperMessage))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.modeChanged(); m.scheduleCheck() }))
 	c.On(core.OnService(facts.FactBusy, decl.RunsClaudeCode, core.Act, func(facts.Change) { m.advance() }))
@@ -450,13 +438,13 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	c.Handle(OpUpdateFollow, m.follow)
 	c.Handle(OpUpdateCancel, m.cancelRun)
 	c.On(core.OnFact(facts.FactSwitch, core.Act, func(facts.Change) { m.switchChanged(); m.advance(); m.tellJobs() }))
+	c.On(core.OnFact(facts.FactClaudeInUse, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnFact(facts.FactNetwork, core.Act, func(facts.Change) { m.lookAtFirst() }))
 	c.On(core.OnFact(facts.FactEnabled, core.Act, func(facts.Change) { m.lookAtFirst() }))
 	m.newWarden()
-	if m.wasOff = m.off(); m.wasOff || m.waiting() == "" { // that version runs now, or a newer one
+	if m.wasOff = m.off(); m.wasOff || !m.waits() { // that version runs now, or a newer one
 		m.endWaiting()
 	}
-	m.dropUnbegun()
 	if m.unsentSwitch() != nil {
 		m.unsent = switchTries
 	}
@@ -465,12 +453,9 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	m.noteTrial()
 	c.At(c.Now(), core.Act, "nestbox.first", m.chooseFirst)
 	c.At(c.Now(), core.Act, "nestbox.repair", m.repairCheck)
-	c.At(c.Now(), core.Act, "nestbox.clash", func() {
-		if m.clashGone(); m.off() {
-			m.closeClash(func(events.Event) bool { return true })
-		}
-	})
-	c.On(core.OnNotify(installed.NotifyChanged, core.Observe, func(any) { m.clashGone() }))
+	c.At(c.Now(), core.Act, "nestbox.waits", func() { waiting.CloseOthers(c, m.st.Waits); m.waitsAgain() })
+	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.waitsAgain() }))
+	c.On(core.OnNotify(installed.NotifyChanged, core.Act, func(name any) { m.extensionChanged(name) }))
 	m.scheduleCheck()
 	return nil
 }
@@ -496,23 +481,6 @@ func (m *Part) status(b *statusdoc.Builder) {
 	}
 }
 
-// updateState is the state of the updates as the update request answers it.
-// A build without a release key does not check, whatever the mode says, so
-// its mode is off.
-func (m *Part) updateState() map[string]any {
-	s := m.standing()
-	to, done := "", time.Time{}
-	if j := m.underWay(); j != nil {
-		to = j.To
-		if j.Trial != nil && j.Trial.EndsAt != nil {
-			done = j.Trial.EndsAt.Time
-		}
-	}
-	return map[string]any{"mode": m.mode(), "last_check_at": stamp(m.st.LastCheck),
-		"last_outcome": s.Outcome, "last_reason": s.Reason, "last_found": s.Version, "last_text": s.Text(), "last_success_at": stamp(m.st.LastSuccess), "check_warning": m.checkWarning(),
-		"switching_to": to, "switching_done_at": stamp(done), "other_version_in": m.behind()}
-}
-
 // mode is the update mode in effect: off on a build without a release key.
 func (m *Part) mode() string {
 	if m.noChecks() == noChecksKey {
@@ -528,58 +496,31 @@ func stamp(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-// update answers the update request: its state, or update now.
-func (m *Part) update(r *core.UpdateRequest) {
-	if !r.Now {
-		state := m.updateState()
-		state["version"] = m.c.Version()
-		if why := m.noChecks(); why != "" {
-			state["checks"] = why
-		}
-		text, last := "nestbox "+m.c.Version()+"; update mode "+m.mode()+", "+m.checkText()+".", m.st.LastCheck
-		if m.noChecks() == noChecksKey {
-			last = time.Time{}
-		}
-		r.AnswerRow(items.Module, "nestbox", text, state, coredecl.UpdateRow{Program: items.OfNestbox.Program, Version: m.c.Version(),
-			Mode: m.mode(), LastCheck: last, State: m.stateWords()})
-		return
-	}
+// Update checks the releases now, for by, and makes the update to a newer one.
+func (m *Part) Update(by switchlog.Asker) asked.Program {
 	switch why := m.noChecks(); why {
 	case noChecksPlatform:
-		r.AnswerState(items.Module, "nestbox", "nestbox is not checked (the platform installs its updates).",
-			map[string]any{"checking": false, "reason": why})
-		return
+		return asked.Program{Text: "nestbox is not checked (the platform installs its updates).", Reason: why}
 	case noChecksKey:
-		r.AnswerState(items.Module, "nestbox", "nestbox is not checked (this build has no release key).",
-			map[string]any{"checking": false, "reason": why})
-		return
+		return asked.Program{Text: "nestbox is not checked (this build has no release key).", Reason: why}
 	}
 	if m.going() {
-		r.AnswerState(items.Module, "nestbox", "nestbox is already being updated to "+m.run.p.To+".",
-			map[string]any{"checking": false, "started": false})
-		return
+		return asked.Program{Text: "nestbox is already being updated to " + m.run.p.To + "."}
 	}
 	if m.checkingRun() == nil {
-		m.newRun(asked.By(m.c, r))
+		m.newRun(by)
 	}
-	m.askUpdate(r.Args)
+	m.asked = true
+	mine := asked.Same(&m.run.by, &by)
 	if !m.check(true) {
-		r.AnswerState(items.Module, "nestbox", "nestbox is already being checked.",
-			map[string]any{"checking": true, "started": false})
-		return
+		return asked.Program{Text: "nestbox is already being checked.", Checking: true, Mine: mine}
 	}
 	m.run.own = true
-	text, state := "nestbox is being checked for a new version.", map[string]any{"checking": true, "started": true}
+	text := "nestbox is being checked for a new version."
 	if s := m.lastFound(); m.vers[s.Version].SetAside() {
 		text += " " + s.Again()
 	}
-	if s, at := m.lastFound(), m.working(m.waiting() != ""); r.Caller.Class == decl.ToolProcess && len(at) > 0 &&
-		(m.waiting() != "" || m.brings() != nil || s.Outcome == api.OutcomeNewVersion) {
-		// The update that the last check found stops every service.
-		text += " " + interruptsLine(at)
-		state["interrupts"] = at
-	}
-	r.AnswerState(items.Module, "nestbox", text, state)
+	return asked.Program{Text: text, Checking: true, Mine: mine}
 }
 
 // Why this nestbox does not check for its updates: the platform installs
@@ -661,20 +602,15 @@ func (m *Part) lastFound() api.Standing {
 	runs := s.Version == "" || releases.Compare(s.Version, m.c.Version()) <= 0
 	v := m.vers[s.Version]
 	bad := v != nil && v.State == items.Bad
-	clash := s.Outcome == api.OutcomeWaiting && s.Reason == api.ReasonExtension
-	switch w := m.waiting(); {
+	switch {
 	case !runs && v != nil && v.State == items.Held:
 		return api.Standing{Outcome: api.OutcomeHeld, Reason: v.Reason, Version: s.Version}
-	case !runs && !bad && (clash || s.Outcome == api.OutcomeNewVersion):
+	case !runs && !bad && s.Outcome == api.OutcomeNewVersion:
 		return s
 	case !runs && s.Outcome == api.OutcomeRefused:
 		return s
-	case w != "":
-		s = api.Standing{Outcome: api.OutcomeWaiting, Reason: api.ReasonConversion, Version: w}
-		if m.st.WaitingFirst != "" {
-			s.Detail = "nestbox " + m.st.WaitingFirst + " first"
-		}
-		return s
+	case m.waits():
+		return waiting.Standing(m.st.Waits)
 	case runs:
 		return api.Standing{Outcome: api.OutcomeUpToDate}
 	case bad || s.Outcome == api.OutcomeBad:
@@ -683,26 +619,4 @@ func (m *Part) lastFound() api.Standing {
 		return api.Standing{Outcome: api.OutcomeNewVersion, Version: s.Version}
 	}
 	return api.Standing{Outcome: api.OutcomeUpToDate}
-}
-
-// stateWords is how nestbox's updates stand, for the update table: the text of the
-// standing, but for the folders whose service still runs another version, which are
-// named once no switch is under way; and how the last update that did not take ended.
-func (m *Part) stateWords() string {
-	s := m.standing()
-	switch folders := m.behind(); {
-	case m.noChecks() != "" || s.Outcome == api.OutcomeSwitching:
-		return s.Text()
-	case len(folders) > 0:
-		return api.OtherVersionWords(folders)
-	}
-	return s.Text() + m.lastTry()
-}
-
-// checkText says how the checks stand, in words.
-func (m *Part) checkText() string {
-	if m.noChecks() != "" || m.st.LastCheck.IsZero() {
-		return m.standing().Text()
-	}
-	return "last check " + m.st.LastCheck.Local().Format("2006-01-02 15:04") + " (" + m.standing().Text() + ")"
 }

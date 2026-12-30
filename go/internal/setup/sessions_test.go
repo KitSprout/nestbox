@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/store"
 )
 
@@ -21,7 +23,7 @@ func TestUninstallEndsTheSessionsThatNestboxOpened(t *testing.T) {
 		m.cfg.OpenSessions = func(context.Context, *store.DB) (int, error) { return open, nil }
 		m.cfg.StopSessions = func(_ context.Context, db *store.DB, newest string, env []string) error {
 			asked++
-			if on, _ := m.svc.Running(context.Background()); on || db == nil || !fileExists(m.lay.Data) || !fileExists(newest) || len(env) == 0 {
+			if on, _ := m.svc.Running(context.Background()); on || db == nil || !hostswitch.FileExists(m.lay.Data) || !hostswitch.FileExists(newest) || len(env) == 0 {
 				t.Errorf("purge %v: the service runs (%v), records %v, Claude Code %q", purge, on, db != nil, newest)
 			}
 			if !m.trusted(m.entryKey()) {
@@ -29,7 +31,7 @@ func TestUninstallEndsTheSessionsThatNestboxOpened(t *testing.T) {
 			}
 			return nil
 		}
-		if out, err := m.uninstall(UninstallOptions{Purge: purge}, "y"); err != nil || asked != 1 ||
+		if out, err := m.uninstall(config.UninstallOptions{Purge: purge}, "y"); err != nil || asked != 1 ||
 			!strings.Contains(out, map[bool]string{true: "stops 1 service, ends 2 sessions that nestbox opened, removes ", false: "stops 1 service, ends 1 session that nestbox opened, and removes "}[purge]) {
 			t.Errorf("purge %v: asked %d times, %v\n%s", purge, asked, err, out)
 		}
@@ -45,11 +47,11 @@ func TestASessionThatDoesNotEndKeepsTheDataOfAPurge(t *testing.T) {
 	m.cfg.StopSessions = func(context.Context, *store.DB, string, []string) error {
 		return errors.New("web/3: the session still runs")
 	}
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 	if err == nil || !strings.Contains(err.Error(), "end the sessions that nestbox opened") || !strings.Contains(out, "web/3: the session still runs") {
 		t.Errorf("%v\n%s", err, out)
 	}
-	if !fileExists(m.lay.DB()) || m.trusted(m.entryKey()) {
+	if !hostswitch.FileExists(m.lay.DB()) || m.trusted(m.entryKey()) {
 		t.Error("the records are gone, or what does not need them was not done")
 	}
 }

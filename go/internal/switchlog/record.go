@@ -70,8 +70,9 @@ func NoteEnd(lay layout.Layout, clk clock.Clock, j *Journal) error {
 	})
 }
 
-// logLockWait is how long a writer of the log waits for another one.
-const logLockWait = 2 * time.Second
+// logLockWait is how long a writer of the log waits for another one; a variable for
+// the tests.
+var logLockWait = 2 * time.Second
 
 // lockLog keeps other writers of the log away, since each reads the whole and replaces
 // it: the driver notes the end of a switch while the new warden adds what it did after
@@ -205,9 +206,23 @@ func LastConversion(lay layout.Layout) (id string, lines []Line, err error) {
 	return id, lines, err
 }
 
-// Told are the lines the user is to know.
+// OnCommands is, in Line.What, what a command does otherwise from now on.
+const OnCommands = "commands"
+
+// Told are the lines the user is to know, those on commands first: who types one as before
+// can do harm, and of many lines only the first are shown.
 func Told(lines []Line) []Line {
-	return slices.DeleteFunc(slices.Clone(lines), func(l Line) bool { return !l.Tell })
+	told := slices.DeleteFunc(slices.Clone(lines), func(l Line) bool { return !l.Tell })
+	slices.SortStableFunc(told, func(a, b Line) int {
+		switch on := a.What == OnCommands; {
+		case on == (b.What == OnCommands):
+			return 0
+		case on:
+			return -1
+		}
+		return 1
+	})
+	return told
 }
 
 // FormatSet is the name of the format of a set's list, which goes with its set.

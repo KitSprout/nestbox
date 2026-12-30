@@ -19,7 +19,6 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/formone"
@@ -169,7 +168,7 @@ func TestEachVersionOfTheModulesBeforeKeepsWhatIsKnownOfIt(t *testing.T) {
 	if got := texts(t, lay, itemsText); !slices.Equal(got, want) {
 		t.Errorf("the versions are\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if want := []string{"claudever_versions 2.1.352", "claudever_versions 2.1.347", "selfupdate_state 0.5.0", "selfupdate_versions 0.4.8"}; !slices.Equal(lines, want) {
+	if want := []string{"claudever_versions 2.1.352", "claudever_versions 2.1.347", "commands update", "selfupdate_state 0.5.0", "selfupdate_versions 0.4.8"}; !slices.Equal(lines, want) {
 		t.Errorf("recorded %q, want %q", lines, want)
 	}
 	if got := texts(t, lay, `SELECT module || ' ' || reason || ' ' || since FROM holds ORDER BY since`); !slices.Equal(got, []string{"versions claude_unavailable 5", "login login_invalid 6"}) {
@@ -333,7 +332,7 @@ func TestTheFirstStartAfterTheConversionBeginsNoUpdateOfItsOwn(t *testing.T) {
 			}
 			sites.SetChannel("latest", triedV)
 			own.Publish("0.5.1", []byte("#!/bin/sh\necho nestbox 0.5.1\n"))
-			m := New(Options{Nestbox: []nestbox.Option{nestbox.WithSite(own.URL, fakerelease.NestboxRepo, own.Pub, own.Client())}, Claude: []claude.Option{
+			m := New(Options{Nestbox: []nestbox.Option{nestbox.WithSite(own.URL, fakerelease.NestboxRepo, own.Pub, own.Client()), readsProgram}, Claude: []claude.Option{
 				claude.WithDist(func(c core.Core) (download.Dist, error) {
 					return download.New(sites.Config(t, c.Layout(), platform, c.Clock(), c.Log()))
 				}),
@@ -378,10 +377,10 @@ func TestTheFirstStartAfterTheConversionBeginsNoUpdateOfItsOwn(t *testing.T) {
 			if strings.Contains(strings.Join(c.rows, " "), "canary") && sites.Hits("/"+triedV+"/"+platform+"/claude") != 0 {
 				t.Error("the version that was being tried is fetched again")
 			}
-			var u coredecl.UpdateReply
-			h.Decode(h.Call(coretest.Terminal(), false, coredecl.OpUpdate, nil), &u)
-			if len(u.Parts) != 2 || u.Parts[0].Key != "claude" || u.Parts[1].Key != "nestbox" {
-				t.Errorf("the answer has the parts %+v", u.Parts)
+			var v api.VersionForm
+			h.Decode(h.Call(coretest.Terminal(), false, OpVersion, nil), &v)
+			if v.Nestbox == nil || v.ClaudeCode == nil {
+				t.Errorf("the answer is %+v", v)
 			}
 		})
 	}
@@ -424,7 +423,7 @@ func TestTheRecordSaysOnlyWhatWasUnderWay(t *testing.T) {
 		Step: func(tx *sql.Tx, _ int) error { w.tx = tx; return convertRows.Run(w) }}); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.said) != 1 || !strings.HasPrefix(w.said[0], "The services were going back from it") {
+	if len(w.said) != 2 || !strings.HasPrefix(w.said[0], "The services were going back from it") || w.said[1] != "'nestbox update' now updates at once; 'nestbox version' shows what it showed." {
 		t.Errorf("recorded %q: %q", w.lines, w.said)
 	}
 }

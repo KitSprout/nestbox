@@ -623,3 +623,65 @@ func TestTheExampleRelayKeepsWhatIsHandedToIt(t *testing.T) {
 		t.Fatalf("states: %q %v", b, err)
 	}
 }
+
+// An item that names a session is for that one alone: an answer to another waits in the
+// inbox, as its sender is told, until an item for replies brings it in there.
+func TestAPersonsAnswerWaitsUntilAnItemForRepliesBringsItIntoTheSessionThatWrote(t *testing.T) {
+	t.Parallel()
+	const kims = `{from = "person:kim", way = "automatic", session = "notes/3"}`
+	w := lineWorld(t, "defaults.deliver = ["+kims+"]\n")
+	w.idle("n3", "notes", "3", 0)
+	cred := w.inboxExt("pigeon", false, 0)
+	if e := w.people("pigeon", cred, extform.Person{Name: "kim"}); e != nil {
+		t.Fatal(e)
+	}
+	asked := func() (told, answer string) {
+		t.Helper()
+		told, e := w.sendTool("notes", "n1", "person:kim", "which branch?")
+		if e != nil {
+			t.Fatal(e)
+		}
+		r, e := w.apiSend(inbox.APISendArgs{From: "pigeon", Credential: cred, ReplyTo: idOf(t, told), Text: "main", Person: &extform.PersonInput{Name: "kim"}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return told, r.ID
+	}
+	const waits = "An answer will wait in the inbox."
+	told, first := asked()
+	contains(t, told, waits)
+	w.wantLines(0, "without an item for replies")
+	if s, next := w.state(first), w.next(first); s != "unread" || next != "manual" {
+		t.Errorf("the answer is %s, next %q", s, next)
+	}
+	w.mark(first, "read")
+	w.settings(w.h.Layout.HostSettings, "defaults.deliver = ["+kims+`, {from = "person:kim", kind = "reply", way = "automatic"}]`+"\n")
+	told, second := asked()
+	lacks(t, told, waits)
+	w.wantLines(1, "with one")
+	contains(t, w.lineTaken("notes", "n1"), second)
+}
+
+// While no item brings an answer in, the sender is told that it would wait; once the
+// extension is removed, the person is no target any more.
+func TestAPersonIsWrittenToWhileTheirExtensionIsInstalled(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	cred := w.inboxExt("relay", false, 0)
+	if e := w.people("relay", cred, extform.Person{Name: "amy"}); e != nil {
+		t.Fatal(e)
+	}
+	text, e := w.sendTool("notes", "a", "person:amy", "lunch?")
+	if e != nil {
+		t.Fatal(e)
+	}
+	contains(t, text, "An answer will wait in the inbox.")
+	if err := coretest.RemoveExtension(w.c.Layout(), "relay"); err != nil {
+		t.Fatal(err)
+	}
+	w.changed("relay")
+	if text, e := w.sendTool("notes", "a", "person:amy", "lunch?"); e == nil || e.Code != "message_target_unknown" {
+		t.Errorf("after the removal: %q %v", text, e)
+	}
+}

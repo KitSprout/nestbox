@@ -96,35 +96,45 @@ func (l *live) turnSteps() []step {
 				"check: "+l.p.Bin+" settings --json: "+probeKey+" no longer holds "+probeItem)},
 		{name: "turn 3: the entry sends a message to " + workName, action: (*live).turnSend,
 			plan: append(wait(3, entryName, "the same session of the entry", "inbox --folder "+workName+" --all --json holds "+pingText+" from that session"),
-				"check: "+l.p.Bin+" inbox --folder "+workName+" --all --json: one message "+pingText+", unread (or read by a session, when turn 4",
+				"check: "+l.p.Bin+" inbox --folder "+workName+" --all --json: one message "+pingText+", waiting (or read by a session, when turn 4",
 				"  was given before this check), from the entry's session;",
 				"  "+l.p.Bin+" inbox --folder "+workName+" --all lists it; without it the step fails with the session's last reply")},
 		{name: "turn 4: " + workName + " reads the message and replies", action: (*live).turnReply,
 			plan: append(wait(4, workName, "a session of "+workName+" (a new one when none is listed)",
 				"inbox --all --verbose --json holds a reply to the message of turn 3 from a session of "+workName),
-				"check: "+l.p.Bin+" inbox --all --verbose --json: the message is no longer unread; a reply "+pongText+" from a session of "+
+				"check: "+l.p.Bin+" inbox --all --verbose --json: the message is read or answered; a reply "+pongText+" from a session of "+
 					workName+" has reply_to the message's id;",
 				"  "+l.p.Bin+" inbox --all lists both; without them the step fails with the session's last reply",
 				"check, with --model: "+l.p.Bin+" sessions <address> --json: the session's model names the model given")},
 		{name: "turn 5: " + workName + " sends a message to " + mailName + "/1", action: (*live).turnSendMail,
-			plan: append(wait(5, workName, "the same session of "+workName, "inbox --folder "+mailName+" --all --json holds "+mailText+" from that session"),
-				"check: "+l.p.Bin+" inbox --folder "+mailName+" --all --json: one message "+mailText+", unread (or read by a session, when turn 6",
+			plan: append(append(append([]string{"PAUSE, unless " + l.p.Bin + " sessions --folder " + mailName + " --verbose --json lists " + l.mailSession() + " already:"},
+				indented(append(l.openMailLines(), fmt.Sprintf("wait up to %s until it is listed; else the step fails and the steps end", l.cfg.TurnWait)))...), wait(5, workName, "the same session of "+workName, "inbox --folder "+mailName+" --all --json holds "+mailText+" from that session")...),
+				"check: "+l.p.Bin+" inbox --folder "+mailName+" --all --json: one message "+mailText+", waiting (or read by a session, when turn 6",
 				"  was given before this check), from the session of "+workName+" of turn 4;",
 				"  "+l.p.Bin+" inbox --folder "+mailName+" --all lists it; without it the step fails with the session's last reply")},
 		{name: "turn 6: the session " + mailName + "/1 gets the message at its turn's start", action: (*live).turnDelivered,
 			plan: append(wait(6, mailName, "the session "+mailName+"/1",
-				"the history of "+mailText+" in inbox --all --verbose --json has a delivered step by a session of "+mailName),
-				"check: "+l.p.Bin+" inbox --all --verbose --json: the message is read, read by that session, and its history has a delivered",
-				"  step by that session after the message was written and after the turn steps began (the hook brought it in at",
-				"  the turn's start; the prompt names no message)",
+				"inbox --all --verbose --json gives "+mailText+" as read by a session of "+mailName),
+				"a person types it in the Claude app: "+onlyTheUsers+";",
+				"  after such a turn, or with none within the wait while the session is idle, the step is \"not looked at\", which is no failure",
+				"check: "+l.p.Bin+" inbox --all --verbose --json: the message is read, by that session, after it was written and after the",
+				"  turn steps began (the hook brought it in at the turn's start; the prompt names no message)",
 				"check: the session's transcript, under "+l.p.ProjectsDir+"/"+projectDirName(realPath(l.p.Mail))+"/, holds "+mailText,
 				"check, with --model: "+l.p.Bin+" sessions <address> --json: the session's model names the model given")},
 		{name: "turn 7: " + workName + " sends to the extension, which answers", action: (*live).turnAsksExtension,
 			plan: append(wait(7, workName, "the same session of "+workName, "inbox --all --verbose --json holds "+jobText+" for "+extAddress),
 				"check: "+l.p.Bin+" inbox --all --verbose --json: the message is answered; the extension's answer "+donePrefix+jobText+" is for that session,",
-				"  next next_turn; the extension's own message "+noticeText+" came into that session at the start of a turn, and is read",
+				"  next next_turn",
 				"check: what the extension's program kept under "+l.p.Items+": the message, from that session, given by nestbox itself")},
 	}
+}
+
+func indented(lines []string) []string {
+	out := make([]string, len(lines))
+	for i, ln := range lines {
+		out[i] = "  " + ln
+	}
+	return out
 }
 
 // sessionRow is one session as sessions --json gives it.
@@ -152,9 +162,6 @@ type contextUse struct {
 
 type sessionsDoc struct {
 	Sessions []sessionRow `json:"rows"`
-	// Older are the rows in the form before --verbose, read when a run with
-	// --from ends before the update is done.
-	Older []sessionRow `json:"sessions"`
 }
 
 func parseSessions(s string) (sessionsDoc, error) {
@@ -209,6 +216,17 @@ func (l *live) sessionsOf(folder string) (sessionsDoc, string) {
 		return sessionsDoc{}, "sessions --json did not read: " + err.Error()
 	}
 	return d, ""
+}
+
+// allIdle says whether the folder's sessions are listed and none has a turn under way.
+func (l *live) allIdle(folder string) bool {
+	d, problem := l.sessionsOf(folder)
+	for _, r := range d.Sessions {
+		if r.Activity != "idle" {
+			return false
+		}
+	}
+	return problem == ""
 }
 
 // baseline is a folder's session list a turn is counted from, and when it
@@ -385,7 +403,9 @@ func (l *live) pause(n int, folder, want string, now []sessionRow) {
 			f := turnFolder(i + 1)
 			where := "the same session as turn " + fmt.Sprint(i)
 			switch i + 1 {
-			case 1, 4, 6:
+			case 6:
+				where = "the session " + l.mailSession() + ", typed by a person"
+			case 1, 4:
 				rows := now
 				if f != folder {
 					rows = nil
@@ -398,6 +418,10 @@ func (l *live) pause(n int, folder, want string, now []sessionRow) {
 			case 7:
 				where = "the same session as turn 5"
 			}
+			if i+1 == 5 {
+				lines = append(lines, "  before 5:")
+				lines = append(lines, indented(indented(l.openMailLines()))...)
+			}
 			lines = append(lines, fmt.Sprintf("  %d. %s/%s, %s:", i+1, l.cfg.HostName, f, where), "     "+p)
 		}
 	}
@@ -407,6 +431,11 @@ func (l *live) pause(n int, folder, want string, now []sessionRow) {
 		"prompt: "+turnPrompts[n-1],
 		fmt.Sprintf("In the Claude app, find it by the Remote Control environment %s/%s, not by its title: a session's", l.cfg.HostName, folder),
 		"title can change after its first prompt.",
+	)
+	if n == 6 {
+		lines = append(lines, "Type it there yourself: "+onlyTheUsers+",", "and the run then says that this was not looked at.")
+	}
+	lines = append(lines,
 		fmt.Sprintf("The run goes on by itself when nestbox shows the turn ended, given now or before; it waits up to %s, reading", l.cfg.TurnWait),
 		fmt.Sprintf("nestbox sessions --folder %s --verbose --json every %s.", folder, turnPoll),
 	)
@@ -544,7 +573,7 @@ func (l *live) contextShown(address string) []string {
 	start := l.clk.Now()
 	for {
 		r := l.nestbox(l.context(), false, false, false, "sessions")
-		if ended(r) && contextColumn(r.Stdout, address) == nil {
+		if ended(r) && contextColumn(r.Stdout, address, l.cfg.HostName) == nil {
 			l.printf("sessions showed a number in CONTEXT for %s %s after the first read\n", address,
 				l.clk.Now().Sub(start).Round(time.Second))
 			break
@@ -559,7 +588,7 @@ func (l *live) contextShown(address string) []string {
 	}
 	r, out := l.call(false, "sessions")
 	if ended(r) {
-		out = append(out, contextColumn(r.Stdout, address)...)
+		out = append(out, contextColumn(r.Stdout, address, l.cfg.HostName)...)
 	}
 	return out
 }
@@ -570,10 +599,11 @@ func (l *live) contextShown(address string) []string {
 var contextCell = regexp.MustCompile(`(^|\s)\d+(\.\d+)?[kM]( \(\d+(\.\d+)?%\))?(\s|$)`)
 
 // contextColumn: the plain sessions list's row of the address shows a
-// number in CONTEXT.
-func contextColumn(plain, address string) []string {
+// number in CONTEXT. The list names a session of its own host without the host.
+func contextColumn(plain, address, host string) []string {
+	own := strings.TrimPrefix(address, host+"/")
 	for _, ln := range strings.Split(stripEscapes(plain), "\n") {
-		if f := strings.Fields(ln); len(f) > 0 && f[0] == address {
+		if f := strings.Fields(ln); len(f) > 0 && (f[0] == own || f[0] == address) {
 			if !contextCell.MatchString(ln) {
 				return []string{"sessions shows no number in CONTEXT for " + address + ": " + ln}
 			}
@@ -788,6 +818,21 @@ func oneLine(s string, max int) string {
 type turnRead struct {
 	Tools []string
 	Said  string
+	// Outside: the user did not begin it, but another session, a program or Claude Code.
+	Outside bool
+}
+
+// outsideLeads begin a prompt that another session, an agent or a task gave.
+var outsideLeads = []string{"<cross-session-message", "<agent-message", "<task-notification", "Another Claude session sent a message:"}
+
+// fromOutside says whether a prompt of this text is none of the user's by its beginning.
+func fromOutside(text string) bool {
+	for _, lead := range outsideLeads {
+		if strings.HasPrefix(strings.TrimSpace(text), lead) {
+			return true
+		}
+	}
+	return false
 }
 
 // called says whether the turn called the tool, by the name Claude Code
@@ -815,11 +860,14 @@ func lastTurn(path string) (turnRead, error) {
 		}
 	}
 	var t turnRead
+	users := false // the user's prompt was read last, and no answer yet
 	for _, ln := range bytes.Split(b, []byte{'\n'}) {
 		var rec struct {
-			Type        string `json:"type"`
-			IsSidechain bool   `json:"isSidechain"`
-			Message     struct {
+			Type         string `json:"type"`
+			IsSidechain  bool   `json:"isSidechain"`
+			IsMeta       bool   `json:"isMeta"`
+			PromptSource string `json:"promptSource"`
+			Message      struct {
 				Content json.RawMessage `json:"content"`
 			} `json:"message"`
 		}
@@ -837,8 +885,9 @@ func lastTurn(path string) (turnRead, error) {
 		}
 		switch rec.Type {
 		case "user":
-			prompt := text != ""
+			prompt, said := text != "", text
 			for _, bl := range blocks {
+				said += bl.Text
 				if bl.Type == "tool_result" {
 					prompt = false
 					break
@@ -848,9 +897,13 @@ func lastTurn(path string) (turnRead, error) {
 				}
 			}
 			if prompt {
-				t = turnRead{}
+				outside := rec.IsMeta || rec.PromptSource == "system" || fromOutside(said)
+				// A record of Claude Code's own right after the user's prompt belongs to it.
+				t = turnRead{Outside: outside && !users}
+				users = !t.Outside
 			}
 		case "assistant":
+			users = false
 			if text != "" {
 				t.Said = text
 			}
@@ -1067,22 +1120,24 @@ type messageRow struct {
 	State   string `json:"state"`
 	From    string `json:"from"`
 	To      string `json:"to"`
-	Text    string `json:"text"`
+	Text    string `json:"excerpt"` // its first words, which hold each text of the run whole
 	ReplyTo string `json:"reply_to"`
 	// CreatedAt is when it was written.
 	CreatedAt time.Time `json:"created_at"`
-	// Session is the address of the session that has it; History its steps, which
-	// come with --verbose.
-	Session string        `json:"session"`
-	History []historyStep `json:"history"`
-	Next    *nextStep     `json:"next"`
+	// Session is the address of the session that has it, ChangedAt since when its state
+	// is as it is, which comes with --verbose.
+	Session   string    `json:"session"`
+	ChangedAt time.Time `json:"state_changed_at"`
+	Next      *nextStep `json:"next"`
 }
 
-// historyStep is one step of a message's history as inbox --json gives it.
-type historyStep struct {
-	At   time.Time `json:"at"`
-	What string    `json:"action"`
-	By   string    `json:"by"`
+// waits says whether nobody has the message yet. One for a folder has no session that is
+// certain for it, so it is unclaimed until a session asks for it.
+func (m messageRow) waits() bool { return m.State == "unread" || m.State == "unclaimed" }
+
+// had says whether the session was given the message, at or after since.
+func (m messageRow) had(session string, since time.Time) bool {
+	return (m.State == "read" || m.State == "answered") && m.Session != "" && (session == "" || m.Session == session) && !m.ChangedAt.Before(since)
 }
 
 type inboxDoc struct {
@@ -1095,7 +1150,7 @@ func parseInbox(s string) (inboxDoc, error) {
 	return d, err
 }
 
-// pingOf: the folder's inbox holds one message of the ping's text, unread
+// pingOf: the folder's inbox holds one message of the ping's text, waiting
 // (or already read by a session: turn 4 was given before this check), from
 // the entry's session.
 func pingOf(d inboxDoc, from string) (messageRow, []string) {
@@ -1110,8 +1165,8 @@ func pingOf(d inboxDoc, from string) (messageRow, []string) {
 	}
 	m := hits[0]
 	var out []string
-	if m.State != "unread" && !readEarly(m) {
-		out = append(out, fmt.Sprintf("the message %s is %s, not unread", m.ID, m.State))
+	if !m.waits() && !readEarly(m) {
+		out = append(out, fmt.Sprintf("the message %s is %s, not one that waits", m.ID, m.State))
 	}
 	if m.From != from {
 		out = append(out, fmt.Sprintf("the message %s is from %s, not %s", m.ID, orNone(m.From), from))
@@ -1119,7 +1174,7 @@ func pingOf(d inboxDoc, from string) (messageRow, []string) {
 	return m, out
 }
 
-// replyOf: the ping is no longer unread and a reply of the pong's text from
+// replyOf: the ping waits no longer and a reply of the pong's text from
 // a session of the added folder is linked to it.
 func replyOf(d inboxDoc, pingID, host string) []string {
 	var out []string
@@ -1136,8 +1191,8 @@ func replyOf(d inboxDoc, pingID, host string) []string {
 	switch {
 	case ping == nil:
 		out = append(out, "inbox --all does not list the message "+orNone(pingID))
-	case ping.State == "unread":
-		out = append(out, "the message "+pingID+" is still unread")
+	case ping.waits():
+		out = append(out, "the message "+pingID+" is still "+ping.State)
 	}
 	if len(replies) != 1 {
 		return append(out, fmt.Sprintf("inbox --all lists %d replies to %s, not one", len(replies), orNone(pingID)))

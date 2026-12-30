@@ -85,13 +85,8 @@ type Item struct {
 
 // Asked is an update that somebody asked for: by whom, and with which options.
 type Asked struct {
-	Now     bool             `json:"now,omitempty"`      // without waiting for idle folders
-	NoTrial bool             `json:"no_trial,omitempty"` // without a trial
-	By      *switchlog.Asker `json:"by,omitempty"`
-	// Conversion says that the update stops every service, Begun that it has
-	// stopped one already.
-	Conversion bool `json:"conversion,omitempty"`
-	Begun      bool `json:"begun,omitempty"`
+	Now bool             `json:"now,omitempty"` // without waiting for idle folders
+	By  *switchlog.Asker `json:"by,omitempty"`
 }
 
 // Checks is how the checks and the switches of a kind stand.
@@ -113,9 +108,15 @@ type Checks struct {
 // Waiting is a release that waits for the user.
 type Waiting struct {
 	Version string `json:"version"`
-	Minimum string `json:"minimum,omitempty"` // the lowest version of a running part that comes to it by itself
+	Minimum string `json:"minimum,omitempty"` // the lowest version of a running part that comes to it by itself, or of Claude Code
 	First   string `json:"first,omitempty"`   // the version to go to before it
 	Reason  string `json:"reason"`
+	// Of are what is concerned: the extensions that do not run on it, or, of a conversion,
+	// the folders whose services alone make it one. Names are those extensions' names alone,
+	// and Named says that a command of it has the name of each.
+	Of    []string `json:"of,omitempty"`
+	Names []string `json:"names,omitempty"`
+	Named bool     `json:"named,omitempty"`
 }
 
 // Switch is the last switch of a kind, once it has ended.
@@ -131,6 +132,10 @@ type Switch struct {
 	Detail  string           `json:"detail,omitempty"`
 	At      time.Time        `json:"at"`
 	By      *switchlog.Asker `json:"by,omitempty"` // nil: it came by itself
+	// Told: the session that asked for it was told how it ended.
+	Told bool `json:"told,omitempty"`
+	// ExtensionsTold: also what became of the extensions that rested after it.
+	ExtensionsTold bool `json:"extensions_told,omitempty"`
 }
 
 // Declare adds the tables of the rows to the module's declarations.

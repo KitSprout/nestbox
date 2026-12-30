@@ -235,35 +235,38 @@ func TestASessionThatDoesNotOpenLeavesItsMessageForWhoeverAsks(t *testing.T) {
 			w.h.Advance(time.Minute) // what its hooks told meanwhile is read by then
 		},
 	} {
-		w := lineWorld(t, intoNew)
-		id := w.mustSend("w1", "notes", "x")
-		w.wantAsked(1, name)
-		fails(w)
-		open(w).over = true
-		w.tells(open(w))
-		w.want(name, id, "open_failed")
-		other := w.mustSend("w1", "notes", "the next")
-		for range 60 { // after a start nothing is begun at once
-			if len(w.asks) < 2 {
-				w.h.Advance(time.Second)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := lineWorld(t, intoNew)
+			id := w.mustSend("w1", "notes", "x")
+			w.wantAsked(1, name)
+			fails(w)
+			open(w).over = true
+			w.tells(open(w))
+			w.want(name, id, "open_failed")
+			other := w.mustSend("w1", "notes", "the next")
+			for range 60 { // after a start nothing is begun at once
+				if len(w.asks) < 2 {
+					w.h.Advance(time.Second)
+				}
 			}
-		}
-		w.wantAsked(2, name+", the next")
-		contains(t, w.begins(w.asks[1]), "the next")
-		w.ack("notes", w.asks[1].id())
-		w.turnEnds("notes", w.asks[1].id())
-		w.want(name+", the next", other, "read")
-		w.restart()
-		w.h.Advance(24 * time.Hour)
-		w.wantAsked(2, name+", a day later")
-		w.want(name+", a day later", id, "open_failed")
+			w.wantAsked(2, name+", the next")
+			contains(t, w.begins(w.asks[1]), "the next")
+			w.ack("notes", w.asks[1].id())
+			w.turnEnds("notes", w.asks[1].id())
+			w.want(name+", the next", other, "read")
+			w.restart()
+			w.h.Advance(24 * time.Hour)
+			w.wantAsked(2, name+", a day later")
+			w.want(name+", a day later", id, "open_failed")
 
-		// Asked for in a session it is there, and an item that is set anew takes it.
-		w.settings(w.h.Layout.HostSettings, "")
-		w.h.Advance(time.Second)
-		w.settings(w.h.Layout.HostSettings, intoNew)
-		w.wantAsked(3, name+", the item set anew")
-		contains(t, w.begins(w.asks[2]), "x")
+			// Asked for in a session it is there, and an item that is set anew takes it.
+			w.settings(w.h.Layout.HostSettings, "")
+			w.h.Advance(time.Second)
+			w.settings(w.h.Layout.HostSettings, intoNew)
+			w.wantAsked(3, name+", the item set anew")
+			contains(t, w.begins(w.asks[2]), "x")
+		})
 	}
 }
 

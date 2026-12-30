@@ -85,8 +85,13 @@ type Module struct {
 	// spoolAt is when the last read of the spool that worked began; quiet what was read of
 	// the transcripts of sessions without a signal.
 	spoolAt time.Time
-	quiet   scan.QuietReads
-	started time.Time
+	// lookedAt is the same of a read whose signals could not be taken yet, and spooled the
+	// sessions that they are of.
+	lookedAt  time.Time
+	spooled   map[string]bool
+	lookAgain *core.Timer
+	quiet     scan.QuietReads
+	started   time.Time
 	// notices are the session processes last notified, by folder.
 	notices map[string]ProcessesNotice
 	// gone, held and deaths judge the process exits of the service log.
@@ -133,7 +138,7 @@ func (m *Module) Start(c core.Core) error {
 	m.gone, m.held, m.deaths = map[string][]goneSession{}, map[string][]files.OpenLine{}, map[string][]time.Time{}
 	m.openedAt = map[string]time.Time{}
 	m.arcChecked, m.copies, m.started = map[string]time.Time{}, files.Copies{}, c.Now()
-	m.quiet, m.spoolAt = scan.QuietReads{}, time.Time{}
+	m.quiet, m.spoolAt, m.lookedAt, m.spooled, m.lookAgain = scan.QuietReads{}, time.Time{}, time.Time{}, nil, nil
 	m.ending = map[string]*session{}
 	err := c.Tx(func(tx *store.Tx) error {
 		cs, err := loadSessions(tx, stateActive)

@@ -197,7 +197,7 @@ type statusEntry struct {
 
 // verboseFields are the fields that come only with --verbose.
 var verboseFields = []string{
-	"nestbox.outcome", "nestbox.reason", "nestbox.detail", "nestbox.available", "nestbox.mode", "nestbox.last_check_at", "nestbox.check_failed_since",
+	"nestbox.outcome", "nestbox.reason", "nestbox.detail", "nestbox.available", "nestbox.mode", "nestbox.last_check_at", "nestbox.check_failed_since", "nestbox.last_try",
 	"nestbox.last_switch", "nestbox.updated_by", "nestbox.folders_on_other_version",
 	"claude_code.outcome", "claude_code.reason", "claude_code.detail", "claude_code.available", "claude_code.mode", "claude_code.last_check_at",
 	"claude_code.check_failed_since", "claude_code.last_switch", "claude_code.channel", "claude_code.missing",

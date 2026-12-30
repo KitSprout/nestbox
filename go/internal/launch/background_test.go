@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/core/question"
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/decl"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/ipc"
@@ -98,7 +99,7 @@ func newRoomIn(t *testing.T, c fakeclaude.Control, opts []launch.Option, folders
 				r.claude += "export " + name + "='" + value + "'\n"
 			}
 			r.claude += "claude='" + exe + "'\n"
-			r.wrap(at, `exec "$claude" "$@"`)
+			r.wrap(t, at, `exec "$claude" "$@"`)
 		}
 		w.start = func(c core.Core) {
 			c.Contribute(core.SessionBook(r))
@@ -484,7 +485,9 @@ func TestASessionArchivedInTheAppIsStopped(t *testing.T) {
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	s, other := r.open("alpha", ""), opened.Session{}
 	other = r.open("alpha", "")
-	r.h.Advance(5 * time.Second) // the id at the backend is seen
+	r.pass("the ids at the backend are seen", func() bool {
+		return !slices.ContainsFunc(r.rows(), func(row background.Row) bool { return !row.Bridged })
+	})
 	fakeclaude.Steer(t, r.folderOf(s), "archive", "")
 	r.pass("the archived one has ended", func() bool { return len(r.ended) > 0 })
 	if want := (opened.Ended{ID: s.ID, Address: s.Address, Archived: true}); r.ended[0] != want {
@@ -861,16 +864,12 @@ func TestEverySessionOnRecordIsStoppedWithoutAWarden(t *testing.T) {
 // stand-in as $claude.
 func (r *room) wrapped(script string) {
 	r.t.Helper()
-	r.wrap(r.h.Layout.ClaudeExe(claudeV), script)
+	r.wrap(r.t, r.h.Layout.ClaudeExe(claudeV), script)
 }
 
-func (r *room) wrap(at, script string) {
-	if err := os.WriteFile(at+".part", []byte("#!/bin/sh\n"+r.claude+script+"\n"), 0o700); err != nil {
-		panic(err)
-	}
-	if err := os.Rename(at+".part", at); err != nil {
-		panic(err)
-	}
+func (r *room) wrap(t *testing.T, at, script string) {
+	t.Helper()
+	progtest.Script(t, at, r.claude+script)
 }
 
 // A command that fails after it opened the session: who asked hears that there is none,
@@ -904,9 +903,7 @@ func TestTheCommandRunsOutsideTheUnitThatHoldsNestbox(t *testing.T) {
 	} {
 		log := filepath.Join(t.TempDir(), "asked")
 		run := filepath.Join(t.TempDir(), "systemd-run")
-		if err := os.WriteFile(run, []byte("#!/bin/sh\necho \"$XDG_RUNTIME_DIR $*\" > '"+log+"'\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		progtest.Script(t, run, `echo "$XDG_RUNTIME_DIR $*" > '`+log+`'; while [ "$1" != -- ]; do shift; done; shift; exec "$@"`)
 		r := newRoomIn(t, fakeclaude.Control{}, []launch.Option{
 			launch.WithUnit(c.cgroup, func(string) (string, error) { return run, nil }),
 			launch.WithBaseEnv(func() []string { return []string{"SHELL=/bin/zsh", "XDG_RUNTIME_DIR=/run/user/7"} })}, "alpha")
@@ -934,7 +931,11 @@ func TestAnOpeningOfLongAgoIsLookedAtBeforeItIsGivenUp(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	r.h.Advance(time.Hour / 2) // the warden still knows it; the record does not
+	// None runs meanwhile: one that did would write down again what it knows of the session.
+	if err := r.h.W.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r.h.Clock.Advance(time.Hour / 2)
 	atStart := false
 	start := r.world.start
 	r.world.start = func(c core.Core) {

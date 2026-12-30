@@ -487,8 +487,17 @@ func (w *world) play(c Cmd) Result {
 		w.tickExpiry()
 		b, _ := json.Marshal(map[string]any{"schema": 3, "rows": append([]map[string]any{}, w.events...)})
 		r.Stdout = string(b)
+	case line == "update":
+		r.Stdout = "Checking for updates of nestbox and Claude Code.\r\nnestbox 0.5.0 is up to date.\r\nClaude Code 2.1.360 is up to date.\r\n"
 	case strings.HasPrefix(line, "settings set folder.deliver "):
-		if f := w.listed[c.Args[len(c.Args)-1]]; f != nil {
+		f := w.listed[c.Args[len(c.Args)-1]]
+		switch value := c.Args[4]; {
+		case f == nil:
+		case value == "--remove":
+			f.items = nil
+		case strings.Contains(value, `way = "automatic", session = "work/1"`):
+			f.items = []any{map[string]any{"from": extAddress, "way": "automatic", "session": "work/1"}}
+		default:
 			f.items = append(f.items, map[string]any{"way": "next_turn"})
 		}
 		r.Stdout = "folder.deliver is [{ way = \"next_turn\" }] for mail.\n"

@@ -43,8 +43,9 @@ type Service struct {
 	// the file. A start while Offline cannot register: it prints the
 	// resolver's error and exits 69, leaving the file as it is.
 	// A service that starts with no session keeps bridge-pointer.host.json instead, and
-	// takes up the session that it names (measured, 2.1.358). That the name is empty once
-	// the service runs is the stand-in's own choice.
+	// takes up the session that it names in the form session_<...>, as cse_<...>; the name
+	// stays there while the service runs and after its stop (measured, 2.1.358). Another
+	// form was not tried, so none is taken here.
 	Pointer bool `json:"pointer,omitempty"`
 	// ExitAfterMS: it exits with ExitCode this many milliseconds after it
 	// started; 0 runs until it is stopped.
@@ -163,6 +164,9 @@ type Session struct {
 	// status and its socket) and takes a line written to the socket as a prompt
 	// (session.take).
 	Lines bool `json:"lines,omitempty"`
+	// LateRecord: a session of claude --bg has its record only once its
+	// SessionStart hook has ended, later than the real one was seen to.
+	LateRecord bool `json:"late_record,omitempty"`
 	// Script is the script of a turn (see turn.go) that has no file "turn" of
 	// its own in its session's folder.
 	Script string `json:"script,omitempty"`
@@ -499,6 +503,12 @@ type pointer struct {
 	EnvironmentID string `json:"environmentId"`
 }
 
+// pointerCounts is how old a pointer file may be for the session that it names to be taken
+// up; its environment is taken up all the same. Measured with 2.1.352: 4 h 10 min is too
+// old, and a file just written is not. That the limit is four hours, as long as a session
+// that ended is taken up again, is assumed.
+const pointerCounts = 4 * time.Hour
+
 // readPointer reads a pointer file and its age.
 func readPointer(path string) (p pointer, age time.Duration, ok bool) {
 	b, err := os.ReadFile(path)
@@ -511,9 +521,9 @@ func readPointer(path string) (p pointer, age time.Duration, ok bool) {
 	return p, age, true
 }
 
-// writePointer writes the pointer file of the environment id.
-func writePointer(path, id string) {
-	b, _ := json.Marshal(pointer{EnvironmentID: id})
+// writePointer writes the pointer file.
+func writePointer(path string, p pointer) {
+	b, _ := json.Marshal(p)
 	if os.MkdirAll(filepath.Dir(path), 0o700) == nil && os.WriteFile(path+".tmp", b, 0o600) == nil {
 		_ = os.Rename(path+".tmp", path)
 	}
@@ -549,11 +559,14 @@ func serve(c Control, args []string) {
 		s.pointer = pointerFile(args)
 		if p, age, ok := readPointer(s.pointer); ok {
 			appendLines(s.debugFile, fill("pointer_reused", "env", p.EnvironmentID, "age", strconv.FormatInt(age.Milliseconds(), 10)))
-			s.envID, first = p.EnvironmentID, p.SessionID
+			s.envID = p.EnvironmentID
+			if age < pointerCounts {
+				first = p.SessionID
+			}
 		} else {
 			s.envID = "env_fake" + strconv.Itoa(os.Getpid())
 		}
-		writePointer(s.pointer, s.envID)
+		writePointer(s.pointer, pointer{SessionID: first, EnvironmentID: s.envID})
 	}
 	if sc.Print != "" {
 		fmt.Println(sc.Print)
@@ -577,7 +590,8 @@ func serve(c Control, args []string) {
 		}
 		if !contains(args, noFirstSession) {
 			s.startSession(s.dir, id, adopted)
-		} else if first != "" {
+		} else if id, named := strings.CutPrefix(first, "session_"); named {
+			first = "cse_" + id
 			appendLines(s.debugFile, fill("session_adopted", "id", first))
 			s.startSession(filepath.Join(s.dir, first), first, true)
 		}

@@ -71,7 +71,8 @@ CREATE TABLE capabilities_texts (
 const (
 	formInUse   = "in_use"
 	formNoneRun = "none_run"
-	// formOptional is of something that the services do without.
+	// formOptional is of something that the services do without, or have to where there is
+	// no version to go back to.
 	formOptional = "optional"
 )
 
@@ -84,7 +85,7 @@ var codeLost = events.Define("claude_capability_lost", events.Record, events.Bri
 	events.Says(formNoneRun, "Claude Code {version} is not used: it lacks {what}, which {setting} needs; {in_use} is below the minimum, so no service starts.",
 		"Change {setting} so that the services can start."),
 	events.Says(formOptional, "Claude Code {version} no longer gives {what}; {instead}.", ""),
-	events.Doc("A Claude Code version lacks something that nestbox uses. Where the services can do without it, the version is used and the event says what holds instead; nestbox status --verbose lists what the version in use lacks. Where the services need it, a new version is then not used, and the services stay on the one they have; it is tried again once the settings no longer need what it lacks, or with another nestbox version; when updates are off, once you run nestbox update run. The version in use stays in use, and only a service whose setting needs what is lacking starts without it."))
+	events.Doc("A Claude Code version lacks something that nestbox uses. Where the services can do without it, the version is used and the event says what holds instead; nestbox status --verbose lists what the version in use lacks. Where the services need it, a new version is then not used, unless there is no other to go back to, and the services stay on the one they have; it is tried again once the settings no longer need what it lacks, or with another nestbox version; when updates are off, once you run nestbox update. The version in use stays in use, and only a service whose setting needs what is lacking starts without it."))
 
 // instead is what holds where the version in use lacks l.
 func instead(l claudecheck.Lack) string {
@@ -385,7 +386,7 @@ func (m *Module) tell(version string) {
 func (m *Module) tellOptional(version string) {
 	for _, c := range claudecheck.Capabilities {
 		f := m.kept[version][c.Name]
-		if c.Need != decl.Optional || f.By == "" || f.Result == claudecheck.Unknown {
+		if c.Lost == "" || f.By == "" || f.Result == claudecheck.Unknown {
 			continue
 		}
 		before, known := m.had[c.Name]
@@ -441,7 +442,7 @@ func (m *Module) lacks(version string) []missingRow {
 	}
 	for _, c := range claudecheck.Capabilities {
 		f := m.kept[version][c.Name]
-		if c.Need != decl.Optional || f.By == "" || f.Result != claudecheck.No || c.Awaited && !m.everHad(version, c.Name) {
+		if c.Lost == "" || f.By == "" || f.Result != claudecheck.No || c.Awaited && !m.everHad(version, c.Name) {
 			continue
 		}
 		out = append(out, missingRow{Capability: c.Name, What: c.Lost, Instead: c.Instead})
@@ -463,11 +464,11 @@ func (m *Module) everHad(version, capability string) bool {
 // seen takes what another module saw a version do. What was there once counts from
 // then on; that something is missing counts only where nothing told that the version
 // has it, unless it is one that varies, since a version does not change: a use
-// without it had a cause of its own.
+// without it had a cause of its own. NoLonger says that what it had before is over.
 func (m *Module) seen(s core.CapabilitySeen) {
 	c, ok := claudecheck.Of(s.Capability)
 	old := m.kept[s.Version][s.Capability]
-	if !ok || !m.there[s.Version] || !s.There && old.Result == claudecheck.Yes && !c.Varies {
+	if !ok || !m.there[s.Version] || !s.There && old.Result == claudecheck.Yes && !c.Varies && !s.NoLonger {
 		return
 	}
 	f := claudecheck.Finding{Capability: s.Capability, Result: claudecheck.No, By: c.Found, Detail: old.Detail}

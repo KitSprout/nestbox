@@ -1,11 +1,14 @@
 package claude
 
 import (
+	"context"
+	"os"
 	"slices"
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
+	"nestbox/internal/download"
 	"nestbox/internal/events"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -92,9 +95,9 @@ func (m *Part) Shown(folder string) (reason string, known bool) {
 	case i < 0:
 	case o.Folders[i].Limited:
 		return rollout.ReasonLimited, true
-	case o.Folders[i].HookSilent:
+	case o.Folders[i].HookSilent, m.ro.At.IsZero() && !m.silent[folder].IsZero():
 		return rollout.ReasonNoHookSignal, true
-	case o.Folders[i].Hook:
+	case o.Folders[i].Hook, m.ro.At.IsZero() && !m.hookAt[folder].IsZero(): // of the run there is
 		return "", true
 	}
 	return "", false
@@ -102,16 +105,30 @@ func (m *Part) Shown(folder string) (reason string, known bool) {
 
 // Passed ends the trial in the folder: the version goes on to the others.
 func (m *Part) Passed(folder string) {
-	m.ro = rollout.PassedLent(m.ro, clock.Calendar(m.c.Now()))
+	m.passed()
 	m.saveState()
 	m.c.Log().Info("claude.rollout", "the version passed in the first service of a new nestbox", "folder", folder, "version", m.ro.Version)
 	m.Wake()
 }
 
+func (m *Part) passed() {
+	if m.ro.Stage == rollout.Canary {
+		m.ro = rollout.PassedLent(m.ro, clock.Calendar(m.c.Now()))
+	}
+}
+
+// WayBack says whether the services can go back to the version before the one that is being
+// taken into use: not where that is below the lowest one.
+func (m *Part) WayBack() bool { return m.ro.Over() || !belowMinimum(m.ro.Previous) }
+
 // Online says that the folder's service is online on both in the stage in which every
 // service starts: the others start on the version too, and the rollout judges each of them,
-// and the folder by its sessions' hooks, once the update has ended.
-func (m *Part) Online(folder string) {
+// and the folder by its sessions' hooks, once the update has ended; with passed that was
+// done before.
+func (m *Part) Online(folder string, passed bool) {
+	if passed {
+		m.passed()
+	}
 	m.ro.Lent, m.ro.All = false, true
 	m.saveState()
 	m.c.Log().Info("claude.rollout", "every service starts on the version with a new nestbox", "first", folder, "version", m.ro.Version)
@@ -145,7 +162,8 @@ func (m *Part) SetAside(folder, state, reason string, back bool) {
 	m.write(func(*store.Tx) error {
 		m.effect(rollout.Effect{Kind: rollout.SetState, Version: failed.Version, State: state, Reason: reason})
 		m.c.Emit(codeRolledBack, events.Occurrence{Folder: folder, Fields: map[string]string{"version": failed.Version, "reason": reason, "to": m.active}})
-		m.ro, m.last = rollout.State{}, switchOf(failed, m.c.Now())
+		m.setLast(failed)
+		m.ro = rollout.State{}
 		if back {
 			m.ro = rollout.GoesBack(failed)
 			m.resumed = false // which orders the way back
@@ -203,13 +221,56 @@ func (m *Part) resumeAlong() {
 		m.ro.All = true
 	case mine && j.Result == nil && j.Stage == switchlog.StageStart && m.ro.Stage == rollout.Back:
 		// Every service starts anew, on the version in use.
-		m.last, m.ro = switchOf(m.ro, m.c.Now()), rollout.State{}
+		m.setLast(m.ro)
+		m.ro = rollout.State{}
 	case m.ro.All && !mine, (m.ro.Lent || m.ro.Failed != "") && !(mine && j.Result == nil && (j.Stage == switchlog.StageServices || j.Stage == switchlog.StageStart)):
 		m.ro = rollout.Anew(m.ro, m.c.Now())
 	default:
 		return
 	}
 	m.saveState()
+}
+
+// takeInstalled takes the version that an install brought along with this nestbox into use,
+// at the warden's start, since the one in use is below the lowest that this nestbox runs.
+// No service can run on that one: there is nothing to go back to, so none tries the
+// version first, and every service starts on it.
+func (m *Part) takeInstalled() {
+	j := m.c.Facts().Switch()
+	if j == nil || j.Caller != switchlog.CallerInstall || j.To != m.c.Version() || j.Claude == nil ||
+		!belowMinimum(m.active) || belowMinimum(j.Claude.To) {
+		return
+	}
+	version, exe := j.Claude.To, m.c.Layout().ClaudeExe(j.Claude.To)
+	if fi, err := os.Stat(exe); err != nil || !fi.Mode().IsRegular() {
+		m.c.Log().Warn("claude.install", "version_gone", "the version that install brought along is not there; the next check fetches one", "version", version)
+		return
+	}
+	from := m.active
+	m.write(func(*store.Tx) error {
+		if !m.ro.Over() && m.ro.Version != version {
+			m.setVersion(m.ro.Version, items.Verified, "")
+		}
+		m.ro, m.resumed = rollout.State{}, true
+		m.last = &items.Switch{From: from, To: version, Outcome: switchlog.OutcomeDone, At: m.c.Now(), By: j.AskedBy}
+		if v := m.vers[version]; v != nil {
+			v.Asked, v.SHA = nil, "" // of one that was refused it is no sum
+		}
+		m.activate(version)
+		m.vers[version].VerifiedAt = m.c.Now()
+		m.saveVersion(version)
+		return nil
+	})
+	m.c.Log().Info("claude.install", "the version that install brought along is in use", "version", version, "from", from)
+	core.Go(m.c, "claude.install", 0, exe, func(_ context.Context, exe string) (string, error) {
+		sum, _, err := download.FileSHA256(exe)
+		return sum, err
+	}, func(sum string, err error) {
+		if v := m.vers[version]; err == nil && v != nil {
+			v.SHA = sum // by which damage is known later
+			m.saveVersion(version)
+		}
+	})
 }
 
 // TakeNewer has the channel looked at again where the last check found a newer version than
@@ -226,6 +287,30 @@ func (m *Part) TakeNewer(by *switchlog.Asker) bool {
 	}
 	return m.check(true)
 }
+
+// Brings says whether a version of at least minimum is being taken into use. Where none is,
+// soon says that one is being looked for, fetched or verified, or waits for its turn. why says
+// why none is, "" where the updates are off.
+func (m *Part) Brings(minimum string) (comes, soon bool, why string) {
+	if c := m.Comes(); c != nil && !lower(c.To, minimum) {
+		return true, false, ""
+	}
+	if keyMode.Get(m.c.Settings()) == modeOff {
+		return false, false, ""
+	}
+	if m.taking.Load() || m.fetching != "" {
+		return false, true, "a newer one is still being looked for or fetched"
+	}
+	// One that is only found waits beside a switch to another; without one nobody fetches it.
+	if v := m.vers[m.chk.found]; v != nil && !lower(m.chk.found, minimum) && !m.chk.notFetched &&
+		(v.State == items.Available && !m.ro.Over() || v.State == items.Downloading || v.State == items.Verified) {
+		return false, true, m.chk.found + " waits for its turn"
+	}
+	return false, false, m.WhyNot(minimum)
+}
+
+// LookSooner makes the next check now.
+func (m *Part) LookSooner() { m.check(false) }
 
 // Interrupted are the folders in whose turn the version under way was switched to.
 func (m *Part) Interrupted() []string {

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
@@ -394,11 +393,11 @@ func TestAWardenThatStartsLaterDoesNotTellAFailureAgain(t *testing.T) {
 func TestTheOptionsOfAnUpdateEndWithTheSwitchThatReturned(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{version: "1.0.0"})
-	e.m.giveOpts("1.1.0", coredecl.UpdateArgs{Now: true}, nil)
+	e.m.askAtOnce("1.1.0", nil)
 	j := journalAt(switchlog.KindConversion, switchlog.CallerUpdate, switchlog.StageStart)
 	j.End(switchlog.OutcomeReturned, switchlog.CodeStartFailed, "", coretest.Start)
 	e.SwitchGoesTo(j)
-	if o := e.m.optsFor("1.1.0"); o.Now {
+	if o := e.m.askedFor("1.1.0"); o {
 		t.Errorf("options %+v", o)
 	}
 }
@@ -466,7 +465,7 @@ func TestTheRunningVersionIsTheOneInUse(t *testing.T) {
 	for before, want := range map[string]string{items.Verified: "verified in_use", items.Available: "verified in_use", items.Bad: "verified bad"} {
 		e := newEnv(t, setup{version: "1.1.0", update: "nestbox = \"off\"\n"})
 		e.m.st.WardenVersion = "1.0.0"
-		e.m.st.Waiting = "1.1.0" // else a row of one that is only found would go
+		e.m.st.Waits = &items.Waiting{Version: "1.1.0", Reason: api.ReasonConversion} // else a row of one that is only found would go
 		e.m.saveState()
 		e.m.setVersion("1.0.0", items.InUse, "", "aa")
 		e.m.setVersion("1.1.0", before, "", "bb")

@@ -3,12 +3,14 @@ package keeper
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/channel"
@@ -232,12 +234,24 @@ func TestAProgramThatDoesNotReadHoldsUpOnlyItself(t *testing.T) {
 	h.waitStateOf(ipc.Extension("deaf"), ipc.StateStopped)
 }
 
+// patientClock is the system's clock for a test that is itself what the keeper waits for: a
+// wait that has a limit of a second or more goes on for as long as the test may take.
+type patientClock struct{ clock.Clock }
+
+func (c patientClock) NewTimer(d time.Duration) clock.Timer {
+	if d >= time.Second {
+		d = patience
+	}
+	return c.Clock.NewTimer(d)
+}
+
 // What the program was told before a graceful stop is in its input before it is
 // interrupted.
 func TestWhatWasSaidBeforeAStopIsWrittenBeforeTheInterrupt(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
-	h := startHarness(t, l)
+	// Until the gate is there the program reads nothing, however long this takes.
+	h := startHarnessWith(t, l, func(c *Config) { c.System = patientClock{realClock} })
 	h.hello()
 	gate := filepath.Join(l.Data, "gate")
 	h.startAll("1", chanSpec("a", `trap 'echo interrupted; exit 0' INT; echo ready; until [ -e `+gate+` ]; do sleep 0.02; done
@@ -346,10 +360,7 @@ func TestWhatNoWardenTookIsToldToTheNextKeepers(t *testing.T) {
 	mark := filepath.Join(l.Data, "mark")
 	h.startAll("1", chanSpec("a", `trap 'echo 1; echo 2; echo 3; : > `+mark+`; exit 0' INT; echo ready; `+idle))
 	h.wantLine("a", "ready")
-	h.waitNewWarden(func() { h.stop() })
-	if _, err := os.Stat(mark); err != nil {
-		t.Fatal(err)
-	}
+	h.waitNewWarden(func() { h.stopAfter(mark) })
 	next := startHarness(t, l)
 	next.hello()
 	m := next.waitMsg(ipc.TypePendingRecords)
@@ -375,6 +386,43 @@ func TestAProgramInheritsNoOtherPipe(t *testing.T) {
 		}
 		return strings.Contains(string(out.Stdout), "done")
 	})
+}
+
+// Nor does one that starts while the connection to a warden is made inherit an end of it.
+func TestAProgramInheritsNoEndOfAWardensConnection(t *testing.T) {
+	t.Parallel()
+	stop, made := make(chan struct{}), make(chan int)
+	for range 4 {
+		go func() {
+			n := 0
+			defer func() { made <- n }()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if a, b, err := socketPair(); err == nil {
+					a.Close()
+					b.Close()
+					n++
+				}
+			}
+		}()
+	}
+	for range 40 {
+		out, err := exec.Command("/bin/sh", "-c", `for i in 3 4 5 6 7 8 9; do if ( : >&$i ) 2>/dev/null; then echo "open $i"; fi; done`).CombinedOutput()
+		if err != nil || len(out) != 0 {
+			t.Errorf("%v %s", err, out)
+			break
+		}
+	}
+	close(stop)
+	for range 4 {
+		if n := <-made; n == 0 {
+			t.Error("no connection was made meanwhile")
+		}
+	}
 }
 
 // No pipe is left open: after runs that ended, one that something else still
@@ -405,7 +453,7 @@ func TestEveryPipeIsClosed(t *testing.T) { // alone, since it counts the files o
 		if script == holder {
 			sp.Exe = "/bin/bash" // which has groups without a terminal
 		}
-		s := newSupervisor(supConfig{svc: sp.Service, lines: c, groups: &serviceGroups{}, clk: realClock, os: realClock, procs: sysProcs, out: events})
+		s := newSupervisor(supConfig{svc: sp.Service, lines: c, groups: &serviceGroups{}, noted: statefile.NewStarted(filepath.Join(t.TempDir(), "started.json")), clk: realClock, os: realClock, procs: sysProcs, out: events})
 		sp.Restart.Delays = []ipc.Duration{ipc.Duration(time.Hour)}
 		s.setSpec(sp, 0)
 		for {

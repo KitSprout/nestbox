@@ -85,7 +85,7 @@ var (
 	codeRolledBack = events.Define("version_rolled_back", events.Record, events.PerFolder(), events.Brief("rolled back from {version}"),
 		events.Says("", "Claude Code {version} failed ({reason}); the services went back to {to}.", ""),
 		events.Says(formNoReturn, "Claude Code {version} failed ({reason}), and {to}, used before, is below the minimum, so no service starts.", ""),
-		events.Doc("A switch to a new Claude Code version failed and the services went back to the version before; the failed version is not tried again by itself, but nestbox update run tries it once more."))
+		events.Doc("A switch to a new Claude Code version failed and the services went back to the version before; the failed version is not tried again by itself, but nestbox update tries it once more."))
 	codeSwitchDelayed = events.Define("version_switch_delayed", events.Action, events.PerFolder(), events.Brief("switch waiting"),
 		events.Says(waitsClaude, "Busy, so its switch to Claude Code {version} waits.", "If its work can stop, run 'nestbox restart {folder} --now' to switch now."),
 		events.Says(waitsPlugin, "Busy, so its restart onto the new nestbox version waits.",
@@ -101,10 +101,10 @@ var (
 		events.Doc("A Claude Code release could not be used (its signature, size or SHA-256 is wrong, or its program names another version), or no update check has succeeded for a long time; nestbox keeps checking. The first kind is told once for a release and closes when acknowledged, or once that release has been put right; the second closes with a successful check."))
 	codeUnavailable = events.Define("claude_unavailable", events.Action, events.Brief("no usable Claude Code"),
 		events.Says(formBelowMinimum, "Claude Code {version} is below the minimum {minimum}, so no service starts.",
-			"Run 'nestbox update run' to take a newer version."),
+			"Run 'nestbox update' to take a newer version."),
 		events.Says(formUnrepaired, "Claude Code {version} cannot run and its repair is retried.",
-			"Run 'nestbox update run' to take a newer version, or wait."),
-		events.Doc("No usable Claude Code executable, or the one in use is below the minimum version, so the services on it do not start. A damaged or missing one is repaired by nestbox, which keeps trying; one below the minimum is not repaired and needs a newer version, which the next update check installs when updates are automatic and nestbox update run installs at once. It closes when a usable executable is in place."))
+			"Run 'nestbox update' to take a newer version, or wait."),
+		events.Doc("No usable Claude Code executable, or the one in use is below the minimum version, so the services on it do not start. A damaged or missing one is repaired by nestbox, which keeps trying; one below the minimum is not repaired and needs a newer version, which the next update check installs when updates are automatic and nestbox update installs at once. It closes when a usable executable is in place."))
 	codeRepaired = events.Define("claude_repaired", events.Record, events.Brief("{version} repaired"),
 		events.Says("", "Claude Code {version} was repaired ({how}).", ""),
 		events.Says(formMoved, "Claude Code {version} could not be repaired; the services move to {to}, each once idle.", ""),
@@ -261,6 +261,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	} else {
 		m.dist = d
 	}
+	m.takeInstalled()
 	c.Contribute(core.SpecPart(m.spec))
 	c.Contribute(core.StatusPart(m.status))
 	// For the other part too. A service on a version that failed goes back at once: its end
@@ -272,7 +273,6 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 		}
 	}))
 	c.Handle(OpHere, m.here)
-	c.On(core.OnUpdate(m.update))
 	c.On(core.OnIdle(idleSwitch, func(of ipc.Service, _ json.RawMessage) { m.applied(rollout.SwitchApplied, of.Name) }))
 	c.On(core.OnIdle(idleReturn, func(of ipc.Service, _ json.RawMessage) { m.applied(rollout.ReturnApplied, of.Name) }))
 	c.On(core.OnIdle(idleMove, func(ipc.Service, json.RawMessage) {})) // the spec part gives the new version
@@ -289,6 +289,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	// and every busy or service change look at the waits.
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.tellDelays() }))
 	c.On(core.OnNotify(core.NotifySessionProcesses, core.Observe, m.processes))
+	c.On(core.OnNotify(core.NotifyHooksRan, core.Observe, m.hooksRan))
 	c.On(core.OnNotify(services.NotifyRunLog, core.Observe, m.runLogged))
 	advance := func(facts.Change) { m.advance() }
 	for _, f := range []facts.ServiceFact{facts.FactOnline, facts.FactBusy} {
@@ -586,6 +587,15 @@ func damageSign(p ipc.ServiceProc) bool {
 	return p.Signal == signalKilled && !p.Asked
 }
 
+// waitedOut says whether the rollout has waited for idle folders for as long as it may, and
+// when it will have, zero for never.
+func (m *Part) waitedOut() (bool, time.Time) {
+	if m.ro.Over() || m.ro.Stage == rollout.Back || keyMode.Get(m.c.Settings()) == modeOff {
+		return false, time.Time{}
+	}
+	return coredecl.WaitedOut(m.c.Settings(), m.ro.StartedAt, m.c.Now(), m.scaled)
+}
+
 // observe is what the rollout needs of the enabled folders.
 func (m *Part) observe() rollout.Obs {
 	f, o := m.c.Facts(), m.observedOnly()
@@ -593,14 +603,15 @@ func (m *Part) observe() rollout.Obs {
 	// which has not taken it yet. One that an install left there may never be taken.
 	handed := f.Switching() == nil && f.Switch().Begun() && f.Switch().Caller != switchlog.CallerInstall
 	o.Later = len(core.Jobs(m.c)) > 0 || handed || m.isComing() || m.Fetching()
-	o.Immediate = (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && !o.Later
+	over, _ := m.waitedOut()
+	o.Immediate = (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || over) && !o.Later
 	return o
 }
 
 // observedOnly is that without what says whether a service may be switched now.
 func (m *Part) observedOnly() rollout.Obs {
 	f := m.c.Facts()
-	o := rollout.Obs{Now: m.c.Now(), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings())}
+	o := rollout.Obs{Now: m.c.Now(), NoWayBack: belowMinimum(m.ro.Previous), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings())}
 	for _, name := range f.Folders() {
 		if en, _ := f.Enabled(name); !en {
 			continue
@@ -643,15 +654,20 @@ func heldElsewhere(holds []core.Hold) bool {
 	return false
 }
 
+// wakeSwitch has the switch of nestbox look at its first service again.
+func (m *Part) wakeSwitch() {
+	if m.judged != nil {
+		m.c.At(m.c.Now(), core.Act, "claude.lent", m.judged)
+	}
+}
+
 // advance steps the rollout with what is observed now.
 func (m *Part) advance() {
 	m.holdBelowMinimum()
 	defer m.holdBelowMinimum()
 	defer m.tellJudged()
 	if m.ro.Lent || m.ro.Failed != "" { // the switch of nestbox judges it, by what is new
-		if m.judged != nil {
-			m.c.At(m.c.Now(), core.Act, "claude.lent", m.judged)
-		}
+		m.wakeSwitch()
 		return
 	}
 	if j := m.c.Facts().Switching(); j != nil && (j.Stage != switchlog.StageServices || j.Caller != switchlog.CallerAutomatic) {
@@ -667,6 +683,9 @@ func (m *Part) advance() {
 		if m.timer != nil {
 			m.timer.Stop()
 			m.timer = nil
+		}
+		if !m.WayBack() { // it looks at the hooks of the first service
+			m.wakeSwitch()
 		}
 		return
 	}
@@ -700,7 +719,11 @@ func (m *Part) lookWhenDue() {
 		m.timer.Stop()
 		m.timer = nil
 	}
-	if due := rollout.Due(m.ro, m.observe()); !due.IsZero() {
+	due := rollout.Due(m.ro, m.observe())
+	if over, at := m.waitedOut(); !over && !at.IsZero() && (due.IsZero() || at.Before(due)) {
+		due = at
+	}
+	if !due.IsZero() {
 		m.timer = m.c.At(due, core.Act, "claude.rollout", m.advance)
 	}
 }
@@ -715,7 +738,7 @@ func (m *Part) carryOut(s rollout.State, effs []rollout.Effect) {
 	case s.Done && !before.Done:
 		m.ended(s) // told before the folder that asked is restarted
 	case s.Stage == rollout.Back && before.Done && before.Stage != rollout.Back:
-		m.last = switchOf(s, m.c.Now()) // it failed there after all
+		m.setLast(s) // it failed there after all
 	}
 	m.record()
 	if len(effs) == 0 && sameState(before, s) {
@@ -735,7 +758,15 @@ func (m *Part) ended(r rollout.State) {
 	if m.ro.Over() && r.Done && r.Stage != rollout.Back {
 		return // told before that folder
 	}
+	m.setLast(r)
+}
+
+// setLast has the last switch be the end of the rollout r. One that ended so already, while
+// services were still to go back, stays told.
+func (m *Part) setLast(r rollout.State) {
+	before := m.last
 	m.last = switchOf(r, m.c.Now())
+	m.last.Told = before.Same(m.last) && before.Told && !r.StartedAt.IsZero() && !before.At.Before(r.StartedAt)
 }
 
 // switchOf is the end of the rollout r at now.
@@ -788,6 +819,9 @@ func (m *Part) effect(e rollout.Effect) {
 		c.Services().InvalidateSpecs()
 	case rollout.Passed:
 		c.Log().Info("claude.rollout", "the switched service passed", "folder", e.Folder, "version", e.Version)
+	case rollout.Stays:
+		c.Log().Warn("claude.rollout", "no_way_back", "the switched service failed, and stays on the version, since the one before is below the minimum",
+			"folder", e.Folder, "version", e.Version, "reason", e.Reason)
 	case rollout.TakenBack:
 		c.Log().Info("claude.rollout", "a switch that brought no new run of the service was taken back; it is ordered again",
 			"folder", e.Folder, "version", e.Version)
@@ -866,10 +900,13 @@ func (m *Part) ranHere(folder string) {
 	}
 }
 
-// scaledOnlineWait is api.OnlineWait at the module's timer scale.
-func (m *Part) scaledOnlineWait() time.Duration {
+// scaled is a time at the module's timer scale.
+func (m *Part) scaled(d time.Duration) time.Duration {
 	if m.scale > 0 {
-		return time.Duration(float64(api.OnlineWait) * m.scale)
+		return time.Duration(float64(d) * m.scale)
 	}
-	return api.OnlineWait
+	return d
 }
+
+// scaledOnlineWait is api.OnlineWait at that scale.
+func (m *Part) scaledOnlineWait() time.Duration { return m.scaled(api.OnlineWait) }

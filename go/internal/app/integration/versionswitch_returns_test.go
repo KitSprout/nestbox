@@ -214,13 +214,8 @@ func (o *older) restore(files map[string]string) {
 // the host was shut down while it waited for idle folders.
 func TestTheVersionBeforeTellsWhyASwitchDidNotSucceed(t *testing.T) {
 	scenario(t)
-	o := newOlder(t, "web", "docs")
-	hookAs(t, o.session, o.pids["web"], "SessionStart", "s-web")
-	text, _ := toolText(t, ask(t, o.session, o.pids["web"], "send", call(1, "inbox_send", map[string]any{"to": "docs", "text": "look at the logs"}))[1])
-	waiting := reMsg.FindString(text)
-	if waiting == "" {
-		t.Fatalf("send: %s", text)
-	}
+	o := olderOf(t, versioned[oldVersion], (*older).unhurried, "web", "docs")
+	waiting := o.leavesAMessage("docs")
 	told := 0
 	tells := func(what, stage, code string, words ...string) {
 		t.Helper()
@@ -244,30 +239,31 @@ func TestTheVersionBeforeTellsWhyASwitchDidNotSucceed(t *testing.T) {
 		}
 	}
 
-	o.steerSwitch("convert/converting settings full\nconvert/recording full")
-	j := o.prepare(nil)
-	o.handOver()
-	o.wantResult(j.ID, switchlog.OutcomeReturned, "convert", "no_space")
-	tells("a full disk", "convert", "no_space", "failed at its stage convert (no_space)")
-	o.sameServices("after a full disk")
-
 	// A service that takes its time to stop keeps the switch at this stage.
-	o.steerSwitch("")
-	o.look()
 	stopped := o.pids["web"]
 	if err := syscall.Kill(stopped, syscall.SIGSTOP); err != nil {
 		t.Fatal(err)
 	}
-	j = o.prepare(nil)
+	j := o.prepare(nil)
 	o.handOver()
 	o.waitStage(j.ID, switchlog.StageKeeper)
 	o.sys.kill(syscall.SIGKILL)
+	o.usualPace()
 	o.sys.up()
 	o.wantResult(j.ID, switchlog.OutcomeReturned, "keeper", "cut_off")
 	tells("a kill between the versions", "keeper", "cut_off", "was cut off at its stage keeper")
 	if alive(stopped) {
 		t.Error("the service of before the kill still runs")
 	}
+
+	o.look()
+	o.steerSwitch("convert/converting settings full\nconvert/recording full")
+	j = o.prepare(nil)
+	o.handOver()
+	o.wantResult(j.ID, switchlog.OutcomeReturned, "convert", "no_space")
+	tells("a full disk", "convert", "no_space", "failed at its stage convert (no_space)")
+	o.sameServices("after a full disk")
+	o.steerSwitch("")
 
 	o.touch(o.refuse())
 	o.hurry()

@@ -13,8 +13,6 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `changes_list` | query | core | List the changes waiting for the user, or with all every recorded change, newest first. |
 | `changes_show` | query | core | Show one recorded change. |
 | `changes_status` | query | core | Read a change's state, as recorded, without asking again. |
-| `update_show` | query | core | Show the update state of Claude Code and nestbox as nestbox update prints it. |
-| `update_run` | action | core | Check for and start updates of Claude Code and nestbox now. |
 | `tool_call` | tool | core | Carry out one call of a session tool. |
 | `hook_signal` | hook | core | Take one hook signal; it is acknowledged when it is queued. |
 | `hook_confirm` | hook | core | Give the text of a pending change for the question that Claude Code asks before changes_confirm runs. |
@@ -38,6 +36,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `whoami` | query | sessions | Give the calling session its id, address, title, host, folder, model, start, context use, transcript path and the host's date, time and time zone. |
 | `sessions_open` | action | sessions | List the session the calling nestbox claude is about to open, known by its process until that ends. |
 | `version_show` | query | versions | Show how the versions of nestbox and Claude Code stand; with check once new ones were looked for, of which none is fetched. |
+| `update_run` | action | versions | Check both programs for newer versions and update to them at once. |
 | `claude_here` | query | versions | Say which listed folder holds a place and which Claude Code nestbox claude opens there. |
 | `switch_begin` | action | versions | Hand the switch of nestbox's version that 'nestbox install' has prepared to the keeper; only install asks for it. While a job runs that may not be cut short nothing is done, and the answer names it (waiting_for). |
 | `update_follow` | action | versions | Say where the update asked for last stands, once there is something new or after a wait. |
@@ -88,6 +87,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `extension_update` | change | extensions | Updates an extension to its latest version, or takes it back to the version before. |
 | `extension_look` | action | extensions | Give the command that changes an extension what its menu shows: what is chosen now, and for an add or an update the version fetched and checked; nothing of it is run. |
 | `extension_look_end` | action | extensions | Delete what was fetched for a menu that was left. |
+| `extension_after_switch` | query | extensions | Say what became of the extensions that the version in use did not run after the last switch that was asked for, and which are being changed now. |
 | `extension_secrets` | action | extensions | Give a change of an extension that waits for its yes the secret settings typed for it; they are kept apart from the change. |
 | `extension_run` | tool | extensions | Give the tool process, or the command line, the run of an extension's command, which it then starts: refused where the caller may not run it, or the extension cannot be used. |
 | `extensions_list` | query | extensions | List the installed extensions as they are kept and as their folders say now, with what the user chose for each and how each stands. |
@@ -120,7 +120,7 @@ What nestbox changes for good is a change of one of these kinds, whoever asks fo
 | `extension_set` | Changes the settings of an extension and what Claude may run of it. | `nestbox extensions set`, a session of the entry | always | the choices before; of a secret setting nestbox keeps no former value |
 | `extension_remove` | Removes an extension and keeps its data. | `nestbox extensions remove`, a session of the entry | always | no; `nestbox extensions add` adds it again, and it takes up its data |
 | `extension_add` | Adds an extension from a folder, an address or the list of extensions. | `nestbox extensions add`, a session of the entry | always | no; `nestbox extensions remove` removes it again |
-| `extension_update` | Updates an extension to its latest version, or takes it back to the version before. | `nestbox extensions update`, a session of the entry | always; at a terminal the command itself is the yes where nothing new is asked | the version before with its data as it was, while it is kept |
+| `extension_update` | Updates an extension to its latest version, or takes it back to the version before. | `nestbox extensions update`, a session of the entry | always; at a terminal the command itself is the yes where nothing new is asked, and after a switch of versions that was asked for, that was | the version before with its data as it was, while it is kept |
 
 
 ## Kinds of version

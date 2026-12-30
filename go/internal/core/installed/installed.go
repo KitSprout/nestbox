@@ -112,6 +112,9 @@ type Known interface {
 	Read() bool
 	// Versions are the versions that each installed extension has.
 	Versions() []Versions
+	// AfterSwitch is what became of the extensions that the version in use did not run,
+	// after the last switch that the user asked for.
+	AfterSwitch() extform.AfterSwitch
 }
 
 // Versions are those of one extension: the one in use and the one that --back goes to.
@@ -130,6 +133,9 @@ type Versions struct {
 type Files interface {
 	// Hand hands something to an extension once, its program run with environ.
 	Hand(ctx context.Context, h extform.Handing, environ []string) extform.Outcome
+	// Ready says whether Hand would come to run something now: false while the extension
+	// cannot be run, as where a program is missing or this nestbox is too old for it.
+	Ready(h extform.Handing, environ []string) bool
 	// Found are the installed extensions, by their names.
 	Found() []Found
 	// Clashes are the names of the installed extensions that are among words, the

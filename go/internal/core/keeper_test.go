@@ -192,6 +192,53 @@ func TestAKeeperThatStopsAnsweringIsReportedAndRestartedWhenIdle(t *testing.T) {
 	}
 }
 
+// The remedy for a keeper that does not answer ends the warden with it. The next warden has
+// the answer, so the event is closed, one that was acknowledged lets go, and none is opened.
+func TestTheEventOfASilentKeeperClosesUnderTheNextWarden(t *testing.T) {
+	t.Parallel()
+	for name, act := range map[string]func(h *coretest.Harness){
+		"open": func(*coretest.Harness) {},
+		"acknowledged": func(h *coretest.Harness) {
+			for _, e := range h.EventsOf("keeper_unresponsive") {
+				if err := h.W.Events().Ack(t.Context(), e.ID, "terminal"); err != nil {
+					t.Error(err)
+				}
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := coretest.New(t, coretest.Options{KeeperPID: 77})
+			silent := func() {
+				h.Keeper.Silent = true
+				h.Advance(30 * time.Second)
+				h.Advance(30 * time.Second)
+			}
+			open := func() (n int) {
+				for _, e := range h.EventsOf("keeper_unresponsive") {
+					if e.State == "open" {
+						n++
+					}
+				}
+				return n
+			}
+			if silent(); open() != 1 {
+				t.Fatalf("events %+v", h.EventsOf("keeper_unresponsive"))
+			}
+			act(h)
+			h.Keeper.Silent = false
+			h.RestartKeeper()
+			h.Settle()
+			if n := open(); n != 0 {
+				t.Errorf("%d open once the keeper answers the next warden", n)
+			}
+			if silent(); open() != 1 {
+				t.Errorf("the next silence: %+v", h.EventsOf("keeper_unresponsive"))
+			}
+		})
+	}
+}
+
 func TestTheKeeperConnectionCarriesFramesBothWays(t *testing.T) {
 	a, b := net.Pipe()
 	defer a.Close()

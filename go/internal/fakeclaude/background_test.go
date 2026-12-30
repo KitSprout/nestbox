@@ -28,9 +28,10 @@ func TestBackgroundOpensASessionWithItsMessageAndPrintsItsShortID(t *testing.T) 
 	}
 	s.waitEvents("UserPromptSubmit the first message", "Stop")
 	s.waitStatus("idle")
+	s.waitBridge()
 	r := s.record()
 	job := filepath.Base(s.dir)
-	if r["jobId"] != job || !strings.HasPrefix(r["sessionId"].(string), job+"-") || r["bridgeSessionId"] == "" {
+	if r["jobId"] != job || !strings.HasPrefix(r["sessionId"].(string), job+"-") {
 		t.Errorf("the record: %v, for the short id %s", r, job)
 	}
 	if strings.Contains(r["sessionId"].(string), "cse_mine") {
@@ -74,6 +75,56 @@ func TestTheShortIDDoesNotWaitForTheHookOfSessionStart(t *testing.T) {
 	}
 	s.answer("SessionStart.go", "")
 	s.waitStatus("idle")
+}
+
+// waitBridge waits until the record has the session's id at the backend.
+func (s *lineSession) waitBridge() {
+	s.t.Helper()
+	if !within(10*time.Second, func() bool { return s.record()["bridgeSessionId"] != "" }) {
+		s.t.Fatalf("no bridge session: %v", s.record())
+	}
+}
+
+// The record is there before the hook of SessionStart ends, its id at the backend
+// follows, and a line that comes meanwhile begins no turn before the message has: with
+// none, once the hook has ended. With LateRecord there is no record before that.
+func TestTheRecordComesBeforeTheHookOfSessionStart(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"a message", []string{"--remote-control", "--name", "a title", "the message"},
+			[]string{"UserPromptSubmit the message", "Stop", "UserPromptSubmit a line", "Stop"}},
+		{"none", []string{"--remote-control"}, []string{"UserPromptSubmit a line", "Stop"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s, _ := backgroundPrepared(t, Session{}, func(s *lineSession) { s.answer("SessionStart.hold", "") }, c.args...)
+			if got := s.record()["bridgeSessionId"]; got != "" {
+				t.Errorf("bridgeSessionId %v at once", got)
+			}
+			s.send("a line")
+			s.waitHeld(1)
+			s.waitBridge()
+			if _, err := os.Stat(filepath.Join(s.dir, "ready")); err == nil {
+				t.Error("the hook had ended by then")
+			}
+			s.answer("SessionStart.go", "")
+			s.waitEvents(c.want...)
+		})
+	}
+	t.Run("late", func(t *testing.T) {
+		t.Parallel()
+		s, _ := backgroundPrepared(t, Session{LateRecord: true}, func(s *lineSession) { s.answer("SessionStart.hold", "") })
+		_ = clock.Sleep(context.Background(), clock.Real(), 200*time.Millisecond) // nothing is to come
+		if r, _ := filepath.Glob(filepath.Join(s.home, ".claude", "sessions", "*.json")); len(r) != 0 {
+			t.Errorf("records before the hook has ended: %v", r)
+		}
+		s.answer("SessionStart.go", "")
+		s.waitStatus("idle")
+	})
 }
 
 // Without Remote Control the session has no bridge session, and without a message
@@ -208,9 +259,7 @@ func TestArchivedInTheAppASessionOfBackgroundGoesOn(t *testing.T) {
 	debug := filepath.Join(t.TempDir(), "debug.log")
 	s, _ := backgroundLines(t, Session{}, "--remote-control", "--debug-file", debug)
 	s.waitStatus("idle")
-	if s.record()["bridgeSessionId"] == "" {
-		t.Fatalf("no bridge session before: %v", s.record())
-	}
+	s.waitBridge()
 	s.script("permission Bash")
 	s.open("one", "permission.txt")
 	s.touch("archive", "")
@@ -277,5 +326,32 @@ func TestARaceInABackgroundSessionIsReported(t *testing.T) {
 	}
 	if got := raceReports(t, dir); len(got) != 1 || got[0] != "a race" {
 		t.Errorf("the reports: %q", got)
+	}
+}
+
+// Held until a file is there, claude --bg has written its record and opened nothing.
+func TestACommandIsHeldAfterItsRecordUntilItsFileIsThere(t *testing.T) {
+	t.Parallel()
+	s := newLineSession(t)
+	c, file := s.session(Session{}), filepath.Join(t.TempDir(), "go")
+	s.setUp(Control{Background: &c, HoldUntil: map[string]string{"background": file}})
+	t.Cleanup(func() { endBackground(t, c.Dir) })
+	done := make(chan error, 1)
+	go func() { _, err := s.run("--bg"); done <- err }()
+	if !within(10*time.Second, func() bool { return len(Records(t, s.records)) == 1 }) {
+		t.Fatal("no record")
+	}
+	_ = clock.Sleep(context.Background(), clock.Real(), 100*time.Millisecond) // nothing is to come
+	if dirs, _ := os.ReadDir(filepath.Join(c.Dir, "bg")); len(dirs) != 0 || len(done) != 0 {
+		t.Errorf("it went on: %v", dirs)
+	}
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	if dirs, _ := os.ReadDir(filepath.Join(c.Dir, "bg")); len(dirs) != 1 {
+		t.Errorf("sessions: %v", dirs)
 	}
 }

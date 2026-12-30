@@ -14,6 +14,8 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/placing"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/switchlog/stages"
@@ -115,10 +117,10 @@ func TestTheProgramBeforeDoesNotUndoASwitchThatHadSucceeded(t *testing.T) {
 		if !m.sh.loaded || runs && m.sh.count("systemctl --user stop") == 0 {
 			t.Errorf("the new version was not started: %v", m.sh.calls)
 		}
-		if st.report.Version != "1.1.0" || m.out.String() != "nestbox 1.1.0 is installed.\n" {
-			t.Errorf("%+v\n%s", st.report, m.out)
+		if st.Report.Version != "1.1.0" || m.out.String() != "nestbox 1.1.0 is installed.\n" {
+			t.Errorf("%+v\n%s", st.Report, m.out)
 		}
-		if fileExists(older) || !fileExists(m.lay.BackupSet(m.journal().Set)) {
+		if hostswitch.FileExists(older) || !hostswitch.FileExists(m.lay.BackupSet(m.journal().Set)) {
 			t.Error("the older copy stays, or the newest went")
 		}
 	}
@@ -170,7 +172,7 @@ func TestAnotherBuildThatWasOnlyPlacedIsInstalledByTheNextInstall(t *testing.T) 
 		"while it waited": func(m *host) {
 			m.cfg.Warden = cutWarden{m.warden, func() {
 				j := m.journal()
-				self := switchlog.Self((&state{cfg: m.cfg}).procs())
+				self := switchlog.Self((&state{Change: hostswitch.Change{Cfg: m.cfg}}).Procs())
 				j.Begin(switchlog.StageCheck, m.clk.Now())
 				j.Driver, j.WaitingFor = &self, &switchlog.Waiting{What: "backup"}
 				if err := switchlog.Write(m.lay.SwitchJournal(), j); err != nil {
@@ -253,7 +255,7 @@ func must[T any](v T, err error) T {
 
 // stopHook runs does before the system service is stopped.
 type stopHook struct {
-	Platform
+	config.Platform
 	does func() error
 }
 
@@ -268,7 +270,7 @@ func (p stopHook) Stop(ctx context.Context) error {
 // service for some looks after it was told to stop it, and takes a start
 // meanwhile without starting anything.
 type slowStop struct {
-	Platform
+	config.Platform
 	m      *host
 	left   int
 	onStop func()
@@ -350,7 +352,9 @@ func TestTheInstallAfterAKilledOneThatFailsStartsTheVersionBefore(t *testing.T) 
 	}{
 		"fails": {func(m *host) { m.converts(targetFails) }, switchlog.StageConvert},
 		"is refused": {func(m *host) {
-			m.cfg.Forms = func(context.Context) (DataForms, error) { return DataForms{State: DataTooNew}, nil }
+			m.cfg.Forms = func(context.Context) (config.DataForms, error) {
+				return config.DataForms{State: config.DataTooNew}, nil
+			}
 		}, switchlog.StageCheck},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -401,7 +405,7 @@ func TestOfTwoInstallsAtOnceTheSecondIsRefused(t *testing.T) {
 	if e := switchError(t, err); e.Code != switchlog.CodeRunning || e.Reason != "a switch to nestbox 1.2.0 is under way (keeper)" {
 		t.Errorf("the error is %+v", e)
 	}
-	if j := m.journal(); j.ID != other.ID || j.Result != nil || fileExists(m.lay.NestboxExe("1.1.0")) {
+	if j := m.journal(); j.ID != other.ID || j.Result != nil || hostswitch.FileExists(m.lay.NestboxExe("1.1.0")) {
 		t.Errorf("the journal is %+v", j)
 	}
 }
@@ -437,7 +441,7 @@ func TestASwitchThatNobodyWillTakeIsEnded(t *testing.T) {
 	for name, prepare := range map[string]func(m *host, stop func()){
 		"no restart": func(m *host, _ func()) {
 			m.warden.begin = nil
-			m.cfg.Environ = append(m.cfg.Environ, serviceRoleEnv+"=folder")
+			m.cfg.Environ = append(m.cfg.Environ, config.ServiceRoleEnv+"=folder")
 			m.cfg.Platform = apartPlatform{m.cfg.Platform, func() error { return errors.New("cannot ask") }}
 		},
 		"interrupted": func(m *host, stop func()) { m.cfg.Warden = cutWarden{m.warden, stop} },

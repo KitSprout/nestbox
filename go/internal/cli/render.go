@@ -45,7 +45,6 @@ func declaredKeys(decls []*decl.Decl) json.RawMessage {
 // change by a yes at a terminal.
 const (
 	opVersionShow = "version_show"
-	opUpdateShow  = "update_show"
 
 	opConfirm = "changes_confirm"
 	opReject  = "changes_reject"
@@ -111,7 +110,6 @@ type record struct {
 var builtin = map[string]func(data json.RawMessage, out decl.Out, zone *time.Location) error{
 	"changes_show":   renderRecord,
 	"changes_status": renderState,
-	opUpdateShow:     renderUpdate,
 }
 
 // renderRecord is nestbox changes show: one change as Label: value lines,
@@ -211,53 +209,6 @@ func renderState(data json.RawMessage, out decl.Out, zone *time.Location) error 
 		return err
 	}
 	out.Line(0, 4, stateLine(s, zone))
-	return nil
-}
-
-// updateRow is a part of the update reply as a row of the update table.
-type updateRow struct {
-	Program   string    `json:"program"`
-	Version   string    `json:"version"`
-	Channel   string    `json:"channel"`
-	Mode      string    `json:"mode"`
-	LastCheck time.Time `json:"last_check"`
-	State     string    `json:"state"`
-}
-
-// renderUpdate is nestbox update: a table of the programs, then the
-// sentence of a part that has no row.
-func renderUpdate(data json.RawMessage, out decl.Out, zone *time.Location) error {
-	var u struct {
-		Parts []struct {
-			Text string     `json:"text"`
-			Row  *updateRow `json:"row"`
-		} `json:"parts"`
-	}
-	if err := json.Unmarshal(data, &u); err != nil {
-		return err
-	}
-	if len(u.Parts) == 0 {
-		out.Line(0, 0, "Nothing to report.")
-		return nil
-	}
-	var rows [][]string
-	var other []string
-	for _, p := range u.Parts {
-		if p.Row == nil {
-			other = append(other, strings.TrimRight(p.Text, "\n"))
-			continue
-		}
-		rows = append(rows, []string{p.Row.Program, p.Row.Version, p.Row.Channel, p.Row.Mode, textfmt.Time(p.Row.LastCheck, zone), p.Row.State})
-	}
-	if len(rows) > 0 {
-		out.GridKeys([]string{"PROGRAM", "VERSION", "CHANNEL", "MODE", "LAST CHECK", "STATE"}, rows, 0, 4)
-		if len(other) > 0 {
-			out.Blank()
-		}
-	}
-	for _, t := range other {
-		out.Line(0, 2, t)
-	}
 	return nil
 }
 

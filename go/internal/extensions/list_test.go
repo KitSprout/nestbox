@@ -77,6 +77,7 @@ const query = `, "commands": [{"name": "list", "kind": "query", "brief": "list",
 
 // Whatever is wrong with an extension, it has its row and hides no other.
 func TestTheListHasARowForEachExtension(t *testing.T) {
+	t.Parallel()
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
 		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "keep notes")+query+`]}`, extform.Record{})
 		put(t, lay, "broken", `{"interface": 1,`, extform.Record{})
@@ -102,8 +103,12 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 		if got := x.State + " " + x.Reason; want == "" || !strings.HasPrefix(got, want) {
 			t.Errorf("%s: %q, want %q", x.Name, got, want)
 		}
-		if whole := x.Name == "notes" || x.Name == "passes"; (x.Version != "") != whole || (x.Choices != nil) != whole || len(x.Commands) == 0 && whole {
+		if whole := x.Name == "notes" || x.Name == "passes"; x.Reads() != whole || len(x.Commands) == 0 && whole {
 			t.Errorf("%s: %+v", x.Name, x)
+		}
+		// Of one that rests its manifest still says the two; of a broken one nothing does.
+		if known := x.Reads() || x.Name == "newer"; (x.Version == "1.0.0") != known || (x.Description != "") != known {
+			t.Errorf("%s: version %q, %q", x.Name, x.Version, x.Description)
 		}
 		if x.Name == "passes" && !slices.Equal(x.Skipped, []string{"messages"}) {
 			t.Errorf("passed over: %q", x.Skipped)
@@ -124,6 +129,7 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 
 // Nobody tells of an edit by hand: the next question sees it.
 func TestAnExtensionChangedByHandIsSeenWithoutANotice(t *testing.T) {
+	t.Parallel()
 	head := extdir.Head("notes", "1.0.0", "keep notes")
 	var dir string
 	w := coretest.New(t, coretest.Options{Folders: []string{"web"}, Before: func(lay layout.Layout) {
@@ -169,6 +175,7 @@ func TestAnExtensionChangedByHandIsSeenWithoutANotice(t *testing.T) {
 // What an extension needs is looked for where its programs will find it: in the PATH
 // of the login shell, not in the warden's own.
 func TestTheListLooksForProgramsInTheLoginShellsPath(t *testing.T) {
+	t.Parallel()
 	text := extdir.Head("notes", "1.0.0", "keep notes") + `, "needs": {"programs": ["only-in-the-shell"]}` + query + `]}`
 	for name, c := range map[string]struct {
 		there, known bool
@@ -194,6 +201,7 @@ func TestTheListLooksForProgramsInTheLoginShellsPath(t *testing.T) {
 // The list has what the user chose in one object, by the type of each setting, and
 // what only the warden knows.
 func TestTheListSaysWhatTheUserChoseAndHowEachPartStands(t *testing.T) {
+	t.Parallel()
 	text := strings.NewReplacer("\n", "", "\t", "").Replace(extdir.Head("pinger", "1.0.0", "keep in touch") + `,
 		"settings": [{"key": "dir", "ask": "Dir", "type": "path", "default": "~/x"}, {"key": "port", "ask": "Port", "type": "number", "default": 80},
 			{"key": "odd", "ask": "Odd", "type": "number"}, {"key": "lan", "ask": "Open", "type": "switch"}, {"key": "mode", "ask": "Mode", "optional": true},
@@ -237,6 +245,7 @@ func TestTheListSaysWhatTheUserChoseAndHowEachPartStands(t *testing.T) {
 // Rows that cannot be read for a moment, as when the database is busy, say nothing: no
 // extension is taken for removed.
 func TestRowsThatCannotBeReadTakeNoExtensionAway(t *testing.T) {
+	t.Parallel()
 	a := &asker{}
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
 		put(t, lay, "relay", extdir.Head("relay", "1.0.0", "b")+query+`]}`, extform.Record{Messages: &extform.Sending{Credential: "x"}})
@@ -277,6 +286,7 @@ func problems(c core.Core) statusdoc.Value { return c.Status().Host["extensions.
 
 // The status has what was found when somebody looked last, and none before.
 func TestTheStatusNamesTheExtensionsInProblem(t *testing.T) {
+	t.Parallel()
 	b := &beside{}
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
 		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "keep notes")+query+`]}`, extform.Record{})

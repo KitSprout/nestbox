@@ -127,7 +127,7 @@ var readers = map[string]func(string) any{
 	},
 	"first_session": func(s string) any {
 		b, err := NameFirst([]byte(s), "cse_b")
-		return [2]bool{err == nil, strings.HasPrefix(string(b), `{"sessionId":"cse_b","environmentId":"env_1",`)}
+		return [2]bool{err == nil, strings.HasPrefix(string(b), `{"sessionId":"session_b","environmentId":"env_1",`)}
 	},
 	"consent_key": func(s string) any { return jsonOf(s)[ConsentKey] },
 	"folder_trust_key": func(s string) any {

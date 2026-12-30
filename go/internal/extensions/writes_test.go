@@ -22,6 +22,7 @@ import (
 
 // What an open session is offered follows a write at once.
 func TestASessionsListFollowsAWrite(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.addActs(extform.Allowed{All: true})
 	core.Extensions(w.c).Changed("acts")
@@ -60,6 +61,7 @@ func TestASessionsListFollowsAWrite(t *testing.T) {
 // The data folders that a command of an earlier version left are put in order once the
 // switch can no longer go back, and nothing of the extension runs before.
 func TestDataLeftByACutOffChangeIsSettledOnceTheSwitchIsThrough(t *testing.T) {
+	t.Parallel()
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
 		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "b")+query+`]}`, extform.Record{})
 		if err := coretest.ChangeExtension(lay, "notes", func(r *extform.Row) { r.Unsettled = disk.LeftBefore }); err != nil {
@@ -102,6 +104,7 @@ func TestDataLeftByACutOffChangeIsSettledOnceTheSwitchIsThrough(t *testing.T) {
 // Folders that two could be its data stay as they are, until a person has put one of
 // them away.
 func TestDataThatOnlyAPersonCanSettleIsLookedAtAgain(t *testing.T) {
+	t.Parallel()
 	folder := func(lay layout.Layout, n string) string { return filepath.Join(lay.Extension("notes"), n) }
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
 		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "b")+query+`]}`, extform.Record{})

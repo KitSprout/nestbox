@@ -24,14 +24,3 @@ func (m *Part) status(b *statusdoc.Builder) {
 		b.Folder(f, "pending_version", pending, sourceVersions)
 	}
 }
-
-// updateState is what the update request answers: the update mode and checks, the
-// version being rolled out and its stage (empty with none).
-func (m *Part) updateState() map[string]any {
-	upd := m.checkSummary()
-	upd["waiting"], upd["rollout"] = "", ""
-	if !m.ro.Over() {
-		upd["waiting"], upd["rollout"] = m.ro.Version, string(m.ro.Stage)
-	}
-	return upd
-}

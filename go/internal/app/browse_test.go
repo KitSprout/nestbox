@@ -8,14 +8,13 @@ import (
 
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/progtest"
 )
 
 func TestAnAddressIsGivenToTheOpenerAsOneArgument(t *testing.T) {
 	dir, still := t.TempDir(), clocktest.New(coretest.Start) // so the wait ends with the opener alone
 	path, out := filepath.Join(dir, "opener"), filepath.Join(dir, "out")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf '%s|' \"$#\" \"$1\" > "+out+"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, path, "printf '%s|' \"$#\" \"$1\" > "+out+"\n")
 	const address = "http://127.0.0.1:1/?a=$(id)&b='x'"
 	if err := opened(path, address, still); err != nil {
 		t.Fatal(err)
@@ -23,9 +22,7 @@ func TestAnAddressIsGivenToTheOpenerAsOneArgument(t *testing.T) {
 	if b, _ := os.ReadFile(out); string(b) != "1|"+address+"|" {
 		t.Errorf("it was given %s", b)
 	}
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 3\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, path, "exit 3\n")
 	if err := opened(path, address, still); err == nil {
 		t.Error("an opener that failed opened it")
 	}
@@ -52,9 +49,7 @@ func TestAnOpenerThatGoesOnIsNotWaitedFor(t *testing.T) {
 	goOn, end := pipe("end")
 	gone, ended := pipe("ended")
 	path := filepath.Join(dir, "opener")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nread -r x <"+goOn+"\necho gone >"+gone+"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, path, "read -r x <"+goOn+"\necho gone >"+gone+"\n")
 	clk := clocktest.New(coretest.Start)
 	done := make(chan error, 1)
 	go func() { done <- opened(path, "http://127.0.0.1:1/", clk) }()

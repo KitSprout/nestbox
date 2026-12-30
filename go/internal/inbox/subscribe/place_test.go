@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"nestbox/internal/core/change"
@@ -113,14 +114,14 @@ func TestAnItemThatGoesHasToBeThereAndAnUndoingPassesOverIt(t *testing.T) {
 func TestPlacingAndItsUndoingOverManyLists(t *testing.T) {
 	t.Parallel()
 	all := []string{kim2, kim3, bird, other, docs, docs1, wide, web, "kind=reply way=automatic session=git/2", "from=extension:pigeon way=automatic session=git/2"}
-	n := 0
-	var each func(list []string, left int)
-	each = func(list []string, left int) {
+	var n atomic.Int64
+	var each func(t *testing.T, list []string, left int)
+	each = func(t *testing.T, list []string, left int) {
 		for _, in := range all {
 			if slices.Contains(list, in) {
 				continue
 			}
-			n++
+			n.Add(1)
 			was := listOf(list...)
 			now, err := host.Place(was, change.Placing{In: asGiven(listOf(in))})
 			if err != nil {
@@ -151,13 +152,18 @@ func TestPlacingAndItsUndoingOverManyLists(t *testing.T) {
 		if left > 0 {
 			for _, x := range all {
 				if !slices.Contains(list, x) {
-					each(append(slices.Clone(list), x), left-1)
+					each(t, append(slices.Clone(list), x), left-1)
 				}
 			}
 		}
 	}
-	each(nil, 3)
-	if n < 1000 {
+	each(t, nil, 0)
+	t.Run("beginning with", func(t *testing.T) {
+		for _, x := range all {
+			t.Run(x, func(t *testing.T) { t.Parallel(); each(t, []string{x}, 2) })
+		}
+	})
+	if n := n.Load(); n < 1000 {
 		t.Errorf("only %d lists", n)
 	}
 }

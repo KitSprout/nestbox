@@ -12,7 +12,9 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
 	"nestbox/internal/sessions"
+	"nestbox/internal/switchlog"
 )
 
 // Records of a transcript copy, as a real service writes them.
@@ -267,7 +269,10 @@ func TestAProcessExitOfARegisteredSessionCountsOnlyAtTheCrashLimit(t *testing.T)
 }
 
 // watcher stands in for a module that listens to the processes notice.
-type watcher struct{ got []sessions.ProcessesNotice }
+type watcher struct {
+	got []sessions.ProcessesNotice
+	ran []string // the folders whose hooks run by signals that nobody may take yet
+}
 
 func (*watcher) Name() string         { return "watcher" }
 func (*watcher) Declare(d *decl.Decl) {}
@@ -275,6 +280,11 @@ func (w *watcher) Start(c core.Core) error {
 	c.On(core.OnNotify(sessions.NotifyProcesses, core.Observe, func(d any) {
 		if n, ok := d.(sessions.ProcessesNotice); ok {
 			w.got = append(w.got, n)
+		}
+	}))
+	c.On(core.OnNotify(core.NotifyHooksRan, core.Observe, func(d any) {
+		if r, ok := d.(core.HooksRan); ok {
+			w.ran = append(w.ran, r.Folder)
 		}
 	}))
 	return nil
@@ -418,5 +428,32 @@ func TestSignalsInTheSpoolSayThatTheHooksRun(t *testing.T) {
 		if len(n.Unsignalled) > 0 {
 			t.Errorf("told %+v", n)
 		}
+	}
+}
+
+// While a new version has not passed, nobody may take the signals in the spool. They show all
+// the same whose hooks run, and only a session that has none there is told as one without.
+func TestSignalsThatNobodyMayTakeYetSayWhoseHooksRun(t *testing.T) {
+	t.Parallel()
+	p, wa := coretest.NewFakeProc(), &watcher{}
+	h := coretest.New(t, coretest.Options{Version: "2.0.0", Folders: []string{"web"}, Before: func(l layout.Layout) {
+		j := &switchlog.Journal{ID: "sw-1", From: "1.0.0", To: "2.0.0", Kind: switchlog.KindConversion, Caller: switchlog.CallerUpdate, Driver: &switchlog.Driver{PID: 1}}
+		j.Begin(switchlog.StageStart, coretest.Start)
+		coretest.PlantJournal(t, l, j)
+	}}, wa, sessions.New(sessions.WithProc(p)))
+	w := &world{Harness: h, t: t, proc: p}
+	w.serviceUp()
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.sessionProc(701, "cse_b", coretest.Start)
+	writeSpool(t, h.Layout, "s1", "SessionStart", coretest.Start, "cse_a", map[string]any{"source": "startup"})
+	w.Advance(time.Minute)
+	if len(wa.ran) == 0 || wa.ran[0] != "web" {
+		t.Errorf("told of the hooks of %q", wa.ran)
+	}
+	if files := spoolFiles(t, h.Layout); len(files) != 1 {
+		t.Errorf("the spool holds %q", files)
+	}
+	if last := wa.got[len(wa.got)-1]; len(last.Unsignalled) != 1 || last.Unsignalled[0] != "cse_b" {
+		t.Errorf("told %+v", last)
 	}
 }

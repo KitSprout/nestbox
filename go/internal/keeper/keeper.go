@@ -17,8 +17,10 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -64,9 +66,13 @@ const (
 type Config struct {
 	Layout layout.Layout
 	// Clock times every wait the keeper decides on: start and restart delays,
-	// the stop grace, the warden's waits and trials, the lock wait. Waits on
-	// the operating system (a killed group to be gone) use the real clock.
+	// the stop grace, the warden's waits and trials, the lock wait; nil means
+	// clock.Real().
 	Clock clock.Clock
+	// System times the waits on the operating system and on a program's pipes (a
+	// killed group to be gone, the last lines of a channel), also where Clock is a
+	// test's; nil means clock.Real().
+	System clock.Clock
 	// Procs is the process table; nil means proc.System().
 	Procs proc.Proc
 	// WardenExe is the keeper's own executable: the warden it starts when no
@@ -144,6 +150,7 @@ type keeper struct {
 	healthAnswered atomic.Bool
 	healthWatch    chan struct{} // closed to end the watch (stopHealthWatch)
 	groups         serviceGroups // the services' groups, which the watch ends
+	noted          *statefile.Started
 
 	sw        switches                    // switches of versions (switch.go)
 	leave     func(context.Context) error // set when the loop is to end in this
@@ -155,15 +162,18 @@ func newKeeper(cfg Config) *keeper {
 	if cfg.Clock == nil {
 		cfg.Clock = clock.Real()
 	}
+	if cfg.System == nil {
+		cfg.System = clock.Real()
+	}
 	if cfg.Procs == nil {
 		cfg.Procs = proc.System()
 	}
 	return &keeper{
-		lines: channel.New(cfg.Log.WithComp("keeper"), clock.Real()),
-		cfg:   cfg, clk: cfg.Clock, os: clock.Real(), procs: cfg.Procs, log: cfg.Log.WithComp("keeper"),
+		lines: channel.New(cfg.Log.WithComp("keeper"), cfg.System),
+		cfg:   cfg, clk: cfg.Clock, os: cfg.System, procs: cfg.Procs, log: cfg.Log.WithComp("keeper"),
 		st: statefile.Empty(), sups: map[ipc.Service]*supervisor{}, held: map[ipc.Service]bool{},
 		procsS: map[ipc.Service]ipc.ServiceProc{}, events: make(chan ipc.ServiceProc, 64),
-		sw: switches{jobs: make(chan func(), 1)},
+		sw: switches{jobs: make(chan func(), 1)}, noted: statefile.NewStarted(cfg.Layout.KeeperStarted()),
 	}
 }
 
@@ -260,13 +270,78 @@ func (k *keeper) save() {
 }
 
 // endListed ends what run/keeper.json lists as running, whichever version wrote
-// it: this keeper holds the lock, so whoever started it is gone. Only the list
-// is read, which every version keeps as it is, and a process is ended only when
-// it still has the start noted; an entry without one names none.
+// it, and what run/keeper-started.json has of services that the last keeper had
+// started and not yet written there: this keeper holds the lock, so whoever started
+// them is gone. Only the lists are read, which every version keeps as they are, and a
+// process is ended only when it still has the start noted; an entry without one names none.
 func (k *keeper) endListed() {
-	for _, p := range statefile.ReadProcesses(k.cfg.Layout.KeeperFile()) {
-		k.endLeftover("listed", k.log, statefile.ProcRef{PID: p.PID, PGID: p.PGID, Run: p.Run})
+	for _, in := range []struct{ what, path string }{{"listed", k.cfg.Layout.KeeperFile()}, {"started", k.cfg.Layout.KeeperStarted()}} {
+		for _, p := range statefile.ReadProcesses(in.path) {
+			k.endLeftover(in.what, k.log, statefile.ProcRef{PID: p.PID, PGID: p.PGID, Run: p.Run})
+		}
 	}
+	k.endStarting(statefile.ReadStarting(k.cfg.Layout.KeeperStarted()))
+}
+
+// startSpan is the most between the word of a start and the process's own start time, of
+// which the systems say no more than a hundredth or so of a second.
+const startSpan = 10 * time.Second
+
+// endStarting ends the services whose start was under way when the last keeper was
+// killed, so that nobody wrote down their processes. Each is looked for by what it is:
+// the leader of a group of its own, of this user, begun within startSpan of the word of
+// its start, with its command and in its folder. One of these names this data location, as
+// with every service: another nestbox of the user's runs the same programs. All of that
+// has to hold, or the process is left alone: so is an extension's whose program has
+// handed over to another, or gone to another folder, by now. None is missed for being half
+// started: what a keeper forked holds the keeper's lock until it has become the program,
+// and this keeper has the lock.
+func (k *keeper) endStarting(starts []statefile.Start) {
+	if len(starts) == 0 {
+		return
+	}
+	all, err := k.procs.List()
+	if err != nil {
+		k.log.WarnErr("keeper.leftover", logx.Code(err, "processes_unreadable"), "The processes could not be looked through for a service whose start was cut off.")
+		return
+	}
+	for _, p := range all {
+		if p.PID != p.PGID || p.UID != os.Getuid() || p.Ended {
+			continue
+		}
+		for _, st := range starts {
+			if d := p.Start.Sub(st.At); d < -time.Second || d > startSpan {
+				continue
+			}
+			if live, err := k.procs.Get(p.PID); err == nil && live.Is(p.Start, p.Run) && isStart(st, live, k.cfg.Layout.Data, proc.Cwd) {
+				k.endLeftover("starting", ofService(k.log, st.Service), statefile.ProcRef{PID: live.PID, PGID: live.PGID, Start: live.Start, Run: live.Run})
+				break
+			}
+		}
+	}
+}
+
+// isStart says whether live runs the command of st in its folder, of the nestbox whose
+// data location is data. A program that is a script stands behind what reads it, and one
+// that hands over to another is not named at all: its arguments tell it where they name the
+// data location, as a folder's do by its settings file. Else the program has to be named
+// too, and the folder has to be in the data location, as an extension's is.
+func isStart(st statefile.Start, live proc.Info, data string, cwd func(pid int) (string, error)) bool {
+	before := len(live.Args) - len(st.Args)
+	if live.ArgsErr != nil || before < 1 || before > 3 || !slices.Equal(live.Args[before:], st.Args) {
+		return false
+	}
+	own := data + string(filepath.Separator)
+	if !slices.ContainsFunc(st.Args, func(a string) bool { return strings.HasPrefix(a, own) }) &&
+		(live.Args[before-1] != st.Exe || !strings.HasPrefix(st.Cwd+string(filepath.Separator), own)) {
+		return false
+	}
+	at, err := cwd(live.PID)
+	if err != nil {
+		return false
+	}
+	want, err := filepath.EvalSymlinks(st.Cwd)
+	return err == nil && at == want
 }
 
 // killLeftovers ends the processes recorded by the previous run, but only
@@ -330,19 +405,29 @@ func (k *keeper) waitPidGone(r statefile.ProcRef, max time.Duration) {
 	}
 }
 
+// socketPair are the two ends of the connection to a warden. No program that is started
+// meanwhile, as a service is, inherits one: it would hold the connection open.
+func socketPair() (mine, theirs *os.File, err error) {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	unix.CloseOnExec(fds[0])
+	unix.CloseOnExec(fds[1])
+	return os.NewFile(uintptr(fds[0]), "keeper-end"), os.NewFile(uintptr(fds[1]), "warden-end"), nil
+}
+
 // launchWarden starts exe as the warden on a new socket pair (file
 // descriptor 3) and says hello, naming the known-good warden's version; the
 // caller decides what a failed start means (startWarden). The warden's own
 // output goes to the keeper's log, line by line.
 func (k *keeper) launchWarden(exe string) (int, error) {
-	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+	mine, theirs, err := socketPair()
 	if err != nil {
 		return 0, fmt.Errorf("socketpair: %w", err)
 	}
-	unix.CloseOnExec(fds[0])
-	unix.CloseOnExec(fds[1])
-	mine := os.NewFile(uintptr(fds[0]), "keeper-end")
-	theirs := os.NewFile(uintptr(fds[1]), "warden-end")
 	conn, err := net.FileConn(mine)
 	mine.Close()
 	if err != nil {
@@ -760,7 +845,7 @@ func (k *keeper) applyDesired(d statefile.Desired) {
 		// that leaves and comes back can never have two processes.
 		s := k.sups[sp.Service]
 		if s == nil {
-			s = newSupervisor(supConfig{svc: sp.Service, lines: k.lines, groups: &k.groups, clk: k.clk, os: k.os, procs: k.procs, scale: k.cfg.TimerScale,
+			s = newSupervisor(supConfig{svc: sp.Service, lines: k.lines, groups: &k.groups, noted: k.noted, clk: k.clk, os: k.os, procs: k.procs, scale: k.cfg.TimerScale,
 				log: k.log, out: k.events, held: held[sp.Service], disabled: dis[sp.Service]})
 			k.sups[sp.Service] = s
 			spacing := time.Duration(0)

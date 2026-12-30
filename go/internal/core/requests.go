@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"sort"
 	"time"
 
 	"nestbox/internal/api"
@@ -14,7 +13,6 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/refusal"
-	"nestbox/internal/core/requests"
 	"nestbox/internal/core/socket"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -68,8 +66,6 @@ func (w *Warden) registerOwn() {
 	h := w.handleFor(ModuleName)
 	h.Handle(coredecl.OpToolCall, w.router.ToolCall)
 	h.Handle(coredecl.OpSignal, w.signal)
-	h.Handle(coredecl.OpUpdate, func(c *Call) { w.update(c, false) })
-	h.Handle(coredecl.OpUpdateNw, func(c *Call) { w.update(c, true) })
 	w.trackHeld(h)
 	w.registerChanges(h)
 }
@@ -119,26 +115,6 @@ func (w *Warden) signal(call *Call) {
 // signal it gets twice: once sent and once from the spool. The spool holds
 // at most as many signals.
 const signalIDsKept = 4096
-
-// update asks every subscriber for its part and answers when all have.
-func (w *Warden) update(call *Call, now bool) {
-	var args coredecl.UpdateArgs
-	if now && !call.Decode(&args) {
-		return
-	}
-	r := requests.NewUpdate(UpdateRequest{Now: now, Caller: call.Caller, Unattended: call.Unattended, Args: args}, len(w.updateSubs), func(p []coredecl.UpdatePart) {
-		sort.SliceStable(p, func(i, j int) bool { return p[i].Module < p[j].Module })
-		call.Reply(coredecl.UpdateReply{Parts: p})
-	})
-	if len(w.updateSubs) == 0 {
-		call.Reply(coredecl.UpdateReply{Parts: []coredecl.UpdatePart{}})
-		return
-	}
-	call.Later()
-	for _, s := range w.updateSubs {
-		w.handle("core.update", s.module, func() { s.fn(r) })
-	}
-}
 
 // serveSocket opens the local socket. The caller check reads which services
 // are held from the copy the loop keeps current (trackHeld).

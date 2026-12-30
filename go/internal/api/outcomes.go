@@ -19,20 +19,21 @@ const (
 // The codes that go with an outcome, beside those that the source of a release
 // refuses it with and those of a trial.
 const (
-	ReasonConversion   = "conversion"       // it stops every service
-	ReasonExtension    = "extension"        // an installed extension stands against it
-	ReasonBelowMinimum = "below_minimum"    // it is below the lowest version allowed
-	ReasonFetchFailed  = "fetch_failed"     // a file could not be fetched
-	ReasonCheckFailed  = "check_failed"     // the check could not be made, for a cause without a code of its own
-	ReasonNoSpace      = "no_space"         // the disk is full
-	ReasonPlatform     = "platform_updates" // the platform installs the updates
-	ReasonNoKey        = "no_release_key"   // the build has no key to verify a release by
+	ReasonConversion    = "conversion"       // it stops every service
+	ReasonExtension     = "extension"        // an installed extension stands against it
+	ReasonClaudeMinimum = "claude_minimum"   // it needs a newer Claude Code than comes along
+	ReasonBelowMinimum  = "below_minimum"    // it is below the lowest version allowed
+	ReasonFetchFailed   = "fetch_failed"     // a file could not be fetched
+	ReasonCheckFailed   = "check_failed"     // the check could not be made, for a cause without a code of its own
+	ReasonNoSpace       = "no_space"         // the disk is full
+	ReasonPlatform      = "platform_updates" // the platform installs the updates
+	ReasonNoKey         = "no_release_key"   // the build has no key to verify a release by
 )
 
 // reasonWords are the codes as an outcome's text has them. One without words is
 // written as it is; the text of a failed check has only those listed here.
 var reasonWords = map[string]map[string]string{
-	OutcomeWaiting: {ReasonExtension: "an extension has the name of one of its commands"},
+	OutcomeWaiting: {ReasonExtension: "an extension does not run on it"},
 	OutcomeRefused: {
 		"missing_assets":   "a file of the release is missing",
 		"unsigned":         "it is not signed with a known key",
@@ -86,11 +87,11 @@ func (s Standing) Text() string {
 			text += ": " + s.Stage
 		}
 	case OutcomeWaiting:
-		if s.Detail != "" {
+		if s.Detail != "" && s.Reason != ReasonExtension {
 			return s.Version + " needs " + s.Detail
 		}
 		if why == "" {
-			return s.Version + " needs 'nestbox update run'"
+			return s.Version + " needs 'nestbox update'"
 		}
 		text = s.Version + " waits"
 	case OutcomeRefused:

@@ -13,7 +13,6 @@ import (
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -132,7 +131,7 @@ func (e *trialOf) on(version string) int {
 // of its session. It returns that folder.
 func (e *trialOf) begin(connects bool) string {
 	e.T.Helper()
-	if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, nil); !r.OK {
+	if r := e.Call(coretest.Terminal(), true, "update_run", nil); !r.OK {
 		e.T.Fatalf("update now: %+v", r.Error)
 	}
 	first := ""

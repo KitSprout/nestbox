@@ -71,6 +71,8 @@ type Warden interface {
 	// Unreadable says why one of nestbox's settings files, by its name, cannot be read
 	// as it stands; "" when it can, and for any other name.
 	Unreadable(file string) string
+	// Home is a path as a person reads it, with ~ for the home folder.
+	Home(path string) string
 }
 
 // Timer is a timer of the loop.
@@ -633,6 +635,17 @@ func (s *Service) checkContent(p Proposal) error {
 	if name := k.Refused(p.Content, by); name != "" {
 		return bad(fmt.Sprintf("A change of kind %s has no field %s; its fields are %s.", k.Name, name, k.FieldNames()))
 	}
+	if by == decl.SetByNestbox {
+		return nil
+	}
+	err := json.Unmarshal(p.Content, reflect.New(reflect.TypeOf(k.Content)).Interface())
+	if why, ok := decl.Misread(err); ok {
+		return bad("The content of a change of kind " + k.Name + " does not read: " + why + ".")
+	}
+	var own *api.Error
+	if errors.As(err, &own) { // a field with words of its own
+		return own
+	}
 	return nil
 }
 
@@ -772,7 +785,7 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 		replaced = confirm.Replaced(s.pending(), r)
 	}
 	for _, old := range replaced {
-		plan.Lines = append(slices.Clip(plan.Lines), confirm.ReplacesText(r, old))
+		plan.Lines = append(slices.Clip(plan.Lines), confirm.ReplacesText(r, old, s.h.Home))
 	}
 	statement := confirm.Statement(confirm.Parts{Target: plan.Target, What: plan.What, Timing: plan.Timing, Sentence: plan.Sentence,
 		Lines: plan.Lines, Short: plan.Short, ReadOthers: p.Caller.Class == decl.ToolProcess && s.h.ReadOthers(p.Caller.Session), RevertOf: p.RevertOf})

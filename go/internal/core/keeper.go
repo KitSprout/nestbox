@@ -41,6 +41,7 @@ type keeperState struct {
 	health    keeperlink.Health
 	lastState *ipc.Message // the last set_state sent
 	helloSeen bool
+	answered  bool // the keeper has answered this warden, and an event of its silence is closed
 	// said: this warden's hello went to the keeper. A warden on trial is
 	// refused everything before it, so nothing goes earlier: early holds
 	// what was to be sent meanwhile, in order.
@@ -307,8 +308,14 @@ func (w *Warden) markResponsive() {
 	if info.State != facts.KeeperRunning {
 		w.setKeeperInfo(func(i *facts.KeeperInfo) { i.State, i.Since = facts.KeeperRunning, w.clk.Now() })
 	}
-	if k.health.Responsive() {
+	was := k.health.Responsive()
+	if was || !k.answered && w.ev != nil {
+		// At the first answer to this warden too: an event may be open that one of
+		// before opened, which has ended with the keeper that was silent.
+		k.answered = true
 		w.resolve(codeKeeperUnresponsive, "", "")
+	}
+	if was {
 		w.log.Info("core.keeper", "the keeper answers again")
 	}
 }

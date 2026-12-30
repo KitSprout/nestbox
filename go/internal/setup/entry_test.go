@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/reach"
 )
 
@@ -148,7 +149,7 @@ func TestAnEntryThatStaysOfflineIsNoFailureAndARerunWaitsAgain(t *testing.T) {
 		t.Fatalf("%v\n%s", err, m.out)
 	}
 	contains(t, m.warn.String(), "Not done yet: waiting for the entry to come online. 'nestbox install' goes on from there.\n")
-	if !fileExists(m.lay.Shortcut()) {
+	if !hostswitch.FileExists(m.lay.Shortcut()) {
 		t.Error("the link was not made")
 	}
 	if _, ok := m.rows("")[rowSetupComplete]; ok {

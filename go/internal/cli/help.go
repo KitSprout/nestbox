@@ -45,7 +45,7 @@ func help(r *console.Run, args []string) int {
 		switch x, e := extcmd.Find(r, asked[0]); {
 		case e != nil:
 			return r.PrintError(extcmd.Unknown(asked[0], e))
-		case x != nil && x.Version == "":
+		case x != nil && !x.Reads():
 			return extcmd.Problem(r, x)
 		}
 	}
@@ -276,7 +276,7 @@ var argDocs = map[string]string{
 	"<action>":                 "what happens at expiry: disable or remove",
 	"<address-or-id>":          "a session's address, such as web/3, or its id",
 	"<argument>":               "an argument for Claude Code, passed on as it is",
-	"<state>":                  "done, skipped or unread",
+	"<state>":                  "read or unread",
 	"<key_path>":               "a Claude Code setting's key path, such as permissions.allow",
 	"extensions add <source>":  "the extension's folder (./notes), its repository's address, or a name 'nestbox extensions available' lists",
 	"extensions update <name>": "the extension's name, as 'nestbox extensions' shows it; every one when left out",
@@ -389,7 +389,7 @@ func extensionRows(list []extform.Listed) [][2]string {
 	var rows [][2]string
 	for _, x := range list {
 		brief := "problem; run 'nestbox extensions' to see it"
-		if x.Version != "" {
+		if x.Reads() {
 			brief = x.Description
 		}
 		rows = append(rows, [2]string{x.Name, brief})

@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/proc"
+	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/textfmt"
 )
@@ -31,6 +32,9 @@ type Resting struct {
 	Folder string // "" for one that was fetched
 }
 
+// updatesRestingSince is the first version that updates such extensions after a switch.
+const updatesRestingSince = "0.5.0"
+
 // Line tells the user of it; to is the version switched to.
 func (x Resting) Line(to string) string {
 	what, problems := strings.TrimSpace(x.Name+" "+x.Version), lineOf(strings.Join(x.Problems, "; "))
@@ -41,7 +45,10 @@ func (x Resting) Line(to string) string {
 	case x.Folder != "":
 		return fmt.Sprintf("%s rests until it is changed: %s. It runs in place from %s; change it there.", what, problems, x.Folder)
 	}
-	return fmt.Sprintf("%s rests until it is updated: %s. Then run 'nestbox extensions update %s'.", what, problems, x.Name)
+	if releases.Compare(to, updatesRestingSince) < 0 {
+		return fmt.Sprintf("%s rests until it is updated: %s. Then run 'nestbox extensions update %s'.", what, problems, x.Name)
+	}
+	return fmt.Sprintf("%s rests until it is updated: %s; nestbox updates it after the switch where a version is out.", what, problems)
 }
 
 // Resting are the installed extensions that the program exe cannot run, one that
@@ -53,7 +60,7 @@ func (h Host) Resting(ctx context.Context, exe string, installed []Installed, wo
 		var problems []string
 		if x.Dir == "" {
 			problems = []string{x.Problem} // its record names no folder to check
-		} else if p, err := h.Check(ctx, h.Clock, exe, x.Dir); err != nil {
+		} else if p, err := h.Check(ctx, h.Clock, h.Environ, exe, x.Dir); err != nil {
 			problems = []string{"it could not be checked: " + err.Error()}
 		} else {
 			problems = p
@@ -74,11 +81,25 @@ func (h Host) Resting(ctx context.Context, exe string, installed []Installed, wo
 	return out
 }
 
+// RunBy leaves of rests those that the program exe, of the version in use, runs: one that does
+// not run today either says nothing against another version. One that exe does not judge
+// counts as one that runs.
+func (h Host) RunBy(ctx context.Context, exe string, installed []Installed, rests []Resting) []Resting {
+	return slices.DeleteFunc(slices.Clone(rests), func(r Resting) bool {
+		i := slices.IndexFunc(installed, func(x Installed) bool { return x.Name == r.Name })
+		if i < 0 || installed[i].Dir == "" {
+			return true
+		}
+		problems, err := h.Check(ctx, h.Clock, h.Environ, exe, installed[i].Dir)
+		return err == nil && len(problems) > 0
+	})
+}
+
 // CheckedBy has the nestbox exe check the extension in dir; every version
 // answers with ok and problems.
-func CheckedBy(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error) {
+func CheckedBy(ctx context.Context, clk clock.Clock, environ []string, exe, dir string) ([]string, error) {
 	// Ended.KillErr is left: the command starts nothing, and there is no log here.
-	e, err := proc.Run(ctx, proc.Command{Path: exe, Args: []string{"extensions", "check", dir, "--json"},
+	e, err := proc.Run(ctx, proc.Command{Path: exe, Args: []string{"extensions", "check", dir, "--json"}, Env: environ,
 		Stdout: proc.Output{Keep: proc.All}, Limit: versionRunTimeout, Clock: clk})
 	if err == nil {
 		err = e.Err()

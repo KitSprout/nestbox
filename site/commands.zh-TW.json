@@ -572,16 +572,16 @@
     "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話收下它，或由你標記。STATE 是 `unread`（未讀）；有對話收下後是 `read`（已讀），有人回覆後是 `answered`（已回覆）；`unclaimed` 是不會自行送進任何對話的未讀訊息，原因有幾種：沒有確定的對話、它的對話已封存、你在詢問時選擇延後、收下它的那一回合提早結束，對話沒有回報已收到，或無法開啟新的對話；等待超過 `inbox.unread_warn_after` 的訊息也是。SESSION 是收下它的對話，或它要送去的對話。TEXT 是訊息的開頭；`nestbox inbox read` 顯示全文。"
   },
   "inbox/details/2": {
-    "en": "NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, `put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for `your answer`, `when open`, `other account`, `needs restart` and `manual`. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.",
-    "to": "NEXT 說明 Nestbox 接下來怎麼處理等待中的訊息，依資料夾的送達清單（`folder.deliver`）決定：`next turn` 是你下次在它的對話裡說話時送進去；`now` 是對話能接收時就送；`at` 加上時間，是到那個時間送；`ask` 是對話閒置後詢問你；`expires` 是在那之前就會過期；`queued` 與 `retry` 加上時間，是交給擴充功能的程式處理。沒有對話收下的訊息，這一欄改為說明原因：`needs session`、`session gone`、`put off`、`broken off`、`maybe received` 或 `open failed`。清單下方對每個這樣的詞各有一行，說明該怎麼做；`your answer`、`when open`、`other account`、`needs restart` 與 `manual` 也一樣。擴充功能沒能接收的訊息是 `failed`，會留在清單上，直到你標記它；標記成 `unread` 會再試一次。"
+    "en": "NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `new session`, a new session opens for it, once fewer than `inbox.new_sessions` are at work; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, `put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for `your answer`, `when open`, `other account`, `needs restart` and `manual`. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.",
+    "to": "NEXT 說明 Nestbox 接下來怎麼處理等待中的訊息，依資料夾的送達清單（`folder.deliver`）決定：`next turn` 是你下次在它的對話裡說話時送進去；`now` 是對話能接收時就送；`at` 加上時間，是到那個時間送；`ask` 是對話閒置後詢問你；`new session` 是為它開啟新的對話，要等同時工作中的對話少於 `inbox.new_sessions`；`expires` 是在那之前就會過期；`queued` 與 `retry` 加上時間，是交給擴充功能的程式處理。沒有對話收下的訊息，這一欄改為說明原因：`needs session`、`session gone`、`put off`、`broken off`、`maybe received` 或 `open failed`。清單下方對每個這樣的詞各有一行，說明該怎麼做；`your answer`、`when open`、`other account`、`needs restart` 與 `manual` 也一樣。擴充功能沒能接收的訊息是 `failed`，會留在清單上，直到你標記它；標記成 `unread` 會再試一次。"
   },
   "inbox/details/3": {
     "en": "Read, expired and failed messages are deleted after `inbox.finished_retention`.",
     "to": "已讀、過期與失敗的訊息超過 `inbox.finished_retention` 後刪除。"
   },
   "inbox/list": {
-    "en": "A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
-    "to": "清單的欄位是 ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+    "en": "A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
   },
   "inbox/options/--folder <name>": {
     "en": "only messages for this folder and its sessions",
@@ -908,8 +908,8 @@
     "to": "Nestbox 每隔 `sessions.history_interval` 查看一次進行中的對話；兩次之間改變又變回來的不會記錄。紀錄保留 `sessions.history_retention` 這麼久；`sessions.history` 可以關閉紀錄。"
   },
   "sessions history/list": {
-    "en": "A list with the columns READ AT, ADDRESS, TITLE, STATE, MODEL, CONTEXT, CACHE; `-q` prints only the addresses, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
-    "to": "清單的欄位是 READ AT, ADDRESS, TITLE, STATE, MODEL, CONTEXT, CACHE；`-q` 只印出位址，一行一個。清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
+    "en": "A list with the columns READ AT, ADDRESS, TITLE, STATE, MODEL, CONTEXT, CACHE, and with `-v` TURNS, FOLDER, ID; `-q` prints only the addresses, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 READ AT, ADDRESS, TITLE, STATE, MODEL, CONTEXT, CACHE，加上 `-v` 時還有 TURNS, FOLDER, ID；`-q` 只印出位址，一行一個。清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
   },
   "sessions history/options/--folder <name>": {
     "en": "only this folder's sessions",
@@ -922,6 +922,10 @@
   "sessions history/options/--until <time>": {
     "en": "only rows up to this time or this long ago",
     "to": "只列出這個時間以前，或這段時間以前的紀錄"
+  },
+  "sessions history/options/-v, --verbose": {
+    "en": "add the columns TURNS, FOLDER and ID; with --json every field",
+    "to": "加上 TURNS、FOLDER 與 ID 欄；與 --json 一起時給出所有欄位"
   },
   "sessions history/examples/1": {
     "en": "See how the sessions changed over time.",
@@ -1084,8 +1088,8 @@
     "to": "主機、資料夾，以及需要你處理的事件。"
   },
   "status/help": {
-    "en": "Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); <name> shows one folder.",
-    "to": "顯示主機、每個資料夾，以及需要你處理的未關閉事件；-v 顯示完整狀態：列出每個值，正常的只計數不顯示（--json 也是精簡形式，加上 --verbose 則全部顯示，並附上讀取的來源與時間）；<name> 顯示一個資料夾。"
+    "en": "Show the host, each folder and the open events that need you; -v the full status: each folder in one row, sessions, events and limits as numbers, and the values at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); <name> shows one folder.",
+    "to": "顯示主機、每個資料夾，以及需要你處理的未關閉事件；-v 顯示完整狀態：每個資料夾一列，對話、事件與限制只列數量，正常的值只計數不顯示（--json 也是精簡形式，加上 --verbose 則全部顯示，並附上讀取的來源與時間）；<name> 顯示一個資料夾。"
   },
   "status/details/1": {
     "en": "STATE is online, starting, down, disabled, missing (the path does not exist), needs_action (a cause only you can clear) or unknown (the state could not be read). REASON gives the cause in a few words, and EVENTS counts the folder's open events; `nestbox events` says what to do about them.",
@@ -1116,60 +1120,36 @@
     "to": "查看這台主機的排程與時間所依據的時鐘和時區。"
   },
   "update/about": {
-    "en": "Versions of Claude Code and nestbox, and updating them.",
-    "to": "Claude Code 與 Nestbox 的版本和更新。"
+    "en": "Updating Claude Code and nestbox.",
+    "to": "更新 Claude Code 與 Nestbox。"
   },
   "update/help": {
-    "en": "Show the versions, the channel and the update state of Claude Code and nestbox.",
-    "to": "顯示 Claude Code 與 Nestbox 的版本、通道與更新狀態。"
+    "en": "Update Claude Code and nestbox to their latest versions now, whatever the update mode.",
+    "to": "立刻將 Claude Code 與 Nestbox 更新到最新版本，不論更新模式為何。"
   },
   "update/details/1": {
-    "en": "With `update.claude` and `update.nestbox` on auto, a new version is checked for every `update.check_interval`, verified, and taken by itself; a version that fails is rolled back. A nestbox that needs all services stopped is taken only by `nestbox update run` and the tool update_run. Set to off, a program changes only on `nestbox update run` or the tool update_run. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.",
-    "to": "`update.claude` 與 `update.nestbox` 設為 auto 時，每隔 `update.check_interval` 檢查一次新版本，驗證後自動採用；失敗的版本會退回。需要停止所有服務的 Nestbox 版本，只有 `nestbox update run` 與工具 update_run 會採用。設為 off 時，只有執行 `nestbox update run` 或使用工具 update_run 才會更新。通道（latest 或 stable）是 Claude Code 自己的設定 `autoUpdatesChannel`。"
+    "en": "The command follows the update to its end: it says each stage as it begins and then the result, or that there is no newer version. Its exit code is 0 when the update is done or nothing was new, and 1 when it failed, went back, was cancelled, a check failed, or no folder can try the new Claude Code for now, which then goes on by itself; a release that was refused and a switch that failed are recorded as events too. A new version of either is switched to at once: one folder tries it first, then every service restarts together, that of the folder that asked last, and turns in progress are interrupted. An update that waits for idle folders is finished at once.",
+    "to": "指令會跟著更新直到結束：每個階段開始時都會說明，最後說出結果，或說明沒有更新的版本。更新完成或沒有新版本時，結束代碼是 0；更新失敗、退回先前版本、被取消、檢查失敗，或目前沒有任何資料夾能試用新的 Claude Code（之後會自行繼續）時，結束代碼是 1。被拒絕的版本與失敗的切換也會記錄事件。兩個程式的新版本都會立刻切換：先由一個資料夾試用，然後所有服務一起重新啟動，提出更新的資料夾排在最後，進行中的回合會被中斷。正在等資料夾閒置的更新會立刻完成。"
   },
   "update/details/2": {
-    "en": "After an update of nestbox every service comes onto the new version by itself once it is idle; until then the folders it still waits for are named here and in `nestbox version`.",
-    "to": "Nestbox 更新後，每個服務會在閒置時自動換到新版本；在那之前，這裡與 `nestbox version` 會列出尚未更換的資料夾。"
+    "en": "A new nestbox is fetched and checked while everything runs, and the extensions that cannot run on it and the folders at work are named. Those extensions are updated after the switch, one after the other, where a version is out that runs and brings nothing to decide; the command says what became of each. Until the switch begins Ctrl+C cancels the update, with exit code 1, and a restart of nestbox ends it; after that Ctrl+C ends the command alone. A version that needs all services stopped, as `nestbox version` then says, is never taken by itself, only by this command and the tool update_run. When the switch does not work, the earlier version runs again on its data as it was.",
+    "to": "新的 Nestbox 會在一切照常執行時下載並檢查，並列出無法在新版上執行的擴充功能與正在工作的資料夾。這些擴充功能會在切換後逐一更新，前提是已有能執行、且不需要你另外決定的版本；指令會說明每一個的結果。切換開始之前，按 Ctrl+C 可取消更新，結束代碼是 1；Nestbox 在那之前重新啟動，更新也會結束。切換開始之後，Ctrl+C 只會結束指令。有些版本必須停止所有服務才能切換，`nestbox version` 會寫出來；這種版本不會自動採用，只有這個指令與工具 update_run 會採用。切換沒有成功時，會恢復執行先前的版本，資料維持原樣。"
+  },
+  "update/details/3": {
+    "en": "Where a later nestbox wrote the stored data and the one that runs does not read it, as after an older program was put back, the command installs the newest release itself, as `nestbox install --version` does; Claude Code is not checked then.",
+    "to": "儲存的資料若是由較新的 Nestbox 寫入，而目前執行的版本無法讀取（例如換回較舊的程式之後），這個指令會自行安裝最新的發布版本，做法與 `nestbox install --version` 相同；這時不會檢查 Claude Code。"
+  },
+  "update/details/4": {
+    "en": "Before the switch the command waits for a login renewal, a backup or a usage reading, and until a new Claude Code is there too, which comes with the same switch. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.",
+    "to": "切換之前，指令會先等登入更新、備份或用量讀取結束，也會等新的 Claude Code 就緒，它會在同一次切換中一起採用。切換進行期間，`install` 會被拒絕，結束代碼是 1；`autostart on`、`autostart off` 以及會變更擴充功能的指令也會被拒絕，結束代碼是 4；`uninstall` 則會等切換結束。"
+  },
+  "update/details/5": {
+    "en": "With `update.claude` and `update.nestbox` on auto, a new version is also checked for every `update.check_interval` and taken by itself, as `update.restart` says. Set to off, a program changes only by this command or the tool. How the versions stand, `nestbox version` shows. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.",
+    "to": "`update.claude` 與 `update.nestbox` 設為 auto 時，每隔 `update.check_interval` 也會檢查一次新版本，並依 `update.restart` 的設定自動採用。設為 off 時，只有這個指令或工具會更新程式。版本的狀況由 `nestbox version` 顯示。通道（latest 或 stable）是 Claude Code 自己的設定 `autoUpdatesChannel`。"
   },
   "update/examples/1": {
-    "en": "See which versions run and when they were last checked.",
-    "to": "查看正在使用的版本，以及上次檢查的時間。"
-  },
-  "update run/help": {
-    "en": "Check for updates of Claude Code and nestbox and install them now. The Claude Code update mode is the setting update.claude (nestbox settings set update.claude auto|off).",
-    "to": "立刻檢查並安裝 Claude Code 與 Nestbox 的更新。Claude Code 的更新模式是 update.claude 這項設定（`nestbox settings set update.claude auto|off`）。"
-  },
-  "update run/details/1": {
-    "en": "The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same. While a login is renewed, a backup made or the usage read, the update moves no service but one that goes back from a version that failed.",
-    "to": "一知道有沒有新的 Nestbox，指令就會返回；結果顯示在 `nestbox update`，發生問題時會顯示在 `nestbox events`。檢查新版 Nestbox 失敗時，結束代碼是 1。不論更新的是哪一個程式，每個服務都會在閒置時自動換到新版本；加上 `--now`，或 `update.restart` 為 now 時，則立刻逐一更換。這些選項只用於這次啟動或已經在等待的更新，設定不會改變。已經開始的試用期維持原本的時間，Claude Code 仍會先在一個資料夾試用。登入更新、備份或用量讀取進行期間，更新不會更換任何服務的版本，只有從失敗的版本換回原版本的服務例外。"
-  },
-  "update run/details/2": {
-    "en": "A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by itself, only by this command and the tool update_run. The command fetches and checks the version while everything runs, names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.",
-    "to": "有些新版 Nestbox 必須停止所有服務才能切換過去，`nestbox update` 會寫出來；這種版本不會自動採用，只有這個指令與工具 update_run 會採用。指令會在一切照常執行時下載並檢查新版，列出無法在新版上執行的擴充功能，以及正在工作、回合會被中斷的資料夾；切換一開始，指令就結束，切換會自行繼續。在第一個服務停止之前，都可以按 Ctrl+C 取消更新；Nestbox 在那之前重新啟動，更新也會結束。切換沒有成功時，會恢復執行先前的版本，資料維持原樣，並由事件說明原因。"
-  },
-  "update run/details/3": {
-    "en": "Before it stops the services for such a version, the command waits for a login renewal, a backup, a usage reading or an update on trial, and first takes a newer Claude Code into use where the version needs one, at once and also without `--now`. An update that fails before the switch is told by the command and by `nestbox update`; a release or a switch that was refused, and a new Claude Code that did not work, are recorded as events too. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.",
-    "to": "為這種版本停止服務之前，指令會先等進行中的登入更新、備份、用量讀取，或試用中的更新結束；新版需要較新的 Claude Code 時，會先採用較新的版本，而且立刻進行，不加 `--now` 也一樣。如果更新在切換之前就失敗，指令與 `nestbox update` 會說明；版本或切換被拒絕，以及新的 Claude Code 無法正常運作時，也會記錄事件。這時結束代碼是 1，用 Ctrl+C 取消後也是 1。切換進行期間，`install` 會被拒絕，結束代碼是 1；`autostart on`、`autostart off` 以及會變更擴充功能的指令也會被拒絕，結束代碼是 4；`uninstall` 則會等切換結束。"
-  },
-  "update run/details/4": {
-    "en": "As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure, or `cancelled`.",
-    "to": "以 JSON 輸出時，這種情況的 `nestbox` 之下還有：版本 `to`、無法在新版上執行的 `extensions`、被中斷的資料夾 `interrupts`、結果 `outcome`（started、cancelled 或 failed），以及 `code`：失敗的代碼，或 `cancelled`。"
-  },
-  "update run/options/--now": {
-    "en": "do not wait for the folders to be idle, as with update.restart now",
-    "to": "不等資料夾閒置，與 update.restart 設為 now 相同"
-  },
-  "update run/options/--no-trial": {
-    "en": "do not wait for a new nestbox to prove itself, as with update.trial 0",
-    "to": "不等新版 Nestbox 通過試用期，與 update.trial 設為 0 相同"
-  },
-  "update run/examples/1": {
-    "en": "Check both programs now instead of waiting for the next check.",
-    "to": "立刻檢查兩個程式，不等下次檢查。"
-  },
-  "update run/examples/2": {
-    "en": "Take a new version as fast as it goes, interrupting turns in progress.",
-    "to": "以最快的速度換到新版本，會中斷進行中的工作。"
+    "en": "Update both programs now instead of waiting for the next check.",
+    "to": "立刻更新兩個程式，不等下次檢查。"
   },
   "usage/about": {
     "en": "The account usage, now and recorded.",
@@ -1240,8 +1220,8 @@
     "to": "第一行是這個指令本身的版本。Nestbox 沒有執行時只有這一行，以及這台主機紀錄中的切換。"
   },
   "version/details/2": {
-    "en": "With `--check` both programs are looked for on their release sites first, also with `update.claude` and `update.nestbox` set to off. It counts as a check, a failed one too; nothing is downloaded, and `nestbox update run` updates.",
-    "to": "加上 `--check` 會先到兩個程式的發布網站查詢，`update.claude` 與 `update.nestbox` 設為 off 時也一樣。這算是一次檢查，失敗也算；不會下載任何內容，要更新請執行 `nestbox update run`。"
+    "en": "With `--check` both programs are looked for on their release sites first, also with `update.claude` and `update.nestbox` set to off. It counts as a check, a failed one too; nothing is downloaded, and `nestbox update` updates.",
+    "to": "加上 `--check` 會先到兩個程式的發布網站查詢，`update.claude` 與 `update.nestbox` 設為 off 時也一樣。這算是一次檢查，失敗也算；不會下載任何內容，要更新請執行 `nestbox update`。"
   },
   "version/options/--check": {
     "en": "look for new versions of both programs first; nothing is fetched or changed",

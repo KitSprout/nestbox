@@ -134,7 +134,7 @@ func TestAnUpdateWhoseStartFailsGoesBack(t *testing.T) {
 		fail   func(h *harness)
 		detail string
 	}{
-		"no hello": {func(h *harness) { h.clk.Advance(wardenHelloTimeout) }, "the warden said no hello within 1m0s"},
+		"no hello": {func(h *harness) { h.passWait(wardenHelloTimeout) }, "the warden said no hello within 1m0s"},
 		"it ended": {func(h *harness) { h.endWarden() }, "the warden ended before its hello: exit status 0"},
 		"no canary": {func(h *harness) {
 			h.helloTo()
@@ -150,6 +150,11 @@ func TestAnUpdateWhoseStartFailsGoesBack(t *testing.T) {
 			waitLaunches(h.t, up, 1)
 			h.request(ipc.Message{Type: ipc.TypeSwitchCanary, ID: "c", Canary: &ipc.SwitchCanary{Folder: "web", Reason: "never\nregistered"}})
 		}, "the service of web did not come online: never registered"},
+		"the canary, for the Claude Code": {func(h *harness) {
+			h.helloTo()
+			no := false
+			h.request(ipc.Message{Type: ipc.TypeSwitchCanary, ID: "c", Canary: &ipc.SwitchCanary{Folder: "web", ClaudeOK: &no, Reason: "no_hook_signal"}})
+		}, "the service of web does not work with the new Claude Code: no_hook_signal"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -330,11 +335,14 @@ func TestAWayBackWithoutTheVolumeOfTheSet(t *testing.T) {
 	}
 }
 
-// untilResult lets the time pass until the journal has a result.
+// untilResult lets one wait of the keeper after the other pass until the journal has a
+// result. While the keeper works and has set none the time stands still.
 func (h *harness) untilResult() {
 	h.t.Helper()
 	eventually(h.t, "the end of the switch", func() bool {
-		h.clk.Advance(h.retry(2))
+		if next, ok := h.clk.Next(); ok {
+			h.clk.AdvanceTo(next)
+		}
 		j, _ := switchlog.Read(h.layout.SwitchJournal())
 		return j != nil && j.Result != nil
 	})
@@ -427,7 +435,7 @@ func TestAnInstallWhoseStartFailsStays(t *testing.T) {
 	h.keeperHello() // at once
 	h.endWarden()
 	h.waitRecord("warden.restart", nil)
-	h.clk.Advance(h.retry(1))
+	h.passWait(h.retry(1))
 	h.keeperHello()
 	h.sayHello("warden", switchTo)
 	if s := h.waitSwitchState(switchlog.StageStart, true); s.Result.Outcome != switchlog.OutcomeFailed {
@@ -977,6 +985,7 @@ func TestTheLinkIsTriedAgainAtTheEnd(t *testing.T) {
 	if j := readJournal(t, l); j.Stage != switchlog.StageDone || j.Result != nil {
 		t.Errorf("without its link: %+v", j)
 	}
+	h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h"}) // else its watch ends it as the time goes on
 	if err := os.RemoveAll(blocked); err != nil {
 		t.Fatal(err)
 	}

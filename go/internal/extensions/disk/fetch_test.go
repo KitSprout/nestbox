@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,8 +25,8 @@ import (
 // gitEnv is an environment in which git reads no configuration of the
 // user's.
 func gitEnv(home string) []string {
-	return []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
-		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com"}
+	return append([]string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com"}, extdir.GitAtRest...)
 }
 
 // gitRepo makes a repository in dir with a commit for each version of an
@@ -197,5 +198,59 @@ func TestAFetchThatHangsIsEndedWithWhatItStartedAndLeavesNothing(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(lay.Extensions()); len(entries) != 0 {
 		t.Errorf("something is left: %v", entries)
+	}
+}
+
+// After a fetch git looks after the repository by itself, in the background; nestbox takes
+// the repository away then, so none of its commands lets git do that. The computer's own
+// git says what it starts.
+func TestAFetchLeavesNothingRunningInItsRepository(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	repo, trace := filepath.Join(home, "repo"), filepath.Join(home, "trace")
+	gitRepo(t, repo, map[string]string{manifest.File: manifestOf("1.0.0"), "tag": "v1.0.0"})
+	env := append(slices.DeleteFunc(gitEnv(home), func(v string) bool { return slices.Contains(extdir.GitAtRest, v) }), "GIT_TRACE="+trace)
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	f, err := Git{Env: env}.Fetch(context.Background(), lay, "file://"+repo, "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Discard()
+	b, _ := os.ReadFile(trace)
+	if said := string(b); !strings.Contains(said, "fetch --quiet") || strings.Contains(said, "maintenance run") || strings.Contains(said, "gc --auto") {
+		t.Errorf("git ran:\n%s", said)
+	}
+	_, err = Git{Env: env}.Fetch(context.Background(), lay, "file://"+repo, "2.0.0")
+	if err == nil || !strings.HasPrefix(err.Error(), "git fetch failed: ") {
+		t.Errorf("a tag that is not there: %v", err)
+	}
+}
+
+// Git writes who moved a branch into its log, and where the user has set no address it
+// makes one of the computer's own name, which it asks the network for: on some that takes
+// half a minute. The repository is taken away at once, so git is told to keep no log.
+func TestAFetchHasGitKeepNoLogThatNamesTheUser(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	repo, bin, seen := filepath.Join(home, "repo"), filepath.Join(home, "bin"), filepath.Join(home, "seen")
+	gitRepo(t, repo, map[string]string{manifest.File: manifestOf("1.0.0"), "tag": "v1.0.0"})
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	progtest.Script(t, filepath.Join(bin, "git"), fmt.Sprintf(`'%s' "$@"; e=$?; echo "$*" >> '%s'
+find '%s' -path '*/.git/logs/*' -type f >> '%[2]s'; exit $e`, git, seen, lay.Extensions()))
+	f, err := Git{Env: gitEnv(home), LookPath: func(string) (string, error) { return filepath.Join(bin, "git"), nil }}.Fetch(context.Background(), lay, "file://"+repo, "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Discard()
+	b, _ := os.ReadFile(seen)
+	if said := string(b); !strings.Contains(said, "checkout --quiet") || strings.Contains(said, "/.git/logs/") {
+		t.Errorf("git ran, and left:\n%s", said)
 	}
 }

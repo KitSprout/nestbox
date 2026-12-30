@@ -228,7 +228,7 @@ func TestAFolderOnTheHostDefaultGetsAListOfItsOwn(t *testing.T) {
 			t.Errorf("%q was not shown", s)
 		}
 	}
-	if code, left, _ = p.run("y", "changes", "revert", p.records(t)[0].ID); code != 0 && !strings.HasSuffix(p.lists(t), "git -\ndocs -") {
+	if code, left, _ = p.run("y", "changes", "revert", p.records(t)[0].ID); code != 0 || !strings.HasSuffix(p.lists(t), "git -\ndocs -") {
 		t.Errorf("reverted: %d %q\n%s", code, left, p.lists(t))
 	}
 }
@@ -473,5 +473,22 @@ func TestANewSessionIsOfferedWhereAWayOpensOne(t *testing.T) {
 	git.Do = &decl.ListDo{What: decl.ListSet, Field: "way", Values: []string{"next_turn"}}
 	if got := offers(p.ask(t, git)); len(got) != 0 {
 		t.Errorf("with next turn: %v", got)
+	}
+}
+
+// The entry has the page of its list as a folder does, and what is added there is its own.
+func TestAnItemAddedOnTheEntrysPageIsSavedInItsList(t *testing.T) {
+	p := place(t, `{ way = "manual" }`, "-", "-")
+	keys := folderList + keyDown + keyEnter + // Add
+		strings.Repeat(keyDown, 4) + keyEnter + keyDown + keyEnter + keyEsc // Message delivery, Next turn
+	code, left, all := p.run(keys+leaveSave, "settings", "set", "--folder", "entry")
+	host := p.file(t, p.Layout.HostSettings())
+	if code != 0 || p.states(t) != "applied" || !strings.Contains(host, "[entry]\ndeliver = [{ way = \"manual\" }, { way = \"next_turn\" }]") {
+		t.Fatalf("%d %q\n%s\n%s", code, left, host, all)
+	}
+	for _, s := range []string{"How messages come in   host default", "host default → 2 items"} {
+		if !shown(all, s) {
+			t.Errorf("%q was not shown", s)
+		}
 	}
 }

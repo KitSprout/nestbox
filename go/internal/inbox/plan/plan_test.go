@@ -26,7 +26,7 @@ func clock(hhmm string) time.Time {
 	return time.Date(2026, 12, 28, t.Hour(), t.Minute(), 0, 0, time.UTC)
 }
 
-var waits = Waits{Ack: 30 * time.Second, Retry: time.Minute, Lost: time.Hour, PassOver: 24 * time.Hour, Resume: 4 * time.Hour}
+var waits = Waits{Ack: 30 * time.Second, Retry: time.Minute, Lost: time.Hour, Limit: time.Hour, PassOver: 24 * time.Hour, Resume: 4 * time.Hour}
 
 // session is an idle, open session that takes lines.
 func session(address string) Session {
@@ -389,6 +389,17 @@ func TestAnItemsSessionOfAnotherAccount(t *testing.T) {
 		t.Errorf("%+v", d)
 	}
 	want(t, "git/3", ids(New(in).ForTurn("git/3")), "")
+	// Before the folder is restarted, it runs under that account too; a restart alone would
+	// not bring the message in, so that is not what it waits for.
+	stopped := *at(&in, "git/1")
+	*at(&in, "git/1") = session("git/1")
+	at(&in, "git/1").Account = "B"
+	in.Folders["git"] = Folder{OtherAccount: true}
+	if d := decided(t, in, "m", "other_account"); d.Session != "git/1" {
+		t.Errorf("before the restart: %+v", d)
+	}
+	want(t, "before the restart", lines(New(in).Plan()), "")
+	*at(&in, "git/1"), in.Folders["git"] = stopped, Folder{}
 	in.Account = "B"
 	decided(t, in, "m", "!session_gone")
 	at(&in, "git/1").Awaited = true

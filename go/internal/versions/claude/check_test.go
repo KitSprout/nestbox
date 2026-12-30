@@ -55,7 +55,13 @@ func (e *env) setUpdate(lines string) {
 }
 
 func (e *env) claudeUpdate() map[string]any {
-	return e.m.updateState()
+	v := e.m.Versions()
+	st := map[string]any{"mode": v.Mode, "channel": e.m.channel, "last_outcome": v.Outcome, "last_reason": v.Reason, "last_found": e.m.standing().Version,
+		"last_check_at": v.LastCheckAt, "last_success_at": items.Stamp(e.m.chk.lastSuccess), "check_warning": e.m.checkWarning(), "waiting": "", "rollout": ""}
+	if v.Switch != nil {
+		st["waiting"], st["rollout"] = v.Switch.To, v.Switch.Stage
+	}
+	return st
 }
 
 // fast is a short check interval and failure limit, so a test advances
@@ -746,3 +752,6 @@ func TestHooksThatDoNotRunAreNotForgottenWhenTheNetworkComesBack(t *testing.T) {
 		t.Errorf("the version is %s; rollout %+v", e.versionState(newV), e.m.ro)
 	}
 }
+
+// stateWords is how Claude Code's updates stand in a few words.
+func (m *Part) stateWords() string { return m.standing().Text() }

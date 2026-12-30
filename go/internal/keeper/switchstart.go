@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -121,7 +120,7 @@ func attemptsUsed(j *switchlog.Journal) bool {
 		return false
 	}
 	limit := attemptLimit(j)
-	if slices.ContainsFunc(j.Trial.Failures, func(f switchlog.Failure) bool { return f.Code == switchlog.CodeCutOff }) {
+	if j.Cuts() > 0 {
 		limit = max(limit, 2)
 	}
 	return j.Trial.Attempts >= limit
@@ -396,6 +395,9 @@ func (k *keeper) onSwitchCanary(m ipc.Message, ack func(error)) {
 		detail := "the first service did not come online"
 		if c.Folder != "" {
 			detail = "the service of " + c.Folder + " did not come online"
+			if c.ClaudeOK != nil && !*c.ClaudeOK {
+				detail = "the service of " + c.Folder + " does not work with the new Claude Code"
+			}
 		}
 		if c.Reason != "" {
 			detail += ": " + c.Reason

@@ -9,7 +9,10 @@ import (
 
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
+	"nestbox/internal/core/hooktext"
+	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/inbox"
 	"nestbox/internal/layout"
 )
 
@@ -161,6 +164,50 @@ func TestTheMessagesOfAReleaseThatNeedALook(t *testing.T) {
 		`DELETE FROM inbox_messages WHERE body = 'a box stands'`)
 	if got := queryAll(t, db, `SELECT count(*) FROM inbox_progress WHERE msg_id = 'msg-a box stands'`); got[0] != "0" {
 		t.Errorf("%s rows of a message that is gone", got[0])
+	}
+}
+
+// What waited when the data was converted goes by the converted lists from the first start
+// on: an item that names its session says when it comes in there, and what falls to one
+// that names none, as every list made from the first form has at its end, waits in the
+// inbox and says why.
+func TestWhatWaitedGoesByTheConvertedLists(t *testing.T) {
+	t.Parallel()
+	lay := releaseLocation(t, "0.4.1")
+	session := func(address string) string {
+		return queryAll(t, openRaw(t, lay.DB()), `SELECT id FROM sessions WHERE address = '`+address+`'`)[0]
+	}
+	docs := session("studio/docs/1")
+	execRaw(t, lay, `INSERT INTO inbox_messages (id, schema, kind, body, created_at, source_type, source_id, source_address, source_folder,
+		target_type, target_address, target_folder, target_session) VALUES ('msg-for-web', 1, 'message', 'for web', 1798387195000, 'session', '`+docs+`', 'studio/docs/1', 'docs',
+		'folder', 'studio/web', 'web', '')`,
+		`INSERT INTO inbox_history (msg_id, state, state_changed_at, unread_since) VALUES ('msg-for-web', 'unread', 1798387195000, 1798387195000)`)
+	convertData(t, newSwitching(lay))
+	s := &sweeper{}
+	h := coretest.New(t, coretest.Options{At: &lay, Host: "studio", Version: "0.5.0", Start: switchTime.Add(time.Hour)}, append(offlineModules(), s)...)
+	turn := func(address string) string {
+		folder, _, _ := strings.Cut(strings.TrimPrefix(address, "studio/"), "/")
+		h.Signal(folder, session(address), decl.HookSessionStart, nil) // it is open again
+		h.Signal(folder, session(address), decl.HookUserPromptSubmit, map[string]string{"prompt": "go on"})
+		return s.c.Text(hooktext.Request{Event: decl.HookUserPromptSubmit, Folder: folder, Session: session(address), Login: true}).Context
+	}
+	// The list of web has the messages of docs for its session web/1.
+	if text := turn("studio/web/2"); strings.Contains(text, "for web") {
+		t.Errorf("another session of the folder is brought it: %q", text)
+	}
+	if text := turn("studio/web/1"); !strings.Contains(text, "for web") {
+		t.Errorf("the session that the item names is brought %q", text)
+	}
+	for body, address := range map[string]string{"The nightly run is over.": "studio/notes/1", "The weekly disk check passed.": "studio/infra/1"} {
+		if text := turn(address); strings.Contains(text, body) {
+			t.Errorf("%s is brought %q", address, text)
+		}
+		var row inbox.Row
+		h.Decode(h.Call(coretest.Terminal(), true, inbox.OpRead,
+			inbox.IDArgs{ID: queryAll(t, openRaw(t, lay.DB()), `SELECT id FROM inbox_messages WHERE body = '`+body+`'`)[0]}), &row)
+		if row.State != "unclaimed" || row.Unclaimed == nil || row.Unclaimed.Reason != "needs_session" {
+			t.Errorf("%q is %s, %+v", body, row.State, row.Unclaimed)
+		}
 	}
 }
 

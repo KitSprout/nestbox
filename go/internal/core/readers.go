@@ -114,6 +114,19 @@ func OnlineReader(fn func() []string) Part {
 // it answers before the first of them does.
 type Answering interface{ Answer(c Core) }
 
+// PromptReader contributes whether the turn that a session is in began with the user's own
+// prompt (UserBegan).
+func PromptReader(fn func(session string) bool) Part {
+	return Part{func(h *handle) { h.w.readers.UserBegan = fn }}
+}
+
+// UserBegan says whether the user began the turn that the session is in; false where nobody
+// follows the turns.
+func UserBegan(c Core, session string) bool {
+	fn := c.Records().UserBegan
+	return fn != nil && fn(session)
+}
+
 // ExtensionReader contributes the answers about the installed extensions.
 func ExtensionReader(x installed.Extensions) Part {
 	return Part{func(h *handle) { h.w.extensions = x }}

@@ -42,9 +42,10 @@ func (b program) executable() string { return b.exe }
 // variables that place its data location there.
 func (b program) env(home string) []string {
 	// The probe of the backend answers at once in a test build: the
-	// scenarios do not depend on the network.
+	// scenarios do not depend on the network. Nor does git: the release before has it
+	// name the user, and without an address of theirs it asks for the computer's name.
 	return []string{"HOME=" + home, "PATH=/usr/bin:/bin", "XDG_DATA_HOME=" + filepath.Join(home, "data"),
-		"LANG=C", "NESTBOX_TEST_PROBE=ok"}
+		"LANG=C", "NESTBOX_TEST_PROBE=ok", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com"}
 }
 
 func (b program) layout(home string) layout.Layout {
@@ -264,8 +265,8 @@ type host struct {
 	// termDelay, when set, is the seconds a command on a terminal waits
 	// before it asks (0.5 when empty).
 	termDelay string
-	// termTime, when set, is the longest a command on a terminal may run;
-	// commandTime when not.
+	// termTime, when set, is the longest a command on a terminal may run, and one
+	// without where it is longer than commandTime; commandTime when not.
 	termTime time.Duration
 	// termEnv is added to the environment of a command on a terminal.
 	termEnv []string
@@ -530,7 +531,7 @@ func (m *host) cleanUp() {
 	}
 	// A process that has just exited is listed until it is reaped.
 	if stopped && !eventually(func() bool { return len(m.group()) == 0 }) {
-		m.t.Errorf("processes left after the system service stopped: %v", pids(m.group()))
+		m.t.Errorf("processes left after the system service stopped:%s", m.left())
 	}
 	for _, g := range pgids {
 		_ = syscall.Kill(-g, syscall.SIGKILL)
@@ -543,16 +544,61 @@ func (m *host) cleanUp() {
 		}
 	}
 	if !eventually(func() bool { return len(m.group()) == 0 }) {
-		m.t.Errorf("processes still running at the end: %v", pids(m.group()))
+		m.t.Errorf("processes still running at the end:%s", m.left())
 	}
 }
 
-func pids(ps []proc.Info) []int {
-	var out []int
-	for _, p := range ps {
-		out = append(out, p.PID)
+// left is what a failure says of processes that are left: each by its command, its parent,
+// its group and its age, those of the host's that are in no group known, and the end of what
+// the keeper wrote.
+func (m *host) left() string {
+	group := m.group()
+	var b strings.Builder
+	all, _ := proc.System().List()
+	say := func(p proc.Info, what string) {
+		info, err := proc.System().Get(p.PID)
+		if err != nil {
+			fmt.Fprintf(&b, "\n  %d %s: gone by now (%v)", p.PID, what, err)
+			return
+		}
+		parent := "gone"
+		if up, err := proc.System().Get(info.PPID); err == nil {
+			parent = cut(commandOf(up), 120)
+		}
+		fmt.Fprintf(&b, "\n  %d %s, group %d, %s old: %s\n    its parent %d: %s", info.PID, what, info.PGID,
+			realClock.Now().Sub(info.Start).Round(time.Millisecond), cut(commandOf(info), 400), info.PPID, parent)
 	}
-	return out
+	for _, p := range group {
+		say(p, "left")
+	}
+	in := func(pid int) bool { return slices.ContainsFunc(group, func(p proc.Info) bool { return p.PID == pid }) }
+	for _, p := range all {
+		if p.UID == os.Getuid() && !in(p.PID) && !zombie(p.PID) {
+			if info, err := proc.System().Get(p.PID); err == nil && strings.Contains(commandOf(info), m.home+string(filepath.Separator)) {
+				say(p, "in no group known")
+			}
+		}
+	}
+	m.mu.Lock()
+	fmt.Fprintf(&b, "\n  the groups known: %v; now %s", m.pgids, realClock.Now().UTC().Format("15:04:05.000"))
+	m.mu.Unlock()
+	raw, _ := os.ReadFile(m.data("logs", "keeper.jsonl"))
+	fmt.Fprintf(&b, "\nthe end of the keeper's log:\n%s\nand of its output:\n%s", lastLines(string(raw), 60), lastLines(m.systemServiceOutput(), 30))
+	return b.String()
+}
+
+func commandOf(p proc.Info) string { return p.Exe + " | " + strings.Join(p.Args, " ") }
+
+func cut(s string, most int) string {
+	if len(s) > most {
+		return s[:most] + "..."
+	}
+	return s
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }
 
 // wardenPID is the pid of the warden the system service process runs, or 0.
@@ -584,7 +630,8 @@ func (r result) String() string {
 // plus extra variables.
 func (m *host) run(stdin string, extra []string, args ...string) result {
 	m.t.Helper()
-	ctx, cancel := clock.WithTimeout(context.Background(), realClock, commandTime)
+	limit := max(commandTime, m.termTime)
+	ctx, cancel := clock.WithTimeout(context.Background(), realClock, limit)
 	defer cancel()
 	var out, errOut bytes.Buffer
 	err := proc.RetryBusy(ctx, realClock, func() error {
@@ -609,7 +656,7 @@ func (m *host) run(stdin string, extra []string, args ...string) result {
 		m.t.Fatalf("nestbox %s: %v", strings.Join(args, " "), err)
 	}
 	if ctx.Err() != nil {
-		m.t.Fatalf("nestbox %s did not end within %s", strings.Join(args, " "), commandTime)
+		m.t.Fatalf("nestbox %s did not end within %s", strings.Join(args, " "), limit)
 	}
 	return r
 }

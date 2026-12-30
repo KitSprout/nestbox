@@ -17,6 +17,7 @@
     "last_switch": null,
     "not_read": [],
     "updated_by": "platform",
+    "last_try": null,
     "folders_on_other_version": []
   },
   "claude_code": {

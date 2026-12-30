@@ -23,6 +23,8 @@ type extFake struct {
 	// one id twice, anywhere lets it send to every folder, silent has the
 	// program answer nothing, late has an update try nothing at once.
 	notTaken, twice, anywhere, silent, late bool
+	// waits keeps a message for an automatic turn waiting.
+	waits bool
 }
 
 func (e *extFake) write(m messageRow) string {
@@ -87,8 +89,8 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 	ok := func(out string) (Result, bool) { return Result{Stdout: out}, true }
 	switch {
 	case strings.HasPrefix(line, "extensions add "):
-		if c.Keys != extKeys || !c.Terminal {
-			w.t.Errorf("extensions add: the keys %q on a terminal %v", c.Keys, c.Terminal)
+		if !slices.Equal(c.Menu, extMenu) || !c.Terminal {
+			w.t.Errorf("extensions add: the choices %v on a terminal %v", c.Menu, c.Terminal)
 		}
 		if _, err := os.Stat(filepath.Join(args[2], "nestbox-extension.json")); err != nil {
 			w.t.Error(err)
@@ -109,7 +111,8 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 		b, _ := json.Marshal(map[string]any{"schema": 3, "rows": rows})
 		return ok(string(b))
 	case strings.HasPrefix(line, "extensions update "):
-		if !e.late {
+		b, err := os.ReadFile(filepath.Join(w.l.p.Ext, extManifest))
+		if must(w.t, err); !e.late && strings.Contains(string(b), `"version": "1.0.1"`) { // else nothing is new
 			w.tryItems(time.Time{})
 		}
 		return ok("livecheck runs in place.\r\n")
@@ -119,19 +122,23 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 		}
 		id := option(args, "--id")
 		if held, again := e.own[id]; again && !e.twice {
-			return ok("Message " + held + " was taken; it comes in at your next turn there.\n")
+			return ok("Message " + held + " was taken; it waits in the inbox until somebody takes it.\n")
 		}
 		to := option(args, "--to") // without it the message is of no folder
 		if to != "" {
 			to = w.l.cfg.HostName + "/" + to
 		}
-		m := e.write(messageRow{Kind: "message", State: "unread", From: extAddress, To: to,
-			Text: option(args, "--text"), CreatedAt: w.l.clk.Now(), Next: &nextStep{What: "next_turn"}})
+		m := e.write(messageRow{Kind: "message", State: "unclaimed", From: extAddress, To: to,
+			Text: option(args, "--text"), CreatedAt: w.l.clk.Now()}) // of no certain session
+		if l := w.listed[workName]; len(l.items) == 1 && l.items[0].(map[string]any)["way"] == "automatic" && !e.waits {
+			m := e.find(m) // a turn begins with it by itself
+			m.State, m.Session, m.ChangedAt = "read", w.l.cfg.HostName+"/"+workName+"/1", w.l.clk.Now()
+		}
 		if e.own == nil {
 			e.own = map[string]string{}
 		}
 		e.own[id] = m
-		return ok("Message " + m + " was taken; it comes in at your next turn there.\n")
+		return ok("Message " + m + " was taken; it waits in the inbox until somebody takes it.\n")
 	case strings.HasPrefix(line, "inbox mark "):
 		m := e.find(args[2])
 		m.State, m.Next = args[3], nil
@@ -158,7 +165,7 @@ func (w *world) extMessages(line string) []messageRow {
 	out := []messageRow{}
 	folder := option(strings.Fields(line), "--folder")
 	for _, m := range w.ext.msgs {
-		ended := m.State != "unread"
+		ended := !m.waits()
 		if strings.Contains(line, "--all") || !ended && (folder == "" || strings.HasSuffix(m.To, "/"+folder)) {
 			out = append(out, m)
 		}
@@ -181,8 +188,8 @@ func TestTheExtensionsStepsInAWholeRun(t *testing.T) {
 	if at := inOrder(w.calls, order); at != "" {
 		t.Fatalf("out of order at %q:\n%s", at, strings.Join(w.calls, "\n"))
 	}
-	if cap := captureOf(l); !strings.Contains(cap, "Kind:status") || !strings.Contains(cap, "typed into its menu") {
-		t.Errorf("the capture does not show the item or the keys")
+	if cap := captureOf(l); !strings.Contains(cap, "Kind:status") || !strings.Contains(cap, "in its menu: Enter on Sends messages to, Space on work, Enter, ") {
+		t.Errorf("the capture does not show the item or the choices")
 	}
 }
 
@@ -207,29 +214,32 @@ func TestTheExtensionsStepsFail(t *testing.T) {
 	}
 }
 
-// An extension that gives no answer, and a message of its that did not come
-// into the session, fail turn 7.
-func TestTurnSevenFailsWithoutTheAnswerOrTheMessage(t *testing.T) {
+// An extension that gives no answer fails turn 7.
+func TestTurnSevenFailsWithoutTheAnswer(t *testing.T) {
 	w, l, _ := newTurnWorld(t)
 	w.ext.silent = true
 	l.Run(context.Background())
 	if failed := strings.Join(l.failed, "\n"); !strings.Contains(failed, "the extension's answer is in the inbox not within") {
 		t.Errorf("failures: %s", failed)
 	}
-	at := time.Unix(1_800_000_000, 0)
-	m := messageRow{ID: "m1", Text: noticeText, State: "read", History: []historyStep{{At: at, What: "delivered", By: "nb-live/work/1"}}}
-	if p := broughtIn(inboxDoc{Messages: []messageRow{m}}, "nb-live/work/1"); p != nil {
-		t.Errorf("a message that came in: %v", p)
-	}
-	if p := broughtIn(inboxDoc{Messages: []messageRow{m}}, "nb-live/work/2"); p == nil {
-		t.Error("another session's message passed")
-	}
-	m.State = "unread"
-	if p := broughtIn(inboxDoc{Messages: []messageRow{m}}, "nb-live/work/1"); p == nil {
-		t.Error("a message that is unread passed")
-	}
-	if broughtIn(inboxDoc{}, "nb-live/work/1") == nil {
-		t.Error("a message that is not listed passed")
+}
+
+// A message for an automatic turn comes in without a prompt; one that waits fails the step,
+// and the list is taken out in either case.
+func TestAMessageThatComesInByItself(t *testing.T) {
+	for _, waits := range []bool{false, true} {
+		w, l, _ := newTurnWorld(t)
+		w.ext.waits = waits
+		code := l.Run(context.Background())
+		failed := strings.Join(l.failed, "\n")
+		if (code != 0) != waits || strings.Contains(failed, "the message did not come into nb-live/work/1 within") != waits {
+			t.Errorf("waits %v: exit %d, %s", waits, code, failed)
+		}
+		order := []string{`nestbox settings set folder.deliver [{from = "extension:livecheck", way = "automatic", session = "work/1"}] --folder work`,
+			"nestbox api send --from livecheck --to work --id notice-3", "nestbox settings set folder.deliver --remove --folder work", "nestbox remove mail"}
+		if at := inOrder(w.calls, order); at != "" {
+			t.Errorf("waits %v: out of order at %q", waits, at)
+		}
 	}
 }
 

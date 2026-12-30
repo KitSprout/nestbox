@@ -18,6 +18,8 @@ import (
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
 	"nestbox/internal/placing"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
@@ -54,7 +56,7 @@ func placed(t *testing.T, env layout.Env) *host {
 	m.write(m.lay.NestboxExe("1.0.0"), "nestbox program of 1.0.0")
 	m.write(m.lay.HostSettings(), dataBefore)
 	m.point("1.0.0")
-	if err := m.svc.Install(context.Background(), (&state{cfg: m.cfg}).systemServiceSpec()); err != nil {
+	if err := m.svc.Install(context.Background(), (&state{Change: hostswitch.Change{Cfg: m.cfg}}).SystemServiceSpec()); err != nil {
 		t.Fatal(err)
 	}
 	m.sh.calls = nil
@@ -74,11 +76,11 @@ func (m *host) write(path, text string) {
 // does says.
 func (m *host) converts(does string) {
 	m.setSelf(targetScript(does))
-	m.cfg.Forms = func(context.Context) (DataForms, error) {
+	m.cfg.Forms = func(context.Context) (config.DataForms, error) {
 		if b, _ := os.ReadFile(m.lay.HostSettings()); string(b) == dataConverted {
-			return DataForms{}, nil
+			return config.DataForms{}, nil
 		}
-		return DataForms{State: DataOlder, Forms: []DataForm{{Name: "settings", Have: 1, Reads: 2}}}, nil
+		return config.DataForms{State: config.DataOlder, Forms: []config.DataForm{{Name: "settings", Have: 1, Reads: 2}}}, nil
 	}
 }
 
@@ -92,9 +94,9 @@ func (m *host) change() (ended bool, err error) {
 func (m *host) changing(ctx context.Context) (*state, bool, error) {
 	m.out.Reset()
 	m.warn.Reset()
-	st := &state{cfg: m.cfg, out: m.out, warn: m.warn, report: outcome.Report{Version: m.cfg.Version}}
-	defer st.program().DropOwn()
-	ended, err := st.changeVersion(ctx)
+	st := &state{Change: hostswitch.Change{Cfg: m.cfg, Out: m.out, Warn: m.warn, Report: outcome.Report{Version: m.cfg.Version}}}
+	defer st.Program().DropOwn()
+	ended, err := st.ChangeVersion(ctx)
 	return st, ended, err
 }
 
@@ -105,7 +107,7 @@ func (m *host) wantData(text string) {
 	if b, _ := os.ReadFile(m.lay.HostSettings()); string(b) != text {
 		m.t.Errorf("the stored data is %q, want %q", b, text)
 	}
-	if fileExists(filepath.Join(m.lay.Data, addedFile)) != (text == dataConverted) {
+	if hostswitch.FileExists(filepath.Join(m.lay.Data, addedFile)) != (text == dataConverted) {
 		m.t.Error("the file that the conversion adds does not fit the stored data")
 	}
 }
@@ -150,7 +152,7 @@ func TestAnInstallHandsTheSwitchToTheKeeperAndFollowsIt(t *testing.T) {
 				t.Errorf("the journal handed on is %+v", j)
 			}
 			m.wantLink("1.0.0")
-			if !fileExists(m.lay.NestboxExe("1.1.0")) || !fileExists(m.lay.NestboxInstalledSum("1.1.0")) {
+			if !hostswitch.FileExists(m.lay.NestboxExe("1.1.0")) || !hostswitch.FileExists(m.lay.NestboxInstalledSum("1.1.0")) {
 				t.Error("the program is not placed")
 			}
 			return takes()
@@ -275,7 +277,7 @@ type cutWarden struct {
 }
 
 func (w cutWarden) Call(ctx context.Context, req api.Request) (api.Response, error) {
-	if req.Op == opSwitchBegin {
+	if req.Op == hostswitch.OpSwitchBegin {
 		w.does()
 		return api.Response{}, errors.New("connection closed")
 	}
@@ -319,7 +321,7 @@ func TestAFailureBeforeTheNewVersionIsInPlacePutsEverythingBack(t *testing.T) {
 			m.wantResult(switchlog.OutcomeReturned, c.stage, c.code)
 			m.wantData(dataBefore)
 			m.wantLink("1.0.0")
-			if fileExists(m.lay.BackupSet(m.journal().Set)) {
+			if hostswitch.FileExists(m.lay.BackupSet(m.journal().Set)) {
 				t.Error("the copy is still there")
 			}
 		})
@@ -457,14 +459,14 @@ func TestAnInstallBeforeAPackageStartsNestboxEndsAtTheHandOver(t *testing.T) {
 }
 
 // supervised is a platform on which a package's supervisor starts nestbox.
-type supervised struct{ Platform }
+type supervised struct{ config.Platform }
 
 func (supervised) Supervised() bool { return true }
 
 func TestAnInstallFromASessionHandsTheSwitchOnAndEnds(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
-	m.cfg.Environ = append(m.cfg.Environ, serviceRoleEnv+"=folder")
+	m.cfg.Environ = append(m.cfg.Environ, config.ServiceRoleEnv+"=folder")
 	m.warden.begin = func() *api.Error { return nil } // taken, and not ended yet
 	if ended, err := m.change(); err != nil || !ended {
 		t.Fatal(ended, err)
@@ -476,7 +478,7 @@ func TestAnInstallFromASessionHandsTheSwitchOnAndEnds(t *testing.T) {
 	// finds the switch in its first stage.
 	m = placed(t, layout.Linux)
 	m.converts(targetOK)
-	m.cfg.Environ = append(m.cfg.Environ, serviceRoleEnv+"=folder")
+	m.cfg.Environ = append(m.cfg.Environ, config.ServiceRoleEnv+"=folder")
 	m.cfg.Warden = &failingWarden{err: api.ErrNoWarden}
 	if ended, err := m.change(); err != nil || !ended {
 		t.Fatal(ended, err)
@@ -493,17 +495,17 @@ func TestAnInstallFromASessionHandsTheSwitchOnAndEnds(t *testing.T) {
 func TestACheckThatFailsChangesNothing(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		forms       DataForms
+		forms       config.DataForms
 		size, free  int64
 		code, error string
 	}{
-		{DataForms{State: DataOlder}, 100 << 20, 350 << 20, switchlog.CodeNoSpace,
+		{config.DataForms{State: config.DataOlder}, 100 << 20, 350 << 20, switchlog.CodeNoSpace,
 			"nestbox 1.1.0 needs 500 MB free to install, and 350 MB are free"},
-		{DataForms{State: DataTooNew, By: "1.2.0", Forms: []DataForm{{"database", 3, 2}}}, 0, 0, codeDataTooNew,
+		{config.DataForms{State: config.DataTooNew, By: "1.2.0", Forms: []config.DataForm{{Name: "database", Have: 3, Reads: 2}}}, 0, 0, hostswitch.CodeDataTooNew,
 			"the stored data was written by nestbox 1.2.0 in a later form than nestbox 1.1.0 reads (database 3, it reads 2). " +
-				"Run 'nestbox install --version 1.2.0' to bring the version that wrote it. Or move ~/.local/share/nestbox/state/nestbox.db away: nestbox then goes on " +
+				"Run 'nestbox update' to bring the newest nestbox, or 'nestbox install --version 1.2.0' to bring the version that wrote it. Or move ~/.local/share/nestbox/state/nestbox.db away: nestbox then goes on " +
 				"with its newest copy of the database that it can read, or with an empty one."},
-		{DataForms{State: DataTooOld, By: "0.9.0"}, 0, 0, codeDataTooOld,
+		{config.DataForms{State: config.DataTooOld, By: "0.9.0"}, 0, 0, hostswitch.CodeDataTooOld,
 			"the stored data is in an earlier form than nestbox 1.1.0 converts; install nestbox 0.9.0 first"},
 	} {
 		m := placed(t, layout.Linux)
@@ -515,7 +517,7 @@ func TestACheckThatFailsChangesNothing(t *testing.T) {
 		if err := os.Truncate(claude, 300<<20); err != nil {
 			t.Fatal(err)
 		}
-		m.cfg.Forms = func(context.Context) (DataForms, error) { return c.forms, nil }
+		m.cfg.Forms = func(context.Context) (config.DataForms, error) { return c.forms, nil }
 		m.cfg.SetSize = func(context.Context) (int64, error) { return c.size, nil }
 		m.cfg.FreeSpace = func(string) (int64, error) { return c.free, nil }
 		_, err := m.change()
@@ -523,7 +525,7 @@ func TestACheckThatFailsChangesNothing(t *testing.T) {
 			t.Errorf("the error is %+v", e)
 		}
 		contains(t, err.Error(), "nestbox 1.0.0 runs on")
-		if m.journal() != nil || fileExists(m.lay.NestboxExe("1.1.0")) {
+		if m.journal() != nil || hostswitch.FileExists(m.lay.NestboxExe("1.1.0")) {
 			t.Error("something was placed or written")
 		}
 		m.wantLink("1.0.0")
@@ -539,7 +541,7 @@ func TestAnInstallNamesTheExtensionsThatRest(t *testing.T) {
 	if _, err := m.change(); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, m.warn.String(), "notes 1.2.0 rests until it is updated: interface 1 is not served by this version. Then run 'nestbox extensions update notes'.\n")
+	contains(t, m.warn.String(), "notes 1.2.0 rests until it is updated: interface 1 is not served by this version; nestbox updates it after the switch where a version is out.\n")
 	if j := m.journal(); len(j.Extensions) != 1 || j.Extensions[0].Name != "notes" {
 		t.Errorf("the journal names %v", j.Extensions)
 	}
@@ -563,14 +565,14 @@ func TestAServiceThatDoesNotComeOnlineAfterTheSwitchIsNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(st.wereOnline, []string{"entry", "web", "docs"}) {
-		t.Fatalf("online before: %v", st.wereOnline)
+	if !slices.Equal(st.WereOnline, []string{"entry", "web", "docs"}) {
+		t.Fatalf("online before: %v", st.WereOnline)
 	}
 	for len(w.seen) > 0 {
 		<-w.seen
 	}
 	defer advanceWhileBlocked(m, w.seen, 10*reach.PollInterval)()
-	left, err := st.waitOnline(context.Background(), st.wereOnline)
+	left, err := st.waitOnline(context.Background(), st.WereOnline)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -586,7 +588,7 @@ type rowsWarden struct {
 }
 
 func (w *rowsWarden) Call(ctx context.Context, req api.Request) (api.Response, error) {
-	if req.Op == opSwitchBegin {
+	if req.Op == hostswitch.OpSwitchBegin {
 		return w.fakeWarden.Call(ctx, req)
 	}
 	w.seen <- struct{}{}
@@ -603,9 +605,9 @@ func TestFollowingSaysWhatTheSwitchWaitsForAndEndsWhereAStageDoesNot(t *testing.
 	if err := switchlog.Write(m.lay.SwitchJournal(), j); err != nil {
 		t.Fatal(err)
 	}
-	st := &state{cfg: m.cfg, out: m.out, warn: m.warn}
+	st := &state{Change: hostswitch.Change{Cfg: m.cfg, Out: m.out, Warn: m.warn}}
 	ended := make(chan error, 1)
-	go func() { ended <- st.follow(context.Background(), "sw-1") }()
+	go func() { ended <- st.Follow(context.Background(), "sw-1") }()
 	for range 3 { // a wait is not counted against the stage
 		m.clk.BlockUntil(1)
 		m.clk.Advance(time.Hour)
@@ -698,7 +700,7 @@ func TestAnInstallOfAnotherVersionAfterAnUninstallStartsItOnceTheLoginIsThere(t 
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.mustRun()
-	if out, err := m.uninstall(UninstallOptions{}, "y"); err != nil {
+	if out, err := m.uninstall(config.UninstallOptions{}, "y"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	m.cfg.Version = "1.1.0"
@@ -735,7 +737,7 @@ func (w *jobWarden) Call(ctx context.Context, req api.Request) (api.Response, er
 	switch {
 	case req.Op == "whoami":
 		return api.Reply(map[string]any{"id": "6f0c1f0e", "folder": "web", "address": "mini/web/2", "title": nil})
-	case req.Op == opSwitchBegin && len(w.jobs) > 0:
+	case req.Op == hostswitch.OpSwitchBegin && len(w.jobs) > 0:
 		job := w.jobs[0]
 		w.jobs = w.jobs[1:]
 		go w.look()
@@ -797,7 +799,7 @@ func TestAnInstallEndedWhileItWaitsForAJobChangesNothing(t *testing.T) {
 func TestTheJournalNamesTheSessionThatAsked(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
-	m.cfg.Environ = append(m.cfg.Environ, serviceRoleEnv+"=folder")
+	m.cfg.Environ = append(m.cfg.Environ, config.ServiceRoleEnv+"=folder")
 	m.warden.begin = func() *api.Error { return nil }
 	m.cfg.Warden = &jobWarden{fakeWarden: m.warden}
 	if _, err := m.change(); err != nil {

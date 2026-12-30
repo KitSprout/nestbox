@@ -105,14 +105,24 @@ func (m *Part) write(j, before *switchlog.Journal) error {
 	return nil
 }
 
-// dropOwn takes away, at the warden's start, a journal that names this very process as
-// the driver of an update that had changed nothing: nobody goes on with it.
+// dropOwn looks, at the warden's start, at the journal of an update that had changed
+// nothing and whose driver was the warden before: nobody goes on with it, so that it is
+// taken away, and one asked for is told as dropped, once.
 func (m *Part) dropOwn() {
 	j := m.c.Facts().Switch()
-	if j.UnderWay() && !j.Changed() && j.DrivenBy(proc.System(), switchlog.Self(proc.System())) == switchlog.Own {
-		m.toPutBack = &update{j: j}
-		m.putBack()
+	if !j.UnderWay() || j.Changed() {
+		return
 	}
+	by := j.DrivenBy(proc.System(), switchlog.Self(proc.System()))
+	if by != switchlog.Own && by != switchlog.Gone {
+		return
+	}
+	if j.Caller == switchlog.CallerUpdate {
+		m.dropped, m.droppedAt = j.To, j.Since[j.Stage].Time
+		m.c.Log().Info("nestbox.dropped", "an update asked for was dropped at the warden's start", "version", j.To)
+	}
+	m.toPutBack = &update{j: j}
+	m.putBack()
 }
 
 // noteSwitch adds a line to the log of the switches, whose writer the driver is.
@@ -222,6 +232,15 @@ func (m *Part) takeNext() {
 		m.leave()
 		return
 	}
+	if short, _, _ := m.claudeShort(m.nextClaude); short { // one that came along does no longer
+		m.leave()
+		m.next = ""
+		if !m.waits() || releases.Compare(m.st.Waits.Version, v) <= 0 { // else a higher one is told of
+			m.st.Outcome, m.st.Reason, m.st.Found = api.OutcomeWaiting, api.ReasonClaudeMinimum, v
+			m.waitForClaude(v, m.nextClaude)
+		}
+		return
+	}
 	switch err := m.begin(v, switchlog.StageCheck, switchlog.KindRolling, nil); {
 	case errors.Is(err, errOther):
 		return // the next change, or the next check, looks again
@@ -263,7 +282,7 @@ func (m *Part) cancelled() {
 // converting says whether an update that the user asked for is on its way to its
 // switch: no other one goes on beside it.
 func (m *Part) converting() bool {
-	return m.st.Standing || m.unsentOut || m.going() || m.run != nil && m.run.handing
+	return m.unsentOut || m.going() || m.run != nil && m.run.handing
 }
 
 // hand writes the stage that the keeper begins with, without a driver, and sends the
@@ -357,7 +376,7 @@ func (m *Part) goOnWith(j *switchlog.Journal) {
 	m.tellJobs() // from now on this warden can end at any moment
 	m.c.Log().Info("nestbox.upgrade", "the services have come over: the keeper goes on with the update", "version", j.To, "switch", j.ID)
 	msg := ipc.Message{Type: ipc.TypeSwitchProceed, CID: j.ID, SwitchID: j.ID}
-	if by := m.st.By; j.Caller == switchlog.CallerAutomatic && by != nil && m.optsFor(j.To).Now {
+	if by := m.st.By; j.Caller == switchlog.CallerAutomatic && by != nil && m.askedFor(j.To) {
 		msg.Asked = &ipc.Asked{Type: by.Type, Folder: by.Folder, Session: by.Session, Address: by.Address}
 	}
 	m.c.Services().Keeper(msg, func(a ipc.Message) {

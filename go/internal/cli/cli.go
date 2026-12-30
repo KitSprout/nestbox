@@ -139,7 +139,7 @@ func dispatchExtension(r *console.Run, x *extform.Listed, args, shared []string)
 		r.JSON = false
 		return runCommand(r, c, append(shared, rest...))
 	}
-	if x.Version == "" {
+	if !x.Reads() {
 		return extcmd.Problem(r, x)
 	}
 	if len(args) == 1 || strings.HasPrefix(args[1], "-") {
@@ -339,7 +339,7 @@ func apiProgress(r *console.Run, c console.Command, p console.Parsed) int {
 // location without the warden.
 var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"version":       runVersion,
-	"update run":    updateRun,
+	"update":        updateRun,
 	"install":       runSetup,
 	"uninstall":     runSetup,
 	"autostart on":  runSetup,

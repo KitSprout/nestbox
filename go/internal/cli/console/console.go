@@ -114,10 +114,13 @@ type SetupOptions struct {
 	Entry string // install --entry <path>; "" when not given
 	// Version is that of install --version <X.Y.Z>; "" for the running program.
 	Version string
+	// Update has install bring the newest release for nestbox update, where the stored data
+	// is of a later version than the program; else it does nothing and leaves Install as it is.
+	Update bool
 	// JSON says the run is --json: the steps write their own lines to
 	// standard error and give back their result line instead of printing it.
 	JSON bool
-	// Install, with JSON, is filled with the answer of an install, whether it
+	// Install, with JSON or Update, is filled with the answer of an install, whether it
 	// succeeded or not; one that never came to run leaves it as it is.
 	Install *InstallForm
 }
@@ -130,7 +133,7 @@ type InstallForm struct {
 	From    *string `json:"from" doc:"the version before, where another one was in place" is:"text or null"`
 	// Stage and what follows it say how a switch of versions failed.
 	Stage      *string            `json:"stage" doc:"the stage of the change of version that failed, or in which it was handed on: fetch, check, backup, convert, keeper or start" is:"text or null"`
-	Code       *string            `json:"code" doc:"why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off, cancelled, unknown_run or no_service_manager; of a release that --version names also platform (the platform updates nestbox), no_such_version, fetch_failed, no_release_key, or why it was refused: missing_assets, release_info, unsigned, bad_signature, hash_mismatch or unreadable" is:"text or null"`
+	Code       *string            `json:"code" doc:"why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off, cancelled, unknown_run, no_service_manager, or claude_minimum (no Claude Code was found that is new enough for this version) and fetch_failed (one was found and did not come); of a release that --version names also platform (the platform updates nestbox), no_such_version, fetch_failed, no_release_key, or why it was refused: missing_assets, release_info, unsigned, bad_signature, hash_mismatch or unreadable" is:"text or null"`
 	Detail     *string            `json:"detail" doc:"why it failed, in words" is:"text or null"`
 	Log        *string            `json:"log" doc:"the log file that says more" is:"text or null"`
 	Extensions []InstallExtension `json:"extensions" doc:"the installed extensions that do not run on this version"`

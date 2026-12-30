@@ -140,7 +140,7 @@ func TestTheListHasARowForEachExtensionWhateverIsWrongWithOne(t *testing.T) {
 	if code != 0 || errOut != "" || strings.Count(out, "\n") != 6 {
 		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
-	for name, want := range map[string]string{"broken": "broken  -  problem  -  ", "newer": "it asks for messages, which this version of nestbox does not run yet",
+	for name, want := range map[string]string{"broken": "broken  -  problem  -  ", "newer": "newer  1.0.0  problem  -  ",
 		"moved": "is missing", "bare": "there is no nestbox-extension.json in ", "demo": "demo  1.0.0  problem"} {
 		if !strings.Contains(out, "\n"+name+"  ") || !strings.Contains(out, want) {
 			t.Errorf("%s: no row with %q:\n%s", name, want, out)
@@ -150,7 +150,11 @@ func TestTheListHasARowForEachExtensionWhateverIsWrongWithOne(t *testing.T) {
 		strings.Count(out, "problem; run 'nestbox extensions' to see it") != 4 {
 		t.Errorf("the help: exit %d\n%s", code, out)
 	}
-	if code, _, errOut := runDemo(env, "broken", "list"); code != api.ExitError || !strings.HasPrefix(errOut, "error: broken cannot be used: ") {
-		t.Errorf("a command of it: exit %d %s", code, errOut)
+	for _, args := range [][]string{{"broken", "list"}, {"newer", "list"}, {"newer"}, {"help", "newer"}} {
+		name := strings.TrimPrefix(strings.Join(args, " "), "help ")
+		name, _, _ = strings.Cut(name, " ")
+		if code, _, errOut := runDemo(env, args...); code != api.ExitError || !strings.HasPrefix(errOut, "error: "+name+" cannot be used: ") {
+			t.Errorf("%q: exit %d %s", args, code, errOut)
+		}
 	}
 }

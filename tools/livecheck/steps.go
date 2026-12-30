@@ -10,10 +10,12 @@ import (
 type step struct {
 	name string
 	// args are nestbox's arguments; nil for an action.
-	args     []string
+	args []string
+	// argsNow gives them at the step, where they are known only then.
+	argsNow  func(l *live) []string
 	terminal bool
-	// keys are typed into the menu the command shows, once it is there.
-	keys string
+	// menu are the choices made in the menu that the command shows.
+	menu []choice
 	// first: run with the executable under test (nothing is installed yet);
 	// otherwise with the installed copy.
 	first bool
@@ -38,7 +40,7 @@ var queries = [][]string{
 	{"sessions"}, {"changes"}, {"changes", "--all"}, {"settings"}, {"settings", "--folder", entryName},
 	{"settings", "keys"}, {"folders"}, {"folders", "history"}, {"login"}, {"usage", "history"},
 	{"time"}, {"logs", "--limit", "20"}, {"diag", "perf"}, {"backup"}, {"inbox"}, {"blocked"},
-	{"update"}, {"version"}, {"help"}, {"help", "all"},
+	{"version"}, {"help"}, {"help", "all"},
 }
 
 // steps is the run, in order.
@@ -71,6 +73,7 @@ func (l *live) steps() []step {
 	if l.cfg.Turns {
 		s = append(s, l.mailSteps()...)
 		s = append(s, l.turnSteps()...)
+		s = append(s, l.arriveStep())
 		s = append(s, l.removeMail())
 	}
 	s = append(s, l.removeExtension())
@@ -82,6 +85,11 @@ func (l *live) steps() []step {
 			check: func(l *live, _ Result) []string { return l.waitState(workName, "online") }},
 		step{name: "restart", args: []string{"restart", workName, "--now"}, terminal: true, long: true, stop: true,
 			before: (*live).beforeRestart, check: (*live).afterRestart},
+	)
+	if l.cfg.From == "" {
+		s = append(s, l.updateStep())
+	}
+	s = append(s,
 		l.unattendedStep(),
 		step{name: "usage", args: []string{"usage"}, long: true},
 		l.reportStep(),

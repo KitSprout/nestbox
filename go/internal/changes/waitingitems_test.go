@@ -196,6 +196,21 @@ func TestItemsAmongSeveralSettingsWaitBesideOthers(t *testing.T) {
 	}
 }
 
+// What a replaced change was going to write is named as every other row names it, with ~
+// for the home folder.
+func TestAReplacedChangeOfAFileInTheHomeFolderIsNamedWithATilde(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	set := func(path, value string) change.Proposed {
+		return w.byCommand(changes.KindClaudeSetting, raw(`{"target":"user","key_path":"`+path+`","value":`+value+`}`))
+	}
+	outer := set("statusLine", `{"type":"command","command":"a"}`)
+	inner := set("statusLine.command", `"b"`)
+	if want := "\nReplaces: " + outer.ID + ", which also changes statusLine in ~/.claude/settings.json"; !strings.HasSuffix(inner.Statement, want) {
+		t.Errorf("%s\nwant at its end %s", inner.Statement, want)
+	}
+}
+
 // A key and one inside it are the same thing, whichever was asked for first.
 func TestAKeyAndOneInsideItReplaceEachOther(t *testing.T) {
 	t.Parallel()

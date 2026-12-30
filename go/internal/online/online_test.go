@@ -865,6 +865,46 @@ func TestServicesStayOnlineAcrossAWardenRestart(t *testing.T) {
 	}
 }
 
+// A trial start releases the hold, so a warden that starts meanwhile finds none. It takes
+// the event up all the same: online the folder closes it, refused again it goes on.
+func TestTheEventOfAHoldClosesWhenTheWardenChangesDuringTheTrialStart(t *testing.T) {
+	t.Parallel()
+	for name, refused := range map[string]bool{"online": false, "refused again": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, nil)
+			refuse := func() {
+				f.h.Keeper.Output("a", "Error: Remote Control isn't enabled for this account\n", "")
+				f.h.Keeper.Exit("a", 1)
+				f.h.Settle()
+			}
+			for f.service("a").State == ipc.StateRunning {
+				refuse()
+			}
+			f.wantState("a", StateNeedsAction, reasonRCDisabled)
+			f.h.Advance(trialStartInterval)
+			if f.service("a").State != ipc.StateRunning || len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
+				t.Fatalf("no trial start: %+v", f.service("a"))
+			}
+			f.h.Restart()
+			f.w.idle(core.EntryFolder, "a")
+			want := 0
+			if refused {
+				for f.service("a").State == ipc.StateRunning {
+					refuse()
+				}
+				f.wantState("a", StateNeedsAction, reasonRCDisabled)
+				want = 1
+			} else {
+				f.online("a")
+			}
+			if ev := f.open(events.CodeFolderNeedsAction.Name(), "a"); len(ev) != want {
+				t.Errorf("%d open, want %d: %+v", len(ev), want, ev)
+			}
+		})
+	}
+}
+
 func TestAHeldFolderIsStillHeldAndRecoversAfterAWardenRestart(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
@@ -874,7 +914,17 @@ func TestAHeldFolderIsStillHeldAndRecoversAfterAWardenRestart(t *testing.T) {
 		f.h.Settle()
 	}
 	f.wantState("a", StateNeedsAction, reasonRCDisabled)
+	held := f.h.Clock.Now()
+	f.h.Advance(time.Second)
 	f.h.Restart()
+	// The log has the hold, the event stands as it was opened, and the status goes on.
+	if l := f.h.Logs.Find("core", "core.hold", "", "a"); len(l) != 1 || l[0].Attr("reason") != reasonRCDisabled || !l[0].T.Equal(held) {
+		t.Errorf("the log of the hold: %+v, held at %s", l, held)
+	}
+	if e := f.open(events.CodeFolderNeedsAction.Name(), "a"); len(e) != 1 || e[0].Fields["reason"] != reasonRCDisabled || !e[0].Started.Equal(held) {
+		t.Errorf("the event: %+v, held at %s", e, held)
+	}
+	f.wantState("a", StateNeedsAction, reasonRCDisabled)
 	f.w.idle(core.EntryFolder, "a")
 	// Remote Control is on again: a trial start soon after the restart finds it.
 	f.h.Advance(minutes(1))

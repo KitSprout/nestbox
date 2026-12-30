@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudecheck"
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/records"
@@ -18,7 +19,7 @@ import (
 
 const (
 	recordOfNone = `{"sessionId":"","environmentId":"env_1","source":"standalone","pid":7}`
-	recordOfB    = `{"sessionId":"cse_b","environmentId":"env_1","source":"standalone","pid":7}`
+	recordOfB    = `{"sessionId":"session_b","environmentId":"env_1","source":"standalone","pid":7}`
 	recordOfA    = `{"sessionId":"session_a","environmentId":"env_1","source":"standalone","pid":7}`
 )
 
@@ -226,7 +227,7 @@ func TestTheRecordIsThatOfTheWayTheServiceStarts(t *testing.T) {
 	w.put(one, recordOfA)
 	w.writeSettings("", "[[folder]]\nshort = \"web\"\npath = \"/w\"\ncreate_session = true\n")
 	w.restartNow("web")
-	if got := w.holds(one); got != strings.Replace(recordOfA, "session_a", "cse_b", 1) || w.holds(host) != recordOfNone {
+	if got := w.holds(one); got != strings.Replace(recordOfA, "session_a", "session_b", 1) || w.holds(host) != recordOfNone {
 		t.Errorf("with a session: %s, and the other %s", got, w.holds(host))
 	}
 	w.put(one, recordOfA)
@@ -307,5 +308,72 @@ func TestNothingIsNamedWhileTheServiceIsHeldOrWaitsAfterACrash(t *testing.T) {
 	w.h.Settle()
 	if got := w.holds(record); got != recordOfB || w.h.Keeper.PID("web") == 0 {
 		t.Errorf("no longer held: %s", got)
+	}
+}
+
+// Claude Code takes up the session of a fresh record alone, so that one which names the
+// session already, as after a start that came to nothing, is written again at the start.
+func TestARecordThatNamesTheSessionAlreadyIsWrittenFresh(t *testing.T) {
+	t.Parallel()
+	for _, start := range []string{"a restart", "a boot"} {
+		w, record := firstWorld(t, recordOfB)
+		old := clock.Real().Now().Add(-5 * time.Hour)
+		if err := os.Chtimes(record, old, old); err != nil {
+			t.Fatal(err)
+		}
+		if start == "a boot" {
+			w.h.RestartKeeper()
+			w.h.Settle()
+		} else {
+			w.restartNow("web")
+		}
+		info, err := os.Stat(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.ModTime().After(old.Add(time.Hour)) {
+			t.Errorf("%s: it is still of %s", start, info.ModTime())
+		}
+		if got := w.holds(record); got != recordOfB {
+			t.Errorf("%s: it holds %s", start, got)
+		}
+		if got := records.NamedFirst(w.c, "web"); len(got) != 1 {
+			t.Errorf("%s: named %+v", start, got)
+		}
+	}
+}
+
+// A start that is still to come hours after the record was written, as where the service is
+// held for want of a network, or waits for its folder or for another service.
+func TestARecordIsWrittenAgainForAStartThatComesHoursLater(t *testing.T) {
+	t.Parallel()
+	for what, c := range map[string]struct{ waits, starts func(w *world) }{
+		"held": {
+			func(w *world) { w.c.Services().Hold(ipc.Folder("web"), "login_invalid") },
+			func(w *world) { w.c.Services().Release(ipc.Folder("web"), "login_invalid") },
+		},
+		"asked for by itself": {func(*world) {}, func(w *world) { w.c.Servers().Start("web") }},
+		"sent anew":           {func(*world) {}, func(w *world) { w.c.Services().InvalidateSpecs() }},
+	} {
+		w, record := firstWorld(t, recordOfNone)
+		w.h.Keeper.Refuse = &ipc.Message{Type: ipc.TypeAck, Code: "not_now", Error: "not now"} // so nothing starts
+		w.h.RestartKeeper()
+		w.h.Settle()
+		if got := w.holds(record); got != recordOfB {
+			t.Fatalf("%s: before the start: %s", what, got)
+		}
+		c.waits(w)
+		w.h.Settle()
+		w.h.Clock.Advance(5 * time.Hour)
+		old := clock.Real().Now().Add(-5 * time.Hour)
+		if err := os.Chtimes(record, old, old); err != nil {
+			t.Fatal(err)
+		}
+		w.h.Keeper.Refuse = nil
+		c.starts(w)
+		w.h.Settle()
+		if info, err := os.Stat(record); err != nil || !info.ModTime().After(old.Add(time.Hour)) {
+			t.Errorf("%s: at the start it is still of %s, %v", what, info.ModTime(), err)
+		}
 	}
 }

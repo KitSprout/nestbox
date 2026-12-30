@@ -6,10 +6,11 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/asked"
+	"nestbox/internal/versions/claude/rollout"
 	"nestbox/internal/versions/items"
 )
 
@@ -60,6 +61,16 @@ func TestTheRolloutAndTheLastSwitchNameWhoAsked(t *testing.T) {
 		if l := e.m.last; !e.m.ro.Over() || l == nil || l.From != oldV || l.To != newV || l.Outcome != c.outcome || who(l.By) != c.by || (l.Code != "") == c.works || l.At.IsZero() {
 			t.Errorf("%s: the last switch is %+v, asked for by %q", name, l, who(e.m.last.By))
 		}
+		last, told := e.m.Ended()
+		if last == nil || last.To != newV {
+			t.Fatalf("%s: to be told: %+v", name, last)
+		}
+		told()
+		e.Restart()
+		if last, _ := e.m.Ended(); last != nil || e.m.Versions().LastSwitch == nil {
+			t.Errorf("%s: once more after a restart: %+v", name, last)
+		}
+
 	}
 }
 
@@ -135,7 +146,7 @@ func TestARequestGoesOnWithTheVersionThatTheChannelNamesNow(t *testing.T) {
 	e.publish(newV)
 	e.m.setVersion(newV, items.Downloading, "")
 	e.m.taking.Store(true)
-	if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, coredecl.UpdateArgs{Now: true}); !r.OK {
+	if r := e.Call(coretest.Terminal(), true, asked.OpUpdate, struct{}{}); !r.OK {
 		t.Fatalf("%+v", r.Error)
 	}
 	e.publish(nextV)
@@ -153,7 +164,7 @@ func TestAVersionAskedForDuringACheckIsTakenAsItWasAskedFor(t *testing.T) {
 	e := newEnv(t, setup{world: func(w *world) { w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = true, true, true }})
 	e.publish(newV)
 	e.m.taking.Store(true)
-	if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, coredecl.UpdateArgs{Now: true}); !r.OK {
+	if r := e.Call(coretest.Terminal(), true, asked.OpUpdate, struct{}{}); !r.OK {
 		t.Fatalf("%+v", r.Error)
 	}
 	e.m.taking.Store(false)
@@ -211,7 +222,7 @@ func TestARequestEndsWithItsVersion(t *testing.T) {
 		e := newEnv(t, setup{})
 		e.site.SetChannel("latest", oldV)
 		prepare(e)
-		if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, coredecl.UpdateArgs{Now: true}); !r.OK {
+		if r := e.Call(coretest.Terminal(), true, asked.OpUpdate, struct{}{}); !r.OK {
 			t.Fatalf("%+v", r.Error)
 		}
 		e.w.setBusy("a", true)
@@ -221,5 +232,29 @@ func TestARequestEndsWithItsVersion(t *testing.T) {
 		if e.m.ro.Version != "2.1.352" || e.m.ro.Now || e.m.ro.By != nil {
 			t.Errorf("%s: the next rollout is %+v", name, e.m.ro)
 		}
+	}
+}
+
+// A version that failed in the last folder is told once, though its other services still go
+// back after that; a later attempt that ends so is told anew.
+func TestAFailureThatWasToldStaysToldWhileServicesGoBack(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	r := rollout.State{ID: "sw-1", Version: newV, Previous: oldV, Stage: rollout.Back, Reason: "not_online", StartedAt: e.m.c.Now()}
+	e.Advance(time.Minute)
+	e.m.setLast(r)
+	_, told := e.m.Ended()
+	told()
+	e.Advance(time.Minute)
+	e.m.setLast(r)
+	if last, _ := e.m.Ended(); last != nil {
+		t.Errorf("told once more: %+v", last)
+	}
+	e.Advance(time.Minute)
+	r.StartedAt = e.m.c.Now()
+	e.Advance(time.Minute)
+	e.m.setLast(r)
+	if last, _ := e.m.Ended(); last == nil {
+		t.Error("a later attempt is not told")
 	}
 }

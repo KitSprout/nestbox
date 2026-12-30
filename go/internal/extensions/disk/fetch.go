@@ -98,6 +98,12 @@ func (g Git) Latest(ctx context.Context, address string) (string, error) {
 	return best, nil
 }
 
+// atRest has git start nothing in the background after what it did, which would go on in
+// the repository while that is taken away, and keep no log of what moved: that names the
+// user, and where no address of theirs is set git asks the network for the computer's own
+// name, which can take half a minute.
+var atRest = []string{"-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "core.logAllRefUpdates=false"}
+
 // Fetch gets version of the repository at address into a new folder under
 // the extensions' folder.
 func (g Git) Fetch(ctx context.Context, lay layout.Layout, address, version string) (Fetched, error) {
@@ -113,7 +119,7 @@ func (g Git) Fetch(ctx context.Context, lay layout.Layout, address, version stri
 	tag := "refs/tags/v" + version
 	for _, args := range [][]string{{"init", "--quiet", f.Dir}, {"-C", f.Dir, "fetch", "--quiet", "--depth", "1", "--", address, tag + ":" + tag},
 		{"-C", f.Dir, "-c", "advice.detachedHead=false", "checkout", "--quiet", tag}} {
-		if _, err := g.run(ctx, args...); err != nil {
+		if _, err := g.run(ctx, append(slices.Clone(atRest), args...)...); err != nil {
 			f.Discard()
 			return Fetched{}, err
 		}

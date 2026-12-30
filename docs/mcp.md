@@ -276,7 +276,7 @@ Show the status of this host at a glance: each folder's state and sessions, and 
 
 ### `update_run`
 
-Check for and start updates of Claude Code and nestbox now; a new version of either is switched to at once, which restarts every service, the asking folder's last, and interrupts turns in progress; results come later in status and events.
+Update nestbox and Claude Code to their latest versions now, which restarts every service at once, this folder's last, and interrupts running turns in all folders, so only when the user asks for the update; when status_show has other folders working, say which first and call it once the user still wants it; it answers at once, and the user is shown the result of a switch in the next turn that they begin in this session.
 
 - Confirmation: none
 - Operation: `update_run`

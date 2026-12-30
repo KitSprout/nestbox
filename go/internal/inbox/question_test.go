@@ -129,39 +129,42 @@ func TestTheAnswerBringsInWhatTheQuestionNamedWhateverTheListSaysByThen(t *testi
 func TestABoxStandsOverARestartAndItsAnswerCounts(t *testing.T) {
 	t.Parallel()
 	for _, a := range []string{"Bring it in", "Later", "words in the conversation"} {
-		w, id := asked(t)
-		w.h.Signal("notes", "n1", "SessionEnd", map[string]string{"reason": "other"})
-		w.stop("n1")
-		w.h.Advance(time.Minute)
-		w.restart()
-		if got := w.next(id); got != "your_answer" {
-			t.Errorf("%s: stopped, next %s", a, got)
-		}
-		w.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("notes"), State: ipc.StateRunning, PID: 900, Start: w.h.Clock.Now()})
-		w.h.Settle()
-		w.resume("n1")
-		w.h.Advance(5 * time.Hour)
-		w.wantLines(1, "with the box up")
-		if a == "words in the conversation" {
-			if got := w.prompt("notes", "n1", a); got != "" {
-				t.Errorf("%s bring %q", a, got)
+		t.Run(a, func(t *testing.T) {
+			t.Parallel()
+			w, id := asked(t)
+			w.h.Signal("notes", "n1", "SessionEnd", map[string]string{"reason": "other"})
+			w.stop("n1")
+			w.h.Advance(time.Minute)
+			w.restart()
+			if got := w.next(id); got != "your_answer" {
+				t.Errorf("%s: stopped, next %s", a, got)
 			}
-			w.want(a, id, "put_off")
-			continue
-		}
-		w.box("notes", "n1") // the tool's hook runs once more with the answer
-		got := w.answer("notes", "n1", a)
-		if empty := w.prompt("notes", "n1", ""); empty != "" {
-			t.Errorf("%s: the empty prompt after it brings %q", a, empty)
-		}
-		w.h.Advance(time.Second)
-		w.turnEnds("notes", "n1")
-		if a == "Later" {
-			w.want(a, id, "put_off")
-		} else if w.want(a, id, "read"); !strings.Contains(got, "the build is red") {
-			t.Errorf("the answer brings %q", got)
-		}
-		w.neverAgain(a, 1)
+			w.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("notes"), State: ipc.StateRunning, PID: 900, Start: w.h.Clock.Now()})
+			w.h.Settle()
+			w.resume("n1")
+			w.h.Advance(5 * time.Hour)
+			w.wantLines(1, "with the box up")
+			if a == "words in the conversation" {
+				if got := w.prompt("notes", "n1", a); got != "" {
+					t.Errorf("%s bring %q", a, got)
+				}
+				w.want(a, id, "put_off")
+				return
+			}
+			w.box("notes", "n1") // the tool's hook runs once more with the answer
+			got := w.answer("notes", "n1", a)
+			if empty := w.prompt("notes", "n1", ""); empty != "" {
+				t.Errorf("%s: the empty prompt after it brings %q", a, empty)
+			}
+			w.h.Advance(time.Second)
+			w.turnEnds("notes", "n1")
+			if a == "Later" {
+				w.want(a, id, "put_off")
+			} else if w.want(a, id, "read"); !strings.Contains(got, "the build is red") {
+				t.Errorf("the answer brings %q", got)
+			}
+			w.neverAgain(a, 1)
+		})
 	}
 }
 

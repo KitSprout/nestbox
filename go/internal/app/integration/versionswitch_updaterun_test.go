@@ -16,7 +16,7 @@ import (
 	"nestbox/internal/switchlog"
 )
 
-// The scenarios of this file begin with "nestbox update run" on the version
+// The scenarios of this file begin with "nestbox update" on the version
 // before, whose release site has newVersion, to which a host comes only with
 // all services stopped.
 
@@ -34,13 +34,13 @@ func (o *older) released(claudeMinimum string) {
 		ClaudeMinimum: claudeMinimum, Reads: map[string]int{"database": 2}}, b)
 	o.restartWith("NESTBOX_TEST_RELEASE_SITE="+site.URL, "NESTBOX_TEST_RELEASE_REPO="+fakerelease.NestboxRepo,
 		"NESTBOX_TEST_RELEASE_KEY="+site.KeyBase64())
-	// update run stays until the new version, a file that never ran, has said
+	// nestbox update stays until the new version, a file that never ran, has said
 	// what it is, which macOS checks at that first start.
 	o.termTime = 2 * patience
 	says := ""
 	if !eventually(func() bool {
 		says = o.updateSays()
-		return strings.Contains(says, newVersion+" needs 'nestbox update run'")
+		return strings.Contains(says, newVersion+" needs 'nestbox update")
 	}) {
 		o.t.Fatalf("the release is not found: %q\n%s", says, o.logLines("nestbox.", "releases."))
 	}
@@ -61,14 +61,14 @@ func (o *older) restartWith(env ...string) {
 	o.look()
 }
 
-// updateSays is the line of "nestbox update" about nestbox.
+// updateSays is how the versions stand, in one line: by "nestbox version", and in the
+// release before by its "nestbox update".
 func (o *older) updateSays() string {
-	for l := range strings.SplitSeq(o.command("update").stdout, "\n") {
-		if strings.HasPrefix(l, "nestbox ") {
-			return l
-		}
+	command := "version"
+	if o.before != versioned[oldVersion] && o.nestboxVersion() != newVersion {
+		command = "update"
 	}
-	return ""
+	return strings.Join(strings.Fields(o.command(command).stdout), " ")
 }
 
 // beginTurn begins a turn in a session of the folder's service.
@@ -81,11 +81,11 @@ func (o *older) beginTurn(folder string) {
 	}
 }
 
-// updateRun begins "nestbox update run" at a terminal and returns once the keeper has the
+// updateRun begins "nestbox update" at a terminal and returns once the keeper has the
 // switch. ends waits for the command and checks that it printed want, in this order, and
 // last that the host is on the new version, or, of the release before, that the update goes
 // on without it.
-func (o *older) updateRun(want ...string) (ends func()) {
+func (o *older) updateRun(want ...string) (ends func() string) {
 	o.t.Helper()
 	before := ""
 	if j := o.journal(); j != nil {
@@ -102,7 +102,11 @@ func (o *older) updateRun(want ...string) (ends func()) {
 	got := make(chan said, 1)
 	go func() {
 		defer close(got)
-		out, code := o.onTerminal("update", "run")
+		command := []string{"update"}
+		if o.before != versioned[oldVersion] { // as the release before has it
+			command = append(command, "run")
+		}
+		out, code := o.onTerminal(command...)
 		got <- said{out, code}
 	}()
 	var end *said
@@ -114,12 +118,12 @@ func (o *older) updateRun(want ...string) (ends func()) {
 		default:
 		}
 		j := o.journal()
-		return j != nil && j.ID != before && j.Caller == switchlog.CallerUpdate && j.Changed()
+		return j != nil && j.ID != before && j.Caller == switchlog.CallerUpdate && taken(j)
 	})
 	if !begun {
 		o.t.Fatalf("no switch began\n%s", o.logLines("nestbox.", "claude.", "switch.", "keeper."))
 	}
-	ends = func() {
+	ends = func() string {
 		o.t.Helper()
 		if end == nil {
 			s := <-got
@@ -136,6 +140,7 @@ func (o *older) updateRun(want ...string) (ends func()) {
 		if end.code != 0 {
 			o.t.Fatalf("the update: exit %d\n%s", end.code, end.out)
 		}
+		return unwrapped
 	}
 	if end != nil {
 		ends()
@@ -195,9 +200,11 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 	o.steerSwitch("")
 
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
-	ends()
+	if out := ends(); !strings.Contains(out, "ci rests: ") || !strings.Contains(out, "change it there.") {
+		t.Errorf("the command does not say what became of the extension:\n%s", out)
+	}
 	o.startedOnceOn(newVersion)
-	if says := o.updateSays(); !strings.Contains(says, "; switched from "+oldVersion+" on ") {
+	if says := o.updateSays(); !strings.Contains(says, "last switch: "+oldVersion+" to "+newVersion+", ") {
 		t.Errorf("update says %q", says)
 	}
 	if n := len(o.recordedEvents("nestbox_rolled_back")); n != 0 {
@@ -228,7 +235,9 @@ func TestAVersionThatNeedsANewerClaudeCodeBringsItAlong(t *testing.T) {
 	}
 	goOn()
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
-	ends()
+	if out, want := ends(), "Claude Code is updated from "+activeClaude+" to "+nextClaude+"."; !strings.Contains(out, want) {
+		t.Errorf("the command does not say %q:\n%s", want, out)
+	}
 	o.startedOnceOn(newVersion)
 	o.runsClaude("entry", nextClaude, newVersion, "after it")
 	o.sys.down()

@@ -3,6 +3,7 @@
 package extdir
 
 import (
+	"nestbox/internal/coretest/progtest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -36,8 +37,10 @@ func Dir(t *testing.T, file, environment string) string {
 	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "bin", "tool"), []byte("#!/bin/sh\necho tool \"$@\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, filepath.Join(dir, "bin", "tool"), `echo tool "$@"`)
 	return dir
 }
+
+// GitAtRest is for the environment of a test's git: it starts nothing in the background,
+// which would go on in a repository that the test copies or takes away.
+var GitAtRest = []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=maintenance.auto", "GIT_CONFIG_VALUE_0=false", "GIT_CONFIG_KEY_1=gc.auto", "GIT_CONFIG_VALUE_1=0"}

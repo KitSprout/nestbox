@@ -32,8 +32,8 @@ type firstState struct {
 	// named are those not open since. One that did not open in time stays among them until
 	// the user opens it, so that it is not named at every start again.
 	named records.Named
-	// done: the file was looked at since the service last ran.
-	done bool
+	// looked is when the file was looked at for a start that is still to come.
+	looked time.Time
 }
 
 // startFirst registers what names the session.
@@ -98,8 +98,9 @@ func (m *Module) pointerOf(spec ipc.LaunchSpec) string {
 	}
 }
 
-// wantsFirst says whether the file is to name a session that it does not name yet, for a
-// service of the Claude Code version, and which.
+// wantsFirst says whether the file is to be written for a session, for a service of the
+// Claude Code version, and which. One that names the session already is written too: what
+// it names counts for a few hours after its writing alone.
 func (m *Module) wantsFirst(folder string, spec ipc.LaunchSpec, version string) (session, path string, wants bool) {
 	if f, _ := records.Capability(m.c, version, "first_session"); f.Result == claudecheck.No {
 		return "", "", false
@@ -110,13 +111,15 @@ func (m *Module) wantsFirst(folder string, spec ipc.LaunchSpec, version string) 
 	if session = records.FirstSession(m.c, folder); session == "" {
 		return "", "", false
 	}
-	_, now, err := named(path, session)
-	return session, path, err == nil && now != nil
+	_, _, err := named(path, session)
+	return session, path, err == nil
 }
 
 // nameFirst names the session in the file of the folder's stopped service. It is called
 // as the service's spec goes to the keeper, which can be more than once before it runs:
-// Claude Code may have the file by then, so it is looked at once.
+// Claude Code may have the file by then, so it is looked at once for a start. A service
+// that did not start, as one whose folder is away or that waits for another, has it
+// written again before it does, since an old record counts for nothing.
 func (m *Module) nameFirst(folder string, spec ipc.LaunchSpec, version string) {
 	if enabled, _ := m.c.Facts().Enabled(folder); !enabled || len(m.c.Services().Holds(ipc.Folder(folder))) > 0 {
 		return
@@ -127,25 +130,24 @@ func (m *Module) nameFirst(folder string, spec ipc.LaunchSpec, version string) {
 		return // it runs, or the keeper starts it again by itself
 	}
 	st := m.firstOf(folder)
-	if st.done {
+	if since := m.c.Now().Sub(st.looked); since >= 0 && since < startsWithin {
 		return
 	}
-	st.done = true
+	st.looked = m.c.Now()
 	defer m.c.Notify(core.NotifyFirstNamed, folder)
 	session, path, wants := m.wantsFirst(folder, spec, version)
 	if path == "" || session == "" {
 		return
 	}
-	if wants {
-		if err := writeFirst(path, session); err != nil {
-			m.c.Log().WarnErr("launch.first", logx.Code(err, "first_not_named"), "the session that is to be open first could not be named to Claude Code; it is open once the user opens it",
-				"folder", folder)
-			return
-		}
-	} else if _, _, err := named(path, session); err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
+	if !wants {
+		if _, _, err := named(path, session); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			m.c.Log().Info("launch.first", "Claude Code's record of the service is not as known, so no session is named in it", "folder", folder, "reason", err.Error())
 		}
+		return
+	}
+	if err := writeFirst(path, session); err != nil {
+		m.c.Log().WarnErr("launch.first", logx.Code(err, "first_not_named"), "the session that is to be open first could not be named to Claude Code; it is open once the user opens it",
+			"folder", folder)
 		return
 	}
 	st.named[session] = time.Time{}
@@ -161,7 +163,7 @@ func (m *Module) firstRuns(ch facts.Change) {
 		return
 	}
 	if p, told := m.c.Servers().State(folder); told && p.State == ipc.StateRunning {
-		st.done = false // the next stop is another one
+		st.looked = time.Time{} // the next stop is another one
 	}
 	if v, is := ch.New.(facts.Verdict); !is || v.State != stateOnline {
 		return
@@ -181,6 +183,9 @@ func (m *Module) firstOpens(folder, session string) {
 	}
 }
 
+// startsWithin is more than a service takes to run once it was asked to.
+const startsWithin = time.Minute
+
 // stateOnline is the verdict of a folder that is online.
 const stateOnline = "online"
 
@@ -189,8 +194,7 @@ const pointerMost = 64 << 10
 
 var errNoFile = errors.New("it is not a file of its own that may be written")
 
-// named is what the file at path holds and what it is to hold to name the session, nil
-// where it names it already.
+// named is what the file at path holds and what it is to hold to name the session.
 func named(path, session string) (was, now []byte, err error) {
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -205,9 +209,6 @@ func named(path, session string) (was, now []byte, err error) {
 	if now, err = claudetext.NameFirst(was, session); err != nil {
 		return nil, nil, err
 	}
-	if bytes.Equal(was, now) {
-		return was, nil, nil
-	}
 	return was, now, nil
 }
 
@@ -217,7 +218,7 @@ var errChanged = errors.New("another program changed it meanwhile")
 // step and with its mode, unless it changed since it was read.
 func writeFirst(path, session string) error {
 	was, now, err := named(path, session)
-	if err != nil || now == nil {
+	if err != nil {
 		return err
 	}
 	info, err := os.Lstat(path)

@@ -123,25 +123,24 @@ func TestStateLinesNameEveryRecordedState(t *testing.T) {
 	}
 }
 
-func TestUpdateShowsTheStateAndUpdateRunNeedsATerminal(t *testing.T) {
+func TestUpdateNeedsATerminal(t *testing.T) {
 	t.Parallel()
 	w := newWarden(t)
-	res := w.run(false, nil, "update")
-	if res.code != 0 || res.out != "Nothing to report.\n" || w.callsOf("update_run") != 0 {
-		t.Errorf("update: %+v", res)
-	}
-	res = w.run(true, nil, "update", "run")
+	res := w.run(true, nil, "update")
 	if res.code != 0 || w.callsOf("update_run") != 1 {
-		t.Errorf("update run with a terminal: %+v; update_run %d", res, w.callsOf("update_run"))
+		t.Errorf("with a terminal: %+v; update_run %d", res, w.callsOf("update_run"))
 	}
-	res = w.run(false, nil, "update", "run")
+	res = w.run(false, nil, "update")
 	if res.code != api.ExitNotAllowed {
-		t.Errorf("update run without a terminal exits %d, want 3", res.code)
+		t.Errorf("without a terminal it exits %d, want 3", res.code)
 	}
 	contains(t, "message", res.err, "error: not from a terminal of your own; run it in your own terminal on the host, or turn on actions.unattended to let programs on this host do it\n")
-	w.asSession()
-	if res = w.run(false, nil, "update"); res.code != 0 {
-		t.Errorf("a query run by a session exits %d: %s", res.code, res.err)
+	// The form of before is answered with the one of now, and asks for nothing.
+	n := w.callsOf("update_run")
+	for _, args := range [][]string{{"update", "run"}, {"update", "run", "--now", "--no-trial"}, {"update", "--now"}} {
+		if res = w.run(true, nil, args...); res.code != api.ExitUsage || !strings.Contains(res.err, "nestbox update") || w.callsOf("update_run") != n {
+			t.Errorf("%q: %+v", args, res)
+		}
 	}
 }
 
@@ -293,23 +292,6 @@ func TestAShownChangeSaysWhatItWaitsFor(t *testing.T) {
 		`"reason":"waits for chg-2, which failed to apply 3 times; 'nestbox changes reject chg-2' ends it"}`)
 	hasField(t, got, "State", "applying")
 	hasField(t, got, "Reason", "waits for chg-2, which failed to apply 3 times; 'nestbox changes reject chg-2' ends it")
-}
-
-func TestTheUpdateJSONGivesEachModulesFieldsNotItsSentences(t *testing.T) {
-	t.Parallel()
-	data := []byte(`{"parts":[{"module":"claudever","text":"Claude Code 2.1.350 in use.","key":"claude","state":{"mode":"auto","in_use":"2.1.350"}},` +
-		`{"module":"selfupdate","text":"nestbox 1.0.0, update mode auto","key":"nestbox","state":{"mode":"auto","version":"1.0.0"}},` +
-		`{"module":"other","text":"checking now"}]}`)
-	var got map[string]map[string]any
-	if err := json.Unmarshal(api.UpdateFields(data), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got["claude"]["in_use"] != "2.1.350" || got["nestbox"]["version"] != "1.0.0" || got["other"]["message"] != "checking now" {
-		t.Errorf("%+v", got)
-	}
-	if strings.Contains(string(api.UpdateFields(data)), "in use.") {
-		t.Error("a sentence is in the JSON form")
-	}
 }
 
 // hasField says whether a view of one item has the line "Label: value", the

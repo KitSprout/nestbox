@@ -296,6 +296,7 @@ func (m *Module) over(a *change.Applying, name string, why error) {
 	}
 	m.letGo(d)
 	a.Refuse(why)
+	m.tellEnd(name, why.Error())
 }
 
 func (m *Module) applyAdd(a *change.Applying) {

@@ -26,7 +26,6 @@ import (
 	"nestbox/internal/core/loop"
 	"nestbox/internal/core/opened"
 	"nestbox/internal/core/records"
-	"nestbox/internal/core/refusal"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/requests"
 	"nestbox/internal/core/serverholder"
@@ -160,7 +159,6 @@ type Warden struct {
 	factSubs       map[facts.Fact][]subscriber[func(facts.Change)]
 	notifySubs     map[string][]subscriber[func(any)]
 	keeperSubs     []func(ipc.Message)
-	updateSubs     []subscriber[func(*UpdateRequest)]
 	specs          launchspec.Builder
 	startInputs    []func(done func()) bool
 	jobs           jobs.Book
@@ -346,7 +344,7 @@ func (w *Warden) Start(ctx context.Context) error {
 			_, err := os.Stat(w.o.Layout.DB())
 			return errors.Is(err, fs.ErrNotExist)
 		})
-		w.unreadableIsNoStart(refusal.CodeNewer)
+		w.unreadableIsNoStart(api.CodeNewerData)
 		return nil
 	case err != nil:
 		return fmt.Errorf("database: %w", err)
@@ -416,7 +414,6 @@ func (w *Warden) Start(ctx context.Context) error {
 	for _, s := range w.factSubs {
 		sortSubs(s)
 	}
-	sortSubs(w.updateSubs)
 	w.changes.Begin()
 	started = true
 	w.stateDirty = true

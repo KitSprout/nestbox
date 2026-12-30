@@ -14,12 +14,14 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/extensions/tables"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
-	"nestbox/internal/setup"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/goback"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/store"
@@ -79,17 +81,17 @@ func TestInstallJudgesTheFormsForAPublishedProgram(t *testing.T) {
 	linkTo(t, lay, "0.4.1")
 	for name, c := range map[string]struct {
 		reads map[string]int
-		want  setup.DataState
+		want  config.DataState
 		forms int
 	}{
-		"the same":              {map[string]int{"database": 1, "settings": 1}, setup.DataFits, 0},
-		"later ones":            {map[string]int{"database": 2, "settings": 2}, setup.DataOlder, 2},
-		"before the database's": {map[string]int{"database": 0, "settings": 1}, setup.DataTooNew, 1},
-		"some of each":          {map[string]int{"database": 0, "settings": 2}, setup.DataTooNew, 1},
-		"none that is there":    {map[string]int{"other": 1}, setup.DataFits, 0},
+		"the same":              {map[string]int{"database": 1, "settings": 1}, config.DataFits, 0},
+		"later ones":            {map[string]int{"database": 2, "settings": 2}, config.DataOlder, 2},
+		"before the database's": {map[string]int{"database": 0, "settings": 1}, config.DataTooNew, 1},
+		"some of each":          {map[string]int{"database": 0, "settings": 2}, config.DataTooNew, 1},
+		"none that is there":    {map[string]int{"other": 1}, config.DataFits, 0},
 	} {
 		got, err := installFormsFor(lay)(context.Background(), c.reads)
-		if err != nil || got.State != c.want || len(got.Forms) != c.forms || (got.By == "0.4.1") != (c.want == setup.DataTooNew) {
+		if err != nil || got.State != c.want || len(got.Forms) != c.forms || (got.By == "0.4.1") != (c.want == config.DataTooNew) {
 			t.Errorf("%s: %+v, %v", name, got, err)
 		}
 	}
@@ -97,10 +99,10 @@ func TestInstallJudgesTheFormsForAPublishedProgram(t *testing.T) {
 	for _, f := range []string{lay.HostSettings(), filepath.Join(lay.Confirmed(), "host.toml")} {
 		putFile(t, f, "schema = 9\n")
 	}
-	if got, err := installFormsFor(lay)(context.Background(), map[string]int{"database": 1, "settings": 2}); err != nil || got.State != setup.DataTooNew || got.By != "" {
+	if got, err := installFormsFor(lay)(context.Background(), map[string]int{"database": 1, "settings": 2}); err != nil || got.State != config.DataTooNew || got.By != "" {
 		t.Errorf("settings of a later form: %+v, %v", got, err)
 	}
-	if got, err := installFormsFor(layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")})(context.Background(), map[string]int{"database": 2}); err != nil || got.State != setup.DataFits {
+	if got, err := installFormsFor(layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")})(context.Background(), map[string]int{"database": 2}); err != nil || got.State != config.DataFits {
 		t.Errorf("no data: %+v, %v", got, err)
 	}
 }
@@ -112,8 +114,7 @@ func TestInstallHasTheProgramCheckEveryExtension(t *testing.T) {
 	lay := releaseLocation(t, "0.4.1")
 	asked := filepath.Join(t.TempDir(), "asked")
 	exe := filepath.Join(t.TempDir(), "nestbox")
-	putFile(t, exe, `#!/bin/sh
-case "$1" in
+	progtest.Script(t, exe, `case "$1" in
 version) echo '{"version": "1.1.0", "words": ["relay"]}' ;;
 extensions) echo "$3" >>'`+asked+`'
   case "$3" in
@@ -122,9 +123,6 @@ extensions) echo "$3" >>'`+asked+`'
   esac ;;
 esac
 `)
-	if err := os.Chmod(exe, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	rest, err := checkExtensions(lay, clock.Real())(ctx, exe, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +139,7 @@ esac
 		t.Errorf("installed: %+v, %v", installed, err)
 	}
 	putFile(t, lay.DB(), "no database")
-	var unread *setup.ExtensionsUnread
+	var unread *config.ExtensionsUnread
 	if _, err := checkExtensions(lay, clock.Real())(ctx, exe, nil); !errors.As(err, &unread) {
 		t.Errorf("with a database that cannot be read: %v", err)
 	}
@@ -259,8 +257,10 @@ func TestAWayBackGoesByWhatIsOnTheHost(t *testing.T) {
 func TestAnInstallThatNeedsAYesSaysOfWhenTheCopyIs(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 9, 14, 10, 0, 0, time.UTC)
-	f := installForm(outcome.Report{Outcome: outcome.NeedsConfirmation, CopyAt: at})
-	if f.Outcome != "needs_confirmation" || f.CopyAt == nil || *f.CopyAt != "2026-12-09T14:10:00Z" {
+	f := installForm(outcome.Report{Outcome: outcome.NeedsConfirmation, CopyAt: at,
+		Extensions: []switchlog.Extension{{Name: "notes", Version: "1.2.0", Problems: []string{"it needs nestbox 0.5.0", "go.sh is missing"}}}})
+	if f.Outcome != "needs_confirmation" || f.CopyAt == nil || *f.CopyAt != "2026-12-09T14:10:00Z" ||
+		!slices.Equal(f.Extensions, []console.InstallExtension{{Name: "notes", Version: "1.2.0", Reason: "it needs nestbox 0.5.0; go.sh is missing"}}) {
 		t.Errorf("%+v", f)
 	}
 	if f := installForm(outcome.Report{Outcome: outcome.Installed}); f.CopyAt != nil {
@@ -304,10 +304,7 @@ func TestAWayBackIsFoundOverADatabaseOfALaterForm(t *testing.T) {
 	// runs in a folder by now; nothing is asked where the copy names none.
 	asked := filepath.Join(t.TempDir(), "asked")
 	exe := filepath.Join(t.TempDir(), "nestbox")
-	putFile(t, exe, "#!/bin/sh\ncase \"$1\" in version) echo '{\"version\": \"0.5.0\"}' ;; *) echo \"$3\" >>'"+asked+"'; echo '{\"ok\": true}' ;; esac\n")
-	if err := os.Chmod(exe, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, exe, "case \"$1\" in version) echo '{\"version\": \"0.5.0\"}' ;; *) echo \"$3\" >>'"+asked+"'; echo '{\"ok\": true}' ;; esac\n")
 	check := checkExtensions(lay, clock.Real())
 	if _, err := check(ctx, exe, map[string]string{}); err != nil {
 		t.Fatal(err)

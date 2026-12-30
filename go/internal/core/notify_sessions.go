@@ -18,6 +18,14 @@ type SessionProcesses struct {
 	Unsignalled []string
 }
 
+// NotifyHooksRan is sent by the same module, with a HooksRan, where signals of a folder's
+// sessions lie in the spool that nobody may take yet, since a new version of nestbox has not
+// passed: what they say is not known, but the hooks run.
+const NotifyHooksRan = "hooks_ran"
+
+// HooksRan is its data: the folder whose service, as it runs now, the sessions are of.
+type HooksRan struct{ Folder string }
+
 // NotifySessionArchived is sent by the module that keeps the sessions, with
 // the session's id, once a session is recorded as archived. Its end came
 // first: the session's fact may be gone already.

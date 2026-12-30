@@ -20,6 +20,8 @@ import (
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/records"
 	"nestbox/internal/store"
@@ -228,7 +230,7 @@ type host struct {
 	in     *bytes.Buffer
 	claude *stubClaude
 	warden *fakeWarden
-	cfg    Config
+	cfg    config.Config
 }
 
 // goosOf is the system of an installation of env.
@@ -284,7 +286,7 @@ func newHost(t *testing.T, env layout.Env) *host {
 	m.self = filepath.Join(t.TempDir(), "nestbox-self")
 	m.setSelf("nestbox program, build 1")
 	m.claude = &stubClaude{statuses: []claudecli.Auth{loggedIn}}
-	m.cfg = Config{
+	m.cfg = config.Config{
 		Layout: lay, Out: m.out, Err: m.warn, Self: m.self, Version: "1.0.0", Reader: 1,
 		Environ: []string{"PATH=/usr/bin:/bin:" + filepath.Join(home, "bin"), "HOME=" + home},
 		User:    "tester", GOOS: goosOf(env), AddWait: 3 * time.Minute, Clock: clk, Platform: m.svc, Dist: dist,
@@ -424,7 +426,7 @@ func (w *fakeWarden) channel() chan struct{} {
 }
 
 func (w *fakeWarden) Call(_ context.Context, req api.Request) (api.Response, error) {
-	if req.Op == opSwitchBegin {
+	if req.Op == hostswitch.OpSwitchBegin {
 		if w.begin == nil {
 			return api.Fail(&api.Error{Code: api.CodeUnknownOp, Message: "unknown operation switch_begin"}), nil
 		}

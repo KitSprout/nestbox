@@ -79,8 +79,7 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 		{"expire web --cancel", folders.KindExpiry, map[string]any{"folder": "web", "cancel": true}},
 		{"inbox delete msg-1", inbox.KindDelete, map[string]any{"id": "msg-1"}},
 		{"restart notes --now", online.OpRestart, map[string]any{"folder": "notes", "now": true}},
-		{"update", coredecl.OpUpdate, nil},
-		{"update run", coredecl.OpUpdateNw, nil},
+		{"update", "update_run", nil},
 		{"backup", backup.OpBackup, nil},
 		{"backup run", backup.OpBackupNow, nil},
 		{"backup restore abc --to /x", backup.KindRestore, map[string]any{"session": "abc", "to": "/x"}},
@@ -95,7 +94,7 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 			t.Errorf("%s: exit %d, nothing sent: %s%s", c.args, code, out, errOut)
 			continue
 		}
-		if c.op == coredecl.OpUpdateNw { // the command asks how the versions stand too, and stays with the update
+		if c.op == "update_run" { // the command asks how the versions stand too, and stays with the update
 			reqs = slices.DeleteFunc(reqs, func(r api.Request) bool { return r.Op == versions.OpVersion || r.Op == nestbox.OpUpdateFollow })
 		}
 		if len(reqs) != 1 || reqs[0].Op != c.op {
@@ -332,7 +331,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 	const propose = ", or ask in an entry session, where the tool changes_propose does it."
 	want := map[string]string{
 		"backup run": tool("backup_run"), "blocked read": tool("blocked_read"), "events ack": tool("events_ack"),
-		"login renew": tool("login_renew"), "restart": tool("folder_restart"), "update run": tool("update_run"),
+		"login renew": tool("login_renew"), "restart": tool("folder_restart"), "update": tool("update_run"),
 		"changes confirm": entry("changes_confirm"), "changes reject": entry("changes_reject"),
 		"add": propose, "enable": propose, "disable": propose, "remove": propose, "expire": propose,
 		"settings set": propose, "inbox delete": propose, "blocked delete": propose,
@@ -373,7 +372,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 }
 
 // What programs of the host may do without a terminal is a fixed, short list:
-// restart, update run, by which the command stays with the update or ends it,
+// restart, nestbox update, by which the command stays with the update or ends it,
 // and backup run.
 func TestOnlyThreeActionsMayRunWithoutATerminal(t *testing.T) {
 	var got []string
@@ -385,7 +384,7 @@ func TestOnlyThreeActionsMayRunWithoutATerminal(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	if want := []string{backup.OpBackupNow, online.OpRestart, nestbox.OpUpdateCancel, nestbox.OpUpdateFollow, coredecl.OpUpdateNw}; !slices.Equal(got, want) {
+	if want := []string{backup.OpBackupNow, online.OpRestart, nestbox.OpUpdateCancel, nestbox.OpUpdateFollow, "update_run"}; !slices.Equal(got, want) {
 		t.Fatalf("%v, want %v", got, want)
 	}
 }
@@ -435,5 +434,13 @@ func TestTheTextsNameTheRowsOfTheLists(t *testing.T) {
 	}
 	if !largest["sessions_list"] {
 		t.Error("the schema of sessions_list names no largest limit")
+	}
+}
+
+// The help of nestbox inbox mark names the states that a message can be marked with.
+func TestTheHelpOfMarkingAMessageNamesTheStatesItTakes(t *testing.T) {
+	code, out, errOut := runCanned(t, cannedClient{}, "inbox", "mark", "--help")
+	if code != 0 || !strings.Contains(out, "read or unread\n") || strings.Contains(out, "skipped") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
 	}
 }

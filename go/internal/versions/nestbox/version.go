@@ -19,6 +19,9 @@ func (m *Part) Versions() *api.NestboxVersions {
 	v := &api.NestboxVersions{Version: m.c.Version(), UpdatedBy: "nestbox", FoldersOnOtherVersion: []api.OtherVersion{}}
 	v.KindVersions = api.KindVersions{Switch: m.switchForm(), Outcome: s.Outcome, Reason: s.Reason, Detail: s.Detail, Mode: m.mode(), NotRead: []string{},
 		LastCheckAt: stamp(m.st.LastCheck), CheckFailedSince: stamp(m.st.FailingSince), LastSwitch: m.st.LastSwitch.Form()}
+	if v.Switch == nil && m.noChecks() == "" {
+		v.LastTry = m.lastTry()
+	}
 	if v.Switch != nil { // it says these itself
 		v.Outcome, v.Reason, v.Detail = api.OutcomeSwitching, "", ""
 	}
@@ -32,7 +35,7 @@ func (m *Part) Versions() *api.NestboxVersions {
 	// that came after it has none.
 	if j := m.c.Facts().Switch(); j != nil && j.Kind != switchlog.KindClaude && j.Result != nil && !m.st.LastSwitch.After(j) {
 		v.LastSwitch = j.EndedForm(m.c.Layout())
-	} else if l := m.st.LastSwitch; l != nil && l.ID != "" && l.Outcome == switchlog.OutcomeDone {
+	} else if l := m.st.LastSwitch; l != nil && l.ID != "" && l.Outcome != switchlog.OutcomeReturned {
 		v.LastSwitch.Notes = switchlog.Notes(m.c.Layout(), l.ID)
 	}
 	for _, folder := range m.behind() {
@@ -66,14 +69,14 @@ func (m *Part) switchForm() *api.SwitchUnderWay {
 
 // pausedOff is said of an update whose services have come over, or do so, while updates
 // are off: it ends once the user asks for one.
-const pausedOff = "paused while update.nestbox is off: run 'nestbox update run' to finish it"
+const pausedOff = "paused while update.nestbox is off: run 'nestbox update' to finish it"
 
 // bringsForm is the stage in which the services come over, with what this warden
 // knows of the wait and the journal does not: the job, or the folders at work.
 func (m *Part) bringsForm(j *switchlog.Journal) *api.SwitchUnderWay {
 	u := j.Form()
 	switch job := m.jobBefore(); {
-	case !m.mayProceed():
+	case !m.mayProceed() && !m.going():
 		u.WaitingFor, u.Unsettled = "", pausedOff
 	case job != "":
 		u.WaitingFor = job
@@ -93,7 +96,7 @@ func (m *Part) bringsForm(j *switchlog.Journal) *api.SwitchUnderWay {
 // nothing is fetched nor begun, and then is called once it is known. While a check or an
 // update is under way, or where nothing is checked, that says how things stand.
 func (m *Part) Look(then func()) {
-	if m.noChecks() != "" || m.checking || m.going() || m.resuming() || m.c.Facts().Keeper().State == facts.KeeperUnknown {
+	if m.noChecks() != "" || m.checking || m.going() || m.c.Facts().Keeper().State == facts.KeeperUnknown {
 		then()
 		return
 	}
@@ -116,8 +119,8 @@ func (m *Part) looked(out checkOut, err error) {
 			m.st.FailingSince = m.st.LastCheck
 		}
 		m.c.Log().WarnErr("nestbox.look", err, "the nestbox releases could not be read")
-	case out.Take != nil && m.st.Outcome == api.OutcomeWaiting && m.st.Reason == api.ReasonExtension && m.st.Found == out.Take.Version:
-		// What its commands are named is known since a check fetched it.
+	case out.Take != nil && out.Waiting == nil && m.stillWaits(out): // as a check found that took it
+		m.st.Outcome, m.st.Reason, m.st.Found = api.OutcomeWaiting, m.st.Waits.Reason, m.st.Waits.Version
 	case out.Take != nil:
 		m.st.Outcome, m.st.Reason, m.st.Found = api.OutcomeNewVersion, "", out.Take.Version
 	case out.Waiting != nil:
@@ -130,7 +133,7 @@ func (m *Part) looked(out checkOut, err error) {
 		switch {
 		case out.Waiting != nil:
 			m.conversionFound(out.Waiting, m.off())
-		case out.Waiting == nil && !(out.Outcome == api.OutcomeRefused && releases.Compare(out.Version, m.st.Waiting) > 0):
+		case !m.stillWaits(out):
 			m.endWaiting()
 		}
 		if out.Refused != nil {

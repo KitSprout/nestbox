@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/coretest"
 	"nestbox/internal/extform"
+	"nestbox/internal/extrun"
 	"nestbox/internal/ipc"
 	"nestbox/internal/manifest"
 )
@@ -89,6 +90,7 @@ func (w *world) opens() {
 }
 
 func TestAChannelOpensWithAHelloAndAnswersWhatItsProgramAsks(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{}, "")
 	if specs, _, _ := w.Keeper.State(); specs[service].Channel != ipc.ChannelStdio {
@@ -120,6 +122,7 @@ func TestAChannelOpensWithAHelloAndAnswersWhatItsProgramAsks(t *testing.T) {
 }
 
 func TestALineThatIsNoEnvelopeIsAnsweredAndLoggedAndTheChannelStaysOpen(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{}, "")
 	w.opens()
@@ -156,6 +159,7 @@ func TestALineThatIsNoEnvelopeIsAnsweredAndLoggedAndTheChannelStaysOpen(t *testi
 }
 
 func TestAThousandRequestsAreAnsweredInTheirOrderAndEveryOneOnce(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{}, "")
 	w.opens()
@@ -177,6 +181,7 @@ func TestAThousandRequestsAreAnsweredInTheirOrderAndEveryOneOnce(t *testing.T) {
 }
 
 func TestAProgramThatDoesNotAnswerTheHelloIsAProblemAndIsAskedAgain(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{}, "")
 	first := w.heard()[0]["id"].(string)
@@ -208,6 +213,7 @@ func TestAProgramThatDoesNotAnswerTheHelloIsAProblemAndIsAskedAgain(t *testing.T
 }
 
 func TestSavingASettingTellsAProgramWithAChannelAndRestartsNothing(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{}, "")
 	w.opens()
@@ -259,6 +265,7 @@ func TestSavingASettingTellsAProgramWithAChannelAndRestartsNothing(t *testing.T)
 }
 
 func TestAProgramIsToldBeforeItIsStopped(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{}, "")
 	w.opens()
@@ -279,6 +286,7 @@ func TestAProgramIsToldBeforeItIsStopped(t *testing.T) {
 // What a program wrote while no warden was there is answered, also before it has
 // answered the new hello; what a run that has ended asked for is done and not answered.
 func TestLinesOfBeforeAreAnsweredToTheRunThatWroteThem(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{}, "")
 	w.opens()
@@ -304,8 +312,9 @@ func TestLinesOfBeforeAreAnsweredToTheRunThatWroteThem(t *testing.T) {
 }
 
 func TestWhatAProgramSaysOfItselfCountsWhileItRuns(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
-	w.speaker(extform.Record{}, `, "page": {}`)
+	w.speaker(extform.Record{}, `, "page": {}, "commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}, {"name": "add", "kind": "action", "brief": "b", "run": ["sh"]}]`)
 	w.opens()
 	if e := w.listed(); e.Health != nil || e.Page == nil || e.Page.URL != "" {
 		t.Fatalf("before it said anything: %+v, %+v", e.Health, e.Page)
@@ -326,6 +335,11 @@ func TestWhatAProgramSaysOfItselfCountsWhileItRuns(t *testing.T) {
 		}
 	}
 	told("said")
+	for _, command := range []string{"list", "add"} { // it holds up none of its commands
+		if _, e := w.run(coretest.Terminal(), true, extrun.RunArgs{Extension: "pinger", Command: command}); e != nil {
+			t.Errorf("%s does not run: %+v", command, e)
+		}
+	}
 	w.changed()
 	told("after a change that leaves it running")
 	w.Restart()
@@ -340,6 +354,7 @@ func TestWhatAProgramSaysOfItselfCountsWhileItRuns(t *testing.T) {
 
 // What stands in the lines, a secret's file among them, is in no log of nestbox's.
 func TestNothingOfTheChannelGoesIntoTheLog(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{Settings: map[string]string{"server": "quite-private"}}, "")
 	if err := os.MkdirAll(w.Layout.ExtensionSecrets("pinger"), 0o700); err != nil {
@@ -363,6 +378,7 @@ func TestNothingOfTheChannelGoesIntoTheLog(t *testing.T) {
 // A change of what is chosen says whether the service is started again; taken up anew, one
 // with a channel is, since its code can be another.
 func TestAChangeOfAServiceWithAChannelRestartsItOnlyWhereItsCodeIsTakenUpAnew(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{Allowed: map[string]extform.Allowed{}, Settings: map[string]string{}}, "")
 	w.opens()
@@ -398,6 +414,7 @@ func TestAChangeOfAServiceWithAChannelRestartsItOnlyWhereItsCodeIsTakenUpAnew(t 
 // A program that does not read its channel holds nobody up: what it was to be given is said
 // to be left, and the channel counts as not answered.
 func TestAProgramThatDoesNotReadIsNotAnswering(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.Keeper.Refusals = map[string]*ipc.Message{ipc.TypeChannelIn: {Code: ipc.CodeChannelFull, Error: "full"}}
 	w.speaker(extform.Record{}, "")
@@ -416,6 +433,7 @@ func TestAProgramThatDoesNotReadIsNotAnswering(t *testing.T) {
 
 // One that goes on with the spec of before a change stays stopped while an update has it so.
 func TestAServiceThatWasToldOfAChangeIsNotStartedWhileAnUpdateHasItStopped(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{}, "")
 	w.opens()
@@ -435,6 +453,7 @@ func TestAServiceThatWasToldOfAChangeIsNotStartedWhileAnUpdateHasItStopped(t *te
 }
 
 func TestAProgramIsToldOfASecretThatWasGivenAnew(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{Allowed: map[string]extform.Allowed{}, Settings: map[string]string{}}, "")
 	w.opens()
@@ -457,6 +476,7 @@ func TestAProgramIsToldOfASecretThatWasGivenAnew(t *testing.T) {
 
 // Another run can have the process number of the one before, as after a restart of the computer.
 func TestWhatARunSaidIsNotTakenForTheWordOfOneWithTheSameNumber(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{}, "")
 	w.opens()
@@ -478,6 +498,7 @@ func TestWhatARunSaidIsNotTakenForTheWordOfOneWithTheSameNumber(t *testing.T) {
 }
 
 func TestTheHelloThatAMistakeInTheManifestKeptBackComesOnceItIsRepaired(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{}, "")
 	file := filepath.Join(w.Layout.Home, "pinger", manifest.File)
@@ -504,6 +525,7 @@ func TestTheHelloThatAMistakeInTheManifestKeptBackComesOnceItIsRepaired(t *testi
 // What is refused is told once in the log, and a configuration that did not arrive comes
 // with the next change; one that changed before the hello was answered comes after it.
 func TestAConfigurationThatDidNotArriveIsToldLater(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{}, "")
 	w.speaker(extform.Record{Settings: map[string]string{"server": "two"}}, "")
@@ -550,6 +572,7 @@ func (w *world) taken() (lines, words int) {
 // without a pause gets that word at a pace, its lines are counted and not each answered,
 // and its state says so until it pauses.
 func TestAProgramThatWritesWithoutAPauseIsHeldBackAndSaysSo(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{}, "")
 	w.opens()
@@ -569,22 +592,33 @@ func TestAProgramThatWritesWithoutAPauseIsHeldBackAndSaysSo(t *testing.T) {
 			w.Advance(100 * time.Millisecond)
 		}
 	}
-	for i := range 20 {
+	goesOn := func(d time.Duration) { // for as long the keeper says now and then that it held it back
+		for ; d > 0; d -= time.Second {
+			w.Keeper.Channel(service, w.Keeper.PIDOf(service), ipc.Message{Line: "connection closed", Held: true})
+			w.Advance(time.Second)
+		}
+	}
+	const rounds = 8
+	for i := range rounds {
 		prints(1)
 		if _, words := w.taken(); words > i+2 {
 			t.Fatalf("%d words after %d ms", words, (i+1)*100)
 		}
 	}
-	if n, _ := w.taken(); n-before < 38*len(half) || n-before > 40*len(half)+21 { // the answer to the hello is a line too
+	if n, _ := w.taken(); n-before < 2*(rounds-1)*len(half) || n-before > 2*rounds*len(half)+rounds+1 { // the answer to the hello is a line too
 		t.Errorf("%d lines are said to be dealt with", n-before)
 	}
 	if got := w.heard(); len(got) != 50 {
 		t.Errorf("%d answers", len(got))
 	}
 	if got := state(); got != "ok" {
-		t.Errorf("after two seconds: %s", got)
+		t.Errorf("after a second: %s", got)
 	}
-	prints(100)
+	goesOn(8 * time.Second)
+	if got := state(); got != "ok" {
+		t.Errorf("after nine seconds: %s", got)
+	}
+	goesOn(3 * time.Second)
 	if got := state(); got != loud {
 		t.Errorf("after twelve seconds: %s", got)
 	}
@@ -597,16 +631,16 @@ func TestAProgramThatWritesWithoutAPauseIsHeldBackAndSaysSo(t *testing.T) {
 	}
 	// What a busy one writes is taken as it comes, in bursts too: the keeper held nothing back.
 	for range 11 {
-		for range 4 {
+		for range 3 {
 			w.Keeper.Wrote(service, half...)
 		}
 		w.Advance(time.Second)
 	}
 	if got := state(); got != "ok" {
-		t.Errorf("2,000 lines a second: %s", got)
+		t.Errorf("1,500 lines at once each second: %s", got)
 	}
 	// Nor does a new run have the name of the one before.
-	prints(120)
+	goesOn(12 * time.Second)
 	if got := state(); got != loud {
 		t.Errorf("again: %s", got)
 	}
@@ -620,23 +654,31 @@ func TestAProgramThatWritesWithoutAPauseIsHeldBackAndSaysSo(t *testing.T) {
 
 // A request is dealt with once it is answered, so no more of them wait than may come.
 func TestARequestIsDealtWithOnceItIsAnswered(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.speaker(extform.Record{}, "")
 	w.opens()
 	w.heard()
 	total := 1 // the answer to the hello
-	for round := range 3 {
-		var lines []string
-		for i := range ipc.ExtChannelWindow {
-			lines = append(lines, says("config", fmt.Sprintf("c%d-%d", round, i), ""))
-		}
-		w.Keeper.Wrote(service, lines...)
-		w.Settle()
-		w.Advance(time.Second)
-		total += len(lines)
-		// What is under the half of what may be on its way is said with the next.
-		if n, _ := w.taken(); len(w.heard()) != len(lines) || n > total || n <= total-ipc.ExtChannelWindow/2 {
-			t.Errorf("%d of %d are said to be dealt with", n, total)
-		}
+	var lines []string
+	for i := range ipc.ExtChannelWindow {
+		lines = append(lines, says("config", fmt.Sprintf("c%d", i), ""))
+	}
+	w.Keeper.Wrote(service, lines...)
+	w.Settle()
+	w.Advance(time.Second)
+	total += len(lines)
+	n, _ := w.taken()
+	if len(w.heard()) != len(lines) || n > total || n <= total-ipc.ExtChannelWindow/2 {
+		t.Errorf("%d of %d are said to be dealt with", n, total)
+	}
+	// What is left is said once it is the half of what may be on its way, to the last one.
+	for ; total < n+ipc.ExtChannelWindow/2; total++ {
+		w.Keeper.Wrote(service, "one more")
+	}
+	w.Settle()
+	w.Advance(time.Second)
+	if n, _ := w.taken(); n != total {
+		t.Errorf("%d of %d are said to be dealt with in the end", n, total)
 	}
 }

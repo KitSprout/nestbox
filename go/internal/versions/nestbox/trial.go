@@ -72,7 +72,6 @@ func (m *Part) keeperMessage(msg ipc.Message) {
 		}
 	case ipc.TypeHello, ipc.TypeHealthReply:
 		m.sendUnsent()
-		m.resume()
 		m.heldCheck()
 		m.goOn()
 		m.tellJobs()
@@ -121,6 +120,7 @@ func (m *Part) advance() {
 	m.lookAtFirst()
 	m.lookAtServices()
 	j := m.brings()
+	m.lookOnceOver(j)
 	if j == nil && f.Switching() != nil {
 		return // the keeper brings everything onto one version
 	}
@@ -134,7 +134,7 @@ func (m *Part) advance() {
 	}
 	m.judgeWaiting()
 	m.goOn()
-	if j != nil && m.optsFor(v).Now && !m.converting() {
+	if j != nil && m.askedFor(v) && !m.converting() {
 		m.proceed(j) // at once: the keepers' change restarts every service together
 		return
 	}
@@ -248,8 +248,8 @@ func (m *Part) behindOn(folder string) string {
 // endOpts drops what update now asked for: that update is complete or rolled
 // back.
 func (m *Part) endOpts() {
-	if m.st.Forced != "" && !m.st.Standing {
-		m.st.Forced, m.st.Opts, m.st.By = "", coredecl.UpdateArgs{}, nil
+	if m.st.Forced != "" {
+		m.st.Forced, m.st.AtOnce, m.st.By = "", false, nil
 		m.saveState()
 	}
 }
@@ -313,20 +313,38 @@ func (m *Part) endingVersion(folder string) (v string, known bool) {
 }
 
 // immediate says services restart without waiting for idle: update.restart is
-// now, or update now asked for the running version, and no job that a restart would cut
-// short is under way.
+// now, or update now asked for the running version and none to a newer one is being
+// prepared, and no job that a restart would cut short is under way.
 func (m *Part) immediate() bool {
-	return (coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || m.optsFor(m.c.Version()).Now) &&
+	return (m.cutsTurns() || m.askedFor(m.c.Version()) && !m.going()) &&
 		m.jobBefore() == ""
 }
 
-// askUpdate keeps update now's options for the check that answers it, one
-// already under way included.
-func (m *Part) askUpdate(a coredecl.UpdateArgs) {
-	if m.asked == nil {
-		m.asked = &coredecl.UpdateArgs{}
+// cutsTurns says whether an update by itself waits for no idle folder, or no longer.
+func (m *Part) cutsTurns() bool {
+	if coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow {
+		return true
 	}
-	m.asked.Now, m.asked.NoTrial = m.asked.Now || a.Now, m.asked.NoTrial || a.NoTrial
+	j := m.brings()
+	if j == nil {
+		return false
+	}
+	over, _ := coredecl.WaitedOut(m.c.Settings(), j.Since[j.Stage].Time, m.c.Now(), m.scaled)
+	return over && m.mayProceed()
+}
+
+// lookOnceOver has the update j looked at again once it has waited for as long as it may.
+func (m *Part) lookOnceOver(j *switchlog.Journal) {
+	if m.idleTimer != nil {
+		m.idleTimer.Stop()
+		m.idleTimer = nil
+	}
+	if j == nil {
+		return
+	}
+	if over, at := coredecl.WaitedOut(m.c.Settings(), j.Since[j.Stage].Time, m.c.Now(), m.scaled); !over && !at.IsZero() {
+		m.idleTimer = m.c.At(at, core.Act, "nestbox.idle_limit", m.advance)
+	}
 }
 
 // hurryWaiting has the update that the running version is still in made at once, in off
@@ -339,23 +357,21 @@ func (m *Part) hurryWaiting() {
 	if x := m.vers[v]; x != nil && x.State == items.Bad {
 		return // tried again only by a check that says so
 	}
-	m.giveOpts(v, coredecl.UpdateArgs{Now: true}, m.askedRun())
+	m.askAtOnce(v, m.askedRun())
 	m.saveState()
 	m.advance()
 }
 
-// giveOpts records that update now asked for version v with options a, which
-// add to those given for it before; by is who asked, the first one where it was
-// asked for more than once.
-func (m *Part) giveOpts(v string, a coredecl.UpdateArgs, by *switchlog.Asker) {
-	if m.st.Forced != v || m.st.Standing {
-		m.st.Opts, m.st.By = coredecl.UpdateArgs{}, nil
+// askAtOnce records that the update to version v was asked for, and so is made at once; by
+// is who asked, the first one where it was asked for more than once.
+func (m *Part) askAtOnce(v string, by *switchlog.Asker) {
+	if m.st.Forced != v {
+		m.st.By = nil
 	}
 	if m.st.By == nil {
 		m.st.By = by
 	}
-	m.st.Forced, m.st.Standing, m.st.Before = v, false, nil
-	m.st.Opts.Now, m.st.Opts.NoTrial = m.st.Opts.Now || a.Now, m.st.Opts.NoTrial || a.NoTrial
+	m.st.Forced, m.st.AtOnce = v, true
 }
 
 // askedRun is who asked for the update that is followed; nil when none is.
@@ -367,14 +383,8 @@ func (m *Part) askedRun() *switchlog.Asker {
 	return &by
 }
 
-// optsFor are the options update now gave for version v; none for another
-// version, so they end with the update they were given for.
-func (m *Part) optsFor(v string) coredecl.UpdateArgs {
-	if m.st.Forced != v {
-		return coredecl.UpdateArgs{}
-	}
-	return m.st.Opts
-}
+// askedFor says whether the update to version v was asked for, which waits for no idle folder.
+func (m *Part) askedFor(v string) bool { return m.st.Forced == v && m.st.AtOnce }
 
 // restartInTurn restarts the services still on the previous plugin at once,
 // one at a time: the entry last, a held folder once its hold has ended and it

@@ -122,6 +122,19 @@ func olderOf(t *testing.T, before string, plant func(o *older), folders ...strin
 	return o
 }
 
+// unhurried has no wait of the keepers that start from now on end by itself, for a scenario
+// that holds one of their programs still until it has done something: a warden that says no
+// hello, or a service that does not stop, would else be given up where the scenario is slow.
+// Services that such a keeper starts together would come minutes apart, so usualPace follows
+// before the start that the host is to go on with.
+func (o *older) unhurried() { o.keeperScale("100") }
+
+func (o *older) usualPace() { o.keeperScale(switchKeeperScale) }
+
+func (o *older) keeperScale(scale string) {
+	o.extraEnv = append(o.extraEnv, "NESTBOX_TEST_KEEPER_TIMER_SCALE="+scale) // the last one counts
+}
+
 // refusable puts a Claude Code in place that ends at once when it is started
 // with the plugin of the new version and the file refuse is there: a version of
 // nestbox on which no service comes online.
