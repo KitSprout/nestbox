@@ -1,6 +1,9 @@
 package claudetext
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // The tags Claude Code begins a prompt with that is not the user's: another
 // session's message, a background subagent's report and the end of background
@@ -45,6 +48,26 @@ func OwnPrompt(prompt string) bool {
 
 // PromptOfSession tells whether a prompt is another session's message.
 func PromptOfSession(prompt string) bool { return begins(prompt, sessionWrapper) }
+
+// What stands around the words of a hook that wakes its session: it names every such hook
+// one of Stop, whichever event had started it.
+const (
+	wakeSummary = "Stop hook feedback"
+	wakeLead    = "Stop hook blocking error from command "
+)
+
+var woken = regexp.MustCompile(`(?s)^\s*<` + taskWrapper + `>\s*<summary>` + wakeSummary + `</summary>\s*</` + taskWrapper + `>\s*` +
+	`<system-reminder>\s*` + wakeLead + `"[^"\n]*": (.*?)\s*</system-reminder>\s*$`)
+
+// Woken is what a hook wrote that woke the session (asyncRewake), where the prompt is
+// that and nothing else.
+func Woken(prompt string) (said string, ok bool) {
+	m := woken.FindStringSubmatch(prompt)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
 
 // begins tells whether the prompt begins with the tag, the line Claude Code
 // puts before it aside.

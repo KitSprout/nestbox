@@ -385,8 +385,8 @@ func (s Track) answers(sig HookSignal) bool {
 func (s *Track) box(sig HookSignal) {
 	switch sig.Event {
 	case "UserPromptSubmit":
-		_, own := question.ID(sig.Prompt)
-		if s.Box = ""; own && s.Activity != Working {
+		kind, _, _ := question.Of(sig.Prompt)
+		if s.Box = ""; kind == question.Asks && s.Activity != Working {
 			s.Box = boxAsked
 		}
 	case "PreToolUse", "Notification":

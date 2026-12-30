@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -73,6 +74,8 @@ type Warden interface {
 	Unreadable(file string) string
 	// Home is a path as a person reads it, with ~ for the home folder.
 	Home(path string) string
+	// Database is where the changes are recorded.
+	Database() string
 }
 
 // Timer is a timer of the loop.
@@ -487,7 +490,9 @@ type Service struct {
 	order   map[string]uint64  // id -> order of entering applying, for changes decided at the same moment
 	unknown map[string]bool    // the changes, by id, that were told to have no kind here
 	seq     uint64
-	taken   map[string]bool // the applying changes of a previous warden, by id, until Begin
+	owed    map[string]confirm.Record // how changes stand whose rows could not be written so far, by id
+	settles Timer                     // the next try of those
+	taken   map[string]bool           // the applying changes of a previous warden, by id, until Begin
 }
 
 // running is what a change being applied does now.
@@ -501,7 +506,8 @@ const (
 // New returns the service over its warden.
 func New(h Warden) *Service {
 	return &Service{h: h, kinds: map[string]Kind{}, active: map[string]*confirm.Record{}, expiry: map[string]Timer{},
-		running: map[string]running{}, retry: map[string]Timer{}, order: map[string]uint64{}, unknown: map[string]bool{}}
+		running: map[string]running{}, retry: map[string]Timer{}, order: map[string]uint64{}, unknown: map[string]bool{},
+		owed: map[string]confirm.Record{}}
 }
 
 // Register adds a kind of change, owned by module.
@@ -558,7 +564,86 @@ func (s *Service) Begin() {
 	s.h.Post(s.next)
 }
 
+// save records how a change stands now that cannot be refused any more: it was made, or
+// failed, or ended by itself. What cannot be written is owed.
 func (s *Service) save(r confirm.Record) {
+	s.keep(r)
+	if err := s.record(r); err != nil {
+		s.h.Log().WarnErr("core.change", logx.Code(err, "db_write"), "a change could not be recorded; it is tried again", "id", r.ID)
+		s.owed[r.ID] = r
+		s.settleLater()
+	}
+}
+
+// record writes the row of a change, before it those that are owed: a later change is never
+// recorded without the end of one before it, which the next warden would make over it.
+func (s *Service) record(r confirm.Record) error {
+	owed := slices.Collect(maps.Values(s.owed))
+	err := s.h.Tx(func(tx *store.Tx) error {
+		for _, o := range owed {
+			if o.ID != r.ID {
+				if err := confirm.Save(tx.Tx, o); err != nil {
+					return err
+				}
+			}
+		}
+		return confirm.Save(tx.Tx, r)
+	})
+	if err == nil {
+		clear(s.owed)
+	}
+	return err
+}
+
+// settleLater writes what is owed once there may be room again.
+func (s *Service) settleLater() {
+	if s.settles != nil {
+		return
+	}
+	s.settles = s.h.At(s.h.Now().Add(confirm.RetryAfter(1)), "change_owed", func() {
+		s.settles = nil
+		for _, r := range s.owed {
+			if s.record(r) != nil {
+				s.settleLater()
+			}
+			return // the others went with it
+		}
+	})
+}
+
+// begin records a change, or an answer to one, before anything goes by it. Where it cannot be
+// written the error says so, and nothing has changed: a change that is known to this warden
+// alone would be gone with it.
+func (s *Service) begin(r confirm.Record, what string) error {
+	if err := s.record(r); err != nil {
+		s.h.Log().WarnErr("core.change", logx.Code(err, "db_write"), "a change is refused, since it could not be recorded", "id", r.ID)
+		return s.unrecorded(err, what)
+	}
+	s.keep(r)
+	return nil
+}
+
+// CodeNotRecorded is the code of the refusal of a change that could not be recorded, which
+// says nothing against the change: asked for again it can be made.
+const CodeNotRecorded = "not_recorded"
+
+func (s *Service) unrecorded(err error, what string) error {
+	e := &api.Error{Code: CodeNotRecorded, Exit: api.ExitError, Message: "Nothing was changed: " + what + " could not be recorded (" + err.Error() + ")."}
+	if store.Full(err) {
+		e.Message = "Nothing was changed: the disk that holds " + s.h.Home(s.h.Database()) + " is full, so " + what + " could not be recorded."
+		e.Where = "Make room on it, then try again."
+	}
+	return e
+}
+
+// NotRecorded says whether err is that refusal.
+func NotRecorded(err error) bool {
+	var e *api.Error
+	return errors.As(err, &e) && e.Code == CodeNotRecorded
+}
+
+// keep notes how a change stands in memory.
+func (s *Service) keep(r confirm.Record) {
 	if r.State.Ended() {
 		delete(s.active, r.ID)
 		delete(s.order, r.ID)
@@ -570,14 +655,14 @@ func (s *Service) save(r confirm.Record) {
 		rr := r
 		s.active[r.ID] = &rr
 	}
-	if err := s.h.Tx(func(tx *store.Tx) error { return confirm.Save(tx.Tx, r) }); err != nil {
-		s.h.Log().WarnErr("core.change", logx.Code(err, "db_write"), "a change could not be recorded", "id", r.ID)
-	}
 }
 
 func (s *Service) get(id string) (confirm.Record, error) {
 	if r, ok := s.active[id]; ok {
 		return *r, nil
+	}
+	if r, ok := s.owed[id]; ok {
+		return r, nil
 	}
 	var r confirm.Record
 	err := s.h.Tx(func(tx *store.Tx) error {
@@ -731,6 +816,9 @@ func (s *Service) ProposeThen(p Proposal, done func(Proposed, error)) {
 func (s *Service) refusedAtProposal(p Proposal, err error) error {
 	var rf *refused
 	if !errors.As(err, &rf) {
+		if store.Full(err) {
+			return s.unrecorded(err, "the change")
+		}
 		return err
 	}
 	if p.Caller.Class != decl.Terminal || recordedForATerminal[rf.reason] {
@@ -746,6 +834,13 @@ func (s *Service) refusedAtProposal(p Proposal, err error) error {
 // out what was confirmed or set before, go by what the kind says.
 func askedInSession(c Caller) bool { return c.Class != 0 && c.Class != decl.Terminal }
 
+// giveBack has the kind give back what the planning of a refused change set aside.
+func (s *Service) giveBack(k Kind, p Plan) {
+	if k.Ended != nil {
+		s.h.Run(k.module, func() { k.Ended(confirm.Record{Kind: k.Name, State: confirm.Rejected, Details: detailsOf(p)}) })
+	}
+}
+
 func (s *Service) propose(p Proposal) (Proposed, error) {
 	k, ok := s.kinds[p.Kind]
 	if !ok {
@@ -754,8 +849,8 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 	}
 	plan, err := k.Plan(PlanRequest{Content: p.Content, Caller: p.Caller, RevertOf: p.RevertOf, Found: p.found})
 	if err == nil && p.Caller.Class != 0 {
-		if err = s.unreadable(plan.Targets); err != nil && k.Ended != nil { // what planning it set aside is given back
-			s.h.Run(k.module, func() { k.Ended(confirm.Record{Kind: p.Kind, State: confirm.Rejected, Details: detailsOf(plan)}) })
+		if err = s.unreadable(plan.Targets); err != nil {
+			s.giveBack(k, plan)
 		}
 	}
 	if err != nil {
@@ -805,6 +900,10 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 		if askedInSession(p.Caller) {
 			out.AtTerminal, out.HooksBroken = s.h.Mode(p.Caller) == modeDenies, !s.h.HooksRun(p.Caller)
 		}
+		if err := s.begin(r, "the change"); err != nil {
+			s.giveBack(k, plan)
+			return Proposed{}, err
+		}
 		for _, old := range replaced {
 			if sessionIn(old.AskedBy) != "" {
 				out.Sessions = append(out.Sessions, old.ID)
@@ -812,7 +911,6 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 			old.State, old.Decided, old.Reason = confirm.Superseded, now, "replaced by "+id
 			s.end(old)
 		}
-		s.save(r)
 		s.armExpiry(r)
 		out.RecordReply = s.row(r)
 		s.h.Log().Info("core.change", "a change waits for confirmation", "id", id, "kind", p.Kind, "target", plan.Target)
@@ -822,7 +920,11 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 	if of, ok := s.order[p.PartOf]; ok {
 		s.order[id] = of
 	}
-	s.save(r)
+	if err := s.begin(r, "the change"); err != nil {
+		delete(s.order, id)
+		s.giveBack(k, plan)
+		return Proposed{}, err
+	}
 	s.h.Log().Info("core.change", "a change is applied at once", "id", id, "kind", p.Kind, "target", plan.Target)
 	s.next()
 	cur, _ := s.get(id)
@@ -869,28 +971,35 @@ func (s *Service) armExpiry(r confirm.Record) {
 // end records a pending change that ended without being applied and tells
 // its kind.
 func (s *Service) end(r confirm.Record) {
+	s.save(r)
+	s.ended(r)
+}
+
+// ended is end for a change that is recorded so.
+func (s *Service) ended(r confirm.Record) {
 	if t := s.expiry[r.ID]; t != nil {
 		t.Stop()
 		delete(s.expiry, r.ID)
 	}
-	s.save(r)
 	if k, ok := s.kinds[r.Kind]; ok && k.Ended != nil {
 		s.h.Run(k.module, func() { k.Ended(r) })
 	}
 }
 
-// confirmed starts applying a confirmed change.
-func (s *Service) confirmed(r confirm.Record, by string) confirm.Record {
+// confirmed starts applying a confirmed change; one whose yes cannot be recorded waits on.
+func (s *Service) confirmed(r confirm.Record, by string) (confirm.Record, error) {
+	r.State, r.Decided, r.ConfirmedBy = confirm.Applying, s.h.Now(), by
+	if err := s.begin(r, "the yes to "+r.ID); err != nil {
+		return confirm.Record{}, err
+	}
 	if t := s.expiry[r.ID]; t != nil {
 		t.Stop()
 		delete(s.expiry, r.ID)
 	}
-	r.State, r.Decided, r.ConfirmedBy = confirm.Applying, s.h.Now(), by
-	s.save(r)
 	s.h.Log().Info("core.change", "a change was confirmed", "id", r.ID, "by", by)
 	s.next()
 	cur, _ := s.get(r.ID)
-	return cur
+	return cur, nil
 }
 
 // next starts every applying change whose turn it is: one that none before it
@@ -1103,6 +1212,11 @@ func (s *Service) Records() ([]confirm.Record, error) {
 		out, err = confirm.List(tx.Tx, 0)
 		return err
 	})
+	for i := range out {
+		if r, ok := s.owed[out[i].ID]; ok {
+			out[i] = r
+		}
+	}
 	return out, err
 }
 
@@ -1203,7 +1317,11 @@ func (s *Service) Confirm(by Caller, viaTool, tty bool, a ConfirmArgs) (StateRep
 	if a.Yes && !viaTool {
 		who += ", by --yes"
 	}
-	out := s.reply(s.confirmed(r, who))
+	cur, err := s.confirmed(r, who)
+	if err != nil {
+		return StateReply{}, err
+	}
+	out := s.reply(cur)
 	if viaTool {
 		out.Said, _ = confirm.Question(r)
 	}
@@ -1226,7 +1344,10 @@ func (s *Service) Reject(by Caller, id string) (StateReply, error) {
 		return StateReply{}, err
 	}
 	if stalled(r) && s.running[r.ID] == 0 {
-		return s.stateOf(s.stop(r, by)), nil
+		if r, err = s.stop(r, by); err != nil {
+			return StateReply{}, err
+		}
+		return s.stateOf(r), nil
 	}
 	if k := s.kinds[r.Kind]; r.State == confirm.Applying && k.Stop != nil && k.Stop(r) {
 		out := s.stateOf(r)
@@ -1242,22 +1363,28 @@ func (s *Service) Reject(by Caller, id string) (StateReply, error) {
 		return out, nil
 	}
 	r.State, r.Decided, r.ConfirmedBy = confirm.Rejected, s.h.Now(), by.String()
-	s.end(r)
+	if err := s.begin(r, "the no to "+r.ID); err != nil {
+		return StateReply{}, err
+	}
+	s.ended(r)
 	s.h.Log().Info("core.change", "a change was rejected", "id", r.ID)
 	return s.reply(r), nil
 }
 
 // stop ends a stalled change: it is not retried, its event closes and the
 // changes waiting behind it proceed.
-func (s *Service) stop(r confirm.Record, by Caller) confirm.Record {
-	s.dropRetry(r.ID)
+func (s *Service) stop(r confirm.Record, by Caller) (confirm.Record, error) {
 	r.State, r.Decided, r.ConfirmedBy, r.Reason, r.NextTry = confirm.Rejected, s.h.Now(), by.String(), reasonStoppedApply, time.Time{}
-	s.end(r)
+	if err := s.begin(r, "the no to "+r.ID); err != nil {
+		return confirm.Record{}, err
+	}
+	s.dropRetry(r.ID)
+	s.ended(r)
 	delete(s.order, r.ID)
 	s.h.Resolve(CodeApplyStalled, "", r.ID)
 	s.h.Log().Info("core.change", "a stalled change was ended by a rejection", "id", r.ID, "steps", r.Progress)
 	s.next()
-	return r
+	return r, nil
 }
 
 // Withdraw ends a pending change its own module found moot (a direct edit

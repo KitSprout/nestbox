@@ -1,10 +1,12 @@
 package coretest
 
 import (
+	"strings"
 	"sync"
 
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
+	"nestbox/internal/fakeclaude"
 )
 
 // SignalLog is a module that records the hook signals of the events it
@@ -52,4 +54,15 @@ func (l launcher) Start(c core.Core) error {
 		d.Exe, d.Cwd, d.Args = string(l), "/srv/"+folder, []string{"remote-control", "--name", folder}
 	}))
 	return nil
+}
+
+// Woken is a prompt by which a hook that wrote said wakes its session, in Claude Code's
+// words.
+func Woken(said string) string {
+	for _, s := range fakeclaude.Samples() {
+		if s.Name == "hook_feedback" {
+			return strings.NewReplacer("{{command}}", "Stop", "{{text}}", said).Replace(s.Text)
+		}
+	}
+	panic("no sample of it")
 }

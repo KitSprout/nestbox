@@ -99,6 +99,10 @@ var readers = map[string]func(string) any{
 	"option_refused": func(s string) any { return OptionRefused([]byte(s)) },
 	"login_address":  func(s string) any { return LoginURL([]byte(s + "\n")) },
 	"own_prompt":     func(s string) any { return [2]bool{OwnPrompt(s), PromptOfSession(s)} },
+	"hook_feedback": func(s string) any {
+		said, _ := Woken(s)
+		return [2]any{said, OwnPrompt(s)}
+	},
 	"failed_turn": func(s string) any {
 		class, _ := jsonOf(s)["error"].(string)
 		return [2]bool{LoginFailed(class), LimitMet(class)}
@@ -295,6 +299,7 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"own_prompt/background":    {with: []string{"text", "done"}, want: [2]bool{true, false}},
 		"own_prompt/idle":          {with: []string{"text", "web"}, want: [2]bool{true, false}},
 		"own_prompt/limit":         {want: [2]bool{true, false}},
+		"hook_feedback":            {with: []string{"command", "SessionStart:startup", "text", "hi\nthere\n"}, want: [2]any{"hi\nthere", true}},
 		"failed_turn/login":        {want: [2]bool{true, false}},
 		"failed_turn/organization": {want: [2]bool{true, false}},
 		"failed_turn/limit":        {want: [2]bool{false, true}},
@@ -324,6 +329,8 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 			"session", "local-a", "version", "2.1.358"}, want: recordLine{Prompt: Prompt{Text: "hi", BySystem: true}}},
 		"transcript_record/user_outside": {with: []string{"text", "hi", "uuid", "u1", "time", "2026-12-28T10:00:00Z",
 			"session", "local-a", "version", "2.1.355"}, want: recordLine{Prompt: Prompt{Text: "hi", BySystem: true}}},
+		"transcript_record/user_wake": {with: []string{"text", "hi", "uuid", "u1", "time", "2026-12-28T10:00:00Z",
+			"session", "local-a", "version", "2.1.352"}, want: recordLine{Prompt: Prompt{Text: "hi"}}},
 		"transcript_record/answer_own": {with: []string{"id", "msg_1", "text", "done", "uuid", "u2",
 			"time", "2026-12-28T10:00:00Z", "session", "local-a", "version", "2.1.358"}, want: recordLine{Count: OwnAnswer{At: at}}},
 		"transcript_record/answer_sidechain": {with: []string{"model", "model-a", "id", "msg_1", "text", "done", "uuid", "u2",
