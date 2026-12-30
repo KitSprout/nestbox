@@ -103,7 +103,7 @@ func TestTheSystemServiceStopsOnASignalAndLeavesNothingRunning(t *testing.T) {
 				t.Fatalf("the system service process exited with %v\n%s", err, m.systemServiceOutput())
 			}
 			if !eventually(func() bool { return len(m.group()) == 0 }) {
-				t.Fatalf("still running after the system service stopped: %v", pids(m.group()))
+				t.Fatalf("still running after the system service stopped:%s", m.left())
 			}
 			r := m.command("status")
 			if r.code != 4 || !strings.Contains(r.stderr, "not running") {
