@@ -1182,8 +1182,8 @@ func TestNoServiceIsLeftWhereADamagedJournalSendsTheProcessBack(t *testing.T) {
 	}
 	eventually(t, "the way back", func() bool { h.clk.Advance(h.retry(9)); return len(execs) > 0 })
 	c := h.waitExec(execs, ownExe(t))
-	if proc.Alive(sysProcs, a.PID, a.Start) || len(c.state.Services) != 0 {
-		t.Errorf("left at the hand-over: %+v, alive %v", c.state.Services, proc.Alive(sysProcs, a.PID, a.Start))
+	if stillRuns(a.PID, a.Start, a.Run) || len(c.state.Services) != 0 {
+		t.Errorf("left at the hand-over: %+v, alive %v", c.state.Services, stillRuns(a.PID, a.Start, a.Run))
 	}
 }
 

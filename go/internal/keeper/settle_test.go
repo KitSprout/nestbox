@@ -10,7 +10,6 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
-	"nestbox/internal/proc"
 )
 
 // blocked has path not be written until the function it returns is called: what stands there
@@ -112,7 +111,7 @@ func TestAServiceStartedWhileNothingCouldBeWrittenIsEndedByTheNextKeeper(t *test
 	}
 	h := startHarness(t, l)
 	h.hello()
-	if proc.Alive(sysProcs, ev.PID, ev.Start) {
+	if stillRuns(ev.PID, ev.Start, ev.Run) {
 		t.Errorf("the service goes on; log:\n%s", h.logText())
 	}
 }
