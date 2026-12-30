@@ -7,12 +7,12 @@ package notice
 import (
 	"errors"
 	"fmt"
-	"nestbox/internal/ccsettings"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
 
+	"nestbox/internal/ccsettings"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/inbox/items"

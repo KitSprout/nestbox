@@ -61,8 +61,8 @@ func (o *otherTool) Begin(b reach.Begin, done func(error)) bool {
 func (*otherTool) Text(w reach.Words) string { return fmt.Sprintf("case %d", w.Case) }
 func (*otherTool) Says(why reach.Why) string { return "another tool: " + string(why) }
 
-// A second way into sessions, beside the one that is there: messages come in, are shown and
-// are told of through it, and the inbox knows no more of it than package reach has.
+// A second way into sessions, beside the one that is there: messages come in and are
+// shown through it, and the inbox knows no more of it than package reach has.
 func TestMessagesComeInThroughAnotherToolsWay(t *testing.T) {
 	t.Parallel()
 	const automatic, asks = "defaults.deliver = [{way = \"automatic\"}]\n", "defaults.deliver = [{way = \"ask_first\"}]\n"
@@ -94,6 +94,7 @@ func TestMessagesComeInThroughAnotherToolsWay(t *testing.T) {
 		t.Errorf("given: %s", text)
 	}
 	side.Arrived("a", "t1")
+	side.Look()
 	if got := w.state(id); got != "read" {
 		t.Errorf("the message is %s", got)
 	}

@@ -1,9 +1,9 @@
 package inbox
 
 // A session for a message that an item of a delivery list gives a new one. The plan says
-// which are due; here one is asked for, without a prompt. Once it is there it is asked to begin a
-// turn, in which it is given the messages as any other session is. What it is for is recorded with the opening itself, so a restart in between opens
-// none twice.
+// which are due; here one is asked for, without a prompt. Once it is there it is asked to
+// begin a turn, in which it is given the messages as any other session is. What it is for is
+// recorded with the opening itself, so a restart in between opens none twice.
 
 import (
 	"errors"
@@ -205,7 +205,7 @@ func (m *Module) begin(l plan.Line) {
 			if before.Unseen { // the one before was lost
 				way.Missed(reach.Missed{Session: session, Folder: folder, Unseen: true})
 			}
-			m.look()
+			m.lookSoon()
 			return
 		}
 		m.c.Log().Info("inbox.line", "a new session could not be given its line; it is tried again", "session", session, "reason", err.Error())

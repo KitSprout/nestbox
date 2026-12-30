@@ -2,12 +2,12 @@ package subscribe
 
 import (
 	"fmt"
-	"nestbox/internal/core/reach"
 	"slices"
 	"strings"
 	"time"
 
 	"nestbox/internal/core/change"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/lists"

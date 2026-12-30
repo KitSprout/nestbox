@@ -2,12 +2,12 @@ package inbox_test
 
 import (
 	"fmt"
-	"nestbox/internal/coretest/claudeways"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/decl"
 	"nestbox/internal/inbox"
 )

@@ -2,7 +2,6 @@ package inbox_test
 
 import (
 	"fmt"
-	"nestbox/internal/coretest/claudeways"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/turns"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/inbox"
 	"nestbox/internal/ipc"
 )

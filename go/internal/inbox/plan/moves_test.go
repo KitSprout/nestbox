@@ -1,11 +1,11 @@
 package plan_test
 
 import (
-	"nestbox/internal/coretest/claudeways"
 	"testing"
 	"time"
 
 	"nestbox/internal/core/turns"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/inbox/items"
 	. "nestbox/internal/inbox/plan"
 	"nestbox/internal/schedule"

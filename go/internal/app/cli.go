@@ -8,7 +8,6 @@ import (
 	"io"
 	"maps"
 	"math"
-	"nestbox/internal/claudeway"
 	"os"
 	"syscall"
 
@@ -18,6 +17,7 @@ import (
 	"nestbox/internal/bootfile"
 	"nestbox/internal/capabilities"
 	"nestbox/internal/changes"
+	"nestbox/internal/claudeway"
 	"nestbox/internal/cli"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"

@@ -3,7 +3,6 @@ package plan_test
 import (
 	"fmt"
 	"math/rand"
-	"nestbox/internal/coretest/claudeways"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/turns"
+	"nestbox/internal/coretest/claudeways"
 	. "nestbox/internal/inbox/plan"
 )
 

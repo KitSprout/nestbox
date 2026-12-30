@@ -17,6 +17,8 @@ func TestWhatGoesByClaudeCodeIsFound(t *testing.T) {
 		"var a = \"Stop\"":                                           "",
 		"import \"nestbox/internal/decl\"\nvar a = decl.HookStop":    "uses decl.HookStop in line 3",
 		"import \"nestbox/internal/decl\"\nvar a = decl.HookRequest": "",
+		"import d \"nestbox/internal/decl\"\nvar a = d.HookStop":     "uses decl.HookStop in line 3",
+		"import \"nestbox/internal/decl\"\nvar a decl.HookEvent":     "",
 		"import \"nestbox/internal/decl\"\nvar a = decl.Hook":        "",
 	} {
 		if got, err := namesClaude("nestbox")("x.go", []byte("package x\n"+src)); got != want || err != nil {

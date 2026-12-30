@@ -1,7 +1,6 @@
 package inbox_test
 
 import (
-	"nestbox/internal/coretest/claudeways"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"nestbox/internal/core/question"
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/store"

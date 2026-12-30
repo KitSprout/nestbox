@@ -2,11 +2,11 @@ package plan
 
 import (
 	"maps"
-	"nestbox/internal/core/reach"
 	"slices"
 	"strconv"
 	"time"
 
+	"nestbox/internal/core/reach"
 	"nestbox/internal/inbox/items"
 )
 

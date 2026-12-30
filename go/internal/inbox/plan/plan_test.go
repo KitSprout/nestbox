@@ -2,15 +2,15 @@ package plan_test
 
 import (
 	"fmt"
-	"nestbox/internal/core/reach"
-	"nestbox/internal/coretest/claudeways"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"nestbox/internal/core/reach"
 	"nestbox/internal/core/turns"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/inbox/items"
 	. "nestbox/internal/inbox/plan"
 )

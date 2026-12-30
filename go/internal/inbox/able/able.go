@@ -4,11 +4,11 @@
 package able
 
 import (
-	"nestbox/internal/core/reach"
 	"slices"
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/turns"
 	"nestbox/internal/inbox/plan"
@@ -59,9 +59,9 @@ func Limits(read records.UsageLimit, sessions []records.SessionRecord, inUse fun
 	return account, own
 }
 
-// Opens says whether a session can be opened for messages, as far as is known.
+// Opens says whether a session can be opened for messages in some folder, as far as is known.
 func Opens(c core.Core) bool {
-	return !slices.ContainsFunc(core.Ways(c), func(w reach.Way) bool { return !w.Opens() })
+	return len(core.Ways(c)) == 0 || slices.ContainsFunc(core.Ways(c), reach.Way.Opens)
 }
 
 // Behind is why no new session opens yet, where all that work wait for the user.

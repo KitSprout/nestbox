@@ -1,12 +1,12 @@
 package plan_test
 
 import (
-	"nestbox/internal/coretest/claudeways"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/inbox/items"
 	. "nestbox/internal/inbox/plan"
 	"nestbox/internal/schedule"

@@ -1,7 +1,6 @@
 package plan
 
 import (
-	"nestbox/internal/core/reach"
 	"slices"
 	"time"
 
@@ -364,7 +363,7 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 				s.BoxLost = own.Ended
 			}
 			end(NoBox, own.Ended)
-			p.plan.Changes[len(p.plan.Changes)-1].Ran = p.can(s, KindQuestion).Why != reach.Denied
+			p.plan.Changes[len(p.plan.Changes)-1].Ran = !p.can(s, KindQuestion).Denied
 		default:
 			quiet := q.at
 			if s.Signalled.After(quiet) {

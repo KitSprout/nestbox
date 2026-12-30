@@ -1,13 +1,13 @@
 package inbox_test
 
 import (
-	"nestbox/internal/coretest/claudeways"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/claudeways"
 )
 
 // A session is woken by a hook of nestbox's that waits there; its line goes to its socket

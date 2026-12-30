@@ -7,10 +7,10 @@ package lists
 import (
 	"encoding/json"
 	"fmt"
-	"nestbox/internal/ccsettings"
 	"slices"
 	"time"
 
+	"nestbox/internal/ccsettings"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/inbox/items"

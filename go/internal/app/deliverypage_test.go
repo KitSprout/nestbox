@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"nestbox/internal/coretest/claudeways"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/decl"
 	"nestbox/internal/extensions"
 	"nestbox/internal/extensions/disk"

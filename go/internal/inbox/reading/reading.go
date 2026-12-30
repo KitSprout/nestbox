@@ -4,13 +4,13 @@ package reading
 
 import (
 	"fmt"
-	"nestbox/internal/core/reach"
 	"strings"
 	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/opened"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/events"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/able"

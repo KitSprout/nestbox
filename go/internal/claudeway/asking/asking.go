@@ -8,12 +8,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"nestbox/internal/core/reach"
 	"slices"
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudetext"
 	line "nestbox/internal/core/question"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/decl"
 )
 

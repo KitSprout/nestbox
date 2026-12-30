@@ -79,7 +79,10 @@ var claudeImports = []string{"claudetext", "claudecli", "claudecheck"}
 // claudeWords are names of Claude Code's own, of its hooks, modes, tools, settings and fields,
 // that mean nothing else. A mode or an event named by an everyday word is not among them.
 var claudeWords = regexp.MustCompile(`\b(SessionStart|SessionEnd|UserPromptSubmit|PreToolUse|PostToolUse|StopFailure|SubagentStart|SubagentStop|MessageDisplay|` +
-	`AskUserQuestion|dontAsk|bypassPermissions|acceptEdits|crossSessionInbound|asyncRewake|displayContent|additionalContext|hookSpecificOutput)\b`)
+	`AskUserQuestion|permission_prompt|dontAsk|bypassPermissions|acceptEdits|crossSessionInbound|asyncRewake|displayContent|additionalContext|hookSpecificOutput)\b`)
+
+// noEvent are the names of package decl that begin as those of the hook events do.
+var noEvent = []string{"Hook", "HookRequest", "HookEvent"}
 
 // namesClaude says where one Go file first goes by Claude Code; "" where it does not.
 func namesClaude(module string) func(name string, src []byte) (string, error) {
@@ -89,8 +92,12 @@ func namesClaude(module string) func(name string, src []byte) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		decls := "decl"
 		for _, imp := range f.Imports {
 			path, _ := strconv.Unquote(imp.Path.Value)
+			if path == module+"/internal/decl" && imp.Name != nil {
+				decls = imp.Name.Name
+			}
 			if in, is := strings.CutPrefix(path, module+"/internal/"); is && slices.Contains(claudeImports, in) {
 				return "imports " + in, nil
 			}
@@ -103,7 +110,7 @@ func namesClaude(module string) func(name string, src []byte) (string, error) {
 					at = fmt.Sprintf("has the word %s in line %d", w, fset.Position(x.Pos()).Line)
 				}
 			case *ast.SelectorExpr: // an event of its hooks, by the constant
-				if id, ok := x.X.(*ast.Ident); ok && at == "" && id.Name == "decl" && strings.HasPrefix(x.Sel.Name, "Hook") && x.Sel.Name != "Hook" && x.Sel.Name != "HookRequest" {
+				if id, ok := x.X.(*ast.Ident); ok && at == "" && id.Name == decls && strings.HasPrefix(x.Sel.Name, "Hook") && !slices.Contains(noEvent, x.Sel.Name) {
 					at = fmt.Sprintf("uses decl.%s in line %d", x.Sel.Name, fset.Position(x.Pos()).Line)
 				}
 			}

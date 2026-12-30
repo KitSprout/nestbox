@@ -5,7 +5,6 @@ package sessions
 import (
 	"errors"
 	"maps"
-	"nestbox/internal/core/reach"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/opened"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/core/records"
 	"nestbox/internal/inbox/able"
 	"nestbox/internal/inbox/parties"

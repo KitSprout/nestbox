@@ -3,12 +3,12 @@ package inbox_test
 import (
 	"errors"
 	"fmt"
-	"nestbox/internal/coretest/claudeways"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/plan"

@@ -8,10 +8,10 @@
 package plan
 
 import (
-	"nestbox/internal/core/reach"
 	"slices"
 	"time"
 
+	"nestbox/internal/core/reach"
 	"nestbox/internal/core/turns"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/schedule"

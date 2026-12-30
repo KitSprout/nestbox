@@ -353,5 +353,4 @@ func (m *Module) Arrived(session, id string) {
 	if err != nil {
 		m.c.Log().WarnErr("inbox.deliver", logx.Code(err, "db_write"), "delivered messages could not be marked read")
 	}
-	m.look()
 }

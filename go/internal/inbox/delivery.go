@@ -299,6 +299,9 @@ func (m *Module) look() {
 	m.act(m.plan(nil))
 }
 
+// lookSoon is look after what is being done: a way can answer before the plan at hand is through.
+func (m *Module) lookSoon() { m.c.At(m.c.Now(), core.Act, "inbox.plan", m.look) }
+
 // act does what a plan that knew nothing of the sessions' own records wants done.
 func (m *Module) act(p plan.Plan) {
 	now := m.c.Now()
@@ -365,11 +368,15 @@ func (m *Module) readRecords() {
 	core.Go(m.c, "inbox.sessions", coredecl.DeliveryAckWait, core.Ways(m.c),
 		func(ctx context.Context, ways []reach.Way) ([]reach.State, error) {
 			open := make([]reach.State, len(ways))
-			for i, w := range ways {
-				var err error
-				if open[i], err = w.Read(ctx); err != nil {
-					return nil, err
+			var failed error
+			for i, w := range ways { // one that cannot be read leaves the others' as they are
+				state, err := w.Read(ctx)
+				if open[i] = state; err != nil {
+					failed = err
 				}
+			}
+			if failed != nil && !slices.ContainsFunc(open, func(s reach.State) bool { return s != nil }) {
+				return nil, failed
 			}
 			return open, nil
 		},
@@ -394,7 +401,8 @@ func (m *Module) readRecords() {
 		})
 }
 
-// writeLine has a session begin the turn of a line. Its rows are stored first, so that a restart in between writes none twice, and taken back when the line cannot be given.
+// writeLine has a session begin the turn of a line. Its rows are stored first, so that a restart
+// in between writes none twice, and taken back when the line cannot be given.
 func (m *Module) writeLine(l plan.Line) {
 	if l.New {
 		m.begin(l)
@@ -448,13 +456,13 @@ func (m *Module) writeLine(l plan.Line) {
 	if !core.WayOf(m.c, folder).Begin(reach.Begin{Session: session, Folder: folder, Kind: l.Kind, ID: reach.ID(at), Messages: len(l.What), Unseen: l.Unseen}, func(err error) {
 		if err == nil {
 			m.c.Log().Info("inbox.line", "a session was given a line of nestbox's", "session", session, "kind", string(l.Kind), "messages", len(l.What), "unseen", l.Unseen)
-			m.look() // when to look whether it was taken
+			m.lookSoon() // when to look whether it was taken
 			return
 		}
 		m.c.Log().Info("inbox.line", "a line could not be written to a session; it is tried again", "session", session, "kind", string(l.Kind), "reason", err.Error())
 		m.unwritten(l, session, at)
 		m.holdBack(session, folder, !l.Unseen && !errors.Is(err, reach.ErrNotNow))
-		m.look()
+		m.lookSoon()
 	}) {
 		m.unwritten(l, session, at)
 	}

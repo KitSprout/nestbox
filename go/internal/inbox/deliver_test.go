@@ -2,7 +2,6 @@ package inbox_test
 
 import (
 	"fmt"
-	"nestbox/internal/coretest/claudeways"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/events"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"

@@ -118,7 +118,7 @@ func (q *asked) any() {
 	case q.NoRecord:
 		q.out.Why = reach.NoRecord
 	}
-	q.out.May, q.out.Unseen = q.out.Why == "", hook
+	q.out.May, q.out.Unseen, q.out.Denied = q.out.Why == "", hook, asks && q.DontAsk
 	if lacks := q.Line.No && !hook || asks && q.Question.No; lacks {
 		q.out.Why, q.out.Trial = reach.NoVersion, true
 		q.out.May = q.out.May && (hook || q.tries(q.Line)) && (!asks || q.tries(q.Question))

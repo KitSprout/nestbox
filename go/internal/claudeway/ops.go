@@ -69,6 +69,7 @@ func (m *Module) delivered(call *core.Call) {
 	m.c.Notify(core.NotifyTextArrived, a.ID)
 	inbox.Arrived(call.Caller.Session, a.ID)
 	call.Reply(struct{}{})
+	inbox.Look()
 }
 
 // noticeOp gives the hook what the user is shown now.

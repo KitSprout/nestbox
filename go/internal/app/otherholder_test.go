@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"nestbox/internal/claudeway"
 	"net"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"testing"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudeway"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/hooktext"

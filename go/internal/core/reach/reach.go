@@ -67,7 +67,8 @@ type Way interface {
 	// Limited says that a turn that failed with the class met a usage limit.
 	Limited(class string) bool
 	// Begin has a session begin a turn, or take the messages into the one that runs. done
-	// gets, in the loop, why it was not asked to. false: not now, and done is not called.
+	// gets, in the loop, why it was not asked to, or nil; it can be called before Begin returns.
+	// false: not now, and done is not called.
 	Begin(b Begin, done func(error)) bool
 	// Missed tells that a session did not do what it was asked to.
 	Missed(m Missed)
@@ -144,8 +145,9 @@ type Answer struct {
 	// Ready: it can be asked at this moment, else maybe At. Blind: what it does needs no look.
 	Ready, Blind bool
 	At           time.Time
-	// Unseen: the user sees nothing of what asks it.
-	Unseen bool
+	// Unseen: the user sees nothing of what asks it. Denied: its mode denies the question that
+	// was asked about, whatever else is so.
+	Unseen, Denied bool
 	// Look is when the answer can be another; zero for no certain time.
 	Look time.Time
 }
@@ -218,7 +220,7 @@ type Inbox interface {
 	Answered(a Answered)
 	// Give is what the session is given now.
 	Give(m Moment) Gift
-	// Arrived: the text of that id reached the session.
+	// Arrived: the text of that id reached the session. Look is called after it.
 	Arrived(session, id string)
 	// Show is what the user is to be shown now.
 	Show(p Place) Shown

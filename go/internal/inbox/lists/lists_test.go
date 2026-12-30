@@ -1,11 +1,11 @@
 package lists
 
 import (
-	"nestbox/internal/core/reach"
 	"strings"
 	"testing"
 	"time"
 
+	"nestbox/internal/core/reach"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/settings"
 )

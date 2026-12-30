@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"nestbox/internal/claudeway"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +12,7 @@ import (
 
 	"nestbox/internal/changes"
 	"nestbox/internal/changes/values"
+	"nestbox/internal/claudeway"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"nestbox/internal/textfmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +13,7 @@ import (
 
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
+	"nestbox/internal/textfmt"
 )
 
 var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)

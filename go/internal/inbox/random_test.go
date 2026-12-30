@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"maps"
 	"math/rand"
-	"nestbox/internal/coretest/claudeways"
 	"os"
 	"regexp"
 	"slices"
@@ -28,6 +27,7 @@ import (
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/inbox"
 	"nestbox/internal/store"
 )
