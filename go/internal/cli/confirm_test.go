@@ -125,7 +125,7 @@ func TestChangesConfirmLeavesTheChangePendingUnlessTheAnswerIsYes(t *testing.T) 
 		if res.code != tc.code {
 			t.Errorf("%s: exit %d, want %d", name, res.code, tc.code)
 		}
-		contains(t, name, res.out, "The change is still pending.\n")
+		contains(t, name, res.out, "Not confirmed; the change is still pending. To refuse it: nestbox changes reject "+id+"\n")
 		if w.stateOf(id) != "pending" || w.callsOf("changes_reject") != 0 {
 			t.Errorf("%s: state %q, %d rejects", name, w.stateOf(id), w.callsOf("changes_reject"))
 		}

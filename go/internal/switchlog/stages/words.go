@@ -14,7 +14,7 @@ import (
 var Begins = map[string]string{
 	switchlog.StageFetch:    "Placing nestbox %s...",
 	switchlog.StageCheck:    "Checking this host for nestbox %s...",
-	switchlog.StageWarden:   "Starting the warden of nestbox %s...",
+	switchlog.StageWarden:   "Starting the background process of nestbox %s...",
 	switchlog.StageServices: "Restarting the services on nestbox %s...",
 	switchlog.StageBackup:   "Copying the stored data before nestbox %s converts it...",
 	switchlog.StageConvert:  "Converting the stored data for nestbox %s...",
@@ -54,7 +54,7 @@ var InOrder = []string{switchlog.StageFetch, switchlog.StageCheck, switchlog.Sta
 var does = map[string]string{
 	switchlog.StageFetch:    "placing its program",
 	switchlog.StageCheck:    "the check of this host",
-	switchlog.StageWarden:   "starting its warden",
+	switchlog.StageWarden:   "starting its background process",
 	switchlog.StageServices: "restarting the services",
 	switchlog.StageBackup:   "copying the stored data",
 	switchlog.StageConvert:  "converting the stored data",

@@ -83,7 +83,7 @@ var limits = []decl.Limit{
 	{Name: "blocked_reachable_as_root", AsRoot: true,
 		Text: "Running as root, commands can open the stored blocked content or run the reading command."},
 	{Name: "blocked_not_recorded_while_down",
-		Text: "What is refused while the warden is not running is not recorded."},
+		Text: "What is refused while nestbox's background process is not running is not recorded."},
 }
 
 var migrations = []decl.Migration{

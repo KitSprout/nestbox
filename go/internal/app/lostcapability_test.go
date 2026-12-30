@@ -117,11 +117,11 @@ func TestAVersionThatNoLongerNamesTheEndOfTheLogin(t *testing.T) {
 		}
 		if evs := h.EventsOf("claude_capability_lost"); len(evs) != told {
 			t.Errorf("%s: %d events, want %d: %+v", when, len(evs), told, evs)
-		} else if told > 0 && !strings.HasPrefix(evs[0].What, "Claude Code "+freshV+" no longer gives the time by which your login ends; ") {
+		} else if told > 0 && !strings.HasPrefix(evs[0].What, "Claude Code "+freshV+" no longer gives the time by which your login ends, so ") {
 			t.Errorf("%s: told %q", when, evs[0].What)
 		}
 	}
-	const listed = "the time by which your login ends; the day that Claude Code's text gives is used"
+	const listed = "the time by which your login ends, so the day that Claude Code's text gives is used"
 	look("before", time.Second, "", 0, "2027-01-30 10:00")
 	host.inUse = freshV
 	host.c.Publish(facts.SetClaudeInUse(freshV))

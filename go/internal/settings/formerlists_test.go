@@ -154,7 +154,7 @@ func TestASenderGetsTheNameItHasNow(t *testing.T) {
 		}
 	}
 	if len(told) != 4 || !strings.Contains(told[0], "the sender cse_gone") || !strings.Contains(told[2], "the sender cse_lost") ||
-		!strings.Contains(told[3], "In entry.deliver (entry) the time 09:00, 18:00 is gone") {
+		!strings.Contains(told[3], "In entry.deliver (entry) the times 09:00 and 18:00 no longer count, and messages no longer wait for them.") {
 		t.Errorf("told %q", told)
 	}
 }

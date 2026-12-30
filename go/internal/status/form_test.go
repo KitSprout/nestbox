@@ -188,7 +188,7 @@ func TestAMarkThatNeedsTheUserIsNotHiddenOnANarrowTerminal(t *testing.T) {
 		Folders: []map[string]any{with("entry", "online", ""), with("web", "starting", "waiting_environment"), with("old", "disabled", "")}}
 	got := lines(status.DefaultText(d, taipei, ""))
 	for i, want := range []string{"entry  online  0  -  -  other account, settings fell back, also served by hand, Claude Code 2.1.300, nestbox 1.3.0, limited",
-		"web  starting  0  -  -  other account, settings fell back, also served by hand, waiting for the login shell's environment on 2.1.300",
+		"web  starting  0  -  -  other account, settings fell back, also served by hand, waiting for the login shell's environment on Claude 2.1.300",
 		"old  disabled  0  -  -  disabled"} {
 		if got[3+i] != want {
 			t.Errorf("line %q, want %q", got[3+i], want)
@@ -200,7 +200,7 @@ func TestAMarkThatNeedsTheUserIsNotHiddenOnANarrowTerminal(t *testing.T) {
 			t.Logf("%d columns\n%s", width, text)
 		}
 		head, _, _ := strings.Cut(text, "\n\n") // it wraps, and nothing of it is cut
-		if words := strings.Join(strings.Fields(head), " "); !strings.Contains(words, "login valid unclaimed 2 failed messages 1 late reports 1 extension problem: notes, share zone +08:00") {
+		if words := strings.Join(strings.Fields(head), " "); !strings.Contains(words, "login valid inbox 2 unclaimed, 1 failed 1 late report extension problem: notes, share zone +08:00") {
 			t.Errorf("the host line at %d columns:\n%s", width, text)
 		}
 		if strings.Count(text, "other account") != 2 {

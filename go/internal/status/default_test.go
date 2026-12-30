@@ -157,13 +157,13 @@ func TestADownFolderGivesTheCauseOfItsStateWithOrWithoutAnEventOfItsOwn(t *testi
 			fol("web", "down", map[string]any{"reason": "exit 1", "claude_version": "2.1.348"})},
 		Events: []status.EventItem{disk(1)}}
 	got := lines(status.DefaultText(d, taipei, ""))
-	if got[4] != "web  down  0  -  -  exit 1 on 2.1.348" {
+	if got[4] != "web  down  0  -  -  exit 1 on Claude 2.1.348" {
 		t.Errorf("no event of its own: %q", got[4])
 	}
 	d.Events = append(d.Events, status.EventItem{ID: 3, Code: "folder_down", Kind: "action", Folder: "web",
 		What: "web has been down for 20 minutes.", ToDo: "Run nestbox restart web.", Brief: "down 20m"})
 	got = lines(status.DefaultText(d, taipei, ""))
-	if got[4] != "web  down  0  -  1  exit 1 on 2.1.348" {
+	if got[4] != "web  down  0  -  1  exit 1 on Claude 2.1.348" {
 		t.Errorf("with its own event: %q", got[4])
 	}
 	if strings.Join(got[5:], "\n") != "\nCODE  MESSAGE\ndisk_low  9.4% free (limit 10%)\n\nWhat to do: nestbox events" {
@@ -241,14 +241,14 @@ func TestARolloutShowsBothVersionsTheStageAndTheProgressAndADifferentVersionIsTh
 		fol("docs", "online", map[string]any{"claude_version": "2.1.300"}),
 		fol("old", "disabled", map[string]any{"claude_version": "unknown"})}}
 	got := lines(status.DefaultText(d, time.UTC, ""))
-	if got[0] != "box  online  nestbox 1.4.0  Claude Code 2.1.339 -> 2.1.340 (rollout 1/3)  login valid  zone +00:00" {
+	if got[0] != "box  online  nestbox 1.4.0  Claude Code 2.1.339 -> 2.1.340 (restarting the others; 1 of 3 folders on it)  login valid  zone +00:00" {
 		t.Errorf("host line %q", got[0])
 	}
 	if got[5] != "docs  online  0  -  -  Claude Code 2.1.300" || got[4] != "web  online  0  -  -  -" || got[6] != "old  disabled  0  -  -  disabled" {
 		t.Errorf("versions:\n%s", strings.Join(got, "\n"))
 	}
 	d.Host = host(switching("rollback"))
-	if got := lines(status.DefaultText(d, time.UTC, "")); got[0] != "box  online  nestbox 1.4.0  Claude Code 2.1.339 (rolling back from 2.1.340)  login valid  zone +00:00" {
+	if got := lines(status.DefaultText(d, time.UTC, "")); got[0] != "box  online  nestbox 1.4.0  Claude Code 2.1.339 (going back from 2.1.340)  login valid  zone +00:00" {
 		t.Errorf("rollback host line %q", got[0])
 	}
 }
@@ -261,7 +261,7 @@ func TestTheMarksOfAFolderAreItsWhy(t *testing.T) {
 		fol("d", "online", map[string]any{"limited": false}),
 		fol("e", "online", map[string]any{"other_nestbox_version": "1.3.0"})}}
 	got := lines(status.DefaultText(d, time.UTC, ""))
-	for i, want := range []string{"a  online  0  -  -  restart needed, other account, limited", "b  online  0  -  -  held: restart, settings fell back",
+	for i, want := range []string{"a  online  0  -  -  restart needed, other account, limited", "b  online  0  -  -  cannot restart now, settings fell back",
 		"c  online  0  -  -  Claude Code unknown", "d  online  0  -  -  -", "e  online  0  -  -  nestbox 1.3.0"} {
 		if got[3+i] != want {
 			t.Errorf("line %q, want %q", got[3+i], want)

@@ -25,7 +25,7 @@ type refuses struct {
 func (u *refuses) Call(api.Request) (api.Response, error) {
 	e := &api.Error{Code: u.code, Exit: api.ExitError, Message: "It manages nothing.", Where: "The ways out."}
 	if u.code == console.CodeWardenDown {
-		return api.Response{}, &api.Error{Code: u.code, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+		return api.Response{}, &api.Error{Code: u.code, Exit: api.ExitWardenDown, Message: "nestbox's background process is not running."}
 	}
 	return api.Response{V: 1, Error: e}, nil
 }
@@ -66,7 +66,7 @@ func TestAnUpdateBesideAWardenThatManagesNothingIsAnInstall(t *testing.T) {
 			want: api.UpdateResult{Outcome: "returned", From: "0.4.1", To: "0.5.0", Message: "It failed.", Stage: "convert", Code: "convert_failed"}},
 		"none is newer": {code: api.CodeNewerData, form: none, exit: api.ExitError, err: errors.New("There is no newer nestbox."), asks: true, says: "There is no newer nestbox.",
 			want: api.UpdateResult{Outcome: "failed", From: "0.4.1", Message: none.Message, Stage: "check", Code: "data_too_new", Detail: "why"}},
-		"the data is read":    {code: console.CodeWardenDown, exit: api.ExitWardenDown, asks: true, says: "The nestbox warden is not running."},
+		"the data is read":    {code: console.CodeWardenDown, exit: api.ExitWardenDown, asks: true, says: "nestbox's background process is not running."},
 		"another refusal":     {code: "not_allowed", form: updated, exit: api.ExitError, says: "It manages nothing."},
 		"a session's command": {code: api.CodeNewerData, form: updated, session: true, exit: api.ExitError, says: "It manages nothing."},
 		"no terminal":         {code: api.CodeNewerData, form: updated, piped: true, exit: api.ExitError, says: "It manages nothing."},

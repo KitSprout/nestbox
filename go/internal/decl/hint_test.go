@@ -4,6 +4,10 @@ import "testing"
 
 func TestAHintNamesTheCommandToATerminalAndTheToolToASession(t *testing.T) {
 	id := []HintArg{{Name: "id", Value: "<id>"}}
+	two := Hint{Text: "To answer: {do}", Command: "changes confirm", Args: id, Or: &Hint{Text: ", or: {do}", Command: "changes reject", Args: id}}
+	if of := two.HintAt("chg-1"); of.Or.Line("") != ", or: nestbox changes reject chg-1" || two.Or.Args[0].Value != "<id>" {
+		t.Errorf("the second command: %q, the hint itself %+v", of.Or.Line(""), two.Or)
+	}
 	for _, x := range []struct {
 		h                 Hint
 		tool              string

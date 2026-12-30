@@ -170,7 +170,7 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 		t.Fatalf("the system service no longer runs the new version after the move: %v %q", err, info.Exe)
 	}
 	if !eventually(func() bool {
-		return strings.Contains(m.command("version").stdout, "last switch: "+oldVersion+" to "+newVersion)
+		return strings.Contains(m.command("version").stdout, "last update: "+oldVersion+" to "+newVersion)
 	}) {
 		t.Errorf("the update is not told as the last switch:\n%s\n%s", m.command("version").stdout, m.logLines("switch.", "nestbox."))
 	}
@@ -428,7 +428,7 @@ func TestAFailedUpdateRollsBackWithAnEventAndServicesOnline(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.toldAs(t, fault{since: since, logged: []string{`"op":"switch.end"`, `"outcome":"returned"`, `"cid":"` + j.ID + `"`}, event: "nestbox_rolled_back",
-		says: "The switch to nestbox " + newVersion + " failed at its stage warden (start_failed)", state: "online"})
+		says: "The switch to nestbox " + newVersion + " failed while starting its background process (start failed)", state: "online"})
 	m.manager.down()
 }
 

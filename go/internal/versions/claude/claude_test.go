@@ -231,7 +231,7 @@ func TestTheUpdateListSaysWhatBecameOfTheVersionFound(t *testing.T) {
 	// Found while another version was being switched to: not fetched, so
 	// nothing failed.
 	e.m.ro = rollout.New("9.9.9", oldV, e.Clock.Now())
-	if got := e.m.stateWords(); got != "switching to 9.9.9: canary" {
+	if got := e.m.stateWords(); got != "switching to 9.9.9: trying it in one folder first" {
 		t.Errorf("during a switch: %q", got)
 	}
 	e.m.chk.outcome, e.m.chk.reason = e.m.take(newV, "", false)

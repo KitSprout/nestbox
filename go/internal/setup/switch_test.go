@@ -541,7 +541,7 @@ func TestAnInstallNamesTheExtensionsThatRest(t *testing.T) {
 	if _, err := m.change(); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, m.warn.String(), "notes 1.2.0 rests until it is updated: interface 1 is not served by this version; nestbox updates it after the switch where a version is out.\n")
+	contains(t, m.warn.String(), "notes 1.2.0 cannot run until it is updated: interface 1 is not served by this version. nestbox updates it after the switch, if a version that fits is out.\n")
 	if j := m.journal(); len(j.Extensions) != 1 || j.Extensions[0].Name != "notes" {
 		t.Errorf("the journal names %v", j.Extensions)
 	}
@@ -722,7 +722,7 @@ func TestAnInstallOfAnotherVersionAfterAnUninstallStartsItOnceTheLoginIsThere(t 
 	}
 	m.wantResult(switchlog.OutcomeDone, switchlog.StageDone, "")
 	m.wantLink("1.1.0")
-	contains(t, m.out.String(), "nestbox is installed. The entry is online in the Claude app")
+	contains(t, m.out.String(), "nestbox is installed. Its own folder, the entry, is online in the Claude app")
 }
 
 // jobWarden runs a job that may not be cut short when the switch is first

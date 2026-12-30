@@ -59,7 +59,7 @@ func TestSetupIsCompleteOnceTheEntryIsOnline(t *testing.T) {
 	if _, ok := m.rows("")[rowSetupComplete]; !ok {
 		t.Fatalf("no setup complete row: %v", m.rows(""))
 	}
-	contains(t, m.out.String(), "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
+	contains(t, m.out.String(), "nestbox is installed. Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, ")
 }
 
 func TestInstallWaitsForTheEntryToComeOnlineAndSaysOnceWhereItIsStuckAndWhy(t *testing.T) {
@@ -74,7 +74,7 @@ func TestInstallWaitsForTheEntryToComeOnlineAndSaysOnceWhereItIsStuckAndWhy(t *t
 	if strings.Count(out, "The entry is starting (registering).\n") != 1 || strings.Contains(out, "no warden") {
 		t.Errorf("want one line saying where the entry is stuck and why:\n%s", out)
 	}
-	contains(t, out, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
+	contains(t, out, "nestbox is installed. Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, ")
 	if _, ok := m.rows("")[rowSetupComplete]; !ok {
 		t.Fatal("setup is not recorded as complete")
 	}
@@ -94,7 +94,7 @@ func TestInstallWaitsOnWhileClaudeCodeRefusesTheEntryForNow(t *testing.T) {
 		strings.Contains(out, "already_served") {
 		t.Errorf("want one line saying what install waits for:\n%s", out)
 	}
-	contains(t, out, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
+	contains(t, out, "nestbox is installed. Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, ")
 }
 
 func TestAnEntryThatIsNotOnlineAfterClaudeCodesRefusalEndedIsSaidAfterTheWait(t *testing.T) {
@@ -105,7 +105,7 @@ func TestAnEntryThatIsNotOnlineAfterClaudeCodesRefusalEndedIsSaidAfterTheWait(t 
 	stop := advanceWhileBlocked(m, m.warden.looked(), reach.PollInterval)
 	err := m.run()
 	stop()
-	if err != nil || m.out.String() != "nestbox is installed. The entry is not online: registering.\n" {
+	if err != nil || m.out.String() != "nestbox is installed. Its own folder, the entry, is not online: registering.\n" {
 		t.Fatalf("the install ended with %v\n%s", err, m.out)
 	}
 	if n := m.warden.asked(); n < 22 || n > 28 {
@@ -123,7 +123,7 @@ func TestAnEntryRefusedWithoutEndIsNotWaitedForLongerThanAQuarterOfAnHour(t *tes
 	err := m.run()
 	stop()
 	if waited := m.clk.Now().Sub(began); err != nil || waited < 18*time.Minute || waited > 20*time.Minute ||
-		m.out.String() != "nestbox is installed. The entry is not online: waiting for Claude Code to accept it.\n" {
+		m.out.String() != "nestbox is installed. Its own folder, the entry, is not online: waiting for Claude Code to accept it.\n" {
 		t.Fatalf("the install ended after %s with %v\n%s", waited, err, m.out)
 	}
 	// Run again, it says how the entry is in the same words.
@@ -145,7 +145,7 @@ func TestAnEntryThatStaysOfflineIsNoFailureAndARerunWaitsAgain(t *testing.T) {
 	stop := advanceWhileBlocked(m, m.warden.looked(), reach.PollInterval)
 	err := m.run()
 	stop()
-	if err != nil || m.out.String() != "nestbox is installed. The entry is not online: registering.\n" {
+	if err != nil || m.out.String() != "nestbox is installed. Its own folder, the entry, is not online: registering.\n" {
 		t.Fatalf("%v\n%s", err, m.out)
 	}
 	contains(t, m.warn.String(), "Not done yet: waiting for the entry to come online. 'nestbox install' goes on from there.\n")
@@ -211,7 +211,7 @@ func TestAnInstallThatChangesTheVersionWaitsForTheEntryBeforeItSaysItIsOnline(t 
 	}
 	out := m.out.String() + m.warn.String()
 	contains(t, out, "Waiting for the services to come online: entry.")
-	contains(t, out, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
+	contains(t, out, "nestbox is installed. Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, ")
 	if strings.Contains(out, "Next: nestbox add") {
 		t.Errorf("a rerun offers the first install's next step:\n%s", out)
 	}

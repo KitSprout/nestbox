@@ -359,7 +359,7 @@ func TestTheFetchedProgramChecksTheExtensions(t *testing.T) {
 	if err != nil || len(r.Extensions) != 1 || len(p.journal().Extensions) != 1 {
 		t.Errorf("%v, the report names %v", err, r.Extensions)
 	}
-	contains(t, p.warn.String(), "notes 1.2.0 rests: nestbox 1.1.0 has a command of this name. Run 'nestbox extensions remove notes', then add it again with --as <another name>.\n")
+	contains(t, p.warn.String(), "notes 1.2.0 cannot run: nestbox 1.1.0 has a command of this name. Run 'nestbox extensions remove notes', then add it again with --as <another name>.\n")
 }
 
 // An update that waits for idle folders gives its place to a published version as well.

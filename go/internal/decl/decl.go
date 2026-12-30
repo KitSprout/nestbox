@@ -369,6 +369,9 @@ type List struct {
 	// FooterWhen, when set, shows the Footer only when a listed row holds
 	// all of these members with these values.
 	FooterWhen map[string]string
+	// FooterMany stands in the Footer's place where it applies to more than one row, for
+	// what is done to each on its own; one without a text leaves the Footer.
+	FooterMany Hint
 	// LimitArg is set for a list whose operation cuts its own rows: the
 	// command line sends the cut as the operation's "limit" argument (0 for
 	// no cap) and the reply tells "total" and "truncated", so a long record

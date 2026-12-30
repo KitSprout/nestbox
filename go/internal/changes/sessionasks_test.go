@@ -34,12 +34,12 @@ func TestEverySettingASessionAsksForWaitsForAYes(t *testing.T) {
 		holds      string // what host.toml holds once it is applied
 	}{
 		{"applied at once", changes.KindSetting, `{"key":"usage.interval","value":"20m"}`, true, "Set usage.interval to 20m now (currently 10m)?", `interval = "20m"`},
-		{"asked about", changes.KindSetting, `{"key":"defaults.messaging.scope","value":"folder"}`, false, "Set defaults.messaging.scope to folder now for every folder without its own (currently host)?", `scope = "folder"`},
+		{"asked about", changes.KindSetting, `{"key":"defaults.messaging.scope","value":"folder"}`, false, "Set defaults.messaging.scope to folder now for every folder without its own value (currently host)?", `scope = "folder"`},
 		{"one item", changes.KindSetting, `{"key":"blacklist.flags","add":["--a"]}`, false, "Add --a to blacklist.flags now?", `"--a"`},
 		{"several, none asked about", changes.KindMany, `{"changes":[{"key":"usage.interval","value":"20m"},{"key":"update.claude","value":"off"}]}`, true,
 			"Change 2 settings: usage.interval to 20m, update.claude to off.\n\nusage.interval: from 10m to 20m, now\nupdate.claude: from auto to off, now", `interval = "20m"`},
 		{"several, one asked about", changes.KindMany, `{"changes":[{"key":"usage.interval","value":"20m"},{"key":"defaults.messaging.scope","value":"folder"}]}`, false,
-			"Change 2 settings: usage.interval to 20m, defaults.messaging.scope to folder for every folder without its own.\n\nusage.interval: from 10m to 20m, now\ndefaults.messaging.scope: from host to folder, now", `interval = "20m"`},
+			"Change 2 settings: usage.interval to 20m, defaults.messaging.scope to folder for every folder without its own value.\n\nusage.interval: from 10m to 20m, now\ndefaults.messaging.scope: from host to folder, now", `interval = "20m"`},
 		{"one as several", changes.KindMany, `{"changes":[{"key":"usage.interval","value":"20m"}]}`, true, "Change 1 setting: usage.interval to 20m.\n\nusage.interval: from 10m to 20m, now", `interval = "20m"`},
 	} {
 		w := newWorld(t, "")

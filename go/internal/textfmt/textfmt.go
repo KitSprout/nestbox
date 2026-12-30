@@ -99,11 +99,15 @@ func (o *Out) ForSession(toolOf func(command string) string) { o.toolOf = toolOf
 
 // Do writes a declared hint for the reader at hand.
 func (o *Out) Do(h decl.Hint) {
-	tool := ""
-	if o.toolOf != nil {
-		tool = o.toolOf(h.Command)
+	line := ""
+	for at := &h; at != nil; at = at.Or {
+		tool := ""
+		if o.toolOf != nil {
+			tool = o.toolOf(at.Command)
+		}
+		line += at.Line(tool)
 	}
-	o.Hint(h.Line(tool))
+	o.Hint(line)
 }
 
 // Notice writes a line that is not the answer, such as an empty list's

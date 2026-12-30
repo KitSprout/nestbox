@@ -55,34 +55,34 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 		shown  string // of the last switch
 	}{
 		"it returned": {end(switchlog.OutcomeReturned, switchlog.CodeConvertFailed, "a table is damaged"),
-			"The switch to nestbox 1.1.0 failed at its stage convert (convert_failed); the previous version runs again.", true,
-			"it failed (convert: a table is damaged), and 1.0.0 runs again"},
+			"The switch to nestbox 1.1.0 failed while changing the stored data (convert failed); the previous version runs again.", true,
+			"it failed while converting the stored data (a table is damaged), and 1.0.0 runs again"},
 		"it returned without a word": {end(switchlog.OutcomeReturned, switchlog.CodeStartFailed, ""),
-			"The switch to nestbox 1.1.0 failed at its stage convert (start_failed); the previous version runs again.", true,
-			"it failed (convert: start failed), and 1.0.0 runs again"},
+			"The switch to nestbox 1.1.0 failed while changing the stored data (start failed); the previous version runs again.", true,
+			"it failed while converting the stored data (start failed), and 1.0.0 runs again"},
 		"it was cut off": {end(switchlog.OutcomeReturned, switchlog.CodeCutOff, ""),
-			"The switch to nestbox 1.1.0 was cut off at its stage convert; the previous version runs again.", false,
-			"it failed (convert: cut off), and 1.0.0 runs again"},
+			"The switch to nestbox 1.1.0 was cut off while changing the stored data; the previous version runs again.", false,
+			"it failed while converting the stored data (cut off), and 1.0.0 runs again"},
 		"it was cut off twice": {func(j *switchlog.Journal) {
 			j.Trial = &switchlog.Trial{Attempts: 2, Failures: []switchlog.Failure{{Stage: "warden", Code: switchlog.CodeCutOff}, {Stage: "warden", Code: switchlog.CodeCutOff}}}
 			end(switchlog.OutcomeReturned, switchlog.CodeCutOff, "x")(j)
 		},
 			"The switch to nestbox 1.1.0 was cut off twice, by the end of the host or of nestbox; the previous version runs again.", false,
-			"it failed (convert: x), and 1.0.0 runs again"},
+			"it failed while converting the stored data (x), and 1.0.0 runs again"},
 		"the disk got full": {end(switchlog.OutcomeReturned, switchlog.CodeNoSpace, ""),
-			"The switch to nestbox 1.1.0 failed at its stage convert (no_space); the previous version runs again.", false,
-			"it failed (convert: no space), and 1.0.0 runs again"},
+			"The switch to nestbox 1.1.0 failed while changing the stored data (no space); the previous version runs again.", false,
+			"it failed while converting the stored data (no space), and 1.0.0 runs again"},
 		"an install returned": {install(end(switchlog.OutcomeReturned, switchlog.CodeConvertFailed, "x")),
-			"The switch to nestbox 1.1.0 failed at its stage convert (convert_failed); the previous version runs again.", false,
-			"it failed (convert: x), and 1.0.0 runs again"},
+			"The switch to nestbox 1.1.0 failed while changing the stored data (convert failed); the previous version runs again.", false,
+			"it failed while converting the stored data (x), and 1.0.0 runs again"},
 		"the keeper refused it": {func(j *switchlog.Journal) {
 			j.Begin(switchlog.StageBackup, coretest.Start)
 			j.End(switchlog.OutcomeFailed, switchlog.CodeFileRefused, "the file is not the user's", coretest.Start)
 		},
 			"nestbox 1.1.0 was not switched to (backup: the file is not the user's); nestbox 1.0.0 goes on.", false,
-			"it failed (backup: the file is not the user's)"},
+			"it failed while copying the stored data (the file is not the user's)"},
 		"the user ended the install": {install(end(switchlog.OutcomeFailed, switchlog.CodeCancelled, "")), "", false,
-			"it failed (convert: cancelled)"},
+			"it failed while converting the stored data (cancelled)"},
 		"one of Claude Code alone": {func(j *switchlog.Journal) {
 			j.Kind = switchlog.KindClaude
 			j.End(switchlog.OutcomeReturned, "", "", coretest.Start)
@@ -132,7 +132,7 @@ func TestTheLastSwitchOfNestboxIsShownAfterOneOfClaudeCode(t *testing.T) {
 	coretest.PlantJournal(t, e.Layout, c)
 	e.w.c.Services().ReadSwitch()
 	e.Settle()
-	if got := e.lastSwitch(); got != before || !strings.HasPrefix(got, "last switch: 0.9.0 to 1.0.0, ") {
+	if got := e.lastSwitch(); got != before || !strings.HasPrefix(got, "last update: 0.9.0 to 1.0.0, ") {
 		t.Errorf("shown as %q, before %q", got, before)
 	}
 	if l := e.m.Versions().LastSwitch; last == nil || l == nil || l.From != last.From || l.At != last.At {
@@ -170,7 +170,7 @@ func TestASwitchToThisVersionIsShownAndOpensNothing(t *testing.T) {
 	j.From, j.To = "1.1.0", "1.0.0"
 	coretest.PlantJournal(t, e.Layout, j)
 	e.Restart()
-	if s := e.switchText(); s != "switching to 1.0.0: start" {
+	if s := e.switchText(); s != "switching to 1.0.0: starting it" {
 		t.Errorf("before it is done: shown as %q", s)
 	}
 	j.End(switchlog.OutcomeDone, "", "", coretest.Start)
@@ -191,7 +191,7 @@ func TestTheTryThatFailedIsShown(t *testing.T) {
 	e := convertEnv(t, setup{}, needsClaude("1.1.0"))
 	e.w.fetching = true
 	e.updateNow()
-	if s := e.switchText(); s != "switching to 1.1.0: check" {
+	if s := e.switchText(); s != "switching to 1.1.0: checking this host" {
 		t.Errorf("under way: shown as %q", s)
 	}
 	e.claudeIs("", "there is none")

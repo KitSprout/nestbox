@@ -70,7 +70,7 @@ func TestAnUpdateHasAJournalFromItsDownloadOn(t *testing.T) {
 	if j := e.journal(); j.ID != fetching.ID || j.Stage != switchlog.StageCheck || j.WaitingFor == nil || j.WaitingFor.What != jobs.Backup {
 		t.Fatalf("while a backup runs: %+v", j)
 	}
-	if got := e.switchText(); got != "switching to 1.1.0: check, waiting for the backup to end" {
+	if got := e.switchText(); got != "switching to 1.1.0: checking this host, waiting for the backup to end" {
 		t.Errorf("shown as %q", got)
 	}
 	e.job(jobs.Backup, false)
@@ -79,7 +79,7 @@ func TestAnUpdateHasAJournalFromItsDownloadOn(t *testing.T) {
 		j[0].Trial == nil || j[0].Trial.Seconds != int(keyTrial.Get(e.w.c.Settings())/time.Second) {
 		t.Fatalf("handed over %+v", j)
 	}
-	if got := e.switchText(); got != "switching to 1.1.0: warden" {
+	if got := e.switchText(); got != "switching to 1.1.0: starting its background process" {
 		t.Errorf("shown as %q", got)
 	}
 	log, _ := os.ReadFile(e.Layout.SwitchLog())
@@ -248,7 +248,7 @@ func TestTheServicesComeOverBeforeTheKeepersChange(t *testing.T) {
 	if s == nil || s.Stage != "services" || s.WaitingFor != "idle" || !slices.Equal(s.Folders, []string{"a"}) || s.Since == "" {
 		t.Errorf("shown %+v", s)
 	}
-	if got := e.switchText(); got != "switching to 1.1.0: services, waiting for idle folders: a" {
+	if got := e.switchText(); got != "switching to 1.1.0: restarting the services, waiting for idle folders: a" {
 		t.Errorf("shown as %q", got)
 	}
 	e.busy(false, "a")
@@ -500,7 +500,7 @@ func TestASwitchIsShownWithItsStageAndEnd(t *testing.T) {
 	ends := switchlog.At(coretest.Start.Add(4 * time.Minute))
 	j.Trial = &switchlog.Trial{Seconds: 240, EndsAt: &ends}
 	e := newEnv(t, setup{version: "1.1.0", journal: j})
-	want := "switching to 1.1.0: warden, done about " + ends.Local().Format("15:04")
+	want := "switching to 1.1.0: starting its background process, done about " + ends.Local().Format("15:04")
 	if got := e.switchText(); got != want {
 		t.Errorf("the warden's trial: %q, want %q", got, want)
 	}
@@ -509,7 +509,7 @@ func TestASwitchIsShownWithItsStageAndEnd(t *testing.T) {
 	}
 	j.Begin(switchlog.StageKeeper, coretest.Start)
 	e.SwitchGoesTo(j)
-	if got, want := e.switchText(), "switching to 1.1.0: keeper, done about "+ends.Local().Format("15:04"); got != want {
+	if got, want := e.switchText(), "switching to 1.1.0: restarting nestbox on it, done about "+ends.Local().Format("15:04"); got != want {
 		t.Errorf("the keeper's trial: %q, want %q", got, want)
 	}
 	j.End(switchlog.OutcomeDone, "", "", coretest.Start)
@@ -646,7 +646,7 @@ func TestAnUpdateAskedForIsNotToldToBeAskedFor(t *testing.T) {
 	e.busy(true, "a", core.EntryFolder)
 	e.job(jobs.Backup, true)
 	e.updateNow()
-	if s := e.switchText(); !e.m.going() || s != "switching to 1.0.0: services, waiting for the backup to end" {
+	if s := e.switchText(); !e.m.going() || s != "switching to 1.0.0: restarting the services, waiting for the backup to end" {
 		t.Errorf("shown as %q, %+v", s, e.progress())
 	}
 }
@@ -667,7 +667,7 @@ func TestAnUpdateThatOffModePausesSaysHowItIsFinished(t *testing.T) {
 	}
 	for _, busy := range []bool{true, false} {
 		e.busy(busy, "a")
-		if got := e.switchText(); got != "switching to 1.1.0: services, paused while update.nestbox is off: run 'nestbox update' to finish it" {
+		if got := e.switchText(); got != "switching to 1.1.0: restarting the services, paused while update.nestbox is off: run 'nestbox update' to finish it" {
 			t.Errorf("shown as %q", got)
 		}
 		if s := e.m.Versions().Switch; s.WaitingFor != "" || len(s.Folders) != 0 || s.Unsettled != pausedOff {

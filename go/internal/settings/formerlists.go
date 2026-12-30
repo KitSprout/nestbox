@@ -163,6 +163,15 @@ func textsOf(v any) []string {
 	return nil
 }
 
+// timeGone says that the times of an item count no more.
+func timeGone(at []string) string {
+	what := "the time " + placesText(at) + " no longer counts, and messages no longer wait for it"
+	if len(at) > 1 {
+		what = "the times " + placesText(at) + " no longer count, and messages no longer wait for them"
+	}
+	return what + ". Only the way scheduled has a time now; it starts a turn without you"
+}
+
 // messagesOf are the items that the first form's list had for messages, what of the
 // list could not be kept, and whether it had the word for the messages sent to a
 // session itself.
@@ -171,8 +180,7 @@ func (w Former) messagesOf(raw []any, session string) (out []listItem, direct bo
 		it := listItem{session: session}
 		t, isTable := given(item).(map[string]any)
 		if at := textsOf(t["at"]); at != nil {
-			lost = append(lost, "the time "+strings.Join(at, ", ")+" is gone: what it held back does not wait for it any more. A time belongs to "+
-				"the way scheduled now, which starts a turn without you")
+			lost = append(lost, timeGone(at))
 		}
 		switch {
 		case item == "direct":
@@ -500,8 +508,7 @@ func FormerHost(files map[File][]byte, own []OwnList, sender func(string) string
 	if len(waits) > 0 {
 		tell("folder.deliver", fmt.Sprintf("Messages sent to a folder, and to none of its sessions, came into the first session in which you spoke. "+
 			"In %s they wait in the inbox now until an item names a session: say in the session that is to take them which messages come in there. "+
-			"For an extension's messages do that after the extension is updated; naming a session in the list of a folder alone brings in none "+
-			"of its messages that name no folder.", placesText(waits)))
+			"For an extension's messages do that after the extension is updated; those that name no folder need a session in defaults.deliver.", placesText(waits)))
 	}
 	if len(taken) > 0 {
 		tell("folder.deliver", fmt.Sprintf("What is sent to a folder alone comes into one session now, where that session had asked for all of it: %s.", placesText(taken)))

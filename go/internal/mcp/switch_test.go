@@ -64,7 +64,7 @@ func TestAToolNamesTheFolderThatIsAway(t *testing.T) {
 	}
 	r := runMCP(t, lay, RoleFolder, callLine(1, "get_it", `{}`))
 	text := r.byID(t, 1)["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
-	if want := "The nestbox warden is not running, so this request was not sent: " + lay.Logs() + " is a link to /nowhere/logs, which is not there."; !strings.HasPrefix(text, want) {
+	if want := "nestbox's background process is not running, so this request was not sent: " + lay.Logs() + " is a link to /nowhere/logs, which is not there."; !strings.HasPrefix(text, want) {
 		t.Errorf("%q", text)
 	}
 }
@@ -75,7 +75,7 @@ func TestAToolSaysThatTheJournalCannotBeRead(t *testing.T) {
 	coretest.PlantUnreadableJournal(t, lay)
 	r := runMCP(t, lay, RoleFolder, callLine(1, "get_it", `{}`))
 	text := r.byID(t, 1)["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
-	if !strings.HasPrefix(text, "The nestbox warden is not running, so this request was not sent: the journal of the last switch of versions cannot be read for now: open ") ||
+	if !strings.HasPrefix(text, "nestbox's background process is not running, so this request was not sent: the journal of the last switch of versions cannot be read for now: open ") ||
 		strings.Contains(text, "by itself") {
 		t.Errorf("%q", text)
 	}

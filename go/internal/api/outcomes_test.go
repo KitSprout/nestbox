@@ -6,10 +6,10 @@ import "testing"
 func TestEachOutcomeHasOneText(t *testing.T) {
 	t.Parallel()
 	for want, s := range map[string]Standing{
-		"up to date":                                   {Outcome: OutcomeUpToDate},
-		"new version 1.1.0":                            {Outcome: OutcomeNewVersion, Version: "1.1.0"},
-		"switching to 1.1.0: warden":                   {Outcome: OutcomeSwitching, Version: "1.1.0", Stage: "warden"},
-		"switching to 1.1.0: keeper, waiting":          {Outcome: OutcomeSwitching, Version: "1.1.0", Stage: "keeper", Detail: "waiting"},
+		"up to date":        {Outcome: OutcomeUpToDate},
+		"new version 1.1.0": {Outcome: OutcomeNewVersion, Version: "1.1.0"},
+		"switching to 1.1.0: starting its background process":   {Outcome: OutcomeSwitching, Version: "1.1.0", Stage: "warden"},
+		"switching to 1.1.0: restarting nestbox on it, waiting": {Outcome: OutcomeSwitching, Version: "1.1.0", Stage: "keeper", Detail: "waiting"},
 		"switching to 1.1.0":                           {Outcome: OutcomeSwitching, Version: "1.1.0"},
 		"1.1.0 needs 'nestbox update'":                 {Outcome: OutcomeWaiting, Version: "1.1.0", Reason: ReasonConversion},
 		"1.1.0 needs nestbox 1.0.5 first":              {Outcome: OutcomeWaiting, Version: "1.1.0", Reason: ReasonConversion, Detail: "nestbox 1.0.5 first"},
@@ -34,5 +34,32 @@ func TestEachOutcomeHasOneText(t *testing.T) {
 	}
 	if got := (Standing{Outcome: "a later word"}).Text(); got != "not checked" {
 		t.Errorf("a word that is not known: %q", got)
+	}
+}
+
+func TestEachStageOfASwitchHasItsWords(t *testing.T) {
+	t.Parallel()
+	for code, want := range map[string]string{"warden": "while starting its background process", "check": "at the check of this host",
+		"canary": "while trying it in one folder", "a_later_one": "at a later one", "": "before its first step"} {
+		if got := StageFailed(code); got != want {
+			t.Errorf("%q: failed %q, want %q", code, got, want)
+		}
+	}
+	for code, want := range map[string]string{"canary": "trying it in one folder first", "a_later_one": "a later one"} {
+		if got := StageDoing(code); got != want {
+			t.Errorf("%q: %q, want %q", code, got, want)
+		}
+	}
+}
+
+func TestAVersionIsNewerByItsNumbers(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"0.5.0", "0.4.1", true}, {"0.4.1", "0.5.0", false}, {"0.10.0", "0.9.9", true}, {"2.1.353", "2.1.352", true}, {"1.0.0", "1.0.0", false}, {"0.5.1-dev", "0.5.0", true}} {
+		if got := Newer(c.a, c.b); got != c.want {
+			t.Errorf("%s above %s: %v", c.a, c.b, got)
+		}
 	}
 }

@@ -183,7 +183,7 @@ func askClaude(r *console.Run, op string, args any) (api.Response, error) {
 		return a.resp, a.err
 	case <-t.C():
 		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-			Message: fmt.Sprintf("The nestbox warden did not answer within %s.", claudeTimeout)}
+			Message: fmt.Sprintf("nestbox did not answer within %s.", claudeTimeout)}
 	}
 }
 

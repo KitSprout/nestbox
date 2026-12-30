@@ -6,4 +6,4 @@ chg-6DEF  failed  -  usage.interval: 1h -> 30m  a direct edit
 chg-5GHJ  applied  web  folder.start.mode: auto -> plan  a session of web, reverting chg-4KLM
 --- standard error
 
-To answer one: nestbox changes confirm chg-7K3M
+To answer one: nestbox changes confirm chg-7K3M, or to refuse it: nestbox changes reject chg-7K3M

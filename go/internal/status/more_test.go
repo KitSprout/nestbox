@@ -84,7 +84,7 @@ func TestAWaitingActionShowsWhatItWaitsFor(t *testing.T) {
 	if folder(t, d, core.EntryFolder)["pending_action"] != nil {
 		t.Error("the entry waits, though nothing was asked of it")
 	}
-	if text := defaultText(t, h); strings.Count(text, mark) != 1 || !strings.Contains(text, "held: restart") {
+	if text := defaultText(t, h); strings.Count(text, mark) != 1 || !strings.Contains(text, "cannot restart now") {
 		t.Errorf("the marks:\n%s", text)
 	}
 }

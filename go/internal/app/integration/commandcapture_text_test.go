@@ -96,7 +96,7 @@ func textRules(c *decl.Command, args []string, term, wide bool, shown string) []
 // line, which is a hint line when it ends in a hint ("51 more keys at their
 // defaults; run ..."). A result line that ends in a hint stays a result line.
 var (
-	reHintLine  = regexp.MustCompile(`^(Next|What to do|When done|To answer one): \S`)
+	reHintLine  = regexp.MustCompile(`^(Next|What to do|When done|When one is done|To answer one): \S`)
 	reCountLine = regexp.MustCompile(`^(\d+|\.\.\. \d+) `)
 )
 

@@ -959,7 +959,7 @@ func TestThatTheSessionReadOthersMessagesStandsBelow(t *testing.T) {
 	a.c.Publish(facts.SetReadOthers("cse_g2", true))
 	a.h.Settle()
 	_, text := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"docs","way":"next_turn"}`)
-	sameText(t, "read others", text, "Messages from docs come into git/2 with your next message there.\nClaude acts on what they ask for.\nThe session that asked was given others' messages in the same turn.")
+	sameText(t, "read others", text, "Messages from docs come into git/2 with your next message there.\nClaude acts on what they ask for.\nThe session that asked was given messages from others in the same turn, so the request may come from one of them.")
 }
 
 // In the program as it is put together, the question and the answer after the yes both say

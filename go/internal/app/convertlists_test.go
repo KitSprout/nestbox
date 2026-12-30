@@ -119,7 +119,7 @@ func TestAWaitingChangeOfAListOrOfASettingThatIsGone(t *testing.T) {
 		"a list": {storedChange{kind: changes.KindSetting, lock: "setting:folders.toml:web:subscribe",
 			content: `{"key":"folder.subscribe","value":"[{from = \"api\", at = \"18:00\"}, \"events\"]","folder":"web"}`, details: "{}",
 			old: `["direct", { do = "deliver", when = "turn" }]`, new: `[{ at = "18:00", from = "api" }, "events"]`},
-			`deliver = [{ from = "docs", kind = "message", session = "web/1", way = "ask_first" }, { from = "api", way = "ask_first" }, { way = "ask_first" }]`, "folder.deliver: the time 18:00 is gone"},
+			`deliver = [{ from = "docs", kind = "message", session = "web/1", way = "ask_first" }, { from = "api", way = "ask_first" }, { way = "ask_first" }]`, "folder.deliver: the time 18:00 no longer counts, and messages no longer wait for it. Only the way scheduled has a time now"},
 		"a setting that is gone alone": {storedChange{kind: changes.KindMany, lock: "settings",
 			content: `{"keys":[{"key":"inbox.waiting_notice_after","value":"\"off\"","old":"\"12h\""}]}`,
 			details: `{"keys":[{"path":"inbox.waiting_notice_after","name":"inbox.waiting_notice_after","old":"\"12h\"","new":"\"off\""}],"rows":[]}`}, "", ""},

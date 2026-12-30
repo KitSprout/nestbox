@@ -195,8 +195,8 @@ func TestUpdateRunHandsAConversionToTheKeeper(t *testing.T) {
 	e.updateNow()
 
 	p := e.progress()
-	line := "notes 1.2.0 rests until it is updated: interface 1 is not served by this version; " +
-		"nestbox updates it after the switch where a version is out."
+	line := "notes 1.2.0 cannot run until it is updated: interface 1 is not served by this version. " +
+		"nestbox updates it after the switch, if a version that fits is out."
 	want := []string{line}
 	if p.State != runEnded || p.Outcome != outcomeStarted || p.To != "1.9.0" || !slices.Equal(p.Lines, want) || len(p.Interrupts) != 0 {
 		t.Errorf("progress %+v", p)
@@ -279,14 +279,14 @@ func TestEachRestingExtensionIsToldWithWhatHelpsIt(t *testing.T) {
 
 	const old, taken = "interface 1 is not served by this version", "nestbox has a command of this name"
 	renamed := func(x, name string) string {
-		return x + " rests: nestbox 1.1.0 has a command of this name. Run 'nestbox extensions remove " + name + "', then add it again with --as <another name>."
+		return x + " cannot run: nestbox 1.1.0 has a command of this name. Run 'nestbox extensions remove " + name + "', then add it again with --as <another name>."
 	}
 	want := []string{
-		"homely 0.4.0 rests until it is changed: " + old + ". It runs in place from ~/ext/homely; change it there.",
+		"homely 0.4.0 cannot run until it is changed: " + old + ". Its files are in ~/ext/homely; change them there.",
 		renamed("jobs 2.0.0", "jobs"),
 		renamed("known 1.0.0", "known"),
-		"mine 0.3.0 rests until it is changed: " + old + ". It runs in place from " + mine + "; change it there.",
-		"notes 1.2.0 rests until it is updated: " + old + "; nestbox updates it after the switch where a version is out.",
+		"mine 0.3.0 cannot run until it is changed: " + old + ". Its files are in " + mine + "; change them there.",
+		"notes 1.2.0 cannot run until it is updated: " + old + ". nestbox updates it after the switch, if a version that fits is out.",
 		renamed("runs 2.1.0", "runs"),
 	}
 	p := e.progress()

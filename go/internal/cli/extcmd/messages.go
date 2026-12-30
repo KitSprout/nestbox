@@ -39,7 +39,7 @@ const (
 // ask sends one operation and reads its answer into out.
 func ask(r *console.Run, op string, args, out any) *api.Error {
 	if r.Env.Client == nil {
-		return failure("The warden cannot be reached.")
+		return failure("nestbox's background process cannot be reached.")
 	}
 	resp, err := r.Call(op, args)
 	var e *api.Error
@@ -47,14 +47,14 @@ func ask(r *console.Run, op string, args, out any) *api.Error {
 	case errors.As(err, &e):
 		return e
 	case err != nil:
-		return failure("The warden did not answer: %v.", err)
+		return failure("nestbox did not answer: %v.", err)
 	case !resp.OK && resp.Error != nil:
 		return resp.Error
 	case !resp.OK:
-		return failure("The warden refused and gave no reason.")
+		return failure("nestbox refused and gave no reason.")
 	}
 	if out != nil && resp.DecodeData(out) != nil {
-		return failure("The warden's answer could not be read.")
+		return failure("nestbox's answer could not be read.")
 	}
 	return nil
 }

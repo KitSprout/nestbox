@@ -823,7 +823,7 @@ func TestASwitchThatTheStopOfAnUninstallCutsOffIsSettled(t *testing.T) {
 		m.converting(true)
 	}
 	out, err := m.uninstall(config.UninstallOptions{}, "y")
-	if err != nil || !strings.HasSuffix(out, "nestbox is uninstalled. Your data is kept; run 'nestbox uninstall --purge' to delete it.\n"+
+	if err != nil || !strings.HasSuffix(out, "nestbox is uninstalled. Your data is kept. To delete it, run: ~/.local/share/nestbox/bin/nestbox uninstall --purge\n"+
 		"A switch to nestbox 1.1.0 was cut off; the stored data is as it was before it.\n") {
 		t.Errorf("%v\n%s", err, out)
 	}

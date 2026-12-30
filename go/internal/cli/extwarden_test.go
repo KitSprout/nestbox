@@ -134,5 +134,5 @@ func (w extWarden) Call(req api.Request) (api.Response, error) {
 
 // wardenDown is a warden that does not run.
 func wardenDown(code string) error {
-	return &api.Error{Code: cmp.Or(code, console.CodeWardenDown), Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+	return &api.Error{Code: cmp.Or(code, console.CodeWardenDown), Exit: api.ExitWardenDown, Message: "nestbox's background process is not running."}
 }

@@ -98,7 +98,7 @@ const (
 	saysLoginEnded  = " Its login to Claude has ended: run 'nestbox login renew'."
 	saysByItself    = "The wait was ended; %s online without it. 'nestbox status' shows how it stands.\n"
 	placedInstall   = "~/.local/share/nestbox/bin/nestbox install"
-	saysEntryOnline = "The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry."
+	saysEntryOnline = "Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, nestbox-entry."
 )
 
 // How a first install ends.
@@ -128,7 +128,7 @@ func TestHowAFirstInstallEnds(t *testing.T) {
 			m.in.WriteString("wrong\n")
 		}, ended{outcome.NeedsLogin, api.ExitError, saysNoLogin + "the login did not go through: the code was not accepted)", ""}, stepLogin, "nestbox is installed. " + saysEntryOnline},
 		"the entry does not come online": {func(m *host, _ func()) { m.warden.states, m.warden.reason = []string{"held"}, "login_invalid" },
-			ended{outcome.Installed, 0, "nestbox is installed. The entry is not online: login invalid.", saysEntryLeft}, stepEntry, "nestbox is installed. " + saysEntryOnline},
+			ended{outcome.Installed, 0, "nestbox is installed. Its own folder, the entry, is not online: login invalid.", saysEntryLeft}, stepEntry, "nestbox is installed. " + saysEntryOnline},
 		"Ctrl+C at the wait for the entry": {func(m *host, press func()) {
 			m.warden.states = []string{"starting"}
 			looks := 0
@@ -137,13 +137,13 @@ func TestHowAFirstInstallEnds(t *testing.T) {
 					press()
 				}
 			}}
-		}, ended{outcome.Installed, 0, "nestbox is installed. The entry is not online: starting.", saysEntryLeft}, stepEntry, "nestbox is installed. " + saysEntryOnline},
+		}, ended{outcome.Installed, 0, "nestbox is installed. Its own folder, the entry, is not online: starting.", saysEntryLeft}, stepEntry, "nestbox is installed. " + saysEntryOnline},
 		"Ctrl+C before the warden has answered": {func(m *host, press func()) {
 			m.warden.states = []string{"no warden"}
 			m.cfg.Warden = atCall{m.warden, func(api.Request) { press() }}
-		}, ended{outcome.Installed, 0, "nestbox is installed. The entry is not online: the warden is not answering yet.", saysEntryLeft}, stepEntry, "nestbox is installed. " + saysEntryOnline},
+		}, ended{outcome.Installed, 0, "nestbox is installed. Its own folder, the entry, is not online: nestbox's background process is not answering yet.", saysEntryLeft}, stepEntry, "nestbox is installed. " + saysEntryOnline},
 		"the warden does not answer": {func(m *host, _ func()) { m.warden.states = []string{"no warden"} },
-			ended{outcome.Failed, api.ExitWardenDown, "nestbox 1.0.0 is in place but does not run: starting it failed (start): the warden does not answer: ", ""}, stepEntry,
+			ended{outcome.Failed, api.ExitWardenDown, "nestbox 1.0.0 is in place but does not run: starting it failed (start): nestbox's background process is not answering", ""}, stepEntry,
 			"nestbox is installed. " + saysEntryOnline},
 		"Ctrl+C in another step": {func(m *host, press func()) { m.claude.onVerify = press },
 			ended{outcome.Failed, api.ExitError, "install was interrupted at the step \"downloading and verifying Claude Code\"; run " + placedInstall + " again, steps already done are skipped", ""},
@@ -223,15 +223,15 @@ func TestHowAnInstallEndsWhereNestboxWasInPlace(t *testing.T) {
 		},
 			ended{outcome.Installed, 0, "nestbox is installed. " + saysEntryOnline, ""}},
 		"stopped, the entry does not come online": {func(m *host, _ func()) { m.sh.loaded = false; m.warden.states = []string{"starting/registering"} },
-			ended{outcome.Installed, 0, "nestbox is installed. The entry is not online: registering.", ""}},
+			ended{outcome.Installed, 0, "nestbox is installed. Its own folder, the entry, is not online: registering.", ""}},
 		"stopped, the warden does not answer": {func(m *host, _ func()) { m.sh.loaded = false; m.warden.states = []string{"no warden"} },
-			ended{outcome.Failed, api.ExitWardenDown, "nestbox 1.0.0 is in place but does not run: starting it failed (start): the warden does not answer: ", ""}},
+			ended{outcome.Failed, api.ExitWardenDown, "nestbox 1.0.0 is in place but does not run: starting it failed (start): nestbox's background process is not answering", ""}},
 		"stopped, Ctrl+C at the wait for the entry": {func(m *host, press func()) {
 			m.sh.loaded, m.warden.states = false, []string{"starting/registering"}
 			m.cfg.Warden = atCall{m.warden, func(api.Request) { press() }}
-		}, ended{outcome.Installed, 0, "nestbox is installed. The entry is not online: registering.", fmt.Sprintf(saysByItself, "the entry comes")}},
+		}, ended{outcome.Installed, 0, "nestbox is installed. Its own folder, the entry, is not online: registering.", fmt.Sprintf(saysByItself, "the entry comes")}},
 		"the login has ended and the warden does not answer": {func(m *host, _ func()) { m.loggedOutNow(); m.warden.states = []string{"no warden"} },
-			ended{outcome.Failed, api.ExitWardenDown, "nestbox 1.0.0 is in place but does not run: starting it failed (start): the warden does not answer: ", ""}},
+			ended{outcome.Failed, api.ExitWardenDown, "nestbox 1.0.0 is in place but does not run: starting it failed (start): nestbox's background process is not answering", ""}},
 		"the entry is not online": {func(m *host, _ func()) { m.warden.states, m.warden.reason = []string{"held"}, "login_invalid" },
 			ended{outcome.AlreadyInstalled, 0, "nestbox is already installed. The entry is held (login invalid).", ""}},
 		"a service does not come online on another version": {func(m *host, _ func()) {

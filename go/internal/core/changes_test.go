@@ -136,7 +136,7 @@ func TestTheTextSaysThatTheTurnReadOtherSessions(t *testing.T) {
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, k, sessions)
 	sessions.c.Publish(facts.SetReadOthers("cse_2", true))
 	p := mustProposed(t, h, h.Tool("entry", "cse_2", coredecl.ToolPropose, proposeArgs("web", "plan")))
-	if !strings.Contains(p.Statement, ". The session that asked was given others' messages in the same turn.") {
+	if !strings.Contains(p.Statement, ". The session that asked was given messages from others in the same turn, so the request may come from one of them.") {
 		t.Fatalf("description:\n%s", p.Statement)
 	}
 }

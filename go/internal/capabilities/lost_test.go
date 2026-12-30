@@ -68,7 +68,7 @@ func (e *env) want(told int, missing ...string) {
 	}
 }
 
-const endLost = "Claude Code " + newV + " no longer gives the time by which your login ends; the day that Claude Code's text gives is used, " +
+const endLost = "Claude Code " + newV + " no longer gives the time by which your login ends, so the day that Claude Code's text gives is used, " +
 	"and without that nobody reminds you; claude auth status shows the login."
 
 // An optional thing that the version before had is told once when a version without
@@ -296,7 +296,7 @@ func TestWhatTheVersionInUseHasToHaveAndLacksIsShown(t *testing.T) {
 	core.SeeCapability(e.w.c, core.CapabilitySeen{Version: newV, Capability: "service_plugin", Folder: "a"})
 	e.Settle()
 	e.want(1, "service_plugin")
-	if got := e.lost(); got[0] != "Claude Code "+newV+" no longer gives nestbox's plugin in its sessions; nestbox does not see when a session works, and its tools are missing there." {
+	if got := e.lost(); got[0] != "Claude Code "+newV+" no longer gives nestbox's plugin in its sessions, so nestbox does not see when a session works, and its tools are missing there." {
 		t.Errorf("told %q", got)
 	}
 }

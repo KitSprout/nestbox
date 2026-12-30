@@ -37,7 +37,7 @@ func runEntry(ctx context.Context, st *state) error {
 	}
 	st.firstEntry = st.fresh
 	if st.Cfg.Warden == nil {
-		return errors.New("install has no connection to the warden")
+		return errors.New("install has no connection to nestbox's background process")
 	}
 	if st.noLogin != "" {
 		return errNotDone // it does not come online without a login

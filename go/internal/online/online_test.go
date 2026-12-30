@@ -1229,7 +1229,7 @@ func TestAFolderWhoseProgramCannotBeStartedSaysSo(t *testing.T) {
 	}
 	f.wantState("a", StateDown, "start_refused")
 	open := f.open(codeFolderDown.Name(), "a")
-	if len(open) != 1 || !strings.HasSuffix(open[0].Text(), " (its program could not be started); nestbox keeps restarting it.") {
+	if len(open) != 1 || !strings.HasSuffix(open[0].Text(), " (its program could not be started); nestbox keeps restarting it: if it stays so, see 'nestbox logs --folder a'.") {
 		t.Fatalf("the event: %+v", open)
 	}
 	if open[0].Fields["reason"] != "start_refused" || open[0].Brief != "down: its program could not be started" {
@@ -1257,12 +1257,12 @@ func TestADownEventGivesTheEndOfTheLastOutputAndThatNestboxKeepsRestartingIt(t *
 	log := f.h.Layout.ServiceLog("folder", "a")
 	text := open[0].Text()
 	for _, want := range []string{"Not online since ", "(exit 1, last output \"Error: the bridge refused this host\")",
-		"; nestbox keeps restarting it."} {
+		"; nestbox keeps restarting it: if it stays so, see 'nestbox logs --folder a'."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the text lacks %q: %q", want, text)
 		}
 	}
-	if strings.Contains(text, "folder a") || strings.Contains(text, "tail") {
+	if strings.Contains(text, "folder a ") || strings.Contains(text, "tail") || strings.Contains(text, log) {
 		t.Errorf("the text names the folder or points to a log: %q", text)
 	}
 	if open[0].Fields["log"] != log {
@@ -1283,7 +1283,7 @@ func TestADownEventOfRunsThatPrintedNothingSaysNoOutput(t *testing.T) {
 		f.h.Advance(signalInterval)
 	}
 	open := f.open(codeFolderDown.Name(), "a")
-	if len(open) != 1 || !strings.HasSuffix(open[0].Text(), " (exit 1, no output); nestbox keeps restarting it.") {
+	if len(open) != 1 || !strings.HasSuffix(open[0].Text(), " (exit 1, no output); nestbox keeps restarting it: if it stays so, see 'nestbox logs --folder a'.") {
 		t.Fatalf("events %+v", open)
 	}
 }
@@ -1322,7 +1322,7 @@ func TestADownEventOfARunningServiceSaysItNeverRegisteredAndKeepsItsDebugLogInIt
 		t.Fatalf("%d open folder_down", len(open))
 	}
 	text := open[0].Text()
-	if !strings.Contains(text, "Not online since ") || !strings.HasSuffix(text, " (running, never registered); nestbox keeps restarting it.") ||
+	if !strings.Contains(text, "Not online since ") || !strings.HasSuffix(text, " (running, never registered); nestbox keeps restarting it: if it stays so, see 'nestbox logs --folder a'.") ||
 		open[0].Fields["log"] != f.h.Layout.ServiceDebugLog("folder", "a") {
 		t.Errorf("text %q, fields %v", text, open[0].Fields)
 	}

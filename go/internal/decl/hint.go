@@ -16,6 +16,8 @@ type Hint struct {
 	Args []HintArg
 	// Options are further options of the command line alone, as --json.
 	Options string
+	// Or is more of the line, about another command.
+	Or *Hint
 }
 
 // HintArg is one argument of a hint. Flag says that the command takes it as an
@@ -33,6 +35,10 @@ func (h Hint) HintAt(value string) Hint {
 		args[i] = a
 	}
 	h.Args = args
+	if h.Or != nil {
+		or := h.Or.HintAt(value)
+		h.Or = &or
+	}
 	return h
 }
 

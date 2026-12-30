@@ -167,6 +167,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Flags: []decl.Flag{{Name: "all", Doc: "include closed events and records"}},
 			List: &decl.List{Rows: "events", Limit: coredecl.ListRows, CutWith: []string{"all"}, Key: "id",
 				Empty: "No open events.", Below: belowEvents, Footer: decl.Hint{Text: "When done: {do}", Command: "events ack", Args: []decl.HintArg{{Name: "id", Value: "<id>"}}}, FooterWhen: map[string]string{"kind": "action", "state": "open"},
+				FooterMany: decl.Hint{Text: "When one is done: {do}, such as <id>", Command: "events ack", Args: []decl.HintArg{{Name: "id", Value: "<its ID>"}}},
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "CODE", Field: "code"}, {Head: "FOLDER", Field: "folder", Key: true},
 					{Head: "STATE", Field: "state"},
 					{Head: "CREATED", Field: "created_at", Time: true}}}},

@@ -423,7 +423,7 @@ func TestTheRecordSaysOnlyWhatWasUnderWay(t *testing.T) {
 		Step: func(tx *sql.Tx, _ int) error { w.tx = tx; return convertRows.Run(w) }}); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.said) != 2 || !strings.HasPrefix(w.said[0], "The services were going back from it") || w.said[1] != "'nestbox update' now updates at once; 'nestbox version' shows what it showed." {
+	if len(w.said) != 2 || !strings.HasPrefix(w.said[0], "The services were going back from it") || w.said[1] != "'nestbox update' now updates at once. To see the versions, use 'nestbox version'." {
 		t.Errorf("recorded %q: %q", w.lines, w.said)
 	}
 }

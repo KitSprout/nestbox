@@ -61,13 +61,16 @@ const (
 	formNetwork  = "network"
 )
 
+// seeLog is where to look when a folder stays down.
+const seeLog = "If it stays so, see 'nestbox logs --folder {folder}'."
+
 // Event codes of keeping folders online. folder_needs_action is shared and
 // defined by the events package.
 var (
 	codeFolderDown = events.Define("folder_down", events.Action, events.PerFolder(), events.Brief("down: {how}"),
-		events.Says("", "Not online since {since:time} ({how}); nestbox keeps restarting it.", ""),
-		events.Says(formOutput, "Not online since {since:time} ({how}, last output \"{output}\"); nestbox keeps restarting it.", ""),
-		events.Says(formNoOutput, "Not online since {since:time} ({how}, no output); nestbox keeps restarting it.", ""),
+		events.Says("", "Not online since {since:time} ({how}); nestbox keeps restarting it.", seeLog),
+		events.Says(formOutput, "Not online since {since:time} ({how}, last output \"{output}\"); nestbox keeps restarting it.", seeLog),
+		events.Says(formNoOutput, "Not online since {since:time} ({how}, no output); nestbox keeps restarting it.", seeLog),
 		events.Says(formNetwork, "Not online since {since:time} (no network); nestbox restarts it once the network is back.", ""),
 		events.Doc("A folder has not been online for longer than online.down_event_after; nestbox keeps trying, and the event closes once it is online again."))
 	codeFolderRecovered = events.Define("folder_recovered", events.Record, events.PerFolder(), events.Brief("back online"),
@@ -121,17 +124,17 @@ func (r RestartReply) Text() string {
 			text = fmt.Sprintf("%d %s will restart when idle.\n", r.Folders, plural(r.Folders, "folder", "folders"))
 		}
 		if len(r.Unshown) > 0 {
-			text += r.unshown("--all") + "\n"
+			text += r.unshown() + "\n"
 		}
 		if r.EndsJob {
-			text += "A login renewal waiting for its code or a running backup is under way; restarting nestbox's background process ends it.\n"
+			text += "A login renewal or a backup is under way; restarting nestbox's background process ends it.\n"
 		}
 		return text
 	}
 	if r.Waiting {
 		text := fmt.Sprintf("%s restarts once it is idle.\n", r.Short)
 		if len(r.Unshown) > 0 {
-			text += r.unshown(r.Short) + "\n"
+			text += r.unshown() + "\n"
 		}
 		return text
 	}
@@ -139,9 +142,11 @@ func (r RestartReply) Text() string {
 }
 
 // unshown says what no list shows of a restart that waits, and the way round it.
-func (r RestartReply) unshown(which string) string {
-	return fmt.Sprintf("A session of another account, which is not listed, is busy in %s; run 'nestbox restart %s --now' not to wait for it.",
-		strings.Join(r.Unshown, ", "), which)
+func (r RestartReply) unshown() string {
+	if len(r.Unshown) == 1 {
+		return fmt.Sprintf("%s is busy with a session of another account, which is not listed. To restart it now and interrupt that session: nestbox restart %[1]s --now", r.Unshown[0])
+	}
+	return textfmt.And(r.Unshown) + " are busy with sessions of another account, which are not listed. To restart every folder now, which interrupts what runs there: nestbox restart --all --now"
 }
 
 // restartForm is the answer of nestbox restart --json.

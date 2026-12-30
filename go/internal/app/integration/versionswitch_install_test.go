@@ -137,7 +137,7 @@ const (
 	saysConverting = "Converting the stored data for nestbox " + newVersion + "..."
 	saysChanging   = "Changing to nestbox " + newVersion + "; all services restart..."
 	saysStarting   = "Starting nestbox " + newVersion + "..."
-	saysInstalled  = "nestbox is installed. The entry is online"
+	saysInstalled  = "nestbox is installed. Its own folder, the entry, is online"
 	saysHandedOn   = "nestbox " + newVersion + " is in place. The services restart now; 'nestbox version' shows the result."
 )
 
@@ -388,7 +388,7 @@ func TestAVersionThatWasGoneBackFromIsNotTakenByItselfAgain(t *testing.T) {
 	c.cmdEnv = append(slices.Clone(c.cmdEnv), env...)
 	c.termTime = 2 * patience
 	out, code := c.onTerminal("install", "--version", oldVersion)
-	says(t, "going back", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, "Checking this host for nestbox "+oldVersion+"...", "nestbox is installed. The entry is online")
+	says(t, "going back", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, "Checking this host for nestbox "+oldVersion+"...", "nestbox is installed. Its own folder, the entry, is online")
 	j := o.journal()
 	if strings.Contains(out, "[y/N]") || j.Kind != switchlog.KindRolling || j.From != newVersion || j.To != oldVersion {
 		t.Errorf("the journal: %+v; it says\n%s", j, out)

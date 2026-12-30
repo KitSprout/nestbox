@@ -163,7 +163,7 @@ func TestUninstallThatOutwaitsItsLimitNamesWhatStillRunsAndDeletesNothing(t *tes
 		t.Fatalf("uninstall finished while the install still ran:\n%s", out)
 	}
 	contains(t, out, "Waiting for nestbox's services to stop (up to 2 seconds).\n")
-	contains(t, out, "nestbox's system service, the keeper, the warden (pid 4100) and the service of entry (pid 4201)")
+	contains(t, out, "nestbox's system service, the keeper, nestbox's background process (pid 4100) and the service of entry (pid 4201)")
 	if strings.Contains(out, "are deleted") {
 		t.Errorf("it says the data is deleted:\n%s", out)
 	}

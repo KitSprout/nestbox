@@ -20,7 +20,7 @@ var CodeChangeRefused = Define("change_refused", Record, Shared(), Brief("change
 // that cannot be carried out. Each cause is its own matter, told apart by its
 // key, and closes when the cause is gone.
 var CodeFolderNeedsAction = Define("folder_needs_action", Action, Shared(), PerFolder(), Brief("{reason}"),
-	Says("", "Needs a person ({reason}).", ""),
+	Says("", "The folder needs you ({reason}).", "See 'nestbox status {folder}'."),
 	Says("remote_control_disabled", "Remote Control is turned off for this account.",
 		"Turn it on for the account, or ask its administrator."),
 	Says(NeedsRemoteControlSetting, "disableRemoteControl is true in {detail:path}.",

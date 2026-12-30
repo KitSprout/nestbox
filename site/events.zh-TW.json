@@ -156,16 +156,16 @@
     "to": "資料夾不在線的時間超過 online.down_event_after；Nestbox 會繼續嘗試，資料夾重新上線後事件就會關閉。"
   },
   "folder_down/messages/1": {
-    "en": "Not online since <since> (<how>); nestbox keeps restarting it.",
-    "to": "從 <since> 起不在線（<how>）；Nestbox 會持續重啟它。"
+    "en": "Not online since <since> (<how>); nestbox keeps restarting it: if it stays so, see 'nestbox logs --folder <folder>'.",
+    "to": "從 <since> 起不在線（<how>）；Nestbox 會持續重啟它：如果一直如此，請看 'nestbox logs --folder <folder>'。"
   },
   "folder_down/messages/2": {
-    "en": "Not online since <since> (<how>, last output \"<output>\"); nestbox keeps restarting it.",
-    "to": "從 <since> 起不在線（<how>，最後的輸出是「<output>」）；Nestbox 會持續重啟它。"
+    "en": "Not online since <since> (<how>, last output \"<output>\"); nestbox keeps restarting it: if it stays so, see 'nestbox logs --folder <folder>'.",
+    "to": "從 <since> 起不在線（<how>，最後的輸出是「<output>」）；Nestbox 會持續重啟它：如果一直如此，請看 'nestbox logs --folder <folder>'。"
   },
   "folder_down/messages/3": {
-    "en": "Not online since <since> (<how>, no output); nestbox keeps restarting it.",
-    "to": "從 <since> 起不在線（<how>，沒有輸出）；Nestbox 會持續重啟它。"
+    "en": "Not online since <since> (<how>, no output); nestbox keeps restarting it: if it stays so, see 'nestbox logs --folder <folder>'.",
+    "to": "從 <since> 起不在線（<how>，沒有輸出）；Nestbox 會持續重啟它：如果一直如此，請看 'nestbox logs --folder <folder>'。"
   },
   "folder_down/messages/4": {
     "en": "Not online since <since> (no network); nestbox restarts it once the network is back.",
@@ -192,8 +192,8 @@
     "to": "資料夾的服務需要你處理，原因是 Nestbox 無法自己排除的（登入、Remote Control、信任、無法執行的到期動作，或無法使用的 Claude Code）。原因消失後資料夾會自己重新上線，但信任遭拒與環境變數的問題需要執行 `nestbox restart <name>`；無法執行的到期動作每分鐘會再試一次，排除原因後不需要再做什麼；事件的欄位會指出原因。"
   },
   "folder_needs_action/messages/1": {
-    "en": "Needs a person (<reason>).",
-    "to": "需要你處理（<reason>）。"
+    "en": "The folder needs you (<reason>): see 'nestbox status <folder>'.",
+    "to": "這個資料夾需要你處理（<reason>）：請看 'nestbox status <folder>'。"
   },
   "folder_needs_action/messages/2": {
     "en": "Remote Control is turned off for this account: turn it on for the account, or ask its administrator.",
@@ -284,8 +284,8 @@
     "to": "新的 keeper 已經等了很久，還沒等到所有資料夾都閒置。等待的只有更新，其他都照常運作；舊的 keeper 會繼續執行，所有資料夾都閒置後（或系統服務重啟後）就會換成新的，事件也會關閉。"
   },
   "keeper_update_delayed/messages/1": {
-    "en": "The new keeper of nestbox <version> has waited since <since> for every folder to be idle: leave them idle a moment, or restart nestbox's system service, which 'nestbox status -v' names.",
-    "to": "Nestbox <version> 的新 keeper 從 <since> 起一直在等所有資料夾閒置：請讓資料夾閒置片刻，或重啟 Nestbox 的系統服務，名稱可以用 `nestbox status -v` 查看。"
+    "en": "The rest of the update to nestbox <version> has waited since <since> for every folder to be idle: leave them idle a moment, or run 'nestbox update' to finish it now, which interrupts running turns.",
+    "to": "更新到 Nestbox <version> 的其餘部分從 <since> 起一直在等所有資料夾閒置：請讓資料夾閒置片刻，或執行 'nestbox update' 立即完成，這會中斷執行中的回合。"
   },
   "keeper_update_delayed/status": {
     "en": "keeper update waiting",
@@ -368,12 +368,12 @@
     "to": "新對話無法開啟，或開始後失敗（服務已滿、無法啟動）；訊息會說明原因：對話的除錯日誌裡有錯誤時用最後一個錯誤，沒有時用服務輸出的那一行；日誌內容在事件的 line 欄位，除錯日誌在 log 欄位；服務已滿時，處理方式會列出閒置最久的對話。後端已封存的對話結束，例如拒絕接續的舊對話，不算在內。Nestbox 不會自己關閉對話；資料夾成功開啟新對話後，事件就會關閉；失敗後已經開過新對話的話，就不會產生事件。"
   },
   "session_open_failed/messages/1": {
-    "en": "Could not start (<cause>).",
-    "to": "無法啟動（<cause>）。"
+    "en": "A new session could not start (<cause>).",
+    "to": "新的對話無法啟動（<cause>）。"
   },
   "session_open_failed/messages/2": {
-    "en": "Could not start (workspace not trusted): run 'claude' in the folder once to accept it.",
-    "to": "無法啟動（工作區未受信任）：在資料夾裡執行一次 `claude` 並接受信任。"
+    "en": "A new session could not start (workspace not trusted): run 'claude' in the folder once to accept it.",
+    "to": "新的對話無法啟動（工作區未受信任）：在資料夾裡執行一次 `claude` 並接受信任。"
   },
   "session_open_failed/messages/3": {
     "en": "Service full, a new session could not open: close idle sessions, such as <idle>.",
@@ -444,8 +444,8 @@
     "to": "讀取用量時執行了一次模型，或產生了費用，所以停止讀取；Claude Code 有新版本，或你確認事件後，就會恢復。"
   },
   "usage_read_spent/messages/1": {
-    "en": "Reading usage spent usage itself (Claude Code <claude_version>), so nestbox stopped reading it: acknowledge this to read again.",
-    "to": "讀取用量本身耗了用量（Claude Code <claude_version>），所以 Nestbox 停止讀取：確認這個事件就會恢復讀取。"
+    "en": "Reading your usage used some of it (Claude Code <claude_version>), so nestbox stopped reading it: acknowledge this to read again.",
+    "to": "讀取你的用量時用掉了一部分用量（Claude Code <claude_version>），所以 Nestbox 停止讀取：確認這個事件就會恢復讀取。"
   },
   "usage_read_spent/status": {
     "en": "usage read spent usage",
@@ -608,20 +608,20 @@
     "to": "Nestbox <version> 沒有通過試用（<detail>）；已恢復執行先前的版本。"
   },
   "nestbox_rolled_back/messages/2": {
-    "en": "The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again.",
-    "to": "切換到 Nestbox <version> 時在 <stage> 階段失敗（<code>）；已恢復執行先前的版本。"
+    "en": "The switch to nestbox <version> failed <stage> (<code>); the previous version runs again.",
+    "to": "切換到 Nestbox <version> 失敗，發生於 <stage>（<code>）；已恢復執行先前的版本。"
   },
   "nestbox_rolled_back/messages/3": {
-    "en": "The switch to nestbox <version> was cut off at its stage <stage>; the previous version runs again: run 'nestbox update' to try again.",
-    "to": "切換到 Nestbox <version> 時在 <stage> 階段中斷；已恢復執行先前的版本：執行 'nestbox update' 可再試一次。"
+    "en": "The switch to nestbox <version> was cut off <stage>; the previous version runs again: run 'nestbox update' to try again.",
+    "to": "切換到 Nestbox <version> 中斷，發生於 <stage>；已恢復執行先前的版本：執行 'nestbox update' 可再試一次。"
   },
   "nestbox_rolled_back/messages/4": {
     "en": "The switch to nestbox <version> was cut off twice, by the end of the host or of nestbox; the previous version runs again: run 'nestbox update' to try it again.",
     "to": "切換到 Nestbox <version> 時中斷了兩次，原因是主機或 Nestbox 結束執行；已恢復執行先前的版本：執行 'nestbox update' 可再試一次。"
   },
   "nestbox_rolled_back/messages/5": {
-    "en": "The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again: check the disk's free space, then run 'nestbox update' to try again.",
-    "to": "切換到 Nestbox <version> 時在 <stage> 階段失敗（<code>）；已恢復執行先前的版本：請先確認磁碟的可用空間，再執行 'nestbox update' 重試。"
+    "en": "The switch to nestbox <version> failed <stage> (<code>); the previous version runs again: check the disk's free space, then run 'nestbox update' to try again.",
+    "to": "切換到 Nestbox <version> 失敗，發生於 <stage>（<code>）；已恢復執行先前的版本：請先確認磁碟的可用空間，再執行 'nestbox update' 重試。"
   },
   "nestbox_rolled_back/messages/6": {
     "en": "nestbox <version> was not switched to (<detail>); nestbox <from> goes on.",
@@ -636,8 +636,8 @@
     "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止：請執行 'nestbox update' 更新。"
   },
   "nestbox_update_waiting/messages/2": {
-    "en": "nestbox <version> is available and needs all services to stop briefly: run 'nestbox update' to update. Extensions that do not run on it rest until they are updated; the command lists them.",
-    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止：請執行 'nestbox update' 更新。無法在新版上執行的擴充功能會暫停，直到更新為止；指令會列出這些擴充功能。"
+    "en": "nestbox <version> is available and needs all services to stop briefly: run 'nestbox update' to update. Extensions that do not run on it stay stopped until they are updated; the command lists them.",
+    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止：請執行 'nestbox update' 更新。無法在新版上執行的擴充功能會保持停止，直到更新為止；指令會列出這些擴充功能。"
   },
   "nestbox_update_waiting/messages/3": {
     "en": "nestbox <version> is available and needs all services to stop briefly: run 'nestbox update' to update, or restart the services of <folders>, which still run an older nestbox; the update then needs no stop.",
@@ -648,20 +648,20 @@
     "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止，而且它不會轉換這台主機的資料：請先從 <address> 下載 Nestbox <first>，並執行它的 'install'。"
   },
   "nestbox_update_waiting/messages/5": {
-    "en": "nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first. Extensions that do not run on it rest until they are updated; install names them.",
-    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止，而且它不會轉換這台主機的資料：請先從 <address> 下載 Nestbox <first>，並執行它的 'install'。無法在該版本上執行的擴充功能會暫停，直到更新為止；install 會列出這些擴充功能。"
+    "en": "nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first. Extensions that do not run on it stay stopped until they are updated; install names them.",
+    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止，而且它不會轉換這台主機的資料：請先從 <address> 下載 Nestbox <first>，並執行它的 'install'。無法在該版本上執行的擴充功能會保持停止，直到更新為止；install 會列出這些擴充功能。"
   },
   "nestbox_update_waiting/messages/6": {
-    "en": "nestbox <version> is available; <extension> does not run on it: run 'nestbox update' to update all the same; nestbox then updates it where a version is out.",
-    "to": "Nestbox <version> 已推出；<extension> 無法在這個版本上執行：執行 'nestbox update' 仍可更新；之後 Nestbox 會在有新版本時更新這個擴充功能。"
+    "en": "nestbox <version> is available; <extension> does not run on it: run 'nestbox update' to update anyway. nestbox then updates it, if a version that fits is out; else it cannot run until it is changed, and the command says how.",
+    "to": "Nestbox <version> 已推出；<extension> 無法在這個版本上執行：仍要更新請執行 'nestbox update'。若有相容的版本，Nestbox 接著會更新它；否則在修改之前它無法執行，指令會說明如何處理。"
   },
   "nestbox_update_waiting/messages/7": {
-    "en": "nestbox <version> is available; <extension> do not run on it: run 'nestbox update' to update all the same; nestbox then updates them where a version is out.",
-    "to": "Nestbox <version> 已推出；<extension> 無法在這個版本上執行：執行 'nestbox update' 仍可更新；之後 Nestbox 會在有新版本時更新這些擴充功能。"
+    "en": "nestbox <version> is available; <extension> do not run on it: run 'nestbox update' to update anyway. nestbox then updates each for which a version that fits is out; the others cannot run until they are changed, and the command says how.",
+    "to": "Nestbox <version> 已推出；<extension> 無法在這個版本上執行：仍要更新請執行 'nestbox update'。Nestbox 接著會更新有相容版本的擴充功能；其他的在修改之前無法執行，指令會說明如何處理。"
   },
   "nestbox_update_waiting/messages/8": {
-    "en": "nestbox <version> is available and has a command of its own named <extension>, which an installed extension is named: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.",
-    "to": "Nestbox <version> 已推出，它有一個自己的指令叫 <extension>，和某個已安裝的擴充功能同名：請對每一個執行 'nestbox extensions remove <name>'，再用 --as <another name> 以別的名稱重新加入。"
+    "en": "nestbox <version> is available, but it has commands with the same name as these extensions (<extension>): for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.",
+    "to": "Nestbox <version> 已推出，但它有指令和這些擴充功能同名（<extension>）：請對每一個執行 'nestbox extensions remove <name>'，再用 --as <another name> 以別的名稱重新加入。"
   },
   "nestbox_update_waiting/messages/9": {
     "en": "nestbox <version> is available and needs Claude Code <claude> or newer, and update.claude is off: run 'nestbox update' to update both.",
@@ -724,16 +724,16 @@
     "to": "不採用 Claude Code <version>：它缺少 <what>，而 <setting> 需要它。"
   },
   "claude_capability_lost/messages/2": {
-    "en": "Claude Code <version> stays in use, though it lacks <what>, which <setting> needs; <instead>.",
-    "to": "繼續使用 Claude Code <version>，但它缺少 <what>，而 <setting> 需要它；<instead>。"
+    "en": "Claude Code <version> stays in use, though it lacks <what>, which <setting> needs, so <instead>.",
+    "to": "繼續使用 Claude Code <version>，但它缺少 <what>，而 <setting> 需要它，所以 <instead>。"
   },
   "claude_capability_lost/messages/3": {
     "en": "Claude Code <version> is not used: it lacks <what>, which <setting> needs; <in_use> is below the minimum, so no service starts: change <setting> so that the services can start.",
     "to": "不採用 Claude Code <version>：它缺少 <what>，而 <setting> 需要它；<in_use> 低於最低版本，因此沒有服務會啟動：請更改 <setting>，讓服務可以啟動。"
   },
   "claude_capability_lost/messages/4": {
-    "en": "Claude Code <version> no longer gives <what>; <instead>.",
-    "to": "Claude Code <version> 不再提供 <what>；<instead>。"
+    "en": "Claude Code <version> no longer gives <what>, so <instead>.",
+    "to": "Claude Code <version> 不再提供 <what>，所以 <instead>。"
   },
   "version_rolled_back/doc": {
     "en": "A switch to a new Claude Code version failed and the services went back to the version before; the failed version is not tried again by itself, but nestbox update tries it once more.",
@@ -748,12 +748,12 @@
     "to": "Claude Code <version> 失敗（<reason>），而先前使用的 <to> 低於最低版本，因此沒有服務會啟動。"
   },
   "extension_name_clash/doc": {
-    "en": "The nestbox in use has a top-level word that an installed extension is named, as after an update that the user asked for: nestbox's own command has the word, and the extension rests with its settings and its data. It closes once no installed extension has such a name.",
-    "to": "使用中的 Nestbox 有一個頂層指令，和某個已安裝的擴充功能同名，例如在使用者要求的更新之後：這個名稱以 Nestbox 自己的指令為準，擴充功能會暫停，它的設定與資料都保留。沒有已安裝的擴充功能再用這種名稱時，事件就會關閉。"
+    "en": "The nestbox in use has a top-level word that an installed extension is named, as after an update that the user asked for: nestbox's own command has the word, and the extension cannot run; its settings and its data stay. It closes once no installed extension has such a name.",
+    "to": "使用中的 Nestbox 有一個頂層指令，和某個已安裝的擴充功能同名，例如在使用者要求的更新之後：這個名稱以 Nestbox 自己的指令為準，擴充功能無法執行，它的設定與資料都保留。沒有已安裝的擴充功能再用這種名稱時，事件就會關閉。"
   },
   "extension_name_clash/messages/1": {
-    "en": "nestbox has a command of its own named <extension>, which an installed extension is named, so nothing of that extension runs: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.",
-    "to": "Nestbox 有一個自己的指令叫 <extension>，和某個已安裝的擴充功能同名，所以那個擴充功能不會執行任何東西：請對每一個執行 'nestbox extensions remove <name>'，再用 --as <another name> 以別的名稱重新加入。"
+    "en": "nestbox now has commands with the same name as these extensions, so they cannot run (<extension>): for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.",
+    "to": "Nestbox 現在有指令和這些擴充功能同名，所以它們無法執行（<extension>）：請對每一個執行 'nestbox extensions remove <name>'，再用 --as <another name> 以別的名稱重新加入。"
   },
   "extension_name_clash/status": {
     "en": "nestbox has a command named <extension>",

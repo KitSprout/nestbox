@@ -27,7 +27,7 @@ func TestChangesListsAsTextAndAsJSON(t *testing.T) {
 		t.Fatalf("exit %d: %s", res.code, res.err)
 	}
 	want := "ID  STATE  FOLDER  DESCRIPTION  FROM\n" + id + "  pending  -  value 1  terminal\n"
-	if res.out != want || res.err != "\nTo answer one: nestbox changes confirm "+id+"\n" {
+	if res.out != want || res.err != "\nTo answer one: nestbox changes confirm "+id+", or to refuse it: nestbox changes reject "+id+"\n" {
 		t.Errorf("list %q, want %q", res.out, want)
 	}
 	if res = w.run(false, nil, "changes", "-q"); res.out != id+"\n" {

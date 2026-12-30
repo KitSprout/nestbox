@@ -192,7 +192,7 @@ func (r Response) DecodeData(v any) error {
 		if r.Error != nil {
 			return r.Error
 		}
-		return errors.New("the warden answered with an error and no reason")
+		return errors.New("nestbox answered with an error and no reason")
 	}
 	if len(r.Data) == 0 {
 		return nil
@@ -208,7 +208,7 @@ func CheckVersion(v int) *Error {
 		return &Error{Code: CodeVersion, Message: "The request has no protocol version.", Exit: ExitError}
 	case v > Version:
 		return &Error{Code: CodeVersion, Exit: ExitError, Message: fmt.Sprintf(
-			"The request's protocol version %d is newer than this warden's %d; update nestbox.", v, Version)}
+			"The request's protocol version %d is newer than the running nestbox's %d; update nestbox.", v, Version)}
 	}
 	return nil
 }
@@ -221,7 +221,7 @@ func CheckPluginAgainst(current, pv int) *Error {
 		return &Error{Code: CodePluginProtocol, Message: "The plugin request has no protocol version.", Exit: ExitError}
 	case pv > current:
 		return &Error{Code: CodePluginProtocol, Exit: ExitError, Message: fmt.Sprintf(
-			"The plugin's protocol %d is newer than this warden's %d.", pv, current)}
+			"The plugin's protocol %d is newer than the running nestbox's %d.", pv, current)}
 	case pv < max(current-pluginProtocolsBack, pluginProtocolOldest):
 		return &Error{Code: CodePluginProtocol, Exit: ExitError, Message: fmt.Sprintf(
 			"The plugin's protocol %d is no longer served; signals and tools pause until the session starts again (a service's session at the service's next restart).", pv)}

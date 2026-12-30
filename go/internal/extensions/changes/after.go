@@ -165,10 +165,10 @@ func (m *Module) bringOn(name string, x *extform.Installed, row extform.Row, pro
 	again := "Run 'nestbox extensions update " + name + "'."
 	switch {
 	case m.ownWord(name):
-		rests(name+" rests, since nestbox has a command of this name", "Run 'nestbox extensions remove "+name+"', then add it again with --as <another name>.")
+		rests(name+" cannot run, since nestbox has a command of this name", "Run 'nestbox extensions remove "+name+"', then add it again with --as <another name>.")
 		return
 	case row.Source.Kind == extform.FromFolder:
-		rests(name+" rests: "+problem, "It runs in place from "+m.home(row.Source.Address)+"; change it there.")
+		rests(name+" cannot run: "+problem, "Its files are in "+m.home(row.Source.Address)+"; change them there.")
 		return
 	}
 	m.find(lookedFor{x: x, row: row}, nil, func(l *looked, err error) {

@@ -119,7 +119,7 @@ func TestAnExtensionsActionRunsOnlyInTheFoldersTheUserNamed(t *testing.T) {
 
 	// Without nestbox running the extension's commands say so, and the help shows the rest.
 	for _, args := range [][]string{{"notes", "list"}, {"help", "notes"}, {"extensions"}} {
-		if r := m.command(args...); r.code != api.ExitWardenDown || r.stdout != "" || !strings.Contains(r.stderr, "warden is not running") {
+		if r := m.command(args...); r.code != api.ExitWardenDown || r.stdout != "" || !strings.Contains(r.stderr, "background process is not running") {
 			t.Errorf("%q with nestbox stopped: exit %d\n%s%s", args, r.code, r.stdout, r.stderr)
 		}
 	}

@@ -58,7 +58,7 @@ func uninstallRules(t *testing.T, out string, bootOn, purge, yes bool) {
 	if !yes {
 		return
 	}
-	if !purge && !strings.Contains(out, "Your data is kept; run 'nestbox uninstall --purge' to delete it.") {
+	if !purge && !strings.Contains(out, "Your data is kept. To delete it, run: ~/Library/Application\\ Support/nestbox/bin/nestbox uninstall --purge") {
 		t.Errorf("uninstall's last line does not say the data stays\n%s", out)
 	}
 	if strings.Contains(out, "data deleted") && !purge {

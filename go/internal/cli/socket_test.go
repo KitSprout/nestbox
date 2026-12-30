@@ -84,7 +84,7 @@ func TestWithNoWardenTheUserIsToldWhatIsMissing(t *testing.T) {
 	if !strings.HasPrefix(keeperLog, "~/") {
 		t.Fatalf("the test's layout has its data outside its home: %s", lay.KeeperLog())
 	}
-	contains(t, "message", res.err, "error: the nestbox warden is not running; try again in a minute; if it is still not running, see "+keeperLog+"\n")
+	contains(t, "message", res.err, "error: nestbox's background process is not running; try again in a minute; if it is still not running, see "+keeperLog+"\n")
 	lacks(t, "message", res.err, "not installed", "by itself", lay.KeeperLog())
 	res = runWith(t, NewClient(lay), d, false, nil, nil, "changes", "--json")
 	contains(t, "JSON", res.out, `"code":"warden_down"`, `"exit":4`)
@@ -288,7 +288,7 @@ func TestAWardenThatGoesAwayWhileAnsweringIsTheWardenNotRunningWithWhatToDo(t *t
 	if res.code != api.ExitWardenDown {
 		t.Errorf("exit %d, want 4: %s", res.code, res.err)
 	}
-	contains(t, "message", res.err, "error: the nestbox warden stopped while it was answering", "again")
+	contains(t, "message", res.err, "error: nestbox's background process stopped while it was answering", "again")
 	lacks(t, "message", res.err, "EOF")
 	res = runWith(t, NewClient(lay), coreLikeDecls(), false, nil, nil, "changes", "--json")
 	contains(t, "JSON", res.out, `"code":"warden_down"`, `"exit":4`)

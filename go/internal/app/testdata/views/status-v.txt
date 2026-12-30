@@ -5,11 +5,11 @@ Host, read <time>
   Keeper:              running since <time>
   Nestbox updates:     off
   Claude Code updates: auto, channel latest; up to date; last check <time>
-  Claude Code lacks:   the start option --keep-environment; the service starts with a session of its own
-  Claude Code lacks:   the time by which your login ends; the day that Claude Code's text gives is used, and without that nobody reminds you; claude auth status shows the login
-  Claude Code lacks:   which account is logged in; nestbox does not notice a login to another account; claude auth status shows it
-  Claude Code lacks:   a way to agree to Remote Control beforehand; a service asks once, and you answer it in a terminal
-  Claude Code lacks:   a way to choose the session that is open again after a restart; after a restart a message waits until you open its session
+  Claude Code lacks:   the start option --keep-environment, so the service starts with a session of its own
+  Claude Code lacks:   the time by which your login ends, so the day that Claude Code's text gives is used, and without that nobody reminds you; claude auth status shows the login
+  Claude Code lacks:   which account is logged in, so nestbox does not notice a login to another account; claude auth status shows it
+  Claude Code lacks:   a way to agree to Remote Control beforehand, so a service asks once, and you answer it in a terminal
+  Claude Code lacks:   a way to choose the session that is open again after a restart, so after a restart a message waits until you open its session
   Login:               valid, expiry unknown
   Inbox:               3 unread (web/1 3)
   Blocked content:     1 item, <size>, oldest <time>

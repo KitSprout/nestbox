@@ -1064,7 +1064,7 @@ func TestAnExtensionNamedAsACommandOfNestboxsRestsAndIsTold(t *testing.T) {
 		}
 		return out
 	}
-	const says = "nestbox has a command of its own named extensions, which an installed extension is named, so nothing of that extension runs: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."
+	const says = "nestbox now has commands with the same name as these extensions, so they cannot run (extensions): for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."
 	if got := open(); len(got) != 1 || got[0] != says {
 		t.Fatalf("%q", got)
 	}

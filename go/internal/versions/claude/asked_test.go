@@ -206,7 +206,7 @@ func TestThatAVersionCouldNotBeFetchedIsKept(t *testing.T) {
 	}
 	e.publish(newV)
 	e.updateNow()
-	if s := e.m.stateWords(); s != "switching to "+newV+": canary" {
+	if s := e.m.stateWords(); s != "switching to "+newV+": trying it in one folder first" {
 		t.Errorf("%q once it was fetched", s)
 	}
 }

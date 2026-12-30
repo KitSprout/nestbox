@@ -39,7 +39,7 @@ type messagesWarden struct {
 
 func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 	if w.down {
-		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "nestbox's background process is not running."}
 	}
 	reply := func(v any) (api.Response, error) { return api.Reply(v) }
 	switch req.Op {

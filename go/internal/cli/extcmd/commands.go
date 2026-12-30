@@ -94,7 +94,7 @@ func listRefused(e *api.Error) *api.Error {
 		return e
 	}
 	return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-		Message: "The nestbox warden that runs is of an earlier version, which cannot say what extensions there are.",
+		Message: "The nestbox that runs is of an earlier version, which cannot say what extensions there are.",
 		Where:   "Try again once the update has ended; 'nestbox version' shows it."}
 }
 

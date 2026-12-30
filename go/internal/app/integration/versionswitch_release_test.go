@@ -322,7 +322,7 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	r := o.wantResult(j.ID, switchlog.OutcomeReturned, switchlog.StageStart, "start_failed")
 	o.sameData("after the way back", want, kept())
 	has(oldVersion, first)
-	said := fmt.Sprintf("nestbox %s (the switch to %s failed: start, start_failed)\n", oldVersion, newVersion)
+	said := fmt.Sprintf("nestbox %s (the switch to %s failed: start, start_failed)\n", oldVersion, newVersion) // in the words of that release
 	if v := o.command("version"); !strings.HasPrefix(v.stdout, said) {
 		t.Errorf("version says %q (%s), want %q", v.stdout, r.Detail, said)
 	}
@@ -340,7 +340,7 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	o.startedOnceOn(newVersion)
 	has(newVersion, first, second)
-	if says := o.updateSays(); !strings.Contains(says, "last switch: "+oldVersion+" to "+newVersion+", ") {
+	if says := o.updateSays(); !strings.Contains(says, "last update: "+oldVersion+" to "+newVersion+", ") {
 		t.Errorf("update says %q", says)
 	}
 	if n := len(o.openEvents("nestbox_update_waiting")); n != 0 {
@@ -414,7 +414,7 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	}
 	has(newVersion, lost)
 	out, code := c.onTerminal("install", "--version", oldVersion)
-	says(t, "going back", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, append(asks, "Go back to "+oldVersion+"? [y/N]", "nestbox is installed. The entry is online")...)
+	says(t, "going back", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, append(asks, "Go back to "+oldVersion+"? [y/N]", "nestbox is installed. Its own folder, the entry, is online")...)
 	back := o.journal()
 	o.wantResult(back.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	if back.Kind != switchlog.KindRestore || back.Set != j.Set || back.Caller != switchlog.CallerInstall {

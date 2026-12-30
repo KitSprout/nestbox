@@ -384,7 +384,7 @@ func (m *Module) reaches(t target) (folder, every string) {
 	case t.folder != "":
 		return " for " + t.folder, ""
 	case t.file == settings.HostFile && t.service == "" && m.inherited(t.key):
-		return "", " for every folder without its own"
+		return "", " for every folder without its own value"
 	}
 	return "", ""
 }

@@ -2,7 +2,7 @@
   "schema": 2,
   "host": "studio",
   "not_read": [],
-  "message": "3 folders are restarting. A login renewal waiting for its code or a running backup is under way; restarting nestbox's background process ends it.",
+  "message": "3 folders are restarting. A login renewal or a backup is under way; restarting nestbox's background process ends it.",
   "folder": null,
   "all": true,
   "folders": 3,

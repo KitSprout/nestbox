@@ -102,7 +102,7 @@ func confirmed(r *console.Run, made asked, beside func(id string) *api.Error) (s
 func standingOf(r *console.Run, op string, of changeID) (s standing, e *api.Error) {
 	var reply json.RawMessage
 	if e = ask(r, op, of, &reply); e == nil && json.Unmarshal(reply, &s) != nil {
-		e = failure("The warden's answer could not be read.")
+		e = failure("nestbox's answer could not be read.")
 	}
 	s.reply = reply
 	return s, e

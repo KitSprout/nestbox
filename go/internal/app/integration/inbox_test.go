@@ -154,7 +154,7 @@ func TestTheInboxDeliversAtATurnByTheListAndKeepsItsMessages(t *testing.T) {
 		}
 		return readProposal(text).Summary
 	}
-	const given = "The session that asked was given others' messages in the same turn."
+	const given = "The session that asked was given messages from others in the same turn, so the request may come from one of them."
 	if text := proposed(); strings.Contains(text, given) {
 		t.Fatalf("before anything came in: %s", text)
 	}

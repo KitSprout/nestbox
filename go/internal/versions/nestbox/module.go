@@ -91,18 +91,18 @@ var (
 		events.Doc("No check for a new nestbox version has succeeded for update.check_failed_after; a success closes it."))
 	codeRolledBack = events.Define("nestbox_rolled_back", events.Record, events.Brief("rolled back from {version}"),
 		events.Says("", "nestbox {version} failed its trial ({detail}); the previous version runs again.", ""),
-		events.Says(formSwitch, "The switch to nestbox {version} failed at its stage {stage} ({code}); the previous version runs again.", ""),
-		events.Says(formCutOff, "The switch to nestbox {version} was cut off at its stage {stage}; the previous version runs again.",
+		events.Says(formSwitch, "The switch to nestbox {version} failed {stage:stage} ({code:words}); the previous version runs again.", ""),
+		events.Says(formCutOff, "The switch to nestbox {version} was cut off {stage:stage}; the previous version runs again.",
 			"Run 'nestbox update' to try again."),
 		events.Says(formCutTwice, "The switch to nestbox {version} was cut off twice, by the end of the host or of nestbox; the previous version runs again.",
 			"Run 'nestbox update' to try it again."),
-		events.Says(formDisk, "The switch to nestbox {version} failed at its stage {stage} ({code}); the previous version runs again.",
+		events.Says(formDisk, "The switch to nestbox {version} failed {stage:stage} ({code:words}); the previous version runs again.",
 			"Check the disk's free space, then run 'nestbox update' to try again."),
 		events.Says(formRefused, "nestbox {version} was not switched to ({detail}); nestbox {from} goes on.", ""),
 		events.Doc("A new nestbox version failed its trial, or the switch to it failed, and the previous one runs again; the stage and the code of the reason are in the event's fields. A switch that was refused before anything stopped is told here too."))
 	codeKeeperDelayed = events.Define("keeper_update_delayed", events.Action, events.Brief("keeper update waiting"),
-		events.Says("", "The new keeper of nestbox {version} has waited since {since:time} for every folder to be idle.",
-			"Leave them idle a moment, or restart nestbox's system service, which 'nestbox status -v' names."),
+		events.Says("", "The rest of the update to nestbox {version} has waited since {since:time} for every folder to be idle.",
+			"Leave them idle a moment, or run 'nestbox update' to finish it now, which interrupts running turns."),
 		events.Doc("A new keeper has waited long for every folder to be idle. Only the update waits, and nothing else stops; the old keeper keeps running and is switched once every folder is idle (or the system service is restarted), which closes it."))
 	codeFileRefused = events.Define("warden_file_refused", events.Action, events.Brief("{version} refused: {check}"),
 		events.Says("", "The keeper refused nestbox {version}'s warden file ({detail}).",

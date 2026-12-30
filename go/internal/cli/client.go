@@ -79,7 +79,7 @@ func (c socketClient) Call(req api.Request) (api.Response, error) {
 	if err != nil && req.Op != opConfirm && !errors.Is(err, api.ErrNotSent) &&
 		(errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)) {
 		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-			Message: "The nestbox warden stopped while it was answering; it is probably restarting.",
+			Message: "nestbox's background process stopped while it was answering; it is probably restarting.",
 			Where:   "Run the command again in a few seconds."}
 	}
 	return resp, err
@@ -94,7 +94,7 @@ func (c socketClient) noAnswer(req api.Request, wait time.Duration) error {
 		return fmt.Errorf("no answer within %s", wait)
 	}
 	return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-		Message: fmt.Sprintf("The nestbox warden accepted the request but did not answer within %s.", wait),
+		Message: fmt.Sprintf("nestbox took the request but did not answer within %s.", wait),
 		Where:   "See " + c.keeperLog() + "."}
 }
 
@@ -106,21 +106,21 @@ func (c socketClient) dialError(err error) error {
 	switch {
 	case errors.Is(err, fs.ErrPermission):
 		return &api.Error{Code: console.CodeOtherUser, Exit: api.ExitNotAllowed,
-			Message: "The warden's socket belongs to another user.",
+			Message: "nestbox's background process belongs to another user.",
 			Where:   "Run nestbox as the user who installed it."}
 	case errors.Is(err, api.ErrNoWarden):
 		if away := fsx.AwayDir(c.lay); away != nil {
 			return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-				Message: "The nestbox warden is not running: " + away.Error() + ".", Where: "Bring that place back; nestbox then starts by itself."}
+				Message: "nestbox's background process is not running: " + away.Error() + ".", Where: "Bring that place back; nestbox then starts by itself."}
 		}
 		if _, serr := os.Stat(c.lay.Data); serr != nil {
 			return &api.Error{Code: console.CodeNotInstalled, Exit: api.ExitWardenDown,
 				Message: "nestbox is not installed on this host.", Where: "Run 'nestbox install' to install it."}
 		}
 		return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-			Message: "The nestbox warden is not running.",
+			Message: "nestbox's background process is not running.",
 			Where:   "Try again in a minute; if it is still not running, see " + c.keeperLog() + "."}
 	}
 	return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-		Message: "The nestbox warden cannot be reached: " + err.Error() + ".", Where: "See " + c.keeperLog() + "."}
+		Message: "nestbox's background process cannot be reached: " + err.Error() + ".", Where: "See " + c.keeperLog() + "."}
 }

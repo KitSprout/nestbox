@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	notRunning = "error: the nestbox warden is not running\n"
+	notRunning = "error: nestbox's background process is not running\n"
 	later      = "Extensions: shown once nestbox runs."
 )
 
@@ -35,7 +35,7 @@ func TestWithoutTheWardenAnExtensionsCommandsSayWhyAndTheHelpGoesOn(t *testing.T
 		errOut string
 	}{
 		"it does not run":           {wardenDown(""), notRunning},
-		"it is of a version before": {&api.Error{Code: api.CodeUnknownOp, Exit: api.ExitUsage, Message: `nestbox has no operation "extensions_list".`}, "error: the nestbox warden that runs is of an earlier version, which cannot say what extensions there are; try again once the update has ended; 'nestbox version' shows it\n"},
+		"it is of a version before": {&api.Error{Code: api.CodeUnknownOp, Exit: api.ExitUsage, Message: `nestbox has no operation "extensions_list".`}, "error: the nestbox that runs is of an earlier version, which cannot say what extensions there are; try again once the update has ended; 'nestbox version' shows it\n"},
 	} {
 		e := without(c.err)
 		for _, args := range [][]string{{"demo", "list"}, {"demo", "list", "--all", "-q"}, {"demo"}, {"demo", "--help"}, {"extensions"}, {"extensions", "-v"}, {"help", "demo"}, {"help", "demo", "list"}, {"nope"}} {

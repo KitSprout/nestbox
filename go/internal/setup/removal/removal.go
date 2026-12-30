@@ -100,6 +100,7 @@ type Host struct {
 	Settle      func(ctx context.Context) error // a switch that was cut off
 	Open        func(plan Plan) (done func(), err error)
 	ToFinish    func(after string) string // how an uninstall that did not finish is finished
+	ToPurge     func() string             // the command that deletes the data, once the rest is gone
 }
 
 // CarryOut carries out the plan that was confirmed. hand: the plugin goes from sessions
@@ -180,7 +181,7 @@ func (h Host) CarryOut(ctx context.Context, plan Plan, hand bool) error {
 	case h.Purge:
 		fmt.Fprintln(h.Out, "nestbox and its data are deleted.")
 	default: // a result line, which stays on standard output though it ends in a hint
-		fmt.Fprintln(h.Out, "nestbox is uninstalled. Your data is kept; run 'nestbox uninstall --purge' to delete it.")
+		fmt.Fprintln(h.Out, "nestbox is uninstalled. Your data is kept. To delete it, run: "+h.ToPurge())
 	}
 	return nil
 }

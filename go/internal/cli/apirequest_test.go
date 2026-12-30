@@ -36,7 +36,7 @@ func (w *requestWarden) Call(req api.Request) (api.Response, error) {
 		if w.starts {
 			return api.Fail(&api.Error{Code: api.CodeStarting, Exit: api.ExitError, Message: "nestbox is starting."}), nil
 		}
-		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "nestbox's background process is not running."}
 	}
 	e, refused := envelope.Decode(a.Request)
 	if refused != nil {

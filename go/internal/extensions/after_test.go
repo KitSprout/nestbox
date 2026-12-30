@@ -111,7 +111,7 @@ func TestAnExtensionThatCannotBeBroughtBackSaysWhy(t *testing.T) {
 		w.switched("sw-1", switchlog.CallerUpdate, switchlog.OutcomeDone, "notes", "here")
 		a := w.after()
 		if !a.Over || len(a.Rows) != 2 || a.Rows[0].Runs || !strings.HasPrefix(a.Rows[0].Text, c.want) || a.Rows[1].Runs ||
-			!strings.HasPrefix(a.Rows[1].Text, "here rests: ") || !strings.HasSuffix(a.Rows[1].Text, "It runs in place from ~/here; change it there.") {
+			!strings.HasPrefix(a.Rows[1].Text, "here cannot run: ") || !strings.HasSuffix(a.Rows[1].Text, "Its files are in ~/here; change them there.") {
 			t.Errorf("%s: %+v", name, a)
 		}
 		if len(w.left("notes")) != 0 || w.row("notes").Version != "1.0.0" {
@@ -214,7 +214,7 @@ func TestAnExtensionWithTheNameOfACommandStays(t *testing.T) {
 		put(t, lay, "extensions", extdir.Head("extensions", "1.0.0", "b")+lacks+`, "commands": [`+goes+`]}`, extform.Record{})
 	})
 	w.switched("sw-1", switchlog.CallerUpdate, switchlog.OutcomeDone, "extensions")
-	if a := w.after(); len(a.Rows) != 1 || a.Rows[0].Text != "extensions rests, since nestbox has a command of this name. Run 'nestbox extensions remove extensions', then add it again with --as <another name>." {
+	if a := w.after(); len(a.Rows) != 1 || a.Rows[0].Text != "extensions cannot run, since nestbox has a command of this name. Run 'nestbox extensions remove extensions', then add it again with --as <another name>." {
 		t.Errorf("%+v", a)
 	}
 }

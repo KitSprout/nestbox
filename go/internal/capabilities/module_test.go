@@ -543,7 +543,7 @@ func TestWhatANewVersionLacksIsToldOnce(t *testing.T) {
 	e.w.c.Notify(core.NotifySettings, nil)
 	e.Settle()
 	if got := e.lost(); len(got) != 4 || !slices.ContainsFunc(got, func(s string) bool {
-		return strings.HasSuffix(s, "which entry.create_session needs; the service starts with a session of its own.")
+		return strings.HasSuffix(s, "which entry.create_session needs, so the service starts with a session of its own.")
 	}) {
 		t.Errorf("in use: told %q", got)
 	}
@@ -563,7 +563,7 @@ func TestWhatTheVersionInUseLacksIsTold(t *testing.T) {
 	e.needs = []claudecheck.Need{option("--gone", "a")}
 	e.w.c.Publish(facts.SetClaudeInUse(newV))
 	e.Settle()
-	const first = "Claude Code " + newV + " stays in use, though it lacks the start option --gone, which folder.service.extra_flags of a needs; " +
+	const first = "Claude Code " + newV + " stays in use, though it lacks the start option --gone, which folder.service.extra_flags of a needs, so " +
 		"a service that does not start with it starts without it."
 	if got := e.lost(); !slices.Equal(got, []string{first}) {
 		t.Fatalf("told %q", got)

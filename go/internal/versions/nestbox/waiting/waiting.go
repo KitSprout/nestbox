@@ -33,8 +33,8 @@ const (
 	update    = "Run 'nestbox update' to update."
 	firstWhat = "nestbox {version} is available, needs all services to stop briefly and does not convert this host's data."
 	firstToDo = "Download nestbox {first} from {address} and run its 'install' first."
-	rest      = " Extensions that do not run on it rest until they are updated"
-	onIt      = " Run 'nestbox update' to update all the same; nestbox then updates "
+	rest      = " Extensions that do not run on it stay stopped until they are updated"
+	onIt      = "Run 'nestbox update' to update anyway. nestbox then updates "
 )
 
 // Code is the event.
@@ -44,9 +44,9 @@ var Code = events.Define("nestbox_update_waiting", events.Action, events.Brief("
 	events.Says(formFolders, stops, "Run 'nestbox update' to update, or restart the services of {folders}, which still run an older nestbox; the update then needs no stop."),
 	events.Says(formFirst, firstWhat, firstToDo),
 	events.Says(formFirstExtensions, firstWhat, firstToDo+rest+"; install names them."),
-	events.Says(formOne, "nestbox {version} is available; {extension} does not run on it.", strings.TrimSpace(onIt)+" it where a version is out."),
-	events.Says(formMany, "nestbox {version} is available; {extension} do not run on it.", strings.TrimSpace(onIt)+" them where a version is out."),
-	events.Says(formName, "nestbox {version} is available and has a command of its own named {extension}, which an installed extension is named.",
+	events.Says(formOne, "nestbox {version} is available; {extension} does not run on it.", onIt+"it, if a version that fits is out; else it cannot run until it is changed, and the command says how."),
+	events.Says(formMany, "nestbox {version} is available; {extension} do not run on it.", onIt+"each for which a version that fits is out; the others cannot run until they are changed, and the command says how."),
+	events.Says(formName, "nestbox {version} is available, but it has commands with the same name as these extensions ({extension}).",
 		"For each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."),
 	events.Says(formClaudeOff, "nestbox {version} is available and needs Claude Code {claude} or newer, and update.claude is off.", "Run 'nestbox update' to update both."),
 	events.Says(formClaude, "nestbox {version} is available and needs Claude Code {claude} or newer, and none comes along ({why}).", "It is taken once there is one; 'nestbox update' tries at once."),

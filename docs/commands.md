@@ -139,7 +139,7 @@ ID        STATE    FOLDER  DESCRIPTION                               FROM
 chg-7K3M  pending  -       defaults.messaging.scope: host -> folder  entry/1
 chg-P3QX  pending  web     folder.service.extra_flags: add --beta    entry/1
 
-To answer one: nestbox changes confirm chg-7K3M
+To answer one: nestbox changes confirm chg-7K3M, or to refuse it: nestbox changes reject chg-7K3M
 
 # List the last 100 changes in every state.
 $ nestbox changes --all --limit 100
@@ -167,7 +167,7 @@ Kind: confirm.
 ```console
 # Read a pending change and apply it by answering y.
 $ nestbox changes confirm chg-7K3M
-Set defaults.messaging.scope to folder now for every folder without its own (currently host).
+Set defaults.messaging.scope to folder now for every folder without its own value (currently host).
 Asked by entry/1 at 2026-12-16 20:57; expires 2026-12-17 20:57.
 Continue? [y/N] y
 defaults.messaging.scope is folder.
@@ -965,7 +965,7 @@ Kind: install.
 # Set up nestbox on this host.
 $ nestbox install
 Downloading Claude Code 2.1.345...
-nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
+nestbox is installed. Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, nestbox-entry.
 Next: nestbox add <path>
 
 # Use a folder of your own for the entry and keep the CLAUDE.md it has.
@@ -974,7 +974,7 @@ $ nestbox install --entry /work/nestbox-entry
 Overwrite /work/nestbox-entry/CLAUDE.md with nestbox's entry text? [y/N] n
 Kept your CLAUDE.md; the entry runs without nestbox's text.
 Downloading Claude Code 2.1.345...
-nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
+nestbox is installed. Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, nestbox-entry.
 Next: nestbox add <path>
 
 # Install the release 0.5.1.
@@ -1027,7 +1027,7 @@ $ nestbox uninstall
 Uninstall nestbox: stops 2 services and removes the nestbox command and its system service.
 Kept: your data (~/Library/Application Support/nestbox), the folders' trust, Claude Code settings.
 Continue? [y/N] y
-nestbox is uninstalled. Your data is kept; run 'nestbox uninstall --purge' to delete it.
+nestbox is uninstalled. Your data is kept. To delete it, run: ~/Library/Application\ Support/nestbox/bin/nestbox uninstall --purge
 
 # Remove nestbox together with its data and the entry's folder.
 $ nestbox uninstall --purge
@@ -1351,7 +1351,7 @@ studio  online  nestbox 0.2.0  Claude Code 2.1.345  login valid  zone +08:00
 FOLDER   STATE   SESSIONS  LAST ACTIVE       EVENTS  REASON
 entry    online  1         2026-12-16 20:57  -       -
 journal  online  1         2026-12-16 20:41  -       -
-web      down    0         2026-12-15 18:02  2       exit 1 on 2.1.348
+web      down    0         2026-12-15 18:02  2       exit 1 on Claude 2.1.348
 docs     online  2         2026-12-16 20:30  1       service full
 
 CODE      MESSAGE
