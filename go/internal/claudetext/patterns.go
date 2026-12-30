@@ -58,6 +58,8 @@ var Patterns = []decl.Pattern{
 		Without: "The failure names no session.", Texts: []string{exitWorkID, exitStatus}},
 	{Name: "hook_ended", Seen: "2.1.358", Doc: "The two forms of a line of a session's log about the end of a plugin's hook.",
 		Without: "The hook program's own signals and self-test tell it.", Texts: []string{commandHook, inlinePlugin, endFinished, endCompleted}},
+	{Name: "hook_failed", Seen: "2.1.358", Doc: "The line of a session's log that a hook ended with another status than 0, as one does that wakes its session.",
+		Without: "It can be told as the cause of a session that did not start.", Texts: []string{hookFailed}},
 	{Name: "status_connected", Seen: "2.1.352", Doc: "The lines of a service's output that it is connected, with or without a first session.",
 		Without: "Its debug log tells it, and without both the folder is limited.", Texts: []string{statusConnected, statusReady},
 		Comes: decl.AtStart, Lost: "the status line that a service is connected",

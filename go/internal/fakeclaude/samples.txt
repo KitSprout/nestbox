@@ -116,6 +116,12 @@ this session was ended or archived from another device or app (code 4090)
 == hook_ended/second 2.1.358 2026-12-27 run
 [DEBUG] {{hook}} [command hook] completed with status {{code}}
 
+== hook_failed/wake 2.1.358 2026-12-27 run
+[ERROR] "Hook {{hook}} ({{event}}) error: status code 2\nstderr:\n{{text}}"
+
+== hook_failed/stopped 2.1.358 2026-12-27 run
+[ERROR] Hook {{hook}} ({{event}}) error: status code {{code}}
+
 == session_adopted 2.1.345 2026-12-18 run
 [DEBUG] [bridge:init] Adopted session {{id}} re-queued via bridge/reconnect
 
