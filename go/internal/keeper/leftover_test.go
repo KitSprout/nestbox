@@ -72,7 +72,7 @@ func TestALeftoverIsKnownByItsStart(t *testing.T) {
 				k.procs = k.cfg.Procs
 			}
 			k.open(nil)
-			if gone := !proc.Alive(sysProcs, info.PID, info.Start); gone != tc.ended {
+			if gone := !stillRuns(info.PID, info.Start, info.Run); gone != tc.ended {
 				t.Errorf("the process was ended: %v, want %v", gone, tc.ended)
 			}
 			if got := readState(t, l).Services[ipc.Folder("a")]; got.Run != ref.Run {
@@ -170,7 +170,7 @@ func TestAServiceStartedJustBeforeTheKeeperWasKilledIsEnded(t *testing.T) {
 			}
 			h := startHarness(t, l)
 			h.hello() // the keeper ends leftovers before it starts the warden
-			if proc.Alive(sysProcs, ev.PID, ev.Start) {
+			if stillRuns(ev.PID, ev.Start, ev.Run) {
 				t.Errorf("the service goes on; log:\n%s", h.logText())
 			}
 		})
@@ -206,7 +206,7 @@ func TestAServiceWhoseStartWasCutOffIsFoundAndEnded(t *testing.T) {
 	h := startHarness(t, l)
 	h.hello()
 	for _, p := range left {
-		if proc.Alive(sysProcs, p.PID, p.Start) {
+		if stillRuns(p.PID, p.Start, p.Run) {
 			t.Errorf("%q goes on; log:\n%s", p.Args, h.logText())
 		}
 	}
@@ -242,7 +242,7 @@ func TestAProcessThatIsNotTheOneStartedIsLeftAlone(t *testing.T) {
 			}
 			h := startHarness(t, l)
 			h.hello()
-			if !proc.Alive(sysProcs, p.PID, p.Start) {
+			if !stillRuns(p.PID, p.Start, p.Run) {
 				t.Errorf("it was ended; log:\n%s", h.logText())
 			}
 		})
