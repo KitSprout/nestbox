@@ -71,7 +71,8 @@ func (h Host) Waits() (retry, lost time.Duration) {
 	return Retry, LostRetry
 }
 
-var errNotIdle = errors.New("the session is no longer in a state in which it takes the line")
+// ErrNotIdle: Claude Code's record has the session in another state now.
+var ErrNotIdle = errors.New("the session is no longer in a state in which it takes the line")
 
 // Write writes text to a session's socket, where Claude Code's record says at that moment
 // that it is idle, or with atWork in a turn that waits for nobody. It runs in a worker.
@@ -81,7 +82,7 @@ func (h Host) Write(ctx context.Context, socket, text string, atWork bool) error
 			return h.Send(ctx, socket, text)
 		}
 	}
-	return errNotIdle
+	return ErrNotIdle
 }
 
 // Ready is Write for a wake, which somebody else gives: whether the session of that id, as
@@ -90,7 +91,7 @@ func (h Host) Ready(id string, atWork bool) error {
 	if o, is := h.Open()[id]; is && takes(o, atWork) {
 		return nil
 	}
-	return errNotIdle
+	return ErrNotIdle
 }
 
 func takes(o claudetext.OpenSession, atWork bool) bool {

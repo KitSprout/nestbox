@@ -97,6 +97,9 @@ type world struct {
 	wakes []string
 	over  int
 	shut  map[string]bool
+	// dead are the sessions whose sockets refuse, refused when they did.
+	dead    map[string]bool
+	refused []time.Time
 	// named are the sessions named to Claude Code at their folder's last start.
 	named map[string]records.Named
 }
@@ -232,7 +235,7 @@ type opt struct {
 // and web listed and the settings given.
 func newWorld(t *testing.T, o opt) *world {
 	t.Helper()
-	w := &world{t: t, keep: o.keep, modes: o.modes, talks: map[string]records.Talk{}, prompts: map[string]time.Time{}, lineAt: map[string]time.Time{}, lacks: map[string]time.Time{}, closed: map[string]bool{}, status: map[string]string{}, below: map[int]int{}, shut: map[string]bool{}}
+	w := &world{t: t, keep: o.keep, modes: o.modes, talks: map[string]records.Talk{}, prompts: map[string]time.Time{}, lineAt: map[string]time.Time{}, lacks: map[string]time.Time{}, closed: map[string]bool{}, status: map[string]string{}, below: map[int]int{}, shut: map[string]bool{}, dead: map[string]bool{}}
 	m := inbox.New(inbox.WithHost(asking.Host{Open: func() map[string]claudetext.OpenSession {
 		out := map[string]claudetext.OpenSession{}
 		for id, st := range w.status {
@@ -243,6 +246,10 @@ func newWorld(t *testing.T, o opt) *world {
 		}
 		return out
 	}, Send: func(_ context.Context, socket, text string) error {
+		if w.dead[socket] {
+			w.refused = append(w.refused, w.h.Clock.Now())
+			return errors.New("connection refused")
+		}
 		if w.deaf {
 			return errors.New("no such socket")
 		}

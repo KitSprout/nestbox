@@ -74,12 +74,22 @@ func (p *Planner) refusesNow(s *Session, kind Kind) Why {
 		return WhyClosed
 	case !s.Takes && !hook:
 		return WhyLine
-	case !hook && passed(s.LineLost), kind == KindQuestion && passed(s.BoxLost):
+	case !hook && (s.Shut && p.heldBack(s) || passed(s.LineLost)), kind == KindQuestion && passed(s.BoxLost):
 		return WhyPassed
 	case p.in.Records == RecordsUnreadable || s.NoRecord:
 		return WhyRecord
 	}
 	return ""
+}
+
+// heldBack says that a line could not be given to the session and the next is not tried yet. It
+// holds up nothing of the other sessions.
+func (p *Planner) heldBack(s *Session) bool {
+	if s.NotGiven.IsZero() || s.ServiceStarted.After(s.NotGiven) || s.Signalled.After(s.NotGiven) || !s.Again.After(p.in.Now) {
+		return false
+	}
+	p.look(s.Again)
+	return true
 }
 
 // tries says that a version that takes no line, or shows no question, may be
@@ -100,6 +110,9 @@ func (p *Planner) able(s *Session, kind Kind) bool {
 		return false
 	}
 	if limited, _ := p.limited(s.Limit); limited || !s.Open || p.in.Folders[s.Folder].Disabled || p.line[s.Address] {
+		return false
+	}
+	if p.heldBack(s) {
 		return false
 	}
 	if kind == KindNotice && p.in.Jobs {

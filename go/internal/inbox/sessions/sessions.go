@@ -39,6 +39,9 @@ const Blank = "blank"
 type Talk struct {
 	Spoke                  time.Time
 	Looked, LookedAtEvents bool
+	// NotGiven, Again and Shut are of a line that could not be given (plan.Session).
+	NotGiven, Again time.Time
+	Shut            bool
 }
 
 // Read adds the sessions to what a plan goes by. What only a line to one needs is read for those that
@@ -125,6 +128,7 @@ func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open map[s
 		}
 		said := talk(s.ID)
 		p.Spoke, p.Looked, p.LookedAtEvents = said.Spoke, said.Looked, said.LookedAtEvents
+		p.NotGiven, p.Again, p.Shut = said.NotGiven, said.Again, said.Shut
 		if t := talks[s.ID]; p.Opened {
 			_, none := blank[address]
 			p.Blank = none && t.ID != "" && t.Said.IsZero() && p.Spoke.IsZero()

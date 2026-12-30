@@ -246,6 +246,11 @@ type Session struct {
 	// was is stored with the question itself.
 	Spoke     time.Time
 	Signalled time.Time // its newest hook signal
+	// NotGiven is when a line was last tried there that could not be given, and Again when
+	// the next can be; a sign of the session or a start of its service since ends both. Shut
+	// says that its socket did not take it, so it is passed over until then.
+	NotGiven, Again time.Time
+	Shut            bool
 	// LineLost is when the last line was written that it did not take, BoxLost when it last took
 	// one and showed no question; ServiceStarted ends both.
 	LineLost, BoxLost, ServiceStarted time.Time
