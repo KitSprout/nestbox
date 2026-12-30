@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/items"
 )
 
@@ -118,6 +119,7 @@ func convertNestbox(c decl.Conversion) error {
 			"failing_since": st.inMillis("failing_since"), "waits": waits}); err != nil {
 			return err
 		}
+		c.Changed(switchlog.OnCommands, "update", "'nestbox update' now updates at once; 'nestbox version' shows what it showed.", true)
 		// One that is complete left its version there; it is no request any more.
 		if v := st.text("forced"); releases.Compare(v, st.text("warden_version")) > 0 {
 			c.Changed(state, v, "An update to it was asked for; this switch is the answer.", false)

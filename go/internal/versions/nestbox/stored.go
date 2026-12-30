@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"time"
 
-	"nestbox/internal/api"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/versions/items"
@@ -23,10 +22,7 @@ func (m *Part) load() error {
 		}
 		m.st = state{LastCheck: c.LastCheck, LastSuccess: c.LastSuccess, FailingSince: c.FailingSince,
 			Outcome: c.Outcome, Reason: c.Reason, Found: c.Found, WardenVersion: c.InUse, UpdatedAt: c.InUseSince,
-			PreviousBin: c.Previous, LastSwitch: c.LastSwitch}
-		if w := c.Waits; w != nil {
-			m.st.Waiting, m.st.WaitingMinimum, m.st.WaitingFirst = w.Version, w.Minimum, w.First
-		}
+			PreviousBin: c.Previous, LastSwitch: c.LastSwitch, Waits: c.Waits}
 		m.loadAsked()
 		return nil
 	})
@@ -58,10 +54,7 @@ func (m *Part) saveState() {
 func (m *Part) writeState(tx *store.Tx) error {
 	s := m.st
 	c := items.Checks{InUse: s.WardenVersion, InUseSince: s.UpdatedAt, Previous: s.PreviousBin, LastCheck: s.LastCheck, LastSuccess: s.LastSuccess,
-		FailingSince: s.FailingSince, Outcome: s.Outcome, Reason: s.Reason, Found: s.Found, LastSwitch: s.LastSwitch}
-	if s.Waiting != "" {
-		c.Waits = &items.Waiting{Version: s.Waiting, Minimum: s.WaitingMinimum, First: s.WaitingFirst, Reason: api.ReasonConversion}
-	}
+		FailingSince: s.FailingSince, Outcome: s.Outcome, Reason: s.Reason, Found: s.Found, LastSwitch: s.LastSwitch, Waits: s.Waits}
 	if err := m.rows.PutChecks(tx, c); err != nil {
 		return err
 	}
@@ -74,8 +67,8 @@ func (m *Part) writeState(tx *store.Tx) error {
 func (m *Part) writeAsked(tx *store.Tx) error {
 	want := m.st.asked()
 	found := maps.Clone(want)
-	if m.st.Waiting != "" {
-		found[m.st.Waiting] = nil
+	if m.st.Waits != nil {
+		found[m.st.Waits.Version] = nil
 	}
 	for name := range found {
 		if m.vers[name] == nil {

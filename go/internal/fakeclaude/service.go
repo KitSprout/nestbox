@@ -43,8 +43,9 @@ type Service struct {
 	// the file. A start while Offline cannot register: it prints the
 	// resolver's error and exits 69, leaving the file as it is.
 	// A service that starts with no session keeps bridge-pointer.host.json instead, and
-	// takes up the session that it names (measured, 2.1.358). That the name is empty once
-	// the service runs is the stand-in's own choice.
+	// takes up the session that it names in the form session_<...>, as cse_<...>; the name
+	// stays there while the service runs and after its stop (measured, 2.1.358). Another
+	// form was not tried, so none is taken here.
 	Pointer bool `json:"pointer,omitempty"`
 	// ExitAfterMS: it exits with ExitCode this many milliseconds after it
 	// started; 0 runs until it is stopped.
@@ -520,9 +521,9 @@ func readPointer(path string) (p pointer, age time.Duration, ok bool) {
 	return p, age, true
 }
 
-// writePointer writes the pointer file of the environment id.
-func writePointer(path, id string) {
-	b, _ := json.Marshal(pointer{EnvironmentID: id})
+// writePointer writes the pointer file.
+func writePointer(path string, p pointer) {
+	b, _ := json.Marshal(p)
 	if os.MkdirAll(filepath.Dir(path), 0o700) == nil && os.WriteFile(path+".tmp", b, 0o600) == nil {
 		_ = os.Rename(path+".tmp", path)
 	}
@@ -565,7 +566,7 @@ func serve(c Control, args []string) {
 		} else {
 			s.envID = "env_fake" + strconv.Itoa(os.Getpid())
 		}
-		writePointer(s.pointer, s.envID)
+		writePointer(s.pointer, pointer{SessionID: first, EnvironmentID: s.envID})
 	}
 	if sc.Print != "" {
 		fmt.Println(sc.Print)
@@ -589,7 +590,8 @@ func serve(c Control, args []string) {
 		}
 		if !contains(args, noFirstSession) {
 			s.startSession(s.dir, id, adopted)
-		} else if first != "" {
+		} else if id, named := strings.CutPrefix(first, "session_"); named {
+			first = "cse_" + id
 			appendLines(s.debugFile, fill("session_adopted", "id", first))
 			s.startSession(filepath.Join(s.dir, first), first, true)
 		}

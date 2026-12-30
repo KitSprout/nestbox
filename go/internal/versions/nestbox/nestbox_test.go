@@ -25,7 +25,6 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
-	"nestbox/internal/extform"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -67,12 +66,29 @@ type world struct {
 	known, old, fetching        bool
 	takes                       []string
 	coming                      func() bool
-	checking                    bool // Claude Code is being checked
+	checking                    bool   // Claude Code is being checked
+	unread                      bool   // the login shell\'s environment is not read yet
+	claudeOff                   bool   // its updates are off
+	brings                      string // one may come, and what is said of it
+	looks                       int    // how often its check was made sooner
 }
 
 // The world is the part that keeps Claude Code's versions.
-func (w *world) TakeNewer(*switchlog.Asker) bool   { return false }
-func (w *world) WhyNot(string) string              { return w.why }
+func (w *world) TakeNewer(*switchlog.Asker) bool { return false }
+func (w *world) WhyNot(string) string            { return w.why }
+func (w *world) Brings(minimum string) (comes, soon bool, why string) {
+	if w.brings != "" {
+		return false, true, w.brings
+	}
+	switch {
+	case w.comes != "" && !below(w.comes, minimum):
+		return true, false, ""
+	case w.claudeOff || w.checking || w.fetching:
+		return false, !w.claudeOff, ""
+	}
+	return false, false, w.why
+}
+func (w *world) LookSooner()                       { w.looks++ }
 func (w *world) WayBack() bool                     { return !w.old }
 func (w *world) Online(folder string, passed bool) { w.lent, w.verdict = "", "online in "+folder }
 func (w *world) Beside(coming func() bool)         { w.coming = coming }
@@ -181,6 +197,9 @@ func (w *world) Start(c core.Core) error {
 		return []records.SessionRecord{{ID: "cse_1", LocalID: "6f0c1f0e-6f5b-4a57-9d0e-2f1f5d1c7a10", Address: "box/a/2", Folder: "a"}}, nil
 	}))
 	c.Publish(facts.SetClaudeInUse(w.claude))
+	if !w.unread {
+		c.Publish(facts.SetEnviron([]string{"PATH=" + loginPath}))
+	}
 	if w.update != "" {
 		w.set(w.update)
 	}
@@ -188,7 +207,7 @@ func (w *world) Start(c core.Core) error {
 }
 
 func (w *world) set(lines string) {
-	reg, err := settings.NewRegistry(keyMode, coredecl.KeyCheckInterval, coredecl.KeyCheckFailedAfter, coredecl.KeyRestart)
+	reg, err := settings.NewRegistry(keyMode, coredecl.KeyCheckInterval, coredecl.KeyCheckFailedAfter, coredecl.KeyRestart, coredecl.KeyIdleLimit)
 	if err != nil {
 		panic(err)
 	}
@@ -226,6 +245,9 @@ type setup struct {
 	silent  bool     // the keeper has not said hello
 	other   []string // whose server another than the keeper holds
 }
+
+// loginPath is the PATH of the login shell.
+const loginPath = "/usr/bin:/bin:/login/bin"
 
 // script is a stand-in executable of a version; fakeReadExe reads it.
 func script(v string) []byte { return []byte("#!/bin/sh\necho nestbox " + v + "\n") }
@@ -1036,9 +1058,7 @@ func TestAWardenTrialTheKeeperRefusedIsAskedAgainAfterTheRetryInterval(t *testin
 func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRenamed(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extform.Record{}); err != nil {
-		t.Fatal(err)
-	}
+	e.installExtension("notes", "1.0.0", 2)
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.checkNow()
 	e.Settle()
@@ -1063,9 +1083,7 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 func TestTheNoticeOfAVersionThatWaitsForAnExtensionsName(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extform.Record{}); err != nil {
-		t.Fatal(err)
-	}
+	e.installExtension("notes", "1.0.0", 2)
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.checkNow()
 	e.Settle()
@@ -1087,9 +1105,7 @@ func TestTheNoticeOfAVersionThatWaitsForAnExtensionsName(t *testing.T) {
 func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extform.Record{}); err != nil {
-		t.Fatal(err)
-	}
+	e.installExtension("notes", "1.0.0", 2)
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.checkNow()
 	e.Settle()

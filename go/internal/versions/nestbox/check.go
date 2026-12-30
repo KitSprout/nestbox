@@ -3,7 +3,6 @@ package nestbox
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"nestbox/internal/api"
@@ -21,6 +20,7 @@ import (
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
 	"nestbox/internal/versions/items"
+	"nestbox/internal/versions/nestbox/waiting"
 )
 
 // scheduleCheck arms the periodic check: one update.check_interval after
@@ -63,8 +63,11 @@ type checkIn struct {
 
 type checkOut struct {
 	choice.Out
-	SHA     string
-	Clashes []string // installed extensions named as one of its commands
+	SHA string
+	// Rests are the installed extensions that hold it up.
+	Rests []placing.Resting
+	// Claude is the lowest Claude Code that it starts services with.
+	Claude string
 	// Asked is the release to go to with the services running, where the user asked
 	// for the update: it is prepared as one that converts is (convert).
 	Asked *choice.Conversion
@@ -135,6 +138,19 @@ func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
 		m.checkDone(out, err, requested)
 		return
 	}
+	out.Claude = out.Take.Info.ClaudeMinimum
+	if short, _, _ := m.claudeShort(out.Claude); short { // nothing of it is fetched then
+		out.Take, out.Outcome, out.Reason = nil, api.OutcomeWaiting, api.ReasonClaudeMinimum
+		m.checkEnded()
+		m.checkDone(out, nil, requested)
+		return
+	}
+	if _, known := m.c.Facts().Environ(); !known && m.starting() && len(core.Extensions(m.c).Versions()) > 0 {
+		// Which extensions run is judged with the login shell's environment, which is read soon.
+		m.checkEnded()
+		m.c.At(m.c.Now().Add(specWait), core.Act, "nestbox.check", func() { m.check(false) })
+		return
+	}
 	if err := m.fetches(out.Take.Version); err != nil {
 		m.checkEnded()
 		m.checkDone(checkOut{Out: choice.Out{Version: out.Version, Waiting: out.Waiting}}, err, requested)
@@ -143,7 +159,7 @@ func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
 	m.taking = &out
 	core.Go(m.c, "nestbox.take", 0, out, func(ctx context.Context, found checkOut) (checkOut, error) {
 		out, err := take(ctx, in, m.sys, *found.Take)
-		out.Waiting = found.Waiting
+		out.Waiting, out.Claude = found.Waiting, found.Claude
 		return out, err
 	}, func(got checkOut, err error) {
 		if take := m.taking.Take; err == nil && m.asked && got.Waiting == nil && got.Refused == nil { // asked for meanwhile
@@ -158,8 +174,9 @@ func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
 // workIn is what a worker of a conversion needs of the host.
 func (m *Part) workIn() checkIn {
 	exts := core.Extensions(m.c)
+	environ, _ := m.c.Facts().Environ()
 	return checkIn{In: choice.In{Src: m.src, Extensions: func() bool { return len(exts.Found()) > 0 }, Running: m.c.Version()}, exts: exts,
-		host: placing.Host{Src: m.src, Layout: m.c.Layout(), Clock: m.c.Clock(), ReadExe: m.readExe, Check: m.checked, NameTaken: manifest.NameTaken}}
+		host: placing.Host{Src: m.src, Layout: m.c.Layout(), Clock: m.c.Clock(), ReadExe: m.readExe, Check: m.checked, Environ: environ, NameTaken: manifest.NameTaken}}
 }
 
 // checkIn is what a check's worker needs. Update now, requested, tries a
@@ -198,47 +215,21 @@ func take(ctx context.Context, in checkIn, sys sysinfo.Sysinfo, c releases.Conte
 		out, err := choice.RefusedOr(c.Release, err)
 		return checkOut{Out: out}, err
 	}
-	if names := in.exts.Clashes(words); len(names) > 0 {
-		return checkOut{Out: choice.Out{Version: c.Version, Outcome: api.OutcomeWaiting, Reason: api.ReasonExtension}, SHA: sha, Clashes: names}, nil
+	if rests := in.holdUp(ctx, c.Version, words); len(rests) > 0 {
+		return checkOut{Out: choice.Out{Version: c.Version, Outcome: api.OutcomeWaiting, Reason: api.ReasonExtension}, SHA: sha, Rests: rests}, nil
 	}
 	return checkOut{Out: choice.Out{Version: c.Version, Outcome: api.OutcomeNewVersion}, SHA: sha}, nil
 }
 
-// judgeClash opens the notice that version waits when names, installed extensions, are
-// named as its commands, and closes one for another version, or every one when none are.
-func (m *Part) judgeClash(version string, names []string) {
-	key := version + " " + api.ReasonExtension
-	m.closeClash(func(e events.Event) bool { return len(names) == 0 || e.Key != key })
-	if len(names) == 0 {
-		return
+// holdUp are the installed extensions that hold an update by itself to version up: those that
+// the version in use runs and that one would not, by its own word and by its first words.
+func (in checkIn) holdUp(ctx context.Context, version string, words []string) []placing.Resting {
+	var all []placing.Installed
+	for _, x := range in.exts.Found() {
+		all = append(all, placing.Installed(x))
 	}
-	of := strings.Join(names, ", ")
-	m.c.Log().Warn("nestbox.check", codeWaiting.Name(), "a new nestbox has a command named as an installed extension", "version", version, "extension", of)
-	m.c.Emit(codeWaiting, events.Occurrence{Key: key, Form: formName,
-		Fields: map[string]string{"version": version, "extension": of, "reason": api.ReasonExtension, "waits": "waits for " + of}})
-}
-
-// clashGone closes such a notice once none of the extensions that it names is installed;
-// the next check then takes the version.
-func (m *Part) clashGone() {
-	now := core.Extensions(m.c)
-	m.closeClash(func(e events.Event) bool {
-		return len(now.Clashes(strings.Split(e.Fields["extension"], ", "))) == 0
-	})
-}
-
-// closeClash closes the open notices of that sort that over names.
-func (m *Part) closeClash(over func(events.Event) bool) {
-	open, err := m.c.Events().Open(context.Background())
-	if err != nil {
-		m.c.Log().WarnErr("nestbox.check", logx.Code(err, "db_read"), "the open events could not be read")
-		return
-	}
-	for _, e := range open {
-		if e.Code == codeWaiting.Name() && e.Fields["reason"] == api.ReasonExtension && over(e) {
-			m.c.Resolve(codeWaiting, "", e.Key)
-		}
-	}
+	rests := in.host.Resting(ctx, in.host.Layout.NestboxExe(version), all, words)
+	return in.host.RunBy(ctx, in.host.Layout.NestboxExe(in.Running), all, rests)
 }
 
 // checkDone records a check's outcome and acts on it.
@@ -271,19 +262,19 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 		m.c.Log().Info("nestbox.check", "nestbox release check", "outcome", m.st.Outcome, "reason", m.st.Reason, "version", m.st.Found)
 	}
 	switch {
-	case out.Waiting != nil && m.off() && !requested && !m.asked: // turned off while it ran
+	case m.off() && !requested && !m.asked && (out.Waiting != nil || out.Outcome == api.OutcomeWaiting): // turned off while it ran
 	case out.Waiting != nil:
 		m.conversionFound(out.Waiting, false)
-	case err == nil && !(out.Outcome == api.OutcomeRefused && releases.Compare(out.Version, m.st.Waiting) > 0):
-		// A newer release that is refused does not take the place of the one
-		// that waits.
+	case err != nil || m.platform():
+	case out.Rests != nil:
+		m.wait(waiting.Of{Waiting: waiting.ByExtensions(out.Version, out.Rests)}, false)
+	case out.Outcome == api.OutcomeWaiting && out.Reason == api.ReasonClaudeMinimum:
+		m.waitForClaude(out.Version, out.Claude)
+	case !m.stillWaits(out):
 		m.endWaiting()
 	}
 	if m.asked {
 		requested, m.asked = true, false
-	}
-	if err == nil && !m.platform() && !(requested && out.Waiting != nil) && (out.Asked == nil || out.Clashes != nil) && (requested || !m.off()) { // no lower release was looked at then
-		m.judgeClash(out.Version, out.Clashes)
 	}
 	if err == nil && (out.Outcome != api.OutcomeNewVersion || out.Asked != nil) {
 		m.next = "" // the version that waited is no longer the one to try
@@ -291,6 +282,7 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 	switch {
 	case out.Refused != nil:
 		m.refused(out.Refused)
+	case out.Outcome == api.OutcomeWaiting && out.SHA == "": // nothing of it was fetched
 	case out.Outcome == api.OutcomeWaiting:
 		// Kept placed, so that it is not fetched again, but not tried.
 		m.placed(out.Version, out.SHA)
@@ -299,7 +291,7 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 			m.placed(out.Version, out.SHA)
 		}
 		if out.Asked == nil {
-			m.next = out.Version
+			m.next, m.nextClaude = out.Version, out.Claude
 			defer m.takeNext() // once all that the check found is noted
 		}
 	}
@@ -318,6 +310,18 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 	}
 	m.saveState()
 	m.scheduleCheck()
+}
+
+// stillWaits says whether the version that waits does so after a check that found out: a newer
+// release that is refused does not take its place, and what an extension or a Claude Code
+// holds up is only judged again by a check that takes a version by itself.
+func (m *Part) stillWaits(out checkOut) bool {
+	w := m.st.Waits
+	if w == nil {
+		return false
+	}
+	newer := releases.Compare(out.Version, w.Version)
+	return out.Outcome == api.OutcomeRefused && newer > 0 || w.Reason != api.ReasonConversion && newer == 0 && (out.Asked != nil || out.Take != nil)
 }
 
 // refused records a release that failed verification, and tells it once for each

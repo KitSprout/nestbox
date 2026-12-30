@@ -69,6 +69,7 @@ type testResult struct {
 type testNode struct {
 	run, paused, cont time.Time // it began, waited for its turn beside others, and went on
 	elapsed           float64
+	ended             bool // it passed, failed or was skipped
 	cases             []*testNode
 }
 
@@ -117,7 +118,7 @@ func (p *pkgResult) node(ev testEvent) *testNode {
 	case "cont":
 		n.cont = ev.Time
 	case "pass", "fail", "skip":
-		n.elapsed = ev.Elapsed
+		n.elapsed, n.ended = ev.Elapsed, true
 	}
 	return n
 }
@@ -130,6 +131,8 @@ type pkgResult struct {
 	down    []string  // what the test binary wrote from the panic on that ended it
 	tests   map[string]*testResult
 	nodes   map[string]*testNode // the tests and their cases by name
+	result  bool                 // it passed, failed or was skipped, by an event of its own
+	okIn    string               // the test or case that go test's word ok for the package was given to
 }
 
 type testRun struct {
@@ -193,6 +196,10 @@ func parseTestEvents(r io.Reader) *testRun {
 		}
 		if ev.Test == "" {
 			switch ev.Action {
+			case "pass", "skip", "fail":
+				p.result = true
+			}
+			switch ev.Action {
 			case "output":
 				p.output = append(p.output, ev.Output)
 			case "pass", "skip":
@@ -201,6 +208,9 @@ func parseTestEvents(r io.Reader) *testRun {
 				p.elapsed, p.failed = ownTime(p, ev), true
 			}
 			continue
+		}
+		if ev.Action == "output" && strings.HasPrefix(ev.Output, "ok  \t"+ev.Package+"\t") {
+			p.okIn = ev.Test
 		}
 		n := p.node(ev)
 		top, _, sub := strings.Cut(ev.Test, "/")
@@ -643,6 +653,10 @@ func (e *env) reportFailures(r *report, run *testRun, label string) bool {
 	for _, path := range sortedPkgs(run) {
 		p := run.pkgs[path]
 		if !p.failed {
+			if msg := p.vanished(); msg != "" {
+				failed = true
+				r.failTest("%s passed %s, but %s", path, label, msg)
+			}
 			continue
 		}
 		failed = true
@@ -668,6 +682,46 @@ func (e *env) reportFailures(r *report, run *testRun, label string) bool {
 		}
 	}
 	return failed
+}
+
+// vanished says which tests and cases of a package that passed began and have no end, ""
+// when there is none. A test that replaces its own process by a program that ends well, or
+// ends it with 0 past the testing package, leaves such a package: go test says ok for it,
+// whatever had not run by then. The events give that ok, and the package's result, to the
+// test that ran last, so its end is none, and the package has no result of its own. Those
+// that ran are named first, one of them did it; the others waited for their turn.
+func (p *pkgResult) vanished() string {
+	if !p.result && p.okIn == "" {
+		return "" // go test itself came to no end, which is told as its error
+	}
+	var ran, waited []string
+	for name, n := range p.nodes {
+		switch {
+		case n.ended && (p.result || name != p.okIn):
+		case !n.paused.IsZero() && n.cont.IsZero():
+			waited = append(waited, name)
+		default:
+			ran = append(ran, name)
+		}
+	}
+	if len(ran)+len(waited) == 0 {
+		return ""
+	}
+	some := func(names []string) string {
+		sort.Strings(names)
+		if more := len(names) - 10; more > 0 {
+			return strings.Join(names[:10], ", ") + fmt.Sprintf(" and %d more", more)
+		}
+		return strings.Join(names, ", ")
+	}
+	msg := fmt.Sprintf("%d of the %d tests and cases that began have no end, so its process did not end by itself.", len(ran)+len(waited), len(p.nodes))
+	if len(ran) > 0 {
+		msg += " Under way: " + some(ran) + "."
+	}
+	if len(waited) > 0 {
+		msg += " Waiting: " + some(waited) + "."
+	}
+	return msg
 }
 
 // keepDown writes all that a test binary wrote when it went down, every

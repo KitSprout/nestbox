@@ -119,8 +119,8 @@ func (m *Part) looked(out checkOut, err error) {
 			m.st.FailingSince = m.st.LastCheck
 		}
 		m.c.Log().WarnErr("nestbox.look", err, "the nestbox releases could not be read")
-	case out.Take != nil && m.st.Outcome == api.OutcomeWaiting && m.st.Reason == api.ReasonExtension && m.st.Found == out.Take.Version:
-		// What its commands are named is known since a check fetched it.
+	case out.Take != nil && out.Waiting == nil && m.stillWaits(out): // as a check found that took it
+		m.st.Outcome, m.st.Reason, m.st.Found = api.OutcomeWaiting, m.st.Waits.Reason, m.st.Waits.Version
 	case out.Take != nil:
 		m.st.Outcome, m.st.Reason, m.st.Found = api.OutcomeNewVersion, "", out.Take.Version
 	case out.Waiting != nil:
@@ -133,7 +133,7 @@ func (m *Part) looked(out checkOut, err error) {
 		switch {
 		case out.Waiting != nil:
 			m.conversionFound(out.Waiting, m.off())
-		case out.Waiting == nil && !(out.Outcome == api.OutcomeRefused && releases.Compare(out.Version, m.st.Waiting) > 0):
+		case !m.stillWaits(out):
 			m.endWaiting()
 		}
 		if out.Refused != nil {

@@ -47,6 +47,9 @@ func (l *live) plan(w io.Writer) {
 	say("")
 	say("Created or written outside the run folder:")
 	say("  %s (install writes it; uninstall removes it)", p.Plist)
+	if c.From != "" {
+		say("    it holds the variables of the run's release site for the moment in which the service is loaded with them")
+	}
 	say("  the launchd service %s in %s (install loads it; uninstall boots it out)", p.Label, c.domain())
 	say("  keys under projects in %s for %s (install, add; Claude Code adds its own fields there)", p.ClaudeJSON, realPath(p.Entry))
 	say("    and %s, %s%s; the clean-up removes those absent before", realPath(p.Work), realPath(p.Expire), mailKey(c, p))
@@ -71,8 +74,7 @@ func (l *live) plan(w io.Writer) {
 		made = append(made, p.Mail)
 	}
 	if c.From != "" {
-		made = append(made, filepath.Join(p.Versions, "<new>")+" (the build under test, and two files that start it at the right moment)",
-			p.KeeperFile+", or "+filepath.Base(p.KeeperState)+" beside it before 0.5.0 (written by the keeper; the run adds the update's trial to it while the keeper is stopped)")
+		made = append(made, filepath.Join(p.Versions, "<new>")+" (the build under test, by the update)")
 	}
 	for _, d := range made {
 		say("  %s", d)

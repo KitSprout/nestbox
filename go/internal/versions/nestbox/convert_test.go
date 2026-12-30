@@ -71,7 +71,7 @@ func readTarget(_ context.Context, _ clock.Clock, exe string) (placing.Says, err
 	return says, json.Unmarshal(m[1], &says)
 }
 
-func checkTarget(_ context.Context, _ clock.Clock, _, dir string) ([]string, error) {
+func checkTarget(_ context.Context, _ clock.Clock, _ []string, _, dir string) ([]string, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "extension.json"))
 	if strings.Contains(string(b), `"interface": 1,`) {
 		return []string{"interface 1 is not served by this version"}, err
@@ -187,8 +187,8 @@ func TestUpdateRunHandsAConversionToTheKeeper(t *testing.T) {
 	e.m.readExe = func(ctx context.Context, _ clock.Clock, exe string) (placing.Says, error) {
 		return placing.ReadExe(ctx, clock.Real(), exe)
 	}
-	e.m.checked = func(ctx context.Context, _ clock.Clock, exe, dir string) ([]string, error) {
-		return placing.CheckedBy(ctx, clock.Real(), exe, dir)
+	e.m.checked = func(ctx context.Context, _ clock.Clock, environ []string, exe, dir string) ([]string, error) {
+		return placing.CheckedBy(ctx, clock.Real(), environ, exe, dir)
 	}
 	e.fetched("notes", "1.2.0", 1)
 	e.fetched("jobs", "2.0.0", 2)
@@ -269,11 +269,11 @@ func TestEachRestingExtensionIsToldWithWhatHelpsIt(t *testing.T) {
 	e.installExtension("runs", "2.1.0", 1) // both: a change in the folder leaves the name
 	e.fetched("known", "1.0.0", 2)         // only the target's own check names the clash
 	check := e.m.checked
-	e.m.checked = func(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error) {
+	e.m.checked = func(ctx context.Context, clk clock.Clock, environ []string, exe, dir string) ([]string, error) {
 		if dir == e.Layout.ExtensionVersion("known", "1.0.0") {
 			return []string{"nestbox has a command of this name"}, nil
 		}
-		return check(ctx, clk, exe, dir)
+		return check(ctx, clk, environ, exe, dir)
 	}
 	e.updateNow()
 
@@ -546,12 +546,42 @@ func TestAKeepersRefusalOfTheSwitchIsWrittenAndShown(t *testing.T) {
 // kept it from that.
 func TestASwitchThatDoesNotReachTheKeeperIsWrittenAsRefused(t *testing.T) {
 	t.Parallel()
-	for _, code := range []string{ipc.CodeUnknownMessage, ipc.CodeNoKeeper, ipc.CodeNotSent} {
+	for _, code := range []string{ipc.CodeUnknownMessage, ipc.CodeNoKeeper} {
 		e := convertEnv(t, setup{}, toOne())
 		e.Keeper.Refusals = map[string]*ipc.Message{ipc.TypeSwitch: {Error: "no", Code: code}}
 		e.updateNow()
 		if p, j := e.progress(), e.journal(); p.Code != codeKeeperRefused || j == nil || j.Result == nil || j.Result.Code != codeKeeperRefused {
 			t.Errorf("%s: progress %+v, journal %+v", code, p, j)
+		}
+	}
+}
+
+// A switch whose message breaks off, since the keeper ends, was dropped by a restart: that
+// is what the command, the event and nestbox version say, and nothing speaks against the
+// version, which the next nestbox update takes.
+func TestASwitchThatIsCutOffBeforeTheKeeperHasItWasDropped(t *testing.T) {
+	t.Parallel()
+	for name, to := range map[string]releases.Info{"at once": info("1.1.0", "1.0.0", "1.0.0"), "with a conversion": toOne()} {
+		e := convertEnv(t, setup{}, to)
+		e.Keeper.Refusals = map[string]*ipc.Message{ipc.TypeSwitch: {Error: "write unix ->: write: broken pipe", Code: ipc.CodeNotSent}}
+		e.updateNow()
+		p, j := e.progress(), e.journal()
+		if p.Outcome != outcomeFailed || p.Code != switchlog.CodeCutOff || p.Error != "the update to 1.1.0 was dropped: nestbox restarted before it began." {
+			t.Errorf("%s: progress %+v", name, p)
+		}
+		if j == nil || j.Result == nil || j.Result.Code != switchlog.CodeCutOff || j.Result.Detail != "nestbox restarted before it began" {
+			t.Fatalf("%s: journal %+v", name, j)
+		}
+		if v := e.m.vers["1.1.0"]; v == nil || v.State == items.Bad {
+			t.Errorf("%s: the version is %+v", name, v)
+		}
+		if w := whyNot(j.Result); !strings.HasSuffix(w, ": nestbox restarted before it began") {
+			t.Errorf("%s: the event says %q", name, w)
+		}
+		e.Keeper.Refusals = nil
+		e.updateNow()
+		if p := e.progress(); p.Outcome != outcomeStarted || p.To != "1.1.0" {
+			t.Errorf("%s: asked for again: %+v", name, p)
 		}
 	}
 }

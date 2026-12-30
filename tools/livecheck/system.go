@@ -22,8 +22,8 @@ type Cmd struct {
 	// question. Detached starts it outside this process's tree, as from a
 	// person's terminal, so no Claude Code is among its ancestors.
 	Terminal, Detached bool
-	// Keys are typed on the terminal once, when a menu is shown.
-	Keys    string
+	// Menu are the choices made in the menu that is shown.
+	Menu    []choice
 	Columns int
 	Timeout time.Duration
 }

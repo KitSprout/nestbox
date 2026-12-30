@@ -15,7 +15,6 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
-	"nestbox/internal/extform"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -107,9 +106,7 @@ func TestAReleaseThatTheHostIsBelowWaitsWithOneNoticeAndWithoutItsExecutable(t *
 func TestTheNoticeSaysThatExtensionsMayRestWhereOneIsInstalled(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extform.Record{}); err != nil {
-		t.Fatal(err)
-	}
+	e.installExtension("notes", "1.0.0", 2)
 	publish(e.site, info("1.1.0", "1.1.0", "1.0.0"))
 	e.updateNow()
 	ev := e.EventsOf("nestbox_update_waiting")
@@ -147,7 +144,7 @@ func TestTheNoticeClosesOnceItsVersionRunsOrIsNoLongerFound(t *testing.T) {
 			t.Fatalf("no notice for %s", v)
 		}
 		runs.Restart()
-		if runs.waits() != "" || runs.m.st.Waiting != "" {
+		if runs.waits() != "" || runs.m.st.Waits != nil {
 			t.Errorf("1.1.0 runs: %q waits", runs.waits())
 		}
 	}
@@ -344,9 +341,7 @@ func TestTheWayOfAConversionGoesByTheHighestReleasesThatConvert(t *testing.T) {
 func TestWhereNothingConvertsThisHostsDataTheOneToInstallFirstIsNamed(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, info("1.9.0", "1.9.0", "1.3.0")) }})
-	if err := e.install("notes", extform.Record{}); err != nil {
-		t.Fatal(err)
-	}
+	e.installExtension("notes", "1.0.0", 2)
 	page := e.site.URL + "/" + fakerelease.NestboxRepo + "/releases/tag/v1.3.0"
 	look := func(rest string) {
 		t.Helper()

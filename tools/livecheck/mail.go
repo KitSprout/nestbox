@@ -97,10 +97,10 @@ func (l *live) afterDeliver(Result) []string {
 	return out
 }
 
-// oneUnread: the folder's inbox holds one message of the text, unread, from
+// oneWaiting: the folder's inbox holds one message of the text, waiting, from
 // the session given. A message already read by a session is taken too: the
 // next turn, which reads it, was given before this check.
-func oneUnread(d inboxDoc, text, from, folder string) (messageRow, []string) {
+func oneWaiting(d inboxDoc, text, from, folder string) (messageRow, []string) {
 	var hits []messageRow
 	for _, m := range d.Messages {
 		if m.Text == text {
@@ -112,8 +112,8 @@ func oneUnread(d inboxDoc, text, from, folder string) (messageRow, []string) {
 	}
 	m := hits[0]
 	var out []string
-	if m.State != "unread" && !readEarly(m) {
-		out = append(out, fmt.Sprintf("the message %s is %s, not unread", m.ID, m.State))
+	if !m.waits() && !readEarly(m) {
+		out = append(out, fmt.Sprintf("the message %s is %s, not one that waits", m.ID, m.State))
 	}
 	if m.From != from {
 		out = append(out, fmt.Sprintf("the message %s is from %s, not %s", m.ID, orNone(m.From), from))
@@ -123,7 +123,7 @@ func oneUnread(d inboxDoc, text, from, folder string) (messageRow, []string) {
 
 // readEarly says whether a message was already read by a session: the turn
 // that reads it was given before the check of the turn that wrote it.
-func readEarly(m messageRow) bool { return m.State != "unread" && m.Session != "" }
+func readEarly(m messageRow) bool { return !m.waits() && m.Session != "" }
 
 // sayReadEarly notes in the capture a message the next turn already read.
 func (l *live) sayReadEarly(m messageRow) {
@@ -149,7 +149,7 @@ func (l *live) turnSendMail() []string {
 	if err != nil {
 		return append(out, "inbox --json did not read: "+err.Error())
 	}
-	m, p := oneUnread(d, mailText, from, mailName)
+	m, p := oneWaiting(d, mailText, from, mailName)
 	if out = append(out, p...); m.ID == "" {
 		return append(out, l.saidLine(row, l.p.Work))
 	}
@@ -164,14 +164,12 @@ func (l *live) turnSendMail() []string {
 
 // --- turn 6
 
-// deliveryMargin is how much earlier than the pause a delivered step may be
-// stamped: the program's clock and the run's are the same, but a stamp is
-// cut to the millisecond.
+// deliveryMargin is how much earlier than the pause a message may be stamped as read:
+// the program's clock and the run's are the same, but a stamp is cut to the millisecond.
 const deliveryMargin = time.Second
 
-// deliveredTo: the message (by id, else by its text) is read, read by the
-// session, and its history has a delivered step by the session at or after
-// since and not before the message was written.
+// deliveredTo: the message (by id, else by its text) is read, by the session, at or after
+// since and not before it was written.
 func deliveredTo(d inboxDoc, id, session string, since time.Time) []string {
 	var m *messageRow
 	for i, x := range d.Messages {
@@ -190,39 +188,23 @@ func deliveredTo(d inboxDoc, id, session string, since time.Time) []string {
 	if m.Session != session {
 		out = append(out, fmt.Sprintf("the message %s was read by %s, not the session %s", m.ID, orNone(m.Session), session))
 	}
-	written := writtenAt(*m)
-	if written.After(since) {
-		since = written
-	}
-	delivered := false
-	var steps []string
-	for _, s := range m.History {
-		steps = append(steps, s.What+" by "+orNone(s.By))
-		if s.What == "delivered" && s.By == session && !s.At.Before(since.Add(-deliveryMargin)) {
-			delivered = true
-		}
-	}
-	if !delivered {
-		out = append(out, fmt.Sprintf("the history of %s has no delivered step by %s after the message was written and the turn steps began: %s",
-			m.ID, session, orNone(strings.Join(steps, "; "))))
+	if m.State == "read" && m.ChangedAt.Before(earliest(*m, since)) {
+		out = append(out, fmt.Sprintf("the message %s was read at %s, before it was written or the turn steps began", m.ID, m.ChangedAt.Format(time.TimeOnly)))
 	}
 	return out
 }
 
-// writtenAt is when the message's history says it was written; zero when
-// it says not.
-func writtenAt(m messageRow) time.Time {
-	for _, s := range m.History {
-		if s.What == "written" {
-			return s.At
-		}
+// earliest is the time from which on the message can have been given to a session: since, or
+// its writing where that is later.
+func earliest(m messageRow, since time.Time) time.Time {
+	if m.CreatedAt.After(since) {
+		since = m.CreatedAt
 	}
-	return time.Time{}
+	return since.Add(-deliveryMargin)
 }
 
-// deliveryFound is turn 6's outcome: the message's history has a delivered
-// step, after it was written and after the turn steps began, by a session;
-// the time is the delivery's, the turn's start.
+// deliveryFound is turn 6's outcome: a session was given the message, after it was written
+// and after the turn steps began; the time is that at which it was, the turn's start.
 func (l *live) deliveryFound() (string, time.Time, string, bool) {
 	r := l.nestbox(l.context(), false, false, false, "inbox", "--all", "--verbose", "--json")
 	d, err := parseInbox(r.Stdout)
@@ -233,14 +215,8 @@ func (l *live) deliveryFound() (string, time.Time, string, bool) {
 		if l.mailID != "" && m.ID != l.mailID || l.mailID == "" && m.Text != mailText {
 			continue
 		}
-		since := l.since
-		if w := writtenAt(m); w.After(since) {
-			since = w
-		}
-		for _, s := range m.History {
-			if s.What == "delivered" && s.By != "" && !s.At.Before(since.Add(-deliveryMargin)) {
-				return s.By, s.At, "the message " + m.ID + " delivered to " + s.By, true
-			}
+		if m.had("", earliest(m, l.since)) {
+			return m.Session, m.ChangedAt, "the message " + m.ID + " delivered to " + m.Session, true
 		}
 		return "", time.Time{}, "the message " + m.ID + " not delivered yet", false
 	}

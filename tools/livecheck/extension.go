@@ -10,6 +10,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,12 +20,16 @@ import (
 
 const (
 	extName = "livecheck"
+	// extVersion is its version, extMended the one it has once its folder was changed.
+	extVersion, extMended = "1.0.0", "1.0.1"
 	// extHead is what its manifest begins with, up to its brief.
-	extHead = `"interface": 1, "name": "` + extName + `", "version": "1.0.0", "brief": "the live check's own extension"`
+	extHead = `"interface": 1, "name": "` + extName + `", "version": "` + extVersion + `", "brief": "the live check's own extension"`
+
+	extManifest = "nestbox-extension.json"
 
 	extAddress = "extension:" + extName
-	// noticeText is the message the extension sends; it comes into the first
-	// turn of a session of the work folder, which is turn 4.
+	// noticeText is the message the extension sends to the work folder. No session is
+	// certain for it, so it waits there until one asks for it.
 	noticeText, noticeID = "live-check-notice", "notice-1"
 	// endedText is the message that is marked read.
 	endedText, endedID = "live-check-ended", "notice-2"
@@ -33,21 +38,20 @@ const (
 	jobText, donePrefix = "live-check-job", "live-check-done: "
 )
 
-// The keys of the menu, which starts on the row that adds: up to the folders
-// it sends to, the second of which is work, then its messages come in at the
-// next turn, then back to the row that adds.
-const (
-	keyUp, keyDown, keyEnter = "\x1b[A", "\x1b[B", "\r"
-	extKeys                  = keyUp + keyUp + keyUp + keyUp + keyEnter + keyDown + " " + keyEnter +
-		keyDown + keyEnter + keyDown + keyEnter + keyDown + keyDown + keyDown + keyEnter
-)
+// extMenu are the choices of the menu that adds it: it sends to the work folder, and its
+// messages come in there at the next turn.
+var extMenu = []choice{
+	{"Sends messages to", keyEnter}, {workName, keySpace}, {"", keyEnter},
+	{"Message delivery", keyEnter}, {"Next turn", keyEnter},
+	{"Add " + extName, keyEnter},
+}
 
 // extFiles are the extension's files by name. Its program keeps what it is
 // given and answers a message; it does nothing with another data location, so
 // that it never reaches the owner's nestbox.
 func (l *live) extFiles() map[string]string {
 	return map[string]string{
-		"nestbox-extension.json": `{
+		extManifest: `{
   ` + extHead + `,
   "messages": {
     "send": "words of the live check",
@@ -99,17 +103,17 @@ func (l *live) extensionSteps() []step {
 				l.p.Bin + " " + join(extSend(endedID, endedText)),
 				l.p.Bin + " inbox mark <its id> read",
 				"wait until inbox --json gives the item for " + extAddress + " with next retry",
-				"remove " + l.p.Away + "; " + l.p.Bin + " extensions update " + extName + "  [terminal], which has it tried at once",
+				"remove " + l.p.Away + " and give the extension the version " + extMended + "; " + l.p.Bin + " extensions update " + extName + "  [terminal], which has it tried at once",
 				"wait until the program has kept the item under " + l.p.Items + ", before the time of its own next try, and check it",
 			}},
 	}...)
 }
 
 // extensionStart adds the extension and sends its first message. With --from
-// the older version runs both, and what they left is checked after the update.
+// the older version runs both, and what they left is checked after each change of version.
 func (l *live) extensionStart() []step {
 	return []step{
-		{name: "add the extension " + extName, args: []string{"extensions", "add", l.p.Ext}, terminal: true, stop: true, keys: extKeys},
+		{name: "add the extension " + extName, args: []string{"extensions", "add", l.p.Ext}, terminal: true, stop: true, menu: extMenu},
 		{name: "the extension sends to " + workName, args: extSend(noticeID, noticeText)},
 	}
 }
@@ -219,7 +223,7 @@ func (m messageRow) next() string {
 }
 
 // afterNotice: the inbox of work holds the extension's message once, however
-// often it was sent, and it comes in at the next turn.
+// often it was sent, and it waits there until a session asks for it.
 func (l *live) afterNotice(Result) []string {
 	d, out := l.inboxOf("--folder", workName, "--verbose", "--json")
 	n := 0
@@ -228,8 +232,8 @@ func (l *live) afterNotice(Result) []string {
 			continue
 		}
 		n++
-		if m.From != extAddress || m.State != "unread" || m.next() != "next_turn" {
-			out = append(out, fmt.Sprintf("the message %s is from %s, %s, next %s; expected %s, unread, next_turn",
+		if m.From != extAddress || m.State != "unclaimed" || m.next() != "" {
+			out = append(out, fmt.Sprintf("the message %s is from %s, %s, next %s; expected %s, unclaimed, next none",
 				m.ID, orNone(m.From), m.State, orNone(m.next()), extAddress))
 		}
 	}
@@ -275,6 +279,12 @@ func (l *live) ranByItself(it itemRead) []string {
 		return []string{fmt.Sprintf("the program ran for %s in %s; expected nestbox, in %s", orNone(it.Caller), orNone(it.Dir), want)}
 	}
 	return nil
+}
+
+// mendExtension gives the extension's folder a new version.
+func (l *live) mendExtension() error {
+	text := strings.Replace(l.extFiles()[extManifest], `"version": "`+extVersion+`"`, `"version": "`+extMended+`"`, 1)
+	return os.WriteFile(filepath.Join(l.p.Ext, extManifest), []byte(text), 0o700)
 }
 
 func (l *live) toldOfTheEnd() []string {
@@ -328,7 +338,8 @@ func (l *live) toldOfTheEnd() []string {
 		out = append(out, "inbox shows no retry in NEXT")
 	}
 
-	if err := os.Remove(l.p.Away); err != nil {
+	// An update of one that runs in place takes up what is new in its folder.
+	if err := errors.Join(os.Remove(l.p.Away), l.mendExtension()); err != nil {
 		return append(out, err.Error())
 	}
 	r, p = l.call(true, "extensions", "update", extName)
@@ -360,8 +371,7 @@ func (l *live) toldOfTheEnd() []string {
 // --- turn 7
 
 // turnAsksExtension: the session of work sent to the extension, whose
-// program answered; the answer waits for that session's next turn. What the
-// extension had sent before came in at the start of turn 4.
+// program answered; the answer waits for that session's next turn.
 func (l *live) turnAsksExtension() []string {
 	row, p := l.waitTurn(7, workName, l.workSession, l.messageFound([]string{"inbox", "--all", "--verbose", "--json"},
 		func(m messageRow) bool { return m.Text == jobText && m.To == extAddress }, jobText+" for "+extAddress))
@@ -385,7 +395,7 @@ func (l *live) turnAsksExtension() []string {
 		return answer.ID != "" && asked.State == "answered", fmt.Sprintf("the message %s is %s, its answer %s",
 			orNone(asked.ID), orNone(asked.State), orNone(answer.ID))
 	})
-	d, out := l.inboxOf("--all", "--verbose", "--json")
+	_, out := l.inboxOf("--all", "--verbose", "--json")
 	if out = append(out, p...); len(p) > 0 {
 		return append(out, l.saidLine(row, l.p.Work))
 	}
@@ -398,27 +408,7 @@ func (l *live) turnAsksExtension() []string {
 		out = append(out, fmt.Sprintf("the program was given %+v; expected the message %s from %s", it, jobText, orNone(str(row.Address))))
 	}
 	out = append(out, l.ranByItself(it)...)
-	return append(out, broughtIn(d, str(row.Address))...)
-}
-
-// broughtIn: the extension's message came whole into the session at the start
-// of a turn, and is read.
-func broughtIn(d inboxDoc, session string) []string {
-	for _, m := range d.Messages {
-		if m.Text != noticeText {
-			continue
-		}
-		for _, s := range m.History {
-			if s.What == "delivered" && s.By == session {
-				if m.State != "read" {
-					return []string{fmt.Sprintf("the message %s came in and is %s, not read", m.ID, m.State)}
-				}
-				return nil
-			}
-		}
-		return []string{fmt.Sprintf("the message %s of the extension did not come into the session %s: it is %s", m.ID, session, m.State)}
-	}
-	return []string{"inbox --all does not list " + noticeText}
+	return out
 }
 
 // nextStep is what nestbox does next with a message, as inbox --json gives

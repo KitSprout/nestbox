@@ -88,7 +88,8 @@ func TestAWardenOnADatabaseForANewerReaderKeepsServicesUpUntilTheDatabaseIsMoved
 	site := fakerelease.NewNestbox(t)
 	site.PublishInfo(releases.Info{Version: "0.0.1", MinimumCompatible: "0.0.1", ConvertsFrom: "0.0.1", Reads: map[string]int{"database": 1}}, []byte("a program"))
 	own := m.cmdEnv
-	m.cmdEnv = append(slices.Clone(own), "NESTBOX_TEST_RELEASE_SITE="+site.URL, "NESTBOX_TEST_RELEASE_REPO="+fakerelease.NestboxRepo, "NESTBOX_TEST_RELEASE_KEY="+site.KeyBase64())
+	sys := newSysManager(t, m) // which knows of no nestbox: the computer's own is not asked
+	m.cmdEnv = append(slices.Clone(m.cmdEnv), "NESTBOX_TEST_RELEASE_SITE="+site.URL, "NESTBOX_TEST_RELEASE_REPO="+fakerelease.NestboxRepo, "NESTBOX_TEST_RELEASE_KEY="+site.KeyBase64())
 	text, code := m.onTerminal("update")
 	m.cmdEnv = own
 	r = result{stdout: text, code: code}
@@ -96,6 +97,11 @@ func TestAWardenOnADatabaseForANewerReaderKeepsServicesUpUntilTheDatabaseIsMoved
 		!strings.Contains(out, "install --version 0.0.1'") {
 		t.Errorf("the update: %s", r)
 	}
+	sys.mu.Lock()
+	if len(sys.asked) == 0 {
+		t.Error("the update did not ask the stand-in of the service manager")
+	}
+	sys.mu.Unlock()
 	// No restart loop: the same warden still runs a while later.
 	deadline := realClock.Now().Add(5 * time.Second)
 	for realClock.Now().Before(deadline) {
