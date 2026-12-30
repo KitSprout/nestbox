@@ -229,7 +229,7 @@ func (m *Module) tickExpiry() {
 			// A disable expiry on a folder already disabled just ends.
 			if err := m.setEntryValue(e.Short, "expires", ""); err != nil {
 				m.expiryBlocked(e.Short, err)
-			} else if _, was := m.blocked[e.Short]; was {
+			} else { // also one that a warden before found blocked
 				delete(m.blocked, e.Short)
 				m.c.Resolve(events.CodeFolderNeedsAction, e.Short, expiryKey(e.Short))
 			}
