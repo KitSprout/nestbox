@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -1340,7 +1341,7 @@ func TestWhatAReleaseSaysOfItsForms(t *testing.T) {
 	// The hook writes the signals of the spool in the form declared here.
 	lay := tempLayout(t)
 	putFile(t, filepath.Join(lay.Data, "run", "x"), "")
-	Hook([]string{"Stop"}, strings.NewReader(`{"session_id":"s","hook_event_name":"Stop"}`), &bytes.Buffer{}, testEnv{lay})
+	Hook([]string{"Stop"}, strings.NewReader(`{"session_id":"s","hook_event_name":"Stop"}`), &bytes.Buffer{}, io.Discard, testEnv{lay})
 	if f, err := lookSpool(lay.Data); err != nil || !f.Present || f.Form != Reads()["spool"] {
 		t.Errorf("a signal of the hook: %+v %v", f, err)
 	}

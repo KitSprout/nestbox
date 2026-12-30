@@ -235,3 +235,19 @@ func TestANoticeThatBeginsTurnsSaysWhatItLetsIn(t *testing.T) {
 		}
 	}
 }
+
+// Settings that keep out what comes from outside keep out a wake as well, which asks no
+// setting of Claude Code's; without one, and with the value that lets it in, none does.
+func TestASettingThatKeepsOutWhatComesFromOutsideIsTold(t *testing.T) {
+	t.Parallel()
+	for value, shut := range map[string]bool{"": false, "accept": false, "hold": true, "refuse": true} {
+		w := newWorldWith(t, []string{"web"}, func(w *world) {
+			if value != "" {
+				w.userSettings(`{"crossSessionInbound": "` + value + `"}`)
+			}
+		})
+		if got := records.ClosedOutside(w.c, "web", 0); got != shut {
+			t.Errorf("%q: keeps it out %v", value, got)
+		}
+	}
+}

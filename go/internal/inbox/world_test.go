@@ -90,6 +90,13 @@ type world struct {
 	// spent is a version that counts as taking no line and was tried today.
 	spent string
 	holds func(open func())
+	// below is, by the hooks that wait, the process above each; wakes are the lines that they
+	// were answered with, each after its session, and ends how many ended without one. shut
+	// are the folders whose settings keep out what comes from outside.
+	below map[int]int
+	wakes []string
+	over  int
+	shut  map[string]bool
 	// named are the sessions named to Claude Code at their folder's last start.
 	named map[string]records.Named
 }
@@ -156,7 +163,7 @@ func (w *world) Start(c core.Core) error {
 		}
 		return !w.closed[folder] && !w.closed[mode]
 	},
-		func(folder string) bool { return !w.closed[folder] }))
+		func(folder string) bool { return !w.closed[folder] }, func(folder string, _ int) bool { return w.shut[folder] }))
 	c.Contribute(core.SessionOpener(w.opener))
 	c.On(core.OnNotify(core.NotifySessionBlank, core.Observe, func(d any) { w.stopped = append(w.stopped, d.(string)) }))
 	for _, s := range w.asks {
@@ -225,7 +232,7 @@ type opt struct {
 // and web listed and the settings given.
 func newWorld(t *testing.T, o opt) *world {
 	t.Helper()
-	w := &world{t: t, keep: o.keep, modes: o.modes, talks: map[string]records.Talk{}, prompts: map[string]time.Time{}, lineAt: map[string]time.Time{}, lacks: map[string]time.Time{}, closed: map[string]bool{}, status: map[string]string{}}
+	w := &world{t: t, keep: o.keep, modes: o.modes, talks: map[string]records.Talk{}, prompts: map[string]time.Time{}, lineAt: map[string]time.Time{}, lacks: map[string]time.Time{}, closed: map[string]bool{}, status: map[string]string{}, below: map[int]int{}, shut: map[string]bool{}}
 	m := inbox.New(inbox.WithHost(asking.Host{Open: func() map[string]claudetext.OpenSession {
 		out := map[string]claudetext.OpenSession{}
 		for id, st := range w.status {
@@ -241,7 +248,7 @@ func newWorld(t *testing.T, o opt) *world {
 		}
 		w.lines = append(w.lines, socket+" "+text)
 		return nil
-	}}), inbox.WithRunner(func(ctx context.Context, t handover.Task, environ []string) extform.Outcome {
+	}}), inbox.WithParents(func(pid int) int { return w.below[pid] }), inbox.WithRunner(func(ctx context.Context, t handover.Task, environ []string) extform.Outcome {
 		if len(environ) == 0 {
 			w.t.Error("an item was handed over without an environment")
 		}

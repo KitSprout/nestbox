@@ -144,3 +144,20 @@ func TestTheDebugLogsAreReadInAFolderOfAnyName(t *testing.T) {
 		t.Errorf("read %v, %v", out.pos, err)
 	}
 }
+
+// The hook that waits ends with 2 to wake its session. No other of nestbox's can: its shell
+// makes a 1 of it.
+func TestAWakeIsNoFailedHook(t *testing.T) {
+	t.Parallel()
+	for ending, failed := range map[string]bool{
+		"SessionStart:startup [command hook 1] (plugin nestbox@inline) finished with status 2 (71000ms)": false,
+		"UserPromptSubmit [command hook] (plugin nestbox@inline) finished with status 2 (5ms)":           false,
+		"UserPromptSubmit [command hook] (plugin nestbox@inline) finished with status 1 (5ms)":           true,
+		"UserPromptSubmit [command hook] (plugin nestbox@inline) timed out after 5000ms (5035ms)":        true,
+		"Stop [command hook] (plugin nestbox@inline) finished with status 2 (5ms)":                       true,
+	} {
+		if _, is := parseHooksLine("2026-12-30T02:08:52.261Z [DEBUG] Hooks: " + ending); is != failed {
+			t.Errorf("%s: counts as failed %v", ending, is)
+		}
+	}
+}

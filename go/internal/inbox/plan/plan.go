@@ -121,6 +121,10 @@ type Change struct {
 	// does what was asked: a stop of it, or of its service, loses a line that it had, and
 	// says nothing of its version.
 	Ran bool
+	// Woke, of NotTaken, says that the line went by the hook that waits in the session. Ran
+	// says then that no turn ran as it did: a wake that Claude Code keeps for a question is
+	// lost with it.
+	Woke bool
 }
 
 // Line is a line to write to a session now.
@@ -128,6 +132,8 @@ type Line struct {
 	Kind    Kind // KindDelivery, KindQuestion or KindNotice
 	Session string
 	Socket  string
+	// Woke says that it goes by the hook that waits in the session, not to its socket.
+	Woke bool
 	// What are the messages that the turn is for: that a delivery brings in,
 	// that a question names, or that a notice tells of; of the notice of events
 	// the events.

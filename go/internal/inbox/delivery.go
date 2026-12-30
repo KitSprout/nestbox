@@ -107,7 +107,9 @@ func (m *Module) onPrompt(s core.Signal) {
 	case question.Tells:
 		t.own, t.id = plan.KindNotice, id
 	}
-	if t.own != "" && !m.isFirst(s.Session) {
+	if _, woke := claudetext.Woken(prompt); t.own != "" && woke {
+		m.sees(s.Session, s.Folder, able.Wake, true)
+	} else if t.own != "" && !m.isFirst(s.Session) {
 		m.sees(s.Session, s.Folder, able.Line, true)
 	}
 	if t.away = !hooktext.FromUserAfter(prompt, answered); !t.away {
@@ -318,7 +320,7 @@ func (m *Module) read(tx *store.Tx, open map[string]claudetext.OpenSession) (*vi
 func (m *Module) readWith(tx *store.Tx, open map[string]claudetext.OpenSession, suppose func(*plan.Input)) (*view, error) {
 	set := m.c.Settings()
 	o := reading.Options{C: m.c, WaitingAfter: keyUnreadWarn.Get(set), SenderOnly: keySenderOnly.Get(set), Handing: m.hand.Running(),
-		NewSessions: math.MaxInt, NotBefore: m.opening.again, Heard: m.from, Talk: m.talked}
+		NewSessions: math.MaxInt, NotBefore: m.opening.again, Heard: m.from, Talk: m.talked, Hook: m.waiters.In}
 	if n := keyNewSessions.Get(set); !n.Off {
 		o.NewSessions = n.V
 	}
@@ -442,10 +444,11 @@ func (m *Module) readRecords() {
 		})
 }
 
-// writeLine writes a line to its session. Its rows are stored first, so that a restart in between writes
-// none twice, and taken back when the line cannot be written.
+// writeLine gives a line to its session, by the hook that waits there or by its socket. Its rows are stored
+// first, so that a restart in between writes none twice, and taken back when the line cannot be given.
 func (m *Module) writeLine(l plan.Line) {
 	at, session, version, before := ms(m.c.Now()), "", "", 0
+	local := "" // the session's id as Claude Code has it
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := parties.Look(m.c, tx)
 		if err != nil {
@@ -453,7 +456,7 @@ func (m *Module) writeLine(l plan.Line) {
 		}
 		for _, s := range v.Sessions {
 			if s.Address != "" && parties.WithoutHost(s.Address) == l.Session {
-				session, version = s.ID, sessions.Version(m.c, s)
+				session, local, version = s.ID, s.LocalID, sessions.Version(m.c, s)
 			}
 		}
 		if l.Kind == plan.KindQuestion { // one that was lost is asked anew
@@ -465,7 +468,7 @@ func (m *Module) writeLine(l plan.Line) {
 		}
 		for _, id := range about {
 			if err == nil {
-				err = tables.SetRow(tx, tables.Row{Message: id, Receiver: session, Kind: l.Kind, Stage: string(plan.Sent), At: at})
+				err = tables.SetRow(tx, tables.Row{Message: id, Receiver: session, Kind: l.Kind, Stage: string(plan.Sent), At: at, Woke: l.Woke})
 			}
 		}
 		if err == nil {
@@ -489,7 +492,7 @@ func (m *Module) writeLine(l plan.Line) {
 	if before > 1 { // which nothing should lead to
 		m.c.Log().Warn("inbox.line", "line_again", "a line is written once more for what earlier ones did not end; each comes later than the one before", "session", session, "kind", string(l.Kind), "before", before)
 	}
-	if !able.Try(m.c, version, l.Kind) {
+	if !able.Try(m.c, version, l.Kind, l.Woke) {
 		m.unwritten(l, session, at)
 		return
 	}
@@ -501,10 +504,16 @@ func (m *Module) writeLine(l plan.Line) {
 		text = question.NoticeLine(asking.ID(at))
 	}
 	core.Go(m.c, "inbox.line", coredecl.DeliveryAckWait, l.Socket, func(ctx context.Context, socket string) (struct{}, error) {
+		if l.Woke {
+			return struct{}{}, m.host.Ready(local, l.Kind == plan.KindDelivery)
+		}
 		return struct{}{}, m.host.Write(ctx, socket, text, l.Kind == plan.KindDelivery)
 	}, func(_ struct{}, err error) {
+		if err == nil && l.Woke && !m.waiters.Wake(session, question.ForWake(text)) {
+			err = errNoHook
+		}
 		if err == nil {
-			m.c.Log().Info("inbox.line", "a session was given a line of nestbox's", "session", session, "kind", string(l.Kind), "messages", len(l.What))
+			m.c.Log().Info("inbox.line", "a session was given a line of nestbox's", "session", session, "kind", string(l.Kind), "messages", len(l.What), "woken", l.Woke)
 			m.look() // when to look whether it was taken
 			return
 		}
@@ -516,6 +525,9 @@ func (m *Module) writeLine(l plan.Line) {
 		m.timer = m.c.At(m.again, core.Act, "inbox.plan", m.look)
 	})
 }
+
+// errNoHook: the hook that waited in the session is gone.
+var errNoHook = errors.New("no hook waits in the session any more")
 
 // unwritten drops the rows of a line that was not written.
 func (m *Module) unwritten(l plan.Line, session string, at time.Time) {
@@ -593,11 +605,16 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 				err = m.putOff(tx, session, c.At, c.Messages)
 			}
 		case plan.NotTaken:
-			if err = drop(c.Kind); err == nil {
+			// A session that lost a wake is not passed over: its line goes to its socket.
+			if err = drop(c.Kind); err == nil && !c.Woke {
 				err = tables.SetTold(tx, sessions.ToldLine, session, c.At)
 			}
 			if folder, _, _ := strings.Cut(c.Session, "/"); c.Ran {
-				tx.AfterCommit(func() { m.sees(session, folder, able.Line, false) })
+				way := able.Line
+				if c.Woke {
+					way = able.Wake
+				}
+				tx.AfterCommit(func() { m.sees(session, folder, way, false) })
 			}
 		case plan.NoBox:
 			if err = drop(plan.KindQuestion); err == nil {

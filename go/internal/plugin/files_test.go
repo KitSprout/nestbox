@@ -43,6 +43,7 @@ type hooksFile struct {
 			Args    []string `json:"args"`
 			Timeout int      `json:"timeout"`
 			Async   bool     `json:"async"`
+			Rewake  bool     `json:"asyncRewake"`
 		} `json:"hooks"`
 	} `json:"hooks"`
 }
@@ -96,7 +97,7 @@ func TestEveryHookEntryRunsTheOneLineShellWithTheExecutableAndTheEvent(t *testin
 	readJSON(t, filepath.Join(dir, "hooks", "hooks.json"), &f)
 	want := []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "SubagentStart",
 		"SubagentStop", "Notification", "PreToolUse", "PostToolUse", "ConfigChange", "SessionEnd"}
-	var got []string
+	var got, waits []string
 	for ev, groups := range f.Hooks {
 		got = append(got, ev)
 		for _, g := range groups {
@@ -104,6 +105,14 @@ func TestEveryHookEntryRunsTheOneLineShellWithTheExecutableAndTheEvent(t *testin
 				t.Fatalf("%s: %d entries in a group", ev, len(g.Hooks))
 			}
 			h := g.Hooks[0]
+			if h.Rewake { // in the shell's place, with its own status, and beside the session for days
+				waits = append(waits, ev)
+				if h.Type != "command" || h.Command != "/bin/sh" || !slices.Equal(h.Args, []string{"-c", `exec "$0" hook "$1"`, testExe, "Wait"}) ||
+					h.Async || g.Matcher != "" || h.Timeout != 24*24*60*60 || h.Timeout >= (1<<31)/1000 {
+					t.Errorf("%s: the hook that waits is %+v", ev, h)
+				}
+				continue
+			}
 			run := ev
 			if strings.HasSuffix(g.Matcher, "changes_confirm") {
 				run = "ChangesConfirm"
@@ -126,6 +135,14 @@ func TestEveryHookEntryRunsTheOneLineShellWithTheExecutableAndTheEvent(t *testin
 	}
 	slices.Sort(got)
 	slices.Sort(want)
+	if slices.Sort(waits); !slices.Equal(waits, []string{"SessionStart", "UserPromptSubmit"}) {
+		t.Errorf("a hook waits from %v on", waits)
+	}
+	for _, ev := range waits { // Claude Code counts the hooks of an event: nestbox's own is the first
+		if f.Hooks[ev][0].Hooks[0].Rewake {
+			t.Errorf("%s: the hook that waits comes first", ev)
+		}
+	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("events %v", got)
 	}

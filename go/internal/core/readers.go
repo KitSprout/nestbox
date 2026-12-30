@@ -64,9 +64,10 @@ func FirstNamer(fn func(folder string) records.Named) Part {
 // LineTaker contributes whether a session of a folder in the permission mode
 // takes a line from outside, and whether one in any mode does from the next start
 // of the folder's service on; own is the number of one that nestbox opened, 0 for a
-// session of the service.
-func LineTaker(now func(folder string, own int, mode string) bool, later func(folder string) bool) Part {
-	return Part{func(h *handle) { h.w.readers.Line, h.w.readers.LineLater = now, later }}
+// session of the service. closed, which can be nil, says that settings keep such a session
+// from what comes from outside, in whatever way.
+func LineTaker(now func(folder string, own int, mode string) bool, later func(folder string) bool, closed func(folder string, own int) bool) Part {
+	return Part{func(h *handle) { h.w.readers.Line, h.w.readers.LineLater, h.w.readers.Closed = now, later, closed }}
 }
 
 // ModeReader contributes the permission mode a folder's sessions start in.

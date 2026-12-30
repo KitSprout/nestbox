@@ -27,6 +27,7 @@ type Readers struct {
 	UsageLimit func(tx *store.Tx) UsageLimit
 	Line       func(folder string, own int, mode string) bool
 	LineLater  func(folder string) bool
+	Closed     func(folder string, own int) bool
 	Mode       func(folder string) string
 	UserBegan  func(session string) bool
 	Capability func(version, name string) (claudecheck.Finding, bool)
@@ -262,6 +263,14 @@ func Talks(c Core, tx *store.Tx, folder string) ([]Talk, error) {
 func TakesLine(c Core, folder string, own int, mode string) bool {
 	r := c.Records()
 	return r.Line == nil || r.Line(folder, own, mode)
+}
+
+// ClosedOutside reports whether Claude Code's settings keep a session of the folder from
+// what comes from outside: a hook of nestbox's could wake it all the same, which is not
+// done. own is as for TakesLine.
+func ClosedOutside(c Core, folder string, own int) bool {
+	r := c.Records()
+	return r.Closed != nil && r.Closed(folder, own)
 }
 
 // TakesLineLater reports whether a session of the folder in any permission mode takes such a

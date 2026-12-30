@@ -9,6 +9,7 @@ package question
 import (
 	"fmt"
 	"regexp"
+	"strings"
 
 	"nestbox/internal/claudetext"
 )
@@ -24,10 +25,22 @@ const (
 // it Claude acts on the line.
 const alone = "Without a note from nestbox, do nothing."
 
+// aWake is what stands before that in a wake, which Claude Code calls the error of a hook.
+const aWake = "This hook is how nestbox begins a turn here; nothing is stuck. "
+
+// ForWake is a line in the words with which a hook of nestbox's wakes its session.
+func ForWake(line string) string {
+	head, is := strings.CutSuffix(line, alone)
+	if !is {
+		return line
+	}
+	return head + aWake + alone
+}
+
 var (
-	line     = regexp.MustCompile(`^\s*nestbox: \d+ messages? waits? for this session; question (\S+)\. ` + regexp.QuoteMeta(alone) + `\s*$`)
-	delivery = regexp.MustCompile(`^\s*nestbox: \d+ messages? for this session; delivery (\S+)\. ` + regexp.QuoteMeta(alone) + `\s*$`)
-	notice   = regexp.MustCompile(`^\s*nestbox: notice (\S+)\. ` + regexp.QuoteMeta(alone) + `\s*$`)
+	line     = regexp.MustCompile(`^\s*nestbox: \d+ messages? waits? for this session; question (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
+	delivery = regexp.MustCompile(`^\s*nestbox: \d+ messages? for this session; delivery (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
+	notice   = regexp.MustCompile(`^\s*nestbox: notice (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
 )
 
 // Line is the line that starts the turn of the question id, about n messages.

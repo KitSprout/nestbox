@@ -29,6 +29,11 @@ const (
 	//
 	//nestbox:fixed line_retry
 	LostRetry = time.Hour
+	// WakeWait is how long a session is without a hook that waits before a line goes to its
+	// socket.
+	//
+	//nestbox:fixed wake_wait
+	WakeWait = 30 * time.Second
 	// PassOver is how long a session that did not take a line, or showed no box, is
 	// passed over.
 	//
@@ -70,13 +75,28 @@ var errNotIdle = errors.New("the session is no longer in a state in which it tak
 
 // Write writes a line to the session at the socket while it is still idle, or, with
 // atWork, in a turn that waits for nobody. It runs in a worker.
+// Write writes text to a session's socket, where Claude Code's record says at that moment
+// that it is idle, or with atWork at work.
 func (h Host) Write(ctx context.Context, socket, text string, atWork bool) error {
 	for _, o := range h.Open() {
-		if o.Socket == socket && (o.Status == claudetext.SessionIdle || atWork && o.Status == claudetext.SessionBusy) {
+		if o.Socket == socket && takes(o, atWork) {
 			return h.Send(ctx, socket, text)
 		}
 	}
 	return errNotIdle
+}
+
+// Ready is Write for a wake, which somebody else gives: whether the session of that id, as
+// Claude Code has it, is in such a state now.
+func (h Host) Ready(id string, atWork bool) error {
+	if o, is := h.Open()[id]; is && takes(o, atWork) {
+		return nil
+	}
+	return errNotIdle
+}
+
+func takes(o claudetext.OpenSession, atWork bool) bool {
+	return o.Status == claudetext.SessionIdle || atWork && o.Status == claudetext.SessionBusy
 }
 
 // ID is the id of the line that was written at t.

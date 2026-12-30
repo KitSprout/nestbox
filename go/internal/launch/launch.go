@@ -163,7 +163,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.StartInput(m.readBeforeStart))
 	m.startFirst(c)
 	c.Contribute(core.StatusPart(m.statusPart))
-	c.Contribute(core.LineTaker(m.takesLine, func(folder string) bool { return m.mayLetIn(folder, "") }))
+	c.Contribute(core.LineTaker(m.takesLine, func(folder string) bool { return m.mayLetIn(folder, "") }, m.closed))
 	c.Contribute(core.ModeReader(m.startMode))
 	c.Contribute(core.SettingPart(m.inboundSays))
 	c.Contribute(core.SettingPart(m.belowSays))

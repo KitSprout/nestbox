@@ -44,9 +44,10 @@ type Talk struct {
 // Read adds the sessions to what a plan goes by. What only a line to one needs is read for those that
 // a message, an item or something begun can be about.
 // open are Claude Code's own records of the sessions, nil while nobody read them, and talk
-// is what is known of a session's turn by its hooks. next is when a session is past the
+// is what is known of a session's turn by its hooks; hook says whether one of them waits in a
+// session to wake it, or since when none does. next is when a session is past the
 // time in which it is taken up again.
-func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open map[string]claudetext.OpenSession, talk func(id string) Talk) (next time.Time, err error) {
+func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open map[string]claudetext.OpenSession, talk func(id string) Talk, hook func(id string) (waits bool, since time.Time)) (next time.Time, err error) {
 	if open != nil {
 		in.Records = plan.RecordsRead
 	}
@@ -91,7 +92,7 @@ func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open map[s
 			talks[t.ID] = t
 		}
 	}
-	takes := map[lineTo]bool{} // read from files, once for a plan
+	takes, closed := map[lineTo]bool{}, map[lineTo]bool{} // read from files, once for a plan
 	var met map[string]plan.Limit
 	first := map[string]records.Named{}
 	named := func(folder string) records.Named {
@@ -133,7 +134,7 @@ func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open map[s
 		if wanted[address] || p.Opened && p.Open {
 			t := talks[s.ID]
 			p.Version, p.Signalled, p.Waits = Version(c, s), t.Signalled, t.Waits
-			in.Versions[p.Version] = plan.Version{Line: able.Of(c, p.Version, able.Line), Question: able.Of(c, p.Version, able.Question)}
+			in.Versions[p.Version] = plan.Version{Line: able.Of(c, p.Version, able.Line), Wake: able.Of(c, p.Version, able.Wake), Question: able.Of(c, p.Version, able.Question)}
 			p.NoRecord = able.Of(c, p.Version, able.Record).No
 			p.LineLost, p.BoxLost = noLine[s.ID], noBox[s.ID]
 			if run, ok := c.Servers().State(s.Folder); ok && !p.Opened { // which no start of the service touches
@@ -149,8 +150,10 @@ func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open map[s
 			}
 			if _, known := takes[k]; !known {
 				takes[k] = records.TakesLine(c, k.folder, k.own, k.mode)
+				closed[k] = records.ClosedOutside(c, k.folder, k.own)
 			}
-			p.Takes, p.DontAsk = takes[k], mode == modeDontAsk
+			p.Takes, p.Closed, p.DontAsk = takes[k], closed[k], mode == modeDontAsk
+			p.Hook, p.HookGone = hook(s.ID)
 			if s.Active {
 				o := open[s.LocalID]
 				p.Socket, p.Status = o.Socket, plan.Status(o.Status)

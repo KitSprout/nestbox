@@ -49,6 +49,8 @@ type Options struct {
 	Heard time.Time
 	// Talk is what the hooks told of a session's turn.
 	Talk func(session string) sessions.Talk
+	// Hook says whether a hook of nestbox's waits in a session, or since when none does.
+	Hook func(session string) (waits bool, since time.Time)
 }
 
 // View is one reading of the inbox and of the sessions, for one plan.
@@ -94,7 +96,7 @@ func Read(o Options, tx *store.Tx, open map[string]claudetext.OpenSession, suppo
 	}
 	v := &View{Messages: map[string]stored.Record{}, ids: map[string]string{}}
 	v.In = plan.Input{Now: now, Zone: time.Local, Account: o.C.Facts().Account(),
-		Waits:   plan.Waits{Ack: coredecl.DeliveryAckWait, Retry: o.Retry, Lost: o.Lost, PassOver: asking.PassOver, Resume: coredecl.ResumeWindow},
+		Waits:   plan.Waits{Ack: coredecl.DeliveryAckWait, Wake: asking.WakeWait, Retry: o.Retry, Lost: o.Lost, PassOver: asking.PassOver, Resume: coredecl.ResumeWindow},
 		Folders: map[string]plan.Folder{}, WaitingAfter: o.WaitingAfter,
 		Handing: plan.Handing{Running: o.Handing, Parallel: handover.Parallel}}
 	v.In.NewSessions, v.In.Heard = o.NewSessions, o.Heard
@@ -139,7 +141,7 @@ func Read(o Options, tx *store.Tx, open map[string]claudetext.OpenSession, suppo
 		if r.Kind == plan.KindQuestion && r.Stage == stageAnswered {
 			continue // of an earlier version; what came of it stands with the message
 		}
-		row := plan.Row{Message: r.Message, Session: addressOf(r.Receiver), Kind: r.Kind, Stage: plan.Stage(r.Stage), At: r.At, Next: r.Next, OneLine: r.OneLine, New: r.New}
+		row := plan.Row{Message: r.Message, Session: addressOf(r.Receiver), Kind: r.Kind, Stage: plan.Stage(r.Stage), At: r.At, Next: r.Next, OneLine: r.OneLine, New: r.New, Woke: r.Woke}
 		if row.Kind == plan.KindQuestion && r.Stage == "" {
 			row.Stage = plan.Sent
 		}
@@ -162,7 +164,7 @@ func Read(o Options, tx *store.Tx, open map[string]claudetext.OpenSession, suppo
 		return nil, err
 	}
 	v.In.Jobs = len(core.Jobs(o.C)) > 0
-	if v.Again, err = sessions.Read(o.C, tx, &v.In, w, open, o.Talk); err != nil {
+	if v.Again, err = sessions.Read(o.C, tx, &v.In, w, open, o.Talk, o.Hook); err != nil {
 		return nil, err
 	}
 	v.Planner = plan.New(v.In)

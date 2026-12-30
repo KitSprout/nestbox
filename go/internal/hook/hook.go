@@ -91,6 +91,9 @@ const (
 	codeCopiesUnread  = "copies_unreadable"
 )
 
+// later are the refusals of a warden that takes a request at another time.
+var later = []string{api.CodeStarting, codeDatabaseNewer, codeDatabaseOlder, codeDataTooOld, codeCopiesUnread}
+
 // Options are what one run is given.
 type Options struct {
 	Layout layout.Layout
@@ -218,7 +221,7 @@ func Run(parent context.Context, event string, o Options) (code int) {
 		tr.Code = code2
 	case resp.OK:
 		tr.Outcome = logx.Sent
-	case resp.Error != nil && slices.Contains([]string{api.CodeStarting, codeDatabaseNewer, codeDatabaseOlder, codeDataTooOld, codeCopiesUnread}, resp.Error.Code):
+	case resp.Error != nil && slices.Contains(later, resp.Error.Code):
 		tr.Code = resp.Error.Code
 	case resp.Error != nil && (resp.Error.Code == api.CodeNotAllowed || resp.Error.Code == api.CodePluginProtocol):
 		tr.Outcome, tr.Code = logx.Refused, resp.Error.Code

@@ -31,6 +31,9 @@ const (
 	// confirmEvent what the hook program is run with before it (hook.ConfirmEvent).
 	confirmTool  = "mcp__plugin_" + pluginName + "_" + serverName + "__" + coredecl.ToolConfirm
 	confirmEvent = "ChangesConfirm"
+	// waitEvent is what the hook program is run with to wait for something that is to begin
+	// a turn (hook.WaitEvent).
+	waitEvent = "Wait"
 	// Shell is the executable every hook entry runs.
 	Shell = hooktext.Shell
 )
@@ -39,6 +42,7 @@ const (
 const (
 	hookTimeoutSeconds             = int(api.HookTimeout / time.Second)
 	hookTimeoutSessionStartSeconds = int(api.HookTimeoutSessionStart / time.Second)
+	wakeTimeoutSeconds             = int(api.WakeTimeout / time.Second)
 )
 
 // Modes of what the plugin writes: the plugin folder holds only text Claude
@@ -52,6 +56,7 @@ type hookGroup struct {
 	Matcher string // "": every occurrence
 	Run     string // what the hook program is run with; "": the event
 	Async   bool   // Claude Code does not wait for it
+	Rewake  bool   // it runs beside the session, which it wakes by its exit status 2
 	Seconds int
 }
 
@@ -77,7 +82,10 @@ var hookEvents = []decl.HookEvent{
 // anyway. The self-test event is not among them: only the warden runs it.
 var hookGroups = []hookGroup{
 	{Event: decl.HookSessionStart, Seconds: hookTimeoutSessionStartSeconds},
+	{Event: decl.HookSessionStart, Run: waitEvent, Rewake: true, Seconds: wakeTimeoutSeconds},
 	{Event: decl.HookUserPromptSubmit, Seconds: hookTimeoutSeconds},
+	// Armed at each prompt too, that of a wake among them, so that the next one waits.
+	{Event: decl.HookUserPromptSubmit, Run: waitEvent, Rewake: true, Seconds: wakeTimeoutSeconds},
 	{Event: decl.HookStop, Seconds: hookTimeoutSeconds},
 	{Event: decl.HookStopFailure, Seconds: hookTimeoutSeconds},
 	{Event: decl.HookInterrupt, Seconds: hookTimeoutSeconds},
@@ -137,6 +145,7 @@ type hookCommand struct {
 	Args    []string `json:"args"`
 	Timeout int      `json:"timeout"`
 	Async   bool     `json:"async,omitempty"`
+	Rewake  bool     `json:"asyncRewake,omitempty"`
 }
 
 type hookEntry struct {
@@ -157,8 +166,12 @@ func files(exe, version string) (map[string][]byte, error) {
 	}
 	hooks := map[string][]hookEntry{}
 	for _, g := range hookGroups {
+		args := HookArgs(exe, cmp.Or(g.Run, g.Event))
+		if g.Rewake {
+			args = hooktext.WaitArgs(exe, g.Run)
+		}
 		hooks[g.Event] = append(hooks[g.Event], hookEntry{Matcher: g.Matcher, Hooks: []hookCommand{{
-			Type: "command", Command: Shell, Args: HookArgs(exe, cmp.Or(g.Run, g.Event)), Timeout: g.Seconds, Async: g.Async}}})
+			Type: "command", Command: Shell, Args: args, Timeout: g.Seconds, Async: g.Async, Rewake: g.Rewake}}})
 	}
 	return out, putJSON(out, hooksPath, map[string]any{"hooks": hooks})
 }

@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/tables"
+	"nestbox/internal/inbox/waiters"
 	"nestbox/internal/settings"
 )
 
@@ -278,6 +279,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Key(parties.Keys()...)
 	d.Key(lists.Keys()...)
 	notice.Declare(d)
+	waiters.Declare(d)
 	d.Code(codeFull, codeRejected, codeRulesDisabled)
 	d.ChangeKind(changeKinds...)
 	d.Op(

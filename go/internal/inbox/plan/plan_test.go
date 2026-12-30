@@ -26,7 +26,7 @@ func clock(hhmm string) time.Time {
 	return time.Date(2026, 12, 28, t.Hour(), t.Minute(), 0, 0, time.UTC)
 }
 
-var waits = Waits{Ack: 30 * time.Second, Retry: time.Minute, Lost: time.Hour, PassOver: 24 * time.Hour, Resume: 4 * time.Hour}
+var waits = Waits{Ack: 30 * time.Second, Wake: 30 * time.Second, Retry: time.Minute, Lost: time.Hour, PassOver: 24 * time.Hour, Resume: 4 * time.Hour}
 
 // session is an idle, open session that takes lines.
 func session(address string) Session {

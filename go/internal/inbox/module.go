@@ -42,6 +42,7 @@ import (
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
+	"nestbox/internal/inbox/waiters"
 	"nestbox/internal/logx"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
@@ -77,8 +78,11 @@ type Module struct {
 	// the extension's name; in memory only.
 	called map[string][]string
 
-	// host is Claude Code as a line reaches it.
-	host asking.Host
+	// host is Claude Code as a line reaches it, waiters the hooks that wait to wake their
+	// sessions, and parentOf, where set, the process above another.
+	host     asking.Host
+	waiters  *waiters.List
+	parentOf func(pid int) int
 
 	// hand gives the messages for extensions to their programs, with runner.
 	hand *handover.Service
@@ -94,6 +98,9 @@ func WithRunner(r handover.Runner) Option { return func(m *Module) { m.runner = 
 
 // WithHost replaces how a session is found idle and given a line.
 func WithHost(h asking.Host) Option { return func(m *Module) { m.host = h } }
+
+// WithParents replaces how the process above a hook that waits is found.
+func WithParents(parentOf func(pid int) int) Option { return func(m *Module) { m.parentOf = parentOf } }
 
 // New returns the module.
 func New(opts ...Option) *Module {
@@ -113,6 +120,7 @@ func (m *Module) Start(c core.Core) error {
 	m.c = c
 	m.sent, m.talks = map[string][]time.Time{}, map[string]*talk{}
 	m.host = m.host.Of(c.Layout().ConfigDir)
+	m.waiters = waiters.New(c, m.parentOf, m.look)
 	retry, _ := m.host.Waits()
 	m.from, m.again, m.reading, m.opening = c.Now().Add(retry), time.Time{}, false, opening{again: map[string]time.Time{}}
 	m.lists = listdesk.New(listdesk.Options{C: c, Read: func(tx *store.Tx, suppose func(*plan.Input)) (*view, error) { return m.readWith(tx, nil, suppose) },
@@ -138,6 +146,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Changes().Register(change.Kind{Name: KindDelete, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
 	c.On(core.OnSignal(eventTurnStart, core.Act, m.onPrompt))
 	c.On(core.OnSignal(eventAnswer, core.Act, m.onAnswer))
+	c.On(core.OnSignal(decl.HookSessionStart, core.Act, func(s core.Signal) { m.waiters.Begins(s.Session) }))
 	for _, ev := range []string{decl.HookPreToolUse, decl.HookNotification} {
 		c.On(core.OnSignal(ev, core.Act, m.onBox))
 	}
@@ -207,6 +216,7 @@ func (m *Module) Start(c core.Core) error {
 func (m *Module) onSession(ch facts.Change) {
 	if ch.New == nil {
 		delete(m.talks, ch.Key)
+		m.waiters.Forget(ch.Key)
 		for ext, list := range m.called {
 			m.called[ext] = slices.DeleteFunc(list, func(s string) bool { return s == ch.Key })
 		}

@@ -86,9 +86,16 @@ func (p *Planner) judge() {
 			}
 			at := gone[0].At // a start of its service after this ends what follows
 			p.change(NotTaken, gone[0].Kind, r.Session, at, messages...)
+			change := &p.plan.Changes[len(p.plan.Changes)-1]
+			change.Woke = gone[0].Woke
 			if s := p.sessions[r.Session]; s != nil {
-				s.LineLost = at
-				p.plan.Changes[len(p.plan.Changes)-1].Ran = s.Open && !s.ServiceStarted.After(at)
+				change.Ran = s.Open && !s.ServiceStarted.After(at)
+				if change.Woke {
+					t, ran := append(slices.Clone(s.Before), s.Turn).At(at)
+					change.Ran = change.Ran && (t.Began.IsZero() || !ran)
+				} else {
+					s.LineLost = at
+				}
 			}
 		}
 	}

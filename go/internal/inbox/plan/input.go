@@ -81,6 +81,7 @@ type Tried struct {
 type Waits struct {
 	Ack      time.Duration // a text not reported by then may have been received, a line without its hook was not taken
 	Retry    time.Duration // how soon what waits for a session is looked at again
+	Wake     time.Duration // how long a session is without a hook that waits before its line goes to its socket
 	Lost     time.Duration // a question that was lost is asked again no sooner, and the wait for a usage limit's unknown end
 	PassOver time.Duration // how long a session that did not take a line is passed over
 	Resume   time.Duration // how long after its end Claude Code still resumes a session
@@ -179,6 +180,7 @@ type Row struct {
 	At      time.Time // when it came to this stage
 	// New says that the line opened the session, by its first prompt.
 	New     bool
+	Woke    bool      // the line went by the hook that waits in the session
 	OneLine bool      // of a delivery: one line was given, not the message
 	Next    time.Time // of KindItem: when it is tried again; zero is at once
 }
@@ -228,6 +230,12 @@ type Session struct {
 	// in force and the settings file its service runs with.
 	Takes   bool
 	DontAsk bool // its mode denies a question
+	// Hook says that a hook of nestbox's waits there, by which it can be woken; where none
+	// does, HookGone is since when. Closed says that settings keep out what comes from
+	// outside, a wake too.
+	Hook     bool
+	HookGone time.Time
+	Closed   bool
 
 	// Turn is its newest turn, Before are those before it, the oldest first.
 	Turn   Turn
@@ -293,9 +301,9 @@ type Limit struct {
 	Reset time.Time // zero: not known
 }
 
-// Version is whether a version of Claude Code takes nestbox's line and shows the
-// question it asks for.
-type Version struct{ Line, Question Ability }
+// Version is whether a version of Claude Code takes nestbox's line, by its socket and by the
+// hook that waits, and shows the question it asks for.
+type Version struct{ Line, Wake, Question Ability }
 
 // Ability is what is known of a version's ability. No with Tried says when a
 // message last tried it all the same.

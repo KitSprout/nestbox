@@ -22,6 +22,22 @@ func (p *Planner) status(s *Session) Status {
 	return s.Status
 }
 
+// byHook says that a line reaches the session by the hook that waits there, or will in a
+// moment: one that woke its session is followed by another, and none counts as missing for
+// a while. Else its line goes to its socket.
+func (p *Planner) byHook(s *Session) (is, now bool) {
+	if v := p.in.Versions[s.Version].Wake; v.No && !p.tries(v) {
+		return false, true
+	}
+	if s.Hook {
+		return true, true
+	}
+	if end := s.HookGone.Add(p.in.Waits.Wake); end.After(p.in.Now) {
+		return true, false
+	}
+	return false, true
+}
+
 // refuses says why no line of the kind is written to the session, whatever it
 // does now; "" where one can be. What it would bring comes in at the user's next
 // turn there.
@@ -35,7 +51,8 @@ func (p *Planner) refuses(s *Session, kind Kind) Why {
 // lacks says that the session's version does not take the kind of line.
 func (p *Planner) lacks(s *Session, kind Kind) bool {
 	v := p.in.Versions[s.Version]
-	return v.Line.No || kind == KindQuestion && v.Question.No
+	hook, _ := p.byHook(s)
+	return v.Line.No && !hook || kind == KindQuestion && v.Question.No
 }
 
 // refusesNow is refuses but for the version.
@@ -48,12 +65,13 @@ func (p *Planner) refusesNow(s *Session, kind Kind) Why {
 		p.look(end)
 		return true
 	}
+	hook, _ := p.byHook(s)
 	switch {
 	case kind == KindQuestion && s.DontAsk:
 		return WhyDenied
-	case !s.Takes:
+	case s.Closed, !s.Takes && !hook:
 		return WhyLine
-	case passed(s.LineLost), kind == KindQuestion && passed(s.BoxLost):
+	case !hook && passed(s.LineLost), kind == KindQuestion && passed(s.BoxLost):
 		return WhyPassed
 	case p.in.Records == RecordsUnreadable || s.NoRecord:
 		return WhyRecord
@@ -88,11 +106,15 @@ func (p *Planner) able(s *Session, kind Kind) bool {
 		p.plan.NeedRecords = true
 		return false
 	}
-	if st := p.status(s); s.Socket == "" || st != StatusIdle && (st != StatusBusy || kind != KindDelivery) {
+	hook, now := p.byHook(s)
+	if st := p.status(s); !hook && s.Socket == "" || st != StatusIdle && (st != StatusBusy || kind != KindDelivery) {
 		p.look(p.in.Now.Add(p.in.Waits.Retry))
 		return false
 	}
-	return true
+	if !now {
+		p.look(s.HookGone.Add(p.in.Waits.Wake))
+	}
+	return now
 }
 
 // lines plans the lines: for a session at most one, a delivery before a
@@ -105,13 +127,20 @@ func (p *Planner) lines() {
 		if s == nil || written[l.Session] || p.inVain(l) {
 			return false
 		}
+		hook, _ := p.byHook(s)
 		v, trial := p.in.Versions[s.Version], p.lacks(s, l.Kind)
-		if trial && (tried[s.Version] || !p.tries(v.Line) || l.Kind == KindQuestion && !p.tries(v.Question)) || !p.able(s, l.Kind) {
+		if trial && (tried[s.Version] || !hook && !p.tries(v.Line) || l.Kind == KindQuestion && !p.tries(v.Question)) || !p.able(s, l.Kind) {
 			return false
+		}
+		if hook && v.Wake.No {
+			if tried[s.Version] {
+				return false
+			}
+			trial = true
 		}
 		tried[s.Version] = tried[s.Version] || trial
 		written[l.Session] = true
-		l.Socket = s.Socket
+		l.Socket, l.Woke = s.Socket, hook
 		p.plan.Lines = append(p.plan.Lines, l)
 		return true
 	}

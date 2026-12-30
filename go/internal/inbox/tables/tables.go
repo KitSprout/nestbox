@@ -226,7 +226,12 @@ type Row struct {
 	// New: the line opened the session, by its first prompt. Receiver is its address
 	// without the host until its id is known.
 	New bool
+	// Woke: the line went by the hook that waits in the session, not to its socket.
+	Woke bool
 }
+
+// stageWoken is how the stage of a line that went by the hook is kept.
+const stageWoken = "woken"
 
 // Rows are the rows of progress, the earliest begun first.
 func Rows(tx *store.Tx) ([]Row, error) {
@@ -243,6 +248,9 @@ func Rows(tx *store.Tx) ([]Row, error) {
 			return nil, err
 		}
 		r.At, r.Next = FromMS(at), FromMS(next)
+		if r.Stage == stageWoken {
+			r.Stage, r.Woke = string(plan.Sent), true
+		}
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -250,6 +258,9 @@ func Rows(tx *store.Tx) ([]Row, error) {
 
 // SetRow writes a row of progress in place of what stood there.
 func SetRow(tx *store.Tx, r Row) error {
+	if r.Woke && r.Stage == string(plan.Sent) {
+		r.Stage = stageWoken
+	}
 	_, err := tx.Exec(`INSERT OR REPLACE INTO inbox_progress (msg_id, receiver, kind, last_at, next_at, result, one_line, opened) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.Message, r.Receiver, r.Kind, MS(r.At), MS(r.Next), r.Stage, r.OneLine, r.New)
 	return err

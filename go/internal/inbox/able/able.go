@@ -62,6 +62,7 @@ func Limits(read records.UsageLimit, sessions []records.SessionRecord, inUse fun
 // The capabilities that a line of nestbox's needs, and what tells which session takes it.
 const (
 	Line     = "session_line"
+	Wake     = "session_wake"
 	Question = "user_question"
 	Record   = "session_record"
 	opens    = "background_session"
@@ -82,8 +83,11 @@ func Opens(c core.Core) bool {
 
 // Try takes the one try a day of what the version counts as without; false where it was
 // taken already.
-func Try(c core.Core, version string, kind plan.Kind) bool {
+func Try(c core.Core, version string, kind plan.Kind, woke bool) bool {
 	names := []string{Line}
+	if woke {
+		names[0] = Wake
+	}
 	if kind == plan.KindQuestion {
 		names = append(names, Question)
 	}

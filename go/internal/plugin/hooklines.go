@@ -62,6 +62,10 @@ func parseHooksLine(line string) (hookFailure, bool) {
 	if !ok || !h.Failed || !slices.Contains(HookEvents(), h.Event) {
 		return hookFailure{}, false
 	}
+	// The hook that waits woke its session: the shell of every other makes a 1 of a 2.
+	if h.Woke && slices.ContainsFunc(hookGroups, func(g hookGroup) bool { return g.Rewake && g.Event == h.Event }) {
+		return hookFailure{}, false
+	}
 	return hookFailure{At: l.At, Hook: h.Hook, Ending: h.Ending}, true
 }
 

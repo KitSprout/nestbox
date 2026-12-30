@@ -121,6 +121,28 @@ func (m *Module) takesLine(folder string, own int, mode string) bool {
 	return start != bypassMode && mode != bypassMode
 }
 
+// closed reports whether the user's, the folder's or a managed file keeps out what comes from
+// outside: a value beside the one that nestbox's own file gives.
+func (m *Module) closed(folder string, own int) bool {
+	set, ok := m.settingsOf(folder, "")
+	if !ok {
+		return false
+	}
+	for _, f := range append(slices.Clone(set.Managed), set.User) {
+		if c, err := ccsettings.Read(f); err == nil {
+			if v, err := c.Get(ccsettings.Path{inboundKey}); err == nil && v.Present && !isAccept(v.Raw) {
+				return true
+			}
+		}
+	}
+	set.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())}
+	if own > 0 {
+		set.Service.Path = m.c.Layout().SessionSettings(folder, own)
+	}
+	v, ok := ccsettings.ReadEffective(set, "").Setting(inboundKey)
+	return ok && !isAccept(v.Value)
+}
+
 func isAccept(value json.RawMessage) bool {
 	var s string
 	return json.Unmarshal(value, &s) == nil && s == inboundAccept
