@@ -8,6 +8,7 @@ import (
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/ipc"
 )
 
@@ -123,6 +124,40 @@ func TestAnAcknowledgementWhileTheRecordedAccountIsInUseAgainLetsTheNextChangeOp
 			f.logIn(claudecli.MethodClaudeAI, "acct3", "org3")
 			if n := len(f.open("account_changed")); n != 1 {
 				t.Errorf("the next change: %d open", n)
+			}
+		})
+	}
+}
+
+// The event stays while a service runs under the account that was in use meanwhile, whichever
+// warden opened it, and closes with the last one's restart.
+func TestTheEventOfAnAccountThatIsBackClosesUnderTheNextWarden(t *testing.T) {
+	t.Parallel()
+	for name, later := range map[string]bool{"while the next one runs": true, "before the next one ran": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, "a", "b")
+			f.logIn(claudecli.MethodClaudeAI, "acct1", "org1")
+			f.logIn(claudecli.MethodClaudeAI, "acct2", "org2")
+			f.runsUnder("a", "org1")
+			f.runsUnder("b", "org2")
+			f.logIn(claudecli.MethodClaudeAI, "acct1", "org1")
+			if ev := f.open("account_changed"); len(ev) != 1 || ev[0].Fields["folders"] != "b" {
+				t.Fatalf("%+v", ev)
+			}
+			if !later {
+				f.w.under["b"] = "org1"
+			}
+			f.h.Restart()
+			f.h.Advance(2 * coredecl.RecheckInterval)
+			if later {
+				if ev := f.open("account_changed"); len(ev) != 1 || ev[0].Fields["folders"] != "b" {
+					t.Fatalf("under the next warden: %+v", ev)
+				}
+				f.runsUnder("b", "org1")
+			}
+			if ev := f.open("account_changed"); len(ev) != 0 {
+				t.Errorf("open though no service runs under another account: %+v", ev)
 			}
 		})
 	}

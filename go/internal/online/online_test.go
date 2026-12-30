@@ -865,6 +865,46 @@ func TestServicesStayOnlineAcrossAWardenRestart(t *testing.T) {
 	}
 }
 
+// A trial start releases the hold, so a warden that starts meanwhile finds none. It takes
+// the event up all the same: online the folder closes it, refused again it goes on.
+func TestTheEventOfAHoldClosesWhenTheWardenChangesDuringTheTrialStart(t *testing.T) {
+	t.Parallel()
+	for name, refused := range map[string]bool{"online": false, "refused again": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, nil)
+			refuse := func() {
+				f.h.Keeper.Output("a", "Error: Remote Control isn't enabled for this account\n", "")
+				f.h.Keeper.Exit("a", 1)
+				f.h.Settle()
+			}
+			for f.service("a").State == ipc.StateRunning {
+				refuse()
+			}
+			f.wantState("a", StateNeedsAction, reasonRCDisabled)
+			f.h.Advance(trialStartInterval)
+			if f.service("a").State != ipc.StateRunning || len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
+				t.Fatalf("no trial start: %+v", f.service("a"))
+			}
+			f.h.Restart()
+			f.w.idle(core.EntryFolder, "a")
+			want := 0
+			if refused {
+				for f.service("a").State == ipc.StateRunning {
+					refuse()
+				}
+				f.wantState("a", StateNeedsAction, reasonRCDisabled)
+				want = 1
+			} else {
+				f.online("a")
+			}
+			if ev := f.open(events.CodeFolderNeedsAction.Name(), "a"); len(ev) != want {
+				t.Errorf("%d open, want %d: %+v", len(ev), want, ev)
+			}
+		})
+	}
+}
+
 func TestAHeldFolderIsStillHeldAndRecoversAfterAWardenRestart(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)

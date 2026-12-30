@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/channel"
@@ -233,12 +234,24 @@ func TestAProgramThatDoesNotReadHoldsUpOnlyItself(t *testing.T) {
 	h.waitStateOf(ipc.Extension("deaf"), ipc.StateStopped)
 }
 
+// patientClock is the system's clock for a test that is itself what the keeper waits for: a
+// wait that has a limit of a second or more goes on for as long as the test may take.
+type patientClock struct{ clock.Clock }
+
+func (c patientClock) NewTimer(d time.Duration) clock.Timer {
+	if d >= time.Second {
+		d = patience
+	}
+	return c.Clock.NewTimer(d)
+}
+
 // What the program was told before a graceful stop is in its input before it is
 // interrupted.
 func TestWhatWasSaidBeforeAStopIsWrittenBeforeTheInterrupt(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
-	h := startHarness(t, l)
+	// Until the gate is there the program reads nothing, however long this takes.
+	h := startHarnessWith(t, l, func(c *Config) { c.System = patientClock{realClock} })
 	h.hello()
 	gate := filepath.Join(l.Data, "gate")
 	h.startAll("1", chanSpec("a", `trap 'echo interrupted; exit 0' INT; echo ready; until [ -e `+gate+` ]; do sleep 0.02; done

@@ -76,6 +76,10 @@ func stopsRemoteControl(k, v string) bool {
 // that the login read cannot see.
 const loginPolicyDetail = "trusted devices or the organization's eligibility"
 
+// ownCauses are the causes for which this module holds a folder until a person has acted,
+// each the key of its event.
+var ownCauses = []string{reasonRCEnv, reasonRCDisabled, reasonLoginInvalid}
+
 // hold keeps the folder's service from being restarted for a cause only a
 // person can fix, with one event; run is the one that showed it.
 func (m *Module) hold(folder string, run facts.Run, reason, detail string) {

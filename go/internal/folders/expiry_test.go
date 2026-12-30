@@ -251,6 +251,14 @@ func TestAFolderHeldForAMissingPathIsFreedWhenTheWardenRestartsWithThePathBack(t
 var _ = filepath.Join
 
 func TestAPassedExpiryThatCannotBeCarriedOutIsMarkedAndTriedAgainWhenTheCauseIsGone(t *testing.T) {
+	t.Parallel()
+	for name, meanwhile := range map[string]func(w *world){"by the same warden": func(*world) {}, "by the next one": func(w *world) { w.h.Restart() }} {
+		t.Run(name, func(t *testing.T) { t.Parallel(); blockedExpiry(t, meanwhile) })
+	}
+}
+
+// blockedExpiry has the cause go away after meanwhile.
+func blockedExpiry(t *testing.T, meanwhile func(w *world)) {
 	w := newWorld(t)
 	dir := w.dir("web")
 	p := w.do(folders.KindAdd, folders.AddContent{Path: dir, Expires: &folders.ExpiryContent{At: "1h", Action: "disable"}})
@@ -282,11 +290,15 @@ func TestAPassedExpiryThatCannotBeCarriedOutIsMarkedAndTriedAgainWhenTheCauseIsG
 	if err := os.WriteFile(w.h.Layout.FolderSettings(), []byte(good), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	meanwhile(w)
 	w.jump(2 * time.Minute)
 	if strings.Contains(w.foldersToml(), "expires") {
 		t.Fatalf("the expiry did not end:\n%s", w.foldersToml())
 	}
 	if blocked, _ := w.contributed(web, "expiry_blocked").(string); blocked != "" {
 		t.Fatalf("still marked blocked: %q", blocked)
+	}
+	if evs := w.h.EventsOf("folder_needs_action"); len(evs) != 1 || evs[0].State == "open" {
+		t.Errorf("the event stays: %+v", evs)
 	}
 }

@@ -67,7 +67,7 @@ func TestMessagesComeIntoASessionAtWorkAndGoByTheEndOfTheirOwnTurn(t *testing.T)
 	scenario(t)
 	drop := t.TempDir()
 	m, records, session := sessionHostShaped(t, func(c *fakeclaude.Session) { c.IDs, c.Hooks, c.Turns, c.Lines = true, true, true, true },
-		nil, "NESTBOX_TEST_INBOX_DROP="+drop) // with the program's own times: a limit without a reset holds for an hour, as long as this looks
+		nil, "NESTBOX_TEST_INBOX_DROP="+drop, "NESTBOX_TEST_QUESTION_AFTER=2s")
 	m.waitEntryOnline("online", isOnline)
 	srv := m.services(records)
 	dir := filepath.Join(session, strconv.Itoa(srv[len(srv)-1].PID))
