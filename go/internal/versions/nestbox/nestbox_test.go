@@ -67,15 +67,19 @@ type world struct {
 	known, old, fetching        bool
 	takes                       []string
 	coming                      func() bool
-	checking                    bool // Claude Code is being checked
-	claudeOff                   bool // its updates are off
-	looks                       int  // how often its check was made sooner
+	checking                    bool   // Claude Code is being checked
+	claudeOff                   bool   // its updates are off
+	brings                      string // one may come, and what is said of it
+	looks                       int    // how often its check was made sooner
 }
 
 // The world is the part that keeps Claude Code's versions.
 func (w *world) TakeNewer(*switchlog.Asker) bool { return false }
 func (w *world) WhyNot(string) string            { return w.why }
 func (w *world) Brings(minimum string) (comes, soon bool, why string) {
+	if w.brings != "" {
+		return false, true, w.brings
+	}
 	switch {
 	case w.comes != "" && !below(w.comes, minimum):
 		return true, false, ""

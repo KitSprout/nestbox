@@ -235,8 +235,10 @@ func (m *Part) takeNext() {
 	if short, _, _ := m.claudeShort(m.nextClaude); short { // one that came along does no longer
 		m.leave()
 		m.next = ""
-		m.st.Outcome, m.st.Reason, m.st.Found = api.OutcomeWaiting, api.ReasonClaudeMinimum, v
-		m.waitForClaude(v, m.nextClaude)
+		if !m.waits() || releases.Compare(m.st.Waits.Version, v) <= 0 { // else a higher one is told of
+			m.st.Outcome, m.st.Reason, m.st.Found = api.OutcomeWaiting, api.ReasonClaudeMinimum, v
+			m.waitForClaude(v, m.nextClaude)
+		}
 		return
 	}
 	switch err := m.begin(v, switchlog.StageCheck, switchlog.KindRolling, nil); {

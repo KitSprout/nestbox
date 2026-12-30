@@ -590,7 +590,7 @@ func damageSign(p ipc.ServiceProc) bool {
 // waitedOut says whether the rollout has waited for idle folders for as long as it may, and
 // when it will have, zero for never.
 func (m *Part) waitedOut() (bool, time.Time) {
-	if m.ro.Over() || m.ro.Stage == rollout.Back {
+	if m.ro.Over() || m.ro.Stage == rollout.Back || keyMode.Get(m.c.Settings()) == modeOff {
 		return false, time.Time{}
 	}
 	return coredecl.WaitedOut(m.c.Settings(), m.ro.StartedAt, m.c.Now(), m.scaled)

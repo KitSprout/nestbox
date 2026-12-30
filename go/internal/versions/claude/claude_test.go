@@ -872,6 +872,19 @@ func TestAVersionWaitsForIdleFoldersAsLongAsItMay(t *testing.T) {
 	if e.exeOf("b") != e.Layout.ClaudeExe(newV) {
 		t.Errorf("the next one: %q", e.exeOf("b"))
 	}
+	off := newEnv(t, setup{world: func(w *world) {
+		w.update = "idle_limit = \"2h\"\n"
+		w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = true, true, true
+	}})
+	off.publish(newV)
+	off.byItself()
+	off.Settle()
+	off.w.update = "idle_limit = \"2h\"\nclaude = \"off\"\n"
+	off.Restart()
+	off.Advance(3 * time.Hour)
+	if off.exeOf("a") != off.Layout.ClaudeExe(oldV) {
+		t.Errorf("with the updates turned off: %q", off.exeOf("a"))
+	}
 }
 
 func TestWithRestartNowASwitchWaitsWhileAJobThatNoRestartMayCutIsUnderWay(t *testing.T) {

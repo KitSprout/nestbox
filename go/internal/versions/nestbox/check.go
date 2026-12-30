@@ -253,7 +253,7 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 		m.c.Log().Info("nestbox.check", "nestbox release check", "outcome", m.st.Outcome, "reason", m.st.Reason, "version", m.st.Found)
 	}
 	switch {
-	case out.Waiting != nil && m.off() && !requested && !m.asked: // turned off while it ran
+	case m.off() && !requested && !m.asked && (out.Waiting != nil || out.Outcome == api.OutcomeWaiting): // turned off while it ran
 	case out.Waiting != nil:
 		m.conversionFound(out.Waiting, false)
 	case err != nil || m.platform():

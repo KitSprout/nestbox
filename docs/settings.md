@@ -1125,7 +1125,7 @@ The time counts from the moment the update of Claude Code or of nestbox begins t
 # Let an update cut into a folder that has been busy for two hours.
 $ nestbox settings set update.idle_limit 2h
 
-# Never cut into a turn for an update by itself.
+# Wait for idle folders without end.
 $ nestbox settings set update.idle_limit off
 ```
 

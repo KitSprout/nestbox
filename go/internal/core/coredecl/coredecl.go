@@ -60,7 +60,7 @@ var (
 			"a restart of nestbox. Until then each service restarts once its folder is idle; after that the update is finished at once, "+
 			"and turns in progress are interrupted. A backup, a login renewal and a usage reading are still waited for."),
 		settings.Example("2h", "Let an update cut into a folder that has been busy for two hours."),
-		settings.Example("off", "Never cut into a turn for an update by itself."))
+		settings.Example("off", "Wait for idle folders without end."))
 )
 
 // WaitedOut says whether an update that has waited for idle folders since then waits no

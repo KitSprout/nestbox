@@ -35,6 +35,9 @@ func TestAnUpdateByItselfWaitsForIdleFoldersAsLongAsItMay(t *testing.T) {
 			want = 1
 		}
 		e.wantProceeds(name+": after two hours", want)
+		if !c.goes {
+			e.wantRestarts(name+": the folder at work", core.EntryFolder)
+		}
 		if name == "a backup begins" {
 			e.job("backup", false)
 			e.wantProceeds("once the backup has ended", 1)

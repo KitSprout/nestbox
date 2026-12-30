@@ -1,10 +1,13 @@
 package nestbox
 
 import (
+	"reflect"
+	"slices"
 	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/releases"
 	"nestbox/internal/releases/choice"
 	"nestbox/internal/versions/items"
@@ -59,8 +62,10 @@ func (m *Part) wait(w waiting.Of, quiet bool) {
 	if was := m.st.Waits; was != nil && (was.Version != w.Version || was.Reason != w.Reason) {
 		m.endWaiting()
 	}
-	m.st.Waits = &w.Waiting
-	m.saveState() // first, so that a notice is never open unknown to it
+	if !reflect.DeepEqual(m.st.Waits, &w.Waiting) {
+		m.st.Waits = &w.Waiting
+		m.saveState() // first, so that a notice is never open unknown to it
+	}
 	if quiet {
 		return
 	}
@@ -112,10 +117,31 @@ func (m *Part) judgeWaiting() {
 	case api.ReasonClaudeMinimum:
 		m.judgeClaudeMinimum(w)
 	default:
+		if m.c.Facts().Keeper().State != facts.KeeperRunning {
+			return // which parts run is not known yet
+		}
 		if !choice.Below(m.oldestPart(), w.Minimum) {
 			m.endWaiting()
+			return
+		}
+		if of := m.foldersBelow(w.Minimum); len(w.Of) > 0 && len(of) > 0 && !slices.Equal(of, w.Of) {
+			now := *w
+			now.Of = of
+			m.wait(waiting.Of{Waiting: now}, m.off())
 		}
 	}
+}
+
+// waitsAgain judges, as nestbox starts or a setting changes, a release that waits for a Claude
+// Code: whether one may come, and what is told, can be another by now.
+func (m *Part) waitsAgain() {
+	if w := m.st.Waits; w != nil && w.Reason == api.ReasonClaudeMinimum && !m.off() {
+		if short, _, _ := m.claudeShort(w.Minimum); short {
+			m.waitForClaude(w.Version, w.Minimum)
+			return
+		}
+	}
+	m.judgeWaiting()
 }
 
 // claudeShort says whether the release, whose lowest Claude Code is minimum, would find an
@@ -132,16 +158,26 @@ func (m *Part) claudeShort(minimum string) (short, soon bool, why string) {
 // may come before long the user is not told.
 func (m *Part) waitForClaude(version, minimum string) {
 	_, soon, why := m.claudeShort(minimum)
-	if w := m.st.Waits; !soon && why != "" && (w == nil || w.Version != version || w.Reason != api.ReasonClaudeMinimum) {
+	if !soon && why != "" && m.claudeLooked != version {
+		m.claudeLooked = version
 		m.claude.LookSooner() // the release may need one that is newer than the last check
 		_, soon, why = m.claudeShort(minimum)
 	}
-	m.wait(waiting.Of{Waiting: items.Waiting{Version: version, Minimum: minimum, Reason: api.ReasonClaudeMinimum}, Why: why}, soon)
+	if !soon {
+		m.claudeSoon = time.Time{}
+	} else if m.claudeSoon.IsZero() {
+		m.claudeSoon = m.c.Now()
+	}
+	quiet := soon && m.c.Now().Sub(m.claudeSoon) < claudeQuiet
+	m.wait(waiting.Of{Waiting: items.Waiting{Version: version, Minimum: minimum, Reason: api.ReasonClaudeMinimum}, Why: why}, quiet)
 	m.lookForClaude(soon)
 }
 
 // claudeAgain is how often it is looked whether a Claude Code comes that is being fetched.
 const claudeAgain = time.Minute
+
+// claudeQuiet is how long one may come before the user is told.
+const claudeQuiet = time.Hour
 
 func (m *Part) lookForClaude(soon bool) {
 	if m.waitsTimer != nil {
@@ -150,13 +186,8 @@ func (m *Part) lookForClaude(soon bool) {
 	}
 	if soon {
 		m.waitsTimer = m.c.At(m.c.Now().Add(claudeAgain), core.Act, "nestbox.claude_minimum", func() {
-			if w := m.st.Waits; w != nil && w.Reason == api.ReasonClaudeMinimum {
-				if short, _, _ := m.claudeShort(w.Minimum); short {
-					m.waitForClaude(w.Version, w.Minimum)
-				} else {
-					m.judgeWaiting()
-				}
-			}
+			m.waitsTimer = nil
+			m.waitsAgain()
 		})
 	}
 }

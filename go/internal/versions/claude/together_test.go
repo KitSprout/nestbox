@@ -657,3 +657,42 @@ func TestWhyNoFolderCanTryAVersion(t *testing.T) {
 		t.Errorf("not restarted: %q", got)
 	}
 }
+
+// Whether a Claude Code comes for a nestbox that needs a newer one.
+func TestWhetherAClaudeCodeThatIsNewEnoughComes(t *testing.T) {
+	t.Parallel()
+	const low = newV
+	for name, c := range map[string]struct {
+		do          func(e *env)
+		comes, soon bool
+		why         string
+	}{
+		"nothing is known":     {func(*env) {}, false, false, "a newer version could not be looked up"},
+		"one is being taken":   {func(e *env) { e.m.ro = rollout.New(newV, oldV, e.m.c.Now()) }, true, false, ""},
+		"an older one is":      {func(e *env) { e.m.ro = rollout.New(oldV, oldV, e.m.c.Now()); e.m.chk.found = oldV }, false, false, "the newest on the channel latest is " + oldV},
+		"its updates are off":  {func(e *env) { e.w.update = "claude = \"off\"\n"; e.Restart() }, false, false, ""},
+		"a check runs":         {func(e *env) { e.m.taking.Store(true) }, false, true, "a newer one is still being looked for or fetched"},
+		"one is being fetched": {func(e *env) { e.m.fetching = newV }, false, true, "a newer one is still being looked for or fetched"},
+		"one is only found":    {func(e *env) { e.m.chk.found, e.m.vers[newV] = newV, &items.Item{State: items.Available} }, false, false, newV + " could not be taken"},
+		"one is verified":      {func(e *env) { e.m.chk.found, e.m.vers[newV] = newV, &items.Item{State: items.Verified} }, false, true, newV + " waits for its turn"},
+		"it did not run":       {func(e *env) { e.m.chk.found, e.m.vers[newV] = newV, &items.Item{State: items.Bad} }, false, false, newV + " did not work here"},
+		"found, beside another one": {func(e *env) {
+			e.m.chk.found, e.m.vers[newV], e.m.ro = newV, &items.Item{State: items.Available}, rollout.New(oldV, oldV, e.m.c.Now())
+		}, false, true, newV + " waits for its turn"},
+	} {
+		e := newEnv(t, setup{})
+		if name != "nothing is known" {
+			e.m.chk.outcome = api.OutcomeNewVersion
+		}
+		c.do(e)
+		if comes, soon, why := e.m.Brings(low); comes != c.comes || soon != c.soon || why != c.why {
+			t.Errorf("%s: comes %v, soon %v, %q", name, comes, soon, why)
+		}
+	}
+	e := newEnv(t, setup{})
+	e.publish(newV)
+	e.m.LookSooner()
+	if e.Settle(); e.m.chk.found != newV {
+		t.Errorf("a check that is made sooner finds %q", e.m.chk.found)
+	}
+}

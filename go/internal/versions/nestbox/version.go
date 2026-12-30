@@ -120,6 +120,7 @@ func (m *Part) looked(out checkOut, err error) {
 		}
 		m.c.Log().WarnErr("nestbox.look", err, "the nestbox releases could not be read")
 	case out.Take != nil && out.Waiting == nil && m.stillWaits(out): // as a check found that took it
+		m.st.Outcome, m.st.Reason, m.st.Found = api.OutcomeWaiting, m.st.Waits.Reason, m.st.Waits.Version
 	case out.Take != nil:
 		m.st.Outcome, m.st.Reason, m.st.Found = api.OutcomeNewVersion, "", out.Take.Version
 	case out.Waiting != nil:

@@ -330,7 +330,7 @@ func (m *Part) cutsTurns() bool {
 		return false
 	}
 	over, _ := coredecl.WaitedOut(m.c.Settings(), j.Since[j.Stage].Time, m.c.Now(), m.scaled)
-	return over
+	return over && m.mayProceed()
 }
 
 // lookOnceOver has the update j looked at again once it has waited for as long as it may.

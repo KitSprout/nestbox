@@ -186,7 +186,7 @@ type ClaudeVersions interface {
 	// not be taken then.
 	TakeNewer(by *switchlog.Asker) bool
 	// Brings says whether one of at least minimum is being taken into use; soon that one may
-	// be before long, else why says why not, "" where its updates are off.
+	// be before long. why says why none is, "" where its updates are off.
 	Brings(minimum string) (comes, soon bool, why string)
 	// LookSooner has its next check made now.
 	LookSooner()
@@ -242,10 +242,14 @@ type Part struct {
 	warnTimer, waitTimer *core.Timer
 	// nextClaude is the lowest Claude Code of next.
 	nextClaude string
-	waitsTimer *core.Timer // looks again whether a Claude Code comes
-	idleTimer  *core.Timer // when update.idle_limit has passed
-	warned     bool
-	asked      bool // the user asked for an update that the check under way answers
+	// claudeLooked is the version for which Claude Code's check was made sooner, and
+	// claudeSoon since when one may come before long.
+	claudeLooked string
+	claudeSoon   time.Time
+	waitsTimer   *core.Timer // looks again whether a Claude Code comes
+	idleTimer    *core.Timer // when update.idle_limit has passed
+	warned       bool
+	asked        bool // the user asked for an update that the check under way answers
 	// next is the placed version that waits for its turn, up its journal while this
 	// warden drives it; proceeded is the switch whose services this one has said to
 	// be over.
@@ -443,7 +447,8 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	m.noteTrial()
 	c.At(c.Now(), core.Act, "nestbox.first", m.chooseFirst)
 	c.At(c.Now(), core.Act, "nestbox.repair", m.repairCheck)
-	c.At(c.Now(), core.Act, "nestbox.waits", func() { waiting.CloseOthers(c, m.st.Waits); m.judgeWaiting() })
+	c.At(c.Now(), core.Act, "nestbox.waits", func() { waiting.CloseOthers(c, m.st.Waits); m.waitsAgain() })
+	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.waitsAgain() }))
 	c.On(core.OnNotify(installed.NotifyChanged, core.Observe, func(any) { m.judgeWaiting() }))
 	m.scheduleCheck()
 	return nil

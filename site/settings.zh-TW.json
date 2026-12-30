@@ -1340,8 +1340,8 @@
     "to": "讓更新可以中斷已經忙碌兩小時的資料夾。"
   },
   "update.idle_limit/examples/2": {
-    "en": "Never cut into a turn for an update by itself.",
-    "to": "自動更新永遠不中斷回合。"
+    "en": "Wait for idle folders without end.",
+    "to": "一直等到資料夾閒置，沒有期限。"
   },
   "update.nestbox/doc": {
     "en": "nestbox's own update mode: auto checks and updates by itself; off only on nestbox update.",
