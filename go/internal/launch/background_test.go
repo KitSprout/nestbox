@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -459,7 +460,8 @@ func TestTwoSessionsOpenedAtOnceAreToldApart(t *testing.T) {
 }
 
 // stepped is a process table read after the host's clock was set by so much: on Linux a start
-// is worked out by the clock at the first look.
+// is worked out by the clock at the first look. macOS keeps the time of the start itself, so
+// there nothing moves.
 type stepped struct {
 	proc.Proc
 	by time.Duration
@@ -467,7 +469,9 @@ type stepped struct {
 
 func (s stepped) Get(pid int) (proc.Info, error) {
 	i, err := s.Proc.Get(pid)
-	i.Start = i.Start.Add(s.by)
+	if runtime.GOOS == "linux" {
+		i.Start = i.Start.Add(s.by)
+	}
 	return i, err
 }
 
