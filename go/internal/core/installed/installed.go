@@ -93,9 +93,9 @@ type Versions struct {
 	Name, InUse, Previous string
 	// Unread says that its record could not be read, so that neither is known.
 	Unread bool
-	// Folder holds a folder for each version. Lock is the extension's own, which a
-	// command holds from placing a version there until its record names it; busy while
-	// one does.
+	// Folder holds a folder for each version. Lock keeps an update from placing one
+	// there until release; busy while one is under way, which its record may not name
+	// yet.
 	Folder string
 	Lock   func() (release func(), busy bool, err error)
 }

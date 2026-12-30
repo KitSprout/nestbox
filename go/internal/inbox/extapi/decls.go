@@ -29,8 +29,6 @@ func Declare(d *decl.Decl) {
 			Doc: "Take an inbox extension's whole list of the people it carries messages to, in place of its earlier one."},
 		decl.Op{Name: extension.OpAPIProgress, Kind: decl.Query, Args: extension.ProgressArgs{}, Reply: extension.ProgressReply{},
 			Doc: "Keep how far a message an inbox extension carries to a person has come."},
-		decl.Op{Name: extension.OpChanged, Kind: decl.Query, Args: extension.ChangedArgs{}, Reply: struct{}{},
-			Doc: "Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back."},
 	)
 	d.Command(decl.Command{Name: "api send", Brief: "send a message from an extension", JSON: extension.APISendReply{},
 		Examples: []decl.Example{
