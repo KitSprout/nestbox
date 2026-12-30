@@ -317,11 +317,11 @@ The commands are given with their arguments, options and columns, so that anothe
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the installed extensions, by name |
 | `rows[].name` | text | by default | the name it is installed under, the first word of its commands |
-| `rows[].version` | text or null | by default | its version; null when its manifest cannot be read |
+| `rows[].version` | text or null | by default | its version, as far as it is known where its manifest cannot be read; null when it is not |
 | `rows[].previous_version` | text or null | `--verbose` | the version before its last update, which nestbox extensions update --back returns to; null when there is none |
 | `rows[].state` | text | by default | ok, or problem |
 | `rows[].reason` | text or null | by default | what is wrong; null when nothing is |
-| `rows[].description` | text or null | by default | what it is for, in one line; null when its manifest cannot be read |
+| `rows[].description` | text or null | by default | what it is for, in one line, as far as it is known where its manifest cannot be read; null when it is not |
 | `rows[].docs` | text or null | `--verbose` | where its documentation is, an address or a file's full path; null when it names none |
 | `rows[].source` | text | by default | the folder it runs in or the address it was fetched from |
 | `rows[].in_place` | true or false | by default | whether it runs in a folder of the user's, so that changes there take effect at once |

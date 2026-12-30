@@ -103,8 +103,12 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 		if got := x.State + " " + x.Reason; want == "" || !strings.HasPrefix(got, want) {
 			t.Errorf("%s: %q, want %q", x.Name, got, want)
 		}
-		if whole := x.Name == "notes" || x.Name == "passes"; (x.Version != "") != whole || (x.Choices != nil) != whole || len(x.Commands) == 0 && whole {
+		if whole := x.Name == "notes" || x.Name == "passes"; x.Reads() != whole || len(x.Commands) == 0 && whole {
 			t.Errorf("%s: %+v", x.Name, x)
+		}
+		// Of one that rests its manifest still says the two; of a broken one nothing does.
+		if known := x.Reads() || x.Name == "newer"; (x.Version == "1.0.0") != known || (x.Description != "") != known {
+			t.Errorf("%s: version %q, %q", x.Name, x.Version, x.Description)
 		}
 		if x.Name == "passes" && !slices.Equal(x.Skipped, []string{"messages"}) {
 			t.Errorf("passed over: %q", x.Skipped)

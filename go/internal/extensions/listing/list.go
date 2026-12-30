@@ -27,6 +27,7 @@ func listed(x *extform.Installed, h manifest.Host) extform.Listed {
 	e.State, e.Reason = State(x, h)
 	m := x.Manifest
 	if m == nil {
+		e.Version, e.Description = x.Version, x.Brief
 		return e
 	}
 	e.Skipped = append(e.Skipped, m.Skipped...)

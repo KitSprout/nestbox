@@ -26,11 +26,11 @@ type Listing struct {
 // Listed is one installed extension.
 type Listed struct {
 	Name        string `json:"name" doc:"the name it is installed under, the first word of its commands"`
-	Version     string `json:"version" doc:"its version; null when its manifest cannot be read" is:"text or null"`
+	Version     string `json:"version" doc:"its version, as far as it is known where its manifest cannot be read; null when it is not" is:"text or null"`
 	Previous    string `json:"previous_version" doc:"the version before its last update, which nestbox extensions update --back returns to; null when there is none" is:"text or null"`
 	State       string `json:"state" doc:"ok, or problem"`
 	Reason      string `json:"reason" doc:"what is wrong; null when nothing is" is:"text or null"`
-	Description string `json:"description" doc:"what it is for, in one line; null when its manifest cannot be read" is:"text or null"`
+	Description string `json:"description" doc:"what it is for, in one line, as far as it is known where its manifest cannot be read; null when it is not" is:"text or null"`
 	Docs        string `json:"docs" doc:"where its documentation is, an address or a file's full path; null when it names none" is:"text or null"`
 	Source      string `json:"source" doc:"the folder it runs in or the address it was fetched from"`
 	InPlace     bool   `json:"in_place" doc:"whether it runs in a folder of the user's, so that changes there take effect at once"`
@@ -46,6 +46,9 @@ type Listed struct {
 	Report   *LastRun        `json:"report" doc:"how far the report of this host is with it; null when it asks for none"`
 	Fetch    *LastRun        `json:"fetch" doc:"its runs that look for messages at set times; null when it has none"`
 }
+
+// Reads says whether its manifest could be read, so that its commands are known.
+func (x *Listed) Reads() bool { return x.Choices != nil }
 
 // Choices are what the user chose for an extension: one form wherever they are
 // shown. A part that the manifest does not ask for is nil.

@@ -2,6 +2,7 @@ package manifest
 
 import (
 	"encoding/json"
+	"nestbox/internal/releases"
 	"time"
 )
 
@@ -27,6 +28,20 @@ func TakenUp(text string) ([]Take, *Inbox) {
 		return m.Messages.Subscribe, nil
 	}
 	return m.Messages.Subscribe, p.inbox(top.Inbox, m)
+}
+
+// Said reads of the text of a manifest its version and what the extension is for, whatever
+// else is wrong with it or not known here; "" for one that does not read.
+func Said(text []byte) (version, brief string) {
+	var top struct{ Version, Brief json.RawMessage }
+	if json.Unmarshal(text, &top) != nil {
+		return "", ""
+	}
+	p := &parser{}
+	if version = p.text(top.Version, "version"); !releases.ValidVersion(version) {
+		version = ""
+	}
+	return version, p.text(top.Brief, "brief")
 }
 
 // TakenText is a text that TakenUp reads as takes and in, for an extension of which

@@ -507,6 +507,7 @@ func TestLongLinesAreHeldBackByTheirBytes(t *testing.T) {
 func TestTheLastWordsWaitForNoWordOfTheWarden(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
+	p.c.os = clocktest.New(time.Unix(0, 0)) // so the limit of the last words, a second, never comes
 	p.c.Tell(p.r.svc, 7)
 	const lines = 2 * ipc.ExtChannelWindow
 	_, _ = io.WriteString(p.write, strings.Repeat("connection closed\n", lines))

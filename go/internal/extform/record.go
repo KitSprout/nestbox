@@ -139,7 +139,10 @@ type Installed struct {
 	// Asks is its manifest while it rests for what this nestbox does not run yet: what its
 	// program asks of nestbox is answered by it.
 	Asks *manifest.Manifest
-	lay  layout.Layout
+	// Version and Brief are its version and what it is for where Manifest is nil, as far as
+	// its record, that file or the manifest it was last taken up with say them.
+	Version, Brief string
+	lay            layout.Layout
 	// secrets, when not nil, are the secret settings that have a value: for one that
 	// is not looked at on the disk.
 	secrets map[string]bool

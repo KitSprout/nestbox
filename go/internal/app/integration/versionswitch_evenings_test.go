@@ -2,12 +2,15 @@ package integration
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
@@ -77,17 +80,23 @@ func TestAnUpdateThatWaitsIsMadeAtTheFirstStartInTheMorning(t *testing.T) {
 
 // A folder that is at work all day holds an update by itself up for as long as
 // update.idle_limit says: the idle ones come over before that, and then it and the keeper are
-// switched at once, its turn with them.
+// switched at once, its turn with them. The service of an extension runs on while the warden
+// is replaced and is started once more when the keeper is.
 func TestAFolderAtWorkIsWaitedForNoLongerThanTheLimit(t *testing.T) {
 	scenario(t)
 	o := newOlder(t, "web", "docs")
 	o.hurry()
 	o.anUpdateIsOut()
+	served := addServed(t, o)
+	before := served(1)
 	o.beginTurn("web")
 	o.confirmAtTerminal("settings", "set", "update.idle_limit", "10m") // of this host's time
 	o.confirmAtTerminal("settings", "set", "update.nestbox", "auto")
 	if !eventually(func() bool { return pluginOf(o.running()["docs"]) == newVersion }) {
 		t.Fatalf("the idle folder does not come over: %v\n%s", o.running(), o.logLines("nestbox.", "core.wait"))
+	}
+	if now := served(1); !slices.Equal(now, before) || !alive(now[0]) {
+		t.Errorf("under the new warden the extension's service is %v, before it %v", now, before)
 	}
 	j := o.journal()
 	if r := o.running()["web"]; r.PID != o.pids["web"] || j == nil || !j.WaitsIdle() {
@@ -97,11 +106,52 @@ func TestAFolderAtWorkIsWaitedForNoLongerThanTheLimit(t *testing.T) {
 	if v := pluginOf(o.running()["web"]); v != newVersion {
 		t.Errorf("the folder at work runs the plugin of %s", v)
 	}
+	if now := served(2); len(now) != 2 || now[0] != before[0] || alive(now[0]) || !alive(now[1]) {
+		t.Errorf("under the new keeper the extension's service is %v, before it %v", now, before)
+	}
 	if j = o.journal(); j.AskedBy != nil || j.Caller != switchlog.CallerAutomatic {
 		t.Errorf("the journal: %+v", j)
 	}
 	o.sys.down()
 	o.noneIsBad()
+}
+
+// addServed adds an extension whose service notes each of its starts, and gives what waits
+// for so many of them and says their processes.
+func addServed(t *testing.T, o *older) (runs func(atLeast int) []int) {
+	t.Helper()
+	dir := filepath.Join(o.home, "served")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"nestbox-extension.json": strings.Replace(extdir.Head("served", "1.0.0", "b"), extdir.Interface, `"interface": 2`, 1) + `, "service": {"run": ["./serve.sh"]}}`,
+		"serve.sh":               "#!/bin/sh\necho $$ >> \"$NESTBOX_EXT_DATA/runs\"\nexec sleep 600\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o.termAnswer = "\r"
+	defer func() { o.termAnswer = "" }()
+	if out, code := o.onTerminal("extensions", "add", dir); code != 0 {
+		t.Fatalf("add: exit %d\n%s", code, out)
+	}
+	return func(atLeast int) (pids []int) {
+		t.Helper()
+		if !eventually(func() bool {
+			b, _ := os.ReadFile(o.data("extensions", "served", "data", "runs"))
+			pids = nil
+			for _, l := range strings.Fields(string(b)) {
+				pid, _ := strconv.Atoi(l)
+				pids = append(pids, pid)
+			}
+			return len(pids) >= atLeast
+		}) {
+			t.Fatalf("the extension's service was started %d times, not %d\n%s", len(pids), atLeast, o.logLines("service."))
+		}
+		return pids
+	}
 }
 
 // The download of an update is cut off by the power, or by the end of the keeper alone. The

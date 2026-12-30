@@ -48,7 +48,7 @@ func ThisHost(version string) Host {
 func Load(dir string, h Host) (*Manifest, error) {
 	m, err := read(dir, h)
 	if err == nil && len(m.NotRun) > 0 {
-		return nil, &ManifestError{Problems: []string{m.NotRunText()}, Rests: true, Whole: m}
+		return nil, &ManifestError{Problems: []string{m.NotRunText()}, Rests: true, Whole: m, Version: m.Version, Brief: m.Brief}
 	}
 	return m, err
 }
