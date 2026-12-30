@@ -15,6 +15,7 @@ import (
 
 	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
@@ -55,16 +56,16 @@ func repoint(t *testing.T, link, target string) {
 	}
 }
 
-func knownGoodOwn(t *testing.T) *KnownGoodWarden {
+func knownGoodOwn(t *testing.T) *statefile.KnownGoodWarden {
 	t.Helper()
-	return &KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}
+	return &statefile.KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}
 }
 
 // writeKeeperTrial writes a state file with the harness keeper's own
 // executable as the known-good warden and tr as the keeper's trial.
-func writeKeeperTrial(t *testing.T, l layout.Layout, tr KeeperTrial) {
+func writeKeeperTrial(t *testing.T, l layout.Layout, tr statefile.KeeperTrial) {
 	t.Helper()
-	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{KnownGood: knownGoodOwn(t)}, KeeperTrial: &tr})
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{}, WardenVersions: &statefile.WardenVersions{KnownGood: knownGoodOwn(t)}, KeeperTrial: &tr})
 }
 
 // trialKeeper starts an in-process keeper as a new keeper runs after its
@@ -175,7 +176,7 @@ func TestKeeperTrialExecs(t *testing.T) {
 	if st.KeeperTrial != nil {
 		t.Fatalf("keeper trial %+v after bin/nestbox points at the new keeper", st.KeeperTrial)
 	}
-	if got, want := knownGood(st), (KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: "0.2.0"}); got != want {
+	if got, want := knownGood(st), (statefile.KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: "0.2.0"}); got != want {
 		t.Fatalf("known-good warden %+v, want %+v (kept under the new keeper)", got, want)
 	}
 	if err := svc.stop(); err != nil {
@@ -415,7 +416,7 @@ func TestTrialKeeperWithoutHealthExitsForReal(t *testing.T) {
 func TestUpgradeKeeperRefused(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
-	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{KnownGood: knownGoodOwn(t), Bad: []string{"0.0.9"}}})
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{}, WardenVersions: &statefile.WardenVersions{KnownGood: knownGoodOwn(t), Bad: []string{"0.0.9"}}})
 	at := func(ver string) string { return filepath.Join(l.NestboxDir(ver), "nestbox") }
 	place := func(ver string, mode os.FileMode) {
 		fw := placeWarden(t, l, ver)
@@ -513,7 +514,7 @@ func TestTrialKeeperRefusesUpgrades(t *testing.T) {
 			t.Parallel()
 			l := newLayout(t)
 			nk, next, warden := placeWarden(t, l, "0.2.0"), placeWarden(t, l, "0.3.0"), placeWarden(t, l, "0.2.5")
-			tr := KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1, Start: time.Date(2026, 11, 18, 8, 0, 0, 0, time.UTC), Stable: stable}
+			tr := statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1, Start: time.Date(2026, 11, 18, 8, 0, 0, 0, time.UTC), Stable: stable}
 			writeKeeperTrial(t, l, tr)
 			var execs atomic.Int32
 			h := startHarnessWith(t, l, func(c *Config) {
@@ -564,7 +565,7 @@ func TestUpgradeKeeperChecks(t *testing.T) {
 	if err := os.Symlink("nestbox-real", filepath.Join(dir, "nestbox")); err != nil {
 		t.Fatal(err)
 	}
-	k := &keeper{cfg: Config{Layout: l, Version: harnessVersion}, st: State{WardenVersions: &WardenVersions{KnownGood: knownGoodOwn(t)}}}
+	k := &keeper{cfg: Config{Layout: l, Version: harnessVersion}, st: statefile.State{WardenVersions: &statefile.WardenVersions{KnownGood: knownGoodOwn(t)}}}
 	if err := k.checkKeeperUpgrade(filepath.Join(dir, "nestbox"), "0.2.1"); err != nil {
 		t.Fatalf("a symlink inside its folder: %v", err)
 	}
@@ -587,15 +588,15 @@ func TestUpgradeKeeperStopsEverythingThenExecs(t *testing.T) {
 	type call struct {
 		argv0     string
 		argv, env []string
-		st        State
+		st        statefile.State
 		alive     []bool
 	}
 	calls := make(chan call, 4)
 	var mu sync.Mutex
-	var watch []ProcRef
+	var watch []statefile.ProcRef
 	h := startHarnessWith(t, l, func(c *Config) {
 		c.Exec = func(argv0 string, argv, env []string) error {
-			st, _ := loadState(l.KeeperFile())
+			st, _ := statefile.Load(l.KeeperFile())
 			cl := call{argv0: argv0, argv: argv, env: env, st: st}
 			mu.Lock()
 			for _, p := range watch {
@@ -618,7 +619,7 @@ func TestUpgradeKeeperStopsEverythingThenExecs(t *testing.T) {
 		t.Fatal("no warden recorded")
 	}
 	mu.Lock()
-	watch = []ProcRef{{PID: a.PID, Start: a.Start}, {PID: b.PID, Start: b.Start}, *w}
+	watch = []statefile.ProcRef{{PID: a.PID, Start: a.Start}, {PID: b.PID, Start: b.Start}, *w}
 	mu.Unlock()
 	now := h.clk.Now()
 
@@ -647,7 +648,7 @@ func TestUpgradeKeeperStopsEverythingThenExecs(t *testing.T) {
 	if len(st.Services) != 0 || st.Warden != nil || len(st.Desired.Specs) != 3 || !reflect.DeepEqual(st.Desired.Disabled, []ipc.Service{ipc.Folder("c")}) {
 		t.Fatalf("state at the exec: services %v, warden %+v, specs %d, disabled %v", st.Services, st.Warden, len(st.Desired.Specs), st.Desired.Disabled)
 	}
-	want := KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Start: now, Attempts: 1}
+	want := statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Start: now, Attempts: 1}
 	if st.KeeperTrial == nil || !reflect.DeepEqual(*st.KeeperTrial, want) {
 		t.Fatalf("keeper trial at the exec %+v, want %+v", st.KeeperTrial, want)
 	}
@@ -679,7 +680,7 @@ func TestTrialKeeperStartsKnownGoodWarden(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	nk := placeWarden(t, l, "0.2.0")
-	writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
+	writeKeeperTrial(t, l, statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
 	h := trialKeeper(t, l, nk.exe, "0.2.0", 0)
 	m := h.hello() // a relay either way: the known-good warden, or the fake at nk
 	if nk.starts(t) != 0 {
@@ -709,7 +710,7 @@ func TestKeeperTrialOfAThirdVersionDropped(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	nk := placeWarden(t, l, "0.3.0")
-	writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.3.0", From: "0.2.0", Attempts: 2, Failures: []string{"ended before stable"}})
+	writeKeeperTrial(t, l, statefile.KeeperTrial{Exe: nk.exe, Version: "0.3.0", From: "0.2.0", Attempts: 2, Failures: []string{"ended before stable"}})
 	h := startHarness(t, l)
 	if m := h.hello(); m.KeeperTrial != nil {
 		t.Fatalf("hello names the dropped trial: %+v", m.KeeperTrial)
@@ -730,7 +731,7 @@ func TestTrialStableReported(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	nk := placeWarden(t, l, "0.2.0")
-	writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
+	writeKeeperTrial(t, l, statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
 	h := trialKeeper(t, l, nk.exe, "0.2.0", 0.5)
 	if m := h.hello(); !reflect.DeepEqual(noEnds(m.KeeperTrial), info("0.2.0", 1, 0, false)) {
 		t.Fatalf("hello's keeper trial %+v", m.KeeperTrial)
@@ -765,7 +766,7 @@ func TestStableKeeperTrialNotCounted(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	nk := placeWarden(t, l, "0.2.0")
-	writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 2, Failures: []string{"ended before stable"}})
+	writeKeeperTrial(t, l, statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 2, Failures: []string{"ended before stable"}})
 	h := trialKeeper(t, l, nk.exe, "0.2.0", 0)
 	h.hello()
 	h.healthTrial("h1", info("0.2.0", 2, 1, false))
@@ -804,14 +805,14 @@ func TestStableKeeperTrialNotCounted(t *testing.T) {
 // executable without a warden trial.
 func TestKeeperTrialClearedWhenBinPointsAtIt(t *testing.T) {
 	t.Parallel()
-	restamped := func(t *testing.T) KnownGoodWarden {
-		return KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: "0.2.0"}
+	restamped := func(t *testing.T) statefile.KnownGoodWarden {
+		return statefile.KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: "0.2.0"}
 	}
 	t.Run("at a health request", func(t *testing.T) {
 		t.Parallel()
 		l := newLayout(t)
 		nk := placeWarden(t, l, "0.2.0")
-		writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
+		writeKeeperTrial(t, l, statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
 		h := trialKeeper(t, l, nk.exe, "0.2.0", 0)
 		h.hello()
 		h.healthTrial("h1", info("0.2.0", 1, 0, false))
@@ -834,7 +835,7 @@ func TestKeeperTrialClearedWhenBinPointsAtIt(t *testing.T) {
 		t.Parallel()
 		l := newLayout(t)
 		nk := placeWarden(t, l, "0.2.0")
-		writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1, Stable: true})
+		writeKeeperTrial(t, l, statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1, Stable: true})
 		repoint(t, l.Bin(), nk.exe)
 		h := trialKeeper(t, l, nk.exe, "0.2.0", 0)
 		if m := h.hello(); m.KeeperTrial != nil {
@@ -862,7 +863,7 @@ func TestKeeperRebootInsideTrialCounts(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	nk := placeWarden(t, l, "0.2.0")
-	writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
+	writeKeeperTrial(t, l, statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
 	h := trialKeeper(t, l, nk.exe, "0.2.0", 0)
 	h.hello()
 	h.healthTrial("h", info("0.2.0", 1, 0, false))
@@ -929,7 +930,7 @@ func TestStopDuringKeeperUpgradeWins(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	nk := placeWarden(t, l, "0.2.0")
-	before := KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1, Failures: []string{"ended before stable"}}
+	before := statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1, Failures: []string{"ended before stable"}}
 	writeKeeperTrial(t, l, before)
 	flag := filepath.Join(l.Home, "a-may-end")
 	var execs atomic.Int32
@@ -995,7 +996,7 @@ func TestTrialKeeperWithoutHealthExits(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	nk := placeWarden(t, l, "0.2.0")
-	tr := KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1}
+	tr := statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1}
 	writeKeeperTrial(t, l, tr)
 	var codes chan int
 	h := startHarnessWith(t, l, func(c *Config) {
@@ -1041,7 +1042,7 @@ func TestTrialKeeperThatAnsweredHealthNotEnded(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	nk := placeWarden(t, l, "0.2.0")
-	writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
+	writeKeeperTrial(t, l, statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
 	var codes chan int
 	h := startHarnessWith(t, l, func(c *Config) {
 		c.Version, c.WardenExe, c.TimerScale = "0.2.0", nk.exe, 0.5
@@ -1086,7 +1087,7 @@ func TestTrialWatchdogFiresWhileLoopBlocked(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	nk := placeWarden(t, l, "0.2.0")
-	writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
+	writeKeeperTrial(t, l, statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
 	sc := &stallClock{blocked: make(chan struct{}), release: make(chan struct{})}
 	var codes chan int
 	h := startHarnessWith(t, l, func(c *Config) {
@@ -1129,7 +1130,7 @@ func TestTrialKeeperVersionMismatchExits(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	nk := placeWarden(t, l, "0.2.0")
-	writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
+	writeKeeperTrial(t, l, statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
 	h := trialKeeper(t, l, nk.exe, "0.2.1", 0) // the file at 0.2.0's path says it is 0.2.1
 	h.waitRecord("keeper.trial", func(r logx.Record) bool { return r.Code == "version_mismatch" })
 	if err := h.runReturned(); err == nil {
@@ -1229,7 +1230,7 @@ const watchdogScale = 0.001
 func TestUpgradeKeeperRetryForgetsTheBadVersion(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
-	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{KnownGood: knownGoodOwn(t), Bad: []string{"0.3.0"}}})
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{}, WardenVersions: &statefile.WardenVersions{KnownGood: knownGoodOwn(t), Bad: []string{"0.3.0"}}})
 	next := placeWarden(t, l, "0.3.0")
 	h := startHarnessWith(t, l, func(c *Config) {
 		c.Exec = func(string, []string, []string) error { return errors.New("not in this test") }
@@ -1254,7 +1255,7 @@ func TestAKeeperTrialOfNoTimeIsStableAtItsFirstHealth(t *testing.T) {
 	l := newLayout(t)
 	nk := placeWarden(t, l, "0.2.0")
 	zero := ipc.Duration(0)
-	writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1, TrialTime: &zero})
+	writeKeeperTrial(t, l, statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1, TrialTime: &zero})
 	h := trialKeeper(t, l, nk.exe, "0.2.0", 0)
 	if m := h.hello(); m.KeeperTrial == nil || m.KeeperTrial.Stable {
 		t.Fatalf("hello's keeper trial %+v", m.KeeperTrial)
@@ -1267,7 +1268,7 @@ func TestAKeeperTrialTellsWhenItEnds(t *testing.T) {
 	l := newLayout(t)
 	nk := placeWarden(t, l, "0.2.0")
 	three := ipc.Duration(3 * time.Minute)
-	writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1, TrialTime: &three})
+	writeKeeperTrial(t, l, statefile.KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1, TrialTime: &three})
 	h := trialKeeper(t, l, nk.exe, "0.2.0", 0)
 	h.hello()
 	r := h.healthTrial("h1", info("0.2.0", 1, 0, false))
@@ -1318,7 +1319,7 @@ func TestTheKnownGoodWardenFollowsTheKeeperThatRuns(t *testing.T) {
 	}
 	recorded := func(ver, keeper string) {
 		t.Helper()
-		if got, want := knownGood(readState(t, l)), (KnownGoodWarden{Exe: resolved(t, exe[ver]), Version: ver, Keeper: keeper}); got != want {
+		if got, want := knownGood(readState(t, l)), (statefile.KnownGoodWarden{Exe: resolved(t, exe[ver]), Version: ver, Keeper: keeper}); got != want {
 			t.Fatalf("the known-good warden is %+v, want %+v", got, want)
 		}
 	}
@@ -1374,10 +1375,10 @@ func TestAKeeperWithoutATrialTakesOverTheRecordOfItsWarden(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	exe := linkKeeper(t, l, "0.5.1")
-	writeState(t, l, State{WardenVersions: &WardenVersions{KnownGood: &KnownGoodWarden{Exe: resolved(t, exe), Version: "0.5.1", Keeper: "0.5.0"}}})
+	writeState(t, l, statefile.State{WardenVersions: &statefile.WardenVersions{KnownGood: &statefile.KnownGoodWarden{Exe: resolved(t, exe), Version: "0.5.1", Keeper: "0.5.0"}}})
 	h := trialKeeper(t, l, exe, "0.5.1", 1)
 	h.hello()
-	if got := knownGood(readState(t, l)); got != (KnownGoodWarden{Exe: resolved(t, exe), Version: "0.5.1", Keeper: "0.5.1"}) {
+	if got := knownGood(readState(t, l)); got != (statefile.KnownGoodWarden{Exe: resolved(t, exe), Version: "0.5.1", Keeper: "0.5.1"}) {
 		t.Errorf("the known-good warden is %+v", got)
 	}
 }
