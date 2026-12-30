@@ -152,15 +152,22 @@ func isAccept(value json.RawMessage) bool {
 // inboundSays names, once a delivery list or a notice was changed, the folders where the line
 // waits for the service's next start and no hook of nestbox's can wait instead, or the sessions where only they skip permission
 // questions, and says what else comes in with it.
-func (m *Module) inboundSays(key, _ string) string {
+func (m *Module) inboundSays(key, folder string) string {
 	if !slices.Contains(deliveryKeys, key) && !turnsOfNotice(key) {
 		return ""
 	}
-	var wait, restart, open, still []string // restart are the folders of wait
+	of := folder // whose list was changed, "" for the host's and a notice
+	if key == "entry.deliver" {
+		of = core.EntryFolder
+	} else if key != "folder.deliver" {
+		of = ""
+	}
+	var wait, restart, open []string // restart are the folders of wait
+	still := ""
 	for _, f := range m.c.Facts().Folders() {
 		if !m.letsIn(f, "") {
-			if m.stillLetsIn(f) {
-				still = append(still, f)
+			if f == of && m.stillLetsIn(f) {
+				still = f
 			}
 			continue
 		}
@@ -181,7 +188,6 @@ func (m *Module) inboundSays(key, _ string) string {
 	slices.Sort(restart)
 	restart = slices.Compact(restart)
 	slices.Sort(open)
-	slices.Sort(still)
 	var out []string
 	if len(wait) > 0 {
 		skips, after, instead := "skips", "a restart", "; until then messages come in with your next message there"
@@ -199,13 +205,9 @@ func (m *Module) inboundSays(key, _ string) string {
 	if len(open) > 0 {
 		out = append(out, "Letting nestbox begin turns in "+inWords(open)+" also lets in messages that other sessions send there with Claude Code's own tools.")
 	}
-	if len(still) > 0 {
-		is, its := "is", "its"
-		if len(still) > 1 {
-			is, its = "are", "their"
-		}
-		out = append(out, fmt.Sprintf("Until %s %s restarted, %s sessions that skip permission questions still take messages that other sessions send "+
-			"with Claude Code's own tools.", inWords(still), is, its))
+	if still != "" {
+		out = append(out, fmt.Sprintf("Until %s is restarted, other sessions can still write into its sessions that skip permission questions, with Claude Code's own "+
+			"tools. To end that: nestbox restart %s", inWords([]string{still}), still))
 	}
 	return strings.Join(out, " ")
 }

@@ -31,13 +31,13 @@ func TestTheSessionThatIsToTellIsGivenOneTurn(t *testing.T) {
 	dir := filepath.Join(session, strconv.Itoa(srv[len(srv)-1].PID))
 	id := dropMessage(t, drop, map[string]any{"nestbox": true, "to": "entry", "body": "the build is red"})["id"].(string)
 	saw := func() string { b, _ := os.ReadFile(filepath.Join(dir, "saw.jsonl")); return string(b) }
-	const told = "Nestbox inbox: 1 message that no session has (nestbox)"
+	const told = "Nestbox inbox: 1 unclaimed message (nestbox)"
 	if !within(onlinePatience, func() bool { return strings.Contains(saw(), told) }) {
 		t.Fatalf("the session was given no turn: %s\n%s", saw(), m.systemServiceOutput())
 	}
 	// A second message begins the second turn, and nothing did meanwhile.
 	dropMessage(t, drop, map[string]any{"nestbox": true, "to": "entry", "body": "and the docs"})
-	if !within(onlinePatience, func() bool { return strings.Contains(saw(), "2 messages that no session has") }) {
+	if !within(onlinePatience, func() bool { return strings.Contains(saw(), "2 unclaimed messages") }) {
 		t.Fatalf("not told of the second: %s", saw())
 	}
 	if text := saw(); strings.Count(text, "Nestbox inbox") != 2 || strings.Contains(text, "the build is red") {

@@ -53,7 +53,7 @@ func TestTheSessionTellsOfWhatNobodyHasOnceAndAgainAfterADay(t *testing.T) {
 	w.mustSend("w1", "box/notes", "two")
 	w.wantNotice(1, "another while the line is on its way")
 	text := w.lineTaken("entry", "e")
-	contains(t, text, "Nestbox inbox: 2 messages that no session has (web/1).")
+	contains(t, text, "Nestbox inbox: 2 unclaimed messages (web/1), listed by nestbox inbox --unclaimed.")
 	contains(t, text, "Read none of it, use no tool and do nothing about it")
 	if strings.Contains(text, "secret") {
 		t.Errorf("the words of a message: %s", text)
@@ -96,7 +96,7 @@ func TestANoticeWaitsUntilItsSessionIsIdleAndNothingKeepsIt(t *testing.T) {
 			w.h.Advance(time.Minute)
 		}
 		w.wantNotice(1, what+", and then not")
-		contains(t, w.lineTaken("entry", "e"), "2 messages")
+		contains(t, w.lineTaken("entry", "e"), "2 unclaimed messages")
 	}
 }
 
@@ -140,7 +140,7 @@ func TestScheduledNoticesTellTogetherAtTheirTime(t *testing.T) {
 	toTime()
 	w.wantNotice(1, "at its time")
 	text := w.lineTaken("entry", "e")
-	contains(t, text, "Nestbox inbox: 1 message that no session has (web/1); Nestbox events: 1 open event that needs the user (test_action).")
+	contains(t, text, "Nestbox inbox: 1 unclaimed message (web/1), listed by nestbox inbox --unclaimed; Nestbox events: 1 open event that needs the user (test_action), listed by nestbox events.")
 	w.turnEnds("entry", "e")
 	w.wantNotice(1, "right after")
 	toTime()
@@ -303,7 +303,7 @@ func TestAMessageThatTheUserPutOffBeginsNoTurnForADay(t *testing.T) {
 	w.wantLines(1, "within a day")
 	w.h.Advance(time.Hour)
 	w.wantNotice(2, "after a day")
-	contains(t, w.lineTaken("entry", "e"), "1 message that no session has")
+	contains(t, w.lineTaken("entry", "e"), "1 unclaimed message")
 }
 
 // What nobody has is told of again each day, for weeks and whatever comes and goes beside it.

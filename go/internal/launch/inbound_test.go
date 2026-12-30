@@ -127,8 +127,13 @@ func TestWhereNestboxBeginsTurnsByItselfTheLineIsLetInFromTheNextStart(t *testin
 		t.Fatalf("the answer after the start: %q", got)
 	}
 	w.turns = map[string]bool{"docs": true}
-	if got := w.c.SettingSays("folder.deliver", "web"); got != "Until web is restarted, its sessions that skip permission questions still take messages that other sessions send with Claude Code's own tools." {
+	if got := w.c.SettingSays("folder.deliver", "web"); got != "Until web is restarted, other sessions can still write into its sessions that skip permission questions, with Claude Code's own tools. To end that: nestbox restart web" {
 		t.Fatalf("the answer once the last one of web is gone: %q", got)
+	}
+	for key, folder := range map[string]string{"folder.deliver": "docs", "defaults.deliver": ""} {
+		if got := w.c.SettingSays(key, folder); strings.Contains(got, "web") {
+			t.Errorf("%s of %q speaks of another folder: %q", key, folder, got)
+		}
 	}
 	w.turns = nil
 	letsIn("once the last one is gone", false)

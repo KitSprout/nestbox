@@ -438,6 +438,13 @@ func (m *Module) settingOutcome(r confirm.Record) string {
 		return d.Answer
 	}
 	out := fmt.Sprintf("%s is %s%s.", sc.Key, values.Person(r.New), of)
+	if sc.Remove {
+		if t, err := m.resolve(sc); err == nil {
+			if parent := follows(t, m.c.Settings()); parent != "" { // the value is not the place's own any more
+				out = fmt.Sprintf("%s follows %s again, which is %s.", capitalEntry(t.of()), parent, values.Person(r.New))
+			}
+		}
+	}
 	if len(d.Left) > 0 && !r.NeedsConfirm { // else the text that was asked about says it
 		out += " " + wording.LeftOut(len(sc.Add) > 0, d.Left) + "."
 	}
@@ -450,6 +457,14 @@ func (m *Module) settingOutcome(r confirm.Record) string {
 		}
 	}
 	return out
+}
+
+// capitalEntry is a folder at the beginning of a sentence.
+func capitalEntry(folder string) string {
+	if folder == core.EntryFolder {
+		return "The entry"
+	}
+	return folder
 }
 
 func orDefault(s string) string {

@@ -39,14 +39,15 @@ func (w *warden) notice(ctx context.Context, event, cid, piece string) (f forUse
 
 // atEnd is what stands at the end of a turn, as plain text, in a row that is folded. Without
 // a block around it, all of a message but its first line is indented, so that nothing in its
-// text can pass for another message.
+// text can pass for another message. Claude Code marks each line as said by the hook, an empty
+// one too, so none is put after a message's head or between two of them.
 func (f forUser) atEnd() string {
 	var parts []string
 	for _, m := range f.Messages {
-		parts = append(parts, strings.ReplaceAll(m, "\n", "\n  "))
+		parts = append(parts, strings.ReplaceAll(strings.Replace(m, "\n\n", "\n", 1), "\n", "\n  "))
 	}
 	parts = slices.DeleteFunc(append(parts, f.More, f.Text), func(s string) bool { return s == "" })
-	return strings.Join(parts, "\n\n")
+	return strings.Join(parts, "\n")
 }
 
 // fenceWord names whose the block is: the phone app shows it as the block's title.
