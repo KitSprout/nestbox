@@ -85,6 +85,20 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
 
   Last, no production file uses `filepath.Glob`, which reads the folder's own path as a part of the pattern, so that
   one with a bracket in its name counts as empty: files are looked for by a pattern with `fsx.Match`.
+
+  And what belongs to Claude Code stands apart, since nestbox may serve another tool of its kind later. A package goes
+  by Claude Code where a production file of it imports `claudetext`, `claudecli` or `claudecheck`, uses the constant of
+  one of its hook events (`decl.HookStop`, ...), or has one of its own words in a text (the list `claudeWords` of
+  `toolwords.go`: names of events, modes, tools, settings and fields that mean nothing else). Those that do are listed
+  here and in `toolwords.go`, which a test compares:
+
+  <!-- claude table -->
+  `app`, `capabilities`, `ccsettings`, `changes`, `changes/view`, `claudecheck`, `claudecli`, `claudetext`, `claudeway`, `claudeway/asking`, `cli/claudecmd`, `core`, `core/change`, `core/coredecl`, `core/hooktext`, `core/question`, `core/records`, `core/services`, `core/turns`, `decl`, `docgen`, `folders`, `hook`, `launch`, `launch/background`, `login`, `online`, `plugin`, `proc`, `sessions`, `sessions/activity`, `sessions/files`, `sessions/history`, `sessions/scan`, `sessions/tokens`, `setup`, `setup/answers`, `setup/config`, `setup/firstlogin`, `setup/handtools`, `setup/hostswitch`, `usage`, `versions`, `versions/claude`, `versions/claude/repair`
+  <!-- end claude table -->
+
+  One that is not listed fails, and so does a listed one that goes by Claude Code no more: its name is taken out of
+  both. The list is not there to be added to: whatever is new asks for what it needs in words that name no tool, as
+  `core/reach` has them for the inbox, and has Claude Code's part done by a package that is listed.
 - **time**: no real-time call outside `go/internal/clock`, in production and test files: `time.Now`, `Sleep`,
   `After`, `AfterFunc`, `NewTimer`, `NewTicker`, `Tick`, `Since`, `Until`, and `context.WithTimeout`, `WithDeadline`
   and their `Cause` forms. Everything else is given a clock, so tests move time instead of waiting.
