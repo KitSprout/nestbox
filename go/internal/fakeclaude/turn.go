@@ -53,7 +53,7 @@ import (
 //     there of a line taken within a turn (nothing here);
 //   - what an interrupt elsewhere than at a permission question, or a failed turn, does
 //     to the lines held (they are kept, and begin a turn), and that an interrupt
-//     anywhere has the source "user";
+//     anywhere, one from outside among them, has the source "user";
 //   - what a failed turn leaves in the transcript copy (nothing here);
 //   - what a prompt of the user's does that comes in a running turn (it waits
 //     for the turn's end);
@@ -86,7 +86,8 @@ const afterInterrupt = 5 * time.Millisecond
 //	stopfailure CLASS  the turn ends as one that failed, with the class of the failure
 //
 // The file "interrupt" in the folder interrupts the turn that runs, at its
-// next wait or directive; one left from before is removed when a turn begins.
+// next wait or directive, and "cancel" does so as a request from outside does, by which
+// what was kept is lost; one left from before is removed when a turn begins.
 // The file "notify" gives the notification that comes 6 s after a question;
 // "refuse" makes the session refuse each line; "mode" holds the permission mode it was
 // switched to, "clear" is the user's /clear, taken while no turn runs. A test writes them
@@ -103,6 +104,8 @@ type prompt struct {
 	request func()
 	// untold: the turn is interrupted and no hook tells it.
 	untold bool
+	// wake: a hook of its own woke the session.
+	wake bool
 }
 
 // byLine is the prompt of a line that begins a turn.
@@ -112,16 +115,18 @@ func byLine(text string) prompt {
 
 // take is a line that comes in from outside: a turn at once when the session
 // is idle, else kept.
-func (cv *session) take(text string) {
+func (cv *session) take(text string) { cv.takeAny(kept{text: text}) }
+
+func (cv *session) takeAny(k kept) {
 	cv.lmu.Lock()
 	defer cv.lmu.Unlock()
 	if cv.busy {
-		cv.held = append(cv.held, text)
+		cv.held = append(cv.held, k)
 		cv.write("held.txt", strconv.Itoa(len(cv.held)))
 		return
 	}
 	cv.busy = true
-	go cv.run(byLine(text))
+	go cv.run(k.prompt())
 }
 
 // claim makes the session busy for a turn; false while one runs.
@@ -153,7 +158,7 @@ func (cv *session) following() (prompt, bool) {
 		cv.lmu.Unlock()
 		return prompt{}, false
 	}
-	text := cv.held[0]
+	next := cv.held[0]
 	cv.held = cv.held[1:]
 	cv.write("held.txt", strconv.Itoa(len(cv.held)))
 	pause := afterStop
@@ -162,7 +167,7 @@ func (cv *session) following() (prompt, bool) {
 	}
 	cv.lmu.Unlock()
 	_ = clock.Sleep(context.Background(), clock.Real(), pause)
-	return byLine(text), true
+	return next.prompt(), true
 }
 
 // takeHeld is the lines kept, at the end of a tool call: each runs its
@@ -176,7 +181,7 @@ func (cv *session) takeHeld() {
 	}
 	cv.lmu.Unlock()
 	for _, l := range lines {
-		cv.submit(prompt{text: l})
+		cv.submit(prompt{text: l.text})
 	}
 }
 
@@ -232,7 +237,7 @@ func (cv *session) waitFile(name string, person bool) (string, bool) {
 			_ = os.Remove(p)
 			return string(b), true
 		}
-		if cv.told("interrupt") {
+		if cv.brokenOff() {
 			return "", false
 		}
 		cv.look()
@@ -265,6 +270,7 @@ func (cv *session) script() []string {
 // what a request of the user's does, its script and its end.
 func (cv *session) turn(p prompt) {
 	cv.told("interrupt")
+	cv.told("cancel")
 	cv.status("busy")
 	note := cv.submit(p)
 	end, class := "Stop", ""
@@ -299,7 +305,7 @@ func (cv *session) turn(p prompt) {
 	case end == "StopFailure":
 		cv.hook("StopFailure", map[string]any{"error": class})
 	default:
-		cv.hook("Stop", map[string]any{"stop_hook_active": false, "background_tasks": []any{}})
+		cv.hook("Stop", map[string]any{"stop_hook_active": p.wake, "background_tasks": []any{}})
 	}
 }
 
@@ -386,7 +392,7 @@ func (cv *session) toolHook(event string, in map[string]any) string {
 // "StopFailure" with its class, or "Interrupt".
 func (cv *session) play(lines []string) (end, class string) {
 	for _, line := range lines {
-		if cv.told("interrupt") {
+		if cv.brokenOff() {
 			return "Interrupt", ""
 		}
 		m := scriptLine.FindStringSubmatch(line)

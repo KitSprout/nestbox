@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/question"
+	"nestbox/internal/coretest"
 )
 
 func TestTheNewestPromptOfASessionAnEarlierVersionRecordedStillCounts(t *testing.T) {
@@ -25,13 +26,15 @@ func TestTheNewestPromptOfASessionAnEarlierVersionRecordedStillCounts(t *testing
 
 func TestNestboxsDeliveryLineIsNoPromptOfTheUsers(t *testing.T) {
 	at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
-	s := activity.Apply(activity.Track{Activity: activity.Idle}, activity.HookSignal{Event: "UserPromptSubmit", At: at, Prompt: "hello"}, at)
-	later := at.Add(time.Hour)
-	s = activity.Apply(s, activity.HookSignal{Event: "UserPromptSubmit", At: later, Prompt: question.DeliveryLine(2, "k")}, later)
-	if got := s.Prompted(); !got.Equal(at) {
-		t.Fatalf("after the delivery line: %v", got)
-	}
-	if s.Box != "" {
-		t.Fatalf("the delivery line set the box: %q", s.Box)
+	for _, line := range []string{question.DeliveryLine(2, "k"), coretest.Woken(question.DeliveryLine(2, "k"))} {
+		s := activity.Apply(activity.Track{Activity: activity.Idle}, activity.HookSignal{Event: "UserPromptSubmit", At: at, Prompt: "hello"}, at)
+		later := at.Add(time.Hour)
+		s = activity.Apply(s, activity.HookSignal{Event: "UserPromptSubmit", At: later, Prompt: line}, later)
+		if got := s.Prompted(); !got.Equal(at) {
+			t.Fatalf("after the delivery line: %v", got)
+		}
+		if s.Box != "" {
+			t.Fatalf("the delivery line set the box: %q", s.Box)
+		}
 	}
 }

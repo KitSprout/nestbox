@@ -39,7 +39,7 @@ func (w *world) wantNotice(n int, when string) {
 		return
 	}
 	to, text, _ := strings.Cut(w.lines[n-1], " ")
-	if _, is := question.Notice(text); to != "e" || !is {
+	if kind, _, _ := question.Of(text); to != "e" || kind != question.Tells {
 		w.t.Fatalf("%s: %q", when, w.lines[n-1])
 	}
 }

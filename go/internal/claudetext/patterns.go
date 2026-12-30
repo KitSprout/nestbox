@@ -81,6 +81,8 @@ var Patterns = []decl.Pattern{
 		Without: "The renewal ends and says that no address came."},
 	{Name: "own_prompt", Seen: "2.1.358", Doc: "The beginnings of the prompts that Claude Code sends by itself.",
 		Without: "Such a prompt counts as the user's.", Texts: []string{sessionWrapper, agentWrapper, taskWrapper, noticeIdle, noticeLimit, SessionLead}},
+	{Name: "hook_feedback", Seen: "2.1.358", Doc: "The prompt by which a hook that ran beside a session wakes it, with what the hook wrote.",
+		Without: "The prompt counts as one that Claude Code sends by itself, and what the hook wrote is not known.", Texts: []string{wakeSummary, wakeLead}},
 	{Name: "failed_turn", Seen: "2026-12-26", Documented: true, Doc: "The class of a failed turn, in the input of the StopFailure hook, that says the login or a usage limit is the cause.",
 		Without: "The next read of the login, or of the usage, finds it.", Words: []string{failedLogin, failedOrganization, failedAccount, failedLimit}},
 

@@ -9,6 +9,8 @@ package question
 import (
 	"fmt"
 	"regexp"
+
+	"nestbox/internal/claudetext"
 )
 
 // The tool that shows the box, and its two options.
@@ -37,15 +39,6 @@ func Line(n int, id string) string {
 	return fmt.Sprintf("nestbox: %d %s for this session; question %s. %s", n, what, id, alone)
 }
 
-// ID is the question a prompt starts, when it is nestbox's line.
-func ID(prompt string) (string, bool) {
-	m := line.FindStringSubmatch(prompt)
-	if m == nil {
-		return "", false
-	}
-	return m[1], true
-}
-
 // Text is what the box asks: about n messages of the senders, in a session of the folder.
 func Text(folder string, n int, senders string) string {
 	if n == 1 {
@@ -69,34 +62,40 @@ func DeliveryLine(n int, id string) string {
 	return fmt.Sprintf("nestbox: %d %s for this session; delivery %s. %s", n, what, id, alone)
 }
 
-// Delivery is the delivery a prompt starts, when it is nestbox's line for
-// messages that come in by themselves.
-func Delivery(prompt string) (string, bool) {
-	m := delivery.FindStringSubmatch(prompt)
-	if m == nil {
-		return "", false
-	}
-	return m[1], true
-}
-
 // NoticeLine is the line that starts the turn of the notice id, in which the session tells
 // the user of what nobody has.
 func NoticeLine(id string) string { return fmt.Sprintf("nestbox: notice %s. %s", id, alone) }
 
-// Notice is the notice a prompt starts, when it is nestbox's line for one.
-func Notice(prompt string) (string, bool) {
-	m := notice.FindStringSubmatch(prompt)
-	if m == nil {
-		return "", false
+// Kind is which of nestbox's own lines a prompt is.
+type Kind string
+
+// The kinds of line.
+const (
+	Asks     Kind = "question" // the session is to ask whether messages come in
+	Delivers Kind = "delivery" // messages come in by themselves
+	Tells    Kind = "notice"   // the session is to tell of what nobody has
+)
+
+// Of is the line of nestbox's that a prompt is, with its id: the line alone, as it is
+// written to the session, or all that a hook wrote which woke it. A prompt that only holds
+// such a line, as one of the user's can, is none.
+func Of(prompt string) (kind Kind, id string, ok bool) {
+	if said, is := claudetext.Woken(prompt); is {
+		prompt = said
 	}
-	return m[1], true
+	for _, l := range []struct {
+		kind Kind
+		is   *regexp.Regexp
+	}{{Asks, line}, {Delivers, delivery}, {Tells, notice}} {
+		if m := l.is.FindStringSubmatch(prompt); m != nil {
+			return l.kind, m[1], true
+		}
+	}
+	return "", "", false
 }
 
-// Own tells whether a prompt is one of nestbox's own lines: a question's, a delivery's
-// or a notice's. None is the user speaking.
+// Own tells whether a prompt is one of nestbox's own lines. None is the user speaking.
 func Own(prompt string) bool {
-	_, q := ID(prompt)
-	_, d := Delivery(prompt)
-	_, n := Notice(prompt)
-	return q || d || n
+	_, _, ok := Of(prompt)
+	return ok
 }
