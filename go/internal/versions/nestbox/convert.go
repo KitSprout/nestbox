@@ -480,6 +480,10 @@ func (m *Part) handOver() {
 			m.handed(j)
 			return
 		}
+		if a.Code == ipc.CodeNotSent {
+			m.fail(m.switchRefused(j, a), "the update to %s was dropped: %s.", j.To, notBegun)
+			return
+		}
 		m.fail(m.switchRefused(j, a), "nestbox %s was not switched to: %s.", j.To, oneLine(a.Error))
 	})
 }
@@ -500,11 +504,19 @@ func (m *Part) setAsideUnread() error {
 	return nil
 }
 
+// notBegun says why a switch that the keeper never got did not take: the connection
+// breaks as the keeper ends, and this warden ends with it.
+const notBegun = "nestbox restarted before it began"
+
 // switchRefused writes the keeper's refusal into the journal, by which it is
-// told (switchEnded), and gives its code.
+// told (switchEnded), and gives its code. One that was never sent was cut off, which
+// says nothing of the version.
 func (m *Part) switchRefused(j *switchlog.Journal, a ipc.Message) string {
 	code := switchCode(a)
-	if code == "" {
+	switch {
+	case a.Code == ipc.CodeNotSent:
+		code, a.Error = switchlog.CodeCutOff, notBegun
+	case code == "":
 		code = codeKeeperRefused
 	}
 	if !m.stillMine(j) {
