@@ -300,13 +300,17 @@ func (l Layout) Socket() string { return l.data("run", "warden.sock") }
 // 0.5.0 wrote it, which is read and never written.
 func (l Layout) KeeperFile() string  { return l.data("run", "keeper.json") }
 func (l Layout) KeeperState() string { return l.data("run", "keeper-state.json") }
-func (l Layout) KeeperLock() string  { return l.data("run", "keeper.lock") }
-func (l Layout) RenewLock() string   { return l.data("run", "renew.lock") }
-func (l Layout) Spool() string       { return l.data("run", "spool") }
-func (l Layout) StatusJSON() string  { return l.data("run", "status.json") }
-func (l Layout) UsageDir() string    { return l.data("run", "usage") }
-func (l Layout) Tmp() string         { return l.data("run", "tmp") }
-func (l Layout) LogDebug() string    { return l.data("run", "logdebug.json") }
+
+// KeeperStarted holds the services' processes as they start, before KeeperFile has them.
+func (l Layout) KeeperStarted() string { return l.data("run", "keeper-started.json") }
+
+func (l Layout) KeeperLock() string { return l.data("run", "keeper.lock") }
+func (l Layout) RenewLock() string  { return l.data("run", "renew.lock") }
+func (l Layout) Spool() string      { return l.data("run", "spool") }
+func (l Layout) StatusJSON() string { return l.data("run", "status.json") }
+func (l Layout) UsageDir() string   { return l.data("run", "usage") }
+func (l Layout) Tmp() string        { return l.data("run", "tmp") }
+func (l Layout) LogDebug() string   { return l.data("run", "logdebug.json") }
 
 // ServiceFiles is the folder of the files generated for a service, which is
 // named by its kind and its name; the service settings file, the next one being

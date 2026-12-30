@@ -2,7 +2,10 @@ package keeper
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -142,4 +145,124 @@ func TestAWardenThatCannotBeStartedIsTriedByTheDelays(t *testing.T) {
 		}
 		k.wardenTimer.Stop()
 	}
+}
+
+// A keeper that is killed right after it has started a service has written neither its state
+// file nor told anybody: nobody has taken the word of the start here. The next one ends that
+// service with its group all the same, so that none runs beside its own.
+func TestAServiceStartedJustBeforeTheKeeperWasKilledIsEnded(t *testing.T) {
+	t.Parallel()
+	for name, tty := range map[string]bool{"with pipes": false, "at a terminal": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l, sp := newLayout(t), shSpec("a", sleepy)
+			sp.TTY = tty
+			killed, _ := quietKeeper(l)
+			killed.applyDesired(statefile.Desired{Specs: []ipc.LaunchSpec{sp}})
+			var ev ipc.ServiceProc
+			for ev.State != ipc.StateRunning {
+				ev = <-killed.events
+			}
+			t.Cleanup(func() { _ = sysProcs.KillGroup(ev.PGID, syscall.SIGKILL) })
+			killed.groups.end(func(int) {}) // it starts none any more
+			if ps := statefile.ReadProcesses(l.KeeperFile()); len(ps) != 0 {
+				t.Fatalf("the state file has it already: %+v", ps)
+			}
+			h := startHarness(t, l)
+			h.hello() // the keeper ends leftovers before it starts the warden
+			if proc.Alive(sysProcs, ev.PID, ev.Start) {
+				t.Errorf("the service goes on; log:\n%s", h.logText())
+			}
+		})
+	}
+}
+
+// Killed between the word of a start and the word of its process, a keeper leaves a start
+// without a process. The next one looks for that process and ends it, of several at once each,
+// and a script's too.
+func TestAServiceWhoseStartWasCutOffIsFoundAndEnded(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	script := filepath.Join(l.Home, "run")
+	if err := putFile(script, "#!/bin/sh\n"+sleepy); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(script, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a, b := shSpec("a", sleepy), shSpec("b", "")
+	a.Args = append(a.Args, "sh", l.ServiceFiles(a.Service.Kind, a.Service.Name)) // as a folder's names its settings
+	c := shSpec("c", sleepy)                                                      // a program that is no script and names nothing of nestbox
+	c.Cwd = l.Data
+	b.Exe, b.Args, b.Cwd = script, []string{"--quiet"}, l.Data // as an extension's
+	cut := statefile.NewStarted(l.KeeperStarted())
+	var left []proc.Info
+	for _, sp := range []ipc.LaunchSpec{a, b, c} {
+		if err := cut.Begin(&sp, realClock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, startOf(t, sp))
+	}
+	h := startHarness(t, l)
+	h.hello()
+	for _, p := range left {
+		if proc.Alive(sysProcs, p.PID, p.Start) {
+			t.Errorf("%q goes on; log:\n%s", p.Args, h.logText())
+		}
+	}
+	if n := len(h.findRecords("keeper.leftover", attrs("what", "starting"))); n != 3 {
+		t.Errorf("%d records of a leftover, want 3; log:\n%s", n, h.logText())
+	}
+}
+
+// What is not surely the service whose start was cut off is left alone.
+func TestAProcessThatIsNotTheOneStartedIsLeftAlone(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]func(st *ipc.LaunchSpec, at *time.Time){
+		"another argument":    func(st *ipc.LaunchSpec, _ *time.Time) { st.Args = []string{"-c", sleepy + " "} },
+		"one argument less":   func(st *ipc.LaunchSpec, _ *time.Time) { st.Args = st.Args[:1] },
+		"another program":     func(st *ipc.LaunchSpec, _ *time.Time) { st.Exe = "/bin/bash" },
+		"another folder":      func(st *ipc.LaunchSpec, _ *time.Time) { st.Cwd = filepath.Join(st.Cwd, "run") },
+		"another nestbox's":   func(*ipc.LaunchSpec, *time.Time) {},
+		"started long before": func(_ *ipc.LaunchSpec, at *time.Time) { *at = at.Add(5 * time.Second) },
+		"started long after":  func(_ *ipc.LaunchSpec, at *time.Time) { *at = at.Add(-startSpan - 5*time.Second) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l, sp := newLayout(t), shSpec("a", sleepy)
+			sp.Cwd = l.Data
+			if name == "another nestbox's" {
+				sp.Cwd = l.Home
+			}
+			other, at := sp, realClock.Now()
+			p := startOf(t, sp)
+			c(&other, &at)
+			if err := statefile.NewStarted(l.KeeperStarted()).Begin(&other, at); err != nil {
+				t.Fatal(err)
+			}
+			h := startHarness(t, l)
+			h.hello()
+			if !proc.Alive(sysProcs, p.PID, p.Start) {
+				t.Errorf("it was ended; log:\n%s", h.logText())
+			}
+		})
+	}
+}
+
+// startOf starts sp as a keeper does, in a group of its own.
+func startOf(t *testing.T, sp ipc.LaunchSpec) proc.Info {
+	t.Helper()
+	cmd := exec.Command(sp.Exe, sp.Args...)
+	cmd.Dir, cmd.Env, cmd.SysProcAttr = sp.Cwd, sp.Env, proc.NewGroup(nil)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(ended) }()
+	t.Cleanup(func() { _ = sysProcs.KillGroup(cmd.Process.Pid, syscall.SIGKILL); <-ended })
+	p, err := sysProcs.Get(cmd.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
