@@ -56,6 +56,9 @@ func (w *world) lineTaken(folder, session string) string {
 		w.t.Fatalf("the line went to %s, want %s", to, session)
 	}
 	w.status[session] = "busy"
+	if w.woken {
+		text = coretest.Woken(text)
+	}
 	w.h.Signal(folder, session, "UserPromptSubmit", map[string]string{"prompt": text})
 	return w.turn(folder, session)
 }
@@ -107,6 +110,32 @@ func (w *world) wantLines(n int, when string) {
 	w.t.Helper()
 	if len(w.lines) != n {
 		w.t.Fatalf("%s: %d lines, want %d: %q", when, len(w.lines), n, w.lines)
+	}
+}
+
+// A line that reaches the session in the words of a hook that woke it is taken as it is alone:
+// the messages come in, and the question is asked.
+func TestALineInTheWordsOfAHookThatWokeTheSessionIsTaken(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, asksFirst)
+	w.woken = true
+	id := w.mustSend("w1", "n1", "the build is red")
+	if text := w.lineTaken("notes", "n1"); !strings.Contains(text, `"notes: 1 message waiting, from web/1. Bring it in now?"`) {
+		t.Fatalf("the text that asks: %s", text)
+	}
+	w.box("notes", "n1")
+	if w.next(id) != "your_answer" {
+		t.Errorf("next: %s", w.next(id))
+	}
+
+	w = lineWorld(t, automatic)
+	w.woken = true
+	id = w.mustSend("w1", "n1", "the build is red")
+	if text := w.delivered("notes", "n1"); !strings.Contains(text, "the build is red") || w.state(id) != "read" {
+		t.Errorf("the message is %s: %s", w.state(id), text)
+	}
+	if text := w.prompt("notes", "n1", "why this? "+coretest.Woken("nestbox: notice k3x.")); strings.Contains(text, "nestbox") {
+		t.Errorf("a prompt of the user's that holds one: %s", text)
 	}
 }
 

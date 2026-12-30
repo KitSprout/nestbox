@@ -295,6 +295,7 @@ func quickCheck(s *sql.DB) error {
 
 // SQLite's primary result codes for a damaged file.
 const (
+	sqliteFull    = 13
 	sqliteCorrupt = 11
 	sqliteNotADB  = 26
 )
@@ -313,6 +314,13 @@ func damaged(err error) bool {
 		}
 	}
 	return false
+}
+
+// Full reports whether err means that the database has no room to grow: the disk
+// that holds it is full.
+func Full(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) && se.Code()&0xff == sqliteFull
 }
 
 var sideSuffixes = []string{"-wal", "-shm"}

@@ -6,6 +6,7 @@ import (
 
 	"nestbox/internal/core/question"
 	"nestbox/internal/core/records"
+	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/store"
 )
@@ -54,9 +55,16 @@ func used(t *testing.T) *world {
 
 func TestTheTurnOfNestboxsQuestionIsNotTheUsersAndItsBoxHoldsNothingUp(t *testing.T) {
 	t.Parallel()
+	for name, line := range map[string]string{"the line": question.Line(2, "k1"), "in a hook's words": coretest.Woken(question.Line(2, "k1"))} {
+		t.Run(name, func(t *testing.T) { t.Parallel(); nestboxAsks(t, line) })
+	}
+}
+
+func nestboxAsks(t *testing.T, line string) {
+	t.Helper()
 	w := used(t)
 	said, title := w.talk("cse_a").Said, w.entry("cse_a").Title
-	w.prompt("cse_a", question.Line(2, "k1"))
+	w.prompt("cse_a", line)
 	if !w.busy("web") {
 		t.Fatal("not busy in the turn before the box")
 	}

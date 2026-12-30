@@ -99,11 +99,12 @@ func (m *Module) onPrompt(s core.Signal) {
 	stood := m.asks(s.Session)
 	answered := t.answered || stood
 	t.own, t.id, t.at = "", "", s.At
-	if id, own := question.ID(prompt); own {
+	switch kind, id, _ := question.Of(prompt); kind {
+	case question.Asks:
 		t.own, t.id, t.answered = plan.KindQuestion, id, false
-	} else if id, own := question.Delivery(prompt); own {
+	case question.Delivers:
 		t.own, t.id = plan.KindDelivery, id
-	} else if id, own := question.Notice(prompt); own {
+	case question.Tells:
 		t.own, t.id = plan.KindNotice, id
 	}
 	if t.own != "" && !m.isFirst(s.Session) {

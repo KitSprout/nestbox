@@ -3,6 +3,7 @@ package fakeclaude
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -91,5 +92,9 @@ func TestWhatIsRegisteredWithoutAFileThatNamesAHook(t *testing.T) {
 	}
 	if got := readHooks(`{"hooks":{"Stop":[{"matcher":"x"}]}}`, "", everyHook); len(got) != 1 || got[0] != (HookOn{Event: "Stop", Matcher: "x"}) {
 		t.Errorf("one named: %v", got)
+	}
+	got := readHooks(`{"hooks":{"Stop":[{"hooks":[{"command":"/bin/sh","args":["-c","x","Wait"],"asyncRewake":true,"timeout":60}]}]}}`, "", everyHook)
+	if len(got) != 1 || got[0].Word != "Wait" || got[0].Rewake == nil || strings.Join(got[0].Rewake.Run, " ") != "/bin/sh -c x Wait" || got[0].Rewake.Seconds != 60 {
+		t.Errorf("one that wakes: %+v", got)
 	}
 }
