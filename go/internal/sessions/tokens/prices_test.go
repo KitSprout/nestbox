@@ -55,7 +55,8 @@ func with(line, speed, searches string) string {
 
 func priced(t *testing.T, r *Reader, root string, p Prices) []Row {
 	t.Helper()
-	rows, _, err := r.Count(context.Background(), root, nine, nine.Add(time.Hour), p)
+	counted, err := r.Count(context.Background(), root, Period{From: nine, To: nine.Add(time.Hour)}, p)
+	rows := counted.Rows
 	if err != nil {
 		t.Fatal(err)
 	}

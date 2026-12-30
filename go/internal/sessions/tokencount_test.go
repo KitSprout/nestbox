@@ -128,6 +128,51 @@ func TestACountInAFormNotKnownSaysSo(t *testing.T) {
 	}
 }
 
+// One line that no version reads keeps the hours since unknown for a week and not for good:
+// then every hour but that one is given, and the log names it once.
+func TestAnHourThatNoVersionReadsIsGivenUpAfterAWeek(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.356", nil)
+	hour := w.Clock.Now().UTC().Truncate(time.Hour)
+	w.Signal("web", "cse_a", "SessionStart", nil)
+	w.Advance(20 * time.Minute)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]any{"prompt": "x"})
+	w.Signal("web", "cse_a", "Stop", nil)
+	w.callIn("s1", hour.Add(20*time.Minute))
+	w.callIn("s2", hour.Add(80*time.Minute))
+	bad := filepath.Join(w.Layout.ConfigDir, "projects", "-srv-web", "s3.jsonl")
+	if err := os.WriteFile(bad, []byte(`{"type":"assistant","timestamp":"`+hour.Add(25*time.Minute).Format(time.RFC3339)+`","message":{}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(bad, hour.Add(25*time.Minute), hour.Add(25*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	count := func(to time.Duration) (hours []string, code string) {
+		rows, err := core.CountTokens(w.c, hour, hour.Add(to))(context.Background())
+		for _, r := range rows {
+			hours = append(hours, r.Hour)
+		}
+		return hours, logx.CodeOf(err)
+	}
+	said := func() int { return len(w.Logs.Find("", "sessions.tokens", "", "")) }
+	w.Clock.Sleep(7*24*time.Hour + 39*time.Minute) // a minute less than the hour is over for a week
+	w.Settle()
+	if hours, code := count(3 * time.Hour); len(hours) != 0 || code != "form_unknown" || said() != 0 {
+		t.Fatalf("within the week: %v %q, %d lines in the log", hours, code, said())
+	}
+	w.Clock.Sleep(time.Minute)
+	w.Settle()
+	for range 2 {
+		if hours, code := count(3 * time.Hour); len(hours) != 1 || hours[0] != hour.Add(time.Hour).Format(time.RFC3339) || code != "" || said() != 1 {
+			t.Fatalf("after it: %v %q, %d lines in the log", hours, code, said())
+		}
+	}
+	// That the hour had turns is no reason to find no count.
+	if hours, code := count(time.Hour); len(hours) != 0 || code != "" {
+		t.Fatalf("the hour alone: %v %q", hours, code)
+	}
+}
+
 func TestTheCostIsAtThePricesClaudeCodeKeepsAndWithoutThemTheTokensAreGivenAllTheSame(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.356", nil)

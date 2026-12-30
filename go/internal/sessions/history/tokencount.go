@@ -3,14 +3,18 @@ package history
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"nestbox/internal/claudetext"
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest"
 	"nestbox/internal/sessions/tokens"
 	"nestbox/internal/store"
 )
@@ -26,7 +30,8 @@ const readAgainMax = 6 * time.Hour
 var errNoCalls = errors.New("sessions had turns, and no transcript holds a call")
 
 // CountTokens is the count of the tokens used from the hour from up to to, in the transcripts of the config folder the services use,
-// with their cost at the prices Claude Code keeps now.
+// with their cost at the prices Claude Code keeps now. An hour with an answer that does not read is left out once it has been over for a
+// week: an update that reads it is no longer waited for.
 func (h *History) CountTokens(from, to time.Time) reportdoc.Count {
 	projects := filepath.Join(h.c.Layout().ConfigDir, "projects")
 	judged := to
@@ -37,6 +42,7 @@ func (h *History) CountTokens(from, to time.Time) reportdoc.Count {
 	}
 	h.lookForPrices()
 	turns := h.hadTurns(from, judged)
+	period := tokens.Period{From: from, To: to, GiveUp: clock.Calendar(h.c.Now()).Add(-manifest.ReportFirstSpan)}
 	reader := &h.tokens
 	if to.Sub(from) > readAgainMax {
 		reader = new(tokens.Reader) // a long period once: nothing of it is kept in memory
@@ -46,13 +52,15 @@ func (h *History) CountTokens(from, to time.Time) reportdoc.Count {
 		if err != nil {
 			h.c.Log().Info("sessions.prices", "the prices could not be read; the tokens are given without their cost", "error", err.Error())
 		}
-		rows, own, err := reader.Count(ctx, projects, from, to, prices)
+		counted, err := reader.Count(ctx, projects, period, prices)
+		rows := counted.Rows
+		h.sayLeftOut(counted.Left)
 		switch {
 		case errors.Is(err, tokens.ErrForm):
 			return nil, logx.Code(err, "form_unknown")
 		case err != nil:
 			return nil, logx.Code(err, "read_failed")
-		case len(rows) == 0 && turns && !own:
+		case len(rows) == 0 && turns && !counted.Own && len(counted.Left) == 0:
 			return nil, logx.Code(errNoCalls, "no_calls")
 		}
 		out := make([]reportdoc.Counted, 0, len(rows))
@@ -62,6 +70,15 @@ func (h *History) CountTokens(from, to time.Time) reportdoc.Count {
 				CacheWrite5m: r.CacheWrite5m, CacheWrite1h: r.CacheWrite1h, CacheRead: r.CacheRead, CostUSD: r.CostUSD}})
 		}
 		return out, nil
+	}
+}
+
+// sayLeftOut has the log name each hour that was given up, once.
+func (h *History) sayLeftOut(hours map[time.Time]error) {
+	for _, hour := range slices.SortedFunc(maps.Keys(hours), time.Time.Compare) {
+		if _, said := h.leftOut.LoadOrStore(hour, true); !said {
+			h.c.Log().WarnErr("sessions.tokens", logx.Code(hours[hour], "form_unknown"), "an hour of tokens is left out: an answer in it could not be read for a week", "hour", hour.Format(time.RFC3339))
+		}
 	}
 }
 

@@ -25,7 +25,8 @@ const worktreeMark = "--claude-worktrees-"
 const credentialsName = ".credentials.json"
 
 // folder is a folder whose sessions the backup and the index cover: a
-// listed folder, the host entry, or a removed one.
+// listed folder, the host entry, or a removed one, for which Exclude is what was
+// set when it was removed.
 type folder struct {
 	Short   string
 	Path    string
@@ -154,17 +155,37 @@ func autoMemoryDirectory(settingsFile, home string) string {
 	return ""
 }
 
+// leftOut are the short names whose sessions are left out. A folder is its path, whatever
+// name it had: the listed one at a path decides for those removed from there before, and
+// where none is listed the one removed last. The folders come the oldest first.
+func leftOut(folders []folder) map[string]bool {
+	places := make([]string, len(folders))
+	decides := map[string]folder{}
+	for i, f := range folders {
+		place, err := fsx.RealPath(f.Path)
+		if err != nil {
+			place = resolved(f.Path)
+		}
+		places[i] = place
+		if of, ok := decides[place]; !ok || of.Removed {
+			decides[place] = f
+		}
+	}
+	out := map[string]bool{}
+	for i, f := range folders {
+		if !f.Removed && f.Exclude || f.Removed && decides[places[i]].Exclude {
+			out[f.Short] = true
+		}
+	}
+	return out
+}
+
 // backupSet lists the files of the backup set: every transcript under the
 // project folders of each folder not excluded (subagents' included), its
 // memory files, and each recorded transcript of a folder not excluded. No
 // login data and nothing under secrets/, and no file twice.
 func backupSet(l layout.Layout, folders []folder, refs []sessionRef) []file {
-	excluded := map[string]bool{}
-	for _, f := range folders {
-		if f.Exclude {
-			excluded[f.Short] = true
-		}
-	}
+	excluded := leftOut(folders)
 	seen := map[string]bool{}
 	var out []file
 	add := func(path string) {
@@ -176,7 +197,7 @@ func backupSet(l layout.Layout, folders []folder, refs []sessionRef) []file {
 		out = append(out, file{Rel: relName(l, path), Path: path})
 	}
 	for _, f := range folders {
-		if f.Exclude || f.Path == "" {
+		if excluded[f.Short] || f.Path == "" {
 			continue
 		}
 		for _, dir := range transcriptDirs(l, f.Path) {

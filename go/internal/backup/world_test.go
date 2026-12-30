@@ -27,6 +27,7 @@ type world struct {
 	sessions []records.SessionRecord
 	folders  records.FolderRecords
 	readErr  error  // when set, reading the sessions fails
+	listErr  error  // when set, reading the folders fails
 	blocks   []bool // each change of whether a restart is held back
 }
 
@@ -43,7 +44,7 @@ func (w *world) Start(c core.Core) error {
 		return slices.Clone(w.sessions), nil
 	}))
 	c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
-		return records.FolderRecords{Known: slices.Clone(w.folders.Known), HostNames: slices.Clone(w.folders.HostNames)}, nil
+		return records.FolderRecords{Known: slices.Clone(w.folders.Known), HostNames: slices.Clone(w.folders.HostNames)}, w.listErr
 	}))
 	c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { w.blocks = append(w.blocks, core.JobRuns(c, jobs.Backup)) }))
 	_, _ = c.SettingsFiles().Reload()

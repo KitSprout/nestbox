@@ -723,6 +723,10 @@
     "en": "Leave the folder out of backups and summaries; its sessions are still listed.",
     "to": "備份與摘要不包含這個資料夾；它的對話仍然會列出。"
   },
+  "folder.backup.exclude/details/1": {
+    "en": "It holds for all that ran at the folder's path, also once the folder is removed, until one is added there again.",
+    "to": "適用於在這個資料夾路徑執行過的所有內容，資料夾移除後依然有效，直到同一路徑再次加入資料夾為止。"
+  },
   "folder.backup.exclude/examples/1": {
     "en": "Leave a folder out of the backups.",
     "to": "備份時排除一個資料夾。"

@@ -119,6 +119,8 @@ type others struct {
 	lacks string
 	// starts is whether nestbox starts with the host, as the system service says it.
 	starts string
+	// known, when set, is the folders' records, as the folders module reads them.
+	known []records.KnownFolder
 }
 
 func (o *others) Name() string { return "others" }
@@ -137,6 +139,11 @@ func (o *others) Start(c core.Core) error {
 	o.c = c
 	if o.sessions != nil {
 		c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) { return o.sessions, nil }))
+	}
+	if o.known != nil {
+		c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
+			return records.FolderRecords{Known: o.known}, nil
+		}))
 	}
 	c.Contribute(core.SettingPart(func(key, folder string) string {
 		if o.says == nil {
