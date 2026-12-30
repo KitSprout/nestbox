@@ -66,9 +66,13 @@ const (
 type Config struct {
 	Layout layout.Layout
 	// Clock times every wait the keeper decides on: start and restart delays,
-	// the stop grace, the warden's waits and trials, the lock wait. Waits on
-	// the operating system (a killed group to be gone) use the real clock.
+	// the stop grace, the warden's waits and trials, the lock wait; nil means
+	// clock.Real().
 	Clock clock.Clock
+	// System times the waits on the operating system and on a program's pipes (a
+	// killed group to be gone, the last lines of a channel), also where Clock is a
+	// test's; nil means clock.Real().
+	System clock.Clock
 	// Procs is the process table; nil means proc.System().
 	Procs proc.Proc
 	// WardenExe is the keeper's own executable: the warden it starts when no
@@ -158,12 +162,15 @@ func newKeeper(cfg Config) *keeper {
 	if cfg.Clock == nil {
 		cfg.Clock = clock.Real()
 	}
+	if cfg.System == nil {
+		cfg.System = clock.Real()
+	}
 	if cfg.Procs == nil {
 		cfg.Procs = proc.System()
 	}
 	return &keeper{
-		lines: channel.New(cfg.Log.WithComp("keeper"), clock.Real()),
-		cfg:   cfg, clk: cfg.Clock, os: clock.Real(), procs: cfg.Procs, log: cfg.Log.WithComp("keeper"),
+		lines: channel.New(cfg.Log.WithComp("keeper"), cfg.System),
+		cfg:   cfg, clk: cfg.Clock, os: cfg.System, procs: cfg.Procs, log: cfg.Log.WithComp("keeper"),
 		st: statefile.Empty(), sups: map[ipc.Service]*supervisor{}, held: map[ipc.Service]bool{},
 		procsS: map[ipc.Service]ipc.ServiceProc{}, events: make(chan ipc.ServiceProc, 64),
 		sw: switches{jobs: make(chan func(), 1)}, noted: statefile.NewStarted(cfg.Layout.KeeperStarted()),
