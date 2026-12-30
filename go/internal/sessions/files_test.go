@@ -457,3 +457,35 @@ func TestSignalsThatNobodyMayTakeYetSayWhoseHooksRun(t *testing.T) {
 		t.Errorf("told %+v", last)
 	}
 }
+
+// A session whose process is known to be gone is idle, whatever its transcript copy showed
+// last: that was read at the Stop, some milliseconds before the turn's end stood in it, and
+// nobody reads it again. While nothing tells of its process it goes on as before.
+func TestASessionWithoutAProcessHoldsUpNoRestart(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.350", nil)
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})
+	w.writeCopy("cse_a", recStart, recUser)
+	w.Signal("web", "cse_a", "Stop", map[string]any{"background_tasks": []any{}})
+	w.Advance(time.Second)
+	if !w.busy("web") {
+		t.Fatal("idle while it runs and its transcript copy shows the turn running")
+	}
+	w.proc.Remove(700)
+	w.Advance(10 * time.Second)
+	if w.busy("web") {
+		t.Error("busy although its process is gone")
+	}
+	w.Restart()
+	w.c = w.v.c
+	w.Advance(20 * time.Second)
+	if w.busy("web") {
+		t.Error("busy after a restart of the warden, its process still gone")
+	}
+	w.sessionProc(701, "cse_a", w.Clock.Now())
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "and now?"})
+	if !w.busy("web") {
+		t.Error("idle although it is open again and at work")
+	}
+}

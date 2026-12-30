@@ -635,6 +635,9 @@ func (m *Module) publish(cv *session, hookTitle string) {
 // may change without a signal (zero for never).
 func (m *Module) sessionBusy(cv *session, now time.Time) (bool, time.Time) {
 	t := cv.tr
+	if !m.noProcess(cv.id).IsZero() {
+		return false, time.Time{} // nothing runs in it, and nobody looks at its transcript copy any more
+	}
 	if activity.BusyActivity(t.Activity) {
 		if t.BoxStands() && len(t.Running()) == 0 {
 			return false, time.Time{} // nestbox's own question holds nothing up

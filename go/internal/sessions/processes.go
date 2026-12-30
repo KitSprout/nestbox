@@ -82,8 +82,8 @@ func (m *Module) scanProcesses() {
 				"the session processes could not be listed")
 			m.checkedNow()
 		} else {
+			m.noteDead(in.Services, out, began) // first: the scan is judged by it
 			m.takeScan(in.Services, out)
-			m.noteDead(in.Services, out, began)
 			m.tellSeen(in.Services, out)
 		}
 		if m.rescan {
