@@ -12,6 +12,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -84,9 +85,31 @@ func TestMain(m *testing.M) {
 		versioned[v] = out
 	}
 	under = program{exe: exe}
+	if err := askForGit(dir); err != nil {
+		fmt.Fprintf(os.Stderr, "git, as the scenarios find it: %v\n", err)
+		os.RemoveAll(dir)
+		os.Exit(2)
+	}
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// askForGit runs git once as the scenarios' programs find it, before any of them waits
+// for it. On a Mac /usr/bin/git is a program of Apple's that asks Xcode for the real one
+// and keeps the answer: on a busy host with a full Xcode the first answer takes longer
+// than a command may, and those after it no time.
+func askForGit(home string) error {
+	cmd := exec.Command("/usr/bin/git", "--version")
+	cmd.Env = under.env(home)
+	out, err := cmd.CombinedOutput()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // the scenarios that need it say so
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, out)
+	}
+	return nil
 }
 
 // writableByOwnerAlone gives a program that go build wrote the mode the keeper
