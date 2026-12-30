@@ -425,12 +425,19 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 	if err := json.Unmarshal(reply, &r); err != nil {
 		return err
 	}
-	rows := [][2]string{{"ID", r.ID}, {"From", messaging.SenderText(out.Address(r.From), r.FromTitle)}}
+	from, title := out.Address(r.From), ""
+	if r.Source.Type == sourcePerson {
+		from = messaging.PersonText(from, r.FromTitle)
+	} else {
+		title = messaging.SessionTitle(from, r.FromTitle)
+	}
+	rows := [][2]string{{"ID", r.ID}, {"From", from}}
 	optional := func(label, v string) {
 		if v != "" {
 			rows = append(rows, [2]string{label, v})
 		}
 	}
+	optional("Session title", title)
 	optional("Title", OneLine(r.Title))
 	optional("Reply to", r.ReplyTo)
 	optional("Labels", strings.Join(r.Labels, ", "))

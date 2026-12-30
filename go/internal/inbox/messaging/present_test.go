@@ -52,3 +52,20 @@ func TestTheNoteSaysHowOneAnswersWhereAnAnswerReachesSomebody(t *testing.T) {
 		}
 	}
 }
+
+// The type says what the message is: above a reply of a session it is no request. How it is
+// handled, and what an extension's is, stands before that.
+func TestAReplyOfASessionIsNamedAnAnswer(t *testing.T) {
+	t.Parallel()
+	for want, h := range map[string]Header{
+		"answer from a peer session":  {Reply: true, ReplyTo: "msg-0"},
+		"request from a peer session": {},
+		"data":                        {Reply: true, ReplyTo: "msg-0", Handling: "data"},
+		"request from an extension":   {Reply: true, ReplyTo: "msg-0", Handling: "request", Extension: true},
+	} {
+		h.ID, h.From = "msg-1", "web/1"
+		if got := Present(h, "x", 10); !strings.HasPrefix(got, "[nestbox message msg-1 from web/1 · type: "+want) {
+			t.Errorf("want %q: %q", want, got)
+		}
+	}
+}

@@ -86,15 +86,11 @@ func (m *Module) takesAnswer(msg Message) bool {
 }
 
 // present is how a message is brought into a session of folder in
-// full: nestbox's header, with the title of the sending session, and note,
-// then the body, cut to max characters. answered is the message a reply
-// answers, when the inbox still holds it.
-func (m *Module) present(msg Message, title, folder string, answered *Message, max int) string {
+// full: nestbox's header and note, then the body, cut to max characters.
+// answered is the message a reply answers, when the inbox still holds it.
+func (m *Module) present(msg Message, folder string, answered *Message, max int) string {
 	how, task := m.handling(msg, folder)
-	if msg.Source.Type == SourcePerson {
-		title = personTitle(msg)
-	}
-	h := messaging.Header{ID: msg.ID, From: core.Address(m.c, form.FromText(msg)), Title: title, Handling: how, Task: task,
+	h := messaging.Header{ID: msg.ID, From: core.Address(m.c, form.FromText(msg)), Person: personTitle(msg), Handling: how, Task: task,
 		Extension: msg.Source.Type == SourceExtension || msg.Source.Type == SourcePerson, Reply: msg.Kind == KindReply, ReplyTo: msg.ReplyTo, Named: msg.Title, NoAnswer: !m.takesAnswer(msg)}
 	if msg.Source.Type == SourceExtension {
 		h.From = "extension " + msg.Source.ID

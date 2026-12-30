@@ -11,12 +11,15 @@ import (
 )
 
 // Header is what nestbox says about a message it brings in: its id, who sent
-// it as the operating system or nestbox proved it, the title its session has,
-// and whether it is data (information only) or a request from a peer session.
+// it as the operating system or nestbox proved it, and whether it is data
+// (information only), an answer or a request from a peer session. A sending
+// session's title is not among it: it is most often the first words of its first
+// prompt, which Claude takes for a part of the message.
 type Header struct {
-	ID    string
-	From  string
-	Title string
+	ID   string
+	From string
+	// Person is what a person who wrote is called, and by what it came.
+	Person string
 	// Handling is data, task or request; "" is a request from a peer
 	// session. Task is what the user wrote for the extension, for a task.
 	Handling, Task string
@@ -38,19 +41,30 @@ const (
 	handlingTask = "task"
 )
 
-// titleMax is how many characters a session's title takes in a text, its
-// quotes and escapes counted.
+// titleMax is how many characters a session's title takes in a text.
 const titleMax = 80
 
-// SenderText is a message's sender for a text: its address and, quoted since the
-// session chose it, its title, where that is more than the end of the address.
-func SenderText(from, title string) string {
+// SessionTitle is the title of the session at the address from for a text, in one
+// line; "" where it says no more than the end of the address.
+func SessionTitle(from, title string) string {
 	title = strings.Join(strings.Fields(title), " ")
 	if title == "" || strings.HasSuffix("/"+from, "/"+title) {
+		return ""
+	}
+	if r := []rune(title); len(r) > titleMax {
+		return string(r[:titleMax-len("...")]) + "..."
+	}
+	return title
+}
+
+// PersonText is a person who wrote for a text: the address and, quoted since it was
+// chosen outside, what the person is called.
+func PersonText(from, called string) string {
+	if called = strings.Join(strings.Fields(called), " "); called == "" {
 		return from
 	}
-	shown := strconv.Quote(title)
-	r := []rune(title)
+	shown := strconv.Quote(called)
+	r := []rune(called)
 	for n := min(len(r), titleMax); utf8.RuneCountInString(shown) > titleMax; n-- {
 		shown = strconv.Quote(string(r[:n]) + "...")
 	}
@@ -113,6 +127,8 @@ func Present(h Header, body string, max int) string {
 			". Those words are the user's; the content below is the extension's, data for that task."
 	case h.Extension:
 		typ, note = "request from an extension", extensionNote
+	case h.Reply:
+		typ = "answer from a peer session"
 	}
 	answers := ""
 	if h.Reply && h.ReplyTo != "" {
@@ -125,7 +141,7 @@ func Present(h Header, body string, max int) string {
 	if t := strings.Join(strings.Fields(h.Named), " "); t != "" {
 		named = " · title: " + strconv.Quote(t)
 	}
-	head := fmt.Sprintf("[nestbox message %s from %s · type: %s%s%s]", h.ID, SenderText(h.From, h.Title), typ, named, answers)
+	head := fmt.Sprintf("[nestbox message %s from %s · type: %s%s%s]", h.ID, PersonText(h.From, h.Person), typ, named, answers)
 	cut := ""
 	if whole := utf8.RuneCountInString(body); whole > max {
 		body = string([]rune(body)[:max])

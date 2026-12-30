@@ -190,7 +190,6 @@ func (m *Module) compose(tx *store.Tx, v *view, r reach.Moment, due []plan.Bring
 	if len(short) > 0 {
 		lines = append(lines, text.Short(from(m.c, short)))
 	}
-	_, titles := records.SessionNames(m.c, tx)
 	var messages []text.Message
 	for _, x := range full {
 		var answers *Message
@@ -200,7 +199,7 @@ func (m *Module) compose(tx *store.Tx, v *view, r reach.Moment, due []plan.Bring
 			}
 		}
 		messages = append(messages, text.Message{Body: x.Body, Present: func(max int) string {
-			return m.present(x.Message, titles[x.Source.ID], r.Folder, answers, max)
+			return m.present(x.Message, r.Folder, answers, max)
 		}, Alone: messaging.TooLong(x.ID, core.Address(m.c, form.FromText(x.Message)))})
 	}
 	out, took, fits := text.Fit(room, lines, messages)
