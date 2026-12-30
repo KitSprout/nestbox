@@ -3,6 +3,7 @@ package reports_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -139,6 +140,23 @@ func TestAReportThatIsWithAServiceThatEndsIsGivenToTheNextRun(t *testing.T) {
 	w.acks("done", "")
 	if n := len(w.told("report")); n != 3 || w.state("ship") != "ok " {
 		t.Errorf("%d given, %s", n, w.state("ship"))
+	}
+	// What was given and not recorded as taken comes again, and nothing is left out.
+	w.Advance(time.Hour)
+	w.Restart()
+	w.Settle()
+	w.Advance(time.Hour)
+	w.opens()
+	var given []*envelope.Report
+	for _, e := range w.told("report") {
+		given = append(given, e.Body.(*envelope.Report))
+	}
+	if len(given) != 5 {
+		t.Fatalf("%d given", len(given))
+	}
+	lost, next := given[3], given[4]
+	if had := lost.Tokens.Rows; lost.Since == given[2].Since || next.Since != lost.Since || next.Until == lost.Until || len(had) == 0 || len(next.Tokens.Rows) <= len(had) || !reflect.DeepEqual(next.Tokens.Rows[:len(had)], had) {
+		t.Errorf("before the stop %s to %s with %+v, after it %s to %s with %+v", lost.Since, lost.Until, had, next.Since, next.Until, next.Tokens.Rows)
 	}
 }
 

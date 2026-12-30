@@ -1,11 +1,15 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/manifest"
@@ -186,5 +190,59 @@ func TestAnExtensionInPlaceIsPreparedInItsFolder(t *testing.T) {
 	}
 	if code, out, _ := runDemo(env, "fetched", "go"); code != 0 || out != "made x\n" {
 		t.Errorf("run after the update: %d %q", code, out)
+	}
+}
+
+// preparing is a warden whose preparation goes on: each question how the change stands
+// finds one more line printed, and at last that it failed.
+type preparing struct {
+	console.Client
+	t      *testing.T
+	lines  []string
+	shown  *safeBuffer // what the terminal shows
+	asked  int
+	before int // how much it showed when the preparation began
+}
+
+func (p *preparing) Call(req api.Request) (api.Response, error) {
+	var a struct {
+		ID     string
+		Offset int64
+	}
+	if req.Op != opConfirm && req.Op != opStatus {
+		return p.Client.Call(req)
+	}
+	if err := json.Unmarshal(req.Args, &a); err != nil {
+		p.t.Error(err)
+	}
+	s := map[string]any{"id": a.ID, "state": "applying", "output": "/x/setup.log"}
+	if req.Op == opConfirm {
+		p.before = len(p.shown.String())
+		return api.Reply(s)
+	}
+	printed := strings.Join(p.lines[:min(p.asked, len(p.lines))], "")
+	if got := p.shown.String()[p.before:]; got != printed || a.Offset != int64(len(printed)) {
+		p.t.Errorf("with %q printed the terminal shows %q, and asks from %d on", printed, got, a.Offset)
+	}
+	switch p.asked++; {
+	case p.asked <= len(p.lines):
+		s["printed"], s["offset"] = p.lines[p.asked-1], len(printed)+len(p.lines[p.asked-1])
+	default:
+		s["state"], s["reason"], s["offset"] = "failed", "fetched cannot be installed", len(printed)
+	}
+	return api.Reply(s)
+}
+
+func TestWhatASetupPrintsIsShownLineByLineWhileItRuns(t *testing.T) {
+	env := demo(t, nil)
+	writeExtension(t, env.Layout.Home, "tool", envManifest("1.0.0", failing), nil)
+	var out, errOut safeBuffer
+	p := &preparing{Client: env.Client, t: t, lines: []string{"one\n", "two\n", "three\n"}, shown: &errOut}
+	clk, stop := clocktest.PumpedOf(1)
+	defer stop()
+	env.Client, env.Clock, env.Stdin, env.Stdout, env.Stderr = p, clk, strings.NewReader("y\n"), &out, &errOut
+	if code := Run(env, []string{"extensions", "add", "./tool"}); code != 1 || p.asked <= len(p.lines) ||
+		!strings.HasSuffix(errOut.String(), "one\ntwo\nthree\nerror: fetched cannot be installed\n") {
+		t.Errorf("%d, asked %d times\n%s%s", code, p.asked, out.String(), errOut.String())
 	}
 }

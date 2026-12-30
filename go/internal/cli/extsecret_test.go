@@ -92,6 +92,30 @@ func TestASecretSettingIsNeverShownAndKeptApart(t *testing.T) {
 	}
 }
 
+func TestTwoOfOneExtensionHaveSettingsAndSecretsOfTheirOwn(t *testing.T) {
+	env := demo(t, nil)
+	writeExtension(t, env.Layout.Home, "keeps", secretManifest, nil)
+	for name, secret := range map[string]string{"keeps-home": "token-of-home", "keeps-work": "token-of-work"} {
+		if code, out, errOut := inMenu(env, enter+enter+secret+enter+down+enter, "extensions", "add", "./keeps", "--as", name); code != 0 {
+			t.Fatalf("add %s: %d\n%s%s", name, code, out, errOut)
+		}
+	}
+	shows := func(when string, want map[string]string) {
+		t.Helper()
+		for name, says := range want {
+			if _, out, errOut := runDemo(env, name, "show"); out != says+"\n" {
+				t.Errorf("%s %s has %q %q, want %q", when, name, out, errOut, says)
+			}
+		}
+	}
+	shows("added,", map[string]string{"keeps-home": "me unset token-of-home", "keeps-work": "me unset token-of-work"})
+	keys := enter + "\x7f\x7fyou" + enter + down + enter + "another-token" + enter + down + enter
+	if code, out, errOut := inMenu(env, keys, "extensions", "set", "keeps-work"); code != 0 {
+		t.Fatalf("set: %d\n%s%s", code, out, errOut)
+	}
+	shows("after a change of the other,", map[string]string{"keeps-home": "me unset token-of-home", "keeps-work": "you unset another-token"})
+}
+
 func TestInstallTakesAVersion(t *testing.T) {
 	env := demo(t, nil)
 	env.Decls = append(env.Decls, installDecl())
