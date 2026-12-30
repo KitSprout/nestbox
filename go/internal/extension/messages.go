@@ -108,6 +108,15 @@ func IssueCredential(lay layout.Layout, name string) (string, error) {
 	return hashOf(c), nil
 }
 
+// CredentialHash is the form in which the record keeps the credential that the extension
+// name has; "" when it has none.
+func CredentialHash(lay layout.Layout, name string) string {
+	if c := Credential(lay, name); c != "" {
+		return hashOf(c)
+	}
+	return ""
+}
+
 // Credential reads the credential of the extension name; "" when it has
 // none.
 func Credential(lay layout.Layout, name string) string {
@@ -119,8 +128,13 @@ func Credential(lay layout.Layout, name string) string {
 }
 
 // Holds says whether credential is the one the record keeps.
-func (s Sending) Holds(credential string) bool {
-	return credential != "" && subtle.ConstantTimeCompare([]byte(hashOf(credential)), []byte(s.Credential)) == 1
+func (s Sending) Holds(credential string) bool { return holds(s.Credential, credential) }
+
+// Known says whether credential is the extension's.
+func (r Row) Known(credential string) bool { return holds(r.Credential, credential) }
+
+func holds(hash, credential string) bool {
+	return credential != "" && subtle.ConstantTimeCompare([]byte(hashOf(credential)), []byte(hash)) == 1
 }
 
 // Operation names of the extensions' messages.

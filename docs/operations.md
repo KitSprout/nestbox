@@ -81,6 +81,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `inbox_targets` | query | inbox | List whom a session can write to: this host's folders, then each inbox extension's people. |
 | `extension_row` | action | extensions | Give the command that changes an extension what is kept of it: where it is from, its versions and what was chosen. |
 | `extension_write` | action | extensions | Write what the command that adds, sets, updates or removes an extension made of that, unless something else changed it meanwhile. |
+| `api_request` | query | extensions | Answer one request of an installed extension, proven by its credential: an envelope of the contract, which is answered by one, a refusal too. |
 | `extension_set` | change | extensions | Changes the settings of an extension and what Claude may run of it. |
 | `extension_remove` | change | extensions | Removes an extension and keeps its data. |
 | `extension_secrets` | action | extensions | Give a change of an extension that waits for its yes the secret settings typed for it; they are kept apart from the change. |

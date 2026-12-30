@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions/changes"
+	"nestbox/internal/extensions/requests"
 	"nestbox/internal/extensions/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -36,6 +37,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.ServiceKind(extension.KindOfService)
 	tables.Declare(d)
 	declareWrites(d)
+	requests.Declare(d)
 	changes.Declare(d)
 	d.ExtensionCapability(manifest.MessagesCapability, manifest.InboxCapability, manifest.FetchCapability, manifest.ReportCapability,
 		manifest.ServiceCapability, manifest.HealthCapability, manifest.PageCapability)
@@ -189,8 +191,10 @@ func (m *Module) Start(c core.Core) error {
 		})
 	})
 	b.settle()
+	b.proveAll()
 	lists := newToolLists(c, b)
 	newWrites(c, b, lists.look)
+	requests.Start(c, asking{b})
 	running := newServices(c, b)
 	newRuns(c, b, running)
 	changes.Start(c, changeable{b, running})

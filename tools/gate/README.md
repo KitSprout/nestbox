@@ -242,7 +242,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | Package under `go/internal/` | Uses | Why itself |
   | --- | --- | --- |
   | `app` | `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.FormerNames`, `extension.LockExtension`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which looks for an extension with the name of a command, both with no warden there |
-  | `cli/extcmd` | `Layout.ExtensionVersion`, `extension.Credential`, `extension.Data`, `extension.DataAt`, `extension.Get`, `extension.IssueCredential`, `extension.Look`, `extension.Steps`, `manifest.Check`, `manifest.CheckPrepared` | adding and updating place the code, move the data and write the secrets by the command line; `extensions check` reads a folder that is not installed |
+  | `cli/apicmd` | `extension.Credential` | `nestbox api` proves with the extension's credential whose request it is |
+  | `cli/extcmd` | `Layout.ExtensionVersion`, `extension.Credential`, `extension.CredentialHash`, `extension.Data`, `extension.DataAt`, `extension.Get`, `extension.IssueCredential`, `extension.Look`, `extension.Steps`, `manifest.Check`, `manifest.CheckPrepared` | adding and updating place the code, move the data and write the secrets by the command line; `extensions check` reads a folder that is not installed |
   | `inbox/convert` | `record.json` | the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there |
   | `setup/purging` | `Layout.ExtensionSecrets`, `Layout.Extensions` | an uninstall that deletes the data |
   <!-- end extension readers table -->

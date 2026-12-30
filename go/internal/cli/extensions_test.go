@@ -138,9 +138,9 @@ func TestExtensionsCheckReadsInterface2(t *testing.T) {
 func TestTheVerboseListNamesTheCapabilitiesPassedOver(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
-	writeExtension(t, home, "feeds", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["report"],
-		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "report": {"every": "6h", "run": ["sh"]}}`, nil)
-	const line = "feeds goes without report, which this version of nestbox does not run"
+	writeExtension(t, home, "feeds", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["health"],
+		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "health": {"run": ["sh"]}}`, nil)
+	const line = "feeds goes without health, which this version of nestbox does not run"
 	if err := coretest.SaveExtension(env.Layout, "feeds", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "feeds")}}); err != nil {
 		t.Fatal(err)
 	}

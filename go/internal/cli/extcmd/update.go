@@ -243,7 +243,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 	left := ""
 	switch {
 	case has:
-		left = setUpMessages(r, name, rep.Manifest, a, x.Record.Messages) // only what was asked
+		left = setUpMessages(r, name, rep.Manifest, a) // only what was asked
 	case had && !has:
 		if e := deliver(r, name, nil, "", "", false); e != nil {
 			left = "the items of the delivery lists that name it were not changed (" + strings.TrimSuffix(e.Error(), ".") + ")"

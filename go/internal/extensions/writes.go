@@ -133,12 +133,18 @@ func (b *book) Write(name string, r *extension.Record, text string) error {
 			}
 		}
 		next = &extension.Row{Record: rec, Revision: before.Revision + 1, BuiltFrom: before.BuiltFrom, Failure: before.Failure,
-			Unsettled: before.Unsettled, Manifest: before.Manifest}
+			Unsettled: before.Unsettled, Manifest: before.Manifest, Credential: before.Credential}
+		if m := rec.Messages; m != nil && m.Credential != "" {
+			next.Credential = m.Credential // made with what was chosen for them
+		}
 		if !there { // it begins above every one that the name had before
 			next.Revision = max(next.Revision, b.c.Now().UnixMilli())
 		}
 		if text != "" {
 			next.Manifest = text
+		}
+		if err := prove(b.lay, name, next); err != nil {
+			b.c.Log().WarnErr("extensions.credential", logx.Code(err, "file_write"), "an extension could not be given a credential", "extension", name)
 		}
 	}
 	err := b.c.Tx(func(tx *store.Tx) error {

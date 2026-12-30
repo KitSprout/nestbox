@@ -31,7 +31,7 @@ var Migrations = []decl.Migration{
 	// revision rises with each change of what was chosen or of the version; built_from is
 	// the one that the launch spec at the keeper was built from. manifest is the text that
 	// was last taken up, choices what the user chose, credential the hash of what it
-	// signs its messages with. failure is why its last item was not taken, unread why the
+	// proves with who it is. failure is why its last item was not taken, unread why the
 	// record of an earlier version could not be read, unsettled how a change of its data
 	// was left that was cut off.
 	{Version: 1, SQL: `
@@ -213,7 +213,7 @@ func Load(tx *store.Tx) (map[string]extension.Row, error) {
 		if err != nil && r.Unread == "" {
 			r.Unread = fmt.Sprintf("what was chosen for it cannot be read: %v", err)
 		}
-		if r.Messages != nil {
+		if r.Credential = credential; r.Messages != nil {
 			r.Messages.Credential = credential
 			r.Messages.Subscribe, r.Messages.Inbox = manifest.TakenUp(r.Manifest)
 		}
@@ -229,16 +229,24 @@ func Save(tx *store.Tx, name string, r extension.Row) error {
 	return err
 }
 
-// Same says whether two records are kept as one and the same.
+// Same says whether two records are kept as one and the same, but for the credential,
+// which the warden makes anew where the one it was given is not the one in its file.
 func Same(a, b extension.Record) bool {
-	_, x := saved("", extension.Row{Record: a})
-	_, y := saved("", extension.Row{Record: b})
-	return slices.Equal(x, y)
+	bare := func(r extension.Record) []any {
+		if r.Messages != nil {
+			m := *r.Messages
+			m.Credential = ""
+			r.Messages = &m
+		}
+		_, args := saved("", extension.Row{Record: r})
+		return args
+	}
+	return slices.Equal(bare(a), bare(b))
 }
 
 func saved(name string, r extension.Row) (query string, args []any) {
-	credential := ""
-	if r.Messages != nil {
+	credential := r.Credential
+	if r.Messages != nil && r.Messages.Credential != "" {
 		credential = r.Messages.Credential
 	}
 	chosen, _ := json.Marshal(choicesOf(r.Record))
