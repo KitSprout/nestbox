@@ -205,12 +205,14 @@ func TestServicesStayUpWhileTheWardenRestarts(t *testing.T) {
 // at once, and the entry is down with the exit code as its reason.
 func TestACrashLoopIsRetriedWithGrowingDelays(t *testing.T) {
 	scenario(t)
+	since := realClock.Now()
 	m, records := claudeHost(t, fakeclaude.Control{Service: fakeclaude.Service{ExitAfterMS: 50, ExitCode: 1}},
 		"NESTBOX_TEST_KEEPER_TIMER_SCALE=0.01")
 	m.waitEntry("down with its exit code", func(e map[string]any) bool { return e["state"] == "down" && e["reason"] == "exit 1" })
 	if !eventually(func() bool { return len(m.services(records)) >= 4 }) {
 		t.Fatalf("the keeper retried %d times", len(m.services(records)))
 	}
+	m.toldAs(t, fault{since: since, folder: "entry", logged: []string{`"op":"service.exit"`, `"exit":"exit 1"`}, state: "down", reason: "exit 1"})
 	// Delays of 0, 0.1, 0.3, 0.6, 1.2 and 3 s: from the fourth run on, the
 	// next 3 s hold at most the fifth and the sixth (about 0.7 and 1.3 s
 	// later) and perhaps the seventh. Without delays a run of 50 ms would

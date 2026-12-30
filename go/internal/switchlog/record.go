@@ -205,9 +205,23 @@ func LastConversion(lay layout.Layout) (id string, lines []Line, err error) {
 	return id, lines, err
 }
 
-// Told are the lines the user is to know.
+// OnCommands is, in Line.What, what a command does otherwise from now on.
+const OnCommands = "commands"
+
+// Told are the lines the user is to know, those on commands first: who types one as before
+// can do harm, and of many lines only the first are shown.
 func Told(lines []Line) []Line {
-	return slices.DeleteFunc(slices.Clone(lines), func(l Line) bool { return !l.Tell })
+	told := slices.DeleteFunc(slices.Clone(lines), func(l Line) bool { return !l.Tell })
+	slices.SortStableFunc(told, func(a, b Line) int {
+		switch on := a.What == OnCommands; {
+		case on == (b.What == OnCommands):
+			return 0
+		case on:
+			return -1
+		}
+		return 1
+	})
+	return told
 }
 
 // FormatSet is the name of the format of a set's list, which goes with its set.

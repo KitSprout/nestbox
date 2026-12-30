@@ -1,6 +1,8 @@
 package inbox_test
 
 import (
+	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -8,6 +10,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/handover"
@@ -534,5 +537,108 @@ func TestAMessageToAnExtensionRemovedByHandIsRefused(t *testing.T) {
 	}
 	if e := send(); e == nil || !strings.Contains(e.Message, "No installed extension ci takes messages") {
 		t.Fatalf("after its folder was deleted: %v", e)
+	}
+}
+
+func TestTheOneBehindAnItemThatFailedIsHandedOver(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.takes("ci", []string{"message"})
+	w.ends = func(tk handover.Task) extform.Outcome {
+		if tk.Form.Text == "one" {
+			return extform.Outcome{End: extform.Fault, Reason: "no token"}
+		}
+		return extform.Outcome{End: extform.Done}
+	}
+	first, second := w.mustSend("a", "extension:ci", "one"), w.mustSend("a", "extension:ci", "two")
+	if s := w.state(second); s != "unread" || w.next(second) != "queued" {
+		t.Fatalf("after one fault: %s %q", s, w.next(second))
+	}
+	w.h.Advance(time.Minute)
+	if w.state(first) != "failed" || w.state(second) != "read" {
+		t.Errorf("after two: %s, the one behind it %s", w.state(first), w.state(second))
+	}
+}
+
+// The warden ends while the program has an item: whether it took it is not known, so it is
+// handed over again, and its id tells the repetition.
+func TestAnItemThatWasWithItsProgramWhenTheWardenEndedIsHandedOverAgain(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.takes("ci", []string{"message"})
+	w.ends = func(handover.Task) extform.Outcome {
+		if len(w.handed) == 1 {
+			w.h.W.Close()
+		}
+		return extform.Outcome{End: extform.Done}
+	}
+	id := w.mustSend("a", "extension:ci", "one")
+	w.h.Restart()
+	if len(w.handed) != 2 || w.handed[0].ID != id || w.handed[1].ID != id || w.handed[1].Form.ID != id || w.state(id) != "read" {
+		t.Fatalf("handed over: %+v, the message is %s", w.handed, w.state(id))
+	}
+}
+
+// program installs the extension ci in a folder of its own, whose manifest has more beside
+// what it takes, and has its items handed to its program by the version of nestbox that is
+// asked for then.
+func (w *world) program(more string, version *string) (rec extform.Record) {
+	w.t.Helper()
+	w.takes("ci", []string{"message"})
+	dir, lay := w.t.TempDir(), w.c.Layout()
+	write(w.t, filepath.Join(dir, manifest.File), extdir.Head("ci", "1.0.0", "b")+`, `+more+`, "messages": {"subscribe": [{"kind": "message", "run": ["true"]}]}}`)
+	row, _ := coretest.ExtensionRow(lay, "ci")
+	rec = row.Record
+	rec.Source.Address = dir
+	if err := coretest.SaveExtension(lay, "ci", rec); err != nil {
+		w.t.Fatal(err)
+	}
+	w.changed("ci")
+	w.run = handover.Programs(func(ctx context.Context, h extform.Handing, environ []string) extform.Outcome {
+		return coretest.HandTo(ctx, lay, h, *version, w.h.Clock, environ)
+	}, nil)
+	return rec
+}
+
+func TestWhatWaitsForASettingOfItsExtensionGoesOnceItHasAValue(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	version := "0.5.0"
+	rec := w.program(`"settings": [{"key": "server", "ask": "Which server?"}]`, &version)
+	first, second := w.mustSend("a", "extension:ci", "one"), w.mustSend("a", "extension:ci", "two")
+	if w.next(first) != "retry 1m0s" || w.next(second) != "queued" {
+		t.Fatalf("without a value: %q, %q", w.next(first), w.next(second))
+	}
+	rec.Settings = map[string]string{"server": "https://example.com"}
+	if err := coretest.SaveExtension(w.c.Layout(), "ci", rec); err != nil {
+		t.Fatal(err)
+	}
+	w.changed("ci")
+	if w.state(first) != "read" || w.state(second) != "read" {
+		t.Errorf("with one: %s, %s", w.state(first), w.state(second))
+	}
+}
+
+// Nobody touches the extension or its message: they wait under a version that cannot run it,
+// and go on under one that can.
+func TestWhatWaitsForAnExtensionIsHandedOverOnceTheVersionInUseCanRunIt(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	version := "0.5.0"
+	w.program(`"needs": {"nestbox": "0.6.0"}`, &version)
+	id := w.mustSend("a", "extension:ci", "one")
+	w.h.Advance(time.Hour)
+	if s, next := w.state(id), w.next(id); s != "unread" || !strings.HasPrefix(next, "retry ") {
+		t.Fatalf("under %s: %s %q", version, s, next)
+	}
+	version = "0.6.0"
+	w.h.RestartAs(version)
+	w.h.Advance(time.Hour)
+	if s := w.state(id); s != "read" {
+		t.Errorf("under %s: %s", version, s)
 	}
 }

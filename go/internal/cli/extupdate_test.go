@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -181,6 +182,90 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(env.Layout.Extension("fetched")); len(entries) != 1 || entries[0].Name() != "data" {
 		t.Errorf("after remove, beside its data: %v", entries)
+	}
+}
+
+// Nothing newer is there, and the version in use does not work: that is no success.
+func TestAnUpdateOfOneWhoseProgramIsGoneEndsWithAnError(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	env.Environ = func() []string { return testGitEnv(home) }
+	repo := filepath.Join(home, "repo")
+	files := func(name string) map[string]string {
+		return map[string]string{manifest.File: extdir.Head(name, "1.0.0", "b") + `, "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["./go"]}]}`, "go": "#!/bin/sh\n"}
+	}
+	tagged(t, repo, "1.0.0", files("fetched"))
+	here := files("here")
+	writeExtension(t, home, "here", here[manifest.File], map[string]string{"go": here["go"]})
+	for name, c := range map[string]struct{ source, program string }{
+		"fetched": {"file://" + repo, filepath.Join(env.Layout.ExtensionVersion("fetched", "1.0.0"), "go")},
+		"here":    {"./here", filepath.Join(home, "here", "go")},
+	} {
+		if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", c.source); code != 0 {
+			t.Fatalf("add %s: %d\n%s%s", name, code, out, errOut)
+		}
+		if code, out, errOut := manage(env, nil, "extensions", "update", name); code != 0 {
+			t.Errorf("%s, whole: %d %q %q", name, code, out, errOut)
+		}
+		if err := os.Remove(c.program); err != nil {
+			t.Fatal(err)
+		}
+		if code, out, errOut := manage(env, nil, "extensions", "update", name); code != 1 || !strings.Contains(out+errOut, "go is missing") {
+			t.Errorf("%s without its program: %d %q %q", name, code, out, errOut)
+		}
+	}
+}
+
+// A background service that a new version brings is asked about; with no in the menu the
+// new version runs without it.
+func TestAnUpdateThatBringsAServiceAsksAndGoesOnWithoutIt(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	env.Environ = func() []string { return testGitEnv(home) }
+	repo := filepath.Join(home, "repo")
+	version := func(version, more string) {
+		t.Helper()
+		tagged(t, repo, version, map[string]string{"go": "echo " + version + "\n",
+			manifest.File: strings.Replace(fetchedManifest(version, "", ""), extdir.Interface, `"interface": 2`, 1)[:len(fetchedManifest(version, "", ""))-1] + more + "}"})
+	}
+	version("1.0.0", "")
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "file://"+repo); code != 0 {
+		t.Fatalf("add: %d\n%s%s", code, out, errOut)
+	}
+	version("1.1.0", `, "service": {"run": ["sh", "-c", "sleep 1000"], "without": "it does not hear of new notes"}`)
+	record := func() extform.Record {
+		t.Helper()
+		x, err := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "fetched")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x.Record
+	}
+
+	was := record()
+	env.Terminal = false
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "update", "fetched"); code != api.ExitNotAllowed || out != "" || !reflect.DeepEqual(record(), was) {
+		t.Errorf("without a terminal: %d %q %q, %+v", code, out, errOut, record())
+	}
+	env.Terminal = true
+
+	keys := up + enter + down + enter + down + enter // the service: no; Update
+	code, out, errOut := inMenu(env, keys, "extensions", "update", "fetched")
+	if code != 0 || !strings.HasPrefix(out, "fetched 1.1.0 adds\n  A background service runs all the time and starts with nestbox.\n") || !strings.Contains(out, "Runs its background service:  no\n") ||
+		!strings.HasSuffix(out, "fetched is updated to 1.1.0; its service is off: it does not hear of new notes; run 'nestbox extensions set fetched' to turn it on.\n") {
+		t.Fatalf("update: %d %q\n%s", code, errOut, out)
+	}
+	if r := record(); r.Version != "1.1.0" || !r.ServiceOff {
+		t.Errorf("the record: %+v", r)
+	}
+	if _, out, _ := runDemo(env, "fetched", "go"); out != "1.1.0\n" {
+		t.Errorf("it runs as %q", out)
+	}
+	if _, out, _ := runDemo(env, "extensions"); !strings.Contains(out, "\nfetched  1.1.0  ok  off  ") {
+		t.Errorf("the list:\n%s", out)
+	}
+	if code, out, _ := inMenu(env, esc, "extensions", "set", "fetched"); code != 0 || !strings.Contains(out, "Runs its background service") {
+		t.Errorf("set: %d\n%s", code, out)
 	}
 }
 

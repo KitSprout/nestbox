@@ -39,6 +39,15 @@ func TestTheTrialsTimeIsGivenToTheKeeperWithEachTrial(t *testing.T) {
 	if up := e.handed(); len(up) != 1 || up[0].Trial == nil || up[0].Trial.Seconds != 120 {
 		t.Fatalf("handed over %+v", up)
 	}
+	for text, seconds := range map[string]int{"10m": 600, "0": 0} {
+		o := newEnv(t, setup{update: "trial = \"" + text + "\"\n"})
+		o.site.Publish("1.1.0", script("1.1.0"))
+		o.checkNow()
+		up := o.handed()
+		if len(up) != 1 || seconds == 0 && up[0].Trial != nil || seconds > 0 && (up[0].Trial == nil || up[0].Trial.Seconds != seconds) {
+			t.Errorf("with %s: handed over %+v", text, up)
+		}
+	}
 	n := newEnv(t, setup{})
 	n.site.Publish("1.1.0", script("1.1.0"))
 	n.updateNow()

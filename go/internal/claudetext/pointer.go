@@ -38,7 +38,8 @@ var ErrPointer = errors.New("Claude Code's record of the service does not have t
 
 // NameFirst is the content of such a file with the session named as the one that the
 // service takes up first. All else stays as it is, to the byte. It is refused where the
-// form is not the known one.
+// form is not the known one. A session's id has two forms, cse_ and session_ before the
+// same: the file holds the second, from which Claude Code makes the first by itself.
 func NameFirst(content []byte, session string) ([]byte, error) {
 	if !sessionAtBackend.MatchString(session) || !json.Valid(content) {
 		return nil, ErrPointer
@@ -66,9 +67,6 @@ func NameFirst(content []byte, session string) ([]byte, error) {
 			if !text || value != "" && !sessionAtBackend.MatchString(value) {
 				return nil, ErrPointer
 			}
-			if value != "" && atBackend(value) == atBackend(session) {
-				session = value // it is named already, in the other form of its id
-			}
 			to = int(d.InputOffset())
 			from = to - len(raw)
 		case pointerComputer:
@@ -83,6 +81,6 @@ func NameFirst(content []byte, session string) ([]byte, error) {
 	if _, err := d.Token(); err != io.EOF {
 		return nil, ErrPointer
 	}
-	name, _ := json.Marshal(session)
+	name, _ := json.Marshal("session_" + atBackend(session))
 	return bytes.Join([][]byte{content[:from], name, content[to:]}, nil), nil
 }

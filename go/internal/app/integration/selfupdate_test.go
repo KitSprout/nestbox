@@ -241,12 +241,13 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const rebooted, slow = "cut off by a reboot", "the services slow to come online"
+	const rebooted, slow, joined = "cut off by a reboot", "the services slow to come online", "asked for while it is made by itself"
 	for name, run := range map[string][]string{
 		"by itself": nil,
 		"asked for": {"update"},
 		rebooted:    {"update"},
 		slow:        {"update"},
+		joined:      nil,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -270,6 +271,17 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 					m.confirmAtTerminal(run...)
 				}
 			}
+			if name == joined {
+				if !eventually(func() bool { // on trial, with no service on it yet
+					j, err := switchlog.Read(m.p.layout(m.home).SwitchJournal())
+					return err == nil && j != nil && j.Changed()
+				}) {
+					t.Fatalf("no update began\n%s", m.logLines("nestbox.", "keeper."))
+				}
+				if out, code := m.onTerminal("update"); code != 0 || !strings.Contains(out, "nestbox is updated from "+oldVersion+" to "+newVersion+".") {
+					t.Errorf("nestbox update beside it: exit %d\n%s", code, out)
+				}
+			}
 			if name == rebooted {
 				ended := make(chan struct{})
 				go func() { // it stays with the update, by its journal alone while nothing runs
@@ -279,9 +291,9 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 					}
 				}()
 				defer func() { <-ended }()
-				if !eventually(func() bool { // the new warden has only just been started, or not yet
+				if !eventually(func() bool { // the keeper has it; the new warden has only just been started, or not yet
 					j, err := switchlog.Read(m.p.layout(m.home).SwitchJournal())
-					return err == nil && j != nil && j.Changed()
+					return err == nil && j != nil && taken(j)
 				}) {
 					t.Fatalf("the switch to %s never began\n%s", newVersion, m.logLines("nestbox.", "keeper."))
 				}
@@ -383,6 +395,7 @@ func TestAfterAnInstallOverAnOlderVersionEveryServiceRunsTheNewOne(t *testing.T)
 // stopped, and an event says so.
 func TestAFailedUpdateRollsBackWithAnEventAndServicesOnline(t *testing.T) {
 	scenario(t)
+	since := realClock.Now()
 	broken := []byte("#!/bin/sh\ncase \"$1\" in version) echo '{\"version\":\"" + newVersion + "\"}' ;; *) exit 1 ;; esac\n")
 	m, records := installed(t, func(s *fakerelease.NestboxSite) { s.Publish(newVersion, broken) })
 	first := m.services(records)
@@ -403,6 +416,12 @@ func TestAFailedUpdateRollsBackWithAnEventAndServicesOnline(t *testing.T) {
 		t.Fatalf("the service stopped: runs %+v", m.services(records))
 	}
 	m.waitEntry("online", isOnline)
+	j, err := switchlog.Read(m.p.layout(m.home).SwitchJournal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.toldAs(t, fault{since: since, logged: []string{`"op":"switch.end"`, `"outcome":"returned"`, `"cid":"` + j.ID + `"`}, event: "nestbox_rolled_back",
+		says: "The switch to nestbox " + newVersion + " failed at its stage warden (start_failed)", state: "online"})
 	m.manager.down()
 }
 
@@ -423,3 +442,7 @@ func (m *host) logLines(words ...string) string {
 	}
 	return b.String()
 }
+
+// taken says whether the keeper has the switch, or it has ended: a cut before that drops it,
+// since the warden that wrote it down ends with the keeper. One handed on names no driver.
+func taken(j *switchlog.Journal) bool { return j.Changed() && (j.Driver != nil || j.Result != nil) }

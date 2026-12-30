@@ -724,6 +724,14 @@ log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
 	if r.openOf("disk_low") != 1 {
 		t.Fatal("no disk_low")
 	}
+	// It is the host's, with the figure and the time, in the log as in the event.
+	e, l := r.h.EventsOf("disk_low")[0], r.h.Logs.Find("resources", "resources.disk", "", "")
+	if e.Folder != "" || e.Fields["free_pct"] != "3.0" || !e.Started.Equal(r.h.Clock.Now()) {
+		t.Errorf("the event: %+v", e)
+	}
+	if len(l) != 1 || l[0].Attr("free_pct") != "3" || !l[0].T.Equal(e.Started) {
+		t.Errorf("the log: %+v", l)
+	}
 	if exists(big) {
 		t.Error("the oldest log was not trimmed by the cap when the disk ran low")
 	}

@@ -440,6 +440,48 @@ Applies at once.`
 	}
 }
 
+// What an extension says of itself after an update that went well is shown and acted on by
+// nobody: the user goes back.
+func TestAnUpdatedExtensionThatSaysItDoesNotWorkStaysAtItsNewVersion(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	tag := func(version, says string) {
+		t.Helper()
+		r.tag(version, `, "commands": [`+goes+`, `+adds+`], "health": {"run": ["sh", "-c", "echo '{`+strings.ReplaceAll(says, `"`, `\"`)+`}'"]}`)
+		files := r.versions[version]
+		files[manifest.File] = strings.Replace(files[manifest.File], extdir.Interface, `"interface": 2`, 1)
+		r.write(version, filepath.Join(r.dir, "v"+version))
+	}
+	tag("1.0.0", `"state": "ok", "message": "connected"`)
+	w, _ := newVersions(t, 1<<30, installedOne(t, r))
+	stands := func(when, version, state, reason, data string) {
+		t.Helper()
+		var l extform.Listing
+		w.Decode(w.Call(coretest.Terminal(), true, extform.OpList, extform.ListArgs{Extension: "notes", Look: true}), &l)
+		if len(l.Rows) != 1 {
+			t.Fatalf("%s: %+v", when, l.Rows)
+		}
+		x, is := l.Rows[0], fileIn(w.Layout.ExtensionData("notes"), "is")
+		if x.Version != version || x.State != state || x.Reason != reason || is != data {
+			t.Errorf("%s: version %s, %s %q, with the data %s", when, x.Version, x.State, x.Reason, is)
+		}
+	}
+	w.put("one")
+	stands("before", "1.0.0", "ok", "", "one")
+	tag("1.1.0", `"state": "problem", "message": "the share is asleep"`)
+	if s := w.state(w.must(extform.KindUpdate, `{"extension":"notes"}`)); s.State != "applied" {
+		t.Fatalf("%+v", s)
+	}
+	w.put("two")
+	stands("updated", "1.1.0", "problem", "the share is asleep", "two")
+	w.Advance(time.Hour)
+	stands("an hour later", "1.1.0", "problem", "the share is asleep", "two")
+	if s := w.state(w.must(extform.KindUpdate, `{"extension":"notes","back":true}`)); s.State != "applied" {
+		t.Fatalf("%+v", s)
+	}
+	stands("taken back", "1.0.0", "ok", "", "one")
+}
+
 func TestAnUpdateWithoutItsServiceLeavesItOff(t *testing.T) {
 	t.Parallel()
 	r := newRepo(t)
@@ -989,6 +1031,9 @@ func TestAnExtensionNamedAsACommandOfNestboxsRestsAndIsTold(t *testing.T) {
 	_, e := w.run(coretest.Terminal(), true, extrun.RunArgs{Extension: word, Command: "go"})
 	if e == nil || !strings.Contains(e.Message, "nestbox has a command of this name; run 'nestbox extensions remove extensions', then add it again with --as <another name>") || w.Keeper.PIDOf(ipc.Extension(word)) != 0 {
 		t.Errorf("%+v", e)
+	}
+	if l := listOf(w.Harness, word); len(l) != 1 || l[0].State != "problem" || !strings.HasPrefix(l[0].Reason, "nestbox has a command of this name; run ") {
+		t.Errorf("listed as %+v", l)
 	}
 	if got := core.Extensions(w.c).Hand(t.Context(), extform.Handing{Extension: word, Entry: func(*manifest.Manifest) ([]string, time.Duration, string) {
 		return []string{"true"}, time.Minute, ""

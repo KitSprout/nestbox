@@ -207,7 +207,7 @@ func TestAMessageNotDeliveredFails(t *testing.T) {
 	}
 	failed := strings.Join(l.failed, "\n")
 	for _, want := range []string{"turn 6: the session mail/1 gets the message at its turn's start: the message msg-01JF61MAIL is unread, not read",
-		"has no delivered step by nb-live/mail/1 after the message was written", "the session's transcript was not found"} {
+		"was read by none, not the session nb-live/mail/1", "the session's transcript was not found"} {
 		if !strings.Contains(failed, want) {
 			t.Errorf("no failure saying %q:\n%s", want, failed)
 		}
@@ -218,8 +218,7 @@ func TestAMessageNotDeliveredFails(t *testing.T) {
 func TestDeliveredTo(t *testing.T) {
 	pause := time.Date(2026, 12, 18, 9, 10, 0, 0, time.UTC)
 	all := `{"schema":3,"rows":[{"id":"msg-03","kind":"message","state":"read","from":"nb-live/work/1","to":"nb-live/mail",` +
-		`"text":"live-check-mail","session":"nb-live/mail/1","history":[{"at":"2026-12-18T09:09:00Z","action":"written","by":"nb-live/work/1"},` +
-		`{"at":"2026-12-18T09:10:02Z","action":"delivered","by":"nb-live/mail/1"},{"at":"2026-12-18T09:10:03Z","action":"state","by":"nb-live/mail/1","state":"read"}]}]}`
+		`"excerpt":"live-check-mail","session":"nb-live/mail/1","created_at":"2026-12-18T09:09:00Z","state_changed_at":"2026-12-18T09:10:02Z"}]}`
 	d, err := parseInbox(all)
 	if err != nil {
 		t.Fatal(err)
@@ -233,7 +232,7 @@ func TestDeliveredTo(t *testing.T) {
 	if p := deliveredTo(d, "msg-03", "nb-live/mail/1", pause.Add(time.Minute)); len(p) != 1 {
 		t.Errorf("delivered before the pause: %v", p)
 	}
-	if p := deliveredTo(d, "msg-03", "nb-live/mail/2", pause); len(p) != 2 {
+	if p := deliveredTo(d, "msg-03", "nb-live/mail/2", pause); len(p) != 1 {
 		t.Errorf("another session: %v", p)
 	}
 	if p := deliveredTo(d, "msg-04", "nb-live/mail/1", pause); len(p) != 1 || !strings.Contains(p[0], "does not list") {

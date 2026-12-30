@@ -10,13 +10,16 @@ const pointerSeen = `{"sessionId":"","environmentId":"env_1","source":"standalon
 
 func TestTheSessionIsNamedAndAllElseStaysToTheByte(t *testing.T) {
 	for was, want := range map[string]string{
-		pointerSeen: strings.Replace(pointerSeen, `""`, `"cse_b"`, 1),
-		" {\n  \"environmentId\" : \"env_1\",\n  \"later\": {\"sessionId\": 3, \"n\": 1.50},\n  \"sessionId\" :\t\"session_a\"\n}\n": " {\n  \"environmentId\" : \"env_1\",\n  \"later\": {\"sessionId\": 3, \"n\": 1.50},\n  \"sessionId\" :\t\"cse_b\"\n}\n",
-		strings.Replace(pointerSeen, `""`, `"cse_b"`, 1):     strings.Replace(pointerSeen, `""`, `"cse_b"`, 1),
-		strings.Replace(pointerSeen, `""`, `"session_b"`, 1): strings.Replace(pointerSeen, `""`, `"session_b"`, 1), // the other form of the same id
+		pointerSeen: strings.Replace(pointerSeen, `""`, `"session_b"`, 1),
+		" {\n  \"environmentId\" : \"env_1\",\n  \"later\": {\"sessionId\": 3, \"n\": 1.50},\n  \"sessionId\" :\t\"session_a\"\n}\n": " {\n  \"environmentId\" : \"env_1\",\n  \"later\": {\"sessionId\": 3, \"n\": 1.50},\n  \"sessionId\" :\t\"session_b\"\n}\n",
+		strings.Replace(pointerSeen, `""`, `"cse_b"`, 1):     strings.Replace(pointerSeen, `""`, `"session_b"`, 1),
+		strings.Replace(pointerSeen, `""`, `"session_b"`, 1): strings.Replace(pointerSeen, `""`, `"session_b"`, 1),
 	} {
 		if got, err := NameFirst([]byte(was), "cse_b"); err != nil || string(got) != want {
 			t.Errorf("%s\nbecomes %s, %v", was, got, err)
+		}
+		if got, err := NameFirst([]byte(was), "session_b"); err != nil || string(got) != want {
+			t.Errorf("%s\nbecomes by the other form %s, %v", was, got, err)
 		}
 	}
 }

@@ -77,6 +77,10 @@ func TestOneOrTwoFailedSelfTestsAreOnlyLoggedAndTheThirdMarksEveryServiceOnThatV
 		strings.Contains(ev[0].What, ev[0].Fields["error"]) {
 		t.Fatalf("%+v", ev)
 	}
+	// The log has each failure at its time, the last one that of the events.
+	if l := w.h.Logs.Find("plugin", "plugin.self_test", "self_test_failed", ""); len(l) != 3 || !l[2].T.Equal(ev[0].Started) || !l[1].T.Before(l[2].T) {
+		t.Errorf("the log of the failures: %+v, the event is of %s", l, ev[0].Started)
+	}
 	// The folder is beside the text in every view, so the text does not
 	// name it.
 	if !strings.HasPrefix(ev[0].What, "The hook program does not run (") || strings.Contains(ev[0].What, ": ") ||

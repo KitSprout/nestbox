@@ -8,7 +8,6 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/items"
@@ -30,9 +29,7 @@ func (e *env) look() *api.NestboxVersions {
 func TestALookKeepsWhyAReleaseWaitsForAnExtension(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly})
-	if err := e.install("notes", extform.Record{}); err != nil {
-		t.Fatal(err)
-	}
+	e.installExtension("notes", "1.0.0", 2)
 	publish(e.site, info("1.1.0", "1.0.0", "1.0.0")) // it has a command of that name
 	e.Advance(time.Hour)
 	if v := e.look(); v.Outcome != api.OutcomeWaiting || v.Reason != api.ReasonExtension || v.Available != "1.1.0" {

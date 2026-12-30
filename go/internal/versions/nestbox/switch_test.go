@@ -465,7 +465,7 @@ func TestTheRunningVersionIsTheOneInUse(t *testing.T) {
 	for before, want := range map[string]string{items.Verified: "verified in_use", items.Available: "verified in_use", items.Bad: "verified bad"} {
 		e := newEnv(t, setup{version: "1.1.0", update: "nestbox = \"off\"\n"})
 		e.m.st.WardenVersion = "1.0.0"
-		e.m.st.Waiting = "1.1.0" // else a row of one that is only found would go
+		e.m.st.Waits = &items.Waiting{Version: "1.1.0", Reason: api.ReasonConversion} // else a row of one that is only found would go
 		e.m.saveState()
 		e.m.setVersion("1.0.0", items.InUse, "", "aa")
 		e.m.setVersion("1.1.0", before, "", "bb")

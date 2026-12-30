@@ -34,7 +34,10 @@ type Host struct {
 	// ReadExe has an executable say what it is, Check has one judge an extension's
 	// folder; the real ones are ReadExe and CheckedBy.
 	ReadExe func(ctx context.Context, clk clock.Clock, exe string) (Says, error)
-	Check   func(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error)
+	Check   func(ctx context.Context, clk clock.Clock, environ []string, exe, dir string) ([]string, error)
+	// Environ is what Check runs with, so that a program that an extension needs is looked
+	// for where the extension finds it; nil: as this process.
+	Environ []string
 	// NameTaken is how a check says that nestbox has a command of the extension's name.
 	NameTaken string
 }

@@ -874,7 +874,17 @@ func TestAHeldFolderIsStillHeldAndRecoversAfterAWardenRestart(t *testing.T) {
 		f.h.Settle()
 	}
 	f.wantState("a", StateNeedsAction, reasonRCDisabled)
+	held := f.h.Clock.Now()
+	f.h.Advance(time.Second)
 	f.h.Restart()
+	// The log has the hold, the event stands as it was opened, and the status goes on.
+	if l := f.h.Logs.Find("core", "core.hold", "", "a"); len(l) != 1 || l[0].Attr("reason") != reasonRCDisabled || !l[0].T.Equal(held) {
+		t.Errorf("the log of the hold: %+v, held at %s", l, held)
+	}
+	if e := f.open(events.CodeFolderNeedsAction.Name(), "a"); len(e) != 1 || e[0].Fields["reason"] != reasonRCDisabled || !e[0].Started.Equal(held) {
+		t.Errorf("the event: %+v, held at %s", e, held)
+	}
+	f.wantState("a", StateNeedsAction, reasonRCDisabled)
 	f.w.idle(core.EntryFolder, "a")
 	// Remote Control is on again: a trial start soon after the restart finds it.
 	f.h.Advance(minutes(1))
