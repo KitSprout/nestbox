@@ -328,3 +328,30 @@ func TestARaceInABackgroundSessionIsReported(t *testing.T) {
 		t.Errorf("the reports: %q", got)
 	}
 }
+
+// Held until a file is there, claude --bg has written its record and opened nothing.
+func TestACommandIsHeldAfterItsRecordUntilItsFileIsThere(t *testing.T) {
+	t.Parallel()
+	s := newLineSession(t)
+	c, file := s.session(Session{}), filepath.Join(t.TempDir(), "go")
+	s.setUp(Control{Background: &c, HoldUntil: map[string]string{"background": file}})
+	t.Cleanup(func() { endBackground(t, c.Dir) })
+	done := make(chan error, 1)
+	go func() { _, err := s.run("--bg"); done <- err }()
+	if !within(10*time.Second, func() bool { return len(Records(t, s.records)) == 1 }) {
+		t.Fatal("no record")
+	}
+	_ = clock.Sleep(context.Background(), clock.Real(), 100*time.Millisecond) // nothing is to come
+	if dirs, _ := os.ReadDir(filepath.Join(c.Dir, "bg")); len(dirs) != 0 || len(done) != 0 {
+		t.Errorf("it went on: %v", dirs)
+	}
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	if dirs, _ := os.ReadDir(filepath.Join(c.Dir, "bg")); len(dirs) != 1 {
+		t.Errorf("sessions: %v", dirs)
+	}
+}

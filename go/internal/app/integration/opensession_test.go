@@ -23,6 +23,8 @@ type openings struct {
 	// recordsLate has the sessions opened from now on write their record only after the
 	// hook of their start.
 	recordsLate func()
+	// holdsCommand has claude --bg wait, once it has begun, until what it gives is called.
+	holdsCommand func() (release func())
 }
 
 type openedSession struct {
@@ -49,6 +51,16 @@ func openingHost(t *testing.T) *openings {
 		o.recordsLate = func() {
 			c.Background.LateRecord = true
 			fakeclaude.Write(t, path, c)
+		}
+		o.holdsCommand = func() func() {
+			file := filepath.Join(t.TempDir(), "go")
+			c.HoldUntil = map[string]string{"background": file}
+			fakeclaude.Write(t, path, c)
+			return func() {
+				if err := os.WriteFile(file, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 	}, "NESTBOX_TEST_OPEN_SESSIONS="+o.asked, "NESTBOX_TEST_INBOX_DROP="+o.drop, "NESTBOX_TEST_QUESTION_AFTER=2s")
 	o.host, o.records = m, records
@@ -184,27 +196,42 @@ func TestASessionThatNestboxOpenedHasItsFoldersHooksAndTools(t *testing.T) {
 }
 
 // The warden is killed while claude --bg runs for it: the next one finds the session by
-// what the command printed. Its folder's removal ends it.
+// what the command printed after that. Its folder's removal ends it. A kill before the
+// command has begun is the unit tests' of the package launch.
 func TestAWardenKilledWhileItOpensASessionIsFollowedByOneThatKnowsIt(t *testing.T) {
 	scenario(t)
 	o := openingHost(t)
+	release := o.holdsCommand()
 	o.request("one", "web")
-	if !within(commandTime, func() bool { _, err := os.Stat(filepath.Join(o.asked, "one.taken")); return err == nil }) {
-		t.Fatal("the request was not taken")
+	command := func() (pid int) {
+		for _, r := range fakeclaude.Records(t, o.records) {
+			if len(r.Args) > 0 && r.Args[0] == "--bg" {
+				pid = r.PID
+			}
+		}
+		return pid
 	}
-	if err := syscall.Kill(o.wardenPID(), syscall.SIGKILL); err != nil {
+	if !within(onlinePatience, func() bool { return command() != 0 }) {
+		t.Fatalf("claude --bg did not begin\n%s", o.systemServiceOutput())
+	}
+	warden := o.wardenPID()
+	if err := syscall.Kill(warden, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
-	o.waitEntryOnline("online", isOnline)
-	dirs, _ := filepath.Glob(filepath.Join(o.sessions, "bg", "*"))
-	if len(dirs) == 0 {
-		t.Skip("the warden was gone before the command ran") // as the unit tests have it
+	if !within(commandTime, func() bool { return !runs(warden) }) || !runs(command()) {
+		t.Fatal("the warden goes on, or the command ended with it")
 	}
+	release()
+	o.waitEntryOnline("online", isOnline)
 	var pid int
 	if !within(onlinePatience, func() bool {
 		return strings.Contains(o.command("sessions", "--folder", "web", "--json", "-v").stdout, `"kind":"background"`)
 	}) {
 		t.Fatalf("the session is not known\n%s\n%s", o.command("sessions", "--all"), o.systemServiceOutput())
+	}
+	dirs, _ := filepath.Glob(filepath.Join(o.sessions, "bg", "*"))
+	if len(dirs) != 1 {
+		t.Fatalf("claude --bg opened %d sessions", len(dirs))
 	}
 	b, _ := os.ReadFile(filepath.Join(dirs[0], "pid"))
 	_ = json.Unmarshal(b, &pid)
