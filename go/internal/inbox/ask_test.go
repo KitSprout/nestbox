@@ -149,7 +149,8 @@ func TestAnyAnswerButBringItInPutsTheMessagesOff(t *testing.T) {
 	for _, a := range []string{"[No preference]", "look at the README first", "Later"} {
 		w := lineWorld(t, asksFirst)
 		id := w.mustSend("w1", "n1", "the build is red")
-		w.lineTaken("notes", "n1")
+		// What the user types there instead is the session's to do.
+		contains(t, w.lineTaken("notes", "n1"), "Other words typed as the answer are the user's: do what they say.")
 		w.box("notes", "n1")
 		if got := w.answer("notes", "n1", a); got != "" || w.why(id) != "put_off" || w.read(id).Unclaimed.Session != "n1" {
 			t.Fatalf("%s brings %q, the message is %s", a, got, w.why(id))

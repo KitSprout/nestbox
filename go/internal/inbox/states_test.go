@@ -666,3 +666,33 @@ func TestWhatIsDoneWithAMessageWaitsForTheLoginToBeRead(t *testing.T) {
 		}
 	}
 }
+
+// Whoever or whatever changes a message's state, it is stored since when the message is in it.
+func TestAMessageSaysSinceWhenItIsInItsState(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.takes("ci", []string{"message"})
+	w.ends = func(handover.Task) extform.Outcome {
+		return extform.Outcome{End: extform.Fault, Reason: "no token"}
+	}
+	w.open("s", "web", "1")
+	id := w.mustSend("s", "notes", "job", func(d *inbox.Draft) { d.ExpiresAt = w.h.Clock.Now().Add(5 * time.Hour) })
+	item := w.mustSend("s", "extension:ci", "build")
+	in := func(id, state string) {
+		t.Helper()
+		if r := w.read(id); r.State != state || !r.StateChangedAt.Equal(w.h.Clock.Now()) {
+			t.Errorf("%s since %s, want %s since %s", r.State, r.StateChangedAt, state, w.h.Clock.Now())
+		}
+	}
+	w.h.Advance(time.Minute)
+	in(item, "failed")
+	w.h.Advance(time.Hour)
+	w.claim("notes", "a", id)
+	in(id, "read")
+	w.h.Advance(time.Hour)
+	w.mark(id, "unread")
+	in(id, "unclaimed")
+	w.h.AdvanceTo(*w.read(id).ExpiresAt)
+	in(id, "expired")
+}

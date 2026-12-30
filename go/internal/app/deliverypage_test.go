@@ -475,3 +475,20 @@ func TestANewSessionIsOfferedWhereAWayOpensOne(t *testing.T) {
 		t.Errorf("with next turn: %v", got)
 	}
 }
+
+// The entry has the page of its list as a folder does, and what is added there is its own.
+func TestAnItemAddedOnTheEntrysPageIsSavedInItsList(t *testing.T) {
+	p := place(t, `{ way = "manual" }`, "-", "-")
+	keys := folderList + keyDown + keyEnter + // Add
+		strings.Repeat(keyDown, 4) + keyEnter + keyDown + keyEnter + keyEsc // Message delivery, Next turn
+	code, left, all := p.run(keys+leaveSave, "settings", "set", "--folder", "entry")
+	host := p.file(t, p.Layout.HostSettings())
+	if code != 0 || p.states(t) != "applied" || !strings.Contains(host, "[entry]\ndeliver = [{ way = \"manual\" }, { way = \"next_turn\" }]") {
+		t.Fatalf("%d %q\n%s\n%s", code, left, host, all)
+	}
+	for _, s := range []string{"How messages come in   host default", "host default → 2 items"} {
+		if !shown(all, s) {
+			t.Errorf("%q was not shown", s)
+		}
+	}
+}
