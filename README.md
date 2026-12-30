@@ -78,7 +78,7 @@ If `~/.local/bin` is not on your `PATH`, install says whether a new terminal (on
 
 </details>
 
-The entry's folder and other install options are in [`nestbox install`](docs/commands.md#nestbox-install---entry-path).
+The entry's folder and other install options are in [`nestbox install`](docs/commands.md#nestbox-install---entry-path---version-xyz).
 
 ## Quick start
 
@@ -121,28 +121,34 @@ The entry's folder and other install options are in [`nestbox install`](docs/com
 
    ```console
    $ nestbox sessions
-   ADDRESS           TITLE            STATE  CONTEXT  CACHE  LAST ACTIVE
-   studio/journal/1  journal/1 hello  idle   45k      -      2026-12-16 20:41
+   ADDRESS    TITLE            STATE  CONTEXT  CACHE  LAST ACTIVE
+   journal/1  journal/1 hello  idle   45k      -      2026-12-16 20:41
    ```
+
+   `journal/1` is the first session of `journal`: the address by which commands, tools and other sessions name it.
 
 | Command | What it does |
 | --- | --- |
 | [`nestbox status`](docs/commands.md#nestbox-status-name--v) | every folder, whether it is online, and why not |
-| [`nestbox add <path>`](docs/commands.md#nestbox-add-path---name-name---expires-time---expire-action-action) | list a folder and start its service |
+| [`nestbox add <path>`](docs/commands.md#nestbox-add-path---name-name---expires-time---expire-action-action---yes) | list a folder and start its service |
 | [`nestbox remove <name>`](docs/commands.md#nestbox-remove-name---now) | take a folder off the list; its files stay |
 | [`nestbox restart <name>`](docs/commands.md#nestbox-restart-name----all---now) | restart a folder's service once it is idle |
 | [`nestbox sessions`](docs/commands.md#sessions) | every active session of the account in use, with its context use |
 | [`nestbox claude`](docs/commands.md#claude) | open Claude Code in this terminal, in a listed folder, with Remote Control on |
+| [`nestbox inbox`](docs/commands.md#inbox) | the messages that wait, and what happens next with each |
 | [`nestbox events`](docs/commands.md#nestbox-events---all) | what needs you |
 | [`nestbox changes`](docs/commands.md#nestbox-changes---all) | changes waiting for your answer |
 | [`nestbox settings`](docs/commands.md#settings) | the settings, and `settings set` to change them in a menu |
 | [`nestbox extensions`](docs/commands.md#extensions) | the installed extensions, and `extensions add` to add one |
+| [`nestbox update`](docs/commands.md#update) | update Claude Code and Nestbox now; `nestbox version` shows both versions and how their updates stand |
 
 Every command takes `--help`, and all but `nestbox claude` take `--json`; `nestbox help` lists the everyday commands and `nestbox help all` the others.
 
 ## In a session
 
 - Every session Nestbox starts has its [MCP tools](https://kitsprout.github.io/nestbox/mcp/): status, events, settings, sessions, usage and the inbox.
+- Sessions you open yourself, outside Nestbox, have these tools once `nestbox settings set plugin.by_hand on` is confirmed.
+- Say in a session which messages are to come in there, such as "bring in what docs sends"; Claude Code asks you before that changes.
 - An extension's queries are tools there too, and its actions where you allow them; one that takes messages is asked with the tool `inbox_send`.
 - Only the entry, or a terminal, can propose a change to the setup; in a session, Claude Code asks you before anything is changed or undone.
 - At a terminal, `nestbox changes confirm <id>` confirms a change and `nestbox changes revert <id>` undoes an applied one.

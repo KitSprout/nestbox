@@ -24,7 +24,7 @@ through it.
   host, it is their answer to it.
 - **Answers and states.** A session's `inbox_reply` to a person's message comes as another file in `out/`, with the
   person's own id of the message in `source_msg_id`. Each change of a person's message's state in the inbox (read,
-  done, deleted and the like) is one line of `states.log`.
+  expired or deleted) is one line of `states.log`.
 
 The extension relays and nothing more: who is shown how, the states and the delivery into conversations are the
 inbox's.
