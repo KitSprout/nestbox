@@ -124,7 +124,11 @@ func (p *Planner) able(s *Session, kind Kind) bool {
 	}
 	hook, now := p.byHook(s)
 	if st := p.status(s); !hook && s.Socket == "" || st != StatusIdle && (st != StatusBusy || kind != KindDelivery) {
-		p.look(p.in.Now.Add(p.in.Waits.Retry))
+		wait := p.in.Waits.Retry
+		if st != StatusWait && (s.Turn.Began.IsZero() || !s.Turn.Runs()) && s.Signalled.Add(p.in.Waits.Settle).After(p.in.Now) {
+			wait = p.in.Waits.Settle / 10 // it opened, or its turn ended, just now
+		}
+		p.look(p.in.Now.Add(wait))
 		return false
 	}
 	if !now {

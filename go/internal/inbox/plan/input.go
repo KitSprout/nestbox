@@ -85,6 +85,7 @@ type Waits struct {
 	Lost     time.Duration // a question that was lost is asked again no sooner
 	Limit    time.Duration // how long a usage limit holds whose end is not known
 	PassOver time.Duration // how long a session that did not take a line is passed over
+	Settle   time.Duration // how long after a sign of a session Claude Code's record of it can still have the state before
 	Resume   time.Duration // how long after its end Claude Code still resumes a session
 }
 
