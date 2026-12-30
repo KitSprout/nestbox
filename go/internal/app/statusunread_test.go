@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,9 +17,11 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
+	"nestbox/internal/events"
 	"nestbox/internal/extensions"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
+	"nestbox/internal/ipc"
 	"nestbox/internal/launch"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
@@ -197,8 +200,8 @@ func TestWhatAModuleCannotReadIsNamedByTheStatus(t *testing.T) {
 	}
 }
 
-// The end of an extension's service is no event, as that of a folder's is: the status names
-// the extension.
+// An extension's service that keeps ending is no event, as a folder's that stays down is: the
+// status names the extension.
 func TestAnExtensionWhoseServiceKeepsEndingIsNamedByTheStatusAndNoEvent(t *testing.T) {
 	t.Parallel()
 	s := &starts{t: t, claude: "/c/claude", env: []string{"PATH=/bin"}}
@@ -228,8 +231,16 @@ func TestAnExtensionWhoseServiceKeepsEndingIsNamedByTheStatusAndNoEvent(t *testi
 	if text := short(); !strings.Contains(text, "extension problem: pinger") {
 		t.Errorf("the status: %s", text)
 	}
-	s.Advance(5 * time.Second)
-	if all := s.Events(true); len(all) != before {
+	// Beside it a folder's goes on ending in the same way, for longer than one may be down.
+	for range 40 {
+		for _, of := range []ipc.Service{pinger, ipc.Folder("web")} {
+			if s.Keeper.PIDOf(of) != 0 {
+				s.Keeper.ExitOf(of, 1)
+			}
+		}
+		s.Advance(30 * time.Second)
+	}
+	if all := s.Events(true); len(all) != before+1 || !slices.ContainsFunc(all, func(e events.Event) bool { return e.Code == "folder_down" && e.Folder == "web" }) {
 		t.Errorf("events: %+v", all)
 	}
 }

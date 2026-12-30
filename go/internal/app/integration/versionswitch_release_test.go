@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/app"
 	"nestbox/internal/coretest/extdir"
@@ -266,7 +267,6 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	}
 	o.folders = []string{"web", "docs"}
 	claude := o.claudeSite(activeClaude)
-	o.hurry()
 	o.released("")
 	send := func(to, tool, body string) string {
 		t.Helper()
@@ -349,6 +349,12 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	lost := send("docs", "inbox_send", "text")
 
 	// Claude Code and one extension are updated twice, and the other one now needs this version.
+	// No service has a session, which each update waits for: a shorter wait, for this part alone.
+	limits := slices.Clone(o.extraEnv)
+	o.sys.down()
+	o.hurry()
+	o.sys.up()
+	o.onlineOn(newVersion)
 	for i, v := range []string{nextClaude, laterClaude} {
 		offer(t, claude, v)
 		if out, code := o.onTerminal("update"); code != 0 {
@@ -362,20 +368,32 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 		}
 		notes.runs(t, o, fmt.Sprintf("1.%d.0", i+1))
 	}
-	// The next warden first deletes the versions that nothing needs, which those of the copy are not.
-	sweeps := func() int { return strings.Count(o.logLines("resources.sweep"), "the sweep ran") }
-	swept := sweeps()
-	o.sys.down()
-	o.sys.up()
-	if !eventually(func() bool { return sweeps() > swept }) {
-		t.Fatal("no sweep")
+	// The sweep deletes the versions that nothing needs, which those of the copy are not. One
+	// at the start passes them over while a check is under way.
+	unneeded := filepath.Dir(lay.ClaudeExe("2.1.340"))
+	if err := os.CopyFS(unneeded, os.DirFS(filepath.Dir(lay.ClaudeExe(nextClaude)))); err != nil {
+		t.Fatal(err)
 	}
-	o.onlineOn(newVersion)
+	for tries := 0; ; tries++ {
+		o.sys.down()
+		o.extraEnv = limits
+		o.sys.up()
+		o.onlineOn(newVersion)
+		if within(5*time.Second, func() bool { _, err := os.Stat(unneeded); return errors.Is(err, os.ErrNotExist) }) {
+			break
+		}
+		if tries == 5 {
+			t.Fatalf("a Claude Code that nothing needs is still there\n%s", o.logLines("versions.sweep"))
+		}
+	}
+	if _, err := os.Stat(lay.ClaudeExe(activeClaude)); err != nil {
+		t.Errorf("the Claude Code of the copy: %v", err)
+	}
 	written, rests := notes.data(t, o), "needs nestbox "+newVersion+" or newer; this is "+oldVersion
 	ci.needs(t, newVersion)
 
 	c := o.version(newVersion)
-	c.cmdEnv = append(slices.Clone(c.cmdEnv), o.oldRelease()...)
+	c.cmdEnv = append(append(slices.Clone(c.cmdEnv), o.extraEnv...), o.oldRelease()...) // the site of Claude Code too
 	c.termTime = 2 * patience
 	asks := []string{"nestbox " + newVersion + " → " + oldVersion, "The data goes back to the copy of ", "Written since then and lost:",
 		"Claude Code goes back to " + activeClaude + ", notes to 1.0.0; the extensions' own data stays as it is.",
@@ -384,6 +402,15 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	says(t, "without a terminal", result{stdout: unwrapped(unasked.stdout), code: unasked.code}, 3, asks...)
 	if !strings.Contains(unasked.stderr, "needs your yes") || o.journal().ID != j.ID {
 		t.Errorf("without a terminal: %s", unasked)
+	}
+	var form struct {
+		Outcome    string
+		Extensions []struct{ Name, Version, Reason string }
+	}
+	unasked = c.command("install", "--version", oldVersion, "--json")
+	if err := json.Unmarshal([]byte(unasked.stdout), &form); err != nil || unasked.code != 3 || form.Outcome != "needs_confirmation" ||
+		len(form.Extensions) != 1 || form.Extensions[0].Name != "ci" || form.Extensions[0].Reason != rests {
+		t.Errorf("as JSON (%v): %+v, %s", err, form, unasked)
 	}
 	has(newVersion, lost)
 	out, code := c.onTerminal("install", "--version", oldVersion)

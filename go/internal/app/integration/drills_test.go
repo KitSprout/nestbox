@@ -8,14 +8,14 @@ import (
 	"time"
 )
 
-// fault is how something that goes wrong is told: in the log, by an event and in the
-// status, each with the folder, the reason and the time.
+// fault is how something that goes wrong is told: in the log and by an event with the
+// folder, the reason and the time, and in the status with the reason.
 type fault struct {
-	since  time.Time
-	folder string // "" for the host's
+	since  time.Time // not before it: when the test began or the fault was made
+	folder string    // "" for the host's
 	// logged are words of the line in the log, beside the folder.
 	logged []string
-	// event is its code, "" where none is opened, and says what stands in its text.
+	// event is its code, "" where another check looks at it, and says what stands in its text.
 	event, says string
 	// state and reason are the entry's in the status, "" where it is over by then.
 	state, reason string

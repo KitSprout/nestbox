@@ -210,7 +210,7 @@ func TestAnUpdateOfOneWhoseProgramIsGoneEndsWithAnError(t *testing.T) {
 		if err := os.Remove(c.program); err != nil {
 			t.Fatal(err)
 		}
-		if code, out, errOut := manage(env, nil, "extensions", "update", name); code != 1 {
+		if code, out, errOut := manage(env, nil, "extensions", "update", name); code != 1 || !strings.Contains(out+errOut, "go is missing") {
 			t.Errorf("%s without its program: %d %q %q", name, code, out, errOut)
 		}
 	}

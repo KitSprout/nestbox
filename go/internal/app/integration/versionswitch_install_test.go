@@ -452,7 +452,34 @@ func TestInstallBringsANewerClaudeCodeAlongWhereItNeedsOne(t *testing.T) {
 	o.sameServices("after an install that was refused")
 
 	site.SetChannel("latest", nextClaude)
-	// The new warden cannot work with the data: a step of its conversion is missing.
+	says(t, "install", install(), 0, saysChecking, "Downloading Claude Code "+nextClaude, saysPlacing, saysCopying, saysStarting, saysInstalled)
+	j := o.journal()
+	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	if j.Claude == nil || j.Claude.From != olderClaude || j.Claude.To != nextClaude {
+		t.Errorf("the journal names %+v", j.Claude)
+	}
+	o.startedOnceOn(newVersion)
+	o.onClaude(nextClaude)
+	if n := len(o.openEvents("claude_unavailable")); n != 0 {
+		t.Errorf("%d events are open", n)
+	}
+
+	placed := o.version(newVersion)
+	placed.p = program{exe: o.p.layout(o.home).NestboxExe(newVersion)}
+	placed.cmdEnv = append(slices.Clone(placed.cmdEnv), o.oldRelease()...)
+	placed.termTime = 2 * patience
+	goBack := func() {
+		t.Helper()
+		out, code := placed.onTerminal("install", "--version", oldVersion)
+		says(t, "going back", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, "The data goes back to the copy of ",
+			"Go back to "+oldVersion+"? [y/N]", saysInstalled)
+		o.onlineOn(oldVersion)
+		o.backOnClaude(olderClaude)
+		o.look()
+	}
+	goBack()
+
+	// Once more, and the new warden cannot work with the data: a step of its conversion is missing.
 	o.steerSwitch("convert/recording hold")
 	failed := make(chan result, 1)
 	go func() {
@@ -463,35 +490,10 @@ func TestInstallBringsANewerClaudeCodeAlongWhereItNeedsOne(t *testing.T) {
 	o.waitHeld()
 	o.change(`UPDATE schema SET version = 1 WHERE module = 'inbox'`)
 	o.steerSwitch("")
-	says(t, "a version that does not start", <-failed, 4, saysChecking, "Downloading Claude Code "+nextClaude, saysPlacing, saysCopying, saysStarting,
+	says(t, "a version that does not start", <-failed, 4, saysChecking, saysPlacing, saysCopying, saysStarting,
 		"The last lines of ", "keeper.jsonl:", "error: nestbox "+newVersion+" is in place but does not run: starting it failed (start): the warden ended",
 		"to go back, run 'nestbox install --version "+oldVersion+"'")
-	j := o.journal()
-	o.wantResult(j.ID, switchlog.OutcomeFailed, switchlog.StageStart, "start_failed")
-
-	back := o.version(newVersion)
-	back.p = program{exe: o.p.layout(o.home).NestboxExe(newVersion)}
-	back.cmdEnv = append(slices.Clone(back.cmdEnv), o.oldRelease()...)
-	back.termTime = 2 * patience
-	out, code := back.onTerminal("install", "--version", oldVersion)
-	says(t, "going back", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, "The data goes back to the copy of ",
-		"Go back to "+oldVersion+"? [y/N]", saysInstalled)
-	o.onlineOn(oldVersion)
-	o.backOnClaude(olderClaude)
-	o.look()
-
-	if r := install(); r.code != 0 || !strings.Contains(r.stdout, saysInstalled) {
-		t.Fatalf("install once more: %s", r)
-	}
-	j = o.journal()
-	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
-	if j.Claude == nil || j.Claude.From != olderClaude || j.Claude.To != nextClaude {
-		t.Errorf("the journal names %+v", j.Claude)
-	}
-	o.startedOnceOn(newVersion)
-	o.onClaude(nextClaude)
-	if n := len(o.openEvents("claude_unavailable")); n != 0 {
-		t.Errorf("%d events are open", n)
-	}
+	o.wantResult(o.journal().ID, switchlog.OutcomeFailed, switchlog.StageStart, "start_failed")
+	goBack()
 	o.sys.down()
 }

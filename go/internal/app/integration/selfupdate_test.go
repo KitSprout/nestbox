@@ -404,7 +404,11 @@ func TestAFailedUpdateRollsBackWithAnEventAndServicesOnline(t *testing.T) {
 		t.Fatalf("the service stopped: runs %+v", m.services(records))
 	}
 	m.waitEntry("online", isOnline)
-	m.toldAs(t, fault{since: since, logged: []string{`"op":"switch.end"`, `"outcome":"returned"`}, event: "nestbox_rolled_back",
+	j, err := switchlog.Read(m.p.layout(m.home).SwitchJournal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.toldAs(t, fault{since: since, logged: []string{`"op":"switch.end"`, `"outcome":"returned"`, `"cid":"` + j.ID + `"`}, event: "nestbox_rolled_back",
 		says: "The switch to nestbox " + newVersion + " failed at its stage warden (start_failed)", state: "online"})
 	m.manager.down()
 }
