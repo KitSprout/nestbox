@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/extform"
 	"nestbox/internal/extrun"
 	"nestbox/internal/layout"
@@ -30,8 +31,7 @@ var demoManifest = extdir.Head("demo", "1.0.0", "show a thing") + `, "commands":
 	{"name": "log in", "kind": "change", "brief": "log in", "run": ["./demo.sh", "login"]},
 	{"name": "watch", "kind": "query", "brief": "watch it", "run": ["./demo.sh"], "stream": true}]}`
 
-const demoScript = `#!/bin/sh
-case $1 in
+const demoScript = `case $1 in
 list) [ "$NESTBOX_EXT_ARG_ALL" = 1 ] || { [ "$NESTBOX_EXT_ARG_KIND" = blue ] && echo "error: blue is out" >&2 && exit 6; exit 0; }
   printf 'one\t1536\t2026-12-20T01:02:03Z\ntwo\t\t\n' ;;
 bad) echo one ;;
@@ -48,7 +48,8 @@ func demo(t *testing.T, allowed map[string]extform.Allowed) console.Env {
 	if allowed == nil { // asked about, and nowhere
 		allowed = map[string]extform.Allowed{"say": {}}
 	}
-	writeExtension(t, home, "demo", demoManifest, map[string]string{"demo.sh": demoScript})
+	writeExtension(t, home, "demo", demoManifest, nil)
+	progtest.Script(t, filepath.Join(home, "demo", "demo.sh"), demoScript)
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 	if err := coretest.SaveExtension(lay, "demo", extform.Record{Allowed: allowed,
 		Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(home, "demo")}}); err != nil {
