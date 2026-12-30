@@ -21,11 +21,12 @@ Options: `--root /tmp/nblive-<letters and digits>` (default a new random name), 
 may be open after the restart; repeat or use commas), `--turns` (the turn steps below; off by default, since they
 spend usage), `--turn-wait 10m` (how long one turn may take to end), `--model <name>` (the model of the instance's
 folders), `--expire-in 3m` (the expiry the expiring folder is added with, 1m to 30m), `--from <full path>` (an older
-nestbox, which installs the instance and is then updated to the build under test; see [An update](#an-update---from)).
+nestbox, which installs the instance and is then updated to the build under test, taken back and updated again; both are
+builds for tests; see [An update](#an-update---from)).
 
 How long it takes: without `--turns` the steps take some minutes, at least the expiry plus up to a minute (the
 expiry's wait overlaps the steps between the add and the wait); with `--turns` add the time the seven prompts take, with
-`--from` about 6 minutes.
+`--from` a few more.
 
 ## How the instance is kept apart
 
@@ -54,14 +55,15 @@ expiry's wait overlaps the steps between the add and the wait); with `--turns` a
 install (on a pseudo-terminal, `--entry`), every query command in plain form, add of `work`, add of `expiring` with
 an expiry and without the question (`--expires 3m --expire-action remove --yes`), the settings of `work`, the extension's
 steps, the turn steps with `--turns`, the removal of the extension, the backup steps, disable, enable,
-restart of `work`, what a program without a terminal may do, usage, the report's cost, the wait for the expiry,
+restart of `work`, an update with nothing newer (without `--from`), what a program without a terminal may do, usage, the report's cost, the wait for the expiry,
 install again, a bootout and bootstrap of the instance's system service with the data kept, the record of the Remote Control sessions, remove, uninstall `--purge`, and a look again 10
 seconds after it. Questions ending `[y/N]` are answered yes, and
-the keys for the menu of `extensions add` are typed once it is shown; a request for a login code is never
+in the menu of `extensions add` each row is found by its label as the menu shows it, so a row more or another order changes nothing; one
+that the run looks for and does not find fails the step; a request for a login code is never
 answered: the command is stopped and the run fails.
 
-With `--from` the run starts with the two versions, install, the add of `work`, the extension's first two steps and the
-update; the query commands and the rest follow, without those.
+With `--from` the run starts with the two versions, install, the add of `work`, the extension's first two steps, the
+update, the way back and the way forth; the query commands and the rest follow, without those.
 
 Each command is captured with its command line, standard output (`1>`) and standard error (`2>`) apart, exit code,
 start time and duration, followed by its checks. The login is the real one, so its account and any e-mail address are left out,
@@ -70,58 +72,49 @@ and so are the answers of `report --json` and `settings --verbose --json`, which
 ## An update (`--from`)
 
 The older nestbox installs the instance, adds `work` and the extension, and the extension sends its first message; then the
-instance is updated to the build under test, and every step after that, from the query commands on, is the new version's. The two
-steps of the extension are not run twice: what they left is checked after the update.
+instance is updated to the build under test with `nestbox update`, taken back with `nestbox install --version` and brought to
+the new version again the same way. Every step after that, from the query commands on, is the new version's. The two
+steps of the extension are not run twice: what they left is checked after each change of version.
 
-The build under test needs a version above the older one's, since a build has none by itself. From the repository's root:
+Both executables are builds for tests of a release version, since only those take a release from a site and a key of the run,
+and the build under test has the higher one. From the repository's root:
 
 ```
-cd go && go build -trimpath -ldflags "-s -w -X nestbox/internal/app.version=0.5.0" -o /full/path/to/nestbox .
+cd go && go build -trimpath -ldflags "-s -w -X nestbox/internal/app.version=0.5.1 -X nestbox/internal/app.testBuild=1" -o /full/path/to/nestbox .
 ```
 
-It should also be above every published release: once its update mode is `auto` the instance looks for one, as any host does.
+The older one is from 0.5.0 on: the data of a version before it is of an earlier form.
 
-**How it changes over.** nestbox fetches and checks only signed releases, so a local build cannot come in as one. The run puts
-it where nestbox puts a release (`<data>/versions/nestbox/<version>/nestbox`) and, while the system service is stopped, writes
-into the keeper's state file (`<data>/run/keeper-state.json`) the trial that a warden asks the keeper for in an update. The older
-keeper goes on with that trial at its start, as after a restart of the host in the middle of an update, and what follows
-is nestbox's own: the new warden on trial, each service restarted when idle, the new keeper on trial, `bin/nestbox` last. So
-that the services of the older version run before the new warden comes, the first two of the trial's three starts say
-nothing (a small script beside the build), and the older keeper starts the services by itself after 90 seconds.
+The run serves both versions as signed releases on 127.0.0.1, each with its checksums, their signature and its `release.json`, by a
+key made for the run. The commands get the variables that name the site and the key. The warden, which does the
+update, has them from its system service: the run stops the service, writes the variables into its definition, starts it and
+puts install's own text back. Before install the run writes `update.nestbox` `off` into `host.toml`, so that neither version
+takes a release by itself. The steps:
 
-`nestbox install` of the newer build over the running instance would be simpler, but is another change-over: it moves
-`bin/nestbox` first and restarts the whole system service, so no service of the older version ever meets the new
-warden, the older keeper never runs it, and neither is on trial.
-
-Before install the run writes `update.nestbox` `off` (the older version is not to update itself to a release meanwhile) and
-`update.trial` `1m` into `host.toml`. The steps:
-
-- **The two versions**: `version --json` of both executables; both are of the form X.Y.Z, the second above the first.
-- **What the older version holds**: `version`, `status`, `folders` and `settings` as JSON, in its own form (the run reads the
-  form before `--verbose`, schema 1, and the present one); both folders are online and `update.trial` is `1m`. The rows of
+- **The two versions**: `version --json` of both executables; both are builds for tests of the form X.Y.Z, the first from 0.5.0
+  on, the second above it.
+- **What the older version holds**: `version`, `status` and `folders` as JSON; both folders are online. The rows of
   `changes`, `inbox`, `events` and `sessions` with `--all` and of `folders history` are kept, the extension's message among them.
-- **The new version starts beside the older services**: the change above. Up to 3 minutes for the older keeper to start the
-  services and as long for the new warden to answer; then up to the online wait plus the minute for which a new warden looks for
-  the services' start options, until both folders are online and no service runs the older version. All of it is read with the
-  older command, which is still at `bin/nestbox`: each answer lists both folders, and so do its `folders --json` and
-  `folders` at the first answer. The capture says at which moment which service still ran the older version. Each service's
-  last restart is one for `nestbox_update`: nobody else restarted it.
-- **The keeper and `bin/nestbox` follow**: the older command sets `update.nestbox` to `auto` at the new warden (with `off`
-  the keeper stays the older one), and its `version --json` names the new version as `switching_to`. Until `bin/nestbox` is
-  the new version, up to four trials plus the online wait, its answers list both folders; the new version is never on the
-  keeper's list of failed ones. Then both folders are online again.
-- **After the update**: `version --json` and `status --verbose --json` (schema 3) give the new version, nothing switching
-  and no folder on another one; `folders` lists both; `ps` shows a keeper and a warden of the new version and no process of the
-  older one; every row kept is there, `update.trial` is still `1m`, the extension and its delivery item are there and its message is
-  unread and next to come in; no event is open that was not before, and none is `nestbox_rolled_back`.
+- **The release site**: as above; both folders are online again.
+- **The update**: `nestbox update` ends with 0 and says that nestbox is updated from the older version to the new one. It looks
+  for a new Claude Code on its own site too, and takes one that is out.
+- **Back to the older version**: `install --version <older>`, without a question. Then **to the new one again**: `install --version <new>`.
+- **After each of the three**: `version --json` and `status --verbose --json` give the version, nothing switching and no folder on
+  another one; `bin/nestbox` is a link to it; both folders are online and `folders` lists them; `ps` shows a keeper and a
+  warden of it and no process of the other one; every row kept is there; the extension and its delivery item are
+  there and its message waits; no event is open that was not before, and none is `nestbox_rolled_back`.
 
 At the end the checks after uninstall hold for both versions: the service is not loaded and no process runs from the run
 folder, where the instance's copies of both lie.
 
-What it does not show: the check for a release, its signature, download and placing, and the warden's request to the keeper; the
-end of the older warden while the services run on (here the keeper starts them without one); an update that waits for
-a busy folder; and what a session of an older service can do with the new warden. The warden takes hooks and tool calls
-only from the processes of a session, so that needs a model turn that is under way in such a service while the new warden runs.
+What it does not show: the release site of the project and its key; an update from a version before 0.5.0, whose data is
+converted; an update of its own accord (`auto`), which waits for a busy folder; and a switch that does not work and goes back.
+
+### An update with nothing newer
+
+Without `--from`, after the restart of `work`, `nestbox update` runs as it is: it ends with 0, names Claude Code, and the instance
+is as it was, on the same version of nestbox. Claude Code is looked for on its own site and taken where a newer one is out, so
+this step needs the network and can take some minutes. nestbox itself is not checked by a build that has no release key.
 
 ## The expiry
 
@@ -163,10 +156,11 @@ so that it never reaches the account's own nestbox. These steps need no model tu
 
 - `extensions add`, in its menu: it sends to `work`, and its messages come in there at the next turn. `extensions --json`
   gives it as `ok`, and `folders --json` gives `work` a delivery item for it.
-- `api send --from livecheck --to work`, twice with one `--id`: the inbox of `work` holds the message once, unread, its next step
-  `next_turn`. The same to the entry, which was not chosen, ends with 3.
+- `api send --from livecheck --to work`, twice with one `--id`: the inbox of `work` holds the message once, `unclaimed`: it names no
+  session, so it waits until one asks for it. The same to the entry, which was not chosen, ends with 3.
 - A second message is marked `read`, which nestbox tells the extension by running its program. The program first ends
-  with 6, as if the outside were away: `inbox` shows `retry` for the item. After `extensions update livecheck` it is
+  with 6, as if the outside were away: `inbox` shows `retry` for the item. The extension's folder then gets a new version;
+  after `extensions update livecheck`, which takes it up, the item is
   tried at once, before the time `retry` gave, and what the program kept is the status `done` of that message, given
   by nestbox itself in the extension's data folder.
 - `extensions remove`, after the turn steps: the extension and its delivery item are gone, its folder is still there.
@@ -198,7 +192,7 @@ them again before it uninstalls, when the data location is still there.
 Two steps after `add` and its status add `mail` and have the messages of its sessions come in (`settings set
 folder.deliver "[{way = 'next_turn'}]" --folder mail`; `folders --json` gives the list). Turn 5 sends to the session
 `mail/1`, so one of `mail` must be open by then: open it in the Claude app where the service has started none. Then seven steps, each needing a model turn of a
-session of the instance, and `remove mail --now` after them. The tool cannot give a Remote Control session input
+session of the instance, a message that begins a turn by itself, and `remove mail --now` after them. The tool cannot give a Remote Control session input
 itself, so each step pauses: it prints, on standard output and in the
 capture, which session gets which one-line prompt (the session by its address and its title at the pause) and that in
 the Claude app the session is found by its Remote Control environment's name, `<host>/<folder>`, not by its title,
@@ -211,7 +205,7 @@ turn has ended, which it takes from either of two things:
 - for turns 2 to 7, the turn's work is in nestbox's own records (turn 2: a pending change of `blacklist.settings` from
   the entry's session in `changes --json`; turn 3: the message in `inbox --folder work --verbose --json` from that session; turn
   4: a reply to it from a session of `work` in `inbox --all --verbose --json`; turn 5: the message in `inbox --folder mail
-  --verbose --json` from the session of turn 4; turn 6: a `delivered` step in the message's history, after it was written and
+  --verbose --json` from the session of turn 4; turn 6: the message read by a session, after it was written and
   after the turn steps began; turn 7: the message for the extension in `inbox --all --verbose --json`) and
   the session that did it is idle with a model reply or signal not earlier than that record. This finds a turn given so early that the baseline already held it.
 
@@ -253,20 +247,24 @@ What each turn checks:
    applied at once with none) with an item no Claude Code setting has. `changes` holds one pending change; the tool
    confirms it at its pseudo-terminal with `changes confirm <id>`; `changes --all` records it applied and confirmed by
    the terminal; `settings` shows the item; `settings set blacklist.settings []` at the pseudo-terminal sets it back.
-3. The entry calls `inbox_send` to `work`. `inbox --folder work --all` lists the message unread (or already read by a session,
+3. The entry calls `inbox_send` to `work`. `inbox --folder work --all` lists the message waiting (or already read by a session,
    when turn 4 was given before this check, which the capture says), from the entry's session.
-4. A session of `work` reads it and replies. `inbox --all` lists the message no longer unread and one reply to it from
+4. A session of `work` reads it and replies. `inbox --all` lists the message read or answered and one reply to it from
    a session of `work`.
-5. The same session of `work` calls `inbox_send` to `mail`. `inbox --folder mail --all` lists the message unread (or already
+5. The same session of `work` calls `inbox_send` to `mail`. `inbox --folder mail --all` lists the message waiting (or already
    read by a session, when turn 6 was given before this check), from that session.
 6. A session of `mail` takes a turn whose prompt names no message. `inbox --all --verbose --json`: the message is `read`, its
-   `session` is that session, and its history has a `delivered` step by that session after the message's
-   `written` step and after the turn steps began (the hook brought it in at the turn's start); the session's transcript holds the message's text. The tools the session
+   `session` is that session, and it became so after the message was written
+   and after the turn steps began (the hook brought it in at the turn's start); the session's transcript holds the message's text. The tools the session
    called, if any, are written into the capture.
 7. The session of `work` calls `inbox_send` to the extension. `inbox --all --verbose --json`: the message is answered, and the extension's
    answer `live-check-done: live-check-job` is for that session, its next step `next_turn`. What the program kept is that
-   message, from that session. The message the extension had sent before came into that session at the start of a turn
-   (turn 4), and is read.
+   message, from that session.
+
+Then **a message comes in by itself**, with no prompt from anyone: `settings set folder.deliver` gives `work` one item, which brings
+what the extension sends into the session of turns 4, 5 and 7 as a turn of its own (`automatic`; `folders --json` gives the list), and
+`api send --from livecheck --to work` sends a message. Within `--turn-wait` it is `read` by that session, and the session is idle
+again. The item is taken out whatever was found. This turn spends usage like the others.
 
 `--model <name>` writes `"model": "<name>"` into `.claude/settings.json` of the entry folder and of `work` (and `mail`
 with `--turns`), before install. The run makes the entry folder for it, so install takes it as a folder that was there:
@@ -286,11 +284,11 @@ run's folders, which the clean-up removes.
 - The entry and the added folder are online within the online wait after install, add, enable, restart, the
   second install and the system service's start; the folder is disabled after disable and gone after remove.
 - The expiry, the settings and the report as JSON, a program without a terminal, the extension's messages,
-  the backup and restore, and with `--turns` the delivery list and the delivery, as above.
+  the backup and restore, and with `--turns` the delivery list, the delivery and the message that comes in by itself, as above.
 - After install the status names the instance's own system service and host name, the definition file exists, the
   service is loaded, the installed copy exists.
 - After the restart no event is open but those allowed.
-- With `--from`, the update as above.
+- With `--from`, the update, the way back and the way forth, as above; without it, the update with nothing newer.
 - No output uses machine(s) or server(s), outside text in quotes, text after `said: `, the
   phrase "machine-readable" and Claude Code's own "MCP servers", counted beside its settings' keys too.
 - Plain-form output carries no escape code; on the terminal no line is wider than the window, the one-line
@@ -326,6 +324,5 @@ for whoever archives them in the app.
 
 `go test ./...` runs the tool's logic against a stand-in of the program and launchd (which also gives the turns itself),
 and its runner against small shell scripts. It never starts nestbox, Claude Code or a launchctl that changes anything.
-With `--from` the stand-in plays both versions, each with its own form of JSON, and the keeper's and warden's part of the
-update from the files the run writes. It shows no menu: whether the keys typed into the one of `extensions add` still
-choose what they are meant to is seen in a live run only.
+With `--from` the stand-in plays both versions and takes each from the run's site as a release. The menu is answered against
+stand-ins that draw it as the program does, one of them at a real pseudo-terminal.

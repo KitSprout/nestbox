@@ -28,7 +28,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 )
@@ -95,7 +94,7 @@ func (r *rcRecord) env(id, folder string) {
 
 // addList adds the sessions of sessions --all --json.
 func (r *rcRecord) addList(d sessionsDoc) {
-	for _, row := range append(slices.Clone(d.Sessions), d.Older...) {
+	for _, row := range d.Sessions {
 		sfx := suffixOf(row.ID)
 		if sfx == "" {
 			continue
