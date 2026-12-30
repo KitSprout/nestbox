@@ -78,9 +78,9 @@ func (r *rolling) toServices(change func(*switchlog.Journal)) *switchlog.Journal
 }
 
 // trialStands waits until the warden was told when its trial ends.
-func (r *rolling) trialStands() *ipc.SwitchState {
-	r.t.Helper()
-	return r.waitFor("the end of the trial", func(m ipc.Message) bool {
+func (h *harness) trialStands() *ipc.SwitchState {
+	h.t.Helper()
+	return h.waitFor("the end of the trial", func(m ipc.Message) bool {
 		return m.Type == ipc.TypeSwitchState && !m.Switch.EndsAt.IsZero()
 	}).Switch
 }
@@ -804,7 +804,7 @@ func TestAnUpdateWhoseKeeperIsKilledInEachStage(t *testing.T) {
 	specs := []ipc.LaunchSpec{shSpec("a", sleepy)}
 	h.send(ipc.Message{Type: ipc.TypeSetState, ID: "1", Specs: specs})
 	first := h.waitState("a", ipc.StateRunning)
-	h.mustSwitch(aSwitch(func(j *switchlog.Journal) { byItself(j); j.Trial.Seconds = 60 }))
+	h.mustSwitch(aSwitch(byItself))
 	cut := func(left ipc.ServiceProc, version string) {
 		t.Helper()
 		if err := svc.kill(); err != nil {
@@ -825,6 +825,8 @@ func TestAnUpdateWhoseKeeperIsKilledInEachStage(t *testing.T) {
 	h.sayHello("warden", switchTo)
 	h.send(ipc.Message{Type: ipc.TypeSetState, ID: "2", Specs: specs})
 	second := h.waitState("a", ipc.StateRunning)
+	h.trialStands()
+	h.pass(trialOfUpdate)
 	h.waitSwitchState(switchlog.StageServices, false)
 	cut(second, switchTo) // no service runs, so nothing is waited for
 	if j := readJournal(t, l); j.Stage != switchlog.StageStart || j.Trial.Attempts != 1 || len(j.Trial.Failures) != 0 {
@@ -838,6 +840,8 @@ func TestAnUpdateWhoseKeeperIsKilledInEachStage(t *testing.T) {
 	if a := h.request(ipc.Message{Type: ipc.TypeSwitchCanary, ID: "c", Canary: &ipc.SwitchCanary{OK: true}}); !a.OK {
 		t.Fatal(a.Error)
 	}
+	h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h"}) // from the first on the trial counts
+	h.pass(trialOfUpdate)
 	eventually(t, "the end of the second trial", func() bool {
 		h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h"})
 		return readJournal(t, l).Result != nil
