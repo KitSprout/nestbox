@@ -278,6 +278,13 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 				}) {
 					t.Fatalf("no update began\n%s", m.logLines("nestbox.", "keeper."))
 				}
+				if !eventually(func() bool { // no command is answered between the two wardens
+					w, err := proc.System().Get(m.wardenPID())
+					return err == nil && runsVersion(w, newVersion)
+				}) {
+					t.Fatalf("the new version's warden never ran\n%s", m.logLines("nestbox.", "keeper."))
+				}
+				m.waitStatus()
 				if out, code := m.onTerminal("update"); code != 0 || !strings.Contains(out, "nestbox is updated from "+oldVersion+" to "+newVersion+".") {
 					t.Errorf("nestbox update beside it: exit %d\n%s", code, out)
 				}
