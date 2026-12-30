@@ -286,10 +286,10 @@ func (m *Part) Unbegun() (*items.Switch, func()) {
 }
 
 // Why is why the switch s did not take, "" where nothing says it.
-func (m *Part) Why(s *items.Switch) string { return whyOf(s.Code, s.Detail) }
+func (m *Part) Why(s *items.Switch) string { return whyOf(s.Outcome, s.Code, s.Detail) }
 
-func whyOf(code, detail string) string {
-	if w := codeWords[code]; w != "" && (detail == "" || code == switchlog.CodeCutOff) {
+func whyOf(outcome, code, detail string) string {
+	if w := codeWords[code]; w != "" && (detail == "" || code == switchlog.CodeCutOff && outcome == switchlog.OutcomeReturned) {
 		return w
 	}
 	if detail == "" {
@@ -300,7 +300,7 @@ func whyOf(code, detail string) string {
 
 // whyNot is the stage in which a switch ended that did not take, and why.
 func whyNot(r *switchlog.Result) string {
-	why := whyOf(r.Code, r.Detail)
+	why := whyOf(r.Outcome, r.Code, r.Detail)
 	if why == "" {
 		return r.Stage
 	}
@@ -314,7 +314,7 @@ func (m *Part) lastTry() string {
 	if r := m.run; r != nil && r.p.State == runEnded && r.p.Outcome == outcomeFailed && r.p.To != "" {
 		words, at = "the last try failed: "+trimStop(r.p.Error), r.ended
 	} else if releases.Compare(m.dropped, m.c.Version()) > 0 {
-		words, at = "the update to "+m.dropped+" was dropped: nestbox restarted before it began", m.droppedAt
+		words, at = "the update to "+m.dropped+" was dropped: "+notBegun, m.droppedAt
 	}
 	last := m.st.LastSwitch
 	if j := m.c.Facts().Switch(); j != nil && j.Kind != switchlog.KindClaude && j.Result != nil {
