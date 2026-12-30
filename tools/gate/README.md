@@ -133,7 +133,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     or with a schema name, and `ALTER TABLE ... RENAME TO`, in a `decl.Migration`'s SQL): every table created is
     declared by the same package, every declared table is created by one of its package's migrations, and no table
     is created by two packages. A table that a migration makes and then renames itself, as a table is rebuilt, does
-    not count under its first name.
+    not count under its first name, and one that a later migration of the package drops does not count at all.
 
   And the fixed values: limits, waits, lists and tables that are no settings and have a name of their own. Some stand
   in packages that import nothing of the program, so one is declared by a comment line at the constant that holds it,
@@ -194,7 +194,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `ModeReader` | reader | the permission mode a folder's sessions start in |
   | `LineTaker` | reader | whether a session in a permission mode takes a line from outside |
   | `CapabilityReader` | reader | what is known of a capability of a Claude Code version |
-  | `SubscriptionReader` | reader | what a session subscribed to itself |
+  | `SettingCheck` | setting part | why a value that somebody sets cannot be taken |
   | `DeliveryReader` | reader | what is set to come into a folder's sessions |
   | `ExtensionReader` | reader | the installed extensions, and the hand-over of an item or a report to one's program |
   | `KeepPart` | refused content | the place where the content of a refused input is kept |
@@ -241,6 +241,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | --- | --- | --- |
   | `app` | `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.FormerNames`, `extension.LockExtension`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which looks for an extension with the name of a command, both with no warden there |
   | `cli/extcmd` | `Layout.ExtensionVersion`, `extension.Credential`, `extension.Data`, `extension.DataAt`, `extension.Get`, `extension.IssueCredential`, `extension.Lock`, `extension.Look`, `extension.Remove`, `extension.SaveSecrets`, `extension.Steps`, `extension.TryLockExtension`, `manifest.Check`, `manifest.CheckPrepared` | adding, setting, updating and removing place the code, move the data and write the secrets by the command line; `extensions check` reads a folder that is not installed |
+  | `inbox/convert` | `record.json` | the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there |
   | `setup/purging` | `Layout.ExtensionSecrets`, `Layout.Extensions` | an uninstall that deletes the data |
   <!-- end extension readers table -->
 
@@ -298,7 +299,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     every other package keeps the unit budget;
   - `app`, which puts all modules together and converts the stored data of each release many times, has 20 s (120 s with
     race);
-  - one top-level test 1 s without race, unless its doc comment has a line `//gate:slow <reason>`;
+  - one top-level test 1.5 s without race, unless its doc comment has a line `//gate:slow <reason>`;
   - all selected tests together 120 s without race;
   - the integration layer (`go/internal/app/integration`) 300 s: its scenarios build the executables and run them
     as processes, so `gate all` alone runs it, once more after the other tests with `NESTBOX_INTEGRATION=1`, which

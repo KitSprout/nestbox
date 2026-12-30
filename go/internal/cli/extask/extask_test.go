@@ -201,10 +201,9 @@ func TestAnUpdateThatBringsABackgroundServiceAsks(t *testing.T) {
 	}
 }
 
-// An extension that sends messages has them come in as chosen: Automatic
-// starts at every 30 minutes and shows its timing, which says what each
-// delivery costs and where a folder's mode stops it; Ask first starts at
-// immediately.
+// An extension that sends messages has them come in as chosen: Scheduled alone has a
+// timing, which starts at every 30 minutes; what costs a turn says so, and where a
+// folder's mode stops it.
 func TestMessageDeliveryAndItsTimingAreChosen(t *testing.T) {
 	m, err := manifest.Parse([]byte(extdir.Head("chat", "1.0.0", "b")+`,
 		"messages": {"send": "what others write"}}`), "")
@@ -223,10 +222,10 @@ func TestMessageDeliveryAndItsTimingAreChosen(t *testing.T) {
 		return a, ok, plain(frames[len(frames)-2]), plain(drawn.String())
 	}
 	folders := up + up + up + enter + down + " " + enter // web
-	automatic := down + enter + down + down + enter
-	a, ok, last, all := run(folders + automatic + down + enter + down + enter + down + down + enter)
-	if !ok || a.Delivery != "auto" || a.Every != "1h" || !strings.Contains(last, "Message delivery   automatic\n  Delivery timing    every hour\n") {
-		t.Fatalf("automatic: %v %+v\n%s", ok, a, last)
+	scheduled := down + enter + down + down + down + enter
+	a, ok, last, all := run(folders + scheduled + down + enter + down + enter + down + down + enter)
+	if !ok || a.Delivery != "scheduled" || a.Every != "1h" || !strings.Contains(last, "Message delivery   scheduled\n  Delivery timing    every hour\n") {
+		t.Fatalf("scheduled: %v %+v\n%s", ok, a, last)
 	}
 	for _, said := range []string{"Every 30 minutes", "Each delivery spends one turn of usage.",
 		"The sessions of web start in default mode, where a turn of its own stops at the first permission question."} {
@@ -237,33 +236,32 @@ func TestMessageDeliveryAndItsTimingAreChosen(t *testing.T) {
 	if strings.Contains(all, "of docs") {
 		t.Error("a folder it does not send to was named")
 	}
-	a, _, last, _ = run(folders + automatic + enter + down + enter + down + down + down + enter)
-	if a.Delivery != "ask" || a.Every != "" || !strings.Contains(last, "Delivery timing    immediately\n") {
+	a, _, last, _ = run(folders + scheduled + enter + down + enter + down + down + enter)
+	if a.Delivery != "ask_first" || a.Every != "" || strings.Contains(last, "Delivery timing") {
 		t.Fatalf("ask first: %+v\n%s", a, last)
 	}
 	a, _, last, _ = run(folders + down + enter + down + enter + down + down + enter)
-	if a.Delivery != "turn" || !a.Rechosen || strings.Contains(last, "Delivery timing") {
+	if a.Delivery != "next_turn" || !a.Rechosen || strings.Contains(last, "Delivery timing") {
 		t.Fatalf("next turn: %+v\n%s", a, last)
 	}
 	// Sent to docs, whose sessions start in dontAsk, the choice says so.
 	_, _, _, all = run(up + up + up + enter + down + down + " " + enter + down + enter + esc + esc)
 	if !strings.Contains(strings.Join(strings.Fields(all), " "), "The sessions of docs start in dontAsk mode, which denies the question, "+
-		"so Automatic and Ask first come in at the next turn there.") {
+		"so with Ask first they come in when you next speak there.") {
 		t.Error("the dontAsk folder is not named")
 	}
 }
 
 // An installed extension's menu starts with how its messages come in now.
 func TestTheMenuStartsWithHowTheMessagesComeInNow(t *testing.T) {
-	k := Asker{Into: []string{"entry", "web"}, Ways: map[string]extension.DeliveryWay{"entry": {When: "auto", Every: "1h"}, "web": {When: "ask"}}}
-	if d, e := k.Present([]string{"web"}); d != "ask" || e != "" {
+	k := Asker{Ways: map[string]extension.DeliveryWay{"entry": {Way: "scheduled", Every: "1h"}, "web": {Way: "ask_first"}, "docs": {Way: "manual"}}}
+	if d, e := k.Present([]string{"web"}); d != "ask_first" || e != "" {
 		t.Errorf("into web, whatever the entry has: %q %q", d, e)
 	}
 	if d, _ := k.Present([]string{"docs"}); d != Manual {
 		t.Errorf("not into docs: %q", d)
 	}
-	k.Ways = nil
-	if d, _ := k.Present([]string{"web"}); d != "turn" {
-		t.Errorf("as written before: %q", d)
+	if d, e := k.Present([]string{"docs", "entry"}); d != "scheduled" || e != "1h" {
+		t.Errorf("as in the first that they come into: %q %q", d, e)
 	}
 }

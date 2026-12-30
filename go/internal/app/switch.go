@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -284,6 +285,9 @@ func (s *switching) convert(ctx context.Context, j *switchlog.Journal) error {
 	for _, p := range list.Absent {
 		c.saved[p] = true
 	}
+	if err := c.loadLines(); err != nil {
+		return err
+	}
 	if err := s.takeCopy(ctx, c, j.From); err != nil {
 		return err
 	}
@@ -291,6 +295,11 @@ func (s *switching) convert(ctx context.Context, j *switchlog.Journal) error {
 	if err := s.canConvert(forms); err != nil {
 		return err
 	}
+	// The database comes last: the settings take in what it holds in the earlier form.
+	slices.SortStableFunc(forms, func(a, b decl.HostForm) int {
+		last := func(f decl.HostForm) int { return map[bool]int{true: 1}[f.Name == store.FormatName] }
+		return last(a) - last(b)
+	})
 	database := false
 	for _, f := range forms {
 		if !f.NeedsConversion() {
@@ -302,7 +311,7 @@ func (s *switching) convert(ctx context.Context, j *switchlog.Journal) error {
 		if f.Name == store.FormatName {
 			database, err = true, s.convertDatabase(ctx, c)
 		} else {
-			err = s.convertFiles(c, f)
+			err = s.convertFiles(ctx, c, f)
 		}
 		if err != nil {
 			return fmt.Errorf("converting %s: %w", f.Label, err)
@@ -324,7 +333,11 @@ func (s *switching) convert(ctx context.Context, j *switchlog.Journal) error {
 	if err := s.point("recording"); err != nil {
 		return err
 	}
-	if err := switchlog.WriteRecord(s.lay, s.clk, j.ID, s.version, c.lines); err != nil {
+	recorded, err := switchlog.ReadRecord(s.lay, j.ID)
+	if err == nil && len(recorded) == 0 { // else it was cut off after this
+		err = switchlog.WriteRecord(s.lay, s.clk, j.ID, s.version, c.lines)
+	}
+	if err != nil {
 		return fmt.Errorf("recording what was converted: %w", err)
 	}
 	return nil
@@ -469,12 +482,30 @@ func (s *switching) convertDatabase(ctx context.Context, c *conversion) error {
 			if err := s.runConverters(c, store.FormatName, from); err != nil {
 				return err
 			}
+			if err := c.keepLines(); err != nil {
+				return err
+			}
 			return s.point("in the database")
 		}})
 	return err
 }
 
-func (s *switching) convertFiles(c *conversion, f decl.HostForm) error {
+// convertFiles converts a format of files, beside the database as it is.
+func (s *switching) convertFiles(ctx context.Context, c *conversion, f decl.HostForm) error {
+	opened := false
+	err := store.Read(ctx, s.lay.DB(), func(tx *sql.Tx) error {
+		opened = true
+		c.tx = tx
+		defer func() { c.tx = nil }()
+		return s.convertFilesTo(c, f)
+	})
+	if !opened && (errors.Is(err, store.ErrMissing) || store.Damaged(err)) { // it has no copy, and the start tells of it
+		return s.convertFilesTo(c, f)
+	}
+	return err
+}
+
+func (s *switching) convertFilesTo(c *conversion, f decl.HostForm) error {
 	for from := f.Form; from < f.Writes; from++ {
 		if err := s.runConverters(c, f.Name, from); err != nil {
 			return err
@@ -520,6 +551,52 @@ type conversion struct {
 	saved map[string]bool // the paths the copy of the data holds or names as absent
 	tx    *sql.Tx
 	lines []switchlog.Line
+	// kept is how many of the lines are in the file beside the copy of the data, and
+	// earlier how many of them a conversion that was cut off left there.
+	kept, earlier int
+}
+
+func (c *conversion) linesFile() string {
+	return filepath.Join(c.s.lay.BackupSet(c.set), "converted.json")
+}
+
+// loadLines takes up what a conversion that was cut off had found: what it converted
+// says nothing of that any more.
+func (c *conversion) loadLines() error {
+	b, there, err := fsx.ReadIfExists(c.linesFile())
+	if err != nil || !there {
+		return err
+	}
+	if err := json.Unmarshal(b, &c.lines); err != nil {
+		return fmt.Errorf("%s: %w", c.linesFile(), err)
+	}
+	c.kept, c.earlier = len(c.lines), len(c.lines)
+	return nil
+}
+
+// keepLines writes down what was found, before anything is changed by it.
+func (c *conversion) keepLines() error {
+	if c.kept == len(c.lines) {
+		return nil
+	}
+	b, err := json.Marshal(c.lines)
+	if err == nil {
+		err = fsx.WriteFile(c.linesFile(), b, layout.FileMode)
+	}
+	if err != nil {
+		return fmt.Errorf("what was converted: %w", err)
+	}
+	c.kept = len(c.lines)
+	return nil
+}
+
+// add notes a line, unless a conversion that was cut off did.
+func (c *conversion) add(l switchlog.Line) {
+	if !slices.ContainsFunc(c.lines[:c.earlier], func(was switchlog.Line) bool {
+		return was.What == l.What && was.Entry == l.Entry && was.Text == l.Text
+	}) {
+		c.lines = append(c.lines, l)
+	}
 }
 
 func (c *conversion) Set() string    { return c.set }
@@ -545,7 +622,7 @@ func (c *conversion) mayChange(path string) error {
 
 // Write keeps the mode of a file that is there.
 func (c *conversion) Write(path string, data []byte) error {
-	if err := c.mayChange(path); err != nil {
+	if err := errors.Join(c.mayChange(path), c.keepLines()); err != nil {
 		return err
 	}
 	to, mode := c.place(path), fs.FileMode(layout.FileMode)
@@ -561,7 +638,7 @@ func (c *conversion) Write(path string, data []byte) error {
 }
 
 func (c *conversion) Remove(path string) error {
-	if err := c.mayChange(path); err != nil {
+	if err := errors.Join(c.mayChange(path), c.keepLines()); err != nil {
 		return err
 	}
 	if err := os.Remove(c.place(path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -571,11 +648,11 @@ func (c *conversion) Remove(path string) error {
 }
 
 func (c *conversion) Count(what string, entries int) {
-	c.lines = append(c.lines, switchlog.Line{What: what, Entries: entries})
+	c.add(switchlog.Line{What: what, Entries: entries})
 }
 
 func (c *conversion) Changed(what, entry, text string, tell bool) {
-	c.lines = append(c.lines, switchlog.Line{What: what, Entry: entry, Text: text, Tell: tell})
+	c.add(switchlog.Line{What: what, Entry: entry, Text: text, Tell: tell})
 }
 
 // countTable records how many rows a table has; one that is not there has no

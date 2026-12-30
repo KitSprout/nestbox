@@ -148,7 +148,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.LineTaker(m.takesLine))
 	c.Contribute(core.ModeReader(m.startMode))
-	c.Contribute(core.SettingPart(m.askingSays))
+	c.Contribute(core.SettingPart(m.inboundSays))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) {
 		m.publishEnviron()
 		c.Services().InvalidateSpecs()

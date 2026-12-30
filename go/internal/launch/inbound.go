@@ -4,9 +4,8 @@ package launch
 // that asks the user about waiting messages. Claude Code lets a line from
 // outside into a session by itself, but not where permission questions are
 // skipped: there it takes it only with its setting crossSessionInbound at
-// accept, which nestbox's settings file gives such a service while the question
-// is wanted, or a subscription brings messages in by itself or asks first, and
-// neither the user nor a managed file sets a value.
+// accept, which nestbox's settings file gives such a service while an item of its
+// delivery list has nestbox begin turns there, and neither the user nor a managed file sets a value.
 
 import (
 	"encoding/json"
@@ -16,7 +15,6 @@ import (
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/core"
-	"nestbox/internal/core/question"
 	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
 )
@@ -25,11 +23,10 @@ import (
 const (
 	inboundKey    = "crossSessionInbound"
 	inboundAccept = "accept"
-	dontAskMode   = "dontAsk"
 )
 
 // deliveryKeys are the keys of the lists of what comes into the sessions.
-var deliveryKeys = []string{"defaults.subscribe", "entry.subscribe", "folder.subscribe"}
+var deliveryKeys = []string{"defaults.deliver", "entry.deliver", "folder.deliver"}
 
 // settingsOf reads Claude Code's settings in effect in a folder, less the
 // service's own file; dir is the folder's path where no spec holds it yet.
@@ -64,7 +61,7 @@ func (m *Module) startMode(folder string) string {
 // at once, and is no reason to restart a service for what stands of it in the file. s
 // gives the mode that the service starts in.
 func (m *Module) letsIn(s *settings.Set, folder, dir string) bool {
-	if question.After.Get(m.c.Settings()).Off && !core.DeliveryOf(m.c, folder).Turns {
+	if !core.DeliveryOf(m.c, folder).Turns {
 		return false
 	}
 	set, ok := m.settingsOf(folder, dir)
@@ -86,7 +83,7 @@ func (m *Module) letsIn(s *settings.Set, folder, dir string) bool {
 }
 
 // takesLine reports whether a session of the folder's running service takes the
-// line now and can ask; mode is its permission mode, "" when no hook gave it
+// line now; mode is its permission mode, "" when no hook gave it
 // yet and the one it starts in counts.
 func (m *Module) takesLine(folder, mode string) bool {
 	set, ok := m.settingsOf(folder, "")
@@ -97,9 +94,6 @@ func (m *Module) takesLine(folder, mode string) bool {
 	if mode == "" {
 		mode = start
 	}
-	if mode == dontAskMode {
-		return false // Claude Code denies the question there
-	}
 	set.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())}
 	if v, ok := ccsettings.ReadEffective(set, start).Setting(inboundKey); ok {
 		var s string
@@ -108,20 +102,10 @@ func (m *Module) takesLine(folder, mode string) bool {
 	return start != bypassMode && mode != bypassMode
 }
 
-// askingSays names, once inbox.waiting_notice_after was turned on or a
-// subscription that brings messages in by itself was set, the folders where
-// the line waits for the service's next start.
-func (m *Module) askingSays(key, _ string) string {
-	what := ""
-	switch {
-	case key == question.After.Name():
-		if question.After.Get(m.c.Settings()).Off {
-			return ""
-		}
-		what = "it asks"
-	case slices.Contains(deliveryKeys, key):
-		what = "messages come in by themselves or are asked about"
-	default:
+// inboundSays names, once a delivery list was changed, the folders where the line
+// waits for the service's next start.
+func (m *Module) inboundSays(key, _ string) string {
+	if !slices.Contains(deliveryKeys, key) {
 		return ""
 	}
 	var wait []string
@@ -134,5 +118,6 @@ func (m *Module) askingSays(key, _ string) string {
 		return ""
 	}
 	slices.Sort(wait)
-	return fmt.Sprintf("Where permission questions are skipped %s only from the service's next start: %s.", what, strings.Join(wait, ", "))
+	return fmt.Sprintf("Permission questions are skipped in %s, so until its service starts again nestbox begins no turn there and messages come in "+
+		"when you next speak there.", strings.Join(wait, ", "))
 }

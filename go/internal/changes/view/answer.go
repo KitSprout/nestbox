@@ -39,7 +39,7 @@ type FolderValues struct {
 	PermissionMode string          `json:"permission_mode" doc:"the permission mode a new session starts in; one that a running session was switched to is not shown" is:"text or null"`
 	Sandbox        string          `json:"sandbox" doc:"on or off" is:"text or null"`
 	Model          string          `json:"model" doc:"the model set, if one is" is:"text or null"`
-	Subscribe      json.RawMessage `json:"subscribe" doc:"its subscriptions, a list as folder.subscribe takes it"`
+	Deliver        json.RawMessage `json:"deliver" doc:"its delivery list in effect, as folder.deliver takes it"`
 	Messaging      string          `json:"messaging" doc:"its messaging scope" is:"text or null"`
 	Inbound        string          `json:"inbound" doc:"Claude Code's crossSessionInbound, if it is set" is:"text or null"`
 	NotRead        []string        `json:"not_read" doc:"the names of the fields of this object that could not be read"`
@@ -160,7 +160,7 @@ func Answer(reply json.RawMessage, verbose bool) (any, error) {
 		a.Nestbox = append(a.Nestbox, x)
 	}
 	for _, f := range s.Folders {
-		x := FolderValues{Folder: f.Folder, PermissionMode: f.PermissionMode, Sandbox: f.Sandbox, Model: f.Model, Subscribe: f.Subscribe,
+		x := FolderValues{Folder: f.Folder, PermissionMode: f.PermissionMode, Sandbox: f.Sandbox, Model: f.Model, Deliver: f.Deliver,
 			Messaging: f.Messaging, Inbound: f.Inbound, NotRead: f.Unread}
 		for _, name := range f.Unread {
 			*map[string]*string{"permission_mode": &x.PermissionMode, "sandbox": &x.Sandbox, "model": &x.Model, "inbound": &x.Inbound}[name] = ""

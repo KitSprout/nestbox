@@ -69,7 +69,7 @@ type Paths struct {
 	Data     string // the data location
 	Entry    string // the entry's working folder (install creates it)
 	Work     string // the folder the run adds
-	Mail     string // the folder with a subscription the turn steps add
+	Mail     string // the folder with a delivery list the turn steps add
 	Expire   string // the folder the run adds with an expiry
 	Backup   string // the backup destination
 	Restored string // where the restore writes
@@ -107,7 +107,7 @@ type Paths struct {
 // workName is the short name of the folder the run adds.
 const workName = "work"
 
-// mailName is the short name of the folder that subscribes to messages
+// mailName is the short name of the folder whose sessions get their messages
 // (with the turn steps); expireName the one added with an expiry.
 const (
 	mailName   = "mail"
@@ -259,7 +259,7 @@ func (c Config) turnsText() string {
 		return "off (--turns adds them; they spend usage)"
 	}
 	return fmt.Sprintf("on, %d turns, each may take %s; the folder %s (%s) is added for them", len(turnPrompts), c.TurnWait,
-		mailName, "subscribing to messages")
+		mailName, "whose sessions get their messages at their next turn")
 }
 
 func (c Config) modelText() string {

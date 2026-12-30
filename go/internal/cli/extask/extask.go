@@ -11,7 +11,6 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/menu"
 	"nestbox/internal/decl"
-	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
@@ -22,10 +21,9 @@ type Answers struct {
 	Settings map[string]string
 	Allowed  map[string]extension.Allowed
 	// Sending is what was chosen for its messages, without the credential;
-	// nil when it has none. Delivery is how they come into the conversations
-	// of the folders it sends to: Manual, or a subscription's when (turn,
-	// auto or ask; another one written by hand is kept as it is); Every, with
-	// auto or ask, how long they gather first, "" not at all.
+	// nil when it has none. Delivery is how they come into the sessions
+	// of the folders it sends to, a way of folder.deliver's items; Every, with
+	// scheduled, how long they gather, "" for a timing written by hand.
 	Sending  *extension.Sending
 	Delivery string
 	Every    string
@@ -60,12 +58,10 @@ type Asker struct {
 	// Gains: what the record of the installed extension does not know is
 	// shown as adding gives it, not as it is now, which is off.
 	Gains bool
-	// Into are the folders whose conversations the installed extension's
-	// messages come into now, Ways how in each (Heard); Covered those that
-	// subscribe to every message sent to them; Halts those whose permission
+	// Ways are how the installed extension's messages come into each folder now
+	// (Heard); Halts are the folders whose permission
 	// mode stops a turn of its own at a permission question, Refuses those
 	// whose mode denies the question.
-	Into, Covered  []string
 	Ways           map[string]extension.DeliveryWay
 	Halts, Refuses []string
 	// Service: the menu of an installed extension has the row that turns its
@@ -75,26 +71,23 @@ type Asker struct {
 
 // Heard takes in where and how the extension's messages come in now.
 func (k *Asker) Heard(d extension.DeliveryReply) {
-	k.Into, k.Covered, k.Ways, k.Halts, k.Refuses = d.Into, d.Covered, d.Ways, d.Halts, d.Refuses
+	k.Ways, k.Halts, k.Refuses = d.Ways, d.Halts, d.Refuses
 }
 
-// Present is how the messages come into the conversations of folders now,
-// as in the first of them they come into: Manual when into none of them.
+// Present is how the messages come into the sessions of folders now, as in the first of
+// them where they do: Manual where they come into none.
 func (k Asker) Present(folders []string) (delivery, every string) {
-	i := slices.IndexFunc(folders, func(f string) bool { return slices.Contains(k.Into, f) })
-	if i < 0 {
-		return Manual, ""
+	for _, f := range folders {
+		if w := k.Ways[f]; w.Way != "" && w.Way != Manual {
+			return w.Way, w.Every
+		}
 	}
-	w := k.Ways[folders[i]]
-	if w.When == "" {
-		return events.WhenTurn, ""
-	}
-	return w.When, w.Every
+	return Manual, ""
 }
 
-// Manual: an extension's messages come into no conversation by themselves;
+// Manual: an extension's messages come into no session by themselves;
 // they are found by asking.
-const Manual = ""
+const Manual = extension.WayManual
 
 // Everywhere lets Claude run an action in every conversation; what adding
 // gives.
@@ -119,7 +112,7 @@ func (k Asker) Defaults(m *manifest.Manifest) (a Answers, missing []string) {
 		a.Allowed[c.Name] = Everywhere
 	}
 	if m.Messages != nil {
-		a.Sending = &extension.Sending{Handling: extension.HandlingData, From: takesFrom(m)}
+		a.Sending, a.Delivery = &extension.Sending{Handling: extension.HandlingData, From: takesFrom(m)}, Manual
 		if m.Messages.Send != "" {
 			missing = append(missing, sendsTo) // the folders have no default
 		}
@@ -207,7 +200,7 @@ func messageRows(m *manifest.Manifest, a Answers) [][2]string {
 	}
 	rows := [][2]string{{sendsTo, to}, {comesIn, deliveryText(a.Delivery)}}
 	if timed(a.Delivery) {
-		rows = append(rows, [2]string{timedAt, strings.ToLower(timings[max(slices.Index(everies, a.Every), 0)])})
+		rows = append(rows, [2]string{timedAt, timingText(a.Every)})
 	}
 	return append(append(rows, [2]string{areWhat, are}), from...)
 }
@@ -215,30 +208,32 @@ func messageRows(m *manifest.Manifest, a Answers) [][2]string {
 // The ways an extension's messages come in, as the menu offers them, and
 // their timings.
 var (
-	deliveries = []string{Manual, events.WhenTurn, events.WhenAuto, events.WhenAsk}
-	delivered  = []string{"Manual", "Next turn", "Automatic", "Ask first"}
-	everies    = []string{"", "15m", "30m", "1h"}
-	timings    = []string{"Immediately", "Every 15 minutes", "Every 30 minutes", "Every hour"}
+	deliveries = []string{Manual, extension.WayNextTurn, extension.WayAutomatic, extension.WayScheduled, extension.WayAskFirst}
+	delivered  = []string{"Manual", "Next turn", "Automatic", "Scheduled", "Ask first"}
+	everies    = []string{"15m", "30m", "1h"}
+	timings    = []string{"Every 15 minutes", "Every 30 minutes", "Every hour"}
 )
 
-// Offered says whether delivery is one of the ways the menu offers.
-func Offered(delivery string) bool { return slices.Contains(deliveries, delivery) }
-
 // timed says whether messages that come in as delivery have a timing.
-func timed(delivery string) bool { return delivery == events.WhenAuto || delivery == events.WhenAsk }
+func timed(delivery string) bool { return delivery == extension.WayScheduled }
 
 // deliveryText is how messages come in, as the row shows it.
 func deliveryText(delivery string) string {
+	if delivery == "" {
+		delivery = Manual
+	}
 	if i := slices.Index(deliveries, delivery); i >= 0 {
 		return strings.ToLower(delivered[i])
 	}
-	switch delivery {
-	case events.WhenStart:
-		return "when a new session starts"
-	case events.DoNotice: // an item written by hand with do notice
-		return "a notice line only"
-	}
 	return delivery
+}
+
+// timingText is when scheduled messages come in, as the row shows it.
+func timingText(every string) string {
+	if i := slices.Index(everies, every); i >= 0 {
+		return strings.ToLower(timings[i])
+	}
+	return "as the folder's list says"
 }
 
 func (k Asker) valueText(s manifest.Setting, v string, ok bool) string {
@@ -561,21 +556,15 @@ func (n *asked) messages(name, row string) {
 			s.From = extension.Allowed{All: a.All, Folders: a.Folders}
 		}
 	case comesIn:
-		about := "Manual: they wait in the inbox until they are asked for. Next turn: they come into a conversation of the " +
-			"folder when you next speak there. Automatic: an idle conversation there gets them in a turn of its own once " +
-			"you have not spoken there for a while. Ask first: an idle conversation there asks you whether to bring them in."
-		if covered := n.chosen(n.k.Covered); len(covered) > 0 {
-			about += " " + strings.Join(covered, ", ") + " subscribes to every message sent to it, so they come in there at " +
-				"the next turn either way."
-		}
+		about := "Manual: they wait in the inbox until they are asked for. The other ways bring in what the extension sends to a " +
+			"session; a message for a folder alone waits until an item of folder.deliver names a session. Next turn: when you next speak " +
+			"there. Automatic: as they arrive, in a turn of their own. Scheduled: together at set times, in a turn of their own. Ask " +
+			"first: the session asks you whether to bring them in."
 		about += n.modes()
-		cur := slices.Index(deliveries, n.a.Delivery)
-		if cur < 0 { // one written by hand: the nearest is offered
-			cur = 1
-		}
+		cur := max(slices.Index(deliveries, n.a.Delivery), 0)
 		if i, ok := n.Pick("How do its messages come into conversations?", about, delivered, cur); ok && deliveries[i] != n.a.Delivery {
 			n.a.Delivery, n.a.Every, n.a.Rechosen = deliveries[i], "", true
-			if n.a.Delivery == events.WhenAuto { // a turn of its own at most every half hour unless chosen otherwise
+			if timed(n.a.Delivery) {
 				n.a.Every = "30m"
 			}
 		}
@@ -628,7 +617,7 @@ func (n *asked) modes() string {
 	}
 	if refuses := n.chosen(n.k.Refuses); len(refuses) > 0 {
 		out += " The sessions of " + strings.Join(refuses, ", ") + " start in dontAsk mode, which denies the question, so " +
-			"Automatic and Ask first come in at the next turn there."
+			"with Ask first they come in when you next speak there."
 	}
 	return out
 }

@@ -51,8 +51,8 @@ const unraidRootEnv = "NESTBOX_TEST_UNRAID_ROOT"
 // in the test build.
 const inboxDropEnv = "NESTBOX_TEST_INBOX_DROP"
 
-// questionQuickEnv is a length of time that stands for inbox.waiting_notice_after
-// while that is on: a scenario cannot wait an hour. Read only in the test
+// questionQuickEnv is a length of time that stands for the times after which the
+// inbox looks at a session again: a scenario cannot wait an hour. Read only in the test
 // build.
 const questionQuickEnv = "NESTBOX_TEST_QUESTION_AFTER"
 

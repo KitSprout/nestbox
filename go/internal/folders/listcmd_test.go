@@ -69,7 +69,7 @@ func TestTheFolderListCommandDeclaresItsColumnsAndKey(t *testing.T) {
 	for _, col := range c.List.Columns {
 		heads = append(heads, col.Head)
 	}
-	if got := strings.Join(heads, " | "); got != "FOLDER | PATH | STATE | EXPIRES | ON EXPIRY | SUBSCRIBE" {
+	if got := strings.Join(heads, " | "); got != "FOLDER | PATH | STATE | EXPIRES | ON EXPIRY | DELIVER" {
 		t.Fatalf("columns %s", got)
 	}
 }
@@ -102,8 +102,8 @@ func TestTheFolderListShowsWhatIsSetToComeIntoEachFolder(t *testing.T) {
 	w.h.Decode(w.h.Call(coretest.Terminal(), false, folders.OpList, nil), &got)
 	want := map[string][]any{core.EntryFolder: w.delivery[core.EntryFolder], web: w.delivery[web], api: {}}
 	for _, f := range got.Folders {
-		if !reflect.DeepEqual(f.Subscribe, want[f.Short]) {
-			t.Errorf("%s has %v, want %v", f.Short, f.Subscribe, want[f.Short])
+		if !reflect.DeepEqual(f.Deliver, want[f.Short]) {
+			t.Errorf("%s has %v, want %v", f.Short, f.Deliver, want[f.Short])
 		}
 	}
 }
