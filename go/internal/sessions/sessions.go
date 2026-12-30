@@ -8,6 +8,7 @@
 package sessions
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
@@ -142,7 +144,17 @@ func (m *Module) Start(c core.Core) error {
 	m.ending = map[string]*session{}
 	err := c.Tx(func(tx *store.Tx) error {
 		cs, err := loadSessions(tx, stateActive)
+		var removed map[string]bool
+		if len(cs) > 0 {
+			removed = m.removedFolders(tx)
+		}
 		for _, cv := range cs {
+			if removed[cv.folder] { // as an earlier version left it
+				if err := markFolderRemoved(tx, cv.folder, c.Now()); err != nil {
+					return err
+				}
+				continue
+			}
 			if cv.kind == kindHand {
 				// A session opened by hand is never live: only its
 				// record is kept, as when it is registered while the warden
@@ -240,8 +252,8 @@ func (m *Module) onSignal(s core.Signal) {
 		if err != nil {
 			return err
 		}
-		if cv.kind == kindBackground && cv.state == stateFolderRemoved {
-			return nil // it is about to be stopped
+		if cv == nil || cv.state == stateFolderRemoved {
+			return nil // it is about to be stopped, or has been: its last hooks come after the removal
 		}
 		users := hooktext.FromUserAfter(sig.Prompt, cv.tr.Box == activity.BoxAnswered || cv.tr.Box == activity.BoxShown)
 		cv.tr = activity.Apply(cv.tr, sig, now)
@@ -430,10 +442,14 @@ func fromUser(sig activity.HookSignal, transcript string) bool {
 	return !system
 }
 
-// session finds the session, registering it when it is new.
+// session finds the session, registering it when it is new; nil for one of a folder that
+// was removed.
 func (m *Module) session(tx *store.Tx, id, folder string, now time.Time) (*session, error) {
 	if cv := m.sessions[id]; cv != nil {
 		return cv, nil
+	}
+	if m.removedFolders(tx)[folder] {
+		return nil, nil
 	}
 	cv, err := loadSession(tx, id)
 	if err != nil || cv != nil {
@@ -806,6 +822,20 @@ func (m *Module) onService(fc facts.Change) {
 	m.judge()
 }
 
+// removedFolders are the folders that were removed, by the record of that; none where it
+// cannot be read.
+func (m *Module) removedFolders(tx *store.Tx) map[string]bool {
+	recs, err := records.Folders(m.c, tx)
+	if err != nil && !errors.Is(err, records.ErrNoReader) {
+		m.c.Log().WarnErr("sessions.folder_removed", logx.Code(err, "db_read"), "the removed folders could not be read")
+	}
+	out := map[string]bool{}
+	for _, k := range recs.Known {
+		out[k.Short] = k.Retired
+	}
+	return out
+}
+
 // onFolderRemoved marks the removed folder's sessions.
 func (m *Module) onFolderRemoved(data any) {
 	r, ok := data.(core.FolderRemoved)
@@ -815,8 +845,7 @@ func (m *Module) onFolderRemoved(data any) {
 	err := m.c.Tx(func(tx *store.Tx) error { return markFolderRemoved(tx, r.Short, m.c.Now()) })
 	if err != nil {
 		m.c.Log().WarnErr("sessions.folder_removed", logx.Code(err, "session_save_failed"),
-			"the removed folder's sessions could not be marked", "folder", r.Short)
-		return
+			"the removed folder's sessions could not be marked", "folder", r.Short) // the next start marks them
 	}
 	for id, cv := range m.sessions {
 		if cv.folder == r.Short {
