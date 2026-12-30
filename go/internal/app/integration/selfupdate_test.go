@@ -383,6 +383,7 @@ func TestAfterAnInstallOverAnOlderVersionEveryServiceRunsTheNewOne(t *testing.T)
 // stopped, and an event says so.
 func TestAFailedUpdateRollsBackWithAnEventAndServicesOnline(t *testing.T) {
 	scenario(t)
+	since := realClock.Now()
 	broken := []byte("#!/bin/sh\ncase \"$1\" in version) echo '{\"version\":\"" + newVersion + "\"}' ;; *) exit 1 ;; esac\n")
 	m, records := installed(t, func(s *fakerelease.NestboxSite) { s.Publish(newVersion, broken) })
 	first := m.services(records)
@@ -403,6 +404,8 @@ func TestAFailedUpdateRollsBackWithAnEventAndServicesOnline(t *testing.T) {
 		t.Fatalf("the service stopped: runs %+v", m.services(records))
 	}
 	m.waitEntry("online", isOnline)
+	m.toldAs(t, fault{since: since, logged: []string{`"op":"switch.end"`, `"outcome":"returned"`}, event: "nestbox_rolled_back",
+		says: "The switch to nestbox " + newVersion + " failed at its stage warden (start_failed)", state: "online"})
 	m.manager.down()
 }
 

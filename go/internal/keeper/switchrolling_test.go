@@ -253,6 +253,40 @@ func TestAnUpdateAskedForWaitsForNoTrial(t *testing.T) {
 	h.waitResult(switchlog.OutcomeDone, switchlog.StageDone, "")
 }
 
+// untried is an automatic update whose trial is turned off.
+func untried(j *switchlog.Journal) {
+	byItself(j)
+	j.Trial = nil
+}
+
+// With the trial turned off an automatic update waits for no time either, but for the idle
+// services as always: the link moves with the first health that the new keeper answers.
+func TestAnAutomaticUpdateWithoutATrialGoesOnAtTheFirstWord(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	r := startRolling(t, l)
+	r.mustSwitch(aSwitch(untried))
+	r.newWarden(1)
+	r.waitSwitchState(switchlog.StageServices, false)
+	j := readJournal(t, l)
+	if !j.WaitsIdle() || j.Trial.EndsAt != nil {
+		t.Errorf("the journal: %+v, %+v", j.WaitingFor, j.Trial)
+	}
+	if a := r.proceed(j.ID); !a.OK {
+		t.Fatal(a.Error)
+	}
+	r.waitExec(r.execs, l.NestboxExe(switchTo))
+	h, _ := nextKeeper(t, l)
+	h.keeperHello()
+	h.helloTo()
+	h.request(ipc.Message{Type: ipc.TypeSwitchCanary, ID: "c", Canary: &ipc.SwitchCanary{Folder: "a", OK: true}})
+	h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h"})
+	h.waitResult(switchlog.OutcomeDone, switchlog.StageDone, "")
+	if got, _ := os.Readlink(l.Bin()); got != l.NestboxExe(switchTo) {
+		t.Errorf("bin/nestbox names %s", got)
+	}
+}
+
 // Each way in which the new warden fails: it is tried as often as the switch
 // has attempts, then the warden before runs again. No service stops.
 //
@@ -302,7 +336,10 @@ func TestANewWardenThatFails(t *testing.T) {
 			r.untilResult() // written once there is room
 		}, code: switchlog.CodeNotRecorded, detail: "the stage services could not be written down", once: true},
 	} {
-		for caller, change := range map[string]func(*switchlog.Journal){"by itself": byItself, "asked for": askedFor} {
+		for caller, change := range map[string]func(*switchlog.Journal){"by itself": byItself, "by itself without a trial": untried, "asked for": askedFor} {
+			if caller == "by itself without a trial" && name != "no hello" {
+				continue // nothing of the trial is in these
+			}
 			if name == "its file" && caller == "asked for" {
 				continue // its one attempt is refused before anything ends
 			}

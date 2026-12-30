@@ -74,10 +74,13 @@ func TestAServiceRefusedItsSignInMakesTheLoginReadAndTheEntryNeedsAction(t *test
 	m.waitLoginRead()
 	c.Auth = map[string]any{"loggedIn": false, "authMethod": "none"}
 	c.Service.AuthFailed = true
+	since := realClock.Now()
 	steerAs(t, m, records, c)
 	m.waitEntryOnline("needing action for the login", func(e map[string]any) bool {
 		return e["state"] == "needs_action" && e["reason"] == "login_invalid"
 	})
+	m.toldAs(t, fault{since: since, folder: "entry", logged: []string{`"op":"core.hold"`, `"reason":"login_invalid"`}, state: "needs_action", reason: "login_invalid"})
+	m.toldAs(t, fault{since: since, logged: []string{`"op":"login.state"`, `"to":"invalid"`}, event: "login_invalid", says: "it is logged out"})
 	if n := len(m.openEvents("login_invalid")); n != 1 {
 		t.Fatalf("%d login_invalid events open, want 1\n%s", n, m.logLines("login", "online.cause"))
 	}

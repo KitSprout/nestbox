@@ -236,6 +236,7 @@ func TestASwitchToAVersionThatNeverComesOnlineIsRolledBack(t *testing.T) {
 	m, records, release := claudeSiteHost(t, fakeclaude.Service{Unregistered: true})
 	m.startSystemService()
 	m.waitEntry("online", isOnline)
+	since := realClock.Now()
 	release()
 	if !eventually(func() bool {
 		r := m.command("events", "--all", "--json")
@@ -248,6 +249,9 @@ func TestASwitchToAVersionThatNeverComesOnlineIsRolledBack(t *testing.T) {
 	if runs := m.services(records); len(runs) < 3 {
 		t.Fatalf("expected the old, the new and the old service again: %+v", runs)
 	}
+	m.toldAs(t, fault{since: since, logged: []string{`"op":"claude.version"`, `"version":"` + nextClaude + `"`, `"state":"bad"`, `"reason":"not_online"`}})
+	m.toldAs(t, fault{since: since, folder: "entry", logged: []string{`"op":"claude.rollout"`, `"attr_kind":"return"`}, event: "version_rolled_back",
+		says: "Claude Code " + nextClaude + " failed (not_online)", state: "online"})
 	m.stopSystemService()
 }
 

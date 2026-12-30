@@ -228,7 +228,7 @@ func TestAFolderOnTheHostDefaultGetsAListOfItsOwn(t *testing.T) {
 			t.Errorf("%q was not shown", s)
 		}
 	}
-	if code, left, _ = p.run("y", "changes", "revert", p.records(t)[0].ID); code != 0 && !strings.HasSuffix(p.lists(t), "git -\ndocs -") {
+	if code, left, _ = p.run("y", "changes", "revert", p.records(t)[0].ID); code != 0 || !strings.HasSuffix(p.lists(t), "git -\ndocs -") {
 		t.Errorf("reverted: %d %q\n%s", code, left, p.lists(t))
 	}
 }

@@ -14,6 +14,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
 	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/extensions/tables"
@@ -256,8 +257,10 @@ func TestAWayBackGoesByWhatIsOnTheHost(t *testing.T) {
 func TestAnInstallThatNeedsAYesSaysOfWhenTheCopyIs(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 9, 14, 10, 0, 0, time.UTC)
-	f := installForm(outcome.Report{Outcome: outcome.NeedsConfirmation, CopyAt: at})
-	if f.Outcome != "needs_confirmation" || f.CopyAt == nil || *f.CopyAt != "2026-12-09T14:10:00Z" {
+	f := installForm(outcome.Report{Outcome: outcome.NeedsConfirmation, CopyAt: at,
+		Extensions: []switchlog.Extension{{Name: "notes", Version: "1.2.0", Problems: []string{"it needs nestbox 0.5.0", "go.sh is missing"}}}})
+	if f.Outcome != "needs_confirmation" || f.CopyAt == nil || *f.CopyAt != "2026-12-09T14:10:00Z" ||
+		!slices.Equal(f.Extensions, []console.InstallExtension{{Name: "notes", Version: "1.2.0", Reason: "it needs nestbox 0.5.0; go.sh is missing"}}) {
 		t.Errorf("%+v", f)
 	}
 	if f := installForm(outcome.Report{Outcome: outcome.Installed}); f.CopyAt != nil {
