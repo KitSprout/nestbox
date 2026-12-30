@@ -460,6 +460,9 @@ func (m *Module) revertDirect(r confirm.Record) (json.RawMessage, error) {
 			rv.Keys = append(rv.Keys, k)
 		}
 	}
+	if len(rv.Keys)+len(rv.List.Adds)+len(rv.List.Removes) == 0 { // only comments or the layout
+		return nil, &api.Error{Code: "not_revertible", Exit: api.ExitError, Message: fmt.Sprintf("Change %s changed nothing, so there is nothing to undo.", r.ID)}
+	}
 	return json.Marshal(stored.Direct{File: dc.File, Revert: rv})
 }
 
