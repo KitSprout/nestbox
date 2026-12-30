@@ -307,6 +307,10 @@
     "en": "a length of time, at least 1h, or `off`",
     "to": "時間長度，至少是 1h，或 `off`"
   },
+  "values/a length of time, at least 1m, or `off`": {
+    "en": "a length of time, at least 1m, or `off`",
+    "to": "時間長度，至少是 1m，或 `off`"
+  },
   "blocked.retention/examples/1": {
     "en": "Keep refused messages for a week.",
     "to": "遭拒的訊息保留一週。"
