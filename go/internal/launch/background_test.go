@@ -931,7 +931,11 @@ func TestAnOpeningOfLongAgoIsLookedAtBeforeItIsGivenUp(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	r.h.Advance(time.Hour / 2) // the warden still knows it; the record does not
+	// None runs meanwhile: one that did would write down again what it knows of the session.
+	if err := r.h.W.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r.h.Clock.Advance(time.Hour / 2)
 	atStart := false
 	start := r.world.start
 	r.world.start = func(c core.Core) {
