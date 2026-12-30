@@ -435,11 +435,11 @@ Your claude.ai usage limit has reset. Continue the task you were working on when
 Stop hook blocking error from command "{{command}}": {{text}}
 </system-reminder>
 
-== open_session_record 2.1.358 2026-12-28 program
-{"pid":{{pid}},"sessionId":"{{session}}","status":"{{status}}","messagingSocketPath":"{{socket}}"}
+== open_session_record 2.1.358 2026-12-30 run
+{"pid":{{pid}},"procStart":"{{started}}","sessionId":"{{session}}","status":"{{status}}","messagingSocketPath":"{{socket}}"}
 
 == open_session_record/background 2.1.358 2026-12-29 run
-{"pid":{{pid}},"kind":"bg","name":"{{name}}","sessionId":"{{session}}","jobId":"{{job}}","status":"{{status}}","messagingSocketPath":"{{socket}}","bridgeSessionId":"{{bridge}}"}
+{"pid":{{pid}},"procStart":"{{started}}","kind":"bg","name":"{{name}}","sessionId":"{{session}}","jobId":"{{job}}","status":"{{status}}","messagingSocketPath":"{{socket}}","bridgeSessionId":"{{bridge}}"}
 
 == opened_job 2.1.358 2026-12-28 run
 {{job}}

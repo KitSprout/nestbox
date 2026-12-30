@@ -58,12 +58,14 @@ const Wait = coredecl.DeliveryAckWait
 // is no longer waited for, but it is nestbox's to stop once it is known.
 const Late = time.Hour
 
-// Of is the process among found that is the session's. One that began after the wait is
-// not: a person has gone on with the session by hand. false also where it is not clear
-// which of several it is.
-func (r Row) Of(found []claudecli.BackgroundSession) (s claudecli.BackgroundSession, ok bool) {
+// Of is the process among found, by now, that is the session's. One that began after the wait
+// is not: a person has gone on with the session by hand. While the wait goes on none did,
+// whatever its start says: the clock can have been set since. false also where it is not
+// clear which of several it is.
+func (r Row) Of(found []claudecli.BackgroundSession, now time.Time) (s claudecli.BackgroundSession, ok bool) {
+	waits := now.Sub(r.Began) < Wait
 	for _, f := range found {
-		if f.Start.After(r.Began.Add(Wait)) {
+		if !waits && f.Start.After(r.Began.Add(Wait)) {
 			continue
 		}
 		if ok {
@@ -189,7 +191,7 @@ func StopAll(ctx context.Context, a All) error {
 	for _, r := range rows {
 		for !r.Known() {
 			if r.Job = cmp.Or(r.Job, claudecli.OpenedJob(a.Output(r.Folder, r.Name.Seq), r.Name.Title)); r.Job != "" {
-				if s, ok := r.Of(claudecli.BackgroundSessions(a.ConfigDir, a.Proc, a.UID, r.Job)); ok {
+				if s, ok := r.Of(claudecli.BackgroundSessions(a.ConfigDir, a.Proc, a.UID, r.Job), a.Clock.Now()); ok {
 					r = r.Took(s)
 				}
 			}

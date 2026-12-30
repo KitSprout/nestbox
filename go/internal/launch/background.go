@@ -491,7 +491,7 @@ func (m *Module) judgeSession(s *ownSession, v seen) {
 		return
 	}
 	s.Job = v.job
-	if p, ok := s.Of(v.found); ok {
+	if p, ok := s.Of(v.found, now); ok {
 		m.sessionKnown(s, p)
 		return
 	}

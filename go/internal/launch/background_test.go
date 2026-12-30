@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -448,12 +449,42 @@ func TestTwoSessionsOpenedAtOnceAreToldApart(t *testing.T) {
 		return a.told && b.told
 	})
 	if a.err != nil || b.err != nil || a.s.PID == b.s.PID || a.s.ID == b.s.ID || a.s.Address != "box/alpha/1" || b.s.Address != "box/alpha/2" {
-		t.Fatalf("%+v and %+v", a, b)
+		t.Fatalf("%+v (%v) and %+v (%v)", a.s, a.err, b.s, b.err)
 	}
 	for _, s := range []opened.Session{a.s, b.s} {
 		if pidIn(r.folderOf(s)) != s.PID {
 			t.Errorf("%s is process %d", s.Address, s.PID)
 		}
+	}
+}
+
+// stepped is a process table read after the host's clock was set by so much: on Linux a start
+// is worked out by the clock at the first look.
+type stepped struct {
+	proc.Proc
+	by time.Duration
+}
+
+func (s stepped) Get(pid int) (proc.Info, error) {
+	i, err := s.Proc.Get(pid)
+	i.Start = i.Start.Add(s.by)
+	return i, err
+}
+
+// A session that nestbox has just opened is known, however the clock was set between its
+// record and the first look at it.
+func TestASessionJustOpenedIsKnownWhateverTheClockDid(t *testing.T) {
+	t.Parallel()
+	for _, by := range []time.Duration{5 * time.Second, time.Hour, -5 * time.Second, -time.Hour} {
+		t.Run(by.String(), func(t *testing.T) {
+			t.Parallel()
+			r := newRoomIn(t, fakeclaude.Control{}, []launch.Option{launch.WithProc(stepped{proc.System(), by})}, "alpha")
+			a := r.ask("alpha", "one")
+			r.pass("it is known or given up", func() bool { return a.told })
+			if a.err != nil || a.s.PID == 0 || pidIn(r.folderOf(a.s)) != a.s.PID {
+				t.Errorf("%+v (%v)", a.s, a.err)
+			}
+		})
 	}
 }
 
@@ -641,6 +672,12 @@ func TestNothingIsStoppedWhereAnotherProcessHasTheID(t *testing.T) {
 		t.Fatal(err)
 	}
 	of := filepath.Join(config, "sessions", strconv.Itoa(mine)+".json")
+	started := regexp.MustCompile(`"procStart":"[^"]*"`) // each process writes its own
+	own, err := os.ReadFile(of)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = started.ReplaceAll(b, started.Find(own))
 	if err := os.WriteFile(of, b, 0o600); err != nil {
 		t.Fatal(err)
 	}

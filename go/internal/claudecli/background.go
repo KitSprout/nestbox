@@ -143,7 +143,12 @@ func BackgroundSessions(configDir string, p proc.Proc, uid int, job string) []Ba
 			continue
 		}
 		i, err := p.Get(pid)
-		if err != nil || i.Ended || i.UID != uid || !proc.IsClaude(i) || written.Before(i.Start.Add(-time.Second)) {
+		if err != nil || i.Ended || i.UID != uid || !proc.IsClaude(i) {
+			continue
+		}
+		// The file's time counts only where the record does not name the start: the clock can
+		// have been set since it was written.
+		if its, sure := i.StartedAs(r.Started); !its && (sure || written.Before(i.Start.Add(-time.Second))) {
 			continue
 		}
 		out = append(out, BackgroundSession{OpenSession: r, PID: pid, Start: i.Start, Run: i.Run})

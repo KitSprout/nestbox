@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/proc"
 )
 
 // bridgeAfter is how long after its record a session of claude --bg has its
@@ -77,6 +79,16 @@ func recordPath() string {
 	return filepath.Join(filepath.Dir(filepath.Dir(projectDir())), "sessions", strconv.Itoa(os.Getpid())+".json")
 }
 
+// startOfOwn is the start of this process as Claude Code writes it into the record: on Linux
+// the ticks since the boot, else the time as ps prints it.
+var startOfOwn = sync.OnceValue(func() string {
+	i, _ := proc.System().Get(os.Getpid())
+	if _, ticks, linux := strings.Cut(i.Run, ":"); linux {
+		return ticks
+	}
+	return i.Start.UTC().Format(time.ANSIC)
+})
+
 // status puts the session's status into its record.
 func (cv *session) status(s string) { cv.changeRecord(func() { cv.state = s }) }
 
@@ -90,10 +102,10 @@ func (cv *session) changeRecord(change func()) {
 	if cv.socket == "" {
 		return
 	}
-	b := []byte(fill("open_session_record", "pid", strconv.Itoa(os.Getpid()), "session", cv.localID(),
+	b := []byte(fill("open_session_record", "pid", strconv.Itoa(os.Getpid()), "started", startOfOwn(), "session", cv.localID(),
 		"status", cv.state, "socket", inString(cv.socket)))
 	if cv.job != "" {
-		b = []byte(fill("open_session_record/background", "pid", strconv.Itoa(os.Getpid()), "session", cv.localID(), "job", cv.job, "name", inString(cmp.Or(cv.title, cv.job)),
+		b = []byte(fill("open_session_record/background", "pid", strconv.Itoa(os.Getpid()), "started", startOfOwn(), "session", cv.localID(), "job", cv.job, "name", inString(cmp.Or(cv.title, cv.job)),
 			"status", cv.state, "socket", inString(cv.socket), "bridge", inString(cv.bridge)))
 	}
 	p := recordPath()
