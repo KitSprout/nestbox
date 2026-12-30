@@ -804,7 +804,7 @@ func TestAMessageWhoseNoteFillsTheTextIsNamedOnce(t *testing.T) {
 		t.Fatal(e)
 	}
 	text := w.delivered("notes", "n1")
-	contains(t, text, "[nestbox message "+got.ID+" from extension:ci: it does not fit here with its note; read it whole with inbox_read "+got.ID)
+	contains(t, text, "[nestbox message "+got.ID+" from extension:ci: it does not fit here with its note; read it whole first, with inbox_read "+got.ID)
 	w.h.Advance(time.Hour)
 	w.wantLines(1, "after it")
 }

@@ -150,9 +150,11 @@ func Present(h Header, body string, max int) string {
 	return head + "\n" + note + h.answering() + "\n" + escape(body) + cut
 }
 
-// cutLine ends a body that was cut.
+// cutLine ends a body that was cut. It names the search, since in a session that nestbox
+// opened the first request of a turn that a wake begins lists no deferred tool, and Claude
+// said that it had none of that name.
 func cutLine(id string, missing, whole int) string {
-	return fmt.Sprintf("\n[cut: %d of its %d characters are missing; read it whole with inbox_read %s before anything is done about it]", missing, whole, id)
+	return fmt.Sprintf("\n[cut: %d of its %d characters are missing; read it whole first, with inbox_read %s (ToolSearch finds it)]", missing, whole, id)
 }
 
 // escape puts a fixed marker before every line of the content, so no line of
@@ -164,5 +166,5 @@ func escape(body string) string {
 
 // TooLong stands for a message whose note alone leaves no room for it.
 func TooLong(id, from string) string {
-	return fmt.Sprintf("[nestbox message %s from %s: it does not fit here with its note; read it whole with inbox_read %s before anything is done about it]", id, from, id)
+	return fmt.Sprintf("[nestbox message %s from %s: it does not fit here with its note; read it whole first, with inbox_read %s (ToolSearch finds it)]", id, from, id)
 }

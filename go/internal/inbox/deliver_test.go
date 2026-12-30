@@ -287,7 +287,7 @@ func TestOneMessageAloneComesInWholeAndOfSeveralEachIsCutAndSaysHowMuchIsMissing
 	}
 	got = w.turn("notes", "a")
 	for _, id := range three {
-		contains(t, got, "[cut: 2500 of its 4000 characters are missing; read it whole with inbox_read "+id+" before anything is done about it]")
+		contains(t, got, "[cut: 2500 of its 4000 characters are missing; read it whole first, with inbox_read "+id+" (ToolSearch finds it)]")
 	}
 	w.ack("notes", "a")
 	if w.state(three[2]) != "read" {
@@ -333,7 +333,7 @@ func TestATextAtTheLimitStaysWithinItBesideAnotherPart(t *testing.T) {
 	if n := len([]rune(got)); n > 9000 || !strings.HasPrefix(got, w.beside+"\n[nestbox message ") {
 		t.Fatalf("%d characters: %.60s", n, got)
 	}
-	contains(t, got, "read it whole with inbox_read "+id)
+	contains(t, got, "read it whole first, with inbox_read "+id)
 	w.beside = strings.Repeat("o", 9000)
 	w.h.Advance(time.Hour)
 	second := w.mustSend("s", "b", "no room for this")

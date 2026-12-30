@@ -27,7 +27,7 @@ func TestNoLineOfTheContentCanBeginLikeNestboxsOwnLinesAndALongBodyIsCutWithAPoi
 		}
 	}
 	cut := Present(Header{ID: "msg-1", From: "x"}, strings.Repeat("a", 50), 10)
-	if !strings.Contains(cut, "| "+strings.Repeat("a", 10)+"\n[cut: 40 of its 50 characters are missing; read it whole with inbox_read msg-1 before anything is done about it]") || strings.Contains(cut, strings.Repeat("a", 11)) {
+	if !strings.Contains(cut, "| "+strings.Repeat("a", 10)+"\n[cut: 40 of its 50 characters are missing; read it whole first, with inbox_read msg-1 (ToolSearch finds it)]") || strings.Contains(cut, strings.Repeat("a", 11)) {
 		t.Fatalf("cut: %q", cut)
 	}
 }
