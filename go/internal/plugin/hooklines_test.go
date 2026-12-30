@@ -145,19 +145,21 @@ func TestTheDebugLogsAreReadInAFolderOfAnyName(t *testing.T) {
 	}
 }
 
-// The hook that waits ends with 2 to wake its session. No other of nestbox's can: its shell
-// makes a 1 of it.
-func TestAWakeIsNoFailedHook(t *testing.T) {
+// The end of the hook that waits, by which it wakes its session, by the end of the session
+// or at Claude Code's limit, stands in the log in a form of its own, which names no plugin.
+// It is no failure, whatever its status.
+func TestTheEndOfTheHookThatWaitsIsNoFailure(t *testing.T) {
 	t.Parallel()
-	for ending, failed := range map[string]bool{
-		"SessionStart:startup [command hook 1] (plugin nestbox@inline) finished with status 2 (71000ms)": false,
-		"UserPromptSubmit [command hook] (plugin nestbox@inline) finished with status 2 (5ms)":           false,
-		"UserPromptSubmit [command hook] (plugin nestbox@inline) finished with status 1 (5ms)":           true,
-		"UserPromptSubmit [command hook] (plugin nestbox@inline) timed out after 5000ms (5035ms)":        true,
-		"Stop [command hook] (plugin nestbox@inline) finished with status 2 (5ms)":                       true,
+	for _, line := range []string{
+		`[DEBUG] Hooks: SessionStart:startup [command hook 2] (plugin nestbox@inline) moved to the background (3ms)`,
+		`[DEBUG] Hooks: Config-based async hook, backgrounding process async_hook_4711`,
+		`[ERROR] "Hook SessionStart:startup (SessionStart) error: status code 2\nstderr:\nnestbox: 1 message for this session; delivery k3x."`,
+		`[ERROR] "Hook UserPromptSubmit (UserPromptSubmit) error: status code 2\nstderr:\nnestbox: a line"`,
+		`[ERROR] Hook UserPromptSubmit (UserPromptSubmit) error: status code 137`,
+		`[ERROR] Hook SessionStart:startup (SessionStart) error: status code 143`,
 	} {
-		if _, is := parseHooksLine("2026-12-30T02:08:52.261Z [DEBUG] Hooks: " + ending); is != failed {
-			t.Errorf("%s: counts as failed %v", ending, is)
+		if f, is := parseHooksLine("2026-12-30T02:08:52.261Z " + line); is {
+			t.Errorf("%s: counts as failed: %+v", line, f)
 		}
 	}
 }

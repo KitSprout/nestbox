@@ -314,9 +314,6 @@ type HookEnded struct {
 	// Failed: a status that is not 0, a time-out, or a hook that did not start;
 	// "moved to the background" and "cancelled" are no failure.
 	Failed bool
-	// Woke: the status with which a hook registered with asyncRewake wakes its session, and
-	// with which any other blocks.
-	Woke bool
 }
 
 // HookEnd reads a line of a session's debug log about a hook of the plugin of
@@ -342,28 +339,18 @@ func (l DebugLine) HookEnd(plugin string) (HookEnded, bool) {
 	}
 	event, _, _ := strings.Cut(hook, ":")
 	ending = strings.TrimSpace(ending)
-	return HookEnded{Hook: hook, Event: event, Ending: ending, Failed: failedEnding(ending), Woke: endedWith(ending) == wokeStatus}, true
-}
-
-const wokeStatus = 2
-
-// endedWith is the exit status that a hook's ending names; -1 where it names none.
-func endedWith(ending string) int {
-	rest, finished := strings.CutPrefix(ending, endFinished)
-	rest, completed := strings.CutPrefix(rest, endCompleted)
-	word, _, _ := strings.Cut(rest, " ")
-	if n, err := strconv.Atoi(word); err == nil && (finished || completed) {
-		return n
-	}
-	return -1
+	return HookEnded{Hook: hook, Event: event, Ending: ending, Failed: failedEnding(ending)}, true
 }
 
 // failedEnding tells whether a hook's ending is one that counts as a
 // failure.
 func failedEnding(ending string) bool {
 	switch {
-	case endedWith(ending) > 0:
-		return true
+	case strings.HasPrefix(ending, endFinished), strings.HasPrefix(ending, endCompleted):
+		rest := strings.TrimPrefix(strings.TrimPrefix(ending, endFinished), endCompleted)
+		word, _, _ := strings.Cut(rest, " ")
+		n, err := strconv.Atoi(word)
+		return err == nil && n != 0
 	case strings.HasPrefix(ending, endTimedOut), strings.HasPrefix(ending, endNoStart):
 		return true
 	}
