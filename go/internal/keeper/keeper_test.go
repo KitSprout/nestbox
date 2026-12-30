@@ -343,13 +343,9 @@ func TestWardenWaitFallback(t *testing.T) {
 	h2.waitState("b", ipc.StateRunning)
 	waitLaunches(t, up, 2)
 	// The warden then sends a spec that differs only for b: a keeps running.
-	h2.drainEvents()
 	b2 := shSpec("b", sleepy+" #2")
 	h2.setState("2", []ipc.LaunchSpec{shSpec("a", sleepy), b2}, nil)
-	nb := h2.waitState("b", ipc.StateRunning)
-	if nb.SpecID != b2.SpecID {
-		t.Fatalf("b runs spec %s, want %s", nb.SpecID, b2.SpecID)
-	}
+	h2.waitRun(b2)
 	if !alive(a) {
 		t.Fatal("unchanged folder a was restarted")
 	}
