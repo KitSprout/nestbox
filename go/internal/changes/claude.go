@@ -105,7 +105,7 @@ func (m *Module) planWrite(cc stored.Claude, after *settings.Set, undoes bool) (
 			fmt.Sprintf("%s is covered by %s in blacklist.settings; nestbox never writes it.", cc.Path, e))
 	}
 	if readErr != nil {
-		return ccsettings.Write{}, nil, change.Refuse("settings_file_unwritable", fmt.Sprintf("%s cannot be read: %v", f.Path, readErr))
+		return ccsettings.Write{}, nil, change.Refuse("settings_file_unwritable", fmt.Sprintf("%s cannot be read: %v", values.Home(f.Path), readErr))
 	}
 	ops := cc.Ops()
 	if len(ops) != 1 {
@@ -128,7 +128,7 @@ func (m *Module) planWrite(cc stored.Claude, after *settings.Set, undoes bool) (
 			return w, nil, change.Refuse("settings_managed", err.Error())
 		case errors.Is(err, ccsettings.ErrNotJSON), errors.Is(err, ccsettings.ErrNotObject):
 			return w, nil, change.Refuse("settings_file_invalid", fmt.Sprintf("%s is not valid JSON or not an object; "+
-				"nothing was changed: %v", f.Path, err))
+				"nothing was changed: %v", values.Home(f.Path), err))
 		}
 		return w, nil, stored.Usage(err.Error())
 	}
@@ -220,7 +220,7 @@ func (m *Module) planClaudeRevert(undoes string, cc stored.Claude) (change.Plan,
 	}
 	content, err := ccsettings.Read(f)
 	if err != nil {
-		return change.Plan{}, change.Refuse("settings_file_unwritable", fmt.Sprintf("%s cannot be read: %v", f.Path, err))
+		return change.Plan{}, change.Refuse("settings_file_unwritable", fmt.Sprintf("%s cannot be read: %v", values.Home(f.Path), err))
 	}
 	var rev ccsettings.Reversal
 	add := len(cc.Add) > 0

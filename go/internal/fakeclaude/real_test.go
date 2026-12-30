@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/progtest"
 )
 
 // hookLogger writes a script that appends each hook call (its event and its
@@ -20,10 +21,7 @@ func hookLogger(t *testing.T, status int) (script, log string) {
 	t.Helper()
 	dir := t.TempDir()
 	script, log = filepath.Join(dir, "hook.sh"), filepath.Join(dir, "hooks.log")
-	body := "#!/bin/sh\necho \"$1 $2 $(cat)\" >> " + log + "\nexit " + strconv.Itoa(status) + "\n"
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, script, `echo "$1 $2 $(cat)" >> `+log+"\nexit "+strconv.Itoa(status))
 	return script, log
 }
 
@@ -499,12 +497,10 @@ func TestATitleFromAHookAndALaterRenameAreWrittenToTheSessionsTranscript(t *test
 	dir, logs, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	hooks := filepath.Join(t.TempDir(), "hooks.log")
 	script := filepath.Join(t.TempDir(), "hook.sh")
-	body := "#!/bin/sh\necho \"$1 $2 $(cat)\" >> " + hooks + "\n" +
+	body := "echo \"$1 $2 $(cat)\" >> " + hooks + "\n" +
 		"[ \"$2\" = SessionStart ] && echo '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"sessionTitle\":\"web/1\"}}'\n" +
 		"exit 0\n"
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, script, body)
 	exe, env := Setup(t, Control{Service: Service{Register: true, Session: &Session{
 		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Registered: everyHook, Turns: true, Transcript: true}}})
 	cmd, stop := startService(t, exe, env, cwd, logs)

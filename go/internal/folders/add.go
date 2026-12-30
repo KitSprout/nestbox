@@ -241,8 +241,8 @@ func (m *Module) resumePlan(e entry) change.Plan {
 	key, _ := m.trustKeyOf(e.Short, resolveLoose(e.Path))
 	return change.Plan{
 		Target:   "folder " + e.Short,
-		What:     fmt.Sprintf("finish adding %s from the first step not done", e.Path),
-		Sentence: fmt.Sprintf("Finish adding %s as %s from the first step not done, now.", e.Path, e.Short),
+		What:     fmt.Sprintf("finish adding %s from the first step not done", m.homeShort(e.Path)),
+		Sentence: fmt.Sprintf("Finish adding %s as %s from the first step not done, now.", m.homeShort(e.Path), e.Short),
 		Targets:  addTargets(resolveLoose(e.Path)), Folder: e.Short, NeedsConfirm: false,
 		Details: addDetails{Short: e.Short, Path: e.Path, TrustKey: key, CoversHome: coversHome(key, m.home()),
 			Expires: e.Expires, Resume: true},

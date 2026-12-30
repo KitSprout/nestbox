@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
 )
 
 // The change service lives in core/change; modules name its types there
@@ -84,7 +85,10 @@ func (h changeWarden) Kind(name string) (decl.ChangeKind, bool) {
 func (h changeWarden) Expiry() time.Duration          { return coredecl.KeyChangeExpiry.Get(h.w.set) }
 func (h changeWarden) ReadOthers(session string) bool { return h.w.facts.ReadOthers(session) }
 func (h changeWarden) Unreadable(file string) string  { return h.w.files.Unreadable(file) }
-func (h changeWarden) Address(session string) string  { return h.session(session).Address }
+func (h changeWarden) Home(path string) string {
+	return textfmt.HomePath(path, h.w.o.Layout.Home)
+}
+func (h changeWarden) Address(session string) string { return h.session(session).Address }
 func (h changeWarden) Mode(c change.Caller) string {
 	if mode := h.session(c.Session).Mode; mode != "" || h.w.readers.Mode == nil {
 		return mode

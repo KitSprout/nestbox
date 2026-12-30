@@ -5,6 +5,7 @@ package requests
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -61,6 +62,9 @@ func (c *Call) Args(v any) error {
 		return nil
 	}
 	if err := json.Unmarshal(c.args, v); err != nil {
+		if why, ok := decl.Misread(err); ok {
+			err = errors.New(why)
+		}
 		return logx.Code(fmt.Errorf("arguments of %s: %w", c.Op, err), api.CodeBadArgs)
 	}
 	return nil

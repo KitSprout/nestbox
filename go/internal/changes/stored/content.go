@@ -1,6 +1,7 @@
 package stored
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"nestbox/internal/api"
@@ -197,6 +198,29 @@ type Setting struct {
 	// Back is set for the revert of a change of plugin.by_hand: what Claude Code's user
 	// settings held.
 	Back *ccsettings.HandPlugin `json:"back,omitempty" set:"nestbox"`
+}
+
+// UnmarshalJSON takes a number and true or false as the value for their text, as a
+// session writes them.
+func (sc *Setting) UnmarshalJSON(b []byte) error {
+	type plain Setting
+	v := struct {
+		*plain
+		Value json.RawMessage `json:"value"`
+	}{plain: (*plain)(sc)}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	sc.Value = nil
+	switch raw := string(v.Value); {
+	case raw == "" || raw == "null":
+	case raw[0] == '[' || raw[0] == '{':
+		return Usage(fmt.Sprintf("The value of %s is a text as the settings file writes it, such as %q, %q or, for a list, %q; %s was given.",
+			cmp.Or(sc.Key, "a setting"), "4", "true", `["a", "b"]`, map[bool]string{true: "a list", false: "an object"}[raw[0] == '[']))
+	default:
+		sc.Value = TextIn(v.Value)
+	}
+	return nil
 }
 
 // Undoes is what a revert undoes that puts back the whole of a list, as it stood before

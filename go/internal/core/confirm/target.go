@@ -108,8 +108,9 @@ func Replaced(pending []Record, r Record) []Record {
 }
 
 // ReplacesText is the row which says that a new change r takes the place of o, and
-// what o was going to change beside it, which then does not happen.
-func ReplacesText(r, o Record) string {
+// what o was going to change beside it, which then does not happen. home writes a path
+// as a person reads it.
+func ReplacesText(r, o Record, home func(string) string) string {
 	text := "Replaces: " + o.ID
 	var also []string
 	items := map[Target]int{} // by their list: an item can hold what the new change's reader is not shown
@@ -121,10 +122,14 @@ func ReplacesText(r, o Record) string {
 	}
 	for _, t := range o.Targets {
 		covered := slices.ContainsFunc(r.Targets, func(x Target) bool { return x.covers(t) })
-		name := t.String()
+		shown := t
+		if shown.File = home(t.File); strings.HasPrefix(t.Key, "/") {
+			shown.Key = home(t.Key)
+		}
+		name := shown.String()
 		if t.Item != "" {
 			t.Item = ""
-			name = fmt.Sprintf("%d other %s of %s", items[t], map[bool]string{true: "item", false: "items"}[items[t] == 1], t)
+			name = fmt.Sprintf("%d other %s of %s", items[t], map[bool]string{true: "item", false: "items"}[items[t] == 1], shown)
 		}
 		if !covered && !slices.Contains(also, name) {
 			also = append(also, name)

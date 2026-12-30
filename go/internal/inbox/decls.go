@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/change"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/extform"
@@ -26,9 +27,6 @@ const Name = "inbox"
 
 // Fixed values.
 const (
-	// listCut is how many rows `nestbox inbox --all` and inbox_list with all
-	// show unless a limit says otherwise.
-	listCut = 30
 	// rateWindow is the span messaging.rate_per_minute counts over.
 	rateWindow = time.Minute
 	// firstWordsMax is the length of a message's first words in the
@@ -307,7 +305,7 @@ func (*Module) Declare(d *decl.Decl) {
 		`"unclaimed":{"type":"boolean","description":"Only the messages that nobody has: no session is certain for them, or theirs did not get them."},` +
 		`"from":{"type":"string","description":"Only the messages of one sender: a session's address, a folder, extension:<name>, or the address that a list shows."},` +
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
-		`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most messages to list; without it all lists 30, and the unread ones are all listed."}}}`)
+		`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most messages to list; without it all lists ` + coredecl.RowsText + `, and the unread ones are all listed."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)
 	const matches = `"from":{"description":"Whose messages: a folder, a session such as docs/2, extension:<name>, a target's address as inbox_targets gives it, or a list of these; left out: anyone's.","type":["string","array"],"items":{"type":"string"}},` +
 		`"to":{"description":"me, or group:<name>, where an extension names groups.","type":["string","array"],"items":{"type":"string"}},` +
@@ -369,7 +367,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Name: "all", Doc: "include read and expired messages"},
 				{Name: "since", Value: "time", Doc: "only messages received from this time or this long ago"},
 				{Name: "until", Value: "time", Doc: "only messages received up to this time or this long ago"}},
-			List: &decl.List{Rows: "messages", Key: "id", Limit: listCut, CutWith: []string{"all"}, Empty: "No messages.",
+			List: &decl.List{Rows: "messages", Key: "id", Limit: coredecl.ListRows, CutWith: []string{"all"}, Empty: "No messages.",
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"},
 					{Head: "NEXT", Field: "next.action", After: "next.at", Else: "unclaimed.reason", Words: form.NextWords()}, {Head: "FROM", Field: "from", Key: true, Address: true},
 					{Head: "TO", Field: "to", Key: true, Address: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "SESSION", Field: "session", Key: true, Address: true},

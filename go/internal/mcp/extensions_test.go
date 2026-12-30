@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/decl"
 	"nestbox/internal/extform"
 	"nestbox/internal/extrun"
@@ -38,8 +39,7 @@ var toolManifest = extdir.Head("demo", "1.0.0", "show things") + `, "commands": 
 	{"name": "log in", "kind": "change", "brief": "log in", "run": ["./demo.sh"]},
 	{"name": "watch", "kind": "query", "brief": "watch", "run": ["./demo.sh"], "stream": true}]}`
 
-const toolScript = `#!/bin/sh
-case $1 in
+const toolScript = `case $1 in
 list) [ -z "$NESTBOX_EXT_ARG_ALL" ] || printf 'one\t12\n' ;;
 add) shift 2; echo "$NESTBOX_EXT_CALLER of $NESTBOX_EXT_FOLDER, $NESTBOX_EXT_SESSION: $*"; [ "$1" != 9 ] || { echo "error: nine is too many" >&2; exit 1; } ;;
 where) pwd -P ;;
@@ -82,11 +82,10 @@ func addDemo(t *testing.T, lay layout.Layout) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for name, text := range map[string]string{manifest.File: toolManifest, "demo.sh": toolScript} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(toolManifest), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	progtest.Script(t, filepath.Join(dir, "demo.sh"), toolScript)
 	if err := coretest.SaveExtension(lay, "demo", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir}}); err != nil {
 		t.Fatal(err)
 	}

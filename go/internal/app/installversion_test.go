@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli"
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/extensions/tables"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
@@ -112,8 +113,7 @@ func TestInstallHasTheProgramCheckEveryExtension(t *testing.T) {
 	lay := releaseLocation(t, "0.4.1")
 	asked := filepath.Join(t.TempDir(), "asked")
 	exe := filepath.Join(t.TempDir(), "nestbox")
-	putFile(t, exe, `#!/bin/sh
-case "$1" in
+	progtest.Script(t, exe, `case "$1" in
 version) echo '{"version": "1.1.0", "words": ["relay"]}' ;;
 extensions) echo "$3" >>'`+asked+`'
   case "$3" in
@@ -122,9 +122,6 @@ extensions) echo "$3" >>'`+asked+`'
   esac ;;
 esac
 `)
-	if err := os.Chmod(exe, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	rest, err := checkExtensions(lay, clock.Real())(ctx, exe, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -304,10 +301,7 @@ func TestAWayBackIsFoundOverADatabaseOfALaterForm(t *testing.T) {
 	// runs in a folder by now; nothing is asked where the copy names none.
 	asked := filepath.Join(t.TempDir(), "asked")
 	exe := filepath.Join(t.TempDir(), "nestbox")
-	putFile(t, exe, "#!/bin/sh\ncase \"$1\" in version) echo '{\"version\": \"0.5.0\"}' ;; *) echo \"$3\" >>'"+asked+"'; echo '{\"ok\": true}' ;; esac\n")
-	if err := os.Chmod(exe, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, exe, "case \"$1\" in version) echo '{\"version\": \"0.5.0\"}' ;; *) echo \"$3\" >>'"+asked+"'; echo '{\"ok\": true}' ;; esac\n")
 	check := checkExtensions(lay, clock.Real())
 	if _, err := check(ctx, exe, map[string]string{}); err != nil {
 		t.Fatal(err)
