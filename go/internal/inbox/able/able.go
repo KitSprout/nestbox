@@ -104,7 +104,8 @@ const Behind = "each new session that works on messages waits for an answer from
 
 // Whys are the reasons beside a step, in words.
 var Whys = map[plan.Why]string{
-	plan.WhyLine:    "its session takes no turn that nestbox begins, by its permission mode, by Claude Code's settings or until its service starts again",
+	plan.WhyLine:    "no hook of nestbox's waits in its session, and without one its permission mode takes no turn that nestbox begins, or not until its service starts again",
+	plan.WhyClosed:  "Claude Code's setting crossSessionInbound keeps out what comes from outside, a turn that nestbox begins too",
 	plan.WhyPassed:  "its session did not take nestbox's last line, or showed no question",
 	plan.WhyVersion: "its version of Claude Code takes no turn that nestbox begins",
 	plan.WhyRecord:  "Claude Code's record of its sessions could not be read",

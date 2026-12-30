@@ -180,9 +180,9 @@ type Row struct {
 	At      time.Time // when it came to this stage
 	// New says that the session was opened for it; the line begins its first turn.
 	New     bool
-	Woke    bool      // the line went by the hook that waits in the session; with New, that it was given, at Next
+	Woke    bool      // the line went by the hook that waits in the session
 	OneLine bool      // of a delivery: one line was given, not the message
-	Next    time.Time // of KindItem: when it is tried again; zero is at once
+	Next    time.Time // of KindItem: when it is tried again; zero is at once. With New: when the line was given
 }
 
 // Folder is what a plan has to know of a folder or the entry.
@@ -191,6 +191,7 @@ type Folder struct {
 	// use.
 	OtherAccount bool
 	Disabled     bool // nothing starts a turn there
+	Closed       bool // Claude Code's settings keep out what comes from outside, so nestbox begins none either
 	// NotBefore is when a new session can be tried there again, where the last one could not
 	// be opened for now.
 	NotBefore time.Time

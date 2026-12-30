@@ -4,6 +4,7 @@ package reading
 
 import (
 	"fmt"
+	"nestbox/internal/core/records"
 	"strings"
 	"time"
 
@@ -157,7 +158,7 @@ func Read(o Options, tx *store.Tx, open map[string]claudetext.OpenSession, suppo
 	suppose(&v.In)
 	for _, f := range w.Folders {
 		enabled, told := o.C.Facts().Enabled(f)
-		v.In.Folders[f] = plan.Folder{OtherAccount: o.C.Facts().OtherAccount(ipc.Folder(f)), Disabled: told && !enabled, NotBefore: o.NotBefore[f],
+		v.In.Folders[f] = plan.Folder{OtherAccount: o.C.Facts().OtherAccount(ipc.Folder(f)), Disabled: told && !enabled, Closed: records.ClosedOutside(o.C, f, 0), NotBefore: o.NotBefore[f],
 			SenderOnly: f == core.EntryFolder && o.SenderOnly}
 	}
 	if v.notices, v.In.Notices, v.events, err = notice.Read(o.C, tx, w.Hosts, addressOf); err != nil {

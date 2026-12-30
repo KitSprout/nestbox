@@ -34,7 +34,8 @@ type Why string
 // The reasons beside a step.
 const (
 	WhyHeld    Why = "held"         // its item is of another version or written wrongly
-	WhyLine    Why = "no_line"      // its session's mode or settings take no line, or its service has to start first
+	WhyLine    Why = "no_line"      // no hook waits in its session, whose mode takes no line, or not before a start of its service
+	WhyClosed  Why = "closed"       // Claude Code's settings keep out what comes from outside
 	WhyPassed  Why = "line_lost"    // its session did not take the last line, or showed no question
 	WhyVersion Why = "version"      // the version of Claude Code takes none
 	WhyRecord  Why = "no_record"    // Claude Code's record of the sessions cannot be read

@@ -63,9 +63,10 @@ const ownTurns = "`automatic` tells of them as soon as one is unclaimed, `schedu
 	letsIn
 
 // letsIn says what the ways let into a session beside nestbox's own line.
-const letsIn = "Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting `crossSessionInbound` at " +
+const letsIn = "nestbox begins a turn by a hook of its own that waits in the session. Where none waits it writes a line to the session, " +
+	"which one that skips permission questions takes only with Claude Code's setting `crossSessionInbound` at " +
 	"`accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other " +
-	"sessions send with Claude Code's own tools then come into a session that skips these questions too."
+	"sessions send with Claude Code's own tools then come into a session that skips these questions too. With `hold` or `refuse` there, nestbox begins no turn."
 
 const timingTakes = "a table with `at` and `days`, or `every`, such as `{at = \"18:00\"}`"
 

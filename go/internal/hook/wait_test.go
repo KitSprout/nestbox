@@ -212,3 +212,69 @@ func TestOnlyAWrittenLineWakesTheSession(t *testing.T) {
 		}
 	}
 }
+
+// A warden that had kept the request and is gone is asked again soon, however long the one
+// before it was waited for.
+func TestAfterAWardenThatKeptTheRequestTheNextIsAskedSoon(t *testing.T) {
+	t.Parallel()
+	lay := coretest.TempLayout(t)
+	var asked atomic.Int64
+	held, gone := make(chan struct{}), make(chan struct{})
+	fakeWarden(t, lay, func(r api.Request) (api.Response, bool) {
+		switch n := asked.Add(1); {
+		case n < 6: // by then it asks as seldom as it ever does
+			return failWith(api.CodeStarting)(r)
+		case n == 6:
+			close(held)
+			<-gone
+			return failWith(api.CodeStarting)(r)
+		}
+		return lineOf("nestbox: a line")(r)
+	})
+	w := waits(t, lay)
+	clocktest.Until("the request to be kept", func() bool {
+		select {
+		case <-held:
+			return true
+		default:
+			w.clk.Advance(time.Second)
+			return false
+		}
+	})
+	w.clk.Advance(time.Hour)
+	close(gone)
+	from := w.clk.Now()
+	if code := w.ends(100 * time.Millisecond); code != Wakes {
+		t.Errorf("status %d", code)
+	}
+	if took := w.clk.Now().Sub(from); took > wakeAskAgain/2 {
+		t.Errorf("the next one was asked after %s", took)
+	}
+}
+
+// A fault while it looks for its session, beside the request, neither ends it nor wakes.
+func TestAFaultBesideTheRequestWakesNobody(t *testing.T) {
+	t.Parallel()
+	lay := coretest.TempLayout(t)
+	free := make(chan struct{})
+	reqs := fakeWarden(t, lay, func(r api.Request) (api.Response, bool) { <-free; return lineOf("nestbox: a line")(r) })
+	clk, done := clocktest.New(t0), make(chan int, 1)
+	var said bytes.Buffer
+	var asks, faults atomic.Int64
+	go func() {
+		o := Options{Layout: lay, Clock: clk, Stdin: strings.NewReader(`{"session_id":"sess-1"}`), PID: os.Getpid()}
+		done <- Wait(context.Background(), o, &said, func() int {
+			if asks.Add(1) == 2 {
+				faults.Add(1)
+				panic("no parent")
+			}
+			return 40
+		})
+	}()
+	<-reqs
+	clocktest.Until("the look beside the request", func() bool { clk.Advance(parentLook); return faults.Load() == 1 })
+	close(free)
+	if code := <-done; code != Wakes || said.String() != "nestbox: a line\n" {
+		t.Errorf("status %d, %q", code, said.String())
+	}
+}

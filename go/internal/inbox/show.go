@@ -6,6 +6,7 @@ package inbox
 // text is package look's, and how it is put before the user is the hook program's.
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -86,12 +87,15 @@ func (m *Module) show(session string, a notice.Args) (texts []string, more strin
 		if all = t.atEnd; a.Piece != "" {
 			all, err = m.unshown(tx, session)
 		}
-		first := all[:min(len(all), shownMessages)]
+		all = slices.DeleteFunc(slices.Clone(all), func(x shown) bool { // deleted since
+			_, e := stored.Get(tx, x.id)
+			return errors.Is(e, stored.ErrNoMessage)
+		})
 		_, titles := records.SessionNames(m.c, tx)
-		for _, x := range first {
+		for _, x := range all[:min(len(all), shownMessages)] {
 			r, e := stored.Get(tx, x.id)
-			if e != nil { // it was deleted since
-				continue
+			if e != nil {
+				return e
 			}
 			texts = append(texts, look.Whole(m.lookOf(tx, r.Message, titles[r.Source.ID]),
 				look.Limits{Width: shownWidth, Lines: shownLines, Chars: shownChars, Bare: x.bare},

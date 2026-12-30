@@ -9,7 +9,9 @@ package inbox
 import (
 	"context"
 	"errors"
+	"nestbox/internal/inbox/able"
 	"slices"
+	"strings"
 	"time"
 
 	"nestbox/internal/core"
@@ -181,31 +183,38 @@ func (m *Module) stop(addresses []string) {
 // it was given is stored first; where the line does not go it is taken back and tried again.
 func (m *Module) begin(l plan.Line) {
 	session := ""
-	given := func(at time.Time) error {
+	var before tables.Row // as it was before this line
+	given := func(woke bool, at time.Time) error {
 		return m.c.Tx(func(tx *store.Tx) error {
 			rows, err := tables.Rows(tx)
 			for _, r := range rows {
 				if err == nil && r.New && r.Stage == string(plan.Sent) && r.At.Equal(l.Began) && slices.Contains(l.What, r.Message) {
-					session = r.Receiver
-					r.Woke, r.Next = !at.IsZero(), at
+					if session == "" {
+						session, before = r.Receiver, r
+					}
+					r.Woke, r.Next = woke, at
 					err = tables.SetRow(tx, r)
 				}
 			}
 			return err
 		})
 	}
-	if err := given(ms(m.c.Now())); err != nil || session == "" {
+	if err := given(l.Woke, ms(m.c.Now())); err != nil || session == "" {
 		return // the next plan has it again
 	}
 	text := question.DeliveryLine(len(l.What), asking.ID(l.Began))
 	ended := func(err error) {
 		if err == nil {
 			m.c.Log().Info("inbox.line", "a new session was given the line that begins its turn", "session", session, "messages", len(l.What), "woken", l.Woke)
+			if before.Woke { // the wake before was lost
+				folder, _, _ := strings.Cut(l.Session, "/")
+				m.sees(session, folder, able.Wake, false)
+			}
 			m.look()
 			return
 		}
 		m.c.Log().Info("inbox.line", "a new session could not be given its line; it is tried again", "session", session, "reason", err.Error())
-		if err := given(time.Time{}); err != nil {
+		if err := given(before.Woke, before.Next); err != nil {
 			m.c.Log().WarnErr("inbox.line", logx.Code(err, "db_write"), "a line that was not given could not be taken back", "session", session)
 		}
 		m.c.At(m.c.Now().Add(firstAgain), core.Act, "inbox.plan", m.look)

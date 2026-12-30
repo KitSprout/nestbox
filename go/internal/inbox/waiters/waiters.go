@@ -76,11 +76,11 @@ func (l *List) asked(call *core.Call) {
 	session, pid := call.Caller.Session, call.Caller.PID
 	above := l.parent(pid)
 	if h, is := l.held[session]; is && l.waits(session) {
-		if h.call.Caller.PID != pid { // it is the same session's process, which one hook is enough for
+		if h.call.Caller.PID != pid && h.above == above { // one hook is enough for a process of a session
 			call.Reply(Reply{})
 			return
 		}
-		h.call.Reply(Reply{}) // it asks anew, and hears nothing of the request before
+		l.drop(session) // it asks anew, or another process has the session now
 	}
 	call.Hold()
 	l.held[session] = waiter{call, above}
@@ -96,11 +96,19 @@ func (l *List) waits(session string) bool {
 		return false
 	}
 	if now := l.parent(h.call.Caller.PID); now == 0 || now != h.above {
-		delete(l.held, session)
+		l.drop(session)
 		l.gone[session] = l.c.Now()
 		return false
 	}
 	return true
+}
+
+// drop ends the request of the session's hook without a line.
+func (l *List) drop(session string) {
+	h, is := l.held[session]
+	if delete(l.held, session); is {
+		h.call.Reply(Reply{})
+	}
 }
 
 // In says whether a hook waits in the session, and where none does, since when.
@@ -140,6 +148,6 @@ func (l *List) Begins(session string) {
 
 // Forget drops what is known of a session that has ended.
 func (l *List) Forget(session string) {
-	delete(l.held, session)
+	l.drop(session)
 	delete(l.gone, session)
 }

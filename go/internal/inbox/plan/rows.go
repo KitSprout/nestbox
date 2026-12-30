@@ -16,6 +16,7 @@ type asked struct {
 	at       time.Time
 	messages []string
 	named    map[string]bool
+	woke     bool      // of one that was sent: by the hook that waits
 	again    time.Time // of one that was lost: when it may be asked anew
 }
 
@@ -62,7 +63,7 @@ func (p *Planner) judge() {
 				q = &asked{named: map[string]bool{}}
 				p.asked[r.Session] = q
 			}
-			q.stage, q.at = r.Stage, r.At
+			q.stage, q.at, q.woke = r.Stage, r.At, r.Woke
 			q.messages, q.named[r.Message] = append(q.messages, r.Message), true
 		case KindNotice:
 			if r.Stage == Sent {
@@ -183,11 +184,17 @@ func (p *Planner) judgeDelivery(r Row, lost map[string][]Row, taken map[string]b
 			return
 		}
 		if r.New {
+			again := false
 			switch { // one that is there gets its line, by its hook or after a while by its socket
 			case s != nil && p.gone(r.Session):
 				ack = p.in.Now
-			case r.Woke:
+			case !r.Next.IsZero():
 				ack = r.Next.Add(p.in.Waits.Ack)
+				if r.Woke { // one that is lost is followed by the line on the socket
+					p.look(ack)
+					again = !ack.After(p.in.Now)
+					ack = ack.Add(p.in.Waits.Ack)
+				}
 			case s != nil:
 				if s.Signalled.After(r.At) {
 					ack = s.Signalled.Add(p.in.Waits.Ack)
@@ -195,7 +202,7 @@ func (p *Planner) judgeDelivery(r Row, lost map[string][]Row, taken map[string]b
 				ack = ack.Add(p.in.Waits.Wake)
 			}
 			heard := p.in.Heard // before which nothing is begun
-			if s != nil && !r.Woke {
+			if s != nil && r.Next.IsZero() {
 				heard = heard.Add(p.in.Waits.Wake)
 			}
 			if heard.After(ack) && !(s != nil && p.gone(r.Session)) {
@@ -204,7 +211,7 @@ func (p *Planner) judgeDelivery(r Row, lost map[string][]Row, taken map[string]b
 			if ack.After(p.in.Now) {
 				p.look(ack)
 				p.deliver[m.ID] = r
-				if s != nil && !r.Woke && !m.Read && !m.Answered {
+				if s != nil && (r.Next.IsZero() || again) && !m.Read && !m.Answered {
 					p.fresh[r.Session] = append(p.fresh[r.Session], r)
 				}
 				return
@@ -330,7 +337,7 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 	case Sent:
 		stands := true
 		for _, id := range q.messages {
-			stands = p.sent(Row{Message: id, Session: session, Kind: KindQuestion, At: q.at}, lost)
+			stands = p.sent(Row{Message: id, Session: session, Kind: KindQuestion, At: q.at, Woke: q.woke}, lost)
 		}
 		if !stands {
 			delete(p.asked, session)

@@ -194,3 +194,22 @@ func TestInASessionThatNestboxOpenedTheMessagesStandAtTheEnd(t *testing.T) {
 	w.turnEnds("notes", "a")
 	w.wantShown("at the end", w.showing("notes", "a", "", true), "\n\none")
 }
+
+// Messages deleted before they were shown take no other's place.
+func TestADeletedMessageTakesNoOthersPlace(t *testing.T) {
+	t.Parallel()
+	w := showWorld(t)
+	var ids []string
+	for i := range 6 {
+		ids = append(ids, w.mustSend("s", "box/notes/1", fmt.Sprintf("no. %d", i+1)))
+	}
+	w.comesIn()
+	for _, id := range ids[:5] {
+		w.h.Confirm("", w.deletes(id))
+	}
+	r := w.showing("notes", "a", notice.Only, true)
+	w.wantShown("what is left", r, "no. 6")
+	if r.More != "" {
+		t.Errorf("more: %q", r.More)
+	}
+}

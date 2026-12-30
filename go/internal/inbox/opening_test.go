@@ -839,3 +839,54 @@ func TestANewSessionWithoutAHookIsBegunByTheLine(t *testing.T) {
 		w.wantWakes(0, 1, name+", in the end")
 	}
 }
+
+// The first wake of a new session that is lost is followed by the line on its socket, once.
+func TestANewSessionWhoseWakeIsLostIsBegunByTheLine(t *testing.T) {
+	t.Parallel()
+	for name, comes := range map[string]bool{"the line is taken": true, "nor is the line": false} {
+		w := lineWorld(t, intoNew)
+		id := w.mustSend("w1", "notes", "the build is red")
+		s := w.asks[0]
+		w.comesUp(s)
+		if !w.arms(s) {
+			t.Fatalf("%s: not woken", name)
+		}
+		for range 120 {
+			if len(w.lines) == 0 {
+				w.h.Advance(time.Second)
+			}
+		}
+		w.wantWakes(1, 1, name)
+		if got := w.toldOf("session_wake"); len(got) != 1 || got[0] != "notes false" {
+			t.Errorf("%s: told of the version: %q", name, w.seen)
+		}
+		state := "open_failed"
+		if comes {
+			state = "read"
+			contains(t, w.lineTaken("notes", s.id()), "the build is red")
+			w.ack("notes", s.id())
+			w.turnEnds("notes", s.id())
+		}
+		w.h.Advance(time.Hour)
+		w.want(name, id, state)
+		w.wantWakes(1, 1, name+", in the end")
+		w.wantAsked(1, name)
+	}
+}
+
+// Where Claude Code's settings keep out what comes from outside no session is opened for a
+// message, since nothing would begin its turn; it waits, and says why.
+func TestNoSessionIsOpenedWhereNothingMayBeginItsTurn(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, intoNew)
+	w.shut["notes"] = true
+	id := w.mustSend("w1", "notes", "x")
+	w.h.Advance(time.Hour)
+	w.wantAsked(0, "kept out")
+	w.want("kept out", id, "unread")
+	contains(t, w.read(id).Why, "crossSessionInbound")
+	delete(w.shut, "notes")
+	w.h.Advance(time.Minute)
+	w.mustSend("w1", "notes", "y")
+	w.wantAsked(2, "let in again")
+}

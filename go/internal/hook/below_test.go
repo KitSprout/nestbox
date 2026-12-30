@@ -198,7 +198,7 @@ func TestAtTheEndOfATurnTheMessagesStandBeforeTheNotice(t *testing.T) {
 		}
 		return api.Response{V: 1, OK: true}, true
 	})
-	if r := runHook(t, lay, clocktest.New(t0), "Stop", stopInput); r.stdout != `{"systemMessage":"one\n\ntext\n\ntwo\n\na notice"}`+"\n" {
+	if r := runHook(t, lay, clocktest.New(t0), "Stop", stopInput); r.stdout != `{"systemMessage":"one\n  \n  text\n\ntwo\n\na notice"}`+"\n" {
 		t.Errorf("shown: %s", r.stdout)
 	}
 }

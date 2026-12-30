@@ -706,3 +706,48 @@ func TestAToolProcessOfAVersionDeletedSinceIsKnown(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 }
+
+// A caller that goes before its answer comes takes its connection along, however long the
+// answer is held back; one that comes afterwards is dropped, and nothing waits for it.
+func TestTheConnectionOfACallerThatIsGoneIsClosed(t *testing.T) {
+	dir, err := os.MkdirTemp("", "nbsock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "w.sock")
+	s, err := Listen(path, Options{Proc: fakeProc(procs(501)), UID: 501, Data: data, Held: held, Ready: func() bool { return true },
+		Peer: func(net.Conn) (int, int, error) { return 32, 501, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	replies := make(chan func(api.Response), 8)
+	go s.Serve(ctx, func(_ Caller, _ api.Request, reply func(api.Response)) { replies <- reply })
+	var held []func(api.Response)
+	for range 5 {
+		conn, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, _ := api.NewRequest("wait", "", nil)
+		if err := api.WriteMessage(conn, req); err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, <-replies)
+		conn.Close()
+	}
+	clocktest.Until("the connections to be closed", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.open) == 0
+	})
+	for _, reply := range held {
+		reply(api.Response{OK: true})
+	}
+	s.Written(ctx)
+	if s.unwritten != 0 {
+		t.Errorf("%d answers are waited for that nobody reads", s.unwritten)
+	}
+}

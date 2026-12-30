@@ -194,6 +194,7 @@ func TestEveryWayInEveryStateOfTheSession(t *testing.T) {
 		{"an hour after a usage limit without an end", func(in *Input, _ *Session) { in.Limit = Limit{Met: true, Since: noon.Add(-time.Hour)} },
 			[6]string{manual, turn, "automatic+D", later, "automatic+D", "ask+Q"}},
 		{"that takes no line", func(_ *Input, s *Session) { s.Takes = false }, refused("no_line")},
+		{"whose settings keep out what comes from outside", func(_ *Input, s *Session) { s.Closed = true }, refused("closed")},
 		{"that did not take the last line", func(_ *Input, s *Session) { s.LineLost = noon.Add(-time.Hour) }, refused("line_lost")},
 		{"a day after a line it did not take", func(_ *Input, s *Session) { s.LineLost = noon.Add(-24 * time.Hour) },
 			[6]string{manual, turn, "automatic+D", later, "automatic+D", "ask+Q"}},

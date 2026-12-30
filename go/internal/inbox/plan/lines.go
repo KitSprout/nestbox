@@ -70,7 +70,9 @@ func (p *Planner) refusesNow(s *Session, kind Kind) Why {
 	switch {
 	case kind == KindQuestion && s.DontAsk:
 		return WhyDenied
-	case s.Closed, !s.Takes && !hook:
+	case s.Closed:
+		return WhyClosed
+	case !s.Takes && !hook:
 		return WhyLine
 	case !hook && passed(s.LineLost), kind == KindQuestion && passed(s.BoxLost):
 		return WhyPassed
@@ -173,8 +175,11 @@ func (p *Planner) firsts() {
 			}
 		}
 		hook, now := p.byHook(s)
+		if !rows[0].Next.IsZero() { // its wake was lost
+			hook, now = false, true
+		}
 		switch {
-		case !s.Open:
+		case !s.Open || s.Closed:
 			continue
 		case !now:
 			p.look(s.HookGone.Add(p.in.Waits.Wake))
@@ -275,6 +280,9 @@ func (p *Planner) anew(m Message, d Decision, it items.Item, since time.Time) De
 		if !until.IsZero() {
 			d.Next = &Step{Action: At, At: until, Why: WhyLimit}
 		}
+	}
+	if p.in.Folders[d.folder].Closed {
+		d.Next = &Step{Action: Now, Why: WhyClosed}
 	}
 	return d
 }

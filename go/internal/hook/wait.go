@@ -92,13 +92,13 @@ func Wait(ctx context.Context, o Options, stderr io.Writer, parent func() int) (
 			tr.Outcome, tr.Code = logx.Refused, answered.refused
 			return 0
 		case !answered.any:
+			if answered.held { // by a warden that is gone since, which another follows soon
+				wait = wakeAskFirst
+			}
 			if clock.Sleep(ctx, o.Clock, wait) != nil {
 				continue
 			}
 			wait = min(2*wait, wakeAskAgain)
-			if answered.held { // a warden that had taken the request and is gone since
-				wait = wakeAskFirst
-			}
 		case reply.Line == "":
 			tr.Code = "waits_already"
 			return 0

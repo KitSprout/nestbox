@@ -281,11 +281,11 @@ func TestTheFirstMomentsOfANewSession(t *testing.T) {
 	at(&in, "git/4").Archived, at(&in, "git/4").Open, in.Heard = false, true, time.Time{}
 
 	// Given at the time, its line has as long as any other.
-	in.Rows[0].Woke, in.Rows[0].Next = true, noon.Add(60*time.Second)
+	in.Rows[0].Next = noon.Add(60 * time.Second)
 	want(t, "its line was given", changes(New(in).Plan())+lines(New(in).Plan()), "")
 	in.Now = noon.Add(90 * time.Second)
 	want(t, "and was not taken", changes(New(in).Plan()), "open_failed git/4 m")
-	in.Rows[0].Woke, in.Rows[0].Next, in.Now = false, time.Time{}, noon.Add(54*time.Second)
+	in.Rows[0].Next, in.Now = time.Time{}, noon.Add(54*time.Second)
 
 	at(&in, "git/4").Turn, at(&in, "git/4").Status = Turn{Began: noon.Add(25 * time.Second)}, StatusBusy
 	p := New(in)

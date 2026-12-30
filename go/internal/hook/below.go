@@ -37,9 +37,15 @@ func (w *warden) notice(ctx context.Context, event, cid, piece string) (f forUse
 	return f
 }
 
-// atEnd is what stands at the end of a turn, as plain text, in a row that is folded.
+// atEnd is what stands at the end of a turn, as plain text, in a row that is folded. Without
+// a block around it, all of a message but its first line is indented, so that nothing in its
+// text can pass for another message.
 func (f forUser) atEnd() string {
-	parts := slices.DeleteFunc(append(slices.Clone(f.Messages), f.More, f.Text), func(s string) bool { return s == "" })
+	var parts []string
+	for _, m := range f.Messages {
+		parts = append(parts, strings.ReplaceAll(m, "\n", "\n  "))
+	}
+	parts = slices.DeleteFunc(append(parts, f.More, f.Text), func(s string) bool { return s == "" })
 	return strings.Join(parts, "\n\n")
 }
 

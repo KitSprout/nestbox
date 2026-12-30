@@ -433,7 +433,7 @@ Whether nestbox shows you its open events in your sessions, and how.
 
 As `inbox.notice.way`, for the events that `nestbox events` lists as open. With `next_turn` Claude is not given it and it spends no usage; it is left out in a turn in which the session listed the events. Each notice of `automatic` and `scheduled` is a turn of its own, which spends usage.
 
-Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting `crossSessionInbound` at `accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too.
+nestbox begins a turn by a hook of its own that waits in the session. Where none waits it writes a line to the session, which one that skips permission questions takes only with Claude Code's setting `crossSessionInbound` at `accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too. With `hold` or `refuse` there, nestbox begins no turn.
 
 ```console
 # Be shown in your turns what needs you.
@@ -620,7 +620,7 @@ A message comes only into a session that is certain for it: the one it was sent 
 
 After its service restarts, a session that messages for `automatic`, `scheduled` or `ask_first` wait for is open again without you, where Claude Code allows it: one for each folder, the one with the longest waiting message, else the first that an item names. The others are open again once you open them.
 
-Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting `crossSessionInbound` at `accept`. nestbox sets it for a service, from its next start on, while an item with `automatic`, `scheduled` or `ask_first` counts there and you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too.
+nestbox begins a turn by a hook of its own that waits in the session. Where none waits it writes a line to the session, which one that skips permission questions takes only with Claude Code's setting `crossSessionInbound` at `accept`. nestbox sets it for a service, from its next start on, while an item with `automatic`, `scheduled` or `ask_first` counts there and you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too. With `hold` or `refuse` there, nestbox begins no turn.
 
 In the menu of `nestbox settings set` each list has a page, `How messages come in`: its items in words and in order, each to open, carry up or down, or take out, with what it does, how many messages it brings in, and why where it never can.
 
@@ -751,7 +751,7 @@ With `next_turn` nestbox itself shows how many there are, with their senders and
 
 `automatic` tells of them as soon as one is unclaimed, `scheduled` at the times of `inbox.notice.timing`: nestbox begins a turn in the session of `inbox.notice.show_in`, once it is idle, and Claude says in one line how many there are and from whom. Each such turn spends usage and reads that session's whole context. None begins while a usage limit is met. `automatic` tells of what you put off with `Later` only after a day.
 
-Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting `crossSessionInbound` at `accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too.
+nestbox begins a turn by a hook of its own that waits in the session. Where none waits it writes a line to the session, which one that skips permission questions takes only with Claude Code's setting `crossSessionInbound` at `accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too. With `hold` or `refuse` there, nestbox begins no turn.
 
 Several ways are written as a list.
 

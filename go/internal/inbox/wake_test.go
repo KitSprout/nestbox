@@ -217,8 +217,8 @@ func TestTheHookOfAKilledSessionIsNotAnswered(t *testing.T) {
 	w.waits("notes", "n1", 801, 80)
 	w.h.Advance(time.Second)
 	w.wantWakes(1, 0, "with the hook of the new process")
-	if w.over != 0 {
-		t.Errorf("%d hooks were told that another waits", w.over)
+	if w.over != 1 {
+		t.Errorf("%d hooks were ended, want that of the killed session alone", w.over)
 	}
 }
 
@@ -270,4 +270,38 @@ func TestTheWakeKeepsToTheSettingsAndNeedsNone(t *testing.T) {
 	w.closed["notes"] = true // it takes no line
 	w.mustSend("w1", "n1", "x")
 	w.wantWakes(1, 0, "in a mode that takes no line")
+}
+
+// A question whose wake is lost comes by the line, as a delivery does, and it is the wake that
+// the version counts as not taking.
+func TestAQuestionWhoseWakeIsLostComesByTheLine(t *testing.T) {
+	t.Parallel()
+	w := wakeWorld(t, asksFirst)
+	w.mustSend("w1", "n1", "the build is red")
+	w.wantWakes(1, 0, "at first")
+	w.untilLine()
+	w.wantWakes(1, 1, "without its hook")
+	if got := w.toldOf("session_wake"); len(got) != 1 || got[0] != "notes false" || len(w.toldOf("session_line")) != 0 {
+		t.Errorf("told of the version: %q", w.seen)
+	}
+	contains(t, w.lineTaken("notes", "n1"), "Bring it in now?")
+}
+
+// A session that another process has now is woken by the hook of that one, though the one
+// before is still there; and a request that nobody will answer any more is ended.
+func TestTheHookOfTheProcessThatHasTheSessionNowIsTheOneThatWaits(t *testing.T) {
+	t.Parallel()
+	w := wakeWorld(t, automatic)
+	w.waits("notes", "n1", 801, 80)
+	if w.over != 1 {
+		t.Fatalf("%d hooks ended, want that of the process before", w.over)
+	}
+	w.mustSend("w1", "n1", "x")
+	w.wantWakes(1, 0, "by the new one")
+
+	w = wakeWorld(t, automatic)
+	w.end("n1")
+	if w.over != 1 {
+		t.Errorf("the session ended: %d requests were ended", w.over)
+	}
 }

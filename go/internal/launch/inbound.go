@@ -149,7 +149,7 @@ func isAccept(value json.RawMessage) bool {
 }
 
 // inboundSays names, once a delivery list or a notice was changed, the folders where the line
-// waits for the service's next start, or the sessions where only they skip permission
+// waits for the service's next start and no hook of nestbox's can wait instead, or the sessions where only they skip permission
 // questions, and says what else comes in with it.
 func (m *Module) inboundSays(key, _ string) string {
 	if !slices.Contains(deliveryKeys, key) && !turnsOfNotice(key) {
@@ -165,13 +165,13 @@ func (m *Module) inboundSays(key, _ string) string {
 		}
 		if m.startMode(f) == bypassMode {
 			// A new session has a settings file of its own, from its beginning.
-			if open = append(open, f); !m.takesLine(f, 0, "") && !records.DeliveryOf(m.c, f).NewOnly {
+			if open = append(open, f); !m.takesLine(f, 0, "") && !m.wakes(f) && !records.DeliveryOf(m.c, f).NewOnly {
 				wait = append(wait, f)
 			}
 			continue
 		}
 		for _, s := range m.skipping(f) {
-			if open = append(open, s); !m.takesLine(f, 0, bypassMode) {
+			if open = append(open, s); !m.takesLine(f, 0, bypassMode) && !m.wakes(f) {
 				wait = append(wait, s)
 			}
 		}
@@ -197,6 +197,13 @@ func (m *Module) inboundSays(key, _ string) string {
 			"with Claude Code's own tools.", strings.Join(still, ", ")))
 	}
 	return strings.Join(out, " ")
+}
+
+// wakes reports whether the folder's service runs with the plugin of this version, whose hook
+// that waits needs no setting to begin a turn.
+func (m *Module) wakes(folder string) bool {
+	spec, ok := m.c.Servers().Spec(folder)
+	return ok && slices.Contains(spec.Env, envPluginDirs+"="+m.c.Layout().NestboxPlugin(m.c.Version()))
 }
 
 // stillLetsIn reports whether the folder's service runs with the setting that nestbox gave

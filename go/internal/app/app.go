@@ -115,8 +115,8 @@ func placeEntry(lay layout.Layout) layout.Layout {
 }
 
 // Hook is the role "nestbox hook <event>", run by Claude Code through the
-// plugin's one-line shell. It exits 0 or 1, never 2: Claude Code takes 2 as
-// "block". Only the hook that waits (hook.Wait) ends with 2, by which it wakes its session.
+// plugin's one-line shell. It exits 0 or 1: Claude Code takes 2 as "block".
+// Only the hook that waits (hook.Wait) ends with 2, by which it wakes its session.
 func Hook(args []string, stdin io.Reader, stdout, stderr io.Writer, e env) int {
 	if len(args) != 1 || args[0] == "" {
 		return 1

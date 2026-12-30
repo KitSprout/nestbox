@@ -73,10 +73,8 @@ func (h Host) Waits() (retry, lost time.Duration) {
 
 var errNotIdle = errors.New("the session is no longer in a state in which it takes the line")
 
-// Write writes a line to the session at the socket while it is still idle, or, with
-// atWork, in a turn that waits for nobody. It runs in a worker.
 // Write writes text to a session's socket, where Claude Code's record says at that moment
-// that it is idle, or with atWork at work.
+// that it is idle, or with atWork in a turn that waits for nobody. It runs in a worker.
 func (h Host) Write(ctx context.Context, socket, text string, atWork bool) error {
 	for _, o := range h.Open() {
 		if o.Socket == socket && takes(o, atWork) {
