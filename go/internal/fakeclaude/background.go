@@ -1,6 +1,7 @@
 package fakeclaude
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"encoding/json"
@@ -46,6 +47,10 @@ import (
 // the words about a --settings file that is not there. The real supervisor holds all
 // sessions; here each has one of its own, which ends with it.
 //
+// Without --permission-mode, and with no mode set in a settings file, it begins in auto, not in
+// default as a session of a service does (macOS, 2.1.352, twice). The stand-in reads no mode in a
+// settings file.
+//
 // The word after --remote-control is the session's name and starts no turn (2.1.358).
 
 // heldBy are the command lines of a session of claude --bg, last, and of its
@@ -67,6 +72,7 @@ type backgroundSession struct {
 	DebugFile string `json:"debug_file"`
 	Settings  string `json:"settings"`
 	Message   string `json:"message"`
+	Mode      string `json:"mode"`
 }
 
 // heldSession reads what the process of heldBy that args name was told; false for
@@ -122,7 +128,7 @@ func holdBackground(c Control, args []string, s backgroundSession) {
 		os.Exit(0)
 	}
 	cv := &session{session: c.Background, dir: s.Dir, id: "bg_" + s.Local, debugFile: s.DebugFile, records: c.RecordDir,
-		version: c.Version, job: s.Job, local: s.Local, bridge: s.Bridge, detached: true, title: s.Name, parent: os.Getppid()}
+		version: c.Version, job: s.Job, local: s.Local, bridge: s.Bridge, detached: true, title: s.Name, parent: os.Getppid(), startMode: s.Mode}
 	cv.write("pid", strconv.Itoa(os.Getpid()))
 	cv.live(s.Settings, s.Message)
 }
@@ -166,8 +172,8 @@ func claudeOptions(help string) map[string]taking {
 
 // bgOpts is what a run of claude --bg is given.
 type bgOpts struct {
-	name, message, debug, settings string
-	remote, sessionID              bool
+	name, message, debug, settings, mode string // mode is "" without the option
+	remote, sessionID                    bool
 }
 
 // parseBg reads the arguments of claude --bg by the options of its help: refused
@@ -210,6 +216,8 @@ func parseBg(help string, args []string) (o bgOpts, refused, unbuilt string) {
 			o.name = value
 		case "--debug-file":
 			o.debug = value
+		case "--permission-mode":
+			o.mode = value
 		case "--settings":
 			if _, err := readSettings(value); err != nil {
 				return o, "fakeclaude: --settings: " + err.Error(), ""
@@ -268,7 +276,7 @@ func background(c Control, args []string) {
 		bridge = ""
 	}
 	s := backgroundSession{Dir: filepath.Join(c.Background.Dir, "bg", job), Job: job, Local: local, Bridge: bridge,
-		Name: o.name, DebugFile: o.debug, Settings: o.settings, Message: o.message}
+		Name: o.name, DebugFile: o.debug, Settings: o.settings, Message: o.message, Mode: cmp.Or(o.mode, "auto")}
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		fail("fakeclaude: " + err.Error())
 	}

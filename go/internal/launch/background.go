@@ -316,7 +316,9 @@ func (m *Module) withBus(env []string) []string {
 
 // sessionFile gives the mode of a session of the folder, the environment of the command
 // that opens it and the content of its own settings file. The mode is the one that the
-// service runs with, where it does; all else is by the settings in force.
+// service runs with, where it does; all else is by the settings in force. It is always given:
+// where none is set the service has the one of Claude Code's own settings, or its default,
+// while claude --bg would begin in another.
 func (m *Module) sessionFile(folder, dir string) (mode string, env []string, file []byte, err error) {
 	s := m.c.Settings()
 	o := optionsOf(s, folder)
@@ -329,6 +331,8 @@ func (m *Module) sessionFile(folder, dir string) (mode string, env []string, fil
 			}
 		}
 	}
+	set, _ := m.settingsOf(folder, dir)
+	o.mode = ccsettings.ReadEffective(set, o.mode).Mode.Value
 	senv, of := m.serviceFile(s, folder, dir, o)
 	env, rest := background.Environ(senv.Process)
 	// The file goes before the user's and the folder's own settings, which for a service go
