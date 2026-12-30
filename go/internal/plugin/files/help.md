@@ -53,12 +53,13 @@ the user, and nothing changes before the yes. The user changes the lists as a wh
 
 A message is `read` once a session has it, `unread` before; there is nothing to mark when it is handled. `unclaimed` is
 an unread one that no session gets by itself, or that has waited for more than a day: `inbox_list` says which, and `inbox_claim` takes it into this session once the user wants
-that. nestbox can show the user such messages in their own turns, without usage: the setting `inbox.notice.way`, off by default.
+that. With `inbox.notice.way`, off by default, nestbox tells the user of such messages: `next_turn` shows them in the user's
+own turns, without usage; `automatic` and `scheduled` begin a turn in one session, which spends usage.
 
 ## Events
 
-nestbox puts no event into a session; with the setting `events.notice.way`, off by default, it shows the user in their
-own turns what needs them. `events_list` shows the open events
+nestbox gives events to no session by itself. `events.notice.way`, off by default, tells the user what needs them, in the
+same ways as `inbox.notice.way`. `events_list` shows the open events
 on demand (`all` adds the handled ones) and `events_ack` marks one handled. In a terminal, `nestbox status` (`-v` for the
 full status) and `nestbox events` (`--all` for the history) show the same.
 

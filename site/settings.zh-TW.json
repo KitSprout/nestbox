@@ -1464,8 +1464,8 @@
     "to": "訊息只會送進確定的對話：它寄去的那個對話；回覆則是提問的對話；其他情況是項目用 `session` 指定的對話，例如 `notes/3`。沒有確定對話的訊息在收件夾裡等著，直到你請某個對話去讀。"
   },
   "folder.deliver/details/2": {
-    "en": "`from` (a folder, a session, `extension:<name>` or a target's address such as `person:<name>`), `to` (`me` or `group:<name>`), `kind` (`message` or `reply`) and `label` say which messages an item is for, each one value or a list; what is left out matches all. An item with `session` is for that session's messages and for those of no certain session.",
-    "to": "`from`（資料夾、對話、`extension:<name>`，或目標的位址，例如 `person:<name>`）、`to`（`me` 或 `group:<name>`）、`kind`（`message` 或 `reply`）與 `label` 說明項目適用於哪些訊息，每個都可以是一個值或一份清單；沒有寫的表示全部符合。有 `session` 的項目適用於寄給那個對話的訊息，以及沒有確定對話的訊息。"
+    "en": "`from` (a folder, a session, `extension:<name>` or a target's address such as `person:<name>`), `to` (`me` or `group:<name>`), `kind` (`message` or `reply`) and `label` say which messages an item is for, each one value or a list; what is left out matches all. An item with `session` is for that session's messages and for those of no certain session. With `automatic` and `scheduled` it can be a new one, `notes/new`, or `new` for one in the message's own folder: Nestbox opens a session in Claude Code's background for each message, or for all that have gathered by the time, with no service needed. An answer goes to the session that asked. The Claude app shows such a session under the computer, without a folder, so its title begins with its address. It goes on until you archive it, Claude Code ends it or its folder is removed. `inbox.new_sessions` says how many work at a time, and each spends usage, about 48,000 tokens or more in its first turn.",
+    "to": "`from`（資料夾、對話、`extension:<name>`，或目標的位址，例如 `person:<name>`）、`to`（`me` 或 `group:<name>`）、`kind`（`message` 或 `reply`）與 `label` 說明項目適用於哪些訊息，每個都可以是一個值或一份清單；沒有寫的表示全部符合。有 `session` 的項目適用於寄給那個對話的訊息，以及沒有確定對話的訊息。使用 `automatic` 與 `scheduled` 時，它也可以是新的對話：`notes/new`，或以 `new` 表示訊息所屬的資料夾。Nestbox 會為每則訊息，或為到時間時累積的所有訊息，在 Claude Code 的背景開啟一個對話，不需要服務。回覆會送回提問的對話。Claude App 把這樣的對話列在電腦底下，不帶資料夾，所以標題以它的位址開頭。它會持續到你封存它、Claude Code 結束它，或它的資料夾被移除。`inbox.new_sessions` 決定同時有幾個在工作；每個都會用掉用量，第一個回合約 48,000 個 token 以上。"
   },
   "folder.deliver/details/3": {
     "en": "`way` is `manual` (they wait until they are asked for, the default), `next_turn` (when you next speak there), `automatic` (as they arrive: a session that is idle begins a turn with them, one at work takes them at its next step and goes on with its work), `scheduled` (all together at the time of `timing`, `{at = \"18:00\"}`, with `days` where wanted, or `{every = \"30m\"}`) or `ask_first` (the session asks you as soon as it is idle). `automatic` and `scheduled` act without you, and each turn spends usage and reads the session's whole context; while a usage limit is met they wait for its reset. `content = \"one_line\"` gives one line with the number and the senders.",
@@ -1492,8 +1492,24 @@
     "to": "某個資料夾的訊息一到就送進同一個對話。"
   },
   "folder.deliver/examples/3": {
+    "en": "Open a new session in the folder for each message of an extension.",
+    "to": "為擴充功能的每則訊息，在這個資料夾開啟新的對話。"
+  },
+  "folder.deliver/examples/4": {
     "en": "Gather an extension's messages until six in the evening.",
     "to": "把擴充功能的訊息累積到晚上六點。"
+  },
+  "inbox.new_sessions/doc": {
+    "en": "How many new sessions opened for messages work on them at a time, on the whole host; off: no bound.",
+    "to": "整台主機上，為訊息開啟的新對話同時最多有幾個在工作；off 表示不限制。"
+  },
+  "inbox.new_sessions/details/1": {
+    "en": "A delivery item with a `session` such as `notes/new` has Nestbox open one. Further messages wait until one of these sessions has ended its turn.",
+    "to": "`session` 為 `notes/new` 這類值的送達項目，會讓 Nestbox 開啟一個新對話。之後的訊息要等其中一個對話結束回合。"
+  },
+  "inbox.new_sessions/examples/1": {
+    "en": "Have messages handled one after the other.",
+    "to": "讓訊息一則接一則處理。"
   },
   "entry.messaging.scope/doc": {
     "en": "Where the entry's sessions may send: host, anywhere on this host; folder, only to the entry itself and its scope pairs.",
