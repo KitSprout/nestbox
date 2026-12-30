@@ -118,7 +118,11 @@ func TestAfterACutInAnyStageOneVersionRunsWhole(t *testing.T) {
 			// The start of a new version lasts as long as its warden takes to say its hello,
 			// so a test that is held up can come too late for the cut: then once more.
 			for range 3 {
-				if o := newOlder(t, "web"); cutOff(o, c) {
+				plant := (*older).unhurried
+				if c.stage != warden && c.stage != keeper { // where the keeper waits for nothing that is held still
+					plant = nil
+				}
+				if o := olderOf(t, versioned[oldVersion], plant, "web"); cutOff(o, c) {
 					return
 				}
 			}
@@ -185,10 +189,12 @@ func cutOff(o *older, c cutCase) bool {
 		case now.Result != nil || now.Stage != c.stage:
 			t.Fatalf("cut off elsewhere than in %s: %+v", c.stage, now)
 		}
+		if n == c.cuts-1 {
+			if o.usualPace(); c.ends == "" {
+				goOn()
+			}
+		}
 		o.sys.up()
-	}
-	if c.ends == "" {
-		goOn()
 	}
 	o.steerSwitch("")
 	v, line := newVersion, "last switch: "+oldVersion+" to "+newVersion

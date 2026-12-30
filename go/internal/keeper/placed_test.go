@@ -36,7 +36,7 @@ func TestAPlacedFileEndsWithItsParent(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	conf, err := json.Marshal(helperKeeperConf{Data: l.Data, Entry: l.Entry, Home: l.Home, ConfigDir: l.ConfigDir,
-		Relay: filepath.Join(l.Home, "nobody"), Version: harnessVersion, Scale: childScale, Starts: keeperStartsFile(l)})
+		Relay: filepath.Join(l.Home, "nobody"), Version: harnessVersion, Starts: keeperStartsFile(l)})
 	if err != nil {
 		t.Fatal(err)
 	}

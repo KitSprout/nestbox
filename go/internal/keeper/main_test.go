@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
@@ -167,15 +168,15 @@ const relayArg = "-test.run=^TestHelperRelay$"
 // keeper's exec keeps its environment, so a new keeper is set up the same way.
 type helperKeeperConf struct {
 	Data, Entry, Home, ConfigDir string
-	Relay                        string  // the test's relay socket, for the warden (TestHelperRelay)
-	Version                      string  // the keeper's version, unless its path names one (versionOfPath)
-	Scale                        float64 // Config.TimerScale
-	Starts                       string  // each keeper start appends "<pid> <version>" here
+	Relay                        string // the test's relay socket, for the warden (TestHelperRelay)
+	Version                      string // the keeper's version, unless its path names one (versionOfPath)
+	Clock                        string // the file that moves its clock (steeredClock); "" for the real one
+	Starts                       string // each keeper start appends "<pid> <version>" here
 }
 
 // runHelperKeeper is the keeper role (its own executable as the warden, Run
 // until SIGTERM or SIGINT, exit 1 on an error), with the test relay as the
-// warden, the real clock and its records in keeper.jsonl.
+// warden, the clock that its setup names and its records in keeper.jsonl.
 func runHelperKeeper() int {
 	var c helperKeeperConf
 	if err := json.Unmarshal([]byte(os.Getenv(helperKeeperEnv)), &c); err != nil {
@@ -204,9 +205,13 @@ func runHelperKeeper() int {
 	defer sink.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	err = Run(ctx, Config{Layout: l, Clock: clock.Real(), WardenExe: exe, WardenArgs: []string{relayArg},
+	clk := realClock
+	if c.Clock != "" {
+		clk = steeredClock(c.Clock)
+	}
+	err = Run(ctx, Config{Layout: l, Clock: clk, WardenExe: exe, WardenArgs: []string{relayArg},
 		WardenEnv: []string{"NESTBOX_HELPER_RELAY=" + c.Relay, "HOME=" + c.Home, "PATH=/usr/bin:/bin", raceEnv},
-		Version:   ver, Log: logx.New(sink, clock.Real(), nil, "keeper"), TimerScale: c.Scale})
+		Version:   ver, Log: logx.New(sink, clock.Real(), nil, "keeper")})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "helper keeper: %v\n", err)
 		return 1
@@ -362,21 +367,59 @@ func exitCode(err error) int {
 	return 0
 }
 
-// childScale is the child keepers' timer scale: a new keeper's ten minutes to
-// become healthy are 6 s and the watch's five minutes 3 s (a test answers a
-// new keeper's first health at once, inside that), and the warden wait is
-// short, so the services start from the state file soon after a keeper starts
-// when the test sends no desired state. At load 28 a new keeper took 0.89 s
-// from its start to its warden's hello, so a watch of 0.9 s ended it before
-// the test's first health reached it.
-const childScale = 0.01
+// steeredClock is a child keeper's clock. It stands still, so that no wait of the keeper ends
+// because the test, which plays its warden, or the host is slow; it goes on by what the test
+// passes (harness.pass), a second for each byte of the file at path. The keeper that takes the
+// place of this one starts where this one stands, or later. Only a wait of up to shortWait, for
+// a lock or a busy file to be tried again, ends by itself.
+func steeredClock(path string) clock.Clock {
+	passed := func() time.Duration {
+		fi, err := os.Stat(path)
+		if err != nil {
+			return 0
+		}
+		return time.Duration(fi.Size()) * time.Second
+	}
+	before := passed()
+	clk := clocktest.New(realClock.Now().Add(before))
+	go func() {
+		for {
+			sleepOS(realClock, time.Millisecond)
+			if next, ok := clk.Next(); ok && next.Sub(clk.Now()) <= shortWait {
+				clk.AdvanceTo(next)
+			}
+			if now := passed(); now > before {
+				clk.Advance(now - before)
+				before = now
+			}
+		}
+	}()
+	return clk
+}
+
+const shortWait = 100 * time.Millisecond
+
+// clockFile moves the clocks of the child keepers on l.
+func clockFile(l layout.Layout) string { return filepath.Join(l.Home, "clock") }
+
+// pass moves the clock of the child keeper by d, whole seconds.
+func (h *harness) pass(d time.Duration) {
+	h.t.Helper()
+	f, err := os.OpenFile(clockFile(h.layout), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err == nil {
+		_, err = f.Write(make([]byte, d/time.Second))
+		err = errors.Join(err, f.Close())
+	}
+	if err != nil {
+		h.t.Fatal(err)
+	}
+}
 
 // startChildHarness runs the keeper as a child process, started by a system service
 // stand-in through bin/nestbox, a link to this test binary: the known-good
 // keeper, version harnessVersion. The test plays its warden through the relay,
-// as with startHarness; the harness has no fake clock (the child keeper runs
-// on the real clock, its waits scaled) and reads the keeper's records from its
-// log file.
+// as with startHarness; the harness has no fake clock of its own (the child keeper's
+// goes on by pass) and reads the keeper's records from its log file.
 func startChildHarness(t *testing.T, l layout.Layout) (*harness, *systemService) {
 	t.Helper()
 	h := newHarness(t, l)
@@ -388,7 +431,7 @@ func startChildHarness(t *testing.T, l layout.Layout) (*harness, *systemService)
 		t.Fatal(err)
 	}
 	b, err := json.Marshal(helperKeeperConf{Data: l.Data, Entry: l.Entry, Home: l.Home, ConfigDir: l.ConfigDir, Relay: h.ln.Addr().String(),
-		Version: harnessVersion, Scale: childScale, Starts: keeperStartsFile(l)})
+		Version: harnessVersion, Clock: clockFile(l), Starts: keeperStartsFile(l)})
 	if err != nil {
 		t.Fatal(err)
 	}
