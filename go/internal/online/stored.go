@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/events"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -42,7 +43,9 @@ func (m *Module) adoptHold(folder string, s *folderState) {
 
 // adoptDownEvents takes up the folder_down events an earlier warden left
 // open, so the folder's return online closes them as it closes its own, and
-// keeps folder.new_computer only where its event is still open.
+// keeps folder.new_computer only where its event is still open. The event of a hold
+// whose folder was on its trial start then is taken up too: the hold is released for
+// that start, so nothing else tells of it.
 func (m *Module) adoptDownEvents() {
 	open, err := m.c.Events().Open(context.Background())
 	if err != nil {
@@ -56,6 +59,11 @@ func (m *Module) adoptDownEvents() {
 		}
 		if e.Code == codeFolderNewComputer.Name() {
 			newComputer[e.Folder] = true
+		}
+		if e.Code == events.CodeFolderNeedsAction.Name() && e.Folder != "" && slices.Contains(ownCauses, e.Key) {
+			if s := m.state(e.Folder); s.needs == "" {
+				s.needs, s.trial = e.Key, true
+			}
 		}
 	}
 	// folder.new_computer shows the open event: a mark whose event was

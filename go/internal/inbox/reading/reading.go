@@ -97,7 +97,7 @@ func Read(o Options, tx *store.Tx, open map[string]claudetext.OpenSession, suppo
 	}
 	v := &View{Messages: map[string]stored.Record{}, ids: map[string]string{}}
 	v.In = plan.Input{Now: now, Zone: time.Local, Account: o.C.Facts().Account(),
-		Waits:   plan.Waits{Ack: coredecl.DeliveryAckWait, Wake: asking.WakeWait, Retry: o.Retry, Lost: o.Lost, PassOver: asking.PassOver, Resume: coredecl.ResumeWindow},
+		Waits:   plan.Waits{Ack: coredecl.DeliveryAckWait, Wake: asking.WakeWait, Retry: o.Retry, Lost: o.Lost, Limit: asking.LostRetry, PassOver: asking.PassOver, Resume: coredecl.ResumeWindow},
 		Folders: map[string]plan.Folder{}, WaitingAfter: o.WaitingAfter,
 		Handing: plan.Handing{Running: o.Handing, Parallel: handover.Parallel}}
 	v.In.NewSessions, v.In.Heard = o.NewSessions, o.Heard

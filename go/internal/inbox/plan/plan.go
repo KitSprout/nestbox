@@ -544,7 +544,7 @@ func (p *Planner) limited(own Limit) (is bool, until time.Time) {
 	for _, l := range []Limit{p.in.Limit, own} {
 		end := l.Reset
 		if end.IsZero() {
-			end = l.Since.Add(p.in.Waits.Lost)
+			end = l.Since.Add(p.in.Waits.Limit)
 		}
 		if !l.Met || !end.After(p.in.Now) {
 			continue

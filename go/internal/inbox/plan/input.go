@@ -82,7 +82,8 @@ type Waits struct {
 	Ack      time.Duration // a text not reported by then may have been received, a line without its hook was not taken
 	Retry    time.Duration // how soon what waits for a session is looked at again
 	Wake     time.Duration // how long a session is without a hook that waits before its line goes to its socket
-	Lost     time.Duration // a question that was lost is asked again no sooner, and the wait for a usage limit's unknown end
+	Lost     time.Duration // a question that was lost is asked again no sooner
+	Limit    time.Duration // how long a usage limit holds whose end is not known
 	PassOver time.Duration // how long a session that did not take a line is passed over
 	Resume   time.Duration // how long after its end Claude Code still resumes a session
 }
