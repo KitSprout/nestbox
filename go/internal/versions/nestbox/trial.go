@@ -120,6 +120,7 @@ func (m *Part) advance() {
 	m.lookAtFirst()
 	m.lookAtServices()
 	j := m.brings()
+	m.lookOnceOver(j)
 	if j == nil && f.Switching() != nil {
 		return // the keeper brings everything onto one version
 	}
@@ -315,8 +316,35 @@ func (m *Part) endingVersion(folder string) (v string, known bool) {
 // now, or update now asked for the running version and none to a newer one is being
 // prepared, and no job that a restart would cut short is under way.
 func (m *Part) immediate() bool {
-	return (coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || m.askedFor(m.c.Version()) && !m.going()) &&
+	return (m.cutsTurns() || m.askedFor(m.c.Version()) && !m.going()) &&
 		m.jobBefore() == ""
+}
+
+// cutsTurns says whether an update by itself waits for no idle folder, or no longer.
+func (m *Part) cutsTurns() bool {
+	if coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow {
+		return true
+	}
+	j := m.brings()
+	if j == nil {
+		return false
+	}
+	over, _ := coredecl.WaitedOut(m.c.Settings(), j.Since[j.Stage].Time, m.c.Now(), m.scaled)
+	return over
+}
+
+// lookOnceOver has the update j looked at again once it has waited for as long as it may.
+func (m *Part) lookOnceOver(j *switchlog.Journal) {
+	if m.idleTimer != nil {
+		m.idleTimer.Stop()
+		m.idleTimer = nil
+	}
+	if j == nil {
+		return
+	}
+	if over, at := coredecl.WaitedOut(m.c.Settings(), j.Since[j.Stage].Time, m.c.Now(), m.scaled); !over && !at.IsZero() {
+		m.idleTimer = m.c.At(at, core.Act, "nestbox.idle_limit", m.advance)
+	}
 }
 
 // hurryWaiting has the update that the running version is still in made at once, in off

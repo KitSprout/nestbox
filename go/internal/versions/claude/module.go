@@ -587,6 +587,15 @@ func damageSign(p ipc.ServiceProc) bool {
 	return p.Signal == signalKilled && !p.Asked
 }
 
+// waitedOut says whether the rollout has waited for idle folders for as long as it may, and
+// when it will have, zero for never.
+func (m *Part) waitedOut() (bool, time.Time) {
+	if m.ro.Over() || m.ro.Stage == rollout.Back {
+		return false, time.Time{}
+	}
+	return coredecl.WaitedOut(m.c.Settings(), m.ro.StartedAt, m.c.Now(), m.scaled)
+}
+
 // observe is what the rollout needs of the enabled folders.
 func (m *Part) observe() rollout.Obs {
 	f, o := m.c.Facts(), m.observedOnly()
@@ -594,7 +603,8 @@ func (m *Part) observe() rollout.Obs {
 	// which has not taken it yet. One that an install left there may never be taken.
 	handed := f.Switching() == nil && f.Switch().Begun() && f.Switch().Caller != switchlog.CallerInstall
 	o.Later = len(core.Jobs(m.c)) > 0 || handed || m.isComing() || m.Fetching()
-	o.Immediate = (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && !o.Later
+	over, _ := m.waitedOut()
+	o.Immediate = (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || over) && !o.Later
 	return o
 }
 
@@ -709,7 +719,11 @@ func (m *Part) lookWhenDue() {
 		m.timer.Stop()
 		m.timer = nil
 	}
-	if due := rollout.Due(m.ro, m.observe()); !due.IsZero() {
+	due := rollout.Due(m.ro, m.observe())
+	if over, at := m.waitedOut(); !over && !at.IsZero() && (due.IsZero() || at.Before(due)) {
+		due = at
+	}
+	if !due.IsZero() {
 		m.timer = m.c.At(due, core.Act, "claude.rollout", m.advance)
 	}
 }
@@ -886,10 +900,13 @@ func (m *Part) ranHere(folder string) {
 	}
 }
 
-// scaledOnlineWait is api.OnlineWait at the module's timer scale.
-func (m *Part) scaledOnlineWait() time.Duration {
+// scaled is a time at the module's timer scale.
+func (m *Part) scaled(d time.Duration) time.Duration {
 	if m.scale > 0 {
-		return time.Duration(float64(api.OnlineWait) * m.scale)
+		return time.Duration(float64(d) * m.scale)
 	}
-	return api.OnlineWait
+	return d
 }
+
+// scaledOnlineWait is api.OnlineWait at that scale.
+func (m *Part) scaledOnlineWait() time.Duration { return m.scaled(api.OnlineWait) }

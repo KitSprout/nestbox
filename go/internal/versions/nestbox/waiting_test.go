@@ -147,7 +147,7 @@ func TestTheNoticeClosesOnceItsVersionRunsOrIsNoLongerFound(t *testing.T) {
 			t.Fatalf("no notice for %s", v)
 		}
 		runs.Restart()
-		if runs.waits() != "" || runs.m.st.Waiting != "" {
+		if runs.waits() != "" || runs.m.st.Waits != nil {
 			t.Errorf("1.1.0 runs: %q waits", runs.waits())
 		}
 	}

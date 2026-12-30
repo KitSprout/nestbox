@@ -849,6 +849,31 @@ func TestWithRestartIdleABusyFolderStillWaits(t *testing.T) {
 	}
 }
 
+// A version that came by itself waits for a busy folder as long as update.idle_limit says.
+func TestAVersionWaitsForIdleFoldersAsLongAsItMay(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) {
+		w.update = "idle_limit = \"2h\"\n"
+		w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = true, true, true
+	}})
+	e.publish(newV)
+	e.byItself()
+	e.Settle()
+	e.Advance(2*time.Hour - time.Minute)
+	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+		t.Fatalf("before two hours: %q", e.exeOf("a"))
+	}
+	e.Advance(2 * time.Minute)
+	if e.exeOf("a") != e.Layout.ClaudeExe(newV) || e.exeOf("b") != e.Layout.ClaudeExe(oldV) {
+		t.Errorf("after two hours: a %q, b %q", e.exeOf("a"), e.exeOf("b"))
+	}
+	e.Signal("a", "c1", "SessionStart", nil)
+	e.Settle()
+	if e.exeOf("b") != e.Layout.ClaudeExe(newV) {
+		t.Errorf("the next one: %q", e.exeOf("b"))
+	}
+}
+
 func TestWithRestartNowASwitchWaitsWhileAJobThatNoRestartMayCutIsUnderWay(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{world: func(w *world) {

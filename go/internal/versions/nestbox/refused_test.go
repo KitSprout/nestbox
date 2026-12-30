@@ -156,7 +156,7 @@ func TestAReleaseThatWaitsSaysForWhat(t *testing.T) {
 	publish(e.site, info("1.1.0", "1.0.0", "1.0.0")) // it has a command of that name
 	e.Advance(time.Hour)
 	if u := e.nestboxUpdate(); u["last_outcome"] != api.OutcomeWaiting || u["last_reason"] != api.ReasonExtension ||
-		e.switchText() != "1.1.0 waits: an extension has the name of one of its commands" {
+		e.switchText() != "1.1.0 waits: notes has the name of one of its commands" {
 		t.Errorf("%+v, shown as %q", u, e.switchText())
 	}
 	publish(e.site, info("1.2.0", "1.2.0", "1.0.0"))

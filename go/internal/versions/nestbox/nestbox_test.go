@@ -68,11 +68,23 @@ type world struct {
 	takes                       []string
 	coming                      func() bool
 	checking                    bool // Claude Code is being checked
+	claudeOff                   bool // its updates are off
+	looks                       int  // how often its check was made sooner
 }
 
 // The world is the part that keeps Claude Code's versions.
-func (w *world) TakeNewer(*switchlog.Asker) bool   { return false }
-func (w *world) WhyNot(string) string              { return w.why }
+func (w *world) TakeNewer(*switchlog.Asker) bool { return false }
+func (w *world) WhyNot(string) string            { return w.why }
+func (w *world) Brings(minimum string) (comes, soon bool, why string) {
+	switch {
+	case w.comes != "" && !below(w.comes, minimum):
+		return true, false, ""
+	case w.claudeOff || w.checking || w.fetching:
+		return false, !w.claudeOff, ""
+	}
+	return false, false, w.why
+}
+func (w *world) LookSooner()                       { w.looks++ }
 func (w *world) WayBack() bool                     { return !w.old }
 func (w *world) Online(folder string, passed bool) { w.lent, w.verdict = "", "online in "+folder }
 func (w *world) Beside(coming func() bool)         { w.coming = coming }
@@ -188,7 +200,7 @@ func (w *world) Start(c core.Core) error {
 }
 
 func (w *world) set(lines string) {
-	reg, err := settings.NewRegistry(keyMode, coredecl.KeyCheckInterval, coredecl.KeyCheckFailedAfter, coredecl.KeyRestart)
+	reg, err := settings.NewRegistry(keyMode, coredecl.KeyCheckInterval, coredecl.KeyCheckFailedAfter, coredecl.KeyRestart, coredecl.KeyIdleLimit)
 	if err != nil {
 		panic(err)
 	}

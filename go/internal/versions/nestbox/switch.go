@@ -190,7 +190,7 @@ func (m *Part) switchEnded(j *switchlog.Journal) {
 		m.saveState()
 		if !install && r.AgainstVersion() && (returned || tried(r.Stage)) && releases.ValidVersion(j.To) && j.To != m.c.Version() {
 			m.setVersion(j.To, items.Bad, r.Code, "")
-			if m.st.Waiting == j.To {
+			if m.st.Waits != nil && m.st.Waits.Version == j.To {
 				m.endWaiting() // nestbox update still tries it once more
 			}
 		}

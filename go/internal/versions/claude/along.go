@@ -288,6 +288,29 @@ func (m *Part) TakeNewer(by *switchlog.Asker) bool {
 	return m.check(true)
 }
 
+// Brings says whether a version of at least minimum is being taken into use. Where none is,
+// soon says that one is being looked for, fetched or verified, or waits for its turn, and why
+// says why none is, "" where the updates are off.
+func (m *Part) Brings(minimum string) (comes, soon bool, why string) {
+	if c := m.Comes(); c != nil && !lower(c.To, minimum) {
+		return true, false, ""
+	}
+	if keyMode.Get(m.c.Settings()) == modeOff {
+		return false, false, ""
+	}
+	if m.taking.Load() || m.fetching != "" {
+		return false, true, ""
+	}
+	if v := m.vers[m.chk.found]; v != nil && !lower(m.chk.found, minimum) && !m.chk.notFetched &&
+		(v.State == items.Available || v.State == items.Downloading || v.State == items.Verified) {
+		return false, true, ""
+	}
+	return false, false, m.WhyNot(minimum)
+}
+
+// LookSooner makes the next check now.
+func (m *Part) LookSooner() { m.check(false) }
+
 // Interrupted are the folders in whose turn the version under way was switched to.
 func (m *Part) Interrupted() []string {
 	if m.ro.Over() {

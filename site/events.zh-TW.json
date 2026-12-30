@@ -628,8 +628,8 @@
     "to": "沒有切換到 Nestbox <version>（<detail>）；Nestbox <from> 繼續執行。"
   },
   "nestbox_update_waiting/doc": {
-    "en": "A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. Where neither the new version nor a release between converts this host's data, the event names the version to install first. It closes once that version or a newer one runs, once it did not run here, when a later check no longer finds it, or once the older part of nestbox that made the stop necessary has restarted onto the version in use: the next check then takes the new version with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits. A version that has a command named as an installed extension waits too, so that a script's 'nestbox <name> ...' never runs another command; that notice closes once no such extension is installed, or when a later check finds no such name.",
-    "to": "有新版 Nestbox，但必須停止所有服務才能切換過去，所以 Nestbox 不會自行切換，也不會下載它的執行檔；比它低、不需要停止服務的版本仍會照常更新。新版與中間的版本都不會轉換這台主機的資料時，事件會寫出必須先安裝的版本。事件會在下列情況關閉：這個版本或更新的版本開始執行；它在這台主機上無法執行；之後的檢查不再找到它；造成必須停止服務的較舊部分已重新啟動，換到使用中的版本，這時下一次檢查會在服務繼續執行的情況下更新到新版。關閉 update.nestbox 時，事件也會關閉；重新開啟後，如果新版仍在等待，下一次檢查會再次開啟事件。新版有一個指令和某個已安裝的擴充功能同名時，也會等候，這樣腳本裡的 'nestbox <name> ...' 就不會執行到另一個指令；不再有這種擴充功能，或之後的檢查不再找到這種名稱時，這則通知就會關閉。"
+    "en": "A new nestbox version is there that an update by itself does not take. One is open for the host, for the highest such version. The field `reason` is one of three. `conversion`: it can only be switched to with all services stopped. Where the services of some folders alone are too old for more, the event names these folders. Where neither the new version nor a release between converts this host's data, it names the version to install first. No executable is fetched, and a version below it that needs no stop is still taken meanwhile. `extension`: an installed extension does not run on it, or has the name of one of its commands, so that a script's 'nestbox <name> ...' never runs another command. `claude_minimum`: it needs a newer Claude Code than is used, and none comes along. No executable is fetched. It closes once that version or a newer one runs, once it did not run here, when a later check no longer finds it, or once the reason is gone; the version is then taken with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits.",
+    "to": "有新版 Nestbox，但自動更新不會採用它。每台主機只會有一個這樣的事件，對應其中最高的版本。欄位 `reason` 是三種原因之一。`conversion`：必須停止所有服務才能切換過去。如果只是某些資料夾的服務太舊才需要停止，事件會列出這些資料夾。新版與中間的版本都不會轉換這台主機的資料時，事件會寫出必須先安裝的版本。不會下載它的執行檔；比它低、不需要停止服務的版本仍會照常更新。`extension`：某個已安裝的擴充功能無法在新版上執行，或和新版的某個指令同名；等候可確保腳本裡的 'nestbox <name> ...' 不會執行到另一個指令。`claude_minimum`：它需要比使用中更新的 Claude Code，而目前沒有可以一起採用的版本。不會下載它的執行檔。事件會在下列情況關閉：這個版本或更新的版本開始執行；它在這台主機上無法執行；之後的檢查不再找到它；或原因已消失，這時會在服務繼續執行的情況下更新到這個版本。關閉 update.nestbox 時，事件也會關閉；重新開啟後，如果新版仍在等待，下一次檢查會再次開啟事件。"
   },
   "nestbox_update_waiting/messages/1": {
     "en": "nestbox <version> is available and needs all services to stop briefly: run 'nestbox update' to update.",
@@ -640,16 +640,36 @@
     "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止：請執行 'nestbox update' 更新。無法在新版上執行的擴充功能會暫停，直到更新為止；指令會列出這些擴充功能。"
   },
   "nestbox_update_waiting/messages/3": {
+    "en": "nestbox <version> is available and needs all services to stop briefly: run 'nestbox update' to update, or restart the services of <folders>, which still run an older nestbox; the update then needs no stop.",
+    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止：請執行 'nestbox update' 更新，或重新啟動 <folders> 的服務，它們仍在執行較舊的 Nestbox；之後更新就不需要停止服務。"
+  },
+  "nestbox_update_waiting/messages/4": {
     "en": "nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first.",
     "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止，而且它不會轉換這台主機的資料：請先從 <address> 下載 Nestbox <first>，並執行它的 'install'。"
   },
-  "nestbox_update_waiting/messages/4": {
+  "nestbox_update_waiting/messages/5": {
     "en": "nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first. Extensions that do not run on it rest until they are updated; install names them.",
     "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止，而且它不會轉換這台主機的資料：請先從 <address> 下載 Nestbox <first>，並執行它的 'install'。無法在該版本上執行的擴充功能會暫停，直到更新為止；install 會列出這些擴充功能。"
   },
-  "nestbox_update_waiting/messages/5": {
+  "nestbox_update_waiting/messages/6": {
+    "en": "nestbox <version> is available; <extension> does not run on it: run 'nestbox update' to update all the same; nestbox then updates it where a version is out.",
+    "to": "Nestbox <version> 已推出；<extension> 無法在這個版本上執行：執行 'nestbox update' 仍可更新；之後 Nestbox 會在有新版本時更新這個擴充功能。"
+  },
+  "nestbox_update_waiting/messages/7": {
+    "en": "nestbox <version> is available; <extension> do not run on it: run 'nestbox update' to update all the same; nestbox then updates them where a version is out.",
+    "to": "Nestbox <version> 已推出；<extension> 無法在這個版本上執行：執行 'nestbox update' 仍可更新；之後 Nestbox 會在有新版本時更新這些擴充功能。"
+  },
+  "nestbox_update_waiting/messages/8": {
     "en": "nestbox <version> is available and has a command of its own named <extension>, which an installed extension is named: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.",
     "to": "Nestbox <version> 已推出，它有一個自己的指令叫 <extension>，和某個已安裝的擴充功能同名：請對每一個執行 'nestbox extensions remove <name>'，再用 --as <another name> 以別的名稱重新加入。"
+  },
+  "nestbox_update_waiting/messages/9": {
+    "en": "nestbox <version> is available and needs Claude Code <claude> or newer, and update.claude is off: run 'nestbox update' to update both.",
+    "to": "Nestbox <version> 已推出，需要 Claude Code <claude> 或更新的版本，但 update.claude 已關閉：請執行 'nestbox update' 一起更新兩者。"
+  },
+  "nestbox_update_waiting/messages/10": {
+    "en": "nestbox <version> is available and needs Claude Code <claude> or newer, and none comes along (<why>): it is taken once there is one; 'nestbox update' tries at once.",
+    "to": "Nestbox <version> 已推出，需要 Claude Code <claude> 或更新的版本，但目前沒有可以一起採用的版本（<why>）：有了之後就會採用；執行 'nestbox update' 會立刻嘗試。"
   },
   "nestbox_update_waiting/status": {
     "en": "<version> <waits>",

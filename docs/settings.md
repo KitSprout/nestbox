@@ -1084,6 +1084,7 @@ How new versions of Claude Code and nestbox are checked for and taken.
 | `update.check_interval` | `"1d"` | a length of time, at least 1m | host | A | Time between update checks, of Claude Code and of nestbox. |
 | `update.check_failed_after` | `"7d"` | a length of time, at least 1m | host | A | With no successful update check this long, status carries a warning mark and an event opens. |
 | `update.restart` | `"idle"` | `idle` or `now` | host | A | After an update of Claude Code or nestbox, services restart when idle (idle) or at once, one at a time (now). |
+| `update.idle_limit` | `"off"` | a length of time, at least 1m, or `off` | host | A | How long an update by itself waits for idle folders; then it goes on as with update.restart at now. off: without end. |
 | `update.switch_delayed_after` | `"7d"` | a length of time, at least 1m | host | A | A switch to a new Claude Code version, or a restart onto a new nestbox version, waiting this long on a busy folder gets one event. |
 | `update.claude` | `"auto"` | `auto` or `off` | host | A | Claude Code update mode: auto checks, verifies and switches to new versions; off changes nothing until asked. |
 | `update.nestbox` | `"auto"` | `auto` or `off` | host | A | nestbox's own update mode: auto checks and updates by itself; off only on nestbox update. |
@@ -1114,6 +1115,18 @@ $ nestbox settings set update.check_failed_after 2d
 ```console
 # Move the services to a new version without waiting.
 $ nestbox settings set update.restart now
+```
+
+### `update.idle_limit`
+
+The time counts from the moment the update of Claude Code or of nestbox begins to wait, over all folders and also over a restart of nestbox. Until then each service restarts once its folder is idle; after that the update is finished at once, and turns in progress are interrupted. A backup, a login renewal and a usage reading are still waited for.
+
+```console
+# Let an update cut into a folder that has been busy for two hours.
+$ nestbox settings set update.idle_limit 2h
+
+# Never cut into a turn for an update by itself.
+$ nestbox settings set update.idle_limit off
 ```
 
 ### `update.switch_delayed_after`

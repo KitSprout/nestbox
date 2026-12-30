@@ -32,6 +32,7 @@ import (
 	"nestbox/internal/sysinfo"
 	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/items"
+	"nestbox/internal/versions/nestbox/waiting"
 )
 
 // The fixed values of nestbox's own updates.
@@ -111,35 +112,9 @@ var (
 		events.Says("", "nestbox {version}'s executable is damaged ({why}) and its repair is retried.",
 			"If this stays, download nestbox again and run its 'install'."),
 		events.Doc("A nestbox version the host relies on is damaged and could not be repaired yet; nestbox tries again and closes the event once it is repaired."))
-	codeWaiting = events.Define("nestbox_update_waiting", events.Action, events.Brief("{version} {waits}"),
-		events.Says("", waitingWhat, waitingToDo),
-		events.Says(formExtensions, waitingWhat, waitingToDo+waitingRest+"; the command lists them."),
-		events.Says(formFirst, waitingFirstWhat, waitingFirstToDo),
-		events.Says(formFirstExtensions, waitingFirstWhat, waitingFirstToDo+waitingRest+"; install names them."),
-		events.Says(formName, "nestbox {version} is available and has a command of its own named {extension}, which an installed extension is named.",
-			"For each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."),
-		events.Doc("A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. Where neither the new version nor a release between converts this host's data, the event names the version to install first. "+
-			"It closes once that version or a newer one runs, once it did not run here, when a later check no longer finds it, or once the older part of nestbox that made the stop necessary has restarted onto the version in use: the next check then takes the new version with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits. "+
-			"A version that has a command named as an installed extension waits too, so that a script's 'nestbox <name> ...' never runs another command; that notice closes once no such extension is installed, or when a later check finds no such name."))
 	codeRefused = events.Define("nestbox_update_refused", events.Record, events.Brief("{version} refused"),
 		events.Says("", "nestbox {version} was not used ({reason}).", ""),
 		events.Doc("A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used, and the version in use stays. It is recorded once for each release and reason, and once more when another version of nestbox reads the release."))
-)
-
-// nestbox_update_waiting's sentences: as they are, where nothing converts this
-// host's data and another version comes first, and what is added where an
-// extension is installed.
-const (
-	waitingWhat      = "nestbox {version} is available and needs all services to stop briefly."
-	waitingToDo      = "Run 'nestbox update' to update."
-	waitingFirstWhat = "nestbox {version} is available, needs all services to stop briefly and does not convert this host's data."
-	waitingFirstToDo = "Download nestbox {first} from {address} and run its 'install' first."
-	waitingRest      = " Extensions that do not run on it rest until they are updated"
-
-	formName            = "name"
-	formExtensions      = "extensions"
-	formFirst           = "first"
-	formFirstExtensions = "first_extensions"
 )
 
 // The forms of nestbox_rolled_back for a switch with a journal.
@@ -210,6 +185,11 @@ type ClaudeVersions interface {
 	// TakeNewer has the newest version fetched where the last check found one that could
 	// not be taken then.
 	TakeNewer(by *switchlog.Asker) bool
+	// Brings says whether one of at least minimum is being taken into use; soon that one may
+	// be before long, else why says why not, "" where its updates are off.
+	Brings(minimum string) (comes, soon bool, why string)
+	// LookSooner has its next check made now.
+	LookSooner()
 	// WhyNot is why none of at least minimum is being taken into use.
 	WhyNot(minimum string) string
 	SetAside(folder, state, reason string, back bool)
@@ -260,8 +240,12 @@ type Part struct {
 	trialRefused         bool // the keeper refused the last update; the next check comes after coredecl.ReleaseCheckRetry
 	checkTimer           *core.Timer
 	warnTimer, waitTimer *core.Timer
-	warned               bool
-	asked                bool // the user asked for an update that the check under way answers
+	// nextClaude is the lowest Claude Code of next.
+	nextClaude string
+	waitsTimer *core.Timer // looks again whether a Claude Code comes
+	idleTimer  *core.Timer // when update.idle_limit has passed
+	warned     bool
+	asked      bool // the user asked for an update that the check under way answers
 	// next is the placed version that waits for its turn, up its journal while this
 	// warden drives it; proceeded is the switch whose services this one has said to
 	// be over.
@@ -320,13 +304,8 @@ type state struct {
 	Outcome, Reason string
 	// Found is the version the last check that reached the site read.
 	Found string
-	// Waiting is the version nestbox_update_waiting is open for.
-	Waiting string
-	// WaitingMinimum is the minimum_compatible of that version.
-	WaitingMinimum string
-	// WaitingFirst is the version to install before that version, "" where
-	// nestbox update takes that version itself.
-	WaitingFirst string
+	// Waits is the release that waits for the user, nil for none.
+	Waits *items.Waiting
 	// WardenVersion is the warden version that last ran; a new one orders
 	// the idle plugin restarts.
 	WardenVersion string
@@ -360,7 +339,7 @@ func New(opts ...Option) *Part {
 // Declare lists the part's declarations.
 func (*Part) Declare(d *decl.Decl) {
 	d.Key(keyMode, keyTrial)
-	d.Code(codeCheckFailed, codeRolledBack, codeKeeperDelayed, codeFileRefused, codeDamaged, codeRefused, codeWaiting)
+	d.Code(codeCheckFailed, codeRolledBack, codeKeeperDelayed, codeFileRefused, codeDamaged, codeRefused, waiting.Code)
 	d.Op(decl.Op{Name: opSwitchBegin, Kind: decl.Action, AnyCommand: true, Args: SwitchArgs{}, Reply: SwitchReply{},
 		Doc: "Hand the switch of nestbox's version that 'nestbox install' has prepared to the keeper; only install asks for it. While a job runs that may not be cut short nothing is done, and the answer names it (waiting_for)."})
 	d.Op(progressOps...)
@@ -449,10 +428,11 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	c.Handle(OpUpdateFollow, m.follow)
 	c.Handle(OpUpdateCancel, m.cancelRun)
 	c.On(core.OnFact(facts.FactSwitch, core.Act, func(facts.Change) { m.switchChanged(); m.advance(); m.tellJobs() }))
+	c.On(core.OnFact(facts.FactClaudeInUse, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnFact(facts.FactNetwork, core.Act, func(facts.Change) { m.lookAtFirst() }))
 	c.On(core.OnFact(facts.FactEnabled, core.Act, func(facts.Change) { m.lookAtFirst() }))
 	m.newWarden()
-	if m.wasOff = m.off(); m.wasOff || m.waiting() == "" { // that version runs now, or a newer one
+	if m.wasOff = m.off(); m.wasOff || !m.waits() { // that version runs now, or a newer one
 		m.endWaiting()
 	}
 	if m.unsentSwitch() != nil {
@@ -463,12 +443,8 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	m.noteTrial()
 	c.At(c.Now(), core.Act, "nestbox.first", m.chooseFirst)
 	c.At(c.Now(), core.Act, "nestbox.repair", m.repairCheck)
-	c.At(c.Now(), core.Act, "nestbox.clash", func() {
-		if m.clashGone(); m.off() {
-			m.closeClash(func(events.Event) bool { return true })
-		}
-	})
-	c.On(core.OnNotify(installed.NotifyChanged, core.Observe, func(any) { m.clashGone() }))
+	c.At(c.Now(), core.Act, "nestbox.waits", func() { waiting.CloseOthers(c, m.st.Waits); m.judgeWaiting() })
+	c.On(core.OnNotify(installed.NotifyChanged, core.Observe, func(any) { m.judgeWaiting() }))
 	m.scheduleCheck()
 	return nil
 }
@@ -615,20 +591,15 @@ func (m *Part) lastFound() api.Standing {
 	runs := s.Version == "" || releases.Compare(s.Version, m.c.Version()) <= 0
 	v := m.vers[s.Version]
 	bad := v != nil && v.State == items.Bad
-	clash := s.Outcome == api.OutcomeWaiting && s.Reason == api.ReasonExtension
-	switch w := m.waiting(); {
+	switch {
 	case !runs && v != nil && v.State == items.Held:
 		return api.Standing{Outcome: api.OutcomeHeld, Reason: v.Reason, Version: s.Version}
-	case !runs && !bad && (clash || s.Outcome == api.OutcomeNewVersion):
+	case !runs && !bad && s.Outcome == api.OutcomeNewVersion:
 		return s
 	case !runs && s.Outcome == api.OutcomeRefused:
 		return s
-	case w != "":
-		s = api.Standing{Outcome: api.OutcomeWaiting, Reason: api.ReasonConversion, Version: w}
-		if m.st.WaitingFirst != "" {
-			s.Detail = "nestbox " + m.st.WaitingFirst + " first"
-		}
-		return s
+	case m.waits():
+		return waiting.Standing(m.st.Waits)
 	case runs:
 		return api.Standing{Outcome: api.OutcomeUpToDate}
 	case bad || s.Outcome == api.OutcomeBad:

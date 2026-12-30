@@ -144,7 +144,7 @@ func (w *world) Start(c core.Core) error {
 		c.Publish(facts.SetOnline(ch.Service, v))
 	}))
 	if w.delay != "" || w.update != "" {
-		reg, err := settings.NewRegistry(keySwitchDelayed, keyMode, coredecl.KeyCheckInterval, coredecl.KeyCheckFailedAfter, coredecl.KeyRestart)
+		reg, err := settings.NewRegistry(keySwitchDelayed, keyMode, coredecl.KeyCheckInterval, coredecl.KeyCheckFailedAfter, coredecl.KeyRestart, coredecl.KeyIdleLimit)
 		if err != nil {
 			return err
 		}

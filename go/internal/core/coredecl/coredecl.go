@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
@@ -51,7 +52,27 @@ var (
 			"turn, and restarts the services together once one of them has tried the new version. A new nestbox that needs all services stopped does not go by "+
 			"this setting: once you have asked for it, they all stop together, at once."),
 		settings.Example("now", "Move the services to a new version without waiting."))
+	// KeyIdleLimit bounds the wait for idle folders of an update by itself.
+	KeyIdleLimit = settings.DurationOrOff("update.idle_limit", "off", decl.Host,
+		settings.Confirm(decl.AtOnce), settings.Min(time.Minute),
+		settings.Doc("How long an update by itself waits for idle folders; then it goes on as with update.restart at now. off: without end."),
+		settings.Details("The time counts from the moment the update of Claude Code or of nestbox begins to wait, over all folders and also over "+
+			"a restart of nestbox. Until then each service restarts once its folder is idle; after that the update is finished at once, "+
+			"and turns in progress are interrupted. A backup, a login renewal and a usage reading are still waited for."),
+		settings.Example("2h", "Let an update cut into a folder that has been busy for two hours."),
+		settings.Example("off", "Never cut into a turn for an update by itself."))
 )
+
+// WaitedOut says whether an update that has waited for idle folders since then waits no
+// longer, and when it will not, zero for never. scaled is how long a time takes in a test.
+func WaitedOut(set *settings.Set, since, now time.Time, scaled func(time.Duration) time.Duration) (over bool, at time.Time) {
+	limit := KeyIdleLimit.Get(set)
+	if limit.Off || since.IsZero() {
+		return false, time.Time{}
+	}
+	at = clock.Calendar(since).Add(scaled(limit.V))
+	return !clock.Calendar(now).Before(at), at
+}
 
 // Reserved keys, of one-shot runs, summaries and timed triggers, which nestbox does not
 // have, and of who starts it at boot, which nothing else can do yet: each is declared, has no effect and is refused as reserved.
@@ -416,7 +437,7 @@ func Declare(d *decl.Decl) {
 	d.Table("changes", "holds", "waits", "services")
 	d.Migration(migrations...)
 	d.Converter(convertServices)
-	d.Key(KeyUnattended, KeyChangeExpiry, KeyCheckInterval, KeyCheckFailedAfter, KeyRestart,
+	d.Key(KeyUnattended, KeyChangeExpiry, KeyCheckInterval, KeyCheckFailedAfter, KeyRestart, KeyIdleLimit,
 		KeyRunsTimeout, KeyRunsMaxCost, KeyRunsPerFolder, KeySummariesWhen, KeySummariesMaxCost, KeyStartAtBoot, KeySchedule)
 	d.Limit(limits...)
 }

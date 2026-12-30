@@ -168,7 +168,7 @@ func TestEachVersionOfTheModulesBeforeKeepsWhatIsKnownOfIt(t *testing.T) {
 	if got := texts(t, lay, itemsText); !slices.Equal(got, want) {
 		t.Errorf("the versions are\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if want := []string{"claudever_versions 2.1.352", "claudever_versions 2.1.347", "selfupdate_state 0.5.0", "selfupdate_versions 0.4.8"}; !slices.Equal(lines, want) {
+	if want := []string{"claudever_versions 2.1.352", "claudever_versions 2.1.347", "commands update", "selfupdate_state 0.5.0", "selfupdate_versions 0.4.8"}; !slices.Equal(lines, want) {
 		t.Errorf("recorded %q, want %q", lines, want)
 	}
 	if got := texts(t, lay, `SELECT module || ' ' || reason || ' ' || since FROM holds ORDER BY since`); !slices.Equal(got, []string{"versions claude_unavailable 5", "login login_invalid 6"}) {
@@ -423,7 +423,7 @@ func TestTheRecordSaysOnlyWhatWasUnderWay(t *testing.T) {
 		Step: func(tx *sql.Tx, _ int) error { w.tx = tx; return convertRows.Run(w) }}); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.said) != 1 || !strings.HasPrefix(w.said[0], "The services were going back from it") {
+	if len(w.said) != 2 || !strings.HasPrefix(w.said[0], "The services were going back from it") || w.said[1] != "'nestbox update' now updates at once; 'nestbox version' shows what it showed." {
 		t.Errorf("recorded %q: %q", w.lines, w.said)
 	}
 }

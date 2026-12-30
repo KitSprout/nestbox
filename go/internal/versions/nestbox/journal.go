@@ -232,6 +232,13 @@ func (m *Part) takeNext() {
 		m.leave()
 		return
 	}
+	if short, _, _ := m.claudeShort(m.nextClaude); short { // one that came along does no longer
+		m.leave()
+		m.next = ""
+		m.st.Outcome, m.st.Reason, m.st.Found = api.OutcomeWaiting, api.ReasonClaudeMinimum, v
+		m.waitForClaude(v, m.nextClaude)
+		return
+	}
 	switch err := m.begin(v, switchlog.StageCheck, switchlog.KindRolling, nil); {
 	case errors.Is(err, errOther):
 		return // the next change, or the next check, looks again

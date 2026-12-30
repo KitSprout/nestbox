@@ -5,7 +5,6 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
@@ -65,7 +64,7 @@ func (m *Part) hurried() bool { return m.brings() != nil && m.askedFor(m.c.Versi
 
 // atOnce says whether the first service is restarted whatever its sessions do.
 func (m *Part) atOnce() bool {
-	return m.wasAsked() || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow
+	return m.wasAsked() || m.cutsTurns()
 }
 
 // wasAsked says whether the user asked for the update under way, or to finish it at once.

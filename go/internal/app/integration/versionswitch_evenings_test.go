@@ -72,6 +72,35 @@ func TestAnUpdateThatWaitsIsMadeAtTheFirstStartInTheMorning(t *testing.T) {
 	o.noneIsBad()
 }
 
+// A folder that is at work all day holds an update by itself up for as long as
+// update.idle_limit says: the idle ones come over before that, and then it and the keeper are
+// switched at once, its turn with them.
+func TestAFolderAtWorkIsWaitedForNoLongerThanTheLimit(t *testing.T) {
+	scenario(t)
+	o := newOlder(t, "web", "docs")
+	o.hurry()
+	o.anUpdateIsOut()
+	o.beginTurn("web")
+	o.confirmAtTerminal("settings", "set", "update.idle_limit", "10m") // of this host's time
+	o.confirmAtTerminal("settings", "set", "update.nestbox", "auto")
+	if !eventually(func() bool { return pluginOf(o.running()["docs"]) == newVersion }) {
+		t.Fatalf("the idle folder does not come over: %v\n%s", o.running(), o.logLines("nestbox.", "core.wait"))
+	}
+	j := o.journal()
+	if r := o.running()["web"]; r.PID != o.pids["web"] || j == nil || !j.WaitsIdle() {
+		t.Errorf("the turn was cut before the limit: %+v, %+v", r, j)
+	}
+	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	if v := pluginOf(o.running()["web"]); v != newVersion {
+		t.Errorf("the folder at work runs the plugin of %s", v)
+	}
+	if j = o.journal(); j.AskedBy != nil || j.Caller != switchlog.CallerAutomatic {
+		t.Errorf("the journal: %+v", j)
+	}
+	o.sys.down()
+	o.noneIsBad()
+}
+
 // The download of an update is cut off by the power, or by the end of the keeper alone. The
 // version before goes on, nothing goes on by itself, and it says so; asked for again the
 // update is made.
