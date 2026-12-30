@@ -138,6 +138,7 @@ func TestPathsOfTheDataLocation(t *testing.T) {
 		l.Socket():                             "/d/run/warden.sock",
 		l.KeeperFile():                         "/d/run/keeper.json",
 		l.KeeperState():                        "/d/run/keeper-state.json",
+		l.KeeperStarted():                      "/d/run/keeper-started.json",
 		l.KeeperLock():                         "/d/run/keeper.lock",
 		l.RenewLock():                          "/d/run/renew.lock",
 		l.ServiceFiles("folder", "web"):        "/d/run/services/folder/web",

@@ -1,0 +1,29 @@
+{
+  "processes": [
+    {
+      "pid": 822,
+      "run": "1804169409.104233",
+      "pgid": 822
+    }
+  ],
+  "starting": [
+    {
+      "kind": "extension",
+      "name": "notes",
+      "exe": "/home/you/notes/run",
+      "args": [],
+      "cwd": "/home/you/notes",
+      "at": "2027-03-02T14:10:10Z"
+    },
+    {
+      "kind": "folder",
+      "name": "web",
+      "exe": "/home/you/.local/share/nestbox/versions/claude/2.1.340/claude",
+      "args": [
+        "remote-control"
+      ],
+      "cwd": "/home/you/web",
+      "at": "2027-03-02T14:10:11Z"
+    }
+  ]
+}

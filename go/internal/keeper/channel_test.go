@@ -440,7 +440,7 @@ func TestEveryPipeIsClosed(t *testing.T) { // alone, since it counts the files o
 		if script == holder {
 			sp.Exe = "/bin/bash" // which has groups without a terminal
 		}
-		s := newSupervisor(supConfig{svc: sp.Service, lines: c, groups: &serviceGroups{}, clk: realClock, os: realClock, procs: sysProcs, out: events})
+		s := newSupervisor(supConfig{svc: sp.Service, lines: c, groups: &serviceGroups{}, noted: statefile.NewStarted(filepath.Join(t.TempDir(), "started.json")), clk: realClock, os: realClock, procs: sysProcs, out: events})
 		sp.Restart.Delays = []ipc.Duration{ipc.Duration(time.Hour)}
 		s.setSpec(sp, 0)
 		for {
