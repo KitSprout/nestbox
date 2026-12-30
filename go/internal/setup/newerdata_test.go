@@ -116,6 +116,8 @@ func TestAnUninstallOverDataOfALaterVersionNamesTheWaysOut(t *testing.T) {
 // A conversion that was cut off has data of the later version in place as well, but that
 // goes back when the switch is settled: the way by other releases is that of the version in
 // place, and one that reads its data is not refused.
+//
+//gate:slow installs in every case, each recording its steps
 func TestTheDataOfASwitchThatWasCutOffIsNoNewerData(t *testing.T) {
 	t.Parallel()
 	for version, want := range map[string][]string{"1.3.0": {"1.3.0:backup", "1.2.0:convert", "1.3.0:convert"}, "1.1.0": nil} {

@@ -182,6 +182,8 @@ func TestInstallBringsAPublishedVersion(t *testing.T) {
 
 // The data goes by way of the releases that convert it, each fetched, whoever drives the
 // switch; the version is switched to once.
+//
+//gate:slow two installs, each fetching and placing two releases and recording its steps
 func TestAPublishedVersionIsComeToByWayOfOthers(t *testing.T) {
 	t.Parallel()
 	for name, answers := range map[string]bool{"by the keeper": true, "by install itself": false} {

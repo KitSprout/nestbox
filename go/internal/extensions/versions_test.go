@@ -116,6 +116,7 @@ func (w *world) left(name string) []string {
 	return out
 }
 
+//gate:slow it fetches a repository with git and runs the programs it brings; macOS checks a new file at its first start
 func TestAnExtensionIsAddedInTheEntryAfterAYes(t *testing.T) {
 	t.Parallel()
 	r := newGitRepo(t)

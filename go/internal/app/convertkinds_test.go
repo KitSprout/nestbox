@@ -243,6 +243,8 @@ func TestEveryKindOfWaitingChangeDoesAfterTheConversionWhatItSaid(t *testing.T) 
 // What else can wait, each row as 0.4.1 writes it: a revert of every kind that has
 // one, a revert of a revert, and what was confirmed and not applied yet. The cases of one
 // host change nothing that another of it does; those of the second write what the first had.
+//
+//gate:slow its cases each run a host on the converted data of a release
 func TestAWaitingRevertAndWhatWasConfirmedDoAfterTheConversionWhatTheySaid(t *testing.T) {
 	t.Parallel()
 	type waits struct {

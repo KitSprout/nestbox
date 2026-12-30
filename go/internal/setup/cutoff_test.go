@@ -56,6 +56,8 @@ func (m *host) program(version string) string {
 // Data of an earlier form is converted also where this very program is in place
 // already, as after a database was restored from a copy of before a conversion,
 // or where nothing is in place.
+//
+//gate:slow installs in every case, each recording its steps
 func TestDataOfAnEarlierFormIsConvertedByTheVersionInPlaceToo(t *testing.T) {
 	t.Parallel()
 	for name, bare := range map[string]bool{"the same program": false, "no bin/nestbox": true} {
