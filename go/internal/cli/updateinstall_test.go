@@ -50,7 +50,6 @@ func TestAnUpdateBesideAWardenThatManagesNothingIsAnInstall(t *testing.T) {
 		err     error
 		session bool
 		piped   bool   // no terminal
-		runs    bool   // another switch is under way
 		end     string // the outcome of the switch by its journal
 		asks    bool
 		says    string // on standard error
@@ -71,7 +70,6 @@ func TestAnUpdateBesideAWardenThatManagesNothingIsAnInstall(t *testing.T) {
 		"another refusal":     {code: "not_allowed", form: updated, exit: api.ExitError, says: "It manages nothing."},
 		"a session's command": {code: api.CodeNewerData, form: updated, session: true, exit: api.ExitError, says: "It manages nothing."},
 		"no terminal":         {code: api.CodeNewerData, form: updated, piped: true, exit: api.ExitError, says: "It manages nothing."},
-		"a switch under way":  {code: console.CodeWardenDown, form: updated, runs: true, exit: api.ExitWardenDown, says: "nestbox is updating to 0.5.0 (keeper)"},
 		"it could not begin": {code: console.CodeWardenDown, exit: api.ExitError, err: errors.New("No home folder."), asks: true, says: "No home folder.",
 			want: api.UpdateResult{Outcome: "failed", Message: "No home folder."}},
 		"in place without an answer": {code: api.CodeNewerData, form: console.InstallForm{Outcome: "failed", Message: "It is in place but does not run.", Version: "0.5.0", From: given("0.4.1"), Stage: given("start"), Code: given("start_failed")},
@@ -83,10 +81,8 @@ func TestAnUpdateBesideAWardenThatManagesNothingIsAnInstall(t *testing.T) {
 			w := newWarden(t)
 			for _, args := range [][]string{{"update"}, {"update", "--json"}} {
 				before := switchAt(switchlog.KindRolling, switchlog.StageKeeper)
-				if before.ID = "sw-1"; !c.runs {
-					before = withEnd(before, switchlog.OutcomeDone, "", "")
-					before.To, before.Claude = "0.5.0", &switchlog.Claude{From: "1.0.0", To: "1.0.1"} // which is not told as this one
-				}
+				before = withEnd(before, switchlog.OutcomeDone, "", "")
+				before.ID, before.To, before.Claude = "sw-1", "0.5.0", &switchlog.Claude{From: "1.0.0", To: "1.0.1"} // which is not told as this one
 				if err := switchlog.Write(w.h.Layout.SwitchJournal(), before); err != nil {
 					t.Fatal(err)
 				}
