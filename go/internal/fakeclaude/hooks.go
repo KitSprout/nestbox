@@ -23,6 +23,7 @@ import (
 // at, nor its time limit, nor whether it runs beside the turn (async): the
 // stand-in waits for each. One hook is apart: an entry of PreToolUse that runs the
 // program with another word than the event may write the tool's input (writeInput).
+// One with asyncRewake runs beside the session, with its own command and time limit (wake.go).
 // Of a --settings file nothing else is read but
 // disableAllHooks, crossSessionInbound and env, whose variables go before those of the
 // process, in the session and in all that it runs.
@@ -33,6 +34,8 @@ type HookOn struct {
 	Event   string `json:"event"`
 	Matcher string `json:"matcher,omitempty"`
 	Word    string `json:"word,omitempty"`
+	// Rewake is set for one with asyncRewake.
+	Rewake *Rewake `json:"rewake,omitempty"`
 }
 
 // envSettings hands a service's --settings to its session, which takes it out of
@@ -53,7 +56,10 @@ type hooksFile struct {
 	Hooks   map[string][]struct {
 		Matcher string `json:"matcher"`
 		Hooks   []struct {
-			Args []string `json:"args"`
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+			Rewake  bool     `json:"asyncRewake"`
+			Timeout int      `json:"timeout"`
 		} `json:"hooks"`
 	} `json:"hooks"`
 }
@@ -96,6 +102,10 @@ func readHooks(settings, plugins string, named []HookOn) []HookOn {
 					if word := e.Hooks[0].Args[len(e.Hooks[0].Args)-1]; word != event {
 						on.Word = word
 					}
+				}
+				if len(e.Hooks) == 1 && e.Hooks[0].Rewake {
+					h := e.Hooks[0]
+					on.Rewake = &Rewake{Run: append([]string{h.Command}, h.Args...), Seconds: h.Timeout}
 				}
 				out = append(out, on)
 			}
@@ -175,10 +185,11 @@ func (cv *session) hook(event string, extra map[string]any) hookAnswer {
 	for k, v := range extra {
 		in[k] = v
 	}
-	if !slices.ContainsFunc(cv.hooks, func(h HookOn) bool { return h.Word == "" && h.takes(event, in) }) {
+	b, _ := json.Marshal(in)
+	cv.arm(event, in, b)
+	if !slices.ContainsFunc(cv.hooks, func(h HookOn) bool { return h.Word == "" && h.Rewake == nil && h.takes(event, in) }) {
 		return hookAnswer{}
 	}
-	b, _ := json.Marshal(in)
 	cmd := exec.Command(cv.session.Command[0], "hook", event)
 	cmd.Env = append(os.Environ(), cv.session.Env...)
 	cmd.Stdin = bytes.NewReader(b)
@@ -228,7 +239,7 @@ func (cv *session) writeInput(input []byte) (out, asked []byte) {
 		name, _ := params["name"].(string)
 		in := map[string]any{"session_id": cv.localID(), "hook_event_name": "PreToolUse", "tool_name": toolsOf + name, "tool_input": params["arguments"]}
 		for _, h := range cv.hooks {
-			if h.Word == "" || !h.takes("PreToolUse", in) {
+			if h.Word == "" || h.Rewake != nil || !h.takes("PreToolUse", in) {
 				continue
 			}
 			b, _ := json.Marshal(in)

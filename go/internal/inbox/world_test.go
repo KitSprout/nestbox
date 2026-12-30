@@ -40,6 +40,7 @@ import (
 // refused content when the test asks for one.
 type world struct {
 	t        *testing.T
+	woken    bool // nestbox's lines reach the sessions in the words of a hook that woke them
 	c        core.Core
 	h        *coretest.Harness
 	m        *inbox.Module
