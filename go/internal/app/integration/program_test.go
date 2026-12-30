@@ -42,9 +42,10 @@ func (b program) executable() string { return b.exe }
 // variables that place its data location there.
 func (b program) env(home string) []string {
 	// The probe of the backend answers at once in a test build: the
-	// scenarios do not depend on the network.
+	// scenarios do not depend on the network. Nor does git: the release before has it
+	// name the user, and without an address of theirs it asks for the computer's name.
 	return []string{"HOME=" + home, "PATH=/usr/bin:/bin", "XDG_DATA_HOME=" + filepath.Join(home, "data"),
-		"LANG=C", "NESTBOX_TEST_PROBE=ok"}
+		"LANG=C", "NESTBOX_TEST_PROBE=ok", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com"}
 }
 
 func (b program) layout(home string) layout.Layout {

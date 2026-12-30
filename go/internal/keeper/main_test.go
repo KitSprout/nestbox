@@ -53,10 +53,26 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "linking the test binary: %v\n", err)
 		os.Exit(2)
 	}
+	keepGivenFiles()
 	limitParallel()
 	code := m.Run()
 	removeKeptLayouts()
 	os.Exit(code)
+}
+
+// keepGivenFiles has no program that a test starts inherit what this process was given
+// open beside its three files: whoever runs the tests, a build host's runner for one,
+// can have left a file open to them, and the tests judge what the keeper leaves open.
+func keepGivenFiles() {
+	fds, err := os.ReadDir("/dev/fd")
+	if err != nil {
+		return
+	}
+	for _, f := range fds {
+		if fd, err := strconv.Atoi(f.Name()); err == nil && fd > 2 {
+			syscall.CloseOnExec(fd)
+		}
+	}
 }
 
 // isPlaced says whether this process was started by a link that a test placed,

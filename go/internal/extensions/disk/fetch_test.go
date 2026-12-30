@@ -225,3 +225,32 @@ func TestAFetchLeavesNothingRunningInItsRepository(t *testing.T) {
 		t.Errorf("a tag that is not there: %v", err)
 	}
 }
+
+// Git writes who moved a branch into its log, and where the user has set no address it
+// makes one of the computer's own name, which it asks the network for: on some that takes
+// half a minute. The repository is taken away at once, so git is told to keep no log.
+func TestAFetchHasGitKeepNoLogThatNamesTheUser(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	repo, bin, seen := filepath.Join(home, "repo"), filepath.Join(home, "bin"), filepath.Join(home, "seen")
+	gitRepo(t, repo, map[string]string{manifest.File: manifestOf("1.0.0"), "tag": "v1.0.0"})
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	progtest.Script(t, filepath.Join(bin, "git"), fmt.Sprintf(`'%s' "$@"; e=$?; echo "$*" >> '%s'
+find '%s' -path '*/.git/logs/*' -type f >> '%[2]s'; exit $e`, git, seen, lay.Extensions()))
+	f, err := Git{Env: gitEnv(home), LookPath: func(string) (string, error) { return filepath.Join(bin, "git"), nil }}.Fetch(context.Background(), lay, "file://"+repo, "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Discard()
+	b, _ := os.ReadFile(seen)
+	if said := string(b); !strings.Contains(said, "checkout --quiet") || strings.Contains(said, "/.git/logs/") {
+		t.Errorf("git ran, and left:\n%s", said)
+	}
+}
