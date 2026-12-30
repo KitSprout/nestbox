@@ -1,6 +1,9 @@
 package nestbox
 
 import (
+	"context"
+	"errors"
+	"nestbox/internal/clock"
 	"os"
 	"slices"
 	"testing"
@@ -8,7 +11,6 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extform"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -150,9 +152,7 @@ func TestUpdateRunSaysWhyAReleaseWasSetAside(t *testing.T) {
 func TestAReleaseThatWaitsSaysForWhat(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly})
-	if err := e.install("notes", extform.Record{}); err != nil {
-		t.Fatal(err)
-	}
+	e.installExtension("notes", "1.0.0", 2)
 	publish(e.site, info("1.1.0", "1.0.0", "1.0.0")) // it has a command of that name
 	e.Advance(time.Hour)
 	if u := e.nestboxUpdate(); u["last_outcome"] != api.OutcomeWaiting || u["last_reason"] != api.ReasonExtension ||
@@ -280,5 +280,73 @@ func TestALookBeginsNoUpdateOfNestbox(t *testing.T) {
 	}
 	if v := newEnv(t, setup{env: layout.HAAddon}).m.Versions(); v.UpdatedBy != "platform" || v.Outcome != "not_checked" || v.Reason != "platform_updates" {
 		t.Errorf("where the platform updates: %+v", v)
+	}
+}
+
+// An extension that the version in use does not run either holds no update up, whatever the
+// reason; one that it runs and the release does not is named, and an update of it lets the
+// release be taken. Both are asked with the environment of the login shell.
+func TestOnlyAnExtensionThatRunsTodayHoldsAnUpdateUp(t *testing.T) {
+	t.Parallel()
+	const old = "interface 1 is not served by this version"
+	for name, c := range map[string]struct {
+		now, then []string // what the version in use and the release say of feeds 1.4.0
+		err       error    // the version in use gives no answer
+		waits     bool
+	}{
+		"it runs on both":       {nil, nil, nil, false},
+		"it runs today alone":   {nil, []string{old}, nil, true},
+		"it is broken anyway":   {[]string{"needs the program \"uv\", which is not in PATH"}, []string{"needs the program \"uv\", which is not in PATH"}, nil, false},
+		"broken in another way": {[]string{"go.sh is missing"}, []string{old}, nil, false},
+		"it would run then":     {[]string{old}, nil, nil, false},
+		"it cannot be said":     {nil, []string{old}, errors.New("no answer"), true},
+	} {
+		e := newEnv(t, setup{update: hourly})
+		then := c.then
+		e.m.checked = func(_ context.Context, _ clock.Clock, environ []string, exe, dir string) ([]string, error) {
+			if !slices.Equal(environ, []string{"PATH=" + loginPath}) || dir != e.Layout.ExtensionVersion("feeds", "1.4.0") && dir != e.Layout.ExtensionVersion("feeds", "1.5.0") {
+				t.Errorf("%s: %s is asked about %s with %q", name, exe, dir, environ)
+			}
+			if exe == e.Layout.NestboxExe("1.0.0") {
+				return c.now, c.err
+			}
+			return then, nil
+		}
+		e.fetched("feeds", "1.4.0", 1)
+		publish(e.site, info("1.1.0", "1.0.0", "1.0.0"))
+		e.Advance(time.Hour)
+		if (e.waits() == "1.1.0") != c.waits || (len(e.tried()) == 1) == c.waits {
+			t.Errorf("%s: %q waits, tried %v", name, e.waits(), e.tried())
+		}
+		if !c.waits {
+			continue
+		}
+		if got := e.switchText(); got != "1.1.0 waits: feeds 1.4.0 does not run on it" {
+			t.Errorf("%s: shown as %q", name, got)
+		}
+		then = nil
+		e.fetched("feeds", "1.5.0", 2)
+		if e.Settle(); e.waits() != "" || len(e.tried()) != 1 {
+			t.Errorf("%s: once it is updated %q waits, tried %v", name, e.waits(), e.tried())
+		}
+	}
+}
+
+// Which extensions run is judged once the login shell's environment is read, and after a
+// minute in any case.
+func TestAnUpdateByItselfWaitsForTheEnvironmentToJudgeTheExtensions(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.fetched("feeds", "1.4.0", 2)
+	e.w.unread = true
+	publish(e.site, info("1.1.0", "1.0.0", "1.0.0"))
+	e.Restart()
+	e.m.check(false)
+	if e.Settle(); len(e.tried()) != 0 || e.site.Hits("1.1.0", fakerelease.Named("1.1.0")) != 0 {
+		t.Errorf("before it is read: tried %v", e.tried())
+	}
+	e.Advance(2 * time.Minute)
+	if !slices.Equal(e.tried(), []string{"1.1.0"}) {
+		t.Errorf("after a minute: tried %v", e.tried())
 	}
 }

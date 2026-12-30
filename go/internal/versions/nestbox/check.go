@@ -145,6 +145,12 @@ func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
 		m.checkDone(out, nil, requested)
 		return
 	}
+	if _, known := m.c.Facts().Environ(); !known && m.starting() && len(core.Extensions(m.c).Versions()) > 0 {
+		// Which extensions run is judged with the login shell's environment, which is read soon.
+		m.checkEnded()
+		m.c.At(m.c.Now().Add(specWait), core.Act, "nestbox.check", func() { m.check(false) })
+		return
+	}
 	if err := m.fetches(out.Take.Version); err != nil {
 		m.checkEnded()
 		m.checkDone(checkOut{Out: choice.Out{Version: out.Version, Waiting: out.Waiting}}, err, requested)
@@ -168,8 +174,9 @@ func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
 // workIn is what a worker of a conversion needs of the host.
 func (m *Part) workIn() checkIn {
 	exts := core.Extensions(m.c)
+	environ, _ := m.c.Facts().Environ()
 	return checkIn{In: choice.In{Src: m.src, Extensions: func() bool { return len(exts.Found()) > 0 }, Running: m.c.Version()}, exts: exts,
-		host: placing.Host{Src: m.src, Layout: m.c.Layout(), Clock: m.c.Clock(), ReadExe: m.readExe, Check: m.checked, NameTaken: manifest.NameTaken}}
+		host: placing.Host{Src: m.src, Layout: m.c.Layout(), Clock: m.c.Clock(), ReadExe: m.readExe, Check: m.checked, Environ: environ, NameTaken: manifest.NameTaken}}
 }
 
 // checkIn is what a check's worker needs. Update now, requested, tries a
@@ -208,19 +215,21 @@ func take(ctx context.Context, in checkIn, sys sysinfo.Sysinfo, c releases.Conte
 		out, err := choice.RefusedOr(c.Release, err)
 		return checkOut{Out: out}, err
 	}
-	if rests := in.holdUp(words); len(rests) > 0 {
+	if rests := in.holdUp(ctx, c.Version, words); len(rests) > 0 {
 		return checkOut{Out: choice.Out{Version: c.Version, Outcome: api.OutcomeWaiting, Reason: api.ReasonExtension}, SHA: sha, Rests: rests}, nil
 	}
 	return checkOut{Out: choice.Out{Version: c.Version, Outcome: api.OutcomeNewVersion}, SHA: sha}, nil
 }
 
-// holdUp are the installed extensions that hold an update by itself up: those that are named
-// as a command of the release, whose first words these are.
-func (in checkIn) holdUp(words []string) (out []placing.Resting) {
-	for _, name := range in.exts.Clashes(words) {
-		out = append(out, placing.Resting{Extension: switchlog.Extension{Name: name}, Taken: true})
+// holdUp are the installed extensions that hold an update by itself to version up: those that
+// the version in use runs and that one would not, by its own word and by its first words.
+func (in checkIn) holdUp(ctx context.Context, version string, words []string) []placing.Resting {
+	var all []placing.Installed
+	for _, x := range in.exts.Found() {
+		all = append(all, placing.Installed(x))
 	}
-	return out
+	rests := in.host.Resting(ctx, in.host.Layout.NestboxExe(version), all, words)
+	return in.host.RunBy(ctx, in.host.Layout.NestboxExe(in.Running), all, rests)
 }
 
 // checkDone records a check's outcome and acts on it.

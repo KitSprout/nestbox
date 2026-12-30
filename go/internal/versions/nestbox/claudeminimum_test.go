@@ -7,7 +7,6 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core/facts"
-	"nestbox/internal/extform"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/placing"
@@ -202,9 +201,7 @@ func TestACheckThatEndsAfterTheUpdatesWereTurnedOffOpensNoNotice(t *testing.T) {
 	for name, prepare := range map[string]func(e *env){
 		"a Claude Code": func(e *env) { e.w.claudeOff = true; publish(e.site, overClaude("1.1.0")) },
 		"an extension": func(e *env) {
-			if err := e.install("notes", extform.Record{}); err != nil {
-				t.Fatal(err)
-			}
+			e.installExtension("notes", "1.0.0", 2)
 			e.site.Publish("1.1.0", script("1.1.0"))
 		},
 	} {

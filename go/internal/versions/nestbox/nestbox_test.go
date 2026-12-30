@@ -25,7 +25,6 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
-	"nestbox/internal/extform"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -68,6 +67,7 @@ type world struct {
 	takes                       []string
 	coming                      func() bool
 	checking                    bool   // Claude Code is being checked
+	unread                      bool   // the login shell\'s environment is not read yet
 	claudeOff                   bool   // its updates are off
 	brings                      string // one may come, and what is said of it
 	looks                       int    // how often its check was made sooner
@@ -197,6 +197,9 @@ func (w *world) Start(c core.Core) error {
 		return []records.SessionRecord{{ID: "cse_1", LocalID: "6f0c1f0e-6f5b-4a57-9d0e-2f1f5d1c7a10", Address: "box/a/2", Folder: "a"}}, nil
 	}))
 	c.Publish(facts.SetClaudeInUse(w.claude))
+	if !w.unread {
+		c.Publish(facts.SetEnviron([]string{"PATH=" + loginPath}))
+	}
 	if w.update != "" {
 		w.set(w.update)
 	}
@@ -242,6 +245,9 @@ type setup struct {
 	silent  bool     // the keeper has not said hello
 	other   []string // whose server another than the keeper holds
 }
+
+// loginPath is the PATH of the login shell.
+const loginPath = "/usr/bin:/bin:/login/bin"
 
 // script is a stand-in executable of a version; fakeReadExe reads it.
 func script(v string) []byte { return []byte("#!/bin/sh\necho nestbox " + v + "\n") }
@@ -1052,9 +1058,7 @@ func TestAWardenTrialTheKeeperRefusedIsAskedAgainAfterTheRetryInterval(t *testin
 func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRenamed(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extform.Record{}); err != nil {
-		t.Fatal(err)
-	}
+	e.installExtension("notes", "1.0.0", 2)
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.checkNow()
 	e.Settle()
@@ -1079,9 +1083,7 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 func TestTheNoticeOfAVersionThatWaitsForAnExtensionsName(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extform.Record{}); err != nil {
-		t.Fatal(err)
-	}
+	e.installExtension("notes", "1.0.0", 2)
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.checkNow()
 	e.Settle()
@@ -1103,9 +1105,7 @@ func TestTheNoticeOfAVersionThatWaitsForAnExtensionsName(t *testing.T) {
 func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extform.Record{}); err != nil {
-		t.Fatal(err)
-	}
+	e.installExtension("notes", "1.0.0", 2)
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.checkNow()
 	e.Settle()

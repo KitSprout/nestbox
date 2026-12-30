@@ -53,7 +53,7 @@ var Code = events.Define("nestbox_update_waiting", events.Action, events.Brief("
 	events.Doc("A new nestbox version is there that an update by itself does not take. One is open for the host, for the highest such version. The field `reason` is one of three. "+
 		"`conversion`: it can only be switched to with all services stopped. Where the services of some folders alone are too old for more, the event names these folders. "+
 		"Where neither the new version nor a release between converts this host's data, it names the version to install first. No executable is fetched, and a version below it that needs no stop is still taken meanwhile. "+
-		"`extension`: an installed extension does not run on it, or has the name of one of its commands, so that a script's 'nestbox <name> ...' never runs another command. "+
+		"`extension`: an installed extension that runs now does not run on it, or has the name of one of its commands, so that a script's 'nestbox <name> ...' never runs another command; one that does not run now either holds nothing up. "+
 		"`claude_minimum`: it needs a newer Claude Code than is used, and none comes along. No executable is fetched. "+
 		"It closes once that version or a newer one runs, once it did not run here, when a later check no longer finds it, or once the reason is gone; the version is then taken with the services running. "+
 		"It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits."))
@@ -153,7 +153,11 @@ func Standing(w *items.Waiting) api.Standing {
 func ByExtensions(version string, rests []placing.Resting) items.Waiting {
 	w := items.Waiting{Version: version, Reason: api.ReasonExtension, Named: true}
 	for _, x := range rests {
-		w.Of = append(w.Of, strings.TrimSpace(x.Name+" "+x.Version))
+		of := x.Name
+		if !x.Taken {
+			of = strings.TrimSpace(of + " " + x.Version)
+		}
+		w.Of = append(w.Of, of)
 		w.Names = append(w.Names, x.Name)
 		w.Named = w.Named && x.Taken
 	}

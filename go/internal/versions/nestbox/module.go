@@ -271,7 +271,7 @@ type Part struct {
 	// replace it.
 	readExe func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error)
 	// checked has an executable check an extension's folder; tests replace it.
-	checked func(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error)
+	checked func(ctx context.Context, clk clock.Clock, environ []string, exe, dir string) ([]string, error)
 	sys     sysinfo.Sysinfo                    // the host's free disk; tests replace it
 	setSize func(layout.Layout) (int64, error) // WithSetSize
 	ordered map[string]int                     // folder -> the service pid whose idle restart was ordered
@@ -455,7 +455,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	c.At(c.Now(), core.Act, "nestbox.repair", m.repairCheck)
 	c.At(c.Now(), core.Act, "nestbox.waits", func() { waiting.CloseOthers(c, m.st.Waits); m.waitsAgain() })
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.waitsAgain() }))
-	c.On(core.OnNotify(installed.NotifyChanged, core.Observe, func(any) { m.judgeWaiting() }))
+	c.On(core.OnNotify(installed.NotifyChanged, core.Act, func(name any) { m.extensionChanged(name) }))
 	m.scheduleCheck()
 	return nil
 }

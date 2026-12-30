@@ -132,6 +132,17 @@ func (m *Part) judgeWaiting() {
 	}
 }
 
+// extensionChanged has a release that waits for the extension judged again: it may run on it now.
+func (m *Part) extensionChanged(name any) {
+	w := m.st.Waits
+	of, _ := name.(string)
+	again := w != nil && w.Reason == api.ReasonExtension && slices.Contains(w.Names, of) && !m.off()
+	m.judgeWaiting()
+	if again {
+		m.check(false)
+	}
+}
+
 // waitsAgain judges, as nestbox starts or a setting changes, a release that waits for a Claude
 // Code: whether one may come, and what is told, can be another by now.
 func (m *Part) waitsAgain() {
