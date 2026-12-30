@@ -294,3 +294,20 @@ func TestTheFirstMomentsOfANewSession(t *testing.T) {
 	in.Now = noon.Add(55 * time.Second)
 	want(t, "its hook never asked", lines(New(in).Plan()), "delivery git/4: m")
 }
+
+// An item that was set after no session could be opened brings the message in anew. Where the
+// clock was set back since, that is so from the time at which it was set, and the plan looks
+// again then.
+func TestAnItemSetInWhatIsNowTheFutureBringsAMessageInOnceThatHasCome(t *testing.T) {
+	in := world(table{"way": "automatic", "session": "git/new"})
+	set(&in, noon.Add(2*time.Hour))
+	m := msg("m", "", clock("10:00"))
+	m.Unclaimed = Unclaimed{OpenFailed, "", clock("11:00")}
+	in.Messages = []Message{m}
+	p := New(in).Plan()
+	if want(t, "before", openings(p), ""); !p.Look.Equal(noon.Add(2 * time.Hour)) {
+		t.Errorf("looks again at %s", p.Look)
+	}
+	in.Now = noon.Add(2 * time.Hour)
+	want(t, "then", openings(New(in).Plan()), "git: m")
+}

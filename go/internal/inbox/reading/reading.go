@@ -52,6 +52,8 @@ type Options struct {
 
 // settle is how long after a sign of a session its state in the tool's own record can lag
 // behind: until then it is looked at often.
+//
+//nestbox:fixed record_look
 const settle = 10 * time.Second
 
 // LostRetry is how long after a question that was lost it is asked again, at the soonest.

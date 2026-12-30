@@ -375,6 +375,9 @@ func (p *Planner) decide(m Message) Decision {
 	}
 	since := list.since(d.Item)
 
+	if m.Unclaimed.Reason == OpenFailed && since.After(m.Unclaimed.Since) {
+		p.look(since) // the clock was set back since: from then on the item counts as set anew
+	}
 	switch u := m.Unclaimed; {
 	case u.Reason == PutOff && p.gone(u.Session):
 		d.Session, d.Unclaimed = u.Session, SessionGone
