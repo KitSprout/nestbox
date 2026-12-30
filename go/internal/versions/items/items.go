@@ -108,9 +108,15 @@ type Checks struct {
 // Waiting is a release that waits for the user.
 type Waiting struct {
 	Version string `json:"version"`
-	Minimum string `json:"minimum,omitempty"` // the lowest version of a running part that comes to it by itself
+	Minimum string `json:"minimum,omitempty"` // the lowest version of a running part that comes to it by itself, or of Claude Code
 	First   string `json:"first,omitempty"`   // the version to go to before it
 	Reason  string `json:"reason"`
+	// Of are what is concerned: the extensions that do not run on it, or, of a conversion,
+	// the folders whose services alone make it one. Names are those extensions' names alone,
+	// and Named says that a command of it has the name of each.
+	Of    []string `json:"of,omitempty"`
+	Names []string `json:"names,omitempty"`
+	Named bool     `json:"named,omitempty"`
 }
 
 // Switch is the last switch of a kind, once it has ended.

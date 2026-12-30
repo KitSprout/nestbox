@@ -1213,7 +1213,7 @@ FOLDER   PERMISSION MODE  SANDBOX  MODEL   DELIVER  MESSAGING  INBOUND
 entry    default          off      opus    -        host       -
 journal  acceptEdits      off      sonnet  1 item   folder     -
 
-70 other keys are at their default; run 'nestbox settings -v' to list them.
+71 other keys are at their default; run 'nestbox settings -v' to list them.
 Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.
 
 # See one folder's settings and where each value comes from.

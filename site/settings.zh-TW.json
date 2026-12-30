@@ -1327,6 +1327,22 @@
     "en": "Update Claude Code only when you run nestbox update.",
     "to": "只在你執行 `nestbox update` 時更新 Claude Code。"
   },
+  "update.idle_limit/doc": {
+    "en": "How long an update by itself waits for idle folders; then it goes on as with update.restart at now. off: without end.",
+    "to": "自動更新最多等待資料夾閒置多久；之後就如同 update.restart 設為 now 一樣繼續。off：沒有期限。"
+  },
+  "update.idle_limit/details/1": {
+    "en": "The time counts from the moment the update of Claude Code or of nestbox begins to wait, over all folders and also over a restart of nestbox. Until then each service restarts once its folder is idle; after that the update is finished at once, and turns in progress are interrupted. A backup, a login renewal and a usage reading are still waited for.",
+    "to": "時間從 Claude Code 或 Nestbox 的更新開始等待時算起，所有資料夾合併計算，Nestbox 重新啟動後也繼續計算。在這之前，每個服務會在資料夾閒置後重新啟動；超過之後會立刻完成更新，進行中的回合會被中斷。備份、登入更新與用量讀取仍會等到結束。"
+  },
+  "update.idle_limit/examples/1": {
+    "en": "Let an update cut into a folder that has been busy for two hours.",
+    "to": "讓更新可以中斷已經忙碌兩小時的資料夾。"
+  },
+  "update.idle_limit/examples/2": {
+    "en": "Wait for idle folders without end.",
+    "to": "一直等到資料夾閒置，沒有期限。"
+  },
   "update.nestbox/doc": {
     "en": "nestbox's own update mode: auto checks and updates by itself; off only on nestbox update.",
     "to": "Nestbox 自己的更新模式：auto 會自己檢查並更新；off 只在執行 `nestbox update` 時更新。"
