@@ -19,7 +19,7 @@ import (
 
 const (
 	recordOfNone = `{"sessionId":"","environmentId":"env_1","source":"standalone","pid":7}`
-	recordOfB    = `{"sessionId":"cse_b","environmentId":"env_1","source":"standalone","pid":7}`
+	recordOfB    = `{"sessionId":"session_b","environmentId":"env_1","source":"standalone","pid":7}`
 	recordOfA    = `{"sessionId":"session_a","environmentId":"env_1","source":"standalone","pid":7}`
 )
 
@@ -227,7 +227,7 @@ func TestTheRecordIsThatOfTheWayTheServiceStarts(t *testing.T) {
 	w.put(one, recordOfA)
 	w.writeSettings("", "[[folder]]\nshort = \"web\"\npath = \"/w\"\ncreate_session = true\n")
 	w.restartNow("web")
-	if got := w.holds(one); got != strings.Replace(recordOfA, "session_a", "cse_b", 1) || w.holds(host) != recordOfNone {
+	if got := w.holds(one); got != strings.Replace(recordOfA, "session_a", "session_b", 1) || w.holds(host) != recordOfNone {
 		t.Errorf("with a session: %s, and the other %s", got, w.holds(host))
 	}
 	w.put(one, recordOfA)
@@ -316,7 +316,7 @@ func TestNothingIsNamedWhileTheServiceIsHeldOrWaitsAfterACrash(t *testing.T) {
 func TestARecordThatNamesTheSessionAlreadyIsWrittenFresh(t *testing.T) {
 	t.Parallel()
 	for _, start := range []string{"a restart", "a boot"} {
-		w, record := firstWorld(t, strings.Replace(recordOfB, "cse_b", "session_b", 1)) // the other form of its id
+		w, record := firstWorld(t, recordOfB)
 		old := clock.Real().Now().Add(-5 * time.Hour)
 		if err := os.Chtimes(record, old, old); err != nil {
 			t.Fatal(err)
@@ -334,7 +334,7 @@ func TestARecordThatNamesTheSessionAlreadyIsWrittenFresh(t *testing.T) {
 		if !info.ModTime().After(old.Add(time.Hour)) {
 			t.Errorf("%s: it is still of %s", start, info.ModTime())
 		}
-		if got := w.holds(record); got != strings.Replace(recordOfB, "cse_b", "session_b", 1) {
+		if got := w.holds(record); got != recordOfB {
 			t.Errorf("%s: it holds %s", start, got)
 		}
 		if got := records.NamedFirst(w.c, "web"); len(got) != 1 {
