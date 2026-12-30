@@ -47,8 +47,11 @@ func TestAnUpdateThatWaitsIsMadeAtTheFirstStartInTheMorning(t *testing.T) {
 	if j.Caller != switchlog.CallerAutomatic || j.Kind != switchlog.KindRolling {
 		t.Errorf("the journal: %+v", j)
 	}
-	if !eventually(func() bool { return pluginOf(o.running()["docs"]) == newVersion }) {
-		t.Errorf("the idle folder does not come over: %v\n%s", o.running(), o.logLines("nestbox.", "core.wait"))
+	if !eventually(func() bool { // both, or the later one starts as the host is shut down
+		r := o.running()
+		return pluginOf(r["docs"]) == newVersion && pluginOf(r["entry"]) == newVersion
+	}) {
+		t.Errorf("the idle folders do not come over: %v\n%s", o.running(), o.logLines("nestbox.", "core.wait"))
 	}
 	if r := o.running()["web"]; r.PID != o.pids["web"] {
 		t.Errorf("the turn was cut: %+v", r)
