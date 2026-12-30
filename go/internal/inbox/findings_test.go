@@ -40,3 +40,20 @@ func TestWhatWaitedComesInOnceTheRecordSaysThatItsSessionIsIdle(t *testing.T) {
 		t.Errorf("Claude Code's record was read %d times in an hour", n)
 	}
 }
+
+// The sender of a message is told of its answer by what holds for its own session, though no
+// message and no item names that yet.
+func TestTheSenderIsToldOfItsAnswerByWhatItsOwnSessionTakes(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{settings: "defaults.deliver = [{way = \"automatic\"}]\n"})
+	w.open("a", "notes", "1")
+	w.open("b", "web", "1")
+	w.closed["notes"] = true // it takes no line, but a hook waits there
+	w.waits("notes", "a", 701, 70)
+	w.h.Advance(2 * time.Minute)
+	text, err := w.send2("notes", "a", "web/1", "which one?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, text, "An answer comes in here as soon as this session can take it.")
+}

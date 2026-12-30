@@ -56,7 +56,7 @@ func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open map[s
 	}
 	wanted, folders := map[string]bool{in.Notices.Inbox.ShowIn: true, in.Notices.Events.ShowIn: true}, map[string]bool{}
 	for _, x := range in.Messages {
-		wanted[x.Session] = true
+		wanted[x.Session], wanted[x.From.Session] = true, true // its sender's for the answer
 	}
 	for _, r := range in.Rows {
 		wanted[r.Session] = true
