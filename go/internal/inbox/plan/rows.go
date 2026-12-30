@@ -183,18 +183,30 @@ func (p *Planner) judgeDelivery(r Row, lost map[string][]Row, taken map[string]b
 			return
 		}
 		if r.New {
-			switch { // one that is there has as long for its first prompt, from its newest sign on
+			switch { // one that is there gets its line, by its hook or after a while by its socket
 			case s != nil && p.gone(r.Session):
 				ack = p.in.Now
-			case s != nil && s.Signalled.After(r.At):
-				ack = s.Signalled.Add(p.in.Waits.Ack)
+			case r.Woke:
+				ack = r.Next.Add(p.in.Waits.Ack)
+			case s != nil:
+				if s.Signalled.After(r.At) {
+					ack = s.Signalled.Add(p.in.Waits.Ack)
+				}
+				ack = ack.Add(p.in.Waits.Wake)
 			}
-			if p.in.Heard.After(ack) && !(s != nil && p.gone(r.Session)) {
-				ack = p.in.Heard
+			heard := p.in.Heard // before which nothing is begun
+			if s != nil && !r.Woke {
+				heard = heard.Add(p.in.Waits.Wake)
+			}
+			if heard.After(ack) && !(s != nil && p.gone(r.Session)) {
+				ack = heard
 			}
 			if ack.After(p.in.Now) {
 				p.look(ack)
 				p.deliver[m.ID] = r
+				if s != nil && !r.Woke && !m.Read && !m.Answered {
+					p.fresh[r.Session] = append(p.fresh[r.Session], r)
+				}
 				return
 			}
 			m.Session, m.Opened, m.Unclaimed = "", false, Unclaimed{OpenFailed, "", ack}

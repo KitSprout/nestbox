@@ -164,7 +164,11 @@ func (s *sim) step(calm bool) {
 		s.up[a.id()] = true
 		s.comesUp(a)
 		s.adv(time.Second)
-		s.hook(a.id(), a.line)
+		if s.arms(a) {
+			s.hook(a.id(), a.line)
+		} else {
+			s.say("which is not woken")
+		}
 	}
 	var open []string
 	for id := range s.folder {

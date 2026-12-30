@@ -26,10 +26,12 @@ import (
 
 // newSession is a session that the inbox asked for.
 type newSession struct {
-	folder, words, line string
-	name                opened.Name
-	done                func(opened.Session, error)
-	up, over            bool
+	folder, words string
+	line          string // that it was woken with
+	prompted      bool   // it was asked for with a prompt
+	name          opened.Name
+	done          func(opened.Session, error)
+	up, over      bool
 }
 
 // tells has the table of such sessions say how far one is.
@@ -54,7 +56,7 @@ func (w *world) opener(r opened.Request, done func(opened.Session, error)) {
 			return
 		}
 		began, n := w.c.Now(), 11+len(w.asks)
-		s := &newSession{folder: r.Folder, words: r.Words, line: r.Line(began), done: done,
+		s := &newSession{folder: r.Folder, words: r.Words, prompted: r.Line != nil, done: done,
 			name: opened.Name{Seq: n, Address: fmt.Sprintf("box/%s/%d", r.Folder, n)}}
 		if err := w.c.Tx(func(tx *store.Tx) error { return r.Named(tx, s.name, began) }); err != nil {
 			done(opened.Session{}, err)
@@ -72,12 +74,12 @@ func (w *world) opener(r opened.Request, done func(opened.Session, error)) {
 
 func (s *newSession) id() string { return fmt.Sprint("o", s.name.Seq) }
 
-// comesUp has the session be there, before it has its first prompt.
+// comesUp has the session be there, idle: it has no prompt yet, and its hook does not wait.
 func (w *world) comesUp(s *newSession) {
 	w.t.Helper()
 	s.up, s.over = true, false
 	w.tells(s)
-	w.status[s.id()] = "busy"
+	w.status[s.id()] = "idle"
 	w.talks[s.id()] = records.Talk{Signalled: w.h.Clock.Now()}
 	w.sessions = append(w.sessions, records.SessionRecord{ID: s.id(), LocalID: s.id(), Address: s.name.Address, Folder: s.folder, State: "active", Active: true,
 		Kind: opened.Kind, Claude: "2.1.358"})
@@ -86,11 +88,40 @@ func (w *world) comesUp(s *newSession) {
 	w.h.Settle()
 }
 
-// begins has it be there and take its first prompt, and gives the text of that.
+// begins has it be there with its hook waiting, and gives the text of the turn that it is
+// woken for; "" where it is not.
 func (w *world) begins(s *newSession) string {
 	w.t.Helper()
 	w.comesUp(s)
-	return w.prompt(s.folder, s.id(), s.line)
+	return w.firstTurn(s)
+}
+
+func (w *world) firstTurn(s *newSession) string {
+	w.t.Helper()
+	if !w.arms(s) {
+		return ""
+	}
+	w.status[s.id()] = "busy"
+	return w.prompt(s.folder, s.id(), coretest.Woken(s.line))
+}
+
+// arms has its hook wait, and says whether it is woken.
+func (w *world) arms(s *newSession) bool {
+	w.t.Helper()
+	was := len(w.wakes)
+	w.waits(s.folder, s.id(), 7000+s.name.Seq, 5000+s.name.Seq)
+	for i := 0; i < 2 && len(w.wakes) == was; i++ {
+		w.h.Advance(time.Millisecond)
+	}
+	if len(w.wakes) == was {
+		return false
+	}
+	to, line, _ := strings.Cut(w.wakes[len(w.wakes)-1], " ")
+	if to != s.id() {
+		w.t.Fatalf("%s was woken", to)
+	}
+	s.line = line
+	return true
 }
 
 // notOpen is what the module that opens sessions says of one that did not come.
@@ -140,7 +171,7 @@ func TestEachMessageGetsASessionOfItsOwnAsFarAsTheirNumberGoes(t *testing.T) {
 	}
 	w.wantAsked(3, "at first")
 	for i, s := range w.asks {
-		if s.folder != "notes" || s.words != fmt.Sprint("number ", i+1) || !strings.HasPrefix(s.line, "nestbox: 1 message for this session; delivery ") {
+		if s.folder != "notes" || s.words != fmt.Sprint("number ", i+1) || s.prompted {
 			t.Errorf("asked for %+v", s)
 		}
 	}
@@ -179,8 +210,8 @@ func TestEachMessageGetsASessionOfItsOwnAsFarAsTheirNumberGoes(t *testing.T) {
 	w.gone(s)
 	late := w.answers(asked, s, "or the blue one")
 	w.want("an answer to one that has ended", late, "session_gone")
-	if len(w.seen) != 1 || w.seen[0] != "session_line notes true" {
-		t.Errorf("seen of Claude Code: %q", w.seen) // by the answer's line, and not by a first prompt
+	if got := w.toldOf("session_line"); len(got) != 1 || got[0] != "notes true" || slices.Contains(w.toldOf("session_wake"), "notes false") {
+		t.Errorf("seen of Claude Code: %q", w.seen) // by the answer's line, since no hook waits there by then
 	}
 }
 
@@ -195,17 +226,17 @@ func TestWhatWaitedWhenTheItemWasSetGoesIntoOneNewSession(t *testing.T) {
 	w.settings(w.h.Layout.HostSettings, intoNew)
 	w.wantAsked(1, "for five")
 	s := w.asks[0]
+	text := w.begins(s)
 	if !strings.HasPrefix(s.line, "nestbox: 5 messages for this session; ") {
 		t.Errorf("the line: %s", s.line)
 	}
-	text := w.begins(s)
 	n := strings.Count(text, "[nestbox message ")
 	if n == 0 || n == 5 {
 		t.Fatalf("%d messages fit; the test wants some that do not", n)
 	}
 	w.wantLines(0, "while the text is given")
 	w.ack("notes", s.id())
-	w.h.Advance(time.Second)
+	w.h.Advance(31 * time.Second) // no other hook waits there
 	w.wantAsked(1, "for the rest")
 	w.wantLines(1, "for the rest")
 	if text := w.lineTaken("notes", s.id()); strings.Count(text, "[nestbox message ") != 5-n {
@@ -226,7 +257,7 @@ func TestASessionThatDoesNotOpenLeavesItsMessageForWhoeverAsks(t *testing.T) {
 	for name, fails := range map[string]func(*world){
 		"the command failed": func(w *world) { w.notOpen(open(w)) },
 		"no sign of it":      func(w *world) { w.h.Advance(30 * time.Second) },
-		"no first prompt":    func(w *world) { w.h.Advance(20 * time.Second); w.comesUp(open(w)); w.h.Advance(30 * time.Second) },
+		"no first prompt":    func(w *world) { w.h.Advance(20 * time.Second); w.comesUp(open(w)); w.h.Advance(60 * time.Second) },
 		"archived before it": func(w *world) { w.comesUp(open(w)); w.end(open(w).id()) },
 		"it ended before it": func(w *world) { w.comesUp(open(w)); w.gone(open(w)) },
 		"while no warden ran": func(w *world) {
@@ -279,6 +310,7 @@ func TestWhatANewSessionNeverGotIsNotBoundToItOnceItHasEnded(t *testing.T) {
 	again, taken := w.mustSend("w1", "notes", "the first"), w.mustSend("w1", "notes", "the second")
 	for _, s := range w.asks {
 		w.comesUp(s)
+		w.arms(s)
 		w.h.Signal(s.folder, s.id(), "UserPromptSubmit", map[string]string{"prompt": s.line}) // the warden gives no text
 	}
 	if w.why(again) != "" {
@@ -311,14 +343,14 @@ func TestWhatANewSessionNeverGotIsNotBoundToItOnceItHasEnded(t *testing.T) {
 	}
 }
 
-// One that comes up only after it was given up is told to do nothing, and its message is
-// in no session twice.
+// One that comes up only after it was given up is not woken, and its message is in no
+// session twice.
 func TestASessionThatComesTooLateIsGivenNothing(t *testing.T) {
 	t.Parallel()
 	w := lineWorld(t, intoNew)
 	id := w.mustSend("w1", "notes", "x")
 	w.notOpen(w.asks[0])
-	if text := w.begins(w.asks[0]); text != asking.NoDelivery || len(w.seen) != 0 {
+	if text := w.begins(w.asks[0]); text != "" || len(w.seen) != 0 {
 		t.Errorf("the text: %s; seen of Claude Code: %q", text, w.seen)
 	}
 	w.want("after it", id, "open_failed")
@@ -337,7 +369,15 @@ func TestTheNextWardenAsksForNoSecondSession(t *testing.T) {
 		id := w.mustSend("w1", "notes", "x")
 		when(w)
 		s := w.asks[0]
-		contains(t, w.prompt("notes", s.id(), s.line), "x")
+		if w.arms(s) {
+			t.Errorf("%s: woken right after a start, when what the user said meanwhile is not read yet", name)
+		}
+		w.h.Advance(61 * time.Second)
+		if len(w.wakes) != 1 {
+			t.Fatalf("%s: woken %q", name, w.wakes)
+		}
+		_, line, _ := strings.Cut(w.wakes[0], " ")
+		contains(t, w.prompt("notes", s.id(), coretest.Woken(line)), "x")
 		w.ack("notes", s.id())
 		w.restart()
 		w.h.Advance(time.Hour)
@@ -485,6 +525,7 @@ func TestAStartOfTheServiceTouchesNoNewSession(t *testing.T) {
 	w.ack("notes", s.id())
 	asked := w.mustSend(s.id(), "w1", "which one?")
 	w.answers(asked, s, "the red one")
+	w.h.Advance(31 * time.Second) // no other hook waits there
 	w.wantLines(1, "at work")
 	w.h.Advance(time.Second)
 	w.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("notes"), State: ipc.StateRunning, PID: 900, Start: w.h.Clock.Now()})
@@ -554,8 +595,8 @@ func TestAMessageThatIsMarkedWhileItsSessionOpensBringsNoSecond(t *testing.T) {
 	if _, err := w.tool("notes", "n1", inbox.OpClaim, inbox.IDArgs{ID: id}); err != nil {
 		t.Fatal(err)
 	}
-	if text := w.begins(w.asks[0]); text != asking.NoDelivery {
-		t.Errorf("claimed: %s", text)
+	if text := w.begins(w.asks[0]); text != "" {
+		t.Errorf("claimed, and its session was woken: %s", text)
 	}
 	if got := w.read(id); got.Session != "n1" || got.State != "read" {
 		t.Errorf("claimed: %s of %s", got.State, got.Session)
@@ -681,7 +722,15 @@ func TestANewSessionThatWasGivenNothingIsEnded(t *testing.T) {
 			w.restart()
 			w.h.Advance(time.Minute)
 		}, true},
-		"its turn runs": {func(w *world, id string) { taken(w, id); w.begins(w.asks[0]) }, false},
+		"its turn runs": {func(w *world, id string) {
+			w.comesUp(w.asks[0])
+			w.arms(w.asks[0])
+			taken(w, id)
+			w.status[w.asks[0].id()] = "busy"
+			if text := w.prompt("notes", w.asks[0].id(), coretest.Woken(w.asks[0].line)); text != asking.NoDelivery {
+				t.Errorf("taken as it was woken: %s", text)
+			}
+		}, false},
 		"it waits for the user": {func(w *world, id string) {
 			taken(w, id)
 			w.begins(w.asks[0])
@@ -761,4 +810,32 @@ func (w *world) deletes(id string) string {
 		w.t.Fatal(err)
 	}
 	return p.ID
+}
+
+// A new session whose hook does not come gets its line on its socket after a while; one whose
+// version of Claude Code takes no wake at once.
+func TestANewSessionWithoutAHookIsBegunByTheLine(t *testing.T) {
+	t.Parallel()
+	for name, lacks := range map[string]bool{"no hook": false, "no wake": true} {
+		w := lineWorld(t, intoNew)
+		if lacks {
+			w.lacks["session_wake"] = w.h.Clock.Now()
+		}
+		id := w.mustSend("w1", "notes", "the build is red")
+		s := w.asks[0]
+		w.comesUp(s)
+		if !lacks {
+			w.h.Advance(29 * time.Second)
+			w.wantWakes(0, 0, name+", while it can come")
+			w.h.Advance(2 * time.Second)
+		}
+		w.h.Advance(time.Second)
+		w.wantWakes(0, 1, name)
+		contains(t, w.lineTaken("notes", s.id()), "the build is red")
+		w.ack("notes", s.id())
+		w.turnEnds("notes", s.id())
+		w.want(name, id, "read")
+		w.h.Advance(time.Hour)
+		w.wantWakes(0, 1, name+", in the end")
+	}
 }

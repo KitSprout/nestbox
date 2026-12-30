@@ -134,6 +134,10 @@ type Line struct {
 	Socket  string
 	// Woke says that it goes by the hook that waits in the session, not to its socket.
 	Woke bool
+	// New says that it begins the first turn of a session that was opened for the messages,
+	// since Began, by which its id is made.
+	New   bool
+	Began time.Time
 	// What are the messages that the turn is for: that a delivery brings in,
 	// that a question names, or that a notice tells of; of the notice of events
 	// the events.
@@ -180,6 +184,7 @@ type Planner struct {
 	at        map[string]int    // by id, in msgs
 	decisions map[string]Decision
 	bySession map[string][]string // the messages that a turn of the session can bring in, by arrival
+	fresh     map[string][]Row    // the sessions opened for messages that wait for the line of their first turn
 	begun     map[string]bool     // the new sessions whose first turn runs and whose hook has not asked for its text yet
 	tried     map[tryOf]Tried
 	free      int      // how many new sessions may open
@@ -191,7 +196,7 @@ type Planner struct {
 // New reads the input. It keeps nothing of it but for the answers.
 func New(in Input) *Planner {
 	p := &Planner{in: in, zone: in.Zone, sessions: map[string]*Session{}, deliver: map[string]Row{}, line: map[string]bool{},
-		asked: map[string]*asked{}, begun: map[string]bool{}, tried: map[tryOf]Tried{}, putOff: map[string]bool{}, at: map[string]int{}, decisions: map[string]Decision{}, bySession: map[string][]string{}}
+		asked: map[string]*asked{}, begun: map[string]bool{}, fresh: map[string][]Row{}, tried: map[tryOf]Tried{}, putOff: map[string]bool{}, at: map[string]int{}, decisions: map[string]Decision{}, bySession: map[string][]string{}}
 	if p.zone == nil {
 		p.zone = time.UTC
 	}

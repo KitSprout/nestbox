@@ -19,7 +19,6 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/hooktext"
-	"nestbox/internal/core/opened"
 	"nestbox/internal/core/question"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/turns"
@@ -115,7 +114,7 @@ func (m *Module) onPrompt(s core.Signal) {
 	}
 	if _, woke := claudetext.Woken(prompt); t.own != "" && woke {
 		m.sees(s.Session, s.Folder, able.Wake, true)
-	} else if t.own != "" && !m.isFirst(s.Session) {
+	} else if t.own != "" {
 		m.sees(s.Session, s.Folder, able.Line, true)
 	}
 	if t.away = !hooktext.FromUserAfter(prompt, answered); !t.away {
@@ -125,20 +124,6 @@ func (m *Module) onPrompt(s core.Signal) {
 		}
 	}
 	m.follow(s.Session, s.Folder)
-}
-
-// isFirst says whether the turn that begins is the first one of a session that nestbox
-// opened. Its line came with the command that opened it, and shows nothing of whether a
-// session takes one.
-func (m *Module) isFirst(session string) (is bool) {
-	_ = m.c.Tx(func(tx *store.Tx) error {
-		all, err := records.Sessions(m.c, tx)
-		is = slices.ContainsFunc(all, func(s records.SessionRecord) bool {
-			return s.ID == session && s.Kind == opened.Kind && len(s.Turns) <= 1
-		})
-		return err
-	})
-	return is
 }
 
 // asks says whether a question that its session took stands there.
@@ -380,6 +365,9 @@ func (m *Module) act(p plan.Plan) {
 	if len(p.Openings) > 0 && !m.opening.asked {
 		m.openNew()
 	}
+	for _, l := range p.Lines { // a new session's needs nothing of the records
+		m.writeLine(l)
+	}
 }
 
 // plan makes a plan, stores what it found to have ended, hands over what is due and sets
@@ -454,6 +442,10 @@ func (m *Module) readRecords() {
 // writeLine gives a line to its session, by the hook that waits there or by its socket. Its rows are stored
 // first, so that a restart in between writes none twice, and taken back when the line cannot be given.
 func (m *Module) writeLine(l plan.Line) {
+	if l.New {
+		m.begin(l)
+		return
+	}
 	at, session, version, before := ms(m.c.Now()), "", "", 0
 	local := "" // the session's id as Claude Code has it
 	err := m.c.Tx(func(tx *store.Tx) error {

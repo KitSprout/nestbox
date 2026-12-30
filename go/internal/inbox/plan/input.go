@@ -178,9 +178,9 @@ type Row struct {
 	Kind    Kind
 	Stage   Stage
 	At      time.Time // when it came to this stage
-	// New says that the line opened the session, by its first prompt.
+	// New says that the session was opened for it; the line begins its first turn.
 	New     bool
-	Woke    bool      // the line went by the hook that waits in the session
+	Woke    bool      // the line went by the hook that waits in the session; with New, that it was given, at Next
 	OneLine bool      // of a delivery: one line was given, not the message
 	Next    time.Time // of KindItem: when it is tried again; zero is at once
 }

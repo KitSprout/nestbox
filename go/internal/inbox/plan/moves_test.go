@@ -37,9 +37,9 @@ func TestANewSessionIsOpenedOnceForAMessage(t *testing.T) {
 	s := session("git/4")
 	s.Opened = true
 	in.Sessions = append(in.Sessions, s)
-	in.Now = noon.Add(30 * time.Second)
+	in.Now = noon.Add(60 * time.Second) // half of it for its hook to come
 	p := New(in).Plan()
-	want(t, "it is known and takes no prompt", changes(p)+openings(p), "open_failed git/4 a; open_failed git/4 b")
+	want(t, "it is known and gets no line", changes(p)+openings(p), "open_failed git/4 a; open_failed git/4 b")
 
 	// a went into its first turn, b did not fit.
 	at(&in, "git/4").Turn, at(&in, "git/4").Status = Turn{Began: noon.Add(time.Second)}, StatusBusy
@@ -270,15 +270,22 @@ func TestTheFirstMomentsOfANewSession(t *testing.T) {
 	s.Opened, s.Signalled = true, noon.Add(20*time.Second)
 	in.Sessions = append(in.Sessions, s)
 
-	in.Now = noon.Add(49 * time.Second)
+	in.Now = noon.Add(79 * time.Second)
 	want(t, "it has shown itself", changes(New(in).Plan()), "")
-	in.Now = noon.Add(50 * time.Second)
-	want(t, "and takes no prompt", changes(New(in).Plan()), "open_failed git/4 m")
+	in.Now = noon.Add(80 * time.Second)
+	want(t, "and gets no line", changes(New(in).Plan()), "open_failed git/4 m")
 	in.Heard = noon.Add(time.Minute)
 	want(t, "before all is heard", changes(New(in).Plan()), "")
 	at(&in, "git/4").Archived, at(&in, "git/4").Open = true, false
 	want(t, "archived all the same", changes(New(in).Plan()), "open_failed git/4 m")
 	at(&in, "git/4").Archived, at(&in, "git/4").Open, in.Heard = false, true, time.Time{}
+
+	// Given at the time, its line has as long as any other.
+	in.Rows[0].Woke, in.Rows[0].Next = true, noon.Add(60*time.Second)
+	want(t, "its line was given", changes(New(in).Plan())+lines(New(in).Plan()), "")
+	in.Now = noon.Add(90 * time.Second)
+	want(t, "and was not taken", changes(New(in).Plan()), "open_failed git/4 m")
+	in.Rows[0].Woke, in.Rows[0].Next, in.Now = false, time.Time{}, noon.Add(54*time.Second)
 
 	at(&in, "git/4").Turn, at(&in, "git/4").Status = Turn{Began: noon.Add(25 * time.Second)}, StatusBusy
 	p := New(in)

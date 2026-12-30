@@ -28,10 +28,12 @@ const (
 	//
 	//nestbox:fixed shown_width
 	shownWidth = 40
-	// shownLines and shownChars are the most of a message's text.
+	// shownLines is the most lines of a message's text.
 	//
 	//nestbox:fixed shown_lines
 	shownLines = 20
+	// shownChars is the most characters of it.
+	//
 	//nestbox:fixed shown_chars
 	shownChars = 1000
 	// shownMessages is how many messages stand above one text; a line names the rest.

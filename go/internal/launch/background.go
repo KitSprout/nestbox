@@ -260,7 +260,11 @@ func (m *Module) beginSession(r opened.Request) (run claudecli.Background, file 
 	if outside != nil {
 		env = m.withBus(env)
 	}
-	return claudecli.Background{Exe: l.ClaudeExe(claude), Dir: dir, Env: env, Title: s.Name.Title, Line: r.Line(s.Began), Mode: mode,
+	line := ""
+	if r.Line != nil {
+		line = r.Line(s.Began)
+	}
+	return claudecli.Background{Exe: l.ClaudeExe(claude), Dir: dir, Env: env, Title: s.Name.Title, Line: line, Mode: mode,
 		Settings: l.SessionSettings(r.Folder, s.Name.Seq), DebugFile: l.SessionDebugLog(kind, name, s.Name.Seq),
 		Output: l.SessionOutput(r.Folder, s.Name.Seq), Outside: outside, Clock: m.c.Clock()}, file, s, nil
 }

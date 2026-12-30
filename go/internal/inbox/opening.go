@@ -1,16 +1,19 @@
 package inbox
 
 // A session for a message that an item of a delivery list gives a new one. The plan says
-// which are due; here one is asked for, with nestbox's line of a delivery as its first
-// prompt, whose hook gives the messages as any other's does. What it is for is recorded
-// with the opening itself, so a restart in between opens none twice.
+// which are due; here one is asked for, without a prompt. Once it is there it is woken with
+// nestbox's line of a delivery, and the hook of that turn gives the messages as any other's
+// does. What it is for is recorded with the opening itself, so a restart in between opens
+// none twice.
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/opened"
 	"nestbox/internal/core/question"
 	"nestbox/internal/core/records"
@@ -64,7 +67,6 @@ func (m *Module) openFor(o plan.Opening) {
 		words = ""
 	}
 	core.OpenSession(m.c, opened.Request{Folder: o.Folder, Words: words,
-		Line: func(began time.Time) string { return question.DeliveryLine(len(o.Messages), asking.ID(ms(began))) },
 		Named: func(tx *store.Tx, n opened.Name, began time.Time) error {
 			v, err := m.read(tx, nil)
 			if err != nil {
@@ -174,3 +176,52 @@ func (m *Module) stop(addresses []string) {
 		m.c.Notify(core.NotifySessionBlank, s.ID)
 	}
 }
+
+// begin gives a session that was opened for messages the line that begins its first turn. That
+// it was given is stored first; where the line does not go it is taken back and tried again.
+func (m *Module) begin(l plan.Line) {
+	session := ""
+	given := func(at time.Time) error {
+		return m.c.Tx(func(tx *store.Tx) error {
+			rows, err := tables.Rows(tx)
+			for _, r := range rows {
+				if err == nil && r.New && r.Stage == string(plan.Sent) && r.At.Equal(l.Began) && slices.Contains(l.What, r.Message) {
+					session = r.Receiver
+					r.Woke, r.Next = !at.IsZero(), at
+					err = tables.SetRow(tx, r)
+				}
+			}
+			return err
+		})
+	}
+	if err := given(ms(m.c.Now())); err != nil || session == "" {
+		return // the next plan has it again
+	}
+	text := question.DeliveryLine(len(l.What), asking.ID(l.Began))
+	ended := func(err error) {
+		if err == nil {
+			m.c.Log().Info("inbox.line", "a new session was given the line that begins its turn", "session", session, "messages", len(l.What), "woken", l.Woke)
+			m.look()
+			return
+		}
+		m.c.Log().Info("inbox.line", "a new session could not be given its line; it is tried again", "session", session, "reason", err.Error())
+		if err := given(time.Time{}); err != nil {
+			m.c.Log().WarnErr("inbox.line", logx.Code(err, "db_write"), "a line that was not given could not be taken back", "session", session)
+		}
+		m.c.At(m.c.Now().Add(firstAgain), core.Act, "inbox.plan", m.look)
+	}
+	if l.Woke {
+		var err error
+		if !m.waiters.Wake(session, question.ForWake(text)) {
+			err = errNoHook
+		}
+		ended(err)
+		return
+	}
+	core.Go(m.c, "inbox.line", coredecl.DeliveryAckWait, l.Socket, func(ctx context.Context, socket string) (struct{}, error) {
+		return struct{}{}, m.host.Write(ctx, socket, text, false)
+	}, func(_ struct{}, err error) { ended(err) })
+}
+
+// firstAgain is how soon a new session's line that could not be given is tried again.
+const firstAgain = 2 * time.Second

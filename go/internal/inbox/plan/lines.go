@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -144,6 +145,7 @@ func (p *Planner) lines() {
 		p.plan.Lines = append(p.plan.Lines, l)
 		return true
 	}
+	p.firsts()
 	sessions := p.withDue()
 	for _, session := range sessions {
 		if due := ids(p.ForLine(session)); len(due) > 0 {
@@ -156,6 +158,41 @@ func (p *Planner) lines() {
 		}
 	}
 	p.notices(line)
+}
+
+// firsts plans the lines that begin the first turns of the sessions that were opened for
+// messages. Such a one is idle until then, so where its hook waits nothing else is asked.
+func (p *Planner) firsts() {
+	for _, address := range slices.Sorted(maps.Keys(p.fresh)) {
+		s, rows := p.sessions[address], p.fresh[address]
+		p.line[address] = true
+		// Its hook comes a moment after the session.
+		for _, at := range []time.Time{rows[0].At, s.Signalled} {
+			if at.After(s.HookGone) {
+				s.HookGone = at
+			}
+		}
+		hook, now := p.byHook(s)
+		switch {
+		case !s.Open:
+			continue
+		case !now:
+			p.look(s.HookGone.Add(p.in.Waits.Wake))
+			continue
+		case hook:
+		case p.in.Records == RecordsUnread:
+			p.plan.NeedRecords = true
+			continue
+		case s.Socket == "":
+			p.look(p.in.Now.Add(p.in.Waits.Ack / 10)) // its record comes in a moment
+			continue
+		}
+		l := Line{Kind: KindDelivery, Session: address, Socket: s.Socket, Woke: hook, New: true, Began: rows[0].At}
+		for _, r := range rows {
+			l.What = append(l.What, r.Message)
+		}
+		p.plan.Lines = append(p.plan.Lines, l)
+	}
 }
 
 // withDue are the sessions something waits for, by their oldest message.
@@ -277,10 +314,14 @@ func (p *Planner) stops() {
 		busy[m.Session] = true
 	}
 	for a, s := range p.sessions {
-		if !s.Blank || !s.Opened || !s.Open || busy[a] || p.line[a] || len(s.Before) > 0 || s.Turn.Began.IsZero() || s.Turn.Runs() {
+		if !s.Blank || !s.Opened || !s.Open || busy[a] || p.line[a] || len(s.Before) > 0 || !s.Turn.Began.IsZero() && s.Turn.Runs() {
 			continue
 		}
-		switch over := s.Turn.Ended.Add(p.in.Waits.Ack); {
+		last := s.Turn.Ended
+		if s.Turn.Began.IsZero() { // it never had a turn
+			last = s.Signalled
+		}
+		switch over := last.Add(p.in.Waits.Ack); {
 		case over.After(p.in.Now):
 			p.look(over)
 		case p.in.Records == RecordsUnread:

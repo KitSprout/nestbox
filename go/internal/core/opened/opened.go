@@ -18,8 +18,8 @@ type Request struct {
 	// Words are put behind the address in the title, cut to the length of a
 	// title's first words; "" leaves the address alone.
 	Words string
-	// Line gives the session's first prompt, one of nestbox's own lines; began is when
-	// the opening is recorded.
+	// Line, where given, is the session's first prompt; began is when the opening is
+	// recorded. Without one the session is idle until something begins a turn there.
 	Line func(began time.Time) string
 	// Named, where given, is told how the session will be named, in the transaction
 	// that records that it is being opened; its error calls the opening off.

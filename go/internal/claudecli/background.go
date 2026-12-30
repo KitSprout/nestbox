@@ -32,7 +32,7 @@ const StopCommand = "stop"
 type Background struct {
 	Exe, Dir string
 	Env      []string
-	// Title is its name, Line its first prompt, Mode its permission mode, "" for
+	// Title is its name, Line its first prompt, "" for none, Mode its permission mode, "" for
 	// Claude Code's own.
 	Title, Line, Mode   string
 	Settings, DebugFile string
@@ -52,7 +52,10 @@ func (b Background) args() []string {
 	if b.Mode != "" {
 		a = append(a, "--permission-mode", b.Mode)
 	}
-	return append(a, b.Line)
+	if b.Line != "" {
+		a = append(a, b.Line)
+	}
+	return a
 }
 
 // OpenBackground runs claude --bg. Its error names neither the title nor the prompt.

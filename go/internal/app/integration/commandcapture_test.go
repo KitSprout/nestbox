@@ -193,7 +193,7 @@ func capTable() []capForm {
 		// No extension of the staged host sends messages, so each is refused.
 		{name: "api send", runs: []capRun{
 			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--to", "entry",
-				"--reply-to", "none", "--id", "build-1", "--label", "ci", "--expires", "1h", "--handling", "data"),
+				"--reply-to", "none", "--id", "build-1", "--title", "The build", "--label", "ci", "--expires", "1h", "--handling", "data"),
 			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--json"),
 			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "hi", "--person", `{"name": "amy"}`)}},
 		{name: "api config", runs: []capRun{failing([]int{exitNotHere}, "api", "config", "--extension", "notes"),
