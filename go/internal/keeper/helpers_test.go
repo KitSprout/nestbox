@@ -617,6 +617,16 @@ func (h *harness) waitStateOf(svc ipc.Service, state string) ipc.ServiceProc {
 	return *m.Proc
 }
 
+// waitRun waits until the service of sp runs with the spec sp. Another state `running`
+// of it can come before: the keeper answers a warden's hello with all that runs, so
+// what started before it took the hello is told twice.
+func (h *harness) waitRun(sp ipc.LaunchSpec) {
+	h.t.Helper()
+	h.waitFor(sp.Service.Kind+" "+sp.Service.Name+" running with the spec "+sp.SpecID, func(m ipc.Message) bool {
+		return m.Type == ipc.TypeServiceState && m.Proc != nil && m.Proc.Service == sp.Service && m.Proc.State == ipc.StateRunning && m.Proc.SpecID == sp.SpecID
+	})
+}
+
 // waitMsg waits for a message of type typ; others are kept for later waits.
 func (h *harness) waitMsg(typ string) ipc.Message {
 	h.t.Helper()
