@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"nestbox/internal/core/coredecl"
 	"os"
 	"slices"
 	"strings"
@@ -10,6 +9,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/services"
 	"nestbox/internal/core/whenidle"
@@ -84,7 +84,7 @@ func TestANewVersionRollsOutOneIdleFolderAtATime(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{world: func(w *world) { w.busy["b"] = true }})
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	// The canary is the idle ordinary folder; the busy one and the entry wait.
 	if e.exeOf("a") != e.Layout.ClaudeExe(newV) || e.exeOf("b") != e.Layout.ClaudeExe(oldV) ||
 		e.exeOf(core.EntryFolder) != e.Layout.ClaudeExe(oldV) {
@@ -203,7 +203,7 @@ func TestTheUpdateListSaysWhatBecameOfTheVersionFound(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
 	e.m.vers["9.9.9"] = &items.Item{State: items.Bad} // an older finding, withdrawn since
-	e.m.chk.lastAt, e.m.chk.outcome, e.m.chk.found = e.Clock.Now(), coredecl.OutcomeNewVersion, newV
+	e.m.chk.lastAt, e.m.chk.outcome, e.m.chk.found = e.Clock.Now(), api.OutcomeNewVersion, newV
 	for _, c := range []struct {
 		v    *items.Item
 		want string
@@ -359,7 +359,7 @@ func TestABusyFolderPastTheDelayGetsOneEventClosedOnceSwitched(t *testing.T) {
 	e := newEnv(t, setup{folders: []string{"a", "b"}, world: func(w *world) { w.busy["b"], w.delay = true, "10m" }})
 	e.w.setBusy(core.EntryFolder, true)
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	e.Signal("a", "c1", "SessionStart", nil)
 	e.Advance(10 * time.Minute)
 	if n := len(e.EventsOf("version_switch_delayed")); n != 2 {
@@ -394,11 +394,11 @@ func TestStatusShowsVersionsAndThePendingSwitch(t *testing.T) {
 	e.publish(newV)
 	e.updateNow()
 	doc := e.w.c.Status()
-	if doc.Folders["a"]["version"].Value != newV || doc.Folders["b"]["pending_version"].Value != newV {
+	if doc.Folders["a"]["claude_version"].Value != newV || doc.Folders["b"]["pending_version"].Value != newV {
 		t.Fatalf("folders %+v", doc.Folders)
 	}
-	cc, _ := doc.Host["claude_code"].Value.(map[string]string)
-	if cc["version"] != oldV || cc["state"] != "ok" {
+	cc, _ := doc.Host["claude_code"].Value.(*api.ClaudeVersions)
+	if cc == nil || cc.Version != oldV || cc.State != "ok" || cc.Switch == nil || cc.Switch.To != newV {
 		t.Fatalf("host %+v", doc.Host)
 	}
 }
@@ -431,7 +431,7 @@ func TestARollbackUnderWayEndsAfterAWardenRestart(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{world: func(w *world) { w.bad[newV] = "down" }})
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	e.w.setBusy("a", true) // the canary's return waits for idle
 	e.Advance(api.OnlineWait)
 	if e.exeOf("a") != e.Layout.ClaudeExe(newV) || e.versionState(newV) != "bad" {
@@ -548,7 +548,7 @@ func TestNothingUsableHoldsTheServicesAndARepairAfterAWardenRestartReleasesThem(
 		!strings.HasPrefix(evs[0].ToDo, "Run 'nestbox update run'") {
 		t.Fatalf("holds %+v events %+v", e.W.Holds(ipc.Folder("a")), evs)
 	}
-	if cc, _ := e.w.c.Status().Host["claude_code"].Value.(map[string]string); cc["state"] != "unavailable" {
+	if cc, _ := e.w.c.Status().Host["claude_code"].Value.(*api.ClaudeVersions); cc == nil || cc.State != "unavailable" {
 		t.Fatalf("status %+v", cc)
 	}
 	// Retried only every repair interval.
@@ -653,7 +653,7 @@ func TestAFolderRemovedWhileItsReturnWaitsEndsTheRollbackAlsoAfterAWardenRestart
 	for _, restart := range []bool{false, true} {
 		e := newEnv(t, setup{world: func(w *world) { w.bad[newV] = "down"; w.list = []string{} }})
 		e.publish(newV)
-		e.updateNow()
+		e.byItself()
 		e.w.setBusy("a", true) // the canary's return waits for idle
 		e.Advance(api.OnlineWait)
 		if e.m.ro.Stage != "rollback" {
@@ -766,7 +766,7 @@ func TestAPluginRestartWaitingPastTheDelayGetsTheSameEventNamingWhatWaits(t *tes
 	}
 	e.w.setBusy(core.EntryFolder, true)
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	e.Signal("a", "c1", "SessionStart", nil)
 	e.Advance(10 * time.Minute)
 	if got := waits(); !slices.Contains(got, "b both") || len(got) != 2 {
@@ -842,7 +842,7 @@ func TestWithRestartIdleABusyFolderStillWaits(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{world: func(w *world) { w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = true, true, true }})
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	e.Settle()
 	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
 		t.Fatalf("a %q", e.exeOf("a"))
@@ -855,14 +855,14 @@ func TestWithRestartNowASwitchWaitsWhileAJobThatNoRestartMayCutIsUnderWay(t *tes
 		w.update = "restart = \"now\"\n"
 		w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = true, true, true
 	}})
-	e.w.c.Publish(facts.SetRestartBlock("test", true))
+	e.w.jobs.Set("backup", true)
 	e.publish(newV)
 	e.updateNow()
 	e.Settle()
 	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
 		t.Fatalf("switched during the job: %q", e.exeOf("a"))
 	}
-	e.w.c.Publish(facts.SetRestartBlock("test", false))
+	e.w.jobs.Set("backup", false)
 	e.Settle()
 	if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
 		t.Fatalf("after the job: %q", e.exeOf("a"))

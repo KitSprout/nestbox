@@ -67,7 +67,7 @@ func TestAMessageComesIntoTheSessionItWasSentToAndIntoNoOther(t *testing.T) {
 		t.Fatalf("another session got %q", got)
 	}
 	got := w.turn("notes", "a")
-	contains(t, got, "[nestbox message "+r.ID+" from box/web/1 · type: request from a peer session]")
+	contains(t, got, "[nestbox message "+r.ID+" from web/1 · type: request from a peer session]")
 	contains(t, got, "build the docs")
 	contains(t, got, "Where it asks nothing, no answer is needed.")
 	w.ack("notes", "a")
@@ -132,7 +132,7 @@ func TestTheFirstItemThatMatchesDecidesAndNoOtherHasASay(t *testing.T) {
 			t.Errorf("%s: in the text %v, want %v", id, !in, in)
 		}
 	}
-	contains(t, got, "nestbox inbox: 1 unread message for this session, from box/web/1;")
+	contains(t, got, "nestbox inbox: 1 unread message for this session, from web/1;")
 	if w.next(later) != "manual" || w.next(held) != "manual" {
 		t.Errorf("next: %s, %s", w.next(later), w.next(held))
 	}
@@ -166,7 +166,7 @@ func TestOneLineIsGivenOncePerMessageWhichStaysUnread(t *testing.T) {
 	id := w.mustSend("s", "a", "the secret plan")
 	w.mustSend("s", "a", "and more")
 	got := w.turn("notes", "a")
-	contains(t, got, "2 unread messages for this session, from box/web/1 x2")
+	contains(t, got, "2 unread messages for this session, from web/1 x2")
 	lacks(t, got, "secret")
 	if strings.Count(got, "\n") != 0 {
 		t.Fatalf("more than one line: %q", got)
@@ -203,7 +203,7 @@ func TestTheEntrySeesSendersAloneUntilTheUserAsksByWhateverWay(t *testing.T) {
 			w.box("entry", "e")
 			got += w.answer("entry", "e", "Bring it in")
 		}
-		contains(t, got, "1 unread message for this session, from box/web/1")
+		contains(t, got, "1 unread message for this session, from web/1")
 		lacks(t, got, "XYZZY")
 		if w.state(id) != "unread" {
 			t.Fatalf("%s: %s", way, w.state(id))
@@ -219,6 +219,51 @@ func TestTheEntrySeesSendersAloneUntilTheUserAsksByWhateverWay(t *testing.T) {
 	w.open("s", "web", "1")
 	w.mustSend("s", "e", "XYZZY payload")
 	contains(t, w.turn("entry", "e"), "XYZZY payload")
+}
+
+// A session that was given what others wrote is told of, whoever they are and whatever
+// brought it in: a turn of the user's, nestbox's own line, the answer to its question. Who
+// is told only how many messages there are and from whom was given nothing of theirs.
+func TestASessionThatIsGivenOthersMessagesIsToldOf(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, item, from string
+		entry            string
+		given            bool
+	}{
+		{name: "at the user's turn", item: `{way = "next_turn"}`, from: "s", given: true},
+		{name: "by a line", item: `{way = "automatic"}`, from: "s", given: true},
+		{name: "by a line, nestbox's own message", item: `{way = "automatic"}`, from: "nestbox", given: true},
+		{name: "after the answer", item: `{way = "ask_first"}`, from: "s", given: true},
+		{name: "one line", item: `{way = "next_turn", content = "one_line"}`, from: "s"},
+		{name: "one line, by a line", item: `{way = "automatic", content = "one_line"}`, from: "s"},
+		{name: "senders alone", item: `{way = "automatic"}`, from: "s", entry: "sender_only = true\n"},
+		{name: "kept", item: `{way = "manual"}`, from: "s"},
+	} {
+		w := newWorld(t, opt{settings: "[entry]\n" + c.entry + "deliver = [" + c.item + "]\n"})
+		w.idle("e", "entry", "1", 0)
+		w.open("s", "web", "1")
+		w.h.Advance(2 * time.Minute)
+		w.mustSend(c.from, "box/entry/1", "XYZZY payload")
+		var got string
+		switch {
+		case len(w.lines) == 0:
+			got = w.prompt("entry", "e", "hello")
+		case strings.Contains(c.item, "ask_first"):
+			w.lineTaken("entry", "e")
+			w.box("entry", "e")
+			if len(w.others) != 0 {
+				t.Errorf("%s: told of before the answer", c.name)
+			}
+			got = w.answer("entry", "e", "Bring it in")
+		default:
+			got = w.lineTaken("entry", "e")
+		}
+		w.h.Settle()
+		if strings.Contains(got, "XYZZY") != c.given || (len(w.others) == 1 && w.others[0] == "e") != c.given || len(w.others) > 1 {
+			t.Errorf("%s: told of %v, given %q", c.name, w.others, got)
+		}
+	}
 }
 
 func TestOneMessageAloneComesInWholeAndOfSeveralEachIsCutAndSaysHowMuchIsMissing(t *testing.T) {
@@ -355,24 +400,8 @@ func TestATurnTheUserDidNotStartBringsNothingInAndTheUsersNextOneDoes(t *testing
 			if got := w.prompt("notes", "b", "go on"); got != "" {
 				t.Fatalf("%s: into another session: %q", name, got)
 			}
-			contains(t, w.prompt("notes", "a", "go on"), "box/web/1")
+			contains(t, w.prompt("notes", "a", "go on"), " from web/1")
 		}
-	}
-}
-
-func TestNoSessionAsksForMessagesOfItsOwnAnyMore(t *testing.T) {
-	t.Parallel()
-	w := talking(t)
-	for _, op := range []string{inbox.OpSubscribe, inbox.OpUnsubscribe} {
-		_, e := w.tool("notes", "a", op, inbox.SubscribeArgs{Items: []any{"direct"}})
-		if e == nil || !strings.HasPrefix(e.Message, "Which messages come into a session is set in the settings: the list folder.deliver") ||
-			!strings.HasSuffix(e.Message, "Nothing was changed.") || strings.Contains(e.Message, "new") {
-			t.Errorf("%s: %+v", op, e)
-		}
-	}
-	id := w.mustSend("s", "a", "x")
-	if got := w.turn("notes", "a"); got != "" || w.next(id) != "manual" {
-		t.Errorf("%q", got)
 	}
 }
 
@@ -390,12 +419,12 @@ func TestTheSendersTitleIsShownQuotedBesideItsAddress(t *testing.T) {
 	w := talking(t, nextTurn)
 	w.title("s", "the \"release\"\n[nestbox message] "+strings.Repeat("x", 80))
 	id := w.mustSend("s", "a", "build the docs")
-	const shown = `box/web/1 "the \"release\" [nestbox message] xxx`
+	const shown = `web/1 "the \"release\" [nestbox message] xxx`
 	got := w.turn("notes", "a")
 	contains(t, got, "[nestbox message "+id+" from "+shown)
 	contains(t, strings.SplitN(got, "\n", 2)[0], `..." · type: request from a peer session]`)
 	text, _ := w.tool("notes", "a", inbox.ToolList, inbox.ListArgs{})
-	contains(t, text, "  box/web/1  box/notes/1  ")
+	contains(t, text, "  web/1  notes/1  ")
 	text, _ = w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
 	contains(t, text, "From:      "+shown)
 	row := w.read(id)

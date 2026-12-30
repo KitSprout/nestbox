@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest/ack"
@@ -39,7 +39,7 @@ type Progress struct {
 
 // after is the progress of an item whose try ended Later or in a Fault, and
 // whether it is given up.
-func after(p Progress, o extension.Outcome, now time.Time) (Progress, bool) {
+func after(p Progress, o extform.Outcome, now time.Time) (Progress, bool) {
 	t, over := ack.Tries{Count: p.Tries, Failed: p.Faults}.Item(o.Said(), now)
 	return Progress{Tries: t.Count, Faults: t.Failed, Last: now, Next: t.Next, Result: t.Reason}, over
 }
@@ -116,25 +116,25 @@ func (s *Service) start(t Task, env []string) {
 	s.running[t.Extension] = t.ID
 	run := s.run
 	core.Go(s.c, "handover", 0, job{t, env},
-		func(ctx context.Context, j job) (extension.Outcome, error) { return run(ctx, j.task, j.env), nil },
-		func(o extension.Outcome, err error) {
+		func(ctx context.Context, j job) (extform.Outcome, error) { return run(ctx, j.task, j.env), nil },
+		func(o extform.Outcome, err error) {
 			if err != nil {
-				o = extension.Outcome{End: extension.Fault, Reason: err.Error()}
+				o = extform.Outcome{End: extform.Fault, Reason: err.Error()}
 			}
 			s.finish(t, o)
 		})
 }
 
 // finish takes the end of a try.
-func (s *Service) finish(t Task, o extension.Outcome) {
+func (s *Service) finish(t Task, o extform.Outcome) {
 	delete(s.running, t.Extension)
 	now := s.c.Now()
 	failed := false
 	err := s.c.Tx(func(tx *store.Tx) error {
 		switch o.End {
-		case extension.Done:
+		case extform.Done:
 			return s.side.HandedOver(tx, t)
-		case extension.Refused:
+		case extform.Refused:
 			return s.side.Declined(tx, t, o.Reason)
 		}
 		all, err := readProgress(tx)
@@ -146,7 +146,7 @@ func (s *Service) finish(t Task, o extension.Outcome) {
 		if failed {
 			return s.side.GivenUp(tx, t, o.Reason)
 		}
-		return saveProgress(tx, t.ID, extension.Address(t.Extension), p)
+		return saveProgress(tx, t.ID, extform.Address(t.Extension), p)
 	})
 	log := s.c.Log()
 	switch {
@@ -159,11 +159,11 @@ func (s *Service) finish(t Task, o extension.Outcome) {
 			s.side.Look()
 		})
 		return
-	case o.End == extension.Done:
+	case o.End == extform.Done:
 		log.Info("inbox.handover", "a message was handed to its extension", "id", t.ID, "extension", t.Extension)
 	default:
 		log.Info("inbox.handover", "a message was not handed to its extension", "id", t.ID, "extension", t.Extension,
-			"reason", o.Reason, "given_up", failed || o.End == extension.Refused)
+			"reason", o.Reason, "given_up", failed || o.End == extform.Refused)
 	}
 	s.side.Look()
 }
@@ -171,7 +171,7 @@ func (s *Service) finish(t Task, o extension.Outcome) {
 // Again has what waits for the extension tried at once, however long its
 // wait was to be.
 func (s *Service) Again(tx *store.Tx, name string) error {
-	_, err := tx.Exec(`UPDATE inbox_progress SET next_at = 0 WHERE kind = ? AND receiver = ?`, kindItem, extension.Address(name))
+	_, err := tx.Exec(`UPDATE inbox_progress SET next_at = 0 WHERE kind = ? AND receiver = ?`, kindItem, extform.Address(name))
 	return err
 }
 

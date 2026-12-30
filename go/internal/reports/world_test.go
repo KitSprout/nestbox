@@ -17,7 +17,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -32,7 +32,7 @@ type world struct {
 	c core.Core
 	// ends is how the program takes a report; every report it was given is in
 	// given, by the extension.
-	ends  func(name string) extension.Outcome
+	ends  func(name string) extform.Outcome
 	given map[string][]reportdoc.Report
 	// orgs maps an organisation to its login; calls are the hours counted.
 	orgs     map[string]string
@@ -89,7 +89,7 @@ func (w *world) Start(c core.Core) error {
 type fresh struct{ w *world }
 
 func (f *fresh) mk() *reports.Module {
-	return reports.New(reports.WithRunner(func(_ context.Context, name string, form func(int) ([]byte, error), environ []string) extension.Outcome {
+	return reports.New(reports.WithRunner(func(_ context.Context, name string, form func(int) ([]byte, error), environ []string) extform.Outcome {
 		input, err := form(1)
 		if err != nil {
 			f.w.t.Error(err)
@@ -119,7 +119,7 @@ func (f *fresh) Start(c core.Core) error { return f.mk().Start(c) }
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{t: t, given: map[string][]reportdoc.Report{}, orgs: map[string]string{"org-w": "work"},
-		ends: func(string) extension.Outcome { return extension.Outcome{End: extension.Done} }}
+		ends: func(string) extform.Outcome { return extform.Outcome{End: extform.Done} }}
 	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}, HostClock: true}, w, &fresh{w})
 	w.Settle()
 	return w
@@ -138,7 +138,7 @@ func (w *world) choose(name string, on bool, every time.Duration) {
 		w.t.Fatal(err)
 	}
 	c := manifest.ReportChoice{On: on, Live: w.live, Every: every}
-	if err := coretest.SaveExtension(w.Layout, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}, Report: &c}); err != nil {
+	if err := coretest.SaveExtension(w.Layout, name, extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir}, Report: &c}); err != nil {
 		w.t.Fatal(err)
 	}
 	w.changed(name)
@@ -179,15 +179,15 @@ func (w *world) last(name string) reportdoc.Report {
 	return g[len(g)-1]
 }
 
-func (w *world) listed() []extension.Listed {
+func (w *world) listed() []extform.Listed {
 	w.t.Helper()
-	var rows []extension.Listed
-	core.Extensions(w.c).Listed("", func(l []extension.Listed, _ error) { rows = l })
+	var rows []extform.Listed
+	core.Extensions(w.c).Listed("", func(l []extform.Listed, _ error) { rows = l })
 	w.Settle()
 	return rows
 }
 
-func (w *world) note(name string) extension.LastRun {
+func (w *world) note(name string) extform.LastRun {
 	w.t.Helper()
 	for _, x := range w.listed() {
 		if x.Name == name {
@@ -195,7 +195,7 @@ func (w *world) note(name string) extension.LastRun {
 		}
 	}
 	w.t.Fatalf("%s is not listed", name)
-	return extension.LastRun{}
+	return extform.LastRun{}
 }
 
 func (w *world) state(name string) string {
@@ -208,13 +208,13 @@ func (w *world) state(name string) string {
 	return "not listed"
 }
 
-func (w *world) late() map[string]any {
-	v, _ := w.c.Status().Host["late_reports"].Value.(map[string]any)
+func (w *world) late() []string {
+	v, _ := w.c.Status().Host["extensions.late_reports"].Value.([]string)
 	return v
 }
 
-func away(string) extension.Outcome {
-	return extension.Outcome{End: extension.Later, Reason: "no route"}
+func away(string) extform.Outcome {
+	return extform.Outcome{End: extform.Later, Reason: "no route"}
 }
 
 var errForm = logx.Code(errors.New("another form"), "form_unknown")

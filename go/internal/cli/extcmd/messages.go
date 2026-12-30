@@ -17,7 +17,9 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/clock"
-	"nestbox/internal/extension"
+	"nestbox/internal/decl"
+	"nestbox/internal/extform"
+	"nestbox/internal/extrun"
 )
 
 // The operations of a change of several settings, which writes the folders'
@@ -57,67 +59,133 @@ func ask(r *console.Run, op string, args, out any) *api.Error {
 	return nil
 }
 
-// delivery asks how the messages of the extension name come into the folders'
-// sessions, and what would change for them to come into folders, which it sends to, as way
-// and every say; keep leaves the items there are as they are.
-func delivery(r *console.Run, name string, folders []string, way, every string, keep bool) (extension.DeliveryReply, *api.Error) {
-	var d extension.DeliveryReply
-	e := ask(r, extension.OpDelivery, extension.DeliveryArgs{Extension: name, Folders: folders, Way: way, Every: every, Keep: keep}, &d)
-	return d, e
-}
-
-// messagesReady is delivery before anything is written for an extension with
-// messages: nestbox must be running, since it writes the folders' delivery
-// lists.
-func messagesReady(r *console.Run, name, what string) (extension.DeliveryReply, *api.Error) {
-	d, e := delivery(r, name, nil, "", "", false)
+// messagesReady has asks ask how the messages of the extension name come into the sessions of
+// the folders that it sends to, had, before anything is written for an extension with
+// messages: nestbox must be running, since it writes the delivery lists.
+func messagesReady(r *console.Run, asks *extask.Asker, name string, had []string, what string) *api.Error {
+	asks.Deliver = func(folders []string, shown *extform.DeliveryShown, do *decl.ListDo) (d extform.DeliveryReply, _ error) {
+		if e := ask(r, extform.OpDelivery, extform.DeliveryArgs{Extension: name, Folders: folders, Had: notNil(had), Shown: shown, Do: do}, &d); e != nil {
+			return d, e
+		}
+		return d, nil
+	}
+	e := ask(r, extform.OpDelivery, extform.DeliveryArgs{Extension: name, Folders: had, Had: notNil(had)}, &asks.Now)
 	if e != nil {
-		return d, &api.Error{Code: e.Code, Exit: e.Exit, Message: fmt.Sprintf("nestbox sets up the messages of %s while "+
+		return &api.Error{Code: e.Code, Exit: e.Exit, Message: fmt.Sprintf("nestbox sets up the messages of %s while "+
 			"it runs, and it does not answer (%s); nothing was %s", name, strings.TrimSuffix(e.Message, "."), what)}
 	}
-	return d, nil
+	return nil
 }
 
-// deliver has the messages of the extension name come into the
-// sessions of folders, as way and every say, and of no other folder, by
-// one change of the folders' delivery lists, which the menu's answer confirmed;
-// keep leaves the items there are as they are.
-func deliver(r *console.Run, name string, folders []string, way, every string, keep bool) *api.Error {
-	d, e := delivery(r, name, folders, way, every, keep)
-	if e != nil || len(d.Edits) == 0 {
-		return e
+// entryFolder is the entry's name among the folders.
+const entryFolder = "entry"
+
+func notNil(names []string) []string { return append([]string{}, names...) }
+
+// deliver changes the delivery lists as a says, by one change, which the menu's
+// answer confirmed. It gives whose lists were changed, and who has one of its own by that.
+func deliver(r *console.Run, a extform.DeliveryArgs) (changed, own []string, e *api.Error) {
+	var d extform.DeliveryReply
+	if e := ask(r, extform.OpDelivery, a, &d); e != nil || len(d.Edits) == 0 {
+		return nil, nil, e
 	}
 	var made struct {
 		ID           string `json:"id"`
 		NeedsConfirm bool   `json:"needs_confirmation"`
 	}
 	if e := ask(r, opSettings, struct {
-		Changes []extension.DeliveryEdit `json:"changes"`
+		Changes []extform.DeliveryEdit `json:"changes"`
 	}{d.Edits}, &made); e != nil {
-		return e
+		return nil, nil, e
 	}
-	if made.ID == "" || !made.NeedsConfirm {
-		return nil
+	if made.ID != "" && made.NeedsConfirm {
+		e = ask(r, opConfirm, struct {
+			ID string `json:"id"`
+		}{made.ID}, nil)
 	}
-	return ask(r, opConfirm, struct {
-		ID string `json:"id"`
-	}{made.ID}, nil)
+	return ofWhom(d.Edits), d.Own, e
 }
 
-// deliverAs has the messages of the extension name come in as the answers
-// say. Unless the way was chosen again in
-// the menu, the items the folders have are kept as they are, and a folder
-// newly chosen gets the way shown.
-func deliverAs(r *console.Run, name string, a extask.Answers) *api.Error {
-	if a.Sending == nil {
-		return deliver(r, name, nil, "", "", false)
+// ofWhom names whose lists the edits change.
+func ofWhom(edits []extform.DeliveryEdit) (names []string) {
+	for _, x := range edits {
+		switch {
+		case x.Folder != "":
+			names = append(names, x.Folder)
+		case strings.HasPrefix(x.Key, "entry."):
+			names = append(names, "the entry")
+		default:
+			names = append(names, "the host")
+		}
 	}
-	way, every := a.Delivery, a.Every
-	if way == extension.WayScheduled && every == "" { // of a timing that the menu does not offer
-		every = "30m"
-	}
-	return deliver(r, name, a.Sending.Folders, way, every, !a.Rechosen)
+	return names
 }
+
+// lists is what an answer in the menu does to the folders' delivery lists. It is known
+// before anything is written: once the extension's record has the new folders, a next
+// Save finds nothing in them that anybody chose.
+type lists struct {
+	args extform.DeliveryArgs
+	due  []string // whose lists are to change
+}
+
+// listsFor asks what a does for the extension name. had are the folders that it sent to so
+// far. What was not picked in the menu leaves their lists as they are, and a folder newly
+// chosen gets what is shown, manual where that differs. what is what is not done where
+// nestbox does not answer.
+func listsFor(r *console.Run, name string, had []string, a extask.Answers, what string) (lists, *api.Error) {
+	args := extform.DeliveryArgs{Extension: name, Folders: a.Sending.Folders, Had: notNil(had), Shown: &a.Delivery.Shown}
+	var d extform.DeliveryReply
+	if e := ask(r, extform.OpDelivery, args, &d); e != nil {
+		return lists{}, &api.Error{Code: e.Code, Exit: e.Exit, Message: strings.TrimSuffix(e.Message, ".") + "; nothing was " + what + "."}
+	}
+	return lists{args, ofWhom(d.Edits)}, nil
+}
+
+// write changes the lists, as they are by then, and gives the sentence that names whose
+// were changed, "" for none.
+func (l lists) write(r *console.Run) (string, *api.Error) {
+	changed, own, e := deliver(r, l.args)
+	if e != nil {
+		return "", failure("%s: %s; %s", l.were(l.due, "not changed"), strings.TrimSuffix(e.Error(), "."), byHand)
+	}
+	if len(changed) == 0 {
+		return "", nil
+	}
+	said := l.were(changed, "changed") + "."
+	for _, f := range own {
+		if f == entryFolder {
+			f = "the entry"
+		}
+		said += " " + strings.ToUpper(f[:1]) + f[1:] + " has a list of its own now and follows the host default no longer."
+	}
+	return said, nil
+}
+
+// waiting says of a change that is not applied yet that the lists do not follow it.
+func (l lists) waiting() string {
+	if len(l.due) == 0 {
+		return ""
+	}
+	return l.were(l.due, "not changed") + "; " + byHand + "."
+}
+
+// byHand is how a list is changed that did not follow the extension's record.
+const byHand = "change them with 'nestbox settings set --folder <name>'"
+
+func (lists) were(names []string, how string) string {
+	switch n := len(names); n {
+	case 0:
+		return "The delivery lists were " + how
+	case 1:
+		return "The delivery list of " + names[0] + " was " + how
+	default:
+		return "The delivery lists of " + strings.Join(names[:n-1], ", ") + " and " + names[n-1] + " were " + how
+	}
+}
+
+// also is a sentence more in what is said.
+func (s *standing) also(more string) { s.said = strings.TrimSpace(s.said + " " + more) }
 
 // apiInput is the JSON object nestbox api send reads without --text.
 type apiInput struct {
@@ -132,7 +200,7 @@ type apiInput struct {
 	Handling string   `json:"handling"`
 	// Person is who wrote it, for an inbox extension's message from a
 	// person elsewhere.
-	Person *extension.PersonInput `json:"person"`
+	Person *extform.PersonInput `json:"person"`
 }
 
 // APISend sends a message as an extension, with the credential nestbox gave
@@ -148,7 +216,7 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 		}
 		return ""
 	}
-	a := extension.APISendArgs{From: last("from"), To: last("to"), Text: last("text"), ReplyTo: last("reply-to"),
+	a := extform.APISendArgs{From: last("from"), To: last("to"), Text: last("text"), ReplyTo: last("reply-to"),
 		ID: last("id"), Labels: p.Flags["label"], Expires: last("expires"), Handling: last("handling")}
 	_, typed := p.Flags["text"]
 	switch {
@@ -184,7 +252,7 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 		a.Person = in.Person
 	}
 	if v := last("person"); v != "" {
-		a.Person = &extension.PersonInput{}
+		a.Person = &extform.PersonInput{}
 		if err := json.Unmarshal([]byte(v), a.Person); err != nil {
 			return r.Usage(&c, "--person is one JSON object, such as {\"name\": \"amy\"}: %v", err)
 		}
@@ -201,12 +269,12 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 	if strings.TrimSpace(a.Text) == "" {
 		return r.Usage(&c, "the message has no text")
 	}
-	if a.Credential = extension.Credential(r.Env.Layout, a.From); a.Credential == "" {
+	if a.Credential = extform.Credential(r.Env.Layout, a.From); a.Credential == "" {
 		return r.PrintError(&api.Error{Code: "message_source", Exit: api.ExitNotAllowed, Message: fmt.Sprintf(
 			"No installed extension %q sends messages; nothing was sent.", a.From)})
 	}
-	var out extension.APISendReply
-	if e := askWaiting(r, extension.OpAPISend, a, &out, "nothing was sent, and nothing is kept to send later"); e != nil {
+	var out extform.APISendReply
+	if e := askWaiting(r, extform.OpAPISend, a, &out, "nothing was sent, and nothing is kept to send later"); e != nil {
 		return sendFailed(r, e)
 	}
 	if r.JSON {
@@ -230,7 +298,7 @@ func askWaiting(r *console.Run, op string, args, out any, nothing string) *api.E
 			return e
 		}
 		if clock.Sleep(ctx, r.Env.Clock, apiSendRetry) != nil {
-			return &api.Error{Code: e.Code, Exit: extension.ExitLater, Message: strings.TrimSuffix(e.Message, ".") +
+			return &api.Error{Code: e.Code, Exit: extrun.ExitLater, Message: strings.TrimSuffix(e.Message, ".") +
 				"; " + nothing + ".", Where: "Send it again later."}
 		}
 	}
@@ -248,7 +316,7 @@ func apiFrom(r *console.Run, c console.Command, p console.Parsed) (name, credent
 	if name == "" {
 		return "", "", r.Usage(&c, "missing --from <extension>")
 	}
-	if credential = extension.Credential(r.Env.Layout, name); credential == "" {
+	if credential = extform.Credential(r.Env.Layout, name); credential == "" {
 		return "", "", r.PrintError(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf(
 			"No installed extension %q has a credential; nothing was changed.", name)})
 	}
@@ -265,7 +333,7 @@ func APIPeople(r *console.Run, c console.Command, p console.Parsed) int {
 	if name == "" {
 		return code
 	}
-	var a extension.PeopleArgs
+	var a extform.PeopleArgs
 	b, err := io.ReadAll(r.Env.Stdin)
 	if err == nil {
 		dec := json.NewDecoder(bytes.NewReader(b))
@@ -279,8 +347,8 @@ func APIPeople(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.Usage(&c, "standard input holds one JSON object {\"people\": [{\"name\": ...}]}: %v; nothing was changed", err)
 	}
 	a.From, a.Credential = name, cred
-	var out extension.PeopleReply
-	if e := askWaiting(r, extension.OpAPIPeople, a, &out, "nothing was changed"); e != nil {
+	var out extform.PeopleReply
+	if e := askWaiting(r, extform.OpAPIPeople, a, &out, "nothing was changed"); e != nil {
 		return sendFailed(r, e)
 	}
 	line := fmt.Sprintf("%s has %d people registered.", name, out.People)
@@ -302,20 +370,20 @@ func APIProgress(r *console.Run, c console.Command, p console.Parsed) int {
 		}
 		return ""
 	}
-	a := extension.ProgressArgs{ID: last("id"), State: last("state"), Note: last("note")}
+	a := extform.ProgressArgs{ID: last("id"), State: last("state"), Note: last("note")}
 	switch {
 	case a.ID == "":
 		return r.Usage(&c, "missing --id <id>")
-	case !slices.Contains(extension.ProgressStates, a.State):
-		return r.Usage(&c, "--state is one of %s", strings.Join(extension.ProgressStates, ", "))
+	case !slices.Contains(extform.ProgressStates, a.State):
+		return r.Usage(&c, "--state is one of %s", strings.Join(extform.ProgressStates, ", "))
 	}
 	name, cred, code := apiFrom(r, c, p)
 	if name == "" {
 		return code
 	}
 	a.From, a.Credential = name, cred
-	var out extension.ProgressReply
-	if e := askWaiting(r, extension.OpAPIProgress, a, &out, "nothing was changed"); e != nil {
+	var out extform.ProgressReply
+	if e := askWaiting(r, extform.OpAPIProgress, a, &out, "nothing was changed"); e != nil {
 		return sendFailed(r, e)
 	}
 	line := fmt.Sprintf("Message %s: %s.", out.ID, out.State)
@@ -331,8 +399,8 @@ func APIProgress(r *console.Run, c console.Command, p console.Parsed) int {
 // code for it.
 func sendFailed(r *console.Run, e *api.Error) int {
 	code := r.PrintError(e)
-	if e.Exit == extension.ExitLater {
-		return extension.ExitLater
+	if e.Exit == extrun.ExitLater {
+		return extrun.ExitLater
 	}
 	return code
 }

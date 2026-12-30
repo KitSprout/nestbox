@@ -12,14 +12,14 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
-	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/extform"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
-	"nestbox/internal/textfmt"
 )
 
 // Name is the module's name.
@@ -29,6 +29,11 @@ const Name = "status"
 //
 //nestbox:fixed status_write_interval
 const writeInterval = 30 * time.Second
+
+// lookWait is how long an answer waits at most for the extensions to be looked at.
+//
+//nestbox:fixed status_look_wait
+const lookWait = 2 * time.Second
 
 // writeTimeout bounds one write of the file, which a worker makes.
 const writeTimeout = 10 * time.Second
@@ -61,13 +66,8 @@ type StatusArgs struct {
 type StatusReply struct {
 	Doc
 	Text string `json:"text,omitempty"`
-	// PendingChanges is, in the full status of the host, the number of
-	// changes waiting for the user.
-	PendingChanges int `json:"pending_changes,omitempty"`
-	// Changes is that number for the JSON, of the host for one folder too;
-	// nil when it could not be read. Zone is the zone of the default text.
-	Changes *int   `json:"changes,omitempty"`
-	Zone    string `json:"zone,omitempty"`
+	// One is the folder that was named, "" for the status of the host.
+	One string `json:"one,omitempty"`
 	// View is the default text as its parts, for a terminal to lay out.
 	View *DefaultView `json:"view,omitempty"`
 }
@@ -132,7 +132,7 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Tool{Name: ToolStatus, Op: OpStatus, Command: "status", Confirm: decl.NoConfirm, Group: statusGroup,
 			Description: "Show the status of this host at a glance: each folder's state and sessions, and the open events that need the user; with verbose, the full status; with folder, one folder.",
 			Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string","description":"A folder's short name."},` +
-				`"verbose":{"type":"boolean","description":"The full status, with each value's source and time."}}}`)},
+				`"verbose":{"type":"boolean","description":"The full status: each folder in one row, sessions, events and limits as numbers, and values at their normal state counted and not shown."}}}`)},
 		decl.Tool{Name: ToolEvents, Op: OpEvents, Command: "events", Confirm: decl.NoConfirm, Group: eventsGroup,
 			Description: "List the open events of this host, or with all every event, with their ids.",
 			Schema:      json.RawMessage(`{"type":"object","properties":{"all":{"type":"boolean"},"limit":{"type":"integer","description":"The most rows to show, up to 500; without it all lists ` + coredecl.RowsText + `, and the open events are all listed."}}}`)},
@@ -141,8 +141,8 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":["integer","string"],"description":"An event's id, as listed: evt-5."}},"required":["id"]}`)},
 	)
 	d.Command(
-		decl.Command{Name: "status", JSON: jsonForm{}, Schema: 3, Answer: answer, TextOfReply: true, Verbose: verboseFields, Loose: []string{"", "folders"},
-			JSONNote: "With `--verbose` it is the whole status, and holds more parts of the host and of a folder than are listed here; those may change.", Brief: "show the host, its folders and what needs attention",
+		decl.Command{Name: "status", JSON: jsonForm{}, Schema: 3, Answer: answer, TextOfReply: true, Verbose: verboseFields, Loose: looseObjects,
+			JSONNote: "What belongs to one part of nestbox stands in one object. With `--verbose` it is the whole status, which nestbox also keeps in `run/status.json`.", Brief: "show the host, its folders and what needs attention",
 			Examples: []decl.Example{
 				{Line: "nestbox status", Doc: "See at a glance which folders are online and what needs you.", Output: "status"},
 				{Line: "nestbox status journal -v", Doc: "See the full status of one folder."},
@@ -152,7 +152,7 @@ func (*Module) Declare(d *decl.Decl) {
 				"`nestbox events` says what to do about them.",
 			Synopsis: "nestbox status [<name>] [-v]", ArgFields: map[string]string{"name": "short"}, Kind: decl.CommandQuery, Op: OpStatus,
 			Group: statusGroup, Render: renderStatus, JSONArg: "verbose",
-			Help:  "Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); <name> shows one folder.",
+			Help:  "Show the host, each folder and the open events that need you; -v the full status: each folder in one row, sessions, events and limits as numbers, and the values at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); <name> shows one folder.",
 			Flags: []decl.Flag{{Name: "v", Short: true, Field: "verbose", Doc: "the full status"}}},
 		decl.Command{Name: "events", JSON: eventsForm{}, Schema: 3, Answer: answerEvents, Verbose: eventsVerbose, Brief: "list open events",
 			Examples: []decl.Example{
@@ -183,7 +183,7 @@ func (*Module) Declare(d *decl.Decl) {
 }
 
 // renderStatus prints the default text the reply carries, or, for the full
-// status, the document with each value's source and time.
+// status, the text of the document.
 func renderStatus(reply json.RawMessage, out decl.Out) error {
 	var r StatusReply
 	if err := json.Unmarshal(reply, &r); err != nil {
@@ -193,7 +193,7 @@ func renderStatus(reply json.RawMessage, out decl.Out) error {
 		r.View.Write(out)
 		return nil
 	}
-	WriteText(out, r.Doc, time.Local, r.PendingChanges)
+	WriteText(out, r.Doc, time.Local, r.One)
 	return nil
 }
 
@@ -223,10 +223,11 @@ func renderAck(reply json.RawMessage, out decl.Out) error {
 
 // Start registers the handlers and starts rewriting run/status.json.
 func (*Module) Start(c core.Core) error {
-	c.Handle(OpStatus, func(call *core.Call) { replyStatus(c, call) })
+	l := &looker{c: c}
+	c.Handle(OpStatus, func(call *core.Call) { replyStatus(c, l, call) })
 	c.Handle(OpEvents, func(call *core.Call) { listEvents(c, call) })
 	c.Handle(OpEventAck, func(call *core.Call) { ackEvent(c, call) })
-	w := &writer{c: c, form: decl.PublicForms(c.Declarations())[OpStatus], last: map[string]string{}}
+	w := &writer{c: c, look: l, form: decl.PublicForms(c.Declarations())[OpStatus], last: map[string]string{}}
 	c.At(c.Now(), core.Report, "status.write", w.run)
 	return nil
 }
@@ -235,15 +236,70 @@ func (*Module) Start(c core.Core) error {
 // it shows as it is: the default text, or with verbose the full one. The
 // terminal gets the document, and for the default view the text made from it
 // beside it. A folder that is named limits the document and the text to it.
-func replyStatus(c core.Core, call *core.Call) {
+func replyStatus(c core.Core, l *looker, call *core.Call) {
 	var a StatusArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
 	}
-	// Which account is in use decides what it says, and the login can have changed since
-	// it was last read.
-	core.WithLogin(c, call, func() { answerStatus(c, call, a) })
+	call.Later()
+	answer := func() {
+		l.look(func() {
+			// Which account is in use decides what it says, and the login can have changed
+			// since it was last read.
+			records.WithLogin(c, call, func() { answerStatus(c, call, a) })
+		})
+	}
+	if x := core.Extensions(c); x != nil {
+		x.Looked(answer) // their health checks too, which the writing of the file is no look for
+		return
+	}
+	answer()
+}
+
+// looker has the extensions looked at, whose state is read from their files, once at a
+// time: a folder of the user's can hang with the disk it lies on.
+type looker struct {
+	c     core.Core
+	under bool // a look is under way
+	hangs bool // and somebody waited for it in vain
+	wait  []func()
+}
+
+// look calls then once the extensions were looked at, or after lookWait, or at once while
+// a look hangs: the status has what was found last then.
+func (l *looker) look(then func()) {
+	x := core.Extensions(l.c)
+	if x == nil || l.hangs {
+		then()
+		return
+	}
+	once := false
+	first := func() {
+		if !once {
+			once = true
+			then()
+		}
+	}
+	l.wait = append(l.wait, first)
+	l.c.At(l.c.Now().Add(lookWait), core.Report, "status.look", func() {
+		if !once {
+			l.hangs = l.under
+			l.c.Log().Warn("status.look", "extensions_silent", "the extensions could not be looked at in time")
+			first()
+		}
+	})
+	if l.under {
+		return
+	}
+	l.under = true
+	x.Listed("", func([]extform.Listed, error) {
+		waiting := l.wait
+		l.under, l.hangs, l.wait = false, false, nil
+		for _, f := range waiting {
+			f()
+		}
+	})
 }
 
 // answerStatus answers with the status as it is now.
@@ -258,50 +314,12 @@ func answerStatus(c core.Core, call *core.Call, a StatusArgs) {
 			Message: api.NoFolder(folder)})
 		return
 	}
-	shown := onlyFolder(doc, folder)
-	whole := wholeStatus(c, shown)
-	waiting := 0
-	if whole.Changes != nil {
-		waiting = *whole.Changes
+	r := StatusReply{Doc: onlyFolder(doc, folder), One: folder}
+	if !a.Verbose {
+		v := BuildDefault(doc, time.Local, folder)
+		r.Text, r.View = v.Text(), &v
 	}
-	if folder != "" {
-		whole.PendingChanges = 0
-	}
-	switch {
-	case a.Verbose:
-		call.Reply(whole)
-	default:
-		v := BuildDefault(doc, time.Local, folder, waiting)
-		call.Reply(StatusReply{Doc: shown, Text: v.Text(), View: &v})
-	}
-}
-
-// wholeStatus is the full status with what stands beside the document.
-func wholeStatus(c core.Core, doc Doc) StatusReply {
-	r := StatusReply{Doc: doc, Zone: textfmt.Zone(c.Now(), time.Local)}
-	waiting, err := pendingChanges(c)
-	if err != nil {
-		c.Log().WarnErr("status.changes", err, "the pending changes could not be read for the status")
-		return r
-	}
-	r.PendingChanges, r.Changes = waiting, &waiting
-	return r
-}
-
-// pendingChanges counts the changes waiting for the user's confirmation.
-func pendingChanges(c core.Core) (int, error) {
-	var recs []confirm.Record
-	err := c.Tx(func(tx *store.Tx) (err error) { recs, err = confirm.Active(tx.Tx); return })
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, r := range recs {
-		if r.State == confirm.Pending && r.NeedsConfirm {
-			n++
-		}
-	}
-	return n, nil
+	call.Reply(r)
 }
 
 // listEvents answers the events: the open ones, or with all every one, newest
@@ -320,9 +338,12 @@ func listEvents(c core.Core, call *core.Call) {
 	}
 	// Newest first, with or without the closed ones and the records.
 	items := itemsNewestFirst(evs)
-	_ = c.Tx(func(tx *store.Tx) error { withAddresses(items, core.SessionAddresses(c, tx)); return nil })
+	_ = c.Tx(func(tx *store.Tx) error { withAddresses(items, records.SessionAddresses(c, tx)); return nil })
 
 	call.Reply(EventsReply{Events: items})
+	if session := call.Caller.Within(); session != "" {
+		c.Notify(core.NotifyEventsListed, session)
+	}
 }
 
 // markedBy is who an acknowledgement is recorded for: the terminal, or the
@@ -368,6 +389,7 @@ func ackEvent(c core.Core, call *core.Call) {
 // writer rewrites run/status.json and records the changes of the states.
 type writer struct {
 	c    core.Core
+	look *looker
 	form decl.Command      // of nestbox status
 	last map[string]string // "host" and each folder: the state last recorded
 }
@@ -376,7 +398,7 @@ func (w *writer) run() {
 	c := w.c
 	doc := Build(c)
 	w.record(doc)
-	reply, err := json.Marshal(wholeStatus(c, doc))
+	reply, err := json.Marshal(StatusReply{Doc: doc})
 	if err != nil {
 		c.Log().WarnErr("status.write", err, "the status could not be encoded")
 	} else {
@@ -388,6 +410,8 @@ func (w *writer) run() {
 				}
 			})
 	}
+	// The file does not wait for the extensions' files: it has what was found last.
+	w.look.look(func() {})
 	c.At(c.Now().Add(writeInterval), core.Report, "status.write", w.run)
 }
 
@@ -433,7 +457,7 @@ func (w *writer) record(d Doc) {
 	}
 	note("host", "", str(d.Host["summary"]), "scope", "host")
 	for _, f := range d.Folders {
-		short := str(f["short"])
+		short := str(f["folder"])
 		note("folder "+short, short, str(f["state"]), "scope", "folder")
 	}
 }

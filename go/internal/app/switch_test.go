@@ -451,6 +451,7 @@ var lostDatabases = map[string]func(*testing.T, layout.Layout){
 	},
 }
 
+//gate:slow its cases each convert the data of a release
 func TestALostDatabaseIsSavedAsItIsAndItsNewestCopyIsConverted(t *testing.T) {
 	t.Parallel()
 	for name, lose := range lostDatabases {
@@ -522,6 +523,8 @@ func TestADamagedDatabaseWithoutACopyStopsNoConversion(t *testing.T) {
 // What other files hold is to become a part of the database: where it is lost without a
 // copy, an empty one of the former form takes its place first, and the start tells of
 // it. A copy that a try before left, in the form of now, is not taken for one.
+//
+//gate:slow its cases each convert the data of a release
 func TestALostDatabaseWithoutACopyStillTakesWhatOtherFilesHold(t *testing.T) {
 	t.Parallel()
 	for name, lose := range lostDatabases {
@@ -970,6 +973,8 @@ func makeBigCopy(t *testing.T) []byte {
 // The conversion is cut in the middle of its transaction, on a copy that took
 // the place of a lost database: nothing it left behind may reach the database
 // that is put back.
+//
+//gate:slow its cases each convert the data of a release
 func TestATransactionThatIsCutLeavesNothingBesideWhatIsPutBack(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"no database at all", "missing, its log left"} {
@@ -1393,11 +1398,9 @@ func TestTheLogOfADatabaseBehindALink(t *testing.T) {
 	}{
 		"the database": {database, "elsewhere"},
 		"its folder":   {func(lay layout.Layout) string { return filepath.Dir(lay.DB()) }, "elsewhere"},
-		// Names that mean something in SQLite's address of a file.
-		"into Disk #1": {database, "Disk #1"},
-		"into what?":   {database, "what?"},
-		"into 100%41":  {database, "100%41"},
-		"into a b":     {database, "a b"},
+		// What means something in SQLite's address of a file: each of the four leads
+		// elsewhere where it is taken for that.
+		"into a name with all that an address has": {database, "a b 100%41 #1 what?"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

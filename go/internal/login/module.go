@@ -30,6 +30,8 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -76,9 +78,8 @@ type Module struct {
 	remind      *core.Timer
 	settle      bool // backups a renewal left wait for the next read
 
-	usageRead bool // a usage read is under way
-	ren       *renewal
-	waiting   *waitingStart // a renewal start waiting for a usage read to end
+	ren     *renewal
+	waiting *waitingStart // a renewal start waiting for a usage read to end
 }
 
 // New returns the module.
@@ -136,7 +137,8 @@ func (m *Module) Start(c core.Core) error {
 		}
 		m.read()
 	}))
-	c.On(core.OnNotify(core.NotifyUsageRead, core.Observe, m.onUsageRead))
+	c.Contribute(core.JobsUnderWay(m.jobs))
+	c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { m.jobsChanged() }))
 	c.On(core.OnSignal(decl.HookStopFailure, core.Observe, m.onStopFailure))
 	c.On(core.OnNotify(core.NotifyEventAcknowledged, core.Observe, m.onAcknowledged))
 	c.On(core.OnService(facts.FactStartedUnder, decl.JudgedOnline, core.Judge, func(facts.Change) { m.tellAccount() }))
@@ -474,14 +476,14 @@ func readAs(tx *store.Tx, condition string) (a account, err error) {
 }
 
 // accountsRead are the accounts the login was read as.
-func accountsRead(tx *store.Tx) (out []core.AccountRead, err error) {
+func accountsRead(tx *store.Tx) (out []records.AccountRead, err error) {
 	rows, err := tx.Query(`SELECT DISTINCT email_hash, org_hash FROM login_reads WHERE email_hash != '' ORDER BY 1, 2`)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
-		var a core.AccountRead
+		var a records.AccountRead
 		if err := rows.Scan(&a.EmailHash, &a.OrgHash); err != nil {
 			return nil, err
 		}
@@ -543,7 +545,7 @@ func fromMillis(ms int64) *time.Time {
 	return &t
 }
 
-// entry is the login as status shows it.
+// entry is the login by itself, without whose it is.
 func (m *Module) entry() Entry {
 	e := Entry{State: m.state, Expires: Window{Earlier: windowText(m.auth.Earlier), Later: windowText(m.auth.Later)},
 		Source: "claude auth status", AccountChanged: m.changed}
@@ -555,7 +557,9 @@ func (m *Module) entry() Entry {
 }
 
 func (m *Module) statusPart(b *statusdoc.Builder) {
-	b.HostAt("logins", []Entry{m.entry()}, "claude auth status", m.observedAt)
+	in := m.shown()
+	b.HostAt("logins", []map[string]any{{"state": in.State, "expires": in.Expires, "login": in.Login, "account": in.Account,
+		"account_changed": in.AccountChanged}}, in.Source, m.observedAt)
 	for _, folder := range m.c.Facts().Folders() {
 		b.Folder(folder, "other_account", m.c.Facts().OtherAccount(ipc.Folder(folder)), Name)
 	}

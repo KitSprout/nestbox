@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/decl"
 	"nestbox/internal/logx"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 )
@@ -48,9 +49,15 @@ const (
 	Verified    = "verified"    // on the host, its content the published one
 	Trial       = "trial"       // in use somewhere, to be judged there
 	InUse       = "in_use"
-	Refused     = "refused" // its content failed the verification
-	Bad         = "bad"     // it did not run here
-	Held        = "held"    // it runs, but something stands against its use
+	Refused     = choice.Refused // its content failed the verification
+	Bad         = choice.Bad     // it did not run here
+	Held        = choice.Held    // it runs, but something stands against its use
+)
+
+// Why a new Claude Code is bad, for either part.
+const (
+	DidNotRun = "did_not_run"
+	NotOnline = "not_online"
 )
 
 // SetAside says that a version stands aside, with the reason.
@@ -113,12 +120,15 @@ type Waiting struct {
 
 // Switch is the last switch of a kind, once it has ended.
 type Switch struct {
-	ID      string           `json:"id,omitempty"` // as its journal names it
+	// ID is that of the last journal whose end was taken note of; an update without a
+	// journal keeps it, so that the end is not told once more.
+	ID      string           `json:"id,omitempty"`
 	From    string           `json:"from,omitempty"`
 	To      string           `json:"to"`
 	Outcome string           `json:"outcome"` // as a journal's result has it
 	Stage   string           `json:"stage,omitempty"`
 	Code    string           `json:"code,omitempty"`
+	Detail  string           `json:"detail,omitempty"`
 	At      time.Time        `json:"at"`
 	By      *switchlog.Asker `json:"by,omitempty"` // nil: it came by itself
 }

@@ -95,7 +95,7 @@ func ask(r *console.Run, p proposed, own bool) int {
 	r.Hear()
 	lines := strings.Split(strings.TrimRight(p.Statement, "\n"), "\n")
 	if !own && p.Source != "" {
-		source := p.Source
+		source := r.Out.Address(p.Source)
 		if source == "terminal" {
 			source = "the terminal"
 		}
@@ -264,7 +264,7 @@ func finishConfirmed(r *console.Run, s stateReply, resp api.Response) int {
 	case code != api.ExitOK:
 		return notSo(r, codeNotApplied, line)
 	case r.JSON:
-		return r.Changed(line, resp.Data)
+		return r.Changed(strings.ReplaceAll(line, "\n", " "), resp.Data)
 	}
 	r.Say("%s", line)
 	return code

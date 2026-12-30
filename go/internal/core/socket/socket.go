@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,6 +76,15 @@ type Caller struct {
 	Background bool
 }
 
+// Within is the session of a service that asks, by its tool or by a command that it runs; ""
+// for any other caller.
+func (c Caller) Within() string {
+	if c.Class == decl.ToolProcess && !c.Hand {
+		return c.Session
+	}
+	return c.RunSession
+}
+
 // String names the caller for logs and records.
 func (c Caller) String() string {
 	switch c.Class {
@@ -84,9 +94,10 @@ func (c Caller) String() string {
 	return fmt.Sprintf("%s (pid %d)", c.Class, c.PID)
 }
 
-// Held tells whether the process pid that started at start is a service the
-// keeper holds, and its folder's short name.
-type Held func(pid int, start time.Time) (folder string, ok bool)
+// Held tells whether the process pid that started at start, a start named run
+// (proc.Info.Run; "" when not known), is a service the keeper holds, and its
+// folder's short name.
+type Held func(pid int, start time.Time, run string) (folder string, ok bool)
 
 // Classify decides a caller's class from its process and its ancestors
 // (self first) as seen by the warden running as uid:
@@ -96,6 +107,9 @@ type Held func(pid int, start time.Time) (folder string, ok bool)
 //     is a service the keeper holds;
 //   - a hook runs such a nestbox as "nestbox hook <event>"; above it, within
 //     the plugin's shell, a session whose parent is a held service;
+//   - the nearest Claude Code above either is its session, alone: one that a
+//     session of a service starts, as by a hook of the user's, is a session of
+//     its own;
 //   - a terminal command has no Claude Code process among its ancestors (an
 //     ancestor of the same user whose command line cannot be read may be
 //     Claude Code);
@@ -138,7 +152,7 @@ func classify(chain []proc.Info, uid int, data string, up above) (c Caller, by p
 			limit = 3 // the hook: the plugin's shell may stand between
 			c.Event = event
 		}
-		folder, session, by, why := up.service(chain, uid, limit)
+		folder, session, by, why := up.service(chain, uid, limit, true)
 		if why == whyNoService && session != "" {
 			c.Session, c.Hand, c.Why = session, true, why
 			return c, by
@@ -157,7 +171,7 @@ func classify(chain []proc.Info, uid int, data string, up above) (c Caller, by p
 	}
 	for _, a := range chain[1:] {
 		if proc.MayBeClaude(a, uid) {
-			f, session, by, why := up.service(chain, uid, len(chain))
+			f, session, by, why := up.service(chain, uid, len(chain), false)
 			switch {
 			case why == "":
 				c.RunFolder, c.RunSession = f, session
@@ -209,9 +223,14 @@ func nestboxRole(p proc.Info, data string) (role, event string) {
 // session's parent is a child of the process that starts the services (holder)
 // that is not held yet. A session that nestbox opened has no service above it and is
 // known by its process, whatever that is a child of.
-func (up above) service(chain []proc.Info, uid, limit int) (folder, session string, by proc.Info, why string) {
+//
+// With nearest the first Claude Code above the caller decides alone. Claude Code runs
+// its hooks and its tool servers, a subagent's too, from the session's own process, so
+// that no other one of the session's stands between. Without it, for a command, one that a
+// session started counts as part of what the session does.
+func (up above) service(chain []proc.Info, uid, limit int, nearest bool) (folder, session string, by proc.Info, why string) {
 	hand := ""
-	for i := 1; i < len(chain) && i <= limit; i++ {
+	for i := 1; i < len(chain) && i <= limit && !(nearest && hand != ""); i++ {
 		p := chain[i]
 		if p.UID != uid {
 			return "", "", by, "an ancestor runs as another user"
@@ -237,7 +256,7 @@ func (up above) service(chain []proc.Info, uid, limit int) (folder, session stri
 			continue
 		}
 		if up.held != nil {
-			if f, ok := up.held(srv.PID, srv.Start); ok {
+			if f, ok := up.held(srv.PID, srv.Start, srv.Run); ok {
 				return f, id, p, ""
 			}
 		}
@@ -319,7 +338,8 @@ func (s *Server) identify(pid, uid int) Caller {
 			if real, err := fsx.RealPath(dir); err == nil {
 				dir = real
 			}
-			if here, _ := s.o.Opened.Opening(dir); !here {
+			// Where the table is another one by now, c is of the one before: look again.
+			if here, now := s.o.Opened.Opening(dir); !here && now == changed {
 				return c
 			}
 		}
@@ -628,7 +648,9 @@ type SpooledAncestor struct {
 	PID       int
 	PPID      int
 	Start     time.Time
+	Run       string // the name of the start (proc.Info.Run); "" where none was recorded
 	BackendID string
+	Claude    bool // it is Claude Code; no ancestor says so in the spool of an earlier version
 }
 
 // Spooled is a hook signal read back from the spool.
@@ -640,16 +662,24 @@ type Spooled struct {
 	Ancestors []SpooledAncestor
 }
 
+// MayBeSession reports whether the hook that recorded these ancestors can have run in the
+// i-th: the nearest Claude Code alone; any, where none is marked as one, as an earlier
+// version recorded them.
+func MayBeSession(anc []SpooledAncestor, i int) bool {
+	nearest := slices.IndexFunc(anc, func(a SpooledAncestor) bool { return a.Claude })
+	return nearest < 0 || i == nearest
+}
+
 // PlaceSpooled finds the session among a spooled signal's recorded
 // ancestors whose parent is a held service, as the caller check does for a
 // live hook; "" when there is none.
 func PlaceSpooled(anc []SpooledAncestor, held Held) (folder, session string) {
 	for i := 0; i+1 < len(anc); i++ {
 		c, srv := anc[i], anc[i+1]
-		if c.PPID != srv.PID {
+		if !MayBeSession(anc, i) || c.PPID != srv.PID {
 			continue
 		}
-		f, ok := held(srv.PID, srv.Start)
+		f, ok := held(srv.PID, srv.Start, srv.Run)
 		if !ok {
 			continue
 		}
@@ -665,12 +695,12 @@ func PlaceSpooled(anc []SpooledAncestor, held Held) (folder, session string) {
 // PlaceOpened is PlaceSpooled for a session that nestbox opened, which has no service
 // above it: the nearest of the recorded ancestors that is the process of one.
 func PlaceOpened(anc []SpooledAncestor, t *opened.Table) (s opened.Session, ok bool) {
-	for _, a := range anc {
-		if s, ok = t.Of(a.PID, a.Start, ""); ok {
+	for i, a := range anc {
+		if s, ok = t.Of(a.PID, a.Start, ""); ok && MayBeSession(anc, i) {
 			return s, true
 		}
 	}
-	return s, false
+	return opened.Session{}, false
 }
 
 // SignalIDs are the ids of the latest hook signals taken, oldest first, to

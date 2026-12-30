@@ -37,6 +37,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/launchspec"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
@@ -94,6 +95,7 @@ type Module struct {
 	locator ccsettings.Locator
 	login   loginEnv
 	files   map[string]*fileState
+	firsts  map[string]*firstState
 	bg      sessions
 }
 
@@ -159,10 +161,12 @@ func (m *Module) Start(c core.Core) error {
 	}
 	c.Contribute(core.SpecPart(m.specPart))
 	c.Contribute(core.StartInput(m.readBeforeStart))
+	m.startFirst(c)
 	c.Contribute(core.StatusPart(m.statusPart))
-	c.Contribute(core.LineTaker(m.takesLine))
+	c.Contribute(core.LineTaker(m.takesLine, func(folder string) bool { return m.mayLetIn(folder, "") }))
 	c.Contribute(core.ModeReader(m.startMode))
 	c.Contribute(core.SettingPart(m.inboundSays))
+	c.Contribute(core.SettingPart(m.belowSays))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) {
 		m.publishEnviron()
 		c.Services().InvalidateSpecs()
@@ -170,6 +174,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, func(d any) {
 		if r, ok := d.(core.FolderRemoved); ok {
 			m.forget(r.Short)
+			delete(m.firsts, r.Short)
 			m.stopRemoved(r.Short)
 		}
 	}))
@@ -336,7 +341,7 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	s := d.Settings
 	o := optionsOf(s, folder)
 	if o.noFirst && d.Exe != "" {
-		if _, known := core.Capability(m.c, d.ClaudeVersion, "keep_environment"); !known {
+		if _, known := records.Capability(m.c, d.ClaudeVersion, "keep_environment"); !known {
 			// It is a matter of some tenths of a second. Nothing is wrong with the
 			// Claude Code: what the settings ask of it cannot be settled yet.
 			d.WaitFor(launchspec.WaitsForSettings, "it is not known yet whether this Claude Code version can start without a session")
@@ -348,7 +353,7 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 		// the service with a session.
 		o.noFirst = len(claudecheck.Lacking([]claudecheck.Need{{Capability: "keep_environment"},
 			{Capability: "start_options", Item: claudecli.NoFirstSession}}, func(name string) claudecheck.Finding {
-			f, _ := core.Capability(m.c, d.ClaudeVersion, name)
+			f, _ := records.Capability(m.c, d.ClaudeVersion, name)
 			return f
 		})) == 0
 	}
@@ -369,14 +374,21 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	// carries it.
 	d.Env = setEnv(d.Env, envSettingsGen, digest(file))
 	d.TTY = false
+	if d.Sending && !d.Comparing {
+		d.Taken = func() { m.nameFirst(folder, d.LaunchSpec, d.ClaudeVersion) }
+	}
 }
 
 // serviceFile is the environment and the content of the settings file of the folder's
 // service with the settings s, whose start options are o; dir is the folder's path.
 func (m *Module) serviceFile(s *settings.Set, folder, dir string, o options) (serviceEnv, []byte) {
 	env := buildServiceEnv(m.inherited(s, roleOf(folder)))
+	below := ""
+	if records.DeliveryOf(m.c, folder).Below { // by the settings in force, as letsIn
+		below = m.c.Layout().NestboxExe(m.c.Version())
+	}
 	return env, buildServiceFile(fileInput{lay: m.c.Layout(), tools: m.tools, block: env.Block,
-		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode, accept: m.letsIn(s, folder, dir)})
+		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode, accept: m.letsIn(folder, dir), below: below})
 }
 
 // argv is the command line after the executable.
@@ -723,6 +735,10 @@ func (m *Module) forget(folder string) {
 // read from the settings files now.
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	const source = "Claude Code's settings files"
+	unread := func(folder string) {
+		b.UnreadFolder(folder, "sandbox", source, b.Now())
+		b.UnreadFolder(folder, "can_bypass_confirmation", source, b.Now())
+	}
 	s := m.c.Settings()
 	for _, folder := range m.c.Facts().Folders() {
 		path := m.c.Layout().Entry
@@ -731,21 +747,18 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 			path = spec.Cwd
 		}
 		if path == "" {
-			b.UnknownFolder(folder, "sandbox", source)
-			b.UnknownFolder(folder, "can_bypass_confirmation", source)
+			unread(folder)
 			continue
 		}
 		set, err := m.locator.Files(path)
 		if err != nil {
-			b.UnknownFolder(folder, "sandbox", source)
-			b.UnknownFolder(folder, "can_bypass_confirmation", source)
+			unread(folder)
 			continue
 		}
 		set.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())}
 		st := ccsettings.Sandbox(ccsettings.ReadEffective(set, optionsOf(s, folder).mode))
 		if st.Unknown {
-			b.UnknownFolder(folder, "sandbox", source)
-			b.UnknownFolder(folder, "can_bypass_confirmation", source)
+			unread(folder)
 			continue
 		}
 		b.Folder(folder, "sandbox", map[string]any{"in_effect": st.InEffect, "source": st.Source}, source)

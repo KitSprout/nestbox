@@ -23,7 +23,14 @@ type Host struct {
 	// MaxBodyKB is the host's messaging.max_body_kb, above which an inbox
 	// extension's own limit may not be; 0: no limit, or not known.
 	MaxBodyKB int
+	// Words are the first words of nestbox's own commands, which no extension's name
+	// may be; nil where that is not looked at.
+	Words []string
 }
+
+// NameTaken is why an extension that has the name of a command of nestbox's own cannot
+// be used.
+const NameTaken = "nestbox has a command of this name"
 
 // ThisHost is the host of this process.
 func ThisHost(version string) Host {
@@ -41,7 +48,7 @@ func ThisHost(version string) Host {
 func Load(dir string, h Host) (*Manifest, error) {
 	m, err := read(dir, h)
 	if err == nil && len(m.NotRun) > 0 {
-		return nil, &ManifestError{Problems: []string{m.NotRunText()}, Rests: true}
+		return nil, &ManifestError{Problems: []string{m.NotRunText()}, Rests: true, Whole: m}
 	}
 	return m, err
 }
@@ -65,6 +72,9 @@ type Report struct {
 	// Problems keep it from being installed; Warnings do not.
 	Problems []string
 	Warnings []string
+	// Missing is how many of the Problems, the last ones, are each of one program that
+	// an extension that was prepared runs and that is not there (CheckPrepared).
+	Missing int
 	// Environment is the entry of the manifest's environment that is tried
 	// first (Check) or that is used (CheckPrepared); nil when there is none.
 	Environment *Environment
@@ -130,7 +140,8 @@ func CheckPrepared(dir string, h Host, env string) Report {
 		}
 		dirs = r.Environment.Dirs(dir)
 	}
-	r.Problems = append(r.Problems, r.Manifest.Targets(dir, h, dirs)...)
+	missing := r.Manifest.Targets(dir, h, dirs)
+	r.Problems, r.Missing = append(r.Problems, missing...), len(missing)
 	return r
 }
 

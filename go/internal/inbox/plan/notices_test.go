@@ -49,15 +49,21 @@ func TestTheNoticeOfUnclaimedMessagesAtTheUsersTurn(t *testing.T) {
 	in.Notices.Inbox.Repeat = Repeat{Once: true}
 	want(t, "once", shows(in, "git/1"), "")
 	in.Messages = append(in.Messages, msg("m4", "", noon))
-	want(t, "a new one", shows(in, "git/1"), "m4 first")
+	want(t, "a new one", shows(in, "git/1"), "m4 m3 m2 m1 first")
 	in.Notices.Inbox.Repeat = Repeat{Every: 2 * time.Hour}
-	want(t, "every two hours", shows(in, "git/1"), "m4 first")
+	in.Messages = in.Messages[:3]
+	want(t, "before two hours", shows(in, "git/1"), "")
 	in.Now = clock("13:00")
-	want(t, "two hours later", shows(in, "git/1"), "m4 m3 m2 m1 first")
+	want(t, "two hours later", shows(in, "git/1"), "m3 m2 m1")
+	in.Messages = append(in.Messages, msg("m4", "", noon))
+
+	in.Notices.Inbox.Repeat = Repeat{Once: true}
+	in.Messages[0].Arrived = clock("12:30") // marked unread again
+	want(t, "one that waits anew", shows(in, "git/1"), "m1 m4 m3 m2 first")
 
 	in.Notices.Inbox = Notice{Turn: true, Folders: []string{"docs", "entry"}}
 	want(t, "not in this folder", shows(in, "git/1"), "")
-	want(t, "in this", shows(in, "docs/1"), "m4 m3 m2 m1 first")
+	want(t, "in this", shows(in, "docs/1"), "m1 m4 m3 m2 first")
 	in.Notices.Inbox = Notice{Turn: true, From: items.Field[items.Sender]{Given: true, Values: []items.Sender{{Folder: "docs"}}}}
 	want(t, "of other senders", shows(in, "docs/1"), "")
 
@@ -113,11 +119,17 @@ func TestTheNoticeInATurnOfItsOwn(t *testing.T) {
 		t.Errorf("looks again at %s", look)
 	}
 	in.Messages = append(in.Messages, msg("m3", "", noon))
-	want(t, "a new one", lines(New(in).Plan()), "notice entry/1: m3")
+	want(t, "a new one", lines(New(in).Plan()), "notice entry/1: m3 m2 m1")
 	in.Now = noon.AddDate(0, 0, 1)
 	want(t, "again after a day", lines(New(in).Plan()), "notice entry/1: m3 m2 m1")
 	in.Notices.Inbox.Repeat = Repeat{Once: true}
-	want(t, "or not", lines(New(in).Plan()), "notice entry/1: m3")
+	want(t, "with what is new", lines(New(in).Plan()), "notice entry/1: m3 m2 m1")
+	in.Notices.Told = append(in.Notices.Told, Told{What: "m3", Way: items.Automatic, At: noon})
+	want(t, "or not", lines(New(in).Plan()), "")
+	in.Notices.Inbox.Repeat = Repeat{Always: true}
+	in.Now = noon.Add(time.Hour)
+	want(t, "always is no turn after another", lines(New(in).Plan()), "")
+	in.Notices.Told, in.Now = in.Notices.Told[:2], noon
 
 	// Something for the session itself goes first.
 	in.Default = listOf("", table{"way": "automatic"})
@@ -154,8 +166,29 @@ func TestTheNoticeAtSetTimes(t *testing.T) {
 		t.Errorf("%+v", l)
 	}
 	at(&in, "entry/1").Status = StatusBusy
-	want(t, "the session is at work", lines(New(in).Plan())+changes(New(in).Plan()), "")
+	want(t, "the session is at work", lines(New(in).Plan())+changes(New(in).Plan()), "time_waits inbox")
+	in.Notices.Inbox.Waits, in.Now = clock("18:00"), clock("19:30")
+	want(t, "and still is", lines(New(in).Plan())+changes(New(in).Plan()), "")
 	at(&in, "entry/1").Status = StatusIdle
+	want(t, "it is idle", lines(New(in).Plan()), "notice entry/1: m2 m1")
+	in.Notices.Inbox.Waits = time.Time{}
+	want(t, "a time of which nobody knew has passed", lines(New(in).Plan())+changes(New(in).Plan()), "time_passed inbox")
+	in.Now = clock("18:00")
+	for what, set := range map[string]func(*Input, *Session){
+		"closed":                    func(_ *Input, s *Session) { s.Open = false },
+		"at the usage limit":        func(in *Input, _ *Session) { in.Limit = Limit{Met: true, Since: noon, Reset: clock("20:00")} },
+		"a folder that is disabled": func(in *Input, _ *Session) { in.Folders["entry"] = Folder{Disabled: true} },
+		"a mode that takes no line": func(_ *Input, s *Session) { s.Takes = false },
+		"passed over":               func(_ *Input, s *Session) { s.LineLost = clock("17:00") },
+	} {
+		folder, limit, was := in.Folders["entry"], in.Limit, *at(&in, "entry/1")
+		set(&in, at(&in, "entry/1"))
+		want(t, what, lines(New(in).Plan())+changes(New(in).Plan()), "time_passed inbox")
+		in.Folders["entry"], in.Limit, *at(&in, "entry/1") = folder, limit, was
+	}
+	in.Jobs = true
+	want(t, "during a job", lines(New(in).Plan())+changes(New(in).Plan()), "time_waits inbox")
+	in.Jobs = false
 
 	// Told a little later; the next day at the same time it is told again.
 	in.Notices.Inbox.Done = clock("18:00")
@@ -183,6 +216,14 @@ func TestTheNoticeOfEvents(t *testing.T) {
 		t.Errorf("%v", got())
 	}
 	want(t, "the inbox's is off", shows(in, "docs/1"), "")
+	s := at(&in, "docs/1")
+	if s.Looked = true; len(got()) != 2 {
+		t.Error("a look at the inbox keeps the notice of events back")
+	}
+	if s.LookedAtEvents = true; len(got()) != 0 {
+		t.Error("told in a turn in which the events were listed")
+	}
+	s.LookedAtEvents = false
 	in.Notices.Events.Codes = items.Field[string]{Given: true, Values: []string{"disk_low"}}
 	if !slices.Equal(got(), []string{"evt-2"}) {
 		t.Errorf("%v", got())
@@ -206,4 +247,104 @@ func TestWhatIsToldEachDayIsToldOnTheDayOfAChangedClock(t *testing.T) {
 		Done: time.Date(2027, 3, 27, 18, 0, 0, 0, zone)}
 	in.Notices.Told = []Told{{What: "m1", Way: items.Scheduled, At: time.Date(2027, 3, 27, 18, 0, 2, 0, zone)}}
 	want(t, "the next day", lines(New(in).Plan()), "notice entry/1: m1")
+}
+
+// What the session is given when it takes the line is what is due then, of both notices.
+func TestWhatTheTurnOfANoticeTells(t *testing.T) {
+	in := unclaimed(1)
+	in.Notices.Inbox = Notice{Automatic: true, ShowIn: "entry/1"}
+	in.Notices.Events = Notice{Scheduled: true, Automatic: true, ShowIn: "entry/1", Timing: schedule.Schedule{At: []int{12 * 60}, CatchUp: true}}
+	in.Notices.Open = []Event{{"evt-1", "disk_low", clock("11:00")}}
+	got := New(in).ForOwn("entry/1")
+	if len(got) != 2 || !slices.Equal(got[0].What, []string{"m1"}) || !slices.Equal(got[1].Ways, []string{items.Automatic, items.Scheduled}) || !got[1].For.Equal(noon) {
+		t.Errorf("%+v", got)
+	}
+	if got := New(in).ForOwn("git/1"); got != nil {
+		t.Errorf("in another session: %+v", got)
+	}
+	in.Messages[0].Read, in.Notices.Open = true, nil
+	if got := New(in).ForOwn("entry/1"); got != nil {
+		t.Errorf("nothing is left: %+v", got)
+	}
+}
+
+func TestANoticeIsNotToldAgainWithoutEnd(t *testing.T) {
+	in := unclaimed(1)
+	in.Notices.Inbox = Notice{Automatic: true, ShowIn: "entry/1", Repeat: Repeat{Every: time.Second}}
+	in.Notices.Told = []Told{{What: "m1", Way: items.Automatic, At: noon.Add(-time.Minute)}}
+	want(t, "a short time counts as an hour", lines(New(in).Plan()), "")
+	in.Now = noon.Add(time.Hour)
+	want(t, "after it", lines(New(in).Plan()), "notice entry/1: m1")
+	in.Now = noon
+
+	// The message came to be so by a clock that has been set back since.
+	in.Messages[0].Arrived, in.Notices.Told = noon.Add(10*time.Minute), nil
+	got := New(in).ForOwn("entry/1")
+	if len(got) != 1 || !got[0].At.Equal(noon.Add(10*time.Minute)) {
+		t.Fatalf("%+v", got)
+	}
+	in.Notices.Told = []Told{{What: "m1", Way: items.Automatic, At: got[0].At}}
+	want(t, "told", lines(New(in).Plan()), "")
+
+	in.Notices.Inbox = Notice{Scheduled: true, ShowIn: "entry/1", Timing: schedule.Schedule{At: []int{18 * 60}, CatchUp: true}, Done: noon.AddDate(0, 1, 0)}
+	want(t, "a time done with that lies a month ahead", changes(New(in).Plan()), "time_passed inbox")
+	in.Notices.Inbox.Done, in.Notices.Inbox.Since = time.Time{}, noon
+	in.Now = noon.Add(time.Minute)
+	in.Notices.Inbox.Timing.At = []int{12 * 60}
+	want(t, "set after its time", lines(New(in).Plan())+changes(New(in).Plan()), "")
+	in.Now = noon
+	in.Notices.Inbox.Timing.At = []int{18 * 60}
+
+	// A folder that runs under another account tells nothing, and spends nothing of it.
+	in.Notices.Inbox, in.Notices.Told = Notice{Automatic: true, ShowIn: "entry/1"}, nil
+	in.Folders["entry"] = Folder{OtherAccount: true}
+	want(t, "under another account", lines(New(in).Plan())+shows(in, "git/1"), "m1 first needs")
+}
+
+// What the user put off is told of by the way automatic only after a day, also beside what is
+// new; by the others as before.
+func TestWhatWasPutOffIsNotToldOfAtOnce(t *testing.T) {
+	in := unclaimed(2)
+	in.Messages[0].Unclaimed = Unclaimed{PutOff, "git/3", noon}
+	in.Notices.Inbox = Notice{Automatic: true, ShowIn: "entry/1"}
+	want(t, "beside a new one", lines(New(in).Plan()), "notice entry/1: m2")
+	in.Notices.Told = []Told{{What: "m2", Way: items.Automatic, At: noon}}
+	in.Notices.Inbox.Repeat = Repeat{Once: true}
+	want(t, "alone", lines(New(in).Plan()), "")
+	if look := New(in).Plan().Look; !look.Equal(noon.AddDate(0, 0, 1)) {
+		t.Errorf("looks again at %s", look)
+	}
+	in.Now = noon.AddDate(0, 0, 1).Add(-time.Minute)
+	want(t, "before a day", lines(New(in).Plan()), "")
+	in.Now = noon.AddDate(0, 0, 1)
+	want(t, "after a day", lines(New(in).Plan()), "notice entry/1: m2 m1")
+
+	in.Now, in.Notices.Told = noon, nil
+	in.Notices.Inbox = Notice{Turn: true}
+	want(t, "in the user's turn", shows(in, "git/1"), "m2 m1 first")
+	in.Notices.Inbox = Notice{Automatic: true, Scheduled: true, ShowIn: "entry/1", Timing: schedule.Schedule{At: []int{12 * 60}, CatchUp: true}}
+	want(t, "at a set time", lines(New(in).Plan()), "notice entry/1: m2 m1")
+}
+
+// What was told a moment ago and waits anew since is new again only after an hour, by
+// whatever repeat; the user's own turns and set times tell of it as before.
+func TestWhatWaitsAnewIsNotToldOfAtOnce(t *testing.T) {
+	in := unclaimed(1)
+	in.Messages[0].Arrived = noon.Add(5 * time.Second)
+	in.Notices.Told = []Told{{What: "m1", Way: items.Automatic, At: noon}, {What: "m1", Way: items.NextTurn, Session: "git/1", At: noon},
+		{What: "m1", Way: items.Scheduled, At: noon}}
+	in.Now = noon.Add(10 * time.Second)
+	for name, r := range map[string]Repeat{"after a day": {}, "once": {Once: true}, "always": {Always: true}, "each minute": {Every: time.Minute}} {
+		in.Notices.Inbox, in.Now = Notice{Automatic: true, ShowIn: "entry/1", Repeat: r}, noon.Add(10*time.Second)
+		p := New(in).Plan()
+		want(t, name, lines(p), "")
+		if !p.Look.Equal(noon.Add(time.Hour)) {
+			t.Errorf("%s: looks again at %s", name, p.Look)
+		}
+		in.Now = noon.Add(time.Hour)
+		want(t, name+", an hour later", lines(New(in).Plan()), "notice entry/1: m1")
+	}
+	in.Now = noon.Add(10 * time.Second)
+	in.Notices.Inbox = Notice{Turn: true, Repeat: Repeat{Once: true}}
+	want(t, "in the user's turn", shows(in, "git/1"), "m1 first")
 }

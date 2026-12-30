@@ -12,8 +12,10 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
-	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
+	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extform"
+	"nestbox/internal/extrun"
 	"nestbox/internal/layout"
 	"nestbox/internal/switchlog"
 )
@@ -21,16 +23,16 @@ import (
 // What an open session is offered follows a write at once.
 func TestASessionsListFollowsAWrite(t *testing.T) {
 	w := newWorld(t)
-	w.addActs(extension.Allowed{All: true})
+	w.addActs(extform.Allowed{All: true})
 	core.Extensions(w.c).Changed("acts")
-	tools := func(mark string) (r extension.ToolsListReply) {
-		w.Decode(w.Call(coretest.ToolOf("web", "a"), false, extension.OpToolsList, extension.ToolsListArgs{Mark: mark}), &r)
+	tools := func(mark string) (r extform.ToolsListReply) {
+		w.Decode(w.Call(coretest.ToolOf("web", "a"), false, extform.OpToolsList, extform.ToolsListArgs{Mark: mark}), &r)
 		return r
 	}
 	first := tools("")
 	c := coretest.ToolOf("web", "a")
 	c.PID = os.Getpid()
-	req, err := api.NewPluginRequest(extension.OpToolsList, "", extension.ToolsListArgs{Mark: first.Mark})
+	req, err := api.NewPluginRequest(extform.OpToolsList, "", extform.ToolsListArgs{Mark: first.Mark})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,12 +42,12 @@ func TestASessionsListFollowsAWrite(t *testing.T) {
 	if got != nil {
 		t.Fatal("answered before anything changed")
 	}
-	p, e := w.atTerminal(extension.KindSet, extension.SetContent{Extension: "acts", Choices: extension.Wanted{Sessions: map[string]extension.Who{"do": {}}}})
+	p, e := w.atTerminal(extform.KindSet, extform.SetContent{Extension: "acts", Choices: extform.Wanted{Sessions: map[string]extform.Who{"do": {}}}})
 	if e != nil {
 		t.Fatalf("%+v", e)
 	}
 	w.yes(p.ID)
-	var now extension.ToolsListReply
+	var now extform.ToolsListReply
 	if got == nil {
 		t.Fatal("not told")
 	}
@@ -59,8 +61,8 @@ func TestASessionsListFollowsAWrite(t *testing.T) {
 // switch can no longer go back, and nothing of the extension runs before.
 func TestDataLeftByACutOffChangeIsSettledOnceTheSwitchIsThrough(t *testing.T) {
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
-		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "b")+query+`]}`, extension.Record{})
-		if err := coretest.ChangeExtension(lay, "notes", func(r *extension.Row) { r.Unsettled = extension.LeftBefore }); err != nil {
+		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "b")+query+`]}`, extform.Record{})
+		if err := coretest.ChangeExtension(lay, "notes", func(r *extform.Row) { r.Unsettled = disk.LeftBefore }); err != nil {
 			t.Fatal(err)
 		}
 		for _, dir := range []string{"data.swap", "data.prev"} {
@@ -73,7 +75,7 @@ func TestDataLeftByACutOffChangeIsSettledOnceTheSwitchIsThrough(t *testing.T) {
 		coretest.PlantJournal(t, lay, j)
 	}}, extensions.New())
 	run := func() *api.Error {
-		return w.Call(coretest.Terminal(), true, extension.OpRun, extension.RunArgs{Extension: "notes", Command: "list"}).Error
+		return w.Call(coretest.Terminal(), true, extrun.OpRun, extrun.RunArgs{Extension: "notes", Command: "list"}).Error
 	}
 	w.Advance(time.Minute)
 	if e := run(); e == nil || !strings.Contains(e.Message, "are not in order yet") {
@@ -102,8 +104,8 @@ func TestDataLeftByACutOffChangeIsSettledOnceTheSwitchIsThrough(t *testing.T) {
 func TestDataThatOnlyAPersonCanSettleIsLookedAtAgain(t *testing.T) {
 	folder := func(lay layout.Layout, n string) string { return filepath.Join(lay.Extension("notes"), n) }
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
-		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "b")+query+`]}`, extension.Record{})
-		if err := coretest.ChangeExtension(lay, "notes", func(r *extension.Row) { r.Unsettled = extension.LeftBefore }); err != nil {
+		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "b")+query+`]}`, extform.Record{})
+		if err := coretest.ChangeExtension(lay, "notes", func(r *extform.Row) { r.Unsettled = disk.LeftBefore }); err != nil {
 			t.Fatal(err)
 		}
 		for _, n := range []string{"data", "data.swap", "data.prev"} {

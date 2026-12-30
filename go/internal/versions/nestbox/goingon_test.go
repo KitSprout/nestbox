@@ -12,10 +12,10 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core/coredecl"
-	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
+	"nestbox/internal/placing"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
@@ -39,48 +39,6 @@ func (e *env) restarted() {
 	e.Restart()
 }
 
-// The new keeper counts itself on trial until a health request after
-// bin/nestbox has moved, and takes no switch until then.
-func TestTheSwitchWaitsUntilTheNewKeeperIsNoLongerOnTrial(t *testing.T) {
-	t.Parallel()
-	e := convertEnv(t, setup{}, toOne())
-	e.binAt("0.9.0")
-	e.Keeper.Trial = &ipc.KeeperTrial{Version: "1.0.0", Attempts: 1}
-	e.Restart()
-	e.updateRun(coredecl.UpdateArgs{})
-	if p := e.progress(); p.State != runGoing || !slices.Equal(p.Lines, []string{"Waiting for the update on trial to end."}) || len(e.upgrades(ipc.TypeSwitch)) != 0 {
-		t.Fatalf("on trial: %+v", p)
-	}
-	e.Keeper.Trial = &ipc.KeeperTrial{Version: "1.0.0", Attempts: 1, Stable: true}
-	e.Advance(time.Minute) // the next health request
-	if p := e.progress(); p.Outcome != outcomeStarted || len(e.upgrades(ipc.TypeSwitch)) != 1 {
-		t.Errorf("%+v, %d switches", p, len(e.upgrades(ipc.TypeSwitch)))
-	}
-	if j := e.journal(); j == nil || j.Result != nil {
-		t.Errorf("journal %+v", j)
-	}
-}
-
-func TestAKeeperThatSaysItIsStillOnTrialIsAskedAgain(t *testing.T) {
-	t.Parallel()
-	e := convertEnv(t, setup{}, toOne())
-	e.Keeper.Trial = &ipc.KeeperTrial{Version: "1.0.0", Attempts: 1, Stable: true} // the warden has not heard of it
-	ends := false
-	e.Keeper.TrialEnds = func(ipc.KeeperTrial) bool { return ends }
-	e.updateRun(coredecl.UpdateArgs{})
-	if p := e.progress(); p.State != runGoing || e.standing() == nothingStands || len(e.EventsOf("nestbox_rolled_back")) != 0 {
-		t.Fatalf("%+v, standing %q", p, e.standing())
-	}
-	if j := e.journal(); j.UnderWay() {
-		t.Errorf("a switch that nobody took is left: %+v", j)
-	}
-	ends = true
-	e.Advance(time.Minute)
-	if p := e.progress(); p.Outcome != outcomeStarted || !e.journal().UnderWay() {
-		t.Errorf("%+v", p)
-	}
-}
-
 func TestACommandThatJoinsACheckIsNeverLeftWaiting(t *testing.T) {
 	t.Parallel()
 	auto := func(before func(*fakerelease.NestboxSite)) *env {
@@ -88,17 +46,17 @@ func TestACommandThatJoinsACheckIsNeverLeftWaiting(t *testing.T) {
 	}
 	// Each joins while the release found is being fetched.
 	for name, c := range map[string]struct {
-		exe  func(*env) (exeSays, error)
+		exe  func(*env) (placing.Says, error)
 		more func(*fakerelease.NestboxSite)
 	}{
-		"it is placed":        {func(*env) (exeSays, error) { return exeSays{Version: "1.0.1"}, nil }, nil},
-		"it cannot be placed": {func(*env) (exeSays, error) { return exeSays{}, os.ErrPermission }, nil},
-		"it is refused":       {func(*env) (exeSays, error) { return exeSays{Version: "9.9.9"}, nil }, nil},
+		"it is placed":        {func(*env) (placing.Says, error) { return placing.Says{Version: "1.0.1"}, nil }, nil},
+		"it cannot be placed": {func(*env) (placing.Says, error) { return placing.Says{}, os.ErrPermission }, nil},
+		"it is refused":       {func(*env) (placing.Says, error) { return placing.Says{Version: "9.9.9"}, nil }, nil},
 	} {
 		e := auto(nil)
 		publish(e.site, info("1.0.1", "1.0.0", "1.0.0"))
 		joined := false
-		e.m.readExe = func(context.Context, clock.Clock, string) (exeSays, error) {
+		e.m.readExe = func(context.Context, clock.Clock, string) (placing.Says, error) {
 			if !joined {
 				joined = true
 				e.post(coredecl.OpUpdateNw, struct{}{})
@@ -115,7 +73,7 @@ func TestACommandThatJoinsACheckIsNeverLeftWaiting(t *testing.T) {
 	e := auto(nil)
 	publish(e.site, info("1.1.0", "1.1.0", "1.0.0"), info("1.0.1", "1.0.0", "1.0.0"))
 	joined := false
-	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) {
+	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error) {
 		if !joined {
 			joined = true
 			e.post(coredecl.OpUpdateNw, struct{}{})
@@ -136,28 +94,21 @@ func TestAnUpdateRunAfterACancelledOneIsCheckedForAnew(t *testing.T) {
 	e.post(OpUpdateCancel, struct{}{})
 	e.post(coredecl.OpUpdateNw, struct{}{}) // before the first one's check is back
 	e.Settle()
-	if p := e.progress(); p.State != runNone || e.m.vers["1.1.0"] == nil {
+	if p := e.progress(); p.Outcome != outcomeStarted || e.m.vers["1.1.0"] == nil {
 		t.Errorf("%+v", p)
 	}
 }
 
-func TestClaudeCodeCanBeCancelledUntilItsFirstServiceIsSwitched(t *testing.T) {
+func TestAnUpdateCanBeCancelledWhileItsClaudeCodeIsFetched(t *testing.T) {
 	t.Parallel()
-	i := needsClaude("1.1.0")
-	e := convertEnv(t, setup{}, i)
+	e := convertEnv(t, setup{}, needsClaude("1.1.0"))
+	e.w.fetching = true
 	e.updateRun(coredecl.UpdateArgs{})
-	was := e.w.wanted
-	if e.w.wanted == nil || !e.cancel() || e.standing() != nothingStands {
+	if !e.cancel() || e.standing() != nothingStands || e.w.coming() {
 		t.Fatalf("%+v, standing %q", e.progress(), e.standing())
 	}
-	e.Settle()
-	if e.w.wanted != nil {
-		t.Error("the version is still wanted")
-	}
-	was.Begin() // too late: nothing of it counts any more
-	was.Done("")
-	e.Settle()
-	if p := e.progress(); p.Outcome != outcomeCancelled || e.journal() != nil || e.standing() != nothingStands {
+	e.claudeIs("2.1.401", "") // too late: nothing of it counts any more
+	if p := e.progress(); p.Outcome != outcomeCancelled || e.journal().Begun() || e.standing() != nothingStands {
 		t.Errorf("%+v, standing %q", p, e.standing())
 	}
 }
@@ -165,7 +116,7 @@ func TestClaudeCodeCanBeCancelledUntilItsFirstServiceIsSwitched(t *testing.T) {
 func TestARequestThatOnlyWaitedIsDroppedAtARestartAndTold(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{update: hourly}, toOne())
-	e.w.c.Publish(facts.SetRestartBlock("backup", true))
+	e.w.jobs.Set("backup", true)
 	e.updateRun(coredecl.UpdateArgs{})
 	if e.standing() == nothingStands {
 		t.Fatal("nothing stands")
@@ -225,8 +176,9 @@ func TestAnAutomaticCheckLeavesAnUpdateTakenUpAgainAlone(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{update: hourly}, needsClaude("1.1.0"), info("1.0.1", "1.0.0", "1.0.0"))
 	took := len(e.tried())
+	e.w.fetching = true
 	e.updateRun(coredecl.UpdateArgs{})
-	e.w.wanted.Begin()
+	e.begins()
 	e.Advance(time.Hour - 45*time.Second) // due between the second and the third try
 	src := e.m.src
 	e.m.site.APIBase, e.m.site.DownloadBase = "http://127.0.0.1:1", "http://127.0.0.1:1"
@@ -247,8 +199,9 @@ func TestAnAutomaticCheckLeavesAnUpdateTakenUpAgainAlone(t *testing.T) {
 func TestAnUpdateRunThatJoinsOneTakenUpAgainEndsWithIt(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{update: hourly}, needsClaude("1.1.0"))
+	e.w.fetching = true
 	e.updateRun(coredecl.UpdateArgs{})
-	e.w.wanted.Begin()
+	e.begins()
 	src := e.m.src
 	e.m.site.APIBase, e.m.site.DownloadBase = "http://127.0.0.1:1", "http://127.0.0.1:1"
 	e.restarted()
@@ -335,23 +288,6 @@ func TestARefusedSwitchWhoseEndCannotBeWrittenLeavesNoJournal(t *testing.T) {
 	gone("sent by the next warden", unsent)
 }
 
-// The keeper has the switch and has not answered yet: nothing else goes to it.
-func TestNoOtherUpdateOfTheKeeperIsAskedForOnceTheSwitchIsSent(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", update: "nestbox = \"off\"\n"})
-	e.binAt("1.0.0")
-	publish(e.site, info("1.2.0", "1.2.0", "1.0.0"))
-	e.busy(true, "a")
-	e.health("1.0.0", "1.1.0", nil)
-	e.m.st.Forced = "1.1.0" // asked for before
-	e.Keeper.Silent = true
-	e.updateRun(coredecl.UpdateArgs{})
-	e.busy(false, "a")
-	if s, k := len(e.upgrades(ipc.TypeSwitch)), len(e.upgrades(ipc.TypeUpgradeKeeper)); s != 1 || k != 0 {
-		t.Errorf("%d switches and %d new keepers asked for", s, k)
-	}
-}
-
 // The state is told from the first moment, before the keeper's hello.
 func TestAnUpdateThatGoesOnIsKnownBeforeTheKeepersHello(t *testing.T) {
 	t.Parallel()
@@ -367,11 +303,10 @@ func TestAnUpdateThatGoesOnIsKnownBeforeTheKeepersHello(t *testing.T) {
 func TestNothingThatStopsServicesGoesOutWhileTheCheckRuns(t *testing.T) {
 	t.Parallel()
 	waiting := func(infos ...releases.Info) *env {
-		e := newEnv(t, setup{version: "1.1.0", update: "nestbox = \"off\"\n"})
-		e.binAt("1.0.0")
+		e := newEnv(t, setup{version: "1.1.0", update: "nestbox = \"off\"\n", journal: atServices()})
 		publish(e.site, infos...)
 		e.busy(true, "a")
-		e.health("1.0.0", "1.1.0", nil)
+		e.health("1.0.0", "1.0.0")
 		return e
 	}
 	e := waiting()
@@ -379,19 +314,19 @@ func TestNothingThatStopsServicesGoesOutWhileTheCheckRuns(t *testing.T) {
 	e.post(coredecl.OpUpdateNw, coredecl.UpdateArgs{Now: true, NoTrial: true})
 	e.post(OpUpdateCancel, struct{}{})
 	e.Settle()
-	if p := e.progress(); p.Outcome != outcomeCancelled || len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
-		t.Fatalf("%+v, %d upgrades", p, len(e.upgrades(ipc.TypeUpgradeKeeper)))
+	if p := e.progress(); p.Outcome != outcomeCancelled || len(e.proceeds()) != 0 {
+		t.Fatalf("%+v, the keepers were to change %d times", p, len(e.proceeds()))
 	}
 	e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
-	if p := e.progress(); p.State != runNone || len(e.upgrades(ipc.TypeUpgradeKeeper)) != 1 {
-		t.Errorf("%+v, %d upgrades", p, len(e.upgrades(ipc.TypeUpgradeKeeper)))
+	if p := e.progress(); p.Outcome != outcomeStarted || p.To != "1.1.0" || len(e.proceeds()) != 1 {
+		t.Errorf("%+v, the keepers were to change %d times", p, len(e.proceeds()))
 	}
 
 	// A conversion replaces that keeper too, so it is not brought up first.
 	e = waiting(info("1.2.0", "1.2.0", "1.0.0"))
 	e.updateRun(coredecl.UpdateArgs{Now: true})
-	if p := e.progress(); p.Outcome != outcomeStarted || p.To != "1.2.0" || len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
-		t.Errorf("%+v, %d upgrades", p, len(e.upgrades(ipc.TypeUpgradeKeeper)))
+	if p := e.progress(); p.Outcome != outcomeStarted || p.To != "1.2.0" || len(e.proceeds()) != 0 {
+		t.Errorf("%+v, the keepers were to change %d times", p, len(e.proceeds()))
 	}
 }
 
@@ -408,7 +343,7 @@ func TestTheClaudeCodeToBeFetchedIsCountedToo(t *testing.T) {
 	}
 	e.disk.SetDisk(sysinfo.Disk{Total: 1 << 40, Free: 45 << 20}) // enough for one of them
 	e.updateRun(coredecl.UpdateArgs{})
-	if p := e.progress(); p.Code != switchlog.CodeNoSpace || e.w.wanted != nil {
+	if p := e.progress(); p.Code != switchlog.CodeNoSpace {
 		t.Errorf("%+v", p)
 	}
 }
@@ -419,12 +354,12 @@ func TestAnotherSwitchIsSeenBeforeAnythingStops(t *testing.T) {
 	i := needsClaude("1.1.0")
 	for name, e := range map[string]*env{"nothing else to do": convertEnv(t, setup{}, toOne()), "an old Claude Code": convertEnv(t, setup{}, i)} {
 		// It begins while the update waits.
-		e.w.c.Publish(facts.SetRestartBlock("backup", true))
+		e.w.jobs.Set("backup", true)
 		e.updateRun(coredecl.UpdateArgs{})
 		coretest.PlantJournal(t, e.Layout, other)
-		e.w.c.Publish(facts.SetRestartBlock("backup", false))
+		e.w.jobs.Set("backup", false)
 		e.Settle()
-		if p := e.progress(); p.Code != switchlog.CodeRunning || p.Begun || len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 || e.w.wanted != nil {
+		if p := e.progress(); p.Code != switchlog.CodeRunning || p.Begun {
 			t.Errorf("%s: %+v", name, p)
 		}
 	}
@@ -435,7 +370,7 @@ func TestAConversionThatEndsLeavesThisVersionsOwnUpdateAsItWas(t *testing.T) {
 	begin := func() *env {
 		e := convertEnv(t, setup{}, toOne())
 		e.m.st.Forced, e.m.st.Opts = "1.0.0", coredecl.UpdateArgs{NoTrial: true}
-		e.w.c.Publish(facts.SetRestartBlock("backup", true))
+		e.w.jobs.Set("backup", true)
 		e.updateRun(coredecl.UpdateArgs{})
 		if e.m.st.Forced != "1.1.0" {
 			t.Fatalf("standing %q", e.standing())
@@ -454,7 +389,7 @@ func TestAConversionThatEndsLeavesThisVersionsOwnUpdateAsItWas(t *testing.T) {
 
 	e = begin()
 	e.disk.SetDisk(sysinfo.Disk{Total: 1 << 40, Free: 1})
-	e.w.c.Publish(facts.SetRestartBlock("backup", false))
+	e.w.jobs.Set("backup", false)
 	e.Settle()
 	left("failed", e)
 
@@ -513,7 +448,6 @@ func TestASwitchThatIsYetToBeSentIsNotSaidToBeUndriven(t *testing.T) {
 		sent   int
 		want   string
 	}{
-		"it waits for the end of a trial": {switchlog.CallerUpdate, func(e *env) { e.Keeper.Trial = &ipc.KeeperTrial{Version: "1.0.0", Attempts: 1} }, 0, refusal + "."},
 		"the keeper has not answered yet": {switchlog.CallerUpdate, func(e *env) { e.Keeper.Silent = true }, 1, refusal + "."},
 		"an install's, which no warden sends": {switchlog.CallerInstall, func(*env) {}, 0,
 			refusal + ", and nothing drives it: run 'nestbox install' to settle it."},

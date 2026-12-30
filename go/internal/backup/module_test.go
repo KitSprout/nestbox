@@ -16,7 +16,7 @@ import (
 	"nestbox/internal/textfmt"
 )
 
-func TestWithNoDestinationNoBackupRunsStatusShowsNotSetAndNoEventIsRecorded(t *testing.T) {
+func TestWithNoDestinationNoBackupRunsStatusHasNoneAndNoEventIsRecorded(t *testing.T) {
 	w, h := newWorld(t)
 	w.settings(h, `[backup]
 schedule = "`+localClock(h, time.Hour)+`"
@@ -25,7 +25,7 @@ schedule = "`+localClock(h, time.Hour)+`"
 	if s := state(t, h); s.Last != nil || s.Destination != "" {
 		t.Fatalf("a backup ran without a destination: %+v", s)
 	}
-	if got := w.hostBackup()["destination"]; got != "not set" {
+	if got := w.destination(); got != "" {
 		t.Fatalf("host.backup.destination = %v, want not set", got)
 	}
 	if evs := h.Events(true); len(evs) != 0 {
@@ -192,8 +192,8 @@ destination = "`+d+`"
 	var p change.Proposed
 	h.Decode(r, &p)
 	home := func(p string) string { return textfmt.HomePath(p, h.Layout.Home) }
-	if p.State != "pending" || !p.NeedsConfirm || p.What != "restore session box/web/1 (1 file) to its original place" ||
-		p.Statement != "Restore session box/web/1 (1 file) to its original place.\n\nFrom: "+home(d)+"\nFile: "+home(tr)+" (no file there now)" {
+	if p.State != "pending" || !p.NeedsConfirm || p.What != "restore session web/1 (1 file) to its original place" ||
+		p.Statement != "Restore session web/1 (1 file) to its original place.\n\nFrom: "+home(d)+"\nFile: "+home(tr)+" (no file there now)" {
 		t.Fatalf("proposal: %+v", p)
 	}
 	if _, err := os.Stat(tr); err == nil {
@@ -230,7 +230,7 @@ destination = "`+d+`"
 	// A name the backups do not hold is answered with the names they do
 	// hold, in the form restore takes: no command lists them.
 	if e := failure(t, h.Call(coretest.Terminal(), true, backup.KindRestore, backup.RestoreContent{Session: "nosuch"})); e.Message !=
-		"The backups hold no session nosuch; give one of: box/web/1." {
+		"The backups hold no session nosuch; give one of: web/1." {
 		t.Errorf("a refusal that does not name what can be restored: %+v", e)
 	}
 	e := failure(t, h.Call(coretest.Terminal(), true, backup.KindRestore, backup.RestoreContent{Session: "c1"}))

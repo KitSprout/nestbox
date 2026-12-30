@@ -101,7 +101,7 @@ var readers = map[string]func(string) any{
 	"own_prompt":     func(s string) any { return [2]bool{OwnPrompt(s), PromptOfSession(s)} },
 	"failed_turn": func(s string) any {
 		class, _ := jsonOf(s)["error"].(string)
-		return LoginFailed(class)
+		return [2]bool{LoginFailed(class), LimitMet(class)}
 	},
 	"open_session_record":        func(s string) any { o, _ := ParseOpenSession([]byte(s)); return o },
 	"opened_job":                 func(s string) any { return OpenedJob(s, "") },
@@ -124,6 +124,10 @@ var readers = map[string]func(string) any{
 		}
 		r, _ := ParseCopyRecord([]byte(s))
 		return r
+	},
+	"first_session": func(s string) any {
+		b, err := NameFirst([]byte(s), "cse_b")
+		return [2]bool{err == nil, strings.HasPrefix(string(b), `{"sessionId":"cse_b","environmentId":"env_1",`)}
 	},
 	"consent_key": func(s string) any { return jsonOf(s)[ConsentKey] },
 	"folder_trust_key": func(s string) any {
@@ -291,9 +295,10 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"own_prompt/background":    {with: []string{"text", "done"}, want: [2]bool{true, false}},
 		"own_prompt/idle":          {with: []string{"text", "web"}, want: [2]bool{true, false}},
 		"own_prompt/limit":         {want: [2]bool{true, false}},
-		"failed_turn/login":        {want: true},
-		"failed_turn/organization": {want: true},
-		"failed_turn/account":      {want: true},
+		"failed_turn/login":        {want: [2]bool{true, false}},
+		"failed_turn/organization": {want: [2]bool{true, false}},
+		"failed_turn/limit":        {want: [2]bool{false, true}},
+		"failed_turn/account":      {want: [2]bool{true, false}},
 
 		"open_session_record": {with: []string{"pid", "12", "session", "local-a", "status", "idle", "socket", "/run/12.sock"},
 			want: OpenSession{ID: "local-a", Status: SessionIdle, Socket: "/run/12.sock"}},
@@ -346,11 +351,13 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"transcript_copy/end_session": {with: []string{"request", "req_1", "uuid", "u3"},
 			want: CopyRecord{Kind: CopyEndSession, Archived: true}},
 
-		"consent_key":      {want: true},
-		"folder_trust_key": {with: []string{"folder", "/srv/web"}, want: true},
-		"model_prices":     {with: []string{"model", "model-a"}, want: 3.0},
-		"version_answer":   {with: []string{"version", "2.1.358"}, want: "2.1.358"},
-		"keep_environment": {want: true},
+		"first_session/none":  {with: []string{"environment", "env_1"}, want: [2]bool{true, true}},
+		"first_session/named": {with: []string{"session", "session_a", "environment", "env_1"}, want: [2]bool{true, true}},
+		"consent_key":         {want: true},
+		"folder_trust_key":    {with: []string{"folder", "/srv/web"}, want: true},
+		"model_prices":        {with: []string{"model", "model-a"}, want: 3.0},
+		"version_answer":      {with: []string{"version", "2.1.358"}, want: "2.1.358"},
+		"keep_environment":    {want: true},
 		"login_status": {want: [6]any{true, "claude.ai", "2027-01-30T10:00:00Z", "dana@example.com",
 			"00000000-0000-0000-0000-000000000001", "Example"}},
 		"login_status/logged_out": {want: [6]any{false, "none", "", "", "", ""}},

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/switchlog"
 )
@@ -148,35 +150,40 @@ func confirmedAsShown(t *testing.T, w *core.Warden, id, text string) change.Reco
 }
 
 // Each change that waited for its yes when 0.4.1 was left, one of every kind that
-// can wait, does after the conversion what its text said; and so does undoing it.
+// can wait, does after the conversion what its text said; and so does undoing it. All
+// of them waited on one host, and are confirmed there one after the other.
 func TestEveryKindOfWaitingChangeDoesAfterTheConversionWhatItSaid(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct {
-		id string
-		// does and undone are what is true after the yes and after the revert: a part of
-		// a file, "!" before it for one that is not there. No undone: it has no revert.
+	lay := atHome(t)
+	before := storedChanges(t, openRaw(t, lay.DB()), false)
+	convertData(t, newSwitching(lay))
+	w := startCoreAt(t, lay, soonAfter)
+	quiet(t, w)
+	// does and undone are what is true of the file after the yes and after the revert: a
+	// part of it, "!" before it for one that is not there. No undone: it has no revert.
+	type effect struct {
 		file         func(layout.Layout) string
 		does, undone string
+	}
+	for _, c := range []struct {
+		kind, id string
+		effects  []effect
+		gone     string // the rows that it deletes
 	}{
-		"setting":        {"chg-DN4G", layout.Layout.HostSettings, "\ncapacity = 3\n", "!capacity"},
-		"claude_setting": {"chg-9AFF", layout.Layout.UserSettings, `"theme": "dark"`, "!theme"},
-		"settings":       {"chg-TT3N", layout.Layout.EntryProjectSettings, `"includeCoAuthoredBy": false`, "!includeCoAuthoredBy"},
-		"settings, ours": {"chg-TT3N", layout.Layout.HostSettings, `scope = "folder"`, `!scope = "folder"`},
-		"folder_add":     {"chg-EX9H", layout.Layout.FolderSettings, "short = \"extra\"", ""},
-		"folder_state":   {"chg-3APT", layout.Layout.FolderSettings, "blog\"\nstate = \"disabled\"", "!blog\"\nstate"},
-		"folder_remove":  {"chg-UVXQ", layout.Layout.FolderSettings, "!mobile", ""},
-		"folder_expiry":  {"chg-D63W", layout.Layout.FolderSettings, `2027-01-26T16:00:08`, "!expires"},
-		"direct_edit":    {"chg-9CYD", layout.Layout.FolderSettings, "\ncapacity = 3\n", "!capacity"},
-		"inbox_delete":   {"chg-X7UT", nil, `SELECT count(*) FROM inbox_messages WHERE id = 'msg-01MAW3NGQDSQ3C1W70VHTM4ZNR'`, ""},
-		"blocked_delete": {"chg-XGTN", nil, `SELECT count(*) FROM blocked_entries WHERE id = 'blk-562dc64b' AND file <> ''`, ""},
+		{kind: "setting", id: "chg-DN4G", effects: []effect{{layout.Layout.HostSettings, "\ncapacity = 3\n", "!capacity"}}},
+		{kind: "claude_setting", id: "chg-9AFF", effects: []effect{{layout.Layout.UserSettings, `"theme": "dark"`, "!theme"}}},
+		{kind: "settings", id: "chg-TT3N", effects: []effect{{layout.Layout.EntryProjectSettings, `"includeCoAuthoredBy": false`, "!includeCoAuthoredBy"},
+			{layout.Layout.HostSettings, `scope = "folder"`, `!scope = "folder"`}}},
+		{kind: "folder_state", id: "chg-3APT", effects: []effect{{layout.Layout.FolderSettings, "blog\"\nstate = \"disabled\"", "!blog\"\nstate"}}},
+		{kind: "folder_remove", id: "chg-UVXQ", effects: []effect{{layout.Layout.FolderSettings, "!mobile", ""}}},
+		{kind: "folder_expiry", id: "chg-D63W", effects: []effect{{layout.Layout.FolderSettings, `2027-01-26T16:00:08`, "!expires"}}},
+		{kind: "folder_add", id: "chg-EX9H", effects: []effect{{layout.Layout.FolderSettings, "short = \"extra\"", ""}}},
+		{kind: "direct_edit", id: "chg-9CYD", effects: []effect{{layout.Layout.FolderSettings, "\ncapacity = 3\n", "!capacity"}}},
+		{kind: "inbox_delete", id: "chg-X7UT", gone: `SELECT count(*) FROM inbox_messages WHERE id = 'msg-01MAW3NGQDSQ3C1W70VHTM4ZNR'`},
+		{kind: "blocked_delete", id: "chg-XGTN", gone: `SELECT count(*) FROM blocked_entries WHERE id = 'blk-562dc64b' AND file <> ''`},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			lay := atHome(t)
-			was := storedChanges(t, openRaw(t, lay.DB()), false)[c.id]
-			convertData(t, newSwitching(lay))
-			w := startCoreAt(t, lay, soonAfter)
-			quiet(t, w)
+		t.Run(c.kind, func(t *testing.T) {
+			was := before[c.id]
 			// What the version before had given the session is what is confirmed. A hand
 			// edit was given to none: it is shown anew, with the terminal's text, and the
 			// other text of before is refused.
@@ -187,25 +194,34 @@ func TestEveryKindOfWaitingChangeDoesAfterTheConversionWhatItSaid(t *testing.T) 
 				}
 				text = was["statement"]
 			}
-			rec := confirmedAsShown(t, w, c.id, text)
-			if rec.State != "applied" && !(rec.State == "applying" && rec.Kind == "folder_add") { // its service never comes online here
-				t.Fatalf("%s: %s", rec.State, rec.Reason)
+			holds := func(e effect, what string) (bool, string) {
+				b, _ := os.ReadFile(e.file(lay))
+				part, not := strings.CutPrefix(what, "!")
+				return strings.Contains(string(b), part) != not, string(b)
 			}
-			if c.file == nil {
-				if n := queryAll(t, openRaw(t, lay.DB()), c.does)[0]; n != "0" {
+			for _, e := range c.effects { // no other change did it
+				if is, text := holds(e, e.does); is && c.kind != "direct_edit" {
+					t.Errorf("before the yes: %q in\n%s", e.does, text)
+				}
+			}
+			rec := confirmedAsShown(t, w, c.id, text)
+			if rec.Kind != c.kind || rec.State != "applied" && !(rec.State == "applying" && rec.Kind == "folder_add") { // its service never comes online here
+				t.Fatalf("%s is %s: %s", rec.Kind, rec.State, rec.Reason)
+			}
+			if c.gone != "" {
+				if n := queryAll(t, openRaw(t, lay.DB()), c.gone)[0]; n != "0" {
 					t.Errorf("%s rows are left", n)
 				}
 				return
 			}
-			holds := func(when, what string) {
-				b, _ := os.ReadFile(c.file(lay))
-				part, not := strings.CutPrefix(what, "!")
-				if strings.Contains(string(b), part) == not {
-					t.Errorf("%s: %q in\n%s", when, what, b)
+			undone := false
+			for _, e := range c.effects {
+				if is, text := holds(e, e.does); !is {
+					t.Errorf("after the yes: %q in\n%s", e.does, text)
 				}
+				undone = undone || e.undone != ""
 			}
-			holds("after the yes", c.does)
-			if c.undone == "" {
+			if !undone {
 				return
 			}
 			var p change.Proposed
@@ -215,23 +231,29 @@ func TestEveryKindOfWaitingChangeDoesAfterTheConversionWhatItSaid(t *testing.T) 
 			if p.NeedsConfirm {
 				confirmedAsShown(t, w, p.ID, p.Statement)
 			}
-			holds("undone", c.undone)
+			for _, e := range c.effects {
+				if is, text := holds(e, e.undone); !is {
+					t.Errorf("undone: %q in\n%s", e.undone, text)
+				}
+			}
 		})
 	}
 }
 
 // What else can wait, each row as 0.4.1 writes it: a revert of every kind that has
-// one, a revert of a revert, what was confirmed and not applied yet, and a restore.
+// one, a revert of a revert, and what was confirmed and not applied yet. The cases of one
+// host change nothing that another of it does; those of the second write what the first had.
 func TestAWaitingRevertAndWhatWasConfirmedDoAfterTheConversionWhatTheySaid(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct {
+	type waits struct {
 		file    func(layout.Layout) string
 		before  func(text string) string // what the file holds when the host is left; nil for what it has
 		rows    []storedChange           // the last one waits; HOME stands for the home folder
 		does    string
 		folder  string
 		content string // of the last one, "" where it stays
-	}{
+	}
+	for host, cases := range map[string]map[string]waits{"one host": {
 		"of a revert of an added item": {file: func(l layout.Layout) string { return filepath.Join(l.Home, "web", ".claude", "settings.local.json") },
 			rows: []storedChange{
 				{id: "chg-ADD1", kind: "claude_setting", state: "applied", target: "HOME/web/.claude/settings.local.json", lock: "claude:HOME/web/.claude/settings.local.json",
@@ -255,11 +277,6 @@ func TestAWaitingRevertAndWhatWasConfirmedDoAfterTheConversionWhatTheySaid(t *te
 		"of a setting that had no value": {file: layout.Layout.HostSettings, rows: []storedChange{{revertOf: "chg-MJPY", kind: "setting", lock: "setting:host.toml::backup.destination",
 			content: `{"key":"backup.destination","value":"","unset":true}`, details: "{}", old: `"HOME/backups"`}}, does: "!destination",
 			content: `{"key":"backup.destination","remove":true}`},
-		"of several settings": {file: layout.Layout.HostSettings, rows: []storedChange{{revertOf: "chg-GONE", kind: "settings", target: "2 settings", lock: "settings",
-			content: `{"keys":[{"key":"backup.destination","set":"\"/elsewhere\""}],"claude":[{"folder":"web","key_path":"outputStyle","value":"x","any":true,"set":"y"}]}`,
-			details: `{"keys":[{"path":"backup.destination","name":"backup.destination","old":"\"HOME/backups\"","new":""}],"claude":[{"folder":"web","record":{"file":"HOME/web/.claude/settings.local.json","key":["outputStyle"],"before":{"present":false},"written":{"present":true,"value":"x"}}}],"rows":[]}`}},
-			does:    "!destination",
-			content: `{"changes":[{"key":"backup.destination","remove":true,"set":"\"/elsewhere\""},{"target":"local","folder":"web","key_path":"outputStyle","value":"x","any":true,"set":"y"}]}`},
 		"of a hand edit": {file: layout.Layout.FolderSettings, rows: []storedChange{{revertOf: "chg-GONE", kind: "direct_edit", target: "nestbox's folders.toml", lock: "direct_edit_revert:chg-GONE",
 			content: `{"file":"folders.toml","content":"","hash":"","revert":{"keys":[{"folder":"docs","path":"capacity","name":"folder.capacity","old":"7","new":""}],"list":{}}}`,
 			details: `{"changes":["folders.toml: folder docs: capacity: (absent) -\u003e 7"],"keys":[{"folder":"docs","path":"capacity","name":"folder.capacity","old":"","new":"7"}],"list":{}}`, new: "7"}},
@@ -270,50 +287,73 @@ func TestAWaitingRevertAndWhatWasConfirmedDoAfterTheConversionWhatTheySaid(t *te
 			return strings.Replace(text, "short = \"docs\"\n", "short = \"docs\"\nexpires = { at = 2027-12-01T10:00:00Z, action = \"remove\" }\n", 1)
 		}, rows: []storedChange{{revertOf: "chg-GONE", kind: "folder_expiry", target: "the expiry of folder docs", lock: "folder:docs",
 			content: `{"short":"docs","cancel":true}`, details: "{}", old: "2027-12-01T10:00:00Z remove"}}, does: "!expires", folder: "docs", content: `{"folder":"docs","cancel":true}`},
+	}, "another": {
+		"of several settings": {file: layout.Layout.HostSettings, rows: []storedChange{{revertOf: "chg-GONE", kind: "settings", target: "2 settings", lock: "settings",
+			content: `{"keys":[{"key":"backup.destination","set":"\"/elsewhere\""}],"claude":[{"folder":"web","key_path":"outputStyle","value":"x","any":true,"set":"y"}]}`,
+			details: `{"keys":[{"path":"backup.destination","name":"backup.destination","old":"\"HOME/backups\"","new":""}],"claude":[{"folder":"web","record":{"file":"HOME/web/.claude/settings.local.json","key":["outputStyle"],"before":{"present":false},"written":{"present":true,"value":"x"}}}],"rows":[]}`}},
+			does:    "!destination",
+			content: `{"changes":[{"key":"backup.destination","remove":true,"set":"\"/elsewhere\""},{"target":"local","folder":"web","key_path":"outputStyle","value":"x","any":true,"set":"y"}]}`},
 		"a setting that was confirmed": {file: layout.Layout.HostSettings, rows: []storedChange{{state: "applying", kind: "setting", lock: "setting:host.toml::defaults.messaging.scope",
 			content: `{"key":"defaults.messaging.scope","value":"folder"}`, details: "{}", old: `"host"`, new: `"folder"`}}, does: `scope = "folder"`},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}} {
+		t.Run(host, func(t *testing.T) {
 			t.Parallel()
 			lay := atHome(t)
 			at := func(text string) string { return strings.ReplaceAll(text, "HOME", lay.Home) }
-			if c.before != nil {
-				b, _ := os.ReadFile(c.file(lay))
-				text := c.before(string(b))
-				putFile(t, c.file(lay), text)
-				if copied := filepath.Join(lay.Confirmed(), filepath.Base(c.file(lay))); strings.HasSuffix(copied, ".toml") {
-					putFile(t, copied, text)
+			names := slices.Sorted(maps.Keys(cases))
+			for i, name := range names {
+				c := cases[name]
+				if c.before != nil {
+					b, _ := os.ReadFile(c.file(lay))
+					text := c.before(string(b))
+					putFile(t, c.file(lay), text)
+					if copied := filepath.Join(lay.Confirmed(), filepath.Base(c.file(lay))); strings.HasSuffix(copied, ".toml") {
+						putFile(t, copied, text)
+					}
+				}
+				last := &c.rows[len(c.rows)-1]
+				last.id = fmt.Sprintf("chg-LAST%d", i)
+				if last.state == "" {
+					last.state = "pending"
+				}
+				for _, r := range c.rows {
+					execRaw(t, lay, at(r.insert()))
 				}
 			}
-			last := &c.rows[len(c.rows)-1]
-			last.id = "chg-LAST"
-			if last.state == "" {
-				last.state = "pending"
-			}
-			for _, r := range c.rows {
-				execRaw(t, lay, at(r.insert()))
-			}
 			convertData(t, newSwitching(lay))
-			row := storedChanges(t, openRaw(t, lay.DB()), true)["chg-LAST"]
-			if want := at(c.content); want != "" && row["content"] != want {
-				t.Errorf("converted to\n%s\nwant\n%s", row["content"], want)
-			}
-			if row["folder"] != c.folder {
-				t.Errorf("it is for %q, want %q", row["folder"], c.folder)
-			}
+			rows := storedChanges(t, openRaw(t, lay.DB()), true)
 			w := startCoreAt(t, lay, soonAfter)
 			quiet(t, w)
-			rec := recordOf(t, w, "chg-LAST")
-			if last.state == "pending" {
-				rec = confirmedAsShown(t, w, "chg-LAST", "As asked?")
-			}
-			if rec.State != "applied" && last.new != "enabled" { // no service comes online here
-				t.Fatalf("%s: %s", rec.State, rec.Reason)
-			}
-			b, _ := os.ReadFile(c.file(lay))
-			part, not := strings.CutPrefix(c.does, "!")
-			if strings.Contains(string(b), part) == not {
-				t.Errorf("%q in\n%s", c.does, b)
+			for _, name := range names {
+				t.Run(name, func(t *testing.T) {
+					c := cases[name]
+					last := c.rows[len(c.rows)-1]
+					row := rows[last.id]
+					if want := at(c.content); want != "" && row["content"] != want {
+						t.Errorf("converted to\n%s\nwant\n%s", row["content"], want)
+					}
+					if row["folder"] != c.folder {
+						t.Errorf("it is for %q, want %q", row["folder"], c.folder)
+					}
+					part, not := strings.CutPrefix(c.does, "!")
+					does := func() (bool, []byte) {
+						b, _ := os.ReadFile(c.file(lay))
+						return strings.Contains(string(b), part) != not, b
+					}
+					rec := recordOf(t, w, last.id)
+					if last.state == "pending" {
+						if done, b := does(); done { // no other change did it
+							t.Errorf("before the yes: %q in\n%s", c.does, b)
+						}
+						rec = confirmedAsShown(t, w, last.id, "As asked?")
+					}
+					if rec.State != "applied" && last.new != "enabled" { // no service comes online here
+						t.Fatalf("%s: %s", rec.State, rec.Reason)
+					}
+					if done, b := does(); !done {
+						t.Errorf("%q in\n%s", c.does, b)
+					}
+				})
 			}
 		})
 	}
@@ -325,42 +365,60 @@ func TestAWaitingRevertAndWhatWasConfirmedDoAfterTheConversionWhatTheySaid(t *te
 // that it named is replaced.
 func TestAWaitingRestoreIsOfItsKindAfterTheConversion(t *testing.T) {
 	t.Parallel()
-	for name, held := range map[string]bool{"the backups hold it": true, "they do not": false} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			lay := atHome(t)
-			const backedUp, run, rel = "{\"type\":\"user\"}\n", "studio/20261201T090000Z", "projects/web/c1.jsonl"
-			dest, place := filepath.Join(lay.Home, "backups"), filepath.Join(lay.ConfigDir, filepath.FromSlash(rel))
-			entry := map[string]any{"rel": rel, "path": place, "run": run, "sha256": confirm.Hash(backedUp), "size": len(backedUp), "mtime": "2026-12-01T08:00:00Z"}
-			putFile(t, place, "newer\n")
-			putFile(t, filepath.Join(dest, filepath.FromSlash(run), "manifest.json"), jsonText(t, map[string]any{"schema": 1, "host": "studio",
-				"at": "2026-12-01T09:00:00Z", "dir": run, "files": []any{entry}}))
-			if held {
-				putFile(t, filepath.Join(dest, filepath.FromSlash(run), filepath.FromSlash(rel)), backedUp)
-			}
-			item := maps.Clone(entry)
-			item["target"], item["exists"] = place, true
-			found := map[string]any{"what": "session c1", "destination": dest, "items": []any{item}}
-			content := maps.Clone(found)
-			content["request"] = map[string]any{"address_or_id": "c1"}
-			execRaw(t, lay, storedChange{id: "chg-BACK", kind: "restore", target: "session c1", lock: "backup.restore", content: jsonText(t, content), state: "pending"}.insert())
-			convertData(t, newSwitching(lay))
-			row := storedChanges(t, openRaw(t, lay.DB()), true)["chg-BACK"]
-			if row["kind"] != "backup_restore" || row["lock"] != `[{"file":"backup.restore"}]` || row["content"] != `{"session":"c1"}` {
+	lay := atHome(t)
+	const backedUp, run = "{\"type\":\"user\"}\n", "studio/20261201T090000Z"
+	dest := filepath.Join(lay.Home, "backups")
+	type restore struct {
+		name, session string
+		held          bool
+		place, found  string
+	}
+	restores := []*restore{{name: "the backups hold it", session: "c1", held: true}, {name: "they do not", session: "c2"}}
+	var files []any
+	for _, c := range restores {
+		rel := "projects/web/" + c.session + ".jsonl"
+		c.place = filepath.Join(lay.ConfigDir, filepath.FromSlash(rel))
+		entry := map[string]any{"rel": rel, "path": c.place, "run": run, "sha256": confirm.Hash(backedUp), "size": len(backedUp), "mtime": "2026-12-01T08:00:00Z"}
+		files = append(files, entry)
+		putFile(t, c.place, "newer\n")
+		if c.held {
+			putFile(t, filepath.Join(dest, filepath.FromSlash(run), filepath.FromSlash(rel)), backedUp)
+		}
+		item := maps.Clone(entry)
+		item["target"], item["exists"] = c.place, true
+		content := map[string]any{"what": "session " + c.session, "destination": dest, "items": []any{item}}
+		c.found = jsonText(t, content)
+		content["request"] = map[string]any{"address_or_id": c.session}
+		execRaw(t, lay, storedChange{id: "chg-" + c.session, kind: "restore", target: "session " + c.session, lock: "backup.restore", content: jsonText(t, content), state: "pending"}.insert())
+	}
+	putFile(t, filepath.Join(dest, filepath.FromSlash(run), "manifest.json"), jsonText(t, map[string]any{"schema": 1, "host": "studio",
+		"at": "2026-12-01T09:00:00Z", "dir": run, "files": files}))
+	convertData(t, newSwitching(lay))
+	rows := storedChanges(t, openRaw(t, lay.DB()), true)
+	w := startCoreAt(t, lay, soonAfter)
+	quiet(t, w)
+	// A restore waits until the keeper has said that no new version is on trial.
+	w.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeHello, Version: "0.5.0", KnownGoodWarden: "0.5.0"})
+	quiet(t, w)
+	for _, c := range restores {
+		t.Run(c.name, func(t *testing.T) {
+			row := rows["chg-"+c.session]
+			if row["kind"] != "backup_restore" || row["lock"] != `[{"file":"backup.restore"}]` || row["content"] != `{"session":"`+c.session+`"}` {
 				t.Errorf("%+v", row)
 			}
 			var is, want any
-			if json.Unmarshal([]byte(row["details"]), &is) != nil || json.Unmarshal([]byte(jsonText(t, found)), &want) != nil || !reflect.DeepEqual(is, want) {
-				t.Errorf("the details %s\nwant %s", row["details"], jsonText(t, found))
+			if json.Unmarshal([]byte(row["details"]), &is) != nil || json.Unmarshal([]byte(c.found), &want) != nil || !reflect.DeepEqual(is, want) {
+				t.Errorf("the details %s\nwant %s", row["details"], c.found)
 			}
-			w := startCoreAt(t, lay, soonAfter)
-			quiet(t, w)
-			rec := confirmedAsShown(t, w, "chg-BACK", "As asked?")
-			b, _ := os.ReadFile(place)
-			if held && (rec.State != "applied" || string(b) != backedUp) {
+			if b, _ := os.ReadFile(c.place); string(b) != "newer\n" {
+				t.Errorf("before the yes the file holds %q", b)
+			}
+			rec := confirmedAsShown(t, w, "chg-"+c.session, "As asked?")
+			b, _ := os.ReadFile(c.place)
+			if c.held && (rec.State != "applied" || string(b) != backedUp) {
 				t.Errorf("%s: %s; the file holds %q", rec.State, rec.Reason, b)
 			}
-			if !held && (rec.State != "failed" || !strings.Contains(rec.Reason, "nothing was changed") || string(b) != "newer\n") {
+			if !c.held && (rec.State != "failed" || !strings.Contains(rec.Reason, "nothing was changed") || string(b) != "newer\n") {
 				t.Errorf("%s: %s; the file holds %q", rec.State, rec.Reason, b)
 			}
 		})
@@ -374,8 +432,7 @@ func TestAWaitingRestoreIsOfItsKindAfterTheConversion(t *testing.T) {
 //gate:slow it converts the data of a whole release several times
 func TestAConversionThatWasCutAndRunAgainGivesTheSameChangesAndSettings(t *testing.T) {
 	t.Parallel()
-	once := releaseLocation(t, "0.4.1")
-	convertData(t, newSwitching(once))
+	once, _ := convertedRelease(t)
 	want, wantFiles := storedChanges(t, openRaw(t, once.DB()), true), settingsFilesOf(t, once)
 	for _, point := range []string{"converting settings", "converting database", "in the database", "copying the database", "recording"} {
 		t.Run(point, func(t *testing.T) {

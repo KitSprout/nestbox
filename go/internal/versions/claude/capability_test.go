@@ -144,18 +144,6 @@ func TestAnotherNestboxChecksAHeldVersionAgain(t *testing.T) {
 	}
 }
 
-// One that waits for a newer version is told what stands against it.
-func TestTheOneThatWantsAVersionIsToldWhatItLacks(t *testing.T) {
-	t.Parallel()
-	e, _ := held(t, "")
-	var why string
-	e.m.Want(newV, nil, func() {}, func(s string) { why = s })
-	e.Settle()
-	if why != newV+" is not used: "+lacksGone {
-		t.Errorf("%q", why)
-	}
-}
-
 // A rollout that no service was switched for ends when the settings come to need
 // what the version lacks: it is held, and told of, and nothing is switched.
 func TestARolloutEndsWhenTheSettingsComeToNeedWhatTheVersionLacks(t *testing.T) {
@@ -169,7 +157,7 @@ func TestARolloutEndsWhenTheSettingsComeToNeedWhatTheVersionLacks(t *testing.T) 
 			return nil
 		}})
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	if e.m.ro.Version != newV || len(k.checked) != 1 {
 		t.Fatalf("rollout %+v", e.m.ro)
 	}

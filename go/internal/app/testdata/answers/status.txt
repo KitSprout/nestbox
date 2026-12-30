@@ -1,48 +1,40 @@
-studio  online  nestbox 1.0.0  Claude Code 2.1.352 -> 2.1.353 (canary 0/2)  login valid  unread 2  late reports 1  zone +00:00
+studio  online  nestbox 1.0.0  Claude Code 2.1.352 -> 2.1.353 (canary 0/3)  login valid  unclaimed 2  failed messages 1  late reports 1  extension problem: notes  zone +00:00
 
 Host, read 2026-12-31 09:30
-  keeper:              running since 2026-12-31 08:00
-  claude_code:         2.1.352 ok
-  claude_logs_outside: unknown
-  claude_missing:      the time by which your login ends; the day that Claude Code's text gives is used
-  claude_missing:      the lines of a session's debug log about the hooks; a hook of nestbox's that fails in a session is noticed only by its self-test
-  claude_update:       auto; switching to 2.1.353: canary
-  entry_sender_only:   off
-  late_reports:        count 1, extensions post
-  logins:              valid, expiry unknown
-  unread_messages:     count 2, per target studio/web 2
+  Keeper:                running since 2026-12-31 08:00
+  Nestbox updates:       auto; 1.1.0 needs 'nestbox update run'; last check 2026-12-31 09:00
+  Last nestbox switch:   0.9.0 to 1.0.0, 2026-12-30 08:00, asked for in entry/1; nestbox version has 1 note on it
+  Claude Code updates:   auto, channel latest; last check 2026-12-31 09:00
+  Claude Code switch:    switching to 2.1.353: canary, done about 09:33
+  Claude Code lacks:     the time by which your login ends; the day that Claude Code's text gives is used
+  Claude Code lacks:     the lines of a session's debug log about the hooks; a hook of nestbox's that fails in a session is noticed only by its self-test
+  Login:                 valid, expiry unknown, account 1f0c2a9b
+  Inbox:                 3 unread (docs/1 1, web 2), 2 unclaimed (needs session 1, put off 1); 1 failed; 1 delivery item needs another session
+  Blocked content:       1 item, 192 B, oldest 2026-12-30 08:00
+  Extensions in problem: notes
+  Reports late for:      post
+  Usage history:         on, every 10m, last reading 2026-12-31 09:20
+  Backup:                /srv/backups
+  Command link:          ours: /srv/bin/nestbox
+  Start at boot:         ok at boot, checked 2026-12-31 08:00, system service nestbox.keeper
 
-entry, read 2026-12-31 09:30
-  logs_mb:   12
-  memory_mb: 300
-  sandbox:   off
-  19 values at their normal state are not shown.
-
-web, read 2026-12-31 09:30
-  state:                 needs action
-  reason:                login invalid
-  version:               unknown, from status
-  expires:               action disable, at 2027-01-31 08:00
-  last_restart:          2026-12-31 08:00, on request
-  logs_mb:               12
-  memory_mb:             unknown
-  needs_restart:         yes
-  other_account:         yes
-  other_nestbox_version: 0.9.0
-  pending_action:        action restart, reason update, since 2026-12-31 09:00, waiting for hold
-  pending_version:       2.1.353
-  sandbox:               unknown
-  served_elsewhere:      also served by hand, process 4242 since 2026-12-31 07:00; end that server, or run nestbox disable web
-  session:               studio/web/1  working, last signal 2026-12-31 09:29
-  7 values at their normal state are not shown.
+Folders, read 2026-12-31 09:30
+FOLDER  LAST RESTART  AFTER  MEMORY  LOGS  SESSIONS  EVENTS  MARKS
+entry  -  -  300 MB  12 MB  0  -  sandbox off
+web  2026-12-31 08:00  a request  unknown  12 MB  1  1  needs action: login invalid, restart needed, other account, held: restart, also served by hand, Claude Code unknown, from Claude Code versions, nestbox 0.9.0, goes to Claude Code 2.1.353, expires 2027-01-31 08:00 (disable), sandbox unknown
+  Memory unknown.
+  Waits: restart since 2026-12-31 09:00, for update, until its hold ends.
+  Also served by hand, process 4242 since 2026-12-31 07:00: end that server, or run 'nestbox disable web'.
+old  -  -  0 MB  1 MB  0  -  disabled: expired, expires 2026-12-30 08:00 (disable), sandbox off
+fresh  -  -  -  -  0  -  starting: waiting for the login shell's environment, settings fell back, Claude Code unknown, being added: starting since 2026-12-31 09:29, sandbox off
 
 Services of extensions
 NAME  STATE  RESTARTS  MEMORY  LOGS  LOG
-notes  backoff  5  0 MB  2 MB  /srv/data/nestbox/logs/services/extension/notes/service.log
+notes  backoff: exit 1  5  0 MB  2 MB  /srv/data/nestbox/logs/services/extension/notes/service.log
 post  running  0  48 MB  0 MB  /srv/data/nestbox/logs/services/extension/post/service.log
-
-ID  CODE  FOLDER  STATE  CREATED  MESSAGE
-evt-9  folder_down  web  open  2026-12-31 09:00  The folder is offline: look at its log.
 --- standard error
 
-1 limit applies; run 'nestbox status --json --verbose' to list them.
+1 open event; run 'nestbox events' to list it.
+1 active session; run 'nestbox sessions' to list it.
+63 values at their normal state are not shown, and 1 limit applies; run 'nestbox status --json --verbose' to list them.
+3 pending changes; run 'nestbox changes' to answer them.

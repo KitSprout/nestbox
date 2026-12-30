@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/clock"
@@ -79,7 +80,7 @@ func (m *Part) scheduleCheck() {
 	noneRuns := belowMinimum(m.active)
 	if !m.chk.lastAt.IsZero() && (m.chk.looked || !noneRuns) {
 		at = m.chk.lastAt.Add(coredecl.KeyCheckInterval.Get(m.c.Settings()))
-		if retry := m.chk.lastAt.Add(coredecl.ReleaseCheckRetry); (m.chk.outcome == coredecl.OutcomeCheckFailed && !m.chk.begun || noneRuns) && retry.Before(at) {
+		if retry := m.chk.lastAt.Add(coredecl.ReleaseCheckRetry); (m.chk.outcome == api.OutcomeCheckFailed && !m.chk.begun || noneRuns) && retry.Before(at) {
 			at = retry
 		}
 	}
@@ -136,6 +137,16 @@ func (m *Part) check(requested bool) bool {
 		return false
 	}
 	m.taking.Store(true)
+	m.readChannel(func(r release, err error) {
+		m.taking.Store(false)
+		m.checkDone(r, err, requested)
+	})
+	return true
+}
+
+// readChannel reads, in a worker, the channel that the user settings name and the version
+// that it names.
+func (m *Part) readChannel(done func(release, error)) {
 	dist, path := m.dist, m.c.Layout().UserSettings()
 	core.Go(m.c, "claude.channel", 0, path, func(ctx context.Context, path string) (release, error) {
 		ch, min, err := readUpdateSettings(path)
@@ -147,17 +158,12 @@ func (m *Part) check(requested bool) bool {
 		}
 		r.Version, err = dist.Channel(ctx, r.Channel)
 		return r, err
-	}, func(r release, err error) {
-		m.taking.Store(false)
-		m.checkDone(r, err, requested)
-	})
-	return true
+	}, done)
 }
 
-// checkDone records a check's outcome and takes the version it found.
-func (m *Part) checkDone(r release, err error, requested bool) {
-	now := clock.Calendar(m.c.Now()) // the intervals of the checks are days
-	m.chk.lastAt, m.chk.looked, m.chk.begun = now, true, false
+// noteChannel takes note of the channel that a check followed, and when it was.
+func (m *Part) noteChannel(r release) {
+	m.chk.lastAt = clock.Calendar(m.c.Now()) // the intervals of the checks are days
 	if r.Unreadable != nil {
 		m.c.Log().WarnErr("claude.check", r.Unreadable, "the user settings file could not be read; following latest with no minimum")
 	}
@@ -165,6 +171,12 @@ func (m *Part) checkDone(r release, err error, requested bool) {
 		m.c.Log().Info("claude.check", "the channel followed changed", "from", m.channel, "to", r.Channel)
 		m.channel = r.Channel
 	}
+}
+
+// checkDone records a check's outcome and takes the version it found.
+func (m *Part) checkDone(r release, err error, requested bool) {
+	m.noteChannel(r)
+	m.chk.looked, m.chk.begun = true, false
 	if err != nil {
 		m.checkFailed(err)
 		m.c.Log().WarnErr("claude.check", err, "the release channel could not be read; tried at the next check",
@@ -185,7 +197,7 @@ func (m *Part) checkEnds(reached bool) {
 	if !m.taking.Load() {
 		m.takeNow, m.takeBy = false, nil
 		if reached {
-			if m.chk.outcome != coredecl.OutcomeCheckFailed {
+			if m.chk.outcome != api.OutcomeCheckFailed {
 				m.checkSucceeded()
 			}
 			m.dropRequests()
@@ -194,7 +206,8 @@ func (m *Part) checkEnds(reached bool) {
 	}
 	m.saveState()
 	m.scheduleCheck()
-	m.wantedLook()
+	m.tellJudged()
+	m.Wake()
 }
 
 // checkSucceeded notes that the site was reached, and that a version found there was
@@ -207,7 +220,7 @@ func (m *Part) checkSucceeded() {
 // that it names could not be fetched or tried, which says nothing against that.
 func (m *Part) checkFailed(err error) {
 	m.chk.lastAt = clock.Calendar(m.c.Now())
-	m.chk.outcome, m.chk.reason = coredecl.OutcomeCheckFailed, coredecl.CheckFailure(err)
+	m.chk.outcome, m.chk.reason = api.OutcomeCheckFailed, coredecl.CheckFailure(err)
 	if m.chk.failingSince.IsZero() {
 		m.chk.failingSince = m.chk.lastAt
 	}
@@ -278,7 +291,7 @@ func below(version, minimum string) bool {
 func (m *Part) settingsChanged(any) {
 	was := m.wasOff
 	if m.wasOff = m.off(); m.wasOff && !was {
-		m.chk.outcome, m.chk.reason = coredecl.OutcomeNotChecked, ""
+		m.chk.outcome, m.chk.reason = api.OutcomeNotChecked, ""
 		m.saveState()
 	}
 	m.scheduleCheck()

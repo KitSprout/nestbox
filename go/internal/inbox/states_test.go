@@ -12,7 +12,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/messaging"
@@ -59,7 +59,7 @@ func TestAClaimGivesAMessageToOneSessionWhicheverItWasFor(t *testing.T) {
 	}
 	// Another session has it only by the user's word, which marks it unread.
 	if _, e := w.tool("notes", "b", inbox.OpClaim, inbox.IDArgs{ID: id}); e == nil ||
-		!strings.Contains(e.Message, "was already given to box/notes/1") || !strings.Contains(e.Message, "mark it unread, then claim it") {
+		!strings.Contains(e.Message, "was already given to notes/1") || !strings.Contains(e.Message, "mark it unread, then claim it") {
 		t.Fatalf("a second claim: %v", e)
 	}
 	w.mark(id, "unread")
@@ -85,7 +85,7 @@ func TestAMessageWhoseSessionIsArchivedInItsTurnWaitsAgainUnclaimed(t *testing.T
 		"read":        func(w *world, id string) { w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id}) },
 		"brought in ": func(w *world, id string) { w.prompt("notes", "a", "hello"); w.ack("notes", "a") },
 	} {
-		ends := []string{decl.HookUserPromptSubmit} // it says nothing of the turn before
+		ends := []string{decl.HookUserPromptSubmit} // it comes into the turn
 		if name == "claimed" {
 			ends = []string{"", decl.HookStop}
 		}
@@ -95,6 +95,7 @@ func TestAMessageWhoseSessionIsArchivedInItsTurnWaitsAgainUnclaimed(t *testing.T
 			w.open("b", "notes", "2")
 			w.open("s", "web", "1")
 			id := w.mustSend("s", "notes", "job")
+			w.h.Signal("notes", "a", decl.HookUserPromptSubmit, map[string]string{"prompt": "hello"})
 			given(w, id)
 			if r := w.read(id); r.State != "read" || r.Session != "a" {
 				t.Fatalf("%s: %+v", name, r)
@@ -118,10 +119,10 @@ func TestAMessageWhoseSessionIsArchivedInItsTurnWaitsAgainUnclaimed(t *testing.T
 			if got := w.turn("notes", "b"); got != "" {
 				t.Errorf("%s: brought in again: %q", name, got)
 			}
-			if l := ids(w.list(inbox.ListArgs{})); len(l) != 1 || w.host("unread_messages").(map[string]any)["count"] != 1 {
-				t.Errorf("%s: list %v, status %v", name, l, w.host("unread_messages"))
+			if l := ids(w.list(inbox.ListArgs{})); len(l) != 1 || w.unclaimed() != 1 {
+				t.Errorf("%s: list %v, status %v", name, l, w.host("inbox"))
 			}
-			if got, _ := w.tool("web", "s", "inbox_sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "unread, broken off in box/notes/1") {
+			if got, _ := w.tool("web", "s", "inbox_sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "unread, unclaimed: broken off (notes/1); it waits in the inbox until somebody takes it") {
 				t.Errorf("%s: the sender sees %q", name, got)
 			}
 			w.claim("notes", "b", id)
@@ -213,7 +214,7 @@ func TestAMessageMarkedUnreadWaitsAsIfItHadJustArrived(t *testing.T) {
 	contains(t, w.turn("notes", "a"), "1 unread message")
 	w.ack("notes", "a")
 	w.h.Advance(2 * time.Hour)
-	if n := w.host("unread_messages").(map[string]any)["count"]; n != 0 {
+	if n := w.unclaimed(); n != 0 {
 		t.Fatalf("its time did not begin anew: %v", n)
 	}
 	for _, state := range []string{"done", "skipped", "in_progress", "failed"} {
@@ -243,7 +244,7 @@ func TestAMessageIsThereWhileItsAccountIsInUse(t *testing.T) {
 	contains(t, got, nobodys)
 	lacks(t, got, mine)
 	w.h.Advance(25 * time.Hour)
-	if n := w.host("unread_messages").(map[string]any)["count"]; n != 1 { // the one of none
+	if n := w.unclaimed(); n != 1 { // the one of none
 		t.Errorf("counted under B: %v", n)
 	}
 	if lines := w.c.Impact("notes", core.ImpactDisable); len(lines) != 1 || !strings.HasPrefix(lines[0], "1 unread") {
@@ -578,8 +579,9 @@ func TestAMessageTakenWhoseFolderWentIsUnclaimedAndNamesIt(t *testing.T) {
 	}
 }
 
-// A session opened by hand has no turns that nestbox knows: what it read stays read.
-func TestWhatASessionOpenedByHandReadIsNotBrokenOff(t *testing.T) {
+// A session opened by hand has no turns that nestbox knows, so no message is its own:
+// what it reads it only looked at.
+func TestASessionOpenedByHandOnlyLooksAtAMessage(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("s", "web", "1")
@@ -589,8 +591,9 @@ func TestWhatASessionOpenedByHandReadIsNotBrokenOff(t *testing.T) {
 		t.Fatal(r.Error)
 	}
 	w.h.Restart()
-	if r := w.read(id); r.State != "read" || r.Session != "box/notes" {
-		t.Errorf("%s with %s", r.State, r.Session)
+	if r := w.read(id); r.State != "unclaimed" || r.Session != "" || r.Unclaimed.Reason != "needs_session" || len(r.Looked) != 1 ||
+		r.Looked[0].Session != "box/notes" {
+		t.Errorf("%+v", r)
 	}
 }
 
@@ -621,7 +624,7 @@ func TestALookEndsWithAClaimAndRepliesOfAnotherAccountAreNotShown(t *testing.T) 
 func TestWhatARemovedExtensionWasToBeToldIsDeleted(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
-	w.ends = func(handover.Task) extension.Outcome { return extension.Outcome{Reason: "offline"} }
+	w.ends = func(handover.Task) extform.Outcome { return extform.Outcome{Reason: "offline"} }
 	cred := w.takes("ci", []string{"status"})
 	r, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "notes", Text: "x"})
 	if e != nil {

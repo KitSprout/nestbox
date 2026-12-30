@@ -63,6 +63,9 @@ type Options struct {
 	// PluginProtocol is the warden's current plugin protocol; default the
 	// program's own.
 	PluginProtocol int
+	// WaysOut is what the user can do about a database that a later version wrote; nil:
+	// nothing is said.
+	WaysOut func(*store.NewerError) string
 	// Env is the kind of installation; default the platform's own.
 	Env layout.Env
 	// AsRoot makes the core take nestbox as running as root.
@@ -218,7 +221,7 @@ func (h *Harness) start() {
 		h.ext = &extensionModule{}
 		mods = append(slices.Clone(mods), h.ext)
 	}
-	opts := core.Options{Layout: h.Layout, Version: h.o.Version, Reader: h.o.Reader, Host: h.o.Host, Env: h.o.Env, AsRoot: func() bool { return h.o.AsRoot }, PluginProtocol: h.o.PluginProtocol,
+	opts := core.Options{Layout: h.Layout, Version: h.o.Version, Reader: h.o.Reader, Host: h.o.Host, Env: h.o.Env, AsRoot: func() bool { return h.o.AsRoot }, PluginProtocol: h.o.PluginProtocol, WaysOut: h.o.WaysOut,
 		Clock: h.Clock, Log: logx.New(h.Logs, h.Clock, nil, "warden"), Proc: h.Proc, InlineWorkers: true, InlineTakes: h.o.WorkerTakes,
 		KeeperPID: h.o.KeeperPID, Socket: h.o.Socket, Passed: h.o.Passed, BeforeSocket: h.o.BeforeSocket, UID: os.Getuid(), Settings: h.o.Settings, TimerScale: h.o.TimerScale,
 		Told: func(module string, c facts.Change) {
@@ -255,6 +258,14 @@ func (h *Harness) Restart() {
 	h.T.Helper()
 	h.W.Close()
 	h.start()
+}
+
+// RestartAs is Restart with a warden of another version, as in an update that runs the
+// services on.
+func (h *Harness) RestartAs(version string) {
+	h.T.Helper()
+	h.o.Version = version
+	h.Restart()
 }
 
 // RestartKeeper ends the warden and the keeper and starts both again, as after

@@ -23,6 +23,10 @@
     "en": "Run a backup now, without confirmation; nestbox backup shows its result.",
     "to": "立刻執行一次備份，不需要確認；結果用 `nestbox backup` 查看。"
   },
+  "backup run/details/1": {
+    "en": "While a new nestbox is on trial or being switched to, the backup begins once that has ended.",
+    "to": "新版 Nestbox 試用或切換期間，備份會等它結束後才開始。"
+  },
   "backup run/examples/1": {
     "en": "Back up now, outside the daily schedule.",
     "to": "在每日排程之外立刻備份。"
@@ -564,12 +568,12 @@
     "to": "列出收件夾裡未讀與失敗的訊息；加上 --all 也列出已結束的訊息，最新的在前。"
   },
   "inbox/details/1": {
-    "en": "A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no session is certain for it, its session is archived, you put it off at the question, its turn ended early, or its session did not say that it got it; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.",
-    "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話收下它，或由你標記。STATE 是 `unread`（未讀）；有對話收下後是 `read`（已讀），有人回覆後是 `answered`（已回覆）；`unclaimed` 是不會自行送進任何對話的未讀訊息，原因有幾種：沒有確定的對話、它的對話已封存、你在詢問時選擇延後、收下它的那一回合提早結束，或對話沒有回報已收到；等待超過 `inbox.unread_warn_after` 的訊息也是。SESSION 是收下它的對話，或它要送去的對話。TEXT 是訊息的開頭；`nestbox inbox read` 顯示全文。"
+    "en": "A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.",
+    "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話收下它，或由你標記。STATE 是 `unread`（未讀）；有對話收下後是 `read`（已讀），有人回覆後是 `answered`（已回覆）；`unclaimed` 是不會自行送進任何對話的未讀訊息，原因有幾種：沒有確定的對話、它的對話已封存、你在詢問時選擇延後、收下它的那一回合提早結束，對話沒有回報已收到，或無法開啟新的對話；等待超過 `inbox.unread_warn_after` 的訊息也是。SESSION 是收下它的對話，或它要送去的對話。TEXT 是訊息的開頭；`nestbox inbox read` 顯示全文。"
   },
   "inbox/details/2": {
-    "en": "NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `your answer`, it waits for your answer there; `when open`, its session is not open; `other account` and `needs restart`, its session or its folder runs under another account; `manual`, it comes in only when you ask for it; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. It is empty for a message that nobody gets by itself. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.",
-    "to": "NEXT 說明 Nestbox 接下來怎麼處理等待中的訊息，依資料夾的送達清單（`folder.deliver`）決定：`next turn` 是你下次在它的對話裡說話時送進去；`now` 是對話能接收時就送；`at` 加上時間，是到那個時間送；`ask` 是對話閒置後詢問你；`your answer` 是在對話裡等你回答；`when open` 是它的對話沒有開著；`other account` 與 `needs restart` 是它的對話或資料夾在另一個帳號下執行；`manual` 是只在你要求時才送；`expires` 是在那之前就會過期；`queued` 與 `retry` 加上時間，是交給擴充功能的程式處理。空白表示不會自行送進任何對話。擴充功能沒能接收的訊息是 `failed`，會留在清單上，直到你標記它；標記成 `unread` 會再試一次。"
+    "en": "NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, `put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for `your answer`, `when open`, `other account`, `needs restart` and `manual`. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.",
+    "to": "NEXT 說明 Nestbox 接下來怎麼處理等待中的訊息，依資料夾的送達清單（`folder.deliver`）決定：`next turn` 是你下次在它的對話裡說話時送進去；`now` 是對話能接收時就送；`at` 加上時間，是到那個時間送；`ask` 是對話閒置後詢問你；`expires` 是在那之前就會過期；`queued` 與 `retry` 加上時間，是交給擴充功能的程式處理。沒有對話收下的訊息，這一欄改為說明原因：`needs session`、`session gone`、`put off`、`broken off`、`maybe received` 或 `open failed`。清單下方對每個這樣的詞各有一行，說明該怎麼做；`your answer`、`when open`、`other account`、`needs restart` 與 `manual` 也一樣。擴充功能沒能接收的訊息是 `failed`，會留在清單上，直到你標記它；標記成 `unread` 會再試一次。"
   },
   "inbox/details/3": {
     "en": "Read, expired and failed messages are deleted after `inbox.finished_retention`.",
@@ -584,8 +588,8 @@
     "to": "只列出給這個資料夾與其中對話的訊息"
   },
   "inbox/options/--state <state>": {
-    "en": "only messages in this state: unread, read, expired or failed",
-    "to": "只列出這個狀態的訊息：unread（未讀）、read（已讀）、expired（過期）或 failed（失敗）"
+    "en": "only messages in this state, as the list shows it: unread, unclaimed, read, answered, expired or failed",
+    "to": "只列出這個狀態的訊息，寫法與清單相同：unread（未讀）、unclaimed（沒有對話收下）、read（已讀）、answered（已回覆）、expired（過期）或 failed（失敗）"
   },
   "inbox/options/--all": {
     "en": "include read and expired messages",
@@ -604,8 +608,8 @@
     "to": "列出等待中或失敗的訊息。"
   },
   "inbox/examples/2": {
-    "en": "List what a folder has not read yet.",
-    "to": "列出某個資料夾還沒讀的訊息。"
+    "en": "List a folder's messages that nobody has.",
+    "to": "列出某個資料夾裡沒有對話收下的訊息。"
   },
   "inbox/examples/3": {
     "en": "List at most 100 messages, ended ones included.",
@@ -659,9 +663,17 @@
     "en": "Ctrl+C ends install, and the next one goes on from there. Once a change of version has begun to stop or convert something, it goes on by itself and install says so. While install waits for the login, or for a service to come online, Ctrl+C ends that wait alone.",
     "to": "按 Ctrl+C 會結束 install，下次執行會從中斷的地方繼續。更換版本時，一旦開始停止或轉換任何東西，就會自行繼續完成，install 會說明這一點。在等候登入或等候服務上線時，Ctrl+C 只結束這段等候。"
   },
+  "install/details/3": {
+    "en": "With an earlier version than the one in place, --version goes back to it. Where that version does not read the stored data, the newest saved copy that it reads takes the data's place. If anything is lost by it, or an extension does not run there, install lists it and asks first (default no); without a terminal it lists it and changes nothing.",
+    "to": "`--version` 指定的版本比目前的舊時，會退回那個版本。如果它讀不懂目前儲存的資料，就改用它讀得懂的最新一份備份。會遺失資料，或有擴充套件無法在那個版本執行時，install 會先列出來並詢問（預設不退回）；沒有終端機時只列出，不做任何變更。"
+  },
   "install/options/--entry <path>": {
     "en": "the absolute path of the entry's working folder, instead of nestbox-entry beside the data location; given only at install",
     "to": "入口工作資料夾的絕對路徑，取代資料位置旁的 nestbox-entry；只能在安裝時指定"
+  },
+  "install/options/--version <X.Y.Z>": {
+    "en": "fetch this release from GitHub, verify it and install it, instead of the program that runs",
+    "to": "從 GitHub 下載這個版本，驗證後安裝，而不是安裝正在執行的程式"
   },
   "install/examples/1": {
     "en": "Set up nestbox on this host.",
@@ -670,6 +682,10 @@
   "install/examples/2": {
     "en": "Use a folder of your own for the entry and keep the CLAUDE.md it has.",
     "to": "用你自己的資料夾當入口，並保留裡面的 CLAUDE.md。"
+  },
+  "install/examples/3": {
+    "en": "Install the release 0.5.1.",
+    "to": "安裝 0.5.1 版。"
   },
   "autostart on/help": {
     "en": "Start nestbox at boot on macOS: install the system service that starts it before anyone logs in; it asks for the administrator password. Elsewhere start at boot comes with the system service and nothing changes; on Linux, where your account may not run services without a login, it names the command to run.",
@@ -708,8 +724,8 @@
     "to": "資料位置本身是連結，或其中的資料夾、資料庫或設定檔是通往資料位置以外的連結時，--purge 只刪除連結：連結所指位置的內容全部保留，包括 Nestbox 的資料，uninstall 會指出該位置。"
   },
   "uninstall/options/--purge": {
-    "en": "also delete the data location and the entry's working folder (a folder nestbox did not create stays, without what nestbox put in it)",
-    "to": "同時刪除資料位置與入口的工作資料夾（不是 Nestbox 建立的資料夾會保留，只移除 Nestbox 放進去的內容）"
+    "en": "also delete the data location and the entry's working folder (a folder nestbox did not create, or one given by --entry that holds something of yours, stays, without nestbox's CLAUDE.md)",
+    "to": "同時刪除資料位置與入口的工作資料夾（不是 Nestbox 建立的資料夾，或用 --entry 指定且其中有你的檔案的資料夾會保留，只移除 Nestbox 的 CLAUDE.md）"
   },
   "uninstall/examples/1": {
     "en": "Remove nestbox and keep its data.",
@@ -744,6 +760,10 @@
     "to": "透過 SSH 也可以使用：用任何裝置的瀏覽器打開網址即可。代碼要在 15 分鐘內輸入；沒有輸入代碼就按 Enter，原本的登入不變。更新後，每個執行中的服務會在閒置時重啟一次，改用新的登入。與新登入帳號不同的服務不會重新啟動，更新的結果會列出它們的資料夾。"
   },
   "login renew/details/2": {
+    "en": "While a new nestbox is on trial or being switched to, the renewal begins once that has ended.",
+    "to": "新版 Nestbox 試用或切換期間，更新登入會等它結束後才開始。"
+  },
+  "login renew/details/3": {
     "en": "If the renewal fails, the earlier login is put back, except where the macOS keychain holds it: there it cannot be copied first.",
     "to": "更新失敗時會放回原本的登入；登入存在 macOS 鑰匙圈時例外，因為無法事先複製。"
   },
@@ -1120,8 +1140,8 @@
     "to": "立刻檢查並安裝 Claude Code 與 Nestbox 的更新。Claude Code 的更新模式是 update.claude 這項設定（`nestbox settings set update.claude auto|off`）。"
   },
   "update run/details/1": {
-    "en": "The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.",
-    "to": "一知道有沒有新的 Nestbox，指令就會返回；結果顯示在 `nestbox update`，發生問題時會顯示在 `nestbox events`。檢查新版 Nestbox 失敗時，結束代碼是 1。不論更新的是哪一個程式，每個服務都會在閒置時自動換到新版本；加上 `--now`，或 `update.restart` 為 now 時，則立刻逐一更換。這些選項只用於這次啟動或已經在等待的更新，設定不會改變。已經開始的試用期維持原本的時間，Claude Code 仍會先在一個資料夾試用。"
+    "en": "The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same. While a login is renewed, a backup made or the usage read, the update moves no service but one that goes back from a version that failed.",
+    "to": "一知道有沒有新的 Nestbox，指令就會返回；結果顯示在 `nestbox update`，發生問題時會顯示在 `nestbox events`。檢查新版 Nestbox 失敗時，結束代碼是 1。不論更新的是哪一個程式，每個服務都會在閒置時自動換到新版本；加上 `--now`，或 `update.restart` 為 now 時，則立刻逐一更換。這些選項只用於這次啟動或已經在等待的更新，設定不會改變。已經開始的試用期維持原本的時間，Claude Code 仍會先在一個資料夾試用。登入更新、備份或用量讀取進行期間，更新不會更換任何服務的版本，只有從失敗的版本換回原版本的服務例外。"
   },
   "update run/details/2": {
     "en": "A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by itself, only by this command and the tool update_run. The command fetches and checks the version while everything runs, names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.",
@@ -1208,20 +1228,36 @@
     "to": "列出最近 100 筆含有所有模型每週額度的紀錄。"
   },
   "version/about": {
-    "en": "This program's version.",
-    "to": "這個程式的版本。"
+    "en": "The versions of nestbox and Claude Code.",
+    "to": "Nestbox 與 Claude Code 的版本。"
   },
   "version/help": {
-    "en": "Print this program's version, and a switch to another version that is under way; as text also one that was the last and failed, with --json also whether this is the tests' own build.",
-    "to": "印出這個程式的版本，以及正在進行的版本切換；文字輸出也會顯示上一次失敗的切換，加上 --json 則顯示是否為測試專用的版本。"
+    "en": "Show the versions of nestbox and Claude Code: the one in use, a newer one that is available, the last check, a switch that is under way and how the last one went.",
+    "to": "顯示 Nestbox 與 Claude Code 的版本：使用中的版本、可用的較新版本、上次檢查、正在進行的切換，以及上一次切換的結果。"
+  },
+  "version/details/1": {
+    "en": "The first line is the version of the command itself. While nestbox does not run it is all there is, with the switch that the host's record names.",
+    "to": "第一行是這個指令本身的版本。Nestbox 沒有執行時只有這一行，以及這台主機紀錄中的切換。"
+  },
+  "version/details/2": {
+    "en": "With `--check` both programs are looked for on their release sites first, also with `update.claude` and `update.nestbox` set to off. It counts as a check, a failed one too; nothing is downloaded, and `nestbox update run` updates.",
+    "to": "加上 `--check` 會先到兩個程式的發布網站查詢，`update.claude` 與 `update.nestbox` 設為 off 時也一樣。這算是一次檢查，失敗也算；不會下載任何內容，要更新請執行 `nestbox update run`。"
+  },
+  "version/options/--check": {
+    "en": "look for new versions of both programs first; nothing is fetched or changed",
+    "to": "先查詢兩個程式的新版本；不會下載或變更任何內容"
+  },
+  "version/examples/3": {
+    "en": "Print them for a script.",
+    "to": "印出供腳本使用的版本。"
   },
   "version/examples/1": {
-    "en": "Print the version, as a bug report asks for it.",
-    "to": "印出版本，供回報問題時使用。"
+    "en": "See the versions, as a bug report asks for them.",
+    "to": "查看版本，供回報問題時使用。"
   },
   "version/examples/2": {
-    "en": "Print it for a script.",
-    "to": "印出供腳本使用的版本。"
+    "en": "Look for new versions first.",
+    "to": "先查詢新版本。"
   },
   "extensions/about": {
     "en": "Extensions: programs of their own that add commands to nestbox.",
@@ -1232,12 +1268,16 @@
     "to": "列出已安裝的擴充功能：自成一體、為 Nestbox 增加指令的程式，用 nestbox <name> <command> 執行。nestbox help <name> 顯示其中一個的指令。"
   },
   "extensions/details/1": {
-    "en": "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer nestbox, when a message or a report was not taken, or when its background service ended 3 times in a row within 10 minutes of its start, which holds up nothing else; the reason says which.",
-    "to": "擴充功能的所有指令都不能執行時（它的資料夾或需要的程式不見了、說明檔讀不了、某個設定沒有值）、某個指令因為需要較新的 Nestbox 而關閉時、有訊息或報告沒能交給它時，或它的背景服務連續 3 次在啟動後 10 分鐘內結束時，狀態是 `problem`；後兩種不影響其他部分。原因欄會說明是哪一種。"
+    "en": "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 minutes of its start or does not answer nestbox or writes to it without a pause, when the extension itself says that it does not work, when a message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the first hold up nothing else. The reason is the first of these that holds.",
+    "to": "擴充功能的所有指令都不能執行時（它的資料夾或需要的程式不見了、說明檔讀不了、某個設定沒有值）、它的背景服務連續 3 次在啟動後 10 分鐘內結束、不回應 Nestbox 或不停地對它輸出時、擴充功能自己回報不能運作時、有訊息或報告沒能交給它時，或某個指令因為需要較新的 Nestbox 而關閉時，狀態是 `problem`。除了第一種，其他都不影響其餘部分。原因欄顯示其中最先成立的一項。"
   },
   "extensions/details/2": {
-    "en": "The service column is `running`, `starting`, `restarting` (between a run that ended and the next), `off` (turned off in `nestbox extensions set`), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.",
-    "to": "SERVICE 欄是 `running`、`starting`、`restarting`（上一次執行結束、下一次還沒開始）、`off`（在 `nestbox extensions set` 關閉），沒有背景服務的擴充功能則是 `-`。背景服務隨 Nestbox 啟動，每次結束後都會再啟動。"
+    "en": "The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), `stopped`, `off` (you turned it off or refused it), `held` (the folder it runs in gained it, and `nestbox extensions update` asks you about it), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.",
+    "to": "SERVICE 欄是 `running`、`starting`、`exited` 或 `backoff`（自己結束了，會再啟動）、`stopped`、`off`（你關閉或拒絕了它）、`held`（它所在的資料夾後來才有背景服務，`nestbox extensions update` 會問你），沒有背景服務的擴充功能則是 `-`。背景服務隨 Nestbox 啟動，每次結束後都會再啟動。"
+  },
+  "extensions/details/3": {
+    "en": "An extension with a health check is asked first how it stands, at most once a minute, unless you chose an interval for that. This waits at most 5 seconds, then the last answer is shown.",
+    "to": "有健康檢查的擴充功能會先被詢問目前的狀況，最多每分鐘一次；你為它選了間隔時則不會。這最多等 5 秒，之後顯示上一次的回答。"
   },
   "extensions/list": {
     "en": "A list with the columns NAME, VERSION, STATE, SERVICE, REASON, DESCRIPTION; `-q` prints only the names, one per line.",
@@ -1247,13 +1287,9 @@
     "en": "List the installed extensions and whether each can be used.",
     "to": "列出已安裝的擴充功能，以及各自能不能使用。"
   },
-  "extensions/options/-v": {
-    "en": "add each background service's last lines, or how it last ended",
-    "to": "加上每個背景服務最後幾行輸出，或它上次如何結束"
-  },
   "extensions/examples/2": {
-    "en": "Add, for each background service, since when it runs and its last lines, or how it last ended.",
-    "to": "另外列出每個背景服務從何時開始執行和最後幾行輸出，或它上次如何結束。"
+    "en": "Add what each extension said of how it stands, and for each background service since when it runs and its last lines, or how it last ended.",
+    "to": "另外列出每個擴充功能回報的狀況，以及每個背景服務從何時開始執行和最後幾行輸出，或它上次如何結束。"
   },
   "extensions add/help": {
     "en": "Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its highest version tag (v1.2.0); a name alone is one that nestbox extensions available lists.",
@@ -1324,8 +1360,8 @@
     "to": "顯示擴充功能的設定與 Claude 可以執行哪些動作的選單，附上目前的值；在「Save」那一列按 Enter 就保存修改。在這裡改了資料夾，舊資料夾裡已有的檔案不會搬過去。這個指令要在你自己的終端機執行。"
   },
   "extensions set/details/1": {
-    "en": "For an extension with a background service the menu has the row `Runs its background service`: `no` stops it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs.",
-    "to": "有背景服務的擴充功能，選單裡有 `Runs its background service` 這一列：選 `no` 會停止服務，並且在重新啟動與更新後都保持停止，直到改回 `yes`。保存選單時，正在執行的服務會重新啟動。"
+    "en": "For an extension with a background service the menu has the row `Runs its background service`: `no` stops it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs, but for one that takes the change while it runs.",
+    "to": "有背景服務的擴充功能，選單裡有 `Runs its background service` 這一列：選 `no` 會停止服務，並且在重新啟動與更新後都保持停止，直到改回 `yes`。保存選單時，正在執行的服務會重新啟動，能在執行中接收變更的服務則不會。"
   },
   "extensions set/details/2": {
     "en": "What is saved is one change, listed by `nestbox changes --all`; `nestbox changes revert` puts the choices before back, but for a secret setting, of which no former value is kept. In an entry session Claude can propose such a change too, and asks you; a secret setting is given here alone.",
@@ -1484,55 +1520,155 @@
     "to": "登記收件夾擴充功能 relay 能送達的人，從標準輸入以 JSON 讀取，例如 {\"people\": [{\"name\": \"amy\", \"title\": \"Amy\", \"folders\": [\"notes\"]}]}。"
   },
   "api progress/help": {
-    "en": "Say how far a message an inbox extension carries to a person has come: held, delivered, read, done, answered or failed, in any order, the last kept. Run by the extension's program.",
-    "to": "回報收件夾擴充功能送給某人的訊息進展到哪裡：held、delivered、read、done、answered 或 failed，順序不限，保留最後一個。由擴充功能的程式執行。"
+    "en": "Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, read, answered or failed, in any order, the last kept. Run by the extension's program.",
+    "to": "回報收件夾擴充功能送給某人或它的其他目標的訊息進展到哪裡：held、delivered、read、answered 或 failed，順序不限，保留最後一個。由擴充功能的程式執行。"
   },
   "api progress/details/1": {
+    "en": "An extension of interface 2 gives `--message-id`, and `--extension` unless nestbox runs it; without options one JSON object with message_id, state and note is read from standard input, and the answer is that of the other requests, with --json the envelope `answer`. It has the state unclaimed too. One of interface 1 gives `--id` and `--from`, and has the state done.",
+    "to": "介面 2 的擴充功能給 `--message-id`，不是由 Nestbox 執行時還要給 `--extension`；沒有選項時，從標準輸入讀取一個有 message_id、state 和 note 的 JSON 物件，回答的形式和其他請求相同，加 --json 則是信封 `answer`。它另外有狀態 unclaimed。介面 1 的擴充功能給 `--id` 和 `--from`，另外有狀態 done。"
+  },
+  "api progress/details/2": {
     "en": "The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never brought into a conversation. `--note` is one line, cut at 300 characters.",
     "to": "寄出的對話用工具 inbox_sent_status 看到它，`nestbox inbox read` 與 `nestbox inbox` 的 JSON 以 remote 提供；它不會被帶進對話。`--note` 是一行文字，超過 300 個字元會截斷。"
   },
-  "api progress/details/2": {
-    "en": "The exit code is 0 when it was kept, 2 for a usage error or a state outside the list, 3 when the message was not handed to this extension, and 7 when it can be sent again later.",
-    "to": "結束代碼 0 表示已保留，2 表示用法錯誤或狀態不在清單中，3 表示這則訊息沒有交給這個擴充功能，7 表示可以晚點再送。"
-  },
   "api progress/options/--id <id>": {
-    "en": "the message, as nestbox handed it to the extension",
-    "to": "訊息，以 Nestbox 交給擴充功能時的編號"
+    "en": "the same for an extension of interface 1",
+    "to": "同上，供介面 1 的擴充功能使用"
   },
   "api progress/options/--state <state>": {
-    "en": "held, delivered, read, done, answered or failed",
-    "to": "held、delivered、read、done、answered 或 failed"
+    "en": "held, delivered, unclaimed, read, answered or failed; for interface 1 done, and not unclaimed",
+    "to": "held、delivered、unclaimed、read、answered 或 failed；介面 1 有 done，沒有 unclaimed"
   },
   "api progress/options/--note <text>": {
     "en": "one line said with it",
     "to": "隨附的一行說明"
   },
   "api progress/options/--from <extension>": {
-    "en": "the inbox extension, by the name it is installed under",
-    "to": "收件夾擴充功能，用它安裝時的名稱"
+    "en": "the same for an extension of interface 1",
+    "to": "同上，供介面 1 的擴充功能使用"
   },
   "api progress/examples/1": {
     "en": "Say that a message the extension relay carries has reached the person.",
     "to": "回報擴充功能 relay 送的一則訊息已送達對方。"
+  },
+  "api progress/details/3": {
+    "en": "The exit code is 0 when it was kept, 2 for a usage error or a state outside the list, 3 when the message was not handed to this extension, and 7 when it can be sent again later.",
+    "to": "結束代碼 0 表示已保留，2 表示用法錯誤或狀態不在清單中，3 表示這則訊息沒有交給這個擴充功能，7 表示可以晚點再送。"
+  },
+  "api progress/options/--message-id <id>": {
+    "en": "the message, by the id of its item",
+    "to": "訊息，以它的項目的編號指定"
+  },
+  "api progress/options/--extension <name>": {
+    "en": "the inbox extension, by the name it is installed under",
+    "to": "收件夾擴充功能，用它安裝時的名稱"
+  },
+  "api config/help": {
+    "en": "Give an extension's program what you chose for the extension, its settings among them, and the targets it registered. Of a secret setting it says only whether it has a value.",
+    "to": "把你替擴充功能選的內容交給它的程式，包括它的設定，以及它登記的目標。機密設定只說有沒有值。"
+  },
+  "api config/details/1": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機，供介面 2 的擴充功能使用。"
+  },
+  "api config/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
+  },
+  "api config/examples/1": {
+    "en": "Give a script the settings of the extension notes.",
+    "to": "把擴充功能 notes 的設定交給腳本。"
+  },
+  "api targets/help": {
+    "en": "Register for an inbox extension whom or what sessions can write to through it: the whole list of one scheme of its manifest, in place of the one before.",
+    "to": "替收件夾擴充功能登記對話可以透過它寫給誰或什麼：說明檔中一個 scheme 的完整清單，取代先前的清單。"
+  },
+  "api targets/details/1": {
+    "en": "A name has letters and digits of any script, dots, underscores and hyphens, at most 64 characters. One that is wrong or there twice is left out and named in the answer; the others are registered. Without options one JSON object with scheme and targets is read from standard input.",
+    "to": "名稱可以有任何文字的字母與數字、句點、底線和連字號，最多 64 個字元。有誤或重複的名稱會略過，並在回答中列出；其他的照常登記。沒有選項時，從標準輸入讀取一個有 scheme 和 targets 的 JSON 物件。"
+  },
+  "api targets/details/2": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機，供介面 2 的擴充功能使用。"
+  },
+  "api targets/options/--scheme <scheme>": {
+    "en": "one of the manifest's inbox.schemes",
+    "to": "說明檔的 inbox.schemes 之一"
+  },
+  "api targets/options/--targets <json>": {
+    "en": "every target of the scheme; the list replaces the one before, and an empty one takes all of them out",
+    "to": "這個 scheme 的所有目標；這份清單取代先前的清單，空的清單會移除全部目標"
+  },
+  "api targets/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
+  },
+  "api targets/examples/1": {
+    "en": "Register one person for the inbox extension relay, who can be written to as person:amy.",
+    "to": "替收件夾擴充功能 relay 登記一個人，可以寫給 person:amy。"
+  },
+  "api ack/help": {
+    "en": "Say for an extension what became of the report it was handed: `done`, it was taken; `later` or `failed`, it was not, and nestbox makes it anew and tries again. The first word on a report counts.",
+    "to": "替擴充功能說明交給它的報告結果如何：`done` 表示已收下；`later` 或 `failed` 表示沒有，Nestbox 會重新產生報告再試一次。對一份報告以第一次的回覆為準。"
+  },
+  "api ack/details/1": {
+    "en": "A program that nestbox runs says the same by its exit code; this is for one that knows before it ends. Once the program has ended nothing waits for a word any more, and it is refused. Without options one JSON object with id, outcome and reason is read from standard input.",
+    "to": "由 Nestbox 執行的程式用結束代碼表達同樣的意思；這個指令供在結束前就知道結果的程式使用。程式結束後就不再等待回覆，這時的回覆會被拒絕。沒有選項時，從標準輸入讀取一個有 id、outcome 和 reason 的 JSON 物件。"
+  },
+  "api ack/details/2": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機，供介面 2 的擴充功能使用。"
+  },
+  "api ack/options/--id <id>": {
+    "en": "the id of what it is about",
+    "to": "所回覆對象的編號"
+  },
+  "api ack/options/--outcome <done|later|failed>": {
+    "en": "done: it was taken; later: not now, hand it over again; failed: it cannot be done",
+    "to": "done：已收下；later：現在不行，稍後再交；failed：無法完成"
+  },
+  "api ack/options/--reason <reason>": {
+    "en": "why not, for the user: one line, cut at 300 characters",
+    "to": "沒有收下的原因，給使用者看：一行文字，超過 300 個字元會截斷"
+  },
+  "api ack/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
+  },
+  "api ack/examples/1": {
+    "en": "Say that the report with this id was taken.",
+    "to": "回報這個編號的報告已收下。"
+  },
+  "api ack/examples/2": {
+    "en": "Have it handed over again later, and say why.",
+    "to": "請 Nestbox 稍後再交一次，並說明原因。"
   },
   "inbox/options/--from <sender>": {
     "en": "only messages of this sender: a session's address, a folder, extension:<name> or person:<name>",
     "to": "只列出這個寄件者的訊息：對話的位址、資料夾、extension:<name> 或 person:<name>"
   },
   "inbox targets/help": {
-    "en": "List whom a session can write to: this host's folders, then each inbox extension's people.",
-    "to": "列出對話可以寫給誰：這台主機的資料夾，接著是每個收件夾擴充功能的人。"
+    "en": "List whom a session can write to: this host's folders, then the targets that extensions registered.",
+    "to": "列出對話可以寫給誰：這台主機的資料夾，接著是各擴充功能登記的目標。"
   },
   "inbox targets/details/1": {
-    "en": "An inbox extension carries messages to people elsewhere: a session writes to `person:<name>`, or `person:<name>/<folder>` for one of their folders. Without one installed only the folders are listed.",
-    "to": "收件夾擴充功能把訊息送給別處的人：對話寫給 `person:<name>`，或寫給對方的某個資料夾 `person:<name>/<folder>`。沒有安裝收件夾擴充功能時只列出資料夾。"
+    "en": "An inbox extension carries messages to targets of its own, such as people elsewhere: a session writes to the address in TARGET. A name that two extensions registered is written with the one that is meant, `person:<name>@<extension>`. Without one installed only the folders are listed.",
+    "to": "收件夾擴充功能把訊息送給它自己的目標，例如別處的人：對話寫給 TARGET 欄的位址。兩個擴充功能登記了同一個名稱時，加上要用的那一個：`person:<name>@<extension>`。沒有安裝收件夾擴充功能時只列出資料夾。"
   },
   "inbox targets/list": {
-    "en": "A list with the columns TARGET, KIND, VIA, TITLE; `-q` prints only the targets, one per line.",
-    "to": "列出欄位 TARGET、KIND、VIA、TITLE 的清單；`-q` 只印出目標，一行一個。"
+    "en": "A list with the columns TARGET, VIA, TITLE; `-q` prints only the targets, one per line.",
+    "to": "列出欄位 TARGET、VIA、TITLE 的清單；`-q` 只印出目標，一行一個。"
   },
   "inbox targets/examples/1": {
-    "en": "List this host's folders and the people each inbox extension reaches.",
-    "to": "列出這台主機的資料夾，以及每個收件夾擴充功能能送達的人。"
+    "en": "List this host's folders and the targets that extensions registered.",
+    "to": "列出這台主機的資料夾，以及各擴充功能登記的目標。"
+  },
+  "extensions/options/-v, --verbose": {
+    "en": "add what each extension said of how it stands, and each background service's last lines, or how it last ended",
+    "to": "加上每個擴充功能回報的狀況，以及每個背景服務最後幾行輸出，或它上次如何結束"
+  },
+  "inbox/options/--unclaimed": {
+    "en": "only messages that nobody has",
+    "to": "只列出沒有對話收下的訊息"
   }
 }

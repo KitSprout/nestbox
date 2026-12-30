@@ -14,12 +14,6 @@ import (
 // Name is the module's name; its tables are prefixed with it.
 const Name = "backup"
 
-// Fixed values.
-const (
-	// notSet is what status shows for a destination that is not set.
-	notSet = "not set"
-)
-
 // Settings keys.
 var (
 	keyDestination = settings.String("backup.destination", "", decl.Host,
@@ -152,12 +146,13 @@ func (*Module) Declare(d *decl.Decl) {
 			Examples: []decl.Example{
 				{Line: "nestbox backup run", Doc: "Back up now, outside the daily schedule."},
 			},
+			Details:  "While a new nestbox is on trial or being switched to, the backup begins once that has ended.",
 			Synopsis: "nestbox backup run", Kind: decl.CommandAction, Op: OpBackupNow,
 			Group: "backup", Render: renderRun,
 			Help: "Run a backup now, without confirmation; nestbox backup shows its result."},
 		decl.Command{Name: "backup restore", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "restore a backup",
 			Examples: []decl.Example{
-				{Line: "nestbox backup restore studio/notes/3", Doc: "Put one session's transcript back in its original place."},
+				{Line: "nestbox backup restore notes/3", Doc: "Put one session's transcript back in its original place."},
 				{Line: "nestbox backup restore --folder notes --to ~/restored", Doc: "Write a folder's sessions and memory under another path and leave the originals alone."},
 			},
 			Details: "The newest intact copy of each file is used, and the question says how many files are written and names " +

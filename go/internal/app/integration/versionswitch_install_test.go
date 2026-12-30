@@ -7,11 +7,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 
 	"nestbox/internal/coretest/formone"
+	"nestbox/internal/fakerelease"
+	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
 )
 
@@ -19,10 +22,13 @@ import (
 // goes on; what comes back is its output, laid out in one line, and its exit code.
 func (o *older) atTerminal(v string) <-chan result {
 	c := o.version(v)
+	c.termTime = 2 * patience // it stays until every service is online on the new version
 	done := make(chan result, 1)
 	go func() {
+		r := result{code: -1}
+		defer func() { done <- r }() // also where onTerminal has failed the test, which ends this goroutine
 		out, code := c.onTerminal("install")
-		done <- result{stdout: unwrapped(stripEscapes(out)), code: code}
+		r = result{stdout: unwrapped(stripEscapes(out)), code: code}
 	}()
 	return done
 }
@@ -136,11 +142,17 @@ const (
 )
 
 // nestbox install of a later version on a terminal, over a host that runs: the
-// keeper drives the switch, the services run until the change itself, and
-// install says each stage and ends when everything is online.
+// keeper drives the switch, the services run until the change itself, that of a
+// folder whose session is at work too, and install says each stage and ends when
+// everything is online.
 func TestInstallOfALaterVersionConvertsARunningHostInOneOutage(t *testing.T) {
 	scenario(t)
-	o := newOlder(t, "web", "docs")
+	o := newOlder(t, "web", "docs", "api")
+	o.beginTurn("web")
+	atWork := o.sessionStates("web")
+	if len(atWork) != 1 {
+		t.Fatalf("the sessions of web: %v", atWork)
+	}
 	o.change(formone.Back) // the warden runs on
 	o.steerSwitch("convert/in the database hold")
 	done := o.atTerminal(newVersion)
@@ -154,6 +166,12 @@ func TestInstallOfALaterVersionConvertsARunningHostInOneOutage(t *testing.T) {
 		t.Errorf("the journal: %+v", j)
 	}
 	o.startedOnceOn(newVersion)
+	for id := range atWork { // its service was replaced in the middle of its turn
+		o.waitState("web", id, "ended")
+	}
+	if b, _ := os.ReadFile(o.p.layout(o.home).HostSettings()); string(b) != hostSettings {
+		t.Errorf("host.toml after:\n%s", b)
+	}
 	says(t, "once more", <-o.atTerminal(newVersion), 0, "nestbox is already installed. The entry is online.")
 	o.sys.down()
 }
@@ -283,6 +301,96 @@ func TestAnInstallThatDoesNotStartStaysAndTheHostCanGoBackAndForthAgain(t *testi
 	o.sys.kill(syscall.SIGKILL)
 	o.sys.up()
 	o.wantResult(j.ID, switchlog.OutcomeDone, "done", "")
+	o.onlineOn(newVersion)
+	o.sys.down()
+}
+
+// nestbox install --version, of a program that is another version: it fetches the release
+// and has the host switch to it. Once that is in place, its own install goes on in the
+// place of the command.
+func TestInstallBringsAPublishedVersionToARunningHost(t *testing.T) {
+	scenario(t)
+	o := newOlder(t, "web")
+	b, err := os.ReadFile(versioned[newVersion])
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := fakerelease.NewNestbox(t)
+	site.PublishInfo(releases.Info{Version: newVersion, MinimumCompatible: oldVersion, ConvertsFrom: oldVersion,
+		Reads: map[string]int{"database": 2, "settings": 2}}, b)
+	c := o.version(oldVersion)
+	c.cmdEnv = append(slices.Clone(c.cmdEnv), "NESTBOX_TEST_RELEASE_SITE="+site.URL, "NESTBOX_TEST_RELEASE_REPO="+fakerelease.NestboxRepo,
+		"NESTBOX_TEST_RELEASE_KEY="+site.KeyBase64())
+	c.termTime = 2 * patience
+	brings := func() result {
+		out, code := c.onTerminal("install", "--version", newVersion)
+		return result{stdout: unwrapped(stripEscapes(out)), code: code}
+	}
+	says(t, "install --version", brings(), 0, "Downloading nestbox "+newVersion, saysChecking, saysPlacing, saysInstalled)
+	j := o.journal()
+	o.wantResult(j.ID, switchlog.OutcomeDone, "done", "")
+	if j.Caller != "install" || j.From != oldVersion || j.To != newVersion {
+		t.Errorf("the journal: %+v", j)
+	}
+	o.startedOnceOn(newVersion)
+	says(t, "once more", brings(), 0, "nestbox is already installed. The entry is online.")
+	if n := site.Hits(newVersion, fakerelease.Named(newVersion)); n != 1 {
+		t.Errorf("it was fetched %d times", n)
+	}
+	o.sys.down()
+}
+
+// Going back to a version that reads the data asks nothing and keeps the data; that
+// version then does not take the one it was left for by itself again, at its next start
+// neither.
+func TestAVersionThatWasGoneBackFromIsNotTakenByItselfAgain(t *testing.T) {
+	scenario(t)
+	o := newOlder(t, "web")
+	site := fakerelease.NewNestbox(t)
+	for _, v := range []string{oldVersion, newVersion} {
+		b, err := os.ReadFile(versioned[v])
+		if err != nil {
+			t.Fatal(err)
+		}
+		site.PublishInfo(releases.Info{Version: v, MinimumCompatible: oldVersion, ConvertsFrom: oldVersion,
+			Reads: map[string]int{"database": 2, "settings": 2, "switch": 1, "backup_set": 1, "spool": 1, "session_backup": 1}}, b)
+	}
+	says(t, "install", <-o.atTerminal(newVersion), 0, saysInstalled)
+	o.onlineOn(newVersion)
+	env := []string{"NESTBOX_TEST_RELEASE_SITE=" + site.URL, "NESTBOX_TEST_RELEASE_REPO=" + fakerelease.NestboxRepo, "NESTBOX_TEST_RELEASE_KEY=" + site.KeyBase64()}
+	c := o.version(newVersion)
+	c.cmdEnv = append(slices.Clone(c.cmdEnv), env...)
+	c.termTime = 2 * patience
+	out, code := c.onTerminal("install", "--version", oldVersion)
+	says(t, "going back", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, "Checking this host for nestbox "+oldVersion+"...", "nestbox is installed. The entry is online")
+	j := o.journal()
+	if strings.Contains(out, "[y/N]") || j.Kind != switchlog.KindRolling || j.From != newVersion || j.To != oldVersion {
+		t.Errorf("the journal: %+v; it says\n%s", j, out)
+	}
+	o.wantResult(j.ID, switchlog.OutcomeDone, "done", "")
+	o.onlineOn(oldVersion)
+	o.restartWith(env...)
+	last := ""
+	if !eventually(func() bool {
+		last = o.command("update", "--json").stdout
+		return strings.Contains(last, `"last_outcome": "held"`) || strings.Contains(last, `"last_outcome":"held"`)
+	}) {
+		t.Errorf("the check that follows says %q\n%s", last, o.logLines("nestbox.", "releases."))
+	}
+	if now := o.journal(); now.ID != j.ID {
+		t.Errorf("another switch began: %+v", now)
+	}
+
+	// The user can go forward to it again.
+	c = o.version(oldVersion)
+	c.termTime = 2 * patience
+	out, code = c.onTerminal("update", "run")
+	says(t, "update run", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, "Trying nestbox "+newVersion+" in one folder first...", "nestbox is updated from "+oldVersion+" to "+newVersion+".")
+	now := o.journal()
+	if now.ID == j.ID || now.Kind != switchlog.KindRolling || now.Caller != switchlog.CallerUpdate || now.To != newVersion {
+		t.Fatalf("the journal: %+v", now)
+	}
+	o.wantResult(now.ID, switchlog.OutcomeDone, "done", "")
 	o.onlineOn(newVersion)
 	o.sys.down()
 }

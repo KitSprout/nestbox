@@ -3,7 +3,7 @@ package requests
 import (
 	"encoding/json"
 
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/settings"
@@ -12,7 +12,7 @@ import (
 // ConfigOf is what an extension is told of itself: what the user chose, but for which
 // sessions may run its actions, and the targets that it registered last. A part that its
 // manifest does not ask for is left out, and so is a setting without a value.
-func ConfigOf(name string, m *manifest.Manifest, chosen *extension.Choices, targets []extension.Target) (*envelope.Config, error) {
+func ConfigOf(name string, m *manifest.Manifest, chosen *extform.Choices, targets []extform.Target) (*envelope.Config, error) {
 	out := &envelope.Config{Name: name, Version: m.Version, Skipped: m.Skipped}
 	c := &out.Choices
 	for key, v := range chosen.Settings {
@@ -57,6 +57,13 @@ func ConfigOf(name string, m *manifest.Manifest, chosen *extension.Choices, targ
 		c.Report = &envelope.ReportChoice{On: r.On, Every: r.Every}
 	}
 	for _, t := range targets {
+		scheme, ok := m.Inbox.Scheme(t.Scheme)
+		if !ok {
+			continue // of a manifest before
+		}
+		if !scheme.Folders {
+			t.Folders = nil
+		}
 		if out.Targets == nil {
 			out.Targets = map[string][]envelope.Target{}
 		}

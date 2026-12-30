@@ -15,8 +15,8 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
+	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 	"nestbox/internal/launch"
 	"nestbox/internal/layout"
@@ -27,6 +27,8 @@ import (
 // starts is the program's own way to a service's start: the modules that build the
 // launch specs, with a login shell and a Claude Code of the test's.
 type starts struct {
+	more []core.Module // more modules that run
+
 	*coretest.Harness
 	t      *testing.T
 	c      core.Core
@@ -65,7 +67,7 @@ func (s *starts) pinger(lay layout.Layout) {
 	dir := filepath.Join(lay.Home, "pinger")
 	writeText(s.t, filepath.Join(dir, manifest.File), extdir.Head("pinger", "1.0.0", "b")+`, "service": {"run": ["sh", "./run.sh"]}}`)
 	writeText(s.t, filepath.Join(dir, "run.sh"), "sleep 1000\n")
-	if err := coretest.SaveExtension(lay, "pinger", extension.Record{ServiceAsked: true, Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
+	if err := coretest.SaveExtension(lay, "pinger", extform.Record{ServiceAsked: true, Source: extform.Source{Kind: extform.FromFolder, Address: dir}}); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -89,8 +91,8 @@ func (s *starts) shows() map[string]string {
 		v := s.c.Facts().Online(ipc.Folder(f))
 		out[f] = v.State + " " + v.Reason
 	}
-	var l extension.Listing
-	s.Decode(s.Call(coretest.Terminal(), true, extension.OpList, extension.ListArgs{}), &l)
+	var l extform.Listing
+	s.Decode(s.Call(coretest.Terminal(), true, extform.OpList, extform.ListArgs{}), &l)
 	for _, e := range l.Rows {
 		out["ext "+e.Name] = e.Service.State + " " + e.Service.Reason
 	}

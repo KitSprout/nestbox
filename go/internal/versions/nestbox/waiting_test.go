@@ -9,18 +9,18 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
-	"nestbox/internal/core/installed"
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
-	"nestbox/internal/versions/choice"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/versions/items"
 )
 
@@ -55,11 +55,11 @@ func (e *env) waits() string {
 	return v
 }
 
-// tried are the versions the keeper was asked to try as the warden.
+// tried are the versions whose update the keeper was handed.
 func (e *env) tried() []string {
 	var out []string
-	for _, m := range e.upgrades(ipc.TypeUpgradeWarden) {
-		out = append(out, m.Version)
+	for _, j := range e.handed() {
+		out = append(out, j.To)
 	}
 	return out
 }
@@ -85,7 +85,7 @@ func TestAReleaseThatTheHostIsBelowWaitsWithOneNoticeAndWithoutItsExecutable(t *
 			ev[0].What+" "+ev[0].ToDo != "nestbox 1.1.0 is available and needs all services to stop briefly. Run 'nestbox update run' to update." {
 			t.Errorf("%s: %+v", when, ev[0])
 		}
-		if s := e.switchText(); s != "1.1.0 needs 'nestbox update run'" || e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeWaiting {
+		if s := e.switchText(); s != "1.1.0 needs 'nestbox update run'" || e.nestboxUpdate()["last_outcome"] != api.OutcomeWaiting {
 			t.Errorf("%s: shown as %q, %+v", when, s, e.nestboxUpdate())
 		}
 		if n := e.site.Hits("1.1.0", fakerelease.Named("1.1.0")); n != 0 || len(e.tried()) != 0 {
@@ -107,7 +107,7 @@ func TestAReleaseThatTheHostIsBelowWaitsWithOneNoticeAndWithoutItsExecutable(t *
 func TestTheNoticeSaysThatExtensionsMayRestWhereOneIsInstalled(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extform.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	publish(e.site, info("1.1.0", "1.1.0", "1.0.0"))
@@ -141,7 +141,7 @@ func TestTheNoticeClosesOnceItsVersionRunsOrIsNoLongerFound(t *testing.T) {
 	for _, v := range []string{"1.1.0", "1.0.5"} {
 		runs := newEnv(t, setup{version: "1.1.0"})
 		i := info(v, "2.0.0", "1.0.0")
-		runs.m.conversionFound(&choice.Conversion{Target: releases.Contents{Release: releases.Release{Version: v}, Info: &i}})
+		runs.m.conversionFound(&choice.Conversion{Target: releases.Contents{Release: releases.Release{Version: v}, Info: &i}}, false)
 		runs.Settle()
 		if runs.waits() != v {
 			t.Fatalf("no notice for %s", v)
@@ -186,11 +186,11 @@ func TestALowerReleaseIsTakenMeanwhile(t *testing.T) {
 			t.Errorf("the executable of %s was fetched %d times", v, n)
 		}
 	}
-	if s := e.switchText(); s != "new version 1.0.2" {
+	if s := e.switchText(); s != "switching to 1.0.2: warden" {
 		t.Errorf("shown as %q", s)
 	}
-	e.rolledBack("1.0.2")
-	if s := e.switchText(); s != "1.2.0 needs 'nestbox update run'" {
+	e.returned()
+	if s := e.switchText(); s != "1.2.0 needs 'nestbox update run'; the switch to 1.0.2 failed (warden: no hello)" {
 		t.Errorf("after the lower one failed its trial: shown as %q", s)
 	}
 }
@@ -244,18 +244,18 @@ func TestTheOldestRunningPartDecides(t *testing.T) {
 			e.w.plugin = c.plugin
 			e.Restart()
 		}
-		e.health(c.keeper, "1.0.0", nil)
+		e.health(c.keeper, "1.0.0")
 		if got := e.m.oldestPart(); got != c.oldest {
 			t.Errorf("%s: the oldest part is %q, want %q", c.name, got, c.oldest)
 		}
 	}
 	publish(e.site, info("1.1.0", "1.0.0", "0.9.0"))
-	e.health("0.9.0", "1.0.0", nil)
+	e.health("0.9.0", "1.0.0")
 	e.Advance(time.Hour)
 	if e.waits() != "1.1.0" || len(e.tried()) != 0 {
 		t.Errorf("below its minimum: waits %q, tried %v", e.waits(), e.tried())
 	}
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.Advance(time.Hour)
 	if e.waits() != "" || !slices.Equal(e.tried(), []string{"1.1.0"}) {
 		t.Errorf("all of this version: waits %q, tried %v", e.waits(), e.tried())
@@ -318,7 +318,7 @@ func TestTheWayOfAConversionGoesByTheHighestReleasesThatConvert(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, err := runCheck(t.Context(), checkIn{In: choice.In{Src: src, Exts: noExtensions{}, Running: "1.0.0", Oldest: "1.0.0"}, lay: lay, clk: clk, readExe: fakeReadExe})
+			out, err := runCheck(t.Context(), checkIn{In: choice.In{Src: src, Extensions: func() bool { return false }, Running: "1.0.0", Oldest: "1.0.0"}})
 			if err != nil || out.Waiting == nil {
 				t.Fatalf("%+v, %v", out, err)
 			}
@@ -344,7 +344,7 @@ func TestTheWayOfAConversionGoesByTheHighestReleasesThatConvert(t *testing.T) {
 func TestWhereNothingConvertsThisHostsDataTheOneToInstallFirstIsNamed(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, info("1.9.0", "1.9.0", "1.3.0")) }})
-	if err := e.install("notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extform.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	page := e.site.URL + "/" + fakerelease.NestboxRepo + "/releases/tag/v1.3.0"
@@ -433,7 +433,7 @@ func TestAnUnreachableSiteChangesNothingAboutAReleaseThatWaits(t *testing.T) {
 	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, info("1.1.0", "1.1.0", "1.0.0")) }})
 	e.offline()
 	e.Advance(time.Hour)
-	if e.waits() != "1.1.0" || e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeCheckFailed || len(e.EventsOf("nestbox_update_refused")) != 0 {
+	if e.waits() != "1.1.0" || e.nestboxUpdate()["last_outcome"] != api.OutcomeCheckFailed || len(e.EventsOf("nestbox_update_refused")) != 0 {
 		t.Fatalf("waits %q, %+v", e.waits(), e.nestboxUpdate())
 	}
 }
@@ -487,7 +487,7 @@ func TestUpdateRunDoesNotNeedALowerReleaseToBeReadable(t *testing.T) {
 	}
 
 	e = newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, toOne()); unread(s) }})
-	if e.waits() != "1.1.0" || e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeCheckFailed {
+	if e.waits() != "1.1.0" || e.nestboxUpdate()["last_outcome"] != api.OutcomeCheckFailed {
 		t.Errorf("the automatic check: %q waits, %+v", e.waits(), e.nestboxUpdate())
 	}
 
@@ -498,8 +498,3 @@ func TestUpdateRunDoesNotNeedALowerReleaseToBeReadable(t *testing.T) {
 		t.Errorf("after a restart: %+v", p)
 	}
 }
-
-// noExtensions is a host without an extension.
-type noExtensions struct{ installed.Files }
-
-func (noExtensions) Found() []installed.Found { return nil }

@@ -193,6 +193,17 @@ func (s *ClaudeSite) Hits(path string) int {
 	return s.hits[path]
 }
 
+// AllHits is how many requests were made at all.
+func (s *ClaudeSite) AllHits() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, hits := range s.hits {
+		n += hits
+	}
+	return n
+}
+
 // NewKey makes a throwaway Ed25519 OpenPGP key, quick to generate.
 func NewKey(t testing.TB, name string) *openpgp.Entity {
 	t.Helper()

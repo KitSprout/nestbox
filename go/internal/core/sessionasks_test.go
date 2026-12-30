@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
@@ -99,8 +100,8 @@ func TestASessionInDontAskIsToldTheCommandThatConfirms(t *testing.T) {
 	}{{"dontAsk", "", true}, {"dontAsk", "plan", true}, {"", "dontAsk", true}, {"auto", "dontAsk", false}, {"", "", false}} {
 		k := newModeKind()
 		sessions := &testModule{name: "sessions", start: func(co core.Core) error {
-			co.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
-				return []core.SessionRecord{{ID: "cse_1", Folder: "entry", Mode: c.told}}, nil
+			co.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
+				return []records.SessionRecord{{ID: "cse_1", Folder: "entry", Mode: c.told}}, nil
 			}))
 			co.Contribute(core.ModeReader(func(folder string) string { return map[string]string{"entry": c.start}[folder] }))
 			return nil

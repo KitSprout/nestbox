@@ -6,12 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/releases"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
-	"nestbox/internal/versions/choice"
 	"nestbox/internal/versions/items"
 )
 
@@ -32,7 +33,7 @@ func TestWhatTheVersionBeforeLeftOfAWaitingReleaseIsClosed(t *testing.T) {
 	} {
 		e := newEnv(t, setup{version: "1.1.0", update: "nestbox = \"off\"\n"})
 		i := info("1.1.0", "1.1.0", "1.0.0")
-		e.m.conversionFound(&choice.Conversion{Target: releases.Contents{Release: releases.Release{Version: "1.1.0"}, Info: &i}})
+		e.m.conversionFound(&choice.Conversion{Target: releases.Contents{Release: releases.Release{Version: "1.1.0"}, Info: &i}}, false)
 		err := e.w.c.Tx(func(tx *store.Tx) error {
 			for _, q := range []string{
 				`UPDATE versions_checks SET last_check_at = 1796115600000, last_outcome = 'waiting', last_reason = 'conversion', last_found = '1.1.0', in_use = '1.0.0'`,
@@ -61,7 +62,7 @@ func TestWhatTheVersionBeforeLeftOfAWaitingReleaseIsClosed(t *testing.T) {
 		if err := e.m.load(); err != nil {
 			t.Fatal(err)
 		}
-		if s := e.m.st; s.Waiting != "" || s.Standing || s.Forced != c.forced || s.Opts != c.opts || s.Outcome != coredecl.OutcomeUpToDate {
+		if s := e.m.st; s.Waiting != "" || s.Standing || s.Forced != c.forced || s.Opts != c.opts || s.Outcome != api.OutcomeUpToDate {
 			t.Errorf("%s: the state is %+v", c.name, s)
 		}
 		if was, now := e.m.vers["1.0.0"], e.m.vers["1.1.0"]; was.State != items.Verified || now.State != items.InUse {

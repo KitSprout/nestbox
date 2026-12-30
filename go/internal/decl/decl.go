@@ -196,10 +196,16 @@ type Tool struct {
 	Render func(reply json.RawMessage, out Out) error
 	// Before is a line that a session is given in front of the text, for a tool
 	// whose text holds what others wrote.
-	Before    string
+	Before string
+	// After gives a paragraph below the text, of the operation's reply: what a session
+	// has to know that a terminal does not. "" for none.
+	After     func(reply json.RawMessage) string
 	Schema    json.RawMessage
 	Confirm   ToolConfirm
 	EntryOnly bool // listed only in the entry's sessions
+	// OwnOnly marks a tool that answers a change: in the entry any, in another folder's
+	// session what that session asked for itself.
+	OwnOnly bool
 	// ServiceOnly says it needs a session of a service: what it does stays with the
 	// session, and nestbox brings nothing into one opened by hand.
 	ServiceOnly bool
@@ -297,6 +303,9 @@ type Column struct {
 	// slash this value may only repeat (a session's title entry/1 beside its
 	// address studio/entry/1): such a value is written as empty.
 	Repeats string
+	// Address says the member is the address of a session or a folder, or another name
+	// of who wrote or gets something, written without the name of this host.
+	Address bool
 	// Path says the member is a path, written with ~ for the home folder.
 	Path bool
 	// WordList says the member is a list of words or of tables (a
@@ -417,11 +426,17 @@ type Out interface {
 	// sentence a reader needs whole (an event's message): never cut, it is
 	// written under its row when the window is too narrow for it.
 	GridSentence(header []string, rows [][]string, sentence int, keys ...int)
+	// GridNotes is GridSentence with sentences below a row, those of notes at the
+	// row's index, where its cells are not enough.
+	GridNotes(header []string, rows, notes [][]string, sentence int, keys ...int)
 	// Entries is a two-column list, a name and what it is.
 	Entries(indent int, rows [][2]string)
 	// Fields is a view of one item: "Label: value" lines, the values
 	// aligned, "-" for an empty value.
 	Fields(rows [][2]string)
+	// Address is the address of a session or a folder as a text of this host shows it,
+	// without the host's name; any other address and name as it is.
+	Address(address string) string
 	// Verbatim is text that is read in full and never wrapped or cut.
 	Verbatim(text string)
 	// Blank is an empty line, between two blocks of one output.
@@ -583,6 +598,9 @@ const (
 	HookPostToolUse      = "PostToolUse"
 	HookConfigChange     = "ConfigChange"
 	HookSessionEnd       = "SessionEnd"
+	// HookMessageDisplay is registered by a service's settings file, and only while
+	// something is to be shown below an answer; no module is told of it.
+	HookMessageDisplay = "MessageDisplay"
 )
 
 // HookEvent is a hook event of Claude Code that nestbox's plugin registers, so
@@ -824,8 +842,8 @@ func (c *checker) tool(t Tool) {
 	if !declared {
 		c.bad("tool %q: operation %q is not declared", t.Name, t.Op)
 	}
-	if kind == Change && !t.EntryOnly {
-		c.bad("tool %q: a tool of the change operation %q must be entry-only", t.Name, t.Op)
+	if kind == Change && t.EntryOnly == t.OwnOnly {
+		c.bad("tool %q: a tool of the change operation %q must be entry-only, or answer only what its session asked for", t.Name, t.Op)
 	}
 	if !oneSentence(t.Description) {
 		c.bad("tool %q: the description must be one sentence starting with a capital letter", t.Name)

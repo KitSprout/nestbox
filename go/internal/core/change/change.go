@@ -59,8 +59,7 @@ type Warden interface {
 	Kind(name string) (decl.ChangeKind, bool)
 	// Expiry is how long a pending change waits for its confirmation now.
 	Expiry() time.Duration
-	// ReadOthers says whether the session read other sessions'
-	// text in its current turn.
+	// ReadOthers says whether the session has others' text in its current turn.
 	ReadOthers(session string) bool
 	// Address is a session's address, "" when it is not known.
 	Address(session string) string
@@ -133,6 +132,9 @@ type Kind struct {
 	// Output, when set, is the path of the file that holds what a program printed that
 	// ran for the change; "" when none did.
 	Output func(r confirm.Record) string
+	// More, when set, is what there is to know of the change beside its text, for who
+	// looks at it; "" for nothing.
+	More   func(r confirm.Record) string
 	module string
 }
 
@@ -162,6 +164,9 @@ type Plan struct {
 	// Lines are the rows below it, each in words, mostly "<name>: <what>": the file
 	// and what it is, the values, when it takes effect, what else the change reaches.
 	Lines []string
+	// Short says that Sentence and Lines are short sentences of the same rank
+	// (confirm.Parts).
+	Short bool
 	// Diff is what changes in the files, line by line; it is not in the text, and
 	// shown with the change.
 	Diff string
@@ -185,12 +190,14 @@ type Plan struct {
 
 // Proposal is a change submitted to the core.
 type Proposal struct {
-	Kind     string
-	Content  json.RawMessage
-	Caller   Caller
-	TTY      bool   // the caller has a real terminal: it asks the yes/no question
-	Yes      bool   // the command was given --yes: it states the change and does not ask
-	Named    bool   // it came by the operation that names its kind, as the tool does
+	Kind    string
+	Content json.RawMessage
+	Caller  Caller
+	TTY     bool // the caller has a real terminal: it asks the yes/no question
+	Yes     bool // the command was given --yes: it states the change and does not ask
+	Named   bool // it came by the operation that names its kind, as the tool does
+	// Made says that a module made the content for the caller, who gave none of it.
+	Made     bool
 	RevertOf string // the change it undoes
 	// PartOf is the change being applied that this one carries out a part of: it
 	// does not wait for that one, and is ahead of all that do.
@@ -290,6 +297,22 @@ func (a *Applying) Wrote(old, new string, details any) {
 	a.s.save(a.rec)
 }
 
+// Answer has the record keep what is told of the change once it is applied, which is true
+// then and may not be later: the kind's own part of its details, under the name answer.
+func (a *Applying) Answer(text string) {
+	d := map[string]json.RawMessage{}
+	if a.ended || json.Unmarshal([]byte(a.rec.Details), &d) != nil {
+		return
+	}
+	d["answer"], _ = json.Marshal(text)
+	b, _ := json.Marshal(d)
+	a.rec.Details = string(b)
+	a.s.save(a.rec)
+}
+
+// Record is the change as it is recorded now.
+func (a *Applying) Record() confirm.Record { return a.rec }
+
 // Done says the change is applied.
 func (a *Applying) Done() {
 	if a.ended {
@@ -318,6 +341,19 @@ func (a *Applying) Fail(err error) {
 	}
 	a.ended = true
 	a.s.failed(a.rec, err)
+}
+
+// Later says that nothing was begun, since something else has to end first: the change is
+// tried again after a wait, and none of it counts as a failure.
+func (a *Applying) Later(why string) {
+	if a.ended {
+		return
+	}
+	a.ended = true
+	delete(a.s.running, a.rec.ID)
+	a.rec.Reason, a.rec.NextTry = why, a.s.h.Now().Add(confirm.RetryAfter(1))
+	a.s.save(a.rec)
+	a.s.next()
 }
 
 // Refuse says the change cannot be applied for its content; it ends failed
@@ -420,6 +456,8 @@ type (
 		WaitsFor string `json:"waits_for,omitempty" doc:"the change that has to be applied or ended before this one is"`
 		Output   string `json:"output,omitempty" doc:"the file that holds the output of an extension's preparation"`
 		Diff     string `json:"diff,omitempty" doc:"the lines that change in Claude Code's files"`
+		// More is what there is to know beside the text, for the text of nestbox changes show.
+		More string `json:"more,omitempty" doc:"-"`
 		// Replaces are paths, whole.
 		Replaces []string `json:"replaces,omitempty" doc:"every file that a restore replaces, or was to; null for another change" is:"list of text or null"`
 	}
@@ -584,7 +622,7 @@ func (s *Service) checkContent(p Proposal) error {
 	}
 	by := decl.SetByCommand
 	switch {
-	case p.Caller.Class == 0 || p.RevertOf != "":
+	case p.Caller.Class == 0 || p.RevertOf != "" || p.Made:
 		by = decl.SetByNestbox
 	case p.Caller.Class == decl.ToolProcess, p.Named:
 		by = ""
@@ -737,10 +775,13 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 		plan.Lines = append(slices.Clip(plan.Lines), confirm.ReplacesText(r, old))
 	}
 	statement := confirm.Statement(confirm.Parts{Target: plan.Target, What: plan.What, Timing: plan.Timing, Sentence: plan.Sentence,
-		Lines: plan.Lines, ReadOthers: p.Caller.Class == decl.ToolProcess && s.h.ReadOthers(p.Caller.Session), RevertOf: p.RevertOf})
+		Lines: plan.Lines, Short: plan.Short, ReadOthers: p.Caller.Class == decl.ToolProcess && s.h.ReadOthers(p.Caller.Session), RevertOf: p.RevertOf})
 	r.Content, r.What, r.Statement, r.StatementHash = s.canonical(p, plan), plan.What, statement, confirm.Hash(statement)
 	r.Source, r.AskedBy, r.NeedsConfirm, r.Created = source, p.Caller.String(), plan.NeedsConfirm, now
 	r.Old, r.New, r.Details, r.RevertOf, r.Diff = plan.Old, plan.New, detailsOf(plan), p.RevertOf, plan.Diff
+	if p.Caller.Class == decl.ToolProcess && !p.Caller.Hand {
+		r.AskedSession = p.Caller.Session
+	}
 	out := Proposed{NeedsConfirm: plan.NeedsConfirm, Yes: plan.Yes}
 	if plan.NeedsConfirm {
 		r.State = confirm.Pending
@@ -1072,6 +1113,24 @@ func NotFromHere() *api.Error {
 			"entry, or run nestbox in a terminal on the host."}
 }
 
+// NotYours is the refusal of the tools that answer a change in a folder's session, for
+// any but what that session asked for: whether there is such a change is not said.
+func NotYours() *api.Error {
+	return &api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed,
+		Message: "A listed folder's session can confirm or reject only which messages come into itself, once it asked for that with " +
+			"inbox_subscribe or inbox_unsubscribe; for any other change ask in a session of the host entry, or run nestbox in a terminal on the host."}
+}
+
+// MayAnswer says whether a session may confirm or reject a change: one of the entry any,
+// another the change that it asked for itself.
+func (s *Service) MayAnswer(by Caller, id string) bool {
+	if by.Folder == entryFolder {
+		return true
+	}
+	r, err := s.get(id)
+	return err == nil && !by.Hand && by.Session != "" && r.AskedSession == by.Session
+}
+
 // lookup reads a change by its id: an active one from memory, any other from
 // the database.
 func (s *Service) lookup(id string) (confirm.Record, error) {
@@ -1086,8 +1145,8 @@ func (s *Service) lookup(id string) (confirm.Record, error) {
 // when a session confirms it. It is given to the sessions that may confirm it alone,
 // before anything is said of the change.
 func (s *Service) Question(by Caller, id string) (QuestionReply, error) {
-	if by.Folder != entryFolder {
-		return QuestionReply{}, NotFromHere()
+	if !s.MayAnswer(by, id) {
+		return QuestionReply{}, NotYours()
 	}
 	r, err := s.lookup(id)
 	if err != nil {
@@ -1111,6 +1170,8 @@ func (s *Service) Confirm(by Caller, viaTool, tty bool, a ConfirmArgs) (StateRep
 	}
 	now := s.h.Now()
 	switch {
+	case viaTool && !s.MayAnswer(by, a.ID):
+		return StateReply{}, NotYours()
 	case viaTool:
 		if e := confirm.CheckStatement(r, a.Summary, a.Details, now); e != nil {
 			return StateReply{}, refusalError(e)
@@ -1144,6 +1205,9 @@ const reasonStoppedApply = "stopped_while_applying"
 // retried no more; the steps it made stay and are not reverted). A change in
 // any other state is left as it is and its state answered.
 func (s *Service) Reject(by Caller, id string) (StateReply, error) {
+	if by.Class == decl.ToolProcess && !s.MayAnswer(by, id) {
+		return StateReply{}, NotYours()
+	}
 	r, err := s.lookup(id)
 	if err != nil {
 		return StateReply{}, err
@@ -1444,6 +1508,9 @@ func (s *Service) Show(id string) (RecordReply, error) {
 	rr := s.row(r)
 	if recs, err := s.Records(); err == nil {
 		rr.RevertedBy = revertedBy(recs)[r.ID]
+	}
+	if k := s.kinds[r.Kind]; k.More != nil {
+		rr.More = k.More(r)
 	}
 	return rr, nil
 }

@@ -50,12 +50,39 @@ func TestAnItemOfAnotherVersionRefusesNoFileAndEmptiesNoList(t *testing.T) {
 	if len(l.Items) != 4 || l.Items[0].Held == "" || l.Items[1].Held == "" || l.Items[2].Way != items.NextTurn || l.Items[3].Held == "" {
 		t.Fatalf("%+v", l.Items)
 	}
-	if Turns(s, "git") {
+	if is, _ := Turns(s, "git", nil); is {
 		t.Error("an item that is held begins turns")
 	}
 	for way, want := range map[string]bool{`"next_turn"`: false, `"manual"`: false, `"automatic"`: true, `"ask_first"`: true, `"scheduled", timing = {every = "1h"}`: true} {
-		if got := Turns(set(t, "defaults.deliver = [{way = "+way+"}]\n", ""), "git"); got != want {
+		if got, _ := Turns(set(t, "defaults.deliver = [{way = "+way+"}]\n", ""), "git", nil); got != want {
 			t.Errorf("%s: %v", way, got)
+		}
+	}
+}
+
+// An item that names a session has nestbox begin turns in that session's folder alone,
+// whichever list the folder's own messages go by.
+func TestAnItemWithASessionBeginsTurnsInItsFolderAlone(t *testing.T) {
+	t.Parallel()
+	const own = "[[folder]]\nshort = \"git\"\npath = \"/g\"\ndeliver = [{way = \"manual\"}]\n[[folder]]\nshort = \"docs\"\npath = \"/d\"\n"
+	for session, want := range map[string]string{"git/1": "git", "studio/git/1": "git", "attic/git/1": "git", "docs/1": "docs", "git/new": "git", "new": "docs entry", "": "docs entry"} {
+		item := `{way = "automatic"}`
+		if session != "" {
+			item = `{way = "automatic", session = "` + session + `"}`
+		}
+		s := set(t, "defaults.deliver = ["+item+"]\n", own)
+		var got []string
+		for _, f := range []string{"docs", "entry", "git"} {
+			is, newOnly := Turns(s, f, []string{"studio", "attic"})
+			if newOnly != (is && strings.HasSuffix(session, "new")) {
+				t.Errorf("session %q: for new sessions alone in %s: %v", session, f, newOnly)
+			}
+			if is {
+				got = append(got, f)
+			}
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("session %q: in %v, want %s", session, got, want)
 		}
 	}
 }
@@ -73,7 +100,7 @@ func TestOnlyWhatIsNewInAListIsCheckedAgainstTheHost(t *testing.T) {
 		{"[]", `[{way = "automatic", session = "git/99"}]`, "item 1: there is no session git/99; it is one of git/1"},
 		{`[{way = "automatic", session = "git/99"}]`, `[{way = "automatic", session = "git/99"}, ` + turn + `]`, ""},
 		{`[{way = "automatic", session = "git/99"}]`, `[{way = "automatic", session = "git/98"}]`, "item 1: there is no session git/98; it is one of git/1"},
-		{"[]", `[{way = "automatic", session = "git/new"}]`, `item 1: session "git/new" is no session: it is an address such as git/3`},
+		{"[]", `[{way = "automatic", session = "git/new"}]`, `item 1: the Claude Code in use opens no new session for messages`},
 		{"[]", `["messages"]`, "item 1: an item is a table"},
 	} {
 		err := Refuse("git", c.was, c.now, k)
@@ -100,6 +127,7 @@ func TestAChangedListSaysWhatItsItemsDo(t *testing.T) {
 	noon := time.Date(2026, 12, 20, 9, 12, 0, 0, time.UTC)
 	const (
 		archived = "Once git/3 is archived, its messages wait in the inbox until an item names another session."
+		newUsage = "Each new session that item 1 opens spends usage, about 48,000 tokens or more in its first turn."
 		usage    = "Each turn that item 1 begins spends usage and reads the whole context of git/3."
 	)
 	for name, c := range map[string]struct {
@@ -116,6 +144,8 @@ func TestAChangedListSaysWhatItsItemsDo(t *testing.T) {
 		"matches nothing":    {[]any{table{"way": "next_turn", "kind": "webhook"}}, nil, nil, nil, "", []string{"Item 1 matches no message."}},
 		"held":               {[]any{table{"way": "sometimes", "kind": "reply"}}, nil, nil, nil, "", []string{`Item 1 keeps its messages in the inbox: way "sometimes" is not known: it is one of manual, next_turn, automatic, scheduled, ask_first.`}},
 		"a turn of its own":  {[]any{auto("session", "git/3")}, nil, nil, nil, "", []string{usage, archived}},
+		"a new session":      {[]any{auto("session", "git/new")}, []any{auto("session", "git/1")}, nil, nil, "", []string{"What item 1 matches came into git/1 until now.", newUsage}},
+		"its messages' own":  {[]any{auto("session", "new")}, nil, nil, nil, "default", []string{newUsage, "A new session in git asks before it runs commands, so its turn can wait there for your answer."}},
 		"in default":         {[]any{auto("session", "git/3")}, nil, nil, nil, "default", []string{usage, "git/3 asks before it runs commands, so a turn can wait there for your answer.", archived}},
 		"no turn in default": {[]any{table{"way": "next_turn", "session": "git/3"}}, nil, nil, nil, "default", []string{archived}},
 		"dontAsk": {[]any{table{"way": "ask_first", "session": "git/3"}}, nil, nil, nil, "dontAsk",
@@ -130,12 +160,18 @@ func TestAChangedListSaysWhatItsItemsDo(t *testing.T) {
 		"an extension's": {[]any{auto("from", "extension:relay", "session", "git/3")}, nil, []any{table{"way": "next_turn"}}, nil, "",
 			[]string{usage, "Claude tells you about the messages of relay and does not act on them; 'nestbox extensions set relay' changes that.",
 				"Messages of relay for no folder go by defaults.deliver alone, where no item for them names a session.", archived}},
-		"an extension's, as requests": {[]any{auto("from", "extension:ci", "session", "git/3")}, nil, []any{auto("session", "git/3")}, nil, "", []string{usage, archived}},
+		"an extension's, told in one line": {[]any{auto("from", "extension:relay", "session", "git/3", "content", "one_line")}, nil, []any{auto("session", "git/3")}, nil, "", []string{usage, archived}},
+		"an extension's, as requests":      {[]any{auto("from", "extension:ci", "session", "git/3")}, nil, []any{auto("session", "git/3")}, nil, "", []string{usage, archived}},
 	} {
 		got := Changed{Now: items.Read("git", c.now, nil), Was: items.Read("git", c.was, nil), Host: items.Read("", c.host, nil), Waiting: c.waiting,
-			Data: func(x string) bool { return x == "relay" }, Mode: func(string) string { return c.mode }}.Says(time.UTC)
+			Data: func(x string) bool { return x == "relay" }, Mode: func(string) string { return c.mode },
+			SendersOnly: func(string) bool { return false }}.Says(time.UTC)
 		if want := strings.Join(c.want, " "); got != want {
 			t.Errorf("%s:\n%s\nwant\n%s", name, got, want)
 		}
+	}
+	got := Changed{Now: items.Read("", []any{auto("session", "new")}, nil), Mode: func(string) string { return "" }}.Says(time.UTC)
+	if want := "Item 1 opens a new session in each message's own folder: a message of no folder waits in the inbox. " + newUsage; got != want {
+		t.Errorf("in the host's list: %q", got)
 	}
 }

@@ -5,7 +5,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 )
 
@@ -20,7 +20,7 @@ func changer(lay layout.Layout) *coretest.ExtensionChanges {
 }
 
 // change answers a request about a change of an extension; false for any other.
-func (w listing) change(req api.Request) (api.Response, bool) {
+func (w extWarden) change(req api.Request) (api.Response, bool) {
 	x := changer(w.lay)
 	switch {
 	case coretest.OfExtension(req.Op):
@@ -33,10 +33,10 @@ func (w listing) change(req api.Request) (api.Response, bool) {
 		return api.Response{}, false
 	}
 	resp := x.Answer(req)
-	var l extension.LookReply
-	if req.Op == extension.OpLook && resp.OK && resp.DecodeData(&l) == nil { // what the module of the reports says
+	var l extform.LookReply
+	if req.Op == extform.OpLook && resp.OK && resp.DecodeData(&l) == nil { // what the module of the reports says
 		if s, ok := stands.Load(w.lay.Data + " " + l.Name); ok {
-			l.ReportReason = s.(extension.Stand).Report.Reason
+			l.ReportReason = s.(extform.Stand).Report.Reason
 			resp, _ = api.Reply(l)
 		}
 	}

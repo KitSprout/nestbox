@@ -11,7 +11,8 @@ import (
 	"time"
 	"unicode"
 
-	"nestbox/internal/extension"
+	"nestbox/internal/decl"
+	"nestbox/internal/extform"
 	"nestbox/internal/schedule"
 )
 
@@ -89,6 +90,8 @@ type Known struct {
 	// Sessions are the addresses, without the host, of the sessions an item may
 	// name, and Away those of an account that is not in use.
 	Sessions, Away []string
+	// Stand are sessions that the list names already, so that they are not named anew.
+	Stand []string
 	// New says that nestbox can open a new session for messages.
 	New bool
 }
@@ -98,13 +101,67 @@ type Known struct {
 // is new or changed: one that stands is read by Read, whatever is in it.
 func Check(folder string, item any, k Known) error {
 	it, err := read(item, k.Hosts)
-	if it.Session.New && !k.New {
-		return it.Session.check(folder, k)
-	}
 	if err != nil {
 		return err
 	}
 	return it.Session.check(folder, k)
+}
+
+// CheckNamed is Check of the session alone, for an item that stands but for that.
+func CheckNamed(folder string, item any, k Known) error {
+	r := &reader{hosts: k.Hosts, it: Item{Way: Manual}}
+	if t, ok := item.(map[string]any); ok {
+		r.session(t)
+	}
+	if r.first != nil {
+		return r.first
+	}
+	if it, _ := read(item, k.Hosts); it.Session.New && !slices.Contains(k.Stand, it.Session.Text()) {
+		if way, known := WayOf(wayIn(item)); known && way.New == "" {
+			return newWith(way)
+		}
+	}
+	return r.it.Session.check(folder, k)
+}
+
+// wayIn is the way of an item as it is written.
+func wayIn(item any) string {
+	t, _ := item.(map[string]any)
+	if w, given := t[fieldWay]; given {
+		s, _ := w.(string)
+		return s
+	}
+	return Manual
+}
+
+func newWith(way decl.DeliveryWay) error {
+	return fmt.Errorf("a new session goes with way %s, not with %s", waysWith(func(w decl.DeliveryWay) bool { return w.New != "" }), way.Name)
+}
+
+// SessionIn is the session that an item as it is written names, in one form: an address
+// without the host, git/new or new for a new session; "" for none.
+func SessionIn(item any, hosts []string) string {
+	it, _ := read(item, hosts)
+	return it.Session.Text()
+}
+
+// Text is the session in the form that an item has it in, without the host; "" for none.
+func (s Session) Text() string {
+	if s.New {
+		return strings.TrimPrefix(s.Folder+"/"+sessionNew, "/")
+	}
+	return s.Address
+}
+
+// WithoutSession is an item as it is written without its session.
+func WithoutSession(item any) any {
+	t, ok := item.(map[string]any)
+	if !ok {
+		return item
+	}
+	t = maps.Clone(t)
+	delete(t, fieldSession)
+	return t
 }
 
 func (s Session) check(folder string, k Known) error {
@@ -115,15 +172,17 @@ func (s Session) check(folder string, k Known) error {
 		return folder + " has none yet"
 	}
 	switch {
+	case s.New && slices.Contains(k.Stand, s.Text()):
+		return nil
 	case s.New && !k.New:
-		return noSession(strings.TrimPrefix(s.Folder+"/"+sessionNew, "/"))
+		return errors.New("the Claude Code in use opens no new session for messages")
 	case !s.Named() || s.New && s.Folder == "":
 		return nil
 	case !slices.Contains(k.Folders, s.Folder):
 		return fmt.Errorf("session names the folder %q, which is not listed", s.Folder)
 	case folder != "" && s.Folder != folder:
 		return fmt.Errorf("session names one of %s; the list of %s takes its own alone: %s", s.Folder, folder, of(folder))
-	case s.New || slices.Contains(k.Sessions, s.Address):
+	case s.New || slices.Contains(k.Sessions, s.Address) || slices.Contains(k.Stand, s.Address):
 		return nil
 	case slices.Contains(k.Away, s.Address):
 		return fmt.Errorf("the session %s belongs to another account, which is not in use", s.Address)
@@ -146,7 +205,7 @@ func sessionsOf(folder string, k Known) string {
 }
 
 func noSession(written string) error {
-	return fmt.Errorf("session %q is no session: it is an address such as git/3", written)
+	return fmt.Errorf("session %q is no session: it is an address such as git/3, or git/new for a new session", written)
 }
 
 // folderOf is the folder of a session's address without the host.
@@ -258,12 +317,35 @@ func (r *reader) unknown(field, value string, why error) {
 	r.refuse(fmt.Errorf("%s %s is not known: %w", field, value, why))
 }
 
+// ReadSender reads a sender as an item's from names one; hosts are the names this host has
+// and had.
+func ReadSender(w string, hosts []string) (Sender, error) { return (&reader{hosts: hosts}).sender(w) }
+
+// ReadSession reads the address of a session, which it gives without the host.
+func ReadSession(w string, hosts []string) (string, error) {
+	if _, address, _ := (&reader{hosts: hosts}).address(w); address != "" {
+		return address, nil
+	}
+	return "", noSession(w)
+}
+
+// CheckSession says why the session at the address cannot be named on this host.
+func CheckSession(address string, k Known) error {
+	return Session{Address: address, Folder: folderOf(address)}.check("", k)
+}
+
+// SessionsOf names the sessions of a folder that can be named; "" for none.
+func SessionsOf(folder string, k Known) string { k.New = false; return sessionsOf(folder, k) }
+
+// Timing reads the timing of what is scheduled, a table with at and days, or every.
+func Timing(table map[string]any) (schedule.Schedule, error) { return timing(table) }
+
 // sender reads a value of from.
 func (r *reader) sender(w string) (Sender, error) {
 	const forms = "it is a folder, a session such as git/3, extension:<name> or the address of an extension's target"
 	if word, name, ok := strings.Cut(w, ":"); ok {
 		switch {
-		case word+":" == extension.AddressPrefix && extensionName.MatchString(name):
+		case word+":" == extform.AddressPrefix && extensionName.MatchString(name):
 			return Sender{Extension: name}, nil
 		case scheme.MatchString(word) && !slices.Contains(ownSchemes, word) && targetName.MatchString(name):
 			return Sender{Target: w}, nil
@@ -364,13 +446,13 @@ func (r *reader) way(t map[string]any) {
 		f, takes := way.Takes(name)
 		switch {
 		case given && !takes:
-			r.hold(fmt.Errorf("%s goes with way %s, not with %s", name, waysWith(name), way.Name))
+			r.hold(fmt.Errorf("%s goes with way %s, not with %s", name, waysWith(func(w decl.DeliveryWay) bool { _, ok := w.Takes(name); return ok }), way.Name))
 		case !given && f.Required:
 			r.hold(fmt.Errorf("way %s needs %s", way.Name, name))
 		}
 	}
 	if r.it.Session.New && way.New == "" {
-		r.hold(noSession(strings.TrimPrefix(r.it.Session.Folder+"/new", "/")))
+		r.hold(newWith(way))
 	}
 	if v, given := t[fieldContent]; given {
 		switch v {
@@ -390,11 +472,11 @@ func (r *reader) way(t map[string]any) {
 	}
 }
 
-// waysWith names the ways that take the field.
-func waysWith(field string) string {
+// waysWith names the ways that are so.
+func waysWith(is func(decl.DeliveryWay) bool) string {
 	var out []string
 	for _, w := range Ways {
-		if _, ok := w.Takes(field); ok {
+		if is(w) {
 			out = append(out, w.Name)
 		}
 	}

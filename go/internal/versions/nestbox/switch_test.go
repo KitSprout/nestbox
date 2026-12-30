@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
@@ -54,20 +54,14 @@ func TestInstallHandsItsSwitchToTheKeeperAndGetsTheKeepersAnswer(t *testing.T) {
 func TestASwitchWaitsForAJobThatMayNotBeCutShort(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	usage := func(on bool) func() { return func() { e.w.c.Notify(core.NotifyUsageRead, on) } }
-	trial := func(known string) func() {
-		return func() { e.Keeper.KnownGood = known; e.Keeper.Hello() }
-	}
-	keeper := func(t *ipc.KeeperTrial) func() { return func() { e.health("1.0.0", "1.0.0", t) } }
+	usage := func(on bool) func() { return func() { e.w.jobs.Set(jobs.UsageRead, on) } }
 	for _, c := range []struct {
 		job        string
 		begin, end func()
 	}{
-		{"login_renewal", func() { e.job("login", true) }, func() { e.job("login", false) }},
+		{"login_renewal", func() { e.job("login_renewal", true) }, func() { e.job("login_renewal", false) }},
 		{"backup", func() { e.job("backup", true) }, func() { e.job("backup", false) }},
 		{"usage_read", usage(true), usage(false)},
-		{"switch", trial("0.9.0"), trial("1.0.0")},
-		{"switch", keeper(&ipc.KeeperTrial{Version: "1.0.0", Attempts: 1}), keeper(nil)},
 	} {
 		c.begin()
 		e.Settle()
@@ -127,6 +121,7 @@ func TestWhatTheFirstServiceSaysOfTheNewVersion(t *testing.T) {
 		"never registered":      {firstLook{verdict: facts.Verdict{State: "starting"}, network: true, running: true, waited: true}, true, false, "not_online_after_start"},
 		"never started":         {firstLook{network: true, waited: true}, true, false, "did_not_run"},
 		"a person is needed":    {firstLook{verdict: facts.Verdict{State: "needs_action", Reason: "login_invalid"}, network: true}, true, true, "login_invalid"},
+		"no usable Claude Code": {firstLook{verdict: facts.Verdict{State: "needs_action", Reason: "claude_unavailable"}, network: true}, true, true, "claude_unavailable"},
 		"served already":        {firstLook{verdict: facts.Verdict{State: "starting", Reason: "already_served"}, network: true}, true, true, "already_served"},
 		"no network":            {firstLook{verdict: facts.Verdict{State: "down", Reason: "unreachable"}}, true, true, "unreachable"},
 		"online, probe failing": {firstLook{verdict: facts.Verdict{State: "online"}}, true, true, ""},
@@ -179,8 +174,8 @@ func TestOneServiceStartsFirstOnAnUpdatedVersionAndTheOthersOnceItIsOnline(t *te
 	if got := e.judged(); !slices.Equal(got, []ipc.SwitchCanary{{Folder: "web", OK: true}}) {
 		t.Fatalf("told the keeper %+v", got)
 	}
-	if got := e.running(); !slices.Equal(got, []string{"docs", "entry", "web"}) {
-		t.Errorf("running %v", got)
+	if got := e.running(); !slices.Equal(got, []string{"entry", "web"}) {
+		t.Errorf("running %v, and the folder that asked waits for the end", got)
 	}
 	e.Advance(2 * api.OnlineWait)
 	if n := len(e.judged()); n != 1 {
@@ -335,7 +330,7 @@ func TestASwitchThatFailedIsToldOnce(t *testing.T) {
 		"cut off":                 {switchlog.CallerUpdate, switchlog.StageConvert, switchlog.OutcomeReturned, switchlog.CodeCutOff, true, false},
 		"a full disk":             {switchlog.CallerUpdate, switchlog.StageConvert, switchlog.OutcomeReturned, switchlog.CodeNoSpace, true, false},
 		"a journal not written":   {switchlog.CallerAutomatic, switchlog.StageStart, switchlog.OutcomeReturned, switchlog.CodeNotRecorded, true, false},
-		"refused by the keeper":   {switchlog.CallerAutomatic, switchlog.StageBackup, switchlog.OutcomeFailed, switchlog.CodeFileRefused, true, false},
+		"refused by the keeper":   {switchlog.CallerUpdate, switchlog.StageBackup, switchlog.OutcomeFailed, switchlog.CodeFileRefused, true, false},
 		"an install that failed":  {switchlog.CallerInstall, switchlog.StageConvert, switchlog.OutcomeReturned, switchlog.CodeConvertFailed, true, false},
 		"an install that stayed":  {switchlog.CallerInstall, switchlog.StageStart, switchlog.OutcomeFailed, switchlog.CodeStartFailed, false, false},
 		"ended by the user":       {switchlog.CallerUpdate, switchlog.StageCheck, switchlog.OutcomeFailed, switchlog.CodeCancelled, false, false},
@@ -540,5 +535,6 @@ func TestNoOtherUpdateBeginsDuringASwitch(t *testing.T) {
 	e.wantUpgrades("during the switch", 0)
 	j.End(switchlog.OutcomeDone, "", "", coretest.Start)
 	e.SwitchGoesTo(j)
+	e.health("1.1.0", "1.1.0")
 	e.wantUpgrades("after it", 1)
 }

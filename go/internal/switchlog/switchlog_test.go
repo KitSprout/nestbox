@@ -109,6 +109,30 @@ func TestTheSharedFilesAreReadAndWrittenAsTheyAre(t *testing.T) {
 	}
 }
 
+// The record of a switch of Claude Code alone, as its warden writes it: no switch of
+// nestbox is under way by it, whether or not it has ended.
+func TestTheRecordOfASwitchOfClaudeCodeIsNoSwitchOfNestbox(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "switch.json")
+	put(t, path, string(sample(t, "switch-claude.json")))
+	j, err := Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(path, j); err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, path); compact(t, []byte(got)) != compact(t, sample(t, "switch-claude.json")) {
+		t.Errorf("the journal was written as\n%s", got)
+	}
+	for range 2 {
+		if j.Kind != KindClaude || j.Claude.To != "2.1.360" || j.UnderWay() || j.Begun() || j.Stands() || j.AtRisk() || j.Undriven() || j.WaitsIdle() {
+			t.Errorf("read as a switch under way: %+v", j)
+		}
+		j.Result = nil
+	}
+}
+
 // Fields a later version added stay in the file, in the inner objects too,
 // while a field this program takes away goes.
 func TestUnknownFieldsAreKept(t *testing.T) {
@@ -770,6 +794,74 @@ func TestWhyTheLockCannotBeTaken(t *testing.T) {
 	full := &fs.PathError{Op: "open", Path: lay.SwitchLock(), Err: syscall.ENOSPC}
 	if err := lockRefused(full); logx.CodeOf(err) != CodeNoSpace || !errors.Is(err, syscall.ENOSPC) {
 		t.Errorf("a full disk: %v, %s", err, logx.CodeOf(err))
+	}
+}
+
+// The journal of an update without a conversion, in the two stages that only it
+// has: any version that reads this form can find a host there.
+func TestTheJournalOfAnUpdateThatWaitsKeepsItsForm(t *testing.T) {
+	t.Parallel()
+	for name, waits := range map[string]bool{"switch-warden.json": false, "switch-services.json": true} {
+		path := filepath.Join(t.TempDir(), name)
+		put(t, path, string(sample(t, name)))
+		j, err := Read(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !j.Begun() || j.Converts() || j.WaitsIdle() != waits || j.Trial.Seconds != 120 || (j.Trial.EndsAt == nil) != waits {
+			t.Errorf("%s is read as %+v, %+v", name, j, j.Trial)
+		}
+		if err := Write(path, j); err != nil {
+			t.Fatal(err)
+		}
+		if got := text(t, path); compact(t, []byte(got)) != compact(t, sample(t, name)) {
+			t.Errorf("%s was written as\n%s", name, got)
+		}
+	}
+}
+
+// The stages of a switch stand in the log beside what its conversion did, and
+// neither what reads the conversions nor what keeps the last two is misled.
+func TestTheLogOfTheSwitchesHoldsTheStages(t *testing.T) {
+	t.Parallel()
+	lay := newLayout(t)
+	clk := clocktest.New(time.Date(2027, 3, 2, 14, 10, 12, 0, time.UTC))
+	step := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(id, kind string, converts bool) {
+		t.Helper()
+		j := &Journal{ID: id, Caller: CallerUpdate, Kind: kind, From: "0.5.0", To: "0.5.1", Trial: &Trial{Attempts: 1}}
+		j.Begin(StageBackup, clk.Now())
+		step(NoteStage(lay, clk, j))
+		if converts {
+			step(WriteRecord(lay, clk, id, "0.5.1", []Line{{What: "waits", Entries: 1}}))
+		}
+		step(NoteFailure(lay, clk, j, Failure{Stage: StageStart, Code: CodeStartFailed, Detail: "no hello"}))
+		j.End(OutcomeReturned, CodeStartFailed, "no hello", clk.Now())
+		step(NoteEnd(lay, clk, j))
+	}
+	run("sw-1", KindConversion, true)
+	run("sw-2", KindRolling, false)
+	run("sw-3", KindConversion, true)
+	if id, lines, err := LastConversion(lay); id != "sw-3" || len(lines) != 1 || err != nil {
+		t.Errorf("the last conversion: %s, %+v, %v", id, lines, err)
+	}
+	if lines, err := ReadRecord(lay, "sw-1"); len(lines) != 1 || err != nil {
+		t.Errorf("the one before: %+v, %v", lines, err)
+	}
+	log := text(t, lay.SwitchLog())
+	for _, want := range []string{`"op":"switch.stage"`, `"op":"switch.fail"`, `"op":"switch.end"`} {
+		if strings.Count(log, want) != 3 {
+			t.Errorf("%s stands %d times in\n%s", want, strings.Count(log, want), log)
+		}
+	}
+	run("sw-4", KindConversion, true)
+	if log = text(t, lay.SwitchLog()); strings.Contains(log, "sw-1") || strings.Contains(log, "sw-2") || strings.Count(log, "sw-3") < 4 {
+		t.Errorf("after one more conversion:\n%s", log)
 	}
 }
 

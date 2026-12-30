@@ -79,13 +79,7 @@ func (h *handle) Handle(op string, fn Handler) { h.serve(op, fn) }
 // serve is Handle for the core itself, which serves the operation of each kind of
 // change by the kind.
 func (h *handle) serve(op string, fn Handler) {
-	if _, ok := h.w.ops[op]; !ok {
-		panic(fmt.Sprintf("module %s handles operation %q, which no module declares", h.module, op))
-	}
-	if _, dup := h.w.routes[op]; dup {
-		panic(fmt.Sprintf("operation %q has two handlers", op))
-	}
-	h.w.routes[op] = fn
+	h.w.router.Serve(h.module, op, fn)
 }
 
 func (h *handle) Notify(name string, data any) { h.w.notify(name, data) }
@@ -185,7 +179,16 @@ func OnUpdate(fn func(r *UpdateRequest)) Subscription {
 // kind Callback and Apply run.
 func OnIdle(name string, fn func(of ipc.Service, data json.RawMessage)) Subscription {
 	return Subscription{func(h *handle) {
-		h.w.idleFns[h.module+"."+name] = func(of ipc.Service, data []byte) { fn(of, data) }
+		h.w.holds.OnIdle(h.module+"."+name, func(of ipc.Service, data []byte) { fn(of, data) })
+	}}
+}
+
+// OnIdleOfAll is OnIdle for what ends the folder's sessions that nestbox opened as well:
+// it waits until these are idle too.
+func OnIdleOfAll(name string, fn func(of ipc.Service, data json.RawMessage)) Subscription {
+	return Subscription{func(h *handle) {
+		OnIdle(name, fn).add(h)
+		h.w.holds.OfAll(h.module + "." + name)
 	}}
 }
 
@@ -213,20 +216,20 @@ func (h *handle) writes(f facts.Fact) bool {
 	return true
 }
 
-// Publish writes a fact this module owns. Busy and the restart block have no one writer: it is the
+// Publish writes a fact this module owns. Busy has no one writer: it is the
 // "or" of its sources, and a change of it runs the actions waiting for idle.
 // A folder's enabled fact, or its removal, changes the keeper's desired
 // state; a removal also drops the folder's holds.
 func (h *handle) Publish(u facts.Update) {
 	f := u.Fact()
-	if f == 0 || f != facts.Fact(facts.FactBusy) && f != facts.FactRestartBlock && !h.writes(f) {
+	if f == 0 || f != facts.Fact(facts.FactBusy) && !h.writes(f) {
 		return
 	}
 	c := h.w.facts.Apply(u)
 	h.w.changed(c)
 	if f == facts.FactEnabled && (c != nil || u.Removes()) {
 		if u.Removes() {
-			h.w.dropHolds(ipc.Folder(u.Key()))
+			h.w.holds.Drop(ipc.Folder(u.Key()))
 		}
 		h.w.stateDirty = true
 	}
@@ -316,14 +319,15 @@ func (w *Warden) changed(c *facts.Change) {
 		w.book.OnPurpose(ipc.Folder(c.Key)) // only the user enables a folder
 	}
 	process := c.Fact == facts.Fact(facts.FactService)
-	if c.Fact == facts.Fact(facts.FactBusy) && c.New == false || process && len(w.waits[c.Service]) > 0 {
+	if c.Fact == facts.Fact(facts.FactBusy) && c.New == false || process && w.holds.Waiting(c.Service) {
 		// Idle, or a held service ended: the waiting actions may run.
-		w.post(func() { w.serviceIdle(c.Service) })
+		w.post(func() { w.holds.Idle(c.Service) })
+	}
+	if c.Fact == facts.FactBusyOpened && c.New == false {
+		w.holds.CheckIdle(ipc.Folder(c.Key))
 	}
 	if c.Fact == facts.FactSwitch {
-		for of := range w.waits { // what waited for the end of the switch
-			w.checkIdle(of)
-		}
+		w.holds.CheckAll() // what waited for the end of the switch
 	}
 	if process && !w.kinds[c.Service.Kind].SpecAtOnce {
 		w.stateDirty = true // a spec held aside goes once the service is not running

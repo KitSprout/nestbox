@@ -9,8 +9,10 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/question"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/store"
@@ -40,7 +42,7 @@ func (w *world) idle(id, folder, seq string, ago time.Duration) {
 }
 
 func (w *world) said(id string, ago time.Duration) {
-	w.talks[id] = core.Talk{Said: w.h.Clock.Now().Add(-ago), Signalled: w.h.Clock.Now().Add(-ago)}
+	w.talks[id] = records.Talk{Said: w.h.Clock.Now().Add(-ago), Signalled: w.h.Clock.Now().Add(-ago)}
 }
 
 // lineTaken has the session's hook take the newest line, which it gives the text of.
@@ -67,7 +69,7 @@ func (w *world) box(folder, session string) {
 func (w *world) answered(folder, session, a string) {
 	w.said(session, 0)
 	w.h.Signal(folder, session, "PostToolUse", map[string]any{"tool_name": "AskUserQuestion",
-		"tool_response": map[string]any{"questions": []any{"Bring it in", "Later"}, "answers": map[string]string{"q": a}}})
+		"tool_response": map[string]any{"questions": []any{"Bring it in", "Later"}, "answers": map[string]string{question.Text(folder, 1, "box/web/1"): a}}})
 }
 
 // answer answers the box and gives what the hook brings with it.
@@ -120,7 +122,7 @@ func TestTheUserIsAskedAsSoonAsTheSessionIsIdleAndTheAnswerBringsTheMessagesIn(t
 		t.Fatalf("lines %q", w.lines)
 	}
 	text := w.lineTaken("notes", "n1")
-	if !strings.Contains(text, `"notes: 1 message waiting, from box/web/1. Bring it in now?"`) || strings.Contains(text, "the build is red") {
+	if !strings.Contains(text, `"notes: 1 message waiting, from web/1. Bring it in now?"`) || strings.Contains(text, "the build is red") {
 		t.Fatalf("the text that asks: %s", text)
 	}
 	w.box("notes", "n1")
@@ -128,7 +130,7 @@ func TestTheUserIsAskedAsSoonAsTheSessionIsIdleAndTheAnswerBringsTheMessagesIn(t
 		t.Fatalf("next: %s", w.next(first))
 	}
 	second := w.mustSend("w1", "n1", "and the docs")
-	w.h.Advance(14 * time.Hour)
+	w.h.Advance(3 * time.Hour)
 	w.wantLines(1, "with the box up")
 	if w.state(first) != "unread" {
 		t.Fatalf("the message %s", w.state(first))
@@ -294,14 +296,14 @@ func TestARestartOfTheWardenKeepsAQuestionAtEachOfItsStages(t *testing.T) {
 	w.restart() // before the box
 	w.box("notes", "n1")
 	w.restart()
-	w.h.Advance(14 * time.Hour)
+	w.h.Advance(3 * time.Hour)
 	w.wantLines(1, "with the box up")
 	if got := w.answer("notes", "n1", "Bring it in"); !strings.Contains(got, "the build is red") {
 		t.Fatalf("the answer brings %q", got)
 	}
 	w.turnEnds("notes", "n1")
 	w.restart()
-	w.h.Advance(14 * time.Hour)
+	w.h.Advance(3 * time.Hour)
 	w.wantLines(1, "after the answer")
 	if w.state(id) != "read" {
 		t.Fatalf("the message is %s", w.state(id))
@@ -363,10 +365,7 @@ func TestAnAutomaticMessageBeginsATurnAtItsArrival(t *testing.T) {
 		t.Fatalf("the message is %s", w.state(id))
 	}
 	w.mustSend("w1", "n1", "one more")
-	w.h.Advance(5 * time.Minute)
-	w.wantLines(1, "while its turn runs")
-	w.turnEnds("notes", "n1")
-	w.wantLines(2, "after it")
+	w.wantLines(2, "while its turn runs")
 }
 
 func TestThereIsNoLimitToTheTurnsInAnHourAndRepliesBeginThemToo(t *testing.T) {
@@ -391,7 +390,7 @@ func TestScheduledMessagesGatherAndComeInTogetherAtTheItemsTime(t *testing.T) {
 	t.Parallel()
 	w := lineWorld(t, "defaults.deliver = [{way = \"scheduled\", timing = {every = \"30m\"}, session = \"notes/1\"}]\n")
 	now := w.h.Clock.Now().In(time.Local)
-	next := now.Truncate(30 * time.Minute).Add(30 * time.Minute)
+	next := now.Truncate(time.Minute).Add(time.Duration(30-now.Minute()%30) * time.Minute) // by the zone's clock
 	first := w.mustSend("w1", "notes", "first")
 	if w.next(first) == "" || !strings.HasPrefix(w.next(first), "scheduled ") {
 		t.Fatalf("next: %q", w.next(first))
@@ -494,17 +493,25 @@ func TestNothingIsWrittenInTheFirstMinuteOfTheWarden(t *testing.T) {
 	w.wantLines(1, "after it")
 }
 
-func TestALineIsWrittenOnlyWhileTheSessionIsStillIdle(t *testing.T) {
+// Between the look at the sessions and the writing a session can begin a turn: a question
+// waits for its end, a delivery is taken up in it. One that waits for the user by then is
+// given neither.
+func TestALineIsWrittenOnlyWhileTheSessionTakesIt(t *testing.T) {
 	t.Parallel()
-	w := lineWorld(t, automatic)
-	w.reads, w.turned = 0, "n1"
-	w.mustSend("w1", "n1", "x")
-	if w.reads != 2 || len(w.lines) != 0 {
-		t.Fatalf("%d reads, lines %q", w.reads, w.lines)
+	for _, c := range []struct {
+		settings, becomes string
+		lines             int
+	}{{asksFirst, "busy", 0}, {automatic, "busy", 1}, {automatic, "waiting", 0}, {asksFirst, "waiting", 0}} {
+		w := lineWorld(t, c.settings)
+		w.reads, w.turned, w.turnedTo = 0, "n1", c.becomes
+		w.mustSend("w1", "n1", "x")
+		if w.reads != 2 || len(w.lines) != c.lines {
+			t.Fatalf("%s: %d reads, lines %q", c.becomes, w.reads, w.lines)
+		}
+		w.turned = ""
+		w.h.Advance(2 * time.Minute)
+		w.wantLines(1, "once idle again")
 	}
-	w.turned = ""
-	w.h.Advance(2 * time.Minute)
-	w.wantLines(1, "once idle again")
 }
 
 func TestTheAnswersMessagesComeWhateverTheOrderOfTheHooks(t *testing.T) {
@@ -559,7 +566,7 @@ func TestAMessageHandedOverGoesByTheListOfWhereItGoes(t *testing.T) {
 	w.answer("notes", "n1", "Later")
 	w.turnEnds("notes", "n1")
 	out, err := w.m.Reassign(id, "w1", inbox.Source{}, true)
-	if err != nil || out.Delivery != inbox.DeliverySubscribed || out.Next == nil || out.Next.What != extension.NextAsk {
+	if err != nil || out.Delivery != inbox.DeliverySubscribed || out.Next == nil || out.Next.What != extform.NextAsk {
 		t.Fatalf("%+v %v", out, err)
 	}
 	w.h.Settle()
@@ -591,9 +598,10 @@ func TestAListThatIsSetAnewIsCheckedAgainstTheSessionsAndSaysWhatItDoes(t *testi
 	w.idle("n2", "notes", "2", 0)
 	w.end("n2")
 	for value, want := range map[string]string{
-		`[{way = "automatic", session = "notes/99"}]`:  "item 1: there is no session notes/99; it is one of notes/1",
-		`[{way = "automatic", session = "notes/2"}]`:   "item 1: there is no session notes/2; it is one of notes/1",
-		`[{way = "automatic", session = "notes/new"}]`: `item 1: session "notes/new" is no session: it is an address such as git/3`,
+		`[{way = "automatic", session = "notes/99"}]`:  "item 1: there is no session notes/99; it is one of notes/1, notes/new",
+		`[{way = "automatic", session = "notes/2"}]`:   "item 1: there is no session notes/2; it is one of notes/1, notes/new",
+		`[{way = "automatic", session = "notes/new"}]`: "",
+		`[{way = "automatic", session = "docs/new"}]`:  `item 1: session names the folder "docs", which is not listed`,
 		`[{way = "automatic", session = "notes/1"}]`:   "",
 	} {
 		err := core.SettingRefused(w.c, "folder.deliver", "notes", "[]", value)
@@ -609,7 +617,7 @@ func TestAListThatIsSetAnewIsCheckedAgainstTheSessionsAndSaysWhatItDoes(t *testi
 	}
 	w.settings(w.h.Layout.HostSettings, "defaults.deliver = [{way = \"next_turn\", session = \"notes/1\"}]\n")
 	got := w.c.SettingSays("defaults.deliver", "")
-	if !strings.HasPrefix(got, "2 messages are waiting and come in by item 1, the oldest from ") || !strings.HasSuffix(got, "Once notes/1 is archived, its messages wait in the inbox until an item names another session.") {
+	if !strings.HasPrefix(got, "2 messages are waiting and come in by item 1, the oldest from ") || !strings.HasSuffix(got, "Once notes/1 is archived, its messages wait in the inbox until an item names another session. Nothing tells you of messages that wait so; 'nestbox settings set inbox.notice.way next_turn' has nestbox do it.") {
 		t.Errorf("%q", got)
 	}
 	w.settings(w.h.Layout.HostSettings, "defaults.deliver = [{way = \"next_turn\", session = \"web/1\"}]\n")
@@ -756,7 +764,7 @@ func TestWhatDoesNotFitAfterTheAnswerIsNotAskedAboutAgainAtOnce(t *testing.T) {
 func TestAMessageWhoseNoteFillsTheTextIsNamedOnce(t *testing.T) {
 	t.Parallel()
 	w := lineWorld(t, automatic)
-	cred := w.install("ci", extension.HandlingTask, strings.Repeat("w", 8900), "notes")
+	cred := w.install("ci", extform.HandlingTask, strings.Repeat("w", 8900), "notes")
 	got, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "box/notes/1", Text: "red"})
 	if e != nil {
 		t.Fatal(e)

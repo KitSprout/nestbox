@@ -27,7 +27,7 @@ type Manifest struct{ Load string }
 func Load(dir string) *Manifest       { return nil }
 func Parse(text []byte) *Manifest     { return nil }
 `,
-		"go/internal/extension/extension.go": `package extension
+		"go/internal/extform/extform.go": `package extform
 
 import "nestbox/internal/layout"
 
@@ -47,16 +47,25 @@ func (Handing) Do(lay layout.Layout) {}
 func Open(lay layout.Layout, name string) *Installed { return nil }
 func Address(name string) string                     { return name }
 `,
+		"go/internal/extensions/placed/placed.go": `package placed
+
+import "nestbox/internal/layout"
+
+func Open(lay layout.Layout) {}
+func Name() string            { return "" }
+`,
 		"go/internal/" + reader + "/reader.go": "package " + reader + `
 
 import (
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/placed"
+	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
 
 var (
-	_ extension.Installed
+	_ = placed.Name
+	_ extform.Installed
 	_ layout.Layout
 	_ manifest.Manifest
 )
@@ -73,20 +82,21 @@ func TestAPackageThatGoesToTheExtensionsFilesItselfIsSeenByWhatItUses(t *testing
 		reader, body string
 		want         []string // of the one failure; none: none
 	}{
-		"an extension opened":        {"online", `extension.Open(layout.Layout{}, "x")`, []string{"internal/online goes to the extensions' files itself (extension.Open)", "reader.go:16:"}},
-		"a function taken as value":  {"online", `open := extension.Open; _ = open`, []string{"(extension.Open)"}},
-		"a method with the layout":   {"online", `extension.Handing{}.Do(layout.Layout{})`, []string{"(extension.Do)"}},
-		"a struct with the layout":   {"online", `_ = extension.Steps{}`, []string{"(extension.Steps)"}},
+		"by a part of their module":  {"online", `placed.Open(layout.Layout{})`, []string{"(placed.Open)"}},
+		"an extension opened":        {"online", `extform.Open(layout.Layout{}, "x")`, []string{"internal/online goes to the extensions' files itself (extform.Open)", "reader.go:18:"}},
+		"a function taken as value":  {"online", `open := extform.Open; _ = open`, []string{"(extform.Open)"}},
+		"a method with the layout":   {"online", `extform.Handing{}.Do(layout.Layout{})`, []string{"(extform.Do)"}},
+		"a struct with the layout":   {"online", `_ = extform.Steps{}`, []string{"(extform.Steps)"}},
 		"their folder":               {"online", `_ = layout.Layout{}.Extensions()`, []string{"(Layout.Extensions)"}},
 		"a manifest loaded":          {"online", `manifest.Load("x")`, []string{"(manifest.Load)"}},
 		"the manifest's file":        {"online", `_ = manifest.File`, []string{"(manifest.File)"}},
 		"the record's file":          {"online", `_ = "extensions/x/record.json"`, []string{"(record.json)"}},
 		"the manifest's file, named": {"online", `_ = "x/nestbox-extension.json"`, []string{"(nestbox-extension.json)"}},
-		"more than its row":          {"cli", `extension.Open(layout.Layout{}, "x")`, []string{"internal/cli goes to the extensions' files itself (extension.Open)"}},
-		"what is known of one":       {"online", `var x *extension.Installed; _ = x.State(); _ = extension.Address("x")`, nil},
+		"more than its row":          {"cli", `extform.Open(layout.Layout{}, "x")`, []string{"internal/cli goes to the extensions' files itself (extform.Open)"}},
+		"what is known of one":       {"online", `var x *extform.Installed; _ = x.State(); _ = extform.Address("x")`, nil},
 		"another place, a text read": {"online", `_ = layout.Layout{}.Logs(); _ = manifest.Parse(nil).Load`, nil},
-		"their module":               {"extensions", `extension.Open(layout.Layout{}, "x")`, nil},
-		"the test support":           {"coretest", `extension.Open(layout.Layout{}, "x")`, nil},
+		"their module":               {"extensions", `extform.Open(layout.Layout{}, "x")`, nil},
+		"the test support":           {"coretest", `extform.Open(layout.Layout{}, "x")`, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -108,10 +118,10 @@ func TestAPackageThatGoesToTheExtensionsFilesItselfIsSeenByWhatItUses(t *testing
 }
 
 func TestTheTableOfWhoReadsTheExtensionsHasNothingThatIsNotUsed(t *testing.T) {
-	table := []extReader{{"mcp", []string{"extension.List", "extension.Open"}, "why"}, {"gone", []string{"extension.Open"}, "why"}}
-	found := map[string]map[string]string{"mcp": {"extension.Open": "a.go:1:1"}}
+	table := []extReader{{"mcp", []string{"extform.List", "extform.Open"}, "why"}, {"gone", []string{"extform.Open"}, "why"}}
+	found := map[string]map[string]string{"mcp": {"extform.Open": "a.go:1:1"}}
 	p := extReaderProblems(table, found, true)
-	if len(p) != 2 || !hasProblem(p, "internal/mcp uses extension.List no more") || !hasProblem(p, "internal/gone uses extension.Open no more") {
+	if len(p) != 2 || !hasProblem(p, "internal/mcp uses extform.List no more") || !hasProblem(p, "internal/gone uses extform.Open no more") {
 		t.Errorf("%q", p)
 	}
 	if p := extReaderProblems(table, found, false); len(p) != 0 {

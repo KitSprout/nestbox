@@ -19,6 +19,7 @@ import (
 // Texts is what the texts of every tool are made with.
 type Texts struct {
 	Host, Home string
+	HostWas    []string // the host's earlier names
 	Decls      []*decl.Decl
 	Now        func() time.Time
 }
@@ -31,6 +32,8 @@ type Text struct {
 	filtered bool   // an argument narrows the list
 	limit    int    // the most rows shown; 0 for all
 	Before   string // a line in front of the text
+	// After gives the paragraph below it, of the reply; nil for none.
+	After func(json.RawMessage) string
 }
 
 // notFilters are the arguments of a list's tool that narrow nothing.
@@ -88,6 +91,10 @@ func (t *Text) Of(data any) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	after := ""
+	if t.After != nil {
+		after = t.After(reply)
+	}
 	c := t.command
 	answered := c.JSON != nil && c.Shaped() && !c.TextOfReply
 	if answered {
@@ -101,8 +108,15 @@ func (t *Text) Of(data any) (string, error) {
 		out.Line(0, 0, t.Before)
 		out.Blank()
 	}
+	below := func() {
+		if after != "" {
+			out.Blank()
+			out.Line(0, 0, after)
+		}
+	}
 	if c.List == nil {
 		err = c.Render(reply, out)
+		below()
 		return b.String(), err
 	}
 	member := c.List.Rows
@@ -127,8 +141,12 @@ func (t *Text) Of(data any) (string, error) {
 	}
 	textfmt.ListText{Out: out, Zone: time.Local, Now: t.w.Now(), Home: t.w.Home, Full: t.verbose}.Show(c.List, obj, rows, t.filtered)
 	if more := total - len(rows); more > 0 {
+		if c.List.Below != nil {
+			out.Blank()
+		}
 		out.Line(0, 0, fmt.Sprintf("... %d more (limit takes up to %d)", more, coredecl.ListMaxRows))
 	}
+	below()
 	return b.String(), nil
 }
 
@@ -136,6 +154,7 @@ func (t *Text) Of(data any) (string, error) {
 func (w Texts) sessionOut(b *strings.Builder) *textfmt.Out {
 	out := textfmt.New(b, textfmt.Plain, 0)
 	out.ForSession(w.toolOf)
+	out.OfHost(append([]string{w.Host}, w.HostWas...)...)
 	return out
 }
 

@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -219,8 +220,8 @@ func TestARestoreInTheEntryTakesItsThreeFieldsAlone(t *testing.T) {
 		`{"session":"w0","to":"restored"}`:           "The field to needs an absolute path.",
 		`{"session":7}`:                              "The content of a restore has session or folder, and to, each a text.",
 		`{"folder":"nosuch"}`:                        "This host has no folder nosuch (listed, the entry or removed); nestbox folders lists them.",
-		`{"session":"nosuch"}`:                       "The backups hold no session nosuch; give one of: box/entry/1, box/web/1.",
-		`{"session":"w0"}`:                           "All 1 backed-up files of session box/web/1 are already in place with the backup's content.",
+		`{"session":"nosuch"}`:                       "The backups hold no session nosuch; give one of: entry/1, web/1.",
+		`{"session":"w0"}`:                           "All 1 backed-up files of session web/1 are already in place with the backup's content.",
 		`{"session":"w0","to":"` + r.dest + `/x"}`:   "Nothing can be restored: " + r.dest + "/x overlaps the backup destination; choose a folder that is neither inside it nor holds it",
 	} {
 		if e := failure(t, r.inEntry(json.RawMessage(content))); e.Message != want {
@@ -437,6 +438,35 @@ func TestARestoreInTheProjectFolderThatIsGoneMakesItAnew(t *testing.T) {
 	r.holds(r.memory, "old\n")
 }
 
+func TestASessionIsRestoredByItsAddressWithAnyNameOfTheHostOrNone(t *testing.T) {
+	r := newRestoring(t, 2)
+	r.w.folders.HostNames = []string{"attic", "box"}
+	r.w.sessions[0].Address = "attic/web/1" // it began before the host was renamed
+	for id, names := range map[string][]string{
+		"w0": {"web/1", "box/web/1", "attic/web/1", "w0"},
+		"w1": {"web/2", "box/web/2", "attic/web/2"},
+	} {
+		for _, name := range names {
+			for by, ask := range map[string]func(any) api.Response{"the tool": r.inEntry, "the command": r.atTerminal} {
+				p := r.proposed(ask(backup.RestoreContent{Session: name, To: "~/restored"}))
+				if !strings.Contains(p.Statement, id+".jsonl") {
+					t.Errorf("%s, by %s:\n%s", name, by, p.Statement)
+				}
+			}
+		}
+	}
+	// Its text is short; what it is of, by which two restores are the same, is whole.
+	p := r.proposed(r.inEntry(backup.RestoreContent{Session: "w0", To: "~/restored"}))
+	if p.Target != "session attic/web/1" || !strings.HasPrefix(p.What, "restore session web/1 (") || !strings.HasPrefix(p.Statement, "Restore session web/1 (") {
+		t.Errorf("of %q: %s\n%s", p.Target, p.What, p.Statement)
+	}
+	for _, name := range []string{"shed/web/1", "web/3", "box/web"} {
+		if a := r.inEntry(backup.RestoreContent{Session: name}); a.OK || !strings.Contains(a.Error.Message, name) {
+			t.Errorf("%s: %+v", name, a.Error)
+		}
+	}
+}
+
 func TestAReplacedLinkIsNamedAsOneAndKept(t *testing.T) {
 	r := newRestoring(t, 1)
 	elsewhere := filepath.Join(r.h.Layout.Home, "elsewhere.jsonl")
@@ -467,13 +497,13 @@ func TestTheFilesOfASessionInProgressAreLeftOut(t *testing.T) {
 	r.state("w0", true)
 	p := r.proposed(r.inEntry(backup.RestoreContent{Folder: "web"}))
 	if !strings.HasPrefix(p.Statement, "Restore folder web (3 files) to its original place and replace 2 files there.") ||
-		!strings.Contains(p.Statement, "\nLeft out, in progress: session box/web/1 (1 file)") {
+		!strings.Contains(p.Statement, "\nLeft out, in progress: session web/1 (1 file)") {
 		t.Errorf("the statement:\n%s", p.Statement)
 	}
 	r.state("w0", false)
 	r.state("w1", true)
 	st := r.confirmed(p.ID)
-	if st.State != "applied" || !strings.HasSuffix(st.Outcome, " Left out, since in progress: session box/web/1 (1 file) and session box/web/2 (1 file).") {
+	if st.State != "applied" || !strings.HasSuffix(st.Outcome, " Left out, since in progress: session web/1 (1 file) and session web/2 (1 file).") {
 		t.Errorf("%s: %s %s", st.State, st.Outcome, st.Reason)
 	}
 	for i, want := range []string{"newer\n", "newer\n", "old\n"} {
@@ -701,6 +731,10 @@ func TestARestoreIsNotCutOffByARestart(t *testing.T) {
 	if st := r.confirmed(p.ID); st.State != "applying" || !strings.Contains(st.Reason, "waits for the switch") {
 		t.Errorf("%s: %s", st.State, st.Reason)
 	}
+	r.h.Advance(5 * time.Minute) // as long as two trials take: it waits, and nothing failed
+	if n := len(r.h.EventsOf("change_apply_stalled")); n != 0 {
+		t.Errorf("%d events tell of a change that fails", n)
+	}
 	r.holds(r.transcripts[0], "newer\n")
 	j.End(switchlog.OutcomeDone, "", "", r.h.Clock.Now())
 	r.h.SwitchGoesTo(j)
@@ -810,5 +844,61 @@ func TestUndoingARestoreNamesWhatItAddedToo(t *testing.T) {
 	if !strings.Contains(e.Message, "The file it replaced is kept as ") ||
 		!strings.HasSuffix(e.Message, " Where no file was it wrote "+r.home(r.transcripts[1])+"; to be without them, delete them.") {
 		t.Errorf("%s", e.Message)
+	}
+}
+
+// Of a backup that is given up the copies stay that a kept one names: a session that
+// has not changed since is restored from there by the newest.
+func TestASessionIsRestoredFromTheCopyInABackupThatWasGivenUp(t *testing.T) {
+	r := newRestoring(t, 2) // the first backup, of w0, w1 and more, each "old"
+	r.w.settings(r.h, "[backup]\ndestination = \""+r.dest+"\"\nkeep_count = 2\nkeep_age = \"1h\"\n", "")
+	for _, text := range []string{"newer\n", "newest\n"} {
+		r.h.Advance(2 * time.Hour)
+		write(t, r.transcripts[1], text)
+		if a := r.h.Call(coretest.Terminal(), true, backup.OpBackupNow, nil); !a.OK {
+			t.Fatalf("backup now: %+v", a.Error)
+		}
+	}
+	dirs := runDirs(t, r.dest)
+	if len(dirs) != 3 {
+		t.Fatalf("run folders %v, want the first one's too", dirs)
+	}
+	first := filepath.Join(r.dest, "box", dirs[0])
+	in := func(run, transcript string) string {
+		rel, err := filepath.Rel(r.h.Layout.ConfigDir, transcript)
+		must(t, err)
+		return filepath.Join(run, rel)
+	}
+	r.holds(filepath.Join(first, "manifest.json"), "")
+	r.holds(in(first, r.transcripts[1]), "")
+	r.holds(in(first, r.transcripts[0]), "old\n")
+	for _, later := range dirs[1:] {
+		r.holds(in(filepath.Join(r.dest, "box", later), r.transcripts[0]), "") // copied once only
+	}
+
+	must(t, os.Remove(r.transcripts[0]))
+	p := r.proposed(r.atTerminal(backup.RestoreContent{Session: "w0"}))
+	if st := r.confirmed(p.ID); st.State != "applied" {
+		t.Errorf("the restore: %+v", st)
+	}
+	r.holds(r.transcripts[0], "old\n")
+	r.holds(r.transcripts[1], "newest\n")
+}
+
+// A new version on trial, which no journal names, is waited for in the same way.
+func TestARestoreWaitsForATrial(t *testing.T) {
+	r := newRestoring(t, 1)
+	write(t, r.transcripts[0], "newer\n")
+	p := r.proposed(r.inEntry(backup.RestoreContent{Session: "w0"}))
+	r.w.jobs.Set(jobs.Switch, true)
+	r.h.Settle()
+	if st := r.confirmed(p.ID); st.State != "applying" {
+		t.Errorf("%s: %s", st.State, st.Reason)
+	}
+	r.holds(r.transcripts[0], "newer\n")
+	r.w.jobs.Set(jobs.Switch, false)
+	r.h.Advance(time.Minute)
+	if st := r.stateOf(p.ID); st.State != "applied" {
+		t.Errorf("after it %s: %s", st.State, st.Reason)
 	}
 }

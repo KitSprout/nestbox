@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
@@ -19,7 +21,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
@@ -28,8 +30,6 @@ import (
 	"nestbox/internal/resources"
 	"nestbox/internal/settings"
 	"nestbox/internal/sysinfo"
-
-	"golang.org/x/sys/unix"
 )
 
 const mb = 1 << 20
@@ -70,6 +70,7 @@ type rigOpts struct {
 	limits  string // the lines of [limits]
 	extra   string // more text for host.toml
 	folders []string
+	takes   func(worker string) time.Duration
 	before  func(lay layout.Layout)
 	logs    resources.Logs
 	keeper  int // the keeper's pid
@@ -101,7 +102,7 @@ func newRig(t *testing.T, o rigOpts) *rig {
 		opts = append(opts, resources.WithLogs(o.logs))
 	}
 	r.mod = resources.New(opts...)
-	r.h = coretest.New(t, coretest.Options{Folders: o.folders, KeeperPID: o.keeper, Before: func(lay layout.Layout) {
+	r.h = coretest.New(t, coretest.Options{Folders: o.folders, KeeperPID: o.keeper, WorkerTakes: o.takes, Before: func(lay layout.Layout) {
 		writeSettings(t, lay, o)
 		if o.before != nil {
 			o.before(lay)
@@ -740,7 +741,7 @@ func TestTheLogOfAnExtensionsServiceIsMeasuredWithoutItsData(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(extdir.Head("notes", "1.0.0", "b")+`, "service": {"run": ["sh"]}}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := coretest.SaveExtension(lay, "notes", extension.Record{ServiceAsked: true, Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
+		if err := coretest.SaveExtension(lay, "notes", extform.Record{ServiceAsked: true, Source: extform.Source{Kind: extform.FromFolder, Address: dir}}); err != nil {
 			t.Fatal(err)
 		}
 		file(t, coretest.Start, lay.ServiceLog("extension", "notes"), 2*mb, 0)
@@ -753,7 +754,7 @@ func TestTheLogOfAnExtensionsServiceIsMeasuredWithoutItsData(t *testing.T) {
 	}
 	// The list of the extensions has the same figure.
 	var logs *int64
-	core.Extensions(r.p.c).Listed("notes", func(rows []extension.Listed, err error) {
+	core.Extensions(r.p.c).Listed("notes", func(rows []extform.Listed, err error) {
 		if err == nil && len(rows) == 1 && rows[0].Service != nil {
 			logs = rows[0].Service.LogsMB
 		}
@@ -803,8 +804,8 @@ func TestAFigureThatCannotBeReadIsUnknownNeverAGuess(t *testing.T) {
 	r.h.Advance(time.Minute)
 	doc := r.status()
 	for _, folder := range []string{"web", "fresh"} {
-		if v := doc.Folders[folder]["memory_mb"].Value; v != statusdoc.Unknown {
-			t.Errorf("%s memory %v, want unknown", folder, v)
+		if v := doc.Folders[folder]["memory_mb"]; v.Value != nil || !v.Unread {
+			t.Errorf("%s memory %+v, want unread", folder, v)
 		}
 	}
 }
@@ -817,7 +818,7 @@ func TestTheSizeOfClaudeCodesOwnFilesOutsideTheDataLocationIsShownAndLeftAlone(t
 		file(t, coretest.Start, child, 2*mb, 9000*time.Hour)
 		file(t, coretest.Start, spawn, mb, 9000*time.Hour)
 	}})
-	got, ok := r.status().Host["claude_logs_outside"]
+	got, ok := r.status().Host["resources.claude_logs_outside"]
 	if !ok {
 		t.Fatal("no claude_logs_outside")
 	}
@@ -835,7 +836,7 @@ func TestTheSizeOfClaudeCodesOwnFilesOutsideTheDataLocationIsShownAndLeftAlone(t
 func TestTheFilesOutsideCarryTheLogTotalCapAsSet(t *testing.T) {
 	for limits, want := range map[string]any{`log_retention = "48h"`: 500, "log_total_mb = 800": 800, `log_total_mb = "off"`: nil} {
 		r := newRig(t, rigOpts{limits: limits})
-		got, ok := r.status().Host["claude_logs_outside"]
+		got, ok := r.status().Host["resources.claude_logs_outside"]
 		if !ok {
 			t.Fatalf("%s: no claude_logs_outside", limits)
 		}
@@ -1085,5 +1086,35 @@ log_retention = "24h"`, before: func(lay layout.Layout) {
 	}
 	if fi, err := os.Stat(other); err == nil && fi.Size() != 0 {
 		t.Error("an old log of another kind stayed whole")
+	}
+}
+
+// Before the first reading nothing is known, which is not that it could not be read.
+func TestWhatWasNotMeasuredYetIsNoneAndNotUnread(t *testing.T) {
+	r := newRig(t, rigOpts{folders: []string{"web"}, takes: func(string) time.Duration { return time.Second }})
+	look := func(when string, measured bool) {
+		t.Helper()
+		doc := r.status()
+		for name, v := range map[string]statusdoc.Value{"memory_mb": doc.Folders["web"]["memory_mb"], "logs_mb": doc.Folders["web"]["logs_mb"],
+			"claude_logs_outside": doc.Host["resources.claude_logs_outside"]} {
+			if (v.Value != nil) != measured || v.Unread || v.Source == "" {
+				t.Errorf("%s: %s %+v", when, name, v)
+			}
+		}
+	}
+	look("before a reading", false)
+	r.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
+	r.h.Advance(2 * time.Minute)
+	look("after it", true)
+}
+
+func TestAFolderOfClaudeCodesFilesThatCannotBeReadIsNamed(t *testing.T) {
+	r := newRig(t, rigOpts{before: func(lay layout.Layout) {
+		if err := errors.Join(os.RemoveAll(lay.ConfigDir), os.MkdirAll(filepath.Dir(lay.ConfigDir), 0o700), os.WriteFile(lay.ConfigDir, nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	if v := r.status().Host["resources.claude_logs_outside"]; v.Value != nil || !v.Unread {
+		t.Errorf("%+v", v)
 	}
 }

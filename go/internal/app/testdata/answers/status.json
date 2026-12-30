@@ -4,17 +4,27 @@
   "observed_at": "2026-12-31T09:30:00Z",
   "zone": "+08:00",
   "summary": "online",
-  "nestbox_version": "1.0.0",
+  "nestbox": {
+    "version": "1.0.0",
+    "switch": null,
+    "not_read": []
+  },
   "claude_code": {
-    "state": "ok",
-    "reason": null,
     "version": "2.1.352",
-    "pending_version": "2.1.353",
-    "rollout": "canary"
+    "state": "ok",
+    "switch": {
+      "to": "2.1.353",
+      "stage": "canary",
+      "since": "2026-12-31T09:28:00Z",
+      "ends_at": "2026-12-31T09:33:00Z",
+      "waiting_for": null,
+      "folders": [],
+      "unsettled": null
+    },
+    "not_read": []
   },
   "keeper": {
     "state": "running",
-    "since": "2026-12-31T08:00:00Z",
     "not_read": []
   },
   "logins": [
@@ -28,16 +38,27 @@
           "later"
         ]
       },
-      "account_changed": false,
       "not_read": []
     }
   ],
-  "unread_messages": {
-    "count": 2
+  "inbox": {
+    "unclaimed": 2,
+    "failed": 1,
+    "not_read": []
   },
-  "late_reports": 1,
-  "pending_changes": 3,
-  "not_read": [],
+  "extensions": {
+    "problem": [
+      "notes"
+    ],
+    "late_reports": [
+      "post"
+    ],
+    "not_read": []
+  },
+  "changes": {
+    "pending": 3,
+    "not_read": []
+  },
   "folders": [
     {
       "folder": "entry",
@@ -93,16 +114,59 @@
       "logs_mb": 12,
       "sessions": [
         {
-          "id": "cse_1",
           "address": "studio/web/1",
-          "title": null,
           "activity": "working",
           "last_signal_at": "2026-12-31T09:29:00Z",
           "not_read": []
         }
       ],
       "not_read": [
-        "memory_mb",
+        "claude_version",
+        "memory_mb"
+      ]
+    },
+    {
+      "folder": "old",
+      "state": "disabled",
+      "reason": "expired",
+      "limited": false,
+      "claude_version": null,
+      "pending_version": null,
+      "other_nestbox_version": null,
+      "needs_restart": false,
+      "other_account": true,
+      "pending_action": null,
+      "settings_rolled_back": false,
+      "served_elsewhere": null,
+      "last_restart": null,
+      "expires": {
+        "at": "2026-12-30T08:00:00Z",
+        "action": "disable"
+      },
+      "memory_mb": 0,
+      "logs_mb": 1,
+      "sessions": [],
+      "not_read": []
+    },
+    {
+      "folder": "fresh",
+      "state": "starting",
+      "reason": "waiting_environment",
+      "limited": false,
+      "claude_version": null,
+      "pending_version": null,
+      "other_nestbox_version": null,
+      "needs_restart": false,
+      "other_account": false,
+      "pending_action": null,
+      "settings_rolled_back": true,
+      "served_elsewhere": null,
+      "last_restart": null,
+      "expires": null,
+      "memory_mb": null,
+      "logs_mb": null,
+      "sessions": [],
+      "not_read": [
         "claude_version"
       ]
     }
@@ -117,5 +181,6 @@
       "todo": "Look at its log.",
       "created_at": "2026-12-31T09:00:00Z"
     }
-  ]
+  ],
+  "not_read": []
 }

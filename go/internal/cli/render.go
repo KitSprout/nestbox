@@ -45,6 +45,7 @@ func declaredKeys(decls []*decl.Decl) json.RawMessage {
 // change by a yes at a terminal.
 const (
 	opVersionShow = "version_show"
+	opUpdateShow  = "update_show"
 
 	opConfirm = "changes_confirm"
 	opReject  = "changes_reject"
@@ -101,6 +102,7 @@ type record struct {
 	Output      string    `json:"output"`
 	Diff        string    `json:"diff"`
 	Replaces    []string  `json:"replaces"`
+	More        string    `json:"more"`
 	Expires     time.Time `json:"expires_at"`
 }
 
@@ -109,7 +111,7 @@ type record struct {
 var builtin = map[string]func(data json.RawMessage, out decl.Out, zone *time.Location) error{
 	"changes_show":   renderRecord,
 	"changes_status": renderState,
-	opVersionShow:    renderUpdate,
+	opUpdateShow:     renderUpdate,
 }
 
 // renderRecord is nestbox changes show: one change as Label: value lines,
@@ -138,13 +140,13 @@ func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error
 			rows = append(rows, [2]string{label, v})
 		}
 	}
-	optional("From", callerName(c.AskedBy))
+	optional("From", out.Address(callerName(c.AskedBy)))
 	optional("Created", textfmt.Time(c.Created, zone))
 	decider := "Confirmed by"
 	if c.State == "rejected" {
 		decider = "Rejected by"
 	}
-	optional(decider, callerName(c.ConfirmedBy))
+	optional(decider, out.Address(callerName(c.ConfirmedBy)))
 	optional("Decided", textfmt.Time(c.Decided, zone))
 	optional("Applied", textfmt.Time(c.Applied, zone))
 	optional("Reverts", c.RevertOf)
@@ -162,9 +164,11 @@ func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error
 			out.Verbatim("  " + homePath(p))
 		}
 	}
-	if c.Diff != "" {
-		out.Blank()
-		out.Verbatim(c.Diff)
+	for _, more := range []string{c.More, c.Diff} {
+		if more != "" {
+			out.Blank()
+			out.Verbatim(more)
+		}
 	}
 	return nil
 }

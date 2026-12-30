@@ -24,7 +24,8 @@ import (
 // stand-in waits for each. One hook is apart: an entry of PreToolUse that runs the
 // program with another word than the event may write the tool's input (writeInput).
 // Of a --settings file nothing else is read but
-// disableAllHooks.
+// disableAllHooks, crossSessionInbound and env, whose variables go before those of the
+// process, in the session and in all that it runs.
 
 // HookOn is one hook that is registered: its event, its matcher, "" for all, and the
 // word it runs the program with where that is not the event.
@@ -38,13 +39,18 @@ type HookOn struct {
 // its environment at once.
 const envSettings = "FAKECLAUDE_SETTINGS"
 
+// envMode hands it the --permission-mode in the same way.
+const envMode = "FAKECLAUDE_MODE"
+
 // envPlugins names the folders of plugins that Claude Code loads.
 const envPlugins = "CLAUDE_CODE_PLUGIN_DIRS"
 
 // hooksFile is what is read of a settings file and of a plugin's hooks file.
 type hooksFile struct {
-	Off   bool `json:"disableAllHooks"`
-	Hooks map[string][]struct {
+	Off     bool              `json:"disableAllHooks"`
+	Inbound string            `json:"crossSessionInbound"`
+	Env     map[string]string `json:"env"`
+	Hooks   map[string][]struct {
 		Matcher string `json:"matcher"`
 		Hooks   []struct {
 			Args []string `json:"args"`
@@ -162,6 +168,9 @@ func (cv *session) hook(event string, extra map[string]any) hookAnswer {
 	in := map[string]any{"session_id": cv.localID(), "hook_event_name": event, "cwd": wd}
 	if cv.transcript != "" {
 		in["transcript_path"] = cv.transcript
+	}
+	if mode := cv.mode(); mode != "" {
+		in["permission_mode"] = mode
 	}
 	for k, v := range extra {
 		in[k] = v

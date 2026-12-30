@@ -157,7 +157,7 @@ func TestASessionUnderAnotherHoldersServerHasItsAddressItsToolsAndItsMessages(t 
 	if !ok || s.Folder != "web" || !strings.HasPrefix(s.Address, "box/web/") {
 		t.Fatalf("the session is %+v, %v", s, ok)
 	}
-	if who := w.tool(sessions.ToolWhoami, struct{}{}); !strings.Contains(who, s.Address) {
+	if who := w.tool(sessions.ToolWhoami, struct{}{}); !strings.Contains(who, "Address:     "+strings.TrimPrefix(s.Address, "box/")+"\n") {
 		t.Errorf("whoami says %q", who)
 	}
 

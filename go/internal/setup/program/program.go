@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"nestbox/internal/clock"
@@ -168,12 +169,16 @@ func (p *Program) KeepBefore(id string) error {
 		return nil
 	}
 	p.DropBefore(p.Version)
-	return linkOrCopy(exe, p.kept(p.Version, id), os.Link)
+	return LinkOrCopy(exe, p.kept(p.Version, id), 0o755)
 }
 
-// linkOrCopy gives the file at from a second name, and where the file system
+// LinkOrCopy gives the file at from a second name, and where the file system
 // has no hard links, copies it.
-func linkOrCopy(from, to string, link func(string, string) error) error {
+func LinkOrCopy(from, to string, mode os.FileMode) error {
+	return linkOrCopy(from, to, mode, os.Link)
+}
+
+func linkOrCopy(from, to string, mode os.FileMode, link func(string, string) error) error {
 	if link(from, to) == nil {
 		return nil
 	}
@@ -181,7 +186,7 @@ func linkOrCopy(from, to string, link func(string, string) error) error {
 	if err != nil {
 		return err
 	}
-	return fsx.WriteFile(to, b, 0o755)
+	return fsx.WriteFile(to, b, mode)
 }
 
 // PutBefore puts a program of version that was kept back in its place. Where
@@ -196,7 +201,7 @@ func (p *Program) PutBefore(version string) {
 	exe := lay.NestboxExe(version)
 	b, err := os.ReadFile(keeps[0])
 	if same, serr := fsx.SameFile(p.Self, exe); err == nil && serr == nil && same {
-		if err = linkOrCopy(exe, p.ownPath(), os.Link); err == nil {
+		if err = LinkOrCopy(exe, p.ownPath(), 0o755); err == nil {
 			p.Self = p.ownPath()
 		}
 	}
@@ -224,7 +229,8 @@ func (p *Program) DropBefore(version string) {
 // Settle looks, once the last switch is settled, for builds that took
 // the place of another of their number. Where the switch that did it ended well
 // or stands with its version in place, the one before is no longer needed; else
-// the build was only placed, and the one before comes back.
+// the build was only placed, and the one before comes back. Another switch may have begun
+// since that one, whose end the log of the switches has then.
 func (p *Program) Settle(inPlace func(*switchlog.Journal) bool) {
 	versions, _ := os.ReadDir(p.Layout.NestboxVersions())
 	j, err := switchlog.Read(p.Layout.SwitchJournal())
@@ -236,10 +242,15 @@ func (p *Program) Settle(inPlace func(*switchlog.Journal) bool) {
 		if len(keeps) == 0 {
 			continue
 		}
-		its := err == nil && j != nil && keeps[0] == p.kept(v.Name(), j.ID)
+		its := j
+		if err != nil || j == nil || keeps[0] != p.kept(v.Name(), j.ID) {
+			_, id, _ := strings.Cut(filepath.Base(keeps[0]), beforeMark)
+			its, _ = switchlog.LoggedEnd(p.Layout, id)
+		}
 		switch {
-		case its && j.UnderWay():
-		case its && (j.Result.Outcome == switchlog.OutcomeDone || j.Result.Outcome == switchlog.OutcomeFailed && inPlace(j)):
+		case its != nil && its.UnderWay():
+		case its != nil && (its.Result.Outcome == switchlog.OutcomeDone || its.Result.Outcome == switchlog.OutcomeFailed &&
+			(inPlace(its) || its != j && j != nil && j.From == its.To)):
 			p.DropBefore(v.Name())
 		default:
 			p.PutBefore(v.Name())

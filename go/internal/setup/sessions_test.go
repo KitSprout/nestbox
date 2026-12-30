@@ -17,7 +17,8 @@ func TestUninstallEndsTheSessionsThatNestboxOpened(t *testing.T) {
 	for _, purge := range []bool{false, true} {
 		m := newHost(t, layout.Linux)
 		m.mustRun()
-		asked := 0
+		asked, open := 0, map[bool]int{true: 2, false: 1}[purge]
+		m.cfg.OpenSessions = func(context.Context, *store.DB) (int, error) { return open, nil }
 		m.cfg.StopSessions = func(_ context.Context, db *store.DB, newest string, env []string) error {
 			asked++
 			if on, _ := m.svc.Running(context.Background()); on || db == nil || !fileExists(m.lay.Data) || !fileExists(newest) || len(env) == 0 {
@@ -28,7 +29,8 @@ func TestUninstallEndsTheSessionsThatNestboxOpened(t *testing.T) {
 			}
 			return nil
 		}
-		if out, err := m.uninstall(UninstallOptions{Purge: purge}, "y"); err != nil || asked != 1 || strings.Contains(out, "sessions that nestbox opened") {
+		if out, err := m.uninstall(UninstallOptions{Purge: purge}, "y"); err != nil || asked != 1 ||
+			!strings.Contains(out, map[bool]string{true: "stops 1 service, ends 2 sessions that nestbox opened, removes ", false: "stops 1 service, ends 1 session that nestbox opened, and removes "}[purge]) {
 			t.Errorf("purge %v: asked %d times, %v\n%s", purge, asked, err, out)
 		}
 	}
@@ -41,10 +43,10 @@ func TestASessionThatDoesNotEndKeepsTheDataOfAPurge(t *testing.T) {
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	m.cfg.StopSessions = func(context.Context, *store.DB, string, []string) error {
-		return errors.New("box/web/3: the session still runs")
+		return errors.New("web/3: the session still runs")
 	}
 	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
-	if err == nil || !strings.Contains(err.Error(), "end the sessions that nestbox opened") || !strings.Contains(out, "box/web/3") {
+	if err == nil || !strings.Contains(err.Error(), "end the sessions that nestbox opened") || !strings.Contains(out, "web/3: the session still runs") {
 		t.Errorf("%v\n%s", err, out)
 	}
 	if !fileExists(m.lay.DB()) || m.trusted(m.entryKey()) {

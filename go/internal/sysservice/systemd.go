@@ -2,6 +2,7 @@ package sysservice
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -65,6 +66,19 @@ func (s *systemd) locate(ctx context.Context) {
 }
 
 func (s *systemd) definition() (string, string) { return s.unit(), s.unitPath() }
+
+// reachable asks the user's systemd for something it always answers. A host that was
+// not started by systemd has none to reach.
+func (s *systemd) reachable(ctx context.Context) error {
+	if _, err := os.Stat(s.cfg.SystemdDir); err != nil {
+		return nil
+	}
+	_, err := s.ctl(ctx, "show", "-p", "Version")
+	if e := (*ExitError)(nil); errors.As(err, &e) && outText(e.Out) != "" {
+		return errors.New(outText(e.Out)) // systemd's own words
+	}
+	return err
+}
 
 // loadedFrom reads the FragmentPath systemd reports for the unit, empty when
 // it does not have the unit.

@@ -220,7 +220,7 @@ func (m *Module) applyState(a *change.Applying) {
 		do()
 		return
 	}
-	m.afterIdle(a, sc.Folder, "disable", do)
+	m.afterIdle(a, sc.Folder, callbackContinue, "disable", do)
 }
 
 // enableEntry makes the folder's entry enabled and clears an expiry that has
@@ -254,7 +254,7 @@ type idleData struct {
 // afterIdle carries out fn once the folder is idle. The wait is the core's,
 // so it outlives a warden restart: the change is applied again then, finds
 // the wait done, and carries on.
-func (m *Module) afterIdle(a *change.Applying, folder, reason string, fn func()) {
+func (m *Module) afterIdle(a *change.Applying, folder, callback, reason string, fn func()) {
 	id := a.Change.ID
 	if m.ready[id] {
 		delete(m.ready, id)
@@ -263,12 +263,16 @@ func (m *Module) afterIdle(a *change.Applying, folder, reason string, fn func())
 	}
 	m.waiting[id] = fn
 	a.Rest()
-	m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Callback, Name: callbackContinue, Reason: reason,
+	m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Callback, Name: callback, Reason: reason,
 		Data: asJSON(idleData{ID: id})})
 }
 
-// callbackContinue is the name of the callback that resumes a waiting change.
-const callbackContinue = "continue"
+// callbackContinue is the name of the callback that resumes a waiting change, and
+// callbackRemove that for a removal, which waits for more.
+const (
+	callbackContinue = "continue"
+	callbackRemove   = "remove"
+)
 
 func (m *Module) onContinue(_ ipc.Service, data json.RawMessage) {
 	var d idleData

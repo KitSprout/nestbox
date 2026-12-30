@@ -85,6 +85,7 @@ type running struct {
 	cmd       *exec.Cmd
 	pid, pgid int
 	osStart   time.Time // the process start time the system reports
+	osRun     string    // the name of that start; "" when it could not be read
 	startedAt time.Time // the keeper's clock, for the stable-run rule
 	exited    chan exitInfo
 	copied    chan struct{} // closed once its output is copied to the end
@@ -251,7 +252,7 @@ func (s *supervisor) emit() {
 		sp.SpecID = s.spec.SpecID
 	}
 	if s.p != nil {
-		sp.PID, sp.PGID, sp.Start = s.p.pid, s.p.pgid, s.p.osStart
+		sp.PID, sp.PGID, sp.Start, sp.Run = s.p.pid, s.p.pgid, s.p.osStart, s.p.osRun
 	}
 	s.out <- sp
 }
@@ -548,7 +549,7 @@ func (s *supervisor) launch() {
 	go func() { wg.Wait(); close(r.copied) }()
 	r.osStart = s.os.Now()
 	if info, err := s.procs.Get(r.pid); err == nil {
-		r.osStart = info.Start
+		r.osStart, r.osRun = info.Start, info.Run
 	}
 	mark.pid, mark.start = r.pid, r.osStart
 	s.runs = append(s.runs, mark)

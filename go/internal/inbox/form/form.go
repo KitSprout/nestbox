@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/textfmt"
@@ -19,6 +19,7 @@ import (
 const (
 	sourceNestbox = "nestbox"
 	sourceSession = "session"
+	sourceFolder  = "folder"
 	sourcePerson  = "person"
 	targetHost    = "host"
 	targetNone    = "none"
@@ -86,7 +87,7 @@ type Message struct {
 	Person *Person `json:"person,omitempty" doc:"-"`
 	// Group is the group it was sent to, as the inbox extension that brought it in
 	// says; "" for none.
-	Group string `json:"-"`
+	Group string `json:"group,omitempty" doc:"-"`
 	// Organization is the account it belongs to, as the hash of its organisation;
 	// "" for none. It is in no answer.
 	Organization string `json:"-"`
@@ -161,7 +162,7 @@ type Status struct {
 	Notices       []string `json:"-"`
 	TargetRemoved bool     `json:"target_removed,omitempty" doc:"whether its folder has left the list"`
 	// Remote is the progress of a message to a person; nil for any other.
-	Remote *Remote `json:"remote" doc:"for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, read, done, answered or failed), at and note; null for any other"`
+	Remote *Remote `json:"remote" doc:"for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, unclaimed, read, done, answered or failed), at and note; null for any other"`
 	Steps  []Step  `json:"history,omitempty" doc:"what happened to it, the earliest first"`
 }
 
@@ -187,82 +188,17 @@ type Row struct {
 	To        string `json:"to" doc:"the receiver as the list shows it"`
 	Text      string `json:"text" doc:"the first words"`
 	// Next is the step planned for it.
-	Next *extension.Next `json:"next" doc:"what nestbox does next with it; null when nobody gets it by itself, or when it has ended"`
+	Next *extform.Next `json:"next" doc:"what nestbox does next with it; null when nobody gets it by itself, or when it has ended"`
 	// Replies are the replies to it; a read gives them.
 	Replies []ReplyRef `json:"replies,omitempty" doc:"-"`
+	// Why says more of a step than its word does, Offer what a session that does not
+	// have the message is to offer the user; for the texts alone.
+	Why   string `json:"why,omitempty" doc:"-"`
+	Offer string `json:"offer,omitempty" doc:"-"`
 	// SessionAddresses gives the address of each session the status
 	// names by its id (session, unclaimed, looked, the history's by), when known.
 	SessionAddresses map[string]string `json:"session_addresses,omitempty" doc:"-"`
 }
-
-// AnswerRow is a row as the JSON of the list gives it: each session the
-// status names by its address, and whether text is all of the body.
-type AnswerRow struct {
-	Row
-	TextCut bool `json:"text_truncated" doc:"whether text is only the start of body"`
-}
-
-// AnswerOne is a message read by its id, with the replies, which only a read
-// gives.
-type AnswerOne struct {
-	AnswerRow
-	Replies []ReplyRef `json:"replies" doc:"the replies to it, the earliest first"`
-}
-
-// AnswerList is the JSON of nestbox inbox.
-type AnswerList struct {
-	Rows []AnswerRow `json:"rows" doc:"the messages, newest first"`
-}
-
-// Answer makes of a list's reply what the JSON of nestbox inbox gives, and
-// AnswerRead of a read's what that of nestbox inbox read gives.
-func Answer(reply json.RawMessage, _ bool) (any, error) {
-	var r ListReply
-	err := json.Unmarshal(reply, &r)
-	out := AnswerList{Rows: make([]AnswerRow, len(r.Messages))}
-	for i, row := range r.Messages {
-		out.Rows[i] = row.ForAnswer()
-	}
-	return out, err
-}
-
-func AnswerRead(reply json.RawMessage, _ bool) (any, error) {
-	var r Row
-	err := json.Unmarshal(reply, &r)
-	return AnswerOne{AnswerRow: r.ForAnswer(), Replies: r.Replies}, err
-}
-
-func (r Row) ForAnswer() AnswerRow {
-	name := func(id string) string {
-		if a := r.SessionAddresses[id]; a != "" {
-			return a
-		}
-		return id
-	}
-	r.Session = name(r.Session)
-	if r.Unclaimed != nil {
-		r.Unclaimed.Session = name(r.Unclaimed.Session)
-	}
-	for i, l := range r.Looked {
-		r.Looked[i].Session = name(l.Session)
-	}
-	for i, s := range r.Steps {
-		r.Steps[i].By = name(s.By)
-	}
-	if r.Source.Type == sourcePerson {
-		via := r.Via
-		r.Source.Via, r.Source.Person = &via, r.Person
-	}
-	return AnswerRow{Row: r, TextCut: r.Text != OneLine(r.Body)}
-}
-
-// verboseFields are the fields of a listed message that come only with
-// --verbose.
-var VerboseFields = []string{"rows.source", "rows.target", "rows.body", "rows.source_msg_id", "rows.handling", "rows.ended", "rows.unclaimed.since",
-	"rows.target_removed", "rows.history"}
-
-// Sender is the sender with its session's title, for a text.
-func (r Row) Sender() string { return messaging.SenderText(r.From, r.FromTitle) }
 
 // SessionName names a session the status records by its id: its address,
 // or "session <id>" when none is known. A session opened by hand is recorded by
@@ -275,6 +211,21 @@ func (r Row) SessionName(id string) string {
 		return id
 	}
 	return "session " + id
+}
+
+// handedOver stands between the two targets in the note of a hand-over.
+const handedOver = " -> "
+
+// HandedOver is the note of a hand-over from one target to another, by their whole
+// addresses.
+func HandedOver(from, to string) string { return from + handedOver + to }
+
+// shownNote is the step's note as a text of this host shows it.
+func (s Step) shownNote(out decl.Out) string {
+	if from, to, is := strings.Cut(s.Note, handedOver); is && s.What == StepReassigned {
+		return HandedOver(out.Address(from), out.Address(to))
+	}
+	return s.Note
 }
 
 // StepBy names who made a history step: the write names its sender as the
@@ -336,6 +287,21 @@ func FromText(m Message) string {
 		return m.Source.Address
 	case m.Source.Type == sourceSession && m.Source.ID != "":
 		return "session " + m.Source.ID
+	}
+	return m.Source.ID
+}
+
+// ShortSender names the sender by the name alone, for a line in a session of this
+// host: a session or a folder without the host, an extension, a person.
+func ShortSender(m Message) string {
+	switch m.Source.Type {
+	case sourceSession, sourceFolder:
+		if _, name, ok := strings.Cut(m.Source.Address, "/"); ok {
+			return name
+		}
+		return FromText(m)
+	case sourceNestbox:
+		return "nestbox"
 	}
 	return m.Source.ID
 }
@@ -402,7 +368,7 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 	if err := json.Unmarshal(reply, &r); err != nil {
 		return err
 	}
-	rows := [][2]string{{"ID", r.ID}, {"State", r.State}, {"From", r.Sender()}, {"To", r.To},
+	rows := [][2]string{{"ID", r.ID}, {"State", r.State}, {"From", messaging.SenderText(out.Address(r.From), r.FromTitle)}, {"To", out.Address(r.To)},
 		{"Received", textfmt.Time(r.CreatedAt, time.Local)}}
 	optional := func(label, v string) {
 		if v != "" {
@@ -412,17 +378,22 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 	if r.Next != nil {
 		optional("Next", r.Next.Says(time.Local))
 	}
+	optional("Why", r.Why)
 	optional("Labels", strings.Join(r.Labels, ", "))
 	optional("Reply to", r.ReplyTo)
 	if r.Session != "" && (r.State != StateUnread || r.SessionName(r.Session) != r.To) { // else To says it
-		optional("Session", r.SessionName(r.Session))
+		optional("Session", out.Address(r.SessionName(r.Session)))
 	}
 	if u := r.Unclaimed; u != nil {
-		optional("Unclaimed", u.Text(r.SessionName(u.Session))+", since "+textfmt.Time(u.Since, time.Local))
+		says := u.Text(out.Address(r.SessionName(u.Session))) + ", since " + textfmt.Time(u.Since, time.Local)
+		if todo := reasons[u.Reason].todo; todo != "" {
+			says += ". " + todo
+		}
+		optional("Unclaimed", says)
 	}
 	looks := make([]string, len(r.Looked))
 	for i, l := range r.Looked {
-		looks[i] = r.SessionName(l.Session) + " (" + textfmt.Time(l.At, time.Local) + ")"
+		looks[i] = out.Address(r.SessionName(l.Session)) + " (" + textfmt.Time(l.At, time.Local) + ")"
 	}
 	optional("Looked at by", strings.Join(looks, ", "))
 	if r.ExpiresAt != nil {
@@ -456,7 +427,7 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 		out.Blank()
 		out.Heading("Replies:")
 		for _, rep := range r.Replies {
-			out.Line(2, 4, rep.ID+"  "+textfmt.Time(rep.At, time.Local)+"  "+rep.From+"  "+rep.Text)
+			out.Line(2, 4, rep.ID+"  "+textfmt.Time(rep.At, time.Local)+"  "+out.Address(rep.From)+"  "+rep.Text)
 		}
 	}
 	// The history is shown when it holds more than the write, which the
@@ -466,7 +437,7 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 		out.Heading("History:")
 		for _, s := range r.Steps {
 			line := textfmt.Time(s.At, time.Local) + "  " + s.What
-			for _, p := range []string{s.State, r.StepBy(s), s.Note} {
+			for _, p := range []string{s.State, out.Address(r.StepBy(s)), s.shownNote(out)} {
 				if p != "" {
 					line += " " + p
 				}
@@ -482,4 +453,6 @@ type ListReply struct {
 	Messages  []Row `json:"messages"`
 	Total     int   `json:"total"`
 	Truncated bool  `json:"truncated,omitempty"`
+	// Offer is what a session is to offer the user for those that it does not have.
+	Offer string `json:"offer,omitempty"`
 }

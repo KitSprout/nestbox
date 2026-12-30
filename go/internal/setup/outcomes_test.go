@@ -2,17 +2,25 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/placing"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/reach"
+	"nestbox/internal/setup/records"
+	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/sysservice"
 )
 
 // ctrlC gives a function that is one Ctrl+C at the install of m. It returns once
@@ -45,7 +53,7 @@ func (m *host) loggedOutNow() {
 
 // atCall is a warden at whose requests something happens.
 type atCall struct {
-	Warden
+	reach.Warden
 	does func(req api.Request)
 }
 
@@ -270,7 +278,7 @@ func TestHowAnInstallEndsWhereNestboxWasInPlace(t *testing.T) {
 
 // pressing is a warden at whose requests, once at is set, something happens.
 type pressing struct {
-	Warden
+	reach.Warden
 	at func()
 }
 
@@ -300,7 +308,7 @@ func TestWhatCtrlCDoesToASwitch(t *testing.T) {
 		result  string // of the journal; "" for none, or no journal
 	}{
 		"at the check": {func(m *host, press func()) {
-			m.cfg.CheckExtensions = func(context.Context) ([]switchlog.Extension, error) { press(); return nil, nil }
+			m.cfg.CheckExtensions = func(context.Context, string, map[string]string) ([]placing.Resting, error) { press(); return nil, nil }
 		}, ended{outcome.Failed, api.ExitError, cancelled, ""}, "1.0.0", ""},
 		"as the program is placed": {func(m *host, press func()) {
 			m.cfg.WritePlugin = func(string, string, string) error { press(); return nil }
@@ -362,7 +370,7 @@ func TestWhatCtrlCDoesToASwitch(t *testing.T) {
 
 // waitsFor is a warden that has a backup under way.
 type waitsFor struct {
-	Warden
+	reach.Warden
 	press func()
 }
 
@@ -389,4 +397,132 @@ func TestAFailedInstallNamesACommandThatIsFound(t *testing.T) {
 	if _, err := m.installs(); err == nil || !strings.Contains(err.Error(), `Run '~/Library/Application\ Support/nestbox/bin/nestbox install' again in a terminal`) {
 		t.Error(err)
 	}
+}
+
+// inPackage is a host on which nestbox was installed and a package's own supervisor
+// starts it, which has not done so yet; its login has ended, and none can be begun.
+func inPackage(t *testing.T) (m *host, definition string) {
+	t.Helper()
+	m = newHost(t, layout.Linux)
+	m.warden.version = "1.0.0"
+	m.mustRun()
+	m.loggedOutNow()
+	m.claude.session, m.sh.loaded, m.sh.calls, m.cfg.Platform = nil, false, nil, supervised{m.cfg.Platform}
+	m.warden.states, m.warden.calls = []string{"no warden"}, 0
+	return m, m.cfg.Platform.Files((&state{cfg: m.cfg}).systemServiceSpec())[0].Path
+}
+
+// forget takes records of install away.
+func (m *host) forget(names ...string) {
+	m.t.Helper()
+	db, err := store.Open(m.lay, store.Options{Reader: 1, Version: "1.0.0", Clock: m.clk})
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	if err := errors.Join((records.Table{DB: db, Clk: m.clk}).Delete(context.Background(), names...), db.Close()); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// stepTimes are the records of install with their times.
+func (m *host) stepTimes() (out []string) {
+	m.t.Helper()
+	db, err := store.Open(m.lay, store.Options{Reader: 1, Version: "1.0.0", Clock: m.clk})
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	defer db.Close()
+	err = db.Tx(context.Background(), func(tx *store.Tx) error {
+		rows, err := tx.Query(`SELECT name || ' ' || at FROM setup_steps ORDER BY name`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				return err
+			}
+			out = append(out, s)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	return out
+}
+
+// Where a package's own supervisor starts nestbox, an install of the version in place
+// starts nothing and begins no login. It puts back the file that the supervisor's script
+// reads, and records nothing anew.
+func TestAnInstallOfTheVersionInPlaceInAPackageLeavesTheStartToThePlatform(t *testing.T) {
+	t.Parallel()
+	for name, spoil := range map[string]func(m *host, file string){
+		"whole":           func(*host, string) {},
+		"changed by hand": func(m *host, file string) { m.write(file, "x") },
+		"gone": func(m *host, file string) {
+			if err := os.Remove(file); err != nil {
+				m.t.Fatal(err)
+			}
+		},
+		"no records": func(m *host, _ string) {
+			if err := errors.Join(os.Remove(m.lay.DB()), os.RemoveAll(m.lay.DBBackups())); err != nil {
+				m.t.Fatal(err)
+			}
+		},
+		"its entry never came online": func(m *host, _ string) { m.forget(stepEntry, rowSetupComplete) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, file := inPackage(t)
+			was, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			spoil(m, file)
+			var times [2][]string
+			for i := range times {
+				began := m.clk.Now()
+				r, err := m.installs()
+				m.wantEnd(r, err, ended{outcome.AlreadyInstalled, 0, "nestbox is already installed; the platform starts it.", ""})
+				if waited := m.clk.Now().Sub(began); waited > 0 {
+					t.Errorf("install waited %s for what does not run", waited)
+				}
+				times[i] = m.stepTimes()
+				m.clk.Advance(time.Minute)
+			}
+			if !slices.Equal(times[0], times[1]) {
+				t.Errorf("recorded anew by the second:\n%q\nafter\n%q", times[1], times[0])
+			}
+			if now, _ := os.ReadFile(file); string(now) != string(was) {
+				t.Errorf("the file that nestbox is started by is\n%s\nwant\n%s", now, was)
+			}
+			for _, verb := range []string{"start", "restart", "stop", "enable", "daemon-reload"} {
+				if m.sh.count("systemctl --user "+verb) != 0 {
+					t.Errorf("install told the supervisor something itself: %v", m.sh.calls)
+				}
+			}
+			if m.sh.loaded {
+				t.Error("install started nestbox")
+			}
+		})
+	}
+}
+
+// What only looks like it: a first install that was ended before nestbox had started is
+// gone on with, and beside a nestbox that runs the entry is looked at.
+func TestAnInstallInAPackageStartsWhatNeverStartedAndLooksAtWhatRuns(t *testing.T) {
+	t.Parallel()
+	m, _ := inPackage(t)
+	m.claude.statuses, m.claude.asked = []claudecli.Auth{loggedIn}, 0
+	m.warden.states = []string{"online"}
+	m.forget(stepSystemService, sysservice.SpecRow, stepEntry, stepShortcut, rowSetupComplete)
+	r, err := m.installs()
+	m.wantEnd(r, err, ended{outcome.Installed, 0, "nestbox is installed. " + saysEntryOnline, ""})
+	if !m.sh.loaded {
+		t.Error("nobody starts nestbox")
+	}
+	r, err = m.installs()
+	m.wantEnd(r, err, ended{outcome.AlreadyInstalled, 0, "nestbox is already installed. The entry is online.", ""})
 }

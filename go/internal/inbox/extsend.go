@@ -14,8 +14,11 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
+	"nestbox/internal/extrun"
 	"nestbox/internal/inbox/extapi"
+	"nestbox/internal/inbox/parties"
+	"nestbox/internal/inbox/stored"
 	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -24,18 +27,20 @@ import (
 // The operations and their forms are the extension package's, which the
 // command line shares.
 const (
-	OpAPISend     = extension.OpAPISend
-	OpDelivery    = extension.OpDelivery
-	OpAPIPeople   = extension.OpAPIPeople
-	OpAPIProgress = extension.OpAPIProgress
+	OpAPISend     = extform.OpAPISend
+	OpDelivery    = extform.OpDelivery
+	OpAPIPeople   = extform.OpAPIPeople
+	OpAPIProgress = extform.OpAPIProgress
 )
 
 type (
-	APISendArgs   = extension.APISendArgs
-	APISendReply  = extension.APISendReply
-	DeliveryArgs  = extension.DeliveryArgs
-	DeliveryEdit  = extension.DeliveryEdit
-	DeliveryReply = extension.DeliveryReply
+	APISendArgs   = extform.APISendArgs
+	APISendReply  = extform.APISendReply
+	DeliveryArgs  = extform.DeliveryArgs
+	DeliveryEdit  = extform.DeliveryEdit
+	DeliveryReply = extform.DeliveryReply
+	DeliveryShown = extform.DeliveryShown
+	DeliveryWay   = extform.DeliveryWay
 )
 
 // refusedSend is a refusal as an extension's program gets it: exit 3, or 7
@@ -43,7 +48,7 @@ type (
 func refusedSend(r *Refusal) *api.Error {
 	e := &api.Error{Code: "message_" + r.Reason, Message: r.Message, Exit: api.ExitNotAllowed}
 	if r.Reason == ReasonRate || r.Reason == ReasonCapacity {
-		e.Exit = extension.ExitLater
+		e.Exit = extrun.ExitLater
 	}
 	return e
 }
@@ -70,7 +75,7 @@ func (m *Module) apiSend(call *core.Call) {
 // apiSendKnown takes the message once the extension that sends it was read again.
 func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 	now := m.c.Now()
-	src := Source{Type: SourceExtension, ID: a.From, Address: extension.Address(a.From)}
+	src := Source{Type: SourceExtension, ID: a.From, Address: extform.Address(a.From)}
 	d := Draft{Kind: KindMessage, Source: src, To: a.To, Body: a.Text, Labels: a.Labels, ReplyTo: a.ReplyTo, SourceMsgID: a.ID,
 		Handling: a.Handling}
 	sending, ok := core.Extensions(m.c).Sending(a.From)
@@ -91,7 +96,7 @@ func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 		badArgs(call, "A message needs text.")
 		return
 	}
-	if a.Handling != "" && a.Handling != extension.HandlingData {
+	if a.Handling != "" && a.Handling != extform.HandlingData {
 		badArgs(call, "handling: a message can only be lowered to data, information only.")
 		return
 	}
@@ -132,9 +137,9 @@ func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 	}
 	switch {
 	case a.ReplyTo != "" && a.Person != nil:
-		var orig record
-		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = get(tx, a.ReplyTo); return })
-		if err != nil || orig.Target.Type != TargetPerson || orig.Via != a.From || !bySession(orig.Source) {
+		var orig stored.Record
+		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = stored.Get(tx, a.ReplyTo); return })
+		if err != nil || orig.Target.Type != TargetPerson || orig.Via != a.From || !parties.BySession(orig.Source) {
 			r := &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Message %s was not carried by extension %s, so a "+
 				"person's answer cannot reply to it.", a.ReplyTo, a.From)}
 			m.refuse(d, r, now)
@@ -145,9 +150,9 @@ func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 		d.MayReach = func(Target) bool { return true }
 	case a.Person != nil:
 	case a.ReplyTo != "":
-		var orig record
-		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = get(tx, a.ReplyTo); return })
-		if err != nil || orig.Target.Type != TargetExtension || orig.Target.Address != src.Address || !bySession(orig.Source) {
+		var orig stored.Record
+		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = stored.Get(tx, a.ReplyTo); return })
+		if err != nil || orig.Target.Type != TargetExtension || orig.Target.Address != src.Address || !parties.BySession(orig.Source) {
 			r := &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Message %s was not sent to extension %s, so it "+
 				"cannot reply to it.", a.ReplyTo, a.From)}
 			m.refuse(d, r, now)
@@ -166,5 +171,5 @@ func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 		call.FailErr(err)
 		return
 	}
-	call.Reply(APISendReply{ID: out.ID, Delivery: out.Delivery, Next: out.Next, Duplicate: out.Duplicate})
+	call.Reply(APISendReply{Schema: extform.APISendSchema, ID: out.ID, Delivery: out.Delivery, Next: out.Next, Duplicate: out.Duplicate})
 }

@@ -33,10 +33,22 @@ func AtTerminal(t testing.TB, decls []*decl.Decl, client cli.Client, typed strin
 // AtWidth is AtTerminal on a terminal of the given number of columns.
 func AtWidth(t testing.TB, decls []*decl.Decl, client cli.Client, width int, typed string, args ...string) string {
 	t.Helper()
+	return at(t, decls, client, clock.Real(), width, typed, args...)
+}
+
+// AtTime is AtTerminal on a host whose clock is clk, for a text that says how long
+// ago or how far off something is.
+func AtTime(t testing.TB, decls []*decl.Decl, client cli.Client, clk clock.Clock, args ...string) string {
+	t.Helper()
+	return at(t, decls, client, clk, 120, "", args...)
+}
+
+func at(t testing.TB, decls []*decl.Decl, client cli.Client, clk clock.Clock, width int, typed string, args ...string) string {
+	t.Helper()
 	var out strings.Builder
 	styled := textfmt.Stream{Mode: textfmt.Styled, Width: width}
 	env := cli.Env{Decls: decls, Client: coretest.Wire(decls, client), Stdin: strings.NewReader(typed), Stdout: &out, Stderr: &out,
-		Terminal: true, Zone: time.FixedZone("", 8*3600), Clock: clock.Real(), FollowScale: 0.01, Out: styled, Err: styled}
+		Terminal: true, Zone: time.FixedZone("", 8*3600), Clock: clk, FollowScale: 0.01, Out: styled, Err: styled}
 	if code := cli.Run(env, args); code != 0 {
 		t.Fatalf("nestbox %s: exit %d\n%s", strings.Join(args, " "), code, out.String())
 	}

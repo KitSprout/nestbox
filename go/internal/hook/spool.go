@@ -19,8 +19,9 @@ const spoolFormat = 1
 const spoolMaxFiles = 4096
 
 // spoolAncestors is how many of the hook's ancestors a spooled signal
-// records: the plugin's shell, the session and its service.
-const spoolAncestors = 3
+// records: the two programs that may stand between it and its session, such as the
+// plugin's shell, the session and its service.
+const spoolAncestors = 4
 
 // Spooled is one spool file, run/spool/<id>.json, written in one step (a
 // temporary file renamed into place, so a reader never sees half of one;
@@ -46,7 +47,10 @@ type SpoolProc struct {
 	PID       int       `json:"pid"`
 	PPID      int       `json:"ppid"`
 	Start     time.Time `json:"start"`
+	Run       string    `json:"run,omitempty"`        // the name of the start (proc.Info.Run)
 	BackendID string    `json:"backend_id,omitempty"` // a session's backend id, from its command line
+	// Claude marks a Claude Code: the nearest is the session that the hook ran in.
+	Claude bool `json:"claude,omitempty"`
 }
 
 func ancestors(p proc.Proc, pid int) []SpoolProc {
@@ -56,10 +60,11 @@ func ancestors(p proc.Proc, pid int) []SpoolProc {
 	anc, _ := proc.Ancestors(p, pid)
 	var out []SpoolProc
 	for i, a := range anc {
-		if i == spoolAncestors {
-			break
+		if i == spoolAncestors || i > 1 && out[i-2].Claude {
+			break // the nearest Claude Code and its parent say whose the hook is
 		}
-		out = append(out, SpoolProc{PID: a.PID, PPID: a.PPID, Start: a.Start, BackendID: proc.BackendID(a.Args)})
+		out = append(out, SpoolProc{PID: a.PID, PPID: a.PPID, Start: a.Start, Run: a.Run, BackendID: proc.BackendID(a.Args),
+			Claude: proc.IsClaude(a)})
 	}
 	return out
 }

@@ -5,10 +5,14 @@ import (
 	"errors"
 
 	"nestbox/internal/setup/firstlogin"
+	"nestbox/internal/setup/reach"
 )
 
 // runLogin reads the login, and makes one where there is none.
 func runLogin(ctx context.Context, st *state) error {
+	if st.platformStarts {
+		return errNotDone // nestbox says itself what it lacks, once it runs
+	}
 	if st.claudeExe == "" {
 		return errors.New("no verified Claude Code is recorded; run nestbox install again")
 	}
@@ -41,7 +45,7 @@ func (st *state) answers(ctx context.Context) (bool, error) {
 	if st.switched {
 		_, err = st.waitOnline(ctx, nil)
 	} else {
-		_, err = st.status(ctx)
+		_, err = reach.Status(ctx, st.cfg.Warden)
 	}
 	return err == nil, ctx.Err()
 }

@@ -22,8 +22,10 @@ var (
 		Rows: []decl.ExtensionRow{
 			{Label: "Sends messages to", Takes: "folders, the entry one of them", Default: "none: one has to be ticked", Writes: "messages.folders", When: "with `send`"},
 			{Label: "Message delivery", Takes: "`Manual`, `Next turn`, `Automatic`, `Scheduled`, `Ask first`", Default: "`Manual`", Writes: "messages.deliver.way", When: "with `send`"},
-			{Label: "Delivery timing", Takes: "every 15 minutes, 30 minutes or hour",
+			{Label: "Delivery timing", Takes: "every 15 minutes, 30 minutes or hour, or times of day",
 				Default: "every 30 minutes", Writes: "messages.deliver.timing", When: "with `Scheduled`"},
+			{Label: "Session", Takes: "the one that the extension names, a session of a folder it sends to, or with `Automatic` and `Scheduled` a new one",
+				Default: "the one that it names", Writes: "messages.deliver.session", When: "with any delivery but `Manual`"},
 			{Label: "Its messages are", Takes: "information only, handled as the user writes there, or requests", Default: "information only", Writes: "messages.handling", When: "with `send`"},
 			{Label: "Claude can send it messages", Takes: "every folder, some folders, or no", Default: "every folder", Writes: "messages.senders", When: "with an entry of `kind` `message`"},
 			{Label: "Gets these events", Takes: "each code of the manifest, on or off", Default: "all on", Writes: "messages.events", When: "with an entry of `kind` `event`"},
@@ -74,18 +76,15 @@ type capability struct {
 	// what is missing of it then; "" when nothing is.
 	needs string
 	why   func(m *Manifest) string
-	// waits says that this version reads it and does not run it yet.
-	waits func(m *Manifest) bool
+	// waits says that this version reads it and runs nothing of it yet.
+	waits bool
 }
 
-// all is a capability of which nothing is run yet.
-func all(*Manifest) bool { return true }
-
 var capabilities = []capability{
-	{of: MessagesCapability, has: func(m *Manifest) bool { return m.Messages != nil }, drop: func(m *Manifest) { m.Messages = nil }, waits: all},
-	{of: InboxCapability, has: func(m *Manifest) bool { return m.Inbox != nil }, drop: func(m *Manifest) { m.Inbox = nil }, waits: all,
+	{of: MessagesCapability, has: func(m *Manifest) bool { return m.Messages != nil }, drop: func(m *Manifest) { m.Messages = nil }, waits: true},
+	{of: InboxCapability, has: func(m *Manifest) bool { return m.Inbox != nil }, drop: func(m *Manifest) { m.Inbox = nil }, waits: true,
 		needs: "messages", why: (*Manifest).inboxLacks},
-	{of: FetchCapability, has: func(m *Manifest) bool { return m.Fetch != nil }, drop: func(m *Manifest) { m.Fetch = nil }, waits: all,
+	{of: FetchCapability, has: func(m *Manifest) bool { return m.Fetch != nil }, drop: func(m *Manifest) { m.Fetch = nil }, waits: true,
 		needs: "messages", why: func(m *Manifest) string {
 			if m.Messages != nil && m.Messages.Send != "" {
 				return ""
@@ -93,22 +92,21 @@ var capabilities = []capability{
 			return "fetch needs messages.send, one line that says what the extension sends: what its program prints is written into the inbox"
 		}},
 	{of: ReportCapability, has: func(m *Manifest) bool { return m.Report != nil }, drop: func(m *Manifest) { m.Report = nil },
-		waits: func(m *Manifest) bool { return len(m.Report.Run) == 0 }, // the channel of a service takes it
 		needs: "service", why: func(m *Manifest) string {
 			if len(m.Report.Run) > 0 || m.channel() {
 				return ""
 			}
 			return "report has no run, the list of the program and its first arguments; it can be left out only where service has a channel, which then takes the report"
 		}},
-	{of: ServiceCapability, has: func(m *Manifest) bool { return m.Service != nil }, drop: func(m *Manifest) { m.Service = nil }, waits: all},
-	{of: HealthCapability, has: func(m *Manifest) bool { return m.Health != nil }, drop: func(m *Manifest) { m.Health = nil }, waits: all,
+	{of: ServiceCapability, has: func(m *Manifest) bool { return m.Service != nil }, drop: func(m *Manifest) { m.Service = nil }},
+	{of: HealthCapability, has: func(m *Manifest) bool { return m.Health != nil }, drop: func(m *Manifest) { m.Health = nil },
 		why: func(m *Manifest) string {
 			if !m.channel() {
 				return ""
 			}
 			return "health does not go with a service that has a channel: such a service says on its channel how it stands"
 		}},
-	{of: PageCapability, has: func(m *Manifest) bool { return m.Page != nil }, drop: func(m *Manifest) { m.Page = nil }, waits: all,
+	{of: PageCapability, has: func(m *Manifest) bool { return m.Page != nil }, drop: func(m *Manifest) { m.Page = nil },
 		needs: "service", why: func(m *Manifest) string {
 			if m.Page.URL != "" || m.channel() {
 				return ""

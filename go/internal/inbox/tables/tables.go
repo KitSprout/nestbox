@@ -4,10 +4,12 @@
 package tables
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -221,11 +223,14 @@ type Row struct {
 	Stage             string
 	At, Next          time.Time
 	OneLine           bool
+	// New: the line opened the session, by its first prompt. Receiver is its address
+	// without the host until its id is known.
+	New bool
 }
 
 // Rows are the rows of progress, the earliest begun first.
 func Rows(tx *store.Tx) ([]Row, error) {
-	rows, err := tx.Query(`SELECT msg_id, receiver, kind, result, last_at, next_at, one_line FROM inbox_progress ORDER BY last_at, rowid`)
+	rows, err := tx.Query(`SELECT msg_id, receiver, kind, result, last_at, next_at, one_line, opened FROM inbox_progress ORDER BY last_at, rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +239,7 @@ func Rows(tx *store.Tx) ([]Row, error) {
 	for rows.Next() {
 		var r Row
 		var at, next int64
-		if err := rows.Scan(&r.Message, &r.Receiver, &r.Kind, &r.Stage, &at, &next, &r.OneLine); err != nil {
+		if err := rows.Scan(&r.Message, &r.Receiver, &r.Kind, &r.Stage, &at, &next, &r.OneLine, &r.New); err != nil {
 			return nil, err
 		}
 		r.At, r.Next = FromMS(at), FromMS(next)
@@ -245,8 +250,18 @@ func Rows(tx *store.Tx) ([]Row, error) {
 
 // SetRow writes a row of progress in place of what stood there.
 func SetRow(tx *store.Tx, r Row) error {
-	_, err := tx.Exec(`INSERT OR REPLACE INTO inbox_progress (msg_id, receiver, kind, last_at, next_at, result, one_line) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		r.Message, r.Receiver, r.Kind, MS(r.At), MS(r.Next), r.Stage, r.OneLine)
+	_, err := tx.Exec(`INSERT OR REPLACE INTO inbox_progress (msg_id, receiver, kind, last_at, next_at, result, one_line, opened) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.Message, r.Receiver, r.Kind, MS(r.At), MS(r.Next), r.Stage, r.OneLine, r.New)
+	return err
+}
+
+// SessionKnown puts the id of a session that a line opened in the place of its address,
+// and notes with the message, as long as it waits, that it is for that session.
+func SessionKnown(tx *store.Tx, message, address, id string) error {
+	if _, err := tx.Exec(`UPDATE inbox_progress SET receiver = ? WHERE msg_id = ? AND receiver = ? AND kind = ?`, id, message, address, kindDelivery); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE inbox_history SET session = ? WHERE msg_id = ? AND state = 'unread'`, id, message)
 	return err
 }
 
@@ -282,6 +297,12 @@ func SetTold(tx *store.Tx, what, receiver string, at time.Time) error {
 	return err
 }
 
+// DropTold takes back that something was told to a receiver.
+func DropTold(tx *store.Tx, what, receiver string) error {
+	_, err := tx.Exec(`DELETE FROM inbox_told WHERE what = ? AND way = '' AND receiver = ?`, what, receiver)
+	return err
+}
+
 // Told is when something was told last, by its receiver.
 func Told(tx *store.Tx, what string) (map[string]time.Time, error) {
 	rows, err := tx.Query(`SELECT receiver, at FROM inbox_told WHERE what = ? AND way = ''`, what)
@@ -299,6 +320,49 @@ func Told(tx *store.Tx, what string) (map[string]time.Time, error) {
 		out[receiver] = FromMS(at)
 	}
 	return out, rows.Err()
+}
+
+// SetNoticed records that messages or events were told of by a way of the notice: in the
+// session, or with "" to the user, wherever that was.
+func SetNoticed(tx *store.Tx, way, session string, at time.Time, what ...string) error {
+	for _, w := range what {
+		if _, err := tx.Exec(`INSERT INTO inbox_told (what, way, receiver, at, times) VALUES (?, ?, ?, ?, 1)
+			ON CONFLICT (what, way, receiver) DO UPDATE SET at = excluded.at, times = times + 1`, w, way, session, MS(at)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Noticed is what the sessions were shown by the notices, by the sessions' ids.
+func Noticed(tx *store.Tx) ([]plan.Told, error) {
+	rows, err := tx.Query(`SELECT what, way, receiver, at FROM inbox_told WHERE way != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []plan.Told
+	for rows.Next() {
+		var t plan.Told
+		var at int64
+		if err := rows.Scan(&t.What, &t.Way, &t.Session, &at); err != nil {
+			return nil, err
+		}
+		t.At = FromMS(at)
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// ForgetNoticed deletes what was shown of messages that are gone and of events that are
+// not among the open ones.
+func ForgetNoticed(tx *store.Tx, open []string) error {
+	_, err := tx.Exec(`DELETE FROM inbox_told WHERE way != '' AND what NOT IN (SELECT id FROM inbox_messages)
+		AND what NOT IN (SELECT value FROM json_each(?))`, cmp.Or(JSONText(open), "[]"))
+	if err != nil {
+		return err
+	}
+	return sweepTried(tx, cmp.Or(JSONText(open), "[]"))
 }
 
 // ItemKey names an item of a delivery list: the folder whose list it is, "" for the
@@ -330,6 +394,11 @@ func KeepItems(tx *store.Tx, now time.Time, keys []ItemKey) error {
 	had, err := Items(tx)
 	if err != nil {
 		return err
+	}
+	if slices.ContainsFunc(keys, func(k ItemKey) bool { _, ok := had[k]; return !ok }) { // by the user
+		if err := ForgetAllTried(tx); err != nil {
+			return err
+		}
 	}
 	for _, k := range keys {
 		if _, ok := had[k]; !ok {

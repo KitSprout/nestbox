@@ -17,7 +17,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/envelope"
@@ -168,7 +168,7 @@ func (w *world) program(name string, number int, script string) {
 		}
 	}
 	c := manifest.ReportChoice{On: true, Every: time.Hour}
-	if err := coretest.SaveExtension(w.Layout, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}, Report: &c}); err != nil {
+	if err := coretest.SaveExtension(w.Layout, name, extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir}, Report: &c}); err != nil {
 		w.t.Fatal(err)
 	}
 	w.changed(name)

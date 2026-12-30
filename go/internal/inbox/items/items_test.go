@@ -160,9 +160,9 @@ func TestAnItemOfAnotherVersionTakesItselfOutAlone(t *testing.T) {
 		{table{"way": "manual", "content": "one_line"}, "content goes with way next_turn or automatic or scheduled, not with manual", true, true},
 		{table{"way": "ask_first", "content": "full"}, "content goes with way next_turn or automatic or scheduled, not with ask_first", true, true},
 		{table{"way": "automatic", "content": "summary"}, `content "summary" is not known: it is full or one_line`, true, true},
-		{table{"way": "next_turn", "session": "new"}, "session \"new\" is no session: it is an address such as git/3", true, true},
-		{table{"way": "automatic", "session": "git"}, `session "git" is no session: it is an address such as git/3`, true, true},
-		{table{"way": "automatic", "session": 3}, `session "3" is no session: it is an address such as git/3`, true, true},
+		{table{"way": "next_turn", "session": "new"}, "a new session goes with way automatic or scheduled, not with next_turn", true, true},
+		{table{"way": "automatic", "session": "git"}, `session "git" is no session: it is an address such as git/3, or git/new for a new session`, true, true},
+		{table{"way": "automatic", "session": 3}, `session "3" is no session: it is an address such as git/3, or git/new for a new session`, true, true},
 		{table{"way": "automatic", "task": "Answer."}, `no field "task" ` + fieldsAre, true, true},
 		{table{"way": "automatic", "colour": "red"}, `no field "colour" ` + fieldsAre, true, true},
 		{"messages", "an item is a table", true, false},
@@ -435,13 +435,16 @@ func TestAListHeldAgainstTheSessionsThereAre(t *testing.T) {
 func TestANewSessionIsNoneWhereNestboxOpensNone(t *testing.T) {
 	k := Known{Hosts: hosts, Folders: []string{"git", "docs"}, Sessions: []string{"git/1"}}
 	for _, c := range []struct{ folder, session, refused string }{
-		{"", "git/new", `session "git/new" is no session: it is an address such as git/3`},
-		{"git", "new", `session "new" is no session: it is an address such as git/3`},
+		{"", "git/new", "the Claude Code in use opens no new session for messages"},
+		{"git", "new", "the Claude Code in use opens no new session for messages"},
 		{"", "git/99", "there is no session git/99; it is one of git/1"},
 		{"", "docs/1", "there is no session docs/1; docs has none yet"},
 		{"docs", "git/1", "session names one of git; the list of docs takes its own alone: docs has none yet"},
 	} {
 		for _, way := range []string{"automatic", "next_turn"} {
+			if way == "next_turn" && strings.HasSuffix(c.session, "new") {
+				continue // no such item is one of a new session
+			}
 			item := table{"way": way, "session": c.session}
 			if err := Check(c.folder, item, k); err == nil || err.Error() != c.refused {
 				t.Errorf("%s with %s: %v", c.session, way, err)

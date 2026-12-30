@@ -8,6 +8,8 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
@@ -42,7 +44,7 @@ func (m *Module) restart(call *core.Call) {
 			call.Fail(&api.Error{Code: api.CodeNotAllowed, Message: "Restarting everything needs a terminal of your own.", Exit: api.ExitNotAllowed})
 			return
 		}
-		core.WithLogin(m.c, call, func() { m.restartAll(call, a) }) // what it says goes by the account in use
+		records.WithLogin(m.c, call, func() { m.restartAll(call, a) }) // what it says goes by the account in use
 		return
 	}
 	en, known := m.c.Facts().Enabled(a.Folder)
@@ -97,7 +99,7 @@ func (m *Module) restart(call *core.Call) {
 		return
 	}
 	// Which sessions are listed goes by the account in use.
-	core.WithLogin(m.c, call, func() {
+	records.WithLogin(m.c, call, func() {
 		if m.c.Facts().BusyUnshown(a.Folder) && len(m.c.Services().Holds(ipc.Folder(a.Folder))) == 0 {
 			r.Unshown = []string{a.Folder}
 		}
@@ -167,7 +169,7 @@ func (m *Module) restartAll(call *core.Call, a RestartArgs) {
 		"by", by, "now", a.Now, "folders", n, "at", m.c.Now().Format(time.RFC3339))
 	m.exiting = true
 	m.c.Exit()
-	m.reply(call, RestartReply{Short: restartAllName, Now: a.Now, All: true, Folders: n, Unshown: unshown, EndsJob: f.RestartBlocked()})
+	m.reply(call, RestartReply{Short: restartAllName, Now: a.Now, All: true, Folders: n, Unshown: unshown, EndsJob: core.JobRuns(m.c, jobs.LoginRenewal, jobs.Backup)})
 }
 
 // resumeAll carries out, at once, the restarts of every folder a warden

@@ -210,13 +210,15 @@ func check[T any](f func(T) error) Option {
 type base struct {
 	name, doc, reserved, defText string
 	details, takes, min, max     string
-	choices, words               []string
+	choices                      []string
+	page                         decl.ListPage
 	examples                     []decl.Example
 	scope                        decl.Scope
 	confirm                      decl.Confirm
 	effect                       decl.Effect
 	offAllowed, required         bool
 	elsewhere                    bool
+	one                          bool         // one text stands without a list
 	inner                        reflect.Type // the type the checks see
 	checks                       []func(any) error
 }
@@ -258,6 +260,9 @@ func (b *base) Values() string {
 			s = "text"
 		case reflect.TypeFor[[]string]():
 			s = "a list of texts"
+			if b.one {
+				s = "a text or a list of texts"
+			}
 		case reflect.TypeFor[[]int]():
 			s = "a list of whole numbers"
 		case reflect.TypeFor[[]any]():
@@ -616,6 +621,32 @@ func Strings(name string, def []string, scope decl.Scope, opts ...Option) *Key[[
 	}, opts)
 }
 
+// Texts is one text or a list of them, written `"next_turn"` or `["git", "docs"]`; an
+// empty list is as none given. With choices a menu has one of them picked.
+func Texts(name string, def []string, scope decl.Scope, opts ...Option) *Key[[]string] {
+	list := listOf(decodeString)
+	k := newKey[[]string, []string](name, def, scope, codec[[]string]{
+		decode: func(raw any) ([]string, error) {
+			if s, ok := raw.(string); ok {
+				return []string{s}, nil
+			}
+			if _, ok := raw.([]any); !ok {
+				return nil, fmt.Errorf("must be text or a list of texts, not %s", typeName(raw))
+			}
+			return list(raw)
+		},
+		encode: func(v []string) any {
+			if len(v) == 1 {
+				return v[0]
+			}
+			return toAnyList(v)
+		},
+		inner: plain[[]string],
+	}, opts)
+	k.one = true
+	return k
+}
+
 // Items is a list whose items are words (text) or tables, such as a list of
 // delivery items written `[{ from = "docs", way = "next_turn" }]`. The
 // value is kept as TOML decodes it: each item a string or a map; what an
@@ -707,7 +738,7 @@ func OptTable[T any](name string, scope decl.Scope, opts ...Option) *Key[Opt[T]]
 func Inherit[T any](name string, scope decl.Scope, parent *Key[T], opts ...Option) *Key[T] {
 	k := &Key[T]{base: base{name: name, scope: scope, confirm: parent.confirm, effect: parent.effect,
 		offAllowed: parent.offAllowed, inner: parent.inner, checks: slices.Clone(parent.checks),
-		takes: parent.takes, min: parent.min, max: parent.max, choices: parent.choices, words: parent.words},
+		takes: parent.takes, min: parent.min, max: parent.max, choices: parent.choices, page: parent.page},
 		def: parent.def, defFn: parent.defFn, c: parent.c, parent: parent}
 	for _, o := range opts {
 		o(&k.base)

@@ -257,7 +257,7 @@ func Read(path string) (*Journal, error) {
 // there earlier, and returns where it is kept, and the names of the backup sets
 // that lie there, unfinished ones too, the newest first. They stay.
 func SetAside(lay layout.Layout) (kept string, sets []string, err error) {
-	sets, _ = setNames(lay)
+	sets, _ = SetNames(lay)
 	kept = lay.SwitchJournal() + ".unreadable"
 	if err := os.Rename(lay.SwitchJournal(), kept); err != nil {
 		return "", sets, err

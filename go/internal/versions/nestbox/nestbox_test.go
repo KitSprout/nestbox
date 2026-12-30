@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,16 +17,19 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/opened"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/placing"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -39,6 +41,8 @@ import (
 // world stands in for the modules that own the busy fact and read the
 // settings files.
 type world struct {
+	jobs     coretest.Jobs // those of the other modules
+	jobsTold int           // how often jobs were told to have changed
 	c        core.Core
 	update   string            // lines of the host file's [update] table
 	restarts []string          // the restarts carried out: folder and reason
@@ -50,22 +54,61 @@ type world struct {
 	held     []string          // the folders held at the warden's start
 	gone     []string          // the folders whose path is not there
 	claude   string            // the Claude Code that services are started with
-	wanted   *wanted           // the Claude Code asked for last
+	why      string            // why no Claude Code is new enough
+	judging  bool              // a service is being judged on another Claude Code
+	judged   func()            // called once none is any more
+	cut      []string          // the folders whose turn that Claude Code interrupted
+	// comes is a Claude Code that comes along, lent the folder that tries it, and verdict
+	// what was said of it last; shows and known are what the sessions there show, takes the
+	// folders that its rollout restarts. old says that the one before cannot run.
+	comes, lent, verdict, shows string
+	known, old, fetching        bool
+	takes                       []string
+	coming                      func() bool
+	// there says that the one that is fetched is there once the warden starts again.
+	there    bool
+	checking bool // Claude Code is being checked
 }
 
-// wanted is a request for a Claude Code.
-type wanted struct {
-	Minimum string
-	By      *switchlog.Asker
-	Begin   func()
-	Done    func(why string)
+// The world is the part that keeps Claude Code's versions.
+func (w *world) TakeNewer(*switchlog.Asker) bool { return false }
+func (w *world) WhyNot(string) string            { return w.why }
+func (w *world) Online(folder string)            { w.lent, w.verdict = "", "online in "+folder }
+func (w *world) Beside(coming func() bool)       { w.coming = coming }
+func (w *world) Wake()                           {}
+func (w *world) Fetching() bool                  { return w.fetching }
+func (w *world) Comes() *switchlog.Claude {
+	if w.comes == "" {
+		return nil
+	}
+	return &switchlog.Claude{From: "2.1.350", To: w.comes}
 }
+func (w *world) Tries() bool { return w.comes != "" && w.lent == "" && w.verdict == "" }
+func (w *world) Lend(folder string) bool {
+	if !w.Tries() {
+		return false
+	}
+	w.lent = folder
+	return true
+}
+func (w *world) Lent() string                { return w.lent }
+func (w *world) Shown(string) (string, bool) { return w.shows, w.known }
+func (w *world) Passed(folder string)        { w.lent, w.verdict = "", "passed in "+folder }
+func (w *world) SetAside(folder, state, reason string, _ bool) {
+	w.lent, w.verdict = "", state+" in "+folder+": "+reason
+}
+func (w *world) Again(string, string) bool      { return w.TakeBack() }
+func (w *world) Tried() (folder, reason string) { return "", "" }
+func (w *world) TakeBack() bool                 { w.lent, w.verdict = "", "taken back"; return !w.old }
+func (w *world) Takes(folder string) bool       { return slices.Contains(w.takes, folder) }
 
-// Want and WantNone make the world the part that keeps Claude Code's versions.
-func (w *world) Want(minimum string, by *switchlog.Asker, begin func(), done func(why string)) {
-	w.wanted = &wanted{minimum, by, begin, done}
-}
-func (w *world) WantNone() { w.wanted = nil }
+func (w *world) Interrupted() []string  { return w.cut }
+func (w *world) Judging() bool          { return w.judging }
+func (w *world) WhenJudged(then func()) { w.judged = then }
+
+func (w *world) Checking() bool { return w.checking }
+
+func (w *world) Stuck() string { return "" }
 
 // alone is the module of the versions with this part of it only.
 type alone struct {
@@ -84,24 +127,36 @@ func (a alone) Start(c core.Core) error {
 			kept.Sweep(c, s)
 		}
 	}))
+	c.Contribute(core.RestartsAfterJobs()) // as the other part does
 	return a.Part.Start(c, items.Of(items.Nestbox, c.Log()), a.claude)
 }
 
-// haveClaude makes v the Claude Code that services are started with, and
-// tells the one who asked for it.
-func (w *world) haveClaude(v string) {
-	w.claude = v
-	w.c.Publish(facts.SetClaudeInUse(v))
-	if d := w.wanted; d != nil {
-		w.wanted = nil
-		d.Done("")
-	}
+// claudeIs ends the fetch of the Claude Code that an update waits for: v comes along, or, with
+// "", none does for the reason why.
+func (e *env) claudeIs(v, why string) {
+	e.T.Helper()
+	e.w.fetching, e.w.comes, e.w.why = false, v, why
+	e.w.judged()
+	e.Settle()
+}
+
+// begins has the update begin to stop services, and its warden end before it hands over.
+func (e *env) begins() {
+	e.T.Helper()
+	e.m.beginStops(true)
+	e.Settle()
+	e.w.there = true
 }
 
 func (*world) Name() string       { return "world" }
 func (*world) Declare(*decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	if w.there {
+		w.there, w.fetching, w.comes = false, false, "2.1.401"
+	}
+	_ = w.jobs.Start(c)
+	c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { w.jobsTold++ }))
 	if w.plugin != "" {
 		c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 			d.Exe, d.Missing = "/c/claude", w.missing[folder]
@@ -125,9 +180,8 @@ func (w *world) Start(c core.Core) error {
 		c.Publish(facts.SetPathPresent(f, false))
 	}
 	c.Contribute(core.OnlineReader(func() []string { return w.were }))
-	w.wanted = nil
-	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
-		return []core.SessionRecord{{ID: "cse_1", LocalID: "6f0c1f0e-6f5b-4a57-9d0e-2f1f5d1c7a10", Address: "box/a/2", Folder: "a"}}, nil
+	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
+		return []records.SessionRecord{{ID: "cse_1", LocalID: "6f0c1f0e-6f5b-4a57-9d0e-2f1f5d1c7a10", Address: "box/a/2", Folder: "a"}}, nil
 	}))
 	c.Publish(facts.SetClaudeInUse(w.claude))
 	if w.update != "" {
@@ -182,16 +236,16 @@ func script(v string) []byte { return []byte("#!/bin/sh\necho nestbox " + v + "\
 // ownWords are the first words of the stand-in's commands.
 var ownWords = []string{"status", "notes"}
 
-func fakeReadExe(_ context.Context, _ clock.Clock, exe string) (exeSays, error) {
+func fakeReadExe(_ context.Context, _ clock.Clock, exe string) (placing.Says, error) {
 	b, err := os.ReadFile(exe)
 	if err != nil {
-		return exeSays{}, err
+		return placing.Says{}, err
 	}
 	v, ok := strings.CutPrefix(string(b), "#!/bin/sh\necho nestbox ")
 	if !ok {
-		return exeSays{}, fmt.Errorf("%s is no stand-in", exe)
+		return placing.Says{}, fmt.Errorf("%s is no stand-in", exe)
 	}
-	return exeSays{Version: strings.TrimSpace(v), Words: ownWords}, nil
+	return placing.Says{Version: strings.TrimSpace(v), Words: ownWords}, nil
 }
 
 func newEnv(t *testing.T, s setup) *env {
@@ -226,12 +280,6 @@ func newEnv(t *testing.T, s setup) *env {
 				coretest.PlantJournal(t, lay, s.journal)
 			}
 		}}, w, alone{m, w})
-	if h.Keeper != nil {
-		h.Keeper.TrialEnds = func(k ipc.KeeperTrial) bool {
-			l, err := os.Readlink(h.Layout.Bin())
-			return err == nil && k.Stable && l == h.Layout.NestboxExe(k.Version)
-		}
-	}
 	return &env{Harness: h, m: m, w: w, site: site, disk: disk, other: other}
 }
 
@@ -250,8 +298,7 @@ func (e *env) open(code string) int {
 }
 
 func (e *env) nestboxUpdate() map[string]any {
-	u, _ := e.w.c.Status().Host["nestbox_update"].Value.(map[string]any)
-	return u
+	return e.m.updateState()
 }
 
 func (e *env) updateNow() {
@@ -263,7 +310,7 @@ func (e *env) updateNow() {
 	e.Settle()
 }
 
-func TestTheAutoModePlacesAVerifiedNewerVersionAndAsksForTheWardenTrial(t *testing.T) {
+func TestTheAutoModePlacesAVerifiedNewerVersionAndHandsItToTheKeeper(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
 	exe := e.Layout.NestboxExe("1.1.0")
@@ -271,19 +318,19 @@ func TestTheAutoModePlacesAVerifiedNewerVersionAndAsksForTheWardenTrial(t *testi
 	if err != nil || string(got) != string(script("1.1.0")) {
 		t.Fatalf("placed %q, %v", got, err)
 	}
-	up := e.upgrades(ipc.TypeUpgradeWarden)
-	if len(up) != 1 || up[0].Exe != exe || up[0].Version != "1.1.0" {
-		t.Fatalf("upgrade_warden %+v", up)
+	up := e.handed()
+	if len(up) != 1 || up[0].From != "1.0.0" || up[0].To != "1.1.0" || up[0].Stage != switchlog.StageWarden || up[0].Driver != nil || up[0].AskedBy != nil {
+		t.Fatalf("handed over %+v", up)
 	}
-	if v := e.m.vers["1.1.0"]; v == nil || v.SHA != shaOf(script("1.1.0")) || v.State != items.Verified {
+	if v := e.m.vers["1.1.0"]; v == nil || v.SHA != shaOf(script("1.1.0")) || v.State != items.Trial {
 		t.Fatalf("record %+v", v)
 	}
-	if u := e.nestboxUpdate(); u["mode"] != "auto" || u["last_outcome"] != coredecl.OutcomeNewVersion || u["check_warning"] != false {
+	if u := e.nestboxUpdate(); u["mode"] != "auto" || u["last_outcome"] != api.OutcomeSwitching || u["switching_to"] != "1.1.0" || u["check_warning"] != false {
 		t.Fatalf("nestbox_update %+v", u)
 	}
 	entries, _ := os.ReadDir(e.Layout.NestboxVersions())
 	for _, x := range entries {
-		if strings.HasPrefix(x.Name(), placing) {
+		if strings.HasPrefix(x.Name(), placing.Unfinished) {
 			t.Fatalf("left %s", x.Name())
 		}
 	}
@@ -292,7 +339,7 @@ func TestTheAutoModePlacesAVerifiedNewerVersionAndAsksForTheWardenTrial(t *testi
 func TestAnOlderOrEqualReleaseChangesNothing(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{before: func(s *fakerelease.NestboxSite) { s.Publish("1.0.0", script("1.0.0")) }})
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeUpToDate {
+	if len(e.tried()) != 0 || e.nestboxUpdate()["last_outcome"] != api.OutcomeUpToDate {
 		t.Fatalf("outcome %+v", e.nestboxUpdate())
 	}
 }
@@ -302,12 +349,12 @@ func TestTheOffModeChecksNothingAndUpdateNowStillUpdates(t *testing.T) {
 	e := newEnv(t, setup{update: "nestbox = \"off\"\ncheck_interval = \"1h\"\n",
 		before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
 	e.Advance(5 * time.Hour)
-	if e.site.Hits("1.1.0", "SHA256SUMS") != 0 || len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 {
+	if e.site.Hits("1.1.0", "SHA256SUMS") != 0 || len(e.tried()) != 0 {
 		t.Fatal("off mode checked")
 	}
 	e.updateNow()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.m.st.Forced != "1.1.0" || e.m.st.By == nil || e.m.st.By.Type != switchlog.AskedByTerminal {
-		t.Fatalf("update now: %d upgrades, forced %q", len(e.upgrades(ipc.TypeUpgradeWarden)), e.m.st.Forced)
+	if up := e.handed(); len(up) != 1 || up[0].AskedBy == nil || up[0].AskedBy.Type != switchlog.AskedByTerminal {
+		t.Fatalf("update now: %+v", up)
 	}
 	if e.nestboxUpdate()["mode"] != "off" {
 		t.Fatal("the mode changed")
@@ -323,7 +370,7 @@ func TestARefusedReleaseIsRecordedOncePerReleaseAndNothingOpens(t *testing.T) {
 	}
 	e := newEnv(t, setup{update: "check_interval = \"1h\"\n", before: func(s *fakerelease.NestboxSite) { unsigned(s, "1.1.0") }})
 	ev := e.EventsOf("nestbox_update_refused")
-	if len(ev) != 1 || len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 {
+	if len(ev) != 1 || len(e.tried()) != 0 {
 		t.Fatalf("events %+v", ev)
 	}
 	if ev[0].Kind != events.Record || ev[0].State == events.Open || e.open("nestbox_update_refused") != 0 {
@@ -351,7 +398,7 @@ func TestFailingChecksPastTheLimitOpenOneEventAndASuccessClosesIt(t *testing.T) 
 	if e.open("nestbox_check_failed") != 1 || e.nestboxUpdate()["check_warning"] != true {
 		t.Fatalf("open %d, status %+v", e.open("nestbox_check_failed"), e.nestboxUpdate())
 	}
-	if e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeCheckFailed || e.nestboxUpdate()["last_check_at"] == "" {
+	if e.nestboxUpdate()["last_outcome"] != api.OutcomeCheckFailed || e.nestboxUpdate()["last_check_at"] == "" {
 		t.Fatalf("status %+v", e.nestboxUpdate())
 	}
 	e.siteAt(fakerelease.NewNestbox(t).URL)
@@ -364,43 +411,39 @@ func TestFailingChecksPastTheLimitOpenOneEventAndASuccessClosesIt(t *testing.T) 
 func TestARolledBackVersionLeavesAnEventAndIsNeverTriedAgain(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: "check_interval = \"1h\"\n", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
-	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "1.1.0",
-		Detail: "warden 1.1.0 -> 1.0.0: no hello within 60s in 3 starts"})
-	e.Restart()
+	e.returned()
 	if len(e.EventsOf("nestbox_rolled_back")) != 1 {
 		t.Fatalf("rolled back events %+v", e.EventsOf("nestbox_rolled_back"))
 	}
 	e.Advance(3 * time.Hour)
-	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 1 {
+	if n := len(e.tried()); n != 1 {
 		t.Fatalf("the bad version was asked for %d times", n)
 	}
-	if e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeBad {
+	if e.nestboxUpdate()["last_outcome"] != api.OutcomeBad {
 		t.Fatalf("status %+v", e.nestboxUpdate())
 	}
 }
 
-func TestUpdateNowTriesARolledBackVersionOnceMoreAndAsksTheKeeperToForgetItsBadList(t *testing.T) {
+func TestUpdateNowTriesARolledBackVersionOnceMore(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: "check_interval = \"1h\"\n", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
-	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "1.1.0", Detail: "no hello"})
-	e.Restart()
+	e.returned()
 	e.Advance(3 * time.Hour)
-	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 1 {
+	if n := len(e.tried()); n != 1 {
 		t.Fatalf("asked %d times by itself", n)
 	}
 	e.updateNow()
 	e.Settle()
-	up := e.upgrades(ipc.TypeUpgradeWarden)
-	if len(up) != 2 || !up[1].Retry || up[1].Version != "1.1.0" || up[0].Retry {
-		t.Fatalf("upgrade_warden %+v", up)
+	if up := e.handed(); len(up) != 2 || up[1].To != "1.1.0" || up[1].AskedBy == nil {
+		t.Fatalf("handed over %+v", up)
 	}
 }
 
 // health sends a health reply as the keeper gives it.
-func (e *env) health(keeperV, knownGood string, trial *ipc.KeeperTrial) {
-	e.Keeper.Version, e.Keeper.KnownGood, e.Keeper.Trial = keeperV, knownGood, trial
+func (e *env) health(keeperV, knownGood string) {
+	e.Keeper.Version, e.Keeper.KnownGood = keeperV, knownGood
 	e.W.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeHealthReply, Version: keeperV,
-		KnownGoodWarden: knownGood, KeeperTrial: trial, Services: e.Keeper.Services()})
+		KnownGoodWarden: knownGood, Services: e.Keeper.Services()})
 	e.Settle()
 }
 
@@ -414,50 +457,9 @@ func TestARefusedWardenFileNamesItsCheckAndALaterAcceptedFileClosesIt(t *testing
 	if len(ev) != 1 || ev[0].Fields["check"] != "writable" {
 		t.Fatalf("events %+v", ev)
 	}
-	e.health("1.0.0", "1.1.0", nil)
+	e.health("1.0.0", "1.1.0")
 	if e.open("warden_file_refused") != 0 {
 		t.Fatal("still open after the file was accepted")
-	}
-}
-
-func TestTheKeeperTrialWaitsForEveryFolderIdleAndBinMovesOnlyOnceStable(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0"})
-	if err := os.MkdirAll(filepath.Dir(e.Layout.Bin()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(e.Layout.NestboxExe("1.0.0"), e.Layout.Bin()); err != nil {
-		t.Fatal(err)
-	}
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true))
-	e.health("1.0.0", "1.0.0", nil) // the new warden is not known-good yet
-	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
-		t.Fatal("asked before the warden was known-good")
-	}
-	e.health("1.0.0", "1.1.0", nil)
-	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
-		t.Fatal("asked while a folder is busy")
-	}
-	e.Advance(keeperUpdateDelayedAfter)
-	if e.open("keeper_update_delayed") != 1 {
-		t.Fatalf("after a long wait: %d open", e.open("keeper_update_delayed"))
-	}
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), false))
-	e.Settle()
-	up := e.upgrades(ipc.TypeUpgradeKeeper)
-	if len(up) != 1 || up[0].Exe != e.Layout.NestboxExe("1.1.0") {
-		t.Fatalf("upgrade_keeper %+v", up)
-	}
-	e.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1})
-	if l, _ := os.Readlink(e.Layout.Bin()); l != e.Layout.NestboxExe("1.0.0") {
-		t.Fatalf("bin moved before the trial was stable: %s", l)
-	}
-	e.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1, Stable: true})
-	if l, _ := os.Readlink(e.Layout.Bin()); l != e.Layout.NestboxExe("1.1.0") {
-		t.Fatalf("bin %s", l)
-	}
-	if e.open("keeper_update_delayed") != 0 || e.m.st.PreviousBin != "1.0.0" {
-		t.Fatalf("delayed open %d, previous %q", e.open("keeper_update_delayed"), e.m.st.PreviousBin)
 	}
 }
 
@@ -514,7 +516,7 @@ func TestServicesOnTheEarlierPluginRestartOntoTheNewOneOnlyWhenIdle(t *testing.T
 	t.Parallel()
 	e := updated(t, setup{})
 	e.busy(true, "a")
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.wantRestarts("while a is busy", core.EntryFolder)
 	if w := e.W.Waits(ipc.Folder("a")); len(w) != 1 || w[0].Kind != whenidle.Restart || w[0].Reason != reasonUpdate {
 		t.Fatalf("waits %+v", w)
@@ -534,7 +536,7 @@ func TestAServiceThatStartedAfterTheUpdateOnTheEarlierPluginIsRestartedToo(t *te
 	e.m.st.UpdatedAt = e.Clock.Now().Add(-time.Hour)
 	e.Keeper.Exit("a", 1)
 	e.Settle()
-	e.health("1.1.0", "1.1.0", nil)
+	e.health("1.1.0", "1.1.0")
 	if e.runs("a") != "1.1.0" || e.runs(core.EntryFolder) != "1.1.0" {
 		t.Fatalf("a runs %q, the entry %q", e.runs("a"), e.runs(core.EntryFolder))
 	}
@@ -544,7 +546,7 @@ func TestAServiceOnTheRunningVersionsPluginIsNotRestartedForAnUpdate(t *testing.
 	t.Parallel()
 	e := newEnv(t, setup{version: "1.1.0", plugin: "1.1.0", update: "restart = \"now\"\n"})
 	e.m.st.UpdatedAt = e.Clock.Now().Add(time.Hour)
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.wantRestarts("nothing is behind")
 }
 
@@ -555,7 +557,7 @@ func TestWithRestartNowBusyServicesRestartOneAtATimeTheEntryLast(t *testing.T) {
 		e.w.c.Publish(facts.SetOnline(ipc.Folder(f), facts.Verdict{State: "starting"}))
 	}
 	e.busy(true, "a", "b", core.EntryFolder)
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.wantRestarts("at first", "a")
 	// Its new process is online: the next folder follows, the entry last.
 	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "online"}))
@@ -570,7 +572,7 @@ func TestWithRestartNowAFolderThatDoesNotComeBackDoesNotStopTheOthersForever(t *
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"now\"\n", folders: []string{"a", "b"}})
 	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "starting"}))
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.wantRestarts("at first", "a")
 	e.Advance(api.OnlineWait)
 	e.wantRestarts("after the wait", "a", "b", core.EntryFolder)
@@ -582,7 +584,7 @@ func TestWithRestartNowTheNextFolderWaitsWhileClaudeCodeRefusesTheOneBefore(t *t
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"now\"\n", folders: []string{"a", "b"}})
 	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "starting", Reason: facts.ReasonAlreadyServed}))
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.Advance(2 * api.OnlineWait)
 	e.wantRestarts("while a is refused", "a")
 	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "down", Reason: "exit 1"}))
@@ -599,7 +601,7 @@ func TestAServiceIsRestartedForAnUpdateOnlyOnceItsLaunchSpecCanBeBuilt(t *testin
 		for _, wait := range []time.Duration{0, specWait + time.Hour} {
 			e := updated(t, setup{update: "restart = \"" + mode + "\"\n"})
 			e.w.missing["a"], e.w.missing[core.EntryFolder] = "not read yet", "not read yet"
-			e.health("1.0.0", "1.0.0", nil)
+			e.health("1.0.0", "1.0.0")
 			e.Advance(wait)
 			e.wantRestarts(mode + ", while it cannot be built")
 			clear(e.w.missing)
@@ -615,7 +617,7 @@ func TestAFolderWhoseLaunchSpecCannotBeBuiltDoesNotKeepTheOthersOnTheEarlierPlug
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"now\"\n", folders: []string{"a", "b"}})
 	e.w.missing["a"] = "never"
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.Advance(specWait + specLook)
 	e.wantRestarts("with a held up", "b", core.EntryFolder)
 }
@@ -624,7 +626,7 @@ func TestWithRestartIdleBusyServicesWaitAndTheModeChangeToNowRestartsThem(t *tes
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"idle\"\n"})
 	e.busy(true, "a", core.EntryFolder)
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	if len(e.w.restarts) != 0 || len(e.W.Waits(ipc.Folder("a"))) != 1 {
 		t.Fatalf("restarts %q waits %+v", e.w.restarts, e.W.Waits(ipc.Folder("a")))
 	}
@@ -639,11 +641,11 @@ func TestWithRestartIdleBusyServicesWaitAndTheModeChangeToNowRestartsThem(t *tes
 func TestWithRestartNowNoServiceRestartsWhileAJobThatARestartWouldCutIsUnderWay(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"now\"\n"})
-	e.w.c.Publish(facts.SetRestartBlock("backup", true))
+	e.w.jobs.Set("backup", true)
 	e.busy(true, "a", core.EntryFolder)
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.wantRestarts("during the job")
-	e.w.c.Publish(facts.SetRestartBlock("backup", false))
+	e.w.jobs.Set("backup", false)
 	e.Settle()
 	e.wantRestarts("after it", "a", core.EntryFolder)
 }
@@ -676,7 +678,7 @@ func TestWithRestartNowAHeldServiceIsRestartedOnceItsHoldEnds(t *testing.T) {
 	e := updated(t, setup{update: "restart = \"now\"\n"})
 	e.w.c.Services().Hold(ipc.Folder("a"), "test")
 	e.Settle()
-	e.health("1.1.0", "1.1.0", nil)
+	e.health("1.1.0", "1.1.0")
 	e.busy(false, "a")
 	e.wantRestarts("while a is held", core.EntryFolder)
 	e.w.c.Services().Release(ipc.Folder("a"), "test")
@@ -700,7 +702,7 @@ func TestTheSweepKeepsTheEarlierVersionUntilTheServiceOnItHasEnded(t *testing.T)
 		return err == nil
 	}
 	e.Keeper.Lingers = true
-	e.health("1.1.0", "1.1.0", nil)
+	e.health("1.1.0", "1.1.0")
 	e.Advance(api.OnlineWait) // the entry's turn comes too
 	if !kept("") {
 		t.Fatal("deleted while services still use it")
@@ -716,22 +718,6 @@ func TestTheSweepKeepsTheEarlierVersionUntilTheServiceOnItHasEnded(t *testing.T)
 	e.Settle()
 	if kept("1.0.0") {
 		t.Fatal("kept though nothing uses it")
-	}
-}
-
-func TestWithRestartNowTheKeeperUpdateDoesNotWaitForEveryFolderToBeIdle(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", update: "restart = \"now\"\n"})
-	if err := os.MkdirAll(filepath.Dir(e.Layout.Bin()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(e.Layout.NestboxExe("1.0.0"), e.Layout.Bin()); err != nil {
-		t.Fatal(err)
-	}
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true))
-	e.health("1.0.0", "1.1.0", nil)
-	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 1 {
-		t.Fatalf("upgrade_keeper %+v", e.upgrades(ipc.TypeUpgradeKeeper))
 	}
 }
 
@@ -912,7 +898,7 @@ func TestInTheHomeAssistantAddOnThePlatformUpdatesAndNestboxChecksNothing(t *tes
 	if _, err := os.Stat(e.Layout.NestboxExe("1.1.0")); err == nil || !strings.Contains(string(r.Data), "platform") {
 		t.Fatalf("update now inside the add-on: %s", r.Data)
 	}
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 {
+	if len(e.tried()) != 0 {
 		t.Fatal("a warden trial was asked inside the add-on")
 	}
 }
@@ -956,16 +942,12 @@ func TestADamagedEventOfAVersionNoLongerReliedOnCloses(t *testing.T) {
 
 func TestASlowFirstRunOfANewReleaseIsRetriedNotRefused(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{version: "1.0.0", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
-	// newEnv's first check already ran with the stand-in reader; start over
-	// with a reader that times out once.
-	e.m.vers = map[string]*items.Item{}
-	os.RemoveAll(e.Layout.NestboxDir("1.1.0"))
+	e := newEnv(t, setup{version: "1.0.0", update: "nestbox = \"off\"\n", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
 	slow := true
-	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) {
+	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error) {
 		if slow {
 			slow = false
-			return exeSays{}, fmt.Errorf("%s version: %w", exe, context.DeadlineExceeded)
+			return placing.Says{}, fmt.Errorf("%s version: %w", exe, context.DeadlineExceeded)
 		}
 		return fakeReadExe(ctx, clk, exe)
 	}
@@ -974,8 +956,8 @@ func TestASlowFirstRunOfANewReleaseIsRetriedNotRefused(t *testing.T) {
 		t.Fatal("a slow first run refused the release")
 	}
 	e.updateNow()
-	if _, err := os.Stat(e.Layout.NestboxExe("1.1.0")); err != nil {
-		t.Fatal("the retry did not place the release")
+	if len(e.tried()) != 1 {
+		t.Fatalf("the second time: %+v", e.progress())
 	}
 }
 
@@ -1032,139 +1014,92 @@ func TestWithoutABuiltInKeyUpdateNowSaysChecksAreOff(t *testing.T) {
 	}
 }
 
-func TestTheKeeperUpdateWaitsForAJobThatARestartWouldCutEvenWhenEveryFolderIsIdle(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0"})
-	if err := os.MkdirAll(filepath.Dir(e.Layout.Bin()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(e.Layout.NestboxExe("1.0.0"), e.Layout.Bin()); err != nil {
-		t.Fatal(err)
-	}
-	e.w.c.Publish(facts.SetRestartBlock("login", true))
-	e.health("1.0.0", "1.1.0", nil)
-	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
-		t.Fatal("asked during a login renewal")
-	}
-	e.w.c.Publish(facts.SetRestartBlock("login", false))
-	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 1 {
-		t.Fatalf("upgrade_keeper %+v", e.upgrades(ipc.TypeUpgradeKeeper))
-	}
-}
-
 func TestAWardenTrialTheKeeperRefusedIsAskedAgainAfterTheRetryInterval(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{before: func(s *fakerelease.NestboxSite) { s.Publish("1.0.0", script("1.0.0")) }})
-	e.Keeper.Refuse = &ipc.Message{Code: ipc.CodeShuttingDown, Error: "the keeper is stopping"}
+	e.Keeper.Refuse = &ipc.Message{Code: switchlog.CodeNotRecorded, Error: "the keeper is stopping"}
 	e.site.Publish("1.1.0", script("1.1.0"))
-	e.updateNow()
-	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 1 {
+	e.checkNow()
+	if n := len(e.tried()); n != 1 {
 		t.Fatalf("first ask: %d", n)
 	}
 	e.Keeper.Refuse = nil
 	e.Advance(coredecl.ReleaseCheckRetry + time.Minute)
-	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 2 {
+	if n := len(e.tried()); n != 2 {
 		t.Fatalf("after the retry interval: %d asks", n)
-	}
-}
-
-// The warden of 1.1.0 runs and is known-good, but the keeper's trial of 1.1.0
-// failed and the version is bad: nothing asks for it by itself. Update now
-// finds 1.1.0, which is the running warden's own version, and asks the keeper
-// once more with retry, so the keeper forgets its bad list.
-func TestUpdateNowRetriesAKeeperVersionThatFailedItsTrial(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", update: "check_interval = \"1h\"\n",
-		before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
-	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "1.1.0", Detail: "no health"})
-	e.Restart()
-	e.health("1.0.0", "1.1.0", nil)
-	e.Advance(3 * time.Hour)
-	if n := len(e.upgrades(ipc.TypeUpgradeKeeper)); n != 0 {
-		t.Fatalf("the bad keeper version was asked for %d times by itself", n)
-	}
-	e.updateNow()
-	e.Settle()
-	up := e.upgrades(ipc.TypeUpgradeKeeper)
-	if len(up) != 1 || !up[0].Retry || up[0].Version != "1.1.0" {
-		t.Fatalf("upgrade_keeper %+v", up)
 	}
 }
 
 func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRenamed(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extform.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	e.site.Publish("1.1.0", script("1.1.0"))
-	e.updateNow()
+	e.checkNow()
 	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.open("extension_name_clash") != 1 || e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeWaiting {
-		t.Fatalf("with a clash: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"), e.nestboxUpdate())
+	if len(e.tried()) != 0 || e.open("nestbox_update_waiting") != 1 || e.nestboxUpdate()["last_outcome"] != api.OutcomeWaiting {
+		t.Fatalf("with a clash: %d upgrades, %d open, %+v", len(e.tried()), e.open("nestbox_update_waiting"), e.nestboxUpdate())
 	}
 	if err := coretest.RemoveExtension(e.Layout, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	core.Extensions(e.m.c).Changed("notes")
-	e.updateNow()
+	if e.Settle(); e.open("nestbox_update_waiting") != 0 {
+		t.Fatal("the notice stays without the extension")
+	}
+	e.checkNow()
 	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 0 {
-		t.Fatalf("after the removal: %d upgrades, %d open", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"))
+	if len(e.tried()) != 1 || e.open("nestbox_update_waiting") != 0 {
+		t.Fatalf("after the removal: %d upgrades, %d open", len(e.tried()), e.open("nestbox_update_waiting"))
+	}
+}
+
+// The notice says what to do, and goes when nestbox is no longer to look for its updates.
+func TestTheNoticeOfAVersionThatWaitsForAnExtensionsName(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	if err := e.install("notes", extform.Record{}); err != nil {
+		t.Fatal(err)
+	}
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.checkNow()
+	e.Settle()
+	open := slices.DeleteFunc(e.Events(false), func(ev events.Event) bool { return ev.Code != "nestbox_update_waiting" })
+	if len(open) != 1 || open[0].Brief != "1.1.0 waits for notes" || open[0].Text() != "nestbox 1.1.0 is available and has a command of its own named notes, which an installed extension is named: "+
+		"for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>." {
+		t.Fatalf("%+v", open)
+	}
+	e.Restart()
+	if e.Settle(); e.open("nestbox_update_waiting") != 1 {
+		t.Fatal("closed by a restart")
+	}
+	e.w.set("nestbox = \"off\"\n")
+	if e.Settle(); e.open("nestbox_update_waiting") != 0 {
+		t.Error("open with the updates turned off")
 	}
 }
 
 func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := e.install("notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extform.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	e.site.Publish("1.1.0", script("1.1.0"))
-	e.updateRun(coredecl.UpdateArgs{NoTrial: true})
+	e.checkNow()
 	e.Settle()
-	if e.open("extension_name_clash") != 1 || e.m.optsFor("1.1.0").NoTrial {
-		t.Fatalf("with a clash: %d open, %+v", e.open("extension_name_clash"), e.m.optsFor("1.1.0"))
+	if e.open("nestbox_update_waiting") != 1 {
+		t.Fatalf("with a clash: %d open", e.open("nestbox_update_waiting"))
 	}
-	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) {
+	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error) {
 		says, err := fakeReadExe(ctx, clk, exe)
-		return exeSays{Version: says.Version}, err
+		return placing.Says{Version: says.Version}, err
 	}
-	e.updateNow()
+	e.checkNow()
 	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 0 || e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeNewVersion {
-		t.Fatalf("without its commands: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"), e.nestboxUpdate())
-	}
-}
-
-// What a new executable says of itself is read by one run of version --json.
-//
-//gate:slow the system looks at each new file at its first start
-func TestWhatANewExecutableSaysOfItselfDecides(t *testing.T) {
-	t.Parallel()
-	in := checkIn{clk: clock.Real(), readExe: readExe}
-	for _, c := range []struct {
-		name, body string
-		words      []string
-		other, bad bool // it named another version; another failure
-	}{
-		{"its version and commands", `echo "$*" >>"$0.runs"; echo '{"version":"1.1.0","switching_to":"1.3.0","words":["status","up"]}'`, []string{"status", "up"}, false, false},
-		{"no commands", `echo '{"version":"1.1.0","test":false}'`, nil, false, false},
-		{"another version", `echo '{"version":"1.2.0"}'`, nil, true, false},
-		{"its version for a person", `echo nestbox 1.1.0`, nil, true, false},
-		{"a failed run", `exit 3`, nil, false, true},
-	} {
-		exe := filepath.Join(t.TempDir(), "nestbox")
-		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+c.body+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		says, err := runsAs(t.Context(), in, exe, "1.1.0")
-		if errors.Is(err, errOtherVersion) != c.other || (err != nil) != (c.other || c.bad) || err == nil && !slices.Equal(says.Words, c.words) {
-			t.Errorf("%s: %+v, %v", c.name, says, err)
-		}
-		if b, err := os.ReadFile(exe + ".runs"); err == nil && string(b) != "version --json\n" {
-			t.Errorf("%s: run as %q", c.name, b)
-		}
+	if len(e.tried()) != 1 || e.open("nestbox_update_waiting") != 0 || e.nestboxUpdate()["last_outcome"] != api.OutcomeSwitching {
+		t.Fatalf("without its commands: %d upgrades, %d open, %+v", len(e.tried()), e.open("nestbox_update_waiting"), e.nestboxUpdate())
 	}
 }

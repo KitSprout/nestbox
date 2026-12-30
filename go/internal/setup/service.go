@@ -2,14 +2,14 @@ package setup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"os"
-	"path/filepath"
-	"strings"
 
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/servicespec"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
@@ -24,25 +24,9 @@ const (
 	legacyAccepted   = "accepted"
 )
 
-// serviceSpec is what the system service definitions are made from: the link the
-// system service starts, PATH and the names of the add-on or plugin installation from the installing environment, and the config
-// folder and the data location when install was given them, so every nestbox
-// process and service uses the same ones.
+// systemServiceSpec is the Spec that this command would write.
 func (st *state) systemServiceSpec() sysservice.Spec {
-	env := map[string]string{}
-	for _, kv := range st.cfg.Environ {
-		k, v, ok := strings.Cut(kv, "=")
-		if ok && v != "" && (k == "PATH" || k == layout.SystemServiceEnvVar || k == layout.UnraidPluginEnv) {
-			env[k] = v
-		}
-	}
-	if st.cfg.Layout.ConfigDirFromEnv {
-		env["CLAUDE_CONFIG_DIR"] = st.cfg.Layout.ConfigDir
-	}
-	if v := st.cfg.Layout.DataVar; v != "" {
-		env[v] = filepath.Dir(st.cfg.Layout.Data)
-	}
-	return sysservice.Spec{Exe: st.cfg.Layout.Bin(), Env: env, User: st.cfg.User}
+	return servicespec.Of(st.cfg.Environ, st.cfg.Layout, st.cfg.User)
 }
 
 // installSpec is the Spec this run writes the definitions from. A rerun keeps
@@ -59,26 +43,12 @@ func (st *state) installSpec(ctx context.Context) (sysservice.Spec, error) {
 		return sysservice.Spec{}, err
 	}
 	if ok {
-		if old, err := sysservice.DecodeSpec(text); err == nil && sameApartFromPath(old, spec) {
+		if old, err := sysservice.DecodeSpec(text); err == nil && servicespec.SameApartFromPath(old, spec) {
 			spec = old
 		}
 	}
 	st.spec = &spec
 	return spec, nil
-}
-
-// sameApartFromPath reports whether two Specs differ in nothing but PATH.
-func sameApartFromPath(a, b sysservice.Spec) bool {
-	strip := func(env map[string]string) map[string]string {
-		out := map[string]string{}
-		for k, v := range env {
-			if k != "PATH" {
-				out[k] = v
-			}
-		}
-		return out
-	}
-	return a.Exe == b.Exe && a.User == b.User && maps.Equal(strip(a.Env), strip(b.Env))
 }
 
 // serviceInPlace reports whether the definition files that nestbox puts back
@@ -89,7 +59,7 @@ func sameApartFromPath(a, b sysservice.Spec) bool {
 func systemServiceInPlace(ctx context.Context, st *state) (bool, error) {
 	running, err := st.cfg.Platform.Running(ctx)
 	st.wasRunning = err == nil && running
-	if !st.wasRunning {
+	if !st.wasRunning && !st.platformStarts {
 		return false, nil
 	}
 	// An install that recorded no Spec runs the step again to record it.
@@ -122,10 +92,14 @@ func runSystemService(ctx context.Context, st *state) error {
 	}
 	running, err := p.Running(ctx)
 	st.wasRunning = err == nil && running
-	if err := p.Install(ctx, spec); err != nil {
+	if st.platformStarts {
+		if err := st.placeDefinition(spec); err != nil {
+			return err
+		}
+	} else if err := p.Install(ctx, spec); err != nil {
 		return err
 	}
-	if !st.wasRunning {
+	if !st.wasRunning && !st.platformStarts {
 		// The entry is waited for, on a rerun too: only then nestbox runs again.
 		st.restarted, st.ran = true, true
 	}
@@ -144,6 +118,16 @@ func runSystemService(ctx context.Context, st *state) error {
 			continue // the boot system service is not on
 		}
 		if err := st.rec.Put(ctx, sysservice.BootFileRow(f.Path), sysservice.Hash(f.Content)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// placeDefinition writes what a package's supervisor starts nestbox by, and starts nothing.
+func (st *state) placeDefinition(spec sysservice.Spec) error {
+	for _, f := range st.cfg.Platform.Files(spec) {
+		if err := fsx.WriteFile(f.Path, f.Content, cmp.Or(f.Mode, 0o644)); err != nil {
 			return err
 		}
 	}
@@ -187,6 +171,31 @@ func (st *state) restartApart(ctx context.Context) error {
 		return fmt.Errorf("the system service's restart could not be asked for: %w", err)
 	}
 	return nil
+}
+
+// mayInstall looks at how nestbox is run on this host, before anything is written, and
+// ends the install where that cannot go well. Data in a later form is told first:
+// another version is needed for it, however nestbox is run.
+func (st *state) mayInstall(ctx context.Context) error {
+	stop := st.platformUpdates()
+	if stop == nil {
+		stop = servicespec.UnknownRun(st.cfg.Layout, st.cfg.Reader, st.cfg.Version)
+	}
+	// In a session of a service the keeper that runs takes the switch, which needs no
+	// systemd.
+	if stop == nil && !st.cfg.insideService() {
+		stop = servicespec.ManagerAway(ctx, st.cfg.Platform, st.cfg.User)
+	}
+	if stop == nil {
+		return nil
+	}
+	st.report.From = st.standing().version
+	if st.cfg.Forms != nil && st.cfg.Target == "" { // else another program than this one is to read it
+		if forms, err := st.cfg.Forms(ctx); err == nil && forms.State == DataTooNew {
+			return st.dataTooNew(forms)
+		}
+	}
+	return stop
 }
 
 // What to do when the system service of this install's name is another

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -255,47 +254,37 @@ func countRules(c *decl.Command, text, jsonText string) []string {
 		n, _ := strconv.Atoi(m[1])
 		return n, true
 	}
-	if doc["nestbox_version"] != nil {
-		doc = statusDocument(doc)
-		host, _ := doc["host"].(map[string]any)
-		if n, ok := count(`(\d+) limits? appl`); ok {
-			if l, _ := host["limits"].([]any); len(l) != n {
-				bad = append(bad, fmt.Sprintf("%d limits counted, %d in the JSON", n, len(l)))
+	if doc["claude_code"] != nil && strings.Contains(text, "\n\nHost, read ") { // the full status
+		length := func(v any) int { l, _ := v.([]any); return len(l) }
+		active := 0
+		folders, _ := doc["folders"].([]any)
+		for _, f := range folders {
+			m, _ := f.(map[string]any)
+			sessions, _ := m["sessions"].([]any)
+			for _, s := range sessions {
+				if s, _ := s.(map[string]any); s["activity"] != nil {
+					active++
+				}
+			}
+			if row := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(fmt.Sprint(m["folder"])) + `(  |, read )`); strings.Contains(text, "\nFolders, read ") && !row.MatchString(text) {
+				bad = append(bad, fmt.Sprintf("the folder %v has no row", m["folder"]))
 			}
 		}
-		// The count line of each block of the full status.
-		blocks := strings.Split(text, "\n\n")
-		folders, _ := doc["folders"].([]any)
-		for _, b := range blocks {
-			n, ok := countIn(b)
-			if !ok {
-				continue
+		for re, want := range map[string]int{`(\d+) limits? appl`: length(doc["limits"]), `(\d+) open events?;`: length(doc["events"]), `(\d+) active sessions?;`: active} {
+			if n, _ := count(re); n != want {
+				bad = append(bad, fmt.Sprintf("%d counted by %s, %d in the JSON", n, re, want))
 			}
-			var obj map[string]any
-			version := ""
-			if strings.HasPrefix(b, "Host, read ") {
-				obj = host
-			} else {
-				for _, f := range folders {
-					fm, _ := f.(map[string]any)
-					if strings.HasPrefix(b, fmt.Sprint(fm["short"])+", read ") {
-						obj = fm
-					}
-				}
-				cc, _ := host["claude_code"].(map[string]any)
-				version, _ = cc["version"].(string)
+		}
+		// A feature that is off is one word, off.
+		for label, path := range map[string][]string{"Usage history": {"usage", "recording", "on"}, "Backup": {"backup", "destination"},
+			"Nestbox updates": {"nestbox", "mode"}, "Claude Code updates": {"claude_code", "mode"}} {
+			v := any(doc)
+			for _, k := range path {
+				m, _ := v.(map[string]any)
+				v = m[k]
 			}
-			if obj == nil {
-				continue
-			}
-			if want := normalCount(obj, version); want != n {
-				bad = append(bad, fmt.Sprintf("a block counts %d values at their normal state, the JSON holds %d:\n%s", n, want, b))
-			}
-			// A feature that is off is one word, off.
-			for k, v := range obj {
-				if on, has := switchOn(k, v); has && !on && !regexp.MustCompile(`(?m)^  `+k+`: +off(: | +\[|$)`).MatchString(b) {
-					bad = append(bad, fmt.Sprintf("%s is off in the JSON and not the one word off in the text", k))
-				}
+			if isOff := v == nil || v == false || v == "off"; isOff != regexp.MustCompile(`(?m)^  `+label+`: +off$`).MatchString(text) {
+				bad = append(bad, fmt.Sprintf("%s is %v in the JSON, and off in the text otherwise", label, v))
 			}
 		}
 	}
@@ -337,143 +326,6 @@ func countRules(c *decl.Command, text, jsonText string) []string {
 		}
 	}
 	return bad
-}
-
-// statusDocument is the document the full text is made from, of what
-// nestbox status --json --verbose gives: the host's values in a section of
-// their own, the members under the names of the document, unknown for a value
-// that was not read.
-func statusDocument(answer map[string]any) map[string]any {
-	section := func(m map[string]any, names map[string]string) map[string]any {
-		out := map[string]any{}
-		unread, _ := m["not_read"].([]any)
-		for k, v := range m {
-			name := k
-			if n, ok := names[k]; ok {
-				name = n
-			}
-			if name != "" {
-				if out[name] = v; slices.Contains(unread, any(k)) {
-					out[name] = "unknown"
-				}
-			}
-		}
-		return out
-	}
-	host := section(answer, map[string]string{"host": "name", "folders": "", "events": "", "sources": "", "not_read": "",
-		"zone": "", "pending_changes": "", "late_report_extensions": ""})
-	host["late_reports"] = map[string]any{"count": answer["late_reports"], "extensions": answer["late_report_extensions"]}
-	if cc, ok := host["claude_code"].(map[string]any); ok {
-		host["claude_code"] = section(cc, map[string]string{"pending_version": "", "rollout": ""})
-	}
-	folders := []any{}
-	list, _ := answer["folders"].([]any)
-	for _, f := range list {
-		m, _ := f.(map[string]any)
-		folders = append(folders, section(m, map[string]string{"folder": "short", "claude_version": "version", "not_read": ""}))
-	}
-	return map[string]any{"host": host, "folders": folders}
-}
-
-func countIn(block string) (int, bool) {
-	m := regexp.MustCompile(`(?m)^  (\d+) values? at (?:their|its) normal state (?:are|is) not shown`).FindStringSubmatch(block)
-	if m == nil {
-		return 0, false
-	}
-	n, _ := strconv.Atoi(m[1])
-	return n, true
-}
-
-// statusSwitches are the fields of the full status that hold a feature's
-// switch, and how its JSON says the feature is on.
-var statusSwitches = map[string]func(any) (on, has bool){
-	"usage_recording":   memberIs("on", func(x any) bool { return x == true }),
-	"sandbox":           memberIs("in_effect", func(x any) bool { return x == true }),
-	"backup":            memberIs("destination", func(x any) bool { return x != "" && x != "not set" }),
-	"claude_update":     memberIs("mode", func(x any) bool { return x != "off" }),
-	"nestbox_update":    memberIs("mode", func(x any) bool { return x != "off" }),
-	"entry_sender_only": func(v any) (bool, bool) { b, ok := v.(bool); return b, ok },
-}
-
-func memberIs(name string, on func(any) bool) func(any) (bool, bool) {
-	return func(v any) (bool, bool) {
-		m, ok := v.(map[string]any)
-		if !ok {
-			return false, false
-		}
-		x, ok := m[name]
-		return on(x), ok
-	}
-}
-
-func switchOn(k string, v any) (on, has bool) {
-	if f, ok := statusSwitches[k]; ok {
-		return f(v)
-	}
-	return false, false
-}
-
-// normalCount counts the values of a status block at their normal state, as
-// the JSON holds them: nothing, false, zero, empty, "not set" or "none", an
-// object all of whose members are so; a switch is never one.
-// normalCount counts the values of a block at their normal state; of a
-// folder (hostVersion set) the state online and a Claude Code version
-// equal to the host's are too.
-func normalCount(obj map[string]any, hostVersion string) int {
-	n := 0
-	keys := make([]string, 0, len(obj))
-	for k := range obj {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		if k == "observed_at" || k == "limits" {
-			continue
-		}
-		if hostVersion != "" && (k == "state" && obj[k] == "online" || k == "version" && obj[k] == hostVersion) {
-			n++
-			continue
-		}
-		if _, sw := switchOn(k, obj[k]); sw {
-			continue
-		}
-		// Claude Code's files outside the data location are at their
-		// normal state below the log total cap they carry, whatever their
-		// path, and always with the cap off.
-		if m, ok := obj[k].(map[string]any); ok && k == "claude_logs_outside" {
-			if b, _ := m["bytes"].(float64); m["limit_mb"] == nil || b < m["limit_mb"].(float64)*(1<<20) {
-				n++
-				continue
-			}
-		}
-		if isNormal(obj[k]) {
-			n++
-		}
-	}
-	return n
-}
-
-func isNormal(v any) bool {
-	switch x := v.(type) {
-	case nil:
-		return true
-	case string:
-		return x == "" || x == "not set" || x == "none"
-	case bool:
-		return !x
-	case float64:
-		return x == 0
-	case []any:
-		return len(x) == 0
-	case map[string]any:
-		for _, e := range x {
-			if !isNormal(e) {
-				return false
-			}
-		}
-		return true
-	}
-	return false
 }
 
 // TestTheFormRulesCatchWhatTheyAreMadeFor holds each new rule to a good and
@@ -526,12 +378,15 @@ func TestTheFormRulesCatchWhatTheyAreMadeFor(t *testing.T) {
 		t.Error("the placeholder rule")
 	}
 	status := &decl.Command{Name: "status"}
-	doc := `{"host":"m","nestbox_version":"1","summary":"online","late_reports":0,"late_report_extensions":["a"],"limits":[{},{}],` +
-		`"usage_recording":{"on":false,"interval":"10m"},"entry_sender_only":false,"x":0,"not_read":[],"folders":[]}`
-	if got := countRules(status, "m  online\n\nHost, read 2026-12-16 18:00\n  usage_recording:   off  [s]\n  entry_sender_only: off\n  1 value at its normal state is not shown.\n\n2 limits apply; run 'nestbox status --json --verbose' to list them.\n", doc); len(got) != 0 {
+	doc := `{"host":"m","nestbox":{"version":"1","mode":"off"},"claude_code":{"version":"2","mode":"auto"},"keeper":{"state":"running"},"limits":[{},{}],` +
+		`"usage":{"recording":{"on":false,"interval":"10m"}},"backup":{"destination":null},"events":[{}],` +
+		`"folders":[{"folder":"web","sessions":[{"activity":"idle"},{"activity":null}]}]}`
+	const head = "m  online\n\nHost, read 2026-12-16 18:00\n  Nestbox updates:     off\n  Claude Code updates: auto\n"
+	if got := countRules(status, head+"  Usage history:       off\n  Backup:              off\n\nFolders, read 2026-12-16 18:00\nFOLDER  MARKS\nweb  -\n\n"+
+		"1 open event; run 'nestbox events' to list it.\n1 active session; run 'nestbox sessions' to list it.\n3 values at their normal state are not shown, and 2 limits apply; run 'nestbox status --json --verbose' to list them.\n", doc); len(got) != 0 {
 		t.Errorf("a good status: %v", got)
 	}
-	if got := countRules(status, "m  online\n\nHost, read 2026-12-16 18:00\n  usage_recording: interval 10m\n  2 values at their normal state are not shown.\n\n3 limits apply; run 'nestbox status --json --verbose' to list them.\n", doc); len(got) != 4 {
+	if got := countRules(status, head+"  Usage history:       off, every 10m\n\nFolders, read 2026-12-16 18:00\nFOLDER  MARKS\n\n2 active sessions; run 'nestbox sessions' to list them.\n3 limits apply; run 'nestbox status --json --verbose' to list them.\n", doc); len(got) != 6 {
 		t.Errorf("a bad status: %v", got)
 	}
 	list := &decl.Command{Name: "blocked", List: &decl.List{Rows: "entries", Columns: []decl.Column{{Head: "ID"}}}}

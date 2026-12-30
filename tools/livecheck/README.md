@@ -163,7 +163,7 @@ so that it never reaches the account's own nestbox. These steps need no model tu
 
 - `extensions add`, in its menu: it sends to `work`, and its messages come in there at the next turn. `extensions --json`
   gives it as `ok`, and `folders --json` gives `work` a delivery item for it.
-- `api send --from livecheck`, twice with one `--id`: the inbox of `work` holds the message once, unread, its next step
+- `api send --from livecheck --to work`, twice with one `--id`: the inbox of `work` holds the message once, unread, its next step
   `next_turn`. The same to the entry, which was not chosen, ends with 3.
 - A second message is marked `read`, which nestbox tells the extension by running its program. The program first ends
   with 6, as if the outside were away: `inbox` shows `retry` for the item. After `extensions update livecheck` it is
@@ -281,6 +281,8 @@ run's folders, which the clean-up removes.
 
 - Every exit code is 0, but those of the extension's send to the entry and of what a program without a terminal may not do,
   which are 3.
+- Each restart of `work` gives it another `last_restart` in the status, and the new process is online: until then the one
+  before still answers. The status gives that time in whole seconds, so the next restart is ordered once that second is over.
 - The entry and the added folder are online within the online wait after install, add, enable, restart, the
   second install and the system service's start; the folder is disabled after disable and gone after remove.
 - The expiry, the settings and the report as JSON, a program without a terminal, the extension's messages,

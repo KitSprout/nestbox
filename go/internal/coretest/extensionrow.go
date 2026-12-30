@@ -2,14 +2,17 @@ package coretest
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extensions/programs"
 	"nestbox/internal/extensions/tables"
+	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 	"nestbox/internal/store"
@@ -34,16 +37,16 @@ func rowsIn(lay layout.Layout, fn func(*store.Tx) error) error {
 // SaveExtension installs the extension name with the record r, or changes it, without
 // a command of its own. The manifest it takes up is that of its folder, or, where there
 // is none, what r says it takes.
-func SaveExtension(lay layout.Layout, name string, r extension.Record) error {
+func SaveExtension(lay layout.Layout, name string, r extform.Record) error {
 	dir := r.Source.Address
-	if r.Source.Kind != extension.FromFolder {
+	if r.Source.Kind != extform.FromFolder {
 		dir = lay.ExtensionVersion(name, r.Version)
 	}
 	text, err := os.ReadFile(filepath.Join(dir, manifest.File))
 	if m := r.Messages; m != nil && (err != nil || len(m.Subscribe) > 0 || m.Inbox != nil) {
 		text = []byte(manifest.TakenText(m.Subscribe, m.Inbox))
 	}
-	return ChangeExtension(lay, name, func(row *extension.Row) {
+	return ChangeExtension(lay, name, func(row *extform.Row) {
 		row.Record, row.Manifest = r, string(text)
 		row.Revision++
 	})
@@ -51,7 +54,7 @@ func SaveExtension(lay layout.Layout, name string, r extension.Record) error {
 
 // ChangeExtension writes the row of the extension name as change makes it, from an empty
 // one where none is installed.
-func ChangeExtension(lay layout.Layout, name string, change func(*extension.Row)) error {
+func ChangeExtension(lay layout.Layout, name string, change func(*extform.Row)) error {
 	return rowsIn(lay, func(tx *store.Tx) error {
 		all, err := tables.Load(tx)
 		if err != nil {
@@ -69,7 +72,7 @@ func RemoveExtension(lay layout.Layout, name string) error {
 }
 
 // ExtensionRow is the row of the extension name; false when none is installed.
-func ExtensionRow(lay layout.Layout, name string) (r extension.Row, ok bool) {
+func ExtensionRow(lay layout.Layout, name string) (r extform.Row, ok bool) {
 	_ = rowsIn(lay, func(tx *store.Tx) error {
 		all, err := tables.Load(tx)
 		r, ok = all[name]
@@ -88,21 +91,24 @@ func ExtensionNames(lay layout.Layout) (names []string) {
 	return names
 }
 
+// ErrNotInstalled says no extension has the name.
+var ErrNotInstalled = errors.New("no extension has this name")
+
 // OpenExtension is the extension name as the host h finds it; ErrNotInstalled for none.
-func OpenExtension(lay layout.Layout, h manifest.Host, name string) (*extension.Installed, error) {
+func OpenExtension(lay layout.Layout, h manifest.Host, name string) (*extform.Installed, error) {
 	r, ok := ExtensionRow(lay, name)
 	if !ok {
-		return nil, extension.ErrNotInstalled
+		return nil, ErrNotInstalled
 	}
-	return extension.Look(lay, h, name, r), nil
+	return disk.Look(lay, h, name, r), nil
 }
 
 // SendingOf is what was chosen for the messages of the extension name in lay;
 // false when none is installed under the name or it was given no credential.
-func SendingOf(lay layout.Layout, name string) (extension.Sending, bool) {
+func SendingOf(lay layout.Layout, name string) (extform.Sending, bool) {
 	x, err := OpenExtension(lay, manifest.ThisHost("1.0.0"), name)
 	if err != nil {
-		return extension.Sending{}, false
+		return extform.Sending{}, false
 	}
-	return x.Sends()
+	return programs.Sends(x)
 }

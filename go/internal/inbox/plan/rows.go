@@ -3,6 +3,8 @@ package plan
 import (
 	"slices"
 	"time"
+
+	"nestbox/internal/core/turns"
 )
 
 // What was begun and has not ended: the rows, judged by what the sessions did
@@ -36,7 +38,17 @@ func (p *Planner) judge() {
 	lost := map[string][]Row{} // by session: the rows of a line that was not taken
 	taken := map[string]bool{} // the new sessions whose first turn has begun
 	for _, r := range rows {
-		if s := p.sessions[r.Session]; r.Kind == KindDelivery && (r.Stage != Sent || r.New && s != nil && !s.Turn.Began.Before(r.At)) {
+		s := p.sessions[r.Session]
+		switch {
+		case r.Kind != KindDelivery:
+		case r.Stage != Sent:
+			taken[r.Session] = true
+			delete(p.begun, r.Session)
+		case r.New && s != nil && !s.Turn.Began.IsZero() && !s.Turn.Began.Before(r.At):
+			if end := s.Turn.Began.Add(p.in.Waits.Ack); !taken[r.Session] && s.Open && end.After(p.in.Now) {
+				p.look(end)
+				p.begun[r.Session] = true
+			}
 			taken[r.Session] = true
 		}
 	}
@@ -76,6 +88,7 @@ func (p *Planner) judge() {
 			p.change(NotTaken, gone[0].Kind, r.Session, at, messages...)
 			if s := p.sessions[r.Session]; s != nil {
 				s.LineLost = at
+				p.plan.Changes[len(p.plan.Changes)-1].Ran = s.Open && !s.ServiceStarted.After(at)
 			}
 		}
 	}
@@ -89,11 +102,18 @@ func (p *Planner) deadline(r Row) time.Time {
 	if s == nil {
 		return from.Add(p.in.Waits.Ack)
 	}
+	says := Status("")
+	if p.in.Records == RecordsRead {
+		says = s.Status
+	}
 	switch {
 	case p.gone(r.Session):
 		return p.in.Now
 	case s.ServiceStarted.After(from):
 		return s.ServiceStarted
+	case s.Open && (says == StatusBusy || says == StatusWait):
+		return time.Time{} // at work, also where no hook told of a turn
+	case says == StatusIdle && s.Turn.Runs(): // its end was not told
 	case !s.Open:
 		if s.Stopped.After(from) {
 			from = s.Stopped
@@ -110,6 +130,11 @@ func (p *Planner) deadline(r Row) time.Time {
 // sent judges a line that no hook has answered, and says whether one still can.
 func (p *Planner) sent(r Row, lost map[string][]Row) bool {
 	end := p.deadline(r)
+	if s := p.sessions[r.Session]; s != nil && s.Open && p.in.Records == RecordsUnread && !r.At.Add(p.in.Waits.Ack).After(p.in.Now) &&
+		(end.IsZero() || !end.After(p.in.Now)) {
+		p.plan.NeedRecords = true // Claude Code's own record says whether it is still at work
+		end = time.Time{}
+	}
 	if !end.IsZero() && !end.After(p.in.Now) {
 		lost[r.Session] = append(lost[r.Session], r)
 		return false
@@ -124,6 +149,15 @@ func (p *Planner) sent(r Row, lost map[string][]Row) bool {
 
 func (p *Planner) judgeDelivery(r Row, lost map[string][]Row, taken map[string]bool) {
 	m := p.message(r.Message)
+	if r.New && r.Stage == Sent && taken[r.Session] && p.gone(r.Session) {
+		// Its first turn began and it has ended, without this one: nothing gives it that any
+		// more. A message that waits says itself which session it was for.
+		if m != nil && !m.Read && m.Session == "" {
+			m.Session, m.Opened = r.Session, true
+		}
+		p.change(Settled, KindDelivery, r.Session, p.in.Now, r.Message)
+		return
+	}
 	if m == nil {
 		if r.Stage == Sent && !r.New {
 			p.sent(r, lost) // it expired or was deleted, and the line is still on its way
@@ -135,17 +169,28 @@ func (p *Planner) judgeDelivery(r Row, lost map[string][]Row, taken map[string]b
 	switch r.Stage {
 	case Sent:
 		if r.New && taken[r.Session] {
-			// The session has its first turn, and this one did not fit into its text.
+			// The session has its first turn, whose hook asks for the text next, or whose
+			// text this one did not fit into.
 			m.Session, m.Opened = r.Session, true
+			p.line[r.Session] = p.line[r.Session] || p.begun[r.Session]
 			return
 		}
 		if r.New {
+			switch { // one that is there has as long for its first prompt, from its newest sign on
+			case s != nil && p.gone(r.Session):
+				ack = p.in.Now
+			case s != nil && s.Signalled.After(r.At):
+				ack = s.Signalled.Add(p.in.Waits.Ack)
+			}
+			if p.in.Heard.After(ack) && !(s != nil && p.gone(r.Session)) {
+				ack = p.in.Heard
+			}
 			if ack.After(p.in.Now) {
 				p.look(ack)
 				p.deliver[m.ID] = r
 				return
 			}
-			m.Unclaimed = Unclaimed{OpenFailed, "", ack}
+			m.Session, m.Opened, m.Unclaimed = "", false, Unclaimed{OpenFailed, "", ack}
 			p.change(NotOpened, KindDelivery, r.Session, ack, m.ID)
 			return
 		}
@@ -194,11 +239,15 @@ func (p *Planner) ended(r Row, s *Session) (over, broken bool, at time.Time) {
 	if s == nil {
 		return true, true, r.At
 	}
-	switch t := s.Turn; {
-	case t.Began.After(r.At):
-		return true, false, t.Began // another began since, so this one ended without a sign
-	case !t.Ended.IsZero() && !t.Ended.Before(r.At):
-		return true, t.End != EndUsual, t.Ended
+	switch t, known := p.turnAt(s, r.At); {
+	case known && !t.Runs():
+		if told := t.Ended.Add(p.in.Waits.Ack); t.End == turns.Recorded && told.After(p.in.Now) {
+			p.look(told) // the hook that says how it ended can still come
+			return false, false, time.Time{}
+		}
+		return true, !well(t.End), t.Ended
+	case s.Turn.Began.After(r.At):
+		return true, false, s.Turn.Began // another began since, so this one ended without a sign
 	}
 	switch window := s.Stopped.Add(p.in.Waits.Resume); {
 	case s.Archived:
@@ -237,13 +286,22 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 		return
 	}
 	// Of the question's own turn, unless another has begun since.
-	another := s.Turn.Began.After(q.at)
-	over := !another && s.Turn.Ended.After(q.at)
+	own, over := p.turnAt(s, q.at)
+	over = over && !own.Runs()
+	another := !over && s.Turn.Began.After(q.at)
 	// lose: it is asked anew after a while. That is kept, since what the session
 	// does next says nothing of this question any more.
 	lose := func(at time.Time) {
 		p.change(WasLost, KindQuestion, session, at, q.messages...)
 		q.lost(p, at)
+	}
+	putOff := func(at time.Time) {
+		for _, id := range q.messages {
+			if m := p.message(id); m != nil && !m.Read && m.Unclaimed.Reason == "" {
+				m.Unclaimed = Unclaimed{PutOff, session, at}
+			}
+		}
+		end(WasPutOff, at)
 	}
 	stopped := s.Stopped.Add(p.in.Waits.Resume)
 	switch q.stage {
@@ -263,37 +321,51 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 		switch {
 		case another:
 			lose(s.Turn.Began)
-		case over && s.Turn.End == EndFailed:
-			lose(s.Turn.Ended)
+		case over && own.End == turns.Interrupted:
+			putOff(own.Ended) // closed before its hook told that it stands
+		case over && !well(own.End):
+			lose(own.Ended)
 		case !over && !s.Open && !p.resumes(s):
 			lose(stopped)
+		case !over && s.Open && s.ServiceStarted.After(q.at):
+			lose(s.ServiceStarted) // its service ended in the turn, before the box stood
+		case over && own.End == turns.Recorded && own.Ended.Add(p.in.Waits.Ack).After(p.in.Now):
+			p.line[session] = true
+			p.look(own.Ended.Add(p.in.Waits.Ack)) // the hook that says how it ended can still come
 		case over:
-			if s.Turn.Ended.After(s.BoxLost) {
-				s.BoxLost = s.Turn.Ended
+			if own.Ended.After(s.BoxLost) {
+				s.BoxLost = own.Ended
 			}
-			end(NoBox, s.Turn.Ended)
+			end(NoBox, own.Ended)
+			p.plan.Changes[len(p.plan.Changes)-1].Ran = !s.DontAsk
 		default:
+			quiet := q.at
+			if s.Signalled.After(quiet) {
+				quiet = s.Signalled
+			}
+			if quiet = quiet.Add(p.in.Waits.Retry); s.Open && !quiet.After(p.in.Now) {
+				if p.in.Records == RecordsRead && s.Status == StatusIdle {
+					lose(quiet) // its turn is over, though nothing told so
+					return
+				}
+				p.plan.NeedRecords = p.plan.NeedRecords || p.in.Records == RecordsUnread
+			}
 			p.line[session] = true
 			p.look(p.in.Now.Add(p.in.Waits.Retry))
 		}
 		return
 	}
 	switch {
-	case over && s.Turn.End == EndInterrupt, s.Spoke.After(q.at):
+	case over && own.End == turns.Interrupted, s.Spoke.After(q.at):
 		at := s.Spoke
 		if !s.Spoke.After(q.at) {
-			at = s.Turn.Ended
+			at = own.Ended
 		}
-		for _, id := range q.messages {
-			if m := p.message(id); m != nil && !m.Read && m.Unclaimed.Reason == "" {
-				m.Unclaimed = Unclaimed{PutOff, session, at}
-			}
-		}
-		end(WasPutOff, at)
+		putOff(at)
 	case another:
 		lose(s.Turn.Began)
-	case over && s.Turn.End == EndFailed:
-		lose(s.Turn.Ended)
+	case over && own.End == turns.Failed:
+		lose(own.Ended)
 	case !s.Open && !p.resumes(s):
 		lose(stopped)
 	case !s.Open:

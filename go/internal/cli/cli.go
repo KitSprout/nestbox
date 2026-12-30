@@ -24,9 +24,8 @@ import (
 	"nestbox/internal/cli/extcmd"
 	"nestbox/internal/cli/logcmd"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/switchlog"
-	"nestbox/internal/textfmt"
 )
 
 // What the program gives a run of the command line, as package console names
@@ -133,7 +132,7 @@ func groupUsage(r *console.Run, words []string, group []console.Command) int {
 
 // dispatchExtension runs a command line whose first word is an installed
 // extension's name.
-func dispatchExtension(r *console.Run, x *extension.Listed, args, shared []string) int {
+func dispatchExtension(r *console.Run, x *extform.Listed, args, shared []string) int {
 	all := append(append([]string{}, shared...), args...)
 	r.JSON = hasOption(all, "--json")
 	if c, rest, ok := r.Table.Find(args); ok {
@@ -178,7 +177,7 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 		// The error is the JSON error object when --json is among the words,
 		// also when the parse stopped before it.
 		r.JSON = r.JSON || slices.Contains(rest, "--json")
-		if apicmd.Is(c) {
+		if apicmd.Is(c) && !(c.Name == "api progress" && slices.ContainsFunc(rest, former)) {
 			return apicmd.Wrong(r, c, err)
 		}
 		return r.Usage(&c, "%v", err)
@@ -274,9 +273,6 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 			return codeFollow(r, c, op, resp.Data, f)
 		}
 	}
-	if op.Name == opUpdateNow {
-		return updateRun(r, c, op, resp.Data)
-	}
 	// An option that selects a change operation (settings set) makes the
 	// command a change.
 	if c.Kind == decl.CommandChange || op.Name != c.Op && op.Kind == decl.Change {
@@ -317,10 +313,33 @@ func stores(c decl.Command) bool {
 	return c.Op == "" && (c.Kind == decl.CommandAction || c.Kind == decl.CommandChange || c.Kind == decl.CommandInstall)
 }
 
+// former says whether a word is an option of nestbox api progress for interface 1.
+func former(word string) bool {
+	name, _, _ := strings.Cut(word, "=")
+	return name == "--id" || name == "--from"
+}
+
+// apiProgress is of the contract, but for an extension of interface 1, which names the
+// message by --id and itself by --from.
+func apiProgress(r *console.Run, c console.Command, p console.Parsed) int {
+	_, id := p.Flags["id"]
+	_, from := p.Flags["from"]
+	_, message := p.Flags["message-id"]
+	_, name := p.Flags["extension"]
+	if (id || from) && (message || name) {
+		return r.Usage(&c, "--id and --from are of interface 1, --message-id and --extension of interface 2; they do not go together")
+	}
+	if id || from {
+		return extcmd.APIProgress(r, c, p)
+	}
+	return apicmd.Run(r, c, p)
+}
+
 // locals are the commands the command line runs itself, reading the data
 // location without the warden.
 var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"version":       runVersion,
+	"update run":    updateRun,
 	"install":       runSetup,
 	"uninstall":     runSetup,
 	"autostart on":  runSetup,
@@ -338,7 +357,8 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"extensions check":     extcmd.Check,
 	"api send":             extcmd.APISend,
 	"api people":           extcmd.APIPeople,
-	"api progress":         extcmd.APIProgress,
+	"api progress":         apiProgress,
+	"api targets":          apicmd.Run,
 	"api config":           apicmd.Run,
 	"api ack":              apicmd.Run,
 	"report":               extcmd.Report,
@@ -352,14 +372,11 @@ func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) i
 		return r.ShowList(c, data)
 	}
 	if r.JSON {
-		if op.Name == opUpdateNow {
-			data = api.UpdateFields(data)
-		}
 		if (c.JSON == nil || op.Kind == decl.Change) && op.Kind != decl.Query && c.Render != nil {
 			// What was done is told by the line a person reads, beside the change or,
 			// where the command has no form of its own, the members of the reply.
 			var b bytes.Buffer
-			if err := c.Render(data, textfmt.New(&b, textfmt.Plain, 0)); err == nil {
+			if err := c.Render(data, r.Out.Plain(&b)); err == nil {
 				return r.Changed(strings.TrimSpace(b.String()), data)
 			}
 		}

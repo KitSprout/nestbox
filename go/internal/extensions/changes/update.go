@@ -15,13 +15,14 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
 	"nestbox/internal/extensions/tables"
+	"nestbox/internal/extform"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 )
 
-func updateAsked(r change.PlanRequest) (c extension.UpdateContent, err error) {
+func updateAsked(r change.PlanRequest) (c extform.UpdateContent, err error) {
 	if err := json.Unmarshal(r.Content, &c); err != nil || c.Extension == "" {
 		return c, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: "The update of an extension needs extension, its installed name."}
 	}
@@ -81,15 +82,15 @@ func (m *Module) statedUpdate(r change.PlanRequest, l *looked) (change.Plan, err
 	}
 	name := x.Name
 	was, _ := manifest.Parse([]byte(now.Manifest), m.c.Version())
-	g := extension.Gain(x, was, l.m)
-	ch := extension.Chooser{Name: name, M: l.m, Home: m.c.Layout().Home, Folders: m.folders()}
+	g := extform.Gain(x, was, l.m)
+	ch := Chooser{Name: name, M: l.m, Home: m.c.Layout().Home, Folders: m.folders()}
 	first := ch.Kept(g.Record)
 	next, err := ch.Choose(g.Record, c.Choices)
 	if err != nil {
 		return change.Plan{}, refuse("%v", err)
 	}
 	was0, y := x.With(l.m, first), x.With(l.m, next)
-	before, after := was0.ChoiceRows(), y.ChoiceRows()
+	before, after := ChoiceRows(was0), ChoiceRows(y)
 	d := details{From: now.Revision, Manifest: digest(l.text), Look: l.token, Copy: l.copy, Version: l.version, Was: l.was, At: &l.source,
 		Before: kept(open(now.Record, l.m)), After: kept(open(next, l.m)), Secrets: c.Secrets, Edited: l.text != now.Manifest, What: l.what,
 		Setup: len(l.m.Environment) > 0 && l.what != goesBack}
@@ -100,7 +101,7 @@ func (m *Module) statedUpdate(r change.PlanRequest, l *looked) (change.Plan, err
 			d.Rows = append(d.Rows, row{Label: w[0], New: w[1]})
 			lines = append(lines, w[0]+": "+w[1])
 		case !fresh && w[1] != before[i][1]:
-			return change.Plan{}, refuse("%q is chosen for %s already, and an update takes only what is new in it; change it with a change of the kind %s", w[0], name, extension.KindSet)
+			return change.Plan{}, refuse("%q is chosen for %s already, and an update takes only what is new in it; change it with a change of the kind %s", w[0], name, extform.KindSet)
 		}
 	}
 	for _, s := range l.m.Settings {
@@ -170,7 +171,7 @@ func commandsGone(name string, was, m *manifest.Manifest) string {
 	return strings.Join(out, ", ")
 }
 
-func sentenceOfUpdate(l *looked, x, y *extension.Installed, g extension.Gained) string {
+func sentenceOfUpdate(l *looked, x, y *extform.Installed, g extform.Gained) string {
 	var s string
 	switch l.what {
 	case goesBack:
@@ -183,7 +184,7 @@ func sentenceOfUpdate(l *looked, x, y *extension.Installed, g extension.Gained) 
 		s = fmt.Sprintf("Update %s from version %s to %s", l.name, l.was, l.version)
 	}
 	// What it may do from then on and nobody was asked about so far.
-	old := x.With(l.m, extension.Carry(x.Record, l.m))
+	old := x.With(l.m, extform.Carry(x.Record, l.m))
 	old.Record.ServiceOff = old.Record.ServiceOff || g.Service
 	more := widened(old, y)
 	if was := x.Record.Messages; l.m.Inbox != nil && (was == nil || was.Inbox == nil) {
@@ -204,14 +205,14 @@ const (
 )
 
 func (m *Module) applyUpdate(a *change.Applying) {
-	var c extension.UpdateContent
+	var c extform.UpdateContent
 	_ = json.Unmarshal([]byte(a.Change.Content), &c)
 	d, name := detailsOf(a.Change), c.Extension
 	m.busy[name] = true
 	m.book.Swept(name, func() { m.applyFree(a, c, d) })
 }
 
-func (m *Module) applyFree(a *change.Applying, c extension.UpdateContent, d details) {
+func (m *Module) applyFree(a *change.Applying, c extform.UpdateContent, d details) {
 	name, lay := c.Extension, m.c.Layout()
 	m.freeOr(func(err error) { delete(m.busy, name); a.Fail(err) }, func() {
 		x, now, ok := m.book.Now(name)
@@ -242,7 +243,7 @@ func (m *Module) applyFree(a *change.Applying, c extension.UpdateContent, d deta
 			a.Fail(errors.New("the login shell's environment is not read yet"))
 			return
 		default:
-			if k := extension.NotGiven(lay, name, a.Change.ID, d.Secrets); k != "" {
+			if k := disk.NotGiven(lay, name, a.Change.ID, d.Secrets); k != "" {
 				err = fmt.Errorf("the value typed for the secret setting %q is not there, so nothing was changed; run the update again", k)
 			}
 		}
@@ -264,7 +265,7 @@ func (m *Module) applyFree(a *change.Applying, c extension.UpdateContent, d deta
 				return nil
 			}
 			dir = lay.ExtensionVersion(name, d.Version)
-			return extension.CopyOf(d.Copy, d.Version).Place(lay, name)
+			return disk.CopyOf(d.Copy, d.Version).Place(lay, name)
 		}, func(err error) {
 			if err != nil {
 				m.stayed(a, name, d, err)
@@ -287,7 +288,7 @@ func (m *Module) applyFree(a *change.Applying, c extension.UpdateContent, d deta
 // whole says whether the code that is to run lies in its place with the manifest that the
 // yes was for.
 func (d details) whole(m *Module, name string) bool {
-	if d.At != nil && d.At.Kind == extension.FromFolder {
+	if d.At != nil && d.At.Kind == extform.FromFolder {
 		return true // it may be edited at any time, and what it is then is not taken up
 	}
 	b, err := os.ReadFile(filepath.Join(m.c.Layout().ExtensionVersion(name, d.Version), manifest.File))
@@ -298,8 +299,8 @@ func (d details) whole(m *Module, name string) bool {
 func (d details) dir(m *Module, name string) string {
 	switch {
 	case d.Copy != "":
-		return extension.CopyOf(d.Copy, d.Version).Dir
-	case d.At != nil && d.At.Kind == extension.FromFolder:
+		return disk.CopyOf(d.Copy, d.Version).Dir
+	case d.At != nil && d.At.Kind == extform.FromFolder:
 		return d.At.Address
 	}
 	return m.c.Layout().ExtensionVersion(name, d.Version)
@@ -317,7 +318,7 @@ func (m *Module) stayed(a *change.Applying, name string, d details, why error) {
 		if d.Copy == "" {
 			return nil
 		}
-		return extension.UndoPlace(m.c.Layout(), name, d.Version, d.Was, d.Copy)
+		return disk.UndoPlace(m.c.Layout(), name, d.Version, d.Was, d.Copy)
 	}, func(err error) {
 		text := fmt.Sprintf("%s stays at version %s: %v", name, d.Was, why)
 		if err != nil {
@@ -346,7 +347,7 @@ func (m *Module) goOn(a *change.Applying, name string, d details) {
 			}
 			m.goOn(a, name, d)
 		})
-	case now.Revision == d.From+1 && now.Environment == d.Environment && (d.At.Kind == extension.FromFolder || now.Version == d.Version): // it is switched
+	case now.Revision == d.From+1 && now.Environment == d.Environment && (d.At.Kind == extform.FromFolder || now.Version == d.Version): // it is switched
 		m.finish(a, name, d)
 	case now.Revision != d.From:
 		m.stayed(a, name, d, meanwhile(name))
@@ -355,11 +356,12 @@ func (m *Module) goOn(a *change.Applying, name string, d details) {
 	case d.What == updates || d.What == goesBack:
 		m.move(a, name, d, fail)
 	default: // the version stays, and with it the data
-		m.write(name, d, a.Change.ID, func(rec *extension.Record, text string) error { return m.book.Write(name, rec, text) }, func(err error) {
+		m.write(name, d, a.Change.ID, func(rec *extform.Record, text string) error { return m.book.Write(name, rec, text) }, func(err error) {
 			if err != nil {
 				fail(err)
 				return
 			}
+			m.book.Renewed(name)
 			m.finish(a, name, d)
 		})
 	}
@@ -367,9 +369,9 @@ func (m *Module) goOn(a *change.Applying, name string, d details) {
 
 // move stops all that runs of the extension, and switches its data with its version.
 func (m *Module) move(a *change.Applying, name string, d details, fail func(error)) {
-	moving := extension.MoveUpdate
+	moving := disk.MoveUpdate
 	if d.What == goesBack {
-		moving = extension.MoveBack
+		moving = disk.MoveBack
 	}
 	lay := m.c.Layout()
 	stopped := func() {
@@ -378,7 +380,7 @@ func (m *Module) move(a *change.Applying, name string, d details, fail func(erro
 			m.book.Changed(name)
 			return
 		}
-		m.files(func() error { return extension.BeginMove(lay, name, moving) }, func(err error) {
+		m.files(func() error { return disk.BeginMove(lay, name, moving) }, func(err error) {
 			if err != nil { // nothing is switched: the data goes back, and the version stays
 				m.settle(name, func(serr error) {
 					if serr != nil {
@@ -389,8 +391,8 @@ func (m *Module) move(a *change.Applying, name string, d details, fail func(erro
 				})
 				return
 			}
-			m.write(name, d, a.Change.ID, func(rec *extension.Record, text string) error {
-				return m.book.Switch(name, rec, text, extension.Switched(moving))
+			m.write(name, d, a.Change.ID, func(rec *extform.Record, text string) error {
+				return m.book.Switch(name, rec, text, disk.Switched(moving))
 			}, func(err error) {
 				if err != nil {
 					fail(err) // the next try puts the data back first
@@ -423,7 +425,7 @@ func (m *Module) move(a *change.Applying, name string, d details, fail func(erro
 
 // write puts the secrets of the change in force and has into write the record that it
 // makes of the row.
-func (m *Module) write(name string, d details, id string, into func(rec *extension.Record, text string) error, then func(error)) {
+func (m *Module) write(name string, d details, id string, into func(rec *extform.Record, text string) error, then func(error)) {
 	_, now, _ := m.book.Now(name)
 	rec, lay, text := now.Record, m.c.Layout(), ""
 	if err := tables.FromChoices(d.After, &rec); err != nil {
@@ -440,7 +442,7 @@ func (m *Module) write(name string, d details, id string, into func(rec *extensi
 	}
 	rec.Environment = d.Environment
 	dir := lay.ExtensionVersion(name, d.Version)
-	if d.At.Kind == extension.FromFolder {
+	if d.At.Kind == extform.FromFolder {
 		dir = d.At.Address
 	}
 	m.files(func() error {
@@ -451,7 +453,7 @@ func (m *Module) write(name string, d details, id string, into func(rec *extensi
 		if text = string(b); digest(text) != d.Manifest {
 			text = "" // edited since it was agreed to: nobody takes that up
 		}
-		return extension.PutInForce(lay, name, id, d.Secrets)
+		return disk.PutInForce(lay, name, id, d.Secrets)
 	}, func(err error) {
 		if err == nil {
 			err = into(&rec, text)
@@ -474,9 +476,9 @@ func (m *Module) updateEnded(r confirm.Record) {
 		case d.Copy == "":
 			return nil
 		case now.Version == d.Version:
-			return extension.SettleVersions(m.c.Layout(), name, now.Version)
+			return disk.SettleVersions(m.c.Layout(), name, now.Version)
 		}
-		return extension.UndoPlace(m.c.Layout(), name, d.Version, now.Version, d.Copy)
+		return disk.UndoPlace(m.c.Layout(), name, d.Version, now.Version, d.Copy)
 	}, func(err error) {
 		if err != nil {
 			m.c.Log().WarnErr("extensions.update", err, "what was placed of a version that is not taken up could not be deleted", "extension", name)
@@ -527,7 +529,7 @@ func (m *Module) settle(name string, then func(error)) {
 	}
 	aside := ""
 	m.files(func() (err error) {
-		aside, err = extension.EndMove(m.c.Layout(), name, now.Moving)
+		aside, err = disk.EndMove(m.c.Layout(), name, now.Moving)
 		return err
 	}, func(err error) {
 		if aside != "" {
@@ -546,10 +548,10 @@ func (m *Module) finish(a *change.Applying, name string, d details) {
 	m.files(func() error {
 		lay := m.c.Layout()
 		if d.Older != "" && d.Older != now.Version && d.Older != now.Previous {
-			extension.DropVersion(lay, name, d.Older)
+			disk.DropVersion(lay, name, d.Older)
 		}
 		if d.Copy != "" {
-			return extension.SettleVersions(lay, name, now.Version)
+			return disk.SettleVersions(lay, name, now.Version)
 		}
 		return nil
 	}, func(err error) {
@@ -579,7 +581,7 @@ func (m *Module) updated(r confirm.Record) string {
 	if d.Setup && d.What != updates {
 		s += fmt.Sprintf("; its environment was prepared with %s", d.Environment)
 	}
-	if after := (extension.Record{}); tables.FromChoices(d.After, &after) == nil && after.ServiceOff && slices.ContainsFunc(d.Rows, func(w row) bool {
+	if after := (extform.Record{}); tables.FromChoices(d.After, &after) == nil && after.ServiceOff && slices.ContainsFunc(d.Rows, func(w row) bool {
 		return w.Label == manifest.ServiceCapability.Row("service.on").Label
 	}) {
 		s = fmt.Sprintf("%s is updated to %s; its service is off", name, d.Version)
@@ -606,5 +608,5 @@ func (m *Module) revertUpdate(r confirm.Record) (json.RawMessage, error) {
 	case now.Version != d.Version || now.Previous != d.Was:
 		return nil, no("%s is at version %s now, and version %s is no longer the one kept beside it.", name, now.Version, d.Was)
 	}
-	return json.Marshal(extension.UpdateContent{Extension: name, Back: true})
+	return json.Marshal(extform.UpdateContent{Extension: name, Back: true})
 }

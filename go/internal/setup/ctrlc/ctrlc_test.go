@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"testing"
+
+	"nestbox/internal/clocktest"
 )
 
 func TestThePartThatBeganLastHasTheKeys(t *testing.T) {
@@ -13,7 +15,11 @@ func TestThePartThatBeganLastHasTheKeys(t *testing.T) {
 	defer stop()
 	// Twice, as another one in the same part changes nothing; the nil is taken
 	// once both have had their effect.
-	press := func() { events <- os.Interrupt; events <- os.Interrupt; events <- nil }
+	press := func() {
+		took := make(chan struct{})
+		go func() { events <- os.Interrupt; events <- os.Interrupt; events <- nil; close(took) }()
+		clocktest.Receive(t, "the keys to be taken", took)
+	}
 	press() // in no part
 
 	all, whole := k.Context(context.Background())

@@ -19,16 +19,6 @@ func (installModule) Name() string { return records.Name }
 func (installModule) Declare(d *decl.Decl) {
 	d.Noun("install", "Setting up and removing nestbox on this host.")
 	records.Declare(d)
-	d.Noun("version", "This program's version.")
-	d.Command(decl.Command{Name: "version", JSON: cli.VersionForm{}, Brief: "show nestbox's version",
-		Examples: []decl.Example{
-			{Line: "nestbox version", Doc: "Print the version, as a bug report asks for it."},
-			{Line: "nestbox version --json", Doc: "Print it for a script."},
-		},
-		Synopsis: "nestbox version [--json]",
-		Kind:     decl.CommandQuery, Group: "version",
-		Help: "Print this program's version, and a switch to another version that is under way; as text also one " +
-			"that was the last and failed, with --json also whether this is the tests' own build."})
 	d.Command(decl.Command{Name: "install", JSON: cli.InstallForm{},
 		JSONNote: "An install that ran gives this answer also when it failed: exit code 1, 3 when a first install found no login and " +
 			"ran without a terminal, or 4 when the version is in place and nestbox does not answer. An object with `error` stands for an install that did not begin: a command line that is not " +
@@ -37,6 +27,7 @@ func (installModule) Declare(d *decl.Decl) {
 		Examples: []decl.Example{
 			{Line: "nestbox install", Doc: "Set up nestbox on this host.", Output: "install"},
 			{Line: "nestbox install --entry /work/nestbox-entry", Doc: "Use a folder of your own for the entry and keep the CLAUDE.md it has.", Output: "install-entry"},
+			{Line: "nestbox install --version 0.5.1", Doc: "Install the release 0.5.1."},
 		},
 		Details: "The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be " +
 			"changed. If the folder of the " +
@@ -44,10 +35,14 @@ func (installModule) Declare(d *decl.Decl) {
 			"or which line to add to which startup file.\n\n" +
 			"Ctrl+C ends install, and the next one goes on from there. Once a change of version has begun to stop or convert something, " +
 			"it goes on by itself and install says so. While install waits for the login, or for a service to come online, Ctrl+C ends " +
-			"that wait alone.",
-		Synopsis: "nestbox install [--entry <path>]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
+			"that wait alone.\n\n" +
+			"With an earlier version than the one in place, --version goes back to it. Where that version does not read the stored data, " +
+			"the newest saved copy that it reads takes the data's place. If anything is lost by it, or an extension does not run there, install lists " +
+			"it and asks first (default no); without a terminal it lists it and changes nothing.",
+		Synopsis: "nestbox install [--entry <path>] [--version <X.Y.Z>]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
 		Flags: []decl.Flag{{Name: "entry", Value: "path", Doc: "the absolute path of the entry's working folder, " +
-			"instead of nestbox-entry beside the data location; given only at install"}},
+			"instead of nestbox-entry beside the data location; given only at install"},
+			{Name: "version", Value: "X.Y.Z", Doc: "fetch this release from GitHub, verify it and install it, instead of the program that runs"}},
 		Help: "Set up nestbox on this host: place the program, download and verify Claude Code, check the login and " +
 			"register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, " +
 			"whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox " +
@@ -87,7 +82,7 @@ func (installModule) Declare(d *decl.Decl) {
 			"deletes only the link: what is at the place it leads to stays, nestbox's data too, and uninstall names that place.",
 		Synopsis: "nestbox uninstall [--purge]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
 		Flags: []decl.Flag{{Name: "purge", Doc: "also delete the data location and the entry's working folder (a folder nestbox " +
-			"did not create stays, without what nestbox put in it)"}},
+			"did not create, or one given by --entry that holds something of yours, stays, without nestbox's CLAUDE.md)"}},
 		Help: "Remove nestbox from this host: stop every service, remove its system service and the link to the nestbox command, and " +
 			"take back the Remote Control consent and the entry folder's trust where nestbox wrote them; its records, settings, " +
 			"inbox and extensions stay, and --purge also deletes them (the data location) and the entry's working folder. It " +

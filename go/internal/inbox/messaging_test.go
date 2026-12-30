@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/messaging"
@@ -52,11 +53,11 @@ func TestASendsToBByAddressBReadsAndRepliesAndASeesItAllInItsInbox(t *testing.T)
 	}
 
 	in := w.turn("web", "b")
-	contains(t, in, "[nestbox message "+id+" from box/notes/1 · type: request from a peer session]")
+	contains(t, in, "[nestbox message "+id+" from notes/1 · type: request from a peer session]")
 	contains(t, in, "not from the user")
 	contains(t, in, "please run the build")
 	w.ack("web", "b")
-	if got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "read by box/web/1") {
+	if got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "read by web/1") {
 		t.Fatalf("after reading: %q", got)
 	}
 
@@ -70,7 +71,7 @@ func TestASendsToBByAddressBReadsAndRepliesAndASeesItAllInItsInbox(t *testing.T)
 		t.Fatalf("the reply: %+v", row)
 	}
 	got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: id})
-	contains(t, got, "read by box/web/1; reply "+rid)
+	contains(t, got, "read by web/1; reply "+rid)
 }
 
 func (w *world) mustMark(session, id, state string) {
@@ -161,7 +162,7 @@ func TestAFolderAtScopeFolderIsRefusedWithTheReasonAndRecordedAndTheReplyToItPas
 	if len(w.rejected()) != 1 || w.rejected()[0].Fields["reason"] != "scope" || w.rejected()[0].Fields["target"] != "box/web" {
 		t.Fatalf("records: %+v", w.rejected())
 	}
-	if got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{}); !strings.Contains(got, "refused, to box/web") || !strings.Contains(got, "scope") {
+	if got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{}); !strings.Contains(got, "refused, to web") || !strings.Contains(got, "scope") {
 		t.Fatalf("sent_status: %q", got)
 	}
 	// B writes to A; A's folder is restricted, B's is not; A's reply to B passes.
@@ -263,7 +264,7 @@ func TestTheRecordedSenderIsTheCallerAndTextThatLooksLikeAHeaderIsEscaped(t *tes
 		t.Fatalf("source: %+v", row.Source)
 	}
 	got := w.turn("web", "b")
-	contains(t, got, "[nestbox message "+id+" from box/notes/1 ")
+	contains(t, got, "[nestbox message "+id+" from notes/1 ")
 	contains(t, got, "\n| [nestbox message msg-FAKE")
 	if strings.Count(got, "\n[nestbox") != 0 {
 		t.Fatalf("a second header: %q", got)
@@ -313,8 +314,8 @@ func TestASentStatusShowsOnlyTheCallersOwnMessagesAndTheStatesOfTheInbox(t *test
 	}
 	w.mustMark("b", m2, "read")
 	got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{})
-	contains(t, got, m1+" to box/web")
-	contains(t, got, ": read by box/web/1\n")
+	contains(t, got, m1+" to web")
+	contains(t, got, ": read by web/1\n")
 	contains(t, got, ": read\n") // marked, and nobody has it
 	contains(t, got, m3)
 	lacks(t, got, other)
@@ -345,7 +346,7 @@ func TestAMessageForARemovedFolderAndAnExpiredOneShowTheirStatesToTheSender(t *t
 	w.h.Settle()
 	w.h.Advance(2 * time.Hour)
 	got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{})
-	contains(t, got, gone+" to box/web")
+	contains(t, got, gone+" to web")
 	contains(t, got, "target removed")
 	contains(t, got, exp+" to")
 	contains(t, got, "expired")
@@ -364,7 +365,7 @@ func TestTheEntryHandsWorkToAFolderAndTheReplyComesBackThroughTheInbox(t *testin
 	contains(t, w.turn("web", "b"), "type: request from a peer session")
 	w.ack("web", "b")
 	rid := idOf(t, mustReply(t, w, "web", "b", id, "built"))
-	contains(t, w.turn("entry", "e"), "[nestbox message "+rid+" from box/web/1")
+	contains(t, w.turn("entry", "e"), "[nestbox message "+rid+" from web/1")
 }
 
 func mustReply(t *testing.T, w *world, folder, session, id, body string) string {
@@ -442,10 +443,10 @@ func TestAMessageOfASessionOpenedByHandComesFromItsFolderAndTheAnswerGoesThere(t
 	if s := w.read(id).Source; s.Type != "folder" || s.ID != "box/notes" || s.Address != "box/notes" {
 		t.Errorf("the sender is %+v", s)
 	}
-	contains(t, w.turn("web", "b"), "[nestbox message "+id+" from box/notes · type: request from a peer session]")
+	contains(t, w.turn("web", "b"), "[nestbox message "+id+" from notes · type: request from a peer session]")
 	w.ack("web", "b")
 	text, e := w.tool("web", "b", "inbox_reply", messaging.ReplyArgs{ID: id, Text: "built"})
-	if e != nil || !strings.Contains(text, "sent to box/notes, in reply to "+id) {
+	if e != nil || !strings.Contains(text, "sent to notes, in reply to "+id) {
 		t.Fatalf("the answer: %q %v", text, e)
 	}
 	rid := idOf(t, text)
@@ -459,8 +460,8 @@ func TestAMessageOfASessionOpenedByHandComesFromItsFolderAndTheAnswerGoesThere(t
 	if got := hand("pid:778", "inbox_read", inbox.IDArgs{ID: rid}); !strings.Contains(got, "built") {
 		t.Errorf("the answer read:\n%s", got)
 	}
-	if r := w.read(rid); r.Session != "box/notes" || r.State != "read" {
-		t.Errorf("read by %s, %s", r.Session, r.State)
+	if r := w.read(rid); r.State != "unclaimed" || len(r.Looked) != 1 || r.Looked[0].Session != "box/notes" {
+		t.Errorf("after the look: %s, %+v", r.State, r.Looked)
 	}
 	if out := w.h.Call(coretest.Terminal(), false, inbox.OpRead, inbox.IDArgs{ID: rid}); strings.Contains(string(out.Data), "pid:") {
 		t.Errorf("a process id is told: %s", out.Data)
@@ -474,7 +475,7 @@ func TestAMessageToASessionOpenedByHandGoesToItsFolder(t *testing.T) {
 	w := newWorld(t, opt{folders: toFirst})
 	w.open("b", "web", "1")
 	w.open("local-1", "notes", "1")
-	i := slices.IndexFunc(w.sessions, func(s core.SessionRecord) bool { return s.ID == "local-1" })
+	i := slices.IndexFunc(w.sessions, func(s records.SessionRecord) bool { return s.ID == "local-1" })
 	w.sessions[i].Address, w.sessions[i].Kind = "", "by_hand"
 	to := w.mustSend("b", "local-1", "one")
 	if r := w.read(to); r.Target.Type != "folder" || r.Target.Address != "box/notes" {

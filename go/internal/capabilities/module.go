@@ -6,7 +6,7 @@
 // stands; what gave no answer is looked at again. It keeps too when each text of the
 // logs and the output last came under each version, and lists in the status one that
 // no longer does (texts.go). Other
-// modules ask it (core.Capability), and it tells the user once when a version lacks
+// modules ask it (records.Capability), and it tells the user once when a version lacks
 // what the services need. It decides nothing: whether a version is used is the
 // matter of the module that owns the versions, and no service is held or
 // restarted for what stands here.
@@ -200,7 +200,7 @@ func (m *Module) Start(c core.Core) error {
 	}
 	c.Contribute(core.CapabilityReader(m.capability))
 	c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {
-		b.Host("claude_missing", m.lacks(c.Facts().ClaudeInUse()), sourceStatus)
+		b.Host("claude_code.missing", m.lacks(c.Facts().ClaudeInUse()), sourceStatus)
 		m.listSilent(b)
 	}))
 	c.On(core.OnNotify(services.NotifyTexts, core.Observe, func(data any) {
@@ -239,7 +239,7 @@ func (m *Module) Start(c core.Core) error {
 	return nil
 }
 
-// capability answers core.Capability. A version that is asked for and was not
+// capability answers records.Capability. A version that is asked for and was not
 // looked at is looked at now, and one that gave no answer once more after a
 // while.
 func (m *Module) capability(version, name string) (claudecheck.Finding, bool) {
@@ -249,7 +249,7 @@ func (m *Module) capability(version, name string) (claudecheck.Finding, bool) {
 	f, known := m.kept[version][name]
 	d, _ := claudecheck.Of(name)
 	if d.ByFolders && f.Result == claudecheck.No {
-		f.Try = func() bool { return m.try(version, name) }
+		f.Try, f.Tried = func() bool { return m.try(version, name) }, m.tried[[2]string{version, name}]
 	}
 	if !known && d.Name != "" && !d.Found.OfExecutable() {
 		return claudecheck.Finding{Capability: name, Result: claudecheck.Unknown}, true // until it is seen at work

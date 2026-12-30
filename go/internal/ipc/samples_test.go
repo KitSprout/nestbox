@@ -30,17 +30,16 @@ func samples() map[string]Message {
 	}
 	withChannel := spec(Extension("lamp"), "4c02", "/home/you/bin/lamp", "/home/you/lamp", false, "serve")
 	withChannel.Channel = ChannelStdio
-	code, trialTime, size, claudeOK := 1, Duration(10*time.Minute), int64(5<<20), true
-	running := ServiceProc{Service: Folder("notes"), State: StateRunning, PID: 822, PGID: 822, Start: at, Since: at, SpecID: "2a7c"}
+	code, size, claudeOK := 1, int64(5<<20), true
+	running := ServiceProc{Service: Folder("notes"), State: StateRunning, PID: 822, PGID: 822, Start: at, Run: "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2714", Since: at, SpecID: "2a7c"}
 	exited := ServiceProc{Service: Extension("notes"), State: StateExited, ExitCode: &code, Restarts: 2, Since: at, SpecID: "3b91"}
 	stopped := ServiceProc{Service: Folder("entry"), State: StateStopped, Signal: "interrupt", Since: at, SpecID: "1f0e", Asked: true}
 	noted := exited
-	noted.PID, noted.PGID, noted.Start = 823, 823, at
+	noted.PID, noted.PGID, noted.Start, noted.Run = 823, 823, at, "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2915"
 	asked := ServiceProc{Service: Folder("entry"), State: StateExited, PID: 821, PGID: 821, Start: at, Signal: "interrupt", Since: at, SpecID: "1f0e", Asked: true}
-	trial := &KeeperTrial{Version: "0.5.1", Attempts: 2, Failures: 1, Stable: false, Ends: at}
 	return map[string]Message{
-		"hello-keeper": {Type: TypeHello, Program: "keeper", Version: "0.5.0", Versions: []int{2}, KnownGoodWarden: "0.5.0", KeeperTrial: trial,
-			WardenTrialEnds: at, Specs: specs, Services: []ServiceProc{stopped, exited, running}},
+		"hello-keeper": {Type: TypeHello, Program: "keeper", Version: "0.5.0", Versions: []int{2}, KnownGoodWarden: "0.5.0",
+			Specs: specs, Services: []ServiceProc{stopped, exited, running}},
 		"hello-warden": {Type: TypeHello, ID: "w1", Program: "warden", Version: "0.5.0", Versions: []int{2}},
 		"set_state": {Type: TypeSetState, ID: "w2", CID: "01JCID", Specs: specs, Disabled: []Service{Extension("notes")},
 			Holds: []Hold{{Service: Folder("notes"), Module: "login", Reason: "login_invalid"}}},
@@ -51,17 +50,18 @@ func samples() map[string]Message {
 		"health":     {Type: TypeHealth, ID: "w7"},
 		"log_debug": {Type: TypeLogDebug, ID: "w8", Debug: []DebugSelector{{Selector: "folder:notes", Until: at}, {Selector: "keeper"}},
 			LogFileBytes: &size},
-		"upgrade_warden": {Type: TypeUpgradeWarden, ID: "w9", Version: "0.5.1", Exe: "/data/versions/nestbox/0.5.1/nestbox", Retry: true, TrialTime: &trialTime},
-		"upgrade_keeper": {Type: TypeUpgradeKeeper, ID: "w10", Version: "0.5.1", Exe: "/data/versions/nestbox/0.5.1/nestbox", Retry: true, TrialTime: &trialTime},
 		"warden_ending":  {Type: TypeWardenEnding, ID: "w11"},
 		"switch":         {Type: TypeSwitch, ID: "w12", CID: "sw-1", Journal: "/data/state/switch.json"},
 		"switch_canary":  {Type: TypeSwitchCanary, ID: "w13", Canary: &SwitchCanary{Folder: "notes", OK: false, ClaudeOK: &claudeOK, Reason: "not_online"}},
+		"switch_proceed": {Type: TypeSwitchProceed, ID: "w16", SwitchID: "sw-20270302T141007Z-0.5.1"},
+		"switch_proceed-asked": {Type: TypeSwitchProceed, ID: "w17", SwitchID: "sw-20270302T141007Z-0.5.1",
+			Asked: &Asked{Type: "session", Folder: "web", Session: "cse_1", Address: "box/web/1"}},
 		"switch_state": {Type: TypeSwitchState, CID: "sw-1", Switch: &SwitchState{To: "0.5.1", Stage: "trial", Since: at, Attempts: 1, EndsAt: at,
 			Result: &SwitchResult{Outcome: "returned", Stage: "trial", Code: "start_failed", Detail: "no hello", At: at}}},
 		"service_state":         {Type: TypeServiceState, Proc: &running},
 		"service_state-exited":  {Type: TypeServiceState, Proc: &exited},
 		"service_state-stopped": {Type: TypeServiceState, Proc: &stopped},
-		"health_reply": {Type: TypeHealthReply, ID: "w7", Version: "0.5.0", KnownGoodWarden: "0.5.0", KeeperTrial: trial, WardenTrialEnds: at,
+		"health_reply": {Type: TypeHealthReply, ID: "w7", Version: "0.5.0", KnownGoodWarden: "0.5.0",
 			Services: []ServiceProc{running, exited}},
 		"pending_records": {Type: TypePendingRecords, Records: []Record{
 			{At: at, Kind: RecordServiceExited, Service: &exited.Service, Detail: "notes exit 1", Proc: &noted, Earlier: true},
@@ -74,6 +74,8 @@ func samples() map[string]Message {
 		"channel_out-too_long":   {Type: TypeChannelOut, Service: Extension("lamp"), PID: 824, Line: `{"type":"send","text":"on and on`, Cut: CutTooLong},
 		"channel_out-unfinished": {Type: TypeChannelOut, Service: Extension("lamp"), PID: 824, Line: `{"type":"se`, Cut: CutUnfinished},
 		"channel_out-lost":       {Type: TypeChannelOut, Service: Extension("lamp"), PID: 824, Lost: 12},
+		"channel_out-held":       {Type: TypeChannelOut, Service: Extension("lamp"), PID: 824, Line: `{"type":"config","id":"c-1"}`, Held: true},
+		"channel_taken":          {Type: TypeChannelTaken, ID: "w16", Service: Extension("lamp"), Lines: 500},
 		"pending_records-channel": {Type: TypePendingRecords, Records: []Record{
 			{At: at, Kind: RecordChannelLost, Service: &withChannel.Service, Detail: "3 lines"}}},
 		"ack":         {Type: TypeAck, ID: "w3", OK: true},

@@ -12,12 +12,16 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
-	"nestbox/internal/inbox/lists"
+	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/reading"
+	"nestbox/internal/inbox/sessions"
+	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -48,6 +52,10 @@ func (m *Module) fromSession(call *core.Call) string {
 
 var allStates = []string{StateUnread, StateRead, StateExpired, StateFailed}
 
+// shownStates are the words of the column STATE, each with the state that it is of.
+var shownStates = map[string]string{StateUnread: StateUnread, form.ShownUnclaimed: StateUnread, StateRead: StateRead, form.ShownAnswered: StateRead,
+	StateExpired: StateExpired, StateFailed: StateFailed}
+
 // listOp lists messages. A session sees its own folder's messages and those of no folder
 // unless it names another folder or * for all; a terminal sees all. The messages of another
 // account than the one in use are left out, so the login is read first.
@@ -57,7 +65,7 @@ func (m *Module) listOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	core.WithLogin(m.c, call, func() { m.list(call, a) })
+	records.WithLogin(m.c, call, func() { m.list(call, a) })
 }
 
 func (m *Module) list(call *core.Call, a ListArgs) {
@@ -76,8 +84,15 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 			return
 		}
 	}
-	if a.State != "" && !slices.Contains(allStates, a.State) {
-		badArgs(call, "state %q is not one of %s.", a.State, strings.Join(allStates, ", "))
+	if a.Unclaimed && a.State == "" {
+		a.State = form.ShownUnclaimed
+	}
+	if shownStates[a.State] == "" && a.State != "" || a.Unclaimed && a.State != form.ShownUnclaimed {
+		if a.Unclaimed {
+			badArgs(call, "unclaimed and the state %s do not go together.", a.State)
+			return
+		}
+		badArgs(call, "state %q is not one of unread, unclaimed, read, answered, expired, failed.", a.State)
 		return
 	}
 	folder, own := a.Folder, false
@@ -87,7 +102,7 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 	if folder == "*" {
 		folder = ""
 	}
-	var list []record
+	var list []stored.Record
 	var decided map[string]plan.Decision
 	var v *view
 	var addresses, titles map[string]string
@@ -96,7 +111,7 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 		var args []any
 		switch {
 		case a.State != "":
-			w, args = tables.InStates(a.State)
+			w, args = tables.InStates(shownStates[a.State])
 		case a.All:
 			w, args = tables.InStates(allStates...)
 		default:
@@ -111,8 +126,14 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 			args = append(args, folder)
 		}
 		if a.From != "" {
-			w += " AND (m.source_address = ? OR m.source_id = ? OR m.source_folder = ?)"
-			args = append(args, a.From, a.From, a.From)
+			hosts := records.Hosts(m.c, tx)
+			w += " AND (m.source_id = ? OR m.source_folder = ?"
+			args = append(args, a.From, records.FolderOf(hosts, a.From))
+			for _, address := range records.Addresses(hosts, a.From) {
+				w += " OR m.source_address = ?"
+				args = append(args, address)
+			}
+			w += ")"
 		}
 		if !since.IsZero() {
 			w += " AND m.created_at >= ?"
@@ -123,11 +144,11 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 			args = append(args, tables.MS(until))
 		}
 		var err error
-		if list, err = query(tx, w, args...); err != nil {
+		if list, err = stored.Query(tx, w, args...); err != nil {
 			return err
 		}
 		list = m.ofAccount(list)
-		addresses, titles = core.SessionNames(m.c, tx)
+		addresses, titles = records.SessionNames(m.c, tx)
 		decided, v, err = m.decisions(tx)
 		return err
 	})
@@ -136,29 +157,55 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 		return
 	}
 	rows := make([]Row, 0, len(list))
+	session, others, looked := m.fromSession(call), false, []string{}
 	for _, r := range list {
 		d, ok := decided[r.ID]
-		row := listRow(v.shown(r, d)).WithNames(addresses, titles)
-		row.Next = nextOf(d, ok)
+		row := stored.ListRow(v.Shown(r, d)).WithNames(addresses, titles)
+		if a.State != "" && row.State != a.State {
+			continue
+		}
+		row.Next = reading.NextOf(d, ok)
 		rows = append(rows, row)
+		if session != "" && r.State == StateUnread && !isItem(r.Target) && !v.Belongs(r, d, session) && v.GivenTo(r.ID) == "" {
+			others = true
+			if by := m.lookedBefore(row, session); by != "" {
+				looked = append(looked, row.ID+" by "+by)
+			}
+		}
+	}
+	offer := ""
+	if others {
+		offer = form.Offer(call.Caller.Hand, looked)
 	}
 	if a.All {
 		slices.Reverse(rows)
 	}
-	call.Reply(ListReply{Messages: rows, Total: len(rows)})
+	m.looks(call)
+	call.Reply(ListReply{Messages: rows, Total: len(rows), Offer: offer})
+}
+
+// lookedBefore names the other sessions that looked at a message, and when.
+func (m *Module) lookedBefore(row Row, session string) string {
+	var out []string
+	for _, l := range row.Looked {
+		if l.Session != session {
+			out = append(out, core.Address(m.c, row.SessionName(l.Session))+" ("+textfmt.Time(l.At, time.Local)+")")
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // ofAccount leaves out the messages of another account than the one in use.
-func (m *Module) ofAccount(list []record) []record {
-	return slices.DeleteFunc(list, func(r record) bool { return !m.c.Facts().OfAccountInUse(r.Organization) })
+func (m *Module) ofAccount(list []stored.Record) []stored.Record {
+	return slices.DeleteFunc(list, func(r stored.Record) bool { return !m.c.Facts().OfAccountInUse(r.Organization) })
 }
 
 // getShown reads a message; errOtherAccount for one of another account than the
 // one in use.
-func (m *Module) getShown(tx *store.Tx, id string) (record, error) {
-	r, err := get(tx, id)
+func (m *Module) getShown(tx *store.Tx, id string) (stored.Record, error) {
+	r, err := stored.Get(tx, id)
 	if err == nil && !m.c.Facts().OfAccountInUse(r.Organization) {
-		return record{}, errOtherAccount
+		return stored.Record{}, errOtherAccount
 	}
 	return r, err
 }
@@ -172,8 +219,8 @@ func otherAccount(id string) string {
 
 // update reads a message, lets fn change it and saves it, in one
 // transaction; fn answers the call's refusal.
-func (m *Module) update(call *core.Call, id string, fn func(tx *store.Tx, r *record) (*api.Error, error)) (record, bool) {
-	var out record
+func (m *Module) update(call *core.Call, id string, fn func(tx *store.Tx, r *stored.Record) (*api.Error, error)) (stored.Record, bool) {
+	var out stored.Record
 	var refused *api.Error
 	err := m.c.Tx(func(tx *store.Tx) error {
 		r, err := m.getShown(tx, id)
@@ -191,7 +238,7 @@ func (m *Module) update(call *core.Call, id string, fn func(tx *store.Tx, r *rec
 		return m.saveEnding(tx, r)
 	})
 	switch {
-	case err == errNoMessage:
+	case err == stored.ErrNoMessage:
 		notFound(call, id)
 		return out, false
 	case err == errOtherAccount:
@@ -211,47 +258,61 @@ func refusedErr(format string, a ...any) *api.Error {
 	return &api.Error{Code: "inbox_refused", Exit: api.ExitError, Message: fmt.Sprintf(format, a...)}
 }
 
-// readOp gives one message in full. The session it is for, or one of the folder
-// it is for, has it from then on; of any other the look is recorded.
+// readOp gives one message in full. The session it belongs to has it from then on; of
+// any other the look is recorded, one of the same folder included.
 func (m *Module) readOp(call *core.Call) {
 	var a IDArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
 	}
-	core.WithLogin(m.c, call, func() { m.readKnown(call, a) })
+	records.WithLogin(m.c, call, func() { m.readKnown(call, a) })
 }
 
 // readKnown reads the message once the account in use is known.
 func (m *Module) readKnown(call *core.Call, a IDArgs) {
 	session, now := m.fromSession(call), m.c.Now()
-	r, ok := m.update(call, a.ID, func(tx *store.Tx, r *record) (*api.Error, error) {
+	r, ok := m.update(call, a.ID, func(tx *store.Tx, r *stored.Record) (*api.Error, error) {
 		held, err := heldBy(tx, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		decided, v, err := m.decisions(tx)
 		switch {
 		case err != nil:
 			return nil, err
 		case session == "" || r.State == StateRead && r.Session == session:
-		case r.State == StateUnread && (held == "" || held == session) && forSession(*r, session, call.Caller.Folder):
-			return nil, give(tx, r, session, now, "")
+		case r.State == StateUnread && (held == "" || held == session) && v.Belongs(*r, decided[r.ID], session):
+			return nil, m.takes(tx, r, session, now, "")
 		default:
-			r.lookedAt(session, now)
+			r.LookedAt(session, now)
 		}
 		return nil, nil
 	})
 	if !ok {
 		return
 	}
-	var next *extension.Next
+	m.looks(call)
+	var next *extform.Next
+	why, given := "", ""
 	_ = m.c.Tx(func(tx *store.Tx) error {
 		decided, v, err := m.decisions(tx)
 		if err == nil {
 			d, ok := decided[r.ID]
-			r, next = v.shown(r, d), nextOf(d, ok)
+			r, next, why = v.Shown(r, d), reading.NextOf(d, ok), v.Why(d, ok)
+			given = v.GivenTo(r.ID)
 		}
 		return err
 	})
-	row := m.withReplies(m.named(rowOf(r)))
-	row.Next = next
+	row := m.withReplies(m.named(stored.ListRow(r)))
+	row.Next, row.Why = next, why
+	if session != "" && r.State == StateUnread && !isItem(r.Target) && given == "" { // else it has the message now
+		var looked []string
+		if by := m.lookedBefore(row, session); by != "" {
+			looked = []string{by}
+		}
+		row.Offer = form.Offer(call.Caller.Hand, looked)
+	}
 	m.answer(call, row)
 	m.look()
 }
@@ -259,10 +320,10 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 // withReplies adds the replies to the row's message.
 func (m *Module) withReplies(row Row) Row {
 	_ = m.c.Tx(func(tx *store.Tx) error {
-		replies, err := query(tx, "m.reply_to = ? AND m.kind = ?", row.ID, KindReply)
+		replies, err := stored.Query(tx, "m.reply_to = ? AND m.kind = ?", row.ID, KindReply)
 		for _, rep := range m.ofAccount(replies) {
 			row.Replies = append(row.Replies, ReplyRef{ID: rep.ID, From: form.FromText(rep.Message), At: rep.CreatedAt,
-				Text: form.FirstWords(rep.Body, inboxTextChars)})
+				Text: form.FirstWords(rep.Body, stored.TextChars)})
 		}
 		return err
 	})
@@ -273,28 +334,29 @@ func (m *Module) withReplies(row Row) Row {
 // its status names.
 func (m *Module) named(row Row) Row {
 	var addresses, titles map[string]string
-	_ = m.c.Tx(func(tx *store.Tx) error { addresses, titles = core.SessionNames(m.c, tx); return nil })
+	_ = m.c.Tx(func(tx *store.Tx) error { addresses, titles = records.SessionNames(m.c, tx); return nil })
 	return row.WithNames(addresses, titles)
-}
-
-// forSession says whether the message is for the session: it is the target, or of
-// the target folder.
-func forSession(r record, session, folder string) bool {
-	if r.Target.Type == TargetSession {
-		return r.Target.Session == session
-	}
-	return r.Target.Folder != "" && r.Target.Folder == folder
 }
 
 // give marks a message read by the session, and keeps that until the turn in which
 // the session was given it ends. A session opened by hand has no turns that nestbox
 // knows.
-func give(tx *store.Tx, r *record, session string, now time.Time, note string) error {
-	r.given(session, now, note)
+func give(tx *store.Tx, r *stored.Record, session string, now time.Time, note string) error {
+	r.Given(session, now, note)
 	if strings.Contains(session, "/") {
 		return nil
 	}
 	return tables.Give(tx, r.ID, session, now)
+}
+
+// takes is give for a session that asks for the message itself. One that nestbox opened has
+// something by then.
+func (m *Module) takes(tx *store.Tx, r *stored.Record, session string, now time.Time, note string) error {
+	addresses, _ := records.SessionNames(m.c, tx)
+	if err := tables.DropTold(tx, sessions.Blank, parties.WithoutHost(addresses[session])); err != nil {
+		return err
+	}
+	return give(tx, r, session, now, note)
 }
 
 func (m *Module) answer(call *core.Call, row Row) {
@@ -309,7 +371,7 @@ func (m *Module) markOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	core.WithLogin(m.c, call, func() { m.mark(call, a) })
+	records.WithLogin(m.c, call, func() { m.mark(call, a) })
 }
 
 func (m *Module) mark(call *core.Call, a MarkArgs) {
@@ -318,21 +380,24 @@ func (m *Module) mark(call *core.Call, a MarkArgs) {
 		return
 	}
 	by := m.byOf(call)
-	r, ok := m.update(call, a.ID, func(tx *store.Tx, r *record) (*api.Error, error) {
+	r, ok := m.update(call, a.ID, func(tx *store.Tx, r *stored.Record) (*api.Error, error) {
 		if r.State == StateExpired {
 			return refusedErr("Message %s expired; it can only be deleted.", r.ID), nil
 		}
 		if a.State == StateRead {
 			if r.State != StateRead {
-				r.setState(StateRead, by, m.c.Now(), "")
+				r.SetState(StateRead, by, m.c.Now(), "")
 			}
 			return nil, tables.SettleMessage(tx, r.ID) // it stays read, whatever becomes of a turn
 		}
-		r.setState(StateUnread, by, m.c.Now(), "")
+		if opening, err := opensFor(tx, r.ID); err != nil || opening && r.State == StateUnread {
+			return nil, err // it waits for a session that is being opened, and needs no second one
+		}
+		r.SetState(StateUnread, by, m.c.Now(), "")
 		if isItem(r.Target) {
 			r.ExpiresAt = lastDay(nil, m.c.Now()) // it is handed over anew
 		}
-		return nil, handover.Forget(tx, r.ID) // what was begun with it counts no more
+		return nil, m.begunAnew(tx, r.ID, call.Caller.Class == decl.Terminal) // what was begun with it counts no more
 	})
 	if !ok {
 		return
@@ -342,6 +407,16 @@ func (m *Module) mark(call *core.Call, a MarkArgs) {
 	reply := MarkReply{ID: r.ID, State: r.State}
 
 	call.Reply(reply)
+}
+
+// begunAnew ends what was begun with a message that waits anew. How often it was tried is
+// forgotten only where the user says so at a terminal: a session that has one and the same
+// message wait again and again, or two that hand it to and fro, do not go on without end.
+func (*Module) begunAnew(tx *store.Tx, id string, user bool) error {
+	if err := handover.Forget(tx, id); err != nil || !user {
+		return err
+	}
+	return tables.ForgetTried(tx, id)
 }
 
 // byOf names who acted: a session, or the terminal.
@@ -359,7 +434,7 @@ func (m *Module) claimOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	core.WithLogin(m.c, call, func() { m.claim(call, a) })
+	records.WithLogin(m.c, call, func() { m.claim(call, a) })
 }
 
 func (m *Module) claim(call *core.Call, a IDArgs) {
@@ -369,7 +444,7 @@ func (m *Module) claim(call *core.Call, a IDArgs) {
 		return
 	}
 	now := m.c.Now()
-	r, ok := m.update(call, a.ID, func(tx *store.Tx, r *record) (*api.Error, error) {
+	r, ok := m.update(call, a.ID, func(tx *store.Tx, r *stored.Record) (*api.Error, error) {
 		held, err := heldBy(tx, r.ID)
 		switch {
 		case err != nil:
@@ -381,16 +456,16 @@ func (m *Module) claim(call *core.Call, a IDArgs) {
 		case held != "" && held != session:
 			return refusedErr("Message %s is just being given to another session; look at it again in a minute.", r.ID), nil
 		case r.State == StateRead && r.Session != "":
-			addresses, _ := core.SessionNames(m.c, tx)
+			addresses, _ := records.SessionNames(m.c, tx)
 			return refusedErr("Message %s was already given to %s. To handle it here all the same, once the user says so: "+
-				"mark it unread, then claim it.", r.ID, Row{}.WithAddress(r.Session, addresses[r.Session]).SessionName(r.Session)), nil
+				"mark it unread, then claim it.", r.ID, core.Address(m.c, Row{}.WithAddress(r.Session, addresses[r.Session]).SessionName(r.Session))), nil
 		case r.State == StateExpired || r.State == StateFailed:
 			return refusedErr("Message %s is %s; it cannot be claimed.", r.ID, r.State), nil
 		}
-		return nil, give(tx, r, session, now, "claimed")
+		return nil, m.takes(tx, r, session, now, "claimed")
 	})
 	if ok {
-		m.answer(call, m.named(rowOf(r)))
+		m.answer(call, m.named(stored.RowOf(r)))
 		m.look()
 	}
 }
@@ -403,7 +478,7 @@ func (m *Module) reassignOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	core.WithLogin(m.c, call, func() { m.reassign(call, a) })
+	records.WithLogin(m.c, call, func() { m.reassign(call, a) })
 }
 
 func (m *Module) reassign(call *core.Call, a ReassignArgs) {
@@ -432,7 +507,7 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 	var out WriteReply
 	var refusal *Refusal
 	var expired bool
-	var was record
+	var was stored.Record
 	err := m.c.Tx(func(tx *store.Tx) error {
 		r, err := m.getShown(tx, id)
 		if err != nil {
@@ -442,47 +517,46 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 		if expired = r.State == StateExpired; expired {
 			return nil
 		}
-		w, err := m.lookWorld(tx)
+		w, err := parties.Look(m.c, tx)
 		if err != nil {
 			return err
 		}
-		t, ok := m.resolve(w, to)
+		t, ok := parties.Resolve(m.c, w, to)
 		switch {
-		case !ok || t.otherHost:
+		case !ok || t.OtherHost:
 			refusal = &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host has no folder or session %s.", to)}
 			return nil
 		case t.Type == TargetNone || t.Type == TargetExtension:
 			refusal = &Refusal{Reason: ReasonTargetUnknown, Message: "Name the folder or session to hand the message over to."}
 			return nil
-		case !m.c.Facts().OfAccountInUse(t.organization):
+		case !m.c.Facts().OfAccountInUse(t.Organization):
 			refusal = refuseOtherAccount(to)
 			return nil
-		case !anyCaller && !m.inScope(by.Folder, t.Folder):
-			refusal = &Refusal{Reason: ReasonScope, Message: fmt.Sprintf("Folder %s may hand messages over only to its own "+
-				"folder, the entry and its scope pairs (folder.messaging.scope).", by.Folder)}
+		case !anyCaller && !parties.InScope(m.c, by.Folder, t.Folder):
+			refusal = &Refusal{Reason: ReasonScope, Message: parties.ScopeText(by.Folder, "hand messages over") + "."}
 			return nil
 		}
 		who := by.ID
 		if who == "" {
 			who = "terminal"
 		}
-		r.step(Step{At: now, What: stepReassigned, By: who, Note: form.ToText(r.Message) + " -> " + form.ToText(Message{Target: t.Target})})
+		r.Step(Step{At: now, What: stepReassigned, By: who, Note: form.HandedOver(form.ToText(r.Message), form.ToText(Message{Target: t.Target}))})
 		if isItem(r.Target) && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoingExpiry)) {
 			r.ExpiresAt = nil // the week was the extension's; an end its sender gave it stays
 		}
 		r.Target, r.TargetRemoved = t.Target, false
 		switch {
-		case t.organization != "":
-			r.Organization = t.organization
-		case !bySession(r.Source):
+		case t.Organization != "":
+			r.Organization = t.Organization
+		case !parties.BySession(r.Source):
 			r.Organization = "" // it had the account of the session it was for
 		}
-		r.setState(StateUnread, who, now, "handed over")
+		r.SetState(StateUnread, who, now, "handed over")
 		if err := m.saveStatus(tx, r); err != nil {
 			return err
 		}
 		// Where it goes, nobody was asked about it yet.
-		if err := handover.Forget(tx, r.ID); err != nil {
+		if err := m.begunAnew(tx, r.ID, by.ID == ""); err != nil {
 			return err
 		}
 		decided, _, err := m.decisions(tx)
@@ -490,7 +564,7 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 		out = answerOf(r.ID, d, ok)
 		return err
 	})
-	if err == errNoMessage {
+	if err == stored.ErrNoMessage {
 		return out, &api.Error{Code: api.CodeNotFound, Exit: api.ExitError, Message: fmt.Sprintf("The inbox has no message %s.", id)}
 	}
 	if err == errOtherAccount {
@@ -509,23 +583,15 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 	return out, nil
 }
 
-// subscribeOp answers a session that asks for messages of its own, or for none any more:
-// that stands in the settings.
-func (m *Module) subscribeOp(call *core.Call) {
-	call.Fail(refusedErr("%s", capital(lists.ErrAskSettings.Error())+"."))
-}
-
-func capital(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
-
 // planDelete describes deleting a message.
 func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
 	var a deleteContent
 	if err := json.Unmarshal(r.Content, &a); err != nil || a.ID == "" {
 		return change.Plan{}, change.Refuse("inbox_no_message", "Name the message to delete by its id.")
 	}
-	var rec record
+	var rec stored.Record
 	err := m.c.Tx(func(tx *store.Tx) (err error) { rec, err = m.getShown(tx, a.ID); return })
-	if err == errNoMessage {
+	if err == stored.ErrNoMessage {
 		return change.Plan{}, change.Refuse("inbox_no_message", fmt.Sprintf("The inbox has no message %s.", a.ID))
 	}
 	if err == errOtherAccount {
@@ -540,12 +606,12 @@ func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
 	if r.Caller.Class == decl.Terminal {
 		words = fmt.Sprintf(": %q", form.FirstWords(rec.Body, firstWordsMax))
 	}
-	return change.Plan{Target: "the inbox", What: "delete " + rec.ID, Sentence: deleteSentence(rec, words),
+	return change.Plan{Target: "the inbox", What: "delete " + rec.ID, Sentence: m.deleteSentence(rec, words),
 		NeedsConfirm: true, Targets: []confirm.Target{{File: "inbox/" + rec.ID}}}, nil
 }
 
-func deleteSentence(r record, words string) string {
-	return fmt.Sprintf("Delete %s (%s, %s to %s%s) now?", r.ID, r.Shown(), form.FromText(r.Message), form.ToText(r.Message), words)
+func (m *Module) deleteSentence(r stored.Record, words string) string {
+	return fmt.Sprintf("Delete %s (%s, %s to %s%s) now?", r.ID, r.Shown(), core.Address(m.c, form.FromText(r.Message)), core.Address(m.c, form.ToText(r.Message)), words)
 }
 
 // deletedOutcome is the result line of a confirmed deletion.
@@ -561,9 +627,9 @@ func deletedOutcome(r confirm.Record) string {
 func (m *Module) applyDelete(a *change.Applying) {
 	var args deleteContent
 	_ = json.Unmarshal([]byte(a.Change.Content), &args)
-	var r record
+	var r stored.Record
 	if err := m.c.Tx(func(tx *store.Tx) error {
-		r, _ = get(tx, args.ID)
+		r, _ = stored.Get(tx, args.ID)
 		if err := m.handBack(tx, r, StateDeleted); err != nil {
 			return err
 		}
@@ -574,7 +640,7 @@ func (m *Module) applyDelete(a *change.Applying) {
 	}
 	m.c.Log().Info("inbox.delete", "a message was deleted", "id", args.ID)
 	if r.ID != "" { // the message's words go with it
-		a.Restate(deleteSentence(r, ""))
+		a.Restate(m.deleteSentence(r, ""))
 	}
 	m.marked(r)
 	m.closeFullIfRoom()

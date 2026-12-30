@@ -27,7 +27,7 @@ func TestVersionPrintsTheVersion(t *testing.T) {
 	if code := Main([]string{"version"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d, want 0 (stderr %q)", code, errOut.String())
 	}
-	if got, want := out.String(), "nestbox "+version+"\n"; got != want {
+	if got, want := out.String(), "nestbox "+version+"\n"; !strings.HasPrefix(got, want) {
 		t.Errorf("output %q, want %q", got, want)
 	}
 }
@@ -35,7 +35,7 @@ func TestVersionPrintsTheVersion(t *testing.T) {
 func TestVersionWorksAsEveryCommandDoes(t *testing.T) {
 	withoutNestbox(t)
 	var out, errOut bytes.Buffer
-	if code := Main([]string{"version", "--plain"}, &out, &errOut); code != 0 || out.String() != "nestbox "+version+"\n" {
+	if code := Main([]string{"version", "--plain"}, &out, &errOut); code != 0 || out.String() != "nestbox "+version+"\nnestbox did not answer, so no more is known.\n" {
 		t.Errorf("version --plain: exit %d, %q (stderr %q)", code, out.String(), errOut.String())
 	}
 	for _, args := range [][]string{{"version", "--help"}, {"version", "-h"}, {"help", "version"}} {
@@ -48,7 +48,7 @@ func TestVersionWorksAsEveryCommandDoes(t *testing.T) {
 	out.Reset()
 	errOut.Reset()
 	if code := Main([]string{"version", "extra"}, &out, &errOut); code != 2 ||
-		!strings.HasPrefix(errOut.String(), "error: ") || !strings.Contains(errOut.String(), "Usage: nestbox version [--json]") {
+		!strings.HasPrefix(errOut.String(), "error: ") || !strings.Contains(errOut.String(), "Usage: nestbox version [--check] [--json]") {
 		t.Errorf("version extra: exit %d, stderr %q", code, errOut.String())
 	}
 }
@@ -467,7 +467,8 @@ func TestTheKeyListHoldsTheFormatVersionAndTheReservedKeys(t *testing.T) {
 	if !all["rules.schema"] || reserved["rules.schema"] {
 		t.Error("rules.schema is not in the key list as a built key")
 	}
-	for _, name := range []string{"folder.config_dir", "runs.timeout", "runs.max_cost_usd", "runs.per_folder", "rules.schedule"} {
+	for _, name := range []string{"folder.config_dir", "runs.timeout", "runs.max_cost_usd", "runs.per_folder", "rules.schedule",
+		"summaries.when", "summaries.max_cost_usd", "provider.start_at_boot"} {
 		if !reserved[name] {
 			t.Errorf("%s is not declared as reserved", name)
 		}

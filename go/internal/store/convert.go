@@ -53,7 +53,7 @@ func throughALog(path string) error {
 	if _, err := f.WriteAt(walMode, 18); err != nil {
 		return err
 	}
-	return f.Sync()
+	return fsx.Flush(f)
 }
 
 // openAny opens the database at path for writing whatever its form; a missing
@@ -64,7 +64,7 @@ func openAny(path string) (*sql.DB, error) {
 	if err := thereAt(path); err != nil {
 		return nil, err
 	}
-	s, err := openSQL(path, "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)")
+	s, err := openSQL(path, "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous("+Synchronous()+")")
 	if err != nil {
 		return nil, fmt.Errorf("database %s: %w", path, err)
 	}
@@ -311,21 +311,7 @@ func Snapshot(ctx context.Context, path string, read func(*sql.Tx) error) ([]byt
 			return nil, err
 		}
 	}
-	c, err := s.Conn(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer c.Close()
-	var out []byte
-	err = c.Raw(func(dc any) error {
-		sc, ok := dc.(interface{ Serialize() ([]byte, error) })
-		if !ok {
-			return errors.New("the database driver gives no copy")
-		}
-		out, err = sc.Serialize()
-		return err
-	})
-	return out, err
+	return serialize(ctx, s)
 }
 
 // Read gives read the database at path, of any form. A missing or empty file is

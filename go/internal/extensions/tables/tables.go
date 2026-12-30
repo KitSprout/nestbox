@@ -8,10 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 )
@@ -65,6 +66,8 @@ CREATE TABLE extensions_targets (
 CREATE INDEX extensions_targets_name ON extensions_targets (scheme, name);`},
 	// moving notes a move of its data while an update or a way back lasts.
 	{Version: 2, SQL: `ALTER TABLE extensions_installed ADD COLUMN moving TEXT NOT NULL DEFAULT '';`},
+	// says is what it last said of itself: how it stands and where its page is.
+	{Version: 3, SQL: `ALTER TABLE extensions_installed ADD COLUMN says TEXT NOT NULL DEFAULT '';`},
 }
 
 // choices are what the user chose, as the column holds it: the object that is shown,
@@ -106,21 +109,18 @@ type reportEvery struct {
 	Every string `json:"every"`
 }
 
-// look is when a check runs that nobody chose a time for.
-const look = "look"
+func whoOf(a extform.Allowed) who { return who{a.All, append([]string{}, a.Folders...)} }
 
-func whoOf(a extension.Allowed) who { return who{a.All, append([]string{}, a.Folders...)} }
-
-func (w who) allowed() extension.Allowed {
-	a := extension.Allowed{All: w.All}
+func (w who) allowed() extform.Allowed {
+	a := extform.Allowed{All: w.All}
 	if len(w.Folders) > 0 {
 		a.Folders = w.Folders
 	}
 	return a
 }
 
-func choicesOf(r extension.Record) choices {
-	c := choices{Settings: map[string]string{}, Sessions: map[string]who{}, Health: every{look}}
+func choicesOf(r extform.Record) choices {
+	c := choices{Settings: map[string]string{}, Sessions: map[string]who{}, Health: every{extform.HealthEveryText(r.HealthEvery)}}
 	for k, v := range r.Settings {
 		c.Settings[k] = v
 	}
@@ -139,8 +139,8 @@ func choicesOf(r extension.Record) choices {
 	return c
 }
 
-func (c choices) into(r *extension.Record) error {
-	r.Settings, r.Allowed = map[string]string{}, map[string]extension.Allowed{}
+func (c choices) into(r *extform.Record) error {
+	r.Settings, r.Allowed = map[string]string{}, map[string]extform.Allowed{}
 	for k, v := range c.Settings {
 		r.Settings[k] = v
 	}
@@ -148,11 +148,12 @@ func (c choices) into(r *extension.Record) error {
 		r.Allowed[k] = w.allowed()
 	}
 	if m := c.Messages; m != nil {
-		r.Messages = &extension.Sending{Folders: m.Folders, Handling: m.Handling, Task: m.Task, From: m.Senders.allowed()}
+		r.Messages = &extform.Sending{Folders: m.Folders, Handling: m.Handling, Task: m.Task, From: m.Senders.allowed()}
 	}
 	if c.Service != nil {
 		r.ServiceAsked, r.ServiceOff = true, !c.Service.On
 	}
+	r.HealthEvery, _ = extform.ParseHealthEvery(c.Health.Every) // what does not read is when it is looked at
 	if c.Report != nil {
 		chosen, err := manifest.ReportAt(c.Report.On, c.Report.Every)
 		if err != nil {
@@ -164,19 +165,19 @@ func (c choices) into(r *extension.Record) error {
 }
 
 // Choices are what is chosen in r, in the form in which it is kept.
-func Choices(r extension.Record) json.RawMessage {
+func Choices(r extform.Record) json.RawMessage {
 	b, _ := json.Marshal(choicesOf(r))
 	return b
 }
 
 // FromChoices puts what is chosen by text, as Choices gives it, into r in place of all
 // that was chosen there.
-func FromChoices(text json.RawMessage, r *extension.Record) error {
+func FromChoices(text json.RawMessage, r *extform.Record) error {
 	var c choices
 	if err := json.Unmarshal(text, &c); err != nil {
 		return err
 	}
-	r.Messages, r.Report, r.ServiceAsked, r.ServiceOff = nil, nil, false, false
+	r.Messages, r.Report, r.ServiceAsked, r.ServiceOff, r.HealthEvery = nil, nil, false, false, 0
 	return c.into(r)
 }
 
@@ -188,24 +189,61 @@ func ms(t time.Time) int64 {
 }
 
 // Load reads every row, by the extension's name.
-func Load(tx *store.Tx) (map[string]extension.Row, error) {
-	q, err := tx.Query(`SELECT name, revision, built_from, source_kind, source, version, previous_version, environment, previous_environment,
-		added_at, manifest, credential, choices, failure, unread, unsettled, moving FROM extensions_installed`)
+func Load(tx *store.Tx) (map[string]extform.Row, error) { return load(tx, columns) }
+
+// LoadAsKept is Load for a program that works on a database which another version kept and
+// nothing has brought to this one's tables: what a column says that is not there yet is
+// empty. There is asked before.
+func LoadAsKept(tx *store.Tx) (map[string]extform.Row, error) {
+	q, err := tx.Query(`SELECT name FROM pragma_table_info('extensions_installed')`)
 	if err != nil {
 		return nil, err
 	}
 	defer q.Close()
-	out := map[string]extension.Row{}
+	there := map[string]bool{}
 	for q.Next() {
-		var name, credential, chosen string
+		var name string
+		if err := q.Scan(&name); err != nil {
+			return nil, err
+		}
+		there[name] = true
+	}
+	if err := q.Err(); err != nil {
+		return nil, err
+	}
+	from := slices.Clone(columns)
+	for i, c := range from {
+		if !there[c] {
+			from[i] = "''" // each column that was added later is a text
+		}
+	}
+	return load(tx, from)
+}
+
+// columns are those of extensions_installed, as load reads them.
+var columns = []string{"name", "revision", "built_from", "source_kind", "source", "version", "previous_version", "environment", "previous_environment",
+	"added_at", "manifest", "credential", "choices", "failure", "unread", "unsettled", "moving", "says"}
+
+func load(tx *store.Tx, from []string) (map[string]extform.Row, error) {
+	q, err := tx.Query(`SELECT ` + strings.Join(from, ", ") + ` FROM extensions_installed`)
+	if err != nil {
+		return nil, err
+	}
+	defer q.Close()
+	out := map[string]extform.Row{}
+	for q.Next() {
+		var name, credential, chosen, says string
 		var added int64
-		var r extension.Row
+		var r extform.Row
 		if err := q.Scan(&name, &r.Revision, &r.BuiltFrom, &r.Source.Kind, &r.Source.Address, &r.Version, &r.Previous, &r.Environment, &r.PreviousEnvironment,
-			&added, &r.Manifest, &credential, &chosen, &r.Failure, &r.Unread, &r.Unsettled, &r.Moving); err != nil {
+			&added, &r.Manifest, &credential, &chosen, &r.Failure, &r.Unread, &r.Unsettled, &r.Moving, &says); err != nil {
 			return nil, err
 		}
 		if added != 0 {
 			r.Added = time.UnixMilli(added).UTC()
+		}
+		if says != "" {
+			_ = json.Unmarshal([]byte(says), &r.Says) // what does not read was not said
 		}
 		var c choices
 		err := json.Unmarshal([]byte(chosen), &c)
@@ -225,7 +263,7 @@ func Load(tx *store.Tx) (map[string]extension.Row, error) {
 }
 
 // Save writes the row of the extension name.
-func Save(tx *store.Tx, name string, r extension.Row) error {
+func Save(tx *store.Tx, name string, r extform.Row) error {
 	query, args := saved(name, r)
 	_, err := tx.Exec(query, args...)
 	return err
@@ -233,29 +271,34 @@ func Save(tx *store.Tx, name string, r extension.Row) error {
 
 // Same says whether two records are kept as one and the same, but for the credential,
 // which the warden makes anew where the one it was given is not the one in its file.
-func Same(a, b extension.Record) bool {
-	bare := func(r extension.Record) []any {
+func Same(a, b extform.Record) bool {
+	bare := func(r extform.Record) []any {
 		if r.Messages != nil {
 			m := *r.Messages
 			m.Credential = ""
 			r.Messages = &m
 		}
-		_, args := saved("", extension.Row{Record: r})
+		_, args := saved("", extform.Row{Record: r})
 		return args
 	}
 	return slices.Equal(bare(a), bare(b))
 }
 
-func saved(name string, r extension.Row) (query string, args []any) {
+func saved(name string, r extform.Row) (query string, args []any) {
 	credential := r.Credential
 	if r.Messages != nil && r.Messages.Credential != "" {
 		credential = r.Messages.Credential
 	}
 	chosen, _ := json.Marshal(choicesOf(r.Record))
+	says := ""
+	if r.Says != (extform.Says{}) {
+		b, _ := json.Marshal(r.Says)
+		says = string(b)
+	}
 	return `INSERT OR REPLACE INTO extensions_installed (name, revision, built_from, source_kind, source, version, previous_version, environment,
-		previous_environment, added_at, manifest, credential, choices, failure, unread, unsettled, moving) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		previous_environment, added_at, manifest, credential, choices, failure, unread, unsettled, moving, says) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		[]any{name, r.Revision, r.BuiltFrom, r.Source.Kind, r.Source.Address, r.Version, r.Previous, r.Environment, r.PreviousEnvironment, ms(r.Added), r.Manifest,
-			credential, string(chosen), r.Failure, r.Unread, r.Unsettled, r.Moving}
+			credential, string(chosen), r.Failure, r.Unread, r.Unsettled, r.Moving, says}
 }
 
 // Remove takes the row of the extension name away, with the targets it registered.
@@ -267,7 +310,7 @@ func Remove(tx *store.Tx, name string) error {
 
 // SetTargets puts the targets of the scheme that the extension name registers in place
 // of its earlier ones.
-func SetTargets(tx *store.Tx, name, scheme string, targets []extension.Target) error {
+func SetTargets(tx *store.Tx, name, scheme string, targets []extform.Target) error {
 	all, err := Targets(tx)
 	if err != nil {
 		return err
@@ -275,7 +318,7 @@ func SetTargets(tx *store.Tx, name, scheme string, targets []extension.Target) e
 	if _, err := tx.Exec(`DELETE FROM extensions_targets WHERE extension = ?`, name); err != nil {
 		return err
 	}
-	keep := slices.DeleteFunc(slices.Clone(all[name]), func(t extension.Target) bool { return t.Scheme == scheme })
+	keep := slices.DeleteFunc(slices.Clone(all[name]), func(t extform.Target) bool { return t.Scheme == scheme })
 	for i, t := range append(keep, targets...) {
 		folders := ""
 		if len(t.Folders) > 0 {
@@ -291,16 +334,16 @@ func SetTargets(tx *store.Tx, name, scheme string, targets []extension.Target) e
 }
 
 // Targets are the targets of each extension, by its name, in the order it gave them.
-func Targets(tx *store.Tx) (map[string][]extension.Target, error) {
+func Targets(tx *store.Tx) (map[string][]extform.Target, error) {
 	q, err := tx.Query(`SELECT extension, scheme, name, title, folders FROM extensions_targets ORDER BY extension, pos`)
 	if err != nil {
 		return nil, err
 	}
 	defer q.Close()
-	out := map[string][]extension.Target{}
+	out := map[string][]extform.Target{}
 	for q.Next() {
 		var ext, folders string
-		var t extension.Target
+		var t extform.Target
 		if err := q.Scan(&ext, &t.Scheme, &t.Name, &t.Title, &folders); err != nil {
 			return nil, err
 		}
@@ -312,12 +355,19 @@ func Targets(tx *store.Tx) (map[string][]extension.Target, error) {
 	return out, q.Err()
 }
 
+// There says whether the database keeps the installed extensions; one of an earlier form
+// does not.
+func There(tx *sql.Tx) (bool, error) {
+	var n int
+	err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'extensions_installed'`).Scan(&n)
+	return n > 0, err
+}
+
 // InUse are the versions of the installed extensions by their names, read from the
 // database as it stands, for a program that works on it without a warden; none where it
 // is of a form without these rows, and none for one that runs in a folder of the user's.
 func InUse(tx *sql.Tx) (map[string]string, error) {
-	var n int
-	if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'extensions_installed'`).Scan(&n); err != nil || n == 0 {
+	if there, err := There(tx); err != nil || !there {
 		return nil, err
 	}
 	rows, err := tx.Query(`SELECT name, version FROM extensions_installed WHERE version != ''`)

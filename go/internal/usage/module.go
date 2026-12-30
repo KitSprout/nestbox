@@ -32,6 +32,8 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/fsx"
@@ -61,6 +63,9 @@ type Module struct {
 	latest map[string]reading
 	flight *flight
 	caps   capCounts
+	// limits are the usage limits that the newest reading with figures of each account
+	// tells of.
+	limits map[string]records.UsageLimit
 	// account names the account of the newest read (claudecli.Auth.Account).
 	account string
 	// spentExe is the executable whose read spent usage, kept only for a
@@ -76,6 +81,8 @@ type Module struct {
 	// lastFailure is the reason and account of the newest interval reading when
 	// it failed, "" when it read or there is none.
 	lastFailure string
+	// unloaded says that the readings of earlier wardens could not be read.
+	unloaded bool
 }
 
 // waiter is a query that waits for the read under way.
@@ -118,8 +125,10 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpUsage, m.usageOp)
 	c.Handle(OpHistory, m.historyOp)
 	c.Handle(OpTime, m.timeOp)
+	c.Contribute(core.UsageLimitReader(m.limit))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.ReportPart(m.reportPart))
+	c.Contribute(core.JobsUnderWay(m.jobs))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { m.arm() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	// A new Claude Code ends the stop after a read that spent usage.
@@ -127,9 +136,16 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnService(facts.FactClaudeVersion, decl.RunsClaudeCode, core.Judge, func(facts.Change) { m.stopped() }))
 	var last reading
 	var found bool
-	err := c.Tx(func(tx *store.Tx) (err error) { last, found, err = newestRecorded(tx); return })
+	m.limits = nil
+	err := c.Tx(func(tx *store.Tx) (err error) {
+		if last, found, err = newestRecorded(tx); err != nil {
+			return err
+		}
+		return m.loadLimits(tx)
+	})
 	if err != nil {
 		c.Log().WarnErr("usage.start", logx.Code(err, "db_read"), "the recorded usage could not be read")
+		m.unloaded = true
 	}
 	if found {
 		m.lastRecordAt, m.lastFailure = last.ReadAt, failureOf(last)
@@ -209,8 +225,21 @@ func (m *Module) beforeStart() (reading, bool) {
 	return reading{}, false
 }
 
-// renewing reports whether another process holds the renewal lock.
+// jobs is the read under way. A login renewal waits for it, since it may rewrite the
+// login, and so does a switch of versions, which would end it.
+func (m *Module) jobs() []jobs.Job {
+	if m.flight == nil {
+		return nil
+	}
+	return []jobs.Job{{Name: jobs.UsageRead, Since: m.flight.began}}
+}
+
+// renewing reports whether a login renewal is under way, here or in another process, which
+// holds the renewal lock then.
 func (m *Module) renewing() bool {
+	if core.JobRuns(m.c, jobs.LoginRenewal) {
+		return true
+	}
 	release, err := fsx.TryLock(m.c.Layout().RenewLock())
 	switch {
 	case errors.Is(err, fsx.ErrLocked):
@@ -271,7 +300,7 @@ func (m *Module) capOf(call *core.Call) (key string, limit int) {
 // usageOp answers a direct query.
 func (m *Module) usageOp(call *core.Call) {
 	asked := m.c.Now()
-	core.WithLogin(m.c, call, func() { m.answerUsage(call, asked) })
+	records.WithLogin(m.c, call, func() { m.answerUsage(call, asked) })
 }
 
 // answerUsage answers a direct query that came at asked by the account in use now.
@@ -380,8 +409,7 @@ func (m *Module) start(trigger string, w *waiter) {
 		m.flight.waiters = append(m.flight.waiters, *w)
 	}
 	in := readIn{claude: cl, dir: m.c.Layout().UsageDir()}
-	// A login renewal waits for the read: it may rewrite the login.
-	m.c.Notify(core.NotifyUsageRead, true)
+	core.JobsChanged(m.c)
 	version := m.c.Layout().ClaudeVersionOf(exe)
 	core.Go(m.c, "usage.read", workerTimeout, in, runRead, func(out readOut, err error) {
 		if has := out.res.Has; err == nil && has != claudetext.HasUntold {
@@ -394,9 +422,9 @@ func (m *Module) start(trigger string, w *waiter) {
 // finish records a read's result in the loop and answers the queries that
 // waited for it.
 func (m *Module) finish(out readOut, err error) {
-	m.c.Notify(core.NotifyUsageRead, false)
 	fl := m.flight
 	m.flight = nil
+	core.JobsChanged(m.c)
 	if fl == nil {
 		return
 	}
@@ -426,6 +454,7 @@ func (m *Module) finish(out readOut, err error) {
 			m.latest = map[string]reading{}
 		}
 		m.latest[rd.Account] = rd
+		m.noteLimit(rd)
 	}
 	if !m.repeated(fl.trigger, rd) {
 		m.logResult(fl.trigger, rd)
@@ -459,7 +488,7 @@ func (m *Module) finish(out readOut, err error) {
 // accounts stay as they are: whose they were nobody can tell.
 func (m *Module) nameEarlier() {
 	err := m.c.Tx(func(tx *store.Tx) error {
-		read, err := core.Accounts(m.c, tx)
+		read, err := records.Accounts(m.c, tx)
 		if err != nil {
 			return err
 		}

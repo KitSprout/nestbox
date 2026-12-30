@@ -6,16 +6,22 @@ package installed
 
 import (
 	"context"
+	"time"
 
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/ack"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/store"
 )
 
 // NotifyChanged is sent, with the extension's name, when an extension was added,
 // set, updated or removed, once it was read again.
 const NotifyChanged = "extension_changed"
+
+// NotifyOpened is sent, with the extension's name, when the channel of its background
+// service was opened: what waits for it can be handed over.
+const NotifyOpened = "extension_opened"
 
 // NotifyCalled is sent with a Called when a session calls an extension's tool;
 // the inbox lets that extension report to the session while it is open.
@@ -42,7 +48,11 @@ type Extensions interface {
 	// Listed gives then, in the loop, the extensions as nestbox extensions lists
 	// them, or the one of the name; read in a worker. The error says why they could
 	// not be read.
-	Listed(name string, then func([]extension.Listed, error))
+	Listed(name string, then func([]extform.Listed, error))
+
+	// Looked says that somebody looks at how the host stands: the health checks run that
+	// run then, and then is called once they have ended, or were waited for long enough.
+	Looked(then func())
 
 	// NoteFailure keeps why an item could not be handed to the extension, which
 	// its state then shows; "" takes it back. Failing are the extensions that
@@ -52,38 +62,54 @@ type Extensions interface {
 	// Targets are the targets that the extensions registered, by the extension, in the
 	// order it gave them; SetTargets puts those of the scheme that one registers in place
 	// of its earlier ones.
-	Targets(tx *store.Tx) (map[string][]extension.Target, error)
-	SetTargets(tx *store.Tx, name, scheme string, targets []extension.Target) error
+	Targets(tx *store.Tx) (map[string][]extform.Target, error)
+	SetTargets(tx *store.Tx, name, scheme string, targets []extform.Target) error
 	// ServicesTake says what the background service of an extension takes, each -1
 	// when it is not known; the module that measures the services does at its start.
 	ServicesTake(of func(name string) (memoryMB, logsMB int64))
 	// ReportsStand says how far the report of the host is with an extension; the module
 	// that gives it does at its start.
-	ReportsStand(of func(name string) extension.ReportNote)
+	ReportsStand(of func(name string) extform.ReportNote)
+	// Carry hands something to the extension over the channel of its background service,
+	// where that is what takes it; false where a program is run for it (Hand). form makes it
+	// for the number of the extension's interface, limit is how long it may take, and done
+	// gets what became of it, once: also where the extension says it by a request.
+	Carry(name, id string, form func(number int) (envelope.Envelope, error), limit func(m *manifest.Manifest) time.Duration, done func(extform.Outcome)) bool
 	// AcknowledgedBy takes what an extension says by a request of what it was handed: each
 	// module that hands something over does at its start. known says that the id is of
 	// something the module handed to the extension and that waits for its word, or was the
 	// last to get one.
 	AcknowledgedBy(take func(name, id string, said ack.Said) (known bool))
+	// ProgressedBy takes how far a message has come that an extension carries to one of
+	// its targets; the inbox does at its start. handed is false for a message that was not
+	// handed to the extension for one.
+	ProgressedBy(take func(tx *store.Tx, name, id, state, note string) (handed bool, err error))
 }
 
 // Known is what was read last. It is asked in the loop and looks at no file.
 type Known interface {
 	// Sending is what the user chose for the extension's messages; false when
 	// none of the name is installed or it was given no credential.
-	Sending(name string) (extension.Sending, bool)
+	Sending(name string) (extform.Sending, bool)
 	// Silent says why the extension may not send nor say anything of messages
 	// now, whatever is kept of it; "" when it may.
 	Silent(name string) string
 	// Inboxes are the inbox extensions, by their names.
-	Inboxes() []extension.InboxExtension
+	Inboxes() []extform.InboxExtension
 	// Gone says whether no extension of the name is installed, or one that has
 	// no messages; one whose record cannot be read is not gone, and none is while
 	// their folder could not be listed.
 	Gone(name string) bool
+	// Schemes are the kinds of target that the manifest of the extension name declares
+	// now, also while it rests; known is false while that cannot be said, because the
+	// manifest does not read or its inbox is passed over.
+	Schemes(name string) (schemes []manifest.Scheme, known bool)
 	// Reporters are the extensions whose report is turned on, with what was
 	// chosen; unread are those whose record cannot be read.
 	Reporters() (on map[string]manifest.ReportChoice, unread []string)
+	// Read says whether it is known which extensions are installed: false while their
+	// rows could not be read since the warden's start.
+	Read() bool
 	// Versions are the versions that each installed extension has.
 	Versions() []Versions
 }
@@ -103,7 +129,7 @@ type Versions struct {
 // Files reads the files as they are. It is asked in a worker.
 type Files interface {
 	// Hand hands something to an extension once, its program run with environ.
-	Hand(ctx context.Context, h extension.Handing, environ []string) extension.Outcome
+	Hand(ctx context.Context, h extform.Handing, environ []string) extform.Outcome
 	// Found are the installed extensions, by their names.
 	Found() []Found
 	// Clashes are the names of the installed extensions that are among words, the

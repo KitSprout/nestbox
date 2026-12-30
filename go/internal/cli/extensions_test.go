@@ -13,7 +13,7 @@ import (
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
@@ -25,7 +25,7 @@ import (
 func extensionDecls() []*decl.Decl {
 	d := decl.New("extensions")
 	d.Command(decl.Command{Name: "extensions check", Synopsis: "nestbox extensions check <path>", Kind: decl.CommandQuery, NoFields: true})
-	d.Command(decl.Command{Name: "extensions", Synopsis: "nestbox extensions [-v]", Kind: decl.CommandQuery, Op: extension.OpList, JSON: extension.Listing{}, Schema: 2,
+	d.Command(decl.Command{Name: "extensions", Synopsis: "nestbox extensions [-v]", Kind: decl.CommandQuery, Op: extform.OpList, JSON: extform.Listing{}, Schema: 2,
 		Verbose: []string{"rows.docs", "rows.commands.help"}, List: &decl.List{Rows: "rows",
 			Empty: "No extensions installed.", Columns: []decl.Column{{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"},
 				{Head: "STATE", Field: "state"}, {Head: "SERVICE", Field: "service.state"}, {Head: "REASON", Field: "reason", Sentence: true},
@@ -34,7 +34,7 @@ func extensionDecls() []*decl.Decl {
 	d.Command(decl.Command{Name: "extensions add", Synopsis: "nestbox extensions add <path> [--as <name>]", Kind: decl.CommandChange,
 		Flags: []decl.Flag{{Name: "as", Value: "name"}}, Cancelled: "Not added."})
 	d.Command(decl.Command{Name: "extensions available", Synopsis: "nestbox extensions available", Kind: decl.CommandQuery,
-		JSON: extension.Available{}, Schema: 2, List: &decl.List{Rows: "extensions", Empty: "No extensions listed.", Columns: []decl.Column{{Head: "NAME", Field: "name"},
+		JSON: extform.Available{}, Schema: 2, List: &decl.List{Rows: "extensions", Empty: "No extensions listed.", Columns: []decl.Column{{Head: "NAME", Field: "name"},
 			{Head: "DESCRIPTION", Field: "description", Text: true}}}})
 	d.Command(decl.Command{Name: "extensions update", Synopsis: "nestbox extensions update [<name>] [--back]", Kind: decl.CommandChange,
 		Flags: []decl.Flag{{Name: "back"}}, Cancelled: "Not updated."})
@@ -49,7 +49,7 @@ func runExtension(t *testing.T, home string, args ...string) (code int, out, err
 	t.Helper()
 	var o, e strings.Builder
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	code = Run(console.Env{Decls: extensionDecls(), Client: listing{t: t, lay: lay}, Stdout: &o, Stderr: &e, Version: "0.3.0",
+	code = Run(console.Env{Decls: extensionDecls(), Client: extWarden{t: t, lay: lay}, Stdout: &o, Stderr: &e, Version: "0.3.0",
 		Layout: lay,
 		Getwd:  func() (string, error) { return home, nil }}, args)
 	return code, o.String(), e.String()
@@ -118,18 +118,18 @@ func TestExtensionsCheckReadsInterface2(t *testing.T) {
 	if code, out, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 0 || out != "feeds 1.0.0 can be installed.\n" || errOut != "" {
 		t.Errorf("commands alone: %d %q %q", code, out, errOut)
 	}
-	write(`, "optional": ["service", "calendar"], "service": {"run": ["sh"]}`)
+	write(`, "optional": ["messages", "calendar"], "messages": {"send": "s"}`)
 	if code, out, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 0 || errOut != "" ||
-		out != "Passed over: calendar and service, which this version of nestbox does not run.\nfeeds 1.0.0 can be installed.\n" {
+		out != "Passed over: calendar and messages, which this version of nestbox does not run.\nfeeds 1.0.0 can be installed.\n" {
 		t.Errorf("with what it can do without: %d %q %q", code, out, errOut)
 	}
 	if code, out, _ := runExtension(t, home, "extensions", "check", "ext", "--json"); code != 0 ||
-		out != `{"schema":1,"name":"feeds","version":"1.0.0","ok":true,"problems":[],"warnings":[],"skipped":["calendar","service"]}`+"\n" {
+		out != `{"schema":1,"name":"feeds","version":"1.0.0","ok":true,"problems":[],"warnings":[],"skipped":["calendar","messages"]}`+"\n" {
 		t.Errorf("as JSON: %d %s", code, out)
 	}
-	write(`, "service": {"run": ["sh"]}`)
+	write(`, "messages": {"send": "s"}`)
 	if code, _, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 1 ||
-		errOut != "error: feeds 1.0.0 cannot be installed: it asks for service, which this version of nestbox does not run yet\n" {
+		errOut != "error: feeds 1.0.0 cannot be installed: it asks for messages, which this version of nestbox does not run yet\n" {
 		t.Errorf("one that it needs: %d %q", code, errOut)
 	}
 }
@@ -138,10 +138,10 @@ func TestExtensionsCheckReadsInterface2(t *testing.T) {
 func TestTheVerboseListNamesTheCapabilitiesPassedOver(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
-	writeExtension(t, home, "feeds", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["health"],
-		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "health": {"run": ["sh"]}}`, nil)
-	const line = "feeds goes without health, which this version of nestbox does not run"
-	if err := coretest.SaveExtension(env.Layout, "feeds", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "feeds")}}); err != nil {
+	writeExtension(t, home, "feeds", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["messages"],
+		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "messages": {"send": "s"}}`, nil)
+	const line = "feeds goes without messages, which this version of nestbox does not run"
+	if err := coretest.SaveExtension(env.Layout, "feeds", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(home, "feeds")}}); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, errOut := runDemo(env, "extensions", "-v"); code != 0 || !strings.Contains(out, line) {
@@ -318,7 +318,7 @@ func TestTwoOfOneExtensionAreApartAndRemovalKeepsTheData(t *testing.T) {
 		}
 	}
 	_, out, _ := runDemo(env, "extensions", "--json")
-	var l struct{ Rows []extension.Listed }
+	var l struct{ Rows []extform.Listed }
 	if err := json.Unmarshal([]byte(out), &l); err != nil || len(l.Rows) != 2 || !l.Rows[1].Choices.Sessions["say"].All || l.Rows[0].Choices.Sessions["say"].All {
 		t.Errorf("as JSON: %v\n%s", err, out)
 	}
@@ -360,7 +360,7 @@ func TestAChangeAtATerminalSaysThatItTakesThePlaceOfASessions(t *testing.T) {
 	x := changer(env.Layout)
 	propose := func() (id string) {
 		t.Helper()
-		resp := x.Tool("entry", "e", "changes_propose", map[string]any{"kind": extension.KindRemove, "content": map[string]string{"extension": "demo"}})
+		resp := x.Tool("entry", "e", "changes_propose", map[string]any{"kind": extform.KindRemove, "content": map[string]string{"extension": "demo"}})
 		var p struct{ ID string }
 		if x.Decode(resp, &p); p.ID == "" {
 			t.Fatalf("%+v", resp)
@@ -381,7 +381,8 @@ func TestAChangeAtATerminalSaysThatItTakesThePlaceOfASessions(t *testing.T) {
 // installDecl declares install and version as their modules do.
 func installDecl() *decl.Decl {
 	d := decl.New("setup")
-	d.Command(decl.Command{Name: "install", Synopsis: "nestbox install", Kind: decl.CommandChange})
+	d.Command(decl.Command{Name: "install", Synopsis: "nestbox install", Kind: decl.CommandChange,
+		Flags: []decl.Flag{{Name: "version", Value: "X.Y.Z", Doc: "a release"}}})
 	d.Command(decl.Command{Name: "version", Synopsis: "nestbox version", Kind: decl.CommandQuery})
 	return d
 }
@@ -403,7 +404,7 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 	writeExtension(t, home, "pinger", extdir.Head("pinger", "1.0.0", "keep in touch")+`,
 		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	if err := coretest.SaveExtension(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")}, ServiceAsked: true}); err != nil {
+	if err := coretest.SaveExtension(lay, "pinger", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(home, "pinger")}, ServiceAsked: true}); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, _ := runExtension(t, home, "extensions"); code != 0 ||
@@ -412,33 +413,33 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 	}
 	code := 1
 	at := time.Date(2026, 12, 20, 1, 2, 0, 0, time.UTC)
-	note := extension.ServiceNote{State: ipc.StateBackoff, Since: at, Ends: extension.ServiceEnds,
-		LastEnd: &extension.RunEnd{At: at, ExitCode: &code}, Lines: []string{"connecting", "refused: bad token"}}
-	stand(lay, "pinger", extension.Stand{Service: note})
+	note := extform.ServiceNote{State: ipc.StateBackoff, Since: at, Ends: coretest.EndsOfAProblem,
+		LastEnd: &extform.RunEnd{At: at, ExitCode: &code}, Lines: []string{"connecting", "refused: bad token"}}
+	stand(lay, "pinger", extform.Stand{Service: note})
 	if code, out, _ := runExtension(t, home, "extensions", "-v"); code != 0 ||
-		!strings.Contains(out, "pinger  1.0.0  problem  restarting  its background service keeps ending: refused: bad token  keep in touch\n") ||
+		!strings.Contains(out, "pinger  1.0.0  problem  backoff  its background service keeps ending: refused: bad token  keep in touch\n") ||
 		!strings.Contains(out, "\npinger: its background service ended at "+textfmt.Time(at, nil)+" with exit code 1\n  connecting\n  refused: bad token\n") {
 		t.Errorf("-v after it ended: %d\n%s", code, out)
 	}
 	refused := ipc.ExitStartRefused
 	refusedNote := note
-	refusedNote.LastEnd = &extension.RunEnd{At: at, ExitCode: &refused}
-	stand(lay, "pinger", extension.Stand{Service: refusedNote})
+	refusedNote.LastEnd = &extform.RunEnd{At: at, ExitCode: &refused}
+	stand(lay, "pinger", extform.Stand{Service: refusedNote})
 	if code, out, _ := runExtension(t, home, "extensions", "-v"); code != 0 ||
 		!strings.Contains(out, "keeps ending: its program could not be started") ||
 		!strings.Contains(out, "\npinger: its background service ended at "+textfmt.Time(at, nil)+" as its program could not be started\n") {
 		t.Errorf("-v after a start was refused: %d\n%s", code, out)
 	}
-	stand(lay, "pinger", extension.Stand{Service: note})
+	stand(lay, "pinger", extform.Stand{Service: note})
 	_, out, _ := runExtension(t, home, "extensions", "--json")
 	var l struct {
-		Rows []extension.Listed `json:"rows"`
+		Rows []extform.Listed `json:"rows"`
 	}
-	if err := json.Unmarshal([]byte(out), &l); err != nil || len(l.Rows) == 0 || l.Rows[0].Service == nil || l.Rows[0].Service.State != "restarting" ||
-		l.Rows[0].Service.Since != nil || l.Rows[0].Service.LastEnd.ExitCode == nil {
+	if err := json.Unmarshal([]byte(out), &l); err != nil || len(l.Rows) == 0 || l.Rows[0].Service == nil || l.Rows[0].Service.State != ipc.StateBackoff ||
+		!l.Rows[0].Service.Since.Equal(at) || l.Rows[0].Service.LastEnd.ExitCode == nil {
 		t.Errorf("as JSON: %v\n%s", err, out)
 	}
-	if err := coretest.SaveExtension(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")},
+	if err := coretest.SaveExtension(lay, "pinger", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(home, "pinger")},
 		ServiceOff: true, ServiceAsked: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -458,8 +459,11 @@ func TestAServiceAFolderGainsAfterItWasAddedRunsOnlyOnceAllowed(t *testing.T) {
 	writeExtension(t, home, "pinger", extdir.Head("pinger", "1.0.0", "keep in touch")+`, `+see+`,
 		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
 	if code, out, _ := runDemo(env, "extensions"); code != 0 || !strings.Contains(out,
-		"pinger  1.0.0  problem  held  its folder gained a background service, which runs once you allow it: run 'nestbox extensions set pinger'  keep in touch\n") {
+		"pinger  1.0.0  ok  held  -  keep in touch\n") {
 		t.Errorf("the list: %d\n%s", code, out)
+	}
+	if _, out, _ := runDemo(env, "extensions", "-v"); !strings.Contains(out, "\npinger: its background service is held until you allow it; run 'nestbox extensions update pinger', which asks\n") {
+		t.Errorf("the verbose list:\n%s", out)
 	}
 	if code, out, _ := manage(env, []string{"n"}, "extensions", "update", "pinger"); code != 0 || !strings.HasPrefix(out, "pinger 1.0.0 adds\n  A background service runs all the time") ||
 		!strings.HasSuffix(out, "Update pinger with these settings? [y/N] Not updated.\n") {

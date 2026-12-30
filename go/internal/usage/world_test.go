@@ -17,6 +17,8 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -65,6 +67,7 @@ func (c *claude) count() int {
 // world stands in for what the usage module meets: the launch spec of the
 // entry (which names the Claude Code to run) and the login fact.
 type world struct {
+	jobs  coretest.Jobs // those of the other modules
 	t     *testing.T
 	c     core.Core
 	exe   string
@@ -76,8 +79,8 @@ type world struct {
 	// hostText, when set, is written to host.toml at the first start, before
 	// the settings are read.
 	hostText string
-	reads    []bool             // the usage-read notifications, in order
-	accounts []core.AccountRead // those the login was read as
+	reads    []bool                // the usage-read notifications, in order
+	accounts []records.AccountRead // those the login was read as
 	// asked is what a query does that has the login read first; nil goes on at once.
 	asked func(answer func())
 	claude
@@ -87,6 +90,7 @@ func (w *world) Name() string         { return "world" }
 func (w *world) Declare(d *decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	_ = w.jobs.Start(c)
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 		if !w.noExe {
 			d.Exe = w.exe
@@ -106,8 +110,8 @@ func (w *world) Start(c core.Core) error {
 		}
 		w.asked(answer)
 	}))
-	c.Contribute(core.AccountReader(func(*store.Tx) ([]core.AccountRead, error) { return w.accounts, nil }))
-	c.On(core.OnNotify(core.NotifyUsageRead, core.Observe, func(data any) { w.reads = append(w.reads, data.(bool)) }))
+	c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { w.reads = append(w.reads, core.JobRuns(c, jobs.UsageRead)) }))
+	c.Contribute(core.AccountReader(func(*store.Tx) ([]records.AccountRead, error) { return w.accounts, nil }))
 	if path := c.Layout().HostSettings(); w.hostText != "" {
 		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -293,13 +297,13 @@ func holdRenewLock(t *testing.T, h *coretest.Harness) func() {
 
 func coretestTerminal() core.Caller { return coretest.Terminal() }
 
-// statusField is the host's usage_recording field of the status.
+// statusField is the host's usage.recording field of the status.
 func statusField(t *testing.T, w *world) map[string]any {
 	t.Helper()
 	doc := w.c.Status()
-	v, ok := doc.Host["usage_recording"]
+	v, ok := doc.Host["usage.recording"]
 	if !ok {
-		t.Fatalf("no usage_recording in the status: %+v", doc.Host)
+		t.Fatalf("no usage.recording in the status: %+v", doc.Host)
 	}
 	b, _ := json.Marshal(v.Value)
 	var m map[string]any

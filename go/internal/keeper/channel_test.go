@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/channel"
 	"nestbox/internal/keeper/statefile"
@@ -134,7 +135,7 @@ func TestALineThatCannotBeGivenIsRefused(t *testing.T) {
 	}
 	first := h.startAll("1", chanSpec("a", echo))[0]
 	for what, tc := range map[string]struct{ line, code string }{
-		"empty": {"", ipc.CodeBadLine}, "two lines": {"a\nb", ipc.CodeBadLine}, "too long": {strings.Repeat("a", ipc.ExtLineMax+1), ipc.CodeLineTooLong},
+		"empty": {"", ipc.CodeBadLine}, "two lines": {"a\nb", ipc.CodeBadLine}, "too long": {strings.Repeat("a", channel.ExtChannelBuffer), ipc.CodeLineTooLong},
 	} {
 		if r := h.giveLine("a", 0, tc.line); r.Code != tc.code {
 			t.Errorf("%s: refused with %q, want %q", what, r.Code, tc.code)
@@ -187,6 +188,19 @@ func TestALineThatIsTooLongIsToldAsSuch(t *testing.T) {
 	}
 	h.giveLine("a", 0, "go on")
 	h.wantLine("a", "after")
+}
+
+// A line for a program can be longer than one that it may write: as long as what may wait
+// for it, and it arrives whole.
+func TestALongLineReachesTheProgramWhole(t *testing.T) {
+	t.Parallel()
+	h := startHarness(t, newLayout(t))
+	h.hello()
+	h.startAll("1", chanSpec("a", `echo "$(head -n 1 | wc -c | tr -d ' ')"; sleep 1000`))
+	if r := h.giveLine("a", 0, strings.Repeat("a", channel.ExtChannelBuffer-1)); r.Refused() {
+		t.Fatalf("refused: %s %s", r.Code, r.Error)
+	}
+	h.wantLine("a", itoa(channel.ExtChannelBuffer))
 }
 
 // A program that does not read its input holds up neither the keeper nor another
@@ -308,7 +322,7 @@ func TestLinesWaitForTheNextWarden(t *testing.T) {
 	})
 	h.hello()
 	for i, want := range []string{"two", "three", "half"} {
-		if m := (<-h.events); m.Type != ipc.TypeChannelOut || m.Line != want || m.PID != first.PID {
+		if m := clocktest.Receive(t, "the line "+want, h.events); m.Type != ipc.TypeChannelOut || m.Line != want || m.PID != first.PID {
 			t.Fatalf("message %d is %+v, want the line %q", i, m, want)
 		}
 	}
@@ -378,7 +392,9 @@ func TestEveryPipeIsClosed(t *testing.T) { // alone, since it counts the files o
 	events := make(chan ipc.ServiceProc, 256)
 	c := channel.New(nil, realClock)
 	before := 0
-	for i, script := range []string{"echo warm", "echo x; exit 3", "", holder, "cat"} {
+	up := filepath.Join(t.TempDir(), "up")
+	reads := "echo up > '" + up + "'; exec cat" // a shell passes over a SIGINT while it waits for its command
+	for i, script := range []string{"echo warm", "echo x; exit 3", "", holder, reads} {
 		if i == 1 {
 			before = open()
 		}
@@ -392,8 +408,10 @@ func TestEveryPipeIsClosed(t *testing.T) { // alone, since it counts the files o
 		s := newSupervisor(supConfig{svc: sp.Service, lines: c, groups: &serviceGroups{}, clk: realClock, os: realClock, procs: sysProcs, out: events})
 		sp.Restart.Delays = []ipc.Duration{ipc.Duration(time.Hour)}
 		s.setSpec(sp, 0)
-		for ev := range events {
-			if ev.State == ipc.StateRunning && script == "cat" {
+		for {
+			ev := clocktest.Receive(t, "the end of the program", events)
+			if ev.State == ipc.StateRunning && script == reads {
+				waitLaunches(t, up, 1)
 				s.stop(ipc.StopGraceful)
 			}
 			if ev.State == ipc.StateBackoff || ev.State == ipc.StateStopped {
@@ -401,7 +419,7 @@ func TestEveryPipeIsClosed(t *testing.T) { // alone, since it counts the files o
 			}
 		}
 		s.shutdown()
-		<-s.done
+		clocktest.Receive(t, "the end of the supervisor", s.done)
 		for len(events) > 0 {
 			<-events
 		}
@@ -424,7 +442,7 @@ func TestTheRecordsOutliveAWardenThatIsBusyWithLines(t *testing.T) {
 	h := startHarness(t, l)
 	h.hello()
 	gate := filepath.Join(l.Data, "gate")
-	h.startAll("1", chanSpec("a", `until [ -e `+gate+` ]; do sleep 0.02; done; yes 01234567890123456789012345678901234567 | head -n 80000; exit 3`))
+	h.startAll("1", chanSpec("a", `until [ -e `+gate+` ]; do sleep 0.02; done; yes 01234567890123456789012345678901234567 | head -n 28000; exit 3`))
 	h.waitNewWarden(func() {
 		if err := putFile(gate, ""); err != nil {
 			t.Fatal(err)
@@ -444,11 +462,10 @@ func TestTheRecordsOutliveAWardenThatIsBusyWithLines(t *testing.T) {
 
 // While one warden takes over from another, a program that goes on writing has
 // each line taken once.
-func TestAnUpgradeOfTheWardenLosesNoLine(t *testing.T) {
+func TestAChangeOfTheWardenLosesNoLine(t *testing.T) {
 	t.Parallel()
-	l := newLayout(t)
-	fw := placeWarden(t, l, "0.2.0")
-	h := startHarness(t, l)
+	l := switchHost(t)
+	h, _ := switchKeeper(t, l, harnessVersion, "")
 	h.hello()
 	gate := filepath.Join(l.Data, "gate")
 	h.startAll("1", chanSpec("a", `n=0; until [ -e `+gate+` ]; do echo $n; n=$((n+1)); [ $((n%50)) = 0 ] && sleep 0.01; done; echo end; `+idle))
@@ -460,13 +477,13 @@ func TestAnUpgradeOfTheWardenLosesNoLine(t *testing.T) {
 		}
 	}
 	take(200)
-	h.send(ipc.Message{Type: ipc.TypeUpgradeWarden, ID: "u", Exe: fw.exe, Version: "0.2.0"})
+	writeJournal(t, l, aSwitch(byItself))
+	h.send(ipc.Message{Type: ipc.TypeSwitch, ID: "u", Journal: l.SwitchJournal()})
 	if r := h.replyAmongLines("u"); !r.OK {
 		t.Fatalf("refused: %+v", r)
 	}
-	waitLaunches(t, fw.launches, 1)
 	h.keeperHello()
-	h.sayHello("warden", "0.2.0")
+	h.sayHello("warden", switchTo)
 	take(50)
 	if err := putFile(gate, ""); err != nil { // the program writes until the new warden has the lines
 		t.Fatal(err)

@@ -149,8 +149,11 @@ func (e *Error) Error() string {
 // host that answers. Notices are conditions the user must know now, printed
 // first, one line each.
 type Response struct {
-	V       int             `json:"v"`
-	Host    string          `json:"host,omitempty"`
+	V    int    `json:"v"`
+	Host string `json:"host,omitempty"`
+	// HostWas are the earlier names of the host, which recorded addresses can have: a
+	// text shows none of them. A warden of before leaves them out.
+	HostWas []string        `json:"host_was,omitempty"`
 	OK      bool            `json:"ok"`
 	Data    json.RawMessage `json:"data,omitempty"`
 	Error   *Error          `json:"error,omitempty"`

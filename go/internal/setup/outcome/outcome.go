@@ -6,17 +6,19 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
-	"nestbox/internal/api"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/switchlog/stages"
 )
 
 // How an install ended, as its JSON answer says it.
 const (
-	Installed        = "installed"
-	AlreadyInstalled = "already_installed"
-	Failed           = "failed"
-	NeedsLogin       = "needs_login"
+	Installed         = "installed"
+	AlreadyInstalled  = "already_installed"
+	Failed            = "failed"
+	NeedsLogin        = "needs_login"
+	NeedsConfirmation = "needs_confirmation"
 )
 
 // Report is what an install did. Texts are empty where there is nothing to
@@ -33,8 +35,9 @@ type Report struct {
 	// Extensions are the installed ones that do not run on the version.
 	Extensions []switchlog.Extension
 	NotOnline  []NotOnline
-	Entry      string // the state of the host's entry, where it was read
-	Exit       int    // the command's exit code
+	CopyAt     time.Time // of the saved copy that the data goes back to; zero for none
+	Entry      string    // the state of the host's entry, where it was read
+	Exit       int       // the command's exit code
 }
 
 // NotOnline is a folder whose service was online when the switch began and
@@ -50,9 +53,48 @@ type SwitchError struct {
 	InPlace, Runs bool
 	// Half: the stored data could not be put back whole.
 	Half bool
-	Log  string // "" for a refusal, of which the log says no more
-	Err  error
+	// Onwards: a saved copy took the data's place at least in part, so the switch goes on
+	// to the version: by the keeper where that runs, else by the next install.
+	Onwards bool
+	Log     string // "" for a refusal, of which the log says no more
+	Err     error
 }
+
+// Own is an install that goes on by the install of another program, which takes the
+// place of this process.
+type Own struct {
+	Exe   string
+	After *After // the switch that this process saw to; nil for none
+}
+
+// After is what an install is told that goes on once another program has switched the
+// host to its version: the switch, and the folders whose service was online before it.
+type After struct {
+	Switch string   `json:"switch"`
+	Online []string `json:"online"`
+}
+
+func (e *Own) Error() string { return "the install goes on with " + e.Exe }
+
+// Unconfirmed is an install that goes back to an earlier version, which nobody was there
+// to say yes to.
+type Unconfirmed struct {
+	From, To string
+	Says     string // what the user would have been asked about
+}
+
+func (e *Unconfirmed) Error() string {
+	return fmt.Sprintf("going back from nestbox %s to %s needs your yes: run this in a terminal. nestbox %s stays in place", e.From, e.To, e.From)
+}
+
+// Stop is an install that ends before it writes anything, since this host is not one
+// it can install on as it stands.
+type Stop struct {
+	Code, Text string
+	Detail     string // the reason alone
+}
+
+func (e *Stop) Error() string { return e.Text }
 
 // NoLogin is a first install that ended without a login: nothing of nestbox runs
 // before there is one.
@@ -73,24 +115,8 @@ func (e *NoLogin) Error() string {
 // Unwrap gives the cause.
 func (e *SwitchError) Unwrap() error { return e.Err }
 
-// stageDoes says what a stage does, for a sentence that says it failed.
-var stageDoes = map[string]string{
-	switchlog.StageFetch:    "placing its program",
-	switchlog.StageCheck:    "the check of this host",
-	switchlog.StageWarden:   "starting its warden",
-	switchlog.StageServices: "restarting the services",
-	switchlog.StageBackup:   "copying the stored data",
-	switchlog.StageConvert:  "converting the stored data",
-	switchlog.StageKeeper:   "changing to it",
-	switchlog.StageStart:    "starting it",
-	switchlog.StageDone:     "ending the switch",
-}
-
 func (e *SwitchError) Error() string {
-	what := stageDoes[e.Stage]
-	if what == "" {
-		what = "a step"
-	}
+	what := stages.Does(e.Stage)
 	reason := strings.TrimRight(e.Reason, ". \n")
 	switch {
 	case e.InPlace:
@@ -99,6 +125,16 @@ func (e *SwitchError) Error() string {
 			s += fmt.Sprintf(" To go back, run 'nestbox install --version %s'", e.From)
 		}
 		return s
+	case e.Onwards:
+		if e.Stage == switchlog.StageConvert {
+			what = "putting the saved copy of the data back"
+		}
+		s := fmt.Sprintf("nestbox %s is not in place yet: %s failed (%s): %s. The data goes back to the copy already, so nestbox %s does not run any more; ",
+			e.To, what, e.Stage, reason, e.From)
+		if e.Runs {
+			return s + "nestbox tries again by itself, and 'nestbox version' shows the result"
+		}
+		return s + "run nestbox install again once the cause is gone"
 	case e.Code == switchlog.CodeCancelled && e.Reason == "":
 		return fmt.Sprintf("nestbox %s is not installed: it was cancelled before anything had changed. %s", e.To, e.before())
 	case e.Half:
@@ -153,32 +189,6 @@ func LastLines(path string, n int) []string {
 		lines = lines[1:] // the first is not whole
 	}
 	return lines[max(0, len(lines)-n):]
-}
-
-// StageBegins is the line that says a stage begins; a stage without one is
-// followed at once by the result.
-var StageBegins = map[string]string{
-	switchlog.StageFetch:    "Placing nestbox %s...",
-	switchlog.StageCheck:    "Checking this host for nestbox %s...",
-	switchlog.StageWarden:   "Starting the warden of nestbox %s...",
-	switchlog.StageServices: "Restarting the services on nestbox %s...",
-	switchlog.StageBackup:   "Copying the stored data before nestbox %s converts it...",
-	switchlog.StageConvert:  "Converting the stored data for nestbox %s...",
-	switchlog.StageKeeper:   "Changing to nestbox %s; all services restart...",
-	switchlog.StageStart:    "Starting nestbox %s...",
-}
-
-// WaitWords is the line that says what a switch waits for, "" for nothing.
-func WaitWords(j *switchlog.Journal) string {
-	w := j.WaitingFor
-	if w == nil || j.Result != nil {
-		return ""
-	}
-	switch w.What {
-	case switchlog.WaitIdle:
-		return "Waiting for idle folders: " + strings.Join(w.Folders, ", ") + "."
-	}
-	return "Waiting for " + api.JobEnd(w.What) + "."
 }
 
 // Folders names the folders of left.

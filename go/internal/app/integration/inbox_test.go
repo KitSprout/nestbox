@@ -2,6 +2,7 @@ package integration
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -81,6 +82,32 @@ func hookRun(t *testing.T, session string, pid int, event string) string {
 	return string(out)
 }
 
+// promptOfAClaudeBelow has the session of the service pid start a Claude Code right below
+// itself, as a hook of the user's can, and gives what the prompt's hook brings into that one.
+func promptOfAClaudeBelow(t *testing.T, m *host, session string, pid int) string {
+	t.Helper()
+	dir := filepath.Join(session, strconv.Itoa(pid))
+	name := fmt.Sprintf("run.below-%d", dropSeq.Add(1))
+	prompt, got := filepath.Join(dir, name+".prompt"), filepath.Join(dir, name+".got")
+	if err := os.WriteFile(prompt, []byte(`{"session_id":"s-below","hook_event_name":"UserPromptSubmit","prompt":"summarise"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	line := fmt.Sprintf(`exec /bin/bash -c 'exec -a claude /bin/sh -c "\"%s\" hook UserPromptSubmit < \"%s\" > \"%s\"; exit 0"'`,
+		m.data("versions", "nestbox", "test", "nestbox"), prompt, got)
+	in := filepath.Join(dir, name+".in")
+	if err := errors.Join(os.WriteFile(in+".tmp", []byte(line), 0o600), os.Rename(in+".tmp", in)); err != nil {
+		t.Fatal(err)
+	}
+	if !within(commandTime, func() bool { _, err := os.Stat(filepath.Join(dir, name+".out")); return err == nil }) {
+		t.Fatal("the Claude Code below the session did not run")
+	}
+	out, err := os.ReadFile(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
 func (m *host) inboxState(id string) string {
 	m.t.Helper()
 	r := m.command("inbox", "read", id, "--json")
@@ -115,13 +142,35 @@ func TestTheInboxDeliversAtATurnByTheListAndKeepsItsMessages(t *testing.T) {
 	if second["delivery"] != "subscribed" {
 		t.Fatalf("answer: %v", second)
 	}
+	id2 := second["id"].(string)
+	if out := promptOfAClaudeBelow(t, m, session, pid); strings.Contains(out, "second words") || m.inboxState(id2) != "unread" {
+		t.Fatalf("a Claude Code that a hook of the session starts has its message, now %s: %s", m.inboxState(id2), out)
+	}
+	proposed := func() string {
+		text, isErr := toolText(t, ask(t, session, pid, fmt.Sprintf("propose%d", dropSeq.Add(1)), call(1, "changes_propose",
+			map[string]any{"kind": "setting", "content": map[string]string{"key": "defaults.capacity", "value": "3"}}))[1])
+		if isErr {
+			t.Fatalf("changes_propose: %s", text)
+		}
+		return readProposal(text).Summary
+	}
+	const given = "The session that asked was given others' messages in the same turn."
+	if text := proposed(); strings.Contains(text, given) {
+		t.Fatalf("before anything came in: %s", text)
+	}
 	out := hookRun(t, session, pid, "UserPromptSubmit")
 	if !strings.Contains(out, "second words") {
 		t.Fatalf("not brought in: %s\n%s", out, m.systemServiceOutput())
 	}
-	id2 := second["id"].(string)
 	if !within(commandTime, func() bool { return m.inboxState(id2) == "read" }) {
 		t.Fatalf("not read after delivery: %s", m.inboxState(id2))
+	}
+	if text := proposed(); !strings.HasSuffix(text, given) {
+		t.Fatalf("in the turn into which nestbox brought messages: %s", text)
+	}
+	hookRun(t, session, pid, "UserPromptSubmit")
+	if text := proposed(); strings.Contains(text, given) {
+		t.Fatalf("after the user spoke again: %s", text)
 	}
 
 	refused := dropMessage(t, drop, map[string]any{"nestbox": true, "to": "nowhere", "body": "stray words"})
@@ -146,8 +195,8 @@ func TestTheInboxDeliversAtATurnByTheListAndKeepsItsMessages(t *testing.T) {
 	}
 
 	if text, isErr := toolText(t, ask(t, session, pid, "subscribe", call(1, "inbox_subscribe", map[string]any{"items": []string{"direct"}}))[1]); !isErr ||
-		!strings.Contains(text, "folder.deliver") {
-		t.Fatalf("a session asks for messages of its own: %s", text)
+		!strings.Contains(text, "Nothing was asked for: item 1: an item is a table.") {
+		t.Fatalf("a session asks in the words of an earlier version: %s", text)
 	}
 	// A restart of its service ends a session and resumes it: what it has stays its own.
 	hookRun(t, session, pid, "SessionEnd")

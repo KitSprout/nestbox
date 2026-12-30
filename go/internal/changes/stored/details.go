@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/changes/values"
+	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/settings"
 )
@@ -152,6 +153,11 @@ type ManyDetails struct {
 	Rows     []Row         `json:"rows"`
 	Restarts []string      `json:"restarts,omitempty"` // the services that restart for it
 	Hand     *HandDetails  `json:"hand,omitempty"`
+	// Lists are those of its settings that are lists of a module which has words of its own
+	// for a change of them.
+	Lists []change.ListChange `json:"lists,omitempty"`
+	// Answer is what was told once it was applied (change.Applying.Answer).
+	Answer string `json:"answer,omitempty"`
 }
 
 // HandDetails is what a change of plugin.by_hand found in Claude Code's user settings.
@@ -196,6 +202,12 @@ type SettingDetails struct {
 	// Leaves is the host's key whose list counted for the folder, or the entry, until the
 	// change gave it a list of its own.
 	Leaves string `json:"leaves,omitempty"`
+	// Left are the items that the change left out, as a text names them.
+	Left []string `json:"left,omitempty"`
 	// Hand is set for plugin.by_hand.
 	Hand *HandDetails `json:"hand,omitempty"`
+	// List is set for a list as those of ManyDetails.
+	List *change.ListChange `json:"list,omitempty"`
+	// Answer is as that of ManyDetails.
+	Answer string `json:"answer,omitempty"`
 }

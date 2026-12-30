@@ -4,12 +4,10 @@
 package requests
 
 import (
-	"strings"
-	"unicode"
-
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/listing"
+	"nestbox/internal/extform"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/ack"
@@ -23,9 +21,14 @@ type Extensions interface {
 	Known(name, credential string) bool
 	// One reads the extension name anew and calls then in the loop; nil where none is
 	// installed any more.
-	One(name string, then func(x *extension.Installed))
+	One(name string, then func(x *extform.Installed))
 	// Targets are the targets that the extensions registered, by the extension.
-	Targets(tx *store.Tx) (map[string][]extension.Target, error)
+	Targets(tx *store.Tx) (map[string][]extform.Target, error)
+	// SetTargets puts those of a scheme in place of the ones that it registered before.
+	SetTargets(tx *store.Tx, name, scheme string, targets []extform.Target) error
+	// Progressed keeps how far a message has come that the extension carries; handed is
+	// false for one that was not handed to it.
+	Progressed(tx *store.Tx, name, id, state, note string) (handed bool, err error)
 	// Acknowledged gives what the extension says of the id to who handed it over; false
 	// where nothing of the id waits for its word.
 	Acknowledged(name, id string, said ack.Said) bool
@@ -33,25 +36,39 @@ type Extensions interface {
 
 // Declare declares the operation and its commands.
 func Declare(d *decl.Decl) {
-	d.Op(decl.Op{Name: extension.OpRequest, Kind: decl.Query, Args: extension.RequestArgs{}, Reply: extension.RequestReply{},
+	d.Op(decl.Op{Name: extform.OpRequest, Kind: decl.Query, Args: extform.RequestArgs{}, Reply: extform.RequestReply{},
 		Doc: "Answer one request of an installed extension, proven by its credential: an envelope of the contract, which is answered by one, a refusal too."})
 	declareCommands(d)
 }
 
-type service struct {
+// Service answers the requests.
+type Service struct {
 	c core.Core
 	x Extensions
 }
 
-// Start answers the requests.
-func Start(c core.Core, x Extensions) {
-	s := &service{c, x}
-	c.Handle(extension.OpRequest, s.asked)
+// Start answers the requests that come by the socket.
+func Start(c core.Core, x Extensions) *Service {
+	s := &Service{c, x}
+	c.Handle(extform.OpRequest, s.asked)
+	return s
+}
+
+// Channel answers the requests that the program of the extension name wrote on its
+// channel, in their order; nestbox knows whose they are, having started it.
+func (s *Service) Channel(name string, asked []envelope.Envelope, done func([]envelope.Answer)) {
+	s.x.One(name, func(x *extform.Installed) {
+		out := make([]envelope.Answer, len(asked))
+		for i, e := range asked {
+			out[i] = s.answerTo(name, x, e)
+		}
+		done(out)
+	})
 }
 
 // asked takes a request that comes by the socket.
-func (s *service) asked(call *core.Call) {
-	var a extension.RequestArgs
+func (s *Service) asked(call *core.Call) {
+	var a extform.RequestArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
@@ -67,12 +84,12 @@ func (s *service) asked(call *core.Call) {
 			call.FailErr(logx.Code(err, "answer_form"))
 			return
 		}
-		call.Reply(extension.RequestReply{Answer: line})
+		call.Reply(extform.RequestReply{Answer: line})
 	})
 }
 
 // answer answers a request, or a line that was refused as none.
-func (s *service) answer(a extension.RequestArgs, e envelope.Envelope, refused *envelope.Error, answer func(envelope.Answer)) {
+func (s *Service) answer(a extform.RequestArgs, e envelope.Envelope, refused *envelope.Error, answer func(envelope.Answer)) {
 	refuse := func(code, format string, with ...any) {
 		answer(envelope.Answer{Error: envelope.Refuse(code, format, with...)})
 	}
@@ -84,70 +101,57 @@ func (s *service) answer(a extension.RequestArgs, e envelope.Envelope, refused *
 		answer(envelope.Answer{Error: refused})
 		return
 	}
-	s.x.One(a.Extension, func(x *extension.Installed) {
-		switch {
-		case x == nil:
-			refuse(envelope.NotAllowed, "no extension %q is installed", a.Extension)
-			return
-		case x.Rests, x.Manifest == nil:
-			refuse(envelope.NotAllowed, "%s cannot be used now: %s", x.Name, x.Problem)
-			return
-		case x.Manifest.Interface < 2:
-			refuse(envelope.NotAllowed, "the manifest of %s is written for interface %d, which has no request %s", x.Name, x.Manifest.Interface, e.Type)
-			return
-		}
-		switch body := e.Body.(type) {
-		case *envelope.Ack:
-			if !s.x.Acknowledged(x.Name, e.ID, saidOf(body)) {
-				refuse(envelope.NotFound, "nothing that %s was handed with the id %s waits for its word", x.Name, e.ID)
-				return
-			}
-			answer(envelope.Answer{})
-			return
-		case *envelope.None:
-			if e.Type == envelope.TypeConfig.Name {
-				s.config(x, answer)
-				return
-			}
-		}
-		if of := envelope.TypeNamed(e.Type); !of.Request() {
-			refuse(envelope.BadArguments, "an envelope of the type %s is no request", e.Type)
-			return
-		}
-		refuse(envelope.UnknownOperation, "this version of nestbox does not answer %s", e.Type)
-	})
+	s.x.One(a.Extension, func(x *extform.Installed) { answer(s.answerTo(a.Extension, x, e)) })
 }
 
-// saidOf is what an acknowledgement says, with words of nestbox's own where it gives no
-// reason for something that was not taken.
-func saidOf(a *envelope.Ack) ack.Said {
-	text := strings.Map(func(c rune) rune {
-		switch {
-		case c == '\r', c == '\n':
-			return '\n'
-		case unicode.IsControl(c):
-			return ' '
-		}
-		return c
-	}, a.Reason)
-	said := ack.Said{Outcome: a.Outcome, Reason: ack.Reason(text)}
-	if said.Reason == "" {
-		said.Reason = map[string]string{envelope.OutcomeLater: "it asked to be tried again", envelope.OutcomeFailed: "it failed and gave no reason"}[a.Outcome]
+// answerTo answers a request of the extension name, x being what it is now.
+func (s *Service) answerTo(name string, x *extform.Installed, e envelope.Envelope) envelope.Answer {
+	refuse := func(code, format string, with ...any) envelope.Answer {
+		return envelope.Answer{Error: envelope.Refuse(code, format, with...)}
 	}
-	return said
+	switch {
+	case x == nil:
+		return refuse(envelope.NotAllowed, "no extension %q is installed", name)
+	case x.Asks != nil: // it rests, but what it is and what was chosen for it is known
+		y := *x
+		y.Manifest, x = x.Asks, &y
+	case x.Rests, x.Manifest == nil:
+		return refuse(envelope.NotAllowed, "%s cannot be used now: %s", x.Name, x.Problem)
+	}
+	if x.Manifest.Interface < 2 {
+		return refuse(envelope.NotAllowed, "the manifest of %s is written for interface %d, which has no request %s", x.Name, x.Manifest.Interface, e.Type)
+	}
+	switch body := e.Body.(type) {
+	case *envelope.Ack:
+		if !s.x.Acknowledged(x.Name, e.ID, ack.SaidOf(body)) {
+			return refuse(envelope.NotFound, "nothing that %s was handed with the id %s waits for its word", x.Name, e.ID)
+		}
+		return envelope.Answer{}
+	case *envelope.Targets:
+		return s.targets(x, body)
+	case *envelope.Progress:
+		return s.progress(x, body)
+	case *envelope.None:
+		if e.Type == envelope.TypeConfig.Name {
+			return s.config(x)
+		}
+	}
+	if of := envelope.TypeNamed(e.Type); !of.Request() {
+		return refuse(envelope.BadArguments, "an envelope of the type %s is no request", e.Type)
+	}
+	return refuse(envelope.UnknownOperation, "this version of nestbox does not answer %s", e.Type)
 }
 
-func (s *service) config(x *extension.Installed, answer func(envelope.Answer)) {
-	var targets map[string][]extension.Target
+func (s *Service) config(x *extform.Installed) envelope.Answer {
+	var targets map[string][]extform.Target
 	err := s.c.Tx(func(tx *store.Tx) (err error) { targets, err = s.x.Targets(tx); return })
 	var out *envelope.Config
 	if err == nil {
-		out, err = ConfigOf(x.Name, x.Manifest, x.Choices(), targets[x.Name])
+		out, err = ConfigOf(x.Name, x.Manifest, listing.ChoicesOf(x), targets[x.Name])
 	}
 	if err != nil {
 		s.c.Log().WarnErr("extensions.config", logx.Code(err, "db_read"), "what the user chose for an extension could not be given to it", "extension", x.Name)
-		answer(envelope.Answer{Error: envelope.Refuse(envelope.Internal, "what the user chose for %s could not be read", x.Name)})
-		return
+		return envelope.Answer{Error: envelope.Refuse(envelope.Internal, "what the user chose for %s could not be read", x.Name)}
 	}
-	answer(envelope.Answer{Of: out})
+	return envelope.Answer{Of: out}
 }

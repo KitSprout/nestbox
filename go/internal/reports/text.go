@@ -10,7 +10,7 @@ import (
 
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/textfmt"
 )
@@ -127,7 +127,7 @@ func part[T any](out decl.Out, title string, p envelope.Part, list envelope.List
 
 // renderSent says how a report given again ended.
 func renderSent(reply json.RawMessage, out decl.Out) error {
-	var r extension.ReportTried
+	var r extform.ReportTried
 	if err := json.Unmarshal(reply, &r); err != nil {
 		return err
 	}

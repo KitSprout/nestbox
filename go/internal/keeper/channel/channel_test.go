@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 )
@@ -76,6 +77,9 @@ func (p *pair) connect(t *testing.T) (*Link, net.Conn) {
 	}
 	there := end(fds[1])
 	t.Cleanup(func() { there.Close() })
+	if err := there.SetReadDeadline(realClock.Now().Add(patience)); err != nil { // a line that does not come ends the test
+		t.Fatal(err)
+	}
 	return p.c.Link(end(fds[0])), there
 }
 
@@ -84,6 +88,18 @@ func (p *pair) kept() int {
 	defer p.c.mu.Unlock()
 	return p.c.of[p.r.svc].kept
 }
+
+// next is the next message for the warden, which gives its word for each line at once.
+func (p *pair) next(l *Link, there net.Conn) (ipc.Message, error) {
+	m, err := ipc.ReadMessage(there)
+	if err == nil && m.Type == ipc.TypeChannelOut {
+		p.c.Taken(l, m.Service, 1)
+	}
+	return m, err
+}
+
+// keptMost is the most that is kept: the last read can bring many short lines.
+const keptMost = ExtChannelBuffer + readLeast*(1+ExtLineCost)
 
 // Every line comes once and in order, though wardens go in the middle of a line
 // and nobody is there for a while; and never is more kept than the limit.
@@ -113,9 +129,9 @@ func TestNoLineIsLostOrDoubledBetweenWardens(t *testing.T) {
 			if n == quota { // it goes, and has what was written to it
 				go p.c.Cut(l)
 			}
-			m, err := ipc.ReadMessage(there)
+			m, err := p.next(l, there)
 			if err != nil {
-				<-l.ended
+				clocktest.Receive(t, "the end of the connection", l.ended)
 				break
 			}
 			if m.Line != text(next) {
@@ -123,7 +139,7 @@ func TestNoLineIsLostOrDoubledBetweenWardens(t *testing.T) {
 			}
 			next++
 		}
-		if k := p.kept(); k > ExtChannelBuffer {
+		if k := p.kept(); k > keptMost {
 			t.Fatalf("%d bytes are kept", k)
 		}
 	}
@@ -147,27 +163,27 @@ func TestAProgramWaitsWhenNobodyTakesItsLines(t *testing.T) {
 		}
 		wrote <- n
 	}()
-	eventually(t, "the limit", func() bool { return p.kept() == ExtChannelBuffer })
+	eventually(t, "the limit", func() bool { return p.kept() >= ExtChannelBuffer })
 	pause(20 * time.Millisecond)
-	if k := p.kept(); k != ExtChannelBuffer || len(wrote) > 0 {
+	if k := p.kept(); k > keptMost || len(wrote) > 0 {
 		t.Fatalf("%d bytes are kept, and the program has not waited", k)
 	}
 	l, there := p.connect(t)
 	p.c.Greet(l)
 	p.c.OpenLines(l)
 	for i := range 8 << 10 {
-		if m, err := ipc.ReadMessage(there); err != nil || len(m.Line) != 1023 {
+		if m, err := p.next(l, there); err != nil || len(m.Line) != 1023 {
 			t.Fatalf("line %d: %v", i, err)
 		}
 	}
-	if n := <-wrote; n != 8<<10 {
+	if n := clocktest.Receive(t, "the program to have written all", wrote); n != 8<<10 {
 		t.Errorf("the program wrote %d lines", n)
 	}
 	p.c.Cut(l)
 }
 
-// Empty lines alone, the most that fit, take no more memory than others.
-func TestEndlessEmptyLinesAreKeptAsTheyAre(t *testing.T) {
+// Of the shortest lines no more are kept than a warden deals with in a few seconds.
+func TestOfEndlessEmptyLinesFewAreKept(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
 	go func() {
@@ -177,10 +193,10 @@ func TestEndlessEmptyLinesAreKeptAsTheyAre(t *testing.T) {
 			}
 		}
 	}()
-	eventually(t, "the limit", func() bool { return p.kept() == ExtChannelBuffer })
+	eventually(t, "the limit", func() bool { return p.kept() >= ExtChannelBuffer })
 	p.c.mu.Lock()
 	defer p.c.mu.Unlock()
-	if p.r.lines != ExtChannelBuffer || cap(p.r.raw) > 3*ExtChannelBuffer || len(p.r.marks) != 0 {
+	if p.r.lines > keptMost/ExtLineCost || cap(p.r.raw) > ExtChannelBuffer || len(p.r.marks) != 0 {
 		t.Errorf("%d lines in %d bytes with %d marks", p.r.lines, cap(p.r.raw), len(p.r.marks))
 	}
 }
@@ -190,8 +206,8 @@ func TestEndlessEmptyLinesAreKeptAsTheyAre(t *testing.T) {
 func TestWhatIsGivenUpIsCounted(t *testing.T) {
 	t.Parallel()
 	c := New(nil, realClock)
-	ch := &channel{}
 	svc := ipc.Extension("a")
+	ch := &channel{}
 	c.of[svc], c.turn = ch, []*channel{ch}
 	full := &Run{svc: svc, pid: 1, told: true, last: true, closed: true}
 	ch.runs = append(ch.runs, full)
@@ -213,7 +229,7 @@ func TestWhatIsGivenUpIsCounted(t *testing.T) {
 		got = append(got, fmt.Sprintf("%d:%d:%d", m.PID, len(m.Line), m.Lost))
 		ch.handed(r, n)
 	}
-	want := []string{"1:1048575:0", "1:1048575:0", "1:1048575:0", "1:1048575:0", "1:1048575:0", "1:1048575:0", "2:0:3"}
+	want := []string{"1:1048575:0", "1:1048575:0", "1:1048575:0", "1:1048575:0", "1:1048575:0", "1:0:1", "2:0:3"}
 	if fmt.Sprint(got) != fmt.Sprint(want) || ch.kept != 0 || ch.given != ch.known {
 		t.Errorf("handed over %v, want %v; %d bytes kept, %d of %d given", got, want, ch.kept, ch.given, ch.known)
 	}
@@ -227,7 +243,7 @@ func TestLinesWaitForTheWordOfTheStart(t *testing.T) {
 	p.c.Greet(l)
 	p.c.OpenLines(l)
 	_, _ = io.WriteString(p.write, "early\n")
-	eventually(t, "the line read", func() bool { return p.kept() == 6 })
+	eventually(t, "the line read", func() bool { return p.kept() == 6+ExtLineCost })
 	if err := p.c.Say(l, ipc.Message{Type: ipc.TypeServiceState, Proc: &ipc.ServiceProc{}}); err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +276,7 @@ func TestTheLastWordsReachAWardenThatIsEnded(t *testing.T) {
 		t.Error("the acknowledgement was not written when the warden is ended")
 	}
 	_, _ = io.WriteString(p.write, "after\n")
-	eventually(t, "the line read", func() bool { return p.kept() == 6 })
+	eventually(t, "the line read", func() bool { return p.kept() == 6+ExtLineCost })
 	p.c.Cut(l)
 	l, _ = p.connect(t) // reads nothing
 	big := ipc.Message{Type: ipc.TypeOutput, Stdout: make([]byte, 2<<20)}
@@ -274,7 +290,7 @@ func TestTheLastWordsReachAWardenThatIsEnded(t *testing.T) {
 	case <-within(patience):
 		t.Fatal("the end of a warden that does not read is waited for")
 	}
-	if p.kept() != 6 {
+	if p.kept() != 6+ExtLineCost {
 		t.Error("the line is gone")
 	}
 }
@@ -317,7 +333,7 @@ func TestAProgramThatClosesItsOutput(t *testing.T) {
 	p := newPair(t)
 	p.c.Tell(p.r.svc, 7)
 	p.write.Close()
-	<-p.r.read
+	clocktest.Receive(t, "the end of the output", p.r.read)
 	p.c.mu.Lock()
 	p.c.of[p.r.svc].front() // as the connection looks for lines
 	p.c.mu.Unlock()
@@ -338,7 +354,7 @@ func TestEveryChannelHasItsTurn(t *testing.T) {
 			}
 		}
 	}()
-	eventually(t, "the limit", func() bool { return p.kept() == ExtChannelBuffer })
+	eventually(t, "the limit", func() bool { return p.kept() >= ExtChannelBuffer })
 	inR, inW, _ := os.Pipe()
 	outR, outW, err := os.Pipe()
 	if err != nil {
@@ -395,4 +411,157 @@ func TestWhatIsNotWrittenComesBack(t *testing.T) {
 	if fmt.Sprint(got) != "[being written waiting too]" {
 		t.Errorf("what comes back is %q", got)
 	}
+}
+
+// A warden that has not dealt with the lines of one channel gets no more of them, and
+// everything else at once: another's lines, and what is said to it. The lines that go
+// before the word of a run's end go at once, and that word stays behind them.
+func TestALoudChannelHoldsUpItselfAlone(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.c.Tell(p.r.svc, 7)
+	const lines = 3 * ipc.ExtChannelWindow
+	_, _ = io.WriteString(p.write, strings.Repeat("connection closed\n", lines))
+	eventually(t, "the lines read", func() bool { return p.c.Unsent()[p.r.svc] == lines })
+	l, there := p.connect(t)
+	p.c.Greet(l)
+	p.c.OpenLines(l)
+	comes := func(what string, n int, ok func(ipc.Message) bool) {
+		t.Helper()
+		for i := range n {
+			if m, err := ipc.ReadMessage(there); err != nil || !ok(m) {
+				t.Fatalf("%s: message %d is %+v, %v", what, i, m, err)
+			}
+		}
+	}
+	line := func(m ipc.Message) bool { return m.Type == ipc.TypeChannelOut && m.Service == p.r.svc }
+	comes("the first of them", ipc.ExtChannelWindow, line)
+	other := ipc.Extension("quiet")
+	if err := p.c.Say(l, ipc.Message{Type: ipc.TypeAck, ID: "w1", OK: true}); err != nil {
+		t.Fatal(err)
+	}
+	comes("the answer", 1, func(m ipc.Message) bool { return m.ID == "w1" })
+	inR, inW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inR.Close()
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outW.Close()
+	p.c.Start(other, 8, inW, outR, nil)
+	p.c.Tell(other, 8)
+	_, _ = io.WriteString(outW, "hello\n")
+	comes("the other's line", 1, func(m ipc.Message) bool { return m.Type == ipc.TypeChannelOut && m.Service == other })
+	if n := p.c.Unsent()[p.r.svc]; n != lines-ipc.ExtChannelWindow {
+		t.Errorf("%d lines wait", n)
+	}
+	p.c.Taken(l, p.r.svc, ipc.ExtChannelWindow/2)
+	comes("the next of them", ipc.ExtChannelWindow/2, line)
+	p.c.LinesFirst(l, p.r.svc)
+	if err := p.c.Say(l, ipc.Message{Type: ipc.TypeServiceState, Proc: &ipc.ServiceProc{Service: p.r.svc}}); err != nil {
+		t.Fatal(err)
+	}
+	comes("the lines before its state", lines-ipc.ExtChannelWindow*3/2, line)
+	comes("its state", 1, func(m ipc.Message) bool { return m.Proc != nil && m.Proc.Service == p.r.svc })
+	p.c.Cut(l)
+}
+
+// Of the longest lines few are on their way at a time, and one always can be.
+func TestLongLinesAreHeldBackByTheirBytes(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.c.Tell(p.r.svc, 7)
+	go func() {
+		for b := []byte(strings.Repeat("z", ipc.ExtLineMax) + "\n"); ; {
+			if _, err := p.write.Write(b); err != nil {
+				return
+			}
+		}
+	}()
+	l, there := p.connect(t)
+	p.c.Greet(l)
+	p.c.OpenLines(l)
+	got := 0
+	for range 20 { // the warden gives its word once it has dealt with half as much as may come
+		if _, err := ipc.ReadMessage(there); err != nil {
+			t.Fatal(err)
+		}
+		if got++; got == 2 {
+			p.c.Taken(l, p.r.svc, got)
+			got = 0
+		}
+		p.c.mu.Lock()
+		if a := l.ahead[p.c.of[p.r.svc]]; a != nil && a.bytes > ipc.ExtWindowBytes {
+			t.Errorf("%d bytes are on their way", a.bytes)
+		}
+		p.c.mu.Unlock()
+	}
+	p.c.Cut(l)
+}
+
+// The lines there are reach a warden that is about to be ended, though nobody hears its word
+// meanwhile; and a word that is heard once its connection is gone changes nothing.
+func TestTheLastWordsWaitForNoWordOfTheWarden(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.c.Tell(p.r.svc, 7)
+	const lines = 2 * ipc.ExtChannelWindow
+	_, _ = io.WriteString(p.write, strings.Repeat("connection closed\n", lines))
+	eventually(t, "the lines read", func() bool { return p.c.Unsent()[p.r.svc] == lines })
+	l, there := p.connect(t)
+	p.c.Greet(l)
+	p.c.OpenLines(l)
+	done := make(chan struct{})
+	go func() { p.c.LastWords(l, true); p.c.Cut(l); close(done) }()
+	for i := range lines {
+		if _, err := ipc.ReadMessage(there); err != nil {
+			t.Fatalf("line %d: %v", i, err)
+		}
+	}
+	clocktest.Receive(t, "the last words", done)
+	p.c.Taken(nil, p.r.svc, lines)
+}
+
+// A line says that its program was not read for a while, once; what came in a burst that
+// was kept says nothing.
+func TestALineTellsThatItsProgramWasHeldBack(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.c.Tell(p.r.svc, 7)
+	go func() {
+		_, _ = io.WriteString(p.write, strings.Repeat("connection closed\n", 2*ExtChannelBuffer/ExtLineCost)+"end\n")
+	}()
+	eventually(t, "the limit", func() bool { return p.kept() >= ExtChannelBuffer })
+	pause(20 * time.Millisecond)
+	l, there := p.connect(t)
+	p.c.Greet(l)
+	p.c.OpenLines(l)
+	held, last := 0, false
+	for i, line := 0, ""; line != "end"; i++ {
+		m, err := p.next(l, there)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if line, last = m.Line, m.Held; m.Held {
+			held++
+		}
+		if i == 0 && !m.Held {
+			t.Error("the first line does not tell it")
+		}
+	}
+	if held == 0 || last {
+		t.Errorf("%d lines told it, the last one %t", held, last)
+	}
+	for range 2000 {
+		_, _ = io.WriteString(p.write, "a burst\n")
+	}
+	for range 2000 {
+		if m, err := p.next(l, there); err != nil || m.Held {
+			t.Fatalf("of a burst: %+v, %v", m, err)
+		}
+	}
+	p.c.Cut(l)
 }

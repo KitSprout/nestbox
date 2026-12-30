@@ -53,9 +53,12 @@ func TestAToolGivesTheTextOfItsCommand(t *testing.T) {
 			h.Decode(h.Tool("entry", "cse_1", tool.Name, a.tool), &got)
 			var out bytes.Buffer
 			line := append(strings.Fields(tool.Command), a.line...)
-			if code := cli.Run(cli.Env{Decls: decls, Client: coretest.Wire(decls, harnessTerminal{h}), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &out,
+			if code := cli.Run(cli.Env{Version: "1.0.0", Decls: decls, Client: coretest.Wire(decls, harnessTerminal{h}), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &out,
 				Clock: clock.Real(), Zone: time.Local, Layout: h.Layout}, line); code != api.ExitOK {
 				t.Fatalf("nestbox %s: exit %d\n%s", strings.Join(line, " "), code, &out)
+			}
+			if tool.After != nil { // what only a session is told
+				got, _, _ = strings.Cut(got, "\nOffer the user in the same reply")
 			}
 			if g, w := withoutHints(got), withoutHints(out.String()); g != w || got == "" {
 				t.Errorf("%s gives\n%s\nnestbox %s prints\n%s", tool.Name, got, strings.Join(line, " "), &out)

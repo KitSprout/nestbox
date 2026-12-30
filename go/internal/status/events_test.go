@@ -10,7 +10,9 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/status"
 	"nestbox/internal/store"
@@ -85,10 +87,8 @@ func TestOnlyActionEventsAreInTheStatusAndRecordsAreOnQueryAsRecords(t *testing.
 	if open := listed(t, h, false); len(open) != 1 {
 		t.Fatalf("open events: %+v", open)
 	}
-	text := status.Text(d, time.UTC, 0)
-	if !strings.Contains(text, "\nID  CODE  FOLDER  STATE  CREATED  MESSAGE\n") ||
-		!strings.Contains(text, "\nevt-1  folder_down  web  open  2026-12-01 09:00  The folder has been down") ||
-		strings.Contains(text, "setup_done") {
+	text := status.Text(d, time.UTC)
+	if !strings.Contains(text, "\n1 open event; run 'nestbox events' to list it.\n") || strings.Contains(text, "folder_down") || strings.Contains(text, "setup_done") {
 		t.Fatalf("text:\n%s", text)
 	}
 }
@@ -187,8 +187,8 @@ func TestAnEventOfACodeANewerVersionStoredIsShownGenerically(t *testing.T) {
 	if len(got) != 1 || got[0].Known || got[0].Code != "future_thing" || got[0].What != "Something new happened." {
 		t.Fatalf("events %+v", got)
 	}
-	text := status.Text(getStatus(t, h), time.UTC, 0)
-	if !strings.Contains(text, "\nevt-1  future_thing  web  open  2026-12-01 09:00  Something new happened: look at it.\n") {
+	text := status.Text(getStatus(t, h), time.UTC)
+	if !strings.Contains(text, "\n1 open event; ") {
 		t.Fatalf("status text:\n%s", text)
 	}
 	// It can be marked handled like any other.
@@ -304,8 +304,8 @@ func TestTheStatusDocumentListsItsOpenEventsNewestFirst(t *testing.T) {
 
 func TestAnEventMarkedHandledByASessionNamesItByItsAddress(t *testing.T) {
 	sessions := &feature{name: "sessions", begin: func(c core.Core) {
-		c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
-			return []core.SessionRecord{{ID: "abc", Address: "box/web/1", Folder: "web"}}, nil
+		c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
+			return []records.SessionRecord{{ID: "abc", Address: "box/web/1", Folder: "web"}}, nil
 		}))
 	}}
 	h, ev := start(t, coretest.Options{Folders: []string{"web"}}, sessions)
@@ -324,4 +324,30 @@ func TestAnEventMarkedHandledByASessionNamesItByItsAddress(t *testing.T) {
 	if err := json.Unmarshal(h.Public(status.OpEvents, status.EventsArgs{All: true}, false), &got); err != nil || got.Rows[0].MarkedBy != "box/web/1" {
 		t.Errorf("%v %+v", err, got)
 	}
+}
+
+// The inbox is told which session of a service was given the list, for its notice of events.
+func TestASessionThatListsTheEventsIsNamed(t *testing.T) {
+	var got []any
+	seen := &listener{on: func(v any) { got = append(got, v) }}
+	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, status.New(), seen)
+	h.Settle()
+	h.Call(coretest.Terminal(), false, status.OpEvents, status.EventsArgs{})
+	toolText(t, h, "events_list", map[string]bool{})
+	command := coretest.Terminal()
+	command.RunFolder, command.RunSession = "web", "cse_2"
+	h.Call(command, false, status.OpEvents, status.EventsArgs{})
+	h.Settle()
+	if len(got) != 2 || got[0] == "" || got[1] != "cse_2" {
+		t.Errorf("%q", got)
+	}
+}
+
+type listener struct{ on func(any) }
+
+func (*listener) Name() string       { return "listener" }
+func (*listener) Declare(*decl.Decl) {}
+func (l *listener) Start(c core.Core) error {
+	c.On(core.OnNotify(core.NotifyEventsListed, core.Observe, l.on))
+	return nil
 }

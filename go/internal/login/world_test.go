@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -190,6 +191,7 @@ func (s *loginSession) Close() {
 // writes the enabled fact), the launch spec naming Claude Code, the busy
 // source, and a usage read that can be under way.
 type world struct {
+	jobs    coretest.Jobs // those of the other modules
 	c       core.Core
 	folders []string
 	under   map[string]string // the accounts that running services were started under
@@ -202,6 +204,8 @@ func (w *world) Name() string         { return "world" }
 func (w *world) Declare(d *decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	w.jobs.Switches = true
+	_ = w.jobs.Start(c)
 	c.On(core.OnNotify(core.NotifyLoginRead, core.Observe, func(data any) { w.told = append(w.told, data.(core.LoginRead)) }))
 	for _, f := range append([]string{core.EntryFolder}, w.folders...) {
 		c.Publish(facts.SetEnabled(f, true))
@@ -209,8 +213,8 @@ func (w *world) Start(c core.Core) error {
 		c.Publish(facts.SetStartedUnder(ipc.Folder(f), w.under[f]))
 	}
 	// The sessions' records: session-1 has an address.
-	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
-		return []core.SessionRecord{{ID: "session-1", Address: "box/a/1", Folder: "a"}}, nil
+	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
+		return []records.SessionRecord{{ID: "session-1", Address: "box/a/1", Folder: "a"}}, nil
 	}))
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 		if !w.noExe {

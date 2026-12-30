@@ -286,7 +286,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Description: "Show this session's id, address, title, host, folder, model, start time, context use and transcript path, and the host's date, time and time zone."},
 		decl.Tool{Name: ToolList, Op: OpList, Command: "sessions", Confirm: decl.NoConfirm, Group: commandGroup,
 			Description: "List the active sessions of this host with address, title, state, activity and context use, one of them, or with a search filter earlier ones too.",
-			Schema: json.RawMessage(`{"type":"object","properties":{"address_or_id":{"type":"string","description":"One session."},` +
+			Schema: json.RawMessage(`{"type":"object","properties":{"address_or_id":{"type":"string","description":"One session, by its address, such as web/3, or its id."},` +
 				`"folder":{"type":"string","description":"Only this folder's sessions."},` +
 				`"all":{"type":"boolean","description":"Search every state: ended, archived and removed folders' sessions too."},` +
 				`"since":{"type":"string","description":"Search: the last signal is from this time or this long ago (7d)."},` +
@@ -304,7 +304,7 @@ func (*Module) Declare(d *decl.Decl) {
 		JSONNote: "One session that is asked for by its address or its id is given with every field, also without `--verbose`.", Brief: "list sessions",
 		Examples: []decl.Example{
 			{Line: "nestbox sessions", Doc: "List the active sessions.", Output: "sessions"},
-			{Line: "nestbox sessions studio/journal/1", Doc: "Show one session."},
+			{Line: "nestbox sessions journal/1", Doc: "Show one session."},
 			{Line: "nestbox sessions --folder notes --since 7d", Doc: "Find a folder's sessions of the last seven days, ended ones included."},
 			{Line: "nestbox sessions --all --title release", Doc: "Search every session by a word of its title."},
 		},
@@ -328,7 +328,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Name: "v", Short: true, Doc: "add the columns MODEL, TURNS, STARTED, FOLDER and ID; with --json every field"}},
 		List: &decl.List{Rows: "sessions", Key: "address", Limit: coredecl.ListRows, LimitArg: true, CutWith: []string{"all", "since", "until", "title", "state"},
 			Empty: "No sessions.", Unshown: "sessions",
-			Columns: []decl.Column{{Head: "ADDRESS", Field: "address"}, {Head: "TITLE", Field: "title", Text: true, Repeats: "address"},
+			Columns: []decl.Column{{Head: "ADDRESS", Field: "address", Address: true}, {Head: "TITLE", Field: "title", Text: true, Repeats: "address"},
 				{Head: "STATE", Field: "activity", Else: "state", Words: noActivity},
 				{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent", NotRead: "context"},
 				{Head: "CACHE", Field: "context.cache_expires_at", Left: true, Past: "cold"},
@@ -339,29 +339,31 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Command(decl.Command{Name: "sessions history", JSON: history.Reply{}, Schema: 3, Verbose: historyVerbose, Brief: "list the sessions history",
 		Examples: []decl.Example{
 			{Line: "nestbox sessions history", Doc: "See how the sessions changed over time.", Output: "sessions-history-100"},
-			{Line: "nestbox sessions history studio/web/3 --since 1d", Doc: "Follow one session over the last day."},
+			{Line: "nestbox sessions history web/3 --since 1d", Doc: "Follow one session over the last day."},
 		},
 		Details: "The rows of sessions of another account than the one in use are left out, as in `nestbox sessions`; a line says how many.\n\n" +
 			"nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back " +
 			"between two looks is not seen. Rows are kept for `sessions.history_retention`, and `sessions.history` " +
 			"turns the record off.",
-		Synopsis: "nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>]",
+		Synopsis: "nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>] [-v]",
 		Kind:     decl.CommandQuery, Op: OpHistory, Group: commandGroup,
 		Help: "List the sessions history, newest first; " + coredecl.RowsText + " rows unless --limit says otherwise. A row is written when a " +
 			"session's turns, context, state, title or model changed since its last row; CACHE is the time its prompt " +
 			"cache had left at the row's time.",
 		Flags: []decl.Flag{{Name: "folder", Value: "name", Doc: "only this folder's sessions"},
 			{Name: "since", Value: "time", Doc: "only rows from this time or this long ago"},
-			{Name: "until", Value: "time", Doc: "only rows up to this time or this long ago"}},
+			{Name: "until", Value: "time", Doc: "only rows up to this time or this long ago"},
+			{Name: "v", Short: true, Doc: "add the columns TURNS, FOLDER and ID; with --json every field"}},
 		List: &decl.List{Rows: "records", Key: "address", Limit: coredecl.ListRows, LimitArg: true, Empty: "No sessions history.", Unshown: "rows",
 			EmptyFiltered: "No sessions history matches.",
 			EmptyBecause: []decl.EmptyReason{{Member: "recording.on", Value: "false",
 				Line: "No sessions history: recording is off; sessions.history turns it on."}},
-			Columns: []decl.Column{{Head: "READ AT", Field: "read_at", Time: true}, {Head: "ADDRESS", Field: "address"},
+			Columns: []decl.Column{{Head: "READ AT", Field: "read_at", Time: true}, {Head: "ADDRESS", Field: "address", Address: true},
 				{Head: "TITLE", Field: "title", Text: true, Repeats: "address"},
 				{Head: "STATE", Field: "activity", Else: "state"}, {Head: "MODEL", Field: "model"},
 				{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent"},
-				{Head: "CACHE", Field: "context.cache_expires_at", Left: true, Past: "cold", From: "read_at"}}}})
+				{Head: "CACHE", Field: "context.cache_expires_at", Left: true, Past: "cold", From: "read_at"},
+				{Head: "TURNS", Field: "turns", Full: true}, {Head: "FOLDER", Field: "folder", Full: true}, {Head: "ID", Field: "id", Full: true}}}})
 	d.Table("sessions", "sessions_seq", "sessions_signals", "sessions_history")
 	d.Migration(migrations...)
 	d.Converter(convertWords)

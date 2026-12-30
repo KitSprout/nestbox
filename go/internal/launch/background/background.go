@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"nestbox/internal/claudecli"
@@ -125,17 +126,50 @@ func Delete(tx *store.Tx, address string) error {
 	return err
 }
 
+// read are the records of an installation whose warden may be of a version that kept none.
+func read(ctx context.Context, db *store.DB) (rows []Row, err error) {
+	err = db.Tx(ctx, func(tx *store.Tx) (err error) {
+		var there int
+		if err = tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&there); err != nil || there == 0 {
+			return err
+		}
+		rows, err = Load(tx)
+		return err
+	})
+	return rows, err
+}
+
+// Running is how many of the sessions on record run, one that is being opened among them.
+func Running(ctx context.Context, db *store.DB, p proc.Proc, now time.Time) (n int, err error) {
+	rows, err := read(ctx, db)
+	for _, r := range rows {
+		if !r.Known() && !now.Before(r.Began.Add(Wait)) {
+			continue // it did not open, as far as is known
+		}
+		if r.Known() {
+			if i, err := p.Get(r.PID); errors.Is(err, proc.ErrNotFound) || err == nil && (i.Ended || !i.Is(r.Start, r.Run)) {
+				continue
+			}
+		}
+		n++
+	}
+	return n, err
+}
+
 // All is what StopAll works with: the records of an installation whose warden has
 // ended.
 type All struct {
 	DB *store.DB
-	// Output is the file of what claude --bg printed for a session.
-	Output func(short string, seq int) string
+	// Output is the file of what claude --bg printed for a session, and Settings the
+	// session's own settings file.
+	Output, Settings func(short string, seq int) string
+	// Files is the folder of all of these.
+	Files string
 	// Exe is the executable of a Claude Code version, "" where it is not there, and
 	// Newest that of the newest one that is.
 	Exe       func(version string) string
 	Newest    string
-	Env       []string
+	Env       []string // that of the folders' sessions
 	ConfigDir string
 	Proc      proc.Proc
 	UID       int
@@ -146,18 +180,12 @@ type All struct {
 // app with it, and forgets each that is gone. What a person opened is no record's and
 // goes on, and so does Claude Code's supervisor. The error names those that still run.
 func StopAll(ctx context.Context, a All) error {
-	var rows []Row
-	if err := a.DB.Tx(ctx, func(tx *store.Tx) (err error) {
-		var there int
-		if err = tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&there); err != nil || there == 0 {
-			return err // a version before kept none
-		}
-		rows, err = Load(tx)
-		return err
-	}); err != nil {
+	rows, err := read(ctx, a.DB)
+	if err != nil {
 		return err
 	}
 	var errs []error
+	env, _ := Environ(a.Env)
 	for _, r := range rows {
 		for !r.Known() {
 			if r.Job = cmp.Or(r.Job, claudecli.OpenedJob(a.Output(r.Folder, r.Name.Seq), r.Name.Title)); r.Job != "" {
@@ -174,19 +202,24 @@ func StopAll(ctx context.Context, a All) error {
 			}
 		}
 		if !r.Known() && r.Job != "" && a.Clock.Now().Before(r.Began.Add(Late)) {
-			errs = append(errs, fmt.Errorf("%s: it was opened a short while ago and Claude Code keeps no record of it yet, so it may still run", r.Name.Address))
+			errs = append(errs, fmt.Errorf("%s: it was opened a short while ago and Claude Code keeps no record of it yet, so it may still run", r.Name.Title))
 			continue
 		}
 		if r.Known() {
-			err := claudecli.StopBackground(ctx, claudecli.Stopping{Exe: cmp.Or(a.Exe(r.Claude), a.Newest), Env: a.Env, ConfigDir: a.ConfigDir,
+			err := claudecli.StopBackground(ctx, claudecli.Stopping{Exe: cmp.Or(a.Exe(r.Claude), a.Newest), Env: env, ConfigDir: a.ConfigDir,
 				Job: r.Job, PID: r.PID, UID: a.UID, Start: r.Start, Run: r.Run, Proc: a.Proc, Clock: a.Clock})
 			if err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", r.Name.Address, err))
+				errs = append(errs, fmt.Errorf("%s: %w", r.Name.Title, err))
 				continue
 			}
 		}
+		_ = os.Remove(a.Settings(r.Folder, r.Name.Seq))
+		_ = os.Remove(a.Output(r.Folder, r.Name.Seq))
 		// A record that stays, of a database that is only read, is of a process that is gone.
 		_ = a.DB.Tx(ctx, func(tx *store.Tx) error { return Delete(tx, r.Name.Address) })
+	}
+	if len(errs) == 0 { // what a warden left that was killed while it wrote one
+		_ = os.RemoveAll(a.Files)
 	}
 	return errors.Join(errs...)
 }

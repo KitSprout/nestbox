@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/core/turns"
 	"nestbox/internal/inbox/items"
 	. "nestbox/internal/inbox/plan"
 	"nestbox/internal/schedule"
@@ -47,6 +48,7 @@ func TestANewSessionIsOpenedOnceForAMessage(t *testing.T) {
 		in.Messages[0].Read = true
 		if first == "settled" {
 			in.Rows = in.Rows[1:]
+			in.Now = noon.Add(31 * time.Second) // until then the hook of the first turn can still ask for its text
 		}
 		p := New(in).Plan()
 		want(t, string(first)+": the rest follows there", changes(p)+openings(p)+lines(p), "delivery git/4: b")
@@ -109,11 +111,11 @@ func TestTheEndOfALaterTurnIsNotTheFirstOnes(t *testing.T) {
 	in.Messages = []Message{msg("m", "git/3", noon)}
 	in.Messages[0].Read = true
 	in.Rows = []Row{deliveryRow("m", "git/3", Given, clock("11:00"))}
-	at(&in, "git/3").Turn = Turn{Began: clock("11:10"), Ended: clock("11:12"), End: EndInterrupt}
+	at(&in, "git/3").Turn = Turn{Began: clock("11:10"), Ended: clock("11:12"), End: turns.Interrupted}
 	want(t, "the message", changes(New(in).Plan()), "settled git/3 m")
 
 	in = asking(1)
-	at(&in, "git/3").Turn = Turn{Began: clock("11:40"), Ended: clock("11:50"), End: EndUsual}
+	at(&in, "git/3").Turn = Turn{Began: clock("11:40"), Ended: clock("11:50"), End: turns.Usual}
 	at(&in, "git/3").Status = StatusBusy
 	for _, stage := range []Stage{Handed, Shown} {
 		in.Rows = question(stage, clock("11:30"), "git/3", "m1")
@@ -215,6 +217,7 @@ func TestWhenToLookAgain(t *testing.T) {
 		{"while a line is on its way", func(in *Input, _ *Session) { in.Rows = []Row{deliveryRow("m", "git/3", Sent, noon)} }, noon.Add(30 * time.Second)},
 		{"while a line waits for a turn", func(in *Input, s *Session) {
 			in.Rows, s.Turn = []Row{deliveryRow("m", "git/3", Sent, noon)}, Turn{Began: clock("11:50")}
+			s.Status = StatusBusy
 		}, clock("12:01")},
 		{"while a report is waited for", func(in *Input, _ *Session) { in.Rows = []Row{deliveryRow("m", "git/3", Handed, noon)} }, noon.Add(30 * time.Second)},
 		{"while a stopped session can be resumed", func(in *Input, s *Session) {
@@ -251,4 +254,36 @@ func TestWhenToLookAgain(t *testing.T) {
 			t.Errorf("%s: looks again at %s, want %s (%+v)", c.what, p.Look.Format("15:04:05"), c.want.Format("15:04:05"), p.Changes)
 		}
 	}
+}
+
+// Between the first prompt of a new session and the text that its hook asks for next no
+// second line goes there; and a session that shows itself late has its time for the prompt
+// from then on, or from when a new warden has read what was told meanwhile.
+func TestTheFirstMomentsOfANewSession(t *testing.T) {
+	in := world(table{"way": "automatic", "session": "git/new"})
+	set(&in, clock("10:00"))
+	in.Messages = []Message{msg("m", "", clock("11:00"))}
+	r := deliveryRow("m", "git/4", Sent, noon)
+	r.New = true
+	in.Rows = []Row{r}
+	s := session("git/4")
+	s.Opened, s.Signalled = true, noon.Add(20*time.Second)
+	in.Sessions = append(in.Sessions, s)
+
+	in.Now = noon.Add(49 * time.Second)
+	want(t, "it has shown itself", changes(New(in).Plan()), "")
+	in.Now = noon.Add(50 * time.Second)
+	want(t, "and takes no prompt", changes(New(in).Plan()), "open_failed git/4 m")
+	in.Heard = noon.Add(time.Minute)
+	want(t, "before all is heard", changes(New(in).Plan()), "")
+	at(&in, "git/4").Archived, at(&in, "git/4").Open = true, false
+	want(t, "archived all the same", changes(New(in).Plan()), "open_failed git/4 m")
+	at(&in, "git/4").Archived, at(&in, "git/4").Open, in.Heard = false, true, time.Time{}
+
+	at(&in, "git/4").Turn, at(&in, "git/4").Status = Turn{Began: noon.Add(25 * time.Second)}, StatusBusy
+	p := New(in)
+	want(t, "its prompt came", changes(p.Plan())+lines(p.Plan()), "")
+	want(t, "its hook asks", ids(p.ForLine("git/4")), "m")
+	in.Now = noon.Add(55 * time.Second)
+	want(t, "its hook never asked", lines(New(in).Plan()), "delivery git/4: m")
 }

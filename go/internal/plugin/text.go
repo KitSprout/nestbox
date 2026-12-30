@@ -4,6 +4,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/records"
 )
 
 func (m *Module) startText() {
@@ -30,7 +31,7 @@ func (m *Module) answer(call *core.Call, event string) {
 		reply(piece)
 		return
 	}
-	core.WithLogin(m.c, call, func() {
+	records.WithLogin(m.c, call, func() {
 		req.Login = true
 		reply(m.c.Text(req))
 	})
@@ -56,6 +57,6 @@ func (m *Module) sessionPart(r hooktext.Request) hooktext.Piece {
 	if r.Event != eventSessionStart || cv.Address == "" {
 		return piece
 	}
-	piece.Context = "This session's address in nestbox is " + cv.Address + "."
+	piece.Context = "This session's address in nestbox is " + core.Address(m.c, cv.Address) + "."
 	return piece
 }

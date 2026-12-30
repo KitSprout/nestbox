@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/records"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -46,6 +47,8 @@ type shell struct {
 	sysDir string
 	// lingerDir is where systemd keeps the accounts that linger.
 	lingerDir string
+	// runDir is there on a host that systemd started.
+	runDir string
 	// onLoad runs when the system service is loaded, that is started.
 	onLoad func()
 	// onStop runs when it is stopped.
@@ -123,13 +126,14 @@ func (s *shell) count(prefix string) int {
 // and the rest accept anything unless set.
 type stubClaude struct {
 	claudecli.Claude
-	exe      string
-	verify   error
-	statuses []claudecli.Auth // answers of AuthStatus in turn; the last repeats
-	authErr  error
-	session  *stubLogin
-	asked    int
-	onVerify func()
+	exe        string
+	verify     error
+	verifyOnce error            // the answer of the first check alone
+	statuses   []claudecli.Auth // answers of AuthStatus in turn; the last repeats
+	authErr    error
+	session    *stubLogin
+	asked      int
+	onVerify   func()
 	// plugins are the claude plugin commands run, each as one line; settings,
 	// when set, is the user settings file they write as Claude Code does.
 	plugins   []string
@@ -169,6 +173,10 @@ func (c *stubClaude) Version(context.Context) (claudecli.Version, error) {
 
 // Short prints what a good Claude Code does, unless verify is set.
 func (c *stubClaude) Short(_ context.Context, args ...string) (claudecli.Printed, error) {
+	if err := c.verifyOnce; err != nil {
+		c.verifyOnce = nil
+		return claudecli.Printed{}, err
+	}
 	return claudecli.Printed{Stdout: fakeclaude.CheckOutput(args...)}, c.verify
 }
 func (c *stubClaude) AuthStatus(context.Context) (claudecli.Auth, error) {
@@ -267,9 +275,9 @@ func newHost(t *testing.T, env layout.Env) *host {
 		t.Fatal(err)
 	}
 	m := &host{t: t, home: home, lay: lay, clk: clk, site: site, out: &bytes.Buffer{}, warn: &bytes.Buffer{}, in: &bytes.Buffer{}}
-	m.sh = &shell{sysDir: t.TempDir(), lingerDir: t.TempDir(), fail: map[string]error{}}
+	m.sh = &shell{sysDir: t.TempDir(), lingerDir: t.TempDir(), runDir: filepath.Join(t.TempDir(), "systemd"), fail: map[string]error{}}
 	m.svc, err = sysservice.New(sysservice.Config{Layout: lay, Env: env, Run: m.sh.run, RunTTY: m.sh.run, UID: 501, SystemDir: m.sh.sysDir, AccountHome: home,
-		User: "tester", LingerDir: m.sh.lingerDir})
+		User: "tester", LingerDir: m.sh.lingerDir, SystemdDir: m.sh.runDir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +435,7 @@ func (w *fakeWarden) Call(_ context.Context, req api.Request) (api.Response, err
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if knows := map[bool]string{true: opStatusFormer, false: opStatus}[w.former]; req.Op != knows {
+	if knows := map[bool]string{true: reach.OpStatusFormer, false: reach.OpStatus}[w.former]; req.Op != knows {
 		return api.Fail(&api.Error{Code: api.CodeUnknownOp, Message: "nestbox has no operation " + req.Op}), nil
 	}
 	i := min(w.calls, len(w.states)-1)
@@ -446,8 +454,11 @@ func (w *fakeWarden) Call(_ context.Context, req api.Request) (api.Response, err
 	if !own {
 		reason = w.reason
 	}
-	return api.Reply(map[string]any{"host": map[string]any{"nestbox_version": w.version}, "folders": []map[string]any{
-		{"short": "entry", "state": state, "reason": reason}}})
+	host, name := map[string]any{"nestbox": map[string]any{"version": w.version}}, "folder"
+	if w.former {
+		host, name = map[string]any{"nestbox_version": w.version}, "short"
+	}
+	return api.Reply(map[string]any{"host": host, "folders": []map[string]any{{name: "entry", "state": state, "reason": reason}}})
 }
 
 func (w *fakeWarden) asked() int {

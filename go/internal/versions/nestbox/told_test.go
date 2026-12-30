@@ -1,14 +1,14 @@
 package nestbox
 
 import (
-	"nestbox/internal/core/coredecl"
+	"nestbox/internal/api"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/coretest"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/switchlog"
-	"nestbox/internal/versions/choice"
 	"nestbox/internal/versions/items"
 )
 
@@ -23,8 +23,8 @@ func beforeSwitch(t *testing.T) *env {
 
 // waitsForOne has 1.1.0 wait as a check has found it.
 func (e *env) waitsForOne() {
-	e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), coredecl.OutcomeWaiting, "1.1.0"
-	e.m.conversionFound(&choice.Conversion{Target: contentsOf(toOne())})
+	e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), api.OutcomeWaiting, "1.1.0"
+	e.m.conversionFound(&choice.Conversion{Target: contentsOf(toOne())}, false)
 	e.Settle()
 }
 
@@ -85,6 +85,7 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 		// One host reads each journal as its warden does at a start.
 		n := len(e.EventsOf("nestbox_rolled_back"))
 		clear(e.m.vers)
+		e.m.st.LastSwitch = nil
 		e.waitsForOne()
 		e.ended("sw-"+name, c.change)
 		for range 2 {
@@ -104,6 +105,29 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 		if s := e.switchText(); !strings.HasSuffix(s, c.shown) {
 			t.Errorf("%s: shown as %q", name, s)
 		}
+	}
+}
+
+// A switch of Claude Code takes the place of the record of nestbox's last one, which is
+// shown from what is kept beside the versions then.
+func TestTheLastSwitchOfNestboxIsShownAfterOneOfClaudeCode(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	j := journalAt(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageDone)
+	j.ID, j.From, j.To = "sw-0", "0.9.0", "1.0.0"
+	j.End(switchlog.OutcomeDone, "", "", coretest.Start)
+	e.SwitchGoesTo(j)
+	before, last := e.switchText(), e.m.Versions().LastSwitch
+	c := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerAutomatic, Kind: switchlog.KindClaude, Claude: &switchlog.Claude{From: "2.1.350", To: "2.1.351"}}
+	c.Begin("canary", coretest.Start)
+	coretest.PlantJournal(t, e.Layout, c)
+	e.w.c.Services().ReadSwitch()
+	e.Settle()
+	if got := e.switchText(); got != before || !strings.Contains(got, "switched from 0.9.0 on") {
+		t.Errorf("shown as %q, before %q", got, before)
+	}
+	if l := e.m.Versions().LastSwitch; last == nil || l == nil || l.From != last.From || l.At != last.At {
+		t.Errorf("the last switch is %+v, before %+v", l, last)
 	}
 }
 
@@ -156,12 +180,12 @@ func TestASwitchToThisVersionIsShownAndOpensNothing(t *testing.T) {
 func TestTheTryThatFailedIsShownInTheUpdateList(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{}, needsClaude("1.1.0"))
+	e.w.fetching = true
 	e.updateNow()
 	if s := e.switchText(); s != "switching to 1.1.0: check" {
 		t.Errorf("under way: shown as %q", s)
 	}
-	e.w.wanted.Done("there is none")
-	e.Settle()
+	e.claudeIs("", "there is none")
 	if s := e.switchText(); s != "1.1.0 needs 'nestbox update run'; the last try failed: nestbox 1.1.0 needs Claude Code 2.1.400 or newer: there is none" {
 		t.Errorf("shown as %q", s)
 	}
@@ -173,8 +197,9 @@ func TestTheUpdateListSaysTheLastThingThatHappened(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{update: hourly}, needsClaude("1.1.0"))
 	try := func() {
+		e.w.fetching = true
 		e.updateNow()
-		e.w.wanted.Done("there is none")
+		e.claudeIs("", "there is none")
 	}
 	switched := func(id string, change func(*switchlog.Journal)) func() {
 		return func() { e.ended(id, change); e.w.c.Services().ReadSwitch() }
@@ -196,6 +221,7 @@ func TestTheUpdateListSaysTheLastThingThatHappened(t *testing.T) {
 		}), "; switched from 0.9.0 on 2026-12-01"},
 		{"a try since that", try, tried},
 		{"a switch of an install that returned while an update waited", func() {
+			e.w.fetching = true
 			e.updateNow()
 			e.Advance(time.Minute)
 			switched("sw-returned", func(j *switchlog.Journal) {
@@ -205,7 +231,7 @@ func TestTheUpdateListSaysTheLastThingThatHappened(t *testing.T) {
 			e.Advance(2 * time.Second)
 			e.Restart()
 		}, "; the switch to 1.1.0 failed (convert: a table is damaged)"},
-		{"an update dropped since", func() { e.updateNow(); e.Restart() }, "; the update to 1.1.0 was dropped: nestbox restarted before it began"},
+		{"an update dropped since", func() { e.w.fetching = true; e.updateNow(); e.Restart() }, "; the update to 1.1.0 was dropped: nestbox restarted before it began"},
 	} {
 		e.Advance(2 * time.Second)
 		c.do()

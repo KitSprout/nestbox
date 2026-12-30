@@ -15,8 +15,9 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
 	"nestbox/internal/extensions/tables"
+	"nestbox/internal/extform"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
@@ -45,7 +46,7 @@ func (m *Module) prepared(r change.PlanRequest, look string, in lookedFor, done 
 	})
 }
 
-func addAsked(r change.PlanRequest) (c extension.AddContent, err error) {
+func addAsked(r change.PlanRequest) (c extform.AddContent, err error) {
 	if err := json.Unmarshal(r.Content, &c); err != nil || strings.TrimSpace(c.Source) == "" {
 		return c, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage,
 			Message: "Adding an extension needs source: a folder's path, a repository's address, or a name of nestbox extensions available."}
@@ -93,17 +94,17 @@ func (m *Module) statedAdd(r change.PlanRequest, l *looked) (change.Plan, error)
 		return change.Plan{}, err
 	}
 	home := m.c.Layout().Home
-	ch := extension.Chooser{Name: l.name, M: l.m, Home: home, Folders: m.folders()}
-	rec, err := ch.Choose(extension.Defaults(l.m, home, l.at), c.Choices)
+	ch := Chooser{Name: l.name, M: l.m, Home: home, Folders: m.folders()}
+	rec, err := ch.Choose(extform.Defaults(l.m, home, l.at), c.Choices)
 	if err != nil {
 		return change.Plan{}, refuse("%v", err)
 	}
-	x := extension.Look(m.c.Layout(), m.hostWith(l.environ), l.name, extension.Row{Record: extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: l.dir}}}).With(l.m, rec)
+	x := disk.Look(m.c.Layout(), m.hostWith(l.environ), l.name, extform.Row{Record: extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: l.dir}}}).With(l.m, rec)
 	if why := ch.Missing(nil, x); why != "" {
 		return change.Plan{}, refuse("%s", why)
 	}
 	from, short := m.home(l.source.Shown())+" (runs in place)", m.home(l.source.Shown())
-	if l.source.Kind == extension.FromGit {
+	if l.source.Kind == extform.FromGit {
 		from = l.source.Shown() + ", tag v" + l.m.Version
 	}
 	lines := []string{"What it is: " + manifest.Capital(l.m.Brief), "From: " + from}
@@ -124,7 +125,7 @@ func (m *Module) statedAdd(r change.PlanRequest, l *looked) (change.Plan, error)
 		add("Data", "kept from before in "+l.data+", used again")
 	}
 	add("Commands", commandsOf(l.name, l.m))
-	permissions := extension.Permissions(l.m)
+	permissions := extform.Permissions(l.m)
 	for _, p := range permissions {
 		add("Permission", p)
 	}
@@ -134,7 +135,7 @@ func (m *Module) statedAdd(r change.PlanRequest, l *looked) (change.Plan, error)
 	add("Passed over", manifest.SkippedText(l.m.Skipped))
 	d := details{Manifest: digest(l.text), Look: l.token, Copy: l.copy, Version: l.version, At: &l.source, Secrets: c.Secrets,
 		After: kept(open(rec, l.m)), Setup: len(l.m.Environment) > 0}
-	for _, w := range x.ChoiceRows() {
+	for _, w := range ChoiceRows(x) {
 		if s := secretAsk(l.m, w[0]); s == "" {
 			d.Rows = append(d.Rows, row{Label: w[0], New: w[1]})
 			add(w[0], w[1])
@@ -170,7 +171,7 @@ func commandsOf(name string, m *manifest.Manifest) string {
 }
 
 // sentenceOfAdd names the extension, where it comes from, and what it does by itself.
-func sentenceOfAdd(l *looked, x *extension.Installed, from string) string {
+func sentenceOfAdd(l *looked, x *extform.Installed, from string) string {
 	name := l.name + " " + l.m.Version
 	if l.name != l.m.Name {
 		name = l.m.Name + " " + l.m.Version + " as " + l.name
@@ -186,7 +187,7 @@ func sentenceOfAdd(l *looked, x *extension.Installed, from string) string {
 const carries = "it carries messages between this host and people elsewhere"
 
 // byItself says in a few words what the extension does without being asked.
-func byItself(x *extension.Installed) string {
+func byItself(x *extform.Installed) string {
 	var out []string
 	if serves(x) {
 		out = append(out, "its background service runs all the time")
@@ -220,7 +221,7 @@ func (m *Module) environOf(d details) ([]string, bool) {
 func (m *Module) setUp(a *change.Applying, name string, mf *manifest.Manifest, dir string, environ []string, then func(entry string, err error)) {
 	id := a.Change.ID
 	if m.stops[id] == nil { // its end was asked for before anything ran
-		then("", extension.ErrCancelled)
+		then("", disk.ErrCancelled)
 		return
 	}
 	if len(mf.Environment) == 0 {
@@ -245,7 +246,7 @@ func (m *Module) setUp(a *change.Applying, name string, mf *manifest.Manifest, d
 			}
 		}
 		fmt.Fprintf(out, "Preparing %s in %s:\n", name, m.home(dir))
-		entry, err := extension.Prepare(ctx, in.lay, mf, dir, in.host, environ, out)
+		entry, err := disk.Prepare(ctx, in.lay, mf, dir, in.host, environ, out)
 		if err == nil {
 			fmt.Fprintf(out, "Prepared with %s.\n", entry)
 		}
@@ -298,14 +299,14 @@ func (m *Module) over(a *change.Applying, name string, why error) {
 }
 
 func (m *Module) applyAdd(a *change.Applying) {
-	var c extension.AddContent
+	var c extform.AddContent
 	_ = json.Unmarshal([]byte(a.Change.Content), &c)
 	d, name := detailsOf(a.Change), c.Name
 	m.busy[name] = true
 	m.book.Swept(name, func() { m.addFree(a, c, d) }) // one that was removed may have been swept as it went
 }
 
-func (m *Module) addFree(a *change.Applying, c extension.AddContent, d details) {
+func (m *Module) addFree(a *change.Applying, c extform.AddContent, d details) {
 	name, lay := c.Name, m.c.Layout()
 	fail := func(err error) {
 		delete(m.busy, name)
@@ -321,9 +322,9 @@ func (m *Module) addFree(a *change.Applying, c extension.AddContent, d details) 
 			return
 		}
 		dir, text := d.At.Address, ""
-		var f extension.Fetched
+		var f disk.Fetched
 		if d.Copy != "" {
-			f = extension.CopyOf(d.Copy, d.Version)
+			f = disk.CopyOf(d.Copy, d.Version)
 			dir = f.Dir
 		}
 		b, _ := os.ReadFile(filepath.Join(dir, manifest.File))
@@ -342,7 +343,7 @@ func (m *Module) addFree(a *change.Applying, c extension.AddContent, d details) 
 			fail(errors.New("the login shell's environment is not read yet"))
 			return
 		default:
-			if k := extension.NotGiven(lay, name, a.Change.ID, d.Secrets); k != "" {
+			if k := disk.NotGiven(lay, name, a.Change.ID, d.Secrets); k != "" {
 				err = fmt.Errorf("the value typed for the secret setting %q is not there, so nothing was added; add it again", k)
 			}
 		}
@@ -378,7 +379,7 @@ func (m *Module) addFree(a *change.Applying, c extension.AddContent, d details) 
 }
 
 func notPrepared(what string, err error) error {
-	if errors.Is(err, extension.ErrCancelled) {
+	if errors.Is(err, disk.ErrCancelled) {
 		return errors.New(strings.TrimSuffix(what, ": ") + ": its preparation was ended")
 	}
 	return errors.New(what + err.Error())
@@ -401,7 +402,7 @@ func (m *Module) notAdded(a *change.Applying, name string, d details, why error)
 		if d.Copy == "" {
 			return nil
 		}
-		return extension.UndoPlace(m.c.Layout(), name, d.Version, "", d.Copy)
+		return disk.UndoPlace(m.c.Layout(), name, d.Version, "", d.Copy)
 	}, func(err error) {
 		if err != nil {
 			why = fmt.Errorf("%w; what was placed in %s could not be removed: %v", why, m.home(m.c.Layout().ExtensionVersion(name, d.Version)), err)
@@ -419,9 +420,9 @@ func (m *Module) addEnded(r confirm.Record) {
 		return
 	}
 	m.files(func() error {
-		err := extension.DropSecrets(m.c.Layout(), name)
+		err := disk.DropSecrets(m.c.Layout(), name)
 		if d.Copy != "" {
-			err = errors.Join(err, extension.UndoPlace(m.c.Layout(), name, d.Version, "", d.Copy))
+			err = errors.Join(err, disk.UndoPlace(m.c.Layout(), name, d.Version, "", d.Copy))
 		}
 		return err
 	}, func(err error) {
@@ -433,7 +434,7 @@ func (m *Module) addEnded(r confirm.Record) {
 }
 
 // takeUpNew writes the row of an extension that is prepared: from then on it is there.
-func (m *Module) takeUpNew(a *change.Applying, c extension.AddContent, d details) {
+func (m *Module) takeUpNew(a *change.Applying, c extform.AddContent, d details) {
 	name, lay, id := c.Name, m.c.Layout(), a.Change.ID
 	done := func() {
 		delete(m.busy, name)
@@ -445,8 +446,8 @@ func (m *Module) takeUpNew(a *change.Applying, c extension.AddContent, d details
 		done()
 		return
 	}
-	rec := extension.Record{Source: *d.At, Version: d.Version, Environment: d.Environment, Added: m.c.Now().UTC()}
-	if d.At.Kind == extension.FromFolder {
+	rec := extform.Record{Source: *d.At, Version: d.Version, Environment: d.Environment, Added: m.c.Now().UTC()}
+	if d.At.Kind == extform.FromFolder {
 		rec.Version = ""
 	}
 	if err := tables.FromChoices(d.After, &rec); err != nil {
@@ -465,11 +466,11 @@ func (m *Module) takeUpNew(a *change.Applying, c extension.AddContent, d details
 		}
 		text = string(b)
 		if d.Copy != "" {
-			if rec.Source.Address, err = extension.CopyOf(d.Copy, d.Version).Address(); err != nil {
+			if rec.Source.Address, err = disk.CopyOf(d.Copy, d.Version).Address(); err != nil {
 				return err
 			}
 		}
-		return extension.PutInForce(lay, name, id, d.Secrets)
+		return disk.PutInForce(lay, name, id, d.Secrets)
 	}, func(err error) {
 		if err == nil {
 			err = m.book.Write(name, &rec, text)

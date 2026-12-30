@@ -10,24 +10,25 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
+	"nestbox/internal/extrun"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
 
-// listing is a warden that says of the extensions what their files say, as the real
+// extWarden is a warden that says of the extensions what their files say, as the real
 // one does; it passes on to next, when there is one, what that knows.
-type listing struct {
+type extWarden struct {
 	t    testing.TB
 	lay  layout.Layout
 	next console.Client
 	list error // when set, the list of the extensions fails with it
 	// who asks for a run; the zero value is whoever sits at the terminal.
-	who extension.RunCaller
+	who coretest.RunCaller
 	run error // when set, the request for a run fails with it
 	// answers changes the answer to one.
-	answers func(*extension.RunReply)
+	answers func(*extrun.RunReply)
 }
 
 // stands is how extensions stand by what the real warden knows beside their rows, by
@@ -35,15 +36,15 @@ type listing struct {
 var stands sync.Map
 
 // stand says how the extension name stands from now on.
-func stand(lay layout.Layout, name string, s extension.Stand) {
+func stand(lay layout.Layout, name string, s extform.Stand) {
 	stands.Store(lay.Data+" "+name, s)
 }
 
-func (w listing) look(h manifest.Host, name string) (*extension.Installed, error) {
+func (w extWarden) look(h manifest.Host, name string) (*extform.Installed, error) {
 	x, err := coretest.OpenExtension(w.lay, h, name)
 	if err == nil {
 		if s, ok := stands.Load(w.lay.Data + " " + name); ok {
-			x.Stand = s.(extension.Stand)
+			x.Stand = s.(extform.Stand)
 		}
 	}
 	return x, err
@@ -65,7 +66,7 @@ type away interface{ isAway() bool }
 func (w *messagesWarden) isAway() bool { return w.down }
 func (w *reportWarden) isAway() bool   { return w.down }
 
-func (w listing) Call(req api.Request) (api.Response, error) {
+func (w extWarden) Call(req api.Request) (api.Response, error) {
 	if n, ok := w.next.(away); ok && n.isAway() && coretest.OfExtension(req.Op) {
 		return api.Response{}, wardenDown("")
 	}
@@ -73,7 +74,7 @@ func (w listing) Call(req api.Request) (api.Response, error) {
 		return resp, nil
 	}
 	switch req.Op {
-	case extension.OpList:
+	case extform.OpList:
 		var refused *api.Error
 		if errors.As(w.list, &refused) && refused.Exit != api.ExitWardenDown {
 			return api.Fail(refused), nil // an answer, as a warden gives it
@@ -81,23 +82,23 @@ func (w listing) Call(req api.Request) (api.Response, error) {
 		if w.list != nil {
 			return api.Response{}, w.list
 		}
-		var a extension.ListArgs
+		var a extform.ListArgs
 		if err := req.DecodeArgs(&a); err != nil {
 			return api.Response{}, err
 		}
 		h := manifest.ThisHost("0.3.0")
-		var list []*extension.Installed
+		var list []*extform.Installed
 		for _, name := range coretest.ExtensionNames(w.lay) {
 			if x, err := w.look(h, name); err == nil && (a.Extension == "" || name == a.Extension) {
 				list = append(list, x)
 			}
 		}
-		return api.Reply(extension.ListAll(list, h))
-	case extension.OpRun:
+		return api.Reply(coretest.ListExtensions(list, h))
+	case extrun.OpRun:
 		if w.run != nil {
 			return api.Response{}, w.run
 		}
-		var a extension.RunArgs
+		var a extrun.RunArgs
 		if err := req.DecodeArgs(&a); err != nil {
 			return api.Response{}, err
 		}
@@ -106,9 +107,9 @@ func (w listing) Call(req api.Request) (api.Response, error) {
 		h := manifest.ThisHost("0.3.0")
 		x, err := coretest.OpenExtension(w.lay, h, a.Extension)
 		if err != nil {
-			return api.Fail(extension.Gone(a.Extension, a.Command)), nil
+			return api.Fail(coretest.RunGone(a.Extension, a.Command)), nil
 		}
-		reply, refused := x.Order(a, who, h, time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC), nil)
+		reply, refused := coretest.OrderRun(w.lay, x, a, who, h, time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC))
 		if refused != nil {
 			return api.Fail(refused), nil
 		}
@@ -116,14 +117,14 @@ func (w listing) Call(req api.Request) (api.Response, error) {
 			w.answers(&reply)
 		}
 		return api.Reply(reply)
-	case extension.OpServiceLines:
-		var a extension.ServiceArgs
+	case extform.OpServiceLines:
+		var a extform.ServiceArgs
 		_ = req.DecodeArgs(&a)
 		x, err := w.look(manifest.ThisHost("0.3.0"), a.Extension)
 		if err != nil || x.Stand.Service.State == ipc.StateRunning || x.Stand.Service.LastEnd == nil {
-			return api.Reply(extension.ServiceLines{Lines: []string{}})
+			return api.Reply(extform.ServiceLines{Lines: []string{}})
 		}
-		return api.Reply(extension.ServiceLines{Lines: append([]string{}, x.Stand.Service.Lines...)})
+		return api.Reply(extform.ServiceLines{Lines: append([]string{}, x.Stand.Service.Lines...)})
 	}
 	if w.next != nil {
 		return w.next.Call(req)

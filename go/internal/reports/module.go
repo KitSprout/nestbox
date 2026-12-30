@@ -22,16 +22,17 @@ import (
 	"nestbox/internal/core/installed"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/statusdoc"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 )
 
 // Runner runs the program of the extension name with a report on standard input, which
 // form gives for the interface the extension is written for. It runs in a worker.
-type Runner func(ctx context.Context, name string, form func(number int) ([]byte, error), environ []string) extension.Outcome
+type Runner func(ctx context.Context, name string, form func(number int) ([]byte, error), environ []string) extform.Outcome
 
 // Option tunes a Module.
 type Option func(*Module)
@@ -88,13 +89,14 @@ func (m *Module) Start(c core.Core) error {
 	if err != nil {
 		return err
 	}
-	c.Handle(extension.OpReport, m.reportOp)
-	c.Handle(extension.OpReportSend, m.sendOp)
-	c.Handle(extension.OpReportTried, m.triedOp)
+	c.Handle(extform.OpReport, m.reportOp)
+	c.Handle(extform.OpReportSend, m.sendOp)
+	c.Handle(extform.OpReportTried, m.triedOp)
 	c.Contribute(core.StatusPart(m.statusPart))
 	core.Extensions(c).ReportsStand(m.stands)
 	core.Extensions(c).AcknowledgedBy(m.desk.acknowledged)
 	c.On(core.OnNotify(installed.NotifyChanged, core.Act, m.changed))
+	c.On(core.OnNotify(installed.NotifyOpened, core.Act, m.opened))
 	c.On(core.OnNotify(core.NotifyLoginRead, core.Act, m.loginRead))
 	c.On(core.OnNotify(core.NotifyUsageKept, core.Act, m.usageKept))
 	c.On(core.OnFact(facts.FactEnviron, core.Act, func(ch facts.Change) {
@@ -110,8 +112,8 @@ func (m *Module) Start(c core.Core) error {
 // programs is the Runner that starts the extensions' programs.
 func programs(c core.Core) Runner {
 	x := core.Extensions(c)
-	return func(ctx context.Context, name string, form func(number int) ([]byte, error), environ []string) extension.Outcome {
-		return x.Hand(ctx, extension.Handing{Extension: name, Form: form, Entry: func(m *manifest.Manifest) ([]string, time.Duration, string) {
+	return func(ctx context.Context, name string, form func(number int) ([]byte, error), environ []string) extform.Outcome {
+		return x.Hand(ctx, extform.Handing{Extension: name, Form: form, Entry: func(m *manifest.Manifest) ([]string, time.Duration, string) {
 			if m.Report == nil {
 				return nil, 0, "its manifest asks for no report any more"
 			}
@@ -188,7 +190,7 @@ func (m *Module) give(name string, choice manifest.ReportChoice, p progress, env
 	m.tried[name] = m.now()
 	w := wanted{period: reportdoc.Period{Since: p.until, Until: m.now().Truncate(time.Second)}, every: choice.EveryText(), live: choice.Live, tokens: p.tokens}
 	m.make(w, func(r reportdoc.Report) {
-		m.hand(name, r, env, func(o extension.Outcome) { m.ended(name, choice, p, w, r, o) }, func() { m.over(name) })
+		m.hand(name, r, env, func(o extform.Outcome) { m.ended(name, choice, p, w, r, o) }, func() { m.over(name) })
 	})
 }
 
@@ -198,20 +200,31 @@ type job struct {
 	env  []string
 }
 
-// hand runs the extension's program with the report. ended gets how that ended, once: by
-// what the extension said while its program ran, or by the program's end; over is called
-// once the program has ended.
-func (m *Module) hand(name string, r reportdoc.Report, env []string, ended func(extension.Outcome), over func()) {
+// hand gives the extension the report over the channel of its background service, or runs
+// its program with it. ended gets how that ended, once: by what the extension said, or by
+// the program's end; over is called once nothing waits for its word any more.
+func (m *Module) hand(name string, r reportdoc.Report, env []string, ended func(extform.Outcome), over func()) {
 	id := newID()
 	m.desk.give(id, name, ended)
+	if core.Extensions(m.c).Carry(name, id, func(int) (envelope.Envelope, error) { return envelopeOf(r, id) }, func(of *manifest.Manifest) time.Duration {
+		if of.Report == nil { // it runs by the manifest before
+			return manifest.ItemTimeout
+		}
+		return of.Report.Limit()
+	}, func(o extform.Outcome) {
+		m.desk.end(id, o)
+		over()
+	}) {
+		return
+	}
 	run := m.run
 	core.Go(m.c, "reports.hand", 0, job{name, func(number int) ([]byte, error) { return formOf(r, id, number) }, env},
-		func(ctx context.Context, j job) (extension.Outcome, error) {
+		func(ctx context.Context, j job) (extform.Outcome, error) {
 			return run(ctx, j.name, j.form, j.env), nil
 		},
-		func(o extension.Outcome, err error) {
+		func(o extform.Outcome, err error) {
 			if err != nil {
-				o = extension.Outcome{End: extension.Fault, Reason: err.Error()}
+				o = extform.Outcome{End: extform.Fault, Reason: err.Error()}
 			}
 			m.desk.end(id, o)
 			over()
@@ -230,13 +243,13 @@ func (m *Module) over(name string) {
 }
 
 // ended takes how a try by the interval ended.
-func (m *Module) ended(name string, choice manifest.ReportChoice, p progress, w wanted, r reportdoc.Report, o extension.Outcome) {
+func (m *Module) ended(name string, choice manifest.ReportChoice, p progress, w wanted, r reportdoc.Report, o extform.Outcome) {
 	now := m.now()
 	switch o.End {
-	case extension.Refused:
+	case extform.Refused:
 		p = p.refused(now)
 		m.c.Log().Info("reports.hand", "an extension asks for no report any more", "extension", name)
-	case extension.Done:
+	case extform.Done:
 		tokens := p.tokens
 		if r.Tokens.State != reportdoc.Unavailable { // those turned off are not given later
 			if to := endOfTokens(w.period.Until); to.After(tokens) {
@@ -273,14 +286,14 @@ func (m *Module) forget(name string) {
 }
 
 // stands is how far the report is with an extension, for the list of extensions.
-func (m *Module) stands(name string) extension.ReportNote {
+func (m *Module) stands(name string) extform.ReportNote {
 	on, _ := core.Extensions(m.c).Reporters()
 	choice, ok := on[name]
 	p, known := m.far[name]
 	if !ok || !known {
-		return extension.ReportNote{}
+		return extform.ReportNote{}
 	}
-	n := extension.ReportNote{Reason: p.reason}
+	n := extform.ReportNote{Reason: p.reason}
 	if at := p.at(choice.Interval()); !at.IsZero() {
 		n.NextAt = &at
 	}
@@ -303,6 +316,14 @@ func (m *Module) changed(data any) {
 	m.look()
 }
 
+// opened tries at once what the extension did not take before its channel was open. One that
+// is with it now goes on.
+func (m *Module) opened(data any) {
+	if name, _ := data.(string); !m.running[name] {
+		m.changed(data)
+	}
+}
+
 // usageKept gives every live report: the usage was just read.
 func (m *Module) usageKept(any) {
 	on, _ := core.Extensions(m.c).Reporters()
@@ -316,16 +337,22 @@ func (m *Module) usageKept(any) {
 	}
 }
 
-// statusPart counts the reports that are overdue.
+// statusPart names the extensions whose report is overdue. One whose record does not read
+// is none of them, as nothing is known of its reports; it is named as a problem.
 func (m *Module) statusPart(b *statusdoc.Builder) {
+	const field, source = "extensions.late_reports", "the reports"
 	on, _ := core.Extensions(m.c).Reporters()
+	if !core.Extensions(m.c).Read() {
+		b.UnreadHost(field, source, b.Now())
+		return
+	}
 	late := []string{}
 	for _, name := range slices.Sorted(maps.Keys(on)) {
 		if p, ok := m.far[name]; ok && p.late(on[name].Interval(), m.now()) {
 			late = append(late, name)
 		}
 	}
-	b.Host("late_reports", map[string]any{"count": len(late), "extensions": late}, "the reports")
+	b.Host(field, late, source)
 }
 
 // since reads the beginning of a period somebody asks for.
@@ -346,7 +373,7 @@ func (m *Module) since(call *core.Call, text string) (time.Time, bool) {
 
 // reportOp answers the report of a period as an extension would be given it.
 func (m *Module) reportOp(call *core.Call) {
-	var a extension.ReportArgs
+	var a extform.ReportArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
@@ -367,7 +394,7 @@ func (m *Module) reportOp(call *core.Call) {
 // sendOp gives an extension the report of a period once, beside those by the
 // interval, whose progress stays as it is.
 func (m *Module) sendOp(call *core.Call) {
-	var a extension.ReportSendArgs
+	var a extform.ReportSendArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
@@ -380,7 +407,7 @@ func (m *Module) sendOp(call *core.Call) {
 	core.Extensions(m.c).Fresh(a.Extension, func() { m.sendTo(call, a, since) })
 }
 
-func (m *Module) sendTo(call *core.Call, a extension.ReportSendArgs, since time.Time) {
+func (m *Module) sendTo(call *core.Call, a extform.ReportSendArgs, since time.Time) {
 	on, _ := core.Extensions(m.c).Reporters()
 	choice, ok := on[a.Extension]
 	if !ok {
@@ -396,8 +423,8 @@ func (m *Module) sendTo(call *core.Call, a extension.ReportSendArgs, since time.
 	w := m.asked(since)
 	w.every, w.live = choice.EveryText(), choice.Live
 	m.make(w, func(r reportdoc.Report) {
-		m.hand(a.Extension, r, env, func(o extension.Outcome) {
-			call.Reply(extension.ReportTried{Taken: o.End == extension.Done, Reason: o.Reason})
+		m.hand(a.Extension, r, env, func(o extform.Outcome) {
+			call.Reply(extform.ReportTried{Taken: o.End == extform.Done, Reason: o.Reason})
 		}, func() {})
 	})
 }
@@ -405,7 +432,7 @@ func (m *Module) sendTo(call *core.Call, a extension.ReportSendArgs, since time.
 // triedOp answers how the last try by the interval ended, once none is under
 // way.
 func (m *Module) triedOp(call *core.Call) {
-	var a extension.ReportTriedArgs
+	var a extform.ReportTriedArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
@@ -426,7 +453,7 @@ func (m *Module) answer(name string) {
 	}
 	on, _ := core.Extensions(m.c).Reporters()
 	p := m.far[name]
-	out := extension.ReportTried{Taken: p.tries == 0 && !p.taken.IsZero(), Reason: p.reason}
+	out := extform.ReportTried{Taken: p.tries == 0 && !p.taken.IsZero(), Reason: p.reason}
 	if at := p.at(on[name].Interval()); !at.IsZero() {
 		out.NextAt = &at
 	}

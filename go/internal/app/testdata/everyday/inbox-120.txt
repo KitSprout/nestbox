@@ -1,0 +1,53 @@
+$ nestbox inbox
+ID                              STATE      NEXT                    FROM              TO              RECEIVED          SESSION  TEXT
+msg-01M8RDA4M0YAVJ14MAWCZS6W01  unread     next turn               docs/1            git/3           2026-12-28 17:00  git/3
+  The page on folders is ready for a look.
+msg-01M8RDA4M0YAVJ14MAWCZS6W02  unread     now                     extension:ci      git/3           2026-12-28 17:00  git/3
+  Build 214 is red: two tests fail.
+msg-01M8RDA4M0YAVJ14MAWCZS6W03  unread     at 2026-12-30 02:00     extension:backup  git             2026-12-28 17:00  git/3
+  The nightly backup finished.
+msg-01M8RDA4M0YAVJ14MAWCZS6W04  unread     ask                     person:kim        git             2026-12-28 17:00  git/1
+  Can you test the new layout?
+msg-01M8RDA4M0YAVJ14MAWCZS6W05  unread     your answer             person:kim        git             2026-12-28 17:00  git/1
+  And the one of the menu?
+msg-01M8RDA4M0YAVJ14MAWCZS6W06  unread     when open               docs/1            web/2           2026-12-28 17:00  web/2
+  Which branch is the release on?
+msg-01M8RDA4M0YAVJ14MAWCZS6W07  unread     other account           extension:ci      web/1           2026-12-28 17:00  web/1
+  Build 215 is green.
+msg-01M8RDA4M0YAVJ14MAWCZS6W08  unread     needs restart           extension:ci      notes/1         2026-12-28 17:00  notes/1
+  Build 216 is green.
+msg-01M8RDA4M0YAVJ14MAWCZS6W09  unread     manual                  web/1             git/1           2026-12-28 17:00  git/1
+  No hurry with this one.
+msg-01M8RDA4M0YAVJ14MAWCZS6W10  unread     retry 2026-12-29 17:05  git/1             extension:ci    2026-12-28 17:00  -
+  Run the tests again.
+msg-01M8RDA4M0YAVJ14MAWCZS6W11  unclaimed  next turn               git/1             web/1           2026-12-28 17:00  web/1
+  This one waits since yesterday.
+msg-01M8RDA4M0YAVJ14MAWCZS6W12  unclaimed  needs session           docs/1            git             2026-12-28 17:00  -
+  Who can check the index?
+msg-01M8RDA4M0YAVJ14MAWCZS6W13  unclaimed  session gone            docs/1            git/2           2026-12-28 17:00  git/2
+  The links are fixed.
+msg-01M8RDA4M0YAVJ14MAWCZS6W14  unclaimed  put off                 person:kim        git             2026-12-28 17:00  git/1
+  One more thing.
+msg-01M8RDA4M0YAVJ14MAWCZS6W15  unclaimed  broken off              extension:ci      git/3           2026-12-28 17:00  git/3
+  Publish the page.
+msg-01M8RDA4M0YAVJ14MAWCZS6W16  unclaimed  maybe received          extension:ci      git/3           2026-12-28 17:00  git/3
+  Build 217 is red.
+msg-01M8RDA4M0YAVJ14MAWCZS6W17  unclaimed  open failed             extension:ci      docs            2026-12-28 17:00  -
+  Build 218 is red.
+msg-01M8RDA4M0YAVJ14MAWCZS6W18  failed     -                       git/1             extension:post  2026-12-28 17:00  -
+  Send the report.
+
+needs session: no session is named for it. Ask for it in the session that should take it.
+session gone: its session is archived or has ended. Ask for it in another session.
+put off: you chose Later. Ask for it in its session.
+open failed: no new session could be opened. Ask for it in any session.
+broken off: its turn ended early; part of it may be done. Ask in its session, or in another if it is
+  archived.
+maybe received: it was sent, but its session did not report it. Ask there.
+other account: its session belongs to another account. It comes in once that account is in use.
+needs restart: its folder runs under another account. Run 'nestbox restart notes'.
+your answer: its session waits for an answer from you. Then it comes in.
+when open: its session is not open. It comes in once it is.
+manual: comes in only when you ask for it.
+unclaimed: waiting for more than 24 hours. It still comes in as NEXT says.
+failed: it could not be delivered. 'nestbox inbox read msg-01M8RDA4M0YAVJ14MAWCZS6W18' says why.

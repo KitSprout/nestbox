@@ -11,13 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/setup/purging"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/records"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
@@ -126,14 +127,19 @@ func (m *host) goesOn(run func(), at func(waited time.Duration)) (waited time.Du
 	ended := make(chan struct{})
 	go func() { defer close(ended); run() }()
 	for {
-		select {
-		case <-ended:
+		over := false
+		clocktest.Until("the command to end, or to sleep until its next look", func() bool {
+			select {
+			case <-ended:
+				over = true
+				return true
+			default:
+			}
+			next, armed := m.clk.Next()
+			return armed && next.Sub(m.clk.Now()) <= reach.PollInterval
+		})
+		if over {
 			return m.clk.Now().Sub(began)
-		default:
-		}
-		if next, armed := m.clk.Next(); !armed || next.Sub(m.clk.Now()) > entryPollInterval {
-			_ = clock.Sleep(context.Background(), clock.Real(), 100*time.Microsecond)
-			continue
 		}
 		if at != nil {
 			at(m.clk.Now().Sub(began))
@@ -776,12 +782,13 @@ func TestAPurgeThatFailsIsFinishedByTheNextOne(t *testing.T) {
 		m.cfg.EntryText = []byte("what the entry is\n")
 		m.cfg.Entry = filepath.Join(m.home, "mine")
 		m.mustRun()
-		theirs, stuck := filepath.Join(m.lay.DefaultEntry(), "notes.md"), filepath.Join(m.home, "mine", "in")
+		theirs, stuck := filepath.Join(m.lay.DefaultEntry(), "notes.md"), filepath.Join(m.home, "mine", ".claude")
 		mode := fs.FileMode(0o500)
 		if m.cfg.contents = contents; name != "the entry" {
 			mode = 0o700
 		}
-		if err := errors.Join(os.MkdirAll(m.lay.DefaultEntry(), 0o700), os.MkdirAll(stuck, 0o700), os.WriteFile(filepath.Join(stuck, "f"), nil, 0o600),
+		if err := errors.Join(os.MkdirAll(m.lay.DefaultEntry(), 0o700), os.MkdirAll(stuck, 0o700), os.WriteFile(filepath.Join(stuck, "settings.json"), nil, 0o600),
+			os.WriteFile(filepath.Join(m.home, "mine", "CLAUDE.md"), m.cfg.EntryText, 0o600),
 			os.WriteFile(theirs, nil, 0o600), os.Chmod(stuck, mode)); err != nil {
 			t.Fatal(err)
 		}

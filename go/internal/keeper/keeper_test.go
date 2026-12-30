@@ -169,6 +169,9 @@ func TestOneProcessPerFolder(t *testing.T) {
 	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap '' INT; echo r >> "+ready+"; while kill -0 $PPID 2>/dev/null; do sleep 0.05; done")}, nil)
 	old := h.waitState("a", ipc.StateRunning)
 	waitLaunches(t, ready, 1)
+	if i, err := sysProcs.Get(old.PID); err != nil || i.Run == "" || old.Run != i.Run || !old.Start.Equal(i.Start) {
+		t.Fatalf("the service is told with the start %s %q; the system says %+v, %v", old.Start, old.Run, i, err)
+	}
 	h.send(ipc.Message{Type: ipc.TypeRestart, ID: "2", Service: ipc.Folder("a"), Mode: ipc.StopGraceful})
 	h.clk.BlockUntil(1) // the stop grace timer
 	pause(50 * time.Millisecond)
@@ -323,7 +326,9 @@ func TestWardenWaitFallback(t *testing.T) {
 	l := newLayout(t)
 	h := startHarness(t, l)
 	h.hello()
-	h.startAll("1", shSpec("a", sleepy), shSpec("b", sleepy))
+	up := filepath.Join(l.Home, "b-is-up") // once its trap is set: a shell can pass over a SIGINT before
+	h.startAll("1", shSpec("a", sleepy), shSpec("b", launchLog(up, "up")))
+	waitLaunches(t, up, 1)
 	h.stop()
 
 	h2 := startHarness(t, l)
@@ -336,6 +341,7 @@ func TestWardenWaitFallback(t *testing.T) {
 	h2.waitState("b", ipc.StateStarting)
 	h2.clk.Advance(keeperStartSpacing)
 	h2.waitState("b", ipc.StateRunning)
+	waitLaunches(t, up, 2)
 	// The warden then sends a spec that differs only for b: a keeps running.
 	h2.drainEvents()
 	b2 := shSpec("b", sleepy+" #2")
@@ -837,7 +843,7 @@ func TestSecondKeeperExitsAndKillsNothing(t *testing.T) {
 		}
 	case <-within(patience):
 		cancel()
-		<-done
+		clocktest.Receive(t, "the end of the second keeper", done)
 		t.Fatal("the second keeper ran")
 	}
 	if len(sink.Find("keeper", "keeper.lock", "keeper_running", "")) != 1 {

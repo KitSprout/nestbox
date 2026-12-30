@@ -1,6 +1,7 @@
 package sessions_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/question"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -179,6 +181,28 @@ func TestSpooledSignalsArePlacedDuplicatesDroppedAcrossARestartAndFilesDeleted(t
 	}
 }
 
+// The service above a spooled signal is known by the name of its start, which the
+// signal's own time of it, read after the host's clock was set, does not tell.
+func TestASpooledSignalIsPlacedWhateverTheClockWasSetTo(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.350", nil)
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: servicePID,
+		Start: coretest.Start.Add(-28 * time.Hour), Run: "boot-b:100"})
+	w.Settle()
+	at := coretest.Start.Add(-time.Minute)
+	writeSpool(t, w.Layout, "s1", "SessionStart", at, "cse_a", nil)
+	path := filepath.Join(w.Layout.Spool(), "s1.json")
+	b, _ := os.ReadFile(path)
+	b = bytes.Replace(b, []byte(`"ppid":1,`), []byte(`"ppid":1,"run":"boot-b:100",`), 1)
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.Restart()
+	if es := w.list(false); len(es) != 1 || es[0].ID != "cse_a" {
+		t.Errorf("list %+v", es)
+	}
+}
+
 func TestEveryFolderIsBusyAfterAStartUntilTheSpoolIsRead(t *testing.T) {
 	t.Parallel()
 	// The spool path is a file at the start, so its first read fails for
@@ -304,7 +328,7 @@ func TestASessionLooksUpItsIdentityAndListsTheActiveSessions(t *testing.T) {
 		t.Errorf("whoami: %+v", who)
 	}
 	all := w.toolText("cse_a", sessions.ToolList)
-	if !strings.Contains(all, "box/web/1") || strings.Contains(all, "box/web/2 ") {
+	if !strings.Contains(all, "\nweb/1 ") || strings.Contains(all, "web/2 ") {
 		t.Fatalf("the list is not the active sessions:\n%s", all)
 	}
 	if r := w.Call(coretest.Terminal(), true, sessions.OpWhoami, nil); r.OK {
@@ -359,7 +383,7 @@ func TestTheStatusShowsEachFoldersSessionsWithTheSameAddressAndTitle(t *testing.
 	if !strings.Contains(string(b), `"address":"box/web/1"`) || !strings.Contains(string(b), `"title":"web/1"`) {
 		t.Fatalf("status %s", b)
 	}
-	if lines := w.c.Impact("web", core.ImpactRemove); len(lines) != 1 || !strings.Contains(lines[0], "box/web/1") {
+	if lines := w.c.Impact("web", core.ImpactRemove); len(lines) != 1 || !strings.Contains(lines[0], "1 session ends (web/1)") {
 		t.Fatalf("impact %v", lines)
 	}
 }
@@ -373,15 +397,15 @@ func TestARemovalSaysItsSessionsStayInTheClaudeApp(t *testing.T) {
 	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	if lines := w.c.Impact("web", core.ImpactRemove); len(lines) != 1 ||
-		lines[0] != "1 session ends (box/web/1); it stays in the Claude app, where it can be archived by hand" {
+		lines[0] != "1 session ends (web/1); it stays in the Claude app, where it can be archived by hand" {
 		t.Fatalf("removal %q", lines)
 	}
 	w.Signal("web", "cse_b", "SessionStart", nil)
 	if lines := w.c.Impact("web", core.ImpactRemove); len(lines) != 1 ||
-		lines[0] != "2 sessions end (box/web/1, box/web/2); they stay in the Claude app, where they can be archived by hand" {
+		lines[0] != "2 sessions end (web/1, web/2); they stay in the Claude app, where they can be archived by hand" {
 		t.Fatalf("removal %q", lines)
 	}
-	if lines := w.c.Impact("web", core.ImpactDisable); len(lines) != 1 || lines[0] != "2 sessions end (box/web/1, box/web/2)" {
+	if lines := w.c.Impact("web", core.ImpactDisable); len(lines) != 1 || lines[0] != "2 sessions end (web/1, web/2)" {
 		t.Fatalf("disabling %q", lines)
 	}
 }
@@ -506,6 +530,35 @@ func TestATurnThatAnotherSessionsMessageStartsHasReadItsText(t *testing.T) {
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "thanks"})
 	if w.c.Facts().ReadOthers("cse_a") {
 		t.Fatal("the user's prompt did not end the mark")
+	}
+}
+
+// What nestbox itself brings into a turn marks it as what the session reads does, until the
+// user speaks again.
+func TestATurnThatNestboxBringsOthersMessagesIntoIsMarkedUntilTheUserSpeaks(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.359", nil)
+	for _, prompt := range []string{"hello", question.DeliveryLine(1, "d1")} {
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": prompt})
+		if w.c.Facts().ReadOthers("cse_a") {
+			t.Fatalf("%q marks the turn by itself", prompt)
+		}
+		w.c.Notify(core.NotifyOthersGiven, "cse_a")
+		w.Settle()
+		w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "Read"})
+		if !w.c.Facts().ReadOthers("cse_a") {
+			t.Fatalf("%q: the turn is not marked", prompt)
+		}
+		w.Signal("web", "cse_a", "Stop", nil)
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "thanks"})
+		if w.c.Facts().ReadOthers("cse_a") {
+			t.Fatal("the user's prompt did not end the mark")
+		}
+	}
+	w.c.Notify(core.NotifyOthersGiven, "cse_gone")
+	w.Settle()
+	if w.c.Facts().ReadOthers("cse_gone") {
+		t.Error("a session that is not there is marked")
 	}
 }
 
@@ -663,6 +716,30 @@ func writeSpoolUnder(t *testing.T, lay layout.Layout, id, event string, at time.
 	}
 	if err := os.WriteFile(filepath.Join(lay.Spool(), id+".json"), b, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The end of a Claude Code that a hook of a session started, spooled at a full stop, is
+// not that session's end.
+func TestTheSpooledEndOfAClaudeCodeBelowASessionEndsNoSession(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.350", nil)
+	w.Signal("web", "cse_a", "SessionStart", map[string]string{"source": "startup"})
+	at := w.c.Now().Add(time.Second).Format(time.RFC3339Nano)
+	b := `{"v":1,"id":"e1","event":"SessionEnd","t":"` + at + `","payload":{"reason":"other"},"ancestors":[{"pid":702,"ppid":701,"claude":true},` +
+		`{"pid":701,"ppid":499,"backend_id":"cse_a","claude":true},{"pid":499,"ppid":1,"claude":true}]}`
+	if err := os.MkdirAll(w.Layout.Spool(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(w.Layout.Spool(), "e1.json"), []byte(b), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.Advance(time.Minute)
+	if left := spoolFiles(t, w.Layout); len(left) != 0 {
+		t.Errorf("spool %v", left)
+	}
+	if _, ok := w.c.Facts().Session("cse_a"); !ok {
+		t.Error("the session was ended")
 	}
 }
 

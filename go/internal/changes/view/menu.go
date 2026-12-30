@@ -10,9 +10,11 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
+	"nestbox/internal/store"
 )
 
 // Menu are the settings as the settings menu shows and changes them.
@@ -32,10 +34,13 @@ type MenuFolder struct {
 // types them, "" for none, but Own, which is the text of its file.
 type MenuSetting struct {
 	Key     string   `json:"key" doc:"the key"`
+	Label   string   `json:"label,omitempty" doc:"the name of its row, where that is not the key"`
+	Page    string   `json:"page,omitempty" doc:"the operation that answers for the page of a list whose order counts"`
 	Group   string   `json:"group,omitempty" doc:"the heading it is under; absent for those always shown first"`
 	About   string   `json:"about" doc:"what it is"`
-	Form    string   `json:"form" doc:"how its value is given: switch (true or false, or its two choices), choice, words, list, text, or table for one that is only shown"`
+	Form    string   `json:"form" doc:"how its value is given: switch (true or false, or its two choices), choice, items for a list with a page of its own, list, text, or table for one that is only shown"`
 	Choices []string `json:"choices,omitempty" doc:"what the value is picked from"`
+	Titles  []string `json:"titles,omitempty" doc:"the choices as they are shown, where that is not the value"`
 	Own     string   `json:"own,omitempty" doc:"what its own place holds, as its file writes it; absent for nothing"`
 	Value   string   `json:"value" doc:"its value in effect"`
 	From    string   `json:"from,omitempty" doc:"where that value comes from; absent when its own place holds it"`
@@ -71,7 +76,7 @@ var menuGroups = []struct {
 	{"Usage and login", []string{"usage.", "login."}},
 	{"Sessions and history", []string{"sessions.", "folders.history"}},
 	{"Connection", []string{"online."}},
-	{"Messages", []string{"inbox.", "messaging.", "rules.", "defaults.deliver", "defaults.messaging."}},
+	{"Messages", []string{"inbox.", "events.notice.", "messaging.", "rules.", "defaults.deliver", "defaults.messaging."}},
 	{"Logs and limits", []string{"limits.", "log.", "blocked."}},
 	{"Defaults for folders", []string{"defaults."}},
 	{"Other", []string{""}},
@@ -90,7 +95,7 @@ var notInMenu = []string{"folder.short", "folder.path", "folder.state", "folder.
 // request.
 func (rd *Reader) Menu(call *core.Call) {
 	call.Later()
-	core.WithBoot(rd.c, func(starts string) { rd.replyMenu(call, starts) })
+	records.WithBoot(rd.c, func(starts string) { rd.replyMenu(call, starts) })
 }
 
 func (rd *Reader) replyMenu(call *core.Call, starts string) {
@@ -148,7 +153,7 @@ func (rd *Reader) replyMenu(call *core.Call, starts string) {
 func (rd *Reader) byHand(s MenuSetting) MenuSetting {
 	s.Form, s.Choices = string(settings.FormSwitch), []string{values.ByHandOff, values.ByHandOn}
 	s.Value, s.From = values.ByHandOff, fromDefault
-	switch h, err := ccsettings.ReadHandPlugin(rd.c.Layout().UserSettings()); {
+	switch h, err := ccsettings.ReadHandPlugin(rd.c.Layout().UserSettings(), rd.c.Layout().PluginMarket()); {
 	case err != nil:
 		s.Value, s.From, s.Fixed = "", levelWords([]string{ccsettings.User.String()}), sentenceOf(err)
 	case h.On():
@@ -172,9 +177,6 @@ func (rd *Reader) menuSetting(k decl.Key, set *settings.Set, short string) MenuS
 		return s
 	}
 	form, choices := p.Form()
-	if form == settings.FormWords && !onlyWords(values.Text(k, set, short)) {
-		form, choices = settings.FormTable, nil
-	}
 	under, fromTheHost := p.Under(set)
 	if fromTheHost {
 		s.UnderFrom = fromHost
@@ -183,8 +185,23 @@ func (rd *Reader) menuSetting(k decl.Key, set *settings.Set, short string) MenuS
 		s.Nothing = claudesOwn // the option is not given
 	}
 	s.Form, s.Choices, s.Own, s.Under, s.Parent = string(form), choices, p.Own(set, short), typedCell(under), p.Parent()
+	if form == settings.FormItems {
+		s.Label, s.Page = p.Page().Label, p.Page().Op
+		if k.Scope() == decl.Host {
+			s.About = p.Page().Host + " " + s.About
+		}
+		s.Value, s.Under = itemsCell(values.Text(k, set, short)), itemsCell(under)
+	}
 	if k.Name() == values.KeyByHand {
 		return rd.byHand(s)
+	}
+	if strings.HasSuffix(k.Name(), ".notice.show_in") {
+		if open, titles := rd.openSessions(); len(open) > 0 {
+			if s.Value != "" && !slices.Contains(open, s.Value) { // what it is stays, open or not
+				open, titles = append([]string{s.Value}, open...), append([]string{s.Value}, titles...)
+			}
+			s.Form, s.Choices, s.Titles = string(settings.FormChoice), open, titles
+		}
 	}
 	if s.Own == "" {
 		s.From = s.UnderFrom
@@ -192,12 +209,31 @@ func (rd *Reader) menuSetting(k decl.Key, set *settings.Set, short string) MenuS
 	return s
 }
 
+// openSessions are the addresses of the open sessions of the account in use, without the
+// host, and these with their titles.
+func (rd *Reader) openSessions() (out, titles []string) {
+	_ = rd.c.Tx(func(tx *store.Tx) error {
+		all, err := records.Sessions(rd.c, tx)
+		all = slices.Clone(all)
+		slices.SortFunc(all, func(a, b records.SessionRecord) int { return strings.Compare(a.Address, b.Address) })
+		for _, s := range all {
+			if s.Active && s.Address != "" && rd.c.Facts().OfAccountInUse(s.Organization) {
+				address := core.Address(rd.c, s.Address)
+				out, titles = append(out, address), append(titles, strings.TrimSpace(address+"  "+s.Title))
+			}
+		}
+		return err
+	})
+	return out, titles
+}
+
 func typedCell(toml string) string { return values.Home(settings.Typed(toml)) }
 
-// onlyWords says a list holds no table.
-func onlyWords(toml string) bool {
-	var words []string
-	return json.Unmarshal([]byte(toml), &words) == nil
+// itemsCell is a list as how many items it has.
+func itemsCell(toml string) string {
+	var list []json.RawMessage
+	_ = json.Unmarshal(settings.ValueJSON(toml), &list)
+	return values.Counted(len(list), [2]string{"item", "items"})
 }
 
 // menuOf are the settings of the entry or of a folder: nestbox's keys own and

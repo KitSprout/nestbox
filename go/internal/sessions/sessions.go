@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/decl"
@@ -79,8 +80,12 @@ type Module struct {
 	// ending holds the sessions a SessionEnd ended whose process may
 	// still run: an archive from the app runs that hook before the process
 	// ends, so the archive line is read once the process is gone.
-	ending  map[string]*session
-	copies  files.Copies
+	ending map[string]*session
+	copies files.Copies
+	// spoolAt is when the last read of the spool that worked began; quiet what was read of
+	// the transcripts of sessions without a signal.
+	spoolAt time.Time
+	quiet   scan.QuietReads
 	started time.Time
 	// notices are the session processes last notified, by folder.
 	notices map[string]ProcessesNotice
@@ -128,6 +133,7 @@ func (m *Module) Start(c core.Core) error {
 	m.gone, m.held, m.deaths = map[string][]goneSession{}, map[string][]files.OpenLine{}, map[string][]time.Time{}
 	m.openedAt = map[string]time.Time{}
 	m.arcChecked, m.copies, m.started = map[string]time.Time{}, files.Copies{}, c.Now()
+	m.quiet, m.spoolAt = scan.QuietReads{}, time.Time{}
 	m.ending = map[string]*session{}
 	err := c.Tx(func(tx *store.Tx) error {
 		cs, err := loadSessions(tx, stateActive)
@@ -177,6 +183,8 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.SessionBook(book{m}))
 	c.On(core.OnNotify(core.NotifySessionOpened, core.Observe, func(any) { m.readSpool(); m.judge() }))
 	c.On(core.OnNotify(core.NotifySessionGone, core.Observe, m.onSessionGone))
+	c.On(core.OnNotify(core.NotifyOthersGiven, core.Observe, m.onOthersGiven))
+	c.On(core.OnNotify(core.NotifySessionOpening, core.Observe, func(any) { m.judge() }))
 	c.At(c.Now(), core.Observe, "sessions_background", m.endUnknown)
 	c.Handle(OpList, m.list)
 	c.Handle(OpOpened, m.listOpened)
@@ -232,6 +240,7 @@ func (m *Module) onSignal(s core.Signal) {
 		}
 		users := hooktext.FromUserAfter(sig.Prompt, cv.tr.Box == activity.BoxAnswered || cv.tr.Box == activity.BoxShown)
 		cv.tr = activity.Apply(cv.tr, sig, now)
+		runEnded := cv.tr.RunEndedAt
 		signalledAfterRun(cv, activity.SignalTime(sig, now))
 		if sig.SessionID != "" {
 			cv.localID = sig.SessionID
@@ -243,6 +252,8 @@ func (m *Module) onSignal(s core.Signal) {
 		case s.Event == "SessionEnd" && sig.Reason != "clear" && sig.Reason != "resume":
 			cv.state = stateEnded
 			cv.endedAt = activity.SignalTime(sig, now)
+			cv.tr.AtStop = runEnded.IsZero() || endsWithRun(cv, runEnded)
+			m.stopFollows(cv.folder)
 			m.ending[cv.id] = cv
 		case cv.state != stateActive:
 			cv.state = stateActive // a resumed session
@@ -559,6 +570,14 @@ func firstWords(msg string, max int) string {
 	return strings.TrimSpace(cut)
 }
 
+// onOthersGiven marks the turn of a session into which nestbox brought others' messages,
+// as one in which the session reads them itself.
+func (m *Module) onOthersGiven(session any) {
+	if id, _ := session.(string); m.sessions[id] != nil {
+		m.c.Publish(facts.SetReadOthers(id, true))
+	}
+}
+
 // readerTools are the tools whose answer carries other sessions' text:
 // nestbox's own by name, and Remote Control's reads of other sessions. The status is
 // none: of a session it has at most the title of one that waits for the user.
@@ -636,9 +655,14 @@ func (m *Module) sessionBusy(cv *session, now time.Time) (bool, time.Time) {
 // arms the next check.
 func (m *Module) judge() {
 	now := m.c.Now()
-	busy, unshown := map[string]bool{}, map[string]bool{}
+	busy, unshown, opened := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	var next time.Time
 	timeout := keyTurnTimeout.Get(m.c.Settings())
+	for _, a := range core.Opened(m.c).BeingOpened() {
+		if parts := strings.Split(a, "/"); len(parts) == 3 {
+			opened[parts[1]] = true
+		}
+	}
 	for _, cv := range m.sessions {
 		// Until the spool is read a resume may wait there unseen.
 		if m.spoolRead {
@@ -653,9 +677,30 @@ func (m *Module) judge() {
 		if m.spoolRead && activity.TimedOut(cv.tr, now, timeout) {
 			cv.tr = activity.Expire(cv.tr, now)
 			m.save(cv)
+			m.c.Notify(core.NotifyTurnEnded, cv.id)
+		}
+		if m.spoolRead {
+			tr, due, ended := activity.Unfinished(cv.tr, now, timeout)
+			if ended {
+				cv.tr = tr
+				m.save(cv)
+				m.c.Notify(core.NotifyTurnEnded, cv.id)
+			}
+			if !due.IsZero() && (next.IsZero() || due.Before(next)) {
+				next = due
+			}
 		}
 		b, at := m.sessionBusy(cv, now)
-		if b && cv.kind != kindBackground { // which no restart of the service touches
+		switch {
+		case cv.kind == kindBackground: // which no restart of the service touches
+			first := cv.created.Add(coredecl.DeliveryAckWait) // it was opened for a turn, which begins until then
+			if fresh := cv.tr.Prompted().IsZero() && first.After(now); b || fresh {
+				opened[cv.folder] = true
+				if fresh && (next.IsZero() || first.Before(next)) {
+					next = first
+				}
+			}
+		case b:
 			busy[cv.folder] = true
 			unshown[cv.folder] = unshown[cv.folder] || !m.shown(cv)
 		}
@@ -671,6 +716,7 @@ func (m *Module) judge() {
 		blind := m.running[f] && !m.c.Facts().PluginHealthy(ipc.Folder(f))
 		m.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), !ready || busy[f] || m.unregistered[f] || blind))
 		m.c.Publish(facts.SetBusyUnshown(f, unshown[f]))
+		m.c.Publish(facts.SetBusyOpened(f, opened[f]))
 	}
 	if m.recheck != nil {
 		m.recheck.Stop()
@@ -726,6 +772,9 @@ func (m *Module) save(cv *session) {
 // idle: their processes ended with it.
 func (m *Module) onService(fc facts.Change) {
 	m.serviceChanged(fc, m.c.Now())
+	if at := serviceEnds(fc, m.c.Now()); !at.IsZero() {
+		m.noteAtStop(fc.Service.Name, at)
+	}
 	s, ok := fc.New.(ipc.ServiceProc)
 	if ok && s.State == ipc.StateRunning {
 		// A hook of the new service's session that came before the
@@ -793,7 +842,7 @@ func (m *Module) endOfDisabled(folder string, now time.Time) {
 		if cv.folder != folder || cv.kind != kindService {
 			continue
 		}
-		cv.state, cv.endedAt = stateEnded, now
+		cv.state, cv.endedAt, cv.tr.AtStop = stateEnded, now, true
 		m.save(cv)
 		delete(m.sessions, id)
 		m.c.Publish(facts.SetSession(id, nil))

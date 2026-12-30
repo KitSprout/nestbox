@@ -1,0 +1,70 @@
+package messaging
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/extform"
+)
+
+func TestAnEntryOfTheSentStatusHasEveryFieldOfItsForm(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
+	base := Entry{ID: "msg-1", To: "box/web", Excerpt: "please", CreatedAt: at, ChangedAt: at, State: "unread"}
+	row := func(change func(*Entry)) string {
+		e := base
+		change(&e)
+		b, err := json.Marshal(e.row())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	const head = `{"id":"msg-1","to":"box/web","excerpt":"please","created_at":"2026-12-29T09:00:00Z",`
+	const tail = `"remote":null,"state_changed_at":"2026-12-29T09:00:00Z"}`
+	for want, change := range map[string]func(*Entry){
+		`"state":"unread","reason":null,"unclaimed":null,"next":{"what":"next_turn"},"session":null,"replies":[],`: func(e *Entry) {
+			e.Next = &extform.Next{What: extform.NextTurn}
+		},
+		`"state":"unread","reason":null,"unclaimed":null,"next":{"what":"automatic"},"session":"box/web/1","replies":[],`: func(e *Entry) {
+			e.Next, e.For, e.Addresses = &extform.Next{What: extform.NextNow}, "s", map[string]string{"s": "box/web/1"}
+		},
+		`"state":"unclaimed","reason":null,"unclaimed":{"reason":"needs_session"},"next":null,"session":null,"replies":[],`: func(e *Entry) {
+			e.State, e.Unclaimed = "unclaimed", &Unclaimed{Reason: "needs_session"}
+		},
+		`"state":"answered","reason":null,"unclaimed":null,"next":null,"session":"box/web/1","replies":[{"id":"msg-2"}],`: func(e *Entry) {
+			e.State, e.Session, e.Addresses, e.Replies = "answered", "s", map[string]string{"s": "box/web/1"}, []string{"msg-2"}
+		},
+		`"state":"failed","reason":"not_supported","unclaimed":null,"next":null,"session":null,"replies":[],`: func(e *Entry) {
+			e.State, e.NotSupported = "failed", true
+		},
+		`"state":"unclaimed","reason":"target_removed","unclaimed":{"reason":"needs_session"},"next":null,"session":null,"replies":[],`: func(e *Entry) {
+			e.State, e.TargetRemoved, e.Unclaimed = "unclaimed", true, &Unclaimed{Reason: "needs_session"}
+		},
+	} {
+		if got := row(change); got != head+want+tail {
+			t.Errorf("got\n%s\nwant\n%s", got, head+want+tail)
+		}
+	}
+}
+
+func TestRefusalsThatAreLeftOutAreCounted(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
+	got := statusText(StatusReply{Refused: []Refused{{At: at, To: "box/web", Reason: "scope"}}, refused: 6}, func(a string) string { return a })
+	if !strings.HasSuffix(got, ": scope\n... 5 more refused (a higher limit shows them)\n") {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestATitleThatOnlyRepeatsTheAddressIsNotShownBesideIt(t *testing.T) {
+	t.Parallel()
+	for _, c := range [][3]string{{"web/1", "web/1", "web/1"}, {"box/web/1", "web/1", "box/web/1"}, {"web/1", "", "web/1"},
+		{"web/1", "Fix the build", `web/1 "Fix the build"`}, {"web/11", "1", `web/11 "1"`}, {"web/1", "web/2", `web/1 "web/2"`}} {
+		if got := SenderText(c[0], c[1]); got != c[2] {
+			t.Errorf("%s titled %q is shown as %s, want %s", c[0], c[1], got, c[2])
+		}
+	}
+}

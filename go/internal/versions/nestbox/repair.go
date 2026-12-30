@@ -11,18 +11,18 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/events"
 	"nestbox/internal/layout"
+	"nestbox/internal/placing"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
 )
 
-// relied are the versions the host relies on: the running warden's,
-// bin/nestbox's target and the known-good warden.
+// relied are the versions the host relies on: the running warden's, and the known-good
+// one, which bin/nestbox names.
 func (m *Part) relied() []string {
 	out := []string{m.c.Version()}
 	if t, err := os.Readlink(m.c.Layout().Bin()); err == nil {
 		out = append(out, versionOf(t))
 	}
-	out = append(out, m.c.Facts().Keeper().KnownGoodWarden)
 	var vs []string
 	for _, v := range out {
 		if releases.ValidVersion(v) && !slices.Contains(vs, v) {
@@ -68,6 +68,7 @@ func (m *Part) repairCheck() {
 	core.Go(m.c, "nestbox.repair", 0, in, runRepair, func(out repairOut, err error) {
 		m.repairing = false
 		m.repairDone(out)
+		m.makeUpSweep()
 	})
 }
 
@@ -77,7 +78,7 @@ func runRepair(ctx context.Context, in repairIn) (repairOut, error) {
 		exe := in.lay.NestboxExe(v)
 		fi, err := os.Stat(exe)
 		if err == nil && want == "" {
-			if sum, err := fileSHA(exe); err == nil {
+			if sum, err := placing.FileSHA(exe); err == nil {
 				out.SHA[v] = sum // first sight: recorded as it is
 			}
 			continue
@@ -89,7 +90,7 @@ func runRepair(ctx context.Context, in repairIn) (repairOut, error) {
 			}
 		}
 		if err == nil {
-			if sum, e := fileSHA(exe); e == nil && (sum == want || sum == installedSHA(in.lay, v)) {
+			if sum, e := placing.FileSHA(exe); e == nil && (sum == want || sum == installedSHA(in.lay, v)) {
 				if sum != want {
 					out.SHA[v] = sum
 				}

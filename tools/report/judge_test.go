@@ -19,7 +19,7 @@ func until(d time.Duration) *time.Time { t := ago(d); return &t }
 func whole() *sources {
 	s := &sources{from: ago(48 * time.Hour), status: &hostStatus{}, history: []folderDay{{Day: "2026-12-21", Folder: "web", Restarts: 2}},
 		events: []event{}, hooks: &hookCounts{Sent: 1200, Kept: 3}, disk: []disk{{"Logs", 3.2}, {"Database", 12}}}
-	s.status.Host, s.status.Version, s.status.Claude.Version = "studio", "0.3.0", "2.1.353"
+	s.status.Host, s.status.Nestbox.Version, s.status.Claude.Version = "studio", "0.3.0", "2.1.353"
 	s.status.Folders = append(s.status.Folders, folderNow{"web", 536})
 	s.states = []folderState{
 		{Folder: "web", Since: ago(13 * time.Hour), State: "online"},
@@ -265,5 +265,20 @@ func TestUseIsNotGoodWhenAPartOfItWasNotRead(t *testing.T) {
 	s.hooks = &hookCounts{Lost: 1}
 	if a := aspectOf(judge(s, noon), "use"); a.State != look {
 		t.Errorf("what was found wrong stays: %s %q", a.State, a.Text)
+	}
+}
+
+func TestAGateRunWithoutTheRaceTestsSaysSo(t *testing.T) {
+	const said = "The tests with the race detector were left out."
+	for _, race := range []bool{false, true} {
+		runs := []testRun{{Kind: "plain", Passed: 3}}
+		if race {
+			runs = append(runs, testRun{Kind: "race", Passed: 3})
+		}
+		p := &page{}
+		judgeTests(p, &sources{tests: &testFile{Runs: runs}})
+		if strings.Contains(p.Tests.Ran, said) == race {
+			t.Errorf("race run there: %v; said %q", race, p.Tests.Ran)
+		}
 	}
 }

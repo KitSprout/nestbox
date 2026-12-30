@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -157,6 +158,9 @@ func (u *updateFake) run(w *world, c Cmd) Result {
 		if version == u.oldV && u.auto > 0 && c.Args[0] == w.l.p.Bin {
 			doc["switching_to"] = u.newV
 		}
+		if version == u.newV { // which answers in the form after that of 0.4
+			doc = map[string]any{"version": version, "schema": 2, "nestbox": map[string]any{"switch": nil, "folders_on_other_version": []any{}}}
+		}
 		return asJSON(w.t, doc)
 	}
 	if line == "folders history --json" {
@@ -167,7 +171,7 @@ func (u *updateFake) run(w *world, c Cmd) Result {
 		r := w.play(c)
 		if line == "status --verbose --json" && r.Code == 0 {
 			doc := u.decode(w, r)
-			doc["nestbox_version"] = u.newV
+			doc["nestbox"] = map[string]any{"version": u.newV}
 			return asJSON(w.t, doc)
 		}
 		return r
@@ -270,7 +274,7 @@ func (u *updateFake) olderStatus(w *world, c Cmd) Result {
 		folders = []any{}
 	}
 	return asJSON(w.t, map[string]any{"schema": 1, "folders": folders, "events": doc["events"],
-		"host": map[string]any{"name": doc["host"], "nestbox_version": runs, "system_service": doc["system_service"]}})
+		"host": map[string]any{"name": doc["host"], "nestbox_version": runs, "system_service": doc["install"].(map[string]any)["system_service"]}})
 }
 
 // newUpdateWorld is a world whose run starts with an older version.
@@ -292,10 +296,10 @@ func TestAnUpdateInAWholeRun(t *testing.T) {
 		t.Fatalf("exit %d; failed: %v", code, l.failed)
 	}
 	order := []string{"nestbox 0.4.0 version --json", "nestbox 0.5.0 version --json", "nestbox install --entry", "nestbox add " + l.p.Work,
-		"nestbox extensions add", "nestbox api send --from livecheck --id notice-1", "nestbox inbox --all --json", "launchctl bootout",
+		"nestbox extensions add", "nestbox api send --from livecheck --to work --id notice-1", "nestbox inbox --all --json", "launchctl bootout",
 		"nestbox 0.5.0 version --json", "launchctl bootstrap", "nestbox folders --json", "nestbox settings set update.nestbox auto",
 		"nestbox 0.4.0 version --json", "nestbox 0.5.0 version --json", "nestbox status --verbose --json", "nestbox inbox --all --json",
-		"nestbox extensions --json", "nestbox help all", "nestbox add " + l.p.Expire, "nestbox api send --from livecheck --id notice-1",
+		"nestbox extensions --json", "nestbox help all", "nestbox add " + l.p.Expire, "nestbox api send --from livecheck --to work --id notice-1",
 		"nestbox extensions remove", "nestbox restart work", "nestbox install", "nestbox uninstall --purge"}
 	if at := inOrder(w.calls, order); at != "" {
 		t.Fatalf("out of order at %q:\n%s", at, strings.Join(w.calls, "\n"))
@@ -474,6 +478,19 @@ func TestNewer(t *testing.T) {
 	}{{"0.5.0", "0.4.0", true}, {"0.10.0", "0.9.9", true}, {"0.4.0", "0.4.0", false}, {"0.4.9", "0.5.0", false}, {"1.0.0", "0.9.0", true}} {
 		if newer(c.a, c.b) != c.want {
 			t.Errorf("newer(%s, %s) is not %v", c.a, c.b, c.want)
+		}
+	}
+}
+
+func TestVersionIsReadFromTheFormOfBeforeAndTheOneAfter(t *testing.T) {
+	for text, want := range map[string]versionDoc{
+		`{"version":"0.4.1","switching_to":"0.5.0","other_version_in":["web"]}`:                                                   {"0.4.1", "0.5.0", []string{"web"}},
+		`{"version":"0.5.0","nestbox":{"switch":{"to":"0.5.1"},"folders_on_other_version":[{"folder":"web","version":"0.4.1"}]}}`: {"0.5.0", "0.5.1", []string{"web"}},
+		`{"version":"0.5.0","nestbox":null}`: {"0.5.0", "", nil},
+	} {
+		var got versionDoc
+		if err := json.Unmarshal([]byte(text), &got); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, %v", text, got, err)
 		}
 	}
 }

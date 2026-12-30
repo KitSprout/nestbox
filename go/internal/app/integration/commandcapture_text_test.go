@@ -51,9 +51,8 @@ var (
 		"memory_mb", "logs_mb", "sandbox", "can_bypass_confirmation", "expires", "expiry_blocked", "hook_broken",
 		"needs_restart", "other_account", "other_nestbox_version", "limited", "pending_action", "settings_rolled_back", "served_elsewhere", "adding", "new_computer", "not_read"}
 	statusSessionMembers = []string{"id", "address", "title", "activity", "last_signal_at"}
-	statusHostMembers    = []string{"schema", "host", "observed_at", "zone", "pending_changes", "sources", "not_read", "summary", "nestbox_version", "entry_sender_only",
-		"claude_update", "nestbox_update", "claude_code", "logins", "keeper", "backup",
-		"unread_messages", "blocked", "usage_recording", "link", "start_at_boot", "limits", "claude_logs_outside"}
+	statusHostMembers    = []string{"schema", "host", "observed_at", "zone", "summary", "nestbox", "claude_code", "keeper", "logins", "inbox", "extensions",
+		"changes", "folders", "events", "not_read", "usage", "backup", "install", "resources", "limits", "sources"}
 )
 
 // textRules holds a text output (not --json) to the rules above. term says
@@ -83,7 +82,8 @@ func textRules(c *decl.Command, args []string, term, wide bool, shown string) []
 			bad = append(bad, cutTimeHeads(c.List, shown)...)
 		}
 	}
-	if len(args) > 0 && (!term || wide) && !slices.Contains(args, "-q") {
+	full := len(args) > 0 && args[0] == "status" && slices.Contains(args, "-v") // which has another table
+	if len(args) > 0 && !full && (!term || wide) && !slices.Contains(args, "-q") {
 		name := args[0]
 		if heads, ok := specColumns[name]; ok && (len(args) == 1 || strings.HasPrefix(args[1], "-") || name == "status") {
 			bad = append(bad, missingHeads(heads, c, shown)...)

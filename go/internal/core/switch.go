@@ -58,7 +58,7 @@ func (w *Warden) readSwitch(told *ipc.SwitchState, id string) {
 	case told != nil && told.Result != nil && j.ID == id:
 		r := told.Result
 		j.Result = &switchlog.Result{Outcome: r.Outcome, Stage: r.Stage, Code: r.Code, Detail: r.Detail, At: switchlog.At(r.At)}
-	case held != nil && held.ID == j.ID:
+	case held != nil && held.ID == j.ID && j.Kind != switchlog.KindClaude: // whose end its writer can take back
 		j.Result = held.Result // told before
 	}
 	record := facts.SwitchRecord{Journal: j, Taken: j.Driver != nil || j.ID == w.keeper.switchID}
@@ -128,23 +128,29 @@ const (
 
 // StartFirst has the keeper start only this service until StartRest;
 // one that runs is not stopped. No hold is recorded or shown for the others.
-func (s Services) StartFirst(of ipc.Service) {
-	s.h.w.keeper.first = of
+func (s Services) StartFirst(of ipc.Service) { s.startOnly(of, false) }
+
+// StartAllBut has the keeper start every service but this one until StartRest; the
+// zero service holds none back.
+func (s Services) StartAllBut(last ipc.Service) { s.startOnly(last, true) }
+
+func (s Services) startOnly(of ipc.Service, others bool) {
+	s.h.w.keeper.first, s.h.w.keeper.others = of, others
 	s.h.w.stateDirty = true
 }
 
 // StartRest lets the other services start too.
 func (s Services) StartRest() { s.StartFirst(ipc.Service{}) }
 
-// waitForFirst are the holds, for the keeper, of the services of specs that
-// wait for the first one and have no hold of their own.
+// waitForFirst are the holds, for the keeper, of the services of specs that wait for
+// the first one, or are the last themselves, and have no hold of their own.
 func (w *Warden) waitForFirst(specs []ipc.LaunchSpec) []ipc.Hold {
 	if w.keeper.first == (ipc.Service{}) {
 		return nil
 	}
 	var out []ipc.Hold
 	for _, s := range specs {
-		if s.Service != w.keeper.first && len(w.holds[s.Service]) == 0 {
+		if (s.Service == w.keeper.first) == w.keeper.others && !w.holds.Held(s.Service) {
 			out = append(out, ipc.Hold{Service: s.Service, Module: firstModule, Reason: firstReason})
 		}
 	}
@@ -163,7 +169,7 @@ func (w *Warden) lastAnswers() {
 			break
 		}
 		select {
-		case <-w.q.wake:
+		case <-w.loop.Woken():
 		case <-ctx.Done():
 			return
 		}

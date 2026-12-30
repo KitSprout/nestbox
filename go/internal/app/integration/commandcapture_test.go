@@ -175,16 +175,16 @@ func capTable() []capForm {
 		// its own opens one.
 		{name: "claude", runs: []capRun{failing([]int{exitError}, "claude"), failing([]int{exitError}, "--json", "claude"),
 			plain("claude", "--help")}},
-		{name: "sessions history", runs: join(levels("sessions", "history"),
+		{name: "sessions history", runs: join(levels("sessions", "history"), both("sessions", "history", "-v"),
 			both("sessions", "history", "--folder", "web", "--since", "1d", "--until", "1m"),
 			[]capRun{lazy(func(s *capStage) []string { return []string{"sessions", "history", s.entryAddr} }),
 				lazy(func(s *capStage) []string { return []string{"sessions", "history", s.entryAddr, "--json"} }),
 				plain("sessions", "history", "-q"), plain("sessions", "history", "--limit", "2")},
 			atWidths("sessions", "history"))},
 		{name: "inbox", runs: join(both("inbox"), levels("inbox", "--all"),
-			both("inbox", "--folder", "web", "--state", "unread"),
+			both("inbox", "--folder", "web", "--state", "unread"), both("inbox", "--unclaimed"),
 			both("inbox", "--since", "1d", "--until", "1h"), both("inbox", "--from", "person:amy"), []capRun{plain("inbox", "-q")})},
-		{name: "inbox targets", runs: join(both("inbox", "targets"), []capRun{plain("inbox", "targets", "--json", "--fields", "target,kind")})},
+		{name: "inbox targets", runs: join(both("inbox", "targets"), []capRun{plain("inbox", "targets", "--json", "--fields", "target,via")})},
 		{name: "inbox read", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"inbox", "read", s.msgRead} }),
 			lazy(func(s *capStage) []string { return []string{"inbox", "read", s.msgRead, "--json"} }),
@@ -201,9 +201,13 @@ func capTable() []capForm {
 		{name: "api ack", runs: []capRun{failing([]int{exitNotHere}, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "later", "--reason", "no route"),
 			failing([]int{exitNotHere}, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "done", "--json"),
 			failing([]int{exitUsage}, "api", "ack", "--extension", "notes", "--id", "rep-1")}},
+		{name: "api targets", runs: []capRun{failing([]int{exitNotHere}, "api", "targets", "--extension", "notes", "--scheme", "person", "--targets", "[]"),
+			failing([]int{exitNotHere}, "api", "targets", "--extension", "notes", "--scheme", "person", "--targets", "[]", "--json")}},
 		{name: "api people", runs: []capRun{failing([]int{exitNotHere}, "api", "people", "--from", "notes"),
 			failing([]int{exitNotHere}, "api", "people", "--from", "notes", "--json")}},
 		{name: "api progress", runs: []capRun{
+			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "delivered"),
+			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "read", "--json"),
 			failing([]int{exitNotHere}, "api", "progress", "--from", "notes", "--id", "msg-nosuch", "--state", "delivered", "--note", "seen"),
 			failing([]int{exitNotHere}, "api", "progress", "--from", "notes", "--id", "msg-nosuch", "--state", "read", "--json")}},
 		{name: "changes", runs: join(both("changes"), levels("changes", "--all"), []capRun{plain("changes", "-q"), plain("changes", "--limit", "1")})},
@@ -271,7 +275,7 @@ func capTable() []capForm {
 		{name: "extensions check", runs: join(both("extensions", "check", exampleDir()), []capRun{
 			failing([]int{1}, "extensions", "check", "."), failing([]int{1}, "extensions", "check", ".", "--json"),
 			failing([]int{2}, "extensions", "check")})},
-		{name: "version", runs: join(both("version"))},
+		{name: "version", runs: append(levels("version"), plain("version", "--check"))},
 		{name: "backup", runs: levels("backup")},
 
 		// Forms that change the host, in an order that keeps each one's
@@ -410,7 +414,7 @@ func TestEveryDeclaredCommandFormIsRunAndItsOutputKeepsTheRulesOfAllOutputs(t *t
 	began := realClock.Now()
 	s := stageCapture(t)
 	staged := realClock.Now()
-	cap := newCapture(t, s.m)
+	cap := newCapture(t, s.m, s.offset)
 	defer func() {
 		t.Logf("staged in %.1fs, %d command lines run in %.1fs", staged.Sub(began).Seconds(), cap.lines,
 			realClock.Now().Sub(staged).Seconds())
@@ -547,6 +551,8 @@ func setupTestExists(t *testing.T, name string) bool {
 // was staged on it.
 type capStage struct {
 	m *host
+	// offset is that of its zone.
+	offset string
 
 	webDir, docsDir, notesDir string
 	restoreDir, transcript    string
@@ -606,8 +612,9 @@ func stageCapture(t *testing.T) *capStage {
 			t.Fatal(err)
 		}
 	}
-	m, records, session := sessionHostWith(t, plant, noNewClaude(t)...)
-	m.cmdEnv = []string{stagedZone}
+	zone, offset := stagedZone(realClock.Now())
+	m, records, session := sessionHostWith(t, plant, noNewClaude(t, zone)...)
+	m.cmdEnv = []string{"TZ=" + zone}
 	m.waitEntryOnline("online", isOnline)
 	// The first update check is done before any form runs, so every view
 	// shows its outcome.
@@ -618,7 +625,7 @@ func stageCapture(t *testing.T) *capStage {
 	}) {
 		t.Fatalf("the first update check of Claude Code did not end\n%s", m.systemServiceOutput())
 	}
-	s := &capStage{m: m}
+	s := &capStage{m: m, offset: offset}
 	m.termDelay = "0.1"
 	// A window of 120 columns, as a person's terminal often is.
 	m.termEnv = []string{"COLUMNS=120"}
@@ -799,7 +806,7 @@ func stageHistory(t *testing.T, s *capStage) {
 	now := realClock.Now().Truncate(time.Minute)
 	var rows []historyRow
 	for _, e := range list.Sessions {
-		if e.Address != s.entryAddr && e.Address != s.webAddr {
+		if !strings.HasSuffix(e.Address, "/"+s.entryAddr) && !strings.HasSuffix(e.Address, "/"+s.webAddr) {
 			continue
 		}
 		title := e.Folder + " build notes"
@@ -834,14 +841,13 @@ func (s *capStage) settleRemovals(removed ...string) {
 	}
 }
 
-// noNewClaude is quietClaudeSite and the zone of the host the expected
-// files are written in.
-func noNewClaude(t *testing.T) []string {
+// noNewClaude is quietClaudeSite and the staged host's zone.
+func noNewClaude(t *testing.T, zone string) []string {
 	t.Helper()
 	if _, err := download.Platform(); err != nil {
 		t.Skipf("no Claude Code release for this platform: %v", err)
 	}
-	return append([]string{stagedZone}, quietClaudeSite(t, activeClaude)...)
+	return append([]string{"TZ=" + zone}, quietClaudeSite(t, activeClaude)...)
 }
 
 // quietClaudeSite is the environment of a stand-in Claude Code release site
@@ -872,6 +878,36 @@ func quietClaudeSite(t *testing.T, inUse string) []string {
 		"NESTBOX_TEST_CLAUDE_FINGERPRINT=" + fakerelease.Fingerprint(site.Key)}
 }
 
-// stagedZone is the zone of the host the expected files are written in,
-// given to the system service and to every command.
-const stagedZone = "TZ=Asia/Taipei"
+// The staged host's zone, given to the system service and to every command. The expected
+// files are written in viewZone; the other one lies twelve hours away.
+const (
+	viewZone   = "Asia/Taipei"
+	viewOffset = "+08:00"
+	farZone    = "Etc/GMT+4"
+	farOffset  = "-04:00"
+)
+
+// stagedZone is the one of the two zones in which it is day at now, and its offset: what
+// is done by the hour, the daily backup and the change of the day, then lies hours away
+// from the run.
+func stagedZone(now time.Time) (zone, offset string) {
+	if h := now.UTC().Add(8 * time.Hour).Hour(); h < 6 || h >= 18 {
+		return farZone, farOffset
+	}
+	return viewZone, viewOffset
+}
+
+func TestTheStagedHostRunsByDay(t *testing.T) {
+	at := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	for end := at.Add(24 * time.Hour); at.Before(end); at = at.Add(time.Minute) {
+		zone, offset := stagedZone(at)
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		local := at.In(loc)
+		if h := local.Hour(); h < 6 || h >= 18 || local.Format("-07:00") != offset {
+			t.Fatalf("at %s: %s, offset %s", at.Format(time.RFC3339), local, offset)
+		}
+	}
+}

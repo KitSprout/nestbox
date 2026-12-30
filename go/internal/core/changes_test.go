@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/store"
@@ -135,7 +136,7 @@ func TestTheTextSaysThatTheTurnReadOtherSessions(t *testing.T) {
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, k, sessions)
 	sessions.c.Publish(facts.SetReadOthers("cse_2", true))
 	p := mustProposed(t, h, h.Tool("entry", "cse_2", coredecl.ToolPropose, proposeArgs("web", "plan")))
-	if !strings.Contains(p.Statement, ". The session that asked read other sessions' messages in the same turn.") {
+	if !strings.Contains(p.Statement, ". The session that asked was given others' messages in the same turn.") {
 		t.Fatalf("description:\n%s", p.Statement)
 	}
 }
@@ -623,8 +624,8 @@ func TestAnAppliedChangeSaysWhatIsTrueNowOfItsTarget(t *testing.T) {
 func TestAChangeConfirmedByASessionNamesItsAddressBesideTheRecordedCaller(t *testing.T) {
 	k := newModeKind()
 	sessions := &testModule{name: "sessions", start: func(c core.Core) error {
-		c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
-			return []core.SessionRecord{{ID: "cse_1", Address: "box/entry/1", Folder: "entry"}}, nil
+		c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
+			return []records.SessionRecord{{ID: "cse_1", Address: "box/entry/1", Folder: "entry"}}, nil
 		}))
 		return nil
 	}}

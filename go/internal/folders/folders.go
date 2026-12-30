@@ -114,6 +114,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.SpecPart(m.specPart))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.On(core.OnIdle(callbackContinue, m.onContinue))
+	c.On(core.OnIdleOfAll(callbackRemove, m.onContinue))
 	c.On(core.OnIdle(callbackExpiry, m.runExpiry))
 	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Judge, m.onFactOnline))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) {
@@ -198,15 +199,15 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	const source = "folders.toml"
 	// The name the warden uses; an edited setting takes effect at the next start.
-	b.Host("name", m.c.Host(), "nestbox settings")
-	b.Folder(core.EntryFolder, "short", core.EntryFolder, source)
+	b.Host("host", m.c.Host(), "nestbox settings")
+	b.Folder(core.EntryFolder, "folder", core.EntryFolder, source)
 	// The entry is never added and never expires: its members are there,
 	// empty, as every folder's are.
 	b.Folder(core.EntryFolder, "expires", nil, source)
 	b.Folder(core.EntryFolder, "expiry_blocked", nil, "the folder's expiry")
 	b.Folder(core.EntryFolder, "adding", nil, "the change that adds it")
 	for _, e := range m.list() {
-		b.Folder(e.Short, "short", e.Short, source)
+		b.Folder(e.Short, "folder", e.Short, source)
 		var exp, blocked, adding any
 		if e.Expires != nil {
 			exp = map[string]any{"at": e.Expires.At, "action": e.Expires.Action}

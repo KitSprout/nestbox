@@ -50,6 +50,8 @@ type keeperState struct {
 	// with the next desired state although they run: a restart or
 	// an apply is being carried out for them.
 	swap map[ipc.Service]bool
+	// between are the services that a restart has stopped and not started again yet.
+	between map[ipc.Service]betweenRuns
 	// firstBy is when the first desired state goes to the keeper at the
 	// latest; zero once one went.
 	firstBy time.Time
@@ -57,9 +59,10 @@ type keeperState struct {
 	// cannot be built yet, from the keeper's hello on.
 	specsBy time.Time
 	// first is the one service that may be started for now, none for every one
-	// (StartFirst); handing counts the switches of versions given to the
+	// (StartFirst), or with others the one that may not (StartAllBut); handing counts the switches of versions given to the
 	// keeper and not acknowledged yet.
 	first   ipc.Service
+	others  bool
 	handing int
 	// switchID is the switch of versions that the keeper told of last.
 	switchID string
@@ -132,15 +135,23 @@ func (w *Warden) sayHello() {
 	if w.servers.Open() {
 		w.stateDirty = true
 	}
-	for of := range w.waits {
-		w.checkIdle(of)
-	}
+	w.holds.CheckAll()
 }
 
 // KeeperMessage queues a message from the keeper for the loop; any goroutine
 // may call it.
 func (w *Warden) KeeperMessage(m ipc.Message) {
-	w.post(func() { w.handle("core.keeper", m.Type, func() { w.fromKeeper(m) }) })
+	take := func(m ipc.Message) { w.handle("core.keeper", m.Type, func() { w.fromKeeper(m) }) }
+	if b := w.lines.Add(m); b != nil {
+		w.post(func() {
+			for _, m := range w.lines.Take(b) {
+				take(m)
+			}
+		})
+	}
+	if m.Type != ipc.TypeChannelOut {
+		w.post(func() { take(m) })
+	}
 }
 
 func (w *Warden) fromKeeper(m ipc.Message) {
@@ -150,8 +161,7 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		k.helloSeen = true
 		defer w.helloIfReady()
 		w.setKeeperInfo(func(i *facts.KeeperInfo) {
-			i.Version, i.KnownGoodWarden, i.Trial = m.Version, m.KnownGoodWarden, m.KeeperTrial
-			i.WardenTrialEnds = m.WardenTrialEnds
+			i.Version, i.KnownGoodWarden = m.Version, m.KnownGoodWarden
 		})
 		w.markResponsive()
 		w.keeperSpecs(m.Specs)
@@ -176,8 +186,7 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		k.health.HealthAnswered()
 		w.readSwitchAgain()
 		w.setKeeperInfo(func(i *facts.KeeperInfo) {
-			i.Version, i.KnownGoodWarden, i.Trial = m.Version, m.KnownGoodWarden, m.KeeperTrial
-			i.WardenTrialEnds = m.WardenTrialEnds
+			i.Version, i.KnownGoodWarden = m.Version, m.KnownGoodWarden
 		})
 		w.markResponsive()
 		w.settled()
@@ -257,16 +266,17 @@ func (w *Warden) fromTheKeeper(s ipc.ServiceProc) (ipc.ServiceProc, bool) {
 	return w.serviceState(s), w.knows(s.Service)
 }
 
-// serviceState notes what its holder says of a service, and returns it with the
-// start the warden read itself.
+// serviceState notes what its holder says of a service, and returns it with its
+// start.
 func (w *Warden) serviceState(s ipc.ServiceProc) ipc.ServiceProc {
-	// The service is known by its pid and start, which the warden reads
-	// itself for a child of its holder: on Linux a start is worked out from the
-	// boot time, which moves when the clock is set, so a keeper and a warden
-	// started at different times read different ones for the same process.
-	if s.State == ipc.StateRunning && s.PID > 0 {
+	// A keeper that names the start saw it itself, whatever became of the clock
+	// since. Else the warden reads it, for a child of its holder: an earlier
+	// keeper's can be off by as much as the clock was set.
+	if s.State == ipc.StateRunning && s.PID > 0 && s.Run == "" {
 		if p, err := w.o.Proc.Get(s.PID); err == nil && w.servers.Parent(p.PPID) && !p.Start.IsZero() {
-			s.Start = p.Start
+			s.Start, s.Run = p.Start, p.Run
+		} else if was, ok := w.facts.Service(s.Service); ok && err != nil && was.Run != "" && was.PID == s.PID && was.State == s.State {
+			s.Start, s.Run = was.Start, was.Run // read before, and just ending now: the same run still
 		}
 	}
 	if !w.knows(s.Service) {
@@ -274,6 +284,7 @@ func (w *Warden) serviceState(s ipc.ServiceProc) ipc.ServiceProc {
 		return s
 	}
 	w.changed(w.facts.SetOf(facts.FactService, s.Service, s))
+	w.endBetween(s)
 	return s
 }
 
@@ -478,7 +489,7 @@ func (w *Warden) mayStart(of ipc.Service) bool {
 			return false
 		}
 	}
-	return len(w.holds[of]) == 0
+	return !w.holds.Held(of)
 }
 
 // startsService reports whether the desired state has the keeper start a
@@ -623,12 +634,13 @@ func (w *Warden) pushState() {
 	}
 	w.keeper.swap = nil
 	w.wantServers(others)
-	m := ipc.Message{Type: ipc.TypeSetState, Specs: specs, Disabled: disabled, Holds: append(w.allHolds(), w.waitForFirst(specs)...)}
+	m := ipc.Message{Type: ipc.TypeSetState, Specs: specs, Disabled: disabled, Holds: slices.Concat(w.holds.All(w.servers.KeeperHolds), w.waitForFirst(specs), w.heldBetween(specs))}
 	if last := w.keeper.lastState; last != nil && keeperlink.SameState(*last, m) {
 		return
 	}
 	w.keeper.lastState = &m
 	w.keeperSpecs(specs)
+	defer w.stopHeld()
 	w.sendKeeper(m, func(a ipc.Message) {
 		if a.Refused() {
 			// Sent again at the next health check, if nothing else

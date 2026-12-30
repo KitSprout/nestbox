@@ -117,7 +117,7 @@ func TestAVersionBelowTheMinimumGivesNoServiceAnExecutableAndRecordsOneEvent(t *
 		!strings.Contains(evs[0].What, "2.1.339") || evs[0].ToDo != "Run 'nestbox update run' to take a newer version." {
 		t.Fatalf("events %+v (install changes nothing here; update run takes a newer version)", evs)
 	}
-	if cc, _ := e.w.c.Status().Host["claude_code"].Value.(map[string]string); cc["state"] != "unavailable" {
+	if cc, _ := e.w.c.Status().Host["claude_code"].Value.(*api.ClaudeVersions); cc == nil || cc.State != "unavailable" {
 		t.Fatalf("status %+v", cc)
 	}
 	// Time passing adds no second event.

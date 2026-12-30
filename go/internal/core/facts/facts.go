@@ -36,10 +36,9 @@ const (
 	FactPathPresent     Fact        = iota + 1 // per folder: whether its path exists
 	FactSettingsVersion Fact        = iota + 1 // host: the confirmed settings version
 	FactPluginHealthy   ServiceFact = iota + 1 // whether the hook program runs
-	FactReadOthers      Fact        = iota + 1 // per session: this turn read other sessions' text
+	FactReadOthers      Fact        = iota + 1 // per session: this turn has others' text, read or brought in
 	FactPluginBehind    ServiceFact = iota + 1 // its plugin speaks an older protocol than the warden serves (written by the core)
 	FactSession         Fact        = iota + 1 // per session: its address and titles as nestbox knows them
-	FactRestartBlock    Fact        = iota + 1 // per source: a job under way that no service may be restarted during (any module writes its own)
 	FactNetwork         Fact        = iota + 1 // host: whether the network probe reaches the backend
 	FactSwitch          Fact        = iota + 1 // host: the last switch of versions as its journal had it when last read (written by the core)
 	FactClaudeInUse     Fact        = iota + 1 // host: the Claude Code version a service is started with now
@@ -48,6 +47,7 @@ const (
 	FactAccount         Fact        = iota + 1 // host: the account in use, as the hash of its organisation
 	FactStartedUnder    ServiceFact = iota + 1 // the account a running service was started under, as the same hash
 	FactBusyUnshown     Fact        = iota + 1 // per folder: whether a session of another account than the one in use keeps it busy
+	FactBusyOpened      Fact        = iota + 1 // per folder: whether a session of its that nestbox opened is busy, which no restart waits for
 )
 
 var factNames = map[Fact]string{
@@ -55,10 +55,10 @@ var factNames = map[Fact]string{
 	Fact(FactClaudeVersion): "claude_version", FactLogin: "login", FactEnabled: "enabled",
 	FactPathPresent: "path_present", FactSettingsVersion: "settings_version",
 	Fact(FactPluginHealthy): "plugin_healthy", FactReadOthers: "read_others", Fact(FactPluginBehind): "plugin_behind",
-	FactSession: "session", FactRestartBlock: "restart_block", FactNetwork: "network",
+	FactSession: "session", FactNetwork: "network",
 	FactSwitch:      "switch",
 	FactClaudeInUse: "claude_in_use", FactEnviron: "environ", Fact(FactWaitsFor): "waits_for",
-	FactAccount: "account", Fact(FactStartedUnder): "started_under", FactBusyUnshown: "busy_unshown",
+	FactAccount: "account", Fact(FactStartedUnder): "started_under", FactBusyUnshown: "busy_unshown", FactBusyOpened: "busy_opened",
 }
 
 func (f Fact) String() string { return factNames[f] }
@@ -101,12 +101,14 @@ type Verdict struct {
 	Run Run
 }
 
-// Run names one run of a service: its process id and when it started. Two of
+// Run names one run of a service: its process id, when it started and the name
+// of that start (ipc.ServiceProc.Run), "" when there is none. Two of
 // RunOf's are compared with ==. A run whose process nobody saw, a start that the
 // operating system refused among them, has no process id and the time of its end.
 type Run struct {
 	PID   int
 	Start time.Time
+	Name  string
 }
 
 // RunOf is the run of the process that a service's state names; the zero value
@@ -115,7 +117,7 @@ func RunOf(p ipc.ServiceProc) Run {
 	if p.PID == 0 {
 		return Run{}
 	}
-	return Run{PID: p.PID, Start: runTime(p.Start)}
+	return Run{PID: p.PID, Start: runTime(p.Start), Name: p.Run}
 }
 
 // EndedAt is the run that ended at a time, of which nothing else is known.
@@ -136,8 +138,6 @@ type KeeperInfo struct {
 	Since           time.Time
 	Version         string
 	KnownGoodWarden string
-	Trial           *ipc.KeeperTrial
-	WardenTrialEnds time.Time // when the warden on trial becomes known-good; zero when not known
 }
 
 // Keeper states as the warden sees them.
@@ -236,7 +236,7 @@ func equalFact(a, b any) bool {
 	case KeeperInfo:
 		y, ok := b.(KeeperInfo)
 		return ok && x.State == y.State && x.Version == y.Version && x.KnownGoodWarden == y.KnownGoodWarden &&
-			x.Since.Equal(y.Since) && x.WardenTrialEnds.Equal(y.WardenTrialEnds) && x.Trial == nil && y.Trial == nil
+			x.Since.Equal(y.Since)
 	}
 	return a == b
 }
@@ -250,7 +250,7 @@ func sameProc(a, b ipc.ServiceProc) bool {
 		be = *b.ExitCode
 	}
 	return a.Service == b.Service && a.State == b.State && a.PID == b.PID && a.PGID == b.PGID &&
-		a.Start.Equal(b.Start) && ae == be && a.Signal == b.Signal && a.Restarts == b.Restarts &&
+		a.Start.Equal(b.Start) && a.Run == b.Run && ae == be && a.Signal == b.Signal && a.Restarts == b.Restarts &&
 		a.Since.Equal(b.Since) && a.SpecID == b.SpecID
 }
 
@@ -396,6 +396,13 @@ func (f *Facts) BusyUnshown(folder string) bool {
 	return unshown
 }
 
+// BusyOpened reports whether a session of the folder that nestbox opened is busy.
+func (f *Facts) BusyOpened(folder string) bool {
+	v, _ := f.get(FactBusyOpened, folder)
+	busy, _ := v.(bool)
+	return busy
+}
+
 // Network reports whether the network probe reaches the backend, and
 // whether that is known.
 func (f *Facts) Network() (reachable, known bool) {
@@ -461,35 +468,12 @@ func (f *Facts) PluginBehind(s ipc.Service) bool {
 	return b
 }
 
-// ReadOthers reports whether the session read other sessions' text
-// in its current turn.
+// ReadOthers reports whether the session has others' text in its current turn, which
+// it read or nestbox brought in.
 func (f *Facts) ReadOthers(session string) bool {
 	v, _ := f.get(FactReadOthers, session)
 	b, _ := v.(bool)
 	return b
-}
-
-// RestartBlocked reports whether some source says a restart at once would
-// cut a job short: a login renewal waiting for its code, a running backup.
-func (f *Facts) RestartBlocked() bool {
-	for _, v := range f.values[FactRestartBlock] {
-		if b, _ := v.(bool); b {
-			return true
-		}
-	}
-	return false
-}
-
-// RestartBlockers names the sources that say so, sorted.
-func (f *Facts) RestartBlockers() []string {
-	var out []string
-	for source, v := range f.values[FactRestartBlock] {
-		if b, _ := v.(bool); b {
-			out = append(out, source.name)
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 // SwitchRecord is the value of FactSwitch: the journal, and whether the keeper
@@ -534,12 +518,6 @@ func (f *Facts) Restarting() *switchlog.Journal {
 func (f *Facts) JobsWait() bool {
 	j := f.Switching()
 	return j != nil && (j.WaitingFor == nil || j.WaitingFor.What != switchlog.WaitIdle)
-}
-
-// SetRestartBlock writes one source's view: whether a job under way keeps
-// services from restarting at once.
-func SetRestartBlock(source string, blocked bool) Update {
-	return Update{fact: FactRestartBlock, key: key{name: source}, value: blocked}
 }
 
 // declareSource adds a busy source.
@@ -635,6 +613,11 @@ func SetBusyUnshown(folder string, unshown bool) Update {
 	return Update{fact: FactBusyUnshown, key: key{name: folder}, value: unshown}
 }
 
+// SetBusyOpened writes whether a session of the folder that nestbox opened is busy.
+func SetBusyOpened(folder string, busy bool) Update {
+	return Update{fact: FactBusyOpened, key: key{name: folder}, value: busy}
+}
+
 // SetClaudeVersion writes the Claude Code version the service runs.
 func SetClaudeVersion(s ipc.Service, version string) Update {
 	return Update{fact: Fact(FactClaudeVersion), key: key{service: s}, value: version}
@@ -686,8 +669,7 @@ func SetPluginHealthy(s ipc.Service, healthy bool) Update {
 	return Update{fact: Fact(FactPluginHealthy), key: key{service: s}, value: healthy}
 }
 
-// SetReadOthers writes whether the session read other sessions'
-// text in its current turn.
+// SetReadOthers writes whether the session has others' text in its current turn.
 func SetReadOthers(session string, read bool) Update {
 	return Update{fact: FactReadOthers, key: key{name: session}, value: read}
 }

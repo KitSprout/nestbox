@@ -30,7 +30,7 @@ func driving(t *testing.T, l layout.Layout, version string, j *switchlog.Journal
 	k.cfg.Version = version
 	k.cfg.Exec = func(_ string, argv, _ []string) error { *execs = append(*execs, argv[0]); return nil }
 	k.sw.now = k.newSwitching(j)
-	t.Cleanup(k.stopTrialWatchdog)
+	t.Cleanup(k.stopHealthWatch)
 	return k, clk, execs
 }
 
@@ -106,7 +106,7 @@ func TestAfterASetIsBackThereIsNoWayButOn(t *testing.T) {
 		clk.Advance(0)
 		k.sw.wait.fire()
 		for k.leave == nil && k.sw.now != nil && k.sw.now.stop != nil {
-			(<-k.sw.jobs)()
+			clocktest.Receive(t, "the end of the job", k.sw.jobs)()
 		}
 		if k.leave == nil || readJournal(t, l).Stage != switchlog.StageKeeper {
 			t.Errorf("%s: it did not go on", name)
@@ -183,81 +183,7 @@ func TestALateResultLeavesAnotherSwitchAlone(t *testing.T) {
 	}
 }
 
-// A version that failed before is no longer listed bad once the user asks for
-// it again, nor once it works, whoever asked.
-func TestAVersionAskedForAgainIsNotBad(t *testing.T) {
-	t.Parallel()
-	for name, tc := range map[string]struct {
-		caller string
-		do     func(t *testing.T, k *keeper) error
-		bad    bool
-	}{
-		"asked for":           {switchlog.CallerUpdate, take, false},
-		"taken by an install": {switchlog.CallerInstall, take, false},
-		"taken by itself":     {switchlog.CallerAutomatic, take, true},
-		"that works": {switchlog.CallerAutomatic, func(t *testing.T, k *keeper) error {
-			k.sw.now = k.newSwitching(aSwitch(func(j *switchlog.Journal) { j.Stage = switchlog.StageStart }))
-			k.finishSwitch()
-			return nil
-		}, false},
-	} {
-		l := switchHost(t)
-		k, _, _ := driving(t, l, harnessVersion, aSwitch(func(j *switchlog.Journal) { j.Caller = tc.caller }))
-		k.sw.now = nil
-		k.versions().Bad = []string{"0.0.1", switchTo}
-		if err := tc.do(t, k); err != nil {
-			t.Fatal(name, err)
-		}
-		if got := slices.Contains(k.bad(), switchTo); got != tc.bad || !slices.Contains(k.bad(), "0.0.1") {
-			t.Errorf("%s: listed bad %v", name, k.bad())
-		}
-	}
-}
-
 func take(_ *testing.T, k *keeper) error { return k.takeSwitch(k.cfg.Layout.SwitchJournal()) }
-
-// Trials of the kind that a switch replaces: beside one that is under way a
-// switch is refused; the new version's start ends what is left of older ones;
-// and a keeper on trial stays where it is when a journal cannot be read.
-func TestASwitchBesideTrials(t *testing.T) {
-	t.Parallel()
-	l := switchHost(t)
-	k, _, _ := driving(t, l, "0.5.5", aSwitch(nil))
-	k.sw.now, k.cfg.WardenExe = nil, ownExe(t)
-	repoint(t, l.Bin(), l.NestboxExe(switchTo)) // of another keeper than this one
-	k.st.KeeperTrial = &statefile.KeeperTrial{Version: "0.5.5", Attempts: 1}
-	if err := take(t, k); err == nil || logx.CodeOf(err) != switchlog.CodeRunning {
-		t.Errorf("beside this keeper's own trial: %v", err)
-	}
-	// The warden moves bin/nestbox to a keeper that was healthy and may ask at
-	// once: its trial is over then.
-	repoint(t, l.Bin(), ownExe(t))
-	if err := take(t, k); err != nil || k.st.KeeperTrial != nil || readState(t, l).KeeperTrial != nil {
-		t.Errorf("once bin/nestbox names this keeper: %v, the trial %+v", err, k.st.KeeperTrial)
-	}
-	k.sw.now = nil
-	writeJournal(t, l, aSwitch(nil))
-	k.st.KeeperTrial = &statefile.KeeperTrial{Version: "0.5.6", From: "0.5.5", Attempts: 1, Failures: []string{"x"}} // failed, and over
-	if err := take(t, k); err != nil {
-		t.Errorf("beside another keeper's trial that is over: %v", err)
-	}
-
-	writeState(t, l, statefile.State{KeeperTrial: &statefile.KeeperTrial{Version: switchTo, From: "0.5.8", Attempts: 1}, WardenVersions: &statefile.WardenVersions{
-		KnownGood: &statefile.KnownGoodWarden{Exe: ownExe(t), Version: "0.5.8", Keeper: "0.5.8"}, Trial: &statefile.WardenTrial{Exe: ownExe(t), Version: "0.5.7", Attempts: 1}}})
-	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { j.From = "0.5.8"; handedOver(j) }))
-	found := findSwitch(t, l, switchTo)
-	if st := readState(t, l); st.KeeperTrial != nil || trialOf(st) != nil || knownGood(st).Exe != found.own {
-		t.Errorf("trials left: %+v, %+v", st.KeeperTrial, st.WardenVersions)
-	}
-
-	writeState(t, l, statefile.State{KeeperTrial: &statefile.KeeperTrial{Version: switchTo, From: "0.5.8", Attempts: 1}})
-	if err := putFile(l.SwitchJournal(), "{"); err != nil {
-		t.Fatal(err)
-	}
-	if found := findSwitch(t, l, switchTo); !found.usual || found.exec != nil {
-		t.Errorf("a keeper on trial that finds a damaged journal: %+v", found)
-	}
-}
 
 // The state is read again once the driver that was waited for has handed the
 // switch on: which file holds it depends on the stage.

@@ -21,11 +21,12 @@ import (
 	"nestbox/internal/core/refusal"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/folders"
 	"nestbox/internal/inbox"
 	"nestbox/internal/login"
 	"nestbox/internal/online"
+	"nestbox/internal/versions"
 	"nestbox/internal/versions/nestbox"
 )
 
@@ -94,8 +95,8 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 			t.Errorf("%s: exit %d, nothing sent: %s%s", c.args, code, out, errOut)
 			continue
 		}
-		if len(reqs) == 2 && c.op == coredecl.OpUpdateNw && reqs[1].Op == nestbox.OpUpdateFollow {
-			reqs = reqs[:1] // the command then stays with the update
+		if c.op == coredecl.OpUpdateNw { // the command asks how the versions stand too, and stays with the update
+			reqs = slices.DeleteFunc(reqs, func(r api.Request) bool { return r.Op == versions.OpVersion || r.Op == nestbox.OpUpdateFollow })
 		}
 		if len(reqs) != 1 || reqs[0].Op != c.op {
 			t.Errorf("%s: sent %v, want one %s", c.args, reqs, c.op)
@@ -137,8 +138,8 @@ func TestTheHelpSaysOfEveryKindOfChangeWhetherItCanBeUndone(t *testing.T) {
 	words := map[string]string{changes.KindSetting: "Settings", changes.KindClaudeSetting: "Claude Code settings", changes.KindMany: "Settings",
 		changes.KindDirectEdit: "Settings", folders.KindState: "enabling or disabling a folder", folders.KindExpiry: "expiries",
 		folders.KindAdd: "Adding", folders.KindRemove: "removing a folder", backup.KindRestore: "a restore", inbox.KindDelete: "a deletion", blocked.KindDelete: "a deletion",
-		change.KindRevert: "an earlier undoing", extension.KindSet: "what was chosen for an extension", extension.KindRemove: "removing a folder or an extension",
-		extension.KindAdd: "Adding", extension.KindUpdate: "an extension's update"}
+		change.KindRevert: "an earlier undoing", extform.KindSet: "what was chosen for an extension", extform.KindRemove: "removing a folder or an extension",
+		extform.KindAdd: "Adding", extform.KindUpdate: "an extension's update"}
 	for _, k := range decl.ChangeKindsOf(programDecls()) {
 		said, there := words[k.Name], can
 		if k.Undone == "" {

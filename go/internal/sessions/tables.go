@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/core"
+	"nestbox/internal/core/opened"
+	"nestbox/internal/core/records"
 	"nestbox/internal/sessions/activity"
 	"nestbox/internal/store"
 )
@@ -17,7 +18,7 @@ import (
 // Kinds and states of a session.
 const (
 	kindService    = "service"
-	kindBackground = "background" // opened by nestbox for a message
+	kindBackground = opened.Kind // opened by nestbox for a message
 
 	stateActive        = "active"
 	stateEnded         = "ended"
@@ -199,22 +200,27 @@ func pruneSignals(tx *store.Tx) error {
 
 // readRecords reads every recorded session for the other modules, as
 // the core's session reader.
-func (m *Module) readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
+func (m *Module) readRecords(tx *store.Tx) ([]records.SessionRecord, error) {
 	rows, err := tx.Query(`SELECT id, local_id, address, folder, title, kind, state, transcript,
 		COALESCE(json_extract(track, '$.HandClaude'), ''), COALESCE(json_extract(track, '$.Mode'), ''), created, updated, ended,
-		organization FROM sessions`)
+		organization, COALESCE(json_extract(track, '$.Ran'), ''), COALESCE(json_extract(track, '$.AtStop'), 0) FROM sessions`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []core.SessionRecord
+	var out []records.SessionRecord
 	for rows.Next() {
-		var r core.SessionRecord
+		var r records.SessionRecord
 		var c, u, e int64
+		var list string
 		if err := rows.Scan(&r.ID, &r.LocalID, &r.Address, &r.Folder, &r.Title, &r.Kind, &r.State, &r.Transcript, &r.Claude, &r.Mode, &c, &u, &e,
-			&r.Organization); err != nil {
+			&r.Organization, &list, &r.OpenAtStop); err != nil {
 			return nil, err
 		}
+		if list != "" {
+			_ = json.Unmarshal([]byte(list), &r.Turns)
+		}
+		r.OpenAtStop = r.OpenAtStop || r.State == stateActive
 		r.Active, r.Gone = r.State == stateActive, r.State == stateArchived || r.State == stateFolderRemoved
 		if _, runs := m.handPIDs[r.ID]; !runs && !(r.Kind == kindBackground && r.Active) {
 			r.Claude = ""
@@ -230,20 +236,20 @@ func (m *Module) readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
 
 // readTalks reads a folder's sessions as conversations, as the core's reader
 // of them.
-func readTalks(tx *store.Tx, folder string) ([]core.Talk, error) {
+func readTalks(tx *store.Tx, folder string) ([]records.Talk, error) {
 	rows, err := tx.Query(`SELECT `+sessionColumns+` FROM sessions WHERE folder = ? AND state <> ?`, folder, stateFolderRemoved)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []core.Talk
+	var out []records.Talk
 	for rows.Next() {
 		cv, err := scanSession(rows)
 		if err != nil {
 			return nil, err
 		}
-		t := core.Talk{ID: cv.id, LocalID: cv.localID, Open: cv.state == stateActive && cv.kind != kindHand,
-			Idle: cv.tr.Activity == activity.Idle, Said: cv.tr.SaidAt, Prompted: cv.tr.Prompted(), Started: cv.created, Mode: cv.tr.Mode,
+		t := records.Talk{ID: cv.id, LocalID: cv.localID, Open: cv.state == stateActive && cv.kind != kindHand,
+			Idle: cv.tr.Activity == activity.Idle, Waits: cv.tr.Activity == activity.Waiting, Said: cv.tr.SaidAt, Prompted: cv.tr.Prompted(), Started: cv.created, Mode: cv.tr.Mode, Turns: cv.tr.Ran,
 			Signalled: cv.tr.LastSignalAt, Ended: cv.endedAt, Archived: cv.state == stateArchived}
 		if cv.tr.AnsweredAt.After(t.Said) {
 			t.Said = cv.tr.AnsweredAt

@@ -323,11 +323,15 @@ func (l Layout) ServiceSettingsPrev(kind, name string) string {
 }
 
 // SessionsOpening is the folder of what claude --bg prints for each session that
-// nestbox opens; SessionOutput is one of its files, and SessionDebugLog the debug log
-// of such a session, in the folder of its folder's logs.
+// nestbox opens, and of the session's own settings file; SessionOutput and
+// SessionSettings are its files, and SessionDebugLog the debug log of such a session, in
+// the folder of its folder's logs.
 func (l Layout) SessionsOpening() string { return l.data("run", "opening") }
 func (l Layout) SessionOutput(short string, seq int) string {
 	return l.data("run", "opening", short+"-"+strconv.Itoa(seq)+".txt")
+}
+func (l Layout) SessionSettings(short string, seq int) string {
+	return l.data("run", "opening", short+"-"+strconv.Itoa(seq)+".json")
 }
 func (l Layout) SessionDebugLog(kind, name string, seq int) string {
 	return filepath.Join(l.ServiceLogs(kind, name), "session-"+strconv.Itoa(seq)+".log")
@@ -472,6 +476,9 @@ func (l Layout) ClaudeProjectDir(folder string) string {
 	}
 	return filepath.Join(l.ConfigDir, "projects", string(b))
 }
+
+// Unfinished ends the name of the file beside one of BridgePointers that takes its place.
+const Unfinished = ".nestbox"
 
 // BridgePointers are the files a service reads to register back as the same
 // computer: one for a service that starts with a session, and one for a

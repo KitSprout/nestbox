@@ -7,17 +7,19 @@ package inbox
 
 import (
 	"errors"
-	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/records"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/sessions"
+	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/inbox/text"
 	"nestbox/internal/logx"
@@ -38,17 +40,20 @@ func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 	default:
 		return hooktext.Piece{}
 	}
-	var due bool
+	var due, tells bool
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := m.read(tx, nil)
 		if err == nil {
-			due = len(v.due(r, t)) > 0
+			due, tells = len(dueFor(v, r, t)) > 0, r.Event == eventTurnStart && !r.Login && canTell(v, r.Session, t)
 		}
 		return err
 	})
 	if err != nil {
 		m.c.Log().WarnErr("inbox.deliver", logx.Code(err, "db_read"), "what waits for a session could not be read")
 		return hooktext.Piece{}
+	}
+	if tells && !due {
+		records.AfterLogin(m.c, func() {}) // so that the account in use is known by the end of the turn; nothing waits for it
 	}
 	if !due && r.Event == eventTurnStart && t.own == "" {
 		return hooktext.Piece{}
@@ -65,34 +70,31 @@ func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 	}}
 }
 
-func (v *view) address(session string) string {
-	for a, id := range v.ids {
-		if id == session {
-			return a
-		}
-	}
-	return ""
-}
-
-// line are the rows of nestbox's line that began the session's turn; none where another
+// lineOf are the rows of nestbox's line that began the session's turn; none where another
 // was written there since, or the turn is not nestbox's.
-func (v *view) line(session string, t *talk) []tables.Row {
-	return slices.DeleteFunc(slices.Clone(v.rows), func(r tables.Row) bool {
+func lineOf(v *view, session string, t *talk) []tables.Row {
+	return slices.DeleteFunc(slices.Clone(v.Rows), func(r tables.Row) bool {
 		return r.Receiver != session || r.Kind != t.own || r.Stage != string(plan.Sent) && r.Stage != "" || asking.ID(r.At) != t.id
 	})
 }
 
-// due are the messages that the hook's text brings in or asks about.
-func (v *view) due(r hooktext.Request, t *talk) []plan.Bring {
-	address := v.address(r.Session)
+// joined says that the line came into a turn of the session that ran already.
+func joined(v *view, session string, t *talk) bool {
+	i := slices.IndexFunc(v.In.Sessions, func(s plan.Session) bool { return v.ID(s.Address) == session })
+	return i >= 0 && v.In.Sessions[i].Turn.Runs() && v.In.Sessions[i].Turn.Began.Before(ms(t.at))
+}
+
+// dueFor are the messages that the hook's text brings in or asks about.
+func dueFor(v *view, r hooktext.Request, t *talk) []plan.Bring {
+	address := v.Address(r.Session)
 	switch {
 	case address == "":
 		return nil
 	case r.Event == eventAnswer:
-		return v.ForAnswer(address)
+		return v.ForAnswer(address, t.named...)
 	case t.own == "":
 		return v.ForTurn(address)
-	case len(v.line(r.Session, t)) == 0:
+	case len(lineOf(v, r.Session, t)) == 0:
 		return nil
 	case t.own == plan.KindDelivery:
 		return v.ForLine(address)
@@ -112,13 +114,25 @@ func (m *Module) give(tx *store.Tx, r hooktext.Request, t *talk, room int) (stri
 	if err := m.keep(tx, v, v.Plan().Changes); err != nil {
 		return "", err
 	}
-	due := v.due(r, t)
+	due := dueFor(v, r, t)
 	if r.Event == eventTurnStart && t.own != "" { // the line is taken, whatever it was for
-		for _, row := range v.line(r.Session, t) {
+		for _, row := range lineOf(v, r.Session, t) {
 			if err := tables.DropRows(tx, row.Kind, r.Session, row.Message); err != nil {
 				return "", err
 			}
 		}
+	}
+	if r.Event == eventTurnStart && t.own == plan.KindNotice {
+		var own []plan.Own
+		if len(lineOf(v, r.Session, t)) > 0 {
+			own = v.ForOwn(v.Address(r.Session))
+		}
+		if len(own) > 0 {
+			if err := tables.ForgetTold(tx, r.Session); err != nil {
+				return "", err
+			}
+		}
+		return v.Source().TellOwn(tx, own)
 	}
 	if r.Event == eventTurnStart && t.own == plan.KindQuestion {
 		return m.question(tx, v, r, due)
@@ -128,7 +142,12 @@ func (m *Module) give(tx *store.Tx, r hooktext.Request, t *talk, room int) (stri
 	case r.Event == eventAnswer:
 		none = asking.Elsewhere
 	case t.own == plan.KindDelivery:
-		head, none = asking.Delivered, asking.NoDelivery
+		switch head, none = asking.Delivered, asking.NoDelivery; {
+		case slices.ContainsFunc(lineOf(v, r.Session, t), func(row tables.Row) bool { return row.New }):
+			head = asking.Opened
+		case joined(v, r.Session, t):
+			head = asking.Joined
+		}
 	}
 	if len(due) == 0 {
 		return none, nil
@@ -141,24 +160,24 @@ func (m *Module) question(tx *store.Tx, v *view, r hooktext.Request, due []plan.
 	if len(due) == 0 {
 		return asking.Ignore, nil
 	}
-	var about []record
+	var about []stored.Record
 	for _, b := range due {
-		about = append(about, v.messages[b.Message])
+		about = append(about, v.Messages[b.Message])
 		if err := tables.SetRow(tx, tables.Row{Message: b.Message, Receiver: r.Session, Kind: plan.KindQuestion, Stage: string(plan.Handed), At: ms(m.c.Now())}); err != nil {
 			return "", err
 		}
 	}
-	return asking.Ask(r.Folder, len(due), sendersOf(about)), nil
+	return asking.Ask(r.Folder, len(due), text.Senders(from(m.c, about))), nil
 }
 
 // compose writes what is due into room characters below head.
 func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.Bring, head string, room int) (string, error) {
-	var short, full []record
+	var short, full []stored.Record
 	for _, b := range due {
 		if b.OneLine {
-			short = append(short, v.messages[b.Message])
+			short = append(short, v.Messages[b.Message])
 		} else {
-			full = append(full, v.messages[b.Message])
+			full = append(full, v.Messages[b.Message])
 		}
 	}
 	var lines []string
@@ -166,25 +185,30 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 		lines = append(lines, head)
 	}
 	if len(short) > 0 {
-		lines = append(lines, shortLine(short))
+		lines = append(lines, text.Short(from(m.c, short)))
 	}
-	_, titles := core.SessionNames(m.c, tx)
+	_, titles := records.SessionNames(m.c, tx)
 	var messages []text.Message
 	for _, x := range full {
 		var answers *Message
 		if x.Kind == KindReply && x.ReplyTo != "" {
-			if orig, err := get(tx, x.ReplyTo); err == nil {
+			if orig, err := stored.Get(tx, x.ReplyTo); err == nil {
 				answers = &orig.Message
 			}
 		}
 		messages = append(messages, text.Message{Body: x.Body, Present: func(max int) string {
 			return m.present(x.Message, titles[x.Source.ID], r.Folder, answers, max)
-		}, Alone: messaging.TooLong(x.ID, form.FromText(x.Message))})
+		}, Alone: messaging.TooLong(x.ID, core.Address(m.c, form.FromText(x.Message)))})
 	}
 	out, took, fits := text.Fit(room, lines, messages)
 	at := ms(m.c.Now())
 	m.handed(r.Session, r.ID, at)
-	aside := func(rs []record, oneLine bool) error {
+	aside := func(rs []stored.Record, oneLine bool) error {
+		if len(rs) > 0 {
+			if err := tables.DropTold(tx, sessions.Blank, v.Address(r.Session)); err != nil {
+				return err
+			}
+		}
 		for _, x := range rs {
 			if err := tables.SetRow(tx, tables.Row{Message: x.ID, Receiver: r.Session, Kind: plan.KindDelivery, Stage: string(plan.Handed), At: at, OneLine: oneLine}); err != nil {
 				return err
@@ -204,7 +228,33 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 			}
 		}
 	}
+	if t := m.talks[r.Session]; t != nil && t.own == plan.KindDelivery && r.Event == eventTurnStart {
+		if err := m.goesOn(tx, v, r.Session, full[:took], full[took:]); err != nil {
+			return "", err
+		}
+	}
+	if took > 0 { // one line tells nothing of what they wrote
+		tx.AfterCommit(func() { m.c.Notify(core.NotifyOthersGiven, r.Session) })
+	}
 	return out, aside(full[:took], false)
+}
+
+// goesOn takes the try back of the messages for which there was no room beside others that
+// are given for the first time: the line that brings them next is another one.
+func (m *Module) goesOn(tx *store.Tx, v *view, session string, given, left []stored.Record) error {
+	first := slices.ContainsFunc(given, func(r stored.Record) bool {
+		return !slices.ContainsFunc(v.In.Tried, func(t plan.Tried) bool {
+			return t.Kind == plan.KindDelivery && t.What == r.ID && t.Session == v.Address(session) && t.Times > 1
+		})
+	})
+	if !first {
+		return nil
+	}
+	var ids []string
+	for _, r := range left {
+		ids = append(ids, r.ID)
+	}
+	return tables.Untry(tx, plan.KindDelivery, session, ids...)
 }
 
 // handed notes when the text id had messages set aside, for the last few texts.
@@ -216,32 +266,13 @@ func (m *Module) handed(session, id string, at time.Time) {
 	t.texts[id] = at
 }
 
-// shortLine tells of messages by their number and their senders alone.
-func shortLine(rs []record) string {
-	return fmt.Sprintf("nestbox inbox: %d %s for this session, from %s; the content is read with inbox_read only when the user asks for it.",
-		len(rs), plural(len(rs), "unread message", "unread messages"), sendersOf(rs))
-}
-
-func sendersOf(rs []record) string {
-	var names []string
-	count := map[string]int{}
-	for _, r := range rs {
-		f := form.FromText(r.Message)
-		if count[f] == 0 {
-			names = append(names, f)
-		}
-		count[f]++
+// from are the senders of messages, as a session is told them.
+func from(c core.Core, rs []stored.Record) []string {
+	out := make([]string, len(rs))
+	for i, r := range rs {
+		out[i] = core.Address(c, form.FromText(r.Message))
 	}
-	const most = 20 // the line has room for its own words
-	for i, n := range names[:min(len(names), most)] {
-		if c := count[n]; c > 1 {
-			names[i] = fmt.Sprintf("%s x%d", n, c)
-		}
-	}
-	if n := len(names) - most; n > 0 {
-		names = append(names[:most:most], fmt.Sprintf("%d more", n))
-	}
-	return strings.Join(names, ", ")
+	return out
 }
 
 func plural(n int, one, many string) string {
@@ -262,6 +293,12 @@ func heldBy(tx *store.Tx, id string) (string, error) {
 	return "", err
 }
 
+// opensFor says whether a session is being opened for the message.
+func opensFor(tx *store.Tx, id string) (bool, error) {
+	rows, err := tables.Rows(tx)
+	return slices.ContainsFunc(rows, func(r tables.Row) bool { return r.Message == id && r.New && r.Stage == string(plan.Sent) }), err
+}
+
 // delivered is the hook's report that its text reached Claude Code: the session has
 // what it was given, until its turn ends.
 func (m *Module) delivered(call *core.Call) {
@@ -269,6 +306,10 @@ func (m *Module) delivered(call *core.Call) {
 	var a DeliveredArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
+		return
+	}
+	if notice.Hears(a.Event) {
+		m.noticed(call, a.ID)
 		return
 	}
 	at, known := m.talkOf(session).texts[a.ID]
@@ -290,9 +331,9 @@ func (m *Module) delivered(call *core.Call) {
 			if !mine(row) || !row.At.Equal(at) { // another text's has a report of its own, or none
 				continue
 			}
-			r, err := get(tx, row.Message)
+			r, err := stored.Get(tx, row.Message)
 			switch {
-			case errors.Is(err, errNoMessage):
+			case errors.Is(err, stored.ErrNoMessage):
 				continue
 			case err != nil:
 				return err
@@ -302,12 +343,12 @@ func (m *Module) delivered(call *core.Call) {
 				}
 				if r.State == StateUnread {
 					r.Notices = append(r.Notices, session)
-					r.step(Step{At: now, What: stepNotice, By: session})
+					r.Step(Step{At: now, What: stepNotice, By: session})
 					err = m.saveStatus(tx, r)
 				}
 			default:
-				r.step(Step{At: now, What: stepDelivered, By: session})
-				r.given(session, now, "")
+				r.Step(Step{At: now, What: stepDelivered, By: session})
+				r.Given(session, now, "")
 				if err = m.saveEnding(tx, r); err == nil {
 					row.Stage = string(plan.Given)
 					err = tables.SetRow(tx, row)

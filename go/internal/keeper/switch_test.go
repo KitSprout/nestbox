@@ -149,13 +149,6 @@ func TestAFailureBeforeTheServicesStop(t *testing.T) {
 				t.Errorf("the warden was told %+v", st.Result)
 			}
 			mustAlive(t, "after the failure", a)
-			bad := []string{switchTo}
-			if j.Caller == switchlog.CallerInstall || !got.Result.AgainstVersion() {
-				bad = nil
-			}
-			if got := badOf(readState(t, l)); !slices.Equal(got, bad) {
-				t.Errorf("listed bad: %v, want %v", got, bad)
-			}
 
 			if tc.stage != switchlog.StageBackup {
 				return
@@ -235,7 +228,11 @@ func TestASwitchIsRefused(t *testing.T) {
 		"a start":             {func(j *switchlog.Journal) { j.Stage = switchlog.StageStart }, switchlog.CodeNotRecorded},
 		"at a later stage":    {func(j *switchlog.Journal) { j.Stage = "polish" }, switchlog.CodeNotRecorded},
 		"of a later kind":     {func(j *switchlog.Journal) { j.Kind = "sideways" }, switchlog.CodeNotRecorded},
-		"without a set":       {func(j *switchlog.Journal) { j.Set = "" }, switchlog.CodeNotRecorded},
+		"an install's new warden": {func(j *switchlog.Journal) {
+			byInstall(j)
+			j.Kind, j.Stage = switchlog.KindRolling, switchlog.StageWarden
+		}, switchlog.CodeNotRecorded},
+		"without a set": {func(j *switchlog.Journal) { j.Set = "" }, switchlog.CodeNotRecorded},
 		"a set that is not there, to be put back": {func(j *switchlog.Journal) { j.Kind = switchlog.KindRestore },
 			switchlog.CodeNotRecorded},
 		"no such version":                  {func(j *switchlog.Journal) { j.To = "0.7.0" }, switchlog.CodeFileRefused},
@@ -296,24 +293,6 @@ func TestASwitchIsRefused(t *testing.T) {
 	if now := readState(t, l).Warden; now == nil || now.PID != warden.PID || !alive(a) {
 		t.Errorf("after the refusals: the warden %+v, was %+v; the service runs: %v", now, warden, alive(a))
 	}
-
-	// While a new warden is on trial.
-	good := placeWarden(t, l, "0.2.0")
-	if r := h.upgrade("u", good.exe, "0.2.0"); !r.OK {
-		t.Fatal(r.Error)
-	}
-	h.keeperHello()
-	if r := h.sendSwitch(aSwitch(nil)); r.OK || r.Code != switchlog.CodeRunning {
-		t.Errorf("from a warden without a hello: %+v", r)
-	}
-	h.sayHello("warden", "0.2.0")
-	h.waitTrialHello("0.2.0", 1)
-	if r := h.sendSwitch(aSwitch(nil)); r.OK || r.Code != switchlog.CodeRunning {
-		t.Errorf("during a trial: %+v", r)
-	}
-	if len(standInCalls(t, l)) != 0 {
-		t.Error("a refused switch ran something")
-	}
 }
 
 // While a switch is under way, here in its start check, nothing else begins.
@@ -325,9 +304,8 @@ func TestNothingElseBeginsDuringASwitch(t *testing.T) {
 	h.keeperHello()
 	h.sayHello("warden", switchTo)
 	h.waitSwitchState(switchlog.StageStart, false)
-	exe := placeWarden(t, l, "0.2.0").exe
-	for _, typ := range []string{ipc.TypeUpgradeWarden, ipc.TypeUpgradeKeeper, ipc.TypeSwitch} {
-		r := h.request(ipc.Message{Type: typ, ID: typ, Exe: exe, Version: "0.2.0", Journal: l.SwitchJournal()})
+	for _, typ := range []string{ipc.TypeSwitch} {
+		r := h.request(ipc.Message{Type: typ, ID: typ, Journal: l.SwitchJournal()})
 		if r.OK || r.Code != switchlog.CodeRunning {
 			t.Errorf("%s during a switch: %+v", typ, r)
 		}

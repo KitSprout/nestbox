@@ -227,7 +227,7 @@ func TestRunKillsAProgramThatTakesNoNoticeOfTheFirstSignal(t *testing.T) {
 	c.Stdout.Line = func(string) { close(ready) }
 	done := make(chan Ended, 1)
 	go func() { e, _ := Run(context.Background(), c); done <- e }()
-	<-ready
+	clocktest.Receive(t, "the program to take no notice of the signal", ready)
 	clk.Advance(time.Minute)
 	clk.BlockUntil(1) // the grace
 	clk.Advance(5*time.Second - 1)
@@ -237,7 +237,7 @@ func TestRunKillsAProgramThatTakesNoNoticeOfTheFirstSignal(t *testing.T) {
 	default:
 	}
 	clk.Advance(1)
-	if e := <-done; e.Why != AtLimit || e.Signal != syscall.SIGKILL || e.Took != time.Minute+5*time.Second || e.KillErr != nil {
+	if e := clocktest.Receive(t, "the end of the program", done); e.Why != AtLimit || e.Signal != syscall.SIGKILL || e.Took != time.Minute+5*time.Second || e.KillErr != nil {
 		t.Errorf("ended %+v", e)
 	}
 	if n := clk.Waiters(); n != 0 {

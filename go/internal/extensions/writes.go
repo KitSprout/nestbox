@@ -6,8 +6,9 @@ import (
 	"time"
 
 	"nestbox/internal/core"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
 	"nestbox/internal/extensions/tables"
+	"nestbox/internal/extform"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/settings"
@@ -17,19 +18,19 @@ import (
 
 // Write writes the row of the extension name with the record r, nil to take it away;
 // text is the manifest that it takes up, "" where the one before counts.
-func (b *book) Write(name string, r *extension.Record, text string) error {
+func (b *book) Write(name string, r *extform.Record, text string) error {
 	before, _ := b.row(name)
 	return b.write(name, r, text, before.Moving)
 }
 
 // Switch is Write with the note of a move.
-func (b *book) Switch(name string, r *extension.Record, text, moving string) error {
+func (b *book) Switch(name string, r *extform.Record, text, moving string) error {
 	return b.write(name, r, text, moving)
 }
 
 // Note notes a move of the extension's data, "" for none any more.
 func (b *book) Note(name, moving string) error {
-	return b.keep(name, func(r *extension.Row) { r.Moving = moving })
+	return b.keep(name, func(r *extform.Row) { r.Moving = moving })
 }
 
 // Moving are the extensions with such a note, by their names.
@@ -64,9 +65,9 @@ func (b *book) MaxBodyKB() int {
 	return manifest.DefaultMaxBodyKB
 }
 
-func (b *book) write(name string, r *extension.Record, text, moving string) error {
+func (b *book) write(name string, r *extform.Record, text, moving string) error {
 	before, there := b.row(name)
-	var next *extension.Row
+	var next *extform.Row
 	if r != nil {
 		rec := *r
 		rec.Settings = maps.Clone(r.Settings)
@@ -78,8 +79,8 @@ func (b *book) write(name string, r *extension.Record, text, moving string) erro
 				}
 			}
 		}
-		next = &extension.Row{Record: rec, Revision: before.Revision + 1, BuiltFrom: before.BuiltFrom, Failure: before.Failure,
-			Unsettled: before.Unsettled, Moving: moving, Manifest: before.Manifest, Credential: before.Credential}
+		next = &extform.Row{Record: rec, Revision: before.Revision + 1, BuiltFrom: before.BuiltFrom, Failure: before.Failure,
+			Unsettled: before.Unsettled, Moving: moving, Says: before.Says, Manifest: before.Manifest, Credential: before.Credential}
 		if m := rec.Messages; m != nil && m.Credential != "" {
 			next.Credential = m.Credential // made with what was chosen for them
 		}
@@ -112,12 +113,12 @@ func (b *book) write(name string, r *extension.Record, text, moving string) erro
 }
 
 // Now is the extension name as it is kept and as its files are, read in the loop.
-func (b *book) Now(name string) (*extension.Installed, extension.Row, bool) {
+func (b *book) Now(name string) (*extform.Installed, extform.Row, bool) {
 	r, ok := b.row(name)
 	if !ok {
 		return nil, r, false
 	}
-	return extension.Look(b.lay, b.host(nil), name, r), r, true
+	return disk.Look(b.lay, b.host(nil), name, r), r, true
 }
 
 // unsettled are the extensions whose data folders were left by a change that was cut
@@ -148,14 +149,14 @@ func (b *book) settle() {
 	}
 	for _, name := range names {
 		r, _ := b.row(name)
-		done, err := extension.SettleData(b.lay, name, r.Unsettled)
+		done, err := disk.SettleData(b.lay, name, r.Unsettled)
 		if err != nil {
 			b.c.Log().WarnErr("extensions.settle", logx.Code(err, "file_write"), "the data folders of an extension could not be put in order", "extension", name)
 		}
 		if !done {
 			continue // its state says so
 		}
-		if err := b.keep(name, func(r *extension.Row) { r.Unsettled = "" }); err != nil {
+		if err := b.keep(name, func(r *extform.Row) { r.Unsettled = "" }); err != nil {
 			b.c.Log().WarnErr("extensions.settle", err, "that the data folders of an extension are in order could not be recorded", "extension", name)
 			continue
 		}

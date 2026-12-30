@@ -27,6 +27,8 @@ $ nestbox backup
 
 Run a backup now, without confirmation; nestbox backup shows its result.
 
+While a new nestbox is on trial or being switched to, the backup begins once that has ended.
+
 Kind: action.
 
 ```console
@@ -51,7 +53,7 @@ Kind: change.
 
 ```console
 # Put one session's transcript back in its original place.
-$ nestbox backup restore studio/notes/3
+$ nestbox backup restore notes/3
 
 # Write a folder's sessions and memory under another path and leave the originals alone.
 $ nestbox backup restore --folder notes --to ~/restored
@@ -134,8 +136,8 @@ A list with the columns ID, STATE, FOLDER, DESCRIPTION, FROM; `-q` prints only t
 # List what waits for your answer.
 $ nestbox changes
 ID        STATE    FOLDER  DESCRIPTION                               FROM
-chg-7K3M  pending  -       defaults.messaging.scope: host -> folder  studio/entry/1
-chg-P3QX  pending  web     folder.service.extra_flags: add --beta    studio/entry/1
+chg-7K3M  pending  -       defaults.messaging.scope: host -> folder  entry/1
+chg-P3QX  pending  web     folder.service.extra_flags: add --beta    entry/1
 
 To answer one: nestbox changes confirm chg-7K3M
 
@@ -166,7 +168,7 @@ Kind: confirm.
 # Read a pending change and apply it by answering y.
 $ nestbox changes confirm chg-7K3M
 Set defaults.messaging.scope to folder now for every folder without its own (currently host).
-Asked by studio/entry/1 at 2026-12-16 20:57; expires 2026-12-17 20:57.
+Asked by entry/1 at 2026-12-16 20:57; expires 2026-12-17 20:57.
 Continue? [y/N] y
 defaults.messaging.scope is folder.
 ```
@@ -365,9 +367,11 @@ Kind: query.
 $ nestbox api people --from relay
 ```
 
-### `nestbox api progress [--from <extension>] --id <id> --state <state> [--note <text>]`
+### `nestbox api progress --message-id <id> --state <state> [--note <text>] [--extension <name>] [--id <id>] [--from <extension>]`
 
-Say how far a message an inbox extension carries to a person has come: held, delivered, read, done, answered or failed, in any order, the last kept. Run by the extension's program.
+Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, read, answered or failed, in any order, the last kept. Run by the extension's program.
+
+An extension of interface 2 gives `--message-id`, and `--extension` unless nestbox runs it; without options one JSON object with message_id, state and note is read from standard input, and the answer is that of the other requests, with --json the envelope `answer`. It has the state unclaimed too. One of interface 1 gives `--id` and `--from`, and has the state done.
 
 The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never brought into a conversation. `--note` is one line, cut at 300 characters.
 
@@ -377,14 +381,16 @@ Kind: query.
 
 | Option | Does |
 | --- | --- |
-| `--id <id>` | the message, as nestbox handed it to the extension |
-| `--state <state>` | held, delivered, read, done, answered or failed |
+| `--message-id <id>` | the message, by the id of its item |
+| `--id <id>` | the same for an extension of interface 1 |
+| `--state <state>` | held, delivered, unclaimed, read, answered or failed; for interface 1 done, and not unclaimed |
 | `--note <text>` | one line said with it |
-| `--from <extension>` | the inbox extension, by the name it is installed under |
+| `--extension <name>` | the inbox extension, by the name it is installed under |
+| `--from <extension>` | the same for an extension of interface 1 |
 
 ```console
 # Say that a message the extension relay carries has reached the person.
-$ nestbox api progress --from relay --id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --state delivered
+$ nestbox api progress --extension relay --message-id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --state delivered
 ```
 
 ### `nestbox api config [--extension <name>]`
@@ -402,6 +408,27 @@ Kind: query.
 ```console
 # Give a script the settings of the extension notes.
 $ nestbox api config --extension notes --json
+```
+
+### `nestbox api targets --scheme <scheme> --targets <json> [--extension <name>]`
+
+Register for an inbox extension whom or what sessions can write to through it: the whole list of one scheme of its manifest, in place of the one before.
+
+A name has letters and digits of any script, dots, underscores and hyphens, at most 64 characters. One that is wrong or there twice is left out and named in the answer; the others are registered. Without options one JSON object with scheme and targets is read from standard input.
+
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--scheme <scheme>` | one of the manifest's inbox.schemes |
+| `--targets <json>` | every target of the scheme; the list replaces the one before, and an empty one takes all of them out |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
+
+```console
+# Register one person for the inbox extension relay, who can be written to as person:amy.
+$ nestbox api targets --extension relay --scheme person --targets '[{"name": "amy", "title": "Amy"}]'
 ```
 
 ### `nestbox api ack --id <id> --outcome <done|later|failed> [--reason <text>] [--extension <name>]`
@@ -433,9 +460,11 @@ $ nestbox api ack --extension mail --id rep-3f9a1c77d2e04b5a61c2d3e4 --outcome l
 
 List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>. nestbox help \<name> shows the commands of one.
 
-The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer nestbox, when a message or a report was not taken, or when its background service ended 3 times in a row within 10 minutes of its start, which holds up nothing else; the reason says which.
+The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 minutes of its start or does not answer nestbox or writes to it without a pause, when the extension itself says that it does not work, when a message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the first hold up nothing else. The reason is the first of these that holds.
 
-The service column is `running`, `starting`, `restarting` (between a run that ended and the next), `off` (turned off in `nestbox extensions set`), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.
+The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), `stopped`, `off` (you turned it off or refused it), `held` (the folder it runs in gained it, and `nestbox extensions update` asks you about it), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.
+
+An extension with a health check is asked first how it stands, at most once a minute, unless you chose an interval for that. This waits at most 5 seconds, then the last answer is shown.
 
 Kind: query.
 
@@ -443,13 +472,13 @@ A list with the columns NAME, VERSION, STATE, SERVICE, REASON, DESCRIPTION; `-q`
 
 | Option | Does |
 | --- | --- |
-| `-v, --verbose` | add each background service's last lines, or how it last ended |
+| `-v, --verbose` | add what each extension said of how it stands, and each background service's last lines, or how it last ended |
 
 ```console
 # List the installed extensions and whether each can be used.
 $ nestbox extensions
 
-# Add, for each background service, since when it runs and its last lines, or how it last ended.
+# Add what each extension said of how it stands, and for each background service since when it runs and its last lines, or how it last ended.
 $ nestbox extensions -v
 ```
 
@@ -517,7 +546,7 @@ $ nestbox extensions update notes --back
 
 Show the menu of an extension's settings and of what Claude may run, with their present values; Enter on its Save row keeps the changes. A folder changed there does not move the files already in the old one. It needs a terminal of your own.
 
-For an extension with a background service the menu has the row `Runs its background service`: `no` stops it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs.
+For an extension with a background service the menu has the row `Runs its background service`: `no` stops it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs, but for one that takes the change while it runs.
 
 What is saved is one change, listed by `nestbox changes --all`; `nestbox changes revert` puts the choices before back, but for a secret setting, of which no former value is kept. In an entry session Claude can propose such a change too, and asks you; a secret setting is given here alone.
 
@@ -822,13 +851,13 @@ $ nestbox folders states --since 2026-12-01 --limit 0 --json
 
 The host's inbox: messages for its folders and sessions.
 
-### `nestbox inbox [--folder <name>] [--state <state>] [--from <sender>] [--all] [--since <time>] [--until <time>]`
+### `nestbox inbox [--folder <name>] [--state <state>] [--unclaimed] [--from <sender>] [--all] [--since <time>] [--until <time>]`
 
 List the inbox's unread and failed messages; --all adds the ended ones, newest first.
 
-A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no session is certain for it, its session is archived, you put it off at the question, its turn ended early, or its session did not say that it got it; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.
+A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.
 
-NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `your answer`, it waits for your answer there; `when open`, its session is not open; `other account` and `needs restart`, its session or its folder runs under another account; `manual`, it comes in only when you ask for it; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. It is empty for a message that nobody gets by itself. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
+NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `new session`, a new session opens for it, once fewer than `inbox.new_sessions` are at work; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, `put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for `your answer`, `when open`, `other account`, `needs restart` and `manual`. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
 
 Read, expired and failed messages are deleted after `inbox.finished_retention`.
 
@@ -839,7 +868,8 @@ A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT; `-q`
 | Option | Does |
 | --- | --- |
 | `--folder <name>` | only messages for this folder and its sessions |
-| `--state <state>` | only messages in this state: unread, read, expired or failed |
+| `--state <state>` | only messages in this state, as the list shows it: unread, unclaimed, read, answered, expired or failed |
+| `--unclaimed` | only messages that nobody has |
 | `--from <sender>` | only messages of this sender: a session's address, a folder, extension:\<name> or person:\<name> |
 | `--all` | include read and expired messages |
 | `--since <time>` | only messages received from this time or this long ago |
@@ -849,8 +879,8 @@ A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT; `-q`
 # List the messages that wait or failed.
 $ nestbox inbox
 
-# List what a folder has not read yet.
-$ nestbox inbox --folder notes --state unread
+# List a folder's messages that nobody has.
+$ nestbox inbox --folder notes --unclaimed
 
 # List at most 100 messages, ended ones included.
 $ nestbox inbox --all --limit 100
@@ -896,16 +926,16 @@ $ nestbox inbox delete msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y
 
 ### `nestbox inbox targets`
 
-List whom a session can write to: this host's folders, then each inbox extension's people.
+List whom a session can write to: this host's folders, then the targets that extensions registered.
 
-An inbox extension carries messages to people elsewhere: a session writes to `person:<name>`, or `person:<name>/<folder>` for one of their folders. Without one installed only the folders are listed.
+An inbox extension carries messages to targets of its own, such as people elsewhere: a session writes to the address in TARGET. A name that two extensions registered is written with the one that is meant, `person:<name>@<extension>`. Without one installed only the folders are listed.
 
 Kind: query.
 
-A list with the columns TARGET, KIND, VIA, TITLE; `-q` prints only the targets, one per line.
+A list with the columns TARGET, VIA, TITLE; `-q` prints only the targets, one per line.
 
 ```console
-# List this host's folders and the people each inbox extension reaches.
+# List this host's folders and the targets that extensions registered.
 $ nestbox inbox targets
 ```
 
@@ -913,7 +943,7 @@ $ nestbox inbox targets
 
 Setting up and removing nestbox on this host.
 
-### `nestbox install [--entry <path>]`
+### `nestbox install [--entry <path>] [--version <X.Y.Z>]`
 
 Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and nestbox settings set plugin.by_hand on (nestbox's tools in Claude Code sessions you open yourself).
 
@@ -921,11 +951,14 @@ The entry is nestbox's own folder: in its sessions in the Claude app you ask for
 
 Ctrl+C ends install, and the next one goes on from there. Once a change of version has begun to stop or convert something, it goes on by itself and install says so. While install waits for the login, or for a service to come online, Ctrl+C ends that wait alone.
 
+With an earlier version than the one in place, --version goes back to it. Where that version does not read the stored data, the newest saved copy that it reads takes the data's place. If anything is lost by it, or an extension does not run there, install lists it and asks first (default no); without a terminal it lists it and changes nothing.
+
 Kind: install.
 
 | Option | Does |
 | --- | --- |
 | `--entry <path>` | the absolute path of the entry's working folder, instead of nestbox-entry beside the data location; given only at install |
+| `--version <X.Y.Z>` | fetch this release from GitHub, verify it and install it, instead of the program that runs |
 
 ```console
 # Set up nestbox on this host.
@@ -942,6 +975,9 @@ Kept your CLAUDE.md; the entry runs without nestbox's text.
 Downloading Claude Code 2.1.345...
 nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
 Next: nestbox add <path>
+
+# Install the release 0.5.1.
+$ nestbox install --version 0.5.1
 ```
 
 ### `nestbox autostart on`
@@ -982,7 +1018,7 @@ Kind: install.
 
 | Option | Does |
 | --- | --- |
-| `--purge` | also delete the data location and the entry's working folder (a folder nestbox did not create stays, without what nestbox put in it) |
+| `--purge` | also delete the data location and the entry's working folder (a folder nestbox did not create, or one given by --entry that holds something of yours, stays, without nestbox's CLAUDE.md) |
 
 ```console
 # Remove nestbox and keep its data.
@@ -1018,6 +1054,8 @@ $ nestbox login
 Renew the login in this terminal: open the URL shown, log in, and paste the code at the prompt.
 
 It works over SSH too: open the URL in a browser on any device. The code has to be given within 15 minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running service restarts once, when it is idle, to use the new login. A service of another account than the new login's is not restarted, and the renewal names its folder.
+
+While a new nestbox is on trial or being switched to, the renewal begins once that has ended.
 
 If the renewal fails, the earlier login is put back, except where the macOS keychain holds it: there it cannot be copied first.
 
@@ -1094,12 +1132,12 @@ A list with the columns ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE, and 
 ```console
 # List the active sessions.
 $ nestbox sessions
-ADDRESS           TITLE            STATE    CONTEXT       CACHE  LAST ACTIVE
-studio/entry/1    entry/1 hello    working  102k (51.1%)  -      2026-12-16 20:57
-studio/journal/1  journal/1 hello  idle     45k           -      2026-12-16 20:41
+ADDRESS    TITLE            STATE    CONTEXT       CACHE  LAST ACTIVE
+entry/1    entry/1 hello    working  102k (51.1%)  -      2026-12-16 20:57
+journal/1  journal/1 hello  idle     45k           -      2026-12-16 20:41
 
 # Show one session.
-$ nestbox sessions studio/journal/1
+$ nestbox sessions journal/1
 
 # Find a folder's sessions of the last seven days, ended ones included.
 $ nestbox sessions --folder notes --since 7d
@@ -1108,7 +1146,7 @@ $ nestbox sessions --folder notes --since 7d
 $ nestbox sessions --all --title release
 ```
 
-### `nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>]`
+### `nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>] [-v]`
 
 List the sessions history, newest first; 50 rows unless --limit says otherwise. A row is written when a session's turns, context, state, title or model changed since its last row; CACHE is the time its prompt cache had left at the row's time.
 
@@ -1118,26 +1156,27 @@ nestbox looks at the active sessions every `sessions.history_interval`; what cha
 
 Kind: query.
 
-A list with the columns READ AT, ADDRESS, TITLE, STATE, MODEL, CONTEXT, CACHE; `-q` prints only the addresses, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns READ AT, ADDRESS, TITLE, STATE, MODEL, CONTEXT, CACHE, and with `-v` TURNS, FOLDER, ID; `-q` prints only the addresses, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
 | `--folder <name>` | only this folder's sessions |
 | `--since <time>` | only rows from this time or this long ago |
 | `--until <time>` | only rows up to this time or this long ago |
+| `-v, --verbose` | add the columns TURNS, FOLDER and ID; with --json every field |
 
 ```console
 # See how the sessions changed over time.
 $ nestbox sessions history
-READ AT           ADDRESS           TITLE              STATE  MODEL              CONTEXT       CACHE
-2026-12-16 21:10  studio/journal/1  journal/1 hello    ended  claude-test-model  45k           -
-2026-12-16 21:00  studio/journal/1  journal/1 hello    idle   claude-test-model  45k           -
-2026-12-16 20:50  studio/entry/1    entry/1 review...  idle   claude-haiku-5-5   102k (25.5%)  50m
-2026-12-16 20:40  studio/entry/1    -                  idle   -                  -             -
-2026-12-16 20:40  studio/journal/1  -                  idle   -                  -             -
+READ AT           ADDRESS    TITLE                     STATE  MODEL              CONTEXT       CACHE
+2026-12-16 21:10  journal/1  journal/1 hello           ended  claude-test-model  45k           -
+2026-12-16 21:00  journal/1  journal/1 hello           idle   claude-test-model  45k           -
+2026-12-16 20:50  entry/1    entry/1 review the re...  idle   claude-haiku-5-5   102k (25.5%)  50m
+2026-12-16 20:40  entry/1    -                         idle   -                  -             -
+2026-12-16 20:40  journal/1  -                         idle   -                  -             -
 
 # Follow one session over the last day.
-$ nestbox sessions history studio/web/3 --since 1d
+$ nestbox sessions history web/3 --since 1d
 ```
 
 ## settings
@@ -1174,7 +1213,7 @@ FOLDER   PERMISSION MODE  SANDBOX  MODEL   DELIVER  MESSAGING  INBOUND
 entry    default          off      opus    -        host       -
 journal  acceptEdits      off      sonnet  1 item   folder     -
 
-53 other keys are at their default; run 'nestbox settings -v' to list them.
+70 other keys are at their default; run 'nestbox settings -v' to list them.
 Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.
 
 # See one folder's settings and where each value comes from.
@@ -1293,7 +1332,7 @@ The host, its folders and the events that need you.
 
 ### `nestbox status [<name>] [-v]`
 
-Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); \<name> shows one folder.
+Show the host, each folder and the open events that need you; -v the full status: each folder in one row, sessions, events and limits as numbers, and the values at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); \<name> shows one folder.
 
 STATE is online, starting, down, disabled, missing (the path does not exist), needs_action (a cause only you can clear) or unknown (the state could not be read). REASON gives the cause in a few words, and EVENTS counts the folder's open events; `nestbox events` says what to do about them.
 
@@ -1362,27 +1401,22 @@ $ nestbox update
 
 Check for updates of Claude Code and nestbox and install them now. The Claude Code update mode is the setting update.claude (nestbox settings set update.claude auto|off).
 
-The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.
+The command follows the update to its end: it says each stage of a new nestbox, and of a new Claude Code that comes alone, as it begins and then the result, or that there is no newer one, and how Claude Code stands. Its exit code is 0 when the update is done or nothing was new, and 1 when it failed, went back, was cancelled or a check failed; a release that was refused and a switch that failed are recorded as events too. A new version of either is switched to at once: one folder tries it first, then every service restarts together, that of the folder that asked last, and turns in progress are interrupted. An update that waits for idle folders is finished at once. While a login is renewed, a backup made or the usage read, the update moves no service but one that goes back from a version that failed.
 
-A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by itself, only by this command and the tool update_run. The command fetches and checks the version while everything runs, names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.
+A new nestbox is fetched and checked while everything runs, and the extensions that cannot run on it and the folders at work are named. Until the switch begins Ctrl+C cancels the update, with exit code 1, and a restart of nestbox ends it; after that Ctrl+C ends the command alone. A version that needs all services stopped, as `nestbox update` then says, is never taken by itself, only by this command and the tool update_run. When the switch does not work, the earlier version runs again on its data as it was.
 
-Before it stops the services for such a version, the command waits for a login renewal, a backup, a usage reading or an update on trial, and first takes a newer Claude Code into use where the version needs one, at once and also without `--now`. An update that fails before the switch is told by the command and by `nestbox update`; a release or a switch that was refused, and a new Claude Code that did not work, are recorded as events too. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.
-
-As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure, or `cancelled`.
+Before the switch the command waits for a login renewal, a backup or a usage reading, and until a new Claude Code is there too, which comes with the same switch. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.
 
 Kind: action.
 
 | Option | Does |
 | --- | --- |
-| `--now` | do not wait for the folders to be idle, as with update.restart now |
-| `--no-trial` | do not wait for a new nestbox to prove itself, as with update.trial 0 |
+| `--now` | without effect: an update asked for waits for no folder |
+| `--no-trial` | without effect: an update asked for waits for no trial |
 
 ```console
 # Check both programs now instead of waiting for the next check.
 $ nestbox update run
-
-# Take a new version as fast as it goes, interrupting turns in progress.
-$ nestbox update run --now --no-trial
 ```
 
 ## usage
@@ -1431,19 +1465,30 @@ $ nestbox usage history --kind weekly_all --limit 100
 
 ## version
 
-This program's version.
+The versions of nestbox and Claude Code.
 
-### `nestbox version [--json]`
+### `nestbox version [--check] [--json]`
 
-Print this program's version, and a switch to another version that is under way; as text also one that was the last and failed, with --json also whether this is the tests' own build.
+Show the versions of nestbox and Claude Code: the one in use, a newer one that is available, the last check, a switch that is under way and how the last one went.
+
+The first line is the version of the command itself. While nestbox does not run it is all there is, with the switch that the host's record names.
+
+With `--check` both programs are looked for on their release sites first, also with `update.claude` and `update.nestbox` set to off. It counts as a check, a failed one too; nothing is downloaded, and `nestbox update run` updates.
 
 Kind: query.
 
+| Option | Does |
+| --- | --- |
+| `--check` | look for new versions of both programs first; nothing is fetched or changed |
+
 ```console
-# Print the version, as a bug report asks for it.
+# See the versions, as a bug report asks for them.
 $ nestbox version
 
-# Print it for a script.
+# Look for new versions first.
+$ nestbox version --check
+
+# Print them for a script.
 $ nestbox version --json
 ```
 

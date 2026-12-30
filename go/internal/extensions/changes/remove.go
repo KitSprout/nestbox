@@ -9,12 +9,13 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extform"
 )
 
 // planRemove says what goes with an extension and what is kept.
 func (m *Module) planRemove(r change.PlanRequest) (change.Plan, error) {
-	var c extension.RemoveContent
+	var c extform.RemoveContent
 	if err := json.Unmarshal(r.Content, &c); err != nil || c.Extension == "" {
 		return change.Plan{}, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: "The removal of an extension needs extension, its installed name."}
 	}
@@ -24,13 +25,13 @@ func (m *Module) planRemove(r change.PlanRequest) (change.Plan, error) {
 	}
 	lay := m.c.Layout()
 	d := details{From: now.Revision, Source: now.Source.Shown()}
-	if extension.Data(lay, x.Name) {
-		if d.Data = extension.DataAt(lay, x.Name, m.home); now.Moving != "" { // where it is once the move is settled
+	if disk.Data(lay, x.Name) {
+		if d.Data = disk.DataAt(lay, x.Name, m.home); now.Moving != "" { // where it is once the move is settled
 			d.Data = m.home(lay.ExtensionData(x.Name))
 		}
 	}
 	goes := []string{"its commands", "its settings", "what Claude may run"}
-	if extension.Secrets(lay, x.Name) {
+	if disk.Secrets(lay, x.Name) {
 		goes = append(goes, "its secrets")
 	}
 	if _, err := os.Stat(lay.ExtensionDataPrev(x.Name)); err == nil {
@@ -49,9 +50,9 @@ func (m *Module) planRemove(r change.PlanRequest) (change.Plan, error) {
 		lines = append(lines, "Stopped: its background service")
 	}
 	if now.Messages != nil {
-		lines = append(lines, "Messages: messages and replies not handed to it yet end as failed, and what else waits for it is deleted; what it sent stays in the inbox")
+		lines = append(lines, "Messages: messages and replies not handed to it yet end as failed, and what else waits for it is deleted; what it sent stays in the inbox, and the items of the delivery lists that name it are taken out")
 	}
-	if now.Source.Kind == extension.FromFolder {
+	if now.Source.Kind == extform.FromFolder {
 		lines = append(lines, "Not touched: the folder it runs in, "+m.home(now.Source.Address))
 	}
 	return change.Plan{Target: "extension " + x.Name, What: "remove " + x.Name, Sentence: sentence, Lines: append(lines, "Applies at once."),
@@ -61,7 +62,7 @@ func (m *Module) planRemove(r change.PlanRequest) (change.Plan, error) {
 // applyRemove stops the service, takes the row away, by which all of the extension is
 // gone for everybody, and then its files. Cut off, it goes on where it was.
 func (m *Module) applyRemove(a *change.Applying) {
-	var c extension.RemoveContent
+	var c extform.RemoveContent
 	_ = json.Unmarshal([]byte(a.Change.Content), &c)
 	d, name := detailsOf(a.Change), c.Extension
 	_, now, there := m.book.Now(name)
@@ -90,7 +91,7 @@ func (m *Module) applyRemove(a *change.Applying) {
 
 // removalEnded has the service of an extension run again whose removal was given up.
 func (m *Module) removalEnded(r confirm.Record) {
-	var c extension.RemoveContent
+	var c extform.RemoveContent
 	_ = json.Unmarshal([]byte(r.Content), &c)
 	if _, _, there := m.book.Now(c.Extension); there && r.Progress != "" {
 		m.book.Changed(c.Extension)
@@ -127,7 +128,7 @@ func (m *Module) dropRow(a *change.Applying, name string, d details) {
 		}
 		a.Step(stepRemove) // told only once it is so
 		m.files(func() error {
-			return extension.Remove(m.c.Layout(), name)
+			return disk.Remove(m.c.Layout(), name)
 		}, func(err error) {
 			if err != nil {
 				a.Fail(err)
@@ -139,7 +140,7 @@ func (m *Module) dropRow(a *change.Applying, name string, d details) {
 }
 
 func (m *Module) removed(r confirm.Record) string {
-	var c extension.RemoveContent
+	var c extform.RemoveContent
 	_ = json.Unmarshal([]byte(r.Content), &c)
 	if d := detailsOf(r); d.Data != "" {
 		return fmt.Sprintf("%s was removed; its data is kept in %s.", c.Extension, d.Data)
@@ -149,7 +150,7 @@ func (m *Module) removed(r confirm.Record) string {
 
 // removing says what a removal that is not through waits for.
 func (m *Module) removing(r confirm.Record) string {
-	var c extension.RemoveContent
+	var c extform.RemoveContent
 	_ = json.Unmarshal([]byte(r.Content), &c)
 	if r.Failures > 0 && r.Progress == stepRemove {
 		return fmt.Sprintf("%s was removed, and some of its files in %s could not be deleted yet; nestbox tries again.", c.Extension, m.home(m.c.Layout().Extension(c.Extension)))

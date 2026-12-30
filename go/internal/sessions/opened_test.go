@@ -7,6 +7,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/proc"
@@ -114,8 +115,8 @@ func TestTheVersionAnOpenedSessionRunsIsToldToTheOtherModules(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.356", nil)
 	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1", Version: "2.1.350"})
-	var got []core.SessionRecord
-	if err := w.c.Tx(func(tx *store.Tx) (err error) { got, err = core.Sessions(w.c, tx); return }); err != nil {
+	var got []records.SessionRecord
+	if err := w.c.Tx(func(tx *store.Tx) (err error) { got, err = records.Sessions(w.c, tx); return }); err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got[0].Claude != "2.1.350" || !got[0].Active {
@@ -152,9 +153,9 @@ func TestAnOpenedSessionStaysActiveWhenTheClockWasSet(t *testing.T) {
 // modules.
 func (w *world) versionHeld(id string) string {
 	w.t.Helper()
-	var got []core.SessionRecord
+	var got []records.SessionRecord
 	c := w.v.c
-	if err := c.Tx(func(tx *store.Tx) (err error) { got, err = core.Sessions(c, tx); return }); err != nil {
+	if err := c.Tx(func(tx *store.Tx) (err error) { got, err = records.Sessions(c, tx); return }); err != nil {
 		w.t.Fatal(err)
 	}
 	for _, r := range got {

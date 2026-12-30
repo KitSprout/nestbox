@@ -6,7 +6,6 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
 	"nestbox/internal/extensions/tables"
 	"nestbox/internal/ipc"
@@ -23,10 +22,13 @@ type extensionModule struct {
 	spec *ipc.LaunchSpec
 }
 
+// Extensions is that module itself, for a test of another feature that goes with it.
+func Extensions() core.Module { return extensions.New() }
+
 func (x *extensionModule) Name() string { return extensionName }
 
 func (x *extensionModule) Declare(d *decl.Decl) {
-	d.ServiceKind(extension.KindOfService)
+	d.ServiceKind(extensions.KindOfService)
 	tables.Declare(d)
 }
 

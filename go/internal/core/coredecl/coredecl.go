@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
@@ -47,13 +48,14 @@ var (
 	KeyRestart = settings.String("update.restart", RestartIdle, decl.Host, settings.OneOf(RestartIdle, RestartNow),
 		settings.Confirm(decl.AtOnce),
 		settings.Doc("After an update of Claude Code or nestbox, services restart when idle (idle) or at once, one at a time (now)."),
-		settings.Details("`now` does not wait for a turn in progress. A new nestbox that needs all services stopped does not go by "+
+		settings.Details("`now` does not wait for a turn in progress. An update that you ask for does not go by this setting: it waits for no "+
+			"turn, and restarts the services together once one of them has tried the new version. A new nestbox that needs all services stopped does not go by "+
 			"this setting: once you have asked for it, they all stop together, at once."),
 		settings.Example("now", "Move the services to a new version without waiting."))
 )
 
-// Reserved keys, of one-shot runs and timed triggers, which nestbox does not
-// have: each is declared, has no effect and is refused as reserved.
+// Reserved keys, of one-shot runs, summaries and timed triggers, which nestbox does not
+// have, and of who starts it at boot, which nothing else can do yet: each is declared, has no effect and is refused as reserved.
 var (
 	KeyRunsTimeout = settings.Duration("runs.timeout", "10m", decl.Host, settings.Confirm(decl.AtOnce),
 		settings.Reserved("nestbox has no one-shot runs; setting it is refused"),
@@ -64,6 +66,15 @@ var (
 	KeyRunsPerFolder = settings.Int("runs.per_folder", 1, decl.Host, settings.Confirm(decl.AtOnce),
 		settings.Reserved("nestbox has no one-shot runs; setting it is refused"),
 		settings.Doc("How many one-shot runs a folder has at a time."))
+	KeySummariesWhen = settings.String("summaries.when", "off", decl.Host, settings.Confirm(decl.AtOnce),
+		settings.Reserved("nestbox makes no summaries; setting it is refused"),
+		settings.Doc("When sessions are summarized."))
+	KeySummariesMaxCost = settings.Float("summaries.max_cost_usd", 1, decl.Host, settings.Confirm(decl.AtOnce),
+		settings.Reserved("nestbox makes no summaries; setting it is refused"),
+		settings.Doc("The cost cap of all summaries of a day, in US dollars."))
+	KeyStartAtBoot = settings.String("provider.start_at_boot", "nestbox", decl.Host, settings.Confirm(decl.AtOnce),
+		settings.Reserved("nothing but nestbox can do it yet; setting it is refused"),
+		settings.Doc("Who starts the services when the computer starts."))
 	KeySchedule = settings.Items("rules.schedule", []any{}, decl.Rules,
 		settings.Reserved("nestbox has no timed triggers; setting it is refused"),
 		settings.Doc("The [[schedule]] tables: timed triggers, each naming a folder and a task."))
@@ -85,7 +96,7 @@ const (
 	OpList     = "changes_list"
 	OpShow     = "changes_show"
 	OpStatus   = "changes_status"
-	OpUpdate   = "version_show"
+	OpUpdate   = "update_show"
 	OpUpdateNw = "update_run"
 	OpToolCall = "tool_call"
 	OpSignal   = "hook_signal"
@@ -127,11 +138,19 @@ var FormerTools = map[string]string{
 }
 
 // SignalArgs are the arguments of a hook signal. ID is the hook's own id
-// for it, which a spooled copy of the same signal carries too.
+// for it, which a spooled copy of the same signal carries too, and T when the hook
+// began, which an earlier plugin does not say.
 type SignalArgs struct {
 	Event   string          `json:"event"`
 	ID      string          `json:"id,omitempty"`
+	T       time.Time       `json:"t,omitzero"`
 	Payload json.RawMessage `json:"payload,omitempty"`
+}
+
+// SignalReply acknowledges a hook signal. Tells says, at the end of a turn, that
+// there may be something to show the user, which the hook then asks for.
+type SignalReply struct {
+	Tells bool `json:"tells,omitempty"`
 }
 
 // ToolCallArgs are the arguments of a tool call.
@@ -167,7 +186,7 @@ type UpdateRow struct {
 // UpdateArgs are the options of update_run, for the updates it starts or
 // finds waiting.
 type UpdateArgs struct {
-	Now     bool `json:"now,omitempty"`      // do not wait for idle, as update.restart now
+	Now     bool `json:"now,omitempty"`      // without effect: an update asked for does not wait for idle
 	NoTrial bool `json:"no_trial,omitempty"` // as update.trial 0
 }
 
@@ -180,7 +199,7 @@ var ops = []decl.Op{
 	{Name: OpPropose, Kind: decl.Change, Args: change.ProposeArgs{}, Reply: change.Proposed{},
 		Doc: "Propose a nestbox change, of any kind that a session can ask for."},
 	{Name: OpConfirm, Kind: decl.Change, Args: change.ConfirmArgs{}, Reply: change.StateReply{},
-		Doc: "Confirm a pending change: from the entry with its text, which Claude Code's question showed, from a terminal after the yes."},
+		Doc: "Confirm a pending change: from the session that asked for it, or one of the entry, with its text, which Claude Code's question showed, from a terminal after the yes."},
 	{Name: OpReject, Kind: decl.Change, Args: change.IDArgs{}, Reply: change.StateReply{},
 		Doc: "Withdraw or reject a pending change."},
 	{Name: OpDisplay, Kind: decl.Change, Args: change.IDArgs{}, Reply: change.Proposed{},
@@ -192,12 +211,12 @@ var ops = []decl.Op{
 	{Name: OpStatus, Kind: decl.Query, Args: change.StatusArgs{}, Reply: change.StateReply{},
 		Doc: "Read a change's state, as recorded, without asking again."},
 	{Name: OpUpdate, Kind: decl.Query, Args: struct{}{}, Reply: UpdateReply{},
-		Doc: "Show the versions, the channel and the update state of Claude Code and nestbox."},
+		Doc: "Show the update state of Claude Code and nestbox as nestbox update prints it."},
 	{Name: OpUpdateNw, Kind: decl.Action, Unattended: true, Args: UpdateArgs{}, Reply: UpdateReply{},
 		Doc: "Check for and start updates of Claude Code and nestbox now."},
 	{Name: OpToolCall, Kind: decl.ToolCall, Args: ToolCallArgs{}, Reply: json.RawMessage{},
 		Doc: "Carry out one call of a session tool."},
-	{Name: OpSignal, Kind: decl.HookRequest, Args: SignalArgs{}, Reply: struct{}{},
+	{Name: OpSignal, Kind: decl.HookRequest, Args: SignalArgs{}, Reply: SignalReply{},
 		Doc: "Take one hook signal; it is acknowledged when it is queued."},
 	{Name: OpQuestion, Kind: decl.HookRequest, Args: change.IDArgs{}, Reply: change.QuestionReply{},
 		Doc: "Give the text of a pending change for the question that Claude Code asks before changes_confirm runs."},
@@ -216,18 +235,19 @@ var tools = []decl.Tool{
 	{Name: ToolPropose, Op: OpPropose, Render: change.RenderProposed, Alone: "each kind of change has a command of its own", Confirm: decl.Propose, EntryOnly: true, Group: "changes",
 		Description: "Propose a nestbox change, which waits until the user says yes to changes_confirm: settings asked for together are one change of the kind settings, " +
 			"with one question, and undoing a change is one of the kind change_revert.", Proposes: true},
-	{Name: ToolConfirm, Op: OpConfirm, Command: "changes confirm", Confirm: decl.Asks, EntryOnly: true, Group: "changes",
+	{Name: ToolConfirm, Op: OpConfirm, Command: "changes confirm", Confirm: decl.Asks, OwnOnly: true, Group: "changes",
 		Description: "Confirm a pending nestbox change by its id: Claude Code shows the user the change and asks, " +
-			"so call it at once, without asking them first; status shows when an added folder's service is online.",
+			"so call it at once, without asking them first; outside the entry it takes only what this session asked for with inbox_subscribe or " +
+			"inbox_unsubscribe; status shows when an added folder's service is online.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},` +
 			`"change":{"type":"string","description":"Leave it out: nestbox puts in the change's text."},` +
 			`"details":{"type":"string","description":"As change."}},"required":["id"]}`)},
-	{Name: ToolReject, Op: OpReject, Command: "changes reject", Confirm: decl.NoConfirm, EntryOnly: true, Group: "changes",
-		Description: "Withdraw or reject a pending nestbox change by its id.",
+	{Name: ToolReject, Op: OpReject, Command: "changes reject", Confirm: decl.NoConfirm, OwnOnly: true, Group: "changes",
+		Description: "Withdraw or reject a pending nestbox change by its id, outside the entry only one that this session asked for.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
 	{Name: ToolCheckUpdate, Op: OpUpdateNw, Command: "update run", Confirm: decl.NoConfirm, Group: "update",
-		Description: "Check for and start updates of Claude Code and nestbox now; folders switch as update.restart says, but a " +
-			"nestbox that needs all services stopped is switched to at once and interrupts every turn; results come later in status and events.",
+		Description: "Check for and start updates of Claude Code and nestbox now; a new version of either is switched to at once, which restarts every " +
+			"service, the asking folder's last, and interrupts turns in progress; results come later in status and events.",
 		Schema: json.RawMessage(`{"type":"object","properties":{}}`)},
 }
 
@@ -251,7 +271,7 @@ var commands = []decl.Command{
 			FooterWhen: map[string]string{"state": "pending"},
 			Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"}, {Head: "FOLDER", Field: "folder"},
 				{Head: "DESCRIPTION", Field: "what", Sentence: true, Note: "reverted_by", NoteLabel: "reverted by"},
-				{Head: "FROM", Field: "source", Key: true}}}},
+				{Head: "FROM", Field: "source", Key: true, Address: true}}}},
 	{Name: "changes show", JSON: change.RecordReply{}, Schema: 3, Answer: change.AnswerRecord, Brief: "show one change and its state",
 		Examples: []decl.Example{
 			{Line: "nestbox changes show chg-7K3M", Doc: "See what a change does, who asked for it, when it takes effect and its state."},
@@ -296,31 +316,30 @@ var commands = []decl.Command{
 			"until then the folders it still waits for are named here and in `nestbox version`.",
 		Synopsis: "nestbox update", Kind: decl.CommandQuery, Op: OpUpdate, Group: "update",
 		Render: renderJSON, Help: "Show the versions, the channel and the update state of Claude Code and nestbox."},
-	{Name: "update run", Brief: "check and update Claude Code and nestbox now",
+	{Name: "update run", JSON: api.UpdateResult{}, Schema: 2, TextOfReply: true, NoFields: true,
+		JSONNote: "It is given once the update has ended, or the command before it, also where the exit code is not 0. An object with `error` stands for a request that nestbox did not take.",
+		Brief:    "check and update Claude Code and nestbox now",
 		Examples: []decl.Example{
 			{Line: "nestbox update run", Doc: "Check both programs now instead of waiting for the next check."},
-			{Line: "nestbox update run --now --no-trial", Doc: "Take a new version as fast as it goes, interrupting turns in progress."},
 		},
-		Details: "The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem " +
-			"in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. Every service moves to the new version of either program by itself once it is idle, or at once, one at a " +
-			"time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds " +
-			"waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is " +
-			"tried on one folder first all the same.\n\n" +
-			"A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by " +
-			"itself, only by this command and the tool update_run. The command fetches and checks the version while everything runs, " +
-			"names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch " +
-			"begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox " +
-			"before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.\n\n" +
-			"Before it stops the services for such a version, the command waits for a login renewal, a backup, a usage reading or an update " +
-			"on trial, and first takes a newer Claude Code into use where the version needs one, at once and also without `--now`. An " +
-			"update that fails before the switch is told by the command and by `nestbox update`; a release or a switch that was refused, and a " +
-			"new Claude Code that did not work, are recorded as events too. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under " +
-			"way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the " +
-			"commands that change extensions with exit code 4; `uninstall` waits for its end.\n\n" +
-			"As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the " +
-			"folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure, or `cancelled`.",
-		Flags: []decl.Flag{{Name: "now", Doc: "do not wait for the folders to be idle, as with update.restart now"},
-			{Name: "no-trial", Doc: "do not wait for a new nestbox to prove itself, as with update.trial 0"}},
+		Details: "The command follows the update to its end: it says each stage of a new nestbox, and of a new Claude Code that " +
+			"comes alone, as it begins and then the result, or that there is no newer one, and how Claude Code stands. Its exit code is 0 " +
+			"when the update is done or nothing was new, and 1 when it failed, went back, was cancelled or a check failed; a release " +
+			"that was refused and a switch that failed are recorded as events too. A new version of either is switched to at once: " +
+			"one folder tries it first, then every service restarts together, that of the folder that asked last, and turns in " +
+			"progress are interrupted. An update that waits for idle folders is finished at once. While a login is renewed, a " +
+			"backup made or the usage read, the update moves no service but one that goes back from a version that failed.\n\n" +
+			"A new nestbox is fetched and checked while everything runs, and the extensions that cannot run on it and the " +
+			"folders at work are named. Until the switch begins Ctrl+C cancels the update, with exit code 1, and a restart of " +
+			"nestbox ends it; after that Ctrl+C ends the command alone. A version that needs all services stopped, as `nestbox " +
+			"update` then says, is never taken by itself, only by this command and the tool update_run. When the switch does not " +
+			"work, the earlier version runs again on its data as it was.\n\n" +
+			"Before the switch the command waits for a login renewal, a backup or a usage reading, and until a new " +
+			"Claude Code is there too, which comes with the same switch. While the switch is under way, " +
+			"`install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions " +
+			"with exit code 4; `uninstall` waits for its end.",
+		Flags: []decl.Flag{{Name: "now", Doc: "without effect: an update asked for waits for no folder"},
+			{Name: "no-trial", Doc: "without effect: an update asked for waits for no trial"}},
 		Synopsis: "nestbox update run [--now] [--no-trial]", Kind: decl.CommandAction, Op: OpUpdateNw, Group: "update",
 		Render: renderUpdateRun, Help: "Check for updates of Claude Code and nestbox and install them now. The Claude Code " +
 			"update mode is the setting update.claude (nestbox settings set update.claude auto|off)."},
@@ -457,6 +476,9 @@ ALTER TABLE changes RENAME COLUMN description_hash TO statement_hash;`},
 	// The lines that a change alters in the files, which its text held before; a
 	// change of before has them there.
 	{Version: 8, SQL: `ALTER TABLE changes ADD COLUMN diff TEXT NOT NULL DEFAULT '';`},
+	// The session that asked for a change, which may confirm it in a folder too; no
+	// folder's session asked for one before.
+	{Version: 9, SQL: `ALTER TABLE changes ADD COLUMN asked_session TEXT NOT NULL DEFAULT '';`},
 }
 
 // limits are the stated limits of confirmation.
@@ -467,7 +489,7 @@ var limits = []decl.Limit{
 			"change, and status shows the bypass mark."},
 	{Name: "dontask_entry_confirms_by_terminal",
 		Text: "An entry started in dontAsk mode cannot use changes_confirm, which Claude Code denies in that " +
-			"mode; such an entry's changes are confirmed only at a terminal."},
+			"mode; such an entry's changes are confirmed only at a terminal, and so is which messages come into a folder's session in that mode, asked for there."},
 }
 
 // Declare adds the core's operations, tools, commands, tables, migrations,
@@ -483,7 +505,7 @@ func Declare(d *decl.Decl) {
 	d.Migration(migrations...)
 	d.Converter(convertServices)
 	d.Key(KeyUnattended, KeyChangeExpiry, KeyCheckInterval, KeyCheckFailedAfter, KeyRestart,
-		KeyRunsTimeout, KeyRunsMaxCost, KeyRunsPerFolder, KeySchedule)
+		KeyRunsTimeout, KeyRunsMaxCost, KeyRunsPerFolder, KeySummariesWhen, KeySummariesMaxCost, KeyStartAtBoot, KeySchedule)
 	d.Limit(limits...)
 }
 

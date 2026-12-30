@@ -19,7 +19,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 )
 
 // cannedReply answers every operation with one reply of the warden's.
@@ -33,7 +33,7 @@ func (c cannedReply) Call(api.Request) (api.Response, error) {
 func answerOf(t *testing.T, reply []byte, args ...string) []byte {
 	t.Helper()
 	var out, errOut strings.Builder
-	code := cli.Run(cli.Env{Decls: Declarations(), Client: coretest.Wire(Declarations(), cannedReply(reply)), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut,
+	code := cli.Run(cli.Env{Version: "1.0.0", Decls: Declarations(), Client: coretest.Wire(Declarations(), cannedReply(reply)), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut,
 		Clock: clock.Real(), Host: func() string { return "studio" }}, args)
 	if code != 0 {
 		t.Fatalf("nestbox %s: exit %d\n%s%s", strings.Join(args, " "), code, out.String(), errOut.String())
@@ -73,9 +73,9 @@ func asWritten(t *testing.T, answer []byte) string {
 // waits for a session that is not listed.
 var more = map[string][]string{"restart": {"restart-all", "restart-all-idle", "restart-all-unshown", "restart-unshown"}, "settings": {"settings-one"}, "status": {"status-unread"}}
 
-// local are the queries whose answer is not made of a reply; tests of the
+// local are the queries, and the update, whose answer is not made of a reply; tests of the
 // command line hold them to their form.
-var local = map[string]bool{"extensions available": true, "settings keys": true}
+var local = map[string]bool{"extensions available": true, "settings keys": true, "update run": true}
 
 func TestEveryQuerysAnswerIsLaidOutFromAReplyAsItsExpectedFilesSay(t *testing.T) {
 	seen := map[string]bool{}
@@ -152,7 +152,7 @@ func TestEveryCommandOfAChangeAnswersWithTheChangeAsItIsShown(t *testing.T) {
 }
 
 func TestTheAnswersMadeWithoutTheWardenAreAsTheirFormSays(t *testing.T) {
-	defer extension.SetAvailable(extension.Available{Extensions: []extension.Offered{
+	defer extform.SetAvailable(extform.Available{Extensions: []extform.Offered{
 		{Name: "notes", Repository: "https://example.org/notes", Description: "Keeps notes."}}})()
 	for _, c := range commandsNamed("extensions available", "settings keys") {
 		for _, verbose := range []bool{false, true} {
@@ -194,12 +194,13 @@ func TestTheStatusNamesAsNotReadOnlyWhatItHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for fields, want := range map[string]string{
-		"events,summary":               `{"schema":3,"host":"studio","summary":"online","not_read":["events"],"events":null}`,
-		"not_read":                     `{"schema":3,"host":"studio","not_read":[]}`,
-		"keeper.state":                 `{"schema":3,"host":"studio","keeper":{"state":"unknown","not_read":["state"]},"not_read":[]}`,
-		"summary":                      `{"schema":3,"host":"studio","summary":"online","not_read":[]}`,
-		"folders.folder":               `{"schema":3,"host":"studio","not_read":[],"folders":[{"folder":"unknown","not_read":[]}]}`,
-		"unread_messages.count,limits": `{"schema":3,"host":"studio","unread_messages":null,"not_read":["unread_messages"],"limits":[{"name":"no_active_notification","text":"nestbox has no channel of its own."}]}`,
+		"events,summary":         `{"schema":3,"host":"studio","summary":"online","events":null,"not_read":["events"]}`,
+		"not_read":               `{"schema":3,"host":"studio","not_read":[]}`,
+		"keeper.state":           `{"schema":3,"host":"studio","keeper":{"state":"unknown","not_read":["state"]},"not_read":[]}`,
+		"summary":                `{"schema":3,"host":"studio","summary":"online","not_read":[]}`,
+		"folders.folder":         `{"schema":3,"host":"studio","folders":[{"folder":"entry","not_read":[]}],"not_read":[]}`,
+		"changes.pending":        `{"schema":3,"host":"studio","changes":{"pending":null,"not_read":["pending"]},"not_read":[]}`,
+		"inbox.unclaimed,limits": `{"schema":3,"host":"studio","inbox":{"unclaimed":null,"not_read":["unclaimed"]},"not_read":[],"limits":[{"name":"no_active_notification","text":"nestbox has no channel of its own."}]}`,
 	} {
 		if got := strings.TrimSpace(string(answerOf(t, reply, "status", "--json", "--fields", fields))); got != want {
 			t.Errorf("--fields %s:\n%s\nwant\n%s", fields, got, want)
@@ -298,7 +299,7 @@ func checkText(t *testing.T, c decl.Command, file string, reply []byte) {
 	time.Local = time.UTC
 	defer func() { time.Local = local }()
 	var out, errOut strings.Builder
-	code := cli.Run(cli.Env{Decls: Declarations(), Client: coretest.Wire(Declarations(), cannedReply(reply)), Stdin: strings.NewReader(""), Stdout: &out,
+	code := cli.Run(cli.Env{Version: "1.0.0", Decls: Declarations(), Client: coretest.Wire(Declarations(), cannedReply(reply)), Stdin: strings.NewReader(""), Stdout: &out,
 		Stderr: &errOut, Clock: clocktest.New(coretest.Start), Terminal: true, Zone: time.UTC, Host: func() string { return "studio" }}, args)
 	got := out.String()
 	if errOut.Len() > 0 {

@@ -1,0 +1,4 @@
+# What 0.4.1 declared and this version did away with on purpose, one line each: what it is, as the test of the
+# declarations names it, and why nothing carries it over. A renamed key or tool that is converted, a field of an answer
+# whose number rose, and an operation that this version refuses to an open session of 0.4.1 with the reason, need no line.
+default update.trial: two minutes of health checks find a version that does not run well, and an update ends sooner

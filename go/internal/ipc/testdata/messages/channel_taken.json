@@ -1,0 +1,8 @@
+{
+  "v": 2,
+  "type": "channel_taken",
+  "id": "w16",
+  "kind": "extension",
+  "name": "lamp",
+  "lines": 500
+}

@@ -287,23 +287,23 @@ func TestAFullServiceNamesNoSessionOfAnotherAccount(t *testing.T) {
 		}
 	}
 	const full = "Service full, a new session could not open: close idle sessions"
-	want("the first account", full+", such as box/web/1 (alpha).", "beta", "web/2")
+	want("the first account", full+", such as web/1 (alpha).", "beta", "web/2")
 	w.inUse("other")
 	w.Settle()
-	want("the other", full+", such as box/web/2 (beta).", "alpha", "web/1")
+	want("the other", full+", such as web/2 (beta).", "alpha", "web/1")
 	w.inUse("a third")
 	w.Settle()
 	want("a third", full+" in the Claude app.", "alpha", "beta", "web/1", "web/2")
 	w.inUse("acme")
 	w.Settle()
-	want("the first again", full+", such as box/web/1 (alpha).", "beta", "web/2")
+	want("the first again", full+", such as web/1 (alpha).", "beta", "web/2")
 }
 
 func TestWhatEndsWithAFolderCountsTheSessionsThatAreNotShown(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.356", nil)
 	w.begun("cse_a", "acme", "alpha")
-	for _, c := range []struct{ inUse, want string }{{"acme", "1 session ends (box/web/1)"}, {"other", "1 session ends (1 of another account)"}} {
+	for _, c := range []struct{ inUse, want string }{{"acme", "1 session ends (web/1)"}, {"other", "1 session ends (1 of another account)"}} {
 		w.inUse(c.inUse)
 		w.Settle()
 		if lines := w.c.Impact("web", core.ImpactDisable); len(lines) != 1 || lines[0] != c.want {
@@ -313,7 +313,7 @@ func TestWhatEndsWithAFolderCountsTheSessionsThatAreNotShown(t *testing.T) {
 	w.begun("cse_b", "other", "beta")
 	w.begun("cse_c", "acme", "gamma")
 	if lines := w.c.Impact("web", core.ImpactRemove); len(lines) != 1 ||
-		lines[0] != "3 sessions end (box/web/2, 2 of another account); they stay in the Claude app, where they can be archived by hand" {
+		lines[0] != "3 sessions end (web/2, 2 of another account); they stay in the Claude app, where they can be archived by hand" {
 		t.Errorf("%q", lines)
 	}
 }

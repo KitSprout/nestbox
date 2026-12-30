@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +39,9 @@ func (k *keeper) switchFailed(err error) {
 	code, detail := logx.CodeOf(err), oneLine(err.Error())
 	s.log.WarnErr("switch.fail", err, "A stage of the switch failed.", "stage", s.j.Stage)
 	switch s.j.Stage {
+	case switchlog.StageWarden, switchlog.StageServices:
+		k.rollingFailed(code, detail)
+		return
 	case switchlog.StageBackup, switchlog.StageConvert:
 		if s.j.Kind == switchlog.KindRestore && s.j.Stage == switchlog.StageConvert {
 			// The data is that of the other version already: there is no way but on.
@@ -50,9 +52,10 @@ func (k *keeper) switchFailed(err error) {
 		return
 	case switchlog.StageStart:
 		k.noteFailure(code, detail)
+		k.noteJournal(failureUnwritten)
 	}
 	if !returns(s.j) {
-		k.stopTrialWatchdog()
+		k.stopHealthWatch()
 		k.endSwitch(switchlog.OutcomeFailed, code, detail)
 		k.tellSwitch()
 		if k.wardenExit == nil && k.wardenTimer == nil {
@@ -60,7 +63,7 @@ func (k *keeper) switchFailed(err error) {
 		}
 		return
 	}
-	if s.j.Stage == switchlog.StageStart && s.j.Trial.Attempts < attemptLimit(s.j) {
+	if s.j.Stage == switchlog.StageStart && !attemptsUsed(s.j) {
 		k.leave = k.startAgain
 		return
 	}
@@ -149,12 +152,7 @@ func (k *keeper) endSwitch(outcome, code, detail string) {
 	j := s.j.Clone()
 	j.End(outcome, code, detail, k.clk.Now())
 	s.log.Info("switch.end", "The switch ended.", "outcome", outcome, "stage", j.Stage, "why", code, "detail", detail)
-	if outcome == switchlog.OutcomeReturned && j.Result.AgainstVersion() && j.Caller != switchlog.CallerInstall {
-		if v := k.versions(); !slices.Contains(v.Bad, j.To) {
-			v.Bad = append(v.Bad, j.To)
-			k.save()
-		}
-	}
+	k.noteSwitch(switchlog.NoteEnd(k.cfg.Layout, k.clk, j))
 	k.sw.kept = j
 	k.saveResult(0)
 	k.switchEnded(j)
@@ -257,7 +255,6 @@ func (k *keeper) finishSwitch() {
 		k.again(k.finishSwitch)
 		return
 	}
-	k.forgetBad(s.j.To)
 	k.switchEnded(s.j)
 	k.tellSwitch()
 }
@@ -282,8 +279,9 @@ func (k *keeper) settleDone() error {
 		return logx.Code(err, switchlog.CodeNotRecorded)
 	}
 	s.j = j
-	k.stopTrialWatchdog()
+	k.stopHealthWatch()
 	s.log.Info("switch.end", "The switch ended.", "outcome", j.Result.Outcome)
+	k.noteSwitch(switchlog.NoteEnd(k.cfg.Layout, k.clk, j))
 	if j.Kind != switchlog.KindConversion || j.Set == "" {
 		return nil
 	}

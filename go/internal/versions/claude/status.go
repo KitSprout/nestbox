@@ -12,20 +12,10 @@ const sourceVersions = "Claude Code versions"
 
 // status gives the version fields of the host and of each folder.
 func (m *Part) status(b *statusdoc.Builder) {
-	state, reason := "ok", ""
-	switch {
-	case m.active == "" || belowMinimum(m.active):
-		state, reason = "unavailable", "claude_unavailable"
-	case len(m.rep.retryAt) > 0:
-		state, reason = "unavailable", "claude_unavailable"
-	case len(m.rep.how) > 0:
-		state, reason = "repairing", "claude_repairing"
-	}
-	b.Host("claude_code", map[string]string{"state": state, "version": m.active, "reason": reason}, sourceVersions)
-	b.Host("claude_update", m.updateState(), sourceVersions)
+	b.Host("claude_code", m.Versions(), sourceVersions)
 	for _, f := range m.c.Facts().Folders() {
 		if v := m.c.Facts().ClaudeVersion(ipc.Folder(f)); v != "" {
-			b.Folder(f, "version", v, sourceVersions)
+			b.Folder(f, "claude_version", v, sourceVersions)
 		}
 		var pending any // none waiting: the member is there, empty
 		if !m.ro.Over() && m.ro.Stage != "rollback" && !slices.Contains(m.ro.Switched, f) {
@@ -35,7 +25,7 @@ func (m *Part) status(b *statusdoc.Builder) {
 	}
 }
 
-// updateState is host.claude_update: the update mode and checks, the
+// updateState is what the update request answers: the update mode and checks, the
 // version being rolled out and its stage (empty with none).
 func (m *Part) updateState() map[string]any {
 	upd := m.checkSummary()

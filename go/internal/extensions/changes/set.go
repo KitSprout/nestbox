@@ -11,14 +11,15 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
 	"nestbox/internal/extensions/tables"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 )
 
 // planSet says what a change of an extension's choices does.
 func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
-	var c extension.SetContent
+	var c extform.SetContent
 	if err := json.Unmarshal(r.Content, &c); err != nil || c.Extension == "" {
 		return change.Plan{}, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage,
 			Message: "A change of an extension's choices needs extension, its installed name, and choices, in the form that nestbox extensions --json gives them."}
@@ -30,7 +31,7 @@ func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
 	if x.Manifest == nil {
 		return change.Plan{}, refuse("%s cannot be used: %s", x.Name, x.Unusable())
 	}
-	ch := extension.Chooser{Name: x.Name, M: x.Manifest, Home: m.c.Layout().Home, Folders: m.folders()}
+	ch := Chooser{Name: x.Name, M: x.Manifest, Home: m.c.Layout().Home, Folders: m.folders()}
 	next, err := ch.Choose(now.Record, c.Choices)
 	if err != nil {
 		return change.Plan{}, refuse("%v", err)
@@ -64,7 +65,7 @@ func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
 	}
 	lines = append(append(lines, m.grants(now, x, y)...), notes...)
 	applies := "Applies at once"
-	if m.book.ServiceRuns(x.Name) && !next.ServiceOff {
+	if m.book.ServiceRuns(x.Name) && !next.ServiceOff && x.Manifest.Service != nil && x.Manifest.Service.Channel == "" {
 		applies += "; its background service is started again"
 	}
 	p := change.Plan{Target: "extension " + x.Name, What: what(x, d), Sentence: sentence(x, y, d), Lines: append(lines, applies+"."),
@@ -77,7 +78,7 @@ func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
 
 // open is what is chosen in r without the settings that the manifest calls secret: one
 // that was none before is still among them.
-func open(r extension.Record, m *manifest.Manifest) extension.Record {
+func open(r extform.Record, m *manifest.Manifest) extform.Record {
 	r.Settings = maps.Clone(r.Settings)
 	maps.DeleteFunc(r.Settings, func(key, _ string) bool { s, ok := m.Setting(key); return ok && s.Secret })
 	return r
@@ -85,8 +86,8 @@ func open(r extension.Record, m *manifest.Manifest) extension.Record {
 
 // rowsOf are the choices in which y differs from x, what Claude may do and what runs by
 // itself before the settings: the summary names the first ones for sure.
-func rowsOf(x, y *extension.Installed) []row {
-	was, is := x.ChoiceRows(), y.ChoiceRows()
+func rowsOf(x, y *extform.Installed) []row {
+	was, is := ChoiceRows(x), ChoiceRows(y)
 	var settings, others []row
 	for i := range is {
 		if was[i][1] == is[i][1] {
@@ -103,9 +104,9 @@ func rowsOf(x, y *extension.Installed) []row {
 }
 
 // dropped are the choices of r that the manifest no longer asks for, which go.
-func dropped(r extension.Record, m *manifest.Manifest) []string {
+func dropped(r extform.Record, m *manifest.Manifest) []string {
 	var out []string
-	left := extension.Carry(r, m)
+	left := extform.Carry(r, m)
 	for _, key := range slices.Sorted(maps.Keys(r.Settings)) {
 		if _, ok := left.Settings[key]; !ok {
 			out = append(out, fmt.Sprintf("Dropped: the setting %q, which it no longer has", key))
@@ -128,7 +129,7 @@ func dropped(r extension.Record, m *manifest.Manifest) []string {
 // grants are the permissions that y needs and nobody agreed to so far: its service and
 // its report, where they are turned on, and what its folder gained since its manifest
 // was last taken up.
-func (m *Module) grants(now extension.Row, x, y *extension.Installed) []string {
+func (m *Module) grants(now extform.Row, x, y *extform.Installed) []string {
 	var out []string
 	add := func(line string) {
 		if line = "Permission: " + line; !slices.Contains(out, line) {
@@ -140,35 +141,35 @@ func (m *Module) grants(now extension.Row, x, y *extension.Installed) []string {
 		add(service)
 	}
 	if reports(y) && !reports(x) {
-		add(extension.ReportText(*y.Record.Report))
+		add(extform.ReportText(*y.Record.Report))
 	}
 	var before []string
 	was, err := manifest.Parse([]byte(now.Manifest), m.c.Version())
 	if err == nil {
-		before = extension.Permissions(was)
+		before = extform.Permissions(was)
 	} else if s := now.Messages; s != nil && x.Manifest.Messages != nil {
-		before = extension.Permissions(&manifest.Manifest{Messages: &manifest.Messages{Send: x.Manifest.Messages.Send, Subscribe: s.Subscribe}, Inbox: s.Inbox})
+		before = extform.Permissions(&manifest.Manifest{Messages: &manifest.Messages{Send: x.Manifest.Messages.Send, Subscribe: s.Subscribe}, Inbox: s.Inbox})
 	}
-	for _, l := range extension.Permissions(x.Manifest) {
+	for _, l := range extform.Permissions(x.Manifest) {
 		// Of the service and the report the choice above says it.
-		if l != service && (x.Manifest.Report == nil || l != extension.ReportText(x.Manifest.Report.Proposed())) && !slices.Contains(before, l) {
+		if l != service && (x.Manifest.Report == nil || l != extform.ReportText(x.Manifest.Report.Proposed())) && !slices.Contains(before, l) {
 			add(l)
 		}
 	}
 	return out
 }
 
-func serves(x *extension.Installed) bool {
+func serves(x *extform.Installed) bool {
 	return x.Manifest.Service != nil && !x.ServiceHeld() && !x.Record.ServiceOff
 }
 
-func reports(x *extension.Installed) bool { return x.Record.Report != nil && x.Record.Report.On }
+func reports(x *extform.Installed) bool { return x.Record.Report != nil && x.Record.Report.On }
 
 // widened says in a few words each what y may do that x may not, for a summary that
 // cannot name every choice.
-func widened(x, y *extension.Installed) []string {
+func widened(x, y *extform.Installed) []string {
 	var out []string
-	more := func(a, b extension.Allowed) bool {
+	more := func(a, b extform.Allowed) bool {
 		return b.All && !a.All || !a.All && slices.ContainsFunc(b.Folders, func(f string) bool { return !slices.Contains(a.Folders, f) })
 	}
 	var acts []string
@@ -191,10 +192,10 @@ func widened(x, y *extension.Installed) []string {
 		out = append(out, "its background service runs")
 	}
 	a, b := x.Record.Sending(), y.Record.Sending()
-	if more(extension.Allowed{Folders: a.Folders}, extension.Allowed{Folders: b.Folders}) {
+	if more(extform.Allowed{Folders: a.Folders}, extform.Allowed{Folders: b.Folders}) {
 		out = append(out, "it may send to more folders")
 	}
-	if a.Handling != b.Handling && b.Handling != extension.HandlingData {
+	if a.Handling != b.Handling && b.Handling != extform.HandlingData {
 		out = append(out, "Claude acts on its messages")
 	}
 	if more(a.From, b.From) {
@@ -205,7 +206,7 @@ func widened(x, y *extension.Installed) []string {
 
 // since says, of a revert, which choices are not as the change that it undoes left them,
 // and which it cannot put back.
-func (m *Module) since(of string, x *extension.Installed, rows []row) []string {
+func (m *Module) since(of string, x *extform.Installed, rows []row) []string {
 	r, ok := m.recordOf(of)
 	if of == "" || !ok {
 		return nil
@@ -214,7 +215,7 @@ func (m *Module) since(of string, x *extension.Installed, rows []row) []string {
 	var out []string
 	rec := x.Record
 	if tables.FromChoices(d.After, &rec) == nil {
-		for _, left := range x.With(x.Manifest, rec).ChoiceRows() {
+		for _, left := range ChoiceRows(x.With(x.Manifest, rec)) {
 			i := slices.IndexFunc(rows, func(w row) bool { return w.Label == left[0] })
 			if i >= 0 && rows[i].Old != left[1] {
 				out = append(out, fmt.Sprintf("Changed since: %s, which %s set to %s", left[0], of, left[1]))
@@ -230,7 +231,7 @@ func (m *Module) since(of string, x *extension.Installed, rows []row) []string {
 	return out
 }
 
-func what(x *extension.Installed, d details) string {
+func what(x *extform.Installed, d details) string {
 	var parts []string
 	for _, w := range d.Rows {
 		parts = append(parts, fmt.Sprintf("%s: %s -> %s", w.Label, w.Old, w.New))
@@ -249,7 +250,7 @@ const sentenceMax = 120
 
 // sentence is the summary: each choice with its values where that is short enough, else
 // how many there are and what the extension may do then that it may not now.
-func sentence(x, y *extension.Installed, d details) string {
+func sentence(x, y *extform.Installed, d details) string {
 	var whole []string
 	for _, w := range d.Rows {
 		whole = append(whole, fmt.Sprintf("%s, from %s to %s", w.Label, w.Old, w.New))
@@ -309,7 +310,7 @@ func (m *Module) unchanged(name string, d details) error {
 }
 
 func (m *Module) applySet(a *change.Applying) {
-	var c extension.SetContent
+	var c extform.SetContent
 	_ = json.Unmarshal([]byte(a.Change.Content), &c)
 	d, name, id, lay := detailsOf(a.Change), c.Extension, a.Change.ID, m.c.Layout()
 	m.free(a, func() {
@@ -330,7 +331,7 @@ func (m *Module) applySet(a *change.Applying) {
 		} else if begun && why != nil && len(d.Secrets) > 0 {
 			why = partly(name)
 		}
-		if k := extension.NotGiven(lay, name, id, d.Secrets); why == nil && !begun && k != "" {
+		if k := disk.NotGiven(lay, name, id, d.Secrets); why == nil && !begun && k != "" {
 			why = fmt.Errorf("the value typed for the secret setting %q is not there, so nothing was changed; run 'nestbox extensions set %s' again", k, name)
 		}
 		next := now.Record
@@ -342,11 +343,14 @@ func (m *Module) applySet(a *change.Applying) {
 			return
 		}
 		a.Step(stepSecrets)
-		m.files(func() error { return extension.PutInForce(lay, name, id, d.Secrets) }, func(err error) {
+		m.files(func() error { return disk.PutInForce(lay, name, id, d.Secrets) }, func(err error) {
 			if err == nil {
 				if err = m.unchanged(name, d); err != nil {
 					m.refuse(a, name, err)
 					return
+				}
+				if len(d.Secrets) > 0 {
+					m.book.SecretsGiven(name)
 				}
 				err = m.book.Write(name, &next, text)
 			}
@@ -361,14 +365,14 @@ func (m *Module) applySet(a *change.Applying) {
 }
 
 func (m *Module) setOutcome(r confirm.Record) string {
-	var c extension.SetContent
+	var c extform.SetContent
 	_ = json.Unmarshal([]byte(r.Content), &c)
 	return c.Extension + " was changed."
 }
 
 // revertSet is the change that puts back what was chosen before.
 func (m *Module) revertSet(r confirm.Record) (json.RawMessage, error) {
-	var c extension.SetContent
+	var c extform.SetContent
 	_ = json.Unmarshal([]byte(r.Content), &c)
 	no := func(format string, a ...any) error {
 		return &api.Error{Code: "not_revertible", Exit: api.ExitError, Message: r.ID + " " + fmt.Sprintf(format, a...)}
@@ -381,7 +385,7 @@ func (m *Module) revertSet(r confirm.Record) (json.RawMessage, error) {
 		return nil, no("cannot be undone now: %s cannot be used: %s.", c.Extension, strings.TrimSuffix(x.Unusable(), "."))
 	}
 	d := detailsOf(r)
-	back, unasked := extension.PutBack(chosen(d.Before), chosen(d.After), x.Manifest)
+	back, unasked := extform.PutBack(chosen(d.Before), chosen(d.After), x.Manifest)
 	back = m.listed(back)
 	if back.Empty() && len(unasked) == 0 {
 		if len(d.Secrets) > 0 {
@@ -390,17 +394,17 @@ func (m *Module) revertSet(r confirm.Record) (json.RawMessage, error) {
 		}
 		return nil, no("changed no choice of %s, so there is nothing to undo.", c.Extension)
 	}
-	return json.Marshal(extension.SetContent{Extension: c.Extension, Choices: back, Unasked: unasked})
+	return json.Marshal(extform.SetContent{Extension: c.Extension, Choices: back, Unasked: unasked})
 }
 
 // listed is what a revert puts back without the folders that are no longer listed.
-func (m *Module) listed(w extension.Wanted) extension.Wanted {
+func (m *Module) listed(w extform.Wanted) extform.Wanted {
 	listed := m.folders()
 	keep := func(in []string) []string {
 		return slices.DeleteFunc(append([]string{}, in...), func(f string) bool { return !slices.Contains(listed, f) })
 	}
 	for name, s := range w.Sessions {
-		w.Sessions[name] = extension.Who{All: s.All, Folders: keep(s.Folders)}
+		w.Sessions[name] = extform.Who{All: s.All, Folders: keep(s.Folders)}
 	}
 	if s := w.Messages; s != nil {
 		if s.Folders != nil {
@@ -408,7 +412,7 @@ func (m *Module) listed(w extension.Wanted) extension.Wanted {
 			s.Folders = &some
 		}
 		if s.Senders != nil {
-			s.Senders = &extension.Who{All: s.Senders.All, Folders: keep(s.Senders.Folders)}
+			s.Senders = &extform.Who{All: s.Senders.All, Folders: keep(s.Senders.Folders)}
 		}
 	}
 	return w

@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -334,7 +335,7 @@ func (m *Module) onSignal(s core.Signal) {
 		return
 	}
 	if _, ok := h.ran[s.Session]; !ok && s.Session != "" {
-		if f, _ := core.Capability(m.c, m.c.Facts().ClaudeVersion(ipc.Folder(s.Folder)), capHookLines); f.Result != claudecheck.Yes {
+		if f, _ := records.Capability(m.c, m.c.Facts().ClaudeVersion(ipc.Folder(s.Folder)), capHookLines); f.Result != claudecheck.Yes {
 			h.ran[s.Session] = hookRan{s.Folder, s.At}
 		}
 	}
@@ -457,7 +458,7 @@ func (m *Module) scanLogs(folder string) {
 // line to be there, while it is not known that the version writes them.
 func (m *Module) hooksRan(folder, version string) map[string]time.Time {
 	out := map[string]time.Time{}
-	if f, _ := core.Capability(m.c, version, capHookLines); f.Result == claudecheck.Yes {
+	if f, _ := records.Capability(m.c, version, capHookLines); f.Result == claudecheck.Yes {
 		return out
 	}
 	for session, r := range m.health.ran {

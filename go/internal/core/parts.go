@@ -2,9 +2,13 @@ package core
 
 import (
 	"context"
+	"nestbox/internal/settings"
+	"slices"
 	"strings"
 
+	"nestbox/internal/core/change"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
@@ -76,7 +80,7 @@ func ImpactPart(fn ImpactContributor) Part {
 // it has nothing to say. Core.SettingSays asks every contributor once the
 // change is in effect.
 func SettingPart(fn func(key, folder string) string) Part {
-	return Part{func(h *handle) { h.w.settingParts = append(h.w.settingParts, fn) }}
+	return Part{func(h *handle) { h.w.settingParts = append(h.w.settingParts, settingPart{h.module, fn}) }}
 }
 
 // SettingCheck contributes why a value that somebody sets for a setting, now, cannot be
@@ -84,6 +88,29 @@ func SettingPart(fn func(key, folder string) string) Part {
 // file is not asked about.
 func SettingCheck(fn func(key, folder, was, now string) error) Part {
 	return Part{func(h *handle) { h.w.settingChecks = append(h.w.settingChecks, fn) }}
+}
+
+// NextSettings contributes what the module says of the settings next, as a change of keys
+// would leave them: why they cannot stand together, or, for the question before the change,
+// what they do that the values do not show.
+func NextSettings(fn func(next *settings.Set, keys []string) (note string, refused error)) Part {
+	return Part{func(h *handle) { h.w.nextSettings = append(h.w.nextSettings, fn) }}
+}
+
+// SettingsNext asks every module about the settings next.
+func SettingsNext(c Core, next *settings.Set, keys ...string) (notes []string, refused error) {
+	if h, ok := c.(*handle); ok {
+		for _, fn := range h.w.nextSettings {
+			note, err := fn(next, keys)
+			if err != nil {
+				return nil, err
+			}
+			if note != "" {
+				notes = append(notes, note)
+			}
+		}
+	}
+	return notes, nil
 }
 
 // SettingRefused is the first reason that a module gives against a new value.
@@ -98,12 +125,43 @@ func SettingRefused(c Core, key, folder, was, now string) error {
 	return nil
 }
 
+// ListKeeper contributes what the module does whose settings are lists in which the order
+// counts, and ListsOf gives it; its Owns answers no where there is none.
+func ListKeeper(l change.Lists) Part {
+	return Part{func(h *handle) { h.w.lists, h.w.listsBy = l, h.module }}
+}
+
+func ListsOf(c Core) change.Lists {
+	if h, ok := c.(*handle); ok && h.w.lists.Owns != nil {
+		return h.w.lists
+	}
+	return change.Lists{Owns: func(string) bool { return false }}
+}
+
+// settingPart is a module's SettingPart.
+type settingPart struct {
+	module string
+	fn     func(key, folder string) string
+}
+
 // SettingSays joins what the modules say of a changed setting.
-func (h *handle) SettingSays(key, folder string) string {
+func (h *handle) SettingSays(key, folder string) string { return h.settingSays(key, folder, "") }
+
+// OthersSay is SettingSays without the module of ListKeeper, which said its own in
+// Lists.Done.
+func OthersSay(c Core, key, folder string) string {
+	h := c.(*handle)
+	return h.settingSays(key, folder, h.w.listsBy)
+}
+
+func (h *handle) settingSays(key, folder, but string) string {
 	var out []string
 	for _, p := range h.w.settingParts {
+		if p.module == but {
+			continue
+		}
 		h.w.handle("core.setting_says", key, func() {
-			if s := p(key, folder); s != "" {
+			if s := p.fn(key, folder); s != "" {
 				out = append(out, s)
 			}
 		})
@@ -123,4 +181,38 @@ func BeforeHello(name string, check func(ctx context.Context) error, after func(
 	return Part{func(h *handle) {
 		h.w.gates = append(h.w.gates, helloGate{module: h.module, name: name, check: check, after: after})
 	}}
+}
+
+// JobsUnderWay contributes which of the module's jobs are under way that may not be cut
+// short. The module says each beginning and end with JobsChanged.
+func JobsUnderWay(fn func() []jobs.Job) Part {
+	return Part{func(h *handle) { h.w.jobs.Add(h.module, fn) }}
+}
+
+// RestartsAfterJobs has the module's waiting restarts wait for the others' jobs too, but for
+// the applies whose callback is named.
+func RestartsAfterJobs(but ...string) Part {
+	return Part{func(h *handle) { h.w.jobs.AfterOthers(h.module, but...) }}
+}
+
+// Jobs are the jobs under way of every module but c's own, by their names.
+func Jobs(c Core) []jobs.Job {
+	h, ok := c.(*handle)
+	if !ok {
+		return nil
+	}
+	return h.w.jobs.Beside(h.module)
+}
+
+// JobRuns says whether a job of another module with one of the names is under way.
+func JobRuns(c Core, names ...string) bool {
+	return slices.ContainsFunc(Jobs(c), func(j jobs.Job) bool { return slices.Contains(names, j.Name) })
+}
+
+// JobsChanged tells every module that one of c's jobs began or ended.
+func JobsChanged(c Core) {
+	if h, ok := c.(*handle); ok {
+		c.Notify(jobs.Notify, h.module)
+		h.w.holds.CheckAll()
+	}
 }

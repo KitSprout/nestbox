@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"nestbox/internal/cli/menu"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
@@ -17,7 +17,7 @@ func reportRow(m *manifest.Manifest, a Answers) [][2]string {
 	if m.Report == nil || a.Report == nil {
 		return nil
 	}
-	return [][2]string{{getsReport, extension.ReportShown(*a.Report)}}
+	return [][2]string{{getsReport, extform.ReportShown(*a.Report)}}
 }
 
 // report chooses whether the extension gets the report, and how often.

@@ -145,11 +145,40 @@ func newer(a, b string) bool {
 	return false
 }
 
-// versionDoc is the part of version --json the run reads.
+// versionDoc is the part of version --json the run reads, from the form of 0.4 or the one
+// after it.
 type versionDoc struct {
 	Version     string   `json:"version"`
 	SwitchingTo string   `json:"switching_to"`
 	OtherIn     []string `json:"other_version_in"`
+}
+
+func (d *versionDoc) UnmarshalJSON(b []byte) error {
+	type former versionDoc
+	var v struct {
+		former
+		Nestbox *struct {
+			Switch *struct {
+				To string `json:"to"`
+			} `json:"switch"`
+			Others []struct {
+				Folder string `json:"folder"`
+			} `json:"folders_on_other_version"`
+		} `json:"nestbox"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*d = versionDoc(v.former)
+	if n := v.Nestbox; n != nil {
+		if n.Switch != nil {
+			d.SwitchingTo = n.Switch.To
+		}
+		for _, o := range n.Others {
+			d.OtherIn = append(d.OtherIn, o.Folder)
+		}
+	}
+	return nil
 }
 
 // versionOf runs an executable's version --json.

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -30,13 +29,14 @@ func (m *Part) newWarden() {
 		return
 	}
 	was := m.st.WardenVersion
+	onTrial := m.c.Facts().Switching() != nil
 	if was != "" {
 		m.st.UpdatedAt = m.c.Now()
 		m.c.Log().Info("nestbox.warden", "a new nestbox version runs as the warden", "from", was, "to", v)
 	}
 	m.st.WardenVersion = v
-	if m.st.Outcome == coredecl.OutcomeWaiting && m.lastFound().Outcome == coredecl.OutcomeUpToDate {
-		m.st.Outcome, m.st.Reason = coredecl.OutcomeUpToDate, "" // it waited for what runs now
+	if m.st.Outcome == api.OutcomeWaiting && m.lastFound().Outcome == api.OutcomeUpToDate {
+		m.st.Outcome, m.st.Reason = api.OutcomeUpToDate, "" // it waited for what runs now
 	}
 	// The releases refused before are forgotten: another version of nestbox
 	// refused them, which may not read them as this one does. Both are stored
@@ -49,8 +49,10 @@ func (m *Part) newWarden() {
 				}
 			}
 		}
-		if err := m.noteInUse(tx, was); err != nil {
-			return err
+		if !onTrial { // else it is once the switch has succeeded
+			if err := m.noteInUse(tx, was); err != nil {
+				return err
+			}
 		}
 		return m.writeState(tx)
 	})
@@ -60,7 +62,8 @@ func (m *Part) newWarden() {
 	maps.DeleteFunc(m.vers, func(_ string, v *items.Item) bool { return v.State == items.Refused })
 }
 
-// keeperMessage reads what the keeper reports about the trials.
+// keeperMessage reads what the keeper noted while no warden listened, and goes on with
+// what waits for its word.
 func (m *Part) keeperMessage(msg ipc.Message) {
 	switch msg.Type {
 	case ipc.TypePendingRecords:
@@ -68,28 +71,18 @@ func (m *Part) keeperMessage(msg ipc.Message) {
 			m.record(r)
 		}
 	case ipc.TypeHello, ipc.TypeHealthReply:
-		m.keeperAsked = false
-		if t := msg.KeeperTrial; t != nil && t.Stable {
-			m.moveBin(t.Version)
-			if t.Version == m.c.Version() && !m.trialEndAsked {
-				m.trialEndAsked = true
-				m.askHealth() // it looks at bin/nestbox then, and its trial is over
-			}
-		}
-		if m.run != nil {
-			m.run.asksHealth = false
-		}
 		m.sendUnsent()
 		m.resume()
 		m.heldCheck()
 		m.goOn()
+		m.tellJobs()
 	}
 }
 
 // record turns one of the keeper's pending records into an event.
 func (m *Part) record(r ipc.Record) {
 	switch r.Kind {
-	case ipc.RecordRolledBack:
+	case ipc.RecordRolledBack: // noted by the keeper of a version before the data was converted
 		if releases.ValidVersion(r.Version) {
 			m.setVersion(r.Version, items.Bad, r.Detail, "")
 		}
@@ -107,34 +100,6 @@ func (m *Part) record(r ipc.Record) {
 	}
 }
 
-// moveBin points bin/nestbox, which the system service manager starts, at the new
-// keeper once its trial is stable. The link is replaced by renaming a new
-// link over it, never removed first.
-func (m *Part) moveBin(v string) {
-	lay := m.c.Layout()
-	want := lay.NestboxExe(v)
-	old, _ := os.Readlink(lay.Bin())
-	if old == want {
-		return
-	}
-	tmp := lay.Bin() + ".new"
-	_ = os.Remove(tmp)
-	err := os.Symlink(want, tmp)
-	if err == nil {
-		err = os.Rename(tmp, lay.Bin())
-	}
-	if err != nil {
-		m.c.Log().WarnErr("nestbox.bin", err, "bin/nestbox could not be moved to the new keeper", "version", v)
-		return
-	}
-	m.st.PreviousBin = versionOf(old)
-	m.st.KeeperWaitSince = time.Time{}
-	m.saveState()
-	m.c.Resolve(codeKeeperDelayed, "", "")
-	m.c.Log().Info("nestbox.bin", "bin/nestbox points at the new keeper", "version", v, "previous", m.st.PreviousBin)
-	m.c.Notify(core.NotifySweep, nil)
-}
-
 // versionOf is the version of a path versions/nestbox/<version>/nestbox.
 func versionOf(exe string) string {
 	if exe == "" {
@@ -148,49 +113,54 @@ func versionOf(exe string) string {
 func (m *Part) mayProceed() bool { return !m.off() || m.forced() }
 
 // advance orders the idle plugin restarts, in off mode too, resolves a refused
-// warden file once the new warden is known-good, asks for the trial of a
-// warden that waited, and for the keeper's once it can end without cutting a turn.
+// warden file once the new warden is known-good, hands on an update that waited,
+// and lets the keepers change once that can be without cutting a turn. During a
+// switch it does so only in the stage in which the services come over.
 func (m *Part) advance() {
 	f := m.c.Facts()
 	m.lookAtFirst()
 	m.lookAtServices()
-	if f.Switching() != nil {
+	j := m.brings()
+	if j == nil && f.Switching() != nil {
 		return // the keeper brings everything onto one version
 	}
-	k := f.Keeper()
 	v := m.c.Version()
+	k := f.Keeper()
 	if k.State != facts.KeeperRunning {
 		return
 	}
-	if k.KnownGoodWarden == v {
+	if k.KnownGoodWarden == v || j != nil {
 		m.c.Resolve(codeFileRefused, "", v)
 	}
 	m.judgeWaiting()
 	m.goOn()
+	if j != nil && m.optsFor(v).Now && !m.converting() {
+		m.proceed(j) // at once: the keepers' change restarts every service together
+		return
+	}
 	now := m.immediate()
 	if now {
 		m.restartInTurn()
 	}
 	for _, folder := range f.Folders() {
 		// An update cuts no turn in a server that the keeper does not hold.
-		if !now || !m.c.Servers().OfKeeper(folder) {
+		if (!now || !m.c.Servers().OfKeeper(folder)) && !m.together(j, folder) {
 			if pid := m.staleService(folder); pid != 0 && m.ordered[folder] != pid && m.newSpecReady(folder) {
 				// Once per service process: the restart gives a new one.
-				m.ordered[folder] = pid
+				m.order(folder, pid)
 				m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate})
 			}
 		}
 	}
+	m.takeNext()
 	if !m.mayProceed() {
 		return
 	}
-	if v := m.wardenWaits; v != "" && !f.RestartBlocked() && (!m.off() || m.st.Forced == v) {
-		m.upgradeWarden(m.wardenWaits, m.wardenRetry)
-	}
-	// A conversion that stands, or that the keeper is asked for, brings its
-	// own keeper.
-	if !m.st.Standing && !m.unsentOut && (m.run == nil || !m.run.handing) {
-		m.keeperUpgrade(k)
+	if j != nil {
+		if !m.converting() { // that one takes its place
+			m.proceed(j)
+		}
+		return
 	}
 	if bin, _ := os.Readlink(m.c.Layout().Bin()); m.st.Forced == v && k.Version == v && versionOf(bin) == v && len(m.behind()) == 0 {
 		m.endOpts()
@@ -215,14 +185,32 @@ func (m *Part) newSpecReady(folder string) bool {
 	if m.c.Services().SpecWaits(ipc.Folder(folder)) {
 		return true
 	}
-	if m.specTimer == nil {
-		look := specLook
-		if !m.starting() {
-			look = specLookLater
-		}
-		m.specTimer = m.c.At(m.c.Now().Add(look), core.Act, "nestbox.spec", func() { m.specTimer = nil; m.advance() })
+	if m.starting() {
+		m.lookAgain(specLook)
+	} else {
+		m.lookAgain(specLookLater)
 	}
 	return false
+}
+
+// lookAgain has advance run once more in so long, or sooner.
+func (m *Part) lookAgain(in time.Duration) {
+	at := m.c.Now().Add(in)
+	if m.specTimer != nil {
+		if !at.Before(m.specAt) {
+			return
+		}
+		m.specTimer.Stop()
+	}
+	m.specAt = at
+	m.specTimer = m.c.At(at, core.Act, "nestbox.spec", func() { m.specTimer = nil; m.advance() })
+}
+
+// order notes that the folder's service of the process pid is to be restarted for this
+// version.
+func (m *Part) order(folder string, pid int) {
+	m.ordered[folder] = pid
+	delete(m.endedAt, folder)
 }
 
 // starting says whether this warden started less than specWait ago.
@@ -279,7 +267,7 @@ func (m *Part) lookAtServices() {
 		sp, _ := m.c.Servers().Spec(folder)
 		v := pluginVersion(m.c.Layout().NestboxVersions(), sp.Env)
 		m.running[folder] = runningService{pid: s.PID, version: v}
-		if v == m.c.Version() {
+		if v == m.c.Version() && !m.isFirst(folder) { // that one is restarted for another Claude Code
 			m.c.Services().CancelWait(ipc.Folder(folder), whenidle.Restart, "")
 		}
 	}
@@ -325,11 +313,11 @@ func (m *Part) endingVersion(folder string) (v string, known bool) {
 }
 
 // immediate says services restart without waiting for idle: update.restart is
-// now, or update now said so for the running version, and no job that a
-// restart would cut short is under way.
+// now, or update now asked for the running version, and no job that a restart would cut
+// short is under way.
 func (m *Part) immediate() bool {
 	return (coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || m.optsFor(m.c.Version()).Now) &&
-		!m.c.Facts().RestartBlocked()
+		m.jobBefore() == ""
 }
 
 // askUpdate keeps update now's options for the check that answers it, one
@@ -341,17 +329,17 @@ func (m *Part) askUpdate(a coredecl.UpdateArgs) {
 	m.asked.Now, m.asked.NoTrial = m.asked.Now || a.Now, m.asked.NoTrial || a.NoTrial
 }
 
-// hurryWaiting gives update now's options to the update the running version
-// is still in, whatever the check that follows finds.
-func (m *Part) hurryWaiting(a coredecl.UpdateArgs) {
+// hurryWaiting has the update that the running version is still in made at once, in off
+// mode too: the user asked for one and there is nothing newer to go to.
+func (m *Part) hurryWaiting() {
 	v := m.c.Version()
-	if a == (coredecl.UpdateArgs{}) || !m.newerThanBin() && len(m.behind()) == 0 {
+	if m.brings() == nil && len(m.behind()) == 0 {
 		return
 	}
 	if x := m.vers[v]; x != nil && x.State == items.Bad {
 		return // tried again only by a check that says so
 	}
-	m.giveOpts(v, a, m.askedRun())
+	m.giveOpts(v, coredecl.UpdateArgs{Now: true}, m.askedRun())
 	m.saveState()
 	m.advance()
 }
@@ -379,15 +367,6 @@ func (m *Part) askedRun() *switchlog.Asker {
 	return &by
 }
 
-// newerThanBin says whether bin/nestbox still names a version before the
-// running one, as it does until the new keeper's trial is stable.
-func (m *Part) newerThanBin() bool {
-	v := m.c.Version()
-	bin, _ := os.Readlink(m.c.Layout().Bin())
-	old := versionOf(bin)
-	return !m.platform() && releases.ValidVersion(v) && releases.ValidVersion(old) && releases.Compare(v, old) > 0
-}
-
 // optsFor are the options update now gave for version v; none for another
 // version, so they end with the update they were given for.
 func (m *Part) optsFor(v string) coredecl.UpdateArgs {
@@ -395,67 +374,6 @@ func (m *Part) optsFor(v string) coredecl.UpdateArgs {
 		return coredecl.UpdateArgs{}
 	}
 	return m.st.Opts
-}
-
-// trialTime is how long version v runs on trial, as the keeper is told.
-func (m *Part) trialTime(v string) *ipc.Duration {
-	d := ipc.Duration(keyTrial.Get(m.c.Settings()))
-	if m.optsFor(v).NoTrial {
-		d = 0
-	}
-	return &d
-}
-
-// switching is the version nestbox is moving to and when that should be
-// done: by the journal of a switch, else from the new warden's start until bin/nestbox points at its version.
-// to is "" when nothing is under way, done is zero while the new keeper waits
-// for the folders whose services it ends to be idle.
-func (m *Part) switching() (to string, done time.Time) {
-	if j := m.c.Facts().Switching(); j != nil {
-		if j.Trial != nil && j.Trial.EndsAt != nil {
-			done = j.Trial.EndsAt.Time
-		}
-		return j.To, done
-	}
-	v := m.c.Version()
-	if !m.newerThanBin() || !m.mayProceed() {
-		return "", time.Time{}
-	}
-	if x := m.vers[v]; x != nil && x.State == items.Bad {
-		return "", time.Time{}
-	}
-	k := m.c.Facts().Keeper()
-	trial := time.Duration(*m.trialTime(v))
-	switch t := k.Trial; {
-	case k.KnownGoodWarden != v:
-		if k.WardenTrialEnds.IsZero() {
-			// A keeper that says no end knows no other time than trialUnknown,
-			// for this trial and for the one it gives the new keeper.
-			return v, m.st.UpdatedAt.Add(2 * trialUnknown)
-		}
-		return v, k.WardenTrialEnds.Add(trial)
-	case t != nil && t.Version == v && k.Version == v:
-		if t.Ends.IsZero() {
-			return v, m.c.Now()
-		}
-		return v, t.Ends
-	case m.keeperAsked:
-		return v, m.c.Now().Add(trial)
-	}
-	return v, time.Time{}
-}
-
-// switchStanding is how the switch that switching gives stands: the program that is
-// tried, the warden and after it the keeper, and when that should end.
-func (m *Part) switchStanding(to string, done time.Time) coredecl.Standing {
-	s := coredecl.Standing{Outcome: coredecl.OutcomeSwitching, Version: to, Stage: switchlog.StageKeeper, Detail: "waiting for idle folders"}
-	if m.c.Facts().Keeper().KnownGoodWarden != to {
-		s.Stage = switchlog.StageWarden
-	}
-	if !done.IsZero() {
-		s.Detail = "done about " + done.Local().Format("15:04")
-	}
-	return s
 }
 
 // restartInTurn restarts the services still on the previous plugin at once,
@@ -488,12 +406,12 @@ func (m *Part) restartInTurn() {
 	for _, entryPass := range []bool{false, true} {
 		for _, folder := range f.Folders() {
 			pid := m.staleService(folder)
-			if pid == 0 || !m.c.Servers().OfKeeper(folder) || m.orderedNow[folder] == pid || (folder == core.EntryFolder) != entryPass {
+			if pid == 0 || !m.c.Servers().OfKeeper(folder) || m.together(m.brings(), folder) || m.orderedNow[folder] == pid || (folder == core.EntryFolder) != entryPass {
 				continue
 			}
 			if len(m.c.Services().Holds(ipc.Folder(folder))) > 0 {
 				if m.ordered[folder] != pid && m.newSpecReady(folder) { // waits for the hold's end
-					m.ordered[folder] = pid
+					m.order(folder, pid)
 					m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate})
 				}
 				continue
@@ -504,61 +422,11 @@ func (m *Part) restartInTurn() {
 				}
 				continue
 			}
-			m.ordered[folder], m.orderedNow[folder] = pid, pid
+			m.order(folder, pid)
+			m.orderedNow[folder] = pid
 			m.moving, m.movingPID, m.movingAt = folder, pid, m.c.Now()
 			m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate, Now: true})
 			return
 		}
 	}
-}
-
-// keeperUpgrade asks the keeper to replace itself with this version once
-// this warden is known-good, the keeper older and every folder idle whose service it
-// holds.
-func (m *Part) keeperUpgrade(k facts.KeeperInfo) {
-	v := m.c.Version()
-	if !releases.ValidVersion(v) || !releases.ValidVersion(k.Version) || releases.Compare(v, k.Version) <= 0 ||
-		k.KnownGoodWarden != v || m.keeperAsked {
-		return
-	}
-	if t := k.Trial; t != nil && t.Version == v && t.Stable {
-		return // waiting for bin/nestbox to move
-	}
-	if x := m.vers[v]; x != nil && x.State == items.Bad {
-		return
-	}
-	if m.c.Facts().RestartBlocked() || !m.immediate() && !m.c.Servers().KeeperIdle() {
-		if m.st.KeeperWaitSince.IsZero() {
-			m.st.KeeperWaitSince = clock.Calendar(m.c.Now()) // told after days
-			m.saveState()
-		}
-		due := m.st.KeeperWaitSince.Add(keeperUpdateDelayedAfter)
-		if !m.c.Now().Before(due) {
-			m.c.Emit(codeKeeperDelayed, events.Occurrence{
-				Fields: map[string]string{"version": v, "since": stamp(m.st.KeeperWaitSince)}})
-		} else {
-			// One timer for the wait, however many fact changes come.
-			if m.waitTimer != nil {
-				m.waitTimer.Stop()
-			}
-			m.waitTimer = m.c.At(due, core.Act, "nestbox.keeperwait", m.advance)
-		}
-		return
-	}
-	m.keeperAsked = true
-	retry := m.keeperRetry
-	m.keeperRetry = false
-	m.c.Log().Info("nestbox.upgrade", "the folders are idle: asking the keeper to trial the new keeper", "version", v,
-		"keeper", k.Version)
-	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeUpgradeKeeper, Exe: m.c.Layout().NestboxExe(v), Version: v, Retry: retry,
-		TrialTime: m.trialTime(v)},
-		func(r ipc.Message) {
-			if r.Refused() {
-				m.c.Log().Warn("nestbox.upgrade", "keeper_refused", "the keeper refused the keeper trial",
-					"version", v, "code", r.Code, "error", r.Error)
-				if r.Code == ipc.CodeBadVersion {
-					m.setVersion(v, items.Bad, r.Error, "")
-				}
-			}
-		})
 }

@@ -21,8 +21,9 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
 	"nestbox/internal/extensions/tables"
+	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -33,16 +34,16 @@ import (
 type Book interface {
 	// Now is the extension name as it is kept and as its files are; false when none is
 	// installed.
-	Now(name string) (*extension.Installed, extension.Row, bool)
+	Now(name string) (*extform.Installed, extform.Row, bool)
 	// Write writes what is chosen for the extension, nil to take it away; text is the
 	// manifest that it takes up, "" to keep the one before.
-	Write(name string, r *extension.Record, text string) error
+	Write(name string, r *extform.Record, text string) error
 	// Moving are the extensions with such a note.
 	Moving() []string
 	// Note notes a move of the extension's data, "" for none any more; Switch is Write
 	// with the note in one.
 	Note(name, moving string) error
-	Switch(name string, r *extension.Record, text, moving string) error
+	Switch(name string, r *extform.Record, text, moving string) error
 	// Changed tells the other modules that the extension is another now.
 	Changed(name string)
 	// ServiceRuns says whether the background service of the extension runs.
@@ -50,6 +51,12 @@ type Book interface {
 	// StopService has nothing of the extension run from now on until it is Changed,
 	// stops its background service and calls done once that has ended.
 	StopService(name string, done func(error))
+	// Renewed says that the code of the extension is taken up anew, so that its background
+	// service starts again once it is Changed, also one that is told of its choices.
+	Renewed(name string)
+	// SecretsGiven says that secret settings of the extension have new values, which its
+	// configuration does not show.
+	SecretsGiven(name string)
 	// Quiet calls done once no command of the extension runs any more.
 	Quiet(name string, done func(error))
 	// Swept calls done once no version of the extension is being deleted that nothing
@@ -83,41 +90,41 @@ type Module struct {
 // Declare declares the kinds of change and what goes with them.
 func Declare(d *decl.Decl) {
 	d.ChangeKind(
-		decl.ChangeKind{Name: extension.KindSet, Content: extension.SetContent{}, Session: true,
+		decl.ChangeKind{Name: extform.KindSet, Content: extform.SetContent{}, Session: true,
 			Doc:    "Changes the settings of an extension and what Claude may run of it.",
 			Undone: "the choices before; of a secret setting nestbox keeps no former value"},
-		decl.ChangeKind{Name: extension.KindRemove, Content: extension.RemoveContent{}, Session: true,
+		decl.ChangeKind{Name: extform.KindRemove, Content: extform.RemoveContent{}, Session: true,
 			Doc:     "Removes an extension and keeps its data.",
 			Instead: "`nestbox extensions add` adds it again, and it takes up its data"},
-		decl.ChangeKind{Name: extension.KindAdd, Content: extension.AddContent{}, Session: true,
+		decl.ChangeKind{Name: extform.KindAdd, Content: extform.AddContent{}, Session: true,
 			Doc:     "Adds an extension from a folder, an address or the list of extensions.",
 			Instead: "`nestbox extensions remove` removes it again"},
-		decl.ChangeKind{Name: extension.KindUpdate, Content: extension.UpdateContent{}, Session: true,
+		decl.ChangeKind{Name: extform.KindUpdate, Content: extform.UpdateContent{}, Session: true,
 			Doc:       "Updates an extension to its latest version, or takes it back to the version before.",
 			Confirmed: "always; at a terminal the command itself is the yes where nothing new is asked", Undone: "the version before with its data as it was, while it is kept"})
-	d.Op(decl.Op{Name: extension.OpLook, Kind: decl.Action, Args: extension.LookArgs{}, Reply: extension.LookReply{},
+	d.Op(decl.Op{Name: extform.OpLook, Kind: decl.Action, Args: extform.LookArgs{}, Reply: extform.LookReply{},
 		Doc: "Give the command that changes an extension what its menu shows: what is chosen now, and for an add or an update the version fetched and checked; nothing of it is run."},
-		decl.Op{Name: extension.OpLookEnd, Kind: decl.Action, Args: extension.LookEndArgs{}, Reply: struct{}{},
+		decl.Op{Name: extform.OpLookEnd, Kind: decl.Action, Args: extform.LookEndArgs{}, Reply: struct{}{},
 			Doc: "Delete what was fetched for a menu that was left."})
-	d.Op(decl.Op{Name: extension.OpSecrets, Kind: decl.Action, Args: extension.SecretsArgs{}, Reply: struct{}{},
+	d.Op(decl.Op{Name: extform.OpSecrets, Kind: decl.Action, Args: extform.SecretsArgs{}, Reply: struct{}{},
 		Doc: "Give a change of an extension that waits for its yes the secret settings typed for it; they are kept apart from the change."})
 }
 
 // Start registers the kinds.
 func Start(c core.Core, b Book) {
 	m := &Module{c: c, book: b, looks: map[string]*looked{}, busy: map[string]bool{}, stops: map[string]func(){}, settling: map[string][]func(error){}}
-	c.Changes().Register(change.Kind{Name: extension.KindSet, Plan: m.planSet, Apply: m.applySet, Revert: m.revertSet, Ended: m.ended, Outcome: m.setOutcome})
-	c.Changes().Register(change.Kind{Name: extension.KindRemove, Plan: m.planRemove, Apply: m.applyRemove, Instead: m.addAgain, Ended: m.removalEnded,
+	c.Changes().Register(change.Kind{Name: extform.KindSet, Plan: m.planSet, Apply: m.applySet, Revert: m.revertSet, Ended: m.ended, Outcome: m.setOutcome})
+	c.Changes().Register(change.Kind{Name: extform.KindRemove, Plan: m.planRemove, Apply: m.applyRemove, Instead: m.addAgain, Ended: m.removalEnded,
 		Outcome: m.removed, Waiting: m.removing})
-	c.Changes().Register(change.Kind{Name: extension.KindAdd, Prepare: m.lookAdd, Plan: m.planAdd, Apply: m.applyAdd, Ended: m.addEnded, Stop: m.stop, Output: m.output,
+	c.Changes().Register(change.Kind{Name: extform.KindAdd, Prepare: m.lookAdd, Plan: m.planAdd, Apply: m.applyAdd, Ended: m.addEnded, Stop: m.stop, Output: m.output,
 		Instead: func(r confirm.Record) string {
 			return fmt.Sprintf("Run 'nestbox extensions remove %s' to remove it.", nameIn(r))
 		}, Outcome: m.added, Waiting: m.preparing})
-	c.Changes().Register(change.Kind{Name: extension.KindUpdate, Prepare: m.lookUpdate, Plan: m.planUpdate, Apply: m.applyUpdate, Revert: m.revertUpdate, Ended: m.updateEnded,
+	c.Changes().Register(change.Kind{Name: extform.KindUpdate, Prepare: m.lookUpdate, Plan: m.planUpdate, Apply: m.applyUpdate, Revert: m.revertUpdate, Ended: m.updateEnded,
 		Stop: m.stop, Output: m.output, Outcome: m.updated, Waiting: m.preparing})
-	c.Handle(extension.OpSecrets, m.secretsOp)
-	c.Handle(extension.OpLook, m.lookOp)
-	c.Handle(extension.OpLookEnd, m.lookEndOp)
+	c.Handle(extform.OpSecrets, m.secretsOp)
+	c.Handle(extform.OpLook, m.lookOp)
+	c.Handle(extform.OpLookEnd, m.lookEndOp)
 	m.sweep()
 }
 
@@ -153,8 +160,8 @@ type details struct {
 	Older   string `json:"older,omitempty"`
 	// At is where the extension comes from. Environment is the entry of its environment
 	// that was prepared.
-	At          *extension.Source `json:"at,omitempty"`
-	Environment string            `json:"environment,omitempty"`
+	At          *extform.Source `json:"at,omitempty"`
+	Environment string          `json:"environment,omitempty"`
 	// Off is what does not work without the background service that was refused.
 	Off string `json:"off,omitempty"`
 	// Setup says that it is prepared, and What of an update which one it is.
@@ -197,7 +204,7 @@ func digest(text string) string {
 }
 
 // manifestOf reads the manifest that the extension runs by now.
-func manifestOf(x *extension.Installed) string {
+func manifestOf(x *extform.Installed) string {
 	b, _ := os.ReadFile(filepath.Join(x.Dir, manifest.File))
 	return string(b)
 }
@@ -213,7 +220,7 @@ func (m *Module) prepares(name string) error {
 // installed is the extension name for a change that is asked for: one that is there and
 // that no other change prepares. from is the revision that the menu was made from, 0
 // without one.
-func (m *Module) installed(name string, from int64) (*extension.Installed, extension.Row, error) {
+func (m *Module) installed(name string, from int64) (*extform.Installed, extform.Row, error) {
 	x, r, ok := m.book.Now(name)
 	if !ok {
 		return nil, r, change.Refuse(api.CodeNotFound, fmt.Sprintf("No extension named %q is installed.", name))
@@ -268,7 +275,7 @@ func (m *Module) free(a *change.Applying, then func()) {
 // with what came of it.
 func (m *Module) files(fn func() error, then func(error)) {
 	core.Go(m.c, "change_files", 0, m.c.Layout(), func(_ context.Context, lay layout.Layout) (struct{}, error) {
-		if err := extension.Unswitched(lay); err != nil {
+		if err := disk.Unswitched(lay); err != nil {
 			return struct{}{}, logx.Code(err, "updating")
 		}
 		if err := fn(); err != nil {
@@ -287,7 +294,7 @@ func (m *Module) refuse(a *change.Applying, name string, why error) {
 // that is confirmed and not through.
 func Applying(all []confirm.Record, name string) bool {
 	return slices.ContainsFunc(all, func(r confirm.Record) bool {
-		return r.State == confirm.Applying && (r.Kind == extension.KindUpdate || r.Kind == extension.KindAdd) && nameIn(r) == name
+		return r.State == confirm.Applying && (r.Kind == extform.KindUpdate || r.Kind == extform.KindAdd) && nameIn(r) == name
 	})
 }
 
@@ -311,12 +318,12 @@ func (m *Module) ended(r confirm.Record) {
 func (m *Module) letGo(d details) {
 	delete(m.looks, d.Look)
 	if d.Copy != "" {
-		m.files(func() error { extension.DropCopy(d.Copy); return nil }, func(error) {})
+		m.files(func() error { disk.DropCopy(d.Copy); return nil }, func(error) {})
 	}
 }
 
 func (m *Module) drop(name, id string) {
-	if err := extension.DropWaiting(m.c.Layout(), name, id); err != nil {
+	if err := disk.DropWaiting(m.c.Layout(), name, id); err != nil {
 		m.c.Log().WarnErr("extensions.secrets", logx.Code(err, "file_write"), "the secret settings of a change that was not made could not be deleted", "extension", name)
 	}
 }
@@ -334,17 +341,17 @@ func (m *Module) sweep() {
 	for _, r := range all {
 		if !r.State.Ended() {
 			waits[r.ID], copies[detailsOf(r).Copy] = r, true
-			moves[nameIn(r)] = moves[nameIn(r)] || r.State == confirm.Applying && r.Kind == extension.KindUpdate
+			moves[nameIn(r)] = moves[nameIn(r)] || r.State == confirm.Applying && r.Kind == extform.KindUpdate
 		}
 	}
-	for id, name := range extension.WaitingSecrets(m.c.Layout()) {
+	for id, name := range disk.WaitingSecrets(m.c.Layout()) {
 		if _, ok := waits[id]; !ok {
 			m.drop(name, id)
 		}
 	}
-	for _, path := range extension.Copies(m.c.Layout()) {
+	for _, path := range disk.Copies(m.c.Layout()) {
 		if !copies[path] {
-			m.files(func() error { extension.DropCopy(path); return nil }, func(error) {})
+			m.files(func() error { disk.DropCopy(path); return nil }, func(error) {})
 		}
 	}
 	for _, name := range m.book.Moving() {
@@ -356,7 +363,7 @@ func (m *Module) sweep() {
 
 // secretsOp takes the secret settings for a change that waits.
 func (m *Module) secretsOp(call *core.Call) {
-	var a extension.SecretsArgs
+	var a extform.SecretsArgs
 	if err := call.Args(&a); err != nil {
 		call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: "The secret settings do not read."}) // the decoder can name what was typed
 		return
@@ -364,7 +371,7 @@ func (m *Module) secretsOp(call *core.Call) {
 	r, ok := m.recordOf(a.ID)
 	d := detailsOf(r)
 	name := nameIn(r)
-	if !ok || r.State != confirm.Pending || r.Kind != extension.KindSet && r.Kind != extension.KindAdd && r.Kind != extension.KindUpdate {
+	if !ok || r.State != confirm.Pending || r.Kind != extform.KindSet && r.Kind != extform.KindAdd && r.Kind != extform.KindUpdate {
 		call.Fail(&api.Error{Code: api.CodeNotFound, Exit: api.ExitError, Message: "No change of an extension waits with that id."})
 		return
 	}
@@ -383,8 +390,8 @@ func (m *Module) secretsOp(call *core.Call) {
 		}
 	}
 	call.Later()
-	core.Go(m.c, "change_secrets", 0, a, func(_ context.Context, a extension.SecretsArgs) (struct{}, error) {
-		return struct{}{}, extension.KeepWaiting(m.c.Layout(), name, a.ID, a.Values)
+	core.Go(m.c, "change_secrets", 0, a, func(_ context.Context, a extform.SecretsArgs) (struct{}, error) {
+		return struct{}{}, disk.KeepWaiting(m.c.Layout(), name, a.ID, a.Values)
 	}, func(_ struct{}, err error) {
 		if r, ok := m.recordOf(a.ID); !ok || r.State != confirm.Pending { // rejected or expired as they were written
 			m.drop(name, a.ID)
@@ -397,10 +404,10 @@ func (m *Module) secretsOp(call *core.Call) {
 	})
 }
 
-func kept(r extension.Record) json.RawMessage { return tables.Choices(r) }
+func kept(r extform.Record) json.RawMessage { return tables.Choices(r) }
 
 // chosen is a record with what was chosen by text alone.
-func chosen(text json.RawMessage) (r extension.Record) {
+func chosen(text json.RawMessage) (r extform.Record) {
 	_ = tables.FromChoices(text, &r)
 	return r
 }

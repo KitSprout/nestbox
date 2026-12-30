@@ -6,7 +6,9 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
+	"nestbox/internal/coretest"
 	"nestbox/internal/releases"
+	"nestbox/internal/switchlog"
 )
 
 // offline has nothing answer where the release site was: a port that nothing
@@ -26,6 +28,39 @@ func (e *env) siteAt(base string) {
 		e.T.Fatal(err)
 	}
 	e.m.src = src
+}
+
+// handed are the journals of the updates by themselves that the keeper was handed.
+func (e *env) handed() (out []*switchlog.Journal) {
+	for _, j := range e.Keeper.Given {
+		if j.Kind == switchlog.KindRolling && j.Caller != switchlog.CallerInstall {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+// returned has the update handed over last fail its trial: the keeper returned
+// to this version, whose warden starts again.
+func (e *env) returned() {
+	e.T.Helper()
+	all := e.handed()
+	if len(all) == 0 {
+		e.T.Fatal("no update was handed over")
+	}
+	j := all[len(all)-1].Clone()
+	j.End(switchlog.OutcomeReturned, switchlog.CodeStartFailed, "no hello", e.Clock.Now())
+	coretest.PlantJournal(e.T, e.Layout, j)
+	e.Restart()
+}
+
+// checkNow has a check by itself run now.
+func (e *env) checkNow() {
+	e.T.Helper()
+	if !e.m.check(false) {
+		e.T.Fatal("no check began")
+	}
+	e.Settle()
 }
 
 // sweep has the versions that nothing needs deleted, gone among them; "" where

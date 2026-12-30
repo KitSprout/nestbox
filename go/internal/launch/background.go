@@ -8,9 +8,9 @@ package launch
 
 import (
 	"bufio"
-	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -19,12 +19,14 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/ccsettings"
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/opened"
+	"nestbox/internal/core/records"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/launch/background"
@@ -80,7 +82,8 @@ type sessions struct {
 func (m *Module) startSessions() {
 	m.bg = sessions{own: map[string]*ownSession{}}
 	var rows []background.Row
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { rows, err = background.Load(tx); return }); err != nil {
+	err := m.c.Tx(func(tx *store.Tx) (err error) { rows, err = background.Load(tx); return })
+	if err != nil {
 		m.c.Log().WarnErr("launch.session", logx.Code(err, "db_read"), "the records of the sessions that nestbox opened could not be read")
 	}
 	table := core.Opened(m.c)
@@ -93,10 +96,33 @@ func (m *Module) startSessions() {
 			table.Begin(r.Name.Address, m.pathOf(r.Folder))
 		}
 	}
+	if err == nil {
+		m.dropFiles(rows)
+	}
 	m.c.Contribute(core.SessionOpener(m.openSession))
+	m.c.On(core.OnNotify(core.NotifySessionBlank, core.Act, m.stopByID))
 	m.readRequests()
 	if len(rows) > 0 {
 		m.bg.timer = m.c.At(m.c.Now(), core.Observe, "launch_sessions", m.lookAtSessions)
+	}
+}
+
+// dropFiles deletes the files of sessions that are not among rows. Their settings files
+// hold the user's environment.
+func (m *Module) dropFiles(rows []background.Row) {
+	l := m.c.Layout()
+	keep := map[string]bool{}
+	for _, r := range rows {
+		keep[l.SessionOutput(r.Folder, r.Name.Seq)], keep[l.SessionSettings(r.Folder, r.Name.Seq)] = true, true
+	}
+	files, err := fsx.Match(l.SessionsOpening(), "*")
+	for _, f := range files {
+		if !keep[f] {
+			err = errors.Join(err, os.Remove(f))
+		}
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		m.c.Log().WarnErr("launch.session", logx.Code(err, "file_delete"), "the files of sessions that have ended could not all be deleted")
 	}
 }
 
@@ -112,7 +138,7 @@ func (m *Module) pathOf(folder string) string {
 	}
 	if dir == "" {
 		_ = m.c.Tx(func(tx *store.Tx) error {
-			recs, err := core.Folders(m.c, tx)
+			recs, err := records.Folders(m.c, tx)
 			for _, k := range recs.Known {
 				if k.Short == folder {
 					dir = k.Path
@@ -140,7 +166,7 @@ func (m *Module) mayOpen(folder string) error {
 	case m.c.Facts().ClaudeInUse() == "":
 		return logx.Code(errors.New("there is no Claude Code to open it with"), codeNoClaude)
 	}
-	if f, known := core.Capability(m.c, m.c.Facts().ClaudeInUse(), capBackground); known && f.Result == claudecheck.No {
+	if f, known := records.Capability(m.c, m.c.Facts().ClaudeInUse(), capBackground); known && f.Result == claudecheck.No {
 		return logx.Code(errors.New("this Claude Code version opens no session in the background"), codeNoBackground)
 	}
 	return nil
@@ -156,13 +182,25 @@ func (m *Module) openSession(r opened.Request, done func(opened.Session, error))
 	if m.readBeforeStart(func() { m.openSession(r, done) }) {
 		return
 	}
-	run, s, err := m.beginSession(r)
+	run, file, s, err := m.beginSession(r)
 	if err != nil {
-		m.c.Log().WarnErr("launch.session", logx.Code(err, codeOpenFailed), "a session could not be opened", "folder", r.Folder)
+		if code := logx.CodeOf(err); slices.Contains([]string{codeNotNow, codeNoClaude, codeDisabled, codeNotListed, opened.NotDue}, code) {
+			m.c.Log().Info("launch.session", "no session is opened for now", "folder", r.Folder, "reason", err.Error())
+		} else {
+			m.c.Log().WarnErr("launch.session", logx.Code(err, codeOpenFailed), "a session could not be opened", "folder", r.Folder)
+		}
 		done(opened.Session{}, err)
 		return
 	}
-	s.done, s.running = done, true
+	s.done = done
+	// Only now, with a record that a warden after this one deletes it by.
+	if err := errors.Join(fsx.EnsureDir(m.c.Layout().SessionsOpening()), fsx.WriteFile(run.Settings, file, layout.FileMode)); err != nil {
+		err = logx.Code(fmt.Errorf("its settings file could not be written: %w", err), codeOpenFailed)
+		m.c.Log().WarnErr("launch.session", err, "a session could not be opened", "folder", r.Folder, "address", s.Name.Address)
+		m.forgetSession(s, err)
+		return
+	}
+	s.running = true
 	core.Go(m.c, "launch.session_open", 0, run, func(ctx context.Context, run claudecli.Background) (string, error) {
 		return "", claudecli.OpenBackground(ctx, run)
 	}, func(_ string, err error) {
@@ -181,25 +219,26 @@ func (m *Module) openSession(r opened.Request, done func(opened.Session, error))
 	})
 }
 
-// beginSession records the session that is opened and says how.
-func (m *Module) beginSession(r opened.Request) (run claudecli.Background, s *ownSession, err error) {
+// beginSession records the session that is opened and says how; file is what its settings
+// file holds.
+func (m *Module) beginSession(r opened.Request) (run claudecli.Background, file []byte, s *ownSession, err error) {
 	if err := m.mayOpen(r.Folder); err != nil {
-		return run, nil, err
+		return run, nil, nil, err
 	}
 	dir, l := m.pathOf(r.Folder), m.c.Layout()
 	if st, err := os.Stat(dir); dir == "" || err != nil || !st.IsDir() {
-		return run, nil, logx.Code(errors.New("the folder's path is not there"), codeOpenFailed)
+		return run, nil, nil, logx.Code(errors.New("the folder's path is not there"), codeOpenFailed)
 	}
-	mode, env, err := m.sessionFile(r.Folder, dir)
+	mode, env, file, err := m.sessionFile(r.Folder, dir)
 	if err != nil {
-		return run, nil, err
+		return run, nil, nil, err
 	}
 	claude := m.c.Facts().ClaudeInUse()
 	s = &ownSession{Row: background.Row{Folder: r.Folder, Claude: claude, Nestbox: m.c.Version(), Began: m.c.Now()}}
 	err = m.c.Tx(func(tx *store.Tx) error {
 		book := core.Book(m.c)
 		if book == nil {
-			return core.ErrNoReader
+			return records.ErrNoReader
 		}
 		if s.Name, err = book.Name(tx, r.Folder, r.Words); err != nil {
 			return err
@@ -207,22 +246,23 @@ func (m *Module) beginSession(r opened.Request) (run claudecli.Background, s *ow
 		if err := background.Save(tx, s.Row); err != nil || r.Named == nil {
 			return err
 		}
-		return r.Named(tx, s.Name)
+		return r.Named(tx, s.Name, s.Began)
 	})
 	if err != nil {
-		return run, nil, err
+		return run, nil, nil, err
 	}
 	m.bg.own[s.Name.Address] = s
 	core.Opened(m.c).Begin(s.Name.Address, dir)
+	m.c.Notify(core.NotifySessionOpening, s.Name.Address)
 	of := ipc.Folder(r.Folder)
 	kind, name := of.Parts()
 	outside := m.outside()
 	if outside != nil {
 		env = m.withBus(env)
 	}
-	return claudecli.Background{Exe: l.ClaudeExe(claude), Dir: dir, Env: env, Title: s.Name.Title, Line: r.Line, Mode: mode,
-		Settings: l.ServiceSettings(kind, name), DebugFile: l.SessionDebugLog(kind, name, s.Name.Seq),
-		Output: l.SessionOutput(r.Folder, s.Name.Seq), Outside: outside, Clock: m.c.Clock()}, s, nil
+	return claudecli.Background{Exe: l.ClaudeExe(claude), Dir: dir, Env: env, Title: s.Name.Title, Line: r.Line(s.Began), Mode: mode,
+		Settings: l.SessionSettings(r.Folder, s.Name.Seq), DebugFile: l.SessionDebugLog(kind, name, s.Name.Seq),
+		Output: l.SessionOutput(r.Folder, s.Name.Seq), Outside: outside, Clock: m.c.Clock()}, file, s, nil
 }
 
 // outside is the command that has what follows it run in a unit of its own. Where
@@ -270,41 +310,52 @@ func (m *Module) withBus(env []string) []string {
 	return env
 }
 
-// sessionFile sees to it that the folder's settings file is there, and gives the mode
-// and the environment that go with it: those the service runs with, where it does, and
-// else those of the settings in force.
-func (m *Module) sessionFile(folder, dir string) (mode string, env []string, err error) {
-	s, l := m.c.Settings(), m.c.Layout()
+// sessionFile gives the mode of a session of the folder, the environment of the command
+// that opens it and the content of its own settings file. The mode is the one that the
+// service runs with, where it does; all else is by the settings in force.
+func (m *Module) sessionFile(folder, dir string) (mode string, env []string, file []byte, err error) {
+	s := m.c.Settings()
 	o := optionsOf(s, folder)
-	senv, want := m.serviceFile(s, folder, dir, o)
-	st, path := m.state(folder), l.ServiceSettings(ipc.Folder(folder).Parts())
-	spec, held := m.c.Servers().Spec(folder)
-	runs, _ := m.c.Servers().State(folder)
-	mode = o.mode
-	if held && runs.State == ipc.StateRunning && startsWith(&spec, path) {
-		if st.current == nil {
-			if disk, ok, err := fsx.ReadIfExists(path); err == nil && ok { // what it started with, which no record says
-				st.current = disk
-				m.record(folder, disk)
+	path := m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())
+	if runs, _ := m.c.Servers().State(folder); runs.State == ipc.StateRunning {
+		if spec, held := m.c.Servers().Spec(folder); held && startsWith(&spec, path) {
+			o.mode = ""
+			if i := slices.Index(spec.Args, "--permission-mode") + 1; i > 0 && i < len(spec.Args) {
+				o.mode = spec.Args[i]
 			}
 		}
-		if st.current != nil {
-			want = st.current
+	}
+	senv, of := m.serviceFile(s, folder, dir, o)
+	env, rest := background.Environ(senv.Process)
+	// The file goes before the user's and the folder's own settings, which for a service go
+	// before what the login shell says.
+	for _, name := range m.setByUser(folder, dir) {
+		delete(rest, name)
+	}
+	if file, err = background.Settings(of, rest); err != nil {
+		return "", nil, nil, logx.Code(fmt.Errorf("the settings file could not be made: %w", err), codeOpenFailed)
+	}
+	return o.mode, env, file, nil
+}
+
+// setByUser are the variables that Claude Code's settings of the user and of the folder set.
+func (m *Module) setByUser(folder, dir string) (names []string) {
+	set, ok := m.settingsOf(folder, dir)
+	if !ok {
+		return nil
+	}
+	for _, f := range []ccsettings.File{set.User, set.Shared, set.Local} {
+		c, err := ccsettings.Read(f)
+		if err != nil {
+			continue
 		}
-		mode = ""
-		if i := slices.Index(spec.Args, "--permission-mode") + 1; i > 0 && i < len(spec.Args) {
-			mode = spec.Args[i]
+		v, err := c.Get(ccsettings.Path{"env"})
+		var env map[string]json.RawMessage
+		if err == nil && v.Present && json.Unmarshal(v.Raw, &env) == nil {
+			names = append(names, slices.Collect(maps.Keys(env))...)
 		}
 	}
-	if bytes.Equal(st.current, want) {
-		err = m.putBack(folder, want)
-	} else {
-		err = m.swap(folder, st, want)
-	}
-	if err != nil {
-		return "", nil, logx.Code(fmt.Errorf("the settings file could not be written: %w", err), codeOpenFailed)
-	}
-	return mode, senv.Process, nil
+	return names
 }
 
 // lookSoon arms the next look, sooner while a session is being opened; with no session
@@ -508,11 +559,13 @@ func (m *Module) giveUp(s *ownSession, err error) {
 // forgetSession takes out a session whose process is gone, or that is not looked for
 // any more; err is why it could not be opened.
 func (m *Module) forgetSession(s *ownSession, err error) {
+	// The files first: a warden that ends in between is followed by one that has the record.
+	_ = os.Remove(m.c.Layout().SessionOutput(s.Folder, s.Name.Seq))
+	_ = os.Remove(m.c.Layout().SessionSettings(s.Folder, s.Name.Seq))
 	if e := m.c.Tx(func(tx *store.Tx) error { return background.Delete(tx, s.Name.Address) }); e != nil {
 		m.c.Log().WarnErr("launch.session", logx.Code(e, "db_write"), "the record of a session could not be deleted", "address", s.Name.Address)
 	}
 	delete(m.bg.own, s.Name.Address)
-	_ = os.Remove(m.c.Layout().SessionOutput(s.Folder, s.Name.Seq))
 	if !s.Known() {
 		if !s.given {
 			m.giveUp(s, err)
@@ -522,6 +575,20 @@ func (m *Module) forgetSession(s *ownSession, err error) {
 	core.Opened(m.c).Gone(s.Opened())
 	m.c.Notify(core.NotifySessionGone, opened.Ended{ID: s.Session, Address: s.Name.Address, Archived: s.Archived})
 	m.c.Log().Info("launch.session", "a session that nestbox opened has ended", "address", s.Name.Address, "session", s.Session, "archived", s.Archived)
+}
+
+// stopByID ends the session of that id, where it is one that nestbox opened.
+func (m *Module) stopByID(data any) {
+	id, _ := data.(string)
+	for _, s := range m.bg.own {
+		if s.Known() && s.Session == id {
+			was := s.Row
+			s.Stop = true // a warden after this one goes on with it
+			m.saveSession(s, was)
+			m.stopSession(s)
+			return
+		}
+	}
 }
 
 // stopSession ends the process of a session.
@@ -540,7 +607,7 @@ func (m *Module) stopSession(s *ownSession) {
 	if _, err := os.Stat(exe); err != nil {
 		exe = lay.ClaudeExe(l)
 	}
-	env := buildServiceEnv(m.inherited(m.c.Settings(), roleOf(s.Folder))).Process
+	env, _ := background.Environ(buildServiceEnv(m.inherited(m.c.Settings(), roleOf(s.Folder))).Process)
 	in := claudecli.Stopping{Exe: exe, Env: env, ConfigDir: lay.ConfigDir, Job: s.Job, PID: s.PID, UID: os.Getuid(), Start: s.Start, Run: s.Run,
 		Proc: m.opts.proc, Clock: m.c.Clock()}
 	core.Go(m.c, "launch.session_stop", stopTimeout, in, func(ctx context.Context, in claudecli.Stopping) (struct{}, error) {
@@ -571,12 +638,12 @@ func (m *Module) stopRemoved(now ...string) {
 	}
 	removed := map[string]bool{}
 	if err := m.c.Tx(func(tx *store.Tx) error {
-		recs, err := core.Folders(m.c, tx)
+		recs, err := records.Folders(m.c, tx)
 		for _, k := range recs.Known {
 			removed[k.Short] = k.Retired
 		}
 		return err
-	}); err != nil && !errors.Is(err, core.ErrNoReader) {
+	}); err != nil && !errors.Is(err, records.ErrNoReader) {
 		m.c.Log().WarnErr("launch.session", logx.Code(err, "db_read"), "the removed folders could not be read")
 	}
 	for _, s := range m.bg.own {

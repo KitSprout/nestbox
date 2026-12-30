@@ -7,6 +7,7 @@ package backup
 // copy and each place again.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,7 +20,8 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
-	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
@@ -88,10 +90,11 @@ func (m *Module) findSubject(a RestoreContent, rows []sessionRow) (subject, erro
 		}
 		return subject{}, refuse(fmt.Sprintf("This host has no folder %s (listed, the entry or removed); nestbox folders lists them.", a.Folder))
 	}
-	name := a.Session
+	name, addresses := a.Session, []string{a.Session}
+	_ = m.c.Tx(func(tx *store.Tx) error { addresses = records.Addresses(records.Hosts(m.c, tx), name); return nil })
 	for i, r := range rows {
-		if r.ID == name || r.Address != "" && r.Address == name || r.LocalID != "" && r.LocalID == name {
-			return subject{what: "session " + label(r), row: &rows[i], sel: rowSelection(r)}, nil
+		if r.ID == name || r.Address != "" && slices.Contains(addresses, r.Address) || r.LocalID != "" && r.LocalID == name {
+			return subject{what: sessionLead + cmp.Or(r.Address, r.ID), row: &rows[i], sel: rowSelection(r)}, nil
 		}
 	}
 	if strings.Contains(name, "/") || !sessionIDShape.MatchString(name) {
@@ -110,7 +113,7 @@ const heldMax = 10
 // when a record knows it, else its local id. No command lists them. Those
 // that shown does not hold for are of another account than the one in use, and
 // are counted alone.
-func heldText(held []string, rows []sessionRow, shown func(account string) bool) string {
+func heldText(held []string, rows []sessionRow, label func(sessionRow) string, shown func(account string) bool) string {
 	if len(held) == 0 {
 		return ", nor of any other session."
 	}
@@ -151,9 +154,20 @@ func heldText(held []string, rows []sessionRow, shown func(account string) bool)
 	return "; give one of: " + strings.Join(names, ", ") + more + others + "."
 }
 
-func label(r sessionRow) string {
+// sessionLead begins the name of a session in a restore's record, before its address.
+const sessionLead = "session "
+
+// subjectText is what is restored, as a text names it: the record has a session's whole address.
+func (m *Module) subjectText(what string) string {
+	if address, is := strings.CutPrefix(what, sessionLead); is {
+		return sessionLead + core.Address(m.c, address)
+	}
+	return what
+}
+
+func (m *Module) label(r sessionRow) string {
 	if r.Address != "" {
-		return r.Address
+		return core.Address(m.c, r.Address)
 	}
 	return r.ID
 }
@@ -244,7 +258,7 @@ func (m *Module) prepareRestore(r change.PlanRequest, done func(any, error)) {
 		return
 	}
 	if inPlace(m.c.Layout(), a.To) && sub.row != nil && sub.row.Active {
-		done(nil, refuse(activeText(sub.what, toOption(r.Caller))))
+		done(nil, refuse(activeText(m.subjectText(sub.what), toOption(r.Caller))))
 		return
 	}
 	in, err := m.gather()
@@ -263,7 +277,7 @@ func (m *Module) prepareRestore(r change.PlanRequest, done func(any, error)) {
 			d.Session = sub.row.ID
 		}
 		if len(p.Items) == 0 && a.Folder == "" {
-			done(nil, refuse("The backups hold no "+sub.what+heldText(p.Held, rows, m.c.Facts().OfAccountInUse)))
+			done(nil, refuse("The backups hold no "+m.subjectText(sub.what)+heldText(p.Held, rows, m.label, m.c.Facts().OfAccountInUse)))
 			return
 		}
 		done(d, nil)
@@ -296,7 +310,7 @@ func (m *Module) withoutActive(items []item, rows []sessionRow) (keep []item, sk
 		name := ""
 		for _, r := range rows {
 			if r.Active && rowSelection(r).covers(m.c.Layout(), it.Path) {
-				name = "session " + label(r)
+				name = "session " + m.label(r)
 				break
 			}
 		}
@@ -340,7 +354,7 @@ func (m *Module) planRestore(r change.PlanRequest) (change.Plan, error) {
 	if inPlace(m.c.Layout(), a.To) {
 		d.Items, d.Skipped = m.withoutActive(d.Items, rows)
 		if len(d.Skipped) > 0 && a.Folder == "" {
-			return change.Plan{}, refuse(activeText(d.What, toOption(r.Caller)))
+			return change.Plan{}, refuse(activeText(m.subjectText(d.What), toOption(r.Caller)))
 		}
 	}
 	same := 0
@@ -351,11 +365,11 @@ func (m *Module) planRestore(r change.PlanRequest) (change.Plan, error) {
 	}
 	switch {
 	case len(d.Items) == 0 && len(d.Skipped) > 0:
-		return change.Plan{}, refuse("The backed-up files of " + d.What + " all belong to sessions in progress, which a restore in place leaves out; " + toOption(r.Caller) + " to restore elsewhere.")
+		return change.Plan{}, refuse("The backed-up files of " + m.subjectText(d.What) + " all belong to sessions in progress, which a restore in place leaves out; " + toOption(r.Caller) + " to restore elsewhere.")
 	case len(d.Items) == 0:
-		return change.Plan{}, refuse("The backups hold no files of " + d.What + "; nestbox folders lists the folders.")
+		return change.Plan{}, refuse("The backups hold no files of " + m.subjectText(d.What) + "; nestbox folders lists the folders.")
 	case same == len(d.Items):
-		return change.Plan{}, refuse(fmt.Sprintf("All %d backed-up files of %s are already in place with the backup's content.", same, d.What))
+		return change.Plan{}, refuse(fmt.Sprintf("All %d backed-up files of %s are already in place with the backup's content.", same, m.subjectText(d.What)))
 	}
 	for _, it := range d.Items {
 		if it.replaces() {
@@ -427,8 +441,8 @@ func (m *Module) applyRestore(a *change.Applying) {
 		m.cutOff(a, d)
 		return
 	}
-	if m.c.Facts().JobsWait() { // the end of this warden would cut it off
-		a.Fail(errors.New("it waits for the switch of nestbox's version under way"))
+	if core.JobRuns(m.c, jobs.Switch) { // the end of this warden would cut it off
+		a.Later("it waits for the switch of nestbox's version under way")
 		return
 	}
 	by := change.Caller{}
@@ -459,7 +473,7 @@ func (m *Module) applyRestore(a *change.Applying) {
 		d.Items, d.Left = m.withoutActive(d.Items, rows)
 		switch {
 		case len(d.Left) > 0 && rc.Folder == "":
-			unchanged(activeText(d.What, toOption(by)))
+			unchanged(activeText(m.subjectText(d.What), toOption(by)))
 			return
 		case len(d.Items) == 0:
 			unchanged("its files all belong to sessions in progress now; nothing was restored. " + confirm.Capital(toOption(by)) + " to restore them elsewhere.")
@@ -493,7 +507,11 @@ func (m *Module) applyRestore(a *change.Applying) {
 // warden from being restarted at once, as a backup does.
 func (m *Module) restores(now bool) {
 	m.restoring = now
-	m.c.Publish(facts.SetRestartBlock(Name, m.running || m.restoring))
+	if now && !m.running {
+		m.jobBegins()
+		return
+	}
+	core.JobsChanged(m.c)
 }
 
 // restored records what a restore did, and how it ended.

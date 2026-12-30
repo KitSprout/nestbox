@@ -275,20 +275,22 @@ func TestCheckFindsCommandOptionsAndListsThatBreakTheSharedRules(t *testing.T) {
 // verbatimOut is an Out that keeps what was written verbatim.
 type verbatimOut struct{ text string }
 
-func (o *verbatimOut) Do(Hint)                                        {}
-func (o *verbatimOut) Heading(string)                                 {}
-func (o *verbatimOut) Line(int, int, string)                          {}
-func (o *verbatimOut) Detail(int, int, string)                        {}
-func (o *verbatimOut) Fields([][2]string)                             {}
-func (o *verbatimOut) Grid([]string, [][]string)                      {}
-func (o *verbatimOut) GridKeys([]string, [][]string, ...int)          {}
-func (o *verbatimOut) GridText([]string, [][]string, []int, []int)    {}
-func (o *verbatimOut) GridSentence([]string, [][]string, int, ...int) {}
-func (o *verbatimOut) Entries(int, [][2]string)                       {}
-func (o *verbatimOut) Verbatim(text string)                           { o.text += text }
-func (o *verbatimOut) Blank()                                         {}
-func (o *verbatimOut) Hint(string)                                    {}
-func (o *verbatimOut) Notice(string)                                  {}
+func (o *verbatimOut) Do(Hint)                                                 {}
+func (o *verbatimOut) Address(a string) string                                 { return a }
+func (o *verbatimOut) Heading(string)                                          {}
+func (o *verbatimOut) Line(int, int, string)                                   {}
+func (o *verbatimOut) Detail(int, int, string)                                 {}
+func (o *verbatimOut) Fields([][2]string)                                      {}
+func (o *verbatimOut) Grid([]string, [][]string)                               {}
+func (o *verbatimOut) GridKeys([]string, [][]string, ...int)                   {}
+func (o *verbatimOut) GridText([]string, [][]string, []int, []int)             {}
+func (o *verbatimOut) GridSentence([]string, [][]string, int, ...int)          {}
+func (o *verbatimOut) GridNotes([]string, [][]string, [][]string, int, ...int) {}
+func (o *verbatimOut) Entries(int, [][2]string)                                {}
+func (o *verbatimOut) Verbatim(text string)                                    { o.text += text }
+func (o *verbatimOut) Blank()                                                  {}
+func (o *verbatimOut) Hint(string)                                             {}
+func (o *verbatimOut) Notice(string)                                           {}
 
 func TestCheckWantsAnExampleThatStartsWithTheCommand(t *testing.T) {
 	for name, ex := range map[string][]Example{

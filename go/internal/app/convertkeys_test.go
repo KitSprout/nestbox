@@ -126,10 +126,11 @@ func jsonText(t *testing.T, v any) string {
 // What waited in the version before for its yes, with a key that this version
 // names or writes in another way, applies what it said then. The hand edit is
 // one after which nestbox wrote the file itself: it is known by its keys and not
-// by its text.
+// by its text. All of them wait on one host, but for the hand edit, whose host has
+// another file; each is confirmed on a host of its own that is like that one.
 func TestAWaitingChangeOfAKeyWithAnotherNameAppliesWhatItSaid(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct {
+	cases := map[string]struct {
 		change storedChange
 		edit   []string // of host.toml by hand
 		want   []string // the parts of host.toml that differ from the converted one, old and new
@@ -155,28 +156,39 @@ func TestAWaitingChangeOfAKeyWithAnotherNameAppliesWhatItSaid(t *testing.T) {
 				`{"path":"entry.permission_mode","name":"entry.permission_mode","old":"","new":"\"plan\""}],"list":{}}`},
 			edit: []string{timeLine, `schedule = "03:30"`, flagsLine, `extra_flags = ["--debug"] # mine` + "\npermission_mode = \"plan\""},
 			want: []string{`["--verbose"]`, `["--debug"] # mine` + "\npermission_mode = \"plan\""}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			lay := releaseLocation(t, "0.4.1")
-			c.change.id, c.change.state = "chg-MINE", "pending"
-			execRaw(t, lay, c.change.insert())
-			if c.edit != nil {
+	}
+	id := func(name string) string { return "chg-" + strings.ReplaceAll(name, " ", "-") }
+	hosts, stored := map[bool]saved{}, map[bool][]string{}
+	const count = `SELECT count(*) FROM changes`
+	for _, edited := range []bool{false, true} {
+		lay := releaseLocation(t, "0.4.1")
+		for name, c := range cases {
+			if (c.edit != nil) == edited {
+				c.change.id, c.change.state = id(name), "pending"
+				execRaw(t, lay, c.change.insert())
 				editHost(t, lay, c.edit...)
 			}
-			convertData(t, newSwitching(lay))
+		}
+		stored[edited] = queryAll(t, openRaw(t, lay.DB()), count)
+		convertData(t, newSwitching(lay))
+		hosts[edited] = saveLocation(t, lay)
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay, mine := hosts[c.edit != nil].copy(t), id(name)
 			copied := filesOf(t, lay)["state/confirmed/host.toml"]
 			w := startCoreAt(t, lay, soonAfter)
 			w.RunPending()
-			for id, state := range map[string]string{"chg-MINE": "pending", "chg-9CYD": "pending"} {
+			for id, state := range map[string]string{mine: "pending", "chg-9CYD": "pending"} {
 				if rec := recordOf(t, w, id); rec.State != state {
 					t.Errorf("after the start %s is %s: %s", id, rec.State, rec.Reason)
 				}
 			}
-			if n := queryAll(t, openRaw(t, lay.DB()), `SELECT count(*) FROM changes`)[0]; n != "36" {
-				t.Errorf("%s changes after the start: one was proposed anew", n)
+			if n, was := queryAll(t, openRaw(t, lay.DB()), count), stored[c.edit != nil]; !slices.Equal(n, was) {
+				t.Errorf("%s changes after the start, %s before the conversion: one was proposed anew or lost", n, was)
 			}
-			confirmChange(t, w, "chg-MINE")
+			confirmChange(t, w, mine)
 			want := strings.NewReplacer(c.want...).Replace(copied)
 			files := filesOf(t, lay)
 			if files[hostInData] != want || files["state/confirmed/host.toml"] != want {
@@ -187,7 +199,8 @@ func TestAWaitingChangeOfAKeyWithAnotherNameAppliesWhatItSaid(t *testing.T) {
 }
 
 // A change that the version before applied to such a key can be undone, and what
-// was undone and done again since.
+// was undone and done again since. All were recorded on one host; each is undone on a
+// host of its own that is like that one.
 func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
 	t.Parallel()
 	edited := storedChange{id: "chg-EDIT", kind: changes.KindDirectEdit, lock: "direct_edit:host.toml", state: "applied",
@@ -207,12 +220,15 @@ func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
 		details: `{"keys":[{"path":"entry.extra_flags","name":"entry.extra_flags","old":"[\"--first\"]","new":"[\"--verbose\"]"}],"rows":[{"folder":"entry","key":"entry.extra_flags","old":"[--first]","new":"[--verbose]","when":"now"}]}`,
 		old:     edited.old, new: edited.new}
 	const first = `service.extra_flags = ["--first"]`
+	lay := releaseLocation(t, "0.4.1")
+	released := queryAll(t, openRaw(t, lay.DB()), `SELECT id FROM changes WHERE lock = 'setting:host.toml::entry.extra_flags'`)[0]
+	host := convertedWith(t, edited.insert(), undone.insert(), early.insert(), many.insert())
 	for name, c := range map[string]struct {
 		stored storedChange
-		id     string // of a change in the data; "" for stored
+		id     string // of a change in the data; "" for that of stored
 		want   string // the line of the start options after the revert
 	}{
-		"a setting":           {id: `lock = '[{"file":"host.toml","key":"entry.service.extra_flags"}]'`, want: "service.extra_flags = []"},
+		"a setting":           {id: released, want: "service.extra_flags = []"},
 		"a hand edit":         {stored: edited, want: first},
 		"a revert":            {stored: undone, want: first},
 		"an edit of the name": {stored: early, want: first},
@@ -220,17 +236,17 @@ func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			lay := releaseLocation(t, "0.4.1")
+			lay := host.copy(t)
 			if c.id == "" {
-				execRaw(t, lay, c.stored.insert())
+				c.id = c.stored.id
 			}
-			convertData(t, newSwitching(lay))
-			if c.id != "" {
-				c.stored.id = queryAll(t, openRaw(t, lay.DB()), `SELECT id FROM changes WHERE `+c.id)[0]
+			const named = `SELECT id FROM changes WHERE lock = '[{"file":"host.toml","key":"entry.service.extra_flags"}]'`
+			if c.id == released && !slices.Contains(queryAll(t, openRaw(t, lay.DB()), named), released) {
+				t.Error("what it writes does not have the name of now")
 			}
 			before := filesOf(t, lay)[hostInData]
 			w := startCoreAt(t, lay, soonAfter)
-			r := asked(t, w, coredecl.OpRevert, change.IDArgs{ID: c.stored.id})
+			r := asked(t, w, coredecl.OpRevert, change.IDArgs{ID: c.id})
 			var p change.Proposed
 			if !r.OK || json.Unmarshal(r.Data, &p) != nil {
 				t.Fatalf("%+v", r.Error)
@@ -248,7 +264,10 @@ func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
 
 // Somebody had written the name of now beside the one of then, where it had no
 // effect. An edit of it alone, undone after the conversion, leaves the value that
-// was in force all the while, which has that name now; the rest is undone.
+// was in force all the while, which has that name now; the rest is undone. The cases
+// that begin with the same file were recorded on one host.
+//
+//gate:slow it converts the data of a release for each of the files
 func TestUndoingAnEditOfANameThatHadNoEffectLeavesTheValueInForce(t *testing.T) {
 	t.Parallel()
 	const (
@@ -268,35 +287,53 @@ func TestUndoingAnEditOfANameThatHadNoEffectLeavesTheValueInForce(t *testing.T) 
 		return storedChange{kind: changes.KindDirectEdit, lock: "direct_edit_revert:chg-X", state: "pending", revertOf: "chg-X",
 			content: `{"file":"host.toml","content":"","hash":"","revert":{"keys":[` + keys + `],"list":{}}}`, details: `{"changes":[],"keys":[` + details + `],"list":{}}`}
 	}
-	for name, c := range map[string]struct {
+	type file struct {
+		line string // beside the start options in force, in the file and its copy
+		mode bool   // the edit set the start mode too
+	}
+	cases := map[string]struct {
 		change storedChange
-		line   string // beside the start options in force, in the file and its copy
-		mode   bool   // the edit set the start mode too
+		file
 	}{
-		"a revert that waits":                    {revert(mode+","+added, modeBack+","+gone), "\nservice.extra_flags = [\"--later\"]", true},
-		"a revert that waits, of its removal":    {revert(mode+","+gone, modeBack+","+added), "", true},
-		"a revert that waits, of one in the way": {revert(mode+","+inWay, modeBack), "\nservice = \"mine\"", true},
-		"an edit":                                {edit(mode + "," + added), "\nservice.extra_flags = [\"--later\"]", true},
-		"an edit of nothing else":                {edit(added), "\nservice.extra_flags = [\"--later\"]", false},
-		"a revert of nothing else":               {func() storedChange { r := revert(gone, added); r.state = "applied"; return r }(), "\nservice.extra_flags = [\"--later\"]", false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			lay := releaseLocation(t, "0.4.1")
+		"a revert that waits":                    {revert(mode+","+added, modeBack+","+gone), file{"\nservice.extra_flags = [\"--later\"]", true}},
+		"a revert that waits, of its removal":    {revert(mode+","+gone, modeBack+","+added), file{"", true}},
+		"a revert that waits, of one in the way": {revert(mode+","+inWay, modeBack), file{"\nservice = \"mine\"", true}},
+		"an edit":                                {edit(mode + "," + added), file{"\nservice.extra_flags = [\"--later\"]", true}},
+		"an edit of nothing else":                {edit(added), file{"\nservice.extra_flags = [\"--later\"]", false}},
+		"a revert of nothing else":               {func() storedChange { r := revert(gone, added); r.state = "applied"; return r }(), file{"\nservice.extra_flags = [\"--later\"]", false}},
+	}
+	id := func(name string) string { return "chg-" + strings.NewReplacer(" ", "-", ",", "").Replace(name) }
+	locations := map[file]layout.Layout{}
+	for name, c := range cases {
+		lay, ok := locations[c.file]
+		if !ok {
+			lay = releaseLocation(t, "0.4.1")
+			locations[c.file] = lay
 			lines := flagsLine + c.line
 			if c.mode {
 				lines += planLine
 			}
 			putFile(t, filepath.Join(lay.Confirmed(), "host.toml"), editHost(t, lay, flagsLine, lines))
-			c.change.id = "chg-MINE"
-			execRaw(t, lay, c.change.insert())
-			j := convertData(t, newSwitching(lay))
+		}
+		c.change.id = id(name)
+		execRaw(t, lay, c.change.insert())
+	}
+	hosts, journals := map[file]saved{}, map[file]*switchlog.Journal{}
+	for f, lay := range locations {
+		journals[f] = convertData(t, newSwitching(lay))
+		hosts[f] = saveLocation(t, lay)
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay, j := hosts[c.file].copy(t), journals[c.file]
 			before := filesOf(t, lay)[hostInData]
 			if !strings.Contains(before, "\nservice."+flagsLine) {
 				t.Fatalf("converted to\n%s", before)
 			}
 			w := startCoreAt(t, lay, soonAfter)
-			id := c.change.id
+			mine := id(name)
+			id := mine
 			if c.change.state == "applied" {
 				r := asked(t, w, coredecl.OpRevert, change.IDArgs{ID: id})
 				var p change.Proposed
@@ -315,7 +352,7 @@ func TestUndoingAnEditOfANameThatHadNoEffectLeavesTheValueInForce(t *testing.T) 
 				t.Errorf("host.toml is\n%s\nwant\n%s", got, want)
 			}
 			recorded, err := switchlog.ReadRecord(lay, j.ID)
-			i := slices.IndexFunc(recorded, func(l switchlog.Line) bool { return l.What == "changes.content" && l.Entry == "chg-MINE" })
+			i := slices.IndexFunc(recorded, func(l switchlog.Line) bool { return l.What == "changes.content" && l.Entry == mine })
 			if err != nil || i < 0 || recorded[i].Tell || !strings.Contains(recorded[i].Text, "entry.extra_flags") || strings.Contains(recorded[i].Text, "--") {
 				t.Errorf("recorded %+v %v", recorded, err)
 			}
@@ -478,12 +515,10 @@ func TestAKeyUnderBothNamesIsToldWithTheResultOfTheSwitch(t *testing.T) {
 
 // A conversion of files that was cut after some of them goes on from there, and
 // keeps the copy of the former form.
-//
-//gate:slow it converts the data of a whole release twice, one after the other
 func TestAConversionThatFindsSomeFilesConvertedLeavesThemAndTheirFormerCopies(t *testing.T) {
 	t.Parallel()
-	once, cut := releaseLocation(t, "0.4.1"), releaseLocation(t, "0.4.1")
-	convertData(t, newSwitching(once))
+	once, _ := convertedRelease(t)
+	cut := releaseLocation(t, "0.4.1")
 	want := filesOf(t, once)
 	// The copy of host.toml was converted, the file not yet.
 	for _, p := range []string{"state/confirmed/host.toml", "state/confirmed/host.toml.form-1"} {
@@ -535,8 +570,7 @@ func TestASettingsFileThatIsALinkIsConvertedWhereItPointsTo(t *testing.T) {
 // for by its name: one that they use cannot be ruled out.
 func TestAnOptionOfTheEntryCannotBeRuledOutWhileItIsUsed(t *testing.T) {
 	t.Parallel()
-	lay := releaseLocation(t, "0.4.1")
-	convertData(t, newSwitching(lay))
+	lay, _ := convertedRelease(t)
 	w := startCoreAt(t, lay, soonAfter)
 	r := asked(t, w, changes.KindSetting, setting{Key: "blacklist.flags", Value: `["--verbose"]`})
 	quiet(t, w)

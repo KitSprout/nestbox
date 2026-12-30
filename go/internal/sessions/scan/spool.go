@@ -21,7 +21,9 @@ type Spooled struct {
 		PID       int       `json:"pid"`
 		PPID      int       `json:"ppid"`
 		Start     time.Time `json:"start"`
+		Run       string    `json:"run,omitempty"` // absent in those of an earlier version
 		BackendID string    `json:"backend_id,omitempty"`
+		Claude    bool      `json:"claude,omitempty"` // absent in those of an earlier version
 	} `json:"ancestors,omitempty"`
 }
 

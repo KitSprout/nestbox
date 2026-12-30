@@ -17,13 +17,19 @@ func formOf(r reportdoc.Report, id string, number int) ([]byte, error) {
 	if number == 1 {
 		return json.Marshal(r)
 	}
-	body, err := enveloped(r)
+	e, err := envelopeOf(r, id)
 	if err != nil {
 		return nil, err
 	}
 	var out bytes.Buffer
-	err = envelope.Write(&out, envelope.Envelope{Type: envelope.TypeReport.Name, ID: id, Body: body})
+	err = envelope.Write(&out, e)
 	return out.Bytes(), err
+}
+
+// envelopeOf is the report r with the id in the form of the contract.
+func envelopeOf(r reportdoc.Report, id string) (envelope.Envelope, error) {
+	body, err := enveloped(r)
+	return envelope.Envelope{Type: envelope.TypeReport.Name, ID: id, Body: body}, err
 }
 
 // stateUnknown is the state of a part, or of a reading, that could not be read.
@@ -74,6 +80,13 @@ func enveloped(r reportdoc.Report) (*envelope.Report, error) {
 			row.Quotas = append(row.Quotas, envelope.Quota{Kind: q.Kind, Scope: q.Scope, Percent: q.Percent, ResetsAt: orNull(q.ResetsAt), Severity: q.Severity})
 		}
 		out.Usage.Rows = append(out.Usage.Rows, row)
+	}
+	if n := len(r.Usage.Rows); n > 0 && len(out.Usage.Rows) == 0 { // none does not mean that nothing was used
+		out.Usage.Part = envelope.Part{State: stateUnknown, Reason: r.Usage.Rows[n-1].Reason}
+		if out.Usage.Reason == nil {
+			none := "no_account"
+			out.Usage.Reason = &none
+		}
 	}
 	for _, t := range r.Tokens.Rows {
 		out.Tokens.Rows = append(out.Tokens.Rows, envelope.Hour{Hour: at(t.Hour), Account: t.Login, Model: t.Model, Calls: t.Calls, Input: t.Input, Output: t.Output,

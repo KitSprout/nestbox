@@ -30,7 +30,7 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 		return c
 	}
 	way := func(f func(*DeliveryWay)) DeliveryWay {
-		w := DeliveryWay{Name: "at_once", Label: "At once", Doc: "At arrival.", Statement: "{Who} come in.", Turn: true, Alone: true,
+		w := DeliveryWay{Name: "at_once", Label: "At once", Doc: "At arrival.", Asked: "at once", Statement: "{Who} come in.", Turn: true, Alone: true,
 			Fields: []WayField{{Name: "content", Row: "Content"}}}
 		f(&w)
 		return w
@@ -61,7 +61,7 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 		{"a tool of a change", func(d *Decl) {
 			d.Op(Op{Name: "things_set", Kind: Change})
 			d.Tool(Tool{Name: "things_set", Op: "things_set", Alone: "it is a test", Description: "Set it.", Group: "things"})
-		}, []string{`tool "things_set": a tool of the change operation "things_set" must be entry-only`}},
+		}, []string{`tool "things_set": a tool of the change operation "things_set" must be entry-only, or answer only what its session asked for`}},
 		{"a command's name", command(func(c *Command) { c.Name, c.Examples[0].Line = "Things", "nestbox Things" }), []string{`command "Things": not lowercase words`}},
 		{"a command's operation", command(func(c *Command) { c.Op = "gone" }), []string{`command "things": operation "gone" is not declared`}},
 		{"no example", command(func(c *Command) { c.Examples = nil }), []string{`command "things": help needs at least one example`}},
@@ -113,7 +113,7 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 			[]string{`delivery way "at_once" is declared by m and m`}},
 		{"a delivery way that says nothing", func(d *Decl) { d.DeliveryWay(DeliveryWay{Name: "at_once"}) }, []string{
 			`delivery way "at_once": the description must be one sentence starting with a capital letter`,
-			`delivery way "at_once": no label for the menus`, `delivery way "at_once": what a change is confirmed with must be a sentence`}},
+			`delivery way "at_once": no label for the menus`, `delivery way "at_once": not said to the session that asks for it what it does`, `delivery way "at_once": what a change is confirmed with must be a sentence`}},
 		{"an extension capability that says all of it", func(d *Decl) {
 			d.ExtensionCapability(ExtensionCapability{Name: "page", Doc: "It has a page.", Permission: []string{"Opens {url}."},
 				Rows: []ExtensionRow{{Label: "Opens", Takes: "yes or no", Default: "yes", Writes: "page"}}})

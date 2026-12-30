@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -13,11 +12,14 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
+	"nestbox/internal/placing"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
 )
 
@@ -212,6 +214,8 @@ func TestASwitchThatTheKeeperRefusesEndsAsFailedAndChangesNothing(t *testing.T) 
 // The warden does not answer, or does not know the request: install stops the
 // system service, saves and converts by the new version's program, moves the
 // link and starts the system service, whose keeper goes on.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestInstallDrivesTheSwitchThatNoKeeperTakes(t *testing.T) {
 	t.Parallel()
 	for name, prepare := range map[string]func(m *host){
@@ -266,7 +270,7 @@ func TestAnAnswerCutOffByTheSwitchItselfIsNoReasonToDriveIt(t *testing.T) {
 }
 
 type cutWarden struct {
-	Warden
+	reach.Warden
 	does func()
 }
 
@@ -280,6 +284,8 @@ func (w cutWarden) Call(ctx context.Context, req api.Request) (api.Response, err
 
 // A failure before the version is in place puts the stored data back, writes
 // the result and starts the version before, which finds a switch that ended.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestAFailureBeforeTheNewVersionIsInPlacePutsEverythingBack(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ does, stage, says, code string }{
@@ -326,8 +332,10 @@ func TestAConversionThatDoesNotEndIsEndedAtItsLimit(t *testing.T) {
 	m := placed(t, layout.Linux)
 	m.converts(targetHangs)
 	m.warden.begin = nil
+	m.cfg.Clock = lateLimit{m.clk, m}
 	go func() {
 		m.untilConverted()
+		m.clk.BlockUntil(1) // the limit counts from when the program runs, which it can do before it is counted
 		m.clk.Advance(switchlog.ConvertLimit)
 	}()
 	_, err := m.change()
@@ -338,15 +346,32 @@ func TestAConversionThatDoesNotEndIsEndedAtItsLimit(t *testing.T) {
 	m.wantResult(switchlog.OutcomeReturned, switchlog.StageConvert, switchlog.CodeConvertFailed)
 }
 
+// lateLimit is the clock of a busy host: the limit of a conversion is set only
+// once the program has converted, and a moment later.
+type lateLimit struct {
+	*clocktest.Fake
+	m *host
+}
+
+func (c lateLimit) NewTimer(d time.Duration) clock.Timer {
+	if d == switchlog.ConvertLimit && c.m.journal().Stage == switchlog.StageConvert {
+		c.m.untilConverted()
+		_ = clock.Sleep(context.Background(), clock.Real(), 50*time.Millisecond)
+	}
+	return c.Fake.NewTimer(d)
+}
+
 // untilConverted waits until the stand-in has written its half of the
-// conversion.
-func (m *host) untilConverted() {
-	for {
+// conversion, and says whether it has: one that never began is not waited for
+// without end.
+func (m *host) untilConverted() bool {
+	for end := clock.Real().Now().Add(time.Minute); clock.Real().Now().Before(end); {
 		if b, _ := os.ReadFile(m.lay.HostSettings()); string(b) == dataConverted {
-			return
+			return true
 		}
 		_ = clock.Sleep(context.Background(), clock.Real(), time.Millisecond)
 	}
+	return false
 }
 
 //gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
@@ -475,7 +500,9 @@ func TestACheckThatFailsChangesNothing(t *testing.T) {
 		{DataForms{State: DataOlder}, 100 << 20, 350 << 20, switchlog.CodeNoSpace,
 			"nestbox 1.1.0 needs 500 MB free to install, and 350 MB are free"},
 		{DataForms{State: DataTooNew, By: "1.2.0", Forms: []DataForm{{"database", 3, 2}}}, 0, 0, codeDataTooNew,
-			"the stored data was written by nestbox 1.2.0 in a later form than nestbox 1.1.0 reads (database 3, it reads 2)"},
+			"the stored data was written by nestbox 1.2.0 in a later form than nestbox 1.1.0 reads (database 3, it reads 2). " +
+				"Run 'nestbox install --version 1.2.0' to bring the version that wrote it. Or move ~/.local/share/nestbox/state/nestbox.db away: nestbox then goes on " +
+				"with its newest copy of the database that it can read, or with an empty one."},
 		{DataForms{State: DataTooOld, By: "0.9.0"}, 0, 0, codeDataTooOld,
 			"the stored data is in an earlier form than nestbox 1.1.0 converts; install nestbox 0.9.0 first"},
 	} {
@@ -506,13 +533,13 @@ func TestACheckThatFailsChangesNothing(t *testing.T) {
 func TestAnInstallNamesTheExtensionsThatRest(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
-	m.cfg.CheckExtensions = func(context.Context) ([]switchlog.Extension, error) {
-		return []switchlog.Extension{{Name: "notes", Version: "1.2.0", Problems: []string{"interface 1 is not served by this version"}}}, nil
+	m.cfg.CheckExtensions = func(context.Context, string, map[string]string) ([]placing.Resting, error) {
+		return []placing.Resting{{Extension: switchlog.Extension{Name: "notes", Version: "1.2.0", Problems: []string{"interface 1 is not served by this version"}}}}, nil
 	}
 	if _, err := m.change(); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, m.warn.String(), "notes 1.2.0 rests until it is updated: interface 1 is not served by this version.\n")
+	contains(t, m.warn.String(), "notes 1.2.0 rests until it is updated: interface 1 is not served by this version. Then run 'nestbox extensions update notes'.\n")
 	if j := m.journal(); len(j.Extensions) != 1 || j.Extensions[0].Name != "notes" {
 		t.Errorf("the journal names %v", j.Extensions)
 	}
@@ -524,7 +551,7 @@ func TestAServiceThatDoesNotComeOnlineAfterTheSwitchIsNamed(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
 	row := func(short, state, reason string) map[string]any {
-		return map[string]any{"short": short, "state": state, "reason": reason}
+		return map[string]any{"folder": short, "state": state, "reason": reason}
 	}
 	before := []map[string]any{row("entry", "online", ""), row("web", "online", ""), row("docs", "online", ""), row("old", "disabled", "")}
 	after := []map[string]any{row("entry", "online", ""), row("web", "down", "exit 1"), row("docs", "starting", ""), row("old", "disabled", "")}
@@ -542,7 +569,7 @@ func TestAServiceThatDoesNotComeOnlineAfterTheSwitchIsNamed(t *testing.T) {
 	for len(w.seen) > 0 {
 		<-w.seen
 	}
-	defer advanceWhileBlocked(m, w.seen, 10*entryPollInterval)()
+	defer advanceWhileBlocked(m, w.seen, 10*reach.PollInterval)()
 	left, err := st.waitOnline(context.Background(), st.wereOnline)
 	if err != nil {
 		t.Fatal(err)
@@ -563,7 +590,7 @@ func (w *rowsWarden) Call(ctx context.Context, req api.Request) (api.Response, e
 		return w.fakeWarden.Call(ctx, req)
 	}
 	w.seen <- struct{}{}
-	return api.Reply(map[string]any{"host": map[string]any{"nestbox_version": "1.0.0"}, "folders": w.rows})
+	return api.Reply(map[string]any{"host": map[string]any{"nestbox": map[string]any{"version": "1.0.0"}}, "folders": w.rows})
 }
 
 func TestFollowingSaysWhatTheSwitchWaitsForAndEndsWhereAStageDoesNot(t *testing.T) {
@@ -588,20 +615,16 @@ func TestFollowingSaysWhatTheSwitchWaitsForAndEndsWhereAStageDoesNot(t *testing.
 	if err := switchlog.Write(m.lay.SwitchJournal(), j); err != nil {
 		t.Fatal(err)
 	}
-	for {
-		select {
-		case err := <-ended:
-			if e := switchError(t, err); e.InPlace || e.Reason != "it has not ended after 20 minutes" {
-				t.Errorf("the error is %+v", e)
-			}
-			contains(t, m.warn.String(), "Waiting for the login renewal to end.\n")
-			return
-		default:
-			if m.clk.Waiters() > 0 {
-				m.clk.Advance(time.Minute)
-			}
+	clocktest.Until("the end of what follows the switch", func() bool {
+		if m.clk.Waiters() > 0 {
+			m.clk.Advance(time.Minute)
 		}
+		return len(ended) > 0
+	})
+	if e := switchError(t, <-ended); e.InPlace || e.Reason != "it has not ended after 20 minutes" {
+		t.Errorf("the error is %+v", e)
 	}
+	contains(t, m.warn.String(), "Waiting for the login renewal to end.\n")
 }
 
 // The journal cannot be written: nothing is stopped or changed.
@@ -655,7 +678,7 @@ func TestAWardenThatHasJustStartedIsAskedAgain(t *testing.T) {
 	takes, asked := m.warden.begin, 0
 	m.warden.begin = func() *api.Error {
 		if asked++; asked == 1 {
-			go func() { m.clk.BlockUntil(1); m.clk.Advance(entryPollInterval) }()
+			go func() { m.clk.BlockUntil(1); m.clk.Advance(reach.PollInterval) }()
 			return &api.Error{Code: api.CodeStarting}
 		}
 		return takes()
@@ -725,9 +748,7 @@ func (w *jobWarden) Call(ctx context.Context, req api.Request) (api.Response, er
 
 // untilWaiting returns once install sleeps on the test's clock.
 func (m *host) untilWaiting() {
-	for m.clk.Waiters() == 0 {
-		runtime.Gosched()
-	}
+	clocktest.Until("install to sleep", func() bool { return m.clk.Waiters() > 0 })
 }
 
 func TestAJobThatMayNotBeCutShortIsWaitedFor(t *testing.T) {
@@ -741,7 +762,7 @@ func TestAJobThatMayNotBeCutShortIsWaitedFor(t *testing.T) {
 		if j := m.journal(); j.Stage != switchlog.StageCheck || j.Driver == nil || j.WaitingFor == nil || j.Changed() {
 			t.Errorf("while it waits the journal holds %+v", j)
 		}
-		m.clk.Advance(entryPollInterval)
+		m.clk.Advance(reach.PollInterval)
 	}
 	takes := m.warden.begin
 	m.warden.begin = func() *api.Error {

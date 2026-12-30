@@ -7,12 +7,17 @@ code is 0 only when every step passed. It is a Go program in its own module; run
 cd tools/gate
 go run . all             # every step on the whole tree
 go run . all --linux     # the same, then every step again in a golang:1.27.5 container
+go run . all --no-race   # every step without the tests with race, which GitHub Actions runs for each pull request
 go run . auto [<base>]   # every step, with only the tests the change since the merge base with <base> (default main, else origin/main) selects
 go run . <step>          # one step on the whole tree: build, imports, time, definitions, logging, text, tests
 go run . fixed           # no check: prints the program's fixed values, one a line
+go run . goargs <run>    # no check: prints the arguments of go test for a run, race or integration; GitHub Actions uses them
 ```
 
-Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
+Exit codes: 0 every step passed; 1 a step failed; 2 usage or setup error; 3 nothing failed but time budgets; 4 only the
+tests failed, and the host was short of free disk (under 2 GB) or memory (under 1 GB) while they ran. For 3, 4 and
+`--no-race` the last line says so too. `go run` itself ends with 1 whatever the program's code is, so a script that asks
+for the code builds the gate first: `go build -o ../../build/gate/gate . && ../../build/gate/gate all`.
 
 ## Steps
 
@@ -21,10 +26,11 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
 - **imports**: first, that no code is hidden from `go list`: under `go/` (testdata and hidden folders aside) a build
   constraint may use only operating systems, architectures and `unix`, since the program has one build variant
   (test-only behaviour is switched by a link-time variable, not a tag; a test binary, known by `testing.Testing()`,
-  does not wait for the disk), and `go/go.mod` is the only `go.mod`. Then
+  does not wait for the disk, and gives a new database the tables of the first one it made of the same modules; a test
+  about the migrations sets `store.Options.OwnTables`), and `go/go.mod` is the only `go.mod`. Then
   each import of the program's packages, for both platforms and for test files, against the layer table in
   `table.go`, which is the table below. A package imports only what its row allows; foundation packages import only
-  lower levels. "Foundation" in another row takes in every foundation package, `extension` too. `fakeclaude` holds the
+  lower levels. "Foundation" in another row takes in every foundation package. `fakeclaude` holds the
   stand-in Claude Code's logic, so a test binary can run itself as the stand-in instead of building `cmd/fakeclaude`,
   its thin executable.
 
@@ -35,8 +41,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | foundation 2 | `logx`, `docgen`, `claudetext` | foundation 1 | |
   | foundation 3 | `fsx`, `proc` | foundation 1-2 | |
   | foundation 4 | `settings`, `store`, `ccsettings`, `sysservice`, `sysinfo`, `claudecli`, `textfmt`, `releases`, `download`, `switchlog` | foundation 1-3 | |
-  | foundation 5 | `events`, `claudecheck`, `manifest` | foundation 1-4 | |
-  | extension | `extension` | foundation 1-5 | until extensions run through the warden |
+  | foundation 5 | `events`, `claudecheck`, `manifest`, `placing` | foundation 1-4 | |
+  | foundation 6 | `extform`, `extrun` | foundation 1-5 | |
   | core | `core` | foundation; a sub-package of `core` never imports `core` itself | |
   | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `claude` and `nestbox` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
   | front ends | `cli`, `hook`, `mcp`, `setup` | foundation | |
@@ -69,7 +75,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `internal/keeper/supervisor.go` | the services, which run on for days and which the keeper watches itself |
   | `internal/keeper/keeper.go` | the warden, which runs beside the keeper |
   | `internal/keeper/switch.go` | the keeper's next version, which takes its place in the same process |
-  | `internal/app/cli.go` | Claude Code for `nestbox claude`, which takes the command's place in the same process |
+  | `internal/app/cli.go` | Claude Code for `nestbox claude`, and the program of another version whose install goes on for this one; each takes the command's place in the same process |
   | `internal/claudecli/login.go` | `claude auth login`, a dialogue on a terminal of its own |
   | `internal/sysservice/service.go` | a system command at the user's terminal, and a restart that ends its caller |
   <!-- end starts table -->
@@ -93,8 +99,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   - settings keys (any constructor of the settings package returning a key): bound to a package-level variable, a
     dotted lowercase name, a non-empty `Doc`, given to `Decl.Key` (or put in a list of keys), and read with `Get` or
     `For` somewhere (the settings package may read its own key through its other methods); only
-    `folder.config_dir`, the `runs.*` keys and `rules.schedule` may be marked reserved, which exempts them from being
-    read;
+    `folder.config_dir`, `provider.start_at_boot`, the `runs.*` and `summaries.*` keys and `rules.schedule` may be
+    marked reserved, which exempts them from being read;
   - event codes (`events.Define`): bound to a package-level variable, a lowercase name, a constant kind, a non-empty
     `Doc`, given to `Decl.Code` (or put in a list of codes), and passed to an `Emit` or `EmitTx` of the events
     package or of the core's packages (`internal/core` and its sub-packages) somewhere; a function of that name
@@ -197,8 +203,17 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `LineTaker` | reader | whether a session in a permission mode takes a line from outside |
   | `CapabilityReader` | reader | what is known of a capability of a Claude Code version |
   | `SettingCheck` | setting part | why a value that somebody sets cannot be taken |
+  | `ListKeeper` | setting part | where an item goes in a list whose order counts, and a change of it in words |
+  | `NextSettings` | setting part | why settings cannot stand together as a change leaves them, and what they cost |
   | `DeliveryReader` | reader | what is set to come into a folder's sessions |
+  | `UsageLimitReader` | reader | the usage limit of the account that the readings tell of |
+  | `BetweenRuns` | spec part | whether something is to be done for a folder between the end of its service and the next start, and what is done before a start |
+  | `FirstChooser` | reader | which session of a folder is to be open first after its service starts |
+  | `FirstNamer` | reader | which sessions Claude Code was told to take up first, and by when each is open |
+  | `TurnTeller` | reader | whether the user may be shown something at the end of a turn in a folder |
   | `ExtensionReader` | reader | the installed extensions, and the hand-over of an item or a report to one's program |
+  | `JobsUnderWay` | jobs under way | which jobs of a module are under way that may not be cut short |
+  | `RestartsAfterJobs` | jobs under way | that a module's restarts for an idle service wait for the others' jobs |
   | `KeepPart` | refused content | the place where the content of a refused input is kept |
   | `BeforeHello` | hello check | a check that a new warden passes before it answers the keeper |
   <!-- end contributors table -->
@@ -218,12 +233,13 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `app` | its file | `nestbox claude` without a warden, and what an install and an uninstall stop |
   | `cli/bundle` | its file | the state of the keeper, for a report of a fault |
   | `core` | first service, health, service facts, set_state, switch, switch_canary, warden_ending | the connection: the desired state, the health check, the end of the warden |
+  | `core/holds` | service facts | whether a service that is held, or is to be restarted, runs |
   | `core/serverholder` | get_output, restart, service facts, start, stop | the keeper as the holder of the folders' servers |
   | `extensions` | get_output, restart, service facts, start, stop | the services of extensions, which the keeper alone holds |
+  | `extensions/channel` | channel_in, channel_taken, its messages, service facts | the channels of the extensions' services, whose lines the keeper passes on |
   | `resources` | its messages, log_debug, service facts | the keeper's own log; the figures of every kind of service |
-  | `status` | service facts | the rows of the services that are no folder's |
   | `versions/claude` | service facts | the Claude Code of each kind of service that runs it |
-  | `versions/nestbox` | first service, health, its messages, switch, switch_canary, upgrade_keeper, upgrade_warden | a switch of versions and the trial of one |
+  | `versions/nestbox` | first service, its messages, switch, switch_canary, switch_proceed | a switch of versions |
   <!-- end keeper table -->
 
   Of the keeper it does not count what is said to everybody, whoever holds a service: a subscription to the facts about
@@ -231,19 +247,19 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   passed on for a message without a readable type.
 
   And it holds who goes to the files of the extensions. The module `extensions` alone keeps their rows and reads their
-  manifests, with the packages `extension` and `manifest` below it; the other modules ask it (`core.Extensions`), the front ends by
-  an operation. What a package uses counts: a function or a struct of `extension` that takes the layout, what of
-  `manifest` reads a manifest's file, the places of the extensions in `layout`, and a text that ends in the name of
-  the record's or the manifest's file. The packages that do so all the same stand in the table of `extreaders.go`, which is the table below; one that is
-  not listed fails, a use that its row lacks too, and so does one that nothing needs any more. A test compares the two
-  tables.
+  manifests, with the packages `extform` and `manifest` below it; the other modules ask it (`core.Extensions`), the
+  front ends by an operation. What a package uses counts: a function or a struct of `extform` and of the packages
+  below `extensions` that takes the layout, what of `manifest` reads a manifest's file, the places of the extensions
+  in `layout`, and a text that ends in the name of the record's or the manifest's file. The packages that do so all
+  the same stand in the table of `extreaders.go`, which is the table below; one that is not listed fails, a use that
+  its row lacks too, and so does one that nothing needs any more. A test compares the two tables.
 
   <!-- extension readers table -->
   | Package under `go/internal/` | Uses | Why itself |
   | --- | --- | --- |
-  | `app` | `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.FormerNames`, `extension.LockExtension`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which looks for an extension with the name of a command, both with no warden there |
-  | `cli/apicmd` | `extension.Credential` | `nestbox api` proves with the extension's credential whose request it is |
-  | `cli/extcmd` | `extension.Credential`, `manifest.Check` | `nestbox api send` signs with the credential of the extension that runs it; `extensions check` reads a folder that is not installed |
+  | `app` | `Layout.ExtensionRecord`, `Layout.Extensions`, `Layout.ExtensionsLock`, `disk.FormerNames`, `disk.LockExtension`, `disk.Look`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which has the version it brings check every extension, both with no warden there |
+  | `cli/apicmd` | `extform.Credential` | `nestbox api` proves with the extension's credential whose request it is |
+  | `cli/extcmd` | `extform.Credential`, `manifest.Check` | `nestbox api send` signs with the credential of the extension that runs it; `extensions check` reads a folder that is not installed |
   | `inbox/convert` | `record.json` | the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there |
   | `setup/purging` | `Layout.ExtensionSecrets`, `Layout.Extensions` | an uninstall that deletes the data |
   <!-- end extension readers table -->
@@ -316,11 +332,29 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   - a package's time runs from the first event its test binary produces to the package's result, so neither building
     the binary nor the system's start of it (on macOS a first-launch check that grows with the machine's load) counts
     against it; when the events carry no timestamps, it is the time `go test` reports;
-  - a top-level test's time is the time the test binary reports for it;
+  - a top-level test's time is the time the test binary reports for it, and with it, where its cases run side by side,
+    the time from the begin of the first to the end of the last, which that report leaves out. Cases wait for a turn beside those of other tests, and that counts too;
   - the total is the packages' times added up, so compiling and linking do not count, and packages that ran in
     parallel count in full;
   - the race run sets `GORACE=atexit_sleep_ms=0`, so the race runtime's one-second sleep before a test binary exits is
     not counted (a race found during a test fails that test before then).
+
+  The race run leaves two packages unwatched, `modernc.org/sqlite/lib` and `modernc.org/libc` (`goargs.go`): SQLite and
+  its C library, translated from C, which take most of its time. The driver above them stays watched, so a buffer that
+  the program changes while a query reads it is found; a test of the gate plants such a race. What is lost is a race
+  whose other side lies inside those two, and Go's pointer checks in them. The detector does not see their locks either, so a report whose stack ends in
+  the driver is run again without the two flags before anybody looks for the fault:
+  `cd go && go test -race -count=1 <package>`.
+
+  The integration layer runs 12 scenarios side by side whatever the number of processors, since they mostly wait for
+  processes.
+
+  A test marked slow that took less than a third of the time every test may take is named in a warning: its mark can go.
+
+  A package's test binary may run 180 s, with race 600 s, before `go test` ends it and shows every goroutine; that is for
+  a test that hangs, and no budget.
+
+  The random comparison in `sessions/tokens` runs 10 of its 40 seeds; before a release `NESTBOX_ALL_SEEDS=1` runs all.
 
   The output also shows the wall time of each run, building included.
 
@@ -338,25 +372,30 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   failed test, or at `go test`'s time limit, is shown with the first lines of its panic, which name the tests that ran
   then; all it wrote, every goroutine among it, is kept in `build/gate/<package>-<run>.txt`.
 
+  While the tests run, the host's free disk (where the repository, the temporary folder and Go's build cache lie) and
+  memory are looked at every two seconds. When only tests failed and the least that was seen is below the limits above,
+  the last line says what was short, and the run says nothing about the change: make room and run it again.
+
   In the Linux container the budgets are reported, not enforced.
 
 ## Selection (`gate auto`)
 
 The changed files are those that differ from the merge base with `<base>`, committed or not, and untracked files.
 
-- `go/go.mod` or `go/go.sum` changed: every package, with race.
+- `go/go.mod` or `go/go.sum` changed: every package, with race, and the gate's own tests, since the race run names packages
+  of a dependency.
 - Only test files changed: their packages, with race. A file under a package's `testdata` counts as a test file of
   that package; any other file under `go/` (an embedded file, say) counts as a file of the package of the nearest
   folder above it.
 - Otherwise: the changed packages and every package whose code or tests depend on them; race on the changed packages,
   and on the core's packages when the core or a foundation package changed.
-- The gate's own files changed: the gate's own tests.
+- The gate's own files changed, or `.github/workflows/ci.yml`, which its tests read: the gate's own tests.
 
 The build, imports, time, definitions, logging and text steps always cover the whole tree; they take seconds.
 
 ## The Linux run
 
-`--linux` runs `go run . all --no-budgets` in the `golang:1.27.5` container (git, perl and a C compiler for race are in
+`--linux` runs `go run . all --no-budgets` (with `--no-race` when that was given) in the `golang:1.27.5` container (git, perl and a C compiler for race are in
 the image) over the repository mounted read-only (from a git worktree, the main checkout's git folder is mounted
 read-only as well, at its own path, so git works inside); the volumes `nestbox-gate-gomod` and `nestbox-gate-gocache` keep the
 module and build caches between runs. Docker must be running.

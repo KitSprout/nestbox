@@ -69,6 +69,14 @@ var noFlush = testing.Testing()
 // in the tests that are about it.
 func Flushes() bool { return !noFlush }
 
+// Flush waits until the disk has what was written to f, in every built program (Flushes).
+func Flush(f interface{ Sync() error }) error {
+	if !Flushes() {
+		return nil
+	}
+	return f.Sync()
+}
+
 // WriteFile replaces path's content with data in one step and gives it mode.
 // Through a symbolic link the file it points to is replaced and the link
 // stays.
@@ -394,6 +402,19 @@ func TryLock(path string) (release func(), err error) {
 	if err != nil {
 		return nil, err
 	}
+	return lockOpen(f)
+}
+
+// TryLockFolder is TryLock on a folder itself, where a lock's file would be one too many.
+func TryLockFolder(dir string) (release func(), err error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	return lockOpen(f)
+}
+
+func lockOpen(f *os.File) (release func(), err error) {
 	for {
 		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if !errors.Is(err, syscall.EINTR) {
@@ -441,9 +462,18 @@ func Locked(path string) (bool, error) {
 // it forked has not yet started its program; waiting a little tells that apart
 // from a holder that keeps it.
 func LockWithin(ctx context.Context, clk clock.Clock, path string, d time.Duration) (release func(), err error) {
+	return within(ctx, clk, d, func() (func(), error) { return TryLock(path) })
+}
+
+// LockFolderWithin is LockWithin with TryLockFolder.
+func LockFolderWithin(ctx context.Context, clk clock.Clock, dir string, d time.Duration) (release func(), err error) {
+	return within(ctx, clk, d, func() (func(), error) { return TryLockFolder(dir) })
+}
+
+func within(ctx context.Context, clk clock.Clock, d time.Duration, try func() (func(), error)) (release func(), err error) {
 	deadline := clk.Now().Add(d)
 	for {
-		release, err = TryLock(path)
+		release, err = try()
 		if !errors.Is(err, ErrLocked) || !clk.Now().Before(deadline) {
 			return release, err
 		}

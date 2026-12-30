@@ -46,6 +46,9 @@ type live struct {
 	// giveTurn, when set, gives the turn itself; a test sets it. In a run
 	// the prompt is given by whoever runs the tool.
 	giveTurn func(turn int)
+	// lastRestart is the work folder's last restart before the one ordered now, as
+	// the status gives it; "" for none.
+	lastRestart string
 	// workSession is the address of the work folder's session of turn 4,
 	// which sends to the mail folder in turn 5; mailID that message.
 	workSession, mailID string
@@ -249,6 +252,11 @@ func (l *live) doStep(ctx context.Context, s step) bool {
 	}
 	if s.name == "install" {
 		l.installStarted = true
+	}
+	if s.before != nil {
+		if problems := s.before(l); problems != nil {
+			return l.checked(s.name, problems)
+		}
 	}
 	r := l.runExe(ctx, l.exe(s.first), s)
 	l.record(l.commandLine(s), r)
@@ -470,10 +478,10 @@ func (l *live) afterInstall(r Result) []string {
 	return out
 }
 
-// afterRestart: the folder is online again and no open event the run did
+// afterRestart: the folder's new process is online and no open event the run did
 // not cause is shown.
 func (l *live) afterRestart(Result) []string {
-	if w := l.waitState(workName, "online"); w != nil {
+	if w := l.restarted(); w != nil {
 		return w
 	}
 	d, _, ok := l.status(context.Background())

@@ -10,18 +10,21 @@ import (
 	"testing"
 
 	"nestbox/internal/api"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
-	"nestbox/internal/setup/outcome"
+	"nestbox/internal/placing"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/switchlog/stages"
 )
 
 // dies runs an install that a hook ends in the middle, as a kill does.
-func dies(run func()) {
+func dies(t *testing.T, run func()) {
+	t.Helper()
 	ended := make(chan struct{})
 	go func() { defer close(ended); run() }()
-	<-ended
+	clocktest.Receive(t, "the end of the install", ended)
 }
 
 // inPlace has version placed and in place with the program that install runs
@@ -155,6 +158,8 @@ func TestAnInstallOverASettledSwitchNamesTheVersionItLeft(t *testing.T) {
 
 // Another build of the version in place that was placed and no more is no
 // install yet, wherever install was killed and whichever way it is run again.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestAnotherBuildThatWasOnlyPlacedIsInstalledByTheNextInstall(t *testing.T) {
 	t.Parallel()
 	const before = "nestbox program of 1.0.0"
@@ -188,7 +193,7 @@ func TestAnotherBuildThatWasOnlyPlacedIsInstalledByTheNextInstall(t *testing.T) 
 				build := string(must(os.ReadFile(m.self)))
 				first := m.cfg
 				kill(m)
-				dies(func() { _, _ = m.change() })
+				dies(t, func() { _, _ = m.change() })
 				if m.program("1.0.0") != build {
 					t.Fatal("it was not killed after the program was placed")
 				}
@@ -219,7 +224,7 @@ func TestAnotherBuildThatWasOnlyPlacedIsInstalledByTheNextInstall(t *testing.T) 
 				m.converts(targetOK)
 				first := m.cfg
 				kill(m)
-				dies(func() { _, _ = m.change() })
+				dies(t, func() { _, _ = m.change() })
 				m.cfg = first
 				if typed {
 					m.cfg.Self = m.lay.NestboxExe("1.0.0")
@@ -389,7 +394,7 @@ func TestOfTwoInstallsAtOnceTheSecondIsRefused(t *testing.T) {
 	other := &switchlog.Journal{ID: "sw-20261212T090000Z-1.2.0", Caller: switchlog.CallerInstall, Kind: switchlog.KindRolling, From: "1.0.0",
 		To: "1.2.0", Driver: d}
 	other.Begin(switchlog.StageKeeper, m.clk.Now())
-	m.cfg.CheckExtensions = func(context.Context) ([]switchlog.Extension, error) {
+	m.cfg.CheckExtensions = func(context.Context, string, map[string]string) ([]placing.Resting, error) {
 		return nil, switchlog.Write(m.lay.SwitchJournal(), other)
 	}
 	_, err := m.change()
@@ -411,7 +416,10 @@ func TestASystemServiceThatCameUpMeanwhileIsStoppedForTheSwitch(t *testing.T) {
 	m.converts(targetFails)
 	m.sh.loaded = false
 	m.cfg.StopWait = stopping.Poll
-	m.cfg.CheckExtensions = func(context.Context) ([]switchlog.Extension, error) { m.sh.loaded = true; return nil, nil }
+	m.cfg.CheckExtensions = func(context.Context, string, map[string]string) ([]placing.Resting, error) {
+		m.sh.loaded = true
+		return nil, nil
+	}
 	_, err := m.change()
 	if e := switchError(t, err); e.Stage != switchlog.StageConvert || !e.Runs {
 		t.Errorf("the error is %+v", e)
@@ -458,10 +466,10 @@ func TestASwitchThatNobodyWillTakeIsEnded(t *testing.T) {
 func TestTheWaitForAnUpdateOnTrialIsNamed(t *testing.T) {
 	t.Parallel()
 	j := &switchlog.Journal{WaitingFor: &switchlog.Waiting{What: "switch"}}
-	if w := outcome.WaitWords(j); w != "Waiting for the update on trial to end." {
+	if w := stages.Waits(j); w != "Waiting for the update on trial to end." {
 		t.Errorf("install says %q", w)
 	}
-	if strings.Contains(outcome.WaitWords(&switchlog.Journal{}), "Waiting") {
+	if strings.Contains(stages.Waits(&switchlog.Journal{}), "Waiting") {
 		t.Error("a switch that waits for nothing waits")
 	}
 }

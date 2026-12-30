@@ -141,7 +141,7 @@ func judge(s *sources, now time.Time) *page {
 	p.Head = fmt.Sprintf("Made %s, covering %s to now.", now.Format("2006-01-02 15:04 (-07:00)"), s.from.In(now.Location()).Format("2006-01-02 15:04"))
 	if s.status != nil {
 		h := s.status
-		p.Head = fmt.Sprintf("%s, nestbox %s, Claude Code %s. %s", h.Host, h.Version, h.Claude.Version, p.Head)
+		p.Head = fmt.Sprintf("%s, nestbox %s, Claude Code %s. %s", h.Host, h.Nestbox.Version, h.Claude.Version, p.Head)
 	}
 	p.Aspects = []aspect{judgeUse(p, s, now), judgeSpeed(p, s), judgeResources(p, s), judgeTests(p, s)}
 	return p
@@ -485,6 +485,9 @@ func judgeTests(p *page, s *sources) aspect {
 		t.Ran += " with changes"
 	}
 	t.Ran += "."
+	if !slices.ContainsFunc(s.tests.Runs, func(r testRun) bool { return r.Kind == "race" }) {
+		t.Ran += " The tests with the race detector were left out."
+	}
 	var wrong []string
 	names := map[string]string{"plain": "Unit and component tests", "race": "The same with the race detector", "integration": "Integration tests"}
 	for _, r := range s.tests.Runs {

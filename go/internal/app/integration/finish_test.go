@@ -76,7 +76,7 @@ func TestAWardenOnADatabaseForANewerReaderKeepsServicesUpUntilTheDatabaseIsMoved
 		t.Fatalf("changes: %s\n%s", r, m.systemServiceOutput())
 	}
 	out := r.stdout + r.stderr
-	for _, want := range []string{"9.0.0", "nestbox update run", m.data("state"), "move"} {
+	for _, want := range []string{"written by nestbox 9.0.0", "nestbox install --version 9.0.0", m.data("state"), "move"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the answer does not name %q:\n%s", want, out)
 		}
@@ -109,7 +109,6 @@ func TestAWardenOnADatabaseForANewerReaderKeepsServicesUpUntilTheDatabaseIsMoved
 			t.Fatal(err)
 		}
 	}
-	m.killWarden()
 	if !eventually(func() bool { return len(m.recordedEvents("state_restored")) == 1 }) {
 		t.Fatalf("no state_restored\n%s", m.systemServiceOutput())
 	}

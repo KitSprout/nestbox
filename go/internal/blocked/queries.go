@@ -156,7 +156,7 @@ func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
 	}
 	return change.Plan{Target: "kept blocked item " + e.ID,
 		Sentence: fmt.Sprintf("Delete the kept content (%s) of %s for good.", textfmt.Size(int64(e.Size)), e.ID),
-		Lines: []string{fmt.Sprintf("Item: %s from %s to %s, refused at %s (%s)", orElse(e.Kind, "input"), orDash(e.Sender), orDash(e.Target),
+		Lines: []string{fmt.Sprintf("Item: %s from %s to %s, refused at %s (%s)", orElse(e.Kind, "input"), core.Address(m.c, orDash(e.Sender)), core.Address(m.c, orDash(e.Target)),
 			textfmt.Time(e.At, time.Local), orDash(e.Reason))},
 		What:    fmt.Sprintf("delete the content of %s (%s)", e.ID, textfmt.Size(int64(e.Size))),
 		Targets: []confirm.Target{{File: "blocked/" + e.ID}}, NeedsConfirm: true}, nil
@@ -193,19 +193,19 @@ func (m *Module) applyDelete(a *change.Applying) {
 	a.Done()
 }
 
-// statusPart gives the host field the module owns.
+// statusPart gives the kept content its place in host.inbox.
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	var count, bytes int
 	var oldest *time.Time
 	if err := m.c.Tx(func(tx *store.Tx) (err error) { count, bytes, oldest, err = totals(tx); return }); err != nil {
-		b.UnknownHost("blocked", "kept blocked content")
+		b.UnreadHost("inbox.blocked", "kept blocked content", b.Now())
 		return
 	}
 	var old any
 	if oldest != nil {
 		old = oldest.UTC()
 	}
-	b.Host("blocked", map[string]any{"count": count, "bytes": bytes, "oldest_at": old, "caps": m.caps()},
+	b.Host("inbox.blocked", map[string]any{"count": count, "bytes": bytes, "oldest_at": old, "caps": m.caps()},
 		"kept blocked content")
 }
 

@@ -1,10 +1,10 @@
 package nestbox
 
 import (
-	"nestbox/internal/core/coredecl"
+	"nestbox/internal/api"
 	"nestbox/internal/events"
 	"nestbox/internal/releases"
-	"nestbox/internal/versions/choice"
+	"nestbox/internal/releases/choice"
 )
 
 // oldestPart is the lowest version among the parts of nestbox that run: the
@@ -28,14 +28,18 @@ func (m *Part) oldestPart() string {
 
 // conversionFound opens the notice of a release that waits for the user. An
 // update run goes on with it (convert); the notice then stays until the
-// version runs, whatever becomes of the update.
-func (m *Part) conversionFound(w *choice.Conversion) {
+// version runs, whatever becomes of the update. quiet opens none, for a look while the
+// updates are turned off.
+func (m *Part) conversionFound(w *choice.Conversion, quiet bool) {
 	v := w.Target.Version
 	if m.st.Waiting != v {
 		m.endWaiting()
 	}
 	m.st.Waiting, m.st.WaitingMinimum, m.st.WaitingFirst = v, w.Target.Info.MinimumCompatible, w.First
 	m.saveState() // first, so that a notice is never open unknown to it
+	if quiet {
+		return
+	}
 	form, fields := m.waitingForm()
 	if w.Extensions {
 		form = map[string]string{"": formExtensions, formFirst: formFirstExtensions}[form]
@@ -49,7 +53,7 @@ func (m *Part) conversionFound(w *choice.Conversion) {
 // waitingForm is the form of the notice for the version that waits, and its
 // fields.
 func (m *Part) waitingForm() (string, map[string]string) {
-	fields := map[string]string{"version": m.st.Waiting, "reason": coredecl.ReasonConversion}
+	fields := map[string]string{"version": m.st.Waiting, "reason": api.ReasonConversion, "waits": "needs 'nestbox update run'"}
 	if m.st.WaitingFirst == "" {
 		return "", fields
 	}
@@ -73,10 +77,14 @@ func (m *Part) endWaiting() {
 func (m *Part) modeChanged() {
 	was := m.wasOff
 	if m.wasOff = m.off(); m.wasOff && !was {
+		if !m.mayProceed() { // the keeper no longer waits for idle folders alone
+			m.c.Resolve(codeKeeperDelayed, "", "")
+		}
 		m.endWaiting()
+		m.closeClash(func(events.Event) bool { return true })
 		// What the last check found is no longer followed; one that update run
 		// asks for says anew how things stand.
-		m.st.Outcome, m.st.Reason = coredecl.OutcomeNotChecked, ""
+		m.st.Outcome, m.st.Reason = api.OutcomeNotChecked, ""
 		m.saveState()
 	}
 }
@@ -89,7 +97,7 @@ func (m *Part) judgeWaiting() {
 	}
 }
 
-func waitingKey(v string) string { return v + " " + coredecl.ReasonConversion }
+func waitingKey(v string) string { return v + " " + api.ReasonConversion }
 
 // waiting is the version that waits for the user; "" when none does, or when
 // it or a newer one runs by now.

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/items"
 )
 
@@ -650,6 +651,26 @@ func TestTheRunReplacedJudgesNothing(t *testing.T) {
 	}
 }
 
+// A run is known by the name of its start where both have one, whatever the clock was
+// set to; against one that was stored without a name, by the time.
+func TestARunIsKnownByTheNameOfItsStart(t *testing.T) {
+	run := Run{PID: 7, Start: t0, Name: "boot-b:100"}
+	for name, c := range map[string]struct {
+		x    Run
+		same bool
+	}{
+		"the clock set since":              {Run{PID: 7, Start: t0.Add(27 * time.Hour), Name: "boot-b:100"}, true},
+		"another start at nearly the time": {Run{PID: 7, Start: t0.Add(time.Second / 2), Name: "boot-b:130"}, false},
+		"stored without a name":            {Run{PID: 7, Start: t0.Add(time.Second / 2)}, true},
+		"stored without, another time":     {Run{PID: 7, Start: t0.Add(2 * time.Second)}, false},
+		"another process":                  {Run{PID: 8, Start: t0, Name: "boot-b:100"}, false},
+	} {
+		if run.Same(c.x) != c.same || c.x.Same(run) != c.same {
+			t.Errorf("%s: same %v and %v, want %v", name, run.Same(c.x), c.x.Same(run), c.same)
+		}
+	}
+}
+
 // A new run that has ended goes on saying what its output showed.
 func TestAnEndedNewRunIsJudged(t *testing.T) {
 	s, _ := Step(New("2.0.0", "1.0.0", t0), obs(t0, idle("a"), idle("b")))
@@ -816,5 +837,210 @@ func TestARunIsKnownByItsProcessThoughItsStartIsReadALittleApart(t *testing.T) {
 	near.Start, reused.Start = near.Start.Add(500*time.Millisecond), reused.Start.Add(time.Hour)
 	if !near.Same(oldRun) || reused.Same(oldRun) || newRun.Same(oldRun) || (Run{Start: t0}).Same(Run{Start: t0.Add(500 * time.Millisecond)}) {
 		t.Error("runs are told apart wrongly")
+	}
+}
+
+// together is a rollout that the user asked for in folder, whose first folder, a, passed.
+func together(t *testing.T, asker string, fs ...Folder) State {
+	t.Helper()
+	s := New("2.0.0", "1.0.0", t0)
+	s.Now, s.By = true, &switchlog.Asker{Folder: asker}
+	o := obs(t0, fs...)
+	o.Immediate = true
+	s, _ = Step(s, o)
+	s = switched(t, s, "a", t0)
+	s.Stage, s.First = Rolling, "a"
+	s.unmove()
+	return s
+}
+
+func ordered(effs []Effect, k Kind) (out []string) {
+	for _, e := range effs {
+		if e.Kind == k {
+			out = append(out, e.Folder)
+		}
+	}
+	return out
+}
+
+func TestTheFolderThatAskedTriesTheVersionOnlyWhereNoOtherCan(t *testing.T) {
+	for _, c := range []struct {
+		fs   []Folder
+		want string
+	}{{[]Folder{idle("a"), idle("b")}, "b"}, {[]Folder{idle("a"), held("b")}, "a"}, {[]Folder{idle("a")}, "a"}} {
+		s := New("2.0.0", "1.0.0", t0)
+		s.Now, s.By = true, &switchlog.Asker{Folder: "a"}
+		o := obs(t0, c.fs...)
+		o.Immediate = true
+		if s, _ = Step(s, o); s.Moving != c.want {
+			t.Errorf("%d folders: %q tries it, want %q", len(c.fs), s.Moving, c.want)
+		}
+	}
+}
+
+func TestTheOthersAreOrderedTogetherOnlyWhereTheUserAskedAndNothingStandsAgainstIt(t *testing.T) {
+	a, b, c, d := onNew(idle("a")), idle("b"), idle("c"), idle("d")
+	b.Idle = false
+	for name, x := range map[string]struct {
+		now, immediate, later bool
+		want                  []string
+	}{
+		"asked for":            {true, true, false, []string{"b", "c"}},
+		"a job runs":           {true, false, true, nil},
+		"restarts at once":     {false, true, false, []string{"b"}},
+		"by itself, once idle": {false, false, false, []string{"c"}},
+	} {
+		s := together(t, "d", idle("a"), b, c, d)
+		s.Now = x.now
+		o := obs(t0, a, b, c, d)
+		o.Immediate, o.Later = x.immediate, x.later
+		if _, effs := Step(s, o); !slices.Equal(ordered(effs, Switch), x.want) {
+			t.Errorf("%s: ordered %q, want %q", name, ordered(effs, Switch), x.want)
+		}
+	}
+}
+
+// One fails while another's switch is not carried out yet: that is cancelled, and those
+// that run the version go back.
+func TestAFailureCancelsWhatIsStillOrdered(t *testing.T) {
+	s := together(t, "", idle("a"), idle("b"), idle("c"))
+	a, b, c := onNew(idle("a")), onNew(idle("b")), idle("c")
+	o := obs(t0, a, idle("b"), c)
+	o.Immediate = true
+	s, _ = Step(s, o)
+	s, _ = Applied(s, SwitchApplied, "b", oldRun, t0)
+	b.Online, b.Reason = "needs_action", "login_invalid"
+	o = obs(t0, a, b, c)
+	o.Immediate = true
+	s, effs := Step(s, o)
+	if s.Stage != Back || !slices.Equal(ordered(effs, Cancel), []string{"c"}) || !slices.Equal(ordered(effs, Return), []string{"a", "b"}) || s.AnyJudged() {
+		t.Errorf("%+v, %+v", s, effs)
+	}
+	if _, ok := Applied(s, SwitchApplied, "c", oldRun, t0); ok {
+		t.Error("a switch carried out after the failure is taken")
+	}
+}
+
+// A folder of those switched together that is turned off or held meanwhile holds nothing
+// up; one that cannot reach the backend while another can is judged.
+func TestTheOthersSwitchedTogetherAreJudgedEachByItself(t *testing.T) {
+	s := together(t, "", idle("a"), idle("b"), idle("c"))
+	a := onNew(idle("a"))
+	o := obs(t0, a, idle("b"), idle("c"))
+	o.Immediate = true
+	s, _ = Step(s, o)
+	s, _ = Applied(s, SwitchApplied, "b", oldRun, t0)
+	b := onNew(idle("b"))
+	b.Online, b.Reason = "down", ReasonUnreachable
+	o = obs(t0, a, b, held("c"))
+	o.Immediate = true
+	s, effs := Step(s, o)
+	if len(s.Together) != 1 || !slices.Equal(ordered(effs, Cancel), []string{"c"}) || !Judging(s, o) || Due(s, o) != t0.Add(wait) {
+		t.Fatalf("%+v, %+v, due %v", s, effs, Due(s, o))
+	}
+	o.Now = t0.Add(wait)
+	if s, _ = Step(s, o); s.Stage != Back || s.Reason != ReasonNotOnline {
+		t.Errorf("unreachable alone: %+v", s)
+	}
+}
+
+// The run that a switch replaces says nothing of any of the folders switched together.
+func TestTheRunReplacedJudgesNoneOfThoseSwitchedTogether(t *testing.T) {
+	s := together(t, "", idle("a"), idle("b"), idle("c"))
+	a := onNew(idle("a"))
+	at := func(now time.Time, fs ...Folder) Obs { o := obs(now, fs...); o.Immediate = true; return o }
+	s, _ = Step(s, at(t0, a, idle("b"), idle("c")))
+	for _, f := range []string{"b", "c"} {
+		s, _ = Applied(s, SwitchApplied, f, oldRun, t0)
+	}
+	ends := idle("b")
+	ends.Version = "2.0.0" // the run before, online, with the new spec
+	s, _ = Step(s, at(t0.Add(time.Minute), a, ends, onNew(idle("c"))))
+	if len(s.Together) != 1 || s.Together[0].Folder != "b" || s.Together[0].Arrived {
+		t.Fatalf("%+v", s.Together)
+	}
+	// After a restart of the warden its wait begins anew; one whose service has not the
+	// version's spec is ordered again.
+	later := t0.Add(time.Hour)
+	if r, effs := Resume(s, at(later, a, ends, onNew(idle("c")))); len(r.Together) != 1 || !r.Together[0].At.Equal(later) || len(effs) != 0 {
+		t.Errorf("resumed: %+v, %+v", r.Together, effs)
+	}
+	if r, effs := Resume(s, at(later, a, idle("b"), onNew(idle("c")))); len(r.Together) != 0 || slices.Contains(r.Switched, "b") || !slices.Equal(ordered(effs, Cancel), []string{"b"}) {
+		t.Errorf("resumed without the spec: %+v, %+v", r, effs)
+	}
+	if len(s.Together) != 1 || !s.Together[0].At.Equal(t0) {
+		t.Errorf("the state before was changed: %+v", s.Together)
+	}
+	// Turned off, it is not waited for.
+	if s, _ = Step(s, at(later, a, onNew(idle("c")))); !s.Over() {
+		t.Errorf("removed: %+v", s)
+	}
+}
+
+// Asked for while it waits for idle: in the rollout it goes with the others, and the folder
+// that asked does not try the version where another can.
+func TestASwitchThatWaitsWhenTheUserAsksGoesWithTheOthers(t *testing.T) {
+	a, b, c := idle("a"), idle("b"), idle("c")
+	s := New("2.0.0", "1.0.0", t0)
+	s.Moving, s.Now, s.By = "a", true, &switchlog.Asker{Folder: "a"}
+	o := obs(t0, a, b, c)
+	o.Immediate = true
+	first, effs := Step(s, o)
+	if first.Moving != "b" || !slices.Equal(ordered(effs, Cancel), []string{"a"}) {
+		t.Errorf("the first folder: %+v, %+v", first, effs)
+	}
+	if again, effs := Step(first, o); again.Moving != "b" || len(effs) != 0 {
+		t.Errorf("ordered again: %+v", effs)
+	}
+	s = together(t, "", a, b, c)
+	s.Moving = "b"
+	o = obs(t0, onNew(a), b, c)
+	o.Immediate = true
+	if s, effs = Step(s, o); s.Moving != "" || !slices.Equal(ordered(effs, Cancel), []string{"b"}) || !slices.Equal(ordered(effs, Switch), []string{"b", "c"}) {
+		t.Errorf("the others: %+v, %+v", s, effs)
+	}
+	if p, effs := Pause(s); len(p.Together) != 0 || !slices.Equal(ordered(effs, Cancel), []string{"b", "c"}) {
+		t.Errorf("paused: %+v, %+v", p, effs)
+	}
+}
+
+// Only a verdict that is to come soon is one to wait for.
+func TestJudgingLeavesOutWhatCanLast(t *testing.T) {
+	base := together(t, "", idle("a"), idle("b"), idle("c"))
+	base.Together = []Moved{{Folder: "b", At: t0, Replaced: oldRun}}
+	base.Switched = append(base.Switched, "b")
+	for name, change := range map[string]func(*State, *Folder){
+		"soon":                   func(*State, *Folder) {},
+		"held for another cause": func(_ *State, f *Folder) { f.HeldElsewhere = true },
+		"still served":           func(_ *State, f *Folder) { f.Online, f.Reason = "down", ReasonAlreadyServed },
+		"not restarted before":   func(s *State, _ *Folder) { s.Again = []string{"b"} },
+		"on the way back":        func(s *State, _ *Folder) { s.Stage = Back },
+		"no network":             func(_ *State, f *Folder) { f.Online, f.Reason = "down", ReasonUnreachable },
+	} {
+		s, b := clone(base), onNew(idle("b"))
+		change(&s, &b)
+		a := onNew(idle("a"))
+		if name == "no network" {
+			a.Online = "down"
+		}
+		if got := Judging(s, obs(t0, a, b)); got != (name == "soon") {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// Every service was started on the version together with a new nestbox: each is judged by
+// its own run, but for a held one and one that the keeper starts with another version.
+func TestEveryServiceStartedTogetherIsJudged(t *testing.T) {
+	s := New("2.0.0", "1.0.0", t0)
+	s.Stage, s.All, s.Switched = Rolling, true, []string{"a"}
+	if s.VersionFor("x", "1.0.0") != "2.0.0" {
+		t.Error("a folder is not given the version")
+	}
+	off := onNew(held("b"))
+	off.Running = false
+	s, _ = Resume(s, obs(t0, onNew(idle("a")), off, onNew(idle("c")), idle("d")))
+	if s.All || !slices.Equal(s.Switched, []string{"a", "c"}) || len(s.Together) != 2 || !s.Together[1].At.Equal(t0) {
+		t.Errorf("%+v", s)
 	}
 }

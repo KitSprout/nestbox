@@ -27,7 +27,9 @@ type Link struct {
 	writing    bool
 	closed     bool
 	broken     error
-	ended      chan struct{} // its goroutine has ended
+	// ahead are the lines of each channel that the warden has not said it dealt with.
+	ahead map[*channel]*ahead
+	ended chan struct{} // its goroutine has ended
 }
 
 // queued is a message, or the lines of a channel that go before the next one.
@@ -38,8 +40,46 @@ type queued struct {
 	upTo   uint64 // of lines, until so many were given
 }
 
+// ahead are the sizes of the lines on their way, the oldest first.
+type ahead struct {
+	sizes []int
+	bytes int
+}
+
+// room says whether the next line of ch may be on its way too.
+func (l *Link) room(ch *channel) bool {
+	a := l.ahead[ch]
+	return a == nil || len(a.sizes) == 0 || len(a.sizes) < ipc.ExtChannelWindow && a.bytes+ch.front().next() <= ipc.ExtWindowBytes
+}
+
+// goes counts a line of ch, of n bytes, as on its way.
+func (l *Link) goes(ch *channel, n int) {
+	a := l.ahead[ch]
+	if a == nil {
+		a = &ahead{}
+		l.ahead[ch] = a
+	}
+	a.sizes, a.bytes = append(a.sizes, n), a.bytes+n
+}
+
+// Taken takes the warden's word that it has dealt with so many more lines of svc; l is nil
+// where it came from one that is gone.
+func (c *Hub) Taken(l *Link, svc ipc.Service, lines int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if l == nil || l.ahead[c.of[svc]] == nil {
+		return
+	}
+	a := l.ahead[c.of[svc]]
+	for lines = min(lines, len(a.sizes)); lines > 0; lines-- {
+		a.bytes -= a.sizes[0]
+		a.sizes = a.sizes[1:]
+	}
+	c.changed.Broadcast()
+}
+
 func (c *Hub) Link(conn net.Conn) *Link {
-	l := &Link{conn: conn, ended: make(chan struct{})}
+	l := &Link{conn: conn, ended: make(chan struct{}), ahead: map[*channel]*ahead{}}
 	go c.pump(l)
 	return l
 }
@@ -179,6 +219,8 @@ func (c *Hub) pump(l *Link) {
 		if ch != nil {
 			r = ch.front()
 			m, size = r.message()
+			m.Held, ch.waited = ch.waited, false
+			l.goes(ch, size)
 		}
 		l.writing = true
 		c.mu.Unlock()
@@ -204,7 +246,9 @@ func (c *Hub) pump(l *Link) {
 	}
 }
 
-// due is what is written next: a message, or a line of a channel.
+// due is what is written next: a message, or a line of a channel. What is said waits for no
+// word of the warden's, nor do the lines that go before it: they are no more than is kept.
+// Only the lines of a run that goes on wait for it.
 func (c *Hub) due(l *Link) (queued, bool) {
 	for len(l.queue) > 0 {
 		q := l.queue[0]
@@ -220,7 +264,7 @@ func (c *Hub) due(l *Link) (queued, bool) {
 	}
 	if l.open && !l.queuedOnly {
 		for i, ch := range c.turn {
-			if ch.front() != nil {
+			if ch.front() != nil && l.room(ch) {
 				c.turn = append(append(c.turn[:i:i], c.turn[i+1:]...), ch)
 				return queued{lines: ch}, true
 			}

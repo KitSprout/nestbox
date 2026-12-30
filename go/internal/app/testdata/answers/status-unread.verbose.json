@@ -4,14 +4,36 @@
   "observed_at": "2026-12-31T09:30:00Z",
   "zone": "+08:00",
   "summary": "online",
-  "nestbox_version": "1.0.0",
+  "nestbox": {
+    "version": "1.0.0",
+    "switch": null,
+    "outcome": "check_failed",
+    "reason": "check_failed",
+    "detail": null,
+    "available": null,
+    "mode": "auto",
+    "last_check_at": "2026-12-31T09:00:00Z",
+    "check_failed_since": "2026-12-28T09:00:00Z",
+    "last_switch": null,
+    "not_read": [],
+    "updated_by": "platform",
+    "folders_on_other_version": []
+  },
   "claude_code": {
-    "state": "unavailable",
-    "reason": "claude_unavailable",
     "version": null,
-    "pending_version": null,
-    "rollout": null,
-    "missing": null
+    "state": "unavailable",
+    "switch": null,
+    "outcome": "not_checked",
+    "reason": null,
+    "detail": null,
+    "available": null,
+    "mode": "auto",
+    "last_check_at": null,
+    "check_failed_since": null,
+    "last_switch": null,
+    "not_read": [],
+    "channel": "latest",
+    "missing": []
   },
   "keeper": {
     "state": "unknown",
@@ -22,25 +44,42 @@
   },
   "logins": [
     {
-      "state": "valid",
+      "state": "invalid",
       "expires": {
         "earlier": null,
         "later": null,
-        "not_read": [
-          "earlier",
-          "later"
-        ]
+        "not_read": []
       },
+      "login": "default",
+      "account": null,
       "account_changed": false,
-      "source": "claude auth status",
-      "read_at": "2026-12-31T09:00:00Z",
       "not_read": []
     }
   ],
-  "unread_messages": null,
-  "late_reports": 0,
-  "late_report_extensions": [],
+  "inbox": {
+    "unclaimed": null,
+    "failed": null,
+    "unread": null,
+    "unclaimed_by_reason": null,
+    "unread_per_target": null,
+    "items_without_session": null,
+    "new_sessions": null,
+    "entry_sender_only": true,
+    "blocked": null,
+    "not_read": [
+      "blocked",
+      "failed",
+      "items_without_session",
+      "new_sessions",
+      "unclaimed",
+      "unclaimed_by_reason",
+      "unread",
+      "unread_per_target"
+    ]
+  },
   "extensions": {
+    "problem": null,
+    "late_reports": null,
     "services": [
       {
         "name": "post",
@@ -52,22 +91,25 @@
         "logs_mb": null,
         "log": "/srv/data/nestbox/logs/services/extension/post/service.log",
         "not_read": [
-          "logs_mb",
-          "memory_mb"
+          "memory_mb",
+          "logs_mb"
         ]
       }
+    ],
+    "not_read": [
+      "late_reports",
+      "problem"
     ]
   },
-  "pending_changes": null,
-  "not_read": [
-    "claude_logs_outside",
-    "unread_messages",
-    "pending_changes",
-    "events"
-  ],
+  "changes": {
+    "pending": null,
+    "not_read": [
+      "pending"
+    ]
+  },
   "folders": [
     {
-      "folder": "unknown",
+      "folder": "entry",
       "state": "unknown",
       "reason": null,
       "limited": false,
@@ -84,33 +126,63 @@
       "memory_mb": 300,
       "logs_mb": 12,
       "sessions": [],
-      "not_read": [
-        "state"
-      ],
-      "adding": null,
-      "can_bypass_confirmation": false,
-      "expiry_blocked": null,
-      "hook_broken": false,
-      "new_computer": false,
       "sandbox": {
         "in_effect": false,
         "source": null
-      }
+      },
+      "can_bypass_confirmation": false,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "adding": null,
+      "new_computer": false,
+      "not_read": [
+        "state"
+      ]
     }
   ],
   "events": null,
+  "not_read": [
+    "events"
+  ],
+  "usage": {
+    "recording": {
+      "on": false,
+      "interval": "10m",
+      "last_record_at": null,
+      "not_read": []
+    },
+    "not_read": []
+  },
+  "backup": {
+    "destination": null,
+    "not_read": []
+  },
+  "install": {
+    "link": {
+      "path": "/srv/bin/nestbox",
+      "state": "ours"
+    },
+    "start_at_boot": {
+      "state": "not_checked",
+      "checked_at": null,
+      "when": null,
+      "todo": null,
+      "by": "the platform"
+    },
+    "system_service": null,
+    "not_read": []
+  },
+  "resources": {
+    "claude_logs_outside": null,
+    "not_read": [
+      "claude_logs_outside"
+    ]
+  },
   "limits": [
     {
       "name": "no_active_notification",
       "text": "nestbox has no channel of its own."
     }
   ],
-  "sources": {},
-  "claude_logs_outside": null,
-  "claude_update": {
-    "mode": "auto",
-    "rollout": null,
-    "waiting": null
-  },
-  "entry_sender_only": false
+  "sources": {}
 }

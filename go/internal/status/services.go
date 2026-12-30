@@ -2,8 +2,6 @@ package status
 
 import (
 	"fmt"
-	"os"
-	"slices"
 	"strconv"
 	"time"
 
@@ -11,7 +9,6 @@ import (
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
-	"nestbox/internal/textfmt"
 )
 
 // rowsField is the member of a host's field that has the rows of services
@@ -32,12 +29,10 @@ type serviceForm struct {
 }
 
 type extensionsForm struct {
-	Services []serviceForm `json:"services" doc:"a row for each extension with a background service"`
-}
-
-// serviceList is the value of a host's field that has the rows of services.
-type serviceList struct {
-	Services []map[string]any `json:"services"`
+	Problem     []string      `json:"problem" doc:"the names of those that do not work as they should, as nestbox extensions says; null before they were looked at" is:"list of text or null"`
+	LateReports []string      `json:"late_reports" doc:"the names of those that did not get their report in time" is:"list of text or null"`
+	Services    []serviceForm `json:"services" doc:"a row for each extension with a background service" is:"list or null"`
+	NotRead     []string      `json:"not_read" doc:"the names of the fields of this object that could not be read"`
 }
 
 // serviceRows puts a row for each service whose kind has a field of the host into
@@ -55,21 +50,22 @@ func serviceRows(c core.Core, host *section, given map[ipc.Service]statusdoc.Fie
 		if field == "" {
 			continue
 		}
-		row := &section{prefix: "host." + field + "." + rowsField + "." + of.Name, fields: map[string]any{}, doc: host.doc}
-		for name, v := range given[of] {
-			row.set(name, v.Value, v.Source, v.At)
-		}
+		row := host.doc.section(field + "." + rowsField + "." + of.Name + ".")
+		row.take(given[of])
 		serviceDefaults(c, row, of, now)
 		rows[field] = append(rows[field], row.fields)
 	}
 	for field, of := range rows {
-		host.put(field, serviceList{of}, sourceKeeper, now)
+		if v, given := obj(host.fields[field])[rowsField]; given && v == nil {
+			continue // its module says that they could not be read
+		}
+		host.set(field+"."+rowsField, statusdoc.Value{Value: of, Source: sourceKeeper, At: now})
 	}
 }
 
 // serviceDefaults fills the fields of a service's row that the core knows.
 func serviceDefaults(c core.Core, s *section, of ipc.Service, now time.Time) {
-	state, reason, since := serviceState(c, of)
+	state, reason, since := core.ServiceState(c, of)
 	s.put("name", of.Name, sourceKeeper, now)
 	s.put("state", state, sourceKeeper, now)
 	s.put("reason", orNil(reason), sourceKeeper, now)
@@ -90,94 +86,60 @@ func orNil(s string) any {
 	return s
 }
 
-// serviceState is how a service stands, in the words all kinds share, why, and since
-// when.
-func serviceState(c core.Core, of ipc.Service) (state, reason string, since time.Time) {
-	p, reported := c.Servers().StateOf(of)
-	holds := c.Services().Holds(of)
-	switch {
-	case reported && (p.State == ipc.StateRunning || p.State == ipc.StateStarting):
-		return p.State, "", p.Since
-	case !reported && c.Facts().Keeper().Version == "":
-		return StateUnknown, "", time.Time{} // the keeper has not said yet what runs
-	case len(holds) > 0:
-		for _, h := range holds {
-			if h.Reason == ipc.HoldOff {
-				return ipc.HoldOff, "", h.Since
-			}
-		}
-		return ipc.StateHeld, holds[0].Reason, holds[0].Since
-	case c.Facts().WaitsFor(of) != "":
-		return ipc.StateStarting, c.Facts().WaitsFor(of), time.Time{}
-	case !reported, p.State == ipc.StateHeld:
-		// Held by no hold of a module: its turn to start comes, as after an update,
-		// when one service starts first.
-		return ipc.StateStarting, "", time.Time{}
-	case p.State == ipc.StateExited || p.State == ipc.StateBackoff:
-		reason = p.EndReason()
-	}
-	return p.State, reason, p.Since
-}
-
 // serviceTables writes a block for each field of the host that has a row of a
-// service.
-func (t *texter) serviceTables(host map[string]any) {
-	for _, field := range shownInBlocks(host) {
-		rows := rowsOf(host[field])
-		table := make([][]string, 0, len(rows))
-		for _, x := range rows {
+// service; one without any is a value at its normal state, counted like the others.
+func (t *texter) serviceTables() {
+	for _, field := range orderedKeys(t.doc.Host, nil) {
+		in := obj(t.doc.Host[field])
+		path := field + "." + rowsField
+		rows, given := in[rowsField]
+		switch {
+		case !given:
+			continue
+		case unread(in, rowsField):
+			t.out.Blank()
+			t.out.Line(0, 2, "Services of "+field+": "+t.silent(path))
+			continue
+		case len(list(rows)) == 0:
+			continue // counted with the host's
+		}
+		table := make([][]string, 0, len(list(rows)))
+		var below [][]string
+		note, oldest := "", time.Time{}
+		for _, x := range list(rows) {
 			r := obj(x)
-			log := str(r["log"])
-			if home, err := os.UserHomeDir(); err == nil {
-				log = textfmt.HomePath(log, home)
+			own := path + "." + str(r["name"]) + "."
+			for _, k := range []string{"memory_mb", "logs_mb"} {
+				if n, at := t.readNote(own+k), t.doc.Sources[own+k].ReadAt; n != "" && (note == "" || at.Before(oldest)) {
+					note, oldest = n, at
+				}
 			}
-			table = append(table, []string{str(r["name"]), str(r["state"]), strconv.Itoa(count(r["restarts"])),
-				megabytes(r["memory_mb"]), megabytes(r["logs_mb"]), log})
+			var sentences []string
+			for _, x := range [][2]string{{"Memory", "memory_mb"}, {"Logs", "logs_mb"}} {
+				if unread(r, x[1]) {
+					sentences = append(sentences, x[0]+" "+t.silent(own+x[1])+".")
+				}
+			}
+			below = append(below, sentences)
+			state := str(r["state"])
+			if why := str(r["reason"]); why != "" {
+				state += ": " + stateWhy(state, why)
+			}
+			table = append(table, []string{str(r["name"]), state, strconv.Itoa(count(r["restarts"])),
+				megabytes(r, "memory_mb"), megabytes(r, "logs_mb"), homePath(str(r["log"]))})
 		}
 		t.out.Blank()
-		t.out.Heading("Services of " + field + t.rowsRead(field, rows))
-		t.out.GridKeys([]string{"NAME", "STATE", "RESTARTS", "MEMORY", "LOGS", "LOG"}, table, 0, 5)
+		t.out.Heading("Services of " + field + note)
+		t.out.GridNotes([]string{"NAME", "STATE", "RESTARTS", "MEMORY", "LOGS", "LOG"}, table, below, 5, 0)
 	}
 }
 
-// rowsRead is ", read <time>" for rows of which a figure was read well before the
-// status was made, by the oldest.
-func (t *texter) rowsRead(field string, rows []any) string {
-	note, oldest := "", time.Time{}
-	for _, x := range rows {
-		prefix := "host." + field + "." + rowsField + "." + str(obj(x)["name"])
-		for _, k := range []string{"memory_mb", "logs_mb"} {
-			at := t.doc.Sources[prefix+"."+k].ReadAt
-			if n := t.readNote(prefix, k, t.doc.Host["observed_at"]); n != "" && (note == "" || at.Before(oldest)) {
-				note, oldest = n, at
-			}
-		}
-	}
-	return note
-}
-
-// serviceFields are the fields of the host that have the rows of services.
-func serviceFields(host map[string]any) []string {
-	var out []string
-	for _, k := range orderedKeys(host, nil) {
-		if _, ok := obj(jsonShape(host[k]))[rowsField].([]any); ok {
-			out = append(out, k)
-		}
-	}
-	return out
-}
-
-// shownInBlocks are those of them that have a row, each shown in a block of its own;
-// one without any is a value at its normal state, counted like the others.
-func shownInBlocks(host map[string]any) []string {
-	return slices.DeleteFunc(serviceFields(host), func(field string) bool { return len(rowsOf(host[field])) == 0 })
-}
-
-func rowsOf(v any) []any { return list(obj(jsonShape(v))[rowsField]) }
-
-func megabytes(v any) string {
-	if v == Unknown {
+func megabytes(row map[string]any, field string) string {
+	switch {
+	case unread(row, field):
 		return Unknown
+	case row[field] == nil:
+		return "-"
 	}
-	return fmt.Sprintf("%d MB", count(v))
+	return fmt.Sprintf("%d MB", count(row[field]))
 }

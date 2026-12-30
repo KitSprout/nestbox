@@ -111,8 +111,8 @@ func TestHostLimitsListTheLimitsThatHoldHere(t *testing.T) {
 	if !slices.Contains(names, "commands_bypass_confirmation") || !slices.IsSorted(names) {
 		t.Fatalf("limits %v", names)
 	}
-	text := status.Text(d, time.UTC, 0)
-	want := fmt.Sprintf("\n%d limits apply; run 'nestbox status --json --verbose' to list them.\n", len(names))
+	text := status.Text(d, time.UTC)
+	want := fmt.Sprintf(" and %d limits apply; run 'nestbox status --json --verbose' to list them.\n", len(names))
 	if !strings.Contains(text, want) || strings.Contains(text, "commands_bypass_confirmation") ||
 		strings.Contains(text, "Without a sandbox in effect") {
 		t.Fatalf("the full text does not count the limits in one line (%q):\n%s", want, text)
@@ -143,12 +143,12 @@ func TestTheFullTextLeavesOutValuesAtTheirNormalStateAndCountsThem(t *testing.T)
 	}}}
 	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, f)
 	d := getStatus(t, h)
-	text := status.Text(d, time.UTC, 0)
+	text := status.Text(d, time.UTC)
 	// The sandbox is a switch: off is shown as the one word, never left out.
-	if !hasValue(text, "sandbox", "off") || strings.Contains(text, "[") || strings.Contains(text, "can_bypass_confirmation") {
+	if !strings.Contains(text, ", sandbox off\n") || strings.Contains(text, "[") || strings.Contains(text, "can_bypass_confirmation") {
 		t.Errorf("a value at its normal state is printed:\n%s", text)
 	}
-	if !strings.Contains(text, "values at their normal state are not shown") || !strings.Contains(text, "\nweb, read 2026-12-01 09:00\n") {
+	if !strings.Contains(text, "values at their normal state are not shown") || !strings.Contains(text, "\nFolders, read 2026-12-01 09:00\n") {
 		t.Errorf("the count line or the block's time is missing:\n%s", text)
 	}
 	if strings.Contains(text, "nested") || strings.Contains(text, "extra") {
@@ -319,7 +319,7 @@ func TestTheDeclarationsAreConsistentAndTheCommandsRenderTheirReplies(t *testing
 		t.Errorf("status:\n%s", out)
 	}
 	out = render("status", h.Call(coretest.Terminal(), false, status.OpStatus, status.StatusArgs{Verbose: true}))
-	if !strings.Contains(out, "\nweb, read ") || !strings.Contains(out, "folder_down") {
+	if !strings.Contains(out, "\nFolders, read ") || !strings.Contains(out, "\n1 open event; ") {
 		t.Errorf("full status:\n%s", out)
 	}
 	if cmds["events"].List == nil || cmds["events"].List.Rows != "events" || len(cmds["events"].List.CutWith) != 1 {

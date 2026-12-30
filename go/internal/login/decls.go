@@ -141,7 +141,7 @@ type Entry struct {
 }
 
 // InUse is one login in use, as the login query gives it: with whose it is,
-// which status leaves out.
+// of which status has the account alone.
 type InUse struct {
 	Account      *string `json:"account" doc:"the id of its account, the same for the same account; null when logged out or not read yet"`
 	Email        *string `json:"email" doc:"the account's e-mail address"`
@@ -274,6 +274,7 @@ func (*Module) Declare(d *decl.Decl) {
 				"minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running " +
 				"service restarts once, when it is idle, to use the new login. A service of another account than the " +
 				"new login's is not restarted, and the renewal names its folder.\n\n" +
+				"While a new nestbox is on trial or being switched to, the renewal begins once that has ended.\n\n" +
 				"If the renewal fails, the earlier login is put back, except where the macOS keychain holds it: there it " +
 				"cannot be copied first.",
 			Synopsis: "nestbox login renew", Kind: decl.CommandAction,

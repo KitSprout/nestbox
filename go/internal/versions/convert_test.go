@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"nestbox/internal/api"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,7 +52,8 @@ func modules(former bool) []store.Module {
 // statements write.
 func formerData(t *testing.T, lay layout.Layout, statements ...string) {
 	t.Helper()
-	db, err := store.Open(lay, store.Options{Reader: 1, Version: formone.Version, Clock: clocktest.New(coretest.Start)})
+	db, err := store.Open(lay, store.Options{Reader: 1, Version: formone.Version, Clock: clocktest.New(coretest.Start),
+		OwnTables: true}) // what a conversion begins with is no copy
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +368,7 @@ func TestTheFirstStartAfterTheConversionBeginsNoUpdateOfItsOwn(t *testing.T) {
 			h.Settle()
 			asked := func() int { return sites.Hits("/latest") + own.Hits("0.5.1", "SHA256SUMS") }
 			h.Advance(day - 2*time.Hour)
-			if n := asked(); n != 0 || runs() != usedV || len(h.Keeper.Sent(ipc.TypeUpgradeWarden))+len(h.Keeper.Sent(ipc.TypeUpgradeKeeper))+len(h.Keeper.Sent(ipc.TypeSwitch)) != 0 {
+			if n := asked(); n != 0 || runs() != usedV || len(h.Keeper.Sent(ipc.TypeSwitch)) != 0 {
 				t.Fatalf("before a check was due: %d questions to the sites, the services run %s", n, runs())
 			}
 			h.Advance(time.Hour + time.Minute)
@@ -490,4 +492,26 @@ func TestEveryStoredOutcomeIsReadAsAWordOfOneSet(t *testing.T) {
 		}
 	}
 	h.Settle()
+}
+
+// With check the answer comes once both looks have ended, whichever takes longer.
+func TestTheVersionQueryWaitsForBothLooks(t *testing.T) {
+	t.Parallel()
+	site := fakerelease.NewClaude(t)
+	site.SetChannel("latest", triedV)
+	m := New(Options{Nestbox: []nestbox.Option{nestbox.WithoutKeys()}, Claude: []claude.Option{
+		claude.WithDist(func(c core.Core) (download.Dist, error) {
+			return download.New(site.Config(t, c.Layout(), platform, c.Clock(), c.Log()))
+		})}})
+	h := coretest.New(t, coretest.Options{Version: "0.5.0", Reader: store.Form, Before: func(lay layout.Layout) {
+		formerData(t, lay, `INSERT INTO claudever_state (id, active, last_check_at, last_outcome) VALUES (1, '`+usedV+`', `+fmt.Sprint(coretest.Start.UnixMilli())+`, 'up_to_date')`,
+			`INSERT INTO claudever_versions (version, state) VALUES ('`+usedV+`', 'active')`)
+		convert(t, lay)
+	}}, m)
+	h.Settle()
+	var v api.VersionForm
+	h.Decode(h.Call(coretest.Terminal(), true, OpVersion, VersionArgs{Check: true}), &v)
+	if v.ClaudeCode == nil || v.ClaudeCode.Outcome != api.OutcomeNewVersion || v.ClaudeCode.Available != triedV || site.Hits("/latest") != 1 {
+		t.Errorf("%+v, asked %d times", v.ClaudeCode, site.Hits("/latest"))
+	}
 }

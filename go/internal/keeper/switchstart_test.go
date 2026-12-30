@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
+	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
 )
@@ -67,15 +68,12 @@ func TestTheNewVersionTakesOverFromAnOlderKeeper(t *testing.T) {
 
 	h, _ := switchKeeper(t, l, to, exe)
 	m := h.keeperHello()
-	if m.Version != to || m.KnownGoodWarden != "0.4.1" || m.KeeperTrial != nil || len(m.Specs) != 1 || m.Specs[0].Name != "web" {
+	if m.Version != to || m.KnownGoodWarden != "0.4.1" || len(m.Specs) != 1 || m.Specs[0].Name != "web" {
 		t.Fatalf("the keeper's hello: %+v", m)
 	}
 	st := readState(t, l)
 	if !slices.Equal(st.Desired.Disabled, []ipc.Service{ipc.Folder("api")}) || st.Desired.Holds[0].Name != "docs" || len(st.PendingRecords) != 1 {
 		t.Errorf("the state taken over: %+v", st)
-	}
-	if badOf(st) != nil || st.KeeperTrial != nil || knownGood(st).Exe != resolved(t, exe) {
-		t.Errorf("trials taken over: %+v, %+v", st.WardenVersions, st.KeeperTrial)
 	}
 	j := readJournal(t, l)
 	if j.Stage != switchlog.StageStart || !reflect.DeepEqual(j.Driver, ownDriver()) || j.Trial.Attempts != 1 || len(j.Extensions) != 1 || j.AskedBy == nil {
@@ -169,7 +167,7 @@ func TestAnUpdateWhoseStartFailsGoesBack(t *testing.T) {
 			if f := c.journal.Trial.Failures; len(f) != 1 || f[0].Detail != tc.detail {
 				t.Errorf("the failures: %+v", f)
 			}
-			if c.state.Warden != nil || len(c.state.Services) != 0 || !slices.Equal(badOf(c.state), []string{switchTo}) {
+			if c.state.Warden != nil || len(c.state.Services) != 0 {
 				t.Errorf("the state: %+v", c.state)
 			}
 			wantData(t, l, dataBefore)
@@ -268,9 +266,6 @@ func TestAWayBackThatIsHeldUp(t *testing.T) {
 		t.Errorf("the service was started again: %+v", a)
 	}
 	wantData(t, l, dataBefore)
-	if got := badOf(readState(t, l)); !slices.Equal(got, []string{switchTo}) {
-		t.Errorf("listed bad: %v", got)
-	}
 }
 
 // A backup set on a volume that is away is not one that was put back: the switch has
@@ -438,9 +433,6 @@ func TestAnInstallWhoseStartFailsStays(t *testing.T) {
 	if s := h.waitSwitchState(switchlog.StageStart, true); s.Result.Outcome != switchlog.OutcomeFailed {
 		t.Errorf("the warden that came up at last was told %+v", s.Result)
 	}
-	if got := badOf(readState(t, l)); got != nil {
-		t.Errorf("listed bad: %v", got)
-	}
 }
 
 // The start check of an install ends with the warden's hello. Cut off in it,
@@ -536,6 +528,15 @@ func TestAnAttemptIsCountedOnce(t *testing.T) {
 	wantData(t, l, dataBefore)
 }
 
+// wasCutOff are n attempts, each cut off, of which the last is not noted yet.
+func wasCutOff(n int) *switchlog.Trial {
+	t := &switchlog.Trial{Attempts: n}
+	for range n - 1 {
+		t.Failures = append(t.Failures, switchlog.Failure{Stage: switchlog.StageStart, Code: switchlog.CodeCutOff, Detail: "x"})
+	}
+	return t
+}
+
 // An install whose start was cut off again and again: after the limit that is
 // its result, and the keeper goes on as after any start.
 func TestAnInstallCutOffInItsStartAgainAndAgain(t *testing.T) {
@@ -545,7 +546,7 @@ func TestAnInstallCutOffInItsStartAgainAndAgain(t *testing.T) {
 	journal := func(n int) {
 		writeJournal(t, l, aSwitch(func(j *switchlog.Journal) {
 			byInstall(j)
-			j.Stage, j.Driver, j.Trial = switchlog.StageStart, goneDriver(), &switchlog.Trial{Attempts: n}
+			j.Stage, j.Driver, j.Trial = switchlog.StageStart, goneDriver(), wasCutOff(n)
 		}))
 	}
 	journal(trialFailLimit - 1)
@@ -598,9 +599,6 @@ func TestANewVersionThatEndsAtOnceIsGivenUp(t *testing.T) {
 	if n := fw.starts(t); n != trialFailLimit {
 		t.Errorf("the new version was started %d times", n)
 	}
-	if got := badOf(readState(t, l)); got != nil {
-		t.Errorf("listed bad: %v", got)
-	}
 }
 
 func TestANewKeeperThatAnswersNoHealthInItsStartCheck(t *testing.T) {
@@ -611,7 +609,7 @@ func TestANewKeeperThatAnswersNoHealthInItsStartCheck(t *testing.T) {
 	h, _ := nextKeeper(t, l, func(c *Config) { c.Exit = func(code int) { exits <- code } })
 	h.keeperHello()
 	h.helloTo()
-	h.clk.Advance(keeperTrialHealthWithin)
+	h.clk.Advance(newKeeperHealthWithin)
 	select {
 	case code := <-exits:
 		if code != 1 {
@@ -619,6 +617,27 @@ func TestANewKeeperThatAnswersNoHealthInItsStartCheck(t *testing.T) {
 		}
 	case <-within(patience):
 		t.Fatal("the keeper did not exit")
+	}
+	// That is no cut: the version failed, and is not tried once more.
+	if f := readJournal(t, l).Trial.Failures; len(f) != 1 || f[0].Code != switchlog.CodeStartFailed || !strings.Contains(f[0].Detail, "no health within 5m") {
+		t.Errorf("the failures: %+v", f)
+	}
+}
+
+// A failure is known to the keeper that starts next, whatever comes between: the host goes
+// down while the services end for the way back.
+func TestAFailureIsWrittenDownAtOnce(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{switchlog.StageWarden, switchlog.StageStart} {
+		l := switchHost(t)
+		k, _, _ := driving(t, l, harnessVersion, aSwitch(func(j *switchlog.Journal) {
+			j.Kind, j.Stage, j.Trial = switchlog.KindRolling, stage, &switchlog.Trial{Attempts: 1}
+		}))
+		k.wardenExit = make(chan error) // one runs, so nothing follows before it has ended
+		k.switchFailed(logx.Code(errors.New("x"), switchlog.CodeStartFailed))
+		if j := readJournal(t, l); j.Result != nil || len(j.Trial.Failures) != 1 || j.Trial.Failures[0].Code != switchlog.CodeStartFailed {
+			t.Errorf("%s: %+v, %+v", stage, j, j.Trial)
+		}
 	}
 }
 
@@ -648,6 +667,9 @@ func TestAKeeperOfTheVersionBeforeFindsASwitch(t *testing.T) {
 				j.Trial.Failures = append(j.Trial.Failures, switchlog.Failure{Stage: switchlog.StageKeeper, Code: switchlog.CodeStartFailed, Detail: "exec format error"})
 			}
 		}
+	}
+	cuts := func(n int, next func(*switchlog.Journal)) func(*switchlog.Journal) {
+		return func(j *switchlog.Journal) { next(j); j.Trial = wasCutOff(n) }
 	}
 	none := func(*testing.T, layout.Layout) {}
 	for name, tc := range map[string]struct {
@@ -681,21 +703,24 @@ func TestAKeeperOfTheVersionBeforeFindsASwitch(t *testing.T) {
 		"handed on at a stage of a later version": {journal: at("polish", nobody), ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff, disk: converted},
 		"of a later kind": {journal: func(j *switchlog.Journal) { at(switchlog.StageKeeper, goneDriver)(j); j.Kind = "sideways" }, ended: switchlog.OutcomeReturned,
 			code: switchlog.CodeCutOff, disk: converted},
-		"without a conversion, on trial as the warden":     {journal: rolling(at(switchlog.StageWarden, goneDriver)), handsOn: true, disk: none},
+		"without a conversion, cut off for the last time on trial as the warden": {journal: rolling(cuts(2, at(switchlog.StageWarden, goneDriver))), disk: none,
+			ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff},
+		"of an automatic update, after the last start of the warden": {journal: automatic(attempts(trialFailLimit, trialFailLimit, at(switchlog.StageWarden, goneDriver))),
+			disk: none, ended: switchlog.OutcomeReturned, code: switchlog.CodeStartFailed, bad: true},
 		"without a conversion, while the services restart": {journal: rolling(at(switchlog.StageServices, goneDriver)), handsOn: true, disk: none},
 		"handed on, and its conversion fails": {journal: at(switchlog.StageBackup, nobody), ended: switchlog.OutcomeReturned, code: switchlog.CodeConvertFailed,
 			disk: func(t *testing.T, l layout.Layout) { tellStandIn(t, l, switchTo, "convert fail x") }, bad: true},
 		"without a conversion, while the services stopped": {journal: rolling(at(switchlog.StageKeeper, goneDriver)), handsOn: true, disk: none},
-		"without a conversion, in its start": {journal: rolling(attempts(1, 0, at(switchlog.StageStart, goneDriver))), disk: none,
-			ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff},
-		"without a conversion, before its start": {journal: rolling(attempts(1, 0, at(switchlog.StageKeeper, goneDriver))), disk: none,
+		"without a conversion, in its start":               {journal: rolling(cuts(1, at(switchlog.StageStart, goneDriver))), handsOn: true, disk: none},
+		"without a conversion, before its start":           {journal: rolling(cuts(1, at(switchlog.StageKeeper, goneDriver))), handsOn: true, disk: none},
+		"without a conversion, in its start for the last time": {journal: rolling(cuts(2, at(switchlog.StageStart, goneDriver))), disk: none,
 			ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff},
 		"without a conversion, not handed over": {journal: rolling(attempts(1, 1, at(switchlog.StageKeeper, goneDriver))), disk: none,
 			ended: switchlog.OutcomeReturned, code: switchlog.CodeStartFailed, bad: true},
 		"of an automatic update, in its first start": {journal: automatic(attempts(1, 0, at(switchlog.StageStart, goneDriver))), handsOn: true, disk: none},
-		"of an automatic update, in its last start": {journal: automatic(attempts(trialFailLimit, 0, at(switchlog.StageStart, goneDriver))), disk: none,
+		"of an automatic update, in its last start": {journal: automatic(cuts(trialFailLimit, at(switchlog.StageStart, goneDriver))), disk: none,
 			ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff},
-		"of an automatic update, after its last start": {journal: automatic(attempts(trialFailLimit, trialFailLimit-1, at(switchlog.StageStart, goneDriver))), disk: none,
+		"of an automatic update, after its last start": {journal: automatic(attempts(trialFailLimit, trialFailLimit, at(switchlog.StageStart, goneDriver))), disk: none,
 			ended: switchlog.OutcomeReturned, code: switchlog.CodeStartFailed, bad: true},
 		"of an install, before its start": {journal: rolling(func(j *switchlog.Journal) { byInstall(j); attempts(1, 0, at(switchlog.StageKeeper, goneDriver))(j) }),
 			handsOn: true, disk: none},
@@ -756,8 +781,8 @@ func TestAKeeperOfTheVersionBeforeFindsASwitch(t *testing.T) {
 			if left, _ := filepath.Glob(l.BackupSet("set-*")); (len(left) != 0) != (tc.data["config/rules.toml"] != "") {
 				t.Errorf("the sets left: %v", left)
 			}
-			if got := badOf(readState(t, l)); (got != nil) != tc.bad {
-				t.Errorf("listed bad: %v, want %v", got, tc.bad)
+			if j := readJournal(t, l); tc.ended != "" && (j.Kind != switchlog.KindRestore && j.Result.AgainstVersion()) != tc.bad {
+				t.Errorf("against the version: %+v, want %v", j.Result, tc.bad)
 			}
 		})
 	}

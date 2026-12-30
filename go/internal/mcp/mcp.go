@@ -26,7 +26,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extrun"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 )
@@ -112,7 +112,7 @@ func Run(ctx context.Context, env Env) (code int) {
 		select {
 		case line, ok := <-lines:
 			if !ok {
-				t := s.env.Clock.AfterFunc(extension.StopGrace, s.endAll)
+				t := s.env.Clock.AfterFunc(extrun.StopGrace, s.endAll)
 				defer t.Stop()
 				s.wg.Wait()
 				return 0
@@ -124,7 +124,7 @@ func Run(ctx context.Context, env Env) (code int) {
 			s.endAll()
 			done := make(chan struct{})
 			go func() { s.wg.Wait(); close(done) }()
-			t := s.env.Clock.NewTimer(2 * extension.StopGrace)
+			t := s.env.Clock.NewTimer(2 * extrun.StopGrace)
 			defer t.Stop()
 			select {
 			case <-done:

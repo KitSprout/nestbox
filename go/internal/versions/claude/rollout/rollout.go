@@ -1,7 +1,9 @@
 // Package rollout decides how a verified Claude Code version is taken into
 // use: one idle folder first, the canary, restarted on the new version; once
 // it is online (and, for the canary, its sessions' hooks reach nestbox)
-// the other folders follow one at a time, each when it is idle. A switched
+// the other folders follow one at a time, each when it is idle. In an update that
+// the user asked for they follow all at once, that of the folder that asked last,
+// when the others are done. A switched
 // service that does not run or does not connect sends every switched service
 // back to the previous version, and the version is bad; one whose cause only
 // a person can fix, whose hooks stay silent or that runs limited holds the
@@ -28,14 +30,14 @@ type Stage string
 
 const (
 	Canary  Stage = "canary"   // the canary is picked, switched and judged
-	Rolling Stage = "rollout"  // the canary passed: the rest follow one at a time
+	Rolling Stage = "rollout"  // the canary passed: the rest follow
 	Back    Stage = "rollback" // a switched service failed: every switched one goes back
 )
 
 // Reasons for a bad or held version.
 const (
-	ReasonDidNotRun    = "did_not_run"    // the switched service does not run
-	ReasonNotOnline    = "not_online"     // it runs but is not online in time
+	ReasonDidNotRun    = items.DidNotRun  // the switched service does not run
+	ReasonNotOnline    = items.NotOnline  // it runs but is not online in time
 	ReasonLimited      = "limited"        // online, its status lines unreadable
 	ReasonNoHookSignal = "no_hook_signal" // online, its sessions send no hook signal
 	// ReasonUnreachable is the online verdict's reason for a service that
@@ -51,6 +53,7 @@ const (
 type Run struct {
 	PID   int       `json:"pid,omitempty"`
 	Start time.Time `json:"start,omitzero"`
+	Name  string    `json:"name,omitempty"`
 }
 
 // State is a rollout in progress, stored by the module; the zero value is
@@ -91,6 +94,37 @@ type State struct {
 	Now bool `json:"now,omitempty"`
 	// By is who asked for this version; nil for one that came by itself.
 	By *switchlog.Asker `json:"by,omitempty"`
+	// Together are the folders whose switches were ordered at one time, each
+	// until it is judged; Moving is none of them.
+	Together []Moved `json:"together,omitempty"`
+	// Done says that the version has passed wherever it could be tried and that
+	// nothing is left but the folder that asked, or one that could not be
+	// restarted: how the update ended is told by then.
+	Done bool `json:"done,omitempty"`
+	// First is the folder that tried the version, once that was judged.
+	First string `json:"first,omitempty"`
+	// ID names the switch in the journal; "" where that has no record of it.
+	ID string `json:"id,omitempty"`
+	// Lent says that Moving's service was switched together with a new nestbox, by
+	// which it is judged.
+	Lent bool `json:"lent,omitempty"`
+	// All says that every service was started on Version together with a new nestbox;
+	// each is judged from the next Resume on.
+	All bool `json:"all,omitempty"`
+	// Tried is the folder whose service did not come online with Version and a new
+	// nestbox, for the reason Failed, and is started once more with Previous: that tells
+	// whose fault it is.
+	Tried  string `json:"tried,omitempty"`
+	Failed string `json:"failed,omitempty"`
+}
+
+// Moved is one of the folders switched together: At, Replaced and Arrived are its own,
+// as State has them for Moving.
+type Moved struct {
+	Folder   string    `json:"folder"`
+	At       time.Time `json:"at,omitzero"`
+	Replaced Run       `json:"replaced,omitzero"`
+	Arrived  bool      `json:"arrived,omitempty"`
 }
 
 // Returning is a folder on its way back to the previous version.
@@ -108,13 +142,103 @@ func New(version, previous string, now time.Time) State {
 	return State{Version: version, Previous: previous, Stage: Canary, Waiting: clock.Calendar(now), StartedAt: now}
 }
 
+// Anew is the rollout s begun anew at now, with nothing switched: what the user asked for
+// of it stays.
+func Anew(s State, now time.Time) State {
+	n := New(s.Version, s.Previous, now)
+	n.Now, n.By, n.ID = s.Now, s.By, s.ID
+	return n
+}
+
+// Lend has the folder's service, whose run is replaced, run the version by the hand of a
+// switch of nestbox.
+func Lend(s State, folder string, replaced Run, now time.Time) State {
+	s = clone(s)
+	s.Moving, s.At, s.Replaced, s.Arrived, s.Forced, s.Lent = folder, now, replaced, false, false, true
+	s.Switched = append(s.Switched, folder)
+	return s
+}
+
+// PassedLent is s once the folder that was lent the version has passed at now.
+func PassedLent(s State, now time.Time) State {
+	s = clone(s)
+	s.Stage, s.Waiting, s.First, s.Lent = Rolling, now, s.Moving, false
+	s.unmove()
+	return s
+}
+
+// Pause drops the switches that are ordered and not carried out, while services are
+// switched for something else.
+func Pause(s State) (State, []Effect) {
+	s = clone(s)
+	var effs []Effect
+	for _, m := range slices.Clone(s.moves()) {
+		if !m.At.IsZero() {
+			continue
+		}
+		effs = append(effs, Effect{Kind: Cancel, Folder: m.Folder})
+		if m.Folder == s.Moving {
+			s.unmove()
+		}
+		s.Together = slices.DeleteFunc(s.Together, func(x Moved) bool { return x.Folder == m.Folder })
+	}
+	return s, effs
+}
+
+// GoesBack is the rollout s that has failed in the folder that was lent the version, the only
+// one that runs it.
+func GoesBack(s State) State {
+	s = clone(s)
+	s.First, s.Lent = s.Moving, false
+	s.unmove()
+	return s
+}
+
 // Over reports whether no rollout is in progress.
 func (s State) Over() bool { return s.Version == "" }
+
+// Ordered says whether the folder's switch is ordered or being judged.
+func (s State) Ordered(folder string) bool {
+	return !s.Over() && slices.ContainsFunc(s.moves(), func(m Moved) bool { return m.Folder == folder })
+}
+
+// Judged is the folder's switch that was carried out and has no verdict yet; false
+// where there is none.
+func (s State) Judged(folder string) (Moved, bool) {
+	for _, m := range s.moves() {
+		if !s.Over() && m.Folder == folder && !m.At.IsZero() {
+			return m, true
+		}
+	}
+	return Moved{}, false
+}
+
+// AnyJudged says whether a switch was carried out and has no verdict yet.
+func (s State) AnyJudged() bool {
+	return !s.Over() && slices.ContainsFunc(s.moves(), func(m Moved) bool { return !m.At.IsZero() })
+}
+
+// moves are the switches ordered or being judged.
+func (s State) moves() []Moved {
+	if s.Moving == "" {
+		return s.Together
+	}
+	return append([]Moved{{Folder: s.Moving, At: s.At, Replaced: s.Replaced, Arrived: s.Arrived}}, s.Together...)
+}
+
+// asker is the folder that asked for the version, whose service is switched last; ""
+// for none.
+func (s State) asker() string {
+	if s.By == nil {
+		return ""
+	}
+	return s.By.Folder
+}
 
 // VersionFor is the version the folder's service is to run: the rollout's
 // for a switched folder, else other (the version in use).
 func (s State) VersionFor(folder, other string) string {
-	if !s.Over() && slices.Contains(s.Switched, folder) {
+	if !s.Over() && (s.All || slices.Contains(s.Switched, folder)) {
 		return s.Version
 	}
 	return other
@@ -158,9 +282,12 @@ type Obs struct {
 	// told.
 	OnlineWait time.Duration
 	DelayAfter time.Duration
-	// Immediate says services switch without waiting for idle, one at a
-	// time, a busy one interrupted.
+	// Immediate says services switch without waiting for idle, a busy one
+	// interrupted: one at a time, or together where the user asked for it (State.Now).
 	Immediate bool
+	// Later says that no service is to be switched now: none is picked, so that the one
+	// that is idle afterwards is.
+	Later bool
 }
 
 func (o Obs) folder(name string) (Folder, bool) {
@@ -208,6 +335,12 @@ func Step(s State, o Obs) (State, []Effect) {
 	if s.Stage == Back {
 		return back(s, o)
 	}
+	if s.Moving != "" && s.Now && o.Immediate && s.At.IsZero() && !s.Forced && (s.Stage == Rolling || s.Moving == s.asker()) {
+		// Asked for while it waited for idle: it goes with the others, and the folder
+		// that asked is not the one to try the version where another can.
+		effs = append(effs, Effect{Kind: Cancel, Folder: s.Moving})
+		s.unmove()
+	}
 	if s.Moving != "" {
 		f, listed := o.folder(s.Moving)
 		switch {
@@ -235,6 +368,13 @@ func Step(s State, o Obs) (State, []Effect) {
 			}
 		}
 	}
+	if len(s.Together) > 0 {
+		var more []Effect
+		s, more = judgeTogether(s, o)
+		if effs = append(effs, more...); s.Stage == Back || len(s.Together) > 0 {
+			return s, effs
+		}
+	}
 	if s.Stage == Back {
 		return s, effs
 	}
@@ -256,7 +396,11 @@ func Step(s State, o Obs) (State, []Effect) {
 		return State{}, append(effs, Effect{Kind: SetState, Version: s.Version, State: items.InUse},
 			Effect{Kind: Finished, Version: s.Version})
 	}
-	if next, ok := pickAfter(s, rest, o.Immediate); ok {
+	if s.Stage == Rolling && s.Now && o.Immediate {
+		var more []Effect
+		s, more = orderTogether(s, rest)
+		effs = append(effs, more...)
+	} else if next, ok := pickAfter(s, rest, o.Immediate); ok && !o.Later {
 		s.Moving, s.At, s.Forced = next, time.Time{}, o.Immediate
 		effs = append(effs, Effect{Kind: Switch, Folder: next, Version: s.Version, Now: o.Immediate})
 		if s.Stage == Canary {
@@ -271,6 +415,56 @@ func Step(s State, o Obs) (State, []Effect) {
 				effs = append(effs, Effect{Kind: Delayed, Folder: f.Name, Version: s.Version})
 			}
 		}
+	}
+	return s, effs
+}
+
+// orderTogether orders the switch of every folder of rest at once. That of the folder that
+// asked waits until each of the others is on the version or could not be restarted.
+func orderTogether(s State, rest []Folder) (State, []Effect) {
+	asker := s.asker()
+	fresh := func(f Folder) bool { return !slices.Contains(s.Again, f.Name) }
+	others := slices.ContainsFunc(rest, func(f Folder) bool { return f.Name != asker && fresh(f) })
+	last := !others && slices.ContainsFunc(rest, func(f Folder) bool { return f.Name == asker && fresh(f) })
+	s.Done = s.Done || !others
+	var effs []Effect
+	for _, f := range rest {
+		if others && f.Name == asker || last && f.Name != asker {
+			continue
+		}
+		s.Together = append(s.Together, Moved{Folder: f.Name})
+		effs = append(effs, Effect{Kind: Switch, Folder: f.Name, Version: s.Version, Now: true})
+	}
+	return s, effs
+}
+
+// judgeTogether looks at each of the folders switched together; one that fails takes the
+// version back from all of them. Those that are done with are no longer in Together.
+func judgeTogether(s State, o Obs) (State, []Effect) {
+	var effs []Effect
+	for _, m := range slices.Clone(s.Together) {
+		f, listed := o.folder(m.Folder)
+		if m.At.IsZero() && listed && !f.Held {
+			continue // about to be carried out
+		}
+		s.Together = slices.DeleteFunc(s.Together, func(x Moved) bool { return x.Folder == m.Folder })
+		if !listed || m.At.IsZero() { // disabled, removed or held meanwhile
+			if m.At.IsZero() {
+				effs = append(effs, Effect{Kind: Cancel, Folder: m.Folder})
+			}
+			continue
+		}
+		s.Moving, s.At, s.Replaced, s.Arrived = m.Folder, m.At, m.Replaced, m.Arrived
+		var done bool
+		var more []Effect
+		s, done, more = judge(s, f, o)
+		if effs = append(effs, more...); s.Stage == Back {
+			return s, effs
+		}
+		if !done {
+			s.Together = append(s.Together, Moved{Folder: m.Folder, At: s.At, Replaced: s.Replaced, Arrived: s.Arrived})
+		}
+		s.unmove()
 	}
 	return s, effs
 }
@@ -311,22 +505,10 @@ func ofVersion(s State, f Folder) bool {
 	return f.Version == s.Version && f.Run != (Run{}) && !f.Run.Same(s.Replaced)
 }
 
-// Same reports whether two names are of one run. Two wardens can read the start of
-// one process a little apart, so that of a process is not compared to the instant.
+// Same reports whether two names are of one run: by the name of its start where
+// both have one, else by the start time, which two wardens can read a little apart.
 func (r Run) Same(x Run) bool {
-	return r == x || r.PID != 0 && r.PID == x.PID && proc.SameStart(r.Start, x.Start)
-}
-
-// Stuck reports whether nothing is left to switch but folders whose switch brought
-// no new run: none has one yet, and that may last.
-func Stuck(s State, o Obs) bool {
-	if s.Over() || s.Stage == Back || len(s.Again) == 0 {
-		return false
-	}
-	return !slices.ContainsFunc(o.Folders, func(f Folder) bool {
-		switched := slices.Contains(s.Switched, f.Name) && f.Name != s.Moving
-		return !switched && !f.Held && !slices.Contains(s.Again, f.Name)
-	})
+	return r == x || r.PID != 0 && r.PID == x.PID && proc.Info{Start: r.Start, Run: r.Name}.Is(x.Start, x.Name)
 }
 
 // arrived notes that the folder's switch brought a new run.
@@ -369,7 +551,7 @@ func verdict(s State, f Folder, o Obs, waited bool) (State, bool, []Effect) {
 		// Passed; a canary with no session at all passes once the wait
 		// is over, as nothing then shows its hooks failing.
 		if s.Stage == Canary {
-			s.Stage, s.Waiting = Rolling, clock.Calendar(o.Now)
+			s.Stage, s.Waiting, s.First = Rolling, clock.Calendar(o.Now), f.Name
 		}
 		s.unmove()
 		return s, true, []Effect{{Kind: Passed, Folder: f.Name, Version: s.Version}}
@@ -383,22 +565,55 @@ func verdict(s State, f Folder, o Obs, waited bool) (State, bool, []Effect) {
 	return s, false, nil
 }
 
+// Stuck reports whether nothing is left to switch but folders whose switch brought
+// no new run: none has one yet, and that may last.
+func Stuck(s State, o Obs) bool {
+	if s.Over() || s.Stage == Back || len(s.Again) == 0 {
+		return false
+	}
+	return !slices.ContainsFunc(o.Folders, func(f Folder) bool {
+		switched := slices.Contains(s.Switched, f.Name) && !s.Ordered(f.Name)
+		return !switched && !f.Held && !slices.Contains(s.Again, f.Name)
+	})
+}
+
 // Outage reports whether the switched folder being judged gets no verdict
 // because the host's network is down.
 func Outage(s State, o Obs) bool {
-	f, ok := o.folder(s.Moving)
-	return ok && !s.Over() && !s.At.IsZero() && outage(s, f, o)
+	return slices.ContainsFunc(o.Folders, func(f Folder) bool {
+		_, judged := s.Judged(f.Name)
+		return judged && outage(s, f, o)
+	})
+}
+
+// Suspended reports whether a switched service gets no verdict for a cause that can last: a
+// hold of another module, or no network.
+func Suspended(s State, o Obs) bool {
+	return slices.ContainsFunc(o.Folders, func(f Folder) bool {
+		_, judged := s.Judged(f.Name)
+		return judged && (f.HeldElsewhere || outage(s, f, o))
+	})
+}
+
+// Judging reports whether a switched service is being judged that is to have its verdict
+// soon: not while another cause than the version keeps it from one, which can last, nor
+// for one that could not be restarted before.
+func Judging(s State, o Obs) bool {
+	return s.Stage != Back && slices.ContainsFunc(o.Folders, func(f Folder) bool {
+		_, judged := s.Judged(f.Name)
+		return judged && !f.HeldElsewhere && f.Reason != ReasonAlreadyServed && !slices.Contains(s.Again, f.Name) && !outage(s, f, o)
+	})
 }
 
 // outage reports whether the switched folder is unreachable while no service
-// on the version before is online either: the host's network is down
+// that is not being judged itself is online either: the host's network is down
 // (the probe fails), which no version can be judged by.
 func outage(s State, f Folder, o Obs) bool {
 	if f.Online != "down" || f.Reason != ReasonUnreachable {
 		return false
 	}
 	for _, x := range o.Folders {
-		if x.Online == "online" && !slices.Contains(s.Switched, x.Name) {
+		if _, judged := s.Judged(x.Name); x.Online == "online" && x.Name != f.Name && !judged {
 			return false
 		}
 	}
@@ -409,8 +624,17 @@ func outage(s State, f Folder, o Obs) bool {
 func fail(s State, state, reason string, o Obs) (State, bool, []Effect) {
 	effs := []Effect{{Kind: SetState, Version: s.Version, State: state, Reason: reason},
 		{Kind: RolledBack, Folder: s.Moving, Version: s.Version, Reason: reason}}
+	if s.Stage == Canary {
+		s.First = s.Moving
+	}
 	s.Stage, s.Reason = Back, reason
 	s.unmove()
+	for _, m := range s.Together {
+		if m.At.IsZero() {
+			effs = append(effs, Effect{Kind: Cancel, Folder: m.Folder})
+		}
+	}
+	s.Together = nil
 	effs = append(effs, returns(s, o)...)
 	for _, d := range s.Delayed {
 		effs = append(effs, Effect{Kind: Undelayed, Folder: d})
@@ -427,9 +651,12 @@ func returns(s State, o Obs) []Effect {
 	return effs
 }
 
+// returnOf orders a folder's way back: at once where its service does not run, and where the
+// user asked for the version, whatever its sessions do; but a held service that runs would
+// not start again.
 func returnOf(s State, folder string, o Obs) Effect {
 	f, _ := o.folder(folder)
-	return Effect{Kind: Return, Folder: folder, Version: s.Previous, Now: !f.Running}
+	return Effect{Kind: Return, Folder: folder, Version: s.Previous, Now: !f.Running || s.Now && !f.Held}
 }
 
 // back follows the folders on their way back; it is over once each has a run of the
@@ -477,11 +704,15 @@ func returned(s State, r Returning, f Folder) bool {
 }
 
 // pickAfter picks among the folders whose switch was not taken back before those
-// whose was, these in the order in which it was.
+// whose was, these in the order in which it was; the folder that asked comes after the
+// others of the first.
 func pickAfter(s State, rest []Folder, immediate bool) (string, bool) {
 	fresh := slices.DeleteFunc(slices.Clone(rest), func(f Folder) bool { return slices.Contains(s.Again, f.Name) })
-	if next, ok := pick(s.Stage, fresh, immediate); ok {
-		return next, true
+	others := slices.DeleteFunc(slices.Clone(fresh), func(f Folder) bool { return f.Name == s.asker() })
+	for _, from := range [][]Folder{others, fresh} {
+		if next, ok := pick(s.Stage, from, immediate); ok {
+			return next, true
+		}
 	}
 	for _, name := range s.Again {
 		i := slices.IndexFunc(rest, func(f Folder) bool { return f.Name == name })
@@ -534,10 +765,15 @@ func Applied(s State, kind, folder string, replaced Run, now time.Time) (State, 
 	s = clone(s)
 	switch kind {
 	case SwitchApplied:
-		if s.Stage == Back || s.Moving != folder || !s.At.IsZero() {
+		i := slices.IndexFunc(s.Together, func(m Moved) bool { return m.Folder == folder && m.At.IsZero() })
+		switch {
+		case s.Stage == Back || i < 0 && (s.Moving != folder || !s.At.IsZero()):
 			return s, false
+		case i >= 0:
+			s.Together[i] = Moved{Folder: folder, At: now, Replaced: replaced}
+		default:
+			s.At, s.Replaced, s.Arrived, s.Forced = now, replaced, false, false
 		}
-		s.At, s.Replaced, s.Arrived, s.Forced = now, replaced, false, false
 		s.Switched = append(s.Switched, folder)
 		if !slices.Contains(s.Again, folder) { // else it waits until a new run comes
 			s.Delayed = without(s.Delayed, folder)
@@ -585,8 +821,10 @@ func Due(s State, o Obs) time.Time {
 		}
 		return due
 	}
-	if s.Moving != "" && !s.At.IsZero() {
-		at(s.At.Add(o.OnlineWait))
+	for _, m := range s.moves() {
+		if !m.At.IsZero() {
+			at(m.At.Add(o.OnlineWait))
+		}
 	}
 	if t := s.Waiting.Add(o.DelayAfter); t.After(o.Now) {
 		at(t)
@@ -618,13 +856,47 @@ func Resume(s State, o Obs) (State, []Effect) {
 		}
 		return s, effs
 	}
+	if s.All {
+		s.All, s.Switched, s.Together = false, nil, nil
+		first := s.Moving // of the stage Canary: online, and still to be judged by its hooks
+		s.unmove()
+		for _, f := range o.Folders {
+			switch {
+			case f.Held || f.Version != s.Version:
+				continue
+			case s.Stage == Canary && f.Name == first:
+				s.Moving, s.At, s.Arrived = first, o.Now, true
+			default:
+				s.Together = append(s.Together, Moved{Folder: f.Name, At: o.Now})
+			}
+			s.Switched = append(s.Switched, f.Name)
+		}
+		if s.Stage == Canary && s.Moving == "" { // it is gone: another one is tried
+			s = Anew(s, o.Now)
+		}
+		return s, nil
+	}
 	for _, name := range slices.Clone(s.Switched) {
 		if f, ok := o.folder(name); ok && f.Version != s.Version {
 			s.Switched = without(s.Switched, name)
 			if name == s.Moving {
 				s.At = time.Time{}
 			}
+			for i := range s.Together {
+				if s.Together[i].Folder == name {
+					s.Together[i].At = time.Time{}
+				}
+			}
 		}
+	}
+	for _, m := range slices.Clone(s.Together) {
+		i := slices.IndexFunc(s.Together, func(x Moved) bool { return x.Folder == m.Folder })
+		if m.At.IsZero() {
+			effs = append(effs, Effect{Kind: Cancel, Folder: m.Folder})
+			s.Together = slices.Delete(s.Together, i, i+1)
+			continue
+		}
+		s.Together[i].At = o.Now
 	}
 	if s.Moving != "" {
 		if s.At.IsZero() {
@@ -659,7 +931,7 @@ func returningOnly(returning []Returning, o Obs) []Returning {
 
 func clone(s State) State {
 	s.Switched, s.Delayed, s.Again = slices.Clone(s.Switched), slices.Clone(s.Delayed), slices.Clone(s.Again)
-	s.Returning = slices.Clone(s.Returning)
+	s.Returning, s.Together = slices.Clone(s.Returning), slices.Clone(s.Together)
 	return s
 }
 
