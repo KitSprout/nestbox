@@ -141,6 +141,7 @@ func (m *Module) Start(c core.Core) error {
 		}
 	}
 	m.reconcileHostName()
+	m.keepRemovedByHand()
 	m.closeRemovedEvents()
 	m.retryRevokes()
 	m.tickMissing()

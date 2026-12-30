@@ -37,6 +37,9 @@ const Blank = "blank"
 type Talk struct {
 	Spoke                  time.Time
 	Looked, LookedAtEvents bool
+	// NotGiven, Again and Shut are of a line that could not be given (plan.Session).
+	NotGiven, Again time.Time
+	Shut            bool
 }
 
 // Read adds the sessions to what a plan goes by. What only a line to one needs is read for those that
@@ -50,7 +53,7 @@ func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open []rea
 	}
 	wanted, folders := map[string]bool{in.Notices.Inbox.ShowIn: true, in.Notices.Events.ShowIn: true}, map[string]bool{}
 	for _, x := range in.Messages {
-		wanted[x.Session] = true
+		wanted[x.Session], wanted[x.From.Session] = true, true // its sender's for the answer
 	}
 	for _, r := range in.Rows {
 		wanted[r.Session] = true
@@ -122,6 +125,7 @@ func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open []rea
 		}
 		said := talk(s.ID)
 		p.Spoke, p.Looked, p.LookedAtEvents = said.Spoke, said.Looked, said.LookedAtEvents
+		p.NotGiven, p.Again, p.Shut = said.NotGiven, said.Again, said.Shut
 		if t := talks[s.ID]; p.Opened {
 			_, none := blank[address]
 			p.Blank = none && t.ID != "" && t.Said.IsZero() && p.Spoke.IsZero()

@@ -58,12 +58,17 @@ type talk struct {
 	bare  []string
 	atEnd []shown
 	shows map[string][]shown
+	// notGiven is when a line could not be given to the session, for the misses-th time since
+	// it last showed itself; again when the next is tried. shut: its socket did not take it.
+	notGiven, again time.Time
+	misses          int
+	shut            bool
 }
 
 // talked is what a plan goes by of that.
 func (m *Module) talked(session string) (out sessions.Talk) {
 	if t := m.talks[session]; t != nil {
-		out = sessions.Talk{Spoke: t.spoke, Looked: t.notices.Looked, LookedAtEvents: t.notices.LookedAtEvents}
+		out = sessions.Talk{Spoke: t.spoke, Looked: t.notices.Looked, LookedAtEvents: t.notices.LookedAtEvents, NotGiven: t.notGiven, Again: t.again, Shut: t.shut}
 	}
 	return out
 }
@@ -83,6 +88,7 @@ func (m *Module) Began(b reach.Turn) {
 	t := m.talkOf(b.Session)
 	stood := m.asks(b.Session)
 	t.own, t.id, t.at = b.Kind, b.ID, b.At
+	t.notGiven, t.misses = time.Time{}, 0 // it is there
 	if b.Kind == plan.KindQuestion {
 		t.answered = false
 	}
@@ -447,13 +453,27 @@ func (m *Module) writeLine(l plan.Line) {
 		}
 		m.c.Log().Info("inbox.line", "a line could not be written to a session; it is tried again", "session", session, "kind", string(l.Kind), "reason", err.Error())
 		m.unwritten(l, session, at)
-		retry, _ := m.waits()
-		m.again = m.c.Now().Add(retry)
-		m.timer.Stop()
-		m.timer = m.c.At(m.again, core.Act, "inbox.plan", m.look)
+		m.holdBack(session, folder, !l.Unseen && !errors.Is(err, reach.ErrNotNow))
+		m.look()
 	}) {
 		m.unwritten(l, session, at)
 	}
+}
+
+// holdBack has a session to which a line could not be given wait for the next one, each time
+// four times as long, and it alone: a process can be gone while the tool's record still has it
+// idle.
+func (m *Module) holdBack(session, folder string, shut bool) {
+	t, now := m.talkOf(session), m.c.Now()
+	if run, ok := m.c.Servers().State(folder); ok && run.Start.After(t.notGiven) {
+		t.misses = 0
+	}
+	wait, _ := m.waits()
+	for range t.misses {
+		wait = min(4*wait, reach.PassOver)
+	}
+	t.misses++
+	t.notGiven, t.again, t.shut = now, now.Add(wait), shut
 }
 
 // unwritten drops the rows of a line that was not written.

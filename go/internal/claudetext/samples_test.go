@@ -99,6 +99,7 @@ var readers = map[string]func(string) any{
 	"option_refused": func(s string) any { return OptionRefused([]byte(s)) },
 	"login_address":  func(s string) any { return LoginURL([]byte(s + "\n")) },
 	"own_prompt":     func(s string) any { return [2]bool{OwnPrompt(s), PromptOfSession(s)} },
+	"hook_failed":    func(s string) any { l, _ := ParseDebugLine("2026-12-28T10:00:00.000Z " + s); return l.OfHook() },
 	"hook_feedback": func(s string) any {
 		said, _ := Woken(s)
 		return [2]any{said, OwnPrompt(s)}
@@ -249,6 +250,9 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"hook_ended/not_started": log("DEBUG", logLine{Hook: hook("Stop", "Stop", "failed to start", true)}, "hook", "Stop"),
 		"hook_ended/second": log("DEBUG", logLine{Hook: hook("SessionEnd:other", "SessionEnd", "completed with status 0", false)},
 			"hook", "SessionEnd:other", "code", "0"),
+
+		"hook_failed/wake":    {with: []string{"hook", "SessionStart:resume", "event", "SessionStart", "text", "a line"}, want: true},
+		"hook_failed/stopped": {with: []string{"hook", "UserPromptSubmit", "event", "UserPromptSubmit", "code", "137"}, want: true},
 
 		"status_connected/connected": status(KindConnected, "Connected · mybox/web", "name", "mybox/web"),
 		"status_connected/ready":     status(KindConnected, "Ready · web", "name", "web"),

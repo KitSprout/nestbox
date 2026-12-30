@@ -126,11 +126,12 @@ const (
 	NextYourAnswer   = "your_answer"   // its session waits for an answer of the user's
 	NextWhenOpen     = "when_open"     // its session is not open
 	NextManual       = "manual"        // it comes in only when it is asked for
+	NextKeptOut      = "kept_out"      // the settings of its folder let nothing begin a turn there
 )
 
 // Next is the step planned for a message that waits.
 type Next struct {
-	What string     `json:"what" as:"action" doc:"next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual"`
+	What string     `json:"what" as:"action" doc:"next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual"`
 	At   *time.Time `json:"at,omitempty" doc:"when, where a time is known"`
 }
 
@@ -169,6 +170,8 @@ func (n *Next) Says(zone *time.Location) string {
 		return "it comes in once the user has answered in its session"
 	case NextWhenOpen:
 		return "it comes in once its session is open"
+	case NextKeptOut:
+		return "it waits: Claude Code's settings for its folder let nothing begin a turn there"
 	}
 	return "it waits in the inbox until somebody takes it"
 }

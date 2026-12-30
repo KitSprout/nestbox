@@ -408,7 +408,7 @@ func TestALineThatCouldNotBeWrittenIsNoTry(t *testing.T) {
 	id := w.mustSend("w1", "notes", "x")
 	w.h.Advance(2 * time.Hour)
 	w.deaf = false
-	if n := w.works(2*time.Minute, "", nil); n != 1 {
+	if n := w.works(5*time.Hour, "", nil); n != 1 { // by then the session is tried seldom
 		t.Errorf("%d turns once it can be written", n)
 	}
 	w.want("then", id, "read")

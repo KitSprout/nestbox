@@ -19,6 +19,7 @@ import (
 	"database/sql"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"nestbox/internal/clock"
@@ -168,6 +169,8 @@ type History struct {
 	base, prev time.Time
 	// tokens counts for the report of the host; it locks itself, for workers.
 	tokens tokens.Reader
+	// leftOut are the hours of tokens that the log named as given up; the workers write it.
+	leftOut sync.Map
 }
 
 // New returns the history of a module.

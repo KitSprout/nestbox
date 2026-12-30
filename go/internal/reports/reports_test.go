@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
+	"nestbox/internal/store"
 )
 
 const day = 24 * time.Hour
@@ -248,18 +249,116 @@ func TestTurnedOffNoProgramRunsAndTurnedOnAgainItBeginsAWeekBack(t *testing.T) {
 	}
 }
 
-func TestAnotherIntervalCountsFromTheLastTimeOneWasDue(t *testing.T) {
+// local is a time of the day the tests begin on, or of a later one, by the host's clock.
+func local(w *world, days, hour, minute int) time.Time {
+	y, m, d := w.Clock.Now().In(time.Local).Date()
+	return time.Date(y, m, d+days, hour, minute, 0, 0, time.Local)
+}
+
+// untils are when the reports given since were made, by the host's clock.
+func (w *world) untils(since int) (out []string) {
+	for _, r := range w.given["ship"][since:] {
+		t, err := time.Parse(time.RFC3339, r.Until)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		out = append(out, t.In(time.Local).Format("02 15:04"))
+	}
+	return out
+}
+
+func TestAnIntervalThatDividesADayComesAtItsMultiplesFromMidnight(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
+	w.AdvanceTo(local(w, 1, 9, 17))
 	w.choose("ship", true, 6*time.Hour)
-	w.Advance(2 * time.Hour)
-	w.choose("ship", true, 3*time.Hour)
-	if len(w.given["ship"]) != 1 {
-		t.Fatal("a change of the interval gave a report")
+	w.AdvanceTo(local(w, 1, 1, 0))
+	if got, want := w.untils(0), []string{"02 09:17", "02 12:00", "02 18:00", "03 00:00"}; !slices.Equal(got, want) {
+		t.Fatalf("every six hours: %v, want %v", got, want)
 	}
-	w.Advance(time.Hour)
-	if len(w.given["ship"]) != 2 {
-		t.Fatalf("%d three hours after the first", len(w.given["ship"]))
+	// One that was not taken moves none of the next.
+	w.ends = away
+	w.AdvanceTo(local(w, 0, 6, 3))
+	n := len(w.given["ship"])
+	w.ends = func(string) extform.Outcome { return extform.Outcome{End: extform.Done} }
+	w.AdvanceTo(local(w, 0, 13, 0))
+	if got, want := w.untils(n), []string{"03 06:06", "03 12:00"}; !slices.Equal(got, want) {
+		t.Fatalf("after one that was not taken: %v, want %v", got, want)
+	}
+	// Missed ones are made up by one, and the next comes at its time.
+	n = len(w.given["ship"])
+	w.Clock.Sleep(27 * time.Hour)
+	w.AdvanceTo(local(w, 0, 18, 30))
+	if got := w.untils(n); len(got) != 2 || got[1] != "04 18:00" {
+		t.Fatalf("after a sleep of a day: %v", got)
+	}
+	w.Restart()
+	w.AdvanceTo(local(w, 1, 0, 30))
+	if got := w.untils(n + 2); !slices.Equal(got, []string{"05 00:00"}) {
+		t.Fatalf("after a restart: %v", got)
+	}
+}
+
+// Seven hours are no part of a day: they are counted from the last time one was due, also
+// where that one was taken later.
+func TestAnIntervalThatDividesNoDayCountsFromTheLastOne(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.AdvanceTo(local(w, 1, 9, 17))
+	w.choose("ship", true, 7*time.Hour)
+	w.ends = away
+	w.AdvanceTo(local(w, 0, 16, 17).Add(30 * time.Second))
+	w.ends = func(string) extform.Outcome { return extform.Outcome{End: extform.Done} }
+	n := len(w.given["ship"])
+	w.AdvanceTo(local(w, 1, 7, 0))
+	if got, want := w.untils(n), []string{"02 16:18", "02 23:17", "03 06:17"}; !slices.Equal(got, want) {
+		t.Fatalf("%v, want %v", got, want)
+	}
+}
+
+func TestAnotherIntervalCountsFromTheChangeOn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.AdvanceTo(local(w, 1, 9, 17))
+	w.choose("ship", true, day)
+	w.AdvanceTo(local(w, 0, 14, 30))
+	w.choose("ship", true, 2*time.Hour) // ten, twelve and two have passed
+	w.AdvanceTo(local(w, 0, 15, 0))
+	w.Restart()
+	w.AdvanceTo(local(w, 0, 16, 30))
+	w.choose("ship", true, 5*time.Hour)
+	w.AdvanceTo(local(w, 0, 22, 0))
+	if got, want := w.untils(0), []string{"02 09:17", "02 16:00", "02 21:30"}; !slices.Equal(got, want) {
+		t.Fatalf("%v, want %v", got, want)
+	}
+}
+
+// An installation that comes from 0.4.1 has counted an hour from the last report: the next
+// is at the full hour, from where the last one ended.
+func TestAReportGoesOnFromTheProgressOfAnEarlierVersion(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.AdvanceTo(local(w, 1, 9, 17))
+	w.choose("ship", true, time.Hour)
+	first := w.last("ship").Until
+	// As that version kept it once the one of 10:17 was taken.
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`UPDATE reports_progress SET due = ?, until = ?, tokens = ?, tries = 0`,
+			local(w, 0, 10, 17).UnixMilli(), local(w, 0, 10, 17).UnixMilli(), local(w, 0, 10, 0).UnixMilli())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.AdvanceTo(local(w, 0, 9, 40))
+	w.Clock.Sleep(45 * time.Minute)
+	w.Restart()
+	w.AdvanceTo(local(w, 0, 12, 30))
+	given := w.given["ship"][1:]
+	if got, want := w.untils(1), []string{"02 11:00", "02 12:00"}; !slices.Equal(got, want) {
+		t.Fatalf("%v, want %v", got, want)
+	}
+	if given[0].Since != at(local(w, 0, 10, 17)) || given[1].Since != given[0].Until || first >= given[0].Since {
+		t.Fatalf("from %s and %s", given[0].Since, given[1].Since)
 	}
 }
 

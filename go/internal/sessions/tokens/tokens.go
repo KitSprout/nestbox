@@ -47,15 +47,29 @@ type Row struct {
 
 // ErrForm says an answer of the hours asked for stands in a form this program
 // does not read, or one without a readable time. A count
-// that left it out would look whole, so there is none.
+// that left it out would look whole, so there is none until its hour is given up.
 var ErrForm = errors.New("a transcript has a form that is not known")
 
 // Count counts the calls made from the hour from up to to, from the
 // transcripts under projects, the folder of that name in a config folder. A
 // call counts once, in the hour of its first line, with the figures of its last.
 func Count(ctx context.Context, projects string, from, to time.Time) ([]Row, error) {
-	rows, _, err := new(Reader).Count(ctx, projects, from, to, nil)
-	return rows, err
+	c, err := new(Reader).Count(ctx, projects, Period{From: from, To: to}, nil)
+	return c.Rows, err
+}
+
+// Period is what is counted: from the hour From up to To. An hour that ended by GiveUp
+// and has an answer that does not read is left out; the zero time gives up none.
+type Period struct{ From, To, GiveUp time.Time }
+
+// Counted is what a count found.
+type Counted struct {
+	Rows []Row
+	// Own says that Claude Code itself answered in the period, for which no model was
+	// called.
+	Own bool
+	// Left are the hours that were given up, by their start in UTC, with why.
+	Left map[time.Time]error
 }
 
 // Reader counts again and again. It remembers how far it read each transcript
@@ -83,12 +97,27 @@ type file struct {
 	owners map[string]string // session id: its organisation's hash
 	own    []time.Time       // when Claude Code itself answered
 	bad    []badLine
+	last   time.Time // of the last answer read that has one
 }
 
-// badLine is an answer in a form not known; at is zero when it has no time.
+// badLine is an answer in a form not known. One without a time was written between the
+// answers before and after it: from is zero where there is none before, and to where none
+// came after it yet.
 type badLine struct {
-	at  time.Time
-	err error
+	from, to time.Time
+	err      error
+}
+
+// span is when the answer can have been written, in a transcript written to last at
+// written.
+func (b badLine) span(written time.Time) (from, to time.Time) {
+	if from, to = b.from, b.to; to.IsZero() {
+		to = written
+	}
+	if from.IsZero() || from.After(to) { // carried along from an earlier session
+		from = to
+	}
+	return from, to
 }
 
 const (
@@ -110,9 +139,9 @@ type call struct {
 }
 
 // Count is Count with the calls' cost at the prices, which are those of this
-// count alone, and says whether Claude Code itself answered in the period, for
-// which no model was called.
-func (r *Reader) Count(ctx context.Context, projects string, from, to time.Time, prices Prices) (counted []Row, own bool, err error) {
+// count alone.
+func (r *Reader) Count(ctx context.Context, projects string, p Period, prices Prices) (out Counted, err error) {
+	from, to := p.From, p.To
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.files == nil {
@@ -138,25 +167,36 @@ func (r *Reader) Count(ctx context.Context, projects string, from, to time.Time,
 		return nil
 	})
 	if err != nil {
-		return nil, false, err
+		return Counted{}, err
 	}
 	for path := range changed {
 		f, err := r.bring(ctx, path, changed[path], from)
 		if err != nil {
-			return nil, false, err
+			return Counted{}, err
 		}
 		changed[path] = f
 	}
 	r.files = changed
 	in := func(t time.Time) bool { return !t.Before(from) && t.Before(to) }
 	calls, owners := map[string]*call{}, map[string]string{}
-	for _, f := range changed {
+	out.Left = map[time.Time]error{}
+	for _, path := range slices.Sorted(maps.Keys(changed)) {
+		f := changed[path]
 		for _, b := range f.bad {
-			if b.at.IsZero() || in(b.at) {
-				return nil, false, b.err
+			since, until := b.span(f.info.ModTime())
+			for h := since.UTC().Truncate(time.Hour); !h.After(until); h = h.Add(time.Hour) {
+				if begin, end := latest(h, from, since), earliest(h.Add(time.Hour), to); !begin.Before(end) || until.Before(begin) {
+					continue
+				}
+				if h.Add(time.Hour).After(p.GiveUp) {
+					return Counted{}, b.err
+				}
+				if out.Left[h] == nil {
+					out.Left[h] = b.err
+				}
 			}
 		}
-		own = own || slices.ContainsFunc(f.own, in)
+		out.Own = out.Own || slices.ContainsFunc(f.own, in)
 		maps.Copy(owners, f.owners)
 		for id, k := range f.calls {
 			have := calls[id]
@@ -170,17 +210,18 @@ func (r *Reader) Count(ctx context.Context, projects string, from, to time.Time,
 	}
 	rows := map[Row]*Row{}
 	for _, k := range calls {
-		if !in(k.first) {
+		hour := k.first.UTC().Truncate(time.Hour)
+		if !in(k.first) || out.Left[hour] != nil {
 			continue
 		}
 		org, ok := owners[k.session]
 		if !ok {
 			if org, err = r.owner(ctx, k.session, paths[k.session]); err != nil {
-				return nil, false, err
+				return Counted{}, err
 			}
 			owners[k.session] = org
 		}
-		key := Row{Hour: k.first.UTC().Truncate(time.Hour), Organization: org, Model: k.model}
+		key := Row{Hour: hour, Organization: org, Model: k.model}
 		row := rows[key]
 		if row == nil {
 			row = &Row{Hour: key.Hour, Organization: org, Model: k.model, CostUSD: new(float64)}
@@ -201,14 +242,22 @@ func (r *Reader) Count(ctx context.Context, projects string, from, to time.Time,
 	for _, f := range changed {
 		f.forget(from.Add(-lineSpan))
 	}
-	out := make([]Row, 0, len(rows))
+	out.Rows = make([]Row, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, *row)
+		out.Rows = append(out.Rows, *row)
 	}
-	slices.SortFunc(out, func(a, b Row) int {
+	slices.SortFunc(out.Rows, func(a, b Row) int {
 		return cmp.Or(a.Hour.Compare(b.Hour), cmp.Compare(a.Organization, b.Organization), cmp.Compare(a.Model, b.Model))
 	})
-	return out, own, nil
+	return out, nil
+}
+
+func latest(a, b, c time.Time) time.Time {
+	return slices.MaxFunc([]time.Time{a, b, c}, time.Time.Compare)
+}
+
+func earliest(a, b time.Time) time.Time {
+	return slices.MinFunc([]time.Time{a, b}, time.Time.Compare)
 }
 
 // add takes in what another transcript, or a later line, has of the call.
@@ -225,7 +274,7 @@ func (k *call) add(o call) {
 func (f *file) forget(before time.Time) {
 	maps.DeleteFunc(f.calls, func(_ string, k *call) bool { return k.last.Before(before) })
 	f.own = slices.DeleteFunc(f.own, func(t time.Time) bool { return t.Before(before) })
-	f.bad = slices.DeleteFunc(f.bad, func(b badLine) bool { return !b.at.IsZero() && b.at.Before(before) })
+	f.bad = slices.DeleteFunc(f.bad, func(b badLine) bool { return !b.to.IsZero() && b.to.Before(before) })
 }
 
 // bring reads what was written to a transcript since f was read, or all of it
@@ -298,12 +347,19 @@ func (f *file) take(said any) {
 	case claudetext.SessionOwner:
 		f.owners[l.Session] = claudecli.HashID(l.Organization)
 	case claudetext.OwnAnswer:
+		f.at(l.At)
 		if !l.At.IsZero() {
 			f.own = append(f.own, l.At)
 		}
 	case claudetext.UnknownAnswer:
-		f.bad = append(f.bad, badLine{l.At, fmt.Errorf("%w: %s", ErrForm, l.Why)})
+		f.at(l.At)
+		b := badLine{l.At, l.At, fmt.Errorf("%w: %s", ErrForm, l.Why)}
+		if l.At.IsZero() {
+			b.from = f.last
+		}
+		f.bad = append(f.bad, b)
 	case claudetext.Call:
+		f.at(l.At)
 		now := call{first: l.At, last: l.At, session: l.Session, model: l.Model, speed: l.Speed, searches: l.Searches,
 			used: Row{Input: l.Input, Output: l.Output, CacheRead: l.CacheRead,
 				CacheWrite1h: l.CacheWrite1h, CacheWrite5m: l.CacheWrite - l.CacheWrite1h}}
@@ -312,6 +368,17 @@ func (f *file) take(said any) {
 			return
 		}
 		f.calls[l.ID] = &now
+	}
+}
+
+// at takes the time of an answer: those before it that have none were written by then.
+func (f *file) at(t time.Time) {
+	if t.IsZero() {
+		return
+	}
+	f.last = t
+	for i := len(f.bad) - 1; i >= 0 && f.bad[i].to.IsZero(); i-- {
+		f.bad[i].to = t
 	}
 }
 

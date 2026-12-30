@@ -50,6 +50,10 @@ type Options struct {
 	Talk func(session string) sessions.Talk
 }
 
+// settle is how long after a sign of a session its state in the tool's own record can lag
+// behind: until then it is looked at often.
+const settle = 10 * time.Second
+
 // LostRetry is how long after a question that was lost it is asked again, at the soonest.
 //
 //nestbox:fixed line_retry
@@ -99,7 +103,7 @@ func Read(o Options, tx *store.Tx, open []reach.State, suppose func(*plan.Input)
 	}
 	v := &View{c: o.C, Messages: map[string]stored.Record{}, ids: map[string]string{}}
 	v.In = plan.Input{Now: now, Zone: time.Local, Account: o.C.Facts().Account(),
-		Waits:   plan.Waits{Ack: coredecl.DeliveryAckWait, Retry: o.Retry, Lost: o.Lost, Limit: LostRetry, PassOver: reach.PassOver, Resume: coredecl.ResumeWindow},
+		Waits:   plan.Waits{Ack: coredecl.DeliveryAckWait, Retry: o.Retry, Lost: o.Lost, Limit: LostRetry, PassOver: reach.PassOver, Settle: settle, Resume: coredecl.ResumeWindow},
 		Folders: map[string]plan.Folder{}, WaitingAfter: o.WaitingAfter,
 		Handing: plan.Handing{Running: o.Handing, Parallel: handover.Parallel}}
 	v.In.NewSessions, v.In.Heard = o.NewSessions, o.Heard

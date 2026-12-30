@@ -26,7 +26,7 @@ func (p *Planner) status(s *Session) Status {
 
 // can asks whether a turn of the kind can be begun in the session.
 func (p *Planner) can(s *Session, kind Kind) reach.Answer {
-	return p.ask(s, reach.Ask{Kind: kind, Missed: s.LineLost, NoBox: s.BoxLost, Started: s.ServiceStarted})
+	return p.ask(s, reach.Ask{Kind: kind, Missed: s.LineLost, NoBox: s.BoxLost, Started: s.ServiceStarted, Shut: s.Shut && p.heldBack(s)})
 }
 
 func (p *Planner) ask(s *Session, a reach.Ask) reach.Answer {
@@ -39,10 +39,23 @@ func (p *Planner) ask(s *Session, a reach.Ask) reach.Answer {
 	return out
 }
 
+// heldBack says that a line could not be given to the session and the next is not tried yet. It
+// holds up nothing of the other sessions.
+func (p *Planner) heldBack(s *Session) bool {
+	if s.NotGiven.IsZero() || s.ServiceStarted.After(s.NotGiven) || s.Signalled.After(s.NotGiven) || !s.Again.After(p.in.Now) {
+		return false
+	}
+	p.look(s.Again)
+	return true
+}
+
 // now says that the session can be asked for a turn of the kind at this moment, where the
 // answer a says that it can be at all.
 func (p *Planner) now(s *Session, kind Kind, a reach.Answer) bool {
 	if limited, _ := p.limited(s.Limit); limited || !s.Open || p.in.Folders[s.Folder].Disabled || p.line[s.Address] {
+		return false
+	}
+	if p.heldBack(s) {
 		return false
 	}
 	if kind == KindNotice && p.in.Jobs {
@@ -52,14 +65,24 @@ func (p *Planner) now(s *Session, kind Kind, a reach.Answer) bool {
 		p.plan.NeedRecords = true
 		return false
 	}
-	if st := p.status(s); st != StatusIdle && (st != StatusBusy || kind != KindDelivery) {
-		p.look(p.in.Now.Add(p.in.Waits.Retry))
+	st := p.status(s)
+	if st != StatusIdle && (st != StatusBusy || kind != KindDelivery) {
+		p.soon(s, st, p.in.Now.Add(p.in.Waits.Retry))
 		return false
 	}
 	if !a.Ready {
-		p.look(a.At)
+		p.soon(s, st, a.At)
 	}
 	return a.Ready
+}
+
+// soon has the plan look again at the time, or sooner where the session opened or its turn
+// ended just now: the tool's record of it comes a moment after.
+func (p *Planner) soon(s *Session, does Status, at time.Time) {
+	p.look(at)
+	if does != StatusWait && (s.Turn.Began.IsZero() || !s.Turn.Runs()) && s.Signalled.Add(p.in.Waits.Settle).After(p.in.Now) {
+		p.look(p.in.Now.Add(p.in.Waits.Settle / 10))
+	}
 }
 
 // lines plans the lines: for a session at most one, a delivery before a
@@ -204,7 +227,7 @@ func (p *Planner) anew(m Message, d Decision, it items.Item, since time.Time) De
 		}
 	}
 	if p.in.Folders[d.folder].Closed {
-		d.Next = &Step{Action: Now, Why: reach.KeptOut}
+		d.Next = &Step{Action: KeptOut, Why: reach.KeptOut}
 	}
 	return d
 }

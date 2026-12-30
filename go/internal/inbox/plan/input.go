@@ -82,6 +82,7 @@ type Waits struct {
 	Lost     time.Duration // a question that was lost is asked again no sooner
 	Limit    time.Duration // how long a usage limit holds whose end is not known
 	PassOver time.Duration // how long a session that did not take a line is passed over
+	Settle   time.Duration // how long after a sign of a session the tool's record of it can still have the state before
 	Resume   time.Duration // how long after its end a session can still be resumed
 }
 
@@ -232,6 +233,11 @@ type Session struct {
 	// was is stored with the question itself.
 	Spoke     time.Time
 	Signalled time.Time // its newest hook signal
+	// NotGiven is when a line was last tried there that could not be given, and Again when
+	// the next can be; a sign of the session or a start of its service since ends both. Shut
+	// says that its socket did not take it, so it is passed over until then.
+	NotGiven, Again time.Time
+	Shut            bool
 	// LineLost is when the last line was written that it did not take, BoxLost when it last took
 	// one and showed no question; ServiceStarted ends both.
 	LineLost, BoxLost, ServiceStarted time.Time

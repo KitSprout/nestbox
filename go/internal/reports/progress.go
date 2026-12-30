@@ -6,6 +6,7 @@ import (
 
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/ack"
+	"nestbox/internal/schedule"
 	"nestbox/internal/store"
 )
 
@@ -15,7 +16,7 @@ type progress struct {
 	began  time.Time // what is given begins here
 	until  time.Time // until when the report was taken
 	tokens time.Time // the first hour of tokens still to be given
-	due    time.Time // the last time one was due; zero: the first is due at once
+	due    time.Time // the last occurrence done, or from when an interval set since counts; zero: the first is due at once
 	taken  time.Time // when the last one was taken; zero: none was
 	tries  int       // those since then
 	next   time.Time // when it is tried again, after a try
@@ -50,32 +51,51 @@ func (p progress) refused(now time.Time) progress {
 	return p
 }
 
-// nextDue is when the interval asks for the next one; zero: at once.
-func (p progress) nextDue(every time.Duration) time.Time {
-	if p.due.IsZero() {
+// scheduled is the schedule of a report at an interval. A live one has none.
+func scheduled(c manifest.ReportChoice) schedule.Schedule {
+	return schedule.Schedule{Every: c.Every, CatchUp: true}
+}
+
+// nextDue is when the next one is due, the first of those that were missed; zero: at once.
+func (p progress) nextDue(c manifest.ReportChoice) time.Time {
+	switch {
+	case p.due.IsZero():
 		return time.Time{}
+	case c.Live:
+		return p.due.Add(c.Interval())
 	}
-	return p.due.Add(every)
+	_, next := scheduled(c).Due(time.Time{}, p.due, p.due, time.Local)
+	return next
+}
+
+// changed is the progress when another interval was set: that counts from now on. The
+// first report stays due at once, and a live one goes by the last.
+func (p progress) changed(c manifest.ReportChoice, now time.Time) progress {
+	if !p.due.IsZero() && !c.Live {
+		p.due = now
+	}
+	return p
 }
 
 // at is when the next one is given or tried again; zero: at once.
-func (p progress) at(every time.Duration) time.Time {
+func (p progress) at(c manifest.ReportChoice) time.Time {
 	if p.tries > 0 {
 		return p.next
 	}
-	return p.nextDue(every)
+	return p.nextDue(c)
 }
 
 // took is the progress after a report up to until, with the tokens up to the
-// hour tokens, was taken. The next is due as if none had failed; a live one
-// at the latest an interval after this one.
-func (p progress) took(until, tokens time.Time, live bool, every time.Duration, now time.Time) progress {
-	switch {
-	case p.due.IsZero() || live:
-		p.due = until
-	case now.After(p.due):
-		p.due = p.due.Add(now.Sub(p.due).Truncate(every))
+// hour tokens, was taken. The next is due as if none had failed: this one was that of the
+// latest occurrence. A live one is due at the latest an interval after this one.
+func (p progress) took(until, tokens time.Time, c manifest.ReportChoice, now time.Time) progress {
+	done := until
+	if !p.due.IsZero() && !c.Live {
+		if latest, _ := scheduled(c).Due(time.Time{}, p.due, until, time.Local); !latest.IsZero() {
+			done = latest
+		}
 	}
+	p.due = done
 	p.until, p.tokens, p.taken = until, tokens, now
 	p.tries, p.next, p.reason = 0, time.Time{}, ""
 	return p
@@ -89,8 +109,8 @@ func (p progress) failed(said ack.Said, now time.Time) progress {
 }
 
 // late says whether a report is overdue for longer than lateAfter.
-func (p progress) late(every time.Duration, now time.Time) bool {
-	due := p.nextDue(every)
+func (p progress) late(c manifest.ReportChoice, now time.Time) bool {
+	due := p.nextDue(c)
 	if due.IsZero() {
 		due = p.began.Add(manifest.ReportFirstSpan) // when it was turned on
 	}

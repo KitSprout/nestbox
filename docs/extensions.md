@@ -294,7 +294,7 @@ An extension can be given a report of the computer again and again, to send it w
 | `run` | the program and its first words, as for a command; it can be left out where the service has a [channel](#what-crosses), which then takes the report |
 | `timeout` | optional: how long one run may take; two minutes without it |
 
-A **live** report comes as soon as Nestbox has read the usage, every ten minutes unless the user changed `usage.interval`, sooner when somebody asks for the usage but five minutes after the last one at the earliest, and after an hour without a reading. It has the tokens of the hour under way up to that moment; the next one has the same hour again with more, so a receiver that adds rows up counts it several times. One at an interval has only whole hours, each once.
+A **live** report comes as soon as Nestbox has read the usage, every ten minutes unless the user changed `usage.interval`, sooner when somebody asks for the usage but five minutes after the last one at the earliest, and after an hour without a reading. It has the tokens of the hour under way up to that moment; the next one has the same hour again with more, so a receiver that adds rows up counts it several times. One at an interval has only whole hours, each once. It comes at the multiples of the interval from midnight by the computer's clock where that divides a day, `6h` at 00:00, 06:00, 12:00 and 18:00 and `1d` at midnight; another interval, such as `7h`, counts from the last time one was due. One that was missed, while the computer slept or the receiver was away, is made up for by one report as soon as it can be, and a changed interval counts from the change on.
 
 Before the extension is added, the user sees everything a report holds. Nestbox then runs the program with the report as one JSON object on standard input, in the extension's data folder and with the variables above. **Exit 0 only once the receiver has it**, over HTTP an answer of 2xx: a redirect has delivered nothing, and `curl --fail` lets it pass. After any other code, or when the time is over, Nestbox tries again after 1, 5, 15 and 60 minutes, then every hour, a live one also with each reading; nothing is queued, and the next report covers all since the last one taken. The reason you write to standard error shows in `nestbox extensions`. The program can run at the same time as a command of the extension.
 
@@ -314,7 +314,7 @@ An extension of interface 1 is given another form: `accounts` is `logins`, an ac
 What a receiver has to know:
 
 - **One rule keeps it right: what a report has under a key replaces all you kept of the same `host.id` under that key.** The same report can come twice, when the computer stopped before it was noted as taken, a live report has the hour under way each time, and the user can have a period given again. An hour given again is counted from the transcripts that are still there, so a period older than about a month can come back smaller. `host.id` stays when the computer is renamed.
-- `state` is `ok`, `off` (the user turned that record off) or `unknown` (it could not be read, `reason` says why). In the last two `rows` is empty, which does not mean that nothing was used. An hour of tokens that could not be read comes with a later report, so rows can be older than `since`.
+- `state` is `ok`, `off` (the user turned that record off) or `unknown` (it could not be read, `reason` says why). In the last two `rows` is empty, which does not mean that nothing was used. An hour of tokens that could not be read comes with a later report, so rows can be older than `since`; one that still cannot be read a week after it ended is left out, and the hours after it are given.
 - An hour of tokens is whole once it has been over for ten minutes. The tokens are somewhat too low: what Claude Code asks beside a conversation, such as reading a page, stands in no transcript. Uncached `input` misses most. Compare computers and accounts by cost, over weeks.
 - `cost_usd` of a row of tokens is an estimate of what its calls would cost at the API's present prices, in US dollars. It is no bill, least of all for a subscription. The prices are those Claude Code keeps on that computer when the report is made, so an hour given again can come back with another cost. It is `null` when a price is not known: count such a row's tokens, and do not take its cost for nothing. A later report does not make it up; `nestbox report send <name>` gives a period again, at the prices known then. The surcharge for data kept in the US is not in it.
 - A `plan` is what Claude Code on that computer calls it, and two computers on one account can differ for a while after a change. Take the newest of each computer, and show both where they differ; `null` means that it did not say.
@@ -932,6 +932,7 @@ A program can also look after the messages for the extension itself, with the re
 | `other_account`, `needs_restart` | its session, or its folder, runs under another account |
 | `your_answer` | its session waits for an answer of the user's |
 | `when_open` | its session is not open |
+| `kept_out` | Claude Code's settings for its folder let nothing begin a turn there |
 | `manual` | it comes in only when somebody asks for it |
 
 A message is `unclaimed` when no session has it, and `reason` says why: `needs_session`, no session is named for it; `session_gone`, its session is archived or has ended; `open_failed`, no new session could be opened; `maybe_received`, it was sent and its session did not report it; `broken_off`, the turn it came into ended early; `put_off`, the user chose later; `waiting`, it has waited for long and still comes in as `next` says.
@@ -1195,7 +1196,7 @@ Its answer, beside `error`:
 | `message_id` | a text | always there: the message's id |
 | `delivery` | one of `subscribed`, `waits` | always there: subscribed: it comes into a session, or a session is told of it; waits: it waits in the inbox until somebody takes it |
 | `next` | an object | what Nestbox does next with it; left out for one that is unclaimed for another reason than waiting |
-| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown |
 | `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 | `duplicate` | `true` or `false` | always there: whether another request had brought the same source_msg_id before; nothing was written then |
 
@@ -1313,7 +1314,7 @@ Its answer, beside `error`:
 | `state_changed_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: since when |
 | `reason` | a text | with unclaimed, why, as in an item of the kind state |
 | `next` | an object | what Nestbox does next with it; left out for one that is unclaimed for another reason than waiting, and for one that has ended |
-| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown |
 | `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 | `reply_id` | a text | the answer to it, where it was answered |
 
@@ -1363,7 +1364,7 @@ Its answer, beside `error`:
 | `rows[].reply_to` | a text | the message that it answers |
 | `rows[].source_msg_id` | a text | the id that the extension gave that message |
 | `rows[].next` | an object | what Nestbox does next with it |
-| `rows[].next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `rows[].next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown |
 | `rows[].next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 | `rows[].excerpt` | a text | the beginning of its text |
 
@@ -1455,7 +1456,7 @@ Its answer, beside `error`:
 | `message_id` | a text | always there: the message reassigned, or the answer written |
 | `delivery` | one of `subscribed`, `waits` | always there: as in the answer to send |
 | `next` | an object | as in the answer to send |
-| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown |
 | `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 
 ```json
@@ -1483,7 +1484,7 @@ Its answer, beside `error`:
 | `message_id` | a text | always there: the message reassigned, or the answer written |
 | `delivery` | one of `subscribed`, `waits` | always there: as in the answer to send |
 | `next` | an object | as in the answer to send |
-| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown |
 | `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 
 ```json
@@ -1549,7 +1550,7 @@ Its answer, beside `error`:
 | `reply_to` | a text | the message that it answers |
 | `source_msg_id` | a text | the id that the extension gave that message |
 | `next` | an object | what Nestbox does next with it |
-| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown |
 | `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 | `text` | a text | its whole text |
 | `replies` | a list: each an object | always there: the answers to it |

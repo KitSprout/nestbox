@@ -27,6 +27,7 @@ const (
 	YourAnswer   Action = "your_answer"
 	WhenOpen     Action = "when_open"
 	Manual       Action = "manual"
+	KeptOut      Action = "kept_out"
 )
 
 // Why says more of a step than its word does, for whoever reads the message
@@ -53,7 +54,9 @@ type Step struct {
 
 // ComesIn says that the message comes into a session, or is told of there,
 // without anybody asking for it.
-func (s *Step) ComesIn() bool { return s != nil && s.Action != Manual && s.Action != Expires }
+func (s *Step) ComesIn() bool {
+	return s != nil && s.Action != Manual && s.Action != Expires && s.Action != KeptOut
+}
 
 // Decision is what a plan says of one message.
 type Decision struct {

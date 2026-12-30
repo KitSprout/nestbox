@@ -89,7 +89,7 @@ func (s *sim) adv(d time.Duration) {
 	for {
 		s.pull()
 		next, ok := s.h.Clock.Next()
-		if s.auto && !s.in && slices.ContainsFunc([]string{"a", "b", "s", "e"}, func(x string) bool { return len(s.queue[x]) > 0 && s.status[x] == "idle" }) {
+		if s.auto && !s.in && slices.ContainsFunc(slices.Collect(maps.Keys(s.queue)), func(x string) bool { return s.up[x] && len(s.queue[x]) > 0 && s.status[x] == "idle" }) {
 			s.in = true
 			s.step(true)
 			s.in = false

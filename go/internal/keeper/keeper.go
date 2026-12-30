@@ -151,6 +151,8 @@ type keeper struct {
 	healthWatch    chan struct{} // closed to end the watch (stopHealthWatch)
 	groups         serviceGroups // the services' groups, which the watch ends
 	noted          *statefile.Started
+	owes           bool  // run/keeper.json could not be written, and is still to be
+	settle         later // the next try of that, and of what noted owes
 
 	sw        switches                    // switches of versions (switch.go)
 	leave     func(context.Context) error // set when the loop is to end in this
@@ -264,9 +266,38 @@ func (k *keeper) lock(ctx context.Context) (func(), error) {
 }
 
 func (k *keeper) save() {
-	if err := statefile.Save(k.cfg.Layout.KeeperFile(), k.st); err != nil {
+	err := statefile.Save(k.cfg.Layout.KeeperFile(), k.st)
+	if err != nil {
 		k.log.WarnErr("keeper.state", logx.Code(err, "state_write_failed"), "Writing the state file failed.")
 	}
+	k.owes = err != nil
+	k.settleLater()
+}
+
+// settleRetry is the wait before what could not be written is tried again. It is short: a
+// keeper that is killed meanwhile leaves services that the next one does not know of, and
+// starts beside them.
+const settleRetry = 2 * time.Second
+
+// settleLater has run/keeper.json and run/keeper-started.json written again after a wait,
+// where one of them is owed.
+func (k *keeper) settleLater() {
+	if k.settle.timer == nil && (k.owes || k.noted.Owes()) {
+		k.settle.set(k.clk, scaled(settleRetry, k.cfg.TimerScale), k.settleOwed)
+	}
+}
+
+// settleOwed writes what is owed; what cannot be written now either is tried again.
+func (k *keeper) settleOwed() {
+	started := k.noted.Settle()
+	if k.owes {
+		k.owes = statefile.Save(k.cfg.Layout.KeeperFile(), k.st) != nil
+	}
+	if k.owes || started != nil {
+		k.settleLater()
+		return
+	}
+	k.log.Info("keeper.state", "What could not be written of the state is written now.")
 }
 
 // endListed ends what run/keeper.json lists as running, whichever version wrote
@@ -570,8 +601,11 @@ func (k *keeper) loop(ctx context.Context) error {
 			k.sw.wait.fire()
 		case <-k.sw.save.c():
 			k.sw.save.fire()
+		case <-k.settle.c():
+			k.settle.fire()
 		case ev := <-k.events:
 			k.onServiceState(ev)
+			k.settleLater() // a start that was refused changes nothing in the state, but may be owed
 		case b := <-k.wardenMsgs:
 			k.onWardenMessage(b)
 		case <-k.wardenGone:
@@ -946,6 +980,8 @@ func (k *keeper) endProcesses(warden bool) {
 		select {
 		case <-done:
 			servicesDone, done = true, nil
+		case <-k.settle.c(): // what still runs is to be known until it has ended
+			k.settle.fire()
 		case ev := <-k.events:
 			k.noteState(ev)
 		case err := <-k.wardenExit:

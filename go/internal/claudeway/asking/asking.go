@@ -7,7 +7,6 @@ package asking
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"nestbox/internal/core/reach"
 	"slices"
@@ -36,8 +35,6 @@ func (h Host) Of(configDir string) Host {
 	return h
 }
 
-var errNotIdle = errors.New("the session is no longer in a state in which it takes the line")
-
 // Write writes text to the socket of the session of that id, as Claude Code has it, where its
 // record says at that moment that it is idle, or with atWork in a turn that waits for nobody.
 // It runs in a worker.
@@ -45,7 +42,7 @@ func (h Host) Write(ctx context.Context, id, text string, atWork bool) error {
 	if o, is := h.Open()[id]; is && o.Socket != "" && takes(o, atWork) {
 		return h.Send(ctx, o.Socket, text)
 	}
-	return errNotIdle
+	return reach.ErrNotNow
 }
 
 // Ready is Write for a wake, which somebody else gives: whether the session is in
@@ -54,7 +51,7 @@ func (h Host) Ready(id string, atWork bool) error {
 	if o, is := h.Open()[id]; is && takes(o, atWork) {
 		return nil
 	}
-	return errNotIdle
+	return reach.ErrNotNow
 }
 
 func takes(o claudetext.OpenSession, atWork bool) bool {

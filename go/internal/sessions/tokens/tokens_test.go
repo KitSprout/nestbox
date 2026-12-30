@@ -182,6 +182,51 @@ func TestAnAnswerInAnotherFormOutsideTheHoursIsPassedOver(t *testing.T) {
 	want(t, count(t, root, 0, time.Hour), Row{Hour: nine, Model: "large", Calls: 1, Output: 1})
 }
 
+// An hour with an answer that does not read is left out once it is given up, and nothing
+// else: until then there is no count.
+func TestAnHourThatIsGivenUpIsLeftOutWhole(t *testing.T) {
+	good := func(id string, d time.Duration) string { return answer(id, "s1", at(d), "large", 0, 1, 0, 0, 0) }
+	figure := func(d time.Duration) string { return strings.Replace(good("m9", d), `"output_tokens":1,`, ``, 1) }
+	timeless := strings.Replace(good("m9", 0), `"timestamp":"`+at(0)+`",`, ``, 1)
+	hours := []string{good("m0", 10*time.Minute), good("m1", 70*time.Minute), good("m2", 130*time.Minute), good("m3", 190*time.Minute)}
+	for name, c := range map[string]struct {
+		other  []string // another transcript, written to last at two o'clock
+		giveUp time.Duration
+		left   string // the hours after nine left out; "none": there is no count
+		rows   int
+	}{
+		"over for long enough":            {[]string{figure(80 * time.Minute)}, 2 * time.Hour, "1", 3},
+		"not yet":                         {[]string{figure(80 * time.Minute)}, 2*time.Hour - time.Second, "none", 0},
+		"two, one not yet":                {[]string{figure(0), figure(80 * time.Minute)}, time.Hour, "none", 0},
+		"outside the hours":               {[]string{figure(-time.Minute), figure(4 * time.Hour)}, 0, "", 4},
+		"no time, between two answers":    {[]string{good("m4", 20*time.Minute), timeless, good("m5", 61*time.Minute)}, 2 * time.Hour, "0 1", 2},
+		"no time, between two, not yet":   {[]string{good("m4", 20*time.Minute), timeless, good("m5", 61*time.Minute)}, time.Hour, "none", 0},
+		"no time, the last of its file":   {[]string{good("m4", 150*time.Minute), timeless}, 5 * time.Hour, "2 3", 2},
+		"no time, the first of its file":  {[]string{timeless, good("m5", 61*time.Minute)}, 2 * time.Hour, "1", 3},
+		"no time, after the hours":        {[]string{good("m4", 5*time.Hour), timeless}, 0, "", 4},
+		"after the hours, in the last":    {[]string{figure(4*time.Hour + time.Minute)}, 0, "", 4},
+		"no time, by one of Claude's own": {[]string{answer("x", "s1", at(65*time.Minute), "<synthetic>", 0, 0, 0, 0, 0), timeless, timeless, figure(75 * time.Minute)}, 2 * time.Hour, "1", 3},
+	} {
+		root := projects(t, map[string][]string{"p/s1.jsonl": hours, "p/s2.jsonl": c.other})
+		got, err := new(Reader).Count(context.Background(), root, Period{From: nine, To: nine.Add(4 * time.Hour), GiveUp: nine.Add(c.giveUp)}, nil)
+		if c.left == "none" {
+			if !errors.Is(err, ErrForm) {
+				t.Errorf("%s: %+v %v", name, got, err)
+			}
+			continue
+		}
+		var left []string
+		for h := range 4 {
+			if got.Left[nine.Add(time.Duration(h)*time.Hour)] != nil {
+				left = append(left, fmt.Sprint(h))
+			}
+		}
+		if err != nil || strings.Join(left, " ") != c.left || len(left) != len(got.Left) || len(got.Rows) != c.rows {
+			t.Errorf("%s: left out %q, %+v %v", name, left, got, err)
+		}
+	}
+}
+
 func TestNoTranscriptsAreNoRowsAndACountGivenUpIsAnError(t *testing.T) {
 	want(t, count(t, filepath.Join(t.TempDir(), "none"), 0, time.Hour))
 	root := projects(t, map[string][]string{"p/s1.jsonl": {answer("m1", "s1", at(0), "large", 0, 1, 0, 0, 0)}})

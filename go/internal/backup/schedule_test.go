@@ -260,19 +260,24 @@ func TestTheSweepWalksTheDestinationAtMostOnceADay(t *testing.T) {
 	}
 }
 
+// Without the folders it is not known what is left out, so the backup waits for them too.
 func TestAScheduledBackupThatCannotReadTheRecordsIsTriedAgain(t *testing.T) {
-	w, h := newWorld(t)
-	d := dest(t, h)
-	w.settings(h, destSettings(h, d, time.Hour), "")
-	w.readErr = errors.New("database is locked")
-	h.Advance(61 * time.Minute)
-	if runs := runDirs(t, d); len(runs) != 0 {
-		t.Fatalf("runs: %v", runs)
-	}
-	w.readErr = nil
-	h.Advance(time.Hour)
-	if runs := runDirs(t, d); len(runs) != 1 {
-		t.Fatalf("the schedule was not tried again: %v", runs)
+	for name, unread := range map[string]func(w *world) *error{
+		"the sessions": func(w *world) *error { return &w.readErr }, "the folders": func(w *world) *error { return &w.listErr },
+	} {
+		w, h := newWorld(t)
+		d := dest(t, h)
+		w.settings(h, destSettings(h, d, time.Hour), "")
+		*unread(w) = errors.New("database is locked")
+		h.Advance(61 * time.Minute)
+		if runs := runDirs(t, d); len(runs) != 0 {
+			t.Fatalf("%s, runs: %v", name, runs)
+		}
+		*unread(w) = nil
+		h.Advance(time.Hour)
+		if runs := runDirs(t, d); len(runs) != 1 {
+			t.Fatalf("%s, the schedule was not tried again: %v", name, runs)
+		}
 	}
 }
 

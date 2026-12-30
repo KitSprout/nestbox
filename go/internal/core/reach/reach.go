@@ -6,6 +6,7 @@ package reach
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
@@ -45,6 +46,10 @@ const (
 	Busy    Status = "busy"
 	Waiting Status = "waiting" // for the user
 )
+
+// ErrNotNow is what a Way gives where a session was in another state by then: its next change
+// or a short while brings another.
+var ErrNotNow = errors.New("the session is no longer in a state in which it takes the line")
 
 // Way is a tool as the inbox reaches its sessions.
 type Way interface {
@@ -117,6 +122,9 @@ type Ask struct {
 	// user sees, NoBox when it last began one and asked the user nothing. A start of its
 	// service since, at Started, ends both.
 	Missed, NoBox, Started time.Time
+	// Shut: it could not be reached in a way that the user sees, a while ago, and is not tried
+	// that way now.
+	Shut bool
 	// First: it was opened for messages, Since, and had no turn yet. Again: it was asked
 	// before, in a way that the user does not see, and did not begin.
 	First, Again bool

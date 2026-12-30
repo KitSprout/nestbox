@@ -587,6 +587,8 @@ $ nestbox settings set folder.service.extra_flags '["--verbose"]' --folder notes
 
 ### `folder.backup.exclude`
 
+It holds for all that ran at the folder's path, also once the folder is removed, until one is added there again.
+
 ```console
 # Leave a folder out of the backups.
 $ nestbox settings set folder.backup.exclude true --folder notes

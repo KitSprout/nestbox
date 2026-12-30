@@ -118,6 +118,9 @@ func (c *compares) compareFile(f settings.File, pending *confirm.Record) {
 	}
 	content, _ := json.Marshal(stored.Direct{File: f.Name(), Content: string(disk), Hash: h})
 	p, err := c.m.c.Changes().Propose(change.Proposal{Kind: KindDirectEdit, Content: content})
+	if change.NotRecorded(err) {
+		return // which is logged; the next compare proposes it again
+	}
 	var ae *api.Error
 	if errors.As(err, &ae) && ae.Exit == api.ExitError {
 		c.refused[f] = h // refused for its content; recorded once
@@ -380,7 +383,11 @@ func (m *Module) applyDirect(a *change.Applying) {
 			a.Refuse(err)
 			return
 		}
-		if err := m.carryOutList(a.Change.ID, dc.Revert.List); err != nil {
+		if err := m.carryOutList(a, dc.Revert.List); err != nil {
+			if change.NotRecorded(err) {
+				a.Fail(err)
+				return
+			}
 			a.Refuse(err)
 			return
 		}
@@ -404,7 +411,11 @@ func (m *Module) applyDirect(a *change.Applying) {
 		// be written, so then the copy that puts it right does.
 		listFirst := len(m.copies.Unfit()) == 0
 		if listFirst {
-			if err := m.carryOutList(a.Change.ID, d.List); err != nil {
+			if err := m.carryOutList(a, d.List); err != nil {
+				if change.NotRecorded(err) {
+					a.Fail(err)
+					return
+				}
 				a.Refuse(err)
 				return
 			}
@@ -415,7 +426,11 @@ func (m *Module) applyDirect(a *change.Applying) {
 			return
 		}
 		if !listFirst {
-			if err := m.carryOutList(a.Change.ID, d.List); err != nil {
+			if err := m.carryOutList(a, d.List); err != nil {
+				if change.NotRecorded(err) {
+					a.Fail(err)
+					return
+				}
 				a.Refuse(err)
 				return
 			}
@@ -680,16 +695,34 @@ func (m *Module) listChanges(f settings.File, old, new *settings.Set) (stored.Li
 // carryOutList proposes, as the warden's own changes naming the confirmed
 // direct edit, the folders module's removal of each folder the edit took
 // out and its add of each folder the edit put in; they need no second
-// confirmation and run their own recorded steps.
-func (m *Module) carryOutList(id string, l stored.ListChanges) error {
+// confirmation and run their own recorded steps. At a new try of the edit those that are
+// recorded already are left out.
+func (m *Module) carryOutList(a *change.Applying, l stored.ListChanges) error {
+	id := a.Change.ID
 	source := "direct_edit:" + id
+	var before []confirm.Record
+	if a.Change.Failures > 0 {
+		before, _ = m.c.Changes().Records()
+	}
+	done := func(kind, folder string) bool {
+		return slices.ContainsFunc(before, func(r confirm.Record) bool {
+			var c struct{ Folder, Source string }
+			return r.Kind == kind && r.State != confirm.Failed && json.Unmarshal([]byte(r.Content), &c) == nil && c.Folder == folder && c.Source == source
+		})
+	}
 	for _, rm := range l.Removes {
+		if done(stored.KindFolderRemove, rm.Short) {
+			continue
+		}
 		b, _ := json.Marshal(map[string]string{"folder": rm.Short, "source": source})
 		if _, err := m.c.Changes().Propose(change.Proposal{Kind: stored.KindFolderRemove, Content: b, PartOf: id}); err != nil {
 			return fmt.Errorf("removing folder %s: %w", rm.Short, err)
 		}
 	}
 	for _, ad := range l.Adds {
+		if done(stored.KindFolderAdd, ad.Short) {
+			continue
+		}
 		b, _ := json.Marshal(map[string]string{"path": ad.Path, "folder": ad.Short, "source": source})
 		if _, err := m.c.Changes().Propose(change.Proposal{Kind: stored.KindFolderAdd, Content: b, PartOf: id}); err != nil {
 			return fmt.Errorf("adding folder %s: %w", ad.Short, err)

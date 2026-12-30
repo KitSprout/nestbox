@@ -113,7 +113,7 @@ func (q *asked) any() {
 		q.out.Why = reach.KeptOut
 	case !q.Takes && !hook:
 		q.out.Why = reach.NoWay
-	case !hook && q.passed(q.Missed), asks && q.passed(q.NoBox):
+	case !hook && (q.Shut || q.passed(q.Missed)), asks && q.passed(q.NoBox):
 		q.out.Why = reach.PassedBy
 	case q.NoRecord:
 		q.out.Why = reach.NoRecord
