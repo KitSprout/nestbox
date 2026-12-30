@@ -32,8 +32,8 @@ const StopCommand = "stop"
 type Background struct {
 	Exe, Dir string
 	Env      []string
-	// Title is its name, Line its first prompt, "" for none, Mode its permission mode, "" for
-	// Claude Code's own.
+	// Title is its name, Line its first prompt, "" for none, Mode its permission mode. Without
+	// one it begins in auto, whatever a session of a service would.
 	Title, Line, Mode   string
 	Settings, DebugFile string
 	// Output is the file that what the command prints goes to. The command itself

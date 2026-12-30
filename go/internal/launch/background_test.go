@@ -417,11 +417,59 @@ func TestASessionHasTheModeThatTheServiceRunsWith(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 	slices.SortFunc(got, func(a, b []string) int { return strings.Compare(a[3], b[3]) })
-	if hasArg(got[0], "--permission-mode") {
+	if mode, _ := argAfter(got[0], "--permission-mode"); mode != "default" { // the service has none set
 		t.Errorf("before the restart: %q", got[0])
 	}
 	if mode, _ := argAfter(got[1], "--permission-mode"); mode != "plan" {
 		t.Errorf("after it: %q", got[1])
+	}
+}
+
+// Where no mode is set the session has the one that nestbox tells of, by Claude Code's own
+// settings, and never the one in which claude --bg begins by itself.
+func TestASessionHasTheModeThatIsToldOfWhereNoneIsSet(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		folder     string
+		user, own  string // Claude Code's settings of the user, and the folder's own
+		want       string
+		skipsAsked bool // of the warning before the mode that asks nothing
+	}{
+		"nowhere":                           {"alpha", "", "", "default", false},
+		"of the entry":                      {core.EntryFolder, "", "", "default", false},
+		"in the user's settings":            {"alpha", `{"permissions":{"defaultMode":"acceptEdits"}}`, "", "acceptEdits", false},
+		"auto in the user's settings":       {"alpha", `{"permissions":{"defaultMode":"auto"}}`, "", "auto", false},
+		"in the folder's own":               {"alpha", "", `{"permissions":{"defaultMode":"plan"}}`, "plan", false},
+		"auto in the folder's own":          {"alpha", "", `{"permissions":{"defaultMode":"auto"}}`, "default", false},
+		"skipping them in the folder's own": {"alpha", "", `{"permissions":{"defaultMode":"bypassPermissions"}}`, "default", false},
+		"skipping them in the user's":       {"alpha", `{"permissions":{"defaultMode":"bypassPermissions"}}`, "", "bypassPermissions", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRoom(t, fakeclaude.Control{}, "alpha")
+			if c.user != "" {
+				r.userSettings(c.user)
+			}
+			if c.own != "" {
+				writeRaw(t, filepath.Join(r.project(c.folder), ".claude", "settings.json"), c.own)
+			}
+			if err := os.MkdirAll(r.h.Layout.Entry, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			s := r.open(c.folder, "the build is red")
+			if got := records.StartMode(r.c, c.folder); got != c.want {
+				t.Errorf("told of: %q", got)
+			}
+			if got := r.calls("--bg"); len(got) != 1 {
+				t.Errorf("claude %q", got)
+			} else if mode, _ := argAfter(got[0], "--permission-mode"); mode != c.want {
+				t.Errorf("claude --bg %q", got[0])
+			}
+			b, err := os.ReadFile(r.h.Layout.SessionSettings(c.folder, s.Seq))
+			if err != nil || strings.Contains(string(b), "skipDangerousModePermissionPrompt") != c.skipsAsked {
+				t.Errorf("its settings file: %s %v", b, err)
+			}
+		})
 	}
 }
 

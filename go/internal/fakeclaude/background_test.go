@@ -155,6 +155,7 @@ func TestTheArgumentsOfBackgroundAreReadByTheHelp(t *testing.T) {
 		{args: []string{"--bg", "--remote-control", "--name", "n", "hello"}, want: bgOpts{name: "n", message: "hello", remote: true}},
 		{args: []string{"--background", "-n", "n", "--debug-file=/d", "hello", "--session-id", "x"},
 			want: bgOpts{name: "n", debug: "/d", message: "hello", sessionID: true}},
+		{args: []string{"--bg", "--permission-mode", "plan", "hello"}, want: bgOpts{mode: "plan", message: "hello"}},
 		{args: []string{"--bg", "--settings", `{"hooks":{}}`, "hello"}, want: bgOpts{settings: `{"hooks":{}}`, message: "hello"}},
 		{args: []string{"--bg", "--remote-control", "box", "hello"}, want: bgOpts{remote: true, message: "hello"}},
 		{args: []string{"--bg", "--remote-control", "hello"}, want: bgOpts{remote: true}}, // the name
@@ -353,5 +354,17 @@ func TestACommandIsHeldAfterItsRecordUntilItsFileIsThere(t *testing.T) {
 	}
 	if dirs, _ := os.ReadDir(filepath.Join(c.Dir, "bg")); len(dirs) != 1 {
 		t.Errorf("sessions: %v", dirs)
+	}
+}
+
+// Without the option a session of claude --bg begins in auto, unlike one of a service.
+func TestASessionInTheBackgroundBeginsInAutoUnlessItIsGivenAMode(t *testing.T) {
+	t.Parallel()
+	for want, args := range map[string][]string{"auto": {"hello"}, "default": {"--permission-mode", "default", "hello"}} {
+		s, _ := backgroundLines(t, Session{}, args...)
+		s.waitEvents("UserPromptSubmit hello", "Stop")
+		if got := s.inputs("Stop")[0]["permission_mode"]; got != want {
+			t.Errorf("%q: the hooks are told the mode %v", args, got)
+		}
 	}
 }
