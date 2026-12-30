@@ -759,6 +759,12 @@ func TestTheEntrysProposalOfADeliveryListHasTheSameText(t *testing.T) {
 	a.h.Settle()
 	a.want("at a terminal", `{ way = "next_turn" }`, "-")
 
+	// A new session for each message says what that uses.
+	a = asksWith(t, "", "")
+	a.pigeon(extform.HandlingData, "")
+	_, text = propose(a, "setting", `{"key":"folder.deliver","folder":"git","add":{"from":"person:kim","way":"automatic","session":"git/new"}}`)
+	sameText(t, "a new session", text, "Messages from person:kim each open a new session in git as soon as they arrive.\nClaude tells you about them and does not act on them.\nEach new session uses usage.")
+
 	// An item that comes to stand before others is told of as a new one is; where an item goes
 	// that kept messages in the inbox, the change has the text of any setting.
 	a = asksWith(t, kim3+`, { way = "next_turn" }`, "")
@@ -774,15 +780,15 @@ Claude acts on what sessions ask for; extensions' messages are handled as set fo
 	}
 }
 
-// A session that the user opened by hand asks for nothing and answers nothing, in a listed
-// folder or elsewhere.
+// A session that the user opened by hand asks for nothing, claims nothing and answers
+// nothing, in a listed folder or elsewhere.
 func TestASessionOpenedByHandAsksForNoMessages(t *testing.T) {
 	t.Parallel()
 	a := asksWith(t, "", "")
 	a.pigeon(extform.HandlingData, "")
 	id, _ := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"}`)
 	for dir, want := range map[string]string{"/x/git": "opened by hand", "/elsewhere": "outside the folders nestbox lists"} {
-		for tool, args := range map[string]string{inbox.OpSubscribe: `{"items":[{"way":"next_turn"}]}`, inbox.OpUnsubscribe: `{}`,
+		for tool, args := range map[string]string{inbox.OpSubscribe: `{"items":[{"way":"next_turn"}]}`, inbox.OpUnsubscribe: `{}`, inbox.OpClaim: `{"id":"msg-1"}`,
 			coredecl.ToolConfirm: `{"id":"` + id + `"}`, coredecl.ToolReject: `{"id":"` + id + `"}`} {
 			for _, session := range []string{"hand-1", "cse_g2"} {
 				r := a.h.Call(coretest.HandToolOf(session, dir), false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: tool, Args: json.RawMessage(args)})

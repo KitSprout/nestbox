@@ -6,12 +6,15 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/ipc"
+	"nestbox/internal/store"
 )
 
 const (
@@ -353,13 +356,21 @@ func TestTheEntryGetsMessagesForTheHostOnceAnItemNamesASession(t *testing.T) {
 	contains(t, got, m2)
 }
 
+// What an item of the folder brings in at the user's next turn comes into its session of
+// nestbox's, and into none opened by hand: not one of its own, nor that conversation itself.
 func TestNoTextIsBroughtIntoASessionOpenedByHand(t *testing.T) {
 	t.Parallel()
-	w := talking(t, nextTurn)
-	w.mustSend("s", "notes", "x")
-	if got := w.text("", "pid:99", "UserPromptSubmit"); got != "" {
-		t.Fatalf("brought in: %q", got)
+	w := talking(t, firstOf("notes"))
+	id := w.mustSend("s", "notes", "x")
+	for _, session := range []string{"pid:99", "a"} {
+		if got := w.text("", session, "UserPromptSubmit"); got != "" {
+			t.Errorf("brought into %s: %q", session, got)
+		}
 	}
+	if s := w.state(id); s != "unread" {
+		t.Errorf("the message is %s", s)
+	}
+	contains(t, w.turn("notes", "a"), id)
 }
 
 // An open event stands in no list of the inbox and comes into no session.
@@ -495,4 +506,74 @@ func TestTheLoginIsReadOnlyWhereSomethingIsToComeIn(t *testing.T) {
 		t.Fatal("asking for the login gave the message already")
 	}
 	contains(t, w.turn("notes", "a"), id)
+}
+
+// A person's message for a session of the account that is away is listed so and comes into
+// no other by itself; handed over to one of the account in use, it comes in there.
+func TestAMessageForASessionOfAnotherAccountIsHandedOverToOneOfTheAccountInUse(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{settings: "defaults.deliver = [{from = \"person:kim\", way = \"next_turn\", session = \"notes/1\"}, " + nextTurn + "]\n"})
+	w.open("a", "notes", "1")
+	w.of("a", "A")
+	w.open("b", "notes", "5")
+	w.of("b", "B")
+	w.account("B")
+	cred := w.inboxExt("pigeon", false, 0)
+	got, e := w.apiSend(inbox.APISendArgs{From: "pigeon", Credential: cred, Text: "hello", Person: &extform.PersonInput{Name: "kim"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if next := w.next(got.ID); next != "other_account" {
+		t.Errorf("next: %s", next)
+	}
+	if text := w.turn("notes", "a") + w.turn("notes", "b"); text != "" {
+		t.Errorf("before it is handed over: %q", text)
+	}
+	if r := w.h.Call(coretest.Terminal(), true, inbox.OpReassign, inbox.ReassignArgs{ID: got.ID, To: "notes/5"}); !r.OK {
+		t.Fatal(r.Error)
+	}
+	if text := w.turn("notes", "a"); text != "" {
+		t.Errorf("into the first session: %q", text)
+	}
+	contains(t, w.turn("notes", "b"), got.ID)
+}
+
+// Of two items for an extension the one that names a group takes what was sent to that
+// group; what is for the user alone goes by the next. The group is written into the store,
+// since nothing that an extension sends names one yet.
+func TestAMessageToAGroupWaitsForItsTimeAndOneToTheUserComesInAtOnce(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, "")
+	cred := w.inboxExt("pigeon", false, 0)
+	send := func(text string) string {
+		r, e := w.apiSend(inbox.APISendArgs{From: "pigeon", Credential: cred, Text: text, Person: &extform.PersonInput{Name: "kim"}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return r.ID
+	}
+	group, mine := send("to the group"), send("to you alone")
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`UPDATE inbox_messages SET group_name = 'frontend' WHERE id = ?`, group)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.settings(w.h.Layout.HostSettings, `defaults.deliver = [{from = "extension:pigeon", to = "group:frontend", way = "scheduled", timing = {at = "18:00"}, session = "notes/1"},
+		{from = "extension:pigeon", to = "me", way = "automatic", session = "notes/1"}]`+"\n")
+	w.c.Notify(core.NotifySettings, nil)
+	w.h.Settle()
+	w.wantLines(1, "at once")
+	if next := w.read(group).Next; next == nil || next.What != "scheduled" || next.At == nil || next.At.In(time.Local).Format("15:04") != "18:00" {
+		t.Fatalf("the group's: %+v", next)
+	}
+	at := *w.read(group).Next.At
+	text := w.delivered("notes", "n1")
+	contains(t, text, mine)
+	lacks(t, text, group)
+	w.h.AdvanceTo(at.Add(-time.Minute))
+	w.wantLines(1, "before 18:00")
+	w.h.AdvanceTo(at)
+	w.wantLines(2, "at 18:00")
+	contains(t, w.delivered("notes", "n1"), group)
 }

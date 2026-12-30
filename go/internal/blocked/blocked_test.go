@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 )
@@ -474,5 +475,23 @@ func TestTheListToolRefusesALimitBelowOneOrAboveTheLargestAndTheCommandTakesZero
 	}
 	if r := h.Call(coretest.Terminal(), false, blocked.OpList, blocked.ListArgs{Limit: &zero}); !r.OK {
 		t.Fatal("the command's limit 0 was refused")
+	}
+}
+
+// What was refused belongs to no account: it is listed and read whichever is in use.
+func TestWhatIsKeptIsThereWhateverAccountIsInUse(t *testing.T) {
+	w, h := newWorld(t)
+	w.c.Publish(facts.SetAccount("A"))
+	h.Settle()
+	ref := w.refuse(h, secretText)
+	for _, account := range []string{"A", "B", ""} {
+		w.c.Publish(facts.SetAccount(account))
+		h.Settle()
+		if l := list(t, h, blocked.ListArgs{}); len(l.Entries) != 1 || l.Entries[0].ID != ref.ID {
+			t.Errorf("listed under %q: %+v", account, l)
+		}
+		if r, resp := read(t, h, ref.ID); !resp.OK || r.Content != secretText {
+			t.Errorf("read under %q: %+v", account, resp.Error)
+		}
 	}
 }

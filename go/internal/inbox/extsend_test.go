@@ -242,6 +242,9 @@ func TestAnExtensionReportsToAnOpenSessionThatCalledItWhateverItsFolder(t *testi
 	if _, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "box/web/2", Text: "done"}); e == nil {
 		t.Fatal("to another session of that folder")
 	}
+	if l := w.rejected(); len(l) != 1 || l[0].Fields["sender"] != "extension:ci" || l[0].Fields["target"] != "box/web/2" {
+		t.Fatalf("the refusal is recorded as %+v", l)
+	}
 	w.end("a")
 	if _, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "box/web/1", Text: "done"}); e == nil {
 		t.Fatal("to the session once it ended")
