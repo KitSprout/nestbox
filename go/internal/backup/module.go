@@ -34,6 +34,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/schedule"
+	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 )
@@ -244,8 +245,9 @@ func (m *Module) gather() (runIn, error) {
 	if err := m.c.Tx(func(tx *store.Tx) (err error) { rows, err = m.readSessions(tx); return }); err != nil {
 		return runIn{}, err
 	}
+	// Without the folders it is not known what is left out, so there is no backup then.
 	if err := m.c.Tx(func(tx *store.Tx) (err error) { recs, err = records.Folders(m.c, tx); return }); err != nil {
-		m.c.Log().WarnErr("backup.folders", logx.Code(err, "db_read"), "the folders' paths and the host's earlier names could not be read")
+		return runIn{}, err
 	}
 	names = append(names, recs.HostNames...)
 	var hadRuns bool
@@ -255,18 +257,7 @@ func (m *Module) gather() (runIn, error) {
 	if !slices.Contains(names, m.c.Host()) {
 		names = append(names, m.c.Host())
 	}
-	listed := map[string]bool{}
-	for _, s := range set.Folders() {
-		listed[s] = true
-	}
-	folders := []folder{{Short: core.EntryFolder, Path: m.c.Layout().Entry, Exclude: keyEntryExclude.Get(set)}}
-	for _, k := range recs.Known {
-		f := folder{Short: k.Short, Path: k.Path, Removed: !listed[k.Short]}
-		if listed[k.Short] {
-			f.Exclude = keyExclude.For(set, k.Short)
-		}
-		folders = append(folders, f)
-	}
+	folders := append([]folder{{Short: core.EntryFolder, Path: m.c.Layout().Entry, Exclude: keyEntryExclude.Get(set)}}, m.foldersOf(recs)...)
 	refs := make([]sessionRef, 0, len(rows))
 	for _, r := range rows {
 		refs = append(refs, sessionRef{Folder: r.Folder, Transcript: r.Transcript})
@@ -285,13 +276,33 @@ func (m *Module) gather() (runIn, error) {
 	return in, nil
 }
 
+// foldersOf are the listed folders and the removed ones, the oldest first, each with what
+// is set for it, or was when it was removed.
+func (m *Module) foldersOf(recs records.FolderRecords) []folder {
+	set := m.c.Settings()
+	var out []folder
+	for _, k := range recs.Known {
+		f := folder{Short: k.Short, Path: k.Path, Removed: !set.HasFolder(k.Short)}
+		if !f.Removed {
+			f.Exclude = keyExclude.For(set, k.Short)
+		} else if was, err := settings.RemovedFolder(m.c.Layout(), k.Short); err != nil {
+			m.c.Log().WithFolder(k.Short).WarnErr("backup.folders", logx.Code(err, "file_unreadable"),
+				"what was set for a removed folder could not be read, so it is backed up")
+		} else if was != nil {
+			f.Exclude = keyExclude.For(was, k.Short)
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
 // begin starts a backup and says whether it started; call, when set, is a
 // terminal request answered with its result. The waiting requests are
 // answered with the failure when it cannot start.
 func (m *Module) begin(trigger string, call *core.Call) bool {
 	in, err := m.gather()
 	if err != nil {
-		m.c.Log().WarnErr("backup.run", logx.Code(err, "db_read"), "no backup was made: the sessions' records could not be read")
+		m.c.Log().WarnErr("backup.run", logx.Code(err, "db_read"), "no backup was made: the records of the sessions and the folders could not be read")
 		if call != nil {
 			call.FailErr(err)
 		}

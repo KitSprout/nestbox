@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/settings"
 )
 
 // RemoveContent is the content of the change that removes a folder. Source
@@ -26,9 +27,11 @@ type RemoveContent struct {
 
 // removeDetails is recorded with a removal: the folder's path (kept after the
 // entry is gone), whether an expiry made it, what it affected and what became
-// of the trust key.
+// of the trust key. Entry is the folder's entry where a direct edit took it out:
+// the removal is applied when the list no longer has it.
 type removeDetails struct {
 	Path     string   `json:"path"`
+	Entry    string   `json:"entry,omitempty"`
 	Expiry   bool     `json:"expiry,omitempty"`
 	Affected []string `json:"affected,omitempty"`
 }
@@ -88,6 +91,7 @@ func (m *Module) planRemove(r change.PlanRequest) (change.Plan, error) {
 	}
 	if id, ok := m.directEditOrigin(r); ok {
 		p.NeedsConfirm, p.Source = false, "the direct edit confirmed as change "+id
+		p.Details = removeDetails{Path: e.Path, Entry: string(m.entryText(e.Short))}
 	}
 	if from {
 		p.NeedsConfirm, p.Source = false, "expiry set by change "+setBy
@@ -103,6 +107,13 @@ func (m *Module) applyRemove(a *change.Applying) {
 	_ = json.Unmarshal([]byte(a.Change.Content), &rc)
 	_ = json.Unmarshal([]byte(a.Change.Details), &d)
 	short := rc.Folder
+	if d.Entry != "" {
+		// Before the wait for the folder to be idle: it is off the list already.
+		if err := settings.SaveRemoved(m.c.Layout(), short, []byte(d.Entry), m.c.Now()); err != nil {
+			a.Fail(err)
+			return
+		}
+	}
 	run := func() {
 		steps := []step{
 			{stepStopped, func(done func(error)) {
@@ -195,6 +206,41 @@ func (m *Module) closeEventsOf(short string) {
 	if _, err := ev.ResolveFolder(context.Background(), short); err != nil {
 		m.c.Log().WarnErr("folders.remove", logx.Code(err, "event_failed"), "a removed folder's events could not be closed",
 			"folder", short)
+	}
+}
+
+// keepRemovedByHand keeps, at a start, the entries of folders that a direct edit took off
+// the list under a version before, which kept none of them: the record of the edit has
+// each value, for as long as it is kept.
+func (m *Module) keepRemovedByHand() {
+	recs, err := m.c.Changes().Records()
+	if err != nil {
+		m.c.Log().WarnErr("folders.start", logx.Code(err, "db_read"), "the recorded changes could not be read")
+		return
+	}
+	for _, r := range recs { // the newest first
+		if r.Kind != kindDirectEdit || r.State != confirm.Applied && r.State != confirm.Applying {
+			continue
+		}
+		var d struct {
+			Keys []struct{ Folder, Path, Old string }
+			List struct{ Removes []struct{ Short string } }
+		}
+		_ = json.Unmarshal([]byte(r.Details), &d)
+		for _, gone := range d.List.Removes {
+			if was, err := settings.RemovedFolder(m.c.Layout(), gone.Short); was != nil || err != nil || m.c.Settings().HasFolder(gone.Short) {
+				continue
+			}
+			entry := "[[folder]]\n"
+			for _, k := range d.Keys {
+				if k.Folder == gone.Short && k.Old != "" {
+					entry += k.Path + " = " + k.Old + "\n"
+				}
+			}
+			if err := settings.SaveRemoved(m.c.Layout(), gone.Short, []byte(entry), m.c.Now()); err != nil {
+				m.c.Log().WarnErr("folders.start", logx.Code(err, "file_write"), "what was set for a removed folder could not be kept", "folder", gone.Short)
+			}
+		}
 	}
 }
 

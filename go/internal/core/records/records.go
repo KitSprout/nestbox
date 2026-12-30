@@ -88,7 +88,7 @@ type KnownFolder struct {
 }
 
 // FolderRecords is what the folders module records beyond the settings:
-// every short name with its path, and every name the host has had,
+// every short name with its path, and every name the host has had, each
 // oldest first.
 type FolderRecords struct {
 	Known     []KnownFolder
