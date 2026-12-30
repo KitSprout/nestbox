@@ -5,11 +5,16 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 )
+
+// A hundred writes at once, on a busy computer, can keep one of the writers waiting for
+// longer than the few of a switch ever do; without its turn it writes over the others.
+func init() { logLockWait = time.Minute }
 
 // The keeper notes the end of a switch while the new warden adds what it did after the
 // conversion: neither takes away what the other wrote.

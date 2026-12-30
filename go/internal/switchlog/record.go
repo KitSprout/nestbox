@@ -70,8 +70,9 @@ func NoteEnd(lay layout.Layout, clk clock.Clock, j *Journal) error {
 	})
 }
 
-// logLockWait is how long a writer of the log waits for another one.
-const logLockWait = 2 * time.Second
+// logLockWait is how long a writer of the log waits for another one; a variable for
+// the tests.
+var logLockWait = 2 * time.Second
 
 // lockLog keeps other writers of the log away, since each reads the whole and replaces
 // it: the driver notes the end of a switch while the new warden adds what it did after
