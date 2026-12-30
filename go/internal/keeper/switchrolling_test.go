@@ -308,7 +308,7 @@ func TestANewWardenThatFails(t *testing.T) {
 	}{
 		"no hello": {fail: func(r *rolling, n int) {
 			r.attempt(n)
-			r.clk.Advance(wardenHelloTimeout)
+			r.passWait(wardenHelloTimeout)
 		}, detail: "the warden said no hello within 1m0s"},
 		"it ends at once": {fail: func(r *rolling, n int) {
 			r.attempt(n)
@@ -359,7 +359,7 @@ func TestANewWardenThatFails(t *testing.T) {
 					if n < attempts {
 						r.waitRecords("switch.retry", n)
 						mustAlive(t, "between two attempts", r.up...)
-						r.clk.Advance(r.retry(n))
+						r.passWait(r.retry(n))
 					}
 				}
 				code := tc.code
@@ -401,15 +401,15 @@ func TestTheTrialOfANewWarden(t *testing.T) {
 	}
 	r.endWarden()
 	r.waitRecords("switch.retry", 1)
-	r.clk.Advance(r.retry(1))
+	r.passWait(r.retry(1))
 	r.attempt(2)
 	if j := readJournal(t, l); j.Trial.Attempts != 2 || j.Trial.EndsAt != nil || j.Trial.Failures[0].Detail != "the warden ended before the trial of 2m was over: exit status 0" {
 		t.Errorf("after an end within the trial: %+v", j.Trial)
 	}
 	r.waitWaiters(1, "the hello")
-	r.clk.Advance(wardenHelloTimeout)
+	r.passWait(wardenHelloTimeout)
 	r.waitRecords("switch.retry", 2)
-	r.clk.Advance(r.retry(2))
+	r.passWait(r.retry(2))
 	r.newWarden(3)
 	r.trialStands()
 	r.clk.Advance(trialOfUpdate)
@@ -963,7 +963,7 @@ func TestATakeOverThatCannotBeWrittenDown(t *testing.T) {
 		t.Fatalf("the take-over: %+v", a)
 	}
 	r.waitWaiters(1, "the next try")
-	r.clk.Advance(r.retry(1))
+	r.passWait(r.retry(1))
 	eventually(t, "the journal put back", func() bool { return readJournal(t, l).ID == waits.ID })
 	if a := r.proceed(waits.ID); !a.OK {
 		t.Errorf("the switch that waited does not go on: %+v", a)
@@ -988,14 +988,14 @@ func TestWhatANewWardenSaysTooLateOrTooEarly(t *testing.T) {
 	if j := readJournal(t, l); j.ID != id {
 		t.Errorf("the journal is that of %s", j.ID)
 	}
-	r.clk.Advance(wardenHelloTimeout)
+	r.passWait(wardenHelloTimeout)
 	r.waitRecords("switch.fail", 1)
 	r.sayHello("warden", switchTo)
 	r.waitRecord("switch.hello", func(r record) bool { return r.Code == "hello_not_counted" })
 	r.waitWaiters(1, "the end of the new warden")
 	r.clk.Advance(ipc.StopGrace)
 	r.waitRecords("switch.retry", 1)
-	r.clk.Advance(r.retry(1))
+	r.passWait(r.retry(1))
 	r.attempt(2)
 	mustAlive(t, "in the second attempt", r.up...)
 }
@@ -1079,7 +1079,7 @@ func TestANewWardenThatKeepsEndingWhileTheServicesComeOver(t *testing.T) {
 				if d := r.retry(n); d > 0 {
 					restarts++
 					r.waitRecords("warden.restart", restarts)
-					r.clk.Advance(d)
+					r.passWait(d)
 				}
 				r.keeperHello()
 				r.sayHello("warden", switchTo)

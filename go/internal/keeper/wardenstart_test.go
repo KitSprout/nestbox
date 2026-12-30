@@ -112,6 +112,16 @@ func (h *harness) waitWaiters(n int, what string) {
 	h.t.Fatalf("%s: %d timers waiting, want %d; log:\n%s", what, h.clk.Waiters(), n, h.logText())
 }
 
+// passWait lets the keeper's next wait pass, which is to be one of d, once it is set. What a
+// test sees of the keeper before, a record or the start of a warden, comes before that: a
+// clock that is moved on it alone can be too early, and the wait then never ends.
+func (h *harness) passWait(d time.Duration) {
+	h.t.Helper()
+	due := h.clk.Now().Add(d)
+	eventually(h.t, "a wait of "+d.String(), func() bool { next, ok := h.clk.Next(); return ok && next.Equal(due) })
+	h.clk.AdvanceTo(due)
+}
+
 // exitHook is a Config.Exit for in-process tests: it notes each exit code.
 func exitHook(c *Config) chan int {
 	codes := make(chan int, 4)
@@ -248,7 +258,7 @@ func TestAKnownGoodWardenThatCannotBeUsed(t *testing.T) {
 			}
 			h.endWarden()
 			h.waitRecord("warden.restart", nil)
-			h.clk.Advance(h.retry(1))
+			h.passWait(h.retry(1))
 			h.hello()
 			if n := len(h.findRecords("warden.file_refused", nil)); tc.refused && n != 1 {
 				t.Errorf("told %d times", n)
@@ -261,7 +271,7 @@ func TestAKnownGoodWardenThatCannotBeUsed(t *testing.T) {
 			fw.link(t)
 			h.endWarden()
 			h.waitRecords("warden.restart", 2)
-			h.clk.Advance(h.retry(2))
+			h.passWait(h.retry(2))
 			if m := h.hello(); m.KnownGoodWarden != "0.5.7" || fw.starts(t) != 1 {
 				t.Errorf("once it was put right: %s, started %d times", m.KnownGoodWarden, fw.starts(t))
 			}
