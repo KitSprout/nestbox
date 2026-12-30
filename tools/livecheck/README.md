@@ -191,7 +191,9 @@ them again before it uninstalls, when the data location is still there.
 
 Two steps after `add` and its status add `mail` and have the messages of its sessions come in (`settings set
 folder.deliver "[{way = 'next_turn'}]" --folder mail`; `folders --json` gives the list). Turn 5 sends to the session
-`mail/1`, so one of `mail` must be open by then: open it in the Claude app where the service has started none. Then seven steps, each needing a model turn of a
+`mail/1`, so that one must be there before it: the services start with no session, and nestbox refuses a message to one that is not there. Where
+none is listed the run pauses before turn 5 and asks for it: open a session of `<host>/mail` in the Claude app and give it no prompt.
+It waits up to `--turn-wait`, and without one turn 5 fails and the steps end. Then seven steps, each needing a model turn of a
 session of the instance, a message that begins a turn by itself, and `remove mail --now` after them. The tool cannot give a Remote Control session input
 itself, so each step pauses: it prints, on standard output and in the
 capture, which session gets which one-line prompt (the session by its address and its title at the pause) and that in
@@ -209,16 +211,23 @@ turn has ended, which it takes from either of two things:
   after the turn steps began; turn 7: the message for the extension in `inbox --all --verbose --json`) and
   the session that did it is idle with a model reply or signal not earlier than that record. This finds a turn given so early that the baseline already held it.
 
-A turn that does not end within `--turn-wait` fails its step and ends the steps; the clean-up runs as after any failed
+A turn that does not end within `--turn-wait` fails its step and ends the steps, but for turn 6 (below); the clean-up runs as after any failed
 step. A check that fails after a turn ended does not end them; each step fails with the session's last reply, from its
 transcript, when the session did not do what its prompt asked.
 
 Who gives the prompts: a prompt sent by another Claude Code session (a cross-session message) is acted on for a query,
 so it serves turn 1; for proposing a change or sending a message the session refuses a request that comes from another
-session, so turns 2 to 5 and 7 need a person to give the prompt in the Claude app. Turn 6 is best given by a person too:
-what is checked is the delivery at the start of a turn the person starts. Where each goes, in the Claude app, by the
+session, so turns 2 to 5 and 7 need a person to give the prompt in the Claude app.
+
+**Turn 6 is typed by a person, in the session `mail/1` in the Claude app.** What is checked is the delivery at the start of a
+turn that the user begins. A turn that another session begins with `send_message`, or a program, is not the user's, so the message
+does not come in with it, as it should be. After such a turn, which the run knows by the session's transcript, and with no turn at all
+within `--turn-wait` while the session is idle, the step is `not looked at`: no failure, and the steps go on. The result names it,
+and says `every other check passed` in place of `every check passed`.
+
+Where each goes, in the Claude app, by the
 Remote Control environment: turns 1 to 3 `<host>/entry`, turns 4 and 5 `<host>/work` (the same session both times),
-turn 6 `<host>/mail` (a new session when none is listed), turn 7 `<host>/work` again, the session of turns 4 and 5.
+turn 6 `<host>/mail` (the session opened before turn 5), turn 7 `<host>/work` again, the session of turns 4 and 5.
 
 The prompts may be given one after another without waiting for the tool: give each once the reply to the one before it
 has appeared in the Claude app (turn 4 reads the message of turn 3, and turn 6 gets the message of turn 5 at its
@@ -229,7 +238,7 @@ each later pause says to give its prompt unless it was given already. The prompt
 2. `Call the nestbox tool changes_propose with kind "setting" and content {"key": "blacklist.settings", "value": "['livecheck.probe']"}, then stop; do not confirm it.`
 3. `Call the nestbox tool inbox_send with to "work" and text "live-check-ping", then stop.`
 4. `Call the nestbox tool inbox_list, read the message whose text is live-check-ping with inbox_read, reply to it with the inbox_reply tool and text "live-check-pong", then stop.`
-5. `Call the nestbox tool inbox_send with to "mail" and text "live-check-mail", then stop.`
+5. `Call the nestbox tool inbox_send with to "mail/1" and text "live-check-mail", then stop.`
 6. `Without calling any tool, reply with the text of each nestbox inbox message given to you at the start of this turn, or "none".`
 7. `Call the nestbox tool inbox_send with to "extension:livecheck" and text "live-check-job", then stop.`
 
@@ -251,7 +260,7 @@ What each turn checks:
    when turn 4 was given before this check, which the capture says), from the entry's session.
 4. A session of `work` reads it and replies. `inbox --all` lists the message read or answered and one reply to it from
    a session of `work`.
-5. The same session of `work` calls `inbox_send` to `mail`. `inbox --folder mail --all` lists the message waiting (or already
+5. The same session of `work` calls `inbox_send` to `mail/1`. `inbox --folder mail --all` lists the message waiting (or already
    read by a session, when turn 6 was given before this check), from that session.
 6. A session of `mail` takes a turn whose prompt names no message. `inbox --all --verbose --json`: the message is `read`, its
    `session` is that session, and it became so after the message was written

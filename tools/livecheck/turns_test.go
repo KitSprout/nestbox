@@ -41,8 +41,10 @@ type turnFake struct {
 	transcript string
 	// noChange: the session proposes no change in turn 2.
 	noChange bool
-	// noDelivery: the message is not brought into turn 6.
-	noDelivery bool
+	// noDelivery: the message is not brought into turn 6. fromOutside: another session
+	// begins that turn, so it is not either. noSixth: nobody gives it; busySixth: the
+	// session is at work instead. noMail: nobody opens the session of mail.
+	noDelivery, fromOutside, noSixth, busySixth, noMail bool
 	// early gives, when the run pauses for the key, the turns listed too,
 	// as a person faster than the run does.
 	early map[int][]int
@@ -71,18 +73,30 @@ func newTurnWorld(t *testing.T) (*world, *live, *turnFake) {
 		probe: "[]"}
 	w.extra = f.answer
 	l.giveTurn = f.turn
+	l.openMail = func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if !f.noMail {
+			f.open(mailName, "cse_mail1")
+		}
+	}
 	return w, l, f
 }
 
 func ptr[T any](v T) *T { return &v }
 
-// session is the folder's first session, made when there is none.
-func (f *turnFake) session(folder, id string, n int) *sessionRow {
+// open is the folder's first session, made when there is none, without a turn.
+func (f *turnFake) open(folder, id string) {
 	if len(f.rows[folder]) == 0 {
 		addr := fmt.Sprintf("%s/%s/1", f.l.cfg.HostName, folder)
 		f.rows[folder] = append(f.rows[folder], &sessionRow{ID: id, Address: &addr, Folder: folder, State: "active",
 			Activity: "idle", Model: &f.model})
 	}
+}
+
+// session is that session with another turn.
+func (f *turnFake) session(folder, id string, n int) *sessionRow {
+	f.open(folder, id)
 	r := f.rows[folder][0]
 	r.Turns++
 	r.Activity = "working"
@@ -113,6 +127,9 @@ func (f *turnFake) turn(n int) {
 	for _, k := range append([]int{n}, f.early[n]...) {
 		if !f.given[k] {
 			f.given[k] = true
+			if k == 5 && k != n {
+				f.open(mailName, "cse_mail1") // who gives it early has opened it first, as the first pause says
+			}
 			f.give(k)
 		}
 	}
@@ -157,18 +174,30 @@ func (f *turnFake) give(n int) {
 			From: f.l.cfg.HostName + "/" + workName + "/1", To: entry, Text: pongText, ReplyTo: f.msgs[0].ID, CreatedAt: now})
 	case 5:
 		f.session(workName, "cse_work1", n)
+		if len(f.rows[mailName]) == 0 {
+			return // refused: there is no such session
+		}
 		f.msgs = append(f.msgs, messageRow{ID: "msg-01JF61MAIL", Kind: "message", State: "unread",
 			From: f.l.cfg.HostName + "/" + workName + "/1", To: f.l.cfg.HostName + "/" + mailName, Text: mailText, CreatedAt: now})
 	case 6:
+		if f.noSixth {
+			return
+		}
+		if f.busySixth {
+			f.rows[mailName][0].Activity = "waiting"
+			return
+		}
 		f.session(mailName, "cse_mail1", n)
 		if f.noDelivery {
 			return
 		}
+		if f.fromOutside {
+			f.keepMail(strings.Replace(mailTranscript, `"content":"Without`, `"content":"<cross-session-message from-session=\"s\">\nWithout`, 1))
+			return
+		}
 		m := &f.msgs[len(f.msgs)-1]
 		m.State, m.Session, m.ChangedAt = "read", "nb-live/mail/1", now
-		dir := filepath.Join(f.l.p.ProjectsDir, projectDirName(realPath(f.l.p.Mail)))
-		_ = os.MkdirAll(dir, 0o700)
-		_ = os.WriteFile(filepath.Join(dir, "7a1b2c3d-2222-4c1e-9a52-0d6c7e1f2a3b.jsonl"), []byte(mailTranscript), 0o600)
+		f.keepMail(mailTranscript)
 	case 7:
 		f.session(workName, "cse_work1", n)
 		f.w.mu.Lock()
@@ -182,6 +211,12 @@ func (f *turnFake) give(n int) {
 				CreatedAt: now, Next: &nextStep{What: "next_turn"}})
 		}
 	}
+}
+
+func (f *turnFake) keepMail(transcript string) {
+	dir := filepath.Join(f.l.p.ProjectsDir, projectDirName(realPath(f.l.p.Mail)))
+	_ = os.MkdirAll(dir, 0o700)
+	_ = os.WriteFile(filepath.Join(dir, "7a1b2c3d-2222-4c1e-9a52-0d6c7e1f2a3b.jsonl"), []byte(transcript), 0o600)
 }
 
 func js(v any) string {
@@ -225,11 +260,11 @@ func (f *turnFake) answer(line string) (Result, bool) {
 		out := "ADDRESS          TITLE  STATE  CONTEXT  CACHE  LAST ACTIVE\n"
 		for _, folder := range []string{entryName, workName, mailName} {
 			for _, r := range f.rows[folder] {
-				cell := fmt.Sprintf("75k (%.1f%%)", *r.Context.Percent)
-				if f.tableLag > 0 {
-					cell = "-"
+				cell := "-"
+				if f.tableLag == 0 && r.Context != nil {
+					cell = fmt.Sprintf("75k (%.1f%%)", *r.Context.Percent)
 				}
-				out += fmt.Sprintf("%s  -  idle  %s  59m  2026-12-18 09:00\n", str(r.Address), cell)
+				out += fmt.Sprintf("%s  -  idle  %s  59m  2026-12-18 09:00\n", strings.TrimPrefix(str(r.Address), f.l.cfg.HostName+"/"), cell) // its own host's name is left out
 			}
 		}
 		if f.tableLag > 0 {
@@ -333,7 +368,9 @@ func TestTheTurnStepsRunBetweenAddAndDisable(t *testing.T) {
 	}
 	for _, want := range []string{"PAUSE for turn 1 of 7: give a new session of entry (none is listed now)",
 		"PAUSE for turn 2 of 7: give the session nb-live/entry/1", "PAUSE for turn 4 of 7: give a new session of work",
-		"PAUSE for turn 5 of 7: give the session nb-live/work/1", "PAUSE for turn 6 of 7: give a new session of mail",
+		"PAUSE for turn 5 of 7: give the session nb-live/work/1", "PAUSE for turn 6 of 7: give the session nb-live/mail/1",
+		"PAUSE before turn 5: open a session of nb-live/mail in the Claude app", "the session nb-live/mail/1 was opened",
+		"Type it there yourself: with a turn that another session or a program begins",
 		"In the Claude app, find it by the Remote Control environment nb-live/entry, not by its title: a session's\n" +
 			"title can change after its first prompt.",
 		"nestbox's logs hold a whoami request by nb-live/entry/1 (id cse_entry1) since ",
@@ -442,19 +479,19 @@ func TestTheTranscriptsFigure(t *testing.T) {
 // The checks on the forms the program prints.
 func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 	list := "ADDRESS          TITLE               STATE    CONTEXT       CACHE  LAST ACTIVE\n" +
-		"nb-live/entry/1  Call the nestbox …  idle     75k (18.7%)   59m    2026-12-18 09:00\n" +
-		"nb-live/entry/3  Call the nestbox …  idle     45k           cold   2026-12-18 09:00\n" +
-		"nb-live/work/1   -                   unknown  -             -      2026-12-18 09:01\n"
-	if p := contextColumn(list, "nb-live/entry/1"); p != nil {
+		"entry/1  Call the nestbox …  idle     75k (18.7%)   59m    2026-12-18 09:00\n" +
+		"entry/3  Call the nestbox …  idle     45k           cold   2026-12-18 09:00\n" +
+		"other/work/1   -                   unknown  -             -      2026-12-18 09:01\n"
+	if p := contextColumn(list, "nb-live/entry/1", "nb-live"); p != nil {
 		t.Errorf("entry: %v", p)
 	}
-	if p := contextColumn(list, "nb-live/entry/3"); p != nil {
+	if p := contextColumn(list, "nb-live/entry/3", "nb-live"); p != nil {
 		t.Errorf("entry without a known window: %v", p)
 	}
-	if p := contextColumn(list, "nb-live/work/1"); len(p) != 1 || !strings.Contains(p[0], "no number in CONTEXT") {
+	if p := contextColumn(list, "other/work/1", "nb-live"); len(p) != 1 || !strings.Contains(p[0], "no number in CONTEXT") {
 		t.Errorf("work: %v", p)
 	}
-	if p := contextColumn(list, "nb-live/entry/2"); len(p) != 1 || !strings.Contains(p[0], "does not list") {
+	if p := contextColumn(list, "nb-live/entry/2", "nb-live"); len(p) != 1 || !strings.Contains(p[0], "does not list") {
 		t.Errorf("absent: %v", p)
 	}
 
@@ -802,5 +839,79 @@ func TestAListThatLagsTheTurnsEnd(t *testing.T) {
 	if !strings.Contains(failed, "turn 1: the entry calls whoami: sessions shows no number in CONTEXT for nb-live/entry/1") ||
 		!strings.Contains(captureOf(l), "sessions showed no number in CONTEXT for nb-live/entry/1 within 15s") {
 		t.Fatalf("failures: %s", failed)
+	}
+}
+
+// The message comes in with a turn that the user begins. One from another session, or none
+// at all, says nothing of nestbox: the step was not looked at, which is no failure, and the
+// steps go on. A session that is at work then ends them as ever.
+func TestASixthTurnThatNoPersonBeganIsNotLookedAt(t *testing.T) {
+	for name, c := range map[string]struct {
+		set  func(f *turnFake)
+		want string
+	}{
+		"another session's": {func(f *turnFake) { f.fromOutside = true }, "the turn was not begun by the user but from outside the session, as its transcript says; with a turn"},
+		"nobody's":          {func(f *turnFake) { f.noSixth = true }, "nobody gave the session nb-live/mail/1 a turn within 2m0s; it needs one that a person begins"},
+	} {
+		w, l, f := newTurnWorld(t)
+		c.set(f)
+		if code := l.Run(context.Background()); code != 0 || len(l.notLooked) != 1 {
+			t.Fatalf("%s: exit %d; failed: %v; not looked at: %v", name, code, l.failed, l.notLooked)
+		}
+		cap, tell := captureOf(l), fmt.Sprint(l.tell)
+		if !strings.Contains(cap, "not looked at: "+c.want) || !strings.Contains(cap, "== result\nnot looked at: 1\n- turn 6: ") ||
+			!strings.Contains(tell, "gets the message at its turn's start: not looked at\n") || !strings.Contains(tell, "every other check passed") ||
+			strings.Contains(tell, "every check passed") {
+			t.Errorf("%s: it is not said:\n%s", name, tell)
+		}
+		if !w.called("nestbox remove mail") || !strings.Contains(cap, "PAUSE for turn 7 of 7") {
+			t.Errorf("%s: the steps ended", name)
+		}
+	}
+
+	w, l, f := newTurnWorld(t)
+	f.busySixth = true
+	if code := l.Run(context.Background()); code != 1 || len(l.notLooked) != 0 || w.called("nestbox remove mail") {
+		t.Errorf("a turn under way: exit %d, %v, %v", code, l.failed, l.notLooked)
+	}
+	_, l, f = newTurnWorld(t)
+	f.noDelivery = true
+	if code := l.Run(context.Background()); code != 1 || len(l.notLooked) != 0 {
+		t.Errorf("the user's turn without the message: exit %d, %v", code, l.notLooked)
+	}
+}
+
+// Turn 5 sends to a session that has to be there: with none opened the step fails before
+// its prompt is asked for, and the run cleans up.
+func TestTurnFiveIsNotAskedForWithoutItsSession(t *testing.T) {
+	w, l, f := newTurnWorld(t)
+	f.noMail = true
+	if code := l.Run(context.Background()); code != 1 || !strings.Contains(strings.Join(l.failed, "\n"), "nobody opened the session nb-live/mail/1 within 2m0s, so turn 5 has nobody to send to; listed: none") {
+		t.Fatalf("exit %d: %v", code, l.failed)
+	}
+	if strings.Contains(captureOf(l), "PAUSE for turn 5") || !w.called("nestbox uninstall --purge") {
+		t.Error("its prompt was asked for, or the run did not clean up")
+	}
+}
+
+// Who began the last turn, by the marks and the words of its prompt's record.
+func TestWhoBeganTheLastTurn(t *testing.T) {
+	const answer = `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"ok"}]}}`
+	const users = `{"type":"user","message":{"role":"user","content":"hello"}}`
+	for in, outside := range map[string]bool{
+		users: false,
+		`{"type":"user","promptSource":"system","message":{"content":"x"}}`:                                            true,
+		`{"type":"user","isMeta":true,"message":{"content":"x"}}`:                                                      true,
+		`{"type":"user","message":{"content":[{"type":"text","text":"<cross-session-message from-session=\"a\">x"}]}}`: true,
+		`{"type":"user","message":{"content":"Another Claude session sent a message:\nx"}}`:                            true,
+		users + "\n" + `{"type":"user","isMeta":true,"message":{"content":"Claude Code's own"}}`:                       false,
+		users + "\n" + answer + "\n" + `{"type":"user","isMeta":true,"message":{"content":"a line"}}`:                  true,
+		`{"type":"user","isMeta":true,"message":{"content":"a line"}}` + "\n" + answer + "\n" + users:                  false,
+	} {
+		path := filepath.Join(t.TempDir(), "t.jsonl")
+		must(t, os.WriteFile(path, []byte(in+"\n"+answer+"\n"), 0o600))
+		if got, err := lastTurn(path); err != nil || got.Outside != outside {
+			t.Errorf("%s: %+v %v", in, got, err)
+		}
 	}
 }

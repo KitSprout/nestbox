@@ -27,6 +27,10 @@ type live struct {
 	// What the run itself started, so the clean-up acts on nothing else.
 	madeRoot, installStarted bool
 	failed                   []string
+	// skip is why the current step could not look at what it is for, though nothing is
+	// wrong; notLooked are those steps, with why.
+	skip      string
+	notLooked []string
 
 	// ctx is the run's context, for the waits of the steps.
 	ctx context.Context
@@ -46,6 +50,9 @@ type live struct {
 	// giveTurn, when set, gives the turn itself; a test sets it. In a run
 	// the prompt is given by whoever runs the tool.
 	giveTurn func(turn int)
+	// openMail, when set, opens a session of the mail folder; a test sets it. In a run
+	// whoever runs the tool does, in the Claude app.
+	openMail func()
 	// lastRestart is the work folder's last restart before the one ordered now, as
 	// the status gives it; "" for none.
 	lastRestart string
@@ -186,6 +193,14 @@ func (l *live) record(line string, r Result) {
 
 // checked writes the checks of a step and keeps the failures.
 func (l *live) checked(name string, problems []string) bool {
+	skip := l.skip
+	l.skip = ""
+	if len(problems) == 0 && skip != "" {
+		l.printf("not looked at: %s\n\n", skip)
+		fmt.Fprintf(l.tell, "----  %s: not looked at\n", name)
+		l.notLooked = append(l.notLooked, name+": "+skip)
+		return true
+	}
 	if len(problems) == 0 {
 		l.printf("checks: all passed\n\n")
 		fmt.Fprintf(l.tell, "ok    %s\n", name)
@@ -785,6 +800,19 @@ func (l *live) summary() {
 		}
 	}
 	l.printf("== result\n")
+	if n := len(l.notLooked); n > 0 {
+		l.printf("not looked at: %d\n", n)
+		fmt.Fprintf(l.tell, "not looked at: %d\n", n)
+		for _, s := range l.notLooked {
+			l.printf("- %s\n", s)
+			fmt.Fprintf(l.tell, "  %s\n", s)
+		}
+		if len(l.failed) == 0 {
+			l.printf("every other check passed\n")
+			fmt.Fprintf(l.tell, "every other check passed\n")
+			return
+		}
+	}
 	if len(l.failed) == 0 {
 		l.printf("every check passed\n")
 		fmt.Fprintf(l.tell, "every check passed\n")

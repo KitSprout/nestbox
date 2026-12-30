@@ -134,7 +134,62 @@ func (l *live) sayReadEarly(m messageRow) {
 
 // --- turn 5
 
+// mailSession is the address that turn 5 sends to: the folder's first session.
+func (l *live) mailSession() string { return l.cfg.HostName + "/" + mailName + "/1" }
+
+// openMailLines ask for the session that turn 5 sends to: nestbox refuses a message to a
+// session that is not there, and its services start with none.
+func (l *live) openMailLines() []string {
+	return []string{
+		"open a session of " + l.cfg.HostName + "/" + mailName + " in the Claude app (Code, that Remote Control environment, a new",
+		"session) and give it no prompt: turn 5 sends to " + mailName + "/1, which has to be there, and turn 6 is its first turn.",
+	}
+}
+
+// mailOpened waits until the session that turn 5 sends to is there, and asks for it where
+// it is not.
+func (l *live) mailOpened() []string {
+	start, asked := l.clk.Now(), false
+	for {
+		d, seen := l.sessionsOf(mailName)
+		for _, r := range d.Sessions {
+			if str(r.Address) == l.mailSession() {
+				if asked {
+					l.printf("the session %s was opened\n", l.mailSession())
+				}
+				return nil
+			}
+			seen += r.describe() + "; "
+		}
+		if !asked {
+			asked = true
+			lines := l.openMailLines()
+			lines[0] = "PAUSE before turn 5: " + lines[0]
+			for _, ln := range append(lines, fmt.Sprintf("The run goes on by itself once nestbox lists it; it waits up to %s.", l.cfg.TurnWait)) {
+				l.printf("%s\n", ln)
+				fmt.Fprintf(l.tell, "      %s\n", ln)
+			}
+			if l.openMail != nil {
+				l.openMail()
+			}
+		}
+		if l.clk.Now().Sub(start) >= l.cfg.TurnWait {
+			l.halt = true
+			return []string{fmt.Sprintf("nobody opened the session %s within %s, so turn 5 has nobody to send to; listed: %s",
+				l.mailSession(), l.cfg.TurnWait, orNone(strings.TrimSuffix(seen, "; ")))}
+		}
+		if l.clk.Sleep(l.context(), turnPoll) != nil {
+			l.halt = true
+			return []string{"interrupted while waiting for a session of " + mailName}
+		}
+	}
+}
+
 func (l *live) turnSendMail() []string {
+	l.startBases() // before the session is opened: its first turn is counted from none
+	if p := l.mailOpened(); p != nil {
+		return p
+	}
 	row, p := l.waitTurn(5, workName, l.workSession, l.messageFound([]string{"inbox", "--folder", mailName, "--all", "--verbose", "--json"},
 		func(m messageRow) bool { return m.Text == mailText && m.From == l.workSession }, mailText+" from "+orNone(l.workSession)))
 	if p != nil {
@@ -223,9 +278,17 @@ func (l *live) deliveryFound() (string, time.Time, string, bool) {
 	return "", time.Time{}, "no message " + mailText, false
 }
 
+// onlyTheUsers is why turn 6 needs a person.
+const onlyTheUsers = "with a turn that another session or a program begins (send_message) the message does not come in, as it should be"
+
 func (l *live) turnDelivered() []string {
-	row, p := l.waitTurn(6, mailName, "", (*live).deliveryFound)
+	row, p := l.waitTurn(6, mailName, l.mailSession(), (*live).deliveryFound)
 	if p != nil {
+		if l.context().Err() == nil && l.allIdle(mailName) { // no turn is under way that the next steps could meet
+			l.halt = false
+			l.skip = fmt.Sprintf("nobody gave the session %s a turn within %s; it needs one that a person begins in the Claude app", l.mailSession(), l.cfg.TurnWait)
+			return nil
+		}
 		return p
 	}
 	out := l.modelNow(row)
@@ -238,8 +301,12 @@ func (l *live) turnDelivered() []string {
 		return append(out, "inbox --all --verbose --json did not read: "+err.Error())
 	}
 	p = deliveredTo(d, l.mailID, str(row.Address), l.since)
-	out = append(out, p...)
 	path, note := l.transcriptOf(l.p.Mail, row.ID)
+	if t, err := lastTurn(path); len(p) > 0 && err == nil && t.Outside {
+		l.skip = "the turn was not begun by the user but from outside the session, as its transcript says; " + onlyTheUsers
+		return out
+	}
+	out = append(out, p...)
 	if path == "" {
 		out = append(out, "the session's transcript was not found: "+note)
 	} else {

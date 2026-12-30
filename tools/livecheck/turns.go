@@ -107,13 +107,16 @@ func (l *live) turnSteps() []step {
 				"  "+l.p.Bin+" inbox --all lists both; without them the step fails with the session's last reply",
 				"check, with --model: "+l.p.Bin+" sessions <address> --json: the session's model names the model given")},
 		{name: "turn 5: " + workName + " sends a message to " + mailName + "/1", action: (*live).turnSendMail,
-			plan: append(wait(5, workName, "the same session of "+workName, "inbox --folder "+mailName+" --all --json holds "+mailText+" from that session"),
+			plan: append(append(append([]string{"PAUSE, unless " + l.p.Bin + " sessions --folder " + mailName + " --verbose --json lists " + l.mailSession() + " already:"},
+				indented(append(l.openMailLines(), fmt.Sprintf("wait up to %s until it is listed; else the step fails and the steps end", l.cfg.TurnWait)))...), wait(5, workName, "the same session of "+workName, "inbox --folder "+mailName+" --all --json holds "+mailText+" from that session")...),
 				"check: "+l.p.Bin+" inbox --folder "+mailName+" --all --json: one message "+mailText+", waiting (or read by a session, when turn 6",
 				"  was given before this check), from the session of "+workName+" of turn 4;",
 				"  "+l.p.Bin+" inbox --folder "+mailName+" --all lists it; without it the step fails with the session's last reply")},
 		{name: "turn 6: the session " + mailName + "/1 gets the message at its turn's start", action: (*live).turnDelivered,
 			plan: append(wait(6, mailName, "the session "+mailName+"/1",
 				"inbox --all --verbose --json gives "+mailText+" as read by a session of "+mailName),
+				"a person types it in the Claude app: "+onlyTheUsers+";",
+				"  after such a turn, or with none within the wait while the session is idle, the step is \"not looked at\", which is no failure",
 				"check: "+l.p.Bin+" inbox --all --verbose --json: the message is read, by that session, after it was written and after the",
 				"  turn steps began (the hook brought it in at the turn's start; the prompt names no message)",
 				"check: the session's transcript, under "+l.p.ProjectsDir+"/"+projectDirName(realPath(l.p.Mail))+"/, holds "+mailText,
@@ -124,6 +127,14 @@ func (l *live) turnSteps() []step {
 				"  next next_turn",
 				"check: what the extension's program kept under "+l.p.Items+": the message, from that session, given by nestbox itself")},
 	}
+}
+
+func indented(lines []string) []string {
+	out := make([]string, len(lines))
+	for i, ln := range lines {
+		out[i] = "  " + ln
+	}
+	return out
 }
 
 // sessionRow is one session as sessions --json gives it.
@@ -205,6 +216,17 @@ func (l *live) sessionsOf(folder string) (sessionsDoc, string) {
 		return sessionsDoc{}, "sessions --json did not read: " + err.Error()
 	}
 	return d, ""
+}
+
+// allIdle says whether the folder's sessions are listed and none has a turn under way.
+func (l *live) allIdle(folder string) bool {
+	d, problem := l.sessionsOf(folder)
+	for _, r := range d.Sessions {
+		if r.Activity != "idle" {
+			return false
+		}
+	}
+	return problem == ""
 }
 
 // baseline is a folder's session list a turn is counted from, and when it
@@ -381,7 +403,9 @@ func (l *live) pause(n int, folder, want string, now []sessionRow) {
 			f := turnFolder(i + 1)
 			where := "the same session as turn " + fmt.Sprint(i)
 			switch i + 1 {
-			case 1, 4, 6:
+			case 6:
+				where = "the session " + l.mailSession() + ", typed by a person"
+			case 1, 4:
 				rows := now
 				if f != folder {
 					rows = nil
@@ -394,6 +418,10 @@ func (l *live) pause(n int, folder, want string, now []sessionRow) {
 			case 7:
 				where = "the same session as turn 5"
 			}
+			if i+1 == 5 {
+				lines = append(lines, "  before 5:")
+				lines = append(lines, indented(indented(l.openMailLines()))...)
+			}
 			lines = append(lines, fmt.Sprintf("  %d. %s/%s, %s:", i+1, l.cfg.HostName, f, where), "     "+p)
 		}
 	}
@@ -403,6 +431,11 @@ func (l *live) pause(n int, folder, want string, now []sessionRow) {
 		"prompt: "+turnPrompts[n-1],
 		fmt.Sprintf("In the Claude app, find it by the Remote Control environment %s/%s, not by its title: a session's", l.cfg.HostName, folder),
 		"title can change after its first prompt.",
+	)
+	if n == 6 {
+		lines = append(lines, "Type it there yourself: "+onlyTheUsers+",", "and the run then says that this was not looked at.")
+	}
+	lines = append(lines,
 		fmt.Sprintf("The run goes on by itself when nestbox shows the turn ended, given now or before; it waits up to %s, reading", l.cfg.TurnWait),
 		fmt.Sprintf("nestbox sessions --folder %s --verbose --json every %s.", folder, turnPoll),
 	)
@@ -540,7 +573,7 @@ func (l *live) contextShown(address string) []string {
 	start := l.clk.Now()
 	for {
 		r := l.nestbox(l.context(), false, false, false, "sessions")
-		if ended(r) && contextColumn(r.Stdout, address) == nil {
+		if ended(r) && contextColumn(r.Stdout, address, l.cfg.HostName) == nil {
 			l.printf("sessions showed a number in CONTEXT for %s %s after the first read\n", address,
 				l.clk.Now().Sub(start).Round(time.Second))
 			break
@@ -555,7 +588,7 @@ func (l *live) contextShown(address string) []string {
 	}
 	r, out := l.call(false, "sessions")
 	if ended(r) {
-		out = append(out, contextColumn(r.Stdout, address)...)
+		out = append(out, contextColumn(r.Stdout, address, l.cfg.HostName)...)
 	}
 	return out
 }
@@ -566,10 +599,11 @@ func (l *live) contextShown(address string) []string {
 var contextCell = regexp.MustCompile(`(^|\s)\d+(\.\d+)?[kM]( \(\d+(\.\d+)?%\))?(\s|$)`)
 
 // contextColumn: the plain sessions list's row of the address shows a
-// number in CONTEXT.
-func contextColumn(plain, address string) []string {
+// number in CONTEXT. The list names a session of its own host without the host.
+func contextColumn(plain, address, host string) []string {
+	own := strings.TrimPrefix(address, host+"/")
 	for _, ln := range strings.Split(stripEscapes(plain), "\n") {
-		if f := strings.Fields(ln); len(f) > 0 && f[0] == address {
+		if f := strings.Fields(ln); len(f) > 0 && (f[0] == own || f[0] == address) {
 			if !contextCell.MatchString(ln) {
 				return []string{"sessions shows no number in CONTEXT for " + address + ": " + ln}
 			}
@@ -784,6 +818,21 @@ func oneLine(s string, max int) string {
 type turnRead struct {
 	Tools []string
 	Said  string
+	// Outside: the user did not begin it, but another session, a program or Claude Code.
+	Outside bool
+}
+
+// outsideLeads begin a prompt that another session, an agent or a task gave.
+var outsideLeads = []string{"<cross-session-message", "<agent-message", "<task-notification", "Another Claude session sent a message:"}
+
+// fromOutside says whether a prompt of this text is none of the user's by its beginning.
+func fromOutside(text string) bool {
+	for _, lead := range outsideLeads {
+		if strings.HasPrefix(strings.TrimSpace(text), lead) {
+			return true
+		}
+	}
+	return false
 }
 
 // called says whether the turn called the tool, by the name Claude Code
@@ -811,11 +860,14 @@ func lastTurn(path string) (turnRead, error) {
 		}
 	}
 	var t turnRead
+	users := false // the user's prompt was read last, and no answer yet
 	for _, ln := range bytes.Split(b, []byte{'\n'}) {
 		var rec struct {
-			Type        string `json:"type"`
-			IsSidechain bool   `json:"isSidechain"`
-			Message     struct {
+			Type         string `json:"type"`
+			IsSidechain  bool   `json:"isSidechain"`
+			IsMeta       bool   `json:"isMeta"`
+			PromptSource string `json:"promptSource"`
+			Message      struct {
 				Content json.RawMessage `json:"content"`
 			} `json:"message"`
 		}
@@ -833,8 +885,9 @@ func lastTurn(path string) (turnRead, error) {
 		}
 		switch rec.Type {
 		case "user":
-			prompt := text != ""
+			prompt, said := text != "", text
 			for _, bl := range blocks {
+				said += bl.Text
 				if bl.Type == "tool_result" {
 					prompt = false
 					break
@@ -844,9 +897,13 @@ func lastTurn(path string) (turnRead, error) {
 				}
 			}
 			if prompt {
-				t = turnRead{}
+				outside := rec.IsMeta || rec.PromptSource == "system" || fromOutside(said)
+				// A record of Claude Code's own right after the user's prompt belongs to it.
+				t = turnRead{Outside: outside && !users}
+				users = !t.Outside
 			}
 		case "assistant":
+			users = false
 			if text != "" {
 				t.Said = text
 			}
