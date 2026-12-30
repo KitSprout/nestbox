@@ -257,7 +257,7 @@ var codeWords = map[string]string{
 // whyNot is the stage in which a switch ended that did not take, and why.
 func whyNot(r *switchlog.Result) string {
 	why := r.Detail
-	if why == "" || r.Code == switchlog.CodeCutOff {
+	if why == "" || r.Code == switchlog.CodeCutOff && r.Outcome == switchlog.OutcomeReturned {
 		if w := codeWords[r.Code]; w != "" {
 			why = w
 		} else if why == "" {
@@ -277,7 +277,7 @@ func (m *Part) lastTry() string {
 	if r := m.run; r != nil && r.p.State == runEnded && r.p.Outcome == outcomeFailed && r.p.To != "" {
 		words, at = "the last try failed: "+trimStop(r.p.Error), r.ended
 	} else if releases.Compare(m.dropped, m.c.Version()) > 0 {
-		words, at = "the update to "+m.dropped+" was dropped: nestbox restarted before it began", m.droppedAt
+		words, at = "the update to "+m.dropped+" was dropped: "+notBegun, m.droppedAt
 	}
 	last := m.st.LastSwitch
 	if j := m.c.Facts().Switch(); j != nil && j.Kind != switchlog.KindClaude && j.Result != nil {
