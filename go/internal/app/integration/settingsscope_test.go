@@ -28,7 +28,7 @@ func TestASettingWrittenThroughNestboxStaysAfterNestboxIsStopped(t *testing.T) {
 	}
 	m.stopSystemService()
 	if !eventually(func() bool { return len(m.group()) == 0 }) {
-		t.Fatalf("still running after the stop: %v", pids(m.group()))
+		t.Fatalf("still running after the stop:%s", m.left())
 	}
 	if !holds() {
 		b, _ := os.ReadFile(file)

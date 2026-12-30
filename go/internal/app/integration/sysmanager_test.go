@@ -236,7 +236,7 @@ func (s *sysManager) powerLoss() {
 		_ = syscall.Kill(-g, syscall.SIGKILL)
 	}
 	if !eventually(func() bool { return !s.runs() && len(s.m.group()) == 0 }) {
-		s.m.t.Fatalf("processes still running: %v", pids(s.m.group()))
+		s.m.t.Fatalf("processes still running:%s", s.m.left())
 	}
 }
 

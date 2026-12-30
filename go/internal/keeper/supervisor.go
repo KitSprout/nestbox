@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/channel"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 )
@@ -47,6 +48,7 @@ type supervisor struct {
 	stdout *Ring
 	stderr *Ring
 	groups *serviceGroups
+	noted  *statefile.Started
 	lines  *channel.Hub // the services' channels
 
 	spec       *ipc.LaunchSpec
@@ -162,6 +164,7 @@ type supReply struct {
 type supConfig struct {
 	svc      ipc.Service
 	groups   *serviceGroups
+	noted    *statefile.Started
 	lines    *channel.Hub
 	clk, os  clock.Clock
 	procs    proc.Proc
@@ -174,7 +177,7 @@ type supConfig struct {
 
 func newSupervisor(c supConfig) *supervisor {
 	s := &supervisor{
-		svc: c.svc, groups: c.groups, lines: c.lines, clk: c.clk, os: c.os, procs: c.procs, scale: c.scale, log: ofService(c.log, c.svc), out: c.out,
+		svc: c.svc, groups: c.groups, noted: c.noted, lines: c.lines, clk: c.clk, os: c.os, procs: c.procs, scale: c.scale, log: ofService(c.log, c.svc), out: c.out,
 		cmds: make(chan supCmd, 16), done: make(chan struct{}),
 		stdout: NewRing(keeperOutputBuffer), stderr: NewRing(keeperOutputBuffer),
 		state: ipc.StateStopped, held: c.held, disabled: c.disabled,
@@ -518,13 +521,17 @@ func (s *supervisor) launch() {
 	mark := runMark{out: s.stdout.Written(), err: s.stderr.Written()}
 	var readers []outputReader
 	var in, out *os.File
-	var err error
+	// The next keeper finds the service of one that is killed from here on: first by its
+	// start, as far as endStarting can tell it, then by its process.
+	err := s.noted.Begin(spec, s.os.Now())
+	s.noteFailed(err)
 	if spec.Channel == ipc.ChannelStdio {
 		readers, in, out, err = s.startWithChannel(cmd)
 	} else {
 		readers, err = s.startCmd(cmd, spec.TTY)
 	}
 	if err != nil {
+		s.noteFailed(s.noted.Failed(s.svc))
 		s.log.WarnErr("service.start", logx.Code(err, "start_refused"), "The service could not be started.")
 		code := ipc.ExitStartRefused
 		s.exitCode = &code
@@ -538,6 +545,13 @@ func (s *supervisor) launch() {
 	if !s.groups.add(r.pgid) { // the keeper is ending: the service with it
 		_ = s.procs.KillGroup(r.pgid, syscall.SIGKILL)
 	}
+	r.osStart = s.os.Now()
+	if info, err := s.procs.Get(r.pid); err == nil {
+		r.osStart, r.osRun = info.Start, info.Run
+	}
+	if r.osRun != "" { // without it the start under way still tells the process
+		s.noteFailed(s.noted.Runs(s.svc, statefile.Process{PID: r.pid, Run: r.osRun, PGID: r.pgid}))
+	}
 	if in != nil {
 		r.channel = s.lines.Start(s.svc, r.pid, in, out, s.log)
 	}
@@ -547,10 +561,6 @@ func (s *supervisor) launch() {
 		go func() { copyInto(rd.ring, rd.f); wg.Done() }()
 	}
 	go func() { wg.Wait(); close(r.copied) }()
-	r.osStart = s.os.Now()
-	if info, err := s.procs.Get(r.pid); err == nil {
-		r.osStart, r.osRun = info.Start, info.Run
-	}
 	mark.pid, mark.start = r.pid, r.osStart
 	s.runs = append(s.runs, mark)
 	if len(s.runs) > ipc.OutputRunsKept {
@@ -570,6 +580,12 @@ func (s *supervisor) launch() {
 	s.p = r
 	s.log.Info("service.start", "The service started.", "pid", r.pid, "spec_id", spec.SpecID, "tty", spec.TTY)
 	s.setState(ipc.StateRunning)
+}
+
+func (s *supervisor) noteFailed(err error) {
+	if err != nil {
+		s.log.WarnErr("service.start", logx.Code(err, "state_write_failed"), "Writing down the start failed.")
+	}
 }
 
 // outputReader is one stream of a service's output and the ring it goes to.
