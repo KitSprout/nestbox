@@ -135,6 +135,10 @@ type Control struct {
 	// "login", "usage") answer only this many milliseconds after they
 	// started, as a loaded host makes them.
 	DelayMS map[string]int `json:"delay_ms,omitempty"`
+	// HoldUntil has each command it names ("background" among them) go no further than its
+	// record in RecordDir until the file is there: a test finds it at work for as long as
+	// it needs, however busy the host is.
+	HoldUntil map[string]string `json:"hold_until,omitempty"`
 	// Service shapes remote-control run as a service.
 	Service Service `json:"service,omitempty"`
 	// Versions replaces Service for a copy whose folder is named by a version
@@ -349,8 +353,8 @@ func Main() {
 	os.Exit(0)
 }
 
-// begin records the run, leaves a child in the group and waits forever when
-// the control file says so for this command.
+// begin records the run, leaves a child in the group and waits, forever or for a file,
+// when the control file says so for this command.
 func begin(c Control, cmd string, args []string, input string) {
 	child := 0
 	if has(c.Child, cmd) {
@@ -375,6 +379,12 @@ func begin(c Control, cmd string, args []string, input string) {
 	}
 	if has(c.Hang, cmd) {
 		waitForever()
+	}
+	for file := c.HoldUntil[cmd]; file != ""; {
+		if _, err := os.Stat(file); err == nil {
+			break
+		}
+		_ = clock.Sleep(context.Background(), clock.Real(), 20*time.Millisecond)
 	}
 	if d := c.DelayMS[cmd]; d > 0 {
 		_ = clock.Sleep(context.Background(), clock.Real(), time.Duration(d)*time.Millisecond)
