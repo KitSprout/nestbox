@@ -897,6 +897,13 @@ func TestTheLogOfTheSwitchesHoldsTheLastTwoConversions(t *testing.T) {
 	if told := Told(first); !slices.Equal(told, first[1:]) {
 		t.Errorf("told %+v", told)
 	}
+	on := func(what, entry string, tell bool) Line {
+		return Line{What: what, Entry: entry, Text: entry, Tell: tell}
+	}
+	if told := Told([]Line{on("a", "1", true), on("b", "2", false), on("b", "3", true), on(OnCommands, "update", true)}); !slices.Equal(told,
+		[]Line{on(OnCommands, "update", true), on("a", "1", true), on("b", "3", true)}) {
+		t.Errorf("what a command does otherwise is not told first: %+v", told)
+	}
 
 	// The conversions of one switch by way of several releases are one.
 	write("sw-2", "0.6.0", Line{What: "waits", Entries: 1})

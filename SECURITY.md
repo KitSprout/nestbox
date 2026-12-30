@@ -3,8 +3,10 @@
 ## Supported versions
 
 Security fixes go into the latest release only. Machines in the default update mode take it at their next daily
-check, except a release that needs all services to stop: `nestbox version` names it, and it waits for `nestbox update`.
-You can also run that at any time, or install the latest release from the
+check, except a release that needs all services to stop, that an installed extension does not run on, or that needs a
+newer Claude Code than is used while none comes along: `nestbox version` and the event `nestbox_update_waiting` say so,
+and it waits for `nestbox update` or until the reason is gone. You can also run that at any time, or install the latest
+release from the
 [Releases](https://github.com/KitSprout/nestbox/releases/latest) page.
 
 ## Reporting a vulnerability

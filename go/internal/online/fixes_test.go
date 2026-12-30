@@ -138,7 +138,7 @@ func TestARestartWaitingForIdleKeepsWhoAskedAcrossAWardenRestart(t *testing.T) {
 	f.online("a")
 	f.w.busy("a")
 	f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a"})
-	want := f.m.state("a").pendingBy
+	want, asked := f.m.state("a").pendingBy, f.h.Clock.Now()
 	if want == "" {
 		t.Fatal("no asker recorded")
 	}
@@ -148,6 +148,10 @@ func TestARestartWaitingForIdleKeepsWhoAskedAcrossAWardenRestart(t *testing.T) {
 	lr := f.m.state("a").lastRestart
 	if lr.Reason != restartRequested || lr.By != want {
 		t.Fatalf("last restart %+v, want requested by %q", lr, want)
+	}
+	shown, _ := f.m.c.Status().Folders["a"]["last_restart"].Value.(map[string]string)
+	if shown["reason"] != restartRequested || shown["at"] != lr.At.UTC().Format(time.RFC3339) || lr.At.Before(asked) {
+		t.Errorf("the status says %v of the restart asked for at %s", shown, asked)
 	}
 }
 

@@ -195,3 +195,17 @@ func addCI(t *testing.T, o *older) ciExt {
 	}
 	return c
 }
+
+// needs has the extension ask for that nestbox or a newer one from now on.
+func (c ciExt) needs(t *testing.T, nestbox string) {
+	t.Helper()
+	manifest := filepath.Join(c.dir, "nestbox-extension.json")
+	b, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(b), `"brief"`, `"needs": {"nestbox": "`+nestbox+`"}, "brief"`, 1)
+	if err := os.WriteFile(manifest, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

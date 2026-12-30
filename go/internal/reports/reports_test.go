@@ -1,6 +1,7 @@
 package reports_test
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 )
@@ -120,6 +122,53 @@ func TestAReportNotTakenIsTriedAgainAndTheNextCoversAllSince(t *testing.T) {
 	// The interval goes on as if none had failed: on the full hour.
 	if n := w.note("ship"); n.NextAt.Minute() != 0 || n.NextAt.Sub(w.Clock.Now()) > time.Hour {
 		t.Fatalf("the next one: %s, now %s", n.NextAt, w.Clock.Now())
+	}
+}
+
+func TestAReportCountsAsLateOnceItIsADayOverdue(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.choose("ship", true, time.Hour)
+	w.ends = away
+	w.Advance(time.Hour) // it is due
+	w.Advance(day - time.Minute)
+	if l := w.late(); len(l) != 0 {
+		t.Errorf("overdue for less than a day: %v", l)
+	}
+	w.Advance(2 * time.Minute)
+	if l := w.late(); !slices.Equal(l, []string{"ship"}) {
+		t.Errorf("overdue for a day: %v", l)
+	}
+}
+
+// One whose manifest gains a report in place hands nothing over until that is chosen.
+func TestAnExtensionThatGainsAReportIsGivenNoneUntilItIsChosen(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	dir := filepath.Join(w.Layout.Home, "log")
+	write := func(report string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(extdir.Head("log", "1.0.0", "b")+`,
+			"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}]`+report+`}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w.changed("log")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := coretest.SaveExtension(w.Layout, "log", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir}}); err != nil {
+		t.Fatal(err)
+	}
+	write("")
+	write(`, "report": {"every": "1h", "run": ["sh"]}`)
+	w.Advance(2 * day)
+	if n := len(w.given["log"]); n != 0 || len(w.late()) != 0 {
+		t.Errorf("%d given, late %v", n, w.late())
+	}
+	w.choose("log", true, time.Hour)
+	if n := len(w.given["log"]); n != 1 {
+		t.Errorf("%d given once it was chosen", n)
 	}
 }
 

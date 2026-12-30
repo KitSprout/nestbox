@@ -206,7 +206,7 @@ func childLogsNotes(before, after OwnerState, runCopies []string) string {
 	return fmt.Sprintf("~/.claude/child-logs: %d entries that are not the run's grew or were written and %d are new (the owner's own sessions write there); not checked further", grew, added)
 }
 
-func sortedNames(m map[string]childEntry) []string {
+func sortedNames[V any](m map[string]V) []string {
 	var out []string
 	for n := range m {
 		out = append(out, n)

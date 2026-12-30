@@ -108,7 +108,7 @@
   "questions.once-so-that-they": "once so that they start at boot; without it, they start again after a reboot only once you run it or",
   "questions.then-they-start-again": ".",
   "questions.does-restart-interrupt-my": "Does a restart interrupt my work?",
-  "questions.no-restart-setting-new": "Only where everything restarts together, as when you install a newer Nestbox or ask for an update. A restart for a setting, or for an update that Nestbox takes by itself, waits until the folder's sessions are idle, so it takes effect later;",
+  "questions.no-restart-setting-new": "Where everything restarts together, as when you install a newer Nestbox or ask for an update, and where an update that Nestbox takes by itself has waited longer than <code>update.idle_limit</code>, which has no end by default. Any other restart waits until the folder's sessions are idle, so a setting takes effect later;",
   "questions.what-does-removing-folder": "What does removing a folder delete?",
   "questions.none-its-files-service": "None of its files. Its service stops once the folder is idle, or at once with <code>--now</code>, and the folder leaves the list; its sessions stay in the Claude app.",
   "questions.how-do-i-remove": "How do I remove it?",

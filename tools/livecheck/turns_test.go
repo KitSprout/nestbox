@@ -148,34 +148,24 @@ func (f *turnFake) give(n int) {
 			What: `blacklist.settings: [] -> ["livecheck.probe"]`, AskedBy: entry, CreatedAt: now})
 	case 3:
 		f.session(entryName, "cse_entry1", n)
-		f.msgs = append(f.msgs, messageRow{ID: "msg-01JF5Z8Q3V", Kind: "message", State: "unread", From: entry,
+		f.msgs = append(f.msgs, messageRow{ID: "msg-01JF5Z8Q3V", Kind: "message", State: "unclaimed", From: entry,
 			To: f.l.cfg.HostName + "/" + workName, Text: pingText, CreatedAt: now})
 	case 4:
 		f.session(workName, "cse_work1", n)
-		f.w.mu.Lock()
-		for i := range f.w.ext.msgs {
-			if m := &f.w.ext.msgs[i]; m.Text == noticeText {
-				m.State, m.Next = "read", nil
-				m.History = append(m.History, historyStep{At: now, What: "delivered", By: "nb-live/work/1"})
-			}
-		}
-		f.w.mu.Unlock()
 		f.msgs[0].State, f.msgs[0].Session = "answered", "nb-live/work/1"
 		f.msgs = append(f.msgs, messageRow{ID: "msg-01JF60AAAA", Kind: "reply", State: "unread",
 			From: f.l.cfg.HostName + "/" + workName + "/1", To: entry, Text: pongText, ReplyTo: f.msgs[0].ID, CreatedAt: now})
 	case 5:
 		f.session(workName, "cse_work1", n)
 		f.msgs = append(f.msgs, messageRow{ID: "msg-01JF61MAIL", Kind: "message", State: "unread",
-			From: f.l.cfg.HostName + "/" + workName + "/1", To: f.l.cfg.HostName + "/" + mailName, Text: mailText, CreatedAt: now,
-			History: []historyStep{{At: now, What: "written", By: f.l.cfg.HostName + "/" + workName + "/1"}}})
+			From: f.l.cfg.HostName + "/" + workName + "/1", To: f.l.cfg.HostName + "/" + mailName, Text: mailText, CreatedAt: now})
 	case 6:
 		f.session(mailName, "cse_mail1", n)
 		if f.noDelivery {
 			return
 		}
 		m := &f.msgs[len(f.msgs)-1]
-		m.State, m.Session = "read", "nb-live/mail/1"
-		m.History = append(m.History, historyStep{At: now, What: "delivered", By: "nb-live/mail/1"})
+		m.State, m.Session, m.ChangedAt = "read", "nb-live/mail/1", now
 		dir := filepath.Join(f.l.p.ProjectsDir, projectDirName(realPath(f.l.p.Mail)))
 		_ = os.MkdirAll(dir, 0o700)
 		_ = os.WriteFile(filepath.Join(dir, "7a1b2c3d-2222-4c1e-9a52-0d6c7e1f2a3b.jsonl"), []byte(mailTranscript), 0o600)
@@ -521,7 +511,7 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 
 	inbox := `{"schema":3,"rows":[{"id":"msg-01","kind":"message",` +
 		`"created_at":"2026-12-18T09:05:00Z",` +
-		`"state":"unread","state_changed_at":"2026-12-18T09:05:00Z","from":"nb-live/entry/1","to":"nb-live/work","text":"live-check-ping"}],"total":1}`
+		`"state":"unread","state_changed_at":"2026-12-18T09:05:00Z","from":"nb-live/entry/1","to":"nb-live/work","excerpt":"live-check-ping"}],"total":1}`
 	id, _ := parseInbox(inbox)
 	if m, p := pingOf(id, "nb-live/entry/1"); m.ID != "msg-01" || p != nil {
 		t.Errorf("the ping: %+v %v", m, p)
@@ -530,8 +520,8 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 		t.Errorf("another sender: %v", p)
 	}
 	all := `{"schema":3,"rows":[{"id":"msg-02","kind":"reply","reply_to":"msg-01","state":"unread","from":"nb-live/work/1",` +
-		`"to":"nb-live/entry/1","text":"live-check-pong"},{"id":"msg-01","kind":"message","state":"read","from":"nb-live/entry/1",` +
-		`"to":"nb-live/work","text":"live-check-ping"}],"total":2}`
+		`"to":"nb-live/entry/1","excerpt":"live-check-pong"},{"id":"msg-01","kind":"message","state":"read","from":"nb-live/entry/1",` +
+		`"to":"nb-live/work","excerpt":"live-check-ping"}],"total":2}`
 	id, _ = parseInbox(all)
 	if p := replyOf(id, "msg-01", "nb-live"); p != nil {
 		t.Errorf("the reply: %v", p)

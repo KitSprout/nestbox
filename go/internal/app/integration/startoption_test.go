@@ -149,7 +149,7 @@ func (m *host) onTerminalHeld(answer <-chan struct{}, args ...string) (string, i
 	}) {
 		tty.Close()
 		<-done
-		m.t.Fatalf("nestbox %s did not end within %s:\n%s", strings.Join(args, " "), commandTime, out.String())
+		m.t.Fatalf("nestbox %s did not end within %s:\n%s", strings.Join(args, " "), limit, out.String())
 	}
 	tty.Close()
 	<-done

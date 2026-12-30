@@ -84,8 +84,6 @@ type Paths struct {
 	Bin           string // the installed copy of nestbox
 	Socket        string // the warden's socket
 	Versions      string // the folder with a folder for each version of nestbox
-	KeeperFile    string // the keeper's state file
-	KeeperState   string // the same as versions before 0.5.0 write it
 
 	Label     string // the launchd label of the instance's system service
 	BootLabel string // the label of its start-at-boot service (never installed)
@@ -138,8 +136,6 @@ func PathsOf(c Config) Paths {
 	p.Bin = filepath.Join(p.Data, "bin", "nestbox")
 	p.Socket = filepath.Join(p.Data, "run", "warden.sock")
 	p.Versions = filepath.Join(p.Data, "versions", "nestbox")
-	p.KeeperFile = filepath.Join(p.Data, "run", "keeper.json")
-	p.KeeperState = filepath.Join(p.Data, "run", "keeper-state.json")
 	p.DefaultData = filepath.Join(c.AccountHome, "Library", "Application Support", "nestbox")
 	keeper, boot := namesFor(p.Data, p.DefaultData)
 	p.Label, p.BootLabel = keeper, boot
@@ -251,7 +247,7 @@ func (c Config) fromText() string {
 	if c.From == "" {
 		return "the same (--from installs an older one first and updates it)"
 	}
-	return c.From + ", an older nestbox, which is then updated"
+	return c.From + ", an older nestbox, which is then updated, taken back and updated again"
 }
 
 func (c Config) turnsText() string {

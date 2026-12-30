@@ -46,7 +46,7 @@ func TestADetachedCommandIsOutsideTheRunsTree(t *testing.T) {
 // On a terminal, each [y/N] question is answered yes; standard error stays
 // apart and the window has the given width.
 func TestATerminalCommandIsAnsweredYes(t *testing.T) {
-	onMac(t)
+	hasTerminal(t)
 	exe := script(t, `[ -t 0 ] && [ -t 1 ] || exit 9
 echo "width $(stty size </dev/tty | cut -d' ' -f2)"
 printf 'First? [y/N] '; read a; echo "got $a"
@@ -70,7 +70,7 @@ exit 0`)
 // A request for a login code is never answered: the command is stopped and
 // the result says why.
 func TestALoginCodeRequestStopsTheCommand(t *testing.T) {
-	onMac(t)
+	hasTerminal(t)
 	exe := script(t, `printf 'Not logged in to Claude. Open this address, log in, and paste the code:\n  https://example.invalid\nCode: '; read c; echo "typed $c"; exit 0`)
 	r := (&realRunner{dir: t.TempDir(), clock: realClock{}}).Run(context.Background(),
 		Cmd{Args: []string{exe}, Env: os.Environ(), Terminal: true, Detached: true, Timeout: 30 * time.Second})

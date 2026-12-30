@@ -448,6 +448,25 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 	}
 }
 
+func TestTheVerboseListSaysWhenAHealthCheckAnswered(t *testing.T) {
+	home := t.TempDir()
+	writeExtension(t, home, "share", `{"interface": 2, "name": "share", "version": "1.0.0", "brief": "b",
+		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "health": {"run": ["sh"]}}`, nil)
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	if err := coretest.SaveExtension(lay, "share", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(home, "share")}}); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 20, 1, 2, 0, 0, time.UTC)
+	stand(lay, "share", extform.Stand{Health: extform.HealthNote{Last: &extform.Health{State: extform.HealthOK, Message: "connected", At: at}}})
+	line := "share said at " + textfmt.Time(at, nil) + ": ok, connected\n"
+	if code, out, errOut := runExtension(t, home, "extensions", "-v"); code != 0 || !strings.Contains(out, "\n"+line) {
+		t.Errorf("%d %q\n%s", code, errOut, out)
+	}
+	if _, out, _ := runExtension(t, home, "extensions"); strings.Contains(out, "said at") {
+		t.Errorf("without -v:\n%s", out)
+	}
+}
+
 func TestAServiceAFolderGainsAfterItWasAddedRunsOnlyOnceAllowed(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home

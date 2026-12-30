@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/coretest"
 	"nestbox/internal/extform"
+	"nestbox/internal/extrun"
 	"nestbox/internal/ipc"
 	"nestbox/internal/manifest"
 )
@@ -313,7 +314,7 @@ func TestLinesOfBeforeAreAnsweredToTheRunThatWroteThem(t *testing.T) {
 func TestWhatAProgramSaysOfItselfCountsWhileItRuns(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	w.speaker(extform.Record{}, `, "page": {}`)
+	w.speaker(extform.Record{}, `, "page": {}, "commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}, {"name": "add", "kind": "action", "brief": "b", "run": ["sh"]}]`)
 	w.opens()
 	if e := w.listed(); e.Health != nil || e.Page == nil || e.Page.URL != "" {
 		t.Fatalf("before it said anything: %+v, %+v", e.Health, e.Page)
@@ -334,6 +335,11 @@ func TestWhatAProgramSaysOfItselfCountsWhileItRuns(t *testing.T) {
 		}
 	}
 	told("said")
+	for _, command := range []string{"list", "add"} { // it holds up none of its commands
+		if _, e := w.run(coretest.Terminal(), true, extrun.RunArgs{Extension: "pinger", Command: command}); e != nil {
+			t.Errorf("%s does not run: %+v", command, e)
+		}
+	}
 	w.changed()
 	told("after a change that leaves it running")
 	w.Restart()

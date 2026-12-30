@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	corejobs "nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -332,6 +333,32 @@ func TestARenewalAfterAChangeNobodyReadRestartsWhatWasStartedSince(t *testing.T)
 		t.Errorf("%v, before %v: %q", now, before, reply.Text)
 	}
 	a.want("renewed", "entry infra", strings.Replace(elsewhereAll, "entry, infra, web", "entry, infra", 1))
+}
+
+// A restart asked for at once ends no renewal and waits for none: the service runs anew while
+// the renewal still waits for its code, which it takes afterwards.
+func TestARestartAskedForAtOnceGoesOnBesideARenewal(t *testing.T) {
+	t.Parallel()
+	a := newAccountHost(t)
+	if r := a.Call(coretest.Terminal(), true, login.OpRenewStart, nil); !r.OK {
+		t.Fatal(r.Error)
+	}
+	if !core.JobRuns(a.m.c, corejobs.LoginRenewal) {
+		t.Fatal("no renewal is under way")
+	}
+	a.m.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true)) // else any restart would come at once
+	before := a.pids()
+	a.restart("web")
+	if now := a.pids(); now["web"] == before["web"] || now["web"] == 0 || now["infra"] != before["infra"] {
+		t.Errorf("%v, before %v", now, before)
+	}
+	if !core.JobRuns(a.m.c, corejobs.LoginRenewal) {
+		t.Error("the restart ended the renewal")
+	}
+	a.cl.renewsTo = loginOf("dana", time.Hour)
+	if r := a.Call(coretest.Terminal(), true, login.OpRenewCode, login.CodeArgs{Code: "c1"}); !r.OK {
+		t.Errorf("the code afterwards: %+v", r.Error)
+	}
 }
 
 // Two accounts of one organisation are told apart by the address alone.

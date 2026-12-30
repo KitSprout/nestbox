@@ -364,8 +364,8 @@ var limits = []decl.Limit{
 			"replaces it, and a host can be held on an old version when nothing new is published. The first " +
 			"install relies on where nestbox was obtained."},
 	{Name: "keeper_update_all_offline",
-		Text: "A new keeper takes every folder briefly offline together: it waits until every folder is idle, or " +
-			"goes at once when update.restart is now and when nestbox update or the tool update_run asked for the update."},
+		Text: "A new keeper takes every folder briefly offline together: it waits until every folder is idle, at " +
+			"most as long as update.idle_limit says, or goes at once when update.restart is now and when nestbox update or the tool update_run asked for the update."},
 	{Name: "platform_restarts_everything", Environments: []string{"ha-addon"},
 		Text: "In the Home Assistant add-on the platform installs nestbox's updates and decides when; each update " +
 			"restarts everything, so every folder goes briefly offline together."},

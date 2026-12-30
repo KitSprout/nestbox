@@ -205,12 +205,14 @@ func TestServicesStayUpWhileTheWardenRestarts(t *testing.T) {
 // at once, and the entry is down with the exit code as its reason.
 func TestACrashLoopIsRetriedWithGrowingDelays(t *testing.T) {
 	scenario(t)
+	since := realClock.Now()
 	m, records := claudeHost(t, fakeclaude.Control{Service: fakeclaude.Service{ExitAfterMS: 50, ExitCode: 1}},
 		"NESTBOX_TEST_KEEPER_TIMER_SCALE=0.01")
 	m.waitEntry("down with its exit code", func(e map[string]any) bool { return e["state"] == "down" && e["reason"] == "exit 1" })
 	if !eventually(func() bool { return len(m.services(records)) >= 4 }) {
 		t.Fatalf("the keeper retried %d times", len(m.services(records)))
 	}
+	m.toldAs(t, fault{since: since, folder: "entry", logged: []string{`"op":"service.exit"`, `"exit":"exit 1"`}, state: "down", reason: "exit 1"})
 	// Delays of 0, 0.1, 0.3, 0.6, 1.2 and 3 s: from the fourth run on, the
 	// next 3 s hold at most the fifth and the sixth (about 0.7 and 1.3 s
 	// later) and perhaps the seventh. Without delays a run of 50 ms would
@@ -236,18 +238,25 @@ func TestACrashLoopIsRetriedWithGrowingDelays(t *testing.T) {
 		t.Fatal(err)
 	}
 	var restarts, short, exit int
+	var due bool
 	if !eventually(func() bool {
 		if w := m.wardenPID(); w == 0 || w == warden || len(m.services(records)) < len(runs)+1 {
 			return false
 		}
 		before := len(m.services(records))
-		restarts, short, exit = serviceRecord(t, m, "entry", "entry")
+		restarts, short, exit, due = serviceRecord(t, m, "entry", "entry")
 		return restarts >= before-1 && restarts <= len(m.services(records))
 	}) {
 		t.Fatalf("the record says %d restarts of %d runs", restarts, len(m.services(records)))
 	}
-	if restarts-short < 0 || restarts-short > 1 || exit != 1 {
-		t.Errorf("%d restarts, %d short runs in a row, exit code %d", restarts, short, exit)
+	// The keeper tells the end of a run first and counts the restart for it then: in between
+	// the record has that run as a short one, and says that its restart is due.
+	counted := restarts
+	if due {
+		counted++
+	}
+	if counted-short < 0 || counted-short > 1 || exit != 1 {
+		t.Errorf("%d restarts, one more due: %v, %d short runs in a row, exit code %d", restarts, due, short, exit)
 	}
 	// The service's log has each run once, those included that ended under the warden
 	// that was killed.
@@ -265,18 +274,18 @@ func TestACrashLoopIsRetriedWithGrowingDelays(t *testing.T) {
 }
 
 // serviceRecord is what the record of a service says of its runs.
-func serviceRecord(t *testing.T, m *host, kind, name string) (restarts, short, exit int) {
+func serviceRecord(t *testing.T, m *host, kind, name string) (restarts, short, exit int, due bool) {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+under.layout(m.home).DB()+"?mode=ro&_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.QueryRow(`SELECT restarts, short_ends, coalesce(exit_code, 0) FROM services WHERE service_kind = ? AND service_name = ?`,
-		kind, name).Scan(&restarts, &short, &exit); err != nil {
+	if err := db.QueryRow(`SELECT restarts, short_ends, coalesce(exit_code, 0), next_start = 'due' FROM services WHERE service_kind = ? AND service_name = ?`,
+		kind, name).Scan(&restarts, &short, &exit, &due); err != nil {
 		t.Fatal(err)
 	}
-	return restarts, short, exit
+	return restarts, short, exit, due
 }
 
 // alive reports whether pid is a live process, not one waiting to be

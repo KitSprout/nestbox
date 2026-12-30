@@ -1,10 +1,12 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,11 +17,15 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
+	"nestbox/internal/events"
 	"nestbox/internal/extensions"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
+	"nestbox/internal/ipc"
+	"nestbox/internal/launch"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/online"
 	"nestbox/internal/reports"
 	"nestbox/internal/status"
 	"nestbox/internal/store"
@@ -191,6 +197,51 @@ func TestWhatAModuleCannotReadIsNamedByTheStatus(t *testing.T) {
 	}
 	if text := string(s.asks(status.StatusArgs{}).Data); strings.Contains(text, "extensions unknown") || !strings.Contains(text, "extension problem: bare") {
 		t.Errorf("one record unread, the short text: %s", text)
+	}
+}
+
+// An extension's service that keeps ending is no event, as a folder's that stays down is: the
+// status names the extension.
+func TestAnExtensionWhoseServiceKeepsEndingIsNamedByTheStatusAndNoEvent(t *testing.T) {
+	t.Parallel()
+	s := &starts{t: t, claude: "/c/claude", env: []string{"PATH=/bin"}}
+	s.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}, Before: s.pinger}, s,
+		launch.New(launch.WithLoginShell(func(context.Context, string) ([]string, error) { return s.env, nil })),
+		online.New(online.WithProbe(func(context.Context, string) error { return nil })), extensions.New(), status.New())
+	short := func() string {
+		t.Helper()
+		r := s.Call(coretest.Terminal(), true, status.OpStatus, status.StatusArgs{})
+		if !r.OK {
+			t.Fatalf("%+v", r.Error)
+		}
+		return string(r.Data)
+	}
+	s.Advance(time.Minute)
+	before := len(s.Events(true))
+	if text := short(); strings.Contains(text, "extension problem") {
+		t.Fatalf("before: %s", text)
+	}
+	for range 5 {
+		if s.Keeper.PIDOf(pinger) == 0 {
+			t.Fatal("it does not run")
+		}
+		s.Keeper.ExitOf(pinger, 1)
+		s.Settle()
+	}
+	if text := short(); !strings.Contains(text, "extension problem: pinger") {
+		t.Errorf("the status: %s", text)
+	}
+	// Beside it a folder's goes on ending in the same way, for longer than one may be down.
+	for range 40 {
+		for _, of := range []ipc.Service{pinger, ipc.Folder("web")} {
+			if s.Keeper.PIDOf(of) != 0 {
+				s.Keeper.ExitOf(of, 1)
+			}
+		}
+		s.Advance(30 * time.Second)
+	}
+	if all := s.Events(true); len(all) != before+1 || !slices.ContainsFunc(all, func(e events.Event) bool { return e.Code == "folder_down" && e.Folder == "web" }) {
+		t.Errorf("events: %+v", all)
 	}
 }
 

@@ -389,6 +389,17 @@ func TestAnItemsSessionOfAnotherAccount(t *testing.T) {
 		t.Errorf("%+v", d)
 	}
 	want(t, "git/3", ids(New(in).ForTurn("git/3")), "")
+	// Before the folder is restarted, it runs under that account too; a restart alone would
+	// not bring the message in, so that is not what it waits for.
+	stopped := *at(&in, "git/1")
+	*at(&in, "git/1") = session("git/1")
+	at(&in, "git/1").Account = "B"
+	in.Folders["git"] = Folder{OtherAccount: true}
+	if d := decided(t, in, "m", "other_account"); d.Session != "git/1" {
+		t.Errorf("before the restart: %+v", d)
+	}
+	want(t, "before the restart", lines(New(in).Plan()), "")
+	*at(&in, "git/1"), in.Folders["git"] = stopped, Folder{}
 	in.Account = "B"
 	decided(t, in, "m", "!session_gone")
 	at(&in, "git/1").Awaited = true

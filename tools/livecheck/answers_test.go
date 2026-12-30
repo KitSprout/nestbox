@@ -66,7 +66,7 @@ func (w *world) answer(line string, c Cmd) (Result, bool) {
 	}
 	switch {
 	case line == "settings --json":
-		b, _ := json.Marshal(map[string]any{"schema": 3, "nestbox": []any{w.unattended(), map[string]any{"key": trialKey, "value": "1m", "level": "host"}}})
+		b, _ := json.Marshal(map[string]any{"schema": 3, "nestbox": []any{w.unattended()}})
 		return ok(string(b))
 	case strings.HasPrefix(line, "settings set "+unattendedKey+" "):
 		if !c.Terminal {

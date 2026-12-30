@@ -358,7 +358,8 @@ func TestInstallBringsAPublishedVersionToARunningHost(t *testing.T) {
 
 // Going back to a version that reads the data asks nothing and keeps the data; that
 // version then does not take the one it was left for by itself again, at its next start
-// neither.
+// neither. The user can go forward to it again, from a program without a terminal too, which
+// interrupts a turn. The tools of a session opened by hand before all of that answer to the end.
 func TestAVersionThatWasGoneBackFromIsNotTakenByItselfAgain(t *testing.T) {
 	scenario(t)
 	o := newOlder(t, "web")
@@ -371,8 +372,17 @@ func TestAVersionThatWasGoneBackFromIsNotTakenByItselfAgain(t *testing.T) {
 		site.PublishInfo(releases.Info{Version: v, MinimumCompatible: oldVersion, ConvertsFrom: oldVersion,
 			Reads: map[string]int{"database": 2, "settings": 2, "switch": 1, "backup_set": 1, "spool": 1, "session_backup": 1}}, b)
 	}
+	tool := o.stayOpen(filepath.Join(o.home, "web"))
+	answers := func(when string) {
+		t.Helper()
+		if text, isErr := tool("whoami"); isErr || !strings.Contains(text, "Folder:      web\n") {
+			t.Errorf("%s the tool of a session opened by hand says %q\n%s", when, text, o.logLines("core.refuse"))
+		}
+	}
+	answers("before the update")
 	says(t, "install", <-o.atTerminal(newVersion), 0, saysInstalled)
 	o.onlineOn(newVersion)
+	answers("after the update")
 	env := []string{"NESTBOX_TEST_RELEASE_SITE=" + site.URL, "NESTBOX_TEST_RELEASE_REPO=" + fakerelease.NestboxRepo, "NESTBOX_TEST_RELEASE_KEY=" + site.KeyBase64()}
 	c := o.version(newVersion)
 	c.cmdEnv = append(slices.Clone(c.cmdEnv), env...)
@@ -397,23 +407,31 @@ func TestAVersionThatWasGoneBackFromIsNotTakenByItselfAgain(t *testing.T) {
 		t.Errorf("another switch began: %+v", now)
 	}
 
-	// The user can go forward to it again.
+	o.confirmAtTerminal("settings", "set", "actions.unattended", "true")
+	o.beginTurn("web")
 	c = o.version(oldVersion)
 	c.termTime = 2 * patience
-	out, code = c.onTerminal("update")
-	says(t, "nestbox update", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, "Trying nestbox "+newVersion+" in one folder first...", "nestbox is updated from "+oldVersion+" to "+newVersion+".")
+	r := c.command("update")
+	r.stdout = unwrapped(r.stdout)
+	says(t, "nestbox update", r, 0, "Working now and interrupted by the update: web.", "Trying nestbox "+newVersion+" in one folder first...", "nestbox is updated from "+oldVersion+" to "+newVersion+".")
 	now := o.journal()
 	if now.ID == j.ID || now.Kind != switchlog.KindRolling || now.Caller != switchlog.CallerUpdate || now.To != newVersion {
 		t.Fatalf("the journal: %+v", now)
 	}
+	if now.AskedBy == nil || now.AskedBy.Type != switchlog.AskedByProgram {
+		t.Errorf("asked by %+v", now.AskedBy)
+	}
 	o.wantResult(now.ID, switchlog.OutcomeDone, "done", "")
 	o.onlineOn(newVersion)
+	answers("after the second update")
 	o.sys.down()
 }
 
 // An install over the release before, whose services run a Claude Code that is too old for
 // this version: a newer one is fetched while they run, and each starts once, on both.
-// Without one that is new enough the install ends and changes nothing.
+// Without one that is new enough the install ends and changes nothing. One whose warden does
+// not start stays in place, and its own program brings the host back to that release and to
+// the Claude Code of then.
 func TestInstallBringsANewerClaudeCodeAlongWhereItNeedsOne(t *testing.T) {
 	before := releaseProgram(t)
 	scenario(t)
@@ -445,5 +463,37 @@ func TestInstallBringsANewerClaudeCodeAlongWhereItNeedsOne(t *testing.T) {
 	if n := len(o.openEvents("claude_unavailable")); n != 0 {
 		t.Errorf("%d events are open", n)
 	}
+
+	placed := o.version(newVersion)
+	placed.p = program{exe: o.p.layout(o.home).NestboxExe(newVersion)}
+	placed.cmdEnv = append(slices.Clone(placed.cmdEnv), o.oldRelease()...)
+	placed.termTime = 2 * patience
+	goBack := func() {
+		t.Helper()
+		out, code := placed.onTerminal("install", "--version", oldVersion)
+		says(t, "going back", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, "The data goes back to the copy of ",
+			"Go back to "+oldVersion+"? [y/N]", saysInstalled)
+		o.onlineOn(oldVersion)
+		o.backOnClaude(olderClaude)
+		o.look()
+	}
+	goBack()
+
+	// Once more, and the new warden cannot work with the data: a step of its conversion is missing.
+	o.steerSwitch("convert/recording hold")
+	failed := make(chan result, 1)
+	go func() {
+		r := result{code: -1}
+		defer func() { failed <- r }() // also where onTerminal has failed the test
+		r = install()
+	}()
+	o.waitHeld()
+	o.change(`UPDATE schema SET version = 1 WHERE module = 'inbox'`)
+	o.steerSwitch("")
+	says(t, "a version that does not start", <-failed, 4, saysChecking, saysPlacing, saysCopying, saysStarting,
+		"The last lines of ", "keeper.jsonl:", "error: nestbox "+newVersion+" is in place but does not run: starting it failed (start): the warden ended",
+		"to go back, run 'nestbox install --version "+oldVersion+"'")
+	o.wantResult(o.journal().ID, switchlog.OutcomeFailed, switchlog.StageStart, "start_failed")
+	goBack()
 	o.sys.down()
 }
