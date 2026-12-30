@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/extform"
+	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/textfmt"
 )
 
@@ -20,14 +21,15 @@ type said struct{ word, means, todo string }
 func (s said) line() string { return s.word + ": " + strings.TrimSpace(s.means+" "+s.todo) }
 
 // reasons are why nobody has an unread message, by the word that JSON has.
-var reasons = map[string]said{
-	"needs_session":  {"needs session", "no session is named for it.", "Ask for it in the session that should take it."},
-	"session_gone":   {"session gone", "its session is archived or has ended.", "Ask for it in another session."},
-	"put_off":        {"put off", "you chose Later.", "Ask for it in its session."},
-	"open_failed":    {"open failed", "no new session could be opened.", "Ask for it in any session."},
-	"broken_off":     {"broken off", "its turn ended early; part of it may be done.", "Ask in its session, or in another if it is archived."},
-	"maybe_received": {"maybe received", "it was sent, but its session did not report it.", "Ask there."},
-}
+var reasons = func() map[string]said {
+	out := map[string]said{}
+	for name, r := range messaging.Reasons {
+		if name != reasonWaiting { // it has a next step, and a line of its own
+			out[name] = said{r.Word, r.Means, r.Todo}
+		}
+	}
+	return out
+}()
 
 // steps are those that need words. The others are plain from the column.
 var steps = map[string]said{

@@ -82,7 +82,7 @@ func TestASessionsMessageIsHandedToTheExtensionWhereTheUserLetsItsFolderSend(t *
 	if e != nil {
 		t.Fatal(e)
 	}
-	contains(t, text, "delivery: subscribed (it is handed to its extension)")
+	contains(t, text, ": it is handed to its extension.")
 	id := idOf(t, text)
 	if len(w.handed) != 1 || w.state(id) != "read" {
 		t.Fatalf("handed %+v, state %s", w.handed, w.state(id))

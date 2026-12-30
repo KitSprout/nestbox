@@ -5,9 +5,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"nestbox/internal/inbox/form"
+	"nestbox/internal/inbox/look"
 	"nestbox/internal/inbox/plan"
 )
 
@@ -17,16 +17,16 @@ const (
 	//
 	//nestbox:fixed notice_rows
 	rowsMost = 5
-	// sendersMost is how many senders one line names.
+	// SendersMost is how many senders one line names, that of the question too.
 	//
 	//nestbox:fixed notice_senders
-	sendersMost = 3
+	SendersMost = 3
+	// nameMost is how wide a sender's name can be, as in the head of a message that is shown.
+	nameMost = 40
 	// wordsMost is how many characters the first words of a message have.
 	//
 	//nestbox:fixed notice_words
 	wordsMost = 40
-	// readMost is how much of a message its first words are looked for in.
-	readMost = 600
 )
 
 // Row is one message or event that a notice tells of.
@@ -100,12 +100,12 @@ func senders(rows []Row, plain func(string) string) string {
 	var names []string
 	seen := map[string]bool{}
 	for _, r := range rows {
-		if !seen[r.Sender] && len(seen) < sendersMost {
+		if !seen[r.Sender] && len(seen) < SendersMost {
 			names = append(names, sender(r, plain))
 		}
 		seen[r.Sender] = true
 	}
-	if n := len(seen) - sendersMost; n > 0 {
+	if n := len(seen) - SendersMost; n > 0 {
 		names = append(names, "+"+strconv.Itoa(n))
 	}
 	return strings.Join(names, ", ")
@@ -115,57 +115,11 @@ func senders(rows []Row, plain func(string) string) string {
 const noName = "no name"
 
 func sender(r Row, plain func(string) string) string {
-	return cmp.Or(plain(outside(r.Sender)), noName)
+	return cmp.Or(plain(look.Cut(form.Outside(r.Sender), nameMost)), noName)
 }
 
 func words(s string) string {
-	return form.FirstWords(outside(s), wordsMost)
-}
-
-// links are what an app makes a link or a picture of: the text of one that has a text
-// stays.
-var links = []struct {
-	is *regexp.Regexp
-	to string
-}{
-	{regexp.MustCompile(`!?\[([^\[\]]*)\]\([^()]*(?:\([^()]*\)[^()]*)*\)`), "$1"},
-	{regexp.MustCompile(`(?i)<?[a-z0-9+.-]*://[^\s<>]*>?`), ""},
-	{regexp.MustCompile(`(?i)(^|[^\pL\pN])(?:www\.|mailto:)[^\s<>]+>?`), "$1"},
-	{regexp.MustCompile(`<?[^\s<>()\[\],;:]+@[^\s<>()\[\],;:]+\.[^\s<>()\[\],;:]+>?`), ""},
-}
-
-// leftTarget is the target of a link whose text the first of links does not take.
-var leftTarget = regexp.MustCompile(`\]\(\s*\S*`)
-
-// linkPasses is how often links are looked for: what is taken out can leave another one.
-// What is still there then loses what makes it a link.
-const linkPasses = 4
-
-// outside is a text of somebody else's in one line, without what moves or turns what
-// stands beside it, and without links.
-func outside(s string) string {
-	if r := []rune(s[:min(len(s), 4*readMost)]); len(r) > readMost {
-		s = string(r[:readMost])
-	}
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r), r == '\u2028', r == '\u2029':
-			return ' '
-		case unicode.IsControl(r), unicode.In(r, unicode.Cf, unicode.Co), r == unicode.ReplacementChar:
-			return -1 // marks of direction and characters without a width are among them
-		}
-		return r
-	}, s)
-	for range linkPasses {
-		was := s
-		for _, l := range links {
-			s = l.is.ReplaceAllString(s, l.to)
-		}
-		if s = leftTarget.ReplaceAllString(s, "]"); s == was {
-			return form.OneLine(s)
-		}
-	}
-	return form.OneLine(strings.NewReplacer("](", "] (", "://", " ", "www.", "www ", "@", " ").Replace(s))
+	return form.FirstWords(form.Outside(s), wordsMost)
 }
 
 // markdownPlain writes each sign that Markdown could read so that it stands for itself.
@@ -229,5 +183,5 @@ func needs(group, showIn string, session bool, plain func(string) string) string
 	case showIn == "":
 		return group + ".show_in names no session that tells of it: set one"
 	}
-	return "It needs another session: " + plain(outside(showIn)) + " (" + group + ".show_in) is archived, gone or of another account"
+	return "This notice has no session to be told in: " + plain(form.Outside(showIn)) + " is archived, gone or of another account. Set " + group + ".show_in to another one."
 }

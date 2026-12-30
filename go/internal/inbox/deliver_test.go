@@ -204,6 +204,7 @@ func TestTheEntrySeesSendersAloneUntilTheUserAsksByWhateverWay(t *testing.T) {
 			got = w.lineTaken("entry", "e")
 		default:
 			got = w.lineTaken("entry", "e")
+			contains(t, got, `"Claude is told only that there is one and from whom."`)
 			w.box("entry", "e")
 			got += w.answer("entry", "e", "Bring it in")
 		}

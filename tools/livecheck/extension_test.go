@@ -122,7 +122,7 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 		}
 		id := option(args, "--id")
 		if held, again := e.own[id]; again && !e.twice {
-			return ok("Message " + held + " was taken; it waits in the inbox until somebody takes it.\n")
+			return ok("Message " + held + " was taken; it comes in only when the user asks for it in a session.\n")
 		}
 		to := option(args, "--to") // without it the message is of no folder
 		if to != "" {
@@ -138,7 +138,7 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 			e.own = map[string]string{}
 		}
 		e.own[id] = m
-		return ok("Message " + m + " was taken; it waits in the inbox until somebody takes it.\n")
+		return ok("Message " + m + " was taken; it comes in only when the user asks for it in a session.\n")
 	case strings.HasPrefix(line, "inbox mark "):
 		m := e.find(args[2])
 		m.State, m.Next = args[3], nil

@@ -260,8 +260,8 @@
     "to": "收件夾已有 inbox.capacity 則訊息，不再接受對話寄來的新訊息，所以在騰出空間之前，對話無法寄送；訊息減少後事件就會關閉。"
   },
   "inbox_full/messages/1": {
-    "en": "The inbox is full (<capacity> messages) and refuses new ones from sessions: run 'nestbox inbox' to handle some, or raise inbox.capacity.",
-    "to": "收件夾已滿（<capacity> 則訊息），不接受對話寄來的新訊息：執行 `nestbox inbox` 處理一些訊息，或調高 inbox.capacity。"
+    "en": "The inbox is full (<capacity> messages) and refuses new ones from sessions: mark some read or delete them ('nestbox inbox' lists them), or raise inbox.capacity.",
+    "to": "收件夾已滿（<capacity> 則訊息），不接受對話寄來的新訊息：將一些訊息標為已讀或刪除（`nestbox inbox` 會列出訊息），或調高 inbox.capacity。"
   },
   "inbox_full/status": {
     "en": "inbox full",

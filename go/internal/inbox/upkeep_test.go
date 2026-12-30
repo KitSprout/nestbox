@@ -134,7 +134,7 @@ func TestAHandOverIsRecordedRestartsTheUnreadTimeAndPassesTheScope(t *testing.T)
 	if e != nil {
 		t.Fatal(e)
 	}
-	contains(t, text, "delivery: waits")
+	contains(t, text, "handed over to notes/1: it comes in only when the user asks for it in a session.")
 	r := w.read(id)
 	if r.To != "box/notes/1" || r.State != "unread" || !strings.Contains(asJSON(r.Steps), "reassigned") {
 		t.Fatalf("after the hand-over: %+v", r)

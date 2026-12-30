@@ -145,7 +145,7 @@ func TestTurnsForNothingEndByThemselves(t *testing.T) {
 				t.Errorf("%s: %d turns in the first hour, %d in the day after, %d then", name, hour, day, later)
 			}
 			w.want(name, id, "waiting")
-			if got := w.read(id); got.Next == nil || got.Next.What != "next_turn" || !strings.Contains(got.Why, "then no more by itself") {
+			if got := w.read(id); got.Next == nil || got.Next.What != "next_turn" || !strings.Contains(got.Why, "it no longer tries by itself") {
 				t.Errorf("%s: %+v %q", name, got.Next, got.Why)
 			}
 			if text := w.prompt("notes", "n1", "hello"); !strings.Contains(text, "the build is red") {
@@ -323,7 +323,7 @@ func TestAMessageSaysWhenItIsTriedAgain(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.read(id); w.next(id) != "scheduled 4m0s" || !strings.Contains(got.Why, "ever more seldom") {
+	if got := w.read(id); w.next(id) != "scheduled 4m0s" || !strings.Contains(got.Why, "it tries less and less often, then stops. It also comes in with your next message in its session") {
 		t.Errorf("%s, %q", w.next(id), got.Why)
 	}
 }

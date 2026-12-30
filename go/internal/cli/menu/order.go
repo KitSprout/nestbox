@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	orderHint = "↑↓ move · Enter open · Space carry · x take out · Esc back"
-	carryHint = "↑↓ carry · Space put down · Esc put back"
+	orderHint = "↑↓ move · Enter open · Space move the row · x remove · Esc back"
+	carryHint = "↑↓ move the row · Space put it here · Esc put it back"
 )
 
 // Entry is a row of a list in order: Tail ends its line and stays where that is too long,
@@ -80,7 +80,7 @@ func (m *Menu) Order(o Order, w *Place) (Did, bool) {
 		}
 		hint := orderHint
 		if from >= 0 {
-			hint, notes = carryHint, []string{"Row " + strconv.Itoa(from+1) + " is carried to place " + strconv.Itoa(w.Cur+1) + "."}
+			hint, notes = carryHint, []string{"Row " + strconv.Itoa(from+1) + " moves to place " + strconv.Itoa(w.Cur+1) + "."}
 		} else if o.Note != "" {
 			notes = append([]string{o.Note}, notes...)
 		}

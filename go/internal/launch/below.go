@@ -42,14 +42,13 @@ func (m *Module) belowSays(key, _ string) string {
 		return ""
 	}
 	slices.Sort(wait)
-	its := "its service starts again its sessions show"
-	restart := "nestbox restart " + wait[0]
+	restart := "'nestbox restart " + wait[0] + "'; it restarts once it is idle."
 	if len(wait) > 1 {
-		its, restart = "their services start again their sessions show", "nestbox restart --all"
+		restart = "'nestbox restart --all'; each restarts once it is idle."
 	}
+	must := capital(inWords(wait)) + " must restart before "
 	if brings {
-		return "You see the messages that come into " + strings.Join(wait, ", ") + " only from the next start; until then Claude is given them and you are not shown them. Run '" +
-			restart + "' to start again now."
+		return must + "messages that come in are shown to you; until then only Claude sees them. Run " + restart
 	}
-	return "Shown below an answer in " + strings.Join(wait, ", ") + " only from the next start: until " + its + " nothing there. Run '" + restart + "' to start again now."
+	return must + "the notice is shown below an answer. Run " + restart
 }

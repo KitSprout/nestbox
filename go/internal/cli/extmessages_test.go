@@ -245,7 +245,7 @@ func TestAPISendSendsWithTheExtensionsCredentialAndEndsWithTheCodeItsProgramActs
 		return runDemo(env, append([]string{"api", "send"}, args...)...)
 	}
 	code, out, _ := send("", "--from", "nightly", "--text", "the disk is full", "--label", "a", "--label", "b", "--id", "run-1")
-	if code != 0 || out != "Message msg-1 was taken; it waits in the inbox until somebody takes it.\n" {
+	if code != 0 || out != "Message msg-1 was taken; it comes in only when the user asks for it in a session.\n" {
 		t.Fatalf("send: %d %q", code, out)
 	}
 	got := w.sent[0]

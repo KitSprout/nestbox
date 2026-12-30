@@ -255,7 +255,7 @@ func (m *Module) Missed(x reach.Missed) {
 }
 
 var says = map[reach.Why]string{
-	reach.NoWay:     "no hook of nestbox's waits in its session, and without one its permission mode takes no turn that nestbox begins, or not until its service starts again",
+	reach.NoWay:     "nestbox cannot begin a turn in its session, or only after its folder restarts; write there and it comes in",
 	reach.KeptOut:   "Claude Code's setting crossSessionInbound keeps out what comes from outside, a turn that nestbox begins too",
 	reach.PassedBy:  "its session did not take nestbox's last line, or showed no question",
 	reach.NoVersion: "its version of Claude Code takes no turn that nestbox begins",

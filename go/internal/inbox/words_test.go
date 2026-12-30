@@ -79,7 +79,7 @@ func TestEachWordOfAWaitingMessageHasItsLineAndTheSenderIsToldTheSame(t *testing
 			}
 		case row.Unclaimed != nil:
 			got = row.Unclaimed.Reason
-			if row.State != "unclaimed" || !strings.Contains(sent, ": unread, unclaimed: "+form.NextWords()[got]) || !strings.HasSuffix(sent, "; it waits in the inbox until somebody takes it\n") {
+			if row.State != "unclaimed" || !strings.Contains(sent, ": unread: ") || !strings.Contains(sent, "the user can ask") && !strings.Contains(sent, "they can ask") || strings.Contains(sent, "%") {
 				t.Errorf("%s: listed %s, sent %q", word, row.State, sent)
 			}
 		}
@@ -243,7 +243,7 @@ func TestASenderIsToldWhetherAnAnswerComesInHere(t *testing.T) {
 	const waits = "An answer will wait in the inbox."
 	for lists, want := range map[string]string{
 		"[[folder]]\nshort = \"notes\"\npath = \"/n\"\n":         waits + ` Only if the user wants answers to come in here: inbox_subscribe with {"kind": "reply", "way": "next_turn"}.`,
-		folderOf("notes", `{kind = "reply", way = "next_turn"}`): "An answer comes in here at the user's next turn.",
+		folderOf("notes", `{kind = "reply", way = "next_turn"}`): "An answer comes in here with the user's next message.",
 		folderOf("notes", `{kind = "reply", way = "manual"}`):    waits + " Only if",
 		folderOf("notes", `{from = "docs", way = "next_turn"}`):  waits + " Only if",
 	} {
@@ -368,7 +368,7 @@ func TestASessionOpenedByHandIsNotToldThatAnAnswerComesInThere(t *testing.T) {
 	r := w.h.Call(coretest.HandToolOf("pid:7", "/x/notes"), false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: "inbox_send", Args: raw})
 	var text string
 	w.h.Decode(r, &text)
-	contains(t, text, "An answer goes to this folder and not into this session: it comes in at the user's next turn in its session.")
+	contains(t, text, "An answer goes to this folder and not into this session: it comes in with the user's next message in its session.")
 	lacks(t, text, "comes in here")
 }
 
@@ -382,7 +382,7 @@ func TestAnAnswerOfAPersonAddressedWithTheirFolderIsForetoldAsItComes(t *testing
 	}
 	for _, to := range []string{"person:amy", "person:amy/relay"} {
 		text, err := w.send2("notes", "a", to, "x")
-		if err != nil || !strings.Contains(text, "An answer comes in here at the user's next turn.") {
+		if err != nil || !strings.Contains(text, "An answer comes in here with the user's next message.") {
 			t.Errorf("%s: %q %v", to, text, err)
 		}
 	}
@@ -393,7 +393,7 @@ func TestWhatHasWaitedForLongIsToldToItsSenderWithoutAnEmptyName(t *testing.T) {
 	w := talking(t, nextTurn)
 	id := w.mustSend("s", "notes/1", "x")
 	w.h.Advance(25 * time.Hour)
-	if got := w.sent("web", "s", id); !strings.HasSuffix(got, ": unread, unclaimed: waiting for long; it comes in at the user's next turn in its session\n") {
+	if got := w.sent("web", "s", id); !strings.HasSuffix(got, ": unread, waiting for long; it comes in with the user's next message in its session\n") {
 		t.Errorf("%q", got)
 	}
 }

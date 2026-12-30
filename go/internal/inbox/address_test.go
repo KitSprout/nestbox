@@ -259,7 +259,7 @@ func TestTheHistoryOfAMessageIsToldWithoutTheHostAndRecordedWithIt(t *testing.T)
 		t.Fatal(e)
 	}
 	lacks(t, text, "box/")
-	for _, want := range []string{" web/1\n", "  web/2  built", "reassigned notes/1 notes -> web\n"} {
+	for _, want := range []string{" web/1\n", "  web/2  built", "handed over by notes/1: notes -> web\n"} {
 		contains(t, text, want)
 	}
 	contains(t, asJSON(w.read(id).Steps), "box/notes -\\u003e box/web")
@@ -278,6 +278,6 @@ func TestASessionThatBrokeOffIsNamedWithoutTheHost(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	contains(t, text, "(web/2), since ")
+	contains(t, text, "may be done (web/2, since ")
 	lacks(t, text, "box/")
 }

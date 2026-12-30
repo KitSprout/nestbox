@@ -78,7 +78,7 @@ func sender(m Message, l Limits) []string {
 	if name == "" {
 		return []string{"From: " + address, indent + when}
 	}
-	from := cut("From: "+name, l.Width)
+	from := Cut("From: "+name, l.Width)
 	if both := indent + address + " · " + when; l.Width <= 0 || textfmt.DisplayWidth(both) <= l.Width {
 		return []string{from, both}
 	}
@@ -87,7 +87,7 @@ func sender(m Message, l Limits) []string {
 
 func title(m Message, l Limits) []string {
 	if t := line(m.Title); t != "" {
-		return []string{cut("Title: "+t, l.Width)}
+		return []string{Cut("Title: "+t, l.Width)}
 	}
 	return nil
 }
@@ -99,10 +99,10 @@ func answers(m Message, l Limits) []string {
 	}
 	of = "Reply: " + of
 	if !m.AnswersWords || l.Width <= 0 || textfmt.DisplayWidth(of) <= l.Width {
-		return []string{cut(of, l.Width)}
+		return []string{Cut(of, l.Width)}
 	}
 	first, rest := split(of, l.Width)
-	return []string{first, cut(indent+rest, l.Width)}
+	return []string{first, Cut(indent+rest, l.Width)}
 }
 
 func labels(m Message, l Limits) []string {
@@ -115,7 +115,7 @@ func labels(m Message, l Limits) []string {
 	if len(out) == 0 {
 		return nil
 	}
-	return []string{cut(strings.Join(out, " "), l.Width)}
+	return []string{Cut(strings.Join(out, " "), l.Width)}
 }
 
 // Whole is the message as text: its head, an empty line and what it says, cut to the
@@ -159,8 +159,8 @@ func plain(s string) string {
 // line is a text on one line.
 func line(s string) string { return strings.Join(strings.Fields(plain(s)), " ") }
 
-// cut is s in width columns, 0 for any, a wide character counting two.
-func cut(s string, width int) string {
+// Cut is s in width columns, 0 for any, a wide character counting two.
+func Cut(s string, width int) string {
 	if width <= 0 || textfmt.DisplayWidth(s) <= width {
 		return s
 	}

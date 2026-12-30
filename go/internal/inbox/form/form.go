@@ -3,6 +3,7 @@
 package form
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 	"time"
@@ -239,6 +240,50 @@ func (r Row) StepBy(s Step) string {
 	return r.SessionName(s.By)
 }
 
+// says is the step in words, by naming who made it.
+func (s Step) says(by, note string) string {
+	of := func(what string) string { // what was done, by whom, and what was said with it
+		switch by {
+		case "", "nestbox":
+		case "terminal":
+			what += " in a terminal"
+		default:
+			what += " by " + by
+		}
+		return what
+	}
+	what := ""
+	switch s.What {
+	case StepWritten:
+		if what = "written"; by != "" {
+			what += " by " + by
+		}
+	case StepDispatched:
+		return "put into " + note
+	case StepReassigned:
+		what = of("handed over")
+	case StepDelivered:
+		what = "given to " + by
+	case StepNotice:
+		what = "told to " + by + " in one line, without its text"
+	case StepRemoved:
+		return cmp.Or(note, "its folder was removed")
+	default:
+		switch {
+		case s.State == StateUnread && note != "": // what happened to it, by itself or by a step above
+			what = "unread again"
+		case s.State == StateUnread, s.State == StateRead && (by == "terminal" || by == "nestbox"):
+			what = of("marked " + s.State)
+		default:
+			what = of(strings.ReplaceAll(cmp.Or(s.State, s.What), "_", " "))
+		}
+	}
+	if note != "" {
+		what += ": " + note
+	}
+	return what
+}
+
 // WithNames adds the sender's title and the addresses of the sessions the
 // status names.
 func (r Row) WithNames(addresses, titles map[string]string) Row {
@@ -293,7 +338,8 @@ func FromText(m Message) string {
 }
 
 // ShortSender names the sender by the name alone, for a line in a session of this
-// host: a session or a folder without the host, an extension, a person.
+// host: a session or a folder without the host, an extension, a person by title where
+// there is one.
 func ShortSender(m Message) string {
 	switch m.Source.Type {
 	case sourceSession, sourceFolder:
@@ -303,6 +349,16 @@ func ShortSender(m Message) string {
 		return FromText(m)
 	case sourceNestbox:
 		return "nestbox"
+	case sourcePerson:
+		return personCalled(m)
+	}
+	return m.Source.ID
+}
+
+// personCalled is what a person who wrote is called: their title, or their name.
+func personCalled(m Message) string {
+	if p := m.Person; p != nil && p.Title != nil && Outside(*p.Title) != "" {
+		return *p.Title
 	}
 	return m.Source.ID
 }
@@ -380,16 +436,16 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 	optional("Labels", strings.Join(r.Labels, ", "))
 	rows = append(rows, [][2]string{{"State", r.State}, {"To", out.Address(r.To)}, {"Received", textfmt.Time(r.CreatedAt, time.Local)}}...)
 	if r.Next != nil {
-		optional("Next", r.Next.Says(time.Local))
+		optional("Next", r.Next.Tells(time.Local))
 	}
 	optional("Why", r.Why)
 	if r.Session != "" && (r.State != StateUnread || r.SessionName(r.Session) != r.To) { // else To says it
 		optional("Session", out.Address(r.SessionName(r.Session)))
 	}
 	if u := r.Unclaimed; u != nil {
-		says := u.Text(out.Address(r.SessionName(u.Session))) + ", since " + textfmt.Time(u.Since, time.Local)
-		if todo := reasons[u.Reason].todo; todo != "" {
-			says += ". " + todo
+		says := u.Tells(out.Address(r.SessionName(u.Session)), time.Local)
+		if r.Next != nil && r.Next.What != extform.NextManual {
+			says += " It still comes in, as Next says."
 		}
 		optional("Unclaimed", says)
 	}
@@ -420,7 +476,7 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 		if x.Note != "" {
 			v += ": " + x.Note
 		}
-		optional("At the person", v)
+		optional("Delivery", v)
 	}
 	out.Fields(rows)
 	out.Blank()
@@ -438,13 +494,7 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 		out.Blank()
 		out.Heading("History:")
 		for _, s := range r.Steps {
-			line := textfmt.Time(s.At, time.Local) + "  " + s.What
-			for _, p := range []string{s.State, out.Address(r.StepBy(s)), s.shownNote(out)} {
-				if p != "" {
-					line += " " + p
-				}
-			}
-			out.Line(2, 4, line)
+			out.Line(2, 4, textfmt.Time(s.At, time.Local)+"  "+s.says(out.Address(r.StepBy(s)), s.shownNote(out)))
 		}
 	}
 	return nil

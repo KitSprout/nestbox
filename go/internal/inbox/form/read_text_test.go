@@ -63,11 +63,39 @@ func TestAMessageReadNamesItsSessionsByAddressAndByIdOnlyWhenItHasNone(t *testin
 	at := func(minute int) string {
 		return textfmt.Time(time.Date(2026, 12, 16, 9, minute, 0, 0, time.UTC), time.Local)
 	}
-	for _, want := range []string{"Session:       a/entry/1\n", "Unclaimed:     broken off (a/entry/1), since " + at(4) + ". Ask in its session, or in another if it is archived.\n",
+	for _, want := range []string{"Session:       a/entry/1\n", "Unclaimed:     broken off: its turn ended early; part of it may be done (a/entry/1, since " + at(4) + "). Ask in its session, or in another if it is archived.\n",
 		"Looked at by:  a/entry/1 (" + at(2) + "), session cse_y (" + at(2) + ")\n",
-		"  state read a/entry/1\n", "  delivered session cse_y\n", "  state done terminal\n", "  written unread a/web/1\n"} {
+		"  read by a/entry/1\n", "  given to session cse_y\n", "  done in a terminal\n", "  written by a/web/1\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestEachStepOfAMessagesHistoryIsASentence(t *testing.T) {
+	t.Parallel()
+	for want, s := range map[string]struct {
+		step     Step
+		by, note string
+	}{
+		"written by nestbox":                           {Step{What: StepWritten, State: StateUnread}, "nestbox", ""},
+		"put into web (rule 2)":                        {Step{What: StepDispatched}, "", "web (rule 2)"},
+		"given to entry/1":                             {Step{What: StepDelivered}, "entry/1", ""},
+		"told to git/1 in one line, without its text":  {Step{What: StepNotice}, "git/1", ""},
+		"read by web/1: answered with msg-2":           {Step{What: StepState, State: StateRead}, "web/1", "answered with msg-2"},
+		"marked read in a terminal":                    {Step{What: StepState, State: StateRead}, "terminal", ""},
+		"marked unread by web/1":                       {Step{What: StepState, State: StateUnread}, "web/1", ""},
+		"unread again: the turn ended early":           {Step{What: StepState, State: StateUnread}, "nestbox", "the turn ended early"},
+		"unread again: handed over":                    {Step{What: StepState, State: StateUnread}, "git/1", "handed over"},
+		"handed over by git/1: docs -> web":            {Step{What: StepReassigned}, "git/1", "docs -> web"},
+		"handed over in a terminal: docs -> web":       {Step{What: StepReassigned}, "terminal", "docs -> web"},
+		"folder web was removed":                       {Step{What: StepRemoved}, "", "folder web was removed"},
+		"expired: its validity passed":                 {Step{What: StepState, State: StateExpired}, "nestbox", "its validity passed"},
+		"in progress by web/1":                         {Step{What: StepState, State: "in_progress"}, "web/1", ""},
+		"failed: the extension answered with an error": {Step{What: StepState, State: StateFailed}, "nestbox", "the extension answered with an error"},
+	} {
+		if got := s.step.says(s.by, s.note); got != want {
+			t.Errorf("%q, want %q", got, want)
 		}
 	}
 }

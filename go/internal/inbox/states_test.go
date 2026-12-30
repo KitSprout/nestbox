@@ -122,7 +122,7 @@ func TestAMessageWhoseSessionIsArchivedInItsTurnWaitsAgainUnclaimed(t *testing.T
 			if l := ids(w.list(inbox.ListArgs{})); len(l) != 1 || w.unclaimed() != 1 {
 				t.Errorf("%s: list %v, status %v", name, l, w.host("inbox"))
 			}
-			if got, _ := w.tool("web", "s", "inbox_sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "unread, unclaimed: broken off (notes/1); it waits in the inbox until somebody takes it") {
+			if got, _ := w.tool("web", "s", "inbox_sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, ": unread: the turn that had it ended early, so part of it may be done; the user can ask in its session (notes/1), or in another if that is archived\n") {
 				t.Errorf("%s: the sender sees %q", name, got)
 			}
 			w.claim("notes", "b", id)

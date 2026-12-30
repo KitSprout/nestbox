@@ -137,7 +137,7 @@ var (
 var (
 	codeFull = events.Define("inbox_full", events.Action, events.Brief("inbox full"),
 		events.Says("", "The inbox is full ({capacity} messages) and refuses new ones from sessions.",
-			"Run 'nestbox inbox' to handle some, or raise inbox.capacity."),
+			"Mark some read or delete them ('nestbox inbox' lists them), or raise inbox.capacity."),
 		events.Doc("The inbox holds inbox.capacity messages and refuses new ones from sessions, so sessions cannot send until room is made; it closes once the inbox holds fewer."))
 	codeRejected = events.Define("message_rejected", events.Record, events.Brief("message refused"),
 		events.Says("", "Message from {sender:address} to {target:address} refused ({reason}).", ""),

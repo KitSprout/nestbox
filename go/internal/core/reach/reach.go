@@ -184,10 +184,11 @@ type Missed struct {
 // Words says which text a session is given, and what of it is not the same each time.
 type Words struct {
 	Case Case
-	// Of an Asking: the folder, how many messages, and the senders in words.
-	Folder   string
+	// Of an Asking: how many messages, the senders in words, and whether the session is told
+	// only this of them.
 	Messages int
 	Senders  string
+	OnlyTold bool
 }
 
 // Case is which text.

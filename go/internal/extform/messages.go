@@ -135,11 +135,21 @@ type Next struct {
 	At   *time.Time `json:"at,omitempty" doc:"when, where a time is known"`
 }
 
-// Says is the step in words that stand after a comma or a semicolon; nil is a message
-// that nobody gets by itself.
+// Says is the step in words that stand after a comma or a semicolon, for Claude or a program,
+// of whom the user is somebody else; nil is a message that nobody gets by itself.
 func (n *Next) Says(zone *time.Location) string {
+	return n.says(zone, "the user's", "the user is", "the user has", "the user asks")
+}
+
+// Tells is Says for the user.
+func (n *Next) Tells(zone *time.Location) string {
+	return n.says(zone, "your", "you are", "you have", "you ask")
+}
+
+func (n *Next) says(zone *time.Location, whose, is, has, asks string) string {
+	asked := "it comes in only when " + asks + " for it in a session"
 	if n == nil {
-		return "it waits in the inbox until somebody takes it"
+		return asked
 	}
 	at := ""
 	if n.At != nil {
@@ -147,13 +157,13 @@ func (n *Next) Says(zone *time.Location) string {
 	}
 	switch n.What {
 	case NextTurn:
-		return "it comes in at the user's next turn in its session"
+		return "it comes in with " + whose + " next message in its session"
 	case NextNow:
 		return "it comes in as soon as its session can take it"
 	case NextAt:
 		return "it comes in" + at
 	case NextAsk:
-		return "the user is asked about it as soon as its session is idle"
+		return is + " asked about it as soon as its session is idle"
 	case NextSession:
 		return "a new session opens for it"
 	case NextExpires:
@@ -167,13 +177,13 @@ func (n *Next) Says(zone *time.Location) string {
 	case NextNeedsRestart:
 		return "it comes in once its folder was restarted, which runs under another account"
 	case NextYourAnswer:
-		return "it comes in once the user has answered in its session"
+		return "it comes in once " + has + " answered in its session"
 	case NextWhenOpen:
 		return "it comes in once its session is open"
 	case NextKeptOut:
 		return "it waits: Claude Code's settings for its folder let nothing begin a turn there"
 	}
-	return "it waits in the inbox until somebody takes it"
+	return asked
 }
 
 // APISendArgs are an extension's message. Without ReplyTo and To it belongs to no

@@ -173,7 +173,7 @@ func TestScheduledNoticesTellTogetherAtTheirTime(t *testing.T) {
 // says so.
 func TestANoticeWithoutItsSessionIsShownInTheUsersTurns(t *testing.T) {
 	t.Parallel()
-	const needs = "It needs another session: entry/1 (inbox.notice.show_in) is archived, gone or of another account"
+	const needs = "This notice has no session to be told in: entry/1 is archived, gone or of another account. Set inbox.notice.show_in to another one."
 	for form, shown := range map[string]string{"folded": "Nestbox inbox: 1 unclaimed\nweb/1: one\n" + needs, "table": "Nestbox inbox: 1 unclaimed (web/1)\n" + needs} {
 		w := telling(t, toldInEntry+"format = \""+form+"\"\n")
 		w.open("a", "notes", "1")

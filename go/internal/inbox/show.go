@@ -98,7 +98,9 @@ func (m *Module) show(session, id string, end bool) (texts []string, more string
 			}
 			texts = append(texts, look.Whole(m.lookOf(tx, r.Message, titles[r.Source.ID]),
 				look.Limits{Width: shownWidth, Lines: shownLines, Chars: shownChars, Bare: x.bare},
-				func(id string) string { return "whole: nestbox inbox read " + id }))
+				func(id string) string {
+					return "cut here. Ask Claude for all of it, or run nestbox inbox read " + id
+				}))
 		}
 		return err
 	})
@@ -110,7 +112,7 @@ func (m *Module) show(session, id string, end bool) (texts []string, more string
 		return nil, ""
 	}
 	if n := len(all) - shownMessages; n > 0 {
-		more = "+" + strconv.Itoa(n) + " more: nestbox inbox"
+		more = "+" + strconv.Itoa(n) + " more: ask Claude to show " + plural(n, "it", "them") + ", or run nestbox inbox --all"
 	}
 	if t.shows == nil || len(t.shows) > 8 {
 		t.shows = map[string][]shown{}

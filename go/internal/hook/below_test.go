@@ -149,7 +149,7 @@ func TestWithoutANoticeInTimeTheAnswerIsShownAsItIs(t *testing.T) {
 func TestTheMessagesThatCameInStandAboveTheText(t *testing.T) {
 	lay := coretest.TempLayout(t)
 	for in, want := range map[string]struct{ shown, piece string }{
-		`"index":0,"final":true`:  {"```nestbox\nInbox\n\n<b>one</b>\n```\n\n`````nestbox\na ````b```` ``` c\n`````\n\n+2 more: nestbox inbox\n\nHi \u2028<x>\n\nx", "only"},
+		`"index":0,"final":true`:  {"```nestbox\nInbox\n\n<b>one</b>\n```\n\n`````nestbox\na ````b```` ``` c\n`````\n\n+2 more: ask Claude to show them, or run nestbox inbox --all\n\nHi \u2028<x>\n\nx", "only"},
 		`"index":0,"final":false`: {"", "first"},
 		`"index":3,"final":true`:  {"", "last"},
 	} {
@@ -162,7 +162,7 @@ func TestTheMessagesThatCameInStandAboveTheText(t *testing.T) {
 			reqs := fakeWarden(t, lay, func(req api.Request) (api.Response, bool) {
 				if req.Op == OpNotice {
 					_ = req.DecodeArgs(&asked)
-					r, _ := api.Reply(map[string]any{"text": "x", "more": "+2 more: nestbox inbox",
+					r, _ := api.Reply(map[string]any{"text": "x", "more": "+2 more: ask Claude to show them, or run nestbox inbox --all",
 						"messages": []string{"Inbox\n\n<b>one</b>", "a ````b```` ``` c"}})
 					return r, true
 				}

@@ -493,7 +493,7 @@ func (m *Module) reassign(call *core.Call, a ReassignArgs) {
 		return
 	}
 	if call.Tool != "" {
-		call.Reply(fmt.Sprintf("Message %s was handed over to %s; delivery: %s (%s).", reply.ID, a.To, reply.Delivery, reply.Next.Says(time.Local)))
+		call.Reply(fmt.Sprintf("Message %s was handed over to %s: %s.", reply.ID, a.To, reply.Next.Says(time.Local)))
 		return
 	}
 	call.Reply(reply)

@@ -158,7 +158,7 @@ func TestMoreThanAFewAreNamedInOneLine(t *testing.T) {
 	w.comesIn()
 	r := w.showing("notes", "a", claudeways.Only, true)
 	w.wantShown("the first ones", r, "no. 1", "no. 2", "no. 3", "no. 4", "no. 5")
-	if r.More != "+2 more: nestbox inbox" {
+	if r.More != "+2 more: ask Claude to show them, or run nestbox inbox --all" {
 		t.Errorf("more: %q", r.More)
 	}
 	w.wantShown("all count as shown", w.showing("notes", "a", claudeways.Only, true))

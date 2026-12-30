@@ -268,6 +268,10 @@ func (v *View) Why(d plan.Decision, ok bool) string {
 		return ""
 	case d.Next != nil && len(d.Next.Behind) > 0:
 		return fmt.Sprintf(able.Behind, strings.Join(d.Next.Behind, ", "))
+	case d.Next != nil && d.Next.Why == plan.WhyVain && d.Next.Action == plan.NextTurn:
+		return able.Ended
+	case d.Next != nil && d.Next.Why == plan.WhyVain && d.Session != "":
+		return able.Says(v.c, d.Folder(), d.Next.Why) + ". It also comes in with your next message in its session"
 	case d.Next != nil && d.Next.Why != plan.WhyHeld:
 		return able.Says(v.c, d.Folder(), d.Next.Why)
 	}

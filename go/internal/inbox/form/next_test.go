@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // below gives the lines under a list of rows, each "state next [reason] [to]".
@@ -80,9 +81,9 @@ func TestEveryReasonAndStepHasItsWord(t *testing.T) {
 			t.Errorf("%s: %q", name, word)
 		}
 	}
-	for name := range reasons {
-		if (Unclaimed{Reason: name}).Text("") != reasons[name].word {
-			t.Errorf("%s is %q to its sender and %q in the list", name, Unclaimed{Reason: name}.Text(""), reasons[name].word)
+	for name, r := range reasons {
+		if u := (Unclaimed{Reason: name}); !strings.HasPrefix(u.Tells("", time.UTC), r.word+": ") || strings.Contains(u.Tells("a/1", time.UTC), "..") {
+			t.Errorf("%s is %q in a read and %q in the list", name, u.Tells("a/1", time.UTC), r.word)
 		}
 	}
 }

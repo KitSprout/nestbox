@@ -201,7 +201,7 @@ func (s *sim) step(calm bool) {
 			s.n++
 			rid := strconv.Itoa(s.n)
 			s.h.Signal(f, id, "PostToolUse", map[string]any{"tool_name": "AskUserQuestion",
-				"tool_response": map[string]any{"answers": map[string]string{question.Text(f, 1, "box/web/1"): a}}})
+				"tool_response": map[string]any{"answers": map[string]string{question.Text(1, "web/1"): a}}})
 			text := s.c.Text(hooktext.Request{Event: "PostToolUse", Folder: f, Session: id, Login: true, ID: rid}).Context
 			s.say("%s answers %s -> %.60q", id, a, text)
 			s.note(id, text)

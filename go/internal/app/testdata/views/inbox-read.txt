@@ -4,7 +4,7 @@ From:      docs/1
 State:     unread
 To:        web/1
 Received:  <time>
-Next:      it waits in the inbox until somebody takes it
+Next:      it comes in only when you ask for it in a session
 
 a third message, to delete
 [exit 0]

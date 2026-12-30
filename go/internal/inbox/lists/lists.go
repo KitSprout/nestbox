@@ -65,7 +65,7 @@ var (
 			ccsettings.InboundNeeds+"nestbox sets it for a service, from its next start on, while an item with "+
 			"`automatic`, `scheduled` or `ask_first` counts there and you have not set it yourself. "+ccsettings.InboundLets+"\n\n"+
 			"In the menu of `nestbox settings set` each list has a page, `How messages come in`: its items in words and in order, each to "+
-			"open, carry up or down, or take out, with what it does, how many messages it brings in, and why where it never can."),
+			"open, move up or down, or remove, with what it does, how many messages it brings in, and why where it never can."),
 		settings.Example(`'[{way = "next_turn"}]'`, "Bring each message into the session it was sent to when you next speak there."),
 		settings.Example(`--add '{from = "docs", way = "automatic", session = "notes/3"}'`, "Bring a folder's messages into one session as they arrive."),
 		settings.Example(`--add '{from = "extension:relay", way = "automatic", session = "notes/new"}'`, "Open a new session in the folder for each message of an extension."),

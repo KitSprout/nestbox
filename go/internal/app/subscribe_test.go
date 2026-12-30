@@ -305,7 +305,7 @@ func TestTheTextOfWhatASessionAsksForSaysOnlyWhatIsTrue(t *testing.T) {
 	const (
 		usage  = "\nEach turn uses usage and reads the whole context of git/2 (252k now)."
 		wait14 = "\nThis includes 14 that are waiting, the oldest from 2026-12-01 09:00."
-		opens  = "\nWith this, messages that other sessions send with Claude Code's own tools come into the sessions of git that skip permission questions too."
+		opens  = "\nThis also lets in messages that other sessions send with Claude Code's own tools, in the sessions of git that skip permission questions."
 		not3   = "\nThey no longer come into git/3."
 	)
 	for _, c := range []struct {
@@ -377,7 +377,7 @@ func TestTheTextOfWhatASessionAsksForSaysOnlyWhatIsTrue(t *testing.T) {
 		}, want: "Messages from docs come into git/2 with your next message there.\nClaude tells you about them and does not act on them."},
 		{name: "no longer", how: "data", op: inbox.OpUnsubscribe, host: strings.Replace(kim3, "git/3", "git/2", 1), want: "Messages from person:kim no longer come into git/2 by themselves."},
 		{name: "no longer, and another item takes them", how: "data", op: inbox.OpUnsubscribe, host: strings.Replace(kim3, "git/3", "git/2", 1) + `, { session = "git/4", way = "automatic" }`,
-			want: "Messages from person:kim no longer come into git/2 by themselves.\nBy the next item, messages from anyone start a turn in git/4 as soon as they arrive."},
+			want: "Messages from person:kim no longer come into git/2 by themselves.\nThe next item in the list then counts for them: messages from anyone start a turn in git/4 as soon as they arrive."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -829,7 +829,7 @@ func TestTheEntrysSessionAsksForItsOwnMessages(t *testing.T) {
 		t.Errorf("%s", b)
 	}
 	id, text = a.subscribe("entry/1", inbox.OpUnsubscribe, "")
-	sameText(t, "taken out", text, "Messages from docs no longer come into entry/1 by themselves.\nBy the next item, messages from anyone come into the session each is for with your next message there.")
+	sameText(t, "taken out", text, "Messages from docs no longer come into entry/1 by themselves.\nThe next item in the list then counts for them: messages from anyone come into the session each is for with your next message there.")
 	a.mustYes("entry/1", id)
 }
 
@@ -976,13 +976,14 @@ func TestWhatElseAnItemLetsInIsSaidBeforeAndAfterTheYes(t *testing.T) {
 	if !r.OK || json.Unmarshal(r.Data, &said) != nil {
 		t.Fatalf("%+v", r.Error)
 	}
-	if !strings.Contains(said, "\nWith this, messages that other sessions send with Claude Code's own tools come into the sessions of the entry that skip permission questions too.\n") {
+	if !strings.Contains(said, "\nThis also lets in messages that other sessions send with Claude Code's own tools, in the sessions of the entry that skip permission questions.\n") {
 		t.Errorf("the question: %s", said)
 	}
 	id := said[strings.Index(said, "chg-"):][:8]
 	q := questionOf(t, w, id)
 	r = askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: id, Summary: q.Summary, Details: q.Details})
-	if _ = json.Unmarshal(r.Data, &said); !r.OK || !strings.Contains(said, "messages that other sessions send with Claude Code's own tools come into entry too.") {
+	if _ = json.Unmarshal(r.Data, &said); !r.OK || !strings.Contains(said, "The entry skips permission questions, so nestbox can begin turns there only after a restart; until then messages come in with your next message there. "+
+		"Letting nestbox begin turns in the entry also lets in messages that other sessions send there with Claude Code's own tools.") {
 		t.Errorf("the answer: %s %+v", said, r.Error)
 	}
 }

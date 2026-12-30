@@ -70,9 +70,13 @@ func (w *world) box(folder, session string) {
 
 // answered is the hook's signal of an answer to the box.
 func (w *world) answered(folder, session, a string) {
+	w.answeredTo(question.Text(1, "web/1"), folder, session, a)
+}
+
+func (w *world) answeredTo(asked, folder, session, a string) {
 	w.said(session, 0)
 	w.h.Signal(folder, session, "PostToolUse", map[string]any{"tool_name": "AskUserQuestion",
-		"tool_response": map[string]any{"questions": []any{"Bring it in", "Later"}, "answers": map[string]string{question.Text(folder, 1, "box/web/1"): a}}})
+		"tool_response": map[string]any{"questions": []any{"Bring it in", "Later"}, "answers": map[string]string{asked: a}}})
 }
 
 // answer answers the box and gives what the hook brings with it.
@@ -120,7 +124,7 @@ func TestALineInTheWordsOfAHookThatWokeTheSessionIsTaken(t *testing.T) {
 	w := lineWorld(t, asksFirst)
 	w.woken = true
 	id := w.mustSend("w1", "n1", "the build is red")
-	if text := w.lineTaken("notes", "n1"); !strings.Contains(text, `"notes: 1 message waiting, from web/1. Bring it in now?"`) {
+	if text := w.lineTaken("notes", "n1"); !strings.Contains(text, `"1 message from web/1 is waiting. Bring it in now?"`) {
 		t.Fatalf("the text that asks: %s", text)
 	}
 	w.box("notes", "n1")
@@ -151,7 +155,7 @@ func TestTheUserIsAskedAsSoonAsTheSessionIsIdleAndTheAnswerBringsTheMessagesIn(t
 		t.Fatalf("lines %q", w.lines)
 	}
 	text := w.lineTaken("notes", "n1")
-	if !strings.Contains(text, `"notes: 1 message waiting, from web/1. Bring it in now?"`) || strings.Contains(text, "the build is red") {
+	if !strings.Contains(text, `"1 message from web/1 is waiting. Bring it in now?"`) || strings.Contains(text, "the build is red") {
 		t.Fatalf("the text that asks: %s", text)
 	}
 	w.box("notes", "n1")

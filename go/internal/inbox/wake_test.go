@@ -117,7 +117,7 @@ func TestAQuestionAndANoticeComeByTheWakeToo(t *testing.T) {
 	w := wakeWorld(t, asksFirst)
 	w.mustSend("w1", "n1", "the build is red")
 	w.wantWakes(1, 0, "a question")
-	contains(t, w.woke(702), `"notes: 1 message waiting, from web/1. Bring it in now?"`)
+	contains(t, w.woke(702), `"1 message from web/1 is waiting. Bring it in now?"`)
 }
 
 // Nothing is sent while Claude Code waits for the user.

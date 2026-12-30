@@ -1504,7 +1504,7 @@
     "to": "在略過權限詢問的地方，Claude Code 的設定 `crossSessionInbound` 是 `accept` 時，才會讓 Nestbox 開始回合。只要有 `automatic`、`scheduled` 或 `ask_first` 的項目適用於該服務，而你自己沒有設定它，Nestbox 就會從服務下次啟動起設定它。其他對話以 Claude Code 自己的工具傳送的訊息，之後也會進入略過這些詢問的對話。"
   },
   "folder.deliver/details/6": {
-    "en": "In the menu of `nestbox settings set` each list has a page, `How messages come in`: its items in words and in order, each to open, carry up or down, or take out, with what it does, how many messages it brings in, and why where it never can.",
+    "en": "In the menu of `nestbox settings set` each list has a page, `How messages come in`: its items in words and in order, each to open, move up or down, or remove, with what it does, how many messages it brings in, and why where it never can.",
     "to": "`nestbox settings set` 的選單裡，每份清單都有一頁 `How messages come in`：依順序用文字列出每個項目，可以開啟、上下移動或移除，並說明它的作用、會送進幾則訊息，以及永遠不會生效的原因。"
   },
   "folder.deliver/examples/1": {

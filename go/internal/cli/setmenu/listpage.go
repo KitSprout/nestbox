@@ -151,7 +151,7 @@ func (p *page) list(it *item) {
 			o.Rows = append(o.Rows, e)
 		}
 		if it.parent != nil && l.List != "" {
-			o.More = append(o.More, menu.Entry{Label: "Use the host default", Notes: []string{"This list goes, and the host's counts here again."}})
+			o.More = append(o.More, menu.Entry{Label: "Use the host default", Notes: []string{"This list is deleted; the host default is used here again."}})
 		}
 		did, ok := p.Order(o, &at)
 		if !ok {
@@ -204,7 +204,7 @@ func (l *listing) open(i int) {
 		for j, r := range x.Rows {
 			out.List = append(out.List, menu.Row(j == cur, r.Label, r.Value))
 		}
-		out.List = append(out.List, textfmt.MenuLine{}, menu.Row(cur == len(x.Rows), "Take it out", ""))
+		out.List = append(out.List, textfmt.MenuLine{}, menu.Row(cur == len(x.Rows), "Remove", ""))
 		says := x.Says
 		if cur < len(x.Rows) {
 			says = slices.Concat(says, x.Rows[cur].Notes)

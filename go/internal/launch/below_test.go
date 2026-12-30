@@ -42,13 +42,13 @@ func TestTheHookOfAShownTextIsRegisteredWhileANoticeNeedsIt(t *testing.T) {
 	before := w.serviceFile("web")
 	restarts := len(w.h.Keeper.Sent("restart"))
 	w.below = map[string]bool{"web": true, "docs": true}
-	const says = "Shown below an answer in docs, web only from the next start: until their services start again their sessions show nothing there. Run 'nestbox restart --all' to start again now."
+	const says = "docs and web must restart before the notice is shown below an answer. Run 'nestbox restart --all'; each restarts once it is idle."
 	for _, key := range []string{"inbox.notice.way", "inbox.notice.format", "events.notice.first"} {
 		if got := w.c.SettingSays(key, ""); got != says {
 			t.Errorf("%s: %q", key, got)
 		}
 	}
-	const brings = "You see the messages that come into docs, web only from the next start; until then Claude is given them and you are not shown them. Run 'nestbox restart --all' to start again now."
+	const brings = "docs and web must restart before messages that come in are shown to you; until then only Claude sees them. Run 'nestbox restart --all'; each restarts once it is idle."
 	for _, key := range []string{"defaults.deliver", "folder.deliver"} {
 		if got := w.c.SettingSays(key, "web"); got != brings {
 			t.Errorf("%s: %q", key, got)
@@ -73,7 +73,7 @@ func TestTheHookOfAShownTextIsRegisteredWhileANoticeNeedsIt(t *testing.T) {
 	if exe := w.h.Layout.NestboxExe(w.c.Version()); len(args) != 4 || args[2] != exe || args[3] != "MessageDisplay" || !strings.HasSuffix(args[1].(string), "|| exit 1") {
 		t.Errorf("args %v", args)
 	}
-	if got := w.c.SettingSays("inbox.notice.format", ""); got != "Shown below an answer in docs only from the next start: until its service starts again its sessions show nothing there. Run 'nestbox restart docs' to start again now." {
+	if got := w.c.SettingSays("inbox.notice.format", ""); got != "docs must restart before the notice is shown below an answer. Run 'nestbox restart docs'; it restarts once it is idle." {
 		t.Errorf("one left: %q", got)
 	}
 	w.below = nil

@@ -16,5 +16,5 @@ Replies:
   msg-2  2026-12-31 09:10  extension:notes  Done.
 
 History:
-  2026-12-31 09:00  written entry/1
-  2026-12-31 09:02  state read web/1 answered with msg-2
+  2026-12-31 09:00  written by entry/1
+  2026-12-31 09:02  read by web/1: answered with msg-2

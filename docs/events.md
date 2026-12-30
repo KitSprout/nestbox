@@ -153,7 +153,7 @@ A service's hook program does not run; its sessions keep working as plain Claude
 
 The inbox holds inbox.capacity messages and refuses new ones from sessions, so sessions cannot send until room is made; it closes once the inbox holds fewer.
 
-- Message: `The inbox is full (<capacity> messages) and refuses new ones from sessions: run 'nestbox inbox' to handle some, or raise inbox.capacity.`
+- Message: `The inbox is full (<capacity> messages) and refuses new ones from sessions: mark some read or delete them ('nestbox inbox' lists them), or raise inbox.capacity.`
 - In status: `inbox full`
 - Module: inbox
 
