@@ -200,7 +200,9 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 	o.steerSwitch("")
 
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
-	ends()
+	if out := ends(); !strings.Contains(out, "ci rests: ") || !strings.Contains(out, "change it there.") {
+		t.Errorf("the command does not say what became of the extension:\n%s", out)
+	}
 	o.startedOnceOn(newVersion)
 	if says := o.updateSays(); !strings.Contains(says, "last switch: "+oldVersion+" to "+newVersion+", ") {
 		t.Errorf("update says %q", says)

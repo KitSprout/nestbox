@@ -541,7 +541,7 @@ func TestAnInstallNamesTheExtensionsThatRest(t *testing.T) {
 	if _, err := m.change(); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, m.warn.String(), "notes 1.2.0 rests until it is updated: interface 1 is not served by this version. Then run 'nestbox extensions update notes'.\n")
+	contains(t, m.warn.String(), "notes 1.2.0 rests until it is updated: interface 1 is not served by this version; nestbox updates it after the switch where a version is out.\n")
 	if j := m.journal(); len(j.Extensions) != 1 || j.Extensions[0].Name != "notes" {
 		t.Errorf("the journal names %v", j.Extensions)
 	}

@@ -120,6 +120,8 @@ type book struct {
 	// nil until the module has started.
 	channels *channel.Channels
 	health   *health
+	// after says what became of the extensions after a switch; nil until the module has started.
+	after func() extform.AfterSwitch
 	// said is what runs said of themselves and is not written yet.
 	said map[string]extform.Says
 }
@@ -587,4 +589,11 @@ func (b *book) Failing() []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+func (b *book) AfterSwitch() extform.AfterSwitch {
+	if b.after == nil {
+		return extform.AfterSwitch{}
+	}
+	return b.after()
 }

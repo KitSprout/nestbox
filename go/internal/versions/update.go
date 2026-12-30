@@ -33,7 +33,8 @@ func declareUpdate(d *decl.Decl) {
 			"first, then every service restarts together, that of the folder that asked last, and turns in progress are interrupted. " +
 			"An update that waits for idle folders is finished at once.\n\n" +
 			"A new nestbox is fetched and checked while everything runs, and the extensions that cannot run on it and the folders at " +
-			"work are named. Until the switch begins Ctrl+C cancels the update, with exit code 1, and a restart of nestbox ends it; " +
+			"work are named. Those extensions are updated after the switch, one after the other, where a version is out that runs " +
+			"and brings nothing to decide; the command says what became of each. Until the switch begins Ctrl+C cancels the update, with exit code 1, and a restart of nestbox ends it; " +
 			"after that Ctrl+C ends the command alone. A version that needs all services stopped, as `nestbox version` then says, is " +
 			"never taken by itself, only by this command and the tool update_run. When the switch does not work, the earlier version " +
 			"runs again on its data as it was.\n\n" +

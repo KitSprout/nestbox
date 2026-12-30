@@ -41,6 +41,30 @@ type SecretsArgs struct {
 	Values map[string]string `json:"values" doc:"by the setting's key, the value typed; it is kept in a file that only the user reads, and in no record"`
 }
 
+// OpAfterSwitch answers what becomes of the extensions after a switch of versions.
+const OpAfterSwitch = "extension_after_switch"
+
+// AfterSwitch is what became of the extensions that rested after a switch that the user
+// asked for, since the version switched to did not run them.
+type AfterSwitch struct {
+	// Switch is the id of that switch, "" for none since nestbox started; Over says that
+	// each of them was gone through.
+	Switch string    `json:"switch"`
+	Over   bool      `json:"over"`
+	Rows   []Brought `json:"rows"`
+	// Changing are the extensions that a change prepares or switches now, a row's or not.
+	Changing []string `json:"changing"`
+}
+
+// Brought is one of them.
+type Brought struct {
+	Name string `json:"name"`
+	// Runs says that it was updated and runs again. Text says so, or why it rests and what
+	// to do, as sentences.
+	Runs bool   `json:"runs"`
+	Text string `json:"text"`
+}
+
 const (
 	KindAdd    = "extension_add"
 	KindUpdate = "extension_update"

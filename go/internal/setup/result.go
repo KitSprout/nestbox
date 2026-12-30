@@ -39,6 +39,11 @@ func (st *state) conclude(ctx context.Context, quiet bool) (err error) {
 			}
 		}
 	}()
+	defer func() {
+		if err == nil && st.Switched {
+			st.followExtensions(ctx)
+		}
+	}()
 	switch {
 	case st.PlatformStarts:
 		st.end(outcome.AlreadyInstalled, "nestbox is already installed; the platform starts it.")
