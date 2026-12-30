@@ -118,7 +118,7 @@ func (o *older) updateRun(want ...string) (ends func() string) {
 		default:
 		}
 		j := o.journal()
-		return j != nil && j.ID != before && j.Caller == switchlog.CallerUpdate && j.Changed()
+		return j != nil && j.ID != before && j.Caller == switchlog.CallerUpdate && taken(j)
 	})
 	if !begun {
 		o.t.Fatalf("no switch began\n%s", o.logLines("nestbox.", "claude.", "switch.", "keeper."))
