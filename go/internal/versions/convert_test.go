@@ -332,7 +332,7 @@ func TestTheFirstStartAfterTheConversionBeginsNoUpdateOfItsOwn(t *testing.T) {
 			}
 			sites.SetChannel("latest", triedV)
 			own.Publish("0.5.1", []byte("#!/bin/sh\necho nestbox 0.5.1\n"))
-			m := New(Options{Nestbox: []nestbox.Option{nestbox.WithSite(own.URL, fakerelease.NestboxRepo, own.Pub, own.Client())}, Claude: []claude.Option{
+			m := New(Options{Nestbox: []nestbox.Option{nestbox.WithSite(own.URL, fakerelease.NestboxRepo, own.Pub, own.Client()), readsProgram}, Claude: []claude.Option{
 				claude.WithDist(func(c core.Core) (download.Dist, error) {
 					return download.New(sites.Config(t, c.Layout(), platform, c.Clock(), c.Log()))
 				}),

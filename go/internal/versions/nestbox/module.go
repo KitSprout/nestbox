@@ -177,6 +177,12 @@ func WithoutKeys() Option {
 // has to come online; the test build sets it. Zero or less means 1.
 func WithTimerScale(f float64) Option { return func(m *Part) { m.scale = f } }
 
+// WithReadExe replaces how a fetched program is asked what it is (placing.ReadExe, which
+// starts it).
+func WithReadExe(f func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error)) Option {
+	return func(m *Part) { m.readExe = f }
+}
+
 // WithSetSize gives how many bytes the copy of the stored data holds that is
 // made before a conversion, by which the free disk is judged.
 func WithSetSize(f func(layout.Layout) (int64, error)) Option {

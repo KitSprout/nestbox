@@ -31,7 +31,7 @@ type lineSession struct {
 	root    string // where its hook logs and is told what to do
 	log     string // each hook call: its event and its input
 	calls   string // a file for each hook call, made as it begins, named by its number
-	answers string // what the hook does (see hookScript)
+	answers string // what the hook does (see testdata/hook.sh)
 	pid     int
 }
 
@@ -45,29 +45,16 @@ var everyHook = func() (out []HookOn) {
 	return out
 }()
 
-// hookScript is the hook of every session of lines, one file for all: macOS
-// examines a program it has not seen for a third of a second, one after the other.
-// LINES_OF_TEST names the folder of its session, where it logs its event and input; the
-// files of the folder answers say what else it does: <Event>.hold makes it wait for
-// <Event>.go, <Event> is what it prints, only for an input that holds the text of
-// <Event>.when where that is there, and <Event>.exit is its exit code.
-const hookScript = `#!/bin/sh
-in=$(cat)
-a="$LINES_OF_TEST/answers/$2"
-printf '%s %s\n' "$2" "$in" >> "$LINES_OF_TEST/hooks.log"
-: > "$LINES_OF_TEST/calls/$(($(wc -l < "$LINES_OF_TEST/hooks.log")))"
-if [ -f "$a.hold" ]; then
-  while [ -f "$a.hold" ] && [ ! -f "$a.go" ]; do sleep 0.02; done
-fi
-if [ -f "$a" ]; then
-  if [ ! -f "$a.when" ] || printf '%s' "$in" | grep -qF "$(cat "$a.when")"; then cat "$a"; fi
-fi
-[ -f "$a.exit" ] && exit "$(cat "$a.exit")"
-exit 0
-`
-
-// hookFile is the file of hookScript; TestMain writes and removes it.
-var hookFile string
+// hookFile is testdata/hook.sh, the hook of every session of lines, with its whole path.
+// It is never written anew: macOS looks at a new program file for seconds when it is first
+// started, and every test here would wait for that.
+var hookFile = func() string {
+	path, err := filepath.Abs(filepath.Join("testdata", "hook.sh"))
+	if err != nil {
+		panic(err)
+	}
+	return path
+}()
 
 // newLineSession is what a session of lines needs before it is opened.
 func newLineSession(t *testing.T) *lineSession {
