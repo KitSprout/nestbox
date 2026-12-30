@@ -104,6 +104,10 @@ func updateRun(r *console.Run, c console.Command, p console.Parsed) int {
 		f.before = j.ID
 	}
 	resp, err := f.call(op.Name, args)
+	resp, err, ended := f.inTheGap(op.Name, args, resp, err)
+	if ended {
+		return f.switched()
+	}
 	if cannotUpdate(resp, err) {
 		if code, done := f.byInstall(); done {
 			return code

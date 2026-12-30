@@ -37,18 +37,31 @@ type updates struct {
 	away      int  // how many cancels find no warden
 	cancels   int
 	now       string            // the answer of update_run
+	gap       int               // how many of the first requests for the update find no warden, as those for the versions meanwhile
+	onGap     func(int)         // called at each of them, counted from 1
+	runs      int               // the requests for the update
 	versions  []api.VersionForm // the answers of version_show, the last one for good
 }
 
 func (u *updates) Call(req api.Request) (api.Response, error) {
 	switch req.Op {
 	case "update_run":
+		u.runs++
+		if u.runs <= u.gap {
+			if u.onGap != nil {
+				u.onGap(u.runs)
+			}
+			return gone()
+		}
 		return api.Response{V: 1, OK: true, Data: json.RawMessage(u.now)}, nil
 	case "update_follow":
 		return u.step()()
 	case "extension_after_switch":
 		return api.Reply(extform.AfterSwitch{Switch: "sw-2", Over: true, Rows: u.after})
 	case "version_show":
+		if u.runs < u.gap {
+			return gone()
+		}
 		return api.Reply(u.shown())
 	case "update_cancel":
 		u.mu.Lock()
@@ -114,6 +127,8 @@ type runOf struct {
 	journal   func(l layout.Layout, step int) // called before each step
 	before    func(layout.Layout)             // called before the command
 	args      []string
+	gap       int
+	onGap     func(layout.Layout, int)
 	alone     bool // the command waits with one timer at a time, as during the switch
 }
 
@@ -121,6 +136,9 @@ func (o runOf) run(t *testing.T) (result, *updates) {
 	t.Helper()
 	w := newWarden(t)
 	u := &updates{warden: w, cancelled: o.cancelled, away: o.away, now: nowAnswer, versions: o.versions, after: o.after}
+	if u.gap = o.gap; o.onGap != nil {
+		u.onGap = func(n int) { o.onGap(w.h.Layout, n) }
+	}
 	if o.now != "" {
 		u.now = o.now
 	}

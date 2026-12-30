@@ -264,7 +264,8 @@ func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
 
 // Somebody had written the name of now beside the one of then, where it had no
 // effect. An edit of it alone, undone after the conversion, leaves the value that
-// was in force all the while, which has that name now; the rest is undone. The cases
+// was in force all the while, which has that name now; the rest is undone, and where
+// there is no rest the undoing is refused. The cases
 // that begin with the same file were recorded on one host.
 //
 //gate:slow it converts the data of a release for each of the files
@@ -337,15 +338,19 @@ func TestUndoingAnEditOfANameThatHadNoEffectLeavesTheValueInForce(t *testing.T) 
 			if c.change.state == "applied" {
 				r := asked(t, w, coredecl.OpRevert, change.IDArgs{ID: id})
 				var p change.Proposed
-				if !r.OK || json.Unmarshal(r.Data, &p) != nil {
+				switch {
+				case !c.mode: // it changed nothing else, so nothing is left to undo
+					if r.OK || r.Error.Code != "not_revertible" || !strings.Contains(r.Error.Message, "changed nothing, so there is nothing to undo") {
+						t.Fatalf("the revert of an edit without effect: %+v", r)
+					}
+				case !r.OK || json.Unmarshal(r.Data, &p) != nil:
 					t.Fatalf("%+v", r.Error)
-				}
-				if strings.Contains(p.Statement, "extra_flags") {
+				case strings.Contains(p.Statement, "extra_flags"):
 					t.Errorf("the revert says %q", p.Statement)
 				}
 				id = p.ID
 			}
-			if rec := recordOf(t, w, id); rec.State != "applied" { // one that changes nothing needs no yes
+			if id != "" {
 				confirmChange(t, w, id)
 			}
 			if got, want := filesOf(t, lay)[hostInData], strings.Replace(before, planLine, "", 1); got != want {

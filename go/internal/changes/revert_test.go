@@ -2,6 +2,7 @@ package changes_test
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -176,5 +177,40 @@ func TestRevertingAHandEditRecordedWithoutItsKeysIsRefusedAndNamesTheFile(t *tes
 	if r.OK || r.Error == nil || r.Error.Code != "not_revertible" ||
 		!strings.Contains(r.Error.Message, "recorded without its keys") || !strings.Contains(r.Error.Message, "folders.toml") {
 		t.Fatalf("the revert of a record with no keys: %+v", r)
+	}
+}
+
+// A hand edit that changed no setting, a comment, has nothing to put back: its revert
+// is refused as that of any change that changed nothing, and is not told as applied.
+func TestRevertingAHandEditOfACommentIsRefused(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	rows := func() []string {
+		var l change.ListReply
+		w.Decode(w.Call(coretest.Other(), false, coredecl.OpList, map[string]bool{"all": true}), &l)
+		var ids []string
+		for _, c := range l.Changes {
+			ids = append(ids, c.ID)
+		}
+		return ids
+	}
+	edited := readFile(t, w.Layout.HostSettings()) + "# mine\n"
+	before := len(rows())
+	writeFile(t, w.Layout.HostSettings(), edited)
+	w.Advance(6 * time.Second)
+	had := rows()
+	if len(had) != before+1 {
+		t.Fatalf("the edit has no row of its own: %q", had)
+	}
+	r := w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: had[0]})
+	if r.OK || r.Error == nil || r.Error.Code != "not_revertible" ||
+		r.Error.Message != "Change "+had[0]+" changed nothing, so there is nothing to undo." {
+		t.Errorf("the revert of an edit that changed no setting: %+v", r)
+	}
+	if now := rows(); !slices.Equal(now, had) {
+		t.Errorf("the rows are %q, were %q", now, had)
+	}
+	if got := readFile(t, w.Layout.HostSettings()); got != edited {
+		t.Errorf("the file has changed:\n%s", got)
 	}
 }
