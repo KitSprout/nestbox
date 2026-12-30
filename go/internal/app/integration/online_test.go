@@ -24,7 +24,8 @@ import (
 // claudeHost is a host whose verified Claude Code is the stand-in,
 // steered by c: the system service is started once so the warden makes its
 // database, stopped, the stand-in recorded as the verified version, and
-// started again. The host entry's service then runs the stand-in.
+// started again. The host entry's service then runs the stand-in, and the warden
+// answers commands.
 func claudeHost(t *testing.T, c fakeclaude.Control, extraEnv ...string) (*host, string) {
 	t.Helper()
 	m, records, exe := claudeFiles(t, c, extraEnv...)
@@ -33,6 +34,7 @@ func claudeHost(t *testing.T, c fakeclaude.Control, extraEnv ...string) (*host, 
 	m.stopSystemService()
 	under.plantVerifiedClaude(t, m.home, exe)
 	m.startSystemService()
+	m.waitStatus()
 	return m, records
 }
 
