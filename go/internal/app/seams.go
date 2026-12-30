@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/download"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/asking"
+	"nestbox/internal/launch"
 	"nestbox/internal/online"
 	"nestbox/internal/releases"
 	"nestbox/internal/versions"
@@ -50,6 +51,11 @@ const unraidRootEnv = "NESTBOX_TEST_UNRAID_ROOT"
 // write path, for the scenarios that come before any sending tool. Read only
 // in the test build.
 const inboxDropEnv = "NESTBOX_TEST_INBOX_DROP"
+
+// openSessionsEnv is a folder in which sessions are asked for that the warden opens in
+// Claude Code's background (launch.WithRequests), since nothing in the program asks for
+// one yet. Read only in the test build.
+const openSessionsEnv = "NESTBOX_TEST_OPEN_SESSIONS"
 
 // questionQuickEnv is a length of time that stands for the times after which the
 // inbox looks at a session again: a scenario cannot wait an hour. Read only in the test
@@ -116,6 +122,11 @@ func wardenModules(getenv func(string) string, test bool) (mods []core.Module, s
 			if sc := wardenScale(getenv, true); sc != 1 {
 				mods[i] = online.New(online.WithTimerScale(sc))
 				standIns = append(standIns, online.Name)
+			}
+		case *launch.Module:
+			if dir := getenv(openSessionsEnv); dir != "" {
+				mods[i] = launch.New(launch.WithRequests(dir))
+				standIns = append(standIns, launch.Name)
 			}
 		case *inbox.Module:
 			if dir := getenv(inboxDropEnv); dir != "" {

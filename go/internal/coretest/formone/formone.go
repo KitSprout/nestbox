@@ -46,6 +46,7 @@ INSERT INTO waits_was SELECT service_name, kind, module, name, reason, data, sin
 DROP TABLE waits;
 DROP TABLE services;
 ALTER TABLE waits_was RENAME TO waits;
+DROP TABLE launch_sessions;
 CREATE TABLE launch_files_was (folder TEXT PRIMARY KEY, content BLOB NOT NULL);
 INSERT INTO launch_files_was SELECT service_name, content FROM launch_files;
 DROP TABLE launch_files;

@@ -675,8 +675,8 @@ func TestTheModulesDeclarationsAreValidAndTheKeysHaveTheirDefaults(t *testing.T)
 			t.Errorf("%s: %q, want %q", key, got[key], want)
 		}
 	}
-	if len(d.Limits()) == 0 || len(d.Tables()) != 1 {
-		t.Error("limits and the table are declared")
+	if len(d.Limits()) == 0 || len(d.Tables()) != 2 {
+		t.Error("limits and the tables are declared")
 	}
 }
 
