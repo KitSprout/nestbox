@@ -241,12 +241,13 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const rebooted, slow = "cut off by a reboot", "the services slow to come online"
+	const rebooted, slow, joined = "cut off by a reboot", "the services slow to come online", "asked for while it is made by itself"
 	for name, run := range map[string][]string{
 		"by itself": nil,
 		"asked for": {"update"},
 		rebooted:    {"update"},
 		slow:        {"update"},
+		joined:      nil,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -268,6 +269,17 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 				}
 				if name != rebooted {
 					m.confirmAtTerminal(run...)
+				}
+			}
+			if name == joined {
+				if !eventually(func() bool { // on trial, with no service on it yet
+					j, err := switchlog.Read(m.p.layout(m.home).SwitchJournal())
+					return err == nil && j != nil && j.Changed()
+				}) {
+					t.Fatalf("no update began\n%s", m.logLines("nestbox.", "keeper."))
+				}
+				if out, code := m.onTerminal("update"); code != 0 || !strings.Contains(out, "nestbox is updated from "+oldVersion+" to "+newVersion+".") {
+					t.Errorf("nestbox update beside it: exit %d\n%s", code, out)
 				}
 			}
 			if name == rebooted {

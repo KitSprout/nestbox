@@ -12,9 +12,11 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/jobs"
+	"nestbox/internal/coretest"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/placing"
+	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/items"
@@ -201,21 +203,69 @@ func TestUpdateRunFinishesTheUpdateThatWaitsAtOnce(t *testing.T) {
 	}
 }
 
-// Beside any other switch under way nestbox update changes nothing and names it, also one to
-// the version that it would take.
+// An update to the version that nestbox update would take is under way already, by itself or
+// asked for elsewhere: the command follows that one. One by itself, on trial in its warden
+// still, waits for no idle folder once that is over.
+func TestUpdateRunFollowsAnUpdateToTheSameVersion(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{journal: journalAt(switchlog.KindRolling, switchlog.CallerAutomatic, switchlog.StageWarden)})
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.busy(true, "a")
+	e.updateNow()
+	if p := e.progress(); p.Outcome != outcomeStarted || p.Switch != "sw-1" || p.To != "1.1.0" || !slices.Equal(p.Lines, []string{"Working now and interrupted by the update: a."}) {
+		t.Errorf("on trial by itself: %+v", p)
+	}
+	e.wantProceeds("during the trial", 0)
+	e.Restart()
+	j := atServices()
+	e.SwitchGoesTo(j)
+	e.Settle()
+	e.wantProceeds("once the services come over", 1)
+	if m, _ := e.Keeper.Last(ipc.TypeSwitchProceed); m.Asked == nil || m.Asked.Type != switchlog.AskedByTerminal {
+		t.Errorf("the keeper was told %+v", m.Asked)
+	}
+
+	e = newEnv(t, setup{version: "1.1.0", plugin: "1.1.0", journal: askedAt(switchlog.StageServices, ""), held: []string{"a", core.EntryFolder}})
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.updateNow()
+	if p := e.progress(); p.Outcome != outcomeStarted || p.Switch != "sw-1" || len(p.Lines) != 0 || e.m.st.Forced != "" {
+		t.Errorf("asked for elsewhere: %+v, kept %q", p, e.m.st.Forced)
+	}
+}
+
+// The keeper has an update by itself, and the warden before it still runs: that is followed too.
+func TestUpdateRunFollowsAnUpdateThatTheKeeperHasJustTaken(t *testing.T) {
+	t.Parallel()
+	for caller, follows := range map[string]bool{switchlog.CallerAutomatic: true, switchlog.CallerUpdate: true, switchlog.CallerInstall: false} {
+		e := newEnv(t, setup{update: "nestbox = \"off\"\n"})
+		e.site.Publish("1.1.0", script("1.1.0"))
+		j := journalAt(switchlog.KindRolling, caller, switchlog.StageWarden)
+		self := switchlog.Self(proc.System())
+		j.Driver = &self
+		coretest.PlantJournal(t, e.Layout, j)
+		e.updateNow()
+		p := e.progress()
+		if follows && (p.Outcome != outcomeStarted || p.Switch != "sw-1") ||
+			!follows && (p.Code != switchlog.CodeRunning || p.Error != "Another switch, to nestbox 1.1.0, is under way (warden).") {
+			t.Errorf("begun by %s: %+v", caller, p)
+		}
+		if len(e.tried()) != 0 {
+			t.Errorf("begun by %s: another one is begun: %v", caller, e.tried())
+		}
+	}
+}
+
+// Beside any other switch under way nestbox update changes nothing and names it.
 func TestUpdateRunNamesTheSwitchUnderWay(t *testing.T) {
 	t.Parallel()
-	automatic := journalAt(switchlog.KindRolling, switchlog.CallerAutomatic, switchlog.StageWarden)
-	for name, j := range map[string]*switchlog.Journal{"on trial by itself": automatic, "asked for": askedAt(switchlog.StageServices, "")} {
-		e := newEnv(t, setup{version: "1.1.0", plugin: "1.1.0", journal: j, held: []string{"a", core.EntryFolder}})
-		e.site.Publish("1.1.0", script("1.1.0"))
-		e.updateNow()
-		if p := e.progress(); p.Outcome != outcomeFailed || p.Code != switchlog.CodeRunning || !strings.HasPrefix(p.Error, "Another switch, to nestbox 1.1.0, is under way (") {
-			t.Errorf("%s: %+v", name, p)
-		}
-		if e.m.st.Forced != "" {
-			t.Errorf("%s: kept for later: %+v", name, e.m.st)
-		}
+	e := newEnv(t, setup{version: "1.1.0", plugin: "1.1.0", journal: journalAt(switchlog.KindRolling, switchlog.CallerInstall, switchlog.StageWarden), held: []string{"a", core.EntryFolder}})
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.updateNow()
+	if p := e.progress(); p.Outcome != outcomeFailed || p.Code != switchlog.CodeRunning || !strings.HasPrefix(p.Error, "Another switch, to nestbox 1.1.0, is under way (") {
+		t.Errorf("%+v", p)
+	}
+	if e.m.st.Forced != "" {
+		t.Errorf("kept for later: %+v", e.m.st)
 	}
 }
 

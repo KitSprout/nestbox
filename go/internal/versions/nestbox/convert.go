@@ -190,18 +190,20 @@ func (m *Part) handed(j *switchlog.Journal) {
 }
 
 // nothingNew ends the run that found nothing to update to. An update to this very
-// version whose services come over is made at once instead of waiting for idle folders, any
+// version that is under way is followed, and made at once instead of waiting for idle folders, any
 // other switch under way is named, and a service that still runs the version before moves.
 func (m *Part) nothingNew() {
 	r := m.run
 	switch j := m.c.Facts().Switching(); {
 	case m.brings() != nil:
-		r.p.To, r.p.Interrupts = j.To, m.working(false)
 		if job := m.jobBefore(); job != "" {
 			r.p.Lines = append(r.p.Lines, "Waiting for "+api.JobEnd(job)+".")
 		}
-		m.nameInterrupts()
-		m.handed(j)
+		m.join(j)
+		return
+	case m.joins(j, m.c.Version()):
+		m.join(j)
+		return
 	case j != nil:
 		r.p.To = j.To
 		m.fail(switchlog.CodeRunning, "Another switch, to nestbox %s, is under way (%s).", j.To, j.Stage)
@@ -214,6 +216,31 @@ func (m *Part) nothingNew() {
 		m.changed()
 	}
 	m.hurryWaiting()
+}
+
+// joins says whether the switch j, which is under way, is an update to the version v that an
+// update asked for would take: it is followed then, whoever began it. An install says itself
+// how it ends.
+func (m *Part) joins(j *switchlog.Journal, v string) bool {
+	return j != nil && j.To == v && j.Result == nil && (j.Caller == switchlog.CallerAutomatic || j.Caller == switchlog.CallerUpdate) &&
+		(j.ToSettle() == "" || m.unsent > 0 || m.unsentOut)
+}
+
+// join has the run follow the update j to its end. One by itself waits for no idle folder
+// from here on; a trial that it is in ends first.
+func (m *Part) join(j *switchlog.Journal) {
+	r := m.run
+	r.p.To = j.To
+	if j.Caller == switchlog.CallerAutomatic && (j.Stage == switchlog.StageWarden || j.Stage == switchlog.StageServices) {
+		r.p.Interrupts = m.working(false)
+		m.nameInterrupts()
+	}
+	m.handed(j)
+	if j.Caller == switchlog.CallerAutomatic {
+		m.askAtOnce(j.To, m.askedRun())
+		m.saveState()
+		m.advance()
+	}
 }
 
 // nameInterrupts adds the line that names the folders whose turns the run interrupts.
@@ -348,7 +375,8 @@ func below(version, lowest string) bool {
 	return lowest != "" && releases.ValidVersion(version) && releases.Compare(version, lowest) < 0
 }
 
-// otherSwitch ends the run when a switch of nestbox is under way already, or
+// otherSwitch ends the run when a switch of nestbox is under way already, which it joins
+// where that is an update to the same version, or
 // when that cannot be told for now: its journal is not written over.
 func (m *Part) otherSwitch() bool {
 	if m.up != nil && !m.up.run {
@@ -363,6 +391,10 @@ func (m *Part) otherSwitch() bool {
 	j := switchlog.Current(path)
 	if j == nil || m.up != nil && m.up.j.ID == j.ID || j.WaitsIdle() { // the keeper gives the place of one that waits to this
 		return false
+	}
+	if m.joins(j, m.run.p.To) {
+		m.join(j)
+		return true
 	}
 	settle := j.ToSettle()
 	if m.unsent > 0 || m.unsentOut { // this warden sends it
