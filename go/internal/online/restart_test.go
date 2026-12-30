@@ -444,3 +444,34 @@ func TestARestartOfOneFolderWaitsForNoJob(t *testing.T) {
 		f.online("a")
 	}
 }
+
+// A restart at once is said to be one, also where what the service starts with is read again
+// first: it is carried out after that, idle or not.
+func TestARestartAtOnceIsNotSaidToWaitForIdle(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	f.w.busy("a")
+	var read func()
+	f.w.c.Contribute(core.StartInput(func(done func()) bool { read = done; return true }))
+	ask := func(now bool) (r RestartReply) {
+		t.Helper()
+		f.h.Decode(f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a", Now: now}), &r)
+		return r
+	}
+	if r := ask(false); !r.Waiting || r.Text() != "a restarts once it is idle.\n" {
+		t.Errorf("once it is idle: %+v", r)
+	}
+	pid := f.service("a").PID
+	if r := ask(true); r.Waiting || r.Text() != "a is restarting.\n" {
+		t.Errorf("at once: %+v", r)
+	}
+	if read == nil {
+		t.Fatal("nothing was read first")
+	}
+	read()
+	f.h.Settle()
+	if f.service("a").PID == pid {
+		t.Error("it did not restart")
+	}
+}
