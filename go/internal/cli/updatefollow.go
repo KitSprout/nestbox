@@ -408,6 +408,9 @@ func (f *updateFollower) ended(j *switchlog.Journal) int {
 	if why == "" {
 		why = strings.ReplaceAll(r.Code, "_", " ")
 	}
+	if r.Outcome == switchlog.OutcomeFailed && r.Code == switchlog.CodeCutOff { // the keeper never got it
+		return f.failed(r.Stage, r.Code, fmt.Sprintf("the update to %s was dropped: %s.", j.To, why))
+	}
 	runs := " runs on."
 	if r.Outcome == switchlog.OutcomeReturned {
 		runs = " runs again."
