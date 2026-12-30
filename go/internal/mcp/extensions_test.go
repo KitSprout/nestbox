@@ -50,6 +50,9 @@ esac
 // session of web that the user lets run its actions while allowed says so.
 func orders(t *testing.T, lay layout.Layout, allowed func() bool) func(api.Request) (api.Response, bool) {
 	return func(req api.Request) (api.Response, bool) {
+		if req.Op == extension.OpRunEnded {
+			return api.Response{V: api.Version, OK: true, Data: json.RawMessage("{}")}, true
+		}
 		var a extension.RunArgs
 		if err := req.DecodeArgs(&a); err != nil || req.Op != extension.OpRun {
 			t.Errorf("asked for %s: %v", req.Op, err)
@@ -301,7 +304,9 @@ func TestAnActionRunsOnlyWhereTheUserLetIt(t *testing.T) {
 		text != `{"schema":1,"text":"session of web, studio/web/2: 15 a b --x\n"}` {
 		t.Errorf("an action allowed: %s", text)
 	}
-	if reqs := got(); len(reqs) != 3 || !strings.HasPrefix(string(reqs[0].Args), `{"extension":"demo","command":"issue add","input":{"n":1},"dir":"/`) {
+	// The end of what ran is told, by the request that it was asked for with.
+	if reqs := got(); len(reqs) != 5 || !strings.HasPrefix(string(reqs[0].Args), `{"extension":"demo","command":"issue add","input":{"n":1},"dir":"/`) ||
+		reqs[2].Op != extension.OpRunEnded || string(reqs[2].Args) != `{"extension":"demo","run":"`+reqs[1].CID+`"}` || reqs[4].Op != extension.OpRunEnded {
 		t.Errorf("the warden was asked %+v", reqs)
 	}
 	for args, want := range map[string]string{`{"n": 9}`: "nine is too many", `{}`: "missing <n>", `{"n": "x"}`: "not a number",

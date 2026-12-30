@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/answers"
 	"nestbox/internal/sysservice"
 )
 
@@ -58,7 +59,7 @@ func TestUninstallTakesBackOnlyTheConsentAndTrustInstallWroteAndTheSystemService
 	if !fileExists(m.lay.Data) || !fileExists(m.lay.Entry) {
 		t.Error("the data location or the entry's folder is gone without --purge")
 	}
-	for _, name := range []string{sysservice.SpecRow, writtenConsent, writtenEntryTrst, stepSystemService} {
+	for _, name := range []string{sysservice.SpecRow, answers.WrittenConsent, answers.WrittenEntryTrust, stepSystemService} {
 		if _, ok := m.rows("")[name]; ok {
 			t.Errorf("the row %s is still recorded after uninstall", name)
 		}

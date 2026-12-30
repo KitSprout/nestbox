@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/records"
 )
 
 // withPlugin is an installed host whose sessions opened by hand have nestbox's plugin.
@@ -115,7 +116,7 @@ func TestAnUninstallCutOffTakesThePluginOutWhole(t *testing.T) {
 	m := withPlugin(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	m.claude.onPlugin = func(...string) { cancel() }
-	st := &state{cfg: m.cfg, rec: records{clk: m.cfg.Clock}, removal: &UninstallOptions{}}
+	st := &state{cfg: m.cfg, rec: records.Table{Clk: m.cfg.Clock}, removal: &UninstallOptions{}}
 	done, err := st.openRecords(false)
 	if err != nil {
 		t.Fatal(err)

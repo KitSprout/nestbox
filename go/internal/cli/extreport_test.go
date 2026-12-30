@@ -19,13 +19,12 @@ import (
 
 // reportWarden answers what the commands ask of the warden about reports.
 type reportWarden struct {
-	down    bool
-	changed []string
-	tried   extension.ReportTried
-	asked   int
-	since   []string
-	sent    []extension.ReportSendArgs
-	hold    chan struct{} // when set, the outcome comes once it is closed
+	down  bool
+	tried extension.ReportTried
+	asked int
+	since []string
+	sent  []extension.ReportSendArgs
+	hold  chan struct{} // when set, the outcome comes once it is closed
 }
 
 func (w *reportWarden) Call(req api.Request) (api.Response, error) {
@@ -33,13 +32,6 @@ func (w *reportWarden) Call(req api.Request) (api.Response, error) {
 		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
 	}
 	switch req.Op {
-	case extension.OpServiceStop:
-		return api.Reply(struct{}{})
-	case extension.OpChanged:
-		var a extension.ChangedArgs
-		_ = req.DecodeArgs(&a)
-		w.changed = append(w.changed, a.Extension)
-		return api.Reply(struct{}{})
 	case extension.OpReportTried:
 		if w.hold != nil {
 			<-w.hold
@@ -100,8 +92,8 @@ func TestAddWithAReportSaysWhatGoesOutAndHowTheFirstEnded(t *testing.T) {
 		t.Fatalf("add: %d %q\n%s", code, errOut, out)
 	}
 	c := choiceOf(t, env, "ship")
-	if c == nil || !c.On || c.Every != time.Hour || strings.Join(w.changed, " ") != "ship" {
-		t.Fatalf("the record %+v, told %v", c, w.changed)
+	if c == nil || !c.On || c.Every != time.Hour {
+		t.Fatalf("the record %+v", c)
 	}
 	// Changing the interval of one that is taken waits for nothing.
 	asked := w.asked
@@ -176,7 +168,7 @@ func TestReportShowsWhichExtensionsGetItAndSendSaysHowItEnded(t *testing.T) {
 }
 
 func TestAnUpdateThatBringsAReportShowsWhatGoesOutAndAsks(t *testing.T) {
-	env, w := shipping(t)
+	env, _ := shipping(t)
 	home := env.Layout.Home
 	env.Environ = func() []string { return testGitEnv(home) }
 	repo := home + "/repo"
@@ -191,9 +183,8 @@ func TestAnUpdateThatBringsAReportShowsWhatGoesOutAndAsks(t *testing.T) {
 	tagged(t, repo, "1.1.0", manifest("1.1.0", `, "report": {"every": "2h", "run": ["sh"]}`))
 	code, out, errOut := inMenu(env, enter, "extensions", "update", "chat")
 	c := choiceOf(t, env, "chat")
-	if code != 0 || !strings.Contains(out, "Gets a report every 2h and sends it where it likes") || c == nil || !c.On || c.Every != 2*time.Hour ||
-		strings.Join(w.changed, " ") != "chat" {
-		t.Fatalf("update: %d %q %+v, told %v\n%s", code, errOut, c, w.changed, out)
+	if code != 0 || !strings.Contains(out, "Gets a report every 2h and sends it where it likes") || c == nil || !c.On || c.Every != 2*time.Hour {
+		t.Fatalf("update: %d %q %+v\n%s", code, errOut, c, out)
 	}
 	// The next version asks nothing and keeps what was chosen.
 	tagged(t, repo, "1.2.0", manifest("1.2.0", `, "report": {"every": "5m", "run": ["sh"]}`))

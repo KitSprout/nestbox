@@ -327,7 +327,8 @@ func TestTwoOfOneExtensionAreApartAndRemovalKeepsTheData(t *testing.T) {
 		t.Errorf("remove, no: %d %s", code, out)
 	}
 	if code, out, _ := manage(env, []string{"y"}, "extensions", "remove", "demo-two"); code != 0 ||
-		out != "Remove demo-two? Its data is kept in ~/data/extensions/demo-two/data. [y/N] demo-two was removed; its data is kept in ~/data/extensions/demo-two/data.\n" {
+		out != "Remove demo-two and keep its data in ~/data/extensions/demo-two/data.\n\nDeleted: its commands, its settings, what Claude may run\n"+
+			"Not touched: the folder it runs in, ~/demo\nApplies at once.\nRemove demo-two? [y/N] demo-two was removed; its data is kept in ~/data/extensions/demo-two/data.\n" {
 		t.Errorf("remove: %d %s", code, out)
 	}
 	if code, _, errOut := runDemo(env, "demo-two", "say", "hi"); code != 2 || !strings.Contains(errOut, `unknown command "demo-two say hi"`) {
@@ -342,11 +343,38 @@ func TestTwoOfOneExtensionAreApartAndRemovalKeepsTheData(t *testing.T) {
 		!json.Valid([]byte(out)) || !strings.Contains(out, `"message": "demo was changed."`) {
 		t.Errorf("set --json: %d %s%s", code, out, errOut)
 	}
-	if code, out, _ := manage(env, []string{"y"}, "extensions", "remove", "demo"); code != 0 || out != "Remove demo? [y/N] demo was removed.\n" {
+	if code, out, _ := manage(env, []string{"y"}, "extensions", "remove", "demo"); code != 0 || !strings.HasPrefix(out, "Remove demo.\n\nDeleted: ") || !strings.HasSuffix(out, "\nRemove demo? [y/N] demo was removed.\n") {
 		t.Errorf("remove without data: %d %s", code, out)
 	}
 	if _, err := os.Stat(env.Layout.Extension("demo")); !os.IsNotExist(err) {
 		t.Errorf("the folder of an extension without data stays: %v", err)
+	}
+}
+
+// A session's proposal ends when the user changes the extension at a terminal, which says so.
+func TestAChangeAtATerminalSaysThatItTakesThePlaceOfASessions(t *testing.T) {
+	env := demo(t, nil)
+	if code, out, errOut := inMenu(env, up+up+enter, "extensions", "set", "demo"); code != 0 || strings.Contains(out, "takes the place") {
+		t.Fatalf("set: %d %s%s", code, out, errOut)
+	}
+	x := changer(env.Layout)
+	propose := func() (id string) {
+		t.Helper()
+		resp := x.Tool("entry", "e", "changes_propose", map[string]any{"kind": extension.KindRemove, "content": map[string]string{"extension": "demo"}})
+		var p struct{ ID string }
+		if x.Decode(resp, &p); p.ID == "" {
+			t.Fatalf("%+v", resp)
+		}
+		return p.ID
+	}
+	id := propose()
+	if code, out, errOut := inMenu(env, up+up+enter, "extensions", "set", "demo"); code != 0 ||
+		!strings.Contains(out, "\nThis takes the place of "+id+", which a session proposed and which was not confirmed yet.\ndemo was changed.\n") {
+		t.Errorf("set: %d %s%s", code, out, errOut)
+	}
+	id = propose()
+	if code, out, _ := manage(env, []string{"n"}, "extensions", "remove", "demo"); code != 0 || !strings.Contains(out, "\nReplaces: "+id) || strings.Contains(out, "takes the place") {
+		t.Errorf("remove: %d %s", code, out)
 	}
 }
 
@@ -433,8 +461,8 @@ func TestAServiceAFolderGainsAfterItWasAddedRunsOnlyOnceAllowed(t *testing.T) {
 		"pinger  1.0.0  problem  held  its folder gained a background service, which runs once you allow it: run 'nestbox extensions set pinger'  keep in touch\n") {
 		t.Errorf("the list: %d\n%s", code, out)
 	}
-	if code, out, _ := runDemo(env, "extensions", "update", "pinger"); code != 0 ||
-		!strings.Contains(out, "; its background service runs once you allow it: run 'nestbox extensions set pinger'.") {
+	if code, out, _ := manage(env, []string{"n"}, "extensions", "update", "pinger"); code != 0 || !strings.HasPrefix(out, "pinger 1.0.0 adds\n  A background service runs all the time") ||
+		!strings.HasSuffix(out, "Update pinger with these settings? [y/N] Not updated.\n") {
 		t.Errorf("update: %d %q", code, out)
 	}
 	// The menu says what it needs and starts with it off.
@@ -465,6 +493,9 @@ func TestARemovalWhoseFilesCannotBeDeletedSaysSoAndIsDoneLater(t *testing.T) {
 		t.Fatalf("add: %d %q %q", code, out, errOut)
 	}
 	dir := env.Layout.Extension("pinger")
+	if err := os.MkdirAll(env.Layout.ExtensionDataPrev("pinger"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
@@ -479,7 +510,7 @@ func TestARemovalWhoseFilesCannotBeDeletedSaysSoAndIsDoneLater(t *testing.T) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	changers[env.Layout.Data].Advance(time.Minute)
+	changer(env.Layout).Advance(time.Minute)
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("its files stay: %v", err)
 	}

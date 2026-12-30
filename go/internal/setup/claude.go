@@ -55,7 +55,7 @@ func followedChannel(ctx context.Context, st *state) (string, error) {
 // claudeInPlace skips the step when its record names a version whose
 // executable is on disk; the version is kept for the login step.
 func claudeInPlace(ctx context.Context, st *state) (bool, error) {
-	v, ok, err := st.rec.get(ctx, sysservice.ClaudeRow)
+	v, ok, err := st.rec.Get(ctx, sysservice.ClaudeRow)
 	if err != nil || !ok {
 		return false, err
 	}
@@ -105,7 +105,7 @@ func runClaude(ctx context.Context, st *state) error {
 		}
 		r = claudeRecord{Version: want.String(), Exe: inst.Exe, SHA256: inst.SHA256, Channel: channel}
 		b, _ := json.Marshal(r)
-		return st.rec.put(ctx, sysservice.ClaudeRow, string(b))
+		return st.rec.Put(ctx, sysservice.ClaudeRow, string(b))
 	})
 	if err != nil && !placed {
 		return fmt.Errorf("downloading Claude Code %s: %w", version, err)

@@ -16,7 +16,6 @@
 package setup
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -40,7 +39,9 @@ import (
 	"nestbox/internal/setup/ctrlc"
 	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/prompt"
 	"nestbox/internal/setup/purging"
+	"nestbox/internal/setup/records"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -215,8 +216,8 @@ func (c Config) ownText(b []byte) bool {
 // state is what the steps share during one run.
 type state struct {
 	cfg   Config
-	rec   records
-	lines *lineReader
+	rec   records.Table
+	lines *prompt.Lines
 	out   io.Writer
 	warn  io.Writer
 
@@ -363,9 +364,9 @@ func steps() []step {
 func Run(ctx context.Context, cfg Config) (outcome.Report, error) {
 	cfg.defaults()
 	cfg.Err = &ctrlc.Writer{W: cfg.Err}
-	st := &state{cfg: cfg, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
+	st := &state{cfg: cfg, lines: prompt.New(cfg.In), out: cfg.Out, warn: cfg.Err}
 	st.report = outcome.Report{Version: cfg.Version}
-	defer st.dropOwn()
+	defer st.program().DropOwn()
 	keys, stop := ctrlc.Watch(cfg.CtrlC)
 	defer stop()
 	st.keys = keys
@@ -438,17 +439,17 @@ func (st *state) install(ctx context.Context) (err error) {
 	if rec := db.Recovery(); rec.Kind != store.NotRecovered {
 		fmt.Fprintln(cfg.Err, recoveryWarning(rec))
 	}
-	if err := db.Migrate(Module()); err != nil {
+	if err := db.Migrate(records.Module()); err != nil {
 		return fmt.Errorf("preparing the database failed: %w", err)
 	}
-	st.rec = records{db: db, clk: cfg.Clock}
+	st.rec = records.Table{DB: db, Clk: cfg.Clock}
 	if err := st.setUpEntry(ctx, entry); ctx.Err() != nil {
 		return interrupted(step{text: "setting up the entry's working folder"})
 	} else if err != nil {
 		return fmt.Errorf("setting up the entry's working folder failed: %w", err)
 	}
-	said := &countingWriter{w: st.out}
-	told := &countingWriter{w: st.warn}
+	said := &prompt.Counter{W: st.out}
+	told := &prompt.Counter{W: st.warn}
 	st.out, st.warn = said, told
 	for _, s := range steps() {
 		if err := st.runStep(ctx, s); err != nil {
@@ -468,8 +469,8 @@ func (st *state) install(ctx context.Context) (err error) {
 		}
 	}
 	cfg.Log.Info("install.end", "install finished")
-	st.out, st.warn = said.w, told.w
-	return st.conclude(ctx, !st.ran && said.n == 0 && told.n == 0)
+	st.out, st.warn = said.W, told.W
+	return st.conclude(ctx, !st.ran && said.N == 0 && told.N == 0)
 }
 
 // installCommand is the command as the errors of install name it.
@@ -516,28 +517,8 @@ func recoveryWarning(rec store.Recovery) string {
 	return "warning: the database was " + what + " and was " + done + "; steps finished earlier may run again"
 }
 
-// countingWriter counts what the steps print.
-type countingWriter struct {
-	w io.Writer
-	n int
-}
-
-// LineEnded passes the end of an open line on to an output that lays out
-// lines.
-func (c *countingWriter) LineEnded() {
-	if e, ok := c.w.(lineEnder); ok {
-		e.LineEnded()
-	}
-}
-
-func (c *countingWriter) Write(p []byte) (int, error) {
-	n, err := c.w.Write(p)
-	c.n += n
-	return n, err
-}
-
 func (st *state) runStep(ctx context.Context, s step) error {
-	_, done, err := st.rec.get(ctx, s.name)
+	_, done, err := st.rec.Get(ctx, s.name)
 	if err != nil {
 		return err
 	}
@@ -560,7 +541,7 @@ func (st *state) runStep(ctx context.Context, s step) error {
 		} else if err != nil {
 			return err
 		}
-		if err := st.rec.put(ctx, s.name, "done"); err != nil {
+		if err := st.rec.Put(ctx, s.name, "done"); err != nil {
 			return err
 		}
 		st.cfg.Log.Info("install.step", "an install step finished", "step", s.name, "result", "done")
@@ -569,70 +550,6 @@ func (st *state) runStep(ctx context.Context, s step) error {
 		return s.after(ctx, st)
 	}
 	return nil
-}
-
-// lineReader reads answers and the pasted code line by line, so that a wait
-// for input ends with the context.
-type lineReader struct {
-	r *bufio.Reader
-	// ended says the last line read ended with the Enter the terminal
-	// echoed, so the cursor is already on a new line.
-	ended bool
-}
-
-// endLine moves the output to a new line after an answer, unless the
-// terminal's echo of Enter already did.
-func (st *state) endLine() {
-	if !st.lines.ended {
-		fmt.Fprintln(st.out)
-		return
-	}
-	if e, ok := st.out.(lineEnder); ok {
-		e.LineEnded()
-	}
-}
-
-// lineEnder is an output that lays out whole lines (textfmt's LineWriter):
-// it is told when the terminal's echo ended the line it left open.
-type lineEnder interface{ LineEnded() }
-
-func newLineReader(in io.Reader) *lineReader {
-	if in == nil {
-		return &lineReader{}
-	}
-	return &lineReader{r: bufio.NewReader(in)}
-}
-
-// errNoInput: the input ended before a line came.
-var errNoInput = errors.New("the input ended before an answer came")
-
-// line reads one line, without its end; at the end of input a half line is
-// returned, and none is errNoInput.
-func (l *lineReader) line(ctx context.Context) (string, error) {
-	if l.r == nil {
-		l.ended = false
-		return "", errNoInput
-	}
-	type result struct {
-		s   string
-		err error
-	}
-	ch := make(chan result, 1)
-	go func() {
-		s, err := l.r.ReadString('\n')
-		ch <- result{s, err}
-	}()
-	select {
-	case <-ctx.Done():
-		l.ended = false
-		return "", ctx.Err()
-	case r := <-ch:
-		l.ended = strings.HasSuffix(r.s, "\n")
-		if r.err != nil && r.s == "" {
-			return "", errNoInput
-		}
-		return strings.TrimSpace(r.s), nil
-	}
 }
 
 // insideService reports whether install runs inside one of this host's
