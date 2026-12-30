@@ -58,8 +58,8 @@ const (
 	// OpDelivered reports, on the same connection, that the text was written
 	// for Claude Code: what the text carried counts as delivered only then.
 	OpDelivered = "hook_delivered"
-	// OpNotice gives what the user, and not the model, is shown at the end of a turn or
-	// below an answer.
+	// OpNotice gives what the user, and not the model, is shown at the end of a turn, or
+	// above and below a text of an answer.
 	OpNotice = "hook_notice"
 )
 
@@ -204,7 +204,7 @@ func Run(parent context.Context, event string, o Options) (code int) {
 	case ConfirmEvent:
 		return putQuestion(ctx, d, o, in, &tr)
 	case displayEvent:
-		return showBelow(ctx, o, in, &tr)
+		return showAround(ctx, o, in, &tr)
 	}
 	args := signalArgs{Event: event, ID: tr.CID, T: start, Payload: in.payload}
 	tr.Code = in.code
@@ -236,7 +236,7 @@ func Run(parent context.Context, event string, o Options) (code int) {
 	if tr.Outcome == logx.Sent {
 		var said struct{ Tells bool }
 		if event == "Stop" && resp.DecodeData(&said) == nil && said.Tells {
-			if t := w.notice(callCtx, event, tr.CID); t != "" {
+			if t := w.notice(callCtx, event, tr.CID, "").atEnd(); t != "" {
 				shown = writeJSON(o.Stdout, struct {
 					Message string `json:"systemMessage"`
 				}{cutRunes(t, api.TurnTextMax)}) == nil

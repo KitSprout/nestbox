@@ -61,7 +61,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `blocked_delete` | change | blocked | Deletes the kept content of one blocked item. |
 | `blocked_list` | query | blocked | List kept blocked items, newest first, without their content. |
 | `blocked_read` | read | blocked | Read one kept blocked item; from a terminal with a real terminal, or by a tool Claude Code asks the user about. |
-| `hook_notice` | hook | inbox | Give what the user is shown at the end of a turn that they began, or below its first answer: the notices of unclaimed messages and of open events. Claude is not given it. |
+| `hook_notice` | hook | inbox | Give what the user is shown in a turn: the messages that came in, above Claude's next text, and the notices of unclaimed messages and of open events, below the first one or at the end of a turn that the user began. Claude is not given it. |
 | `hook_wait` | hook | inbox | The hook that waits in a session asks for the line to wake it with; the answer comes once something is to begin a turn there. |
 | `inbox_delete` | change | inbox | Deletes a message from the inbox. |
 | `inbox_list` | query | inbox | List the inbox's unread and failed messages, or with all the ended messages too; a session's tool call sees its own folder's and those of no folder unless it names another, and gets text. |

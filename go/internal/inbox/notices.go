@@ -78,6 +78,7 @@ func (m *Module) noticeOp(call *core.Call) {
 		return
 	}
 	var due []string
+	var reply notice.Reply
 	session := call.Caller.Session
 	t := m.talks[session]
 	if t != nil {
@@ -87,10 +88,16 @@ func (m *Module) noticeOp(call *core.Call) {
 		if t.late { // the end that was heard late is this one
 			defer m.follow(session, call.Caller.Folder)
 		}
-		due = t.notices.Due(m.c, a.Event, call.Caller.Background)
+		if a.Piece != notice.First {
+			due = t.notices.Due(m.c, a.Event, call.Caller.Background)
+		}
+	}
+	// The app does not take from a hook what is shown of a text in a session that nestbox opened.
+	if a.Event == decl.HookStop || (a.Piece == notice.First || a.Piece == notice.Only) && !call.Caller.Background {
+		reply.Messages, reply.More = m.show(session, a)
 	}
 	if len(due) == 0 {
-		call.Reply(notice.Reply{})
+		call.Reply(reply)
 		return
 	}
 	text := ""
@@ -107,7 +114,8 @@ func (m *Module) noticeOp(call *core.Call) {
 	if err != nil {
 		m.c.Log().WarnErr("inbox.notice", logx.Code(err, "db_read"), "what nobody has could not be read, so nothing is shown of it")
 	}
-	call.Reply(notice.Reply{Text: text})
+	reply.Text = text
+	call.Reply(reply)
 }
 
 // noticed is the hook's report that a notice was written for Claude Code: only then it

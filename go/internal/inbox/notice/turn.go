@@ -25,18 +25,32 @@ const Op = "hook_notice"
 type Args struct {
 	Event string `json:"event"`
 	ID    string `json:"id,omitempty"`
+	// Piece says which part of a text of Claude's it is, where that comes in pieces: what
+	// came in stands above the first, a notice below the last. "" is the last one, as a
+	// program of before asks.
+	Piece string `json:"piece,omitempty"`
 }
+
+// The pieces of a text.
+const (
+	First = "first"
+	Only  = "only" // the first and the last one
+)
 
 // Reply is what the user is shown; "" for nothing.
 type Reply struct {
 	Text string `json:"text"`
+	// Messages are those that came in and that the user was not shown yet, each as text,
+	// and More a line for those left out.
+	Messages []string `json:"messages,omitempty"`
+	More     string   `json:"more,omitempty"`
 }
 
 // Declare lists what the notices declare.
 func Declare(d *decl.Decl) {
 	d.Key(Keys()...)
 	d.Op(decl.Op{Name: Op, Kind: decl.HookRequest, Args: Args{}, Reply: Reply{},
-		Doc: "Give what the user is shown at the end of a turn that they began, or below its first answer: the notices of unclaimed messages and of open events. Claude is not given it."})
+		Doc: "Give what the user is shown in a turn: the messages that came in, above Claude's next text, and the notices of unclaimed messages and of open events, below the first one or at the end of a turn that the user began. Claude is not given it."})
 }
 
 // Hears says that the hook asks for a notice at the event.
@@ -305,15 +319,17 @@ func Forget(c core.Core) {
 	}
 }
 
-// Places are the folders in whose sessions a notice can be shown at the end of a turn: in the
+// Places are the folders in whose sessions something can be shown at the end of a turn: in the
 // sessions of their services, and in those that nestbox opened, where every form is.
 type Places struct{ services, opened []string }
 
-// PlacesOf are the places by the settings in force.
-func PlacesOf(c core.Core) *Places {
+// PlacesOf are the places by the settings in force; shows says of a folder that messages come
+// into its sessions, of which the end of a turn can have one to show as well.
+func PlacesOf(c core.Core, shows func(folder string) bool) *Places {
 	set, p := c.Settings(), &Places{}
 	for _, f := range append(set.Folders(), core.EntryFolder) {
 		end, below := In(set, f)
+		end = end || shows(f)
 		if end {
 			p.services = append(p.services, f)
 		}

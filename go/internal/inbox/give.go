@@ -309,6 +309,7 @@ func (m *Module) delivered(call *core.Call) {
 		return
 	}
 	if notice.Hears(a.Event) {
+		m.wereShown(call.Caller.Session, a.ID)
 		m.noticed(call, a.ID)
 		return
 	}
@@ -343,6 +344,7 @@ func (m *Module) delivered(call *core.Call) {
 					return err
 				}
 				if r.State == StateUnread {
+					m.talkOf(session).bare = append(m.talkOf(session).bare, row.Message)
 					r.Notices = append(r.Notices, session)
 					r.Step(Step{At: now, What: stepNotice, By: session})
 					err = m.saveStatus(tx, r)

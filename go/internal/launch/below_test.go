@@ -48,7 +48,13 @@ func TestTheHookOfAShownTextIsRegisteredWhileANoticeNeedsIt(t *testing.T) {
 			t.Errorf("%s: %q", key, got)
 		}
 	}
-	for _, key := range []string{"inbox.capacity", "defaults.deliver", "folder.notice.way"} {
+	const brings = "You see the messages that come into docs, web only from the next start; until then Claude is given them and you are not shown them. Run 'nestbox restart --all' to start again now."
+	for _, key := range []string{"defaults.deliver", "folder.deliver"} {
+		if got := w.c.SettingSays(key, "web"); got != brings {
+			t.Errorf("%s: %q", key, got)
+		}
+	}
+	for _, key := range []string{"inbox.capacity", "folder.notice.way"} {
 		if got := w.c.SettingSays(key, ""); got != "" {
 			t.Errorf("%s: %q", key, got)
 		}

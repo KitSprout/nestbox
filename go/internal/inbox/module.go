@@ -170,10 +170,13 @@ func (m *Module) Start(c core.Core) error {
 			d.Turns, d.NewOnly = true, false
 		}
 		_, d.Below = notice.In(c.Settings(), folder)
+		d.Below = d.Below || lists.BringsIn(c.Settings(), folder, parties.Hosts(m.c))
 		return d
 	}))
 	c.Contribute(core.FirstChooser(m.first))
-	keepNotices := func() { m.noticeIn.Store(notice.PlacesOf(c)) }
+	keepNotices := func() {
+		m.noticeIn.Store(notice.PlacesOf(c, func(folder string) bool { return lists.BringsIn(c.Settings(), folder, parties.Hosts(c)) }))
+	}
 	c.Contribute(core.TurnTeller(func(folder string, opened bool) bool { return m.noticeIn.Load().At(folder, opened) }))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))

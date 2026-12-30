@@ -1,6 +1,6 @@
 package launch
 
-// Whether what a notice shows below an answer can be seen in a service's sessions: the
+// Whether what nestbox shows above or below an answer can be seen in a service's sessions: the
 // hook that shows it stands in the service's settings file, which Claude Code reads
 // once, at the service's start.
 
@@ -25,10 +25,11 @@ func ofNotice(key string) bool {
 	return strings.HasPrefix(key, "inbox"+noticeKeys) || strings.HasPrefix(key, "events"+noticeKeys)
 }
 
-// belowSays names, once a notice was changed, the folders whose sessions show nothing
-// below an answer until their service starts again.
+// belowSays names, once a notice or a delivery list was changed, the folders whose sessions
+// show nothing below or above an answer until their service starts again.
 func (m *Module) belowSays(key, _ string) string {
-	if !ofNotice(key) {
+	brings := slices.Contains(deliveryKeys, key)
+	if !ofNotice(key) && !brings {
 		return ""
 	}
 	var wait []string
@@ -45,6 +46,10 @@ func (m *Module) belowSays(key, _ string) string {
 	restart := "nestbox restart " + wait[0]
 	if len(wait) > 1 {
 		its, restart = "their services start again their sessions show", "nestbox restart --all"
+	}
+	if brings {
+		return "You see the messages that come into " + strings.Join(wait, ", ") + " only from the next start; until then Claude is given them and you are not shown them. Run '" +
+			restart + "' to start again now."
 	}
 	return "Shown below an answer in " + strings.Join(wait, ", ") + " only from the next start: until " + its + " nothing there. Run '" + restart + "' to start again now."
 }

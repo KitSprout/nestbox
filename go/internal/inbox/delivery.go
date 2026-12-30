@@ -67,6 +67,12 @@ type talk struct {
 	notices notice.Turn
 	began   time.Time
 	late    bool
+	// bare are messages of which the session was told in one line and the user was not shown
+	// yet; atEnd what no text of a turn that has ended showed; shows what each text for the
+	// user holds, until the hook reports it.
+	bare  []string
+	atEnd []shown
+	shows map[string][]shown
 }
 
 // talked is what a plan goes by of that.
@@ -161,6 +167,7 @@ func (m *Module) onTurnEnd(s core.Signal) {
 		at = time.Time{} // of the turn before the line's
 	}
 	if t.late = t.at.After(at); !t.late {
+		m.leaves(s.Session, s.Event == decl.HookStop)
 		t.own, t.id, t.answered = "", "", false
 	} else if s.Event != decl.HookStop { // whose hook asks for none
 		m.follow(s.Session, s.Folder)

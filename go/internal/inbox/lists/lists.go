@@ -7,6 +7,7 @@ package lists
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"nestbox/internal/core"
@@ -132,6 +133,16 @@ func Turns(set *settings.Set, folder string, hosts []string) (is, newOnly bool) 
 	look(Effective(set, folder), true)
 	look(KeyDefaults.Get(set), false)
 	return is, is && !open
+}
+
+// BringsIn says that an item, of whatever way, brings messages into a session of the folder.
+func BringsIn(set *settings.Set, folder string, hosts []string) bool {
+	brings := func(raw []any, all bool) bool {
+		return slices.ContainsFunc(items.Read(folder, raw, hosts).Items, func(it items.Item) bool {
+			return it.Way != items.Manual && (it.Session.Folder == folder || all && it.Session.Folder == "")
+		})
+	}
+	return brings(Effective(set, folder), true) || brings(KeyDefaults.Get(set), false)
 }
 
 // Text is an item in one form, by which it is known as the same.
