@@ -232,7 +232,7 @@ The program gets the item as one JSON object on standard input, and its main fie
 Fields are only added. The environment is that of your login shell, with its PATH, and `NESTBOX_EXT_CALLER` is `nestbox`. The program answers with `nestbox api send --reply-to "$NESTBOX_EXT_ITEM_ID" --text ...`; it names `nestbox` in `needs.programs`, so that a missing one is shown. The answer goes to the session that asked and comes in there as the folder's delivery list says, and always as information. When that session has ended, the answer waits in the inbox.
 
 - **0**: it was taken, and is `read`.
-- **6 or 7**: not now. It is run again after 1, 5, 15 and 60 minutes, then every hour; what came after it waits, so the order stays.
+- **6 or 7**: not now. It is run again after 1, 5, 15 and 60 minutes, then every hour; what came after it waits, so the order stays. It is also tried at once when Nestbox starts, and when an extension that could not be run, as while its program was missing, can be again.
 - **Any other code, or its time is over** (two minutes without a `timeout`): it is run once more after a minute. When that fails too, the item is `failed`, and the next one follows. `nestbox extensions` shows the reason, which is the first line of standard error.
 - What was not taken within seven days expires.
 - One item is run at a time for an extension, and four for all of them together. A long run holds up the items behind it.

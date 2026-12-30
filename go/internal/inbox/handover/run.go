@@ -71,8 +71,15 @@ func (t Task) entry(m *manifest.Manifest) (run []string, limit time.Duration, re
 // Runner hands one item to its extension's program. It runs in a worker.
 type Runner func(ctx context.Context, t Task, environ []string) extform.Outcome
 
+// Check says whether the extension can be run for an item now. It runs in a worker.
+type Check func(t Task, environ []string) bool
+
 // Hand hands something to an extension once, its program run with environ.
 type Hand func(ctx context.Context, h extform.Handing, environ []string) extform.Outcome
+
+func (t Task) handing() extform.Handing {
+	return extform.Handing{Extension: t.Extension, Needs: manifest.MessagesCapability.Name, Entry: t.entry, Item: t.Form.variables()}
+}
 
 // Programs is the Runner that starts the extensions' programs.
 func Programs(hand Hand, log *logx.Logger) Runner {
@@ -81,6 +88,13 @@ func Programs(hand Hand, log *logx.Logger) Runner {
 		if err != nil {
 			return extform.Outcome{End: extform.Fault, Reason: err.Error()}
 		}
-		return hand(ctx, extform.Handing{Extension: t.Extension, Needs: manifest.MessagesCapability.Name, Entry: t.entry, Input: input, Item: t.Form.variables(), Log: log}, environ)
+		h := t.handing()
+		h.Input, h.Log = input, log
+		return hand(ctx, h, environ)
 	}
+}
+
+// Checks is the Check of the extensions' files.
+func Checks(ready func(h extform.Handing, environ []string) bool) Check {
+	return func(t Task, environ []string) bool { return ready(t.handing(), environ) }
 }

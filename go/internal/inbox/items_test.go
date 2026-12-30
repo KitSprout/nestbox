@@ -9,8 +9,10 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/handover"
@@ -582,13 +584,12 @@ func TestAnItemThatWasWithItsProgramWhenTheWardenEndedIsHandedOverAgain(t *testi
 }
 
 // program installs the extension ci in a folder of its own, whose manifest has more beside
-// what it takes, and has its items handed to its program by the version of nestbox that is
-// asked for then.
-func (w *world) program(more string, version *string) (rec extform.Record) {
+// what it takes, and has its items handed to its program run by the warden's own way.
+func (w *world) program(run, more string) (rec extform.Record) {
 	w.t.Helper()
 	w.takes("ci", []string{"message"})
 	dir, lay := w.t.TempDir(), w.c.Layout()
-	write(w.t, filepath.Join(dir, manifest.File), extdir.Head("ci", "1.0.0", "b")+`, `+more+`, "messages": {"subscribe": [{"kind": "message", "run": ["true"]}]}}`)
+	write(w.t, filepath.Join(dir, manifest.File), extdir.Head("ci", "1.0.0", "b")+`, `+more+`"messages": {"subscribe": [{"kind": "message", "run": ["`+run+`"]}]}}`)
 	row, _ := coretest.ExtensionRow(lay, "ci")
 	rec = row.Record
 	rec.Source.Address = dir
@@ -597,7 +598,7 @@ func (w *world) program(more string, version *string) (rec extform.Record) {
 	}
 	w.changed("ci")
 	w.run = handover.Programs(func(ctx context.Context, h extform.Handing, environ []string) extform.Outcome {
-		return coretest.HandTo(ctx, lay, h, *version, w.h.Clock, environ)
+		return core.Extensions(w.c).Hand(ctx, h, environ)
 	}, nil)
 	return rec
 }
@@ -606,8 +607,7 @@ func TestWhatWaitsForASettingOfItsExtensionGoesOnceItHasAValue(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
-	version := "0.5.0"
-	rec := w.program(`"settings": [{"key": "server", "ask": "Which server?"}]`, &version)
+	rec := w.program("true", `"settings": [{"key": "server", "ask": "Which server?"}], `)
 	first, second := w.mustSend("a", "extension:ci", "one"), w.mustSend("a", "extension:ci", "two")
 	if w.next(first) != "retry 1m0s" || w.next(second) != "queued" {
 		t.Fatalf("without a value: %q, %q", w.next(first), w.next(second))
@@ -623,22 +623,85 @@ func TestWhatWaitsForASettingOfItsExtensionGoesOnceItHasAValue(t *testing.T) {
 }
 
 // Nobody touches the extension or its message: they wait under a version that cannot run it,
-// and go on under one that can.
+// and go on at the start of one that can, however long the next try was off.
 func TestWhatWaitsForAnExtensionIsHandedOverOnceTheVersionInUseCanRunIt(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
+	w.h.RestartAs("0.5.0")
 	w.open("a", "notes", "1")
-	version := "0.5.0"
-	w.program(`"needs": {"nestbox": "0.6.0"}`, &version)
-	id := w.mustSend("a", "extension:ci", "one")
+	w.program("true", `"needs": {"nestbox": "0.6.0"}, `)
+	first, second := w.mustSend("a", "extension:ci", "one"), w.mustSend("a", "extension:ci", "two")
 	w.h.Advance(time.Hour)
-	if s, next := w.state(id), w.next(id); s != "unread" || !strings.HasPrefix(next, "retry ") {
-		t.Fatalf("under %s: %s %q", version, s, next)
+	waits := func(when string) {
+		t.Helper()
+		if s, next := w.state(first), w.next(first); s != "unread" || !strings.HasPrefix(next, "retry ") {
+			t.Fatalf("%s: %s %q", when, s, next)
+		}
 	}
-	version = "0.6.0"
-	w.h.RestartAs(version)
-	w.h.Advance(time.Hour)
-	if s := w.state(id); s != "read" {
-		t.Errorf("under %s: %s", version, s)
+	waits("under 0.5.0")
+	w.h.Restart()
+	waits("at another start of it")
+	w.h.RestartAs("0.6.0")
+	if a, b := w.state(first), w.state(second); a != "read" || b != "read" {
+		t.Errorf("under 0.6.0: %s, %s, next %q", a, b, w.next(first))
+	}
+}
+
+// What its program put off is tried once at a start, and then waits its time as before.
+func TestAStartTriesOnceWhatWaitsForAnExtension(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.program("true", "")
+	w.run = nil
+	w.ends = func(handover.Task) extform.Outcome { return extform.Outcome{End: extform.Later, Reason: "offline"} }
+	first := w.mustSend("a", "extension:ci", "one")
+	w.mustSend("a", "extension:ci", "two")
+	w.h.Advance(6 * time.Minute)
+	if len(w.handed) != 3 || w.next(first) != "retry 15m0s" {
+		t.Fatalf("before: %d tries, %q", len(w.handed), w.next(first))
+	}
+	w.h.Restart()
+	if len(w.handed) != 4 || w.handed[3].ID != first || w.next(first) != "retry 1h0m0s" {
+		t.Fatalf("at the start: %d tries, %q", len(w.handed), w.next(first))
+	}
+	w.h.Advance(59 * time.Minute)
+	if len(w.handed) != 4 {
+		t.Errorf("after it: %d tries", len(w.handed))
+	}
+}
+
+// A program that is missing is looked for while something waits for it: once it is there, or
+// the environment has the folder it is in, the oldest item goes at once.
+func TestWhatWaitsForAMissingProgramGoesOnceItIsThere(t *testing.T) {
+	t.Parallel()
+	for name, back := range map[string]func(w *world, bin string){
+		"it is in PATH again": func(w *world, bin string) {
+			progtest.Script(w.t, filepath.Join(bin, "ci-take"), "exit 0")
+			w.h.Advance(30 * time.Second)
+		},
+		"PATH has its folder": func(w *world, _ string) {
+			other := w.t.TempDir()
+			progtest.Script(w.t, filepath.Join(other, "ci-take"), "exit 0")
+			w.c.Publish(facts.SetEnviron([]string{"PATH=" + other + ":/usr/bin:/bin"}))
+			w.h.Settle()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w, bin := newWorld(t, opt{}), t.TempDir()
+			w.open("a", "notes", "1")
+			w.c.Publish(facts.SetEnviron([]string{"PATH=" + bin + ":/usr/bin:/bin"}))
+			w.program("ci-take", "")
+			first, second := w.mustSend("a", "extension:ci", "one"), w.mustSend("a", "extension:ci", "two")
+			w.h.Advance(25 * time.Minute)
+			if s, tries := w.state(first), len(w.handed); s != "unread" || tries != 4 || w.next(first) != "retry 56m0s" {
+				t.Fatalf("without it: %s after %d tries, %q", s, tries, w.next(first))
+			}
+			back(w, bin)
+			if a, b := w.state(first), w.state(second); a != "read" || b != "read" {
+				t.Errorf("%s, %s, next %q", a, b, w.next(first))
+			}
+		})
 	}
 }

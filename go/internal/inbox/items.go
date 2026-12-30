@@ -314,7 +314,7 @@ func (m *Module) startHandover(c core.Core) {
 	if m.runner == nil {
 		m.runner = handover.Programs(core.Extensions(c).Hand, c.Log())
 	}
-	m.hand = handover.New(c, itemSide{m}, m.runner)
+	m.hand = handover.New(c, itemSide{m}, m.runner, handover.Checks(core.Extensions(c).Ready))
 	c.On(core.OnNotify(installed.NotifyChanged, core.Act, func(v any) {
 		name, _ := v.(string)
 		m.extensionChanged(name)
@@ -323,9 +323,11 @@ func (m *Module) startHandover(c core.Core) {
 		if ch.Old == nil {
 			m.look() // the first environment to run a program in
 		}
+		m.hand.Check() // a program can be in this one
 	}))
 	m.takeBack()
 	m.settleFailures()
+	m.hand.Begin()
 	m.talking = map[string]bool{}
 	for _, v := range core.Extensions(c).Versions() {
 		m.talking[v.Name] = !core.Extensions(c).Gone(v.Name)

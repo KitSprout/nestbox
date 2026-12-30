@@ -74,11 +74,16 @@ func (f files) read(name string, env []string) []*extform.Installed {
 func (f files) Hand(ctx context.Context, h extform.Handing, environ []string) extform.Outcome {
 	mine := &run{what: "what nestbox hands to it"}
 	if !f.use.begin(h.Extension, mine) {
-		return extform.Outcome{End: extform.Later, Reason: "it is being updated"}
+		return extform.Outcome{End: extform.Later, Reason: "it is being updated", Unready: true}
 	}
 	defer f.use.end(h.Extension, func(r *run) bool { return r == mine })
 	h.Words = f.words
 	return programs.Hand(ctx, f.lay, h, f.row, f.version, f.clk, environ)
+}
+
+func (f files) Ready(h extform.Handing, environ []string) bool {
+	h.Words = f.words
+	return !f.use.isClosed(h.Extension) && programs.Ready(f.lay, h, f.row, f.version, environ)
 }
 
 func (f files) Clashes(words []string) []string {

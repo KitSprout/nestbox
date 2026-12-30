@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 
 	"nestbox/internal/core"
@@ -66,13 +67,131 @@ type Service struct {
 	c    core.Core
 	side Side
 	run  Runner
+	able Check
 	// running is the item each extension is being given, by its name.
 	running map[string]string
+	// rests are the extensions that could not be run for what waits for them, by their
+	// names, and at a start every one that something waits for; checking says that a worker
+	// looks at them, and check is when it does next.
+	rests    map[string]bool
+	checking bool
+	check    *core.Timer
 }
 
 // New is the service over the inbox's side; it does nothing until Hand.
-func New(c core.Core, side Side, run Runner) *Service {
-	return &Service{c: c, side: side, run: run, running: map[string]string{}}
+func New(c core.Core, side Side, run Runner, able Check) *Service {
+	return &Service{c: c, side: side, run: run, able: able, running: map[string]string{}, rests: map[string]bool{}}
+}
+
+// Begin has what waited when the last warden ended tried at once, once: how its extension
+// stands can have changed since, as by another version of nestbox.
+func (s *Service) Begin() {
+	err := s.c.Tx(func(tx *store.Tx) error {
+		waiting, err := s.waiting(tx)
+		for _, t := range waiting {
+			s.rests[t.Extension] = true
+		}
+		return err
+	})
+	if err != nil {
+		s.c.Log().WarnErr("inbox.handover", logx.Code(err, "db_read"), "the messages that wait for extensions could not be read; each is tried at its time")
+	}
+	s.Check()
+}
+
+// restLook is how often it is looked whether an extension can be run again, while
+// something waits for one that could not.
+const restLook = 30 * time.Second
+
+// Check looks which of the extensions that could not be run can be now, and has what waits
+// for them tried at once. One that cannot is not tried, and looked at again after a while.
+func (s *Service) Check() {
+	s.check.Stop()
+	s.check = nil
+	env, ok := s.side.Environ()
+	if len(s.rests) == 0 || s.checking || !ok {
+		return // with the environment it is called again
+	}
+	var tasks []Task
+	err := s.c.Tx(func(tx *store.Tx) (err error) { tasks, err = s.waiting(tx); return })
+	if err != nil {
+		s.c.Log().WarnErr("inbox.handover", logx.Code(err, "db_read"), "the messages that wait for extensions could not be read")
+		s.checkLater()
+		return
+	}
+	tasks = slices.DeleteFunc(tasks, func(t Task) bool { return !s.rests[t.Extension] })
+	for name := range s.rests {
+		if s.running[name] == "" && !slices.ContainsFunc(tasks, func(t Task) bool { return t.Extension == name }) {
+			delete(s.rests, name) // nothing waits for it any more
+		}
+	}
+	if len(tasks) == 0 {
+		return
+	}
+	type look struct {
+		tasks []Task
+		env   []string
+		able  Check
+	}
+	s.checking = true
+	core.Go(s.c, "handover.check", 0, look{tasks, env, s.able}, func(_ context.Context, l look) (names []string, err error) {
+		for _, t := range l.tasks {
+			if l.able(t, l.env) {
+				names = append(names, t.Extension)
+			}
+		}
+		return names, nil
+	}, func(names []string, err error) {
+		s.checking = false
+		if err != nil {
+			s.c.Log().WarnErr("inbox.handover", logx.Code(err, "check_failed"), "whether the extensions can be run could not be looked at")
+		}
+		// What ended meanwhile has said itself how the extension stands.
+		names = slices.DeleteFunc(names, func(name string) bool { return !s.rests[name] || s.running[name] != "" })
+		if len(names) > 0 {
+			if err := s.c.Tx(func(tx *store.Tx) error {
+				for _, name := range names {
+					if err := s.Again(tx, name); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				s.c.Log().WarnErr("inbox.handover", logx.Code(err, "db_write"), "what waits for an extension that can be run again could not be tried at once")
+			} else {
+				for _, name := range names {
+					delete(s.rests, name)
+				}
+				s.side.Look()
+			}
+		}
+		s.checkLater()
+	})
+}
+
+func (s *Service) checkLater() {
+	if len(s.rests) > 0 && s.check == nil && !s.checking {
+		s.check = s.c.At(s.c.Now().Add(restLook), core.Act, "handover.check", s.Check)
+	}
+}
+
+// waiting is of each extension the first item that waits for its next try.
+func (s *Service) waiting(tx *store.Tx) ([]Task, error) {
+	ids, err := triedIDs(tx)
+	if err != nil {
+		return nil, err
+	}
+	var out []Task
+	for _, id := range ids {
+		t, ok, err := s.side.Task(tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if ok && !slices.ContainsFunc(out, func(o Task) bool { return o.Extension == t.Extension }) {
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }
 
 // Running is the item that each extension is being given, by its name.
@@ -128,6 +247,10 @@ func (s *Service) start(t Task, env []string) {
 // finish takes the end of a try.
 func (s *Service) finish(t Task, o extform.Outcome) {
 	delete(s.running, t.Extension)
+	if delete(s.rests, t.Extension); o.Unready {
+		s.rests[t.Extension] = true
+		s.checkLater()
+	}
 	now := s.c.Now()
 	failed := false
 	err := s.c.Tx(func(tx *store.Tx) error {
@@ -213,6 +336,24 @@ func readProgress(tx *store.Tx) (out map[string]Progress, err error) {
 		out[id] = p
 	}
 	return out, rows.Err()
+}
+
+// triedIDs are the items that were tried and not taken, the oldest first.
+func triedIDs(tx *store.Tx) (ids []string, err error) {
+	rows, err := tx.Query(`SELECT p.msg_id FROM inbox_progress p JOIN inbox_messages m ON m.id = p.msg_id WHERE p.kind = ? AND p.next_at > 0
+		ORDER BY m.created_at, m.rowid`, kindItem)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // saveProgress keeps an item's progress; one that was deleted meanwhile has

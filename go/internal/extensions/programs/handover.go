@@ -18,32 +18,60 @@ import (
 	"nestbox/internal/manifest/ack"
 )
 
-// Hand hands h over once to the extension as row finds it, the
-// program run with environ, and says how that ended.
-func Hand(ctx context.Context, lay layout.Layout, h extform.Handing, row func(name string) (extform.Row, bool), version string, clk clock.Clock, environ []string) extform.Outcome {
+// readied is what runs for h of an extension that can be run now.
+type readied struct {
+	x     *extform.Installed
+	host  manifest.Host
+	run   []string
+	limit time.Duration
+}
+
+// ready finds the extension as row has it and what runs for h; else how a try ends without
+// anything run.
+func ready(lay layout.Layout, h extform.Handing, row func(name string) (extform.Row, bool), version string, environ []string) (readied, *extform.Outcome) {
+	not := func(why string) (readied, *extform.Outcome) {
+		return readied{}, &extform.Outcome{End: extform.Later, Reason: why, Unready: true}
+	}
 	host := manifest.ThisHost(version)
 	host.LookPath, host.Words = manifest.LookPathIn(environ), h.Words
 	r, there := row(h.Extension)
 	if !there {
-		return extform.Outcome{End: extform.Later, Reason: "it is not installed"}
+		return not("it is not installed")
 	}
 	x := disk.Look(lay, host, h.Extension, r)
 	if x.Problem != "" {
-		return extform.Outcome{End: extform.Later, Reason: x.Problem}
+		return not(x.Problem)
 	}
 	if why := PassedOver(x, h.Needs); why != "" {
-		return extform.Outcome{End: extform.Later, Reason: why}
+		return not(why)
 	}
 	run, limit, refused := h.Entry(x.Manifest)
 	if refused != "" {
-		return extform.Outcome{End: extform.Refused, Reason: refused}
+		return readied{}, &extform.Outcome{End: extform.Refused, Reason: refused}
 	}
 	if len(run) == 0 {
-		return extform.Outcome{End: extform.Later, Reason: "its background service, which takes it, is off"}
+		return not("its background service, which takes it, is off")
 	}
 	if missing := manifest.FilesOf(manifest.Command{Run: run}, x.Dir, host, x.Env.Dirs(x.Dir)); len(missing) > 0 {
-		return extform.Outcome{End: extform.Later, Reason: missing[0]}
+		return not(missing[0])
 	}
+	return readied{x, host, run, limit}, nil
+}
+
+// Ready says whether a try to hand h over would come to run something, or to refuse it, now.
+func Ready(lay layout.Layout, h extform.Handing, row func(name string) (extform.Row, bool), version string, environ []string) bool {
+	_, not := ready(lay, h, row, version, environ)
+	return not == nil || !not.Unready
+}
+
+// Hand hands h over once to the extension as row finds it, the
+// program run with environ, and says how that ended.
+func Hand(ctx context.Context, lay layout.Layout, h extform.Handing, row func(name string) (extform.Row, bool), version string, clk clock.Clock, environ []string) extform.Outcome {
+	of, not := ready(lay, h, row, version, environ)
+	if not != nil {
+		return *not
+	}
+	x, host, run, limit := of.x, of.host, of.run, of.limit
 	input := h.Input
 	if h.Form != nil {
 		var err error
