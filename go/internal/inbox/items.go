@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
@@ -266,25 +267,26 @@ func (m *Module) marked(r record) {
 	m.settleFailure(name)
 }
 
-// changedOp has what waits for an extension that was added, set or updated
-// tried at once, and takes back what waited for one that was removed.
+// changedOp is told by a command that it changed an extension.
 func (m *Module) changedOp(call *core.Call) {
 	var a extension.ChangedArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
 	}
-	// The other modules (an extension's background service, its report) go
-	// by the notice whether or not the inbox's own write below succeeds.
 	core.Extensions(m.c).Changed(a.Extension)
-	if err := m.c.Tx(func(tx *store.Tx) error { return m.hand.Again(tx, a.Extension) }); err != nil {
-		call.FailErr(logx.Code(err, "db_write"))
-		return
+	call.Reply(struct{}{})
+}
+
+// extensionChanged tries at once what waits for the extension name, which was added,
+// set, updated or removed, and takes back what it takes no more.
+func (m *Module) extensionChanged(name string) {
+	if err := m.c.Tx(func(tx *store.Tx) error { return m.hand.Again(tx, name) }); err != nil {
+		m.c.Log().WarnErr("inbox.extension", logx.Code(err, "db_write"), "what waits for an extension that was changed could not be tried at once", "extension", name)
 	}
 	m.takeBack()
 	m.settleFailures()
 	m.look()
-	call.Reply(struct{}{})
 }
 
 // takeBack ends the items for extensions that are no longer installed or have no
@@ -336,6 +338,10 @@ func (m *Module) startHandover(c core.Core) {
 	}
 	m.hand = handover.New(c, itemSide{m}, m.runner)
 	c.Handle(extension.OpChanged, m.changedOp)
+	c.On(core.OnNotify(installed.NotifyChanged, core.Act, func(v any) {
+		name, _ := v.(string)
+		m.extensionChanged(name)
+	}))
 	c.On(core.OnFact(facts.FactEnviron, core.Act, func(ch facts.Change) {
 		if ch.Old == nil {
 			m.look() // the first environment to run a program in

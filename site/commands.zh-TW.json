@@ -180,8 +180,8 @@
     "to": "還原一筆已記錄的變更，恢復成變更前的內容。"
   },
   "changes revert/details/1": {
-    "en": "Settings, Claude Code settings, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or removing a folder, a restore and a deletion cannot: add or remove the folder again instead.",
-    "to": "設定、Claude Code 設定、到期時間、資料夾的啟用與停用，以及先前的還原，都可以還原。加入或移除資料夾、從備份還原與刪除則不行；資料夾請重新加入或移除。"
+    "en": "Settings, Claude Code settings, what was chosen for an extension, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or removing a folder, removing an extension, a restore and a deletion cannot: add or remove it again instead.",
+    "to": "設定、Claude Code 設定、替擴充功能選的內容、到期時間、資料夾的啟用與停用，以及先前的還原，都可以還原。加入或移除資料夾、移除擴充功能、從備份還原與刪除則不行；資料夾或擴充功能請重新加入或移除。"
   },
   "changes revert/details/2": {
     "en": "Undoing is a change of its own: it asks first where the original did, and is recorded with the id of the change it undoes. In an entry session Claude can propose it too, and it always asks you.",
@@ -1319,6 +1319,10 @@
     "en": "For an extension with a background service the menu has the row `Runs its background service`: `no` stops it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs.",
     "to": "有背景服務的擴充功能，選單裡有 `Runs its background service` 這一列：選 `no` 會停止服務，並且在重新啟動與更新後都保持停止，直到改回 `yes`。保存選單時，正在執行的服務會重新啟動。"
   },
+  "extensions set/details/2": {
+    "en": "What is saved is one change, listed by `nestbox changes --all`; `nestbox changes revert` puts the choices before back, but for a secret setting, of which no former value is kept. In an entry session Claude can propose such a change too, and asks you; a secret setting is given here alone.",
+    "to": "每次保存是一筆變更，列在 `nestbox changes --all`；`nestbox changes revert` 會放回先前的選擇，但機密設定除外，因為不保留它先前的值。在入口的對話裡，Claude 也可以提出這種變更，並且會先問你；機密設定只能在這裡輸入。"
+  },
   "extensions set/examples/1": {
     "en": "Change the settings of notes in a menu.",
     "to": "用選單修改 notes 的設定。"
@@ -1326,6 +1330,10 @@
   "extensions remove/help": {
     "en": "Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name, but not the copy of it from before its last update; a folder it runs in is not touched. Its background service is stopped.",
     "to": "回答 yes 或 no 後移除擴充功能：它的指令、設定以及 Claude 可以執行的動作都會移除。Nestbox 替它保存的資料會留著，用同一個名稱再加入時會繼續使用，但上次更新前的那份資料副本不會留下；它所在的資料夾不會被動到。它的背景服務會停止。"
+  },
+  "extensions remove/details/1": {
+    "en": "The removal is listed by `nestbox changes --all`. In an entry session Claude can propose one too, and asks you.",
+    "to": "移除會列在 `nestbox changes --all`。在入口的對話裡，Claude 也可以提出移除，並且會先問你。"
   },
   "extensions remove/examples/1": {
     "en": "Remove notes.",

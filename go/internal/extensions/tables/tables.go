@@ -161,6 +161,23 @@ func (c choices) into(r *extension.Record) error {
 	return nil
 }
 
+// Choices are what is chosen in r, in the form in which it is kept.
+func Choices(r extension.Record) json.RawMessage {
+	b, _ := json.Marshal(choicesOf(r))
+	return b
+}
+
+// FromChoices puts what is chosen by text, as Choices gives it, into r in place of all
+// that was chosen there.
+func FromChoices(text json.RawMessage, r *extension.Record) error {
+	var c choices
+	if err := json.Unmarshal(text, &c); err != nil {
+		return err
+	}
+	r.Messages, r.Report, r.ServiceAsked, r.ServiceOff = nil, nil, false, false
+	return c.into(r)
+}
+
 func ms(t time.Time) int64 {
 	if t.IsZero() {
 		return 0

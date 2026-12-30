@@ -91,7 +91,7 @@ Each `{name, kind, brief, help?, args?, flags?, examples?, output?, run, timeout
 
 A script of the user's, cron included, can run a query only: outside a session an action and a change need a terminal and are refused with 3 without one. A script tells Nestbox something with [`nestbox api send`](#sending).
 
-At install the user chooses, for each action, whether Claude may run it: in every session, only in some folders' sessions, or not at all; `nestbox extensions set <name>` changes it later. A session you open by hand counts as one of the listed folder it runs in; outside the listed folders it runs queries only. An action that an extension run in place gains later starts as not allowed.
+At install the user chooses, for each action, whether Claude may run it: in every session, only in some folders' sessions, or not at all; `nestbox extensions set <name>` changes it later, and so can a session of the entry after your yes. A session you open by hand counts as one of the listed folder it runs in; outside the listed folders it runs queries only. An action that an extension run in place gains later starts as not allowed.
 
 ## Running
 

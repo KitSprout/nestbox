@@ -188,7 +188,7 @@ $ nestbox changes reject chg-7K3M
 
 Undo a recorded change by restoring the previous version.
 
-Settings, Claude Code settings, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or removing a folder, a restore and a deletion cannot: add or remove the folder again instead.
+Settings, Claude Code settings, what was chosen for an extension, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or removing a folder, removing an extension, a restore and a deletion cannot: add or remove it again instead.
 
 Undoing is a change of its own: it asks first where the original did, and is recorded with the id of the change it undoes. In an entry session Claude can propose it too, and it always asks you.
 
@@ -473,6 +473,8 @@ Show the menu of an extension's settings and of what Claude may run, with their 
 
 For an extension with a background service the menu has the row `Runs its background service`: `no` stops it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs.
 
+What is saved is one change, listed by `nestbox changes --all`; `nestbox changes revert` puts the choices before back, but for a secret setting, of which no former value is kept. In an entry session Claude can propose such a change too, and asks you; a secret setting is given here alone.
+
 Kind: change.
 
 ```console
@@ -483,6 +485,8 @@ $ nestbox extensions set notes
 ### `nestbox extensions remove <name>`
 
 Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name, but not the copy of it from before its last update; a folder it runs in is not touched. Its background service is stopped.
+
+The removal is listed by `nestbox changes --all`. In an entry session Claude can propose one too, and asks you.
 
 Kind: change.
 
