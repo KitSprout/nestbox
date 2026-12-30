@@ -144,7 +144,7 @@ func TestAHookThatAPromptStartedOutlivesAnInterruptedTurn(t *testing.T) {
 	s := serviceLines(t, Session{Registered: waiterAt(0, "UserPromptSubmit"), Script: "pause"})
 	s.waitStatus("idle")
 	s.send("one")
-	s.waitStatus("busy")
+	waitFor(t, filepath.Join(s.dir, "pause.1.started")) // else the next one is the first
 	s.waitWaiters(1)
 	s.touch("interrupt", "")
 	s.waitEvents("UserPromptSubmit one", "Interrupt")
