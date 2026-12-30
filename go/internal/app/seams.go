@@ -11,11 +11,11 @@ import (
 	"time"
 
 	"nestbox/internal/bootfile"
+	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/download"
 	"nestbox/internal/inbox"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/launch"
 	"nestbox/internal/online"
 	"nestbox/internal/proc"

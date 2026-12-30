@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -14,7 +15,6 @@ import (
 	"nestbox/internal/core/turns"
 	"nestbox/internal/coretest"
 	"nestbox/internal/inbox"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/ipc"
 )
 

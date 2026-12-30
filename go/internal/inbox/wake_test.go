@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudeway/waiters"
 	"nestbox/internal/coretest"
-	"nestbox/internal/inbox/waiters"
 )
 
 // A session is woken by a hook of nestbox's that waits there; its line goes to its socket

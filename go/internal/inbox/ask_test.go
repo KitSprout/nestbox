@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
@@ -14,7 +15,6 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/store"
 )
 

@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/changes"
 	"nestbox/internal/claudetext"
+	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/cli"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
@@ -22,7 +23,6 @@ import (
 	"nestbox/internal/extensions/disk"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/lists"
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"

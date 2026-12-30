@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/core/question"
 	"nestbox/internal/core/records"
 	"nestbox/internal/inbox"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/ipc"
 )
 

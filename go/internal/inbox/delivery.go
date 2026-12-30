@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudetext"
+	"nestbox/internal/claudeway/asking"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/hooktext"
@@ -24,7 +25,6 @@ import (
 	"nestbox/internal/core/turns"
 	"nestbox/internal/decl"
 	"nestbox/internal/inbox/able"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/notice"

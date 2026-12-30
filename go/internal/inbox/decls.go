@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/claudeway/waiters"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
@@ -19,7 +20,6 @@ import (
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/tables"
-	"nestbox/internal/inbox/waiters"
 	"nestbox/internal/settings"
 )
 
