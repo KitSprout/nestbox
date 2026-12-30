@@ -16,12 +16,10 @@ import (
 	"time"
 )
 
-// yesPrompt ends a yes/no question the program asks; menuPrompt is in the
-// last line of a menu, which Cmd.Keys are typed into; loginPrompt ends the
+// yesPrompt ends a yes/no question the program asks; loginPrompt ends the
 // request for a login code, which the run never answers.
 var (
 	yesPrompt   = regexp.MustCompile(`\[y/N\] $`)
-	menuPrompt  = regexp.MustCompile(`Esc cancel`)
 	loginPrompt = regexp.MustCompile(`(?m)(^Code: |Paste the code the page shows[^\n]*: )$`)
 )
 
@@ -114,7 +112,7 @@ func (r *realRunner) onTerminal(ctx context.Context, cmd *exec.Cmd, c Cmd, pidf 
 	defer tty.Close()
 	var mu sync.Mutex
 	var shown bytes.Buffer
-	answered, problem, keys := 0, "", c.Keys
+	answered, problem, menu := 0, "", chooser{left: c.Menu}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -130,14 +128,19 @@ func (r *realRunner) onTerminal(ctx context.Context, cmd *exec.Cmd, c Cmd, pidf 
 				_, _ = tty.Write([]byte("y\n"))
 				answered++
 				from = shown.Len()
-			case keys != "" && menuPrompt.Match(rest):
-				_, _ = tty.Write([]byte(keys))
-				keys = ""
-				from = shown.Len()
 			case loginPrompt.Match(rest):
 				problem = "it asked for a login code: Claude Code is not logged in; the run types none"
 				stopPID(pidf)
 				from = shown.Len()
+			default:
+				key, why := menu.next(string(rest))
+				if key != "" {
+					_, _ = tty.Write([]byte(key))
+					from = shown.Len()
+				}
+				if why != "" {
+					problem = why
+				}
 			}
 			mu.Unlock()
 			if err != nil {
