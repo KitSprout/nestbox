@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -18,8 +19,10 @@ import (
 	"nestbox/internal/extensions"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
+	"nestbox/internal/launch"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/online"
 	"nestbox/internal/reports"
 	"nestbox/internal/status"
 	"nestbox/internal/store"
@@ -191,6 +194,43 @@ func TestWhatAModuleCannotReadIsNamedByTheStatus(t *testing.T) {
 	}
 	if text := string(s.asks(status.StatusArgs{}).Data); strings.Contains(text, "extensions unknown") || !strings.Contains(text, "extension problem: bare") {
 		t.Errorf("one record unread, the short text: %s", text)
+	}
+}
+
+// The end of an extension's service is no event, as that of a folder's is: the status names
+// the extension.
+func TestAnExtensionWhoseServiceKeepsEndingIsNamedByTheStatusAndNoEvent(t *testing.T) {
+	t.Parallel()
+	s := &starts{t: t, claude: "/c/claude", env: []string{"PATH=/bin"}}
+	s.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}, Before: s.pinger}, s,
+		launch.New(launch.WithLoginShell(func(context.Context, string) ([]string, error) { return s.env, nil })),
+		online.New(online.WithProbe(func(context.Context, string) error { return nil })), extensions.New(), status.New())
+	short := func() string {
+		t.Helper()
+		r := s.Call(coretest.Terminal(), true, status.OpStatus, status.StatusArgs{})
+		if !r.OK {
+			t.Fatalf("%+v", r.Error)
+		}
+		return string(r.Data)
+	}
+	s.Advance(time.Minute)
+	before := len(s.Events(true))
+	if text := short(); strings.Contains(text, "extension problem") {
+		t.Fatalf("before: %s", text)
+	}
+	for range 5 {
+		if s.Keeper.PIDOf(pinger) == 0 {
+			t.Fatal("it does not run")
+		}
+		s.Keeper.ExitOf(pinger, 1)
+		s.Settle()
+	}
+	if text := short(); !strings.Contains(text, "extension problem: pinger") {
+		t.Errorf("the status: %s", text)
+	}
+	s.Advance(5 * time.Second)
+	if all := s.Events(true); len(all) != before {
+		t.Errorf("events: %+v", all)
 	}
 }
 
