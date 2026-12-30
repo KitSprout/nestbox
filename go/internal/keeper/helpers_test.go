@@ -500,6 +500,16 @@ func (h *harness) stop() {
 	})
 }
 
+// stopAfter is stop for a test that needs what a process of the keeper does at its end:
+// it writes mark then, and no time passes for the keeper before. Under stop the
+// shutdown grace is over within moments, and a slow process is killed on the way.
+func (h *harness) stopAfter(mark string) {
+	h.t.Helper()
+	h.cancel()
+	eventually(h.t, filepath.Base(mark)+", written at the stop,", func() bool { _, err := os.Stat(mark); return err == nil })
+	h.stop()
+}
+
 // killLeftoversOf ends whatever the state file says still runs, by the
 // keeper's own leftover rule.
 func killLeftoversOf(l layout.Layout) {

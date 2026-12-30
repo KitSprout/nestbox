@@ -407,10 +407,7 @@ func TestKeeperStopSendsWardenTerm(t *testing.T) {
 	// SIGTERM before it connects, so its hello means it is ready.
 	h := startHarnessWith(t, l, func(c *Config) { c.WardenEnv = append(c.WardenEnv, "NESTBOX_HELPER_TERM_MARK="+mark) })
 	h.hello()
-	h.stop()
-	if _, err := os.Stat(mark); err != nil {
-		t.Fatalf("the warden got no SIGTERM at the keeper's stop: %v; log:\n%s", err, h.logText())
-	}
+	h.stopAfter(mark) // which a warden without the SIGTERM never writes
 }
 
 // startingKeeper is a new version's keeper in its start check, whose waits are half as

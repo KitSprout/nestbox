@@ -347,10 +347,7 @@ func TestWhatNoWardenTookIsToldToTheNextKeepers(t *testing.T) {
 	mark := filepath.Join(l.Data, "mark")
 	h.startAll("1", chanSpec("a", `trap 'echo 1; echo 2; echo 3; : > `+mark+`; exit 0' INT; echo ready; `+idle))
 	h.wantLine("a", "ready")
-	h.waitNewWarden(func() { h.stop() })
-	if _, err := os.Stat(mark); err != nil {
-		t.Fatal(err)
-	}
+	h.waitNewWarden(func() { h.stopAfter(mark) })
 	next := startHarness(t, l)
 	next.hello()
 	m := next.waitMsg(ipc.TypePendingRecords)
