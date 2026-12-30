@@ -932,6 +932,7 @@ A program can also look after the messages for the extension itself, with the re
 | `other_account`, `needs_restart` | its session, or its folder, runs under another account |
 | `your_answer` | its session waits for an answer of the user's |
 | `when_open` | its session is not open |
+| `kept_out` | Claude Code's settings for its folder let nothing begin a turn there |
 | `manual` | it comes in only when somebody asks for it |
 
 A message is `unclaimed` when no session has it, and `reason` says why: `needs_session`, no session is named for it; `session_gone`, its session is archived or has ended; `open_failed`, no new session could be opened; `maybe_received`, it was sent and its session did not report it; `broken_off`, the turn it came into ended early; `put_off`, the user chose later; `waiting`, it has waited for long and still comes in as `next` says.
@@ -1195,7 +1196,7 @@ Its answer, beside `error`:
 | `message_id` | a text | always there: the message's id |
 | `delivery` | one of `subscribed`, `waits` | always there: subscribed: it comes into a session, or a session is told of it; waits: it waits in the inbox until somebody takes it |
 | `next` | an object | what Nestbox does next with it; left out for one that is unclaimed for another reason than waiting |
-| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown |
 | `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 | `duplicate` | `true` or `false` | always there: whether another request had brought the same source_msg_id before; nothing was written then |
 
@@ -1313,7 +1314,7 @@ Its answer, beside `error`:
 | `state_changed_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: since when |
 | `reason` | a text | with unclaimed, why, as in an item of the kind state |
 | `next` | an object | what Nestbox does next with it; left out for one that is unclaimed for another reason than waiting, and for one that has ended |
-| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown |
 | `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 | `reply_id` | a text | the answer to it, where it was answered |
 
@@ -1363,7 +1364,7 @@ Its answer, beside `error`:
 | `rows[].reply_to` | a text | the message that it answers |
 | `rows[].source_msg_id` | a text | the id that the extension gave that message |
 | `rows[].next` | an object | what Nestbox does next with it |
-| `rows[].next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `rows[].next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown |
 | `rows[].next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 | `rows[].excerpt` | a text | the beginning of its text |
 
@@ -1455,7 +1456,7 @@ Its answer, beside `error`:
 | `message_id` | a text | always there: the message reassigned, or the answer written |
 | `delivery` | one of `subscribed`, `waits` | always there: as in the answer to send |
 | `next` | an object | as in the answer to send |
-| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown |
 | `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 
 ```json
@@ -1483,7 +1484,7 @@ Its answer, beside `error`:
 | `message_id` | a text | always there: the message reassigned, or the answer written |
 | `delivery` | one of `subscribed`, `waits` | always there: as in the answer to send |
 | `next` | an object | as in the answer to send |
-| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown |
 | `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 
 ```json
@@ -1549,7 +1550,7 @@ Its answer, beside `error`:
 | `reply_to` | a text | the message that it answers |
 | `source_msg_id` | a text | the id that the extension gave that message |
 | `next` | an object | what Nestbox does next with it |
-| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown |
 | `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 | `text` | a text | its whole text |
 | `replies` | a list: each an object | always there: the answers to it |

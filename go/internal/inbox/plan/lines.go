@@ -299,7 +299,7 @@ func (p *Planner) anew(m Message, d Decision, it items.Item, since time.Time) De
 		}
 	}
 	if p.in.Folders[d.folder].Closed {
-		d.Next = &Step{Action: Now, Why: WhyClosed}
+		d.Next = &Step{Action: KeptOut, Why: WhyClosed}
 	}
 	return d
 }

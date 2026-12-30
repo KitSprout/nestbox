@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/records"
+	"nestbox/internal/extform"
 )
 
 // The hook of a session that is open again waits some milliseconds before Claude Code's own
@@ -56,4 +57,30 @@ func TestTheSenderIsToldOfItsAnswerByWhatItsOwnSessionTakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	contains(t, text, "An answer comes in here as soon as this session can take it.")
+}
+
+// A message for a new session where the settings let nothing in from outside waits, and every
+// answer says so.
+func TestAMessageThatTheSettingsKeepOutIsSaidToWait(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, intoNew)
+	w.shut["notes"] = true
+	r, err := w.send("w1", "notes", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Next == nil || r.Next.What != extform.NextKeptOut || r.Delivery != "waits" {
+		t.Errorf("the answer: %+v", r)
+	}
+	if says := r.Next.Says(time.UTC); says != "it waits: Claude Code's settings for its folder let nothing begin a turn there" {
+		t.Errorf("in words: %s", says)
+	}
+	if got := w.next(r.ID); got != "kept_out" {
+		t.Errorf("the list: %s", got)
+	}
+	w.wantAsked(0, "kept out")
+	delete(w.shut, "notes")
+	w.h.Advance(time.Minute)
+	w.mustSend("w1", "notes", "y")
+	w.wantAsked(2, "let in again")
 }

@@ -355,7 +355,7 @@ func (*Module) Declare(d *decl.Decl) {
 				"`inbox.new_sessions` are at work; `expires`, its validity ends before that; `queued` and `retry` with a " +
 				"time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, " +
 				"`put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for " +
-				"`your answer`, `when open`, `other account`, `needs restart` and `manual`. A message an extension could not take is " +
+				"`your answer`, `when open`, `other account`, `needs restart`, `kept out` and `manual`. A message an extension could not take is " +
 				"`failed` and stays in the list until you mark it; marked `unread` it is tried again.\n\n" +
 				"Read, expired and failed messages are deleted after `inbox.finished_retention`.",
 			Synopsis: "nestbox inbox [--folder <name>] [--state <state>] [--unclaimed] [--from <sender>] [--all] [--since <time>] [--until <time>]",

@@ -278,7 +278,7 @@ Send a message into the inbox as an installed extension whose manifest has messa
 | `id` | text | by default | the message, as nestbox inbox read takes it |
 | `delivery` | text | by default | subscribed: it comes into a session, or a session is told of it, as next says; waits: nothing brings it into a session, so it waits in the inbox until somebody takes it; a duplicate may have been handled before |
 | `next` | object or null | by default | what nestbox does next with it; null when nobody gets it by itself, or it was handled before |
-| `next.what` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual |
+| `next.what` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual |
 | `next.at` | time, may be absent | by default | when, where a time is known |
 | `duplicate` | true or false, may be absent | by default | whether a message with the same own id was taken before |
 
@@ -668,7 +668,7 @@ List the inbox's unread and failed messages.
 | `rows[].excerpt` | text | by default | the first words of its text |
 | `rows[].created_at` | time | by default | when it was written |
 | `rows[].next` | object or null | by default | what nestbox does next with it; null when it has ended, or for the reason in unclaimed |
-| `rows[].next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual |
+| `rows[].next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual |
 | `rows[].next.at` | time or null | by default | when, where a time is known |
 | `rows[].reply_to` | text or null | by default | the message it answers |
 | `rows[].remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said; null for any other |
@@ -722,7 +722,7 @@ Show one message in full, with its state and history.
 | `excerpt` | text | by default | the first words of its text |
 | `created_at` | time | by default | when it was written |
 | `next` | object or null | by default | what nestbox does next with it; null when it has ended, or for the reason in unclaimed |
-| `next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual |
+| `next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual |
 | `next.at` | time or null | by default | when, where a time is known |
 | `reply_to` | text or null | by default | the message it answers |
 | `remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said; null for any other |

@@ -174,7 +174,7 @@ type Sender struct {
 
 // Next is the step planned for a message.
 type Next struct {
-	Action string `json:"action" doc:"next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown" need:"yes"`
+	Action string `json:"action" doc:"next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown" need:"yes"`
 	At     *Time  `json:"at,omitempty" doc:"when, where a time is known"`
 }
 
