@@ -83,6 +83,12 @@ this session was ended or archived from another device or app (code 4090)
 == epoch_mismatch/superseded 2.1.323 2026-11-16 run
 [ERROR] CCRClient: Epoch mismatch (409, reason=superseded_by_worker), shutting down
 
+== delivery_not_found 2.1.353 2026-12-31 run
+[WARN] CCRClient: delivery batch returned 404
+
+== session_not_found 2.1.353 2026-12-31 run
+[ERROR] CCRClient: 3 consecutive 404s — session gone, exiting
+
 == transcript_copy_named 2.1.358 2026-12-27 run
 [DEBUG] [bridge:session] Transcript log: {{path}}
 

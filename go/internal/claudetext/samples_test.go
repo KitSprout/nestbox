@@ -188,7 +188,7 @@ func init() {
 	// The other debug-log patterns are read by the readers of a log line.
 	for _, name := range []string{"bridge_registered", "bridge_heartbeat_failed", "bridge_watch", "poll_login_refused",
 		"session_heartbeat_sent", "session_heartbeat_failed", "stream_connected", "stream_failed", "archive_end",
-		"archive_end_stale", "epoch_mismatch", "transcript_copy_named", "service_at_capacity", "session_cannot_start",
+		"archive_end_stale", "epoch_mismatch", "session_not_found", "transcript_copy_named", "service_at_capacity", "session_cannot_start",
 		"session_process_ended", "hook_ended"} {
 		readers[name] = func(s string) any { return ofLog(s) }
 	}
@@ -233,6 +233,7 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"archive_end_stale":              log("DEBUG", logLine{InLog: ArchiveEnd{Stale: true}}),
 		"epoch_mismatch/archived":        log("ERROR", logLine{InLog: Refused{Archived: true}}),
 		"epoch_mismatch/superseded":      log("ERROR", logLine{InLog: Refused{}}),
+		"session_not_found":              log("ERROR", logLine{InLog: NoSession{}}),
 		"transcript_copy_named": log("DEBUG", logLine{Processes: CopyNamed{Path: "/srv/web/copy.jsonl"}},
 			"path", "/srv/web/copy.jsonl"),
 		"service_at_capacity":              log("DEBUG", logLine{Processes: AtCapacity{}}, "live", "2", "max", "2", "work", "cse_a"),

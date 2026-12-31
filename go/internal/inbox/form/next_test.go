@@ -40,7 +40,7 @@ func TestEachWordThatNeedsOneHasOneLineBelowTheList(t *testing.T) {
 		"unclaimed - session_gone":      "session gone: its session is archived or has ended. Ask for it in another session.",
 		"unclaimed - put_off":           "put off: you chose Later. Ask for it in its session.",
 		"unclaimed - open_failed":       "open failed: no new session could be opened. Ask for it in any session.",
-		"unclaimed - broken_off":        "broken off: its turn ended early; part of it may be done. Ask in its session, or in another if it is archived.",
+		"unclaimed - broken_off":        "broken off: its turn ended early; part of it may be done. Ask in its session, or in another if it is archived or has ended.",
 		"unclaimed - maybe_received":    "maybe received: it was sent, but its session did not report it. Ask there.",
 		"unread other_account":          "other account: its session belongs to another account. It comes in once that account is in use.",
 		"unread needs_restart":          "needs restart: its folder runs under another account. Run 'nestbox restart git'.",

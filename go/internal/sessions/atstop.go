@@ -30,7 +30,7 @@ func (m *Module) noteAtStop(folder string, at time.Time) {
 	err := m.c.Tx(func(tx *store.Tx) error {
 		ended, err := loadSessions(tx, stateEnded)
 		for _, cv := range ended {
-			if cv.folder != folder || cv.kind != kindService {
+			if cv.folder != folder || cv.kind != kindService || cv.gone() {
 				continue
 			}
 			open := endsWithRun(cv, at)

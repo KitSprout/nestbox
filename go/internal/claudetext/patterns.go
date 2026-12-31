@@ -46,6 +46,8 @@ var Patterns = []decl.Pattern{
 		Without: "The session counts as archived until it is seen again.", Texts: []string{patArchivedStale}},
 	{Name: "epoch_mismatch", Seen: "2.1.358", Doc: "The line of a session's log that the backend refused its process, with the reason that it is archived.",
 		Without: "The line that it is told to end tells it.", Texts: []string{patEpoch, patEpochArchived}},
+	{Name: "session_not_found", Seen: "2.1.358", Doc: "The line of a session's log that its process exits since the backend has the session no more.",
+		Without: "The session stays listed as idle, and has ended a while after its service did.", Texts: []string{patGone}},
 	{Name: "transcript_copy_named", Seen: "2.1.358", Doc: "The line of a service's log that names the copy of a session's transcript.",
 		Without: "The copy is looked for in its two places.", Texts: []string{patTranscriptLog},
 		Comes: decl.WhileOpen, Lost: "the line that names the copy of a session's transcript",

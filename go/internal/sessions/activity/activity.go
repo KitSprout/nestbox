@@ -91,6 +91,9 @@ type Track struct {
 	// AtStop says that a session that ended was open until its service stopped, the last
 	// one that ran under its account.
 	AtStop bool `json:",omitempty"`
+	// BackendGone says that a session that ended does not come back, since the backend has it
+	// no more.
+	BackendGone bool `json:",omitempty"`
 	// Box is how far nestbox's own question to the user is in this session;
 	// "" when there is none. It outlasts a stop and start of the service, as
 	// the box does.
