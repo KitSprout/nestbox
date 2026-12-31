@@ -182,8 +182,8 @@ func places(lay layout.Layout, folder, id string) []string {
 	return out
 }
 
-// debugLogs are where a session's own debug log may lie, beside the service's.
-func debugLogs(lay layout.Layout, folder, id string) []string {
+// DebugLogs are where a session's own debug log may lie, beside the service's.
+func DebugLogs(lay layout.Layout, folder, id string) []string {
 	var out []string
 	for _, dir := range logFolders(lay, folder) {
 		out = append(out, filepath.Join(dir, claudetext.SessionLogName(id)))
@@ -295,7 +295,7 @@ func Run(in In) (Out, error) {
 				}
 				tr = files.FindTranscript(named, places(in.Lay, s.Folder, id), s.Start)
 			}
-			logs := debugLogs(in.Lay, s.Folder, id)
+			logs := DebugLogs(in.Lay, s.Folder, id)
 			if out.Archived[id] = files.Archived(logs, tr, s.Start); !out.Archived[id] {
 				if at := files.GoneAt(logs, s.Start); !at.IsZero() {
 					out.Gone[id] = at
@@ -310,7 +310,7 @@ func Run(in In) (Out, error) {
 	}
 	for id, e := range in.Ending {
 		if served[e.Folder] && !running[id] {
-			out.EndArchived[id] = slices.ContainsFunc(debugLogs(in.Lay, e.Folder, id), func(log string) bool {
+			out.EndArchived[id] = slices.ContainsFunc(DebugLogs(in.Lay, e.Folder, id), func(log string) bool {
 				return files.ArchivedAt(log, e.Start.Add(-ExitNear), e.Start.Add(ExitNear))
 			})
 		}

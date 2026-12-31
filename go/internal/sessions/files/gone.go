@@ -10,11 +10,14 @@ import (
 // log. What comes later is of another process.
 const lastLines = time.Minute
 
+// ownBeat is how long after that line a heartbeat that was under way can still be told as sent.
+const ownBeat = 10 * time.Second
+
 // GoneAt is when the own debug log of a session whose process ended said that the backend has
 // the session no more; zero where it does not say so. The line counts only as the last word of
 // the process that began at since: not where the session connected after it, or another process
-// wrote since. One stamped before a line above it is a copy, such as what a command printed of
-// a log, or the clock was set back, and does not count either. The log lies at one of the
+// wrote since. One stamped more than a second before a line above it does not count either: it
+// is most likely a copy, such as what a command printed of a log, or the clock was set back. The log lies at one of the
 // places debugLogs; of several the one written last decides.
 func GoneAt(debugLogs []string, since time.Time) time.Time {
 	from := since.Add(-time.Second)
@@ -36,7 +39,11 @@ func GoneAt(debugLogs []string, since time.Time) time.Time {
 				if l.Level == claudetext.LevelError && !back && !l.At.Before(from) {
 					said = l.At
 				}
-			case claudetext.HeartbeatSent, claudetext.StreamConnected:
+			case claudetext.HeartbeatSent:
+				if l.At.After(said.Add(ownBeat)) {
+					said = time.Time{}
+				}
+			case claudetext.StreamConnected:
 				said = time.Time{}
 			}
 			if back || l.At.After(said.Add(lastLines)) {

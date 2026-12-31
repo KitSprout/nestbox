@@ -371,6 +371,7 @@ func (w *world) lose(id string) {
 		}
 	}
 	w.c.Publish(facts.SetSession(id, nil))
+	w.c.Notify(core.NotifySessionArchived, id)
 	w.h.Settle()
 }
 

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/records"
+	"nestbox/internal/ipc"
 	"nestbox/internal/store"
 )
 
@@ -198,6 +199,99 @@ func TestASessionThatIsGoneWithTheClockSetBackHasNotEndedInTheFuture(t *testing.
 	if r := w.recorded("cse_a"); !r.Gone || r.Ended.After(w.Clock.Now()) {
 		t.Errorf("gone %v, ended %v at %v", r.Gone, r.Ended, w.Clock.Now())
 	}
+}
+
+// The signals came before the clock was set back too, so they lie ahead like the line.
+func TestSignalsOfBeforeTheClockWasSetBackDoNotKeepASessionThatIsGone(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.353", nil)
+	w.begins(700, "cse_a")
+	ahead := w.Clock.Now().Add(30 * time.Minute)
+	writeSpool(t, w.Layout, "s-1", "PostToolUse", ahead, "cse_a", map[string]string{"tool_name": "Bash"})
+	w.Advance(time.Minute)
+	w.appendLogAt(w.logOf("cse_a"), ahead.Add(time.Second), noSession)
+	w.proc.Remove(700)
+	w.Advance(15 * time.Second)
+	if r := w.recorded("cse_a"); !r.Gone || r.Ended.After(w.Clock.Now()) {
+		t.Errorf("gone %v, ended %v at %v", r.Gone, r.Ended, w.Clock.Now())
+	}
+}
+
+// A tool ends while the process does, after the line, and its hook is heard then or later.
+func TestAHookOfTheProcessThatEndsDoesNotKeepASessionThatIsGone(t *testing.T) {
+	t.Parallel()
+	for name, late := range map[string]bool{"heard at once": false, "heard once the session has ended": true} {
+		w := newWorld(t, "2.1.353", nil)
+		w.begins(700, "cse_a")
+		w.appendLog(w.logOf("cse_a"), noSession)
+		w.Advance(2 * time.Second)
+		hook := w.Clock.Now()
+		if !late {
+			w.Signal("web", "cse_a", "PostToolUse", map[string]string{"tool_name": "Bash"})
+		}
+		w.proc.Remove(700)
+		w.Advance(10 * time.Second)
+		if late {
+			writeSpool(t, w.Layout, "s-1", "PostToolUse", hook, "cse_a", map[string]string{"tool_name": "Bash"})
+			w.Advance(time.Minute)
+		}
+		if r := w.recorded("cse_a"); !r.Gone || r.State != "ended" {
+			t.Errorf("%s: %s, gone %v", name, r.State, r.Gone)
+		}
+	}
+}
+
+// Its service stops before a look at the processes, and stays off.
+func TestASessionThatIsGoneEndsThoughItsServiceStoppedBeforeALook(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.353", nil)
+	w.begins(700, "cse_gone")
+	w.begins(701, "cse_other")
+	at := w.Clock.Now()
+	w.appendLog(w.logOf("cse_gone"), noSession)
+	w.proc.Remove(700)
+	w.proc.Remove(701)
+	w.serviceStops()
+	w.Advance(10 * time.Second)
+	w.wantGone("with its service off", "cse_gone", at)
+	w.wantStays("without the line", "cse_other")
+}
+
+// The warden was away as both ended.
+func TestASessionThatIsGoneEndsAtAStartWithItsServiceOff(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.353", nil)
+	w.begins(700, "cse_gone")
+	at := w.Clock.Now()
+	w.detachKeeper()
+	w.appendLog(w.logOf("cse_gone"), noSession)
+	w.proc.Remove(700)
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
+	w.Restart()
+	w.Advance(15 * time.Second)
+	w.wantGone("at the start", "cse_gone", at)
+}
+
+// It had ended with its service, and the next one learns from the backend that it is no more.
+func TestAnEndedSessionWhoseResumeFindsItGoneDoesNotComeBack(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.353", nil)
+	w.begins(700, "cse_a")
+	w.endsNow("cse_a")
+	at := w.Clock.Now()
+	w.proc.Remove(700)
+	w.serviceStops()
+	w.Advance(time.Minute)
+	if r := w.recorded("cse_a"); r.Gone || !r.OpenAtStop {
+		t.Fatalf("after the stop: %+v", r)
+	}
+	w.serviceRun(600)
+	w.Advance(10 * time.Second)
+	w.appendLog(w.logOf("cse_a"), noSession)
+	w.serviceLog("[DEBUG] [bridge:session] sessionId=x workId=cse_a exited status=failed duration=2s",
+		"[ERROR] Bridge session failed: Process exited with error")
+	w.Advance(10 * time.Second)
+	w.wantGone("its resume was refused", "cse_a", at)
 }
 
 // Another session's log says nothing of this one, and a session that was archived stays so.

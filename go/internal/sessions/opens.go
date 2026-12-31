@@ -126,7 +126,10 @@ func (m *Module) exitOf(folder string, l files.OpenLine) {
 	case !l.Gone.IsZero() && (cv != nil || m.recorded(l.Session)):
 		m.c.Log().Info("sessions.open", "the process of a session that the backend has no more exited", "folder", folder,
 			"session", l.Session)
-		if cv != nil && !m.noProcess(cv.id).IsZero() {
+		switch {
+		case cv == nil:
+			m.judgeEndedGone(l.Session, l.Gone)
+		case !m.noProcess(cv.id).IsZero():
 			m.judgeGone(cv, l.Gone)
 		}
 	case cv != nil || m.recorded(l.Session):

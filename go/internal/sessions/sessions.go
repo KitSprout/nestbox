@@ -81,6 +81,9 @@ type Module struct {
 	// the newest signal at the last read of their files; copies what was
 	// read of the transcript copies; started is the module's start.
 	arcChecked map[string]time.Time
+	// askGone are the sessions of services that do not run whose logs are to be read, each
+	// from when on.
+	askGone map[string]time.Time
 	// ending holds the sessions a SessionEnd ended whose process may
 	// still run: an archive from the app runs that hook before the process
 	// ends, so the archive line is read once the process is gone.
@@ -143,7 +146,7 @@ func (m *Module) Start(c core.Core) error {
 	m.openedAt = map[string]time.Time{}
 	m.arcChecked, m.copies, m.started = map[string]time.Time{}, files.Copies{}, c.Now()
 	m.quiet, m.spoolAt, m.lookedAt, m.spooled, m.lookAgain = scan.QuietReads{}, time.Time{}, time.Time{}, nil, nil
-	m.ending = map[string]*session{}
+	m.ending, m.askGone = map[string]*session{}, map[string]time.Time{}
 	err := c.Tx(func(tx *store.Tx) error {
 		cs, err := loadSessions(tx, stateActive)
 		var removed map[string]bool
@@ -700,9 +703,16 @@ func (m *Module) judge() {
 	for _, cv := range m.sessions {
 		// Until the spool is read a resume may wait there unseen.
 		if m.spoolRead {
+			gone, again := m.goneWithoutService(cv, now)
+			if gone {
+				continue
+			}
 			ended, due := m.pastWindow(cv, now)
 			if ended {
 				continue
+			}
+			if !again.IsZero() && (next.IsZero() || again.Before(next)) {
+				next = again
 			}
 			if !due.IsZero() && (next.IsZero() || due.Before(next)) {
 				next = due
@@ -827,6 +837,7 @@ func (m *Module) onService(fc facts.Change) {
 			m.save(cv)
 		}
 	}
+	m.askWithoutService(folder)
 	m.endOfDisabled(folder, now)
 	delete(m.unregistered, folder)
 	delete(m.running, folder)
