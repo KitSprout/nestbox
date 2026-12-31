@@ -201,6 +201,8 @@ func capTable() []capForm {
 		{name: "api ack", runs: []capRun{failing([]int{exitNotHere}, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "later", "--reason", "no route"),
 			failing([]int{exitNotHere}, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "done", "--json"),
 			failing([]int{exitUsage}, "api", "ack", "--extension", "notes", "--id", "rep-1")}},
+		{name: "api poll", runs: []capRun{failing([]int{exitNotHere}, "api", "poll", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "poll", "--extension", "notes", "--wait", "1s", "--limit", "2", "--json"), failing([]int{exitUsage}, "api", "poll", "--limit", "33")}},
 		{name: "api targets", runs: []capRun{failing([]int{exitNotHere}, "api", "targets", "--extension", "notes", "--scheme", "person", "--targets", "[]"),
 			failing([]int{exitNotHere}, "api", "targets", "--extension", "notes", "--scheme", "person", "--targets", "[]", "--json")}},
 		{name: "api people", runs: []capRun{failing([]int{exitNotHere}, "api", "people", "--from", "notes"),
