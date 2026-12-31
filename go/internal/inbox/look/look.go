@@ -155,7 +155,7 @@ func body(s string, l Limits) (text string, whole bool) {
 // one, a tab a few spaces, and control characters, those that turn the direction of the
 // writing among them, are gone.
 func plain(s string) string {
-	s = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n", "\v", "\n", "\f", "\n", "\t", "    ").Replace(s)
+	s = strings.ReplaceAll(textfmt.Breaks(s), "\t", "    ")
 	return strings.Map(func(r rune) rune {
 		if r != '\n' && unicode.IsControl(r) || r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069' {
 			return -1

@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/settings"
+	"nestbox/internal/textfmt"
 )
 
 // Header is what nestbox says about a message it brings in: its id, who sent
@@ -163,11 +164,11 @@ func cutLine(id string, missing, whole int) string {
 	return fmt.Sprintf("\n[cut: %d of its %d characters are missing; read it whole first, with inbox_read %s (ToolSearch finds it)]", missing, whole, id)
 }
 
-// escape puts a fixed marker before every line of the content, so no line of
-// it can begin like one of nestbox's own, whatever whitespace or characters
+// escape puts a fixed marker before every line of the content, whatever kind of
+// break ends the one before, so no line of it can begin like one of nestbox's own, whatever whitespace or characters
 // it starts with.
 func escape(body string) string {
-	return "| " + strings.ReplaceAll(body, "\n", "\n| ")
+	return "| " + strings.ReplaceAll(textfmt.Breaks(body), "\n", "\n| ")
 }
 
 // TooLong stands for a message whose note alone leaves no room for it.
