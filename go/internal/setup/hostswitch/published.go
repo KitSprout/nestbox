@@ -198,11 +198,11 @@ func (st *Change) find(ctx context.Context, t *published, inPlace string) error 
 	case out.Refused != nil:
 		return st.refusal(switchlog.StageFetch, out.Refused.Reason, out.Refused)
 	case w.Code == choice.DataTooOld:
-		return st.refusal(switchlog.StageCheck, CodeDataTooOld, fmt.Errorf("it does not convert the data of nestbox %s; install nestbox %s first: %s",
-			inPlace, w.First, t.host.Src.Page(w.First)))
+		return st.refusal(switchlog.StageCheck, CodeDataTooOld, fmt.Errorf("it does not convert the data of nestbox %s; %s",
+			inPlace, choice.ByHand(w.First, t.host.Src.Page(w.First))))
 	case w.Code != "":
-		return st.refusal(switchlog.StageCheck, w.Code, fmt.Errorf("the data goes to it by way of a release that was refused (%s); "+
-			"install nestbox %s first: %s", w.Code, w.First, t.host.Src.Page(w.First)))
+		return st.refusal(switchlog.StageCheck, w.Code, fmt.Errorf("the data goes to it by way of a release that was refused (%s); %s",
+			w.Code, choice.ByHand(w.First, t.host.Src.Page(w.First))))
 	}
 	for _, c := range w.ByWay {
 		t.byWay = append(t.byWay, c.Version)

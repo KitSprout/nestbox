@@ -613,7 +613,7 @@ func TestTheCommandLearnsWhichUpdateThereIsAndWhyACheckFailed(t *testing.T) {
 	old := convertEnv(t, setup{}, info("1.9.0", "1.9.0", "1.5.0"))
 	old.updateNow()
 	if p := old.progress(); p.Outcome != outcomeFailed || p.Code != choice.DataTooOld ||
-		p.Error != "nestbox 1.9.0 does not convert the data of 1.0.0. Update to 1.5.0 first." || old.waits() != "1.9.0" {
+		!strings.HasPrefix(p.Error, "nestbox 1.9.0 does not convert the data of 1.0.0: download nestbox 1.5.0 from http") || old.waits() != "1.9.0" {
 		t.Errorf("no way: %+v, waits %q", p, old.waits())
 	}
 }

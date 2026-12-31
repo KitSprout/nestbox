@@ -360,7 +360,7 @@ func TestWhereNothingConvertsThisHostsDataTheOneToInstallFirstIsNamed(t *testing
 	look("")
 	e.updateNow()
 	look(" Extensions that do not run on it stay stopped until they are updated; install names them.")
-	if p := e.progress(); p.Error != "nestbox 1.9.0 does not convert the data of 1.0.0. Update to 1.3.0 first." {
+	if p := e.progress(); p.Error != "nestbox 1.9.0 does not convert the data of 1.0.0: download nestbox 1.3.0 from "+page+" and run its 'install' first." {
 		t.Errorf("nestbox update: %+v", p)
 	}
 
@@ -368,6 +368,26 @@ func TestWhereNothingConvertsThisHostsDataTheOneToInstallFirstIsNamed(t *testing
 	e.Advance(time.Hour)
 	if ev := e.EventsOf("nestbox_update_waiting"); len(ev) != 1 || !strings.HasPrefix(ev[0].ToDo, "Run 'nestbox update' to update.") || ev[0].Fields["first"] != "" {
 		t.Errorf("with a release between: %+v", ev)
+	}
+}
+
+// Where a release on the way was refused, that is the reason that is told, and the way out
+// is the same.
+func TestARefusedReleaseOnTheWayIsNamedAsTheReason(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) {
+		publish(s, info("1.3.0", "1.3.0", "1.0.0"), info("1.4.0", "1.4.0", "1.0.0"), info("1.9.0", "1.9.0", "1.3.0"))
+		s.SetAsset("1.4.0", releases.InfoAsset, []byte("{}"))
+	}})
+	first := "ownload nestbox 1.3.0 from " + e.site.URL + "/" + fakerelease.NestboxRepo + "/releases/tag/v1.3.0 and run its 'install' first."
+	why := strings.ReplaceAll(releases.RefusedInfo, "_", " ")
+	if ev := e.EventsOf("nestbox_update_waiting"); len(ev) != 1 || ev[0].ToDo != "D"+first ||
+		ev[0].What != "nestbox 1.9.0 is available and needs all services to stop briefly, and the way to it goes by a release that was refused ("+why+")." {
+		t.Errorf("the notice: %+v", ev)
+	}
+	e.updateNow()
+	if p := e.progress(); p.Error != "The way to nestbox 1.9.0 goes by a release that was refused ("+releases.RefusedInfo+"): d"+first {
+		t.Errorf("nestbox update: %+v", p)
 	}
 }
 

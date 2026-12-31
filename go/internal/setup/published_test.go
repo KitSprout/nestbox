@@ -296,7 +296,13 @@ func TestAPublishedVersionThatCannotBeInstalledChangesNothing(t *testing.T) {
 			p.cfg.SetSize = func(context.Context) (int64, error) { return 1000, nil }
 			p.cfg.FreeSpace = func(string) (int64, error) { return 1900, nil }
 		}, "check", "no_space", "free to install", false},
-		"it converts later data only": {"1.1.0", func(p *publishedHost) { p.publishes("1.1.0", "1.0.5", 2) }, "check", "data_too_old", "it does not convert the data of nestbox 1.0.0; install nestbox 1.0.5 first: http", false},
+		"it converts later data only": {"1.1.0", func(p *publishedHost) { p.publishes("1.1.0", "1.0.5", 2) }, "check", "data_too_old", "it does not convert the data of nestbox 1.0.0; download nestbox 1.0.5 from http", false},
+		"one on the way was refused": {"1.1.0", func(p *publishedHost) {
+			p.publishes("1.0.5", "1.0.0", 1)
+			p.publishes("1.0.6", "1.0.0", 1)
+			p.publishes("1.1.0", "1.0.5", 2)
+			p.site.SetAsset("1.0.6", releases.InfoAsset, []byte("{}"))
+		}, "check", releases.RefusedInfo, "was refused (" + releases.RefusedInfo + "); download nestbox 1.0.5 from http", false},
 		"no key": {"1.1.0", func(p *publishedHost) {
 			p.cfg.Releases = func() (*releases.Source, error) { return nil, logx.Code(errors.New("no key"), "no_release_key") }
 		}, "fetch", "no_release_key", "no key", false},

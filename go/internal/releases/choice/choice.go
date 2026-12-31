@@ -88,6 +88,13 @@ type Conversion struct {
 // between does.
 const DataTooOld = "data_too_old"
 
+// ByHand says how a host for which a conversion has a Code comes to its First, whose page
+// is given. The notice of that release, 'nestbox update' and 'nestbox install --version'
+// say it in these words.
+func ByHand(first, page string) string {
+	return "download nestbox " + first + " from " + page + " and run its 'install' first"
+}
+
 // converts says whether this host comes to the release c only by a
 // conversion.
 func (in In) converts(c releases.Contents) bool {
