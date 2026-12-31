@@ -96,7 +96,7 @@ func TestTheMenuOfAnExtensionWritesIntoTheSameLists(t *testing.T) {
 	want := `host [{ from = "extension:alpha", session = "git/3", way = "automatic" }]
 git [` + git + `]
 docs [{ from = "extension:alpha", way = "automatic" }]`
-	if code != 0 || p.lists(t) != want || !strings.Contains(left, "alpha was changed. The delivery lists of the host and docs were changed.") {
+	if code != 0 || p.lists(t) != want || !strings.Contains(left, "alpha was changed. The delivery lists of the host and docs were changed; messages of alpha for no folder go by the host's.") {
 		t.Errorf("%d %q\n%s\nwant\n%s\n%s", code, left, p.lists(t), want, all)
 	}
 	if !shown(all, "Each turn uses usage and reads the whole context of") {
