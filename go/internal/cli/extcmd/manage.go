@@ -79,6 +79,13 @@ func services(r *console.Run, l extform.Listing) {
 		case s.State == ipc.StateHeld && s.Reason == extform.HoldNotAllowed:
 			o.Heading(fmt.Sprintf("%s: its background service is held until you allow it; run 'nestbox extensions update %s', which asks", e.Name, e.Name))
 			continue
+		case s.State == ipc.HoldOff: // how it ended is no fault, and what it printed before tells nothing now
+			until := ""
+			if s.LastEnd != nil && !s.LastEnd.Refused() {
+				until = " and ran last until " + textfmt.Time(s.LastEnd.At, nil)
+			}
+			o.Heading(fmt.Sprintf("%s: its background service is off%s; 'nestbox extensions start %s' starts it", e.Name, until, e.Name))
+			continue
 		case s.State == ipc.StateRunning && s.Since != nil:
 			o.Heading(fmt.Sprintf("%s: its background service runs since %s", e.Name, textfmt.Time(*s.Since, nil)))
 		case s.LastEnd != nil:

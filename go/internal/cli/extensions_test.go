@@ -433,6 +433,27 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 		!strings.Contains(out, "\npinger: its background service ended at "+textfmt.Time(at, nil)+" as its program could not be started\n") {
 		t.Errorf("-v after a start was refused: %d\n%s", code, out)
 	}
+	x := extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(home, "pinger")}, ServiceAsked: true, ServiceOff: true}
+	offNote := note
+	offNote.State, offNote.LastEnd = ipc.HoldOff, &extform.RunEnd{At: at}
+	for want, n := range map[string]extform.ServiceNote{
+		" and ran last until " + textfmt.Time(at, nil): offNote,
+		"": {State: ipc.HoldOff},
+	} {
+		if err := coretest.SaveExtension(lay, "pinger", x); err != nil {
+			t.Fatal(err)
+		}
+		stand(lay, "pinger", extform.Stand{Service: n})
+		if code, out, _ := runExtension(t, home, "extensions", "-v"); code != 0 ||
+			!strings.Contains(out, "\npinger: its background service is off"+want+"; 'nestbox extensions start pinger' starts it\n") ||
+			strings.Contains(out, "signal") || strings.Contains(out, "refused: bad token") {
+			t.Errorf("-v of one that the user stopped: %d\n%s", code, out)
+		}
+	}
+	x.ServiceOff = false
+	if err := coretest.SaveExtension(lay, "pinger", x); err != nil {
+		t.Fatal(err)
+	}
 	stand(lay, "pinger", extform.Stand{Service: note})
 	_, out, _ := runExtension(t, home, "extensions", "--json")
 	var l struct {
