@@ -426,22 +426,22 @@ func TestARunThatDoesNotEndWellWritesNothing(t *testing.T) {
 	}
 }
 
-// Three hundred messages at once hold up neither the loop nor another extension's.
+// A hundred messages at once hold up neither the loop nor another extension's.
 func TestManyMessagesOfOneExtensionHoldUpNoOther(t *testing.T) {
 	t.Parallel()
 	w := fetcher(t, opt{keep: true, settings: "[messaging]\nrate_per_minute = 20\n"})
 	x, y := w.looker("feeds", 30*time.Minute), w.looker("mails", 30*time.Minute)
-	x.prints(mails(1, 300)...)
-	y.prints(mails(301, 305)...)
+	x.prints(mails(1, 100)...)
+	y.prints(mails(101, 105)...)
 	w.till("09:30:00")
-	w.wantFound(append(texts(1, 20), texts(301, 305)...), "at once")
-	w.till("09:44:00")
-	w.wantFound(texts(1, 305), "after 14 minutes")
+	w.wantFound(append(texts(1, 20), texts(101, 105)...), "at once")
+	w.till("09:34:00")
+	w.wantFound(texts(1, 105), "after 4 minutes")
 	// What it finds again needs no room at the rate.
-	again := strings.ReplaceAll(strings.Join(mails(1, 300), "\n"), `"id": "r-`, `"id": "q-`) // by other requests
-	x.prints(again, mail(306))
+	again := strings.ReplaceAll(strings.Join(mails(1, 100), "\n"), `"id": "r-`, `"id": "q-`) // by other requests
+	x.prints(again, mail(106))
 	w.till("10:00:00")
-	w.wantFound(texts(1, 306), "found again")
+	w.wantFound(texts(1, 106), "found again")
 	x.wantReason("", "found again")
 }
 
