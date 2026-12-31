@@ -159,9 +159,9 @@ so that it never reaches the account's own nestbox. These steps need no model tu
 - `api send --extension livecheck --to work`, twice with one `--source-msg-id`: the inbox of `work` holds the message once, `unclaimed`: it names no
   session, so it waits until one asks for it. The same to the entry, which was not chosen, ends with 3.
 - A second message is marked `read`, which nestbox tells the extension by running its program. The program first ends
-  with 6, as if the outside were away: `inbox` shows `retry` for the item. The extension's folder then gets a new version;
-  after `extensions update livecheck`, which takes it up, the item is
-  tried at once, before the time `retry` gave, and what the program kept is the state `read` of that message, given
+  with 6, as if the outside were away, and notes the item under `<root>/items`, since no list of the inbox has it. The
+  extension's folder then gets a new version; after `extensions update livecheck`, which takes it up, the item is tried
+  at once, before a minute has passed, when Nestbox would try it again by itself, and what the program kept is the state `read` of that message, given
   by nestbox itself in the extension's data folder.
 - `extensions remove`, after the turn steps: the extension and its delivery item are gone, its folder is still there.
 

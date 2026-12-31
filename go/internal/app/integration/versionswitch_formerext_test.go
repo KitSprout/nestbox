@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/switchlog"
 )
@@ -212,7 +214,7 @@ func TestAnExtensionOfTheInterfaceBeforeRestsUntilItIsUpdatedAndIsGivenWhatWaite
 	if !within(2*commandTime, func() bool { return runs("2.0.0") >= 4 }) {
 		t.Fatalf("it was given %v\n%s", runs("2.0.0"), o.logLines("inbox.handover"))
 	}
-	time.Sleep(time.Second) // for one too many
+	_ = clock.Sleep(context.Background(), realClock, time.Second) // for one too many
 	ids, items := x.given(t, "2.0.0")
 	if n := runs("1.0.0"); n != had {
 		t.Errorf("the program of the interface before ran %d times more", n-had)

@@ -203,7 +203,8 @@ func pruneSignals(tx *store.Tx) error {
 func (m *Module) readRecords(tx *store.Tx) ([]records.SessionRecord, error) {
 	rows, err := tx.Query(`SELECT id, local_id, address, folder, title, kind, state, transcript,
 		COALESCE(json_extract(track, '$.HandClaude'), ''), COALESCE(json_extract(track, '$.Mode'), ''), created, updated, ended,
-		organization, COALESCE(json_extract(track, '$.Ran'), ''), COALESCE(json_extract(track, '$.AtStop'), 0) FROM sessions`)
+		organization, COALESCE(json_extract(track, '$.Ran'), ''), COALESCE(json_extract(track, '$.AtStop'), 0),
+		COALESCE(json_extract(track, '$.BackendGone'), 0) FROM sessions`)
 	if err != nil {
 		return nil, err
 	}
@@ -214,14 +215,15 @@ func (m *Module) readRecords(tx *store.Tx) ([]records.SessionRecord, error) {
 		var c, u, e int64
 		var list string
 		if err := rows.Scan(&r.ID, &r.LocalID, &r.Address, &r.Folder, &r.Title, &r.Kind, &r.State, &r.Transcript, &r.Claude, &r.Mode, &c, &u, &e,
-			&r.Organization, &list, &r.OpenAtStop); err != nil {
+			&r.Organization, &list, &r.OpenAtStop, &r.BackendGone); err != nil {
 			return nil, err
 		}
 		if list != "" {
 			_ = json.Unmarshal([]byte(list), &r.Turns)
 		}
 		r.OpenAtStop = r.OpenAtStop || r.State == stateActive
-		r.Active, r.Gone = r.State == stateActive, r.State == stateArchived || r.State == stateFolderRemoved
+		r.BackendGone = r.BackendGone && r.State == stateEnded
+		r.Active, r.Gone = r.State == stateActive, r.State == stateArchived || r.State == stateFolderRemoved || r.BackendGone
 		if _, runs := m.handPIDs[r.ID]; !runs && !(r.Kind == kindBackground && r.Active) {
 			r.Claude = ""
 		}
@@ -251,7 +253,7 @@ func readTalks(tx *store.Tx, folder string) ([]records.Talk, error) {
 		}
 		t := records.Talk{ID: cv.id, LocalID: cv.localID, Open: cv.state == stateActive && cv.kind != kindHand,
 			Idle: cv.tr.Activity == activity.Idle, Waits: cv.tr.Activity == activity.Waiting, Said: cv.tr.SaidAt, Prompted: cv.tr.Prompted(), Started: cv.created, Mode: cv.tr.Mode, Turns: cv.tr.Ran,
-			Signalled: cv.tr.LastSignalAt, Ended: cv.endedAt, Archived: cv.state == stateArchived}
+			Signalled: cv.tr.LastSignalAt, Ended: cv.endedAt, Archived: cv.state == stateArchived || cv.gone()}
 		if cv.tr.AnsweredAt.After(t.Said) {
 			t.Said = cv.tr.AnsweredAt
 		}

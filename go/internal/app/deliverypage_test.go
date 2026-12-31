@@ -253,6 +253,11 @@ Messages from anyone · Next turn · git/99 | Its messages wait in the inbox: th
 	if got := told(p.ask(t, decl.ListAsk{Key: "defaults.deliver", List: `[{ from = "web", way = "automatic", session = "git/2" }]`})); !strings.HasSuffix(got, "| It needs another session: git/2 is archived.") {
 		t.Errorf("the host's: %s", got)
 	}
+	// The backend has it no more, and nothing says that it was archived.
+	p.sessions[1].State, p.sessions[1].BackendGone = "ended", true
+	if got := told(p.ask(t, decl.ListAsk{Key: "defaults.deliver", List: `[{ from = "web", way = "automatic", session = "git/2" }]`})); !strings.HasSuffix(got, "| It needs another session: git/2 has ended.") {
+		t.Errorf("a session that is gone: %s", got)
+	}
 }
 
 // A session is one that is there: another one is refused where it is typed, with those of

@@ -104,6 +104,7 @@ func (d *Draft) text() string {
 type View struct {
 	Known    items.Known // every session, an archived one too
 	Archived []string    // those that do not come back
+	Ended    []string    // those of them that were not archived
 	Offer    items.Offer
 	Carriers func(target string) []string
 	// Of is what the item i does: says as a whole, and notes by the field they are about.
@@ -157,7 +158,7 @@ func (d *Draft) Show(out *decl.ListShown, v View) {
 		if read.Items[i].ReadOnly() {                                                           // of another version, or written wrongly
 			x.Name, x.Tail = strings.TrimSuffix(strings.TrimPrefix(KeyDefaults.Text([]any{it.Written}), "["), "]"), ""
 		}
-		x.Marks = marks(it, idle, i, folder, v.Archived)
+		x.Marks = marks(it, idle, i, folder, v)
 		if len(x.Marks) == 0 {
 			var notes map[string][]string
 			x.Says, notes = v.Of(i)
@@ -181,7 +182,7 @@ func (d *Draft) Show(out *decl.ListShown, v View) {
 }
 
 // marks say why the item does nothing, or less than it says.
-func marks(it items.Item, idle map[int]items.Idle, i int, folder string, archived []string) (out []string) {
+func marks(it items.Item, idle map[int]items.Idle, i int, folder string, v View) (out []string) {
 	for _, u := range it.Unknown {
 		out = append(out, "This version of nestbox does not know "+u+", which matches nothing.")
 	}
@@ -193,7 +194,9 @@ func marks(it items.Item, idle map[int]items.Idle, i int, folder string, archive
 		out = append(out, "Its messages wait in the inbox: "+it.Held+".")
 	case it.Away:
 		out = append(out, s.Address+" belongs to another account, which is not in use.")
-	case slices.Contains(archived, s.Address):
+	case slices.Contains(v.Ended, s.Address):
+		out = append(out, "It needs another session: "+s.Address+" has ended.")
+	case slices.Contains(v.Archived, s.Address):
 		out = append(out, "It needs another session: "+s.Address+" is archived.")
 	}
 	x, is := idle[i]

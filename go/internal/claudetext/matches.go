@@ -58,6 +58,8 @@ func SessionText(said any) string {
 		return "archive_end"
 	case Refused:
 		return "epoch_mismatch"
+	case NoSession:
+		return "session_not_found"
 	}
 	return ""
 }

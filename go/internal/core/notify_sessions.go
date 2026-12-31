@@ -27,8 +27,8 @@ const NotifyHooksRan = "hooks_ran"
 type HooksRan struct{ Folder string }
 
 // NotifySessionArchived is sent by the module that keeps the sessions, with
-// the session's id, once a session is recorded as archived. Its end came
-// first: the session's fact may be gone already.
+// the session's id, once a session is recorded as archived, or as one that the
+// backend has no more. Its end came first: the session's fact may be gone already.
 const NotifySessionArchived = "session_archived"
 
 // NotifyTurnEnded is sent by the same module, with the session's id, once a turn counts

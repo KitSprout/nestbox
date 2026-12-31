@@ -158,8 +158,10 @@ func (m *Module) takeScan(services map[int]string, out scan.Out) {
 			m.save(cv)
 		}
 	}
+	again := map[string]bool{} // whose files are read once more
 	for _, cv := range m.sessions {
 		if cv.kind == kindService && served[cv.folder] && !running[cv.id] {
+			said, isGone := out.Gone[cv.id]
 			if cv.tr.Activity != activity.Idle {
 				cv.tr = activity.Gone(cv.tr, now)
 				m.save(cv)
@@ -172,10 +174,13 @@ func (m *Module) takeScan(services map[int]string, out scan.Out) {
 				was = now.Sub(cv.tr.LastSignalAt) <= goneKeep
 			}
 			if was {
-				m.noteGone(cv.folder, cv.id, now, out.Archived[cv.id])
+				m.noteGone(cv.folder, cv.id, now, out.Archived[cv.id] || isGone)
 			}
-			if out.Archived[cv.id] {
+			switch {
+			case out.Archived[cv.id]:
 				m.archive(cv)
+			case isGone && !m.judgeGone(cv, said):
+				again[cv.id] = true
 			}
 		}
 	}
@@ -192,7 +197,7 @@ func (m *Module) takeScan(services map[int]string, out scan.Out) {
 		delete(m.ending, id)
 	}
 	for id, s := range m.seen {
-		if served[s.Folder] && !running[id] {
+		if served[s.Folder] && !running[id] && !again[id] {
 			delete(m.seen, id)
 		}
 	}
