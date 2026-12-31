@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/laterpart"
 	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
@@ -538,7 +539,7 @@ func TestItemsWaitWhileTheManifestDoesNotReadOrRests(t *testing.T) {
 	id := w.mustSend("a", "ticket:42", "one")
 	for name, change := range map[string]func(){
 		"broken":                   func() { write(t, filepath.Join(x.dir, "nestbox-extension.json"), "{") },
-		"asks for what is not run": func() { x.rest = tickets + `, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}`; x.manifest() },
+		"asks for what is not run": func() { x.rest = tickets + `, ` + laterpart.Field; x.manifest() },
 		"of a number that comes":   func() { write(t, filepath.Join(x.dir, "nestbox-extension.json"), `{"interface": 3}`) },
 		"its record does not read": func() {
 			x.rest = tickets

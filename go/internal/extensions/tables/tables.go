@@ -69,6 +69,8 @@ CREATE INDEX extensions_targets_name ON extensions_targets (scheme, name);`},
 	{Version: 2, SQL: `ALTER TABLE extensions_installed ADD COLUMN moving TEXT NOT NULL DEFAULT '';`},
 	// says is what it last said of itself: how it stands and where its page is.
 	{Version: 3, SQL: `ALTER TABLE extensions_installed ADD COLUMN says TEXT NOT NULL DEFAULT '';`},
+	// fetched is how far the runs are that look for messages.
+	{Version: 4, SQL: `ALTER TABLE extensions_installed ADD COLUMN fetched TEXT NOT NULL DEFAULT '';`},
 }
 
 // choices are what the user chose, as the column holds it: the object that is shown,
@@ -80,6 +82,7 @@ type choices struct {
 	Messages *messages         `json:"messages,omitempty"`
 	Service  *onOff            `json:"service"` // null while nobody was asked
 	Health   every             `json:"health"`
+	Fetch    *fetch            `json:"fetch,omitempty"`
 	Report   *reportEvery      `json:"report,omitempty"`
 }
 
@@ -103,6 +106,11 @@ type onOff struct {
 
 type every struct {
 	Every string `json:"every"`
+}
+
+type fetch struct {
+	On     bool  `json:"on"`
+	Timing every `json:"timing"`
 }
 
 type reportEvery struct {
@@ -135,6 +143,9 @@ func choicesOf(r extform.Record) choices {
 	if r.ServiceAsked {
 		c.Service = &onOff{!r.ServiceOff}
 	}
+	if r.Fetch != nil {
+		c.Fetch = &fetch{r.Fetch.On, every{r.Fetch.EveryText()}}
+	}
 	if r.Report != nil {
 		c.Report = &reportEvery{r.Report.On, r.Report.EveryText()}
 	}
@@ -156,6 +167,13 @@ func (c choices) into(r *extform.Record) error {
 		r.ServiceAsked, r.ServiceOff = true, !c.Service.On
 	}
 	r.HealthEvery, _ = extform.ParseHealthEvery(c.Health.Every) // what does not read is when it is looked at
+	if c.Fetch != nil {
+		chosen, err := manifest.FetchAt(c.Fetch.On, c.Fetch.Timing.Every)
+		if err != nil {
+			return err
+		}
+		r.Fetch = &chosen
+	}
 	if c.Report != nil {
 		chosen, err := manifest.ReportAt(c.Report.On, c.Report.Every)
 		if err != nil {
@@ -179,7 +197,7 @@ func FromChoices(text json.RawMessage, r *extform.Record) error {
 	if err := json.Unmarshal(text, &c); err != nil {
 		return err
 	}
-	r.Messages, r.Report, r.ServiceAsked, r.ServiceOff, r.HealthEvery = nil, nil, false, false, 0
+	r.Messages, r.Fetch, r.Report, r.ServiceAsked, r.ServiceOff, r.HealthEvery = nil, nil, nil, false, false, 0
 	return c.into(r)
 }
 
@@ -224,7 +242,7 @@ func LoadAsKept(tx *store.Tx) (map[string]extform.Row, error) {
 
 // columns are those of extensions_installed, as load reads them.
 var columns = []string{"name", "revision", "built_from", "source_kind", "source", "version", "previous_version", "environment", "previous_environment",
-	"added_at", "manifest", "credential", "choices", "failure", "unread", "unsettled", "moving", "says"}
+	"added_at", "manifest", "credential", "choices", "failure", "unread", "unsettled", "moving", "says", "fetched"}
 
 func load(tx *store.Tx, from []string) (map[string]extform.Row, error) {
 	q, err := tx.Query(`SELECT ` + strings.Join(from, ", ") + ` FROM extensions_installed`)
@@ -234,11 +252,11 @@ func load(tx *store.Tx, from []string) (map[string]extform.Row, error) {
 	defer q.Close()
 	out := map[string]extform.Row{}
 	for q.Next() {
-		var name, credential, chosen, says string
+		var name, credential, chosen, says, fetched string
 		var added int64
 		var r extform.Row
 		if err := q.Scan(&name, &r.Revision, &r.BuiltFrom, &r.Source.Kind, &r.Source.Address, &r.Version, &r.Previous, &r.Environment, &r.PreviousEnvironment,
-			&added, &r.Manifest, &credential, &chosen, &r.Failure, &r.Unread, &r.Unsettled, &r.Moving, &says); err != nil {
+			&added, &r.Manifest, &credential, &chosen, &r.Failure, &r.Unread, &r.Unsettled, &r.Moving, &says, &fetched); err != nil {
 			return nil, err
 		}
 		if added != 0 {
@@ -246,6 +264,9 @@ func load(tx *store.Tx, from []string) (map[string]extform.Row, error) {
 		}
 		if says != "" {
 			_ = json.Unmarshal([]byte(says), &r.Says) // what does not read was not said
+		}
+		if fetched != "" {
+			_ = json.Unmarshal([]byte(fetched), &r.Fetched) // what does not read begins anew
 		}
 		var c choices
 		err := json.Unmarshal([]byte(chosen), &c)
@@ -298,10 +319,15 @@ func saved(name string, r extform.Row) (query string, args []any) {
 		b, _ := json.Marshal(r.Says)
 		says = string(b)
 	}
+	fetched := ""
+	if r.Fetched != (extform.Fetched{}) {
+		b, _ := json.Marshal(r.Fetched)
+		fetched = string(b)
+	}
 	return `INSERT OR REPLACE INTO extensions_installed (name, revision, built_from, source_kind, source, version, previous_version, environment,
-		previous_environment, added_at, manifest, credential, choices, failure, unread, unsettled, moving, says) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		previous_environment, added_at, manifest, credential, choices, failure, unread, unsettled, moving, says, fetched) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		[]any{name, r.Revision, r.BuiltFrom, r.Source.Kind, r.Source.Address, r.Version, r.Previous, r.Environment, r.PreviousEnvironment, ms(r.Added), r.Manifest,
-			credential, string(chosen), r.Failure, r.Unread, r.Unsettled, r.Moving, says}
+			credential, string(chosen), r.Failure, r.Unread, r.Unsettled, r.Moving, says, fetched}
 }
 
 // Remove takes the row of the extension name away, with the targets it registered.

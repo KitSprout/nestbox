@@ -80,7 +80,7 @@ func (b *book) write(name string, r *extform.Record, text, moving string) error 
 			}
 		}
 		next = &extform.Row{Record: rec, Revision: before.Revision + 1, BuiltFrom: before.BuiltFrom, Failure: before.Failure,
-			Unsettled: before.Unsettled, Moving: moving, Says: before.Says, Manifest: before.Manifest, Credential: before.Credential}
+			Unsettled: before.Unsettled, Moving: moving, Says: before.Says, Fetched: before.Fetched, Manifest: before.Manifest, Credential: before.Credential}
 		if m := rec.Messages; m != nil && m.Credential != "" {
 			next.Credential = m.Credential // made with what was chosen for them
 		}

@@ -29,6 +29,10 @@ func Defaults(m *manifest.Manifest, home, dir string) Record {
 		s := Sending{Handling: HandlingData, From: TakesFrom(m)}.Agreed(m)
 		r.Messages = &s
 	}
+	if m.Fetch != nil {
+		c := m.Fetch.Proposed()
+		r.Fetch = &c
+	}
 	if m.Report != nil {
 		c := m.Report.Proposed()
 		r.Report = &c
@@ -77,6 +81,11 @@ func Gain(x *Installed, was, m *manifest.Manifest) Gained {
 		}
 		r.Messages = &s
 	}
+	if m.Fetch != nil && r.Fetch == nil {
+		c := m.Fetch.Proposed()
+		r.Fetch = &c
+		label(manifest.FetchCapability, "fetch")
+	}
 	if m.Report != nil && r.Report == nil {
 		c := m.Report.Proposed()
 		r.Report = &c
@@ -100,6 +109,9 @@ func Gain(x *Installed, was, m *manifest.Manifest) Gained {
 		before = Permissions(was)
 	}
 	for _, l := range Permissions(m) {
+		if m.Fetch != nil && was != nil && was.Fetch != nil && l == FetchText(m.Fetch.Timing.Every) {
+			continue // another interval is proposed, and the user's counts
+		}
 		if !slices.Contains(before, l) {
 			g.Permissions = append(g.Permissions, l)
 		}
@@ -140,8 +152,8 @@ func NewEvents(old *Sending, m *manifest.Manifest) []string {
 
 // Carry is rec for the manifest m of another version: a setting m no
 // longer has is dropped, and so are the tick of a command that is gone or no
-// longer an action and what was chosen for messages or a report m does not
-// have.
+// longer an action and what was chosen for messages, the runs that look for them or a
+// report m does not have.
 func Carry(rec Record, m *manifest.Manifest) Record {
 	settings, allowed := map[string]string{}, map[string]Allowed{}
 	for _, s := range m.Settings {
@@ -161,6 +173,9 @@ func Carry(rec Record, m *manifest.Manifest) Record {
 	case rec.Messages != nil:
 		s := rec.Messages.Under(m.Messages)
 		rec.Messages = &s
+	}
+	if m.Fetch == nil {
+		rec.Fetch = nil
 	}
 	if m.Report == nil {
 		rec.Report = nil

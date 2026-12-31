@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/laterpart"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/handover"
@@ -88,7 +89,7 @@ func TestAnInboxExtensionOfAnInterfaceNotRunYetChangesNothing(t *testing.T) {
 		t.Fatal(e)
 	}
 	for number, why := range map[string]string{
-		`2, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}`:                                                  "it asks for fetch, which this version of nestbox does not run yet",
+		`2, ` + laterpart.Field: laterpart.Says,
 		`2, "optional": ["messages"], "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`: "it asks for messages, which this version of nestbox does not run",
 		`2, "zebra": 1`: `the field "zebra" is not known`,
 	} {

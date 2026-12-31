@@ -82,10 +82,9 @@ type capability struct {
 	waits func(m *Manifest) []string
 }
 
-// itself is a capability of which nothing is run yet.
-func itself(c decl.ExtensionCapability) func(*Manifest) []string {
-	return func(*Manifest) []string { return []string{c.Name} }
-}
+// StandIn is a field that counts as a part of a manifest which is not run yet. It is "" but
+// in the tests of how an extension that asks for one rests: there may be none for a while.
+var StandIn string
 
 // messagesWait are the parts of the messages that are not run yet: a program is run for an
 // item of the inbox, and nothing else.
@@ -105,7 +104,7 @@ var capabilities = []capability{
 	{of: MessagesCapability, has: func(m *Manifest) bool { return m.Messages != nil }, drop: func(m *Manifest) { m.Messages = nil }, waits: (*Manifest).messagesWait},
 	{of: InboxCapability, has: func(m *Manifest) bool { return m.Inbox != nil }, drop: func(m *Manifest) { m.Inbox = nil },
 		needs: "messages", why: (*Manifest).inboxLacks},
-	{of: FetchCapability, has: func(m *Manifest) bool { return m.Fetch != nil }, drop: func(m *Manifest) { m.Fetch = nil }, waits: itself(FetchCapability),
+	{of: FetchCapability, has: func(m *Manifest) bool { return m.Fetch != nil }, drop: func(m *Manifest) { m.Fetch = nil },
 		needs: "messages", why: func(m *Manifest) string {
 			if m.Messages != nil && m.Messages.Send != "" {
 				return ""

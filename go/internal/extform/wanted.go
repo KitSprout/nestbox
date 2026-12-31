@@ -20,6 +20,7 @@ type Wanted struct {
 	Messages *WantedMessages            `json:"messages,omitempty" doc:"what is done with its messages"`
 	Service  *ServiceChoice             `json:"service,omitempty" doc:"whether its background service runs"`
 	Health   *EveryChoice               `json:"health,omitempty" doc:"when its health check runs"`
+	Fetch    *WantedFetch               `json:"fetch,omitempty" doc:"whether it looks for messages at set times, and how often"`
 	Report   *WantedReport              `json:"report,omitempty" doc:"whether it is given the report of this host, and how often"`
 }
 
@@ -38,6 +39,12 @@ func (w WantedMessages) any() bool {
 	return w.Folders != nil || w.Handling != "" || w.Task != "" || w.Senders != nil || w.Events != nil || w.Deliver != nil
 }
 
+// WantedFetch is what is to change of when an extension looks for messages.
+type WantedFetch struct {
+	On     *bool        `json:"on,omitempty" doc:"whether it does"`
+	Timing *FetchTiming `json:"timing,omitempty" doc:"how often" is:"{every}, an interval such as 30m"`
+}
+
 // WantedReport is what is to change of when an extension is given the report.
 type WantedReport struct {
 	On    *bool  `json:"on,omitempty" doc:"whether it is given the report"`
@@ -46,13 +53,14 @@ type WantedReport struct {
 
 // Empty says that nothing is asked for.
 func (w Wanted) Empty() bool {
-	return len(w.Settings)+len(w.Sessions) == 0 && w.Messages == nil && w.Service == nil && w.Health == nil && w.Report == nil
+	return len(w.Settings)+len(w.Sessions) == 0 && w.Messages == nil && w.Service == nil && w.Health == nil && w.Fetch == nil && w.Report == nil
 }
 
 // The capabilities whose choices can be taken back to where nobody was asked about them.
 const (
 	PartMessages = "messages"
 	PartService  = "service"
+	PartFetch    = "fetch"
 	PartReport   = "report"
 )
 
@@ -140,6 +148,10 @@ func (w *Wanted) others(from, to Record, m *manifest.Manifest) {
 	if m.Health != nil && from.HealthEvery != to.HealthEvery {
 		w.Health = &EveryChoice{Every: HealthEveryText(to.HealthEvery)}
 	}
+	if m.Fetch != nil && to.Fetch != nil && (from.Fetch == nil || *from.Fetch != *to.Fetch) {
+		on := to.Fetch.On
+		w.Fetch = &WantedFetch{On: &on, Timing: &FetchTiming{Every: to.Fetch.EveryText()}}
+	}
 	if m.Report != nil && to.Report != nil && (from.Report == nil || *from.Report != *to.Report) {
 		on := to.Report.On
 		w.Report = &WantedReport{On: &on, Every: to.Report.EveryText()}
@@ -163,6 +175,9 @@ func PutBack(was, is Record, m *manifest.Manifest) (w Wanted, unasked []string) 
 	if m.Service != nil && !was.ServiceAsked && is.ServiceAsked {
 		unasked = append(unasked, PartService)
 	}
+	if m.Fetch != nil && was.Fetch == nil && is.Fetch != nil {
+		unasked = append(unasked, PartFetch)
+	}
 	if m.Report != nil && was.Report == nil && is.Report != nil {
 		unasked = append(unasked, PartReport)
 	}
@@ -177,6 +192,8 @@ func (r *Record) Unask(parts []string) {
 			r.Messages = nil
 		case PartService:
 			r.ServiceAsked, r.ServiceOff = false, false
+		case PartFetch:
+			r.Fetch = nil
 		case PartReport:
 			r.Report = nil
 		}

@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extensions/changes"
 	"nestbox/internal/extensions/channel"
+	"nestbox/internal/extensions/fetching"
 	"nestbox/internal/extensions/requests"
 	"nestbox/internal/extensions/tables"
 	"nestbox/internal/extform"
@@ -219,6 +220,7 @@ func (m *Module) Start(c core.Core) error {
 	newNames(c, b)
 	answers := requests.Start(c, asking{b})
 	b.health = newHealth(c, b)
+	b.fetches = fetching.New(c, looking{b})
 	b.channels = channel.New(c, connected{b, answers})
 	// How an extension's messages come in stands in the settings, and its program is told.
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { b.channels.ChangedAll() }))
@@ -236,8 +238,10 @@ type changeable struct {
 
 func (x changeable) Changed(name string) { x.book.Changed(name) }
 
-// StopService ends a health check that runs too: nobody waits for its answer any more.
+// StopService ends a health check that runs too, since nobody waits for its answer any more,
+// and a run that looks for messages, which takes place afterwards.
 func (x changeable) StopService(name string, done func(error)) {
 	x.health.stop(name)
+	x.fetches.Stop(name)
 	x.services.StopService(name, done)
 }

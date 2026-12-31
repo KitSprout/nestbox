@@ -58,7 +58,7 @@ type Choices struct {
 	Messages *MessageChoices `json:"messages" doc:"what was chosen for its messages"`
 	Service  *ServiceChoice  `json:"service" doc:"whether its background service runs; also null while the user was not asked about one that its folder gained"`
 	Health   *EveryChoice    `json:"health" doc:"when its check runs"`
-	Fetch    *FetchChoice    `json:"fetch" doc:"when it looks for messages"`
+	Fetch    *FetchChoice    `json:"fetch" doc:"when it looks for messages; also null while the user was not asked"`
 	Report   *ReportEvery    `json:"report" doc:"when it is given the report of this host; also null while the user was not asked"`
 }
 
@@ -159,7 +159,7 @@ type ListedScheme struct {
 type LastRun struct {
 	LastAt *time.Time `json:"last_at" doc:"when it last ended well; null before it did"`
 	NextAt *time.Time `json:"next_at" doc:"when the next one is due, or tried again"`
-	Reason string     `json:"reason" doc:"why the last one did not end well; null when it did" is:"text or null"`
+	Reason string     `json:"reason" doc:"why the last one did not end well, or what of it was refused; null when nothing was wrong" is:"text or null"`
 }
 
 // ListedCommand is one command as its manifest declares it.

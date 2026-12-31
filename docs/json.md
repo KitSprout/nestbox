@@ -344,7 +344,7 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows[].choices.service.on` | true or false | by default | whether it runs |
 | `rows[].choices.health` | object or null | by default | when its check runs |
 | `rows[].choices.health.every` | text | by default | look, when it is looked at, or an interval such as 10m |
-| `rows[].choices.fetch` | object or null | by default | when it looks for messages |
+| `rows[].choices.fetch` | object or null | by default | when it looks for messages; also null while the user was not asked |
 | `rows[].choices.fetch.on` | true or false | by default | whether it does |
 | `rows[].choices.fetch.timing` | object | by default | how often |
 | `rows[].choices.fetch.timing.every` | text | by default | an interval such as 15m |
@@ -405,11 +405,11 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows[].report` | object or null | by default | how far the report of this host is with it; null when it asks for none |
 | `rows[].report.last_at` | time or null | by default | when it last ended well; null before it did |
 | `rows[].report.next_at` | time or null | `--verbose` | when the next one is due, or tried again |
-| `rows[].report.reason` | text or null | by default | why the last one did not end well; null when it did |
+| `rows[].report.reason` | text or null | by default | why the last one did not end well, or what of it was refused; null when nothing was wrong |
 | `rows[].fetch` | object or null | by default | its runs that look for messages at set times; null when it has none |
 | `rows[].fetch.last_at` | time or null | by default | when it last ended well; null before it did |
 | `rows[].fetch.next_at` | time or null | `--verbose` | when the next one is due, or tried again |
-| `rows[].fetch.reason` | text or null | by default | why the last one did not end well; null when it did |
+| `rows[].fetch.reason` | text or null | by default | why the last one did not end well, or what of it was refused; null when nothing was wrong |
 
 ## `nestbox extensions add --json`
 

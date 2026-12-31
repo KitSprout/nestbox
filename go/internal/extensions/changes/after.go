@@ -265,7 +265,7 @@ func decides(x *extform.Installed, l *looked) []string {
 }
 
 // agreed are the capabilities that the record says the user agreed to, as the manifest m of a
-// later version would word them. What fetches messages is not in the record.
+// later version would word them.
 func agreed(r extform.Record, m *manifest.Manifest) *manifest.Manifest {
 	was := &manifest.Manifest{}
 	if s := r.Messages; s != nil && m.Messages != nil {
@@ -275,6 +275,9 @@ func agreed(r extform.Record, m *manifest.Manifest) *manifest.Manifest {
 			messages.Send = ""
 		}
 		was.Messages, was.Inbox = &messages, s.Inbox
+	}
+	if r.Fetch != nil {
+		was.Fetch = m.Fetch
 	}
 	if r.Report != nil {
 		was.Report = m.Report

@@ -60,16 +60,16 @@ func TestAddingSaysAndAsksWhatTheCapabilitiesDeclare(t *testing.T) {
 }
 
 func TestAddingNamesTheCapabilitiesItPassesOver(t *testing.T) {
-	m, err := manifest.Parse([]byte(`{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["fetch"],
+	m, err := manifest.Parse([]byte(`{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["calendar"],
 		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}],
-		"messages": {"send": "each new article"}, "fetch": {"timing": {"every": "6h"}, "run": ["sh"]}}`), "")
+		"messages": {"send": "each new article"}, "calendar": {}}`), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var out strings.Builder
 	Describe(textfmt.New(&out, textfmt.Plain, 100), "feeds", extform.Source{Kind: extform.FromFolder}, m, nil, "~/feeds", "",
 		func(c manifest.Command) string { return c.Name })
-	if !strings.Contains(out.String(), "\nPassed over: fetch, which this version of nestbox does not run\nPermissions\n") {
+	if !strings.Contains(out.String(), "\nPassed over: calendar, which this version of nestbox does not run\nPermissions\n") {
 		t.Errorf("add shows:\n%s", out.String())
 	}
 }

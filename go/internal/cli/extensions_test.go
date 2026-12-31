@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/coretest/laterpart"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
 	"nestbox/internal/extform"
@@ -118,18 +119,18 @@ func TestExtensionsCheckReadsInterface2(t *testing.T) {
 	if code, out, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 0 || out != "feeds 1.0.0 can be installed.\n" || errOut != "" {
 		t.Errorf("commands alone: %d %q %q", code, out, errOut)
 	}
-	write(`, "optional": ["fetch", "calendar"], "messages": {"send": "s"}, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}`)
+	write(`, "optional": ["weather", "calendar"], "messages": {"send": "s"}, "weather": {}`)
 	if code, out, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 0 || errOut != "" ||
-		out != "Passed over: calendar and fetch, which this version of nestbox does not run.\nfeeds 1.0.0 can be installed.\n" {
+		out != "Passed over: weather and calendar, which this version of nestbox does not run.\nfeeds 1.0.0 can be installed.\n" {
 		t.Errorf("with what it can do without: %d %q %q", code, out, errOut)
 	}
 	if code, out, _ := runExtension(t, home, "extensions", "check", "ext", "--json"); code != 0 ||
-		out != `{"schema":1,"name":"feeds","version":"1.0.0","ok":true,"problems":[],"warnings":[],"skipped":["calendar","fetch"]}`+"\n" {
+		out != `{"schema":1,"name":"feeds","version":"1.0.0","ok":true,"problems":[],"warnings":[],"skipped":["weather","calendar"]}`+"\n" {
 		t.Errorf("as JSON: %d %s", code, out)
 	}
-	write(`, "messages": {"send": "s"}, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}`)
+	write(`, "messages": {"send": "s"}, ` + laterpart.Field)
 	if code, _, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 1 ||
-		errOut != "error: feeds 1.0.0 cannot be installed: it asks for fetch, which this version of nestbox does not run yet\n" {
+		errOut != "error: feeds 1.0.0 cannot be installed: "+laterpart.Says+"\n" {
 		t.Errorf("one that it needs: %d %q", code, errOut)
 	}
 }
@@ -138,9 +139,9 @@ func TestExtensionsCheckReadsInterface2(t *testing.T) {
 func TestTheVerboseListNamesTheCapabilitiesPassedOver(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
-	writeExtension(t, home, "feeds", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["fetch"],
-		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "messages": {"send": "s"}, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}}`, nil)
-	const line = "feeds goes without fetch, which this version of nestbox does not run"
+	writeExtension(t, home, "feeds", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["weather"],
+		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "messages": {"send": "s"}, "weather": {}}`, nil)
+	const line = "feeds goes without weather, which this version of nestbox does not run"
 	if err := coretest.SaveExtension(env.Layout, "feeds", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(home, "feeds")}}); err != nil {
 		t.Fatal(err)
 	}

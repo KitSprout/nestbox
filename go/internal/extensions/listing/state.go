@@ -15,7 +15,8 @@ import (
 
 // State is ok, or problem with the first reason that holds, by how much each holds up:
 // everything the extension does; what goes through its background service; nothing, as
-// what its health check says and an item or a report that it did not take; and a command
+// what its health check says, an item or a report that it did not take and a run that
+// looked for messages; and a command
 // of which the program is missing or that is turned off, that command.
 func State(x *extform.Installed, h manifest.Host) (state, reason string) {
 	if why := x.Unusable(); why != "" {
@@ -27,7 +28,7 @@ func State(x *extform.Installed, h manifest.Host) (state, reason string) {
 	if x.Failure != "" {
 		why = append(why, "a message could not be handed to it: "+x.Failure)
 	}
-	why = append(append(append(why, x.NotTaken()), r.Problems[len(r.Problems)-r.Missing:]...), r.Warnings...)
+	why = append(append(append(why, x.NotTaken(), x.NotFetched()), r.Problems[len(r.Problems)-r.Missing:]...), r.Warnings...)
 	for _, s := range why {
 		if s != "" {
 			return "problem", s
