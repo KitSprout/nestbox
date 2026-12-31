@@ -141,7 +141,9 @@ var (
 		events.Doc("The inbox holds inbox.capacity messages and refuses new ones from sessions, so sessions cannot send until room is made; it closes once the inbox holds fewer."))
 	codeRejected = events.Define("message_rejected", events.Record, events.Brief("message refused"),
 		events.Says("", "Message from {sender:address} to {target:address} refused ({reason}).", ""),
-		events.Doc("A message was refused at the inbox: out of scope, over the rate or size cap, the inbox full, or an unknown target."))
+		events.Says("more", "{more} more messages from {sender:address} were refused within that minute; they were only counted.", ""),
+		events.Says("one_more", "One more message from {sender:address} was refused within that minute; it was only counted.", ""),
+		events.Doc("A message was refused at the inbox: out of scope, over the rate or size cap, the inbox full, or an unknown target. Of one sender the first 20 in a minute are recorded one by one, with their text kept for `nestbox blocked`; one more event at its end says how many followed."))
 	codeRulesDisabled = events.Define("rules_disabled", events.Action, events.Brief("rule {rule} off"),
 		events.Says("", "Inbox rule {rule} names folder {folder}, which is not listed, so it is skipped.",
 			"Change it in config/rules.toml, then acknowledge this."),

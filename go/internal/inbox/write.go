@@ -518,9 +518,20 @@ func (m *Module) closeFullIfRoom() {
 }
 
 // refuse records a refusal: the content goes to the module that keeps it,
-// and message_rejected records the fact with the kept item's id.
+// and message_rejected records the fact with the kept item's id. Of a sender with too many
+// in a minute the rest is only counted.
 func (m *Module) refuse(d Draft, r *Refusal, now time.Time) {
 	sender := form.FromText(Message{Source: d.Source})
+	key, of := rateKey(d.Source, d.Via), sender
+	switch {
+	case d.Source.Type == SourcePerson:
+		of = key
+	case d.Source.Type == SourceExtension && r.Reason == ReasonSource: // only by the name it gave itself
+		key = "unproven " + key
+	}
+	if !m.refused.Keeps(key, of) {
+		return
+	}
 	target := strings.TrimSpace(d.To)
 	_, scheme := manifest.TargetOf(target)
 	if _, ext := extform.Named(target); target != "" && !ext && !scheme {
@@ -543,6 +554,16 @@ func (m *Module) refuse(d Draft, r *Refusal, now time.Time) {
 	}
 	m.c.Emit(codeRejected, events.Occurrence{Key: logx.NewCID(now), Fields: fields})
 	m.c.Log().Info("inbox.write", "a message was refused", "reason", r.Reason, "sender", sender)
+}
+
+// refusedMore tells how many more messages of a sender were refused in a minute.
+func (m *Module) refusedMore(sender string, more int, since time.Time) {
+	form := "more"
+	if more == 1 {
+		form = "one_more"
+	}
+	m.c.Emit(codeRejected, events.Occurrence{Form: form, Key: logx.NewCID(m.c.Now()),
+		Fields: map[string]string{"sender": sender, "more": fmt.Sprint(more), "time": since.UTC().Format(time.RFC3339)}})
 }
 
 func orNone(s string) string {

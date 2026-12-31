@@ -592,12 +592,20 @@
     "to": "日誌達到總上限；已刪除最舊的 <deleted> 個檔案，並清空 <emptied> 個。"
   },
   "message_rejected/doc": {
-    "en": "A message was refused at the inbox: out of scope, over the rate or size cap, the inbox full, or an unknown target.",
-    "to": "收件夾拒絕了一則訊息：不在允許範圍、超過頻率或大小上限、收件夾已滿，或收件對象不明。"
+    "en": "A message was refused at the inbox: out of scope, over the rate or size cap, the inbox full, or an unknown target. Of one sender the first 20 in a minute are recorded one by one, with their text kept for `nestbox blocked`; one more event at its end says how many followed.",
+    "to": "收件夾拒絕了一則訊息：不在允許範圍、超過頻率或大小上限、收件夾已滿，或收件對象不明。同一寄件者每分鐘的前 20 則會逐則記錄，內容保留給 `nestbox blocked` 查看；該分鐘結束時再以一個事件說明之後還有幾則。"
   },
   "message_rejected/messages/1": {
     "en": "Message from <sender> to <target> refused (<reason>).",
     "to": "拒絕了 <sender> 寄給 <target> 的訊息（<reason>）。"
+  },
+  "message_rejected/messages/2": {
+    "en": "<more> more messages from <sender> were refused within that minute; they were only counted.",
+    "to": "該分鐘內另有 <more> 則來自 <sender> 的訊息遭到拒絕，只計入數量。"
+  },
+  "message_rejected/messages/3": {
+    "en": "One more message from <sender> was refused within that minute; it was only counted.",
+    "to": "該分鐘內另有一則來自 <sender> 的訊息遭到拒絕，只計入數量。"
   },
   "nestbox_rolled_back/doc": {
     "en": "A new nestbox version failed its trial, or the switch to it failed, and the previous one runs again; the stage and the code of the reason are in the event's fields. A switch that was refused before anything stopped is told here too.",

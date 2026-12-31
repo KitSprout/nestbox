@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -229,6 +230,7 @@ type StatusReply struct {
 	Rows      []SentRow `json:"rows"`
 	Refused   []Refused `json:"refused"`
 	refused   int       // of all of them
+	counted   int       // refused beyond those that are recorded one by one
 	entries   []Entry
 }
 
@@ -619,7 +621,7 @@ func (s *Service) status(call *core.Call, a StatusArgs, from Sender) {
 			call.FailErr(err)
 			return
 		}
-		reply.Refused, reply.refused = s.refusals(from, since, limit)
+		reply.Refused, reply.refused, reply.counted = s.refusals(from, since, limit)
 	}
 	if call.Tool != "" {
 		call.Reply(statusText(reply, func(a string) string { return core.Address(s.c, a) }))
@@ -637,22 +639,26 @@ func (s *Service) status(call *core.Call, a StatusArgs, from Sender) {
 }
 
 // refusals are the messages of the sender the inbox refused since a time,
-// read from the events that record them.
-func (s *Service) refusals(from Sender, since time.Time, limit int) (out []Refused, total int) {
+// read from the events that record them; counted are those of which only the number is.
+func (s *Service) refusals(from Sender, since time.Time, limit int) (out []Refused, total, counted int) {
 	evs, err := s.c.Events().List(context.Background(), true)
 	if err != nil {
-		return nil, 0
+		return nil, 0, 0
 	}
 	for _, e := range slices.Backward(evs) {
 		who := e.Fields["sender"]
 		if e.Code != rejectedCode || who != from.Address && who != from.ID || e.Started.Before(since) {
 			continue
 		}
+		if more, _ := strconv.Atoi(e.Fields["more"]); more > 0 {
+			counted += more
+			continue
+		}
 		if total++; len(out) < limit {
 			out = append(out, Refused{At: e.Started, To: e.Fields["target"], Reason: e.Fields["reason"]})
 		}
 	}
-	return out, total
+	return out, total, counted
 }
 
 // statusWords is how many characters of a message the sender's view shows.
@@ -660,7 +666,7 @@ const statusWords = 40
 
 // statusText is the sender's view as text.
 func statusText(r StatusReply, address func(string) string) string {
-	if len(r.entries) == 0 && len(r.Refused) == 0 {
+	if len(r.entries) == 0 && len(r.Refused) == 0 && r.counted == 0 {
 		return "No sent messages to show.\n"
 	}
 	var b strings.Builder
@@ -679,6 +685,9 @@ func statusText(r StatusReply, address func(string) string) string {
 	}
 	if more := r.refused - len(r.Refused); more > 0 {
 		fmt.Fprintf(&b, "... %d more refused (a higher limit shows them)\n", more)
+	}
+	if r.counted > 0 {
+		fmt.Fprintf(&b, "... %d more refused, too many in a minute to be recorded one by one\n", r.counted)
 	}
 	return b.String()
 }

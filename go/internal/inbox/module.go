@@ -42,6 +42,7 @@ import (
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/program"
 	"nestbox/internal/inbox/reading"
+	"nestbox/internal/inbox/refused"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
@@ -59,6 +60,8 @@ type Module struct {
 	// sent are the times of each session's messages in the last
 	// minute, for the rate cap; in memory only.
 	sent map[string][]time.Time
+	// refused counts each sender's refused messages; in memory only.
+	refused *refused.Counts
 	// talks are the turns of the sessions, as their ways tell; in memory only.
 	talks map[string]*talk
 	// noticeIn is where a notice can be shown at the end of a turn; any goroutine reads it.
@@ -127,6 +130,7 @@ func (*Module) Name() string { return Name }
 func (m *Module) Start(c core.Core) error {
 	m.c = c
 	m.sent, m.talks = map[string][]time.Time{}, map[string]*talk{}
+	m.refused = refused.New(c, m.refusedMore)
 	retry, _ := m.waits()
 	m.from, m.again, m.reading, m.opening = c.Now().Add(retry), time.Time{}, false, opening{again: map[string]time.Time{}}
 	m.lists = listdesk.New(listdesk.Options{C: c, Read: func(tx *store.Tx, suppose func(*plan.Input)) (*view, error) { return m.readWith(tx, nil, suppose) },

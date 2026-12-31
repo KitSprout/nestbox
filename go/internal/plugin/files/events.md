@@ -392,9 +392,11 @@ The logs reached their total cap and the oldest files were deleted; told at most
 
 ### `message_rejected`
 
-A message was refused at the inbox: out of scope, over the rate or size cap, the inbox full, or an unknown target.
+A message was refused at the inbox: out of scope, over the rate or size cap, the inbox full, or an unknown target. Of one sender the first 20 in a minute are recorded one by one, with their text kept for `nestbox blocked`; one more event at its end says how many followed.
 
 - Message: `Message from <sender> to <target> refused (<reason>).`
+- Message: `<more> more messages from <sender> were refused within that minute; they were only counted.`
+- Message: `One more message from <sender> was refused within that minute; it was only counted.`
 - Module: inbox
 
 ### `nestbox_rolled_back`

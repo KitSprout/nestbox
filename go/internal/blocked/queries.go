@@ -195,17 +195,21 @@ func (m *Module) applyDelete(a *change.Applying) {
 
 // statusPart gives the kept content its place in host.inbox.
 func (m *Module) statusPart(b *statusdoc.Builder) {
-	var count, bytes int
-	var oldest *time.Time
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { count, bytes, oldest, err = totals(tx); return }); err != nil {
+	var from *time.Time
+	if err := m.c.Tx(func(tx *store.Tx) (err error) {
+		if err = m.addUp(tx); err == nil {
+			from, err = oldest(tx)
+		}
+		return err
+	}); err != nil {
 		b.UnreadHost("inbox.blocked", "kept blocked content", b.Now())
 		return
 	}
 	var old any
-	if oldest != nil {
-		old = oldest.UTC()
+	if from != nil {
+		old = from.UTC()
 	}
-	b.Host("inbox.blocked", map[string]any{"count": count, "bytes": bytes, "oldest_at": old, "caps": m.caps()},
+	b.Host("inbox.blocked", map[string]any{"count": m.held.count, "bytes": m.held.bytes, "oldest_at": old, "caps": m.caps()},
 		"kept blocked content")
 }
 
