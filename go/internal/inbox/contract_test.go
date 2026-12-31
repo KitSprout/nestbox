@@ -525,6 +525,13 @@ func TestItemsWaitWhileTheManifestDoesNotReadOrRests(t *testing.T) {
 		"broken":                   func() { write(t, filepath.Join(x.dir, "nestbox-extension.json"), "{") },
 		"asks for what is not run": func() { x.rest = tickets + `, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}`; x.manifest() },
 		"of a number that comes":   func() { write(t, filepath.Join(x.dir, "nestbox-extension.json"), `{"interface": 3}`) },
+		"its record does not read": func() {
+			x.rest = tickets
+			x.manifest()
+			if err := coretest.ChangeExtension(w.c.Layout(), "desk", func(r *extform.Row) { r.Unread = "it cannot be read" }); err != nil {
+				t.Fatal(err)
+			}
+		},
 		"its program is not there": func() { x.rest = tickets; x.manifest(); os.Remove(filepath.Join(x.dir, "take.sh")) },
 	} {
 		change()
@@ -533,6 +540,9 @@ func TestItemsWaitWhileTheManifestDoesNotReadOrRests(t *testing.T) {
 		if s := w.state(id); s != "unread" {
 			t.Fatalf("%s: %s", name, s)
 		}
+	}
+	if err := coretest.ChangeExtension(w.c.Layout(), "desk", func(r *extform.Row) { r.Unread = "" }); err != nil {
+		t.Fatal(err)
 	}
 	x.rest = tickets
 	x.manifest()
@@ -552,7 +562,7 @@ func TestAnExtensionThatGoesOverToTheContractIsGivenWhatWaitsInItsWords(t *testi
 	var got []string
 	form := 1
 	w.run = func(_ context.Context, tk handover.Task, _ []string) extform.Outcome {
-		kind, state := tk.Kind, tk.Form.State
+		kind, state := tk.Item.Former.Kind, tk.Item.Former.State
 		if form == 2 {
 			kind, state = tk.Item.Kind, tk.Item.State
 		}
@@ -722,22 +732,51 @@ func TestAReplyThatNoEntryTakesIsKept(t *testing.T) {
 // it for the first: that one is not what the other gets.
 func TestAnItemHandedToAnotherTargetWhileItsProgramRunsIsHandedOverThereToo(t *testing.T) {
 	t.Parallel()
+	for _, end := range []extform.Outcome{{End: extform.Later, Reason: "offline"}, {End: extform.Done}, {End: extform.Fault, Reason: "broken"}, {End: extform.Refused, Reason: "no_longer_taken"}} {
+		w := started(t, opt{})
+		w.open("a", "notes", "1")
+		w.contract("desk", tickets, "message").registers("ticket", "1", "2")
+		w.ends = func(tk handover.Task) extform.Outcome {
+			if tk.Item.To == "ticket:1" {
+				if _, err := w.m.Reassign(tk.ID, "ticket:2", inbox.Source{}, true); err != nil {
+					t.Error(err)
+				}
+				return end
+			}
+			return extform.Outcome{End: extform.Done}
+		}
+		id := w.mustSend("a", "ticket:1", "one")
+		if len(w.handed) != 2 || w.handed[1].Item.To != "ticket:2" || w.state(id) != "read" {
+			t.Errorf("after %+v: handed %d times, %s %q", end, len(w.handed), w.state(id), w.next(id))
+		}
+	}
+}
+
+// Several changes in one moment: each that lasts until the inbox looks is told, in order, and
+// the last one is how the message stands.
+func TestManyChangesInAMomentAreToldInOrder(t *testing.T) {
+	t.Parallel()
 	w := started(t, opt{})
 	w.open("a", "notes", "1")
-	w.contract("desk", tickets, "message").registers("ticket", "1", "2")
-	w.ends = func(tk handover.Task) extform.Outcome {
-		if tk.Item.To == "ticket:1" {
-			if _, err := w.m.Reassign(tk.ID, "ticket:2", inbox.Source{}, true); err != nil {
-				t.Error(err)
-			}
-			return extform.Outcome{End: extform.Later, Reason: "offline"}
+	offline := true
+	w.ends = func(handover.Task) extform.Outcome {
+		if offline {
+			return extform.Outcome{Reason: "offline"}
 		}
 		return extform.Outcome{End: extform.Done}
 	}
-	id := w.mustSend("a", "ticket:1", "one")
-	if len(w.handed) != 2 || w.handed[1].Item.To != "ticket:2" || w.state(id) != "read" {
-		t.Errorf("handed %d times, %s %q", len(w.handed), w.state(id), w.next(id))
+	x := w.contract("ci", "", "state")
+	id := x.brings("notes", "build 1", "b-1")
+	for _, state := range []string{"read", "unread", "read", "unread", "read"} {
+		if r := w.h.Call(coretest.Terminal(), false, inbox.OpMark, inbox.MarkArgs{ID: id, State: state}); !r.OK {
+			t.Fatal(r.Error)
+		}
 	}
+	w.h.Settle()
+	w.handed, offline = nil, false
+	w.changed("ci")
+	const no = "b-1 unclaimed needs_session"
+	w.wantTold("once it is back", no, "b-1 read", no, "b-1 read", no, "b-1 read")
 }
 
 func TestAnExtensionOfTheContractAsksByItsRequestsAlone(t *testing.T) {

@@ -690,7 +690,7 @@ func (m *Module) applyDelete(a *change.Applying) {
 	var r stored.Record
 	if err := m.c.Tx(func(tx *store.Tx) error {
 		r, _ = stored.Get(tx, args.ID)
-		if err := errors.Join(m.handBack(tx, r, StateDeleted), outgoing.Deleted(tx, m.c.Now(), core.Extensions(m.c), r)); err != nil {
+		if err := outgoing.Deleted(tx, m.c.Now(), core.Extensions(m.c), r); err != nil {
 			return err
 		}
 		return tables.Remove(tx, args.ID)

@@ -45,71 +45,14 @@ func asked(tx *store.Tx, hosts []string, d *Draft, extension string) outgoing.As
 	return a
 }
 
-// tellEnded tells an extension of interface 1 that takes it what became of a message of its
-// own: a session has it, or it expired. It is told once of a message, and a reply is an
-// item of its own. One of the contract is told by the plan (outgoing.Tell).
-func (m *Module) tellEnded(tx *store.Tx, r stored.Record) error {
-	if r.Source.Type != SourceExtension || r.State != StateExpired && r.State != StateRead {
-		return nil
-	}
-	s, ok := core.Extensions(m.c).Sending(r.Source.ID)
-	if !ok || s.Interface > 1 || !manifest.Takes(s.Subscribe, manifest.TakesStatus) {
-		return nil
-	}
-	linked, err := stored.Query(tx, "m.reply_to = ?", r.ID)
-	if err != nil || slices.ContainsFunc(linked, func(l stored.Record) bool { return l.Kind == KindState || r.State == StateRead }) {
-		return err
-	}
-	e, how := Ended{State: r.State, SourceMsgID: r.SourceMsgID, Reason: ownRead}, "was read"
-	if r.State == StateExpired {
-		e.Reason, how = ownExpired, "expired"
-	}
-	return m.about(tx, r, r.Source.ID, e, how)
-}
-
-// The words with which interface 1 says how a message of an extension's own ended.
-const (
-	ownRead    = "it was read, without a reply until now"
-	ownExpired = "its validity passed"
-)
-
-// about writes an item that tells the extension of its message r.
-func (m *Module) about(tx *store.Tx, r stored.Record, extension string, e Ended, how string) error {
-	tx.AfterCommit(m.look)
-	return stored.Insert(tx, outgoing.About(m.c.Now(), r, extension, e, how))
-}
-
 // saveEnding saves the status of a message whose state changed, and tells
 // the extension that sent it when it ended.
 func (m *Module) saveEnding(tx *store.Tx, r stored.Record) error {
 	if err := m.saveStatus(tx, r); err != nil {
 		return err
 	}
-	return m.tellEnded(tx, r)
-}
-
-// statusDone is what the program of an extension of interface 1 is told of a message of its
-// own that a session has, in an item of the kind status.
-const statusDone = "done"
-
-// formerState puts a new state in the words of interface 1: of a message that the extension
-// sent itself how it ended, in the kind status, and of one that it brought in the state.
-// What these do not have is an item that it does not take.
-func formerState(t *handover.Task, r stored.Record, orig *stored.Record) {
-	e := r.Ended
-	if e == nil {
-		return
-	}
-	t.Form.State, t.Form.SourceMsgID = e.State, e.SourceMsgID
-	switch own := e.Reason == ownRead || e.Reason == ownExpired || orig != nil && orig.Source.Type == SourceExtension; {
-	case own && (e.State == StateRead || e.State == StateExpired):
-		t.Kind, t.Form.Kind, t.Form.Reason = manifest.TakesStatus, manifest.TakesStatus, ownExpired
-		if e.State == StateRead {
-			t.Form.State, t.Form.Reason = statusDone, ownRead
-		}
-	case own || !slices.Contains(handedBack, e.State):
-		t.Kind = ""
-	}
+	tx.AfterCommit(m.look)
+	return outgoing.Ended(tx, m.c.Now(), core.Extensions(m.c), r)
 }
 
 // itemSide is the inbox as the handover package sees it.
@@ -145,18 +88,8 @@ func (s itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
 	} else if !errors.Is(err, stored.ErrNoMessage) {
 		return handover.Task{}, false, err
 	}
-	hosts := records.Hosts(s.m.c, tx)
 	_, titles := records.SessionNames(s.m.c, tx)
-	t := handover.Task{ID: r.ID, Extension: name, Item: outgoing.Of(r, orig, name, hosts, titles)}
-	t.Kind, t.Senders, t.Labels = t.Item.Kind, parties.NamesOf(hosts, r.Source), r.Labels
-	t.Form = handover.Form{Schema: handover.FormSchema, ID: r.ID, Kind: t.Kind, At: r.CreatedAt.UTC(), Text: r.Body, ReplyTo: r.ReplyTo}
-	if r.Kind == KindState {
-		formerState(&t, r, orig)
-	} else {
-		t.Form.From, t.Form.To, t.Form.Title, t.Form.Labels = form.FromText(r.Message), form.ToText(r.Message), r.Title, r.Labels
-		t.Form.ReplyTo, t.Form.SourceMsgID = t.Item.ReplyTo, t.Item.SourceMsgID
-	}
-	return t, true, nil
+	return handover.Task{ID: r.ID, Extension: name, Item: outgoing.Of(r, orig, name, records.Hosts(s.m.c, tx), titles)}, true, nil
 }
 
 // held is the item as it is now; false when it is gone, or was handed over to somebody else

@@ -316,8 +316,8 @@ func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t 
 	if e != nil || strings.Count(text, "msg-") != 2 {
 		t.Fatalf("two: %q %v", text, e)
 	}
-	if len(w.handed) != 2 || w.handed[0].Extension != "relay" || w.handed[0].Form.To != "person:amy/docs" || w.handed[0].Form.Kind != "message" ||
-		w.handed[1].Form.To != "person:bob" || w.handed[0].Form.From != "box/notes/1" {
+	if len(w.handed) != 2 || w.handed[0].Extension != "relay" || w.handed[0].Item.Former.To != "person:amy/docs" || w.handed[0].Item.Former.Kind != "message" ||
+		w.handed[1].Item.Former.To != "person:bob" || w.handed[0].Item.Former.From != "box/notes/1" {
 		t.Fatalf("handed: %+v", w.handed)
 	}
 	id := w.handed[0].ID
@@ -378,7 +378,7 @@ func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t 
 	// A list of one is that one target.
 	text, e = w.tool("notes", "a", "inbox_send", map[string]any{"to": []string{"person:amy"}, "text": "hi"})
 	w.h.Settle()
-	if e != nil || !strings.Contains(text, "sent to person:amy") || len(w.handed) != 3 || w.handed[2].Form.To != "person:amy" {
+	if e != nil || !strings.Contains(text, "sent to person:amy") || len(w.handed) != 3 || w.handed[2].Item.Former.To != "person:amy" {
 		t.Fatalf("%q %v %+v", text, e, w.handed)
 	}
 	// A second inbox extension registering the same name makes it ambiguous.
@@ -419,8 +419,8 @@ func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExten
 		t.Fatal(e)
 	}
 	w.h.Settle()
-	if len(w.handed) != 1 || w.handed[0].Form.Kind != "state" || w.handed[0].Form.State != "read" || w.handed[0].Form.ReplyTo != got.ID ||
-		w.handed[0].Form.SourceMsgID != "srv-9" {
+	if len(w.handed) != 1 || w.handed[0].Item.Former.Kind != "state" || w.handed[0].Item.Former.State != "read" || w.handed[0].Item.Former.ReplyTo != got.ID ||
+		w.handed[0].Item.Former.SourceMsgID != "srv-9" {
 		t.Fatalf("the state item: %+v", w.handed)
 	}
 	// The session's reply goes back as an item of the kind reply.
@@ -432,9 +432,9 @@ func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExten
 	var reply bool
 	for _, h := range w.handed[1:] {
 		switch {
-		case h.Form.Kind == "reply":
-			reply = h.Form.To == "person:amy" && h.Form.SourceMsgID == "srv-9" && h.Form.Text == "thanks"
-		case h.Form.Kind == "status":
+		case h.Item.Former.Kind == "reply":
+			reply = h.Item.Former.To == "person:amy" && h.Item.Former.SourceMsgID == "srv-9" && h.Item.Former.Text == "thanks"
+		case h.Item.Former.Kind == "status":
 			t.Fatalf("a status item for a person's message: %+v", h)
 		}
 	}
@@ -457,7 +457,7 @@ func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExten
 		t.Fatal(ok.Error)
 	}
 	w.h.Settle()
-	if len(w.handed) <= n || w.handed[len(w.handed)-1].Form.State != "deleted" {
+	if len(w.handed) <= n || w.handed[len(w.handed)-1].Item.Former.State != "deleted" {
 		t.Fatalf("deleted: %+v", w.handed[n:])
 	}
 	// Removed: its people go, and a reply to what it brought in is refused.

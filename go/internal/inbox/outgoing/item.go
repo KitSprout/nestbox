@@ -38,6 +38,8 @@ type Item struct {
 	envelope.Item
 	// Senders are the names that an entry's from can give its sender by.
 	Senders []string
+	// Former is the item for an extension of interface 1.
+	Former Form
 }
 
 // Is says whether the message t is for is handed to an extension: the extension itself, or
@@ -75,6 +77,12 @@ func KindOf(r stored.Record, orig *stored.Record, extension string) string {
 // by their ids. A message for a target says neither from which session nor from which
 // folder it comes, and a new state names nobody.
 func Of(r stored.Record, orig *stored.Record, extension string, hosts []string, titles map[string]string) Item {
+	it := of(r, orig, extension, hosts, titles)
+	it.Former = former(r, orig, it)
+	return it
+}
+
+func of(r stored.Record, orig *stored.Record, extension string, hosts []string, titles map[string]string) Item {
 	it := Item{ID: r.ID}
 	it.Item = envelope.Item{Kind: KindOf(r, orig, extension), CreatedAt: envelope.Time{Time: r.CreatedAt.UTC()}}
 	if it.Kind == manifest.TakesState {
@@ -117,35 +125,46 @@ func from(r stored.Record, hosts []string) string {
 	return r.Source.Address
 }
 
-// Thing is the item as the entries of messages.subscribe look at it.
-func (it Item) Thing() manifest.Thing {
-	return manifest.Thing{Kind: it.Kind, Senders: it.Senders, Labels: it.Labels, State: it.State}
+// Thing is the item as the entries of messages.subscribe look at it, for the interface that
+// the manifest is written for.
+func (it Item) Thing(number int) manifest.Thing {
+	x := manifest.Thing{Kind: it.Kind, Senders: it.Senders, Labels: it.Labels, State: it.State}
+	if number < 2 {
+		x.Kind, x.State = it.Former.Kind, ""
+	}
+	return x
 }
 
 // Envelope is the item in the form of the contract.
 func (it Item) Envelope() envelope.Envelope {
-	body := it.Item
-	return envelope.Envelope{Type: envelope.TypeItem.Name, ID: it.ID, Body: &body}
+	return envelope.Envelope{Type: envelope.TypeItem.Name, ID: it.ID, Body: &it.Item}
 }
 
-// Line is its envelope as a program reads it on standard input.
-func (it Item) Line() ([]byte, error) {
+// Input is what a program reads on standard input for the item.
+func (it Item) Input(number int) ([]byte, error) {
+	if number < 2 {
+		return it.Former.line()
+	}
 	var out bytes.Buffer
 	err := envelope.Write(&out, it.Envelope())
 	return out.Bytes(), err
 }
 
 // Variables are the main fields for a short script, by their names after NESTBOX_EXT_ITEM_.
-func (it Item) Variables() map[string]string {
-	return VariablesOf(map[string]string{"ID": it.ID, "KIND": it.Kind, "TEXT": it.Text, "FROM": it.From, "STATE": it.State})
+// One that cannot be a variable is left out.
+func (it Item) Variables(number int) map[string]string {
+	if number < 2 {
+		return it.Former.variables()
+	}
+	return variablesOf(map[string]string{"ID": it.ID, "KIND": it.Kind, "TEXT": it.Text, "FROM": it.From, "STATE": it.State})
 }
 
 // variableMax is the longest text given in a variable as well: a system
 // starts no program with a much longer one. Standard input has it whole.
 const variableMax = 100 << 10
 
-// VariablesOf are those of the fields that a variable can hold.
-func VariablesOf(fields map[string]string) map[string]string {
+// variablesOf are those of the fields that a variable can hold.
+func variablesOf(fields map[string]string) map[string]string {
 	out := map[string]string{}
 	for name, v := range fields {
 		if v != "" && len(v) <= variableMax && !strings.ContainsRune(v, 0) {

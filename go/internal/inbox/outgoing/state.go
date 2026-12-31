@@ -21,8 +21,8 @@ import (
 // it, which the user sees in the list.
 const wordsMax = 60
 
-// About is the item that tells the extension what became of its message r, for the inbox.
-func About(now time.Time, r stored.Record, extension string, e form.Ended, how string) stored.Record {
+// about is the item that tells the extension what became of its message r, for the inbox.
+func about(now time.Time, r stored.Record, extension string, e form.Ended, how string) stored.Record {
 	whose := "to " + form.ToText(r.Message)
 	if r.Source.Type == parties.SourcePerson {
 		whose = "from " + form.FromText(r.Message)
@@ -76,7 +76,7 @@ func Tell(tx *store.Tx, now time.Time, x installed.Known, shown func(stored.Reco
 			continue
 		}
 		if told && takes(s, e.State) {
-			if err := stored.Insert(tx, About(now, r, Writer(r), e, how)); err != nil {
+			if err := stored.Insert(tx, about(now, r, Writer(r), e, how)); err != nil {
 				return written, err
 			}
 			written++
@@ -96,10 +96,13 @@ func takes(s extform.Sending, state string) bool {
 // Deleted tells the extension that its message, which the user deleted, is gone.
 func Deleted(tx *store.Tx, now time.Time, x installed.Known, r stored.Record) error {
 	s, told, _ := asks(x, Writer(r))
-	if Writer(r) == "" || !told || !takes(s, manifest.StateDeleted) {
+	if Writer(r) == "" || !told {
+		return HandBack(tx, now, x, r, manifest.StateDeleted)
+	}
+	if !takes(s, manifest.StateDeleted) {
 		return nil
 	}
-	return stored.Insert(tx, About(now, r, Writer(r), form.Ended{State: manifest.StateDeleted, SourceMsgID: r.SourceMsgID}, "is deleted"))
+	return stored.Insert(tx, about(now, r, Writer(r), form.Ended{State: manifest.StateDeleted, SourceMsgID: r.SourceMsgID}, "is deleted"))
 }
 
 // ByItself notes the state of a message as told where the extension that brought it to that

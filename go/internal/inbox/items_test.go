@@ -87,7 +87,7 @@ func TestASessionsMessageIsHandedToTheExtensionWhereTheUserLetsItsFolderSend(t *
 	if len(w.handed) != 1 || w.state(id) != "read" {
 		t.Fatalf("handed %+v, state %s", w.handed, w.state(id))
 	}
-	got := w.handed[0].Form
+	got := w.handed[0].Item.Former
 	if got.ID != id || got.Kind != "message" || got.From != "box/notes/1" || got.To != "extension:ci" || got.Text != "build main" ||
 		got.Labels[0] != "deploy" {
 		t.Fatalf("the item: %+v", got)
@@ -131,7 +131,7 @@ func TestAReplyToAnExtensionsMessageIsHandedToItWhateverItsRowSays(t *testing.T)
 	if len(w.handed) != 1 {
 		t.Fatalf("handed: %+v", w.handed)
 	}
-	if f := w.handed[0].Form; f.Kind != "reply" || f.Text != "main" || f.ReplyTo != asked.ID || f.SourceMsgID != "q-7" || f.From != "box/web/1" {
+	if f := w.handed[0].Item.Former; f.Kind != "reply" || f.Text != "main" || f.ReplyTo != asked.ID || f.SourceMsgID != "q-7" || f.From != "box/web/1" {
 		t.Fatalf("the reply: %+v", f)
 	}
 }
@@ -179,7 +179,7 @@ func TestAnItemThatFailsTwiceIsFailedCountedAndShownUntilItIsMarked(t *testing.T
 	w.takes("ci", []string{"message"})
 	broken := true
 	w.ends = func(tk handover.Task) extform.Outcome {
-		if broken && tk.Form.Text == "one" {
+		if broken && tk.Item.Former.Text == "one" {
 			return extform.Outcome{End: extform.Fault, Reason: "no token"}
 		}
 		return extform.Outcome{End: extform.Done}
@@ -246,15 +246,15 @@ func TestAnExtensionIsToldOnceHowItsMessageEnded(t *testing.T) {
 	w.h.Settle()
 	var got []string
 	for _, h := range w.handed {
-		got = append(got, h.Form.SourceMsgID+" "+h.Form.State)
-		if h.Form.Kind != "status" || h.Form.From != "" || h.Form.Reason == "" || h.Form.ReplyTo == "" {
-			t.Errorf("status: %+v", h.Form)
+		got = append(got, h.Item.Former.SourceMsgID+" "+h.Item.Former.State)
+		if h.Item.Former.Kind != "status" || h.Item.Former.From != "" || h.Item.Former.Reason == "" || h.Item.Former.ReplyTo == "" {
+			t.Errorf("status: %+v", h.Item.Former)
 		}
 	}
 	if strings.Join(got, ", ") != "e expired, m done, d done" {
 		t.Fatalf("told: %s", strings.Join(got, ", "))
 	}
-	if w.handed[0].Form.ReplyTo != expired || w.handed[2].Form.ReplyTo != done {
+	if w.handed[0].Item.Former.ReplyTo != expired || w.handed[2].Item.Former.ReplyTo != done {
 		t.Fatal("a status does not name its message")
 	}
 	// It is kept as what became of the message, in the words of now.
@@ -360,7 +360,7 @@ func TestThoseBehindAnItemThatIsGoneAreNextAtOnce(t *testing.T) {
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
 	w.ends = func(tk handover.Task) extform.Outcome {
-		if strings.HasPrefix(tk.Form.Text, "stuck") {
+		if strings.HasPrefix(tk.Item.Former.Text, "stuck") {
 			return extform.Outcome{Reason: "offline"}
 		}
 		return extform.Outcome{End: extform.Done}
@@ -548,7 +548,7 @@ func TestTheOneBehindAnItemThatFailedIsHandedOver(t *testing.T) {
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
 	w.ends = func(tk handover.Task) extform.Outcome {
-		if tk.Form.Text == "one" {
+		if tk.Item.Former.Text == "one" {
 			return extform.Outcome{End: extform.Fault, Reason: "no token"}
 		}
 		return extform.Outcome{End: extform.Done}
@@ -578,7 +578,7 @@ func TestAnItemThatWasWithItsProgramWhenTheWardenEndedIsHandedOverAgain(t *testi
 	}
 	id := w.mustSend("a", "extension:ci", "one")
 	w.h.Restart()
-	if len(w.handed) != 2 || w.handed[0].ID != id || w.handed[1].ID != id || w.handed[1].Form.ID != id || w.state(id) != "read" {
+	if len(w.handed) != 2 || w.handed[0].ID != id || w.handed[1].ID != id || w.handed[1].Item.Former.ID != id || w.state(id) != "read" {
 		t.Fatalf("handed over: %+v, the message is %s", w.handed, w.state(id))
 	}
 }

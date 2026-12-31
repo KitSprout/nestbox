@@ -435,7 +435,7 @@ func TestWhatAnExtensionIsToldOfAMessageBelongsToItsAccount(t *testing.T) {
 	}
 	w.claim("notes", "a", got.ID)
 	w.h.Settle()
-	if len(w.handed) != 1 || w.handed[0].Form.State != "done" {
+	if len(w.handed) != 1 || w.handed[0].Item.Former.State != "done" {
 		t.Fatalf("handed over: %+v", w.handed)
 	}
 	w.account("B")

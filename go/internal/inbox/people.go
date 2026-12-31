@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/items"
+	"nestbox/internal/inbox/outgoing"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/logx"
@@ -32,14 +33,6 @@ import (
 // RemoteHeld is the progress of a message to a person until its extension
 // says more.
 const RemoteHeld = "held"
-
-// StateDeleted is the state handed back for a message from a person that was
-// deleted.
-const StateDeleted = "deleted"
-
-// handedBack are the states an inbox extension is told of for a message it
-// brought in.
-var handedBack = []string{StateRead, StateExpired, StateDeleted}
 
 // inboxNamed says whether name is an installed inbox extension.
 func (m *Module) inboxNamed(name string) bool {
@@ -117,22 +110,10 @@ func (m *Module) saveStatus(tx *store.Tx, r stored.Record) error {
 		return err
 	}
 	if r.Source.Type == SourcePerson && old != r.State {
-		return m.handBack(tx, r, r.State)
+		tx.AfterCommit(m.look)
+		return outgoing.HandBack(tx, m.c.Now(), core.Extensions(m.c), r, r.State)
 	}
 	return nil
-}
-
-// handBack writes an item of the kind state for the inbox extension of interface 1 that
-// brought r in, when it takes such items.
-func (m *Module) handBack(tx *store.Tx, r stored.Record, state string) error {
-	if r.Source.Type != SourcePerson || r.Via == "" || !slices.Contains(handedBack, state) {
-		return nil
-	}
-	s, ok := core.Extensions(m.c).Sending(r.Via)
-	if !ok || s.Interface > 1 || s.Inbox == nil || !manifest.Takes(s.Subscribe, manifest.TakesState) {
-		return nil
-	}
-	return m.about(tx, r, r.Via, Ended{State: state, SourceMsgID: r.SourceMsgID}, "is "+state)
 }
 
 // dropPeople takes away the targets of the extensions that are no longer installed inbox

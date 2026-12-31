@@ -86,3 +86,131 @@ func TestAMessageToAnExtensionIsHandedToItsProgramWhichAnswersTheSession(t *test
 	}
 	m.stopSystemService()
 }
+
+// Two extensions of interface 2 are added: one keeps notes, a target that a script of its
+// registers, and says by a request what became of an item; the other registers nothing and
+// is written to by its name. Sessions find the target, and nothing of theirs goes to it.
+func TestAnExtensionOfTheContractIsGivenWhatIsWrittenToItAndToItsTargets(t *testing.T) {
+	scenario(t)
+	m, records, session := sessionHost(t)
+	m.waitEntryOnline("online", isOnline)
+	_, pids := folderServices(t, m, records, "web")
+	away := filepath.Join(m.home, "away")
+	add := func(name, more, body string) {
+		t.Helper()
+		dir := filepath.Join(m.home, name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for file, text := range map[string]string{
+			"nestbox-extension.json": `{"interface": 2, "name": "` + name + `", "version": "1.0.0", "brief": "keep what is written to it",
+				"messages": {"subscribe": [{"kind": "message", "run": ["./take.sh"]}]}` + more + `}`,
+			"take.sh": "#!/bin/sh\n" + body,
+		} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m.termAnswer = "\r"
+		if out, code := m.onTerminal("extensions", "add", dir); code != 0 || !strings.Contains(out, name+" was added") {
+			t.Fatalf("add %s: exit %d\n%s", name, code, out)
+		}
+		m.termAnswer = ""
+	}
+	// Its last word comes with an exit code that says something else, which counts no more.
+	add("notebook", `, "inbox": {"schemes": [{"scheme": "notes", "names": ["notebook", "notebooks"]}]}`, fmt.Sprintf(
+		"[ -e '%s' ] && { echo 'no network' >&2; exit 6; }\ncat >> items; env >> env\n'%s' api ack --id \"$NESTBOX_EXT_ITEM_ID\" --outcome done >> said || exit 3\nexit 1\n", away, m.p.exe))
+	add("plain", "", "cat >> items\n")
+	kept := func(extension, file string) string {
+		b, _ := os.ReadFile(m.data("extensions", extension, "data", file))
+		return string(b)
+	}
+	if r := m.run(`{"scheme": "notes", "targets": [{"name": "ideas", "title": "Ideas"}]}`, nil, "api", "targets", "--extension", "notebook"); r.code != 0 {
+		t.Fatalf("targets: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	tool := func(name string, args map[string]any) string {
+		t.Helper()
+		text, isErr := toolText(t, ask(t, session, pids["web"], fmt.Sprintf("web-%s-%d", name, dropSeq.Add(1)), call(1, name, args))[1])
+		if isErr {
+			t.Fatalf("%s: %s", name, text)
+		}
+		return text
+	}
+	hookAs(t, session, pids["web"], "SessionStart", "local-web")
+	if list := tool("inbox_targets", map[string]any{}); !strings.Contains(list, "notes:ideas  notebook  Ideas") || strings.Contains(list, "plain") {
+		t.Errorf("the targets:\n%s", list)
+	}
+	becomes := func(id, state string) {
+		t.Helper()
+		if !within(commandTime, func() bool { return m.inboxState(id) == state }) {
+			t.Fatalf("%s is %s, not %s\n%s", id, m.inboxState(id), state, m.logLines("inbox.handover"))
+		}
+	}
+	two := reMsg.FindAllString(tool("inbox_send", map[string]any{"to": []string{"notes:ideas", "web"}, "text": "a treehouse"}), -1)
+	if len(two) != 2 {
+		t.Fatalf("one call to two: %q", two)
+	}
+	becomes(two[0], "read")
+	becomes(reMsg.FindString(tool("inbox_send", map[string]any{"to": "extension:plain", "text": "are you there?"})), "read")
+	// What the other folder's neighbour was sent is handed over to the notebook.
+	tool("inbox_reassign", map[string]any{"id": two[1], "to": "notes:ideas"})
+	becomes(two[1], "read")
+	if got := kept("notebook", "said"); got != "Noted: "+two[0]+" is done.\nNoted: "+two[1]+" is done.\n" {
+		t.Errorf("what its program was answered: %q", got)
+	}
+	items, env := kept("notebook", "items"), kept("notebook", "env")
+	if strings.Count(items, "\n") != 2 || strings.Count(items, `"kind":"message"`) != 2 || strings.Count(items, `"text":"a treehouse","to":"notes:ideas"`) != 2 {
+		t.Errorf("the items:\n%s", items)
+	}
+	for _, secret := range []string{"from", "web", "cse_"} {
+		if strings.Contains(items, secret) || strings.Contains(env, "NESTBOX_EXT_ITEM_FROM") || strings.Contains(env, "NESTBOX_EXT_SESSION") {
+			t.Errorf("the item names who wrote it (%s):\n%s", secret, items)
+		}
+	}
+	if got := kept("plain", "items"); !strings.Contains(got, `"to":"extension:plain"`) || !strings.Contains(got, `/web/1"`) {
+		t.Errorf("the item for the extension itself: %s", got)
+	}
+	// The outside is away: the first is tried again, the other waits behind it, and both come in order.
+	if err := os.WriteFile(away, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var waiting []string
+	for _, text := range []string{"first", "second"} {
+		waiting = append(waiting, reMsg.FindString(tool("inbox_send", map[string]any{"to": "notes:ideas", "text": text})))
+	}
+	if !within(commandTime, func() bool {
+		out := m.command("inbox").stdout
+		return strings.Contains(out, "retry ") && strings.Contains(out, "queued")
+	}) {
+		t.Fatalf("no retry in the list:\n%s", m.command("inbox").stdout)
+	}
+	if err := os.Remove(away); err != nil {
+		t.Fatal(err)
+	}
+	m.termAnswer = menuDown + "\r"
+	if out, code := m.onTerminal("extensions", "set", "notebook"); code != 0 {
+		t.Fatalf("set: exit %d\n%s", code, out)
+	}
+	m.termAnswer = ""
+	for _, id := range waiting {
+		becomes(id, "read")
+	}
+	if items = kept("notebook", "items"); strings.Index(items, waiting[0]) > strings.Index(items, waiting[1]) {
+		t.Errorf("not in order:\n%s", items)
+	}
+	// Removed while something waits: who sent it sees why.
+	if err := os.WriteFile(away, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	last := reMsg.FindString(tool("inbox_send", map[string]any{"to": "notes:ideas", "text": "too late"}))
+	m.termAnswer = "y\n"
+	if out, code := m.onTerminal("extensions", "remove", "notebook"); code != 0 {
+		t.Fatalf("remove: exit %d\n%s", code, out)
+	}
+	m.termAnswer = ""
+	becomes(last, "failed")
+	if got := tool("inbox_sent_status", map[string]any{"id": last}); !strings.Contains(got, "the extension was removed") {
+		t.Errorf("the sender sees %q", got)
+	}
+	m.stopSystemService()
+}

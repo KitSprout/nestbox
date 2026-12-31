@@ -94,7 +94,7 @@ func TestAProgramOfTheContractGetsTheEnvelopeAndNestboxItself(t *testing.T) {
 	lay, run, env := contracted(t, `cat > item.json; printf '%s|%s|%s|%s|%s' "$1" "$NESTBOX_EXT_ITEM_ID" "$NESTBOX_EXT_ITEM_KIND" "$NESTBOX_EXT_ITEM_STATE" "${NESTBOX_EXT_ITEM_TEXT-unset}" > vars; printf %s "$PATH" > path`,
 		`{"kind": "state", "state": "read", "run": ["./take.sh", "first"]}, {"kind": "state", "run": ["./take.sh", "second"]}, {"kind": "reply", "from": "web", "run": ["./take.sh", "third"]}`)
 	task := reply()
-	task.Item = outgoing.Item{ID: "msg-1", Item: envelope.Item{Kind: manifest.TakesState, CreatedAt: envelope.Time{Time: start}, ReplyTo: "msg-0", SourceMsgID: "run-41", State: "unclaimed", Reason: "needs_session"}}
+	task.Item = outgoing.Item{ID: "msg-1", Former: task.Item.Former, Item: envelope.Item{Kind: manifest.TakesState, CreatedAt: envelope.Time{Time: start}, ReplyTo: "msg-0", SourceMsgID: "run-41", State: "unclaimed", Reason: "needs_session"}}
 	if o := run(context.Background(), task, env); o.End != extform.Done {
 		t.Fatalf("outcome: %+v", o)
 	}
@@ -147,9 +147,9 @@ func TestAProgramThatMisbehavesHoldsNothingUp(t *testing.T) {
 }
 
 func reply() Task {
-	return Task{ID: "msg-1", Extension: "ci", Kind: manifest.TakesReply, Senders: []string{"web"},
-		Form: Form{Schema: FormSchema, ID: "msg-1", Kind: manifest.TakesReply, At: start, Text: "use 'main'\n$HOME", From: "box/web/3",
-			To: "extension:ci", ReplyTo: "msg-0", SourceMsgID: "run-41"}}
+	return Task{ID: "msg-1", Extension: "ci", Item: outgoing.Item{Senders: []string{"web"},
+		Former: outgoing.Form{Schema: outgoing.FormSchema, ID: "msg-1", Kind: manifest.TakesReply, At: start, Text: "use 'main'\n$HOME", From: "box/web/3",
+			To: "extension:ci", ReplyTo: "msg-0", SourceMsgID: "run-41"}}}
 }
 
 //gate:slow it starts shell scripts as processes; the time follows the host's load
@@ -177,7 +177,7 @@ echo "$1" > arg`)
 	}
 	// A program without a path is found in the environment's PATH, and the entry's words are given.
 	task := reply()
-	task.Kind, task.Labels = manifest.TakesMessage, []string{"deploy"}
+	task.Item.Former.Kind, task.Item.Labels = manifest.TakesMessage, []string{"deploy"}
 	if o := run(context.Background(), task, env); o.End != extform.Done || read("arg") != "deploy\n" {
 		t.Fatalf("the other entry: %+v", o)
 	}
