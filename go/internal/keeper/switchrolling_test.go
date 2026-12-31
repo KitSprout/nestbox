@@ -619,7 +619,7 @@ func TestAStopWhileAnUpdateIsUnderWay(t *testing.T) {
 		}
 		r.clk.Advance(trialOfUpdate)
 		r.waitSwitchState(switchlog.StageServices, false)
-		r.waitRecord("service.start", nil) // they do not wait for a warden that asks for nothing
+		r.waitStarts(1) // they do not wait for a warden that asks for nothing
 	})
 	// One that the user asked for has one attempt, and a cut takes none of it: the host goes
 	// down, and the update goes on. That it goes back at the second cut another test has.
@@ -688,7 +688,7 @@ func servicesAreWaitedFor(t *testing.T, stage string) {
 	h, execs := switchKeeper(t, l, harnessVersion, "")
 	h.waitRecord("switch.journal", nil)
 	h.clk.Advance(keeperWardenWait)
-	h.waitRecord("service.start", nil)
+	h.waitStarts(1)
 	if err := os.Chmod(l.SwitchJournal(), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1032,7 +1032,7 @@ func TestAnInstallOfThisVersionOverAnUpdateFoundAtTheStart(t *testing.T) {
 			if tc.later {
 				h.waitRecord("switch.journal", nil)
 				h.clk.Advance(keeperWardenWait)
-				h.waitRecord("service.start", nil)
+				h.waitStarts(1)
 				if err := os.Chmod(l.SwitchJournal(), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -1048,6 +1048,7 @@ func TestAnInstallOfThisVersionOverAnUpdateFoundAtTheStart(t *testing.T) {
 				h.clk.Advance(trialOfUpdate)
 			}
 			h.waitSwitchState(switchlog.StageServices, false)
+			h.waitStarts(1)
 			wardens := len(h.wardenExes())
 			h.mustSwitch(aSwitch(func(j *switchlog.Journal) {
 				byInstall(j)

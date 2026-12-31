@@ -229,8 +229,10 @@ func (h *harness) collect(want heard, barrier string, first ...ipc.Message) hear
 		}
 		return true
 	}
-	// next takes one message of the keeper, or returns false at until.
-	next := func(until <-chan time.Time) (ipc.Message, bool) {
+	// next takes one message of the keeper, or returns false at until. A service
+	// that it tells of as running can be stopped by the next step.
+	next := func(until <-chan time.Time) (m ipc.Message, ok bool) {
+		defer func() { h.waitTrap(m) }()
 		select {
 		case m := <-h.replys:
 			return m, true
