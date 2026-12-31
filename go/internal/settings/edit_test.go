@@ -171,3 +171,15 @@ func TestARewrittenFolderKeepsItsTables(t *testing.T) {
 	got, err = settings.SetText([]byte("schema = 2\n[[folder]]\nshort = \"a\"\nmessaging = 1\n"), settings.FoldersFile, "a", "messaging.scope", `"folder"`)
 	edited(t, got, err, "schema = 2\n[[folder]]\nshort = \"a\"\nmessaging = { scope = \"folder\" }\n")
 }
+
+// A list that a person wrote as tables, which TOML has for it, says how it can be changed.
+func TestAListWrittenAsTablesSaysHowToWriteIt(t *testing.T) {
+	const want = "cannot set defaults.deliver in host.toml: its entries stand there as [[defaults.deliver]]; write the list as defaults.deliver = [{...}, {...}] in that file, then try again"
+	for _, src := range []string{"schema = 2\n\n[[defaults.deliver]]\nway = \"automatic\"\n", "[defaults]\nspawn = \"worktree\"\n\n[[ defaults . deliver ]] # one\nway = \"automatic\"\n\n[usage]\nrecord = true\n"} {
+		for _, text := range []string{`[{way = "manual"}]`, ""} {
+			if out, err := settings.SetText([]byte(src), settings.HostFile, "", "defaults.deliver", text); err == nil || err.Error() != want {
+				t.Errorf("%q to %q: %v\n%s", src, text, err, out)
+			}
+		}
+	}
+}

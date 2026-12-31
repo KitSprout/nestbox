@@ -22,6 +22,12 @@ import (
 
 var errInPlace = errors.New("the value cannot be changed in place")
 
+// asTables says that a list stands in the file as a table of its own for each entry, which
+// has no one place to be changed in.
+func asTables(path string) error {
+	return fmt.Errorf("its entries stand there as [[%s]]; write the list as %s = [{...}, {...}] in that file, then try again", path, path)
+}
+
 // Field is one value of a new folder entry: its path in the entry and its
 // TOML text.
 type Field struct {
@@ -85,6 +91,9 @@ func setInPlace(s string, f File, folder, path, text string) (string, error) {
 	}
 	secs := sections(items, lo, hi, f == FoldersFile)
 	for _, sec := range secs {
+		if sec.header == path && sec.array {
+			return "", asTables(path)
+		}
 		if sec.header == path || strings.HasPrefix(sec.header, path+".") {
 			return "", errInPlace
 		}
