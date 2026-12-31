@@ -484,11 +484,14 @@ func TestTheMessagesOfInterface2AreRunWhereAProgramTakesEachItem(t *testing.T) {
 		if err != nil || (m.Messages == nil) != (c.waits != "") || len(m.NotRun) > 0 {
 			t.Errorf("%s, where it can do without: %+v, %v", name, m, err)
 		}
-		if takes, _, _ = TakenUp(two(`, "optional": ["messages", "inbox"]` + c.text)); (takes == nil) != (c.waits != "") {
+		if takes, _, _ = TakenUp(two(`, "optional": ["messages", "inbox"]` + c.text)); len(takes) != strings.Count(c.text, `"kind"`) {
 			t.Errorf("%s, passed over and taken up: %+v", name, takes)
 		}
 	}
-	for text, number := range map[string]int{`{`: 0, `{"interface": 9, "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}}`: 9, two(""): 2} {
+	if takes, _, number := TakenUp(`{"interface": 9, "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}}`); len(takes) != 1 || number != 9 {
+		t.Errorf("of a number that is not served: %+v %d", takes, number)
+	}
+	for text, number := range map[string]int{`{`: 0, two(""): 2} {
 		if takes, in, got := TakenUp(text); takes != nil || in != nil || got != number {
 			t.Errorf("%s: %+v %+v %d", text, takes, in, got)
 		}

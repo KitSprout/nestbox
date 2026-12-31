@@ -44,8 +44,14 @@ func asks(x installed.Known, name string) (s extform.Sending, told, known bool) 
 		return s, false, true
 	}
 	s, known = x.Sending(name)
+	known = known && s.Interface <= manifest.Interface
 	return s, known && s.Interface > 1, known
 }
+
+// Untold are the messages of extensions that wait, and those that ended since they were told
+// of last: a few, whatever the inbox holds.
+const Untold = `m.id IN (SELECT msg_id FROM inbox_history WHERE state = 'unread'
+	UNION SELECT msg_id FROM inbox_history WHERE told != state) AND m.source_type IN (?, ?)`
 
 // Tell writes for each extension what is new of the messages that it sent or brought in, and
 // gives how many items that made. The state that it was told of last is kept with the
@@ -53,7 +59,7 @@ func asks(x installed.Known, name string) (s extform.Sending, told, known bool) 
 // changes from then on, and a restart tells nothing twice. shown is a message as the lists
 // show it now; false for one of which nothing can be said for the moment.
 func Tell(tx *store.Tx, now time.Time, x installed.Known, shown func(stored.Record) (stored.Record, bool)) (written int, err error) {
-	list, err := stored.Query(tx, "m.source_type IN (?, ?) AND (h.state = ? OR h.told != h.state)", parties.SourceExtension, parties.SourcePerson, form.StateUnread)
+	list, err := stored.Query(tx, Untold, parties.SourceExtension, parties.SourcePerson)
 	if err != nil {
 		return 0, err
 	}

@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/outgoing"
 	"nestbox/internal/manifest/ack"
 	"nestbox/internal/store"
 )
@@ -122,9 +123,10 @@ func by(address, extension string) func(*inbox.Draft) {
 
 // says is a request of the extension's program on what it was handed.
 func (w *world) says(extension, id, outcome string) (known bool) {
-	return core.Extensions(w.c).(interface {
-		Acknowledged(name, id string, said ack.Said) bool
+	known, _ = core.Extensions(w.c).(interface {
+		Acknowledged(name, id string, said ack.Said) (bool, error)
 	}).Acknowledged(extension, id, ack.Said{Outcome: outcome, Reason: "said so"})
+	return known
 }
 
 // programs has the items handed to the extensions' own programs, as the warden does it.
@@ -469,11 +471,17 @@ func TestWhatNoEntryTakesAnyMoreFailsOrIsDeleted(t *testing.T) {
 		t.Fatalf("waiting: %q, %q", states, replies)
 	}
 	last := w.mustSend("a", "extension:desk", "three", func(d *inbox.Draft) { d.Labels = []string{"keep"} })
-	// Taken out by hand, and tried then: the row still has what the user agreed to.
+	// Taken out by hand, and tried then: the user agreed to nothing else yet, so all wait.
 	x.kinds = []string{`message, "label": "keep"`}
 	x.manifest()
 	x.program("exit 0")
-	w.changed("desk")
+	w.h.Advance(time.Hour)
+	for _, id := range slices.Concat([]string{first, target, last}, replies, states) {
+		if s := w.state(id); s != "unread" {
+			t.Errorf("changed in its folder alone: %s is %s", id, s)
+		}
+	}
+	x.taken()
 	for _, id := range append([]string{first, target}, replies...) {
 		if s := w.state(id); s != "failed" {
 			t.Errorf("%s is %s", id, s)
@@ -681,7 +689,7 @@ func TestAMessageOfOneExtensionGoesToATargetOfAnother(t *testing.T) {
 			t.Errorf("the item names who wrote it: %+v", h.Item)
 		}
 	}
-	if slices.Sort(got); !slices.Equal(got, []string{"desk state read", "desk state unread", "shop message order:5"}) && !slices.Equal(got, []string{"desk state read", "shop message order:5"}) {
+	if slices.Sort(got); !slices.Equal(got, []string{"desk state read", "desk state unread", "shop message order:5"}) {
 		t.Errorf("%q", got)
 	}
 	// Handed to the extension that wrote it, it did itself what became of it.
@@ -777,6 +785,112 @@ func TestManyChangesInAMomentAreToldInOrder(t *testing.T) {
 	w.changed("ci")
 	const no = "b-1 unclaimed needs_session"
 	w.wantTold("once it is back", no, "b-1 read", no, "b-1 read", no, "b-1 read")
+}
+
+// The row has a manifest that this nestbox does not run, as after going back from a later
+// one, or passes over: what is written waits, and what is to be told is told later.
+func TestNothingEndsWhileTheAgreedManifestIsNotRunHere(t *testing.T) {
+	t.Parallel()
+	for name, more := range map[string]string{"another number": `"interface": 3, `, "passed over": `"interface": 2, "optional": ["messages", "inbox"], "service": {"run": ["sh"], "channel": "stdio"}, `} {
+		w := started(t, opt{})
+		w.programs()
+		w.open("a", "notes", "1")
+		x := w.contract("desk", tickets, "message", "state")
+		x.registers("ticket", "42")
+		x.program("exit 7")
+		own := x.brings("notes", "it is paid", "t-1")
+		target := w.mustSend("a", "ticket:42", "one")
+		file := filepath.Join(x.dir, "nestbox-extension.json")
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		agreed := func(text string) {
+			t.Helper()
+			write(t, file, text)
+			if err := coretest.ChangeExtension(w.c.Layout(), "desk", func(r *extform.Row) { r.Manifest = text }); err != nil {
+				t.Fatal(err)
+			}
+			w.changed("desk")
+		}
+		agreed(strings.Replace(string(b), `"interface": 2, `, more, 1))
+		w.h.Restart()
+		w.h.Advance(time.Hour)
+		w.mark(own, "read")
+		itself := w.mustSend("a", "extension:desk", "two")
+		for _, id := range []string{target, itself} {
+			if s := w.state(id); s != "unread" {
+				t.Errorf("%s: %s is %s", name, id, s)
+			}
+		}
+		x.program("exit 0")
+		w.handed = nil
+		agreed(string(b))
+		w.h.Advance(time.Minute)
+		if a, b := w.state(target), w.state(itself); a != "read" || b != "read" {
+			t.Errorf("%s: once it runs: %s, %s", name, a, b)
+		}
+		if got := w.states(); !slices.Contains(got, "t-1 read") {
+			t.Errorf("%s: told %q", name, got)
+		}
+	}
+}
+
+// A word that could not be stored does not count: the program is told, and its exit code
+// counts.
+func TestAWordThatCannotBeKeptIsNotTheFirst(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{})
+	w.open("a", "notes", "1")
+	w.contract("mail", "", "message")
+	sql := func(q string) {
+		t.Helper()
+		if err := w.c.Tx(func(tx *store.Tx) error { _, err := tx.Exec(q); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.ends = func(tk handover.Task) extform.Outcome {
+		sql(`CREATE TRIGGER stuck BEFORE UPDATE ON inbox_history BEGIN SELECT RAISE(ABORT, 'stuck'); END`)
+		_, err := core.Extensions(w.c).(interface {
+			Acknowledged(name, id string, said ack.Said) (bool, error)
+		}).Acknowledged("mail", tk.ID, ack.Said{Outcome: "done"})
+		if sql(`DROP TRIGGER stuck`); err == nil {
+			t.Error("a word that is not kept is answered as taken")
+		}
+		return extform.Outcome{End: extform.Fault, Reason: "said nothing that counts"}
+	}
+	id := w.mustSend("a", "extension:mail", "one")
+	if s, next := w.state(id), w.next(id); s != "unread" || next != "retry 1m0s" {
+		t.Errorf("the exit code after it: %s %q", s, next)
+	}
+}
+
+// The query for what is not told yet goes by the indexes, however many messages have ended.
+func TestWhatIsNotToldIsLookedForByItsIndex(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{})
+	var plan []string
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		rows, err := tx.Query("EXPLAIN QUERY PLAN SELECT m.id FROM inbox_messages m JOIN inbox_history h ON h.msg_id = m.id WHERE "+outgoing.Untold+" ORDER BY m.created_at, m.rowid", "extension", "person")
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var a, b, c int
+			var line string
+			if err := rows.Scan(&a, &b, &c, &line); err != nil {
+				return err
+			}
+			plan = append(plan, line)
+		}
+		return rows.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if text := strings.Join(plan, "\n"); strings.Contains(text, "SCAN m") || !strings.Contains(text, "inbox_history_untold") || !strings.Contains(text, "inbox_history_state") {
+		t.Errorf("the plan:\n%s", text)
+	}
 }
 
 func TestAnExtensionOfTheContractAsksByItsRequestsAlone(t *testing.T) {

@@ -36,12 +36,12 @@ func (*taker) Name() string       { return "taker" }
 func (*taker) Declare(*decl.Decl) {}
 func (k *taker) Start(c core.Core) error {
 	k.c = c
-	core.Extensions(c).AcknowledgedBy(func(name, id string, said ack.Said) bool {
+	core.Extensions(c).AcknowledgedBy(func(name, id string, said ack.Said) (bool, error) {
 		if k.waits[id] != name {
-			return false
+			return false, nil
 		}
 		k.said = append(k.said, said)
-		return true
+		return true, nil
 	})
 	core.Extensions(c).ProgressedBy(func(_ *store.Tx, name, id, state, note string) (bool, error) {
 		if k.waits[id] != name {

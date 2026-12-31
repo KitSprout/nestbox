@@ -30,8 +30,8 @@ type Extensions interface {
 	// false for one that was not handed to it.
 	Progressed(tx *store.Tx, name, id, state, note string) (handed bool, err error)
 	// Acknowledged gives what the extension says of the id to who handed it over; false
-	// where nothing of the id waits for its word.
-	Acknowledged(name, id string, said ack.Said) bool
+	// where nothing of the id waits for its word. The error says that it could not be kept.
+	Acknowledged(name, id string, said ack.Said) (known bool, err error)
 }
 
 // Declare declares the operation and its commands.
@@ -123,7 +123,10 @@ func (s *Service) answerTo(name string, x *extform.Installed, e envelope.Envelop
 	}
 	switch body := e.Body.(type) {
 	case *envelope.Ack:
-		if !s.x.Acknowledged(x.Name, e.ID, ack.SaidOf(body)) {
+		switch known, err := s.x.Acknowledged(x.Name, e.ID, ack.SaidOf(body)); {
+		case err != nil:
+			return refuse(envelope.Internal, "what became of %s could not be kept", e.ID)
+		case !known:
 			return refuse(envelope.NotFound, "nothing that %s was handed with the id %s waits for its word", x.Name, e.ID)
 		}
 		return envelope.Answer{}

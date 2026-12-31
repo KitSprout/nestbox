@@ -78,8 +78,8 @@ type Extensions interface {
 	// AcknowledgedBy takes what an extension says by a request of what it was handed: each
 	// module that hands something over does at its start. known says that the id is of
 	// something the module handed to the extension and that waits for its word, or was the
-	// last to get one.
-	AcknowledgedBy(take func(name, id string, said ack.Said) (known bool))
+	// last to get one, and err that the word could not be kept.
+	AcknowledgedBy(take func(name, id string, said ack.Said) (known bool, err error))
 	// ProgressedBy takes how far a message has come that an extension carries to one of
 	// its targets; the inbox does at its start. handed is false for a message that was not
 	// handed to the extension for one.

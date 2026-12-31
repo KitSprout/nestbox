@@ -10,7 +10,7 @@ type Desk[O any] struct {
 
 type with struct{ extension, id string }
 
-type waiting[O any] struct{ took func(O) } // nil once it was called
+type waiting[O any] struct{ took func(O) error } // nil once it was called
 
 // NewDesk is a desk with nothing on it.
 func NewDesk[O any]() *Desk[O] {
@@ -18,7 +18,7 @@ func NewDesk[O any]() *Desk[O] {
 }
 
 // Give notes that the extension has the thing of the id. took gets the word on it, once.
-func (d *Desk[O]) Give(extension, id string, took func(O)) {
+func (d *Desk[O]) Give(extension, id string, took func(O) error) {
 	d.with[with{extension, id}] = &waiting[O]{took}
 }
 
@@ -28,26 +28,35 @@ func (d *Desk[O]) End(extension, id string, o O) {
 	at := with{extension, id}
 	w := d.with[at]
 	if delete(d.with, at); w != nil {
-		w.say(o)
+		_ = w.say(o) // whoever hands over tries it again
 	}
 }
 
-func (w *waiting[O]) say(o O) {
-	if took := w.took; took != nil {
-		w.took = nil
-		took(o)
+// say gives the word on, once; one that could not be kept does not count.
+func (w *waiting[O]) say(o O) error {
+	took := w.took
+	if took == nil {
+		return nil
 	}
+	err := took(o)
+	if err == nil {
+		w.took = nil
+	}
+	return err
 }
 
 // Said takes what the extension says of the thing by a request. A request whose answer was
 // lost can be made again: the word on what it said something of last is known, and changes
-// nothing. That on something that waits for none, or is with another, is not known.
-func (d *Desk[O]) Said(extension, id string, o O) (known bool) {
+// nothing. That on something that waits for none, or is with another, is not known. The
+// error says that the word could not be kept, and does not count.
+func (d *Desk[O]) Said(extension, id string, o O) (known bool, err error) {
 	w := d.with[with{extension, id}]
 	if w == nil {
-		return d.last[extension] == id
+		return d.last[extension] == id, nil
+	}
+	if err := w.say(o); err != nil {
+		return true, err
 	}
 	d.last[extension] = id
-	w.say(o)
-	return true
+	return true, nil
 }

@@ -88,12 +88,15 @@ func Hand(ctx context.Context, lay layout.Layout, h extform.Handing, row func(na
 	if res.KillErr != nil {
 		h.Log.WarnErr("extension.run", logx.Code(res.KillErr, "kill_failed"), "what the extension's program had started could not be ended", "extension", h.Extension)
 	}
-	return outcome(res, err, limit)
+	return outcome(res, err, limit, x.Manifest.Interface)
 }
 
 // outcome reads how a run ended.
-func outcome(res extrun.Result, err error, limit time.Duration) extform.Outcome {
-	why := ack.Line(res.Reason())
+func outcome(res extrun.Result, err error, limit time.Duration, number int) extform.Outcome {
+	why := ack.Reason(res.Reason())
+	if number > 1 {
+		why = ack.Line(res.Reason())
+	}
 	var over *extrun.OutputError
 	switch {
 	case errors.As(err, &over): // it ended with 0; what it prints is not used

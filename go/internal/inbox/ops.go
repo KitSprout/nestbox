@@ -632,6 +632,9 @@ func (m *Module) mayHandTo(tx *store.Tx, hosts []string, r stored.Record, t Targ
 		by.Type = SourceFolder
 	}
 	d := Draft{Kind: outgoing.KindOf(r, orig, name), Source: r.Source, Labels: r.Labels, ReplyTo: r.ReplyTo, By: &by}
+	if orig == nil && d.Kind == KindReply { // whose answer it is nobody can say any more
+		d.Kind = KindMessage
+	}
 	switch taken, why := m.toItem(tx, hosts, &d, t); {
 	case d.Kind == KindState:
 		return &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Message %s tells an extension of a message of its own; it is handed to no other.", r.ID)}, nil

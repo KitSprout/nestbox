@@ -98,7 +98,9 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(extform.OpReportTried, m.triedOp)
 	c.Contribute(core.StatusPart(m.statusPart))
 	core.Extensions(c).ReportsStand(m.stands)
-	core.Extensions(c).AcknowledgedBy(func(name, id string, said ack.Said) bool { return m.desk.Said(name, id, extform.OutcomeOf(said)) })
+	core.Extensions(c).AcknowledgedBy(func(name, id string, said ack.Said) (bool, error) {
+		return m.desk.Said(name, id, extform.OutcomeOf(said))
+	})
 	c.On(core.OnNotify(installed.NotifyChanged, core.Act, m.changed))
 	c.On(core.OnNotify(installed.NotifyOpened, core.Act, m.opened))
 	c.On(core.OnNotify(core.NotifyLoginRead, core.Act, m.loginRead))
@@ -214,7 +216,7 @@ type job struct {
 // the program's end; over is called once nothing waits for its word any more.
 func (m *Module) hand(name string, r reportdoc.Report, env []string, ended func(extform.Outcome), over func()) {
 	id := newID()
-	m.desk.Give(name, id, ended)
+	m.desk.Give(name, id, func(o extform.Outcome) error { ended(o); return nil })
 	if core.Extensions(m.c).Carry(name, id, func(int) (envelope.Envelope, error) { return envelopeOf(r, id) }, func(of *manifest.Manifest) time.Duration {
 		if of.Report == nil { // it runs by the manifest before
 			return manifest.ItemTimeout

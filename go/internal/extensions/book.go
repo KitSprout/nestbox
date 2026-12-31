@@ -118,7 +118,7 @@ type book struct {
 	takes  func(name string) (memoryMB, logsMB int64)
 	report func(name string) extform.ReportNote
 	// acks are those that take what an extension says of what it was handed.
-	acks []func(name, id string, said ack.Said) bool
+	acks []func(name, id string, said ack.Said) (bool, error)
 	// progress keeps how far a message has come that an extension carries.
 	progress func(tx *store.Tx, name, id, state, note string) (bool, error)
 	// channels are the channels of the background services, and health the health checks;
@@ -406,7 +406,7 @@ func (b *book) ServicesTake(of func(name string) (memoryMB, logsMB int64)) { b.t
 
 func (b *book) ReportsStand(of func(name string) extform.ReportNote) { b.report = of }
 
-func (b *book) AcknowledgedBy(take func(name, id string, said ack.Said) bool) {
+func (b *book) AcknowledgedBy(take func(name, id string, said ack.Said) (bool, error)) {
 	b.acks = append(b.acks, take)
 }
 
@@ -422,13 +422,17 @@ func (b *book) Progressed(tx *store.Tx, name, id, state, note string) (handed bo
 }
 
 // Acknowledged gives what the extension name says of the id to who handed it over; false
-// where nobody did.
-func (b *book) Acknowledged(name, id string, said ack.Said) bool {
-	known := slices.ContainsFunc(b.acks, func(take func(name, id string, said ack.Said) bool) bool { return take(name, id, said) })
+// where nobody did. The error says that it could not be kept.
+func (b *book) Acknowledged(name, id string, said ack.Said) (known bool, err error) {
+	for _, take := range b.acks {
+		if known, err = take(name, id, said); known {
+			break
+		}
+	}
 	if b.channels != nil {
 		b.channels.Said(name, id, said)
 	}
-	return known
+	return known, err
 }
 
 // linesMax bounds what is read of the end of a service's log for its last lines.

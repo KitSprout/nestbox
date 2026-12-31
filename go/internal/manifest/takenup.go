@@ -11,18 +11,19 @@ import (
 // what the extension takes from the inbox and what an inbox extension carries. That
 // counts until the user agrees to another, also while the file is broken or gone. It is
 // lenient: what does not read is not there. number is that of the interface it is written
-// for.
+// for. What this nestbox does not run is there too, whether it passes over it or serves no
+// such number: what is written to the extension waits for one that does.
 func TakenUp(text string) (takes []Take, in *Inbox, number int) {
 	var top struct {
 		Interface int
 		Messages  json.RawMessage
 		Inbox     json.RawMessage
 	}
-	if json.Unmarshal([]byte(text), &top) != nil || top.Interface > Interface || len(top.Messages) == 0 {
+	if json.Unmarshal([]byte(text), &top) != nil || len(top.Messages) == 0 {
 		return nil, nil, top.Interface
 	}
 	if top.Interface > 1 {
-		m := takenUp2(text)
+		m := takenUp2(top.Messages, top.Inbox)
 		if m.Messages == nil {
 			return nil, nil, top.Interface
 		}
@@ -39,14 +40,13 @@ func TakenUp(text string) (takes []Take, in *Inbox, number int) {
 	return m.Messages.Subscribe, p.inbox(top.Inbox, m), 1
 }
 
-// takenUp2 reads the capabilities of a text of interface 2, as far as they read, without
-// those that the extension can do without and this nestbox passes over.
-func takenUp2(text string) *Manifest {
-	var fields map[string]json.RawMessage
-	_ = json.Unmarshal([]byte(text), &fields) // an object: it was read before
+// takenUp2 reads the two capabilities by the form of interface 2, as far as they read.
+func takenUp2(messages, inbox json.RawMessage) *Manifest {
 	m, p := &Manifest{Interface: Interface}, &parser{number: Interface}
-	p.optional(m, fields, nil)
-	p.interface2(m, fields)
+	p.capability(MessagesCapability.Name, messages, m)
+	if len(inbox) > 0 {
+		p.capability(InboxCapability.Name, inbox, m)
+	}
 	return m
 }
 

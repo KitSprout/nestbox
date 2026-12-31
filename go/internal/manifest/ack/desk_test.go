@@ -1,6 +1,7 @@
 package ack
 
 import (
+	"errors"
 	"slices"
 	"testing"
 )
@@ -9,11 +10,17 @@ func TestTheFirstWordOnAThingCountsAndOnlyOfTheExtensionThatHasIt(t *testing.T) 
 	var got []string
 	d := NewDesk[string]()
 	give := func(extension, id string) {
-		d.Give(extension, id, func(o string) { got = append(got, extension+" "+id+" "+o) })
+		d.Give(extension, id, func(o string) error {
+			if o == "lost" {
+				return errors.New("not kept")
+			}
+			got = append(got, extension+" "+id+" "+o)
+			return nil
+		})
 	}
 	known := func(extension, id, o string, want bool) {
 		t.Helper()
-		if d.Said(extension, id, o) != want {
+		if is, err := d.Said(extension, id, o); is != want || (err != nil) != (o == "lost") {
 			t.Errorf("%s of %s by %s: known is not %v", o, id, extension, want)
 		}
 	}
@@ -21,6 +28,7 @@ func TestTheFirstWordOnAThingCountsAndOnlyOfTheExtensionThatHasIt(t *testing.T) 
 	give("mail", "1")
 	give("chat", "1") // the same thing, given to another since
 	known("chat", "2", "done", false)
+	known("mail", "1", "lost", true) // which is no first word
 	known("mail", "1", "later", true)
 	known("mail", "1", "done", true)
 	d.End("mail", "1", "failed")

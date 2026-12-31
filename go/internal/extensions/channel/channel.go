@@ -52,7 +52,7 @@ type Host interface {
 	Answer(name string, asked []envelope.Envelope, done func([]envelope.Answer))
 	// Acknowledged gives what the extension says of what it was handed to who handed it
 	// over; false where nothing waits for it.
-	Acknowledged(name, id string, said ack.Said) bool
+	Acknowledged(name, id string, said ack.Said) (known bool, err error)
 	// Says keeps what the run pid says of itself.
 	Says(name string, pid int, change func(*extform.Says))
 	// Opened is told that the channel of the extension name is open.
@@ -333,7 +333,8 @@ func (x *Channels) wrote(m ipc.Message) (asks bool) {
 	case *envelope.Hello:
 		x.greeted(l, e.ID)
 	case *envelope.Ack:
-		if f := x.flowOf(name); !x.host.Acknowledged(name, e.ID, ack.SaidOf(body)) && (f.unasked.IsZero() || x.c.Now().Sub(f.unasked) >= strayWait) {
+		known, _ := x.host.Acknowledged(name, e.ID, ack.SaidOf(body)) // one not kept: it is handed over again
+		if f := x.flowOf(name); !known && (f.unasked.IsZero() || x.c.Now().Sub(f.unasked) >= strayWait) {
 			f.unasked = x.c.Now()
 			x.c.Log().Info("extensions.channel", "a background service acknowledged what does not wait for it", "extension", name, "id", e.ID)
 		}

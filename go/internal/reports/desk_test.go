@@ -15,9 +15,10 @@ import (
 
 // says has the extension name say, by a request of its program, what became of the id.
 func (w *world) says(name, id, outcome, reason string) (known bool) {
-	return core.Extensions(w.c).(interface {
-		Acknowledged(name, id string, said ack.Said) bool
+	known, _ = core.Extensions(w.c).(interface {
+		Acknowledged(name, id string, said ack.Said) (bool, error)
 	}).Acknowledged(name, id, ack.Said{Outcome: outcome, Reason: reason})
+	return known
 }
 
 // enveloped has every extension given the report as one of interface 2, and keeps the

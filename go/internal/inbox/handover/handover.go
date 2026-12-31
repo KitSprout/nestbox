@@ -50,19 +50,21 @@ type Side interface {
 	// Task is an item as it is handed over; false when it has ended.
 	Task(tx *store.Tx, id string) (Task, bool, error)
 	// HandedOver and GivenUp end an item: read, or failed with the reason. Declined ends
-	// one that the extension takes no more. One that ended or was handed over to somebody
+	// one that the extension takes no more, unless it waits for the user, who has not
+	// agreed to that yet. One that ended or was handed over to somebody
 	// else meanwhile stays as it is.
 	HandedOver(tx *store.Tx, t Task) error
 	GivenUp(tx *store.Tx, t Task, reason string) error
-	Declined(tx *store.Tx, t Task, reason string) error
+	Declined(tx *store.Tx, t Task, reason string) (waits bool, err error)
 	// Environ is the environment that services inherit; false while it is not
 	// known.
 	Environ() ([]string, bool)
 	// Look plans anew, since an item came further.
 	Look()
 	// AcknowledgedBy has take get what an extension says by a request of what it was
-	// handed; known is false for what is not with it.
-	AcknowledgedBy(take func(name, id string, said ack.Said) (known bool))
+	// handed; known is false for what is not with it, and the error
+	// says that its word could not be kept.
+	AcknowledgedBy(take func(name, id string, said ack.Said) (known bool, err error))
 }
 
 // Service hands the items over.
@@ -89,12 +91,12 @@ type Service struct {
 func New(c core.Core, side Side, run Runner, able Check) *Service {
 	s := &Service{c: c, side: side, run: run, able: able, running: map[string]string{}, desk: ack.NewDesk[extform.Outcome](),
 		unrecorded: map[string]bool{}, rests: map[string]bool{}}
-	side.AcknowledgedBy(func(name, id string, said ack.Said) bool {
-		if !s.desk.Said(name, id, extform.OutcomeOf(said)) {
-			return false
+	side.AcknowledgedBy(func(name, id string, said ack.Said) (bool, error) {
+		known, err := s.desk.Said(name, id, extform.OutcomeOf(said))
+		if known {
+			s.side.Look()
 		}
-		s.side.Look()
-		return true
+		return known, err
 	})
 	return s
 }
@@ -251,7 +253,7 @@ type job struct {
 // says of it by a request counts at once; the next one goes once the program has ended.
 func (s *Service) start(t Task, env []string) {
 	s.running[t.Extension] = t.ID
-	s.desk.Give(t.Extension, t.ID, func(o extform.Outcome) { s.finish(t, o) })
+	s.desk.Give(t.Extension, t.ID, func(o extform.Outcome) error { return s.finish(t, o) })
 	run := s.run
 	core.Go(s.c, "handover", 0, job{t, env},
 		func(ctx context.Context, j job) (extform.Outcome, error) { return run(ctx, j.task, j.env), nil },
@@ -279,7 +281,7 @@ func (s *Service) over(extension string) {
 }
 
 // finish takes the end of a try.
-func (s *Service) finish(t Task, o extform.Outcome) {
+func (s *Service) finish(t Task, o extform.Outcome) error {
 	if delete(s.rests, t.Extension); o.Unready {
 		s.rests[t.Extension] = true
 		s.checkLater()
@@ -291,7 +293,11 @@ func (s *Service) finish(t Task, o extform.Outcome) {
 		case extform.Done:
 			return s.side.HandedOver(tx, t)
 		case extform.Refused:
-			return s.side.Declined(tx, t, o.Reason)
+			waits, err := s.side.Declined(tx, t, o.Reason)
+			if !waits {
+				return err
+			}
+			o = extform.Outcome{End: extform.Later, Reason: changedByHand}
 		}
 		if is, there, err := s.side.Task(tx, t.ID); err != nil || !there || !t.same(is) {
 			return err // it ended, or is somebody else's by now
@@ -308,6 +314,7 @@ func (s *Service) finish(t Task, o extform.Outcome) {
 		return saveProgress(tx, t.ID, extform.Address(t.Extension), p)
 	})
 	log := s.c.Log()
+	delete(s.unrecorded, t.Extension)
 	switch {
 	case err != nil:
 		log.WarnErr("inbox.handover", logx.Code(err, "db_write"), "the end of a handover could not be recorded", "id", t.ID)
@@ -318,7 +325,12 @@ func (s *Service) finish(t Task, o extform.Outcome) {
 		log.Info("inbox.handover", "a message was not handed to its extension", "id", t.ID, "extension", t.Extension,
 			"reason", o.Reason, "given_up", failed || o.End == extform.Refused)
 	}
+	return err
 }
+
+// changedByHand is why an item waits that an entry took which the user agreed to and which
+// the manifest has no more.
+const changedByHand = "its manifest has no entry for this any more, and that was not taken up yet"
 
 // same says whether the item is still for whom it was handed over.
 func (t Task) same(is Task) bool {

@@ -69,7 +69,7 @@ func itemsWhere(states ...string) (string, []any) {
 func isItem(t Target) bool { return outgoing.Is(t) }
 
 // AcknowledgedBy has take get what an extension says of an item.
-func (s itemSide) AcknowledgedBy(take func(name, id string, said ack.Said) bool) {
+func (s itemSide) AcknowledgedBy(take func(name, id string, said ack.Said) (bool, error)) {
 	core.Extensions(s.m.c).AcknowledgedBy(take)
 }
 
@@ -132,12 +132,18 @@ func (s itemSide) GivenUp(tx *store.Tx, t handover.Task, reason string) error {
 	return err
 }
 
-func (s itemSide) Declined(tx *store.Tx, t handover.Task, reason string) error {
+func (s itemSide) Declined(tx *store.Tx, t handover.Task, reason string) (waits bool, err error) {
 	r, ok, err := s.held(tx, t)
 	if !ok || r.HasEnded() {
-		return err
+		return false, err
 	}
-	return s.m.takeOut(tx, r, reason)
+	// Its file has another entry than the user agreed to: that is not decided yet.
+	if agreed, known := core.Extensions(s.m.c).Sending(t.Extension); known {
+		if _, takes := manifest.TakeFor(agreed.Subscribe, t.Item.Thing(agreed.Interface)); takes {
+			return true, nil
+		}
+	}
+	return false, s.m.takeOut(tx, r, reason)
 }
 
 // Environ is the environment that services inherit.
@@ -228,7 +234,7 @@ func (m *Module) takeBack() {
 				if !slices.ContainsFunc(x.Versions(), func(v installed.Versions) bool { return v.Name == name }) {
 					why = messaging.ExtensionRemoved
 				}
-			case r.Target.Type == TargetPerson && known && s.Inbox == nil:
+			case r.Target.Type == TargetPerson && known && s.Inbox == nil && s.Interface <= manifest.Interface:
 			default:
 				continue
 			}

@@ -119,6 +119,9 @@ func FailedCode(reason string) string {
 			return code
 		}
 	}
+	if reason == "the extension takes no messages any more" {
+		return NoLongerTaken
+	}
 	return reason
 }
 
