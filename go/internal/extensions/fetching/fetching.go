@@ -27,9 +27,9 @@ import (
 )
 
 const (
-	// parallel is how many of the programs run at the same time, as for the items of all
+	// looksMax is how many of the programs run at the same time, as for the items of all
 	// extensions together: an interval begins at the same moment for all of them.
-	parallel = 4
+	looksMax = 4
 	// again is how long after a run that could not take place it is tried again; a change of
 	// the extension has it tried at once.
 	again = 5 * time.Minute
@@ -250,7 +250,7 @@ func (s *Service) begin(name string, x *extform.Installed, f extform.Fetched, du
 	switch {
 	case !known || s.side.Messages() == nil:
 		return // with the environment it is planned again
-	case s.busy >= parallel:
+	case s.busy >= looksMax:
 		s.held[name] = true
 		return
 	case !s.side.Runnable(name) || x.Problem != "" || x.Manifest == nil || x.Manifest.Fetch == nil:
