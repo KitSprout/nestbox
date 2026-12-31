@@ -507,6 +507,8 @@ func (w sweeps) Call(ctx context.Context, req api.Request) (api.Response, error)
 
 // The way by other releases is known to the program that fetched them alone, so it
 // converts the data also where no system service is set up.
+//
+//gate:slow it fetches three releases and starts the program of each; the time follows the host's load
 func TestAWayByOtherReleasesIsTakenWithoutASystemServiceToo(t *testing.T) {
 	t.Parallel()
 	p := withSite(t)

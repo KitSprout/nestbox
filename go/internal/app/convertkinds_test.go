@@ -152,6 +152,8 @@ func confirmedAsShown(t *testing.T, w *core.Warden, id, text string) change.Reco
 // Each change that waited for its yes when 0.4.1 was left, one of every kind that
 // can wait, does after the conversion what its text said; and so does undoing it. All
 // of them waited on one host, and are confirmed there one after the other.
+//
+//gate:slow it converts a host and confirms and undoes a change of every kind there, one after the other; the time follows the host's load
 func TestEveryKindOfWaitingChangeDoesAfterTheConversionWhatItSaid(t *testing.T) {
 	t.Parallel()
 	lay := atHome(t)
