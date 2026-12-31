@@ -33,6 +33,11 @@ func startSleeper(t *testing.T, dir string, attr *syscall.SysProcAttr) *exec.Cmd
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
 	})
+	// Its start is over a moment before the system can say with what it was started.
+	eventually(t, "the command line of the program started", func() bool {
+		i, err := System().Get(cmd.Process.Pid)
+		return err == nil && len(i.Args) != 0
+	})
 	return cmd
 }
 
