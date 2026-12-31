@@ -86,6 +86,7 @@ func (m *Part) checkFiles() {
 			m.rep.again = false
 			m.checkSoon()
 		}
+		m.makeUpSweep()
 	})
 }
 

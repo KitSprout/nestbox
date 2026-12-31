@@ -163,6 +163,7 @@ type Part struct {
 	took                      *fetched         // a version just verified, until its rollout begins
 	takeNow                   bool             // the user asked for it, so it does not wait for idle, for the version being taken
 	takeBy                    *switchlog.Asker // who asked for it; nil when nobody did
+	passedOver                func()           // a sweep that is to be made up for (Sweep)
 	sweepListed               func()           // a test's hook: the sweep's worker has listed the folder
 	timer                     *core.Timer
 	delayTimer                *core.Timer

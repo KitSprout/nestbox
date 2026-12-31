@@ -75,10 +75,10 @@ func (m *Module) Start(c core.Core) error {
 	return nil
 }
 
-// sweep deletes, of every kind, the versions that nothing needs. Those of nestbox that are
-// passed over for a check are swept once it has ended.
+// sweep deletes, of every kind, the versions that nothing needs. Those of Claude Code and
+// of nestbox that are passed over for a check are swept once it has ended.
 func (m *Module) sweep(c core.Core) {
-	sweepOne(c, m.claude.Shelf)
+	m.claude.Sweep(func() bool { return sweepOne(c, m.claude.Shelf) })
 	if !sweepOne(c, m.nestbox.Shelf) {
 		m.nestbox.SweepLater(func() { sweepOne(c, m.nestbox.Shelf) })
 	}

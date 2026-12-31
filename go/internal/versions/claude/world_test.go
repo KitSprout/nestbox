@@ -245,9 +245,13 @@ func (a alone) Declare(d *decl.Decl) {
 }
 func (a alone) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) {
-		if s, now := a.Shelf(); now {
-			kept.Sweep(c, s)
-		}
+		a.Sweep(func() bool {
+			s, now := a.Shelf()
+			if now {
+				kept.Sweep(c, s)
+			}
+			return now
+		})
 	}))
 	c.Handle(asked.OpUpdate, func(call *core.Call) {
 		p := a.Update(asked.By(c, call))

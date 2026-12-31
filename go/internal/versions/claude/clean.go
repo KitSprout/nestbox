@@ -157,6 +157,34 @@ func (m *Part) Shelf() (kept.Shelf, bool) {
 	}, !m.taking.Load() && !m.rep.checking && m.active != ""
 }
 
+// known says whether it is known which versions run; until then a sweep deletes nothing.
+func (m *Part) known() bool { return m.grounds().Unknown == "" }
+
+// Sweep has one run, which sweeps the versions and says false where it passed them over.
+// Then, and where it is not known yet which run, it runs once more after a check of the
+// files, when neither is so any more: the next sweep would come an hour later.
+func (m *Part) Sweep(one func() bool) {
+	m.passedOver = nil
+	if !one() || !m.known() {
+		m.passedOver = func() { one() }
+	}
+}
+
+// makeUpSweep has the sweep that was passed over run, after what the check found has been
+// noted. One that cannot run yet is kept for the next check.
+func (m *Part) makeUpSweep() {
+	if m.passedOver == nil {
+		return
+	}
+	m.c.At(m.c.Now(), core.Act, "claude.sweep", func() {
+		if _, now := m.Shelf(); now && m.passedOver != nil && m.known() {
+			do := m.passedOver
+			m.passedOver = nil
+			do()
+		}
+	})
+}
+
 // swept takes away the rows of deleted versions; that of one set aside stays, so that it
 // is not fetched again.
 func (m *Part) swept(gone []string) {
