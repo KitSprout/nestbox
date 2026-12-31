@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/apicmd"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
@@ -58,6 +59,7 @@ func requestEnv(t *testing.T) (console.Env, *requestWarden) {
 	env.Decls[0].Command(decl.Command{Name: "api config", Synopsis: "nestbox api config [--extension <name>]", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeConfig)})
 	env.Decls[0].Command(decl.Command{Name: "api ack", Synopsis: "nestbox api ack --id <id> --outcome <outcome>", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeAck)})
 	env.Decls[0].Command(decl.Command{Name: "api targets", Synopsis: "nestbox api targets", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeTargets)})
+	env.Decls[0].Command(decl.Command{Name: "api poll", Synopsis: "nestbox api poll", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypePoll)})
 	env.Decls[0].Command(decl.Command{Name: "api progress", Synopsis: "nestbox api progress", Kind: decl.CommandQuery, JSON: extform.ProgressReply{},
 		Flags: append(flags(envelope.TypeProgress), decl.Flag{Name: "id", Value: "id"}, decl.Flag{Name: "from", Value: "extension"})})
 	for _, name := range []string{"notes", "mail"} {
@@ -152,6 +154,40 @@ func TestTheConfigurationIsShownInWordsAndAsTheEnvelope(t *testing.T) {
 	}
 }
 
+func TestItemsAreAskedForWithTheirWaitAndShownInWordsAndAsTheEnvelope(t *testing.T) {
+	env, w := requestEnv(t)
+	var items []envelope.Envelope
+	w.answer = func(envelope.Envelope) *envelope.Answer { return &envelope.Answer{Of: &envelope.Polled{Items: items}} }
+	fake := clocktest.New(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
+	env.Clock, env.Stdin = fake, nil
+	code, out, errOut := runDemo(env, "api", "poll", "--extension", "notes", "--wait", "90s", "--limit", "2")
+	if code != 0 || out != "Nothing waits.\n" || errOut != "" {
+		t.Errorf("none: %d %q %q", code, out, errOut)
+	}
+	e, refused := envelope.Decode(w.asked[0].Request)
+	args, _ := json.Marshal(w.asked[0])
+	if p, ok := e.Body.(*envelope.Poll); refused != nil || !ok || time.Duration(*p.Wait) != 90*time.Second || *p.Limit != 2 || !w.asked[0].Began.Equal(fake.Now()) || apicmd.WaitOf(args) != 90*time.Second {
+		t.Errorf("asked %s, %v", w.asked[0].Request, refused)
+	}
+	if got := apicmd.WaitOf([]byte(`{"request": {"protocol": 2, "type": "config", "id": "r-1"}}`)); got != 0 {
+		t.Errorf("another request waits %s", got)
+	}
+	at := envelope.Time{Time: fake.Now()}
+	items = []envelope.Envelope{{Type: "item", ID: "msg-1", Body: &envelope.Item{Kind: "message", CreatedAt: at, Text: "Lunch?\nAt one.", To: "extension:notes", From: "studio/web/1"}},
+		{Type: "item", ID: "msg-2", Body: &envelope.Item{Kind: "state", CreatedAt: at, ReplyTo: "msg-0", State: "read"}}}
+	if code, out, _ = runDemo(env, "api", "poll", "--extension", "notes"); code != 0 || out != "msg-1  message from studio/web/1\nLunch?\nAt one.\nmsg-2  state: msg-0 is read\n" {
+		t.Errorf("two: %d\n%s", code, out)
+	}
+	if code, out, _ = runDemo(env, "api", "poll", "--extension", "notes", "--json"); code != 0 || !strings.Contains(out, `"items":[{"protocol":2,"type":"item","id":"msg-1"`) {
+		t.Errorf("as JSON: %d\n%s", code, out)
+	}
+	for _, args := range [][]string{{"--wait", "3m"}, {"--limit", "33"}, {"--limit", "0"}, {"--wait", "soon"}} {
+		if code, _, errOut := runDemo(env, append([]string{"api", "poll", "--extension", "notes"}, args...)...); code != 2 {
+			t.Errorf("%v: %d %q", args, code, errOut)
+		}
+	}
+}
+
 func TestEveryRefusalHasItsExitCodeAndWithJSONIsAnEnvelope(t *testing.T) {
 	env, w := requestEnv(t)
 	for _, e := range envelope.Errors {
@@ -219,7 +255,7 @@ func TestAWrongCommandLineIsRefusedAsBadArguments(t *testing.T) {
 
 func TestARequestThatThisVersionDoesNotHaveIsAnUnknownOperation(t *testing.T) {
 	env, _ := requestEnv(t)
-	for _, args := range [][]string{{"poll"}, {"status-of", "--source-msg-id", "mail-1"}, {"dance", "--extension", "notes"}} {
+	for _, args := range [][]string{{"status-of", "--source-msg-id", "mail-1"}, {"dance", "--extension", "notes"}} {
 		if code, out, errOut := runDemo(env, append([]string{"api"}, args...)...); code != 2 || out != "" || !strings.Contains(errOut, `no request "`+args[0]+`"`) {
 			t.Errorf("%v: %d %q %q", args, code, out, errOut)
 		}

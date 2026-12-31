@@ -19,7 +19,7 @@ var (
 		Name: "messages",
 		Doc:  "It writes messages into the inbox, is given what it takes from there, or both.",
 		Permission: []string{"Sends messages into the inbox, for the folders you choose below: {send}",
-			"Gets from the inbox, by running its program: {takes}"},
+			"Gets from the inbox, by running its program: {takes}", "Gets from the inbox: {takes}"},
 		Rows: []decl.ExtensionRow{
 			{Label: "Sends messages to", Takes: "folders, the entry one of them", Default: "none: one has to be ticked", Writes: "messages.folders", When: "with `send`"},
 			{Label: "Message delivery", Takes: "`Manual`, `Next turn`, `Automatic`, `Scheduled`, `Ask first`", Default: "`Manual`", Writes: "messages.deliver.way", When: "with `send`"},

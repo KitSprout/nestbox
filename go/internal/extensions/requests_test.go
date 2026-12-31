@@ -2,6 +2,7 @@ package extensions_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/extensions"
@@ -30,6 +32,8 @@ type taker struct {
 	waits map[string]string // the extension that has it, by the id
 	said  []ack.Said
 	far   []string // how far the messages have come, as it was told
+	asks  []installed.Poll
+	gives func(done func([]envelope.Envelope, error)) // what is asked for
 }
 
 func (*taker) Name() string       { return "taker" }
@@ -42,6 +46,11 @@ func (k *taker) Start(c core.Core) error {
 		}
 		k.said = append(k.said, said)
 		return true, nil
+	})
+	core.Extensions(c).PolledBy(func(name string, asks installed.Poll, done func([]envelope.Envelope, error)) {
+		asks.Extension = name
+		k.asks = append(k.asks, asks)
+		k.gives(done)
 	})
 	core.Extensions(c).ProgressedBy(func(_ *store.Tx, name, id, state, note string) (bool, error) {
 		if k.waits[id] != name {
@@ -412,5 +421,56 @@ func TestEveryPartOfTheChoicesHasItsPlaceInTheConfiguration(t *testing.T) {
 	out, err := requests.ConfigOf("n", &manifest.Manifest{Service: &manifest.Service{}}, &extform.Choices{}, nil)
 	if got, _ := json.Marshal(out.Choices); err != nil || string(got) != `{"service":null}` {
 		t.Errorf("nobody was asked: %s, %v", got, err)
+	}
+}
+
+// What a program asks for is asked of the inbox with its limit and its wait, and only where
+// the extension has an entry whose items it asks for itself.
+func TestAProgramAsksForItsItems(t *testing.T) {
+	t.Parallel()
+	w := newAsks(t)
+	poll := func(name, more string) *envelope.Answer {
+		t.Helper()
+		_, a := w.ask(name, extform.Credential(w.Layout, name), `{"protocol":2,"type":"poll","id":"r-1"`+more+`}`)
+		return a
+	}
+	w.k.gives = func(done func([]envelope.Envelope, error)) {
+		done([]envelope.Envelope{{Type: "item", ID: "msg-7", Body: &envelope.Item{Kind: "message", Text: "x", To: "extension:carries"}}}, nil)
+	}
+	a := poll("carries", `,"wait":"30s","limit":5`)
+	of, err := a.To("poll")
+	if a.Error != nil || err != nil || len(of.(*envelope.Polled).Items) != 1 || of.(*envelope.Polled).Items[0].ID != "msg-7" {
+		t.Errorf("given: %+v, %v, %v", a.Error, of, err)
+	}
+	w.k.gives = func(done func([]envelope.Envelope, error)) { done(nil, nil) }
+	if a := poll("carries", ""); a.Error != nil || strings.TrimSpace(string(a.Of.(json.RawMessage))) != `{"items":[]}` {
+		t.Errorf("none: %+v %s", a.Error, a.Of)
+	}
+	w.k.gives = func(done func([]envelope.Envelope, error)) { done(nil, errors.New("no such table")) }
+	if a := poll("carries", ""); a.Error == nil || a.Error.Code != envelope.Internal || !a.Error.Retry {
+		t.Errorf("not read: %+v", a.Error)
+	}
+	if len(w.k.asks) != 3 || w.k.asks[0].Extension != "carries" || w.k.asks[0].Limit != 5 || w.k.asks[0].Wait != 30*time.Second || w.k.asks[1].Limit != 1 || w.k.asks[1].Wait != 0 {
+		t.Errorf("asked: %+v", w.k.asks)
+	}
+	place(t, w.Layout, "speaks", two+`"speaks", "messages": {"subscribe": [{"kind": "message"}]}, "service": {"run": ["sh"], "channel": "stdio"}}`, extform.Record{ServiceOff: true})
+	place(t, w.Layout, "runs", two+`"runs", "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}}`, extform.Record{})
+	place(t, w.Layout, "unset", two+`"unset", "settings": [{"key": "k", "ask": "Key"}], "messages": {"subscribe": [{"kind": "message"}]}}`, extform.Record{})
+	for name, why := range map[string]string{"speaks": "the channel of its background service takes its items", "runs": "no entry of its messages.subscribe is without a run",
+		"unset": `cannot be used now: the setting "k" has no value`, "passes": "its manifest has no messages"} {
+		cred, err := coretest.IssueCredential(w.Layout, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := coretest.ChangeExtension(w.Layout, name, func(r *extform.Row) { r.Credential = cred }); err != nil {
+			t.Fatal(err)
+		}
+		w.Restart()
+		if a := poll(name, ""); a.Error == nil || a.Error.Code != envelope.NotAllowed || !strings.Contains(a.Error.Message, why) {
+			t.Errorf("%s: %+v", name, a.Error)
+		}
+	}
+	if len(w.k.asks) != 3 {
+		t.Errorf("asked: %+v", w.k.asks[3:])
 	}
 }
