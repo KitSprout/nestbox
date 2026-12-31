@@ -416,7 +416,7 @@ func TestTheRequestsAboutMessagesAreAnsweredInWords(t *testing.T) {
 		{[]string{"send", "--text", "x"}, &envelope.Sent{MessageID: "msg-1", Delivery: "waits", Duplicate: true}, "Message msg-1 was taken before under this id; it is not sent twice.\n", ""},
 		{[]string{"status-of", "--message-id", "msg-1"}, &envelope.Status{MessageID: "msg-1", State: "unclaimed", Reason: "needs_session", StateChangedAt: at}, "msg-1 is unclaimed (needs session) since 2026-12-22 09:30.\n", ""},
 		{[]string{"status-of", "--source-msg-id", "r"}, &envelope.Status{MessageID: "msg-1", State: "read", ReplyID: "msg-3", StateChangedAt: at}, "msg-1 is read since 2026-12-22 09:30, answered with msg-3.\n", ""},
-		{[]string{"inbox-list"}, &envelope.InboxListed{}, "No messages.\n", ""},
+		{[]string{"inbox-list", "--all", "--since", "1d"}, &envelope.InboxListed{}, "No messages.\n", ""},
 		{[]string{"inbox-list", "--limit", "1"}, &envelope.InboxListed{Total: 3, Truncated: true, Rows: []envelope.Row{{About: about, Excerpt: "Third floor."}}},
 			"msg-2  unread  2026-12-22 09:30  Jam: Third floor.\n", "2 more; --limit 0 lists all.\n"},
 		{[]string{"inbox-read", "--message-id", "msg-2"}, &envelope.InboxMessage{Message: envelope.Message{About: about, Text: "Third floor.\nAgain."}},

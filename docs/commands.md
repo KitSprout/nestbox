@@ -434,7 +434,7 @@ Kind: query.
 | --- | --- |
 | `--state <unread\|read\|answered\|expired\|failed>` | only those in this state; without it the unread and the failed ones |
 | `--from <from>` | only those of this sender, a folder's short name or a session's address |
-| `--all <all>` | the ended ones too |
+| `--all` | the ended ones too |
 | `--since <since>` | only those from then on |
 | `--until <until>` | only those up to then |
 | `--limit <limit>` | how many at most, the newest; 0 for all |

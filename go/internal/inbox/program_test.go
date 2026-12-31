@@ -225,6 +225,19 @@ func TestAnExtensionAsksOnlyWithWhatTheUserAgreedTo(t *testing.T) {
 	z.send = "news"
 	z.manifest()
 	z.wantRefused("send that was not agreed to", z.ask("r-1", "send", send), envelope.NotAllowed, "has no messages.send")
+	// Agreed to for interface 1, and its folder has one of 2 since.
+	cred := w.install("former", extform.HandlingData, "", "notes")
+	row, _ := coretest.ExtensionRow(w.c.Layout(), "former")
+	row.Source.Address = z.dir
+	if err := coretest.ChangeExtension(w.c.Layout(), "former", func(r *extform.Row) { *r = row }); err != nil {
+		t.Fatal(err)
+	}
+	w.changed("former")
+	f := &contract{w: w, name: "former", dir: z.dir}
+	f.wantRefused("agreed to for 1", f.ask("r-1", "send", send), envelope.NotAllowed, "another manifest than the user agreed to")
+	if _, e := w.apiSend(inbox.APISendArgs{From: "former", Credential: cred, Text: "x"}); e == nil {
+		t.Error("by the request of 1, with a manifest of 2")
+	}
 	if n := w.list(inbox.ListArgs{All: true}).Total; n != 3 {
 		t.Errorf("%d messages", n)
 	}
@@ -517,4 +530,25 @@ func TestAGroupHasAnyNameOfOneLine(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	x.sends("r-2", `{"text": "x", "from": "person:amy", "group": "\ud83d\udc68\u200d\ud83d\udc69"}`)
+}
+
+// What an extension leaves without a folder belongs to none, whatever the rules would do with
+// it; it is told so, and once an item names a session the next one comes in there.
+func TestAMessageOfNoFolderIsLeftThereAndItsExtensionIsTold(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{keep: true, rules: "[default_handler]\nuntargeted = \"web\"\n[[dispatch]]\nlabel = \"docs\"\nto = \"notes\"\n", folders: folderOf("notes", nextTurn) + folderOf("web", nextTurn)})
+	w.open("b", "web", "1")
+	x := w.sender("relay", people, "message", "reply", "state")
+	got := x.sends("r-1", `{"text": "hi", "from": "person:bob", "labels": ["docs"], "source_msg_id": "b-1"}`)
+	w.h.Advance(time.Second)
+	if r := w.read(got.MessageID); r.To != "no folder" || r.State != "unclaimed" {
+		t.Errorf("it is %s, for %s", r.State, r.To)
+	}
+	w.wantTold("of nobody's", "b-1 unclaimed needs_session")
+	w.settings(w.h.Layout.HostSettings, `defaults.deliver = [{from = "person:bob", way = "next_turn", session = "web/1"}]`+"\n")
+	next := x.sends("r-2", `{"text": "again", "from": "person:bob"}`)
+	if next.Next == nil || next.Next.Action != "next_turn" {
+		t.Errorf("the next one: %+v", next)
+	}
+	contains(t, w.turn("web", "b"), next.MessageID+" from person:bob")
 }
