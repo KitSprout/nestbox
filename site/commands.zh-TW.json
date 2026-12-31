@@ -673,7 +673,7 @@
   },
   "install/details/3": {
     "en": "With an earlier version than the one in place, --version goes back to it. Where that version does not read the stored data, the newest saved copy that it reads takes the data's place. If anything is lost by it, or an extension does not run there, install lists it and asks first (default no); without a terminal it lists it and changes nothing.",
-    "to": "`--version` 指定的版本比目前的舊時，會退回那個版本。如果它讀不懂目前儲存的資料，就改用它讀得懂的最新一份備份。會遺失資料，或有擴充套件無法在那個版本執行時，install 會先列出來並詢問（預設不退回）；沒有終端機時只列出，不做任何變更。"
+    "to": "`--version` 指定的版本比目前的舊時，會退回那個版本。如果它讀不懂目前儲存的資料，就改用它讀得懂的最新一份備份。會遺失資料，或有擴充功能無法在那個版本執行時，install 會先列出來並詢問（預設不退回）；沒有終端機時只列出，不做任何變更。"
   },
   "install/options/--entry <path>": {
     "en": "the absolute path of the entry's working folder, instead of nestbox-entry beside the data location; given only at install",

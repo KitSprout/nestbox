@@ -265,11 +265,12 @@ func (m *Module) renameIdle() {
 	}
 }
 
-// longestIdle names the folder's idle sessions that are shown, longest idle first.
+// longestIdle names the idle sessions of the folder's service that are shown, longest idle
+// first. One that was opened beside the service takes no place in it.
 func (m *Module) longestIdle(folder string) []string {
 	var cs []*session
 	for _, cv := range m.sessions {
-		if cv.folder == folder && cv.tr.Activity == activity.Idle && m.shown(cv) {
+		if cv.folder == folder && cv.kind == kindService && cv.tr.Activity == activity.Idle && m.shown(cv) {
 			cs = append(cs, cv)
 		}
 	}

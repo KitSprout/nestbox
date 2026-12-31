@@ -375,6 +375,7 @@ func (m *Part) another(broken string, cands []repair.Candidate) {
 			m.previous = "" // the version moved to is in use now, not the previous one
 		}
 		m.active = other
+		m.publishInUse()
 		m.setVersion(other, items.InUse, "")
 		m.saveState()
 		for _, f := range folders {

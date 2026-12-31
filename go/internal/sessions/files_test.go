@@ -224,6 +224,26 @@ func TestASessionOfBeforeAnUpdateIsArchivedByItsLogAtTheOlderPlace(t *testing.T)
 	}
 }
 
+// A session that was opened beside the service takes no place in it.
+func TestAFullServiceNamesNoSessionThatWasOpenedBesideIt(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.358", nil)
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "SessionStart", nil)
+	w.opens(ownID, 900, "the build")
+	w.Advance(3 * time.Minute)
+	for id, want := range map[string]string{"cse_a": "idle", ownID: "idle"} {
+		if e := w.entry(id); e.Activity != want {
+			t.Fatalf("%s is %q", id, e.Activity)
+		}
+	}
+	w.serviceLog("[ERROR] [bridge:work] At capacity (1/1), cannot spawn new session")
+	w.Advance(5 * time.Second)
+	if evs := w.EventsOf("session_open_failed"); len(evs) != 1 || evs[0].Text() != "Service full, a new session could not open: close idle sessions, such as web/1." {
+		t.Fatalf("events %+v", evs)
+	}
+}
+
 func TestAFullServiceRaisesOneEventNamingTheIdleSessionsThatANewSessionCloses(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.350", nil)

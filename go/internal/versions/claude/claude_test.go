@@ -533,6 +533,9 @@ func TestARepairMovesIdleServicesAtOnceAndABusyOneOnceIdle(t *testing.T) {
 	if ev := e.EventsOf("claude_repaired"); len(ev) != 1 || ev[0].Fields["to"] != ranV {
 		t.Fatalf("events %+v", ev)
 	}
+	if v := e.w.c.Facts().ClaudeInUse(); v != ranV {
+		t.Errorf("the others are told of %s", v)
+	}
 	// One version is in use: the broken one is no longer recorded active.
 	if e.versionState(ranV) != items.InUse || e.versionState(oldV) != items.Verified {
 		t.Fatalf("new %q broken %q", e.versionState(ranV), e.versionState(oldV))
