@@ -201,7 +201,7 @@ func TestItemsGoOverAChannelInOrderAsManyAsItsWindowHas(t *testing.T) {
 	w.h.Advance(time.Minute)
 	x.wants("once more after a failure", "item a6")
 	x.acks(id["a6"], "failed")
-	if r := w.read(id["a6"]); r.State != "failed" {
+	if r := w.read(id["a6"]); r.State != "failed" || r.Why != "said so" {
 		t.Errorf("failed twice: %+v", r)
 	}
 	x.acks(id["a6"], "failed")

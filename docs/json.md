@@ -616,7 +616,7 @@ List the inbox's unread and failed messages.
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the messages, with all the newest first, else the oldest |
 | `rows[].id` | text | by default | the message, as nestbox inbox read takes it |
-| `rows[].kind` | text | by default | message, reply, or state, which tells an extension what became of a message it sent or brought in |
+| `rows[].kind` | text | by default | message, reply, event, which tells an extension of an event of nestbox, or state, which tells it what became of a message it sent or brought in; the last two are listed once they failed |
 | `rows[].state` | text | by default | unread, unclaimed (unread, and nobody has it, as unclaimed says), read, answered (read, and answered), expired or failed |
 | `rows[].unclaimed` | object or null | by default | why nobody has it; null for any other |
 | `rows[].unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; open_failed: no new session could be opened for it; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
@@ -635,7 +635,7 @@ List the inbox's unread and failed messages.
 | `rows[].next` | object or null | by default | what nestbox does next with it; null when it has ended, or for the reason in unclaimed |
 | `rows[].next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual |
 | `rows[].next.at` | time or null | by default | when, where a time is known |
-| `rows[].why` | text or null | by default | more about next in words, such as why the extension that it waits for cannot be used, and what to do; null for nothing |
+| `rows[].why` | text or null | by default | more about next in words, such as why the extension that it waits for cannot be used, and what to do; in inbox read also why a failed one failed; null for nothing |
 | `rows[].reply_to` | text or null | by default | the message it answers |
 | `rows[].remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said; null for any other |
 | `rows[].remote.state` | text | by default | held, delivered, unclaimed, read, done, answered or failed |
@@ -671,7 +671,7 @@ Show one message in full, with its state and history.
 | `host` | text | by default | this host's name |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `id` | text | by default | the message, as nestbox inbox read takes it |
-| `kind` | text | by default | message, reply, or state, which tells an extension what became of a message it sent or brought in |
+| `kind` | text | by default | message, reply, event, which tells an extension of an event of nestbox, or state, which tells it what became of a message it sent or brought in; the last two are listed once they failed |
 | `state` | text | by default | unread, unclaimed (unread, and nobody has it, as unclaimed says), read, answered (read, and answered), expired or failed |
 | `unclaimed` | object or null | by default | why nobody has it; null for any other |
 | `unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; open_failed: no new session could be opened for it; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
@@ -690,7 +690,7 @@ Show one message in full, with its state and history.
 | `next` | object or null | by default | what nestbox does next with it; null when it has ended, or for the reason in unclaimed |
 | `next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual |
 | `next.at` | time or null | by default | when, where a time is known |
-| `why` | text or null | by default | more about next in words, such as why the extension that it waits for cannot be used, and what to do; null for nothing |
+| `why` | text or null | by default | more about next in words, such as why the extension that it waits for cannot be used, and what to do; in inbox read also why a failed one failed; null for nothing |
 | `reply_to` | text or null | by default | the message it answers |
 | `remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said; null for any other |
 | `remote.state` | text | by default | held, delivered, unclaimed, read, done, answered or failed |

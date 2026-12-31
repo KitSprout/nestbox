@@ -489,8 +489,8 @@ func TestWhatNoEntryTakesAnyMoreFailsOrIsDeleted(t *testing.T) {
 	}
 	x.taken()
 	for _, id := range append([]string{first, target}, replies...) {
-		if s := w.state(id); s != "failed" {
-			t.Errorf("%s is %s", id, s)
+		if r := w.read(id); r.State != "failed" || r.Why != "the extension takes no such message any more" {
+			t.Errorf("%s is %s, why: %q", id, r.State, r.Why)
 		}
 	}
 	if s := w.state(last); s != "read" {

@@ -66,6 +66,20 @@ func (r *Record) LookedAt(session string, at time.Time) {
 
 func (r *Record) HasEnded() bool { return r.State != form.StateUnread }
 
+// FailedNote is what was noted as a failed message failed, a code or the extension's own
+// words; "" for any other.
+func (r *Record) FailedNote() string {
+	if r.State != form.StateFailed {
+		return ""
+	}
+	for _, s := range slices.Backward(r.Steps) {
+		if s.What == form.StepState && s.State == form.StateFailed {
+			return s.Note
+		}
+	}
+	return ""
+}
+
 func RowOf(r Record) form.Row {
 	// Every JSON form writes its times in UTC; steps stored before that
 	// carried the host's zone.

@@ -149,11 +149,7 @@ func entryOf(c core.Core, tx *store.Tx, r stored.Record, v *view, decided map[st
 		e.SenderID, e.Extension = r.Source.Address, outgoing.Writer(r)
 	}
 	e.NotSupported = notSupported(r.Steps)
-	for _, s := range r.Steps {
-		if r.State == StateFailed && s.What == stepState && s.State == StateFailed {
-			e.Reason = messaging.FailedCode(s.Note)
-		}
-	}
+	e.Reason = messaging.FailedCode(r.FailedNote())
 	replies, err := stored.Query(tx, "m.reply_to = ? AND m.kind = ?", r.ID, KindReply)
 	for _, rep := range replies {
 		e.Replies = append(e.Replies, rep.ID)

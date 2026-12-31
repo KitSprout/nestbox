@@ -11,7 +11,7 @@ import (
 // address.
 type AnswerRow struct {
 	ID        string           `json:"id" doc:"the message, as nestbox inbox read takes it"`
-	Kind      string           `json:"kind" doc:"message, reply, or state, which tells an extension what became of a message it sent or brought in"`
+	Kind      string           `json:"kind" doc:"message, reply, event, which tells an extension of an event of nestbox, or state, which tells it what became of a message it sent or brought in; the last two are listed once they failed"`
 	State     string           `json:"state" doc:"unread, unclaimed (unread, and nobody has it, as unclaimed says), read, answered (read, and answered), expired or failed"`
 	Unclaimed *Unclaimed       `json:"unclaimed" doc:"why nobody has it; null for any other"`
 	Session   *string          `json:"session" doc:"the session that has it, or that it is for while it is unread, by its address, or its id where none is known"`
@@ -23,7 +23,7 @@ type AnswerRow struct {
 	Excerpt   string           `json:"excerpt" doc:"the first words of its text"`
 	CreatedAt time.Time        `json:"created_at" doc:"when it was written"`
 	Next      *extform.Next    `json:"next" doc:"what nestbox does next with it; null when it has ended, or for the reason in unclaimed"`
-	Why       *string          `json:"why" doc:"more about next in words, such as why the extension that it waits for cannot be used, and what to do; null for nothing"`
+	Why       *string          `json:"why" doc:"more about next in words, such as why the extension that it waits for cannot be used, and what to do; in inbox read also why a failed one failed; null for nothing"`
 	ReplyTo   *string          `json:"reply_to" doc:"the message it answers"`
 	Remote    *Remote          `json:"remote" doc:"for a message to a person, how far it has come as the inbox extension that carries it last said; null for any other"`
 	Labels    []string         `json:"labels" doc:"the sender's labels"`

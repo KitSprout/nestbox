@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/lists"
+	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
@@ -285,6 +286,9 @@ func (v *View) Rests(r stored.Record) string {
 func (v *View) Why(r stored.Record, d plan.Decision, ok bool) string {
 	if why := v.Rests(r); why != "" {
 		return why
+	}
+	if r.State == form.StateFailed {
+		return messaging.FailedText(r.FailedNote())
 	}
 	switch {
 	case !ok || d.Next == nil && d.Unclaimed != plan.NeedsSession:
