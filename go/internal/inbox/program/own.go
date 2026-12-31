@@ -164,7 +164,7 @@ func (s *Service) list(a asker, b *envelope.InboxList) (any, error) {
 			states = []string{form.StateUnread, form.StateRead, form.StateExpired, form.StateFailed}
 		}
 		where, args := tables.InStates(states...)
-		where += " AND " + forIt
+		where += tables.Listed + " AND " + forIt
 		args = append(args, a.forIt()...)
 		for _, x := range []struct {
 			of  *envelope.Ago

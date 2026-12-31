@@ -205,9 +205,9 @@ func FromJSON(s string, v any) {
 	}
 }
 
-// Listed leaves out what no list of the inbox has: the messages made of an event for an
-// extension, but for those that failed.
-const Listed = ` AND NOT (m.kind = 'event' AND m.target_type = 'extension' AND h.state != 'failed')`
+// Listed leaves out what no list of the inbox has: what nestbox itself tells an extension, of
+// an event or of a new state of its own message, but for those that failed.
+const Listed = ` AND NOT (m.kind IN ('event', 'state') AND m.target_type = 'extension' AND h.state != 'failed')`
 
 // InStates is the where clause of messages in one of the states.
 func InStates(states ...string) (string, []any) {
@@ -488,14 +488,14 @@ func CountIn(tx *store.Tx, state string) (int, error) {
 	return n, err
 }
 
-// ofEvents are the messages made of an event for an extension, which are nestbox's own and
-// take nobody's room.
-const ofEvents = `kind = 'event' AND target_type = 'extension'`
+// tellings are the messages by which nestbox itself tells an extension of an event or of a
+// new state of its own message: they take nobody's room.
+const tellings = `kind IN ('event', 'state') AND target_type = 'extension'`
 
-// CountOfEvents is the number of those, of a state or, with "", of all.
-func CountOfEvents(tx *store.Tx, state string) (int, error) {
+// CountOfTellings is the number of those, of a state or, with "", of all.
+func CountOfTellings(tx *store.Tx, state string) (int, error) {
 	var n int
-	err := tx.QueryRow(`SELECT count(*) FROM inbox_messages WHERE `+ofEvents+` AND (? = '' OR id IN (SELECT msg_id FROM inbox_history WHERE state = ?))`, state, state).Scan(&n)
+	err := tx.QueryRow(`SELECT count(*) FROM inbox_messages WHERE `+tellings+` AND (? = '' OR id IN (SELECT msg_id FROM inbox_history WHERE state = ?))`, state, state).Scan(&n)
 	return n, err
 }
 
@@ -530,7 +530,7 @@ func DeleteEnded(tx *store.Tx, n int, cutoff time.Time, ended ...string) (int, e
 		q += ` AND ended_at < ?)`
 		args = append(args, MS(cutoff))
 	} else {
-		q += ` AND msg_id NOT IN (SELECT id FROM inbox_messages WHERE ` + ofEvents + `) ORDER BY ended_at, msg_id LIMIT ?)`
+		q += ` AND msg_id NOT IN (SELECT id FROM inbox_messages WHERE ` + tellings + `) ORDER BY ended_at, msg_id LIMIT ?)`
 		args = append(args, n)
 	}
 	res, err := tx.Exec(q, args...)

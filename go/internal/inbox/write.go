@@ -474,7 +474,7 @@ func (m *Module) makeRoom(tx *store.Tx, now time.Time) (full bool, others int, e
 	if n < capacity {
 		return false, 0, nil
 	}
-	own, err := tables.CountOfEvents(tx, "")
+	own, err := tables.CountOfTellings(tx, "")
 	if n -= own; err != nil || n < capacity {
 		return false, 0, err
 	}
@@ -510,7 +510,7 @@ func (m *Module) closeFullIfRoom() {
 	if err := m.c.Tx(func(tx *store.Tx) (err error) {
 		if n, err = tables.CountIn(tx, StateUnread); err == nil && n >= capacity {
 			own := 0
-			own, err = tables.CountOfEvents(tx, StateUnread)
+			own, err = tables.CountOfTellings(tx, StateUnread)
 			n -= own
 		}
 		return err
