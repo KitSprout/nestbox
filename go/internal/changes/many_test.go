@@ -154,6 +154,13 @@ func TestAChangedDefaultRestartsOnlyTheServicesWithoutAValueOfTheirOwn(t *testin
 func TestAChangedDefaultDoesNotSayThatADisabledFolderRestarts(t *testing.T) {
 	t.Parallel()
 	w := newWorldWith(t, "", &others{spec: true})
+	// Messages come into docs since the change, and into the entry, which restarts for it.
+	w.o.c.Contribute(core.UnshownPart(core.Unshown{Says: func(folders []string) string { return strings.Join(folders, " ") }, Now: func() []string {
+		if keyAllSpawn.Get(w.o.c.Settings()).V == "worktree" {
+			return []string{"docs", core.EntryFolder}
+		}
+		return nil
+	}}))
 	w.SetEnabled("web", false)
 	r, p := w.save(edits{Keys: []keyEdit{{Key: "defaults.spawn", Value: "worktree", Old: was("")}}})
 	if !r.OK {
@@ -162,7 +169,7 @@ func TestAChangedDefaultDoesNotSayThatADisabledFolderRestarts(t *testing.T) {
 	if len(p.Rows) != 1 || p.Rows[0].When != "restarts entry when idle" {
 		t.Errorf("rows %+v", p.Rows)
 	}
-	if st := w.carriedOut(p.Proposed); st.Outcome != "defaults.spawn is worktree. entry restarts when it is idle." {
+	if st := w.carriedOut(p.Proposed); st.Outcome != "defaults.spawn is worktree. entry restarts when it is idle. docs" {
 		t.Errorf("outcome %q", st.Outcome)
 	}
 }
@@ -384,6 +391,13 @@ func TestAnOwnFileThatCannotBeWrittenIsTriedAgain(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true)) // no restart, which would not come online here
+	// Messages come into docs and web since the first file.
+	w.o.c.Contribute(core.UnshownPart(core.Unshown{Says: func(folders []string) string { return strings.Join(folders, " ") }, Now: func() []string {
+		if keyUpdate.Get(w.o.c.Settings()) == "off" {
+			return []string{"docs", "web"}
+		}
+		return nil
+	}}))
 	r, p := w.save(edits{Keys: []keyEdit{{Key: "update.claude", Value: "off", Old: was("")},
 		{Key: "folder.capacity", Folder: "web", Value: "8", Old: was("")}}})
 	if !r.OK {
@@ -406,6 +420,9 @@ func TestAnOwnFileThatCannotBeWrittenIsTriedAgain(t *testing.T) {
 	w.Decode(w.Call(coretest.Terminal(), true, coredecl.OpStatus, change.IDArgs{ID: p.ID}), &st)
 	if st.State != "applied" || keyCapacity.For(w.o.c.Settings(), "web").V != 8 {
 		t.Fatalf("%+v", st)
+	}
+	if st.Unshown != "docs web" || !strings.HasSuffix(st.Outcome, " docs web") {
+		t.Errorf("what the first try brought about: %q, %q", st.Unshown, st.Outcome)
 	}
 }
 

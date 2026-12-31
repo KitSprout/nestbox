@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extform"
 	"nestbox/internal/extrun"
+	"nestbox/internal/textfmt"
 )
 
 // The operations of a change of several settings, which writes the folders'
@@ -83,12 +84,11 @@ const entryFolder = "entry"
 func notNil(names []string) []string { return append([]string{}, names...) }
 
 // deliver changes the delivery lists as a says, by one change, which the menu's
-// answer confirmed. It gives whose lists were changed, who has one of its own by that, and
-// which folders must restart before the user is shown the messages that come in by it.
-func deliver(r *console.Run, a extform.DeliveryArgs) (changed, own []string, unshown string, e *api.Error) {
-	var d extform.DeliveryReply
+// answer confirmed. It gives what these were, and which folders must restart before the user
+// is shown the messages that come in by it.
+func deliver(r *console.Run, a extform.DeliveryArgs) (d extform.DeliveryReply, unshown string, e *api.Error) {
 	if e := ask(r, extform.OpDelivery, a, &d); e != nil || len(d.Edits) == 0 {
-		return nil, nil, "", e
+		return d, "", e
 	}
 	var made struct {
 		ID           string `json:"id"`
@@ -98,14 +98,14 @@ func deliver(r *console.Run, a extform.DeliveryArgs) (changed, own []string, uns
 	if e := ask(r, opSettings, struct {
 		Changes []extform.DeliveryEdit `json:"changes"`
 	}{d.Edits}, &made); e != nil {
-		return nil, nil, "", e
+		return d, "", e
 	}
 	if made.ID != "" && made.NeedsConfirm {
 		e = ask(r, opConfirm, struct {
 			ID string `json:"id"`
 		}{made.ID}, &made)
 	}
-	return ofWhom(d.Edits), d.Own, made.Unshown, e
+	return d, made.Unshown, e
 }
 
 // theHost names the host's list, which the messages for no folder go by, whichever folders the
@@ -151,15 +151,16 @@ func listsFor(r *console.Run, name string, had []string, a extask.Answers, what 
 // write changes the lists, as they are by then, and gives the sentence that names whose
 // were changed, with the folders that must restart for it; "" for none.
 func (l lists) write(r *console.Run) (string, *api.Error) {
-	changed, own, unshown, e := deliver(r, l.args)
+	d, unshown, e := deliver(r, l.args)
 	if e != nil {
 		return "", failure("%s: %s; %s", l.were(l.due, "not changed"), strings.TrimSuffix(e.Error(), "."), byHand)
 	}
+	changed := ofWhom(d.Edits)
 	if len(changed) == 0 {
 		return "", nil
 	}
-	said := l.changed(changed)
-	for _, f := range own {
+	said := l.changed(changed, d.Follow)
+	for _, f := range d.Own {
 		if f == entryFolder {
 			f = "the entry"
 		}
@@ -168,15 +169,22 @@ func (l lists) write(r *console.Run) (string, *api.Error) {
 	return strings.TrimSpace(said + " " + unshown), nil
 }
 
-// changed says whose lists were changed, and of the host's what it is for.
-func (l lists) changed(names []string) string {
+// changed says whose lists were changed, and of the host's which messages go by it: those for
+// the folders follow, which have no list of their own, and those for none.
+func (l lists) changed(names, follow []string) string {
 	said := l.were(names, "changed")
-	if slices.Contains(names, theHost) {
-		by := "it"
+	if slices.Contains(names, theHost) && len(l.args.Folders) > 0 {
+		by, of := "it", []string{}
 		if len(names) > 1 {
 			by = theHost + "'s"
 		}
-		said += "; messages of " + l.args.Extension + " for no folder go by " + by
+		for _, f := range follow {
+			if f == entryFolder {
+				f = "the entry"
+			}
+			of = append(of, f)
+		}
+		said += "; messages of " + l.args.Extension + " for " + textfmt.And(append(of, "no folder")) + " go by " + by
 	}
 	return said + "."
 }

@@ -105,6 +105,11 @@ func (s *service) deliveryOp(call *core.Call) {
 	}
 	reply.Rows = d.rows(reply.Shown, o)
 	reply.Edits, reply.Own = d.edits(reply.Shown, a.Folders, a.Had)
+	for _, f := range a.Folders {
+		if _, has := lists.Own(d.set, f); !has && !slices.Contains(reply.Own, f) {
+			reply.Follow = append(reply.Follow, f)
+		}
+	}
 	reply.Says = append(s.side.ListsSay(reply.Edits), s.modes(reply.Shown, a.Folders)...)
 	call.Reply(reply)
 }

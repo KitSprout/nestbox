@@ -323,6 +323,8 @@ type DeliveryReply struct {
 	// of their own by that.
 	Edits []DeliveryEdit `json:"edits"`
 	Own   []string       `json:"own,omitempty"`
+	// Follow are the folders it sends to that go by the host's list then.
+	Follow []string `json:"follow,omitempty"`
 }
 
 // Under is what stays of s for a manifest with messages m: without

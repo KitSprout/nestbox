@@ -49,7 +49,8 @@ func (m *Module) unshownSays(folders []string) string {
 // service was started without it.
 func (m *Module) unshown(needs func(records.Delivery) bool) (out []string) {
 	for _, f := range m.c.Facts().Folders() {
-		if st := m.files[f]; needs(records.DeliveryOf(m.c, f)) && st != nil && st.current != nil && !bytes.Contains(st.current, []byte(`"`+decl.HookMessageDisplay+`"`)) {
+		enabled, _ := m.c.Facts().Enabled(f) // else its next start has it
+		if st := m.files[f]; enabled && needs(records.DeliveryOf(m.c, f)) && st != nil && st.current != nil && !bytes.Contains(st.current, []byte(`"`+decl.HookMessageDisplay+`"`)) {
 			out = append(out, f)
 		}
 	}

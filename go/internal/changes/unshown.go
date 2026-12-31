@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"slices"
 
+	"nestbox/internal/changes/stored"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
@@ -16,8 +17,11 @@ import (
 // records the folders which came to be such by it, with those of an earlier try of the change.
 func (m *Module) keepUnshown(a *change.Applying) func() {
 	before := core.UnshownOf(m.c).Now()
+	all := unshownIn(a.Change)
+	if len(all) > 0 { // which what this try found has not
+		a.Add("unshown", all)
+	}
 	return func() {
-		all := unshownIn(a.Change)
 		for _, f := range core.UnshownOf(m.c).Now() {
 			if !slices.Contains(before, f) && !slices.Contains(all, f) {
 				all = append(all, f)
@@ -30,14 +34,17 @@ func (m *Module) keepUnshown(a *change.Applying) func() {
 }
 
 func unshownIn(r confirm.Record) []string {
-	var d struct{ Unshown []string }
+	var d stored.ManyDetails
 	_ = json.Unmarshal([]byte(r.Details), &d)
 	return d.Unshown
 }
 
-// unshownSays names those of the change's folders that did not restart since.
+// unshownSays names those of the change's folders that did not restart since, but for the ones
+// that the change itself restarts.
 func (m *Module) unshownSays(r confirm.Record) string {
-	return core.UnshownOf(m.c).Says(unshownIn(r))
+	var d stored.ManyDetails
+	_ = json.Unmarshal([]byte(r.Details), &d)
+	return core.UnshownOf(m.c).Says(slices.DeleteFunc(d.Unshown, func(f string) bool { return slices.Contains(d.Restarts, f) }))
 }
 
 // withUnshown is a sentence on what is true once the change was made, with that one.
