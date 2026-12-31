@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"nestbox/internal/app"
 	"nestbox/internal/coretest/extdir"
@@ -393,23 +392,18 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 		}
 		notes.runs(t, o, fmt.Sprintf("1.%d.0", i+1))
 	}
-	// The sweep deletes the versions that nothing needs, which those of the copy are not. One
-	// at the start passes them over while a check is under way.
+	// The sweep at the start deletes the versions that nothing needs, which those of the copy
+	// are not: at once, or after the check of the files that it met.
 	unneeded := filepath.Dir(lay.ClaudeExe("2.1.340"))
 	if err := os.CopyFS(unneeded, os.DirFS(filepath.Dir(lay.ClaudeExe(nextClaude)))); err != nil {
 		t.Fatal(err)
 	}
-	for tries := 0; ; tries++ {
-		o.sys.down()
-		o.extraEnv = limits
-		o.sys.up()
-		o.onlineOn(newVersion)
-		if within(5*time.Second, func() bool { _, err := os.Stat(unneeded); return errors.Is(err, os.ErrNotExist) }) {
-			break
-		}
-		if tries == 5 {
-			t.Fatalf("a Claude Code that nothing needs is still there\n%s", o.logLines("versions.sweep"))
-		}
+	o.sys.down()
+	o.extraEnv = limits
+	o.sys.up()
+	o.onlineOn(newVersion)
+	if !eventually(func() bool { _, err := os.Stat(unneeded); return errors.Is(err, os.ErrNotExist) }) {
+		t.Fatalf("a Claude Code that nothing needs is still there\n%s", o.logLines("versions.sweep"))
 	}
 	if _, err := os.Stat(lay.ClaudeExe(activeClaude)); err != nil {
 		t.Errorf("the Claude Code of the copy: %v", err)

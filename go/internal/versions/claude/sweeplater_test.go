@@ -60,6 +60,19 @@ func TestASweepThatMeetsACheckOfTheFilesIsMadeUpForOnceAfterIt(t *testing.T) {
 	}
 }
 
+// One that runs after it, before the check, leaves nothing to make up for.
+func TestASweepThatAnotherOneFollowsIsNotMadeUpFor(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	ran := e.counted()
+	e.sweep()
+	e.Settle()
+	e.Advance(executableCheckInterval)
+	if *ran != 0 {
+		t.Errorf("made up for %d times", *ran)
+	}
+}
+
 func TestASweepIsNotMadeUpForDuringAFetchOrARepair(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})

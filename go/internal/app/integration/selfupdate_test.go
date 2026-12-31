@@ -26,7 +26,7 @@ const selfUpdateScale = "0.3"
 const shortTrial = "1m"
 
 // selfUpdateWardenScale is the warden's: its first health request comes at
-// 6 s, well inside the new keeper's own 30 s watch on it, and a service that
+// 6 s, well inside the new keeper's own 90 s watch on it, and a service that
 // starts slowly on a loaded host (a freshly written executable is checked
 // by the system on its first run) is not yet judged by the 36 s the online
 // wait has become.
@@ -89,6 +89,7 @@ func installedWith(t *testing.T, release func(site *fakerelease.NestboxSite), pr
 		m.stopSystemService()
 	}
 	m.extraEnv = withSite
+	m.termTime = 2 * patience // nestbox update stays until its end, beside one by itself for a trial too
 	m.manager = newSysManager(t, m)
 	m.manager.clean = true
 	m.manager.up()
