@@ -121,6 +121,8 @@ type book struct {
 	acks []func(name, id string, said ack.Said) (bool, error)
 	// progress keeps how far a message has come that an extension carries.
 	progress func(tx *store.Tx, name, id, state, note string) (bool, error)
+	// messages answers what the extensions ask about messages; nil without an inbox.
+	messages installed.Messages
 	// channels are the channels of the background services, and health the health checks;
 	// nil until the module has started.
 	channels *channel.Channels
@@ -261,6 +263,11 @@ func (b *book) Listed(name string, then func([]extform.Listed, error)) {
 	}, func(rows []extform.Listed, err error) {
 		b.figures(rows)
 		b.registered(rows)
+		for _, r := range rows {
+			if x := b.of(r.Name); x != nil {
+				b.delivers(r.Name, x.Manifest, r.Choices)
+			}
+		}
 		if name == "" && asked > b.stood.asked {
 			b.stood = stood{asked, b.c.Now(), rows, err}
 		}
@@ -413,6 +420,19 @@ func (b *book) AcknowledgedBy(take func(name, id string, said ack.Said) (bool, e
 func (b *book) ProgressedBy(take func(tx *store.Tx, name, id, state, note string) (bool, error)) {
 	b.progress = take
 }
+
+// delivers adds to what was chosen for the extension name how its messages come in: that
+// stands in the delivery lists alone.
+func (b *book) delivers(name string, m *manifest.Manifest, c *extform.Choices) *extform.Choices {
+	if b.messages != nil && c != nil && c.Messages != nil && m != nil && m.Messages != nil && m.Messages.Send != "" {
+		c.Messages.Deliver = extform.WaysOf(b.messages.Ways(name, c.Messages.Folders))
+	}
+	return c
+}
+
+func (b *book) MessagesBy(m installed.Messages) { b.messages = m }
+
+func (b *book) Messages() installed.Messages { return b.messages }
 
 func (b *book) Progressed(tx *store.Tx, name, id, state, note string) (handed bool, err error) {
 	if b.progress == nil {

@@ -256,6 +256,7 @@ func load(tx *store.Tx, from []string) (map[string]extform.Row, error) {
 		if r.Credential = credential; r.Messages != nil {
 			r.Messages.Credential = credential
 			r.Messages.Subscribe, r.Messages.Inbox, r.Messages.Interface = manifest.TakenUp(r.Manifest)
+			r.Messages.Sends = manifest.TakenUpSends(r.Manifest)
 		}
 		out[name] = r
 	}

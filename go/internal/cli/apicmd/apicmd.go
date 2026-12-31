@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/extform"
 	"nestbox/internal/manifest/envelope"
+	"nestbox/internal/textfmt"
 )
 
 const (
@@ -35,6 +36,9 @@ const (
 
 // words start the name of every command here.
 const words = "api "
+
+// textOption is the text of a message; - reads it from standard input.
+const textOption = "text"
 
 // extensionOption names the extension; it is no field of a request.
 const extensionOption = "extension"
@@ -61,6 +65,34 @@ var says = map[string]func(r *console.Run, e envelope.Envelope, of any){
 			r.Note("%q was left out: %s.", t.Name, t.Reason)
 		}
 	},
+	envelope.TypeSend.Name: func(r *console.Run, _ envelope.Envelope, of any) {
+		a := of.(*envelope.Sent)
+		if a.Duplicate { // the first one may have been read since
+			r.Say("Message %s was taken before under this id; it is not sent twice.", a.MessageID)
+			return
+		}
+		r.Say("Message %s was taken; %s.", a.MessageID, nextOf(a.Next).Says(r.Zone))
+	},
+	envelope.TypeStatusOf.Name:  func(r *console.Run, _ envelope.Envelope, of any) { sayStatus(r, of.(*envelope.Status)) },
+	envelope.TypeInboxList.Name: func(r *console.Run, _ envelope.Envelope, of any) { sayList(r, of.(*envelope.InboxListed)) },
+	envelope.TypeInboxRead.Name: func(r *console.Run, _ envelope.Envelope, of any) {
+		sayMessage(r, &of.(*envelope.InboxMessage).Message)
+	},
+	envelope.TypeInboxClaim.Name: func(r *console.Run, _ envelope.Envelope, of any) {
+		sayMessage(r, &of.(*envelope.InboxMessage).Message)
+	},
+	envelope.TypeInboxMark.Name: func(r *console.Run, _ envelope.Envelope, of any) {
+		a := of.(*envelope.InboxMarked)
+		r.Say("%s is %s.", a.MessageID, a.State)
+	},
+	envelope.TypeInboxReassign.Name: func(r *console.Run, e envelope.Envelope, of any) {
+		a := of.(*envelope.InboxSent)
+		r.Say("Message %s was handed over to %s: %s.", a.MessageID, e.Body.(*envelope.InboxReassign).To, nextOf(a.Next).Says(r.Zone))
+	},
+	envelope.TypeInboxReply.Name: func(r *console.Run, e envelope.Envelope, of any) {
+		a := of.(*envelope.InboxSent)
+		r.Say("Answer %s to %s was taken; %s.", a.MessageID, e.Body.(*envelope.InboxReply).MessageID, nextOf(a.Next).Says(r.Zone))
+	},
 	envelope.TypeAck.Name: func(r *console.Run, e envelope.Envelope, _ any) {
 		r.Say("Noted: %s is %s.", e.ID, e.Body.(*envelope.Ack).Outcome)
 	},
@@ -68,7 +100,7 @@ var says = map[string]func(r *console.Run, e envelope.Envelope, of any){
 
 // readsNothing are the requests all of whose fields can be left out: without options
 // they do not wait for standard input.
-var readsNothing = map[string]bool{envelope.TypeConfig.Name: true, envelope.TypePoll.Name: true}
+var readsNothing = map[string]bool{envelope.TypeConfig.Name: true, envelope.TypePoll.Name: true, envelope.TypeInboxList.Name: true}
 
 // Run makes the request that the command line gives, waits for a warden that is away and
 // prints the answer. All its tries are one request with one id.
@@ -80,6 +112,14 @@ func Run(r *console.Run, c console.Command, p console.Parsed) int {
 	given := maps.Clone(p.Flags)
 	delete(given, extensionOption)
 	e, line, refused := request(r, e, given)
+	if b, is := e.Body.(*envelope.Send); is && refused == nil && b.SourceMsgID == "" {
+		// All the tries are one message, also where the answer to the first was lost.
+		b.SourceMsgID = e.ID
+		var err error
+		if line, err = envelope.Encode(e); err != nil {
+			refused = envelope.Refuse(envelope.BadArguments, "%v", err)
+		}
+	}
 	if refused != nil {
 		return refuse(r, c.Synopsis, e, refused)
 	}
@@ -120,6 +160,16 @@ func newID() string {
 
 // request reads the request from the options, or from standard input where there are none.
 func request(r *console.Run, e envelope.Envelope, given map[string][]string) (envelope.Envelope, []byte, *envelope.Error) {
+	if v := given[textOption]; len(v) > 0 && v[len(v)-1] == "-" {
+		b, err := io.ReadAll(io.LimitReader(r.Env.Stdin, envelope.ChannelLineMax+2))
+		if err != nil {
+			return e, nil, envelope.Refuse(envelope.BadArguments, "standard input cannot be read: %v", err)
+		}
+		given[textOption] = []string{strings.TrimRight(string(b), "\n")}
+	}
+	if refused := times(r, given); refused != nil {
+		return e, nil, refused
+	}
 	if len(given) > 0 || readsNothing[e.Type] {
 		return envelope.FromOptions(e.Type, e.ID, given)
 	}
@@ -128,6 +178,22 @@ func request(r *console.Run, e envelope.Envelope, given map[string][]string) (en
 		return e, nil, envelope.Refuse(envelope.BadArguments, "standard input cannot be read: %v", err)
 	}
 	return envelope.FromObject(e.Type, e.ID, b)
+}
+
+// times puts the times given as options, which are written as for every other command, into
+// the form of the contract.
+func times(r *console.Run, given map[string][]string) *envelope.Error {
+	for name, read := range map[string]func(string, time.Time, *time.Location) (time.Time, error){
+		"since": textfmt.ReadTime, "until": textfmt.ReadTime, "expires-at": textfmt.ReadTimeAhead} {
+		if v := given[name]; len(v) > 0 {
+			t, err := read(v[len(v)-1], r.Env.Clock.Now(), r.Zone)
+			if err != nil {
+				return envelope.Refuse(envelope.BadArguments, "%s: %v", name, err)
+			}
+			given[name] = []string{t.UTC().Format(time.RFC3339Nano)}
+		}
+	}
+	return nil
 }
 
 // ask makes the request until there is an answer or the wait is over.

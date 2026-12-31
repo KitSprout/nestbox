@@ -21,7 +21,8 @@ type ChangeKind struct {
 	// meaning in the tag doc and, where a few words say what it takes, those in the
 	// tag is; one with omitempty can be left out. The tag set names who alone
 	// writes a field: "nestbox" only nestbox itself, "command" the program's own
-	// commands and menus too, never a session.
+	// commands and menus too, never a session. The tag instead says where something is
+	// changed that another content has and this one refuses.
 	Content any
 	Rule    string // which fields go together, after "give": "one of value and remove"
 	// Session says that a session of the entry can propose it.
@@ -155,20 +156,21 @@ func briefly(fields []ChangeField) string {
 }
 
 // Refused is a field of the content, quoted, that the kind does not have or that
-// the proposer may not write; "" for none. by is who writes it: "" a session.
-func (k ChangeKind) Refused(content json.RawMessage, by string) string {
+// the proposer may not write; "" for none. by is who writes it: "" a session. instead is
+// where that is changed, for a field whose tag instead says so.
+func (k ChangeKind) Refused(content json.RawMessage, by string) (field, instead string) {
 	return refusedField(reflect.TypeOf(k.Content), content, by)
 }
 
-func refusedField(t reflect.Type, content json.RawMessage, by string) string {
+func refusedField(t reflect.Type, content json.RawMessage, by string) (field, instead string) {
 	if !json.Valid(content) {
-		return "" // it does not read, which the kind says
+		return "", "" // it does not read, which the kind says
 	}
 	// Every name that is written, one that stands there twice too: the decoder
 	// takes something of each.
 	in := json.NewDecoder(bytes.NewReader(content))
 	if open, _ := in.Token(); open != json.Delim('{') {
-		return ""
+		return "", ""
 	}
 	for in.More() {
 		word, _ := in.Token()
@@ -177,7 +179,7 @@ func refusedField(t reflect.Type, content json.RawMessage, by string) string {
 		_ = in.Decode(&value)
 		f, ok := fieldNamed(t, name)
 		if set := f.Tag.Get("set"); !ok || set != "" && by != SetByNestbox && set != by {
-			return fmt.Sprintf("%q", name)
+			return fmt.Sprintf("%q", name), f.Tag.Get("instead")
 		}
 		of, list := inside(f.Type)
 		if of == nil || f.Tag.Get("set") != "" { // what nestbox writes is its own all the way down
@@ -189,12 +191,12 @@ func refusedField(t reflect.Type, content json.RawMessage, by string) string {
 			_ = json.Unmarshal(value, &members)
 		}
 		for _, m := range members {
-			if x := refusedField(of, m, by); x != "" {
-				return x
+			if x, instead := refusedField(of, m, by); x != "" {
+				return x, instead
 			}
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // fieldNamed finds a field by its name in the JSON, as the decoder does: letter

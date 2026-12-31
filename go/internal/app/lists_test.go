@@ -153,6 +153,8 @@ func TestEveryCommandReadsATimeInTheSameForms(t *testing.T) {
 			Zone: time.UTC, Stdin: strings.NewReader("")}, args)
 		return code, errOut.String()
 	}
+	// A request of an extension says whose it is once its times are read.
+	nobody := func(errOut string) bool { return strings.Contains(errOut, "--extension is missing") }
 	found := map[string]bool{}
 	for _, d := range programDecls() {
 		for _, c := range d.Commands() {
@@ -164,7 +166,7 @@ func TestEveryCommandReadsATimeInTheSameForms(t *testing.T) {
 				args := append(strings.Fields(c.Name), "--"+f.Name)
 				for _, text := range []string{"90m", "3h", "7d", "1w", "1d12h", "2026-12-01", "2026-12-30 18:00", "2026-12-30T18:00", "2026-12-30 18:00:30",
 					"2026-12-30T18:00:30", "2026-12-30T18:00:30Z", "2026-12-30T18:00:30.25+08:00"} {
-					if code, errOut := run(append(args, text)...); code != 0 {
+					if code, errOut := run(append(args, text)...); code != 0 && !nobody(errOut) {
 						t.Errorf("%q %s: exit %d, %s", args, text, code, errOut)
 					}
 				}
@@ -179,13 +181,13 @@ func TestEveryCommandReadsATimeInTheSameForms(t *testing.T) {
 					if code != api.ExitUsage || !strings.Contains(errOut, "is not in the past") {
 						t.Errorf("%q in the future: exit %d, %s", args, code, errOut)
 					}
-				} else if code != 0 {
+				} else if code != 0 && !nobody(errOut) {
 					t.Errorf("%q in the future: exit %d, %s", args, code, errOut)
 				}
 			}
 		}
 	}
-	if len(found) != 10 {
+	if len(found) != 11 {
 		t.Errorf("commands that take a time: %v", found)
 	}
 }

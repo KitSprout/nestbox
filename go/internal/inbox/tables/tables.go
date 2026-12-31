@@ -161,6 +161,13 @@ UPDATE inbox_messages SET target_via = via WHERE target_type = 'person';
 ALTER TABLE inbox_history ADD COLUMN told TEXT NOT NULL DEFAULT '';
 UPDATE inbox_history SET told = state;
 CREATE INDEX inbox_history_untold ON inbox_history (msg_id) WHERE told != state;`},
+	// The request of an extension that wrote a message, by which one that comes again, as
+	// its answer was lost, is known. An extension's own id of a message is looked for
+	// whomever it was from.
+	{Version: 7, SQL: `
+ALTER TABLE inbox_history ADD COLUMN request TEXT NOT NULL DEFAULT '';
+CREATE INDEX inbox_history_request ON inbox_history (request) WHERE request != '';
+CREATE INDEX inbox_messages_own ON inbox_messages (source_msg_id) WHERE source_msg_id != '';`},
 }
 
 // MS is a time as the tables keep it, in milliseconds; 0 for none.

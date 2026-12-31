@@ -29,6 +29,8 @@ type WantedMessages struct {
 	Handling string    `json:"handling,omitempty" doc:"how a session takes what it sends" is:"data, task or request"`
 	Task     string    `json:"task,omitempty" doc:"the user's words on what to do with each message" is:"with the handling task"`
 	Senders  *Who      `json:"senders,omitempty" doc:"which folders' sessions may send it messages"`
+	// Deliver is refused: it stands in the delivery lists.
+	Deliver *json.RawMessage `json:"deliver,omitempty" set:"nestbox" instead:"folder.deliver of each folder that the extension sends to, entry.deliver, and defaults.deliver for its messages of no folder, by a change of kind settings of its own"`
 }
 
 // WantedReport is what is to change of when an extension is given the report.

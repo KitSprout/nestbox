@@ -155,7 +155,7 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredential(t *tes
 	installed, _ := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "nightly")
 	for _, x := range coretest.ListExtensions([]*extform.Installed{installed}, manifest.ThisHost("0.3.0")).Rows {
 		if b, _ := json.Marshal(x.Choices.Messages); x.Name == "nightly" &&
-			(string(b) != `{"folders":["web"],"handling":"task","task":"find out why","senders":null,"events":null}` || x.Messages.Send != "the result of each backup") {
+			(string(b) != `{"folders":["web"],"deliver":null,"handling":"task","task":"find out why","senders":null,"events":null}` || x.Messages.Send != "the result of each backup") {
 			t.Fatalf("the list: %s", b)
 		}
 	}
@@ -428,9 +428,9 @@ func TestUpdateAndSetSayThatAnExtensionRests(t *testing.T) {
 		env.Client = extWarden{t: t, lay: env.Layout, next: w}
 		put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extform.Sending{Folders: []string{"web"},
 			From: extform.Allowed{All: true}, Handling: extform.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
-		put(strings.Replace(chatHead, extdir.Interface, `"interface": 2`, 1) + `, "messages": {"send": "what others write"}}`)
+		put(strings.Replace(chatHead, extdir.Interface, `"interface": 2`, 1) + `, "messages": {"send": "what others write"}, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}}`)
 		code, _, errOut := manage(env, nil, "extensions", command, "chat")
-		if code != 1 || !strings.Contains(errOut, "chat cannot be used: it asks for messages.send, which this version of nestbox does not run yet") {
+		if code != 1 || !strings.Contains(errOut, "chat cannot be used: it asks for fetch, which this version of nestbox does not run yet") {
 			t.Errorf("%s: %d %q", command, code, errOut)
 		}
 		if s, ok := coretest.SendingOf(env.Layout, "chat"); !ok || len(s.Folders) != 1 {

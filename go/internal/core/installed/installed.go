@@ -84,6 +84,22 @@ type Extensions interface {
 	// its targets; the inbox does at its start. handed is false for a message that was not
 	// handed to the extension for one.
 	ProgressedBy(take func(tx *store.Tx, name, id, state, note string) (handed bool, err error))
+	// MessagesBy has m answer what the extensions ask about messages; the inbox does at its
+	// start.
+	MessagesBy(m Messages)
+}
+
+// Messages are the inbox as an extension's program reaches it by the contract, whatever
+// carries its request.
+type Messages interface {
+	// Answer answers a request of the extension x, whose credential was looked at; is is
+	// false for one that is not about messages.
+	Answer(x *extform.Installed, e envelope.Envelope) (a envelope.Answer, is bool)
+	// Refused records a request that nobody known made, where it is a message.
+	Refused(name string, e envelope.Envelope)
+	// Ways is how the messages that the extension sends come in, by the lists of the folders
+	// and, under "", by that for messages of no folder.
+	Ways(name string, folders []string) map[string]extform.DeliveryWay
 }
 
 // Known is what was read last. It is asked in the loop and looks at no file.

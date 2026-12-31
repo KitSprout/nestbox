@@ -40,6 +40,15 @@ func TakenUp(text string) (takes []Take, in *Inbox, number int) {
 	return m.Messages.Subscribe, p.inbox(top.Inbox, m), 1
 }
 
+// TakenUpSends says whether the manifest of the text has the extension send messages of its
+// own accord.
+func TakenUpSends(text string) bool {
+	var top struct {
+		Messages struct{ Send json.RawMessage }
+	}
+	return json.Unmarshal([]byte(text), &top) == nil && (&parser{}).text(top.Messages.Send, "messages.send") != ""
+}
+
 // takenUp2 reads the two capabilities by the form of interface 2, as far as they read.
 func takenUp2(messages, inbox json.RawMessage) *Manifest {
 	m, p := &Manifest{Interface: Interface}, &parser{number: Interface}

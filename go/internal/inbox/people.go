@@ -24,6 +24,8 @@ import (
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/outgoing"
 	"nestbox/internal/inbox/parties"
+	"nestbox/internal/inbox/program"
+	"nestbox/internal/inbox/reading"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -89,6 +91,83 @@ func (m *Module) dropGone(name string) {
 	if err != nil {
 		m.c.Log().WarnErr("inbox.lists", logx.Code(err, "write_failed"), "the items that name a removed extension could not be taken out of the delivery lists", "extension", name)
 	}
+}
+
+// programSide is the inbox as the extensions' requests see it.
+type programSide struct{ m *Module }
+
+func (s programSide) draft(w program.Message) Draft {
+	d := Draft{Kind: KindMessage, Source: w.Source, Person: w.Person, Group: w.Group, To: w.To, Title: w.Title, Body: w.Text, Labels: w.Labels, ReplyTo: w.ReplyTo,
+		SourceMsgID: w.SourceMsgID, Handling: w.Handling, Request: w.Request, MayReach: w.May}
+	if w.Source.Type == SourcePerson {
+		d.Via = w.Extension
+	}
+	if w.ReplyTo != "" {
+		d.Kind = KindReply
+	}
+	if w.ExpiresAt != nil {
+		d.ExpiresAt = w.ExpiresAt.At.Time
+	}
+	return d
+}
+
+func written(r WriteReply) program.Written {
+	return program.Written{ID: r.ID, Delivery: r.Delivery, Next: r.Next, Duplicate: r.Duplicate}
+}
+
+func (s programSide) Write(w program.Message) (program.Written, error) {
+	r, err := s.m.write(s.draft(w), true)
+	return written(r), err
+}
+
+func (s programSide) Refused(w program.Message, reason, says string) {
+	s.m.refuse(s.draft(w), &Refusal{Reason: reason, Message: says}, s.m.c.Now())
+}
+
+func (s programSide) Standing(tx *store.Tx, id string) (program.Written, error) {
+	decided, _, err := s.m.decisions(tx)
+	d, ok := decided[id]
+	return written(answerOf(id, d, ok)), err
+}
+
+func (s programSide) Shown(tx *store.Tx) (func(stored.Record) (stored.Record, *extform.Next), error) {
+	decided, v, err := s.m.decisions(tx)
+	return func(r stored.Record) (stored.Record, *extform.Next) {
+		d, ok := decided[r.ID]
+		return v.Shown(r, d), reading.NextOf(d, ok)
+	}, err
+}
+
+func (s programSide) Called(extension, session string) bool {
+	_, open := s.m.c.Facts().Session(session)
+	return open && slices.Contains(s.m.called[extension], session)
+}
+
+func (s programSide) Ends(tx *store.Tx, r stored.Record, extension string) error {
+	if err := s.m.saveEnding(tx, r); err != nil {
+		return err
+	}
+	return outgoing.ByItself(tx, r, extension)
+}
+
+func (s programSide) Anew(tx *store.Tx, r stored.Record, extension string) error {
+	if err := s.m.saveStatus(tx, r); err != nil {
+		return err
+	}
+	if err := outgoing.ByItself(tx, r, extension); err != nil {
+		return err
+	}
+	return s.m.begunAnew(tx, r.ID, false)
+}
+
+func (s programSide) HandOver(tx *store.Tx, r stored.Record, to parties.Resolved, by, request string) (program.Written, error) {
+	out, err := s.m.handOver(tx, r, to, by, request, false)
+	return written(out), err
+}
+
+func (s programSide) Settled(was stored.Record) {
+	s.m.marked(was)
+	s.m.closeFullIfRoom()
 }
 
 // Targets are the types of the list of targets, the api package's.

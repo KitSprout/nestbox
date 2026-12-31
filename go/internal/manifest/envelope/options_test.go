@@ -34,7 +34,7 @@ func TestEverySampleOfARequestIsTheSameByOptionsAndAsAnObject(t *testing.T) {
 			case isText:
 				given[commandWord(field)] = []string{"an earlier one", text}
 			case asStrings(raw, &list):
-				given[commandWord(field)] = list
+				given[strings.TrimSuffix(commandWord(field), "s")] = list // --label, once for each
 			default:
 				given[commandWord(field)] = []string{string(raw)}
 			}

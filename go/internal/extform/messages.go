@@ -55,13 +55,15 @@ type Sending struct {
 	// Inbox is what its manifest declared of an inbox extension when it was
 	// last added, set or updated; nil for any other.
 	Inbox *manifest.Inbox `json:"inbox,omitempty"`
-	// Interface is the number that this manifest was written for.
-	Interface int `json:"-"`
+	// Interface is the number that this manifest was written for, and Sends that by it the
+	// extension sends messages of its own accord.
+	Interface int  `json:"-"`
+	Sends     bool `json:"-"`
 }
 
 // Agreed is s for the manifest m, to which the user agreed.
 func (s Sending) Agreed(m *manifest.Manifest) Sending {
-	s.Subscribe, s.Inbox, s.Interface = m.Messages.Subscribe, m.Inbox, m.Interface
+	s.Subscribe, s.Inbox, s.Interface, s.Sends = m.Messages.Subscribe, m.Inbox, m.Interface, m.Messages.Send != ""
 	return s
 }
 

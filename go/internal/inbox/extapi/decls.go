@@ -31,36 +31,43 @@ func Declare(d *decl.Decl) {
 			Doc: "Keep how far a message an inbox extension carries to a person has come."},
 	)
 	d.Command(decl.Command{Name: "api send", Brief: "send a message from an extension", JSON: extform.APISendReply{},
+		JSONNote: "This is the answer to an extension of interface 1. With the options of interface 2, or an object on standard input from a program of such an extension, it is the envelope `answer` of the contract.",
 		Examples: []decl.Example{
-			{Line: `nestbox api send --from nightly --text "Backup failed: the disk is full"`, Doc: "Send a message that belongs to no folder."},
-			{Line: `nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Backup done"`, Doc: "Send to the folder notes, once for this id, valid for two days."},
+			{Line: `nestbox api send --extension nightly --text "Backup failed: the disk is full"`, Doc: "Send a message that belongs to no folder."},
+			{Line: `nestbox api send --extension nightly --to notes --source-msg-id run-41 --expires-at 2d --text "Backup done"`, Doc: "Send to the folder notes, once for this id, valid for two days."},
 		},
-		Synopsis: "nestbox api send [--text <text>] [--title <title>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>] [--handling data] [--person <json>]",
+		Synopsis: "nestbox api send --text <text> [--title <title>] [--to <target>] [--reply-to <id>] [--source-msg-id <own-id>] [--label <label>] [--expires-at <time>] [--handling data] [--from <address>] [--sender <json>] [--group <name>] [--extension <name>] [--id <own-id>] [--expires <time>] [--person <json>]",
 		Kind:     decl.CommandQuery, Group: "extensions",
 		Help: "Send a message into the inbox as an installed extension whose manifest has messages. It is run by the " +
 			"extension's program or a script of yours, as your user, and needs no terminal.",
 		Details: "The message goes to a folder you chose for the extension when you added it, or to a session of one; " +
 			"without `--to` it belongs to no folder, and `defaults.deliver` is looked at for it. A delivery item of the user's says whether, " +
-			"when and into which session it comes; otherwise it waits in the inbox. `--from` may be left out in a program " +
-			"nestbox runs for the extension. With `-` as its text, `--text` reads the text from standard input; without `--text` one JSON " +
-			"object with the same members is read from it.\n\n" +
-			"The exit code is 0 when the message was taken, 3 when it was refused, and 7 when it can be sent again later: " +
-			"nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.\n\n" +
-			"An inbox extension, one whose manifest has inbox, writes a message from a person elsewhere with `--person`, " +
-			"a JSON object with the person's name and, where known, account_id, title, mail, device, host and sent_at; `--to` names " +
-			"the folder the person chose; without it the message belongs to none. With `--reply-to` it is that " +
-			"person's answer to a message sent to them from this host. Any other extension is refused with `--person`.",
+			"when and into which session it comes; otherwise it waits in the inbox. With `-` as its text, `--text` reads the text from standard input; without " +
+			"options one JSON object with the same fields is read from it. All tries of one command send one message, also where an answer was lost.\n\n" +
+			"An inbox extension, one whose manifest has inbox, brings in the message of one of its targets with `--from`, the target's address, and where " +
+			"known `--sender`, a JSON object with title, account_id, mail, device, host and sent_at, and `--group`. With `--reply-to` it is that " +
+			"target's answer to a message sent to it from this host.\n\n" +
+			"An extension of interface 1 names itself with `--from <extension>`, its own id of the message with `--id`, the end of its validity with `--expires`, and " +
+			"the person who wrote it with `--person`, a JSON object with name and where known the fields of `--sender`; these do not go with the options of interface 2. " +
+			"In a program that nestbox runs for an extension the name may be left out.\n\n" +
+			"The exit code is 0 when the message was taken, 2 for a usage error, 3 when it was refused, and 7 when it can be sent again later: " +
+			"nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.",
 		Flags: []decl.Flag{
 			{Name: "text", Value: "text", Doc: "the message's text; - reads it from standard input"},
 			{Name: "title", Value: "title", Doc: "a few words by which you know the message again, one line of at most 100 characters"},
-			{Name: "from", Value: "extension", Doc: "the extension that sends, by the name it is installed under"},
 			{Name: "to", Value: "target", Doc: "a folder chosen for the extension, or a session of one; without it the message belongs to no folder"},
-			{Name: "reply-to", Value: "id", Doc: "the message this answers, sent to the extension by a session"},
-			{Name: "id", Value: "own-id", Doc: "the extension's own id of the message; one id is taken once"},
+			{Name: "reply-to", Value: "id", Doc: "the message this answers, sent to the extension or to one of its targets"},
+			{Name: "source-msg-id", Value: "own-id", Doc: "the extension's own id of the message; one id is taken once"},
 			{Name: "label", Value: "label", Doc: "a label, for delivery items; it may be given more than once"},
-			{Name: "expires", Value: "time", Doc: "when it expires unhandled: a time, or a duration from now"},
+			{Name: "expires-at", Value: "time", Doc: "when it expires unhandled: a time, or a duration from now"},
 			{Name: "handling", Value: "data", Doc: "this message is information only, whatever you chose for the extension's messages"},
-			{Name: "person", Value: "json", Doc: "an inbox extension's only: the person elsewhere who wrote it, as JSON with name required"}}})
+			{Name: "from", Value: "address", Doc: "an inbox extension's only: whose message it brings in, such as person:amy; for interface 1 the extension that sends"},
+			{Name: "sender", Value: "json", Doc: "an inbox extension's only: more about who wrote it"},
+			{Name: "group", Value: "name", Doc: "an inbox extension's only: the group it was sent to"},
+			{Name: "extension", Value: "name", Doc: "the extension, by the name it is installed under; a program that nestbox runs for it need not say it"},
+			{Name: "id", Value: "own-id", Doc: "source-msg-id for an extension of interface 1"},
+			{Name: "expires", Value: "time", Doc: "expires-at for an extension of interface 1"},
+			{Name: "person", Value: "json", Doc: "for an inbox extension of interface 1: the person elsewhere who wrote it, as JSON with name required"}}})
 	d.Command(decl.Command{Name: "api people", Brief: "register the people an inbox extension reaches", JSON: extform.PeopleReply{},
 		Examples: []decl.Example{
 			{Line: "nestbox api people --from relay", Doc: "Register the people the inbox extension relay reaches, read as JSON from standard input, such as {\"people\": [{\"name\": \"amy\", \"title\": \"Amy\", \"folders\": [\"notes\"]}]}."},

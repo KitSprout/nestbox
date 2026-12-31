@@ -5,8 +5,8 @@ package requests
 
 import (
 	"nestbox/internal/core"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/decl"
-	"nestbox/internal/extensions/listing"
 	"nestbox/internal/extform"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -32,6 +32,10 @@ type Extensions interface {
 	// Acknowledged gives what the extension says of the id to who handed it over; false
 	// where nothing of the id waits for its word. The error says that it could not be kept.
 	Acknowledged(name, id string, said ack.Said) (known bool, err error)
+	// Delivers is what was chosen for the extension, with how its messages come in.
+	Delivers(x *extform.Installed) *extform.Choices
+	// Messages answers the requests about messages; nil without an inbox.
+	Messages() installed.Messages
 }
 
 // Declare declares the operation and its commands.
@@ -95,6 +99,9 @@ func (s *Service) answer(a extform.RequestArgs, e envelope.Envelope, refused *en
 	}
 	switch {
 	case manifest.CheckName(a.Extension) != nil || !s.x.Known(a.Extension, a.Credential):
+		if m := s.x.Messages(); m != nil && refused == nil {
+			m.Refused(a.Extension, e)
+		}
 		refuse(envelope.NotAllowed, "no installed extension %q has this credential", a.Extension)
 		return
 	case refused != nil:
@@ -108,6 +115,11 @@ func (s *Service) answer(a extform.RequestArgs, e envelope.Envelope, refused *en
 func (s *Service) answerTo(name string, x *extform.Installed, e envelope.Envelope) envelope.Answer {
 	refuse := func(code, format string, with ...any) envelope.Answer {
 		return envelope.Answer{Error: envelope.Refuse(code, format, with...)}
+	}
+	if m := s.x.Messages(); x != nil && m != nil {
+		if a, is := m.Answer(x, e); is {
+			return a
+		}
 	}
 	switch {
 	case x == nil:
@@ -150,7 +162,7 @@ func (s *Service) config(x *extform.Installed) envelope.Answer {
 	err := s.c.Tx(func(tx *store.Tx) (err error) { targets, err = s.x.Targets(tx); return })
 	var out *envelope.Config
 	if err == nil {
-		out, err = ConfigOf(x.Name, x.Manifest, listing.ChoicesOf(x), targets[x.Name])
+		out, err = ConfigOf(x.Name, x.Manifest, s.x.Delivers(x), targets[x.Name])
 	}
 	if err != nil {
 		s.c.Log().WarnErr("extensions.config", logx.Code(err, "db_read"), "what the user chose for an extension could not be given to it", "extension", x.Name)

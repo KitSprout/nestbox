@@ -130,7 +130,7 @@ func TestTheListHasARowForEachExtensionWhateverIsWrongWithOne(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
 	writeExtension(t, home, "broken", `{"interface": 1,`, nil)
-	writeExtension(t, home, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "messages": {"send": "s"}}`, nil)
+	writeExtension(t, home, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "messages": {"send": "s"}, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}}`, nil)
 	for name, address := range map[string]string{"broken": "broken", "newer": "newer", "moved": "gone", "bare": "."} {
 		if err := coretest.SaveExtension(env.Layout, name, extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(home, address)}}); err != nil {
 			t.Fatal(err)

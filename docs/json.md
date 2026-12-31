@@ -272,6 +272,8 @@ Acknowledge an open event.
 
 Send a message into the inbox as an installed extension whose manifest has messages.
 
+This is the answer to an extension of interface 1. With the options of interface 2, or an object on standard input from a program of such an extension, it is the envelope `answer` of the contract.
+
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
@@ -331,6 +333,7 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows[].choices.sessions` | object or null | by default | by the name of each action, which folders' sessions Claude may run it in: {"all": true}, or the folders named |
 | `rows[].choices.messages` | object or null | by default | what was chosen for its messages |
 | `rows[].choices.messages.folders` | list of text | by default | the folders it may send to |
+| `rows[].choices.messages.deliver` | object or null | by default | how they come in, by the short name of each of these folders, and under "" for those of no folder, as the delivery lists have it now; null for one that sends none of its own accord |
 | `rows[].choices.messages.handling` | text | by default | how a session takes the messages it sends of its own accord: data, task or request; its replies are data |
 | `rows[].choices.messages.task` | text or null | by default | what the user wrote for its messages, for the handling task |
 | `rows[].choices.messages.senders` | object or null | by default | which folders' sessions may send it messages; null when it takes none |

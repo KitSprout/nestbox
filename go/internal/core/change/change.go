@@ -717,7 +717,9 @@ func (s *Service) checkContent(p Proposal) error {
 	if k.Content == nil || k.FieldNames() == "" {
 		return nil // a hand edit, which the kind refuses from anybody
 	}
-	if name := k.Refused(p.Content, by); name != "" {
+	if name, instead := k.Refused(p.Content, by); instead != "" {
+		return bad(fmt.Sprintf("A change of kind %s does not take %s: change %s.", k.Name, name, instead))
+	} else if name != "" {
 		return bad(fmt.Sprintf("A change of kind %s has no field %s; its fields are %s.", k.Name, name, k.FieldNames()))
 	}
 	if by == decl.SetByNestbox {

@@ -33,7 +33,7 @@ func (x connected) Config(name string) (*envelope.Config, int, error) {
 	if err := x.c.Tx(func(tx *store.Tx) (err error) { targets, err = x.Targets(tx); return }); err != nil {
 		return nil, 0, logx.Code(err, "db_read")
 	}
-	cfg, err := requests.ConfigOf(name, e.Manifest, listing.ChoicesOf(e), targets[name])
+	cfg, err := requests.ConfigOf(name, e.Manifest, x.delivers(name, e.Manifest, listing.ChoicesOf(e)), targets[name])
 	return cfg, max(e.Manifest.Service.Window, 1), err
 }
 
