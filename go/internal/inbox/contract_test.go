@@ -836,6 +836,42 @@ func TestNothingEndsWhileTheAgreedManifestIsNotRunHere(t *testing.T) {
 	}
 }
 
+// Of a later number not even what it takes may be read here: nothing is known against what
+// waits, and nothing counts as told.
+func TestNothingEndsWhileTheAgreedManifestIsOfAnotherForm(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{})
+	w.programs()
+	w.open("a", "notes", "1")
+	x := w.contract("desk", tickets, "message", "state")
+	x.registers("ticket", "42")
+	x.program("exit 7")
+	own := x.brings("notes", "it is paid", "t-1")
+	target := w.mustSend("a", "ticket:42", "one")
+	x.program("exit 0")
+	row, _ := coretest.ExtensionRow(w.c.Layout(), "desk")
+	agreed := func(text string) {
+		t.Helper()
+		write(t, filepath.Join(x.dir, "nestbox-extension.json"), text)
+		if err := coretest.ChangeExtension(w.c.Layout(), "desk", func(r *extform.Row) { r.Manifest = text }); err != nil {
+			t.Fatal(err)
+		}
+		w.changed("desk")
+	}
+	agreed(`{"interface": 3, "name": "desk", "version": "2.0.0", "brief": "b", "messages": {"takes": ["message", "state"]}, "carries": ["ticket"]}`)
+	w.h.Restart()
+	w.h.Advance(time.Hour)
+	w.mark(own, "read")
+	if s := w.state(target); s != "unread" {
+		t.Errorf("%s is %s", target, s)
+	}
+	w.handed = nil
+	agreed(row.Manifest)
+	if got := w.states(); w.state(target) != "read" || !slices.Contains(got, "t-1 read") {
+		t.Errorf("once it runs: %s, told %q", w.state(target), got)
+	}
+}
+
 // A word that could not be stored does not count: the program is told, and its exit code
 // counts.
 func TestAWordThatCannotBeKeptIsNotTheFirst(t *testing.T) {
