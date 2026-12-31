@@ -3,10 +3,11 @@ package sysservice
 import (
 	"encoding/json"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"nestbox/internal/pattern"
 )
 
 // The names of the rows install records for the start-at-boot check, in the
@@ -60,12 +61,12 @@ func KnownSpec(text string) (found string, known bool) {
 		return unread, false
 	}
 	var way string
-	if json.Unmarshal(doc["run"], &way) == nil && wayWord.MatchString(way) {
+	if json.Unmarshal(doc["run"], &way) == nil && wayWord().MatchString(way) {
 		return strconv.Quote(way), false
 	}
 	for _, name := range slices.Sorted(maps.Keys(doc)) {
 		if name != "exe" && name != "env" && name != "user" {
-			if !wayWord.MatchString(name) {
+			if !wayWord().MatchString(name) {
 				return unread, false
 			}
 			return strconv.Quote(name), false
@@ -81,4 +82,4 @@ func KnownSpec(text string) (found string, known bool) {
 }
 
 // wayWord is a word as a record of nestbox's names a thing by.
-var wayWord = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+var wayWord = pattern.Late(`^[a-z][a-z0-9_-]{0,31}$`)

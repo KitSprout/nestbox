@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
+
+	"nestbox/internal/pattern"
 )
 
 // Login is what `claude auth status --json` prints of the login, as it gives
@@ -152,18 +153,18 @@ func HasEarlyEnd(text []byte, ends bool, loc *time.Location) Has {
 const signInEnds = "Sign-in ends:"
 
 // windowPresent finds a line about the login's end, readable or not.
-var windowPresent = regexp.MustCompile(`(?mi)^\s*` + signInEnds + `.*$`)
+var windowPresent = pattern.Late(`(?mi)^\s*` + signInEnds + `.*$`)
 
 // LoginWindowLine is the line of `claude auth status --text` about the login's
 // end, readable or not; ok is false when there is none.
 func LoginWindowLine(text []byte) (line []byte, ok bool) {
-	line = windowPresent.Find(text)
+	line = windowPresent().Find(text)
 	return line, line != nil
 }
 
 // windowLine finds the line that gives the login's end as a window, with the
 // exact later end in brackets when Claude Code adds it.
-var windowLine = regexp.MustCompile(`(?mi)^\s*` + signInEnds + `\s*between\s+(.+?)\s+and\s+(.+?)(?:\s*\(([^)]*)\))?\.?\s*$`)
+var windowLine = pattern.Late(`(?mi)^\s*` + signInEnds + `\s*between\s+(.+?)\s+and\s+(.+?)(?:\s*\(([^)]*)\))?\.?\s*$`)
 
 // windowLayouts are the forms of a time the window line may use. A form
 // without a zone is read in the host's zone; a form without a time of day
@@ -195,7 +196,7 @@ var windowLayouts = []struct {
 // such line or either end is not a time it knows, or the later end comes
 // before the earlier one.
 func ParseLoginWindow(text string, loc *time.Location) (earlier, later *time.Time) {
-	m := windowLine.FindStringSubmatch(text)
+	m := windowLine().FindStringSubmatch(text)
 	if m == nil {
 		return nil, nil
 	}
@@ -234,17 +235,17 @@ func parseWindowTime(s string, loc *time.Location) (t time.Time, dayOnly, ok boo
 // hyperlink's target is kept as text), and the two-character ones; an
 // unfinished CSI or OSC is left, its ESC ending any URL before it.
 var (
-	csiSeq = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
-	oscSeq = regexp.MustCompile(`\x1b\]([^\x07\x1b]*)(?:\x07|\x1b\\)`)
-	escSeq = regexp.MustCompile(`\x1b[ -/]*[0-Z\\^-~]`)
-	urlRe  = regexp.MustCompile(`https://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+`)
+	csiSeq = pattern.Late(`\x1b\[[0-?]*[ -/]*[@-~]`)
+	oscSeq = pattern.Late(`\x1b\]([^\x07\x1b]*)(?:\x07|\x1b\\)`)
+	escSeq = pattern.Late(`\x1b[ -/]*[0-Z\\^-~]`)
+	urlRe  = pattern.Late(`https://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+`)
 )
 
 // Plain is out without the terminal's escape sequences.
 func Plain(out []byte) []byte {
-	t := oscSeq.ReplaceAll(out, []byte(" $1 "))
-	t = csiSeq.ReplaceAll(t, nil)
-	return escSeq.ReplaceAll(t, nil)
+	t := oscSeq().ReplaceAll(out, []byte(" $1 "))
+	t = csiSeq().ReplaceAll(t, nil)
+	return escSeq().ReplaceAll(t, nil)
 }
 
 // LoginURL is the login URL in what `claude auth login` printed so far: the
@@ -254,7 +255,7 @@ func Plain(out []byte) []byte {
 // is none yet.
 func LoginURL(out []byte) string {
 	t := Plain(out)
-	for _, loc := range urlRe.FindAllIndex(t, -1) {
+	for _, loc := range urlRe().FindAllIndex(t, -1) {
 		if loc[1] >= len(t) {
 			continue // it may go on in the next read
 		}
@@ -267,11 +268,11 @@ func LoginURL(out []byte) string {
 }
 
 // emailLike matches a word that may be an e-mail address.
-var emailLike = regexp.MustCompile(`[^\s"'<>()\[\]{},;:]+@[^\s"'<>()\[\]{},;:]+`)
+var emailLike = pattern.Late(`[^\s"'<>()\[\]{},;:]+@[^\s"'<>()\[\]{},;:]+`)
 
 // WithoutAddresses is b with "<email>" in the place of anything that looks like
 // an e-mail address.
-func WithoutAddresses(b []byte) []byte { return emailLike.ReplaceAll(b, []byte("<email>")) }
+func WithoutAddresses(b []byte) []byte { return emailLike().ReplaceAll(b, []byte("<email>")) }
 
 // FirstLine shortens output for an error message. Anything that looks like
 // an e-mail address becomes "<email>": error messages reach logs and

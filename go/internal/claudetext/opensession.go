@@ -2,9 +2,10 @@ package claudetext
 
 import (
 	"encoding/json"
-	"regexp"
 	"slices"
 	"strings"
+
+	"nestbox/internal/pattern"
 )
 
 // SessionIdle is the status of a session that waits for the next prompt.
@@ -42,14 +43,14 @@ func ParseOpenSession(b []byte) (s OpenSession, ok bool) {
 }
 
 // jobID is the short id of a session in the background.
-var jobID = regexp.MustCompile(`\b[0-9a-f]{8}\b`)
+var jobID = pattern.Late(`\b[0-9a-f]{8}\b`)
 
 // OpenedJob is the short id in what claude --bg printed; "" where there is none, or
 // where it cannot be told which it is. title is the session's, whose words are none.
 func OpenedJob(printed, title string) string {
-	named := jobID.FindAllString(title, -1)
+	named := jobID().FindAllString(title, -1)
 	job := ""
-	for _, id := range jobID.FindAllString(string(StripANSI([]byte(printed))), -1) {
+	for _, id := range jobID().FindAllString(string(StripANSI([]byte(printed))), -1) {
 		switch {
 		case slices.Contains(named, id) || id == job:
 		case job != "":

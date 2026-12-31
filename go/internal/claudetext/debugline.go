@@ -1,10 +1,11 @@
 package claudetext
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"nestbox/internal/pattern"
 )
 
 // DebugLine is one stamped line of a debug log of Claude Code:
@@ -390,8 +391,8 @@ func SessionLogName(id string) string { return "debug-" + id + ".log" }
 // sessionLogStart begins the name of the log of a session that the backend knows.
 const sessionLogStart = "debug-cse_"
 
-var sessionLog = regexp.MustCompile(`^` + sessionLogStart + `[A-Za-z0-9_]+\.log$`)
+var sessionLog = pattern.Late(`^` + sessionLogStart + `[A-Za-z0-9_]+\.log$`)
 
 // IsSessionLog tells whether a file beside a service's debug log is one of a
 // session that the backend knows.
-func IsSessionLog(name string) bool { return sessionLog.MatchString(name) }
+func IsSessionLog(name string) bool { return sessionLog().MatchString(name) }

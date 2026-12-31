@@ -1,10 +1,11 @@
 package claudetext
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"nestbox/internal/pattern"
 )
 
 // Status line kinds.
@@ -105,7 +106,7 @@ func skipEscape(b []byte, i int) int {
 }
 
 // spinner is the decoration before the status words: "·✔︎· ", "·|· ", "·—· ".
-var spinner = regexp.MustCompile(`^·[^·\s]{1,3}·\s*`)
+var spinner = pattern.Late(`^·[^·\s]{1,3}·\s*`)
 
 // What tells a status line, and which. "Reconnected" is what Claude Code
 // 2.1.328 prints when it reconnects by itself, "[14:41:43] Reconnected after
@@ -137,7 +138,7 @@ func classify(line string) (kind, text string) {
 	default:
 		return "", ""
 	}
-	return kind, spinner.ReplaceAllString(l, "")
+	return kind, spinner().ReplaceAllString(l, "")
 }
 
 // reconnected tells the line of a connection that is there again.

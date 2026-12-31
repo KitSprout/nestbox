@@ -9,11 +9,11 @@ package textfmt
 
 import (
 	"io"
-	"regexp"
 	"slices"
 	"strings"
 
 	"nestbox/internal/decl"
+	"nestbox/internal/pattern"
 )
 
 // Mode is how text is laid out. The zero value is Plain.
@@ -162,12 +162,12 @@ func (o *Out) Line(indent, hang int, text string) { o.prose("", indent, hang, te
 
 // endsInHint is a sentence's last part naming a command to run for a
 // purpose.
-var endsInHint = regexp.MustCompile(`(^|; )[Rr]un '[^']+' to [^;']*$`)
+var endsInHint = pattern.Late(`(^|; )[Rr]un '[^']+' to [^;']*$`)
 
 // EndsInHint says whether a line ends in a hint: its last part, after "; ",
 // is "run '<command>' to <purpose>".
 func EndsInHint(line string) bool {
-	return !strings.Contains(line, "\n") && endsInHint.MatchString(strings.TrimSpace(line))
+	return !strings.Contains(line, "\n") && endsInHint().MatchString(strings.TrimSpace(line))
 }
 
 // Detail is Line in dim.

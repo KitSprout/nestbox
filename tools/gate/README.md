@@ -37,7 +37,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   <!-- package table -->
   | Layer | Packages | May import | Until or planned |
   | --- | --- | --- | --- |
-  | foundation 1 | `clock`, `layout`, `decl`, `ipc`, `api`, `schedule` | none of the module | |
+  | foundation 1 | `clock`, `layout`, `decl`, `ipc`, `api`, `schedule`, `pattern` | none of the module | |
   | foundation 2 | `logx`, `docgen`, `claudetext` | foundation 1 | |
   | foundation 3 | `fsx`, `proc` | foundation 1-2 | |
   | foundation 4 | `settings`, `store`, `ccsettings`, `sysservice`, `sysinfo`, `claudecli`, `textfmt`, `releases`, `download`, `switchlog` | foundation 1-3 | |

@@ -1,9 +1,10 @@
 package claudetext
 
 import (
-	"regexp"
 	"slices"
 	"strings"
+
+	"nestbox/internal/pattern"
 )
 
 // CommandNames are the built-in names of Claude Code's own commands: those
@@ -24,7 +25,7 @@ var firstWordOnly = []string{"attach", "bridge", "daemon", "kill", "logs", "remo
 // commandEntry is an entry of a commands section without its indentation: the
 // name, with its aliases, its arguments, and the description when it is on the
 // same line.
-var commandEntry = regexp.MustCompile(`^([a-z][a-z0-9-]*(?:\|[a-z][a-z0-9-]*)*)(?: (?:\[[^\]]*\]|<[^>]*>))*(  +\S.*)?$`)
+var commandEntry = pattern.Late(`^([a-z][a-z0-9-]*(?:\|[a-z][a-z0-9-]*)*)(?: (?:\[[^\]]*\]|<[^>]*>))*(  +\S.*)?$`)
 
 // ParseCommands reads the names of the commands that a claude --help lists,
 // sorted, each alias as a name of its own. A false name would take a user's
@@ -36,7 +37,7 @@ func ParseCommands(text string) []string {
 	lines := strings.Split(string(StripANSI([]byte(text))), "\n")
 	var names []string
 	in, indent := false, ""
-	isEntry := func(s string) bool { m := commandEntry.FindStringSubmatch(s); return m != nil && m[2] != "" }
+	isEntry := func(s string) bool { m := commandEntry().FindStringSubmatch(s); return m != nil && m[2] != "" }
 	for i, line := range lines {
 		line = strings.TrimRight(line, " \t")
 		entry := strings.TrimLeft(line, " \t")
@@ -51,7 +52,7 @@ func ParseCommands(text string) []string {
 			if indent == "" {
 				indent = lead
 			}
-			m := commandEntry.FindStringSubmatch(entry)
+			m := commandEntry().FindStringSubmatch(entry)
 			// Without a description on its line, it stands below, deeper; an entry
 			// there says that this is the title of a group.
 			if lead == indent && m != nil && (m[2] != "" || i+1 < len(lines) && deeper(lines[i+1], indent) &&

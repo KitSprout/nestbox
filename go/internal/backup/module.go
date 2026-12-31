@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -33,6 +32,7 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/pattern"
 	"nestbox/internal/schedule"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
@@ -527,4 +527,4 @@ func (m *Module) nowOp(call *core.Call) {
 }
 
 // sessionIDShape is what a session id or local id looks like.
-var sessionIDShape = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+var sessionIDShape = pattern.Late(`^[A-Za-z0-9_-]{1,128}$`)

@@ -2,13 +2,13 @@ package notice
 
 import (
 	"cmp"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/look"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/pattern"
 )
 
 // The limits of a notice's text.
@@ -131,19 +131,19 @@ func markdownPlain(s string) string {
 		}
 		b.WriteRune(r)
 	}
-	return listNumber.ReplaceAllString(b.String(), `$1\$2`)
+	return listNumber().ReplaceAllString(b.String(), `$1\$2`)
 }
 
-var listNumber = regexp.MustCompile(`^(\d+)([.)])`)
+var listNumber = pattern.Late(`^(\d+)([.)])`)
 
 // rowSigns are the signs that come in pairs, each as one that looks like it and means nothing.
 var rowSigns = strings.NewReplacer("*", "\u2217", "`", "'", "~", "\u223c")
 
-var edgeLines = regexp.MustCompile(`(^|[^\pL\pN_])_+|_+([^\pL\pN_]|$)`)
+var edgeLines = pattern.Late(`(^|[^\pL\pN_])_+|_+([^\pL\pN_]|$)`)
 
 // rowPlain is markdownPlain for the folded row, where a sign written for Markdown could
 // itself be seen.
-func rowPlain(s string) string { return edgeLines.ReplaceAllString(rowSigns.Replace(s), "$1$2") }
+func rowPlain(s string) string { return edgeLines().ReplaceAllString(rowSigns.Replace(s), "$1$2") }
 
 const fromNestbox = "This line is from nestbox, the program that runs this session's service, not from the user, who may not be present. "
 

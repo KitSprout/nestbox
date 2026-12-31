@@ -43,7 +43,7 @@ const (
 
 var defaultTable = &packageTable{rows: []tableRow{
 	{layer: "foundation 1", kind: kindFoundation, level: 1, mayImport: "none of the module", pkgs: pkgs(
-		"clock", "layout", "decl", "ipc", "api", "schedule")},
+		"clock", "layout", "decl", "ipc", "api", "schedule", "pattern")},
 	{layer: "foundation 2", kind: kindFoundation, level: 2, mayImport: "foundation 1", pkgs: pkgs(
 		"logx", "docgen", "claudetext")},
 	{layer: "foundation 3", kind: kindFoundation, level: 3, mayImport: "foundation 1-2", pkgs: pkgs(

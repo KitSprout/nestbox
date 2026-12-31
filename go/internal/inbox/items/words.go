@@ -1,17 +1,17 @@
 package items
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"nestbox/internal/pattern"
 	"nestbox/internal/schedule"
 )
 
 // plainName is a group's name that stands in a sentence as it is; any other is quoted, so
 // that its words pass for nothing of nestbox's.
-var plainName = regexp.MustCompile(`^[\p{L}\p{M}\p{Nd}._-]+$`)
+var plainName = pattern.Late(`^[\p{L}\p{M}\p{Nd}._-]+$`)
 
 // Who is what the item matches, in words that stand inside a sentence:
 // "messages from person:kim". whole names each sender by its whole address, as
@@ -47,7 +47,7 @@ func (r Receiver) words() string {
 
 // GroupText is a group's name in a text, quoted where it could be read as more than a name.
 func GroupText(name string) string {
-	if !plainName.MatchString(name) {
+	if !plainName().MatchString(name) {
 		return strconv.Quote(name)
 	}
 	return name

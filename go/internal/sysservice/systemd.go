@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 
 	"nestbox/internal/fsx"
+	"nestbox/internal/pattern"
 )
 
 // systemd manages the systemd user service on Linux hosts.
@@ -162,12 +162,12 @@ func (s *systemd) running(ctx context.Context) (bool, error) {
 }
 
 // unitState is a state as is-enabled prints it, which an error is not.
-var unitState = regexp.MustCompile(`^[a-z-]+$`)
+var unitState = pattern.Late(`^[a-z-]+$`)
 
 // enabled asks systemd whether the unit starts with the account's services.
 func (s *systemd) enabled(ctx context.Context) (bool, error) {
 	out, err := s.ctl(ctx, "is-enabled", s.unit())
-	if exitedNonZero(err) && unitState.MatchString(outText(out)) {
+	if exitedNonZero(err) && unitState().MatchString(outText(out)) {
 		return false, nil
 	}
 	return err == nil, err

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"nestbox/internal/decl"
 	"nestbox/internal/extform"
+	"nestbox/internal/pattern"
 	"nestbox/internal/schedule"
 )
 
@@ -33,13 +33,13 @@ const (
 var fields = []string{fieldFrom, fieldTo, fieldKind, fieldLabel, fieldWay, fieldContent, fieldTiming, fieldSession}
 
 var (
-	shortName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-	scheme    = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	shortName = pattern.Late(`^[a-z0-9][a-z0-9-]*$`)
+	scheme    = pattern.Late(`^[a-z][a-z0-9_]*$`)
 	// extensionName is an extension's, and targetName a target's in letters of any
 	// script, with a folder of its where it has some.
-	extensionName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-	targetName    = regexp.MustCompile(`^[\p{L}\p{M}\p{Nd}._-]{1,64}(/[^\s\pC/]+)?$`)
-	number        = regexp.MustCompile(`^[1-9][0-9]*$`)
+	extensionName = pattern.Late(`^[a-z][a-z0-9-]*$`)
+	targetName    = pattern.Late(`^[\p{L}\p{M}\p{Nd}._-]{1,64}(/[^\s\pC/]+)?$`)
+	number        = pattern.Late(`^[1-9][0-9]*$`)
 )
 
 // ownSchemes are the words before a colon that stand for something of
@@ -345,9 +345,9 @@ func (r *reader) sender(w string) (Sender, error) {
 	const forms = "it is a folder, a session such as git/3, extension:<name> or the address of an extension's target"
 	if word, name, ok := strings.Cut(w, ":"); ok {
 		switch {
-		case word+":" == extform.AddressPrefix && extensionName.MatchString(name):
+		case word+":" == extform.AddressPrefix && extensionName().MatchString(name):
 			return Sender{Extension: name}, nil
-		case scheme.MatchString(word) && !slices.Contains(ownSchemes, word) && targetName.MatchString(name):
+		case scheme().MatchString(word) && !slices.Contains(ownSchemes, word) && targetName().MatchString(name):
 			return Sender{Target: w}, nil
 		}
 		return Sender{}, errors.New(forms)
@@ -365,18 +365,18 @@ func (r *reader) sender(w string) (Sender, error) {
 // or without.
 func (r *reader) address(w string) (folder, session string, ok bool) {
 	parts := strings.Split(w, "/")
-	if len(parts) == 3 || len(parts) == 2 && !number.MatchString(parts[1]) {
+	if len(parts) == 3 || len(parts) == 2 && !number().MatchString(parts[1]) {
 		if !slices.Contains(r.hosts, parts[0]) {
 			return "", "", false
 		}
 		parts = parts[1:]
 	}
 	switch {
-	case !shortName.MatchString(parts[0]):
+	case !shortName().MatchString(parts[0]):
 		return "", "", false
 	case len(parts) == 1:
 		return parts[0], "", true
-	case len(parts) == 2 && number.MatchString(parts[1]):
+	case len(parts) == 2 && number().MatchString(parts[1]):
 		return parts[0], strings.Join(parts, "/"), true
 	}
 	return "", "", false
@@ -410,7 +410,7 @@ func (r *reader) session(t map[string]any) {
 	switch _, address, ok := r.address(w); {
 	case w == sessionNew:
 		r.it.Session = Session{New: true}
-	case last == sessionNew && shortName.MatchString(folder):
+	case last == sessionNew && shortName().MatchString(folder):
 		r.it.Session = Session{New: true, Folder: folder}
 	case ok && address != "":
 		r.it.Session = Session{Address: address, Folder: folderOf(address)}

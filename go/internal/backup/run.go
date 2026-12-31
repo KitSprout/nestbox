@@ -19,7 +19,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +26,7 @@ import (
 	"time"
 
 	"nestbox/internal/fsx"
+	"nestbox/internal/pattern"
 )
 
 const (
@@ -123,7 +123,7 @@ func unusable(err error) error { return unusableError{err} }
 
 // runDirPattern is a run folder's name: the UTC time, with a counter when two
 // runs start in the same second.
-var runDirPattern = regexp.MustCompile(`^\d{8}T\d{6}Z(-\d+)?$`)
+var runDirPattern = pattern.Late(`^\d{8}T\d{6}Z(-\d+)?$`)
 
 // checkDestination says whether the destination is a folder that can be
 // used. A missing destination is a share that is not mounted: it is never
@@ -376,7 +376,7 @@ func takeSnapshot(dest string, names []string) snapshot {
 			continue
 		}
 		for _, e := range ents {
-			if !e.IsDir() || !runDirPattern.MatchString(e.Name()) {
+			if !e.IsDir() || !runDirPattern().MatchString(e.Name()) {
 				continue
 			}
 			dir := name + "/" + e.Name()

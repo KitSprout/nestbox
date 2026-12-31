@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"nestbox/internal/claudetext"
+	"nestbox/internal/pattern"
 )
 
 // The tool that shows the box, and its two options.
@@ -39,9 +40,9 @@ func ForWake(line string) string {
 }
 
 var (
-	line     = regexp.MustCompile(`^\s*nestbox: \d+ messages? waits? for this session; question (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
-	delivery = regexp.MustCompile(`^\s*nestbox: \d+ messages? for this session; delivery (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
-	notice   = regexp.MustCompile(`^\s*nestbox: notice (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
+	line     = pattern.Late(`^\s*nestbox: \d+ messages? waits? for this session; question (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
+	delivery = pattern.Late(`^\s*nestbox: \d+ messages? for this session; delivery (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
+	notice   = pattern.Late(`^\s*nestbox: notice (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
 )
 
 // Line is the line that starts the turn of the question id, about n messages.
@@ -63,14 +64,14 @@ func Text(n int, senders string) string {
 
 // texts are the box's words, and those of the versions up to 0.4.1: a box that such a one
 // asked can be answered after the update.
-var texts = []*regexp.Regexp{
-	regexp.MustCompile(`^\s*\d+ messages? from .+ (?:is|are) waiting\. Bring (?:it|them) in now\?\s*$`),
-	regexp.MustCompile(`^\s*\S+: \d+ messages? waiting, from .+\. Bring (?:it|them) in now\?\s*$`),
+var texts = []func() *regexp.Regexp{
+	pattern.Late(`^\s*\d+ messages? from .+ (?:is|are) waiting\. Bring (?:it|them) in now\?\s*$`),
+	pattern.Late(`^\s*\S+: \d+ messages? waiting, from .+\. Bring (?:it|them) in now\?\s*$`),
 }
 
 // IsText tells whether a question is nestbox's own, by its words.
 func IsText(s string) bool {
-	return slices.ContainsFunc(texts, func(t *regexp.Regexp) bool { return t.MatchString(s) })
+	return slices.ContainsFunc(texts, func(t func() *regexp.Regexp) bool { return t().MatchString(s) })
 }
 
 // DeliveryLine is the line that starts the turn of the delivery id, in which n
@@ -106,9 +107,9 @@ func Of(prompt string) (kind Kind, id string, ok bool) {
 	}
 	for _, l := range []struct {
 		kind Kind
-		is   *regexp.Regexp
+		is   func() *regexp.Regexp
 	}{{Asks, line}, {Delivers, delivery}, {Tells, notice}} {
-		if m := l.is.FindStringSubmatch(prompt); m != nil {
+		if m := l.is().FindStringSubmatch(prompt); m != nil {
 			return l.kind, m[1], true
 		}
 	}

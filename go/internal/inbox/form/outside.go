@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"nestbox/internal/pattern"
 )
 
 // readMost is how much of a text from outside is looked at.
@@ -12,17 +14,17 @@ const readMost = 600
 // links are what an app makes a link or a picture of: the text of one that has a text
 // stays.
 var links = []struct {
-	is *regexp.Regexp
+	is func() *regexp.Regexp
 	to string
 }{
-	{regexp.MustCompile(`!?\[([^\[\]]*)\]\([^()]*(?:\([^()]*\)[^()]*)*\)`), "$1"},
-	{regexp.MustCompile(`(?i)<?[a-z0-9+.-]*://[^\s<>]*>?`), ""},
-	{regexp.MustCompile(`(?i)(^|[^\pL\pN])(?:www\.|mailto:)[^\s<>]+>?`), "$1"},
-	{regexp.MustCompile(`<?[^\s<>()\[\],;:]+@[^\s<>()\[\],;:]+\.[^\s<>()\[\],;:]+>?`), ""},
+	{pattern.Late(`!?\[([^\[\]]*)\]\([^()]*(?:\([^()]*\)[^()]*)*\)`), "$1"},
+	{pattern.Late(`(?i)<?[a-z0-9+.-]*://[^\s<>]*>?`), ""},
+	{pattern.Late(`(?i)(^|[^\pL\pN])(?:www\.|mailto:)[^\s<>]+>?`), "$1"},
+	{pattern.Late(`<?[^\s<>()\[\],;:]+@[^\s<>()\[\],;:]+\.[^\s<>()\[\],;:]+>?`), ""},
 }
 
 // leftTarget is the target of a link whose text the first of links does not take.
-var leftTarget = regexp.MustCompile(`\]\(\s*\S*`)
+var leftTarget = pattern.Late(`\]\(\s*\S*`)
 
 // linkPasses is how often links are looked for: what is taken out can leave another one.
 // What is still there then loses what makes it a link.
@@ -46,9 +48,9 @@ func Outside(s string) string {
 	for range linkPasses {
 		was := s
 		for _, l := range links {
-			s = l.is.ReplaceAllString(s, l.to)
+			s = l.is().ReplaceAllString(s, l.to)
 		}
-		if s = leftTarget.ReplaceAllString(s, "]"); s == was {
+		if s = leftTarget().ReplaceAllString(s, "]"); s == was {
 			return OneLine(s)
 		}
 	}
