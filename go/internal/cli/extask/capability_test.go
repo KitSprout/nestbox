@@ -76,11 +76,11 @@ func TestAddingNamesTheCapabilitiesItPassesOver(t *testing.T) {
 
 // The lines of interface 2, which are shown once its capabilities are run.
 func TestThePermissionsOfInterface2(t *testing.T) {
-	m := &manifest.Manifest{Interface: 2, Messages: &manifest.Messages{Subscribe: []manifest.Take{{Kind: manifest.TakesEvent}}},
+	m := &manifest.Manifest{Interface: 2, Messages: &manifest.Messages{Subscribe: []manifest.Take{{Kind: manifest.TakesState}, {Kind: manifest.TakesEvent}}},
 		Inbox: &manifest.Inbox{Schemes: []manifest.Scheme{{Scheme: "person", Names: []string{"person", "people"}}, {Scheme: "team", Names: []string{"team", "teams"}}}},
 		Fetch: &manifest.Fetch{}}
 	m.Fetch.Timing.Every = manifest.ReportFloor
-	want := []string{"Gets from the inbox, by running its program: events of nestbox",
+	want := []string{"Gets from the inbox, by running its program: how its own messages stand and events of nestbox",
 		"Carries messages between the sessions here and people and teams; Claude can write to them where its row allows.",
 		"Runs by itself every 5m to look for messages."}
 	if got := extform.Permissions(m); !slices.Equal(got, want) {

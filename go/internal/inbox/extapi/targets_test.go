@@ -97,16 +97,3 @@ func TestAnotherHostIsHintedAtOnlyWhereATargetHasFolders(t *testing.T) {
 		}
 	}
 }
-
-func TestWhoMayWriteIsSaidWithTheNameOfTheScheme(t *testing.T) {
-	desk := known.list[0]
-	if why := MayWrite(desk, "ticket:42", true, "docs", nil, nil); why != "" {
-		t.Error(why)
-	}
-	if why := MayWrite(desk, "ticket:42", true, "web", nil, nil); !strings.HasPrefix(why, "Sessions of web may not write to tickets through extension desk;") {
-		t.Error(why)
-	}
-	if why := MayWrite(known.list[2], "person:amy", true, "web", nil, nil); !strings.HasPrefix(why, "Sessions of web may not write to people through extension relay;") {
-		t.Error(why)
-	}
-}

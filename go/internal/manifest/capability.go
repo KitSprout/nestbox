@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -76,15 +77,39 @@ type capability struct {
 	// what is missing of it then; "" when nothing is.
 	needs string
 	why   func(m *Manifest) string
-	// waits says that this version reads it and runs nothing of it yet.
-	waits bool
+	// waits are the parts of it that this version reads and does not run yet; the
+	// extension is not run while it asks for one.
+	waits func(m *Manifest) []string
+}
+
+// itself is a capability of which nothing is run yet.
+func itself(c decl.ExtensionCapability) func(*Manifest) []string {
+	return func(*Manifest) []string { return []string{c.Name} }
+}
+
+// messagesWait are the parts of the messages that are not run yet: a program is run for an
+// item of the inbox, and nothing else.
+func (m *Manifest) messagesWait() (parts []string) {
+	const entries = "messages.subscribe "
+	some := func(part string, is func(t Take) bool) {
+		if slices.ContainsFunc(m.Messages.Subscribe, is) {
+			parts = append(parts, entries+part)
+		}
+	}
+	if m.Messages.Send != "" {
+		parts = append(parts, "messages.send")
+	}
+	some("with the kind event", func(t Take) bool { return t.Kind == TakesEvent })
+	some("without run", func(t Take) bool { return len(t.Run) == 0 })
+	some("beside a service's channel", func(t Take) bool { return len(t.Run) > 0 && m.channel() })
+	return parts
 }
 
 var capabilities = []capability{
-	{of: MessagesCapability, has: func(m *Manifest) bool { return m.Messages != nil }, drop: func(m *Manifest) { m.Messages = nil }, waits: true},
-	{of: InboxCapability, has: func(m *Manifest) bool { return m.Inbox != nil }, drop: func(m *Manifest) { m.Inbox = nil }, waits: true,
+	{of: MessagesCapability, has: func(m *Manifest) bool { return m.Messages != nil }, drop: func(m *Manifest) { m.Messages = nil }, waits: (*Manifest).messagesWait},
+	{of: InboxCapability, has: func(m *Manifest) bool { return m.Inbox != nil }, drop: func(m *Manifest) { m.Inbox = nil },
 		needs: "messages", why: (*Manifest).inboxLacks},
-	{of: FetchCapability, has: func(m *Manifest) bool { return m.Fetch != nil }, drop: func(m *Manifest) { m.Fetch = nil }, waits: true,
+	{of: FetchCapability, has: func(m *Manifest) bool { return m.Fetch != nil }, drop: func(m *Manifest) { m.Fetch = nil }, waits: itself(FetchCapability),
 		needs: "messages", why: func(m *Manifest) string {
 			if m.Messages != nil && m.Messages.Send != "" {
 				return ""

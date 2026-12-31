@@ -26,7 +26,8 @@ func Defaults(m *manifest.Manifest, home, dir string) Record {
 		r.Allowed[a.Name] = Everywhere
 	}
 	if m.Messages != nil {
-		r.Messages = &Sending{Handling: HandlingData, From: TakesFrom(m), Subscribe: m.Messages.Subscribe, Inbox: m.Inbox}
+		s := Sending{Handling: HandlingData, From: TakesFrom(m)}.Agreed(m)
+		r.Messages = &s
 	}
 	if m.Report != nil {
 		c := m.Report.Proposed()
@@ -109,7 +110,7 @@ func Gain(x *Installed, was, m *manifest.Manifest) Gained {
 func GainMessages(old *Sending, m *manifest.Manifest) (s Sending, gains bool) {
 	now := m.Messages.Subscribe
 	if old == nil {
-		return Sending{Handling: HandlingData, From: TakesFrom(m), Subscribe: now, Inbox: m.Inbox}, true
+		return Sending{Handling: HandlingData, From: TakesFrom(m)}.Agreed(m), true
 	}
 	s = old.Under(m.Messages)
 	for _, t := range now {
@@ -118,7 +119,7 @@ func GainMessages(old *Sending, m *manifest.Manifest) (s Sending, gains bool) {
 	if manifest.Takes(now, manifest.TakesMessage) && !manifest.Takes(old.Subscribe, manifest.TakesMessage) {
 		s.From = TakesFrom(m)
 	}
-	s.Subscribe, s.Inbox = now, m.Inbox
+	s = s.Agreed(m)
 	gains = gains || m.Inbox != nil && old.Inbox == nil
 	return s, gains || m.Messages.Send != "" && len(old.Folders) == 0
 }

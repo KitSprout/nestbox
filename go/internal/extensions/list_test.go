@@ -98,7 +98,7 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 	var names []string
 	for _, x := range rows {
 		names = append(names, x.Name)
-		want := map[string]string{"notes": "ok ", "passes": "ok ", "newer": "problem it asks for messages, which this version of nestbox does not run yet", "bare": "problem there is no nestbox-extension.json in ",
+		want := map[string]string{"notes": "ok ", "passes": "ok ", "newer": "problem it asks for messages.send, which this version of nestbox does not run yet", "bare": "problem there is no nestbox-extension.json in ",
 			"broken": "problem nestbox-extension.json", "moved": "problem its folder ", "torn": "problem its record "}[x.Name]
 		if got := x.State + " " + x.Reason; want == "" || !strings.HasPrefix(got, want) {
 			t.Errorf("%s: %q, want %q", x.Name, got, want)
@@ -239,6 +239,20 @@ func TestTheListSaysWhatTheUserChoseAndHowEachPartStands(t *testing.T) {
 	w.Settle()
 	if s := listOf(w, "pinger")[0].Service; s.Restarts != 1 || s.LastEnd == nil || *s.LastEnd.ExitCode != 3 {
 		t.Errorf("after it ended by itself: %s", asJSON(s))
+	}
+}
+
+// An extension of interface 2 that is given items is listed with the kinds of its targets.
+func TestAnInboxExtensionOfInterface2IsListedWithItsSchemes(t *testing.T) {
+	t.Parallel()
+	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
+		put(t, lay, "desk", `{"interface": 2, "name": "desk", "version": "1.0.0", "brief": "b", "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]},
+			"inbox": {"schemes": [{"scheme": "ticket", "names": ["ticket", "tickets"]}, {"scheme": "person", "names": ["person", "people"]}]}}`,
+			extform.Record{Messages: &extform.Sending{Credential: "x", From: extform.Allowed{All: true}}})
+	}}, extensions.New(), &beside{env: []string{"PATH=/usr/bin:/bin"}})
+	desk := listOf(w, "desk")[0]
+	if b, _ := json.Marshal(desk.Inbox); desk.State != "ok" || string(b) != `{"schemes":[{"scheme":"ticket","targets":0},{"scheme":"person","targets":3}],"max_text_kb":null,"sender":[]}` {
+		t.Errorf("%s %s: %s", desk.State, desk.Reason, b)
 	}
 }
 

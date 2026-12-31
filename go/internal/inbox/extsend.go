@@ -139,7 +139,7 @@ func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 	case a.ReplyTo != "" && a.Person != nil:
 		var orig stored.Record
 		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = stored.Get(tx, a.ReplyTo); return })
-		if err != nil || orig.Target.Type != TargetPerson || orig.Via != a.From || !parties.BySession(orig.Source) {
+		if err != nil || orig.Target.Type != TargetPerson || orig.Target.Via != a.From || !parties.BySession(orig.Source) {
 			r := &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Message %s was not carried by extension %s, so a "+
 				"person's answer cannot reply to it.", a.ReplyTo, a.From)}
 			m.refuse(d, r, now)

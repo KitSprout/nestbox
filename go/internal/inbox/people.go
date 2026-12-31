@@ -21,7 +21,6 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/extapi"
-	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/stored"
@@ -61,7 +60,7 @@ func (a apiSide) Folders(tx *store.Tx) ([]string, error) {
 
 func (a apiSide) Progress(tx *store.Tx, id, from string, rem Remote) (changed, handed bool, err error) {
 	r, err := stored.Get(tx, id)
-	if errors.Is(err, stored.ErrNoMessage) || err == nil && (r.Target.Type != TargetPerson || r.Via != from) {
+	if errors.Is(err, stored.ErrNoMessage) || err == nil && (r.Target.Type != TargetPerson || r.Target.Via != from) {
 		return false, false, nil
 	}
 	if err != nil {
@@ -106,7 +105,7 @@ type (
 )
 
 // saveStatus writes a message's status; a message from a person whose state
-// changed is handed back to the extension that brought it in.
+// changed is handed back to the extension of interface 1 that brought it in.
 func (m *Module) saveStatus(tx *store.Tx, r stored.Record) error {
 	old := ""
 	if r.Source.Type == SourcePerson {
@@ -123,31 +122,17 @@ func (m *Module) saveStatus(tx *store.Tx, r stored.Record) error {
 	return nil
 }
 
-// handBack writes an item of the kind state for the inbox extension that
+// handBack writes an item of the kind state for the inbox extension of interface 1 that
 // brought r in, when it takes such items.
 func (m *Module) handBack(tx *store.Tx, r stored.Record, state string) error {
 	if r.Source.Type != SourcePerson || r.Via == "" || !slices.Contains(handedBack, state) {
 		return nil
 	}
 	s, ok := core.Extensions(m.c).Sending(r.Via)
-	if !ok || s.Inbox == nil || !manifest.Takes(s.Subscribe, manifest.TakesState) {
+	if !ok || s.Interface > 1 || s.Inbox == nil || !manifest.Takes(s.Subscribe, manifest.TakesState) {
 		return nil
 	}
-	now := m.c.Now()
-	it := stored.Record{Message: Message{Schema: schema, ID: "msg-" + logx.NewCID(now), Kind: KindState, Source: Source{Type: SourceNestbox},
-		Target: Target{Type: TargetExtension, Address: extform.Address(r.Via)}, CreatedAt: now, ReplyTo: r.ID, Organization: r.Organization,
-		Ended:     &Ended{State: state, SourceMsgID: r.SourceMsgID},
-		Body:      fmt.Sprintf("The message from %s is %s: %s", form.FromText(r.Message), state, form.FirstWords(r.Body, firstWordsMax)),
-		ExpiresAt: lastDay(nil, now)}}
-	it.State, it.StateChangedAt, it.UnreadSince = StateUnread, now, now
-	it.Step(Step{At: now, What: stepWritten, By: "nestbox", State: StateUnread})
-	if err := stored.Insert(tx, it); err != nil {
-		return err
-	}
-	tx.AfterCommit(func() {
-		m.look()
-	})
-	return nil
+	return m.about(tx, r, r.Via, Ended{State: state, SourceMsgID: r.SourceMsgID}, "is "+state)
 }
 
 // dropPeople takes away the targets of the extensions that are no longer installed inbox
@@ -175,40 +160,34 @@ func (m *Module) dropPeople(tx *store.Tx) error {
 	return nil
 }
 
-// person is a target that an extension registered, as a write finds it.
-type person struct {
-	target parties.Resolved
-	via    extform.InboxExtension
-}
-
 // resolvePerson reads a target of the form <scheme>:<name>[@<extension>][/<folder>];
 // what it finds of a scheme that no installed extension declares is a refusal. handled is
 // false for any other target, an extension among them, which goes on as before.
-func (m *Module) resolvePerson(tx *store.Tx, w parties.World, d *Draft) (p person, handled bool, why *Refusal) {
+func (m *Module) resolvePerson(tx *store.Tx, w parties.World, d *Draft) (t parties.Resolved, handled bool, why *Refusal) {
 	if d.ReplyTo != "" && d.Kind == KindReply {
 		// A reply goes back through the extension that brought the message in.
 		if orig, err := stored.Get(tx, d.ReplyTo); err == nil && orig.Source.Type == SourcePerson {
 			for _, x := range m.inboxes() {
 				if x.Name == orig.Via {
-					return person{target: parties.Resolved{Target: Target{Type: TargetPerson, Address: orig.Source.Address}}, via: x}, true, nil
+					return parties.Resolved{Target: Target{Type: TargetPerson, Address: orig.Source.Address, Via: x.Name}}, true, nil
 				}
 			}
-			return person{}, true, &Refusal{Reason: ReasonExtensionRemoved, Message: fmt.Sprintf("Message %s came in through "+
+			return parties.Resolved{}, true, &Refusal{Reason: ReasonExtensionRemoved, Message: fmt.Sprintf("Message %s came in through "+
 				"extension %s, which was removed, so the reply cannot be carried back; nothing was sent.", orig.ID, orig.Via)}
 		}
 	}
 	at, ok := manifest.TargetOf(d.To)
 	if _, ext := extform.Named(strings.TrimSpace(d.To)); !ok || ext {
-		return person{}, false, nil
+		return parties.Resolved{}, false, nil
 	}
 	if t, found := parties.Resolve(m.c, w, d.To); found && !t.OtherHost { // a session's id can have a colon, as pid:629
-		return person{}, false, nil
+		return parties.Resolved{}, false, nil
 	}
 	x, address, reason, says := extapi.Find(tx, core.Extensions(m.c), at, d.To)
 	if says != "" {
-		return person{}, true, &Refusal{Reason: reason, Message: says}
+		return parties.Resolved{}, true, &Refusal{Reason: reason, Message: says}
 	}
-	return person{target: parties.Resolved{Target: Target{Type: TargetPerson, Address: address}}, via: x}, true, nil
+	return parties.Resolved{Target: Target{Type: TargetPerson, Address: address, Via: x.Name}}, true, nil
 }
 
 // otherHostRefusal is the refusal of an x/y whose x is no host this host
@@ -218,24 +197,4 @@ func (m *Module) otherHostRefusal(to string) *Refusal {
 		return &Refusal{Reason: ReasonTargetUnknown, Message: says}
 	}
 	return nil
-}
-
-// mayWritePerson says why the draft's sender may not write to a person
-// through the extension x; nil when it may.
-func mayWritePerson(hosts []string, d *Draft, x extform.InboxExtension) *Refusal {
-	if d.Kind == KindReply && d.ReplyTo != "" {
-		return nil
-	}
-	if why := extapi.MayWrite(x, d.To, parties.BySession(d.Source), d.Source.Folder, parties.NamesOf(hosts, d.Source), d.Labels); why != "" {
-		return &Refusal{Reason: ReasonNotAllowed, Message: why}
-	}
-	return nil
-}
-
-// personTitle is how a list names a person who wrote.
-func personTitle(r Message) string {
-	if r.Source.Type != SourcePerson {
-		return ""
-	}
-	return extapi.Title(r.Person, r.Via)
 }

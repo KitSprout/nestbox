@@ -21,6 +21,7 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/form"
+	"nestbox/internal/inbox/outgoing"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
@@ -52,6 +53,9 @@ type Draft struct {
 	// brought it in, and who wrote it.
 	Via    string
 	Person *Person
+	// By is who hands over a message that Source wrote, its ID "" for the user at a
+	// terminal; nil where Source sends it.
+	By *Source
 	// MayReach says, for an extension's message, whether the user lets it
 	// send to the target.
 	MayReach func(Target) bool
@@ -246,18 +250,17 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 		sender = d.Via
 	}
 	var t parties.Resolved
-	var via *extform.InboxExtension
 	p, isPerson, why := m.resolvePerson(tx, w, d)
 	switch {
 	case why != nil:
 		return nil, why, nil
 	case isPerson:
-		t, via = p.target, &p.via
+		t = p
 	default:
 		var ok bool
 		t, ok = parties.Resolve(m.c, w, d.To)
 		if name, ext := extform.Named(strings.TrimSpace(d.To)); !ok && ext {
-			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("No installed extension %s takes messages; nothing was sent.", name)}, nil
+			return nil, noExtension(name), nil
 		}
 		if !ok {
 			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host has no folder or session %s; nothing was sent.", d.To)}, nil
@@ -282,28 +285,15 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 		e := d.ExpiresAt.UTC()
 		r.ExpiresAt = &e
 	}
-	taken := false
-	if t.Type == TargetExtension {
-		name, _ := extform.Named(t.Address)
-		s, _ := core.Extensions(m.c).Sending(name)
-		if s.Inbox != nil && d.Kind == KindMessage {
-			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("Extension %s carries messages to people: "+
-				"write to person:<name>, and call inbox_targets to see whom it reaches. Nothing was sent.", name)}, nil
-		}
-		var why *Refusal
-		if taken, why = forExtension(tx, w.Hosts, d, name, s); why != nil {
+	taken := !isItem(t.Target)
+	if !taken {
+		if taken, why = m.toItem(tx, w.Hosts, d, t.Target); why != nil {
 			return nil, why, nil
 		}
-		if taken {
-			r.ExpiresAt = lastDay(r.ExpiresAt, now)
+		if r.Via = t.Via; taken {
+			r.ExpiresAt = outgoing.LastDay(r.ExpiresAt, now)
+			r.Remote = remoteOf(t.Target, now)
 		}
-	}
-	if via != nil {
-		if why := mayWritePerson(w.Hosts, d, *via); why != nil {
-			return nil, why, nil
-		}
-		r.Via, r.ExpiresAt = via.Name, lastDay(r.ExpiresAt, now)
-		r.Remote = &Remote{State: RemoteHeld, At: now.UTC()}
 	}
 	if ext && (t.OtherHost || isItem(t.Target) || t.Type != TargetNone && (d.MayReach == nil || !d.MayReach(t.Target))) {
 		return nil, &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Extension %s may not send to %s; run 'nestbox "+
@@ -334,19 +324,8 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 	if why := titleRefusal(d.Title); why != "" {
 		return nil, &Refusal{Reason: ReasonSize, Message: why}, nil
 	}
-	if l := keyMaxBody.Get(set); !l.Off || via != nil && via.Inbox.MaxTextKB > 0 {
-		limit, what := l.V, "messaging.max_body_kb"
-		if via != nil && via.Inbox.MaxTextKB > 0 && (l.Off || via.Inbox.MaxTextKB < limit) {
-			limit, what = via.Inbox.MaxTextKB, "extension "+via.Name
-		}
-		if len(d.Body) > limit*1024 {
-			advice := "write the content to a file and send its path instead"
-			if via != nil {
-				advice = "a person elsewhere cannot read a file of this host, so shorten the message or split it"
-			}
-			return nil, &Refusal{Reason: ReasonSize, Message: fmt.Sprintf("The message is %d KB, over the %d KB %s "+
-				"allows; %s.", (len(d.Body)+1023)/1024, limit, what, advice)}, nil
-		}
+	if why := m.tooLarge(d.Body, t.Target); why != nil {
+		return nil, why, nil
 	}
 	if !nestbox {
 		counted[key]++
@@ -360,7 +339,7 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 		r.SetState(StateFailed, "nestbox", now, noteOtherHost+"carrying messages between hosts is not supported yet")
 		return r, nil, nil
 	}
-	if t.Type == TargetExtension && !taken {
+	if !taken {
 		r.SetState(StateRead, "nestbox", now, "the extension takes no replies; kept here")
 		return r, nil, nil
 	}
@@ -378,6 +357,58 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 			keyCapacity.Get(set), of)}, nil
 	}
 	return r, nil, nil
+}
+
+// toItem says whether the extension that t is, or that carries the messages to it, takes the
+// draft, or why it is refused.
+func (m *Module) toItem(tx *store.Tx, hosts []string, d *Draft, t Target) (taken bool, refusal *Refusal) {
+	name, itself := extform.Named(t.Address)
+	to := ""
+	if !itself {
+		name, to = t.Via, t.Address
+	}
+	s, _ := core.Extensions(m.c).Sending(name)
+	if itself && s.Inbox != nil && s.Interface < 2 && d.Kind == KindMessage {
+		return false, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("Extension %s carries messages to people: "+
+			"write to person:<name>, and call inbox_targets to see whom it reaches. Nothing was sent.", name)}
+	}
+	taken, why := asked(tx, hosts, d, name).Taken(name, s, to)
+	if why != "" {
+		return false, &Refusal{Reason: ReasonNotAllowed, Message: why}
+	}
+	return taken, nil
+}
+
+// tooLarge refuses a text over the host's limit, or that of the inbox extension it goes to.
+func (m *Module) tooLarge(body string, t Target) *Refusal {
+	host, name, to := 0, "", ""
+	if l := keyMaxBody.Get(m.c.Settings()); !l.Off {
+		host = l.V
+	}
+	var in *manifest.Inbox
+	if isItem(t) {
+		if name = t.Via; name != "" {
+			to = t.Address
+		} else {
+			name, _ = extform.Named(t.Address)
+		}
+		if s, _ := core.Extensions(m.c).Sending(name); to != "" || s.Interface > 1 {
+			in = s.Inbox
+		}
+	}
+	if why := outgoing.TooLarge(len(body), host, name, in, to); why != "" {
+		return &Refusal{Reason: ReasonSize, Message: why}
+	}
+	return nil
+}
+
+// remoteOf is how far a message to the target has come before its extension says more; nil
+// for one that is for no target of an extension's.
+func remoteOf(t Target, now time.Time) *Remote {
+	if t.Type != TargetPerson {
+		return nil
+	}
+	return &Remote{State: RemoteHeld, At: now.UTC()}
 }
 
 // rateKey is what a source's messages are counted under for the rate cap: a
@@ -521,6 +552,10 @@ func (m *Module) rateCount(session string, now time.Time) int {
 
 func (m *Module) rateAdd(session string, now time.Time) {
 	m.sent[session] = append(m.sent[session], now)
+}
+
+func noExtension(name string) *Refusal {
+	return &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("No installed extension %s takes messages; nothing was sent.", name)}
 }
 
 func refuseOtherAccount(to string) *Refusal {

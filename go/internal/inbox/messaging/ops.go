@@ -95,6 +95,33 @@ var Reasons = map[string]Reason{
 
 const reasonWaiting = "waiting"
 
+// The codes of these reasons.
+const (
+	ExtensionRemoved = "extension_removed"
+	NoLongerTaken    = "no_longer_taken" // no entry of the extension's manifest takes it
+)
+
+// failures are the reasons of nestbox's own for which an extension was not given a
+// message, by their codes, in words.
+var failures = map[string]string{
+	ExtensionRemoved: "the extension was removed",
+	NoLongerTaken:    "the extension takes no such message any more",
+}
+
+// FailedText is why a message failed in words: that of a code, or what the extension said.
+func FailedText(reason string) string { return cmp.Or(failures[reason], reason) }
+
+// FailedCode is the code of a reason that an earlier version wrote in words; any other is
+// as it is.
+func FailedCode(reason string) string {
+	for code, text := range failures {
+		if reason == text {
+			return code
+		}
+	}
+	return reason
+}
+
 // Unclaimed is why no session gets a message by itself any more, the session that
 // this is about, and since when.
 type Unclaimed struct {
@@ -142,6 +169,8 @@ type Entry struct {
 	// SenderID is what a reply is sent to: the sending session's id, or an
 	// extension's address; empty for nestbox.
 	SenderID string
+	// Extension is the one that sent it or brought it in; "" for none.
+	Extension string
 	// Target of the message: its type, folder and session.
 	TargetType, TargetFolder, TargetSession string
 	// Session is the session that has the message, Looked those that looked at it,
@@ -527,7 +556,7 @@ func (s *Service) replyTo(call *core.Call, a ReplyArgs, from Sender) {
 		call.Reply(r)
 		return
 	}
-	if name, ok := extform.Named(e.SenderID); ok && r.Next == nil {
+	if name := e.Extension; name != "" && r.Next == nil {
 		call.Reply(fmt.Sprintf("Reply %s to %s, in reply to %s, is kept in the inbox; extension %s takes no such reply.", r.ID, core.Address(s.c, e.From), a.ID, name))
 		return
 	}
@@ -680,7 +709,7 @@ func stateText(e Entry, address func(string) string) string {
 	case e.State == "unread":
 		s = "unread; " + e.Next.Says(time.Local)
 	case e.State == "failed":
-		s = "failed, the extension could not take it: " + e.Reason
+		s = "failed, the extension could not take it: " + FailedText(e.Reason)
 	default:
 		s = e.State
 	}

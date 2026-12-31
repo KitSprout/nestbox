@@ -2,7 +2,6 @@ package handover
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,8 +12,10 @@ import (
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/extform"
+	"nestbox/internal/inbox/outgoing"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/envelope"
 )
 
 // taker installs an extension whose program is the shell script body, run for
@@ -53,8 +54,8 @@ func TestAnItemWaitsForAnExtensionOfAnInterfaceNotRunYet(t *testing.T) {
 	}
 	const command = `, "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`
 	for number, why := range map[string]string{
-		`"interface": 2`: "it asks for messages, which this version of nestbox does not run yet",
-		`"interface": 2, "optional": ["messages"]` + command: "it asks for messages, which this version of nestbox does not run",
+		`"interface": 2, "service": {"run": ["sh"], "channel": "stdio"}`:                                     "it asks for messages.subscribe beside a service's channel, which this version of nestbox does not run yet",
+		`"interface": 2, "optional": ["messages"], "service": {"run": ["sh"], "channel": "stdio"}` + command: "it asks for messages, which this version of nestbox does not run",
 		`"interface": 9`: "interface 9 is not served by this version",
 	} {
 		if err := os.WriteFile(file, []byte(strings.Replace(string(b), extdir.Interface, number, 1)), 0o600); err != nil {
@@ -66,6 +67,82 @@ func TestAnItemWaitsForAnExtensionOfAnInterfaceNotRunYet(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(lay.ExtensionData("ci"), "started")); err == nil {
 		t.Error("its program was started")
+	}
+}
+
+// contracted installs the extension ci written for the contract, with the entries.
+func contracted(t *testing.T, body, entries string) (layout.Layout, Runner, []string) {
+	t.Helper()
+	lay, run, env := taker(t, body)
+	if err := os.WriteFile(filepath.Join(lay.Home, "ci", manifest.File), []byte(`{"interface": 2, "name": "ci", "version": "1.0.0", "brief": "b",
+		"messages": {"subscribe": [`+entries+`]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return lay, run, env
+}
+
+func item(kind, text string) Task {
+	it := outgoing.Item{ID: "msg-1", Senders: []string{"web"}, Item: envelope.Item{Kind: kind, CreatedAt: envelope.Time{Time: start}, Text: text, From: "box/web/3", To: "extension:ci"}}
+	return Task{ID: "msg-1", Extension: "ci", Item: it}
+}
+
+// The number of the manifest in force says in which form an item is given, whatever the
+// extension was when the item was made: the same task to both.
+//
+//gate:slow it starts shell scripts as processes; the time follows the host's load
+func TestAProgramOfTheContractGetsTheEnvelopeAndNestboxItself(t *testing.T) {
+	lay, run, env := contracted(t, `cat > item.json; printf '%s|%s|%s|%s|%s' "$1" "$NESTBOX_EXT_ITEM_ID" "$NESTBOX_EXT_ITEM_KIND" "$NESTBOX_EXT_ITEM_STATE" "${NESTBOX_EXT_ITEM_TEXT-unset}" > vars; printf %s "$PATH" > path`,
+		`{"kind": "state", "state": "read", "run": ["./take.sh", "first"]}, {"kind": "state", "run": ["./take.sh", "second"]}, {"kind": "reply", "from": "web", "run": ["./take.sh", "third"]}`)
+	task := reply()
+	task.Item = outgoing.Item{ID: "msg-1", Item: envelope.Item{Kind: manifest.TakesState, CreatedAt: envelope.Time{Time: start}, ReplyTo: "msg-0", SourceMsgID: "run-41", State: "unclaimed", Reason: "needs_session"}}
+	if o := run(context.Background(), task, env); o.End != extform.Done {
+		t.Fatalf("outcome: %+v", o)
+	}
+	read := func(name string) string {
+		b, _ := os.ReadFile(filepath.Join(lay.ExtensionData("ci"), name))
+		return string(b)
+	}
+	if got, want := read("item.json"), `{"protocol":2,"type":"item","id":"msg-1","kind":"state","created_at":"2026-12-24T09:00:00Z","reply_to":"msg-0","source_msg_id":"run-41","state":"unclaimed","reason":"needs_session"}`+"\n"; got != want {
+		t.Errorf("standard input: %s", got)
+	}
+	if got := read("vars"); got != "second|msg-1|state|unclaimed|unset" {
+		t.Errorf("variables: %q", got)
+	}
+	if got := read("path"); !strings.HasPrefix(got, filepath.Dir(lay.Bin())+":") {
+		t.Errorf("PATH: %q", got)
+	}
+	if o := run(context.Background(), item(manifest.TakesMessage, "x"), env); o.End != extform.Refused || o.Reason != "no_longer_taken" {
+		t.Errorf("a kind without an entry: %+v", o)
+	}
+}
+
+//gate:slow it starts shell scripts as processes; the time follows the host's load
+func TestAProgramThatMisbehavesHoldsNothingUp(t *testing.T) {
+	big := strings.Repeat("x", 1<<20)
+	for name, c := range map[string]struct {
+		body string
+		end  extform.End
+		why  string
+	}{
+		"does not read its input": {"exit 0", extform.Done, ""},
+		"never ends":              {"while :; do sleep 0.05; done", extform.Fault, "it did not end within 300ms"},
+		"prints without a pause":  {"while :; do echo xxxxxxxxxxxxxxxxxxxxxxxx; done", extform.Fault, "it did not end within 300ms"},
+		"says why with a colour":  {`printf 'error: \033[31mno route\nmore' >&2; exit 6`, extform.Later, "[31mno route"},
+	} {
+		_, run, env := contracted(t, c.body, `{"kind": "message", "timeout": "300ms", "run": ["./take.sh"]}`)
+		if name == "does not read its input" {
+			_, run, env = contracted(t, c.body, `{"kind": "message", "run": ["./take.sh"]}`)
+		}
+		if o := run(context.Background(), item(manifest.TakesMessage, big), env); o.End != c.end || o.Reason != c.why {
+			t.Errorf("%s: %+v", name, o)
+		}
+	}
+	lay, run, env := contracted(t, "exit 0", `{"kind": "message", "run": ["./take.sh"]}`)
+	if err := os.Remove(filepath.Join(lay.Home, "ci", "take.sh")); err != nil {
+		t.Fatal(err)
+	}
+	if o := run(context.Background(), item(manifest.TakesMessage, "x"), env); o.End != extform.Later || !o.Unready || o.Reason != "take.sh is missing" {
+		t.Errorf("gone: %+v", o)
 	}
 }
 
@@ -150,16 +227,5 @@ func TestAnItemWaitsWhileItsExtensionCannotRunAndIsDeclinedOnceItTakesNoSuchThin
 		if o := try(); o.End != want {
 			t.Errorf("manifest %.20s: %+v", text, o)
 		}
-	}
-}
-
-func TestATextTooLongForAVariableIsOnStandardInputOnly(t *testing.T) {
-	f := Form{ID: "msg-1", Text: strings.Repeat("x", variableMax+1), From: "a\x00b"}
-	v := f.variables()
-	if len(v) != 1 || v["ID"] != "msg-1" {
-		t.Errorf("variables: %d", len(v))
-	}
-	if b, err := json.Marshal(f); err != nil || len(b) < variableMax {
-		t.Errorf("standard input: %d %v", len(b), err)
 	}
 }

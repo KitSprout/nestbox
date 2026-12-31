@@ -9,12 +9,15 @@ import (
 
 // Silent says why the extension may not send nor say anything of messages now,
 // whatever is kept of it: it rests, or its messages are passed over. "" when it
-// may.
+// may. It is asked by the requests of interface 1.
 func Silent(x *extform.Installed) string {
 	if x.Rests {
 		return x.Problem
 	}
-	return PassedOver(x, manifest.MessagesCapability.Name)
+	if why := PassedOver(x, manifest.MessagesCapability.Name); why != "" || x.Manifest == nil || x.Manifest.Interface < 2 {
+		return why
+	}
+	return "it is written for interface 2, and this request is one of interface 1"
 }
 
 // PassedOver says that a capability it asks for was passed over; "" when it was

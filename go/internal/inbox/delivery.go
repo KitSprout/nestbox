@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/notice"
+	"nestbox/internal/inbox/outgoing"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/reading"
@@ -338,7 +339,15 @@ func (m *Module) plan(open []reach.State) plan.Plan {
 			return err
 		}
 		p, next = v.Plan(), v.Again
-		return m.keep(tx, v, p.Changes)
+		if err := m.keep(tx, v, p.Changes); err != nil || m.from.After(m.c.Now()) {
+			return err
+		}
+		told, err := outgoing.Tell(tx, m.c.Now(), core.Extensions(m.c), func(r stored.Record) (stored.Record, bool) {
+			d, ok := p.Decisions[r.ID]
+			return v.Shown(r, d), ok || r.State != StateUnread
+		})
+		m.stale = m.stale || told > 0 // which is handed over by the next plan
+		return err
 	})
 	m.planning = false
 	now := m.c.Now()

@@ -129,12 +129,15 @@ func (p *parser) interface2(m *Manifest, top map[string]json.RawMessage) {
 		return
 	}
 	for _, c := range capabilities {
-		switch {
-		case !c.has(m) || !c.waits:
+		if !c.has(m) || c.waits == nil {
+			continue
+		}
+		switch waits := c.waits(m); {
+		case len(waits) == 0:
 		case slices.Contains(p.can, c.of.Name):
 			m.skip(c)
 		default:
-			m.NotRun = append(m.NotRun, c.of.Name)
+			m.NotRun = append(m.NotRun, waits...)
 		}
 	}
 	p.together(m, nil) // what was passed over takes with it what cannot be without it

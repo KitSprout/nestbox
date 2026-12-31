@@ -66,7 +66,7 @@ func TestWhatAnExtensionTakesIsReadWithItsEntriesInOrderAndAProgramThatIsMissing
 		{manifest.TakesReply, []string{"web"}, nil, ""},
 		{manifest.TakesStatus, nil, nil, "./take.sh"},
 	} {
-		got, ok := manifest.TakeFor(takes, c.kind, c.senders, c.labels)
+		got, ok := manifest.TakeFor(takes, manifest.Thing{Kind: c.kind, Senders: c.senders, Labels: c.labels})
 		if ok != (c.run != "") || ok && got.Run[0] != c.run {
 			t.Errorf("%+v: %+v %v", c, got, ok)
 		}

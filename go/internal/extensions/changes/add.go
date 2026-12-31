@@ -184,7 +184,12 @@ func sentenceOfAdd(l *looked, x *extform.Installed, from string) string {
 }
 
 // What an extension with an inbox does, in a summary.
-const carries = "it carries messages between this host and people elsewhere"
+func carries(in *manifest.Inbox) string {
+	if len(in.Schemes) > 0 {
+		return "it carries messages between the sessions here and " + extform.TargetsText(in.Schemes)
+	}
+	return "it carries messages between this host and people elsewhere"
+}
 
 // byItself says in a few words what the extension does without being asked.
 func byItself(x *extform.Installed) string {
@@ -196,7 +201,7 @@ func byItself(x *extform.Installed) string {
 		out = append(out, "it gets the report of this host")
 	}
 	if x.Manifest.Inbox != nil {
-		out = append(out, carries)
+		out = append(out, carries(x.Manifest.Inbox))
 	}
 	if s := x.Record.Messages; s != nil && len(s.Folders) > 0 {
 		out = append(out, "it sends messages to "+strings.Join(s.Folders, ", "))

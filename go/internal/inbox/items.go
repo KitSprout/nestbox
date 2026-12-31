@@ -8,9 +8,7 @@ package inbox
 
 import (
 	"errors"
-	"fmt"
 	"slices"
-	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
@@ -20,91 +18,65 @@ import (
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
+	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/outgoing"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/reading"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/ack"
 	"nestbox/internal/store"
 )
 
-// outgoingExpiry is the life of a message for an extension that is not handed
-// over.
-//
-//nestbox:fixed outgoing_expiry
-const outgoingExpiry = 7 * 24 * time.Hour
-
-// forExtension checks a message for the extension name on a host with the names hosts:
-// whether it takes it.
-// A reply to a message of its own is always let through, and kept as read
-// where it takes none.
-func forExtension(tx *store.Tx, hosts []string, d *Draft, name string, s extform.Sending) (taken bool, refusal *Refusal) {
-	_, matches := manifest.TakeFor(s.Subscribe, d.Kind, parties.NamesOf(hosts, d.Source), d.Labels)
+// asked is the draft as an extension looks at it, for itself or for a target.
+func asked(tx *store.Tx, hosts []string, d *Draft, extension string) outgoing.Asked {
+	who := d.Source
+	if d.By != nil {
+		who = *d.By
+	}
+	a := outgoing.Asked{Thing: manifest.Thing{Kind: d.Kind, Senders: parties.NamesOf(hosts, d.Source), Labels: d.Labels},
+		Session: parties.BySession(who), Folder: who.Folder, User: d.By != nil && who.ID == ""}
 	if d.Kind == KindReply {
-		if orig, err := stored.Get(tx, d.ReplyTo); err == nil && orig.Source.Type == SourceExtension && orig.Source.ID == name {
-			return matches, nil
-		}
+		orig, err := stored.Get(tx, d.ReplyTo)
+		a.Own = err == nil && outgoing.Writer(orig) == extension
 	}
-	no := func(format string, a ...any) (bool, *Refusal) {
-		return false, &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf(format, a...)}
-	}
-	switch {
-	case d.Kind != KindMessage || !manifest.Takes(s.Subscribe, KindMessage):
-		return no("Extension %s takes no messages; a session can only reply to a message the extension sent.", name)
-	case !parties.BySession(d.Source) || !s.From.In(d.Source.Folder):
-		return no("Sessions of %s may not send to extension %s; run 'nestbox extensions set %s' in a terminal to allow it.",
-			orNone(d.Source.Folder), name, name)
-	case !matches:
-		return no("Extension %s takes only %s; nothing was sent.", name, manifest.What(s.Subscribe))
-	}
-	return true, nil
+	return a
 }
 
-// lastDay is the end of validity of a message for an extension: its own, or
-// outgoingExpiry when that is earlier.
-func lastDay(own *time.Time, now time.Time) *time.Time {
-	end := now.Add(outgoingExpiry).UTC()
-	if own != nil && own.Before(end) {
-		return own
-	}
-	return &end
-}
-
-// tellEnded tells an extension that takes it what became of a message of its own:
-// a session has it, or it expired. It is told once of a message, and a reply is an
-// item of its own.
+// tellEnded tells an extension of interface 1 that takes it what became of a message of its
+// own: a session has it, or it expired. It is told once of a message, and a reply is an
+// item of its own. One of the contract is told by the plan (outgoing.Tell).
 func (m *Module) tellEnded(tx *store.Tx, r stored.Record) error {
 	if r.Source.Type != SourceExtension || r.State != StateExpired && r.State != StateRead {
 		return nil
 	}
 	s, ok := core.Extensions(m.c).Sending(r.Source.ID)
-	if !ok || !manifest.Takes(s.Subscribe, manifest.TakesStatus) {
+	if !ok || s.Interface > 1 || !manifest.Takes(s.Subscribe, manifest.TakesStatus) {
 		return nil
 	}
 	linked, err := stored.Query(tx, "m.reply_to = ?", r.ID)
 	if err != nil || slices.ContainsFunc(linked, func(l stored.Record) bool { return l.Kind == KindState || r.State == StateRead }) {
 		return err
 	}
-	now := m.c.Now()
-	e := Ended{State: r.State, SourceMsgID: r.SourceMsgID, Reason: "it was read, without a reply until now"}
-	how := "was read"
+	e, how := Ended{State: r.State, SourceMsgID: r.SourceMsgID, Reason: ownRead}, "was read"
 	if r.State == StateExpired {
-		e.Reason, how = "its validity passed", "expired"
+		e.Reason, how = ownExpired, "expired"
 	}
-	it := stored.Record{Message: Message{Schema: schema, ID: "msg-" + logx.NewCID(now), Kind: KindState, Source: Source{Type: SourceNestbox},
-		Target: Target{Type: TargetExtension, Address: r.Source.Address}, CreatedAt: now, ReplyTo: r.ID, Ended: &e, Organization: r.Organization,
-		Body:      fmt.Sprintf("The message to %s %s: %s", form.ToText(r.Message), how, form.FirstWords(r.Body, firstWordsMax)),
-		ExpiresAt: lastDay(nil, now)}}
-	it.State, it.StateChangedAt, it.UnreadSince = StateUnread, now, now
-	it.Step(Step{At: now, What: stepWritten, By: "nestbox", State: StateUnread})
-	if err := stored.Insert(tx, it); err != nil {
-		return err
-	}
-	tx.AfterCommit(func() {
-		m.look()
-	})
-	return nil
+	return m.about(tx, r, r.Source.ID, e, how)
+}
+
+// The words with which interface 1 says how a message of an extension's own ended.
+const (
+	ownRead    = "it was read, without a reply until now"
+	ownExpired = "its validity passed"
+)
+
+// about writes an item that tells the extension of its message r.
+func (m *Module) about(tx *store.Tx, r stored.Record, extension string, e Ended, how string) error {
+	tx.AfterCommit(m.look)
+	return stored.Insert(tx, outgoing.About(m.c.Now(), r, extension, e, how))
 }
 
 // saveEnding saves the status of a message whose state changed, and tells
@@ -116,9 +88,29 @@ func (m *Module) saveEnding(tx *store.Tx, r stored.Record) error {
 	return m.tellEnded(tx, r)
 }
 
-// statusDone is what an extension's program is told of a message of its own that a
-// session has, in an item of the kind status.
+// statusDone is what the program of an extension of interface 1 is told of a message of its
+// own that a session has, in an item of the kind status.
 const statusDone = "done"
+
+// formerState puts a new state in the words of interface 1: of a message that the extension
+// sent itself how it ended, in the kind status, and of one that it brought in the state.
+// What these do not have is an item that it does not take.
+func formerState(t *handover.Task, r stored.Record, orig *stored.Record) {
+	e := r.Ended
+	if e == nil {
+		return
+	}
+	t.Form.State, t.Form.SourceMsgID = e.State, e.SourceMsgID
+	switch own := e.Reason == ownRead || e.Reason == ownExpired || orig != nil && orig.Source.Type == SourceExtension; {
+	case own && (e.State == StateRead || e.State == StateExpired):
+		t.Kind, t.Form.Kind, t.Form.Reason = manifest.TakesStatus, manifest.TakesStatus, ownExpired
+		if e.State == StateRead {
+			t.Form.State, t.Form.Reason = statusDone, ownRead
+		}
+	case own || !slices.Contains(handedBack, e.State):
+		t.Kind = ""
+	}
+}
 
 // itemSide is the inbox as the handover package sees it.
 type itemSide struct{ m *Module }
@@ -130,9 +122,13 @@ func itemsWhere(states ...string) (string, []any) {
 	return w + " AND m.target_type IN (?, ?)", append(args, TargetExtension, TargetPerson)
 }
 
-// isItem says whether a message to t is handed to an extension's program: one
-// to the extension, or to a person it carries messages to.
-func isItem(t Target) bool { return t.Type == TargetExtension || t.Type == TargetPerson }
+// isItem says whether a message to t is handed to an extension.
+func isItem(t Target) bool { return outgoing.Is(t) }
+
+// AcknowledgedBy has take get what an extension says of an item.
+func (s itemSide) AcknowledgedBy(take func(name, id string, said ack.Said) bool) {
+	core.Extensions(s.m.c).AcknowledgedBy(take)
+}
 
 func (s itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
 	r, err := stored.Get(tx, id)
@@ -143,44 +139,50 @@ func (s itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
 		return handover.Task{}, false, err
 	}
 	name, _ := reading.Receiver(r)
-	t := handover.Task{ID: r.ID, Extension: name, Kind: r.Kind, Senders: parties.NamesOf(records.Hosts(s.m.c, tx), r.Source), Labels: r.Labels,
-		Form: handover.Form{Schema: handover.FormSchema, ID: r.ID, Kind: r.Kind, At: r.CreatedAt.UTC(), Text: r.Body, ReplyTo: r.ReplyTo}}
-	switch r.Kind {
-	case KindState:
-		if r.Ended != nil {
-			t.Form.State, t.Form.Reason, t.Form.SourceMsgID = r.Ended.State, r.Ended.Reason, r.Ended.SourceMsgID
-			if r.Ended.Reason != "" { // of a message of its own, which it knows by the words of its interface
-				t.Kind, t.Form.Kind = manifest.TakesStatus, manifest.TakesStatus
-				if r.Ended.State == StateRead {
-					t.Form.State = statusDone
-				}
-			}
-		}
-	default:
+	var orig *stored.Record
+	if o, err := stored.Get(tx, r.ReplyTo); err == nil {
+		orig = &o
+	} else if !errors.Is(err, stored.ErrNoMessage) {
+		return handover.Task{}, false, err
+	}
+	hosts := records.Hosts(s.m.c, tx)
+	_, titles := records.SessionNames(s.m.c, tx)
+	t := handover.Task{ID: r.ID, Extension: name, Item: outgoing.Of(r, orig, name, hosts, titles)}
+	t.Kind, t.Senders, t.Labels = t.Item.Kind, parties.NamesOf(hosts, r.Source), r.Labels
+	t.Form = handover.Form{Schema: handover.FormSchema, ID: r.ID, Kind: t.Kind, At: r.CreatedAt.UTC(), Text: r.Body, ReplyTo: r.ReplyTo}
+	if r.Kind == KindState {
+		formerState(&t, r, orig)
+	} else {
 		t.Form.From, t.Form.To, t.Form.Title, t.Form.Labels = form.FromText(r.Message), form.ToText(r.Message), r.Title, r.Labels
-		if orig, err := stored.Get(tx, r.ReplyTo); r.Kind == KindReply && err == nil {
-			t.Form.SourceMsgID = orig.SourceMsgID
-		}
+		t.Form.ReplyTo, t.Form.SourceMsgID = t.Item.ReplyTo, t.Item.SourceMsgID
 	}
 	return t, true, nil
 }
 
-// end ends the extension's item in state and says whether it did: not when
-// it ended otherwise or was handed over to somebody else meanwhile. One whose
-// validity passed while its program ran and took it is read all the same.
-func (s itemSide) end(tx *store.Tx, t handover.Task, state, note string) (bool, error) {
+// held is the item as it is now; false when it is gone, or was handed over to somebody else
+// since it was given to the extension.
+func (s itemSide) held(tx *store.Tx, t handover.Task) (stored.Record, bool, error) {
 	r, err := stored.Get(tx, t.ID)
-	switch {
-	case errors.Is(err, stored.ErrNoMessage):
-		return false, nil
-	case err != nil:
+	if errors.Is(err, stored.ErrNoMessage) {
+		return r, false, nil
+	}
+	name, _ := reading.Receiver(r)
+	return r, err == nil && name == t.Extension && (r.Kind == KindState || form.ToText(r.Message) == t.Item.To), err
+}
+
+// end ends the extension's item in state and says whether it did: not when it ended
+// otherwise meanwhile. One whose validity passed while its program ran and took it is read
+// all the same.
+func (s itemSide) end(tx *store.Tx, t handover.Task, state, note string) (bool, error) {
+	r, ok, err := s.held(tx, t)
+	if !ok || r.HasEnded() && (r.State != StateExpired || state != StateRead) {
 		return false, err
-	case func() bool { n, _ := reading.Receiver(r); return n != t.Extension }(),
-		r.HasEnded() && (r.State != StateExpired || state != StateRead):
-		return false, nil
 	}
 	r.SetState(state, "nestbox", s.m.c.Now(), note)
-	return true, s.m.saveStatus(tx, r)
+	if err := s.m.saveStatus(tx, r); err != nil {
+		return true, err
+	}
+	return true, outgoing.ByItself(tx, r, t.Extension)
 }
 
 func (s itemSide) HandedOver(tx *store.Tx, t handover.Task) error {
@@ -198,8 +200,11 @@ func (s itemSide) GivenUp(tx *store.Tx, t handover.Task, reason string) error {
 }
 
 func (s itemSide) Declined(tx *store.Tx, t handover.Task, reason string) error {
-	_, err := s.end(tx, t, StateFailed, reason)
-	return err
+	r, ok, err := s.held(tx, t)
+	if !ok || r.HasEnded() {
+		return err
+	}
+	return s.m.takeOut(tx, r, reason)
 }
 
 // Environ is the environment that services inherit.
@@ -230,7 +235,7 @@ func (m *Module) settleFailure(name string) {
 	failed := 0
 	err := m.c.Tx(func(tx *store.Tx) error {
 		w, args := itemsWhere(StateFailed)
-		list, err := stored.Query(tx, w+" AND (m.target_address = ? OR m.target_type = ? AND m.via = ?)",
+		list, err := stored.Query(tx, w+" AND (m.target_address = ? OR m.target_type = ? AND m.target_via = ?)",
 			append(args, extform.Address(name), TargetPerson, name)...)
 		failed = len(list)
 		return err
@@ -280,22 +285,21 @@ func (m *Module) takeBack() {
 		if err != nil {
 			return err
 		}
+		x := core.Extensions(m.c)
 		for _, r := range list {
 			name, _ := reading.Receiver(r)
-			if !core.Extensions(m.c).Gone(name) && (r.Target.Type != TargetPerson || m.inboxNamed(name)) {
-				continue
-			}
-			if r.Kind == KindState {
-				if err := tables.Remove(tx, r.ID); err != nil {
-					return err
+			s, known := x.Sending(name)
+			why := messaging.NoLongerTaken
+			switch {
+			case x.Gone(name):
+				if !slices.ContainsFunc(x.Versions(), func(v installed.Versions) bool { return v.Name == name }) {
+					why = messaging.ExtensionRemoved
 				}
+			case r.Target.Type == TargetPerson && known && s.Inbox == nil:
+			default:
 				continue
 			}
-			r.SetState(StateFailed, "nestbox", m.c.Now(), noteExtensionRemoved)
-			if r.Target.Type == TargetPerson {
-				r.Remote = &Remote{State: "failed", At: m.c.Now().UTC(), Note: "the extension was removed"}
-			}
-			if err := m.saveStatus(tx, r); err != nil {
+			if err := m.takeOut(tx, r, why); err != nil {
 				return err
 			}
 		}
@@ -306,8 +310,19 @@ func (m *Module) takeBack() {
 	}
 }
 
-// noteExtensionRemoved is why the items of a removed extension failed.
-const noteExtensionRemoved = "the extension was removed"
+// takeOut ends an item that its extension does not get any more: a message or a reply
+// failed with the reason, a code, and what nestbox itself had to tell the extension is
+// deleted.
+func (m *Module) takeOut(tx *store.Tx, r stored.Record, why string) error {
+	if r.Kind == KindState {
+		return tables.Remove(tx, r.ID)
+	}
+	r.SetState(StateFailed, "nestbox", m.c.Now(), why)
+	if r.Target.Type == TargetPerson {
+		r.Remote = &Remote{State: "failed", At: m.c.Now().UTC(), Note: messaging.FailedText(why)}
+	}
+	return m.saveStatus(tx, r)
+}
 
 // startHandover starts handing items over.
 func (m *Module) startHandover(c core.Core) {

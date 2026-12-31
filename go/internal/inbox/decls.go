@@ -92,7 +92,7 @@ const (
 	ReasonTargetAmbiguous = "target_ambiguous"
 	// ReasonExtensionRemoved: a reply to a message of an inbox extension
 	// that was removed.
-	ReasonExtensionRemoved = "extension_removed"
+	ReasonExtensionRemoved = messaging.ExtensionRemoved
 )
 
 // Settings keys of the inbox and of sending.

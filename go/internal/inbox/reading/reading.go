@@ -331,7 +331,7 @@ func (v *View) AnswerTo(r stored.Record) *extform.Next {
 		x.From = items.Sender{Extension: name}
 	case parties.TargetPerson:
 		person, _, _ := strings.Cut(r.Target.Address, "/") // the answer names the person alone
-		x.From = items.Sender{Extension: r.Via, Target: person}
+		x.From = items.Sender{Extension: r.Target.Via, Target: person}
 	default:
 		x.From = items.Sender{Folder: r.Target.Folder}
 	}
@@ -354,7 +354,7 @@ func Receiver(r stored.Record) (string, bool) {
 	case parties.TargetExtension:
 		return extform.Named(r.Target.Address)
 	case parties.TargetPerson:
-		return r.Via, r.Via != ""
+		return r.Target.Via, r.Target.Via != ""
 	}
 	return "", false
 }

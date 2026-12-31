@@ -40,7 +40,7 @@ func samples(t *testing.T, number int) []string {
 func built(t *testing.T) {
 	was := slices.Clone(capabilities)
 	for i := range capabilities {
-		capabilities[i].waits = false
+		capabilities[i].waits = nil
 	}
 	t.Cleanup(func() { copy(capabilities, was) })
 }
@@ -427,7 +427,8 @@ func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
 			continue
 		}
 		var me *ManifestError
-		if !errors.As(err, &me) || !me.Rests || m != nil || !strings.Contains(err.Error(), c.Name) ||
+		part := map[string]string{"messages": "messages.send and messages.subscribe with the kind event", "inbox": "messages.send and messages.subscribe without run", "fetch": "messages.send and fetch"}[c.Name]
+		if !errors.As(err, &me) || !me.Rests || m != nil || part == "" || !strings.Contains(err.Error(), part) ||
 			!strings.HasPrefix(err.Error(), "it asks for ") || !strings.HasSuffix(err.Error(), ", which this version of nestbox does not run yet") {
 			t.Errorf("%s: %v, %+v", c.Name, err, m)
 		}
@@ -447,6 +448,63 @@ func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
 	m, err = load(extdir.Head("notes", "1.0.0", "b") + `, "service": {"run": ["sh"]}, "messages": {"send": "s"}, "report": {"every": "1h", "run": ["sh"]}}`)
 	if err != nil || m.Service == nil || m.Messages == nil || m.Report == nil || len(m.NotRun)+len(m.Skipped) > 0 {
 		t.Errorf("interface 1: %+v, %v", m, err)
+	}
+}
+
+// Of the messages a program for each item is run, with an inbox too; each other part has the
+// whole extension rest, or its messages passed over where it can do without them.
+func TestTheMessagesOfInterface2AreRunWhereAProgramTakesEachItem(t *testing.T) {
+	const run, inbox = `"run": ["sh"]`, `, "inbox": {"schemes": [{"scheme": "ticket", "names": ["ticket", "tickets"]}]}`
+	entries := func(kinds ...string) string {
+		var out []string
+		for _, k := range kinds {
+			out = append(out, `{"kind": "`+k+`", `+run+`}`)
+		}
+		return `, "messages": {"subscribe": [` + strings.Join(out, ", ") + `]}`
+	}
+	for name, c := range map[string]struct{ text, waits string }{
+		"each kind that is run":            {entries("message", "reply", "state"), ""},
+		"with an inbox":                    {entries("message") + inbox, ""},
+		"beside a service without channel": {entries("message") + `, "service": {"run": ["sh"]}`, ""},
+		"beside one with a channel":        {entries("message") + `, "service": {"run": ["sh"], "channel": "stdio"}`, "messages.subscribe beside a service's channel"},
+		"an entry without run":             {`, "messages": {"subscribe": [{"kind": "message"}, {"kind": "reply", ` + run + `}]}`, "messages.subscribe without run"},
+		"events":                           {`, "messages": {"subscribe": [{"kind": "event", "code": "folder_down", ` + run + `}]}`, "messages.subscribe with the kind event"},
+		"send":                             {`, "messages": {"send": "news"}`, "messages.send"},
+	} {
+		m, err := Parse([]byte(two(c.text)), "0.5.0")
+		if err != nil || m.Messages == nil || strings.Join(m.NotRun, "|") != c.waits {
+			t.Errorf("%s: %+v, %v", name, m, err)
+			continue
+		}
+		takes, in, number := TakenUp(two(c.text))
+		if number != 2 || len(takes) != len(m.Messages.Subscribe) || (in == nil) != (m.Inbox == nil) {
+			t.Errorf("%s, once it was taken up: %+v %+v %d", name, takes, in, number)
+		}
+		m, err = Parse([]byte(two(`, "optional": ["messages", "inbox"], "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`+c.text)), "0.5.0")
+		if err != nil || (m.Messages == nil) != (c.waits != "") || len(m.NotRun) > 0 {
+			t.Errorf("%s, where it can do without: %+v, %v", name, m, err)
+		}
+		if takes, _, _ = TakenUp(two(`, "optional": ["messages", "inbox"]` + c.text)); (takes == nil) != (c.waits != "") {
+			t.Errorf("%s, passed over and taken up: %+v", name, takes)
+		}
+	}
+	for text, number := range map[string]int{`{`: 0, `{"interface": 9, "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}}`: 9, two(""): 2} {
+		if takes, in, got := TakenUp(text); takes != nil || in != nil || got != number {
+			t.Errorf("%s: %+v %+v %d", text, takes, in, got)
+		}
+	}
+}
+
+func TestAnEntryOfTheKindStateTakesTheStatesItNames(t *testing.T) {
+	takes := []Take{{Kind: TakesState, State: []string{StateRead, StateExpired}, Run: []string{"a"}}, {Kind: TakesState, State: []string{StateDeleted}, Run: []string{"b"}}, {Kind: TakesReply, Run: []string{"c"}}}
+	for state, want := range map[string]string{StateRead: "a", StateDeleted: "b", StateUnclaimed: ""} {
+		got, ok := TakeFor(takes, Thing{Kind: TakesState, State: state})
+		if ok != (want != "") || ok && got.Run[0] != want {
+			t.Errorf("%s: %+v", state, got)
+		}
+	}
+	if _, ok := TakeFor([]Take{{Kind: TakesState}}, Thing{Kind: TakesState, State: StateUnclaimed}); !ok {
+		t.Error("an entry that names none does not take every state")
 	}
 }
 

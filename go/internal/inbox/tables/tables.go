@@ -151,6 +151,16 @@ ALTER TABLE inbox_progress_next RENAME TO inbox_progress;
 CREATE TRIGGER inbox_progress_gone AFTER DELETE ON inbox_messages BEGIN DELETE FROM inbox_progress WHERE msg_id = old.id; END;`},
 	// What the user knows a message again by, where its sender gave it.
 	{Version: 5, SQL: `ALTER TABLE inbox_messages ADD COLUMN title TEXT NOT NULL DEFAULT '';`},
+	// The extension that carries a message to a target of its own, apart from the one that
+	// brought it in (via): one can be handed over to a target of another. told is the state
+	// that the extension which wrote a message was told of last; what is not told yet is
+	// looked for each time that something changed.
+	{Version: 6, SQL: `
+ALTER TABLE inbox_messages ADD COLUMN target_via TEXT NOT NULL DEFAULT '';
+UPDATE inbox_messages SET target_via = via WHERE target_type = 'person';
+ALTER TABLE inbox_history ADD COLUMN told TEXT NOT NULL DEFAULT '';
+UPDATE inbox_history SET told = state;
+CREATE INDEX inbox_history_untold ON inbox_history (msg_id) WHERE told != state;`},
 }
 
 // MS is a time as the tables keep it, in milliseconds; 0 for none.
@@ -438,6 +448,12 @@ func KeepItems(tx *store.Tx, now time.Time, keys []ItemKey) error {
 		}
 	}
 	return nil
+}
+
+// SetToldState records the state that the extension which wrote a message was told of.
+func SetToldState(tx *store.Tx, id, state string) error {
+	_, err := tx.Exec(`UPDATE inbox_history SET told = ? WHERE msg_id = ?`, state, id)
+	return err
 }
 
 // Count is the number of messages held.

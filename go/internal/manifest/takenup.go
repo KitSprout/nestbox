@@ -2,32 +2,52 @@ package manifest
 
 import (
 	"encoding/json"
-	"nestbox/internal/releases"
 	"time"
+
+	"nestbox/internal/releases"
 )
 
 // TakenUp reads of the text of a manifest, as it was when the user last agreed to it,
 // what the extension takes from the inbox and what an inbox extension carries. That
 // counts until the user agrees to another, also while the file is broken or gone. It is
-// lenient: what does not read is not there.
-func TakenUp(text string) ([]Take, *Inbox) {
+// lenient: what does not read is not there. number is that of the interface it is written
+// for.
+func TakenUp(text string) (takes []Take, in *Inbox, number int) {
 	var top struct {
 		Interface int
 		Messages  json.RawMessage
 		Inbox     json.RawMessage
 	}
-	if json.Unmarshal([]byte(text), &top) != nil || top.Interface > 1 || len(top.Messages) == 0 {
-		return nil, nil // of interface 2 nothing is handed over yet
+	if json.Unmarshal([]byte(text), &top) != nil || top.Interface > Interface || len(top.Messages) == 0 {
+		return nil, nil, top.Interface
+	}
+	if top.Interface > 1 {
+		m := takenUp2(text)
+		if m.Messages == nil {
+			return nil, nil, top.Interface
+		}
+		return m.Messages.Subscribe, m.Inbox, top.Interface
 	}
 	p := &parser{number: 1}
 	m := &Manifest{Messages: p.messages(top.Messages)}
 	if m.Messages == nil {
-		return nil, nil
+		return nil, nil, 1
 	}
 	if len(top.Inbox) == 0 {
-		return m.Messages.Subscribe, nil
+		return m.Messages.Subscribe, nil, 1
 	}
-	return m.Messages.Subscribe, p.inbox(top.Inbox, m)
+	return m.Messages.Subscribe, p.inbox(top.Inbox, m), 1
+}
+
+// takenUp2 reads the capabilities of a text of interface 2, as far as they read, without
+// those that the extension can do without and this nestbox passes over.
+func takenUp2(text string) *Manifest {
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(text), &fields) // an object: it was read before
+	m, p := &Manifest{Interface: Interface}, &parser{number: Interface}
+	p.optional(m, fields, nil)
+	p.interface2(m, fields)
+	return m
 }
 
 // Said reads of the text of a manifest its version and what the extension is for, whatever

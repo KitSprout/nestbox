@@ -72,18 +72,19 @@ func Hand(ctx context.Context, lay layout.Layout, h extform.Handing, row func(na
 		return *not
 	}
 	x, host, run, limit := of.x, of.host, of.run, of.limit
-	input := h.Input
-	if h.Form != nil {
-		var err error
-		if input, err = h.Form(x.Manifest.Interface); err != nil {
-			return extform.Outcome{End: extform.Fault, Reason: err.Error()}
-		}
+	input, err := h.Form(x.Manifest.Interface)
+	if err != nil {
+		return extform.Outcome{End: extform.Fault, Reason: err.Error()}
 	}
 	if x.Manifest.Interface > 1 { // it can answer with nestbox api
 		environ = extrun.FirstInPath(environ, []string{filepath.Dir(lay.Bin())})
 	}
+	var item map[string]string
+	if h.Item != nil {
+		item = h.Item(x.Manifest.Interface)
+	}
 	res, err := Run{Layout: lay, Ext: x, Command: manifest.Command{Run: run}, Caller: ByNestbox, Dir: lay.ExtensionData(h.Extension), Environ: environ,
-		Stdin: bytes.NewReader(input), Item: h.Item, Apart: true, Timeout: limit, Clock: clk, LookPath: host.LookPath}.Do(ctx)
+		Stdin: bytes.NewReader(input), Item: item, Apart: true, Timeout: limit, Clock: clk, LookPath: host.LookPath}.Do(ctx)
 	if res.KillErr != nil {
 		h.Log.WarnErr("extension.run", logx.Code(res.KillErr, "kill_failed"), "what the extension's program had started could not be ended", "extension", h.Extension)
 	}
@@ -92,7 +93,7 @@ func Hand(ctx context.Context, lay layout.Layout, h extform.Handing, row func(na
 
 // outcome reads how a run ended.
 func outcome(res extrun.Result, err error, limit time.Duration) extform.Outcome {
-	why := ack.Reason(res.Reason())
+	why := ack.Line(res.Reason())
 	var over *extrun.OutputError
 	switch {
 	case errors.As(err, &over): // it ended with 0; what it prints is not used

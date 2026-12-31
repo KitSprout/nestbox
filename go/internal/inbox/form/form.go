@@ -26,8 +26,8 @@ const (
 	targetNone    = "none"
 )
 
-// personTitle is how a list names a person who wrote.
-func personTitle(m Message) string {
+// PersonTitle is how a list names a person who wrote.
+func PersonTitle(m Message) string {
 	if m.Source.Type != sourcePerson {
 		return ""
 	}
@@ -60,6 +60,9 @@ type Target struct {
 	// session's id for a session. Neither is part of the format.
 	Folder  string `json:"-"`
 	Session string `json:"-"`
+	// Via is the extension that registered the address, for a target of one's; it is no
+	// part of the format either.
+	Via string `json:"-"`
 }
 
 // Message is the message format: the base of everything in the inbox.
@@ -163,6 +166,9 @@ type Status struct {
 	Answered      bool     `json:"-"`
 	Notices       []string `json:"-"`
 	TargetRemoved bool     `json:"target_removed,omitempty" doc:"whether its folder has left the list"`
+	// Told is the state that the extension which wrote it was told of last; "" while that
+	// is what it knows from the writing.
+	Told string `json:"-"`
 	// Remote is the progress of a message to a person; nil for any other.
 	Remote *Remote `json:"remote" doc:"for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, unclaimed, read, done, answered or failed), at and note; null for any other"`
 	Steps  []Step  `json:"history,omitempty" doc:"what happened to it, the earliest first"`
@@ -227,6 +233,9 @@ func (s Step) shownNote(out decl.Out) string {
 	if from, to, is := strings.Cut(s.Note, handedOver); is && s.What == StepReassigned {
 		return HandedOver(out.Address(from), out.Address(to))
 	}
+	if s.State == StateFailed {
+		return messaging.FailedText(s.Note)
+	}
 	return s.Note
 }
 
@@ -289,7 +298,7 @@ func (s Step) says(by, note string) string {
 func (r Row) WithNames(addresses, titles map[string]string) Row {
 	r.FromTitle = titles[r.Source.ID]
 	if r.Source.Type == sourcePerson {
-		r.FromTitle = personTitle(r.Message)
+		r.FromTitle = PersonTitle(r.Message)
 	}
 	return r.WithAddresses(addresses)
 }
@@ -412,8 +421,8 @@ func FirstWords(s string, max int) string {
 
 // Ended says how an extension's own message ended.
 type Ended struct {
-	State       string `json:"state" doc:"read, expired or deleted"`
-	Reason      string `json:"reason" doc:"why"`
+	State       string `json:"state" doc:"unclaimed, unread, read, expired or deleted"`
+	Reason      string `json:"reason" doc:"why; for unclaimed the word that a message's own unclaimed has"`
 	SourceMsgID string `json:"source_msg_id,omitempty" doc:"the extension's own id of the message"`
 }
 

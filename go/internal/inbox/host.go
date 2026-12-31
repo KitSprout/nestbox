@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/core/records"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/outgoing"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/reading"
 	"nestbox/internal/inbox/stored"
@@ -145,12 +146,12 @@ func entryOf(c core.Core, tx *store.Tx, r stored.Record, v *view, decided map[st
 	case SourceSession, SourceFolder:
 		e.SenderID = r.Source.ID
 	case SourceExtension, SourcePerson:
-		e.SenderID = r.Source.Address
+		e.SenderID, e.Extension = r.Source.Address, outgoing.Writer(r)
 	}
 	e.NotSupported = notSupported(r.Steps)
 	for _, s := range r.Steps {
 		if r.State == StateFailed && s.What == stepState && s.State == StateFailed {
-			e.Reason = s.Note
+			e.Reason = messaging.FailedCode(s.Note)
 		}
 	}
 	replies, err := stored.Query(tx, "m.reply_to = ? AND m.kind = ?", r.ID, KindReply)

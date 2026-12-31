@@ -51,19 +51,26 @@ func itemLimit(given time.Duration) time.Duration {
 	return ItemTimeout
 }
 
-// Matches says whether the entry takes an item of kind from a sender with
-// any of the names senders, with labels.
-func (t Take) Matches(kind string, senders, labels []string) bool {
+// Thing is an item as the entries look at it.
+type Thing struct {
+	Kind string
+	// Senders are the names that an entry's from can give its sender by.
+	Senders, Labels []string
+	State           string // the new state, of the kind state
+}
+
+// Matches says whether the entry takes the item.
+func (t Take) Matches(x Thing) bool {
 	one := func(want, have []string) bool {
 		return len(want) == 0 || slices.ContainsFunc(want, func(w string) bool { return slices.Contains(have, w) })
 	}
-	return t.Kind == kind && one(t.From, senders) && one(t.Label, labels)
+	return t.Kind == x.Kind && one(t.From, x.Senders) && one(t.Label, x.Labels) && (x.State == "" || one(t.State, []string{x.State}))
 }
 
 // TakeFor is the first of takes that matches an item.
-func TakeFor(takes []Take, kind string, senders, labels []string) (Take, bool) {
+func TakeFor(takes []Take, x Thing) (Take, bool) {
 	for _, t := range takes {
-		if t.Matches(kind, senders, labels) {
+		if t.Matches(x) {
 			return t, true
 		}
 	}

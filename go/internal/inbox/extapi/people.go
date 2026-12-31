@@ -428,27 +428,19 @@ func Elsewhere(list []extform.InboxExtension, to string) string {
 	return ""
 }
 
-// MayWrite says why a sender may not write to the target address through x; "" when it
-// may. A session of folder may where the extension's row allows the folder
-// and an entry of the kind message takes the sender, by its names, and labels.
-func MayWrite(x extform.InboxExtension, address string, session bool, folder string, names, labels []string) string {
-	if !session || !x.Sending.From.In(folder) {
-		if folder == "" {
-			folder = "none"
+// TargetOf is what the target of the address is, by the extension's declaration in, such as
+// person; TargetsOf is the same of several.
+func TargetOf(in *manifest.Inbox, address string) string { return namesOf(in, address)[0] }
+
+func TargetsOf(in *manifest.Inbox, address string) string { return namesOf(in, address)[1] }
+
+func namesOf(in *manifest.Inbox, address string) []string {
+	if at, ok := manifest.TargetOf(address); ok {
+		if s, ok := in.Scheme(at.Scheme); ok && len(s.Names) == 2 {
+			return s.Names
 		}
-		whom := "targets"
-		if at, ok := manifest.TargetOf(address); ok {
-			if s, ok := x.Inbox.Scheme(at.Scheme); ok {
-				whom = s.Names[1]
-			}
-		}
-		return fmt.Sprintf("Sessions of %s may not write to %s through extension %s; run 'nestbox extensions set %s' "+
-			"in a terminal to allow it.", folder, whom, x.Name, x.Name)
 	}
-	if _, ok := manifest.TakeFor(x.Sending.Subscribe, manifest.TakesMessage, names, labels); !ok {
-		return fmt.Sprintf("Extension %s takes only %s; nothing was sent.", x.Name, manifest.What(x.Sending.Subscribe))
-	}
-	return ""
+	return []string{"target", "targets"}
 }
 
 // Title is how a list names a person who wrote: their title or name, with

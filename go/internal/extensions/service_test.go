@@ -369,7 +369,7 @@ func TestAServiceOfAnExtensionThatIsNotRunYetIsStoppedAndHeld(t *testing.T) {
 	}
 	write(strings.Replace(string(was), extdir.Interface, `"interface": 2, "messages": {"send": "s"}`, 1))
 	stopped("asking for messages on interface 2")
-	if e := w.listed(); e.State != "problem" || e.Reason != "it asks for messages, which this version of nestbox does not run yet" {
+	if e := w.listed(); e.State != "problem" || e.Reason != "it asks for messages.send, which this version of nestbox does not run yet" {
 		t.Errorf("it is listed as %s: %s", e.State, e.Reason)
 	}
 	write("{")

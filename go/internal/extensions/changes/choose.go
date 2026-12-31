@@ -207,7 +207,7 @@ func (c Chooser) messages(rec *extform.Record, w extform.Wanted) error {
 	if rec.Messages == nil { // nobody was asked about them so far
 		s.From = extform.TakesFrom(c.M)
 	}
-	s.Subscribe, s.Inbox = m.Subscribe, c.M.Inbox
+	s = s.Agreed(c.M)
 	if (want.Folders != nil || want.Handling != "" || want.Task != "") && m.Send == "" {
 		return fmt.Errorf("%s sends no messages of its own, so messages has senders alone", c.Name)
 	}

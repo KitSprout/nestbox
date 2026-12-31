@@ -70,3 +70,21 @@ func TestASessionsTitleIsOneLineAndNoneWhereItOnlyRepeatsTheAddress(t *testing.T
 		}
 	}
 }
+
+// A reason of nestbox's own is a code, which the texts have in words, also where an earlier
+// version kept the words; what an extension said stays as it is.
+func TestWhyAMessageFailedIsACodeOrWhatTheExtensionSaid(t *testing.T) {
+	for kept, c := range map[string][2]string{
+		"no_longer_taken":           {"no_longer_taken", "the extension takes no such message any more"},
+		"the extension was removed": {"extension_removed", "the extension was removed"},
+		"no route":                  {"no route", "no route"},
+	} {
+		e := Entry{State: "failed", Reason: FailedCode(kept)}
+		if r := e.row(); r.Reason == nil || *r.Reason != c[0] {
+			t.Errorf("%s: the reason is %v", kept, r.Reason)
+		}
+		if got := stateText(e, func(a string) string { return a }); got != "failed, the extension could not take it: "+c[1] {
+			t.Errorf("%s: %s", kept, got)
+		}
+	}
+}

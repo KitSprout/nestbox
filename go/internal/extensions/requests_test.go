@@ -87,9 +87,9 @@ func newAsks(t *testing.T) *asks {
 			extform.Record{Settings: map[string]string{"loud": manifest.On}, Report: &manifest.ReportChoice{On: true, Every: time.Hour}})
 		place(t, lay, "former", strings.Replace(two, "2", "1", 1)+`"former"`+withCommand+`]}`, extform.Record{})
 		place(t, lay, "rests", two+`"rests", "service": {"run": ["sh"]}}`, extform.Record{})
-		place(t, lay, "carries", two+`"carries", "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}, "inbox": {"schemes": [
+		place(t, lay, "carries", two+`"carries", "messages": {"subscribe": [{"kind": "message"}]}, "inbox": {"schemes": [
 			{"scheme": "person", "names": ["person", "people"]}, {"scheme": "host", "names": ["computer", "computers"], "folders": true}]}}`, extform.Record{})
-		place(t, lay, "passes", two+`"passes", "optional": ["messages", "inbox"], "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}, "inbox": {"schemes": [
+		place(t, lay, "passes", two+`"passes", "optional": ["messages", "inbox"], "messages": {"subscribe": [{"kind": "message"}]}, "inbox": {"schemes": [
 			{"scheme": "person", "names": ["person", "people"]}]}`+withCommand+`]}`, extform.Record{})
 		place(t, lay, "well", two+`"well", "health": {"run": ["sh"]}`+withCommand+`]}`, extform.Record{})
 		place(t, lay, "odd", two+`"odd", "service": {"runs": ["sh"]}}`, extform.Record{})
@@ -306,8 +306,8 @@ func TestEveryRefusalHasItsCodeAndTheIDOfWhatWasAsked(t *testing.T) {
 	}
 }
 
-// The capabilities of an inbox extension do not run yet, so it rests; what it registers and
-// what was chosen for it is answered all the same.
+// It asks for something that does not run yet, so it rests; what it registers and what was
+// chosen for it is answered all the same.
 func TestAnInboxExtensionRegistersItsTargetsByTheirSchemesAndIsToldWhatWasLeftOut(t *testing.T) {
 	t.Parallel()
 	w := newAsks(t)
@@ -345,7 +345,7 @@ func TestAnInboxExtensionRegistersItsTargetsByTheirSchemesAndIsToldWhatWasLeftOu
 	if got := targets(); got != `{`+hosts+`}` {
 		t.Errorf("after an empty list and a start: %s", got)
 	}
-	if e := w.state("carries"); !strings.HasPrefix(e, "problem it asks for messages and inbox") {
+	if e := w.state("carries"); !strings.HasPrefix(e, "problem it asks for messages.subscribe without run, which") {
 		t.Errorf("it is run: %s", e)
 	}
 }

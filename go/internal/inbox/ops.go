@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
+	"nestbox/internal/inbox/outgoing"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/reading"
@@ -24,6 +25,7 @@ import (
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 )
@@ -395,7 +397,7 @@ func (m *Module) mark(call *core.Call, a MarkArgs) {
 		}
 		r.SetState(StateUnread, by, m.c.Now(), "")
 		if isItem(r.Target) {
-			r.ExpiresAt = lastDay(nil, m.c.Now()) // it is handed over anew
+			r.ExpiresAt = outgoing.LastDay(nil, m.c.Now()) // it is handed over anew
 		}
 		return nil, m.begunAnew(tx, r.ID, call.Caller.Class == decl.Terminal) // what was begun with it counts no more
 	})
@@ -478,7 +480,13 @@ func (m *Module) reassignOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	records.WithLogin(m.c, call, func() { m.reassign(call, a) })
+	next := func() { records.WithLogin(m.c, call, func() { m.reassign(call, a) }) }
+	if _, ok := manifest.TargetOf(a.To); ok { // what the extensions are is read again
+		call.Later()
+		core.Extensions(m.c).Fresh("", next)
+		return
+	}
+	next()
 }
 
 func (m *Module) reassign(call *core.Call, a ReassignArgs) {
@@ -522,11 +530,30 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 			return err
 		}
 		t, ok := parties.Resolve(m.c, w, to)
+		if !ok || t.OtherHost {
+			p, named, why := m.resolvePerson(tx, w, &Draft{To: to})
+			if refusal = why; why != nil {
+				return nil
+			}
+			switch name, extension := extform.Named(strings.TrimSpace(to)); {
+			case named:
+				t, ok = p, true
+			case extension:
+				refusal = noExtension(name)
+				return nil
+			}
+		}
+		if ok && isItem(t.Target) {
+			if refusal, err = m.mayHandTo(tx, w.Hosts, r, t.Target, by, anyCaller); refusal != nil || err != nil {
+				return err
+			}
+			anyCaller = true // the extension's row is what counts, and no scope
+		}
 		switch {
 		case !ok || t.OtherHost:
 			refusal = &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host has no folder or session %s.", to)}
 			return nil
-		case t.Type == TargetNone || t.Type == TargetExtension:
+		case t.Type == TargetNone:
 			refusal = &Refusal{Reason: ReasonTargetUnknown, Message: "Name the folder or session to hand the message over to."}
 			return nil
 		case !m.c.Facts().OfAccountInUse(t.Organization):
@@ -541,10 +568,13 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 			who = "terminal"
 		}
 		r.Step(Step{At: now, What: stepReassigned, By: who, Note: form.HandedOver(form.ToText(r.Message), form.ToText(Message{Target: t.Target}))})
-		if isItem(r.Target) && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoingExpiry)) {
+		if isItem(r.Target) && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoing.Expiry)) {
 			r.ExpiresAt = nil // the week was the extension's; an end its sender gave it stays
 		}
-		r.Target, r.TargetRemoved = t.Target, false
+		r.Target, r.TargetRemoved, r.Remote = t.Target, false, remoteOf(t.Target, now)
+		if isItem(r.Target) {
+			r.ExpiresAt = outgoing.LastDay(r.ExpiresAt, now)
+		}
 		switch {
 		case t.Organization != "":
 			r.Organization = t.Organization
@@ -581,6 +611,36 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 	}
 	m.marked(was) // for the extension it was for, it is gone
 	return out, nil
+}
+
+// mayHandTo says why the message is not handed over to the extension or its target t, by the
+// checks of a message that is sent there; what an entry takes goes by who wrote it.
+func (m *Module) mayHandTo(tx *store.Tx, hosts []string, r stored.Record, t Target, by Source, user bool) (*Refusal, error) {
+	name, itself := extform.Named(t.Address)
+	if !itself {
+		name = t.Via
+	}
+	var orig *stored.Record
+	if o, err := stored.Get(tx, r.ReplyTo); err == nil {
+		orig = &o
+	} else if err != stored.ErrNoMessage {
+		return nil, err
+	}
+	if user {
+		by.ID = ""
+	} else if by.Type = SourceSession; strings.Contains(by.ID, "/") {
+		by.Type = SourceFolder
+	}
+	d := Draft{Kind: outgoing.KindOf(r, orig, name), Source: r.Source, Labels: r.Labels, ReplyTo: r.ReplyTo, By: &by}
+	switch taken, why := m.toItem(tx, hosts, &d, t); {
+	case d.Kind == KindState:
+		return &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Message %s tells an extension of a message of its own; it is handed to no other.", r.ID)}, nil
+	case why != nil:
+		return why, nil
+	case !taken:
+		return &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Extension %s takes no such reply; the message stays where it is.", name)}, nil
+	}
+	return m.tooLarge(r.Body, t), nil
 }
 
 // planDelete describes deleting a message.
@@ -630,7 +690,7 @@ func (m *Module) applyDelete(a *change.Applying) {
 	var r stored.Record
 	if err := m.c.Tx(func(tx *store.Tx) error {
 		r, _ = stored.Get(tx, args.ID)
-		if err := m.handBack(tx, r, StateDeleted); err != nil {
+		if err := errors.Join(m.handBack(tx, r, StateDeleted), outgoing.Deleted(tx, m.c.Now(), core.Extensions(m.c), r)); err != nil {
 			return err
 		}
 		return tables.Remove(tx, args.ID)
