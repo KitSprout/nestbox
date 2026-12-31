@@ -57,6 +57,7 @@ ALTER TABLE changes DROP COLUMN folder;
 ALTER TABLE changes RENAME COLUMN what TO description;
 ALTER TABLE changes RENAME COLUMN statement_hash TO description_hash;
 UPDATE changes SET description = 'Change ' || id || char(10) || 'Change: ' || description || char(10);
+DROP INDEX events_due;
 ALTER TABLE events ADD COLUMN shown INTEGER NOT NULL DEFAULT 0;
 UPDATE events SET state = 'resolved' WHERE state IN ('closed', 'record');
 UPDATE sessions SET kind = 'manual' WHERE kind = 'by_hand';
