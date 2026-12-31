@@ -107,11 +107,12 @@ func TestAHookTheWardenDidNotTakeIsAnError(t *testing.T) {
 
 func TestOnlyAnUnknownCommandToolOrHookCountsAsNotInTheOldVersion(t *testing.T) {
 	for wrong, want := range map[string]bool{
-		`exit 2 error: unknown command "notes list"`:                          true,
-		`the call failed: {"text":"nestbox has no tool \"ext_notes_list\"."}`: true,
-		"exit -1 the plugin has no such hook":                                 true,
-		"exit 1 error: nestbox is not running":                                false,
-		"exit -1 signal: killed":                                              false,
+		`exit 2 error: unknown command "notes list"`:                                                               true,
+		`the call failed: {"text":"nestbox has no tool \"ext_notes_list\"."}`:                                      true,
+		`the call failed: There is no tool "ext_notes_list": the extension it belonged to was removed or changed.`: true,
+		"exit -1 the plugin has no such hook":                                                                      true,
+		"exit 1 error: nestbox is not running":                                                                     false,
+		"exit -1 signal: killed":                                                                                   false,
 	} {
 		if absent(wrong) != want {
 			t.Errorf("%q: absent is %v", wrong, !want)

@@ -25,8 +25,9 @@ type perfOrders struct {
 	// and tool calls from.
 	Runner []string `json:"runner"`
 	Sides  []struct {
-		Name string `json:"name"`
-		Exe  string `json:"exe"`
+		Name    string `json:"name"`
+		Exe     string `json:"exe"`
+		Example string `json:"example"`
 	} `json:"sides"`
 }
 
@@ -69,7 +70,7 @@ func TestHostsForComparingVersions(t *testing.T) {
 					_ = os.WriteFile(filepath.Join(dir, side.Name+".failed"), nil, 0o600)
 				}
 			}()
-			m, h := perfHostUp(t, dir, side.Name, side.Exe, o.Runner)
+			m, h := perfHostUp(t, dir, side.Name, side.Exe, side.Example, o.Runner)
 			b, err := json.Marshal(h)
 			if err != nil {
 				t.Fatal(err)
@@ -87,10 +88,10 @@ func TestHostsForComparingVersions(t *testing.T) {
 	}
 }
 
-// perfHostUp starts a host that runs exe, with the entry online, the example
+// perfHostUp starts a host that runs exe, with the entry online, that version's example
 // extension added where exe has extensions, and runner started by the
 // entry's session with the side's name as its last argument.
-func perfHostUp(t *testing.T, dir, side, exe string, runner []string) (*host, perfHost) {
+func perfHostUp(t *testing.T, dir, side, exe, example string, runner []string) (*host, perfHost) {
 	t.Helper()
 	// The stand-in session runs its first command for a hook: for the event
 	// Perf that is the runner.
@@ -111,10 +112,9 @@ func perfHostUp(t *testing.T, dir, side, exe string, runner []string) (*host, pe
 	m.waitEntryOnline("online", isOnline)
 	if r := m.command("extensions"); r.code == 0 {
 		m.termAnswer = menuUp + menuDown // as the menu stands: Enter adds it
-		// An older version with extensions may not take today's example:
-		// its cases are then left out for that side, as for a version
-		// without extensions.
-		if out, code := m.onTerminal("extensions", "add", exampleDir()); code != 0 && side != "old" {
+		// A version that has no such example, or whose own cannot be added, has its
+		// cases left out for that side, as one without extensions.
+		if out, code := m.onTerminal("extensions", "add", example); code != 0 && side != "old" {
 			t.Fatalf("adding the example extension: exit %d\n%s", code, out)
 		}
 		notes := filepath.Join(m.home, "notes")

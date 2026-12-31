@@ -209,15 +209,20 @@ func startHosts(ctx context.Context, repo, dir string, exes [sideCount]string) (
 	}
 	socket := filepath.Join(dir, "socket")
 	type side struct {
-		Name string `json:"name"`
-		Exe  string `json:"exe"`
+		Name    string `json:"name"`
+		Exe     string `json:"exe"`
+		Example string `json:"example"` // the example extension of that side's own version
 	}
 	orders := struct {
 		Runner []string `json:"runner"`
 		Sides  []side   `json:"sides"`
 	}{Runner: []string{runner, "in-session", socket}}
 	for i, exe := range exes {
-		orders.Sides = append(orders.Sides, side{sideNames[i], exe})
+		from := repo
+		if i == oldSide {
+			from = filepath.Join(dir, "src") // as buildSides took it out of git
+		}
+		orders.Sides = append(orders.Sides, side{sideNames[i], exe, filepath.Join(from, "examples", "extensions", "notes")})
 	}
 	b, err := json.Marshal(orders)
 	if err != nil {

@@ -187,5 +187,6 @@ func takenHooks(dir string, begun time.Time) (int, error) {
 // means that version does not have it: a command, a tool or a hook it does
 // not know. Anything else is a failure of the measuring.
 func absent(wrong string) bool {
-	return strings.HasPrefix(wrong, "exit 2 ") || strings.Contains(wrong, "has no tool") || strings.Contains(wrong, "the plugin has no such hook")
+	return strings.HasPrefix(wrong, "exit 2 ") || strings.Contains(wrong, "has no tool") ||
+		strings.Contains(wrong, "There is no tool") || strings.Contains(wrong, "the plugin has no such hook")
 }
