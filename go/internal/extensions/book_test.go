@@ -47,7 +47,7 @@ func save(t *testing.T, lay layout.Layout, name string, r extform.Record) {
 func TestAModuleAsksAboutTheExtensionsByWhatWasReadLast(t *testing.T) {
 	t.Parallel()
 	on := manifest.ReportChoice{On: true, Every: time.Hour}
-	carries := &extform.Sending{Credential: "x", Inbox: &manifest.Inbox{Kinds: []string{manifest.KindPerson}}}
+	carries := &extform.Sending{Credential: "x", Inbox: &manifest.Inbox{Schemes: []manifest.Scheme{{Scheme: manifest.SchemePerson, Names: []string{"person", "people"}}}}}
 	a := &asker{}
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
 		for name, r := range map[string]extform.Record{"ship": {Report: &on}, "quiet": {Report: &manifest.ReportChoice{Every: time.Hour}}, "plain": {},

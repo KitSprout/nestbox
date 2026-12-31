@@ -12,7 +12,6 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/events"
-	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/ipc"
 )
@@ -529,8 +528,8 @@ func TestAMessageForASessionOfAnotherAccountIsHandedOverToOneOfTheAccountInUse(t
 	w.open("b", "notes", "5")
 	w.of("b", "B")
 	w.account("B")
-	cred := w.inboxExt("pigeon", false, 0)
-	got, e := w.apiSend(inbox.APISendArgs{From: "pigeon", Credential: cred, Text: "hello", Person: &extform.PersonInput{Name: "kim"}})
+	w.inboxExt("pigeon", false, 0)
+	got, e := w.apiSend(sent{From: "pigeon", Text: "hello", Of: "person:kim"})
 	if e != nil {
 		t.Fatal(e)
 	}

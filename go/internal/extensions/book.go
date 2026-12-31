@@ -518,13 +518,6 @@ func (b *book) Sending(name string) (extform.Sending, bool) {
 	return extform.Sending{}, false
 }
 
-func (b *book) Silent(name string) string {
-	if x := b.of(name); x != nil {
-		return programs.Silent(x)
-	}
-	return ""
-}
-
 func (b *book) Inboxes() []extform.InboxExtension {
 	var out []extform.InboxExtension
 	for _, x := range b.list {
@@ -581,6 +574,14 @@ func (b *book) Gone(name string) bool {
 	return x == nil || !x.Unread && x.Record.Messages == nil
 }
 
+// Unusable is why nothing of the extension can be run.
+func (b *book) Unusable(name string) string {
+	if x := b.of(name); x != nil {
+		return x.Unusable()
+	}
+	return ""
+}
+
 func (b *book) Schemes(name string) (schemes []manifest.Scheme, known bool) {
 	x := b.of(name)
 	if x == nil || x.Unread {
@@ -593,7 +594,14 @@ func (b *book) Schemes(name string) (schemes []manifest.Scheme, known bool) {
 	if m == nil || slices.Contains(m.Skipped, manifest.InboxCapability.Name) {
 		return nil, false
 	}
-	return m.Inbox.AllSchemes(), true
+	return schemesOf(m.Inbox), true
+}
+
+func schemesOf(in *manifest.Inbox) []manifest.Scheme {
+	if in == nil {
+		return nil
+	}
+	return in.Schemes
 }
 
 // Read says whether the rows could be read since the start.

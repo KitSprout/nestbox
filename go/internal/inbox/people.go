@@ -1,15 +1,12 @@
 package inbox
 
-// People elsewhere, reached through inbox extensions. An inbox extension
-// registers the people it carries messages to; a session writes to
-// person:<name> with the inbox's own tools; the message is handed to the
-// extension as an item, and the extension says how far it has come. A message
-// from a person comes in by nestbox api send --person, and each change of its
-// state is handed back to the extension where it asks for that. Without an
+// Targets elsewhere, such as people, reached through inbox extensions. An inbox extension
+// registers the targets it carries messages to; a session writes to person:<name> with the
+// inbox's own tools; the message is handed to the extension as an item, and the extension
+// says how far it has come. A message from a target comes in by its request send. Without an
 // inbox extension installed none of this runs: every path starts from one.
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -189,21 +186,13 @@ type (
 	TargetsReply = extapi.TargetsReply
 )
 
-// saveStatus writes a message's status; a message from a person whose state
-// changed is handed back to the extension of interface 1 that brought it in.
+// saveStatus writes a message's status. The next plan tells the extension that brought it in.
 func (m *Module) saveStatus(tx *store.Tx, r stored.Record) error {
-	old := ""
-	if r.Source.Type == SourcePerson {
-		if err := tx.QueryRow(`SELECT state FROM inbox_history WHERE msg_id = ?`, r.ID).Scan(&old); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-	}
 	if err := stored.StoreStatus(tx, r); err != nil {
 		return err
 	}
-	if r.Source.Type == SourcePerson && old != r.State {
+	if r.Source.Type == SourcePerson {
 		tx.AfterCommit(m.look)
-		return outgoing.HandBack(tx, m.c.Now(), core.Extensions(m.c), r, r.State)
 	}
 	return nil
 }

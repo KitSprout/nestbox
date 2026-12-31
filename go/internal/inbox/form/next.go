@@ -61,6 +61,7 @@ type belowRow struct {
 	Unclaimed     *Unclaimed
 	ChangedAt     time.Time `json:"state_changed_at"`
 	Next          *struct{ Action string }
+	Why           string
 }
 
 // Below are the lines under the list: one for each word in it that says what a message
@@ -74,6 +75,7 @@ func Below(rows []map[string]json.RawMessage) []string {
 	found, folders := map[string]bool{}, map[string]bool{}
 	var long time.Duration
 	failed := ""
+	var rests []string // one line for each extension that cannot be given its messages
 	for _, r := range list {
 		switch u := r.Unclaimed; {
 		case r.State == StateFailed:
@@ -84,6 +86,9 @@ func Below(rows []map[string]json.RawMessage) []string {
 			found[u.Reason] = true
 		case r.Next != nil:
 			found[r.Next.Action] = true
+			if r.Why != "" && !slices.Contains(rests, r.Why) {
+				rests = append(rests, r.Why)
+			}
 			if r.Next.Action == extform.NextNeedsRestart {
 				folders[folderOf(r)] = true
 			}
@@ -116,6 +121,7 @@ func Below(rows []map[string]json.RawMessage) []string {
 	if found[reasonWaiting] {
 		out = append(out, "unclaimed: waiting for more than "+span(long)+". It still comes in as NEXT says.")
 	}
+	out = append(out, rests...)
 	if failed != "" {
 		out = append(out, "failed: it could not be delivered. 'nestbox inbox read "+failed+"' says why.")
 	}

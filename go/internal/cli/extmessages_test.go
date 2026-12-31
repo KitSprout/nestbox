@@ -8,34 +8,27 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
-	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/coretest/laterpart"
-	"nestbox/internal/decl"
 	"nestbox/internal/extform"
-	"nestbox/internal/extrun"
 	"nestbox/internal/manifest"
 )
 
 // messagesWarden answers what the commands of an extension with messages ask
 // of the warden, and keeps what they sent.
 type messagesWarden struct {
-	down      bool
-	into      []string
-	now       extform.DeliveryShown // how the messages come in by the lists; next_turn where into has a folder
-	own       []string              // the folders that get a list of their own
-	asked     []extform.DeliveryArgs
-	saved     []string // the settings changed, as key folder value
-	confirm   int
-	sent      []extform.APISendArgs
-	duplicate bool // the message was taken before
-	noLists   bool // the settings cannot be changed
-	refuse    *api.Error
+	down    bool
+	into    []string
+	now     extform.DeliveryShown // how the messages come in by the lists; next_turn where into has a folder
+	own     []string              // the folders that get a list of their own
+	asked   []extform.DeliveryArgs
+	saved   []string // the settings changed, as key folder value
+	confirm int
+	noLists bool // the settings cannot be changed
 }
 
 func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
@@ -89,28 +82,12 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 	case "changes_confirm":
 		w.confirm++
 		return reply(map[string]any{"id": "chg-1", "state": "applied"})
-	case extform.OpAPISend:
-		var a extform.APISendArgs
-		_ = req.DecodeArgs(&a)
-		w.sent = append(w.sent, a)
-		if w.refuse != nil {
-			return api.Fail(w.refuse), nil
-		}
-		return reply(extform.APISendReply{Schema: extform.APISendSchema, ID: "msg-1", Delivery: "waits", Duplicate: w.duplicate})
 	}
 	return api.Fail(&api.Error{Code: api.CodeUnknownOp, Exit: api.ExitError, Message: "unknown " + req.Op}), nil
 }
 
 var sendingManifest = extdir.Head("nightly", "1.0.0", "report each nightly backup") + `,
 	"messages": {"send": "the result of each backup"}}`
-
-func sendDecls() []*decl.Decl {
-	ds := extensionDecls()
-	ds[0].Command(decl.Command{Name: "api send", Synopsis: "nestbox api send [--text <text>]", Kind: decl.CommandQuery,
-		Flags: []decl.Flag{{Name: "text", Value: "text"}, {Name: "from", Value: "extension"}, {Name: "to", Value: "target"},
-			{Name: "reply-to", Value: "id"}, {Name: "id", Value: "own-id"}, {Name: "label", Value: "label"}, {Name: "expires", Value: "time"}}})
-	return ds
-}
 
 func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredential(t *testing.T) {
 	env := demo(t, nil)
@@ -232,73 +209,6 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredential(t *tes
 	}
 }
 
-func TestAPISendSendsWithTheExtensionsCredentialAndEndsWithTheCodeItsProgramActsOn(t *testing.T) {
-	env := demo(t, nil)
-	env.Decls = sendDecls()
-	w := &messagesWarden{}
-	env.Client = extWarden{t: t, lay: env.Layout, next: w}
-	hash, err := coretest.IssueCredential(env.Layout, "nightly")
-	if err != nil {
-		t.Fatal(err)
-	}
-	send := func(stdin string, args ...string) (int, string, string) {
-		env.Stdin = strings.NewReader(stdin)
-		return runDemo(env, append([]string{"api", "send"}, args...)...)
-	}
-	code, out, _ := send("", "--from", "nightly", "--text", "the disk is full", "--label", "a", "--label", "b", "--id", "run-1")
-	if code != 0 || out != "Message msg-1 was taken; it comes in only when the user asks for it in a session.\n" {
-		t.Fatalf("send: %d %q", code, out)
-	}
-	got := w.sent[0]
-	if (extform.Sending{Credential: hash}).Holds(got.Credential) == false || got.Text != "the disk is full" ||
-		strings.Join(got.Labels, ",") != "a,b" || got.ID != "run-1" {
-		t.Fatalf("sent: %+v", got)
-	}
-	// Sent again, it may long have been read: nothing is said of its waiting.
-	w.duplicate = true
-	if code, out, _ := send("", "--from", "nightly", "--text", "the disk is full", "--id", "run-1"); code != 0 ||
-		out != "Message msg-1 was taken before under this id; it is not sent twice.\n" {
-		t.Fatalf("sent again: %d %q", code, out)
-	}
-	w.duplicate, w.sent = false, w.sent[:1]
-	// The text from standard input, the whole message as JSON, and the name from a program nestbox runs.
-	env.Environ = func() []string { return []string{"NESTBOX_EXT_NAME=nightly"} }
-	if code, _, errOut := send("two\nlines\n", "--text", "-"); code != 0 || w.sent[1].Text != "two\nlines" || w.sent[1].From != "nightly" {
-		t.Fatalf("standard input: %d %q %+v", code, errOut, w.sent[1])
-	}
-	code, out, _ = send(`{"text": "as JSON", "to": "web", "reply_to": "msg-9", "labels": ["x"]}`, "--json")
-	var reply extform.APISendReply
-	if json.Unmarshal([]byte(out), &reply) != nil || code != 0 || reply.Schema != 2 || reply.ID != "msg-1" || w.sent[2].To != "web" || w.sent[2].ReplyTo != "msg-9" {
-		t.Fatalf("JSON: %d %q %+v", code, out, w.sent[2])
-	}
-	env.Environ = func() []string { return nil }
-	for name, c := range map[string]struct {
-		args []string
-		code int
-	}{"no sender": {[]string{"--text", "x"}, 2}, "no text": {[]string{"--from", "nightly", "--text", " "}, 2},
-		"no such extension": {[]string{"--from", "other", "--text", "x"}, 3}} {
-		if code, _, _ := send("", c.args...); code != c.code {
-			t.Errorf("%s: exit %d", name, code)
-		}
-	}
-	// A refusal is 3; a warden that stays away is 7, after the wait.
-	w.refuse = &api.Error{Code: "message_not_allowed", Exit: api.ExitNotAllowed, Message: "Extension nightly may not send to docs."}
-	if code, _, errOut := send("", "--from", "nightly", "--to", "docs", "--text", "x"); code != 3 || !strings.Contains(errOut, "may not send to docs") {
-		t.Fatalf("refused: %d %q", code, errOut)
-	}
-	fake := clocktest.New(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
-	env.Clock, w.down = fake, true
-	go func() {
-		for range 30 { // the wait, in steps of one try
-			fake.BlockUntil(2)
-			fake.Advance(2 * time.Second)
-		}
-	}()
-	if code, _, errOut := send("", "--from", "nightly", "--text", "x"); code != extrun.ExitLater || !strings.Contains(errOut, "nothing is kept to send later") {
-		t.Fatalf("the warden away: %d %q", code, errOut)
-	}
-}
-
 var takingManifest = extdir.Head("ci", "1.0.0", "build and report") + `,
 	"messages": {"subscribe": [{"kind": "message", "run": ["./take.sh"]}, {"kind": "reply", "run": ["./take.sh"]}]}}`
 
@@ -331,12 +241,12 @@ func TestAnExtensionThatOnlyTakesMessagesAsksWhoMaySendToItAndNoFolder(t *testin
 		}
 	}
 	// What it takes is read again from its folder by update, and what the user chose stays.
-	writeExtension(t, env.Layout.Home, "ci", strings.Replace(takingManifest, `"kind": "reply"`, `"kind": "status"`, 1), nil)
-	if code, out, errOut := manage(env, []string{"y"}, "extensions", "update", "ci"); code != 0 || !strings.Contains(out, "how its own messages ended") {
+	writeExtension(t, env.Layout.Home, "ci", strings.Replace(takingManifest, `"kind": "reply"`, `"kind": "state"`, 1), nil)
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "update", "ci"); code != 0 || !strings.Contains(out, "how its own messages stand") {
 		t.Fatalf("update: %d %q\n%s", code, errOut, out)
 	}
 	if s, _ := coretest.SendingOf(env.Layout, "ci"); manifest.Takes(s.Subscribe, manifest.TakesReply) ||
-		!manifest.Takes(s.Subscribe, manifest.TakesStatus) || !s.From.In("web") {
+		!manifest.Takes(s.Subscribe, manifest.TakesState) || !s.From.In("web") {
 		t.Fatalf("after update: %+v", s)
 	}
 	// An item it could not take is a problem of its state, and nothing else.
@@ -429,7 +339,7 @@ func TestUpdateAndSetSayThatAnExtensionRests(t *testing.T) {
 		env.Client = extWarden{t: t, lay: env.Layout, next: w}
 		put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extform.Sending{Folders: []string{"web"},
 			From: extform.Allowed{All: true}, Handling: extform.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
-		put(strings.Replace(chatHead, extdir.Interface, `"interface": 2`, 1) + `, "messages": {"send": "what others write"}, ` + laterpart.Field + `}`)
+		put(chatHead + `, "messages": {"send": "what others write"}, ` + laterpart.Field + `}`)
 		code, _, errOut := manage(env, nil, "extensions", command, "chat")
 		if code != 1 || !strings.Contains(errOut, "chat cannot be used: "+laterpart.Says) {
 			t.Errorf("%s: %d %q", command, code, errOut)

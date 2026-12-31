@@ -167,6 +167,35 @@ func TestTheMessagesOfAReleaseThatNeedALook(t *testing.T) {
 	}
 }
 
+// 0.4.1 told an extension of a message of its own that was marked done or skipped, or expired,
+// and never of one that a session had only read or claimed. That ends here with the
+// conversion: the extension is still to be told, and of nothing twice.
+func TestWhatAnExtensionWasToldOfByAReleaseIsKnown(t *testing.T) {
+	t.Parallel()
+	lay := releaseLocation(t, "0.4.1")
+	idle := queryAll(t, openRaw(t, lay.DB()), `SELECT id FROM sessions WHERE address = 'studio/api/1'`)[0]
+	step := func(state string) string { return `{"what":"state","by":"` + idle + `","state":"` + state + `"}` }
+	for name, x := range map[string][3]string{
+		"waits":                 {"unread", "", `{"what":"written","state":"unread"}`},
+		"read":                  {"read", "", step("read")},
+		"claimed":               {"in_progress", idle, step("read") + "," + step("in_progress")},
+		"claimed, session gone": {"in_progress", "cse_gone", step("in_progress")},
+		"done":                  {"done", "", step("read") + "," + step("done")},
+		"skipped":               {"skipped", "", step("skipped")},
+		"expired":               {"expired", "", step("expired")},
+	} {
+		execRaw(t, lay, `INSERT INTO inbox_messages (id, schema, kind, body, created_at, source_type, source_id, source_address, source_folder, target_type, target_address, target_folder, target_session)
+			VALUES ('msg-`+name+`', 1, 'message', '`+name+`', 100, 'extension', 'relay', 'extension:relay', '', 'folder', 'studio/web', 'web', '')`,
+			`INSERT INTO inbox_history (msg_id, state, state_changed_at, unread_since, claimed_by, read_by, target_removed, steps) VALUES ('msg-`+name+`', '`+x[0]+`', 200, 100, '`+x[1]+`', '', 0, '[`+x[2]+`]')`)
+	}
+	convertData(t, newSwitching(lay))
+	migrated(t, lay)
+	want := []string{"claimed | read | unread", "claimed, session gone | unread | unread", "done | read | read", "expired | expired | expired", "read | read | unread", "skipped | read | read", "waits | unread | unread"}
+	if got := queryAll(t, openRaw(t, lay.DB()), `SELECT m.body || ' | ' || h.state || ' | ' || h.told FROM inbox_messages m JOIN inbox_history h ON h.msg_id = m.id WHERE m.created_at = 100 ORDER BY m.body`); !slices.Equal(got, want) {
+		t.Errorf("message, state, told:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 // What waited when the data was converted goes by the converted lists from the first start
 // on: an item that names its session says when it comes in there, and what falls to one
 // that names none, as every list made from the first form has at its end, waits in the

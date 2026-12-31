@@ -88,13 +88,13 @@ func (s Sending) EventsFor(takes []manifest.Take) map[string]bool {
 // the code: an entry takes it, and the user left it on.
 func (s Sending) GivenEvent(code, state string) bool {
 	_, takes := manifest.TakeFor(s.Subscribe, manifest.Thing{Kind: manifest.TakesEvent, Code: code, State: state})
-	return takes && s.Interface > 1 && s.EventsFor(s.Subscribe)[code]
+	return takes && s.EventsFor(s.Subscribe)[code]
 }
 
 // EventsOn says whether the extension is given any event.
 func (s Sending) EventsOn() bool {
 	for _, on := range s.EventsFor(s.Subscribe) {
-		if on && s.Interface > 1 {
+		if on {
 			return true
 		}
 	}
@@ -158,8 +158,6 @@ func holds(hash, credential string) bool {
 
 // Operation names of the extensions' messages.
 const (
-	// OpAPISend is nestbox api send: an extension's message.
-	OpAPISend = "api_send"
 	// OpDelivery answers which items of the delivery lists bring an extension's
 	// messages into conversations, and which settings would change them.
 	OpDelivery = "extension_delivery"
@@ -238,38 +236,6 @@ func (n *Next) says(zone *time.Location, whose, is, has, asks string) string {
 		return "it waits: Claude Code's settings for its folder let nothing begin a turn there"
 	}
 	return asked
-}
-
-// APISendArgs are an extension's message. Without ReplyTo and To it belongs to no
-// folder.
-type APISendArgs struct {
-	From       string   `json:"from"`
-	Credential string   `json:"credential"`
-	To         string   `json:"to,omitempty"`
-	Title      string   `json:"title,omitempty"`
-	Text       string   `json:"text"`
-	ReplyTo    string   `json:"reply_to,omitempty"`
-	ID         string   `json:"id,omitempty"`
-	Labels     []string `json:"labels,omitempty"`
-	Expires    string   `json:"expires,omitempty"`
-	Handling   string   `json:"handling,omitempty"`
-	// Person is who wrote it, for a message an inbox extension brings in
-	// from a person elsewhere.
-	Person *PersonInput `json:"person,omitempty"`
-}
-
-// APISendSchema is the version of the form of that answer. Under 1 next had after for a
-// message held until a time, which is scheduled now, among other words, and delivery was
-// subscribed for one that expires before it comes in, which waits now.
-const APISendSchema = 2
-
-// APISendReply answers a message taken.
-type APISendReply struct {
-	Schema    int    `json:"schema" doc:"the version of this answer's form"`
-	ID        string `json:"id" doc:"the message, as nestbox inbox read takes it"`
-	Delivery  string `json:"delivery" doc:"subscribed: it comes into a session, or a session is told of it, as next says; waits: nothing brings it into a session, so it waits in the inbox and comes in only when the user asks for it; a duplicate may have been handled before"`
-	Next      *Next  `json:"next" doc:"what nestbox does next with it; null when nobody gets it by itself, or it was handled before"`
-	Duplicate bool   `json:"duplicate,omitempty" doc:"whether a message with the same own id was taken before"`
 }
 
 // DeliveryArgs name an extension with the folders that it sends to, and ask how its

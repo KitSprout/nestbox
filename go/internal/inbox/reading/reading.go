@@ -267,8 +267,25 @@ func (v *View) Shown(r stored.Record, d plan.Decision) stored.Record {
 	return r
 }
 
+// Rests is why the extension that the message waits for cannot be given it now; "" for one
+// that can, and for a message to somebody else.
+func (v *View) Rests(r stored.Record) string {
+	x := core.Extensions(v.c)
+	name, is := Receiver(r)
+	if x == nil || r.State != form.StateUnread || !is {
+		return ""
+	}
+	if why := x.Unusable(name); why != "" {
+		return fmt.Sprintf("%s cannot be used now: %s.", name, strings.TrimSuffix(why, "."))
+	}
+	return ""
+}
+
 // Why says more of a message's step than the word for it does; "" for nothing.
-func (v *View) Why(d plan.Decision, ok bool) string {
+func (v *View) Why(r stored.Record, d plan.Decision, ok bool) string {
+	if why := v.Rests(r); why != "" {
+		return why
+	}
 	switch {
 	case !ok || d.Next == nil && d.Unclaimed != plan.NeedsSession:
 		return ""

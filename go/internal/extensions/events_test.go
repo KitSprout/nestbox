@@ -111,14 +111,6 @@ func TestAnUpdateNamesTheEventsThatItBrings(t *testing.T) {
 	tag := func(version, codes string) {
 		t.Helper()
 		r.tag(version, `, "messages": {"subscribe": [{"kind": "event", "code": [`+codes+`], "run": ["./go.sh"]}]}`)
-		file := filepath.Join(r.address()[len("file://"):], "v"+version, manifest.File)
-		b, err := os.ReadFile(file)
-		if err == nil {
-			err = os.WriteFile(file, []byte(strings.Replace(string(b), `"interface": 1`, `"interface": 2`, 1)), 0o600)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
 	}
 	tag("1.0.0", alarmCodes)
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {

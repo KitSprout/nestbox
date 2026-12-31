@@ -17,14 +17,14 @@ import (
 func TestAddingSaysAndAsksWhatTheCapabilitiesDeclare(t *testing.T) {
 	m, err := manifest.Parse([]byte(extdir.Head("chat", "1.0.0", "b")+`,
 		"messages": {"send": "what others write", "subscribe": [{"kind": "message", "run": ["sh"]}, {"kind": "reply", "run": ["sh"]}]},
-		"inbox": {"kinds": ["person"], "sender": ["title", "device"]}, "report": {"every": "1h", "run": ["sh"]}, "service": {"run": ["sh"]}}`), "")
+		"inbox": {"schemes": [{"scheme": "person", "names": ["person", "people"]}], "sender": ["title", "device"]}, "report": {"every": "1h", "run": ["sh"]}, "service": {"run": ["sh"]}}`), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
 		"Sends messages into the inbox, for the folders you choose below: what others write",
 		"Gets from the inbox, by running its program: the messages sessions send to it and the replies to its own messages",
-		"Carries messages between this host and people elsewhere; Claude can write to them where its row allows.",
+		"Carries messages between the sessions here and people; Claude can write to them where its row allows.",
 		"Says of each sender: title, device",
 		"Gets a report every 1h and sends it where it likes: ",
 		"A background service runs all the time and starts with nestbox.",

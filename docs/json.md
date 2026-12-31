@@ -268,44 +268,6 @@ Acknowledge an open event.
 | `id` | text | by default | the event |
 | `marked_by` | text | by default | who acknowledged it: terminal, or a session |
 
-## `nestbox api send --json`
-
-Send a message into the inbox as an installed extension whose manifest has messages.
-
-This is the answer to an extension of interface 1. With the options of interface 2, or an object on standard input from a program of such an extension, it is the envelope `answer` of the contract.
-
-| Field | Type | Given | Meaning |
-| --- | --- | --- | --- |
-| `schema` | number | by default | the version of this answer's form |
-| `id` | text | by default | the message, as nestbox inbox read takes it |
-| `delivery` | text | by default | subscribed: it comes into a session, or a session is told of it, as next says; waits: nothing brings it into a session, so it waits in the inbox and comes in only when the user asks for it; a duplicate may have been handled before |
-| `next` | object or null | by default | what nestbox does next with it; null when nobody gets it by itself, or it was handled before |
-| `next.what` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual |
-| `next.at` | time, may be absent | by default | when, where a time is known |
-| `duplicate` | true or false, may be absent | by default | whether a message with the same own id was taken before |
-
-## `nestbox api people --json`
-
-Register the people an inbox extension carries messages to, read from standard input as one JSON object with people, a list of each one's name, title and folders, the whole list in place of the earlier one.
-
-| Field | Type | Given | Meaning |
-| --- | --- | --- | --- |
-| `schema` | number | by default | the version of this answer's form |
-| `people` | number | by default | how many people the extension has registered now |
-
-## `nestbox api progress --json`
-
-Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, read, answered or failed, in any order, the last kept.
-
-This is the answer to an extension of interface 1. With `--message-id`, or an object on standard input, it is the envelope `answer` of the contract.
-
-| Field | Type | Given | Meaning |
-| --- | --- | --- | --- |
-| `schema` | number | by default | the version of this answer's form |
-| `id` | text | by default | the message |
-| `state` | text | by default | the progress kept |
-| `changed` | true or false | by default | whether it differs from the one before |
-
 ## `nestbox extensions --json`
 
 List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>.
@@ -448,7 +410,7 @@ The fields are those of `nestbox backup restore --json`.
 
 Show the report of this host as an extension that asks for it is given it, and which extensions get it.
 
-An extension of interface 2 is given the same fields, in an envelope. `schema` is the number of that contract, within which fields are only added; `every` is null here. What a report has under a key replaces all that was kept of the same host under that key.
+An extension is given the same fields, in an envelope. `schema` is the number of that contract, within which fields are only added; `every` is null here. What a report has under a key replaces all that was kept of the same host under that key.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
@@ -673,6 +635,7 @@ List the inbox's unread and failed messages.
 | `rows[].next` | object or null | by default | what nestbox does next with it; null when it has ended, or for the reason in unclaimed |
 | `rows[].next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual |
 | `rows[].next.at` | time or null | by default | when, where a time is known |
+| `rows[].why` | text or null | by default | more about next in words, such as why the extension that it waits for cannot be used, and what to do; null for nothing |
 | `rows[].reply_to` | text or null | by default | the message it answers |
 | `rows[].remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said; null for any other |
 | `rows[].remote.state` | text | by default | held, delivered, unclaimed, read, done, answered or failed |
@@ -727,6 +690,7 @@ Show one message in full, with its state and history.
 | `next` | object or null | by default | what nestbox does next with it; null when it has ended, or for the reason in unclaimed |
 | `next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual |
 | `next.at` | time or null | by default | when, where a time is known |
+| `why` | text or null | by default | more about next in words, such as why the extension that it waits for cannot be used, and what to do; null for nothing |
 | `reply_to` | text or null | by default | the message it answers |
 | `remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said; null for any other |
 | `remote.state` | text | by default | held, delivered, unclaimed, read, done, answered or failed |

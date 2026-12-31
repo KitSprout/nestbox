@@ -33,7 +33,7 @@ type Called struct {
 	Session   string // the calling session's id
 }
 
-// Taking is how an extension of the contract takes the items of the inbox.
+// Taking is how an extension takes the items of the inbox.
 type Taking struct {
 	// Subscribe are its entries: one without a run is taken by the channel of its background
 	// service, or its program asks for the items.
@@ -94,10 +94,10 @@ type Extensions interface {
 	// that gives it does at its start.
 	ReportsStand(of func(name string) extform.ReportNote)
 	// Carry hands something to the extension over the channel of its background service,
-	// where that is what takes it; false where a program is run for it (Hand). form makes it
-	// for the number of the extension's interface, limit is how long it may take, and done
+	// where that is what takes it; false where a program is run for it (Hand). form makes
+	// it, limit is how long it may take, and done
 	// gets what became of it, once: also where the extension says it by a request.
-	Carry(name, id string, form func(number int) (envelope.Envelope, error), limit func(m *manifest.Manifest) time.Duration, done func(extform.Outcome)) bool
+	Carry(name, id string, form func() (envelope.Envelope, error), limit func(m *manifest.Manifest) time.Duration, done func(extform.Outcome)) bool
 	// Taking is how the extension takes the items of the inbox now, by its manifest as it was
 	// read last; false while a program is run for each, or it cannot be used.
 	Taking(name string) (Taking, bool)
@@ -142,15 +142,15 @@ type Known interface {
 	// Sending is what the user chose for the extension's messages; false when
 	// none of the name is installed or it was given no credential.
 	Sending(name string) (extform.Sending, bool)
-	// Silent says why the extension may not send nor say anything of messages
-	// now, whatever is kept of it; "" when it may.
-	Silent(name string) string
 	// Inboxes are the inbox extensions, by their names.
 	Inboxes() []extform.InboxExtension
 	// Gone says whether no extension of the name is installed, or one that has
 	// no messages; one whose record cannot be read is not gone, and none is while
 	// their folder could not be listed.
 	Gone(name string) bool
+	// Unusable is why nothing of the extension can be run and what to do about it, "" where
+	// it can, and for one that is not known.
+	Unusable(name string) string
 	// Schemes are the kinds of target that the manifest of the extension name declares
 	// now, also while it rests; known is false while that cannot be said, because the
 	// manifest does not read or its inbox is passed over.

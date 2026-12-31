@@ -1,7 +1,6 @@
 package manifest
 
-// Interface 2: what its manifest has that interface 1 does not, or has in
-// another form. The rest is read by the same functions for both.
+// How the capabilities of a manifest are read.
 
 import (
 	"encoding/json"
@@ -102,9 +101,8 @@ func (p *parser) optional(m *Manifest, top map[string]json.RawMessage, unknown [
 	return slices.DeleteFunc(unknown, func(k string) bool { return slices.Contains(m.Skipped, k) })
 }
 
-// interface2 reads the capabilities of a manifest of interface 2 and judges them
-// together.
-func (p *parser) interface2(m *Manifest, top map[string]json.RawMessage) {
+// capabilities reads the capabilities of a manifest and judges them together.
+func (p *parser) capabilities(m *Manifest, top map[string]json.RawMessage) {
 	if _, page := top["page"]; page {
 		if _, ok := m.Command("open"); ok {
 			p.bad(`command "open": open is nestbox's own word for an extension with a page`)
@@ -197,13 +195,13 @@ func (p *parser) capability(name string, raw json.RawMessage, m *Manifest) {
 	case "messages":
 		m.Messages = &Messages{Send: strings.Join(strings.Fields(p.filled(f, "send", name)), " ")}
 		for i, raw := range p.list(f["subscribe"], "messages.subscribe") {
-			m.Messages.Subscribe = append(m.Messages.Subscribe, p.take2(raw, i, m))
+			m.Messages.Subscribe = append(m.Messages.Subscribe, p.take(raw, i, m))
 		}
 		if m.Messages.Send == "" && len(m.Messages.Subscribe) == 0 && len(p.problems) == 0 {
 			p.bad("messages has neither send, one line that says what the extension sends, nor subscribe, what it takes")
 		}
 	case "inbox":
-		m.Inbox = p.inbox2(f)
+		m.Inbox = p.inbox(f)
 	case "fetch":
 		m.Fetch = &Fetch{Timing: p.timing(f)}
 		m.Fetch.Run, m.Fetch.Timeout = p.program(f, name)
@@ -259,8 +257,8 @@ func (p *parser) some(f map[string]json.RawMessage, field, at string) []string {
 	return out
 }
 
-// take2 reads one entry of messages.subscribe.
-func (p *parser) take2(raw json.RawMessage, i int, m *Manifest) Take {
+// take reads one entry of messages.subscribe.
+func (p *parser) take(raw json.RawMessage, i int, m *Manifest) Take {
 	at := fmt.Sprintf("entry %d of messages.subscribe", i+1)
 	f, unknown := p.object(raw, at, part("messages.subscribe").Names()...)
 	if f == nil {
@@ -278,9 +276,8 @@ func (p *parser) take2(raw json.RawMessage, i int, m *Manifest) Take {
 			p.bad("%s has no kind: message, reply, state or event", at)
 		}
 		return t
-	case TakesStatus:
-		p.newer++
-		p.bad("the kind %q of %s is one of interface 1; since interface 2 the kind %s tells how a message ended", t.Kind, at, TakesState)
+	case formerStatus:
+		p.bad("the kind %q of %s is one of interface 1; since interface 2 the kind %s tells how a message stands", t.Kind, at, TakesState)
 		return t
 	default:
 		p.unknown("the kind %q of %s", t.Kind, at)
@@ -323,8 +320,8 @@ func (p *parser) take2(raw json.RawMessage, i int, m *Manifest) Take {
 	return t
 }
 
-// inbox2 reads what an inbox extension declares.
-func (p *parser) inbox2(f map[string]json.RawMessage) *Inbox {
+// inbox reads what an inbox extension declares.
+func (p *parser) inbox(f map[string]json.RawMessage) *Inbox {
 	in := &Inbox{}
 	n := len(p.problems)
 	for i, raw := range p.list(f["schemes"], "inbox.schemes") {

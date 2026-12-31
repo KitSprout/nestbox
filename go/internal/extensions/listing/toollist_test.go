@@ -31,10 +31,10 @@ func TestTheSendToolNamesTheExtensionsThatTakeMessages(t *testing.T) {
 	}
 	// An inbox extension adds people, and names itself.
 	relay := x("relay", all, manifest.TakesMessage, manifest.TakesReply)
-	relay.Manifest.Inbox = &manifest.Inbox{Kinds: []string{manifest.KindPerson}}
+	relay.Manifest.Inbox = &manifest.Inbox{Schemes: []manifest.Scheme{{Scheme: manifest.SchemePerson, Names: []string{"person", "people"}}}}
 	relay.Record.Messages.Inbox = relay.Manifest.Inbox
 	if got := receivers([]*extform.Installed{relay}, "web"); !strings.Contains(got, "through the inbox extension relay, as to: person:<name>") ||
-		!strings.Contains(got, "inbox_targets") || strings.Contains(got, "extension:relay") {
+		!strings.Contains(got, "inbox_targets") || strings.Contains(got, "/<folder>") || strings.Contains(got, "extension:relay") {
 		t.Errorf("people: %q", got)
 	}
 	link := x("link", all, manifest.TakesMessage)

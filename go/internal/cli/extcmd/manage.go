@@ -50,7 +50,7 @@ func services(r *console.Run, l extform.Listing) {
 		if e.Inbox != nil && len(e.Inbox.Sender) > 0 {
 			o.Blank()
 			whom := "people elsewhere"
-			if s := e.Inbox.Schemes; len(s) != 1 || s[0].Scheme != manifest.KindPerson {
+			if s := e.Inbox.Schemes; len(s) != 1 || s[0].Scheme != manifest.SchemePerson {
 				whom = "targets of its own"
 			}
 			o.Line(0, 0, fmt.Sprintf("%s carries messages to %s and says of each sender: %s", e.Name, whom, strings.Join(e.Inbox.Sender, ", ")))

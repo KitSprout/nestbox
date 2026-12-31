@@ -128,10 +128,13 @@ func (r repo) git(input string, args ...string) {
 }
 
 // tag makes a version with the manifest's rest and a program that says which it is.
-func (r repo) tag(version, rest string) {
+func (r repo) tag(version, rest string) { r.t.Helper(); r.tagFor(extdir.Interface, version, rest) }
+
+// tagFor is tag for a version that is written for the interface.
+func (r repo) tagFor(number, version, rest string) {
 	r.t.Helper()
 	first := len(r.versions) == 0
-	files := map[string]string{manifest.File: extdir.Head("notes", version, "keep short notes") + rest + "}", "go.sh": "#!/bin/sh\necho " + version + "\n"}
+	files := map[string]string{manifest.File: strings.Replace(extdir.Head("notes", version, "keep short notes"), extdir.Interface, number, 1) + rest + "}", "go.sh": "#!/bin/sh\necho " + version + "\n"}
 	r.versions[version] = files
 	if !r.real {
 		r.write(version, filepath.Join(r.dir, "v"+version))

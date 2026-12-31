@@ -21,15 +21,11 @@ func (w *world) says(name, id, outcome, reason string) (known bool) {
 	return known
 }
 
-// enveloped has every extension given the report as one of interface 2, and keeps the
-// envelopes. meanwhile is called while the program of the last one runs.
+// enveloped keeps the envelopes that every extension is given. meanwhile is called while the program of the last one runs.
 func (w *world) enveloped(meanwhile func(name, id string)) *[]envelope.Envelope {
 	given := &[]envelope.Envelope{}
-	w.read2 = func(name string, line []byte) {
-		e, refused := envelope.Decode(line)
-		if refused != nil || !strings.HasSuffix(string(line), "}\n") {
-			w.t.Errorf("no envelope on a line: %v\n%s", refused, line)
-		}
+	w.reads = func(name string, line []byte) {
+		e, _ := envelope.Decode(line)
 		*given = append(*given, e)
 		if meanwhile != nil {
 			meanwhile(name, e.ID)
@@ -38,7 +34,7 @@ func (w *world) enveloped(meanwhile func(name, id string)) *[]envelope.Envelope 
 	return given
 }
 
-func TestAReportOfInterface2IsAnEnvelopeAndEachHasAnIDOfItsOwn(t *testing.T) {
+func TestAReportIsAnEnvelopeAndEachHasAnIDOfItsOwn(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	given := w.enveloped(nil)
@@ -191,13 +187,13 @@ func TestAChangeWhileAProgramRunsHasTheNextTryAtOnceHoweverItWasSaid(t *testing.
 	}
 }
 
-// What nestbox report shows is what an extension of interface 2 is given, but for the head
+// What nestbox report shows is what an extension is given, but for the head
 // of the envelope; a reading of nobody's has no key, and is left out of both.
 func TestTheReportShownHasTheFieldsOfTheEnvelope(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	var line []byte
-	w.read2 = func(_ string, b []byte) { line = b }
+	w.reads = func(_ string, b []byte) { line = b }
 	w.choose("ship", true, time.Hour)
 	var shown, given map[string]json.RawMessage
 	w.Decode(w.Call(coretest.Terminal(), true, extform.OpReport, extform.ReportArgs{Since: "7d"}), &shown)

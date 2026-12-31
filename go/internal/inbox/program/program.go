@@ -104,7 +104,7 @@ func (s *Service) Answer(x *extform.Installed, e envelope.Envelope) (envelope.An
 	if do == nil {
 		return envelope.Answer{}, false
 	}
-	a, refused := s.asker(x, e.Type)
+	a, refused := s.asker(x)
 	if refused != nil {
 		if send, is := e.Body.(*envelope.Send); is {
 			s.side.Refused(s.message(asker{name: x.Name}, "", *send), reasonNotAllowed, refused.Message)
@@ -125,7 +125,7 @@ func (s *Service) Answer(x *extform.Installed, e envelope.Envelope) (envelope.An
 
 // Found writes a message that a run of the extension x at set times found, by the same way.
 func (s *Service) Found(x *extform.Installed, e envelope.Envelope) (a envelope.Answer, next time.Time) {
-	from, refused := s.asker(x, e.Type)
+	from, refused := s.asker(x)
 	if refused != nil { // it holds of the extension as it is now, and not of the message
 		refused.Retry = true
 		return envelope.Answer{Error: refused}, time.Time{}
@@ -199,27 +199,21 @@ func refuse(code, format string, with ...any) *envelope.Error {
 
 // asker is the extension x as it may ask about messages, or why it may not. What counts is
 // what the user agreed to, also while its manifest cannot be read.
-func (s *Service) asker(x *extform.Installed, request string) (asker, *envelope.Error) {
+func (s *Service) asker(x *extform.Installed) (asker, *envelope.Error) {
 	no := func(format string, with ...any) (asker, *envelope.Error) {
 		return asker{}, refuse(envelope.NotAllowed, format, with...)
 	}
 	a := asker{name: x.Name}
 	var ok bool
 	a.Sending, ok = core.Extensions(s.c).Sending(x.Name)
-	number := a.Interface
-	if x.Manifest != nil {
-		number = x.Manifest.Interface
-	}
 	switch m := x.Manifest; {
 	case x.Unread, x.Rests, m == nil && !ok:
 		return no("%s cannot be used now: %s", x.Name, x.Problem)
-	case number < 2 && (ok || m != nil):
-		return no("the manifest of %s is written for interface %d, which has no request %s", x.Name, number, request)
 	case m != nil && slices.Contains(m.Skipped, manifest.MessagesCapability.Name):
 		return no("%s asks for %s", x.Name, manifest.SkippedText([]string{manifest.MessagesCapability.Name}))
 	case !ok && m.Messages == nil:
 		return no("the manifest of %s has no messages", x.Name)
-	case !ok, a.Interface != number:
+	case !ok, !manifest.Served(a.Interface):
 		return no("the folder of %s has another manifest than the user agreed to: 'nestbox extensions update %s' asks about it", x.Name, x.Name)
 	}
 	return a, nil

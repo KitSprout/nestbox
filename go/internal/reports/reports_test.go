@@ -9,11 +9,11 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
-	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/store"
 )
 
@@ -25,22 +25,22 @@ func TestTheFirstReportComesAtOnceWithTheWeekBeforeAndThenOneEveryInterval(t *te
 	begin := w.Clock.Now() // nine o'clock
 	w.choose("ship", true, time.Hour)
 	r := w.last("ship")
-	if len(w.given["ship"]) != 1 || r.Schema != 1 || r.Kind != "report" || r.Since != at(begin.Add(-7*day)) || r.Until != at(begin) || *r.Every != "1h" {
+	if len(w.given["ship"]) != 1 || r.Since != at(begin.Add(-7*day)) || r.Until != at(begin) || *r.Every != "1h" {
 		t.Fatalf("the first: %d, %+v", len(w.given["ship"]), r)
 	}
-	if h := r.Host; len(h.ID) < 16 || h.Name != "box" || h.System == "" || h.User == "" || h.Nestbox == "" || *h.ClaudeCode != "2.1.352" || *h.Login.ID != "home" {
+	if h := r.Host; len(h.ID) < 16 || h.Name != "box" || h.System == "" || h.User == "" || h.Nestbox == "" || *h.ClaudeCode != "2.1.352" || *h.Login.Account != "home" {
 		t.Fatalf("the host: %+v", h)
 	}
 	// The logins are those the other parts and the host name.
-	if len(r.Logins.Rows) != 2 || r.Logins.Rows[0].Login != "home" || r.Logins.Rows[1].Login != "work" {
-		t.Fatalf("the logins: %+v", r.Logins)
+	if len(r.Accounts.Rows) != 2 || r.Accounts.Rows[0].Account != "home" || r.Accounts.Rows[1].Account != "work" {
+		t.Fatalf("the logins: %+v", r.Accounts)
 	}
-	if p := r.Logins.Rows; p[0].Plan == nil || *p[0].Plan != "Claude Ultra" || p[1].Plan != nil {
+	if p := r.Accounts.Rows; p[0].Plan == nil || *p[0].Plan != "Claude Ultra" || p[1].Plan != nil {
 		t.Fatalf("their plans, from the readings: %+v", p)
 	}
 	// The hour that ended at nine is not over for long enough.
 	tk := r.Tokens.Rows
-	if len(tk) != 7*24-1 || tk[0].Hour != at(begin.Add(-7*day)) || *tk[0].Login != "work" || tk[len(tk)-1].Hour != at(begin.Add(-2*time.Hour)) {
+	if len(tk) != 7*24-1 || tk[0].Hour != at(begin.Add(-7*day)) || *tk[0].Account != "work" || tk[len(tk)-1].Hour != at(begin.Add(-2*time.Hour)) {
 		t.Fatalf("%d rows of tokens, from %s to %s", len(tk), tk[0].Hour, tk[len(tk)-1].Hour)
 	}
 	w.Advance(30 * time.Minute)
@@ -209,23 +209,23 @@ func TestTokensThatCouldNotBeCountedComeLaterAndThoseOfACountTurnedOffDoNot(t *t
 	w.Advance(10 * time.Minute) // ten past nine
 	w.countErr = errForm
 	w.Advance(2 * time.Hour)
-	if p := w.last("ship").Tokens; p.State != reportdoc.Unavailable || *p.Reason != "form_unknown" || len(p.Rows) != 0 {
+	if p := w.last("ship").Tokens; p.State != "unknown" || *p.Reason != "form_unknown" || len(p.Rows) != 0 {
 		t.Fatalf("in another form: %+v", p)
 	}
 	w.countErr = nil
 	w.Advance(time.Hour) // the report of twelve: the hours from eight to ten
-	if p := w.last("ship").Tokens; p.State != reportdoc.OK || len(p.Rows) != 3 {
+	if p := w.last("ship").Tokens; p.State != "ok" || len(p.Rows) != 3 {
 		t.Fatalf("read again: %+v", p)
 	}
 	w.settings("[report]\ntokens = false\n")
 	n := len(w.counts)
 	w.Advance(3 * time.Hour)
-	if p := w.last("ship").Tokens; p.State != reportdoc.Off || len(p.Rows) != 0 || len(w.counts) != n {
+	if p := w.last("ship").Tokens; p.State != "off" || len(p.Rows) != 0 || len(w.counts) != n {
 		t.Fatalf("turned off: %+v, counted %d times", p, len(w.counts)-n)
 	}
 	w.settings("[report]\ntokens = true\n")
 	w.Advance(time.Hour)
-	if p := w.last("ship").Tokens; p.State != reportdoc.OK || len(p.Rows) != 1 {
+	if p := w.last("ship").Tokens; p.State != "ok" || len(p.Rows) != 1 {
 		t.Fatalf("turned on again: %+v", p)
 	}
 }
@@ -367,7 +367,7 @@ func TestAnAccountNotKnownYetIsAskedForOnce(t *testing.T) {
 	w := newWorld(t)
 	w.orgs = nil
 	w.choose("ship", true, time.Hour)
-	if r := w.last("ship"); w.loginAsk != 1 || r.Tokens.State != reportdoc.OK || r.Tokens.Rows[0].Login != nil {
+	if r := w.last("ship"); w.loginAsk != 1 || r.Tokens.State != "ok" || r.Tokens.Rows[0].Account != nil {
 		t.Fatalf("asked %d times, %+v", w.loginAsk, r.Tokens.Rows[0])
 	}
 }
@@ -377,8 +377,9 @@ func TestTheReportCanBeSeenAndSentAgainWithoutMovingAnything(t *testing.T) {
 	w := newWorld(t)
 	w.choose("ship", true, time.Hour)
 	next := w.note("ship").NextAt
-	var r reportdoc.Report
-	w.Decode(w.Call(coretest.Terminal(), true, extform.OpReport, extform.ReportArgs{}), &r)
+	var shown envelope.Report
+	w.Decode(w.Call(coretest.Terminal(), true, extform.OpReport, extform.ReportArgs{}), &shown)
+	r := reportOf(&shown)
 	if len(w.given["ship"]) != 1 || r.Every != nil || r.Since != at(w.Clock.Now().Add(-day)) || len(r.Tokens.Rows) != 23 {
 		t.Fatalf("shown: %d given, since %s, %d hours", len(w.given["ship"]), r.Since, len(r.Tokens.Rows))
 	}
@@ -514,13 +515,13 @@ func TestAccountsThatCouldNotBeReadDoNotPassForNone(t *testing.T) {
 	w := newWorld(t)
 	w.accountsErr = "db_read"
 	w.choose("ship", true, time.Hour)
-	if r := w.last("ship"); r.Logins.State != reportdoc.Unavailable || *r.Logins.Reason != "db_read" || r.Tokens.State != reportdoc.Unavailable {
-		t.Fatalf("logins %+v, tokens %+v", r.Logins, r.Tokens)
+	if r := w.last("ship"); r.Accounts.State != "unknown" || *r.Accounts.Reason != "db_read" || r.Tokens.State != "unknown" {
+		t.Fatalf("logins %+v, tokens %+v", r.Accounts, r.Tokens)
 	}
 	w.accountsErr = ""
 	w.Advance(time.Hour)
-	if r := w.last("ship"); r.Logins.State != reportdoc.OK || len(r.Tokens.Rows) != 7*24 {
-		t.Fatalf("read again: %s, %d rows of tokens", r.Logins.State, len(r.Tokens.Rows))
+	if r := w.last("ship"); r.Accounts.State != "ok" || len(r.Tokens.Rows) != 7*24 {
+		t.Fatalf("read again: %s, %d rows of tokens", r.Accounts.State, len(r.Tokens.Rows))
 	}
 }
 

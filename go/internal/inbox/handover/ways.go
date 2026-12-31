@@ -66,7 +66,7 @@ func (s *Service) carry(t Task, x installed.Taking) {
 		}
 		s.over(t, s.lookSoon)
 	}
-	if _, ok := manifest.TakeFor(x.Subscribe, t.Item.Thing(manifest.Interface)); !ok {
+	if _, ok := manifest.TakeFor(x.Subscribe, t.Item.Thing()); !ok {
 		done(extform.Outcome{End: extform.Refused, Reason: messaging.NoLongerTaken})
 		return
 	}
@@ -90,7 +90,7 @@ func (s *Service) unheard(name, id string, o extform.Outcome) (known, judged boo
 			return err
 		}
 		x, ok := s.side.Taking(name)
-		if !ok || !x.Channel && !x.Off && wayOf(x, t.Item.Thing(manifest.Interface)) != plan.WhenAsked {
+		if !ok || !x.Channel && !x.Off && wayOf(x, t.Item.Thing()) != plan.WhenAsked {
 			return nil
 		}
 		judged = true

@@ -10,9 +10,9 @@ import (
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/claudeways"
-	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/ipc"
+	"nestbox/internal/manifest/envelope"
 )
 
 // The question in a session, whatever becomes of its box: answered, closed, lost, or still
@@ -369,29 +369,30 @@ func TestAQuestionInATurnWhoseEndWasLostHoldsNothingUp(t *testing.T) {
 // The box names who wrote as a person reads it, whatever an extension gives as the title.
 func TestTheQuestionNamesTheSendersAsAPersonReadsThem(t *testing.T) {
 	t.Parallel()
-	amy := &extform.PersonInput{Name: "amy", Title: "Amy"}
+	type writer struct{ Name, Title string }
+	amy := &writer{Name: "amy", Title: "Amy"}
 	for _, c := range []struct {
-		people []*extform.PersonInput
+		people []*writer
 		want   string
 	}{
-		{[]*extform.PersonInput{amy}, "1 message from Amy is waiting. Bring it in now?"},
-		{[]*extform.PersonInput{amy, amy, amy}, "3 messages from Amy are waiting. Bring them in now?"},
-		{[]*extform.PersonInput{amy, nil, {Name: "bob"}, amy}, "4 messages from Amy, web/1 and bob are waiting. Bring them in now?"},
-		{[]*extform.PersonInput{amy, nil, {Name: "bob"}, {Name: "kim"}}, "4 messages from Amy, web/1, bob and 1 other are waiting. Bring them in now?"},
-		{[]*extform.PersonInput{amy, nil, {Name: "bob"}, {Name: "kim"}, {Name: "lee"}}, "5 messages from Amy, web/1, bob and 2 others are waiting. Bring them in now?"},
-		{[]*extform.PersonInput{{Name: "amy", Title: "A\"my\u202e [here](https://example.com)"}}, "1 message from A'my here is waiting. Bring it in now?"},
-		{[]*extform.PersonInput{{Name: "amy", Title: strings.Repeat("Amy ", 30)}}, "1 message from " + strings.TrimSpace(strings.Repeat("Amy ", 9)) + " Amy… is waiting. Bring it in now?"},
-		{[]*extform.PersonInput{{Name: "amy", Title: "\u202e"}}, "1 message from amy is waiting. Bring it in now?"},
+		{[]*writer{amy}, "1 message from Amy is waiting. Bring it in now?"},
+		{[]*writer{amy, amy, amy}, "3 messages from Amy are waiting. Bring them in now?"},
+		{[]*writer{amy, nil, {Name: "bob"}, amy}, "4 messages from Amy, web/1 and bob are waiting. Bring them in now?"},
+		{[]*writer{amy, nil, {Name: "bob"}, {Name: "kim"}}, "4 messages from Amy, web/1, bob and 1 other are waiting. Bring them in now?"},
+		{[]*writer{amy, nil, {Name: "bob"}, {Name: "kim"}, {Name: "lee"}}, "5 messages from Amy, web/1, bob and 2 others are waiting. Bring them in now?"},
+		{[]*writer{{Name: "amy", Title: "A\"my\u202e [here](https://example.com)"}}, "1 message from A'my here is waiting. Bring it in now?"},
+		{[]*writer{{Name: "amy", Title: strings.Repeat("Amy ", 30)}}, "1 message from " + strings.TrimSpace(strings.Repeat("Amy ", 9)) + " Amy… is waiting. Bring it in now?"},
+		{[]*writer{{Name: "amy", Title: "\u202e"}}, "1 message from amy is waiting. Bring it in now?"},
 	} {
 		w := lineWorld(t, "defaults.deliver = [{way = \"ask_first\", session = \"notes/1\"}]\n")
-		cred := w.inboxExt("relay", false, 0)
+		w.inboxExt("relay", false, 0)
 		w.status["n1"] = "busy"
 		for _, p := range c.people {
 			if p == nil {
 				w.mustSend("w1", "n1", "hello")
 				continue
 			}
-			if _, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, To: "notes", Text: "hello", Person: p}); e != nil {
+			if _, e := w.apiSend(sent{From: "relay", To: "notes", Text: "hello", Of: "person:" + p.Name, Sender: &envelope.Sender{Title: p.Title}}); e != nil {
 				t.Fatal(e)
 			}
 		}

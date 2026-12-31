@@ -154,12 +154,17 @@ CREATE TRIGGER inbox_progress_gone AFTER DELETE ON inbox_messages BEGIN DELETE F
 	// The extension that carries a message to a target of its own, apart from the one that
 	// brought it in (via): one can be handed over to a target of another. told is the state
 	// that the extension which wrote a message was told of last; what is not told yet is
-	// looked for each time that something changed.
+	// looked for each time that something changed. 0.4.1 told of a message that expired or
+	// was marked done or skipped, and not of one that a session had read or claimed: that is
+	// the end of it now, and still to be told.
 	{Version: 6, SQL: `
 ALTER TABLE inbox_messages ADD COLUMN target_via TEXT NOT NULL DEFAULT '';
 UPDATE inbox_messages SET target_via = via WHERE target_type = 'person';
 ALTER TABLE inbox_history ADD COLUMN told TEXT NOT NULL DEFAULT '';
 UPDATE inbox_history SET told = state;
+UPDATE inbox_history SET told = 'unread' WHERE state = 'read' AND msg_id IN (SELECT id FROM inbox_messages WHERE source_type = 'extension')
+	AND CASE WHEN json_valid(steps) THEN (SELECT json_extract(value, '$.state') FROM json_each(steps)
+		WHERE json_extract(value, '$.state') IS NOT NULL ORDER BY key DESC LIMIT 1) END IN ('read', 'in_progress');
 CREATE INDEX inbox_history_untold ON inbox_history (msg_id) WHERE told != state;`},
 	// The request of an extension that wrote a message, by which one that comes again, as
 	// its answer was lost, is known. An extension's own id of a message is looked for
@@ -218,16 +223,14 @@ func InStates(states ...string) (string, []any) {
 	return "h.state IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(states)), ", ") + ")", args
 }
 
-// BySourceMsg finds a message by its source, the inbox extension that
-// brought it in, and the sender's own id.
-func BySourceMsg(tx *store.Tx, srcType, srcID, via, msgID string) (string, bool, error) {
-	var id string
-	err := tx.QueryRow(`SELECT id FROM inbox_messages WHERE source_type = ? AND source_id = ? AND via = ? AND source_msg_id = ?`,
-		srcType, srcID, via, msgID).Scan(&id)
+// BySourceMsg finds the message of a source that no extension brought in by the sender's own
+// id; "" for none.
+func BySourceMsg(tx *store.Tx, srcType, srcID, msgID string) (id string, err error) {
+	err = tx.QueryRow(`SELECT id FROM inbox_messages WHERE source_type = ? AND source_id = ? AND via = '' AND source_msg_id = ?`, srcType, srcID, msgID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
+		return "", nil
 	}
-	return id, err == nil, err
+	return id, err
 }
 
 // The rows of progress of the kind delivery: a session was given a message, in

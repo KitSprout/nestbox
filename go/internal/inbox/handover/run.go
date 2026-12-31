@@ -23,7 +23,7 @@ func (t Task) at() plan.Item { return plan.Item{Extension: t.Extension, Message:
 
 // entry is what the extension runs for the item.
 func (t Task) entry(m *manifest.Manifest) (run []string, limit time.Duration, refused string) {
-	if is := t.Item.Thing(m.Interface); m.Messages != nil && is.Kind != "" {
+	if is := t.Item.Thing(); m.Messages != nil {
 		if take, ok := manifest.TakeFor(m.Messages.Subscribe, is); ok {
 			return take.Run, take.Limit(), ""
 		}
@@ -41,7 +41,7 @@ type Check func(t Task, environ []string) bool
 type Hand func(ctx context.Context, h extform.Handing, environ []string) extform.Outcome
 
 func (t Task) handing() extform.Handing {
-	return extform.Handing{Extension: t.Extension, Needs: manifest.MessagesCapability.Name, Entry: t.entry, Form: t.Item.Input, Item: t.Item.Variables}
+	return extform.Handing{Extension: t.Extension, Needs: manifest.MessagesCapability.Name, Entry: t.entry, Form: t.Item.Input, Item: t.Item.Variables()}
 }
 
 // Programs is the Runner that starts the extensions' programs.

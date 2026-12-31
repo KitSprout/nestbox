@@ -1,6 +1,7 @@
 package inbox_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -12,7 +13,6 @@ import (
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/messaging"
-	"nestbox/internal/manifest"
 )
 
 // This host was called oldbox when its session web/1 began, and is box since.
@@ -89,7 +89,7 @@ func TestASessionOfAFolderWithTheHostsNameIsReachedWithoutTheHost(t *testing.T) 
 	w.open("c", "notes", "1")
 	w.open("p", "box", "1")
 	w.open("q", "oldbox", "1")
-	cred := w.install("ci", extform.HandlingData, "", "box", "oldbox")
+	w.install("ci", extform.HandlingData, "", "box", "oldbox")
 	for name, want := range map[string]string{
 		"box/1": "box/box/1", "box/box/1": "box/box/1", "oldbox/box/1": "box/box/1",
 		"oldbox/1": "box/oldbox/1", "box/oldbox/1": "box/oldbox/1", "box/oldbox": "box/oldbox", "oldbox/box": "box/box",
@@ -98,7 +98,7 @@ func TestASessionOfAFolderWithTheHostsNameIsReachedWithoutTheHost(t *testing.T) 
 		if err != nil || r.NotSupported || w.read(r.ID).Target.Address != want {
 			t.Errorf("sent to %s: %v %+v", name, err, r)
 		}
-		got, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: name, Text: "built"})
+		got, e := w.apiSend(sent{From: "ci", To: name, Text: "built"})
 		if e != nil || w.read(got.ID).Target.Address != want {
 			t.Errorf("an extension sends to %s: %v", name, e)
 		}
@@ -143,7 +143,8 @@ func TestAnExtensionNamesWhoseMessagesItTakesWithAnyNameOfTheHostOrNone(t *testi
 	for name, is := range fromNames {
 		w.takes("ci", []string{"message"})
 		if err := coretest.ChangeExtension(w.c.Layout(), "ci", func(r *extform.Row) {
-			r.Manifest = manifest.TakenText([]manifest.Take{{Kind: "message", From: []string{name}, Run: []string{"./take.sh"}}}, nil)
+			from, _ := json.Marshal(name)
+			r.Manifest = `{"interface": 2, "messages": {"subscribe": [{"kind": "message", "from": ` + string(from) + `, "run": ["./take.sh"]}]}}`
 		}); err != nil {
 			t.Fatal(err)
 		}

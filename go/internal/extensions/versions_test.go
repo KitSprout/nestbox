@@ -449,9 +449,6 @@ func TestAnUpdatedExtensionThatSaysItDoesNotWorkStaysAtItsNewVersion(t *testing.
 	tag := func(version, says string) {
 		t.Helper()
 		r.tag(version, `, "commands": [`+goes+`, `+adds+`], "health": {"run": ["sh", "-c", "echo '{`+strings.ReplaceAll(says, `"`, `\"`)+`}'"]}`)
-		files := r.versions[version]
-		files[manifest.File] = strings.Replace(files[manifest.File], extdir.Interface, `"interface": 2`, 1)
-		r.write(version, filepath.Join(r.dir, "v"+version))
 	}
 	tag("1.0.0", `"state": "ok", "message": "connected"`)
 	w, _ := newVersions(t, 1<<30, installedOne(t, r))
@@ -1080,9 +1077,6 @@ func TestAnExtensionNamedAsACommandOfNestboxsRestsAndIsTold(t *testing.T) {
 		return []string{"true"}, time.Minute, ""
 	}}, gitEnv); got.End != extform.Later || got.Reason != manifest.NameTaken {
 		t.Errorf("handed to it: %+v", got)
-	}
-	if why := core.Extensions(w.c).Silent(word); why != manifest.NameTaken {
-		t.Errorf("it may send: %q", why)
 	}
 	if id := w.must(extform.KindSet, `{"extension":"`+word+`","choices":{"service":{"on":false}}}`); w.state(id).State != "applied" {
 		t.Errorf("set: %+v", w.state(id))

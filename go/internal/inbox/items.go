@@ -46,14 +46,14 @@ func asked(tx *store.Tx, hosts []string, d *Draft, extension string) outgoing.As
 	return a
 }
 
-// saveEnding saves the status of a message whose state changed, and tells
-// the extension that sent it when it ended.
+// saveEnding saves the status of a message whose state changed. The extension that sent it
+// is told by the next plan.
 func (m *Module) saveEnding(tx *store.Tx, r stored.Record) error {
 	if err := m.saveStatus(tx, r); err != nil {
 		return err
 	}
 	tx.AfterCommit(m.look)
-	return outgoing.Ended(tx, m.c.Now(), core.Extensions(m.c), r)
+	return nil
 }
 
 // itemSide is the inbox as the handover package sees it.
@@ -136,7 +136,7 @@ func (s itemSide) Declined(tx *store.Tx, t handover.Task, reason string) (waits 
 	}
 	// Its file has another entry than the user agreed to: that is not decided yet.
 	if agreed, known := core.Extensions(s.m.c).Sending(t.Extension); known {
-		if _, takes := manifest.TakeFor(agreed.Subscribe, t.Item.Thing(agreed.Interface)); takes {
+		if _, takes := manifest.TakeFor(agreed.Subscribe, t.Item.Thing()); takes {
 			return true, nil
 		}
 	}
@@ -263,7 +263,7 @@ func (m *Module) takeBack() {
 				if !slices.ContainsFunc(x.Versions(), func(v installed.Versions) bool { return v.Name == name }) {
 					why = messaging.ExtensionRemoved
 				}
-			case r.Target.Type == TargetPerson && known && s.Inbox == nil && s.Interface <= manifest.Interface:
+			case r.Target.Type == TargetPerson && known && s.Inbox == nil && manifest.Served(s.Interface):
 			default:
 				continue
 			}

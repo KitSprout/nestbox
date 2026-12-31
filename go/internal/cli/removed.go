@@ -48,6 +48,8 @@ var removedForms = []Removed{
 	{Words: []string{"restore"}, Now: "nestbox backup restore <address-or-id> | --folder <name> [--to <path>]"},
 	{Words: []string{"login", "status"}, Now: "nestbox login"},
 	{Words: []string{"context"}, Now: "nestbox sessions <address-or-id>"},
+	{Words: []string{"api", "send"}, Flag: "id", Anywhere: true, Valued: sendValued, Now: "nestbox api send --extension <name> --source-msg-id <own-id>"},
+	{Words: []string{"api", "send"}, Flag: "expires", Anywhere: true, Valued: sendValued, Now: "nestbox api send --extension <name> --expires-at <time>"},
 	{Words: []string{"logs"}, Arg: true, Now: "nestbox logs --folder <name>"},
 }
 
@@ -55,6 +57,8 @@ var removedForms = []Removed{
 const claudeSet = "nestbox settings set --claude user|entry|local|shared [--folder <name>] <key path> <operation>"
 
 var setValued = []string{"--claude", "--folder", "--add", "--drop"}
+
+var sendValued = []string{"--text", "--title", "--to", "--reply-to", "--label", "--from", "--group", "--extension"}
 
 // RemovedForms gives the table, for a test that every new form exists.
 func RemovedForms() []Removed { return append([]Removed(nil), removedForms...) }

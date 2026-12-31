@@ -275,8 +275,8 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | Package under `go/internal/` | Uses | Why itself |
   | --- | --- | --- |
   | `app` | `Layout.ExtensionRecord`, `Layout.Extensions`, `Layout.ExtensionsLock`, `disk.FormerNames`, `disk.LockExtension`, `disk.Look`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which has the version it brings check every extension, both with no warden there |
-  | `cli/apicmd` | `extform.Credential`, `manifest.File` | `nestbox api` proves with the extension's credential whose request it is, and goes by the manifest of the program that runs it where nothing else says of which interface that is, also with no warden there |
-  | `cli/extcmd` | `extform.Credential`, `manifest.Check` | `nestbox api send` signs with the credential of the extension that runs it; `extensions check` reads a folder that is not installed |
+  | `cli/apicmd` | `extform.Credential` | `nestbox api` proves with the extension's credential whose request it is |
+  | `cli/extcmd` | `manifest.Check` | `extensions check` reads a folder that is not installed |
   | `inbox/convert` | `record.json` | the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there |
   | `setup/purging` | `Layout.ExtensionSecrets`, `Layout.Extensions` | an uninstall that deletes the data |
   <!-- end extension readers table -->

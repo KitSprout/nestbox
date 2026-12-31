@@ -10,7 +10,6 @@ import (
 
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
@@ -372,19 +371,14 @@ func TestASessionOpenedByHandIsNotToldThatAnAnswerComesInThere(t *testing.T) {
 	lacks(t, text, "comes in here")
 }
 
-func TestAnAnswerOfAPersonAddressedWithTheirFolderIsForetoldAsItComes(t *testing.T) {
+func TestAnAnswerOfAPersonIsForetoldAsItComes(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{keep: true, folders: notes(`{from = "person:amy", way = "next_turn"}`)})
 	w.open("a", "notes", "1")
-	cred := w.inboxExt("relay", true, 0)
-	if e := w.people("relay", cred, extform.Person{Name: "amy"}); e != nil {
-		t.Fatal(e)
-	}
-	for _, to := range []string{"person:amy", "person:amy/relay"} {
-		text, err := w.send2("notes", "a", to, "x")
-		if err != nil || !strings.Contains(text, "An answer comes in here with the user's next message.") {
-			t.Errorf("%s: %q %v", to, text, err)
-		}
+	w.inboxExt("relay", true, 0)
+	w.people("relay", "amy")
+	if text, err := w.send2("notes", "a", "person:amy", "x"); err != nil || !strings.Contains(text, "An answer comes in here with the user's next message.") {
+		t.Errorf("%q %v", text, err)
 	}
 }
 

@@ -175,6 +175,8 @@ type details struct {
 	// Setup says that it is prepared, and What of an update which one it is.
 	Setup bool   `json:"setup,omitempty"`
 	What  string `json:"what,omitempty"`
+	// NoBack is the interface of Was, where that is served no more: there is no way back then.
+	NoBack int `json:"no_back,omitempty"`
 	// Why is why the version in use stays, once that is so.
 	Why string `json:"why,omitempty"`
 }

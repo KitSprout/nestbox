@@ -316,7 +316,7 @@ $ nestbox events ack evt-1
 
 Extensions: programs of their own that add commands to nestbox.
 
-### `nestbox api send --text <text> [--title <title>] [--to <target>] [--reply-to <id>] [--source-msg-id <own-id>] [--label <label>] [--expires-at <time>] [--handling data] [--from <address>] [--sender <json>] [--group <name>] [--extension <name>] [--id <own-id>] [--expires <time>] [--person <json>]`
+### `nestbox api send --text <text> [--title <title>] [--to <target>] [--reply-to <id>] [--source-msg-id <own-id>] [--label <label>] [--expires-at <time>] [--handling data] [--from <address>] [--sender <json>] [--group <name>] [--extension <name>]`
 
 Send a message into the inbox as an installed extension whose manifest has messages. It is run by the extension's program or a script of yours, as your user, and needs no terminal.
 
@@ -324,9 +324,9 @@ The message goes to a folder you chose for the extension when you added it, or t
 
 An inbox extension, one whose manifest has inbox, brings in the message of one of its targets with `--from`, the target's address, and where known `--sender`, a JSON object with title, account_id, mail, device, host and sent_at, and `--group`. With `--reply-to` it is that target's answer to a message sent to it from this host.
 
-An extension of interface 1 names itself with `--from`, its own id of the message with `--id`, the end of its validity with `--expires`, and the person who wrote it with `--person`, a JSON object with name and where known the fields of `--sender`; these do not go with the options of interface 2. In a program that nestbox runs for an extension the name may be left out.
+In a program that nestbox runs for an extension the name may be left out.
 
-The exit code is 0 when the message was taken, 2 for a usage error, 3 when it was refused, and 7 when it can be sent again later: nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the message was taken, 2 for a usage error, 3 when it was refused, and 7 when it can be sent again later: nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.
 
 Kind: query.
 
@@ -340,13 +340,10 @@ Kind: query.
 | `--label <label>` | a label, for delivery items; it may be given more than once |
 | `--expires-at <time>` | when it expires unhandled: a time, or a duration from now |
 | `--handling <data>` | this message is information only, whatever you chose for the extension's messages |
-| `--from <address>` | an inbox extension's only: whose message it brings in, such as person:amy; for interface 1 the extension that sends |
+| `--from <address>` | an inbox extension's only: whose message it brings in, such as person:amy |
 | `--sender <json>` | an inbox extension's only: more about who wrote it |
 | `--group <name>` | an inbox extension's only: the group it was sent to |
 | `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
-| `--id <own-id>` | source-msg-id for an extension of interface 1 |
-| `--expires <time>` | expires-at for an extension of interface 1 |
-| `--person <json>` | for an inbox extension of interface 1: the person elsewhere who wrote it, as JSON with name required |
 
 ```console
 # Send a message that belongs to no folder.
@@ -356,45 +353,22 @@ $ nestbox api send --extension nightly --text "Backup failed: the disk is full"
 $ nestbox api send --extension nightly --to notes --source-msg-id run-41 --expires-at 2d --text "Backup done"
 ```
 
-### `nestbox api people [--from <extension>]`
+### `nestbox api progress --message-id <id> --state <state> [--note <text>] [--extension <name>]`
 
-Register the people an inbox extension carries messages to, read from standard input as one JSON object with people, a list of each one's name, title and folders, the whole list in place of the earlier one. Run by the extension's program.
-
-A name has letters, digits, dots, underscores and hyphens, at most 64 characters; title and folders may be left out. Sessions write to `person:<name>`, or `person:<name>/<folder>`, and `nestbox inbox targets` lists them.
-
-The exit code is 0 when the list was taken, 2 when one entry is wrong (the list is refused whole, naming it), 3 when the extension is no inbox extension, and 7 when it can be sent again later.
-
-Kind: query.
-
-| Option | Does |
-| --- | --- |
-| `--from <extension>` | the inbox extension, by the name it is installed under |
-
-```console
-# Register the people the inbox extension relay reaches, read as JSON from standard input, such as {"people": [{"name": "amy", "title": "Amy", "folders": ["notes"]}]}.
-$ nestbox api people --from relay
-```
-
-### `nestbox api progress --message-id <id> --state <state> [--note <text>] [--extension <name>] [--id <id>] [--from <extension>]`
-
-Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, read, answered or failed, in any order, the last kept. Run by the extension's program.
-
-An extension of interface 2 gives `--message-id`, and `--extension` unless nestbox runs it; without options one JSON object with message_id, state and note is read from standard input, and the answer is that of the other requests, with --json the envelope `answer`. It has the state unclaimed too. One of interface 1 gives `--id` and `--from`, and has the state done.
+Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, unclaimed, read, answered or failed, in any order, the last kept. Run by the extension's program.
 
 The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never brought into a conversation. `--note` is one line, cut at 300 characters.
 
-The exit code is 0 when it was kept, 2 for a usage error or a state outside the list, 3 when the message was not handed to this extension, and 7 when it can be sent again later.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
 | Option | Does |
 | --- | --- |
-| `--message-id <id>` | the message, by the id of its item |
-| `--id <id>` | the same for an extension of interface 1 |
-| `--state <state>` | held, delivered, unclaimed, read, answered or failed; for interface 1 done, and not unclaimed |
-| `--note <text>` | one line said with it |
-| `--extension <name>` | the inbox extension, by the name it is installed under |
-| `--from <extension>` | the same for an extension of interface 1 |
+| `--message-id <message-id>` | the message, by the id of its item |
+| `--state <held\|delivered\|unclaimed\|read\|answered\|failed>` | how far it has come; in any order, the last one counts, and until the first it is held |
+| `--note <note>` | more for the sender: one line, cut at 300 characters |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
 
 ```console
 # Say that a message the extension relay carries has reached the person.
@@ -405,7 +379,7 @@ $ nestbox api progress --extension relay --message-id msg-01JF5Z8Q3V7M2K4N6P8R0T
 
 Say how a message stands that the extension sent or brought in, by its id or by the extension's own id of it: unread, unclaimed and why, read, expired or failed, what nestbox does next with it, and the answer to it.
 
-The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
@@ -426,7 +400,7 @@ List the messages that are for the extension or one of its targets: the unread a
 
 With `--all` the ended ones too, the newest first. Without options nothing is read from standard input.
 
-The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
@@ -451,7 +425,7 @@ Give one message for the extension whole. It changes nothing of the message.
 
 It is a message whose receiver the extension is, or one of its targets; any other is not found.
 
-The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
@@ -471,7 +445,7 @@ Take a message for the extension, which is then not handed over to it, and give 
 
 It is a message whose receiver the extension is, or one of its targets; any other is not found.
 
-The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
@@ -491,7 +465,7 @@ Mark a message for the extension: `read`, it is not handed over; `unread`, it is
 
 It is a message whose receiver the extension is, or one of its targets; any other is not found.
 
-The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
@@ -512,7 +486,7 @@ Give a message for the extension to a folder that it may send to, or to a sessio
 
 It is a message whose receiver the extension is, or one of its targets; any other is not found.
 
-The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
@@ -535,7 +509,7 @@ It is a message whose receiver the extension is, or one of its targets; any othe
 
 With `-` as its text, `--text` reads the text from standard input.
 
-The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
@@ -555,7 +529,7 @@ $ nestbox api inbox-reply --extension notes --message-id msg-01JF5Z8Q3V7M2K4N6P8
 
 Give an extension's program what you chose for the extension, its settings among them, and the targets it registered. Of a secret setting it says only whether it has a value.
 
-The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
@@ -574,7 +548,7 @@ Register for an inbox extension whom or what sessions can write to through it: t
 
 A name has letters and digits of any script, dots, underscores and hyphens, at most 64 characters. One that is wrong or there twice is left out and named in the answer; the others are registered. Without options one JSON object with scheme and targets is read from standard input.
 
-The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
@@ -595,7 +569,7 @@ Give an extension's program the items of the entries of its manifest that have n
 
 Say with `nestbox api ack` what became of each; one that was not acknowledged is given again to whoever asks next. Two that ask at the same time are not given the same. After a `later` nothing that came after that item is given until it was taken.
 
-The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
@@ -619,7 +593,7 @@ Say for an extension what became of an item or the report it was handed: `done`,
 
 A program that nestbox runs says the same by its exit code; this is for one that knows before it ends, and for one that asked with `nestbox api poll`. Once a program that nestbox ran has ended nothing waits for a word any more, and it is refused. Without options one JSON object with id, outcome and reason is read from standard input.
 
-The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 

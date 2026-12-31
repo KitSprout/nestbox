@@ -19,12 +19,11 @@ type Handing struct {
 	// Needs is the capability it is for: while that is passed over, it waits.
 	Needs string
 	Entry func(m *manifest.Manifest) (run []string, limit time.Duration, refused string)
-	// Form makes what its program reads on standard input, for the interface that the
-	// manifest is written for.
-	Form func(number int) ([]byte, error)
-	// Item gives the variables that tell of an item, for that interface, by their names
-	// after NESTBOX_EXT_ITEM_; nil for none.
-	Item func(number int) map[string]string
+	// Form makes what its program reads on standard input.
+	Form func() ([]byte, error)
+	// Item are the variables that tell of an item, by their names after NESTBOX_EXT_ITEM_;
+	// nil for none.
+	Item map[string]string
 	// Words are the first words of nestbox's own commands: one that has such a name rests.
 	Words []string
 	// Log gets what is wrong and is no part of the outcome; it may be nil.

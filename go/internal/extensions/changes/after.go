@@ -253,40 +253,13 @@ func (m *Module) ownWord(name string) bool {
 // decides is what the version found asks of the user: a choice that is new, and what it may
 // do that it could not before.
 func decides(x *extform.Installed, l *looked) []string {
-	was, err := manifest.Parse([]byte(l.row.Manifest), "")
-	if err != nil { // this nestbox does not read it: what was agreed to stands in the record
-		was = agreed(x.Record, l.m)
+	was := extform.AgreedTo(x.Record, l.row.Manifest, l.m)
+	if was == nil { // this nestbox does not read it: what was agreed to stands in the record
+		was = extform.Agreed(x.Record, l.m)
 	}
 	g := extform.Gain(x, was, l.m)
 	if fresh := slices.Concat(g.Labels, g.Permissions); len(fresh) > 0 {
 		return fresh
 	}
 	return gainsMore(l, x, x.With(l.m, g.Record), g)
-}
-
-// agreed are the capabilities that the record says the user agreed to, as the manifest m of a
-// later version would word them.
-func agreed(r extform.Record, m *manifest.Manifest) *manifest.Manifest {
-	was := &manifest.Manifest{}
-	if s := r.Messages; s != nil && m.Messages != nil {
-		messages := *m.Messages
-		messages.Subscribe = s.Subscribe
-		if len(s.Folders) == 0 {
-			messages.Send = ""
-		}
-		was.Messages, was.Inbox = &messages, s.Inbox
-	}
-	if r.Fetch != nil {
-		was.Fetch = m.Fetch
-	}
-	if r.Report != nil {
-		was.Report = m.Report
-	}
-	if r.ServiceAsked {
-		was.Service = m.Service
-	}
-	if r.HealthEvery > 0 {
-		was.Health = m.Health
-	}
-	return was
 }

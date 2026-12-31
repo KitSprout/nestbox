@@ -9,9 +9,8 @@ import (
 )
 
 // The capabilities of an extension: what a manifest can ask for beside
-// commands and their settings. Each is declared here once. The parser of
-// interface 2, adding and its menu, and the documents go by the declaration;
-// interface 1 has some of them, in a form of its own.
+// commands and their settings. Each is declared here once. The parser, adding
+// and its menu, and the documents go by the declaration.
 
 var (
 	MessagesCapability = decl.ExtensionCapability{

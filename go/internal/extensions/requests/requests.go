@@ -142,9 +142,6 @@ func (s *Service) answerTo(name string, x *extform.Installed, e envelope.Envelop
 	case x.Rests, x.Manifest == nil:
 		return refuse(envelope.NotAllowed, "%s cannot be used now: %s", x.Name, x.Problem)
 	}
-	if x.Manifest.Interface < 2 {
-		return refuse(envelope.NotAllowed, "the manifest of %s is written for interface %d, which has no request %s", x.Name, x.Manifest.Interface, e.Type)
-	}
 	switch body := e.Body.(type) {
 	case *envelope.Ack:
 		switch known, err := s.x.Acknowledged(x.Name, e.ID, ack.SaidOf(body)); {

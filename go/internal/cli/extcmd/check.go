@@ -1,6 +1,7 @@
 package extcmd
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -82,6 +83,10 @@ func Check(r *console.Run, c console.Command, p console.Parsed) int {
 		}
 		r.Say("%s can be installed%s.", what, prepared)
 		return api.ExitOK
+	}
+	if rep.Former {
+		rep.Problems = append(rep.Problems, fmt.Sprintf("write it for interface %d: docs/extensions.md in nestbox's repository says what changes", manifest.Interface))
+		return r.PrintError(unusable("%s cannot be installed: %s", what, strings.Join(rep.Problems, "; ")))
 	}
 	return notInstallable(r, what, rep.Problems)
 }

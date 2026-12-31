@@ -142,7 +142,6 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpSubscribe, func(call *core.Call) { m.subscribeOp(call, true) })
 	c.Handle(OpUnsubscribe, func(call *core.Call) { m.subscribeOp(call, false) })
 	c.Handle(lists.OpPage, m.lists.Page)
-	c.Handle(OpAPISend, m.apiSend)
 	m.called = map[string][]string{}
 	c.On(core.OnNotify(installed.NotifyCalled, core.Act, m.onExtensionCalled))
 	messaging.Start(c, inboxSide{m})

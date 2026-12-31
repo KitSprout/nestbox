@@ -169,6 +169,9 @@ func request(r *console.Run, e envelope.Envelope, given map[string][]string) (en
 		}
 		given[textOption] = []string{strings.TrimRight(string(b), "\n")}
 	}
+	if v := given["from"]; e.Type == envelope.TypeSend.Name && len(v) > 0 && !strings.Contains(v[len(v)-1], ":") {
+		return e, nil, envelope.Refuse(envelope.BadArguments, "--from is whose message an inbox extension brings in, an address such as person:amy; the extension that sends is named by --extension")
+	}
 	if refused := times(r, given); refused != nil {
 		return e, nil, refused
 	}

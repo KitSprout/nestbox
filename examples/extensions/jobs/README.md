@@ -22,7 +22,7 @@ when you next speak there. Without that it waits in the inbox, for `nestbox inbo
 
 A script of yours that runs by itself can send with the same extension, for example from cron:
 
-    0 2 * * *  "$HOME/bin/backup" || "$HOME/.local/bin/nestbox" api send --from jobs --text "The backup failed"
+    0 2 * * *  "$HOME/bin/backup" || "$HOME/.local/bin/nestbox" api send --extension jobs --text "The backup failed"
 
 With more than one folder chosen, name one with `--to <folder>`.
 

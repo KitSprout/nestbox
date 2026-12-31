@@ -1,28 +1,13 @@
 package apicmd
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 
 	"nestbox/internal/cli/console"
 	"nestbox/internal/extform"
-	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/textfmt"
 )
-
-// ByContract says whether the program that nestbox runs, which this is, belongs to an
-// extension of the contract, by its manifest; false outside of one.
-func ByContract(r *console.Run) bool {
-	dir := environ(r, "NESTBOX_EXT_DIR")
-	if dir == "" {
-		return false
-	}
-	text, err := os.ReadFile(filepath.Join(dir, manifest.File))
-	_, _, number := manifest.TakenUp(string(text))
-	return err == nil && number > 1
-}
 
 // nextOf is the next step of a message as the texts take it.
 func nextOf(n *envelope.Next) *extform.Next {

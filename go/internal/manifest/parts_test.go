@@ -22,13 +22,10 @@ func TestAManifestMayHaveOnlyMessagesAndWhatIsNotBuiltYetRefusesIt(t *testing.T)
 		"no send":            {`, "messages": {}}`, "messages has neither send"},
 		"not an object":      {`, "messages": "all"}`, "messages must be an object"},
 		"a later capability": {`, "messages": {"send": "x", "stream": true}}`, `the field "stream" of messages is not known`},
-		"events":             {`, "messages": {"subscribe": [{"kind": "event", "code": "folder_down", "run": ["./x.sh"]}]}}`, "nestbox's events, which is reserved"},
-		"copies":             {`, "messages": {"subscribe": [{"kind": "message", "folders": true, "run": ["./x.sh"]}]}}`, "copies of the folders' messages, which is reserved"},
-		"another kind":       {`, "messages": {"subscribe": [{"kind": "result", "run": ["./x.sh"]}]}}`, `is message, reply, status or state, not "result"`},
-		"nothing run":        {`, "messages": {"subscribe": [{"kind": "reply"}]}}`, "has no run"},
-		"a sender of status": {`, "messages": {"subscribe": [{"kind": "status", "from": "web", "run": ["./x.sh"]}]}}`, "from and label do not go with the kind status"},
+		"copies":             {`, "messages": {"subscribe": [{"kind": "message", "folders": true, "run": ["./x.sh"]}]}}`, `the field "folders" of entry 1 of messages.subscribe is not known`},
+		"another kind":       {`, "messages": {"subscribe": [{"kind": "result", "run": ["./x.sh"]}]}}`, `the kind "result" of entry 1 of messages.subscribe is not known`},
 		"a bad timeout":      {`, "messages": {"subscribe": [{"kind": "reply", "run": ["./x.sh"], "timeout": "soon"}]}}`, "must be a duration"},
-		"nothing at all":     {`}`, "there is no command, no messages, no report and no service"},
+		"nothing at all":     {`}`, "there is no command, no service, no messages, no report and no fetch"},
 	} {
 		if _, err := manifest.Parse([]byte(head+c[0]), "0.4.0"); err == nil || !strings.Contains(err.Error(), c[1]) {
 			t.Errorf("%s: %v", name, err)
@@ -41,7 +38,7 @@ func TestWhatAnExtensionTakesIsReadWithItsEntriesInOrderAndAProgramThatIsMissing
 	var manifestText = extdir.Head("ci", "1.0.0", "b") + `, "messages": {"subscribe": [
 		{"kind": "message", "label": "deploy", "run": ["./deploy.sh", "now"], "timeout": "30s"},
 		{"kind": "message", "from": ["web", "box/docs/1"], "run": ["./take.sh"]},
-		{"kind": "status", "run": ["./take.sh"]}]}}`
+		{"kind": "state", "run": ["./take.sh"]}]}}`
 	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(manifestText), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +61,7 @@ func TestWhatAnExtensionTakesIsReadWithItsEntriesInOrderAndAProgramThatIsMissing
 		{manifest.TakesMessage, []string{"docs", "box/docs/1"}, nil, "./take.sh"},
 		{manifest.TakesMessage, []string{"docs", "box/docs/2"}, nil, ""},
 		{manifest.TakesReply, []string{"web"}, nil, ""},
-		{manifest.TakesStatus, nil, nil, "./take.sh"},
+		{manifest.TakesState, nil, nil, "./take.sh"},
 	} {
 		got, ok := manifest.TakeFor(takes, manifest.Thing{Kind: c.kind, Senders: c.senders, Labels: c.labels})
 		if ok != (c.run != "") || ok && got.Run[0] != c.run {

@@ -39,7 +39,7 @@ func (m *host) addExtension(name, more string, files map[string]string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		m.t.Fatal(err)
 	}
-	files["nestbox-extension.json"] = strings.Replace(extdir.Head(name, "1.0.0", "b"), extdir.Interface, `"interface": 2`, 1) + more + "}"
+	files["nestbox-extension.json"] = extdir.Head(name, "1.0.0", "b") + more + "}"
 	for file, text := range files {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o700); err != nil {
 			m.t.Fatal(err)

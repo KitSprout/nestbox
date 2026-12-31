@@ -1,7 +1,6 @@
 package extapi
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -15,7 +14,6 @@ import (
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
-	"nestbox/internal/manifest/ack"
 	"nestbox/internal/store"
 )
 
@@ -39,12 +37,9 @@ type service struct {
 	side Side
 }
 
-// Start registers the handlers of the api's people, progress and delivery
-// questions, and of the list of targets.
+// Start registers the handlers of the delivery questions and of the list of targets.
 func Start(c core.Core, side Side) {
 	s := &service{c: c, side: side}
-	c.Handle(extform.OpAPIPeople, s.peopleOp)
-	c.Handle(extform.OpAPIProgress, s.progressOp)
 	c.Handle(extform.OpDelivery, s.deliveryOp)
 	c.Handle(OpTargets, s.targetsOp)
 	core.Extensions(c).ProgressedBy(func(tx *store.Tx, name, id, state, note string) (bool, error) {
@@ -59,129 +54,8 @@ func badArgs(call *core.Call, format string, a ...any) {
 
 // Inboxes are the installed inbox extensions, each with the schemes of its targets.
 func Inboxes(known installed.Known) []extform.InboxExtension {
-	return slices.DeleteFunc(known.Inboxes(), func(x extform.InboxExtension) bool { return len(x.Inbox.AllSchemes()) == 0 })
+	return slices.DeleteFunc(known.Inboxes(), func(x extform.InboxExtension) bool { return len(x.Inbox.Schemes) == 0 })
 }
-
-// peopleOp takes an inbox extension's list of people.
-func (s *service) peopleOp(call *core.Call) {
-	var a extform.PeopleArgs
-	if err := call.Args(&a); err != nil {
-		call.FailErr(err)
-		return
-	}
-	call.Later()
-	core.Extensions(s.c).Fresh(a.From, func() { s.people(call, a) })
-}
-
-func (s *service) people(call *core.Call, a extform.PeopleArgs) {
-	x, ok := core.Extensions(s.c).Sending(a.From)
-	switch {
-	case !ok || !x.Holds(a.Credential):
-		call.Fail(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("No installed extension %q "+
-			"has this credential; nothing was changed.", a.From)})
-		return
-	case x.Inbox == nil:
-		call.Fail(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Extension %s is no inbox "+
-			"extension: its manifest has no inbox. Nothing was changed.", a.From)})
-		return
-	}
-	if why := core.Extensions(s.c).Silent(a.From); why != "" {
-		call.Fail(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Extension %s cannot be used "+
-			"now: %s; nothing was changed.", a.From, why)})
-		return
-	}
-	if a.People == nil {
-		badArgs(call, "people: the list is missing; an empty list [] unregisters everyone. Nothing was changed.")
-		return
-	}
-	seen := map[string]bool{}
-	for i, p := range a.People {
-		at := fmt.Sprintf("person %d", i+1)
-		if p.Name != "" {
-			at = fmt.Sprintf("person %d (%s)", i+1, p.Name)
-		}
-		var bad string
-		if err := manifest.CheckPersonName(p.Name); err != nil {
-			bad = err.Error()
-		} else if seen[p.Name] {
-			bad = "the name is there twice"
-		} else if strings.ContainsAny(p.Title, "\n\r") {
-			bad = "a title is one line"
-		}
-		for _, f := range p.Folders {
-			if f == "" || strings.ContainsAny(f, "/ \n\r") {
-				bad = fmt.Sprintf("the folder %q is no folder's name", f)
-			}
-		}
-		if bad != "" {
-			badArgs(call, "%s: %s; the list was not taken.", at, bad)
-			return
-		}
-		seen[p.Name] = true
-	}
-	var people []extform.Target
-	for _, p := range a.People {
-		people = append(people, extform.Target{Scheme: manifest.KindPerson, Name: p.Name, Title: p.Title, Folders: p.Folders})
-	}
-	if err := s.c.Tx(func(tx *store.Tx) error {
-		return core.Extensions(s.c).SetTargets(tx, a.From, manifest.KindPerson, people)
-	}); err != nil {
-		call.FailErr(logx.Code(err, "db_write"))
-		return
-	}
-	s.c.Log().Info("inbox.people", "an inbox extension registered its people", "extension", a.From, "people", len(a.People))
-	call.Reply(extform.PeopleReply{People: len(a.People)})
-}
-
-// progressOp keeps how far a message to a person has come, as the extension
-// that carries it says.
-func (s *service) progressOp(call *core.Call) {
-	var a extform.ProgressArgs
-	if err := call.Args(&a); err != nil {
-		call.FailErr(err)
-		return
-	}
-	if !slices.Contains(extform.ProgressStates, a.State) {
-		badArgs(call, "state: %q is none of %s.", a.State, strings.Join(extform.ProgressStates, ", "))
-		return
-	}
-	call.Later()
-	core.Extensions(s.c).Fresh(a.From, func() { s.progress(call, a) })
-}
-
-func (s *service) progress(call *core.Call, a extform.ProgressArgs) {
-	notAllowed := &api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Message %s was not handed "+
-		"to extension %s; nothing was changed.", a.ID, a.From)}
-	if x, ok := core.Extensions(s.c).Sending(a.From); !ok || !x.Holds(a.Credential) || x.Inbox == nil {
-		call.Fail(notAllowed)
-		return
-	}
-	if why := core.Extensions(s.c).Silent(a.From); why != "" {
-		call.Fail(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Extension %s cannot be used "+
-			"now: %s; nothing was changed.", a.From, why)})
-		return
-	}
-	note := ack.Cut(strings.Join(strings.Fields(a.Note), " "))
-	var out extform.ProgressReply
-	err := s.c.Tx(func(tx *store.Tx) error {
-		changed, handed, err := s.side.Progress(tx, a.ID, a.From, messaging.Remote{State: a.State, At: s.c.Now().UTC(), Note: note})
-		if err == nil && !handed {
-			return errNotHanded
-		}
-		out = extform.ProgressReply{ID: a.ID, State: a.State, Change: changed}
-		return err
-	})
-	switch {
-	case errors.Is(err, errNotHanded):
-		call.Fail(notAllowed)
-	case err != nil:
-		call.FailErr(logx.Code(err, "db_write"))
-	default:
-		call.Reply(out)
-	}
-}
-
-var errNotHanded = errors.New("not handed to the extension")
 
 // TargetsArgs are what inbox_targets and nestbox inbox targets take.
 type TargetsArgs struct{}
@@ -325,21 +199,6 @@ type Person struct {
 	SentAt    *string `json:"sent_at" doc:"when they sent it, as the extension gave it; null when not given"`
 }
 
-// PersonOf is the person of nestbox api send --person, as a message keeps it.
-func PersonOf(p *extform.PersonInput) *Person {
-	if p == nil {
-		return nil
-	}
-	opt := func(s string) *string {
-		if s = strings.TrimSpace(s); s == "" {
-			return nil
-		}
-		return &s
-	}
-	return &Person{Name: p.Name, AccountID: opt(p.AccountID), Title: opt(p.Title), Mail: opt(p.Mail), Device: opt(p.Device),
-		Host: opt(p.Host), SentAt: opt(p.SentAt)}
-}
-
 // Find is the inbox extension among those installed that registered the target at, as to
 // names it, and the address as a message keeps it; else the reason and the sentence of the
 // refusal.
@@ -418,7 +277,7 @@ func Elsewhere(list []extform.InboxExtension, to string) string {
 		return ""
 	}
 	for _, x := range list {
-		for _, s := range x.Inbox.AllSchemes() {
+		for _, s := range x.Inbox.Schemes {
 			if s.Folders {
 				return fmt.Sprintf("This host knows no host %s; to write to a %s through an inbox extension, write %s:%s. Nothing was sent.",
 					host, s.Names[0], s.Scheme, to)

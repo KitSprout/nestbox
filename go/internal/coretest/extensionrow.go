@@ -2,6 +2,7 @@ package coretest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -44,12 +45,40 @@ func SaveExtension(lay layout.Layout, name string, r extform.Record) error {
 	}
 	text, err := os.ReadFile(filepath.Join(dir, manifest.File))
 	if m := r.Messages; m != nil && (err != nil || len(m.Subscribe) > 0 || m.Inbox != nil) {
-		text = []byte(manifest.TakenText(m.Subscribe, m.Inbox))
+		text = []byte(takenText(m))
 	}
 	return ChangeExtension(lay, name, func(row *extform.Row) {
 		row.Record, row.Manifest = r, string(text)
 		row.Revision++
 	})
+}
+
+// takenText is a manifest by which an extension takes what m says, and sends where it has a
+// folder to send to.
+func takenText(m *extform.Sending) string {
+	list := []map[string]any{}
+	for _, t := range m.Subscribe {
+		e := map[string]any{"kind": t.Kind}
+		for field, v := range map[string][]string{"from": t.From, "label": t.Label, "code": t.Code, "state": t.State, "run": t.Run} {
+			if len(v) > 0 {
+				e[field] = v
+			}
+		}
+		if t.Timeout > 0 {
+			e["timeout"] = t.Timeout.String()
+		}
+		list = append(list, e)
+	}
+	messages := map[string]any{"subscribe": list}
+	if len(m.Folders) > 0 {
+		messages["send"] = "news"
+	}
+	of := map[string]any{"interface": manifest.Interface, "messages": messages}
+	if m.Inbox != nil {
+		of["inbox"] = m.Inbox
+	}
+	b, _ := json.Marshal(of)
+	return string(b)
 }
 
 // ChangeExtension writes the row of the extension name as change makes it, from an empty

@@ -126,14 +126,6 @@ func TestAnAddAndAnUpdateSayThatItLooksForMessages(t *testing.T) {
 	tag := func(version, rest string) {
 		t.Helper()
 		r.tag(version, `, "messages": {"send": "each article"}`+rest)
-		file := filepath.Join(r.address()[len("file://"):], "v"+version, manifest.File)
-		b, err := os.ReadFile(file)
-		if err == nil {
-			err = os.WriteFile(file, []byte(strings.Replace(string(b), `"interface": 1`, `"interface": 2`, 1)), 0o600)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
 	}
 	tag("1.0.0", "")
 	w, _ := newVersions(t, 1<<30, nil)
@@ -187,14 +179,6 @@ func TestAnUpdateDuringARunHasItDoneAnew(t *testing.T) {
 	tag := func(version, does string) {
 		t.Helper()
 		r.tag(version, look+does+`"]}`)
-		file := filepath.Join(r.address()[len("file://"):], "v"+version, manifest.File)
-		b, err := os.ReadFile(file)
-		if err == nil {
-			err = os.WriteFile(file, []byte(strings.Replace(string(b), `"interface": 1`, `"interface": 2`, 1)), 0o600)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
 	}
 	tag("1.0.0", "")
 	w, _ := newVersions(t, 1<<30, nil)

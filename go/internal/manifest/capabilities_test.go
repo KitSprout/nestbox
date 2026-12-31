@@ -49,8 +49,8 @@ func TestTheSamplesOfEveryServedNumberAreRead(t *testing.T) {
 	built(t)
 	for n := lowestInterface; n <= Interface+1; n++ {
 		names := samples(t, n)
-		if served(n) != (len(names) > 0) {
-			t.Errorf("interface %d: served %v, with %d samples", n, served(n), len(names))
+		if Served(n) != (len(names) > 0) {
+			t.Errorf("interface %d: served %v, with %d samples", n, Served(n), len(names))
 		}
 		for _, name := range names {
 			if m, err := Parse(sample(t, n, name), "0.5.0"); err != nil {
@@ -311,15 +311,15 @@ func TestEveryProblemIsToldAtOnce(t *testing.T) {
 		!strings.Contains(me.Problems[1], "report has no run") || !strings.Contains(me.Problems[2], "fetch needs messages.send") {
 		t.Errorf("%v", err)
 	}
-	if _, err = Parse([]byte(extdir.Head("notes", "1.0.0", "b")+`, "docs": 1}`), "0.5.0"); !errors.As(err, &me) || me.Rests {
-		t.Errorf("interface 1: %+v", me)
-	}
-	for _, more := range []string{`, "zebra": 1`, `, "needs": {"nestbox": "0.6.0"}`} {
-		if _, err = Parse([]byte(extdir.Head("notes", "1.0.0", "b")+more+`}`), "0.5.0"); !errors.As(err, &me) || !me.Rests {
-			t.Errorf("interface 1 for a newer nestbox%s: %+v", more, me)
+	for _, more := range []string{`, "docs": 1`, `, "zebra": 1`, `, "needs": {"nestbox": "0.6.0"}`} {
+		if _, err = Parse([]byte(extdir.Head("notes", "1.0.0", "b")+more+`}`), "0.5.0"); !errors.As(err, &me) || !me.Rests || me.Former {
+			t.Errorf("with%s: %+v", more, me)
 		}
 	}
-	if _, err = Parse([]byte(`{"interface": 7}`), "0.5.0"); !errors.As(err, &me) || !me.Rests {
+	if _, err = Parse([]byte(`{`), "0.5.0"); !errors.As(err, &me) || me.Rests {
+		t.Errorf("one that does not read at all: %+v", me)
+	}
+	if _, err = Parse([]byte(`{"interface": 7}`), "0.5.0"); !errors.As(err, &me) || !me.Rests || me.Former {
 		t.Errorf("one that is not served: %+v", me)
 	}
 }
@@ -424,11 +424,6 @@ func TestEveryCapabilityOfInterface2IsRun(t *testing.T) {
 	if err != nil || !slices.Equal(m.Skipped, []string{"calendar"}) || m.Messages == nil || m.Fetch == nil {
 		t.Errorf("with what it can do without: %+v, %v", m, err)
 	}
-	// The same extension on interface 1 is read and run as before.
-	m, err = load(extdir.Head("notes", "1.0.0", "b") + `, "service": {"run": ["sh"]}, "messages": {"send": "s"}, "report": {"every": "1h", "run": ["sh"]}}`)
-	if err != nil || m.Service == nil || m.Messages == nil || m.Report == nil || len(m.NotRun)+len(m.Skipped) > 0 {
-		t.Errorf("interface 1: %+v, %v", m, err)
-	}
 }
 
 // Of the messages every entry is served but one for events, with an inbox too; each other part has the
@@ -491,24 +486,6 @@ func TestAnEntryOfTheKindStateTakesTheStatesItNames(t *testing.T) {
 	}
 	if _, ok := TakeFor([]Take{{Kind: TakesState}}, Thing{Kind: TakesState, State: StateUnclaimed}); !ok {
 		t.Error("an entry that names none does not take every state")
-	}
-}
-
-func TestInterface1KnowsNothingOfInterface2(t *testing.T) {
-	for _, field := range []string{"optional", "fetch", "health", "page"} {
-		if _, err := Parse([]byte(extdir.Head("notes", "1.0.0", "b")+`, "service": {"run": ["sh"]}, "`+field+`": {}}`), "0.5.0"); err == nil ||
-			err.Error() != `the field "`+field+`" is not known to this version of nestbox; a newer one may know it` {
-			t.Errorf("%s: %v", field, err)
-		}
-	}
-	for _, c := range [][2]string{
-		{`"service": {"run": ["sh"], "channel": "stdio"}`, `the field "channel" of service is not known to this version of nestbox; a newer one may know it`},
-		{`"messages": {"subscribe": [{"kind": "event", "code": "folder_down", "run": ["sh"]}]}`, "entry 1 of messages.subscribe takes nestbox's events, which is reserved and not supported"},
-		{`"messages": {"subscribe": [{"kind": "message"}]}`, "entry 1 of messages.subscribe has no run, the list of the program and its first arguments"},
-	} {
-		if _, err := Parse([]byte(extdir.Head("notes", "1.0.0", "b")+`, `+c[0]+`}`), "0.5.0"); err == nil || err.Error() != c[1] {
-			t.Errorf("%s: %v", c[0], err)
-		}
 	}
 }
 

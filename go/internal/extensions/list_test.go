@@ -210,7 +210,7 @@ func TestTheListSaysWhatTheUserChoseAndHowEachPartStands(t *testing.T) {
 		"commands": [{"name": "add", "kind": "action", "brief": "add", "run": ["sh"], "examples": ["add x"]}, {"name": "drop", "kind": "action", "brief": "drop", "run": ["sh"]}],
 		"service": {"run": ["sh"]}, "report": {"every": "1h", "run": ["sh"]}}`)
 	relay := extdir.Head("relay", "1.0.0", "carry") + `, "messages": {"send": "what people write", "subscribe": [{"kind": "message", "run": ["sh"]}, {"kind": "reply", "run": ["sh"]}]},
-		"inbox": {"kinds": ["person"], "max_text_kb": 16, "sender": ["title"]}}`
+		"inbox": {"schemes": [{"scheme": "person", "names": ["person", "people"]}], "max_text_kb": 16, "sender": ["title"]}}`
 	b := &beside{env: []string{"PATH=/usr/bin:/bin"}}
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
 		put(t, lay, "pinger", text, extform.Record{ServiceAsked: true, Previous: "0.9.0", Settings: map[string]string{"port": "8080", "odd": "007", "lan": "1"},

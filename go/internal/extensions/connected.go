@@ -92,12 +92,12 @@ func (x connected) Opened(name string) { x.c.Notify(installed.NotifyOpened, name
 // Carry hands something to the extension name over the channel of its background service,
 // where that is what takes it: false where a program is run for it, as while the user keeps
 // the service off.
-func (b *book) Carry(name, id string, form func(number int) (envelope.Envelope, error), limit func(m *manifest.Manifest) time.Duration, done func(extform.Outcome)) bool {
+func (b *book) Carry(name, id string, form func() (envelope.Envelope, error), limit func(m *manifest.Manifest) time.Duration, done func(extform.Outcome)) bool {
 	x := b.of(name)
 	if b.channels == nil || x == nil || x.Problem != "" || !x.OverChannel() {
 		return false
 	}
-	e, err := form(x.Manifest.Interface)
+	e, err := form()
 	if err != nil {
 		done(extform.Outcome{End: extform.Fault, Reason: err.Error()})
 		return true
@@ -109,7 +109,7 @@ func (b *book) Carry(name, id string, form func(number int) (envelope.Envelope, 
 // Taking is how the extension name takes the items of the inbox.
 func (b *book) Taking(name string) (t installed.Taking, known bool) {
 	x := b.of(name)
-	if x == nil || x.Problem != "" || x.Manifest == nil || x.Manifest.Interface < 2 || x.Manifest.Messages == nil {
+	if x == nil || x.Problem != "" || x.Manifest == nil || x.Manifest.Messages == nil {
 		return t, false
 	}
 	t.Subscribe, t.Channel = x.Manifest.Messages.Subscribe, x.OverChannel()

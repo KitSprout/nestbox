@@ -569,39 +569,6 @@ func TestItemsWaitWhileTheManifestDoesNotReadOrRests(t *testing.T) {
 	}
 }
 
-// An extension goes over to the contract while items wait and one is with it.
-func TestAnExtensionThatGoesOverToTheContractIsGivenWhatWaitsInItsWords(t *testing.T) {
-	t.Parallel()
-	w := started(t, opt{})
-	w.open("a", "notes", "1")
-	cred := w.takes("ci", []string{"message", "reply", "status"})
-	var got []string
-	form := 1
-	w.run = func(_ context.Context, tk handover.Task, _ []string) extform.Outcome {
-		kind, state := tk.Item.Former.Kind, tk.Item.Former.State
-		if form == 2 {
-			kind, state = tk.Item.Kind, tk.Item.State
-		}
-		got = append(got, strings.TrimSpace(kind+" "+state+" "+tk.Item.Reason))
-		if len(got) == 1 {
-			return extform.Outcome{End: extform.Later, Reason: "offline"}
-		}
-		return extform.Outcome{End: extform.Done}
-	}
-	r, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "notes", Text: "build 1", ID: "b-1"})
-	if e != nil {
-		t.Fatal(e)
-	}
-	w.mark(r.ID, "read")
-	w.mustSend("a", "extension:ci", "go")
-	form = 2
-	w.contract("ci", "", "message", "reply", "state")
-	w.mark(r.ID, "unread")
-	if want := []string{"status done", "state read", "message", "state unclaimed needs_session"}; !slices.Equal(got, want) {
-		t.Errorf("%q, want %q", got, want)
-	}
-}
-
 func TestAMessageIsHandedOverToAnExtensionAndItsTargetByTheChecksOfASend(t *testing.T) {
 	t.Parallel()
 	w := started(t, opt{keep: true, folders: folderOf("notes") + "[folder.messaging]\nscope = \"folder\"\n" + folderOf("web")})
@@ -799,7 +766,7 @@ func TestManyChangesInAMomentAreToldInOrder(t *testing.T) {
 // one, or passes over: what is written waits, and what is to be told is told later.
 func TestNothingEndsWhileTheAgreedManifestIsNotRunHere(t *testing.T) {
 	t.Parallel()
-	for name, more := range map[string]string{"another number": `"interface": 3, `, "passed over": `"interface": 2, "optional": ["messages", "inbox"], "service": {"run": ["sh"], "channel": "stdio"}, `} {
+	for name, more := range map[string]string{"another number": `"interface": 3, `, "the number before": `"interface": 1, `, "passed over": `"interface": 2, "optional": ["messages", "inbox"], "service": {"run": ["sh"], "channel": "stdio"}, `} {
 		w := started(t, opt{})
 		w.programs()
 		w.open("a", "notes", "1")
@@ -934,23 +901,6 @@ func TestWhatIsNotToldIsLookedForByItsIndex(t *testing.T) {
 	}
 	if text := strings.Join(plan, "\n"); strings.Contains(text, "SCAN m") || !strings.Contains(text, "inbox_history_untold") || !strings.Contains(text, "inbox_history_state") {
 		t.Errorf("the plan:\n%s", text)
-	}
-}
-
-func TestAnExtensionOfTheContractAsksByItsRequestsAlone(t *testing.T) {
-	t.Parallel()
-	w := started(t, opt{keep: true})
-	x := w.contract("desk", tickets, "message")
-	cred := extform.Credential(w.c.Layout(), "desk")
-	const why = "it is written for interface 2, and this request is one of interface 1"
-	if _, e := w.apiSend(inbox.APISendArgs{From: x.name, Credential: cred, To: "notes", Text: "x"}); e == nil || !strings.Contains(e.Message, why) {
-		t.Errorf("send: %v", e)
-	}
-	if e := w.people(x.name, cred, extform.Person{Name: "amy"}); e == nil || !strings.Contains(e.Message, why) {
-		t.Errorf("people: %v", e)
-	}
-	if e := w.progress(extform.ProgressArgs{From: x.name, Credential: cred, ID: "msg-1", State: "read"}); e == nil || !strings.Contains(e.Message, why) {
-		t.Errorf("progress: %v", e)
 	}
 }
 

@@ -192,10 +192,9 @@ func capTable() []capForm {
 		{name: "blocked", runs: join(both("blocked"), both("blocked", "--since", "1d", "--until", "1h"))},
 		// No extension of the staged host sends messages, so each is refused.
 		{name: "api send", runs: []capRun{
-			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--to", "entry",
-				"--reply-to", "none", "--id", "build-1", "--title", "The build", "--label", "ci", "--expires", "1h", "--handling", "data"),
-			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--json"),
-			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "hi", "--person", `{"name": "amy"}`),
+			failing([]int{exitNotHere}, "api", "send", "--extension", "notes", "--text", "the build failed", "--to", "entry",
+				"--reply-to", "none", "--title", "The build", "--label", "ci", "--handling", "data"),
+			failing([]int{exitUsage}, "api", "send", "--from", "notes", "--text", "the build failed"),
 			failing([]int{exitNotHere}, "api", "send", "--extension", "notes", "--text", "hi", "--source-msg-id", "build-1", "--expires-at", "1h", "--from", "person:amy",
 				"--sender", `{"title": "Amy"}`, "--group", "team"),
 			failing([]int{exitNotHere}, "api", "send", "--extension", "notes", "--text", "hi", "--json")}},
@@ -222,13 +221,9 @@ func capTable() []capForm {
 			failing([]int{exitNotHere}, "api", "poll", "--extension", "notes", "--wait", "1s", "--limit", "2", "--json"), failing([]int{exitUsage}, "api", "poll", "--limit", "33")}},
 		{name: "api targets", runs: []capRun{failing([]int{exitNotHere}, "api", "targets", "--extension", "notes", "--scheme", "person", "--targets", "[]"),
 			failing([]int{exitNotHere}, "api", "targets", "--extension", "notes", "--scheme", "person", "--targets", "[]", "--json")}},
-		{name: "api people", runs: []capRun{failing([]int{exitNotHere}, "api", "people", "--from", "notes"),
-			failing([]int{exitNotHere}, "api", "people", "--from", "notes", "--json")}},
 		{name: "api progress", runs: []capRun{
 			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "delivered"),
-			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "read", "--json"),
-			failing([]int{exitNotHere}, "api", "progress", "--from", "notes", "--id", "msg-nosuch", "--state", "delivered", "--note", "seen"),
-			failing([]int{exitNotHere}, "api", "progress", "--from", "notes", "--id", "msg-nosuch", "--state", "read", "--json")}},
+			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "read", "--json")}},
 		{name: "changes", runs: join(both("changes"), levels("changes", "--all"), []capRun{plain("changes", "-q"), plain("changes", "--limit", "1")})},
 		{name: "changes show", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"changes", "show", s.chgShow} }),

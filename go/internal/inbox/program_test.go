@@ -226,19 +226,16 @@ func TestAnExtensionAsksOnlyWithWhatTheUserAgreedTo(t *testing.T) {
 	z.send = "news"
 	z.manifest()
 	z.wantRefused("send that was not agreed to", z.ask("r-1", "send", send), envelope.NotAllowed, "has no messages.send")
-	// Agreed to for interface 1, and its folder has one of 2 since.
-	cred := w.install("former", extform.HandlingData, "", "notes")
-	row, _ := coretest.ExtensionRow(w.c.Layout(), "former")
-	row.Source.Address = z.dir
-	if err := coretest.ChangeExtension(w.c.Layout(), "former", func(r *extform.Row) { *r = row }); err != nil {
+	// Agreed to for interface 1, and its author changed its folder to one of 2 since.
+	w.install("former", extform.HandlingData, "", "notes")
+	if err := coretest.ChangeExtension(w.c.Layout(), "former", func(r *extform.Row) {
+		r.Source.Address, r.Manifest = z.dir, `{"interface": 1, "messages": {"send": "news", "subscribe": []}}`
+	}); err != nil {
 		t.Fatal(err)
 	}
 	w.changed("former")
 	f := &contract{w: w, name: "former", dir: z.dir}
-	f.wantRefused("agreed to for 1", f.ask("r-1", "send", send), envelope.NotAllowed, "another manifest than the user agreed to")
-	if _, e := w.apiSend(inbox.APISendArgs{From: "former", Credential: cred, Text: "x"}); e == nil {
-		t.Error("by the request of 1, with a manifest of 2")
-	}
+	f.wantRefused("agreed to for 1", f.ask("r-1", "send", send), envelope.NotAllowed, "another manifest than the user agreed to: 'nestbox extensions update former' asks about it")
 	if n := w.list(inbox.ListArgs{All: true}).Total; n != 3 {
 		t.Errorf("%d messages", n)
 	}
@@ -504,21 +501,6 @@ func (w *world) tx(statement string) {
 	w.t.Helper()
 	if err := w.c.Tx(func(tx *store.Tx) error { _, err := tx.Exec(statement); return err }); err != nil {
 		w.t.Fatal(err)
-	}
-}
-
-// What the user agreed to for the contract is not to be had by the requests of interface 1,
-// whatever stands in the extension's folder.
-func TestAnExtensionOfTheContractDoesNotGoBackByItsFolderAlone(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{keep: true})
-	x := w.sender("relay", people, "message", "reply")
-	cred := extform.Credential(w.c.Layout(), "relay")
-	for _, text := range []string{"{", `{"interface": 1, "name": "relay", "version": "1.0.0", "brief": "b", "messages": {"send": "s", "subscribe": [{"kind": "message", "run": ["./take.sh"]}, {"kind": "reply", "run": ["./take.sh"]}]}, "inbox": {"kinds": ["person"]}}`} {
-		write(t, x.dir+"/nestbox-extension.json", text)
-		if _, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, To: "web", Text: "x", Person: &extform.PersonInput{Name: "amy"}}); e == nil || !strings.Contains(e.Message, "written for interface 2") {
-			t.Errorf("%s: %v", text, e)
-		}
 	}
 }
 

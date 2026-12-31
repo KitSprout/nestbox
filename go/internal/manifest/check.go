@@ -69,6 +69,9 @@ func read(dir string, h Host) (*Manifest, error) {
 // Report is what a check of an extension found.
 type Report struct {
 	Manifest *Manifest // nil when it cannot be read
+	// Former says that it is written for an interface that is served no more, which is the
+	// one problem then.
+	Former bool
 	// Problems keep it from being installed; Warnings do not.
 	Problems []string
 	Warnings []string
@@ -172,7 +175,7 @@ func load(dir string, h Host) Report {
 	if err != nil {
 		var me *ManifestError
 		if errors.As(err, &me) {
-			return Report{Problems: me.Problems}
+			return Report{Problems: me.Problems, Former: me.Former}
 		}
 		return Report{Problems: []string{err.Error()}}
 	}

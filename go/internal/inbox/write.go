@@ -54,8 +54,8 @@ type Draft struct {
 	Via    string
 	Person *Person
 	Group  string
-	// Request is that of an extension, for one of the contract: its own id of
-	// a message counts whomever that is from. before is the message with the same one.
+	// Request is that of an extension. before is the message that the sender gave the same id
+	// of its own.
 	Request string
 	before  string
 	// By is who hands over a message that Source wrote, its ID "" for the user at a
@@ -365,10 +365,10 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 func (d *Draft) wasWritten(tx *store.Tx, sender string) (err error) {
 	switch {
 	case d.SourceMsgID == "":
-	case d.Request != "":
+	case d.Source.Type == SourceExtension || d.Source.Type == SourcePerson: // whomever it is from
 		d.before, err = stored.ByOwnID(tx, sender, d.SourceMsgID)
 	default:
-		d.before, _, err = tables.BySourceMsg(tx, d.Source.Type, d.Source.ID, d.Via, d.SourceMsgID)
+		d.before, err = tables.BySourceMsg(tx, d.Source.Type, d.Source.ID, d.SourceMsgID)
 	}
 	return err
 }
@@ -382,10 +382,6 @@ func (m *Module) toItem(tx *store.Tx, hosts []string, d *Draft, t Target) (taken
 		name, to = t.Via, t.Address
 	}
 	s, _ := core.Extensions(m.c).Sending(name)
-	if itself && s.Inbox != nil && s.Interface < 2 && d.Kind == KindMessage {
-		return false, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("Extension %s carries messages to people: "+
-			"write to person:<name>, and call inbox_targets to see whom it reaches. Nothing was sent.", name)}
-	}
 	taken, why := asked(tx, hosts, d, name).Taken(name, s, to)
 	if why != "" {
 		return false, &Refusal{Reason: ReasonNotAllowed, Message: why}
@@ -406,9 +402,8 @@ func (m *Module) tooLarge(body string, t Target) *Refusal {
 		} else {
 			name, _ = extform.Named(t.Address)
 		}
-		if s, _ := core.Extensions(m.c).Sending(name); to != "" || s.Interface > 1 {
-			in = s.Inbox
-		}
+		s, _ := core.Extensions(m.c).Sending(name)
+		in = s.Inbox
 	}
 	if why := outgoing.TooLarge(len(body), host, name, in, to); why != "" {
 		return &Refusal{Reason: ReasonSize, Message: why}

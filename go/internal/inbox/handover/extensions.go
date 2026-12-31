@@ -17,7 +17,7 @@ type Extensions struct{ Extensions installed.Extensions }
 func (x Extensions) Taking(name string) (installed.Taking, bool) { return x.Extensions.Taking(name) }
 
 func (x Extensions) Carry(t Task, done func(extform.Outcome)) bool {
-	return x.Extensions.Carry(t.Extension, t.ID, func(int) (envelope.Envelope, error) { return t.Item.Envelope(), nil }, func(m *manifest.Manifest) time.Duration {
+	return x.Extensions.Carry(t.Extension, t.ID, func() (envelope.Envelope, error) { return t.Item.Envelope(), nil }, func(m *manifest.Manifest) time.Duration {
 		_, limit, _ := t.entry(m)
 		return limit
 	}, done)

@@ -33,7 +33,7 @@ import (
 
 // Runner runs the program of the extension name with a report on standard input, which
 // form gives for the interface the extension is written for. It runs in a worker.
-type Runner func(ctx context.Context, name string, form func(number int) ([]byte, error), environ []string) extform.Outcome
+type Runner func(ctx context.Context, name string, form func() ([]byte, error), environ []string) extform.Outcome
 
 // Option tunes a Module.
 type Option func(*Module)
@@ -118,7 +118,7 @@ func (m *Module) Start(c core.Core) error {
 // programs is the Runner that starts the extensions' programs.
 func programs(c core.Core) Runner {
 	x := core.Extensions(c)
-	return func(ctx context.Context, name string, form func(number int) ([]byte, error), environ []string) extform.Outcome {
+	return func(ctx context.Context, name string, form func() ([]byte, error), environ []string) extform.Outcome {
 		return x.Hand(ctx, extform.Handing{Extension: name, Form: form, Entry: func(m *manifest.Manifest) ([]string, time.Duration, string) {
 			if m.Report == nil {
 				return nil, 0, "its manifest asks for no report any more"
@@ -207,7 +207,7 @@ func (m *Module) give(name string, choice manifest.ReportChoice, p progress, env
 
 type job struct {
 	name string
-	form func(number int) ([]byte, error)
+	form func() ([]byte, error)
 	env  []string
 }
 
@@ -217,7 +217,7 @@ type job struct {
 func (m *Module) hand(name string, r reportdoc.Report, env []string, ended func(extform.Outcome), over func()) {
 	id := newID()
 	m.desk.Give(name, id, func(o extform.Outcome) error { ended(o); return nil })
-	if core.Extensions(m.c).Carry(name, id, func(int) (envelope.Envelope, error) { return envelopeOf(r, id) }, func(of *manifest.Manifest) time.Duration {
+	if core.Extensions(m.c).Carry(name, id, func() (envelope.Envelope, error) { return envelopeOf(r, id) }, func(of *manifest.Manifest) time.Duration {
 		if of.Report == nil { // it runs by the manifest before
 			return manifest.ItemTimeout
 		}
@@ -229,7 +229,7 @@ func (m *Module) hand(name string, r reportdoc.Report, env []string, ended func(
 		return
 	}
 	run := m.run
-	core.Go(m.c, "reports.hand", 0, job{name, func(number int) ([]byte, error) { return formOf(r, id, number) }, env},
+	core.Go(m.c, "reports.hand", 0, job{name, func() ([]byte, error) { return formOf(r, id) }, env},
 		func(ctx context.Context, j job) (extform.Outcome, error) {
 			return run(ctx, j.name, j.form, j.env), nil
 		},

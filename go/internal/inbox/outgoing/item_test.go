@@ -18,30 +18,25 @@ func own(source, via string) *stored.Record {
 	return r
 }
 
-// A state that was written for one interface is given to the other in its own words, or is
-// an item that this one does not have, as after an update and after a way back.
-func TestAStateIsGivenInTheWordsOfTheInterface(t *testing.T) {
-	sent, brought := own(parties.SourceExtension, ""), own(parties.SourcePerson, "ci")
+// A new state names the message it is about, and no more of it; one that 0.4.1 wrote has a
+// reason in words, which only unclaimed has here.
+func TestAnItemOfAStateSaysWhichMessageAndWhatBecameOfIt(t *testing.T) {
 	for name, c := range map[string]struct {
-		e            form.Ended
-		orig         *stored.Record
-		former, line string
+		e    form.Ended
+		orig *stored.Record
+		want string
 	}{
-		"read, of one it sent":        {form.Ended{State: "read"}, sent, "status done " + ownRead, "read "},
-		"written under 1":             {form.Ended{State: "read", Reason: ownRead}, nil, "status done " + ownRead, "read "},
-		"expired":                     {form.Ended{State: "expired"}, sent, "status expired " + ownExpired, "expired "},
-		"unclaimed":                   {form.Ended{State: "unclaimed", Reason: "needs_session"}, sent, " unclaimed ", "unclaimed needs_session"},
-		"read, of one it brought in":  {form.Ended{State: "read"}, brought, "state read ", "read "},
-		"deleted, so nothing is left": {form.Ended{State: "deleted"}, nil, "state deleted ", "deleted "},
-		"unread, brought in":          {form.Ended{State: "unread"}, brought, " unread ", "unread "},
+		"read, of one it sent":         {form.Ended{State: "read"}, own(parties.SourceExtension, ""), "read "},
+		"expired, written by 0.4.1":    {form.Ended{State: "expired", Reason: "its validity passed"}, nil, "expired "},
+		"read, written by 0.4.1":       {form.Ended{State: "read", Reason: "it was handled without a reply"}, nil, "read "},
+		"unclaimed":                    {form.Ended{State: "unclaimed", Reason: "needs_session"}, own(parties.SourceExtension, ""), "unclaimed needs_session"},
+		"unread, of one it brought in": {form.Ended{State: "unread"}, own(parties.SourcePerson, "ci"), "unread "},
+		"deleted, so nothing is left":  {form.Ended{State: "deleted"}, nil, "deleted "},
 	} {
 		c.e.SourceMsgID = "b-1"
 		it := Of(stored.Record{Message: form.Message{ID: "msg-1", Kind: manifest.TakesState, CreatedAt: at, ReplyTo: "msg-0", Ended: &c.e}}, c.orig, "ci", nil, nil)
-		if got := it.Former.Kind + " " + it.Former.State + " " + it.Former.Reason; got != c.former {
-			t.Errorf("%s: interface 1 %q, want %q", name, got, c.former)
-		}
-		if got := it.State + " " + it.Reason; got != c.line || it.Kind != manifest.TakesState || it.SourceMsgID != "b-1" || it.ReplyTo != "msg-0" {
-			t.Errorf("%s: %q, want %q", name, got, c.line)
+		if got := it.State + " " + it.Reason; got != c.want || it.Kind != manifest.TakesState || it.SourceMsgID != "b-1" || it.ReplyTo != "msg-0" || it.Text != "" {
+			t.Errorf("%s: %q, want %q (%+v)", name, got, c.want, it)
 		}
 	}
 }
@@ -78,7 +73,7 @@ func TestTheEndOfValidityOfItsSenderIsGiven(t *testing.T) {
 	}
 	early := at.Add(time.Hour)
 	r.ExpiresAt = LastDay(&early, at)
-	b, err := Of(r, nil, "ci", nil, nil).Input(2)
+	b, err := Of(r, nil, "ci", nil, nil).Input()
 	if err != nil || !strings.HasSuffix(string(b), `"to":"extension:ci","expires_at":"2026-12-31T10:30:00Z"}`+"\n") {
 		t.Errorf("an hour: %s %v", b, err)
 	}
@@ -88,12 +83,10 @@ func TestATextTooLongForAVariableIsOnStandardInputOnly(t *testing.T) {
 	r := stored.Record{Message: form.Message{ID: "msg-1", Kind: manifest.TakesMessage, CreatedAt: at, Body: strings.Repeat("x", variableMax+1), Target: form.Target{Type: parties.TargetExtension, Address: "extension:ci"},
 		Source: form.Source{Type: parties.SourceSession, Address: "a\x00b"}}}
 	it := Of(r, nil, "ci", nil, nil)
-	for number := 1; number <= 2; number++ {
-		if v := it.Variables(number); len(v) != 2 || v["ID"] != "msg-1" || v["KIND"] != "message" {
-			t.Errorf("interface %d: %d variables", number, len(v))
-		}
-		if b, err := it.Input(number); err != nil || len(b) < variableMax {
-			t.Errorf("interface %d on standard input: %d %v", number, len(b), err)
-		}
+	if v := it.Variables(); len(v) != 2 || v["ID"] != "msg-1" || v["KIND"] != "message" {
+		t.Errorf("%d variables", len(v))
+	}
+	if b, err := it.Input(); err != nil || len(b) < variableMax {
+		t.Errorf("on standard input: %d %v", len(b), err)
 	}
 }

@@ -31,16 +31,15 @@ func about(now time.Time, r stored.Record, extension string, e form.Ended, how s
 	return it
 }
 
-// asks is the extension of the name, where it is told of its messages by the contract's
-// second interface; known is false while nothing can be said of it, so that it is told
-// later.
-func asks(x installed.Known, name string) (s extform.Sending, told, known bool) {
+// asks is what the extension of the name takes; known is false while nothing can be said of
+// it, as of one whose manifest is for an interface that this version does not serve: it is
+// told later.
+func asks(x installed.Known, name string) (s extform.Sending, known bool) {
 	if x.Gone(name) {
-		return s, false, true
+		return s, true
 	}
 	s, known = x.Sending(name)
-	known = known && s.Interface <= manifest.Interface
-	return s, known && s.Interface > 1, known
+	return s, known && manifest.Served(s.Interface)
 }
 
 // Untold are the messages of extensions that wait, and those that ended since they were told
@@ -84,11 +83,11 @@ func Tell(tx *store.Tx, now time.Time, x installed.Known, shown func(stored.Reco
 		if state == r.Told || r.Told == "" && state == form.StateUnread { // which its sender knows
 			continue
 		}
-		s, told, known := asks(x, Writer(r))
+		s, known := asks(x, Writer(r))
 		if !known {
 			continue
 		}
-		if told && takes(s, e.State) {
+		if takes(s, e.State) {
 			if err := stored.Insert(tx, about(now, r, Writer(r), e, how)); err != nil {
 				return written, err
 			}
@@ -106,16 +105,17 @@ func takes(s extform.Sending, state string) bool {
 	return ok && slices.Contains(manifest.MessageStates, state)
 }
 
-// Deleted tells the extension that its message, which the user deleted, is gone.
+// Deleted tells the extension that its message, which the user deleted, is gone. One that
+// cannot be told now is told later: nothing else would say so then.
 func Deleted(tx *store.Tx, now time.Time, x installed.Known, r stored.Record) error {
-	s, told, _ := asks(x, Writer(r))
-	if Writer(r) == "" || !told {
-		return HandBack(tx, now, x, r, manifest.StateDeleted)
-	}
-	if !takes(s, manifest.StateDeleted) {
+	name := Writer(r)
+	if name == "" || x.Gone(name) {
 		return nil
 	}
-	return stored.Insert(tx, about(now, r, Writer(r), form.Ended{State: manifest.StateDeleted, SourceMsgID: r.SourceMsgID}, "is deleted"))
+	if s, ok := x.Sending(name); !ok || !takes(s, manifest.StateDeleted) {
+		return nil
+	}
+	return stored.Insert(tx, about(now, r, name, form.Ended{State: manifest.StateDeleted, SourceMsgID: r.SourceMsgID}, "is deleted"))
 }
 
 // ByItself notes the state of a message as told where the extension that brought it to that

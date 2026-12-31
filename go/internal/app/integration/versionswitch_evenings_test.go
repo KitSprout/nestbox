@@ -125,7 +125,7 @@ func addServed(t *testing.T, o *older) (runs func(atLeast int) []int) {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
-		"nestbox-extension.json": strings.Replace(extdir.Head("served", "1.0.0", "b"), extdir.Interface, `"interface": 2`, 1) + `, "service": {"run": ["./serve.sh"]}}`,
+		"nestbox-extension.json": extdir.Head("served", "1.0.0", "b") + `, "service": {"run": ["./serve.sh"]}}`,
 		"serve.sh":               "#!/bin/sh\necho $$ >> \"$NESTBOX_EXT_DATA/runs\"\nexec sleep 600\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {

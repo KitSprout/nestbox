@@ -798,8 +798,8 @@ func TestWhatDoesNotFitAfterTheAnswerIsNotAskedAboutAgainAtOnce(t *testing.T) {
 func TestAMessageWhoseNoteFillsTheTextIsNamedOnce(t *testing.T) {
 	t.Parallel()
 	w := lineWorld(t, automatic)
-	cred := w.install("ci", extform.HandlingTask, strings.Repeat("w", 8900), "notes")
-	got, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "box/notes/1", Text: "red"})
+	w.install("ci", extform.HandlingTask, strings.Repeat("w", 8900), "notes")
+	got, e := w.apiSend(sent{From: "ci", To: "box/notes/1", Text: "red"})
 	if e != nil {
 		t.Fatal(e)
 	}

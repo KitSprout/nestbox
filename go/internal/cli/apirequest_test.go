@@ -3,8 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -62,8 +60,7 @@ func requestEnv(t *testing.T) (console.Env, *requestWarden) {
 	env.Decls[0].Command(decl.Command{Name: "api ack", Synopsis: "nestbox api ack --id <id> --outcome <outcome>", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeAck)})
 	env.Decls[0].Command(decl.Command{Name: "api targets", Synopsis: "nestbox api targets", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeTargets)})
 	env.Decls[0].Command(decl.Command{Name: "api poll", Synopsis: "nestbox api poll", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypePoll)})
-	env.Decls[0].Command(decl.Command{Name: "api progress", Synopsis: "nestbox api progress", Kind: decl.CommandQuery, JSON: extform.ProgressReply{},
-		Flags: append(flags(envelope.TypeProgress), decl.Flag{Name: "id", Value: "id"}, decl.Flag{Name: "from", Value: "extension"})})
+	env.Decls[0].Command(decl.Command{Name: "api progress", Synopsis: "nestbox api progress", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeProgress)})
 	for _, name := range []string{"notes", "mail"} {
 		if _, err := coretest.IssueCredential(env.Layout, name); err != nil {
 			t.Fatal(err)
@@ -104,7 +101,7 @@ func TestARequestIsTheSameByOptionsAndAsOneObject(t *testing.T) {
 	}
 }
 
-func TestTargetsAndProgressAreSaidInWordsAndTheFormerProgressStaysAsItWas(t *testing.T) {
+func TestTargetsAndProgressAreSaidInWords(t *testing.T) {
 	env, w := requestEnv(t)
 	w.answer = func(e envelope.Envelope) *envelope.Answer {
 		if e.Type == "targets" {
@@ -119,17 +116,6 @@ func TestTargetsAndProgressAreSaidInWordsAndTheFormerProgressStaysAsItWas(t *tes
 	code, out, errOut = runDemo(env, "api", "progress", "--extension", "mail", "--message-id", "msg-1", "--state", "unclaimed")
 	if code != 0 || out != "Noted: msg-1 is unclaimed.\n" || errOut != "" {
 		t.Errorf("progress: %d %q %q", code, out, errOut)
-	}
-	// One of interface 1 names the message by --id and itself by --from: another operation, and errors of nestbox's own form.
-	asked := len(w.asked)
-	for _, args := range [][]string{{"--from", "mail", "--id", "msg-1", "--state", "unclaimed"}, {"--id=msg-1", "--colour", "red"}, {"--from", "mail"},
-		{"--from", "mail", "--message-id", "msg-1", "--state", "read"}, {"--extension", "mail", "--id", "msg-1", "--state", "read"}} {
-		code, out, _ := runDemo(env, append([]string{"--json", "api", "progress"}, args...)...)
-		var e struct{ Error console.ErrorForm }
-		if err := json.Unmarshal([]byte(out), &e); err != nil || code != 2 || e.Error.Exit != 2 || len(w.asked) != asked ||
-			slices.ContainsFunc(args, func(a string) bool { return a == "--message-id" || a == "--extension" }) != strings.Contains(e.Error.Message, "do not go together") {
-			t.Errorf("%v: %d %q", args, code, out)
-		}
 	}
 }
 
@@ -357,92 +343,48 @@ func TestAskingAgainWaitsForWhatIsLeft(t *testing.T) {
 	}
 }
 
-// sendEnv has a warden that takes what is sent, by either way.
-func sendEnv(t *testing.T) (console.Env, *requestWarden, *messagesWarden) {
+// sendEnv has the commands about messages too.
+func sendEnv(t *testing.T) (console.Env, *requestWarden) {
 	t.Helper()
 	env, w := requestEnv(t)
-	form := &messagesWarden{}
-	send := decl.Command{Name: "api send", Synopsis: "nestbox api send", Kind: decl.CommandQuery, JSON: extform.APISendReply{},
-		Flags: append(envelope.Options(envelope.TypeSend), decl.Flag{Name: "extension", Value: "name"}, decl.Flag{Name: "id", Value: "id"}, decl.Flag{Name: "expires", Value: "t"}, decl.Flag{Name: "person", Value: "p"})}
-	env.Decls[0].Command(send)
-	for _, typ := range []decl.ProtocolType{envelope.TypeStatusOf, envelope.TypeInboxList, envelope.TypeInboxRead, envelope.TypeInboxClaim, envelope.TypeInboxMark, envelope.TypeInboxReassign, envelope.TypeInboxReply} {
+	for _, typ := range []decl.ProtocolType{envelope.TypeSend, envelope.TypeStatusOf, envelope.TypeInboxList, envelope.TypeInboxRead, envelope.TypeInboxClaim, envelope.TypeInboxMark, envelope.TypeInboxReassign, envelope.TypeInboxReply} {
 		name := "api " + strings.ReplaceAll(typ.Name, "_", "-")
 		env.Decls[0].Command(decl.Command{Name: name, Synopsis: "nestbox " + name, Kind: decl.CommandQuery, NoFields: true, Flags: append(envelope.Options(typ), decl.Flag{Name: "extension", Value: "name"})})
 	}
-	env.Client = clientFunc(func(r api.Request) (api.Response, error) {
-		if r.Op == extform.OpRequest {
-			return w.Call(r)
-		}
-		return form.Call(r)
-	})
-	return env, w, form
+	return env, w
 }
 
-func TestASendIsOfTheContractOrOfInterface1ByItsOptionsAndTheProgramThatMakesIt(t *testing.T) {
-	env, w, former := sendEnv(t)
+// The options that a script of before gives are refused with the ones that took their place,
+// and nothing is sent.
+func TestTheOptionsOfASendOfBeforeAreRefusedNamingThoseOfNow(t *testing.T) {
+	env, w := sendEnv(t)
+	for _, c := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"--from", "notes"}, "the extension that sends is named by --extension"},
+		{[]string{"--extension", "notes", "--from=notes"}, "the extension that sends is named by --extension"},
+		{[]string{"--from", "notes", "--id", "run-1"}, "Usage: nestbox api send --extension <name> --source-msg-id <own-id>"},
+		{[]string{"--from", "notes", "--expires", "2d"}, "Usage: nestbox api send --extension <name> --expires-at <time>"},
+	} {
+		code, _, errOut := runDemo(env, append([]string{"api", "send", "--text", "--id"}, c.args...)...)
+		if code != 2 || !strings.Contains(errOut, c.says) || len(w.asked) != 0 {
+			t.Errorf("%v: %d %q, asked %d times", c.args, code, errOut, len(w.asked))
+		}
+	}
+	// A text may be such an option's name.
 	w.answer = func(envelope.Envelope) *envelope.Answer {
 		return &envelope.Answer{Of: &envelope.Sent{MessageID: "msg-1", Delivery: "waits"}}
 	}
-	dir := func(number string) string {
-		d := t.TempDir()
-		if err := os.WriteFile(filepath.Join(d, "nestbox-extension.json"), []byte(`{"interface": `+number+`}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return d
-	}
-	one, two := dir("1"), dir("2")
-	for name, c := range map[string]struct {
-		in, stdin string
-		args      []string
-		contract  bool
-	}{
-		"named by --extension":            {"", "", []string{"--extension", "notes", "--text", "x"}, true},
-		"named by --from":                 {"", "", []string{"--from", "notes", "--text", "x"}, false},
-		"an own id of 1":                  {"", "", []string{"--from", "notes", "--id", "r", "--text", "x"}, false},
-		"run by nestbox, of 2":            {two, "", []string{"--text", "x"}, true},
-		"run by nestbox, of 1":            {one, "", []string{"--text", "x"}, false},
-		"an object, of 2":                 {two, `{"text": "x"}`, nil, true},
-		"an object, of 1":                 {one, `{"text": "x", "id": "r"}`, nil, false},
-		"an object that says whose it is": {"", `{"text": "x", "from": "notes"}`, nil, false},
-		"whose message it brings in":      {two, "", []string{"--from", "person:amy", "--text", "x"}, true},
-	} {
-		env.Environ = func() []string {
-			if c.in == "" {
-				return nil
-			}
-			return []string{"NESTBOX_EXT_NAME=notes", "NESTBOX_EXT_DIR=" + c.in}
-		}
-		env.Stdin, w.asked, former.sent = strings.NewReader(c.stdin), nil, nil
-		code, out, errOut := runDemo(env, append([]string{"api", "send"}, c.args...)...)
-		if code != 0 || errOut != "" || (len(w.asked) == 1) != c.contract || (len(former.sent) == 1) == c.contract {
-			t.Errorf("%s: %d %q %q, %d by the contract, %d by interface 1", name, code, out, errOut, len(w.asked), len(former.sent))
-		}
-	}
-	for _, args := range [][]string{{"--extension", "notes", "--id", "r"}, {"--from", "notes", "--source-msg-id", "r"}, {"--from", "notes", "--extension", "notes"},
-		{"--from", "person:amy", "--person", "{}"}, {"--expires", "2d", "--expires-at", "2d"}} {
-		w.asked, former.sent = nil, nil
-		if code, _, errOut := runDemo(env, append([]string{"api", "send", "--text", "x"}, args...)...); code != 2 || !strings.Contains(errOut, "do not go together") || len(w.asked)+len(former.sent) != 0 {
-			t.Errorf("%v: %d %q", args, code, errOut)
-		}
-	}
-}
-
-// A line that cannot be read is refused in the form of the interface that it is of.
-func TestAWrongLineOfASendIsRefusedInTheFormOfItsInterface(t *testing.T) {
-	env, _, _ := sendEnv(t)
-	for line, contract := range map[string]bool{"--from notes --text x --bogus": false, "--from=notes --bogus": false, "--id r --bogus": false, "--text x --bogus": false,
-		"--extension notes --bogus": true, "--from person:amy --bogus": true, "--group g --bogus": true} {
-		code, out, _ := runDemo(env, append([]string{"--json", "api", "send"}, strings.Fields(line)...)...)
-		if _, refused := envelope.Decode([]byte(out)); code != 2 || (refused == nil) != contract {
-			t.Errorf("%s: %d %s", line, code, out)
-		}
+	if code, out, errOut := runDemo(env, "api", "send", "--extension", "notes", "--from", "person:amy", "--text", "--id"); code != 0 || errOut != "" || len(w.asked) != 1 {
+		t.Errorf("%d %q %q", code, out, errOut)
 	}
 }
 
 // All tries of one send are one request, with one own id of the message, the caller's or one
 // that the command makes.
 func TestEveryTryOfASendIsTheSameMessage(t *testing.T) {
-	env, w, _ := sendEnv(t)
+	env, w := sendEnv(t)
 	w.answer = func(envelope.Envelope) *envelope.Answer {
 		return &envelope.Answer{Of: &envelope.Sent{MessageID: "msg-1", Delivery: "subscribed", Next: &envelope.Next{Action: "next_turn"}}}
 	}
@@ -477,7 +419,7 @@ func TestEveryTryOfASendIsTheSameMessage(t *testing.T) {
 }
 
 func TestTheRequestsAboutMessagesAreAnsweredInWords(t *testing.T) {
-	env, w, _ := sendEnv(t)
+	env, w := sendEnv(t)
 	at := envelope.Time{Time: time.Date(2026, 12, 22, 9, 30, 0, 0, time.UTC)}
 	env.Zone = time.UTC
 	about := envelope.About{ID: "msg-2", Kind: "message", State: "unread", StateChangedAt: at, CreatedAt: at, From: "box/docs/1", To: "extension:notes", Title: "Jam", Labels: []string{"it"}}

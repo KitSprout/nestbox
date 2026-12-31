@@ -61,7 +61,7 @@ func TestAReportThatCannotBeMadeOrRunIsRefused(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := manifest.Parse([]byte(reportHead+`}`), "0.4.0"); err == nil || !strings.Contains(err.Error(), "there is no command, no messages, no report and no service") {
+	if _, err := manifest.Parse([]byte(reportHead+`}`), "0.4.0"); err == nil || !strings.Contains(err.Error(), "there is no command, no service, no messages, no report and no fetch") {
 		t.Errorf("nothing at all: %v", err)
 	}
 }

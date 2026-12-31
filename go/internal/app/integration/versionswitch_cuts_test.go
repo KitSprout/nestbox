@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
@@ -283,7 +284,7 @@ func (o *older) leavesAMessage(to string) string {
 func TestAWayBackToACopyIsFinishedWhereverItIsCutOff(t *testing.T) {
 	scenario(t)
 	o := newOlder(t, "web")
-	addCI(t, o)
+	addCI(t, o, extdir.Interface)
 	want := o.onFormOne()
 	lay := o.p.layout(o.home)
 	says(t, "install", <-o.atTerminal(newVersion), 0, saysConverting, saysInstalled)

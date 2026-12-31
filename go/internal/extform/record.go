@@ -138,9 +138,8 @@ type Installed struct {
 	// value. Fix is what to do about it, "" when the problem says so.
 	Problem, Fix string
 	// Rests says that nothing of it may be run, also not what is kept of it from
-	// before: its manifest is of another number than interface 1 and cannot be
-	// used, or asks for something that this nestbox does not run, or its name is a
-	// command of nestbox's own.
+	// before: its manifest cannot be used, or asks for something that this nestbox does not
+	// run, or its name is a command of nestbox's own.
 	Rests bool
 	// Asks is its manifest while it rests for what this nestbox does not run yet: what its
 	// program asks of nestbox is answered by it.

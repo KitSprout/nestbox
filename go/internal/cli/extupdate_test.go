@@ -226,7 +226,7 @@ func TestAnUpdateThatBringsAServiceAsksAndGoesOnWithoutIt(t *testing.T) {
 	version := func(version, more string) {
 		t.Helper()
 		tagged(t, repo, version, map[string]string{"go": "echo " + version + "\n",
-			manifest.File: strings.Replace(fetchedManifest(version, "", ""), extdir.Interface, `"interface": 2`, 1)[:len(fetchedManifest(version, "", ""))-1] + more + "}"})
+			manifest.File: fetchedManifest(version, "", "")[:len(fetchedManifest(version, "", ""))-1] + more + "}"})
 	}
 	version("1.0.0", "")
 	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "file://"+repo); code != 0 {

@@ -39,7 +39,7 @@ func listed(x *extform.Installed, h manifest.Host) extform.Listed {
 	}
 	if in := m.Inbox; in != nil {
 		e.Inbox = &extform.ListedInbox{Schemes: []extform.ListedScheme{}, Sender: append([]string{}, in.Sender...)}
-		for _, s := range in.AllSchemes() {
+		for _, s := range in.Schemes {
 			e.Inbox.Schemes = append(e.Inbox.Schemes, extform.ListedScheme{Scheme: s.Scheme})
 		}
 		if in.MaxTextKB > 0 {

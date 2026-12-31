@@ -26,6 +26,7 @@ import (
 	"nestbox/internal/inbox"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -42,7 +43,6 @@ type asks struct {
 	tokens   map[string]int64
 	shut     map[string]bool // folders whose service takes no line before its next start
 	never    map[string]bool // folders that let nestbox begin no turn
-	cred     map[string]string
 }
 
 func (a *asks) Name() string { return "asks" }
@@ -87,7 +87,7 @@ func (a *asks) Start(c core.Core) error {
 // asking starts it, with the lists that the files hold.
 func asksWith(t *testing.T, host, git string) *asks {
 	t.Helper()
-	a := &asks{t: t, modes: map[string]string{}, tokens: map[string]int64{"cse_g2": 252_300}, shut: map[string]bool{}, never: map[string]bool{}, cred: map[string]string{}}
+	a := &asks{t: t, modes: map[string]string{}, tokens: map[string]int64{"cse_g2": 252_300}, shut: map[string]bool{}, never: map[string]bool{}}
 	for _, s := range []string{"git/1", "git/2", "git/3", "git/4", "docs/1", "entry/1"} {
 		folder, n, _ := strings.Cut(s, "/")
 		id := "cse_" + folder[:1] + n
@@ -115,15 +115,16 @@ func (a *asks) pigeon(how, task string) {
 		a.t.Fatal(err)
 	}
 	s := extform.Sending{Credential: hash, Folders: []string{"git", "docs"}, Handling: how, Task: task, From: extform.Allowed{All: true},
-		Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./p"}}, {Kind: "reply", Run: []string{"./p"}}}, Inbox: &manifest.Inbox{Kinds: []string{manifest.KindPerson}}}
+		Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./p"}}, {Kind: "reply", Run: []string{"./p"}}}, Inbox: &manifest.Inbox{Schemes: []manifest.Scheme{{Scheme: manifest.SchemePerson, Names: []string{"person", "people"}}}}}
 	if err := coretest.SaveExtension(lay, "pigeon", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: "/x/pigeon"}, Messages: &s}); err != nil {
 		a.t.Fatal(err)
 	}
 	core.Extensions(a.c).Changed("pigeon")
 	a.h.Settle()
-	a.cred["pigeon"] = extform.Credential(lay, "pigeon")
-	if r := a.h.Call(coretest.Other(), false, inbox.OpAPIPeople, extform.PeopleArgs{From: "pigeon", Credential: a.cred["pigeon"], People: []extform.Person{{Name: "kim"}, {Name: "lee"}}}); !r.OK {
-		a.t.Fatalf("%+v", r.Error)
+	if err := a.c.Tx(func(tx *store.Tx) error {
+		return core.Extensions(a.c).SetTargets(tx, "pigeon", manifest.SchemePerson, []extform.Target{{Scheme: "person", Name: "kim"}, {Scheme: "person", Name: "lee"}})
+	}); err != nil {
+		a.t.Fatal(err)
 	}
 	a.h.Settle()
 }
@@ -131,8 +132,8 @@ func (a *asks) pigeon(how, task string) {
 func (a *asks) writes(person string, n int) {
 	a.t.Helper()
 	for i := range n {
-		if r := a.h.Call(coretest.Other(), false, inbox.OpAPISend, inbox.APISendArgs{From: "pigeon", Credential: a.cred["pigeon"], Person: &extform.PersonInput{Name: person}, Text: fmt.Sprint("hello ", i)}); !r.OK {
-			a.t.Fatalf("%+v", r.Error)
+		if err := a.h.SendAs(a.c, "pigeon", envelope.Send{From: "person:" + person, Text: fmt.Sprint("hello ", i)}); err != nil {
+			a.t.Fatal(err)
 		}
 		a.h.Advance(time.Second)
 	}

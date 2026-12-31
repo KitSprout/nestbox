@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/lists"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
@@ -336,11 +337,10 @@ func TestTheSessionThatTellsIsPickedFromTheOpenOnes(t *testing.T) {
 func (p *menuPlace) sends(t *testing.T, name, to string, n int) {
 	t.Helper()
 	for i := range n {
-		if r := p.Call(coretest.Other(), false, inbox.OpAPISend, inbox.APISendArgs{From: name, Credential: extform.Credential(p.Layout, name), To: to, Text: fmt.Sprint("hello ", i)}); !r.OK {
-			t.Fatalf("%+v", r.Error)
+		if err := p.SendAs(p.c, name, envelope.Send{To: to, Text: fmt.Sprint("hello ", i)}); err != nil {
+			t.Fatal(err)
 		}
 	}
-	p.Settle()
 }
 
 // Before anything is saved the page says how many messages wait and come in by an item, and

@@ -12,9 +12,10 @@ var extensionFlag = decl.Flag{Name: "extension", Value: "name", Doc: "the extens
 
 const answers = "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the " +
 	"request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a " +
-	"minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2."
+	"minute, and 3 for any other refusal. It needs no terminal."
 
 func declareCommands(d *decl.Decl) {
+	d.Noun("api", "What an extension's program asks of nestbox.")
 	declareMessages(d)
 	d.Command(decl.Command{Name: "api config", Brief: "show an extension's program what you chose for it",
 		Synopsis: "nestbox api config [--extension <name>]", Kind: decl.CommandQuery, Group: "extensions", NoFields: true,

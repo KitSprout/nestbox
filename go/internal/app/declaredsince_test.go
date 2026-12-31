@@ -16,7 +16,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
-	"nestbox/internal/extform"
+	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/releases"
@@ -86,8 +86,8 @@ func declares(t *testing.T, decls []*decl.Decl) declared {
 }
 
 // ownNumber are the numbers of the answers that have one of their own and not in their
-// declaration: a line of the log, the contract with extensions, a message taken.
-var ownNumber = map[string]int{"logs": logx.FormatVersion, "report": manifest.Interface, "api send": extform.APISendSchema}
+// declaration: a line of the log, the contract with extensions.
+var ownNumber = map[string]int{"logs": logx.FormatVersion, "report": manifest.Interface}
 
 func formDeclared(t *testing.T, c decl.Command) declaredAnswer {
 	t.Helper()
@@ -268,7 +268,14 @@ func leftCodes(t *testing.T, version string, codes map[string]string) []string {
 	}
 	execRaw(t, lay, fill...)
 	convertData(t, newSwitching(lay))
-	// A step that needs no other form is run by a warden's start.
+	migrated(t, lay)
+	return queryAll(t, openRaw(t, lay.DB()), `SELECT DISTINCT code FROM events ORDER BY code`)
+}
+
+// migrated brings the tables to those of now: a step that needs no other form is run by a
+// warden's start.
+func migrated(t *testing.T, lay layout.Layout) {
+	t.Helper()
 	db, err := store.Open(lay, store.Options{Reader: readerVersion, Version: "0.5.0", Clock: clocktest.New(switchTime)})
 	if err != nil {
 		t.Fatal(err)
@@ -281,7 +288,6 @@ func leftCodes(t *testing.T, version string, codes map[string]string) []string {
 			}
 		}
 	}
-	return queryAll(t, openRaw(t, lay.DB()), `SELECT DISTINCT code FROM events ORDER BY code`)
 }
 
 // onPurpose reads the lines of a release's changed.txt: what this program did away

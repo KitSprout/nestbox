@@ -120,7 +120,7 @@ func DropNotGiven(tx *store.Tx, x installed.Known) error {
 	}
 	for _, w := range list {
 		// Of a manifest that this version does not serve nothing can be said yet.
-		if s, ok := x.Sending(w.extension); ok && s.Interface > 0 && s.Interface <= manifest.Interface && !s.GivenEvent(w.about.Code, w.about.State) {
+		if s, ok := x.Sending(w.extension); ok && manifest.Served(s.Interface) && !s.GivenEvent(w.about.Code, w.about.State) {
 			if err := tables.Remove(tx, w.id); err != nil {
 				return err
 			}

@@ -3,13 +3,15 @@ package manifest
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 )
+
+// SchemePerson is the scheme of people, whom the texts call so.
+const SchemePerson = "person"
 
 // TargetNameMax is the most characters of a target's name.
 const TargetNameMax = 64
@@ -63,22 +65,12 @@ func (a TargetAddress) String() string {
 	return out
 }
 
-// AllSchemes are the schemes that an inbox extension declares; the one of interface 1 is
-// person, whose targets can have folders there.
-func (i *Inbox) AllSchemes() []Scheme {
-	if i == nil {
-		return nil
-	}
-	out := slices.Clone(i.Schemes)
-	if i.Carries(KindPerson) {
-		out = append(out, Scheme{Scheme: KindPerson, Names: []string{"person", "people"}, Folders: true})
-	}
-	return out
-}
-
 // Scheme is the declaration of the scheme name; false where it has none.
 func (i *Inbox) Scheme(name string) (Scheme, bool) {
-	for _, s := range i.AllSchemes() {
+	if i == nil {
+		return Scheme{}, false
+	}
+	for _, s := range i.Schemes {
 		if s.Scheme == name {
 			return s, true
 		}

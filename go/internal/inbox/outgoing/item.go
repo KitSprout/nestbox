@@ -40,8 +40,6 @@ type Item struct {
 	envelope.Item
 	// Senders are the names that an entry's from can give its sender by.
 	Senders []string
-	// Former is the item for an extension of interface 1.
-	Former Form
 }
 
 // Is says whether the message t is for is handed to an extension: the extension itself, or
@@ -79,12 +77,6 @@ func KindOf(r stored.Record, orig *stored.Record, extension string) string {
 // by their ids. A message for a target says neither from which session nor from which
 // folder it comes, and a new state names nobody.
 func Of(r stored.Record, orig *stored.Record, extension string, hosts []string, titles map[string]string) Item {
-	it := of(r, orig, extension, hosts, titles)
-	it.Former = former(r, orig, it)
-	return it
-}
-
-func of(r stored.Record, orig *stored.Record, extension string, hosts []string, titles map[string]string) Item {
 	it := Item{ID: r.ID}
 	it.Item = envelope.Item{Kind: KindOf(r, orig, extension), CreatedAt: envelope.Time{Time: r.CreatedAt.UTC()}}
 	if it.Kind == manifest.TakesState {
@@ -131,27 +123,22 @@ func from(r stored.Record, hosts []string) string {
 	return r.Source.Address
 }
 
-// Thing is the item as the entries of messages.subscribe look at it, for the interface that
-// the manifest is written for.
-func (it Item) Thing(number int) manifest.Thing {
+// Thing is the item as the entries of messages.subscribe look at it.
+func (it Item) Thing() manifest.Thing {
 	x := manifest.Thing{Kind: it.Kind, Senders: it.Senders, Labels: it.Labels, State: it.State}
 	if e := it.Event; e != nil {
 		x.Code, x.State = e.Code, e.State
 	}
-	if number < 2 {
-		x.Kind, x.State, x.Code = it.Former.Kind, "", ""
-	}
 	return x
 }
 
-// ThingOf is the message r as the entries of the extension's messages.subscribe look at it,
-// by the form of the contract.
+// ThingOf is the message r as the entries of the extension's messages.subscribe look at it.
 func ThingOf(tx *store.Tx, r stored.Record, extension string, hosts []string) (manifest.Thing, error) {
 	orig, err := Answered(tx, r)
 	if err != nil {
 		return manifest.Thing{}, err
 	}
-	return of(r, orig, extension, hosts, nil).Thing(manifest.Interface), nil
+	return Of(r, orig, extension, hosts, nil).Thing(), nil
 }
 
 // Answered is the message that r answers; nil where it answers none, or that is gone.
@@ -172,10 +159,7 @@ func (it Item) Envelope() envelope.Envelope {
 }
 
 // Input is what a program reads on standard input for the item.
-func (it Item) Input(number int) ([]byte, error) {
-	if number < 2 {
-		return it.Former.line()
-	}
+func (it Item) Input() ([]byte, error) {
 	var out bytes.Buffer
 	err := envelope.Write(&out, it.Envelope())
 	return out.Bytes(), err
@@ -183,10 +167,7 @@ func (it Item) Input(number int) ([]byte, error) {
 
 // Variables are the main fields for a short script, by their names after NESTBOX_EXT_ITEM_.
 // One that cannot be a variable is left out.
-func (it Item) Variables(number int) map[string]string {
-	if number < 2 {
-		return it.Former.variables()
-	}
+func (it Item) Variables() map[string]string {
 	fields := map[string]string{"ID": it.ID, "KIND": it.Kind, "TEXT": it.Text, "FROM": it.From, "STATE": it.State}
 	if e := it.Event; e != nil {
 		fields["CODE"], fields["STATE"], fields["FOLDER"] = e.Code, e.State, e.Folder

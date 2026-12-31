@@ -7,20 +7,6 @@ import (
 	"nestbox/internal/manifest"
 )
 
-// Silent says why the extension may not send nor say anything of messages now,
-// whatever is kept of it: it rests, or its messages are passed over. "" when it
-// may. It is asked by the requests of interface 1.
-func Silent(x *extform.Installed) string {
-	if x.Rests {
-		return x.Problem
-	}
-	agreed := x.Record.Messages != nil && x.Record.Messages.Interface > 1 // whatever its folder has now
-	if why := PassedOver(x, manifest.MessagesCapability.Name); why != "" || !agreed && (x.Manifest == nil || x.Manifest.Interface < 2) {
-		return why
-	}
-	return "it is written for interface 2, and this request is one of interface 1"
-}
-
 // PassedOver says that a capability it asks for was passed over; "" when it was
 // not.
 func PassedOver(x *extform.Installed, capability string) string {

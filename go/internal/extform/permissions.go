@@ -8,17 +8,12 @@ import (
 	"nestbox/internal/manifest"
 )
 
-// takesText says what an extension gets from the inbox. Interface 1 tells apart how a
-// message that it sent ended and what becomes of one that it brought in.
-func takesText(m *manifest.Manifest) string {
+// takesText says what an extension gets from the inbox.
+func takesText(takes []manifest.Take) string {
 	var parts []string
-	takes, stands := m.Messages.Subscribe, "the state changes of the messages it brought in"
-	if m.Interface > 1 {
-		stands = "how its own messages stand"
-	}
 	for _, k := range [][2]string{{manifest.TakesMessage, "the messages sessions send to it"},
-		{manifest.TakesReply, "the replies to its own messages"}, {manifest.TakesStatus, "how its own messages ended"},
-		{manifest.TakesState, stands}, {manifest.TakesEvent, "events of nestbox"}} {
+		{manifest.TakesReply, "the replies to its own messages"}, {manifest.TakesState, "how its own messages stand"},
+		{manifest.TakesEvent, "events of nestbox"}} {
 		if manifest.Takes(takes, k[0]) {
 			parts = append(parts, k[1])
 		}
@@ -42,14 +37,10 @@ func Permissions(m *manifest.Manifest) []string {
 		if !slices.ContainsFunc(m.Messages.Subscribe, func(t manifest.Take) bool { return len(t.Run) > 0 }) {
 			line = 2 // its background service takes them, or its own program asks
 		}
-		say(manifest.MessagesCapability, line, "takes", takesText(m))
+		say(manifest.MessagesCapability, line, "takes", takesText(m.Messages.Subscribe))
 	}
 	if m.Inbox != nil {
-		if len(m.Inbox.Schemes) == 0 {
-			out = append(out, manifest.InboxText)
-		} else {
-			say(manifest.InboxCapability, 0, "names", TargetsText(m.Inbox.Schemes))
-		}
+		say(manifest.InboxCapability, 0, "names", TargetsText(m.Inbox.Schemes))
 		say(manifest.InboxCapability, 1, "sender", strings.Join(m.Inbox.Sender, ", "))
 	}
 	if m.Fetch != nil {

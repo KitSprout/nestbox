@@ -185,3 +185,49 @@ func Carry(rec Record, m *manifest.Manifest) Record {
 	}
 	return rec
 }
+
+// AgreedTo is the manifest that the user agreed to last, whose text is kept with the record r,
+// to hold m, that of another version, against; nil where it does not read. Of one that is
+// written for an interface which is served no more it is what can be held against m.
+func AgreedTo(r Record, text string, m *manifest.Manifest) *manifest.Manifest {
+	if was, err := manifest.Parse([]byte(text), ""); err == nil {
+		return was
+	}
+	former := manifest.Former(text)
+	if former == nil {
+		return nil
+	}
+	was := Agreed(r, m)
+	was.Commands = former.Commands
+	if was.Messages != nil && former.Messages != nil && former.Messages.Send != "" {
+		was.Messages.Send = former.Messages.Send
+	}
+	return was
+}
+
+// Agreed are the capabilities that the record says the user agreed to, as the manifest m of a
+// later version would word them.
+func Agreed(r Record, m *manifest.Manifest) *manifest.Manifest {
+	was := &manifest.Manifest{}
+	if s := r.Messages; s != nil && m.Messages != nil {
+		messages := *m.Messages
+		messages.Subscribe = s.Subscribe
+		if len(s.Folders) == 0 {
+			messages.Send = ""
+		}
+		was.Messages, was.Inbox = &messages, s.Inbox
+	}
+	if r.Fetch != nil {
+		was.Fetch = m.Fetch
+	}
+	if r.Report != nil {
+		was.Report = m.Report
+	}
+	if r.ServiceAsked {
+		was.Service = m.Service
+	}
+	if r.HealthEvery > 0 {
+		was.Health = m.Health
+	}
+	return was
+}

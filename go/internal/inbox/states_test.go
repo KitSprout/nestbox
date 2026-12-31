@@ -276,7 +276,7 @@ func TestASessionOfAnotherAccountIsNoTargetForASessionAndIsOneForAnExtension(t *
 	w.of("a", "A")
 	w.open("b", "notes", "1")
 	w.of("b", "B")
-	cred := w.install("ci", "data", "", "notes")
+	w.install("ci", "data", "", "notes")
 	if _, e := w.send2("web", "a", "box/notes/1", "x"); e == nil || !strings.Contains(e.Error(), "belongs to another account") {
 		t.Errorf("a session writes to it: %v", e)
 	}
@@ -284,7 +284,7 @@ func TestASessionOfAnotherAccountIsNoTargetForASessionAndIsOneForAnExtension(t *
 	if _, e := w.tool("web", "a", inbox.OpReassign, inbox.ReassignArgs{ID: free, To: "box/notes/1"}); e == nil || e.Code != "message_target_unknown" {
 		t.Errorf("a session hands over to it: %v", e)
 	}
-	got, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "box/notes/1", Text: "built"})
+	got, e := w.apiSend(sent{From: "ci", To: "box/notes/1", Text: "built"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -304,7 +304,7 @@ func TestAnAnswerWaitsForTheAccountOfTheSessionThatAsked(t *testing.T) {
 	w.account("A")
 	w.open("a", "notes", "1")
 	w.of("a", "A")
-	cred := w.takes("ci", []string{"message"})
+	w.takes("ci", []string{"message"})
 	asked := idOf(t, first(w.sendTool("notes", "a", "extension:ci", "who?")))
 	w.open("s", "web", "1")
 	held := w.mustSend("nestbox", "notes", "in a turn")
@@ -314,7 +314,7 @@ func TestAnAnswerWaitsForTheAccountOfTheSessionThatAsked(t *testing.T) {
 	w.of("b", "B")
 	w.stop("a")
 	w.h.Advance(5 * time.Hour)
-	back, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, ReplyTo: asked, Text: "amy"})
+	back, e := w.apiSend(sent{From: "ci", ReplyTo: asked, Text: "amy"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -424,18 +424,18 @@ func TestTheListAndAReadWaitForTheLoginToBeRead(t *testing.T) {
 // is shown with the message's account alone; it is handed over whatever the account.
 func TestWhatAnExtensionIsToldOfAMessageBelongsToItsAccount(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: notes(nextTurn)})
+	w := started(t, opt{folders: notes(nextTurn)})
 	w.account("A")
 	w.open("a", "notes", "1")
 	w.of("a", "A")
-	cred := w.takes("ci", []string{"status"})
-	got, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "box/notes/1", Text: "secret of A"})
+	w.takes("ci", []string{"state"})
+	got, e := w.apiSend(sent{From: "ci", To: "box/notes/1", Text: "secret of A"})
 	if e != nil {
 		t.Fatal(e)
 	}
 	w.claim("notes", "a", got.ID)
 	w.h.Settle()
-	if len(w.handed) != 1 || w.handed[0].Item.Former.State != "done" {
+	if len(w.handed) != 1 || w.handed[0].Item.State != "read" {
 		t.Fatalf("handed over: %+v", w.handed)
 	}
 	w.account("B")
@@ -623,15 +623,15 @@ func TestALookEndsWithAClaimAndRepliesOfAnotherAccountAreNotShown(t *testing.T) 
 
 func TestWhatARemovedExtensionWasToBeToldIsDeleted(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{})
+	w := started(t, opt{})
 	w.ends = func(handover.Task) extform.Outcome { return extform.Outcome{Reason: "offline"} }
-	cred := w.takes("ci", []string{"status"})
-	r, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "notes", Text: "x"})
+	w.takes("ci", []string{"state"})
+	r, e := w.apiSend(sent{From: "ci", To: "notes", Text: "x"})
 	if e != nil {
 		t.Fatal(e)
 	}
 	w.mark(r.ID, "read")
-	if l := ids(w.list(inbox.ListArgs{All: true})); len(l) != 2 {
+	if l := ids(w.list(inbox.ListArgs{All: true})); len(l) != 3 { // that it is nobody's, and that it is read
 		t.Fatalf("before: %v", l)
 	}
 	if err := coretest.RemoveExtension(w.c.Layout(), "ci"); err != nil {

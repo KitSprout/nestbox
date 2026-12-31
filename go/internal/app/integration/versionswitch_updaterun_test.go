@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/fsx"
 	"nestbox/internal/proc"
@@ -166,7 +167,7 @@ func (o *older) holdBackup() (goOn func()) {
 func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 	scenario(t)
 	o := newOlder(t, "web")
-	ci := addCI(t, o)
+	ci := addCI(t, o, extdir.Interface)
 	o.released("")
 	// Its author's folder has changed since: it is checked as it is now.
 	manifest := filepath.Join(ci.dir, "nestbox-extension.json")

@@ -39,6 +39,7 @@ import (
 // module records and publishes, the folders' records, and a module that keeps
 // refused content when the test asks for one.
 type world struct {
+	requests int // how many the extensions' programs made
 	t        *testing.T
 	woken    bool // nestbox's lines reach the sessions in the words of a hook that woke them
 	c        core.Core

@@ -15,7 +15,7 @@ import (
 // asksItself says whether the extension has entries whose items its own program asks for,
 // and can be given them now.
 func asksItself(x *extform.Installed) bool {
-	return x != nil && x.Problem == "" && x.Manifest != nil && x.Manifest.Interface > 1 && x.Manifest.Messages != nil && !x.HasChannel() &&
+	return x != nil && x.Problem == "" && x.Manifest != nil && x.Manifest.Messages != nil && !x.HasChannel() &&
 		slices.ContainsFunc(x.Manifest.Messages.Subscribe, func(t manifest.Take) bool { return len(t.Run) == 0 })
 }
 

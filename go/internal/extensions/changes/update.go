@@ -81,7 +81,7 @@ func (m *Module) statedUpdate(r change.PlanRequest, l *looked) (change.Plan, err
 		return change.Plan{}, err
 	}
 	name := x.Name
-	was, _ := manifest.Parse([]byte(now.Manifest), m.c.Version())
+	was := extform.AgreedTo(now.Record, now.Manifest, l.m)
 	g := extform.Gain(x, was, l.m)
 	ch := Chooser{Name: name, M: l.m, Home: m.c.Layout().Home, Folders: m.folders()}
 	first := ch.Kept(g.Record)
@@ -138,8 +138,12 @@ func (m *Module) statedUpdate(r change.PlanRequest, l *looked) (change.Plan, err
 	switch l.what {
 	case updates:
 		d.Older = now.Previous
-		lines = append(lines, "From: "+l.source.Shown()+", tag v"+l.version,
-			"Data: copied first, so that 'nestbox extensions update "+name+" --back' goes back")
+		data := "Data: copied first, so that 'nestbox extensions update " + name + " --back' goes back"
+		if former := manifest.Former(now.Manifest); former != nil {
+			d.NoBack = former.Interface
+			data = "Data: copied first; there is no way back to " + noBack(l.was, d.NoBack)
+		}
+		lines = append(lines, "From: "+l.source.Shown()+", tag v"+l.version, data)
 	case goesBack:
 		lines = append(lines, "Data: as it was before the update to "+l.was+"; that of now is kept for the way forward")
 	case inPlace:
@@ -164,6 +168,11 @@ func (m *Module) statedUpdate(r change.PlanRequest, l *looked) (change.Plan, err
 		p.What = name + ": prepared and taken up again at version " + l.version
 	}
 	return p, nil
+}
+
+// noBack says why there is no way back to the version, which is written for the interface.
+func noBack(version string, number int) string {
+	return fmt.Sprintf("%s, which is written for interface %d", version, number)
 }
 
 func commandsGone(name string, was, m *manifest.Manifest) string {
@@ -589,6 +598,9 @@ func (m *Module) updated(r confirm.Record) string {
 		s = fmt.Sprintf("%s went back from version %s to %s, with its data as it was", name, d.Was, d.Version)
 	case updates:
 		s = fmt.Sprintf("%s was updated from version %s to %s; 'nestbox extensions update %s --back' goes back", name, d.Was, d.Version, name)
+		if d.NoBack > 0 {
+			s = fmt.Sprintf("%s was updated from version %s to %s; there is no way back to %s", name, d.Was, d.Version, noBack(d.Was, d.NoBack))
+		}
 	case again:
 		s = fmt.Sprintf("%s is up to date (version %s)", name, d.Version)
 	default:
@@ -621,6 +633,8 @@ func (m *Module) revertUpdate(r confirm.Record) (json.RawMessage, error) {
 		return nil, no("%s is no longer installed.", name)
 	case d.What != updates && d.What != goesBack:
 		return nil, no("it changed no version of %s. Run 'nestbox extensions set %s' to change what was chosen.", name, name)
+	case d.NoBack > 0:
+		return nil, no("there is no way back to version %s.", noBack(d.Was, d.NoBack))
 	case now.Version != d.Version || now.Previous != d.Was:
 		return nil, no("%s is at version %s now, and version %s is no longer the one kept beside it.", name, now.Version, d.Was)
 	}

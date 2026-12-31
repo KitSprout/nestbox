@@ -2,11 +2,11 @@ package reports_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +21,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/reports"
 )
 
@@ -33,15 +34,15 @@ type world struct {
 	// ends is how the program takes a report; every report it was given is in
 	// given, by the extension.
 	ends  func(name string) extform.Outcome
-	given map[string][]reportdoc.Report
+	given map[string][]report
 	// orgs maps an organisation to its login; calls are the hours counted.
 	orgs     map[string]string
 	countErr error
 	rows     []reportdoc.Counted // counted instead of a call each hour
 	counts   [][2]time.Time
 	loginAsk int
-	// read2, when set, gets what an extension of interface 2 is given, while its program runs.
-	read2 func(name string, line []byte)
+	// reads, when set, gets the line that an extension is given, while its program runs.
+	reads func(name string, line []byte)
 	// accountsErr is why the accounts cannot be read.
 	accountsErr string
 	live        bool // what choose turns on comes with each reading
@@ -85,30 +86,52 @@ func (w *world) Start(c core.Core) error {
 	return nil
 }
 
+// report is what the tests look at of a report that was given: its times as texts.
+type report struct {
+	Since, Until string
+	Every        *string
+	Host         envelope.ReportHost
+	Accounts     envelope.Accounts
+	Tokens       struct {
+		envelope.Part
+		Rows []hour
+	}
+}
+
+type hour struct {
+	Hour    string
+	Account *string
+}
+
+func reportOf(e *envelope.Report) report {
+	out := report{Since: at(e.Since.Time), Until: at(e.Until.Time), Every: e.Every, Host: e.Host, Accounts: e.Accounts}
+	out.Tokens.Part = e.Tokens.Part
+	for _, t := range e.Tokens.Rows {
+		out.Tokens.Rows = append(out.Tokens.Rows, hour{at(t.Hour.Time), t.Account})
+	}
+	return out
+}
+
 // fresh makes a new module at each start of the warden.
 type fresh struct{ w *world }
 
 func (f *fresh) mk() *reports.Module {
-	return reports.New(reports.WithRunner(func(_ context.Context, name string, form func(int) ([]byte, error), environ []string) extform.Outcome {
-		input, err := form(1)
+	return reports.New(reports.WithRunner(func(_ context.Context, name string, form func() ([]byte, error), environ []string) extform.Outcome {
+		line, err := form()
 		if err != nil {
 			f.w.t.Error(err)
 		}
-		var r reportdoc.Report
-		if err := json.Unmarshal(input, &r); err != nil {
-			f.w.t.Errorf("the input: %v", err)
+		e, refused := envelope.Decode(line)
+		if refused != nil || e.Type != envelope.TypeReport.Name || !strings.HasSuffix(string(line), "}\n") {
+			f.w.t.Fatalf("no report on a line: %v\n%s", refused, line)
 		}
-		if f.w.read2 != nil {
-			line, err := form(2)
-			if err != nil {
-				f.w.t.Error(err)
-			}
-			f.w.read2(name, line)
+		if f.w.reads != nil {
+			f.w.reads(name, line)
 		}
 		if !slices.Contains(environ, "PATH=/bin") {
 			f.w.t.Errorf("the environment is not a service's: %v", environ)
 		}
-		f.w.given[name] = append(f.w.given[name], r)
+		f.w.given[name] = append(f.w.given[name], reportOf(e.Body.(*envelope.Report)))
 		return f.w.ends(name)
 	}))
 }
@@ -118,7 +141,7 @@ func (f *fresh) Start(c core.Core) error { return f.mk().Start(c) }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, given: map[string][]reportdoc.Report{}, orgs: map[string]string{"org-w": "work"},
+	w := &world{t: t, given: map[string][]report{}, orgs: map[string]string{"org-w": "work"},
 		ends: func(string) extform.Outcome { return extform.Outcome{End: extform.Done} }}
 	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}, HostClock: true}, w, &fresh{w})
 	w.Settle()
@@ -170,7 +193,7 @@ func (w *world) settings(text string) {
 	w.Settle()
 }
 
-func (w *world) last(name string) reportdoc.Report {
+func (w *world) last(name string) report {
 	w.t.Helper()
 	g := w.given[name]
 	if len(g) == 0 {

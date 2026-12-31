@@ -21,7 +21,7 @@ kept=${NESTBOX_EXT_DATA:?no folder to keep answers in}/$id
 # starts it again later.
 answer() {
   code=0
-  nestbox api send --reply-to "$id" --id "$1" --text - >/dev/null || code=$?
+  nestbox api send --reply-to "$id" --source-msg-id "$1" --text - >/dev/null || code=$?
   exit "$code"
 }
 

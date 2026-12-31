@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/fsx"
 	"nestbox/internal/switchlog"
 )
@@ -19,7 +20,7 @@ import (
 func TestASwitchThatIsCutOffOrFailsGivesTheDataBackByteForByte(t *testing.T) {
 	scenario(t)
 	o := newOlder(t, "web")
-	addCI(t, o)
+	addCI(t, o, extdir.Interface)
 	o.sys.down()
 	o.plantFormOne()
 	want := o.stored()

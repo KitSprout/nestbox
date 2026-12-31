@@ -182,12 +182,13 @@ func manifestOf(c decl.Conversion, file string, r former, takes []manifest.Take)
 	b, err := os.ReadFile(filepath.Join(dir, manifest.File))
 	if err == nil {
 		now, _, number := manifest.TakenUp(string(b))
-		if r.Messages == nil || number == 1 && len(now) == len(takes) && (len(now) == 0 || reflect.DeepEqual(now, takes)) {
+		agreed, _, _ := manifest.TakenUp(manifest.FormerText(takes))
+		if r.Messages == nil || number == 1 && reflect.DeepEqual(now, agreed) {
 			return string(b)
 		}
 	}
 	if r.Messages == nil {
 		return ""
 	}
-	return manifest.TakenText(takes, nil)
+	return manifest.FormerText(takes)
 }

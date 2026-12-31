@@ -1,12 +1,9 @@
 package reports_test
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -69,76 +66,55 @@ func (p *parts) Start(c core.Core) error {
 	return nil
 }
 
-// An extension of interface 1 is given on standard input, byte for byte, what version 0.4.1
-// gave it: testdata has that, taken before there was another form.
-func TestAnExtensionOfInterface1IsGivenTheReportByteForByteAsBefore(t *testing.T) {
+// The program is given the envelope on a line, with nestbox's own program first in PATH, so
+// that it can answer by it.
+func TestTheProgramOfAReportIsGivenTheEnvelopeAndNestboxItself(t *testing.T) {
 	t.Parallel()
 	w := &world{t: t}
 	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}, HostClock: true}, &keeps{w}, &parts{}, reports.New())
 	w.Settle()
-	w.program("ship", interface1, "cat > \"$NESTBOX_EXT_DATA/got\"")
-	got, err := os.ReadFile(filepath.Join(w.Layout.ExtensionData("ship"), "got"))
-	if err != nil {
-		t.Fatal(err)
+	w.program("ship", extdir.Interface)
+	if e, refused := envelope.Decode([]byte(w.kept("ship", "got"))); refused != nil || e.Type != "report" || len(e.Body.(*envelope.Report).Usage.Rows) != 2 {
+		t.Errorf("%+v, %v", e, refused)
 	}
-	host := func(b []byte) string { // this machine's own
-		begin, end := bytes.Index(b, []byte(`"host":{`)), bytes.Index(b, []byte(`"nestbox":"`))
-		if begin < 0 || end < begin {
-			t.Fatalf("no host in %s", b)
-		}
-		return zone.ReplaceAllString(string(b[:begin])+`"host":{...,`+string(b[end:]), `"time_zone":"..."`)
-	}
-	file := filepath.Join("testdata", "report-interface-1.json")
-	if os.Getenv("NESTBOX_WRITE_REPORT_1") != "" {
-		if err := os.WriteFile(file, []byte(host(got)), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if host(got) != string(want) {
-		t.Errorf("given\n%s\nand before\n%s", host(got), want)
-	}
-	if strings.HasSuffix(string(got), "\n") {
-		t.Error("a line break stands after it, which was not there")
+	if got := w.kept("ship", "path"); got != filepath.Dir(w.Layout.Bin())+":"+os.Getenv("PATH") {
+		t.Errorf("its PATH: %s", got)
 	}
 }
 
-var zone = regexp.MustCompile(`"time_zone":"[^"]*"`)
-
-// One of interface 2 is given the envelope on a line, with nestbox's own program first in
-// PATH, so that it can answer by it; one of interface 1 has the PATH it had.
-func TestTheProgramOfAReportIsGivenWhatItsInterfaceSays(t *testing.T) {
+// One that is written for an interface which is served no more is given none, and what was
+// chosen stays; once it is another the report comes at once, and covers all since the last.
+func TestTheReportOfAnExtensionOnAnInterfaceOfBeforeWaitsForItsUpdate(t *testing.T) {
 	t.Parallel()
 	w := &world{t: t}
 	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}, HostClock: true}, &keeps{w}, &parts{}, reports.New())
 	w.Settle()
-	for number, name := range map[int]string{interface1: "former", interface2: "ship"} {
-		w.program(name, number, `cat > "$NESTBOX_EXT_DATA/got"; printf %s "$PATH" > "$NESTBOX_EXT_DATA/path"`)
+	begin := w.Clock.Now()
+	w.program("ship", extdir.Interface)
+	w.program("ship", extdir.Former)
+	first := w.kept("ship", "got")
+	w.Advance(5 * time.Hour)
+	if w.kept("ship", "got") != first {
+		t.Fatal("it was given one")
 	}
-	read := func(name, file string) string {
-		t.Helper()
-		b, err := os.ReadFile(filepath.Join(w.Layout.ExtensionData(name), file))
-		if err != nil {
-			t.Fatal(err, w.state(name))
-		}
-		return string(b)
+	if got := w.state("ship"); got != "problem interface 1 is not served by this version; once it is written for interface 2, run 'nestbox extensions update ship'" {
+		t.Errorf("it stands as %q", got)
 	}
-	if e, refused := envelope.Decode([]byte(read("ship", "got"))); refused != nil || e.Type != "report" || len(e.Body.(*envelope.Report).Usage.Rows) != 2 {
-		t.Errorf("interface 2: %+v, %v", e, refused)
+	w.program("ship", extdir.Interface)
+	e, _ := envelope.Decode([]byte(w.kept("ship", "got")))
+	if r, ok := e.Body.(*envelope.Report); !ok || !r.Since.Equal(begin) || !r.Until.Equal(w.Clock.Now()) || w.state("ship") != "ok " {
+		t.Errorf("then %+v, %s", e.Body, w.state("ship"))
 	}
-	if !strings.HasPrefix(read("former", "got"), `{"schema":1,"kind":"report",`) {
-		t.Errorf("interface 1: %.80s", read("former", "got"))
+}
+
+// kept is a file that the program of the extension wrote.
+func (w *world) kept(name, file string) string {
+	w.t.Helper()
+	b, err := os.ReadFile(filepath.Join(w.Layout.ExtensionData(name), file))
+	if err != nil {
+		w.t.Fatal(err, w.state(name))
 	}
-	own, had := filepath.Dir(w.Layout.Bin()), os.Getenv("PATH")
-	if got := read("ship", "path"); got != own+":"+had {
-		t.Errorf("the PATH of interface 2: %s", got)
-	}
-	if got := read("former", "path"); got != had {
-		t.Errorf("the PATH of interface 1: %s", got)
-	}
+	return string(b)
 }
 
 // keeps is the world without its parts: it only keeps the core.
@@ -148,21 +124,16 @@ func (*keeps) Name() string              { return "keeps" }
 func (*keeps) Declare(*decl.Decl)        {}
 func (k *keeps) Start(c core.Core) error { k.w.c = c; return nil }
 
-const (
-	interface1 = 1
-	interface2 = 2
-)
-
-// program installs an extension of an interface whose report runs a script, with the
-// report on, as the command line does, and tells the warden.
-func (w *world) program(name string, number int, script string) {
+// program installs an extension whose report runs a script that keeps what it is given, with
+// the report on, or changes it to a manifest of the interface.
+func (w *world) program(name, number string) {
 	w.t.Helper()
 	dir := filepath.Join(w.Layout.Home, name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		w.t.Fatal(err)
 	}
-	for file, text := range map[string]string{manifest.File: strings.Replace(extdir.Head(name, "1.0.0", "b"), extdir.Interface, `"interface": `+strconv.Itoa(number), 1) +
-		`, "report": {"every": "1h", "run": ["sh", "./take.sh"]}}`, "take.sh": script + "\n"} {
+	for file, text := range map[string]string{manifest.File: strings.Replace(extdir.Head(name, "1.0.0", "b"), extdir.Interface, number, 1) +
+		`, "report": {"every": "1h", "run": ["sh", "./take.sh"]}}`, "take.sh": `cat > "$NESTBOX_EXT_DATA/got"; printf %s "$PATH" > "$NESTBOX_EXT_DATA/path"` + "\n"} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o600); err != nil {
 			w.t.Fatal(err)
 		}
