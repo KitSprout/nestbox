@@ -307,3 +307,81 @@ func TestAnExtensionOfTheContractBringsInAndAnswersForItsTargets(t *testing.T) {
 	}
 	m.stopSystemService()
 }
+
+// Nestbox's own events with real processes: a settings file that does not read opens one and
+// its repair ends it, with a restart of the warden in between. The extension is given the
+// opening and the end once each, and nothing any more once it was removed.
+func TestAnExtensionIsGivenNestboxsEventsOverARestart(t *testing.T) {
+	scenario(t)
+	m, _, _ := sessionHost(t)
+	m.waitEntryOnline("online", isOnline)
+	notified := func() bool { // by the program itself: it holds while nobody is told
+		return !strings.Contains(m.command("status", "--json", "--verbose").stdout, "no_active_notification")
+	}
+	if notified() {
+		t.Error("the status does not say that nothing notifies")
+	}
+	dir := filepath.Join(m.home, "alarm")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"nestbox-extension.json": `{"interface": 2, "name": "alarm", "version": "1.0.0", "brief": "ring for what happens",
+			"messages": {"subscribe": [{"kind": "event", "code": ["config_invalid", "folder_down"], "state": ["open", "closed"], "run": ["./ring.sh"]}]}}`,
+		"ring.sh": "#!/bin/sh\ncat >> items\necho \"$NESTBOX_EXT_ITEM_CODE $NESTBOX_EXT_ITEM_STATE\" >> rings\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.termAnswer = "\r"
+	if out, code := m.onTerminal("extensions", "add", dir); code != 0 || !strings.Contains(out, "alarm was added") || !strings.Contains(out, "Gets these events:  config_invalid, folder_down") {
+		t.Fatalf("add: exit %d\n%s", code, out)
+	}
+	m.termAnswer = ""
+	if !notified() {
+		t.Error("the status still says that nothing notifies")
+	}
+	kept := func(file string) string {
+		b, _ := os.ReadFile(m.data("extensions", "alarm", "data", file))
+		return string(b)
+	}
+	rings := func(want string) {
+		t.Helper()
+		if !within(commandTime, func() bool { return kept("rings") == want }) {
+			t.Fatalf("given %q, want %q\n%s\n%s", kept("rings"), want, m.command("events", "--all").stdout, m.logLines("inbox.handover"))
+		}
+	}
+	rules := m.data("config", "rules.toml")
+	was, err := os.ReadFile(rules)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rules, []byte("schema = = 2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rings("config_invalid open\n")
+	m.stopSystemService()
+	m.startSystemService()
+	m.waitStatus()
+	if err := os.WriteFile(rules, was, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const all = "config_invalid open\nconfig_invalid closed\n"
+	rings(all)
+	if items := kept("items"); strings.Count(items, `"kind":"event"`) != 2 || strings.Count(items, "rules.toml cannot be read") != 1 || !strings.Contains(items, ": ended (settings file invalid). It had been open since 20") {
+		t.Errorf("the items:\n%s", items)
+	}
+	if out := m.command("inbox", "--all").stdout; strings.Contains(out, "alarm") {
+		t.Errorf("the inbox lists them:\n%s", out)
+	}
+	m.termAnswer = "y\n"
+	if out, code := m.onTerminal("extensions", "remove", "alarm"); code != 0 {
+		t.Fatalf("remove: exit %d\n%s", code, out)
+	}
+	m.termAnswer = ""
+	if notified() {
+		t.Error("removed, the status does not say that nothing notifies")
+	}
+	m.stopSystemService()
+}

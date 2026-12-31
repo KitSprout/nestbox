@@ -56,7 +56,8 @@ type Thing struct {
 	Kind string
 	// Senders are the names that an entry's from can give its sender by.
 	Senders, Labels []string
-	State           string // the new state, of the kind state
+	State           string // the new state, of the kinds state and event
+	Code            string // of the kind event
 }
 
 // Matches says whether the entry takes the item.
@@ -64,7 +65,8 @@ func (t Take) Matches(x Thing) bool {
 	one := func(want, have []string) bool {
 		return len(want) == 0 || slices.ContainsFunc(want, func(w string) bool { return slices.Contains(have, w) })
 	}
-	return t.Kind == x.Kind && one(t.From, x.Senders) && one(t.Label, x.Labels) && (x.State == "" || one(t.State, []string{x.State}))
+	return t.Kind == x.Kind && one(t.From, x.Senders) && one(t.Label, x.Labels) && (x.State == "" || one(t.State, []string{x.State})) &&
+		(x.Code == "" || one(t.Code, []string{x.Code}))
 }
 
 // TakeFor is the first of takes that matches an item.
@@ -80,6 +82,19 @@ func TakeFor(takes []Take, x Thing) (Take, bool) {
 // Takes says whether takes has an entry of kind.
 func Takes(takes []Take, kind string) bool {
 	return slices.ContainsFunc(takes, func(t Take) bool { return t.Kind == kind })
+}
+
+// EventsOf are the event codes that takes has entries for, each once, in their order.
+func EventsOf(takes []Take) []string {
+	var out []string
+	for _, t := range takes {
+		for _, c := range t.Code {
+			if t.Kind == TakesEvent && !slices.Contains(out, c) {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
 }
 
 // What says in a few words which messages takes has entries for, for a

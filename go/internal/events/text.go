@@ -9,6 +9,13 @@ import (
 // take it back.
 func Name(id int64) string { return "evt-" + strconv.FormatInt(id, 10) }
 
+// ID is the id that Name writes; false for a text that is none.
+func ID(name string) (int64, bool) {
+	digits, ok := strings.CutPrefix(name, "evt-")
+	id, err := strconv.ParseInt(digits, 10, 64)
+	return id, ok && err == nil
+}
+
 // lineTime is how a line writes an event's start: minutes, UTC.
 const lineTime = "2006-01-02 15:04 UTC"
 

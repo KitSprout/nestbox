@@ -134,6 +134,7 @@ var (
 	sendsTo = manifest.MessagesCapability.Row("messages.folders").Label
 	areWhat = manifest.MessagesCapability.Row("messages.handling").Label
 	canSend = manifest.MessagesCapability.Row("messages.senders").Label
+	isGiven = manifest.MessagesCapability.Row("messages.events").Label
 )
 
 // messageRows are the rows of what was chosen for an extension's messages,
@@ -145,6 +146,9 @@ func messageRows(m *manifest.Manifest, a Answers) [][2]string {
 	var from [][2]string
 	if manifest.Takes(m.Messages.Subscribe, manifest.TakesMessage) {
 		from = [][2]string{{canSend, extform.WhoShown(a.Sending.From)}}
+	}
+	if manifest.Takes(m.Messages.Subscribe, manifest.TakesEvent) {
+		from = append(from, [2]string{isGiven, a.Sending.EventsShown(m.Messages.Subscribe)})
 	}
 	if m.Messages.Send == "" {
 		return from
@@ -487,7 +491,7 @@ func (n *asked) where(question, folders string, now extform.Allowed) (extform.Al
 
 // messages changes one row of the extension's messages: the folders it sends
 // to, whether its messages come into their conversations, how a session takes
-// them, and who may send it messages.
+// them, who may send it messages, and which events of nestbox it is given.
 func (n *asked) messages(name, row string) (note string) {
 	s := n.a.Sending
 	if i := slices.IndexFunc(n.a.Delivery.Rows, func(r decl.ListRow) bool { return r.Label == row }); i >= 0 {
@@ -509,6 +513,16 @@ func (n *asked) messages(name, row string) (note string) {
 	case canSend:
 		if a, ok := n.where("Can Claude send messages to "+name+"?", "In which folders can Claude send messages to "+name+"?", s.From); ok {
 			s.From = extform.Allowed{All: a.All, Folders: a.Folders}
+		}
+	case isGiven:
+		on := s.EventsFor(n.m.Messages.Subscribe)
+		codes := manifest.EventsOf(n.m.Messages.Subscribe)
+		if ticked, ok := n.Tick("Which events of nestbox is "+name+" given?", "", codes,
+			slices.DeleteFunc(slices.Clone(codes), func(c string) bool { return !on[c] }), ""); ok {
+			for _, c := range codes {
+				on[c] = slices.Contains(ticked, c)
+			}
+			s.Events = on
 		}
 	case areWhat:
 		const data, task, request = "Information only", "Handled as I write here", "Requests"

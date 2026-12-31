@@ -32,6 +32,11 @@ func TestAnUpdateToAVersionThatOnlyAnswersTakesTheRightToSendBack(t *testing.T) 
 	if len(rec.Messages.Folders) != 1 {
 		t.Error("the record it comes from was changed")
 	}
+	rec.Messages.Events = map[string]bool{"disk_low": false, "folder_down": false}
+	rings := &manifest.Manifest{Messages: &manifest.Messages{Subscribe: []manifest.Take{{Kind: manifest.TakesEvent, Code: []string{"disk_low", "memory_low"}}}}}
+	if on := Carry(rec, rings).Messages.Events; len(on) != 2 || on["disk_low"] || !on["memory_low"] {
+		t.Errorf("its events: %v", on)
+	}
 	both := &manifest.Manifest{Messages: &manifest.Messages{Send: "news"}}
 	if s := Carry(rec, both).Messages; len(s.Folders) != 1 || s.Task != "do it" {
 		t.Errorf("one that still sends: %+v", s)

@@ -25,12 +25,17 @@ type Wanted struct {
 
 // WantedMessages are what is to change of an extension's messages.
 type WantedMessages struct {
-	Folders  *[]string `json:"folders,omitempty" doc:"the folders it may send to" is:"short names, entry for the entry"`
-	Handling string    `json:"handling,omitempty" doc:"how a session takes what it sends" is:"data, task or request"`
-	Task     string    `json:"task,omitempty" doc:"the user's words on what to do with each message" is:"with the handling task"`
-	Senders  *Who      `json:"senders,omitempty" doc:"which folders' sessions may send it messages"`
+	Folders  *[]string       `json:"folders,omitempty" doc:"the folders it may send to" is:"short names, entry for the entry"`
+	Handling string          `json:"handling,omitempty" doc:"how a session takes what it sends" is:"data, task or request"`
+	Task     string          `json:"task,omitempty" doc:"the user's words on what to do with each message" is:"with the handling task"`
+	Senders  *Who            `json:"senders,omitempty" doc:"which folders' sessions may send it messages"`
+	Events   map[string]bool `json:"events,omitempty" doc:"by the code of an event of nestbox that it takes, whether it is given it" is:"an object by code, each true or false"`
 	// Deliver is refused: it stands in the delivery lists.
 	Deliver *json.RawMessage `json:"deliver,omitempty" set:"nestbox" instead:"folder.deliver of each folder that the extension sends to, entry.deliver, and defaults.deliver for its messages of no folder, by a change of kind settings of its own"`
+}
+
+func (w WantedMessages) any() bool {
+	return w.Folders != nil || w.Handling != "" || w.Task != "" || w.Senders != nil || w.Events != nil || w.Deliver != nil
 }
 
 // WantedReport is what is to change of when an extension is given the report.
@@ -117,7 +122,15 @@ func (w *Wanted) others(from, to Record, m *manifest.Manifest) {
 			from := now.From.Who()
 			some.Senders = &from
 		}
-		if anew || some != (WantedMessages{}) {
+		for code, on := range now.EventsFor(m.Messages.Subscribe) {
+			if was := had.EventsFor(m.Messages.Subscribe); anew || was[code] != on {
+				if some.Events == nil {
+					some.Events = map[string]bool{}
+				}
+				some.Events[code] = on
+			}
+		}
+		if anew || some.any() {
 			w.Messages = &some
 		}
 	}

@@ -72,8 +72,8 @@ func TestAnInboxExtensionOfAnInterfaceNotRunYetChangesNothing(t *testing.T) {
 	write := func(number string) {
 		t.Helper()
 		more := ""
-		if number != "1" {
-			more = `, "subscribe": [{"kind": "event", "code": "folder_down", "run": ["sh"]}]`
+		if strings.Contains(number, "optional") {
+			more = `, "later": "a field of a later version"`
 		}
 		if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(`{"interface": `+number+`, "name": "relay", "version": "1.0.0", "brief": "b",
 			"messages": {"send": "news"`+more+`}}`), 0o600); err != nil {
@@ -88,7 +88,7 @@ func TestAnInboxExtensionOfAnInterfaceNotRunYetChangesNothing(t *testing.T) {
 		t.Fatal(e)
 	}
 	for number, why := range map[string]string{
-		"2": "it asks for messages.subscribe with the kind event, which this version of nestbox does not run yet",
+		`2, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}`:                                                  "it asks for fetch, which this version of nestbox does not run yet",
 		`2, "optional": ["messages"], "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`: "it asks for messages, which this version of nestbox does not run",
 		`2, "zebra": 1`: `the field "zebra" is not known`,
 	} {

@@ -72,7 +72,7 @@ func ChoicesOf(x *extform.Installed) *extform.Choices {
 	}
 	if m.Messages != nil {
 		s := x.Record.Sending()
-		c.Messages = &extform.MessageChoices{Folders: append([]string{}, s.Folders...), Handling: s.Handling, Task: s.Task}
+		c.Messages = &extform.MessageChoices{Folders: append([]string{}, s.Folders...), Handling: s.Handling, Task: s.Task, Events: s.EventsFor(m.Messages.Subscribe)}
 		if manifest.Takes(m.Messages.Subscribe, manifest.TakesMessage) {
 			from := s.From.Who()
 			c.Messages.Senders = &from

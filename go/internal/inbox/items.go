@@ -7,13 +7,16 @@ package inbox
 // of its own, and how a message of its own ended.
 
 import (
+	"context"
 	"errors"
+	"maps"
 	"slices"
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
+	"nestbox/internal/core/reach"
 	"nestbox/internal/core/records"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/form"
@@ -100,7 +103,7 @@ func (s itemSide) held(tx *store.Tx, t handover.Task) (stored.Record, bool, erro
 		return r, false, nil
 	}
 	name, _ := reading.Receiver(r)
-	return r, err == nil && name == t.Extension && (r.Kind == KindState || form.ToText(r.Message) == t.Item.To), err
+	return r, err == nil && name == t.Extension && (outgoing.Own(r.Kind) || form.ToText(r.Message) == t.Item.To), err
 }
 
 // end ends the extension's item in state and says whether it did: not when it ended
@@ -144,6 +147,39 @@ func (s itemSide) Declined(tx *store.Tx, t handover.Task, reason string) (waits 
 		}
 	}
 	return false, s.m.takeOut(tx, r, reason)
+}
+
+// Waits drops the opening of an event that ended while the extension was being given it.
+func (s itemSide) Waits(tx *store.Tx, t handover.Task) error {
+	if t.Item.Kind != manifest.TakesEvent {
+		return nil
+	}
+	running := maps.Clone(s.m.hand.Running())
+	delete(running, t.Extension)
+	_, err := outgoing.DropEnded(context.Background(), tx, s.m.c.Events(), running)
+	return err
+}
+
+// handOutEvents gives the extensions what opened and ended of nestbox's events since it was
+// looked last. Where that fails it is tried again: nothing is marked then.
+func (m *Module) handOutEvents() {
+	m.events.Stop()
+	m.events = nil
+	var changed, known bool
+	err := m.c.Tx(func(tx *store.Tx) (err error) {
+		changed, known, err = outgoing.HandOut(context.Background(), tx, m.c.Now(), m.c.Events(), core.Extensions(m.c), m.hand.Running())
+		return err
+	})
+	if err != nil {
+		m.c.Log().WarnErr("inbox.events", logx.Code(err, "db_write"), "the events could not be handed out to the extensions; it is tried again")
+	}
+	if err != nil || !known {
+		m.events = m.c.At(m.c.Now().Add(reach.Retry), core.Act, "inbox.events", m.handOutEvents)
+		return
+	}
+	if changed {
+		m.look()
+	}
 }
 
 // Environ is the environment that services inherit.
@@ -242,7 +278,12 @@ func (m *Module) takeBack() {
 				return err
 			}
 		}
-		return nil
+		if err := outgoing.DropNotGiven(tx, x); err != nil {
+			return err
+		}
+		// One was with its extension when a warden ended, and so counts as never given.
+		_, err = outgoing.DropEnded(context.Background(), tx, m.c.Events(), m.hand.Running())
+		return err
 	})
 	if err != nil {
 		m.c.Log().WarnErr("inbox.handover", logx.Code(err, "db_write"), "the messages of a removed extension could not be taken back")
@@ -253,7 +294,7 @@ func (m *Module) takeBack() {
 // failed with the reason, a code, and what nestbox itself had to tell the extension is
 // deleted.
 func (m *Module) takeOut(tx *store.Tx, r stored.Record, why string) error {
-	if r.Kind == KindState {
+	if outgoing.Own(r.Kind) {
 		return tables.Remove(tx, r.ID)
 	}
 	r.SetState(StateFailed, "nestbox", m.c.Now(), why)
@@ -281,6 +322,8 @@ func (m *Module) startHandover(c core.Core) {
 	}))
 	m.takeBack()
 	m.settleFailures()
+	c.On(core.OnNotify(core.NotifyEventsDue, core.Act, func(any) { m.handOutEvents() }))
+	m.handOutEvents()
 	m.hand.Begin()
 	m.talking = map[string]bool{}
 	for _, v := range core.Extensions(c).Versions() {

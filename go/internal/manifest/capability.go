@@ -96,7 +96,6 @@ func (m *Manifest) messagesWait() (parts []string) {
 			parts = append(parts, entries+part)
 		}
 	}
-	some("with the kind event", func(t Take) bool { return t.Kind == TakesEvent })
 	some("without run", func(t Take) bool { return len(t.Run) == 0 })
 	some("beside a service's channel", func(t Take) bool { return len(t.Run) > 0 && m.channel() })
 	return parts

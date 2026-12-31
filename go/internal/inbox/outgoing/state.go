@@ -12,7 +12,6 @@ import (
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
-	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 )
@@ -27,12 +26,8 @@ func about(now time.Time, r stored.Record, extension string, e form.Ended, how s
 	if r.Source.Type == parties.SourcePerson {
 		whose = "from " + form.FromText(r.Message)
 	}
-	it := stored.Record{Message: form.Message{Schema: 1, ID: "msg-" + logx.NewCID(now), Kind: manifest.TakesState, Source: form.Source{Type: parties.SourceNestbox},
-		Target: form.Target{Type: parties.TargetExtension, Address: extform.Address(extension)}, CreatedAt: now, ReplyTo: r.ID, Ended: &e, Organization: r.Organization,
-		Body:      fmt.Sprintf("The message %s %s: %s", whose, how, form.FirstWords(r.Body, wordsMax)),
-		ExpiresAt: LastDay(nil, now)}}
-	it.State, it.StateChangedAt, it.UnreadSince = form.StateUnread, now, now
-	it.Step(form.Step{At: now, What: form.StepWritten, By: "nestbox", State: form.StateUnread})
+	it := forExtension(now, extension, manifest.TakesState, fmt.Sprintf("The message %s %s: %s", whose, how, form.FirstWords(r.Body, wordsMax)))
+	it.ReplyTo, it.Ended, it.Organization = r.ID, &e, r.Organization
 	return it
 }
 

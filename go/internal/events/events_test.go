@@ -466,7 +466,85 @@ func (e *env) marks(t *testing.T, id int64) (out string) {
 	return out
 }
 
-func TestAnEventIsMarkedAsHandedOutWhenItOpensAndWhenItsCauseClears(t *testing.T) {
+// given hands out all that is due, which want names.
+func (e *env) given(t *testing.T, want ...string) (due []events.Due) {
+	t.Helper()
+	if err := e.db.Tx(ctx, func(tx *store.Tx) (err error) {
+		if due, err = e.s.Due(ctx, tx); err != nil {
+			return err
+		}
+		return e.s.HandedOut(ctx, tx, due)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range due {
+		s := d.Code + " " + d.Folder
+		if d.Opening {
+			s += " opening"
+		}
+		if d.End {
+			s += " end"
+		}
+		got = append(got, s)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("due %q, want %q", got, want)
+	}
+	return due
+}
+
+// It is told once that something is due: at an opening and at an end, and not at an occurrence
+// more, an acknowledgement or a record.
+func TestItIsSaidThatSomethingIsDueOnlyWhereItIs(t *testing.T) {
+	e := newEnv(t)
+	said := 0
+	s, err := events.New(e.db, events.Options{Host: "mini", Codes: testCodes, Clock: e.clk, Changed: func() { said++ }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	is := func(want int, when string) {
+		t.Helper()
+		if said != want {
+			t.Errorf("%s: said %d times, want %d", when, said, want)
+		}
+	}
+	id, err := s.Emit(ctx, codeDown, events.Occurrence{Folder: "web", What: "web is down."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	is(1, "opened")
+	_, err = s.Emit(ctx, codeDown, events.Occurrence{Folder: "web", What: "web is still down."})
+	is(1, "once more")
+	err = errors.Join(err, s.Ack(ctx, id, "terminal"))
+	_, err2 := s.Emit(ctx, codeRefused, events.Occurrence{What: "refused"})
+	is(1, "acknowledged, and a record")
+	_, err3 := s.Resolve(ctx, codeDown, "web", "")
+	is(2, "its cause cleared")
+	_, err4 := s.Resolve(ctx, codeDown, "web", "")
+	is(2, "nothing to clear")
+	_, err5 := s.Emit(ctx, codeDown, events.Occurrence{Folder: "web", What: "web is down."})
+	_, err6 := e.newStore(t, "studio").Emit(ctx, codeDown, events.Occurrence{Folder: "web", What: "web is down."})
+	err = errors.Join(err, err5, err6, s.SetHost(ctx, "studio"))
+	is(4, "ended by a rename of the host")
+	if err := errors.Join(err, err2, err3, err4); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// What is due is found without going through the events that are kept.
+func TestWhatIsDueIsFoundByItsIndex(t *testing.T) {
+	e := newEnv(t)
+	var id, parent, unused int
+	var plan string
+	if err := e.db.Tx(ctx, func(tx *store.Tx) error {
+		return tx.QueryRow(`EXPLAIN QUERY PLAN SELECT id FROM events WHERE opening_handed_out = 0 OR end_handed_out = 0 AND state != 'open' AND held = 0`).Scan(&id, &parent, &unused, &plan)
+	}); err != nil || !strings.Contains(plan, "events_due") {
+		t.Errorf("%s, %v", plan, err)
+	}
+}
+
+func TestAnEventIsDueOnceWhenItOpensAndWhenItsCauseClears(t *testing.T) {
 	e := newEnv(t)
 	is := func(id int64, want, when string) {
 		t.Helper()
@@ -475,29 +553,37 @@ func TestAnEventIsMarkedAsHandedOutWhenItOpensAndWhenItsCauseClears(t *testing.T
 		}
 	}
 	down := e.emit(t, codeDown, events.Occurrence{Folder: "web", What: "web is down."})
-	is(down, "1 0", "opened")
+	is(down, "0 0", "opened")
 	e.emit(t, codeDown, events.Occurrence{Folder: "web", What: "web is still down."})
-	is(down, "1 0", "updated")
+	is(down, "0 0", "updated")
 	if _, err := e.s.Resolve(ctx, codeDown, "web", ""); err != nil {
 		t.Fatal(err)
 	}
-	is(down, "1 1", "closed")
+	is(down, "0 0", "closed")
+	e.given(t, "folder_down web opening end")
+	is(down, "1 1", "closed, once it was handed out")
 
 	acked := e.emit(t, codeDown, events.Occurrence{Folder: "api", What: "api is down."})
 	if err := e.s.Ack(ctx, acked, "terminal"); err != nil {
 		t.Fatal(err)
 	}
+	e.given(t, "folder_down api opening")
 	is(acked, "1 0", "acknowledged while its cause lasts")
 	if _, err := e.s.Resolve(ctx, codeDown, "api", ""); err != nil {
 		t.Fatal(err)
 	}
+	e.clk.Advance(time.Hour)
+	if due := e.given(t, "folder_down api end"); !due[0].Ended.Equal(e.clk.Now()) {
+		t.Errorf("it ended at %s, and was acknowledged before", due[0].Ended)
+	}
 	is(acked, "1 1", "acknowledged, its cause cleared")
 	is(e.emit(t, codeRefused, events.Occurrence{What: "refused"}), "1 1", "a record")
+	e.given(t)
 }
 
 // A matter that has an event under the host's new name already ends under the
-// old one: open it closes, acknowledged its hold ends, and both ends are marked.
-func TestTheEndThatARenameOfTheHostBringsIsMarkedToo(t *testing.T) {
+// old one: open it closes, acknowledged its hold ends, and both ends are due.
+func TestTheEndThatARenameOfTheHostBringsIsDueToo(t *testing.T) {
 	e := newEnv(t)
 	open := e.emit(t, codeDown, events.Occurrence{Folder: "web", What: "web is down."})
 	acked := e.emit(t, codeDown, events.Occurrence{Folder: "api", What: "api is down."})
@@ -510,14 +596,16 @@ func TestTheEndThatARenameOfTheHostBringsIsMarkedToo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	e.given(t, "folder_down web opening", "folder_down api opening", "folder_down web opening", "folder_down api opening")
 	if err := e.s.SetHost(ctx, "studio"); err != nil {
 		t.Fatal(err)
 	}
 	for id, state := range map[int64]events.State{open: events.Closed, acked: events.Acknowledged} {
-		if ev := find(t, e.list(t, true), id); ev.State != state || ev.Held || e.marks(t, id) != "1 1" {
-			t.Errorf("after the rename: %+v, marks %s", ev, e.marks(t, id))
+		if ev := find(t, e.list(t, true), id); ev.State != state || ev.Held {
+			t.Errorf("after the rename: %+v", ev)
 		}
 	}
+	e.given(t, "folder_down web end", "folder_down api end")
 }
 
 func TestARecordEventNeverOpensAndAppearsOnlyOnQuery(t *testing.T) {
@@ -867,5 +955,20 @@ func TestClosingFindsOnlyThisHostsEvents(t *testing.T) {
 	}
 	if got := ids(e.open(t)); !slices.Equal(got, []int64{theirs}) {
 		t.Errorf("open %v: closing %d must leave the other host's %d", got, mine, theirs)
+	}
+}
+
+// Titles of sessions stand in what to do, for the user: they are not handed out.
+func TestWhatIsHandedOutNamesNoSessionByItsTitle(t *testing.T) {
+	full := events.Define("session_open_failed", events.Action, events.Says("", "Service full.", "Close idle sessions, such as {idle:address}."), events.Says("none", "Service full.", "Close idle sessions."))
+	e := newEnvWith(t, full)
+	e.emit(t, full, events.Occurrence{Folder: "web", Fields: map[string]string{"idle": "mini/web/3 (Pay :) roll, Jane)"}})
+	e.emit(t, full, events.Occurrence{Folder: "api", Form: "none"})
+	due := e.given(t, "session_open_failed web opening", "session_open_failed api opening")
+	if a, b := due[0].Text(), due[1].Text(); a != "Service full." || b != "Service full: close idle sessions." {
+		t.Errorf("handed out: %q, %q", a, b)
+	}
+	if ev := e.open(t)[0]; !strings.Contains(ev.Text(), "Jane") {
+		t.Errorf("the user sees %q", ev.Text())
 	}
 }
