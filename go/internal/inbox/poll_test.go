@@ -9,7 +9,6 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
-	"nestbox/internal/coretest"
 	"nestbox/internal/inbox"
 	"nestbox/internal/manifest/envelope"
 )
@@ -58,7 +57,7 @@ func (w *world) fetches(name string) *talker {
 
 func newAsked(t *testing.T) (*world, *talker) {
 	t.Helper()
-	w := newWorldWith(t, opt{}, coretest.Extensions())
+	w := newWorld(t, opt{extensions: true})
 	w.programs()
 	w.h.Advance(time.Minute)
 	w.open("a", "notes", "1")
@@ -120,6 +119,14 @@ func TestWhatAProgramAsksForIsGivenInOrderUntilItIsAcknowledged(t *testing.T) {
 	w.wantsAsked("past its validity", w.polls("mail", 1, 0, time.Time{}))
 	if w.state(id["b1"]) != "expired" || !w.says("mail", id["b1"], "done") || w.state(id["b1"]) != "read" {
 		t.Errorf("taken after that: %s", w.state(id["b1"]))
+	}
+	w.h.Advance(time.Minute)
+	id = x.sends("c1")
+	w.wantsAsked("one more", w.polls("mail", 1, 0, time.Time{}), "c1")
+	w.h.Restart()
+	w.h.Advance(7 * 24 * time.Hour)
+	if w.state(id["c1"]) != "expired" || w.says("mail", id["c1"], "later") || !w.says("mail", id["c1"], "done") || w.state(id["c1"]) != "read" {
+		t.Errorf("taken after that and a restart: %s", w.state(id["c1"]))
 	}
 }
 
@@ -184,6 +191,13 @@ func TestTheWaysOfOneExtensionStandBesideEachOther(t *testing.T) {
 		t.Errorf("asked for %s, run for %s", w.state(ask), w.state(run))
 	}
 	w.wantsAsked("the one", w.polls("mail", 5, 0, time.Time{}), "one")
+	w.says("mail", ask, "later")
+	w.h.Settle()
+	if run = w.mustSend("a", "extension:mail", "three"); w.state(run) != "read" {
+		t.Errorf("behind one that was put off: %s", w.state(run))
+	}
+	w.h.Advance(time.Minute)
+	w.wantsAsked("once more", w.polls("mail", 5, 0, time.Time{}), "one")
 	waits := w.polls("mail", 5, 2*time.Minute, w.h.Clock.Now().Add(-time.Second))
 	x.kinds, x.bare, x.window = []string{"message"}, false, 1
 	x.agreed()

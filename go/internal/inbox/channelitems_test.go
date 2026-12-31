@@ -3,6 +3,7 @@ package inbox_test
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -152,7 +153,7 @@ func (x *talker) sends(texts ...string) map[string]string {
 
 func newChannelled(t *testing.T) *world {
 	t.Helper()
-	w := newWorldWith(t, opt{}, coretest.Extensions())
+	w := newWorld(t, opt{extensions: true})
 	w.programs()
 	w.h.Advance(time.Minute)
 	w.open("a", "notes", "1")
@@ -298,6 +299,9 @@ func TestAServiceThatEndsWithItemsDoesNotHoldUpTheRest(t *testing.T) {
 	// What the run that has ended wrote counts where it took an item, and else says nothing.
 	w.h.Keeper.Channel(x.svc, was, ipc.Message{Line: line("ack", id["a2"], `,"outcome":"done"`)}, ipc.Message{Line: line("ack", id["a3"], `,"outcome":"failed"`)})
 	w.h.Settle()
+	if got := w.stands(id, "a2 a3"); got != "a2:read, a3:unread queued" {
+		t.Errorf("the words of the run that ended: %s", got)
+	}
 	x.opens()
 	x.wants("the next ones", "hello", "item a3")
 	x.acks(id["a3"], "done")
@@ -315,6 +319,10 @@ func TestAProgramServesWhileTheUserKeepsTheServiceOff(t *testing.T) {
 	x.opens()
 	id := x.sends("a1", "a2", "a3")
 	x.wants("on", "hello", "item a1", "item a2")
+	w.h.Restart()
+	x.wants("after a restart", "hello")
+	x.opens()
+	x.wants("after a restart", "item a1", "item a2")
 	if len(w.handed) > 0 {
 		t.Fatalf("a program was run beside the channel: %v", w.handed)
 	}
@@ -341,6 +349,11 @@ func TestAProgramServesWhileTheUserKeepsTheServiceOff(t *testing.T) {
 	w.h.Advance(time.Hour)
 	if got := w.stands(id, "c1 c2"); got != "c1:unread queued, c2:unread queued" {
 		t.Errorf("off and without a program: %s", got)
+	}
+	x.kinds = []string{`message, "label": "urgent", "run": ["./take.sh"]`, "message"}
+	x.agreed()
+	if got := w.state(w.mustSend("a", "extension:mail", "c3", labelled("urgent"))); got != "read" {
+		t.Errorf("off, with a program, behind those without: %s", got)
 	}
 	x.off = false
 	x.agreed()
@@ -428,4 +441,50 @@ func TestAnItemThatEndsWhileAProgramHasIt(t *testing.T) {
 	if got := w.state(id["last"]); got != "failed" {
 		t.Errorf("removed: %s", got)
 	}
+}
+
+// While its folder is away, or its service is being stopped, an item waits with no program run
+// for it, and goes over the channel by itself once that is over.
+func TestAnItemWaitsWhileItsExtensionCannotTakeIt(t *testing.T) {
+	t.Parallel()
+	w := newChannelled(t)
+	x := newTalker(w, "mail", 2, true)
+	x.opens()
+	x.heard()
+	away := x.dir + ".away"
+	if err := os.Rename(x.dir, away); err != nil {
+		t.Fatal(err)
+	}
+	core.Extensions(w.c).Fresh("", func() {})
+	w.h.Settle()
+	id := x.sends("a1", "a2")
+	w.h.Advance(5 * time.Minute)
+	if got := w.stands(id, "a1 a2"); !strings.HasPrefix(got, "a1:unread retry ") || !strings.HasSuffix(got, "a2:unread queued") {
+		t.Errorf("while its folder is away: %s", got)
+	}
+	x.wants("while its folder is away")
+	if err := os.Rename(away, x.dir); err != nil {
+		t.Fatal(err)
+	}
+	w.h.Advance(30 * time.Second)
+	x.wants("it is there again", "item a1")
+	x.acks(id["a1"], "done")
+	x.wants("the other after it, since the first was put off", "item a2")
+	x.acks(id["a2"], "done")
+	w.h.Keeper.Refusals = map[string]*ipc.Message{ipc.TypeStop: {Code: ipc.CodeNoKeeper, Error: "not now"}}
+	x.off = true
+	x.agreed()
+	if err := coretest.ChangeExtension(w.c.Layout(), "mail", func(r *extform.Row) { r.ServiceOff = false }); err != nil {
+		t.Fatal(err)
+	}
+	core.Extensions(w.c).Fresh("", func() {})
+	w.h.Settle()
+	id = x.sends("b1")
+	x.wants("it is about to be stopped", "notice config_changed", "notice stopping")
+	if got := w.stands(id, "b1"); got != "b1:unread queued" {
+		t.Errorf("while it is about to be stopped: %s", got)
+	}
+	x.off = false
+	x.agreed()
+	x.wants("it goes on", "notice config_changed", "item b1")
 }

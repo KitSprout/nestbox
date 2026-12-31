@@ -112,9 +112,9 @@ func (b *book) Taking(name string) (t installed.Taking, known bool) {
 	if x == nil || x.Problem != "" || x.Manifest == nil || x.Manifest.Interface < 2 || x.Manifest.Messages == nil {
 		return t, false
 	}
-	t.Subscribe, t.Channel = x.Manifest.Messages.Subscribe, b.channels != nil && x.OverChannel()
+	t.Subscribe, t.Channel = x.Manifest.Messages.Subscribe, x.OverChannel()
 	t.Off = !t.Channel && x.HasChannel()
-	if t.Channel && b.channels.Open(name) {
+	if t.Channel && b.channels != nil && b.channels.Open(name) { // none are followed while the modules start
 		t.Room = max(x.Manifest.Service.Window, 1)
 	}
 	return t, true

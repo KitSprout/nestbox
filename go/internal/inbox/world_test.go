@@ -229,6 +229,9 @@ type opt struct {
 	rules    string            // rules.toml body
 	// hostClock has the clock be like a host's, which can be set back.
 	hostClock bool
+	// extensions brings the module of the extensions, with the channels of their services; it
+	// starts after the inbox, as in the program.
+	extensions bool
 }
 
 // newWorld starts a warden over the inbox and the world, with folders notes
@@ -280,11 +283,15 @@ func newWorldWith(t *testing.T, o opt, more ...core.Module) *world {
 	if folders == "" {
 		folders = "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
 	}
+	mods := slices.Concat([]core.Module{w, way}, more, []core.Module{m})
+	if o.extensions {
+		mods = append(mods, coretest.Extensions())
+	}
 	h := coretest.New(t, coretest.Options{Folders: []string{"notes", "web"}, HostClock: o.hostClock, Before: func(l layout.Layout) {
 		write(t, l.HostSettings(), "schema = 2\n"+o.settings)
 		write(t, l.FolderSettings(), "schema = 2\n"+folders)
 		write(t, l.RulesSettings(), "schema = 2\n"+o.rules)
-	}}, slices.Concat([]core.Module{w, way}, more, []core.Module{m})...)
+	}}, mods...)
 	w.h, w.m = h, m
 	h.Settle()
 	return w

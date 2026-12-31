@@ -409,7 +409,9 @@ func (s *services) changed(name string) {
 	}
 	// Where it was held or is now, the desired state starts or stops it.
 	s.again[name] = had && before.held == "" && now.held == "" && !told
-	s.channels.Stays(name)
+	if now.held == "" { // else it was just asked to stop
+		s.channels.Stays(name)
+	}
 }
 
 // state follows the keeper's report of a background service.
