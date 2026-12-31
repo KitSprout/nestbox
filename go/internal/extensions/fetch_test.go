@@ -201,8 +201,7 @@ func TestAnUpdateDuringARunHasItDoneAnew(t *testing.T) {
 	inbox := &taking{}
 	core.Extensions(w.c).MessagesBy(inbox)
 	w.must(extform.KindAdd, `{"source":"`+r.address()+`","choices":{"messages":{"folders":["web"]}}}`)
-	w.Advance(30 * time.Minute)
-	since := func() []string {
+	since := func() []string { // the first run comes with the add
 		b, _ := os.ReadFile(filepath.Join(w.Layout.ExtensionData("notes"), "since"))
 		return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 	}
@@ -216,12 +215,12 @@ func TestAnUpdateDuringARunHasItDoneAnew(t *testing.T) {
 		t.Errorf("an update changed how far it is: %+v, was %+v", now, was)
 	}
 	w.Advance(30 * time.Minute)
-	if got := since(); len(got) != 2 || got[1] != "2026-12-01T09:30:00Z" || len(inbox.found) != 1 {
+	if got := since(); len(got) != 2 || got[1] != "2026-12-01T09:00:00Z" || len(inbox.found) != 1 {
 		t.Errorf("after it: %q, found %q", got, inbox.found)
 	}
 	w.takes = map[string]time.Duration{"extensions.extensions.fetch": time.Minute}
 	tag("1.2.0", `; echo '{\"protocol\": 2, \"type\": \"send\", \"id\": \"r\", \"text\": \"x\", \"source_msg_id\": \"of 1.2.0\"}'`)
-	w.Advance(30 * time.Minute) // at 10:30 a run begins, whose worker takes a minute
+	w.Advance(30 * time.Minute) // at 10:00 a run begins, whose worker takes a minute
 	w.must(extform.KindUpdate, `{"extension":"notes"}`)
 	if f := w.row("notes").Fetched; f.Began.IsZero() {
 		t.Fatal("the update came after the run")
@@ -232,7 +231,7 @@ func TestAnUpdateDuringARunHasItDoneAnew(t *testing.T) {
 	}
 	w.Advance(time.Minute)
 	got := since()
-	if f := w.row("notes").Fetched; len(got) != 3 || got[2] != "2026-12-01T10:00:00Z" || len(inbox.found) != 2 || inbox.found[1] != "of 1.2.0" || f.Reason != "" || !f.Began.IsZero() {
+	if f := w.row("notes").Fetched; len(got) != 3 || got[2] != "2026-12-01T09:30:00Z" || len(inbox.found) != 2 || inbox.found[1] != "of 1.2.0" || f.Reason != "" || !f.Began.IsZero() {
 		t.Errorf("after an update in the middle: %q, found %q, %+v", got, inbox.found, f)
 	}
 	w.Advance(20 * time.Minute)
@@ -242,7 +241,7 @@ func TestAnUpdateDuringARunHasItDoneAnew(t *testing.T) {
 	// What fell due while it was changed is made up for at once after it.
 	w.takes = nil
 	w.rests("notes")
-	w.Advance(20 * time.Minute) // over 11:00
+	w.Advance(20 * time.Minute) // over 10:30
 	if len(since()) != 3 {
 		t.Errorf("run while it is changed: %q", since())
 	}

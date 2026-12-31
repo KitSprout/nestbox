@@ -348,12 +348,16 @@ func TestAProgramLooksAfterTheEventsOfItsExtension(t *testing.T) {
 		t.Fatalf("read: %+v", a.Error)
 	} else if m := a.Of.(*envelope.InboxMessage).Message; m.Kind != "event" || m.State != "unread" || m.From != "" || !strings.HasPrefix(m.Text, "box, folder notes: Not online") {
 		t.Errorf("read: %+v", m)
+	} else if e := m.Event; e == nil || e.Code != "folder_down" || e.Folder != "notes" || e.State != "open" || e.CreatedAt.IsZero() {
+		t.Errorf("the event of it: %+v", e)
 	}
 	x.wantRefused("handed to a folder", x.ask("r-2", "inbox_reassign", `{"message_id": "`+opened+`", "to": "notes"}`), envelope.NotAllowed, opened+" tells alarm of an event; it is handed to no other")
 	x.wantRefused("answered", x.ask("r-3", "inbox_reply", `{"message_id": "`+opened+`", "text": "seen"}`), envelope.NotAllowed, "from nestbox itself")
 	// Claimed, it is not handed over, and the end of the event still is.
 	if a := x.ask("r-4", "inbox_claim", `{"message_id": "`+opened+`"}`); a.Error != nil {
 		t.Fatalf("claimed: %+v", a.Error)
+	} else if m := a.Of.(*envelope.InboxMessage).Message; m.Event == nil || m.Event.Code != "folder_down" {
+		t.Errorf("claimed without its event: %+v", m)
 	}
 	back()
 	w.wantGiven("one claimed", "alarm folder_down web open")

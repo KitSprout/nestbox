@@ -40,8 +40,25 @@ func (w *world) looker(name string, every time.Duration) *looker {
 	x := &looker{contract: &contract{w: w, name: name, dir: w.t.TempDir(), send: "mails", folders: []string{"notes"}}, every: "30m",
 		chosen: manifest.FetchChoice{On: true, Every: every}}
 	x.prints()
-	x.taken()
+	x.manifest("")
+	x.keeps()
+	x.goesOn()
+	x.w.changed(x.name)
 	return x
+}
+
+// goesOn has the runs of the looker go on as if they had been turned on before now, and the
+// first one was over: the next comes at its time.
+func (x *looker) goesOn() {
+	x.w.t.Helper()
+	now := x.w.h.Clock.Now()
+	if err := coretest.ChangeExtension(x.w.c.Layout(), x.name, func(r *extform.Row) {
+		if r.Fetched.Due.IsZero() {
+			r.Fetched.Due, r.Fetched.Every = now, x.chosen.EveryText()
+		}
+	}); err != nil {
+		x.w.t.Fatal(err)
+	}
 }
 
 func (x *looker) manifest(more string) {
@@ -62,6 +79,12 @@ func (x *looker) taken() {
 
 func (x *looker) saved() {
 	x.w.t.Helper()
+	x.keeps()
+	x.w.changed(x.name)
+}
+
+func (x *looker) keeps() {
+	x.w.t.Helper()
 	lay := x.w.c.Layout()
 	hash, err := coretest.IssueCredential(lay, x.name)
 	if err != nil {
@@ -72,7 +95,6 @@ func (x *looker) saved() {
 		Messages: &extform.Sending{Credential: hash, Folders: x.folders, Handling: extform.HandlingData}}); err != nil {
 		x.w.t.Fatal(err)
 	}
-	x.w.changed(x.name)
 }
 
 // ends has the program end so from now on.
@@ -222,6 +244,53 @@ func TestAnExtensionLooksForMessagesAtSetTimes(t *testing.T) {
 	if want := []string{"never", stamp("09:30:00"), stamp("10:00:00"), got[3], got[3]}; !slices.Equal(got, want) || got[3] < stamp("11:40:00") || got[3] > stamp("11:42:00") {
 		t.Errorf("it looked since %q", got)
 	}
+}
+
+// Turned on, by an add or later, it looks at once, so that the user sees whether it works, and
+// then at the times of its interval. Where it cannot look yet the first run waits, and an
+// interval that is changed meanwhile takes nothing of it away.
+func TestTheFirstRunComesAtOnce(t *testing.T) {
+	t.Parallel()
+	w := fetcher(t, opt{keep: true})
+	w.till("13:07:00")
+	x := &looker{contract: &contract{w: w, name: "feeds", dir: t.TempDir(), send: "mails", folders: []string{"notes"}}, every: "6h",
+		chosen: manifest.FetchChoice{On: true, Every: 6 * time.Hour}}
+	x.prints(mail(1))
+	x.taken()
+	x.wantRuns(1, "added")
+	w.wantFound(texts(1, 1), "added")
+	if e := x.stands(); e.State != "ok" || e.Fetch.LastAt == nil || !e.Fetch.NextAt.Equal(time.Date(2026, 12, 1, 18, 0, 0, 0, time.UTC)) {
+		t.Errorf("listed as %s %q, %+v", e.State, e.Reason, e.Fetch)
+	}
+	w.till("17:59:59")
+	x.wantRuns(1, "before its time")
+	w.till("18:00:00")
+	x.wantRuns(2, "at its time")
+	w.restart()
+	w.changed(x.name)
+	x.wantRuns(2, "nestbox started anew, and the extension set")
+
+	x.chosen.On = false
+	x.saved()
+	if err := os.Rename(filepath.Join(x.dir, "look.sh"), filepath.Join(x.dir, "away")); err != nil {
+		t.Fatal(err)
+	}
+	x.chosen.On = true
+	x.saved()
+	x.chosen.Every = 12 * time.Hour
+	x.saved()
+	x.wantRuns(2, "turned on without its program")
+	if e := x.stands(); e.Fetch.NextAt != nil {
+		t.Errorf("without its program: %+v", e.Fetch)
+	}
+	w.restart()
+	if err := os.Rename(filepath.Join(x.dir, "away"), filepath.Join(x.dir, "look.sh")); err != nil {
+		t.Fatal(err)
+	}
+	w.h.Advance(6 * time.Minute)
+	x.wantRuns(3, "once its program is there")
+	w.till("23:59:59")
+	x.wantRuns(3, "before the next")
 }
 
 // More than the rate allows waits and is not refused; what a stop of nestbox cut off is
@@ -525,7 +594,7 @@ func TestAChangedIntervalCountsFromTheChange(t *testing.T) {
 }
 
 // Turned off, or removed, in the middle: nothing more is written, and turned on again it
-// looks from where it was, at the next time.
+// looks at once, from where it was.
 func TestTurnedOffInTheMiddleNothingMoreIsWritten(t *testing.T) {
 	t.Parallel()
 	w := fetcher(t, opt{keep: true, settings: "[messaging]\nrate_per_minute = 5\n"})
@@ -544,8 +613,8 @@ func TestTurnedOffInTheMiddleNothingMoreIsWritten(t *testing.T) {
 	x.wantRuns(2, "turned off")
 	x.chosen.On = true
 	x.saved()
-	x.wantRuns(2, "turned on, before its time")
-	w.till("11:30:30")
+	x.wantRuns(3, "turned on again")
+	w.till("11:10:30")
 	w.wantFound(texts(1, 10), "turned on again")
 	if got := x.sinces()[2]; got != stamp("09:30:00") {
 		t.Errorf("it looked since %s", got)
@@ -558,7 +627,6 @@ func TestTurnedOffInTheMiddleNothingMoreIsWritten(t *testing.T) {
 	w.wantFound(texts(1, 10), "removed")
 	x.wantRuns(3, "removed")
 	x.saved() // added again: another one of the name, which has looked for nothing yet
-	w.till("13:30:00")
 	if got := x.sinces(); got[len(got)-1] != "never" {
 		t.Errorf("added again it looked since %q", got)
 	}

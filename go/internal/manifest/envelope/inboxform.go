@@ -49,6 +49,7 @@ type Row struct {
 type Message struct {
 	About
 	Text    string        `json:"text,omitempty" doc:"its whole text"`
+	Event   *Event        `json:"event,omitempty" doc:"of one of the kind event: the event"`
 	Replies List[ReplyID] `json:"replies" doc:"the answers to it" need:"yes"`
 }
 

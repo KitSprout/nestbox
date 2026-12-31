@@ -909,7 +909,7 @@ What no entry of the manifest takes any more, once the user has agreed to that b
 {"protocol":2,"type":"send","id":"mail-4711-2026-12-31","text":"Invoice 17 is due.","source_msg_id":"mail-4711"}
 ```
 
-- **When.** At the interval that the user chose: one that divides a day comes at its multiples from midnight, `30m` at 10:00 and 10:30, any other is counted from the last run. One run at a time; what falls due meanwhile, or while the computer is off or asleep, is one run afterwards, unless `catch_up` is false. `nestbox extensions set <name>` changes the interval or turns the runs off.
+- **When.** At once when the user turns it on, by adding the extension or later, and then at the interval that the user chose: one that divides a day comes at its multiples from midnight, `30m` at 10:00 and 10:30, any other is counted from the last run. One run at a time; what falls due meanwhile, or while the computer is off or asleep, is one run afterwards, unless `catch_up` is false. `nestbox extensions set <name>` changes the interval or turns the runs off.
 - **Since when.** `NESTBOX_EXT_SINCE` holds the start of the last run that was taken, as `2026-12-31T09:30:00Z`, and is not set before the first: print everything since then. Where the clock of the computer was put back it can lie before the last run, a week at most. Looking a little further back does no harm, as where the clock of a server differs: what is known by its `source_msg_id` comes in once.
 - **Taken.** Nestbox writes what was printed after the program has ended with 0, as many messages in a minute as `messaging.rate_per_minute` allows; more wait and none is refused for it. The run is taken once each was written or refused for good. The first one refused so is named in the extension's state, with how many more there were, until a run without one; so is a line that is no `send`, or has no `source_msg_id`.
 - **Not taken.** Another exit code, no end within `timeout`, more than 32 MB printed, a full inbox, or a stop of Nestbox before all was written: the extension's state is `problem` with the reason until a run is taken, and the next one comes at its usual time and gets the same `NESTBOX_EXT_SINCE`. So **do not take what you printed as delivered**, as by marking a mail as seen: what the next run no longer finds is lost.
@@ -1145,7 +1145,7 @@ The answer to a request, with the request's id and, beside error, the fields tha
 {"protocol":2,"type":"answer","id":"msg-01KD7Q2W","error":null}
 ```
 
-Samples: [answer-config](../examples/envelopes/2/answer-config.json), [answer-config-service](../examples/envelopes/2/answer-config-service.json), [answer-error-bad_arguments](../examples/envelopes/2/answer-error-bad_arguments.json), [answer-error-capacity](../examples/envelopes/2/answer-error-capacity.json), [answer-error-internal](../examples/envelopes/2/answer-error-internal.json), [answer-error-line](../examples/envelopes/2/answer-error-line.json), [answer-error-not_allowed](../examples/envelopes/2/answer-error-not_allowed.json), [answer-error-not_found](../examples/envelopes/2/answer-error-not_found.json), [answer-error-rate](../examples/envelopes/2/answer-error-rate.json), [answer-error-size](../examples/envelopes/2/answer-error-size.json), [answer-error-target_ambiguous](../examples/envelopes/2/answer-error-target_ambiguous.json), [answer-error-target_unknown](../examples/envelopes/2/answer-error-target_unknown.json), [answer-error-unknown_operation](../examples/envelopes/2/answer-error-unknown_operation.json), [answer-inbox_claim](../examples/envelopes/2/answer-inbox_claim.json), [answer-inbox_list](../examples/envelopes/2/answer-inbox_list.json), [answer-inbox_list-none](../examples/envelopes/2/answer-inbox_list-none.json), [answer-inbox_mark](../examples/envelopes/2/answer-inbox_mark.json), [answer-inbox_read](../examples/envelopes/2/answer-inbox_read.json), [answer-inbox_reassign](../examples/envelopes/2/answer-inbox_reassign.json), [answer-inbox_reply](../examples/envelopes/2/answer-inbox_reply.json), [answer-poll](../examples/envelopes/2/answer-poll.json), [answer-poll-none](../examples/envelopes/2/answer-poll-none.json), [answer-progress](../examples/envelopes/2/answer-progress.json), [answer-send](../examples/envelopes/2/answer-send.json), [answer-send-later](../examples/envelopes/2/answer-send-later.json), [answer-send-waits](../examples/envelopes/2/answer-send-waits.json), [answer-status_of](../examples/envelopes/2/answer-status_of.json), [answer-status_of-unclaimed](../examples/envelopes/2/answer-status_of-unclaimed.json), [answer-targets](../examples/envelopes/2/answer-targets.json)
+Samples: [answer-config](../examples/envelopes/2/answer-config.json), [answer-config-service](../examples/envelopes/2/answer-config-service.json), [answer-error-bad_arguments](../examples/envelopes/2/answer-error-bad_arguments.json), [answer-error-capacity](../examples/envelopes/2/answer-error-capacity.json), [answer-error-internal](../examples/envelopes/2/answer-error-internal.json), [answer-error-line](../examples/envelopes/2/answer-error-line.json), [answer-error-not_allowed](../examples/envelopes/2/answer-error-not_allowed.json), [answer-error-not_found](../examples/envelopes/2/answer-error-not_found.json), [answer-error-rate](../examples/envelopes/2/answer-error-rate.json), [answer-error-size](../examples/envelopes/2/answer-error-size.json), [answer-error-target_ambiguous](../examples/envelopes/2/answer-error-target_ambiguous.json), [answer-error-target_unknown](../examples/envelopes/2/answer-error-target_unknown.json), [answer-error-unknown_operation](../examples/envelopes/2/answer-error-unknown_operation.json), [answer-inbox_claim](../examples/envelopes/2/answer-inbox_claim.json), [answer-inbox_claim-event](../examples/envelopes/2/answer-inbox_claim-event.json), [answer-inbox_list](../examples/envelopes/2/answer-inbox_list.json), [answer-inbox_list-none](../examples/envelopes/2/answer-inbox_list-none.json), [answer-inbox_mark](../examples/envelopes/2/answer-inbox_mark.json), [answer-inbox_read](../examples/envelopes/2/answer-inbox_read.json), [answer-inbox_read-event](../examples/envelopes/2/answer-inbox_read-event.json), [answer-inbox_reassign](../examples/envelopes/2/answer-inbox_reassign.json), [answer-inbox_reply](../examples/envelopes/2/answer-inbox_reply.json), [answer-poll](../examples/envelopes/2/answer-poll.json), [answer-poll-none](../examples/envelopes/2/answer-poll-none.json), [answer-progress](../examples/envelopes/2/answer-progress.json), [answer-send](../examples/envelopes/2/answer-send.json), [answer-send-later](../examples/envelopes/2/answer-send-later.json), [answer-send-waits](../examples/envelopes/2/answer-send-waits.json), [answer-status_of](../examples/envelopes/2/answer-status_of.json), [answer-status_of-unclaimed](../examples/envelopes/2/answer-status_of-unclaimed.json), [answer-targets](../examples/envelopes/2/answer-targets.json)
 
 #### Envelope `ack`
 
@@ -1418,7 +1418,7 @@ Its answer, beside `error`:
 | --- | --- | --- |
 | `message` | [object](#whole-message) | always there: the message, whole |
 
-Samples: [answer-inbox_read](../examples/envelopes/2/answer-inbox_read.json)
+Samples: [answer-inbox_read](../examples/envelopes/2/answer-inbox_read.json), [answer-inbox_read-event](../examples/envelopes/2/answer-inbox_read-event.json)
 
 #### Envelope `inbox_claim`
 
@@ -1441,6 +1441,8 @@ Its answer, beside `error`:
 ```json
 {"protocol":2,"type":"answer","id":"r-17","error":null,"message":{"id":"msg-01KD7Q2W","kind":"message","state":"read","state_changed_at":"2026-12-31T09:31:00Z","created_at":"2026-12-31T09:30:00Z","title":"Lunch on Monday","to":"person:amy","text":"Lunch?","replies":[]}}
 ```
+
+Samples: [answer-inbox_claim-event](../examples/envelopes/2/answer-inbox_claim-event.json)
 
 #### Envelope `inbox_mark`
 
@@ -1583,6 +1585,13 @@ Its answer, beside `error`:
 | `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open, kept_out or manual; take one that you do not know as unknown |
 | `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 | `text` | a text | its whole text |
+| `event` | an object | of one of the kind event: the event |
+| `event.id` | a text | always there: its id, the same at its opening and its end |
+| `event.code` | a text | always there: its event code |
+| `event.folder` | a text | the folder it is about; left out for one of the computer |
+| `event.state` | one of `open`, `closed` | always there: whether this item tells of its opening or of its end |
+| `event.created_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: when it opened |
+| `event.closed_at` | a time in UTC, as `2026-12-31T09:30:00Z` | when it ended |
 | `replies` | a list: each an object | always there: the answers to it |
 | `replies[].id` | a text | always there: the answer's id |
 

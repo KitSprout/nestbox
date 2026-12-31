@@ -131,7 +131,7 @@ func (t *teller) whole(r stored.Record) (*envelope.InboxMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &envelope.InboxMessage{Message: envelope.Message{About: about, Text: it.Text}}
+	out := &envelope.InboxMessage{Message: envelope.Message{About: about, Text: it.Text, Event: it.Event}}
 	answers, err := answersTo(t.tx, r.ID)
 	for _, x := range answers {
 		out.Message.Replies = append(out.Message.Replies, envelope.ReplyID{ID: x.ID})

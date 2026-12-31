@@ -17,7 +17,7 @@ type Fetched struct {
 	// Taken is when that one was through.
 	Taken time.Time `json:"taken,omitzero"`
 	// Due is the last occurrence done, or from when the interval counts, which is Every; ""
-	// while the runs are off.
+	// while the runs are off. While Due is zero the first run is still to come, at once.
 	Due   time.Time `json:"due,omitzero"`
 	Every string    `json:"every,omitempty"`
 	// Began is the start of the run under way, whose messages are not all written.

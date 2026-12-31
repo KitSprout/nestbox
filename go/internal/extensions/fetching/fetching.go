@@ -215,8 +215,10 @@ func (s *Service) plan(name string) {
 		s.looked[name] = looked{l.at, f.Since}
 	}
 	f = righted(f, now)
-	if every := c.EveryText(); f.Every != every { // it counts from now on
-		f.Every, f.Due = every, now
+	if every := c.EveryText(); f.Every != every {
+		if f.Every = every; !f.Due.IsZero() { // it counts from now on
+			f.Due = now
+		}
 	}
 	if f != row.Fetched && !s.keep(name, func(to *extform.Fetched) { *to = f }) {
 		s.lookAt(name, now.Add(again))
@@ -225,6 +227,10 @@ func (s *Service) plan(name string) {
 	if r := s.runs[name]; r != nil {
 		r.changed = true
 		return // its end plans the next
+	}
+	if f.Due.IsZero() { // none since they were turned on: the first comes at once
+		s.begin(name, x, f, now, now)
+		return
 	}
 	due, next := at(x, c).Due(time.Time{}, f.Due, now, time.Local)
 	if !due.IsZero() {
