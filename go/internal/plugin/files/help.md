@@ -70,8 +70,8 @@ full status) and `nestbox events` (`--all` for the history) show the same.
 An extension is a program of its own that the user added to nestbox. Its queries, and its actions where the user allows
 them, are tools here too, named `ext_<extension>_<command>`. One that takes messages is written to with `inbox_send`,
 as `extension:<name>`. Where an inbox extension is installed, `inbox_targets` lists the people and others that a session can
-write to, such as `person:amy`. To see which extensions there are and why one does not work, run `nestbox extensions` in a
-shell. Adding, updating and changing them is a change like any other: in the entry session or in a terminal.
+write to, such as `person:amy`; it does not list the extensions themselves. To see which extensions there are and why one does not work, run `nestbox extensions` in a
+shell; with `--json`, `choices.messages.senders` says who may write to one, and is null where it takes no messages. Adding, updating and changing them is a change like any other: in the entry session or in a terminal.
 
 Two reference files lie beside this one. Read [events.md](events.md) when you need an event's meaning, what stops
 working meanwhile or when it closes (for example, how urgent a `hook_broken` is), and [limits.md](limits.md) when a

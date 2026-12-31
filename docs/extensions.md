@@ -15,6 +15,8 @@ An extension is a program of your own that adds commands to Nestbox, `nestbox <n
 | delivery list | the user's rules by which a message comes from the inbox into a session by itself: whose, into which session and when. `folder.deliver` is that of a folder, `entry.deliver` that of the entry, `defaults.deliver` the host's, for folders without one of their own and for messages of no folder |
 | event | what Nestbox recorded about itself or a folder, such as a login that ends soon ([events.md](events.md)) |
 | item | what Nestbox hands to an extension: a message, a reply, the state of a message of its own, or an event |
+| target | whom or what sessions can write to through an extension, such as a person, `person:amy` |
+| background service | a program of an extension that Nestbox keeps running; not to be confused with a folder's service |
 | host, computer | the same: the one that Nestbox runs on |
 
 ## Extension or MCP server
@@ -191,7 +193,7 @@ An extension can send messages to the sessions of Nestbox's services and take me
 | `send` | what it sends, in a few words, shown before it is added. Without it the extension can only answer messages and write to a session that called one of its tools and is still open |
 | `subscribe` | what it takes: a list of entries, each a `kind` of item, with the program that is run for it (below) |
 
-One of the two is enough. `add`, `set`, `update` and `remove` of an extension with `messages` need Nestbox running; without it they change nothing and say so. In the menu the user chooses, the first three only where the manifest has `send`:
+One of the two is enough. `add`, `set`, `update` and `remove` of an extension with `messages` need Nestbox running; without it they change nothing and say so. In the menu the user chooses, all but the last only where the manifest has `send`:
 
 - which folders it sends to; there is no default, so one has to be ticked. The entry is one of them;
 - how its messages come into the sessions there (`Message delivery`):
@@ -409,7 +411,7 @@ Nestbox runs the commands of an extension, with their settings and their environ
 
 ### From interface 1 to 2
 
-Nestbox before 0.5.0 served interface 1, and no later version does. `nestbox extensions check` and `add` refuse such an extension, and an installed one has the state `problem`: nothing of it is run, its settings, choices and data stay, and what is sent to it waits in the inbox. `nestbox extensions update <name>` brings a version of it for interface 2, which goes on with all of that and is given what waited, in the form of 2. A Nestbox before 0.5.0 refuses that version when it is updated to, and keeps the one in use. To write it, set `interface` to `2` and change this:
+Nestbox before 0.5.0 served interface 1, and no later version does. `nestbox extensions check` and `add` refuse such an extension, and an installed one has the state `problem`: nothing of it is run, its settings, choices and data stay, and what is sent to it waits in the inbox, for seven days at most. `nestbox extensions update <name>` brings a version of it for interface 2, which goes on with all of that and is given what waited, in the form of 2. A Nestbox before 0.5.0 refuses that version when it is updated to, and keeps the one in use. There is no `--back` from it to the version for interface 1. To write it, set `interface` to `2` and change this:
 
 | Interface 1 | Interface 2 |
 | --- | --- |

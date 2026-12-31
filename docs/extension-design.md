@@ -145,9 +145,9 @@ The same program runs from a terminal and from a session. In a session:
 
 ## Events
 
-- **Name the few codes you do something with.** Each is a row of the menu that the user reads before adding it.
-- **Take the end too**, `"state": ["open", "closed"]`, where you tell a person: "docs is online again" ends the matter.
-  Both have the same `event.id`.
+- **Name the few codes you do something with.** The user reads each in the menu before adding the extension.
+- **Take the end too**, `"state": ["open", "closed"]`, where you tell a person: its text says what has ended and
+  since when it had been open. Both have the same `event.id`.
 - **Pass on `text` as it is.** It names the computer and the folder and stands on its own.
 
 ## Settings and secrets

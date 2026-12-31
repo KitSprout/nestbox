@@ -245,7 +245,7 @@
   "extensions-page.title": "Nestbox 擴充功能",
   "extensions-page.heading": "擴充功能",
   "extensions-page.description": "Nestbox 可依名稱加入的擴充功能：各自的用途與網頁。",
-  "extensions-page.lead": "擴充功能是獨立的程式，為 Nestbox 加上指令、和它的對話互傳訊息，或兩者都有。這裡列出的都可以依名稱加入。",
+  "extensions-page.lead": "擴充功能是獨立的程式，為 Nestbox 加上指令、和它的對話互傳訊息，或兩者兼具。這裡列出的都可以依名稱加入。",
   "extensions-page.homepage": "網站",
   "extensions-page.repository": "儲存庫",
   "extensions-page.terminal": "在終端機查看",
