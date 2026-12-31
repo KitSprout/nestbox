@@ -218,6 +218,9 @@ class Relay:
             code = error["code"] if error else ""
             if code in ("rate", "capacity"):
                 return  # it takes no more for now, so none of the rest either
+            if code == "not_found" and m.get("reply_to"):
+                again("An answer to a message that is not there any more.", reply_to=None)
+                return
             if code in ("not_allowed", "target_unknown") and m.get("to") and not m.get("reply_to"):
                 again("Sent to the folder %s, which it cannot go to." % m["to"], to=None)
                 return

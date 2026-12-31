@@ -251,6 +251,21 @@ class Relay(unittest.TestCase):
         self.assertEqual(e["source_msg_id"], "amy/1")
         self.done(e)
 
+    def test_an_answer_to_a_message_that_is_gone_is_written_without_it(self):
+        self.write("in/1.json", {"from": "amy", "text": "yes, at noon", "id": "srv-1", "reply_to": "msg-7"})
+        self.start(every=1)
+        self.opened()
+        e = self.hear("send")
+        self.assertEqual(e["reply_to"], "msg-7")
+        self.done(e, "not_found")
+        e = self.hear("send")
+        self.assertNotIn("reply_to", e)
+        self.assertEqual((e["text"], e["source_msg_id"]), ("(An answer to a message that is not there any more.)\nyes, at noon", "amy/srv-1"))
+        self.done(e)
+        self.tell("notice", "n-1", what="stopping")
+        self.assertEqual(self.p.wait(timeout=20), 0)
+        self.assertEqual(os.listdir(os.path.join(self.dir, "in", "done")), ["1.json"])
+
 
 if __name__ == "__main__":
     unittest.main()
