@@ -307,6 +307,22 @@ func (p *Planner) Next(m Message) Decision {
 	return d
 }
 
+// Hidden is what comes of an unread message that belongs to another account than the one in
+// use, for the extension that wrote it: a plan has no decision for it, since it is shown to
+// nobody. What would bring it in does so once that account is in use. False for any other.
+func (p *Planner) Hidden(id string) (Decision, bool) {
+	m := p.message(id)
+	if m == nil || m.Read || m.Extension != "" || !p.other(m.Account) {
+		return Decision{}, false
+	}
+	q := *p // asking changes nothing
+	d := q.decide(*m)
+	if d.Next.ComesIn() {
+		d.Next = &Step{Action: OtherAccount}
+	}
+	return d, true
+}
+
 // waits says that the message is unread and shown under the account in use.
 func (p *Planner) waits(m Message) bool { return !m.Read && !p.other(m.Account) }
 

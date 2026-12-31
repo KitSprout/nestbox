@@ -180,6 +180,9 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 		}
 		for i, o := range out {
 			d, ok := decided[o.ID]
+			if !ok {
+				d, ok = v.Hidden(o.ID)
+			}
 			out[i] = answerOf(o.ID, d, ok)
 			out[i].Duplicate, out[i].NotSupported = o.Duplicate, o.NotSupported
 			if r := written[i]; r != nil && r.Kind == KindMessage && parties.BySession(r.Source) && !o.NotSupported {

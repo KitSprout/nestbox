@@ -133,15 +133,24 @@ func (s programSide) Room(extension string) time.Time {
 }
 
 func (s programSide) Standing(tx *store.Tx, id string) (program.Written, error) {
-	decided, _, err := s.m.decisions(tx)
+	decided, v, err := s.m.decisions(tx)
+	if err != nil {
+		return program.Written{}, err
+	}
 	d, ok := decided[id]
-	return written(answerOf(id, d, ok)), err
+	if !ok {
+		d, ok = v.Hidden(id)
+	}
+	return written(answerOf(id, d, ok)), nil
 }
 
 func (s programSide) Shown(tx *store.Tx) (func(stored.Record) (stored.Record, *extform.Next), error) {
 	decided, v, err := s.m.decisions(tx)
 	return func(r stored.Record) (stored.Record, *extform.Next) {
 		d, ok := decided[r.ID]
+		if !ok {
+			d, ok = v.Hidden(r.ID)
+		}
 		return v.Shown(r, d), reading.NextOf(d, ok)
 	}, err
 }
