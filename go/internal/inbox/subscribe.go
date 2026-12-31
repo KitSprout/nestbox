@@ -47,7 +47,7 @@ func (m *Module) subscribeOp(call *core.Call, in bool) {
 		return
 	}
 	if in && len(a.Items) == 0 {
-		badArgs(call, "Name in items which messages are to come in, such as {\"from\": \"docs\", \"way\": \"next_turn\"}.")
+		badArgs(call, "Name in items which messages are to come in, such as {\"items\": [{\"from\": \"docs\", \"way\": \"next_turn\"}]}.")
 		return
 	}
 	records.WithLogin(m.c, call, func() { m.subscribe(call, a.Items, in) })
