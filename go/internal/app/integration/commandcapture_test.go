@@ -222,7 +222,7 @@ func capTable() []capForm {
 		{name: "api targets", runs: []capRun{failing([]int{exitNotHere}, "api", "targets", "--extension", "notes", "--scheme", "person", "--targets", "[]"),
 			failing([]int{exitNotHere}, "api", "targets", "--extension", "notes", "--scheme", "person", "--targets", "[]", "--json")}},
 		{name: "api progress", runs: []capRun{
-			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "delivered"),
+			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "delivered", "--note", "seen"),
 			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "read", "--json")}},
 		{name: "changes", runs: join(both("changes"), levels("changes", "--all"), []capRun{plain("changes", "-q"), plain("changes", "--limit", "1")})},
 		{name: "changes show", runs: []capRun{

@@ -105,7 +105,7 @@ func TestAHostGoesToAVersionThatConvertsItsDataInOneOutage(t *testing.T) {
 	// What an extension sends now waits for the new version.
 	posted := make(chan result, 1)
 	go func() {
-		posted <- o.command("api", "send", "--from", "ci", "--reply-to", item, "--text", "from outside")
+		posted <- o.command("api", "send", "--extension", "ci", "--reply-to", item, "--text", "from outside")
 	}()
 	if b, _ := os.ReadFile(rules); strings.Contains(string(b), former+"_show") {
 		t.Error("the rule was written while the data can still go back")

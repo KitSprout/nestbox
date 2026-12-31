@@ -213,7 +213,7 @@ func (s *Service) asker(x *extform.Installed) (asker, *envelope.Error) {
 		return no("%s asks for %s", x.Name, manifest.SkippedText([]string{manifest.MessagesCapability.Name}))
 	case !ok && m.Messages == nil:
 		return no("the manifest of %s has no messages", x.Name)
-	case !ok, !manifest.Served(a.Interface):
+	case !ok:
 		return no("the folder of %s has another manifest than the user agreed to: 'nestbox extensions update %s' asks about it", x.Name, x.Name)
 	}
 	return a, nil

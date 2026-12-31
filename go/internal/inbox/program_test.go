@@ -226,7 +226,7 @@ func TestAnExtensionAsksOnlyWithWhatTheUserAgreedTo(t *testing.T) {
 	z.send = "news"
 	z.manifest()
 	z.wantRefused("send that was not agreed to", z.ask("r-1", "send", send), envelope.NotAllowed, "has no messages.send")
-	// Agreed to for interface 1, and its author changed its folder to one of 2 since.
+	// Agreed to for interface 1, and its author wrote its folder for 2 since: it sends as it was allowed.
 	w.install("former", extform.HandlingData, "", "notes")
 	if err := coretest.ChangeExtension(w.c.Layout(), "former", func(r *extform.Row) {
 		r.Source.Address, r.Manifest = z.dir, `{"interface": 1, "messages": {"send": "news", "subscribe": []}}`
@@ -235,8 +235,8 @@ func TestAnExtensionAsksOnlyWithWhatTheUserAgreedTo(t *testing.T) {
 	}
 	w.changed("former")
 	f := &contract{w: w, name: "former", dir: z.dir}
-	f.wantRefused("agreed to for 1", f.ask("r-1", "send", send), envelope.NotAllowed, "another manifest than the user agreed to: 'nestbox extensions update former' asks about it")
-	if n := w.list(inbox.ListArgs{All: true}).Total; n != 3 {
+	f.sends("r-1", strings.Replace(send, `{`, `{"to": "notes", `, 1))
+	if n := w.list(inbox.ListArgs{All: true}).Total; n != 4 {
 		t.Errorf("%d messages", n)
 	}
 }
@@ -532,4 +532,38 @@ func TestAMessageOfNoFolderIsLeftThereAndItsExtensionIsTold(t *testing.T) {
 		t.Errorf("the next one: %+v", next)
 	}
 	contains(t, w.turn("web", "b"), next.MessageID+" from person:bob")
+}
+
+// Agreed to for interface 1, an extension rests: how its messages stand is not told into its
+// queue, where that would expire, but once it is updated, however late.
+func TestAnExtensionOfInterface1IsToldHowItsMessagesStandOnceItIsUpdated(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{keep: true})
+	w.open("a", "notes", "1")
+	x := w.sender("ci", "", "message", "state")
+	own := x.sends("r-1", `{"text": "mine", "to": "notes/1"}`).MessageID
+	w.h.Advance(time.Minute)
+	before := len(w.ofKind("state"))
+	agreed := ""
+	agree := func(text string) {
+		t.Helper()
+		if err := coretest.ChangeExtension(w.c.Layout(), "ci", func(r *extform.Row) { agreed, r.Manifest = r.Manifest, text }); err != nil {
+			t.Fatal(err)
+		}
+		w.changed("ci")
+	}
+	agree(`{"interface": 1, "messages": {"send": "news", "subscribe": [{"kind": "status", "run": ["./take.sh"]}]}}`)
+	w.claim("notes", "a", own)
+	w.h.Advance(8 * 24 * time.Hour)
+	if n := len(w.ofKind("state")); n != before {
+		t.Errorf("%d items tell it how its message stands, %d before it rested", n, before)
+	}
+	agree(agreed)
+	w.h.Advance(time.Minute)
+	l := w.ofKind("state")
+	if len(l) != before+1 || !slices.ContainsFunc(l, func(r inbox.Row) bool {
+		return r.ReplyTo == own && r.Ended != nil && r.Ended.State == "read" && r.State != "expired"
+	}) {
+		t.Errorf("once it is updated: %+v", l)
+	}
 }
