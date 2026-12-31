@@ -23,7 +23,7 @@ const Module = "extensions"
 
 // Declare declares the tables, their migrations and what is converted into them.
 func Declare(d *decl.Decl) {
-	d.Table("extensions_installed", "extensions_targets")
+	d.Table("extensions_installed", "extensions_targets", "extensions_found")
 	d.Migration(Migrations...)
 	d.Converter(convertRecords)
 }
@@ -69,8 +69,15 @@ CREATE INDEX extensions_targets_name ON extensions_targets (scheme, name);`},
 	{Version: 2, SQL: `ALTER TABLE extensions_installed ADD COLUMN moving TEXT NOT NULL DEFAULT '';`},
 	// says is what it last said of itself: how it stands and where its page is.
 	{Version: 3, SQL: `ALTER TABLE extensions_installed ADD COLUMN says TEXT NOT NULL DEFAULT '';`},
-	// fetched is how far the runs are that look for messages.
-	{Version: 4, SQL: `ALTER TABLE extensions_installed ADD COLUMN fetched TEXT NOT NULL DEFAULT '';`},
+	// fetched is how far the runs are that look for messages. extensions_found has, by the
+	// extension's own ids, the messages that are written of a run which is not taken yet.
+	{Version: 4, SQL: `
+ALTER TABLE extensions_installed ADD COLUMN fetched TEXT NOT NULL DEFAULT '';
+CREATE TABLE extensions_found (
+	extension TEXT NOT NULL,
+	id TEXT NOT NULL,
+	PRIMARY KEY (extension, id)
+) WITHOUT ROWID;`},
 }
 
 // choices are what the user chose, as the column holds it: the object that is shown,
@@ -334,7 +341,29 @@ func saved(name string, r extform.Row) (query string, args []any) {
 func Remove(tx *store.Tx, name string) error {
 	_, err := tx.Exec(`DELETE FROM extensions_installed WHERE name = ?`, name)
 	_, terr := tx.Exec(`DELETE FROM extensions_targets WHERE extension = ?`, name)
-	return errors.Join(err, terr)
+	return errors.Join(err, terr, ForgetFound(tx, name))
+}
+
+// Found says whether a run of the extension name that was not taken had its message id written.
+func Found(tx *store.Tx, name, id string) (bool, error) {
+	var n int
+	err := tx.QueryRow(`SELECT count(*) FROM extensions_found WHERE extension = ? AND id = ?`, name, id).Scan(&n)
+	return n > 0, err
+}
+
+// NoteFound notes that these messages are written, and ForgetFound forgets all of them.
+func NoteFound(tx *store.Tx, name string, ids []string) error {
+	for _, id := range ids {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO extensions_found (extension, id) VALUES (?, ?)`, name, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func ForgetFound(tx *store.Tx, name string) error {
+	_, err := tx.Exec(`DELETE FROM extensions_found WHERE extension = ?`, name)
+	return err
 }
 
 // SetTargets puts the targets of the scheme that the extension name registers in place

@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/extform"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/schedule"
 )
 
@@ -49,6 +50,11 @@ type Side interface {
 	Row(name string) (extform.Row, bool)
 	// Keep writes the row as change makes it.
 	Keep(name string, change func(*extform.Row)) error
+	// Written says whether a run that was not taken had the message with this id of the
+	// extension's own written. NoteWritten notes it of some, and ForgetWritten of all no more.
+	Written(name, id string) (bool, error)
+	NoteWritten(name string, ids []string) error
+	ForgetWritten(name string) error
 	// Fresh reads the extension again and then calls then.
 	Fresh(name string, then func())
 	// Runnable says whether programs of the extension may run now: not while it is changed.
@@ -68,15 +74,22 @@ type Service struct {
 	side  Side
 	runs  map[string]*run
 	timer map[string]*core.Timer // the next look at an extension
+	// looked is, of each extension, when its last run that was taken began.
+	looked map[string]looked
 	// busy are the programs that run now, and held the extensions that wait for one to end.
 	busy int
 	held map[string]bool
 }
 
+// looked is a time as the clock that counts while the host is awake has it too, and what was
+// kept for it.
+type looked struct{ at, since time.Time }
+
 // run is one run, until each message that it found was dealt with.
 type run struct {
 	start, due time.Time // when it began, and the occurrence that it is of
 	before     time.Time // the one done before
+	began      time.Time // start, with the reading of the clock that nobody sets
 	stop       context.CancelFunc
 	// writes says that the program has ended and what it found is being written. dropped
 	// says that nobody wants it any more: the extension was removed, or the runs turned off.
@@ -92,11 +105,11 @@ type run struct {
 // New is the service over the module's side. A run that the last warden had begun was not
 // taken.
 func New(c core.Core, side Side) *Service {
-	s := &Service{c: c, side: side, runs: map[string]*run{}, timer: map[string]*core.Timer{}, held: map[string]bool{}}
+	s := &Service{c: c, side: side, runs: map[string]*run{}, timer: map[string]*core.Timer{}, looked: map[string]looked{}, held: map[string]bool{}}
 	for _, name := range side.Names() {
 		if r, _ := side.Row(name); !r.Fetched.Began.IsZero() {
 			s.keep(name, func(f *extform.Fetched) {
-				f.Began, f.Reason, f.Refused = time.Time{}, "nestbox ended before all that it found was written", ""
+				f.Began, f.Reason, f.Refused = time.Time{}, "nestbox ended before it was done", ""
 			})
 		}
 	}
@@ -149,6 +162,17 @@ func at(x *extform.Installed, c manifest.FetchChoice) schedule.Schedule {
 	return manifest.Fetch{}.At(c.Every)
 }
 
+// past is when t was by the clock as it is set now: earlier than t says where the clock was put
+// back since.
+func (s *Service) past(t time.Time) time.Time {
+	now := s.c.Now()
+	then := clock.Calendar(now).Add(-now.Sub(t))
+	if at := clock.Calendar(t); then.After(at) { // the host slept, or the clock was put forward
+		then = at
+	}
+	return then.Truncate(time.Second)
+}
+
 // righted is f once the clock ran ahead and was put right: what came since then would never
 // be looked for. It begins a while back; what comes twice is known by its id.
 func righted(f extform.Fetched, now time.Time) extform.Fetched {
@@ -185,7 +209,12 @@ func (s *Service) plan(name string) {
 		return
 	}
 	now := s.now()
-	f := righted(row.Fetched, now)
+	f := row.Fetched
+	if l, ok := s.looked[name]; ok && f.Since.Equal(l.since) {
+		f.Since = s.past(l.at)
+		s.looked[name] = looked{l.at, f.Since}
+	}
+	f = righted(f, now)
 	if every := c.EveryText(); f.Every != every { // it counts from now on
 		f.Every, f.Due = every, now
 	}
@@ -228,7 +257,7 @@ func (s *Service) begin(name string, x *extform.Installed, f extform.Fetched, du
 		s.lookAt(name, now.Add(again))
 		return
 	}
-	r := &run{start: now, due: due, before: f.Due}
+	r := &run{start: now, due: due, before: f.Due, began: s.c.Now()}
 	if !s.keep(name, func(f *extform.Fetched) { f.Due, f.Began = due, now }) {
 		s.lookAt(name, now.Add(again))
 		return
@@ -292,23 +321,37 @@ func (s *Service) write(name string, r *run) {
 		s.over(name, r, nil)
 		return
 	}
+	var done []string // written, or there before
 	for n := 0; len(r.left) > 0; n++ {
 		if n == atOnce {
+			s.note(name, done)
 			r.timer = s.c.At(s.c.Now(), core.Act, "extensions.fetched", func() { s.write(name, r) })
 			return
 		}
 		one := r.left[0]
+		// The inbox forgets a message that it clears, as when it is full.
+		if had, err := s.side.Written(name, one.Own); err == nil && had {
+			r.left = r.left[1:]
+			continue
+		}
 		a, next := s.side.Messages().Found(x, one.Envelope)
 		switch {
 		case !next.IsZero():
+			s.note(name, done)
 			r.timer = s.c.At(next, core.Act, "extensions.fetched", func() { s.write(name, r) })
 			return
 		case a.Error == nil:
+			done = append(done, one.Own)
 		case a.Error.Retry:
-			s.failed(name, r, a.Error.Message)
+			why := a.Error.Message
+			if a.Error.Code == envelope.Full {
+				why = "the inbox is full (inbox.capacity)"
+			}
+			s.note(name, done)
+			s.failed(name, r, "not all that it found was written: "+why)
 			return
 		case r.refused == "":
-			r.refused = programs.Refusal(one.Name, a.Error.Message)
+			r.refused = programs.Refusal(one.Own, a.Error.Message)
 		default:
 			r.more++
 		}
@@ -318,11 +361,26 @@ func (s *Service) write(name string, r *run) {
 	if r.more > 0 {
 		refused += fmt.Sprintf(" (and %d more)", r.more)
 	}
-	now := s.now()
+	now, since := s.now(), r.start.Truncate(time.Second)
+	s.looked[name] = looked{r.began, since}
 	s.c.Log().Info("extensions.fetch", "what an extension found was written", "extension", name, "refused", refused != "")
 	s.over(name, r, func(f *extform.Fetched) {
-		f.Since, f.Taken, f.Reason, f.Refused = r.start.Truncate(time.Second), now, "", refused
+		f.Since, f.Taken, f.Reason, f.Refused = since, now, "", refused
 	})
+	if err := s.side.ForgetWritten(name); err != nil { // kept for longer they do no harm
+		s.c.Log().WarnErr("extensions.fetch", err, "which messages of an extension were written could not be forgotten", "extension", name)
+	}
+}
+
+// note keeps which messages of a run that is not taken yet are written: the next one finds them
+// again.
+func (s *Service) note(name string, ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	if err := s.side.NoteWritten(name, ids); err != nil {
+		s.c.Log().WarnErr("extensions.fetch", err, "which messages of an extension were written could not be kept", "extension", name)
+	}
 }
 
 // failed ends a run that was not taken: the next one is that of the next occurrence, and

@@ -220,11 +220,11 @@ func (m *Module) Start(c core.Core) error {
 	newNames(c, b)
 	answers := requests.Start(c, asking{b})
 	b.health = newHealth(c, b)
-	b.fetches = fetching.New(c, looking{b})
 	b.channels = channel.New(c, connected{b, answers})
 	// How an extension's messages come in stands in the settings, and its program is told.
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { b.channels.ChangedAll() }))
 	m.services = newServices(c, b, b.channels)
+	b.fetches = fetching.New(c, looking{b}) // after what opens an extension that was changed
 	newRuns(c, b, m.services)
 	b.after = changes.Start(c, changeable{b, m.services})
 	return nil

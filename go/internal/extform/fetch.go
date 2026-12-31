@@ -62,7 +62,7 @@ func (x *Installed) NotFetched() string {
 	case n.Reason == "":
 		return ""
 	}
-	why := "it could not look for messages: " + n.Reason
+	why := "looking for messages failed: " + n.Reason
 	if n.NextAt != nil {
 		why += "; it looks again at " + textfmt.Time(*n.NextAt, nil)
 	}

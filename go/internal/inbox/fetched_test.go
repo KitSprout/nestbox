@@ -211,7 +211,7 @@ func TestAnExtensionLooksForMessagesAtSetTimes(t *testing.T) {
 	x.ends(1, "error: no such host\nmore")
 	w.till("12:00:00")
 	w.wantFound(texts(1, 2), "after a run that failed")
-	x.wantReason("it could not look for messages: no such host; it looks again at ", "after a run that failed")
+	x.wantReason("looking for messages failed: no such host; it looks again at ", "after a run that failed")
 	w.till("12:29:59")
 	x.wantRuns(4, "no sooner for the failure")
 	x.prints(mail(3))
@@ -247,7 +247,7 @@ func TestWhatIsFoundIsWrittenAtTheRateAndLostByNoStop(t *testing.T) {
 	w.till("10:00:30")
 	w.wantFound(texts(1, 150), "of the second run")
 	w.restart()
-	x.wantReason("nestbox ended before all that it found was written", "cut off")
+	x.wantReason("nestbox ended before it was done", "cut off")
 	x.wantRuns(2, "started anew") // the next one comes as if nothing had failed
 	w.till("10:31:00")
 	w.wantFound(texts(1, 180), "after the run that follows")
@@ -299,7 +299,7 @@ func TestAFullInboxInTheMiddleOfARunLosesNothing(t *testing.T) {
 	x.prints(mails(1, 15)...)
 	w.till("09:30:00")
 	w.wantFound(texts(1, 10), "with a full inbox")
-	x.wantReason("The inbox is full", "with a full inbox")
+	x.wantReason("looking for messages failed: not all that it found was written: the inbox is full (inbox.capacity); it looks again at ", "with a full inbox")
 	if n := len(w.rejected()); n != 1 {
 		t.Errorf("%d refusals recorded, want that of the first alone", n)
 	}
@@ -317,6 +317,33 @@ func TestAFullInboxInTheMiddleOfARunLosesNothing(t *testing.T) {
 	}
 	if unread != 5 || !slices.Equal(x.sinces(), []string{"never", "never"}) {
 		t.Errorf("%d came in then; it looked since %q", unread, x.sinces())
+	}
+}
+
+// What a full inbox clears to make room is not written once more by the runs that follow, nor
+// is what the user deleted: each message comes in once, and all of them do.
+func TestMoreThanTheInboxHoldsComesInOnceAsRoomIsMade(t *testing.T) {
+	t.Parallel()
+	w := fetcher(t, opt{keep: true, settings: "[inbox]\ncapacity = 10\n"})
+	x := w.looker("feeds", 30*time.Minute)
+	x.prints(mails(1, 25)...)
+	var came []string
+	for _, at := range []string{"09:30:00", "10:00:00", "10:30:00"} {
+		w.till(at)
+		for _, r := range w.list(inbox.ListArgs{}).Messages {
+			came = append(came, r.Text)
+			w.mark(r.ID, inbox.StateRead)
+		}
+		w.restart()
+	}
+	slices.Sort(came)
+	want := texts(1, 25)
+	if slices.Sort(want); !slices.Equal(came, want) {
+		t.Errorf("%d came in: %q", len(came), came)
+	}
+	x.wantReason("", "once all are in")
+	if n := 0; w.c.Tx(func(tx *store.Tx) error { return tx.QueryRow(`SELECT count(*) FROM extensions_found`).Scan(&n) }) != nil || n != 0 {
+		t.Errorf("%d are still noted", n)
 	}
 }
 
@@ -395,7 +422,7 @@ func TestARunThatDoesNotEndWellWritesNothing(t *testing.T) {
 		write(t, filepath.Join(x.dir, "look.sh"), `cd "$NESTBOX_EXT_DIR"; `+script)
 		w.till("09:30:00")
 		w.wantFound(nil, script)
-		x.wantReason("it could not look for messages: "+says+"; it looks again at ", script)
+		x.wantReason("looking for messages failed: "+says+"; it looks again at ", script)
 	}
 }
 
@@ -437,7 +464,8 @@ func TestARunLongerThanItsIntervalIsFollowedByOne(t *testing.T) {
 	}
 }
 
-// A clock that ran ahead and is put right hides nothing: it looks from a week before then.
+// A clock that ran far ahead and is put right hides nothing, also where nestbox was started
+// anew meanwhile and cannot say by how much: it looks from a week before then.
 func TestAClockPutRightLosesNoMessages(t *testing.T) {
 	t.Parallel()
 	w := fetcher(t, opt{keep: true})
@@ -447,9 +475,10 @@ func TestAClockPutRightLosesNoMessages(t *testing.T) {
 	w.h.Advance(time.Minute)
 	x.wantRuns(2, "with the clock ahead, once")
 	w.h.Clock.SetBack(400 * 24 * time.Hour)
-	w.h.Advance(30 * time.Minute)
+	w.restart()
+	w.h.Advance(28 * time.Minute)
 	x.wantRuns(2, "put right, it finds nothing due")
-	w.h.Advance(30 * time.Minute)
+	w.h.Advance(2 * time.Minute)
 	got := x.sinces()
 	if len(got) != 3 || !strings.HasPrefix(got[2], "2026-11-24T") {
 		t.Fatalf("it looked since %q", got)
@@ -457,6 +486,23 @@ func TestAClockPutRightLosesNoMessages(t *testing.T) {
 	w.h.Advance(30 * time.Minute)
 	if got = x.sinces(); len(got) != 4 || !strings.HasPrefix(got[3], "2026-12-01T") {
 		t.Errorf("then since %q", got)
+	}
+}
+
+// Put right by less than its interval, or while a run is on, the clock hides nothing either.
+func TestAClockPutBackALittleLosesNoMessages(t *testing.T) {
+	t.Parallel()
+	w := fetcher(t, opt{keep: true, works: map[string]time.Duration{looking: 10 * time.Minute}})
+	x := w.looker("feeds", 6*time.Hour) // the clock is two hours ahead
+	w.till("12:20:00")
+	w.h.Clock.SetBack(2 * time.Hour) // 10:20, and its run began at 10:00
+	w.h.Advance(2 * time.Hour)
+	w.till("18:05:00") // the run of 18:00 is on
+	w.h.Clock.SetBack(time.Hour)
+	w.till("18:15:00")
+	got := x.sinces()
+	if len(got) < 3 || got[0] != "never" || got[1] != stamp("10:00:00") || got[len(got)-1] != stamp("17:00:00") {
+		t.Errorf("it looked since %q", got)
 	}
 }
 
@@ -590,7 +636,7 @@ func TestAnExtensionThatRestsMeanwhileLosesNothing(t *testing.T) {
 		t.Errorf("%d refused", n)
 	}
 	x.taken()
-	x.wantReason("it could not look for messages: feeds cannot be used now", "until the next run")
+	x.wantReason("looking for messages failed: not all that it found was written: feeds cannot be used now", "until the next run")
 	w.till("10:03:00")
 	w.wantFound(texts(1, 12), "once it does not")
 	if got := x.sinces(); !slices.Equal(got, []string{"never", "never"}) {

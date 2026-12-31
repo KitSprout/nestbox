@@ -239,4 +239,16 @@ func TestAnUpdateDuringARunHasItDoneAnew(t *testing.T) {
 	if len(since()) != 3 {
 		t.Errorf("run once more: %q", since())
 	}
+	// What fell due while it was changed is made up for at once after it.
+	w.takes = nil
+	w.rests("notes")
+	w.Advance(20 * time.Minute) // over 11:00
+	if len(since()) != 3 {
+		t.Errorf("run while it is changed: %q", since())
+	}
+	core.Extensions(w.c).Changed("notes")
+	w.Settle()
+	if len(since()) != 4 {
+		t.Errorf("not run at once: %q", since())
+	}
 }

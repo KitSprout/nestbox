@@ -9,8 +9,10 @@ import (
 	"nestbox/internal/extensions/disk"
 	"nestbox/internal/extensions/fetching"
 	"nestbox/internal/extensions/programs"
+	"nestbox/internal/extensions/tables"
 	"nestbox/internal/extform"
 	"nestbox/internal/logx"
+	"nestbox/internal/store"
 )
 
 // looking is what the runs that look for messages ask of the module.
@@ -38,4 +40,25 @@ func (f files) look(ctx context.Context, name string, env []string, since time.T
 	defer f.use.end(name, func(r *run) bool { return r == mine })
 	h := f.host(env)
 	return programs.Look(ctx, f.lay, disk.Look(f.lay, h, name, row), h, f.clk, env, since, log)
+}
+
+func (l looking) Written(name, id string) (is bool, err error) {
+	err = l.c.Tx(func(tx *store.Tx) (err error) { is, err = tables.Found(tx, name, id); return })
+	return is, logged(err, "db_read")
+}
+
+func (l looking) NoteWritten(name string, ids []string) error {
+	return logged(l.c.Tx(func(tx *store.Tx) error { return tables.NoteFound(tx, name, ids) }), "db_write")
+}
+
+func (l looking) ForgetWritten(name string) error {
+	return logged(l.c.Tx(func(tx *store.Tx) error { return tables.ForgetFound(tx, name) }), "db_write")
+}
+
+// logged is err with a code for the log; nil stays nil.
+func logged(err error, code string) error {
+	if err == nil {
+		return nil
+	}
+	return logx.Code(err, code)
 }

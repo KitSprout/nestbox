@@ -35,7 +35,7 @@ type Looked struct {
 
 // Found is one message that it printed.
 type Found struct {
-	Name string // what a person is told of it by
+	Own string // the id that the extension gave it, by which a person is told of it too
 	envelope.Envelope
 }
 
@@ -102,7 +102,7 @@ func messages(out []byte) (l Looked) {
 		case send.SourceMsgID == "":
 			refuse(name, "source_msg_id is missing, by which one that is found twice comes in once")
 		default:
-			l.Found = append(l.Found, Found{Name: send.SourceMsgID, Envelope: e})
+			l.Found = append(l.Found, Found{Own: send.SourceMsgID, Envelope: e})
 		}
 	}
 }
