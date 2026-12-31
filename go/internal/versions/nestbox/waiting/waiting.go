@@ -41,8 +41,11 @@ const (
 	onIt      = "Run 'nestbox update' to update anyway. nestbox then updates "
 )
 
-// firstToDo is the way out of both.
-var firstToDo = manifest.Capital(choice.ByHand("{first}", "{address}")) + "."
+// The ways out of the two.
+var (
+	firstToDo = manifest.Capital(choice.ByHand("{first}", "{address}")) + "."
+	wayToDo   = manifest.Capital(choice.ByInstall("{first}")) + "."
+)
 
 // Code is the event.
 var Code = events.Define("nestbox_update_waiting", events.Action, events.Brief("{version} {waits}"),
@@ -51,8 +54,8 @@ var Code = events.Define("nestbox_update_waiting", events.Action, events.Brief("
 	events.Says(formFolders, stops, "Run 'nestbox update' to update, or restart the services of {folders}, which still run an older nestbox; the update then needs no stop."),
 	events.Says(formFirst, firstWhat, firstToDo),
 	events.Says(formFirstExtensions, firstWhat, firstToDo+rest+"; install names them."),
-	events.Says(formWay, wayWhat, firstToDo),
-	events.Says(formWayExtensions, wayWhat, firstToDo+rest+"; install names them."),
+	events.Says(formWay, wayWhat, wayToDo),
+	events.Says(formWayExtensions, wayWhat, wayToDo+rest+"; install names them."),
 	events.Says(formOne, "nestbox {version} is available; {extension} does not run on it.", onIt+"it, if a version that fits is out; else it cannot run until it is changed, and the command says how."),
 	events.Says(formMany, "nestbox {version} is available; {extension} do not run on it.", onIt+"each for which a version that fits is out; the others cannot run until they are changed, and the command says how."),
 	events.Says(formName, "nestbox {version} is available, but it has commands with the same name as these extensions ({extension}).",

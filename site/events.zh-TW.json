@@ -652,12 +652,12 @@
     "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止，而且它不會轉換這台主機的資料：請先從 <address> 下載 Nestbox <first>，並執行它的 'install'。無法在該版本上執行的擴充功能會保持停止，直到更新為止；install 會列出這些擴充功能。"
   },
   "nestbox_update_waiting/messages/6": {
-    "en": "nestbox <version> is available and needs all services to stop briefly, and the way to it goes by a release that was refused (<code>): download nestbox <first> from <address> and run its 'install' first.",
-    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止，而更新途中必經的一個版本未通過驗證（<code>）：請先從 <address> 下載 Nestbox <first>，並執行它的 'install'。"
+    "en": "nestbox <version> is available and needs all services to stop briefly, and the way to it goes by a release that was refused (<code>): run 'nestbox install --version <first>' first.",
+    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止，而更新途中必經的一個版本未通過驗證（<code>）：請先執行 'nestbox install --version <first>'。"
   },
   "nestbox_update_waiting/messages/7": {
-    "en": "nestbox <version> is available and needs all services to stop briefly, and the way to it goes by a release that was refused (<code>): download nestbox <first> from <address> and run its 'install' first. Extensions that do not run on it stay stopped until they are updated; install names them.",
-    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止，而更新途中必經的一個版本未通過驗證（<code>）：請先從 <address> 下載 Nestbox <first>，並執行它的 'install'。無法在該版本上執行的擴充功能會保持停止，直到更新為止；install 會列出這些擴充功能。"
+    "en": "nestbox <version> is available and needs all services to stop briefly, and the way to it goes by a release that was refused (<code>): run 'nestbox install --version <first>' first. Extensions that do not run on it stay stopped until they are updated; install names them.",
+    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止，而更新途中必經的一個版本未通過驗證（<code>）：請先執行 'nestbox install --version <first>'。無法在該版本上執行的擴充功能會保持停止，直到更新為止；install 會列出這些擴充功能。"
   },
   "nestbox_update_waiting/messages/8": {
     "en": "nestbox <version> is available; <extension> does not run on it: run 'nestbox update' to update anyway. nestbox then updates it, if a version that fits is out; else it cannot run until it is changed, and the command says how.",

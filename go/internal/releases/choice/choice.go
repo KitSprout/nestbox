@@ -88,9 +88,21 @@ type Conversion struct {
 // between does.
 const DataTooOld = "data_too_old"
 
-// ByHand says how a host for which a conversion has a Code comes to its First, whose page
-// is given. The notice of that release, 'nestbox update' and 'nestbox install --version'
+// WayOut says what is done first where a conversion has a Code; page is where First is
+// downloaded. The notice of that release, 'nestbox update' and 'nestbox install --version'
 // say it in these words.
+func (w *Conversion) WayOut(page func(version string) string) string {
+	if w.Code == DataTooOld {
+		return ByHand(w.First, page(w.First))
+	}
+	return ByInstall(w.First)
+}
+
+// ByInstall is the way out where a release on the way was refused: the choice of First
+// reads no release above it, and First is verified.
+func ByInstall(first string) string { return "run 'nestbox install --version " + first + "' first" }
+
+// ByHand is the one where no release converts the data.
 func ByHand(first, page string) string {
 	return "download nestbox " + first + " from " + page + " and run its 'install' first"
 }

@@ -302,7 +302,7 @@ func TestAPublishedVersionThatCannotBeInstalledChangesNothing(t *testing.T) {
 			p.publishes("1.0.6", "1.0.0", 1)
 			p.publishes("1.1.0", "1.0.5", 2)
 			p.site.SetAsset("1.0.6", releases.InfoAsset, []byte("{}"))
-		}, "check", releases.RefusedInfo, "was refused (" + releases.RefusedInfo + "); download nestbox 1.0.5 from http", false},
+		}, "check", releases.RefusedInfo, "install --version 1.0.5' first", false},
 		"no key": {"1.1.0", func(p *publishedHost) {
 			p.cfg.Releases = func() (*releases.Source, error) { return nil, logx.Code(errors.New("no key"), "no_release_key") }
 		}, "fetch", "no_release_key", "no key", false},
@@ -335,6 +335,29 @@ func TestAPublishedVersionThatCannotBeInstalledChangesNothing(t *testing.T) {
 				t.Errorf("the link names %s, versions %q", linked(p.host), p.versionsThere())
 			}
 		})
+	}
+}
+
+// Where a release on the way was refused, the way out that is named leads to the release that
+// was asked for.
+func TestTheWayRoundARefusedReleaseIsTheOneThatIsNamed(t *testing.T) {
+	t.Parallel()
+	p := withSite(t)
+	p.publishes("1.0.5", "1.0.0", 1)
+	p.publishes("1.0.6", "1.0.0", 1)
+	p.publishes("1.1.0", "1.0.5", 1)
+	p.site.SetAsset("1.0.6", releases.InfoAsset, []byte("{}"))
+	_, err := p.installs("1.1.0")
+	if err == nil {
+		t.Fatal("it went by a refused release")
+	}
+	_, named, _ := strings.Cut(err.Error(), "install --version ")
+	first, _, _ := strings.Cut(named, "'")
+	for _, v := range []string{first, "1.1.0"} {
+		if _, err := p.brings(v); err != nil || linked(p.host) != v {
+			t.Fatalf("install --version %q: %v, the link names %s", v, err, linked(p.host))
+		}
+		p.cfg.Version, p.cfg.Self = v, p.lay.NestboxExe(v) // which is typed next
 	}
 }
 

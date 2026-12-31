@@ -267,10 +267,10 @@ func (m *Part) convert(w *choice.Conversion, kind string) {
 	switch w.Code {
 	case "":
 	case choice.DataTooOld:
-		m.fail(w.Code, "nestbox %s does not convert the data of %s: %s.", v, m.c.Version(), choice.ByHand(w.First, m.src.Page(w.First)))
+		m.fail(w.Code, "nestbox %s does not convert the data of %s: %s.", v, m.c.Version(), w.WayOut(m.src.Page))
 		return
 	default:
-		m.fail(w.Code, "The way to nestbox %s goes by a release that was refused (%s): %s.", v, w.Code, choice.ByHand(w.First, m.src.Page(w.First)))
+		m.fail(w.Code, "The way to nestbox %s goes by a release that was refused (%s): %s.", v, w.Code, w.WayOut(m.src.Page))
 		return
 	}
 	if m.c.Facts().Switching() == nil { // else one waits for idle folders: its journal stays until this takes its place
