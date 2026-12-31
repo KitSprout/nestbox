@@ -251,7 +251,7 @@ func TestAnInboxExtensionOfInterface2IsListedWithItsSchemes(t *testing.T) {
 			extform.Record{Messages: &extform.Sending{Credential: "x", From: extform.Allowed{All: true}}})
 	}}, extensions.New(), &beside{env: []string{"PATH=/usr/bin:/bin"}})
 	desk := listOf(w, "desk")[0]
-	if b, _ := json.Marshal(desk.Inbox); desk.State != "ok" || string(b) != `{"schemes":[{"scheme":"ticket","targets":0},{"scheme":"person","targets":3}],"max_text_kb":null,"sender":[]}` {
+	if b, _ := json.Marshal(desk.Inbox); desk.State != "ok" || string(b) != `{"schemes":[{"scheme":"ticket","targets":0},{"scheme":"person","targets":0}],"max_text_kb":null,"sender":[]}` {
 		t.Errorf("%s %s: %s", desk.State, desk.Reason, b)
 	}
 }

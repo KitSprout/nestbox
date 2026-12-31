@@ -70,7 +70,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `delivery_page` | query | inbox | Show a delivery list as the settings menu holds it, in words, with one change made of it; nothing is stored. |
 | `inbox_mark` | action | inbox | Mark a message read or unread. |
 | `inbox_claim` | action | inbox | Take a message into the calling session, which has it from then on, whichever session it was for; it is unread again if the session is archived before that turn ended. |
-| `inbox_reassign` | action | inbox | Hand a message over to another folder or session, within the sending scope; it becomes unread there. |
+| `inbox_reassign` | action | inbox | Hand a message over to another folder or session, within the sending scope, or to an extension that takes it or a target of one; it becomes unread there. |
 | `inbox_subscribe` | action | inbox | Ask for a change of the delivery lists that has messages come into the calling session; it waits for the user's yes. |
 | `inbox_unsubscribe` | action | inbox | Ask for a change of the delivery lists that takes out the items which name the calling session, all or some; it waits for the user's yes. |
 | `inbox_send` | action | inbox | Send a message to a folder, a session, an extension, a person through an inbox extension or the host, or one to each of several; the answer gives its id and what nestbox does next with it. |

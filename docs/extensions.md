@@ -48,7 +48,7 @@ An extension added from a folder runs in place: Nestbox reads its manifest at ev
 
 | Field | Meaning |
 | --- | --- |
-| `interface` | `2`, the number of the contract this manifest is written for. `1`, that of Nestbox before 0.5.0, is served too; `messages` and `inbox` run with `1` alone so far ([Interface 2](#interface-2)) |
+| `interface` | `2`, the number of the contract this manifest is written for. `1`, that of Nestbox before 0.5.0, is served too; `messages.send` runs with `1` alone so far ([Interface 2](#interface-2)) |
 | `name` | the name its commands start with, unless the user installs it under another one (`--as`) |
 | `version` | its version, as `1.0.0` |
 | `brief` | what it is for, in one line |
@@ -160,7 +160,7 @@ A command without `output` prints as it likes; with `--json` the output of a que
 
 ## Messages
 
-An extension can send messages to the sessions of Nestbox's services and take messages from them. Both go through the inbox, so nothing is lost while the other side is away, and `nestbox inbox` shows what waits. **The manifest of an extension with `messages` has `"interface": 1` so far**: with 2 this version refuses it ([Interface 2](#interface-2)).
+An extension can send messages to the sessions of Nestbox's services and take messages from them. Both go through the inbox, so nothing is lost while the other side is away, and `nestbox inbox` shows what waits. **This section is of interface 1.** An extension that sends messages has `"interface": 1` so far; one that only takes them can have 2, whose items are described in [Items](#items).
 
 ```json
 "messages": {
@@ -245,7 +245,7 @@ At the end of its time the program and all it started get SIGTERM, and SIGKILL a
 
 An inbox extension carries the inbox's messages to people elsewhere and brings theirs back, through a service of its own. Sessions do all their message work with the inbox's tools: they write to `person:<name>` with `inbox_send`, list whom they can write to with `inbox_targets`, read and answer a person's message as any other. The extension only relays. Without one installed none of this runs and `person:` is named nowhere. [`examples/extensions/relay`](../examples/extensions/relay) is one, with a shared folder standing in for the server.
 
-Its manifest has `"interface": 1`, as for every extension with messages, and `inbox` beside `messages`, whose `subscribe` holds an entry of `kind` `message` (what is sent through it) and one of `kind` `reply` (a session's answer to a person); `state` is optional:
+Its manifest has `"interface": 1`, as this section is of that, and `inbox` beside `messages`, whose `subscribe` holds an entry of `kind` `message` (what is sent through it) and one of `kind` `reply` (a session's answer to a person); `state` is optional:
 
 ```json
 "messages": {
@@ -393,7 +393,7 @@ An extension's data folder is not in Nestbox's backups. `nestbox uninstall` keep
 
 The number in `interface` is that of the whole contract: the manifest, and what Nestbox and the extension exchange. This version serves 1 and 2. The sections above hold for both, but for [Messages](#messages) and [Inbox extensions](#inbox-extensions), which are of 1. Within a number the contract only grows, so an extension goes on working when Nestbox is updated.
 
-Of an extension of interface 2 this version runs the commands, with their settings and their environment, the `service`, with a channel or without, the `health` check and the `page`, and gives it the `report`. One that asks for `messages`, `inbox` or `fetch` is refused by `nestbox extensions check` and `add` with a line that names it, unless the manifest has it in `optional`. One that runs in place and is changed so has the state `problem` with that line: none of its programs is started then, `nestbox api send` is refused, while `config`, `targets` and `progress` are answered (not the last two where `optional` has it pass over `inbox`), and what is sent to it waits in the inbox. A background service that is running from before is stopped with the next `nestbox extensions update <name>` or `set <name>`, or when Nestbox starts again. The same holds for a manifest of interface 2 that is wrong. Where `optional` has it pass over `messages`, `nestbox api send` is refused and what is sent to it waits in the same way.
+Of an extension of interface 2 this version runs the commands, with their settings and their environment, the `service`, with a channel or without, the `health` check and the `page`, and gives it the `report`. It is given its messages, the replies to messages of its own and the states of those, each by the program that `run` names in an entry of `messages.subscribe`, and those to the targets of its `inbox`. One that asks for more is refused by `nestbox extensions check` and `add` with a line that names what: `messages.send`, an entry without `run` or of the kind `event`, entries beside a `service` with a `channel`, and `fetch`; unless the manifest has the capability in `optional`. One that runs in place and is changed so has the state `problem` with that line: none of its programs is started then, `nestbox api send` is refused, while `config`, `targets` and `progress` are answered (not the last two where `optional` has it pass over `inbox`), and what is sent to it waits in the inbox. A background service that is running from before is stopped with the next `nestbox extensions update <name>` or `set <name>`, or when Nestbox starts again. The same holds for a manifest of interface 2 that is wrong. Where `optional` has it pass over `messages`, `nestbox api send` is refused and what is sent to it waits in the same way.
 
 ### What is different from interface 1
 
@@ -775,7 +775,7 @@ The codes an entry of the kind `event` can name; [events.md](events.md) says wha
 
 ### What crosses
 
-This part is the contract, so that an extension can be written against it. Of what crosses this version of Nestbox hands over the `report`, to a program or on the channel of a service, answers `config`, `targets`, `progress` and `ack`, and takes `health` and `page` on a channel; this version does not run the rest. `nestbox api send` takes the options of interface 1 still, `nestbox api progress` those too ([Messages](#messages)). The targets that an extension of interface 2 registers are kept, but this version does not run its `inbox`.
+This part is the contract, so that an extension can be written against it. Of what crosses this version of Nestbox hands over an `item` to a program, and the `report` to a program or on the channel of a service, answers `config`, `targets`, `progress` and `ack`, and takes `health` and `page` on a channel; this version does not run the rest. `nestbox api send` takes the options of interface 1 still, `nestbox api progress` those too ([Messages](#messages)).
 
 Everything that crosses between Nestbox and an extension of interface 2 is an envelope: one JSON object in UTF-8 with these three fields and those of its type beside them.
 
@@ -844,7 +844,7 @@ A form is the same whatever carries it. There are three ways:
 - Nestbox takes up to 10,000 lines a second. A program that writes more for long waits when it writes, and nothing else waits for it; after ten seconds of that the extension's state is `problem`, until it has not had to wait for ten seconds. A burst does no harm.
 - Read your input all the time: a program that does not read holds itself up.
 
-**The command line.** `nestbox api <request>` makes one request, for a program that Nestbox runs, for a script of yours or for cron. `<request>` is the request's type with `-` for `_`, and its fields are options of the same names, likewise with `-`: `nestbox api status-of --source-msg-id mail-4711`. `--label` is given once for each label, and `--text -` reads the text from standard input. Without options one JSON object with the fields is read there; so are fields that are objects themselves, as `targets` and `sender`. `--extension <name>` says for which extension it is; a program that Nestbox runs need not say it. `nestbox api progress` is of this contract where it has `--message-id` or an object on standard input, and of interface 1 with `--id` or `--from`. It prints the answer in words, and with `--json` the envelope `answer`. `nestbox api ack --id <id> --outcome done` acknowledges an item that `poll` gave, or a report while its program runs, which can so say what became of it before it ends.
+**The command line.** `nestbox api <request>` makes one request, for a program that Nestbox runs, for a script of yours or for cron. `<request>` is the request's type with `-` for `_`, and its fields are options of the same names, likewise with `-`: `nestbox api status-of --source-msg-id mail-4711`. `--label` is given once for each label, and `--text -` reads the text from standard input. Without options one JSON object with the fields is read there; so are fields that are objects themselves, as `targets` and `sender`. `--extension <name>` says for which extension it is; a program that Nestbox runs need not say it. `nestbox api progress` is of this contract where it has `--message-id` or an object on standard input, and of interface 1 with `--id` or `--from`. It prints the answer in words, and with `--json` the envelope `answer`. `nestbox api ack --id <id> --outcome done` acknowledges an item that `poll` gave, or an item or a report while its program runs, which can so say what became of it before it ends.
 
 Each extension has a credential of its own, which Nestbox makes when it is added and `nestbox api` reads for the extension that is named: it says whose request it is, and nothing that the program writes in the request does. A request in the name of an extension that has none, or with another's, is refused with `not_allowed`.
 
@@ -880,7 +880,11 @@ An item has a `kind`. The manifest says which kinds the extension takes, and a n
 
 <!-- end: item kinds -->
 
-A message to a target of the extension says neither from which session nor from which folder it comes, and its answer finds the session by `reply_to`. An event's `text` stands on its own.
+A message to a target of the extension says neither from which session nor from which folder it comes, and its answer finds the session by `reply_to`. An event's `text` stands on its own. Sessions write to the extension itself as `extension:<name>`, also where it has an `inbox`. A session, or the user, can hand a message over to it that was for somebody else: that is a `message` as well, and `from` is who wrote it.
+
+A program that is run for an item reads the envelope on standard input. The main fields are variables too: `NESTBOX_EXT_ITEM_ID`, `NESTBOX_EXT_ITEM_KIND`, `NESTBOX_EXT_ITEM_TEXT`, `NESTBOX_EXT_ITEM_FROM` and `NESTBOX_EXT_ITEM_STATE`, each only where the item has the field; a very long text is on standard input alone.
+
+**The states of a message of yours.** An item of the kind `state` comes for each new one, once: `unclaimed` with the `reason`, and again when the reason is another; `unread`, once a session is certain for it again; `read`; `expired`; and `deleted`, when the user deletes it. What you know is not told: that it was written, and what your extension did itself. An answer is an item of its own, and comes before the `read` that it brought about. An entry with `state` gets the states it names. An extension that asks later is told what changes from then on.
 
 **What becomes of an item** is told by the acknowledgement, whatever carries it:
 
@@ -890,7 +894,9 @@ A message to a target of the extension says neither from which session nor from 
 | `later` | it is handed over again after 1, 5, 15 and 60 minutes, then every hour, until it expires; those behind it wait | it is made anew and handed over after the same waits, until one is taken |
 | `failed` | it is handed over once more after a minute; the second time it is `failed` with the reason, and the next follows | as `later` |
 
-Items come in the order they arrived. No acknowledgement within the entry's `timeout` counts as `failed`, and so does a service that ends without one, for the oldest item it had. An item that `poll` gave has no such time: it waits for its `ack` until it expires, and the next `poll` gives it again. **Each item and each report can come twice**, always with the same `id` for an item, and the first run may even still be going on after a restart: where a second time would do harm, note the `id` before you begin. Acknowledge a report with `done` only once the receiver has it. The first word on a report counts: once `nestbox api ack` was answered, the program's exit code says nothing more, and the same word again changes nothing. A report made anew has a new `id`; a word on one that was given up, or whose program has ended, is refused with `not_found`, and so is a word repeated after Nestbox itself has started anew: the first one counted all the same.
+Items come in the order they arrived. No acknowledgement within the entry's `timeout` counts as `failed`, and so does a service that ends without one, for the oldest item it had. An item that `poll` gave has no such time: it waits for its `ack` until it expires, and the next `poll` gives it again. **Each item and each report can come twice**, always with the same `id` for an item, and the first run may even still be going on after a restart: where a second time would do harm, note the `id` before you begin. Acknowledge a report with `done` only once the receiver has it. The first word counts: once `nestbox api ack` was answered, the program's exit code says nothing more, and the same word again changes nothing; the next item is handed over once the program has ended. A report made anew has a new `id`. A word on an item or a report that was given up, or whose program has ended, is refused with `not_found`, and so is a word repeated after Nestbox itself has started anew: the first one counted all the same.
+
+What no entry of the manifest takes any more, as after an update, ends: a `message` or a `reply` is `failed`, so that who sent it sees why, a `state` is deleted. A manifest that cannot be read, or a folder that is away, ends nothing; the items wait.
 
 **Looking at set times.** The program of `fetch` gets no envelope. It prints each message as an envelope `send` with a `source_msg_id`, one to a line, and ends with exit code 0; with any other code nothing is written:
 

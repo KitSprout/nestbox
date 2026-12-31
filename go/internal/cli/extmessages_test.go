@@ -430,7 +430,7 @@ func TestUpdateAndSetSayThatAnExtensionRests(t *testing.T) {
 			From: extform.Allowed{All: true}, Handling: extform.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
 		put(strings.Replace(chatHead, extdir.Interface, `"interface": 2`, 1) + `, "messages": {"send": "what others write"}}`)
 		code, _, errOut := manage(env, nil, "extensions", command, "chat")
-		if code != 1 || !strings.Contains(errOut, "chat cannot be used: it asks for messages, which this version of nestbox does not run yet") {
+		if code != 1 || !strings.Contains(errOut, "chat cannot be used: it asks for messages.send, which this version of nestbox does not run yet") {
 			t.Errorf("%s: %d %q", command, code, errOut)
 		}
 		if s, ok := coretest.SendingOf(env.Layout, "chat"); !ok || len(s.Folders) != 1 {

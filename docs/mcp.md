@@ -154,7 +154,7 @@ Mark an inbox message read, or unread to have it wait again.
 
 ### `inbox_reassign`
 
-Hand an inbox message over to another folder or session.
+Hand an inbox message over to another folder or session, or to an extension that takes messages.
 
 - Confirmation: none
 - Operation: `inbox_reassign`

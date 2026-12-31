@@ -129,7 +129,7 @@ func TestExtensionsCheckReadsInterface2(t *testing.T) {
 	}
 	write(`, "messages": {"send": "s"}`)
 	if code, _, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 1 ||
-		errOut != "error: feeds 1.0.0 cannot be installed: it asks for messages, which this version of nestbox does not run yet\n" {
+		errOut != "error: feeds 1.0.0 cannot be installed: it asks for messages.send, which this version of nestbox does not run yet\n" {
 		t.Errorf("one that it needs: %d %q", code, errOut)
 	}
 }

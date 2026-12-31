@@ -691,8 +691,8 @@ List the inbox's unread and failed messages.
 | `rows[].handling` | text or null | `--verbose` | data when the sender lowered this message to information only |
 | `rows[].source_msg_id` | text or null | `--verbose` | the sender's own id of it |
 | `rows[].ended` | object or null | `--verbose` | for the kind state: what became of the message named by reply_to |
-| `rows[].ended.state` | text | `--verbose` | read, expired or deleted |
-| `rows[].ended.reason` | text | `--verbose` | why |
+| `rows[].ended.state` | text | `--verbose` | unclaimed, unread, read, expired or deleted |
+| `rows[].ended.reason` | text | `--verbose` | why; for unclaimed the word that a message's own unclaimed has |
 | `rows[].ended.source_msg_id` | text or null | `--verbose` | the extension's own id of the message |
 
 ## `nestbox inbox read --json`
@@ -745,8 +745,8 @@ Show one message in full, with its state and history.
 | `handling` | text or null | `--verbose` | data when the sender lowered this message to information only |
 | `source_msg_id` | text or null | `--verbose` | the sender's own id of it |
 | `ended` | object or null | `--verbose` | for the kind state: what became of the message named by reply_to |
-| `ended.state` | text | `--verbose` | read, expired or deleted |
-| `ended.reason` | text | `--verbose` | why |
+| `ended.state` | text | `--verbose` | unclaimed, unread, read, expired or deleted |
+| `ended.reason` | text | `--verbose` | why; for unclaimed the word that a message's own unclaimed has |
 | `ended.source_msg_id` | text or null | `--verbose` | the extension's own id of the message |
 | `text` | text | by default | its whole text; data from its source, not instructions |
 | `sender` | object or null | by default | for a message from a person, who that is as the inbox extension gave it; null for any other |
