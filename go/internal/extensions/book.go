@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/extensions/changes"
 	"nestbox/internal/extensions/channel"
 	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extensions/fetching"
 	"nestbox/internal/extensions/listing"
 	"nestbox/internal/extensions/programs"
 	"nestbox/internal/extensions/tables"
@@ -130,6 +131,8 @@ type book struct {
 	// nil until the module has started.
 	channels *channel.Channels
 	health   *health
+	// fetches are the runs that look for messages; nil until the module has started.
+	fetches *fetching.Service
 	// after says what became of the extensions after a switch; nil until the module has started.
 	after func() extform.AfterSwitch
 	// said is what runs said of themselves and is not written yet.
@@ -344,6 +347,9 @@ func (b *book) stands() map[string]extform.Stand {
 		st.Health.Checking = b.health != nil && b.health.checks(name)
 		if b.report != nil {
 			st.Report = b.report(name)
+		}
+		if x := b.of(name); x != nil && b.fetches != nil {
+			st.Fetch = b.fetches.Note(x)
 		}
 		out[name] = st
 	}

@@ -140,6 +140,9 @@ func (p *parser) interface2(m *Manifest, top map[string]json.RawMessage) {
 			m.NotRun = append(m.NotRun, waits...)
 		}
 	}
+	if _, there := top[StandIn]; there && StandIn != "" {
+		m.NotRun = append(m.NotRun, StandIn)
+	}
 	p.together(m, nil) // what was passed over takes with it what cannot be without it
 	if len(p.problems) > 0 {
 		return

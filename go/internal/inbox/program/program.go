@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
@@ -61,6 +62,8 @@ type Side interface {
 	Write(m Message) (Written, error)
 	// Refused records a message that is not even tried, with the reason, a code.
 	Refused(m Message, reason, says string)
+	// Room is when the extension may write its next message at its rate; zero for now.
+	Room(extension string) time.Time
 	// Standing is a message that was written before, as Write would answer it now.
 	Standing(tx *store.Tx, id string) (Written, error)
 	// Shown gives a message as the lists show it now, with its next step.
@@ -118,6 +121,43 @@ func (s *Service) Answer(x *extform.Installed, e envelope.Envelope) (envelope.An
 		why = envelope.Refuse(envelope.Internal, "nestbox could not carry it out; its log says how")
 	}
 	return envelope.Answer{Error: why}, true
+}
+
+// Found writes a message that a run of the extension x at set times found, by the same way.
+func (s *Service) Found(x *extform.Installed, e envelope.Envelope) (a envelope.Answer, next time.Time) {
+	from, refused := s.asker(x, e.Type)
+	if refused != nil { // it holds of the extension as it is now, and not of the message
+		refused.Retry = true
+		return envelope.Answer{Error: refused}, time.Time{}
+	}
+	if send, is := e.Body.(*envelope.Send); is {
+		out, known, err := s.known(from, send.SourceMsgID)
+		switch {
+		case err != nil:
+			s.c.Log().WarnErr("inbox.request", logx.Code(err, "db_read"), "whether a message was found before could not be read", "extension", x.Name)
+			return envelope.Answer{Error: envelope.Refuse(envelope.Internal, "nestbox could not carry it out; its log says how")}, time.Time{}
+		case known:
+			return envelope.Answer{Of: sent(out)}, time.Time{}
+		}
+		if next = s.side.Room(x.Name); !next.IsZero() {
+			return envelope.Answer{}, next
+		}
+	}
+	a, _ = s.Answer(x, e)
+	return a, time.Time{}
+}
+
+// known is the message that the extension gave the id of its own before.
+func (s *Service) known(a asker, id string) (out Written, is bool, err error) {
+	if id == "" {
+		return out, false, nil
+	}
+	err = s.c.Tx(func(tx *store.Tx) error {
+		out.ID, err = stored.ByOwnID(tx, a.name, id)
+		return err
+	})
+	out.Duplicate = true
+	return out, out.ID != "", err
 }
 
 // of is what answers the request; nil for one that is not about messages.

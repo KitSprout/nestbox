@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core/services"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/coretest/laterpart"
 	"nestbox/internal/decl"
 	"nestbox/internal/extensions"
 	"nestbox/internal/extensions/listing"
@@ -356,7 +357,7 @@ func TestAServiceOfAnExtensionThatIsNotRunYetIsStoppedAndHeld(t *testing.T) {
 	}
 	// Another manifest of interface 2 that cannot be used, or of a number that is
 	// not served, is the same; and a change of the extension stops it, too.
-	for _, other := range []string{`"interface": 2, "zebra": 1`, `"interface": 2, "messages": {"send": "s"}, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}`, `"interface": 3`} {
+	for _, other := range []string{`"interface": 2, "zebra": 1`, `"interface": 2, "messages": {"send": "s"}, ` + laterpart.Field, `"interface": 3`} {
 		if err := os.WriteFile(file, []byte(strings.Replace(string(was), extdir.Interface, other, 1)), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -367,9 +368,9 @@ func TestAServiceOfAnExtensionThatIsNotRunYetIsStoppedAndHeld(t *testing.T) {
 			t.Fatal("back on interface 1 it does not run")
 		}
 	}
-	write(strings.Replace(string(was), extdir.Interface, `"interface": 2, "messages": {"send": "s"}, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}`, 1))
+	write(strings.Replace(string(was), extdir.Interface, `"interface": 2, "messages": {"send": "s"}, `+laterpart.Field, 1))
 	stopped("asking for messages on interface 2")
-	if e := w.listed(); e.State != "problem" || e.Reason != "it asks for fetch, which this version of nestbox does not run yet" {
+	if e := w.listed(); e.State != "problem" || e.Reason != laterpart.Says {
 		t.Errorf("it is listed as %s: %s", e.State, e.Reason)
 	}
 	write("{")

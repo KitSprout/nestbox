@@ -327,3 +327,59 @@ func TestAMarkThatComesAgainIsOne(t *testing.T) {
 		t.Errorf("to another: %+v, %s", a.Error, w.read(id).To)
 	}
 }
+
+// What tells an extension of an event is its program's to look after as any item, but that no
+// list has it until it failed, that it goes to nobody else, takes no answer, and that the
+// opening of an event which has ended since does not come after its end.
+func TestAProgramLooksAfterTheEventsOfItsExtension(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{keep: true})
+	x := w.contract("alarm", "", bothEnds)
+	x.send, x.folders = "alarms", []string{"notes"}
+	x.taken()
+	back := w.away("alarm")
+	w.down("notes")
+	w.down("web")
+	waits := w.items("unread")
+	if len(waits) != 2 {
+		t.Fatalf("%q wait", waits)
+	}
+	for _, all := range []string{`{}`, `{"all": true}`, `{"state": "unread"}`} {
+		if got, l := x.list(all); len(got) != 0 || l.Total != 0 {
+			t.Errorf("%s lists %q", all, got)
+		}
+	}
+	opened, web := waits[0], waits[1]
+	if a := x.ask("r-1", "inbox_read", `{"message_id": "`+opened+`"}`); a.Error != nil {
+		t.Fatalf("read: %+v", a.Error)
+	} else if m := a.Of.(*envelope.InboxMessage).Message; m.Kind != "event" || m.State != "unread" || m.From != "" || !strings.HasPrefix(m.Text, "box, folder notes: Not online") {
+		t.Errorf("read: %+v", m)
+	}
+	x.wantRefused("handed to a folder", x.ask("r-2", "inbox_reassign", `{"message_id": "`+opened+`", "to": "notes"}`), envelope.NotAllowed, opened+" tells alarm of an event; it is handed to no other")
+	x.wantRefused("answered", x.ask("r-3", "inbox_reply", `{"message_id": "`+opened+`", "text": "seen"}`), envelope.NotAllowed, "from nestbox itself")
+	// Claimed, it is not handed over, and the end of the event still is.
+	if a := x.ask("r-4", "inbox_claim", `{"message_id": "`+opened+`"}`); a.Error != nil {
+		t.Fatalf("claimed: %+v", a.Error)
+	}
+	back()
+	w.wantGiven("one claimed", "alarm folder_down web open")
+	w.up("notes")
+	w.wantGiven("the end of the one claimed", "alarm folder_down notes closed")
+	x.wantRefused("the opening after its end", x.ask("r-5", "inbox_mark", `{"message_id": "`+opened+`", "state": "unread"}`), envelope.NotAllowed, opened+" tells alarm of an event that has ended since")
+	w.h.Advance(time.Hour)
+	w.wantGiven("after its end")
+	// Of one that is open it can be given the opening once more.
+	if a := x.ask("r-6", "inbox_mark", `{"message_id": "`+web+`", "state": "unread"}`); a.Error != nil {
+		t.Errorf("marked: %+v", a.Error)
+	}
+	w.wantGiven("made unread", "alarm folder_down web open")
+	// A failed one is listed.
+	w.ends = func(handover.Task) extform.Outcome {
+		return extform.Outcome{End: extform.Fault, Reason: "no such number"}
+	}
+	w.up("web")
+	w.h.Advance(time.Minute)
+	if got, l := x.list(`{}`); len(got) != 1 || !strings.HasSuffix(got[0], " failed") || l.Rows[0].Kind != "event" {
+		t.Errorf("a failed one: %q", got)
+	}
+}

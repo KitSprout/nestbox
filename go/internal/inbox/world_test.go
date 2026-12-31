@@ -239,6 +239,8 @@ type opt struct {
 	extensions bool
 	// takes is how long the program for an item runs, on the clock.
 	takes time.Duration
+	// works is how long another module's work beside the loop takes, by its name.
+	works map[string]time.Duration
 }
 
 // newWorld starts a warden over the inbox and the world, with folders notes
@@ -298,7 +300,7 @@ func newWorldWith(t *testing.T, o opt, more ...core.Module) *world {
 		if strings.HasSuffix(worker, "handover") {
 			return o.takes
 		}
-		return 0
+		return o.works[worker]
 	}, Before: func(l layout.Layout) {
 		write(t, l.HostSettings(), "schema = 2\n"+o.settings)
 		write(t, l.FolderSettings(), "schema = 2\n"+folders)

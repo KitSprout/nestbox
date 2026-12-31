@@ -259,7 +259,7 @@ func (l looked) installed(r *console.Run) *extform.Installed {
 // settings that were typed, by their keys.
 func chosenIn(rec extform.Record, m *manifest.Manifest, a extask.Answers) (to extform.Record, typed map[string]string, keys []string) {
 	to, typed = rec, map[string]string{}
-	to.Settings, to.Allowed, to.Report, to.HealthEvery = a.Settings, a.Allowed, chosen(a), a.HealthEvery
+	to.Settings, to.Allowed, to.Fetch, to.Report, to.HealthEvery = a.Settings, a.Allowed, a.Fetch, chosen(a), a.HealthEvery
 	if a.ServiceOff != nil {
 		to.ServiceOff, to.ServiceAsked = *a.ServiceOff, true
 	}
@@ -402,6 +402,13 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	asks := asker(r, dir)
 	asks.Service = m.Service != nil
 	r.Prose().Heading(x.Name + ": " + m.Brief)
+	if c := x.Record.Fetch; m.Fetch != nil && (c == nil || !c.On) {
+		every := m.Fetch.Timing.Every
+		if c != nil {
+			every = c.Every
+		}
+		r.Prose().Line(2, 4, extform.FetchText(every))
+	}
 	if had := x.Record.Report; m.Report != nil && had == nil {
 		sayReport(r, m.Report.Proposed())
 	} else if m.Report != nil && !had.On {

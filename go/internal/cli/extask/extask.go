@@ -26,6 +26,8 @@ type Answers struct {
 	// sends to, with the rows that show that.
 	Sending  *extform.Sending
 	Delivery extform.DeliveryReply
+	// Fetch is what was chosen for the runs that look for messages; nil when it has none.
+	Fetch *manifest.FetchChoice
 	// Report is what was chosen for the report of the host, its beginning
 	// left out; nil when the extension asks for none.
 	Report *manifest.ReportChoice
@@ -97,6 +99,10 @@ func (k Asker) Defaults(m *manifest.Manifest) (a Answers, missing []string) {
 			missing = append(missing, sendsTo) // the folders have no default
 		}
 	}
+	if m.Fetch != nil {
+		c := m.Fetch.Proposed()
+		a.Fetch = &c
+	}
 	if m.Report != nil {
 		c := m.Report.Proposed()
 		a.Report = &c
@@ -114,7 +120,7 @@ func (k Asker) Rows(m *manifest.Manifest, a Answers) [][2]string {
 	for _, c := range k.actions(m) {
 		rows = append(rows, [2]string{"Claude can " + c.Brief, extform.WhoShown(a.Allowed[c.Name])})
 	}
-	return append(append(append(rows, k.shown(messageRows(m, a))...), k.shown(reportRow(m, a))...), append(k.shown(healthRow(m, a)), k.shown(serviceRow(a))...)...)
+	return append(append(append(rows, k.shown(messageRows(m, a))...), append(k.shown(fetchRow(m, a)), k.shown(reportRow(m, a))...)...), append(k.shown(healthRow(m, a)), k.shown(serviceRow(a))...)...)
 }
 
 // runsService is the row of the background service.
@@ -194,7 +200,7 @@ func (k Asker) Menu(name string, m *manifest.Manifest, x *extform.Installed) (An
 // Present are the answers of an installed extension as it is.
 func (k Asker) Present(m *manifest.Manifest, x *extform.Installed) Answers {
 	a, _ := k.Defaults(m)
-	a = Answers{Settings: map[string]string{}, Allowed: map[string]extform.Allowed{}, Sending: a.Sending, Report: a.Report, HealthEvery: x.Record.HealthEvery}
+	a = Answers{Settings: map[string]string{}, Allowed: map[string]extform.Allowed{}, Sending: a.Sending, Fetch: a.Fetch, Report: a.Report, HealthEvery: x.Record.HealthEvery}
 	for _, s := range m.Settings {
 		if v, ok := x.Value(s); ok {
 			a.Settings[s.Key] = v
@@ -211,6 +217,13 @@ func (k Asker) Present(m *manifest.Manifest, x *extform.Installed) Answers {
 		s.Credential = ""
 		a.Sending = &s
 		a.Delivery = k.Now
+	}
+	switch now := x.Record.Fetch; {
+	case a.Fetch == nil:
+	case now != nil:
+		a.Fetch = &manifest.FetchChoice{On: now.On, Every: now.Every}
+	default:
+		a.Fetch.On = k.Gains
 	}
 	switch now := x.Record.Report; {
 	case a.Report == nil:
@@ -271,9 +284,10 @@ func (n *asked) main(name string) bool {
 	acts, settings := n.k.actions(n.m), n.k.settings(n.m)
 	plain := len(settings) + len(acts)
 	// The rows of the messages grow or shrink with what is chosen there.
-	var report, health, service, rows int
+	var fetch, report, health, service, rows int
 	bounds := func() {
-		report = plain + len(n.k.shown(messageRows(n.m, n.a)))
+		fetch = plain + len(n.k.shown(messageRows(n.m, n.a)))
+		report = fetch + len(n.k.shown(fetchRow(n.m, n.a)))
 		health = report + len(n.k.shown(reportRow(n.m, n.a)))
 		service = health + len(n.k.shown(healthRow(n.m, n.a)))
 		rows = service + len(n.k.shown(serviceRow(n.a)))
@@ -299,6 +313,9 @@ func (n *asked) main(name string) bool {
 		}
 		for i, row := range n.k.shown(messageRows(n.m, n.a)) {
 			p.List = append(p.List, menu.Row(cur == plain+i, row[0], row[1]))
+		}
+		for _, row := range n.k.shown(fetchRow(n.m, n.a)) {
+			p.List = append(p.List, menu.Row(cur == fetch, row[0], row[1]))
 		}
 		for _, row := range n.k.shown(reportRow(n.m, n.a)) {
 			p.List = append(p.List, menu.Row(cur == report, row[0], row[1]))
@@ -334,8 +351,10 @@ func (n *asked) main(name string) bool {
 				n.setting(settings[cur])
 			case cur < plain:
 				n.claude(acts[cur-len(settings)])
-			case cur < report:
+			case cur < fetch:
 				note = n.messages(name, n.k.shown(messageRows(n.m, n.a))[cur-plain][0])
+			case cur < report:
+				n.fetch(name)
 			case cur < health:
 				n.report(name)
 			case cur < service:

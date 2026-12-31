@@ -53,7 +53,7 @@ func newVersionsOn(t *testing.T, version, path string, through int, before func(
 	w = &world{t: t, plugin: "1.0.0", claude: "/opt/claude", path: path, mod: extensions.New()}
 	w.Harness = coretest.New(t, coretest.Options{Version: version, Folders: []string{"web", "docs"}, Before: before, WorkerTakes: func(worker string) time.Duration {
 		if worker != "extensions.change_files" && worker != "extensions.setup" {
-			return 0
+			return w.takes[worker]
 		}
 		if left := w.through; left != nil {
 			if *left--; *left < 0 {

@@ -64,6 +64,9 @@ type Record struct {
 	// Report is what the user chose for the report of the host; nil when the
 	// user was not asked.
 	Report *manifest.ReportChoice `json:"report,omitempty"`
+	// Fetch is what the user chose for the runs that look for messages; nil when the user
+	// was not asked.
+	Fetch *manifest.FetchChoice `json:"fetch,omitempty"`
 	// HealthEvery is how often its health check runs by itself, 0 for when it is looked at.
 	HealthEvery time.Duration `json:"health_every,omitempty"`
 	// ServiceOff says the user turned its background service off.
@@ -98,6 +101,8 @@ type Row struct {
 	Moving string `json:"moving,omitempty"`
 	// Says is what it last said of itself.
 	Says Says `json:"says,omitzero"`
+	// Fetched is how far the runs that look for messages are.
+	Fetched Fetched `json:"fetched,omitzero"`
 	// Manifest is its manifest as it was last taken up, by an add, a set or an update.
 	Manifest string `json:"-"`
 }
@@ -107,6 +112,7 @@ type Row struct {
 type Stand struct {
 	Service ServiceNote
 	Report  ReportNote
+	Fetch   FetchNote
 	Health  HealthNote
 	Page    string // where its service says that its page is; "" while it has not said it
 }

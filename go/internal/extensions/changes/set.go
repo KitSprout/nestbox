@@ -117,6 +117,9 @@ func dropped(r extform.Record, m *manifest.Manifest) []string {
 			out = append(out, fmt.Sprintf("Dropped: what was chosen for the action %q, which it no longer has", name))
 		}
 	}
+	if r.Fetch != nil && left.Fetch == nil {
+		out = append(out, "Dropped: what was chosen for when it looks for messages, which it no longer does")
+	}
 	if r.Report != nil && left.Report == nil {
 		out = append(out, "Dropped: what was chosen for its report, which it no longer asks for")
 	}
@@ -140,6 +143,9 @@ func (m *Module) grants(now extform.Row, x, y *extform.Installed) []string {
 	if serves(y) && !serves(x) {
 		add(service)
 	}
+	if fetches(y) && !fetches(x) {
+		add(extform.FetchText(y.Record.Fetch.Every))
+	}
 	if reports(y) && !reports(x) {
 		add(extform.ReportText(*y.Record.Report))
 	}
@@ -154,8 +160,8 @@ func (m *Module) grants(now extform.Row, x, y *extform.Installed) []string {
 		before = extform.Permissions(&manifest.Manifest{Messages: &manifest.Messages{Send: x.Manifest.Messages.Send, Subscribe: s.Subscribe}, Inbox: s.Inbox})
 	}
 	for _, l := range extform.Permissions(x.Manifest) {
-		// Of the service and the report the choice above says it.
-		if l != service && (x.Manifest.Report == nil || l != extform.ReportText(x.Manifest.Report.Proposed())) && !slices.Contains(before, l) {
+		// Of the service, the runs that look for messages and the report the choice above says it.
+		if l != service && (x.Manifest.Fetch == nil || l != extform.FetchText(x.Manifest.Fetch.Timing.Every)) && (x.Manifest.Report == nil || l != extform.ReportText(x.Manifest.Report.Proposed())) && !slices.Contains(before, l) {
 			add(l)
 		}
 	}
@@ -167,6 +173,11 @@ func serves(x *extform.Installed) bool {
 }
 
 func reports(x *extform.Installed) bool { return x.Record.Report != nil && x.Record.Report.On }
+
+func fetches(x *extform.Installed) bool { return x.Record.Fetch != nil && x.Record.Fetch.On }
+
+// looksItself says it in a summary.
+const looksItself = "it looks for messages by itself"
 
 const moreEvents = "it gets more events of nestbox"
 
@@ -199,6 +210,9 @@ func widened(x, y *extform.Installed) []string {
 		out = append(out, "Claude can "+acts[0]+" in more places")
 	default:
 		out = append(out, fmt.Sprintf("Claude can run %d actions in more places", len(acts)))
+	}
+	if fetches(y) && !fetches(x) {
+		out = append(out, looksItself)
 	}
 	if reports(y) && !reports(x) {
 		out = append(out, "it gets the report of this host")

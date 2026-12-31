@@ -2,6 +2,7 @@ package program
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"slices"
 	"time"
@@ -278,6 +279,15 @@ func (s *Service) mark(a asker, request string, b *envelope.InboxMark) (any, err
 		case r.State == b.State:
 			return nil
 		}
+		if b.State == form.StateUnread {
+			over, err := outgoing.Over(context.Background(), tx, s.c.Events(), r)
+			if err != nil {
+				return err
+			}
+			if over {
+				return refuse(envelope.NotAllowed, "%s tells %s of an event that has ended since, so it is not handed over again", r.ID, a.name)
+			}
+		}
 		before := r
 		was = &before
 		now := s.c.Now()
@@ -320,6 +330,8 @@ func (s *Service) reassign(a asker, request string, b *envelope.InboxReassign) (
 			return none
 		case why != nil:
 			return why
+		case r.Kind == manifest.TakesEvent:
+			return refuse(envelope.NotAllowed, "%s tells %s of an event; it is handed to no other", r.ID, a.name)
 		case r.Kind == manifest.TakesState || r.Source.Type == parties.SourceNestbox:
 			return refuse(envelope.NotAllowed, "%s tells %s of a message of its own; it is handed to no other", r.ID, a.name)
 		case r.State == form.StateExpired:

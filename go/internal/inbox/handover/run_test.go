@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/coretest/laterpart"
 	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/outgoing"
@@ -58,7 +59,7 @@ func TestNoProgramIsRunForWhatIsNotRunYetOrTakenByAnotherWay(t *testing.T) {
 	task := reply()
 	task.Item.Kind = manifest.TakesReply
 	for name, c := range map[string]struct{ text, number, why string }{
-		"what is not run yet":      {sends, `"interface": 2, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}`, "it asks for fetch" + waits + " yet"},
+		"what is not run yet":      {sends, `"interface": 2, ` + laterpart.Field, laterpart.Says},
 		"what it can do without":   {later, `"interface": 2, "optional": ["messages"], "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`, "it asks for messages" + waits},
 		"a service with a channel": {string(b), `"interface": 2, "service": {"run": ["sh"], "channel": "stdio"}`, "its background service takes it"},
 		"a later number":           {string(b), `"interface": 9`, "interface 9 is not served by this version"},

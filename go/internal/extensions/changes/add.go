@@ -197,6 +197,9 @@ func byItself(x *extform.Installed) string {
 	if serves(x) {
 		out = append(out, "its background service runs all the time")
 	}
+	if fetches(x) {
+		out = append(out, looksItself)
+	}
 	if reports(x) {
 		out = append(out, "it gets the report of this host")
 	}

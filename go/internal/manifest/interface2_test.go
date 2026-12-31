@@ -398,10 +398,8 @@ func TestACapabilityItCanDoWithoutIsPassedOver(t *testing.T) {
 	}
 }
 
-// What this nestbox reads and does not run yet refuses the extension, or is passed
-// over where the extension can do without it. Commands, settings and an
-// environment run.
-func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
+// Every capability of the contract is run, with its sample as with what can take its place.
+func TestEveryCapabilityOfInterface2IsRun(t *testing.T) {
 	dir := t.TempDir()
 	load := func(text string) (*Manifest, error) {
 		t.Helper()
@@ -410,38 +408,20 @@ func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
 		}
 		return Load(dir, ThisHost("0.5.0"))
 	}
-	if m, err := load(string(sample(t, Interface, "report"))); err != nil || m.Report == nil || len(m.NotRun) > 0 {
-		t.Errorf("a report that a program takes: %v", err)
-	}
 	const channelled = `{"interface": 2, "name": "n1", "version": "1.0.0", "brief": "b", "report": {"every": "1h"}, "service": {"run": ["sh"], "channel": "stdio"}}`
 	if m, err := load(channelled); err != nil || m.Service.Channel != ChannelStdio || m.Service.Window != 1 || len(m.Report.Run) > 0 || len(m.NotRun) > 0 {
 		t.Errorf("a report that a channel takes: %v", err)
 	}
 	for _, c := range Capabilities {
-		text := string(sample(t, Interface, c.Name))
-		m, err := load(text)
-		if runs := []string{MessagesCapability.Name, InboxCapability.Name, ReportCapability.Name, ServiceCapability.Name, HealthCapability.Name, PageCapability.Name}; slices.Contains(runs, c.Name) {
-			if err != nil || len(m.NotRun)+len(m.Skipped) > 0 {
-				t.Errorf("%s: %v, %+v", c.Name, err, m)
-			}
-			continue
-		}
-		var me *ManifestError
-		part := map[string]string{"fetch": "fetch"}[c.Name]
-		if !errors.As(err, &me) || !me.Rests || m != nil || part == "" || !strings.Contains(err.Error(), part) ||
-			!strings.HasPrefix(err.Error(), "it asks for ") || !strings.HasSuffix(err.Error(), ", which this version of nestbox does not run yet") {
+		if m, err := load(string(sample(t, Interface, c.Name))); err != nil || len(m.NotRun)+len(m.Skipped) > 0 {
 			t.Errorf("%s: %v, %+v", c.Name, err, m)
-		}
-		r := Check(dir, ThisHost("0.5.0"))
-		if r.OK() || r.Manifest == nil || r.Manifest.Version == "" || !slices.Contains(r.Problems, err.Error()) {
-			t.Errorf("%s: the check says %+v", c.Name, r)
 		}
 	}
 	if m, err := load(string(sample(t, Interface, "commands"))); err != nil || len(m.Commands) != 2 || m.Commands[0].Disabled != "" {
 		t.Errorf("commands alone: %+v, %v", m, err)
 	}
 	m, err := load(string(sample(t, Interface, "optional")))
-	if err != nil || !slices.Equal(m.Skipped, []string{"calendar", "fetch"}) || m.Messages == nil || m.Fetch != nil {
+	if err != nil || !slices.Equal(m.Skipped, []string{"calendar"}) || m.Messages == nil || m.Fetch == nil {
 		t.Errorf("with what it can do without: %+v, %v", m, err)
 	}
 	// The same extension on interface 1 is read and run as before.
@@ -551,5 +531,55 @@ func TestACodeThatNoLongerComesIsTakenWithARemark(t *testing.T) {
 	m, err := Parse([]byte(two(`, "messages": {"subscribe": [{"kind": "event", "code": "kettle_boils"}]}`)), "0.5.0")
 	if err != nil || len(m.Notes) != 1 || !strings.Contains(m.Notes[0], "kettle_boils no longer comes") {
 		t.Errorf("%+v, %v", m, err)
+	}
+}
+
+// What a later version brings is read before it is run: a part of a capability has the whole
+// extension rest, or the capability passed over where the extension can do without it, and
+// with it what cannot be without that. No version need have such a part for the rule to hold.
+func TestAPartThatIsReadAndNotRunYetHasTheExtensionRest(t *testing.T) {
+	was := slices.Clone(capabilities)
+	t.Cleanup(func() { copy(capabilities, was); StandIn = "" })
+	for i := range capabilities {
+		if name := capabilities[i].of.Name; name == "messages" {
+			capabilities[i].waits = func(m *Manifest) []string { return []string{name + ".some", name + ".more"} }
+		} else {
+			capabilities[i].waits = nil
+		}
+	}
+	const sends = `, "messages": {"send": "s"}`
+	const looks = `, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}`
+	const command = `, "commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}]`
+	dir := t.TempDir()
+	load := func(rest string) (*Manifest, error) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, File), []byte(two(rest)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(dir, ThisHost("0.5.0"))
+	}
+	rests := func(rest, says string) {
+		t.Helper()
+		_, err := load(rest)
+		var me *ManifestError
+		if !errors.As(err, &me) || !me.Rests || me.Whole == nil || err.Error() != "it asks for "+says+", which this version of nestbox does not run yet" {
+			t.Errorf("%s: %v", rest, err)
+		}
+		if r := Check(dir, ThisHost("0.5.0")); r.OK() || !slices.Contains(r.Problems, err.Error()) {
+			t.Errorf("%s: the check says %+v", rest, r)
+		}
+	}
+	rests(sends, "messages.some and messages.more")
+	if m, err := load(command + sends + looks + `, "optional": ["messages", "fetch"]`); err != nil || !slices.Equal(m.Skipped, []string{"messages", "fetch"}) || m.Messages != nil || m.Fetch != nil {
+		t.Errorf("where it can do without: %+v, %v", m, err)
+	}
+	capabilities[0].waits = nil
+	if _, err := load(sends + `, "x-later": true`); err != nil {
+		t.Errorf("a field of its author's own: %v", err)
+	}
+	StandIn = "x-later"
+	rests(sends+`, "x-later": true`, "x-later")
+	if _, err := load(sends); err != nil {
+		t.Errorf("without the stand-in's field: %v", err)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
@@ -122,6 +123,15 @@ func (s programSide) Write(w program.Message) (program.Written, error) {
 
 func (s programSide) Refused(w program.Message, reason, says string) {
 	s.m.refuse(s.draft(w), &Refusal{Reason: reason, Message: says}, s.m.c.Now())
+}
+
+func (s programSide) Room(extension string) time.Time {
+	now, key := s.m.c.Now(), extform.Address(extension)
+	l := keyRate.Get(s.m.c.Settings())
+	if n := s.m.rateCount(key, now); !l.Off && n >= l.V {
+		return s.m.sent[key][n-l.V].Add(rateWindow)
+	}
+	return time.Time{}
 }
 
 func (s programSide) Standing(tx *store.Tx, id string) (program.Written, error) {

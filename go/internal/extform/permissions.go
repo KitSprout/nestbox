@@ -6,7 +6,6 @@ import (
 
 	"nestbox/internal/decl"
 	"nestbox/internal/manifest"
-	"nestbox/internal/textfmt"
 )
 
 // takesText says what an extension gets from the inbox. Interface 1 tells apart how a
@@ -54,7 +53,7 @@ func Permissions(m *manifest.Manifest) []string {
 		say(manifest.InboxCapability, 1, "sender", manifest.SenderText(m.Inbox.Sender))
 	}
 	if m.Fetch != nil {
-		say(manifest.FetchCapability, 0, "every", textfmt.Span(m.Fetch.Timing.Every))
+		out = append(out, FetchText(m.Fetch.Timing.Every))
 	}
 	if m.Report != nil {
 		out = append(out, ReportText(m.Report.Proposed()))

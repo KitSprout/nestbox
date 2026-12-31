@@ -124,6 +124,12 @@ type Messages interface {
 	// Answer answers a request of the extension x, whose credential was looked at; is is
 	// false for one that is not about messages.
 	Answer(x *extform.Installed, e envelope.Envelope) (a envelope.Answer, is bool)
+	// Found writes a message that a run of the extension at set times found. One whose own id
+	// is known already is answered as a duplicate. At their rate the messages of the
+	// extension wait, and none is refused for it: where next is not zero nothing was done, and
+	// it can be asked for again then. An error of which retry is true says that nestbox does
+	// not take the message now.
+	Found(x *extform.Installed, e envelope.Envelope) (a envelope.Answer, next time.Time)
 	// Refused records a request that nobody known made, where it is a message.
 	Refused(name string, e envelope.Envelope)
 	// Ways is how the messages that the extension sends come in, by the lists of the folders

@@ -37,6 +37,9 @@ type Run struct {
 	// Item are the variables that tell of the item it is run for, by their
 	// names after NESTBOX_EXT_ITEM_.
 	Item map[string]string
+	// Since is, for a run that looks for messages, the start of the last one that was taken;
+	// zero for none.
+	Since time.Time
 	// Folder and Session are the calling session's folder and address, when
 	// they are known.
 	Folder, Session string
@@ -92,6 +95,9 @@ func (r Run) Variables() map[string]string {
 	set("DIR", r.Ext.Dir)
 	set("DATA", r.Layout.ExtensionData(r.Ext.Name))
 	set("CALLER", r.Caller)
+	if !r.Since.IsZero() {
+		set("SINCE", r.Since.UTC().Format(time.RFC3339))
+	}
 	if r.Folder != "" {
 		set("FOLDER", r.Folder)
 	}

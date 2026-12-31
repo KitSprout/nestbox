@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/laterpart"
 	"nestbox/internal/decl"
 	"nestbox/internal/extensions"
 	"nestbox/internal/extensions/requests"
@@ -316,8 +317,6 @@ func TestEveryRefusalHasItsCodeAndTheIDOfWhatWasAsked(t *testing.T) {
 	}
 }
 
-// It asks for something that does not run yet, so it rests; what it registers and what was
-// chosen for it is answered all the same.
 func TestAnInboxExtensionRegistersItsTargetsByTheirSchemesAndIsToldWhatWasLeftOut(t *testing.T) {
 	t.Parallel()
 	w := newAsks(t)
@@ -357,6 +356,22 @@ func TestAnInboxExtensionRegistersItsTargetsByTheirSchemesAndIsToldWhatWasLeftOu
 	}
 	if e := w.state("carries"); e != "ok " {
 		t.Errorf("it rests: %s", e)
+	}
+	// While it asks for something that is not run yet it rests, and that is answered all the same.
+	file := filepath.Join(w.Layout.Home, "carries", manifest.File)
+	b, err := os.ReadFile(file)
+	if err == nil {
+		err = os.WriteFile(file, []byte(strings.Replace(string(b), "{", "{"+laterpart.Field+", ", 1)), 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	register("person", `[{"name":"kim"}]`)
+	if got := targets(); got != `{`+hosts+`,"person":[{"name":"kim"}]}` {
+		t.Errorf("while it rests: %s", got)
+	}
+	if e := w.state("carries"); e != "problem "+laterpart.Says {
+		t.Errorf("it is run: %s", e)
 	}
 }
 

@@ -26,7 +26,7 @@ type Chooser struct {
 // cannot be. A folder that is no longer listed goes from what was chosen before.
 func (c Chooser) Choose(rec extform.Record, w extform.Wanted) (extform.Record, error) {
 	rec = c.Kept(rec)
-	for _, step := range []func(*extform.Record, extform.Wanted) error{c.settings, c.sessions, c.messages, c.service, c.health, c.report} {
+	for _, step := range []func(*extform.Record, extform.Wanted) error{c.settings, c.sessions, c.messages, c.service, c.health, c.fetch, c.report} {
 		if err := step(&rec, w); err != nil {
 			return rec, err
 		}
@@ -285,6 +285,31 @@ func (c Chooser) health(rec *extform.Record, w extform.Wanted) error {
 	return nil
 }
 
+func (c Chooser) fetch(rec *extform.Record, w extform.Wanted) error {
+	if w.Fetch == nil {
+		return nil
+	}
+	if c.M.Fetch == nil {
+		return c.none(extform.PartFetch, "program that looks for messages")
+	}
+	now := c.M.Fetch.Proposed()
+	if rec.Fetch != nil {
+		now = *rec.Fetch
+	}
+	if w.Fetch.On != nil {
+		now.On = *w.Fetch.On
+	}
+	if t := w.Fetch.Timing; t != nil {
+		every, err := manifest.ParseInterval(t.Every)
+		if err != nil {
+			return fmt.Errorf("fetch.timing.every of %s: %v", c.Name, err)
+		}
+		now.Every = every
+	}
+	rec.Fetch = &now
+	return nil
+}
+
 func (c Chooser) report(rec *extform.Record, w extform.Wanted) error {
 	if w.Report == nil {
 		return nil
@@ -350,6 +375,13 @@ func ChoiceRows(x *extform.Installed) [][2]string {
 		if manifest.Takes(m.Messages.Subscribe, manifest.TakesEvent) {
 			add(manifest.MessagesCapability.Row("messages.events").Label, word(s.EventsShown(m.Messages.Subscribe)))
 		}
+	}
+	if m.Fetch != nil {
+		v := nobody
+		if x.Record.Fetch != nil {
+			v = extform.FetchShown(*x.Record.Fetch)
+		}
+		add(manifest.FetchCapability.Row("fetch").Label, v)
 	}
 	if m.Report != nil {
 		v := nobody

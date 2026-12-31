@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/core/installed"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/laterpart"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/messaging"
@@ -207,9 +208,9 @@ func TestAnExtensionAsksOnlyWithWhatTheUserAgreedTo(t *testing.T) {
 	x.rest, x.send = `, "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["./take.sh"]}]`, "news"
 	x.manifest()
 	x.sends("r-3", send)
-	x.rest = `, "fetch": {"timing": {"every": "1h"}, "run": ["./take.sh"]}`
+	x.rest = `, ` + laterpart.Field
 	x.manifest()
-	x.wantRefused("one that rests", x.ask("r-4", "send", send), envelope.NotAllowed, "it asks for fetch")
+	x.wantRefused("one that rests", x.ask("r-4", "send", send), envelope.NotAllowed, laterpart.Says)
 	// One with commands alone, and one whose folder has messages that nobody was asked about.
 	y := w.contract("plain", "", "message")
 	only := `{"interface": 2, "name": "plain", "version": "1.0.0", "brief": "b", "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["./take.sh"]}]`
