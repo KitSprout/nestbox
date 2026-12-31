@@ -251,6 +251,9 @@ func TestAServiceKeepsItsItemsThroughTheEndOfTheWardenAndItsOwn(t *testing.T) {
 	served := pid()
 	m.killWarden()
 	says(ack(two), `{"protocol":2,"type":"config","id":"r1"}`)
+	if !eventually(func() bool { return m.command("inbox").code == 0 }) { // the new one can take longer to answer than a command waits
+		t.Fatalf("no command is answered after the warden was killed\n%s", m.systemServiceOutput())
+	}
 	becomes(two, "read")
 	want := heard()
 	if !within(2*commandTime, func() bool {
