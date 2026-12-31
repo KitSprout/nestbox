@@ -213,9 +213,10 @@ commit is on `main`; builds the four binaries with the Go version `go/go.mod` na
 program declares of the release (the oldest version that updates to it with the services running, the oldest whose
 data it converts, the forms of the stored files it reads, the executables' names and the lowest Claude Code it runs),
 and checks the build against it. Refused there are executables named `nestbox-<os>-<arch>`, since Nestbox 0.4.0 would
-take such a release, which does not convert its data; and a stored form that an earlier release cannot read, where
-`minimum_compatible` lets a host come from that release with its services running (its tag tells what it reads). The
-workflow then writes `SHA256SUMS`, with a line for each binary and one for `release.json`; signs it with the release
+take such a release, which does not convert its data; a stored form that an earlier release cannot read, where
+`minimum_compatible` lets a host come from that release with its services running (its tag tells what it reads); and a
+release to which the data of an earlier one, from 0.4.1 on, has no way: it does not convert that data, and no release
+between them leads to it. The workflow then writes `SHA256SUMS`, with a line for each binary and one for `release.json`; signs it with the release
 key kept as a secret of the `release` environment and verifies the signature with the public keys built into that
 commit; then creates a draft release titled "Nestbox vX.Y.Z", uploads the binaries, `release.json`, `SHA256SUMS` and
 `SHA256SUMS.sig`, publishes it as the latest release and checks that the tag points at the commit. Its last job

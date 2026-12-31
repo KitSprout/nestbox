@@ -32,6 +32,7 @@ import (
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/releases"
+	"nestbox/internal/releases/choice"
 )
 
 const signingKeyEnv = "NESTBOX_RELEASE_SIGNING_KEY"
@@ -200,10 +201,13 @@ func verify(args []string, builtin func() ([]ed25519.PublicKey, error), stdout, 
 	return 0
 }
 
+// declares is what this program declares of itself; tests replace it.
+var declares = releases.Declared
+
 // declared is the release.json of this program published as version, as the
 // file holds it.
 func declared(version string) ([]byte, error) {
-	b, err := json.MarshalIndent(releases.Declared(version, claudecli.MinVersion.String()), "", "  ")
+	b, err := json.MarshalIndent(declares(version, claudecli.MinVersion.String()), "", "  ")
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +237,11 @@ func checkInfo(args []string, stderr io.Writer) int {
 	}
 	err := checkFolder(v["dir"], v["version"])
 	if err == nil && v["earlier"] != "" {
-		err = checkEarlier(v["earlier"], v["version"])
+		now := declares(v["version"], "")
+		var earlier map[string]releases.Info
+		if earlier, err = earlierReleases(v["earlier"], v["version"]); err == nil {
+			err = errors.Join(checkEarlier(earlier, now), checkWays(earlier, now))
+		}
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "nestbox-release check-info: %v\n", err)
@@ -323,18 +331,14 @@ func checkNames(in releases.Info) error {
 	return nil
 }
 
-// checkEarlier holds version against the earlier releases whose release.json
-// is in the folder dir, each as <version>.json. A host comes from any of them
-// from minimum_compatible on with its services running, and goes back to it on
-// the data as it is then: none of them may read a lower form of a stored format
-// than version does.
-func checkEarlier(dir, version string) error {
-	now := releases.Declared(version, "")
+// earlierReleases is what the releases below version declare, whose release.json is in the
+// folder dir, each as <version>.json.
+func earlierReleases(dir, version string) (map[string]releases.Info, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	last, why := "", "" // the highest one that reads a lower form
+	out := map[string]releases.Info{}
 	for _, e := range entries {
 		v, ok := strings.CutSuffix(e.Name(), ".json")
 		if !ok {
@@ -342,18 +346,32 @@ func checkEarlier(dir, version string) error {
 		}
 		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		was, err := releases.ParseInfo(b, v)
 		if err != nil {
-			return fmt.Errorf("of the earlier release %s: %w", v, err)
+			return nil, fmt.Errorf("of the earlier release %s: %w", v, err)
 		}
-		if releases.Compare(v, version) >= 0 || releases.Compare(v, now.MinimumCompatible) < 0 {
+		if releases.Compare(v, version) < 0 {
+			out[v] = was
+		}
+	}
+	return out, nil
+}
+
+// checkEarlier holds now against the earlier releases. A host comes from any of them
+// from minimum_compatible on with its services running, and goes back to it on
+// the data as it is then: none of them may read a lower form of a stored format
+// than now does.
+func checkEarlier(earlier map[string]releases.Info, now releases.Info) error {
+	last, why := "", "" // the highest one that reads a lower form
+	for v, was := range earlier {
+		if releases.Compare(v, now.MinimumCompatible) < 0 {
 			continue
 		}
 		for _, name := range slices.Sorted(maps.Keys(now.Reads)) {
 			if form, used := was.Reads[name]; used && form < now.Reads[name] && releases.Compare(v, last) > 0 {
-				last, why = v, fmt.Sprintf("%s reads the form %d of %s and %s only %d", version, now.Reads[name], name, v, form)
+				last, why = v, fmt.Sprintf("%s reads the form %d of %s and %s only %d", now.Version, now.Reads[name], name, v, form)
 			}
 		}
 	}
@@ -362,6 +380,35 @@ func checkEarlier(dir, version string) error {
 			why, last, now.MinimumCompatible, last)
 	}
 	return nil
+}
+
+// firstWithAWay is the version from which on every release's data comes to each later one by
+// updates alone. scripts/check-release.sh gathers the earlier releases from it on.
+const firstWithAWay = "0.4.1"
+
+// checkWays refuses now where the data of an earlier release from firstWithAWay on has no way
+// to it, by the rule an installed nestbox goes by.
+func checkWays(earlier map[string]releases.Info, now releases.Info) error {
+	versions := slices.SortedFunc(maps.Keys(earlier), func(a, b string) int { return releases.Compare(b, a) })
+	var without []string
+	for _, v := range slices.Backward(versions) {
+		if releases.Compare(v, firstWithAWay) < 0 {
+			continue
+		}
+		_, ok, err := choice.Way(v, now, versions, func(v string) (releases.Info, error) { return earlier[v], nil })
+		if err != nil {
+			return err
+		}
+		if !ok {
+			without = append(without, v)
+		}
+	}
+	if len(without) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the data of %s has no way to %s, which converts data from %s on, and no release between them leads to it: "+
+		"%s has to convert from %s on, or a release below it that does, and that leads to it, has to be published first",
+		strings.Join(without, ", "), now.Version, now.ConvertsFrom, now.Version, without[0])
 }
 
 // platformOf reads the platform an executable was built for from what Go

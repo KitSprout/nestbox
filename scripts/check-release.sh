@@ -12,8 +12,9 @@
 # the platform it was built for, and is what the program at <commit> declares.
 # The names nestbox-<os>-<arch> are refused, since nestbox 0.4.0 would take
 # such a release, which does not convert its data (nestbox-release check-info).
-# The earlier releases from minimum_compatible on, by their tags, must read
-# every stored format in the form that X.Y.Z does.
+# The earlier releases, by their tags: those from minimum_compatible on must read
+# every stored format in the form that X.Y.Z does, and from each one from 0.4.1
+# on the data must have a way to X.Y.Z.
 # Exit 0 accepts; anything else refuses with a message on stderr.
 set -eu
 case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
@@ -66,13 +67,14 @@ case $js in *"\"test\":false"*) ;; *) fail "the host executable reports $js: the
 folder=$(cd "$dir" && pwd)
 earlier=$(mktemp -d)
 trap 'rm -rf "$earlier"' EXIT
-minimum=$(sed -n 's/^ *"minimum_compatible": "\([0-9.]*\)".*/\1/p' "$folder/release.json") || fail "release.json is not there"
-[ -n "$minimum" ] || fail "release.json has no minimum_compatible"
-# What the program of each earlier release declares, from that one on.
+[ -f "$folder/release.json" ] || fail "release.json is not there"
+# What the program of each earlier release declares, from 0.4.1 on, the first from
+# which every later release is reached by updates alone (firstWithAWay in
+# cmd/nestbox-release).
 git -C "$root" tag --list 'v*' >"$earlier/tags" || fail "the tags cannot be read"
 [ -s "$earlier/tags" ] || fail "this clone has no release tags, so the earlier releases cannot be looked at (git fetch --tags)"
 sed -n 's/^v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' "$earlier/tags" >"$earlier/versions" || fail "the tags cannot be read"
-awk -F. -v min="$minimum" -v max="$version" '
+awk -F. -v min=0.4.1 -v max="$version" '
 	function number(v, p) { split(v, p, "."); return (p[1] * 1000000 + p[2]) * 1000000 + p[3] }
 	number($0) >= number(min) && number($0) < number(max)' "$earlier/versions" >"$earlier/those" || fail "the earlier releases cannot be told"
 for v in $(cat "$earlier/those"); do
