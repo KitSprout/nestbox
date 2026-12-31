@@ -61,11 +61,7 @@ func (w *world) hand(m *messageRow, state, own string) {
 	}
 	dir := filepath.Join(p.Data, "extensions", extName, "data")
 	must(w.t, os.MkdirAll(dir, 0o700))
-	kind := m.Kind
-	if kind == "state" { // a program of interface 1 knows it by its former name
-		kind = "status"
-	}
-	b, _ := json.Marshal(map[string]any{"id": m.ID, "kind": kind, "text": m.Text, "from": m.From, "state": state, "source_msg_id": own})
+	b, _ := json.Marshal(map[string]any{"id": m.ID, "kind": m.Kind, "text": m.Text, "from": m.From, "state": state, "source_msg_id": own})
 	must(w.t, os.WriteFile(filepath.Join(p.Items, m.ID+".run"), []byte("nestbox\n"+realPath(dir)+"\n"), 0o600))
 	must(w.t, os.WriteFile(filepath.Join(p.Items, m.ID+".json"), b, 0o600))
 	m.State, m.Next = "read", nil
@@ -76,7 +72,7 @@ func (w *world) hand(m *messageRow, state, own string) {
 func (w *world) tryItems(now time.Time) {
 	for i := range w.ext.msgs {
 		if m := &w.ext.msgs[i]; m.Kind == "state" && m.State != "read" && (now.IsZero() || !m.Next.At.After(now)) {
-			w.hand(m, "done", endedID)
+			w.hand(m, "read", endedID)
 		}
 	}
 }
@@ -120,7 +116,7 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 		if option(args, "--to") == entryName && !e.anywhere {
 			return Result{Code: 3, Stderr: "error: livecheck may not send to entry\n"}, true
 		}
-		id := option(args, "--id")
+		id := option(args, "--source-msg-id")
 		if held, again := e.own[id]; again && !e.twice {
 			return ok("Message " + held + " was taken; it comes in only when the user asks for it in a session.\n")
 		}
@@ -144,7 +140,7 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 		m.State, m.Next = args[3], nil
 		it := e.write(messageRow{Kind: "state", State: "unread", From: "nestbox", To: extAddress, ReplyTo: m.ID,
 			Text: "The message was read: " + m.Text, CreatedAt: w.l.clk.Now()})
-		w.hand(e.find(it), "done", endedID)
+		w.hand(e.find(it), "read", endedID)
 		return ok("Message " + m.ID + " is read.\n")
 	case line == "inbox":
 		w.tryItems(w.l.clk.Now())
@@ -181,14 +177,14 @@ func TestTheExtensionsStepsInAWholeRun(t *testing.T) {
 	if code := l.Run(context.Background()); code != 0 {
 		t.Fatalf("exit %d; failed: %v", code, l.failed)
 	}
-	send := "nestbox api send --from livecheck --to work --id notice-1 --text live-check-notice"
+	send := "nestbox api send --extension livecheck --to work --source-msg-id notice-1 --text live-check-notice"
 	order := []string{"nestbox add " + l.p.Work, "nestbox extensions add " + l.p.Ext, "nestbox folders --json", send, "nestbox inbox --folder work --verbose --json",
-		send, "nestbox api send --from livecheck --to entry", "nestbox inbox mark msg-01EXT02 read", "nestbox extensions update livecheck",
+		send, "nestbox api send --extension livecheck --to entry", "nestbox inbox mark msg-01EXT02 read", "nestbox extensions update livecheck",
 		"nestbox extensions remove livecheck", "nestbox disable work"}
 	if at := inOrder(w.calls, order); at != "" {
 		t.Fatalf("out of order at %q:\n%s", at, strings.Join(w.calls, "\n"))
 	}
-	if cap := captureOf(l); !strings.Contains(cap, "Kind:status") || !strings.Contains(cap, "in its menu: Enter on Sends messages to, Space on work, Enter, ") {
+	if cap := captureOf(l); !strings.Contains(cap, "Kind:state") || !strings.Contains(cap, "in its menu: Enter on Sends messages to, Space on work, Enter, ") {
 		t.Errorf("the capture does not show the item or the choices")
 	}
 }
@@ -236,7 +232,7 @@ func TestAMessageThatComesInByItself(t *testing.T) {
 			t.Errorf("waits %v: exit %d, %s", waits, code, failed)
 		}
 		order := []string{`nestbox settings set folder.deliver [{from = "extension:livecheck", way = "automatic", session = "work/1"}] --folder work`,
-			"nestbox api send --from livecheck --to work --id notice-3", "nestbox settings set folder.deliver --remove --folder work", "nestbox remove mail"}
+			"nestbox api send --extension livecheck --to work --source-msg-id notice-3", "nestbox settings set folder.deliver --remove --folder work", "nestbox remove mail"}
 		if at := inOrder(w.calls, order); at != "" {
 			t.Errorf("waits %v: out of order at %q", waits, at)
 		}

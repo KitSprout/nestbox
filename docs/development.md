@@ -112,7 +112,8 @@ a run that goes on no more than `ExtChannelWindow` are on their way without that
 and nothing else does. The lines before the word of a run's end go at once, since they are no more than is kept.
 
 What crosses between nestbox and an extension keeps its form in the same way. `go/internal/manifest/testdata/manifests/`
-holds manifests of every interface number that is served, one for each capability of the current one;
+holds manifests of the interface that is served, one for each capability, and in `1/` some of the one before, from which
+nestbox still reads what the user agreed to;
 `go/internal/manifest/envelope/testdata/envelopes/` a sample of every envelope, and `examples/envelopes/` the same files
 for the authors of extensions. They change only by what is added to the contract. The envelopes are written with:
 
@@ -177,7 +178,7 @@ then open `http://127.0.0.1:8765/` and `http://127.0.0.1:8765/zh-TW/`, and `comm
   `install.sh` on GitHub Pages.
 - `docs/`: the generated reference documents, this file, `extensions.md`, the guide for writing an extension, and
   `extension-design.md`, the choices around it.
-- `examples/extensions/`: extensions to start from, `notes` (a shell script), `sample` (Python with a package), `post-report` (sends the report of the computer, with a small receiver) `jobs` (runs a script when a session sends it a message, and answers) and `relay` (carries messages to people and back, through a shared folder).
+- `examples/extensions/`: extensions to start from, `notes` (a shell script), `sample` (Python with a package), `post-report` (sends the report of the computer, with a small receiver) `jobs` (runs a script when a session sends it a message, and answers) and `relay` (carries messages to people and back, by a service with a channel and a shared folder).
 - `site/`: the product page and its reference pages.
 - `brand/`: the logo in its light, dark and scheme-following forms, the square mark and the web icons, used by the
   READMEs and the product page.

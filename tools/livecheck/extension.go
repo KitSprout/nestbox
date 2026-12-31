@@ -23,7 +23,7 @@ const (
 	// extVersion is its version, extMended the one it has once its folder was changed.
 	extVersion, extMended = "1.0.0", "1.0.1"
 	// extHead is what its manifest begins with, up to its brief.
-	extHead = `"interface": 1, "name": "` + extName + `", "version": "` + extVersion + `", "brief": "the live check's own extension"`
+	extHead = `"interface": 2, "name": "` + extName + `", "version": "` + extVersion + `", "brief": "the live check's own extension"`
 
 	extManifest = "nestbox-extension.json"
 
@@ -55,7 +55,7 @@ func (l *live) extFiles() map[string]string {
   ` + extHead + `,
   "messages": {
     "send": "words of the live check",
-    "subscribe": [ { "kind": "message", "run": ["./take.sh"] }, { "kind": "status", "run": ["./take.sh"] } ]
+    "subscribe": [ { "kind": "message", "run": ["./take.sh"] }, { "kind": "state", "state": ["read"], "run": ["./take.sh"] } ]
   }
 }
 `,
@@ -96,7 +96,7 @@ func (l *live) extensionSteps() []step {
 	return append(first, []step{
 		{name: "the same message again", args: extSend(noticeID, noticeText), check: (*live).afterNotice},
 		{name: "the extension sends where it may not", action: (*live).sendRefused,
-			plan: []string{l.p.Bin + " api send --from " + extName + " --to " + entryName + " --text " + endedText + ": exit 3"}},
+			plan: []string{l.p.Bin + " api send --extension " + extName + " --to " + entryName + " --text " + endedText + ": exit 3"}},
 		{name: "the extension is told of a message marked read", action: (*live).toldOfTheEnd,
 			plan: []string{
 				"write " + l.p.Away + ", with which the extension's program ends with 6",
@@ -120,7 +120,7 @@ func (l *live) extensionStart() []step {
 
 // extSend sends a message to the work folder: without a folder it would be of none.
 func extSend(id, text string) []string {
-	return []string{"api", "send", "--from", extName, "--to", workName, "--id", id, "--text", text}
+	return []string{"api", "send", "--extension", extName, "--to", workName, "--source-msg-id", id, "--text", text}
 }
 
 // removeExtension takes the extension away; its folder stays.
@@ -244,7 +244,7 @@ func (l *live) afterNotice(Result) []string {
 }
 
 func (l *live) sendRefused() []string {
-	_, out := l.refused("api", "send", "--from", extName, "--to", entryName, "--text", endedText)
+	_, out := l.refused("api", "send", "--extension", extName, "--to", entryName, "--text", endedText)
 	return out
 }
 
@@ -362,8 +362,8 @@ func (l *live) toldOfTheEnd() []string {
 			now.Format(time.TimeOnly), retryAt.Local().Format(time.TimeOnly)))
 	}
 	l.printf("the program was given: %+v\n", it)
-	if it.ID != item || it.Kind != "status" || it.State != "done" || it.SourceMsgID != endedID {
-		out = append(out, fmt.Sprintf("the program was given %+v; expected the status done of %s", it, endedID))
+	if it.ID != item || it.Kind != "state" || it.State != "read" || it.SourceMsgID != endedID {
+		out = append(out, fmt.Sprintf("the program was given %+v; expected the state read of %s", it, endedID))
 	}
 	return append(out, l.ranByItself(it)...)
 }

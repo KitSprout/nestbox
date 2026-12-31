@@ -128,7 +128,7 @@ The same program runs from a terminal and from a session. In a session:
 - **A quick result is a command's.** Claude calls the tool and has the answer in the same turn, a failure included.
 - **What takes long, or happens by itself, is a message's.** A session sends a message and goes on; the
   answer comes in as the delivery list of its folder says. A script that runs at night
-  sends one when it has something to say. A new extension has `"interface": 2` in its manifest.
+  sends one when it has something to say. An extension has `"interface": 2` in its manifest.
 - **Send what somebody has to know**, and put it into the first line. Give what is only good for a while, as a backup
   that went well, an end with `--expires-at`.
 - **Say in the `brief` what a message to it should hold.** It is all Claude sees before it sends one.
@@ -172,5 +172,5 @@ The same program runs from a terminal and from a session. In a session:
 ## What an extension cannot do
 
 An extension adds commands; it does not change Nestbox's own. What `nestbox extensions`
-shows of it is its state, its background service's and, with interface 2, how it says that it stands (`health`).
+shows of it is its state, its background service's and how it says that it stands (`health`).
 Whether a message of it starts a turn is the user's choice, not the extension's: without an item for it in a delivery list it waits until the user asks for it.

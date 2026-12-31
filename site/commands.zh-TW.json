@@ -1391,10 +1391,6 @@
     "en": "the message's text; - reads it from standard input",
     "to": "訊息的文字；- 表示從標準輸入讀取"
   },
-  "api send/options/--from <extension>": {
-    "en": "the extension that sends, by the name it is installed under",
-    "to": "送出訊息的擴充功能，用它安裝時的名稱"
-  },
   "api send/options/--to <target>": {
     "en": "a folder chosen for the extension, or a session of one; without it the message belongs to no folder",
     "to": "為擴充功能選的一個資料夾，或其中的一個對話；省略時，訊息不屬於任何資料夾"
@@ -1403,17 +1399,9 @@
     "en": "the message this answers, sent to the extension by a session",
     "to": "這則訊息要回覆的訊息，由對話傳給擴充功能的"
   },
-  "api send/options/--id <own-id>": {
-    "en": "the extension's own id of the message; one id is taken once",
-    "to": "擴充功能自己給訊息的編號；同一個編號只收一次"
-  },
   "api send/options/--label <label>": {
     "en": "a label, for delivery items; it may be given more than once",
     "to": "標籤，供送達項目使用；可以給好幾個"
-  },
-  "api send/options/--expires <time>": {
-    "en": "when it expires unhandled: a time, or a duration from now",
-    "to": "沒有處理的話何時過期：一個時間，或從現在起的一段時間"
   },
   "api send/options/--handling <data>": {
     "en": "this message is information only, whatever you chose for the extension's messages",
@@ -1475,30 +1463,6 @@
     "en": "An inbox extension, one whose manifest has inbox, writes a message from a person elsewhere with `--person`, a JSON object with the person's name and, where known, account_id, title, mail, device, host and sent_at; `--to` names the folder the person chose; without it the message belongs to none. With `--reply-to` it is that person's answer to a message sent to them from this host. Any other extension is refused with `--person`.",
     "to": "收件夾擴充功能（說明檔裡有 inbox 的擴充功能）用 `--person` 寫入來自別處某個人的訊息：一個 JSON 物件，含這個人的名字，以及已知的 account_id、title、mail、device、host 與 sent_at；`--to` 是對方選的資料夾，沒有時這則訊息不屬於任何資料夾。加上 `--reply-to` 時，它是這個人對這台主機寄給他的訊息的回覆。其他擴充功能使用 `--person` 會被拒絕。"
   },
-  "api send/options/--person <json>": {
-    "en": "an inbox extension's only: the person elsewhere who wrote it, as JSON with name required",
-    "to": "僅限收件夾擴充功能：寫這則訊息的別處的人，以 JSON 表示，name 為必填"
-  },
-  "api people/help": {
-    "en": "Register the people an inbox extension carries messages to, read from standard input as one JSON object with people, a list of each one's name, title and folders, the whole list in place of the earlier one. Run by the extension's program.",
-    "to": "登記收件夾擴充功能能把訊息送達的人：從標準輸入讀取一個 JSON 物件，其中 people 是每個人的名字、title 與 folders 的清單，整份清單取代先前的。由擴充功能的程式執行。"
-  },
-  "api people/details/1": {
-    "en": "A name has letters, digits, dots, underscores and hyphens, at most 64 characters; title and folders may be left out. Sessions write to `person:<name>`, or `person:<name>/<folder>`, and `nestbox inbox targets` lists them.",
-    "to": "名字由字母、數字、點、底線與連字號組成，最多 64 個字元；title 與 folders 可以省略。對話寫給 `person:<name>` 或 `person:<name>/<folder>`，`nestbox inbox targets` 會列出他們。"
-  },
-  "api people/details/2": {
-    "en": "The exit code is 0 when the list was taken, 2 when one entry is wrong (the list is refused whole, naming it), 3 when the extension is no inbox extension, and 7 when it can be sent again later.",
-    "to": "結束代碼 0 表示清單已收下，2 表示有一筆有誤（整份清單被拒絕，並指出是哪一筆），3 表示這個擴充功能不是收件夾擴充功能，7 表示可以晚點再送。"
-  },
-  "api people/options/--from <extension>": {
-    "en": "the inbox extension, by the name it is installed under",
-    "to": "收件夾擴充功能，用它安裝時的名稱"
-  },
-  "api people/examples/1": {
-    "en": "Register the people the inbox extension relay reaches, read as JSON from standard input, such as {\"people\": [{\"name\": \"amy\", \"title\": \"Amy\", \"folders\": [\"notes\"]}]}.",
-    "to": "登記收件夾擴充功能 relay 能送達的人，從標準輸入以 JSON 讀取，例如 {\"people\": [{\"name\": \"amy\", \"title\": \"Amy\", \"folders\": [\"notes\"]}]}。"
-  },
   "api progress/help": {
     "en": "Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, read, answered or failed, in any order, the last kept. Run by the extension's program.",
     "to": "回報收件夾擴充功能送給某人或它的其他目標的訊息進展到哪裡：held、delivered、read、answered 或 failed，順序不限，保留最後一個。由擴充功能的程式執行。"
@@ -1511,10 +1475,6 @@
     "en": "The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never brought into a conversation. `--note` is one line, cut at 300 characters.",
     "to": "寄出的對話用工具 inbox_sent_status 看到它，`nestbox inbox read` 與 `nestbox inbox` 的 JSON 以 remote 提供；它不會被帶進對話。`--note` 是一行文字，超過 300 個字元會截斷。"
   },
-  "api progress/options/--id <id>": {
-    "en": "the same for an extension of interface 1",
-    "to": "同上，供介面 1 的擴充功能使用"
-  },
   "api progress/options/--state <state>": {
     "en": "held, delivered, unclaimed, read, answered or failed; for interface 1 done, and not unclaimed",
     "to": "held、delivered、unclaimed、read、answered 或 failed；介面 1 有 done，沒有 unclaimed"
@@ -1522,10 +1482,6 @@
   "api progress/options/--note <text>": {
     "en": "one line said with it",
     "to": "隨附的一行說明"
-  },
-  "api progress/options/--from <extension>": {
-    "en": "the same for an extension of interface 1",
-    "to": "同上，供介面 1 的擴充功能使用"
   },
   "api progress/examples/1": {
     "en": "Say that a message the extension relay carries has reached the person.",

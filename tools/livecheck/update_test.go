@@ -196,7 +196,7 @@ func TestAnUpdateInAWholeRun(t *testing.T) {
 		t.Fatalf("exit %d; failed: %v", code, l.failed)
 	}
 	order := []string{"nestbox 0.5.0 version --json", "nestbox 0.5.1 version --json", "nestbox install --entry", "nestbox add " + l.p.Work,
-		"nestbox extensions add", "nestbox api send --from livecheck --to work --id notice-1", "nestbox inbox --all --json", "launchctl bootout",
+		"nestbox extensions add", "nestbox api send --extension livecheck --to work --source-msg-id notice-1", "nestbox inbox --all --json", "launchctl bootout",
 		"launchctl bootstrap", "nestbox update", "nestbox 0.5.1 version --json", "nestbox inbox --all --json",
 		"nestbox install --version 0.5.0", "nestbox 0.5.0 version --json", "nestbox inbox --all --json",
 		"nestbox install --version 0.5.1", "nestbox 0.5.1 version --json", "nestbox inbox --all --json", "nestbox extensions remove", "nestbox uninstall --purge"}
