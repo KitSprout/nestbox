@@ -942,7 +942,7 @@ An extension with `inbox` registers targets, such as people; sessions write to t
 
 ### The inbox's operations
 
-A program can also look after the messages for the extension itself, with the requests `inbox_list`, `inbox_read`, `inbox_claim`, `inbox_mark`, `inbox_reassign` and `inbox_reply`. They work on the messages whose receiver the extension is, those to its targets included; any other is `not_found`. The message is always `message_id`, since `id` is the request's own. One that the program claimed or marked as read is not handed over as an item; marked as unread, it is again. It can be reassigned only to where the extension may send. Of a message to a target neither the list nor the message says who wrote it. `inbox_reply` is a `send` with `reply_to`.
+A program can also look after the messages for the extension itself, with the requests `inbox_list`, `inbox_read`, `inbox_claim`, `inbox_mark`, `inbox_reassign` and `inbox_reply`. They work on the messages whose receiver the extension is, those to its targets included; any other is `not_found`. The message is always `message_id`, since `id` is the request's own. One that the program claimed or marked as read is not handed over as an item; marked as unread, it is again. It can be reassigned only to where the extension may send. An item that tells of an event is listed only once it has failed, goes to no other, and is not made unread once the event has ended. Of a message to a target neither the list nor the message says who wrote it. `inbox_reply` is a `send` with `reply_to`.
 
 ### What happens next with a message
 

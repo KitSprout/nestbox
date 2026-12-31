@@ -553,3 +553,53 @@ func TestACodeThatNoLongerComesIsTakenWithARemark(t *testing.T) {
 		t.Errorf("%+v, %v", m, err)
 	}
 }
+
+// What a later version brings is read before it is run: a part of a capability has the whole
+// extension rest, or the capability passed over where the extension can do without it, and
+// with it what cannot be without that. No version need have such a part for the rule to hold.
+func TestAPartThatIsReadAndNotRunYetHasTheExtensionRest(t *testing.T) {
+	was := slices.Clone(capabilities)
+	t.Cleanup(func() { copy(capabilities, was); StandIn = "" })
+	for i := range capabilities {
+		if name := capabilities[i].of.Name; name == "messages" {
+			capabilities[i].waits = func(m *Manifest) []string { return []string{name + ".some", name + ".more"} }
+		} else {
+			capabilities[i].waits = nil
+		}
+	}
+	const sends = `, "messages": {"send": "s"}`
+	const looks = `, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}`
+	const command = `, "commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}]`
+	dir := t.TempDir()
+	load := func(rest string) (*Manifest, error) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, File), []byte(two(rest)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(dir, ThisHost("0.5.0"))
+	}
+	rests := func(rest, says string) {
+		t.Helper()
+		_, err := load(rest)
+		var me *ManifestError
+		if !errors.As(err, &me) || !me.Rests || me.Whole == nil || err.Error() != "it asks for "+says+", which this version of nestbox does not run yet" {
+			t.Errorf("%s: %v", rest, err)
+		}
+		if r := Check(dir, ThisHost("0.5.0")); r.OK() || !slices.Contains(r.Problems, err.Error()) {
+			t.Errorf("%s: the check says %+v", rest, r)
+		}
+	}
+	rests(sends, "messages.some and messages.more")
+	if m, err := load(command + sends + looks + `, "optional": ["messages", "fetch"]`); err != nil || !slices.Equal(m.Skipped, []string{"messages", "fetch"}) || m.Messages != nil || m.Fetch != nil {
+		t.Errorf("where it can do without: %+v, %v", m, err)
+	}
+	capabilities[0].waits = nil
+	if _, err := load(sends + `, "x-later": true`); err != nil {
+		t.Errorf("a field of its author's own: %v", err)
+	}
+	StandIn = "x-later"
+	rests(sends+`, "x-later": true`, "x-later")
+	if _, err := load(sends); err != nil {
+		t.Errorf("without the stand-in's field: %v", err)
+	}
+}
