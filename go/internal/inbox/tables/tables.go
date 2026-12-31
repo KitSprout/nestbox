@@ -499,9 +499,9 @@ func CountOfTellings(tx *store.Tx, state string) (int, error) {
 	return n, err
 }
 
-// Accounts is how many messages belong to each account.
+// Accounts is how many messages that take room belong to each account.
 func Accounts(tx *store.Tx) (map[string]int, error) {
-	rows, err := tx.Query(`SELECT organization, count(*) FROM inbox_messages GROUP BY organization`)
+	rows, err := tx.Query(`SELECT organization, count(*) FROM inbox_messages WHERE NOT (` + tellings + `) GROUP BY organization`)
 	if err != nil {
 		return nil, err
 	}

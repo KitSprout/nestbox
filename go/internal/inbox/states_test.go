@@ -741,3 +741,51 @@ func TestWhatAnExtensionIsToldOfItsMessagesIsNoMessageOfTheInbox(t *testing.T) {
 		t.Errorf("failed: %+v, %s", l, host())
 	}
 }
+
+// Where the inbox is full, a message that ended makes room, and not what an extension was told
+// before; nor does the refusal count that among the messages of another account.
+func TestWhatAnExtensionWasToldMakesNoRoom(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{keep: true, settings: "[inbox]\ncapacity = 2\n"})
+	w.open("a", "notes", "1")
+	x := w.sender("desk", "", "message", "state")
+	own := x.sends("r-1", `{"text": "mine", "to": "notes", "source_msg_id": "m-1"}`).MessageID
+	w.h.Advance(time.Minute) // it is told that nobody has it
+	told := w.ofKind("state")
+	if len(told) != 1 || told[0].State != "read" {
+		t.Fatalf("told: %+v", told)
+	}
+	w.mark(own, "read")
+	w.mustSend("a", "web", "one")
+	w.mustSend("a", "web", "two")
+	if r := w.h.Call(coretest.Terminal(), false, inbox.OpRead, inbox.IDArgs{ID: own}); r.OK {
+		t.Error("the message that ended is still there")
+	}
+	if l := w.ofKind("state"); !slices.ContainsFunc(l, func(r inbox.Row) bool { return r.ID == told[0].ID }) {
+		t.Error("what was told is gone in its place")
+	}
+
+	// Of an account that is not in use now.
+	w = newWorld(t, opt{settings: "[inbox]\ncapacity = 2\n"})
+	w.account("A")
+	w.open("a", "notes", "1")
+	w.of("a", "A")
+	cred := w.takes("ci", []string{"status"})
+	got, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "box/notes/1", Text: "of A"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	w.claim("notes", "a", got.ID)
+	w.delete(got.ID)
+	if len(w.ofKind("state")) == 0 {
+		t.Fatal("it was told nothing")
+	}
+	w.account("B")
+	w.open("b", "web", "1")
+	w.of("b", "B")
+	w.mustSend("b", "notes", "one")
+	w.mustSend("b", "notes", "two")
+	if _, err := w.send("b", "notes", "three"); err == nil || strings.Contains(err.Error(), "another account") {
+		t.Errorf("a full inbox: %v", err)
+	}
+}
