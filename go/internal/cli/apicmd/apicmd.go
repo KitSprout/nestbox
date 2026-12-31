@@ -170,7 +170,7 @@ func request(r *console.Run, e envelope.Envelope, given map[string][]string) (en
 		given[textOption] = []string{strings.TrimRight(string(b), "\n")}
 	}
 	if v := given["from"]; e.Type == envelope.TypeSend.Name && len(v) > 0 && !strings.Contains(v[len(v)-1], ":") {
-		return e, nil, envelope.Refuse(envelope.BadArguments, "--from is whose message an inbox extension brings in, an address such as person:amy; the extension that sends is named by --extension")
+		return e, nil, fromAnExtension("--from")
 	}
 	if refused := times(r, given); refused != nil {
 		return e, nil, refused
@@ -182,7 +182,30 @@ func request(r *console.Run, e envelope.Envelope, given map[string][]string) (en
 	if err != nil {
 		return e, nil, envelope.Refuse(envelope.BadArguments, "standard input cannot be read: %v", err)
 	}
+	if refused := ofBefore(e.Type, b); refused != nil {
+		return e, nil, refused
+	}
 	return envelope.FromObject(e.Type, e.ID, b)
+}
+
+func fromAnExtension(what string) *envelope.Error {
+	return envelope.Refuse(envelope.BadArguments, "%s is whose message an inbox extension brings in, an address such as person:amy; the extension that sends is named by --extension", what)
+}
+
+// ofBefore refuses the object of a send as extensions of interface 1 wrote it: what the
+// contract does not know is passed over, and a message would then never expire.
+func ofBefore(typ string, object []byte) *envelope.Error {
+	var o struct{ From, Expires any }
+	if typ != envelope.TypeSend.Name || json.Unmarshal(object, &o) != nil {
+		return nil
+	}
+	if from, is := o.From.(string); is && from != "" && !strings.Contains(from, ":") {
+		return fromAnExtension("from")
+	}
+	if o.Expires != nil {
+		return envelope.Refuse(envelope.BadArguments, "expires is no field of a send: when a message ends is expires_at, a time such as 2026-12-31T09:30:00Z")
+	}
+	return nil
 }
 
 // times puts the times given as options, which are written as for every other command, into

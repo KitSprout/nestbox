@@ -140,7 +140,7 @@ func (s *Service) answerTo(name string, x *extform.Installed, e envelope.Envelop
 		y := *x
 		y.Manifest, x = x.Asks, &y
 	case x.Rests, x.Manifest == nil:
-		return refuse(envelope.NotAllowed, "%s cannot be used now: %s", x.Name, x.Problem)
+		return refuse(envelope.NotAllowed, "%s cannot be used now: %s", x.Name, x.Unusable())
 	}
 	switch body := e.Body.(type) {
 	case *envelope.Ack:

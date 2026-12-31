@@ -45,7 +45,7 @@ func TestWhatIsWrittenForInterface1IsRefusedAndSaysWhatItIs(t *testing.T) {
 func TestWhatWasAgreedToForInterface1IsStillRead(t *testing.T) {
 	const takes = `{"interface": 1, "name": "ci", "messages": {"send": "news", "subscribe": [{"kind": "message", "from": "web", "label": ["a", "b"], "run": ["./x.sh"], "timeout": "30s"},
 		{"kind": "reply", "run": ["./x.sh"]}, {"kind": "status", "run": ["./y.sh", "1"]}, {"kind": "zebra", "run": ["./x.sh"]}]},
-		"commands": [{"name": "go", "kind": "action", "brief": "go on", "run": ["sh"]}], "report": {"every": "1h", "run": ["sh"]}}`
+		"commands": [{"name": "go", "kind": "action", "brief": "go on", "run": ["sh"]}]}`
 	want := []Take{{Kind: TakesMessage, From: []string{"web"}, Label: []string{"a", "b"}, Run: []string{"./x.sh"}, Timeout: 30 * time.Second}, {Kind: TakesReply, Run: []string{"./x.sh"}},
 		{Kind: TakesState, State: []string{StateRead, StateExpired}, Run: []string{"./y.sh", "1"}}}
 	got, in, number := TakenUp(takes)
@@ -53,7 +53,7 @@ func TestWhatWasAgreedToForInterface1IsStillRead(t *testing.T) {
 		t.Errorf("it takes %+v, %+v, %d", got, in, number)
 	}
 	m := Former(takes)
-	if m == nil || m.Interface != 1 || m.Messages.Send != "news" || !reflect.DeepEqual(m.Messages.Subscribe, want) || len(m.Commands) != 1 || m.Commands[0].Kind != Action || m.Report.Every != time.Hour {
+	if m == nil || m.Interface != 1 || m.Messages.Send != "news" || !reflect.DeepEqual(m.Messages.Subscribe, want) || len(m.Commands) != 1 || m.Commands[0].Kind != Action {
 		t.Errorf("read as %+v", m)
 	}
 	// A record names the entries in the words of then.
@@ -70,7 +70,7 @@ func TestWhatWasAgreedToForInterface1IsStillRead(t *testing.T) {
 	if got, _, number := TakenUp(`{"interface": 1, "messages": 3}`); got != nil || number != 1 {
 		t.Errorf("messages that do not read: %+v %d", got, number)
 	}
-	if m := Former(`{"interface": 1, "messages": {"subscribe": "all"}, "commands": 1, "report": 2}`); m == nil || m.Messages == nil || len(m.Messages.Subscribe)+len(m.Commands) > 0 {
+	if m := Former(`{"interface": 1, "messages": {"subscribe": "all"}, "commands": 1}`); m == nil || m.Messages == nil || len(m.Messages.Subscribe)+len(m.Commands) > 0 {
 		t.Errorf("fields that do not read: %+v", m)
 	}
 	if !strings.Contains(FormerText(nil), `"subscribe":[]`) {

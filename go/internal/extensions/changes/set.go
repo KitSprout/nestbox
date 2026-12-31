@@ -153,8 +153,7 @@ func (m *Module) grants(now extform.Row, x, y *extform.Installed) []string {
 		add("Gets these events of nestbox, which it did not before: " + strings.Join(codes, ", "))
 	}
 	var before []string
-	was, err := manifest.Parse([]byte(now.Manifest), m.c.Version())
-	if err == nil {
+	if was := extform.AgreedTo(now.Record, now.Manifest, x.Manifest); was != nil {
 		before = extform.Permissions(was)
 	} else if s := now.Messages; s != nil && x.Manifest.Messages != nil {
 		before = extform.Permissions(&manifest.Manifest{Messages: &manifest.Messages{Send: x.Manifest.Messages.Send, Subscribe: s.Subscribe}, Inbox: s.Inbox})

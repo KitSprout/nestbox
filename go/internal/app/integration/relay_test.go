@@ -14,7 +14,7 @@ import (
 // is told that it was read.
 func TestTheExampleOfAnInboxExtensionCarriesMessagesBothWays(t *testing.T) {
 	scenario(t)
-	m, records, session := sessionHost(t, "NESTBOX_TEST_WARDEN_TIMER_SCALE=0.1") // a state is told a minute after the start at the soonest
+	m, records, session := sessionHost(t)
 	m.waitEntryOnline("online", isOnline)
 	_, pids := folderServices(t, m, records, "web")
 	server := filepath.Join(m.home, "relay")
@@ -91,19 +91,20 @@ func TestTheExampleOfAnInboxExtensionCarriesMessagesBothWays(t *testing.T) {
 	put("progress/"+sent+".json", `{"state": "read", "note": "on the phone"}`)
 	stands("on the phone")
 
-	put("in/a.json", `{"from": "amy", "sender": {"title": "Amy", "device": "laptop"}, "title": "Dinner", "text": "Or at eight?", "reply_to": "`+sent+`", "id": "amy-1"}`)
+	put("in/a.json", `{"from": "amy", "sender": {"title": "Amy", "device": "laptop"}, "title": "Dinner", "text": "Or at eight?", "reply_to": "`+sent+`", "id": "1"}`)
 	until("the person's answer is not in the inbox", func() bool { return strings.Contains(m.command("inbox").stdout, "Or at eight?") })
 	in := hookAs(t, session, pids["web"], "UserPromptSubmit", "local-web")
 	if !strings.Contains(in, "Or at eight?") || !strings.Contains(in, "Dinner") || !strings.Contains(in, "Amy (via relay, laptop)") {
 		t.Errorf("what came in: %s\n%s", in, m.command("inbox").stdout)
 	}
 	tool("inbox_reply", map[string]any{"id": reMsg.FindString(in), "text": "Eight is fine"})
-	if item := carried("Eight is fine"); item["source_msg_id"] != "amy-1" || item["to"] != "person:amy" || item["kind"] != "reply" {
+	if item := carried("Eight is fine"); item["source_msg_id"] != "amy/1" || item["to"] != "person:amy" || item["kind"] != "reply" {
 		t.Errorf("the answer: %v", item)
 	}
+	// A state is told a minute after nestbox's start at the soonest.
 	until("the other side is not told that it was read", func() bool {
 		b, _ := os.ReadFile(filepath.Join(server, "states.log"))
-		return strings.Contains(string(b), "amy-1") && strings.Contains(string(b), "read")
+		return strings.Contains(string(b), "amy/1") && strings.Contains(string(b), "read")
 	})
 	m.stopSystemService()
 }

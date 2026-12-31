@@ -199,7 +199,7 @@ func AgreedTo(r Record, text string, m *manifest.Manifest) *manifest.Manifest {
 	}
 	was := Agreed(r, m)
 	was.Commands = former.Commands
-	if was.Messages != nil && former.Messages != nil && former.Messages.Send != "" {
+	if was.Messages != nil && former.Messages != nil && (former.Messages.Send != "" || len(r.Messages.Folders) == 0) {
 		was.Messages.Send = former.Messages.Send
 	}
 	return was

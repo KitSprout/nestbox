@@ -372,6 +372,15 @@ func TestTheOptionsOfASendOfBeforeAreRefusedNamingThoseOfNow(t *testing.T) {
 			t.Errorf("%v: %d %q, asked %d times", c.args, code, errOut, len(w.asked))
 		}
 	}
+	for object, says := range map[string]string{
+		`{"text": "x", "from": "notes"}`: "the extension that sends is named by --extension",
+		`{"text": "x", "expires": "2d"}`: "expires is no field of a send: when a message ends is expires_at",
+	} {
+		env.Stdin = strings.NewReader(object)
+		if code, _, errOut := runDemo(env, "api", "send", "--extension", "notes"); code != 2 || !strings.Contains(errOut, says) || len(w.asked) != 0 {
+			t.Errorf("%s: %d %q, asked %d times", object, code, errOut, len(w.asked))
+		}
+	}
 	// A text may be such an option's name.
 	w.answer = func(envelope.Envelope) *envelope.Answer {
 		return &envelope.Answer{Of: &envelope.Sent{MessageID: "msg-1", Delivery: "waits"}}

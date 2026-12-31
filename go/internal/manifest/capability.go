@@ -65,7 +65,7 @@ var (
 var Capabilities = []decl.ExtensionCapability{MessagesCapability, InboxCapability, FetchCapability, ReportCapability,
 	ServiceCapability, HealthCapability, PageCapability}
 
-// capability is what the parser of interface 2 needs of a capability beside
+// capability is what the parser needs of a capability beside
 // its declaration.
 type capability struct {
 	of   decl.ExtensionCapability
@@ -122,7 +122,7 @@ var capabilities = []capability{
 // channel says whether the extension's service has a channel.
 func (m *Manifest) channel() bool { return m.Service != nil && m.Service.Channel != "" }
 
-// The parts of a manifest of interface 2 and their fields. The parser takes
+// The parts of a manifest and their fields. The parser takes
 // these fields and no others.
 
 const (

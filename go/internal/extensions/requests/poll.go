@@ -24,7 +24,7 @@ func noPoll(x *extform.Installed) envelope.Answer {
 	why := "no entry of its messages.subscribe is without a run"
 	switch {
 	case x.Problem != "":
-		return envelope.Answer{Error: envelope.Refuse(envelope.NotAllowed, "%s cannot be used now: %s", x.Name, x.Problem)}
+		return envelope.Answer{Error: envelope.Refuse(envelope.NotAllowed, "%s cannot be used now: %s", x.Name, x.Unusable())}
 	case x.Manifest.Messages == nil:
 		why = "its manifest has no messages"
 	case x.HasChannel():

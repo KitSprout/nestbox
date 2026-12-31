@@ -33,13 +33,12 @@ func formerTakes(subscribe json.RawMessage) []Take {
 }
 
 // Former is what the text of a manifest that is written for an interface which is served no
-// more says of the commands, the messages and the report; nil for any other text.
+// more says of the commands and the messages; nil for any other text.
 func Former(text string) *Manifest {
 	var top struct {
 		Interface int
 		Commands  json.RawMessage
 		Messages  *struct{ Send, Subscribe json.RawMessage }
-		Report    json.RawMessage
 	}
 	if json.Unmarshal([]byte(text), &top) != nil || top.Interface < 1 || top.Interface >= lowestInterface {
 		return nil
@@ -50,9 +49,6 @@ func Former(text string) *Manifest {
 	}
 	if top.Messages != nil {
 		m.Messages = &Messages{Send: p.text(top.Messages.Send, "messages.send"), Subscribe: formerTakes(top.Messages.Subscribe)}
-	}
-	if len(top.Report) > 0 {
-		p.capability(ReportCapability.Name, top.Report, m)
 	}
 	return m
 }

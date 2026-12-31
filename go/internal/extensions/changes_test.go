@@ -771,6 +771,31 @@ func TestASetSaysWhatItTakesUpOfAnEditedManifest(t *testing.T) {
 	}
 }
 
+// One that did not send and was agreed to for interface 1 is written for the next in its
+// folder and sends there: a set says that this is new, as for any other.
+func TestASetSaysWhatIsNewOfAnExtensionAgreedToForInterface1(t *testing.T) {
+	t.Parallel()
+	const sends = "\nPermission: Sends messages into the inbox, for the folders you choose below: "
+	for _, number := range []string{extdir.Interface, extdir.Former} {
+		w := newChanging(t, coretest.Options{})
+		if err := coretest.ChangeExtension(w.Layout, "chat", func(r *extform.Row) {
+			r.Messages.Folders = nil
+			r.Manifest = `{` + number + `, "name": "chat", "version": "1.0.0", "brief": "b", "messages": {"subscribe": [` + takesMessages + `]}}`
+		}); err != nil {
+			t.Fatal(err)
+		}
+		core.Extensions(w.c).Changed("chat")
+		w.Settle()
+		p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if !strings.Contains(p.Statement, sends) {
+			t.Errorf("agreed to with %s, the statement:\n%s", number, p.Statement)
+		}
+	}
+}
+
 // Edited while the change is under way, the folder is not taken up by it.
 func TestAnEditDuringAChangeIsTakenUpByNobody(t *testing.T) {
 	t.Parallel()

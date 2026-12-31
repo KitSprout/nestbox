@@ -286,7 +286,7 @@ func TestEveryRefusalHasItsCodeAndTheIDOfWhatWasAsked(t *testing.T) {
 	t.Parallel()
 	w := newAsks(t)
 	for what, c := range map[string]struct{ name, line, code, id, says string }{
-		"of interface 1":        {"former", askConfig, envelope.NotAllowed, "r-1", "former cannot be used now: interface 1 is not served by this version"},
+		"of interface 1":        {"former", askConfig, envelope.NotAllowed, "r-1", "former cannot be used now: interface 1 is not served by this version; once it is written for interface 2, run 'nestbox extensions update former'"},
 		"a manifest wrong":      {"odd", askConfig, envelope.NotAllowed, "r-1", "odd cannot be used now: "},
 		"no inbox, targets":     {"notes", `{"protocol":2,"type":"targets","id":"r-6","scheme":"person","targets":[]}`, envelope.NotAllowed, "r-6", "no inbox extension"},
 		"no inbox, progress":    {"notes", `{"protocol":2,"type":"progress","id":"r-7","message_id":"msg-1","state":"read"}`, envelope.NotAllowed, "r-7", "no inbox extension"},

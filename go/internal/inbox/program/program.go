@@ -208,7 +208,7 @@ func (s *Service) asker(x *extform.Installed) (asker, *envelope.Error) {
 	a.Sending, ok = core.Extensions(s.c).Sending(x.Name)
 	switch m := x.Manifest; {
 	case x.Unread, x.Rests, m == nil && !ok:
-		return no("%s cannot be used now: %s", x.Name, x.Problem)
+		return no("%s cannot be used now: %s", x.Name, x.Unusable())
 	case m != nil && slices.Contains(m.Skipped, manifest.MessagesCapability.Name):
 		return no("%s asks for %s", x.Name, manifest.SkippedText([]string{manifest.MessagesCapability.Name}))
 	case !ok && m.Messages == nil:

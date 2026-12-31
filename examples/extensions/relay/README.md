@@ -7,7 +7,7 @@ written by hand. It is a manifest and one Python program: a background service w
     mkdir -p ~/relay                                    # the shared folder
     nestbox extensions add examples/extensions/relay    # shows what it carries, asks for its settings
 
-The menu asks for the shared folder and how often to look at it, 30 seconds unless you change it. `May send messages to`
+The menu asks for the shared folder and how often to look at it, 30 seconds unless you change it. `Sends messages to`
 says into which folders people's messages may go, `Claude can send it messages` which folders' sessions may write to
 people through it.
 
@@ -21,10 +21,11 @@ people through it.
 - **A person's message.** The other side writes `in/<any name>.json`: `{"from": "amy", "sender": {"title": "Amy",
   "device": "laptop"}, "title": "...", "text": "...", "to": "notes", "id": "its own id"}`; only `from` and `text` are
   needed. The service writes it into the inbox with the request `send`; a folder that it may not write to is left out and the
-  message written again, with a line saying so, so that none is lost. With `reply_to`, the id of a message sent to that
+  message written again, with a line saying so, so that none is lost. The file then goes to `in/done`, or to `in/refused`
+  where the inbox will never take it, such as one without a text. With `reply_to`, the id of a message sent to that
   person from this computer, it is their answer to it.
 - **Answers and states.** A session's `inbox_reply` to a person's message comes as another file in `out/`, with the
-  person's own id of the message in `source_msg_id`. Each new state of a person's message in the inbox (unclaimed,
+  sender and their own id of the message in `source_msg_id`, such as `amy/its own id`. Each new state of a person's message in the inbox (unclaimed,
   unread, read, expired or deleted) is one line of `states.log`.
 - **Events of Nestbox.** That a folder's service is down or a login ends soon, and that it is over, is one line of `events.log` each.
 

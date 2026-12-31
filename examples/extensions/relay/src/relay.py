@@ -20,7 +20,8 @@ The shared folder, the setting dir:
     people.json         [{"name", "title"}], kept by the other side
     out/<id>.json       what was handed over, one file each: the other side reads these
     progress/<id>.json  {"state", "note"}: how far a message has come, written by the other side
-    in/<file>.json      {"from", "sender", "title", "text", "to", "id", "reply_to"}: a person's message
+    in/<file>.json      {"from", "sender", "title", "text", "to", "id", "reply_to"}: a person's message;
+                        it goes to in/done once the inbox has it, to in/refused where it never will
     states.log          one line for each new state of a person's message
     events.log          one line for each event of nestbox
 """
@@ -28,6 +29,7 @@ The shared folder, the setting dir:
 import json
 import os
 import queue
+import secrets
 import sys
 import threading
 
@@ -40,8 +42,8 @@ class Relay:
         self.folder = ""
         self.every = None  # seconds between two looks at the folder
         self.asked = {}  # what to do with the answer, by the id of the request
-        self.last = 0
-        self.health = self.registered = None
+        self.start, self.last = secrets.token_hex(6), 0
+        self.health = self.registered = self.refused = None
 
     # The channel.
 
@@ -55,8 +57,9 @@ class Relay:
         self.say(kind, ident, **fields)
 
     def new(self):
+        """An id for a request: no other start of this program makes the same."""
         self.last += 1
-        return "r-%d-%d" % (os.getpid(), self.last)
+        return "r-%s-%d" % (self.start, self.last)
 
     def hear(self, e):
         """Deals with one envelope; False when the service is to end."""
@@ -71,7 +74,10 @@ class Relay:
         elif kind == "answer":
             then = self.asked.pop(e.get("id"), None)
             if then:
-                then(e.get("error"))
+                try:
+                    then(e.get("error"))
+                except OSError as failed:  # the shared folder went away; it is asked again
+                    print("the shared folder cannot be written: %s" % failed, file=sys.stderr, flush=True)
             elif e.get("error"):
                 print("refused: %s" % e["error"].get("message"), file=sys.stderr, flush=True)
         elif kind == "notice" and e.get("what") == "config_changed":
@@ -82,8 +88,8 @@ class Relay:
 
     def configured(self, config):
         settings = config["choices"]["settings"]
-        self.folder, self.every = settings["dir"], settings["every"]
-        self.health = self.registered = None  # said anew
+        self.folder, self.every = settings["dir"], max(1, settings["every"])
+        self.health = self.registered = self.refused = None  # said anew
         self.look()
 
     # What nestbox hands over.
@@ -129,13 +135,18 @@ class Relay:
 
     def look(self):
         """Looks at the folder. What nestbox does not take now is still there at the next look."""
-        there = os.path.isdir(self.folder)
-        self.stands(("ok", "carries messages by %s" % self.folder) if there else ("problem", "the shared folder %s is not there" % self.folder))
+        self.stands()
         self.register()
         self.progress()
         self.bring_in()
 
-    def stands(self, health):
+    def stands(self):
+        """Says how it stands, when that is another than before."""
+        health = ("ok", "carries messages by %s" % self.folder)
+        if self.refused:
+            health = ("problem", "the people of people.json were refused: %s" % self.refused)
+        if not os.path.isdir(self.folder):
+            health = ("problem", "the shared folder %s is not there" % self.folder)
         if health != self.health:
             self.health = health
             self.say("health", self.new(), state=health[0], message=health[1])
@@ -147,8 +158,10 @@ class Relay:
             return
 
         def then(error):
-            if error:
+            if error and error.get("retry"):
                 self.registered = None  # at the next look again
+            self.refused = error["message"] if error and not error.get("retry") else None
+            self.stands()
 
         self.registered = people
         self.ask("targets", then, scheme="person", targets=people)
@@ -163,8 +176,13 @@ class Relay:
         for name in self.files("progress"):
             p, file = read(self.path("progress", name)), self.path("progress", name)
             if isinstance(p, dict):
+
+                def then(_, file=file, p=p):
+                    if read(file) == p:  # else the other side wrote more meanwhile
+                        os.remove(file)
+
                 said = {"note": p["note"]} if p.get("note") else {}
-                self.once(file, "progress", lambda _, file=file: os.remove(file), message_id=name[:-5], state=p.get("state", ""), **said)
+                self.once(file, "progress", then, message_id=name[:-5], state=p.get("state", ""), **said)
 
     def bring_in(self):
         """Writes the people's messages into the inbox."""
@@ -174,9 +192,15 @@ class Relay:
                 self.send(name, m)
 
     def send(self, name, m):
-        fields = {k: m[k] for k in ("sender", "title", "text", "to", "reply_to") if m.get(k)}
-        fields.update({"from": "person:%s" % m.get("from", ""), "source_msg_id": m.get("id") or name})
         file = self.path("in", name)
+        try:
+            written = os.stat(file).st_mtime_ns
+        except OSError:
+            return
+        # The id counts for all people together, and a file name can come again.
+        own = "%s/%s" % (m.get("from", ""), m["id"]) if m.get("id") else "%s/%d" % (name, written)
+        fields = {k: m[k] for k in ("sender", "title", "text", "to", "reply_to") if m.get(k)}
+        fields.update({"from": "person:%s" % m.get("from", ""), "source_msg_id": own})
 
         def then(error):
             # A folder that is not there, or was not chosen: the message is written again
@@ -187,8 +211,13 @@ class Relay:
                 return
             if error:
                 print("%s was refused: %s" % (name, error["message"]), file=sys.stderr, flush=True)
-            os.makedirs(self.path("in", "done"), exist_ok=True)
-            os.replace(file, self.path("in", "done", name))
+            if os.stat(file).st_mtime_ns != written:
+                return  # another message has its name by now
+            to = make(self.path("in", "refused" if error else "done"))
+            there = os.path.join(to, name)
+            if os.path.exists(there):
+                there = os.path.join(to, "%d-%s" % (written, name))
+            os.replace(file, there)
 
         self.once(file, "send", then, **fields)
 
@@ -215,9 +244,18 @@ def read(name):
         return None
 
 
+def make(folder):
+    """Makes a folder in the shared one, which it does not make: without it, it fails."""
+    try:
+        os.mkdir(folder)
+    except FileExistsError:
+        pass
+    return folder
+
+
 def keep(name, data):
     """Writes a file whole or not at all."""
-    os.makedirs(os.path.dirname(name), exist_ok=True)
+    make(os.path.dirname(name))
     with open(name + ".new", "w", encoding="utf-8") as f:
         json.dump(data, f)
     os.replace(name + ".new", name)

@@ -108,6 +108,79 @@ class Relay(unittest.TestCase):
         self.assertIn("cannot be written", e["reason"])
         self.assertFalse(os.path.exists(missing))
 
+    def test_a_folder_that_goes_away_during_a_request_is_not_made_anew(self):
+        self.write("in/1.json", {"from": "amy", "text": "hi"})
+        self.start(every=1)
+        self.opened()
+        one = self.hear("send")
+        self.tell("item", "msg-1", kind="message", created_at="2026-12-31T09:00:00Z", text="x", to="person:amy")
+        self.assertEqual(self.hear("ack")["outcome"], "done")
+        e = self.hear("progress")
+        away = self.dir + "-away"
+        os.rename(self.dir, away)
+        self.done(one)
+        self.done(e)
+        self.assertEqual(self.hear("health")["state"], "problem")
+        self.tell("item", "msg-2", kind="message", created_at="2026-12-31T09:00:00Z", text="y", to="person:amy")
+        self.assertEqual(self.hear("ack")["outcome"], "later")
+        self.assertFalse(os.path.exists(self.dir))
+        os.rename(away, self.dir)  # and what was not noted is asked again, as the same message
+        self.assertEqual(self.hear("health")["state"], "ok")
+        self.done(self.hear("progress"))
+        again = self.hear("send")
+        self.assertEqual(again["source_msg_id"], one["source_msg_id"])
+        self.done(again)
+
+    def test_no_message_is_taken_for_another(self):
+        self.write("in/1.json", {"from": "amy", "text": "a", "id": "1"})
+        self.write("in/2.json", {"from": "bob", "text": "b", "id": "1"})
+        self.write("in/mail.json", {"from": "amy", "text": "first"})
+        self.write("in/none.json", {"from": "amy"})
+        self.start(every=1)
+        self.opened()
+        ids = []
+        for _ in range(3):
+            e = self.hear("send")
+            ids.append(e["source_msg_id"])
+            self.done(e)
+        self.done(self.hear("send"), "bad_arguments")
+        self.tell("item", "msg-1", kind="state", created_at="2026-12-31T09:00:00Z", reply_to="msg-9", state="read")
+        self.hear("ack")  # the answers were read by now
+        self.write("in/mail.json", {"from": "amy", "text": "second"})
+        e = self.hear("send")
+        self.assertEqual(e["text"], "second")
+        ids.append(e["source_msg_id"])
+        self.done(e)
+        self.assertEqual(ids[:2], ["amy/1", "bob/1"])
+        self.assertEqual(len(set(ids)), 4)
+        self.p.stdin.close()
+        self.p.wait(timeout=20)
+        self.assertEqual(len(os.listdir(os.path.join(self.dir, "in", "done"))), 4)
+        self.assertEqual(os.listdir(os.path.join(self.dir, "in", "refused")), ["none.json"])
+
+    def test_progress_written_during_a_request_is_told_as_well(self):
+        self.write("progress/msg-1.json", {"state": "delivered"})
+        self.start(every=1)
+        self.opened()
+        e = self.hear("progress")
+        self.write("progress/msg-1.json", {"state": "read"})
+        self.done(e)
+        e = self.hear("progress")
+        self.assertEqual(e["state"], "read")
+        self.done(e)
+
+    def test_people_who_are_refused_are_named_once_and_it_looks_no_faster_than_each_second(self):
+        self.start(every=0)
+        self.hear("health")
+        self.done(self.hear("targets"), "bad_arguments")
+        e = self.hear("health")
+        self.assertEqual((e["state"], e["message"]), ("problem", "the people of people.json were refused: as told"))
+        with self.assertRaises(queue.Empty):
+            self.said.get(timeout=2)
+        self.write("people.json", [{"name": "amy"}])
+        self.done(self.hear("targets"))
+        self.assertEqual(self.hear("health")["state"], "ok")
+
     def test_what_the_other_side_writes_goes_into_the_inbox_and_none_is_lost(self):
         self.write("in/1.json", {"from": "amy", "sender": {"title": "Amy", "device": "laptop"}, "title": "Hello", "text": "hi", "to": "notes", "id": "srv-1"})
         self.write("in/2.json", {"from": "bob", "text": "where?", "to": "gone", "id": "srv-2"})
@@ -119,7 +192,7 @@ class Relay(unittest.TestCase):
         self.done(e)
         one, two = self.hear("send"), self.hear("send")
         self.assertEqual({k: v for k, v in one.items() if k not in ("protocol", "type", "id")},
-                         {"from": "person:amy", "sender": {"title": "Amy", "device": "laptop"}, "title": "Hello", "text": "hi", "to": "notes", "source_msg_id": "srv-1"})
+                         {"from": "person:amy", "sender": {"title": "Amy", "device": "laptop"}, "title": "Hello", "text": "hi", "to": "notes", "source_msg_id": "amy/srv-1"})
         self.done(one)
         # A folder that is not there: written again without it, with a line saying so.
         self.assertEqual(two["to"], "gone")
@@ -127,7 +200,7 @@ class Relay(unittest.TestCase):
         two = self.hear("send")
         self.assertNotIn("to", two)
         self.assertTrue(two["text"].startswith("(Sent to the folder gone, which it cannot go to.)\n"))
-        self.assertEqual(two["source_msg_id"], "srv-2")
+        self.assertEqual(two["source_msg_id"], "bob/srv-2")
         self.done(two)
         # Opened anew it registers its people again and says nothing twice.
         self.hello()
@@ -137,7 +210,7 @@ class Relay(unittest.TestCase):
 
     def test_what_nestbox_cannot_take_now_or_did_not_answer_comes_again(self):
         self.write("in/1.json", {"from": "amy", "text": "hi", "id": "srv-1"})
-        self.start(every=0.1)
+        self.start(every=1)
         self.opened()
         self.done(self.hear("send"), "rate", retry=True)
         self.hear("send")  # at the next look; nestbox starts anew and does not answer
