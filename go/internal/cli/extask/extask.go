@@ -364,10 +364,15 @@ func (n *asked) main(name string) bool {
 	}
 }
 
-// service chooses whether the background service runs.
+// service chooses whether the background service runs, with what the manifest says does not
+// work while it is off.
 func (n *asked) service() {
+	about := "No stops it and keeps it stopped until yes."
+	if without := n.m.Service.Without; without != "" {
+		about += " While it is off: " + strings.TrimSuffix(without, ".") + "."
+	}
 	cur := map[bool]int{false: 0, true: 1}[*n.a.ServiceOff]
-	if i, ok := n.Pick("Does its background service run?", "No stops it and keeps it stopped until yes.", []string{"Yes", "No"}, cur); ok {
+	if i, ok := n.Pick("Does its background service run?", about, []string{"Yes", "No"}, cur); ok {
 		off := i == 1
 		n.a.ServiceOff = &off
 	}
