@@ -48,6 +48,7 @@ var defaultContributors = []contributor{
 	{"ModeReader", "reader", "the permission mode a folder's sessions start in"},
 	{"LineTaker", "reader", "whether a session in a permission mode takes a line from outside"},
 	{"CapabilityReader", "reader", "what is known of a capability of a Claude Code version"},
+	{"UnshownPart", "setting part", "which folders must restart before the user is shown the messages that come in there"},
 	{"SettingCheck", "setting part", "why a value that somebody sets cannot be taken"},
 	{"ListKeeper", "setting part", "where an item goes in a list whose order counts, and a change of it in words"},
 	{"NextSettings", "setting part", "why settings cannot stand together as a change leaves them, and what they cost"},
