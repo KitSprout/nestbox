@@ -226,7 +226,11 @@ func TestAnUpdateDuringARunHasItDoneAnew(t *testing.T) {
 	if f := w.row("notes").Fetched; f.Began.IsZero() {
 		t.Fatal("the update came after the run")
 	}
-	w.Advance(2*time.Minute + time.Second)
+	w.Advance(time.Minute + time.Second)
+	if got := since(); len(got) != 2 {
+		t.Errorf("the run that the update met went on: %q", got)
+	}
+	w.Advance(time.Minute)
 	got := since()
 	if f := w.row("notes").Fetched; len(got) != 3 || got[2] != "2026-12-01T10:00:00Z" || len(inbox.found) != 2 || inbox.found[1] != "of 1.2.0" || f.Reason != "" || !f.Began.IsZero() {
 		t.Errorf("after an update in the middle: %q, found %q, %+v", got, inbox.found, f)
