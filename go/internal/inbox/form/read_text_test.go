@@ -63,7 +63,7 @@ func TestAMessageReadNamesItsSessionsByAddressAndByIdOnlyWhenItHasNone(t *testin
 	at := func(minute int) string {
 		return textfmt.Time(time.Date(2026, 12, 16, 9, minute, 0, 0, time.UTC), time.Local)
 	}
-	for _, want := range []string{"Session:       a/entry/1\n", "Unclaimed:     broken off: its turn ended early; part of it may be done (a/entry/1, since " + at(4) + "). Ask in its session, or in another if it is archived.\n",
+	for _, want := range []string{"Session:       a/entry/1\n", "Unclaimed:     broken off: its turn ended early; part of it may be done (a/entry/1, since " + at(4) + "). Ask in its session, or in another if it is archived or has ended.\n",
 		"Looked at by:  a/entry/1 (" + at(2) + "), session cse_y (" + at(2) + ")\n",
 		"  read by a/entry/1\n", "  given to session cse_y\n", "  done in a terminal\n", "  written by a/web/1\n"} {
 		if !strings.Contains(got, want) {
