@@ -216,14 +216,18 @@
     "to": "服務沒有完成註冊；可能是 <source> 設定的 <variable> 造成：請在那裡移除 <variable>，如果是登入 shell 設定的，也可以加入 env.exclude，再執行 `nestbox restart <folder>`。"
   },
   "folder_needs_action/messages/7": {
+    "en": "Claude Code refuses Remote Control for something in the folder's environment or settings, and nestbox finds no variable that does it: look in the folder's Claude Code settings for another way to sign in, such as an apiKeyHelper, and remove it there; the service is tried again every few minutes, or at once with 'nestbox restart <folder>'.",
+    "to": "Claude Code 因為這個資料夾的環境或設定拒絕 Remote Control，而 Nestbox 找不到造成拒絕的變數：請查看資料夾的 Claude Code 設定是否有其他登入方式（例如 apiKeyHelper）並移除；服務每隔幾分鐘會再試一次，也可以執行 `nestbox restart <folder>` 立即重試。"
+  },
+  "folder_needs_action/messages/8": {
     "en": "Claude Code refused the trust nestbox wrote for the folder: run 'claude' in the folder once to accept it, then 'nestbox restart <folder>'.",
     "to": "Claude Code 沒有接受 Nestbox 為這個資料夾寫入的信任：在資料夾裡執行一次 `claude` 並接受信任，再執行 `nestbox restart <folder>`。"
   },
-  "folder_needs_action/messages/8": {
+  "folder_needs_action/messages/9": {
     "en": "Its expiry has passed, but it cannot be <action> (<error>): fix that, or run 'nestbox expire <folder> --cancel'.",
     "to": "已經到期，但無法執行到期動作 <action>（<error>）：請排除這個問題，或執行 `nestbox expire <folder> --cancel`。"
   },
-  "folder_needs_action/messages/9": {
+  "folder_needs_action/messages/10": {
     "en": "Claude Code <version> cannot run here and its repair is retried: run 'nestbox update' to take a newer version, or wait.",
     "to": "Claude Code <version> 無法在這裡執行，正在重試修復：執行 `nestbox update` 取得較新的版本，或等待修復。"
   },

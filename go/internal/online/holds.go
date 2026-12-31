@@ -81,8 +81,12 @@ const loginPolicyDetail = "trusted devices or the organization's eligibility"
 var ownCauses = []string{reasonRCEnv, reasonRCDisabled, reasonLoginInvalid}
 
 // hold keeps the folder's service from being restarted for a cause only a
-// person can fix, with one event; run is the one that showed it.
+// person can fix, with one event; run is the one that showed it. One that was
+// disabled meanwhile is not started anyway.
 func (m *Module) hold(folder string, run facts.Run, reason, detail string) {
+	if en, _ := m.c.Facts().Enabled(folder); !en {
+		return
+	}
 	s := m.state(folder)
 	first := s.needs == ""
 	s.needs, s.needsDetail, s.needsRun, s.trial = reason, detail, run, false
@@ -109,6 +113,9 @@ func (m *Module) hold(folder string, run facts.Run, reason, detail string) {
 		if v, src, ok := m.offVarSource(folder); ok && v == detail {
 			fields["source"] = src
 			form = events.NeedsRemoteControlEnvSource
+		} else if detail == "" {
+			fields = map[string]string{"reason": reason}
+			form = events.NeedsRemoteControlEnvUnknown
 		}
 	case reasonRCDisabled, reasonLoginInvalid:
 	default:
@@ -119,8 +126,8 @@ func (m *Module) hold(folder string, run facts.Run, reason, detail string) {
 }
 
 // recheck re-reads a held folder's cause: a variable that is gone ends the
-// hold; a cause seen only by starting gets a trial start every
-// trialStartInterval.
+// hold; a cause seen only by starting, one for which no variable was found
+// among them, gets a trial start every trialStartInterval.
 func (m *Module) recheck(folder string) {
 	s := m.state(folder)
 	if s.trial {
@@ -130,10 +137,16 @@ func (m *Module) recheck(folder string) {
 		if _, has := m.c.Servers().Spec(folder); !has {
 			return // the launch specification is not built yet; nothing to read the variable from
 		}
-		if _, still := m.offVar(folder); !still {
+		switch v, found := m.offVar(folder); {
+		case found && v != s.needsDetail: // it is named from now on
+			m.hold(folder, s.needsRun, reasonRCEnv, v)
+			return
+		case found:
+			return
+		case s.needsDetail != "":
 			m.release(folder)
+			return
 		}
-		return
 	}
 	if s.needs == reasonRCDisabled && s.needsDetail == "" {
 		// A hold taken up from an earlier warden carries no file; the file is

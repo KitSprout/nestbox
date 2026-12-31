@@ -31,6 +31,8 @@ var CodeFolderNeedsAction = Define("folder_needs_action", Action, Shared(), PerF
 		"Remove {variable}, or add it to env.exclude, then run 'nestbox restart {folder}'."),
 	Says(NeedsRemoteControlEnvSource, "The service did not register; {variable}, set in {source:path}, is the likely cause.",
 		"Remove {variable} there, or add it to env.exclude if the login shell sets it, then run 'nestbox restart {folder}'."),
+	Says(NeedsRemoteControlEnvUnknown, "Claude Code refuses Remote Control for something in the folder's environment or settings, and nestbox finds no variable that does it.",
+		"Look in the folder's Claude Code settings for another way to sign in, such as an apiKeyHelper, and remove it there; the service is tried again every few minutes, or at once with 'nestbox restart {folder}'."),
 	Says("trust_refused", "Claude Code refused the trust nestbox wrote for the folder.",
 		"Run 'claude' in the folder once to accept it, then 'nestbox restart {folder}'."),
 	Says("expiry_blocked", "Its expiry has passed, but it cannot be {action} ({error}).",
@@ -49,11 +51,12 @@ var CodeUnconfirmedChangeDetected = Define("unconfirmed_change_detected", Action
 	Doc("A nestbox config file was edited directly with a change that needs confirmation: it is not applied and waits as a change, which closes when confirmed or rejected. The event closes with it, when acknowledged, or when the file is put back by hand."))
 
 // Wordings of folder_needs_action whose name is not a reason code: Remote
-// Control turned off by a settings file, and a variable named with the file
-// that sets it.
+// Control turned off by a settings file, a variable named with the file
+// that sets it, and a refusal for which no variable is found.
 const (
-	NeedsRemoteControlSetting   = "remote_control_disabled_setting"
-	NeedsRemoteControlEnvSource = "remote_control_env_source"
+	NeedsRemoteControlSetting    = "remote_control_disabled_setting"
+	NeedsRemoteControlEnvSource  = "remote_control_env_source"
+	NeedsRemoteControlEnvUnknown = "remote_control_env_unknown"
 )
 
 // Wordings of change_refused, by the caller: a session, a terminal of

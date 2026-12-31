@@ -250,6 +250,22 @@ func TestAnEventIsToldOfAsItOpens(t *testing.T) {
 }
 
 // A clock that is set back has nothing told twice.
+// One that stays open over the tries of a folder that is refused each time begins one turn,
+// however often it is raised again.
+func TestAnEventThatIsRaisedAgainWhileItIsOpenIsToldOfOnce(t *testing.T) {
+	t.Parallel()
+	w := telling(t, "[events.notice]\nway = \"automatic\"\nshow_in = \"entry/1\"\ncodes = \"test_action\"\n")
+	for i := range 24 { // two hours
+		w.c.Emit(codeAction, events.Occurrence{Folder: "web", What: "Refused.", ToDo: "Look."})
+		w.h.Advance(5 * time.Minute)
+		w.wantNotice(1, "raised again")
+		if i == 0 {
+			w.lineTaken("entry", "e")
+			w.turnEnds("entry", "e")
+		}
+	}
+}
+
 func TestAClockThatIsSetBackBeginsNoSecondTurn(t *testing.T) {
 	t.Parallel()
 	w := tellingOn(t, opt{settings: toldInEntry + "repeat = \"once\"\n", hostClock: true})

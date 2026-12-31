@@ -127,6 +127,7 @@ A folder's service needs a person: a cause nestbox cannot clear by itself (login
 - Message: `The Remote Control sign-in was refused (<detail>): run 'nestbox login renew' from a trusted device, or ask the organization's administrator.`
 - Message: `The service did not register; <variable> in its environment is the likely cause: remove <variable>, or add it to env.exclude, then run 'nestbox restart <folder>'.`
 - Message: `The service did not register; <variable>, set in <source>, is the likely cause: remove <variable> there, or add it to env.exclude if the login shell sets it, then run 'nestbox restart <folder>'.`
+- Message: `Claude Code refuses Remote Control for something in the folder's environment or settings, and nestbox finds no variable that does it: look in the folder's Claude Code settings for another way to sign in, such as an apiKeyHelper, and remove it there; the service is tried again every few minutes, or at once with 'nestbox restart <folder>'.`
 - Message: `Claude Code refused the trust nestbox wrote for the folder: run 'claude' in the folder once to accept it, then 'nestbox restart <folder>'.`
 - Message: `Its expiry has passed, but it cannot be <action> (<error>): fix that, or run 'nestbox expire <folder> --cancel'.`
 - Message: `Claude Code <version> cannot run here and its repair is retried: run 'nestbox update' to take a newer version, or wait.`
