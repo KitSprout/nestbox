@@ -80,7 +80,7 @@ func (*Module) Declare(d *decl.Decl) {
 			"the columns, or, for a command without `output`, with `text`.",
 		Help: "List the installed extensions: programs of their own that add commands, run as nestbox <name> <command>. " +
 			"nestbox help <name> shows the commands of one.",
-		Details: "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its " +
+		Details: "The state is `problem` when none of its commands can run (it is written for an interface that this nestbox does not serve, its folder or a program it needs is missing, its " +
 			"manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 " +
 			"minutes of its start or does not answer nestbox or writes to it without a pause, when the extension itself says that it does not work, when a " +
 			"message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the " +

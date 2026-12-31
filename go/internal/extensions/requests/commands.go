@@ -45,7 +45,7 @@ func declareCommands(d *decl.Decl) {
 		},
 		Flags: options(envelope.TypePoll),
 		Help: "Give an extension's program the items of the entries of its manifest that have no run, in the order in which they arrived: " +
-			"messages, replies and new states of its own messages. Without `wait` it answers at once, also with none.",
+			"messages, replies, new states of its own messages and events of nestbox. Without `wait` it answers at once, also with none.",
 		Details: "Say with `nestbox api ack` what became of each; one that was not acknowledged is given again to whoever asks next. " +
 			"Two that ask at the same time are not given the same. After a `later` nothing that came after that item is given until it " +
 			"was taken.\n\n" + answers})

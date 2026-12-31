@@ -9,7 +9,7 @@ written by hand. It is a manifest and one Python program: a background service w
 
 The menu asks for the shared folder and how often to look at it, 30 seconds unless you change it. `Sends messages to`
 says into which folders people's messages may go, `Claude can send it messages` which folders' sessions may write to
-people through it.
+people through it, and `Gets these events` which events of Nestbox it is told of.
 
 - **People.** The other side lists them in `people.json`: `[{"name": "amy", "title": "Amy"}, {"name": "bob"}]`. The
   service registers the list with the request `targets` when its channel opens and when the list changes.
@@ -27,7 +27,8 @@ people through it.
 - **Answers and states.** A session's `inbox_reply` to a person's message comes as another file in `out/`, with the
   sender and their own id of the message in `source_msg_id`, such as `amy/its own id`. Each new state of a person's message in the inbox (unclaimed,
   unread, read, expired or deleted) is one line of `states.log`.
-- **Events of Nestbox.** That a folder's service is down or a login ends soon, and that it is over, is one line of `events.log` each.
+- **Events of Nestbox.** That a folder's service is down or a login ends soon, and that it is over, is one line of
+  `events.log` each.
 
 The extension relays and nothing more: who is shown how, the states and the delivery into conversations are the
 inbox's.

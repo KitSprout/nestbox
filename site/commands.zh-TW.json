@@ -568,12 +568,12 @@
     "to": "列出收件夾裡未讀與失敗的訊息；加上 --all 也列出已結束的訊息，最新的在前。"
   },
   "inbox/details/1": {
-    "en": "A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.",
-    "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話收下它，或由你標記。STATE 是 `unread`（未讀）；有對話收下後是 `read`（已讀），有人回覆後是 `answered`（已回覆）；`unclaimed` 是不會自行送進任何對話的未讀訊息，原因有幾種：沒有確定的對話、它的對話已封存、你在詢問時選擇延後、收下它的那一回合提早結束，對話沒有回報已收到，或無法開啟新的對話；等待超過 `inbox.unread_warn_after` 的訊息也是。SESSION 是收下它的對話，或它要送去的對話。TEXT 是訊息的開頭；`nestbox inbox read` 顯示全文。"
+    "en": "A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is for. TEXT holds its title, where its sender gave it one, and its first words; `nestbox inbox read` shows all of it.",
+    "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話收下它，或由你標記。STATE 是 `unread`（未讀）；有對話收下後是 `read`（已讀），有人回覆後是 `answered`（已回覆）；`unclaimed` 是不會自行送進任何對話的未讀訊息，原因有幾種：沒有確定的對話、它的對話已封存、你在詢問時選擇延後、收下它的那一回合提早結束，對話沒有回報已收到，或無法開啟新的對話；等待超過 `inbox.unread_warn_after` 的訊息也是。SESSION 是收下它的對話，或它要送去的對話。TEXT 是訊息的標題（寄件者有給時）和開頭；`nestbox inbox read` 顯示全文。"
   },
   "inbox/details/2": {
-    "en": "NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `new session`, a new session opens for it, once fewer than `inbox.new_sessions` are at work; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, `put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for `your answer`, `when open`, `other account`, `needs restart` and `manual`. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.",
-    "to": "NEXT 說明 Nestbox 接下來怎麼處理等待中的訊息，依資料夾的送達清單（`folder.deliver`）決定：`next turn` 是你下次在它的對話裡說話時送進去；`now` 是對話能接收時就送；`at` 加上時間，是到那個時間送；`ask` 是對話閒置後詢問你；`new session` 是為它開啟新的對話，要等同時工作中的對話少於 `inbox.new_sessions`；`expires` 是在那之前就會過期；`queued` 與 `retry` 加上時間，是交給擴充功能的程式處理。沒有對話收下的訊息，這一欄改為說明原因：`needs session`、`session gone`、`put off`、`broken off`、`maybe received` 或 `open failed`。清單下方對每個這樣的詞各有一行，說明該怎麼做；`your answer`、`when open`、`other account`、`needs restart` 與 `manual` 也一樣。擴充功能沒能接收的訊息是 `failed`，會留在清單上，直到你標記它；標記成 `unread` 會再試一次。"
+    "en": "NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `new session`, a new session opens for it, once fewer than `inbox.new_sessions` are at work; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, `put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for `your answer`, `when open`, `other account`, `needs restart`, `kept out` and `manual`. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.",
+    "to": "NEXT 說明 Nestbox 接下來怎麼處理等待中的訊息，依資料夾的送達清單（`folder.deliver`）決定：`next turn` 是你下次在它的對話裡說話時送進去；`now` 是對話能接收時就送；`at` 加上時間，是到那個時間送；`ask` 是對話閒置後詢問你；`new session` 是為它開啟新的對話，要等同時工作中的對話少於 `inbox.new_sessions`；`expires` 是在那之前就會過期；`queued` 與 `retry` 加上時間，是交給擴充功能的程式處理。沒有對話收下的訊息，這一欄改為說明原因：`needs session`、`session gone`、`put off`、`broken off`、`maybe received` 或 `open failed`。清單下方對每個這樣的詞各有一行，說明該怎麼做；`your answer`、`when open`、`other account`、`needs restart`、`kept out` 與 `manual` 也一樣。擴充功能沒能接收的訊息是 `failed`，會留在清單上，直到你標記它；標記成 `unread` 會再試一次。"
   },
   "inbox/details/3": {
     "en": "Read, expired and failed messages are deleted after `inbox.finished_retention`.",
@@ -614,6 +614,14 @@
   "inbox/examples/3": {
     "en": "List at most 100 messages, ended ones included.",
     "to": "最多列出 100 則訊息，包含已結束的。"
+  },
+  "inbox/options/--from <sender>": {
+    "en": "only messages of this sender: a session's address, a folder, extension:<name> or person:<name>",
+    "to": "只列出這個寄件者的訊息：對話的位址、資料夾、extension:<name> 或 person:<name>"
+  },
+  "inbox/options/--unclaimed": {
+    "en": "only messages that nobody has",
+    "to": "只列出沒有對話收下的訊息"
   },
   "inbox read/help": {
     "en": "Show one message in full, with its state and history; reading it here changes nothing.",
@@ -1248,8 +1256,8 @@
     "to": "列出已安裝的擴充功能：自成一體、為 Nestbox 增加指令的程式，用 nestbox <name> <command> 執行。nestbox help <name> 顯示其中一個的指令。"
   },
   "extensions/details/1": {
-    "en": "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 minutes of its start or does not answer nestbox or writes to it without a pause, when the extension itself says that it does not work, when a message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the first hold up nothing else. The reason is the first of these that holds.",
-    "to": "擴充功能的所有指令都不能執行時（它的資料夾或需要的程式不見了、說明檔讀不了、某個設定沒有值）、它的背景服務連續 3 次在啟動後 10 分鐘內結束、不回應 Nestbox 或不停地對它輸出時、擴充功能自己回報不能運作時、有訊息或報告沒能交給它時，或某個指令因為需要較新的 Nestbox 而關閉時，狀態是 `problem`。除了第一種，其他都不影響其餘部分。原因欄顯示其中最先成立的一項。"
+    "en": "The state is `problem` when none of its commands can run (it is written for an interface that this nestbox does not serve, its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 minutes of its start or does not answer nestbox or writes to it without a pause, when the extension itself says that it does not work, when a message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the first hold up nothing else. The reason is the first of these that holds.",
+    "to": "擴充功能的所有指令都不能執行時（它是為這一版 Nestbox 不支援的介面寫的、它的資料夾或需要的程式不見了、說明檔讀不了、某個設定沒有值）、它的背景服務連續 3 次在啟動後 10 分鐘內結束、不回應 Nestbox 或不停地對它輸出時、擴充功能自己回報不能運作時、有訊息或報告沒能交給它時，或某個指令因為需要較新的 Nestbox 而關閉時，狀態是 `problem`。除了第一種，其他都不影響其餘部分。原因欄顯示其中最先成立的一項。"
   },
   "extensions/details/2": {
     "en": "The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), `stopped`, `off` (you turned it off or refused it), `held` (the folder it runs in gained it, and `nestbox extensions update` asks you about it), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.",
@@ -1270,6 +1278,10 @@
   "extensions/examples/2": {
     "en": "Add what each extension said of how it stands, and for each background service since when it runs and its last lines, or how it last ended.",
     "to": "另外列出每個擴充功能回報的狀況，以及每個背景服務從何時開始執行和最後幾行輸出，或它上次如何結束。"
+  },
+  "extensions/options/-v, --verbose": {
+    "en": "add what each extension said of how it stands, and each background service's last lines, or how it last ended",
+    "to": "加上每個擴充功能回報的狀況，以及每個背景服務最後幾行輸出，或它上次如何結束"
   },
   "extensions add/help": {
     "en": "Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its highest version tag (v1.2.0); a name alone is one that nestbox extensions available lists.",
@@ -1380,12 +1392,12 @@
     "to": "以說明檔裡有 `messages` 的已安裝擴充功能的身分，傳一則訊息進收件夾。由擴充功能的程式或你自己的腳本，以你的使用者身分執行，不需要終端機。"
   },
   "api send/details/1": {
-    "en": "The message goes to a folder you chose for the extension when you added it, or to a session of one; without `--to` it belongs to no folder, and `defaults.deliver` is looked at for it. A delivery item of the user's says whether, when and into which session it comes; otherwise it waits in the inbox. `--from` may be left out in a program nestbox runs for the extension. With `-` as its text, `--text` reads the text from standard input; without `--text` one JSON object with the same members is read from it.",
-    "to": "訊息送到你加入擴充功能時為它選的資料夾，或其中的一個對話；沒有 `--to` 時不屬於任何資料夾，由 `defaults.deliver` 決定。是否送進對話、什麼時候送、送進哪一個，由你設定的送達項目決定；沒有項目時在收件夾裡等著。由 Nestbox 為擴充功能執行的程式可以省略 `--from`。`--text` 的值是 `-` 時，從標準輸入讀取文字；沒有 `--text` 時，從標準輸入讀取一個欄位相同的 JSON 物件。"
+    "en": "The message goes to a folder you chose for the extension when you added it, or to a session of one; without `--to` it belongs to no folder, and `defaults.deliver` is looked at for it. A delivery item of the user's says whether, when and into which session it comes; otherwise it waits in the inbox. With `-` as its text, `--text` reads the text from standard input; without options one JSON object with the same fields is read from it. All tries of one command send one message, also where an answer was lost.",
+    "to": "訊息送到你加入擴充功能時為它選的資料夾，或其中的一個對話；沒有 `--to` 時不屬於任何資料夾，由 `defaults.deliver` 決定。是否送進對話、什麼時候送、送進哪一個，由你設定的送達項目決定；沒有項目時在收件夾裡等著。`--text` 的值是 `-` 時，從標準輸入讀取文字；沒有任何選項時，從標準輸入讀取一個欄位相同的 JSON 物件。一次指令不論試幾次都只送出一則訊息，回答遺失時也一樣。"
   },
   "api send/details/2": {
-    "en": "The exit code is 0 when the message was taken, 3 when it was refused, and 7 when it can be sent again later: nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.",
-    "to": "結束代碼 0 表示訊息已收下，3 表示被拒絕，7 表示可以晚點再送：Nestbox 正在重新啟動、擴充功能一分鐘內送了太多訊息，或收件夾已滿。"
+    "en": "An inbox extension, one whose manifest has inbox, brings in the message of one of its targets with `--from`, the target's address, and where known `--sender`, a JSON object with title, account_id, mail, device, host and sent_at, and `--group`. With `--reply-to` it is that target's answer to a message sent to it from this host.",
+    "to": "收件夾擴充功能（說明檔裡有 inbox 的擴充功能）用 `--from` 帶進它某個目標的訊息，值是那個目標的位址；已知時另外給 `--sender`（一個 JSON 物件，含 title、account_id、mail、device、host 與 sent_at）和 `--group`。加上 `--reply-to` 時，它是那個目標對這台主機寄給它的訊息的回覆。"
   },
   "api send/options/--text <text>": {
     "en": "the message's text; - reads it from standard input",
@@ -1396,8 +1408,8 @@
     "to": "為擴充功能選的一個資料夾，或其中的一個對話；省略時，訊息不屬於任何資料夾"
   },
   "api send/options/--reply-to <id>": {
-    "en": "the message this answers, sent to the extension by a session",
-    "to": "這則訊息要回覆的訊息，由對話傳給擴充功能的"
+    "en": "the message this answers, sent to the extension or to one of its targets",
+    "to": "這則訊息要回覆的訊息，也就是傳給擴充功能或它的某個目標的那一則"
   },
   "api send/options/--label <label>": {
     "en": "a label, for delivery items; it may be given more than once",
@@ -1414,6 +1426,42 @@
   "api send/examples/2": {
     "en": "Send to the folder notes, once for this id, valid for two days.",
     "to": "傳到資料夾 notes，這個編號只收一次，兩天內有效。"
+  },
+  "api send/details/3": {
+    "en": "In a program that nestbox runs for an extension the name may be left out.",
+    "to": "由 Nestbox 為擴充功能執行的程式可以省略名稱。"
+  },
+  "api send/details/4": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the message was taken, 2 for a usage error, 3 when it was refused, and 7 when it can be sent again later: nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示訊息已收下，2 表示用法錯誤，3 表示被拒絕，7 表示可以晚點再送：Nestbox 正在重新啟動、擴充功能一分鐘內送了太多訊息，或收件夾已滿。"
+  },
+  "api send/options/--title <title>": {
+    "en": "a few words by which you know the message again, one line of at most 100 characters",
+    "to": "幾個字的標題，讓你認得這則訊息；一行，最多 100 個字元"
+  },
+  "api send/options/--source-msg-id <own-id>": {
+    "en": "the extension's own id of the message; one id is taken once",
+    "to": "擴充功能自己給這則訊息的編號；同一個編號只收一次"
+  },
+  "api send/options/--expires-at <time>": {
+    "en": "when it expires unhandled: a time, or a duration from now",
+    "to": "沒有處理時何時過期：一個時間，或從現在起的一段時間"
+  },
+  "api send/options/--from <address>": {
+    "en": "an inbox extension's only: whose message it brings in, such as person:amy",
+    "to": "只供收件夾擴充功能使用：帶進來的是誰的訊息，例如 person:amy"
+  },
+  "api send/options/--sender <json>": {
+    "en": "an inbox extension's only: more about who wrote it",
+    "to": "只供收件夾擴充功能使用：寄件者的其他資料"
+  },
+  "api send/options/--group <name>": {
+    "en": "an inbox extension's only: the group it was sent to",
+    "to": "只供收件夾擴充功能使用：訊息原本送到的群組"
+  },
+  "api send/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
   },
   "report/help": {
     "en": "Show the report of this host as an extension that asks for it is given it, and which extensions get it. Nothing is sent.",
@@ -1459,53 +1507,45 @@
     "en": "Give the extension ship the last three days again.",
     "to": "把最近三天的報告再交給擴充功能 ship 一次。"
   },
-  "api send/details/3": {
-    "en": "An inbox extension, one whose manifest has inbox, writes a message from a person elsewhere with `--person`, a JSON object with the person's name and, where known, account_id, title, mail, device, host and sent_at; `--to` names the folder the person chose; without it the message belongs to none. With `--reply-to` it is that person's answer to a message sent to them from this host. Any other extension is refused with `--person`.",
-    "to": "收件夾擴充功能（說明檔裡有 inbox 的擴充功能）用 `--person` 寫入來自別處某個人的訊息：一個 JSON 物件，含這個人的名字，以及已知的 account_id、title、mail、device、host 與 sent_at；`--to` 是對方選的資料夾，沒有時這則訊息不屬於任何資料夾。加上 `--reply-to` 時，它是這個人對這台主機寄給他的訊息的回覆。其他擴充功能使用 `--person` 會被拒絕。"
-  },
   "api progress/help": {
-    "en": "Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, read, answered or failed, in any order, the last kept. Run by the extension's program.",
-    "to": "回報收件夾擴充功能送給某人或它的其他目標的訊息進展到哪裡：held、delivered、read、answered 或 failed，順序不限，保留最後一個。由擴充功能的程式執行。"
+    "en": "Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, unclaimed, read, answered or failed, in any order, the last kept. Run by the extension's program.",
+    "to": "回報收件夾擴充功能送給某人或它的其他目標的訊息進展到哪裡：held、delivered、unclaimed、read、answered 或 failed，順序不限，保留最後一個。由擴充功能的程式執行。"
   },
   "api progress/details/1": {
-    "en": "An extension of interface 2 gives `--message-id`, and `--extension` unless nestbox runs it; without options one JSON object with message_id, state and note is read from standard input, and the answer is that of the other requests, with --json the envelope `answer`. It has the state unclaimed too. One of interface 1 gives `--id` and `--from`, and has the state done.",
-    "to": "介面 2 的擴充功能給 `--message-id`，不是由 Nestbox 執行時還要給 `--extension`；沒有選項時，從標準輸入讀取一個有 message_id、state 和 note 的 JSON 物件，回答的形式和其他請求相同，加 --json 則是信封 `answer`。它另外有狀態 unclaimed。介面 1 的擴充功能給 `--id` 和 `--from`，另外有狀態 done。"
-  },
-  "api progress/details/2": {
     "en": "The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never brought into a conversation. `--note` is one line, cut at 300 characters.",
     "to": "寄出的對話用工具 inbox_sent_status 看到它，`nestbox inbox read` 與 `nestbox inbox` 的 JSON 以 remote 提供；它不會被帶進對話。`--note` 是一行文字，超過 300 個字元會截斷。"
   },
-  "api progress/options/--state <state>": {
-    "en": "held, delivered, unclaimed, read, answered or failed; for interface 1 done, and not unclaimed",
-    "to": "held、delivered、unclaimed、read、answered 或 failed；介面 1 有 done，沒有 unclaimed"
-  },
-  "api progress/options/--note <text>": {
-    "en": "one line said with it",
-    "to": "隨附的一行說明"
+  "api progress/details/2": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機。"
   },
   "api progress/examples/1": {
     "en": "Say that a message the extension relay carries has reached the person.",
     "to": "回報擴充功能 relay 送的一則訊息已送達對方。"
   },
-  "api progress/details/3": {
-    "en": "The exit code is 0 when it was kept, 2 for a usage error or a state outside the list, 3 when the message was not handed to this extension, and 7 when it can be sent again later.",
-    "to": "結束代碼 0 表示已保留，2 表示用法錯誤或狀態不在清單中，3 表示這則訊息沒有交給這個擴充功能，7 表示可以晚點再送。"
+  "api progress/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
   },
-  "api progress/options/--message-id <id>": {
+  "api progress/options/--message-id <message-id>": {
     "en": "the message, by the id of its item",
     "to": "訊息，以它的項目的編號指定"
   },
-  "api progress/options/--extension <name>": {
-    "en": "the inbox extension, by the name it is installed under",
-    "to": "收件夾擴充功能，用它安裝時的名稱"
+  "api progress/options/--state <held|delivered|unclaimed|read|answered|failed>": {
+    "en": "how far it has come; in any order, the last one counts, and until the first it is held",
+    "to": "進展到哪裡；順序不限，以最後一個為準，第一次回報之前是 held"
+  },
+  "api progress/options/--note <note>": {
+    "en": "more for the sender: one line, cut at 300 characters",
+    "to": "給寄件者的補充：一行，超過 300 個字元會截斷"
   },
   "api config/help": {
     "en": "Give an extension's program what you chose for the extension, its settings among them, and the targets it registered. Of a secret setting it says only whether it has a value.",
     "to": "把你替擴充功能選的內容交給它的程式，包括它的設定，以及它登記的目標。機密設定只說有沒有值。"
   },
   "api config/details/1": {
-    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.",
-    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機，供介面 2 的擴充功能使用。"
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機。"
   },
   "api config/options/--extension <name>": {
     "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
@@ -1524,8 +1564,8 @@
     "to": "名稱可以有任何文字的字母與數字、句點、底線和連字號，最多 64 個字元。有誤或重複的名稱會略過，並在回答中列出；其他的照常登記。沒有選項時，從標準輸入讀取一個有 scheme 和 targets 的 JSON 物件。"
   },
   "api targets/details/2": {
-    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.",
-    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機，供介面 2 的擴充功能使用。"
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機。"
   },
   "api targets/options/--scheme <scheme>": {
     "en": "one of the manifest's inbox.schemes",
@@ -1544,16 +1584,16 @@
     "to": "替收件夾擴充功能 relay 登記一個人，可以寫給 person:amy。"
   },
   "api ack/help": {
-    "en": "Say for an extension what became of the report it was handed: `done`, it was taken; `later` or `failed`, it was not, and nestbox makes it anew and tries again. The first word on a report counts.",
-    "to": "替擴充功能說明交給它的報告結果如何：`done` 表示已收下；`later` 或 `failed` 表示沒有，Nestbox 會重新產生報告再試一次。對一份報告以第一次的回覆為準。"
+    "en": "Say for an extension what became of an item or the report it was handed: `done`, it was taken; `later`, it is to be handed over again later; `failed`, it cannot be done. An item that failed is handed over once more, a report is made anew and tried again. The first word counts.",
+    "to": "替擴充功能說明交給它的項目或報告結果如何：`done` 表示已收下；`later` 表示稍後再交一次；`failed` 表示無法處理。失敗的項目會再交一次，報告則重新產生後再試。以第一次的回覆為準。"
   },
   "api ack/details/1": {
-    "en": "A program that nestbox runs says the same by its exit code; this is for one that knows before it ends. Once the program has ended nothing waits for a word any more, and it is refused. Without options one JSON object with id, outcome and reason is read from standard input.",
-    "to": "由 Nestbox 執行的程式用結束代碼表達同樣的意思；這個指令供在結束前就知道結果的程式使用。程式結束後就不再等待回覆，這時的回覆會被拒絕。沒有選項時，從標準輸入讀取一個有 id、outcome 和 reason 的 JSON 物件。"
+    "en": "A program that nestbox runs says the same by its exit code; this is for one that knows before it ends, and for one that asked with `nestbox api poll`. Once a program that nestbox ran has ended nothing waits for a word any more, and it is refused. Without options one JSON object with id, outcome and reason is read from standard input.",
+    "to": "由 Nestbox 執行的程式用結束代碼表達同樣的意思；這個指令供在結束前就知道結果的程式，以及用 `nestbox api poll` 取得項目的程式使用。由 Nestbox 執行的程式結束後就不再等待回覆，這時的回覆會被拒絕。沒有選項時，從標準輸入讀取一個有 id、outcome 和 reason 的 JSON 物件。"
   },
   "api ack/details/2": {
-    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.",
-    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機，供介面 2 的擴充功能使用。"
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機。"
   },
   "api ack/options/--id <id>": {
     "en": "the id of what it is about",
@@ -1572,16 +1612,16 @@
     "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
   },
   "api ack/examples/1": {
+    "en": "Say that the item with this id was taken.",
+    "to": "回報這個編號的項目已收下。"
+  },
+  "api ack/examples/2": {
     "en": "Say that the report with this id was taken.",
     "to": "回報這個編號的報告已收下。"
   },
-  "api ack/examples/2": {
+  "api ack/examples/3": {
     "en": "Have it handed over again later, and say why.",
     "to": "請 Nestbox 稍後再交一次，並說明原因。"
-  },
-  "inbox/options/--from <sender>": {
-    "en": "only messages of this sender: a session's address, a folder, extension:<name> or person:<name>",
-    "to": "只列出這個寄件者的訊息：對話的位址、資料夾、extension:<name> 或 person:<name>"
   },
   "inbox targets/help": {
     "en": "List whom a session can write to: this host's folders, then the targets that extensions registered.",
@@ -1599,12 +1639,244 @@
     "en": "List this host's folders and the targets that extensions registered.",
     "to": "列出這台主機的資料夾，以及各擴充功能登記的目標。"
   },
-  "extensions/options/-v, --verbose": {
-    "en": "add what each extension said of how it stands, and each background service's last lines, or how it last ended",
-    "to": "加上每個擴充功能回報的狀況，以及每個背景服務最後幾行輸出，或它上次如何結束"
+  "api status-of/help": {
+    "en": "Say how a message stands that the extension sent or brought in, by its id or by the extension's own id of it: unread, unclaimed and why, read, expired or failed, what nestbox does next with it, and the answer to it.",
+    "to": "說明擴充功能送出或帶進來的一則訊息目前的狀態，以訊息的編號或擴充功能自己的編號查詢：unread、unclaimed 與原因、read、expired 或 failed，Nestbox 接下來怎麼處理它，以及對它的回覆。"
   },
-  "inbox/options/--unclaimed": {
-    "en": "only messages that nobody has",
-    "to": "只列出沒有對話收下的訊息"
+  "api status-of/options/--message-id <message-id>": {
+    "en": "the message, by its id",
+    "to": "訊息，以它的編號指定"
+  },
+  "api status-of/options/--source-msg-id <source-msg-id>": {
+    "en": "or by the id that the extension gave it; one of the two is given",
+    "to": "或以擴充功能自己給它的編號指定；兩者給其中一個"
+  },
+  "api status-of/examples/1": {
+    "en": "Say how the message stands that was sent with this id of the extension's own.",
+    "to": "查詢以擴充功能自己的這個編號送出的訊息目前的狀態。"
+  },
+  "api status-of/details/1": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機。"
+  },
+  "api status-of/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
+  },
+  "api inbox-list/help": {
+    "en": "List the messages that are for the extension or one of its targets: the unread and the failed ones, the oldest first.",
+    "to": "列出給這個擴充功能或它的目標的訊息：未讀與失敗的，最舊的在前。"
+  },
+  "api inbox-list/details/1": {
+    "en": "With `--all` the ended ones too, the newest first. Without options nothing is read from standard input.",
+    "to": "加上 `--all` 也列出已結束的，最新的在前。沒有選項時，不會從標準輸入讀取任何內容。"
+  },
+  "api inbox-list/options/--state <unread|read|answered|expired|failed>": {
+    "en": "only those in this state; without it the unread and the failed ones",
+    "to": "只列出這個狀態的；省略時是未讀與失敗的"
+  },
+  "api inbox-list/options/--from <from>": {
+    "en": "only those of this sender, a folder's short name or a session's address",
+    "to": "只列出這個寄件者的：資料夾的短名，或對話的位址"
+  },
+  "api inbox-list/options/--all": {
+    "en": "the ended ones too",
+    "to": "也列出已結束的"
+  },
+  "api inbox-list/options/--since <since>": {
+    "en": "only those from then on",
+    "to": "只列出從那時起的"
+  },
+  "api inbox-list/options/--until <until>": {
+    "en": "only those up to then",
+    "to": "只列出到那時為止的"
+  },
+  "api inbox-list/options/--limit <limit>": {
+    "en": "how many at most, the newest; 0 for all",
+    "to": "最多幾則，取最新的；0 表示全部"
+  },
+  "api inbox-list/examples/1": {
+    "en": "List what waits for the extension notes.",
+    "to": "列出等著擴充功能 notes 的訊息。"
+  },
+  "api inbox-list/details/2": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機。"
+  },
+  "api inbox-list/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
+  },
+  "api inbox-read/help": {
+    "en": "Give one message for the extension whole. It changes nothing of the message.",
+    "to": "給出一則給擴充功能的訊息的全部內容。訊息本身不會有任何改變。"
+  },
+  "api inbox-read/examples/1": {
+    "en": "Read one message for the extension notes.",
+    "to": "讀取一則給擴充功能 notes 的訊息。"
+  },
+  "api inbox-read/details/1": {
+    "en": "It is a message whose receiver the extension is, or one of its targets; any other is not found.",
+    "to": "它必須是給這個擴充功能或它的某個目標的訊息；其他訊息一律回答找不到。"
+  },
+  "api inbox-read/details/2": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機。"
+  },
+  "api inbox-read/options/--message-id <message-id>": {
+    "en": "the message, by its id",
+    "to": "訊息，以它的編號指定"
+  },
+  "api inbox-read/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
+  },
+  "api inbox-claim/help": {
+    "en": "Take a message for the extension, which is then not handed over to it, and give it whole.",
+    "to": "替擴充功能收下一則訊息並給出全部內容；之後不會再把它交給擴充功能。"
+  },
+  "api inbox-claim/examples/1": {
+    "en": "Take one message, so that no program is run for it.",
+    "to": "收下一則訊息，讓 Nestbox 不再為它執行程式。"
+  },
+  "api inbox-claim/details/1": {
+    "en": "It is a message whose receiver the extension is, or one of its targets; any other is not found.",
+    "to": "它必須是給這個擴充功能或它的某個目標的訊息；其他訊息一律回答找不到。"
+  },
+  "api inbox-claim/details/2": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機。"
+  },
+  "api inbox-claim/options/--message-id <message-id>": {
+    "en": "the message, by its id",
+    "to": "訊息，以它的編號指定"
+  },
+  "api inbox-claim/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
+  },
+  "api inbox-mark/help": {
+    "en": "Mark a message for the extension: `read`, it is not handed over; `unread`, it is handed over again.",
+    "to": "標記一則給擴充功能的訊息：`read` 表示不再交給它；`unread` 表示會再交給它一次。"
+  },
+  "api inbox-mark/options/--state <read|unread>": {
+    "en": "read: it is not handed over; unread: it is handed over again",
+    "to": "read：不再交出；unread：會再交出一次"
+  },
+  "api inbox-mark/examples/1": {
+    "en": "Have one message handed over again.",
+    "to": "讓一則訊息再交出一次。"
+  },
+  "api inbox-mark/details/1": {
+    "en": "It is a message whose receiver the extension is, or one of its targets; any other is not found.",
+    "to": "它必須是給這個擴充功能或它的某個目標的訊息；其他訊息一律回答找不到。"
+  },
+  "api inbox-mark/details/2": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機。"
+  },
+  "api inbox-mark/options/--message-id <message-id>": {
+    "en": "the message, by its id",
+    "to": "訊息，以它的編號指定"
+  },
+  "api inbox-mark/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
+  },
+  "api inbox-reassign/help": {
+    "en": "Give a message for the extension to a folder that it may send to, or to a session there.",
+    "to": "把一則給擴充功能的訊息轉給它可以傳送的資料夾，或那裡的一個對話。"
+  },
+  "api inbox-reassign/options/--to <to>": {
+    "en": "the new receiver, one that the extension may send to",
+    "to": "新的收件者，必須是擴充功能可以傳送的對象"
+  },
+  "api inbox-reassign/examples/1": {
+    "en": "Give one message to the folder docs.",
+    "to": "把一則訊息轉給資料夾 docs。"
+  },
+  "api inbox-reassign/details/1": {
+    "en": "It is a message whose receiver the extension is, or one of its targets; any other is not found.",
+    "to": "它必須是給這個擴充功能或它的某個目標的訊息；其他訊息一律回答找不到。"
+  },
+  "api inbox-reassign/details/2": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機。"
+  },
+  "api inbox-reassign/options/--message-id <message-id>": {
+    "en": "the message, by its id",
+    "to": "訊息，以它的編號指定"
+  },
+  "api inbox-reassign/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
+  },
+  "api inbox-reply/help": {
+    "en": "Answer a message for the extension. The answer goes where the message came from.",
+    "to": "回覆一則給擴充功能的訊息。回覆會送到訊息的來處。"
+  },
+  "api inbox-reply/details/2": {
+    "en": "With `-` as its text, `--text` reads the text from standard input.",
+    "to": "`--text` 的值是 `-` 時，從標準輸入讀取文字。"
+  },
+  "api inbox-reply/options/--message-id <message-id>": {
+    "en": "the message it answers, by its id",
+    "to": "要回覆的訊息，以它的編號指定"
+  },
+  "api inbox-reply/options/--title <title>": {
+    "en": "as in send",
+    "to": "和 send 的相同"
+  },
+  "api inbox-reply/options/--text <text>": {
+    "en": "the answer",
+    "to": "回覆的內容"
+  },
+  "api inbox-reply/examples/1": {
+    "en": "Answer one message.",
+    "to": "回覆一則訊息。"
+  },
+  "api inbox-reply/details/1": {
+    "en": "It is a message whose receiver the extension is, or one of its targets; any other is not found.",
+    "to": "它必須是給這個擴充功能或它的某個目標的訊息；其他訊息一律回答找不到。"
+  },
+  "api inbox-reply/details/3": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機。"
+  },
+  "api inbox-reply/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
+  },
+  "api poll/help": {
+    "en": "Give an extension's program the items of the entries of its manifest that have no run, in the order in which they arrived: messages, replies, new states of its own messages and events of nestbox. Without `wait` it answers at once, also with none.",
+    "to": "把說明檔中沒有 run 的項目所收的內容，依到達的順序交給擴充功能的程式：訊息、回覆、它自己訊息的新狀態，以及 Nestbox 的事件。沒有 `wait` 時立即回答，沒有內容時也一樣。"
+  },
+  "api poll/details/1": {
+    "en": "Say with `nestbox api ack` what became of each; one that was not acknowledged is given again to whoever asks next. Two that ask at the same time are not given the same. After a `later` nothing that came after that item is given until it was taken.",
+    "to": "用 `nestbox api ack` 說明每一項的結果；沒有確認的，會再交給下一個來要的程式。同時來要的兩個程式不會拿到相同的項目。某一項回覆 `later` 之後，在它被收下之前，不會交出排在它後面的項目。"
+  },
+  "api poll/options/--wait <wait>": {
+    "en": "how long to wait for an item when there is none, at most 2 minutes; without it not at all",
+    "to": "沒有項目時等待多久，最多 2 分鐘；省略時不等待"
+  },
+  "api poll/options/--limit <limit>": {
+    "en": "how many items at most, 1 without it and 32 at the most",
+    "to": "最多幾個項目；省略時是 1，最多 32"
+  },
+  "api poll/examples/1": {
+    "en": "Give a script the oldest item that waits for the extension notes, if there is one.",
+    "to": "把等著擴充功能 notes 的最舊一項交給腳本，有的話。"
+  },
+  "api poll/examples/2": {
+    "en": "Give it up to ten, and wait up to two minutes for the first.",
+    "to": "最多給十項，並且最多等兩分鐘，直到有第一項。"
+  },
+  "api poll/details/2": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機。"
+  },
+  "api poll/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
   }
 }

@@ -41,13 +41,13 @@ Remote Control 讓你從 Claude App 使用電腦上的 Claude Code 對話；Nest
 - **由主機入口設定其他資料夾**：在手機上加入、停用、設定到期或移除資料夾。
 - **每項一個指令，涵蓋整台主機**：生效中的設定、用量、對話及其上下文用量。
 - **主機上的收件夾**：傳給資料夾的任務會留在收件夾，直到那裡的對話讀取它；哪些訊息自動送進對話，由你設定。
-- **自己的指令**：[擴充功能（英文）](docs/extensions.md)為 Nestbox 增加指令，也為它的對話增加工具，並能和對話互傳訊息。
+- **自己的指令**：[擴充功能（英文）](docs/extensions.md)為 Nestbox 增加指令，也為它的對話增加工具，能和對話互傳訊息，也能接收 Nestbox 的事件。
 
 ## 它不是什麼
 
 - **不是 Claude Code 的替代品。** 它的對話是完整的 Claude Code，權限模式與沙箱照你自己的設定。
 - **不會在你不知情時改設定。** 資料夾清單、啟動選項與它代寫的 Claude Code 設定，要你允許後才變更；工具改名的更新只會在你的權限規則裡，於舊名稱旁加上新名稱。
-- **不是通知工具。** 它沒有自己的推播或郵件；你從狀態與事件得知狀況。
+- **不是通知工具。** 它沒有自己的推播或郵件；你從狀態與事件得知狀況。擴充功能可以接收你允許的[事件（英文）](docs/extensions.md#events-of-nestbox)，再轉送出去。
 
 它會為每個資料夾的服務加上它的工具、一份設定檔與啟動選項，並關閉那裡 Claude Code 自己的更新器；[限制（英文）](docs/limits.md)說明這帶來的影響。
 
@@ -149,6 +149,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 - Nestbox 開的每個對話都有它的 [MCP 工具](https://kitsprout.github.io/nestbox/zh-TW/mcp/)：狀態、事件、設定、對話、用量與收件夾。
 - 你在 Nestbox 之外自己開的對話，執行 `nestbox settings set plugin.by_hand on` 並確認後，在清單內的資料夾有其中大部分工具，在其他地方只有查詢。
 - 可以在對話裡說明哪些訊息要進到那裡，例如「把 docs 傳來的訊息帶進來」；變更之前，Claude Code 會先問你。
+- 沒有對話收下的訊息，以及需要你處理的事件，可以在你自己的回合裡顯示：設定 [`inbox.notice.way`（英文）](docs/settings.md#inboxnoticeway)與 [`events.notice.way`（英文）](docs/settings.md#eventsnoticeway)，預設關閉。
 - 擴充功能的查詢在那裡也是工具；它的動作則在你允許的地方才是；會收訊息的擴充功能，則用工具 `inbox_send` 傳訊息給它。
 - 其他設定的變更，只有主機入口或終端機能提出；在對話裡，不論變更或還原，Claude Code 都會先問你。
 - 在終端機上，`nestbox changes confirm <id>` 確認一項變更，`nestbox changes revert <id>` 還原一項已套用的變更。

@@ -1,8 +1,21 @@
 # Writing an extension
 
-An extension is a program of your own that adds commands to Nestbox, `nestbox <name> <command>`, exchanges [messages](#messages) with its sessions, or both. Nestbox shows its commands in `nestbox help`, checks their arguments, lays out their rows as a table or as JSON, and offers them to Claude Code sessions as MCP tools. It needs a manifest, `nestbox-extension.json`, and the program the manifest names: a shell script, or any other program that can run on its own.
+An extension is a program of your own that adds commands to Nestbox, `nestbox <name> <command>`, exchanges [messages](#messages) with its sessions, or both; it can also be given [Nestbox's events](#events-of-nestbox) and the [report of this computer](#the-report-of-this-computer). Nestbox shows its commands in `nestbox help`, checks their arguments, lays out their rows as a table or as JSON, and offers them to Claude Code sessions as MCP tools. It needs a manifest, `nestbox-extension.json`, and the program the manifest names: a shell script, or any other program that can run on its own.
 
 [`examples/extensions/notes`](../examples/extensions/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes. [`examples/extensions/sample`](../examples/extensions/sample) is one in Python with a package, which Nestbox prepares with uv or pip. [`examples/extensions/post-report`](../examples/extensions/post-report) sends the [report of this computer](#the-report-of-this-computer) to an address. [`examples/extensions/jobs`](../examples/extensions/jobs) runs a script when a session sends it a message, and answers with the result. [`examples/extensions/relay`](../examples/extensions/relay) carries messages to people and back, by a service with a channel and a shared folder. [Designing an extension](extension-design.md) covers the choices around the fields: kinds, output, and calls from Claude Code.
+
+## Words
+
+| Word | Means |
+| --- | --- |
+| folder | a folder that the user listed in Nestbox, by its short name such as `docs`. Nestbox keeps a service of Claude Code Remote Control running for it |
+| entry | Nestbox's own folder on the computer, from whose sessions the others are set up; its short name is `entry` |
+| session | a Claude Code conversation in a folder; its address is such as `docs/3` |
+| inbox | where messages for folders, sessions and extensions wait, on the computer's disk |
+| delivery list | the user's rules by which a message comes from the inbox into a session by itself: whose, into which session and when. `folder.deliver` is that of a folder, `entry.deliver` that of the entry, `defaults.deliver` the host's, for folders without one of their own and for messages of no folder |
+| event | what Nestbox recorded about itself or a folder, such as a login that ends soon ([events.md](events.md)) |
+| item | what Nestbox hands to an extension: a message, a reply, the state of a message of its own, or an event |
+| host, computer | the same: the one that Nestbox runs on |
 
 ## Extension or MCP server
 
@@ -96,7 +109,7 @@ At install the user chooses, for each action, whether Claude may run it: in ever
 
 ## Running
 
-`run` is the program and its first words, started without a shell. `./` at the start of an item names the extension's folder; a first item without a path is looked up in PATH. Nestbox appends the options given, as `--<name> <value>` or, for a switch that is on, `--<name>` alone; then, when there are arguments, `--` and the arguments, a path made absolute. The working folder is the caller's; for a message or a report, which Nestbox hands over by itself, it is the extension's data folder. In a tool call the program gets no input; at a terminal it reads the terminal, so an action can ask a question.
+`run` is the program and its first words, started without a shell. `./` at the start of an item names the extension's folder; a first item without a path is looked up in PATH. Nestbox appends the options given, as `--<name> <value>` or, for a switch that is on, `--<name>` alone; then, when there are arguments, `--` and the arguments, a path made absolute. The working folder is the caller's; for what Nestbox runs by itself, as for a message, a report or the background service, it is the extension's data folder. In a tool call the program gets no input; at a terminal it reads the terminal, so an action can ask a question.
 
 It also gets the arguments and options in variables, all but a `many` argument, and the settings, which are in variables only. So a script that only Nestbox runs need not read its command line, unless it has a `many` argument:
 
@@ -181,9 +194,23 @@ An extension can send messages to the sessions of Nestbox's services and take me
 One of the two is enough. `add`, `set`, `update` and `remove` of an extension with `messages` need Nestbox running; without it they change nothing and say so. In the menu the user chooses, the first three only where the manifest has `send`:
 
 - which folders it sends to; there is no default, so one has to be ticked. The entry is one of them;
-- how its messages come into the sessions there (`Message delivery`): `Manual`, the default, where they wait until they are asked for; `Next turn`, when the user next speaks there; `Automatic`, as they arrive: an idle session begins a turn with them, one at work takes them at its next step; `Scheduled`, together at every 15 minutes, 30 minutes or hour, or at times of day (`Delivery timing`), in a turn of their own; or `Ask first`, where the session asks the user whether to bring them in. With every way but `Manual` the row `Session` names the session they come into: the one that a message is for, one of a folder it sends to, or with `Automatic` and `Scheduled` a new one. The answer is an item for the extension in the delivery lists of those folders (`folder.deliver`) and of the host (`defaults.deliver`), where a message that it sends without `--to` is looked up; a folder that takes the host's list goes on doing so where the host's new item does the same there; else it gets a copy of its own, and the answer says so. A named session holds for the host's list and its own folder's. What is picked in a row is written to all of these lists; a row left alone changes none of the lists that the extension had already, `differs by folder` stands where they differ, and a folder that is ticked anew gets what is shown, `Manual` where the ways differ. The answer names each list that was changed. What it sends to a folder alone waits in the inbox while no session of that folder is named, and what it sends without `--to` while none is named at all. Each turn that a message starts spends usage, and the menu says where a folder's permission mode stops such a turn at a permission question (`default`) or denies the question (`dontAsk`);
+- how its messages come into the sessions there (`Message delivery`):
+  - `Manual`, the default: they wait until they are asked for;
+  - `Next turn`: when the user next speaks there;
+  - `Automatic`: as they arrive; an idle session begins a turn with them, one at work takes them at its next step;
+  - `Scheduled`: together, in a turn of their own, every 15 minutes, 30 minutes or hour, or at times of day (`Delivery timing`);
+  - `Ask first`: the session asks the user whether to bring them in.
+
+  Each turn that a message starts spends usage, and the menu says where a folder's permission mode stops such a turn at a permission question (`default`) or denies the question (`dontAsk`);
+- with every way but `Manual`, the session they come into (`Session`): the one that a message is for, one of a folder it sends to, or with `Automatic` and `Scheduled` a new one. While none is named, what it sends to a folder alone waits in the inbox, and so does what it sends without `--to`;
 - how Claude takes them: as information only, the default; with words the user writes, such as "find out why and tell me"; or as requests to act on. This counts for the messages it sends with `--to` or without a receiver; a reply to a session's message, sent with `--reply-to`, always comes in as information, so that words such as "run build" do not run it again at each result. One message can be lowered to information only with `--handling data`, as an answer to someone else that should not be taken as a request; never raised above the user's choice;
 - which folders' sessions may send it messages: all, unless changed.
+
+What the user chooses of the delivery is kept as an item for the extension in the delivery lists of the ticked folders (`folder.deliver`) and of the host (`defaults.deliver`), where a message that it sends without `--to` is looked up:
+
+- A folder that takes the host's list goes on doing so where the host's new item does the same there; else it gets a copy of its own. The answer names each list that was changed.
+- A named session holds for the host's list and its own folder's.
+- What is picked in a row is written to all of these lists; a row left alone changes none of the lists that the extension had already. `differs by folder` stands where they differ. A folder that is ticked anew gets what is shown, `Manual` where the ways differ.
 
 So give an extension that answers messages a `send` too. Without one nobody is asked where its messages come in, and an answer waits in the inbox unless an item of that folder's delivery list is for it or for every message.
 
@@ -233,6 +260,20 @@ With `run` in the entry Nestbox runs that program once for each item, by the fir
 At the end of its time the program and all it started get SIGTERM, and SIGKILL as soon as the program has ended, at the latest five seconds later.
 
 **An item can be handed over twice**, after an error, at the end of its time or when Nestbox was restarted during the run; after a restart the first run may still be going on. When a second run would do harm, note the `id` before you begin; `jobs` shows how: it notes the item, keeps the answer, and a second time only sends the answer again.
+
+### Events of Nestbox
+
+An extension can be given the events that need the user, such as a folder that stays offline, and tell a person by a way that Nestbox does not have:
+
+```json
+"messages": {
+  "subscribe": [
+    { "kind": "event", "code": ["folder_down", "login_expiring"], "state": ["open", "closed"], "run": ["./src/notify.sh"] }
+  ]
+}
+```
+
+The program is run when such an event opens and, with `closed` in `state`, again when its cause is over. `NESTBOX_EXT_ITEM_TEXT` is a sentence that stands on its own, `NESTBOX_EXT_ITEM_CODE` the code, `NESTBOX_EXT_ITEM_FOLDER` the folder where it is about one, and `NESTBOX_EXT_ITEM_STATE` is `open` or `closed`. The user sees the codes before the extension is added, and turns single ones off in the menu (`Gets these events`). [Event codes](#event-codes) lists those that can be named.
 
 ## Inbox extensions
 
@@ -368,7 +409,7 @@ Nestbox runs the commands of an extension, with their settings and their environ
 
 ### From interface 1 to 2
 
-Nestbox before 0.5.0 served interface 1, and no later version does. `nestbox extensions check` and `add` refuse such an extension, and an installed one has the state `problem`: nothing of it is run, its settings, choices and data stay, and what is sent to it waits in the inbox. `nestbox extensions update <name>` brings a version of it for interface 2, which goes on with all of that and is given what waited, in the form of 2. With the number to `2`, change this:
+Nestbox before 0.5.0 served interface 1, and no later version does. `nestbox extensions check` and `add` refuse such an extension, and an installed one has the state `problem`: nothing of it is run, its settings, choices and data stay, and what is sent to it waits in the inbox. `nestbox extensions update <name>` brings a version of it for interface 2, which goes on with all of that and is given what waited, in the form of 2. A Nestbox before 0.5.0 refuses that version when it is updated to, and keeps the one in use. To write it, set `interface` to `2` and change this:
 
 | Interface 1 | Interface 2 |
 | --- | --- |
@@ -751,7 +792,7 @@ An event is `closed` once its cause has cleared, whether the user marked it hand
 
 ### What crosses
 
-This part is the contract, so that an extension can be written against it. Of what crosses this version of Nestbox hands over an `item` and the `report` to a program or on the channel of a service, answers every request, and takes `health` and `page` on a channel; this version does not run the rest.
+This part is the contract, so that an extension can be written against it. This version of Nestbox runs all of it.
 
 Everything that crosses between Nestbox and an extension is an envelope: one JSON object in UTF-8 with these three fields and those of its type beside them.
 
