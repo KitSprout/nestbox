@@ -214,16 +214,16 @@ func (m *Module) readRecords(tx *store.Tx) ([]records.SessionRecord, error) {
 		var r records.SessionRecord
 		var c, u, e int64
 		var list string
-		var gone bool
 		if err := rows.Scan(&r.ID, &r.LocalID, &r.Address, &r.Folder, &r.Title, &r.Kind, &r.State, &r.Transcript, &r.Claude, &r.Mode, &c, &u, &e,
-			&r.Organization, &list, &r.OpenAtStop, &gone); err != nil {
+			&r.Organization, &list, &r.OpenAtStop, &r.BackendGone); err != nil {
 			return nil, err
 		}
 		if list != "" {
 			_ = json.Unmarshal([]byte(list), &r.Turns)
 		}
 		r.OpenAtStop = r.OpenAtStop || r.State == stateActive
-		r.Active, r.Gone = r.State == stateActive, r.State == stateArchived || r.State == stateFolderRemoved || r.State == stateEnded && gone
+		r.BackendGone = r.BackendGone && r.State == stateEnded
+		r.Active, r.Gone = r.State == stateActive, r.State == stateArchived || r.State == stateFolderRemoved || r.BackendGone
 		if _, runs := m.handPIDs[r.ID]; !runs && !(r.Kind == kindBackground && r.Active) {
 			r.Claude = ""
 		}

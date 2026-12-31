@@ -362,6 +362,18 @@ func (w *world) end(id string) {
 	w.h.Settle()
 }
 
+// lose ends a session that the backend has no more, as sessions does.
+func (w *world) lose(id string) {
+	for i := range w.sessions {
+		if s := &w.sessions[i]; s.ID == id {
+			s.Active, s.State, s.Ended, s.Gone, s.BackendGone = false, "ended", w.c.Now(), true, true
+			s.Turns = s.Turns.Leaves(w.c.Now(), w.status[id] == "waiting")
+		}
+	}
+	w.c.Publish(facts.SetSession(id, nil))
+	w.h.Settle()
+}
+
 // stop ends a session that Claude Code can resume, as its service's stop
 // does; resume opens it again under its id and address.
 func (w *world) stop(id string)   { w.runs(id, false) }
