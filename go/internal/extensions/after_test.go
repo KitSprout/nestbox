@@ -96,6 +96,8 @@ func TestAnExtensionThatCannotBeBroughtBackSaysWhy(t *testing.T) {
 		"the newest does not either": {twoCommands + lacks, "notes stays at version 1.0.0: needs nestbox 0.9.0 or newer; this is 0.5.0. Run 'nestbox extensions update notes'."},
 		"a new action": {strings.Replace(twoCommands, adds, adds+", "+drops, 1),
 			"notes stays at version 1.0.0: version 1.1.0 brings something to decide (Claude can drop a note). Run 'nestbox extensions update notes'."},
+		"an action is a query": {strings.Replace(twoCommands, `"kind": "action"`, `"kind": "query"`, 1),
+			`notes stays at version 1.0.0: version 1.1.0 brings something to decide (Claude can run "add" in every conversation; until now it was yours to allow). Run 'nestbox extensions update notes'.`},
 		"it may do more":        {twoCommands + `, "report": {"every": "6h", "run": ["./go.sh"]}`, "notes stays at version 1.0.0: version 1.1.0 brings something to decide ("},
 		"its preparation fails": {twoCommands + `, "environment": [{"name": "plain", "setup": ["false"]}]`, "notes stays at version 1.0.0: version 1.1.0: "},
 	} {

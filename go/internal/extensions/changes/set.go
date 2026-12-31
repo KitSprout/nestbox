@@ -113,9 +113,14 @@ func dropped(r extform.Record, m *manifest.Manifest) []string {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.Allowed)) {
-		if _, ok := left.Allowed[name]; !ok {
-			out = append(out, fmt.Sprintf("Dropped: what was chosen for the action %q, which it no longer has", name))
+		if _, ok := left.Allowed[name]; ok {
+			continue
 		}
+		why := "which it no longer has"
+		if c, still := m.Command(name); still {
+			why = "which is a " + c.Kind + " now"
+		}
+		out = append(out, fmt.Sprintf("Dropped: what was chosen for the action %q, %s", name, why))
 	}
 	if r.Fetch != nil && left.Fetch == nil {
 		out = append(out, "Dropped: what was chosen for when it looks for messages, which it no longer does")
@@ -153,7 +158,8 @@ func (m *Module) grants(now extform.Row, x, y *extform.Installed) []string {
 		add("Gets these events of nestbox, which it did not before: " + strings.Join(codes, ", "))
 	}
 	var before []string
-	if was := extform.AgreedTo(now.Record, now.Manifest, x.Manifest); was != nil {
+	was := extform.AgreedTo(now.Record, now.Manifest, x.Manifest)
+	if was != nil {
 		before = extform.Permissions(was)
 	} else if s := now.Messages; s != nil && x.Manifest.Messages != nil {
 		before = extform.Permissions(&manifest.Manifest{Messages: &manifest.Messages{Send: x.Manifest.Messages.Send, Subscribe: s.Subscribe}, Inbox: s.Inbox})
@@ -163,6 +169,9 @@ func (m *Module) grants(now extform.Row, x, y *extform.Installed) []string {
 		if l != service && (x.Manifest.Fetch == nil || l != extform.FetchText(x.Manifest.Fetch.Timing.Every)) && (x.Manifest.Report == nil || l != extform.ReportText(x.Manifest.Report.Proposed())) && !slices.Contains(before, l) {
 			add(l)
 		}
+	}
+	for _, l := range extform.FreeNow(now.Record, was, x.Manifest) {
+		add(l)
 	}
 	return out
 }

@@ -365,7 +365,7 @@ $ nestbox extensions update weather          # to the highest tag
 $ nestbox extensions update weather --back   # back to the version before, with its data
 ```
 
-Nestbox fetches it with the `git` program, so a private repository works with the user's own access. An update keeps the settings and choices, and asks only for what is new; one that fails the check leaves the old version in use. While its data is copied nothing of the extension runs: its service is stopped, a command that is running is waited for, and one typed then waits for some seconds; a command that does not end leaves the old version in use too.
+Nestbox fetches it with the `git` program, so a private repository works with the user's own access. An update keeps the settings and choices, and asks only for what is new, a command that was an `action` or a `change` and is a `query` now among it, since Claude can run that in every conversation; one that fails the check leaves the old version in use. While its data is copied nothing of the extension runs: its service is stopped, a command that is running is waited for, and one typed then waits for some seconds; a command that does not end leaves the old version in use too.
 
 ### The list of extensions
 

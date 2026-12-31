@@ -1119,3 +1119,39 @@ func TestAnExtensionNamedAsACommandOfNestboxsRestsAndIsTold(t *testing.T) {
 		t.Errorf("open at the start with no such extension: %q", got)
 	}
 }
+
+// A command that was the user's to run, or to allow, and is a query now is asked for: in the
+// entry as a permission, and once agreed to not again.
+func TestACommandThatBecameAQueryIsAskedFor(t *testing.T) {
+	t.Parallel()
+	const service = `"service": {"run": ["sh", "-c", "sleep 1000"]}`
+	command := func(kind string) string {
+		return `, "commands": [` + goes + `, {"name": "wipe", "kind": "` + kind + `", "brief": "delete all notes", "run": ["./go.sh"]}], ` + service
+	}
+	const line = "\nPermission: Claude can run \"wipe\" in every conversation; until now it was yours to allow\n"
+	for kind, drops := range map[string]string{"action": "\nDropped: what was chosen for the action \"wipe\", which is a query now\n", "change": ""} {
+		r := newRepo(t)
+		r.tag("1.0.0", command(kind))
+		w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
+			r.place(lay, "1.0.0")
+			rec := extform.Record{Source: extform.Source{Kind: extform.FromGit, Address: r.address()}, Version: "1.0.0", ServiceAsked: true}
+			if kind == "action" {
+				rec.Allowed = map[string]extform.Allowed{"wipe": {}} // the user said no
+			}
+			save(t, lay, "notes", rec)
+		})
+		r.tag("1.1.0", command("query"))
+		p, e := w.propose(extform.KindUpdate, `{"extension":"notes"}`)
+		if e != nil || !strings.Contains(p.Statement, line) || !strings.Contains(p.Statement, drops) || kind == "change" && strings.Contains(p.Statement, "Dropped") {
+			t.Fatalf("%s: %+v\n%s", kind, e, p.Statement)
+		}
+		w.Confirm("e", p.ID)
+		if row := w.row("notes"); row.Version != "1.1.0" {
+			t.Fatalf("%s: %+v", kind, w.state(p.ID))
+		}
+		r.tag("1.2.0", command("query"))
+		if p, e := w.propose(extform.KindUpdate, `{"extension":"notes"}`); e != nil || strings.Contains(p.Statement, "Permission:") {
+			t.Errorf("%s, the update after it: %+v\n%s", kind, e, p.Statement)
+		}
+	}
+}

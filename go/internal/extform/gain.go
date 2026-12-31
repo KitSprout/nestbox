@@ -1,6 +1,7 @@
 package extform
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -116,7 +117,29 @@ func Gain(x *Installed, was, m *manifest.Manifest) Gained {
 			g.Permissions = append(g.Permissions, l)
 		}
 	}
+	g.Permissions = append(g.Permissions, FreeNow(x.Record, was, m)...)
 	return g
+}
+
+// FreeNow has a line for each command that the user alone ran, or let Claude run, and that
+// Claude can run everywhere by the manifest m, since it is a query there. r is what was
+// chosen, was the manifest that the user agreed to last, nil when that does not read.
+func FreeNow(r Record, was, m *manifest.Manifest) []string {
+	var out []string
+	for _, c := range m.Commands {
+		if c.Kind != manifest.Query || c.Disabled != "" {
+			continue
+		}
+		_, yours := r.Allowed[c.Name]
+		if was != nil && !yours {
+			before, had := was.Command(c.Name)
+			yours = had && before.Kind != manifest.Query
+		}
+		if yours {
+			out = append(out, fmt.Sprintf("Claude can run %q in every conversation; until now it was yours to allow", c.Name))
+		}
+	}
+	return out
 }
 
 // GainMessages is what the user chose for an extension's messages, old, nil when it

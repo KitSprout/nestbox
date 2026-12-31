@@ -846,7 +846,8 @@ func TestWhatIsNotAskedForAnyMoreIsDroppedAndNothingMissingHoldsUpAnother(t *tes
 	w.edit(`{"name": "put", "kind": "action"`, `{"name": "put", "kind": "query"`)
 	w.edit(`"report": {"every": "6h", "run": ["sh"]}, `, "")
 	p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
-	if e != nil || !strings.Contains(p.Statement, "\nDropped: what was chosen for the action \"put\", which it no longer has\n") ||
+	if e != nil || !strings.Contains(p.Statement, "\nDropped: what was chosen for the action \"put\", which is a query now\n") ||
+		!strings.Contains(p.Statement, "\nPermission: Claude can run \"put\" in every conversation; until now it was yours to allow\n") ||
 		!strings.Contains(p.Statement, "\nDropped: what was chosen for its report, which it no longer asks for\n") {
 		t.Fatalf("%+v\n%s", e, p.Statement)
 	}
