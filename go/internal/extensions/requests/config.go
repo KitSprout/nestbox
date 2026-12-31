@@ -14,7 +14,10 @@ import (
 func deliverOf(ways map[string]extform.Way) map[string]envelope.Deliver {
 	var out map[string]envelope.Deliver
 	for list, w := range ways {
-		d := envelope.Deliver{Way: w.Way, Session: w.Session}
+		d := envelope.Deliver{Way: w.Way}
+		if w.Session != nil {
+			d.Session = *w.Session
+		}
 		if b, err := json.Marshal(w.Timing); err == nil && len(w.Timing) > 0 {
 			var t envelope.Timing
 			if json.Unmarshal(b, &t) == nil {

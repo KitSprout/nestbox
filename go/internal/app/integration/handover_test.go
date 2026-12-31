@@ -214,3 +214,96 @@ func TestAnExtensionOfTheContractIsGivenWhatIsWrittenToItAndToItsTargets(t *test
 	}
 	m.stopSystemService()
 }
+
+// An extension with targets that are no people is written to, answers, and brings in what is
+// written to it elsewhere, all by nestbox's own commands. A message whose answer was lost, sent
+// again, is one, also after a restart. Removed, its own messages stay and cannot be answered.
+func TestAnExtensionOfTheContractBringsInAndAnswersForItsTargets(t *testing.T) {
+	scenario(t)
+	m, records, session := sessionHost(t)
+	m.waitEntryOnline("online", isOnline)
+	_, pids := folderServices(t, m, records, "web")
+	dir := filepath.Join(m.home, "desk")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for file, text := range map[string]string{
+		"nestbox-extension.json": `{"interface": 2, "name": "desk", "version": "1.0.0", "brief": "keep tickets",
+			"messages": {"send": "what is written in a ticket", "subscribe": [{"kind": "message", "run": ["./take.sh"]}, {"kind": "reply", "run": ["./reply.sh"]}]},
+			"inbox": {"schemes": [{"scheme": "ticket", "names": ["ticket", "tickets"]}]}}`,
+		"take.sh":  fmt.Sprintf("#!/bin/sh\nexec '%s' api send --from ticket:42 --reply-to \"$NESTBOX_EXT_ITEM_ID\" --text \"noted: $NESTBOX_EXT_ITEM_TEXT\" >> said 2>&1\n", m.p.exe),
+		"reply.sh": "#!/bin/sh\ncat >> replies\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The folder web is ticked, then it is added.
+	m.termAnswer = "\r\r" + menuDown + " \r" + strings.Repeat(menuDown, 4) + "\r"
+	if out, code := m.onTerminal("extensions", "add", dir); code != 0 || !strings.Contains(out, "desk was added") {
+		t.Fatalf("add: exit %d\n%s", code, out)
+	}
+	m.termAnswer = ""
+	m.confirmAtTerminal("settings", "set", "folder.deliver", `[{way = "next_turn"}]`, "--folder", "web")
+	api := func(code int, args ...string) string {
+		t.Helper()
+		r := m.command(append([]string{"api"}, append(args, "--extension", "desk")...)...)
+		if r.code != code {
+			t.Fatalf("%q: exit %d\n%s%s", args, r.code, r.stdout, r.stderr)
+		}
+		return r.stdout + r.stderr
+	}
+	api(0, "targets", "--scheme", "ticket", "--targets", `[{"name": "42", "title": "The printer"}]`)
+	tool := func(name string, args map[string]any) (string, bool) {
+		t.Helper()
+		return toolText(t, ask(t, session, pids["web"], fmt.Sprintf("web-%s-%d", name, dropSeq.Add(1)), call(1, name, args))[1])
+	}
+	hookAs(t, session, pids["web"], "SessionStart", "local-web")
+	text, _ := tool("inbox_send", map[string]any{"to": "ticket:42", "text": "paper jam"})
+	sent := reMsg.FindString(text)
+	if !within(commandTime, func() bool { return m.inboxState(sent) == "answered" }) {
+		b, _ := os.ReadFile(m.data("extensions", "desk", "data", "said"))
+		t.Fatalf("the message is %s\n%s\n%s", m.inboxState(sent), b, m.logLines("inbox.handover"))
+	}
+	if out := hookAs(t, session, pids["web"], "UserPromptSubmit", "local-web"); !strings.Contains(out, "noted: paper jam") || !strings.Contains(out, "from ticket:42") {
+		t.Errorf("the answer did not come in: %s", out)
+	}
+
+	brought := []string{"send", "--from", "ticket:42", "--sender", `{"title": "The printer", "device": "third floor"}`, "--to", "web", "--source-msg-id", "t-1", "--text", "out of ink"}
+	own := reMsg.FindString(api(0, brought...))
+	m.command("restart", "--all")
+	if again := api(0, brought...); !strings.Contains(again, own) || !strings.Contains(again, "taken before") {
+		t.Errorf("sent again: %s", again)
+	}
+	if out := api(3, "send", "--to", "attic", "--text", "x"); !strings.Contains(out, "desk may not write to attic") {
+		t.Errorf("to a folder that is not there: %s", out)
+	}
+	if out := m.command("inbox", "read", own).stdout; !strings.Contains(out, "The printer (via desk, third floor)") {
+		t.Errorf("read:\n%s", out)
+	}
+	if _, isErr := tool("inbox_reply", map[string]any{"id": own, "text": "ordered"}); isErr {
+		t.Error("it could not be answered")
+	}
+	if !within(commandTime, func() bool {
+		b, _ := os.ReadFile(m.data("extensions", "desk", "data", "replies"))
+		return strings.Contains(string(b), `"source_msg_id":"t-1"`) && !strings.Contains(string(b), `"from"`)
+	}) {
+		t.Errorf("the reply was not handed over\n%s", m.logLines("inbox.handover"))
+	}
+	if out := api(0, "status-of", "--source-msg-id", "t-1"); !strings.Contains(out, own+" is read") || !strings.Contains(out, "answered with msg-") {
+		t.Errorf("how it stands: %s", out)
+	}
+
+	m.termAnswer = "y\n"
+	if out, code := m.onTerminal("extensions", "remove", "desk"); code != 0 {
+		t.Fatalf("remove: exit %d\n%s", code, out)
+	}
+	m.termAnswer = ""
+	if out := m.command("inbox", "targets").stdout; strings.Contains(out, "ticket") {
+		t.Errorf("its targets stay:\n%s", out)
+	}
+	if out, isErr := tool("inbox_reply", map[string]any{"id": own, "text": "too late"}); !isErr || !strings.Contains(out, "which was removed") {
+		t.Errorf("an answer once it was removed: %s", out)
+	}
+	m.stopSystemService()
+}

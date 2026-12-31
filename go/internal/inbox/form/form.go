@@ -484,6 +484,7 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 		optional("Target", "removed")
 	}
 	optional("Via", r.Via)
+	optional("Group", r.Group)
 	if p := r.Person; p != nil {
 		for _, f := range []struct {
 			label string

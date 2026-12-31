@@ -15,7 +15,6 @@ import (
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/ipc"
-	"nestbox/internal/store"
 )
 
 const (
@@ -551,26 +550,13 @@ func TestAMessageForASessionOfAnotherAccountIsHandedOverToOneOfTheAccountInUse(t
 }
 
 // Of two items for an extension the one that names a group takes what was sent to that
-// group; what is for the user alone goes by the next. The group is written into the store,
-// since nothing that an extension sends names one yet.
+// group, as the extension says; what is for the user alone goes by the next.
 func TestAMessageToAGroupWaitsForItsTimeAndOneToTheUserComesInAtOnce(t *testing.T) {
 	t.Parallel()
 	w := lineWorld(t, "")
-	cred := w.inboxExt("pigeon", false, 0)
-	send := func(text string) string {
-		r, e := w.apiSend(inbox.APISendArgs{From: "pigeon", Credential: cred, Text: text, Person: &extform.PersonInput{Name: "kim"}})
-		if e != nil {
-			t.Fatal(e)
-		}
-		return r.ID
-	}
-	group, mine := send("to the group"), send("to you alone")
-	if err := w.c.Tx(func(tx *store.Tx) error {
-		_, err := tx.Exec(`UPDATE inbox_messages SET group_name = 'frontend' WHERE id = ?`, group)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	x := w.sender("pigeon", people, "message", "reply")
+	group := x.sends("r-1", `{"text": "to the group", "from": "person:kim", "group": "frontend"}`).MessageID
+	mine := x.sends("r-2", `{"text": "to you alone", "from": "person:kim"}`).MessageID
 	w.settings(w.h.Layout.HostSettings, `defaults.deliver = [{from = "extension:pigeon", to = "group:frontend", way = "scheduled", timing = {at = "18:00"}, session = "notes/1"},
 		{from = "extension:pigeon", to = "me", way = "automatic", session = "notes/1"}]`+"\n")
 	w.c.Notify(core.NotifySettings, nil)

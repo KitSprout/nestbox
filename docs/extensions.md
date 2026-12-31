@@ -48,7 +48,7 @@ An extension added from a folder runs in place: Nestbox reads its manifest at ev
 
 | Field | Meaning |
 | --- | --- |
-| `interface` | `2`, the number of the contract this manifest is written for. `1`, that of Nestbox before 0.5.0, is served too; `messages.send` runs with `1` alone so far ([Interface 2](#interface-2)) |
+| `interface` | `2`, the number of the contract this manifest is written for. `1`, that of Nestbox before 0.5.0, is served too ([Interface 2](#interface-2)) |
 | `name` | the name its commands start with, unless the user installs it under another one (`--as`) |
 | `version` | its version, as `1.0.0` |
 | `brief` | what it is for, in one line |
@@ -160,7 +160,7 @@ A command without `output` prints as it likes; with `--json` the output of a que
 
 ## Messages
 
-An extension can send messages to the sessions of Nestbox's services and take messages from them. Both go through the inbox, so nothing is lost while the other side is away, and `nestbox inbox` shows what waits. **This section is of interface 1.** An extension that sends messages has `"interface": 1` so far; one that only takes them can have 2, whose items are described in [Items](#items).
+An extension can send messages to the sessions of Nestbox's services and take messages from them. Both go through the inbox, so nothing is lost while the other side is away, and `nestbox inbox` shows what waits. **This section is of interface 1.** What an extension of interface 2 is given is in [Items](#items), and what it sends and asks in [Sending and asking](#sending-and-asking).
 
 ```json
 "messages": {
@@ -393,7 +393,7 @@ An extension's data folder is not in Nestbox's backups. `nestbox uninstall` keep
 
 The number in `interface` is that of the whole contract: the manifest, and what Nestbox and the extension exchange. This version serves 1 and 2. The sections above hold for both, but for [Messages](#messages) and [Inbox extensions](#inbox-extensions), which are of 1. Within a number the contract only grows, so an extension goes on working when Nestbox is updated.
 
-Of an extension of interface 2 this version runs the commands, with their settings and their environment, the `service`, with a channel or without, the `health` check and the `page`, and gives it the `report`. It is given its messages, the replies to messages of its own and the states of those, each by the program that `run` names in an entry of `messages.subscribe`, and those to the targets of its `inbox`. One that asks for more is refused by `nestbox extensions check` and `add` with a line that names what: `messages.send`, an entry without `run` or of the kind `event`, entries beside a `service` with a `channel`, and `fetch`; unless the manifest has the capability in `optional`. One that runs in place and is changed so has the state `problem` with that line: none of its programs is started then, `nestbox api send` is refused, while `config`, `targets` and `progress` are answered (not the last two where `optional` has it pass over `inbox`), and what is sent to it waits in the inbox. A background service that is running from before is stopped with the next `nestbox extensions update <name>` or `set <name>`, or when Nestbox starts again. The same holds for a manifest of interface 2 that is wrong. Where `optional` has it pass over `messages`, `nestbox api send` is refused and what is sent to it waits in the same way.
+Of an extension of interface 2 this version runs the commands, with their settings and their environment, the `service`, with a channel or without, the `health` check and the `page`, and gives it the `report`. It sends messages, brings in those of the targets of its `inbox`, and looks after the ones that are for it. It is given its messages, the replies to messages of its own and the states of those, each by the program that `run` names in an entry of `messages.subscribe`, and those to the targets of its `inbox`. One that asks for more is refused by `nestbox extensions check` and `add` with a line that names what: an entry without `run` or of the kind `event`, entries beside a `service` with a `channel`, and `fetch`; unless the manifest has the capability in `optional`. One that runs in place and is changed so has the state `problem` with that line: none of its programs is started then, `send` and the other requests about messages are refused, while `config`, `targets` and `progress` are answered (not the last two where `optional` has it pass over `inbox`), and what is sent to it waits in the inbox. A background service that is running from before is stopped with the next `nestbox extensions update <name>` or `set <name>`, or when Nestbox starts again. The same holds for a manifest of interface 2 that is wrong. Where `optional` has it pass over `messages`, those requests are refused and what is sent to it waits in the same way.
 
 ### What is different from interface 1
 
@@ -775,7 +775,7 @@ The codes an entry of the kind `event` can name; [events.md](events.md) says wha
 
 ### What crosses
 
-This part is the contract, so that an extension can be written against it. Of what crosses this version of Nestbox hands over an `item` to a program, and the `report` to a program or on the channel of a service, answers `config`, `targets`, `progress` and `ack`, and takes `health` and `page` on a channel; this version does not run the rest. `nestbox api send` takes the options of interface 1 still, `nestbox api progress` those too ([Messages](#messages)).
+This part is the contract, so that an extension can be written against it. Of what crosses this version of Nestbox hands over an `item` to a program, and the `report` to a program or on the channel of a service, answers every request but `poll`, and takes `health` and `page` on a channel; this version does not run the rest. `nestbox api send` and `nestbox api progress` take the options of interface 1 too ([Messages](#messages)), but not mixed with those of 2.
 
 Everything that crosses between Nestbox and an extension of interface 2 is an envelope: one JSON object in UTF-8 with these three fields and those of its type beside them.
 
@@ -785,7 +785,7 @@ Everything that crosses between Nestbox and an extension of interface 2 is an en
 | `type` | one of the types below |
 | `id` | a text of at most 64 characters, made by the side that sends first; an answer or an acknowledgement has the `id` of what it answers |
 
-**Give every request a new `id`,** also after your program has started again: Nestbox keeps the `id` with the message a `send` wrote, takes a second request with the same one for a repetition of the first, and writes nothing. So do not count from 1 at each start; take a random one, or the time with a number. Only a request whose answer was lost is written again with the same `id`.
+**Give every request a new `id`,** also after your program has started again: Nestbox keeps the `id` with the message a `send` wrote, takes a second request with the same one that says the same for a repetition of the first, and writes nothing. So do not count from 1 at each start; take a random one, or the time with a number. Only a request whose answer was lost is written again with the same `id`.
 
 A time is in RFC 3339 in UTC, as `2026-12-31T09:30:00Z`, a duration is written as `30s`, `30m`, `1h30m` or `2d`. A field without a value is left out, and `null` means the same, but where a table below says "or null". Ignore a field, a `notice`, a reason or an action that you do not know, and the same goes for Nestbox: fields are only added within a number. A name that stands twice in an object, a `\u` escape that is half of a character, text that is not UTF-8, or more than 64 objects and lists inside one another refuses the envelope. The samples are in [examples/envelopes](../examples/envelopes); Nestbox's own tests read them.
 
@@ -906,6 +906,21 @@ What no entry of the manifest takes any more, once the user has agreed to that b
 
 The run is taken once each message was written or refused for good; one refused so is named in the extension's reason. One that can be tried again, as with a full inbox, leaves the run not taken. `NESTBOX_EXT_SINCE` holds the start of the last run that was taken, and is not set before the first: print everything since then. Do not take what you printed as delivered, as by marking a mail as seen: when the run is not taken, the next one gets the same `NESTBOX_EXT_SINCE` and must find it again.
 
+### Sending and asking
+
+`send` writes a message. It goes to a folder that the user chose for the extension, to a session there, or, while it is open, to a session that called one of its tools; without `to` and `reply_to` it stays in the inbox and belongs to no folder. An extension without `messages.send` only answers, and writes to a session that called it. What you may not write to is refused with `not_allowed`, whether it is there or not; a session that is not there, in a folder that was chosen, with `target_unknown`.
+
+- **Once.** Give each message a `source_msg_id`. A second `send` with it writes nothing: its answer names the first message, with `duplicate` true, or false for the very same request whose answer was lost. The id counts for the whole extension, whomever a message is from.
+- **An answer** has `reply_to`, the id of an item. It goes where that message came from and comes in as information, whatever the user chose for the extension's messages.
+- **How it stands** says `status_of`, by either id: `unclaimed` with its `reason`, `unread`, `read`, `expired` or `failed`, and `reply_id` once it was answered. Only of messages that the extension wrote.
+- **How messages come in** is in the configuration, `choices.messages.deliver`, by folder and under `""` for those of no folder. It follows the delivery lists; `config_changed` tells of a change.
+- **At most** as many messages in a minute as the user's `messaging.rate_per_minute` says, `send` and `inbox_reply` together, for each extension by itself. Beyond that the answer is `rate`: try again later.
+
+```
+{"protocol":2,"type":"send","id":"r-7f3a","text":"Backup done","to":"docs","source_msg_id":"run-41"}
+{"protocol":2,"type":"answer","id":"r-7f3a","error":null,"message_id":"msg-01KD7P9A","delivery":"subscribed","next":{"action":"next_turn"},"duplicate":false}
+```
+
 ### An inbox extension
 
 An extension with `inbox` registers targets, such as people; sessions write to them with the inbox's own tools, as `person:amy`.
@@ -913,14 +928,14 @@ An extension with `inbox` registers targets, such as people; sessions write to t
 1. **Register** with `targets`, the whole list of a scheme each time: when the service starts, and again when the list changes, not at each look at your server. Without a service any program of yours does it, with `nestbox api targets`.
 2. **Take an item at once.** A message to a target is an item of the kind `message` with `to` `person:amy`. Put it into a queue of your own and acknowledge `done`; `later` only when you cannot keep it, since a waiting item holds up those behind it.
 3. **Say how far it came** with `progress`: `message_id` is the item's `id`. Until your first word the sender sees `held`.
-4. **Write what others write** with `send`: `from` the target's address, registered or not, `sender` more about them, `source_msg_id` the other side's id. `to` is where it belongs by your rules and settings; without it the message belongs to no folder. The sender never names one of the user's folders, and is shown none.
+4. **Write what others write** with `send`: `from` the target's address, registered or not, but none that only another extension registered, `sender` more about them, `group` the group it was sent to, `source_msg_id` the other side's id. `to` is where it belongs by your rules and settings; without it the message belongs to no folder. The sender never names one of the user's folders, and is shown none.
 5. **An answer from the other side** to a message of a session is a `send` with `from` and `reply_to`, that message's id here. A session's answer to a message you brought in is an item of the kind `reply`, with the other side's id in `source_msg_id`.
 6. **Lose no message:** when `to` is refused, as for a folder that is not there any more, write it again without `to`, with a new `id`.
 7. **Relay and nothing more:** groups, members and accounts stay on your side, and neither side's folders or sessions are told to the other. Commands of the extension's own are of the kind `change`.
 
 ### The inbox's operations
 
-A program can also look after the messages for the extension itself, with the requests `inbox_list`, `inbox_read`, `inbox_claim`, `inbox_mark`, `inbox_reassign` and `inbox_reply`. They work on the messages whose receiver the extension is, those to its targets included; any other is `not_found`. The message is always `message_id`, since `id` is the request's own. One that the program claimed or marked as read is not handed over as an item; marked as unread, it is again. It can be reassigned only to where the extension may send.
+A program can also look after the messages for the extension itself, with the requests `inbox_list`, `inbox_read`, `inbox_claim`, `inbox_mark`, `inbox_reassign` and `inbox_reply`. They work on the messages whose receiver the extension is, those to its targets included; any other is `not_found`. The message is always `message_id`, since `id` is the request's own. One that the program claimed or marked as read is not handed over as an item; marked as unread, it is again. It can be reassigned only to where the extension may send. Of a message to a target neither the list nor the message says who wrote it. `inbox_reply` is a `send` with `reply_to`.
 
 ### What happens next with a message
 
@@ -957,7 +972,7 @@ An `answer` has `error`: `null` when the request was done, else `code`, `message
 | `not_found` | There is no such message, or it is not the extension's. | no |
 | `target_unknown` | There is no such folder, session or target. | no |
 | `target_ambiguous` | Two extensions registered a target of this name. | no |
-| `size` | The text is larger than the computer's `messaging.max_body_kb`. | no |
+| `size` | The text is larger than the computer's `messaging.max_body_kb`, or the title is no line of at most 100 characters. | no |
 | `rate` | The extension sent more messages in a minute than `messaging.rate_per_minute`. | yes |
 | `capacity` | The inbox is full. | yes |
 | `internal` | Nestbox failed; its log says how. | yes |
@@ -1171,23 +1186,23 @@ It writes a message into the inbox.
 
 | Field | Holds | Meaning |
 | --- | --- | --- |
-| `title` | a text | a few words by which the user knows it again, at most 100 characters; a longer one is refused |
+| `title` | a text | a few words by which the user knows it again, one line of at most 100 characters; any other is refused with size |
 | `text` | a text | always there: the message |
 | `to` | a text | where it belongs: a folder that the user chose, by its short name, entry, or the address or the id of a session there. Without it and reply_to the message stays in the inbox and belongs to no folder |
 | `reply_to` | a text | the message it answers; to is then left out, and the answer goes where that one came from |
-| `source_msg_id` | a text | an id of the extension's own; a second send with the same one is taken once |
-| `labels` | a list: each a text | labels, by which the user can have messages come in differently |
+| `source_msg_id` | a text | an id of the extension's own, one line of at most 1000 characters; a second send with the same one is taken once |
+| `labels` | a list: each a text | labels, by which the user can have messages come in differently; at most 50, each of at most 300 characters |
 | `expires_at` | a time in UTC, or a duration from now, as `2d` | the end of its validity; without it the message does not expire |
 | `handling` | `data` | data: this one message is information only, whatever the user chose |
 | `from` | a text | an inbox extension's only: whose message it brings in, a target's address as person:amy, registered or not |
-| `sender` | an object | an inbox extension's only: more about who wrote it |
+| `sender` | an object | an inbox extension's only: more about who wrote it, each cut at 300 characters |
 | `sender.title` | a text | the name as people read it |
 | `sender.account_id` | a text | the account's id on the other side |
 | `sender.mail` | a text | the e-mail address |
 | `sender.device` | a text | the device it was written on |
 | `sender.host` | a text | the computer it was written on |
 | `sender.sent_at` | a time in UTC, as `2026-12-31T09:30:00Z` | when it was sent there |
-| `group` | a text | an inbox extension's only: the group it was sent to, where it was sent to one |
+| `group` | a text | an inbox extension's only: the group it was sent to, where it was sent to one, a name of one line of at most 300 characters |
 
 ```json
 {"protocol":2,"type":"send","id":"r-1","title":"Backup of 31 December","text":"The backup failed: the disk is full.","to":"docs","source_msg_id":"backup-2026-12-31","labels":["backup"],"expires_at":"2d","handling":"data"}

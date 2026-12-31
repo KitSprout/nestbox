@@ -88,7 +88,7 @@ type InboxReassign struct {
 // InboxReply answers a message.
 type InboxReply struct {
 	MessageID string `json:"message_id" doc:"the message it answers, by its id" need:"yes"`
-	Title     string `json:"title,omitempty" doc:"as in send" line:"yes"`
+	Title     string `json:"title,omitempty" doc:"as in send"`
 	Text      string `json:"text" doc:"the answer" need:"yes"`
 }
 

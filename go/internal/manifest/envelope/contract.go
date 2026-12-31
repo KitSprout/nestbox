@@ -119,7 +119,7 @@ var (
 	ErrNotFound         = decl.ProtocolError{Name: NotFound, Doc: "There is no such message, or it is not the extension's."}
 	ErrTargetUnknown    = decl.ProtocolError{Name: TargetUnknown, Doc: "There is no such folder, session or target."}
 	ErrTargetAmbiguous  = decl.ProtocolError{Name: TargetAmbiguous, Doc: "Two extensions registered a target of this name."}
-	ErrTooLarge         = decl.ProtocolError{Name: TooLarge, Doc: "The text is larger than the computer's `messaging.max_body_kb`."}
+	ErrTooLarge         = decl.ProtocolError{Name: TooLarge, Doc: "The text is larger than the computer's `messaging.max_body_kb`, or the title is no line of at most 100 characters."}
 	ErrTooMany          = decl.ProtocolError{Name: TooMany, Doc: "The extension sent more messages in a minute than `messaging.rate_per_minute`.", Retry: true}
 	ErrFull             = decl.ProtocolError{Name: Full, Doc: "The inbox is full.", Retry: true}
 	ErrInternal         = decl.ProtocolError{Name: Internal, Doc: "Nestbox failed; its log says how.", Retry: true}

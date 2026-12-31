@@ -32,13 +32,16 @@ type contract struct {
 	kinds     []string
 	rest      string
 	from      extform.Allowed
+	send      string   // what it sends of its own accord, "" for nothing
+	folders   []string // those that it may send to
+	handling  string
 }
 
 const tickets = `, "inbox": {"schemes": [{"scheme": "ticket", "names": ["ticket", "tickets"]}]}`
 
 func (w *world) contract(name, rest string, kinds ...string) *contract {
 	w.t.Helper()
-	x := &contract{w: w, name: name, dir: w.t.TempDir(), kinds: kinds, rest: rest, from: extform.Allowed{All: true}}
+	x := &contract{w: w, name: name, dir: w.t.TempDir(), kinds: kinds, rest: rest, from: extform.Allowed{All: true}, folders: []string{"notes", "web"}}
 	x.program("exit 0")
 	x.taken()
 	return x
@@ -55,8 +58,12 @@ func (x *contract) manifest() {
 		}
 		entries = append(entries, `{"kind": "`+kind+`", "run": ["./take.sh"]`+more+`}`)
 	}
+	messages := `"subscribe": [` + strings.Join(entries, ", ") + `]`
+	if x.send != "" {
+		messages = `"send": "` + x.send + `"` + strings.TrimSuffix(", "+messages, `, "subscribe": []`)
+	}
 	write(x.w.t, filepath.Join(x.dir, "nestbox-extension.json"), `{"interface": 2, "name": "`+x.name+`", "version": "1.0.0", "brief": "b",
-		"messages": {"subscribe": [`+strings.Join(entries, ", ")+`]}`+x.rest+`}`)
+		"messages": {`+messages+`}`+x.rest+`}`)
 }
 
 // taken is that the user agreed to it, by an add, a set or an update.
@@ -74,7 +81,7 @@ func (x *contract) taken() {
 		}
 	}
 	if err := coretest.SaveExtension(lay, x.name, extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: x.dir},
-		Messages: &extform.Sending{Credential: hash, Folders: []string{"notes", "web"}, From: x.from}}); err != nil {
+		Messages: &extform.Sending{Credential: hash, Folders: x.folders, From: x.from, Handling: x.handling}}); err != nil {
 		x.w.t.Fatal(err)
 	}
 	x.w.changed(x.name)

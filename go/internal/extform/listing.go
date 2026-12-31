@@ -82,14 +82,18 @@ type MessageChoices struct {
 type Way struct {
 	Way     string         `json:"way" doc:"manual, next_turn, automatic, scheduled or ask_first"`
 	Timing  map[string]any `json:"timing" doc:"when, for scheduled, as a delivery item has it; null for any other" is:"object or null"`
-	Session string         `json:"session" doc:"the session that the item names: its address, new, or docs/new; null where it names none" is:"text or null"`
+	Session *string        `json:"session" doc:"the session that the item names: its address, new, or docs/new; null where it names none"`
 }
 
 // WaysOf puts the ways into that form, for an extension that sends to the folders.
 func WaysOf(ways map[string]DeliveryWay) map[string]Way {
 	out := map[string]Way{}
 	for list, w := range ways {
-		out[list] = Way(w)
+		x := Way{Way: w.Way, Timing: w.Timing}
+		if w.Session != "" {
+			x.Session = &w.Session
+		}
+		out[list] = x
 	}
 	return out
 }
