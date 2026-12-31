@@ -260,9 +260,8 @@ type DeliveryWay struct {
 }
 
 // DeliveryShown is that as the menu shows it. Differs are the fields that are not the same
-// in every list, and Picked those that the user chose there: these alone are written to the
-// lists that the extension had, and a folder newly chosen gets all that is shown, manual
-// where that differs.
+// in every list, and Picked those that the user chose there: these alone are written, but
+// that a folder newly chosen beside others gets all that is shown, where its way is one.
 type DeliveryShown struct {
 	DeliveryWay
 	Differs []string `json:"differs,omitempty"`

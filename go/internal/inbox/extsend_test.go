@@ -452,6 +452,65 @@ func TestTheExtensionsMenuShowsWhatTheListsDo(t *testing.T) {
 	}
 }
 
+// At an add the menu begins with what the lists of the ticked folders do, and follows each
+// tick; what was picked stays picked. Nothing is written by what is only shown.
+func TestTheMenuOfAnAddBeginsWithWhatTheTickedFoldersDo(t *testing.T) {
+	t.Parallel()
+	const first, session = "Message delivery=", "|Session=The one it is for"
+	const auto, next = `{way = "automatic"}`, `{way = "next_turn"}`
+	for name, c := range map[string]struct {
+		o       opt
+		folders []string
+		want    string
+	}{
+		"nothing set":                      {listsOf("", "-", "-"), both, first + "Manual"},
+		"none ticked":                      {listsOf(auto, auto, auto), nil, first + "Manual"},
+		"everything automatic in it":       {listsOf("", auto, ""), []string{"notes"}, first + "Automatic" + session},
+		"another sender's item alone":      {listsOf("", `{from = "web", way = "automatic"}, {from = "extension:other", way = "automatic"}`, ""), []string{"notes"}, first + "Manual"},
+		"two that differ":                  {listsOf("", auto, next), both, first + "differs by folder" + session},
+		"one that follows the host's":      {listsOf(next, "-", ""), []string{"notes"}, first + "Next turn" + session},
+		"the host's beside one of its own": {listsOf(next, auto, ""), []string{"notes"}, first + "Automatic" + session},
+		"an item of the user's for it":     {listsOf("", ciNext+", "+auto, ""), []string{"notes"}, first + "Next turn" + session},
+	} {
+		w := newWorld(t, c.o)
+		d := w.deliveryOf(inbox.DeliveryArgs{Folders: c.folders, Had: []string{}})
+		if got := rowsOf(d); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+		if saved := w.deliveryOf(inbox.DeliveryArgs{Folders: c.folders, Had: []string{}, Shown: &d.Shown}); len(saved.Edits) != 0 || len(d.Edits) != 0 {
+			t.Errorf("%s: left alone it writes %s", name, listsNow(saved))
+		}
+	}
+
+	// Where a permission mode stops such a turn it says so, with each folder's own way.
+	o := listsOf("", auto, `{way = "ask_first"}`)
+	o.modes = map[string]string{"notes": "default", "web": "dontAsk"}
+	if got := strings.Join(newWorld(t, o).deliveryOf(inbox.DeliveryArgs{Folders: both, Had: []string{}}).Says, " "); got != "The sessions of notes start in the mode default, where a turn of its own stops at the first permission question. "+
+		"The sessions of web start in the mode dontAsk, which denies the question: there the messages come in when you next speak." {
+		t.Errorf("the modes: %q", got)
+	}
+
+	w := newWorld(t, listsOf("", auto, next))
+	d := w.deliveryOf(inbox.DeliveryArgs{Had: []string{}})
+	tick := func(want string, folders ...string) {
+		t.Helper()
+		d = w.deliveryOf(inbox.DeliveryArgs{Folders: folders, Had: []string{}, Shown: &d.Shown})
+		if got := rowsOf(d); got != want {
+			t.Errorf("%v: %s, want %s", folders, got, want)
+		}
+	}
+	tick(first+"Automatic"+session, "notes")
+	tick(first+"differs by folder"+session, "notes", "web")
+	tick(first+"Next turn"+session, "web")
+	tick(first + "Manual")
+	tick(first+"Automatic"+session, "notes")
+	d = w.deliveryOf(inbox.DeliveryArgs{Folders: []string{"notes"}, Had: []string{}, Shown: &d.Shown, Do: &decl.ListDo{What: decl.ListSet, Field: "way", Values: []string{"ask_first"}}})
+	tick(first+"Ask first"+session, "notes", "web")
+	if got := listsNow(d); got != "defaults: [{ from = 'ci', way = 'ask_first' }]\nnotes: [{ from = 'ci', way = 'ask_first' }, { way = 'automatic' }]\nweb: [{ from = 'ci', way = 'ask_first' }, { way = 'next_turn' }]" {
+		t.Errorf("picked before the second was ticked:\n%s", got)
+	}
+}
+
 // What is picked goes into the lists of the folders and the host's, and nothing else of them
 // changes; a folder newly chosen gets what is shown.
 func TestWhatIsPickedInTheExtensionsMenuIsWrittenIntoTheLists(t *testing.T) {
@@ -463,9 +522,14 @@ func TestWhatIsPickedInTheExtensionsMenuIsWrittenIntoTheLists(t *testing.T) {
 		picks        [][]string
 		want         string
 	}{
-		"at an add, left at manual": {listsOf("", "-", ""), both, nil, nil, ""},
-		"at an add, where an item for everybody takes them": {listsOf(`{way = "next_turn"}`, "-", ""), []string{"notes"}, nil, nil,
+		"at an add, left at manual":                         {listsOf("", "-", ""), both, nil, nil, ""},
+		"at an add, where an item for everybody takes them": {listsOf(`{way = "next_turn"}`, "-", ""), []string{"notes"}, nil, nil, ""},
+		"at an add, manual where an item for everybody takes them": {listsOf(`{way = "next_turn"}`, "-", ""), []string{"notes"}, nil, [][]string{{"way", "manual"}},
 			"defaults: [{ from = 'ci', way = 'manual' }, { way = 'next_turn' }]"},
+		"at an add, one row picked and the way left": {listsOf("", `{way = "automatic"}`, `{way = "next_turn"}`), both, nil, [][]string{{"session", "notes/1"}},
+			"notes: [{ from = 'ci', session = 'notes/1', way = 'automatic' }, { way = 'automatic' }]"},
+		"at an add, an item of the user's for it is left":           {listsOf("", ciNext, `{way = "automatic"}`), both, nil, nil, ""},
+		"a folder newly chosen where the ways differ keeps its own": {listsOf(ciAuto, ciNext, `{way = "ask_first"}`), both, []string{"notes"}, nil, ""},
 		"at an add, automatic": {listsOf("", "-", ciNext), both, nil, [][]string{{"way", "automatic"}},
 			"defaults: [{ from = 'ci', way = 'automatic' }]\nweb: [{ from = 'ci', way = 'automatic' }]"},
 		"a session, for its own folder and the host": {listsOf("", "", ""), both, nil, [][]string{{"way", "automatic"}, {"session", "notes/1"}},
@@ -493,7 +557,7 @@ func TestWhatIsPickedInTheExtensionsMenuIsWrittenIntoTheLists(t *testing.T) {
 			"defaults: [{ from = 'ci', session = 'notes/1', way = 'next_turn' }]\nnotes: [{ from = 'ci', session = 'notes/1', way = 'next_turn' }]"},
 		"a folder newly chosen gets what is shown": {listsOf(ciAuto, ciAuto, ""), both, []string{"notes"}, nil, "web: [{ from = 'ci', way = 'automatic' }]"},
 		"but keeps an item of its own":             {listsOf(ciAuto, ciAuto, ciNext), both, []string{"notes"}, nil, ""},
-		"and gets manual where it differs":         {listsOf("", ciAuto, ""), both, []string{"notes"}, nil, ""},
+		"and is left where it differs":             {listsOf("", ciAuto, ""), both, []string{"notes"}, nil, ""},
 		"one no longer chosen":                     {listsOf(ciAuto, ciAuto, ciAuto), []string{"notes"}, both, nil, "web: []"},
 		"one that it neither had nor gets":         {listsOf("", ciAuto, ciAuto), []string{"notes"}, []string{"notes"}, [][]string{{"way", "next_turn"}}, "defaults: [{ from = 'ci', way = 'next_turn' }]\nnotes: [{ from = 'ci', way = 'next_turn' }]"},
 		"nowhere any more":                         {listsOf(ciAuto+`, {way = "next_turn"}`, "-", ciAuto), nil, both, nil, "defaults: [{ way = 'next_turn' }]\nweb: []"},
@@ -545,7 +609,7 @@ func TestAPickThatDoesNotFitIsRefused(t *testing.T) {
 	for pick, want := range map[string]string{"session other web/1": "Ci may not send messages to web.", "session other notes/9": "There is no session notes/9; it is one of notes/1, notes/new.",
 		"timing at noon": `"noon" is no time of day; write it as HH:MM, such as "09:00".`, "label x": `The menu has no row "label".`} {
 		f := strings.Fields(pick)
-		d := w.deliveryOf(inbox.DeliveryArgs{Folders: []string{"notes"}, Had: []string{}, Shown: &shown, Do: &decl.ListDo{What: decl.ListSet, Field: f[0], Values: f[1:]}})
+		d := w.deliveryOf(inbox.DeliveryArgs{Folders: []string{"notes"}, Had: []string{"notes"}, Shown: &shown, Do: &decl.ListDo{What: decl.ListSet, Field: f[0], Values: f[1:]}})
 		if d.Refused != want || d.Shown.Way != "automatic" || len(d.Shown.Picked) != 0 {
 			t.Errorf("%s: %q, %+v", pick, d.Refused, d.Shown)
 		}

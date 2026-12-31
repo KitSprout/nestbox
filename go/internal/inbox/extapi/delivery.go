@@ -81,9 +81,21 @@ func (s *service) deliveryOp(call *core.Call) {
 	d := carried{a.Extension, s.c.Settings(), known.Hosts}
 	reply := extform.DeliveryReply{Edits: []extform.DeliveryEdit{}}
 	if a.Shown != nil {
+		if err := d.check(*a.Shown); err != nil {
+			badArgs(call, "The messages cannot come in so: %s.", err)
+			return
+		}
+	}
+	switch {
+	case len(a.Had) == 0: // it sends nowhere yet: what the lists do follows the folders that are ticked
+		reply.Shown = d.present(a.Folders, false)
+		if a.Shown != nil {
+			reply.Shown = over(reply.Shown, *a.Shown)
+		}
+	case a.Shown != nil:
 		reply.Shown = *a.Shown
-	} else {
-		reply.Shown = d.present(slices.DeleteFunc(slices.Clone(a.Folders), func(f string) bool { return a.Had != nil && !slices.Contains(a.Had, f) }), len(a.Had) > 0)
+	default:
+		reply.Shown = d.present(slices.DeleteFunc(slices.Clone(a.Folders), func(f string) bool { return !slices.Contains(a.Had, f) }), true)
 	}
 	if f := folderOf(reply.Shown.Session); f != "" && !slices.Contains(a.Folders, f) && slices.Contains(reply.Shown.Picked, fieldSession) {
 		reply.Shown.Session = "" // it was picked, and it sends there no more
@@ -110,34 +122,39 @@ func (s *service) deliveryOp(call *core.Call) {
 			reply.Follow = append(reply.Follow, f)
 		}
 	}
-	reply.Says = append(s.side.ListsSay(reply.Edits), s.modes(reply.Shown, a.Folders)...)
+	reply.Says = append(s.side.ListsSay(reply.Edits), s.modes(d, reply.Shown, a.Folders)...)
 	call.Reply(reply)
 }
 
 // modes says where the permission mode of the folders' sessions stops a turn of its own,
-// or denies the question, while no session is named whose own mode would say so.
-func (s *service) modes(shown extform.DeliveryShown, folders []string) (out []string) {
-	way, _ := items.WayOf(shown.Way)
-	if shown.Session != "" || !way.Turn {
+// or denies the question, while no session is named whose own mode would say so. Where the
+// ways differ each folder goes by its own.
+func (s *service) modes(d carried, shown extform.DeliveryShown, folders []string) (out []string) {
+	if shown.Session != "" {
 		return nil
 	}
-	var word string
-	in := slices.DeleteFunc(slices.Clone(folders), func(f string) bool {
-		mode := core.WayOf(s.c, f).Mode(f, "")
-		if way.Alone && mode.Stops || !way.Alone && mode.Denies {
-			word = mode.Word
-			return false
+	var stops, denies []string
+	var stop, deny string
+	for _, f := range folders {
+		word := shown.Way
+		if slices.Contains(shown.Differs, fieldWay) {
+			word = d.wayIn(f, lists.Effective(d.set, f)).Way
 		}
-		return true
-	})
-	says := "start in the mode " + word + ", where a turn of its own stops at the first permission question."
-	if !way.Alone {
-		says = "start in the mode " + word + ", which denies the question: there the messages come in when you next speak."
+		way, _ := items.WayOf(word)
+		switch mode := core.WayOf(s.c, f).Mode(f, ""); {
+		case way.Turn && way.Alone && mode.Stops:
+			stops, stop = append(stops, f), mode.Word
+		case way.Turn && !way.Alone && mode.Denies:
+			denies, deny = append(denies, f), mode.Word
+		}
 	}
-	if len(in) == 0 {
-		return nil
+	if len(stops) > 0 {
+		out = append(out, "The sessions of "+strings.Join(stops, ", ")+" start in the mode "+stop+", where a turn of its own stops at the first permission question.")
 	}
-	return []string{"The sessions of " + strings.Join(in, ", ") + " " + says}
+	if len(denies) > 0 {
+		out = append(out, "The sessions of "+strings.Join(denies, ", ")+" start in the mode "+deny+", which denies the question: there the messages come in when you next speak.")
+	}
+	return out
 }
 
 // folderOf is the folder of a session as an item names it; "" for a new one in the message's
@@ -217,20 +234,23 @@ func sameTime(a, b map[string]any) bool {
 	return errX == nil && errY == nil && reflect.DeepEqual(x, y)
 }
 
-// present is how they come in by the lists of the folders and the host's: a field that is
-// not the same in all differs. A session holds for the host's list and its own folder's.
-// had is false for an extension that is not there yet, whose messages nothing was said of.
-func (d carried) present(folders []string, had bool) extform.DeliveryShown {
+// present is how they come in by the lists of the folders, and with withHost by the host's
+// too, where those of no folder are looked up: a field that is not the same in all differs. A
+// session holds for the host's list and its own folder's.
+func (d carried) present(folders []string, withHost bool) extform.DeliveryShown {
 	out := extform.DeliveryShown{DeliveryWay: extform.DeliveryWay{Way: items.Manual}}
-	if !had || len(folders) == 0 {
+	if len(folders) == 0 {
 		return out
 	}
-	of := map[string]extform.DeliveryWay{"": d.wayIn("", lists.Effective(d.set, ""))}
+	of := map[string]extform.DeliveryWay{}
+	if withHost {
+		of[""] = d.wayIn("", lists.Effective(d.set, ""))
+	}
 	for _, f := range folders {
 		of[f] = d.wayIn(f, lists.Effective(d.set, f))
 	}
 	all := slices.Sorted(maps.Keys(of))
-	out.DeliveryWay = extform.DeliveryWay{Way: of[""].Way}
+	out.DeliveryWay = extform.DeliveryWay{Way: of[all[0]].Way}
 	for _, l := range all {
 		if of[l].Way != out.Way {
 			out.Way, out.Differs = "", []string{fieldWay}
@@ -261,6 +281,47 @@ func (d carried) present(folders []string, had bool) extform.DeliveryShown {
 		}
 	}
 	return out
+}
+
+// over is now, what the lists do, with the rows that were picked in the menu as they were
+// picked. One that the way does not take any more is picked no longer.
+func over(now, shown extform.DeliveryShown) extform.DeliveryShown {
+	picked := func(field string) bool { return slices.Contains(shown.Picked, field) }
+	settled := func(field string) {
+		now.Differs = slices.DeleteFunc(now.Differs, func(f string) bool { return f == field })
+	}
+	for _, field := range shown.Picked {
+		switch settled(field); field {
+		case fieldWay:
+			now.Way = shown.Way
+		case fieldTiming:
+			now.Timing = shown.Timing
+		case fieldSession:
+			now.Session = shown.Session
+		}
+	}
+	now.Picked = slices.Clone(shown.Picked)
+	if slices.Contains(now.Differs, fieldWay) {
+		return now
+	}
+	drop := func(field string) {
+		settled(field)
+		now.Picked = slices.DeleteFunc(now.Picked, func(f string) bool { return f == field })
+	}
+	switch {
+	case now.Way != items.Scheduled:
+		now.Timing = nil
+		drop(fieldTiming)
+	case len(now.Timing) == 0 && !slices.Contains(now.Differs, fieldTiming):
+		now.Timing = shown.Timing
+	}
+	if now.Way == items.Manual {
+		now.Session = ""
+		drop(fieldSession)
+	} else if !picked(fieldSession) && !opens(now.Way, now.Session) {
+		now.Session = ""
+	}
+	return now
 }
 
 // item is an item for the extension that has what is given; a way "" is left out.
@@ -363,8 +424,8 @@ func (d carried) rows(s extform.DeliveryShown, o items.Offer) []decl.ListRow {
 }
 
 // edits are the lists as what is shown asks, and the folders that get one of their own:
-// what was picked goes into every list, and one that the extension did not have, a folder
-// newly chosen or the host's at an add, gets all that is shown.
+// what was picked goes into every list, and that of a folder newly chosen beside others gets
+// all that is shown. At an add nothing else is written: it goes by the lists as they are.
 func (d carried) edits(s extform.DeliveryShown, folders, had []string) (edits []extform.DeliveryEdit, own []string) {
 	edits = []extform.DeliveryEdit{}
 	host := lists.Effective(d.set, "") // as it is to be, once it was looked at
@@ -400,7 +461,7 @@ func (d carried) edits(s extform.DeliveryShown, folders, had []string) (edits []
 		}
 	}
 	if len(folders) > 0 {
-		change("", true, len(had) == 0)
+		change("", true, false)
 	} else if len(had) > 0 { // it sends nowhere any more
 		change("", false, false)
 	}
@@ -410,7 +471,7 @@ func (d carried) edits(s extform.DeliveryShown, folders, had []string) (edits []
 		}
 		sends, sent := slices.Contains(folders, f), slices.Contains(had, f)
 		if _, has := lists.Own(d.set, f); sends || sent && has {
-			change(f, sends, !sent)
+			change(f, sends, !sent && len(had) > 0)
 		}
 	}
 	return edits, own
@@ -452,18 +513,17 @@ func same(a, b []any) bool {
 // one of its own goes before. Where these leave some of its messages out, a new item goes
 // before the first that would take them, since the first decides. For manual, where no
 // other item would bring its messages in, it has none. isNew: the list gets all that is
-// shown and not only what was picked, unless it has an item for the extension.
+// shown and not only what was picked, unless it has an item for the extension or the way
+// shown differs.
 func (d carried) placed(list string, now []any, s extform.DeliveryShown, isNew bool) (next []any, changed bool) {
 	address := extform.Address(d.name)
 	has := slices.ContainsFunc(now, func(it any) bool { names, _ := namesOnly(it, address); return names })
+	isNew = isNew && !slices.Contains(s.Differs, fieldWay)
 	give := func(field string) bool {
 		return slices.Contains(s.Picked, field) || isNew && !has && !slices.Contains(s.Differs, field)
 	}
 	was := d.wayIn(list, now)
 	want := was
-	if isNew && !has && slices.Contains(s.Differs, fieldWay) {
-		want = extform.DeliveryWay{Way: items.Manual} // what is shown is none that it could get
-	}
 	if give(fieldWay) {
 		want.Way = s.Way
 	}

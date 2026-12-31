@@ -121,7 +121,7 @@ type lists struct {
 
 // listsFor asks what a does for the extension name. had are the folders that it sent to so
 // far. What was not picked in the menu leaves their lists as they are, and a folder newly
-// chosen gets what is shown, manual where that differs. what is what is not done where
+// chosen beside others gets what is shown. what is what is not done where
 // nestbox does not answer.
 func listsFor(r *console.Run, name string, had []string, a extask.Answers, what string) (lists, *api.Error) {
 	args := extform.DeliveryArgs{Extension: name, Folders: a.Sending.Folders, Had: notNil(had), Shown: &a.Delivery.Shown}

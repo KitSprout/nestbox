@@ -199,8 +199,8 @@ An extension can send messages to the sessions of Nestbox's services and take me
 One of the two is enough. `add`, `set`, `update` and `remove` of an extension with `messages` need Nestbox running; without it they change nothing and say so. In the menu the user chooses, all but the last only where the manifest has `send`:
 
 - which folders it sends to; there is no default, so one has to be ticked. The entry is one of them;
-- how its messages come into the sessions there (`Message delivery`):
-  - `Manual`, the default: they wait until they are asked for;
+- how its messages come into the sessions there (`Message delivery`). When it is added this begins with what the delivery lists of the ticked folders do with its messages already, `Manual` where no item is for them, and left alone it writes nothing:
+  - `Manual`: they wait until they are asked for;
   - `Next turn`: when the user next speaks there;
   - `Automatic`: as they arrive; an idle session begins a turn with them, one at work takes them at its next step;
   - `Scheduled`: together, in a turn of their own, every 15 minutes, 30 minutes or hour, or at times of day (`Delivery timing`);
@@ -211,11 +211,11 @@ One of the two is enough. `add`, `set`, `update` and `remove` of an extension wi
 - how Claude takes them: as information only, the default; with words the user writes, such as "find out why and tell me"; or as requests to act on. This counts for the messages it sends with `--to` or without a receiver; a reply to a session's message, sent with `--reply-to`, always comes in as information, so that words such as "run build" do not run it again at each result. One message can be lowered to information only with `--handling data`, as an answer to someone else that should not be taken as a request; never raised above the user's choice;
 - which folders' sessions may send it messages: all, unless changed.
 
-What the user chooses of the delivery is kept as an item for the extension in the delivery lists of the ticked folders (`folder.deliver`) and of the host (`defaults.deliver`), where a message that it sends without `--to` is looked up:
+What the user picks of the delivery is kept as an item for the extension in the delivery lists of the ticked folders (`folder.deliver`) and of the host (`defaults.deliver`), where a message that it sends without `--to` is looked up:
 
 - A folder that takes the host's list goes on doing so where the host's new item does the same there; else it gets a copy of its own. The answer names each list that was changed.
 - A named session holds for the host's list and its own folder's.
-- What is picked in a row is written to all of these lists; a row left alone changes none of the lists that the extension had already. `differs by folder` stands where they differ. A folder that is ticked anew gets what is shown, `Manual` where the ways differ.
+- What is picked in a row is written to all of these lists; a row left alone changes none of the lists that the extension had already. `differs by folder` stands where they differ. When it is added, a row left alone writes nothing at all: the extension goes by the lists as they are, and as you change them later. A folder that is ticked later, beside others, gets what is shown; where the ways differ, or its list has an item for the extension already, its list stays as it is.
 
 So give an extension that answers messages a `send` too. Without one nobody is asked where its messages come in, and an answer waits in the inbox unless an item of that folder's delivery list is for it or for every message.
 
@@ -449,9 +449,9 @@ In the menu the user chooses:
 | Row | For | Choices | Without a change |
 | --- | --- | --- | --- |
 | `Sends messages to` | `messages`, with `send` | folders, the entry one of them | none: one has to be ticked |
-| `Message delivery` | `messages`, with `send` | `Manual`, `Next turn`, `Automatic`, `Scheduled`, `Ask first` | `Manual` |
-| `Delivery timing` | `messages`, with `Scheduled` | every 15 minutes, 30 minutes or hour, or times of day | every 30 minutes |
-| `Session` | `messages`, with any delivery but `Manual` | the one that the extension names, a session of a folder it sends to, or with `Automatic` and `Scheduled` a new one | the one that it names |
+| `Message delivery` | `messages`, with `send` | `Manual`, `Next turn`, `Automatic`, `Scheduled`, `Ask first` | what the lists of the ticked folders do |
+| `Delivery timing` | `messages`, with `Scheduled` | every 15 minutes, 30 minutes or hour, or times of day | as in these lists; every 30 minutes once `Scheduled` is picked |
+| `Session` | `messages`, with any delivery but `Manual` | the one that the extension names, a session of a folder it sends to, or with `Automatic` and `Scheduled` a new one | as in these lists, else the one that it names |
 | `Its messages are` | `messages`, with `send` | information only, handled as the user writes there, or requests | information only |
 | `Claude can send it messages` | `messages`, with an entry of `kind` `message` | every folder, some folders, or no | every folder |
 | `Gets these events` | `messages`, with an entry of `kind` `event` | each code of the manifest, on or off | all on |
