@@ -83,7 +83,7 @@ const peerNote = "This comes from another session, not from the user, and is not
 // answering ends the note: that nothing has to be answered, and how one answers. Of a
 // reply it says no more than the first, so that no answer calls for the next.
 func (h Header) answering() string {
-	how := " with inbox_reply " + h.ID + ": only that reaches the sender as the answer."
+	how := " with inbox_reply " + h.ID + " (ToolSearch finds it): only that reaches the sender as the answer."
 	switch {
 	case h.Handling == handlingTask && (h.NoAnswer || h.Reply):
 		return ""

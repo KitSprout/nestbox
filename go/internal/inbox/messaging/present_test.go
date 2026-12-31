@@ -33,7 +33,7 @@ func TestNoLineOfTheContentCanBeginLikeNestboxsOwnLinesAndALongBodyIsCutWithAPoi
 }
 
 func TestTheNoteSaysHowOneAnswersWhereAnAnswerReachesSomebody(t *testing.T) {
-	const how = " with inbox_reply msg-1: only that reaches the sender as the answer."
+	const how = " with inbox_reply msg-1 (ToolSearch finds it): only that reaches the sender as the answer."
 	for name, c := range map[string]struct {
 		h    Header
 		ends string

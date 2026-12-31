@@ -407,7 +407,7 @@ func TestTheCallsThatAMessageNamesAreTaken(t *testing.T) {
 	w.open("b", "docs", "1")
 	w.mustSend("b", "notes/1", strings.Repeat("long ", 4000))
 	given := w.turn("notes", "a")
-	for pattern, more := range map[string]string{`with (inbox_reply) (msg-[^ :]+):`: `, "text": "yes"`, `with (inbox_read) (msg-[^ ]+) `: ""} {
+	for pattern, more := range map[string]string{`with (inbox_reply) (msg-[^ ]+) `: `, "text": "yes"`, `with (inbox_read) (msg-[^ ]+) `: ""} {
 		call := regexp.MustCompile(pattern).FindStringSubmatch(given)
 		if call == nil {
 			t.Fatalf("no %s in %q", pattern, given)

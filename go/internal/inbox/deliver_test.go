@@ -72,7 +72,7 @@ func TestAMessageComesIntoTheSessionItWasSentToAndIntoNoOther(t *testing.T) {
 	got := w.turn("notes", "a")
 	contains(t, got, "[nestbox message "+r.ID+" from web/1 · type: request from a peer session]")
 	contains(t, got, "build the docs")
-	contains(t, got, "Where it asks nothing, no answer is needed; where it does, answer with inbox_reply "+r.ID+": only that reaches the sender as the answer.")
+	contains(t, got, "Where it asks nothing, no answer is needed; where it does, answer with inbox_reply "+r.ID+" (ToolSearch finds it): only that reaches the sender as the answer.")
 	w.ack("notes", "a")
 	if row := w.read(r.ID); row.State != "read" || row.Session != "a" || len(row.Looked) != 0 || row.Next != nil {
 		t.Fatalf("after delivery: %+v", row)
