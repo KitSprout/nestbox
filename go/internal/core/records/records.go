@@ -108,8 +108,10 @@ type Delivery struct {
 	// NewOnly says that each such turn is one of a new session, and none one of a
 	// session of the folder's service.
 	NewOnly bool
-	// Below says that nestbox shows the user something there below an answer.
+	// Below says that nestbox shows the user a notice there below an answer.
 	Below bool
+	// Brings says that an item brings messages in, which the user is shown above an answer.
+	Brings bool
 }
 
 // DeliveryOf is what is set to come into the sessions of the folder; nothing when no

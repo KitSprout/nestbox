@@ -167,6 +167,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.ModeReader(m.startMode))
 	c.Contribute(core.SettingPart(m.inboundSays))
 	c.Contribute(core.SettingPart(m.belowSays))
+	c.Contribute(core.UnshownPart(core.Unshown{Now: m.unshownNow, Says: m.unshownSays}))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) {
 		m.publishEnviron()
 		c.Services().InvalidateSpecs()
@@ -384,7 +385,7 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 func (m *Module) serviceFile(s *settings.Set, folder, dir string, o options) (serviceEnv, []byte) {
 	env := buildServiceEnv(m.inherited(s, roleOf(folder)))
 	below := ""
-	if records.DeliveryOf(m.c, folder).Below { // by the settings in force, as letsIn
+	if d := records.DeliveryOf(m.c, folder); d.Below || d.Brings { // by the settings in force, as letsIn
 		below = m.c.Layout().NestboxExe(m.c.Version())
 	}
 	return env, buildServiceFile(fileInput{lay: m.c.Layout(), tools: m.tools, block: env.Block,

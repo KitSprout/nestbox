@@ -52,16 +52,15 @@ type shown struct {
 // unshown are the messages that the session was given in the turn that runs and the user was
 // not shown, in the order in which it was given them.
 func (m *Module) unshown(tx *store.Tx, session string) (out []shown, err error) {
+	bare := m.talkOf(session).bare // which stay so, also once the session read them whole
 	rows, err := tables.Rows(tx)
 	for _, r := range rows {
-		if r.Receiver == session && r.Kind == plan.KindDelivery && (r.Stage == string(plan.Kept) || r.Stage == string(plan.Given) && !r.Shown) {
+		if r.Receiver == session && r.Kind == plan.KindDelivery && !slices.Contains(bare, r.Message) && (r.Stage == string(plan.Kept) || r.Stage == string(plan.Given) && !r.Shown) {
 			out = append(out, shown{r.Message, r.OneLine})
 		}
 	}
-	if t := m.talks[session]; t != nil {
-		for _, id := range t.bare {
-			out = append(out, shown{id, true})
-		}
+	for _, id := range bare {
+		out = append(out, shown{id, true})
 	}
 	return out, err
 }
@@ -129,14 +128,14 @@ func (m *Module) wereShown(session, id string) {
 	}
 	was := t.shows[id]
 	delete(t.shows, id)
-	gone := func(x shown) bool { return slices.Contains(was, x) }
-	t.atEnd = slices.DeleteFunc(t.atEnd, gone)
-	t.bare = slices.DeleteFunc(t.bare, func(id string) bool { return gone(shown{id, true}) })
+	gone := func(id string) bool { return slices.ContainsFunc(was, func(x shown) bool { return x.id == id }) }
+	t.atEnd = slices.DeleteFunc(t.atEnd, func(x shown) bool { return gone(x.id) })
+	t.bare = slices.DeleteFunc(t.bare, gone)
 	err := m.c.Tx(func(tx *store.Tx) error {
 		rows, err := tables.Rows(tx)
 		for _, r := range rows {
 			switch {
-			case err != nil || r.Receiver != session || r.Kind != plan.KindDelivery || !gone(shown{r.Message, r.OneLine}):
+			case err != nil || r.Receiver != session || r.Kind != plan.KindDelivery || !gone(r.Message):
 			case r.Stage == string(plan.Kept):
 				err = tables.DropRows(tx, r.Kind, session, r.Message) // it stood for that alone
 			case r.Stage == string(plan.Given):
@@ -154,7 +153,7 @@ func (m *Module) wereShown(session, id string) {
 // lookOf is what a person is shown of a message; title is that of the session that wrote it.
 func (m *Module) lookOf(tx *store.Tx, x Message, title string) look.Message {
 	out := look.Message{ID: x.ID, Extension: x.Via, Name: title, Address: core.Address(m.c, form.FromText(x)), At: x.CreatedAt.In(time.Local),
-		Title: x.Title, Labels: x.Labels, Text: x.Body}
+		Group: x.Group, Title: x.Title, Labels: x.Labels, Text: x.Body}
 	switch p := x.Person; x.Source.Type {
 	case SourcePerson:
 		if p != nil {

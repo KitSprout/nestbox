@@ -3,6 +3,7 @@ package inbox_test
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -439,11 +440,15 @@ func TestWhatAnExtensionIsToldOfAMessageBelongsToItsAccount(t *testing.T) {
 		t.Fatalf("handed over: %+v", w.handed)
 	}
 	w.account("B")
+	item := w.handed[0].ID
 	if l := asJSON(w.list(inbox.ListArgs{All: true, Folder: "*"})); strings.Contains(l, "secret") {
 		t.Errorf("under B: %s", l)
 	}
+	if r := w.h.Call(coretest.Terminal(), false, inbox.OpRead, inbox.IDArgs{ID: item}); r.OK {
+		t.Errorf("read under B: %+v", r)
+	}
 	w.account("A")
-	if l := ids(w.list(inbox.ListArgs{All: true, Folder: "*"})); len(l) != 2 {
+	if l := ids(w.list(inbox.ListArgs{All: true, Folder: "*"})); len(l) != 1 || !strings.Contains(w.read(item).Body, "secret of A") {
 		t.Errorf("under A: %v", l)
 	}
 }
@@ -631,14 +636,14 @@ func TestWhatARemovedExtensionWasToBeToldIsDeleted(t *testing.T) {
 		t.Fatal(e)
 	}
 	w.mark(r.ID, "read")
-	if l := ids(w.list(inbox.ListArgs{All: true})); len(l) != 3 { // that it is nobody's, and that it is read
+	if l := w.ofKind("state"); len(l) != 2 { // that it is nobody's, and that it is read
 		t.Fatalf("before: %v", l)
 	}
 	if err := coretest.RemoveExtension(w.c.Layout(), "ci"); err != nil {
 		t.Fatal(err)
 	}
 	w.changed("ci")
-	if l := ids(w.list(inbox.ListArgs{All: true})); len(l) != 1 || l[0] != r.ID {
+	if l := ids(w.list(inbox.ListArgs{All: true})); len(l) != 1 || l[0] != r.ID || len(w.ofKind("state")) != 0 {
 		t.Errorf("after: %v", l)
 	}
 }
@@ -695,4 +700,91 @@ func TestAMessageSaysSinceWhenItIsInItsState(t *testing.T) {
 	in(id, "unclaimed")
 	w.h.AdvanceTo(*w.read(id).ExpiresAt)
 	in(id, "expired")
+}
+
+// What an extension is told of its own messages is in no list and no count until it failed,
+// and takes nobody's room.
+func TestWhatAnExtensionIsToldOfItsMessagesIsNoMessageOfTheInbox(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{keep: true, settings: "[inbox]\ncapacity = 2\n"})
+	w.open("a", "notes", "1")
+	x := w.sender("desk", "", "message", "state")
+	end := extform.Later
+	w.ends = func(handover.Task) extform.Outcome { return extform.Outcome{End: end, Reason: "no such number"} }
+	own := x.sends("r-1", `{"text": "mine", "to": "notes", "source_msg_id": "m-1"}`).MessageID
+	w.h.Settle()
+	w.mark(own, "read")
+	w.h.Settle()
+	if n := len(w.items("unread")); n != 2 { // unclaimed, and read
+		t.Fatalf("%d wait", n)
+	}
+	host := func() string { return asJSON(w.host("inbox")) }
+	if l := w.list(inbox.ListArgs{All: true}); !slices.Equal(ids(l), []string{own}) || l.Total != 1 || !strings.Contains(host(), `"unread":0`) || !strings.Contains(host(), `"failed":0`) {
+		t.Errorf("listed while they wait: %+v, %s", l, host())
+	}
+	// One message is there, and there is room for another, though four are stored.
+	w.mustSend("a", "web", "for this there is room")
+	w.mustSend("a", "web", "and for this, as the first has ended")
+	if n := len(w.h.EventsOf("inbox_full")); n != 0 {
+		t.Errorf("the inbox is full, %d times", n)
+	}
+	if n := len(w.items("unread")); n != 2 {
+		t.Errorf("%d wait still", n)
+	}
+	if _, err := w.send("a", "web", "for this there is none"); err == nil {
+		t.Error("two wait, and a third was taken")
+	}
+	end = extform.Fault
+	w.h.Advance(time.Hour)
+	l := w.list(inbox.ListArgs{State: "failed"})
+	if len(l.Messages) != 2 || l.Messages[0].Kind != "state" || !strings.Contains(host(), `"failed":2`) {
+		t.Errorf("failed: %+v, %s", l, host())
+	}
+}
+
+// Where the inbox is full, a message that ended makes room, and not what an extension was told
+// before; nor does the refusal count that among the messages of another account.
+func TestWhatAnExtensionWasToldMakesNoRoom(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{keep: true, settings: "[inbox]\ncapacity = 2\n"})
+	w.open("a", "notes", "1")
+	x := w.sender("desk", "", "message", "state")
+	own := x.sends("r-1", `{"text": "mine", "to": "notes", "source_msg_id": "m-1"}`).MessageID
+	w.h.Advance(time.Minute) // it is told that nobody has it
+	told := w.ofKind("state")
+	if len(told) != 1 || told[0].State != "read" {
+		t.Fatalf("told: %+v", told)
+	}
+	w.mark(own, "read")
+	w.mustSend("a", "web", "one")
+	w.mustSend("a", "web", "two")
+	if r := w.h.Call(coretest.Terminal(), false, inbox.OpRead, inbox.IDArgs{ID: own}); r.OK {
+		t.Error("the message that ended is still there")
+	}
+	if l := w.ofKind("state"); !slices.ContainsFunc(l, func(r inbox.Row) bool { return r.ID == told[0].ID }) {
+		t.Error("what was told is gone in its place")
+	}
+
+	// Of an account that is not in use now.
+	w = newWorld(t, opt{settings: "[inbox]\ncapacity = 2\n"})
+	w.account("A")
+	w.open("a", "notes", "1")
+	w.of("a", "A")
+	y := w.sender("ci", "", "state")
+	got := y.sends("r-1", `{"text": "of A", "to": "box/notes/1"}`).MessageID
+	w.h.Advance(time.Minute)
+	w.claim("notes", "a", got)
+	w.delete(got)
+	w.h.Advance(time.Minute)
+	if len(w.ofKind("state")) == 0 {
+		t.Fatal("it was told nothing")
+	}
+	w.account("B")
+	w.open("b", "web", "1")
+	w.of("b", "B")
+	w.mustSend("b", "notes", "one")
+	w.mustSend("b", "notes", "two")
+	if _, err := w.send("b", "notes", "three"); err == nil || strings.Contains(err.Error(), "another account") {
+		t.Errorf("a full inbox: %v", err)
+	}
 }

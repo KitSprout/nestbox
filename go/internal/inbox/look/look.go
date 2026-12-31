@@ -21,6 +21,7 @@ type Message struct {
 	// Name is how its sender is called, Address by what it is written to.
 	Name, Address string
 	At            time.Time // when it came in, in the zone to show it in
+	Group         string    // what it was sent to
 	Title         string
 	// Answers is the title of the message that it answers, or with AnswersWords the first
 	// words of one without a title.
@@ -52,7 +53,7 @@ const indent = "  "
 func Head(m Message, l Limits) (lines []string) {
 	parts := []func(Message, Limits) []string{by, sender}
 	if !l.Bare {
-		parts = append(parts, title, answers, labels)
+		parts = append(parts, group, title, answers, labels)
 	}
 	for _, part := range parts { // in this order
 		lines = append(lines, part(m, l)...)
@@ -83,6 +84,13 @@ func sender(m Message, l Limits) []string {
 		return []string{from, both}
 	}
 	return []string{from, indent + address, indent + when}
+}
+
+func group(m Message, l Limits) []string {
+	if g := line(m.Group); g != "" {
+		return []string{Cut("Group: "+g, l.Width)}
+	}
+	return nil
 }
 
 func title(m Message, l Limits) []string {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -986,5 +987,59 @@ func TestWhatElseAnItemLetsInIsSaidBeforeAndAfterTheYes(t *testing.T) {
 	if _ = json.Unmarshal(r.Data, &said); !r.OK || !strings.Contains(said, "The entry skips permission questions, so nestbox can begin turns there only after a restart; until then messages come in with your next message there. "+
 		"Letting nestbox begin turns in the entry also lets in messages that other sessions send there with Claude Code's own tools.") {
 		t.Errorf("the answer: %s %+v", said, r.Error)
+	}
+}
+
+// A call of these tools that a text for Claude names is taken as it stands there: that of a
+// message that was sent, of a refusal, and what the tools say of themselves.
+func TestTheCallsThatTextsNameAreTakenAsTheyStandThere(t *testing.T) {
+	t.Parallel()
+	take := func(what, tool, args string) {
+		t.Helper()
+		a := asksWith(t, `{ from = "docs", session = "git/1", way = "manual" }`, "")
+		r := a.tool("git/1", tool, json.RawMessage(args))
+		if !r.OK || !strings.Contains(string(r.Data), "chg-") {
+			t.Errorf("%s: %s with %s: %s %+v", what, tool, args, r.Data, r.Error)
+		}
+	}
+	within := func(what, text, pattern string) []string {
+		t.Helper()
+		m := regexp.MustCompile(pattern).FindStringSubmatch(text)
+		if m == nil {
+			t.Fatalf("%s names no call: %q", what, text)
+		}
+		return m[1:]
+	}
+	a := asksWith(t, "", "")
+	sent := a.tool("git/1", "inbox_send", map[string]any{"to": "docs/1", "text": "ready?"})
+	var says string
+	if !sent.OK || json.Unmarshal(sent.Data, &says) != nil {
+		t.Fatalf("%+v", sent)
+	}
+	call := within("a message that was sent", says, `(inbox_\w+) with (\{.*\})\.`)
+	take("a message that was sent", call[0], call[1])
+	r := a.tool("git/1", inbox.OpSubscribe, json.RawMessage(`{"kind": "reply", "way": "next_turn"}`))
+	if r.OK {
+		t.Fatal("an item was taken for a call")
+	}
+	take("a refusal", inbox.OpSubscribe, within("a refusal", r.Error.Message, `such as (\{.*\})\.`)[0])
+	n := 0
+	for _, d := range core.Decls(inbox.New()) {
+		for _, tool := range d.Tools() {
+			text := strings.ReplaceAll(string(tool.Schema), `\"`, `"`)
+			switch tool.Name {
+			case inbox.OpUnsubscribe:
+				take("what it says of itself", tool.Name, `{"items": `+within(tool.Name, text, `such as (\[.*?\]);`)[0]+`}`)
+				n++
+			case inbox.OpSubscribe:
+				for _, timing := range regexp.MustCompile(`\{"(at|every)": "[^}]*\}`).FindAllString(text, -1) {
+					take("what it says of itself", tool.Name, `{"items": [{"way": "scheduled", "timing": `+timing+`}]}`)
+					n++
+				}
+			}
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d calls stand in the tools' own words, want 3", n)
 	}
 }

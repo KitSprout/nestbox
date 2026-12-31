@@ -303,7 +303,7 @@ func (*Module) Declare(d *decl.Decl) {
 		`,"way":` + waysSchema() + `,` +
 		`"content":{"enum":["full","one_line"],"description":"one_line: only how many there are and from whom."},` +
 		`"timing":{"type":"object","description":"With scheduled: {\"at\": \"18:00\"}, with days where wanted, or {\"every\": \"30m\"}."}},"required":["way"]}}},"required":["items"]}`)
-	outSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Which messages, such as {\"from\": \"docs\"}; left out: every item that names this session.","items":{"type":"object","properties":{` + matches + `}}}}}`)
+	outSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Which messages, such as [{\"from\": \"docs\"}]; left out: every item that names this session.","items":{"type":"object","properties":{` + matches + `}}}}}`)
 	d.Tool(
 		decl.Tool{Name: ToolList, Op: OpList, Command: "inbox", Confirm: decl.NoConfirm, Group: "inbox", Schema: listSchema, After: form.OfferOf,
 			Description: "List the inbox's unread and failed messages for this folder and for none, or another folder's, with their ids, senders and first words."},

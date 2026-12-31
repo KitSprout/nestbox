@@ -208,25 +208,31 @@ func TestAProgramLooksAfterTheMessagesOfItsExtension(t *testing.T) {
 	}
 }
 
-// Of what nestbox tells an extension of its own message a list gives the state and nothing
-// of where that message is now.
+// Of what nestbox tells an extension of its own message a list has only what failed, and gives
+// the state and nothing of where that message is now.
 func TestAListedStateNamesNeitherAFolderNorASession(t *testing.T) {
 	t.Parallel()
 	w := started(t, opt{keep: true})
 	w.open("sess-77", "web", "1")
-	w.ends = func(handover.Task) extform.Outcome { return extform.Outcome{End: extform.Later} }
+	end := extform.Later
+	w.ends = func(handover.Task) extform.Outcome { return extform.Outcome{End: end} }
 	x := w.sender("desk", "", "message", "state")
 	own := x.sends("r-1", `{"text": "where to?", "source_msg_id": "m-1"}`).MessageID
 	if _, e := w.tool("web", "sess-77", "inbox_reassign", inbox.ReassignArgs{ID: own, To: "web/1"}); e != nil {
 		t.Fatal(e)
 	}
 	w.h.Settle()
+	if _, l := x.list(`{"all": true}`); len(l.Rows) != 0 || l.Total != 0 || len(w.ofKind("state")) == 0 {
+		t.Errorf("listed while they wait: %+v", l)
+	}
+	end = extform.Fault
+	w.h.Advance(time.Hour)
 	_, l := x.list(`{}`)
 	if len(l.Rows) == 0 {
 		t.Fatal("no state")
 	}
 	for _, r := range l.Rows {
-		if r.Kind != "state" || r.ReplyTo != own || r.SourceMsgID != "m-1" || r.Excerpt != "" || r.From != "" {
+		if r.Kind != "state" || r.State != "failed" || r.ReplyTo != own || r.SourceMsgID != "m-1" || r.Excerpt != "" || r.From != "" {
 			t.Errorf("%+v", r)
 		}
 		m := x.ask("r-2", "inbox_read", `{"message_id": "`+r.ID+`"}`).Of.(*envelope.InboxMessage).Message

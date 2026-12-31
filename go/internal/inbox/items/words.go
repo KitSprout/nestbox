@@ -42,10 +42,15 @@ func (r Receiver) words() string {
 	if r.Group == "" {
 		return "me"
 	}
-	if !plainName.MatchString(r.Group) {
-		return "the group " + strconv.Quote(r.Group)
+	return "the group " + GroupText(r.Group)
+}
+
+// GroupText is a group's name in a text, quoted where it could be read as more than a name.
+func GroupText(name string) string {
+	if !plainName.MatchString(name) {
+		return strconv.Quote(name)
 	}
-	return "the group " + r.Group
+	return name
 }
 
 func (s Sender) name(whole bool) string {

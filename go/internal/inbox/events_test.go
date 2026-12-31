@@ -361,6 +361,19 @@ func (w *world) items(state string) []string {
 	return strings.Fields(ids)
 }
 
+// ofKind are the messages for extensions of a kind, whatever became of them.
+func (w *world) ofKind(kind string) (out []inbox.Row) {
+	w.t.Helper()
+	for _, state := range []string{"unread", "read", "expired", "failed"} {
+		for _, id := range w.items(state) {
+			if r := w.read(id); r.Kind == kind {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
+}
+
 // Nestbox's own word to an extension is in no list of the inbox until it failed, and counts
 // nowhere as a message that waits; its failure opens no event, and so no item of its own.
 func TestAnEventsItemIsListedOnlyOnceItFailed(t *testing.T) {

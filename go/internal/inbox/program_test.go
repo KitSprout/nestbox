@@ -429,11 +429,9 @@ func TestAnExtensionAnswersOnlyWhatWasForIt(t *testing.T) {
 	if r := w.read(late.MessageID); r.State != "unclaimed" || r.Unclaimed.Reason != "session_gone" {
 		t.Errorf("to one that is archived: %+v", r)
 	}
-	for _, r := range w.list(inbox.ListArgs{All: true}).Messages {
-		if r.Kind == inbox.KindState {
-			x.wantRefused("nestbox's own", x.ask("r-11", "send", `{"text": "x", "reply_to": "`+r.ID+`"}`), envelope.NotAllowed, "from nestbox itself")
-			return
-		}
+	for _, r := range w.ofKind(inbox.KindState) {
+		x.wantRefused("nestbox's own", x.ask("r-11", "send", `{"text": "x", "reply_to": "`+r.ID+`"}`), envelope.NotAllowed, "from nestbox itself")
+		return
 	}
 	t.Error("there was no state")
 }

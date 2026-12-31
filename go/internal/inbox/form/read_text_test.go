@@ -132,3 +132,23 @@ func TestASenderOrTargetSessionWithoutAnAddressIsNamedAsASession(t *testing.T) {
 		t.Errorf("to %q", got)
 	}
 }
+
+// When a message was sent elsewhere stands as every other time does; what is no time stands
+// as it was given.
+func TestAReadShowsWhenAMessageWasSentLikeAnyOtherTime(t *testing.T) {
+	t.Parallel()
+	for given, want := range map[string]string{
+		"2026-12-31T03:40:00Z": textfmt.Time(time.Date(2026, 12, 31, 3, 40, 0, 0, time.UTC), time.Local),
+		"this morning":         "this morning",
+	} {
+		var out strings.Builder
+		data := `{"id":"msg-1","kind":"message","state":"unread","from":"person:amy","to":"a/web","created_at":"2026-12-31T03:50:00Z","body":"hi",` +
+			`"person":{"name":"amy","sent_at":"` + given + `"}}`
+		if err := RenderRead([]byte(data), textfmt.New(&out, textfmt.Plain, 0)); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); !strings.Contains(got, "\nSent at:   "+want+"\n") || !strings.Contains(got, "\nReceived:  "+textfmt.Time(time.Date(2026, 12, 31, 3, 50, 0, 0, time.UTC), time.Local)+"\n") {
+			t.Errorf("%s:\n%s", given, got)
+		}
+	}
+}

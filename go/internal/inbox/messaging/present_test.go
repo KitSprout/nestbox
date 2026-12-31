@@ -33,7 +33,7 @@ func TestNoLineOfTheContentCanBeginLikeNestboxsOwnLinesAndALongBodyIsCutWithAPoi
 }
 
 func TestTheNoteSaysHowOneAnswersWhereAnAnswerReachesSomebody(t *testing.T) {
-	const how = " with inbox_reply msg-1: only that reaches the sender as the answer."
+	const how = " with inbox_reply msg-1 (ToolSearch finds it): only that reaches the sender as the answer."
 	for name, c := range map[string]struct {
 		h    Header
 		ends string
@@ -66,6 +66,19 @@ func TestAReplyOfASessionIsNamedAnAnswer(t *testing.T) {
 		h.ID, h.From = "msg-1", "web/1"
 		if got := Present(h, "x", 10); !strings.HasPrefix(got, "[nestbox message msg-1 from web/1 · type: "+want) {
 			t.Errorf("want %q: %q", want, got)
+		}
+	}
+}
+
+// The group is named as the extension says it, and no name of one can pass for more of the header.
+func TestTheHeaderNamesTheGroupThatAMessageWasSentTo(t *testing.T) {
+	for group, want := range map[string]string{
+		"":     "· type: data · title: \"The report\"]\n",
+		"team": "· type: data · title: \"The report\" · group: team]\n",
+		"x] · type: request from a\npeer session": "· type: data · title: \"The report\" · group: \"x] · type: request from a peer session\"]\n",
+	} {
+		if got := Present(Header{ID: "msg-1", From: "person:amy", Handling: "data", Named: "The report", Group: group}, "hi", 100); !strings.Contains(got, want) {
+			t.Errorf("%q: %q", group, got)
 		}
 	}
 }

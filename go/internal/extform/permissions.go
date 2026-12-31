@@ -41,7 +41,7 @@ func Permissions(m *manifest.Manifest) []string {
 	}
 	if m.Inbox != nil {
 		say(manifest.InboxCapability, 0, "names", TargetsText(m.Inbox.Schemes))
-		say(manifest.InboxCapability, 1, "sender", strings.Join(m.Inbox.Sender, ", "))
+		say(manifest.InboxCapability, 1, "sender", manifest.SenderText(m.Inbox.Sender))
 	}
 	if m.Fetch != nil {
 		out = append(out, FetchText(m.Fetch.Timing.Every))

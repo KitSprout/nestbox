@@ -238,13 +238,19 @@ func TestAnExtensionOfTheContractBringsInAndAnswersForItsTargets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The folder web is ticked, then it is added.
-	m.termAnswer = "\r\r" + menuDown + " \r" + strings.Repeat(menuDown, 4) + "\r"
-	if out, code := m.onTerminal("extensions", "add", dir); code != 0 || !strings.Contains(out, "desk was added") {
+	// The folder web is ticked, its messages come in with Next turn, then it is added. Both
+	// services were started before any message came in: the answer says so, and that of a later
+	// change does not.
+	m.termAnswer = "\r\r" + menuDown + " \r" + menuDown + "\r" + menuDown + "\r" + strings.Repeat(menuDown, 4) + "\r"
+	out, code := m.onTerminal("extensions", "add", dir)
+	if said := strings.Join(strings.Fields(out), " "); code != 0 || !strings.Contains(said, "desk was added. The delivery list of the host was changed; messages of desk for web and no folder go by it. "+
+		"The entry and web must restart before messages that come in are shown to you; until then only Claude sees them.") {
 		t.Fatalf("add: exit %d\n%s", code, out)
 	}
 	m.termAnswer = ""
-	m.confirmAtTerminal("settings", "set", "folder.deliver", `[{way = "next_turn"}]`, "--folder", "web")
+	if out := m.confirmAtTerminal("settings", "set", "folder.deliver", `[{way = "next_turn"}]`, "--folder", "web"); strings.Contains(out, "must restart") {
+		t.Errorf("a change that brings in nothing new: %s", out)
+	}
 	api := func(code int, args ...string) string {
 		t.Helper()
 		r := m.command(append([]string{"api"}, append(args, "--extension", "desk")...)...)

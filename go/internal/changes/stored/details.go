@@ -86,6 +86,7 @@ type DirectDetails struct {
 	Changes []string    `json:"changes"`
 	Keys    []KeyChange `json:"keys"`
 	List    ListChanges `json:"list"`
+	Unshown []string    `json:"unshown,omitempty"` // as that of ManyDetails
 }
 
 type FolderRef struct {
@@ -158,6 +159,9 @@ type ManyDetails struct {
 	Lists []change.ListChange `json:"lists,omitempty"`
 	// Answer is what was told once it was applied (change.Applying.Answer).
 	Answer string `json:"answer,omitempty"`
+	// Unshown are the folders into whose sessions messages come since the change that the
+	// user was not shown there without a restart, when it was applied.
+	Unshown []string `json:"unshown,omitempty"`
 }
 
 // HandDetails is what a change of plugin.by_hand found in Claude Code's user settings.
@@ -210,4 +214,6 @@ type SettingDetails struct {
 	List *change.ListChange `json:"list,omitempty"`
 	// Answer is as that of ManyDetails.
 	Answer string `json:"answer,omitempty"`
+	// Unshown is as that of ManyDetails.
+	Unshown []string `json:"unshown,omitempty"`
 }

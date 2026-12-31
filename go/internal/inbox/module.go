@@ -165,7 +165,7 @@ func (m *Module) Start(c core.Core) error {
 			d.Turns, d.NewOnly = true, false
 		}
 		_, d.Below = notice.In(c.Settings(), folder)
-		d.Below = d.Below || lists.BringsIn(c.Settings(), folder, parties.Hosts(m.c))
+		d.Brings = lists.BringsIn(c.Settings(), folder, parties.Hosts(m.c))
 		return d
 	}))
 	c.Contribute(core.FirstChooser(m.first))

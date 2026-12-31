@@ -3,6 +3,7 @@ package inbox_test
 import (
 	"encoding/json"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -241,7 +242,7 @@ func TestASenderIsToldWhetherAnAnswerComesInHere(t *testing.T) {
 	t.Parallel()
 	const waits = "An answer will wait in the inbox."
 	for lists, want := range map[string]string{
-		"[[folder]]\nshort = \"notes\"\npath = \"/n\"\n":         waits + ` Only if the user wants answers to come in here: inbox_subscribe with {"kind": "reply", "way": "next_turn"}.`,
+		"[[folder]]\nshort = \"notes\"\npath = \"/n\"\n":         waits + ` Only if the user wants answers to come in here: inbox_subscribe with {"items": [{"kind": "reply", "way": "next_turn"}]}.`,
 		folderOf("notes", `{kind = "reply", way = "next_turn"}`): "An answer comes in here with the user's next message.",
 		folderOf("notes", `{kind = "reply", way = "manual"}`):    waits + " Only if",
 		folderOf("notes", `{from = "docs", way = "next_turn"}`):  waits + " Only if",
@@ -389,5 +390,24 @@ func TestWhatHasWaitedForLongIsToldToItsSenderWithoutAnEmptyName(t *testing.T) {
 	w.h.Advance(25 * time.Hour)
 	if got := w.sent("web", "s", id); !strings.HasSuffix(got, ": unread, waiting for long; it comes in with the user's next message in its session\n") {
 		t.Errorf("%q", got)
+	}
+}
+
+// The calls that the head of a message and its cut name are taken as they stand there.
+func TestTheCallsThatAMessageNamesAreTaken(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{folders: folderOf("notes", nextTurn) + folderOf("docs")})
+	w.open("a", "notes", "1")
+	w.open("b", "docs", "1")
+	w.mustSend("b", "notes/1", strings.Repeat("long ", 4000))
+	given := w.turn("notes", "a")
+	for pattern, more := range map[string]string{`with (inbox_reply) (msg-[^ ]+) `: `, "text": "yes"`, `with (inbox_read) (msg-[^ ]+) `: ""} {
+		call := regexp.MustCompile(pattern).FindStringSubmatch(given)
+		if call == nil {
+			t.Fatalf("no %s in %q", pattern, given)
+		}
+		if _, e := w.tool("notes", "a", call[1], json.RawMessage(`{"id": "`+call[2]+`"`+more+`}`)); e != nil {
+			t.Errorf("%s: %v", call[1], e)
+		}
 	}
 }

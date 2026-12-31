@@ -336,8 +336,8 @@ func TestAnExtensionIsToldEachNewStateOfItsMessageOnce(t *testing.T) {
 	w.h.Advance(time.Hour)
 	w.wantTold("expired", "b-9 unclaimed needs_session", "b-9 expired")
 	// What told it is no message of its own: nothing is told of that.
-	for _, r := range w.list(inbox.ListArgs{All: true}).Messages {
-		if r.Kind == "state" && r.State != "read" {
+	for _, r := range w.ofKind("state") {
+		if r.State != "read" {
 			t.Errorf("an item that waits: %+v", r)
 		}
 	}
@@ -437,8 +437,8 @@ func TestNothingToTellIsLostWhileAnExtensionCannotBeRead(t *testing.T) {
 	}
 	w.mark(id, "unread")
 	item := w.handed[0].ID
-	if s := w.state(item); s != "unread" || !strings.HasPrefix(w.next(item), "retry ") {
-		t.Fatalf("with its folder away: %s %q", s, w.next(item))
+	if s := w.state(item); s != "unread" || w.read(item).Next == nil || w.read(item).Next.What != "retry" {
+		t.Fatalf("with its folder away: %s %+v", s, w.read(item).Next)
 	}
 	if err := os.Rename(x.dir+"-away", x.dir); err != nil {
 		t.Fatal(err)
@@ -467,13 +467,11 @@ func TestWhatNoEntryTakesAnyMoreFailsOrIsDeleted(t *testing.T) {
 	}
 	w.h.Settle()
 	var states, replies []string
-	for _, r := range w.list(inbox.ListArgs{}).Messages {
-		switch r.Kind {
-		case "state":
-			states = append(states, r.ID)
-		case "reply":
-			replies = append(replies, r.ID)
-		}
+	for _, r := range w.ofKind("state") {
+		states = append(states, r.ID)
+	}
+	for _, r := range w.ofKind("reply") {
+		replies = append(replies, r.ID)
 	}
 	if len(states) != 2 || len(replies) != 1 {
 		t.Fatalf("waiting: %q, %q", states, replies)

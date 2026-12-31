@@ -452,7 +452,7 @@ func (m *Module) settingOutcome(r confirm.Record) string {
 			out += " " + s
 		}
 	}
-	return out
+	return m.withUnshown(out, r)
 }
 
 // followsAgain says of a list that was taken out that the host's counts again, which is now;
@@ -614,6 +614,7 @@ func (m *Module) applySetting(a *change.Applying) {
 		}
 	}
 	m.copies.ChangeID = a.Change.ID
+	keep := m.keepUnshown(a)
 	write := t.edit(text)
 	if sc.ByItems() && byItem(a.Change) {
 		write = m.itemsEdit(sc, t, text)
@@ -627,6 +628,7 @@ func (m *Module) applySetting(a *change.Applying) {
 		return
 	}
 	m.effects(before, true, a.Change.ID, sc.Now)
+	keep()
 	m.answerLists(a)
 	a.Done()
 }

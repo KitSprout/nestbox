@@ -19,6 +19,7 @@
       "excerpt": "Lunch?",
       "created_at": "2026-12-31T09:30:00Z",
       "next": null,
+      "why": null,
       "reply_to": null,
       "remote": {
         "state": "delivered",
@@ -62,6 +63,7 @@
       "excerpt": "The report is ready.",
       "created_at": "2026-12-31T09:20:00Z",
       "next": null,
+      "why": null,
       "reply_to": null,
       "remote": null,
       "labels": [],
@@ -100,6 +102,7 @@
         "action": "scheduled",
         "at": "2026-12-31T12:00:00Z"
       },
+      "why": null,
       "reply_to": "msg-1",
       "remote": null,
       "labels": [],
@@ -140,6 +143,7 @@
       "excerpt": "Build it again. All of it, please....",
       "created_at": "2026-12-31T09:00:00Z",
       "next": null,
+      "why": null,
       "reply_to": null,
       "remote": null,
       "labels": [

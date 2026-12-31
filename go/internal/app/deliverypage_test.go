@@ -36,6 +36,7 @@ type menuPlace struct {
 	*menuHost
 	sessions []records.SessionRecord
 	modes    map[string]string // by folder
+	late     map[string]bool   // folders whose service was started before messages came in there
 	c        core.Core
 }
 
@@ -60,6 +61,7 @@ func (p *menuPlace) Start(c core.Core) error {
 		return records.FolderRecords{HostNames: []string{"box"}, Known: []records.KnownFolder{{Short: "git", Path: "/x/git"}, {Short: "docs", Path: "/x/docs"}}}, nil
 	}))
 	c.Contribute(core.ModeReader(func(folder string) string { return p.modes[folder] }))
+	c.Contribute(core.UnshownPart(unshownOf(c, func(folder string) bool { return p.late[folder] })))
 	c.Contribute(core.LineTaker(func(string, int, string) bool { return true }, func(string) bool { return true }, nil))
 	for _, s := range p.sessions {
 		c.Publish(facts.SetSession(s.ID, &facts.Session{ID: s.ID, Folder: s.Folder, Address: s.Address}))

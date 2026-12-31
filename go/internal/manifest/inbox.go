@@ -2,7 +2,11 @@ package manifest
 
 // Inbox extensions: what an extension whose manifest has inbox declares.
 
-import "fmt"
+import (
+	"cmp"
+	"fmt"
+	"strings"
+)
 
 // TakesState is the kind of item an inbox extension takes when a message it
 // brought in changes state.
@@ -10,6 +14,18 @@ const TakesState = "state"
 
 // The fields of a person an inbox extension may fill in beside the name.
 var SenderFields = []string{"account_id", "title", "mail", "device", "host", "sent_at"}
+
+// senderWords are what a person calls each of them.
+var senderWords = map[string]string{"account_id": "account", "title": "name", "mail": "mail address", "device": "device", "host": "computer", "sent_at": "time of sending"}
+
+// SenderText names the fields of a sender as a person calls them.
+func SenderText(fields []string) string {
+	out := make([]string, len(fields))
+	for i, f := range fields {
+		out[i] = cmp.Or(senderWords[f], f)
+	}
+	return strings.Join(out, ", ")
+}
 
 // DefaultMaxBodyKB is messaging.max_body_kb when the host's settings do not
 // set it.

@@ -89,7 +89,7 @@ func (m *Module) listsHold(p *many) error {
 func (m *Module) answerLists(a *change.Applying) {
 	r := a.Record()
 	if lists := listsIn(r); r.AskedSession != "" && len(lists) > 0 {
-		a.Answer(m.listsOutcome(lists))
+		a.Answer(m.listsOutcome(r, lists))
 	}
 }
 
@@ -197,9 +197,9 @@ func (m *Module) listsText(p *many) (sentence string, lines []string, short, ok 
 
 const leftOutText = "Left out, as nothing changes: "
 
-// listsOutcome is what is true once a session's change of such lists alone was made, by
+// listsOutcome is what is true once r, a session's change of such lists alone, was made, by
 // their module, and what the others say of it.
-func (m *Module) listsOutcome(lists []change.ListChange) string {
+func (m *Module) listsOutcome(r confirm.Record, lists []change.ListChange) string {
 	out := core.ListsOf(m.c).Done(lists)
 	for _, l := range lists {
 		folder := l.Folder
@@ -210,6 +210,7 @@ func (m *Module) listsOutcome(lists []change.ListChange) string {
 			out = append(out, s)
 		}
 	}
+	out = append(out, m.unshownSays(r))
 	return strings.Join(slices.DeleteFunc(out, func(s string) bool { return s == "" }), "\n")
 }
 

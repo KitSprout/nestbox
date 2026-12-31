@@ -498,7 +498,7 @@ func answerNote(n *extform.Next, hand bool) string {
 	if hand {
 		return waits
 	}
-	return waits + ` Only if the user wants answers to come in here: inbox_subscribe with {"kind": "reply", "way": "next_turn"}.`
+	return waits + ` Only if the user wants answers to come in here: inbox_subscribe with {"items": [{"kind": "reply", "way": "next_turn"}]}.`
 }
 
 // mayReply says whether a session may reply to a message: the
