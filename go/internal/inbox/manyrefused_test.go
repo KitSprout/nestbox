@@ -80,7 +80,7 @@ func TestTheRefusedMessagesOfAnExtensionAndItsTargetsCountTogether(t *testing.T)
 	w.inboxExt("relay", true, 0)
 	nobody := core.Extensions(w.c).(interface{ Messages() installed.Messages }).Messages()
 	for i := range 30 {
-		nobody.Refused("relay", envelope.Envelope{Type: envelope.TypeSend.Name, ID: fmt.Sprint("n", i), Body: &envelope.Send{To: "web", Text: "x"}})
+		nobody.Refused([]string{"relay", fmt.Sprint("made-up-", i)}[i%2], envelope.Envelope{Type: envelope.TypeSend.Name, ID: fmt.Sprint("n", i), Body: &envelope.Send{To: "web", Text: "x"}})
 	}
 	for i := range 30 {
 		if err := w.h.SendAs(w.c, "relay", envelope.Send{From: fmt.Sprint("person:p", i), To: "nowhere", Text: "x"}); err == nil {
@@ -96,7 +96,7 @@ func TestTheRefusedMessagesOfAnExtensionAndItsTargetsCountTogether(t *testing.T)
 			other++
 		}
 	}
-	if _, more := w.refusedOf(); source != 20 || other != 20 || more["extension:relay"] != "10;10;" {
+	if _, more := w.refusedOf(); source != 20 || other != 20 || more["extension:relay"] != "10;" || more["an unknown extension"] != "10;" {
 		t.Errorf("kept %d without its credential and %d with it, told %v", source, other, more)
 	}
 }

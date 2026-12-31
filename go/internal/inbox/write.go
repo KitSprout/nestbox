@@ -525,8 +525,8 @@ func (m *Module) refuse(d Draft, r *Refusal, now time.Time) {
 	switch {
 	case d.Source.Type == SourcePerson:
 		of = key
-	case d.Source.Type == SourceExtension && r.Reason == ReasonSource: // only by the name it gave itself
-		key = "unproven " + key
+	case d.Source.Type == SourceExtension && r.Reason == ReasonSource:
+		key, of = "", "an unknown extension" // whatever names it gives itself
 	}
 	if !m.refused.Keeps(key, of) {
 		return

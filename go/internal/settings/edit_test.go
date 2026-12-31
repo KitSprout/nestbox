@@ -174,7 +174,7 @@ func TestARewrittenFolderKeepsItsTables(t *testing.T) {
 
 // A list that a person wrote as tables, which TOML has for it, says how it can be changed.
 func TestAListWrittenAsTablesSaysHowToWriteIt(t *testing.T) {
-	const want = "cannot set defaults.deliver in host.toml: its entries stand there as [[defaults.deliver]]; write the list as defaults.deliver = [{...}, {...}] in that file, then try again"
+	const want = "cannot set defaults.deliver in host.toml: its entries stand there as [[defaults.deliver]]; write the list as deliver = [{...}, {...}] in the table [defaults] of that file, then try again"
 	for _, src := range []string{"schema = 2\n\n[[defaults.deliver]]\nway = \"automatic\"\n", "[defaults]\nspawn = \"worktree\"\n\n[[ defaults . deliver ]] # one\nway = \"automatic\"\n\n[usage]\nrecord = true\n"} {
 		for _, text := range []string{`[{way = "manual"}]`, ""} {
 			if out, err := settings.SetText([]byte(src), settings.HostFile, "", "defaults.deliver", text); err == nil || err.Error() != want {

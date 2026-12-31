@@ -34,6 +34,7 @@ import sys
 import threading
 
 PROTOCOL = 2
+LINE_MAX = 1 << 20  # nestbox takes no longer line, and its refusal of one names no request
 
 
 class Relay:
@@ -48,7 +49,7 @@ class Relay:
     # The channel.
 
     def say(self, kind, ident, **fields):
-        print(json.dumps({"protocol": PROTOCOL, "type": kind, "id": ident, **fields}), file=self.out, flush=True)
+        print(line(kind, ident, **fields), file=self.out, flush=True)
 
     def ask(self, kind, then, **fields):
         """Makes a request; then gets its error, None when it was done."""
@@ -224,9 +225,11 @@ class Relay:
             if code in ("not_allowed", "target_unknown") and m.get("to") and not m.get("reply_to"):
                 again("Sent to the folder %s, which it cannot go to." % m["to"], to=None)
                 return
-            if not (error and error.get("retry")):
-                settle(error)
-            self.next(rest)
+            try:
+                if not (error and error.get("retry")):
+                    settle(error)
+            finally:  # one that cannot be put away holds up none of the others
+                self.next(rest)
 
         def settle(error):
             if error:
@@ -239,6 +242,12 @@ class Relay:
                 there = os.path.join(to, "%d-%s" % (written, name))
             os.replace(file, there)
 
+        if len(line("send", self.new(), **fields)) >= LINE_MAX:
+            try:
+                settle({"message": "it is longer than nestbox takes"})
+            except OSError as failed:
+                print("%s cannot be put away: %s" % (name, failed), file=sys.stderr, flush=True)
+            return False
         then.sends = True
         self.ask("send", then, **fields)
         return True
@@ -255,6 +264,11 @@ class Relay:
 
         answered.file = file
         self.ask(kind, answered, **fields)
+
+
+def line(kind, ident, **fields):
+    """An envelope as it is written, in ASCII alone."""
+    return json.dumps({"protocol": PROTOCOL, "type": kind, "id": ident, **fields})
 
 
 def read(name):

@@ -481,7 +481,9 @@ func Later(tx *store.Tx, id, extension string, now time.Time) error {
 	if err := Forget(tx, id); err != nil {
 		return err
 	}
-	p, _ := after(all[id], extform.Outcome{End: extform.Later, Reason: markedUnread}, now)
+	was := all[id]
+	was.Faults = 0 // it is given anew, and may fail once more before that ends it
+	p, _ := after(was, extform.Outcome{End: extform.Later, Reason: markedUnread}, now)
 	return saveProgress(tx, id, extform.Address(extension), p)
 }
 

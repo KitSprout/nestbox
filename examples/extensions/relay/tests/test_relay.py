@@ -251,6 +251,20 @@ class Relay(unittest.TestCase):
         self.assertEqual(e["source_msg_id"], "amy/1")
         self.done(e)
 
+    def test_one_too_long_for_a_line_or_that_cannot_be_put_away_blocks_none_behind_it(self):
+        self.write("in/1.json", {"from": "amy", "text": "x" * (1 << 20), "id": "1"})
+        self.write("in/2.json", {"from": "amy", "text": "b", "id": "2"})
+        self.write("in/3.json", {"from": "amy", "text": "c", "id": "3"})
+        with open(os.path.join(self.dir, "in", "done"), "w"):
+            pass  # a file where the folder is to be
+        self.start(every=30)
+        self.opened()
+        for want in ("amy/2", "amy/3"):
+            e = self.hear("send")
+            self.assertEqual(e["source_msg_id"], want)
+            self.done(e)
+        self.assertEqual(os.listdir(os.path.join(self.dir, "in", "refused")), ["1.json"])
+
     def test_an_answer_to_a_message_that_is_gone_is_written_without_it(self):
         self.write("in/1.json", {"from": "amy", "text": "yes, at noon", "id": "srv-1", "reply_to": "msg-7"})
         self.start(every=1)

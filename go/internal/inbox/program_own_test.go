@@ -404,3 +404,23 @@ func TestAProgramLooksAfterTheEventsOfItsExtension(t *testing.T) {
 		t.Errorf("a failed one: %q", got)
 	}
 }
+
+// One that failed for good and that its program marks unread may fail once more before that
+// ends it, as one that is new.
+func TestAFailedItemThatItsProgramGivesBackHasTwoTries(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{keep: true, folders: toFirst})
+	w.open("a", "notes", "1")
+	x := w.sender("desk", "", "message")
+	w.ends = func(handover.Task) extform.Outcome { return extform.Outcome{End: extform.Fault, Reason: "no"} }
+	id := w.mustSend("a", "extension:desk", "one")
+	w.h.Advance(2 * time.Hour)
+	if s := w.state(id); s != "failed" || len(w.handed) != 2 {
+		t.Fatalf("%s after %d", s, len(w.handed))
+	}
+	x.ask("r-1", "inbox_mark", `{"message_id": "`+id+`", "state": "unread"}`)
+	w.h.Advance(3 * time.Hour)
+	if s := w.state(id); s != "failed" || len(w.handed) != 4 {
+		t.Errorf("%s after %d", s, len(w.handed))
+	}
+}

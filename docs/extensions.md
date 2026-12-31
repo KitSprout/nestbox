@@ -127,7 +127,7 @@ It also gets the arguments and options in variables, all but a `many` argument, 
 | `NESTBOX_EXT_SINCE` | for a program that [looks for messages](#part-fetch) at set times: since when |
 | `NESTBOX_EXT_FOLDER`, `NESTBOX_EXT_SESSION` | in a tool call, the folder's short name and the session's address |
 
-`nestbox` is the Nestbox that runs the program, first in its PATH after the `path` of its [environment](#environment), also where a command is run in a terminal that has another one.
+`nestbox` is the Nestbox that runs the program, first in its PATH after the `path` of its [environment](#environment), also where a command is run in a terminal that has another one. A `setup` alone has the PATH as it is.
 
 Names are in capitals, hyphens as `_`: the setting `api-key` is `NESTBOX_EXT_SET_API_KEY`.
 
