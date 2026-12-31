@@ -439,6 +439,9 @@ func (m *Module) addEnded(r confirm.Record) {
 	})
 }
 
+// errEdited says that another manifest lies there than the yes was for.
+var errEdited = errors.New(manifest.File + " changed since the question")
+
 // takeUpNew writes the row of an extension that is prepared: from then on it is there.
 func (m *Module) takeUpNew(a *change.Applying, c extform.AddContent, d details) {
 	name, lay, id := c.Name, m.c.Layout(), a.Change.ID
@@ -470,7 +473,9 @@ func (m *Module) takeUpNew(a *change.Applying, c extform.AddContent, d details) 
 		if err != nil {
 			return err
 		}
-		text = string(b)
+		if text = string(b); digest(text) != d.Manifest {
+			return errEdited
+		}
 		if d.Copy != "" {
 			if rec.Source.Address, err = disk.CopyOf(d.Copy, d.Version).Address(); err != nil {
 				return err
@@ -480,6 +485,10 @@ func (m *Module) takeUpNew(a *change.Applying, c extform.AddContent, d details) 
 	}, func(err error) {
 		if err == nil {
 			err = m.book.Write(name, &rec, text)
+		}
+		if errors.Is(err, errEdited) {
+			m.notAdded(a, name, d, fmt.Errorf("%s was not added: %w; add it again", name, err))
+			return
 		}
 		if err != nil {
 			delete(m.busy, name)

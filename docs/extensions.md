@@ -157,6 +157,7 @@ When the extension is added, and at every update, Nestbox tries the ways in orde
 - `XDG_CACHE_HOME` and `XDG_DATA_HOME` point to folders shared by all extensions, where tools that follow them keep what they download: uv's cache and the Python it fetches, pip's cache on Linux. Give another tool those places on its own command line, as the pip line above does.
 - A way with only a name, as `{ "name": "plain" }`, prepares nothing: it passes whenever the programs are found, the system's `python` included, so an extension that needs packages does not end with it.
 - An extension whose environment is gone (`.venv` deleted, the way renamed) does not run, and `nestbox extensions` shows the problem until `nestbox extensions update <name>` prepares it again. In your own folder, `update` prepares it again each time; a change of code takes effect at once, a change of packages at the next `update`.
+- A `setup` leaves `nestbox-extension.json` as it is. What is taken up is the manifest that the user agreed to: where it says something else afterwards, whoever changed it, nothing is added, or an update keeps the version in use.
 - `--back` prepares nothing: the previous version kept its environment.
 
 Other languages, as examples:

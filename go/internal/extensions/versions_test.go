@@ -1155,3 +1155,96 @@ func TestACommandThatBecameAQueryIsAskedFor(t *testing.T) {
 		}
 	}
 }
+
+// What is taken up is the manifest that was agreed to: one that the preparation, or somebody
+// meanwhile, changed is not, and nothing of it is installed. The same said in another form is
+// the same.
+func TestAManifestThatChangesDuringThePreparationIsNotTakenUp(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		put   func(text string) string // what the preparation puts in the place of the manifest
+		taken bool
+	}{
+		"another": {func(text string) string { return strings.Replace(text, `"brief": "go"`, `"brief": "go on"`, 1) }, false},
+		"the same in another form": {func(text string) string {
+			var says map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(text), &says); err != nil {
+				t.Fatal(err)
+			}
+			b, _ := json.MarshalIndent(says, "", "    ") // its fields sorted by their names
+			return strings.ReplaceAll(string(b), "\n", "\r\n") + "\r\n"
+		}, true},
+		"none": {func(string) string { return "" }, false},
+	} {
+		other := filepath.Join(t.TempDir(), "other")
+		prepares := `, "commands": [` + goes + `], "environment": [{"name": "plain", "setup": ["cp", "` + other + `", "nestbox-extension.json"]}]`
+		put := func(text string) {
+			t.Helper()
+			if err := os.WriteFile(other, []byte(c.put(text)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := newRepo(t)
+		r.tag("1.0.0", prepares)
+		put(r.versions["1.0.0"][manifest.File])
+		w, _ := newVersions(t, 1<<30, nil)
+		id := w.must(extform.KindAdd, `{"source":"`+r.address()+`"}`)
+		if s := w.state(id); c.taken != (s.State == "applied") || !c.taken && s.Reason != "notes was not added: nestbox-extension.json changed since the question; add it again" {
+			t.Errorf("%s, added: %+v", name, s)
+		}
+		if _, err := os.Stat(w.Layout.Extension("notes")); c.taken != (err == nil) || c.taken != (w.row("notes").Revision != 0) || len(w.left("notes")) != 0 {
+			t.Errorf("%s: what is installed: %v, %+v, %v", name, err, w.row("notes"), w.left("notes"))
+		}
+
+		r = newRepo(t)
+		r.tag("1.0.0", twoCommands)
+		w, _ = newVersions(t, 1<<30, installedOne(t, r))
+		r.tag("1.1.0", prepares)
+		put(r.versions["1.1.0"][manifest.File])
+		id = w.must(extform.KindUpdate, `{"extension":"notes"}`)
+		if s, row := w.state(id), w.row("notes"); c.taken != (s.State == "applied") || !c.taken &&
+			(s.Reason != "notes stays at version 1.0.0: nestbox-extension.json changed since the question; update it again" || row.Version != "1.0.0" || row.Previous != "") {
+			t.Errorf("%s, updated: %+v, %+v", name, s, row)
+		}
+
+		dir, text := t.TempDir(), extdir.Head("local", "1.0.0", "b")+prepares+"}"
+		for file, text := range map[string]string{manifest.File: text, "go.sh": "#!/bin/sh\n"} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		put(text)
+		id = w.must(extform.KindAdd, `{"source":"`+dir+`"}`)
+		if s := w.state(id); c.taken != (s.State == "applied") || c.taken != (w.row("local").Revision != 0) {
+			t.Errorf("%s, a folder: %+v", name, s)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "go.sh")); err != nil {
+			t.Errorf("%s: the author's folder: %v", name, err)
+		}
+	}
+}
+
+// A folder that is edited while it is prepared again is not taken up by that.
+func TestAFolderEditedDuringItsUpdateIsNotTakenUp(t *testing.T) {
+	t.Parallel()
+	dir, other := t.TempDir(), filepath.Join(t.TempDir(), "other")
+	write := func(file, text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	text := extdir.Head("local", "1.0.0", "b") + `, "commands": [` + goes + `], "environment": [{"name": "plain", "setup": ["cp", "` + other + `", "nestbox-extension.json"]}]}`
+	write(other, text)
+	write(filepath.Join(dir, manifest.File), text)
+	write(filepath.Join(dir, "go.sh"), "#!/bin/sh\n")
+	w, _ := newVersions(t, 1<<30, nil)
+	w.must(extform.KindAdd, `{"source":"`+dir+`"}`)
+	was := w.row("local")
+	write(other, strings.Replace(text, goes, goes+", "+adds, 1))
+	id := w.must(extform.KindUpdate, `{"extension":"local"}`)
+	if s, row := w.state(id), w.row("local"); s.State != "failed" || s.Reason != "local stays at version 1.0.0: nestbox-extension.json changed since the question; update it again" ||
+		row.Revision != was.Revision || row.Manifest != was.Manifest {
+		t.Errorf("%+v, %+v", s, row)
+	}
+}

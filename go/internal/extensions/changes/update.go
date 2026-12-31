@@ -308,14 +308,21 @@ func (m *Module) applyFree(a *change.Applying, c extform.UpdateContent, d detail
 	})
 }
 
-// whole says whether the code that is to run lies in its place with the manifest that the
-// yes was for.
-func (d details) whole(m *Module, name string) bool {
+// whole says why the code that is to run does not lie in its place with the manifest that
+// the yes was for.
+func (d details) whole(m *Module, name string) error {
+	dir := m.c.Layout().ExtensionVersion(name, d.Version)
 	if d.At != nil && d.At.Kind == extform.FromFolder {
-		return true // it may be edited at any time, and what it is then is not taken up
+		dir = d.At.Address
 	}
-	b, err := os.ReadFile(filepath.Join(m.c.Layout().ExtensionVersion(name, d.Version), manifest.File))
-	return err == nil && digest(string(b)) == d.Manifest
+	b, err := os.ReadFile(filepath.Join(dir, manifest.File))
+	switch {
+	case err != nil:
+		return fmt.Errorf("the code of version %s is not there as it was confirmed; update it again", d.Version)
+	case digest(string(b)) != d.Manifest:
+		return fmt.Errorf("%w; update it again", errEdited)
+	}
+	return nil
 }
 
 // dir is where the code of the version that is to run lies before it is placed.
@@ -355,6 +362,7 @@ func (m *Module) stayed(a *change.Applying, name string, d details, why error) {
 // goOn switches the version: from wherever a warden before was ended in it, too.
 func (m *Module) goOn(a *change.Applying, name string, d details) {
 	_, now, there := m.book.Now(name)
+	apart := d.whole(m, name)
 	fail := func(err error) {
 		delete(m.busy, name)
 		a.Fail(logx.Code(err, "file_write"))
@@ -374,8 +382,8 @@ func (m *Module) goOn(a *change.Applying, name string, d details) {
 		m.finish(a, name, d)
 	case now.Revision != d.From:
 		m.stayed(a, name, d, meanwhile(name))
-	case !d.whole(m, name): // nothing is stopped for what cannot be taken up
-		m.stayed(a, name, d, fmt.Errorf("the code of version %s is not there as it was confirmed; update it again", d.Version))
+	case apart != nil: // nothing is stopped for what cannot be taken up
+		m.stayed(a, name, d, apart)
 	case d.What == updates || d.What == goesBack:
 		m.move(a, name, d, fail)
 	default: // the version stays, and with it the data

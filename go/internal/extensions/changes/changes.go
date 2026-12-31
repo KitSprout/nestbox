@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -207,8 +208,17 @@ func target(name string) []confirm.Target {
 	return []confirm.Target{{File: "the extension " + name, Key: "extensions." + name}}
 }
 
-// digest is what a manifest is known again by.
+// digest is what a manifest is known again by: by what it says, not by the ends of its lines
+// or the order of its fields.
 func digest(text string) string {
+	d := json.NewDecoder(strings.NewReader(text))
+	d.UseNumber()
+	var says any
+	if d.Decode(&says) == nil && d.Decode(new(any)) == io.EOF {
+		if b, err := json.Marshal(says); err == nil {
+			text = string(b)
+		}
+	}
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:8])
 }
