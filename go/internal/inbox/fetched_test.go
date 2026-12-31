@@ -589,8 +589,12 @@ func TestAnExtensionThatRestsMeanwhileLosesNothing(t *testing.T) {
 		t.Errorf("%d refused", n)
 	}
 	x.taken()
+	x.wantReason("it could not look for messages: feeds cannot be used now", "until the next run")
 	w.till("10:03:00")
 	w.wantFound(texts(1, 12), "once it does not")
+	if got := x.sinces(); !slices.Equal(got, []string{"never", "never"}) {
+		t.Errorf("it looked since %q", got)
+	}
 }
 
 // Where the manifest says so a run that was missed is left out.
