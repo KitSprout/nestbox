@@ -1363,6 +1363,38 @@
     "en": "Change the settings of notes in a menu.",
     "to": "用選單修改 notes 的設定。"
   },
+  "extensions start/help": {
+    "en": "Turn an extension's background service on: it runs whenever nestbox does, also after a crash and a restart of the computer, until 'nestbox extensions stop'. It needs a terminal of your own.",
+    "to": "開啟擴充功能的背景服務：只要 nestbox 在執行，它就會執行，當掉或電腦重新啟動後也一樣，直到執行 'nestbox extensions stop'。這個指令要在你自己的終端機執行。"
+  },
+  "extensions start/details/1": {
+    "en": "It is the row `Runs its background service` of `nestbox extensions set` without the menu, and asks nothing more. A service that the folder of an extension gained and that you have not been asked about yet is allowed with `nestbox extensions update`, which shows what it may do.",
+    "to": "這就是 `nestbox extensions set` 選單裡 `Runs its background service` 那一列，只是不經過選單，也不會再問其他問題。擴充功能的資料夾後來才加入、而且還沒問過你的服務，要用 `nestbox extensions update` 允許，它會顯示這個服務可以做什麼。"
+  },
+  "extensions start/details/2": {
+    "en": "It is a change, listed by `nestbox changes --all`, and `nestbox changes revert` takes it back.",
+    "to": "這是一筆變更，列在 `nestbox changes --all`；`nestbox changes revert` 可以復原。"
+  },
+  "extensions start/examples/1": {
+    "en": "Have the background service of dashboard run from now on.",
+    "to": "讓 dashboard 的背景服務從現在起開始執行。"
+  },
+  "extensions stop/help": {
+    "en": "Turn an extension's background service off: it is stopped at once and stays stopped, across restarts and updates, until 'nestbox extensions start'. It needs a terminal of your own.",
+    "to": "關閉擴充功能的背景服務：服務會立刻停止，並且在重新啟動與更新後都保持停止，直到執行 'nestbox extensions start'。這個指令要在你自己的終端機執行。"
+  },
+  "extensions stop/details/1": {
+    "en": "The answer says what does not work without it, where the extension says so. Its commands go on working.",
+    "to": "如果擴充功能有說明，回答會指出少了這個服務時哪些功能無法使用。它的指令仍可使用。"
+  },
+  "extensions stop/details/2": {
+    "en": "It is a change, listed by `nestbox changes --all`, and `nestbox changes revert` takes it back.",
+    "to": "這是一筆變更，列在 `nestbox changes --all`；`nestbox changes revert` 可以復原。"
+  },
+  "extensions stop/examples/1": {
+    "en": "Stop the background service of dashboard and keep it stopped.",
+    "to": "停止 dashboard 的背景服務，並讓它保持停止。"
+  },
   "extensions remove/help": {
     "en": "Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name, but not the copy of it from before its last update; a folder it runs in is not touched. Its background service is stopped.",
     "to": "回答 yes 或 no 後移除擴充功能：它的指令、設定以及 Claude 可以執行的動作都會移除。Nestbox 替它保存的資料會留著，用同一個名稱再加入時會繼續使用，但上次更新前的那份資料副本不會留下；它所在的資料夾不會被動到。它的背景服務會停止。"

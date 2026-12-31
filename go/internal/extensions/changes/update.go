@@ -624,7 +624,7 @@ func (m *Module) updated(r confirm.Record) string {
 		if d.Off != "" {
 			s += ": " + d.Off
 		}
-		s += fmt.Sprintf("; run 'nestbox extensions set %s' to turn it on", name)
+		s += fmt.Sprintf("; run 'nestbox extensions start %s' to turn it on", name)
 	}
 	return s + "."
 }

@@ -153,6 +153,8 @@ type details struct {
 	Secrets []string `json:"secrets,omitempty"`
 	// Edited says that the manifest is another than the one last agreed to.
 	Edited bool `json:"edited,omitempty"`
+	// Alone says that it is, or may be, and that nobody was shown that: it is not agreed to.
+	Alone bool `json:"alone,omitempty"`
 	// Data is where the data of a removed extension is kept, "" without any, and Source
 	// what adds it again.
 	Data   string `json:"data,omitempty"`

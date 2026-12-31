@@ -911,3 +911,33 @@ func TestSecretsOfNoChangeAreDeleted(t *testing.T) {
 		t.Errorf("waiting %v, in force %q", w.waiting(), w.secret("token"))
 	}
 }
+
+// The service alone is switched by a command that shows nothing else: what else its folder has
+// by now is not agreed to by it, and what was chosen stays; undoing puts the choice back.
+func TestTheServiceAloneIsSwitchedWithoutTheEditedManifest(t *testing.T) {
+	t.Parallel()
+	w := newChanging(t, coretest.Options{})
+	w.edit(`{"name": "drop", "kind": "action"`, `{"name": "drop", "kind": "query"`)
+	was := w.row("chat")
+	turn := func(on bool) string {
+		t.Helper()
+		p, e := w.atTerminal(extform.KindSet, extform.SetContent{Extension: "chat", From: w.row("chat").Revision, ServiceAlone: true, Choices: extform.Wanted{Service: &extform.ServiceChoice{On: on}}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		w.yes(p.ID)
+		return p.ID
+	}
+	id := turn(false)
+	if r := w.row("chat"); !r.ServiceOff || r.Manifest != was.Manifest || !r.Allowed["drop"].In("web") || w.Keeper.PIDOf(ipc.Extension("chat")) != 0 {
+		t.Errorf("stopped: %+v", r)
+	}
+	p, e := w.revert(id)
+	if e != nil {
+		t.Fatal(e)
+	}
+	w.yes(p.ID)
+	if r := w.row("chat"); r.ServiceOff || w.Keeper.PIDOf(ipc.Extension("chat")) == 0 {
+		t.Errorf("undone: %+v", r)
+	}
+}

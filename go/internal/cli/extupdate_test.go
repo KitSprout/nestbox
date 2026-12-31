@@ -252,7 +252,7 @@ func TestAnUpdateThatBringsAServiceAsksAndGoesOnWithoutIt(t *testing.T) {
 	keys := up + enter + down + enter + down + enter // the service: no; Update
 	code, out, errOut := inMenu(env, keys, "extensions", "update", "fetched")
 	if code != 0 || !strings.HasPrefix(out, "fetched 1.1.0 adds\n  A background service runs all the time and starts with nestbox.\n") || !strings.Contains(out, "Runs its background service:  no\n") ||
-		!strings.HasSuffix(out, "fetched is updated to 1.1.0; its service is off: it does not hear of new notes; run 'nestbox extensions set fetched' to turn it on.\n") {
+		!strings.HasSuffix(out, "fetched is updated to 1.1.0; its service is off: it does not hear of new notes; run 'nestbox extensions start fetched' to turn it on.\n") {
 		t.Fatalf("update: %d %q\n%s", code, errOut, out)
 	}
 	if r := record(); r.Version != "1.1.0" || !r.ServiceOff {

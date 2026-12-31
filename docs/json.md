@@ -400,6 +400,18 @@ Show the menu of an extension's settings and of what Claude may run, with their 
 
 The fields are those of `nestbox backup restore --json`.
 
+## `nestbox extensions start --json`
+
+Turn an extension's background service on: it runs whenever nestbox does, also after a crash and a restart of the computer, until 'nestbox extensions stop'.
+
+The fields are those of `nestbox backup restore --json`.
+
+## `nestbox extensions stop --json`
+
+Turn an extension's background service off: it is stopped at once and stays stopped, across restarts and updates, until 'nestbox extensions start'.
+
+The fields are those of `nestbox backup restore --json`.
+
 ## `nestbox extensions remove --json`
 
 Remove an extension after a yes or no: its commands, settings and what Claude may run go.

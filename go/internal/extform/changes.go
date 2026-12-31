@@ -27,6 +27,9 @@ type SetContent struct {
 	// Unasked are the capabilities that a revert takes back to where nobody was asked
 	// about them.
 	Unasked []string `json:"unasked,omitempty" set:"nestbox"`
+	// ServiceAlone changes the choice of the service and nothing beside it: an edited
+	// manifest, which the command does not show, is not agreed to by it.
+	ServiceAlone bool `json:"service_alone,omitempty" set:"command"`
 }
 
 // RemoveContent is the content of a change that takes an extension away.

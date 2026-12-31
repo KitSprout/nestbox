@@ -492,7 +492,7 @@ func TestAnUpdateWithoutItsServiceLeavesItOff(t *testing.T) {
 	})
 	r.tag("1.1.0", twoCommands)
 	id := w.must(extform.KindUpdate, `{"extension":"notes","choices":{"service":{"on":false}}}`)
-	if s := w.state(id); s.State != "applied" || s.Outcome != "notes is updated to 1.1.0; its service is off; run 'nestbox extensions set notes' to turn it on." {
+	if s := w.state(id); s.State != "applied" || s.Outcome != "notes is updated to 1.1.0; its service is off; run 'nestbox extensions start notes' to turn it on." {
 		t.Errorf("%+v", s)
 	}
 	if w.listOfHeld("notes") != "off" || w.Keeper.PIDOf(ipc.Extension("notes")) != 0 {

@@ -36,6 +36,12 @@ func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
 	if err != nil {
 		return change.Plan{}, refuse("%v", err)
 	}
+	if c.ServiceAlone {
+		next = now.Record
+		if err := ch.service(&next, c.Choices); err != nil {
+			return change.Plan{}, refuse("%v", err)
+		}
+	}
 	next.Unask(c.Unasked)
 	y := x.With(x.Manifest, next)
 	if why := ch.Missing(x.With(x.Manifest, ch.Kept(now.Record)), y); why != "" && r.RevertOf == "" {
@@ -47,7 +53,7 @@ func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
 		}
 	}
 	text := manifestOf(x)
-	d := details{From: now.Revision, Manifest: digest(text), Before: kept(open(now.Record, x.Manifest)), After: kept(open(next, x.Manifest)), Secrets: c.Secrets, Rows: rowsOf(x, y), Edited: text != now.Manifest}
+	d := details{From: now.Revision, Manifest: digest(text), Before: kept(open(now.Record, x.Manifest)), After: kept(open(next, x.Manifest)), Secrets: c.Secrets, Rows: rowsOf(x, y), Edited: text != now.Manifest && !c.ServiceAlone, Alone: c.ServiceAlone}
 	if len(d.Rows)+len(c.Secrets)+len(c.Unasked) == 0 && c.From == 0 && !d.Edited {
 		return change.Plan{}, refuse("nothing would change; everything is chosen for %s so already", x.Name)
 	}
@@ -63,7 +69,9 @@ func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
 	if d.Edited {
 		lines = append(lines, "Taken up: its manifest, which was edited since it was last agreed to")
 	}
-	lines = append(append(lines, m.grants(now, x, y)...), notes...)
+	if !c.ServiceAlone {
+		lines = append(append(lines, m.grants(now, x, y)...), notes...)
+	}
 	applies := "Applies at once"
 	if m.book.ServiceRuns(x.Name) && !next.ServiceOff && x.Manifest.Service != nil && x.Manifest.Service.Channel == "" {
 		applies += "; its background service is started again"
@@ -366,7 +374,7 @@ func (m *Module) applySet(a *change.Applying) {
 			return
 		}
 		why, begun, text := m.stands(name, d), a.Progress() != "", ""
-		if ok {
+		if ok && !d.Alone {
 			text = manifestOf(x)
 		}
 		if begun && len(d.Secrets) > 0 && ok && now.Revision == d.From && why != nil {

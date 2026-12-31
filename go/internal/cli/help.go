@@ -281,6 +281,8 @@ var argDocs = map[string]string{
 	"extensions add <source>":  "the extension's folder (./notes), its repository's address, or a name 'nestbox extensions available' lists",
 	"extensions update <name>": "the extension's name, as 'nestbox extensions' shows it; every one when left out",
 	"extensions set <name>":    "the extension's name, as 'nestbox extensions' shows it",
+	"extensions start <name>":  "the extension's name, as 'nestbox extensions' shows it",
+	"extensions stop <name>":   "the extension's name, as 'nestbox extensions' shows it",
 	"extensions remove <name>": "the extension's name, as 'nestbox extensions' shows it",
 	"extensions check <path>":  "the extension's folder",
 	"report send <extension>":  "the extension's name, as 'nestbox extensions' shows it",

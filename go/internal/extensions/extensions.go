@@ -157,6 +157,28 @@ func (*Module) Declare(d *decl.Decl) {
 			"What is saved is one change, listed by `nestbox changes --all`; `nestbox changes revert` puts the choices before back, but for a " +
 			"secret setting, of which no former value is kept. In an entry session Claude can propose such a change too, and asks you; " +
 			"a secret setting is given here alone."})
+	d.Command(decl.Command{Name: "extensions start", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "start an extension's background service",
+		Examples: []decl.Example{
+			{Line: "nestbox extensions start dashboard", Doc: "Have the background service of dashboard run from now on."},
+		},
+		Synopsis: "nestbox extensions start <name>",
+		Kind:     decl.CommandChange, Op: extform.KindSet, Group: "extensions", NoFields: true,
+		Help: "Turn an extension's background service on: it runs whenever nestbox does, also after a crash and a restart of the " +
+			"computer, until 'nestbox extensions stop'. It needs a terminal of your own.",
+		Details: "It is the row `Runs its background service` of `nestbox extensions set` without the menu, and asks nothing more. " +
+			"A service that the folder of an extension gained and that you have not been asked about yet is allowed with " +
+			"`nestbox extensions update`, which shows what it may do.\n\n" +
+			"It is a change, listed by `nestbox changes --all`, and `nestbox changes revert` takes it back."})
+	d.Command(decl.Command{Name: "extensions stop", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "stop an extension's background service",
+		Examples: []decl.Example{
+			{Line: "nestbox extensions stop dashboard", Doc: "Stop the background service of dashboard and keep it stopped."},
+		},
+		Synopsis: "nestbox extensions stop <name>",
+		Kind:     decl.CommandChange, Op: extform.KindSet, Group: "extensions", NoFields: true,
+		Help: "Turn an extension's background service off: it is stopped at once and stays stopped, across restarts and " +
+			"updates, until 'nestbox extensions start'. It needs a terminal of your own.",
+		Details: "The answer says what does not work without it, where the extension says so. Its commands go on working.\n\n" +
+			"It is a change, listed by `nestbox changes --all`, and `nestbox changes revert` takes it back."})
 	d.Command(decl.Command{Name: "extensions remove", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "remove an extension and keep its data", Cancelled: "Not removed.",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions remove notes", Doc: "Remove notes."},

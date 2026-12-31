@@ -716,6 +716,36 @@ Kind: change.
 $ nestbox extensions set notes
 ```
 
+### `nestbox extensions start <name>`
+
+Turn an extension's background service on: it runs whenever nestbox does, also after a crash and a restart of the computer, until 'nestbox extensions stop'. It needs a terminal of your own.
+
+It is the row `Runs its background service` of `nestbox extensions set` without the menu, and asks nothing more. A service that the folder of an extension gained and that you have not been asked about yet is allowed with `nestbox extensions update`, which shows what it may do.
+
+It is a change, listed by `nestbox changes --all`, and `nestbox changes revert` takes it back.
+
+Kind: change.
+
+```console
+# Have the background service of dashboard run from now on.
+$ nestbox extensions start dashboard
+```
+
+### `nestbox extensions stop <name>`
+
+Turn an extension's background service off: it is stopped at once and stays stopped, across restarts and updates, until 'nestbox extensions start'. It needs a terminal of your own.
+
+The answer says what does not work without it, where the extension says so. Its commands go on working.
+
+It is a change, listed by `nestbox changes --all`, and `nestbox changes revert` takes it back.
+
+Kind: change.
+
+```console
+# Stop the background service of dashboard and keep it stopped.
+$ nestbox extensions stop dashboard
+```
+
 ### `nestbox extensions remove <name>`
 
 Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name, but not the copy of it from before its last update; a folder it runs in is not touched. Its background service is stopped.
