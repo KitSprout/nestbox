@@ -1,7 +1,6 @@
 package manifest
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 
@@ -87,23 +86,8 @@ func itself(c decl.ExtensionCapability) func(*Manifest) []string {
 	return func(*Manifest) []string { return []string{c.Name} }
 }
 
-// messagesWait are the parts of the messages that are not run yet.
-func (m *Manifest) messagesWait() (parts []string) {
-	const entries = "messages.subscribe "
-	some := func(part string, is func(t Take) bool) {
-		if slices.ContainsFunc(m.Messages.Subscribe, is) {
-			parts = append(parts, entries+part)
-		}
-	}
-	if m.Messages.Send != "" {
-		parts = append(parts, "messages.send")
-	}
-	some("with the kind event", func(t Take) bool { return t.Kind == TakesEvent })
-	return parts
-}
-
 var capabilities = []capability{
-	{of: MessagesCapability, has: func(m *Manifest) bool { return m.Messages != nil }, drop: func(m *Manifest) { m.Messages = nil }, waits: (*Manifest).messagesWait},
+	{of: MessagesCapability, has: func(m *Manifest) bool { return m.Messages != nil }, drop: func(m *Manifest) { m.Messages = nil }},
 	{of: InboxCapability, has: func(m *Manifest) bool { return m.Inbox != nil }, drop: func(m *Manifest) { m.Inbox = nil },
 		needs: "messages", why: (*Manifest).inboxLacks},
 	{of: FetchCapability, has: func(m *Manifest) bool { return m.Fetch != nil }, drop: func(m *Manifest) { m.Fetch = nil }, waits: itself(FetchCapability),

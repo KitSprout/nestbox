@@ -110,9 +110,9 @@ func New() *Module { return &Module{} }
 func (*Module) Name() string { return Name }
 
 // limitNoNotification is the stated limit that nestbox notifies the user
-// through no channel of its own.
-var limitNoNotification = decl.Limit{Name: "no_active_notification",
-	Text: "nestbox has no channel of its own, such as push or mail, that notifies you; you learn by status, " +
+// through no channel of its own. It is listed while no extension is given events.
+var limitNoNotification = decl.Limit{Name: "no_active_notification", AtTimes: true,
+	Text: "nestbox has no channel of its own, such as push or mail, that notifies you, and no installed extension is given its events; you learn by status, " +
 		"events, the inbox and new sessions, and a session may still notify through Claude Code's own push."}
 
 // Declare lists the module's operations, tools, commands and limit.

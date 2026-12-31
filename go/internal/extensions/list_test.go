@@ -82,8 +82,8 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "keep notes")+query+`]}`, extform.Record{})
 		put(t, lay, "broken", `{"interface": 1,`, extform.Record{})
 		put(t, lay, "bare", "", extform.Record{})
-		put(t, lay, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "messages": {"send": "s"}}`, extform.Record{})
-		put(t, lay, "passes", `{"interface": 2, "name": "passes", "version": "1.0.0", "brief": "b", "optional": ["messages"], "messages": {"send": "s"}`+query+`]}`, extform.Record{})
+		put(t, lay, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "messages": {"send": "s"}, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}}`, extform.Record{})
+		put(t, lay, "passes", `{"interface": 2, "name": "passes", "version": "1.0.0", "brief": "b", "optional": ["fetch"], "messages": {"send": "s"}, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}`+query+`]}`, extform.Record{})
 		if err := os.RemoveAll(put(t, lay, "moved", "", extform.Record{})); err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +98,7 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 	var names []string
 	for _, x := range rows {
 		names = append(names, x.Name)
-		want := map[string]string{"notes": "ok ", "passes": "ok ", "newer": "problem it asks for messages.send, which this version of nestbox does not run yet", "bare": "problem there is no nestbox-extension.json in ",
+		want := map[string]string{"notes": "ok ", "passes": "ok ", "newer": "problem it asks for fetch, which this version of nestbox does not run yet", "bare": "problem there is no nestbox-extension.json in ",
 			"broken": "problem nestbox-extension.json", "moved": "problem its folder ", "torn": "problem its record "}[x.Name]
 		if got := x.State + " " + x.Reason; want == "" || !strings.HasPrefix(got, want) {
 			t.Errorf("%s: %q, want %q", x.Name, got, want)
@@ -110,7 +110,7 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 		if known := x.Reads() || x.Name == "newer"; (x.Version == "1.0.0") != known || (x.Description != "") != known {
 			t.Errorf("%s: version %q, %q", x.Name, x.Version, x.Description)
 		}
-		if x.Name == "passes" && !slices.Equal(x.Skipped, []string{"messages"}) {
+		if x.Name == "passes" && !slices.Equal(x.Skipped, []string{"fetch"}) {
 			t.Errorf("passed over: %q", x.Skipped)
 		}
 	}
@@ -221,7 +221,7 @@ func TestTheListSaysWhatTheUserChoseAndHowEachPartStands(t *testing.T) {
 	for what, c := range map[string][2]string{
 		"pinger's choices": {asJSON(pinger.Choices), `{"settings":{"dir":"` + w.Layout.Home + `/x","lan":true,"mode":null,"odd":7,"port":8080,"token":{"set":false}},"sessions":{"add":{"all":false,"folders":["web"]},"drop":{"all":false,"folders":[]}},` +
 			`"messages":null,"service":{"on":true},"health":null,"fetch":null,"report":{"on":true,"every":"live"}}`},
-		"relay's choices":                  {asJSON(carries.Choices), `{"settings":null,"sessions":null,"messages":{"folders":["web"],"handling":"task","task":"find out","senders":{"all":true,"folders":[]},"events":null},"service":null,"health":null,"fetch":null,"report":null}`},
+		"relay's choices":                  {asJSON(carries.Choices), `{"settings":null,"sessions":null,"messages":{"folders":["web"],"deliver":null,"handling":"task","task":"find out","senders":{"all":true,"folders":[]},"events":null},"service":null,"health":null,"fetch":null,"report":null}`},
 		"relay's inbox":                    {asJSON(carries.Inbox), `{"schemes":[{"scheme":"person","targets":3}],"max_text_kb":16,"sender":["title"]}`},
 		"relay's messages":                 {asJSON(carries.Messages), `{"send":"what people write"}`},
 		"the version before, the examples": {pinger.Previous + " " + strings.Join(pinger.Commands[0].Examples, ","), "0.9.0 add x"},

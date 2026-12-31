@@ -40,6 +40,7 @@ import (
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/program"
 	"nestbox/internal/inbox/reading"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
@@ -85,6 +86,8 @@ type Module struct {
 	// talking are the extensions that are there and have messages.
 	talking map[string]bool
 	runner  handover.Runner
+	// events is when it is tried again to hand out nestbox's events, where that failed.
+	events *core.Timer
 
 	drop string // the test build's folder of messages to write
 }
@@ -144,6 +147,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(installed.NotifyCalled, core.Act, m.onExtensionCalled))
 	messaging.Start(c, inboxSide{m})
 	extapi.Start(c, apiSide{m})
+	program.Start(c, programSide{m})
 	c.Changes().Register(change.Kind{Name: KindDelete, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
 	c.Contribute(core.InboxPart(m))
 	c.Contribute(core.PromptReader(func(session string) bool {
@@ -366,7 +370,7 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	var v *view
 	if err := m.c.Tx(func(tx *store.Tx) (err error) {
 		w, args := tables.InStates(StateFailed, StateUnread)
-		if list, err = stored.Query(tx, w, args...); err != nil {
+		if list, err = stored.Query(tx, w+tables.Listed, args...); err != nil {
 			return err
 		}
 		list = m.ofAccount(list)

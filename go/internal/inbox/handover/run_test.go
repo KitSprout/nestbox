@@ -52,13 +52,14 @@ func TestNoProgramIsRunForWhatIsNotRunYetOrTakenByAnotherWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events := strings.Replace(string(b), `"subscribe": [`, `"subscribe": [{"kind": "event", "code": "folder_down", "run": ["sh"]}, `, 1)
+	sends := strings.Replace(string(b), `"subscribe": [`, `"send": "news", "subscribe": [`, 1)
+	later := strings.Replace(string(b), `"subscribe": [`, `"later": 1, "subscribe": [`, 1)
 	const waits = ", which this version of nestbox does not run"
 	task := reply()
 	task.Item.Kind = manifest.TakesReply
 	for name, c := range map[string]struct{ text, number, why string }{
-		"events":                   {events, `"interface": 2`, "it asks for messages.subscribe with the kind event" + waits + " yet"},
-		"events it can do without": {events, `"interface": 2, "optional": ["messages"], "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`, "it asks for messages" + waits},
+		"what is not run yet":      {sends, `"interface": 2, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}`, "it asks for fetch" + waits + " yet"},
+		"what it can do without":   {later, `"interface": 2, "optional": ["messages"], "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`, "it asks for messages" + waits},
 		"a service with a channel": {string(b), `"interface": 2, "service": {"run": ["sh"], "channel": "stdio"}`, "its background service takes it"},
 		"a later number":           {string(b), `"interface": 9`, "interface 9 is not served by this version"},
 	} {

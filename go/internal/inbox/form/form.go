@@ -112,6 +112,9 @@ type Step struct {
 	By    string    `json:"by,omitempty" doc:"who did it: a session by its address, terminal or nestbox"`
 	State string    `json:"state,omitempty" doc:"the state from then on; in_progress, done and skipped stand where an earlier version wrote it"`
 	Note  string    `json:"note,omitempty" doc:"what was said with it"`
+	// Request is that of the extension which did it, by which it is known when it comes
+	// again.
+	Request string `json:"request,omitempty" doc:"-"`
 }
 
 // The kinds of history steps.
@@ -481,6 +484,7 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 		optional("Target", "removed")
 	}
 	optional("Via", r.Via)
+	optional("Group", r.Group)
 	if p := r.Person; p != nil {
 		for _, f := range []struct {
 			label string

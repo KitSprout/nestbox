@@ -15,6 +15,7 @@ const answers = "The answer is printed in words, and with --json as the envelope
 	"minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2."
 
 func declareCommands(d *decl.Decl) {
+	declareMessages(d)
 	d.Command(decl.Command{Name: "api config", Brief: "show an extension's program what you chose for it",
 		Synopsis: "nestbox api config [--extension <name>]", Kind: decl.CommandQuery, Group: "extensions", NoFields: true,
 		Examples: []decl.Example{

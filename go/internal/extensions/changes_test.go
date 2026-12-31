@@ -237,7 +237,7 @@ func TestWhatCannotBeChosenIsRefusedAndNothingIsRecorded(t *testing.T) {
 		`{"messages":{"handling":"task"}}`:                            `The handling task needs messages.task, the user's words on what to do with each message.`,
 		`{"messages":{"task":"x"}}`:                                   `Messages.task goes with the handling task alone.`,
 		`{"report":{"every":"1m"}}`:                                   `Report.every of chat: the shortest interval is 5m.`,
-		`{"sessions":{"put":{"all":true}},"messages":{"deliver":{}}}`: `A change of kind extension_set has no field "deliver"; its fields are`,
+		`{"sessions":{"put":{"all":true}},"messages":{"deliver":{}}}`: `A change of kind extension_set does not take "deliver": change folder.deliver of each folder that the extension sends to, entry.deliver, and defaults.deliver for its messages of no folder, by a change of kind settings of its own.`,
 		`{"sessions":{"put":{"all":true}}}`:                           `Nothing would change; everything is chosen for chat so already.`,
 	} {
 		if _, e := w.propose(extform.KindSet, `{"extension":"chat","choices":`+choices+`}`); e == nil || !strings.HasPrefix(e.Message, want) {

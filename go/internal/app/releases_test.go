@@ -684,7 +684,7 @@ func TestTheConversionBringsEachModulesTablesUpAndLeavesOneAhead(t *testing.T) {
 		t.Fatalf("before: %q", got)
 	}
 	convertData(t, newSwitching(lay))
-	if got := queryAll(t, openRaw(t, lay.DB()), q); !slices.Equal(got, []string{"backup 99 2", "inbox 6 2"}) {
+	if got := queryAll(t, openRaw(t, lay.DB()), q); !slices.Equal(got, []string{"backup 99 2", "inbox 7 2"}) {
 		t.Errorf("after: %q", got)
 	}
 }

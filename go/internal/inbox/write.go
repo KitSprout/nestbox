@@ -53,6 +53,11 @@ type Draft struct {
 	// brought it in, and who wrote it.
 	Via    string
 	Person *Person
+	Group  string
+	// Request is that of an extension, for one of the contract: its own id of
+	// a message counts whomever that is from. before is the message with the same one.
+	Request string
+	before  string
 	// By is who hands over a message that Source wrote, its ID "" for the user at a
 	// terminal; nil where Source sends it.
 	By *Source
@@ -70,6 +75,9 @@ type Refusal struct {
 }
 
 func (r *Refusal) Error() string { return r.Message }
+
+// Why is the reason's code.
+func (r *Refusal) Why() string { return r.Reason }
 
 // APIError is the refusal as the answer of an operation.
 func (r *Refusal) APIError() *api.Error {
@@ -159,11 +167,7 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 				return errRefusedAll
 			}
 			if r == nil { // a duplicate
-				id, _, err := tables.BySourceMsg(tx, d.Source.Type, d.Source.ID, d.Via, d.SourceMsgID)
-				out[i] = WriteReply{ID: id, Duplicate: true}
-				if err != nil {
-					return err
-				}
+				out[i] = WriteReply{ID: d.before, Duplicate: true}
 				continue
 			}
 			if err := stored.Insert(tx, *r); err != nil {
@@ -276,8 +280,8 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 	}
 	r := &stored.Record{Message: Message{Schema: schema, ID: "msg-" + logx.NewCID(now), Kind: d.Kind, Source: d.Source,
 		Target: t.Target, Title: d.Title, Body: d.Body, CreatedAt: now, ReplyTo: d.ReplyTo, Event: d.Event, Labels: d.Labels,
-		SourceMsgID: d.SourceMsgID, Handling: d.Handling, Person: d.Person,
-		Organization: parties.Account(m.c, w, d.Source, t)}}
+		SourceMsgID: d.SourceMsgID, Handling: d.Handling, Person: d.Person, Group: d.Group,
+		Organization: parties.Account(m.c, w, d.Source, t)}, Request: d.Request}
 	if fromPerson {
 		r.Via = d.Via
 	}
@@ -295,7 +299,7 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 			r.Remote = remoteOf(t.Target, now)
 		}
 	}
-	if ext && (t.OtherHost || isItem(t.Target) || t.Type != TargetNone && (d.MayReach == nil || !d.MayReach(t.Target))) {
+	if ext && (t.OtherHost || isItem(t.Target) && d.Kind != KindReply || t.Type != TargetNone && (d.MayReach == nil || !d.MayReach(t.Target))) {
 		return nil, &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Extension %s may not send to %s; run 'nestbox "+
 			"extensions set %s' in a terminal to choose the folders it sends to.", sender, orNone(d.To), sender)}, nil
 	}
@@ -330,10 +334,8 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 	if !nestbox {
 		counted[key]++
 	}
-	if d.SourceMsgID != "" {
-		if _, dup, err := tables.BySourceMsg(tx, d.Source.Type, d.Source.ID, d.Via, d.SourceMsgID); err != nil || dup {
-			return nil, nil, err
-		}
+	if err := d.wasWritten(tx, sender); err != nil || d.before != "" {
+		return nil, nil, err
 	}
 	if t.OtherHost {
 		r.SetState(StateFailed, "nestbox", now, noteOtherHost+"carrying messages between hosts is not supported yet")
@@ -357,6 +359,18 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 			keyCapacity.Get(set), of)}, nil
 	}
 	return r, nil, nil
+}
+
+// wasWritten finds the message that the sender gave the same id of its own before.
+func (d *Draft) wasWritten(tx *store.Tx, sender string) (err error) {
+	switch {
+	case d.SourceMsgID == "":
+	case d.Request != "":
+		d.before, err = stored.ByOwnID(tx, sender, d.SourceMsgID)
+	default:
+		d.before, _, err = tables.BySourceMsg(tx, d.Source.Type, d.Source.ID, d.Via, d.SourceMsgID)
+	}
+	return err
 }
 
 // toItem says whether the extension that t is, or that carries the messages to it, takes the
@@ -460,6 +474,10 @@ func (m *Module) makeRoom(tx *store.Tx, now time.Time) (full bool, others int, e
 	if n < capacity {
 		return false, 0, nil
 	}
+	own, err := tables.CountOfEvents(tx, "")
+	if n -= own; err != nil || n < capacity {
+		return false, 0, err
+	}
 	gone, err := tables.DeleteEnded(tx, n-capacity+1, now, ended...)
 	if err != nil {
 		return false, 0, err
@@ -488,11 +506,18 @@ func (m *Module) openFull() {
 // closeFullIfRoom closes inbox_full once fewer messages than the capacity are
 // unread; ended ones are cleared when room is needed.
 func (m *Module) closeFullIfRoom() {
-	var n int
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { n, err = tables.CountIn(tx, StateUnread); return }); err != nil {
+	n, capacity := 0, keyCapacity.Get(m.c.Settings())
+	if err := m.c.Tx(func(tx *store.Tx) (err error) {
+		if n, err = tables.CountIn(tx, StateUnread); err == nil && n >= capacity {
+			own := 0
+			own, err = tables.CountOfEvents(tx, StateUnread)
+			n -= own
+		}
+		return err
+	}); err != nil {
 		return
 	}
-	if n < keyCapacity.Get(m.c.Settings()) {
+	if n < capacity {
 		m.c.Resolve(codeFull, "", "")
 	}
 }

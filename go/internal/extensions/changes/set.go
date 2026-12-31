@@ -143,6 +143,9 @@ func (m *Module) grants(now extform.Row, x, y *extform.Installed) []string {
 	if reports(y) && !reports(x) {
 		add(extform.ReportText(*y.Record.Report))
 	}
+	if codes := newEvents(now.Messages, y); len(codes) > 0 {
+		add("Gets these events of nestbox, which it did not before: " + strings.Join(codes, ", "))
+	}
 	var before []string
 	was, err := manifest.Parse([]byte(now.Manifest), m.c.Version())
 	if err == nil {
@@ -164,6 +167,18 @@ func serves(x *extform.Installed) bool {
 }
 
 func reports(x *extform.Installed) bool { return x.Record.Report != nil && x.Record.Report.On }
+
+const moreEvents = "it gets more events of nestbox"
+
+// newEvents are the events that x is given from then on and that nobody agreed to so far, was
+// being what is kept of its messages.
+func newEvents(was *extform.Sending, x *extform.Installed) []string {
+	if x.Manifest.Messages == nil {
+		return nil
+	}
+	on := x.Record.Sending().EventsFor(x.Manifest.Messages.Subscribe)
+	return slices.DeleteFunc(extform.NewEvents(was, x.Manifest), func(c string) bool { return !on[c] })
+}
 
 // widened says in a few words each what y may do that x may not, for a summary that
 // cannot name every choice.
@@ -200,6 +215,14 @@ func widened(x, y *extform.Installed) []string {
 	}
 	if more(a.From, b.From) {
 		out = append(out, "more sessions may write to it")
+	}
+	if m := x.Manifest.Messages; m != nil {
+		was := a.EventsFor(m.Subscribe)
+		for code, on := range b.EventsFor(m.Subscribe) {
+			if on && !was[code] {
+				return append(out, moreEvents)
+			}
+		}
 	}
 	return out
 }

@@ -71,10 +71,31 @@ type Who struct {
 // MessageChoices are what the user chose for an extension's messages.
 type MessageChoices struct {
 	Folders  []string        `json:"folders" doc:"the folders it may send to"`
+	Deliver  map[string]Way  `json:"deliver" doc:"how they come in, by the short name of each of these folders, and under \"\" for those of no folder, as the delivery lists have it now; null for one that sends none of its own accord" is:"object or null"`
 	Handling string          `json:"handling" doc:"how a session takes the messages it sends of its own accord: data, task or request; its replies are data"`
 	Task     string          `json:"task" doc:"what the user wrote for its messages, for the handling task" is:"text or null"`
 	Senders  *Who            `json:"senders" doc:"which folders' sessions may send it messages; null when it takes none"`
 	Events   map[string]bool `json:"events" doc:"by the code of each event it can take, whether it gets it; null when it takes none" is:"object or null"`
+}
+
+// Way is how an extension's messages come in, as the item that decides for them has it.
+type Way struct {
+	Way     string         `json:"way" doc:"manual, next_turn, automatic, scheduled or ask_first"`
+	Timing  map[string]any `json:"timing" doc:"when, for scheduled, as a delivery item has it; null for any other" is:"object or null"`
+	Session *string        `json:"session" doc:"the session that the item names: its address, new, or docs/new; null where it names none"`
+}
+
+// WaysOf puts the ways into that form, for an extension that sends to the folders.
+func WaysOf(ways map[string]DeliveryWay) map[string]Way {
+	out := map[string]Way{}
+	for list, w := range ways {
+		x := Way{Way: w.Way, Timing: w.Timing}
+		if w.Session != "" {
+			x.Session = &w.Session
+		}
+		out[list] = x
+	}
+	return out
 }
 
 // ServiceChoice says whether a background service runs.

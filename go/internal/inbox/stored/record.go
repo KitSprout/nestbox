@@ -20,6 +20,9 @@ const TextChars = 200
 type Record struct {
 	form.Message
 	form.Status
+	// Request is the extension's request that writes it, for Insert alone; "" for
+	// any other message.
+	Request string
 }
 
 func (r *Record) Step(s form.Step) {

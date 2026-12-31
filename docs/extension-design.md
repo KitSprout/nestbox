@@ -128,10 +128,9 @@ The same program runs from a terminal and from a session. In a session:
 - **A quick result is a command's.** Claude calls the tool and has the answer in the same turn, a failure included.
 - **What takes long, or happens by itself, is a message's.** A session sends a message and goes on; the
   answer comes in as the delivery list of its folder says. A script that runs at night
-  sends one when it has something to say. An extension with `messages` has `"interface": 1` in its manifest so far;
-  `notes`, which has none, has 2.
+  sends one when it has something to say. A new extension has `"interface": 2` in its manifest.
 - **Send what somebody has to know**, and put it into the first line. Give what is only good for a while, as a backup
-  that went well, an end with `--expires`.
+  that went well, an end with `--expires-at`.
 - **Say in the `brief` what a message to it should hold.** It is all Claude sees before it sends one.
 - **Answer every message, also one you cannot use**, and say what you expected. Without an answer the session can only
   look up that the message was taken, or that it failed.

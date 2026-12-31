@@ -14,7 +14,8 @@ func Silent(x *extform.Installed) string {
 	if x.Rests {
 		return x.Problem
 	}
-	if why := PassedOver(x, manifest.MessagesCapability.Name); why != "" || x.Manifest == nil || x.Manifest.Interface < 2 {
+	agreed := x.Record.Messages != nil && x.Record.Messages.Interface > 1 // whatever its folder has now
+	if why := PassedOver(x, manifest.MessagesCapability.Name); why != "" || !agreed && (x.Manifest == nil || x.Manifest.Interface < 2) {
 		return why
 	}
 	return "it is written for interface 2, and this request is one of interface 1"

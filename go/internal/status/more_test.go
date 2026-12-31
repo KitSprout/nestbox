@@ -18,8 +18,10 @@ import (
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 	"nestbox/internal/status"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -344,13 +346,45 @@ func TestAFolderWithNoEnabledFactShowsItsOnlineVerdictAndIsNotCalledDisabled(t *
 	}
 }
 
+// The limit holds until an extension is given events, and again once that is removed.
 func TestHostLimitsStateThatNestboxHasNoNotificationChannelOfItsOwn(t *testing.T) {
-	h, _ := start(t, coretest.Options{Env: layout.MacOS})
-	found := false
-	for _, l := range getStatus(t, h).Host["limits"].([]any) {
-		found = found || l.(map[string]any)["name"] == "no_active_notification"
+	x := &feature{name: "x"}
+	h, _ := start(t, coretest.Options{Env: layout.MacOS}, x)
+	is := func(want bool, when string) {
+		t.Helper()
+		found := false
+		for _, l := range getStatus(t, h).Host["limits"].([]any) {
+			found = found || l.(map[string]any)["name"] == "no_active_notification"
+		}
+		if found != want {
+			t.Errorf("%s: the limit is listed: %v", when, found)
+		}
 	}
-	if !found {
-		t.Fatal("the limit of having no notification channel is not in the host's limits")
+	is(true, "without an extension")
+	save := func(s extform.Sending) {
+		t.Helper()
+		s.Credential = "c"
+		s.Subscribe = []manifest.Take{{Kind: manifest.TakesEvent, Code: []string{"disk_low"}, State: []string{"open"}, Run: []string{"sh"}}}
+		if err := coretest.SaveExtension(h.Layout, "alarm", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: "/x"}, Messages: &s}); err != nil {
+			t.Fatal(err)
+		}
+		if err := coretest.ChangeExtension(h.Layout, "alarm", func(r *extform.Row) {
+			r.Manifest = `{"interface": 2, "messages": {"subscribe": [{"kind": "event", "code": "disk_low", "run": ["sh"]}]}}`
+		}); err != nil {
+			t.Fatal(err)
+		}
+		core.Extensions(x.c).Changed("alarm")
+		h.Settle()
 	}
+	save(extform.Sending{})
+	is(false, "with one that is given events")
+	save(extform.Sending{Events: map[string]bool{"disk_low": false}})
+	is(true, "with its events turned off")
+	save(extform.Sending{})
+	if err := coretest.RemoveExtension(h.Layout, "alarm"); err != nil {
+		t.Fatal(err)
+	}
+	core.Extensions(x.c).Changed("alarm")
+	h.Settle()
+	is(true, "removed")
 }

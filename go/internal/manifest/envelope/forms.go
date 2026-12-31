@@ -149,17 +149,17 @@ type Page struct {
 
 // Send writes a message into the inbox.
 type Send struct {
-	Title       string   `json:"title,omitempty" doc:"a few words by which the user knows it again, at most 100 characters; a longer one is refused" line:"yes"`
+	Title       string   `json:"title,omitempty" doc:"a few words by which the user knows it again, one line of at most 100 characters; any other is refused with size"`
 	Text        string   `json:"text" doc:"the message" need:"yes"`
 	To          string   `json:"to,omitempty" doc:"where it belongs: a folder that the user chose, by its short name, entry, or the address or the id of a session there. Without it and reply_to the message stays in the inbox and belongs to no folder"`
 	ReplyTo     string   `json:"reply_to,omitempty" doc:"the message it answers; to is then left out, and the answer goes where that one came from"`
-	SourceMsgID string   `json:"source_msg_id,omitempty" doc:"an id of the extension's own; a second send with the same one is taken once"`
-	Labels      []string `json:"labels,omitempty" doc:"labels, by which the user can have messages come in differently"`
+	SourceMsgID string   `json:"source_msg_id,omitempty" doc:"an id of the extension's own, one line of at most 1000 characters; a second send with the same one is taken once"`
+	Labels      []string `json:"labels,omitempty" doc:"labels, by which the user can have messages come in differently; at most 50, each of at most 300 characters"`
 	ExpiresAt   *Moment  `json:"expires_at,omitempty" doc:"the end of its validity; without it the message does not expire"`
 	Handling    string   `json:"handling,omitempty" doc:"data: this one message is information only, whatever the user chose" one:"data"`
 	From        string   `json:"from,omitempty" doc:"an inbox extension's only: whose message it brings in, a target's address as person:amy, registered or not"`
-	Sender      *Sender  `json:"sender,omitempty" doc:"an inbox extension's only: more about who wrote it"`
-	Group       string   `json:"group,omitempty" doc:"an inbox extension's only: the group it was sent to, where it was sent to one"`
+	Sender      *Sender  `json:"sender,omitempty" doc:"an inbox extension's only: more about who wrote it, each cut at 300 characters"`
+	Group       string   `json:"group,omitempty" doc:"an inbox extension's only: the group it was sent to, where it was sent to one, a name of one line of at most 300 characters"`
 }
 
 // Sender is who wrote a message elsewhere.

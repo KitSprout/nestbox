@@ -98,7 +98,7 @@ func newAsks(t *testing.T) *asks {
 		place(t, lay, "rests", two+`"rests", "service": {"run": ["sh"]}}`, extform.Record{})
 		place(t, lay, "carries", two+`"carries", "messages": {"subscribe": [{"kind": "message"}]}, "inbox": {"schemes": [
 			{"scheme": "person", "names": ["person", "people"]}, {"scheme": "host", "names": ["computer", "computers"], "folders": true}]}}`, extform.Record{})
-		place(t, lay, "passes", two+`"passes", "optional": ["messages", "inbox"], "messages": {"subscribe": [{"kind": "message"}, {"kind": "event", "code": "folder_down"}]}, "inbox": {"schemes": [
+		place(t, lay, "passes", two+`"passes", "optional": ["messages", "inbox"], "messages": {"subscribe": [{"kind": "message"}], "later": 1}, "inbox": {"schemes": [
 			{"scheme": "person", "names": ["person", "people"]}]}`+withCommand+`]}`, extform.Record{})
 		place(t, lay, "well", two+`"well", "health": {"run": ["sh"]}`+withCommand+`]}`, extform.Record{})
 		place(t, lay, "odd", two+`"odd", "service": {"runs": ["sh"]}}`, extform.Record{})
@@ -472,5 +472,23 @@ func TestAProgramAsksForItsItems(t *testing.T) {
 	}
 	if len(w.k.asks) != 3 {
 		t.Errorf("asked: %+v", w.k.asks[3:])
+	}
+}
+
+// How the messages come in stands in the configuration in the form of the contract, whatever
+// form an item has; what does not read as a time holds nothing up.
+func TestTheWaysOfTheMessagesAreInTheConfigurationByTheirForms(t *testing.T) {
+	t.Parallel()
+	m := &manifest.Manifest{Messages: &manifest.Messages{Send: "news"}}
+	ways := extform.WaysOf(map[string]extform.DeliveryWay{"": {Way: "manual"}, "docs": {Way: "scheduled", Timing: map[string]any{"at": "09:00", "days": []any{"mon"}}, Session: "studio/docs/2"},
+		"web": {Way: "scheduled", Timing: map[string]any{"every": "60m"}}, "lab": {Way: "manual", Timing: map[string]any{"every": 7}}})
+	out, err := requests.ConfigOf("n", m, &extform.Choices{Messages: &extform.MessageChoices{Folders: []string{"docs"}, Handling: "data", Deliver: ways}}, nil)
+	const want = `{"":{"way":"manual"},"docs":{"way":"scheduled","timing":{"at":"09:00","days":["mon"]},"session":"studio/docs/2"},"lab":{"way":"manual"},"web":{"way":"scheduled","timing":{"every":"1h"}}}`
+	if got, _ := json.Marshal(out.Choices.Messages.Deliver); err != nil || string(got) != want {
+		t.Errorf("got\n%s\nwant\n%s\n%v", got, want, err)
+	}
+	m.Messages.Send = ""
+	if out, _ = requests.ConfigOf("n", m, &extform.Choices{Messages: &extform.MessageChoices{Deliver: ways}}, nil); out.Choices.Messages.Deliver != nil {
+		t.Error("one that sends nothing has ways")
 	}
 }

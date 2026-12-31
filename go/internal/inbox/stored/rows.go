@@ -40,8 +40,8 @@ func Insert(tx *store.Tx, r Record) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT INTO inbox_history (msg_id, state, state_changed_at, unread_since) VALUES (?, ?, ?, ?)`,
-		r.ID, r.State, tables.MS(r.StateChangedAt), tables.MS(r.UnreadSince))
+	_, err = tx.Exec(`INSERT INTO inbox_history (msg_id, state, state_changed_at, unread_since, request) VALUES (?, ?, ?, ?, ?)`,
+		r.ID, r.State, tables.MS(r.StateChangedAt), tables.MS(r.UnreadSince), r.Request)
 	if err != nil {
 		return err
 	}
@@ -129,6 +129,28 @@ func scanRecord(s interface{ Scan(...any) error }) (Record, error) {
 		r.Via = r.Target.Via
 	}
 	return r, nil
+}
+
+// byExtension selects the messages that an extension sent or brought in.
+const byExtension = `SELECT m.id FROM inbox_messages m JOIN inbox_history h ON h.msg_id = m.id
+	WHERE (m.source_type = '` + sourceExtension + `' AND m.source_id = ? OR m.source_type = '` + sourcePerson + `' AND m.via = ?) AND `
+
+// ByOwnID is the last message of the extension with its own id of it, ByRequest the last one
+// that the request wrote; "" for none.
+func ByOwnID(tx *store.Tx, extension, id string) (string, error) {
+	return written(tx, `m.source_msg_id != '' AND m.source_msg_id = ?`, extension, id)
+}
+
+func ByRequest(tx *store.Tx, extension, request string) (string, error) {
+	return written(tx, `h.request != '' AND h.request = ?`, extension, request)
+}
+
+func written(tx *store.Tx, where, extension, of string) (id string, err error) {
+	err = tx.QueryRow(byExtension+where+` ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1`, extension, extension, of).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
 }
 
 // ErrNoMessage: no message has the id.

@@ -161,6 +161,13 @@ UPDATE inbox_messages SET target_via = via WHERE target_type = 'person';
 ALTER TABLE inbox_history ADD COLUMN told TEXT NOT NULL DEFAULT '';
 UPDATE inbox_history SET told = state;
 CREATE INDEX inbox_history_untold ON inbox_history (msg_id) WHERE told != state;`},
+	// The request of an extension that wrote a message, by which one that comes again, as
+	// its answer was lost, is known. An extension's own id of a message is looked for
+	// whomever it was from.
+	{Version: 7, SQL: `
+ALTER TABLE inbox_history ADD COLUMN request TEXT NOT NULL DEFAULT '';
+CREATE INDEX inbox_history_request ON inbox_history (request) WHERE request != '';
+CREATE INDEX inbox_messages_own ON inbox_messages (source_msg_id) WHERE source_msg_id != '';`},
 }
 
 // MS is a time as the tables keep it, in milliseconds; 0 for none.
@@ -197,6 +204,10 @@ func FromJSON(s string, v any) {
 		_ = json.Unmarshal([]byte(s), v)
 	}
 }
+
+// Listed leaves out what no list of the inbox has: the messages made of an event for an
+// extension, but for those that failed.
+const Listed = ` AND NOT (m.kind = 'event' AND m.target_type = 'extension' AND h.state != 'failed')`
 
 // InStates is the where clause of messages in one of the states.
 func InStates(states ...string) (string, []any) {
@@ -472,6 +483,17 @@ func CountIn(tx *store.Tx, state string) (int, error) {
 	return n, err
 }
 
+// ofEvents are the messages made of an event for an extension, which are nestbox's own and
+// take nobody's room.
+const ofEvents = `kind = 'event' AND target_type = 'extension'`
+
+// CountOfEvents is the number of those, of a state or, with "", of all.
+func CountOfEvents(tx *store.Tx, state string) (int, error) {
+	var n int
+	err := tx.QueryRow(`SELECT count(*) FROM inbox_messages WHERE `+ofEvents+` AND (? = '' OR id IN (SELECT msg_id FROM inbox_history WHERE state = ?))`, state, state).Scan(&n)
+	return n, err
+}
+
 // Accounts is how many messages belong to each account.
 func Accounts(tx *store.Tx) (map[string]int, error) {
 	rows, err := tx.Query(`SELECT organization, count(*) FROM inbox_messages GROUP BY organization`)
@@ -503,7 +525,7 @@ func DeleteEnded(tx *store.Tx, n int, cutoff time.Time, ended ...string) (int, e
 		q += ` AND ended_at < ?)`
 		args = append(args, MS(cutoff))
 	} else {
-		q += ` ORDER BY ended_at, msg_id LIMIT ?)`
+		q += ` AND msg_id NOT IN (SELECT id FROM inbox_messages WHERE ` + ofEvents + `) ORDER BY ended_at, msg_id LIMIT ?)`
 		args = append(args, n)
 	}
 	res, err := tx.Exec(q, args...)

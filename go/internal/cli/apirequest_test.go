@@ -3,6 +3,8 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -352,5 +354,156 @@ func TestAskingAgainWaitsForWhatIsLeft(t *testing.T) {
 	}
 	if strings.Join(waits, " ") != "5s 3s 1s none" || len(ids) != 1 {
 		t.Errorf("waited %v, as %d requests", waits, len(ids))
+	}
+}
+
+// sendEnv has a warden that takes what is sent, by either way.
+func sendEnv(t *testing.T) (console.Env, *requestWarden, *messagesWarden) {
+	t.Helper()
+	env, w := requestEnv(t)
+	form := &messagesWarden{}
+	send := decl.Command{Name: "api send", Synopsis: "nestbox api send", Kind: decl.CommandQuery, JSON: extform.APISendReply{},
+		Flags: append(envelope.Options(envelope.TypeSend), decl.Flag{Name: "extension", Value: "name"}, decl.Flag{Name: "id", Value: "id"}, decl.Flag{Name: "expires", Value: "t"}, decl.Flag{Name: "person", Value: "p"})}
+	env.Decls[0].Command(send)
+	for _, typ := range []decl.ProtocolType{envelope.TypeStatusOf, envelope.TypeInboxList, envelope.TypeInboxRead, envelope.TypeInboxClaim, envelope.TypeInboxMark, envelope.TypeInboxReassign, envelope.TypeInboxReply} {
+		name := "api " + strings.ReplaceAll(typ.Name, "_", "-")
+		env.Decls[0].Command(decl.Command{Name: name, Synopsis: "nestbox " + name, Kind: decl.CommandQuery, NoFields: true, Flags: append(envelope.Options(typ), decl.Flag{Name: "extension", Value: "name"})})
+	}
+	env.Client = clientFunc(func(r api.Request) (api.Response, error) {
+		if r.Op == extform.OpRequest {
+			return w.Call(r)
+		}
+		return form.Call(r)
+	})
+	return env, w, form
+}
+
+func TestASendIsOfTheContractOrOfInterface1ByItsOptionsAndTheProgramThatMakesIt(t *testing.T) {
+	env, w, former := sendEnv(t)
+	w.answer = func(envelope.Envelope) *envelope.Answer {
+		return &envelope.Answer{Of: &envelope.Sent{MessageID: "msg-1", Delivery: "waits"}}
+	}
+	dir := func(number string) string {
+		d := t.TempDir()
+		if err := os.WriteFile(filepath.Join(d, "nestbox-extension.json"), []byte(`{"interface": `+number+`}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	one, two := dir("1"), dir("2")
+	for name, c := range map[string]struct {
+		in, stdin string
+		args      []string
+		contract  bool
+	}{
+		"named by --extension":            {"", "", []string{"--extension", "notes", "--text", "x"}, true},
+		"named by --from":                 {"", "", []string{"--from", "notes", "--text", "x"}, false},
+		"an own id of 1":                  {"", "", []string{"--from", "notes", "--id", "r", "--text", "x"}, false},
+		"run by nestbox, of 2":            {two, "", []string{"--text", "x"}, true},
+		"run by nestbox, of 1":            {one, "", []string{"--text", "x"}, false},
+		"an object, of 2":                 {two, `{"text": "x"}`, nil, true},
+		"an object, of 1":                 {one, `{"text": "x", "id": "r"}`, nil, false},
+		"an object that says whose it is": {"", `{"text": "x", "from": "notes"}`, nil, false},
+		"whose message it brings in":      {two, "", []string{"--from", "person:amy", "--text", "x"}, true},
+	} {
+		env.Environ = func() []string {
+			if c.in == "" {
+				return nil
+			}
+			return []string{"NESTBOX_EXT_NAME=notes", "NESTBOX_EXT_DIR=" + c.in}
+		}
+		env.Stdin, w.asked, former.sent = strings.NewReader(c.stdin), nil, nil
+		code, out, errOut := runDemo(env, append([]string{"api", "send"}, c.args...)...)
+		if code != 0 || errOut != "" || (len(w.asked) == 1) != c.contract || (len(former.sent) == 1) == c.contract {
+			t.Errorf("%s: %d %q %q, %d by the contract, %d by interface 1", name, code, out, errOut, len(w.asked), len(former.sent))
+		}
+	}
+	for _, args := range [][]string{{"--extension", "notes", "--id", "r"}, {"--from", "notes", "--source-msg-id", "r"}, {"--from", "notes", "--extension", "notes"},
+		{"--from", "person:amy", "--person", "{}"}, {"--expires", "2d", "--expires-at", "2d"}} {
+		w.asked, former.sent = nil, nil
+		if code, _, errOut := runDemo(env, append([]string{"api", "send", "--text", "x"}, args...)...); code != 2 || !strings.Contains(errOut, "do not go together") || len(w.asked)+len(former.sent) != 0 {
+			t.Errorf("%v: %d %q", args, code, errOut)
+		}
+	}
+}
+
+// A line that cannot be read is refused in the form of the interface that it is of.
+func TestAWrongLineOfASendIsRefusedInTheFormOfItsInterface(t *testing.T) {
+	env, _, _ := sendEnv(t)
+	for line, contract := range map[string]bool{"--from notes --text x --bogus": false, "--from=notes --bogus": false, "--id r --bogus": false, "--text x --bogus": false,
+		"--extension notes --bogus": true, "--from person:amy --bogus": true, "--group g --bogus": true} {
+		code, out, _ := runDemo(env, append([]string{"--json", "api", "send"}, strings.Fields(line)...)...)
+		if _, refused := envelope.Decode([]byte(out)); code != 2 || (refused == nil) != contract {
+			t.Errorf("%s: %d %s", line, code, out)
+		}
+	}
+}
+
+// All tries of one send are one request, with one own id of the message, the caller's or one
+// that the command makes.
+func TestEveryTryOfASendIsTheSameMessage(t *testing.T) {
+	env, w, _ := sendEnv(t)
+	w.answer = func(envelope.Envelope) *envelope.Answer {
+		return &envelope.Answer{Of: &envelope.Sent{MessageID: "msg-1", Delivery: "subscribed", Next: &envelope.Next{Action: "next_turn"}}}
+	}
+	for own, args := range map[string][]string{"run-41": {"--source-msg-id", "run-41"}, "": nil} {
+		w.away, w.asked = 2, nil
+		fake := clocktest.New(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
+		env.Clock, env.Stdin = fake, strings.NewReader("Third floor.\n")
+		go func() {
+			for range 2 {
+				fake.BlockUntil(2)
+				fake.Advance(2 * time.Second)
+			}
+		}()
+		code, out, errOut := runDemo(env, append([]string{"api", "send", "--extension", "notes", "--text", "-", "--label", "it", "--label", "urgent", "--expires-at", "2026-12-24"}, args...)...)
+		if code != 0 || errOut != "" || len(w.asked) != 3 || out != "Message msg-1 was taken; it comes in with the user's next message in its session.\n" {
+			t.Fatalf("%d %q %q, %d tries", code, out, errOut, len(w.asked))
+		}
+		first, _ := envelope.Decode(w.asked[0].Request)
+		b := first.Body.(*envelope.Send)
+		if own == "" {
+			own = first.ID
+		}
+		if b.SourceMsgID != own || own == "" || b.Text != "Third floor." || !slices.Equal(b.Labels, []string{"it", "urgent"}) || b.ExpiresAt.At.IsZero() {
+			t.Errorf("sent: %+v", b)
+		}
+		for _, a := range w.asked {
+			if string(a.Request) != string(w.asked[0].Request) {
+				t.Errorf("another request: %s", a.Request)
+			}
+		}
+	}
+}
+
+func TestTheRequestsAboutMessagesAreAnsweredInWords(t *testing.T) {
+	env, w, _ := sendEnv(t)
+	at := envelope.Time{Time: time.Date(2026, 12, 22, 9, 30, 0, 0, time.UTC)}
+	env.Zone = time.UTC
+	about := envelope.About{ID: "msg-2", Kind: "message", State: "unread", StateChangedAt: at, CreatedAt: at, From: "box/docs/1", To: "extension:notes", Title: "Jam", Labels: []string{"it"}}
+	for _, c := range []struct {
+		args      []string
+		of        any
+		out, note string
+	}{
+		{[]string{"send", "--text", "x"}, &envelope.Sent{MessageID: "msg-1", Delivery: "waits", Duplicate: true}, "Message msg-1 was taken before under this id; it is not sent twice.\n", ""},
+		{[]string{"status-of", "--message-id", "msg-1"}, &envelope.Status{MessageID: "msg-1", State: "unclaimed", Reason: "needs_session", StateChangedAt: at}, "msg-1 is unclaimed (needs session) since 2026-12-22 09:30.\n", ""},
+		{[]string{"status-of", "--source-msg-id", "r"}, &envelope.Status{MessageID: "msg-1", State: "read", ReplyID: "msg-3", StateChangedAt: at}, "msg-1 is read since 2026-12-22 09:30, answered with msg-3.\n", ""},
+		{[]string{"inbox-list", "--all", "--since", "1d"}, &envelope.InboxListed{}, "No messages.\n", ""},
+		{[]string{"inbox-list", "--limit", "1"}, &envelope.InboxListed{Total: 3, Truncated: true, Rows: []envelope.Row{{About: about, Excerpt: "Third floor."}}},
+			"msg-2  unread  2026-12-22 09:30  Jam: Third floor.\n", "2 more; --limit 0 lists all.\n"},
+		{[]string{"inbox-read", "--message-id", "msg-2"}, &envelope.InboxMessage{Message: envelope.Message{About: about, Text: "Third floor.\nAgain."}},
+			"ID  msg-2\nKind  message\nState  unread\nFrom  box/docs/1\nTo  extension:notes\nTitle  Jam\nLabels  it\nReceived  2026-12-22 09:30\n\nThird floor.\nAgain.\n", ""},
+		{[]string{"inbox-mark", "--message-id", "msg-2", "--state", "read"}, &envelope.InboxMarked{MessageID: "msg-2", State: "read"}, "msg-2 is read.\n", ""},
+		{[]string{"inbox-reassign", "--message-id", "msg-2", "--to", "docs"}, &envelope.InboxSent{MessageID: "msg-2", Delivery: "waits"},
+			"Message msg-2 was handed over to docs: it comes in only when the user asks for it in a session.\n", ""},
+		{[]string{"inbox-reply", "--message-id", "msg-2", "--text", "ok"}, &envelope.InboxSent{MessageID: "msg-4", Delivery: "subscribed", Next: &envelope.Next{Action: "automatic"}},
+			"Answer msg-4 to msg-2 was taken; it comes in as soon as its session can take it.\n", ""},
+	} {
+		w.answer = func(envelope.Envelope) *envelope.Answer { return &envelope.Answer{Of: c.of} }
+		code, out, errOut := runDemo(env, append(append([]string{"api"}, c.args...), "--extension", "notes")...)
+		if code != 0 || out != c.out || errOut != c.note {
+			t.Errorf("%v: %d %q\n%s\nwant\n%s", c.args, code, errOut, out, c.out)
+		}
 	}
 }

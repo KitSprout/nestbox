@@ -7,6 +7,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extensions/listing"
 	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
@@ -79,6 +80,10 @@ func (a asking) Known(name, credential string) bool {
 func (a asking) SetTargets(tx *store.Tx, name, scheme string, targets []extform.Target) error {
 	a.c.At(a.c.Now(), core.Act, "extensions.targets", func() { a.channels.Changed(name) })
 	return a.book.SetTargets(tx, name, scheme, targets)
+}
+
+func (a asking) Delivers(x *extform.Installed) *extform.Choices {
+	return a.delivers(x.Name, x.Manifest, listing.ChoicesOf(x))
 }
 
 func (a asking) One(name string, then func(x *extform.Installed)) {

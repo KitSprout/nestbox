@@ -220,6 +220,8 @@ func (m *Module) Start(c core.Core) error {
 	answers := requests.Start(c, asking{b})
 	b.health = newHealth(c, b)
 	b.channels = channel.New(c, connected{b, answers})
+	// How an extension's messages come in stands in the settings, and its program is told.
+	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { b.channels.ChangedAll() }))
 	m.services = newServices(c, b, b.channels)
 	newRuns(c, b, m.services)
 	b.after = changes.Start(c, changeable{b, m.services})

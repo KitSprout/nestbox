@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -129,6 +130,7 @@ func choicesOf(r extform.Record) choices {
 	}
 	if m := r.Messages; m != nil {
 		c.Messages = &messages{Folders: append([]string{}, m.Folders...), Handling: m.Handling, Task: m.Task, Senders: whoOf(m.From), Events: map[string]bool{}}
+		maps.Copy(c.Messages.Events, m.Events)
 	}
 	if r.ServiceAsked {
 		c.Service = &onOff{!r.ServiceOff}
@@ -148,7 +150,7 @@ func (c choices) into(r *extform.Record) error {
 		r.Allowed[k] = w.allowed()
 	}
 	if m := c.Messages; m != nil {
-		r.Messages = &extform.Sending{Folders: m.Folders, Handling: m.Handling, Task: m.Task, From: m.Senders.allowed()}
+		r.Messages = &extform.Sending{Folders: m.Folders, Handling: m.Handling, Task: m.Task, From: m.Senders.allowed(), Events: m.Events}
 	}
 	if c.Service != nil {
 		r.ServiceAsked, r.ServiceOff = true, !c.Service.On
@@ -256,6 +258,7 @@ func load(tx *store.Tx, from []string) (map[string]extform.Row, error) {
 		if r.Credential = credential; r.Messages != nil {
 			r.Messages.Credential = credential
 			r.Messages.Subscribe, r.Messages.Inbox, r.Messages.Interface = manifest.TakenUp(r.Manifest)
+			r.Messages.Sends = manifest.TakenUpSends(r.Manifest)
 		}
 		out[name] = r
 	}

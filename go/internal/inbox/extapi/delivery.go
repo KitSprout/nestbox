@@ -187,6 +187,22 @@ func (d carried) wayIn(list string, raw []any) extform.DeliveryWay {
 	return out
 }
 
+// Ways is how the messages of the extension name come in by the lists of the folders and,
+// under "", by the host's, where those of no folder are looked up: manual where no item
+// decides for them. A session is named by its whole address.
+func Ways(c core.Core, name string, folders []string) map[string]extform.DeliveryWay {
+	d := carried{name, c.Settings(), core.Hosts(c)}
+	out := map[string]extform.DeliveryWay{}
+	for _, list := range append([]string{""}, folders...) {
+		w := d.wayIn(list, lists.Effective(d.set, list))
+		if folderOf(w.Session) != "" && opens(items.NextTurn, w.Session) {
+			w.Session = c.Host() + "/" + w.Session
+		}
+		out[list] = w
+	}
+	return out
+}
+
 func sameTime(a, b map[string]any) bool {
 	if len(a) == 0 || len(b) == 0 {
 		return len(a) == len(b)

@@ -178,7 +178,15 @@ func TestWhatEndsAHookThatWaits(t *testing.T) {
 	}
 	t.Run("its time", func(t *testing.T) {
 		t.Parallel()
-		s := serviceLines(t, Session{Registered: withWaiter(1)})
+		// Its time counts from its start. On a busy computer a program can need longer than
+		// that until it runs, and is ended before it waits: then it is given more.
+		var s *lineSession
+		for seconds := 1; seconds <= 8; seconds *= 2 {
+			s = serviceLines(t, Session{Registered: withWaiter(seconds)})
+			if within(time.Duration(seconds+1)*time.Second, func() bool { return len(s.waiters()) == 1 }) {
+				break
+			}
+		}
 		s.waitWaiters(1)
 		gone(t, s.waiters()[0])
 		s.send("one")

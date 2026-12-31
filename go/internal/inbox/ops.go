@@ -1,6 +1,8 @@
 package inbox
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -119,6 +121,7 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 		default:
 			w, args = tables.InStates(StateFailed, StateUnread)
 		}
+		w += tables.Listed
 		switch {
 		case own:
 			w += " AND (m.target_folder = ? OR m.target_folder = '' AND m.target_type = ?)"
@@ -392,6 +395,9 @@ func (m *Module) mark(call *core.Call, a MarkArgs) {
 			}
 			return nil, tables.SettleMessage(tx, r.ID) // it stays read, whatever becomes of a turn
 		}
+		if over, err := outgoing.Over(context.Background(), tx, m.c.Events(), *r); err != nil || over {
+			return refusedErr("Message %s tells an extension of an event that has ended since, so it is not handed over again.", r.ID), err
+		}
 		if opening, err := opensFor(tx, r.ID); err != nil || opening && r.State == StateUnread {
 			return nil, err // it waits for a session that is being opened, and needs no second one
 		}
@@ -511,7 +517,6 @@ func (m *Module) reassign(call *core.Call, a ReassignArgs) {
 // hand-over passes its folder's sending scope; anyCaller (a terminal) skips
 // it.
 func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply, error) {
-	now := m.c.Now()
 	var out WriteReply
 	var refusal *Refusal
 	var expired bool
@@ -563,35 +568,7 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 			refusal = &Refusal{Reason: ReasonScope, Message: parties.ScopeText(by.Folder, "hand messages over") + "."}
 			return nil
 		}
-		who := by.ID
-		if who == "" {
-			who = "terminal"
-		}
-		r.Step(Step{At: now, What: stepReassigned, By: who, Note: form.HandedOver(form.ToText(r.Message), form.ToText(Message{Target: t.Target}))})
-		if isItem(r.Target) && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoing.Expiry)) {
-			r.ExpiresAt = nil // the week was the extension's; an end its sender gave it stays
-		}
-		r.Target, r.TargetRemoved, r.Remote = t.Target, false, remoteOf(t.Target, now)
-		if isItem(r.Target) {
-			r.ExpiresAt = outgoing.LastDay(r.ExpiresAt, now)
-		}
-		switch {
-		case t.Organization != "":
-			r.Organization = t.Organization
-		case !parties.BySession(r.Source):
-			r.Organization = "" // it had the account of the session it was for
-		}
-		r.SetState(StateUnread, who, now, "handed over")
-		if err := m.saveStatus(tx, r); err != nil {
-			return err
-		}
-		// Where it goes, nobody was asked about it yet.
-		if err := m.begunAnew(tx, r.ID, by.ID == ""); err != nil {
-			return err
-		}
-		decided, _, err := m.decisions(tx)
-		d, ok := decided[r.ID]
-		out = answerOf(r.ID, d, ok)
+		out, err = m.handOver(tx, r, t, cmp.Or(by.ID, "terminal"), "", by.ID == "")
 		return err
 	})
 	if err == stored.ErrNoMessage {
@@ -611,6 +588,37 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 	}
 	m.marked(was) // for the extension it was for, it is gone
 	return out, nil
+}
+
+// handOver has a message be for t from now on, where it waits as if it had just arrived. who
+// says so, by a request of an extension's where that has an id; user, at a terminal.
+func (m *Module) handOver(tx *store.Tx, r stored.Record, t parties.Resolved, who, request string, user bool) (out WriteReply, err error) {
+	now := m.c.Now()
+	r.Step(Step{At: now, What: stepReassigned, By: who, Note: form.HandedOver(form.ToText(r.Message), form.ToText(Message{Target: t.Target})), Request: request})
+	if isItem(r.Target) && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoing.Expiry)) {
+		r.ExpiresAt = nil // the week was the extension's; an end its sender gave it stays
+	}
+	r.Target, r.TargetRemoved, r.Remote = t.Target, false, remoteOf(t.Target, now)
+	if isItem(r.Target) {
+		r.ExpiresAt = outgoing.LastDay(r.ExpiresAt, now)
+	}
+	switch {
+	case t.Organization != "":
+		r.Organization = t.Organization
+	case !parties.BySession(r.Source):
+		r.Organization = "" // it had the account of the session it was for
+	}
+	r.SetState(StateUnread, who, now, "handed over")
+	if err := m.saveStatus(tx, r); err != nil {
+		return out, err
+	}
+	// Where it goes, nobody was asked about it yet.
+	if err := m.begunAnew(tx, r.ID, user); err != nil {
+		return out, err
+	}
+	decided, _, err := m.decisions(tx)
+	d, ok := decided[r.ID]
+	return answerOf(r.ID, d, ok), err
 }
 
 // mayHandTo says why the message is not handed over to the extension or its target t, by the
@@ -638,6 +646,8 @@ func (m *Module) mayHandTo(tx *store.Tx, hosts []string, r stored.Record, t Targ
 	switch taken, why := m.toItem(tx, hosts, &d, t); {
 	case d.Kind == KindState:
 		return &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Message %s tells an extension of a message of its own; it is handed to no other.", r.ID)}, nil
+	case d.Kind == manifest.TakesEvent:
+		return &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Message %s tells an extension of an event; it is handed to no other.", r.ID)}, nil
 	case why != nil:
 		return why, nil
 	case !taken:

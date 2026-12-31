@@ -9,6 +9,29 @@ import (
 	"nestbox/internal/settings"
 )
 
+// deliverOf is how its messages come in. A timing that an item by hand has and that does not
+// read as one, which holds nothing up there, is left out.
+func deliverOf(ways map[string]extform.Way) map[string]envelope.Deliver {
+	var out map[string]envelope.Deliver
+	for list, w := range ways {
+		d := envelope.Deliver{Way: w.Way}
+		if w.Session != nil {
+			d.Session = *w.Session
+		}
+		if b, err := json.Marshal(w.Timing); err == nil && len(w.Timing) > 0 {
+			var t envelope.Timing
+			if json.Unmarshal(b, &t) == nil {
+				d.Timing = &t
+			}
+		}
+		if out == nil {
+			out = map[string]envelope.Deliver{}
+		}
+		out[list] = d
+	}
+	return out
+}
+
 // ConfigOf is what an extension is told of itself: what the user chose, but for which
 // sessions may run its actions, and the targets that it registered last. A part that its
 // manifest does not ask for is left out, and so is a setting without a value.
@@ -32,6 +55,7 @@ func ConfigOf(name string, m *manifest.Manifest, chosen *extform.Choices, target
 		c.Messages = &envelope.MessageChoices{Events: s.Events}
 		if m.Messages != nil && m.Messages.Send != "" {
 			c.Messages.Folders, c.Messages.Handling, c.Messages.Task = s.Folders, s.Handling, s.Task
+			c.Messages.Deliver = deliverOf(s.Deliver)
 		}
 		if s.Senders != nil {
 			c.Messages.Senders = &envelope.Senders{All: s.Senders.All, Folders: s.Senders.Folders}

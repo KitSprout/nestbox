@@ -420,14 +420,14 @@ func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
 	for _, c := range Capabilities {
 		text := string(sample(t, Interface, c.Name))
 		m, err := load(text)
-		if runs := []string{ReportCapability.Name, ServiceCapability.Name, HealthCapability.Name, PageCapability.Name}; slices.Contains(runs, c.Name) {
+		if runs := []string{MessagesCapability.Name, InboxCapability.Name, ReportCapability.Name, ServiceCapability.Name, HealthCapability.Name, PageCapability.Name}; slices.Contains(runs, c.Name) {
 			if err != nil || len(m.NotRun)+len(m.Skipped) > 0 {
 				t.Errorf("%s: %v, %+v", c.Name, err, m)
 			}
 			continue
 		}
 		var me *ManifestError
-		part := map[string]string{"messages": "messages.send and messages.subscribe with the kind event", "inbox": "messages.send", "fetch": "messages.send and fetch"}[c.Name]
+		part := map[string]string{"fetch": "fetch"}[c.Name]
 		if !errors.As(err, &me) || !me.Rests || m != nil || part == "" || !strings.Contains(err.Error(), part) ||
 			!strings.HasPrefix(err.Error(), "it asks for ") || !strings.HasSuffix(err.Error(), ", which this version of nestbox does not run yet") {
 			t.Errorf("%s: %v, %+v", c.Name, err, m)
@@ -441,7 +441,7 @@ func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
 		t.Errorf("commands alone: %+v, %v", m, err)
 	}
 	m, err := load(string(sample(t, Interface, "optional")))
-	if err != nil || !slices.Equal(m.Skipped, []string{"calendar", "messages", "fetch"}) || m.Messages != nil || m.Fetch != nil {
+	if err != nil || !slices.Equal(m.Skipped, []string{"calendar", "fetch"}) || m.Messages == nil || m.Fetch != nil {
 		t.Errorf("with what it can do without: %+v, %v", m, err)
 	}
 	// The same extension on interface 1 is read and run as before.
@@ -468,8 +468,8 @@ func TestTheMessagesOfInterface2AreRunHoweverTheirItemsAreTaken(t *testing.T) {
 		"beside a service without channel": {entries("message") + `, "service": {"run": ["sh"]}`, ""},
 		"beside one with a channel":        {entries("message") + `, "service": {"run": ["sh"], "channel": "stdio"}`, ""},
 		"an entry without run":             {`, "messages": {"subscribe": [{"kind": "message"}, {"kind": "reply", ` + run + `}]}`, ""},
-		"events":                           {`, "messages": {"subscribe": [{"kind": "event", "code": "folder_down", ` + run + `}]}`, "messages.subscribe with the kind event"},
-		"send":                             {`, "messages": {"send": "news"}`, "messages.send"},
+		"events":                           {`, "messages": {"subscribe": [{"kind": "event", "code": "folder_down", ` + run + `}]}`, ""},
+		"send":                             {`, "messages": {"send": "news"}`, ""},
 	} {
 		m, err := Parse([]byte(two(c.text)), "0.5.0")
 		if err != nil || m.Messages == nil || strings.Join(m.NotRun, "|") != c.waits {
@@ -477,6 +477,9 @@ func TestTheMessagesOfInterface2AreRunHoweverTheirItemsAreTaken(t *testing.T) {
 			continue
 		}
 		takes, in, number := TakenUp(two(c.text))
+		if TakenUpSends(two(c.text)) != (m.Messages.Send != "") {
+			t.Errorf("%s: that it sends", name)
+		}
 		if number != 2 || len(takes) != len(m.Messages.Subscribe) || (in == nil) != (m.Inbox == nil) {
 			t.Errorf("%s, once it was taken up: %+v %+v %d", name, takes, in, number)
 		}

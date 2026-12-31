@@ -68,6 +68,9 @@ type Side interface {
 	HandedOver(tx *store.Tx, t Task) error
 	GivenUp(tx *store.Tx, t Task, reason string) error
 	Declined(tx *store.Tx, t Task, reason string) (waits bool, err error)
+	// Waits tells that the item goes on waiting after a try. The inbox deletes one that
+	// is of no use any more.
+	Waits(tx *store.Tx, t Task) error
 	// Environ is the environment that services inherit; false while it is not
 	// known.
 	Environ() ([]string, bool)
@@ -273,6 +276,32 @@ func (s *Service) has(name string) bool {
 	return false
 }
 
+// With says whether the extension has the item now, by whatever way it was given.
+func (s *Service) With(extension, id string) bool {
+	_, has := s.with[plan.Item{Extension: extension, Message: id}]
+	return has
+}
+
+// Settled frees the place of an item that the extension itself has ended by a request, such as
+// by claiming it: it says nothing more of that one, and the next can go. One that a program
+// is run for ends with its program.
+func (s *Service) Settled(extension, id string) {
+	i := plan.Item{Extension: extension, Message: id}
+	if g, has := s.with[i]; !has || g.way == plan.ByProgram {
+		return
+	}
+	still := false
+	if err := s.c.Tx(func(tx *store.Tx) error {
+		t, ok, err := s.waits(tx, id)
+		still = ok && t.Extension == extension
+		return err
+	}); err != nil || still {
+		return // it keeps its place until the extension's word, or until its time is over
+	}
+	delete(s.with, i)
+	s.desk.Drop(extension, id)
+}
+
 // Hand hands the items over, by the messages' ids, and gives those of asked, by their
 // extensions, to the programs that ask for them; asked is nil where no plan could be
 // made. Without the environment of a service no program is run: what is for one is due
@@ -393,7 +422,10 @@ func (s *Service) finish(t Task, o extform.Outcome) error {
 		if failed {
 			return s.side.GivenUp(tx, t, o.Reason)
 		}
-		return saveProgress(tx, t.ID, extform.Address(t.Extension), p)
+		if err := saveProgress(tx, t.ID, extform.Address(t.Extension), p); err != nil {
+			return err
+		}
+		return s.side.Waits(tx, t)
 	})
 	log := s.c.Log()
 	delete(s.unrecorded, t.at())

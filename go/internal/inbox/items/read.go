@@ -387,15 +387,17 @@ func receiver(w string) (Receiver, error) {
 	if w == toMe {
 		return Receiver{}, nil
 	}
-	if name, ok := strings.CutPrefix(w, groupStart); ok && groupName(name) {
+	if name, ok := strings.CutPrefix(w, groupStart); ok && GroupName(name) {
 		return Receiver{Group: name}, nil
 	}
 	return Receiver{}, errors.New("it is me or group:<name>")
 }
 
-// groupName: a name in one line, as an extension gives it.
-func groupName(name string) bool {
-	return name != "" && name == strings.TrimSpace(name) && !strings.ContainsFunc(name, func(c rune) bool { return !unicode.IsPrint(c) })
+// GroupName says whether a group can have the name: one line, as an extension gives it.
+func GroupName(name string) bool {
+	return name != "" && name == strings.TrimSpace(name) && !strings.ContainsFunc(name, func(c rune) bool {
+		return unicode.IsControl(c) || unicode.Is(unicode.Bidi_Control, c) || c == '\u2028' || c == '\u2029'
+	})
 }
 
 func (r *reader) session(t map[string]any) {

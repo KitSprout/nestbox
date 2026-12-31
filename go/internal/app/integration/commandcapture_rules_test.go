@@ -330,7 +330,8 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 			json.Unmarshal([]byte(out), &checked) == nil && checked.OK != nil && !*checked.OK && len(checked.Problems) > 0
 		// A request of the contract with extensions is answered by its envelope, which
 		// says by its error which exit code goes with it.
-		if len(args) > 1 && args[0] == "api" && (args[1] == "config" || args[1] == "ack" || args[1] == "poll" || args[1] == "targets" || args[1] == "progress" && slices.Contains(args, "--message-id")) {
+		if len(args) > 1 && args[0] == "api" && args[1] != "people" && (args[1] != "progress" || slices.Contains(args, "--message-id")) &&
+			(args[1] != "send" || slices.Contains(args, "--extension")) {
 			got, refused := envelope.Decode([]byte(out))
 			if a, ok := got.Body.(*envelope.Answer); refused != nil || !ok || a.Error.Exit() != res.code {
 				bad("a request with --json is not answered by the envelope of exit %d", res.code)

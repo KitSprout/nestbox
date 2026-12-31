@@ -177,7 +177,7 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 		// The error is the JSON error object when --json is among the words,
 		// also when the parse stopped before it.
 		r.JSON = r.JSON || slices.Contains(rest, "--json")
-		if apicmd.Is(c) && !(c.Name == "api progress" && slices.ContainsFunc(rest, former)) {
+		if apicmd.Is(c) && !former(r, c.Name, rest) {
 			return apicmd.Wrong(r, c, err)
 		}
 		return r.Usage(&c, "%v", err)
@@ -313,10 +313,53 @@ func stores(c decl.Command) bool {
 	return c.Op == "" && (c.Kind == decl.CommandAction || c.Kind == decl.CommandChange || c.Kind == decl.CommandInstall)
 }
 
-// former says whether a word is an option of nestbox api progress for interface 1.
-func former(word string) bool {
-	name, _, _ := strings.Cut(word, "=")
-	return name == "--id" || name == "--from"
+// formerOptions are the options of the commands that interface 1 has too, for it alone.
+var formerOptions = map[string][]string{"api progress": {"id", "from"}, "api send": {"id", "expires", "person"}}
+
+// contractOptions are those of api send for the contract alone.
+var contractOptions = []string{"extension", "source-msg-id", "expires-at", "sender", "group"}
+
+// former says whether a line that could not be read is one of interface 1, by its words.
+func former(r *console.Run, command string, line []string) bool {
+	now := false
+	for i, word := range line {
+		name, value, whole := strings.Cut(word, "=")
+		if !strings.HasPrefix(name, "--") {
+			continue
+		}
+		if !whole && i+1 < len(line) {
+			value = line[i+1]
+		}
+		switch name = name[2:]; {
+		case slices.Contains(formerOptions[command], name), command == "api send" && name == "from" && !strings.Contains(value, ":"):
+			return true
+		case slices.Contains(contractOptions, name), name == "from":
+			now = true
+		}
+	}
+	return command == "api send" && !now && !apicmd.ByContract(r)
+}
+
+// apiSend is of the contract, but for an extension of interface 1. That one names itself by
+// --from, where one of the contract says whose message it brings in, an address. Without an
+// option that tells, a program that nestbox runs is of the interface of its manifest.
+func apiSend(r *console.Run, c console.Command, p console.Parsed) int {
+	any := func(names ...string) bool {
+		return slices.ContainsFunc(names, func(n string) bool { _, ok := p.Flags[n]; return ok })
+	}
+	from := ""
+	if v := p.Flags["from"]; len(v) > 0 {
+		from = v[len(v)-1]
+	}
+	old := any(formerOptions[c.Name]...) || from != "" && !strings.Contains(from, ":")
+	now := any(contractOptions...) || strings.Contains(from, ":")
+	switch {
+	case old && now:
+		return r.Usage(&c, "--id, --expires, --person and --from <extension> are of interface 1, --extension, --source-msg-id, --expires-at, --sender, --group and --from <address> of interface 2; they do not go together")
+	case now || !old && apicmd.ByContract(r):
+		return apicmd.Run(r, c, p)
+	}
+	return extcmd.APISend(r, c, p)
 }
 
 // apiProgress is of the contract, but for an extension of interface 1, which names the
@@ -355,13 +398,20 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"extensions set":       extcmd.Set,
 	"extensions remove":    extcmd.Remove,
 	"extensions check":     extcmd.Check,
-	"api send":             extcmd.APISend,
+	"api send":             apiSend,
 	"api people":           extcmd.APIPeople,
 	"api progress":         apiProgress,
 	"api targets":          apicmd.Run,
 	"api config":           apicmd.Run,
 	"api ack":              apicmd.Run,
 	"api poll":             apicmd.Run,
+	"api status-of":        apicmd.Run,
+	"api inbox-list":       apicmd.Run,
+	"api inbox-read":       apicmd.Run,
+	"api inbox-claim":      apicmd.Run,
+	"api inbox-mark":       apicmd.Run,
+	"api inbox-reassign":   apicmd.Run,
+	"api inbox-reply":      apicmd.Run,
 	"report":               extcmd.Report,
 	"report send":          extcmd.ReportSend,
 }

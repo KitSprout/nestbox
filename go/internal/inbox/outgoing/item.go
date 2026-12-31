@@ -97,6 +97,10 @@ func of(r stored.Record, orig *stored.Record, extension string, hosts []string, 
 		}
 		return it
 	}
+	if it.Kind == manifest.TakesEvent {
+		it.Text, it.Event = r.Body, eventOf(r)
+		return it
+	}
 	it.Senders = parties.NamesOf(hosts, r.Source)
 	it.Text, it.To, it.Labels = r.Body, form.ToText(r.Message), r.Labels
 	if r.Title != "" {
@@ -131,8 +135,11 @@ func from(r stored.Record, hosts []string) string {
 // the manifest is written for.
 func (it Item) Thing(number int) manifest.Thing {
 	x := manifest.Thing{Kind: it.Kind, Senders: it.Senders, Labels: it.Labels, State: it.State}
+	if e := it.Event; e != nil {
+		x.Code, x.State = e.Code, e.State
+	}
 	if number < 2 {
-		x.Kind, x.State = it.Former.Kind, ""
+		x.Kind, x.State, x.Code = it.Former.Kind, "", ""
 	}
 	return x
 }
@@ -180,7 +187,11 @@ func (it Item) Variables(number int) map[string]string {
 	if number < 2 {
 		return it.Former.variables()
 	}
-	return variablesOf(map[string]string{"ID": it.ID, "KIND": it.Kind, "TEXT": it.Text, "FROM": it.From, "STATE": it.State})
+	fields := map[string]string{"ID": it.ID, "KIND": it.Kind, "TEXT": it.Text, "FROM": it.From, "STATE": it.State}
+	if e := it.Event; e != nil {
+		fields["CODE"], fields["STATE"], fields["FOLDER"] = e.Code, e.State, e.Folder
+	}
+	return variablesOf(fields)
 }
 
 // variableMax is the longest text given in a variable as well: a system
