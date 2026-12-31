@@ -83,28 +83,34 @@ const entryFolder = "entry"
 func notNil(names []string) []string { return append([]string{}, names...) }
 
 // deliver changes the delivery lists as a says, by one change, which the menu's
-// answer confirmed. It gives whose lists were changed, and who has one of its own by that.
-func deliver(r *console.Run, a extform.DeliveryArgs) (changed, own []string, e *api.Error) {
+// answer confirmed. It gives whose lists were changed, who has one of its own by that, and
+// which folders must restart before the user is shown the messages that come in by it.
+func deliver(r *console.Run, a extform.DeliveryArgs) (changed, own []string, unshown string, e *api.Error) {
 	var d extform.DeliveryReply
 	if e := ask(r, extform.OpDelivery, a, &d); e != nil || len(d.Edits) == 0 {
-		return nil, nil, e
+		return nil, nil, "", e
 	}
 	var made struct {
 		ID           string `json:"id"`
 		NeedsConfirm bool   `json:"needs_confirmation"`
+		Unshown      string `json:"unshown"`
 	}
 	if e := ask(r, opSettings, struct {
 		Changes []extform.DeliveryEdit `json:"changes"`
 	}{d.Edits}, &made); e != nil {
-		return nil, nil, e
+		return nil, nil, "", e
 	}
 	if made.ID != "" && made.NeedsConfirm {
 		e = ask(r, opConfirm, struct {
 			ID string `json:"id"`
-		}{made.ID}, nil)
+		}{made.ID}, &made)
 	}
-	return ofWhom(d.Edits), d.Own, e
+	return ofWhom(d.Edits), d.Own, made.Unshown, e
 }
+
+// theHost names the host's list, which the messages for no folder go by, whichever folders the
+// extension sends to.
+const theHost = "the host"
 
 // ofWhom names whose lists the edits change.
 func ofWhom(edits []extform.DeliveryEdit) (names []string) {
@@ -115,7 +121,7 @@ func ofWhom(edits []extform.DeliveryEdit) (names []string) {
 		case strings.HasPrefix(x.Key, "entry."):
 			names = append(names, "the entry")
 		default:
-			names = append(names, "the host")
+			names = append(names, theHost)
 		}
 	}
 	return names
@@ -143,23 +149,36 @@ func listsFor(r *console.Run, name string, had []string, a extask.Answers, what 
 }
 
 // write changes the lists, as they are by then, and gives the sentence that names whose
-// were changed, "" for none.
+// were changed, with the folders that must restart for it; "" for none.
 func (l lists) write(r *console.Run) (string, *api.Error) {
-	changed, own, e := deliver(r, l.args)
+	changed, own, unshown, e := deliver(r, l.args)
 	if e != nil {
 		return "", failure("%s: %s; %s", l.were(l.due, "not changed"), strings.TrimSuffix(e.Error(), "."), byHand)
 	}
 	if len(changed) == 0 {
 		return "", nil
 	}
-	said := l.were(changed, "changed") + "."
+	said := l.changed(changed)
 	for _, f := range own {
 		if f == entryFolder {
 			f = "the entry"
 		}
 		said += " " + strings.ToUpper(f[:1]) + f[1:] + " has a list of its own now and follows the host default no longer."
 	}
-	return said, nil
+	return strings.TrimSpace(said + " " + unshown), nil
+}
+
+// changed says whose lists were changed, and of the host's what it is for.
+func (l lists) changed(names []string) string {
+	said := l.were(names, "changed")
+	if slices.Contains(names, theHost) {
+		by := "it"
+		if len(names) > 1 {
+			by = theHost + "'s"
+		}
+		said += "; messages of " + l.args.Extension + " for no folder go by " + by
+	}
+	return said + "."
 }
 
 // waiting says of a change that is not applied yet that the lists do not follow it.

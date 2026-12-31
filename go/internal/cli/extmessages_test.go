@@ -31,6 +31,7 @@ type messagesWarden struct {
 	asked     []extform.DeliveryArgs
 	saved     []string // the settings changed, as key folder value
 	confirm   int
+	unshown   string // which folders must restart for the change of the lists
 	sent      []extform.APISendArgs
 	duplicate bool // the message was taken before
 	noLists   bool // the settings cannot be changed
@@ -87,7 +88,7 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 		return reply(map[string]any{"id": "chg-1", "needs_confirmation": true})
 	case "changes_confirm":
 		w.confirm++
-		return reply(map[string]any{"id": "chg-1", "state": "applied"})
+		return reply(map[string]any{"id": "chg-1", "state": "applied", "outcome": "1 setting was changed. " + w.unshown, "unshown": w.unshown})
 	case extform.OpAPISend:
 		var a extform.APISendArgs
 		_ = req.DecodeArgs(&a)
@@ -113,7 +114,7 @@ func sendDecls() []*decl.Decl {
 
 func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredential(t *testing.T) {
 	env := demo(t, nil)
-	w := &messagesWarden{own: []string{"web"}}
+	w := &messagesWarden{own: []string{"web"}, unshown: "web must restart before you see them."}
 	env.Client = extWarden{t: t, lay: env.Layout, next: w}
 	writeExtension(t, env.Layout.Home, "nightly", sendingManifest, nil)
 
@@ -136,7 +137,7 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredential(t *tes
 	code, out, errOut := inMenu(env, keys, "extensions", "add", "./nightly")
 	want := "Permissions\n  Sends messages into the inbox, for the folders you choose below: the result of each backup\n"
 	summary := "Sends messages to:  web\nMessage delivery:   Next turn\nSession:            The one it is for\n" +
-		"Its messages are:   handled as: find out why\n\nnightly was added. The delivery list of web was changed. Web has a list of its own now and follows the host default no longer.\n"
+		"Its messages are:   handled as: find out why\n\nnightly was added. The delivery list of web was changed. Web has a list of its own now and follows the host default no longer. web must restart before you see them.\n"
 	if code != 0 || !strings.Contains(out, want) || !strings.HasSuffix(out, summary) || strings.Contains(out, "Commands") {
 		t.Fatalf("add: %d %q\n%s", code, errOut, out)
 	}
@@ -160,7 +161,7 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredential(t *tes
 		}
 	}
 	// set starts from what is there, keeps the credential and takes the item out again.
-	w.into, w.saved, w.own = []string{"web"}, nil, nil
+	w.into, w.saved, w.own, w.unshown = []string{"web"}, nil, nil, ""
 	keys = down + enter + up + enter + // messages no longer come in
 		down + enter + up + enter + // information only
 		down + enter // Save

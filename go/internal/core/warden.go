@@ -169,6 +169,7 @@ type Warden struct {
 	hello          helloState
 	impactParts    []ImpactContributor
 	settingParts   []settingPart
+	unshown        Unshown
 	turnTeller     func(folder string, opened bool) bool
 	nextSettings   []func(next *settings.Set, keys []string) (string, error)
 	settingChecks  []func(key, folder, was, now string) error

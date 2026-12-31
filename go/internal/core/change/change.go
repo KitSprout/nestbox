@@ -124,6 +124,9 @@ type Kind struct {
 	// applied change's target ("notes is online."), read when the state is
 	// asked for, so a command's result line names it.
 	Outcome func(r confirm.Record) string
+	// Unshown, when set, is the part of it that names the folders which must restart before
+	// the user is shown the messages that the change has come in there; "" for none.
+	Unshown func(r confirm.Record) string
 	// Waiting, when set, says in one sentence what a change still being
 	// applied waits for ("notes will be removed when it is idle."); ""
 	// when it says nothing.
@@ -229,6 +232,7 @@ type Proposed struct {
 	// Outcome is, for a change applied at once, what is true now of its
 	// target (StateReply.Outcome).
 	Outcome string `json:"outcome,omitempty"`
+	Unshown string `json:"unshown,omitempty"` // the part of it that Kind.Unshown gives
 	// Sessions are the changes that sessions had asked for and that waited, whose place
 	// this one takes.
 	Sessions []string `json:"replaces_of_sessions,omitempty"`
@@ -305,11 +309,16 @@ func (a *Applying) Wrote(old, new string, details any) {
 // Answer has the record keep what is told of the change once it is applied, which is true
 // then and may not be later: the kind's own part of its details, under the name answer.
 func (a *Applying) Answer(text string) {
+	a.Add("answer", text)
+}
+
+// Add has the record keep one more thing among the kind's own part of its details.
+func (a *Applying) Add(name string, value any) {
 	d := map[string]json.RawMessage{}
 	if a.ended || json.Unmarshal([]byte(a.rec.Details), &d) != nil {
 		return
 	}
-	d["answer"], _ = json.Marshal(text)
+	d[name], _ = json.Marshal(value)
 	b, _ := json.Marshal(d)
 	a.rec.Details = string(b)
 	a.s.save(a.rec)
@@ -413,6 +422,7 @@ type (
 		// Outcome is what is true now of an applied change's target, as
 		// its kind says it; "" when the kind says nothing.
 		Outcome string `json:"outcome,omitempty"`
+		Unshown string `json:"unshown,omitempty"` // the part of it that Kind.Unshown gives
 		// Said is, for a session that confirmed it, the summary that the user said yes
 		// to: Claude is not told what the question showed.
 		Said string `json:"said,omitempty"`
@@ -931,6 +941,7 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 	s.next()
 	cur, _ := s.get(id)
 	out.RecordReply, out.AppliedAtOnce, out.Outcome = s.row(cur), true, s.outcome(cur)
+	out.Unshown = s.unshown(cur)
 	return out, nil
 }
 
@@ -1450,6 +1461,14 @@ func (s *Service) outcome(r confirm.Record) string {
 	return ""
 }
 
+// unshown is the part of the outcome of an applied change that Kind.Unshown gives.
+func (s *Service) unshown(r confirm.Record) string {
+	if k := s.kinds[r.Kind]; k.Unshown != nil && r.State == confirm.Applied {
+		return k.Unshown(r)
+	}
+	return ""
+}
+
 // rejectedOutcome says what a rejected change left as it was: the setting
 // key or file its line names ("Rejected; blacklist.flags is
 // unchanged."), else its folder.
@@ -1466,7 +1485,7 @@ func rejectedOutcome(r confirm.Record) string {
 // reply is a change's state with its outcome.
 func (s *Service) reply(r confirm.Record) StateReply {
 	out := s.stateOf(r)
-	out.Outcome = s.outcome(r)
+	out.Outcome, out.Unshown = s.outcome(r), s.unshown(r)
 	return out
 }
 

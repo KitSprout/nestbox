@@ -369,6 +369,7 @@ func (m *Module) applyDirect(a *change.Applying) {
 	_ = json.Unmarshal([]byte(a.Change.Content), &dc)
 	f, _ := confirmed.FileNamed(dc.File)
 	before, known := m.c.Settings(), m.c.SettingsFiles().InForce()
+	keep := m.keepUnshown(a)
 	m.copies.ChangeID = a.Change.ID
 	defer func() { m.copies.ChangeID = "" }()
 	if dc.Revert != nil {
@@ -438,7 +439,16 @@ func (m *Module) applyDirect(a *change.Applying) {
 	}
 	m.c.Resolve(events.CodeUnconfirmedChangeDetected, "", "direct_edit:"+f.Name())
 	m.effects(before, known, a.Change.ID, false)
+	keep()
 	a.Done()
+}
+
+// directOutcome tells of an edit which folders must restart for it; "" for none.
+func (m *Module) directOutcome(r confirm.Record) string {
+	if m.unshownSays(r) == "" {
+		return ""
+	}
+	return m.withUnshown("The change is applied.", r)
 }
 
 // revertDirect is the change that undoes a direct edit: each key it changed

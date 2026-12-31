@@ -83,6 +83,24 @@ func SettingPart(fn func(key, folder string) string) Part {
 	return Part{func(h *handle) { h.w.settingParts = append(h.w.settingParts, settingPart{h.module, fn}) }}
 }
 
+// Unshown is what a module knows of the folders whose sessions show the user nothing of the
+// messages that come in until their service starts again: Now gives those, and Says tells of
+// the ones among folders that still are, "" where none is.
+type Unshown struct {
+	Now  func() []string
+	Says func(folders []string) string
+}
+
+// UnshownPart contributes it, and UnshownOf gives it; there is never such a folder without one.
+func UnshownPart(u Unshown) Part { return Part{func(h *handle) { h.w.unshown = u }} }
+
+func UnshownOf(c Core) Unshown {
+	if h, ok := c.(*handle); ok && h.w.unshown.Now != nil {
+		return h.w.unshown
+	}
+	return Unshown{Now: func() []string { return nil }, Says: func([]string) string { return "" }}
+}
+
 // SettingCheck contributes why a value that somebody sets for a setting, now, cannot be
 // taken where it was was, both as TOML text; nil where it can. A value that stands in a
 // file is not asked about.
