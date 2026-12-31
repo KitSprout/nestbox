@@ -40,6 +40,42 @@ func TestWhatIsWrittenForInterface1IsRefusedAndSaysWhatItIs(t *testing.T) {
 	}
 }
 
+// A byte order mark, with which some editors begin a file, makes no difference to whoever
+// reads the text: the file, and what is kept of it.
+func TestAByteOrderMarkMakesNoDifference(t *testing.T) {
+	const mark = "\xef\xbb\xbf"
+	relay, err := os.ReadFile("../../../examples/extensions/relay/" + File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type read struct {
+		parsed, former *Manifest
+		takes          []Take
+		carries        *Inbox
+		number         int
+		sends          bool
+		version, brief string
+	}
+	of := func(text string) (r read) {
+		r.parsed, _ = Parse([]byte(text), "0.5.0")
+		r.former = Former(text)
+		r.takes, r.carries, r.number = TakenUp(text)
+		r.sends = TakenUpSends(text)
+		r.version, r.brief = Said([]byte(text))
+		return r
+	}
+	now, before := of(string(relay)), of(former(t, "notes"))
+	if now.parsed == nil || now.carries == nil || len(now.takes) == 0 || !now.sends || now.brief == "" || before.former == nil || before.number != 1 {
+		t.Fatalf("read of them: %+v, %+v", now, before)
+	}
+	if got := of(mark + string(relay)); !reflect.DeepEqual(got, now) {
+		t.Errorf("relay, with the mark: %+v\nwithout: %+v", got, now)
+	}
+	if got := of(mark + former(t, "notes")); !reflect.DeepEqual(got, before) {
+		t.Errorf("notes of interface 1, with the mark: %+v\nwithout: %+v", got, before)
+	}
+}
+
 // What the user agreed to for such an extension is still known: what it takes, in the words of
 // the contract, and what it is held against at its update.
 func TestWhatWasAgreedToForInterface1IsStillRead(t *testing.T) {

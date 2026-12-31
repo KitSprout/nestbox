@@ -40,7 +40,7 @@ func Former(text string) *Manifest {
 		Commands  json.RawMessage
 		Messages  *struct{ Send, Subscribe json.RawMessage }
 	}
-	if json.Unmarshal([]byte(text), &top) != nil || top.Interface < 1 || top.Interface >= lowestInterface {
+	if json.Unmarshal(unmarked([]byte(text)), &top) != nil || top.Interface < 1 || top.Interface >= lowestInterface {
 		return nil
 	}
 	p, m := &parser{}, &Manifest{Interface: top.Interface}

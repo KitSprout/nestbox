@@ -18,7 +18,7 @@ func TakenUp(text string) (takes []Take, in *Inbox, number int) {
 		Messages  json.RawMessage
 		Inbox     json.RawMessage
 	}
-	if json.Unmarshal([]byte(text), &top) != nil || len(top.Messages) == 0 {
+	if json.Unmarshal(unmarked([]byte(text)), &top) != nil || len(top.Messages) == 0 {
 		return nil, nil, top.Interface
 	}
 	if top.Interface < lowestInterface {
@@ -43,14 +43,14 @@ func TakenUpSends(text string) bool {
 	var top struct {
 		Messages struct{ Send json.RawMessage }
 	}
-	return json.Unmarshal([]byte(text), &top) == nil && (&parser{}).text(top.Messages.Send, "messages.send") != ""
+	return json.Unmarshal(unmarked([]byte(text)), &top) == nil && (&parser{}).text(top.Messages.Send, "messages.send") != ""
 }
 
 // Said reads of the text of a manifest its version and what the extension is for, whatever
 // else is wrong with it or not known here; "" for one that does not read.
 func Said(text []byte) (version, brief string) {
 	var top struct{ Version, Brief json.RawMessage }
-	if json.Unmarshal(text, &top) != nil {
+	if json.Unmarshal(unmarked(text), &top) != nil {
 		return "", ""
 	}
 	p := &parser{}

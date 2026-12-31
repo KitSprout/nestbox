@@ -438,8 +438,12 @@ func notKnown(what string) string {
 	return what + " is not known to this version of nestbox; a newer one may know it"
 }
 
+// unmarked is the text of a manifest without the byte order mark that some editors begin a
+// file with. Whoever reads such a text takes it off, since it is kept as the author wrote it.
+func unmarked(b []byte) []byte { return bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")) }
+
 func (p *parser) manifest(b []byte, version string) *Manifest {
-	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
+	b = unmarked(b)
 	var any json.RawMessage
 	if err := json.Unmarshal(b, &any); err != nil {
 		line := 1
