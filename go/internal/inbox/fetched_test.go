@@ -253,18 +253,18 @@ func TestTheFirstRunComesAtOnce(t *testing.T) {
 	t.Parallel()
 	w := fetcher(t, opt{keep: true})
 	w.till("13:07:00")
-	x := &looker{contract: &contract{w: w, name: "feeds", dir: t.TempDir(), send: "mails", folders: []string{"notes"}}, every: "6h",
-		chosen: manifest.FetchChoice{On: true, Every: 6 * time.Hour}}
+	x := &looker{contract: &contract{w: w, name: "feeds", dir: t.TempDir(), send: "mails", folders: []string{"notes"}}, every: "30m",
+		chosen: manifest.FetchChoice{On: true, Every: 30 * time.Minute}}
 	x.prints(mail(1))
 	x.taken()
 	x.wantRuns(1, "added")
 	w.wantFound(texts(1, 1), "added")
-	if e := x.stands(); e.State != "ok" || e.Fetch.LastAt == nil || !e.Fetch.NextAt.Equal(time.Date(2026, 12, 1, 18, 0, 0, 0, time.UTC)) {
+	if e := x.stands(); e.State != "ok" || e.Fetch.LastAt == nil || !e.Fetch.NextAt.Equal(time.Date(2026, 12, 1, 13, 30, 0, 0, time.UTC)) {
 		t.Errorf("listed as %s %q, %+v", e.State, e.Reason, e.Fetch)
 	}
-	w.till("17:59:59")
+	w.till("13:29:59")
 	x.wantRuns(1, "before its time")
-	w.till("18:00:00")
+	w.till("13:30:00")
 	x.wantRuns(2, "at its time")
 	w.restart()
 	w.changed(x.name)
@@ -277,7 +277,7 @@ func TestTheFirstRunComesAtOnce(t *testing.T) {
 	}
 	x.chosen.On = true
 	x.saved()
-	x.chosen.Every = 12 * time.Hour
+	x.chosen.Every = 15 * time.Minute
 	x.saved()
 	x.wantRuns(2, "turned on without its program")
 	if e := x.stands(); e.Fetch.NextAt != nil {
@@ -289,7 +289,7 @@ func TestTheFirstRunComesAtOnce(t *testing.T) {
 	}
 	w.h.Advance(6 * time.Minute)
 	x.wantRuns(3, "once its program is there")
-	w.till("23:59:59")
+	w.till("13:44:59")
 	x.wantRuns(3, "before the next")
 }
 
