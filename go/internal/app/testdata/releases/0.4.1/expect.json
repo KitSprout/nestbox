@@ -910,7 +910,7 @@
       },
       "becomes": {
         "min_reader": "2",
-        "version": "6",
+        "version": "7",
         "written_by": "'0.5.0'"
       }
     },

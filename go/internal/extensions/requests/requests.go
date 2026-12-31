@@ -99,7 +99,7 @@ func (s *Service) answer(a extform.RequestArgs, e envelope.Envelope, refused *en
 	}
 	switch {
 	case manifest.CheckName(a.Extension) != nil || !s.x.Known(a.Extension, a.Credential):
-		if m := s.x.Messages(); m != nil && refused == nil {
+		if m := s.x.Messages(); m != nil && refused == nil && manifest.CheckName(a.Extension) == nil {
 			m.Refused(a.Extension, e)
 		}
 		refuse(envelope.NotAllowed, "no installed extension %q has this credential", a.Extension)

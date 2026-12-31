@@ -324,7 +324,7 @@ The message goes to a folder you chose for the extension when you added it, or t
 
 An inbox extension, one whose manifest has inbox, brings in the message of one of its targets with `--from`, the target's address, and where known `--sender`, a JSON object with title, account_id, mail, device, host and sent_at, and `--group`. With `--reply-to` it is that target's answer to a message sent to it from this host.
 
-An extension of interface 1 names itself with `--from <extension>`, its own id of the message with `--id`, the end of its validity with `--expires`, and the person who wrote it with `--person`, a JSON object with name and where known the fields of `--sender`; these do not go with the options of interface 2. In a program that nestbox runs for an extension the name may be left out.
+An extension of interface 1 names itself with `--from`, its own id of the message with `--id`, the end of its validity with `--expires`, and the person who wrote it with `--person`, a JSON object with name and where known the fields of `--sender`; these do not go with the options of interface 2. In a program that nestbox runs for an extension the name may be left out.
 
 The exit code is 0 when the message was taken, 2 for a usage error, 3 when it was refused, and 7 when it can be sent again later: nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.
 
