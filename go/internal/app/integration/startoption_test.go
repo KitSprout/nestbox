@@ -141,15 +141,17 @@ func (m *host) onTerminalHeld(answer <-chan struct{}, args ...string) (string, i
 		}
 	}()
 	_ = cmd.Wait()
-	<-done // the terminal has ended with its shell; closed before, it would lose what is still unread
 	var exit string
 	if !within(commandTime, func() bool {
 		b, err := os.ReadFile(status)
 		exit = strings.TrimSpace(string(b))
 		return err == nil && exit != ""
 	}) {
+		tty.Close()
+		<-done
 		m.t.Fatalf("nestbox %s did not end within %s:\n%s", strings.Join(args, " "), limit, out.String())
 	}
+	<-done // it ends with the terminal's shell; a terminal closed before loses what is still unread
 	n, err := strconv.Atoi(exit)
 	if err != nil {
 		m.t.Fatalf("nestbox %s: exit status %q", strings.Join(args, " "), exit)

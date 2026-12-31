@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -266,7 +267,7 @@ func startOf(t *testing.T, sp ipc.LaunchSpec) proc.Info {
 	eventually(t, "the command line of the program started", func() bool {
 		i, err := sysProcs.Get(cmd.Process.Pid)
 		p = i
-		return err == nil && len(i.Args) != 0
+		return err == nil && len(i.Args) > len(sp.Args) && slices.Equal(i.Args[len(i.Args)-len(sp.Args):], sp.Args) // a script's begins with its shell
 	})
 	return p
 }
