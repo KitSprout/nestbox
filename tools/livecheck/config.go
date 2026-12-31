@@ -76,6 +76,7 @@ type Paths struct {
 	Ext      string // the run's own extension, added from there
 	Items    string // where its program keeps what it is given
 	Away     string // while this file is there its program says that the outside is away
+	Tried    string // where its program notes what it was given meanwhile
 	// Memory is the memory folder the work folder's own settings name, and
 	// Probe the file the run writes into it before the backup.
 	Memory, Probe string
@@ -129,7 +130,7 @@ func PathsOf(c Config) Paths {
 	p.Restored = filepath.Join(c.Root, "restored")
 	p.Ext = filepath.Join(c.Root, "extension")
 	p.Items = filepath.Join(c.Root, "items")
-	p.Away = filepath.Join(p.Items, "away")
+	p.Away, p.Tried = filepath.Join(p.Items, "away"), filepath.Join(p.Items, "tried")
 	p.Memory = filepath.Join(p.Work, ".livecheck-memory")
 	p.Probe = filepath.Join(p.Memory, "livecheck-probe.md")
 	p.HostTOML = filepath.Join(p.Data, "config", "host.toml")
