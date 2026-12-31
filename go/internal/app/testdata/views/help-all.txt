@@ -45,7 +45,6 @@ Commands:
   report  show the report of this host
   report send <extension>  give an extension a report again
   api send --text <text>  send a message from an extension
-  api people  register the people an inbox extension reaches
   api progress --message-id <id> --state <state>  say how far a message to a target has come
   api status-of  say how a message of an extension stands
   api inbox-list  list the messages for an extension

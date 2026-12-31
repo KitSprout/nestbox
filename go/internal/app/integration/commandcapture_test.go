@@ -193,11 +193,11 @@ func capTable() []capForm {
 		// No extension of the staged host sends messages, so each is refused.
 		{name: "api send", runs: []capRun{
 			failing([]int{exitNotHere}, "api", "send", "--extension", "notes", "--text", "the build failed", "--to", "entry",
-				"--reply-to", "none", "--title", "The build", "--label", "ci", "--handling", "data"),
+				"--title", "The build", "--label", "ci", "--handling", "data"),
 			failing([]int{exitUsage}, "api", "send", "--from", "notes", "--text", "the build failed"),
 			failing([]int{exitNotHere}, "api", "send", "--extension", "notes", "--text", "hi", "--source-msg-id", "build-1", "--expires-at", "1h", "--from", "person:amy",
 				"--sender", `{"title": "Amy"}`, "--group", "team"),
-			failing([]int{exitNotHere}, "api", "send", "--extension", "notes", "--text", "hi", "--json")}},
+			failing([]int{exitNotHere}, "api", "send", "--extension", "notes", "--text", "hi", "--reply-to", "none", "--json")}},
 		{name: "api status-of", runs: []capRun{failing([]int{exitNotHere}, "api", "status-of", "--message-id", "msg-nosuch", "--extension", "notes"),
 			failing([]int{exitNotHere}, "api", "status-of", "--source-msg-id", "build-1", "--extension", "notes", "--json")}},
 		{name: "api inbox-list", runs: []capRun{failing([]int{exitNotHere}, "api", "inbox-list", "--state", "unread", "--from", "web", "--all", "--since", "1d", "--until", "1h", "--limit", "5", "--extension", "notes"),
