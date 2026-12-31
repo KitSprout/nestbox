@@ -30,10 +30,6 @@ import (
 	"nestbox/internal/store"
 )
 
-// noteOtherHost begins the history note of a message kept for another
-// host.
-const noteOtherHost = "another host: "
-
 // Draft is a message to write: what the sender gives. To is the target as
 // given (a folder's short name, <host>/<name>, the host's name, a
 // session's id or address, or "" for none).
@@ -176,7 +172,7 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 			if err := m.answered(tx, *r, now); err != nil {
 				return err
 			}
-			out[i], written[i] = WriteReply{ID: r.ID, NotSupported: notSupported(r.Steps)}, r
+			out[i], written[i] = WriteReply{ID: r.ID, NotSupported: form.ForOtherHost(r.Steps)}, r
 		}
 		decided, v, err := m.decisions(tx)
 		if err != nil {
@@ -338,7 +334,7 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 		return nil, nil, err
 	}
 	if t.OtherHost {
-		r.SetState(StateFailed, "nestbox", now, noteOtherHost+"carrying messages between hosts is not supported yet")
+		r.SetState(StateFailed, "nestbox", now, form.OtherHostNote+"carrying messages between hosts is not supported yet")
 		return r, nil, nil
 	}
 	if !taken {

@@ -184,6 +184,7 @@ func TestAProgramLooksAfterTheMessagesOfItsExtension(t *testing.T) {
 	}
 	// Marked unread it is handed over, and to a chosen folder alone it is given.
 	x.ask("r-5", "inbox_mark", `{"message_id": "`+third+`", "state": "unread"}`)
+	w.h.Advance(time.Hour) // the longest wait: it said later before
 	if got := mine(); !slices.Equal(got, []string{third}) || w.state(third) != "read" {
 		t.Errorf("marked unread: %q, %s", got, w.state(third))
 	}
@@ -297,7 +298,7 @@ func messagesOf(w *world) installed.Messages {
 }
 
 // A mark whose answer was lost and that comes again hands nothing over twice; another one
-// does. The end that the sender gave the message stays.
+// does, after the wait that a later has. The end that the sender gave the message stays.
 func TestAMarkThatComesAgainIsOne(t *testing.T) {
 	t.Parallel()
 	w := started(t, opt{keep: true, folders: toFirst})
@@ -308,13 +309,28 @@ func TestAMarkThatComesAgainIsOne(t *testing.T) {
 	for i, c := range []struct {
 		request string
 		handed  int
-	}{{"r-1", 2}, {"r-1", 2}, {"r-2", 3}} {
-		if a := x.ask(c.request, "inbox_mark", `{"message_id": "`+id+`", "state": "unread"}`); a.Error != nil || len(w.handed) != c.handed {
-			t.Errorf("%d, %s: handed %d times, want %d, %+v", i, c.request, len(w.handed), c.handed, a.Error)
+		wait    time.Duration
+	}{{"r-1", 2, time.Minute}, {"r-1", 2, time.Minute}, {"r-2", 3, 5 * time.Minute}} {
+		before := len(w.handed)
+		a := x.ask(c.request, "inbox_mark", `{"message_id": "`+id+`", "state": "unread"}`)
+		if w.h.Advance(c.wait - time.Second); a.Error != nil || len(w.handed) != before {
+			t.Errorf("%d, %s: handed over before the wait ended, %+v", i, c.request, a.Error)
+		}
+		if w.h.Advance(time.Second); len(w.handed) != c.handed {
+			t.Errorf("%d, %s: handed %d times, want %d", i, c.request, len(w.handed), c.handed)
 		}
 	}
 	if r := w.read(id); !r.ExpiresAt.Equal(end) {
 		t.Errorf("valid until %s, not %s", r.ExpiresAt, end)
+	}
+	// By the user it is at once, and the waits begin anew.
+	before := len(w.handed)
+	if w.mark(id, "unread"); len(w.handed) != before+1 {
+		t.Errorf("marked by the user: handed %d times, want %d", len(w.handed), before+1)
+	}
+	x.ask("r-3", "inbox_mark", `{"message_id": "`+id+`", "state": "unread"}`)
+	if w.h.Advance(time.Minute); len(w.handed) != before+2 {
+		t.Errorf("by its program after that: handed %d times, want %d", len(w.handed), before+2)
 	}
 	// The same id for another receiver is another request.
 	x.folders = []string{"notes", "web"}
@@ -376,6 +392,7 @@ func TestAProgramLooksAfterTheEventsOfItsExtension(t *testing.T) {
 	if a := x.ask("r-6", "inbox_mark", `{"message_id": "`+web+`", "state": "unread"}`); a.Error != nil {
 		t.Errorf("marked: %+v", a.Error)
 	}
+	w.h.Advance(time.Hour) // as above
 	w.wantGiven("made unread", "alarm folder_down web open")
 	// A failed one is listed.
 	w.ends = func(handover.Task) extform.Outcome {

@@ -5,6 +5,8 @@ package form
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -115,6 +117,47 @@ type Step struct {
 	// Request is that of the extension which did it, by which it is known when it comes
 	// again.
 	Request string `json:"request,omitempty" doc:"-"`
+	// LeftOut is on the step after those that are no longer kept, with what they say that is
+	// asked for later: that the message was handed over, and that it is for another host.
+	LeftOut   int  `json:"left_out,omitempty" doc:"how many steps between the first one and this one are no longer kept"`
+	Handed    bool `json:"handed,omitempty" doc:"-"`
+	OtherHost bool `json:"other_host,omitempty" doc:"-"`
+}
+
+// OtherHostNote begins the note of the step that keeps a message for another host.
+const OtherHostNote = "another host: "
+
+// stepsMax is how many steps of a message's history are kept beside its first one, the newest:
+// it is written whole with each.
+//
+//nestbox:fixed message_steps_max
+const stepsMax = 100
+
+// ShortSteps are the steps without those between the first one and the newest stepsMax.
+func ShortSteps(steps []Step) []Step {
+	over := len(steps) - 1 - stepsMax
+	if over <= 0 {
+		return steps
+	}
+	gone, next := steps[1:1+over], steps[1+over]
+	for _, s := range gone {
+		next.LeftOut += 1 + s.LeftOut
+	}
+	next.Handed, next.OtherHost = next.Handed || WasHandedOver(gone), next.OtherHost || ForOtherHost(gone)
+	return append([]Step{steps[0], next}, steps[2+over:]...)
+}
+
+// WasHandedOver says whether the message with these steps was handed over to somebody else.
+func WasHandedOver(steps []Step) bool {
+	return slices.ContainsFunc(steps, func(s Step) bool { return s.What == StepReassigned || s.Handed })
+}
+
+// ForOtherHost says whether the message with these steps is for another host: it is kept and
+// not carried.
+func ForOtherHost(steps []Step) bool {
+	return slices.ContainsFunc(steps, func(s Step) bool {
+		return s.What == StepState && strings.HasPrefix(s.Note, OtherHostNote) || s.OtherHost
+	})
 }
 
 // The kinds of history steps.
@@ -518,6 +561,9 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 		out.Blank()
 		out.Heading("History:")
 		for i, s := range r.Steps {
+			if s.LeftOut > 0 {
+				out.Line(2, 4, fmt.Sprintf("(%d more, no longer kept)", s.LeftOut))
+			}
 			if i > 0 && r.Steps[i-1].What == StepReassigned && s.What == StepState && s.State == StateUnread {
 				continue // the hand-over says it
 			}

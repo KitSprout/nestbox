@@ -7,7 +7,6 @@ package outgoing
 import (
 	"bytes"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -67,7 +66,7 @@ func KindOf(r stored.Record, orig *stored.Record, extension string) string {
 		return r.Kind
 	}
 	if orig != nil && Writer(*orig) == extension ||
-		orig == nil && !slices.ContainsFunc(r.Steps, func(s form.Step) bool { return s.What == form.StepReassigned }) {
+		orig == nil && !form.WasHandedOver(r.Steps) {
 		return r.Kind
 	}
 	return manifest.TakesMessage

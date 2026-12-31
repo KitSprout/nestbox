@@ -27,7 +27,7 @@ type Record struct {
 
 func (r *Record) Step(s form.Step) {
 	s.At = s.At.UTC()
-	r.Steps = append(r.Steps, s)
+	r.Steps = form.ShortSteps(append(r.Steps, s))
 }
 
 // SetState changes the state, timed and recorded with who did it. An unread

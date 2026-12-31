@@ -70,7 +70,8 @@ type Side interface {
 	Shown(tx *store.Tx) (func(stored.Record) (stored.Record, *extform.Next), error)
 	// Called says whether the open session called a tool of the extension.
 	Called(extension, session string) bool
-	// Ends saves a message that the extension took, or that is to be handed over to it anew.
+	// Ends saves a message that the extension took, Anew one that is to be handed over to it
+	// again after a while.
 	Ends(tx *store.Tx, r stored.Record, extension string) error
 	Anew(tx *store.Tx, r stored.Record, extension string) error
 	// HandOver gives a message to the target, which it is for from then on.

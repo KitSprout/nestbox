@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/extapi"
+	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/outgoing"
 	"nestbox/internal/inbox/parties"
@@ -164,7 +165,7 @@ func (s programSide) Anew(tx *store.Tx, r stored.Record, extension string) error
 	if err := outgoing.ByItself(tx, r, extension); err != nil {
 		return err
 	}
-	return s.m.begunAnew(tx, r.ID, false)
+	return handover.Later(tx, r.ID, extension, s.m.c.Now())
 }
 
 func (s programSide) HandOver(tx *store.Tx, r stored.Record, to parties.Resolved, by, request string) (program.Written, error) {
@@ -175,8 +176,9 @@ func (s programSide) HandOver(tx *store.Tx, r stored.Record, to parties.Resolved
 func (s programSide) Settled(was stored.Record) {
 	if name, ok := reading.Receiver(was); ok {
 		s.m.hand.Settled(name, was.ID)
+		s.m.settleFailure(name) // how often it was tried stays: the program can give it back again and again
 	}
-	s.m.marked(was)
+	s.m.look()
 	s.m.closeFullIfRoom()
 }
 

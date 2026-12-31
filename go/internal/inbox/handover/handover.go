@@ -467,6 +467,24 @@ func (s *Service) Again(tx *store.Tx, name string) error {
 	return err
 }
 
+// markedUnread is why an item waits that its extension had and gives back.
+const markedUnread = "the extension marked it as unread"
+
+// Later has an item that its extension had, and marked unread, handed over again after the
+// next of the waits, as where it had acknowledged later: a program that does so each time goes
+// round no faster.
+func Later(tx *store.Tx, id, extension string, now time.Time) error {
+	all, err := readProgress(tx)
+	if err != nil {
+		return err
+	}
+	if err := Forget(tx, id); err != nil {
+		return err
+	}
+	p, _ := after(all[id], extform.Outcome{End: extform.Later, Reason: markedUnread}, now)
+	return saveProgress(tx, id, extform.Address(extension), p)
+}
+
 // Forget drops the progress of an item, so it starts anew.
 func Forget(tx *store.Tx, id string) error {
 	_, err := tx.Exec(`DELETE FROM inbox_progress WHERE msg_id = ?`, id)
