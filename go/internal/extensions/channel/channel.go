@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -88,12 +89,15 @@ type line struct {
 	// stopping: it was told that it is about to be stopped.
 	stopping bool
 	handed   map[string]*handed
+	given    int // how many things it was handed
 }
 
 // handed is something that the program was handed and has said nothing of.
 type handed struct {
 	done func(extform.Outcome)
 	late *core.Timer
+	item bool // an item of the inbox
+	nth  int  // which of the things that it was handed
 }
 
 // waiting is something that waits for the channel to open.
@@ -202,8 +206,14 @@ func (x *Channels) end(l *line, p ipc.ServiceProc) {
 	if l.stopping || p.Asked || p.State == ipc.StateRunning {
 		o = extform.Outcome{End: extform.Later, Reason: "its background service was stopped"}
 	}
-	for id := range l.handed {
-		l.finish(id, o)
+	first := true
+	for _, id := range slices.SortedFunc(maps.Keys(l.handed), func(a, b string) int { return l.handed[a].nth - l.handed[b].nth }) {
+		of := o
+		if l.handed[id].item { // the oldest one has the fault, so that one that ends the program each time does not hold up the rest
+			of.Never = o.End == extform.Later || !first
+			first = false
+		}
+		l.finish(id, of)
 	}
 }
 
@@ -333,6 +343,9 @@ func (x *Channels) wrote(m ipc.Message) (asks bool) {
 	case *envelope.Hello:
 		x.greeted(l, e.ID)
 	case *envelope.Ack:
+		if l == nil && body.Outcome != envelope.OutcomeDone {
+			return false // its run has ended, and with that what it had was given back
+		}
 		known, _ := x.host.Acknowledged(name, e.ID, ack.SaidOf(body)) // one not kept: it is handed over again
 		if f := x.flowOf(name); !known && (f.unasked.IsZero() || x.c.Now().Sub(f.unasked) >= strayWait) {
 			f.unasked = x.c.Now()
@@ -519,7 +532,14 @@ func (x *Channels) Stays(name string) {
 	if l := x.of[name]; l != nil && l.stopping {
 		l.stopping = false
 		x.Changed(name)
+		x.host.Opened(name) // what was kept back goes on
 	}
+}
+
+// Open says whether the program of the extension name takes what it is handed now.
+func (x *Channels) Open(name string) bool {
+	l := x.of[name]
+	return l != nil && l.open && !l.stopping
 }
 
 // Mute says whether the program of the extension name did not answer in time.
@@ -557,7 +577,8 @@ func (x *Channels) Hand(name string, e envelope.Envelope, limit time.Duration, d
 		later("its background service is being stopped")
 		return
 	}
-	h := &handed{done: done}
+	l.given++
+	h := &handed{done: done, item: e.Type == envelope.TypeItem.Name, nth: l.given}
 	l.handed[e.ID] = h
 	h.late = x.c.At(x.c.Now().Add(limit), core.Act, "extensions.handed", func() {
 		l.finish(e.ID, extform.Outcome{End: extform.Fault, Reason: "its background service did not say what became of it within " + limit.String()})

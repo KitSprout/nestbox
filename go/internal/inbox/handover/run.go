@@ -7,6 +7,7 @@ import (
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/outgoing"
+	"nestbox/internal/inbox/plan"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 )
@@ -14,8 +15,11 @@ import (
 // Task is an item for an extension, as it is handed over.
 type Task struct {
 	ID, Extension string
+	State         string // the message's
 	Item          outgoing.Item
 }
+
+func (t Task) at() plan.Item { return plan.Item{Extension: t.Extension, Message: t.ID} }
 
 // entry is what the extension runs for the item.
 func (t Task) entry(m *manifest.Manifest) (run []string, limit time.Duration, refused string) {

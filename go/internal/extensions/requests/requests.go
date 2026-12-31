@@ -5,6 +5,7 @@ package requests
 
 import (
 	"nestbox/internal/core"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/decl"
 	"nestbox/internal/extensions/listing"
 	"nestbox/internal/extform"
@@ -32,6 +33,8 @@ type Extensions interface {
 	// Acknowledged gives what the extension says of the id to who handed it over; false
 	// where nothing of the id waits for its word. The error says that it could not be kept.
 	Acknowledged(name, id string, said ack.Said) (known bool, err error)
+	// Polled gives done the items that the extension asks for.
+	Polled(name string, asks installed.Poll, done func([]envelope.Envelope, error))
 }
 
 // Declare declares the operation and its commands.
@@ -75,7 +78,10 @@ func (s *Service) asked(call *core.Call) {
 	}
 	call.Later()
 	e, refused := envelope.Decode(a.Request)
-	s.answer(a, e, refused, func(out envelope.Answer) {
+	if of, ok := e.Body.(*envelope.Poll); ok && of.Wait != nil {
+		call.Hold()
+	}
+	s.answer(a, call.Caller.PID, e, refused, func(out envelope.Answer) {
 		if out.Error != nil {
 			call.Log().Info("extensions.request", "a request of an extension was refused", "extension", a.Extension, "type", e.Type, "code", out.Error.Code)
 		}
@@ -88,8 +94,8 @@ func (s *Service) asked(call *core.Call) {
 	})
 }
 
-// answer answers a request, or a line that was refused as none.
-func (s *Service) answer(a extform.RequestArgs, e envelope.Envelope, refused *envelope.Error, answer func(envelope.Answer)) {
+// answer answers a request of the process pid, or a line that was refused as none.
+func (s *Service) answer(a extform.RequestArgs, pid int, e envelope.Envelope, refused *envelope.Error, answer func(envelope.Answer)) {
 	refuse := func(code, format string, with ...any) {
 		answer(envelope.Answer{Error: envelope.Refuse(code, format, with...)})
 	}
@@ -101,7 +107,14 @@ func (s *Service) answer(a extform.RequestArgs, e envelope.Envelope, refused *en
 		answer(envelope.Answer{Error: refused})
 		return
 	}
-	s.x.One(a.Extension, func(x *extform.Installed) { answer(s.answerTo(a.Extension, x, e)) })
+	gone := goneOf(pid)
+	s.x.One(a.Extension, func(x *extform.Installed) {
+		if of, ok := e.Body.(*envelope.Poll); ok && asksItself(x) {
+			s.poll(x.Name, of, a.Began, gone, answer)
+			return
+		}
+		answer(s.answerTo(a.Extension, x, e))
+	})
 }
 
 // answerTo answers a request of the extension name, x being what it is now.
@@ -134,6 +147,8 @@ func (s *Service) answerTo(name string, x *extform.Installed, e envelope.Envelop
 		return s.targets(x, body)
 	case *envelope.Progress:
 		return s.progress(x, body)
+	case *envelope.Poll:
+		return noPoll(x)
 	case *envelope.None:
 		if e.Type == envelope.TypeConfig.Name {
 			return s.config(x)

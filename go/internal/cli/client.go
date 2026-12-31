@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/apicmd"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
 	"nestbox/internal/extform"
@@ -52,6 +53,8 @@ func (c socketClient) Call(req api.Request) (api.Response, error) {
 		wait = confirmAnswerTimeout
 	case extform.OpReport, extform.OpReportSend, extform.OpReportTried:
 		wait = reportAnswerTimeout
+	case extform.OpRequest: // one that asks for items can wait for them
+		wait += apicmd.WaitOf(req.Args)
 	case extform.OpLook: // a version may be fetched for it
 		wait = extform.FetchLimit + api.AnswerWait
 	}

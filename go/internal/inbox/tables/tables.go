@@ -242,6 +242,8 @@ type Row struct {
 	Unseen bool
 	// Shown: the user was shown the message in the session.
 	Shown bool
+	// PutOff: the extension that an item is for could not take it before.
+	PutOff bool
 }
 
 // stageWoken is how the stage of a line that went by the hook is kept.
@@ -252,7 +254,7 @@ const stageSeen = "given_seen"
 
 // Rows are the rows of progress, the earliest begun first.
 func Rows(tx *store.Tx) ([]Row, error) {
-	rows, err := tx.Query(`SELECT msg_id, receiver, kind, result, last_at, next_at, one_line, opened FROM inbox_progress ORDER BY last_at, rowid`)
+	rows, err := tx.Query(`SELECT msg_id, receiver, kind, result, last_at, next_at, one_line, opened, tries > faults FROM inbox_progress ORDER BY last_at, rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +263,7 @@ func Rows(tx *store.Tx) ([]Row, error) {
 	for rows.Next() {
 		var r Row
 		var at, next int64
-		if err := rows.Scan(&r.Message, &r.Receiver, &r.Kind, &r.Stage, &at, &next, &r.OneLine, &r.New); err != nil {
+		if err := rows.Scan(&r.Message, &r.Receiver, &r.Kind, &r.Stage, &at, &next, &r.OneLine, &r.New, &r.PutOff); err != nil {
 			return nil, err
 		}
 		r.At, r.Next = FromMS(at), FromMS(next)

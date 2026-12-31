@@ -427,7 +427,7 @@ func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
 			continue
 		}
 		var me *ManifestError
-		part := map[string]string{"messages": "messages.send and messages.subscribe with the kind event", "inbox": "messages.send and messages.subscribe without run", "fetch": "messages.send and fetch"}[c.Name]
+		part := map[string]string{"messages": "messages.send and messages.subscribe with the kind event", "inbox": "messages.send", "fetch": "messages.send and fetch"}[c.Name]
 		if !errors.As(err, &me) || !me.Rests || m != nil || part == "" || !strings.Contains(err.Error(), part) ||
 			!strings.HasPrefix(err.Error(), "it asks for ") || !strings.HasSuffix(err.Error(), ", which this version of nestbox does not run yet") {
 			t.Errorf("%s: %v, %+v", c.Name, err, m)
@@ -451,9 +451,9 @@ func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
 	}
 }
 
-// Of the messages a program for each item is run, with an inbox too; each other part has the
+// Of the messages every entry is served but one for events, with an inbox too; each other part has the
 // whole extension rest, or its messages passed over where it can do without them.
-func TestTheMessagesOfInterface2AreRunWhereAProgramTakesEachItem(t *testing.T) {
+func TestTheMessagesOfInterface2AreRunHoweverTheirItemsAreTaken(t *testing.T) {
 	const run, inbox = `"run": ["sh"]`, `, "inbox": {"schemes": [{"scheme": "ticket", "names": ["ticket", "tickets"]}]}`
 	entries := func(kinds ...string) string {
 		var out []string
@@ -466,8 +466,8 @@ func TestTheMessagesOfInterface2AreRunWhereAProgramTakesEachItem(t *testing.T) {
 		"each kind that is run":            {entries("message", "reply", "state"), ""},
 		"with an inbox":                    {entries("message") + inbox, ""},
 		"beside a service without channel": {entries("message") + `, "service": {"run": ["sh"]}`, ""},
-		"beside one with a channel":        {entries("message") + `, "service": {"run": ["sh"], "channel": "stdio"}`, "messages.subscribe beside a service's channel"},
-		"an entry without run":             {`, "messages": {"subscribe": [{"kind": "message"}, {"kind": "reply", ` + run + `}]}`, "messages.subscribe without run"},
+		"beside one with a channel":        {entries("message") + `, "service": {"run": ["sh"], "channel": "stdio"}`, ""},
+		"an entry without run":             {`, "messages": {"subscribe": [{"kind": "message"}, {"kind": "reply", ` + run + `}]}`, ""},
 		"events":                           {`, "messages": {"subscribe": [{"kind": "event", "code": "folder_down", ` + run + `}]}`, "messages.subscribe with the kind event"},
 		"send":                             {`, "messages": {"send": "news"}`, "messages.send"},
 	} {

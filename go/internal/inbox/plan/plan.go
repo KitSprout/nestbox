@@ -169,8 +169,10 @@ type Plan struct {
 	Openings  []Opening
 	// Stops are the new sessions to end now, since they are for nothing.
 	Stops []string
-	// Hand are the messages to hand to their extensions now.
-	Hand []string
+	// Hand are the messages to hand to their extensions now, and Asked, by extension, those
+	// that its program is given when it asks, what it was given before among them.
+	Hand  []string
+	Asked map[string][]string
 	// NeedRecords says that the tools' records of the sessions are needed to
 	// go on; the plan is to be asked again with them.
 	NeedRecords bool

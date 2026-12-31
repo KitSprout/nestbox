@@ -32,6 +32,9 @@ func (d *Desk[O]) End(extension, id string, o O) {
 	}
 }
 
+// Drop takes the thing back without a word: it counts as never given.
+func (d *Desk[O]) Drop(extension, id string) { delete(d.with, with{extension, id}) }
+
 // say gives the word on, once; one that could not be kept does not count.
 func (w *waiting[O]) say(o O) error {
 	took := w.took

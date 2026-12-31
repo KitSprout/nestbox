@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/ack"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/store"
 )
 
@@ -121,6 +122,8 @@ type book struct {
 	acks []func(name, id string, said ack.Said) (bool, error)
 	// progress keeps how far a message has come that an extension carries.
 	progress func(tx *store.Tx, name, id, state, note string) (bool, error)
+	// polled gives what an extension's program asks for of the inbox.
+	polled func(name string, asks installed.Poll, done func([]envelope.Envelope, error))
 	// channels are the channels of the background services, and health the health checks;
 	// nil until the module has started.
 	channels *channel.Channels

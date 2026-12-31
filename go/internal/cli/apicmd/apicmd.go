@@ -61,6 +61,7 @@ var says = map[string]func(r *console.Run, e envelope.Envelope, of any){
 			r.Note("%q was left out: %s.", t.Name, t.Reason)
 		}
 	},
+	envelope.TypePoll.Name: func(r *console.Run, _ envelope.Envelope, of any) { sayItems(r, of.(*envelope.Polled).Items) },
 	envelope.TypeAck.Name: func(r *console.Run, e envelope.Envelope, _ any) {
 		r.Say("Noted: %s is %s.", e.ID, e.Body.(*envelope.Ack).Outcome)
 	},
@@ -73,6 +74,7 @@ var readsNothing = map[string]bool{envelope.TypeConfig.Name: true, envelope.Type
 // Run makes the request that the command line gives, waits for a warden that is away and
 // prints the answer. All its tries are one request with one id.
 func Run(r *console.Run, c console.Command, p console.Parsed) int {
+	began := clock.Calendar(r.Env.Clock.Now())
 	e := envelope.Envelope{Type: typeOf(c), ID: newID()}
 	if len(p.Args) > 0 {
 		return Wrong(r, c, fmt.Errorf("unexpected argument %q", p.Args[0]))
@@ -94,7 +96,7 @@ func Run(r *console.Run, c console.Command, p console.Parsed) int {
 	if credential == "" {
 		return refuse(r, c.Synopsis, e, envelope.Refuse(envelope.NotAllowed, "no credential of an extension %q can be read", name))
 	}
-	return answered(r, c, e, ask(r, extform.RequestArgs{Extension: name, Credential: credential, Request: line}))
+	return answered(r, c, e, ask(r, extform.RequestArgs{Extension: name, Credential: credential, Request: line, Began: began}, waits(e)))
 }
 
 // Wrong refuses a command line of which not even the options could be read.
@@ -130,9 +132,28 @@ func request(r *console.Run, e envelope.Envelope, given map[string][]string) (en
 	return envelope.FromObject(e.Type, e.ID, b)
 }
 
-// ask makes the request until there is an answer or the wait is over.
-func ask(r *console.Run, a extform.RequestArgs) *envelope.Answer {
-	ctx, cancel := clock.WithTimeout(context.Background(), r.Env.Clock, Wait)
+// waits is how long the request asks nestbox to wait before it answers.
+func waits(e envelope.Envelope) time.Duration {
+	if p, ok := e.Body.(*envelope.Poll); ok && p.Wait != nil {
+		return time.Duration(*p.Wait)
+	}
+	return 0
+}
+
+// WaitOf is that of the arguments of a request, as they go to nestbox.
+func WaitOf(args json.RawMessage) time.Duration {
+	var a extform.RequestArgs
+	if json.Unmarshal(args, &a) != nil {
+		return 0
+	}
+	e, _ := envelope.Decode(a.Request)
+	return waits(e)
+}
+
+// ask makes the request, which nestbox may answer after waits, until there is an answer or
+// the wait for a warden is over.
+func ask(r *console.Run, a extform.RequestArgs, waits time.Duration) *envelope.Answer {
+	ctx, cancel := clock.WithTimeout(context.Background(), r.Env.Clock, waits+Wait)
 	defer cancel()
 	for {
 		answer, away := once(r, a)
@@ -213,6 +234,27 @@ func refuse(r *console.Run, form string, e envelope.Envelope, why *envelope.Erro
 func emit(r *console.Run, e envelope.Envelope, a *envelope.Answer) {
 	if err := envelope.Write(r.Env.Stdout, envelope.Envelope{Type: envelope.TypeAnswer.Name, ID: e.ID, Body: a}); err != nil {
 		r.Errf("%v", err)
+	}
+}
+
+// sayItems shows the items that were asked for, a line for each and its text below it.
+func sayItems(r *console.Run, items []envelope.Envelope) {
+	if len(items) == 0 {
+		r.Say("Nothing waits.")
+	}
+	for _, e := range items {
+		it := e.Body.(*envelope.Item)
+		s := fmt.Sprintf("%s  %s", e.ID, it.Kind)
+		if it.From != "" {
+			s += " from " + it.From
+		}
+		if it.State != "" {
+			s += fmt.Sprintf(": %s is %s", it.ReplyTo, it.State)
+		}
+		r.Say("%s", s)
+		if it.Text != "" {
+			r.Say("%s", it.Text)
+		}
 	}
 }
 

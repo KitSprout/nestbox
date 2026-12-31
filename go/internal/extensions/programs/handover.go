@@ -27,7 +27,7 @@ type readied struct {
 }
 
 // ready finds the extension as row has it and what runs for h; else how a try ends without
-// anything run.
+// anything run. Of an extension that can be run, but runs nothing for h, that is Elsewhere.
 func ready(lay layout.Layout, h extform.Handing, row func(name string) (extform.Row, bool), version string, environ []string) (readied, *extform.Outcome) {
 	not := func(why string) (readied, *extform.Outcome) {
 		return readied{}, &extform.Outcome{End: extform.Later, Reason: why, Unready: true}
@@ -49,8 +49,8 @@ func ready(lay layout.Layout, h extform.Handing, row func(name string) (extform.
 	if refused != "" {
 		return readied{}, &extform.Outcome{End: extform.Refused, Reason: refused}
 	}
-	if len(run) == 0 {
-		return not("its background service, which takes it, is off")
+	if why := elsewhere(x, run); why != "" {
+		return readied{}, &extform.Outcome{End: extform.Later, Reason: why, Unready: true, Elsewhere: true}
 	}
 	if missing := manifest.FilesOf(manifest.Command{Run: run}, x.Dir, host, x.Env.Dirs(x.Dir)); len(missing) > 0 {
 		return not(missing[0])
@@ -58,10 +58,25 @@ func ready(lay layout.Layout, h extform.Handing, row func(name string) (extform.
 	return readied{x, host, run, limit}, nil
 }
 
-// Ready says whether a try to hand h over would come to run something, or to refuse it, now.
+// elsewhere says what else than a program takes something of the extension; "" where one is
+// run.
+func elsewhere(x *extform.Installed, run []string) string {
+	switch {
+	case x.OverChannel():
+		return "its background service takes it"
+	case len(run) > 0:
+		return ""
+	case x.HasChannel():
+		return "its background service, which takes it, is off"
+	}
+	return "its own program asks for it"
+}
+
+// Ready says whether a try to hand h over would come to run something, or to refuse it, now,
+// or that the extension takes it otherwise.
 func Ready(lay layout.Layout, h extform.Handing, row func(name string) (extform.Row, bool), version string, environ []string) bool {
 	_, not := ready(lay, h, row, version, environ)
-	return not == nil || !not.Unready
+	return not == nil || !not.Unready || not.Elsewhere
 }
 
 // Hand hands h over once to the extension as row finds it, the

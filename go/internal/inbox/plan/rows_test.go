@@ -374,7 +374,7 @@ func TestWhereANewSessionOpens(t *testing.T) {
 
 func TestItemsGoToTheirExtensionsInOrder(t *testing.T) {
 	in := world()
-	in.Handing = Handing{Running: map[string]string{"busy": "b1"}, Parallel: 3}
+	in.Handing = Handing{With: map[Item]Way{{"busy", "b1"}: ByProgram}, Parallel: 3}
 	add := func(id, ext string, minute int) {
 		m := msg(id, "", clock("11:00").Add(time.Duration(minute)*time.Minute))
 		m.Extension = ext

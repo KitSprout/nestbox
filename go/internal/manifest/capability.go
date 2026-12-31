@@ -87,8 +87,7 @@ func itself(c decl.ExtensionCapability) func(*Manifest) []string {
 	return func(*Manifest) []string { return []string{c.Name} }
 }
 
-// messagesWait are the parts of the messages that are not run yet: a program is run for an
-// item of the inbox, and nothing else.
+// messagesWait are the parts of the messages that are not run yet.
 func (m *Manifest) messagesWait() (parts []string) {
 	const entries = "messages.subscribe "
 	some := func(part string, is func(t Take) bool) {
@@ -100,8 +99,6 @@ func (m *Manifest) messagesWait() (parts []string) {
 		parts = append(parts, "messages.send")
 	}
 	some("with the kind event", func(t Take) bool { return t.Kind == TakesEvent })
-	some("without run", func(t Take) bool { return len(t.Run) == 0 })
-	some("beside a service's channel", func(t Take) bool { return len(t.Run) > 0 && m.channel() })
 	return parts
 }
 

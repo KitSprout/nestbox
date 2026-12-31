@@ -89,7 +89,7 @@ func newAsks(t *testing.T) *asks {
 		place(t, lay, "rests", two+`"rests", "service": {"run": ["sh"]}}`, extform.Record{})
 		place(t, lay, "carries", two+`"carries", "messages": {"subscribe": [{"kind": "message"}]}, "inbox": {"schemes": [
 			{"scheme": "person", "names": ["person", "people"]}, {"scheme": "host", "names": ["computer", "computers"], "folders": true}]}}`, extform.Record{})
-		place(t, lay, "passes", two+`"passes", "optional": ["messages", "inbox"], "messages": {"subscribe": [{"kind": "message"}]}, "inbox": {"schemes": [
+		place(t, lay, "passes", two+`"passes", "optional": ["messages", "inbox"], "messages": {"subscribe": [{"kind": "message"}, {"kind": "event", "code": "folder_down"}]}, "inbox": {"schemes": [
 			{"scheme": "person", "names": ["person", "people"]}]}`+withCommand+`]}`, extform.Record{})
 		place(t, lay, "well", two+`"well", "health": {"run": ["sh"]}`+withCommand+`]}`, extform.Record{})
 		place(t, lay, "odd", two+`"odd", "service": {"runs": ["sh"]}}`, extform.Record{})
@@ -289,7 +289,8 @@ func TestEveryRefusalHasItsCodeAndTheIDOfWhatWasAsked(t *testing.T) {
 		"send":                  {"carries", `{"protocol":2,"type":"send","id":"r-12","text":"x"}`, envelope.UnknownOperation, "r-12", "does not answer send"},
 		"a broken manifest":     {"broken", askConfig, envelope.NotAllowed, "r-1", "broken cannot be used now"},
 		"no type there is":      {"notes", `{"protocol":2,"type":"dance","id":"r-2"}`, envelope.UnknownOperation, "r-2", `"dance"`},
-		"one not answered yet":  {"notes", `{"protocol":2,"type":"poll","id":"r-3"}`, envelope.UnknownOperation, "r-3", "does not answer poll"},
+		"one not answered yet":  {"notes", `{"protocol":2,"type":"status_of","id":"r-3","message_id":"msg-1"}`, envelope.UnknownOperation, "r-3", "does not answer status_of"},
+		"nothing to ask for":    {"notes", `{"protocol":2,"type":"poll","id":"r-3"}`, envelope.NotAllowed, "r-3", "notes has nothing to ask for: its manifest has no messages"},
 		"nestbox's own":         {"notes", `{"protocol":2,"type":"notice","id":"r-4","what":"stopping"}`, envelope.BadArguments, "r-4", "no request"},
 		"another number":        {"notes", `{"protocol":3,"type":"config","id":"r-5"}`, envelope.BadArguments, "r-5", "protocol is 3"},
 		"a field that is wrong": {"notes", `{"protocol":2,"type":"ack","id":"rep-1","outcome":"fine"}`, envelope.BadArguments, "rep-1", "outcome"},
@@ -345,8 +346,8 @@ func TestAnInboxExtensionRegistersItsTargetsByTheirSchemesAndIsToldWhatWasLeftOu
 	if got := targets(); got != `{`+hosts+`}` {
 		t.Errorf("after an empty list and a start: %s", got)
 	}
-	if e := w.state("carries"); !strings.HasPrefix(e, "problem it asks for messages.subscribe without run, which") {
-		t.Errorf("it is run: %s", e)
+	if e := w.state("carries"); e != "ok " {
+		t.Errorf("it rests: %s", e)
 	}
 }
 

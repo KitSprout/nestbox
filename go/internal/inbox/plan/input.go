@@ -101,6 +101,7 @@ type Message struct {
 	// Extension is the extension it is for; nothing else of its delivery counts
 	// then.
 	Extension string
+	Way       Way // how that gets it
 	Read      bool
 	Answered  bool
 	// Unclaimed is why it is not sent by itself, as it was stored: BrokenOff,
@@ -182,6 +183,9 @@ type Row struct {
 	Unseen  bool      // the line went a way that the user does not see
 	OneLine bool      // of a delivery: one line was given, not the message
 	Next    time.Time // of KindItem: when it is tried again; zero is at once. With New: when the line was given
+	// PutOff, of KindItem, says that the extension could not take it before: nothing new goes
+	// to it until it has.
+	PutOff bool
 }
 
 // Folder is what a plan has to know of a folder or the entry.
@@ -291,10 +295,25 @@ type Limit struct {
 	Reset time.Time // zero: not known
 }
 
+// Way is how an extension gets a message that is for it.
+type Way int
+
+// The ways.
+const (
+	ByProgram Way = iota // its program is run for it, one at a time
+	ByChannel            // over the channel of its background service, some at a time
+	WhenAsked            // its own program asks for it
+	NoWay                // its background service takes it, which the user keeps off
+)
+
+// Item is a message that is for an extension.
+type Item struct{ Extension, Message string }
+
 // Handing is what the hand-over to extensions goes by.
 type Handing struct {
-	Running  map[string]string // by extension: the message it has now
-	Parallel int               // how many at a time, of all extensions
+	With     map[Item]Way   // what is with the extensions now, and how it went there
+	Room     map[string]int // by extension with an open channel: how many it may have at once
+	Parallel int            // how many programs run at a time, of all extensions
 }
 
 // Notices are the settings of the two notices and what they tell of.

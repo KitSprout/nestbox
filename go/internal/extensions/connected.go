@@ -94,8 +94,7 @@ func (x connected) Opened(name string) { x.c.Notify(installed.NotifyOpened, name
 // the service off.
 func (b *book) Carry(name, id string, form func(number int) (envelope.Envelope, error), limit func(m *manifest.Manifest) time.Duration, done func(extform.Outcome)) bool {
 	x := b.of(name)
-	if b.channels == nil || x == nil || x.Problem != "" || x.Manifest == nil || x.Manifest.Service == nil || x.Manifest.Service.Channel != ipc.ChannelStdio ||
-		x.Record.ServiceOff || x.ServiceHeld() {
+	if b.channels == nil || x == nil || x.Problem != "" || !x.OverChannel() {
 		return false
 	}
 	e, err := form(x.Manifest.Interface)
@@ -105,4 +104,31 @@ func (b *book) Carry(name, id string, form func(number int) (envelope.Envelope, 
 	}
 	b.channels.Hand(name, e, limit(x.Manifest), done)
 	return true
+}
+
+// Taking is how the extension name takes the items of the inbox.
+func (b *book) Taking(name string) (t installed.Taking, known bool) {
+	x := b.of(name)
+	if x == nil || x.Problem != "" || x.Manifest == nil || x.Manifest.Interface < 2 || x.Manifest.Messages == nil {
+		return t, false
+	}
+	t.Subscribe, t.Channel = x.Manifest.Messages.Subscribe, b.channels != nil && x.OverChannel()
+	t.Off = !t.Channel && x.HasChannel()
+	if t.Channel && b.channels.Open(name) {
+		t.Room = max(x.Manifest.Service.Window, 1)
+	}
+	return t, true
+}
+
+func (b *book) PolledBy(give func(name string, asks installed.Poll, done func([]envelope.Envelope, error))) {
+	b.polled = give
+}
+
+// Polled gives done what the extension name asks for of the inbox.
+func (b *book) Polled(name string, asks installed.Poll, done func([]envelope.Envelope, error)) {
+	if b.polled == nil {
+		done(nil, nil)
+		return
+	}
+	b.polled(name, asks, done)
 }

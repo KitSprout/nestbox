@@ -361,6 +361,7 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"api targets":          apicmd.Run,
 	"api config":           apicmd.Run,
 	"api ack":              apicmd.Run,
+	"api poll":             apicmd.Run,
 	"report":               extcmd.Report,
 	"report send":          extcmd.ReportSend,
 }
