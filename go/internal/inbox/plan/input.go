@@ -167,8 +167,11 @@ const (
 	Sent   Stage = "sent"   // the line is written, no hook has answered it
 	Handed Stage = "handed" // the hook has the text
 	Given  Stage = "given"  // the text was reported delivered
-	Shown  Stage = "shown"  // the question's box was seen
-	Lost   Stage = "lost"   // the question's box is gone without an answer
+	// Kept is a message that its session answered or marked: nothing brings it back,
+	// however the turn ends. Until then its row says that the user is still to be shown it.
+	Kept  Stage = "kept"
+	Shown Stage = "shown" // the question's box was seen
+	Lost  Stage = "lost"  // the question's box is gone without an answer
 )
 
 // Row is one row of progress: of a message, for one receiver and one kind.

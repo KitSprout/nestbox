@@ -54,7 +54,7 @@ type shown struct {
 func (m *Module) unshown(tx *store.Tx, session string) (out []shown, err error) {
 	rows, err := tables.Rows(tx)
 	for _, r := range rows {
-		if r.Receiver == session && r.Kind == plan.KindDelivery && r.Stage == string(plan.Given) && !r.Shown {
+		if r.Receiver == session && r.Kind == plan.KindDelivery && (r.Stage == string(plan.Kept) || r.Stage == string(plan.Given) && !r.Shown) {
 			out = append(out, shown{r.Message, r.OneLine})
 		}
 	}
@@ -135,7 +135,11 @@ func (m *Module) wereShown(session, id string) {
 	err := m.c.Tx(func(tx *store.Tx) error {
 		rows, err := tables.Rows(tx)
 		for _, r := range rows {
-			if err == nil && r.Receiver == session && r.Kind == plan.KindDelivery && r.Stage == string(plan.Given) && gone(shown{r.Message, r.OneLine}) {
+			switch {
+			case err != nil || r.Receiver != session || r.Kind != plan.KindDelivery || !gone(shown{r.Message, r.OneLine}):
+			case r.Stage == string(plan.Kept):
+				err = tables.DropRows(tx, r.Kind, session, r.Message) // it stood for that alone
+			case r.Stage == string(plan.Given):
 				r.Shown = true
 				err = tables.SetRow(tx, r)
 			}
