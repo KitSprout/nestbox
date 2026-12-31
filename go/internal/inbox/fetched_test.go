@@ -493,16 +493,14 @@ func TestAClockPutRightLosesNoMessages(t *testing.T) {
 func TestAClockPutBackALittleLosesNoMessages(t *testing.T) {
 	t.Parallel()
 	w := fetcher(t, opt{keep: true, works: map[string]time.Duration{looking: 10 * time.Minute}})
-	x := w.looker("feeds", 6*time.Hour) // the clock is two hours ahead
-	w.till("12:20:00")
-	w.h.Clock.SetBack(2 * time.Hour) // 10:20, and its run began at 10:00
-	w.h.Advance(2 * time.Hour)
-	w.till("18:05:00") // the run of 18:00 is on
-	w.h.Clock.SetBack(time.Hour)
-	w.till("18:15:00")
-	got := x.sinces()
-	if len(got) < 3 || got[0] != "never" || got[1] != stamp("10:00:00") || got[len(got)-1] != stamp("17:00:00") {
-		t.Errorf("it looked since %q", got)
+	x := w.looker("feeds", 30*time.Minute) // the clock is 10 minutes ahead
+	w.till("09:45:00")
+	w.h.Clock.SetBack(10 * time.Minute) // 09:35, and its run began at 09:20
+	w.till("10:35:00")                  // the run of 10:30 is on
+	w.h.Clock.SetBack(15 * time.Minute) // 10:20, and it began at 10:15
+	w.till("10:45:00")
+	if got, want := x.sinces(), []string{"never", stamp("09:20:00"), stamp("10:00:00"), stamp("10:15:00")}; !slices.Equal(got, want) {
+		t.Errorf("it looked since %q, want %q", got, want)
 	}
 }
 
@@ -687,13 +685,17 @@ func TestALookGetsTheEnvironmentOfAProgramForAnItem(t *testing.T) {
 	t.Parallel()
 	w := fetcher(t, opt{keep: true})
 	x := w.looker("feeds", 30*time.Minute)
-	write(t, filepath.Join(x.dir, "look.sh"), `cd "$NESTBOX_EXT_DIR"; { env | grep '^NESTBOX\|^PATH' | sort; echo "input $(cat | wc -c)"; echo "in $OLDPWD"; } > seen`)
+	write(t, filepath.Join(x.dir, "look.sh"), `cd "$NESTBOX_EXT_DIR"; { env | grep '^NESTBOX\|^PATH' | sort; echo "input $(cat | wc -c | tr -d ' ')"; echo "in $OLDPWD"; } > seen`)
 	seen := func() string { b, _ := os.ReadFile(filepath.Join(x.dir, "seen")); return string(b) }
 	w.till("09:30:00")
 	lay := w.c.Layout()
 	data := lay.ExtensionData("feeds")
+	in, err := filepath.EvalSymlinks(data) // /tmp is a link on macOS
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := "NESTBOX_EXT_CALLER=nestbox\nNESTBOX_EXT_DATA=" + data + "\nNESTBOX_EXT_DIR=" + x.dir + "\nNESTBOX_EXT_NAME=feeds\nPATH=" + filepath.Dir(lay.Bin()) +
-		":/usr/bin:/bin\ninput 0\nin " + data + "\n"
+		":/usr/bin:/bin\ninput 0\nin " + in + "\n"
 	if got := seen(); got != want {
 		t.Errorf("the first run got\n%swant\n%s", got, want)
 	}
