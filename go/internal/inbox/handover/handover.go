@@ -120,9 +120,12 @@ func New(c core.Core, side Side, run Runner, able Check) *Service {
 		unrecorded: map[plan.Item]bool{}, rests: map[string]bool{}}
 	side.AcknowledgedBy(func(name, id string, said ack.Said) (bool, error) {
 		o := extform.OutcomeOf(said)
-		known, err := s.desk.Said(name, id, o)
-		if !known {
-			known, err = s.unheard(name, id, o)
+		known, judged, err := false, false, error(nil)
+		if !s.desk.Has(name, id) {
+			known, judged, err = s.unheard(name, id, o)
+		}
+		if !judged {
+			known, err = s.desk.Said(name, id, o)
 		}
 		if known {
 			s.lookSoon()

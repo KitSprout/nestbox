@@ -33,6 +33,22 @@ const (
 	reportAnswerTimeout = time.Hour
 )
 
+// answerWait is how long the answer to a request is waited for.
+func answerWait(req api.Request) time.Duration {
+	wait := api.AnswerWait
+	switch req.Op {
+	case opConfirm:
+		wait = confirmAnswerTimeout
+	case extform.OpReport, extform.OpReportSend, extform.OpReportTried:
+		wait = reportAnswerTimeout
+	case extform.OpRequest: // one that asks for items can wait for them
+		wait += apicmd.WaitOf(req.Args)
+	case extform.OpLook: // a version may be fetched for it
+		wait = extform.FetchLimit + api.AnswerWait
+	}
+	return wait
+}
+
 // socketClient talks to the warden's socket, one connection for each
 // request.
 type socketClient struct {
@@ -47,17 +63,7 @@ type socketClient struct {
 func NewClient(l layout.Layout) console.Client { return socketClient{l, clock.Real()} }
 
 func (c socketClient) Call(req api.Request) (api.Response, error) {
-	wait := api.AnswerWait
-	switch req.Op {
-	case opConfirm:
-		wait = confirmAnswerTimeout
-	case extform.OpReport, extform.OpReportSend, extform.OpReportTried:
-		wait = reportAnswerTimeout
-	case extform.OpRequest: // one that asks for items can wait for them
-		wait += apicmd.WaitOf(req.Args)
-	case extform.OpLook: // a version may be fetched for it
-		wait = extform.FetchLimit + api.AnswerWait
-	}
+	wait := answerWait(req)
 	// The wait for the answer is counted from the start of the request; the
 	// connect has its own, shorter bound inside it.
 	actx, acancel := clock.WithTimeout(context.Background(), c.clk, wait)

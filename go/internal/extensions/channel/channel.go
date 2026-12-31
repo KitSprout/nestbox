@@ -88,8 +88,11 @@ type line struct {
 	told    []byte // the configuration that the program has
 	// stopping: it was told that it is about to be stopped.
 	stopping bool
-	handed   map[string]*handed
-	given    int // how many things it was handed
+	// away: a line did not reach the keeper; window is how many items it was told it may have.
+	away   bool
+	window int
+	handed map[string]*handed
+	given  int // how many things it was handed
 }
 
 // handed is something that the program was handed and has said nothing of.
@@ -238,7 +241,7 @@ func (x *Channels) greet(l *line) {
 		x.greetAt(l, x.c.Now().Add(ack.Wait(l.tries)))
 		return
 	}
-	l.told, l.greeted = known(cfg), true
+	l.told, l.greeted, l.window = known(cfg), true, window
 	x.write(l, envelope.Envelope{Type: envelope.TypeHello.Name, ID: l.hello, Body: &envelope.Hello{Nestbox: x.c.Version(), Host: &envelope.Host{Name: x.c.Host()},
 		Window: window, Config: cfg}}, nil)
 	if !x.here(l) {
@@ -536,10 +539,29 @@ func (x *Channels) Stays(name string) {
 	}
 }
 
-// Open says whether the program of the extension name takes what it is handed now.
-func (x *Channels) Open(name string) bool {
-	l := x.of[name]
-	return l != nil && l.open && !l.stopping
+// Room is how many items the program of the extension name may have at once, as it was told;
+// 0 while it takes nothing.
+func (x *Channels) Room(name string) int {
+	if l := x.of[name]; l != nil && l.open && !l.stopping && !l.away {
+		return l.window
+	}
+	return 0
+}
+
+// awayWait is how long nothing is handed to a program after the keeper could not be reached.
+const awayWait = strayWait
+
+// missed notes that a line for l did not reach the keeper, and has what waits go on later.
+func (x *Channels) missed(l *line) {
+	if l.away {
+		return
+	}
+	l.away = true
+	x.c.At(x.c.Now().Add(awayWait), core.Act, "extensions.keeper_away", func() {
+		if l.away = false; x.here(l) && l.open {
+			x.host.Opened(l.name)
+		}
+	})
 }
 
 // Mute says whether the program of the extension name did not answer in time.
@@ -587,11 +609,14 @@ func (x *Channels) Hand(name string, e envelope.Envelope, limit time.Duration, d
 		o := extform.Outcome{End: extform.Later, Reason: "its background service does not read its channel"}
 		switch code {
 		case ipc.CodeNoChannel:
-			o.Reason = "its background service has ended"
+			o.Reason, o.Never = "its background service has ended", h.item
 		case ipc.CodeLineTooLong, ipc.CodeBadLine:
 			o = extform.Outcome{End: extform.Fault, Reason: "it is too long for the channel of its background service"}
-		case ipc.CodeNotSent:
-			o.Reason = "it could not be written to its background service"
+		case ipc.CodeNotSent, ipc.CodeNoKeeper:
+			o.Reason, o.Never = "it could not be written to its background service", h.item
+		}
+		if o.Never {
+			x.missed(l)
 		}
 		l.finish(e.ID, o)
 	})

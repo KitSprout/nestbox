@@ -137,6 +137,7 @@ func (s *Service) take(p *poll, ids []string) (out []envelope.Envelope) {
 			delete(s.unrecorded, t.at()) // it is with it still, and can be acknowledged again
 			if err == nil {
 				delete(s.with, t.at())
+				s.desk.Drop(t.Extension, t.ID)
 			}
 			return err
 		})

@@ -96,7 +96,7 @@ func Run(r *console.Run, c console.Command, p console.Parsed) int {
 	if credential == "" {
 		return refuse(r, c.Synopsis, e, envelope.Refuse(envelope.NotAllowed, "no credential of an extension %q can be read", name))
 	}
-	return answered(r, c, e, ask(r, extform.RequestArgs{Extension: name, Credential: credential, Request: line, Began: began}, waits(e)))
+	return answered(r, c, e, ask(r, extform.RequestArgs{Extension: name, Credential: credential, Request: line, Began: began}, e))
 }
 
 // Wrong refuses a command line of which not even the options could be read.
@@ -150,12 +150,23 @@ func WaitOf(args json.RawMessage) time.Duration {
 	return waits(e)
 }
 
-// ask makes the request, which nestbox may answer after waits, until there is an answer or
-// the wait for a warden is over.
-func ask(r *console.Run, a extform.RequestArgs, waits time.Duration) *envelope.Answer {
-	ctx, cancel := clock.WithTimeout(context.Background(), r.Env.Clock, waits+Wait)
+// ask makes the request e until there is an answer or the wait for a warden is over, which
+// is as much longer as nestbox may take for the answer. One that is made again waits for
+// what is left of its time.
+func ask(r *console.Run, a extform.RequestArgs, e envelope.Envelope) *envelope.Answer {
+	wait, start := waits(e), r.Env.Clock.Now()
+	ctx, cancel := clock.WithTimeout(context.Background(), r.Env.Clock, wait+Wait)
 	defer cancel()
 	for {
+		if p, ok := e.Body.(*envelope.Poll); ok && wait > 0 {
+			q, left := *p, envelope.Duration(max(wait-r.Env.Clock.Now().Sub(start), 0).Truncate(time.Second))
+			if q.Wait = &left; left == 0 {
+				q.Wait = nil
+			}
+			if line, err := envelope.Encode(envelope.Envelope{Type: e.Type, ID: e.ID, Body: &q}); err == nil {
+				a.Request = line
+			}
+		}
 		answer, away := once(r, a)
 		if !away || clock.Sleep(ctx, r.Env.Clock, again) != nil {
 			return answer

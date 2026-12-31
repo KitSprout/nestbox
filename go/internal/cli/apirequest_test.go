@@ -169,6 +169,9 @@ func TestItemsAreAskedForWithTheirWaitAndShownInWordsAndAsTheEnvelope(t *testing
 	if p, ok := e.Body.(*envelope.Poll); refused != nil || !ok || time.Duration(*p.Wait) != 90*time.Second || *p.Limit != 2 || !w.asked[0].Began.Equal(fake.Now()) || apicmd.WaitOf(args) != 90*time.Second {
 		t.Errorf("asked %s, %v", w.asked[0].Request, refused)
 	}
+	if req := (api.Request{Op: extform.OpRequest, Args: args}); answerWait(req) != api.AnswerWait+90*time.Second {
+		t.Errorf("the answer is waited for %s", answerWait(req))
+	}
 	if got := apicmd.WaitOf([]byte(`{"request": {"protocol": 2, "type": "config", "id": "r-1"}}`)); got != 0 {
 		t.Errorf("another request waits %s", got)
 	}
@@ -315,5 +318,37 @@ func TestARequestWaitsAMinuteForNestboxAndAllItsTriesAreOne(t *testing.T) {
 		} else if why := e.Body.(*envelope.Answer).Error; why != nil && (!why.Retry || !strings.Contains(why.Message, "make the request again later")) {
 			t.Errorf("%s: %+v", name, why)
 		}
+	}
+}
+
+// One that waits for items and is made again, since nestbox was away, waits for what is left.
+func TestAskingAgainWaitsForWhatIsLeft(t *testing.T) {
+	env, w := requestEnv(t)
+	w.away = 3
+	w.answer = func(envelope.Envelope) *envelope.Answer { return &envelope.Answer{Of: &envelope.Polled{Items: []envelope.Envelope{}}} }
+	fake := clocktest.New(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
+	env.Clock, env.Stdin = fake, nil
+	go func() {
+		for range 3 {
+			fake.BlockUntil(2)
+			fake.Advance(2 * time.Second)
+		}
+	}()
+	if code, _, errOut := runDemo(env, "api", "poll", "--extension", "notes", "--wait", "5s"); code != 0 {
+		t.Fatalf("%d %q", code, errOut)
+	}
+	var waits []string
+	ids := map[string]bool{}
+	for _, a := range w.asked {
+		e, _ := envelope.Decode(a.Request)
+		ids[e.ID] = true
+		if left := e.Body.(*envelope.Poll).Wait; left != nil {
+			waits = append(waits, time.Duration(*left).String())
+		} else {
+			waits = append(waits, "none")
+		}
+	}
+	if strings.Join(waits, " ") != "5s 3s 1s none" || len(ids) != 1 {
+		t.Errorf("waited %v, as %d requests", waits, len(ids))
 	}
 }

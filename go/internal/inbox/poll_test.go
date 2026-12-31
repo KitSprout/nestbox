@@ -90,6 +90,9 @@ func TestWhatAProgramAsksForIsGivenInOrderUntilItIsAcknowledged(t *testing.T) {
 	if got := w.stands(id, "a1 a2 a3"); got != "a1:unread retry 1m0s, a2:read, a3:unread queued" {
 		t.Error(got)
 	}
+	if w.says("mail", id["a1"], "done") || !w.says("mail", id["a1"], "later") {
+		t.Error("another word while it waits is known, or the same is not")
+	}
 	waits := w.polls("mail", 3, 2*time.Minute, time.Time{})
 	w.h.Advance(time.Minute)
 	w.wantsAsked("its time has come, and nothing new goes with it", waits, "a1")
@@ -214,4 +217,39 @@ func TestTheWaysOfOneExtensionStandBesideEachOther(t *testing.T) {
 
 func labelled(label string) func(*inbox.Draft) {
 	return func(d *inbox.Draft) { d.Labels = []string{label} }
+}
+
+// A word on an item that was put off counts again once its wait is over, also before the
+// program asks for it anew.
+func TestAnItemThatWasPutOffCanBeTakenOnceItsWaitIsOver(t *testing.T) {
+	t.Parallel()
+	w, x := newAsked(t)
+	id := x.sends("a1")["a1"]
+	w.polls("mail", 1, 0, time.Time{})
+	w.says("mail", id, "later")
+	w.h.Advance(time.Minute)
+	if !w.says("mail", id, "done") || w.state(id) != "read" {
+		t.Errorf("it is %s", w.state(id))
+	}
+}
+
+// Long items are given a few at a time, one at least; and an item given before the clock was
+// set back is given to whoever asks then.
+func TestAnAnswerHasRoomForSomeItemsAndOneAtLeast(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{extensions: true, hostClock: true, settings: "[messaging]\nmax_body_kb = 1500\n"})
+	w.h.Advance(time.Minute)
+	w.open("a", "notes", "1")
+	x := w.fetches("mail")
+	for _, c := range []string{"a", "b", "c"} {
+		w.mustSend("a", "extension:"+x.name, strings.Repeat(c, 1500<<10))
+		w.h.Advance(time.Second)
+	}
+	if a := w.polls("mail", 5, 0, time.Time{}); len(a.got) != 2 {
+		t.Errorf("%d in one answer", len(a.got))
+	}
+	w.h.Clock.SetBack(time.Hour)
+	if a := w.polls("mail", 1, 0, w.h.Clock.Now()); len(a.got) != 1 || a.got[0][0] != 'a' {
+		t.Errorf("after the clock was set back: %d", len(a.got))
+	}
 }

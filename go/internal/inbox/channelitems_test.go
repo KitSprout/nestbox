@@ -488,3 +488,28 @@ func TestAnItemWaitsWhileItsExtensionCannotTakeIt(t *testing.T) {
 	x.agreed()
 	x.wants("it goes on", "notice config_changed", "item b1")
 }
+
+// While the keeper cannot be reached nothing counts as tried, and all goes on in its order; a
+// window made wider in the folder alone is not used before the program is told.
+func TestTheAbsenceOfTheKeeperCostsAnItemNothing(t *testing.T) {
+	t.Parallel()
+	w := newChannelled(t)
+	x := newTalker(w, "mail", 2, false)
+	x.opens()
+	x.heard()
+	x.window = 3
+	x.file()
+	core.Extensions(w.c).Fresh("", func() {})
+	w.h.Settle()
+	w.h.Keeper.Refusals = map[string]*ipc.Message{ipc.TypeChannelIn: {Code: ipc.CodeNotSent, Error: "away"}}
+	id := x.sends("a1", "a2", "a3")
+	if got := w.stands(id, "a1 a2 a3"); got != "a1:unread queued, a2:unread queued, a3:unread queued" {
+		t.Errorf("while it is away: %s", got)
+	}
+	x.heard()
+	w.h.Keeper.Refusals = nil
+	w.h.Advance(10 * time.Second)
+	x.wants("it is there again", "item a1", "item a2")
+	x.acks(id["a2"], "done")
+	x.wants("and nothing was put off", "item a3")
+}

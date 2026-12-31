@@ -75,11 +75,13 @@ func (s *Service) carry(t Task, x installed.Taking) {
 	}
 }
 
-// unheard takes what an extension says of an item that it has without this nestbox having
-// given it: the one before did, or its service ended meanwhile. known is false for an item
-// that it was not given, and for one that was tried and waits, on which another word
-// counted. The same word again on one that ended changes nothing.
-func (s *Service) unheard(name, id string, o extform.Outcome) (known bool, err error) {
+// unheard takes what an extension says of an item that it does not have as far as this
+// nestbox knows: the one before gave it, its service ended meanwhile, or it is to come again
+// and did not yet. known is false while one that was tried waits, on which another word
+// counted; the same word again, also on one that ended, changes nothing. An id that it was
+// never given is not told from these. judged is false for an item that a program is run for:
+// once that has ended nothing waits for a word any more.
+func (s *Service) unheard(name, id string, o extform.Outcome) (known, judged bool, err error) {
 	var t Task
 	takes := false
 	err = s.c.Tx(func(tx *store.Tx) error {
@@ -89,8 +91,9 @@ func (s *Service) unheard(name, id string, o extform.Outcome) (known bool, err e
 		}
 		x, ok := s.side.Taking(name)
 		if !ok || !x.Channel && !x.Off && wayOf(x, t.Item.Thing(manifest.Interface)) != plan.WhenAsked {
-			return nil // once a program has ended nothing waits for a word any more
+			return nil
 		}
+		judged = true
 		switch t.State {
 		case form.StateRead:
 			known = o.End == extform.Done
@@ -110,10 +113,13 @@ func (s *Service) unheard(name, id string, o extform.Outcome) (known bool, err e
 		}
 		return nil
 	})
-	if err != nil || !takes {
-		return known || err != nil, err
+	if err != nil {
+		return true, true, err
 	}
-	return true, s.finish(t, o)
+	if !takes {
+		return known, judged, nil
+	}
+	return true, true, s.finish(t, o)
 }
 
 // asked are the items that programs asked for and have.

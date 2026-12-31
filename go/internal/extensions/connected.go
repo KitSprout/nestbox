@@ -114,8 +114,8 @@ func (b *book) Taking(name string) (t installed.Taking, known bool) {
 	}
 	t.Subscribe, t.Channel = x.Manifest.Messages.Subscribe, x.OverChannel()
 	t.Off = !t.Channel && x.HasChannel()
-	if t.Channel && b.channels != nil && b.channels.Open(name) { // none are followed while the modules start
-		t.Room = max(x.Manifest.Service.Window, 1)
+	if t.Channel && b.channels != nil { // none are followed while the modules start
+		t.Room = min(b.channels.Room(name), max(x.Manifest.Service.Window, 1))
 	}
 	return t, true
 }
