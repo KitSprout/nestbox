@@ -1,6 +1,7 @@
 package inbox_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -40,6 +41,25 @@ func (x *contract) around(id string, from, to int) {
 	}
 }
 
+// longSince gives the message as many rounds of around more as if they had been before the
+// last one: each writes to the disk, so that many of them take seconds.
+func (x *contract) longSince(id string, rounds int) {
+	x.w.t.Helper()
+	var steps []json.RawMessage
+	if err := json.Unmarshal([]byte(x.w.stepsOf(id)), &steps); err != nil {
+		x.w.t.Fatal(err)
+	}
+	last := steps[len(steps)-2:]
+	for range rounds {
+		steps = append(steps, last...)
+	}
+	b, err := json.Marshal(steps)
+	if err != nil {
+		x.w.t.Fatal(err)
+	}
+	x.w.inDB(`UPDATE inbox_history SET steps = ? WHERE msg_id = ?`, string(b), id)
+}
+
 // A program that claims its item and marks it unread, over and over, makes no round slower
 // than the one before: the history that is written with each has an end. A request that comes
 // again is still known.
@@ -49,18 +69,20 @@ func TestAnItemMarkedOverAndOverHasAHistoryWithAnEnd(t *testing.T) {
 	w.open("a", "notes", "1")
 	x := w.sender("desk", "", "message")
 	id := w.mustSend("a", "extension:desk", "one")
-	x.around(id, 0, 60)
+	x.around(id, 0, 1)
+	x.longSince(id, 49) // it is at its end: the first step and 100 more
+	x.around(id, 1, 5)
 	early := len(w.stepsOf(id))
-	x.around(id, 60, 120)
+	x.around(id, 5, 15)
 	if late := len(w.stepsOf(id)); late > early+300 {
-		t.Errorf("the history takes %d bytes after 120 rounds, %d after 60", late, early)
+		t.Errorf("the history takes %d bytes after 64 rounds, %d after 54", late, early)
 	}
 	x.ask("c-last", "inbox_claim", `{"message_id": "`+id+`"}`)
-	x.ask("m-119", "inbox_mark", `{"message_id": "`+id+`", "state": "unread"}`)
+	x.ask("m-14", "inbox_mark", `{"message_id": "`+id+`", "state": "unread"}`)
 	if s := w.state(id); s != "read" {
 		t.Errorf("a request that comes again is carried out again: %s", s)
 	}
-	if r := w.read(id); len(r.Steps) != 101 || r.Steps[0].What != "written" || r.Steps[1].LeftOut != 141 {
+	if r := w.read(id); len(r.Steps) != 101 || r.Steps[0].What != "written" || r.Steps[1].LeftOut != 29 {
 		t.Errorf("%d steps, %+v", len(r.Steps), r.Steps[:2])
 	}
 }
@@ -100,7 +122,9 @@ func TestAnAnswerHandedOverLongAgoIsStillAMessage(t *testing.T) {
 		t.Fatal(e)
 	}
 	w.inDB(`DELETE FROM inbox_messages WHERE id = ?`, first)
-	x.around(id, 0, 52)
+	x.around(id, 0, 1)
+	x.longSince(id, 50)
+	x.around(id, 1, 2)
 	if _, l := x.list(`{}`); len(l.Rows) != 1 || l.Rows[0].Kind != "message" {
 		t.Errorf("listed as %+v", l.Rows)
 	}
