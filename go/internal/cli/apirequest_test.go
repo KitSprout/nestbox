@@ -325,7 +325,9 @@ func TestARequestWaitsAMinuteForNestboxAndAllItsTriesAreOne(t *testing.T) {
 func TestAskingAgainWaitsForWhatIsLeft(t *testing.T) {
 	env, w := requestEnv(t)
 	w.away = 3
-	w.answer = func(envelope.Envelope) *envelope.Answer { return &envelope.Answer{Of: &envelope.Polled{Items: []envelope.Envelope{}}} }
+	w.answer = func(envelope.Envelope) *envelope.Answer {
+		return &envelope.Answer{Of: &envelope.Polled{Items: []envelope.Envelope{}}}
+	}
 	fake := clocktest.New(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
 	env.Clock, env.Stdin = fake, nil
 	go func() {
