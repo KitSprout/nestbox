@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"nestbox/internal/core"
+	"nestbox/internal/inbox/items"
 	"nestbox/internal/settings"
 )
 
@@ -33,6 +34,8 @@ type Header struct {
 	NoAnswer bool
 	// Named is the title that the sender gave the message.
 	Named string
+	// Group is what it was sent to, as the extension says.
+	Group string
 }
 
 // The values of Header.Handling.
@@ -140,6 +143,9 @@ func Present(h Header, body string, max int) string {
 	named := ""
 	if t := strings.Join(strings.Fields(h.Named), " "); t != "" {
 		named = " · title: " + strconv.Quote(t)
+	}
+	if g := strings.Join(strings.Fields(h.Group), " "); g != "" {
+		named += " · group: " + items.GroupText(g)
 	}
 	head := fmt.Sprintf("[nestbox message %s from %s · type: %s%s%s]", h.ID, PersonText(h.From, h.Person), typ, named, answers)
 	cut := ""

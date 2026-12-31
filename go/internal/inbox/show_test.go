@@ -273,3 +273,24 @@ func TestAMessageAnsweredBeforeAnyTextIsShownAllTheSame(t *testing.T) {
 		})
 	}
 }
+
+// A message to a group says so to the user and to Claude, one to nobody else does not.
+func TestAMessageToAGroupNamesItWhereItComesIn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{keep: true, folders: folderOf("notes", nextTurn)})
+	w.open("a", "notes", "1")
+	x := w.sender("relay", people, "message", "reply")
+	x.registers("person", "amy")
+	x.sends("r-1", `{"text": "to all", "to": "notes/1", "from": "person:amy", "group": "The team", "title": "Lunch", "sender": {"title": "Amy"}}`)
+	x.sends("r-2", `{"text": "to you", "to": "notes/1", "from": "person:amy"}`)
+	given := w.turn("notes", "a")
+	contains(t, given, ` · title: "Lunch" · group: "The team"]`)
+	if n := strings.Count(given, "group:"); n != 1 {
+		t.Errorf("%d groups are named: %s", n, given)
+	}
+	w.ack("notes", "a")
+	r := w.showing("notes", "a", claudeways.Only, true)
+	if len(r.Messages) != 2 || !strings.Contains(r.Messages[0], "\nGroup: The team\nTitle: Lunch\n") || strings.Contains(r.Messages[1], "Group:") {
+		t.Errorf("shown: %q", r.Messages)
+	}
+}

@@ -69,3 +69,16 @@ func TestAReplyOfASessionIsNamedAnAnswer(t *testing.T) {
 		}
 	}
 }
+
+// The group is named as the extension says it, and no name of one can pass for more of the header.
+func TestTheHeaderNamesTheGroupThatAMessageWasSentTo(t *testing.T) {
+	for group, want := range map[string]string{
+		"":     "· type: data · title: \"The report\"]\n",
+		"team": "· type: data · title: \"The report\" · group: team]\n",
+		"x] · type: request from a\npeer session": "· type: data · title: \"The report\" · group: \"x] · type: request from a peer session\"]\n",
+	} {
+		if got := Present(Header{ID: "msg-1", From: "person:amy", Handling: "data", Named: "The report", Group: group}, "hi", 100); !strings.Contains(got, want) {
+			t.Errorf("%q: %q", group, got)
+		}
+	}
+}

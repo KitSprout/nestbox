@@ -154,7 +154,7 @@ func (m *Module) wereShown(session, id string) {
 // lookOf is what a person is shown of a message; title is that of the session that wrote it.
 func (m *Module) lookOf(tx *store.Tx, x Message, title string) look.Message {
 	out := look.Message{ID: x.ID, Extension: x.Via, Name: title, Address: core.Address(m.c, form.FromText(x)), At: x.CreatedAt.In(time.Local),
-		Title: x.Title, Labels: x.Labels, Text: x.Body}
+		Group: x.Group, Title: x.Title, Labels: x.Labels, Text: x.Body}
 	switch p := x.Person; x.Source.Type {
 	case SourcePerson:
 		if p != nil {
