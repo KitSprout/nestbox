@@ -14,13 +14,16 @@ import (
 )
 
 // selfUpdateScale is the keeper's timer scale in these scenarios: the warden's
-// hello wait of 60 s becomes 6 s and the 2 minutes that make a new warden
-// known-good and a new keeper healthy become 12 s. The new executable's
-// first start, which the system may hold a moment, is the version check
-// before the trial, so the hello wait does not carry it. A keeper that has
-// just started waits 9 s for the warden's state, longer than the 6 s for which
+// hello wait of 60 s becomes 18 s, since a slow machine takes some of it. The
+// new executable's first start, which the system may hold a moment, is the version
+// check before the trial, so the hello wait does not carry it. A keeper that has
+// just started waits 27 s for the warden's state, longer than the 6 s for which
 // the warden may keep it waiting for launch specs, as in the program.
-const selfUpdateScale = "0.1"
+const selfUpdateScale = "0.3"
+
+// shortTrial is update.trial, at its least, where an update by itself sits its trial out:
+// at the keeper's scale a new warden is known-good and a new keeper healthy after 18 s.
+const shortTrial = "1m"
 
 // selfUpdateWardenScale is the warden's: its first health request comes at
 // 6 s, well inside the new keeper's own 30 s watch on it, and a service that
@@ -76,6 +79,7 @@ func installedWith(t *testing.T, release func(site *fakerelease.NestboxSite), pr
 	m.p = program{exe: m.data("bin", "nestbox")}
 	m.startSystemService()
 	m.waitStatus()
+	m.confirmAtTerminal("settings", "set", "update.trial", shortTrial)
 	m.stopSystemService()
 	under.plantVerifiedClaude(t, m.home, exe)
 	if prepare != nil {

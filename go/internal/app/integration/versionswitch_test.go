@@ -39,11 +39,11 @@ import (
 // with a journal that nobody drives yet, handed to the keeper by its warden or
 // found by it at its start.
 
-// switchKeeperScale and switchWardenScale keep the proportions of
-// selfUpdateScale: the hello wait is 6 s, the wait for a first service 18 s and
-// the wait for the warden's state 9 s.
+// switchKeeperScale leaves a new version's warden 18 s for its hello, which it says within
+// one here and has taken nearly five for on a slow machine. The wait for a first service is
+// 18 s too, by switchWardenScale, and that for the warden's state 27 s.
 const (
-	switchKeeperScale = "0.1"
+	switchKeeperScale = "0.3"
 	switchWardenScale = "0.1"
 )
 

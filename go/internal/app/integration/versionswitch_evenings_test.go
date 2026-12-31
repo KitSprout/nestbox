@@ -25,6 +25,7 @@ func (o *older) anUpdateIsOut() *fakerelease.NestboxSite {
 		o.t.Fatal(err)
 	}
 	o.confirmAtTerminal("settings", "set", "update.nestbox", "off")
+	o.confirmAtTerminal("settings", "set", "update.trial", shortTrial)
 	site := fakerelease.NewNestbox(o.t)
 	site.PublishInfo(releases.Info{Version: newVersion, MinimumCompatible: oldVersion, ConvertsFrom: oldVersion,
 		Reads: map[string]int{"database": 2, "settings": 2}}, b)
