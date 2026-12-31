@@ -53,6 +53,18 @@ func asks(x installed.Known, name string) (s extform.Sending, told, known bool) 
 const Untold = `m.id IN (SELECT msg_id FROM inbox_history WHERE state = 'unread'
 	UNION SELECT msg_id FROM inbox_history WHERE told != state) AND m.source_type IN (?, ?)`
 
+// Any says whether there may be something to tell: an extension's message is among those
+// that wait, or one ended since. It is asked at every plan, and costs next to nothing.
+func Any(tx *store.Tx, waiting map[string]stored.Record) (any bool, err error) {
+	for _, r := range waiting {
+		if Writer(r) != "" {
+			return true, nil
+		}
+	}
+	err = tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM inbox_history WHERE told != state)`).Scan(&any)
+	return any, err
+}
+
 // Tell writes for each extension what is new of the messages that it sent or brought in, and
 // gives how many items that made. The state that it was told of last is kept with the
 // message, also where the extension does not ask for it: one that asks later is told of what

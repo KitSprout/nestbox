@@ -342,6 +342,9 @@ func (m *Module) plan(open []reach.State) plan.Plan {
 		if err := m.keep(tx, v, p.Changes); err != nil || m.from.After(m.c.Now()) {
 			return err
 		}
+		if any, err := outgoing.Any(tx, v.Messages); err != nil || !any {
+			return err
+		}
 		told, err := outgoing.Tell(tx, m.c.Now(), core.Extensions(m.c), func(r stored.Record) (stored.Record, bool) {
 			d, ok := p.Decisions[r.ID]
 			return v.Shown(r, d), ok || r.State != StateUnread
