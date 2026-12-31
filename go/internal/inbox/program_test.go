@@ -103,8 +103,11 @@ func TestAMessageIsWrittenOnceWhateverBecameOfItsAnswer(t *testing.T) {
 	if again := x.sends("r-3", `{"text": "something else"}`); again.MessageID == bare.MessageID || again.Duplicate {
 		t.Errorf("an id used anew: %+v", again)
 	}
-	if n := w.list(inbox.ListArgs{All: true}).Total; n != 4 {
-		t.Errorf("%d messages, want 4", n)
+	if again := x.sends("r-3", `{"text": "again", "to": "notes"}`); again.MessageID == bare.MessageID || again.Duplicate {
+		t.Errorf("an id used anew for the same words to another: %+v", again)
+	}
+	if n := w.list(inbox.ListArgs{All: true}).Total; n != 5 {
+		t.Errorf("%d messages, want 5", n)
 	}
 	// Taken before: also once a session has it, and when it is no more allowed.
 	w.open("a", "notes", "1")
@@ -359,6 +362,7 @@ func TestWhatIsSaidOfASenderIsOneShortLine(t *testing.T) {
 		"a title too long":         {map[string]any{"title": strings.Repeat("a", 101)}, envelope.TooLarge},
 		"a sender of two lines":    {map[string]any{"sender": map[string]any{"title": "a\nb"}}, envelope.BadArguments},
 		"a group of two lines":     {map[string]any{"group": "a\nb"}, envelope.BadArguments},
+		"a group turned about":     {map[string]any{"group": "a\u202eb"}, envelope.BadArguments},
 		"a group with a control":   {map[string]any{"group": "a\x1b"}, envelope.BadArguments},
 		"a group too long":         {map[string]any{"group": strings.Repeat("a", 301)}, envelope.BadArguments},
 		"an own id of two lines":   {map[string]any{"source_msg_id": "a\nb"}, envelope.BadArguments},
@@ -487,4 +491,30 @@ func (w *world) tx(statement string) {
 	if err := w.c.Tx(func(tx *store.Tx) error { _, err := tx.Exec(statement); return err }); err != nil {
 		w.t.Fatal(err)
 	}
+}
+
+// What the user agreed to for the contract is not to be had by the requests of interface 1,
+// whatever stands in the extension's folder.
+func TestAnExtensionOfTheContractDoesNotGoBackByItsFolderAlone(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{keep: true})
+	x := w.sender("relay", people, "message", "reply")
+	cred := extform.Credential(w.c.Layout(), "relay")
+	for _, text := range []string{"{", `{"interface": 1, "name": "relay", "version": "1.0.0", "brief": "b", "messages": {"send": "s", "subscribe": [{"kind": "message", "run": ["./take.sh"]}, {"kind": "reply", "run": ["./take.sh"]}]}, "inbox": {"kinds": ["person"]}}`} {
+		write(t, x.dir+"/nestbox-extension.json", text)
+		if _, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, To: "web", Text: "x", Person: &extform.PersonInput{Name: "amy"}}); e == nil || !strings.Contains(e.Message, "written for interface 2") {
+			t.Errorf("%s: %v", text, e)
+		}
+	}
+}
+
+func TestAGroupHasAnyNameOfOneLine(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{keep: true, folders: folderOf("notes", `{to = "group:\u5718\u968a\u3000A", way = "next_turn", session = "notes/1"}`)})
+	w.open("a", "notes", "1")
+	x := w.sender("relay", people, "message", "reply")
+	if got := x.sends("r-1", `{"text": "x", "to": "notes", "from": "person:amy", "group": "\u5718\u968a\u3000A"}`); got.Delivery != "subscribed" {
+		t.Errorf("%+v", got)
+	}
+	x.sends("r-2", `{"text": "x", "from": "person:amy", "group": "\ud83d\udc68\u200d\ud83d\udc69"}`)
 }

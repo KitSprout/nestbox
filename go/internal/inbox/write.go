@@ -54,7 +54,7 @@ type Draft struct {
 	Via    string
 	Person *Person
 	Group  string
-	// Request is the id of an extension's request, for one of the contract: its own id of
+	// Request is that of an extension, for one of the contract: its own id of
 	// a message counts whomever that is from. before is the message with the same one.
 	Request string
 	before  string
@@ -366,9 +366,7 @@ func (d *Draft) wasWritten(tx *store.Tx, sender string) (err error) {
 	switch {
 	case d.SourceMsgID == "":
 	case d.Request != "":
-		var w stored.Written
-		w, _, err = stored.ByOwnID(tx, sender, d.SourceMsgID)
-		d.before = w.ID
+		d.before, err = stored.ByOwnID(tx, sender, d.SourceMsgID)
 	default:
 		d.before, _, err = tables.BySourceMsg(tx, d.Source.Type, d.Source.ID, d.Via, d.SourceMsgID)
 	}

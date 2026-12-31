@@ -20,7 +20,7 @@ const TextChars = 200
 type Record struct {
 	form.Message
 	form.Status
-	// Request is the id of the extension's request that writes it, for Insert alone; "" for
+	// Request is the extension's request that writes it, for Insert alone; "" for
 	// any other message.
 	Request string
 }

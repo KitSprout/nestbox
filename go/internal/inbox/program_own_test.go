@@ -249,8 +249,9 @@ func TestAnExtensionIsNotToldWhatItDidItself(t *testing.T) {
 	}
 	w.h.Settle()
 	w.handed = nil
+	w.ends = func(handover.Task) extform.Outcome { return extform.Outcome{End: extform.Later} }
 	x.ask("r-2", "inbox_mark", `{"message_id": "`+own+`", "state": "unread"}`)
-	x.ask("r-3", "inbox_mark", `{"message_id": "`+own+`", "state": "read"}`)
+	x.ask("r-3", "inbox_claim", `{"message_id": "`+own+`"}`)
 	w.h.Advance(time.Hour)
 	w.wantTold("its own marks")
 }
@@ -287,4 +288,36 @@ func (w *world) ways(name string, folders ...string) map[string]extform.Delivery
 
 func messagesOf(w *world) installed.Messages {
 	return core.Extensions(w.c).(interface{ Messages() installed.Messages }).Messages()
+}
+
+// A mark whose answer was lost and that comes again hands nothing over twice; another one
+// does. The end that the sender gave the message stays.
+func TestAMarkThatComesAgainIsOne(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{keep: true, folders: toFirst})
+	w.open("a", "notes", "1")
+	x := w.sender("desk", "", "message")
+	id := w.mustSend("a", "extension:desk", "one", func(d *inbox.Draft) { d.ExpiresAt = w.c.Now().Add(time.Hour) })
+	end := *w.read(id).ExpiresAt
+	for i, c := range []struct {
+		request string
+		handed  int
+	}{{"r-1", 2}, {"r-1", 2}, {"r-2", 3}} {
+		if a := x.ask(c.request, "inbox_mark", `{"message_id": "`+id+`", "state": "unread"}`); a.Error != nil || len(w.handed) != c.handed {
+			t.Errorf("%d, %s: handed %d times, want %d, %+v", i, c.request, len(w.handed), c.handed, a.Error)
+		}
+	}
+	if r := w.read(id); !r.ExpiresAt.Equal(end) {
+		t.Errorf("valid until %s, not %s", r.ExpiresAt, end)
+	}
+	// The same id for another receiver is another request.
+	x.folders = []string{"notes", "web"}
+	x.taken()
+	x.ask("r-9", "inbox_reassign", `{"message_id": "`+id+`", "to": "notes"}`)
+	if _, e := w.tool("notes", "a", "inbox_reassign", inbox.ReassignArgs{ID: id, To: "extension:desk"}); e != nil {
+		t.Fatal(e)
+	}
+	if a := x.ask("r-9", "inbox_reassign", `{"message_id": "`+id+`", "to": "web"}`); a.Error != nil || w.read(id).To != "box/web" {
+		t.Errorf("to another: %+v, %s", a.Error, w.read(id).To)
+	}
 }

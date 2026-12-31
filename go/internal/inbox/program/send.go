@@ -33,7 +33,7 @@ const (
 
 // send writes a message, or answers as at the first time where the very same request did.
 func (s *Service) send(a asker, request string, b envelope.Send) (any, error) {
-	if out, again, err := s.again(a, request, b.SourceMsgID, b.ReplyTo, b.Text); err != nil || again {
+	if out, again, err := s.again(a, request); err != nil || again {
 		return sent(out), err
 	}
 	m := s.message(a, request, b)
@@ -71,16 +71,14 @@ func (s *Service) message(a asker, request string, b envelope.Send) Message {
 	return Message{Extension: a.name, Request: request, Source: form.Source{Type: parties.SourceExtension, ID: a.name, Address: a.address()}, Send: b}
 }
 
-// again answers a request that wrote its message already: one with the same id that says
-// the same. An id that a program uses anew for something else is no repetition.
-func (s *Service) again(a asker, request, own, replyTo, text string) (out Written, is bool, err error) {
+// again answers a request that wrote its message already.
+func (s *Service) again(a asker, request string) (out Written, is bool, err error) {
 	err = s.c.Tx(func(tx *store.Tx) error {
-		w, found, err := stored.ByRequest(tx, a.name, request)
-		if err != nil || !found || w.OwnID != own || w.ReplyTo != replyTo || w.Body != text {
+		id, err := stored.ByRequest(tx, a.name, request)
+		if is = id != ""; err != nil || !is {
 			return err
 		}
-		is = true
-		out, err = s.side.Standing(tx, w.ID)
+		out, err = s.side.Standing(tx, id)
 		return err
 	})
 	return out, is, err

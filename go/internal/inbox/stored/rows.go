@@ -131,30 +131,26 @@ func scanRecord(s interface{ Scan(...any) error }) (Record, error) {
 	return r, nil
 }
 
-// Written is a message that an extension wrote, by what its request said.
-type Written struct{ ID, Request, OwnID, ReplyTo, Body string }
-
 // byExtension selects the messages that an extension sent or brought in.
-const byExtension = `SELECT m.id, h.request, m.source_msg_id, m.reply_to, m.body FROM inbox_messages m JOIN inbox_history h ON h.msg_id = m.id
+const byExtension = `SELECT m.id FROM inbox_messages m JOIN inbox_history h ON h.msg_id = m.id
 	WHERE (m.source_type = '` + sourceExtension + `' AND m.source_id = ? OR m.source_type = '` + sourcePerson + `' AND m.via = ?) AND `
 
 // ByOwnID is the last message of the extension with its own id of it, ByRequest the last one
-// that the request of the id wrote; false for none.
-func ByOwnID(tx *store.Tx, extension, id string) (Written, bool, error) {
+// that the request wrote; "" for none.
+func ByOwnID(tx *store.Tx, extension, id string) (string, error) {
 	return written(tx, `m.source_msg_id != '' AND m.source_msg_id = ?`, extension, id)
 }
 
-func ByRequest(tx *store.Tx, extension, id string) (Written, bool, error) {
-	return written(tx, `h.request != '' AND h.request = ?`, extension, id)
+func ByRequest(tx *store.Tx, extension, request string) (string, error) {
+	return written(tx, `h.request != '' AND h.request = ?`, extension, request)
 }
 
-func written(tx *store.Tx, where, extension, id string) (w Written, ok bool, err error) {
-	err = tx.QueryRow(byExtension+where+` ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1`, extension, extension, id).
-		Scan(&w.ID, &w.Request, &w.OwnID, &w.ReplyTo, &w.Body)
+func written(tx *store.Tx, where, extension, of string) (id string, err error) {
+	err = tx.QueryRow(byExtension+where+` ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1`, extension, extension, of).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return w, false, nil
+		return "", nil
 	}
-	return w, err == nil, err
+	return id, err
 }
 
 // ErrNoMessage: no message has the id.

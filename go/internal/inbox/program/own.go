@@ -26,14 +26,13 @@ func (s *Service) statusOf(a asker, b *envelope.StatusOf) (any, error) {
 		id := b.MessageID
 		none := refuse(envelope.NotFound, "%s wrote no message %s", a.name, short(cmp.Or(b.MessageID, b.SourceMsgID)))
 		if id == "" {
-			w, found, err := stored.ByOwnID(tx, a.name, b.SourceMsgID)
-			if err != nil {
+			var err error
+			if id, err = stored.ByOwnID(tx, a.name, b.SourceMsgID); err != nil {
 				return err
 			}
-			if !found {
+			if id == "" {
 				return none
 			}
-			id = w.ID
 		}
 		r, err := stored.Get(tx, id)
 		if errors.Is(err, stored.ErrNoMessage) || err == nil && outgoing.Writer(r) != a.name {
@@ -263,7 +262,7 @@ func (s *Service) claim(a asker, b *envelope.InboxOne) (any, error) {
 }
 
 // mark marks a message read, so that it is not handed over, or unread, so that it is, anew.
-func (s *Service) mark(a asker, b *envelope.InboxMark) (any, error) {
+func (s *Service) mark(a asker, request string, b *envelope.InboxMark) (any, error) {
 	var was *stored.Record
 	err := s.c.Tx(func(tx *store.Tx) error {
 		r, why, err := mine(tx, a, b.MessageID)
@@ -272,6 +271,8 @@ func (s *Service) mark(a asker, b *envelope.InboxMark) (any, error) {
 			return err
 		case why != nil:
 			return why
+		case did(r, a, request): // its answer was lost: marked unread twice it would be handed over twice
+			return nil
 		case r.State == form.StateExpired:
 			return refuse(envelope.NotAllowed, "%s expired, so it cannot be marked", r.ID)
 		case r.State == b.State:
@@ -281,10 +282,15 @@ func (s *Service) mark(a asker, b *envelope.InboxMark) (any, error) {
 		was = &before
 		now := s.c.Now()
 		r.SetState(b.State, a.address(), now, "")
+		r.Steps[len(r.Steps)-1].Request = request
 		if b.State == form.StateRead {
 			return s.side.Ends(tx, r, a.name)
 		}
-		r.ExpiresAt = outgoing.LastDay(nil, now)
+		own := r.ExpiresAt
+		if own != nil && !own.Before(r.CreatedAt.Add(outgoing.Expiry)) {
+			own = nil // the week was nestbox's, and begins anew
+		}
+		r.ExpiresAt = outgoing.LastDay(own, now)
 		return s.side.Anew(tx, r, a.name)
 	})
 	if err == nil && was != nil {
@@ -302,7 +308,7 @@ func (s *Service) reassign(a asker, request string, b *envelope.InboxReassign) (
 	var out Written
 	var was *stored.Record
 	err = s.c.Tx(func(tx *store.Tx) error {
-		if r, err := stored.Get(tx, b.MessageID); err == nil && reassignedBy(r, a, request) {
+		if r, err := stored.Get(tx, b.MessageID); err == nil && did(r, a, request) {
 			out, err = s.side.Standing(tx, r.ID)
 			return err // its answer was lost, and it is somebody else's by now
 		}
@@ -329,10 +335,10 @@ func (s *Service) reassign(a asker, request string, b *envelope.InboxReassign) (
 	return &envelope.InboxSent{MessageID: out.ID, Delivery: out.Delivery, Next: next(out.Next)}, err
 }
 
-// reassignedBy says whether the very same request of the extension gave the message away.
-func reassignedBy(r stored.Record, a asker, request string) bool {
+// did says whether the very same request of the extension was carried out on the message.
+func did(r stored.Record, a asker, request string) bool {
 	return slices.ContainsFunc(r.Steps, func(st form.Step) bool {
-		return st.What == form.StepReassigned && st.By == a.address() && st.Request == request
+		return st.By == a.address() && st.Request == request
 	})
 }
 

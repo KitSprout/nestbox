@@ -177,7 +177,7 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 		// The error is the JSON error object when --json is among the words,
 		// also when the parse stopped before it.
 		r.JSON = r.JSON || slices.Contains(rest, "--json")
-		if apicmd.Is(c) && !slices.ContainsFunc(rest, func(word string) bool { return former(c.Name, word) }) {
+		if apicmd.Is(c) && !former(r, c.Name, rest) {
 			return apicmd.Wrong(r, c, err)
 		}
 		return r.Usage(&c, "%v", err)
@@ -316,10 +316,28 @@ func stores(c decl.Command) bool {
 // formerOptions are the options of the commands that interface 1 has too, for it alone.
 var formerOptions = map[string][]string{"api progress": {"id", "from"}, "api send": {"id", "expires", "person"}}
 
-// former says whether a word is an option of the command for interface 1.
-func former(command, word string) bool {
-	name, _, _ := strings.Cut(word, "=")
-	return strings.HasPrefix(name, "--") && slices.Contains(formerOptions[command], name[2:])
+// contractOptions are those of api send for the contract alone.
+var contractOptions = []string{"extension", "source-msg-id", "expires-at", "sender", "group"}
+
+// former says whether a line that could not be read is one of interface 1, by its words.
+func former(r *console.Run, command string, line []string) bool {
+	now := false
+	for i, word := range line {
+		name, value, whole := strings.Cut(word, "=")
+		if !strings.HasPrefix(name, "--") {
+			continue
+		}
+		if !whole && i+1 < len(line) {
+			value = line[i+1]
+		}
+		switch name = name[2:]; {
+		case slices.Contains(formerOptions[command], name), command == "api send" && name == "from" && !strings.Contains(value, ":"):
+			return true
+		case slices.Contains(contractOptions, name), name == "from":
+			now = true
+		}
+	}
+	return command == "api send" && !now && !apicmd.ByContract(r)
 }
 
 // apiSend is of the contract, but for an extension of interface 1. That one names itself by
@@ -334,7 +352,7 @@ func apiSend(r *console.Run, c console.Command, p console.Parsed) int {
 		from = v[len(v)-1]
 	}
 	old := any(formerOptions[c.Name]...) || from != "" && !strings.Contains(from, ":")
-	now := any("extension", "source-msg-id", "expires-at", "sender", "group") || strings.Contains(from, ":")
+	now := any(contractOptions...) || strings.Contains(from, ":")
 	switch {
 	case old && now:
 		return r.Usage(&c, "--id, --expires, --person and --from <extension> are of interface 1, --extension, --source-msg-id, --expires-at, --sender, --group and --from <address> of interface 2; they do not go together")

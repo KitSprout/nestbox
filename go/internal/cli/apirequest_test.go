@@ -354,6 +354,18 @@ func TestASendIsOfTheContractOrOfInterface1ByItsOptionsAndTheProgramThatMakesIt(
 	}
 }
 
+// A line that cannot be read is refused in the form of the interface that it is of.
+func TestAWrongLineOfASendIsRefusedInTheFormOfItsInterface(t *testing.T) {
+	env, _, _ := sendEnv(t)
+	for line, contract := range map[string]bool{"--from notes --text x --bogus": false, "--from=notes --bogus": false, "--id r --bogus": false, "--text x --bogus": false,
+		"--extension notes --bogus": true, "--from person:amy --bogus": true, "--group g --bogus": true} {
+		code, out, _ := runDemo(env, append([]string{"--json", "api", "send"}, strings.Fields(line)...)...)
+		if _, refused := envelope.Decode([]byte(out)); code != 2 || (refused == nil) != contract {
+			t.Errorf("%s: %d %s", line, code, out)
+		}
+	}
+}
+
 // All tries of one send are one request, with one own id of the message, the caller's or one
 // that the command makes.
 func TestEveryTryOfASendIsTheSameMessage(t *testing.T) {

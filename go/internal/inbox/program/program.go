@@ -8,6 +8,9 @@
 package program
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"slices"
 
@@ -27,7 +30,7 @@ import (
 // Message is a message to write for the extension: an answer where ReplyTo is given.
 type Message struct {
 	Extension string
-	Request   string // the id of the request that writes it
+	Request   string // the request that writes it (requestOf)
 	// Source is the extension, or the target of its own whose message it brings in, with
 	// Person, more about who that is.
 	Source form.Source
@@ -101,7 +104,7 @@ func (s *Service) Answer(x *extform.Installed, e envelope.Envelope) (envelope.An
 	a, refused := s.asker(x, e.Type)
 	if refused != nil {
 		if send, is := e.Body.(*envelope.Send); is {
-			s.side.Refused(s.message(asker{name: x.Name}, e.ID, *send), reasonNotAllowed, refused.Message)
+			s.side.Refused(s.message(asker{name: x.Name}, "", *send), reasonNotAllowed, refused.Message)
 		}
 		return envelope.Answer{Error: refused}, true
 	}
@@ -119,19 +122,20 @@ func (s *Service) Answer(x *extform.Installed, e envelope.Envelope) (envelope.An
 
 // of is what answers the request; nil for one that is not about messages.
 func (s *Service) of(e envelope.Envelope) func(a asker) (any, error) {
+	request := requestOf(e)
 	switch b := e.Body.(type) {
 	case *envelope.Send:
-		return func(a asker) (any, error) { return s.send(a, e.ID, *b) }
+		return func(a asker) (any, error) { return s.send(a, request, *b) }
 	case *envelope.StatusOf:
 		return func(a asker) (any, error) { return s.statusOf(a, b) }
 	case *envelope.InboxList:
 		return func(a asker) (any, error) { return s.list(a, b) }
 	case *envelope.InboxMark:
-		return func(a asker) (any, error) { return s.mark(a, b) }
+		return func(a asker) (any, error) { return s.mark(a, request, b) }
 	case *envelope.InboxReassign:
-		return func(a asker) (any, error) { return s.reassign(a, e.ID, b) }
+		return func(a asker) (any, error) { return s.reassign(a, request, b) }
 	case *envelope.InboxReply:
-		return func(a asker) (any, error) { return s.reply(a, e.ID, b) }
+		return func(a asker) (any, error) { return s.reply(a, request, b) }
 	case *envelope.InboxOne:
 		if e.Type == envelope.TypeInboxClaim.Name {
 			return func(a asker) (any, error) { return s.claim(a, b) }
@@ -139,6 +143,14 @@ func (s *Service) of(e envelope.Envelope) func(a asker) (any, error) {
 		return func(a asker) (any, error) { return s.read(a, b) }
 	}
 	return nil
+}
+
+// requestOf names a request by its id and by all that it says: the same id with something
+// else in it is another request, as of a program that counts anew at each start.
+func requestOf(e envelope.Envelope) string {
+	b, _ := json.Marshal(e.Body)
+	sum := sha256.Sum256(append([]byte(e.Type+"\x00"), b...))
+	return e.ID + " " + hex.EncodeToString(sum[:12])
 }
 
 func refuse(code, format string, with ...any) *envelope.Error {
@@ -176,7 +188,7 @@ func (s *Service) asker(x *extform.Installed, request string) (asker, *envelope.
 // Refused records a message with a credential that is nobody's.
 func (s *Service) Refused(name string, e envelope.Envelope) {
 	if b, is := e.Body.(*envelope.Send); is {
-		s.side.Refused(s.message(asker{name: name}, e.ID, *b), reasonSource, "")
+		s.side.Refused(s.message(asker{name: name}, "", *b), reasonSource, "")
 	}
 }
 
