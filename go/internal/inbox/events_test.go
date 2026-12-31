@@ -216,6 +216,32 @@ func TestAnEventThatEndsWhileItsOpeningIsBeingHandedOver(t *testing.T) {
 	}
 }
 
+// Of two extensions one waits with the opening and the other is being given it when the event
+// ends: only what waits goes.
+func TestTheEndOfAnEventLeavesWhatAnotherExtensionIsBeingGiven(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{takes: 10 * time.Second})
+	w.contract("alarm", "", bothEnds)
+	w.contract("bell", "", bothEnds)
+	w.ends = func(tk handover.Task) extform.Outcome {
+		if tk.Extension == "bell" {
+			return extform.Outcome{Reason: "offline"}
+		}
+		return extform.Outcome{End: extform.Done}
+	}
+	w.down("web")
+	w.h.Advance(time.Second)
+	w.down("notes")
+	w.h.Advance(11 * time.Second) // the first of alarm's is taken, that of bell's holds up the second
+	w.up("notes")
+	if n := len(w.items("unread")); n != 3 { // web for bell, and both of notes for alarm
+		t.Errorf("%d items wait", n)
+	}
+	w.handed = nil
+	w.h.Advance(30 * time.Second)
+	w.wantGiven("after the end", "alarm folder_down notes open", "alarm folder_down notes closed")
+}
+
 // What opens or ends while no inbox runs is there after the start, once.
 func TestWhatHappensBeforeTheInboxBeginsIsHandedOutAtItsStart(t *testing.T) {
 	t.Parallel()

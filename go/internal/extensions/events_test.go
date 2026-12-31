@@ -83,7 +83,7 @@ func TestAnEventThatAFolderGainedIsNamedByTheChangeThatTakesItUp(t *testing.T) {
 	if got := eventsOf(w); got != `{"disk_low":true,"folder_down":false}` {
 		t.Errorf("as it is kept: %s", got)
 	}
-	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(alarmHead+alarmCodes+`, "memory_low"], "state": ["open", "closed"]}]}, "settings": [{"key": "tone", "ask": "Tone", "default": "a"}]}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(alarmHead+alarmCodes+`, "memory_low"], "state": ["open", "closed"]}]}, "settings": [{"key": "tone", "ask": "Tone", "default": "a"}, {"key": "pitch", "ask": "Pitch", "default": "a"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	p, e := w.propose(extform.KindSet, `{"extension":"alarm","choices":{"settings":{"tone":"b"}}}`)
@@ -97,8 +97,8 @@ func TestAnEventThatAFolderGainedIsNamedByTheChangeThatTakesItUp(t *testing.T) {
 	if got := eventsOf(w); got != `{"disk_low":true,"folder_down":false,"memory_low":true}` {
 		t.Errorf("taken up: %s", got)
 	}
-	if p, e = w.propose(extform.KindSet, `{"extension":"alarm","choices":{"settings":{"tone":"c"},"messages":{"events":{"folder_down":true}}}}`); e != nil ||
-		!strings.HasPrefix(p.Statement, "Change 2 choices of alarm; it gets more events of nestbox.\n") {
+	if p, e = w.propose(extform.KindSet, `{"extension":"alarm","choices":{"settings":{"tone":"c","pitch":"c"},"messages":{"events":{"folder_down":true}}}}`); e != nil ||
+		!strings.HasPrefix(p.Statement, "Change 3 choices of alarm; it gets more events of nestbox.\n") {
 		t.Errorf("turned on beside another choice: %+v\n%s", e, p.Statement)
 	}
 }
