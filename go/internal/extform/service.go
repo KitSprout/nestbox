@@ -33,6 +33,18 @@ func (x *Installed) ServiceHeld() bool {
 	return x.Record.Source.Kind == FromFolder && !x.Record.ServiceAsked && x.Manifest != nil && x.Manifest.Service != nil
 }
 
+// HasChannel says whether its background service has a channel, on which Nestbox hands it
+// what is for the extension.
+func (x *Installed) HasChannel() bool {
+	return x.Manifest != nil && x.Manifest.Service != nil && x.Manifest.Service.Channel == ipc.ChannelStdio
+}
+
+// OverChannel says whether that takes what is for it now: not while the user keeps the
+// service off, or was not asked about it.
+func (x *Installed) OverChannel() bool {
+	return x.HasChannel() && !x.Record.ServiceOff && !x.ServiceHeld()
+}
+
 // RunEnd is when and how a run of a background service ended.
 type RunEnd struct {
 	At       time.Time `json:"at" doc:"when it ended"`

@@ -1,7 +1,9 @@
-// Package handover hands the inbox's messages for extensions to their
-// programs. Which is handed over now is the inbox's plan: one at a time for an
-// extension and in order, a few at the same time for all of them, again later when the
-// program says so. The package knows the inbox only through the Side the inbox gives it.
+// Package handover hands the inbox's messages for extensions to them: to a program that is
+// run for each, over the channel of a background service, or to a program that asks for
+// them. Which is handed over now is the inbox's plan: in order, one at a time to an
+// extension's program and as many as it may have at once over its channel, a few programs at the same time for all
+// extensions, again later when the extension says so. The package knows the inbox only
+// through the Side the inbox gives it.
 package handover
 
 import (
@@ -12,7 +14,9 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/extform"
+	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest/ack"
@@ -47,8 +51,16 @@ func after(p Progress, o extform.Outcome, now time.Time) (Progress, bool) {
 
 // Side is what the inbox gives: its messages for extensions.
 type Side interface {
-	// Task is an item as it is handed over; false when it has ended.
+	// Task is an item as it is handed over, with its state; false when there is none.
 	Task(tx *store.Tx, id string) (Task, bool, error)
+	// Taking is how the extension takes its items now; false while a program is run for
+	// each, or nothing can be said of it.
+	Taking(name string) (installed.Taking, bool)
+	// Carry hands an item over the channel of its extension's background service; false
+	// where that does not take it.
+	Carry(t Task, done func(extform.Outcome)) bool
+	// Fresh reads the extensions anew, and calls then.
+	Fresh(then func())
 	// HandedOver and GivenUp end an item: read, or failed with the reason. Declined ends
 	// one that the extension takes no more, unless it waits for the user, who has not
 	// agreed to that yet. One that ended or was handed over to somebody
@@ -76,12 +88,19 @@ type Service struct {
 	side Side
 	run  Runner
 	able Check
-	// running is the item each extension is being given, by its name.
-	running map[string]string
-	// desk has the items that are with the extensions, and wait for their word.
+	// with are the items that the extensions have now.
+	with map[plan.Item]given
+	// desk has the same items, which wait for their word.
 	desk *ack.Desk[extform.Outcome]
-	// unrecorded are the extensions whose item ended and could not be recorded.
-	unrecorded map[string]bool
+	// unrecorded are the items that ended, which could not be recorded.
+	unrecorded map[plan.Item]bool
+	// soon says that a plan is about to be made.
+	soon bool
+	// polls are the programs that ask for items, the first one first, and count counts them
+	// and what they are given; unplanned says that the last plan could not be made.
+	polls     []*poll
+	count     int
+	unplanned bool
 	// rests are the extensions that could not be run for what waits for them, by their
 	// names, and at a start every one that something waits for; checking says that a worker
 	// looks at them, and check is when it does next.
@@ -90,14 +109,29 @@ type Service struct {
 	check    *core.Timer
 }
 
+// given is how an item went to its extension.
+type given struct {
+	way plan.Way
+	// at is when, and count the number of that, for an item that was asked for.
+	at    time.Time
+	count int
+}
+
 // New is the service over the inbox's side; it does nothing until Hand.
 func New(c core.Core, side Side, run Runner, able Check) *Service {
-	s := &Service{c: c, side: side, run: run, able: able, running: map[string]string{}, desk: ack.NewDesk[extform.Outcome](),
-		unrecorded: map[string]bool{}, rests: map[string]bool{}}
+	s := &Service{c: c, side: side, run: run, able: able, with: map[plan.Item]given{}, desk: ack.NewDesk[extform.Outcome](),
+		unrecorded: map[plan.Item]bool{}, rests: map[string]bool{}}
 	side.AcknowledgedBy(func(name, id string, said ack.Said) (bool, error) {
-		known, err := s.desk.Said(name, id, extform.OutcomeOf(said))
+		o := extform.OutcomeOf(said)
+		known, judged, err := false, false, error(nil)
+		if !s.desk.Has(name, id) {
+			known, judged, err = s.unheard(name, id, o)
+		}
+		if !judged {
+			known, err = s.desk.Said(name, id, o)
+		}
 		if known {
-			s.side.Look()
+			s.lookSoon()
 		}
 		return known, err
 	})
@@ -129,9 +163,20 @@ const restLook = 30 * time.Second
 func (s *Service) Check() {
 	s.check.Stop()
 	s.check = nil
-	env, ok := s.side.Environ()
-	if len(s.rests) == 0 || s.checking || !ok {
+	if _, ok := s.side.Environ(); len(s.rests) == 0 || s.checking || !ok {
 		return // with the environment it is called again
+	}
+	s.checking = true
+	s.side.Fresh(func() { // by which way it takes them can have changed too
+		s.checking = false
+		s.checkNow()
+	})
+}
+
+func (s *Service) checkNow() {
+	env, ok := s.side.Environ()
+	if !ok {
+		return
 	}
 	var tasks []Task
 	err := s.c.Tx(func(tx *store.Tx) (err error) { tasks, err = s.waiting(tx); return })
@@ -142,7 +187,7 @@ func (s *Service) Check() {
 	}
 	tasks = slices.DeleteFunc(tasks, func(t Task) bool { return !s.rests[t.Extension] })
 	for name := range s.rests {
-		if s.running[name] == "" && !slices.ContainsFunc(tasks, func(t Task) bool { return t.Extension == name }) {
+		if !s.has(name) && !slices.ContainsFunc(tasks, func(t Task) bool { return t.Extension == name }) {
 			delete(s.rests, name) // nothing waits for it any more
 		}
 	}
@@ -168,7 +213,7 @@ func (s *Service) Check() {
 			s.c.Log().WarnErr("inbox.handover", logx.Code(err, "check_failed"), "whether the extensions can be run could not be looked at")
 		}
 		// What ended meanwhile has said itself how the extension stands.
-		names = slices.DeleteFunc(names, func(name string) bool { return !s.rests[name] || s.running[name] != "" })
+		names = slices.DeleteFunc(names, func(name string) bool { return !s.rests[name] || s.has(name) })
 		if len(names) > 0 {
 			if err := s.c.Tx(func(tx *store.Tx) error {
 				for _, name := range names {
@@ -204,7 +249,7 @@ func (s *Service) waiting(tx *store.Tx) ([]Task, error) {
 	}
 	var out []Task
 	for _, id := range ids {
-		t, ok, err := s.side.Task(tx, id)
+		t, ok, err := s.waits(tx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -215,24 +260,66 @@ func (s *Service) waiting(tx *store.Tx) ([]Task, error) {
 	return out, nil
 }
 
-// Running is the item that each extension is being given, by its name.
-func (s *Service) Running() map[string]string { return s.running }
+// waits is an item that waits for its extension; false for one that ended.
+func (s *Service) waits(tx *store.Tx, id string) (Task, bool, error) {
+	t, there, err := s.side.Task(tx, id)
+	return t, there && t.State == form.StateUnread, err
+}
 
-// Hand hands the items over, by the messages' ids. Without the environment of a service
-// nothing is run: they are due still once there is one.
-func (s *Service) Hand(ids []string) {
-	env, ok := s.side.Environ()
-	if len(ids) == 0 || !ok {
+// has says whether nestbox handed the extension something that it still has.
+func (s *Service) has(name string) bool {
+	for i, g := range s.with {
+		if i.Extension == name && g.way != plan.WhenAsked {
+			return true
+		}
+	}
+	return false
+}
+
+// With says whether the extension has the item now, by whatever way it was given.
+func (s *Service) With(extension, id string) bool {
+	_, has := s.with[plan.Item{Extension: extension, Message: id}]
+	return has
+}
+
+// Settled frees the place of an item that the extension itself has ended by a request, such as
+// by claiming it: it says nothing more of that one, and the next can go. One that a program
+// is run for ends with its program.
+func (s *Service) Settled(extension, id string) {
+	i := plan.Item{Extension: extension, Message: id}
+	if g, has := s.with[i]; !has || g.way == plan.ByProgram {
+		return
+	}
+	still := false
+	if err := s.c.Tx(func(tx *store.Tx) error {
+		t, ok, err := s.waits(tx, id)
+		still = ok && t.Extension == extension
+		return err
+	}); err != nil || still {
+		return // it keeps its place until the extension's word, or until its time is over
+	}
+	delete(s.with, i)
+	s.desk.Drop(extension, id)
+}
+
+// Hand hands the items over, by the messages' ids, and gives those of asked, by their
+// extensions, to the programs that ask for them; asked is nil where no plan could be
+// made. Without the environment of a service no program is run: what is for one is due
+// still once there is one.
+func (s *Service) Hand(ids []string, asked map[string][]string) {
+	s.serve(asked)
+	env, known := s.side.Environ()
+	if len(ids) == 0 {
 		return
 	}
 	var tasks []Task
 	err := s.c.Tx(func(tx *store.Tx) error {
 		for _, id := range ids {
-			t, ok, err := s.side.Task(tx, id)
+			t, ok, err := s.waits(tx, id)
 			if err != nil {
 				return err
 			}
-			if ok && s.running[t.Extension] == "" {
+			if g, has := s.with[t.at()]; ok && (!has || g.way == plan.WhenAsked) {
 				tasks = append(tasks, t)
 			}
 		}
@@ -243,7 +330,11 @@ func (s *Service) Hand(ids []string) {
 		return
 	}
 	for _, t := range tasks {
-		s.start(t, env)
+		if x, _ := s.side.Taking(t.Extension); x.Channel {
+			s.carry(t, x)
+		} else if known {
+			s.start(t, env)
+		}
 	}
 }
 
@@ -255,8 +346,7 @@ type job struct {
 // start hands an item over by running the extension's program for it. What the extension
 // says of it by a request counts at once; the next one goes once the program has ended.
 func (s *Service) start(t Task, env []string) {
-	s.running[t.Extension] = t.ID
-	s.desk.Give(t.Extension, t.ID, func(o extform.Outcome) error { return s.finish(t, o) })
+	s.give(t, given{way: plan.ByProgram})
 	run := s.run
 	core.Go(s.c, "handover", 0, job{t, env},
 		func(ctx context.Context, j job) (extform.Outcome, error) { return run(ctx, j.task, j.env), nil },
@@ -265,22 +355,40 @@ func (s *Service) start(t Task, env []string) {
 				o = extform.Outcome{End: extform.Fault, Reason: err.Error()}
 			}
 			s.desk.End(t.Extension, t.ID, o)
-			s.over(t.Extension)
+			s.over(t, s.side.Look)
 		})
 }
 
-// over goes on with the next item once nothing of the extension's runs for the last one.
-func (s *Service) over(extension string) {
+// give notes that the extension has the item, and waits for its word.
+func (s *Service) give(t Task, how given) {
+	s.with[t.at()] = how
+	s.desk.Give(t.Extension, t.ID, func(o extform.Outcome) error { return s.finish(t, o) })
+}
+
+// over goes on with what follows an item once the extension has it no more.
+func (s *Service) over(t Task, look func()) {
 	next := func() {
-		delete(s.running, extension)
-		s.side.Look()
+		delete(s.with, t.at())
+		look()
 	}
-	if s.unrecorded[extension] { // without its record the item would be tried again at once
-		delete(s.unrecorded, extension)
+	if s.unrecorded[t.at()] { // without its record the item would be tried again at once
+		delete(s.unrecorded, t.at())
 		s.c.At(s.c.Now().Add(ack.Wait(1)), core.Act, "handover.unrecorded", next)
 		return
 	}
 	next()
+}
+
+// lookSoon has a plan made after the current message: many items can come further at once.
+func (s *Service) lookSoon() {
+	if s.soon {
+		return
+	}
+	s.soon = true
+	s.c.At(s.c.Now(), core.Act, "handover.look", func() {
+		s.soon = false
+		s.side.Look()
+	})
 }
 
 // finish takes the end of a try.
@@ -302,7 +410,7 @@ func (s *Service) finish(t Task, o extform.Outcome) error {
 			}
 			o = extform.Outcome{End: extform.Later, Reason: changedByHand}
 		}
-		if is, there, err := s.side.Task(tx, t.ID); err != nil || !there || !t.same(is) {
+		if is, there, err := s.waits(tx, t.ID); err != nil || !there || !t.same(is) {
 			return err // it ended, or is somebody else's by now
 		}
 		all, err := readProgress(tx)
@@ -320,11 +428,11 @@ func (s *Service) finish(t Task, o extform.Outcome) error {
 		return s.side.Waits(tx, t)
 	})
 	log := s.c.Log()
-	delete(s.unrecorded, t.Extension)
+	delete(s.unrecorded, t.at())
 	switch {
 	case err != nil:
 		log.WarnErr("inbox.handover", logx.Code(err, "db_write"), "the end of a handover could not be recorded", "id", t.ID)
-		s.unrecorded[t.Extension] = true
+		s.unrecorded[t.at()] = true
 	case o.End == extform.Done:
 		log.Info("inbox.handover", "a message was handed to its extension", "id", t.ID, "extension", t.Extension)
 	default:
@@ -341,6 +449,15 @@ const changedByHand = "its manifest has no entry for this any more, and that was
 // same says whether the item is still for whom it was handed over.
 func (t Task) same(is Task) bool {
 	return is.Extension == t.Extension && is.Item.To == t.Item.To
+}
+
+// Opened has what waits for the extension tried at once: the channel of its background
+// service is open.
+func (s *Service) Opened(name string) {
+	if err := s.c.Tx(func(tx *store.Tx) error { return s.Again(tx, name) }); err != nil {
+		s.c.Log().WarnErr("inbox.handover", logx.Code(err, "db_write"), "what waits for an extension whose channel is open could not be tried at once", "extension", name)
+	}
+	s.side.Look()
 }
 
 // Again has what waits for the extension tried at once, however long its

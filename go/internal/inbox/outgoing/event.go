@@ -22,11 +22,11 @@ import (
 
 // HandOut writes an item for each extension that is given what is due of nestbox's events,
 // their openings and their ends, and marks it as handed out in the same transaction, also what
-// nobody asks for: an extension that is added later is given nothing of before. running are the
-// items that are with an extension, by its name. changed says that an item was written or
-// deleted, and known is false while it cannot be said which extensions there are: then nothing
-// is marked, and it has to be asked again.
-func HandOut(ctx context.Context, tx *store.Tx, now time.Time, ev *events.Store, x installed.Known, running map[string]string) (changed, known bool, err error) {
+// nobody asks for: an extension that is added later is given nothing of before. with says whether
+// an extension has an item just now. changed says that an item was written or deleted, and known
+// is false while it cannot be said which extensions there are: then nothing is marked, and it has
+// to be asked again.
+func HandOut(ctx context.Context, tx *store.Tx, now time.Time, ev *events.Store, x installed.Known, with func(extension, id string) bool) (changed, known bool, err error) {
 	due, err := ev.Due(ctx, tx)
 	if err != nil || len(due) == 0 {
 		return false, true, err
@@ -62,14 +62,14 @@ func HandOut(ctx context.Context, tx *store.Tx, now time.Time, ev *events.Store,
 	if !slices.ContainsFunc(due, func(d events.Due) bool { return d.End }) {
 		return changed, true, nil
 	}
-	dropped, err := DropEnded(ctx, tx, ev, running)
+	dropped, err := DropEnded(ctx, tx, ev, with)
 	return changed || dropped, true, err
 }
 
 // DropEnded deletes the opening of an event that has ended while the opening still waits for
 // its extension, and with it the end, which tells of nothing that the extension knows. What is
 // with the extension just now is left: it may take it.
-func DropEnded(ctx context.Context, tx *store.Tx, ev *events.Store, running map[string]string) (dropped bool, err error) {
+func DropEnded(ctx context.Context, tx *store.Tx, ev *events.Store, with func(extension, id string) bool) (dropped bool, err error) {
 	list, err := waitingEvents(tx)
 	if err != nil {
 		return false, err
@@ -85,7 +85,7 @@ func DropEnded(ctx context.Context, tx *store.Tx, ev *events.Store, running map[
 		return false, err
 	}
 	for _, w := range list {
-		if w.about.State != manifest.StateOpen || !over[w.event] || w.with(running) { // another extension's can wait
+		if w.about.State != manifest.StateOpen || !over[w.event] || with(w.extension, w.id) { // another extension's can wait
 			continue
 		}
 		for _, o := range list {
@@ -135,8 +135,6 @@ type waitingEvent struct {
 	event         int64
 	about         envelope.Event
 }
-
-func (w waitingEvent) with(running map[string]string) bool { return running[w.extension] == w.id }
 
 func waitingEvents(tx *store.Tx) (out []waitingEvent, err error) {
 	list, err := stored.Query(tx, "h.state = ? AND m.kind = ? AND m.target_type = ?", form.StateUnread, manifest.TakesEvent, parties.TargetExtension)

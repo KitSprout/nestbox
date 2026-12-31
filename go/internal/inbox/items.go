@@ -9,7 +9,6 @@ package inbox
 import (
 	"context"
 	"errors"
-	"maps"
 	"slices"
 
 	"nestbox/internal/api"
@@ -29,7 +28,6 @@ import (
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
-	"nestbox/internal/manifest/ack"
 	"nestbox/internal/store"
 )
 
@@ -59,7 +57,10 @@ func (m *Module) saveEnding(tx *store.Tx, r stored.Record) error {
 }
 
 // itemSide is the inbox as the handover package sees it.
-type itemSide struct{ m *Module }
+type itemSide struct {
+	handover.Extensions
+	m *Module
+}
 
 func (s itemSide) Look() { s.m.look() }
 
@@ -71,28 +72,21 @@ func itemsWhere(states ...string) (string, []any) {
 // isItem says whether a message to t is handed to an extension.
 func isItem(t Target) bool { return outgoing.Is(t) }
 
-// AcknowledgedBy has take get what an extension says of an item.
-func (s itemSide) AcknowledgedBy(take func(name, id string, said ack.Said) (bool, error)) {
-	core.Extensions(s.m.c).AcknowledgedBy(take)
-}
-
 func (s itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
 	r, err := stored.Get(tx, id)
-	if errors.Is(err, stored.ErrNoMessage) || err == nil && r.HasEnded() {
+	if errors.Is(err, stored.ErrNoMessage) {
 		return handover.Task{}, false, nil
 	}
 	if err != nil {
 		return handover.Task{}, false, err
 	}
 	name, _ := reading.Receiver(r)
-	var orig *stored.Record
-	if o, err := stored.Get(tx, r.ReplyTo); err == nil {
-		orig = &o
-	} else if !errors.Is(err, stored.ErrNoMessage) {
+	orig, err := outgoing.Answered(tx, r)
+	if err != nil {
 		return handover.Task{}, false, err
 	}
 	_, titles := records.SessionNames(s.m.c, tx)
-	return handover.Task{ID: r.ID, Extension: name, Item: outgoing.Of(r, orig, name, records.Hosts(s.m.c, tx), titles)}, true, nil
+	return handover.Task{ID: r.ID, Extension: name, State: r.State, Item: outgoing.Of(r, orig, name, records.Hosts(s.m.c, tx), titles)}, true, nil
 }
 
 // held is the item as it is now; false when it is gone, or was handed over to somebody else
@@ -154,9 +148,8 @@ func (s itemSide) Waits(tx *store.Tx, t handover.Task) error {
 	if t.Item.Kind != manifest.TakesEvent {
 		return nil
 	}
-	running := maps.Clone(s.m.hand.Running())
-	delete(running, t.Extension)
-	_, err := outgoing.DropEnded(context.Background(), tx, s.m.c.Events(), running)
+	others := func(extension, id string) bool { return id != t.ID && s.m.hand.With(extension, id) }
+	_, err := outgoing.DropEnded(context.Background(), tx, s.m.c.Events(), others)
 	return err
 }
 
@@ -167,7 +160,7 @@ func (m *Module) handOutEvents() {
 	m.events = nil
 	var changed, known bool
 	err := m.c.Tx(func(tx *store.Tx) (err error) {
-		changed, known, err = outgoing.HandOut(context.Background(), tx, m.c.Now(), m.c.Events(), core.Extensions(m.c), m.hand.Running())
+		changed, known, err = outgoing.HandOut(context.Background(), tx, m.c.Now(), m.c.Events(), core.Extensions(m.c), m.hand.With)
 		return err
 	})
 	if err != nil {
@@ -282,7 +275,7 @@ func (m *Module) takeBack() {
 			return err
 		}
 		// One was with its extension when a warden ended, and so counts as never given.
-		_, err = outgoing.DropEnded(context.Background(), tx, m.c.Events(), m.hand.Running())
+		_, err = outgoing.DropEnded(context.Background(), tx, m.c.Events(), m.hand.With)
 		return err
 	})
 	if err != nil {
@@ -309,11 +302,12 @@ func (m *Module) startHandover(c core.Core) {
 	if m.runner == nil {
 		m.runner = handover.Programs(core.Extensions(c).Hand, c.Log())
 	}
-	m.hand = handover.New(c, itemSide{m}, m.runner, handover.Checks(core.Extensions(c).Ready))
+	m.hand = handover.New(c, itemSide{handover.Extensions{Extensions: core.Extensions(c)}, m}, m.runner, handover.Checks(core.Extensions(c).Ready))
 	c.On(core.OnNotify(installed.NotifyChanged, core.Act, func(v any) {
 		name, _ := v.(string)
 		m.extensionChanged(name)
 	}))
+	m.hand.Follow()
 	c.On(core.OnFact(facts.FactEnviron, core.Act, func(ch facts.Change) {
 		if ch.Old == nil {
 			m.look() // the first environment to run a program in

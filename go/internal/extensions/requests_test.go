@@ -2,6 +2,7 @@ package extensions_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,7 +13,9 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/laterpart"
 	"nestbox/internal/decl"
 	"nestbox/internal/extensions"
 	"nestbox/internal/extensions/requests"
@@ -30,6 +33,8 @@ type taker struct {
 	waits map[string]string // the extension that has it, by the id
 	said  []ack.Said
 	far   []string // how far the messages have come, as it was told
+	asks  []installed.Poll
+	gives func(done func([]envelope.Envelope, error)) // what is asked for
 }
 
 func (*taker) Name() string       { return "taker" }
@@ -42,6 +47,11 @@ func (k *taker) Start(c core.Core) error {
 		}
 		k.said = append(k.said, said)
 		return true, nil
+	})
+	core.Extensions(c).PolledBy(func(name string, asks installed.Poll, done func([]envelope.Envelope, error)) {
+		asks.Extension = name
+		k.asks = append(k.asks, asks)
+		k.gives(done)
 	})
 	core.Extensions(c).ProgressedBy(func(_ *store.Tx, name, id, state, note string) (bool, error) {
 		if k.waits[id] != name {
@@ -89,7 +99,7 @@ func newAsks(t *testing.T) *asks {
 		place(t, lay, "rests", two+`"rests", "service": {"run": ["sh"]}}`, extform.Record{})
 		place(t, lay, "carries", two+`"carries", "messages": {"subscribe": [{"kind": "message"}]}, "inbox": {"schemes": [
 			{"scheme": "person", "names": ["person", "people"]}, {"scheme": "host", "names": ["computer", "computers"], "folders": true}]}}`, extform.Record{})
-		place(t, lay, "passes", two+`"passes", "optional": ["messages", "inbox"], "messages": {"subscribe": [{"kind": "message"}]}, "inbox": {"schemes": [
+		place(t, lay, "passes", two+`"passes", "optional": ["messages", "inbox"], "messages": {"subscribe": [{"kind": "message"}], "later": 1}, "inbox": {"schemes": [
 			{"scheme": "person", "names": ["person", "people"]}]}`+withCommand+`]}`, extform.Record{})
 		place(t, lay, "well", two+`"well", "health": {"run": ["sh"]}`+withCommand+`]}`, extform.Record{})
 		place(t, lay, "odd", two+`"odd", "service": {"runs": ["sh"]}}`, extform.Record{})
@@ -289,7 +299,8 @@ func TestEveryRefusalHasItsCodeAndTheIDOfWhatWasAsked(t *testing.T) {
 		"send":                  {"carries", `{"protocol":2,"type":"send","id":"r-12","text":"x"}`, envelope.UnknownOperation, "r-12", "does not answer send"},
 		"a broken manifest":     {"broken", askConfig, envelope.NotAllowed, "r-1", "broken cannot be used now"},
 		"no type there is":      {"notes", `{"protocol":2,"type":"dance","id":"r-2"}`, envelope.UnknownOperation, "r-2", `"dance"`},
-		"one not answered yet":  {"notes", `{"protocol":2,"type":"poll","id":"r-3"}`, envelope.UnknownOperation, "r-3", "does not answer poll"},
+		"one not answered yet":  {"notes", `{"protocol":2,"type":"status_of","id":"r-3","message_id":"msg-1"}`, envelope.UnknownOperation, "r-3", "does not answer status_of"},
+		"nothing to ask for":    {"notes", `{"protocol":2,"type":"poll","id":"r-3"}`, envelope.NotAllowed, "r-3", "notes has nothing to ask for: its manifest has no messages"},
 		"nestbox's own":         {"notes", `{"protocol":2,"type":"notice","id":"r-4","what":"stopping"}`, envelope.BadArguments, "r-4", "no request"},
 		"another number":        {"notes", `{"protocol":3,"type":"config","id":"r-5"}`, envelope.BadArguments, "r-5", "protocol is 3"},
 		"a field that is wrong": {"notes", `{"protocol":2,"type":"ack","id":"rep-1","outcome":"fine"}`, envelope.BadArguments, "rep-1", "outcome"},
@@ -306,8 +317,6 @@ func TestEveryRefusalHasItsCodeAndTheIDOfWhatWasAsked(t *testing.T) {
 	}
 }
 
-// It asks for something that does not run yet, so it rests; what it registers and what was
-// chosen for it is answered all the same.
 func TestAnInboxExtensionRegistersItsTargetsByTheirSchemesAndIsToldWhatWasLeftOut(t *testing.T) {
 	t.Parallel()
 	w := newAsks(t)
@@ -345,7 +354,23 @@ func TestAnInboxExtensionRegistersItsTargetsByTheirSchemesAndIsToldWhatWasLeftOu
 	if got := targets(); got != `{`+hosts+`}` {
 		t.Errorf("after an empty list and a start: %s", got)
 	}
-	if e := w.state("carries"); !strings.HasPrefix(e, "problem it asks for messages.subscribe without run, which") {
+	if e := w.state("carries"); e != "ok " {
+		t.Errorf("it rests: %s", e)
+	}
+	// While it asks for something that is not run yet it rests, and that is answered all the same.
+	file := filepath.Join(w.Layout.Home, "carries", manifest.File)
+	b, err := os.ReadFile(file)
+	if err == nil {
+		err = os.WriteFile(file, []byte(strings.Replace(string(b), "{", "{"+laterpart.Field+", ", 1)), 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	register("person", `[{"name":"kim"}]`)
+	if got := targets(); got != `{`+hosts+`,"person":[{"name":"kim"}]}` {
+		t.Errorf("while it rests: %s", got)
+	}
+	if e := w.state("carries"); e != "problem "+laterpart.Says {
 		t.Errorf("it is run: %s", e)
 	}
 }
@@ -411,6 +436,57 @@ func TestEveryPartOfTheChoicesHasItsPlaceInTheConfiguration(t *testing.T) {
 	out, err := requests.ConfigOf("n", &manifest.Manifest{Service: &manifest.Service{}}, &extform.Choices{}, nil)
 	if got, _ := json.Marshal(out.Choices); err != nil || string(got) != `{"service":null}` {
 		t.Errorf("nobody was asked: %s, %v", got, err)
+	}
+}
+
+// What a program asks for is asked of the inbox with its limit and its wait, and only where
+// the extension has an entry whose items it asks for itself.
+func TestAProgramAsksForItsItems(t *testing.T) {
+	t.Parallel()
+	w := newAsks(t)
+	poll := func(name, more string) *envelope.Answer {
+		t.Helper()
+		_, a := w.ask(name, extform.Credential(w.Layout, name), `{"protocol":2,"type":"poll","id":"r-1"`+more+`}`)
+		return a
+	}
+	w.k.gives = func(done func([]envelope.Envelope, error)) {
+		done([]envelope.Envelope{{Type: "item", ID: "msg-7", Body: &envelope.Item{Kind: "message", Text: "x", To: "extension:carries"}}}, nil)
+	}
+	a := poll("carries", `,"wait":"30s","limit":5`)
+	of, err := a.To("poll")
+	if a.Error != nil || err != nil || len(of.(*envelope.Polled).Items) != 1 || of.(*envelope.Polled).Items[0].ID != "msg-7" {
+		t.Errorf("given: %+v, %v, %v", a.Error, of, err)
+	}
+	w.k.gives = func(done func([]envelope.Envelope, error)) { done(nil, nil) }
+	if a := poll("carries", ""); a.Error != nil || strings.TrimSpace(string(a.Of.(json.RawMessage))) != `{"items":[]}` {
+		t.Errorf("none: %+v %s", a.Error, a.Of)
+	}
+	w.k.gives = func(done func([]envelope.Envelope, error)) { done(nil, errors.New("no such table")) }
+	if a := poll("carries", ""); a.Error == nil || a.Error.Code != envelope.Internal || !a.Error.Retry {
+		t.Errorf("not read: %+v", a.Error)
+	}
+	if len(w.k.asks) != 3 || w.k.asks[0].Extension != "carries" || w.k.asks[0].Limit != 5 || w.k.asks[0].Wait != 30*time.Second || w.k.asks[1].Limit != 1 || w.k.asks[1].Wait != 0 {
+		t.Errorf("asked: %+v", w.k.asks)
+	}
+	place(t, w.Layout, "speaks", two+`"speaks", "messages": {"subscribe": [{"kind": "message"}]}, "service": {"run": ["sh"], "channel": "stdio"}}`, extform.Record{ServiceOff: true})
+	place(t, w.Layout, "runs", two+`"runs", "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}}`, extform.Record{})
+	place(t, w.Layout, "unset", two+`"unset", "settings": [{"key": "k", "ask": "Key"}], "messages": {"subscribe": [{"kind": "message"}]}}`, extform.Record{})
+	for name, why := range map[string]string{"speaks": "the channel of its background service takes its items", "runs": "no entry of its messages.subscribe is without a run",
+		"unset": `cannot be used now: the setting "k" has no value`, "passes": "its manifest has no messages"} {
+		cred, err := coretest.IssueCredential(w.Layout, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := coretest.ChangeExtension(w.Layout, name, func(r *extform.Row) { r.Credential = cred }); err != nil {
+			t.Fatal(err)
+		}
+		w.Restart()
+		if a := poll(name, ""); a.Error == nil || a.Error.Code != envelope.NotAllowed || !strings.Contains(a.Error.Message, why) {
+			t.Errorf("%s: %+v", name, a.Error)
+		}
+	}
+	if len(w.k.asks) != 3 {
+		t.Errorf("asked: %+v", w.k.asks[3:])
 	}
 }
 

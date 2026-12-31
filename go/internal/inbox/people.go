@@ -176,6 +176,9 @@ func (s programSide) HandOver(tx *store.Tx, r stored.Record, to parties.Resolved
 }
 
 func (s programSide) Settled(was stored.Record) {
+	if name, ok := reading.Receiver(was); ok {
+		s.m.hand.Settled(name, was.ID)
+	}
 	s.m.marked(was)
 	s.m.closeFullIfRoom()
 }

@@ -411,7 +411,8 @@ func TestManyMessagesOfOneExtensionHoldUpNoOther(t *testing.T) {
 	w.till("09:44:00")
 	w.wantFound(texts(1, 305), "after 14 minutes")
 	// What it finds again needs no room at the rate.
-	x.prints(append(mails(1, 300), mail(306))...)
+	again := strings.ReplaceAll(strings.Join(mails(1, 300), "\n"), `"id": "r-`, `"id": "q-`) // by other requests
+	x.prints(again, mail(306))
 	w.till("10:00:00")
 	w.wantFound(texts(1, 306), "found again")
 	x.wantReason("", "found again")

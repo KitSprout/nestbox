@@ -33,6 +33,29 @@ type Called struct {
 	Session   string // the calling session's id
 }
 
+// Taking is how an extension of the contract takes the items of the inbox.
+type Taking struct {
+	// Subscribe are its entries: one without a run is taken by the channel of its background
+	// service, or its program asks for the items.
+	Subscribe []manifest.Take
+	// Channel says that its background service has a channel, which takes them all, Room of
+	// them at once, 0 while it is not open. Off: the user keeps that service off, so that
+	// the entries with a run serve, and the others wait.
+	Channel, Off bool
+	Room         int
+}
+
+// Poll is what a program asks for: at most Limit items, within Wait where there are none.
+type Poll struct {
+	Extension string
+	Limit     int
+	Wait      time.Duration
+	// Began is when the program began to ask; zero where that is not known. Gone says that
+	// it is no longer there; it can be nil.
+	Began time.Time
+	Gone  func() bool
+}
+
 // Extensions answers about the installed extensions.
 type Extensions interface {
 	Known
@@ -75,6 +98,12 @@ type Extensions interface {
 	// for the number of the extension's interface, limit is how long it may take, and done
 	// gets what became of it, once: also where the extension says it by a request.
 	Carry(name, id string, form func(number int) (envelope.Envelope, error), limit func(m *manifest.Manifest) time.Duration, done func(extform.Outcome)) bool
+	// Taking is how the extension takes the items of the inbox now, by its manifest as it was
+	// read last; false while a program is run for each, or it cannot be used.
+	Taking(name string) (Taking, bool)
+	// PolledBy gives what an extension's program asks for of the inbox; that does at its
+	// start.
+	PolledBy(give func(name string, asks Poll, done func([]envelope.Envelope, error)))
 	// AcknowledgedBy takes what an extension says by a request of what it was handed: each
 	// module that hands something over does at its start. known says that the id is of
 	// something the module handed to the extension and that waits for its word, or was the

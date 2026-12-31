@@ -6,6 +6,7 @@ package outgoing
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/envelope"
+	"nestbox/internal/store"
 )
 
 // Expiry is the life of a message for an extension that is not handed over.
@@ -140,6 +142,28 @@ func (it Item) Thing(number int) manifest.Thing {
 		x.Kind, x.State, x.Code = it.Former.Kind, "", ""
 	}
 	return x
+}
+
+// ThingOf is the message r as the entries of the extension's messages.subscribe look at it,
+// by the form of the contract.
+func ThingOf(tx *store.Tx, r stored.Record, extension string, hosts []string) (manifest.Thing, error) {
+	orig, err := Answered(tx, r)
+	if err != nil {
+		return manifest.Thing{}, err
+	}
+	return of(r, orig, extension, hosts, nil).Thing(manifest.Interface), nil
+}
+
+// Answered is the message that r answers; nil where it answers none, or that is gone.
+func Answered(tx *store.Tx, r stored.Record) (*stored.Record, error) {
+	if r.ReplyTo == "" {
+		return nil, nil
+	}
+	o, err := stored.Get(tx, r.ReplyTo)
+	if errors.Is(err, stored.ErrNoMessage) {
+		return nil, nil
+	}
+	return &o, err
 }
 
 // Envelope is the item in the form of the contract.

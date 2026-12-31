@@ -589,11 +589,35 @@ Kind: query.
 $ nestbox api targets --extension relay --scheme person --targets '[{"name": "amy", "title": "Amy"}]'
 ```
 
+### `nestbox api poll [--wait <duration>] [--limit <number>] [--extension <name>]`
+
+Give an extension's program the items of the entries of its manifest that have no run, in the order in which they arrived: messages, replies and new states of its own messages. Without `wait` it answers at once, also with none.
+
+Say with `nestbox api ack` what became of each; one that was not acknowledged is given again to whoever asks next. Two that ask at the same time are not given the same. After a `later` nothing that came after that item is given until it was taken.
+
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--wait <wait>` | how long to wait for an item when there is none, at most 2 minutes; without it not at all |
+| `--limit <limit>` | how many items at most, 1 without it and 32 at the most |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
+
+```console
+# Give a script the oldest item that waits for the extension notes, if there is one.
+$ nestbox api poll --extension notes --json
+
+# Give it up to ten, and wait up to two minutes for the first.
+$ nestbox api poll --extension notes --wait 2m --limit 10 --json
+```
+
 ### `nestbox api ack --id <id> --outcome <done|later|failed> [--reason <text>] [--extension <name>]`
 
-Say for an extension what became of the report it was handed: `done`, it was taken; `later` or `failed`, it was not, and nestbox makes it anew and tries again. The first word on a report counts.
+Say for an extension what became of an item or the report it was handed: `done`, it was taken; `later`, it is to be handed over again later; `failed`, it cannot be done. An item that failed is handed over once more, a report is made anew and tried again. The first word counts.
 
-A program that nestbox runs says the same by its exit code; this is for one that knows before it ends. Once the program has ended nothing waits for a word any more, and it is refused. Without options one JSON object with id, outcome and reason is read from standard input.
+A program that nestbox runs says the same by its exit code; this is for one that knows before it ends, and for one that asked with `nestbox api poll`. Once a program that nestbox ran has ended nothing waits for a word any more, and it is refused. Without options one JSON object with id, outcome and reason is read from standard input.
 
 The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
 
@@ -607,6 +631,9 @@ Kind: query.
 | `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
 
 ```console
+# Say that the item with this id was taken.
+$ nestbox api ack --extension notes --id msg-01KD4T7M9Q2W5X8Z3B6C1F0G4H --outcome done
+
 # Say that the report with this id was taken.
 $ nestbox api ack --extension mail --id rep-3f9a1c77d2e04b5a61c2d3e4 --outcome done
 

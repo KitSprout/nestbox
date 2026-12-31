@@ -398,10 +398,8 @@ func TestACapabilityItCanDoWithoutIsPassedOver(t *testing.T) {
 	}
 }
 
-// What this nestbox reads and does not run yet refuses the extension, or is passed
-// over where the extension can do without it. Commands, settings and an
-// environment run.
-func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
+// Every capability of the contract is run, with its sample as with what can take its place.
+func TestEveryCapabilityOfInterface2IsRun(t *testing.T) {
 	dir := t.TempDir()
 	load := func(text string) (*Manifest, error) {
 		t.Helper()
@@ -410,31 +408,13 @@ func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
 		}
 		return Load(dir, ThisHost("0.5.0"))
 	}
-	if m, err := load(string(sample(t, Interface, "report"))); err != nil || m.Report == nil || len(m.NotRun) > 0 {
-		t.Errorf("a report that a program takes: %v", err)
-	}
 	const channelled = `{"interface": 2, "name": "n1", "version": "1.0.0", "brief": "b", "report": {"every": "1h"}, "service": {"run": ["sh"], "channel": "stdio"}}`
 	if m, err := load(channelled); err != nil || m.Service.Channel != ChannelStdio || m.Service.Window != 1 || len(m.Report.Run) > 0 || len(m.NotRun) > 0 {
 		t.Errorf("a report that a channel takes: %v", err)
 	}
 	for _, c := range Capabilities {
-		text := string(sample(t, Interface, c.Name))
-		m, err := load(text)
-		if runs := []string{MessagesCapability.Name, ReportCapability.Name, ServiceCapability.Name, HealthCapability.Name, PageCapability.Name, FetchCapability.Name}; slices.Contains(runs, c.Name) {
-			if err != nil || len(m.NotRun)+len(m.Skipped) > 0 {
-				t.Errorf("%s: %v, %+v", c.Name, err, m)
-			}
-			continue
-		}
-		var me *ManifestError
-		part := map[string]string{"inbox": "messages.subscribe without run"}[c.Name]
-		if !errors.As(err, &me) || !me.Rests || m != nil || part == "" || !strings.Contains(err.Error(), part) ||
-			!strings.HasPrefix(err.Error(), "it asks for ") || !strings.HasSuffix(err.Error(), ", which this version of nestbox does not run yet") {
+		if m, err := load(string(sample(t, Interface, c.Name))); err != nil || len(m.NotRun)+len(m.Skipped) > 0 {
 			t.Errorf("%s: %v, %+v", c.Name, err, m)
-		}
-		r := Check(dir, ThisHost("0.5.0"))
-		if r.OK() || r.Manifest == nil || r.Manifest.Version == "" || !slices.Contains(r.Problems, err.Error()) {
-			t.Errorf("%s: the check says %+v", c.Name, r)
 		}
 	}
 	if m, err := load(string(sample(t, Interface, "commands"))); err != nil || len(m.Commands) != 2 || m.Commands[0].Disabled != "" {
@@ -451,9 +431,9 @@ func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
 	}
 }
 
-// Of the messages a program for each item is run, with an inbox too; each other part has the
+// Of the messages every entry is served but one for events, with an inbox too; each other part has the
 // whole extension rest, or its messages passed over where it can do without them.
-func TestTheMessagesOfInterface2AreRunWhereAProgramTakesEachItem(t *testing.T) {
+func TestTheMessagesOfInterface2AreRunHoweverTheirItemsAreTaken(t *testing.T) {
 	const run, inbox = `"run": ["sh"]`, `, "inbox": {"schemes": [{"scheme": "ticket", "names": ["ticket", "tickets"]}]}`
 	entries := func(kinds ...string) string {
 		var out []string
@@ -466,8 +446,8 @@ func TestTheMessagesOfInterface2AreRunWhereAProgramTakesEachItem(t *testing.T) {
 		"each kind that is run":            {entries("message", "reply", "state"), ""},
 		"with an inbox":                    {entries("message") + inbox, ""},
 		"beside a service without channel": {entries("message") + `, "service": {"run": ["sh"]}`, ""},
-		"beside one with a channel":        {entries("message") + `, "service": {"run": ["sh"], "channel": "stdio"}`, "messages.subscribe beside a service's channel"},
-		"an entry without run":             {`, "messages": {"subscribe": [{"kind": "message"}, {"kind": "reply", ` + run + `}]}`, "messages.subscribe without run"},
+		"beside one with a channel":        {entries("message") + `, "service": {"run": ["sh"], "channel": "stdio"}`, ""},
+		"an entry without run":             {`, "messages": {"subscribe": [{"kind": "message"}, {"kind": "reply", ` + run + `}]}`, ""},
 		"events":                           {`, "messages": {"subscribe": [{"kind": "event", "code": "folder_down", ` + run + `}]}`, ""},
 		"send":                             {`, "messages": {"send": "news"}`, ""},
 	} {

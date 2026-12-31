@@ -404,6 +404,7 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"api targets":          apicmd.Run,
 	"api config":           apicmd.Run,
 	"api ack":              apicmd.Run,
+	"api poll":             apicmd.Run,
 	"api status-of":        apicmd.Run,
 	"api inbox-list":       apicmd.Run,
 	"api inbox-read":       apicmd.Run,

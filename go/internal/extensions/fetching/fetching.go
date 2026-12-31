@@ -32,8 +32,9 @@ const (
 	// again is how long after a run that could not take place it is tried again; a change of
 	// the extension has it tried at once.
 	again = 5 * time.Minute
-	// atOnce is how many messages are written in one go: the loop has others to answer.
-	atOnce = 10
+	// atOnce is how many messages are written in one go: the loop has others to answer, and
+	// one can take 20 milliseconds where the inbox is full.
+	atOnce = 3
 	// clockSlack is how far a time may lie ahead before the clock counts as having been
 	// wrong.
 	clockSlack = time.Minute

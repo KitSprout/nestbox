@@ -80,10 +80,14 @@ func TestThePermissionsOfInterface2(t *testing.T) {
 		Inbox: &manifest.Inbox{Schemes: []manifest.Scheme{{Scheme: "person", Names: []string{"person", "people"}}, {Scheme: "team", Names: []string{"team", "teams"}}}},
 		Fetch: &manifest.Fetch{}}
 	m.Fetch.Timing.Every = manifest.ReportFloor
-	want := []string{"Gets from the inbox, by running its program: how its own messages stand and events of nestbox",
+	want := []string{"Gets from the inbox: how its own messages stand and events of nestbox",
 		"Carries messages between the sessions here and people and teams; Claude can write to them where its row allows.",
 		"Runs by itself every 5m to look for messages."}
 	if got := extform.Permissions(m); !slices.Equal(got, want) {
 		t.Errorf("permissions:\n%s", strings.Join(got, "\n"))
+	}
+	m.Messages.Subscribe[1].Run = []string{"sh"}
+	if got := extform.Permissions(m)[0]; got != "Gets from the inbox, by running its program: how its own messages stand and events of nestbox" {
+		t.Errorf("with a run: %s", got)
 	}
 }

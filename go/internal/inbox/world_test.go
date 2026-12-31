@@ -234,6 +234,9 @@ type opt struct {
 	rules    string            // rules.toml body
 	// hostClock has the clock be like a host's, which can be set back.
 	hostClock bool
+	// extensions brings the module of the extensions, with the channels of their services; it
+	// starts after the inbox, as in the program.
+	extensions bool
 	// takes is how long the program for an item runs, on the clock.
 	takes time.Duration
 	// works is how long another module's work beside the loop takes, by its name.
@@ -289,6 +292,10 @@ func newWorldWith(t *testing.T, o opt, more ...core.Module) *world {
 	if folders == "" {
 		folders = "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
 	}
+	mods := slices.Concat([]core.Module{w, way}, more, []core.Module{m})
+	if o.extensions {
+		mods = append(mods, coretest.Extensions())
+	}
 	h := coretest.New(t, coretest.Options{Folders: []string{"notes", "web"}, HostClock: o.hostClock, WorkerTakes: func(worker string) time.Duration {
 		if strings.HasSuffix(worker, "handover") {
 			return o.takes
@@ -298,7 +305,7 @@ func newWorldWith(t *testing.T, o opt, more ...core.Module) *world {
 		write(t, l.HostSettings(), "schema = 2\n"+o.settings)
 		write(t, l.FolderSettings(), "schema = 2\n"+folders)
 		write(t, l.RulesSettings(), "schema = 2\n"+o.rules)
-	}}, slices.Concat([]core.Module{w, way}, more, []core.Module{m})...)
+	}}, mods...)
 	w.h, w.m = h, m
 	h.Settle()
 	return w

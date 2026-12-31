@@ -263,7 +263,7 @@ func (m *Module) read(tx *store.Tx, open []reach.State) (*view, error) {
 // readWith is read with other lists than those in force, which suppose puts in.
 func (m *Module) readWith(tx *store.Tx, open []reach.State, suppose func(*plan.Input)) (*view, error) {
 	set := m.c.Settings()
-	o := reading.Options{C: m.c, WaitingAfter: keyUnreadWarn.Get(set), SenderOnly: keySenderOnly.Get(set), Handing: m.hand.Running(),
+	o := reading.Options{C: m.c, WaitingAfter: keyUnreadWarn.Get(set), SenderOnly: keySenderOnly.Get(set), Handing: m.hand,
 		NewSessions: math.MaxInt, NotBefore: m.opening.again, Heard: m.from, Talk: m.talked}
 	if n := keyNewSessions.Get(set); !n.Off {
 		o.NewSessions = n.V
@@ -369,7 +369,7 @@ func (m *Module) plan(open []reach.State) plan.Plan {
 	if !next.IsZero() {
 		m.timer = m.c.At(next, core.Act, "inbox.plan", m.look)
 	}
-	m.hand.Hand(p.Hand)
+	m.hand.Hand(p.Hand, p.Asked)
 	return p
 }
 

@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/coretest/laterpart"
 	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/outgoing"
@@ -35,7 +36,7 @@ func taker(t *testing.T, body string) (layout.Layout, Runner, []string) {
 	}
 	progtest.Script(t, filepath.Join(dir, "take.sh"), body)
 	if err := coretest.SaveExtension(lay, "ci", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir},
-		Messages: &extform.Sending{Credential: "x"}}); err != nil {
+		ServiceAsked: true, Messages: &extform.Sending{Credential: "x"}}); err != nil {
 		t.Fatal(err)
 	}
 	return lay, Programs(func(ctx context.Context, h extform.Handing, environ []string) extform.Outcome {
@@ -43,26 +44,31 @@ func taker(t *testing.T, body string) (layout.Layout, Runner, []string) {
 	}, nil), []string{"PATH=/usr/bin:/bin", "NESTBOX_EXT_NAME=other"}
 }
 
-// An extension changed in place to interface 2 gets nothing while this nestbox does
-// not run that: its items wait, and its program is not started.
-func TestAnItemWaitsForAnExtensionOfAnInterfaceNotRunYet(t *testing.T) {
+// An extension changed in place to what this nestbox does not run gets nothing: its items
+// wait, and its program is not started. Nor is that where its background service takes them.
+func TestNoProgramIsRunForWhatIsNotRunYetOrTakenByAnotherWay(t *testing.T) {
 	lay, run, env := taker(t, "touch started")
 	file := filepath.Join(lay.Home, "ci", manifest.File)
 	b, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const command = `, "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`
-	for number, why := range map[string]string{
-		`"interface": 2, "service": {"run": ["sh"], "channel": "stdio"}`:                                     "it asks for messages.subscribe beside a service's channel, which this version of nestbox does not run yet",
-		`"interface": 2, "optional": ["messages"], "service": {"run": ["sh"], "channel": "stdio"}` + command: "it asks for messages, which this version of nestbox does not run",
-		`"interface": 9`: "interface 9 is not served by this version",
+	sends := strings.Replace(string(b), `"subscribe": [`, `"send": "news", "subscribe": [`, 1)
+	later := strings.Replace(string(b), `"subscribe": [`, `"later": 1, "subscribe": [`, 1)
+	const waits = ", which this version of nestbox does not run"
+	task := reply()
+	task.Item.Kind = manifest.TakesReply
+	for name, c := range map[string]struct{ text, number, why string }{
+		"what is not run yet":      {sends, `"interface": 2, ` + laterpart.Field, laterpart.Says},
+		"what it can do without":   {later, `"interface": 2, "optional": ["messages"], "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`, "it asks for messages" + waits},
+		"a service with a channel": {string(b), `"interface": 2, "service": {"run": ["sh"], "channel": "stdio"}`, "its background service takes it"},
+		"a later number":           {string(b), `"interface": 9`, "interface 9 is not served by this version"},
 	} {
-		if err := os.WriteFile(file, []byte(strings.Replace(string(b), extdir.Interface, number, 1)), 0o600); err != nil {
+		if err := os.WriteFile(file, []byte(strings.Replace(c.text, extdir.Interface, c.number, 1)), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if o := run(context.Background(), reply(), env); o.End != extform.Later || o.Reason != why {
-			t.Errorf("%s: %+v", number, o)
+		if o := run(context.Background(), task, env); o.End != extform.Later || o.Reason != c.why {
+			t.Errorf("%s: %+v", name, o)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(lay.ExtensionData("ci"), "started")); err == nil {

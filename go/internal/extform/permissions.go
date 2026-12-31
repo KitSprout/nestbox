@@ -1,6 +1,7 @@
 package extform
 
 import (
+	"slices"
 	"strings"
 
 	"nestbox/internal/decl"
@@ -37,7 +38,11 @@ func Permissions(m *manifest.Manifest) []string {
 	}
 	if m.Messages != nil {
 		say(manifest.MessagesCapability, 0, "send", m.Messages.Send)
-		say(manifest.MessagesCapability, 1, "takes", takesText(m))
+		line := 1
+		if !slices.ContainsFunc(m.Messages.Subscribe, func(t manifest.Take) bool { return len(t.Run) > 0 }) {
+			line = 2 // its background service takes them, or its own program asks
+		}
+		say(manifest.MessagesCapability, line, "takes", takesText(m))
 	}
 	if m.Inbox != nil {
 		if len(m.Inbox.Schemes) == 0 {

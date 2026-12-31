@@ -368,7 +368,9 @@ func TestAProgramLooksAfterTheEventsOfItsExtension(t *testing.T) {
 	}
 	w.wantGiven("made unread", "alarm folder_down web open")
 	// A failed one is listed.
-	w.ends = func(handover.Task) extform.Outcome { return extform.Outcome{End: extform.Fault, Reason: "no such number"} }
+	w.ends = func(handover.Task) extform.Outcome {
+		return extform.Outcome{End: extform.Fault, Reason: "no such number"}
+	}
 	w.up("web")
 	w.h.Advance(time.Minute)
 	if got, l := x.list(`{}`); len(got) != 1 || !strings.HasSuffix(got[0], " failed") || l.Rows[0].Kind != "event" {

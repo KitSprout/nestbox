@@ -56,6 +56,7 @@ Commands:
   api inbox-reply --message-id <id> --text <text>  answer a message for an extension
   api config  show an extension's program what you chose for it
   api targets --scheme <scheme> --targets <json>  register whom an inbox extension reaches
+  api poll  give an extension's program the items that wait for it
   api ack --id <id> --outcome <done|later|failed>  say what became of what an extension was handed
   install  set up nestbox on this host
   uninstall  remove nestbox from this host

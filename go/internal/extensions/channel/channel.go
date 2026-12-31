@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -87,13 +88,19 @@ type line struct {
 	told    []byte // the configuration that the program has
 	// stopping: it was told that it is about to be stopped.
 	stopping bool
-	handed   map[string]*handed
+	// away: a line did not reach the keeper; window is how many items it was told it may have.
+	away   bool
+	window int
+	handed map[string]*handed
+	given  int // how many things it was handed
 }
 
 // handed is something that the program was handed and has said nothing of.
 type handed struct {
 	done func(extform.Outcome)
 	late *core.Timer
+	item bool // an item of the inbox
+	nth  int  // which of the things that it was handed
 }
 
 // waiting is something that waits for the channel to open.
@@ -202,8 +209,14 @@ func (x *Channels) end(l *line, p ipc.ServiceProc) {
 	if l.stopping || p.Asked || p.State == ipc.StateRunning {
 		o = extform.Outcome{End: extform.Later, Reason: "its background service was stopped"}
 	}
-	for id := range l.handed {
-		l.finish(id, o)
+	first := true
+	for _, id := range slices.SortedFunc(maps.Keys(l.handed), func(a, b string) int { return l.handed[a].nth - l.handed[b].nth }) {
+		of := o
+		if l.handed[id].item { // the oldest one has the fault, so that one that ends the program each time does not hold up the rest
+			of.Never = o.End == extform.Later || !first
+			first = false
+		}
+		l.finish(id, of)
 	}
 }
 
@@ -228,7 +241,7 @@ func (x *Channels) greet(l *line) {
 		x.greetAt(l, x.c.Now().Add(ack.Wait(l.tries)))
 		return
 	}
-	l.told, l.greeted = known(cfg), true
+	l.told, l.greeted, l.window = known(cfg), true, window
 	x.write(l, envelope.Envelope{Type: envelope.TypeHello.Name, ID: l.hello, Body: &envelope.Hello{Nestbox: x.c.Version(), Host: &envelope.Host{Name: x.c.Host()},
 		Window: window, Config: cfg}}, nil)
 	if !x.here(l) {
@@ -333,6 +346,9 @@ func (x *Channels) wrote(m ipc.Message) (asks bool) {
 	case *envelope.Hello:
 		x.greeted(l, e.ID)
 	case *envelope.Ack:
+		if l == nil && body.Outcome != envelope.OutcomeDone {
+			return false // its run has ended, and with that what it had was given back
+		}
 		known, _ := x.host.Acknowledged(name, e.ID, ack.SaidOf(body)) // one not kept: it is handed over again
 		if f := x.flowOf(name); !known && (f.unasked.IsZero() || x.c.Now().Sub(f.unasked) >= strayWait) {
 			f.unasked = x.c.Now()
@@ -519,7 +535,33 @@ func (x *Channels) Stays(name string) {
 	if l := x.of[name]; l != nil && l.stopping {
 		l.stopping = false
 		x.Changed(name)
+		x.host.Opened(name) // what was kept back goes on
 	}
+}
+
+// Room is how many items the program of the extension name may have at once, as it was told;
+// 0 while it takes nothing.
+func (x *Channels) Room(name string) int {
+	if l := x.of[name]; l != nil && l.open && !l.stopping && !l.away {
+		return l.window
+	}
+	return 0
+}
+
+// awayWait is how long nothing is handed to a program after the keeper could not be reached.
+const awayWait = strayWait
+
+// missed notes that a line for l did not reach the keeper, and has what waits go on later.
+func (x *Channels) missed(l *line) {
+	if l.away {
+		return
+	}
+	l.away = true
+	x.c.At(x.c.Now().Add(awayWait), core.Act, "extensions.keeper_away", func() {
+		if l.away = false; x.here(l) && l.open {
+			x.host.Opened(l.name)
+		}
+	})
 }
 
 // Mute says whether the program of the extension name did not answer in time.
@@ -557,7 +599,8 @@ func (x *Channels) Hand(name string, e envelope.Envelope, limit time.Duration, d
 		later("its background service is being stopped")
 		return
 	}
-	h := &handed{done: done}
+	l.given++
+	h := &handed{done: done, item: e.Type == envelope.TypeItem.Name, nth: l.given}
 	l.handed[e.ID] = h
 	h.late = x.c.At(x.c.Now().Add(limit), core.Act, "extensions.handed", func() {
 		l.finish(e.ID, extform.Outcome{End: extform.Fault, Reason: "its background service did not say what became of it within " + limit.String()})
@@ -566,11 +609,14 @@ func (x *Channels) Hand(name string, e envelope.Envelope, limit time.Duration, d
 		o := extform.Outcome{End: extform.Later, Reason: "its background service does not read its channel"}
 		switch code {
 		case ipc.CodeNoChannel:
-			o.Reason = "its background service has ended"
+			o.Reason, o.Never = "its background service has ended", h.item
 		case ipc.CodeLineTooLong, ipc.CodeBadLine:
 			o = extform.Outcome{End: extform.Fault, Reason: "it is too long for the channel of its background service"}
-		case ipc.CodeNotSent:
-			o.Reason = "it could not be written to its background service"
+		case ipc.CodeNotSent, ipc.CodeNoKeeper:
+			o.Reason, o.Never = "it could not be written to its background service", h.item
+		}
+		if o.Never {
+			x.missed(l)
 		}
 		l.finish(e.ID, o)
 	})

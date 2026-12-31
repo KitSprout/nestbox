@@ -38,8 +38,8 @@ type Options struct {
 	WaitingAfter time.Duration
 	// SenderOnly: the entry is told only from whom a message is.
 	SenderOnly bool
-	// Handing are the messages that are being handed to an extension's program, by it.
-	Handing map[string]string
+	// Handing hands the messages for extensions over, and knows how each goes.
+	Handing *handover.Service
 	// NewSessions is how many new sessions work on their messages at a time, NotBefore, by
 	// folder, when one can be tried there again.
 	NewSessions int
@@ -107,7 +107,7 @@ func Read(o Options, tx *store.Tx, open []reach.State, suppose func(*plan.Input)
 	v.In = plan.Input{Now: now, Zone: time.Local, Account: o.C.Facts().Account(),
 		Waits:   plan.Waits{Ack: coredecl.DeliveryAckWait, Retry: o.Retry, Lost: o.Lost, Limit: LostRetry, PassOver: reach.PassOver, Settle: settle, Resume: coredecl.ResumeWindow},
 		Folders: map[string]plan.Folder{}, WaitingAfter: o.WaitingAfter,
-		Handing: plan.Handing{Running: o.Handing, Parallel: handover.Parallel}}
+		Handing: o.Handing.Handing()}
 	v.In.NewSessions, v.In.Heard = o.NewSessions, o.Heard
 	for _, a := range core.Opened(o.C).BeingOpened() {
 		v.In.Opening = append(v.In.Opening, parties.WithoutHost(a))
@@ -144,13 +144,19 @@ func Read(o Options, tx *store.Tx, open []reach.State, suppose func(*plan.Input)
 	}
 	for _, r := range list {
 		v.Messages[r.ID] = r
-		v.In.Messages = append(v.In.Messages, messageOf(r, addressOf, func(id string) bool { return own[id] }))
+		p := messageOf(r, addressOf, func(id string) bool { return own[id] })
+		if p.Extension != "" {
+			if p.Way, v.In.Handing.Room[p.Extension], err = o.Handing.Way(tx, r, p.Extension, w.Hosts); err != nil {
+				return nil, err
+			}
+		}
+		v.In.Messages = append(v.In.Messages, p)
 	}
 	for _, r := range v.Rows {
 		if r.Kind == plan.KindQuestion && r.Stage == stageAnswered {
 			continue // of an earlier version; what came of it stands with the message
 		}
-		row := plan.Row{Message: r.Message, Session: addressOf(r.Receiver), Kind: r.Kind, Stage: plan.Stage(r.Stage), At: r.At, Next: r.Next, OneLine: r.OneLine, New: r.New, Unseen: r.Unseen}
+		row := plan.Row{Message: r.Message, Session: addressOf(r.Receiver), Kind: r.Kind, Stage: plan.Stage(r.Stage), At: r.At, Next: r.Next, OneLine: r.OneLine, New: r.New, Unseen: r.Unseen, PutOff: r.PutOff}
 		if row.Kind == plan.KindQuestion && r.Stage == "" {
 			row.Stage = plan.Sent
 		}

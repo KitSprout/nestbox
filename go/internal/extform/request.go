@@ -1,6 +1,9 @@
 package extform
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 // OpRequest is what an extension's program asks of nestbox by nestbox api: one envelope of
 // the contract, whatever its type.
@@ -12,6 +15,8 @@ type RequestArgs struct {
 	Credential string `json:"credential"`
 	// Request is the envelope as the extension wrote it.
 	Request json.RawMessage `json:"request"`
+	// Began is when whoever makes it began to ask.
+	Began time.Time `json:"began,omitzero"`
 }
 
 // RequestReply is the answer, also to a request that is refused.

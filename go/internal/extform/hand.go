@@ -46,7 +46,11 @@ type Outcome struct {
 	End    End
 	Reason string
 	// Unready: nothing was run, since the extension cannot be run now.
-	Unready bool
+	// Elsewhere: it could be, and takes this otherwise than by a program that is run for it.
+	Unready, Elsewhere bool
+	// Never: it was given back without the extension having had the chance to say anything,
+	// as when nestbox stopped its background service. It counts as never given.
+	Never bool
 }
 
 // Said is the outcome as the contract has it, of a thing that the extension still takes.

@@ -1,7 +1,6 @@
 package manifest
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 
@@ -19,7 +18,7 @@ var (
 		Name: "messages",
 		Doc:  "It writes messages into the inbox, is given what it takes from there, or both.",
 		Permission: []string{"Sends messages into the inbox, for the folders you choose below: {send}",
-			"Gets from the inbox, by running its program: {takes}"},
+			"Gets from the inbox, by running its program: {takes}", "Gets from the inbox: {takes}"},
 		Rows: []decl.ExtensionRow{
 			{Label: "Sends messages to", Takes: "folders, the entry one of them", Default: "none: one has to be ticked", Writes: "messages.folders", When: "with `send`"},
 			{Label: "Message delivery", Takes: "`Manual`, `Next turn`, `Automatic`, `Scheduled`, `Ask first`", Default: "`Manual`", Writes: "messages.deliver.way", When: "with `send`"},
@@ -86,22 +85,8 @@ type capability struct {
 // in the tests of how an extension that asks for one rests: there may be none for a while.
 var StandIn string
 
-// messagesWait are the parts of the messages that are not run yet: a program is run for an
-// item of the inbox, and nothing else.
-func (m *Manifest) messagesWait() (parts []string) {
-	const entries = "messages.subscribe "
-	some := func(part string, is func(t Take) bool) {
-		if slices.ContainsFunc(m.Messages.Subscribe, is) {
-			parts = append(parts, entries+part)
-		}
-	}
-	some("without run", func(t Take) bool { return len(t.Run) == 0 })
-	some("beside a service's channel", func(t Take) bool { return len(t.Run) > 0 && m.channel() })
-	return parts
-}
-
 var capabilities = []capability{
-	{of: MessagesCapability, has: func(m *Manifest) bool { return m.Messages != nil }, drop: func(m *Manifest) { m.Messages = nil }, waits: (*Manifest).messagesWait},
+	{of: MessagesCapability, has: func(m *Manifest) bool { return m.Messages != nil }, drop: func(m *Manifest) { m.Messages = nil }},
 	{of: InboxCapability, has: func(m *Manifest) bool { return m.Inbox != nil }, drop: func(m *Manifest) { m.Inbox = nil },
 		needs: "messages", why: (*Manifest).inboxLacks},
 	{of: FetchCapability, has: func(m *Manifest) bool { return m.Fetch != nil }, drop: func(m *Manifest) { m.Fetch = nil },

@@ -116,7 +116,7 @@ func TestAChannelOpensWithAHelloAndAnswersWhatItsProgramAsks(t *testing.T) {
 	id := lines[0]["id"].(string)
 	w.wrote(says("hello", id, ""), says("hello", id, ""), says("config", "c1", ""), says("poll", "p1", ""))
 	got := w.heard()
-	if len(got) != 2 || got[0]["id"] != "c1" || got[0]["error"] != nil || got[0]["name"] != "pinger" || got[1]["id"] != "p1" || got[1]["error"].(map[string]any)["code"] != "unknown_operation" {
+	if len(got) != 2 || got[0]["id"] != "c1" || got[0]["error"] != nil || got[0]["name"] != "pinger" || got[1]["id"] != "p1" || got[1]["error"].(map[string]any)["code"] != "not_allowed" {
 		t.Errorf("answered: %v", got)
 	}
 }
