@@ -257,6 +257,7 @@ func (m *Module) onSignal(s core.Signal) {
 		if cv == nil || cv.state == stateFolderRemoved {
 			return nil // it is about to be stopped, or has been: its last hooks come after the removal
 		}
+		late := lateSignal(cv, s.Event, activity.SignalTime(sig, now))
 		users := hooktext.FromUserAfter(sig.Prompt, cv.tr.Box == activity.BoxAnswered || cv.tr.Box == activity.BoxShown)
 		cv.tr = activity.Apply(cv.tr, sig, now)
 		runEnded := cv.tr.RunEndedAt
@@ -270,7 +271,11 @@ func (m *Module) onSignal(s core.Signal) {
 		if sig.Transcript != "" {
 			cv.transcript = sig.Transcript
 		}
+		if cv.tr.BackendGone = cv.tr.BackendGone && late; late {
+			cv.tr = activity.Gone(cv.tr, now)
+		}
 		switch {
+		case late:
 		case s.Event == "SessionEnd" && sig.Reason != "clear" && sig.Reason != "resume":
 			cv.state = stateEnded
 			cv.endedAt = activity.SignalTime(sig, now)

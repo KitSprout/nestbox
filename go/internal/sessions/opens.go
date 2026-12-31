@@ -47,14 +47,14 @@ const goneKeep = 5 * time.Minute
 const idleListed = 3
 
 type goneSession struct {
-	id       string
-	at       time.Time
-	archived bool // its files say it was archived: its exit is no failure
+	id   string
+	at   time.Time
+	over bool // its files say that it was archived, or that the backend has it no more: its exit is no failure
 }
 
 // noteGone keeps a registered session's process end for a while.
-func (m *Module) noteGone(folder, id string, at time.Time, archived bool) {
-	m.gone[folder] = append(m.gone[folder], goneSession{id: id, at: at, archived: archived})
+func (m *Module) noteGone(folder, id string, at time.Time, over bool) {
+	m.gone[folder] = append(m.gone[folder], goneSession{id: id, at: at, over: over})
 }
 
 // takeOpens raises session_open_failed for the lines that say a session
@@ -78,8 +78,8 @@ func (m *Module) takeOpens(opens map[string][]files.OpenLine) {
 				continue
 			}
 			switch g, ok := m.diedNear(folder, l.At); {
-			case ok && g.archived:
-				m.c.Log().Info("sessions.open", "an archived session's process exited", "folder", folder, "session", g.id)
+			case ok && g.over:
+				m.c.Log().Info("sessions.open", "the process of a session that is archived or gone exited", "folder", folder, "session", g.id)
 			case ok:
 				id := g.id
 				if m.died(folder, id, l.At) {
@@ -122,6 +122,12 @@ func (m *Module) exitOf(folder string, l files.OpenLine) {
 			"session", l.Session)
 		if cv != nil {
 			m.archive(cv)
+		}
+	case !l.Gone.IsZero() && (cv != nil || m.recorded(l.Session)):
+		m.c.Log().Info("sessions.open", "the process of a session that the backend has no more exited", "folder", folder,
+			"session", l.Session)
+		if cv != nil && !m.noProcess(cv.id).IsZero() {
+			m.judgeGone(cv, l.Gone)
 		}
 	case cv != nil || m.recorded(l.Session):
 		if m.died(folder, l.Session, l.At) {

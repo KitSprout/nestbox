@@ -377,6 +377,7 @@ type OpenLine struct {
 	// debug log when Session is known, else the service's.
 	Session  string
 	Refused  bool
+	Gone     time.Time // when that log said that the backend has the session no more, else zero
 	Cause    string
 	DebugLog string
 }
@@ -468,6 +469,7 @@ func (s *ServiceLog) note(text string) (OpenLine, bool) {
 			s.exit = exitLine{}
 			o.Session, o.DebugLog = e.session, filepath.Join(filepath.Dir(s.Path), claudetext.SessionLogName(e.session))
 			o.Refused = Archived([]string{o.DebugLog}, s.named[e.session], e.start)
+			o.Gone = GoneAt([]string{o.DebugLog}, e.start)
 			o.Cause = lastError(o.DebugLog, e.start)
 		}
 		return o, true

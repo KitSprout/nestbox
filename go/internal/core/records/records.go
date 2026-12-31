@@ -64,7 +64,7 @@ type SessionRecord struct {
 	Created time.Time
 	Updated time.Time
 	// Ended is when it ended, zero while it runs; Gone says that it does not
-	// come back: it was archived, or its folder was removed.
+	// come back: it was archived, the backend has it no more, or its folder was removed.
 	Ended time.Time
 	Gone  bool
 	// NoProcess is since when an active session is known to have no process: the last one
