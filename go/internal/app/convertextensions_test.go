@@ -232,3 +232,39 @@ func TestAConversionDropsAndTakesUpNothingTheUserDidNotSee(t *testing.T) {
 		}
 	}
 }
+
+// What was allowed for sessions opened by hand by a tick of its own is named in the record,
+// and told where the action is allowed nowhere without it.
+func TestATickForSessionsOpenedByHandIsNamedInTheRecord(t *testing.T) {
+	t.Parallel()
+	lay := releaseLocation(t, "0.4.1")
+	b, err := os.ReadFile(lay.ExtensionRecord("mail"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	putFile(t, lay.ExtensionRecord("mail"), strings.Replace(string(b), `"allowed": {`, `"allowed": {"send": {"by_hand": true}, "list": {"all": true}, "never": {},`, 1))
+	s := newSwitching(lay)
+	j := save(t, s)
+	atStage(t, lay, j, switchlog.StageConvert)
+	if err := s.run(ctx, switchlog.StageConvert, lay.SwitchJournal()); err != nil {
+		t.Fatal(err)
+	}
+	lines, err := switchlog.ReadRecord(lay, j.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range lines {
+		if l.What == "extensions/*/record.json" && l.Entry == "mail" {
+			got = append(got, fmt.Sprintf("%v %s", l.Tell, l.Text))
+		}
+	}
+	const now, was = "which count as sessions of their folder now", " of the extension mail was "
+	if want := []string{
+		`false The action "drop"` + was + `also allowed in sessions you open by hand, ` + now + `; it is allowed in every session.`,
+		`false The action "fetch"` + was + `also allowed in sessions you open by hand, ` + now + `; it is allowed in the sessions of web.`,
+		`true The action "send"` + was + `allowed only in sessions you open by hand, ` + now + `; it is allowed nowhere until you choose with 'nestbox extensions set mail'.`,
+	}; !slices.Equal(got, want) {
+		t.Errorf("the record has\n%s", strings.Join(got, "\n"))
+	}
+}
