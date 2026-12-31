@@ -334,7 +334,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Details: "A session can write to a folder or to another session on the same host. The message waits here, on " +
 				"disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and " +
 				"`answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no " +
-				"session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not " +
+				"session is certain for it, its session is archived or has ended, you put it off at the question, its turn ended early, its session did not " +
 				"say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is " +
 				"for. TEXT holds its title, where its sender gave it one, and its first words; `nestbox inbox read` shows " +
 				"all of it.\n\n" +

@@ -72,6 +72,8 @@ them, are tools here too, named `ext_<extension>_<command>`. One that takes mess
 as `extension:<name>`. Where an inbox extension is installed, `inbox_targets` lists the people and others that a session can
 write to, such as `person:amy`; it does not list the extensions themselves. To see which extensions there are and why one does not work, run `nestbox extensions` in a
 shell; with `--json`, `choices.messages.senders` says who may write to one, and is null where it takes no messages. Adding, updating and changing them is a change like any other: in the entry session or in a terminal.
+An extension's background service is turned off with `nestbox extensions stop <name>` and on with `nestbox extensions start <name>`, in the user's own terminal, or by a change in the entry session; off, it stays off over
+restarts and updates.
 
 Two reference files lie beside this one. Read [events.md](events.md) when you need an event's meaning, what stops
 working meanwhile or when it closes (for example, how urgent a `hook_broken` is), and [limits.md](limits.md) when a

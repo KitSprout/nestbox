@@ -176,7 +176,9 @@ The same program runs from a terminal and from a session. In a session:
 - Tag each version `vX.Y.Z`, equal to the manifest's `version`, and set `needs.nestbox` to the lowest Nestbox it
   needs.
 - An update keeps the settings and the user's choices for actions. A new action or a new setting without a default is
-  asked; a command renamed or turned into another kind loses its choice. Keep command names stable.
+  asked, and so is an action or a change that became a query, since Claude can run that in every conversation; an update
+  that Nestbox makes by itself waits for the user there. A command renamed or turned into another kind loses its choice. Keep
+  command names stable.
 - The data folder is copied before an update, and `--back` brings the copy back with the previous version. A new
   version that changes its data's form should still read the old form, or convert it on its first run.
 

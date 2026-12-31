@@ -68,10 +68,10 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Command(decl.Command{Name: "extensions", Brief: "list the installed extensions",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions", Doc: "List the installed extensions and whether each can be used."},
-			{Line: "nestbox extensions -v", Doc: "Add what each extension said of how it stands, and for each background service since when it runs and its last lines, or how it last ended."},
+			{Line: "nestbox extensions -v", Doc: "Add what each extension said of how it stands, and for each background service since when it runs and its last lines, how it last ended, or that it is off."},
 		},
 		Synopsis: "nestbox extensions [-v]",
-		Flags:    []decl.Flag{{Name: "v", Short: true, Doc: "add what each extension said of how it stands, and each background service's last lines, or how it last ended"}},
+		Flags:    []decl.Flag{{Name: "v", Short: true, Doc: "add what each extension said of how it stands, and each background service's last lines, how it last ended, or that it is off"}},
 		Kind:     decl.CommandQuery, Op: extform.OpList, Group: "extensions", JSON: extform.Listing{}, Schema: 3,
 		Verbose: []string{"rows.previous_version", "rows.docs", "rows.skipped", "rows.inbox", "rows.commands.help", "rows.commands.examples", "rows.report.next_at", "rows.fetch.next_at",
 			"rows.service.reason", "rows.service.since", "rows.service.restarts", "rows.service.last_end", "rows.service.memory_mb", "rows.service.logs_mb", "rows.service.log"},
