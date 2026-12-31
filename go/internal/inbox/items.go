@@ -163,6 +163,8 @@ func (s itemSide) Waits(tx *store.Tx, t handover.Task) error {
 // handOutEvents gives the extensions what opened and ended of nestbox's events since it was
 // looked last. Where that fails it is tried again: nothing is marked then.
 func (m *Module) handOutEvents() {
+	m.events.Stop()
+	m.events = nil
 	var changed, known bool
 	err := m.c.Tx(func(tx *store.Tx) (err error) {
 		changed, known, err = outgoing.HandOut(context.Background(), tx, m.c.Now(), m.c.Events(), core.Extensions(m.c), m.hand.Running())
@@ -172,7 +174,7 @@ func (m *Module) handOutEvents() {
 		m.c.Log().WarnErr("inbox.events", logx.Code(err, "db_write"), "the events could not be handed out to the extensions; it is tried again")
 	}
 	if err != nil || !known {
-		m.c.At(m.c.Now().Add(reach.Retry), core.Act, "inbox.events", m.handOutEvents)
+		m.events = m.c.At(m.c.Now().Add(reach.Retry), core.Act, "inbox.events", m.handOutEvents)
 		return
 	}
 	if changed {

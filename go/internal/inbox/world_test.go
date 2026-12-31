@@ -234,6 +234,8 @@ type opt struct {
 	rules    string            // rules.toml body
 	// hostClock has the clock be like a host's, which can be set back.
 	hostClock bool
+	// takes is how long the program for an item runs, on the clock.
+	takes time.Duration
 }
 
 // newWorld starts a warden over the inbox and the world, with folders notes
@@ -285,7 +287,12 @@ func newWorldWith(t *testing.T, o opt, more ...core.Module) *world {
 	if folders == "" {
 		folders = "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
 	}
-	h := coretest.New(t, coretest.Options{Folders: []string{"notes", "web"}, HostClock: o.hostClock, Before: func(l layout.Layout) {
+	h := coretest.New(t, coretest.Options{Folders: []string{"notes", "web"}, HostClock: o.hostClock, WorkerTakes: func(worker string) time.Duration {
+		if strings.HasSuffix(worker, "handover") {
+			return o.takes
+		}
+		return 0
+	}, Before: func(l layout.Layout) {
 		write(t, l.HostSettings(), "schema = 2\n"+o.settings)
 		write(t, l.FolderSettings(), "schema = 2\n"+folders)
 		write(t, l.RulesSettings(), "schema = 2\n"+o.rules)

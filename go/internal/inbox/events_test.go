@@ -157,23 +157,33 @@ func TestAnEntryIsGivenTheStatesOfTheCodesThatItNames(t *testing.T) {
 // end alone.
 func TestAnEventThatEndedWhileItsOpeningWaitsIsNotToldOf(t *testing.T) {
 	t.Parallel()
-	w := started(t, opt{})
-	w.contract("alarm", "", bothEnds)
-	w.contract("opens", "", opening)
-	w.contract("ends", "", ending)
-	back := w.away("alarm", "opens", "ends")
-	w.down("notes")
-	w.down("web")
-	w.up("notes")
-	if n := len(w.items("unread")); n != 3 { // of web for two, and the end for the third
-		t.Errorf("%d items wait", n)
+	for entry, again := range map[string][]string{
+		bothEnds: {"alarm folder_down notes open", "alarm folder_down notes closed"},
+		opening:  {"alarm folder_down notes open"},
+	} {
+		w := started(t, opt{})
+		w.contract("alarm", "", entry)
+		back := w.away("alarm")
+		w.down("notes")
+		w.down("web")
+		w.up("notes")
+		if n := len(w.items("unread")); n != 1 {
+			t.Errorf("%d items wait", n)
+		}
+		back()
+		w.wantGiven("back", "alarm folder_down web open")
+		// Opened again, it is another event.
+		w.down("notes")
+		w.up("notes")
+		w.wantGiven("again", again...)
 	}
-	back()
-	w.wantGiven("back", "alarm folder_down web open", "opens folder_down web open", "ends folder_down notes closed")
-	// Opened again, it is another event.
+	w := started(t, opt{})
+	w.contract("ends", "", ending)
+	back := w.away("ends")
 	w.down("notes")
 	w.up("notes")
-	w.wantGiven("again", "alarm folder_down notes open", "opens folder_down notes open", "alarm folder_down notes closed", "ends folder_down notes closed")
+	back()
+	w.wantGiven("the end alone", "ends folder_down notes closed")
 }
 
 // The opening is with the program when the event ends: the end follows it where the program
@@ -187,20 +197,17 @@ func TestAnEventThatEndsWhileItsOpeningIsBeingHandedOver(t *testing.T) {
 		"taken":     {extform.Outcome{End: extform.Done}, []string{"alarm folder_down notes open", "alarm folder_down notes closed"}},
 		"not taken": {extform.Outcome{Reason: "offline"}, []string{"alarm folder_down notes open"}},
 	} {
-		w := started(t, opt{})
+		w := started(t, opt{takes: 10 * time.Second})
 		w.contract("alarm", "", bothEnds)
-		first := true
-		w.ends = func(tk handover.Task) extform.Outcome {
-			if !first {
-				return extform.Outcome{End: extform.Done}
-			}
-			first = false
-			w.c.Resolve(codeDown, "notes", "")
-			for w.h.W.RunPending() > 0 {
-			}
-			return c.end
-		}
+		w.ends = func(handover.Task) extform.Outcome { return c.end }
 		w.down("notes")
+		w.h.Advance(time.Second)
+		w.up("notes")
+		if n := len(w.items("unread")); n != 2 {
+			t.Errorf("%s: %d items while its program runs", name, n)
+		}
+		w.h.Advance(10 * time.Second)
+		w.ends = nil
 		w.h.Advance(time.Hour)
 		w.wantGiven(name, c.want...)
 		if n := len(w.items("unread")); n != 0 {
@@ -355,6 +362,21 @@ func TestAnEventsItemIsListedOnlyOnceItFailed(t *testing.T) {
 	if _, err := w.m.Reassign(id, "extension:alarm", inbox.Source{}, true); err == nil || !strings.Contains(err.Error(), "tells an extension of an event; it is handed to no other") {
 		t.Errorf("handed to another: %v", err)
 	}
+	// The user can hand it to a folder, where it is a message as any other.
+	other := started(t, opt{})
+	other.contract("alarm", "", bothEnds)
+	other.ends = w.ends
+	other.down("notes")
+	other.h.Advance(time.Minute)
+	moved := other.list(inbox.ListArgs{}).Messages[0].ID
+	if _, err := other.m.Reassign(moved, "web", inbox.Source{}, true); err != nil {
+		t.Fatal(err)
+	}
+	other.up("notes")
+	other.h.Advance(time.Hour)
+	if r := other.read(moved); r.State != "unclaimed" || r.To != "box/web" || len(other.list(inbox.ListArgs{}).Messages) != 2 {
+		t.Errorf("handed to a folder: %+v", r)
+	}
 	// Made unread by the user it is tried at once, and once it was taken no list has it.
 	w.ends = nil
 	w.mark(id, "unread")
@@ -406,4 +428,54 @@ func TestARemovedExtensionIsGivenNoEvent(t *testing.T) {
 	w.wantGiven("added again")
 	w.up("notes")
 	w.wantGiven("its end", "alarm folder_down notes closed")
+}
+
+// What was agreed to is of a number that this nestbox does not serve, as after going back from
+// a later one: what it asks for is kept for it, and what waits stays.
+func TestEventsWaitWhileTheAgreedManifestIsNotRunHere(t *testing.T) {
+	t.Parallel()
+	// Of one whose messages have a form that is not known here, what waits stays as well.
+	unread := started(t, opt{})
+	alarm := unread.contract("alarm", "", bothEnds)
+	unread.away("alarm")
+	unread.down("notes")
+	if err := coretest.ChangeExtension(unread.c.Layout(), alarm.name, func(r *extform.Row) { r.Manifest = `{"interface": 9, "messages": {"events": "all"}}` }); err != nil {
+		t.Fatal(err)
+	}
+	unread.changed("alarm")
+	if n := len(unread.items("unread")); n != 1 {
+		t.Errorf("a form that is not known: %d items wait", n)
+	}
+	w := started(t, opt{})
+	w.programs()
+	x := w.contract("alarm", "", bothEnds)
+	x.program("exit 7")
+	w.down("notes")
+	file := filepath.Join(x.dir, "nestbox-extension.json")
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agreed := func(text string) {
+		t.Helper()
+		write(t, file, text)
+		if err := coretest.ChangeExtension(w.c.Layout(), "alarm", func(r *extform.Row) { r.Manifest = text }); err != nil {
+			t.Fatal(err)
+		}
+		w.changed("alarm")
+	}
+	agreed(strings.Replace(string(b), `"interface": 2`, `"interface": 3`, 1))
+	w.down("web")
+	w.h.Restart()
+	if n := len(w.items("unread")); n != 2 {
+		t.Errorf("%d items wait", n)
+	}
+	x.program("exit 0")
+	w.handed = nil
+	agreed(string(b))
+	w.h.Advance(time.Minute)
+	w.wantGiven("once it runs", "alarm folder_down notes open", "alarm folder_down web open")
+	if n := len(w.items("read")); n != 2 {
+		t.Errorf("%d were taken", n)
+	}
 }

@@ -82,7 +82,7 @@ func DropEnded(ctx context.Context, tx *store.Tx, ev *events.Store, running map[
 		return false, err
 	}
 	for _, w := range list {
-		if w.about.State != manifest.StateOpen || w.with(running) || !over[w.event] {
+		if w.about.State != manifest.StateOpen || !over[w.event] {
 			continue
 		}
 		for _, o := range list {

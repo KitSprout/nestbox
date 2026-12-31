@@ -97,4 +97,51 @@ func TestAnEventThatAFolderGainedIsNamedByTheChangeThatTakesItUp(t *testing.T) {
 	if got := eventsOf(w); got != `{"disk_low":true,"folder_down":false,"memory_low":true}` {
 		t.Errorf("taken up: %s", got)
 	}
+	if p, e = w.propose(extform.KindSet, `{"extension":"alarm","choices":{"settings":{"tone":"c"},"messages":{"events":{"folder_down":true}}}}`); e != nil ||
+		!strings.HasPrefix(p.Statement, "Change 2 choices of alarm; it gets more events of nestbox.\n") {
+		t.Errorf("turned on beside another choice: %+v\n%s", e, p.Statement)
+	}
+}
+
+// An update that brings an event says so in its one sentence and has the row; one that brings
+// none says nothing of them, and what the user turned off stays off.
+func TestAnUpdateNamesTheEventsThatItBrings(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	tag := func(version, codes string) {
+		t.Helper()
+		r.tag(version, `, "messages": {"subscribe": [{"kind": "event", "code": [`+codes+`], "run": ["./go.sh"]}]}`)
+		file := filepath.Join(r.address()[len("file://"):], "v"+version, manifest.File)
+		b, err := os.ReadFile(file)
+		if err == nil {
+			err = os.WriteFile(file, []byte(strings.Replace(string(b), `"interface": 1`, `"interface": 2`, 1)), 0o600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	tag("1.0.0", alarmCodes)
+	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
+		installedOne(t, r)(lay)
+		if err := coretest.ChangeExtension(lay, "notes", func(r *extform.Row) {
+			r.Messages = &extform.Sending{Handling: extform.HandlingData, Events: map[string]bool{"folder_down": false}}
+			r.Manifest = alarmHead + alarmCodes + `]}]}}`
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	tag("1.1.0", alarmCodes+`, "memory_low"`)
+	p, e := w.propose(extform.KindUpdate, `{"extension":"notes"}`)
+	if e != nil || !strings.HasPrefix(p.Statement, "Update notes from version 1.0.0 to 1.1.0; it gets more events of nestbox.\n") ||
+		!strings.Contains(p.Statement, "\nGets these events: disk_low, memory_low\n") {
+		t.Fatalf("%+v\n%s", e, p.Statement)
+	}
+	id := w.must(extform.KindUpdate, `{"extension":"notes","choices":{"messages":{"events":{"memory_low":false}}}}`)
+	if s, m := w.state(id), w.row("notes").Messages; s.State != "applied" || m.GivenEvent("folder_down", "open") || m.GivenEvent("memory_low", "open") || !m.GivenEvent("disk_low", "open") {
+		t.Errorf("%+v %+v", s, m)
+	}
+	tag("1.2.0", alarmCodes+`, "memory_low"`)
+	if p, e = w.propose(extform.KindUpdate, `{"extension":"notes"}`); e != nil || strings.Contains(p.Statement, "event") {
+		t.Errorf("nothing new: %+v\n%s", e, p.Statement)
+	}
 }

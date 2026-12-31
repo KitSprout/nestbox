@@ -85,6 +85,8 @@ type Module struct {
 	// talking are the extensions that are there and have messages.
 	talking map[string]bool
 	runner  handover.Runner
+	// events is when it is tried again to hand out nestbox's events, where that failed.
+	events *core.Timer
 
 	drop string // the test build's folder of messages to write
 }
