@@ -1,6 +1,7 @@
 package inbox
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -392,6 +393,9 @@ func (m *Module) mark(call *core.Call, a MarkArgs) {
 				r.SetState(StateRead, by, m.c.Now(), "")
 			}
 			return nil, tables.SettleMessage(tx, r.ID) // it stays read, whatever becomes of a turn
+		}
+		if over, err := outgoing.Over(context.Background(), tx, m.c.Events(), *r); err != nil || over {
+			return refusedErr("Message %s tells an extension of an event that has ended since, so it is not handed over again.", r.ID), err
 		}
 		if opening, err := opensFor(tx, r.ID); err != nil || opening && r.State == StateUnread {
 			return nil, err // it waits for a session that is being opened, and needs no second one

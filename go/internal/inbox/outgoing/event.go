@@ -59,6 +59,9 @@ func HandOut(ctx context.Context, tx *store.Tx, now time.Time, ev *events.Store,
 	if err := ev.HandedOut(ctx, tx, due); err != nil {
 		return false, true, err
 	}
+	if !slices.ContainsFunc(due, func(d events.Due) bool { return d.End }) {
+		return changed, true, nil
+	}
 	dropped, err := DropEnded(ctx, tx, ev, running)
 	return changed || dropped, true, err
 }
@@ -95,6 +98,17 @@ func DropEnded(ctx context.Context, tx *store.Tx, ev *events.Store, running map[
 		}
 	}
 	return dropped, nil
+}
+
+// Over says whether the message tells an extension that an event opened which has ended since.
+func Over(ctx context.Context, tx *store.Tx, ev *events.Store, r stored.Record) (bool, error) {
+	e := eventOf(r)
+	if r.Kind != manifest.TakesEvent || !Is(r.Target) || e == nil || e.State != manifest.StateOpen {
+		return false, nil
+	}
+	id, _ := events.ID(e.ID)
+	over, err := ev.Over(ctx, tx, []int64{id})
+	return over[id], err
 }
 
 // DropNotGiven deletes the events that wait for an extension which is not given them any more:

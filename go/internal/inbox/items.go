@@ -278,7 +278,12 @@ func (m *Module) takeBack() {
 				return err
 			}
 		}
-		return outgoing.DropNotGiven(tx, x)
+		if err := outgoing.DropNotGiven(tx, x); err != nil {
+			return err
+		}
+		// One was with its extension when a warden ended, and so counts as never given.
+		_, err = outgoing.DropEnded(context.Background(), tx, m.c.Events(), m.hand.Running())
+		return err
 	})
 	if err != nil {
 		m.c.Log().WarnErr("inbox.handover", logx.Code(err, "db_write"), "the messages of a removed extension could not be taken back")

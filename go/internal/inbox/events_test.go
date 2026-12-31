@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/handover"
+	"nestbox/internal/inbox/outgoing"
 	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -403,10 +405,20 @@ func TestAnEventsItemIsListedOnlyOnceItFailed(t *testing.T) {
 	if r := other.read(moved); r.State != "unclaimed" || r.To != "box/web" || len(other.list(inbox.ListArgs{}).Messages) != 2 {
 		t.Errorf("handed to a folder: %+v", r)
 	}
+	w.up("notes")
+	w.handed = nil
+	if r := w.h.Call(coretest.Terminal(), false, inbox.OpMark, inbox.MarkArgs{ID: id, State: "unread"}); r.OK || !strings.Contains(r.Error.Message, "of an event that has ended since") {
+		t.Errorf("the opening of one that ended is handed over again: %+v", r)
+	}
+	w.down("notes")
+	w.h.Advance(3 * time.Minute)                          // behind the end of the one before, which fails first
+	for _, m := range w.list(inbox.ListArgs{}).Messages { // the newest, whose event is open
+		id = m.ID
+	}
 	// Made unread by the user it is tried at once, and once it was taken no list has it.
 	w.ends = nil
 	w.mark(id, "unread")
-	if w.state(id) != "read" || len(w.list(inbox.ListArgs{All: true}).Messages) != 0 {
+	if w.state(id) != "read" || slices.Contains(ids(w.list(inbox.ListArgs{All: true})), id) {
 		t.Errorf("%s, listed %+v", w.state(id), w.list(inbox.ListArgs{All: true}))
 	}
 }
@@ -434,8 +446,6 @@ func TestTheEventOfAFullInboxIsGivenOnce(t *testing.T) {
 	}
 }
 
-// While it cannot be said which extensions there are nothing is marked, and a removed one is
-// given nothing.
 func TestARemovedExtensionIsGivenNoEvent(t *testing.T) {
 	t.Parallel()
 	w := started(t, opt{})
@@ -504,4 +514,72 @@ func TestEventsWaitWhileTheAgreedManifestIsNotRunHere(t *testing.T) {
 	if n := len(w.items("read")); n != 2 {
 		t.Errorf("%d were taken", n)
 	}
+}
+
+// Nothing is marked while it cannot be said which extensions there are, nor where an item
+// could not be written, which is tried again.
+func TestNothingIsMarkedWhereNoItemCouldBeWritten(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{})
+	w.contract("alarm", "", bothEnds)
+	exec := func(q string) {
+		t.Helper()
+		if err := w.c.Tx(func(tx *store.Tx) error { _, err := tx.Exec(q); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TRIGGER no_room BEFORE INSERT ON inbox_messages BEGIN SELECT RAISE(ABORT, 'no room'); END`)
+	w.down("notes")
+	w.wantGiven("while nothing can be written")
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		changed, known, err := outgoing.HandOut(t.Context(), tx, w.c.Now(), w.c.Events(), notRead{core.Extensions(w.c)}, nil)
+		if due, _ := w.c.Events().Due(t.Context(), tx); changed || known || len(due) != 1 {
+			t.Errorf("not read yet: %v %v, %d due", changed, known, len(due))
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`DROP TRIGGER no_room`)
+	w.h.Advance(time.Minute)
+	w.wantGiven("once it can be", "alarm folder_down notes open")
+}
+
+type notRead struct{ installed.Known }
+
+func (notRead) Read() bool { return false }
+
+// The opening was with the program, the event ended, and then the warden: it counts as never
+// given, and both go.
+func TestAnEventThatEndedBeforeAStopOfTheWardenIsNotToldOfAfterIt(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{takes: 10 * time.Second})
+	w.contract("alarm", "", bothEnds)
+	w.down("notes")
+	w.h.Advance(time.Second)
+	w.up("notes")
+	w.h.Restart()
+	w.h.Advance(time.Hour)
+	w.wantGiven("after the start")
+}
+
+// What waits for an extension of events takes no room from the messages.
+func TestEventsTakeNoRoomInTheInbox(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{settings: "[inbox]\ncapacity = 2\n"})
+	w.contract("alarm", "", bothEnds)
+	w.away("alarm")
+	w.open("a", "notes", "1")
+	w.down("notes")
+	w.down("web")
+	w.mustSend("a", "web", "one")
+	last := w.mustSend("a", "web", "two")
+	if _, err := w.send("a", "web", "three"); err == nil {
+		t.Error("a third message is taken")
+	}
+	w.mark(last, "read")
+	if e := w.h.EventsOf("inbox_full"); len(e) != 1 || e[0].State != events.Closed {
+		t.Errorf("with room again: %+v", e)
+	}
+	w.mustSend("a", "web", "three")
 }

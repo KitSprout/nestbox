@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"nestbox/internal/store"
 )
@@ -17,7 +18,9 @@ type Due struct {
 
 // Due are the events of which something is still to be handed out, oldest first. For one that
 // has ended, Ended is when its cause cleared, also where it was acknowledged before: that time
-// is not stored, and is taken to be now, since what is due is handed out at once.
+// is not stored, and is taken to be now, since what is due is handed out at once. What to do is
+// left out where it names sessions, whose titles stand with their addresses: what is handed out
+// can leave the computer.
 func (s *Store) Due(ctx context.Context, tx *store.Tx) ([]Due, error) {
 	evs, err := query(ctx, tx, `WHERE `+due)
 	if err != nil || len(evs) == 0 {
@@ -31,11 +34,21 @@ func (s *Store) Due(ctx context.Context, tx *store.Tx) ([]Due, error) {
 			return nil, err
 		}
 		out[i] = Due{Event: ev, Opening: !opened, End: ev.over()}
+		if c, ok := s.codes[ev.Code].(*Code); ok && c.advisesSessions(ev.Fields) {
+			out[i].ToDo = ""
+		}
 		if ev.State == Acknowledged && ev.over() {
 			out[i].Ended = s.clk.Now().UTC()
 		}
 	}
 	return out, nil
+}
+
+// advisesSessions says whether what to do names addresses of the fields.
+func (c *Code) advisesSessions(fields map[string]string) bool {
+	return slices.ContainsFunc(c.forms, func(f Form) bool {
+		return slices.ContainsFunc(sayPart.FindAllStringSubmatch(f.ToDo, -1), func(m []string) bool { return m[2] == ":address" && fields[m[1]] != "" })
+	})
 }
 
 // over says whether the event's cause has cleared.

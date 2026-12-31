@@ -523,6 +523,10 @@ func TestItIsSaidThatSomethingIsDueOnlyWhereItIs(t *testing.T) {
 	is(2, "its cause cleared")
 	_, err4 := s.Resolve(ctx, codeDown, "web", "")
 	is(2, "nothing to clear")
+	_, err5 := s.Emit(ctx, codeDown, events.Occurrence{Folder: "web", What: "web is down."})
+	_, err6 := e.newStore(t, "studio").Emit(ctx, codeDown, events.Occurrence{Folder: "web", What: "web is down."})
+	err = errors.Join(err, err5, err6, s.SetHost(ctx, "studio"))
+	is(4, "ended by a rename of the host")
 	if err := errors.Join(err, err2, err3, err4); err != nil {
 		t.Fatal(err)
 	}
@@ -951,5 +955,20 @@ func TestClosingFindsOnlyThisHostsEvents(t *testing.T) {
 	}
 	if got := ids(e.open(t)); !slices.Equal(got, []int64{theirs}) {
 		t.Errorf("open %v: closing %d must leave the other host's %d", got, mine, theirs)
+	}
+}
+
+// Titles of sessions stand in what to do, for the user: they are not handed out.
+func TestWhatIsHandedOutNamesNoSessionByItsTitle(t *testing.T) {
+	full := events.Define("session_open_failed", events.Action, events.Says("", "Service full.", "Close idle sessions, such as {idle:address}."), events.Says("none", "Service full.", "Close idle sessions."))
+	e := newEnvWith(t, full)
+	e.emit(t, full, events.Occurrence{Folder: "web", Fields: map[string]string{"idle": "mini/web/3 (Pay :) roll, Jane)"}})
+	e.emit(t, full, events.Occurrence{Folder: "api", Form: "none"})
+	due := e.given(t, "session_open_failed web opening", "session_open_failed api opening")
+	if a, b := due[0].Text(), due[1].Text(); a != "Service full." || b != "Service full: close idle sessions." {
+		t.Errorf("handed out: %q, %q", a, b)
+	}
+	if ev := e.open(t)[0]; !strings.Contains(ev.Text(), "Jane") {
+		t.Errorf("the user sees %q", ev.Text())
 	}
 }

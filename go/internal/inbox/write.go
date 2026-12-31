@@ -460,6 +460,10 @@ func (m *Module) makeRoom(tx *store.Tx, now time.Time) (full bool, others int, e
 	if n < capacity {
 		return false, 0, nil
 	}
+	own, err := tables.CountOfEvents(tx, "")
+	if n -= own; err != nil || n < capacity {
+		return false, 0, err
+	}
 	gone, err := tables.DeleteEnded(tx, n-capacity+1, now, ended...)
 	if err != nil {
 		return false, 0, err
@@ -488,11 +492,18 @@ func (m *Module) openFull() {
 // closeFullIfRoom closes inbox_full once fewer messages than the capacity are
 // unread; ended ones are cleared when room is needed.
 func (m *Module) closeFullIfRoom() {
-	var n int
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { n, err = tables.CountIn(tx, StateUnread); return }); err != nil {
+	n, capacity := 0, keyCapacity.Get(m.c.Settings())
+	if err := m.c.Tx(func(tx *store.Tx) (err error) {
+		if n, err = tables.CountIn(tx, StateUnread); err == nil && n >= capacity {
+			own := 0
+			own, err = tables.CountOfEvents(tx, StateUnread)
+			n -= own
+		}
+		return err
+	}); err != nil {
 		return
 	}
-	if n < keyCapacity.Get(m.c.Settings()) {
+	if n < capacity {
 		m.c.Resolve(codeFull, "", "")
 	}
 }

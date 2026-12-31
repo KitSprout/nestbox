@@ -767,7 +767,7 @@ It has a page, which `nestbox <name> open` opens in the browser.
 
 The codes an entry of the kind `event` can name; [events.md](events.md) says what each means. They are part of the contract: codes are only added, and one that Nestbox no longer raises is still taken, with a remark of `nestbox extensions check`. The codes of the kind `record` in events.md never open and are not taken. For `folder_recovered`, take `folder_down` with `state` `closed`, and for `hook_recovered` likewise `hook_broken`.
 
-An event is `closed` once its cause has cleared, whether the user marked it handled before or not: marking it is not its end, and a code that only that closes gives no `closed`. The user turns single events off in the row `Gets these events`; what waits of one goes then. The extension is given what opens and what ends from the time it was added or the event was turned on, the end of an event already open included. An event that ended while its opening still waits, as while the outside is away, is told of by neither. An item of an event stands in `nestbox inbox` only once it is `failed`.
+An event is `closed` once its cause has cleared, whether the user marked it handled before or not: marking it is not its end, and a code that only that closes gives no `closed`. `account_changed` alone ends by it, since marking it accepts the account. The user turns single events off in the row `Gets these events`; what waits of one goes then. The extension is given what opens and what ends from the time it was added or the event was turned on, the end of an event already open included. An event that ended while its opening still waits, as while the outside is away, is told of by neither. An item of an event stands in `nestbox inbox` only once it is `failed`.
 
 <!-- generated: event codes -->
 
@@ -882,7 +882,7 @@ An item has a `kind`. The manifest says which kinds the extension takes, and a n
 
 <!-- end: item kinds -->
 
-A message to a target of the extension says neither from which session nor from which folder it comes, and its answer finds the session by `reply_to`. An event's `text` stands on its own: the computer, the folder where it has one, and what happened, or at its end that it ended and since when it had been open. Sessions write to the extension itself as `extension:<name>`, also where it has an `inbox`. A session, or the user, can hand a message over to it that was for somebody else: that is a `message` as well, and `from` is who wrote it.
+A message to a target of the extension says neither from which session nor from which folder it comes, and its answer finds the session by `reply_to`. An event's `text` stands on its own: the computer, the folder where it has one, and what happened, without what to do where that would name sessions by their titles, or at its end that it ended and since when it had been open. Sessions write to the extension itself as `extension:<name>`, also where it has an `inbox`. A session, or the user, can hand a message over to it that was for somebody else: that is a `message` as well, and `from` is who wrote it.
 
 A program that is run for an item reads the envelope on standard input. The main fields are variables too: `NESTBOX_EXT_ITEM_ID`, `NESTBOX_EXT_ITEM_KIND`, `NESTBOX_EXT_ITEM_TEXT`, `NESTBOX_EXT_ITEM_FROM`, `NESTBOX_EXT_ITEM_STATE` and, of an event, `NESTBOX_EXT_ITEM_CODE` and `NESTBOX_EXT_ITEM_FOLDER`, each only where the item has the field; a very long text is on standard input alone.
 
