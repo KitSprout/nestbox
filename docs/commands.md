@@ -531,7 +531,9 @@ $ nestbox api inbox-reassign --extension notes --message-id msg-01JF5Z8Q3V7M2K4N
 
 Answer a message for the extension. The answer goes where the message came from.
 
-It is a message whose receiver the extension is, or one of its targets; any other is not found. With `-` as its text, `--text` reads the text from standard input.
+It is a message whose receiver the extension is, or one of its targets; any other is not found.
+
+With `-` as its text, `--text` reads the text from standard input.
 
 The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
 
