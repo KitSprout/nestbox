@@ -190,10 +190,11 @@ class Relay(unittest.TestCase):
         e = self.hear("progress")
         self.assertEqual((e["message_id"], e["state"], e["note"]), ("msg-1", "read", "on her phone"))
         self.done(e)
-        one, two = self.hear("send"), self.hear("send")
+        one = self.hear("send")
         self.assertEqual({k: v for k, v in one.items() if k not in ("protocol", "type", "id")},
                          {"from": "person:amy", "sender": {"title": "Amy", "device": "laptop"}, "title": "Hello", "text": "hi", "to": "notes", "source_msg_id": "amy/srv-1"})
         self.done(one)
+        two = self.hear("send")
         # A folder that is not there: written again without it, with a line saying so.
         self.assertEqual(two["to"], "gone")
         self.done(two, "not_allowed")
@@ -220,6 +221,35 @@ class Relay(unittest.TestCase):
         self.tell("notice", "n-2", what="stopping")
         self.assertEqual(self.p.wait(timeout=20), 0)
         self.assertTrue(os.path.exists(os.path.join(self.dir, "in", "done", "1.json")))
+
+    def test_what_is_refused_for_now_is_asked_for_once_in_a_look(self):
+        for i in range(5):
+            self.write("in/%d.json" % i, {"from": "amy", "text": "hi", "id": str(i)})
+        self.start(every=3)
+        self.opened()
+        for code in ("rate", "capacity"):
+            self.done(self.hear("send"))
+            e = self.hear("send")
+            self.done(e, code, retry=True)
+            with self.assertRaises(queue.Empty):  # none of the rest, until the next look
+                self.said.get(timeout=1)
+        ids = []
+        for _ in range(3):
+            e = self.hear("send")
+            ids.append(e["source_msg_id"])
+            self.done(e)
+        self.assertEqual(ids, ["amy/2", "amy/3", "amy/4"])
+
+    def test_one_that_nestbox_failed_with_holds_up_none_of_the_others(self):
+        self.write("in/1.json", {"from": "amy", "text": "a", "id": "1"})
+        self.write("in/2.json", {"from": "amy", "text": "b", "id": "2"})
+        self.start(every=1)
+        self.opened()
+        self.done(self.hear("send"), "internal", retry=True)
+        self.done(self.hear("send"))
+        e = self.hear("send")
+        self.assertEqual(e["source_msg_id"], "amy/1")
+        self.done(e)
 
 
 if __name__ == "__main__":

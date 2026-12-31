@@ -22,8 +22,8 @@ people through it, and `Gets these events` which events of Nestbox it is told of
   "device": "laptop"}, "title": "...", "text": "...", "to": "notes", "id": "its own id"}`; only `from` and `text` are
   needed. The service writes it into the inbox with the request `send`; a folder that it may not write to is left out and the
   message written again, with a line saying so, so that none is lost. The file then goes to `in/done`, or to `in/refused`
-  where the inbox will never take it, such as one without a text. With `reply_to`, the id of a message sent to that
-  person from this computer, it is their answer to it.
+  where the inbox will never take it, such as one without a text. When the inbox takes no more for now, the rest waits for
+  the next look. With `reply_to`, the id of a message sent to that person from this computer, it is their answer to it.
 - **Answers and states.** A session's `inbox_reply` to a person's message comes as another file in `out/`, with the
   sender and their own id of the message in `source_msg_id`, such as `amy/its own id`. Each new state of a person's message in the inbox (unclaimed,
   unread, read, expired or deleted) is one line of `states.log`.

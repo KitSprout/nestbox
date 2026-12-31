@@ -185,30 +185,47 @@ class Relay:
                 self.once(file, "progress", then, message_id=name[:-5], state=p.get("state", ""), **said)
 
     def bring_in(self):
-        """Writes the people's messages into the inbox."""
-        for name in self.files("in"):
-            m = read(self.path("in", name))
-            if isinstance(m, dict):
-                self.send(name, m)
+        """Writes the people's messages into the inbox, one after the other: once nestbox takes
+        no more for now, the rest is not even asked for until the next look."""
+        if not any(getattr(t, "sends", False) for t in self.asked.values()):
+            self.next(self.files("in"))
 
-    def send(self, name, m):
+    def next(self, names):
+        """Writes the message of the first of these files; the rest follows its answer."""
+        while names:
+            name, names = names[0], names[1:]
+            m = read(self.path("in", name))
+            if isinstance(m, dict) and self.send(name, m, names):
+                return
+
+    def send(self, name, m, rest):
         file = self.path("in", name)
         try:
             written = os.stat(file).st_mtime_ns
         except OSError:
-            return
+            return False
         # The id counts for all people together, and a file name can come again.
         own = "%s/%s" % (m.get("from", ""), m["id"]) if m.get("id") else "%s/%d" % (name, written)
         fields = {k: m[k] for k in ("sender", "title", "text", "to", "reply_to") if m.get(k)}
         fields.update({"from": "person:%s" % m.get("from", ""), "source_msg_id": own})
 
+        def again(why, **without):
+            """Writes it again without what it was refused for, so that none is lost."""
+            if not self.send(name, dict(m, text="(%s)\n%s" % (why, m.get("text", "")), **without), rest):
+                self.next(rest)
+
         def then(error):
-            # A folder that is not there, or was not chosen: the message is written again
-            # without it, so that none is lost.
-            if error and m.get("to") and not m.get("reply_to") and error["code"] in ("not_allowed", "target_unknown"):
-                text = "(Sent to the folder %s, which it cannot go to.)\n%s" % (m["to"], m.get("text", ""))
-                self.send(name, dict(m, to=None, text=text))
+            code = error["code"] if error else ""
+            if code in ("rate", "capacity"):
+                return  # it takes no more for now, so none of the rest either
+            if code in ("not_allowed", "target_unknown") and m.get("to") and not m.get("reply_to"):
+                again("Sent to the folder %s, which it cannot go to." % m["to"], to=None)
                 return
+            if not (error and error.get("retry")):
+                settle(error)
+            self.next(rest)
+
+        def settle(error):
             if error:
                 print("%s was refused: %s" % (name, error["message"]), file=sys.stderr, flush=True)
             if os.stat(file).st_mtime_ns != written:
@@ -219,7 +236,9 @@ class Relay:
                 there = os.path.join(to, "%d-%s" % (written, name))
             os.replace(file, there)
 
-        self.once(file, "send", then, **fields)
+        then.sends = True
+        self.ask("send", then, **fields)
+        return True
 
     def once(self, file, kind, then, **fields):
         """Makes the request that a file is about, unless one waits for its answer. One that
