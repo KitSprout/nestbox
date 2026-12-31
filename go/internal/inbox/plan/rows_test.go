@@ -265,6 +265,35 @@ func TestHowTheTurnOfAMessageEnds(t *testing.T) {
 	}
 }
 
+// One that was answered or marked stands for the user alone until its turn has ended, and is
+// never brought back.
+func TestAMessageThatIsKeptStandsToTheEndOfItsTurn(t *testing.T) {
+	given := clock("11:00")
+	for what, c := range map[string]struct {
+		wants string
+		set   func(*Session)
+	}{
+		"it runs":                 {"", func(*Session) {}},
+		"it ended":                {"settled git/3 m", func(s *Session) { s.Turn.Ended, s.Turn.End = clock("11:05"), turns.Usual }},
+		"it was broken off":       {"settled git/3 m", func(s *Session) { s.Turn.Ended, s.Turn.End = clock("11:05"), turns.Interrupted }},
+		"another turn has begun":  {"settled git/3 m", func(s *Session) { s.Turn = Turn{Began: clock("11:30")} }},
+		"its session is archived": {"settled git/3 m", func(s *Session) { s.Open, s.Archived = false, true }},
+	} {
+		in := world(table{"way": "automatic"})
+		m := msg("m", "git/3", clock("10:59"))
+		m.Read, m.Answered = true, true
+		in.Messages = []Message{m, msg("n", "git/3", clock("11:01"))}
+		in.Rows = []Row{{Message: "m", Session: "git/3", Kind: KindDelivery, Stage: Kept, At: given}}
+		s := at(&in, "git/3")
+		s.Status, s.Turn = StatusBusy, Turn{Began: given.Add(-time.Second)}
+		c.set(s)
+		want(t, what, changes(New(in).Plan()), c.wants)
+		if s.Open {
+			want(t, what+", the next message", ids(New(in).ForTurn("git/3")), "n")
+		}
+	}
+}
+
 // That a session of another account ended by the time alone says nothing of its turn while
 // that account is not in use.
 func TestAMessageStaysWithASessionOfAnotherAccount(t *testing.T) {

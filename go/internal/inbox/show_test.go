@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/decl"
 	"nestbox/internal/inbox"
+	"nestbox/internal/store"
 )
 
 // showing asks for what the user is shown above a text of Claude's, or with "" at the end of
@@ -211,5 +212,64 @@ func TestADeletedMessageTakesNoOthersPlace(t *testing.T) {
 	w.wantShown("what is left", r, "no. 6")
 	if r.More != "" {
 		t.Errorf("more: %q", r.More)
+	}
+}
+
+// A message that the session answers or marks before it writes a text is shown all the same,
+// above that text or at the end of the turn, whether the report that it has the message came
+// before that or not.
+func TestAMessageAnsweredBeforeAnyTextIsShownAllTheSame(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		late   bool // the report comes after the answer
+		tool   string
+		more   map[string]any
+		at     string
+		atOnce bool // nothing is reported at all
+	}{
+		"answered":                 {tool: "inbox_reply", more: map[string]any{"text": "noted"}, at: claudeways.Only},
+		"marked":                   {tool: "inbox_mark", more: map[string]any{"state": "read"}, at: claudeways.Only},
+		"at the end of the turn":   {tool: "inbox_reply", more: map[string]any{"text": "noted"}},
+		"answered before a report": {late: true, tool: "inbox_reply", more: map[string]any{"text": "noted"}, at: claudeways.Only},
+		"marked before one":        {late: true, tool: "inbox_mark", more: map[string]any{"state": "read"}, at: claudeways.Only},
+		"without a report":         {late: true, atOnce: true, tool: "inbox_reply", more: map[string]any{"text": "noted"}, at: claudeways.Only},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := showWorld(t)
+			id := w.mustSend("s", "box/notes/1", "the build is red")
+			w.prompt("notes", "a", "hello")
+			if !c.late {
+				w.ack("notes", "a")
+			}
+			c.more["id"] = id
+			if _, err := w.tool("notes", "a", c.tool, c.more); err != nil {
+				t.Fatal(err)
+			}
+			if c.late && !c.atOnce {
+				w.ack("notes", "a")
+			}
+			w.h.Advance(time.Second)
+			if c.at == "" {
+				w.turnEnds("notes", "a")
+			}
+			w.wantShown("then", w.showing("notes", "a", c.at, true), "\n\nthe build is red")
+			w.wantShown("once", w.showing("notes", "a", c.at, true))
+			if c.at != "" {
+				w.turnEnds("notes", "a")
+				w.wantShown("at the end", w.showing("notes", "a", "", true))
+			}
+			w.prompt("notes", "a", "and now?")
+			w.wantShown("in the next turn", w.showing("notes", "a", claudeways.Only, true))
+			if got := w.state(id); got != "read" && got != "answered" {
+				t.Errorf("it is %s", got)
+			}
+			var left int
+			if err := w.c.Tx(func(tx *store.Tx) error {
+				return tx.QueryRow("SELECT count(*) FROM inbox_progress").Scan(&left)
+			}); err != nil || left != 0 {
+				t.Errorf("%d rows are left, %v", left, err)
+			}
+		})
 	}
 }

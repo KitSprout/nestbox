@@ -156,6 +156,12 @@ func (p *Planner) sent(r Row, lost map[string][]Row) bool {
 }
 
 func (p *Planner) judgeDelivery(r Row, lost map[string][]Row, taken map[string]bool) {
+	if r.Stage == Kept {
+		if over, _, at := p.ended(r, p.sessions[r.Session]); over {
+			p.change(Settled, KindDelivery, r.Session, at, r.Message)
+		}
+		return
+	}
 	m := p.message(r.Message)
 	if r.New && r.Stage == Sent && taken[r.Session] && p.gone(r.Session) {
 		// Its first turn began and it has ended, without this one: nothing gives it that any

@@ -331,9 +331,14 @@ func Give(tx *store.Tx, id, session string, at time.Time) error {
 	return SetRow(tx, Row{Message: id, Receiver: session, Kind: plan.KindDelivery, Stage: stageGiven, At: at})
 }
 
-// SettleMessage ends that a message was given, whoever has it.
+// SettleMessage ends that a message was given, whoever has it. Where the user was not shown it
+// yet, its row stays until the turn in which it was given has ended.
 func SettleMessage(tx *store.Tx, id string) error {
-	_, err := tx.Exec(`DELETE FROM inbox_progress WHERE kind = ? AND msg_id = ?`, kindDelivery, id)
+	if _, err := tx.Exec(`UPDATE inbox_progress SET result = ? WHERE kind = ? AND msg_id = ? AND result IN (?, ?) AND one_line = 0`,
+		string(plan.Kept), kindDelivery, id, string(plan.Handed), stageGiven); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`DELETE FROM inbox_progress WHERE kind = ? AND msg_id = ? AND result != ?`, kindDelivery, id, string(plan.Kept))
 	return err
 }
 
