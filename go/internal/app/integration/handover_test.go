@@ -374,6 +374,11 @@ func TestAnExtensionIsGivenNestboxsEventsOverARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	rings("config_invalid open\n")
+	// It is noted as given once its program has ended, a moment after the line; stopped
+	// before that, it is given once more.
+	if !within(commandTime, func() bool { return strings.Contains(m.logLines("inbox.handover"), "was handed to its extension") }) {
+		t.Fatalf("not noted as given\n%s", m.logLines("inbox."))
+	}
 	m.stopSystemService()
 	m.startSystemService()
 	m.waitStatus()
