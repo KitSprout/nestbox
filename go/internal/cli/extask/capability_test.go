@@ -25,7 +25,7 @@ func TestAddingSaysAndAsksWhatTheCapabilitiesDeclare(t *testing.T) {
 		"Sends messages into the inbox, for the folders you choose below: what others write",
 		"Gets from the inbox, by running its program: the messages sessions send to it and the replies to its own messages",
 		"Carries messages between this host and people elsewhere; Claude can write to them where its row allows.",
-		"Says of each sender: title, device",
+		"Says of each sender: name, device",
 		"Gets a report every 1h and sends it where it likes: ",
 		"A background service runs all the time and starts with nestbox.",
 	}

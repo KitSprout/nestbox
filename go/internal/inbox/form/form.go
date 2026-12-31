@@ -489,7 +489,7 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 		for _, f := range []struct {
 			label string
 			v     *string
-		}{{"Account", p.AccountID}, {"Mail", p.Mail}, {"Device", p.Device}, {"Host", p.Host}, {"Sent at", p.SentAt}} {
+		}{{"Account", p.AccountID}, {"Mail", p.Mail}, {"Device", p.Device}, {"Host", p.Host}, {"Sent at", sentAt(p.SentAt)}} {
 			if f.v != nil {
 				optional(f.label, *f.v)
 			}
@@ -525,6 +525,20 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 		}
 	}
 	return nil
+}
+
+// sentAt is when a message was sent elsewhere as a person reads a time here; what is none
+// stands as the extension gave it.
+func sentAt(given *string) *string {
+	if given == nil {
+		return nil
+	}
+	at, err := time.Parse(time.RFC3339, *given)
+	if err != nil {
+		return given
+	}
+	text := textfmt.Time(at, time.Local)
+	return &text
 }
 
 // ListReply is the list of messages.
