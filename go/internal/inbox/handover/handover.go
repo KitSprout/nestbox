@@ -56,6 +56,9 @@ type Side interface {
 	HandedOver(tx *store.Tx, t Task) error
 	GivenUp(tx *store.Tx, t Task, reason string) error
 	Declined(tx *store.Tx, t Task, reason string) (waits bool, err error)
+	// Waits tells that the item goes on waiting after a try. The inbox deletes one that
+	// is of no use any more.
+	Waits(tx *store.Tx, t Task) error
 	// Environ is the environment that services inherit; false while it is not
 	// known.
 	Environ() ([]string, bool)
@@ -311,7 +314,10 @@ func (s *Service) finish(t Task, o extform.Outcome) error {
 		if failed {
 			return s.side.GivenUp(tx, t, o.Reason)
 		}
-		return saveProgress(tx, t.ID, extform.Address(t.Extension), p)
+		if err := saveProgress(tx, t.ID, extform.Address(t.Extension), p); err != nil {
+			return err
+		}
+		return s.side.Waits(tx, t)
 	})
 	log := s.c.Log()
 	delete(s.unrecorded, t.Extension)

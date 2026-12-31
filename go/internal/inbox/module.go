@@ -366,7 +366,7 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	var v *view
 	if err := m.c.Tx(func(tx *store.Tx) (err error) {
 		w, args := tables.InStates(StateFailed, StateUnread)
-		if list, err = stored.Query(tx, w, args...); err != nil {
+		if list, err = stored.Query(tx, w+tables.Listed, args...); err != nil {
 			return err
 		}
 		list = m.ofAccount(list)

@@ -71,6 +71,9 @@ func Gain(x *Installed, was, m *manifest.Manifest) Gained {
 			if takes && (r.Messages == nil || !manifest.Takes(r.Messages.Subscribe, manifest.TakesMessage)) {
 				label(manifest.MessagesCapability, "messages.senders")
 			}
+			if len(NewEvents(r.Messages, m)) > 0 {
+				label(manifest.MessagesCapability, "messages.events")
+			}
 		}
 		r.Messages = &s
 	}
@@ -116,12 +119,23 @@ func GainMessages(old *Sending, m *manifest.Manifest) (s Sending, gains bool) {
 	for _, t := range now {
 		gains = gains || !manifest.Takes(old.Subscribe, t.Kind)
 	}
+	gains = gains || len(NewEvents(old, m)) > 0
 	if manifest.Takes(now, manifest.TakesMessage) && !manifest.Takes(old.Subscribe, manifest.TakesMessage) {
 		s.From = TakesFrom(m)
 	}
 	s = s.Agreed(m)
 	gains = gains || m.Inbox != nil && old.Inbox == nil
 	return s, gains || m.Messages.Send != "" && len(old.Folders) == 0
+}
+
+// NewEvents are the event codes that m takes and was not among what was agreed to in old,
+// nil when it had no messages.
+func NewEvents(old *Sending, m *manifest.Manifest) []string {
+	var had []string
+	if old != nil {
+		had = manifest.EventsOf(old.Subscribe)
+	}
+	return slices.DeleteFunc(manifest.EventsOf(m.Messages.Subscribe), func(c string) bool { return slices.Contains(had, c) })
 }
 
 // Carry is rec for the manifest m of another version: a setting m no

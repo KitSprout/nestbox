@@ -202,8 +202,13 @@ func gainsMore(l *looked, x, y *extform.Installed, g extform.Gained) []string {
 	if was := x.Record.Messages; l.m.Inbox != nil && (was == nil || was.Inbox == nil) {
 		more = append(more, carries(l.m.Inbox))
 	}
-	if was := x.Record.Messages; was != nil && l.m.Messages != nil && slices.ContainsFunc(l.m.Messages.Subscribe, func(t manifest.Take) bool { return !manifest.Takes(was.Subscribe, t.Kind) }) {
+	if was := x.Record.Messages; was != nil && l.m.Messages != nil && slices.ContainsFunc(l.m.Messages.Subscribe, func(t manifest.Take) bool {
+		return t.Kind != manifest.TakesEvent && !manifest.Takes(was.Subscribe, t.Kind)
+	}) {
 		more = append(more, "it gets more of the inbox")
+	}
+	if was := x.Record.Messages; was != nil && len(newEvents(was, y)) > 0 {
+		more = append(more, moreEvents)
 	}
 	return more
 }

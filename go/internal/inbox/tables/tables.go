@@ -198,6 +198,10 @@ func FromJSON(s string, v any) {
 	}
 }
 
+// Listed leaves out what no list of the inbox has: the messages made of an event for an
+// extension, but for those that failed.
+const Listed = ` AND NOT (m.kind = 'event' AND m.target_type = 'extension' AND h.state != 'failed')`
+
 // InStates is the where clause of messages in one of the states.
 func InStates(states ...string) (string, []any) {
 	args := make([]any, len(states))

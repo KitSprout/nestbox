@@ -48,6 +48,8 @@ type Sending struct {
 	// From says which folders' sessions may send it messages; a reply to a
 	// message of its own is always let through.
 	From Allowed `json:"from,omitzero"`
+	// Events says by its code whether it is given an event; one that is not named is on.
+	Events map[string]bool `json:"events,omitempty"`
 	// Subscribe is what its manifest said it takes when it was last added,
 	// set or updated: what the inbox goes by, also while the manifest cannot
 	// be read.
@@ -62,7 +64,49 @@ type Sending struct {
 // Agreed is s for the manifest m, to which the user agreed.
 func (s Sending) Agreed(m *manifest.Manifest) Sending {
 	s.Subscribe, s.Inbox, s.Interface = m.Messages.Subscribe, m.Inbox, m.Interface
+	s.Events = s.EventsFor(m.Messages.Subscribe)
 	return s
+}
+
+// EventsFor says of each event code that takes names whether the extension is given it: all
+// that the user did not turn off. nil where takes names none.
+func (s Sending) EventsFor(takes []manifest.Take) map[string]bool {
+	var out map[string]bool
+	for _, code := range manifest.EventsOf(takes) {
+		if out == nil {
+			out = map[string]bool{}
+		}
+		on, chosen := s.Events[code]
+		out[code] = on || !chosen
+	}
+	return out
+}
+
+// GivenEvent says whether the extension is given the opening or the end, state, of an event of
+// the code: an entry takes it, and the user left it on.
+func (s Sending) GivenEvent(code, state string) bool {
+	_, takes := manifest.TakeFor(s.Subscribe, manifest.Thing{Kind: manifest.TakesEvent, Code: code, State: state})
+	return takes && s.Interface > 1 && s.EventsFor(s.Subscribe)[code]
+}
+
+// EventsOn says whether the extension is given any event.
+func (s Sending) EventsOn() bool {
+	for _, on := range s.EventsFor(s.Subscribe) {
+		if on && s.Interface > 1 {
+			return true
+		}
+	}
+	return false
+}
+
+// EventsShown are the events that the extension is given, for a menu and a statement.
+func (s Sending) EventsShown(takes []manifest.Take) string {
+	on := s.EventsFor(takes)
+	codes := slices.DeleteFunc(manifest.EventsOf(takes), func(c string) bool { return !on[c] })
+	if len(codes) == 0 {
+		return "none"
+	}
+	return strings.Join(codes, ", ")
 }
 
 // Sending is the record's choice for messages; one without any is data sent
@@ -287,5 +331,6 @@ func (s Sending) Under(m *manifest.Messages) Sending {
 	if m.Send == "" {
 		s.Folders, s.Handling, s.Task = nil, HandlingData, ""
 	}
+	s.Events = s.EventsFor(m.Subscribe) // one that is gone is asked about anew where it comes back
 	return s
 }

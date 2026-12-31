@@ -119,6 +119,7 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 		default:
 			w, args = tables.InStates(StateFailed, StateUnread)
 		}
+		w += tables.Listed
 		switch {
 		case own:
 			w += " AND (m.target_folder = ? OR m.target_folder = '' AND m.target_type = ?)"
@@ -638,6 +639,8 @@ func (m *Module) mayHandTo(tx *store.Tx, hosts []string, r stored.Record, t Targ
 	switch taken, why := m.toItem(tx, hosts, &d, t); {
 	case d.Kind == KindState:
 		return &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Message %s tells an extension of a message of its own; it is handed to no other.", r.ID)}, nil
+	case d.Kind == manifest.TakesEvent:
+		return &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Message %s tells an extension of an event; it is handed to no other.", r.ID)}, nil
 	case why != nil:
 		return why, nil
 	case !taken:

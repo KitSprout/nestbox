@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
@@ -234,11 +235,22 @@ func limits(c core.Core, held []statusdoc.Limit) []limit {
 	for _, l := range held {
 		out = append(out, limit(l))
 	}
+	if !eventsGiven(core.Extensions(c)) {
+		out = append(out, limit{Name: limitNoNotification.Name, Text: limitNoNotification.Text})
+	}
 	for _, l := range c.Limits() {
 		out = append(out, limit{Name: l.Name, Text: l.Text})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// eventsGiven says whether an installed extension is given any of nestbox's events.
+func eventsGiven(x installed.Known) bool {
+	return x != nil && slices.ContainsFunc(x.Versions(), func(v installed.Versions) bool {
+		s, ok := x.Sending(v.Name)
+		return ok && s.EventsOn()
+	})
 }
 
 // openEvents lists the open events the user sees in status, which are the

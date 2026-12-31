@@ -20,3 +20,7 @@ const NotifyEventsListed = "events_listed"
 // NotifyEventOpened is sent, without data, once an event that needs the user was recorded,
 // also where the same matter was open already.
 const NotifyEventOpened = "event_opened"
+
+// NotifyEventsDue is sent, without data, once an event that opened, or whose cause has cleared,
+// is recorded: there is something of it to hand out (events.Store.Due).
+const NotifyEventsDue = "events_due"

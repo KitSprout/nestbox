@@ -209,7 +209,7 @@ func (c Chooser) messages(rec *extform.Record, w extform.Wanted) error {
 	}
 	s = s.Agreed(c.M)
 	if (want.Folders != nil || want.Handling != "" || want.Task != "") && m.Send == "" {
-		return fmt.Errorf("%s sends no messages of its own, so messages has senders alone", c.Name)
+		return fmt.Errorf("%s sends no messages of its own, so messages has no folders, handling or task", c.Name)
 	}
 	if want.Folders != nil {
 		if err := c.folders("messages.folders of "+c.Name, *want.Folders); err != nil {
@@ -247,6 +247,13 @@ func (c Chooser) messages(rec *extform.Record, w extform.Wanted) error {
 			return err
 		}
 		s.From = from
+	}
+	codes := manifest.EventsOf(m.Subscribe)
+	for _, code := range slices.Sorted(maps.Keys(want.Events)) {
+		if !slices.Contains(codes, code) {
+			return fmt.Errorf("%s takes no event %q, which messages.events names; %s", c.Name, code, names(codes))
+		}
+		s.Events[code] = want.Events[code]
 	}
 	rec.Messages = &s
 	return nil
@@ -339,6 +346,9 @@ func ChoiceRows(x *extform.Installed) [][2]string {
 		}
 		if manifest.Takes(m.Messages.Subscribe, manifest.TakesMessage) {
 			add(manifest.MessagesCapability.Row("messages.senders").Label, word(extform.WhoShown(s.From)))
+		}
+		if manifest.Takes(m.Messages.Subscribe, manifest.TakesEvent) {
+			add(manifest.MessagesCapability.Row("messages.events").Label, word(s.EventsShown(m.Messages.Subscribe)))
 		}
 	}
 	if m.Report != nil {

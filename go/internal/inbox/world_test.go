@@ -102,18 +102,23 @@ type world struct {
 	refused []time.Time
 	// named are the sessions named to Claude Code at their folder's last start.
 	named map[string]records.Named
+	// before is what other modules do at a start, before the inbox begins.
+	before func(core.Core)
 }
 
 func (w *world) Name() string { return "world" }
 
 var codeAction = events.Define("test_action", events.Action, events.Doc("A test's action event."))
 
-func (w *world) Declare(d *decl.Decl) { d.Code(codeAction) }
+func (w *world) Declare(d *decl.Decl) { d.Code(codeAction, codeDown, codeDisk) }
 
 func (w *world) Start(c core.Core) error {
 	w.c = c
 	if _, err := c.SettingsFiles().Reload(); err != nil { // as the folders' module does before the inbox starts
 		return err
+	}
+	if w.before != nil {
+		w.before(c)
 	}
 	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
 		return slices.Clone(w.sessions), nil

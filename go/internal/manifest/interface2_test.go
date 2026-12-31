@@ -427,7 +427,7 @@ func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
 			continue
 		}
 		var me *ManifestError
-		part := map[string]string{"messages": "messages.send and messages.subscribe with the kind event", "inbox": "messages.send and messages.subscribe without run", "fetch": "messages.send and fetch"}[c.Name]
+		part := map[string]string{"messages": "messages.send", "inbox": "messages.send and messages.subscribe without run", "fetch": "messages.send and fetch"}[c.Name]
 		if !errors.As(err, &me) || !me.Rests || m != nil || part == "" || !strings.Contains(err.Error(), part) ||
 			!strings.HasPrefix(err.Error(), "it asks for ") || !strings.HasSuffix(err.Error(), ", which this version of nestbox does not run yet") {
 			t.Errorf("%s: %v, %+v", c.Name, err, m)
@@ -468,7 +468,7 @@ func TestTheMessagesOfInterface2AreRunWhereAProgramTakesEachItem(t *testing.T) {
 		"beside a service without channel": {entries("message") + `, "service": {"run": ["sh"]}`, ""},
 		"beside one with a channel":        {entries("message") + `, "service": {"run": ["sh"], "channel": "stdio"}`, "messages.subscribe beside a service's channel"},
 		"an entry without run":             {`, "messages": {"subscribe": [{"kind": "message"}, {"kind": "reply", ` + run + `}]}`, "messages.subscribe without run"},
-		"events":                           {`, "messages": {"subscribe": [{"kind": "event", "code": "folder_down", ` + run + `}]}`, "messages.subscribe with the kind event"},
+		"events":                           {`, "messages": {"subscribe": [{"kind": "event", "code": "folder_down", ` + run + `}]}`, ""},
 		"send":                             {`, "messages": {"send": "news"}`, "messages.send"},
 	} {
 		m, err := Parse([]byte(two(c.text)), "0.5.0")
