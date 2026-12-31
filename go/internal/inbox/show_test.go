@@ -179,6 +179,28 @@ func TestOfAMessageToldInOneLineTheContentIsNotShown(t *testing.T) {
 	w.wantShown("then", w.showing("notes", "a", claudeways.Only, true))
 }
 
+// One that the session read whole and answered before any text stays as short as the user has
+// set it, and stands there once.
+func TestAMessageToldInOneLineIsShownOnceAlsoWhereItWasReadAndAnswered(t *testing.T) {
+	t.Parallel()
+	w := talking(t, `{way = "next_turn", content = "one_line"}`)
+	id := w.mustSend("s", "box/notes/1", "the build is red")
+	w.comesIn()
+	for _, tool := range []string{"inbox_read", "inbox_reply"} {
+		args := map[string]any{"id": id}
+		if tool == "inbox_reply" {
+			args["text"] = "noted"
+		}
+		if _, e := w.tool("notes", "a", tool, args); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if r := w.showing("notes", "a", claudeways.Only, true); len(r.Messages) != 1 || strings.Contains(r.Messages[0], "red") {
+		t.Errorf("shown: %q", r.Messages)
+	}
+	w.wantShown("then", w.showing("notes", "a", claudeways.Only, true))
+}
+
 // The app does not take from a hook what stands above a text of a session that nestbox
 // opened: there all stands at the end.
 func TestInASessionThatNestboxOpenedTheMessagesStandAtTheEnd(t *testing.T) {
