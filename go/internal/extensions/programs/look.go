@@ -6,12 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/extform"
-	"nestbox/internal/extrun"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -50,7 +48,6 @@ func Look(ctx context.Context, lay layout.Layout, x *extform.Installed, host man
 		return Looked{Unready: true} // its state names what is missing
 	}
 	limit := x.Manifest.Fetch.Limit()
-	environ = extrun.FirstInPath(environ, []string{filepath.Dir(lay.Bin())})
 	res, err := Run{Layout: lay, Ext: x, Command: run, Caller: ByNestbox, Dir: lay.ExtensionData(x.Name), Environ: environ, Since: since,
 		Apart: true, Timeout: limit, Clock: clk, LookPath: host.LookPath}.Do(ctx)
 	if res.KillErr != nil {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"time"
 
 	"nestbox/internal/clock"
@@ -91,7 +90,6 @@ func Hand(ctx context.Context, lay layout.Layout, h extform.Handing, row func(na
 	if err != nil {
 		return extform.Outcome{End: extform.Fault, Reason: err.Error()}
 	}
-	environ = extrun.FirstInPath(environ, []string{filepath.Dir(lay.Bin())}) // it can answer with nestbox api
 	res, err := Run{Layout: lay, Ext: x, Command: manifest.Command{Run: run}, Caller: ByNestbox, Dir: lay.ExtensionData(h.Extension), Environ: environ,
 		Stdin: bytes.NewReader(input), Item: h.Item, Apart: true, Timeout: limit, Clock: clk, LookPath: host.LookPath}.Do(ctx)
 	if res.KillErr != nil {

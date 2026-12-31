@@ -127,6 +127,8 @@ It also gets the arguments and options in variables, all but a `many` argument, 
 | `NESTBOX_EXT_SINCE` | for a program that [looks for messages](#part-fetch) at set times: since when |
 | `NESTBOX_EXT_FOLDER`, `NESTBOX_EXT_SESSION` | in a tool call, the folder's short name and the session's address |
 
+`nestbox` is the Nestbox that runs the program, first in its PATH after the `path` of its [environment](#environment), also where a command is run in a terminal that has another one.
+
 Names are in capitals, hyphens as `_`: the setting `api-key` is `NESTBOX_EXT_SET_API_KEY`.
 
 **Exit codes**: 0 done; 1 error; 2 a wrong argument or value; 3 not allowed here; 6 the outside could not be reached; 7 try later. Any other code, or an end by a signal, counts as 1. For a message or a report 0 says that it was taken, and what follows another code is said [there](#messages). Write the reason to standard error, which Nestbox passes on. After a code other than 0 no rows are shown.
@@ -837,7 +839,7 @@ A time is in RFC 3339 in UTC, as `2026-12-31T09:30:00Z`, a duration is written a
 
 A form is the same whatever carries it. There are three ways:
 
-**A program for each item.** The entry of `messages.subscribe`, or `report`, has a `run`: Nestbox starts the program for one item or one report and gives it the envelope on standard input. The program's exit code is its acknowledgement, and the first line of standard error the reason; what it prints is not read. `nestbox` is the Nestbox that runs it, first in its PATH. For short scripts the main fields of an item are variables too: `NESTBOX_EXT_ITEM_ID`, `NESTBOX_EXT_ITEM_KIND`, `NESTBOX_EXT_ITEM_TEXT`, `NESTBOX_EXT_ITEM_FROM`, `NESTBOX_EXT_ITEM_CODE` (an event's), `NESTBOX_EXT_ITEM_STATE` and `NESTBOX_EXT_ITEM_FOLDER` (an event's). One without a value, or with one that no variable can hold, is not set. At the end of its time the program and all it started are ended.
+**A program for each item.** The entry of `messages.subscribe`, or `report`, has a `run`: Nestbox starts the program for one item or one report and gives it the envelope on standard input. The program's exit code is its acknowledgement, and the first line of standard error the reason; what it prints is not read. For short scripts the main fields of an item are variables too: `NESTBOX_EXT_ITEM_ID`, `NESTBOX_EXT_ITEM_KIND`, `NESTBOX_EXT_ITEM_TEXT`, `NESTBOX_EXT_ITEM_FROM`, `NESTBOX_EXT_ITEM_CODE` (an event's), `NESTBOX_EXT_ITEM_STATE` and `NESTBOX_EXT_ITEM_FOLDER` (an event's). One without a value, or with one that no variable can hold, is not set. At the end of its time the program and all it started are ended.
 
 <!-- generated: exit codes of a program -->
 

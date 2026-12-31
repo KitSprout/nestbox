@@ -61,7 +61,7 @@ func (r Run) Args() []string {
 	for i, w := range r.Command.Run {
 		if strings.HasPrefix(w, "./") {
 			w = filepath.Join(r.Ext.Dir, w)
-		} else if p := manifest.InDirs(w, r.Ext.Env.Dirs(r.Ext.Dir)); i == 0 && !strings.Contains(w, "/") && p != "" {
+		} else if p := manifest.InDirs(w, r.path()); i == 0 && !strings.Contains(w, "/") && p != "" {
 			w = p
 		}
 		out = append(out, w)
@@ -125,8 +125,14 @@ func (r Run) Variables() map[string]string {
 	return out
 }
 
+// path are the folders that come first in PATH: those of the extension's environment, then
+// that of the nestbox which runs it, whoever calls.
+func (r Run) path() []string {
+	return append(slices.Clone(r.Ext.Env.Dirs(r.Ext.Dir)), filepath.Dir(r.Layout.Bin()))
+}
+
 // Env is the environment of the run: the caller's, with the environment's
-// path first in PATH, and what nestbox tells the program.
+// path and nestbox first in PATH, and what nestbox tells the program.
 func (r Run) Env() []string { return r.program().Env() }
 
 // makeDirs makes the folders the program finds in its variables.
@@ -142,7 +148,7 @@ func makeDirs(lay layout.Layout, x *extform.Installed) error {
 
 // program is the run as it is started.
 func (r Run) program() extrun.Program {
-	return extrun.Program{Name: strings.TrimPrefix(r.Command.Run[0], "./"), Args: r.Args(), Variables: r.Variables(), Path: r.Ext.Env.Dirs(r.Ext.Dir), Dir: r.Dir, Environ: r.Environ,
+	return extrun.Program{Name: strings.TrimPrefix(r.Command.Run[0], "./"), Args: r.Args(), Variables: r.Variables(), Path: r.path(), Dir: r.Dir, Environ: r.Environ,
 		Stdin: r.Stdin, Apart: r.Apart, Timeout: r.Timeout, Clock: r.Clock, LookPath: r.LookPath}
 }
 
