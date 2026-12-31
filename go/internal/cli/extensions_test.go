@@ -40,6 +40,8 @@ func extensionDecls() []*decl.Decl {
 	d.Command(decl.Command{Name: "extensions update", Synopsis: "nestbox extensions update [<name>] [--back]", Kind: decl.CommandChange,
 		Flags: []decl.Flag{{Name: "back"}}, Cancelled: "Not updated."})
 	d.Command(decl.Command{Name: "extensions set", Synopsis: "nestbox extensions set <name>", Kind: decl.CommandChange})
+	d.Command(decl.Command{Name: "extensions start", Synopsis: "nestbox extensions start <name>", Kind: decl.CommandChange})
+	d.Command(decl.Command{Name: "extensions stop", Synopsis: "nestbox extensions stop <name>", Kind: decl.CommandChange})
 	d.Command(decl.Command{Name: "extensions remove", Synopsis: "nestbox extensions remove <name>", Kind: decl.CommandChange, Cancelled: "Not removed."})
 	d.Command(decl.Command{Name: "status", Synopsis: "nestbox status", Kind: decl.CommandQuery})
 	return []*decl.Decl{d}
@@ -538,4 +540,32 @@ func TestARemovalWhoseFilesCannotBeDeletedSaysSoAndIsDoneLater(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("its files stay: %v", err)
 	}
+}
+
+// What a command that starts or stops a service says where it is not simply on or off.
+func TestStartingAServiceSaysWhatKeepsItFromRunning(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	put := func(more string) {
+		t.Helper()
+		writeExtension(t, home, "pinger", extdir.Head("pinger", "1.0.0", "keep in touch")+`, "commands": [{"name": "see", "kind": "query", "brief": "see", "run": ["sh"]}]`+more+`}`, map[string]string{"run.sh": "sleep 1\n"})
+	}
+	put("")
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "./pinger"); code != 0 {
+		t.Fatalf("add: %d %q %q", code, out, errOut)
+	}
+	const service = `, "service": {"run": ["sh", "./run.sh"], "without": "it hears of nothing."}`
+	put(service)
+	says := func(code int, want string, args ...string) {
+		t.Helper()
+		got, out, errOut := manage(env, nil, append([]string{"extensions"}, args...)...)
+		if text := strings.Join(strings.Fields(out+errOut), " "); got != code || !strings.Contains(text, want) {
+			t.Errorf("%v: %d %q, want %d %q", args, got, text, code, want)
+		}
+	}
+	says(1, "pinger gained its background service since it was added, and you have not been asked about it; run 'nestbox extensions update pinger', which shows what it may do and asks", "start", "pinger")
+	says(0, "pinger's background service is stopped and stays off: it hears of nothing; 'nestbox extensions start pinger' starts it again.", "stop", "pinger")
+	put(service + `, "needs": {"programs": ["no-such-program"]}`)
+	says(0, "pinger's background service is on; it runs whenever nestbox does, until 'nestbox extensions stop pinger'. Its state is problem: needs the program \"no-such-program\"", "start", "pinger")
+	says(0, "pinger's background service is on already", "start", "pinger")
 }

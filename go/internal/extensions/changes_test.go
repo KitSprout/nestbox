@@ -941,3 +941,13 @@ func TestTheServiceAloneIsSwitchedWithoutTheEditedManifest(t *testing.T) {
 		t.Errorf("undone: %+v", r)
 	}
 }
+
+// Only the command says that the service alone is meant: a session's proposal has a statement,
+// which says all that it does.
+func TestASessionDoesNotSayThatTheServiceAloneIsMeant(t *testing.T) {
+	t.Parallel()
+	w := newChanging(t, coretest.Options{})
+	if _, e := w.propose(extform.KindSet, `{"extension":"chat","service_alone":true,"choices":{"service":{"on":false}}}`); e == nil || !strings.Contains(e.Message, "service_alone") {
+		t.Errorf("%+v", e)
+	}
+}

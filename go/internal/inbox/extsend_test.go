@@ -485,7 +485,8 @@ func TestTheMenuOfAnAddBeginsWithWhatTheTickedFoldersDo(t *testing.T) {
 	// Where a permission mode stops such a turn it says so, with each folder's own way.
 	o := listsOf("", auto, `{way = "ask_first"}`)
 	o.modes = map[string]string{"notes": "default", "web": "dontAsk"}
-	if got := strings.Join(newWorld(t, o).deliveryOf(inbox.DeliveryArgs{Folders: both, Had: []string{}}).Says, " "); got != "The sessions of notes start in the mode default, where a turn of its own stops at the first permission question. "+
+	if got := strings.Join(newWorld(t, o).deliveryOf(inbox.DeliveryArgs{Folders: both, Had: []string{}}).Says, " "); got != "Messages from extension:ci start a turn in the session each is for as soon as they arrive. Claude tells you about them and does not act on them. "+
+		"Each turn uses usage and reads the whole context of its session. The session each is for asks you before messages from extension:ci come in. The sessions of notes start in the mode default, where a turn of its own stops at the first permission question. "+
 		"The sessions of web start in the mode dontAsk, which denies the question: there the messages come in when you next speak." {
 		t.Errorf("the modes: %q", got)
 	}
@@ -508,6 +509,40 @@ func TestTheMenuOfAnAddBeginsWithWhatTheTickedFoldersDo(t *testing.T) {
 	tick(first+"Ask first"+session, "notes", "web")
 	if got := listsNow(d); got != "defaults: [{ from = 'ci', way = 'ask_first' }]\nnotes: [{ from = 'ci', way = 'ask_first' }, { way = 'automatic' }]\nweb: [{ from = 'ci', way = 'ask_first' }, { way = 'next_turn' }]" {
 		t.Errorf("picked before the second was ticked:\n%s", got)
+	}
+}
+
+// What was picked fits what is ticked by then: a session of a folder that is ticked no more is
+// not picked any longer, and scheduled has a timing whatever the lists say.
+func TestWhatIsPickedAtAnAddFollowsTheTicks(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, listsOf("", `{way = "automatic"}`, `{way = "automatic", session = "web/1"}`))
+	w.open("a", "notes", "1")
+	w.open("s", "web", "1")
+	add := func(d inbox.DeliveryReply, do *decl.ListDo, folders ...string) inbox.DeliveryReply {
+		return w.deliveryOf(inbox.DeliveryArgs{Folders: folders, Had: []string{}, Shown: &d.Shown, Do: do})
+	}
+	d := add(w.deliveryOf(inbox.DeliveryArgs{Folders: both, Had: []string{}}), &decl.ListDo{What: decl.ListSet, Field: "session", Values: []string{"notes/1"}}, both...)
+	if d = add(add(d, nil, "web"), nil, both...); len(d.Edits)+len(d.Shown.Picked) != 0 {
+		t.Errorf("the session of a folder unticked and ticked again: %+v, %s", d.Shown, listsNow(d))
+	}
+	at := func(times string) string { return `{way = "scheduled", timing = ` + times + `}` }
+	w = newWorld(t, listsOf("", at(`{at = "09:00"}`), at(`{every = "1h"}`)))
+	d = add(w.deliveryOf(inbox.DeliveryArgs{Folders: both, Had: []string{}}), &decl.ListDo{What: decl.ListSet, Field: "way", Values: scheduled[1:]}, both...)
+	if got := rowsOf(add(d, nil)); got != "Message delivery=Scheduled|Delivery timing=Every 30 minutes|Session=The one it is for" {
+		t.Errorf("scheduled without a folder: %s", got)
+	}
+
+	// The list of a folder that names a session says that session's notes, beside those of others.
+	o := listsOf("", `{way = "automatic", session = "notes/1"}`, `{way = "ask_first"}`)
+	o.modes = map[string]string{"web": "dontAsk"}
+	w = newWorld(t, o)
+	w.open("a", "notes", "1")
+	says := strings.Join(w.deliveryOf(inbox.DeliveryArgs{Folders: both, Had: []string{}}).Says, " ")
+	for _, want := range []string{"start a turn in notes/1 as soon as they arrive.", "Each turn uses usage and reads the whole context of notes/1", "The sessions of web start in the mode dontAsk"} {
+		if !strings.Contains(says, want) {
+			t.Errorf("no %q in %q", want, says)
+		}
 	}
 }
 

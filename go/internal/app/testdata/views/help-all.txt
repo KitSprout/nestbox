@@ -40,6 +40,8 @@ Commands:
   extensions available  list the extensions that can be added by name
   extensions update [<name>]  update extensions to their latest version, or take one back
   extensions set <name>  change an extension's settings and what Claude may run
+  extensions start <name>  start an extension's background service
+  extensions stop <name>  stop an extension's background service
   extensions remove <name>  remove an extension and keep its data
   extensions check <path>  check an extension you are writing
   report  show the report of this host

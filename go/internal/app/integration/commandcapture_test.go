@@ -285,6 +285,7 @@ func capTable() []capForm {
 			failing([]int{exitNotHere}, "extensions", "start", "notes")}},
 		{name: "extensions stop", runs: []capRun{termExit([]int{exitError}, "extensions", "stop", "notes"),
 			termExit([]int{exitError}, "extensions", "stop", "nosuch"),
+			termExit([]int{exitError}, "extensions", "stop", "notes", "--json"),
 			failing([]int{exitNotHere}, "extensions", "stop", "notes")}},
 		{name: "extensions remove", runs: []capRun{term("extensions", "remove", "notes"),
 			term("extensions", "remove", "work-notes", "--json"),

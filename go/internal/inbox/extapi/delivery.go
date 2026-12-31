@@ -90,7 +90,11 @@ func (s *service) deliveryOp(call *core.Call) {
 	case len(a.Had) == 0: // it sends nowhere yet: what the lists do follows the folders that are ticked
 		reply.Shown = d.present(a.Folders, false)
 		if a.Shown != nil {
-			reply.Shown = over(reply.Shown, *a.Shown)
+			shown := *a.Shown
+			if f := folderOf(shown.Session); f != "" && !slices.Contains(a.Folders, f) { // it sends there no more
+				shown.Picked = slices.DeleteFunc(slices.Clone(shown.Picked), func(field string) bool { return field == fieldSession })
+			}
+			reply.Shown = over(reply.Shown, shown)
 		}
 	case a.Shown != nil:
 		reply.Shown = *a.Shown
@@ -122,23 +126,66 @@ func (s *service) deliveryOp(call *core.Call) {
 			reply.Follow = append(reply.Follow, f)
 		}
 	}
-	reply.Says = append(s.side.ListsSay(reply.Edits), s.modes(d, reply.Shown, a.Folders)...)
+	says := reply.Edits
+	if len(a.Had) == 0 {
+		says = append(slices.Clone(says), d.asTheyAre(a.Folders, reply.Edits)...)
+	}
+	reply.Says = append(s.side.ListsSay(says), s.modes(d, reply.Shown, a.Folders, len(a.Had) == 0)...)
 	call.Reply(reply)
 }
 
+// asTheyAre are the lists of the folders that stay as they are and bring the messages in, each
+// with the item that does so written for the extension alone: what is said of that holds.
+func (d carried) asTheyAre(folders []string, edits []extform.DeliveryEdit) (out []extform.DeliveryEdit) {
+	for _, f := range folders {
+		e := extform.DeliveryEdit{Key: lists.KeyFolder.Name(), Folder: f}
+		if f == core.EntryFolder {
+			e.Key, e.Folder = lists.KeyEntry.Name(), ""
+		}
+		if slices.ContainsFunc(edits, func(x extform.DeliveryEdit) bool { return x.Key == e.Key && x.Folder == e.Folder }) {
+			continue
+		}
+		now := lists.Effective(d.set, f)
+		i := d.deciding(f, now)
+		if i < 0 || d.read(f, now)[i].Way == items.Manual {
+			continue
+		}
+		it := map[string]any{fieldWay: now[i]} // a way alone is written as a word
+		if t, ok := now[i].(map[string]any); ok {
+			it = maps.Clone(t)
+		}
+		it["from"] = extform.Address(d.name)
+		e.Value = lists.KeyDefaults.Text(append([]any{it}, now...))
+		out = append(out, e)
+	}
+	return out
+}
+
 // modes says where the permission mode of the folders' sessions stops a turn of its own,
-// or denies the question, while no session is named whose own mode would say so. Where the
-// ways differ each folder goes by its own.
-func (s *service) modes(d carried, shown extform.DeliveryShown, folders []string) (out []string) {
-	if shown.Session != "" {
+// or denies the question, while no session is named whose own mode would say so. At an add
+// each folder goes by what comes of it there.
+func (s *service) modes(d carried, shown extform.DeliveryShown, folders []string, adds bool) (out []string) {
+	if shown.Session != "" && !adds {
 		return nil
 	}
 	var stops, denies []string
 	var stop, deny string
 	for _, f := range folders {
 		word := shown.Way
-		if slices.Contains(shown.Differs, fieldWay) {
-			word = d.wayIn(f, lists.Effective(d.set, f)).Way
+		if adds {
+			is := d.wayIn(f, lists.Effective(d.set, f))
+			if slices.Contains(shown.Picked, fieldSession) {
+				is.Session = ""
+				if inList(shown.Session, f) {
+					is.Session = shown.Session
+				}
+			}
+			if is.Session != "" {
+				continue
+			}
+			if !slices.Contains(shown.Picked, fieldWay) {
+				word = is.Way
+			}
 		}
 		way, _ := items.WayOf(word)
 		switch mode := core.WayOf(s.c, f).Mode(f, ""); {
@@ -313,7 +360,9 @@ func over(now, shown extform.DeliveryShown) extform.DeliveryShown {
 		now.Timing = nil
 		drop(fieldTiming)
 	case len(now.Timing) == 0 && !slices.Contains(now.Differs, fieldTiming):
-		now.Timing = shown.Timing
+		if now.Timing = shown.Timing; len(now.Timing) == 0 {
+			now.Timing = map[string]any{"every": "30m"}
+		}
 	}
 	if now.Way == items.Manual {
 		now.Session = ""

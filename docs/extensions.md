@@ -215,7 +215,7 @@ What the user picks of the delivery is kept as an item for the extension in the 
 
 - A folder that takes the host's list goes on doing so where the host's new item does the same there; else it gets a copy of its own. The answer names each list that was changed.
 - A named session holds for the host's list and its own folder's.
-- What is picked in a row is written to all of these lists; a row left alone changes none of the lists that the extension had already. `differs by folder` stands where they differ. When it is added, a row left alone writes nothing at all: the extension goes by the lists as they are, and as you change them later. A folder that is ticked later, beside others, gets what is shown; where the ways differ, or its list has an item for the extension already, its list stays as it is.
+- What is picked in a row is written to each of these lists that does otherwise; a row left alone changes none of the lists that the extension had already. `differs by folder` stands where they differ. When it is added, a row left alone writes nothing at all: the extension goes by the lists as they are, and as you change them later. A folder that is ticked later, beside others, gets what is shown; where the ways differ, or its list has an item for the extension already, its list stays as it is.
 
 So give an extension that answers messages a `send` too. Without one nobody is asked where its messages come in, and an answer waits in the inbox unless an item of that folder's delivery list is for it or for every message.
 
