@@ -38,7 +38,7 @@ type capRun struct {
 	exit []int
 	// empty says the run may print nothing.
 	empty bool
-	// settle waits, after the run, until the warden answers again (a run that
+	// settle waits, after the run, until the next warden answers (a run that
 	// restarts it).
 	settle bool
 	// columns, when set, is the width of the terminal window of this run.

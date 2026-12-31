@@ -277,10 +277,17 @@ func TestAnExtensionOfTheContractBringsInAndAnswersForItsTargets(t *testing.T) {
 
 	brought := []string{"send", "--from", "ticket:42", "--sender", `{"title": "The printer", "device": "third floor"}`, "--to", "web", "--source-msg-id", "t-1", "--text", "out of ink"}
 	own := reMsg.FindString(api(0, brought...))
-	m.command("restart", "--all")
+	warden := m.wardenPID()
+	if out, code := m.onTerminal("restart", "--all"); code != 0 {
+		t.Fatalf("restart --all: exit %d\n%s", code, out)
+	}
 	if again := api(0, brought...); !strings.Contains(again, own) || !strings.Contains(again, "taken before") {
 		t.Errorf("sent again: %s", again)
 	}
+	if !eventually(func() bool { w := m.wardenPID(); return w != 0 && w != warden }) {
+		t.Fatal("the same warden runs on")
+	}
+	m.waitStatus() // what follows is not asked again when the warden ends
 	if out := api(3, "send", "--to", "attic", "--text", "x"); !strings.Contains(out, "desk may not write to attic") {
 		t.Errorf("to a folder that is not there: %s", out)
 	}

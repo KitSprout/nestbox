@@ -231,6 +231,10 @@ func (s *capStage) runChecked(cp *capture, c *decl.Command, r capRun) {
 		s.m.termAnswer = r.answer
 		defer func() { s.m.termAnswer = old }()
 	}
+	warden := 0
+	if r.settle {
+		warden = s.m.wardenPID()
+	}
 	var res result
 	if r.term {
 		out, code := s.m.onTerminal(args...)
@@ -240,6 +244,10 @@ func (s *capStage) runChecked(cp *capture, c *decl.Command, r capRun) {
 	}
 	cp.add(args, r.term, res)
 	if r.settle {
+		// The one that answered ends a moment later; until then it still answers some requests.
+		if !eventually(func() bool { w := s.m.wardenPID(); return w != 0 && w != warden }) {
+			t.Fatalf("nestbox %s: the same warden runs on", strings.Join(args, " "))
+		}
 		s.m.waitStatus()
 	}
 	s.checkOutput(cp, c, args, r, res)
