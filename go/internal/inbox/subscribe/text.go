@@ -395,7 +395,7 @@ func (f Facts) taken(gone, added []made) (out []string, all bool) {
 			default:
 				into = "the session each is for"
 			}
-			say(capital(it.Who(true)) + " no longer come into " + into + " by themselves.")
+			say(capital(it.Who(true)) + " no longer come by themselves into " + into + ".")
 			for _, next := range e.now.Items {
 				if !e.now.Meet(next, it, f.Carriers) {
 					continue

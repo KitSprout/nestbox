@@ -377,9 +377,9 @@ func TestTheTextOfWhatASessionAsksForSaysOnlyWhatIsTrue(t *testing.T) {
 				a.h.Settle()
 			}
 		}, want: "Messages from docs come into git/2 with your next message there.\nClaude tells you about them and does not act on them."},
-		{name: "no longer", how: "data", op: inbox.OpUnsubscribe, host: strings.Replace(kim3, "git/3", "git/2", 1), want: "Messages from person:kim no longer come into git/2 by themselves."},
+		{name: "no longer", how: "data", op: inbox.OpUnsubscribe, host: strings.Replace(kim3, "git/3", "git/2", 1), want: "Messages from person:kim no longer come by themselves into git/2."},
 		{name: "no longer, and another item takes them", how: "data", op: inbox.OpUnsubscribe, host: strings.Replace(kim3, "git/3", "git/2", 1) + `, { session = "git/4", way = "automatic" }`,
-			want: "Messages from person:kim no longer come into git/2 by themselves.\nThe next item in the list then counts: messages from anyone start a turn in git/4 as soon as they arrive."},
+			want: "Messages from person:kim no longer come by themselves into git/2.\nThe next item in the list then counts: messages from anyone start a turn in git/4 as soon as they arrive."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -753,7 +753,7 @@ func TestTheEntrysProposalOfADeliveryListHasTheSameText(t *testing.T) {
 			t.Errorf("%s: %s", kind, answer)
 		}
 		back, text := propose(a, change.KindRevert, `{"id":"`+id+`"}`)
-		sameText(t, "undone", text, "Messages from docs no longer come into git/3 by themselves, undoing "+id+".\ngit follows defaults.deliver again.")
+		sameText(t, "undone", text, "Messages from docs no longer come by themselves into git/3, undoing "+id+".\ngit follows defaults.deliver again.")
 		a.mustYes("entry/1", back)
 		a.want("undone", "", "-")
 	}
@@ -831,7 +831,7 @@ func TestTheEntrysSessionAsksForItsOwnMessages(t *testing.T) {
 		t.Errorf("%s", b)
 	}
 	id, text = a.subscribe("entry/1", inbox.OpUnsubscribe, "")
-	sameText(t, "taken out", text, "Messages from docs no longer come into entry/1 by themselves.\nThe next item in the list then counts: messages from anyone come into the session each is for with your next message there.")
+	sameText(t, "taken out", text, "Messages from docs no longer come by themselves into entry/1.\nThe next item in the list then counts: messages from anyone come into the session each is for with your next message there.")
 	a.mustYes("entry/1", id)
 }
 
