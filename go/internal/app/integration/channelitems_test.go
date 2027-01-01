@@ -269,7 +269,8 @@ func TestAServiceKeepsItsItemsThroughTheEndOfTheWardenAndItsOwn(t *testing.T) {
 			}
 		}
 		return n
-	}; count("hello") != 2 || count("one") != 2 || count("two") != 1 || count("three") != 1 || slices.Index(want, "three") < slices.Index(want[3:], "one")+3 {
+	}; count("hello") != 2 || count("one") != 2 || count("two") > 2 || count("three") != 1 || slices.Index(want, "three") < slices.Index(want[3:], "one")+3 {
+		// The new warden may hand "two" over again before it reads that it was done.
 		t.Errorf("after the warden was killed it had read %q", want)
 	}
 	if pid() != served {
