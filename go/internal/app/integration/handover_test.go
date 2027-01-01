@@ -155,8 +155,11 @@ func TestAnExtensionOfTheContractIsGivenWhatIsWrittenToItAndToItsTargets(t *test
 	// What the other folder's neighbour was sent is handed over to the notebook.
 	tool("inbox_reassign", map[string]any{"id": two[1], "to": "notes:ideas"})
 	becomes(two[1], "read")
-	if got := kept("notebook", "said"); got != "Noted: "+two[0]+" is done.\nNoted: "+two[1]+" is done.\n" {
-		t.Errorf("what its program was answered: %q", got)
+	// The item counts as read with the request; the answer is written down after that.
+	if !within(commandTime, func() bool {
+		return kept("notebook", "said") == "Noted: "+two[0]+" is done.\nNoted: "+two[1]+" is done.\n"
+	}) {
+		t.Errorf("what its program was answered: %q", kept("notebook", "said"))
 	}
 	items, env := kept("notebook", "items"), kept("notebook", "env")
 	if strings.Count(items, "\n") != 2 || strings.Count(items, `"kind":"message"`) != 2 || strings.Count(items, `"text":"a treehouse","to":"notes:ideas"`) != 2 {
