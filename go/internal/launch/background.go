@@ -332,7 +332,8 @@ func (m *Module) sessionFile(folder, dir string) (mode string, env []string, fil
 		}
 	}
 	set, _ := m.settingsOf(folder, dir)
-	o.mode = ccsettings.ReadEffective(set, o.mode).Mode.Value
+	inForce := ccsettings.ReadEffective(set, o.mode)
+	o.mode = inForce.Mode.Value
 	senv, of := m.serviceFile(s, folder, dir, o)
 	env, rest := background.Environ(senv.Process)
 	// The file goes before the user's and the folder's own settings, which for a service go
@@ -340,7 +341,8 @@ func (m *Module) sessionFile(folder, dir string) (mode string, env []string, fil
 	for _, name := range m.setByUser(folder, dir) {
 		delete(rest, name)
 	}
-	if file, err = background.Settings(of, rest); err != nil {
+	_, said := inForce.Setting(background.IsolationKey)
+	if file, err = background.Settings(of, rest, !said && o.spawn != spawnWorktree); err != nil {
 		return "", nil, nil, logx.Code(fmt.Errorf("the settings file could not be made: %w", err), codeOpenFailed)
 	}
 	return o.mode, env, file, nil

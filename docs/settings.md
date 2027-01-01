@@ -556,7 +556,7 @@ $ nestbox settings set folder.capacity 4 --folder notes
 
 ### `folder.spawn`
 
-It says where a new session works. With `same-dir` all sessions share the folder's files, so their edits can meet. With `worktree` each has a git worktree of its own, which needs a git repository. With `session` the service holds one session only.
+It says where a new session works. With `same-dir` all sessions share the folder's files, so their edits can meet. With `worktree` each has a git worktree of its own, which needs a git repository. With `session` the service holds one session only. A session that Nestbox opens for a message works in the folder itself too, unless this is `worktree` or your Claude Code settings set `worktree.bgIsolation`.
 
 Changed to or from `session`, the folder becomes another computer in the app once, as with `folder.create_session`.
 
