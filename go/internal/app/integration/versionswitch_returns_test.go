@@ -286,9 +286,10 @@ func TestTheVersionBeforeTellsWhyASwitchDidNotSucceed(t *testing.T) {
 		j.Begin(switchlog.StageServices, realClock.Now())
 		j.Driver = &switchlog.Driver{PID: 1 << 22, Run: "gone"}
 	})
+	o.extraEnv = append(o.extraEnv, "NESTBOX_TEST_WARDEN_TIMER_SCALE="+switchWardenScale) // the start is held for a while
+	o.holdStart()
 	o.sys.up()
-	o.waitStarts(j.ID)
-	o.sys.kill(syscall.SIGKILL)
+	o.cutAtStart(j.ID, func() { o.sys.kill(syscall.SIGKILL) })
 	o.sys.up()
 	o.wantResult(j.ID, switchlog.OutcomeDone, "done", "")
 	o.onlineOn(newVersion)

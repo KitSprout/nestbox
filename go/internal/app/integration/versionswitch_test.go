@@ -158,10 +158,10 @@ func (o *older) refuse() string { return filepath.Join(o.home, "refuse") }
 
 func (o *older) startHold() string { return filepath.Join(o.home, "start-hold") }
 
-// holdStart has the services of the new version not start until letStart. The start of a
-// version that an update converted the data for lasts until a first service is online, and so
-// until the scenario cuts it off, however late it comes to that; no longer than the wait for
-// that service. Any other start ends with the warden's hello.
+// holdStart has the services of the new version not start until letStart. But for an
+// install, whose start ends with the warden's hello, a start lasts until a first service is
+// online, and so until the scenario cuts it off, however late it comes to that; no longer
+// than the wait for that service.
 func (o *older) holdStart() { o.touch(o.startHold()) }
 
 func (o *older) letStart() {
@@ -533,18 +533,6 @@ func (o *older) waitStage(id, stage string) {
 			o.t.Fatalf("the switch was never seen at %s: %+v\n%s", stage, j, o.logLines("switch.", "keeper."))
 		}
 		_ = clock.Sleep(context.Background(), realClock, 2*time.Millisecond)
-	}
-}
-
-// waitStarts waits until the new version starts, for a scenario that ends the keeper then and
-// wants the switch to be done all the same: it may have ended by itself before.
-func (o *older) waitStarts(id string) {
-	o.t.Helper()
-	if !eventually(func() bool {
-		j := o.journal()
-		return j != nil && j.ID == id && (j.Stage == switchlog.StageStart || j.Result != nil)
-	}) {
-		o.t.Fatalf("the new version does not start: %+v\n%s", o.journal(), o.logLines("switch.", "keeper."))
 	}
 }
 

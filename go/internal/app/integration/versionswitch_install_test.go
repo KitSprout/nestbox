@@ -11,7 +11,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/coretest/formone"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/releases"
@@ -38,6 +40,7 @@ func (o *older) atTerminal(v string) <-chan result {
 // service that it asks for comes only then: a real one ends the session, install
 // in it included, however far install is, so no exit code is sure to be seen. The switch
 // restarts the session's service too: in a process group of its own install outlives that.
+// That the keeper leaves such a command a moment to end is judged by the keeper's own tests.
 func (o *older) inSession(t *testing.T, folder, v string) result {
 	t.Helper()
 	name := fmt.Sprintf("run.install-%d", dropSeq.Add(1))
@@ -315,7 +318,20 @@ func TestAnInstallThatDoesNotStartStaysAndTheHostCanGoBackAndForthAgain(t *testi
 
 	says(t, "install in a session", o.inSession(t, "web", newVersion), 0, saysChecking, saysPlacing, saysHandedOn)
 	j = o.journal()
-	o.waitStarts(j.ID)
+	// Its start is over with the hello of the warden, and nothing holds that: where the
+	// scenario comes too late there is no cut, and the switch is done all the same.
+	for deadline := realClock.Now().Add(patience); ; _ = clock.Sleep(t.Context(), realClock, 2*time.Millisecond) {
+		now := o.journal()
+		if now.Result != nil {
+			t.Log("the new version had started before its keeper could be killed")
+		}
+		if now.Result != nil || now.Stage == switchlog.StageStart {
+			break
+		}
+		if realClock.Now().After(deadline) {
+			t.Fatalf("the new version does not start: %+v\n%s", now, o.logLines("switch.", "keeper."))
+		}
+	}
 	o.sys.kill(syscall.SIGKILL)
 	o.sys.up()
 	o.wantResult(j.ID, switchlog.OutcomeDone, "done", "")

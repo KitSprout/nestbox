@@ -190,7 +190,7 @@ func TestAnUpdateCutOffWhileItIsFetchedIsDroppedAndAskedForAgain(t *testing.T) {
 			o.sys.up()
 			// Where the answer to its request was still on its way, it says that instead.
 			if r := <-ended; (r.code != 1 || !strings.Contains(r.stdout, "nestbox restarted before the update began")) &&
-				(r.code != 4 || !strings.Contains(r.stdout, "background process stopped while it was answering")) {
+				(r.code != 4 || !strings.Contains(r.stdout, "background process stopped while it was answering") || strings.Contains(r.stdout, "is being checked")) {
 				t.Errorf("the command ends with %s", r)
 			}
 			o.onlineOn(oldVersion)
