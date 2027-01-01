@@ -250,6 +250,15 @@ func (s *capStage) runChecked(cp *capture, c *decl.Command, r capRun) {
 		}
 		s.m.waitStatus()
 	}
+	if r.applied {
+		var last result
+		if !eventually(func() bool {
+			last = s.m.command("changes", "--all", "--limit", "1")
+			return last.code == 0 && strings.Contains(last.stdout, "applied")
+		}) {
+			t.Fatalf("nestbox %s is not applied: %s", strings.Join(args, " "), last)
+		}
+	}
 	s.checkOutput(cp, c, args, r, res)
 }
 

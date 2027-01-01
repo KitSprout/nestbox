@@ -41,6 +41,9 @@ type capRun struct {
 	// settle waits, after the run, until the next warden answers (a run that
 	// restarts it).
 	settle bool
+	// applied waits, after the run, until the change it made is applied: one that waits for
+	// an idle folder can outlast the command.
+	applied bool
 	// columns, when set, is the width of the terminal window of this run.
 	columns string
 	// answer, when set, is what is typed at the command's questions, a line
@@ -99,6 +102,8 @@ func lazy(f func(s *capStage) []string, opts ...func(*capRun)) capRun {
 }
 
 func settles(r *capRun) { r.settle = true }
+
+func isApplied(r *capRun) { r.applied = true }
 
 // atWidths runs a read-only form at a terminal 80, 100 and 120 columns wide,
 // where a sentence that does not fit goes under its row.
@@ -372,7 +377,7 @@ func capTable() []capForm {
 			term("expire", "notes", "--cancel"),
 			term("expire", "notes", "96h", "remove", "--json"),
 			termExit([]int{exitUsage}, "expire", "notes", "--json")}},
-		{name: "disable", runs: []capRun{term("disable", "docs", "--now"), term("disable", "notes", "--json"),
+		{name: "disable", runs: []capRun{term("disable", "docs", "--now"), lazy(fixed("disable", "notes", "--json"), onTerm, isApplied),
 			termExit([]int{exitError}, "disable", "nosuch", "--json")}},
 		{name: "enable", runs: []capRun{term("enable", "docs"), term("enable", "notes", "--json"),
 			termExit([]int{exitError}, "enable", "nosuch")}},
