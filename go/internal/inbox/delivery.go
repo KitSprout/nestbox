@@ -331,6 +331,7 @@ func (m *Module) plan(open []reach.State) plan.Plan {
 	m.timer.Stop()
 	m.timer = nil
 	m.planning, m.stale = true, false
+	begun := m.c.Now()
 	var p plan.Plan
 	var next time.Time
 	err := m.c.Tx(func(tx *store.Tx) error {
@@ -354,7 +355,7 @@ func (m *Module) plan(open []reach.State) plan.Plan {
 	})
 	m.planning = false
 	now := m.c.Now()
-	if m.stale || !p.Look.IsZero() && !p.Look.After(now) { // the time to look came while the plan was made
+	if m.stale {
 		next = now
 	}
 	if err != nil {
@@ -362,7 +363,7 @@ func (m *Module) plan(open []reach.State) plan.Plan {
 		p, next = plan.Plan{}, now.Add(reach.Retry)
 	}
 	for _, t := range []time.Time{p.Look, m.again, m.from} {
-		if t.After(now) && (next.IsZero() || t.Before(next)) {
+		if t.After(begun) && (next.IsZero() || t.Before(next)) { // one that came since is due at once
 			next = t
 		}
 	}

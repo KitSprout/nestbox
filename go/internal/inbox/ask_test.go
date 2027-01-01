@@ -459,7 +459,7 @@ func TestATimeThatComesWhileThePlanIsMadeIsNotPassedOver(t *testing.T) {
 	w.mustSend("w1", "notes", "first")
 	w.h.Clock.SetBack(time.Millisecond) // the timer stands, and fires that much before the time
 	crossed := false
-	w.reading = func() {
+	w.reading = func(*store.Tx) {
 		if left := due.Sub(w.h.Clock.Now().Round(0)); left > 0 && left <= time.Millisecond {
 			w.h.Clock.Sleep(2 * time.Millisecond)
 			crossed = true

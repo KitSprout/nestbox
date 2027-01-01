@@ -104,7 +104,7 @@ type world struct {
 	// named are the sessions named to Claude Code at their folder's last start.
 	named map[string]records.Named
 	// reading, where set, is called while the inbox reads the sessions, after it took the time.
-	reading func()
+	reading func(*store.Tx)
 	// before is what other modules do at a start, before the inbox begins.
 	before func(core.Core)
 }
@@ -123,13 +123,13 @@ func (w *world) Start(c core.Core) error {
 	if w.before != nil {
 		w.before(c)
 	}
-	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
+	c.Contribute(core.SessionReader(func(tx *store.Tx) ([]records.SessionRecord, error) {
+		if w.reading != nil {
+			w.reading(tx)
+		}
 		return slices.Clone(w.sessions), nil
 	}))
 	c.Contribute(core.TalkReader(func(_ *store.Tx, folder string) (out []records.Talk, _ error) {
-		if w.reading != nil {
-			w.reading()
-		}
 		for _, s := range w.sessions {
 			if s.Folder == folder {
 				tk := w.talks[s.ID]

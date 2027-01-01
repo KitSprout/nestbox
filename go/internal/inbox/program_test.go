@@ -534,6 +534,32 @@ func TestAMessageOfNoFolderIsLeftThereAndItsExtensionIsTold(t *testing.T) {
 	contains(t, w.turn("web", "b"), next.MessageID+" from person:bob")
 }
 
+// In the first minute after a start an extension is not told how its messages stand. That
+// minute can end while a plan is stored, and it is told all the same.
+func TestTheEndOfTheFirstMinuteIsNotPassedOverWhileAPlanIsStored(t *testing.T) {
+	t.Parallel()
+	w := started(t, opt{keep: true})
+	x := w.sender("relay", people, "message", "reply", "state")
+	w.restart()
+	end := w.h.Clock.Now().Add(time.Minute)
+	x.sends("r-1", `{"text": "hi", "from": "person:bob", "source_msg_id": "b-1"}`)
+	w.h.AdvanceTo(end.Add(-time.Millisecond))
+	w.wantTold("in the first minute")
+	crossed := false
+	w.reading = func(tx *store.Tx) {
+		if !crossed {
+			crossed = true
+			tx.AfterCommit(func() { w.h.Clock.Advance(2 * time.Millisecond) })
+		}
+	}
+	w.m.Look()
+	if !crossed {
+		t.Fatal("no plan was made")
+	}
+	w.h.Advance(time.Second)
+	w.wantTold("a second after it", "b-1 unclaimed needs_session")
+}
+
 // Agreed to for interface 1, an extension rests: how its messages stand is not told into its
 // queue, where that would expire, but once it is updated, however late.
 func TestAnExtensionOfInterface1IsToldHowItsMessagesStandOnceItIsUpdated(t *testing.T) {
