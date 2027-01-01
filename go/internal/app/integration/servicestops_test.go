@@ -99,16 +99,23 @@ func TestAnExtensionsServiceStaysAsACommandPutIt(t *testing.T) {
 		t.Errorf("%d changes after two starts:\n%s", n, m.command("changes", "--all").stdout)
 	}
 	restarts("running")
-	pid := func() int {
+	// served is the process that its program says it is, 0 until the one that runs has: the
+	// state is "running" a moment before the program writes its own.
+	served := func() int {
 		b, _ := os.ReadFile(m.data("extensions", "board", "data", "pid"))
-		n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
-		return n
+		if n, _ := strconv.Atoi(strings.TrimSpace(string(b))); n > 1 && alive(n) {
+			return n
+		}
+		return 0
 	}
-	was := pid()
+	was := 0
+	if !within(commandTime, func() bool { was = served(); return was != 0 }) {
+		t.Fatalf("its program does not run; the service is %s", state())
+	}
 	if err := syscall.Kill(was, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
-	if !within(commandTime, func() bool { return pid() != was && state() == "running" }) {
+	if !within(commandTime, func() bool { now := served(); return now != 0 && now != was && state() == "running" }) {
 		t.Fatalf("after a kill the service is %s", state())
 	}
 
