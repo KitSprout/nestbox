@@ -431,7 +431,7 @@ func TestAVersionThatWasGoneBackFromIsNotTakenByItselfAgain(t *testing.T) {
 	c.termTime = 2 * patience
 	r := c.command("update")
 	r.stdout = unwrapped(r.stdout)
-	says(t, "nestbox update", r, 0, "Working now and interrupted by the update: web.", "Trying nestbox "+newVersion+" in one folder first...", "nestbox is updated from "+oldVersion+" to "+newVersion+".")
+	says(t, "nestbox update", r, 0, saidOf(t, r.stdout, []string{interrupts + "web.", "Trying nestbox " + newVersion + " in one folder first...", "nestbox is updated from " + oldVersion + " to " + newVersion + "."})...)
 	now := o.journal()
 	if now.ID == j.ID || now.Kind != switchlog.KindRolling || now.Caller != switchlog.CallerUpdate || now.To != newVersion {
 		t.Fatalf("the journal: %+v", now)
