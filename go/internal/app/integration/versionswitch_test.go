@@ -77,7 +77,9 @@ func olderOf(t *testing.T, before string, plant func(o *older), folders ...strin
 		before: before, folders: folders}
 	m.extraEnv = []string{"NESTBOX_TEST_KEEPER_TIMER_SCALE=" + switchKeeperScale, "NESTBOX_TEST_WARDEN_TIMER_SCALE=" + switchWardenScale,
 		"NESTBOX_TEST_SWITCH_AT=" + o.at}
-	m.cmdEnv = []string{"NESTBOX_TEST_SWITCH_AT=" + o.at}
+	// A command waits its own time, no twentieth: of the last words of a warden that a switch
+	// ends, which name what it interrupts, that left 50 ms.
+	m.cmdEnv = []string{"NESTBOX_TEST_SWITCH_AT=" + o.at, "NESTBOX_TEST_APPLY_FOLLOW_SCALE=1"}
 	m.termDelay = "0.1"
 	bin := m.data("bin", "nestbox")
 	steer(t, m, records, fakeclaude.Control{Service: fakeclaude.Service{Register: true, Session: &fakeclaude.Session{Dir: o.session,
