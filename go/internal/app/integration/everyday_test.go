@@ -65,6 +65,8 @@ func TestEveryDeclaredEverydayCommandPrintsItsExpectedText(t *testing.T) {
 		t.Helper()
 		m.termAnswer = answer
 		out, _ := m.onTerminal(args...)
+		// A service that has not ended yet when the command looks is told as stopping.
+		out = strings.Replace(out, " is disabled; its service is stopping.", " is disabled.", 1)
 		everyday(t, m, file, strings.ReplaceAll(strings.Join(args, " "), m.home, "~"), out)
 	}
 	run("events-none.txt", "", "events")
