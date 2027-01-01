@@ -14,9 +14,9 @@ import (
 // codeNameClash tells of an extension that has the name of a command of the nestbox in
 // use.
 var codeNameClash = events.Define("extension_name_clash", events.Action, events.Brief("nestbox has a command named {extension}"),
-	events.Says("", "nestbox has a command of its own named {extension}, which an installed extension is named, so nothing of that extension runs.",
+	events.Says("", "nestbox now has commands with the same name as these extensions, so they cannot run ({extension}).",
 		"For each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."),
-	events.Doc("The nestbox in use has a top-level word that an installed extension is named, as after an update that the user asked for: nestbox's own command has the word, and the extension rests with its settings and its data. It closes once no installed extension has such a name."))
+	events.Doc("The nestbox in use has a top-level word that an installed extension is named, as after an update that the user asked for: nestbox's own command has the word, and the extension cannot run; its settings and its data stay. It closes once no installed extension has such a name."))
 
 // names tells of the extensions whose names nestbox's own commands have.
 type names struct {

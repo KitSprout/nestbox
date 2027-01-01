@@ -31,7 +31,7 @@ Remote Control lets you use a Claude Code session on your computer from the Clau
 
 - A folder you list runs as a service, started again whenever it stops, unless it needs you.
 - It appears in the Claude app on your phone under Code, Devices, your computer, in your own Claude account.
-- The entry, Nestbox's own folder on each host, sets up the other folders; changes that need your approval wait for it, the rest are applied and recorded.
+- The entry, Nestbox's own folder on each host, sets up the other folders; in its sessions Claude Code asks you before each change.
 
 ## Highlights
 
@@ -41,13 +41,13 @@ Remote Control lets you use a Claude Code session on your computer from the Clau
 - **The entry sets up the other folders**: add, disable, expire or remove them from your phone.
 - **One command each for the whole host**: settings in effect, usage, sessions and their context use.
 - **One inbox on the host**: a task sent to a folder waits there until a session reads it, and you choose which messages come in by themselves.
-- **Commands of your own**: an [extension](docs/extensions.md) adds commands to Nestbox and tools to its sessions, and exchanges messages with them.
+- **Commands of your own**: an [extension](docs/extensions.md) adds commands to Nestbox and tools to its sessions, exchanges messages with them, and can be given Nestbox's events.
 
 ## What it is not
 
 - **Not a replacement for Claude Code.** Its sessions are full Claude Code, with your own permission mode and sandbox.
 - **Not a change behind your back.** The folder list, start options and Claude Code settings it writes change after you approve; an update that renames its tools only adds the new names beside the old ones in your permission rules.
-- **Not a notifier.** It has no push or mail of its own; you learn from status and events.
+- **Not a notifier.** It has no push or mail of its own: you learn from status and events. An extension can be given the [events](docs/extensions.md#events-of-nestbox) you allow it, and pass them on.
 
 It does add its tools, a settings file and start options to each folder's service, with Claude Code's own updater off there; [Limits](docs/limits.md) lists what that means.
 
@@ -87,7 +87,7 @@ The entry's folder and other install options are in [`nestbox install`](docs/com
    ```console
    $ nestbox install
    Downloading Claude Code 2.1.345...
-   nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
+   nestbox is installed. Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, nestbox-entry.
    Next: nestbox add <path>
    ```
 
@@ -149,7 +149,8 @@ Every command takes `--help`, and all but `nestbox claude` take `--json`; `nestb
 - Every session Nestbox starts has its [MCP tools](https://kitsprout.github.io/nestbox/mcp/): status, events, settings, sessions, usage and the inbox.
 - Sessions you open yourself, outside Nestbox, have most of these tools in a listed folder, and only the queries elsewhere, once `nestbox settings set plugin.by_hand on` is confirmed.
 - Say in a session which messages are to come in there, such as "bring in what docs sends"; Claude Code asks you before that changes.
-- An extension's queries are tools there too, and its actions where you allow them; one that takes messages is asked with the tool `inbox_send`.
+- Which messages nobody has, and which events need you, can be shown in your own turns: the settings [`inbox.notice.way`](docs/settings.md#inboxnoticeway) and [`events.notice.way`](docs/settings.md#eventsnoticeway), off by default.
+- An extension's queries are tools in these sessions too, and its actions where you allow them; one that takes messages is asked with the tool `inbox_send`.
 - Any other change to the setup can be proposed only in the entry or at a terminal; in a session, Claude Code asks you before anything is changed or undone.
 - At a terminal, `nestbox changes confirm <id>` confirms a change and `nestbox changes revert <id>` undoes an applied one.
 

@@ -111,7 +111,7 @@ func TestTheNoticeSaysThatExtensionsMayRestWhereOneIsInstalled(t *testing.T) {
 	e.updateNow()
 	ev := e.EventsOf("nestbox_update_waiting")
 	if len(ev) != 1 || ev[0].ToDo != "Run 'nestbox update' to update. "+
-		"Extensions that do not run on it rest until they are updated; the command lists them." {
+		"Extensions that do not run on it stay stopped until they are updated; the command lists them." {
 		t.Fatalf("%+v", ev)
 	}
 	if err := coretest.RemoveExtension(e.Layout, "notes"); err != nil {
@@ -183,11 +183,11 @@ func TestALowerReleaseIsTakenMeanwhile(t *testing.T) {
 			t.Errorf("the executable of %s was fetched %d times", v, n)
 		}
 	}
-	if s := e.switchText(); s != "switching to 1.0.2: warden" {
+	if s := e.switchText(); s != "switching to 1.0.2: starting its background process" {
 		t.Errorf("shown as %q", s)
 	}
 	e.returned()
-	if s := e.switchText(); s != "1.2.0 needs 'nestbox update'" || !strings.HasPrefix(e.lastSwitch(), "last switch: 1.0.0 to 1.0.2, ") || !strings.Contains(e.lastSwitch(), "it failed (warden: no hello)") {
+	if s := e.switchText(); s != "1.2.0 needs 'nestbox update'" || !strings.HasPrefix(e.lastSwitch(), "last update: 1.0.0 to 1.0.2, ") || !strings.Contains(e.lastSwitch(), "it failed while starting its background process (no hello)") {
 		t.Errorf("after the lower one failed its trial: shown as %q", s)
 	}
 }
@@ -359,8 +359,8 @@ func TestWhereNothingConvertsThisHostsDataTheOneToInstallFirstIsNamed(t *testing
 	e.Restart()
 	look("")
 	e.updateNow()
-	look(" Extensions that do not run on it rest until they are updated; install names them.")
-	if p := e.progress(); p.Error != "nestbox 1.9.0 does not convert the data of 1.0.0. Update to 1.3.0 first." {
+	look(" Extensions that do not run on it stay stopped until they are updated; install names them.")
+	if p := e.progress(); p.Error != "nestbox 1.9.0 does not convert the data of 1.0.0: download nestbox 1.3.0 from "+page+" and run its 'install' first." {
 		t.Errorf("nestbox update: %+v", p)
 	}
 
@@ -368,6 +368,26 @@ func TestWhereNothingConvertsThisHostsDataTheOneToInstallFirstIsNamed(t *testing
 	e.Advance(time.Hour)
 	if ev := e.EventsOf("nestbox_update_waiting"); len(ev) != 1 || !strings.HasPrefix(ev[0].ToDo, "Run 'nestbox update' to update.") || ev[0].Fields["first"] != "" {
 		t.Errorf("with a release between: %+v", ev)
+	}
+}
+
+// Where a release on the way was refused, that is the reason that is told, and the way out
+// is an install of the version that comes first.
+func TestARefusedReleaseOnTheWayIsNamedAsTheReason(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) {
+		publish(s, info("1.3.0", "1.3.0", "1.0.0"), info("1.4.0", "1.4.0", "1.0.0"), info("1.9.0", "1.9.0", "1.3.0"))
+		s.SetAsset("1.4.0", releases.InfoAsset, []byte("{}"))
+	}})
+	first := "un 'nestbox install --version 1.3.0' first."
+	why := strings.ReplaceAll(releases.RefusedInfo, "_", " ")
+	if ev := e.EventsOf("nestbox_update_waiting"); len(ev) != 1 || ev[0].ToDo != "R"+first ||
+		ev[0].What != "nestbox 1.9.0 is available and needs all services to stop briefly, and the way to it goes by a release that was refused ("+why+")." {
+		t.Errorf("the notice: %+v", ev)
+	}
+	e.updateNow()
+	if p := e.progress(); p.Error != "The way to nestbox 1.9.0 goes by a release that was refused ("+releases.RefusedInfo+"): r"+first {
+		t.Errorf("nestbox update: %+v", p)
 	}
 }
 

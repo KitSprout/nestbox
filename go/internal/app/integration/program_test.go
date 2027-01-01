@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -192,7 +193,8 @@ func (b program) plantVerifiedClaude(t *testing.T, home, exe string) {
 // plantClaude records exe as the verified Claude Code install of version.
 func (b program) plantClaude(t *testing.T, home, exe, version string) {
 	t.Helper()
-	db, err := store.Open(b.layout(home), store.Options{Reader: store.Form, Version: "planted"})
+	// Not by the store of this version, which refuses the data of an earlier one (tools/perf).
+	db, err := sql.Open("sqlite", "file:"+b.layout(home).DB()+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,11 +210,8 @@ func (b program) plantClaude(t *testing.T, home, exe, version string) {
 	if err := os.WriteFile(placed, content, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	err = db.Tx(context.Background(), func(tx *store.Tx) error {
-		_, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps (name, value, at) VALUES ('claude:info', ?, 0)`,
-			`{"version":"`+version+`","exe":"`+placed+`"}`)
-		return err
-	})
+	_, err = db.Exec(`INSERT OR REPLACE INTO setup_steps (name, value, at) VALUES ('claude:info', ?, 0)`,
+		`{"version":"`+version+`","exe":"`+placed+`"}`)
 	if err != nil {
 		t.Fatal(err)
 	}

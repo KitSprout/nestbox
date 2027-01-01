@@ -1,10 +1,11 @@
 package claudetext
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"nestbox/internal/pattern"
 )
 
 // DebugLine is one stamped line of a debug log of Claude Code:
@@ -243,6 +244,8 @@ const (
 	patArchivedStale = "[print.ts] stale 'archived' end_session ignored"
 	patEpoch         = "CCRClient: Epoch mismatch (409, reason="
 	patEpochArchived = "CCRClient: Epoch mismatch (409, reason=session_not_active)"
+	// patGone follows the logger's name and how many requests were answered so (2.1.353).
+	patGone = " consecutive 404s — session gone, exiting"
 )
 
 // What a session's own debug log says (InSession), beside HeartbeatFailed.
@@ -259,11 +262,13 @@ type (
 	// Refused: the backend refused the session's process; Archived when since
 	// the session is archived.
 	Refused struct{ Archived bool }
+	// NoSession: the session's process exits, since the backend has the session no more.
+	NoSession struct{}
 )
 
 // InSession is what a line of a session's own debug log says: HeartbeatSent,
-// HeartbeatFailed, StreamConnected, StreamFailed, ArchiveEnd or Refused; nil
-// when nothing. The end of a hook is asked with HookEnd.
+// HeartbeatFailed, StreamConnected, StreamFailed, ArchiveEnd, Refused or NoSession;
+// nil when nothing. The end of a hook is asked with HookEnd.
 func (l DebugLine) InSession() any {
 	switch {
 	case l.says(patHeartbeat):
@@ -280,8 +285,18 @@ func (l DebugLine) InSession() any {
 		return ArchiveEnd{Stale: true}
 	case l.says(patEpoch):
 		return Refused{Archived: l.says(patEpochArchived)}
+	case l.saysGone():
+		return NoSession{}
 	}
 	return nil
+}
+
+// saysGone tells the line that the backend has the session no more. Those of a login that
+// failed begin and end alike and say nothing of the session.
+func (l DebugLine) saysGone() bool {
+	rest, ok := strings.CutPrefix(l.Msg, loggerSession)
+	text := strings.TrimLeft(rest, "0123456789")
+	return ok && text != rest && strings.HasPrefix(text, patGone)
 }
 
 // A hook's line in a session's debug log: "Hooks: <event>[:<value>] [command
@@ -376,8 +391,8 @@ func SessionLogName(id string) string { return "debug-" + id + ".log" }
 // sessionLogStart begins the name of the log of a session that the backend knows.
 const sessionLogStart = "debug-cse_"
 
-var sessionLog = regexp.MustCompile(`^` + sessionLogStart + `[A-Za-z0-9_]+\.log$`)
+var sessionLog = pattern.Late(`^` + sessionLogStart + `[A-Za-z0-9_]+\.log$`)
 
 // IsSessionLog tells whether a file beside a service's debug log is one of a
 // session that the backend knows.
-func IsSessionLog(name string) bool { return sessionLog.MatchString(name) }
+func IsSessionLog(name string) bool { return sessionLog().MatchString(name) }

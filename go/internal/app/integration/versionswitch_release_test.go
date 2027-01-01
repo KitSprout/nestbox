@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"nestbox/internal/app"
 	"nestbox/internal/coretest/extdir"
@@ -260,7 +259,7 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	scenario(t)
 	o := olderOf(t, before, func(o *older) { ofTheRelease(t, o.p.layout(o.home)) }, "web", "docs", "off")
 	lay := o.p.layout(o.home)
-	ci, notes := addCI(t, o), addNotes(t, o)
+	ci, notes := addCI(t, o, extdir.Former), addNotes(t, o)
 	o.confirmAtTerminal("disable", "off", "--now")
 	if !eventually(func() bool { _, on := o.running()["off"]; return !on }) {
 		t.Fatalf("the folder turned off still runs\n%s", o.logLines(`"off"`))
@@ -322,7 +321,7 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	r := o.wantResult(j.ID, switchlog.OutcomeReturned, switchlog.StageStart, "start_failed")
 	o.sameData("after the way back", want, kept())
 	has(oldVersion, first)
-	said := fmt.Sprintf("nestbox %s (the switch to %s failed: start, start_failed)\n", oldVersion, newVersion)
+	said := fmt.Sprintf("nestbox %s (the switch to %s failed: start, start_failed)\n", oldVersion, newVersion) // in the words of that release
 	if v := o.command("version"); !strings.HasPrefix(v.stdout, said) {
 		t.Errorf("version says %q (%s), want %q", v.stdout, r.Detail, said)
 	}
@@ -340,13 +339,38 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	o.startedOnceOn(newVersion)
 	has(newVersion, first, second)
-	if says := o.updateSays(); !strings.Contains(says, "last switch: "+oldVersion+" to "+newVersion+", ") {
+	if says := o.updateSays(); !strings.Contains(says, "last update: "+oldVersion+" to "+newVersion+", ") {
 		t.Errorf("update says %q", says)
 	}
 	if n := len(o.openEvents("nestbox_update_waiting")); n != 0 {
 		t.Errorf("%d notices are open", n)
 	}
 	lost := send("docs", "inbox_send", "text")
+
+	// Both extensions are written for an interface that this version does not serve: they
+	// rest, what is sent to one waits, and each goes on once a version for the next is there.
+	for name, fix := range map[string]string{"ci": "once it is written for interface 2, run 'nestbox extensions update ci'", "notes": "run 'nestbox extensions update notes'"} {
+		if state, why := o.extension(name); state != "problem" || why != "interface 1 is not served by this version; "+fix {
+			t.Errorf("%s is %q: %q", name, state, why)
+		}
+	}
+	if r := o.command("notes", "add"); r.code == 0 || !strings.Contains(r.stderr, "interface 1 is not served by this version") {
+		t.Errorf("a command of one that rests: %s", r)
+	}
+	if out, code := o.onTerminal("extensions", "update", "notes"); code == 0 || !strings.Contains(unwrapped(stripEscapes(out)), "its repository has no version yet that is written for interface 2") {
+		t.Errorf("the update to a version that is still written for interface 1: exit %d\n%s", code, out)
+	}
+	rested := send("extension:ci", "inbox_send", "text")
+	if out, code := o.onTerminal("extensions", "update", "ci"); code == 0 || !strings.Contains(unwrapped(stripEscapes(out)), "have to be written for interface 2 first") {
+		t.Errorf("the update of files that are still written for interface 1: exit %d\n%s", code, out)
+	}
+	ci.writtenFor(t, extdir.Former, extdir.Interface)
+	if out, code := o.onTerminal("extensions", "update", "ci"); code != 0 {
+		t.Fatalf("the update of ci: exit %d\n%s", code, out)
+	}
+	if !within(commandTime, func() bool { return o.inboxState(rested) == "read" }) {
+		t.Errorf("the message that waited for ci is %s\n%s", o.inboxState(rested), o.logLines("inbox.handover"))
+	}
 
 	// Claude Code and one extension are updated twice, and the other one now needs this version.
 	// No service has a session, which each update waits for: a shorter wait, for this part alone.
@@ -362,35 +386,29 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 		}
 		o.onlineOn(newVersion)
 		o.onClaude(v)
-		notes.publish(t, fmt.Sprintf("1.%d.0", i+1))
+		notes.publish(t, extdir.Interface, fmt.Sprintf("1.%d.0", i+1))
 		if out, code := o.onTerminal("extensions", "update", "notes"); code != 0 {
 			t.Fatalf("the update of the extension: exit %d\n%s", code, out)
 		}
 		notes.runs(t, o, fmt.Sprintf("1.%d.0", i+1))
 	}
-	// The sweep deletes the versions that nothing needs, which those of the copy are not. One
-	// at the start passes them over while a check is under way.
+	// The sweep at the start deletes the versions that nothing needs, which those of the copy
+	// are not: at once, or after the check of the files that it met.
 	unneeded := filepath.Dir(lay.ClaudeExe("2.1.340"))
 	if err := os.CopyFS(unneeded, os.DirFS(filepath.Dir(lay.ClaudeExe(nextClaude)))); err != nil {
 		t.Fatal(err)
 	}
-	for tries := 0; ; tries++ {
-		o.sys.down()
-		o.extraEnv = limits
-		o.sys.up()
-		o.onlineOn(newVersion)
-		if within(5*time.Second, func() bool { _, err := os.Stat(unneeded); return errors.Is(err, os.ErrNotExist) }) {
-			break
-		}
-		if tries == 5 {
-			t.Fatalf("a Claude Code that nothing needs is still there\n%s", o.logLines("versions.sweep"))
-		}
+	o.sys.down()
+	o.extraEnv = limits
+	o.sys.up()
+	o.onlineOn(newVersion)
+	if !eventually(func() bool { _, err := os.Stat(unneeded); return errors.Is(err, os.ErrNotExist) }) {
+		t.Fatalf("a Claude Code that nothing needs is still there\n%s", o.logLines("versions.sweep"))
 	}
 	if _, err := os.Stat(lay.ClaudeExe(activeClaude)); err != nil {
 		t.Errorf("the Claude Code of the copy: %v", err)
 	}
-	written, rests := notes.data(t, o), "needs nestbox "+newVersion+" or newer; this is "+oldVersion
-	ci.needs(t, newVersion)
+	written, rests := notes.data(t, o), "interface 2 is not known to this version of nestbox; a newer one may know it" // in the words of that release
 
 	c := o.version(newVersion)
 	c.cmdEnv = append(append(slices.Clone(c.cmdEnv), o.extraEnv...), o.oldRelease()...) // the site of Claude Code too
@@ -414,7 +432,7 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	}
 	has(newVersion, lost)
 	out, code := c.onTerminal("install", "--version", oldVersion)
-	says(t, "going back", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, append(asks, "Go back to "+oldVersion+"? [y/N]", "nestbox is installed. The entry is online")...)
+	says(t, "going back", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, append(asks, "Go back to "+oldVersion+"? [y/N]", "nestbox is installed. Its own folder, the entry, is online")...)
 	back := o.journal()
 	o.wantResult(back.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	if back.Kind != switchlog.KindRestore || back.Set != j.Set || back.Caller != switchlog.CallerInstall {
@@ -465,7 +483,7 @@ type notesExt struct{ repo string }
 func addNotes(t *testing.T, o *older) notesExt {
 	t.Helper()
 	n := notesExt{repo: filepath.Join(o.home, "notes-repo")}
-	n.publish(t, "1.0.0")
+	n.publish(t, extdir.Former, "1.0.0")
 	if out, code := o.onTerminal("extensions", "add", "file://"+n.repo); code != 0 || !strings.Contains(out, "notes was added") {
 		t.Fatalf("add: exit %d\n%s", code, out)
 	}
@@ -473,14 +491,14 @@ func addNotes(t *testing.T, o *older) notesExt {
 	return n
 }
 
-// publish commits version v and its tag to the repository, which it makes at first.
-func (n notesExt) publish(t *testing.T, v string) {
+// publish commits version v, written for the interface, and its tag to the repository, which it makes at first.
+func (n notesExt) publish(t *testing.T, number, v string) {
 	t.Helper()
 	if err := os.MkdirAll(n.repo, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
-		"nestbox-extension.json": extdir.Head("notes", v, "note the version") + `,
+		"nestbox-extension.json": `{` + number + `, "name": "notes", "version": "` + v + `", "brief": "note the version",
 			"commands": [{"name": "add", "kind": "query", "brief": "note the version", "run": ["./add.sh"]}]}`,
 		"add.sh": "#!/bin/sh\nbasename \"$NESTBOX_EXT_DIR\" | tee -a \"$NESTBOX_EXT_DATA/notes\"\n",
 	} {

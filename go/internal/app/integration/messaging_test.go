@@ -113,7 +113,7 @@ func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *test
 
 	text, isErr := toolText(t, ask(t, session, webPID, "send", call(1, "inbox_send", map[string]any{"to": entryAddr, "text": "please look at the logs"}))[1])
 	id := regexp.MustCompile(`msg-\w+`).FindString(text)
-	if isErr || id == "" || !strings.Contains(text, "delivery: subscribed") {
+	if isErr || id == "" || !strings.Contains(text, ": it comes in ") {
 		t.Fatalf("send: %q\n%s", text, m.systemServiceOutput())
 	}
 	status := func(name string) string {
@@ -150,7 +150,7 @@ func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *test
 		t.Fatalf("reply: %q\n%s", rtext, m.logLines("core.refuse"))
 	}
 	read, _ := toolText(t, ask(t, session, webPID, "read-reply", call(1, "inbox_read", map[string]any{"id": rid}))[1])
-	if !strings.Contains(read, "Reply to:  "+id) || !strings.Contains(read, "the logs are clean") {
+	if !strings.Contains(strings.Join(strings.Fields(read), " "), "Reply to: "+id) || !strings.Contains(read, "the logs are clean") {
 		t.Fatalf("the reply in the sender's inbox: %q", read)
 	}
 

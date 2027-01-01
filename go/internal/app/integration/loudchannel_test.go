@@ -36,7 +36,7 @@ printf '{"protocol":2,"type":"hello","id":"%s"}\n' "$id"
 			t.Fatal(err)
 		}
 		for file, text := range map[string]string{
-			"nestbox-extension.json": strings.Replace(extdir.Head(name, "1.0.0", "b"), extdir.Interface, `"interface": 2`, 1) + `, "service": {"run": ["./serve.sh"], "channel": "stdio"}}`,
+			"nestbox-extension.json": extdir.Head(name, "1.0.0", "b") + `, "service": {"run": ["./serve.sh"], "channel": "stdio"}}`,
 			"serve.sh":               greets + serve,
 		} {
 			if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o700); err != nil {

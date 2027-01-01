@@ -2,6 +2,7 @@ package blocked_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/store"
 )
 
 const secretText = "ZEBRA-PASSPHRASE-kept-only-in-the-file"
@@ -493,5 +495,92 @@ func TestWhatIsKeptIsThereWhateverAccountIsInUse(t *testing.T) {
 		if r, resp := read(t, h, ref.ID); !resp.OK || r.Content != secretText {
 			t.Errorf("read under %q: %+v", account, resp.Error)
 		}
+	}
+}
+
+// seed puts n items of size bytes in, a second apart, the last one now, as a host has them
+// that kept a great many.
+func (w *world) seed(h *coretest.Harness, n, size int) {
+	w.t.Helper()
+	now := h.Clock.Now()
+	if err := os.MkdirAll(h.Layout.SecretsBlocked(), 0o700); err != nil {
+		w.t.Fatal(err)
+	}
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		for i := range n {
+			id := fmt.Sprintf("blk-%08x", i)
+			if _, err := tx.Exec(`INSERT INTO blocked_entries (id, kind, sender, target, at, reason, size, bytes, file) VALUES (?, 'message', 'box/web/1', 'box/docs', ?, 'scope', ?, ?, ?)`,
+				id, now.Add(time.Duration(i-n)*time.Second).UnixMilli(), size, size, id+".json"); err != nil {
+				return err
+			}
+			if err := os.WriteFile(fileOf(h, id), []byte("{}"), 0o600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func files(t *testing.T, h *coretest.Harness) int {
+	t.Helper()
+	l, err := os.ReadDir(h.Layout.SecretsBlocked())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(l)
+}
+
+// A host that is far over the total cap when one more is kept deletes the oldest a few at a
+// time, so that the loop answers others in between, and tells it once.
+func TestFarOverTheTotalCapTheOldestGoAFewAtATime(t *testing.T) {
+	w, h := newWorld(t)
+	w.settings(h, "[blocked]\ntotal_mb = 1\n")
+	w.seed(h, 2048, 1024)
+	ref := w.c.Keep(core.Refused{Kind: "message", Sender: "a", Target: "b", Time: h.Clock.Now(), Reason: "scope", Content: []byte("new")})
+	if n := files(t, h); n < 2049-500 || n == 2049 {
+		t.Fatalf("%d files are left before the loop goes on", n)
+	}
+	if got := h.EventsOf("blocked_cap_reached"); len(got) != 0 {
+		t.Fatalf("told before all are deleted: %+v", got)
+	}
+	h.Settle()
+	got := list(t, h, blocked.ListArgs{})
+	if got.Total != 1024 || files(t, h) != 1024 || got.Entries[0].ID != ref.ID || got.Entries[1023].ID != "blk-00000401" {
+		t.Fatalf("%d rows and %d files, from %s to %s", got.Total, files(t, h), got.Entries[len(got.Entries)-1].ID, got.Entries[0].ID)
+	}
+	if ev := h.EventsOf("blocked_cap_reached"); len(ev) != 1 || ev[0].Fields["dropped"] != "1025" {
+		t.Fatalf("told %+v", ev)
+	}
+	if m := status(t, w); m["count"] != float64(1024) || m["bytes"].(float64) > 1<<20 {
+		t.Fatalf("status: %+v", m)
+	}
+	h.Restart()
+	if m := status(t, w); m["count"] != float64(1024) || m["bytes"].(float64) > 1<<20 {
+		t.Fatalf("status after a restart: %+v", m)
+	}
+}
+
+// A great many past their retention, rows without a file and files without a row go in one
+// sweep; what is kept meanwhile stays.
+func TestASweepOfAGreatManyLeavesWhatBelongs(t *testing.T) {
+	w, h := newWorld(t)
+	w.seed(h, 5000, 10)
+	for i := range 500 { // the newest 500 lose their file, and 500 files have no row
+		if err := os.Rename(fileOf(h, fmt.Sprintf("blk-%08x", 4500+i)), fileOf(h, fmt.Sprintf("blk-stray%d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.settings(h, "[blocked]\nretention = \"1h\"\n") // the newest 3600 are younger
+	w.c.Notify(core.NotifySweep, core.Sweep{At: h.Clock.Now()})
+	ref := w.c.Keep(core.Refused{Kind: "message", Sender: "a", Target: "b", Time: h.Clock.Now(), Reason: "scope", Content: []byte("new")})
+	h.Settle()
+	got := list(t, h, blocked.ListArgs{})
+	if got.Total != 3101 || files(t, h) != 3101 || got.Entries[0].ID != ref.ID {
+		t.Fatalf("%d rows and %d files are left, the newest %s", got.Total, files(t, h), got.Entries[0].ID)
+	}
+	if m := status(t, w); m["count"] != float64(3101) {
+		t.Fatalf("status: %+v", m)
 	}
 }

@@ -83,8 +83,8 @@ func TestAModeSetInClaudeCodesOwnSettingsCountsForTheLine(t *testing.T) {
 }
 
 const (
-	waitsForStart = "Permission questions are skipped in web, so until its service starts again nestbox begins no turn there and messages come in when you next speak there."
-	comesInToo    = "With such an item, messages that other sessions send with Claude Code's own tools come into web too."
+	waitsForStart = "web skips permission questions, so nestbox can begin turns there only after a restart; until then messages come in with your next message there."
+	comesInToo    = "Letting nestbox begin turns in web also lets in messages that other sessions send there with Claude Code's own tools."
 )
 
 // In every mode, since a session can be switched to another at any time; and gone with
@@ -108,10 +108,13 @@ func TestWhereNestboxBeginsTurnsByItselfTheLineIsLetInFromTheNextStart(t *testin
 		t.Fatalf("where the hook that waits begins turns: %q", got)
 	}
 	w.updated(bypassWeb)
-	for _, key := range []string{"defaults.deliver", "folder.deliver", "entry.deliver"} {
+	for _, key := range []string{"defaults.deliver", "folder.deliver"} {
 		if got := w.c.SettingSays(key, "web"); got != waitsForStart+" "+comesInToo {
 			t.Fatalf("%s: the answer %q", key, got)
 		}
+	}
+	if got := w.c.SettingSays("folder.deliver", "docs") + w.c.SettingSays("entry.deliver", ""); got != "" {
+		t.Fatalf("the answer to a change of another list: %q", got)
 	}
 	if records.TakesLine(w.c, "web", 0, "bypassPermissions") || !records.TakesLine(w.c, "docs", 0, "default") || records.TakesLine(w.c, "docs", 0, "bypassPermissions") {
 		t.Fatal("a line is taken only where permission questions are asked, before the next start")
@@ -127,8 +130,13 @@ func TestWhereNestboxBeginsTurnsByItselfTheLineIsLetInFromTheNextStart(t *testin
 		t.Fatalf("the answer after the start: %q", got)
 	}
 	w.turns = map[string]bool{"docs": true}
-	if got := w.c.SettingSays("folder.deliver", "web"); got != "Until its service starts again, sessions of web that skip permission questions still take messages that other sessions send with Claude Code's own tools." {
+	if got := w.c.SettingSays("folder.deliver", "web"); got != "Until web is restarted, other sessions can still write into its sessions that skip permission questions, with Claude Code's own tools. To end that, run 'nestbox restart web'; it restarts once it is idle." {
 		t.Fatalf("the answer once the last one of web is gone: %q", got)
+	}
+	for key, folder := range map[string]string{"folder.deliver": "docs", "defaults.deliver": ""} {
+		if got := w.c.SettingSays(key, folder); strings.Contains(got, "web") {
+			t.Errorf("%s of %q speaks of another folder: %q", key, folder, got)
+		}
 	}
 	w.turns = nil
 	letsIn("once the last one is gone", false)
@@ -147,8 +155,9 @@ func TestASessionSwitchedToSkipPermissionQuestionsIsNamed(t *testing.T) {
 		{ID: "c", Address: w.c.Host() + "/docs/3", Folder: "docs", Mode: "bypassPermissions"},
 		{ID: "d", Address: w.c.Host() + "/web/1", Folder: "web", Active: true, Mode: "bypassPermissions"}}
 	w.updated("")
-	want := strings.ReplaceAll(waitsForStart+" "+comesInToo, "in web", "in docs/1")
-	want = strings.ReplaceAll(want, "into web", "into docs/1")
+	want := "docs/1 skips permission questions, so nestbox can begin turns there only after a restart of docs; until then messages come in with your next message there. " +
+		strings.ReplaceAll(comesInToo, "in web", "in docs/1")
+	want = strings.ReplaceAll(want, "in web", "in docs/1")
 	if got := w.c.SettingSays("folder.deliver", "docs"); got != want {
 		t.Fatalf("before the next start: %q", got)
 	}
@@ -232,8 +241,7 @@ func TestANoticeThatBeginsTurnsSaysWhatItLetsIn(t *testing.T) {
 	w.updated(bypassWeb)
 	w.turns = map[string]bool{"web": true}
 	for key, want := range map[string]string{
-		"inbox.notice.way": "Permission questions are skipped in web, so until its service starts again nestbox begins no turn there. " +
-			"While nestbox begins turns there, messages that other sessions send with Claude Code's own tools come into web too.",
+		"inbox.notice.way":    "web skips permission questions, so nestbox can begin turns there only after a restart. " + comesInToo,
 		"inbox.notice.repeat": "",
 	} {
 		if got := w.c.SettingSays(key, ""); got != want {

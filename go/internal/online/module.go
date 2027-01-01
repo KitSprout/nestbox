@@ -301,6 +301,7 @@ func (m *Module) onEnabled(ch facts.Change) {
 	s.notOnline, s.downEmitted, s.offline, s.ordered = time.Time{}, false, time.Time{}, false
 	s.elsewhere = nil
 	if s.needs != "" {
+		s.trial = false // its event ends too
 		m.release(ch.Key)
 	}
 	if ch.New == nil {

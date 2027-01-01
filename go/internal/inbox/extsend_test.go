@@ -1,6 +1,8 @@
 package inbox_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/manifest/envelope"
 )
 
 // install records an extension that sends messages to folders and returns
@@ -34,25 +37,56 @@ func (w *world) install(name, handling, task string, folders ...string) string {
 	return extform.Credential(lay, name)
 }
 
-// apiSend is nestbox api send as a program outside any session runs it.
-func (w *world) apiSend(a inbox.APISendArgs) (inbox.APISendReply, *api.Error) {
-	w.t.Helper()
-	r := w.h.Call(coretest.Other(), false, inbox.OpAPISend, a)
-	w.h.Settle()
-	if !r.OK {
-		return inbox.APISendReply{}, r.Error
-	}
-	var out inbox.APISendReply
-	w.h.Decode(r, &out)
-	return out, nil
+// sent is what the extension From sends by its request; Of is whose message it brings in.
+type sent struct {
+	From, To, Title, Text, ReplyTo, ID, Expires, Handling, Of string
+
+	Labels []string
+	Sender *envelope.Sender
 }
 
-func TestAnExtensionSendsToTheFoldersChosenForItWithItsCredentialAndToNoOther(t *testing.T) {
+// taken is the answer to it.
+type taken struct {
+	ID, Delivery string
+	Duplicate    bool
+}
+
+// apiSend has the extension's program send a message; each one is a request of its own.
+func (w *world) apiSend(a sent) (taken, *api.Error) {
+	w.t.Helper()
+	fields := map[string]any{"text": a.Text}
+	for name, v := range map[string]string{"to": a.To, "title": a.Title, "reply_to": a.ReplyTo, "source_msg_id": a.ID, "expires_at": a.Expires, "handling": a.Handling, "from": a.Of} {
+		if v != "" {
+			fields[name] = v
+		}
+	}
+	if len(a.Labels) > 0 {
+		fields["labels"] = a.Labels
+	}
+	if a.Sender != nil {
+		fields["sender"] = a.Sender
+	}
+	b, _ := json.Marshal(fields)
+	w.requests++
+	e, _, refused := envelope.FromObject(envelope.TypeSend.Name, fmt.Sprint("t-", w.requests), b)
+	if refused == nil {
+		var of envelope.Answer
+		core.Extensions(w.c).Fresh(a.From, func() { of, _ = messagesOf(w).Answer(&extform.Installed{Name: a.From}, e) })
+		w.h.Settle()
+		if refused = of.Error; refused == nil {
+			got := of.Of.(*envelope.Sent)
+			return taken{got.MessageID, got.Delivery, got.Duplicate}, nil
+		}
+	}
+	return taken{}, &api.Error{Code: refused.Code, Exit: refused.Exit(), Message: refused.Message}
+}
+
+func TestAnExtensionSendsToTheFoldersChosenForItAndToNoOther(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{keep: true})
-	cred := w.install("backup", extform.HandlingData, "", "notes")
-	got, e := w.apiSend(inbox.APISendArgs{From: "backup", Credential: cred, Text: "backup failed", ID: "run-1"})
-	if e != nil || got.Schema != extform.APISendSchema || got.Delivery != inbox.DeliveryWaits {
+	w.install("backup", extform.HandlingData, "", "notes")
+	got, e := w.apiSend(sent{From: "backup", Text: "backup failed", ID: "run-1"})
+	if e != nil || got.Delivery != inbox.DeliveryWaits {
 		t.Fatalf("send: %+v %v", got, e)
 	}
 	row := w.read(got.ID)
@@ -60,29 +94,23 @@ func TestAnExtensionSendsToTheFoldersChosenForItWithItsCredentialAndToNoOther(t 
 		t.Fatalf("row: %+v", row)
 	}
 	// The same own id is taken once.
-	again, e := w.apiSend(inbox.APISendArgs{From: "backup", Credential: cred, Text: "backup failed", ID: "run-1"})
+	again, e := w.apiSend(sent{From: "backup", Text: "backup failed", ID: "run-1"})
 	if e != nil || again.ID != got.ID || !again.Duplicate {
 		t.Fatalf("resend: %+v %v", again, e)
 	}
-	// Another folder, another credential and an unknown extension are refused and recorded.
-	for name, a := range map[string]inbox.APISendArgs{
-		"folder":     {From: "backup", Credential: cred, To: "web", Text: "x"},
-		"credential": {From: "backup", Credential: "wrong", Text: "x"},
-		"unknown":    {From: "nobody", Credential: cred, Text: "x"},
-	} {
-		if _, e := w.apiSend(a); e == nil || e.Exit != api.ExitNotAllowed {
-			t.Fatalf("%s: %+v", name, e)
-		}
+	// Another folder is refused and recorded.
+	if _, e := w.apiSend(sent{From: "backup", To: "web", Text: "x"}); e == nil || e.Exit != api.ExitNotAllowed {
+		t.Fatalf("another folder: %+v", e)
 	}
-	if n := len(w.rejected()); n != 3 || len(w.kept) != 3 {
+	if n := len(w.rejected()); n != 1 || len(w.kept) != 1 {
 		t.Fatalf("rejected %d, kept %d", n, len(w.kept))
 	}
 	// Without a target it belongs to no folder, however many it may send to.
-	cred2 := w.install("two", extform.HandlingData, "", "notes", "web")
-	if _, e := w.apiSend(inbox.APISendArgs{From: "two", Credential: cred2, Text: "x"}); e != nil {
+	w.install("two", extform.HandlingData, "", "notes", "web")
+	if _, e := w.apiSend(sent{From: "two", Text: "x"}); e != nil {
 		t.Fatalf("no target: %+v", e)
 	}
-	if _, e := w.apiSend(inbox.APISendArgs{From: "two", Credential: cred2, To: "box/web", Text: "x"}); e != nil {
+	if _, e := w.apiSend(sent{From: "two", To: "box/web", Text: "x"}); e != nil {
 		t.Fatal(e)
 	}
 }
@@ -93,8 +121,8 @@ func TestAnExtensionsMessageComesInWhereTheFolderSubscribesToItAsTheUserChoseToT
 		folderOf("web", `{from = "extension:ci", way = "next_turn", session = "web/1"}`)})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
-	cred := w.install("backup", extform.HandlingData, "", "notes")
-	got, e := w.apiSend(inbox.APISendArgs{From: "backup", Credential: cred, To: "notes", Text: "backup failed"})
+	w.install("backup", extform.HandlingData, "", "notes")
+	got, e := w.apiSend(sent{From: "backup", To: "notes", Text: "backup failed"})
 	if e != nil || got.Delivery != inbox.DeliverySubscribed {
 		t.Fatalf("send: %+v %v", got, e)
 	}
@@ -107,8 +135,8 @@ func TestAnExtensionsMessageComesInWhereTheFolderSubscribesToItAsTheUserChoseToT
 		t.Fatalf("data brought in whole: %s", s)
 	}
 	// A task carries the user's words.
-	ci := w.install("ci", extform.HandlingTask, "find the cause and tell me", "web")
-	task, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: ci, To: "web", Text: "build 41 failed"})
+	w.install("ci", extform.HandlingTask, "find the cause and tell me", "web")
+	task, e := w.apiSend(sent{From: "ci", To: "web", Text: "build 41 failed"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -122,7 +150,7 @@ func TestAnExtensionsMessageComesInWhereTheFolderSubscribesToItAsTheUserChoseToT
 	}
 	// A request reads as one from an extension.
 	w.install("ci", extform.HandlingRequest, "", "web")
-	if _, e = w.apiSend(inbox.APISendArgs{From: "ci", Credential: extform.Credential(w.c.Layout(), "ci"), To: "web", Text: "run the tests"}); e != nil {
+	if _, e = w.apiSend(sent{From: "ci", To: "web", Text: "run the tests"}); e != nil {
 		t.Fatal(e)
 	}
 	contains(t, w.turn("web", "b"), "type: request from an extension]")
@@ -132,9 +160,9 @@ func TestOneMessageLoweredToDataComesInAsInformationOnlyAndCannotBeRaised(t *tes
 	t.Parallel()
 	w := newWorld(t, opt{folders: folderOf("web", `{from = "extension:ci", way = "next_turn", session = "web/1"}`)})
 	w.open("b", "web", "1")
-	ci := w.install("ci", extform.HandlingTask, "find the cause and tell me", "web")
+	w.install("ci", extform.HandlingTask, "find the cause and tell me", "web")
 	// Lowered: data, without the user's words, and kept so on the message.
-	low, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: ci, To: "web", Text: "the answer is 42", Handling: "data"})
+	low, e := w.apiSend(sent{From: "ci", To: "web", Text: "the answer is 42", Handling: "data"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -150,7 +178,7 @@ func TestOneMessageLoweredToDataComesInAsInformationOnlyAndCannotBeRaised(t *tes
 		t.Fatalf("handling kept: %+v", m.Message)
 	}
 	// The next one without it is a task again.
-	task, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: ci, To: "web", Text: "build 41 failed"})
+	task, e := w.apiSend(sent{From: "ci", To: "web", Text: "build 41 failed"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -160,7 +188,7 @@ func TestOneMessageLoweredToDataComesInAsInformationOnlyAndCannotBeRaised(t *tes
 	}
 	// Nothing raises a message above the user's choice.
 	for _, h := range []string{"task", "request", "anything"} {
-		if _, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: ci, To: "web", Text: "x", Handling: h}); e == nil || e.Exit != api.ExitUsage {
+		if _, e := w.apiSend(sent{From: "ci", To: "web", Text: "x", Handling: h}); e == nil || e.Exit != api.ExitUsage {
 			t.Fatalf("%s: %+v", h, e)
 		}
 	}
@@ -170,8 +198,8 @@ func TestASessionRepliesToAnExtensionsMessageWhichIsThenDoneAndTheExtensionAnswe
 	t.Parallel()
 	w := newWorld(t, opt{folders: toFirst})
 	w.open("a", "notes", "1")
-	cred := w.install("ci", extform.HandlingRequest, "", "notes")
-	got, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "notes", Text: "which branch?"})
+	w.install("ci", extform.HandlingRequest, "", "notes")
+	got, e := w.apiSend(sent{From: "ci", To: "notes", Text: "which branch?"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -197,7 +225,7 @@ func TestASessionRepliesToAnExtensionsMessageWhichIsThenDoneAndTheExtensionAnswe
 		t.Fatalf("replies: %+v", orig.Replies)
 	}
 	// The extension answers the reply; it goes to the session and names what it answers.
-	back, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, ReplyTo: reply, Text: "built"})
+	back, e := w.apiSend(sent{From: "ci", ReplyTo: reply, Text: "built"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -211,7 +239,7 @@ func TestASessionRepliesToAnExtensionsMessageWhichIsThenDoneAndTheExtensionAnswe
 	lacks(t, turn, "request from an extension")
 	w.ack("notes", "a")
 	w.install("ci", extform.HandlingTask, "send build to extension:ci", "notes")
-	again, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: extform.Credential(w.c.Layout(), "ci"), ReplyTo: reply, Text: "built twice"})
+	again, e := w.apiSend(sent{From: "ci", ReplyTo: reply, Text: "built twice"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -223,7 +251,7 @@ func TestASessionRepliesToAnExtensionsMessageWhichIsThenDoneAndTheExtensionAnswe
 		t.Fatalf("a reply had whole: %s", s)
 	}
 	// It cannot answer a message that was not sent to it.
-	if _, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, ReplyTo: got.ID, Text: "x"}); e == nil {
+	if _, e := w.apiSend(sent{From: "ci", ReplyTo: got.ID, Text: "x"}); e == nil {
 		t.Fatal("it replied to its own message")
 	}
 }
@@ -233,20 +261,20 @@ func TestAnExtensionReportsToAnOpenSessionThatCalledItWhateverItsFolder(t *testi
 	w := newWorld(t, opt{})
 	w.open("a", "web", "1")
 	w.open("b", "web", "2")
-	cred := w.install("ci", extform.HandlingData, "", "notes")
+	w.install("ci", extform.HandlingData, "", "notes")
 	w.c.Notify(installed.NotifyCalled, installed.Called{Extension: "ci", Session: "a"})
 	w.h.Settle()
-	if _, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "web/1", Text: "done"}); e != nil {
+	if _, e := w.apiSend(sent{From: "ci", To: "web/1", Text: "done"}); e != nil {
 		t.Fatalf("to the session that called it: %v", e)
 	}
-	if _, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "box/web/2", Text: "done"}); e == nil {
+	if _, e := w.apiSend(sent{From: "ci", To: "box/web/2", Text: "done"}); e == nil {
 		t.Fatal("to another session of that folder")
 	}
 	if l := w.rejected(); len(l) != 1 || l[0].Fields["sender"] != "extension:ci" || l[0].Fields["target"] != "box/web/2" {
 		t.Fatalf("the refusal is recorded as %+v", l)
 	}
 	w.end("a")
-	if _, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "box/web/1", Text: "done"}); e == nil {
+	if _, e := w.apiSend(sent{From: "ci", To: "box/web/1", Text: "done"}); e == nil {
 		t.Fatal("to the session once it ended")
 	}
 }
@@ -424,6 +452,100 @@ func TestTheExtensionsMenuShowsWhatTheListsDo(t *testing.T) {
 	}
 }
 
+// At an add the menu begins with what the lists of the ticked folders do, and follows each
+// tick; what was picked stays picked. Nothing is written by what is only shown.
+func TestTheMenuOfAnAddBeginsWithWhatTheTickedFoldersDo(t *testing.T) {
+	t.Parallel()
+	const first, session = "Message delivery=", "|Session=The one it is for"
+	const auto, next = `{way = "automatic"}`, `{way = "next_turn"}`
+	for name, c := range map[string]struct {
+		o       opt
+		folders []string
+		want    string
+	}{
+		"nothing set":                      {listsOf("", "-", "-"), both, first + "Manual"},
+		"none ticked":                      {listsOf(auto, auto, auto), nil, first + "Manual"},
+		"everything automatic in it":       {listsOf("", auto, ""), []string{"notes"}, first + "Automatic" + session},
+		"another sender's item alone":      {listsOf("", `{from = "web", way = "automatic"}, {from = "extension:other", way = "automatic"}`, ""), []string{"notes"}, first + "Manual"},
+		"two that differ":                  {listsOf("", auto, next), both, first + "differs by folder" + session},
+		"one that follows the host's":      {listsOf(next, "-", ""), []string{"notes"}, first + "Next turn" + session},
+		"the host's beside one of its own": {listsOf(next, auto, ""), []string{"notes"}, first + "Automatic" + session},
+		"an item of the user's for it":     {listsOf("", ciNext+", "+auto, ""), []string{"notes"}, first + "Next turn" + session},
+	} {
+		w := newWorld(t, c.o)
+		d := w.deliveryOf(inbox.DeliveryArgs{Folders: c.folders, Had: []string{}})
+		if got := rowsOf(d); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+		if saved := w.deliveryOf(inbox.DeliveryArgs{Folders: c.folders, Had: []string{}, Shown: &d.Shown}); len(saved.Edits) != 0 || len(d.Edits) != 0 {
+			t.Errorf("%s: left alone it writes %s", name, listsNow(saved))
+		}
+	}
+
+	// Where a permission mode stops such a turn it says so, with each folder's own way.
+	o := listsOf("", auto, `{way = "ask_first"}`)
+	o.modes = map[string]string{"notes": "default", "web": "dontAsk"}
+	if got := strings.Join(newWorld(t, o).deliveryOf(inbox.DeliveryArgs{Folders: both, Had: []string{}}).Says, " "); got != "Messages from extension:ci start a turn in the session each is for as soon as they arrive. Claude tells you about them and does not act on them. "+
+		"Each turn uses usage and reads the whole context of its session. The session each is for asks you before messages from extension:ci come in. The sessions of notes start in the mode default, where a turn of its own stops at the first permission question. "+
+		"The sessions of web start in the mode dontAsk, which denies the question: there the messages come in when you next speak." {
+		t.Errorf("the modes: %q", got)
+	}
+
+	w := newWorld(t, listsOf("", auto, next))
+	d := w.deliveryOf(inbox.DeliveryArgs{Had: []string{}})
+	tick := func(want string, folders ...string) {
+		t.Helper()
+		d = w.deliveryOf(inbox.DeliveryArgs{Folders: folders, Had: []string{}, Shown: &d.Shown})
+		if got := rowsOf(d); got != want {
+			t.Errorf("%v: %s, want %s", folders, got, want)
+		}
+	}
+	tick(first+"Automatic"+session, "notes")
+	tick(first+"differs by folder"+session, "notes", "web")
+	tick(first+"Next turn"+session, "web")
+	tick(first + "Manual")
+	tick(first+"Automatic"+session, "notes")
+	d = w.deliveryOf(inbox.DeliveryArgs{Folders: []string{"notes"}, Had: []string{}, Shown: &d.Shown, Do: &decl.ListDo{What: decl.ListSet, Field: "way", Values: []string{"ask_first"}}})
+	tick(first+"Ask first"+session, "notes", "web")
+	if got := listsNow(d); got != "defaults: [{ from = 'ci', way = 'ask_first' }]\nnotes: [{ from = 'ci', way = 'ask_first' }, { way = 'automatic' }]\nweb: [{ from = 'ci', way = 'ask_first' }, { way = 'next_turn' }]" {
+		t.Errorf("picked before the second was ticked:\n%s", got)
+	}
+}
+
+// What was picked fits what is ticked by then: a session of a folder that is ticked no more is
+// not picked any longer, and scheduled has a timing whatever the lists say.
+func TestWhatIsPickedAtAnAddFollowsTheTicks(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, listsOf("", `{way = "automatic"}`, `{way = "automatic", session = "web/1"}`))
+	w.open("a", "notes", "1")
+	w.open("s", "web", "1")
+	add := func(d inbox.DeliveryReply, do *decl.ListDo, folders ...string) inbox.DeliveryReply {
+		return w.deliveryOf(inbox.DeliveryArgs{Folders: folders, Had: []string{}, Shown: &d.Shown, Do: do})
+	}
+	d := add(w.deliveryOf(inbox.DeliveryArgs{Folders: both, Had: []string{}}), &decl.ListDo{What: decl.ListSet, Field: "session", Values: []string{"notes/1"}}, both...)
+	if d = add(add(d, nil, "web"), nil, both...); len(d.Edits)+len(d.Shown.Picked) != 0 {
+		t.Errorf("the session of a folder unticked and ticked again: %+v, %s", d.Shown, listsNow(d))
+	}
+	at := func(times string) string { return `{way = "scheduled", timing = ` + times + `}` }
+	w = newWorld(t, listsOf("", at(`{at = "09:00"}`), at(`{every = "1h"}`)))
+	d = add(w.deliveryOf(inbox.DeliveryArgs{Folders: both, Had: []string{}}), &decl.ListDo{What: decl.ListSet, Field: "way", Values: scheduled[1:]}, both...)
+	if got := rowsOf(add(d, nil)); got != "Message delivery=Scheduled|Delivery timing=Every 30 minutes|Session=The one it is for" {
+		t.Errorf("scheduled without a folder: %s", got)
+	}
+
+	// The list of a folder that names a session says that session's notes, beside those of others.
+	o := listsOf("", `{way = "automatic", session = "notes/1"}`, `{way = "ask_first"}`)
+	o.modes = map[string]string{"web": "dontAsk"}
+	w = newWorld(t, o)
+	w.open("a", "notes", "1")
+	says := strings.Join(w.deliveryOf(inbox.DeliveryArgs{Folders: both, Had: []string{}}).Says, " ")
+	for _, want := range []string{"start a turn in notes/1 as soon as they arrive.", "Each turn uses usage and reads the whole context of notes/1", "The sessions of web start in the mode dontAsk"} {
+		if !strings.Contains(says, want) {
+			t.Errorf("no %q in %q", want, says)
+		}
+	}
+}
+
 // What is picked goes into the lists of the folders and the host's, and nothing else of them
 // changes; a folder newly chosen gets what is shown.
 func TestWhatIsPickedInTheExtensionsMenuIsWrittenIntoTheLists(t *testing.T) {
@@ -435,9 +557,14 @@ func TestWhatIsPickedInTheExtensionsMenuIsWrittenIntoTheLists(t *testing.T) {
 		picks        [][]string
 		want         string
 	}{
-		"at an add, left at manual": {listsOf("", "-", ""), both, nil, nil, ""},
-		"at an add, where an item for everybody takes them": {listsOf(`{way = "next_turn"}`, "-", ""), []string{"notes"}, nil, nil,
+		"at an add, left at manual":                         {listsOf("", "-", ""), both, nil, nil, ""},
+		"at an add, where an item for everybody takes them": {listsOf(`{way = "next_turn"}`, "-", ""), []string{"notes"}, nil, nil, ""},
+		"at an add, manual where an item for everybody takes them": {listsOf(`{way = "next_turn"}`, "-", ""), []string{"notes"}, nil, [][]string{{"way", "manual"}},
 			"defaults: [{ from = 'ci', way = 'manual' }, { way = 'next_turn' }]"},
+		"at an add, one row picked and the way left": {listsOf("", `{way = "automatic"}`, `{way = "next_turn"}`), both, nil, [][]string{{"session", "notes/1"}},
+			"notes: [{ from = 'ci', session = 'notes/1', way = 'automatic' }, { way = 'automatic' }]"},
+		"at an add, an item of the user's for it is left":           {listsOf("", ciNext, `{way = "automatic"}`), both, nil, nil, ""},
+		"a folder newly chosen where the ways differ keeps its own": {listsOf(ciAuto, ciNext, `{way = "ask_first"}`), both, []string{"notes"}, nil, ""},
 		"at an add, automatic": {listsOf("", "-", ciNext), both, nil, [][]string{{"way", "automatic"}},
 			"defaults: [{ from = 'ci', way = 'automatic' }]\nweb: [{ from = 'ci', way = 'automatic' }]"},
 		"a session, for its own folder and the host": {listsOf("", "", ""), both, nil, [][]string{{"way", "automatic"}, {"session", "notes/1"}},
@@ -465,7 +592,7 @@ func TestWhatIsPickedInTheExtensionsMenuIsWrittenIntoTheLists(t *testing.T) {
 			"defaults: [{ from = 'ci', session = 'notes/1', way = 'next_turn' }]\nnotes: [{ from = 'ci', session = 'notes/1', way = 'next_turn' }]"},
 		"a folder newly chosen gets what is shown": {listsOf(ciAuto, ciAuto, ""), both, []string{"notes"}, nil, "web: [{ from = 'ci', way = 'automatic' }]"},
 		"but keeps an item of its own":             {listsOf(ciAuto, ciAuto, ciNext), both, []string{"notes"}, nil, ""},
-		"and gets manual where it differs":         {listsOf("", ciAuto, ""), both, []string{"notes"}, nil, ""},
+		"and is left where it differs":             {listsOf("", ciAuto, ""), both, []string{"notes"}, nil, ""},
 		"one no longer chosen":                     {listsOf(ciAuto, ciAuto, ciAuto), []string{"notes"}, both, nil, "web: []"},
 		"one that it neither had nor gets":         {listsOf("", ciAuto, ciAuto), []string{"notes"}, []string{"notes"}, [][]string{{"way", "next_turn"}}, "defaults: [{ from = 'ci', way = 'next_turn' }]\nnotes: [{ from = 'ci', way = 'next_turn' }]"},
 		"nowhere any more":                         {listsOf(ciAuto+`, {way = "next_turn"}`, "-", ciAuto), nil, both, nil, "defaults: [{ way = 'next_turn' }]\nweb: []"},
@@ -517,7 +644,7 @@ func TestAPickThatDoesNotFitIsRefused(t *testing.T) {
 	for pick, want := range map[string]string{"session other web/1": "Ci may not send messages to web.", "session other notes/9": "There is no session notes/9; it is one of notes/1, notes/new.",
 		"timing at noon": `"noon" is no time of day; write it as HH:MM, such as "09:00".`, "label x": `The menu has no row "label".`} {
 		f := strings.Fields(pick)
-		d := w.deliveryOf(inbox.DeliveryArgs{Folders: []string{"notes"}, Had: []string{}, Shown: &shown, Do: &decl.ListDo{What: decl.ListSet, Field: f[0], Values: f[1:]}})
+		d := w.deliveryOf(inbox.DeliveryArgs{Folders: []string{"notes"}, Had: []string{"notes"}, Shown: &shown, Do: &decl.ListDo{What: decl.ListSet, Field: f[0], Values: f[1:]}})
 		if d.Refused != want || d.Shown.Way != "automatic" || len(d.Shown.Picked) != 0 {
 			t.Errorf("%s: %q, %+v", pick, d.Refused, d.Shown)
 		}

@@ -1,11 +1,8 @@
 package inbox_test
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,6 +17,7 @@ import (
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/store"
 )
 
@@ -33,9 +31,9 @@ func (w *world) inboxExt(name string, state bool, maxKB int, from ...string) str
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	s := extform.Sending{Credential: hash, Handling: extform.HandlingData, From: extform.Allowed{All: len(from) == 0, Folders: from},
+	s := extform.Sending{Credential: hash, Folders: []string{"notes", "web"}, Handling: extform.HandlingData, From: extform.Allowed{All: len(from) == 0, Folders: from},
 		Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./relay"}}, {Kind: "reply", Run: []string{"./relay"}}},
-		Inbox:     &manifest.Inbox{Kinds: []string{manifest.KindPerson}, MaxTextKB: maxKB}}
+		Inbox:     &manifest.Inbox{Schemes: []manifest.Scheme{{Scheme: manifest.SchemePerson, Names: []string{"person", "people"}}}, MaxTextKB: maxKB}}
 	if state {
 		s.Subscribe = append(s.Subscribe, manifest.Take{Kind: "state", Run: []string{"./relay"}})
 	}
@@ -45,73 +43,13 @@ func (w *world) inboxExt(name string, state bool, maxKB int, from ...string) str
 	return extform.Credential(lay, name)
 }
 
-// people registers an extension's people.
-func (w *world) people(name, cred string, people ...extform.Person) *api.Error {
+// people registers the people of an extension, by their names.
+func (w *world) people(name string, people ...string) {
 	w.t.Helper()
-	r := w.h.Call(coretest.Other(), false, inbox.OpAPIPeople, extform.PeopleArgs{From: name, Credential: cred, People: people})
-	w.h.Settle()
-	if !r.OK {
-		return r.Error
-	}
-	return nil
+	(&contract{w: w, name: name}).registers(manifest.SchemePerson, people...)
 }
 
-// An inbox extension that its author changed in place to interface 2 can neither
-// send nor register nor tell of a message until this nestbox runs that whole.
-func TestAnInboxExtensionOfAnInterfaceNotRunYetChangesNothing(t *testing.T) {
-	w := newWorld(t, opt{keep: true})
-	cred := w.inboxExt("relay", false, 0)
-	dir := t.TempDir()
-	rec := extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir}}
-	s, _ := coretest.SendingOf(w.c.Layout(), "relay")
-	s.Folders = []string{"notes"}
-	rec.Messages = &s
-	if err := coretest.SaveExtension(w.c.Layout(), "relay", rec); err != nil {
-		t.Fatal(err)
-	}
-	write := func(number string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(`{"interface": `+number+`, "name": "relay", "version": "1.0.0", "brief": "b",
-			"messages": {"send": "news"}}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("1")
-	if e := w.people("relay", cred, extform.Person{Name: "amy"}); e != nil {
-		t.Fatal(e)
-	}
-	if _, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, Text: "hello"}); e != nil {
-		t.Fatal(e)
-	}
-	for number, why := range map[string]string{
-		"2": "it asks for messages, which this version of nestbox does not run yet",
-		`2, "optional": ["messages"], "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`: "it asks for messages, which this version of nestbox does not run",
-		`2, "zebra": 1`: `the field "zebra" is not known`,
-	} {
-		for what, ask := range map[string]func() *api.Error{
-			"people": func() *api.Error { return w.people("relay", cred) },
-			"progress": func() *api.Error {
-				return w.progress(extform.ProgressArgs{From: "relay", Credential: cred, ID: "msg-1", State: "read"})
-			},
-			"send": func() *api.Error {
-				_, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, Text: "hello again"})
-				return e
-			},
-		} {
-			write("1")
-			w.targets() // it is known as one of interface 1 when it is changed by hand
-			write(number)
-			if e := ask(); e == nil || e.Exit != api.ExitNotAllowed || !strings.Contains(e.Message, why) {
-				t.Errorf("%s of interface %s: %v", what, number, e)
-			}
-		}
-	}
-	if text, _ := w.tool("notes", "a", "inbox_targets", struct{}{}); !strings.Contains(text, "person:amy") {
-		t.Errorf("the people registered before are gone: %s", text)
-	}
-}
-
-// What an extension of interface 2 registered stays while it rests, whatever else changes;
+// What an extension registered stays while it rests, whatever else changes;
 // once its manifest has no inbox any more it goes.
 func TestTheTargetsOfAnExtensionThatRestsStay(t *testing.T) {
 	w := newWorld(t, opt{keep: true})
@@ -224,13 +162,19 @@ func TestAnAddressOfASchemeThatNobodyDeclaresIsNoOtherHost(t *testing.T) {
 	}
 }
 
-func (w *world) progress(a extform.ProgressArgs) *api.Error {
+// progress is how far the extension says that a message has come; false for one that was not
+// handed to it.
+func (w *world) progress(extension, id, state, note string) (handed bool) {
 	w.t.Helper()
-	r := w.h.Call(coretest.Other(), false, inbox.OpAPIProgress, a)
-	if !r.OK {
-		return r.Error
+	if err := w.c.Tx(func(tx *store.Tx) (err error) {
+		handed, err = core.Extensions(w.c).(interface {
+			Progressed(tx *store.Tx, name, id, state, note string) (bool, error)
+		}).Progressed(tx, extension, id, state, note)
+		return err
+	}); err != nil {
+		w.t.Fatal(err)
 	}
-	return nil
+	return handed
 }
 
 func (w *world) targets() inbox.TargetsReply {
@@ -244,7 +188,6 @@ func TestWithoutAnInboxExtensionNothingOfPeopleRunsAndAPersonIsNamedNowhere(t *t
 	t.Parallel()
 	w := newWorld(t, opt{keep: true})
 	w.open("a", "notes", "1")
-	cred := w.takes("notes2", []string{"message"})
 	if _, e := w.sendTool("notes", "a", "person:amy", "hi"); e == nil || e.Code != "message_target_unknown" ||
 		!strings.Contains(e.Message, "This host has no folder or session person:amy") || strings.Contains(e.Message, "inbox_targets") {
 		t.Fatalf("to a person: %v", e)
@@ -257,13 +200,10 @@ func TestWithoutAnInboxExtensionNothingOfPeopleRunsAndAPersonIsNamedNowhere(t *t
 	if got := w.targets(); len(got.Extensions) != 0 || len(got.Rows) != 3 || got.Rows[0].Target != "entry" || got.Rows[1].Via != nil {
 		t.Fatalf("targets: %+v", got)
 	}
-	// An extension that is no inbox extension registers nobody and writes no person's message.
-	if e := w.people("notes2", cred, extform.Person{Name: "amy"}); e == nil || e.Exit != api.ExitNotAllowed {
-		t.Fatalf("people: %v", e)
-	}
-	if _, e := w.apiSend(inbox.APISendArgs{From: "notes2", Credential: cred, To: "notes", Text: "x", Person: &extform.PersonInput{Name: "amy"}}); e == nil ||
-		e.Exit != api.ExitNotAllowed {
-		t.Fatalf("--person: %v", e)
+	// An extension that is no inbox extension writes no person's message.
+	w.takes("notes2", []string{"message"})
+	if _, e := w.apiSend(sent{From: "notes2", To: "notes", Text: "x", Of: "person:amy"}); e == nil || e.Exit != api.ExitNotAllowed {
+		t.Fatalf("a person's: %v", e)
 	}
 	if len(w.handed) != 0 {
 		t.Fatalf("handed: %+v", w.handed)
@@ -275,24 +215,26 @@ func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t 
 	w := newWorld(t, opt{keep: true})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
-	cred := w.inboxExt("relay", false, 1, "notes")
-	if e := w.people("relay", cred, extform.Person{Name: "amy", Title: "Amy", Folders: []string{"docs"}}, extform.Person{Name: "bob"}); e != nil {
-		t.Fatal(e)
+	w.inboxExt("relay", false, 1, "notes")
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		return core.Extensions(w.c).SetTargets(tx, "relay", "person", []extform.Target{{Scheme: "person", Name: "amy", Title: "Amy"}, {Scheme: "person", Name: "bob"}})
+	}); err != nil {
+		t.Fatal(err)
 	}
 	got := w.targets()
-	if len(got.Extensions) != 1 || got.Extensions[0].Name != "relay" || len(got.Rows) != 6 || got.Rows[3].Target != "person:amy" ||
-		*got.Rows[3].Via != "relay" || *got.Rows[3].Title != "Amy" || got.Rows[4].Target != "person:amy/docs" || got.Rows[5].Title != nil {
+	if len(got.Extensions) != 1 || got.Extensions[0].Name != "relay" || len(got.Rows) != 5 || got.Rows[3].Target != "person:amy" ||
+		*got.Rows[3].Via != "relay" || *got.Rows[3].Title != "Amy" || got.Rows[4].Target != "person:bob" || got.Rows[4].Title != nil {
 		t.Fatalf("targets: %+v", got)
 	}
 	text, e := w.tool("notes", "a", "inbox_targets", struct{}{})
-	if e != nil || !strings.Contains(text, "person:amy/docs  relay  Amy") {
+	if e != nil || !strings.Contains(text, "person:amy  relay  Amy") {
 		t.Fatalf("the tool: %q %v", text, e)
 	}
 	// Each target is checked first; one refused refuses all.
 	for name, c := range map[string][2]any{
-		"unknown":    {[]string{"person:amy", "person:zed"}, "call inbox_targets"},
-		"other host": {[]string{"person:amy", "laptop/notes"}, "person:laptop/notes"},
-		"too large":  {[]string{"web", "person:bob"}, "over the 1 KB extension relay allows"},
+		"unknown":   {[]string{"person:amy", "person:zed"}, "call inbox_targets"},
+		"a folder":  {[]string{"person:bob", "person:amy/notes"}, "A person has no folders: write person:amy"},
+		"too large": {[]string{"web", "person:bob"}, "over the 1 KB extension relay allows"},
 	} {
 		body := "hi"
 		if name == "too large" {
@@ -311,13 +253,13 @@ func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t 
 	if _, e := w.sendTool("web", "b", "person:amy", "hi"); e == nil || !strings.Contains(e.Message, "may not write to people through extension relay") {
 		t.Fatalf("another folder: %v", e)
 	}
-	text, e = w.tool("notes", "a", "inbox_send", map[string]any{"to": []string{"person:amy/docs", "person:bob"}, "text": "lunch?"})
+	text, e = w.tool("notes", "a", "inbox_send", map[string]any{"to": []string{"person:amy", "person:bob"}, "text": "lunch?"})
 	w.h.Settle()
 	if e != nil || strings.Count(text, "msg-") != 2 {
 		t.Fatalf("two: %q %v", text, e)
 	}
-	if len(w.handed) != 2 || w.handed[0].Extension != "relay" || w.handed[0].Form.To != "person:amy/docs" || w.handed[0].Form.Kind != "message" ||
-		w.handed[1].Form.To != "person:bob" || w.handed[0].Form.From != "box/notes/1" {
+	if len(w.handed) != 2 || w.handed[0].Extension != "relay" || w.handed[0].Item.To != "person:amy" || w.handed[0].Item.Kind != "message" ||
+		w.handed[1].Item.To != "person:bob" || w.handed[0].Item.From != "" {
 		t.Fatalf("handed: %+v", w.handed)
 	}
 	id := w.handed[0].ID
@@ -325,84 +267,41 @@ func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t 
 		t.Fatalf("the message: %+v", r)
 	}
 	// The extension says how far it has come; the sender sees it.
-	if e := w.progress(extform.ProgressArgs{From: "relay", Credential: cred, ID: id, State: "delivered", Note: "on\nher phone"}); e != nil {
-		t.Fatal(e)
+	if !w.progress("relay", id, "delivered", "on her phone") {
+		t.Fatal("not handed to it")
 	}
 	if r := w.read(id).Remote; r.State != "delivered" || r.Note != "on her phone" {
 		t.Fatalf("remote: %+v", r)
 	}
 	status, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: id})
-	contains(t, status, "at the person: delivered (on her phone)")
-	// A note is kept whole up to 300 characters; of a longer one the end is a
-	// mark that it was cut, within the 300.
-	for _, n := range []struct{ note, kept string }{
-		{strings.Repeat("é", 300), strings.Repeat("é", 300)},
-		{strings.Repeat("é", 301), strings.Repeat("é", 297) + "..."},
-	} {
-		if e := w.progress(extform.ProgressArgs{From: "relay", Credential: cred, ID: id, State: "delivered", Note: n.note}); e != nil {
-			t.Fatal(e)
-		}
-		if got := w.read(id).Remote.Note; got != n.kept {
-			t.Errorf("a note of %d characters is kept as %d: %q", len([]rune(n.note)), len([]rune(got)), got)
-		}
+	contains(t, status, "delivery: delivered (on her phone)")
+	if !w.progress("relay", id, "unclaimed", "no session") || w.read(id).Remote.State != "unclaimed" || w.read(id).Remote.Note != "no session" {
+		t.Fatalf("then: %+v", w.read(id).Remote)
 	}
-	if e := w.progress(extform.ProgressArgs{From: "relay", Credential: cred, ID: id, State: "lost"}); e == nil || e.Exit != api.ExitUsage {
-		t.Fatalf("a state outside the list: %v", e)
-	}
-	// One of interface 2 says it by a request of the contract, which the inbox takes as well.
-	far := func(from, id string) (handed bool) {
-		t.Helper()
-		if err := w.c.Tx(func(tx *store.Tx) (err error) {
-			handed, err = core.Extensions(w.c).(interface {
-				Progressed(tx *store.Tx, name, id, state, note string) (bool, error)
-			}).Progressed(tx, from, id, "unclaimed", "no session")
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-		return handed
-	}
-	if !far("relay", id) || w.read(id).Remote.State != "unclaimed" || w.read(id).Remote.Note != "no session" {
-		t.Fatalf("by a request: %+v", w.read(id).Remote)
-	}
-	if far("other", id) || far("relay", "msg-nosuch") {
+	if w.progress("other", id, "read", "") || w.progress("relay", "msg-nosuch", "read", "") || w.progress("relay", w.mustSend("a", "web", "x"), "read", "") {
 		t.Fatal("a message that was not handed to it")
-	}
-	plain := w.mustSend("a", "web", "x")
-	if far("relay", plain) {
-		t.Fatal("a message for a folder")
-	}
-	if e := w.progress(extform.ProgressArgs{From: "relay", Credential: cred, ID: plain, State: "read"}); e == nil || e.Exit != api.ExitNotAllowed {
-		t.Fatalf("not handed to it: %v", e)
 	}
 	// A list of one is that one target.
 	text, e = w.tool("notes", "a", "inbox_send", map[string]any{"to": []string{"person:amy"}, "text": "hi"})
 	w.h.Settle()
-	if e != nil || !strings.Contains(text, "sent to person:amy") || len(w.handed) != 3 || w.handed[2].Form.To != "person:amy" {
+	if e != nil || !strings.Contains(text, "sent to person:amy") || len(w.handed) != 3 || w.handed[2].Item.To != "person:amy" {
 		t.Fatalf("%q %v %+v", text, e, w.handed)
 	}
 	// A second inbox extension registering the same name makes it ambiguous.
-	cred2 := w.inboxExt("pigeon", false, 0)
-	if e := w.people("pigeon", cred2, extform.Person{Name: "amy"}); e != nil {
-		t.Fatal(e)
-	}
+	w.inboxExt("pigeon", false, 0)
+	w.people("pigeon", "amy")
 	if _, e := w.sendTool("notes", "a", "person:amy", "hi"); e == nil || e.Code != "message_target_ambiguous" || !strings.Contains(e.Message, "pigeon and relay") {
 		t.Fatalf("ambiguous: %v", e)
-	}
-	// A list with a bad name is refused whole.
-	if e := w.people("pigeon", cred2, extform.Person{Name: "ok"}, extform.Person{Name: "a b"}); e == nil || e.Exit != api.ExitUsage ||
-		!strings.Contains(e.Message, "person 2 (a b)") {
-		t.Fatalf("a bad list: %v", e)
 	}
 }
 
 func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExtension(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{keep: true})
+	w := started(t, opt{keep: true})
 	w.open("a", "notes", "1")
-	cred := w.inboxExt("relay", true, 0)
-	got, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, To: "notes", Text: "the report is ready", ID: "srv-9",
-		Person: &extform.PersonInput{Name: "amy", Title: "Amy", Device: "laptop"}})
+	w.inboxExt("relay", true, 0)
+	got, e := w.apiSend(sent{From: "relay", To: "notes", Text: "the report is ready", ID: "srv-9",
+		Of: "person:amy", Sender: &envelope.Sender{Title: "Amy", Device: "laptop"}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -419,8 +318,8 @@ func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExten
 		t.Fatal(e)
 	}
 	w.h.Settle()
-	if len(w.handed) != 1 || w.handed[0].Form.Kind != "state" || w.handed[0].Form.State != "read" || w.handed[0].Form.ReplyTo != got.ID ||
-		w.handed[0].Form.SourceMsgID != "srv-9" {
+	if len(w.handed) != 2 || w.handed[0].Item.State != "unclaimed" || w.handed[1].Item.Kind != "state" || w.handed[1].Item.State != "read" ||
+		w.handed[1].Item.ReplyTo != got.ID || w.handed[1].Item.SourceMsgID != "srv-9" {
 		t.Fatalf("the state item: %+v", w.handed)
 	}
 	// The session's reply goes back as an item of the kind reply.
@@ -431,11 +330,8 @@ func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExten
 	}
 	var reply bool
 	for _, h := range w.handed[1:] {
-		switch {
-		case h.Form.Kind == "reply":
-			reply = h.Form.To == "person:amy" && h.Form.SourceMsgID == "srv-9" && h.Form.Text == "thanks"
-		case h.Form.Kind == "status":
-			t.Fatalf("a status item for a person's message: %+v", h)
+		if h.Item.Kind == "reply" {
+			reply = h.Item.To == "person:amy" && h.Item.SourceMsgID == "srv-9" && h.Item.Text == "thanks"
 		}
 	}
 	if !reply {
@@ -443,8 +339,8 @@ func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExten
 	}
 	// The other side answers the reply.
 	replyID := idOf(t, text)
-	back, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, ReplyTo: replyID, Text: "welcome",
-		Person: &extform.PersonInput{Name: "amy"}})
+	back, e := w.apiSend(sent{From: "relay", ReplyTo: replyID, Text: "welcome",
+		Of: "person:amy"})
 	if e != nil || w.read(back.ID).To != "box/notes/1" || w.read(back.ID).Kind != "reply" {
 		t.Fatalf("the answer: %+v %v", back, e)
 	}
@@ -457,13 +353,11 @@ func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExten
 		t.Fatal(ok.Error)
 	}
 	w.h.Settle()
-	if len(w.handed) <= n || w.handed[len(w.handed)-1].Form.State != "deleted" {
+	if len(w.handed) <= n || w.handed[len(w.handed)-1].Item.State != "deleted" {
 		t.Fatalf("deleted: %+v", w.handed[n:])
 	}
 	// Removed: its people go, and a reply to what it brought in is refused.
-	if e := w.people("relay", cred, extform.Person{Name: "amy"}); e != nil {
-		t.Fatal(e)
-	}
+	w.people("relay", "amy")
 	if err := coretest.RemoveExtension(w.c.Layout(), "relay"); err != nil {
 		t.Fatal(err)
 	}
@@ -490,8 +384,8 @@ func TestAPersonsMessageWithoutAStateEntryHandsNothingBack(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
-	cred := w.inboxExt("relay", false, 0)
-	got, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, Text: "hi", Person: &extform.PersonInput{Name: "amy"}})
+	w.inboxExt("relay", false, 0)
+	got, e := w.apiSend(sent{From: "relay", Text: "hi", Of: "person:amy"})
 	if e != nil || w.read(got.ID).To != "no folder" {
 		t.Fatalf("untargeted: %+v %v", got, e)
 	}
@@ -500,24 +394,23 @@ func TestAPersonsMessageWithoutAStateEntryHandsNothingBack(t *testing.T) {
 		t.Fatalf("handed: %+v", w.handed)
 	}
 	// The same own id from two inbox extensions is two messages.
-	a, b := w.inboxExt("relay", false, 0), w.inboxExt("pigeon", false, 0)
-	one, e1 := w.apiSend(inbox.APISendArgs{From: "relay", Credential: a, Text: "x", ID: "7", Person: &extform.PersonInput{Name: "amy"}})
-	two, e2 := w.apiSend(inbox.APISendArgs{From: "pigeon", Credential: b, Text: "x", ID: "7", Person: &extform.PersonInput{Name: "amy"}})
+	w.inboxExt("relay", false, 0)
+	w.inboxExt("pigeon", false, 0)
+	one, e1 := w.apiSend(sent{From: "relay", Text: "x", ID: "7", Of: "person:amy"})
+	two, e2 := w.apiSend(sent{From: "pigeon", Text: "x", ID: "7", Of: "person:amy"})
 	if e1 != nil || e2 != nil || two.Duplicate || one.ID == two.ID {
 		t.Fatalf("%+v %v %+v %v", one, e1, two, e2)
 	}
 }
 
-func TestAnInboxExtensionIsWrittenToAsPeopleOnlyAndItsRefusalsSayWhatToDo(t *testing.T) {
+func TestTheRefusalsOfAnInboxExtensionSayWhatToDo(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{keep: true})
 	w.open("a", "notes", "1")
-	cred := w.inboxExt("relay", false, 1)
-	if e := w.people("relay", cred, extform.Person{Name: "amy"}); e != nil {
-		t.Fatal(e)
-	}
-	if _, e := w.sendTool("notes", "a", "extension:relay", "hi"); e == nil || e.Code != "message_target_unknown" || !strings.Contains(e.Message, "write to person:<name>") {
-		t.Fatalf("as an extension: %v", e)
+	w.inboxExt("relay", false, 1)
+	w.people("relay", "amy")
+	if _, e := w.sendTool("notes", "a", "extension:relay", "hi"); e != nil {
+		t.Fatalf("to the extension itself: %v", e)
 	}
 	if _, e := w.sendTool("notes", "a", "person:amy", strings.Repeat("x", 2000)); e == nil || !strings.Contains(e.Message, "shorten the message or split it") {
 		t.Fatalf("too large: %v", e)
@@ -526,16 +419,11 @@ func TestAnInboxExtensionIsWrittenToAsPeopleOnlyAndItsRefusalsSayWhatToDo(t *tes
 	if e == nil || !strings.HasPrefix(e.Message, "To person:zed: ") {
 		t.Fatalf("which target: %v", e)
 	}
-	// A list without people is refused, not taken as nobody.
-	r := w.h.Call(coretest.Other(), false, inbox.OpAPIPeople, map[string]any{"from": "relay", "credential": cred})
-	if r.OK || r.Error.Exit != api.ExitUsage || len(w.targets().Rows) != 4 {
-		t.Fatalf("no list: %+v", r.Error)
-	}
 	// An entry that takes only some labels says so.
 	lay := w.c.Layout()
 	s, _ := coretest.SendingOf(lay, "relay")
 	s.Subscribe[0].Label = []string{"urgent"}
-	if err := coretest.ChangeExtension(lay, "relay", func(r *extform.Row) { r.Manifest = manifest.TakenText(s.Subscribe, s.Inbox) }); err != nil {
+	if err := coretest.SaveExtension(lay, "relay", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: "/x/relay"}, Messages: &s}); err != nil {
 		t.Fatal(err)
 	}
 	if _, e := w.sendTool("notes", "a", "person:amy", "hi"); e == nil || !strings.Contains(e.Message, "takes only messages labelled urgent") {
@@ -563,65 +451,18 @@ func TestAPersonsMessageComesInWhereASubscriptionNamesThePerson(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{folders: folderOf("notes", `{from = "person:amy", way = "next_turn", session = "notes/1"}`) + webs})
 	w.open("a", "notes", "1")
-	cred := w.inboxExt("relay", false, 0)
-	amy, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, To: "notes", Text: "from amy", Person: &extform.PersonInput{Name: "amy", Title: "Amy"}})
+	w.inboxExt("relay", false, 0)
+	amy, e := w.apiSend(sent{From: "relay", To: "notes", Text: "from amy", Of: "person:amy", Sender: &envelope.Sender{Title: "Amy"}})
 	if e != nil || amy.Delivery != inbox.DeliverySubscribed {
 		t.Fatalf("%+v %v", amy, e)
 	}
-	bob, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, To: "notes", Text: "from bob", Person: &extform.PersonInput{Name: "bob"}})
+	bob, e := w.apiSend(sent{From: "relay", To: "notes", Text: "from bob", Of: "person:bob"})
 	if e != nil || bob.Delivery != inbox.DeliveryWaits {
 		t.Fatalf("%+v %v", bob, e)
 	}
 	text := w.turn("notes", "a")
 	contains(t, text, "from person:amy \"Amy (via relay)\"")
 	lacks(t, text, "from bob")
-}
-
-// The example inbox extension's own program takes what is handed to it.
-func TestTheExampleRelayKeepsWhatIsHandedToIt(t *testing.T) {
-	t.Parallel()
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("no python3")
-	}
-	w := newWorld(t, opt{})
-	w.open("a", "notes", "1")
-	cred := w.inboxExt("relay", true, 0)
-	dir, err := filepath.Abs("../../../examples/extensions/relay")
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := t.TempDir()
-	lay := w.c.Layout()
-	row, _ := coretest.ExtensionRow(lay, "relay")
-	rec := row.Record
-	rec.Source.Address, rec.Settings = dir, map[string]string{"dir": server}
-	if err := coretest.SaveExtension(lay, "relay", rec); err != nil {
-		t.Fatal(err)
-	}
-	w.run = handover.Programs(func(ctx context.Context, h extform.Handing, environ []string) extform.Outcome {
-		return coretest.HandTo(ctx, lay, h, "0.5.0", w.h.Clock, environ)
-	}, nil)
-	if e := w.people("relay", cred, extform.Person{Name: "amy"}); e != nil {
-		t.Fatal(e)
-	}
-	text, e := w.sendTool("notes", "a", "person:amy/docs", "lunch?")
-	if e != nil {
-		t.Fatal(e)
-	}
-	id := idOf(t, text)
-	b, err := os.ReadFile(filepath.Join(server, "out", id+".json"))
-	var item map[string]any
-	if err != nil || json.Unmarshal(b, &item) != nil || item["to"] != "person:amy/docs" || item["text"] != "lunch?" || w.state(id) != "read" {
-		t.Fatalf("the item: %s %v, state %s", b, err, w.state(id))
-	}
-	in, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, To: "notes", Text: "hi", ID: "srv-1", Person: &extform.PersonInput{Name: "amy"}})
-	if e != nil {
-		t.Fatal(e)
-	}
-	w.mark(in.ID, "read")
-	if b, err := os.ReadFile(filepath.Join(server, "states.log")); err != nil || string(b) != in.ID+" read srv-1\n" {
-		t.Fatalf("states: %q %v", b, err)
-	}
 }
 
 // An item that names a session is for that one alone: an answer to another waits in the
@@ -631,17 +472,15 @@ func TestAPersonsAnswerWaitsUntilAnItemForRepliesBringsItIntoTheSessionThatWrote
 	const kims = `{from = "person:kim", way = "automatic", session = "notes/3"}`
 	w := lineWorld(t, "defaults.deliver = ["+kims+"]\n")
 	w.idle("n3", "notes", "3", 0)
-	cred := w.inboxExt("pigeon", false, 0)
-	if e := w.people("pigeon", cred, extform.Person{Name: "kim"}); e != nil {
-		t.Fatal(e)
-	}
+	w.inboxExt("pigeon", false, 0)
+	w.people("pigeon", "kim")
 	asked := func() (told, answer string) {
 		t.Helper()
 		told, e := w.sendTool("notes", "n1", "person:kim", "which branch?")
 		if e != nil {
 			t.Fatal(e)
 		}
-		r, e := w.apiSend(inbox.APISendArgs{From: "pigeon", Credential: cred, ReplyTo: idOf(t, told), Text: "main", Person: &extform.PersonInput{Name: "kim"}})
+		r, e := w.apiSend(sent{From: "pigeon", ReplyTo: idOf(t, told), Text: "main", Of: "person:kim"})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -668,10 +507,8 @@ func TestAPersonIsWrittenToWhileTheirExtensionIsInstalled(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
-	cred := w.inboxExt("relay", false, 0)
-	if e := w.people("relay", cred, extform.Person{Name: "amy"}); e != nil {
-		t.Fatal(e)
-	}
+	w.inboxExt("relay", false, 0)
+	w.people("relay", "amy")
 	text, e := w.sendTool("notes", "a", "person:amy", "lunch?")
 	if e != nil {
 		t.Fatal(e)

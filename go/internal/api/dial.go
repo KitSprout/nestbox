@@ -11,7 +11,7 @@ import (
 // ErrNoWarden wraps a dial's error when nothing listens on the socket: the
 // warden is not running, or has not opened its socket yet. It also wraps
 // ErrNotSent, since no request went out.
-var ErrNoWarden = errors.New("the warden is not answering")
+var ErrNoWarden = errors.New("nestbox's background process is not answering")
 
 // Dial connects to the warden's local socket at path. The context's end
 // stops the connect; its deadline is not handed to the network layer, which

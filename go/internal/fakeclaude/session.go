@@ -353,7 +353,7 @@ func (cv *session) letsIn() bool {
 }
 
 // look ends the session where something ends it: its service is gone, unless it
-// is to outlive it; it is archived; its folder is gone (its test ended). A
+// is to outlive it; it is archived; the backend has it no more; its folder is gone (its test ended). A
 // session of claude --bg has no service: it is stopped, or its folder is gone,
 // and archived in the app it goes on. Each wait of a turn looks too.
 func (cv *session) look() {
@@ -387,6 +387,17 @@ func (cv *session) look() {
 		appendLines(cv.debugFile, fill("archive_end"))
 		cv.end(0)
 	}
+	if _, err := os.Stat(filepath.Join(cv.dir, "not-found")); err == nil && !cv.detached {
+		cv.notFound()
+	}
+}
+
+// notFound ends the session as one that the backend has no more: its log says so and no hook
+// runs. Its service writes its end (service.startSession).
+func (cv *session) notFound() {
+	cv.endWaiters()
+	appendLines(cv.debugFile, fill("delivery_not_found"), fill("delivery_not_found"), fill("session_not_found"))
+	os.Exit(exitNotFound)
 }
 
 // gone ends the session's process without its hooks.

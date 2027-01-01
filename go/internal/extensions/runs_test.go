@@ -188,7 +188,7 @@ func TestTheAnswerIsTheWholeRun(t *testing.T) {
 	add := extrun.RunArgs{Command: "add", Input: json.RawMessage(`{"text": "call Dana", "file": "a.txt", "since": "2026-12-01 09:00", "folder": "web"}`)}.
 		From("/work", []string{"PATH=/usr/bin"}, w.Clock.Now(), time.FixedZone("", 8*3600))
 	got, e := ask(add)
-	want := extrun.RunReply{Kind: manifest.Action, Name: "n.sh", Dir: "/work", Path: []api.Text{api.Text(filepath.Join(dir, "bin"))},
+	want := extrun.RunReply{Kind: manifest.Action, Name: "n.sh", Dir: "/work", Path: []api.Text{api.Text(filepath.Join(dir, "bin")), api.Text(filepath.Dir(w.Layout.Bin()))},
 		Program: []api.Text{api.Text(filepath.Join(dir, "n.sh")), "add", "--since", "2026-12-01T01:00:00Z", "--folder", "web", "--", "call Dana", "/work/a.txt"},
 		Variables: map[string]api.Text{"NESTBOX_EXT_NAME": "notes", "NESTBOX_EXT_DIR": api.Text(dir), "NESTBOX_EXT_DATA": api.Text(w.Layout.ExtensionData("notes")), "NESTBOX_EXT_CALLER": "session",
 			"NESTBOX_EXT_FOLDER": "web", "NESTBOX_EXT_SET_PLACE": "the-attic", "NESTBOX_EXT_SECRET_TOKEN": api.Text(filepath.Join(secrets, "token")),

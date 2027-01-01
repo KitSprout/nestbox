@@ -332,6 +332,7 @@ func TestTheEndOfAServiceIsKeptForTheNextWarden(t *testing.T) {
 		waitStateFile(t, l, "the end of the service", func(st statefile.State) bool {
 			return len(st.PendingRecords) == 1 && st.PendingRecords[0].Detail == "a exit 3"
 		})
+		h.waitStarts(2)              // it was started again, and ends with the keeper
 		h.clk.Advance(ipc.StopGrace) // the warden is killed
 		if c := h.waitExec(execs, l.NestboxExe(switchTo)); len(c.state.PendingRecords) != 1 {
 			t.Errorf("at the hand-over: %+v", c.state.PendingRecords)

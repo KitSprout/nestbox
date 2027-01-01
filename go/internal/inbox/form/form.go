@@ -3,7 +3,10 @@
 package form
 
 import (
+	"cmp"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -25,8 +28,8 @@ const (
 	targetNone    = "none"
 )
 
-// personTitle is how a list names a person who wrote.
-func personTitle(m Message) string {
+// PersonTitle is how a list names a person who wrote.
+func PersonTitle(m Message) string {
 	if m.Source.Type != sourcePerson {
 		return ""
 	}
@@ -59,6 +62,9 @@ type Target struct {
 	// session's id for a session. Neither is part of the format.
 	Folder  string `json:"-"`
 	Session string `json:"-"`
+	// Via is the extension that registered the address, for a target of one's; it is no
+	// part of the format either.
+	Via string `json:"-"`
 }
 
 // Message is the message format: the base of everything in the inbox.
@@ -108,6 +114,50 @@ type Step struct {
 	By    string    `json:"by,omitempty" doc:"who did it: a session by its address, terminal or nestbox"`
 	State string    `json:"state,omitempty" doc:"the state from then on; in_progress, done and skipped stand where an earlier version wrote it"`
 	Note  string    `json:"note,omitempty" doc:"what was said with it"`
+	// Request is that of the extension which did it, by which it is known when it comes
+	// again.
+	Request string `json:"request,omitempty" doc:"-"`
+	// LeftOut is on the step after those that are no longer kept, with what they say that is
+	// asked for later: that the message was handed over, and that it is for another host.
+	LeftOut   int  `json:"left_out,omitempty" doc:"how many steps between the first one and this one are no longer kept"`
+	Handed    bool `json:"handed,omitempty" doc:"-"`
+	OtherHost bool `json:"other_host,omitempty" doc:"-"`
+}
+
+// OtherHostNote begins the note of the step that keeps a message for another host.
+const OtherHostNote = "another host: "
+
+// stepsMax is how many steps of a message's history are kept beside its first one, the newest:
+// it is written whole with each.
+//
+//nestbox:fixed message_steps_max
+const stepsMax = 100
+
+// ShortSteps are the steps without those between the first one and the newest stepsMax.
+func ShortSteps(steps []Step) []Step {
+	over := len(steps) - 1 - stepsMax
+	if over <= 0 {
+		return steps
+	}
+	gone, next := steps[1:1+over], steps[1+over]
+	for _, s := range gone {
+		next.LeftOut += 1 + s.LeftOut
+	}
+	next.Handed, next.OtherHost = next.Handed || WasHandedOver(gone), next.OtherHost || ForOtherHost(gone)
+	return append([]Step{steps[0], next}, steps[2+over:]...)
+}
+
+// WasHandedOver says whether the message with these steps was handed over to somebody else.
+func WasHandedOver(steps []Step) bool {
+	return slices.ContainsFunc(steps, func(s Step) bool { return s.What == StepReassigned || s.Handed })
+}
+
+// ForOtherHost says whether the message with these steps is for another host: it is kept and
+// not carried.
+func ForOtherHost(steps []Step) bool {
+	return slices.ContainsFunc(steps, func(s Step) bool {
+		return s.What == StepState && strings.HasPrefix(s.Note, OtherHostNote) || s.OtherHost
+	})
 }
 
 // The kinds of history steps.
@@ -162,6 +212,9 @@ type Status struct {
 	Answered      bool     `json:"-"`
 	Notices       []string `json:"-"`
 	TargetRemoved bool     `json:"target_removed,omitempty" doc:"whether its folder has left the list"`
+	// Told is the state that the extension which wrote it was told of last; "" while that
+	// is what it knows from the writing.
+	Told string `json:"-"`
 	// Remote is the progress of a message to a person; nil for any other.
 	Remote *Remote `json:"remote" doc:"for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, unclaimed, read, done, answered or failed), at and note; null for any other"`
 	Steps  []Step  `json:"history,omitempty" doc:"what happened to it, the earliest first"`
@@ -226,6 +279,9 @@ func (s Step) shownNote(out decl.Out) string {
 	if from, to, is := strings.Cut(s.Note, handedOver); is && s.What == StepReassigned {
 		return HandedOver(out.Address(from), out.Address(to))
 	}
+	if s.State == StateFailed {
+		return messaging.FailedText(s.Note)
+	}
 	return s.Note
 }
 
@@ -233,10 +289,54 @@ func (s Step) shownNote(out decl.Out) string {
 // list does; a step by the terminal or nestbox says so; any other is by a
 // session.
 func (r Row) StepBy(s Step) string {
-	if s.By == "" || s.What == StepWritten || s.By == "terminal" || s.By == "nestbox" {
+	if s.By == "" || s.What == StepWritten || s.By == "terminal" || s.By == "nestbox" || strings.Contains(s.By, ":") { // person:<name>
 		return s.By
 	}
 	return r.SessionName(s.By)
+}
+
+// says is the step in words, by naming who made it.
+func (s Step) says(by, note string) string {
+	of := func(what string) string { // what was done, by whom, and what was said with it
+		switch by {
+		case "", "nestbox":
+		case "terminal":
+			what += " in a terminal"
+		default:
+			what += " by " + by
+		}
+		return what
+	}
+	what := ""
+	switch s.What {
+	case StepWritten:
+		if what = "written"; by != "" {
+			what += " by " + by
+		}
+	case StepDispatched:
+		return "put into " + note
+	case StepReassigned:
+		what = of("handed over")
+	case StepDelivered:
+		what = "given to " + by
+	case StepNotice:
+		what = "told to " + by + " in one line, without its text"
+	case StepRemoved:
+		return cmp.Or(note, "its folder was removed")
+	default:
+		switch {
+		case s.State == StateUnread && note != "": // what happened to it, by itself or by a step above
+			what = "unread again"
+		case s.State == StateUnread, s.State == StateRead && (by == "terminal" || by == "nestbox"):
+			what = of("marked " + s.State)
+		default:
+			what = of(strings.ReplaceAll(cmp.Or(s.State, s.What), "_", " "))
+		}
+	}
+	if note != "" {
+		what += ": " + note
+	}
+	return what
 }
 
 // WithNames adds the sender's title and the addresses of the sessions the
@@ -244,7 +344,7 @@ func (r Row) StepBy(s Step) string {
 func (r Row) WithNames(addresses, titles map[string]string) Row {
 	r.FromTitle = titles[r.Source.ID]
 	if r.Source.Type == sourcePerson {
-		r.FromTitle = personTitle(r.Message)
+		r.FromTitle = PersonTitle(r.Message)
 	}
 	return r.WithAddresses(addresses)
 }
@@ -293,7 +393,8 @@ func FromText(m Message) string {
 }
 
 // ShortSender names the sender by the name alone, for a line in a session of this
-// host: a session or a folder without the host, an extension, a person.
+// host: a session or a folder without the host, an extension, a person by title where
+// there is one.
 func ShortSender(m Message) string {
 	switch m.Source.Type {
 	case sourceSession, sourceFolder:
@@ -303,6 +404,16 @@ func ShortSender(m Message) string {
 		return FromText(m)
 	case sourceNestbox:
 		return "nestbox"
+	case sourcePerson:
+		return personCalled(m)
+	}
+	return m.Source.ID
+}
+
+// personCalled is what a person who wrote is called: their title, or their name.
+func personCalled(m Message) string {
+	if p := m.Person; p != nil && p.Title != nil && Outside(*p.Title) != "" {
+		return *p.Title
 	}
 	return m.Source.ID
 }
@@ -356,8 +467,8 @@ func FirstWords(s string, max int) string {
 
 // Ended says how an extension's own message ended.
 type Ended struct {
-	State       string `json:"state" doc:"read, expired or deleted"`
-	Reason      string `json:"reason" doc:"why"`
+	State       string `json:"state" doc:"unclaimed, unread, read, expired or deleted"`
+	Reason      string `json:"reason" doc:"why; for unclaimed the word that a message's own unclaimed has"`
 	SourceMsgID string `json:"source_msg_id,omitempty" doc:"the extension's own id of the message"`
 }
 
@@ -369,27 +480,38 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 	if err := json.Unmarshal(reply, &r); err != nil {
 		return err
 	}
-	rows := [][2]string{{"ID", r.ID}, {"From", messaging.SenderText(out.Address(r.From), r.FromTitle)}}
+	from, title := out.Address(r.From), ""
+	if r.Source.Type == sourcePerson {
+		from = messaging.PersonText(from, r.FromTitle)
+	} else {
+		title = messaging.SessionTitle(from, r.FromTitle)
+	}
+	rows := [][2]string{{"ID", r.ID}, {"From", from}}
 	optional := func(label, v string) {
 		if v != "" {
 			rows = append(rows, [2]string{label, v})
 		}
 	}
+	optional("Session title", title)
 	optional("Title", OneLine(r.Title))
 	optional("Reply to", r.ReplyTo)
 	optional("Labels", strings.Join(r.Labels, ", "))
 	rows = append(rows, [][2]string{{"State", r.State}, {"To", out.Address(r.To)}, {"Received", textfmt.Time(r.CreatedAt, time.Local)}}...)
 	if r.Next != nil {
-		optional("Next", r.Next.Says(time.Local))
+		optional("Next", r.Next.Tells(time.Local))
 	}
 	optional("Why", r.Why)
 	if r.Session != "" && (r.State != StateUnread || r.SessionName(r.Session) != r.To) { // else To says it
 		optional("Session", out.Address(r.SessionName(r.Session)))
 	}
 	if u := r.Unclaimed; u != nil {
-		says := u.Text(out.Address(r.SessionName(u.Session))) + ", since " + textfmt.Time(u.Since, time.Local)
-		if todo := reasons[u.Reason].todo; todo != "" {
-			says += ". " + todo
+		says := u.Tells(out.Address(r.SessionName(u.Session)), time.Local)
+		if r.Next != nil {
+			switch r.Next.What {
+			case extform.NextManual, extform.NextExpires, extform.NextKeptOut: // it does not come in
+			default:
+				says += " It still comes in, as Next says."
+			}
 		}
 		optional("Unclaimed", says)
 	}
@@ -405,11 +527,12 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 		optional("Target", "removed")
 	}
 	optional("Via", r.Via)
+	optional("Group", r.Group)
 	if p := r.Person; p != nil {
 		for _, f := range []struct {
 			label string
 			v     *string
-		}{{"Account", p.AccountID}, {"Mail", p.Mail}, {"Device", p.Device}, {"Host", p.Host}, {"Sent at", p.SentAt}} {
+		}{{"Account", p.AccountID}, {"Mail", p.Mail}, {"Device", p.Device}, {"Host", p.Host}, {"Sent at", sentAt(p.SentAt)}} {
 			if f.v != nil {
 				optional(f.label, *f.v)
 			}
@@ -420,7 +543,7 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 		if x.Note != "" {
 			v += ": " + x.Note
 		}
-		optional("At the person", v)
+		optional("Delivery", v)
 	}
 	out.Fields(rows)
 	out.Blank()
@@ -437,17 +560,31 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 	if len(r.Steps) > 1 || len(r.Steps) == 1 && r.Steps[0].What != StepWritten {
 		out.Blank()
 		out.Heading("History:")
-		for _, s := range r.Steps {
-			line := textfmt.Time(s.At, time.Local) + "  " + s.What
-			for _, p := range []string{s.State, out.Address(r.StepBy(s)), s.shownNote(out)} {
-				if p != "" {
-					line += " " + p
-				}
+		for i, s := range r.Steps {
+			if s.LeftOut > 0 {
+				out.Line(2, 4, fmt.Sprintf("(%d more, no longer kept)", s.LeftOut))
 			}
-			out.Line(2, 4, line)
+			if i > 0 && r.Steps[i-1].What == StepReassigned && s.What == StepState && s.State == StateUnread {
+				continue // the hand-over says it
+			}
+			out.Line(2, 4, textfmt.Time(s.At, time.Local)+"  "+s.says(out.Address(r.StepBy(s)), s.shownNote(out)))
 		}
 	}
 	return nil
+}
+
+// sentAt is when a message was sent elsewhere as a person reads a time here; what is none
+// stands as the extension gave it.
+func sentAt(given *string) *string {
+	if given == nil {
+		return nil
+	}
+	at, err := time.Parse(time.RFC3339, *given)
+	if err != nil {
+		return given
+	}
+	text := textfmt.Time(at, time.Local)
+	return &text
 }
 
 // ListReply is the list of messages.

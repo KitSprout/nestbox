@@ -1,10 +1,10 @@
 {
-  "interface": 1,
+  "interface": 2,
   "name": "jobs",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "brief": "run one of your scripts: the message is its name, the answer how it ended",
   "docs": "./README.md",
-  "needs": { "nestbox": "0.4.0", "programs": ["nestbox"], "platforms": ["linux", "macos"] },
+  "needs": { "nestbox": "0.5.0", "programs": ["nestbox"], "platforms": ["linux", "macos"] },
   "settings": [
     { "key": "dir", "ask": "The folder with your scripts", "type": "path", "default": "~/jobs" }
   ],

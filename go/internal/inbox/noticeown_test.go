@@ -53,7 +53,7 @@ func TestTheSessionTellsOfWhatNobodyHasOnceAndAgainAfterADay(t *testing.T) {
 	w.mustSend("w1", "box/notes", "two")
 	w.wantNotice(1, "another while the line is on its way")
 	text := w.lineTaken("entry", "e")
-	contains(t, text, "Nestbox inbox: 2 messages that no session has (web/1).")
+	contains(t, text, "Nestbox inbox: 2 unclaimed messages (web/1), listed by nestbox inbox --unclaimed.")
 	contains(t, text, "Read none of it, use no tool and do nothing about it")
 	if strings.Contains(text, "secret") {
 		t.Errorf("the words of a message: %s", text)
@@ -96,7 +96,7 @@ func TestANoticeWaitsUntilItsSessionIsIdleAndNothingKeepsIt(t *testing.T) {
 			w.h.Advance(time.Minute)
 		}
 		w.wantNotice(1, what+", and then not")
-		contains(t, w.lineTaken("entry", "e"), "2 messages")
+		contains(t, w.lineTaken("entry", "e"), "2 unclaimed messages")
 	}
 }
 
@@ -140,7 +140,7 @@ func TestScheduledNoticesTellTogetherAtTheirTime(t *testing.T) {
 	toTime()
 	w.wantNotice(1, "at its time")
 	text := w.lineTaken("entry", "e")
-	contains(t, text, "Nestbox inbox: 1 message that no session has (web/1); Nestbox events: 1 open event that needs the user (test_action).")
+	contains(t, text, "Nestbox inbox: 1 unclaimed message (web/1), listed by nestbox inbox --unclaimed; Nestbox events: 1 open event that needs the user (test_action), listed by nestbox events.")
 	w.turnEnds("entry", "e")
 	w.wantNotice(1, "right after")
 	toTime()
@@ -173,7 +173,7 @@ func TestScheduledNoticesTellTogetherAtTheirTime(t *testing.T) {
 // says so.
 func TestANoticeWithoutItsSessionIsShownInTheUsersTurns(t *testing.T) {
 	t.Parallel()
-	const needs = "It needs another session: entry/1 (inbox.notice.show_in) is archived, gone or of another account"
+	const needs = "This notice has no session to be told in: entry/1 is archived, gone or of another account. Set inbox.notice.show_in to another one."
 	for form, shown := range map[string]string{"folded": "Nestbox inbox: 1 unclaimed\nweb/1: one\n" + needs, "table": "Nestbox inbox: 1 unclaimed (web/1)\n" + needs} {
 		w := telling(t, toldInEntry+"format = \""+form+"\"\n")
 		w.open("a", "notes", "1")
@@ -249,6 +249,22 @@ func TestAnEventIsToldOfAsItOpens(t *testing.T) {
 	w.wantNotice(1, "the same once more")
 }
 
+// One that stays open over the tries of a folder that is refused each time begins one turn,
+// however often it is raised again.
+func TestAnEventThatIsRaisedAgainWhileItIsOpenIsToldOfOnce(t *testing.T) {
+	t.Parallel()
+	w := telling(t, "[events.notice]\nway = \"automatic\"\nshow_in = \"entry/1\"\ncodes = \"test_action\"\n")
+	for i := range 24 { // two hours
+		w.c.Emit(codeAction, events.Occurrence{Folder: "web", What: "Refused.", ToDo: "Look."})
+		w.h.Advance(5 * time.Minute)
+		w.wantNotice(1, "raised again")
+		if i == 0 {
+			w.lineTaken("entry", "e")
+			w.turnEnds("entry", "e")
+		}
+	}
+}
+
 // A clock that is set back has nothing told twice.
 func TestAClockThatIsSetBackBeginsNoSecondTurn(t *testing.T) {
 	t.Parallel()
@@ -303,7 +319,7 @@ func TestAMessageThatTheUserPutOffBeginsNoTurnForADay(t *testing.T) {
 	w.wantLines(1, "within a day")
 	w.h.Advance(time.Hour)
 	w.wantNotice(2, "after a day")
-	contains(t, w.lineTaken("entry", "e"), "1 message that no session has")
+	contains(t, w.lineTaken("entry", "e"), "1 unclaimed message")
 }
 
 // What nobody has is told of again each day, for weeks and whatever comes and goes beside it.

@@ -38,6 +38,7 @@ var notInTheText = map[string]string{
 	"inbox unclaimed":                 "the column STATE says that it is, SESSION with which session it was; inbox read says why",
 	"inbox looked":                    "inbox read shows it",
 	"inbox remote":                    "the sender's address says it",
+	"inbox why":                       "below the table",
 	"inbox from_title":                "the sender's address says who it is",
 	"sessions id":                     "the address holds it; the full text shows it, for one opened by hand",
 	"sessions folder":                 "the address holds it; the full text shows it, for one opened by hand",

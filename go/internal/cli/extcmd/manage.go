@@ -49,7 +49,11 @@ func services(r *console.Run, l extform.Listing) {
 	for _, e := range l.Rows {
 		if e.Inbox != nil && len(e.Inbox.Sender) > 0 {
 			o.Blank()
-			o.Line(0, 0, fmt.Sprintf("%s carries messages to people elsewhere and says of each sender: %s", e.Name, strings.Join(e.Inbox.Sender, ", ")))
+			whom := "people elsewhere"
+			if s := e.Inbox.Schemes; len(s) != 1 || s[0].Scheme != manifest.SchemePerson {
+				whom = "targets of its own"
+			}
+			o.Line(0, 0, fmt.Sprintf("%s carries messages to %s and says of each sender: %s", e.Name, whom, manifest.SenderText(e.Inbox.Sender)))
 		}
 		if why := manifest.SkippedText(e.Skipped); why != "" {
 			o.Blank()
@@ -74,6 +78,13 @@ func services(r *console.Run, l extform.Listing) {
 		switch {
 		case s.State == ipc.StateHeld && s.Reason == extform.HoldNotAllowed:
 			o.Heading(fmt.Sprintf("%s: its background service is held until you allow it; run 'nestbox extensions update %s', which asks", e.Name, e.Name))
+			continue
+		case s.State == ipc.HoldOff: // how it ended is no fault, and what it printed before tells nothing now
+			until := ""
+			if s.LastEnd != nil && !s.LastEnd.Refused() {
+				until = " and ran last until " + textfmt.Time(s.LastEnd.At, nil)
+			}
+			o.Heading(fmt.Sprintf("%s: its background service is off%s; 'nestbox extensions start %s' starts it", e.Name, until, e.Name))
 			continue
 		case s.State == ipc.StateRunning && s.Since != nil:
 			o.Heading(fmt.Sprintf("%s: its background service runs since %s", e.Name, textfmt.Time(*s.Since, nil)))
@@ -255,7 +266,7 @@ func (l looked) installed(r *console.Run) *extform.Installed {
 // settings that were typed, by their keys.
 func chosenIn(rec extform.Record, m *manifest.Manifest, a extask.Answers) (to extform.Record, typed map[string]string, keys []string) {
 	to, typed = rec, map[string]string{}
-	to.Settings, to.Allowed, to.Report, to.HealthEvery = a.Settings, a.Allowed, chosen(a), a.HealthEvery
+	to.Settings, to.Allowed, to.Fetch, to.Report, to.HealthEvery = a.Settings, a.Allowed, a.Fetch, chosen(a), a.HealthEvery
 	if a.ServiceOff != nil {
 		to.ServiceOff, to.ServiceAsked = *a.ServiceOff, true
 	}
@@ -398,6 +409,13 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	asks := asker(r, dir)
 	asks.Service = m.Service != nil
 	r.Prose().Heading(x.Name + ": " + m.Brief)
+	if c := x.Record.Fetch; m.Fetch != nil && (c == nil || !c.On) {
+		every := m.Fetch.Timing.Every
+		if c != nil {
+			every = c.Every
+		}
+		r.Prose().Line(2, 4, extform.FetchText(every))
+	}
 	if had := x.Record.Report; m.Report != nil && had == nil {
 		sayReport(r, m.Report.Proposed())
 	} else if m.Report != nil && !had.On {

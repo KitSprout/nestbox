@@ -15,6 +15,8 @@ import (
 // with the power, is made up for by the next one. The write-ahead log up to each
 // of its transactions is what such an end leaves, so the migrations have to run here
 // (store.Options.OwnTables).
+//
+//gate:slow it makes all tables anew after each transaction of a first start
 func TestAFirstStartCutOffAfterAnyTransactionIsMadeUpFor(t *testing.T) {
 	t.Parallel()
 	var mods []store.Module

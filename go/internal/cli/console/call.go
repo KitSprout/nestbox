@@ -55,7 +55,7 @@ func (r *Run) CallFailed(err error) int {
 		return r.PrintError(e)
 	}
 	return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
-		Message: "The warden did not answer: " + err.Error() + "."})
+		Message: "nestbox did not answer: " + err.Error() + "."})
 }
 
 // Notices prints the conditions the user must know now, one line each,
@@ -70,7 +70,7 @@ func (r *Run) Notices(resp api.Response) {
 func (r *Run) Refused(resp api.Response) int {
 	if resp.Error == nil {
 		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
-			Message: "The warden answered with an error and gave no reason."})
+			Message: "nestbox answered with an error and gave no reason."})
 	}
 	return r.PrintError(resp.Error)
 }

@@ -9,23 +9,22 @@ import (
 )
 
 // The capabilities of an extension: what a manifest can ask for beside
-// commands and their settings. Each is declared here once. The parser of
-// interface 2, adding and its menu, and the documents go by the declaration;
-// interface 1 has some of them, in a form of its own.
+// commands and their settings. Each is declared here once. The parser, adding
+// and its menu, and the documents go by the declaration.
 
 var (
 	MessagesCapability = decl.ExtensionCapability{
 		Name: "messages",
 		Doc:  "It writes messages into the inbox, is given what it takes from there, or both.",
 		Permission: []string{"Sends messages into the inbox, for the folders you choose below: {send}",
-			"Gets from the inbox, by running its program: {takes}"},
+			"Gets from the inbox, by running its program: {takes}", "Gets from the inbox: {takes}"},
 		Rows: []decl.ExtensionRow{
 			{Label: "Sends messages to", Takes: "folders, the entry one of them", Default: "none: one has to be ticked", Writes: "messages.folders", When: "with `send`"},
-			{Label: "Message delivery", Takes: "`Manual`, `Next turn`, `Automatic`, `Scheduled`, `Ask first`", Default: "`Manual`", Writes: "messages.deliver.way", When: "with `send`"},
+			{Label: "Message delivery", Takes: "`Manual`, `Next turn`, `Automatic`, `Scheduled`, `Ask first`", Default: "what the lists of the ticked folders do", Writes: "messages.deliver.way", When: "with `send`"},
 			{Label: "Delivery timing", Takes: "every 15 minutes, 30 minutes or hour, or times of day",
-				Default: "every 30 minutes", Writes: "messages.deliver.timing", When: "with `Scheduled`"},
+				Default: "as in these lists; every 30 minutes once `Scheduled` is picked", Writes: "messages.deliver.timing", When: "with `Scheduled`"},
 			{Label: "Session", Takes: "the one that the extension names, a session of a folder it sends to, or with `Automatic` and `Scheduled` a new one",
-				Default: "the one that it names", Writes: "messages.deliver.session", When: "with any delivery but `Manual`"},
+				Default: "as in these lists, else the one that it names", Writes: "messages.deliver.session", When: "with any delivery but `Manual`"},
 			{Label: "Its messages are", Takes: "information only, handled as the user writes there, or requests", Default: "information only", Writes: "messages.handling", When: "with `send`"},
 			{Label: "Claude can send it messages", Takes: "every folder, some folders, or no", Default: "every folder", Writes: "messages.senders", When: "with an entry of `kind` `message`"},
 			{Label: "Gets these events", Takes: "each code of the manifest, on or off", Default: "all on", Writes: "messages.events", When: "with an entry of `kind` `event`"},
@@ -66,7 +65,7 @@ var (
 var Capabilities = []decl.ExtensionCapability{MessagesCapability, InboxCapability, FetchCapability, ReportCapability,
 	ServiceCapability, HealthCapability, PageCapability}
 
-// capability is what the parser of interface 2 needs of a capability beside
+// capability is what the parser needs of a capability beside
 // its declaration.
 type capability struct {
 	of   decl.ExtensionCapability
@@ -76,15 +75,20 @@ type capability struct {
 	// what is missing of it then; "" when nothing is.
 	needs string
 	why   func(m *Manifest) string
-	// waits says that this version reads it and runs nothing of it yet.
-	waits bool
+	// waits are the parts of it that this version reads and does not run yet; the
+	// extension is not run while it asks for one.
+	waits func(m *Manifest) []string
 }
 
+// StandIn is a field that counts as a part of a manifest which is not run yet. It is "" but
+// in the tests of how an extension that asks for one rests: there may be none for a while.
+var StandIn string
+
 var capabilities = []capability{
-	{of: MessagesCapability, has: func(m *Manifest) bool { return m.Messages != nil }, drop: func(m *Manifest) { m.Messages = nil }, waits: true},
-	{of: InboxCapability, has: func(m *Manifest) bool { return m.Inbox != nil }, drop: func(m *Manifest) { m.Inbox = nil }, waits: true,
+	{of: MessagesCapability, has: func(m *Manifest) bool { return m.Messages != nil }, drop: func(m *Manifest) { m.Messages = nil }},
+	{of: InboxCapability, has: func(m *Manifest) bool { return m.Inbox != nil }, drop: func(m *Manifest) { m.Inbox = nil },
 		needs: "messages", why: (*Manifest).inboxLacks},
-	{of: FetchCapability, has: func(m *Manifest) bool { return m.Fetch != nil }, drop: func(m *Manifest) { m.Fetch = nil }, waits: true,
+	{of: FetchCapability, has: func(m *Manifest) bool { return m.Fetch != nil }, drop: func(m *Manifest) { m.Fetch = nil },
 		needs: "messages", why: func(m *Manifest) string {
 			if m.Messages != nil && m.Messages.Send != "" {
 				return ""
@@ -118,7 +122,7 @@ var capabilities = []capability{
 // channel says whether the extension's service has a channel.
 func (m *Manifest) channel() bool { return m.Service != nil && m.Service.Channel != "" }
 
-// The parts of a manifest of interface 2 and their fields. The parser takes
+// The parts of a manifest and their fields. The parser takes
 // these fields and no others.
 
 const (

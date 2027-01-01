@@ -50,6 +50,7 @@ func (w *Warden) Run(ctx context.Context) error {
 		}
 	}
 	defer w.Close()
+	defer func() { w.give(w.notifySubs[NotifyEnding], nil) }()
 	for {
 		w.RunPending()
 		select {

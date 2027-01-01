@@ -125,7 +125,7 @@ func TestInstallWritesNoStartAtBootFileWhereAnotherStartsNestboxWithTheHost(t *t
 	}
 	m.cfg.Platform = other
 	m.mustRun()
-	contains(t, m.out.String(), "nestbox is installed. The entry is online")
+	contains(t, m.out.String(), "nestbox is installed. Its own folder, the entry, is online")
 	for _, f := range own.Files(sysservice.Spec{}) {
 		if hostswitch.FileExists(f.Path) {
 			t.Errorf("%s was written", f.Path)
@@ -179,7 +179,7 @@ func TestARefusedLingeringIsToldWithWhatToRun(t *testing.T) {
 	m.mustRun()
 	const run = "sudo loginctl enable-linger tester"
 	contains(t, m.warn.String(), "nestbox ends when you log out of this host and does not start with it. To change that: "+run+"\n")
-	contains(t, m.out.String(), "nestbox is installed. The entry is online")
+	contains(t, m.out.String(), "nestbox is installed. Its own folder, the entry, is online")
 	if _, err := m.autostart(true); err == nil || !strings.Contains(err.Error(), "run '"+run+"'") {
 		t.Errorf("autostart on: %v", err)
 	}

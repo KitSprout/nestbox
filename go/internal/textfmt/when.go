@@ -3,12 +3,13 @@ package textfmt
 import (
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"nestbox/internal/pattern"
 )
 
 // TimeLayout is how a time is written in text: the host's local time to
@@ -87,7 +88,7 @@ func Measured(d time.Duration) string {
 func DiagnosticText(s string) string {
 	s = strings.Join(strings.Fields(clean(s)), " ")
 	s = strings.TrimSuffix(s, ".")
-	s = sentenceBreak.ReplaceAllStringFunc(s, func(m string) string {
+	s = sentenceBreak().ReplaceAllStringFunc(s, func(m string) string {
 		i := strings.Index(m, ". ")
 		return m[:i] + "; " + lowerStart(m[i+2:])
 	})
@@ -95,7 +96,7 @@ func DiagnosticText(s string) string {
 }
 
 // sentenceBreak is the end of a sentence and the start of the next.
-var sentenceBreak = regexp.MustCompile(`[\p{Ll}\d")\]'>]\. \p{Lu}\S*`)
+var sentenceBreak = pattern.Late(`[\p{Ll}\d")\]'>]\. \p{Lu}\S*`)
 
 // lowerStart writes the first letter of text in lower case, unless its first
 // word is a name that keeps its case: one with a capital after its first

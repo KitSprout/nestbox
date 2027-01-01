@@ -685,6 +685,7 @@
         "looked": "''",
         "remote": "''",
         "session": "''",
+        "told": "'unread'",
         "unclaimed": "''",
         "unclaimed_session": "''",
         "unclaimed_since": "0"
@@ -730,6 +731,7 @@
         "handling": "''",
         "organization": "''",
         "sender": "''",
+        "target_via": "''",
         "title": "''",
         "via": "''"
       }
@@ -908,7 +910,7 @@
       },
       "becomes": {
         "min_reader": "2",
-        "version": "5",
+        "version": "7",
         "written_by": "'0.5.0'"
       }
     },

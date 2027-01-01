@@ -64,7 +64,7 @@ func TestARerunSwitchesOnlyWhereAnotherVersionIsKnownToRun(t *testing.T) {
 	for _, c := range []struct {
 		err  error
 		says string
-	}{{errors.New("no answer"), "no answer"}, {api.ErrNoWarden, "the warden is not answering yet"}} {
+	}{{errors.New("no answer"), "no answer"}, {api.ErrNoWarden, "nestbox's background process is not answering yet"}} {
 		w := &failingWarden{err: c.err}
 		m.cfg.Warden = w
 		m.out.Reset()

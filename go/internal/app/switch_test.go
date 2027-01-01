@@ -1531,4 +1531,4 @@ func TestADataLocationWithBracketsIsSavedWhole(t *testing.T) {
 }
 
 // updateActs is told with every conversion from a version whose nestbox update only looked.
-const updateActs = "'nestbox update' now updates at once; 'nestbox version' shows what it showed."
+const updateActs = "'nestbox update' now updates at once. To see the versions, use 'nestbox version'."

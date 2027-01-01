@@ -36,6 +36,12 @@ func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
 	if err != nil {
 		return change.Plan{}, refuse("%v", err)
 	}
+	if c.ServiceAlone {
+		next = now.Record
+		if err := ch.service(&next, c.Choices); err != nil {
+			return change.Plan{}, refuse("%v", err)
+		}
+	}
 	next.Unask(c.Unasked)
 	y := x.With(x.Manifest, next)
 	if why := ch.Missing(x.With(x.Manifest, ch.Kept(now.Record)), y); why != "" && r.RevertOf == "" {
@@ -47,7 +53,7 @@ func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
 		}
 	}
 	text := manifestOf(x)
-	d := details{From: now.Revision, Manifest: digest(text), Before: kept(open(now.Record, x.Manifest)), After: kept(open(next, x.Manifest)), Secrets: c.Secrets, Rows: rowsOf(x, y), Edited: text != now.Manifest}
+	d := details{From: now.Revision, Manifest: digest(text), Before: kept(open(now.Record, x.Manifest)), After: kept(open(next, x.Manifest)), Secrets: c.Secrets, Rows: rowsOf(x, y), Edited: text != now.Manifest && !c.ServiceAlone, Alone: c.ServiceAlone}
 	if len(d.Rows)+len(c.Secrets)+len(c.Unasked) == 0 && c.From == 0 && !d.Edited {
 		return change.Plan{}, refuse("nothing would change; everything is chosen for %s so already", x.Name)
 	}
@@ -63,7 +69,9 @@ func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
 	if d.Edited {
 		lines = append(lines, "Taken up: its manifest, which was edited since it was last agreed to")
 	}
-	lines = append(append(lines, m.grants(now, x, y)...), notes...)
+	if !c.ServiceAlone {
+		lines = append(append(lines, m.grants(now, x, y)...), notes...)
+	}
 	applies := "Applies at once"
 	if m.book.ServiceRuns(x.Name) && !next.ServiceOff && x.Manifest.Service != nil && x.Manifest.Service.Channel == "" {
 		applies += "; its background service is started again"
@@ -113,9 +121,17 @@ func dropped(r extform.Record, m *manifest.Manifest) []string {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.Allowed)) {
-		if _, ok := left.Allowed[name]; !ok {
-			out = append(out, fmt.Sprintf("Dropped: what was chosen for the action %q, which it no longer has", name))
+		if _, ok := left.Allowed[name]; ok {
+			continue
 		}
+		why := "which it no longer has"
+		if c, still := m.Command(name); still {
+			why = "which is a " + c.Kind + " now"
+		}
+		out = append(out, fmt.Sprintf("Dropped: what was chosen for the action %q, %s", name, why))
+	}
+	if r.Fetch != nil && left.Fetch == nil {
+		out = append(out, "Dropped: what was chosen for when it looks for messages, which it no longer does")
 	}
 	if r.Report != nil && left.Report == nil {
 		out = append(out, "Dropped: what was chosen for its report, which it no longer asks for")
@@ -140,21 +156,30 @@ func (m *Module) grants(now extform.Row, x, y *extform.Installed) []string {
 	if serves(y) && !serves(x) {
 		add(service)
 	}
+	if fetches(y) && !fetches(x) {
+		add(extform.FetchText(y.Record.Fetch.Every))
+	}
 	if reports(y) && !reports(x) {
 		add(extform.ReportText(*y.Record.Report))
 	}
+	if codes := newEvents(now.Messages, y); len(codes) > 0 {
+		add("Gets these events of nestbox, which it did not before: " + strings.Join(codes, ", "))
+	}
 	var before []string
-	was, err := manifest.Parse([]byte(now.Manifest), m.c.Version())
-	if err == nil {
+	was := extform.AgreedTo(now.Record, now.Manifest, x.Manifest)
+	if was != nil {
 		before = extform.Permissions(was)
 	} else if s := now.Messages; s != nil && x.Manifest.Messages != nil {
 		before = extform.Permissions(&manifest.Manifest{Messages: &manifest.Messages{Send: x.Manifest.Messages.Send, Subscribe: s.Subscribe}, Inbox: s.Inbox})
 	}
 	for _, l := range extform.Permissions(x.Manifest) {
-		// Of the service and the report the choice above says it.
-		if l != service && (x.Manifest.Report == nil || l != extform.ReportText(x.Manifest.Report.Proposed())) && !slices.Contains(before, l) {
+		// Of the service, the runs that look for messages and the report the choice above says it.
+		if l != service && (x.Manifest.Fetch == nil || l != extform.FetchText(x.Manifest.Fetch.Timing.Every)) && (x.Manifest.Report == nil || l != extform.ReportText(x.Manifest.Report.Proposed())) && !slices.Contains(before, l) {
 			add(l)
 		}
+	}
+	for _, l := range extform.FreeNow(now.Record, was, x.Manifest) {
+		add(l)
 	}
 	return out
 }
@@ -164,6 +189,23 @@ func serves(x *extform.Installed) bool {
 }
 
 func reports(x *extform.Installed) bool { return x.Record.Report != nil && x.Record.Report.On }
+
+func fetches(x *extform.Installed) bool { return x.Record.Fetch != nil && x.Record.Fetch.On }
+
+// looksItself says it in a summary.
+const looksItself = "it looks for messages by itself"
+
+const moreEvents = "it gets more events of nestbox"
+
+// newEvents are the events that x is given from then on and that nobody agreed to so far, was
+// being what is kept of its messages.
+func newEvents(was *extform.Sending, x *extform.Installed) []string {
+	if x.Manifest.Messages == nil {
+		return nil
+	}
+	on := x.Record.Sending().EventsFor(x.Manifest.Messages.Subscribe)
+	return slices.DeleteFunc(extform.NewEvents(was, x.Manifest), func(c string) bool { return !on[c] })
+}
 
 // widened says in a few words each what y may do that x may not, for a summary that
 // cannot name every choice.
@@ -185,6 +227,9 @@ func widened(x, y *extform.Installed) []string {
 	default:
 		out = append(out, fmt.Sprintf("Claude can run %d actions in more places", len(acts)))
 	}
+	if fetches(y) && !fetches(x) {
+		out = append(out, looksItself)
+	}
 	if reports(y) && !reports(x) {
 		out = append(out, "it gets the report of this host")
 	}
@@ -200,6 +245,14 @@ func widened(x, y *extform.Installed) []string {
 	}
 	if more(a.From, b.From) {
 		out = append(out, "more sessions may write to it")
+	}
+	if m := x.Manifest.Messages; m != nil {
+		was := a.EventsFor(m.Subscribe)
+		for code, on := range b.EventsFor(m.Subscribe) {
+			if on && !was[code] {
+				return append(out, moreEvents)
+			}
+		}
 	}
 	return out
 }
@@ -321,7 +374,7 @@ func (m *Module) applySet(a *change.Applying) {
 			return
 		}
 		why, begun, text := m.stands(name, d), a.Progress() != "", ""
-		if ok {
+		if ok && !d.Alone {
 			text = manifestOf(x)
 		}
 		if begun && len(d.Secrets) > 0 && ok && now.Revision == d.From && why != nil {

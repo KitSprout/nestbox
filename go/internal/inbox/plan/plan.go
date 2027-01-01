@@ -169,8 +169,10 @@ type Plan struct {
 	Openings  []Opening
 	// Stops are the new sessions to end now, since they are for nothing.
 	Stops []string
-	// Hand are the messages to hand to their extensions now.
-	Hand []string
+	// Hand are the messages to hand to their extensions now, and Asked, by extension, those
+	// that its program is given when it asks, what it was given before among them.
+	Hand  []string
+	Asked map[string][]string
 	// NeedRecords says that the tools' records of the sessions are needed to
 	// go on; the plan is to be asked again with them.
 	NeedRecords bool
@@ -303,6 +305,22 @@ func (p *Planner) Next(m Message) Decision {
 		d = q.decide(m)
 	}
 	return d
+}
+
+// Hidden is what comes of an unread message that belongs to another account than the one in
+// use, for the extension that wrote it: a plan has no decision for it, since it is shown to
+// nobody. What would bring it in does so once that account is in use. False for any other.
+func (p *Planner) Hidden(id string) (Decision, bool) {
+	m := p.message(id)
+	if m == nil || m.Read || m.Extension != "" || !p.other(m.Account) {
+		return Decision{}, false
+	}
+	q := *p // asking changes nothing
+	d := q.decide(*m)
+	if d.Next.ComesIn() {
+		d.Next = &Step{Action: OtherAccount}
+	}
+	return d, true
 }
 
 // waits says that the message is unread and shown under the account in use.

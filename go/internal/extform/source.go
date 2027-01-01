@@ -1,16 +1,16 @@
 package extform
 
 import (
-	"regexp"
 	"strings"
 
+	"nestbox/internal/pattern"
 	"nestbox/internal/switchlog"
 )
 
-var schemeForm = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+var schemeForm = pattern.Late(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 
 // HasScheme says whether address begins with a scheme, such as https://.
-func HasScheme(address string) bool { return schemeForm.MatchString(address) }
+func HasScheme(address string) bool { return schemeForm().MatchString(address) }
 
 // Shown is the address as logs, listings and records show it: without what it may carry
 // to sign in, which is a name and password or a token before the host, or a token after

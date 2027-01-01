@@ -240,6 +240,7 @@ func TestAWayBackThatIsHeldUp(t *testing.T) {
 	if r := h.request(ipc.Message{Type: ipc.TypeSetState, ID: "s", Specs: []ipc.LaunchSpec{shSpec("new", sleepy)}}); !r.OK {
 		t.Fatal(r.Error)
 	}
+	h.waitStarts(1)
 	h.endWarden()
 	c := h.waitExec(execs, ownExe(t))
 	if c.journal.Result != nil || c.journal.Trial == nil || len(c.journal.Trial.Failures) != 1 {
@@ -253,7 +254,7 @@ func TestAWayBackThatIsHeldUp(t *testing.T) {
 	h.waitRecords("switch.put_back", 2) // tried at once, and after a wait
 	h.waitWaiters(2, "the next try and the desired state")
 	h.clk.Advance(keeperWardenWait)
-	h.waitRecord("service.start", nil)
+	h.waitStarts(1)
 	h.noWarden("with the set half put back")
 	if readJournal(t, l).Result != nil {
 		t.Error("a result was written with the set half put back")
@@ -317,7 +318,7 @@ func TestAWayBackWithoutTheVolumeOfTheSet(t *testing.T) {
 			h.waitRecords("switch.put_back", 2) // tried at once, and after a wait
 			h.waitWaiters(2, "the next try and the desired state")
 			h.clk.Advance(keeperWardenWait)
-			h.waitRecord("service.start", nil)
+			h.waitStarts(1)
 			h.noWarden("without the volume of the set")
 			if r := readJournal(t, l).Result; r != nil {
 				t.Errorf("a result was written without the volume: %+v", r)
@@ -390,7 +391,7 @@ func TestTheServicesDoNotWaitForTheData(t *testing.T) {
 				h.waitWaiters(2, "the copy's limit and the desired state")
 			}
 			h.clk.Advance(keeperWardenWait)
-			h.waitRecord("service.start", nil)
+			h.waitStarts(1)
 			h.noWarden("while the data is worked on")
 			if !tc.locked {
 				return
@@ -1112,7 +1113,7 @@ func TestAJournalThatCannotBeReadForTheMoment(t *testing.T) {
 	}
 	h.waitWaiters(2, "the next try and the desired state")
 	h.clk.Advance(keeperWardenWait)
-	h.waitRecord("service.start", nil)
+	h.waitStarts(1)
 	h.noWarden("with a journal that cannot be read")
 	h.waitRecords("switch.journal", 5)
 	h.waitWaiters(1, "the next try")

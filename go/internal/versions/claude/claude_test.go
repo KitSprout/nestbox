@@ -231,7 +231,7 @@ func TestTheUpdateListSaysWhatBecameOfTheVersionFound(t *testing.T) {
 	// Found while another version was being switched to: not fetched, so
 	// nothing failed.
 	e.m.ro = rollout.New("9.9.9", oldV, e.Clock.Now())
-	if got := e.m.stateWords(); got != "switching to 9.9.9: canary" {
+	if got := e.m.stateWords(); got != "switching to 9.9.9: trying it in one folder first" {
 		t.Errorf("during a switch: %q", got)
 	}
 	e.m.chk.outcome, e.m.chk.reason = e.m.take(newV, "", false)
@@ -532,6 +532,9 @@ func TestARepairMovesIdleServicesAtOnceAndABusyOneOnceIdle(t *testing.T) {
 	}
 	if ev := e.EventsOf("claude_repaired"); len(ev) != 1 || ev[0].Fields["to"] != ranV {
 		t.Fatalf("events %+v", ev)
+	}
+	if v := e.w.c.Facts().ClaudeInUse(); v != ranV {
+		t.Errorf("the others are told of %s", v)
 	}
 	// One version is in use: the broken one is no longer recorded active.
 	if e.versionState(ranV) != items.InUse || e.versionState(oldV) != items.Verified {

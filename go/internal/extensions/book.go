@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/extensions/changes"
 	"nestbox/internal/extensions/channel"
 	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extensions/fetching"
 	"nestbox/internal/extensions/listing"
 	"nestbox/internal/extensions/programs"
 	"nestbox/internal/extensions/tables"
@@ -25,6 +26,7 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/ack"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/store"
 )
 
@@ -118,13 +120,19 @@ type book struct {
 	takes  func(name string) (memoryMB, logsMB int64)
 	report func(name string) extform.ReportNote
 	// acks are those that take what an extension says of what it was handed.
-	acks []func(name, id string, said ack.Said) bool
+	acks []func(name, id string, said ack.Said) (bool, error)
 	// progress keeps how far a message has come that an extension carries.
 	progress func(tx *store.Tx, name, id, state, note string) (bool, error)
+	// polled gives what an extension's program asks for of the inbox.
+	polled func(name string, asks installed.Poll, done func([]envelope.Envelope, error))
+	// messages answers what the extensions ask about messages; nil without an inbox.
+	messages installed.Messages
 	// channels are the channels of the background services, and health the health checks;
 	// nil until the module has started.
 	channels *channel.Channels
 	health   *health
+	// fetches are the runs that look for messages; nil until the module has started.
+	fetches *fetching.Service
 	// after says what became of the extensions after a switch; nil until the module has started.
 	after func() extform.AfterSwitch
 	// said is what runs said of themselves and is not written yet.
@@ -261,6 +269,11 @@ func (b *book) Listed(name string, then func([]extform.Listed, error)) {
 	}, func(rows []extform.Listed, err error) {
 		b.figures(rows)
 		b.registered(rows)
+		for _, r := range rows {
+			if x := b.of(r.Name); x != nil {
+				b.delivers(r.Name, x.Manifest, r.Choices)
+			}
+		}
 		if name == "" && asked > b.stood.asked {
 			b.stood = stood{asked, b.c.Now(), rows, err}
 		}
@@ -335,6 +348,9 @@ func (b *book) stands() map[string]extform.Stand {
 		if b.report != nil {
 			st.Report = b.report(name)
 		}
+		if x := b.of(name); x != nil && b.fetches != nil {
+			st.Fetch = b.fetches.Note(x)
+		}
 		out[name] = st
 	}
 	return out
@@ -406,13 +422,26 @@ func (b *book) ServicesTake(of func(name string) (memoryMB, logsMB int64)) { b.t
 
 func (b *book) ReportsStand(of func(name string) extform.ReportNote) { b.report = of }
 
-func (b *book) AcknowledgedBy(take func(name, id string, said ack.Said) bool) {
+func (b *book) AcknowledgedBy(take func(name, id string, said ack.Said) (bool, error)) {
 	b.acks = append(b.acks, take)
 }
 
 func (b *book) ProgressedBy(take func(tx *store.Tx, name, id, state, note string) (bool, error)) {
 	b.progress = take
 }
+
+// delivers adds to what was chosen for the extension name how its messages come in: that
+// stands in the delivery lists alone.
+func (b *book) delivers(name string, m *manifest.Manifest, c *extform.Choices) *extform.Choices {
+	if b.messages != nil && c != nil && c.Messages != nil && m != nil && m.Messages != nil && m.Messages.Send != "" {
+		c.Messages.Deliver = extform.WaysOf(b.messages.Ways(name, c.Messages.Folders))
+	}
+	return c
+}
+
+func (b *book) MessagesBy(m installed.Messages) { b.messages = m }
+
+func (b *book) Messages() installed.Messages { return b.messages }
 
 func (b *book) Progressed(tx *store.Tx, name, id, state, note string) (handed bool, err error) {
 	if b.progress == nil {
@@ -422,13 +451,17 @@ func (b *book) Progressed(tx *store.Tx, name, id, state, note string) (handed bo
 }
 
 // Acknowledged gives what the extension name says of the id to who handed it over; false
-// where nobody did.
-func (b *book) Acknowledged(name, id string, said ack.Said) bool {
-	known := slices.ContainsFunc(b.acks, func(take func(name, id string, said ack.Said) bool) bool { return take(name, id, said) })
+// where nobody did. The error says that it could not be kept.
+func (b *book) Acknowledged(name, id string, said ack.Said) (known bool, err error) {
+	for _, take := range b.acks {
+		if known, err = take(name, id, said); known {
+			break
+		}
+	}
 	if b.channels != nil {
 		b.channels.Said(name, id, said)
 	}
-	return known
+	return known, err
 }
 
 // linesMax bounds what is read of the end of a service's log for its last lines.
@@ -483,13 +516,6 @@ func (b *book) Sending(name string) (extform.Sending, bool) {
 		return programs.Sends(x)
 	}
 	return extform.Sending{}, false
-}
-
-func (b *book) Silent(name string) string {
-	if x := b.of(name); x != nil {
-		return programs.Silent(x)
-	}
-	return ""
 }
 
 func (b *book) Inboxes() []extform.InboxExtension {
@@ -548,6 +574,14 @@ func (b *book) Gone(name string) bool {
 	return x == nil || !x.Unread && x.Record.Messages == nil
 }
 
+// Unusable is why nothing of the extension can be run.
+func (b *book) Unusable(name string) string {
+	if x := b.of(name); x != nil {
+		return x.Unusable()
+	}
+	return ""
+}
+
 func (b *book) Schemes(name string) (schemes []manifest.Scheme, known bool) {
 	x := b.of(name)
 	if x == nil || x.Unread {
@@ -560,7 +594,14 @@ func (b *book) Schemes(name string) (schemes []manifest.Scheme, known bool) {
 	if m == nil || slices.Contains(m.Skipped, manifest.InboxCapability.Name) {
 		return nil, false
 	}
-	return m.Inbox.AllSchemes(), true
+	return schemesOf(m.Inbox), true
+}
+
+func schemesOf(in *manifest.Inbox) []manifest.Scheme {
+	if in == nil {
+		return nil
+	}
+	return in.Schemes
 }
 
 // Read says whether the rows could be read since the start.

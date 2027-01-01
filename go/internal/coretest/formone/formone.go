@@ -57,6 +57,7 @@ ALTER TABLE changes DROP COLUMN folder;
 ALTER TABLE changes RENAME COLUMN what TO description;
 ALTER TABLE changes RENAME COLUMN statement_hash TO description_hash;
 UPDATE changes SET description = 'Change ' || id || char(10) || 'Change: ' || description || char(10);
+DROP INDEX events_due;
 ALTER TABLE events ADD COLUMN shown INTEGER NOT NULL DEFAULT 0;
 UPDATE events SET state = 'resolved' WHERE state IN ('closed', 'record');
 UPDATE sessions SET kind = 'manual' WHERE kind = 'by_hand';
@@ -65,6 +66,9 @@ UPDATE sessions_history SET activity = 'turn' WHERE activity = 'working';
 ALTER TABLE usage_reads DROP COLUMN login;
 ALTER TABLE usage_reads RENAME COLUMN account TO login;
 ALTER TABLE usage_reads ADD COLUMN cached_at INTEGER NOT NULL DEFAULT 0;
+DROP INDEX inbox_history_request;
+DROP INDEX inbox_messages_own;
+ALTER TABLE inbox_history DROP COLUMN request;
 ALTER TABLE inbox_history ADD COLUMN claimed_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE inbox_history ADD COLUMN claimed_at INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE inbox_history ADD COLUMN read_by TEXT NOT NULL DEFAULT '';
@@ -78,6 +82,9 @@ INSERT INTO inbox_progress_was SELECT msg_id, receiver, kind, tries, faults, las
 DROP TABLE inbox_progress;
 ALTER TABLE inbox_progress_was RENAME TO inbox_progress;
 ALTER TABLE inbox_messages DROP COLUMN title;
+ALTER TABLE inbox_messages DROP COLUMN target_via;
+DROP INDEX inbox_history_untold;
+ALTER TABLE inbox_history DROP COLUMN told;
 UPDATE inbox_messages SET kind = 'status' WHERE kind = 'state';
 UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 'launch' THEN 1 WHEN 'events' THEN 4 WHEN 'usage' THEN 2 WHEN 'sessions' THEN 5 WHEN 'inbox' THEN 3 WHEN 'versions' THEN 1 ELSE version END;
 ` + versionsWereMade() + `

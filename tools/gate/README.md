@@ -37,7 +37,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   <!-- package table -->
   | Layer | Packages | May import | Until or planned |
   | --- | --- | --- | --- |
-  | foundation 1 | `clock`, `layout`, `decl`, `ipc`, `api`, `schedule` | none of the module | |
+  | foundation 1 | `clock`, `layout`, `decl`, `ipc`, `api`, `schedule`, `pattern` | none of the module | |
   | foundation 2 | `logx`, `docgen`, `claudetext` | foundation 1 | |
   | foundation 3 | `fsx`, `proc` | foundation 1-2 | |
   | foundation 4 | `settings`, `store`, `ccsettings`, `sysservice`, `sysinfo`, `claudecli`, `textfmt`, `releases`, `download`, `switchlog` | foundation 1-3 | |
@@ -216,6 +216,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `ModeReader` | reader | the permission mode a folder's sessions start in |
   | `LineTaker` | reader | whether a session in a permission mode takes a line from outside |
   | `CapabilityReader` | reader | what is known of a capability of a Claude Code version |
+  | `UnshownPart` | setting part | which folders must restart before the user is shown the messages that come in there |
   | `SettingCheck` | setting part | why a value that somebody sets cannot be taken |
   | `ListKeeper` | setting part | where an item goes in a list whose order counts, and a change of it in words |
   | `NextSettings` | setting part | why settings cannot stand together as a change leaves them, and what they cost |
@@ -276,7 +277,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | --- | --- | --- |
   | `app` | `Layout.ExtensionRecord`, `Layout.Extensions`, `Layout.ExtensionsLock`, `disk.FormerNames`, `disk.LockExtension`, `disk.Look`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which has the version it brings check every extension, both with no warden there |
   | `cli/apicmd` | `extform.Credential` | `nestbox api` proves with the extension's credential whose request it is |
-  | `cli/extcmd` | `extform.Credential`, `manifest.Check` | `nestbox api send` signs with the credential of the extension that runs it; `extensions check` reads a folder that is not installed |
+  | `cli/extcmd` | `manifest.Check` | `extensions check` reads a folder that is not installed |
   | `inbox/convert` | `record.json` | the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there |
   | `setup/purging` | `Layout.ExtensionSecrets`, `Layout.Extensions` | an uninstall that deletes the data |
   <!-- end extension readers table -->

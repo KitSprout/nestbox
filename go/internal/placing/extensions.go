@@ -40,15 +40,15 @@ func (x Resting) Line(to string) string {
 	what, problems := strings.TrimSpace(x.Name+" "+x.Version), lineOf(strings.Join(x.Problems, "; "))
 	switch {
 	case x.Taken:
-		return fmt.Sprintf("%s rests: nestbox %s has a command of this name. Run 'nestbox extensions remove %s', then add it again with --as <another name>.",
+		return fmt.Sprintf("%s cannot run: nestbox %s has a command of this name. Run 'nestbox extensions remove %s', then add it again with --as <another name>.",
 			what, to, x.Name)
 	case x.Folder != "":
-		return fmt.Sprintf("%s rests until it is changed: %s. It runs in place from %s; change it there.", what, problems, x.Folder)
+		return fmt.Sprintf("%s cannot run until it is changed: %s. Its files are in %s; change them there.", what, problems, x.Folder)
 	}
 	if releases.Compare(to, updatesRestingSince) < 0 {
-		return fmt.Sprintf("%s rests until it is updated: %s. Then run 'nestbox extensions update %s'.", what, problems, x.Name)
+		return fmt.Sprintf("%s cannot run until it is updated: %s. Then run 'nestbox extensions update %s'.", what, problems, x.Name)
 	}
-	return fmt.Sprintf("%s rests until it is updated: %s; nestbox updates it after the switch where a version is out.", what, problems)
+	return fmt.Sprintf("%s cannot run until it is updated: %s. nestbox updates it after the switch, if a version that fits is out.", what, problems)
 }
 
 // Resting are the installed extensions that the program exe cannot run, one that

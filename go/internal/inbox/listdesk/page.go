@@ -69,6 +69,9 @@ func (d *Desk) Page(call *core.Call) {
 	for _, s := range w.Sessions {
 		if s.Gone && s.Address != "" {
 			v.Archived = append(v.Archived, parties.WithoutHost(s.Address))
+			if s.BackendGone {
+				v.Ended = append(v.Ended, parties.WithoutHost(s.Address))
+			}
 		}
 	}
 	changed := draft.Changes()

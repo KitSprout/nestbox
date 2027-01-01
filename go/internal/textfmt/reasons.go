@@ -6,7 +6,7 @@ var StateReasons = map[string]string{
 	"login_invalid":           "login invalid",
 	"claude_unavailable":      "no usable Claude Code",
 	"remote_control_disabled": "Remote Control off",
-	"remote_control_env":      "Remote Control off by a variable",
+	"remote_control_env":      "Remote Control off by its environment",
 	"trust_refused":           "trust refused",
 	"expired":                 "expired",
 	"path_missing":            "path missing",

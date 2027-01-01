@@ -73,6 +73,8 @@ func (m *host) converted() {
 
 // Whatever stage an install that drove the switch was killed in, the next one
 // finds the stored data whole and brings the host to its version.
+//
+//gate:slow installs in every case, each recording its steps
 func TestTheNextInstallSettlesASwitchThatWasCutOffInAnyStage(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {

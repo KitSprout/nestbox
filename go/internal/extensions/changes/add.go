@@ -184,7 +184,9 @@ func sentenceOfAdd(l *looked, x *extform.Installed, from string) string {
 }
 
 // What an extension with an inbox does, in a summary.
-const carries = "it carries messages between this host and people elsewhere"
+func carries(in *manifest.Inbox) string {
+	return "it carries messages between the sessions here and " + extform.TargetsText(in.Schemes)
+}
 
 // byItself says in a few words what the extension does without being asked.
 func byItself(x *extform.Installed) string {
@@ -192,11 +194,14 @@ func byItself(x *extform.Installed) string {
 	if serves(x) {
 		out = append(out, "its background service runs all the time")
 	}
+	if fetches(x) {
+		out = append(out, looksItself)
+	}
 	if reports(x) {
 		out = append(out, "it gets the report of this host")
 	}
 	if x.Manifest.Inbox != nil {
-		out = append(out, carries)
+		out = append(out, carries(x.Manifest.Inbox))
 	}
 	if s := x.Record.Messages; s != nil && len(s.Folders) > 0 {
 		out = append(out, "it sends messages to "+strings.Join(s.Folders, ", "))
@@ -434,6 +439,9 @@ func (m *Module) addEnded(r confirm.Record) {
 	})
 }
 
+// errEdited says that another manifest lies there than the yes was for.
+var errEdited = errors.New(manifest.File + " changed since the question")
+
 // takeUpNew writes the row of an extension that is prepared: from then on it is there.
 func (m *Module) takeUpNew(a *change.Applying, c extform.AddContent, d details) {
 	name, lay, id := c.Name, m.c.Layout(), a.Change.ID
@@ -465,7 +473,9 @@ func (m *Module) takeUpNew(a *change.Applying, c extform.AddContent, d details) 
 		if err != nil {
 			return err
 		}
-		text = string(b)
+		if text = string(b); digest(text) != d.Manifest {
+			return errEdited
+		}
 		if d.Copy != "" {
 			if rec.Source.Address, err = disk.CopyOf(d.Copy, d.Version).Address(); err != nil {
 				return err
@@ -475,6 +485,10 @@ func (m *Module) takeUpNew(a *change.Applying, c extform.AddContent, d details) 
 	}, func(err error) {
 		if err == nil {
 			err = m.book.Write(name, &rec, text)
+		}
+		if errors.Is(err, errEdited) {
+			m.notAdded(a, name, d, fmt.Errorf("%s was not added: %w; add it again", name, err))
+			return
 		}
 		if err != nil {
 			delete(m.busy, name)

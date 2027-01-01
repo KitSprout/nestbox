@@ -32,12 +32,12 @@ const (
 	//
 	//nestbox:fixed extension_protocols_back
 	interfacesBack = 2
-	// lowestInterface is the first number there was.
-	lowestInterface = 1
+	// lowestInterface is the lowest number that is served, whatever interfacesBack says.
+	lowestInterface = 2
 )
 
-// served says whether nestbox serves extensions of the number n.
-func served(n int) bool { return n >= max(Interface-interfacesBack, lowestInterface) && n <= Interface }
+// Served says whether nestbox serves extensions of the number n.
+func Served(n int) bool { return n >= max(Interface-interfacesBack, lowestInterface) && n <= Interface }
 
 // Kinds of a command.
 const (
@@ -73,7 +73,7 @@ const (
 func servedText() string {
 	var out []string
 	for n := lowestInterface; n <= Interface; n++ {
-		if served(n) {
+		if Served(n) {
 			out = append(out, strconv.Itoa(n))
 		}
 	}
@@ -102,7 +102,7 @@ type Manifest struct {
 	Report *Reporting `json:"report"`
 	// Service is its background service; nil when it has none.
 	Service *Service `json:"service"`
-	// Fetch, Health and Page are there since interface 2; nil when it has none.
+	// Fetch, Health and Page are nil when it has none.
 	Fetch  *Fetch  `json:"fetch,omitempty"`
 	Health *Health `json:"health,omitempty"`
 	Page   *Page   `json:"page,omitempty"`
@@ -252,10 +252,11 @@ func (m *Manifest) Setting(key string) (Setting, bool) {
 // ManifestError is every reason a manifest cannot be used.
 type ManifestError struct {
 	Problems []string
-	// Rests says that the manifest is of another number than interface 1, or asks for
-	// a newer nestbox or for something that only one may know, so that nothing of the
-	// extension may be run, also not what was kept of it from before.
+	// Rests says that nothing of the extension may be run, also not what was kept of it
+	// from before: of any manifest whose number could be read.
 	Rests bool
+	// Former says that it is written for an interface that is served no more.
+	Former bool
 	// Whole is the manifest where nothing is wrong with it but that it asks for something
 	// that this nestbox does not run yet; nil otherwise.
 	Whole *Manifest
@@ -308,7 +309,7 @@ func Parse(b []byte, version string) (*Manifest, error) {
 	p := &parser{}
 	m := p.manifest(b, version)
 	if len(p.problems) > 0 {
-		e := &ManifestError{Problems: p.problems, Rests: p.number != 0 && p.number != 1 || p.newer > 0 || p.tooOld}
+		e := &ManifestError{Problems: p.problems, Rests: p.number != 0, Former: p.number > 0 && p.number < lowestInterface}
 		e.Version, e.Brief = Said(b)
 		return nil, e
 	}
@@ -319,13 +320,10 @@ type parser struct {
 	problems []string
 	// newer counts those that are something a newer nestbox may know.
 	newer int
-	// number is the manifest's interface, 0 while it was not read. From 2 on
-	// null is no value anywhere; interface 1 takes it for a command's help.
+	// number is the manifest's interface, 0 while it was not read.
 	number int
 	// can are the capabilities the extension can do without.
 	can []string
-	// tooOld says that this nestbox does not run the manifest as a whole.
-	tooOld bool
 }
 
 func (p *parser) bad(format string, a ...any) {
@@ -440,8 +438,12 @@ func notKnown(what string) string {
 	return what + " is not known to this version of nestbox; a newer one may know it"
 }
 
+// unmarked is the text of a manifest without the byte order mark that some editors begin a
+// file with. Whoever reads such a text takes it off, since it is kept as the author wrote it.
+func unmarked(b []byte) []byte { return bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")) }
+
 func (p *parser) manifest(b []byte, version string) *Manifest {
-	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
+	b = unmarked(b)
 	var any json.RawMessage
 	if err := json.Unmarshal(b, &any); err != nil {
 		line := 1
@@ -451,7 +453,7 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 		p.bad("%s is not valid JSON: line %d: %v", File, line, err)
 		return nil
 	}
-	top, unknown := p.object(b, File, "interface", "name", "version", "brief", "docs", "needs", "settings", "commands", "environment", "messages", "inbox", "report", "service")
+	top, unknown := p.object(b, File, part("").Names()...)
 	if top == nil {
 		return nil
 	}
@@ -461,27 +463,20 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 		return nil
 	}
 	p.number = m.Interface
-	if !served(m.Interface) {
-		p.tooOld = true
+	if !Served(m.Interface) {
 		p.bad("interface %d is not served by this version", m.Interface)
 		if needs := (&parser{}).needs(top["needs"]); !enough(version, needs.Nestbox) {
 			p.bad("needs nestbox %s or newer; this is %s", needs.Nestbox, version)
 		}
 		return nil
 	}
-	if m.Interface > 1 {
-		_, unknown = p.object(b, File, part("").Names()...)
-	}
 	if m.Needs = p.needs(top["needs"]); len(p.problems) == 0 && !enough(version, m.Needs.Nestbox) {
 		// The other fields may be ones this version does not know: the newer
 		// nestbox comes first.
-		p.tooOld = true
 		p.bad("needs nestbox %s or newer; this is %s", m.Needs.Nestbox, version)
 		return nil
 	}
-	if m.Interface > 1 {
-		unknown = p.optional(m, top, unknown)
-	}
+	unknown = p.optional(m, top, unknown)
 	for _, k := range unknown {
 		p.unknown("the field %q", k)
 	}
@@ -515,28 +510,7 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 	if raw, ok := top["environment"]; ok {
 		m.Environment = p.environment(raw)
 	}
-	if m.Interface > 1 {
-		p.interface2(m, top)
-		return m
-	}
-	if raw, ok := top["messages"]; ok {
-		m.Messages = p.messages(raw)
-	}
-	if raw, ok := top["inbox"]; ok {
-		m.Inbox = p.inbox(raw, m)
-	}
-	if m.Messages != nil && m.Inbox == nil && Takes(m.Messages.Subscribe, TakesState) {
-		p.bad("messages.subscribe takes the kind state, which only an inbox extension takes: one with inbox")
-	}
-	if raw, ok := top["report"]; ok {
-		m.Report = p.report(raw)
-	}
-	if raw, ok := top["service"]; ok {
-		m.Service = p.service(raw)
-	}
-	if len(m.Commands) == 0 && m.Messages == nil && m.Report == nil && m.Service == nil && len(p.problems) == 0 {
-		p.bad("there is no command, no messages, no report and no service")
-	}
+	p.capabilities(m, top)
 	return m
 }
 
@@ -781,7 +755,7 @@ func (p *parser) command(raw json.RawMessage, i int) Command {
 		return disable(fmt.Sprintf("the kind %q", c.Kind))
 	}
 	var help string
-	if raw, ok := m["help"]; ok && (json.Unmarshal(raw, &help) != nil || p.number > 1 && isNull(raw)) {
+	if raw, ok := m["help"]; ok && (json.Unmarshal(raw, &help) != nil || isNull(raw)) {
 		p.bad("help of %s must be text", where)
 	}
 	c.Help = strings.TrimSpace(help)
@@ -993,28 +967,6 @@ type Messages struct {
 	// Subscribe is what it takes; of the entries that match an item the first
 	// is run.
 	Subscribe []Take `json:"subscribe"`
-}
-
-// messages reads the manifest's messages.
-func (p *parser) messages(raw json.RawMessage) *Messages {
-	top, unknown := p.object(raw, "messages", "send", "subscribe")
-	if top == nil {
-		return nil
-	}
-	for _, k := range unknown {
-		p.unknown("the field %q of messages", k)
-	}
-	m := &Messages{}
-	if raw, ok := top["send"]; ok {
-		m.Send = strings.Join(strings.Fields(p.text(raw, "messages.send")), " ")
-	}
-	for i, raw := range p.list(top["subscribe"], "messages.subscribe") {
-		m.Subscribe = append(m.Subscribe, p.take(raw, i))
-	}
-	if m.Send == "" && len(m.Subscribe) == 0 && len(unknown) == 0 {
-		p.bad("messages has neither send, one line that says what the extension sends, nor subscribe, what it takes")
-	}
-	return m
 }
 
 // QueryTimeout ends a query that gives no time of its own.

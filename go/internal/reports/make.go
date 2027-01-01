@@ -175,7 +175,7 @@ func rounded(usd *float64) *float64 {
 // whole is the report with its tokens.
 func (m *Module) whole(w wanted, tokens reportdoc.Part[reportdoc.Tokens]) reportdoc.Report {
 	parts, accounts := core.ReportParts(m.c, w.period), core.AccountsOfReport(m.c)
-	r := reportdoc.Report{Schema: reportdoc.Schema, Kind: reportdoc.Kind, Since: utc(w.period.Since), Until: utc(w.period.Until),
+	r := reportdoc.Report{Since: utc(w.period.Since), Until: utc(w.period.Until),
 		TimeZone: clock.ZoneName(m.c.Now().In(time.Local)), Host: m.host(accounts.InUse), Usage: parts.Usage, Tokens: tokens, FolderDays: parts.FolderDays}
 	if w.every != "" {
 		r.Every = &w.every

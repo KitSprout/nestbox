@@ -228,7 +228,7 @@ func TestHelpAllListsTheCommandsOutsideTheEverydayListAndACommandsHelpHasTheOneS
 func TestACommandWithNoOperationNeedsNoWarden(t *testing.T) {
 	t.Parallel()
 	w := newWarden(t)
-	w.down = &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+	w.down = &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "nestbox's background process is not running."}
 	res := w.run(false, nil, "sample", "hello")
 	if res.code != 0 || !strings.Contains(res.out, "hello from the sample module") || len(w.calls) != 0 {
 		t.Errorf("%+v, %d calls", res, len(w.calls))
@@ -313,13 +313,13 @@ func TestNoWardenIsExitFourWithWhatToDo(t *testing.T) {
 	t.Parallel()
 	down := clientFunc(func(req api.Request) (api.Response, error) {
 		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-			Message: "The nestbox warden is not running.", Where: "The keeper starts it again by itself."}
+			Message: "nestbox's background process is not running.", Where: "The keeper starts it again by itself."}
 	})
 	res := runWith(t, down, coreLikeDecls(), true, nil, nil, "changes")
 	if res.code != api.ExitWardenDown {
 		t.Errorf("exit %d, want 4", res.code)
 	}
-	contains(t, "message", res.err, "error: the nestbox warden is not running; the keeper starts it again")
+	contains(t, "message", res.err, "error: nestbox's background process is not running; the keeper starts it again")
 }
 
 func TestAReplyThatCannotBeUnderstoodIsAnErrorNotAPanic(t *testing.T) {

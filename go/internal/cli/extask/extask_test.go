@@ -172,6 +172,14 @@ func TestSetTurnsTheBackgroundServiceOffAndAddNamesIt(t *testing.T) {
 	if rows := (Asker{}).Rows(m, a); len(rows) != 1 || rows[0] != [2]string{"Runs its background service", "no"} {
 		t.Errorf("rows %v", rows)
 	}
+	// What does not work while it is off stands on that page, where the manifest says it.
+	if strings.Contains(drawn, "While it is off") {
+		t.Errorf("without a word of the manifest:\n%s", drawn)
+	}
+	m.Service.Without = "messages from the server do not arrive"
+	if _, _, drawn := menuOf(true, enter+down+enter+down+enter); !strings.Contains(strings.Join(strings.Fields(drawn), " "), "No stops it and keeps it stopped until yes. While it is off: messages from the server do not arrive.") {
+		t.Errorf("the page:\n%s", drawn)
+	}
 	if a, _, drawn := menuOf(false, enter); a.ServiceOff != nil || strings.Contains(drawn, "background service") {
 		t.Errorf("a menu that does not ask shows it: %+v\n%s", a, drawn)
 	}

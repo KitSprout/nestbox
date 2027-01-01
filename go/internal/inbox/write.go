@@ -21,6 +21,7 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/form"
+	"nestbox/internal/inbox/outgoing"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
@@ -28,10 +29,6 @@ import (
 	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 )
-
-// noteOtherHost begins the history note of a message kept for another
-// host.
-const noteOtherHost = "another host: "
 
 // Draft is a message to write: what the sender gives. To is the target as
 // given (a folder's short name, <host>/<name>, the host's name, a
@@ -52,6 +49,14 @@ type Draft struct {
 	// brought it in, and who wrote it.
 	Via    string
 	Person *Person
+	Group  string
+	// Request is that of an extension. before is the message that the sender gave the same id
+	// of its own.
+	Request string
+	before  string
+	// By is who hands over a message that Source wrote, its ID "" for the user at a
+	// terminal; nil where Source sends it.
+	By *Source
 	// MayReach says, for an extension's message, whether the user lets it
 	// send to the target.
 	MayReach func(Target) bool
@@ -66,6 +71,9 @@ type Refusal struct {
 }
 
 func (r *Refusal) Error() string { return r.Message }
+
+// Why is the reason's code.
+func (r *Refusal) Why() string { return r.Reason }
 
 // APIError is the refusal as the answer of an operation.
 func (r *Refusal) APIError() *api.Error {
@@ -155,11 +163,7 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 				return errRefusedAll
 			}
 			if r == nil { // a duplicate
-				id, _, err := tables.BySourceMsg(tx, d.Source.Type, d.Source.ID, d.Via, d.SourceMsgID)
-				out[i] = WriteReply{ID: id, Duplicate: true}
-				if err != nil {
-					return err
-				}
+				out[i] = WriteReply{ID: d.before, Duplicate: true}
 				continue
 			}
 			if err := stored.Insert(tx, *r); err != nil {
@@ -168,7 +172,7 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 			if err := m.answered(tx, *r, now); err != nil {
 				return err
 			}
-			out[i], written[i] = WriteReply{ID: r.ID, NotSupported: notSupported(r.Steps)}, r
+			out[i], written[i] = WriteReply{ID: r.ID, NotSupported: form.ForOtherHost(r.Steps)}, r
 		}
 		decided, v, err := m.decisions(tx)
 		if err != nil {
@@ -176,6 +180,9 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 		}
 		for i, o := range out {
 			d, ok := decided[o.ID]
+			if !ok {
+				d, ok = v.Hidden(o.ID)
+			}
 			out[i] = answerOf(o.ID, d, ok)
 			out[i].Duplicate, out[i].NotSupported = o.Duplicate, o.NotSupported
 			if r := written[i]; r != nil && r.Kind == KindMessage && parties.BySession(r.Source) && !o.NotSupported {
@@ -246,18 +253,17 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 		sender = d.Via
 	}
 	var t parties.Resolved
-	var via *extform.InboxExtension
 	p, isPerson, why := m.resolvePerson(tx, w, d)
 	switch {
 	case why != nil:
 		return nil, why, nil
 	case isPerson:
-		t, via = p.target, &p.via
+		t = p
 	default:
 		var ok bool
 		t, ok = parties.Resolve(m.c, w, d.To)
 		if name, ext := extform.Named(strings.TrimSpace(d.To)); !ok && ext {
-			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("No installed extension %s takes messages; nothing was sent.", name)}, nil
+			return nil, noExtension(name), nil
 		}
 		if !ok {
 			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host has no folder or session %s; nothing was sent.", d.To)}, nil
@@ -273,8 +279,8 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 	}
 	r := &stored.Record{Message: Message{Schema: schema, ID: "msg-" + logx.NewCID(now), Kind: d.Kind, Source: d.Source,
 		Target: t.Target, Title: d.Title, Body: d.Body, CreatedAt: now, ReplyTo: d.ReplyTo, Event: d.Event, Labels: d.Labels,
-		SourceMsgID: d.SourceMsgID, Handling: d.Handling, Person: d.Person,
-		Organization: parties.Account(m.c, w, d.Source, t)}}
+		SourceMsgID: d.SourceMsgID, Handling: d.Handling, Person: d.Person, Group: d.Group,
+		Organization: parties.Account(m.c, w, d.Source, t)}, Request: d.Request}
 	if fromPerson {
 		r.Via = d.Via
 	}
@@ -282,30 +288,17 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 		e := d.ExpiresAt.UTC()
 		r.ExpiresAt = &e
 	}
-	taken := false
-	if t.Type == TargetExtension {
-		name, _ := extform.Named(t.Address)
-		s, _ := core.Extensions(m.c).Sending(name)
-		if s.Inbox != nil && d.Kind == KindMessage {
-			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("Extension %s carries messages to people: "+
-				"write to person:<name>, and call inbox_targets to see whom it reaches. Nothing was sent.", name)}, nil
-		}
-		var why *Refusal
-		if taken, why = forExtension(tx, w.Hosts, d, name, s); why != nil {
+	taken := !isItem(t.Target)
+	if !taken {
+		if taken, why = m.toItem(tx, w.Hosts, d, t.Target); why != nil {
 			return nil, why, nil
 		}
-		if taken {
-			r.ExpiresAt = lastDay(r.ExpiresAt, now)
+		if r.Via = t.Via; taken {
+			r.ExpiresAt = outgoing.LastDay(r.ExpiresAt, now)
+			r.Remote = remoteOf(t.Target, now)
 		}
 	}
-	if via != nil {
-		if why := mayWritePerson(w.Hosts, d, *via); why != nil {
-			return nil, why, nil
-		}
-		r.Via, r.ExpiresAt = via.Name, lastDay(r.ExpiresAt, now)
-		r.Remote = &Remote{State: RemoteHeld, At: now.UTC()}
-	}
-	if ext && (t.OtherHost || isItem(t.Target) || t.Type != TargetNone && (d.MayReach == nil || !d.MayReach(t.Target))) {
+	if ext && (t.OtherHost || isItem(t.Target) && d.Kind != KindReply || t.Type != TargetNone && (d.MayReach == nil || !d.MayReach(t.Target))) {
 		return nil, &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Extension %s may not send to %s; run 'nestbox "+
 			"extensions set %s' in a terminal to choose the folders it sends to.", sender, orNone(d.To), sender)}, nil
 	}
@@ -334,33 +327,20 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 	if why := titleRefusal(d.Title); why != "" {
 		return nil, &Refusal{Reason: ReasonSize, Message: why}, nil
 	}
-	if l := keyMaxBody.Get(set); !l.Off || via != nil && via.Inbox.MaxTextKB > 0 {
-		limit, what := l.V, "messaging.max_body_kb"
-		if via != nil && via.Inbox.MaxTextKB > 0 && (l.Off || via.Inbox.MaxTextKB < limit) {
-			limit, what = via.Inbox.MaxTextKB, "extension "+via.Name
-		}
-		if len(d.Body) > limit*1024 {
-			advice := "write the content to a file and send its path instead"
-			if via != nil {
-				advice = "a person elsewhere cannot read a file of this host, so shorten the message or split it"
-			}
-			return nil, &Refusal{Reason: ReasonSize, Message: fmt.Sprintf("The message is %d KB, over the %d KB %s "+
-				"allows; %s.", (len(d.Body)+1023)/1024, limit, what, advice)}, nil
-		}
+	if why := m.tooLarge(d.Body, t.Target); why != nil {
+		return nil, why, nil
 	}
 	if !nestbox {
 		counted[key]++
 	}
-	if d.SourceMsgID != "" {
-		if _, dup, err := tables.BySourceMsg(tx, d.Source.Type, d.Source.ID, d.Via, d.SourceMsgID); err != nil || dup {
-			return nil, nil, err
-		}
+	if err := d.wasWritten(tx, sender); err != nil || d.before != "" {
+		return nil, nil, err
 	}
 	if t.OtherHost {
-		r.SetState(StateFailed, "nestbox", now, noteOtherHost+"carrying messages between hosts is not supported yet")
+		r.SetState(StateFailed, "nestbox", now, form.OtherHostNote+"carrying messages between hosts is not supported yet")
 		return r, nil, nil
 	}
-	if t.Type == TargetExtension && !taken {
+	if !taken {
 		r.SetState(StateRead, "nestbox", now, "the extension takes no replies; kept here")
 		return r, nil, nil
 	}
@@ -378,6 +358,65 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 			keyCapacity.Get(set), of)}, nil
 	}
 	return r, nil, nil
+}
+
+// wasWritten finds the message that the sender gave the same id of its own before.
+func (d *Draft) wasWritten(tx *store.Tx, sender string) (err error) {
+	switch {
+	case d.SourceMsgID == "":
+	case d.Source.Type == SourceExtension || d.Source.Type == SourcePerson: // whomever it is from
+		d.before, err = stored.ByOwnID(tx, sender, d.SourceMsgID)
+	default:
+		d.before, err = tables.BySourceMsg(tx, d.Source.Type, d.Source.ID, d.SourceMsgID)
+	}
+	return err
+}
+
+// toItem says whether the extension that t is, or that carries the messages to it, takes the
+// draft, or why it is refused.
+func (m *Module) toItem(tx *store.Tx, hosts []string, d *Draft, t Target) (taken bool, refusal *Refusal) {
+	name, itself := extform.Named(t.Address)
+	to := ""
+	if !itself {
+		name, to = t.Via, t.Address
+	}
+	s, _ := core.Extensions(m.c).Sending(name)
+	taken, why := asked(tx, hosts, d, name).Taken(name, s, to)
+	if why != "" {
+		return false, &Refusal{Reason: ReasonNotAllowed, Message: why}
+	}
+	return taken, nil
+}
+
+// tooLarge refuses a text over the host's limit, or that of the inbox extension it goes to.
+func (m *Module) tooLarge(body string, t Target) *Refusal {
+	host, name, to := 0, "", ""
+	if l := keyMaxBody.Get(m.c.Settings()); !l.Off {
+		host = l.V
+	}
+	var in *manifest.Inbox
+	if isItem(t) {
+		if name = t.Via; name != "" {
+			to = t.Address
+		} else {
+			name, _ = extform.Named(t.Address)
+		}
+		s, _ := core.Extensions(m.c).Sending(name)
+		in = s.Inbox
+	}
+	if why := outgoing.TooLarge(len(body), host, name, in, to); why != "" {
+		return &Refusal{Reason: ReasonSize, Message: why}
+	}
+	return nil
+}
+
+// remoteOf is how far a message to the target has come before its extension says more; nil
+// for one that is for no target of an extension's.
+func remoteOf(t Target, now time.Time) *Remote {
+	if t.Type != TargetPerson {
+		return nil
+	}
+	return &Remote{State: RemoteHeld, At: now.UTC()}
 }
 
 // rateKey is what a source's messages are counted under for the rate cap: a
@@ -429,6 +468,10 @@ func (m *Module) makeRoom(tx *store.Tx, now time.Time) (full bool, others int, e
 	if n < capacity {
 		return false, 0, nil
 	}
+	own, err := tables.CountOfTellings(tx, "")
+	if n -= own; err != nil || n < capacity {
+		return false, 0, err
+	}
 	gone, err := tables.DeleteEnded(tx, n-capacity+1, now, ended...)
 	if err != nil {
 		return false, 0, err
@@ -457,19 +500,37 @@ func (m *Module) openFull() {
 // closeFullIfRoom closes inbox_full once fewer messages than the capacity are
 // unread; ended ones are cleared when room is needed.
 func (m *Module) closeFullIfRoom() {
-	var n int
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { n, err = tables.CountIn(tx, StateUnread); return }); err != nil {
+	n, capacity := 0, keyCapacity.Get(m.c.Settings())
+	if err := m.c.Tx(func(tx *store.Tx) (err error) {
+		if n, err = tables.CountIn(tx, StateUnread); err == nil && n >= capacity {
+			own := 0
+			own, err = tables.CountOfTellings(tx, StateUnread)
+			n -= own
+		}
+		return err
+	}); err != nil {
 		return
 	}
-	if n < keyCapacity.Get(m.c.Settings()) {
+	if n < capacity {
 		m.c.Resolve(codeFull, "", "")
 	}
 }
 
 // refuse records a refusal: the content goes to the module that keeps it,
-// and message_rejected records the fact with the kept item's id.
+// and message_rejected records the fact with the kept item's id. Of a sender with too many
+// in a minute the rest is only counted.
 func (m *Module) refuse(d Draft, r *Refusal, now time.Time) {
 	sender := form.FromText(Message{Source: d.Source})
+	key, of := rateKey(d.Source, d.Via), sender
+	switch {
+	case d.Source.Type == SourcePerson:
+		of = key
+	case d.Source.Type == SourceExtension && r.Reason == ReasonSource:
+		key, of = "", "an unknown extension" // whatever names it gives itself
+	}
+	if !m.refused.Keeps(key, of) {
+		return
+	}
 	target := strings.TrimSpace(d.To)
 	_, scheme := manifest.TargetOf(target)
 	if _, ext := extform.Named(target); target != "" && !ext && !scheme {
@@ -492,6 +553,16 @@ func (m *Module) refuse(d Draft, r *Refusal, now time.Time) {
 	}
 	m.c.Emit(codeRejected, events.Occurrence{Key: logx.NewCID(now), Fields: fields})
 	m.c.Log().Info("inbox.write", "a message was refused", "reason", r.Reason, "sender", sender)
+}
+
+// refusedMore tells how many more messages of a sender were refused in a minute.
+func (m *Module) refusedMore(sender string, more int, since time.Time) {
+	form := "more"
+	if more == 1 {
+		form = "one_more"
+	}
+	m.c.Emit(codeRejected, events.Occurrence{Form: form, Key: logx.NewCID(m.c.Now()),
+		Fields: map[string]string{"sender": sender, "more": fmt.Sprint(more), "time": since.UTC().Format(time.RFC3339)}})
 }
 
 func orNone(s string) string {
@@ -521,6 +592,10 @@ func (m *Module) rateCount(session string, now time.Time) int {
 
 func (m *Module) rateAdd(session string, now time.Time) {
 	m.sent[session] = append(m.sent[session], now)
+}
+
+func noExtension(name string) *Refusal {
+	return &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("No installed extension %s takes messages; nothing was sent.", name)}
 }
 
 func refuseOtherAccount(to string) *Refusal {

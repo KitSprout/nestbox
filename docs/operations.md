@@ -70,16 +70,13 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `delivery_page` | query | inbox | Show a delivery list as the settings menu holds it, in words, with one change made of it; nothing is stored. |
 | `inbox_mark` | action | inbox | Mark a message read or unread. |
 | `inbox_claim` | action | inbox | Take a message into the calling session, which has it from then on, whichever session it was for; it is unread again if the session is archived before that turn ended. |
-| `inbox_reassign` | action | inbox | Hand a message over to another folder or session, within the sending scope; it becomes unread there. |
+| `inbox_reassign` | action | inbox | Hand a message over to another folder or session, within the sending scope, or to an extension that takes it or a target of one; it becomes unread there. |
 | `inbox_subscribe` | action | inbox | Ask for a change of the delivery lists that has messages come into the calling session; it waits for the user's yes. |
 | `inbox_unsubscribe` | action | inbox | Ask for a change of the delivery lists that takes out the items which name the calling session, all or some; it waits for the user's yes. |
 | `inbox_send` | action | inbox | Send a message to a folder, a session, an extension, a person through an inbox extension or the host, or one to each of several; the answer gives its id and what nestbox does next with it. |
 | `inbox_reply` | action | inbox | Reply to a message this session was sent, has or looked at; the reply goes to the sender's inbox, linked to it. |
 | `inbox_sent_status` | query | inbox | Give the state of the messages this session sent. |
-| `api_send` | query | inbox | Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, an open session that called one of its tools, the session whose message it answers, or no folder. |
 | `extension_delivery` | query | inbox | Say how an extension's messages come into each folder's sessions, and which settings would make that as asked. |
-| `api_people` | query | inbox | Take an inbox extension's whole list of the people it carries messages to, in place of its earlier one. |
-| `api_progress` | query | inbox | Keep how far a message an inbox extension carries to a person has come. |
 | `inbox_targets` | query | inbox | List whom a session can write to: this host's folders, then the targets that extensions registered. |
 | `api_request` | query | extensions | Answer one request of an installed extension, proven by its credential: an envelope of the contract, which is answered by one, a refusal too. |
 | `extension_set` | change | extensions | Changes the settings of an extension and what Claude may run of it. |
@@ -118,7 +115,7 @@ What nestbox changes for good is a change of one of these kinds, whoever asks fo
 | `backup_restore` | Restores a session or a folder from the backups, to its place or under another path. | `nestbox backup restore`, a session of the entry | always | no; a file that was replaced is kept beside the restored one |
 | `blocked_delete` | Deletes the kept content of one blocked item. | `nestbox blocked delete`, a session of the entry | always | no; the content is gone |
 | `inbox_delete` | Deletes a message from the inbox. | `nestbox inbox delete`, a session of the entry | always | no; the message is gone |
-| `extension_set` | Changes the settings of an extension and what Claude may run of it. | `nestbox extensions set`, a session of the entry | always | the choices before; of a secret setting nestbox keeps no former value |
+| `extension_set` | Changes the settings of an extension and what Claude may run of it. | `nestbox extensions set`, `nestbox extensions start`, `nestbox extensions stop`, a session of the entry | always | the choices before; of a secret setting nestbox keeps no former value |
 | `extension_remove` | Removes an extension and keeps its data. | `nestbox extensions remove`, a session of the entry | always | no; `nestbox extensions add` adds it again, and it takes up its data |
 | `extension_add` | Adds an extension from a folder, an address or the list of extensions. | `nestbox extensions add`, a session of the entry | always | no; `nestbox extensions remove` removes it again |
 | `extension_update` | Updates an extension to its latest version, or takes it back to the version before. | `nestbox extensions update`, a session of the entry | always; at a terminal the command itself is the yes where nothing new is asked, and after a switch of versions that was asked for, that was | the version before with its data as it was, while it is kept |

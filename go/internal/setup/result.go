@@ -57,7 +57,7 @@ func (st *state) conclude(ctx context.Context, quiet bool) (err error) {
 		st.wardenSilent()
 		return nil
 	case st.entryIs != "":
-		st.end(outcome.Installed, "nestbox is installed. The entry is not online: "+st.entryIs+".")
+		st.end(outcome.Installed, "nestbox is installed. Its own folder, the entry, is not online: "+st.entryIs+".")
 		if st.entryAgain {
 			fmt.Fprintln(st.Warn, "Not done yet: waiting for the entry to come online. 'nestbox install' goes on from there.")
 		} else if st.waitEnded {
@@ -89,7 +89,7 @@ func (st *state) conclude(ctx context.Context, quiet bool) (err error) {
 	// The entry starts with no session, so the app shows it only as a folder of
 	// this computer.
 	st.Report.Entry = reach.StateOnline
-	st.end(outcome.Installed, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, "+
+	st.end(outcome.Installed, "nestbox is installed. Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, "+
 		filepath.Base(st.Cfg.Layout.Entry)+".")
 	if st.firstEntry {
 		runAs := st.runAs
@@ -152,8 +152,12 @@ func (st *state) withoutLogin(ctx context.Context) error {
 // silent is the failure of a version that is in place and whose warden does not
 // answer.
 func (st *state) silent(err error) error {
+	why := err.Error()
+	if !errors.Is(err, api.ErrNoWarden) {
+		why = "nestbox's background process does not answer: " + why
+	}
 	return &outcome.SwitchError{From: st.Report.From, To: st.Cfg.Version, Stage: switchlog.StageStart, Code: switchlog.CodeStartFailed,
-		Reason: "the warden does not answer: " + err.Error(), InPlace: true, Log: st.Cfg.Layout.KeeperLog(), Err: err}
+		Reason: why, InPlace: true, Log: st.Cfg.Layout.KeeperLog(), Err: err}
 }
 
 // wardenSilent gives the exit code of an install beside a warden that did not
@@ -171,7 +175,7 @@ func (st *state) entryLine(ctx context.Context) string {
 	case st.Cfg.Warden == nil:
 		return "The entry's state is unknown."
 	case errors.Is(st.Unread, api.ErrNoWarden):
-		return "The entry's state is unknown: the warden is not answering yet."
+		return "The entry's state is unknown: nestbox's background process is not answering yet."
 	case st.Unread != nil:
 		return "The entry's state is unknown: " + st.Unread.Error() + "."
 	}

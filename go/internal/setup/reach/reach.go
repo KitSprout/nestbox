@@ -109,7 +109,7 @@ func EntryState(ctx context.Context, w Warden) (state, reason string, err error)
 }
 
 // NotYet is why nothing is known of a service while the warden starts.
-const NotYet = "the warden is not answering yet"
+const NotYet = "nestbox's background process is not answering yet"
 
 // NotOnlineWhy says why a service in state is not online: the reason in the
 // words of the status, else the state.

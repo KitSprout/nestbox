@@ -20,11 +20,14 @@ const TextChars = 200
 type Record struct {
 	form.Message
 	form.Status
+	// Request is the extension's request that writes it, for Insert alone; "" for
+	// any other message.
+	Request string
 }
 
 func (r *Record) Step(s form.Step) {
 	s.At = s.At.UTC()
-	r.Steps = append(r.Steps, s)
+	r.Steps = form.ShortSteps(append(r.Steps, s))
 }
 
 // SetState changes the state, timed and recorded with who did it. An unread
@@ -62,6 +65,20 @@ func (r *Record) LookedAt(session string, at time.Time) {
 }
 
 func (r *Record) HasEnded() bool { return r.State != form.StateUnread }
+
+// FailedNote is what was noted as a failed message failed, a code or the extension's own
+// words; "" for any other.
+func (r *Record) FailedNote() string {
+	if r.State != form.StateFailed {
+		return ""
+	}
+	for _, s := range slices.Backward(r.Steps) {
+		if s.What == form.StepState && s.State == form.StateFailed {
+			return s.Note
+		}
+	}
+	return ""
+}
 
 func RowOf(r Record) form.Row {
 	// Every JSON form writes its times in UTC; steps stored before that

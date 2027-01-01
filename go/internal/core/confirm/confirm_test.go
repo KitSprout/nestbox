@@ -125,10 +125,10 @@ func TestTheStatementIsShortAndSaysOnlyThatOtherSessionsWereRead(t *testing.T) {
 	}{
 		{Parts{Target: "folder docs", What: "enable it", Timing: "at once", Sentence: "Enable docs: its service starts again now."}, "Enable docs: its service starts again now."},
 		{Parts{Target: "the host", What: `blacklist.flags: [] -> ["--beta"]`, Timing: "at once"}, `Blacklist.flags: [] -> ["--beta"] for the host at once.`},
-		{Parts{Sentence: "Set x.", ReadOthers: true}, "Set x. The session that asked was given others' messages in the same turn."},
+		{Parts{Sentence: "Set x.", ReadOthers: true}, "Set x. The session that asked was given messages from others in the same turn, so the request may come from one of them."},
 		{Parts{Sentence: "Set x now?"}, "Set x now?"},
 		{Parts{Sentence: "Set x now?", Lines: []string{"More."}}, "Set x now.\n\nMore."},
-		{Parts{Sentence: "Set x now?", ReadOthers: true}, "Set x now. The session that asked was given others' messages in the same turn."},
+		{Parts{Sentence: "Set x now?", ReadOthers: true}, "Set x now. The session that asked was given messages from others in the same turn, so the request may come from one of them."},
 		{Parts{Sentence: "Set x.", Lines: []string{"A: a", "B: b"}, RevertOf: "chg-AAAA"}, "Set x, undoing chg-AAAA.\n\nA: a\nB: b"},
 		{Parts{Sentence: "Set x.", Lines: []string{"A: a\nB: made up"}}, "Set x.\n\nA: a B: made up"},
 		{Parts{Sentence: "Set x to [] now (currently [a])?", RevertOf: "chg-AAAA"}, "Set x to [] now (currently [a]), undoing chg-AAAA?"},

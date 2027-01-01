@@ -33,6 +33,11 @@ func startSleeper(t *testing.T, dir string, attr *syscall.SysProcAttr) *exec.Cmd
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
 	})
+	// Its start is over a moment before the system can say with what it was started.
+	eventually(t, "the command line of the program started", func() bool {
+		i, err := System().Get(cmd.Process.Pid)
+		return err == nil && slices.Equal(i.Args, cmd.Args)
+	})
 	return cmd
 }
 
@@ -528,18 +533,14 @@ func TestAProcessThatEndedAndIsNotNotedSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cmd.Wait()
-	_, _ = io.ReadAll(out) // ends as the process does
-	for range 1000 {
+	_, _ = io.ReadAll(out) // its output closes a moment before it has ended
+	eventually(t, "that the ended process is shown as ended", func() bool {
 		i, err := System().Get(cmd.Process.Pid)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if i.Ended {
-			return
-		}
-		runtime.Gosched()
-	}
-	t.Error("the ended process is shown as running")
+		return i.Ended
+	})
 }
 
 // Which of two processes started first is told by the time since the boot where both

@@ -8,13 +8,17 @@ package inbox
 import (
 	"errors"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/reach"
 	"nestbox/internal/core/records"
 	"nestbox/internal/inbox/form"
+	"nestbox/internal/inbox/look"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/sessions"
 	"nestbox/internal/inbox/stored"
@@ -165,7 +169,8 @@ func (m *Module) question(tx *store.Tx, v *view, r reach.Moment, due []plan.Brin
 			return "", err
 		}
 	}
-	return way.Text(reach.Words{Case: reach.Asking, Folder: r.Folder, Messages: len(due), Senders: text.Senders(from(m.c, about))}), nil
+	onlyTold := !slices.ContainsFunc(due, func(b plan.Bring) bool { return !b.OneLine })
+	return way.Text(reach.Words{Case: reach.Asking, Messages: len(due), Senders: text.Called(called(about), notice.SendersMost), OnlyTold: onlyTold}), nil
 }
 
 // compose writes what is due into room characters below head.
@@ -185,7 +190,6 @@ func (m *Module) compose(tx *store.Tx, v *view, r reach.Moment, due []plan.Bring
 	if len(short) > 0 {
 		lines = append(lines, text.Short(from(m.c, short)))
 	}
-	_, titles := records.SessionNames(m.c, tx)
 	var messages []text.Message
 	for _, x := range full {
 		var answers *Message
@@ -195,7 +199,7 @@ func (m *Module) compose(tx *store.Tx, v *view, r reach.Moment, due []plan.Bring
 			}
 		}
 		messages = append(messages, text.Message{Body: x.Body, Present: func(max int) string {
-			return m.present(x.Message, titles[x.Source.ID], r.Folder, answers, max)
+			return m.present(x.Message, r.Folder, answers, max)
 		}, Alone: messaging.TooLong(x.ID, core.Address(m.c, form.FromText(x.Message)))})
 	}
 	out, took, fits := text.Fit(room, lines, messages)
@@ -269,6 +273,33 @@ func from(c core.Core, rs []stored.Record) []string {
 	out := make([]string, len(rs))
 	for i, r := range rs {
 		out[i] = core.Address(c, form.FromText(r.Message))
+	}
+	return out
+}
+
+// called are the senders of messages as a person reads them in one line: by title or name,
+// or the address where they have no other.
+func called(rs []stored.Record) []string {
+	unknown := map[string]bool{} // sessions without an address
+	out := make([]string, len(rs))
+	for i, r := range rs {
+		if r.Source.Type == SourceSession && r.Source.Address == "" {
+			unknown[r.Source.ID] = true
+			continue
+		}
+		name := look.Cut(form.Outside(form.ShortSender(r.Message)), shownWidth)
+		out[i] = strings.ReplaceAll(name, `"`, "'") // it stands in a question that is quoted
+	}
+	for i, r := range rs {
+		switch {
+		case out[i] != "":
+		case unknown[r.Source.ID] && len(unknown) > 1:
+			out[i] = strconv.Itoa(len(unknown)) + " sessions"
+		case unknown[r.Source.ID]:
+			out[i] = "a session"
+		default:
+			out[i] = "a sender without a name"
+		}
 	}
 	return out
 }

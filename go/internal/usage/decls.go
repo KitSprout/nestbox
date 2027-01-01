@@ -63,7 +63,7 @@ var (
 
 // Event code of a read that spent usage.
 var codeReadSpent = events.Define("usage_read_spent", events.Action, events.Brief("usage read spent usage"),
-	events.Says("", "Reading usage spent usage itself (Claude Code {claude_version}), so nestbox stopped reading it.", "Acknowledge this to read again."),
+	events.Says("", "Reading your usage used some of it (Claude Code {claude_version}), so nestbox stopped reading it.", "Acknowledge this to read again."),
 	events.Doc("A usage read ran a model turn or cost something, so reading stopped; it resumes with a new Claude Code version or once the event is acknowledged."))
 
 // Operation names, and the tools of the same names.

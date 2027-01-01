@@ -124,7 +124,8 @@ func (m *Part) judgeWaiting() {
 			m.endWaiting()
 			return
 		}
-		if of := m.foldersBelow(w.Minimum); len(w.Of) > 0 && len(of) > 0 && !slices.Equal(of, w.Of) {
+		// Where another version comes first the notice names no folders.
+		if of := m.foldersBelow(w.Minimum); w.First == "" && len(w.Of) > 0 && len(of) > 0 && !slices.Equal(of, w.Of) {
 			now := *w
 			now.Of = of
 			m.wait(waiting.Of{Waiting: now}, m.off())

@@ -44,7 +44,7 @@ func TestASendsToBByAddressBReadsAndRepliesAndASeesItAllInItsInbox(t *testing.T)
 	w.open("b", "web", "1")
 
 	text, err := w.send2("notes", "a", "box/web/1", "please run the build")
-	if err != nil || !strings.Contains(text, "delivery: subscribed") {
+	if err != nil || !strings.Contains(text, ": it comes in ") {
 		t.Fatalf("send: %q %v", text, err)
 	}
 	id := idOf(t, text)
@@ -358,7 +358,7 @@ func TestTheEntryHandsWorkToAFolderAndTheReplyComesBackThroughTheInbox(t *testin
 	w.open("e", "entry", "1")
 	w.open("b", "web", "1")
 	text, err := w.send2("entry", "e", "web", "build the site")
-	if err != nil || !strings.Contains(text, "delivery: subscribed") {
+	if err != nil || !strings.Contains(text, ": it comes in ") {
 		t.Fatalf("send: %q %v", text, err)
 	}
 	id := idOf(t, text)
@@ -387,7 +387,7 @@ func TestAMessageToAnArchivedSessionWaitsAndTheSenderSeesItUnread(t *testing.T) 
 	if err != nil {
 		t.Fatalf("send: %q %v", text, err)
 	}
-	contains(t, text, "delivery: ")
+	contains(t, text, " sent to ")
 	id := idOf(t, text)
 	got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: id})
 	contains(t, got, "unread")

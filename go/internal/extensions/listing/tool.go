@@ -85,9 +85,9 @@ func receivers(list []*extform.Installed, folder string) string {
 		}
 		sending := x.Record.Sending()
 		switch {
-		case sending.Inbox != nil: // an inbox extension is written to as person:<name>
-			for _, s := range x.Manifest.Inbox.AllSchemes() {
-				if s.Scheme == manifest.KindPerson {
+		case sending.Inbox != nil && x.Manifest.Inbox != nil: // it is written to by the names of its targets
+			for _, s := range x.Manifest.Inbox.Schemes {
+				if s.Scheme == manifest.SchemePerson {
 					people = append(people, x.Name)
 				} else {
 					form := s.Scheme + ":<name>"
@@ -106,8 +106,7 @@ func receivers(list []*extform.Installed, folder string) string {
 		said = " Extensions that take messages, as to: " + strings.Join(out, "; ") + "."
 	}
 	if len(people) > 0 {
-		said += " People elsewhere, through the inbox extension " + strings.Join(people, " or ") + ", as to: person:<name>, " +
-			"or person:<name>/<folder> for one of their folders; inbox_targets lists them."
+		said += " People elsewhere, through the inbox extension " + strings.Join(people, " or ") + ", as to: person:<name>; inbox_targets lists them."
 	}
 	for _, form := range slices.Sorted(maps.Keys(others)) {
 		said += " Through the inbox extension " + strings.Join(others[form], " or ") + ", as to: " + form + "; inbox_targets lists them."

@@ -2,7 +2,6 @@ package reports
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -11,12 +10,8 @@ import (
 	"nestbox/internal/manifest/envelope"
 )
 
-// formOf is the report r with the id as an extension of the interface number reads it on
-// standard input.
-func formOf(r reportdoc.Report, id string, number int) ([]byte, error) {
-	if number == 1 {
-		return json.Marshal(r)
-	}
+// formOf is the report r with the id as an extension's program reads it on standard input.
+func formOf(r reportdoc.Report, id string) ([]byte, error) {
 	e, err := envelopeOf(r, id)
 	if err != nil {
 		return nil, err
@@ -36,8 +31,8 @@ func envelopeOf(r reportdoc.Report, id string) (envelope.Envelope, error) {
 const stateUnknown = "unknown"
 
 // enveloped is the report in the form of the contract. The parts come from the modules in
-// the form of interface 1, which names an account by its id in the fields of a login;
-// every service uses the one login that all share.
+// a form of their own, which names an account by its id in the fields of a login; every
+// service uses the one login that all share.
 func enveloped(r reportdoc.Report) (*envelope.Report, error) {
 	var bad error
 	at := func(s string) (t envelope.Time) {

@@ -87,8 +87,9 @@ func (m *Module) restart(call *core.Call) {
 	m.order(a.Folder, restartRequested, a.Now, nil)
 	r := RestartReply{Short: a.Folder, Now: a.Now}
 	// A folder that is idle and not held restarts right after this reply;
-	// only a busy or held one waits.
-	stays := m.c.Facts().Busy(ipc.Folder(a.Folder)) || len(m.c.Services().Holds(ipc.Folder(a.Folder))) > 0
+	// only a busy or held one waits. One at once does not: where what the
+	// service starts with is read again first, it is on record as waiting for that alone.
+	stays := !a.Now && (m.c.Facts().Busy(ipc.Folder(a.Folder)) || len(m.c.Services().Holds(ipc.Folder(a.Folder))) > 0)
 	for _, w := range m.c.Services().Waits(ipc.Folder(a.Folder)) {
 		if w.Kind == whenidle.Restart && stays {
 			r.Waiting = true

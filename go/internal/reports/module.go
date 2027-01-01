@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/extform"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/ack"
 	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -32,7 +33,7 @@ import (
 
 // Runner runs the program of the extension name with a report on standard input, which
 // form gives for the interface the extension is written for. It runs in a worker.
-type Runner func(ctx context.Context, name string, form func(number int) ([]byte, error), environ []string) extform.Outcome
+type Runner func(ctx context.Context, name string, form func() ([]byte, error), environ []string) extform.Outcome
 
 // Option tunes a Module.
 type Option func(*Module)
@@ -58,14 +59,15 @@ type Module struct {
 	// tried is when the last report was made for each extension.
 	tried   map[string]time.Time
 	waiters map[string][]*core.Call // queries for how a try ends
-	desk    desk
+	// desk has the reports that are with the extensions.
+	desk    *ack.Desk[extform.Outcome]
 	onLogin []func()
 }
 
 // New makes the module.
 func New(opts ...Option) *Module {
 	m := &Module{far: map[string]progress{}, running: map[string]bool{}, again: map[string]bool{}, read: map[string]bool{}, every: map[string]string{}, tried: map[string]time.Time{},
-		waiters: map[string][]*core.Call{}, desk: desk{with: map[string]*handing{}, last: map[string]string{}}}
+		waiters: map[string][]*core.Call{}, desk: ack.NewDesk[extform.Outcome]()}
 	for _, o := range opts {
 		o(m)
 	}
@@ -96,7 +98,9 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(extform.OpReportTried, m.triedOp)
 	c.Contribute(core.StatusPart(m.statusPart))
 	core.Extensions(c).ReportsStand(m.stands)
-	core.Extensions(c).AcknowledgedBy(m.desk.acknowledged)
+	core.Extensions(c).AcknowledgedBy(func(name, id string, said ack.Said) (bool, error) {
+		return m.desk.Said(name, id, extform.OutcomeOf(said))
+	})
 	c.On(core.OnNotify(installed.NotifyChanged, core.Act, m.changed))
 	c.On(core.OnNotify(installed.NotifyOpened, core.Act, m.opened))
 	c.On(core.OnNotify(core.NotifyLoginRead, core.Act, m.loginRead))
@@ -114,7 +118,7 @@ func (m *Module) Start(c core.Core) error {
 // programs is the Runner that starts the extensions' programs.
 func programs(c core.Core) Runner {
 	x := core.Extensions(c)
-	return func(ctx context.Context, name string, form func(number int) ([]byte, error), environ []string) extform.Outcome {
+	return func(ctx context.Context, name string, form func() ([]byte, error), environ []string) extform.Outcome {
 		return x.Hand(ctx, extform.Handing{Extension: name, Form: form, Entry: func(m *manifest.Manifest) ([]string, time.Duration, string) {
 			if m.Report == nil {
 				return nil, 0, "its manifest asks for no report any more"
@@ -203,7 +207,7 @@ func (m *Module) give(name string, choice manifest.ReportChoice, p progress, env
 
 type job struct {
 	name string
-	form func(number int) ([]byte, error)
+	form func() ([]byte, error)
 	env  []string
 }
 
@@ -212,20 +216,20 @@ type job struct {
 // the program's end; over is called once nothing waits for its word any more.
 func (m *Module) hand(name string, r reportdoc.Report, env []string, ended func(extform.Outcome), over func()) {
 	id := newID()
-	m.desk.give(id, name, ended)
-	if core.Extensions(m.c).Carry(name, id, func(int) (envelope.Envelope, error) { return envelopeOf(r, id) }, func(of *manifest.Manifest) time.Duration {
+	m.desk.Give(name, id, func(o extform.Outcome) error { ended(o); return nil })
+	if core.Extensions(m.c).Carry(name, id, func() (envelope.Envelope, error) { return envelopeOf(r, id) }, func(of *manifest.Manifest) time.Duration {
 		if of.Report == nil { // it runs by the manifest before
 			return manifest.ItemTimeout
 		}
 		return of.Report.Limit()
 	}, func(o extform.Outcome) {
-		m.desk.end(id, o)
+		m.desk.End(name, id, o)
 		over()
 	}) {
 		return
 	}
 	run := m.run
-	core.Go(m.c, "reports.hand", 0, job{name, func(number int) ([]byte, error) { return formOf(r, id, number) }, env},
+	core.Go(m.c, "reports.hand", 0, job{name, func() ([]byte, error) { return formOf(r, id) }, env},
 		func(ctx context.Context, j job) (extform.Outcome, error) {
 			return run(ctx, j.name, j.form, j.env), nil
 		},
@@ -233,7 +237,7 @@ func (m *Module) hand(name string, r reportdoc.Report, env []string, ended func(
 			if err != nil {
 				o = extform.Outcome{End: extform.Fault, Reason: err.Error()}
 			}
-			m.desk.end(id, o)
+			m.desk.End(name, id, o)
 			over()
 		})
 }

@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
-	"regexp"
 	"runtime"
 	"strings"
 	"syscall"
@@ -23,6 +22,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/layout"
+	"nestbox/internal/pattern"
 	"nestbox/internal/proc"
 )
 
@@ -442,13 +442,13 @@ func Hash(content []byte) string {
 // shQuote quotes s for a POSIX shell: inside single quotes, each ' as '\”.
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var envName = pattern.Late(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // checkEnv refuses an environment a shell file cannot hold: a name that is not
 // a shell variable name, or a value with a line break or a NUL.
 func checkEnv(env map[string]string) error {
 	for k, v := range env {
-		if !envName.MatchString(k) || strings.ContainsAny(v, "\n\x00") {
+		if !envName().MatchString(k) || strings.ContainsAny(v, "\n\x00") {
 			return fmt.Errorf("the environment variable %q cannot be written into a shell file", k)
 		}
 	}

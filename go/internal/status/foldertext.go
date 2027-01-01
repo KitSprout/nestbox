@@ -88,9 +88,8 @@ func (t *texter) marksOf(f map[string]any) (ms []folderMark) {
 				}
 				mark.sentence = upperFirst(mark.sentence) + "."
 				mark.label, mark.value = "Served elsewhere", strings.TrimPrefix(mark.sentence, "Also served ")
-			case strings.HasPrefix(m, "held: "), strings.HasPrefix(m, "waits for"):
-				mark.label, mark.value = "Waits", t.waits(f)
-				mark.sentence = "Waits: " + mark.value + "."
+			case m == cannotRestart, strings.HasPrefix(m, "waits for"):
+				mark = t.waits(f, m)
 			case m == marks(map[string]any{"settings_rolled_back": true})[0]:
 				if when := t.readNote(path("settings_rolled_back")); when != "" {
 					mark.sentence = "Its settings fell back" + strings.Replace(when, ", read ", " at ", 1) + "."
@@ -109,7 +108,7 @@ func (t *texter) marksOf(f map[string]any) (ms []folderMark) {
 			add("limited", "Limited", "yes")
 		}
 		if str(obj(f["pending_action"])["waiting_for"]) == "idle" {
-			ms = append(ms, folderMark{words: str(obj(f["pending_action"])["action"]) + " when idle", sentence: "Waits: " + t.waits(f) + ".", label: "Waits", value: t.waits(f)})
+			ms = append(ms, t.waits(f, whenIdle(obj(f["pending_action"]))))
 		}
 	}
 	if v := str(f["pending_version"]); v != "" {
@@ -163,20 +162,43 @@ func (t *texter) marksOf(f map[string]any) (ms []folderMark) {
 	return ms
 }
 
-// waits is what waits until the folder's service can be restarted.
-func (t *texter) waits(f map[string]any) string {
+// idleWork is what is done with a folder once it is idle that is no restart, by its reason.
+var idleWork = map[string]string{"disable": "disabling the folder", "remove": "removing the folder", "expiry": "its expiry"}
+
+// whenIdle is the mark of what waits for an idle folder.
+func whenIdle(p map[string]any) string {
+	if _, is := idleWork[str(p["reason"])]; is {
+		return str(p["reason"]) + " when idle"
+	}
+	return str(p["action"]) + " when idle"
+}
+
+// waits is the mark, in these words, of what waits until the folder's service can be
+// restarted.
+func (t *texter) waits(f map[string]any, words string) folderMark {
 	p := obj(f["pending_action"])
-	s := str(p["action"]) + " since " + t.time(p["since"])
-	if why := str(p["reason"]); why != "" {
-		s += ", for " + afterWhat(why)
+	what, why := "a "+spaced(str(p["action"])), str(p["reason"])
+	if str(p["action"]) == "apply" {
+		what = "a restart"
+	}
+	if own, is := idleWork[why]; is {
+		what = own
+	} else if why != "" {
+		what += " for " + afterWhat(why)
 	}
 	switch str(p["waiting_for"]) {
 	case "hold":
-		return s + ", until its hold ends"
+		what += ", until what keeps it from restarting is gone"
+		if why := str(f["reason"]); why != "" {
+			what += " (" + stateWhy("", why) + ")"
+		}
 	case waitsForUnshown:
-		return s + ", until a session of another account is idle"
+		what += ", until a session of another account is idle"
+	default:
+		what += ", until the folder is idle"
 	}
-	return s + ", until it is idle"
+	since := "since " + t.time(p["since"])
+	return folderMark{words: words, sentence: "Waiting " + since + ": " + what + ".", label: "Waiting", value: since + ", " + what}
 }
 
 // versionOf is a folder's Claude Code version where it is to be said: it is not the one in

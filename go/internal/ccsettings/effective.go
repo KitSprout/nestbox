@@ -138,7 +138,7 @@ func (e Effective) ManagedUnknown() bool {
 
 // CheckedWith is the Claude Code version whose rules the combination follows: the one
 // that was current when they were last checked.
-const CheckedWith = "2.1.355"
+const CheckedWith = "2.1.358"
 
 // LeftOut are the files that are there and are not in the combination: one that is no
 // JSON object, one that could not be read, and the managed folder that could not be

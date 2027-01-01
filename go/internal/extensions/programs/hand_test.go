@@ -22,6 +22,10 @@ func TestAProgramsReasonIsKeptWholeUpTo300CharactersAndItsCutMarkIsWithinThem(t 
 		t.Errorf("300 characters: %d left, %q", len([]rune(got)), got)
 	}
 	want := strings.Repeat("é", 297) + "..."
+	const odd = "10%\r90%\rno network"
+	if got := outcome(extrun.Result{Code: 1, Stderr: odd}, nil, time.Minute).Reason; got != "10%" {
+		t.Errorf("a text with controls: %q", got)
+	}
 	if got := outcome(extrun.Result{Code: extrun.ExitLater, Stderr: whole + "é"}, nil, time.Minute).Reason; got != want {
 		t.Errorf("301 characters: %d left, %q", len([]rune(got)), got)
 	}

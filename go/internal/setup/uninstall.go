@@ -259,7 +259,7 @@ func (st *state) toRemove() removal.Host {
 		Rows: []string{stepSystemService, stepEntry, stepAnswers, stepShortcut, sysservice.SpecRow, rowAutostart, legacyBootAnswer, rowSetupComplete,
 			answers.WrittenConsent, answers.WrittenEntryTrust, entryplace.RowEntryDir},
 		Hand: st.Hand(), HandPlugin: st.HandPlugin, RemoveHand: st.removeHandPlugin, Answers: st.advance, Entry: st.theEntry, BootOn: st.bootServiceOn,
-		KeeperProcs: st.KeeperProcs, Ending: st.Ending, ToFinish: st.toFinish, Open: st.openConfirmed,
+		KeeperProcs: st.KeeperProcs, Ending: st.Ending, ToFinish: st.toFinish, ToPurge: func() string { return st.typed() + " uninstall --purge" }, Open: st.openConfirmed,
 		Settle: func(ctx context.Context) error { _, err := st.Settle(ctx, false); return err }}
 }
 

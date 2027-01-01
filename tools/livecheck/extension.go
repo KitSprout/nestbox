@@ -23,7 +23,7 @@ const (
 	// extVersion is its version, extMended the one it has once its folder was changed.
 	extVersion, extMended = "1.0.0", "1.0.1"
 	// extHead is what its manifest begins with, up to its brief.
-	extHead = `"interface": 1, "name": "` + extName + `", "version": "` + extVersion + `", "brief": "the live check's own extension"`
+	extHead = `"interface": 2, "name": "` + extName + `", "version": "` + extVersion + `", "brief": "the live check's own extension"`
 
 	extManifest = "nestbox-extension.json"
 
@@ -55,14 +55,18 @@ func (l *live) extFiles() map[string]string {
   ` + extHead + `,
   "messages": {
     "send": "words of the live check",
-    "subscribe": [ { "kind": "message", "run": ["./take.sh"] }, { "kind": "status", "run": ["./take.sh"] } ]
+    "subscribe": [ { "kind": "message", "run": ["./take.sh"] }, { "kind": "state", "state": ["read"], "run": ["./take.sh"] } ]
   }
 }
 `,
 		"take.sh": `#!/bin/sh
 set -eu
 [ "${` + dataHomeVar + `-}" = ` + shellQuote(l.p.DataHome) + ` ] || { echo "error: another data location: ${` + dataHomeVar + `-}" >&2; exit 1; }
-[ ! -e ` + shellQuote(l.p.Away) + ` ] || { echo "error: the outside is away" >&2; exit 6; }
+if [ -e ` + shellQuote(l.p.Away) + ` ]; then
+  echo "$NESTBOX_EXT_ITEM_ID $NESTBOX_EXT_ITEM_KIND" >>` + shellQuote(l.p.Tried) + `
+  echo "error: the outside is away" >&2
+  exit 6
+fi
 item=` + shellQuote(l.p.Items) + `/$NESTBOX_EXT_ITEM_ID
 cat >"$item.new"
 printf '%s\n%s\n' "$NESTBOX_EXT_CALLER" "$(pwd -P)" >"$item.run"
@@ -96,13 +100,13 @@ func (l *live) extensionSteps() []step {
 	return append(first, []step{
 		{name: "the same message again", args: extSend(noticeID, noticeText), check: (*live).afterNotice},
 		{name: "the extension sends where it may not", action: (*live).sendRefused,
-			plan: []string{l.p.Bin + " api send --from " + extName + " --to " + entryName + " --text " + endedText + ": exit 3"}},
+			plan: []string{l.p.Bin + " api send --extension " + extName + " --to " + entryName + " --text " + endedText + ": exit 3"}},
 		{name: "the extension is told of a message marked read", action: (*live).toldOfTheEnd,
 			plan: []string{
 				"write " + l.p.Away + ", with which the extension's program ends with 6",
 				l.p.Bin + " " + join(extSend(endedID, endedText)),
 				l.p.Bin + " inbox mark <its id> read",
-				"wait until inbox --json gives the item for " + extAddress + " with next retry",
+				"wait until the program has noted the item in " + l.p.Tried + ", since no list has what an extension is told of its own messages",
 				"remove " + l.p.Away + " and give the extension the version " + extMended + "; " + l.p.Bin + " extensions update " + extName + "  [terminal], which has it tried at once",
 				"wait until the program has kept the item under " + l.p.Items + ", before the time of its own next try, and check it",
 			}},
@@ -120,7 +124,7 @@ func (l *live) extensionStart() []step {
 
 // extSend sends a message to the work folder: without a folder it would be of none.
 func extSend(id, text string) []string {
-	return []string{"api", "send", "--from", extName, "--to", workName, "--id", id, "--text", text}
+	return []string{"api", "send", "--extension", extName, "--to", workName, "--source-msg-id", id, "--text", text}
 }
 
 // removeExtension takes the extension away; its folder stays.
@@ -244,7 +248,7 @@ func (l *live) afterNotice(Result) []string {
 }
 
 func (l *live) sendRefused() []string {
-	_, out := l.refused("api", "send", "--from", extName, "--to", entryName, "--text", endedText)
+	_, out := l.refused("api", "send", "--extension", extName, "--to", entryName, "--text", endedText)
 	return out
 }
 
@@ -271,6 +275,9 @@ func (l *live) readItem(id string) (itemRead, bool) {
 	it.Caller, it.Dir, _ = strings.Cut(strings.TrimSpace(string(b)), "\n")
 	return it, true
 }
+
+// firstRetry is how long nestbox waits after the first try that did not hand an item over.
+const firstRetry = time.Minute
 
 // ranByItself: nestbox itself ran the program, in the extension's data
 // folder.
@@ -312,30 +319,28 @@ func (l *live) toldOfTheEnd() []string {
 		return out
 	}
 
-	item, retryAt := "", time.Time{}
-	p = l.pollFor("the item for "+extAddress+" waits to be tried again", func() (bool, string) {
-		r := l.nestbox(l.context(), false, false, false, "inbox", "--verbose", "--json")
-		d, _ := parseInbox(r.Stdout)
-		for _, m := range d.Messages {
-			if m.Kind == "state" && m.To == extAddress && m.ReplyTo == id {
-				item = m.ID
-				if m.Next != nil && m.Next.At != nil {
-					retryAt = *m.Next.At
-				}
-				return m.next() == "retry", "next " + orNone(m.next())
+	item, untried := "", l.clk.Now() // when it had not been tried yet
+	p = l.pollFor("the program was given an item of the kind state while the outside was away", func() (bool, string) {
+		b, _ := os.ReadFile(l.p.Tried)
+		for _, line := range strings.Split(string(b), "\n") {
+			if tried, ok := strings.CutSuffix(line, " state"); ok {
+				item = tried
+				return true, ""
 			}
 		}
-		return false, "no such item"
+		untried = l.clk.Now()
+		return false, "it noted " + orNone(oneLine(string(b), 300))
 	})
 	if out = append(out, p...); item == "" {
 		return out
 	}
+	retryAt := untried.Add(firstRetry) // or later
 	if _, taken := l.readItem(item); taken {
 		out = append(out, "the program took the item although the outside was away")
 	}
-	r, p = l.call(false, "inbox")
-	if out = append(out, p...); ended(r) && !strings.Contains(r.Stdout, "retry ") {
-		out = append(out, "inbox shows no retry in NEXT")
+	r, p = l.call(false, "inbox", "--all")
+	if out = append(out, p...); ended(r) && strings.Contains(r.Stdout, item) {
+		out = append(out, "inbox --all lists what the extension is told of its own message")
 	}
 
 	// An update of one that runs in place takes up what is new in its folder.
@@ -362,8 +367,8 @@ func (l *live) toldOfTheEnd() []string {
 			now.Format(time.TimeOnly), retryAt.Local().Format(time.TimeOnly)))
 	}
 	l.printf("the program was given: %+v\n", it)
-	if it.ID != item || it.Kind != "status" || it.State != "done" || it.SourceMsgID != endedID {
-		out = append(out, fmt.Sprintf("the program was given %+v; expected the status done of %s", it, endedID))
+	if it.ID != item || it.Kind != "state" || it.State != "read" || it.SourceMsgID != endedID {
+		out = append(out, fmt.Sprintf("the program was given %+v; expected the state read of %s", it, endedID))
 	}
 	return append(out, l.ranByItself(it)...)
 }

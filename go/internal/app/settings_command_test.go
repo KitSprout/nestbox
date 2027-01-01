@@ -168,6 +168,17 @@ const (
 	others  = `{ way = "ask_first" }`
 )
 
+// Taking the list out has the folder follow the host's again, and says so: what counts then is
+// no list of its own.
+func TestAFoldersListTakenOutSaysThatTheHostsCounts(t *testing.T) {
+	m := newMenuHost(t)
+	m.all(t, []typedSetting{
+		{command: "settings set defaults.deliver --add '" + ofDocs + "'", last: "defaults.deliver is [" + ofDocs + "]."},
+		{command: "settings set folder.deliver '[" + replies + "]' --folder journal", last: "folder.deliver is [" + replies + "] for journal."},
+		{command: "settings set folder.deliver --remove --folder journal", last: "journal follows defaults.deliver again, which is [" + ofDocs + "]."},
+	})
+}
+
 // Adding an item to the list of a folder that follows the host gives it a list of its
 // own, which is said; undoing that has it follow the host again.
 func TestAnItemOfAFoldersListSaysThatItLeavesTheHosts(t *testing.T) {
@@ -301,5 +312,19 @@ func TestSeveralSettingsSayWhatOneSaysAndAreUndone(t *testing.T) {
 	m.all(t, []typedSetting{{command: "changes revert " + p.ID, answer: "y\n"}})
 	if now := m.file(t, m.Layout.UserSettings()); !strings.Contains(now, `"y@my":{"market":true}`) || strings.Contains(m.file(t, m.Layout.FolderSettings()), "deliver") {
 		t.Errorf("the file:\n%s", now)
+	}
+}
+
+// The menu, which changes several settings at once, says the same of a list it takes out.
+func TestAListTakenOutAmongSeveralSettingsSaysThatTheHostsCounts(t *testing.T) {
+	m := newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set folder.deliver '[" + replies + "]' --folder journal"}})
+	raw := json.RawMessage(`{"changes":[{"key":"folder.deliver","folder":"journal","remove":true}]}`)
+	var p change.Proposed
+	m.Decode(m.Tool("entry", "cse_e", coredecl.ToolPropose, change.ProposeArgs{Kind: changes.KindMany, Content: raw}), &p)
+	r := m.Confirm("cse_e", p.ID)
+	m.Settle()
+	if said := string(r.Data); !strings.Contains(said, "journal follows defaults.deliver again, which is ") || strings.Contains(said, "folder.deliver is [") {
+		t.Errorf("the answer: %s", said)
 	}
 }

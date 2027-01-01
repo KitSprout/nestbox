@@ -96,6 +96,8 @@ func TestAnExtensionThatCannotBeBroughtBackSaysWhy(t *testing.T) {
 		"the newest does not either": {twoCommands + lacks, "notes stays at version 1.0.0: needs nestbox 0.9.0 or newer; this is 0.5.0. Run 'nestbox extensions update notes'."},
 		"a new action": {strings.Replace(twoCommands, adds, adds+", "+drops, 1),
 			"notes stays at version 1.0.0: version 1.1.0 brings something to decide (Claude can drop a note). Run 'nestbox extensions update notes'."},
+		"an action is a query": {strings.Replace(twoCommands, `"kind": "action"`, `"kind": "query"`, 1),
+			`notes stays at version 1.0.0: version 1.1.0 brings something to decide (Claude can run "add" in every conversation; until now it was yours to allow). Run 'nestbox extensions update notes'.`},
 		"it may do more":        {twoCommands + `, "report": {"every": "6h", "run": ["./go.sh"]}`, "notes stays at version 1.0.0: version 1.1.0 brings something to decide ("},
 		"its preparation fails": {twoCommands + `, "environment": [{"name": "plain", "setup": ["false"]}]`, "notes stays at version 1.0.0: version 1.1.0: "},
 	} {
@@ -111,7 +113,7 @@ func TestAnExtensionThatCannotBeBroughtBackSaysWhy(t *testing.T) {
 		w.switched("sw-1", switchlog.CallerUpdate, switchlog.OutcomeDone, "notes", "here")
 		a := w.after()
 		if !a.Over || len(a.Rows) != 2 || a.Rows[0].Runs || !strings.HasPrefix(a.Rows[0].Text, c.want) || a.Rows[1].Runs ||
-			!strings.HasPrefix(a.Rows[1].Text, "here rests: ") || !strings.HasSuffix(a.Rows[1].Text, "It runs in place from ~/here; change it there.") {
+			!strings.HasPrefix(a.Rows[1].Text, "here cannot run: ") || !strings.HasSuffix(a.Rows[1].Text, "Its files are in ~/here; change them there.") {
 			t.Errorf("%s: %+v", name, a)
 		}
 		if len(w.left("notes")) != 0 || w.row("notes").Version != "1.0.0" {
@@ -214,7 +216,7 @@ func TestAnExtensionWithTheNameOfACommandStays(t *testing.T) {
 		put(t, lay, "extensions", extdir.Head("extensions", "1.0.0", "b")+lacks+`, "commands": [`+goes+`]}`, extform.Record{})
 	})
 	w.switched("sw-1", switchlog.CallerUpdate, switchlog.OutcomeDone, "extensions")
-	if a := w.after(); len(a.Rows) != 1 || a.Rows[0].Text != "extensions rests, since nestbox has a command of this name. Run 'nestbox extensions remove extensions', then add it again with --as <another name>." {
+	if a := w.after(); len(a.Rows) != 1 || a.Rows[0].Text != "extensions cannot run, since nestbox has a command of this name. Run 'nestbox extensions remove extensions', then add it again with --as <another name>." {
 		t.Errorf("%+v", a)
 	}
 }

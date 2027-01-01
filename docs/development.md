@@ -112,7 +112,8 @@ a run that goes on no more than `ExtChannelWindow` are on their way without that
 and nothing else does. The lines before the word of a run's end go at once, since they are no more than is kept.
 
 What crosses between nestbox and an extension keeps its form in the same way. `go/internal/manifest/testdata/manifests/`
-holds manifests of every interface number that is served, one for each capability of the current one;
+holds manifests of the interface that is served, one for each capability, and in `1/` some of the one before, from which
+nestbox still reads what the user agreed to;
 `go/internal/manifest/envelope/testdata/envelopes/` a sample of every envelope, and `examples/envelopes/` the same files
 for the authors of extensions. They change only by what is added to the contract. The envelopes are written with:
 
@@ -177,7 +178,7 @@ then open `http://127.0.0.1:8765/` and `http://127.0.0.1:8765/zh-TW/`, and `comm
   `install.sh` on GitHub Pages.
 - `docs/`: the generated reference documents, this file, `extensions.md`, the guide for writing an extension, and
   `extension-design.md`, the choices around it.
-- `examples/extensions/`: extensions to start from, `notes` (a shell script), `sample` (Python with a package), `post-report` (sends the report of the computer, with a small receiver) `jobs` (runs a script when a session sends it a message, and answers) and `relay` (carries messages to people and back, through a shared folder).
+- `examples/extensions/`: extensions to start from, `notes` (a shell script), `sample` (Python with a package), `post-report` (sends the report of the computer, with a small receiver), `jobs` (runs a script when a session sends it a message, and answers) and `relay` (carries messages to people and back, by a service with a channel and a shared folder).
 - `site/`: the product page and its reference pages.
 - `brand/`: the logo in its light, dark and scheme-following forms, the square mark and the web icons, used by the
   READMEs and the product page.
@@ -212,9 +213,10 @@ commit is on `main`; builds the four binaries with the Go version `go/go.mod` na
 program declares of the release (the oldest version that updates to it with the services running, the oldest whose
 data it converts, the forms of the stored files it reads, the executables' names and the lowest Claude Code it runs),
 and checks the build against it. Refused there are executables named `nestbox-<os>-<arch>`, since Nestbox 0.4.0 would
-take such a release, which does not convert its data; and a stored form that an earlier release cannot read, where
-`minimum_compatible` lets a host come from that release with its services running (its tag tells what it reads). The
-workflow then writes `SHA256SUMS`, with a line for each binary and one for `release.json`; signs it with the release
+take such a release, which does not convert its data; a stored form that an earlier release cannot read, where
+`minimum_compatible` lets a host come from that release with its services running (its tag tells what it reads); and a
+release to which the data of an earlier one, from 0.4.1 on, has no way: it does not convert that data, and no release
+between them leads to it. The workflow then writes `SHA256SUMS`, with a line for each binary and one for `release.json`; signs it with the release
 key kept as a secret of the `release` environment and verifies the signature with the public keys built into that
 commit; then creates a draft release titled "Nestbox vX.Y.Z", uploads the binaries, `release.json`, `SHA256SUMS` and
 `SHA256SUMS.sig`, publishes it as the latest release and checks that the tag points at the commit. Its last job

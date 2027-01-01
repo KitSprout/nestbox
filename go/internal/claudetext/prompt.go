@@ -1,8 +1,9 @@
 package claudetext
 
 import (
-	"regexp"
 	"strings"
+
+	"nestbox/internal/pattern"
 )
 
 // The tags Claude Code begins a prompt with that is not the user's: another
@@ -56,13 +57,13 @@ const (
 	wakeLead    = "Stop hook blocking error from command "
 )
 
-var woken = regexp.MustCompile(`(?s)^\s*<` + taskWrapper + `>\s*<summary>` + wakeSummary + `</summary>\s*</` + taskWrapper + `>\s*` +
+var woken = pattern.Late(`(?s)^\s*<` + taskWrapper + `>\s*<summary>` + wakeSummary + `</summary>\s*</` + taskWrapper + `>\s*` +
 	`<system-reminder>\s*` + wakeLead + `"[^"\n]*": (.*?)\s*</system-reminder>\s*$`)
 
 // Woken is what a hook wrote that woke the session (asyncRewake), where the prompt is
 // that and nothing else.
 func Woken(prompt string) (said string, ok bool) {
-	m := woken.FindStringSubmatch(prompt)
+	m := woken().FindStringSubmatch(prompt)
 	if m == nil {
 		return "", false
 	}

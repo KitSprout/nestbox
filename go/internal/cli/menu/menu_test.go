@@ -170,7 +170,7 @@ func TestACarriedRowIsShownWhereItIsPutDown(t *testing.T) {
 	m.Order(order("one", "two"), &Place{})
 	out := drawn()
 	out = out[strings.LastIndex(out, "The list"):]
-	for _, want := range []string{"  1  two · tail", "❯ 2  one · tail", "Row 1 is carried to place 2.", "↑↓ carry · Space put down · Esc put back"} {
+	for _, want := range []string{"  1  two · tail", "❯ 2  one · tail", "Row 1 moves to place 2.", "↑↓ move the row · Space put it here · Esc put it back"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}

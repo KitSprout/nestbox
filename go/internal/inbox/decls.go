@@ -92,7 +92,7 @@ const (
 	ReasonTargetAmbiguous = "target_ambiguous"
 	// ReasonExtensionRemoved: a reply to a message of an inbox extension
 	// that was removed.
-	ReasonExtensionRemoved = "extension_removed"
+	ReasonExtensionRemoved = messaging.ExtensionRemoved
 )
 
 // Settings keys of the inbox and of sending.
@@ -137,11 +137,13 @@ var (
 var (
 	codeFull = events.Define("inbox_full", events.Action, events.Brief("inbox full"),
 		events.Says("", "The inbox is full ({capacity} messages) and refuses new ones from sessions.",
-			"Run 'nestbox inbox' to handle some, or raise inbox.capacity."),
+			"Mark some read or delete them ('nestbox inbox' lists them), or raise inbox.capacity."),
 		events.Doc("The inbox holds inbox.capacity messages and refuses new ones from sessions, so sessions cannot send until room is made; it closes once the inbox holds fewer."))
 	codeRejected = events.Define("message_rejected", events.Record, events.Brief("message refused"),
 		events.Says("", "Message from {sender:address} to {target:address} refused ({reason}).", ""),
-		events.Doc("A message was refused at the inbox: out of scope, over the rate or size cap, the inbox full, or an unknown target."))
+		events.Says("more", "{more} more messages from {sender:address} were refused within that minute; they were only counted.", ""),
+		events.Says("one_more", "One more message from {sender:address} was refused within that minute; it was only counted.", ""),
+		events.Doc("A message was refused at the inbox: out of scope, over the rate or size cap, the inbox full, or an unknown target. Of one sender the first 20 in a minute are recorded one by one, with their text kept for `nestbox blocked`; one more event at its end says how many followed."))
 	codeRulesDisabled = events.Define("rules_disabled", events.Action, events.Brief("rule {rule} off"),
 		events.Says("", "Inbox rule {rule} names folder {folder}, which is not listed, so it is skipped.",
 			"Change it in config/rules.toml, then acknowledge this."),
@@ -283,7 +285,7 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Op{Name: OpClaim, Kind: decl.Action, Args: IDArgs{}, Reply: Row{},
 			Doc: "Take a message into the calling session, which has it from then on, whichever session it was for; it is unread again if the session is archived before that turn ended."},
 		decl.Op{Name: OpReassign, Kind: decl.Action, Args: ReassignArgs{}, Reply: WriteReply{},
-			Doc: "Hand a message over to another folder or session, within the sending scope; it becomes unread there."},
+			Doc: "Hand a message over to another folder or session, within the sending scope, or to an extension that takes it or a target of one; it becomes unread there."},
 		decl.Op{Name: OpSubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
 			Doc: "Ask for a change of the delivery lists that has messages come into the calling session; it waits for the user's yes."},
 		decl.Op{Name: OpUnsubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
@@ -303,7 +305,7 @@ func (*Module) Declare(d *decl.Decl) {
 		`,"way":` + waysSchema() + `,` +
 		`"content":{"enum":["full","one_line"],"description":"one_line: only how many there are and from whom."},` +
 		`"timing":{"type":"object","description":"With scheduled: {\"at\": \"18:00\"}, with days where wanted, or {\"every\": \"30m\"}."}},"required":["way"]}}},"required":["items"]}`)
-	outSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Which messages, such as {\"from\": \"docs\"}; left out: every item that names this session.","items":{"type":"object","properties":{` + matches + `}}}}}`)
+	outSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Which messages, such as [{\"from\": \"docs\"}]; left out: every item that names this session.","items":{"type":"object","properties":{` + matches + `}}}}}`)
 	d.Tool(
 		decl.Tool{Name: ToolList, Op: OpList, Command: "inbox", Confirm: decl.NoConfirm, Group: "inbox", Schema: listSchema, After: form.OfferOf,
 			Description: "List the inbox's unread and failed messages for this folder and for none, or another folder's, with their ids, senders and first words."},
@@ -315,8 +317,8 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"state":{"type":"string","enum":["read","unread"]}},"required":["id","state"]}`),
 			Description: "Mark an inbox message read, or unread to have it wait again."},
 		decl.Tool{Name: OpReassign, Op: OpReassign, Alone: "messages are handed over by the session that has them", Confirm: decl.NoConfirm, Group: "inbox",
-			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"to":{"type":"string","description":"A folder's short name or a session's address or id."}},"required":["id","to"]}`),
-			Description: "Hand an inbox message over to another folder or session."},
+			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"to":{"type":"string","description":"A folder's short name, a session's address or id, extension:<name>, or a target's address as inbox_targets gives it."}},"required":["id","to"]}`),
+			Description: "Hand an inbox message over to another folder or session, or to an extension that takes messages."},
 		decl.Tool{Name: OpSubscribe, Op: OpSubscribe, ServiceOnly: true, Alone: "a session asks for its own messages", Confirm: decl.Propose, Render: renderSubscribe, Group: "inbox", Schema: putSchema,
 			Description: "Have messages come into this session from now on, those that wait too, when the user asks for that: it changes nothing until the user says yes to changes_confirm."},
 		decl.Tool{Name: OpUnsubscribe, Op: OpUnsubscribe, ServiceOnly: true, Alone: "a session asks for its own messages", Confirm: decl.Propose, Render: renderSubscribe, Group: "inbox", Schema: outSchema,
@@ -332,7 +334,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Details: "A session can write to a folder or to another session on the same host. The message waits here, on " +
 				"disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and " +
 				"`answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no " +
-				"session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not " +
+				"session is certain for it, its session is archived or has ended, you put it off at the question, its turn ended early, its session did not " +
 				"say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is " +
 				"for. TEXT holds its title, where its sender gave it one, and its first words; `nestbox inbox read` shows " +
 				"all of it.\n\n" +

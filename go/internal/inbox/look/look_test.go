@@ -19,14 +19,14 @@ func wide(n int) string { return strings.Repeat("\u6587", n) }
 
 func TestAMessageWithEverythingThatCanStandThere(t *testing.T) {
 	t.Parallel()
-	m := Message{ID: "msg-1", Device: "laptop", Extension: "relay", Name: "Amy", Address: "person:amy", At: at, Title: "Where the pictures go",
+	m := Message{ID: "msg-1", Device: "laptop", Extension: "relay", Name: "Amy", Address: "person:amy", At: at, Group: "The\nteam\x07", Title: "Where the pictures go",
 		Answers: "Layout of chapter three", Labels: []string{"docs", "very urgent"}, Text: "At three.\nOr later.\n"}
-	want := "\U0001F4EC Inbox (laptop:relay)\nFrom: Amy\n  person:amy · 2026-12-30 15:53\nTitle: Where the pictures go\n" +
+	want := "\U0001F4EC Inbox (laptop:relay)\nFrom: Amy\n  person:amy · 2026-12-30 15:53\nGroup: The team\nTitle: Where the pictures go\n" +
 		"Reply: Layout of chapter three\n#docs #very-urgent\n\nAt three.\nOr later."
 	if got := Whole(m, most, rest); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
-	if got := strings.Join(Head(m, Limits{Bare: true}), "\n"); got != want[:strings.Index(want, "\nTitle")] || Whole(m, Limits{Width: 40, Bare: true}, rest) != got {
+	if got := strings.Join(Head(m, Limits{Bare: true}), "\n"); got != want[:strings.Index(want, "\nGroup")] || Whole(m, Limits{Width: 40, Bare: true}, rest) != got {
 		t.Errorf("of one that is not told:\n%s", got)
 	}
 }
@@ -71,6 +71,11 @@ func TestTheHeadKeepsToItsWidth(t *testing.T) {
 	if lines := Head(m, most); lines[5] != "Reply: "+wide(16) || lines[6] != "  "+wide(18)+"…" {
 		t.Errorf("the words answered: %q", lines[5:])
 	}
+	m.Group = wide(50)
+	if lines := Head(m, most); lines[4] != "Group: "+wide(16)+"…" {
+		t.Errorf("the group: %q", lines[4])
+	}
+	m.Group = ""
 	if lines := Head(m, Limits{}); lines[1] != "From: "+wide(30) || len(lines) != 6 {
 		t.Errorf("without a width: %q", lines)
 	}

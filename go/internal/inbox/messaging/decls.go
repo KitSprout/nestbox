@@ -131,10 +131,10 @@ func Declare(d *decl.Decl) {
 				`"title":` + titleSchema + `,` +
 				`"labels":{"type":"array","items":{"type":"string"},"description":"Labels the inbox rules match."},` +
 				`"expires":{"type":"string","description":"How long it stays valid: a duration such as 2h, or a time."}},"required":["text"]}`),
-			Description: "Send a message to another session, folder or extension on this host and learn when it comes in there."},
+			Description: "Send a message to another session, folder or extension on this host and learn when it comes in there; a message that came in is answered with inbox_reply, not with this."},
 		decl.Tool{Name: ToolReply, Op: OpReply, Alone: "messages are written by sessions", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema:      schema(`{"type":"object","properties":{"id":{"type":"string"},"text":{"type":"string"},"title":` + titleSchema + `},"required":["id","text"]}`),
-			Description: "Reply to an inbox message this session was sent, has or looked at; the reply reaches the sender's inbox."},
+			Description: "Answer an inbox message this session was sent, has or looked at; only this reaches the sender as the answer to it."},
 		decl.Tool{Name: ToolSentStatus, Op: OpSentStatus, ListedOnly: true, Alone: "it is about the messages of the session that asks", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema: schema(`{"type":"object","properties":{"id":{"type":"string","description":"One message of this session."},` +
 				`"since":{"type":"string","description":"A time or a duration back; default 24h."},"limit":{"type":"integer","description":"The most messages; default 20."}}}`),

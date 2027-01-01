@@ -17,15 +17,15 @@ import (
 func TestAddingSaysAndAsksWhatTheCapabilitiesDeclare(t *testing.T) {
 	m, err := manifest.Parse([]byte(extdir.Head("chat", "1.0.0", "b")+`,
 		"messages": {"send": "what others write", "subscribe": [{"kind": "message", "run": ["sh"]}, {"kind": "reply", "run": ["sh"]}]},
-		"inbox": {"kinds": ["person"], "sender": ["title", "device"]}, "report": {"every": "1h", "run": ["sh"]}, "service": {"run": ["sh"]}}`), "")
+		"inbox": {"schemes": [{"scheme": "person", "names": ["person", "people"]}], "sender": ["title", "device"]}, "report": {"every": "1h", "run": ["sh"]}, "service": {"run": ["sh"]}}`), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
 		"Sends messages into the inbox, for the folders you choose below: what others write",
 		"Gets from the inbox, by running its program: the messages sessions send to it and the replies to its own messages",
-		"Carries messages between this host and people elsewhere; Claude can write to them where its row allows.",
-		"Says of each sender: title, device",
+		"Carries messages between the sessions here and people; Claude can write to them where its row allows.",
+		"Says of each sender: name, device",
 		"Gets a report every 1h and sends it where it likes: ",
 		"A background service runs all the time and starts with nestbox.",
 	}
@@ -60,30 +60,34 @@ func TestAddingSaysAndAsksWhatTheCapabilitiesDeclare(t *testing.T) {
 }
 
 func TestAddingNamesTheCapabilitiesItPassesOver(t *testing.T) {
-	m, err := manifest.Parse([]byte(`{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["fetch", "messages"],
+	m, err := manifest.Parse([]byte(`{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["calendar"],
 		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}],
-		"messages": {"send": "each new article"}, "fetch": {"timing": {"every": "6h"}, "run": ["sh"]}}`), "")
+		"messages": {"send": "each new article"}, "calendar": {}}`), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var out strings.Builder
 	Describe(textfmt.New(&out, textfmt.Plain, 100), "feeds", extform.Source{Kind: extform.FromFolder}, m, nil, "~/feeds", "",
 		func(c manifest.Command) string { return c.Name })
-	if !strings.Contains(out.String(), "\nPassed over: messages and fetch, which this version of nestbox does not run\nPermissions: none needed\n") {
+	if !strings.Contains(out.String(), "\nPassed over: calendar, which this version of nestbox does not run\nPermissions\n") {
 		t.Errorf("add shows:\n%s", out.String())
 	}
 }
 
 // The lines of interface 2, which are shown once its capabilities are run.
 func TestThePermissionsOfInterface2(t *testing.T) {
-	m := &manifest.Manifest{Interface: 2, Messages: &manifest.Messages{Subscribe: []manifest.Take{{Kind: manifest.TakesEvent}}},
+	m := &manifest.Manifest{Interface: 2, Messages: &manifest.Messages{Subscribe: []manifest.Take{{Kind: manifest.TakesState}, {Kind: manifest.TakesEvent}}},
 		Inbox: &manifest.Inbox{Schemes: []manifest.Scheme{{Scheme: "person", Names: []string{"person", "people"}}, {Scheme: "team", Names: []string{"team", "teams"}}}},
 		Fetch: &manifest.Fetch{}}
 	m.Fetch.Timing.Every = manifest.ReportFloor
-	want := []string{"Gets from the inbox, by running its program: events of nestbox",
+	want := []string{"Gets from the inbox: how its own messages stand and events of nestbox",
 		"Carries messages between the sessions here and people and teams; Claude can write to them where its row allows.",
 		"Runs by itself every 5m to look for messages."}
 	if got := extform.Permissions(m); !slices.Equal(got, want) {
 		t.Errorf("permissions:\n%s", strings.Join(got, "\n"))
+	}
+	m.Messages.Subscribe[1].Run = []string{"sh"}
+	if got := extform.Permissions(m)[0]; got != "Gets from the inbox, by running its program: how its own messages stand and events of nestbox" {
+		t.Errorf("with a run: %s", got)
 	}
 }

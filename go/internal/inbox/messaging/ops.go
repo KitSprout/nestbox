@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,9 +73,58 @@ const (
 	MaybeReceived = "maybe_received"
 )
 
-// unclaimed are the reasons in words.
-var unclaimed = map[string]string{BrokenOff: "broken off", PutOff: "put off", MaybeReceived: "maybe received", "needs_session": "needs session",
-	"session_gone": "session gone", "open_failed": "open failed", "waiting": "waiting for long"}
+// Reason is why nobody has an unread message: the word that a list has for it, what that
+// means and what the user can do, as they are told it; and both for the session that sent it.
+type Reason struct{ Word, Means, Todo, sender string }
+
+// Reasons are the reasons in words, by the word that JSON has.
+var Reasons = map[string]Reason{
+	"needs_session": {"needs session", "no session is named for it.", "Ask for it in the session that should take it.",
+		"no session is named for it; the user can ask for it in the session that should take it"},
+	"session_gone": {"session gone", "its session is archived or has ended.", "Ask for it in another session.",
+		"its session%s is archived or has ended; the user can ask for it in another session"},
+	PutOff: {"put off", "you chose Later.", "Ask for it in its session.",
+		"the user chose Later when asked about it; they can ask for it in its session%s"},
+	"open_failed": {"open failed", "no new session could be opened.", "Ask for it in any session.",
+		"no new session could be opened for it; the user can ask for it in any session"},
+	BrokenOff: {"broken off", "its turn ended early; part of it may be done.", "Ask in its session, or in another if it is archived or has ended.",
+		"the turn that had it ended early, so part of it may be done; the user can ask in its session%s, or in another if that is archived or has ended"},
+	MaybeReceived: {"maybe received", "it was sent, but its session did not report it.", "Ask there.",
+		"it was given to its session%s, which did not report it; the user can ask there"},
+	reasonWaiting: {"waiting for long", "", "", ""},
+}
+
+const reasonWaiting = "waiting"
+
+// The codes of these reasons.
+const (
+	ExtensionRemoved = "extension_removed"
+	NoLongerTaken    = "no_longer_taken" // no entry of the extension's manifest takes it
+)
+
+// failures are the reasons of nestbox's own for which an extension was not given a
+// message, by their codes, in words.
+var failures = map[string]string{
+	ExtensionRemoved: "the extension was removed",
+	NoLongerTaken:    "the extension takes no such message any more",
+}
+
+// FailedText is why a message failed in words: that of a code, or what the extension said.
+func FailedText(reason string) string { return cmp.Or(failures[reason], reason) }
+
+// FailedCode is the code of a reason that an earlier version wrote in words; any other is
+// as it is.
+func FailedCode(reason string) string {
+	for code, text := range failures {
+		if reason == text {
+			return code
+		}
+	}
+	if reason == "the extension takes no messages any more" {
+		return NoLongerTaken
+	}
+	return reason
+}
 
 // Unclaimed is why no session gets a message by itself any more, the session that
 // this is about, and since when.
@@ -84,13 +134,27 @@ type Unclaimed struct {
 	Since   time.Time `json:"since" doc:"since when"`
 }
 
-// Text says it in words, session naming the session it is about.
-func (u Unclaimed) Text(session string) string {
-	how := unclaimed[u.Reason]
+// forSender says it to the session that sent the message, session naming the one it is about.
+func (u Unclaimed) forSender(session string) string {
 	if u.Session == "" || session == "" {
-		return how
+		session = ""
+	} else {
+		session = " (" + session + ")"
 	}
-	return how + " (" + session + ")"
+	return strings.Replace(Reasons[u.Reason].sender, "%s", session, 1)
+}
+
+// Tells says it to the user: the word, what it means, the session and since when, and what
+// can be done.
+func (u Unclaimed) Tells(session string, zone *time.Location) string {
+	r, about := Reasons[u.Reason], "since "+textfmt.Time(u.Since, zone)
+	if u.Reason == reasonWaiting {
+		return r.Word + ", so unclaimed " + about + "."
+	}
+	if u.Session != "" && session != "" {
+		about = session + ", " + about
+	}
+	return r.Word + ": " + strings.TrimSuffix(r.Means, ".") + " (" + about + "). " + r.Todo
 }
 
 // Entry is what the inbox keeps of a message, as far as sending, replying and
@@ -109,6 +173,8 @@ type Entry struct {
 	// SenderID is what a reply is sent to: the sending session's id, or an
 	// extension's address; empty for nestbox.
 	SenderID string
+	// Extension is the one that sent it or brought it in; "" for none.
+	Extension string
 	// Target of the message: its type, folder and session.
 	TargetType, TargetFolder, TargetSession string
 	// Session is the session that has the message, Looked those that looked at it,
@@ -164,6 +230,7 @@ type StatusReply struct {
 	Rows      []SentRow `json:"rows"`
 	Refused   []Refused `json:"refused"`
 	refused   int       // of all of them
+	counted   int       // refused beyond those that are recorded one by one
 	entries   []Entry
 }
 
@@ -346,7 +413,7 @@ func (s *Service) send(call *core.Call, a SendArgs) {
 		call.Reply(fmt.Sprintf("Not supported yet: %s is on another host, and nestbox carries messages on one host only. "+
 			"The message was kept as %s and is not delivered.", a.To, r.ID))
 	default:
-		call.Reply(fmt.Sprintf("Message %s sent to %s; delivery: %s%s.", r.ID, orHost(a.To), r.Delivery, deliveryNote(r.Next)) + answerNote(r.ReplyNext, from.Hand))
+		call.Reply(fmt.Sprintf("Message %s sent to %s: %s.", r.ID, orHost(a.To), r.Next.Says(time.Local)) + answerNote(r.ReplyNext, from.Hand))
 	}
 }
 
@@ -378,7 +445,7 @@ func (s *Service) sendAll(call *core.Call, from Sender, targets []string, a Send
 			fmt.Fprintf(&b, "%s to %s: not supported yet, kept and not delivered (another host)\n", r.ID, targets[i])
 			continue
 		}
-		fmt.Fprintf(&b, "%s to %s; delivery: %s%s.\n", r.ID, orHost(targets[i]), r.Delivery, deliveryNote(r.Next))
+		fmt.Fprintf(&b, "%s to %s: %s.\n", r.ID, orHost(targets[i]), r.Next.Says(time.Local))
 	}
 	// Whether an answer comes in here can differ by who gives it.
 	notes := map[string][]string{}
@@ -407,9 +474,6 @@ func orHost(to string) string {
 	return to
 }
 
-// deliveryNote says what becomes of a message just written.
-func deliveryNote(n *extform.Next) string { return " (" + n.Says(time.Local) + ")" }
-
 // answerNote says whether an answer comes into the session that sent.
 func answerNote(n *extform.Next, hand bool) string {
 	if n != nil && hand {
@@ -422,7 +486,7 @@ func answerNote(n *extform.Next, hand bool) string {
 		}
 		switch n.What {
 		case extform.NextTurn:
-			return " An answer comes in here at the user's next turn."
+			return " An answer comes in here with the user's next message."
 		case extform.NextNow:
 			return " An answer comes in here as soon as this session can take it."
 		case extform.NextAt:
@@ -436,7 +500,7 @@ func answerNote(n *extform.Next, hand bool) string {
 	if hand {
 		return waits
 	}
-	return waits + ` Only if the user wants answers to come in here: inbox_subscribe with {"kind": "reply", "way": "next_turn"}.`
+	return waits + ` Only if the user wants answers to come in here: inbox_subscribe with {"items": [{"kind": "reply", "way": "next_turn"}]}.`
 }
 
 // mayReply says whether a session may reply to a message: the
@@ -497,11 +561,11 @@ func (s *Service) replyTo(call *core.Call, a ReplyArgs, from Sender) {
 		call.Reply(r)
 		return
 	}
-	if name, ok := extform.Named(e.SenderID); ok && r.Next == nil {
+	if name := e.Extension; name != "" && r.Next == nil {
 		call.Reply(fmt.Sprintf("Reply %s to %s, in reply to %s, is kept in the inbox; extension %s takes no such reply.", r.ID, core.Address(s.c, e.From), a.ID, name))
 		return
 	}
-	call.Reply(fmt.Sprintf("Reply %s sent to %s, in reply to %s; delivery: %s%s.", r.ID, core.Address(s.c, e.From), a.ID, r.Delivery, deliveryNote(r.Next)))
+	call.Reply(fmt.Sprintf("Reply %s sent to %s, in reply to %s: %s.", r.ID, core.Address(s.c, e.From), a.ID, r.Next.Says(time.Local)))
 }
 
 func (s *Service) sentStatus(call *core.Call) {
@@ -557,7 +621,7 @@ func (s *Service) status(call *core.Call, a StatusArgs, from Sender) {
 			call.FailErr(err)
 			return
 		}
-		reply.Refused, reply.refused = s.refusals(from, since, limit)
+		reply.Refused, reply.refused, reply.counted = s.refusals(from, since, limit)
 	}
 	if call.Tool != "" {
 		call.Reply(statusText(reply, func(a string) string { return core.Address(s.c, a) }))
@@ -575,22 +639,26 @@ func (s *Service) status(call *core.Call, a StatusArgs, from Sender) {
 }
 
 // refusals are the messages of the sender the inbox refused since a time,
-// read from the events that record them.
-func (s *Service) refusals(from Sender, since time.Time, limit int) (out []Refused, total int) {
+// read from the events that record them; counted are those of which only the number is.
+func (s *Service) refusals(from Sender, since time.Time, limit int) (out []Refused, total, counted int) {
 	evs, err := s.c.Events().List(context.Background(), true)
 	if err != nil {
-		return nil, 0
+		return nil, 0, 0
 	}
 	for _, e := range slices.Backward(evs) {
 		who := e.Fields["sender"]
 		if e.Code != rejectedCode || who != from.Address && who != from.ID || e.Started.Before(since) {
 			continue
 		}
+		if more, _ := strconv.Atoi(e.Fields["more"]); more > 0 {
+			counted += more
+			continue
+		}
 		if total++; len(out) < limit {
 			out = append(out, Refused{At: e.Started, To: e.Fields["target"], Reason: e.Fields["reason"]})
 		}
 	}
-	return out, total
+	return out, total, counted
 }
 
 // statusWords is how many characters of a message the sender's view shows.
@@ -598,7 +666,7 @@ const statusWords = 40
 
 // statusText is the sender's view as text.
 func statusText(r StatusReply, address func(string) string) string {
-	if len(r.entries) == 0 && len(r.Refused) == 0 {
+	if len(r.entries) == 0 && len(r.Refused) == 0 && r.counted == 0 {
 		return "No sent messages to show.\n"
 	}
 	var b strings.Builder
@@ -617,6 +685,9 @@ func statusText(r StatusReply, address func(string) string) string {
 	}
 	if more := r.refused - len(r.Refused); more > 0 {
 		fmt.Fprintf(&b, "... %d more refused (a higher limit shows them)\n", more)
+	}
+	if r.counted > 0 {
+		fmt.Fprintf(&b, "... %d more refused, too many in a minute to be recorded one by one\n", r.counted)
 	}
 	return b.String()
 }
@@ -644,18 +715,18 @@ func stateText(e Entry, address func(string) string) string {
 	case e.State == "answered":
 		s = "read"
 	case e.State == "unclaimed" && e.Next == nil:
-		s = "unread, unclaimed: " + e.Unclaimed.Text(address(e.sessionName(e.Unclaimed.Session))) + "; it waits in the inbox until somebody takes it"
+		s = "unread: " + e.Unclaimed.forSender(address(e.sessionName(e.Unclaimed.Session)))
 	case e.State == "unclaimed":
-		s = "unread, unclaimed: " + e.Unclaimed.Text("") + "; " + e.Next.Says(time.Local)
+		s = "unread, " + Reasons[e.Unclaimed.Reason].Word + "; " + e.Next.Says(time.Local)
 	case e.State == "unread":
 		s = "unread; " + e.Next.Says(time.Local)
 	case e.State == "failed":
-		s = "failed, the extension could not take it: " + e.Reason
+		s = "failed, the extension could not take it: " + FailedText(e.Reason)
 	default:
 		s = e.State
 	}
 	if e.Remote != nil {
-		s += "; at the person: " + e.Remote.State
+		s += "; delivery: " + e.Remote.State
 		if e.Remote.Note != "" {
 			s += " (" + e.Remote.Note + ")"
 		}

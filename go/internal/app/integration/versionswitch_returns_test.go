@@ -2,13 +2,13 @@ package integration
 
 import (
 	"database/sql"
-	"fmt"
 	"os"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/fsx"
 	"nestbox/internal/switchlog"
 )
@@ -20,7 +20,7 @@ import (
 func TestASwitchThatIsCutOffOrFailsGivesTheDataBackByteForByte(t *testing.T) {
 	scenario(t)
 	o := newOlder(t, "web")
-	addCI(t, o)
+	addCI(t, o, extdir.Interface)
 	o.sys.down()
 	o.plantFormOne()
 	want := o.stored()
@@ -143,7 +143,7 @@ func TestASwitchThatIsCutOffOrFailsGivesTheDataBackByteForByte(t *testing.T) {
 				t.Errorf("the detail is %q, want %q in it", r.Detail, c.detail)
 			}
 			o.asBefore(c.name, saved)
-			said := fmt.Sprintf("nestbox %s (the switch to %s failed: %s, %s)\n", oldVersion, newVersion, c.stage, c.code)
+			said := "nestbox " + oldVersion + " " + failedAt(c.stage, c.code) + "\n"
 			if r := o.command("version"); !strings.HasPrefix(r.stdout, said) {
 				t.Errorf("version says %q, want %q", r.stdout, said)
 			}
@@ -231,7 +231,7 @@ func TestTheVersionBeforeTellsWhyASwitchDidNotSucceed(t *testing.T) {
 				t.Errorf("%s: the events do not say %q:\n%s", what, w, said)
 			}
 		}
-		if r := o.command("version"); !strings.Contains(r.stdout, fmt.Sprintf("(the switch to %s failed: %s, %s)", newVersion, stage, code)) {
+		if r := o.command("version"); !strings.Contains(r.stdout, failedAt(stage, code)) {
 			t.Errorf("%s: version says %s", what, r)
 		}
 		if s := o.inboxState(waiting); s != "unclaimed" {
@@ -251,7 +251,7 @@ func TestTheVersionBeforeTellsWhyASwitchDidNotSucceed(t *testing.T) {
 	o.usualPace()
 	o.sys.up()
 	o.wantResult(j.ID, switchlog.OutcomeReturned, "keeper", "cut_off")
-	tells("a kill between the versions", "keeper", "cut_off", "was cut off at its stage keeper")
+	tells("a kill between the versions", "keeper", "cut_off", "was cut off while restarting nestbox on it")
 	if alive(stopped) {
 		t.Error("the service of before the kill still runs")
 	}
@@ -261,7 +261,7 @@ func TestTheVersionBeforeTellsWhyASwitchDidNotSucceed(t *testing.T) {
 	j = o.prepare(nil)
 	o.handOver()
 	o.wantResult(j.ID, switchlog.OutcomeReturned, "convert", "no_space")
-	tells("a full disk", "convert", "no_space", "failed at its stage convert (no_space)")
+	tells("a full disk", "convert", "no_space", "failed while changing the stored data (no space)")
 	o.sameServices("after a full disk")
 	o.steerSwitch("")
 
@@ -273,7 +273,7 @@ func TestTheVersionBeforeTellsWhyASwitchDidNotSucceed(t *testing.T) {
 	j = o.prepare(nil)
 	o.handOver()
 	o.wantResult(j.ID, switchlog.OutcomeReturned, "start", "start_failed")
-	tells("a version on which nothing comes online", "start", "start_failed", "failed at its stage start (start_failed)")
+	tells("a version on which nothing comes online", "start", "start_failed", "failed while starting it (start failed)")
 	if err := os.Remove(o.refuse()); err != nil {
 		t.Fatal(err)
 	}

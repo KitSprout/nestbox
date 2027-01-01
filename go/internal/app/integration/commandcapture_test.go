@@ -38,7 +38,7 @@ type capRun struct {
 	exit []int
 	// empty says the run may print nothing.
 	empty bool
-	// settle waits, after the run, until the warden answers again (a run that
+	// settle waits, after the run, until the next warden answers (a run that
 	// restarts it).
 	settle bool
 	// columns, when set, is the width of the terminal window of this run.
@@ -192,24 +192,38 @@ func capTable() []capForm {
 		{name: "blocked", runs: join(both("blocked"), both("blocked", "--since", "1d", "--until", "1h"))},
 		// No extension of the staged host sends messages, so each is refused.
 		{name: "api send", runs: []capRun{
-			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--to", "entry",
-				"--reply-to", "none", "--id", "build-1", "--title", "The build", "--label", "ci", "--expires", "1h", "--handling", "data"),
-			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--json"),
-			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "hi", "--person", `{"name": "amy"}`)}},
+			failing([]int{exitNotHere}, "api", "send", "--extension", "notes", "--text", "the build failed", "--to", "entry",
+				"--title", "The build", "--label", "ci", "--handling", "data"),
+			failing([]int{exitUsage}, "api", "send", "--from", "notes", "--text", "the build failed"),
+			failing([]int{exitNotHere}, "api", "send", "--extension", "notes", "--text", "hi", "--source-msg-id", "build-1", "--expires-at", "1h", "--from", "person:amy",
+				"--sender", `{"title": "Amy"}`, "--group", "team"),
+			failing([]int{exitNotHere}, "api", "send", "--extension", "notes", "--text", "hi", "--reply-to", "none", "--json")}},
+		{name: "api status-of", runs: []capRun{failing([]int{exitNotHere}, "api", "status-of", "--message-id", "msg-nosuch", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "status-of", "--source-msg-id", "build-1", "--extension", "notes", "--json")}},
+		{name: "api inbox-list", runs: []capRun{failing([]int{exitNotHere}, "api", "inbox-list", "--state", "unread", "--from", "web", "--all", "--since", "1d", "--until", "1h", "--limit", "5", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "inbox-list", "--state", "unread", "--from", "web", "--all", "--since", "1d", "--until", "1h", "--limit", "5", "--extension", "notes", "--json")}},
+		{name: "api inbox-read", runs: []capRun{failing([]int{exitNotHere}, "api", "inbox-read", "--message-id", "msg-nosuch", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "inbox-read", "--message-id", "msg-nosuch", "--extension", "notes", "--json")}},
+		{name: "api inbox-claim", runs: []capRun{failing([]int{exitNotHere}, "api", "inbox-claim", "--message-id", "msg-nosuch", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "inbox-claim", "--message-id", "msg-nosuch", "--extension", "notes", "--json")}},
+		{name: "api inbox-mark", runs: []capRun{failing([]int{exitNotHere}, "api", "inbox-mark", "--message-id", "msg-nosuch", "--state", "read", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "inbox-mark", "--message-id", "msg-nosuch", "--state", "read", "--extension", "notes", "--json")}},
+		{name: "api inbox-reassign", runs: []capRun{failing([]int{exitNotHere}, "api", "inbox-reassign", "--message-id", "msg-nosuch", "--to", "web", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "inbox-reassign", "--message-id", "msg-nosuch", "--to", "web", "--extension", "notes", "--json")}},
+		{name: "api inbox-reply", runs: []capRun{failing([]int{exitNotHere}, "api", "inbox-reply", "--message-id", "msg-nosuch", "--title", "Re", "--text", "ok", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "inbox-reply", "--message-id", "msg-nosuch", "--title", "Re", "--text", "ok", "--extension", "notes", "--json")}},
 		{name: "api config", runs: []capRun{failing([]int{exitNotHere}, "api", "config", "--extension", "notes"),
 			failing([]int{exitNotHere}, "api", "config", "--extension", "notes", "--json"), failing([]int{exitUsage}, "api", "config", "--colour")}},
 		{name: "api ack", runs: []capRun{failing([]int{exitNotHere}, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "later", "--reason", "no route"),
 			failing([]int{exitNotHere}, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "done", "--json"),
 			failing([]int{exitUsage}, "api", "ack", "--extension", "notes", "--id", "rep-1")}},
+		{name: "api poll", runs: []capRun{failing([]int{exitNotHere}, "api", "poll", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "poll", "--extension", "notes", "--wait", "1s", "--limit", "2", "--json"), failing([]int{exitUsage}, "api", "poll", "--limit", "33")}},
 		{name: "api targets", runs: []capRun{failing([]int{exitNotHere}, "api", "targets", "--extension", "notes", "--scheme", "person", "--targets", "[]"),
 			failing([]int{exitNotHere}, "api", "targets", "--extension", "notes", "--scheme", "person", "--targets", "[]", "--json")}},
-		{name: "api people", runs: []capRun{failing([]int{exitNotHere}, "api", "people", "--from", "notes"),
-			failing([]int{exitNotHere}, "api", "people", "--from", "notes", "--json")}},
 		{name: "api progress", runs: []capRun{
-			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "delivered"),
-			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "read", "--json"),
-			failing([]int{exitNotHere}, "api", "progress", "--from", "notes", "--id", "msg-nosuch", "--state", "delivered", "--note", "seen"),
-			failing([]int{exitNotHere}, "api", "progress", "--from", "notes", "--id", "msg-nosuch", "--state", "read", "--json")}},
+			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "delivered", "--note", "seen"),
+			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "read", "--json")}},
 		{name: "changes", runs: join(both("changes"), levels("changes", "--all"), []capRun{plain("changes", "-q"), plain("changes", "--limit", "1")})},
 		{name: "changes show", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"changes", "show", s.chgShow} }),
@@ -266,6 +280,13 @@ func capTable() []capForm {
 			lazy(fixed("extensions", "set", "notes"), onTerm, answers(menuDown, menuDown, menuDown+" "+menuDown+" ", menuDown)),
 			failing([]int{exitNotHere}, "extensions", "set", "notes", "--json"),
 			termExit([]int{exitError}, "extensions", "set", "nosuch")}},
+		{name: "extensions start", runs: []capRun{termExit([]int{exitError}, "extensions", "start", "notes"),
+			termExit([]int{exitError}, "extensions", "start", "notes", "--json"),
+			failing([]int{exitNotHere}, "extensions", "start", "notes")}},
+		{name: "extensions stop", runs: []capRun{termExit([]int{exitError}, "extensions", "stop", "notes"),
+			termExit([]int{exitError}, "extensions", "stop", "nosuch"),
+			termExit([]int{exitError}, "extensions", "stop", "notes", "--json"),
+			failing([]int{exitNotHere}, "extensions", "stop", "notes")}},
 		{name: "extensions remove", runs: []capRun{term("extensions", "remove", "notes"),
 			term("extensions", "remove", "work-notes", "--json"),
 			failing([]int{exitNotHere}, "extensions", "remove", "notes")}},

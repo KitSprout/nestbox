@@ -172,6 +172,9 @@ func (t *texter) host() {
 			ls = append(ls, line{x.label, t.silent(x.path)})
 		default:
 			said := x.says(t, v, in)
+			if l := kindOf(in).LastSwitch; strings.HasSuffix(x.path, ".last_switch") && l != nil {
+				x.label = strings.Replace(x.label, "switch", textfmt.SwitchWord(l.From, l.To), 1)
+			}
 			for i, s := range said {
 				if i == len(said)-1 {
 					s += t.readNote(x.path)
@@ -219,7 +222,7 @@ var hostLines = []hostValue{
 	{"Last Claude Code switch", "claude_code.last_switch", (*texter).switched},
 	{"Claude Code lacks", "claude_code.missing", func(_ *texter, v any, _ map[string]any) (out []string) {
 		for _, m := range list(v) {
-			out = append(out, str(obj(m)["what"])+"; "+str(obj(m)["instead"]))
+			out = append(out, str(obj(m)["what"])+", so "+str(obj(m)["instead"]))
 		}
 		return out
 	}},

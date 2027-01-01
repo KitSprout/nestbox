@@ -19,12 +19,10 @@ type Handing struct {
 	// Needs is the capability it is for: while that is passed over, it waits.
 	Needs string
 	Entry func(m *manifest.Manifest) (run []string, limit time.Duration, refused string)
-	// Input is what its program reads on standard input. Form, where it is set, makes that
-	// for the interface that the manifest is written for.
-	Input []byte
-	Form  func(number int) ([]byte, error)
-	// Item are the variables that tell of an item, by their names after
-	// NESTBOX_EXT_ITEM_.
+	// Form makes what its program reads on standard input.
+	Form func() ([]byte, error)
+	// Item are the variables that tell of an item, by their names after NESTBOX_EXT_ITEM_;
+	// nil for none.
 	Item map[string]string
 	// Words are the first words of nestbox's own commands: one that has such a name rests.
 	Words []string
@@ -47,7 +45,11 @@ type Outcome struct {
 	End    End
 	Reason string
 	// Unready: nothing was run, since the extension cannot be run now.
-	Unready bool
+	// Elsewhere: it could be, and takes this otherwise than by a program that is run for it.
+	Unready, Elsewhere bool
+	// Never: it was given back without the extension having had the chance to say anything,
+	// as when nestbox stopped its background service. It counts as never given.
+	Never bool
 }
 
 // Said is the outcome as the contract has it, of a thing that the extension still takes.

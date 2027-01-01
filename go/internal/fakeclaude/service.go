@@ -98,7 +98,8 @@ type Service struct {
 // <Dir>/<service pid>/open.<name>: the service starts one with a new id and
 // writes the id to open.<name>.id; that session's folder, for its
 // requests, is <Dir>/<service pid>/<id>. A file named archive in a
-// session's folder archives it as from the app.
+// session's folder archives it as from the app; one named not-found has it
+// end as one that the backend has no more.
 type Session struct {
 	// Dir holds one folder per service, named by the service's process id.
 	Dir string `json:"dir"`
@@ -315,9 +316,15 @@ func (s *service) startSession(dir, id string, resume bool) {
 			}
 		}
 		s.mu.Unlock()
+		if code == exitNotFound && id != "" {
+			appendLines(s.debugFile, exitStatus(id, "failed", duration(clock.Real().Now().Sub(r.start))), fill("session_cannot_start/exited"))
+		}
 		r.done <- code
 	}()
 }
+
+// exitNotFound is the exit code of a session that the backend has no more.
+const exitNotFound = 1
 
 // live is the number of the service's sessions running.
 func (s *service) live() int {

@@ -162,21 +162,32 @@ const Elsewhere = "nestbox: the messages this question was about cannot be broug
 	"or belong to another account than the one in use now. " +
 	"Say so in one short line and end the turn."
 
-// Ask has the session of the folder ask about n messages of the senders.
-func Ask(folder string, n int, senders string) string {
-	many, waits, them, they := "messages", "wait", "them", "they wait"
+// Ask has the session ask about n messages of the senders; with onlyTold Claude is given no
+// more of them than their number and who wrote.
+func Ask(n int, senders string, onlyTold bool) string {
+	many, wait, them, come := "messages", "wait", "them", "They come into this conversation now."
 	if n == 1 {
-		many, waits, them, they = "message", "waits", "it", "it waits"
+		many, wait, them, come = "message", "waits", "it", "It comes into this conversation now."
+	}
+	waits := "They wait in the inbox until you ask for them here."
+	if n == 1 {
+		waits = "It waits in the inbox until you ask for it here."
+	}
+	switch {
+	case onlyTold && n == 1:
+		come = "Claude is told only that there is one and from whom."
+	case onlyTold:
+		come = "Claude is told only how many there are and from whom."
 	}
 	return fmt.Sprintf(fromNestbox+"%d %s "+
 		"for this session %s in the inbox. Ask the user whether to bring %s in: call %s once, before anything else and "+
 		"without other text, with the header \"Inbox\", the question \"%s\" "+
-		"and exactly two options: \"%s\" (the messages come into this conversation and are handled) "+
-		"and \"%s\" (%s in the inbox until you ask for %s here). Do nothing else before the answer. On \"%s\" the messages follow with the "+
-		"answer; when none follow, say so in one line, and that they come in at the user's next turn. On \"%s\", or when the "+
+		"and exactly two options, in these words: \"%s\" with the description \"%s\", "+
+		"and \"%s\" with the description \"%s\" Do nothing else before the answer. On \"%s\" the messages follow with the "+
+		"answer; when none follow, say so in one line, and that they come in with the user's next message here. On \"%s\", or when the "+
 		"question is skipped or closed, end the turn with one short line. Other words typed as the answer are the user's: do "+
-		"what they say.", n, many, waits, them, line.Tool, line.Text(folder, n, senders),
-		line.Bring, line.Later, they, them, line.Bring, line.Later)
+		"what they say.", n, many, wait, them, line.Tool, line.Text(n, senders),
+		line.Bring, come, line.Later, waits, line.Bring, line.Later)
 }
 
 // Text is the text for a case.
@@ -193,7 +204,7 @@ func Text(w reach.Words) string {
 	case reach.Elsewhere:
 		return Elsewhere
 	case reach.Asking:
-		return Ask(w.Folder, w.Messages, w.Senders)
+		return Ask(w.Messages, w.Senders, w.OnlyTold)
 	}
 	return Ignore
 }

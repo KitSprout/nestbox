@@ -108,7 +108,7 @@ func (f Facts) Saves(c change.ListChange, idle func(items.Item) string) []string
 			}
 			as, _ := f.comesAs(next)
 			if !all && next.Way != items.Manual {
-				say("By the next item, " + lower(as.Statement()))
+				say(thenCounts + lower(as.Statement()))
 			}
 			if way, _ := items.WayOf(as.Way); way.Alone {
 				say(f.spends(as))

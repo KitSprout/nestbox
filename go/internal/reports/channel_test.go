@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/coretest"
 	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
@@ -22,7 +21,7 @@ var ship = ipc.Extension("ship")
 // service takes the report on its channel; run is a program for it beside.
 func channelled(t *testing.T, run string, off bool) *world {
 	t.Helper()
-	w := &world{t: t, given: map[string][]reportdoc.Report{}, orgs: map[string]string{"org-w": "work"},
+	w := &world{t: t, given: map[string][]report{}, orgs: map[string]string{"org-w": "work"},
 		ends: func(string) extform.Outcome { return extform.Outcome{End: extform.Done} }}
 	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}, HostClock: true}, w, coretest.Extensions(), &fresh{w})
 	w.Settle()

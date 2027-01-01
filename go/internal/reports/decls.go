@@ -76,7 +76,7 @@ func (*Module) Declare(d *decl.Decl) {
 	sinceFlag := decl.Flag{Name: "since", Value: "time", Doc: "from this time or this long ago on; a day without it"}
 	d.Command(
 		decl.Command{Name: "report", Brief: "show the report of this host", JSON: Shown{},
-			JSONNote: "An extension of interface 2 is given the same fields, in an envelope. `schema` is the number of that contract, within which " +
+			JSONNote: "An extension is given the same fields, in an envelope. `schema` is the number of that contract, within which " +
 				"fields are only added; `every` is null here. What a report has under a key replaces all that was kept of the same host under that key.",
 			Examples: []decl.Example{
 				{Line: "nestbox report", Doc: "See what an extension with a report would be given now."},

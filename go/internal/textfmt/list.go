@@ -67,9 +67,13 @@ func (r ListText) shown(l *decl.List, obj map[string]json.RawMessage, rows []map
 				r.Out.Line(0, 2, p)
 			}
 		}
-		if row := footerRow(l, rows); l.Footer.Text != "" && row != nil {
+		if row, n := footerRow(l, rows); l.Footer.Text != "" && row != nil {
 			id := r.cell(row[listKey(l)], decl.Column{})
-			h := l.Footer.HintAt(id)
+			h := l.Footer
+			if n > 1 && l.FooterMany.Text != "" {
+				h = l.FooterMany
+			}
+			h = h.HintAt(id)
 			h.Text = strings.ReplaceAll(h.Text, "<id>", id)
 			r.Out.Do(h)
 		}
@@ -328,14 +332,8 @@ func leftFrom(until, from json.RawMessage, past string) string {
 
 // footerRow is the first row the line under a table is printed for: the
 // first row, or when the list says when, the first that holds the members it
-// names; nil prints no line.
-func footerRow(l *decl.List, rows []map[string]json.RawMessage) map[string]json.RawMessage {
-	if len(l.FooterWhen) == 0 {
-		if len(rows) > 0 {
-			return rows[0]
-		}
-		return nil
-	}
+// names; nil prints no line. n is how many rows it is for.
+func footerRow(l *decl.List, rows []map[string]json.RawMessage) (first map[string]json.RawMessage, n int) {
 	for _, row := range rows {
 		match := true
 		for k, v := range l.FooterWhen {
@@ -344,11 +342,14 @@ func footerRow(l *decl.List, rows []map[string]json.RawMessage) map[string]json.
 				match = false
 			}
 		}
-		if match {
-			return row
+		if !match {
+			continue
+		}
+		if n++; n == 1 {
+			first = row
 		}
 	}
-	return nil
+	return first, n
 }
 
 // keyColumns are the indexes of the columns a narrow window never cuts: the

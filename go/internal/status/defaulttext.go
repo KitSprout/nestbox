@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/decl"
 	"nestbox/internal/textfmt"
 )
@@ -232,17 +233,20 @@ func hostLine(d Doc) string {
 		parts = append(parts, "keeper "+unknownFrom(d, "keeper"))
 	}
 	inbox, extensions := obj(m["inbox"]), obj(m["extensions"])
+	var messages []string
 	if unread(inbox, "unclaimed") || unread(inbox, "failed") {
-		parts = append(parts, "inbox "+unknownFrom(d, "inbox.unclaimed"))
+		messages = append(messages, unknownFrom(d, "inbox.unclaimed"))
 	}
-	if n := count(inbox["unclaimed"]); n > 0 {
-		parts = append(parts, fmt.Sprintf("unclaimed %d", n))
+	for _, state := range []string{"unclaimed", "failed"} {
+		if n := count(inbox[state]); n > 0 {
+			messages = append(messages, fmt.Sprintf("%d %s", n, state))
+		}
 	}
-	if n := count(inbox["failed"]); n > 0 {
-		parts = append(parts, fmt.Sprintf("failed messages %d", n))
+	if len(messages) > 0 {
+		parts = append(parts, "inbox "+strings.Join(messages, ", "))
 	}
 	if n := count(extensions["late_reports"]); n > 0 {
-		parts = append(parts, fmt.Sprintf("late reports %d", n))
+		parts = append(parts, fmt.Sprintf("%d %s", n, plural(n, "late report", "late reports")))
 	}
 	if names := texts(extensions["problem"]); len(names) > 0 {
 		parts = append(parts, "extension problem: "+strings.Join(names, ", "))
@@ -311,7 +315,7 @@ func claudePart(d Doc) string {
 	case waiting == "":
 		return claudeName + " " + inUse
 	case stage == "rollback":
-		return fmt.Sprintf("%s %s (rolling back from %s)", claudeName, inUse, waiting)
+		return fmt.Sprintf("%s %s (going back from %s)", claudeName, inUse, waiting)
 	}
 	switched, total := 0, 0
 	for _, f := range d.Folders {
@@ -323,7 +327,7 @@ func claudePart(d Doc) string {
 			switched++
 		}
 	}
-	return fmt.Sprintf("%s %s -> %s (%s %d/%d)", claudeName, inUse, waiting, stage, switched, total)
+	return fmt.Sprintf("%s %s -> %s (%s; %d of %d %s on it)", claudeName, inUse, waiting, api.StageDoing(stage), switched, total, plural(total, "folder", "folders"))
 }
 
 // unknownFrom is a value that cannot be read, with where it is read from
@@ -414,7 +418,7 @@ func attention(d Doc, f map[string]any, state string) (events int, why string) {
 	why = stateWhy(state, str(f["reason"]))
 	switch {
 	case why != "" && version != "" && version != Unknown: // it is unknown in a service's first seconds
-		why += " on " + version
+		why += " on Claude " + version // the whole name would be cut in a narrow window, and the version with it
 	case why == "" && own != nil:
 		why = own.Brief
 	}
@@ -444,6 +448,9 @@ func attention(d Doc, f map[string]any, state string) (events int, why string) {
 	return events, strings.Join(ms, ", ")
 }
 
+// cannotRestart is the mark of a folder whose service is to restart and is kept from it.
+const cannotRestart = "cannot restart now"
+
 // marks are those of a folder that the user can do something about.
 func marks(f map[string]any) (ms []string) {
 	if is(f["needs_restart"]) {
@@ -454,7 +461,7 @@ func marks(f map[string]any) (ms []string) {
 	}
 	switch pa := obj(f["pending_action"]); str(pa["waiting_for"]) {
 	case "hold":
-		ms = append(ms, "held: "+str(pa["action"]))
+		ms = append(ms, cannotRestart)
 	case waitsForUnshown:
 		ms = append(ms, "waits for a session of another account")
 	}

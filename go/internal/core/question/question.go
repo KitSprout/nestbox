@@ -9,9 +9,11 @@ package question
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"nestbox/internal/claudetext"
+	"nestbox/internal/pattern"
 )
 
 // The tool that shows the box, and its two options.
@@ -38,9 +40,9 @@ func ForWake(line string) string {
 }
 
 var (
-	line     = regexp.MustCompile(`^\s*nestbox: \d+ messages? waits? for this session; question (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
-	delivery = regexp.MustCompile(`^\s*nestbox: \d+ messages? for this session; delivery (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
-	notice   = regexp.MustCompile(`^\s*nestbox: notice (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
+	line     = pattern.Late(`^\s*nestbox: \d+ messages? waits? for this session; question (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
+	delivery = pattern.Late(`^\s*nestbox: \d+ messages? for this session; delivery (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
+	notice   = pattern.Late(`^\s*nestbox: notice (\S+)\. (?:` + regexp.QuoteMeta(aWake) + `)?` + regexp.QuoteMeta(alone) + `\s*$`)
 )
 
 // Line is the line that starts the turn of the question id, about n messages.
@@ -52,18 +54,25 @@ func Line(n int, id string) string {
 	return fmt.Sprintf("nestbox: %d %s for this session; question %s. %s", n, what, id, alone)
 }
 
-// Text is what the box asks: about n messages of the senders, in a session of the folder.
-func Text(folder string, n int, senders string) string {
+// Text is what the box asks: about n messages of the senders.
+func Text(n int, senders string) string {
 	if n == 1 {
-		return fmt.Sprintf("%s: 1 message waiting, from %s. Bring it in now?", folder, senders)
+		return fmt.Sprintf("1 message from %s is waiting. Bring it in now?", senders)
 	}
-	return fmt.Sprintf("%s: %d messages waiting, from %s. Bring them in now?", folder, n, senders)
+	return fmt.Sprintf("%d messages from %s are waiting. Bring them in now?", n, senders)
 }
 
-var text = regexp.MustCompile(`^\s*\S+: \d+ messages? waiting, from .+\. Bring (it|them) in now\?\s*$`)
+// texts are the box's words, and those of the versions up to 0.4.1: a box that such a one
+// asked can be answered after the update.
+var texts = []func() *regexp.Regexp{
+	pattern.Late(`^\s*\d+ messages? from .+ (?:is|are) waiting\. Bring (?:it|them) in now\?\s*$`),
+	pattern.Late(`^\s*\S+: \d+ messages? waiting, from .+\. Bring (?:it|them) in now\?\s*$`),
+}
 
 // IsText tells whether a question is nestbox's own, by its words.
-func IsText(s string) bool { return text.MatchString(s) }
+func IsText(s string) bool {
+	return slices.ContainsFunc(texts, func(t func() *regexp.Regexp) bool { return t().MatchString(s) })
+}
 
 // DeliveryLine is the line that starts the turn of the delivery id, in which n
 // messages come in by themselves.
@@ -98,9 +107,9 @@ func Of(prompt string) (kind Kind, id string, ok bool) {
 	}
 	for _, l := range []struct {
 		kind Kind
-		is   *regexp.Regexp
+		is   func() *regexp.Regexp
 	}{{Asks, line}, {Delivers, delivery}, {Tells, notice}} {
-		if m := l.is.FindStringSubmatch(prompt); m != nil {
+		if m := l.is().FindStringSubmatch(prompt); m != nil {
 			return l.kind, m[1], true
 		}
 	}

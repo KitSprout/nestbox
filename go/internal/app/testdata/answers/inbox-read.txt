@@ -1,13 +1,14 @@
-ID:            msg-1
-From:          entry/1 "setup"
-Title:         Build of the week
-Labels:        ci
-State:         answered
-To:            web
-Received:      2026-12-31 09:00
-Session:       web/1
-Looked at by:  session cse_gone (2026-12-31 09:01)
-Valid until:   2027-01-01 09:00
+ID:             msg-1
+From:           entry/1
+Session title:  setup
+Title:          Build of the week
+Labels:         ci
+State:          answered
+To:             web
+Received:       2026-12-31 09:00
+Session:        web/1
+Looked at by:   session cse_gone (2026-12-31 09:01)
+Valid until:    2027-01-01 09:00
 
 Build it again.
 All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please.
@@ -16,5 +17,5 @@ Replies:
   msg-2  2026-12-31 09:10  extension:notes  Done.
 
 History:
-  2026-12-31 09:00  written entry/1
-  2026-12-31 09:02  state read web/1 answered with msg-2
+  2026-12-31 09:00  written by entry/1
+  2026-12-31 09:02  read by web/1: answered with msg-2

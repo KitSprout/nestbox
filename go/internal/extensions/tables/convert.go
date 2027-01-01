@@ -3,10 +3,12 @@ package tables
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"time"
 
 	"nestbox/internal/decl"
@@ -57,6 +59,7 @@ type former struct {
 type formerAllowed struct {
 	All     bool     `json:"all"`
 	Folders []string `json:"folders"`
+	ByHand  bool     `json:"by_hand"`
 }
 
 func (a formerAllowed) now() extform.Allowed {
@@ -146,8 +149,12 @@ func rowOf(c decl.Conversion, file, name string) (extform.Row, error) {
 	}
 	out.Record = extform.Record{Source: r.Source, Version: r.Version, Previous: r.Previous, Environment: r.Environment,
 		PreviousEnvironment: r.PreviousEnvironment, Settings: r.Settings, Allowed: map[string]extform.Allowed{}, Added: r.Added}
-	for action, a := range r.Allowed {
+	for _, action := range slices.Sorted(maps.Keys(r.Allowed)) {
+		a := r.Allowed[action]
 		out.Allowed[action] = a.now()
+		if a.ByHand {
+			byHandGoes(c, name, fmt.Sprintf("The action %q of the extension %s", action, name), "allowed", a)
+		}
 	}
 	if p := r.Report; p != nil {
 		out.Report = &manifest.ReportChoice{On: p.On, Live: p.Live, Every: p.Every}
@@ -171,6 +178,23 @@ func rowOf(c decl.Conversion, file, name string) (extform.Row, error) {
 	return out, err
 }
 
+// byHandGoes names in the record what, which was so for sessions opened by hand by a tick of
+// its own. It is told where nothing else is left.
+func byHandGoes(c decl.Conversion, name, what, is string, a formerAllowed) {
+	where, tell := "in the sessions of "+manifest.AndList(a.Folders), false
+	switch {
+	case a.All:
+		where = "in every session"
+	case len(a.Folders) == 0:
+		where, tell = "nowhere", true
+	}
+	text := fmt.Sprintf("%s was also %s in sessions you open by hand, which count as sessions of their folder now; it is %s %s.", what, is, is, where)
+	if tell {
+		text = fmt.Sprintf("%s was %s only in sessions you open by hand, which count as sessions of their folder now; it is %s nowhere until you choose with 'nestbox extensions set %s'.", what, is, is, name)
+	}
+	c.Changed(recordFiles, name, text, tell)
+}
+
 // manifestOf is the manifest as it was last taken up: that in the folder of the version
 // in use, or the user's own, and where that cannot be read, or takes something else than
 // what the user agreed to, what the record has of it.
@@ -181,13 +205,14 @@ func manifestOf(c decl.Conversion, file string, r former, takes []manifest.Take)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, manifest.File))
 	if err == nil {
-		now, _ := manifest.TakenUp(string(b))
-		if r.Messages == nil || len(now) == len(takes) && (len(now) == 0 || reflect.DeepEqual(now, takes)) {
+		now, _, number := manifest.TakenUp(string(b))
+		agreed, _, _ := manifest.TakenUp(manifest.FormerText(takes))
+		if r.Messages == nil || number == 1 && reflect.DeepEqual(now, agreed) {
 			return string(b)
 		}
 	}
 	if r.Messages == nil {
 		return ""
 	}
-	return manifest.TakenText(takes, nil)
+	return manifest.FormerText(takes)
 }

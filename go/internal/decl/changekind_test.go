@@ -55,7 +55,7 @@ func TestAFieldOfAContentIsRefusedByWhoWritesIt(t *testing.T) {
 		{`null`, "", "", ""},
 	} {
 		for by, want := range map[string]string{"": c.session, SetByCommand: c.command, SetByNestbox: c.nestbox} {
-			if got := kind.Refused(json.RawMessage(c.content), by); got != want {
+			if got, _ := kind.Refused(json.RawMessage(c.content), by); got != want {
 				t.Errorf("%s by %q: %q, want %q", c.content, by, got, want)
 			}
 		}

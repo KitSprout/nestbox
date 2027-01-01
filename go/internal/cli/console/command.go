@@ -1,11 +1,11 @@
 package console
 
 import (
-	"regexp"
 	"strings"
 
 	"nestbox/internal/decl"
 	"nestbox/internal/extform"
+	"nestbox/internal/pattern"
 )
 
 // Command is a declared terminal command with what the command line reads
@@ -197,19 +197,19 @@ func ShortForm(c Command) string {
 			}
 		}
 	}
-	form := altOption.ReplaceAllString(strings.Join(strings.Fields(b.String()), " "), "")
+	form := altOption().ReplaceAllString(strings.Join(strings.Fields(b.String()), " "), "")
 	return ShownForm(form)
 }
 
 // altOption is an alternative of a form that is an option ("| --folder
 // <name>"), which help all leaves out with the other options.
-var altOption = regexp.MustCompile(` \| --[a-z-]+( <[^>]+>)?`)
+var altOption = pattern.Late(` \| --[a-z-]+( <[^>]+>)?`)
 
 // argWord is an argument's name written with an underscore.
-var argWord = regexp.MustCompile(`<[a-z]+(_[a-z]+)+>`)
+var argWord = pattern.Late(`<[a-z]+(_[a-z]+)+>`)
 
 // ShownForm is a command's form as a person reads it: an argument's name
 // in words (<key path>, not <key_path>).
 func ShownForm(s string) string {
-	return argWord.ReplaceAllStringFunc(s, func(a string) string { return strings.ReplaceAll(a, "_", " ") })
+	return argWord().ReplaceAllStringFunc(s, func(a string) string { return strings.ReplaceAll(a, "_", " ") })
 }

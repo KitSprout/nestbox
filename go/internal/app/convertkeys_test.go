@@ -128,6 +128,8 @@ func jsonText(t *testing.T, v any) string {
 // one after which nestbox wrote the file itself: it is known by its keys and not
 // by its text. All of them wait on one host, but for the hand edit, whose host has
 // another file; each is confirmed on a host of its own that is like that one.
+//
+//gate:slow its cases each run a host on the converted data of a release
 func TestAWaitingChangeOfAKeyWithAnotherNameAppliesWhatItSaid(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
@@ -201,6 +203,8 @@ func TestAWaitingChangeOfAKeyWithAnotherNameAppliesWhatItSaid(t *testing.T) {
 // A change that the version before applied to such a key can be undone, and what
 // was undone and done again since. All were recorded on one host; each is undone on a
 // host of its own that is like that one.
+//
+//gate:slow its cases each run a host on the converted data of a release
 func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
 	t.Parallel()
 	edited := storedChange{id: "chg-EDIT", kind: changes.KindDirectEdit, lock: "direct_edit:host.toml", state: "applied",

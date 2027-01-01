@@ -83,7 +83,7 @@ var limits = []decl.Limit{
 	{Name: "blocked_reachable_as_root", AsRoot: true,
 		Text: "Running as root, commands can open the stored blocked content or run the reading command."},
 	{Name: "blocked_not_recorded_while_down",
-		Text: "What is refused while the warden is not running is not recorded."},
+		Text: "What is refused while nestbox's background process is not running is not recorded."},
 }
 
 var migrations = []decl.Migration{
@@ -134,7 +134,8 @@ func (*Module) Declare(d *decl.Decl) {
 			},
 			Details: "When the inbox refuses a session's message, its text is kept here so that you can read it. REASON says " +
 				"why it was refused: `scope` (the sender may not write there), `rate`, `size`, `capacity` (the inbox is " +
-				"full), `target_unknown` or `source`.\n\n" +
+				"full), `target_unknown` or `source`. Of one sender at most 20 in a minute are kept; " +
+				"the event `message_rejected` says how many more there were.\n\n" +
 				"Items are deleted after `blocked.retention`; before that the oldest go first once all of them together " +
 				"pass `blocked.total_mb`.",
 			Synopsis: "nestbox blocked [--since <time>] [--until <time>]", Kind: decl.CommandQuery, Op: OpList, Group: "blocked",

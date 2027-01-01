@@ -69,9 +69,12 @@ const Behind = "each new session that works on messages waits for an answer from
 
 var whys = map[plan.Why]string{
 	plan.WhyLimit: "the account's usage limit is reached",
-	plan.WhyVain:  "what nestbox began for it did not bring it in; it tries that ever more seldom, and then no more by itself",
+	plan.WhyVain:  "nestbox tried to bring it in and it did not work; it tries less and less often, then stops",
 	plan.WhyTold:  "its session was told of it in one line",
 }
+
+// Ended is WhyVain where nestbox tries no more.
+const Ended = "nestbox tried several times to bring it in and it did not work, so it no longer tries by itself"
 
 // Says is the reason beside a step, in words: the inbox's own, or that of the way into the
 // folder's sessions.

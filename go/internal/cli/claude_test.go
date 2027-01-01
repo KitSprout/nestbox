@@ -39,7 +39,7 @@ type opening struct {
 
 func (o *opening) Call(req api.Request) (api.Response, error) {
 	if o.here == "" {
-		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "nestbox's background process is not running."}
 	}
 	o.ops = append(o.ops, req.Op)
 	if req.Op == o.hangs {

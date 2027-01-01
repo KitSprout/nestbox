@@ -189,6 +189,9 @@ func lookForAdd(ctx context.Context, in lookedFor) (*looked, error) {
 		if rep.Manifest != nil {
 			title = rep.Manifest.Name + " " + rep.Manifest.Version
 		}
+		if rep.Former {
+			rep.Problems = append(rep.Problems, fmt.Sprintf("a version of it that is written for interface %d is needed", manifest.Interface))
+		}
 		return l, &unfit{title, rep.Problems}
 	}
 	l.took(rep)
@@ -241,12 +244,14 @@ func lookForUpdate(ctx context.Context, in lookedFor) (*looked, error) {
 		l.what, l.dir = inPlace, r.Source.Address
 		rep := manifest.Check(l.dir, in.host)
 		if !rep.OK() {
+			if rep.Former {
+				rep.Problems = append(rep.Problems, fmt.Sprintf("its files in %s have to be written for interface %d first", place, manifest.Interface))
+			}
 			return nil, stays("%s cannot be used: %s", name, strings.Join(rep.Problems, "; "))
 		}
 		l.took(rep)
 		l.was, l.version = l.m.Version, l.m.Version
-		was, _ := manifest.Parse([]byte(r.Manifest), in.host.Version)
-		g := extform.Gain(x, was, l.m)
+		g := extform.Gain(x, extform.AgreedTo(x.Record, r.Manifest, l.m), l.m)
 		serves := l.m.Service != nil && !r.ServiceOff // which takes a change up at its next start
 		if !serves && len(l.m.Environment) == 0 && l.text == r.Manifest && len(g.Labels)+len(g.Permissions) == 0 {
 			l.nothing = fmt.Sprintf("%s runs in place from %s; a change there takes effect at once.", name, place)
@@ -263,7 +268,7 @@ func lookForUpdate(ctx context.Context, in lookedFor) (*looked, error) {
 		l.what, l.version, l.dir = goesBack, r.Previous, in.lay.ExtensionVersion(name, r.Previous)
 		rep := manifest.CheckPrepared(l.dir, in.host, r.PreviousEnvironment) // it was prepared, and is not prepared again
 		if !rep.OK() {
-			return nil, stays("%s stays at version %s: %s", name, r.Version, strings.Join(rep.Problems, "; "))
+			return nil, stays("%s stays at version %s: version %s cannot be used: %s", name, r.Version, r.Previous, strings.Join(rep.Problems, "; "))
 		}
 		l.took(rep)
 		return l, nil
@@ -287,12 +292,16 @@ func lookForUpdate(ctx context.Context, in lookedFor) (*looked, error) {
 			l.what = again
 			l.took(now)
 			return l, nil
+		case now.Former:
+			return nil, stays("%s is up to date (version %s) but cannot be used: %s, and its repository has no version yet that is written for interface %d", name, r.Version, strings.Join(now.Problems, "; "), manifest.Interface)
 		case x.Problem != "":
 			return nil, stays("%s is up to date (version %s) but cannot be used: %s", name, r.Version, fix())
 		}
 		return nil, stays("%s is up to date (version %s) but has a problem: %s", name, r.Version, strings.Join(now.Problems, "; "))
 	case disk.Earlier(f.Version, r.Version): // a tag was deleted: no quiet step back
 		return l, stays("%s stays at version %s: the highest version tag of its repository is v%s, an earlier one", name, r.Version, f.Version)
+	case rep.Former:
+		return l, stays("%s stays at version %s: version %s, the newest, cannot be used: %s", name, r.Version, f.Version, strings.Join(rep.Problems, "; "))
 	case !rep.OK():
 		return l, stays("%s stays at version %s: %s", name, r.Version, strings.Join(rep.Problems, "; "))
 	}

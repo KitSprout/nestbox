@@ -39,6 +39,7 @@ import (
 // module records and publishes, the folders' records, and a module that keeps
 // refused content when the test asks for one.
 type world struct {
+	requests int // how many the extensions' programs made
 	t        *testing.T
 	woken    bool // nestbox's lines reach the sessions in the words of a hook that woke them
 	c        core.Core
@@ -102,18 +103,23 @@ type world struct {
 	refused []time.Time
 	// named are the sessions named to Claude Code at their folder's last start.
 	named map[string]records.Named
+	// before is what other modules do at a start, before the inbox begins.
+	before func(core.Core)
 }
 
 func (w *world) Name() string { return "world" }
 
 var codeAction = events.Define("test_action", events.Action, events.Doc("A test's action event."))
 
-func (w *world) Declare(d *decl.Decl) { d.Code(codeAction) }
+func (w *world) Declare(d *decl.Decl) { d.Code(codeAction, codeDown, codeDisk) }
 
 func (w *world) Start(c core.Core) error {
 	w.c = c
 	if _, err := c.SettingsFiles().Reload(); err != nil { // as the folders' module does before the inbox starts
 		return err
+	}
+	if w.before != nil {
+		w.before(c)
 	}
 	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
 		return slices.Clone(w.sessions), nil
@@ -229,6 +235,13 @@ type opt struct {
 	rules    string            // rules.toml body
 	// hostClock has the clock be like a host's, which can be set back.
 	hostClock bool
+	// extensions brings the module of the extensions, with the channels of their services; it
+	// starts after the inbox, as in the program.
+	extensions bool
+	// takes is how long the program for an item runs, on the clock.
+	takes time.Duration
+	// works is how long another module's work beside the loop takes, by its name.
+	works map[string]time.Duration
 }
 
 // newWorld starts a warden over the inbox and the world, with folders notes
@@ -280,11 +293,20 @@ func newWorldWith(t *testing.T, o opt, more ...core.Module) *world {
 	if folders == "" {
 		folders = "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
 	}
-	h := coretest.New(t, coretest.Options{Folders: []string{"notes", "web"}, HostClock: o.hostClock, Before: func(l layout.Layout) {
+	mods := slices.Concat([]core.Module{w, way}, more, []core.Module{m})
+	if o.extensions {
+		mods = append(mods, coretest.Extensions())
+	}
+	h := coretest.New(t, coretest.Options{Folders: []string{"notes", "web"}, HostClock: o.hostClock, WorkerTakes: func(worker string) time.Duration {
+		if strings.HasSuffix(worker, "handover") {
+			return o.takes
+		}
+		return o.works[worker]
+	}, Before: func(l layout.Layout) {
 		write(t, l.HostSettings(), "schema = 2\n"+o.settings)
 		write(t, l.FolderSettings(), "schema = 2\n"+folders)
 		write(t, l.RulesSettings(), "schema = 2\n"+o.rules)
-	}}, slices.Concat([]core.Module{w, way}, more, []core.Module{m})...)
+	}}, mods...)
 	w.h, w.m = h, m
 	h.Settle()
 	return w
@@ -333,6 +355,19 @@ func (w *world) end(id string) {
 		if w.sessions[i].ID == id {
 			w.sessions[i].Active, w.sessions[i].State = false, "archived"
 			w.sessions[i].Ended, w.sessions[i].Gone = w.c.Now(), true
+		}
+	}
+	w.c.Publish(facts.SetSession(id, nil))
+	w.c.Notify(core.NotifySessionArchived, id)
+	w.h.Settle()
+}
+
+// lose ends a session that the backend has no more, as sessions does.
+func (w *world) lose(id string) {
+	for i := range w.sessions {
+		if s := &w.sessions[i]; s.ID == id {
+			s.Active, s.State, s.Ended, s.Gone, s.BackendGone = false, "ended", w.c.Now(), true, true
+			s.Turns = s.Turns.Leaves(w.c.Now(), w.status[id] == "waiting")
 		}
 	}
 	w.c.Publish(facts.SetSession(id, nil))

@@ -72,10 +72,11 @@ func with(extra string) string {
 func TestWhatCannotBeUsedIsRefused(t *testing.T) {
 	top := func(s string) string { return strings.Replace(with(""), `"brief": "b"`, s, 1) }
 	for _, c := range []struct{ name, manifest, want string }{
-		{"not JSON", "{\n\"interface\": 1,\n}", "line 3"},
+		{"not JSON", "{\n\"interface\": 2,\n}", "line 3"},
 		{"not an object", "[]", "must be an object"},
 		{"interface", `{"interface": 3}`, "interface 3 is not served by this version"},
-		{"no interface", `{}`, "interface must be the number of the contract the manifest is written for: 1 or 2"},
+		{"the interface before", `{"interface": 1}`, "interface 1 is not served by this version"},
+		{"no interface", `{}`, "interface must be the number of the contract the manifest is written for: 2"},
 		{"name", strings.Replace(with(""), `"notes"`, `"N"`, 1), "not a name for an extension"},
 		{"long name", strings.Replace(with(""), `"notes"`, `"a-very-long-name"`, 1), "not a name for an extension"},
 		{"version", strings.Replace(with(""), "1.0.0", "1.0", 1), "three numbers"},
@@ -237,7 +238,7 @@ func TestTheExampleOfTheReportCanBeInstalled(t *testing.T) {
 }
 
 func TestTheExampleOfTheMessagesCanBeInstalled(t *testing.T) {
-	r := Check("../../../examples/extensions/jobs", Host{Version: "0.4.0", Platform: "linux", LookPath: func(string) (string, error) { return "/bin/x", nil }})
+	r := Check("../../../examples/extensions/jobs", Host{Version: "0.5.0", Platform: "linux", LookPath: func(string) (string, error) { return "/bin/x", nil }})
 	if !r.OK() || len(r.Warnings) > 0 || r.Manifest.Messages == nil || r.Manifest.Messages.Send == "" || !Takes(r.Manifest.Messages.Subscribe, TakesMessage) {
 		t.Errorf("%+v", r)
 	}
@@ -245,7 +246,7 @@ func TestTheExampleOfTheMessagesCanBeInstalled(t *testing.T) {
 
 func TestTheExampleInboxExtensionCanBeInstalled(t *testing.T) {
 	r := Check("../../../examples/extensions/relay", Host{Version: "0.5.0", Platform: "linux", MaxBodyKB: 64, LookPath: func(string) (string, error) { return "/bin/x", nil }})
-	if !r.OK() || len(r.Warnings) > 0 || !r.Manifest.Inbox.Carries(KindPerson) || !Takes(r.Manifest.Messages.Subscribe, TakesState) || r.Manifest.Service == nil {
+	if !r.OK() || len(r.Warnings) > 0 || len(r.Manifest.Inbox.Schemes) != 1 || r.Manifest.Inbox.Schemes[0].Scheme != SchemePerson || !Takes(r.Manifest.Messages.Subscribe, TakesState) || r.Manifest.Service == nil {
 		t.Errorf("%+v", r)
 	}
 	if r := Check("../../../examples/extensions/relay", Host{Version: "0.5.0", Platform: "linux", MaxBodyKB: 16, LookPath: func(string) (string, error) { return "/bin/x", nil }}); r.OK() {

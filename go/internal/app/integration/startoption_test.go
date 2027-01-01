@@ -151,8 +151,7 @@ func (m *host) onTerminalHeld(answer <-chan struct{}, args ...string) (string, i
 		<-done
 		m.t.Fatalf("nestbox %s did not end within %s:\n%s", strings.Join(args, " "), limit, out.String())
 	}
-	tty.Close()
-	<-done
+	<-done // it ends with the terminal's shell; a terminal closed before loses what is still unread
 	n, err := strconv.Atoi(exit)
 	if err != nil {
 		m.t.Fatalf("nestbox %s: exit status %q", strings.Join(args, " "), exit)

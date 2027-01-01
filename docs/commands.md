@@ -67,7 +67,7 @@ Content kept of inputs nestbox refused.
 
 List the kept blocked items, newest first, without their content; 50 unless --limit says otherwise.
 
-When the inbox refuses a session's message, its text is kept here so that you can read it. REASON says why it was refused: `scope` (the sender may not write there), `rate`, `size`, `capacity` (the inbox is full), `target_unknown` or `source`.
+When the inbox refuses a session's message, its text is kept here so that you can read it. REASON says why it was refused: `scope` (the sender may not write there), `rate`, `size`, `capacity` (the inbox is full), `target_unknown` or `source`. Of one sender at most 20 in a minute are kept; the event `message_rejected` says how many more there were.
 
 Items are deleted after `blocked.retention`; before that the oldest go first once all of them together pass `blocked.total_mb`.
 
@@ -139,7 +139,7 @@ ID        STATE    FOLDER  DESCRIPTION                               FROM
 chg-7K3M  pending  -       defaults.messaging.scope: host -> folder  entry/1
 chg-P3QX  pending  web     folder.service.extra_flags: add --beta    entry/1
 
-To answer one: nestbox changes confirm chg-7K3M
+To answer one: nestbox changes confirm chg-7K3M, or to refuse it: nestbox changes reject chg-7K3M
 
 # List the last 100 changes in every state.
 $ nestbox changes --all --limit 100
@@ -167,7 +167,7 @@ Kind: confirm.
 ```console
 # Read a pending change and apply it by answering y.
 $ nestbox changes confirm chg-7K3M
-Set defaults.messaging.scope to folder now for every folder without its own (currently host).
+Set defaults.messaging.scope to folder now for every folder without its own value (currently host).
 Asked by entry/1 at 2026-12-16 20:57; expires 2026-12-17 20:57.
 Continue? [y/N] y
 defaults.messaging.scope is folder.
@@ -316,15 +316,17 @@ $ nestbox events ack evt-1
 
 Extensions: programs of their own that add commands to nestbox.
 
-### `nestbox api send [--text <text>] [--title <title>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>] [--handling data] [--person <json>]`
+### `nestbox api send --text <text> [--title <title>] [--to <target>] [--reply-to <id>] [--source-msg-id <own-id>] [--label <label>] [--expires-at <time>] [--handling data] [--from <address>] [--sender <json>] [--group <name>] [--extension <name>]`
 
 Send a message into the inbox as an installed extension whose manifest has messages. It is run by the extension's program or a script of yours, as your user, and needs no terminal.
 
-The message goes to a folder you chose for the extension when you added it, or to a session of one; without `--to` it belongs to no folder, and `defaults.deliver` is looked at for it. A delivery item of the user's says whether, when and into which session it comes; otherwise it waits in the inbox. `--from` may be left out in a program nestbox runs for the extension. With `-` as its text, `--text` reads the text from standard input; without `--text` one JSON object with the same members is read from it.
+The message goes to a folder you chose for the extension when you added it, or to a session of one; without `--to` it belongs to no folder, and `defaults.deliver` is looked at for it. A delivery item of the user's says whether, when and into which session it comes; otherwise it waits in the inbox. With `-` as its text, `--text` reads the text from standard input; without options one JSON object with the same fields is read from it. All tries of one command send one message, also where an answer was lost.
 
-The exit code is 0 when the message was taken, 3 when it was refused, and 7 when it can be sent again later: nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.
+An inbox extension, one whose manifest has inbox, brings in the message of one of its targets with `--from`, the target's address, and where known `--sender`, a JSON object with title, account_id, mail, device, host and sent_at, and `--group`. With `--reply-to` it is that target's answer to a message sent to it from this host.
 
-An inbox extension, one whose manifest has inbox, writes a message from a person elsewhere with `--person`, a JSON object with the person's name and, where known, account_id, title, mail, device, host and sent_at; `--to` names the folder the person chose; without it the message belongs to none. With `--reply-to` it is that person's answer to a message sent to them from this host. Any other extension is refused with `--person`.
+In a program that nestbox runs for an extension the name may be left out.
+
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the message was taken, 2 for a usage error, 3 when it was refused, and 7 when it can be sent again later: nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.
 
 Kind: query.
 
@@ -332,73 +334,202 @@ Kind: query.
 | --- | --- |
 | `--text <text>` | the message's text; - reads it from standard input |
 | `--title <title>` | a few words by which you know the message again, one line of at most 100 characters |
-| `--from <extension>` | the extension that sends, by the name it is installed under |
 | `--to <target>` | a folder chosen for the extension, or a session of one; without it the message belongs to no folder |
-| `--reply-to <id>` | the message this answers, sent to the extension by a session |
-| `--id <own-id>` | the extension's own id of the message; one id is taken once |
+| `--reply-to <id>` | the message this answers, sent to the extension or to one of its targets |
+| `--source-msg-id <own-id>` | the extension's own id of the message; one id is taken once |
 | `--label <label>` | a label, for delivery items; it may be given more than once |
-| `--expires <time>` | when it expires unhandled: a time, or a duration from now |
+| `--expires-at <time>` | when it expires unhandled: a time, or a duration from now |
 | `--handling <data>` | this message is information only, whatever you chose for the extension's messages |
-| `--person <json>` | an inbox extension's only: the person elsewhere who wrote it, as JSON with name required |
+| `--from <address>` | an inbox extension's only: whose message it brings in, such as person:amy |
+| `--sender <json>` | an inbox extension's only: more about who wrote it |
+| `--group <name>` | an inbox extension's only: the group it was sent to |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
 
 ```console
 # Send a message that belongs to no folder.
-$ nestbox api send --from nightly --text "Backup failed: the disk is full"
+$ nestbox api send --extension nightly --text "Backup failed: the disk is full"
 
 # Send to the folder notes, once for this id, valid for two days.
-$ nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Backup done"
+$ nestbox api send --extension nightly --to notes --source-msg-id run-41 --expires-at 2d --text "Backup done"
 ```
 
-### `nestbox api people [--from <extension>]`
+### `nestbox api progress --message-id <id> --state <state> [--note <text>] [--extension <name>]`
 
-Register the people an inbox extension carries messages to, read from standard input as one JSON object with people, a list of each one's name, title and folders, the whole list in place of the earlier one. Run by the extension's program.
-
-A name has letters, digits, dots, underscores and hyphens, at most 64 characters; title and folders may be left out. Sessions write to `person:<name>`, or `person:<name>/<folder>`, and `nestbox inbox targets` lists them.
-
-The exit code is 0 when the list was taken, 2 when one entry is wrong (the list is refused whole, naming it), 3 when the extension is no inbox extension, and 7 when it can be sent again later.
-
-Kind: query.
-
-| Option | Does |
-| --- | --- |
-| `--from <extension>` | the inbox extension, by the name it is installed under |
-
-```console
-# Register the people the inbox extension relay reaches, read as JSON from standard input, such as {"people": [{"name": "amy", "title": "Amy", "folders": ["notes"]}]}.
-$ nestbox api people --from relay
-```
-
-### `nestbox api progress --message-id <id> --state <state> [--note <text>] [--extension <name>] [--id <id>] [--from <extension>]`
-
-Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, read, answered or failed, in any order, the last kept. Run by the extension's program.
-
-An extension of interface 2 gives `--message-id`, and `--extension` unless nestbox runs it; without options one JSON object with message_id, state and note is read from standard input, and the answer is that of the other requests, with --json the envelope `answer`. It has the state unclaimed too. One of interface 1 gives `--id` and `--from`, and has the state done.
+Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, unclaimed, read, answered or failed, in any order, the last kept. Run by the extension's program.
 
 The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never brought into a conversation. `--note` is one line, cut at 300 characters.
 
-The exit code is 0 when it was kept, 2 for a usage error or a state outside the list, 3 when the message was not handed to this extension, and 7 when it can be sent again later.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
 | Option | Does |
 | --- | --- |
-| `--message-id <id>` | the message, by the id of its item |
-| `--id <id>` | the same for an extension of interface 1 |
-| `--state <state>` | held, delivered, unclaimed, read, answered or failed; for interface 1 done, and not unclaimed |
-| `--note <text>` | one line said with it |
-| `--extension <name>` | the inbox extension, by the name it is installed under |
-| `--from <extension>` | the same for an extension of interface 1 |
+| `--message-id <message-id>` | the message, by the id of its item |
+| `--state <held\|delivered\|unclaimed\|read\|answered\|failed>` | how far it has come; in any order, the last one counts, and until the first it is held |
+| `--note <note>` | more for the sender: one line, cut at 300 characters |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
 
 ```console
 # Say that a message the extension relay carries has reached the person.
 $ nestbox api progress --extension relay --message-id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --state delivered
 ```
 
+### `nestbox api status-of [--message-id <id>] [--source-msg-id <own-id>] [--extension <name>]`
+
+Say how a message stands that the extension sent or brought in, by its id or by the extension's own id of it: unread, unclaimed and why, read, expired or failed, what nestbox does next with it, and the answer to it.
+
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--message-id <message-id>` | the message, by its id |
+| `--source-msg-id <source-msg-id>` | or by the id that the extension gave it; one of the two is given |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
+
+```console
+# Say how the message stands that was sent with this id of the extension's own.
+$ nestbox api status-of --extension nightly --source-msg-id run-41
+```
+
+### `nestbox api inbox-list [--state <state>] [--from <sender>] [--all] [--since <time>] [--until <time>] [--limit <n>] [--extension <name>]`
+
+List the messages that are for the extension or one of its targets: the unread and the failed ones, the oldest first.
+
+With `--all` the ended ones too, the newest first. Without options nothing is read from standard input.
+
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--state <unread\|read\|answered\|expired\|failed>` | only those in this state; without it the unread and the failed ones |
+| `--from <from>` | only those of this sender, a folder's short name or a session's address |
+| `--all` | the ended ones too |
+| `--since <since>` | only those from then on |
+| `--until <until>` | only those up to then |
+| `--limit <limit>` | how many at most, the newest; 0 for all |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
+
+```console
+# List what waits for the extension notes.
+$ nestbox api inbox-list --extension notes
+```
+
+### `nestbox api inbox-read --message-id <id> [--extension <name>]`
+
+Give one message for the extension whole. It changes nothing of the message.
+
+It is a message whose receiver the extension is, or one of its targets; any other is not found.
+
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--message-id <message-id>` | the message, by its id |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
+
+```console
+# Read one message for the extension notes.
+$ nestbox api inbox-read --extension notes --message-id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y
+```
+
+### `nestbox api inbox-claim --message-id <id> [--extension <name>]`
+
+Take a message for the extension, which is then not handed over to it, and give it whole.
+
+It is a message whose receiver the extension is, or one of its targets; any other is not found.
+
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--message-id <message-id>` | the message, by its id |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
+
+```console
+# Take one message, so that no program is run for it.
+$ nestbox api inbox-claim --extension notes --message-id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y
+```
+
+### `nestbox api inbox-mark --message-id <id> --state <read|unread> [--extension <name>]`
+
+Mark a message for the extension: `read`, it is not handed over; `unread`, it is handed over again.
+
+It is a message whose receiver the extension is, or one of its targets; any other is not found.
+
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--message-id <message-id>` | the message, by its id |
+| `--state <read\|unread>` | read: it is not handed over; unread: it is handed over again |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
+
+```console
+# Have one message handed over again.
+$ nestbox api inbox-mark --extension notes --message-id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --state unread
+```
+
+### `nestbox api inbox-reassign --message-id <id> --to <target> [--extension <name>]`
+
+Give a message for the extension to a folder that it may send to, or to a session there.
+
+It is a message whose receiver the extension is, or one of its targets; any other is not found.
+
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--message-id <message-id>` | the message, by its id |
+| `--to <to>` | the new receiver, one that the extension may send to |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
+
+```console
+# Give one message to the folder docs.
+$ nestbox api inbox-reassign --extension notes --message-id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --to docs
+```
+
+### `nestbox api inbox-reply --message-id <id> --text <text> [--title <title>] [--extension <name>]`
+
+Answer a message for the extension. The answer goes where the message came from.
+
+It is a message whose receiver the extension is, or one of its targets; any other is not found.
+
+With `-` as its text, `--text` reads the text from standard input.
+
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--message-id <message-id>` | the message it answers, by its id |
+| `--title <title>` | as in send |
+| `--text <text>` | the answer |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
+
+```console
+# Answer one message.
+$ nestbox api inbox-reply --extension notes --message-id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --text "It is noted."
+```
+
 ### `nestbox api config [--extension <name>]`
 
 Give an extension's program what you chose for the extension, its settings among them, and the targets it registered. Of a secret setting it says only whether it has a value.
 
-The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
@@ -417,7 +548,7 @@ Register for an inbox extension whom or what sessions can write to through it: t
 
 A name has letters and digits of any script, dots, underscores and hyphens, at most 64 characters. One that is wrong or there twice is left out and named in the answer; the others are registered. Without options one JSON object with scheme and targets is read from standard input.
 
-The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
@@ -432,13 +563,37 @@ Kind: query.
 $ nestbox api targets --extension relay --scheme person --targets '[{"name": "amy", "title": "Amy"}]'
 ```
 
+### `nestbox api poll [--wait <duration>] [--limit <number>] [--extension <name>]`
+
+Give an extension's program the items of the entries of its manifest that have no run, in the order in which they arrived: messages, replies, new states of its own messages and events of nestbox. Without `wait` it answers at once, also with none.
+
+Say with `nestbox api ack` what became of each; one that was not acknowledged is given again to whoever asks next. Two that ask at the same time are not given the same. After a `later` nothing that came after that item is given until it was taken.
+
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--wait <wait>` | how long to wait for an item when there is none, at most 2 minutes; without it not at all |
+| `--limit <limit>` | how many items at most, 1 without it and 32 at the most |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
+
+```console
+# Give a script the oldest item that waits for the extension notes, if there is one.
+$ nestbox api poll --extension notes --json
+
+# Give it up to ten, and wait up to two minutes for the first.
+$ nestbox api poll --extension notes --wait 2m --limit 10 --json
+```
+
 ### `nestbox api ack --id <id> --outcome <done|later|failed> [--reason <text>] [--extension <name>]`
 
-Say for an extension what became of the report it was handed: `done`, it was taken; `later` or `failed`, it was not, and nestbox makes it anew and tries again. The first word on a report counts.
+Say for an extension what became of an item or the report it was handed: `done`, it was taken; `later`, it is to be handed over again later; `failed`, it cannot be done. An item that failed is handed over once more, a report is made anew and tried again. The first word counts.
 
-A program that nestbox runs says the same by its exit code; this is for one that knows before it ends. Once the program has ended nothing waits for a word any more, and it is refused. Without options one JSON object with id, outcome and reason is read from standard input.
+A program that nestbox runs says the same by its exit code; this is for one that knows before it ends, and for one that asked with `nestbox api poll`. Once a program that nestbox ran has ended nothing waits for a word any more, and it is refused. Without options one JSON object with id, outcome and reason is read from standard input.
 
-The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal.
 
 Kind: query.
 
@@ -450,6 +605,9 @@ Kind: query.
 | `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
 
 ```console
+# Say that the item with this id was taken.
+$ nestbox api ack --extension notes --id msg-01KD4T7M9Q2W5X8Z3B6C1F0G4H --outcome done
+
 # Say that the report with this id was taken.
 $ nestbox api ack --extension mail --id rep-3f9a1c77d2e04b5a61c2d3e4 --outcome done
 
@@ -461,7 +619,7 @@ $ nestbox api ack --extension mail --id rep-3f9a1c77d2e04b5a61c2d3e4 --outcome l
 
 List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>. nestbox help \<name> shows the commands of one.
 
-The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 minutes of its start or does not answer nestbox or writes to it without a pause, when the extension itself says that it does not work, when a message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the first hold up nothing else. The reason is the first of these that holds.
+The state is `problem` when none of its commands can run (it is written for an interface that this nestbox does not serve, its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 minutes of its start or does not answer nestbox or writes to it without a pause, when the extension itself says that it does not work, when a message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the first hold up nothing else. The reason is the first of these that holds.
 
 The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), `stopped`, `off` (you turned it off or refused it), `held` (the folder it runs in gained it, and `nestbox extensions update` asks you about it), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.
 
@@ -473,13 +631,13 @@ A list with the columns NAME, VERSION, STATE, SERVICE, REASON, DESCRIPTION; `-q`
 
 | Option | Does |
 | --- | --- |
-| `-v, --verbose` | add what each extension said of how it stands, and each background service's last lines, or how it last ended |
+| `-v, --verbose` | add what each extension said of how it stands, and each background service's last lines, how it last ended, or that it is off |
 
 ```console
 # List the installed extensions and whether each can be used.
 $ nestbox extensions
 
-# Add what each extension said of how it stands, and for each background service since when it runs and its last lines, or how it last ended.
+# Add what each extension said of how it stands, and for each background service since when it runs and its last lines, how it last ended, or that it is off.
 $ nestbox extensions -v
 ```
 
@@ -556,6 +714,36 @@ Kind: change.
 ```console
 # Change the settings of notes in a menu.
 $ nestbox extensions set notes
+```
+
+### `nestbox extensions start <name>`
+
+Turn an extension's background service on: it runs whenever nestbox does, also after a crash and a restart of the computer, until 'nestbox extensions stop'. It needs a terminal of your own.
+
+It is the row `Runs its background service` of `nestbox extensions set` without the menu, and asks nothing more. A service that the folder of an extension gained and that you have not been asked about yet is allowed with `nestbox extensions update`, which shows what it may do.
+
+It is a change, listed by `nestbox changes --all`, and `nestbox changes revert` takes it back.
+
+Kind: change.
+
+```console
+# Have the background service of dashboard run from now on.
+$ nestbox extensions start dashboard
+```
+
+### `nestbox extensions stop <name>`
+
+Turn an extension's background service off: it is stopped at once and stays stopped, across restarts and updates, until 'nestbox extensions start'. It needs a terminal of your own.
+
+The answer says what does not work without it, where the extension says so. Its commands go on working.
+
+It is a change, listed by `nestbox changes --all`, and `nestbox changes revert` takes it back.
+
+Kind: change.
+
+```console
+# Stop the background service of dashboard and keep it stopped.
+$ nestbox extensions stop dashboard
 ```
 
 ### `nestbox extensions remove <name>`
@@ -856,7 +1044,7 @@ The host's inbox: messages for its folders and sessions.
 
 List the inbox's unread and failed messages; --all adds the ended ones, newest first.
 
-A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is for. TEXT holds its title, where its sender gave it one, and its first words; `nestbox inbox read` shows all of it.
+A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no session is certain for it, its session is archived or has ended, you put it off at the question, its turn ended early, its session did not say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is for. TEXT holds its title, where its sender gave it one, and its first words; `nestbox inbox read` shows all of it.
 
 NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `new session`, a new session opens for it, once fewer than `inbox.new_sessions` are at work; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, `put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for `your answer`, `when open`, `other account`, `needs restart`, `kept out` and `manual`. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
 
@@ -965,7 +1153,7 @@ Kind: install.
 # Set up nestbox on this host.
 $ nestbox install
 Downloading Claude Code 2.1.345...
-nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
+nestbox is installed. Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, nestbox-entry.
 Next: nestbox add <path>
 
 # Use a folder of your own for the entry and keep the CLAUDE.md it has.
@@ -974,7 +1162,7 @@ $ nestbox install --entry /work/nestbox-entry
 Overwrite /work/nestbox-entry/CLAUDE.md with nestbox's entry text? [y/N] n
 Kept your CLAUDE.md; the entry runs without nestbox's text.
 Downloading Claude Code 2.1.345...
-nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
+nestbox is installed. Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, nestbox-entry.
 Next: nestbox add <path>
 
 # Install the release 0.5.1.
@@ -1027,7 +1215,7 @@ $ nestbox uninstall
 Uninstall nestbox: stops 2 services and removes the nestbox command and its system service.
 Kept: your data (~/Library/Application Support/nestbox), the folders' trust, Claude Code settings.
 Continue? [y/N] y
-nestbox is uninstalled. Your data is kept; run 'nestbox uninstall --purge' to delete it.
+nestbox is uninstalled. Your data is kept. To delete it, run: ~/Library/Application\ Support/nestbox/bin/nestbox uninstall --purge
 
 # Remove nestbox together with its data and the entry's folder.
 $ nestbox uninstall --purge
@@ -1351,7 +1539,7 @@ studio  online  nestbox 0.2.0  Claude Code 2.1.345  login valid  zone +08:00
 FOLDER   STATE   SESSIONS  LAST ACTIVE       EVENTS  REASON
 entry    online  1         2026-12-16 20:57  -       -
 journal  online  1         2026-12-16 20:41  -       -
-web      down    0         2026-12-15 18:02  2       exit 1 on 2.1.348
+web      down    0         2026-12-15 18:02  2       exit 1 on Claude 2.1.348
 docs     online  2         2026-12-16 20:30  1       service full
 
 CODE      MESSAGE

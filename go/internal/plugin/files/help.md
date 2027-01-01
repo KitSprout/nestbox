@@ -51,6 +51,8 @@ which session, and when. When the user says in a session which messages are to c
 `inbox_subscribe` or `inbox_unsubscribe` in it, in any folder, and then `changes_confirm` as the answer says: Claude Code asks
 the user, and nothing changes before the yes. The user changes the lists as a whole where other settings are changed.
 
+The user is shown each message that comes in. A message is answered with `inbox_reply`: only that reaches its sender as the answer.
+
 A message is `read` once a session has it, `unread` before; there is nothing to mark when it is handled. `unclaimed` is
 an unread one that no session gets by itself, or that has waited for more than a day: `inbox_list` says which, and `inbox_claim` takes it into this session once the user wants
 that. With `inbox.notice.way`, off by default, nestbox tells the user of such messages: `next_turn` shows them in the user's
@@ -59,9 +61,19 @@ own turns, without usage; `automatic` and `scheduled` begin a turn in one sessio
 ## Events
 
 nestbox gives events to no session by itself. `events.notice.way`, off by default, tells the user what needs them, in the
-same ways as `inbox.notice.way`. `events_list` shows the open events
+same ways as `inbox.notice.way`. An extension can be given the events that the user allows it. `events_list` shows the open events
 on demand (`all` adds the handled ones) and `events_ack` marks one handled. In a terminal, `nestbox status` (`-v` for the
 full status) and `nestbox events` (`--all` for the history) show the same.
+
+## Extensions
+
+An extension is a program of its own that the user added to nestbox. Its queries, and its actions where the user allows
+them, are tools here too, named `ext_<extension>_<command>`. One that takes messages is written to with `inbox_send`,
+as `extension:<name>`. Where an inbox extension is installed, `inbox_targets` lists the people and others that a session can
+write to, such as `person:amy`; it does not list the extensions themselves. To see which extensions there are and why one does not work, run `nestbox extensions` in a
+shell; with `--json`, `choices.messages.senders` says who may write to one, and is null where it takes no messages. Adding, updating and changing them is a change like any other: in the entry session or in a terminal.
+An extension's background service is turned off with `nestbox extensions stop <name>` and on with `nestbox extensions start <name>`, in the user's own terminal, or by a change in the entry session; off, it stays off over
+restarts and updates.
 
 Two reference files lie beside this one. Read [events.md](events.md) when you need an event's meaning, what stops
 working meanwhile or when it closes (for example, how urgent a `hook_broken` is), and [limits.md](limits.md) when a

@@ -21,6 +21,7 @@ type Message struct {
 	// Name is how its sender is called, Address by what it is written to.
 	Name, Address string
 	At            time.Time // when it came in, in the zone to show it in
+	Group         string    // what it was sent to
 	Title         string
 	// Answers is the title of the message that it answers, or with AnswersWords the first
 	// words of one without a title.
@@ -52,7 +53,7 @@ const indent = "  "
 func Head(m Message, l Limits) (lines []string) {
 	parts := []func(Message, Limits) []string{by, sender}
 	if !l.Bare {
-		parts = append(parts, title, answers, labels)
+		parts = append(parts, group, title, answers, labels)
 	}
 	for _, part := range parts { // in this order
 		lines = append(lines, part(m, l)...)
@@ -78,16 +79,23 @@ func sender(m Message, l Limits) []string {
 	if name == "" {
 		return []string{"From: " + address, indent + when}
 	}
-	from := cut("From: "+name, l.Width)
+	from := Cut("From: "+name, l.Width)
 	if both := indent + address + " · " + when; l.Width <= 0 || textfmt.DisplayWidth(both) <= l.Width {
 		return []string{from, both}
 	}
 	return []string{from, indent + address, indent + when}
 }
 
+func group(m Message, l Limits) []string {
+	if g := line(m.Group); g != "" {
+		return []string{Cut("Group: "+g, l.Width)}
+	}
+	return nil
+}
+
 func title(m Message, l Limits) []string {
 	if t := line(m.Title); t != "" {
-		return []string{cut("Title: "+t, l.Width)}
+		return []string{Cut("Title: "+t, l.Width)}
 	}
 	return nil
 }
@@ -99,10 +107,10 @@ func answers(m Message, l Limits) []string {
 	}
 	of = "Reply: " + of
 	if !m.AnswersWords || l.Width <= 0 || textfmt.DisplayWidth(of) <= l.Width {
-		return []string{cut(of, l.Width)}
+		return []string{Cut(of, l.Width)}
 	}
 	first, rest := split(of, l.Width)
-	return []string{first, cut(indent+rest, l.Width)}
+	return []string{first, Cut(indent+rest, l.Width)}
 }
 
 func labels(m Message, l Limits) []string {
@@ -115,7 +123,7 @@ func labels(m Message, l Limits) []string {
 	if len(out) == 0 {
 		return nil
 	}
-	return []string{cut(strings.Join(out, " "), l.Width)}
+	return []string{Cut(strings.Join(out, " "), l.Width)}
 }
 
 // Whole is the message as text: its head, an empty line and what it says, cut to the
@@ -147,7 +155,7 @@ func body(s string, l Limits) (text string, whole bool) {
 // one, a tab a few spaces, and control characters, those that turn the direction of the
 // writing among them, are gone.
 func plain(s string) string {
-	s = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n", "\v", "\n", "\f", "\n", "\t", "    ").Replace(s)
+	s = strings.ReplaceAll(textfmt.Breaks(s), "\t", "    ")
 	return strings.Map(func(r rune) rune {
 		if r != '\n' && unicode.IsControl(r) || r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069' {
 			return -1
@@ -159,8 +167,8 @@ func plain(s string) string {
 // line is a text on one line.
 func line(s string) string { return strings.Join(strings.Fields(plain(s)), " ") }
 
-// cut is s in width columns, 0 for any, a wide character counting two.
-func cut(s string, width int) string {
+// Cut is s in width columns, 0 for any, a wide character counting two.
+func Cut(s string, width int) string {
 	if width <= 0 || textfmt.DisplayWidth(s) <= width {
 		return s
 	}

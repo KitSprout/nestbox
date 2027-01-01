@@ -49,7 +49,7 @@ func (c downClient) answer() (api.Response, error) {
 	if c.err != nil {
 		return api.Response{}, c.err
 	}
-	return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+	return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "nestbox's background process is not running."}
 }
 
 func runOn(t *testing.T, lay layout.Layout, c console.Client, args ...string) result {
@@ -139,24 +139,24 @@ func TestVersionShowsASwitchAndHowTheLastOneEndedWithoutAWarden(t *testing.T) {
 		own   string
 		want  string
 	}{
-		"under way":              {switchlog.StageConvert, nil, "0.4.1", "nestbox 0.4.1 (switching to 0.5.0: convert)\n"},
-		"under way, the new one": {switchlog.StageStart, nil, "0.5.0", "nestbox 0.5.0 (switching to 0.5.0: start)\n"},
+		"under way":              {switchlog.StageConvert, nil, "0.4.1", "nestbox 0.4.1 (switching to 0.5.0: changing the stored data)\n"},
+		"under way, the new one": {switchlog.StageStart, nil, "0.5.0", "nestbox 0.5.0 (switching to 0.5.0: starting it)\n"},
 		"its driver is gone": {switchlog.StageConvert, func(j *switchlog.Journal) { j.Driver = &switchlog.Driver{PID: os.Getpid(), Run: "another start"} }, "0.4.1",
-			"nestbox 0.4.1 (switching to 0.5.0: convert, and nothing drives it: run 'nestbox install' to settle it)\n"},
+			"nestbox 0.4.1 (switching to 0.5.0: changing the stored data, and nothing drives it: run 'nestbox install' to settle it)\n"},
 		"nobody has taken it": {switchlog.StageBackup, func(j *switchlog.Journal) { j.Driver = nil }, "0.4.1",
-			"nestbox 0.4.1 (switching to 0.5.0: backup, and nothing drives it: run 'nestbox install' to settle it)\n"},
+			"nestbox 0.4.1 (switching to 0.5.0: copying the stored data, and nothing drives it: run 'nestbox install' to settle it)\n"},
 		"with an end that nothing brings": {switchlog.StageStart, func(j *switchlog.Journal) {
 			at := switchlog.At(switchedAt)
 			j.Trial, j.Driver = &switchlog.Trial{EndsAt: &at}, nil
-		}, "0.4.1", "nestbox 0.4.1 (switching to 0.5.0: start, and nothing drives it: run 'nestbox install' to settle it)\n"},
+		}, "0.4.1", "nestbox 0.4.1 (switching to 0.5.0: starting it, and nothing drives it: run 'nestbox install' to settle it)\n"},
 		"with an end": {switchlog.StageStart, func(j *switchlog.Journal) {
 			at := switchlog.At(switchedAt)
 			j.Trial = &switchlog.Trial{EndsAt: &at}
-		}, "0.4.1", "nestbox 0.4.1 (switching to 0.5.0: start, done about 14:10)\n"},
-		"being checked":             {switchlog.StageCheck, nil, "0.4.1", "nestbox 0.4.1 (switching to 0.5.0: check)\n"},
+		}, "0.4.1", "nestbox 0.4.1 (switching to 0.5.0: starting it, done about 14:10)\n"},
+		"being checked":             {switchlog.StageCheck, nil, "0.4.1", "nestbox 0.4.1 (switching to 0.5.0: checking this host)\n"},
 		"left while it was checked": {switchlog.StageCheck, func(j *switchlog.Journal) { j.Driver = &switchlog.Driver{} }, "0.4.1", "nestbox 0.4.1\n"},
-		"it returned":               {switchlog.StageStart, ended(switchlog.OutcomeReturned, switchlog.CodeStartFailed), "0.4.1", "nestbox 0.4.1 (the switch to 0.5.0 failed: start, start_failed)\n"},
-		"it stayed and failed":      {switchlog.StageStart, ended(switchlog.OutcomeFailed, switchlog.CodeStartFailed), "0.5.0", "nestbox 0.5.0 (the switch to 0.5.0 failed: start, start_failed)\n"},
+		"it returned":               {switchlog.StageStart, ended(switchlog.OutcomeReturned, switchlog.CodeStartFailed), "0.4.1", "nestbox 0.4.1 (the update to 0.5.0 failed while starting it: start failed)\n"},
+		"it stayed and failed":      {switchlog.StageStart, ended(switchlog.OutcomeFailed, switchlog.CodeStartFailed), "0.5.0", "nestbox 0.5.0 (the update to 0.5.0 failed while starting it: start failed)\n"},
 		"it succeeded":              {switchlog.StageDone, ended(switchlog.OutcomeDone, ""), "0.5.0", "nestbox 0.5.0\n"},
 		"it returned, updated now":  {switchlog.StageStart, ended(switchlog.OutcomeReturned, switchlog.CodeStartFailed), "0.5.0", "nestbox 0.5.0\n"},
 		"ended by the user":         {switchlog.StageCheck, ended(switchlog.OutcomeFailed, switchlog.CodeCancelled), "0.4.1", "nestbox 0.4.1\n"},
@@ -231,17 +231,17 @@ func TestVersionTellsOfASwitchByItsJournalThenByTheWarden(t *testing.T) {
 	ofClaude := func(j *switchlog.Journal) { j.Kind = switchlog.KindClaude }
 	const (
 		none   = "nestbox 0.4.1"
-		asked  = "nestbox 0.4.1 (switching to 0.4.2: keeper, waiting for idle folders)"
-		failed = "nestbox 0.4.1 (the switch to 0.5.0 failed: convert"
+		asked  = "nestbox 0.4.1 (switching to 0.4.2: restarting nestbox on it, waiting for idle folders)"
+		failed = "nestbox 0.4.1 (the update to 0.5.0 failed while converting the stored data"
 	)
 	for name, c := range map[string]struct {
 		journal func(*switchlog.Journal)
 		alone   string // where the warden names no switch, or does not answer
 		beside  string // where it names one
 	}{
-		"it converts":          {nil, "nestbox 0.4.1 (switching to 0.5.0: convert)", ""},
-		"it returned":          {ended(switchlog.OutcomeReturned, switchlog.CodeNoSpace), failed + ", no_space)", asked},
-		"it was refused":       {ended(switchlog.OutcomeFailed, switchlog.CodeFileRefused), failed + ", file_refused)", asked},
+		"it converts":          {nil, "nestbox 0.4.1 (switching to 0.5.0: changing the stored data)", ""},
+		"it returned":          {ended(switchlog.OutcomeReturned, switchlog.CodeNoSpace), failed + ": no space)", asked},
+		"it was refused":       {ended(switchlog.OutcomeFailed, switchlog.CodeFileRefused), failed + ": file refused)", asked},
 		"it returned, no code": {ended(switchlog.OutcomeReturned, ""), failed + ")", asked},
 		"it was cancelled":     {ended(switchlog.OutcomeFailed, switchlog.CodeCancelled), none, asked},
 		"it is done":           {ended(switchlog.OutcomeDone, ""), none, asked},
@@ -278,7 +278,7 @@ func TestVersionTellsOfASwitchByItsJournalThenByTheWarden(t *testing.T) {
 			if f := strings.Fields(out); len(f) < 2 || f[0] != "nestbox" || f[1] != "0.4.1" {
 				t.Errorf("%s, %s: the version is not read from %q", name, who, out)
 			}
-			to := map[string]string{asked: "0.4.2", "nestbox 0.4.1 (switching to 0.5.0: convert)": "0.5.0"}[w.want]
+			to := map[string]string{asked: "0.4.2", "nestbox 0.4.1 (switching to 0.5.0: changing the stored data)": "0.5.0"}[w.want]
 			var got api.VersionForm
 			names := ""
 			js := versionOn(t, w.warden, lay, "--json")
@@ -309,7 +309,7 @@ func TestVersionTellsWhatAConversionCouldNotKeep(t *testing.T) {
 		return out.String()
 	}
 	done := func(j *switchlog.Journal) { j.End(switchlog.OutcomeDone, "", "", switchedAt) }
-	if got := version("0.5.0", done); !strings.HasPrefix(got, "nestbox 0.5.0\n  last switch: 0.4.1 to 0.5.0, 2027-03-02 14:10") || !strings.Contains(got, "\n    "+kept+"\n") || strings.Contains(got, "Not for") || strings.Contains(got, "earlier") {
+	if got := version("0.5.0", done); !strings.HasPrefix(got, "nestbox 0.5.0\n  last update: 0.4.1 to 0.5.0, 2027-03-02 14:10") || !strings.Contains(got, "\n    "+kept+"\n") || strings.Contains(got, "Not for") || strings.Contains(got, "earlier") {
 		t.Errorf("%q", got)
 	}
 	if got := version("0.5.1", done); !strings.HasPrefix(got, "nestbox 0.5.1\n") || !strings.Contains(got, kept) { // until the next switch, whoever asks
@@ -363,7 +363,7 @@ func TestASwitchLeftBehindInItsCheckIsNoneUnderWay(t *testing.T) {
 	t.Parallel()
 	for _, by := range []*switchlog.Driver{{}, nil} {
 		lay := hostSwitching(t, switchlog.StageCheck, func(j *switchlog.Journal) { j.Driver = by })
-		if res := runOn(t, lay, downClient{}, "changes"); !strings.Contains(res.err, "warden is not running") {
+		if res := runOn(t, lay, downClient{}, "changes"); !strings.Contains(res.err, "background process is not running") {
 			t.Errorf("driven by %+v: %+v", by, res)
 		}
 	}

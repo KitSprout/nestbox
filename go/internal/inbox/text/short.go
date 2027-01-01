@@ -2,7 +2,10 @@ package text
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+
+	"nestbox/internal/textfmt"
 )
 
 // Short tells of messages by their number and their senders alone, one of from for each.
@@ -35,4 +38,21 @@ func Senders(from []string) string {
 		names = append(names[:most:most], fmt.Sprintf("%d more", n))
 	}
 	return strings.Join(names, ", ")
+}
+
+// Called names each sender once in a sentence, the first few by name.
+func Called(from []string, most int) string {
+	var names []string
+	for _, f := range from {
+		if !slices.Contains(names, f) {
+			names = append(names, f)
+		}
+	}
+	switch n := len(names) - most; {
+	case n == 1:
+		names = append(names[:most:most], "1 other")
+	case n > 1:
+		names = append(names[:most:most], fmt.Sprintf("%d others", n))
+	}
+	return textfmt.And(names)
 }

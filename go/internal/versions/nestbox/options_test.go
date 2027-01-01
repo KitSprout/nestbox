@@ -79,7 +79,7 @@ func (e *env) switchText() string {
 // lastSwitch is the line of nestbox version about the last switch, "" for none.
 func (e *env) lastSwitch() string {
 	for _, l := range e.shownAs() {
-		if strings.HasPrefix(l, "last switch: ") {
+		if strings.HasPrefix(l, "last switch: ") || strings.HasPrefix(l, "last update: ") {
 			return l
 		}
 	}

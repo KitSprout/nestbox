@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/coretest/laterpart"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
 	"nestbox/internal/extform"
@@ -39,6 +40,8 @@ func extensionDecls() []*decl.Decl {
 	d.Command(decl.Command{Name: "extensions update", Synopsis: "nestbox extensions update [<name>] [--back]", Kind: decl.CommandChange,
 		Flags: []decl.Flag{{Name: "back"}}, Cancelled: "Not updated."})
 	d.Command(decl.Command{Name: "extensions set", Synopsis: "nestbox extensions set <name>", Kind: decl.CommandChange})
+	d.Command(decl.Command{Name: "extensions start", Synopsis: "nestbox extensions start <name>", Kind: decl.CommandChange})
+	d.Command(decl.Command{Name: "extensions stop", Synopsis: "nestbox extensions stop <name>", Kind: decl.CommandChange})
 	d.Command(decl.Command{Name: "extensions remove", Synopsis: "nestbox extensions remove <name>", Kind: decl.CommandChange, Cancelled: "Not removed."})
 	d.Command(decl.Command{Name: "status", Synopsis: "nestbox status", Kind: decl.CommandQuery})
 	return []*decl.Decl{d}
@@ -118,18 +121,18 @@ func TestExtensionsCheckReadsInterface2(t *testing.T) {
 	if code, out, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 0 || out != "feeds 1.0.0 can be installed.\n" || errOut != "" {
 		t.Errorf("commands alone: %d %q %q", code, out, errOut)
 	}
-	write(`, "optional": ["messages", "calendar"], "messages": {"send": "s"}`)
+	write(`, "optional": ["weather", "calendar"], "messages": {"send": "s"}, "weather": {}`)
 	if code, out, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 0 || errOut != "" ||
-		out != "Passed over: calendar and messages, which this version of nestbox does not run.\nfeeds 1.0.0 can be installed.\n" {
+		out != "Passed over: weather and calendar, which this version of nestbox does not run.\nfeeds 1.0.0 can be installed.\n" {
 		t.Errorf("with what it can do without: %d %q %q", code, out, errOut)
 	}
 	if code, out, _ := runExtension(t, home, "extensions", "check", "ext", "--json"); code != 0 ||
-		out != `{"schema":1,"name":"feeds","version":"1.0.0","ok":true,"problems":[],"warnings":[],"skipped":["calendar","messages"]}`+"\n" {
+		out != `{"schema":1,"name":"feeds","version":"1.0.0","ok":true,"problems":[],"warnings":[],"skipped":["weather","calendar"]}`+"\n" {
 		t.Errorf("as JSON: %d %s", code, out)
 	}
-	write(`, "messages": {"send": "s"}`)
+	write(`, "messages": {"send": "s"}, ` + laterpart.Field)
 	if code, _, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 1 ||
-		errOut != "error: feeds 1.0.0 cannot be installed: it asks for messages, which this version of nestbox does not run yet\n" {
+		errOut != "error: feeds 1.0.0 cannot be installed: "+laterpart.Says+"\n" {
 		t.Errorf("one that it needs: %d %q", code, errOut)
 	}
 }
@@ -138,9 +141,9 @@ func TestExtensionsCheckReadsInterface2(t *testing.T) {
 func TestTheVerboseListNamesTheCapabilitiesPassedOver(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
-	writeExtension(t, home, "feeds", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["messages"],
-		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "messages": {"send": "s"}}`, nil)
-	const line = "feeds goes without messages, which this version of nestbox does not run"
+	writeExtension(t, home, "feeds", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["weather"],
+		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "messages": {"send": "s"}, "weather": {}}`, nil)
+	const line = "feeds goes without weather, which this version of nestbox does not run"
 	if err := coretest.SaveExtension(env.Layout, "feeds", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(home, "feeds")}}); err != nil {
 		t.Fatal(err)
 	}
@@ -430,6 +433,27 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 		!strings.Contains(out, "\npinger: its background service ended at "+textfmt.Time(at, nil)+" as its program could not be started\n") {
 		t.Errorf("-v after a start was refused: %d\n%s", code, out)
 	}
+	x := extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(home, "pinger")}, ServiceAsked: true, ServiceOff: true}
+	offNote := note
+	offNote.State, offNote.LastEnd = ipc.HoldOff, &extform.RunEnd{At: at}
+	for want, n := range map[string]extform.ServiceNote{
+		" and ran last until " + textfmt.Time(at, nil): offNote,
+		"": {State: ipc.HoldOff},
+	} {
+		if err := coretest.SaveExtension(lay, "pinger", x); err != nil {
+			t.Fatal(err)
+		}
+		stand(lay, "pinger", extform.Stand{Service: n})
+		if code, out, _ := runExtension(t, home, "extensions", "-v"); code != 0 ||
+			!strings.Contains(out, "\npinger: its background service is off"+want+"; 'nestbox extensions start pinger' starts it\n") ||
+			strings.Contains(out, "signal") || strings.Contains(out, "refused: bad token") {
+			t.Errorf("-v of one that the user stopped: %d\n%s", code, out)
+		}
+	}
+	x.ServiceOff = false
+	if err := coretest.SaveExtension(lay, "pinger", x); err != nil {
+		t.Fatal(err)
+	}
 	stand(lay, "pinger", extform.Stand{Service: note})
 	_, out, _ := runExtension(t, home, "extensions", "--json")
 	var l struct {
@@ -537,4 +561,32 @@ func TestARemovalWhoseFilesCannotBeDeletedSaysSoAndIsDoneLater(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("its files stay: %v", err)
 	}
+}
+
+// What a command that starts or stops a service says where it is not simply on or off.
+func TestStartingAServiceSaysWhatKeepsItFromRunning(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	put := func(more string) {
+		t.Helper()
+		writeExtension(t, home, "pinger", extdir.Head("pinger", "1.0.0", "keep in touch")+`, "commands": [{"name": "see", "kind": "query", "brief": "see", "run": ["sh"]}]`+more+`}`, map[string]string{"run.sh": "sleep 1\n"})
+	}
+	put("")
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "./pinger"); code != 0 {
+		t.Fatalf("add: %d %q %q", code, out, errOut)
+	}
+	const service = `, "service": {"run": ["sh", "./run.sh"], "without": "it hears of nothing."}`
+	put(service)
+	says := func(code int, want string, args ...string) {
+		t.Helper()
+		got, out, errOut := manage(env, nil, append([]string{"extensions"}, args...)...)
+		if text := strings.Join(strings.Fields(out+errOut), " "); got != code || !strings.Contains(text, want) {
+			t.Errorf("%v: %d %q, want %d %q", args, got, text, code, want)
+		}
+	}
+	says(1, "pinger gained its background service since it was added, and you have not been asked about it; run 'nestbox extensions update pinger', which shows what it may do and asks", "start", "pinger")
+	says(0, "pinger's background service is stopped and stays off: it hears of nothing; 'nestbox extensions start pinger' starts it again.", "stop", "pinger")
+	put(service + `, "needs": {"programs": ["no-such-program"]}`)
+	says(0, "pinger's background service is on; it runs whenever nestbox does, until 'nestbox extensions stop pinger'. Its state is problem: needs the program \"no-such-program\"", "start", "pinger")
+	says(0, "pinger's background service is on already", "start", "pinger")
 }

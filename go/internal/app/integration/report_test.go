@@ -115,7 +115,7 @@ func reportOfInterface2(t *testing.T, m *host) {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
-		"nestbox-extension.json": strings.Replace(extdir.Head("mail", "1.0.0", "mail the report"), extdir.Interface, `"interface": 2`, 1) +
+		"nestbox-extension.json": extdir.Head("mail", "1.0.0", "mail the report") +
 			`, "settings": [{"key": "to", "ask": "To whom", "default": "amy"}], "report": {"every": "1h", "run": ["./take.sh"]}}`,
 		"take.sh": fmt.Sprintf("#!/bin/sh\ncat > report.json\n'%[1]s' api config --json > config.json || exit 1\n[ -e '%[2]s' ] && exit 0\n"+
 			"id=$(sed 's/.*\"id\":\"\\(rep-[0-9a-f]*\\)\".*/\\1/' report.json)\n"+
@@ -168,7 +168,7 @@ func channelOfInterface2(t *testing.T, m *host) {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
-		"nestbox-extension.json": strings.Replace(extdir.Head("line", "1.0.0", "keep a line open"), extdir.Interface, `"interface": 2`, 1) +
+		"nestbox-extension.json": extdir.Head("line", "1.0.0", "keep a line open") +
 			`, "settings": [{"key": "loud", "ask": "Be loud", "type": "switch"}], "report": {"every": "1h"}, "service": {"run": ["./serve.sh"], "channel": "stdio"}, "page": {}}`,
 		"serve.sh": `#!/bin/sh
 trap '' INT

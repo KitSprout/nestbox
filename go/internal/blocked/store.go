@@ -98,17 +98,24 @@ func listRowsOf(tx *store.Tx, q listQuery) (out []row, total int, err error) {
 	return out, total, rows.Err()
 }
 
-// allRows returns every row, oldest first.
-func allRows(tx *store.Tx) ([]row, error) {
-	rows, err := tx.Query(`SELECT ` + rowColumns + ` FROM blocked_entries ORDER BY at, rowid`)
+// numbered is a row with its number, by which rows are read a part at a time.
+type numbered struct {
+	row
+	number int64
+}
+
+// rowsAfter returns at most limit rows after the number, in their order: what finds and
+// deletes them.
+func rowsAfter(tx *store.Tx, after int64, limit int) ([]numbered, error) {
+	rows, err := tx.Query(`SELECT rowid, id, file, bytes FROM blocked_entries WHERE rowid > ? ORDER BY rowid LIMIT ?`, after, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []row
+	var out []numbered
 	for rows.Next() {
-		r, err := scanRow(rows)
-		if err != nil {
+		var r numbered
+		if err := rows.Scan(&r.number, &r.ID, &r.File, &r.Bytes); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -116,13 +123,49 @@ func allRows(tx *store.Tx) ([]row, error) {
 	return out, rows.Err()
 }
 
-// totals is how many items are kept, their file bytes and the oldest time.
-func totals(tx *store.Tx) (count, bytes int, oldest *time.Time, err error) {
-	var at sql.NullInt64
-	err = tx.QueryRow(`SELECT count(*), coalesce(sum(bytes), 0), min(at) FROM blocked_entries`).Scan(&count, &bytes, &at)
-	if at.Valid {
-		t := fromMs(at.Int64)
-		oldest = &t
+// dropOldest deletes the rows of the oldest items other than keep until their files make up
+// over bytes, at most limit of them.
+func dropOldest(tx *store.Tx, keep string, over, limit int) ([]dropped, error) {
+	return deleted(tx.Query(`DELETE FROM blocked_entries WHERE rowid IN (
+	SELECT number FROM (SELECT number, sum(bytes) OVER (ORDER BY at, number) - bytes AS before
+		FROM (SELECT rowid AS number, at, bytes FROM blocked_entries WHERE id != ? ORDER BY at, rowid LIMIT ?))
+	WHERE before < ?) RETURNING file, bytes`, keep, limit, over))
+}
+
+// dropBefore deletes the rows of the items from before the time, at most limit of them.
+func dropBefore(tx *store.Tx, t time.Time, limit int) ([]dropped, error) {
+	return deleted(tx.Query(`DELETE FROM blocked_entries WHERE rowid IN (
+	SELECT rowid FROM blocked_entries WHERE at < ? ORDER BY at, rowid LIMIT ?) RETURNING file, bytes`, ms(t), limit))
+}
+
+func deleted(rows *sql.Rows, err error) ([]dropped, error) {
+	if err != nil {
+		return nil, err
 	}
-	return
+	defer rows.Close()
+	var out []dropped
+	for rows.Next() {
+		var d dropped
+		if err := rows.Scan(&d.file, &d.bytes); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// totals is how many items are kept and the bytes of their files.
+func totals(tx *store.Tx) (count, bytes int, err error) {
+	err = tx.QueryRow(`SELECT count(*), coalesce(sum(bytes), 0) FROM blocked_entries`).Scan(&count, &bytes)
+	return count, bytes, err
+}
+
+// oldest is when the oldest item was refused; nil without one.
+func oldest(tx *store.Tx) (*time.Time, error) {
+	var at sql.NullInt64
+	if err := tx.QueryRow(`SELECT min(at) FROM blocked_entries`).Scan(&at); err != nil || !at.Valid {
+		return nil, err
+	}
+	t := fromMs(at.Int64)
+	return &t, nil
 }

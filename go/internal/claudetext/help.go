@@ -3,10 +3,11 @@ package claudetext
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
+
+	"nestbox/internal/pattern"
 )
 
 // Help is what a help of Claude Code lists: the options it defines, the
@@ -28,13 +29,13 @@ func (h Help) Has(opt string) bool { return h.options[opt] }
 
 // optionName is what an option looks like. A line of a description can begin
 // with a dash too, and what it begins with is then taken for an option by Has.
-var optionName = regexp.MustCompile(`^--?[A-Za-z][A-Za-z0-9-]*$`)
+var optionName = pattern.Late(`^--?[A-Za-z][A-Za-z0-9-]*$`)
 
 // Options lists the options the help defines, sorted.
 func (h Help) Options() []string {
 	out := make([]string, 0, len(h.options))
 	for o := range h.options {
-		if optionName.MatchString(o) {
+		if optionName().MatchString(o) {
 			out = append(out, o)
 		}
 	}

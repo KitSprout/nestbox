@@ -109,8 +109,8 @@ func TestTheFullTextSaysWhatTheLastCheckFound(t *testing.T) {
 	in(d, "nestbox")["switch"] = map[string]any{"to": "1.5.0", "stage": "warden", "ends_at": "2026-12-01T09:05:00Z"}
 	in(d, "claude_code")["last_switch"] = map[string]any{"from": "2.1.340", "to": "2.1.350", "at": at, "outcome": "done", "notes": []any{"a", "b"}}
 	text := full(d)
-	if !hasValue(text, "Nestbox switch", "switching to 1.5.0: warden, done about 09:05") ||
-		!hasValue(text, "Last Claude Code switch", "2.1.340 to 2.1.350, 2026-12-01 08:55, by itself; nestbox version has 2 notes on it") {
+	if !hasValue(text, "Nestbox switch", "switching to 1.5.0: starting its background process, done about 09:05") ||
+		!hasValue(text, "Last Claude Code update", "2.1.340 to 2.1.350, 2026-12-01 08:55, by itself; nestbox version has 2 notes on it") {
 		t.Errorf("the switches:\n%s", text)
 	}
 }
@@ -270,7 +270,7 @@ func TestTheFullTextFitsATerminalOf80And120And200Columns(t *testing.T) {
 		}
 		words := strings.Join(strings.Fields(text), " ")
 		for _, want := range []string{"down: exit 1, also served by hand, restart when idle, goes to Claude Code 2.1.360, registered as another computer, expires 2027-01-31 08:00 (disable), expiry blocked, sandbox off",
-			"Also served by hand, process 4242 since 2026-12-01 07:00: end that server, or run 'nestbox disable folder2'.", "Waits: restart since 2026-12-01 08:00, for a login renewal, until it is idle.", "Its expiry cannot be prepared: the disk is full."} {
+			"Also served by hand, process 4242 since 2026-12-01 07:00: end that server, or run 'nestbox disable folder2'.", "Waiting since 2026-12-01 08:00: a restart for a login renewal, until the folder is idle.", "Its expiry cannot be prepared: the disk is full."} {
 			if !strings.Contains(words, want) {
 				t.Errorf("at %d columns the text lacks %q:\n%s", width, want, text)
 			}
@@ -290,7 +290,7 @@ func TestOneFolderHasLinesOfItsOwnInPlaceOfTheTable(t *testing.T) {
 	status.WriteText(textfmt.New(&b, textfmt.Plain, 0), d, time.UTC, "folder2")
 	text := b.String()
 	for label, value := range map[string]string{"State": "down: exit 1", "Last restart": "2026-12-01 08:30, after a request", "Memory": "102 MB", "Logs": "2 MB",
-		"Sessions": "1, last active 2026-12-16 08:58", "Open events": "1", "Waits": "restart since 2026-12-01 08:00, for a login renewal, until it is idle",
+		"Sessions": "1, last active 2026-12-16 08:58", "Open events": "1", "Waiting": "since 2026-12-01 08:00, a restart for a login renewal, until the folder is idle",
 		"Served elsewhere": "by hand, process 4242 since 2026-12-01 07:00: end that server, or run 'nestbox disable folder2'.", "Expiry blocked": "the disk is full", "Sandbox": "off"} {
 		if !hasValue(text, label, value) {
 			t.Errorf("the text lacks %s: %s:\n%s", label, value, text)
@@ -435,14 +435,24 @@ func TestDuringARolloutAFolderOnTheNewVersionSaysSo(t *testing.T) {
 	}
 }
 
+func TestWhatWaitsForAnIdleFolderAndIsNoRestartIsNamed(t *testing.T) {
+	for reason, want := range map[string]string{"disable": "disabling the folder", "remove": "removing the folder", "expiry": "its expiry"} {
+		d := fullDoc(t)
+		d.Folders[0]["pending_action"] = map[string]any{"action": "callback", "reason": reason, "waiting_for": "idle", "since": "2026-12-01T08:00:00Z"}
+		if text := full(d); !strings.Contains(text, "\n  Waiting since 2026-12-01 08:00: "+want+", until the folder is idle.\n") || !strings.Contains(row(text, "entry"), reason+" when idle") {
+			t.Errorf("%s:\n%s", reason, text)
+		}
+	}
+}
+
 func TestWhatWaitsIsSaidWithItsCauseAndTime(t *testing.T) {
-	for waiting, until := range map[string]string{"idle": "until it is idle", "hold": "until its hold ends", "other_account_session": "until a session of another account is idle"} {
+	for waiting, until := range map[string]string{"idle": "until the folder is idle", "hold": "until what keeps it from restarting is gone", "other_account_session": "until a session of another account is idle"} {
 		d := fullDoc(t)
 		d.Folders[0]["pending_action"] = map[string]any{"action": "restart", "reason": "apply", "waiting_for": waiting, "since": "2026-12-01T08:00:00Z"}
 		d.Folders[0]["limited"], d.Folders[0]["settings_rolled_back"] = true, true
 		d.Sources = map[string]status.Source{"folders.entry.settings_rolled_back": {Source: "x", ReadAt: time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC)}}
 		text := full(d)
-		if !strings.Contains(text, "\n  Waits: restart since 2026-12-01 08:00, for new start options, "+until+".\n") ||
+		if !strings.Contains(text, "\n  Waiting since 2026-12-01 08:00: a restart for new start options, "+until+".\n") ||
 			!strings.Contains(text, "\n  Its settings fell back at 2026-12-01 06:00.\n") || !strings.Contains(row(text, "entry"), "limited") {
 			t.Errorf("waiting for %s:\n%s", waiting, text)
 		}
@@ -494,7 +504,7 @@ func TestTheSentencesBelowARowAreWholeAtAnyWidth(t *testing.T) {
 	for _, width := range []int{100, 200, 400} {
 		var b strings.Builder
 		status.WriteText(textfmt.New(&b, textfmt.Styled, width), d, time.UTC, "")
-		if text := b.String(); !strings.Contains(text, "'nestbox disable customer-portal-frontend'.") || !strings.Contains(text, "\n  Waits: restart since ") {
+		if text := b.String(); !strings.Contains(text, "'nestbox disable customer-portal-frontend'.") || !strings.Contains(text, "\n  Waiting since ") {
 			t.Errorf("at %d columns:\n%s", width, text)
 		}
 	}

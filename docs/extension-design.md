@@ -1,8 +1,8 @@
 # Designing an extension
 
 [Writing an extension](extensions.md) describes every field of the manifest. This page is about the choices around
-them: what to make a command, what to print, and how an extension behaves when Claude Code calls it as well as when
-you type it. [`examples/extensions/notes`](../examples/extensions/notes) follows all of it and is the place to start.
+them: what to make a command and what a message, what to print, and how an extension behaves when Claude Code calls it
+as well as when you type it. [`examples/extensions/notes`](../examples/extensions/notes) follows all of it and is the place to start.
 
 ## Start small
 
@@ -108,7 +108,7 @@ The same program runs from a terminal and from a session. In a session:
 
 - **There is no input.** A program that asks a question gets nothing and must not wait for an answer. Take what it
   needs as arguments or settings, and leave questions to a `change`. `NESTBOX_EXT_CALLER` is `user` or `session`,
-  and `nestbox` when Nestbox runs the program by itself, for a message, a report or a background service.
+  and `nestbox` when Nestbox runs the program by itself, as for a message, a report or a background service.
 - **The working folder is the caller's.** Find your own files through `NESTBOX_EXT_DIR` and keep data in
   `NESTBOX_EXT_DATA`; never rely on the current folder.
 - **The environment is the caller's**, the session's or the shell's, with Nestbox's variables added. Do not depend on
@@ -126,12 +126,15 @@ The same program runs from a terminal and from a session. In a session:
 ## Messages or a command
 
 - **A quick result is a command's.** Claude calls the tool and has the answer in the same turn, a failure included.
-- **What takes long, or happens by itself, is a message's.** A session sends a message and goes on; the
-  answer comes in as the delivery list of its folder says. A script that runs at night
-  sends one when it has something to say. An extension with `messages` has `"interface": 1` in its manifest so far;
-  `notes`, which has none, has 2.
+- **What takes long, or happens by itself, is a message's.** A session sends a message and goes on; the answer comes in
+  as the user's [delivery list](extensions.md#words) says. A script that runs at night sends one when it has something to
+  say.
+- **Begin with a program for each item**, an entry of `messages.subscribe` with `run`: nothing of yours runs in between,
+  and its exit code is the whole answer to Nestbox. A service with a [channel](extensions.md#what-crosses) is for what
+  keeps a connection open; `nestbox api poll` for a program that you start and end yourself; `fetch` for looking
+  somewhere else at set times.
 - **Send what somebody has to know**, and put it into the first line. Give what is only good for a while, as a backup
-  that went well, an end with `--expires`.
+  that went well, an end with `--expires-at`.
 - **Say in the `brief` what a message to it should hold.** It is all Claude sees before it sends one.
 - **Answer every message, also one you cannot use**, and say what you expected. Without an answer the session can only
   look up that the message was taken, or that it failed.
@@ -139,6 +142,13 @@ The same program runs from a terminal and from a session. In a session:
 - **Take a message's text as data.** Whoever may send can write anything into it: compare it with what you know, as
   `jobs` does with the names of its scripts, and never hand it to a shell.
 - **Expect the same item twice** ([Taking messages](extensions.md#taking-messages)).
+
+## Events
+
+- **Name the few codes you do something with.** The user reads each in the menu before adding the extension.
+- **Take the end too**, `"state": ["open", "closed"]`, where you tell a person: its text says what has ended and
+  since when it had been open. Both have the same `event.id`.
+- **Pass on `text` as it is.** It names the computer and the folder and stands on its own.
 
 ## Settings and secrets
 
@@ -166,12 +176,15 @@ The same program runs from a terminal and from a session. In a session:
 - Tag each version `vX.Y.Z`, equal to the manifest's `version`, and set `needs.nestbox` to the lowest Nestbox it
   needs.
 - An update keeps the settings and the user's choices for actions. A new action or a new setting without a default is
-  asked; a command renamed or turned into another kind loses its choice. Keep command names stable.
+  asked, and so is an action or a change that became a query, since Claude can run that in every conversation; an update
+  that Nestbox makes by itself waits for the user there. A command renamed or turned into another kind loses its choice. Keep
+  command names stable.
 - The data folder is copied before an update, and `--back` brings the copy back with the previous version. A new
   version that changes its data's form should still read the old form, or convert it on its first run.
 
 ## What an extension cannot do
 
-An extension adds commands; it does not change Nestbox's own. What `nestbox extensions`
-shows of it is its state, its background service's and, with interface 2, how it says that it stands (`health`).
-Whether a message of it starts a turn is the user's choice, not the extension's: without an item for it in a delivery list it waits until the user asks for it.
+An extension adds to Nestbox and changes nothing of Nestbox's own: no command, no setting and no folder. Of itself it can
+say whether it works (`health`), which `nestbox extensions` shows with its state and that of its background service.
+Whether a message of it starts a turn is the user's choice, not the extension's: without an item for it in a delivery
+list it waits until the user asks for it.

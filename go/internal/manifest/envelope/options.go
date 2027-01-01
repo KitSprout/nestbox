@@ -22,6 +22,15 @@ func CommandType(word string) string { return strings.ReplaceAll(word, "-", "_")
 
 func commandWord(name string) string { return strings.ReplaceAll(name, "_", "-") }
 
+// optionOf is the option of a field: one that is given once for each text has the word for
+// one of them.
+func optionOf(name string, t reflect.Type) string {
+	if kindOfOption(t) == asTexts {
+		name = strings.TrimSuffix(name, "s")
+	}
+	return commandWord(name)
+}
+
 // ownID says whether the id of an envelope is one that whoever writes it has to give: that
 // of what it answers.
 func ownID(t decl.ProtocolType) bool { return t.AnsweredBy == "" && t.From == decl.ByExtension }
@@ -36,13 +45,15 @@ func Options(t decl.ProtocolType) []decl.Flag {
 	for i := range form.NumField() {
 		f := form.Field(i)
 		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-		value := commandWord(name)
+		value := optionOf(name, f.Type)
 		if one := strings.Fields(f.Tag.Get("one")); len(one) > 0 {
 			value = strings.Join(one, "|")
 		} else if kindOfOption(f.Type) == asJSON {
 			value = "json"
+		} else if f.Type.Kind() == reflect.Bool { // given, it is true
+			value = ""
 		}
-		out = append(out, decl.Flag{Name: commandWord(name), Value: value, Doc: f.Tag.Get("doc")})
+		out = append(out, decl.Flag{Name: optionOf(name, f.Type), Value: value, Doc: f.Tag.Get("doc")})
 	}
 	return out
 }
@@ -92,7 +103,7 @@ func FromOptions(typ, id string, given map[string][]string) (Envelope, []byte, *
 	for i := range form.NumField() {
 		f := form.Field(i)
 		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-		v := given[commandWord(name)]
+		v := given[optionOf(name, f.Type)]
 		if len(v) == 0 {
 			continue
 		}
@@ -102,6 +113,10 @@ func FromOptions(typ, id string, given map[string][]string) (Envelope, []byte, *
 		case asTexts:
 			set(name, v)
 		default:
+			if f.Type.Kind() == reflect.Bool && last(v) == "" {
+				fields[name] = json.RawMessage("true")
+				continue
+			}
 			fields[name] = json.RawMessage(last(v))
 			if !json.Valid(fields[name]) { // the reader says what the field must be
 				set(name, last(v))

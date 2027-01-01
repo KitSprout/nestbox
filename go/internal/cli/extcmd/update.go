@@ -100,8 +100,7 @@ func update(r *console.Run, name string, back bool) (standing, *api.Error) {
 			return standing{}, e
 		}
 	}
-	was, _ := manifest.Parse([]byte(l.Agreed), r.Env.Version)
-	g := extform.Gain(x, was, m)
+	g := extform.Gain(x, extform.AgreedTo(x.Record, l.Agreed, m), m)
 	y := x.With(m, g.Record)
 	c := extform.UpdateContent{Extension: name, Back: back, Look: l.Look}
 	var typed map[string]string

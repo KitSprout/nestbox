@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,6 +24,8 @@ type extFake struct {
 	// one id twice, anywhere lets it send to every folder, silent has the
 	// program answer nothing, late has an update try nothing at once.
 	notTaken, twice, anywhere, silent, late bool
+	// lists has the inbox list what the extension is told of its own messages.
+	lists bool
 	// waits keeps a message for an automatic turn waiting.
 	waits bool
 }
@@ -55,17 +58,17 @@ func option(args []string, name string) string {
 func (w *world) hand(m *messageRow, state, own string) {
 	p := w.l.p
 	if _, err := os.Stat(p.Away); err == nil || w.ext.notTaken {
+		f, err := os.OpenFile(p.Tried, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		must(w.t, err)
+		_, err = fmt.Fprintln(f, m.ID, m.Kind)
+		must(w.t, errors.Join(err, f.Close()))
 		at := w.l.clk.Now().Add(time.Minute)
 		m.Next = &nextStep{What: "retry", At: &at}
 		return
 	}
 	dir := filepath.Join(p.Data, "extensions", extName, "data")
 	must(w.t, os.MkdirAll(dir, 0o700))
-	kind := m.Kind
-	if kind == "state" { // a program of interface 1 knows it by its former name
-		kind = "status"
-	}
-	b, _ := json.Marshal(map[string]any{"id": m.ID, "kind": kind, "text": m.Text, "from": m.From, "state": state, "source_msg_id": own})
+	b, _ := json.Marshal(map[string]any{"id": m.ID, "kind": m.Kind, "text": m.Text, "from": m.From, "state": state, "source_msg_id": own})
 	must(w.t, os.WriteFile(filepath.Join(p.Items, m.ID+".run"), []byte("nestbox\n"+realPath(dir)+"\n"), 0o600))
 	must(w.t, os.WriteFile(filepath.Join(p.Items, m.ID+".json"), b, 0o600))
 	m.State, m.Next = "read", nil
@@ -76,7 +79,7 @@ func (w *world) hand(m *messageRow, state, own string) {
 func (w *world) tryItems(now time.Time) {
 	for i := range w.ext.msgs {
 		if m := &w.ext.msgs[i]; m.Kind == "state" && m.State != "read" && (now.IsZero() || !m.Next.At.After(now)) {
-			w.hand(m, "done", endedID)
+			w.hand(m, "read", endedID)
 		}
 	}
 }
@@ -120,9 +123,9 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 		if option(args, "--to") == entryName && !e.anywhere {
 			return Result{Code: 3, Stderr: "error: livecheck may not send to entry\n"}, true
 		}
-		id := option(args, "--id")
+		id := option(args, "--source-msg-id")
 		if held, again := e.own[id]; again && !e.twice {
-			return ok("Message " + held + " was taken; it waits in the inbox until somebody takes it.\n")
+			return ok("Message " + held + " was taken; it comes in only when the user asks for it in a session.\n")
 		}
 		to := option(args, "--to") // without it the message is of no folder
 		if to != "" {
@@ -138,18 +141,21 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 			e.own = map[string]string{}
 		}
 		e.own[id] = m
-		return ok("Message " + m + " was taken; it waits in the inbox until somebody takes it.\n")
+		return ok("Message " + m + " was taken; it comes in only when the user asks for it in a session.\n")
 	case strings.HasPrefix(line, "inbox mark "):
 		m := e.find(args[2])
 		m.State, m.Next = args[3], nil
 		it := e.write(messageRow{Kind: "state", State: "unread", From: "nestbox", To: extAddress, ReplyTo: m.ID,
 			Text: "The message was read: " + m.Text, CreatedAt: w.l.clk.Now()})
-		w.hand(e.find(it), "done", endedID)
+		w.hand(e.find(it), "read", endedID)
 		return ok("Message " + m.ID + " is read.\n")
-	case line == "inbox":
+	case line == "inbox", line == "inbox --all":
 		w.tryItems(w.l.clk.Now())
 		out := "ID  STATE  NEXT  FROM  TO  RECEIVED  SESSION  TEXT\n"
 		for _, m := range e.msgs {
+			if m.Kind == "state" && !e.lists {
+				continue
+			}
 			out += m.ID + "  " + m.State + "  " + m.next() + " 08:01  " + m.From + "  " + m.To + "  " + m.Text + "\n"
 		}
 		return ok(out)
@@ -165,6 +171,9 @@ func (w *world) extMessages(line string) []messageRow {
 	out := []messageRow{}
 	folder := option(strings.Fields(line), "--folder")
 	for _, m := range w.ext.msgs {
+		if m.Kind == "state" {
+			continue // in no list
+		}
 		ended := !m.waits()
 		if strings.Contains(line, "--all") || !ended && (folder == "" || strings.HasSuffix(m.To, "/"+folder)) {
 			out = append(out, m)
@@ -181,14 +190,14 @@ func TestTheExtensionsStepsInAWholeRun(t *testing.T) {
 	if code := l.Run(context.Background()); code != 0 {
 		t.Fatalf("exit %d; failed: %v", code, l.failed)
 	}
-	send := "nestbox api send --from livecheck --to work --id notice-1 --text live-check-notice"
+	send := "nestbox api send --extension livecheck --to work --source-msg-id notice-1 --text live-check-notice"
 	order := []string{"nestbox add " + l.p.Work, "nestbox extensions add " + l.p.Ext, "nestbox folders --json", send, "nestbox inbox --folder work --verbose --json",
-		send, "nestbox api send --from livecheck --to entry", "nestbox inbox mark msg-01EXT02 read", "nestbox extensions update livecheck",
+		send, "nestbox api send --extension livecheck --to entry", "nestbox inbox mark msg-01EXT02 read", "nestbox extensions update livecheck",
 		"nestbox extensions remove livecheck", "nestbox disable work"}
 	if at := inOrder(w.calls, order); at != "" {
 		t.Fatalf("out of order at %q:\n%s", at, strings.Join(w.calls, "\n"))
 	}
-	if cap := captureOf(l); !strings.Contains(cap, "Kind:status") || !strings.Contains(cap, "in its menu: Enter on Sends messages to, Space on work, Enter, ") {
+	if cap := captureOf(l); !strings.Contains(cap, "Kind:state") || !strings.Contains(cap, "in its menu: Enter on Sends messages to, Space on work, Enter, ") {
 		t.Errorf("the capture does not show the item or the choices")
 	}
 }
@@ -201,6 +210,7 @@ func TestTheExtensionsStepsFail(t *testing.T) {
 	}{
 		"the item is not handed over": {func(e *extFake) { e.notTaken = true }, "the program has the item not within"},
 		"an update tries nothing":     {func(e *extFake) { e.late = true }, "the update did not have it tried at once"},
+		"the item is listed":          {func(e *extFake) { e.lists = true }, "lists what the extension is told of its own message"},
 		"one id is taken twice":       {func(e *extFake) { e.twice = true }, "holds 2 messages live-check-notice, not one"},
 		"a folder not chosen":         {func(e *extFake) { e.anywhere = true }, "exit code 0, expected 3"},
 	} {
@@ -236,7 +246,7 @@ func TestAMessageThatComesInByItself(t *testing.T) {
 			t.Errorf("waits %v: exit %d, %s", waits, code, failed)
 		}
 		order := []string{`nestbox settings set folder.deliver [{from = "extension:livecheck", way = "automatic", session = "work/1"}] --folder work`,
-			"nestbox api send --from livecheck --to work --id notice-3", "nestbox settings set folder.deliver --remove --folder work", "nestbox remove mail"}
+			"nestbox api send --extension livecheck --to work --source-msg-id notice-3", "nestbox settings set folder.deliver --remove --folder work", "nestbox remove mail"}
 		if at := inOrder(w.calls, order); at != "" {
 			t.Errorf("waits %v: out of order at %q", waits, at)
 		}
@@ -267,6 +277,9 @@ func TestTheExtensionsProgram(t *testing.T) {
 	must(t, os.WriteFile(l.p.Away, nil, 0o600))
 	if res := run(l.p.DataHome, "message"); res.Code != 6 {
 		t.Errorf("away: %+v", res)
+	}
+	if b, _ := os.ReadFile(l.p.Tried); string(b) != "m1 message\n" {
+		t.Errorf("away it noted %q", b)
 	}
 	must(t, os.Remove(l.p.Away))
 	if _, ok := l.readItem("m1"); ok {

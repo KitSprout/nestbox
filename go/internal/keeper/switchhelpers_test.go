@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -421,6 +422,23 @@ func (h *harness) retry(n int) time.Duration { return ipc.DefaultRestart().Delay
 func (h *harness) waitRecords(op string, n int) {
 	h.t.Helper()
 	eventually(h.t, itoa(n)+" records of "+op, func() bool { return len(h.findRecords(op, nil)) >= n })
+}
+
+// waitStarts waits until n services were started, those that ended counted too, and each
+// that runs has set its trap (waitTrap): for a test whose keeper tells no warden of them.
+func (h *harness) waitStarts(n int) {
+	h.t.Helper()
+	h.waitRecords("service.start", n)
+	for _, r := range h.findRecords("service.start", nil) {
+		pid, err := strconv.Atoi(r.Attr("pid"))
+		if err != nil {
+			continue // it did not start
+		}
+		if i, err := sysProcs.Get(pid); err == nil {
+			h.waitTrap(ipc.Message{Type: ipc.TypeServiceState, Proc: &ipc.ServiceProc{State: ipc.StateRunning,
+				PID: pid, Start: i.Start, Run: i.Run, SpecID: r.Attr("spec_id"), Service: ipc.Folder(r.Folder)}})
+		}
+	}
 }
 
 // foundSwitch is what a keeper did with the switch it found at its start.

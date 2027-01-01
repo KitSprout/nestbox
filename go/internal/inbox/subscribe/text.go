@@ -219,7 +219,7 @@ func (f Facts) of(m made) (out []string, own int) {
 		out = append(out, waits(w, it.Way == items.Automatic && line.Now && w.Now, f.Zone))
 	}
 	if lost := f.lost(m); len(lost) > 0 {
-		out = append(out, "They no longer come into "+and(lost)+".")
+		out = append(out, "They no longer come into "+textfmt.And(lost)+".")
 	}
 	own = len(out)
 	acts := false
@@ -264,7 +264,7 @@ func (f Facts) of(m made) (out []string, own int) {
 					opens[i] = "the entry"
 				}
 			}
-			out = append(out, "With this, messages that other sessions send with Claude Code's own tools come into the sessions of "+and(opens)+" that skip permission questions too.")
+			out = append(out, "This also lets in messages that other sessions send with Claude Code's own tools, in the sessions of "+textfmt.And(opens)+" that skip permission questions.")
 		}
 	}
 	return out, own
@@ -365,6 +365,9 @@ func (f Facts) handled(it items.Item, folder string) (says string, acts bool) {
 	return "Claude only tells you about what sessions send; extensions' messages are handled as set for each.", true
 }
 
+// thenCounts begins what is said of the item that decides once another is gone.
+const thenCounts = "The next item in the list then counts: "
+
 // taken are the sentences on the items that are taken out, and by which item their
 // messages come in then; all is false where one of them cannot be told so.
 func (f Facts) taken(gone, added []made) (out []string, all bool) {
@@ -392,14 +395,14 @@ func (f Facts) taken(gone, added []made) (out []string, all bool) {
 			default:
 				into = "the session each is for"
 			}
-			say(capital(it.Who(true)) + " no longer come into " + into + " by themselves.")
+			say(capital(it.Who(true)) + " no longer come by themselves into " + into + ".")
 			for _, next := range e.now.Items {
 				if !e.now.Meet(next, it, f.Carriers) {
 					continue
 				}
 				if next.Way != items.Manual && !slices.ContainsFunc(added, func(a made) bool { return lists.Text(a.item.Written) == lists.Text(next.Written) }) {
 					as, _ := f.comesAs(next)
-					say("By the next item, " + lower(as.Statement()))
+					say(thenCounts + lower(as.Statement()))
 				}
 				break
 			}
@@ -423,7 +426,7 @@ func (f Facts) Done(changed []change.ListChange) []string {
 			text = capital(it.Who(true)) + " come into " + into + "."
 		}
 		if lost := f.lost(m); len(lost) > 0 {
-			text = strings.TrimSuffix(text, ".") + "; until now " + and(lost) + " got them."
+			text = strings.TrimSuffix(text, ".") + "; until now " + textfmt.And(lost) + " got them."
 		}
 		if w := f.Waiting[lists.Text(m.item.Written)]; w.Messages > 0 && it.Way != items.Manual {
 			if w.Now {
@@ -487,13 +490,6 @@ func verb(n int, one, many string) string {
 		return one
 	}
 	return many
-}
-
-func and(names []string) string {
-	if n := len(names); n > 1 {
-		return strings.Join(names[:n-1], ", ") + " and " + names[n-1]
-	}
-	return names[0]
 }
 
 func capital(s string) string { return strings.ToUpper(s[:1]) + s[1:] }

@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extform"
+	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/manifest"
 )
 
@@ -74,6 +75,12 @@ func (p *menuPlace) inPlace(t *testing.T, name string) {
 	}
 	core.Extensions(p.c).Changed(name)
 	p.Settle()
+	p.atWork(t)
+}
+
+// atWork lets the commands see the folders, and what their calls begin be done.
+func (p *menuPlace) atWork(t *testing.T) {
+	t.Helper()
 	p.env.Folders = func() []string { return []string{"entry", "git", "docs"} }
 	clk, stop := clocktest.PumpedOf(1)
 	t.Cleanup(stop)
@@ -96,10 +103,40 @@ func TestTheMenuOfAnExtensionWritesIntoTheSameLists(t *testing.T) {
 	want := `host [{ from = "extension:alpha", session = "git/3", way = "automatic" }]
 git [` + git + `]
 docs [{ from = "extension:alpha", way = "automatic" }]`
-	if code != 0 || p.lists(t) != want || !strings.Contains(left, "alpha was changed. The delivery lists of the host and docs were changed.") {
+	if code != 0 || p.lists(t) != want || !strings.Contains(left, "alpha was changed. The delivery lists of the host and docs were changed; messages of alpha for no folder go by the host's.") {
 		t.Errorf("%d %q\n%s\nwant\n%s\n%s", code, left, p.lists(t), want, all)
 	}
 	if !shown(all, "Each turn uses usage and reads the whole context of") {
 		t.Errorf("what it spends was not said\n%s", all)
+	}
+}
+
+// Added with the rows of the delivery left alone an extension goes by the list of the folder
+// that is ticked, as it is and as it is changed later; no list is written.
+func TestAnExtensionThatIsAddedGoesByTheListsAsTheyAre(t *testing.T) {
+	p := place(t, "", `{ way = "automatic", session = "git/3" }`, "-")
+	p.atWork(t)
+	dir := filepath.Join(t.TempDir(), "alpha")
+	putFile(t, filepath.Join(dir, manifest.File), extdir.Head("alpha", "1.0.0", "bring in messages")+`, "messages": {"send": "what others write"}}`)
+	before := p.lists(t)
+	code, left, all := p.run(keyEnter+keyEnter+keyDown+" "+keyEnter+keyEnd+keyUp+keyEnter, "extensions", "add", dir)
+	if code != 0 || !strings.Contains(left, "alpha was added") || strings.Contains(left, "delivery list") || p.lists(t) != before {
+		t.Fatalf("%d %q\n%s\n%s", code, left, p.lists(t), all)
+	}
+	if !shown(all, "Message delivery Manual") || !shown(all, "Message delivery Automatic") || !shown(all, "Session git/3 The release") {
+		t.Errorf("the menu:\n%s", all)
+	}
+	ways := func() extform.DeliveryWay { return extapi.Ways(p.c, "alpha", []string{"git"})["git"] }
+	if w := ways(); w.Way != "automatic" {
+		t.Errorf("it comes in by %+v", w)
+	}
+	r := p.Call(coretest.Terminal(), true, "settings", map[string]any{"changes": []extform.DeliveryEdit{{Key: "folder.deliver", Folder: "git", Value: `[{ way = "next_turn" }]`}}})
+	var made change.Proposed
+	if p.Decode(r, &made); !r.OK || made.NeedsConfirm && !p.Call(coretest.Terminal(), true, coredecl.OpConfirm, change.ConfirmArgs{ID: made.ID}).OK {
+		t.Fatalf("%+v", r.Error)
+	}
+	p.Settle()
+	if w := ways(); w.Way != "next_turn" {
+		t.Errorf("after a change of the list it comes in by %+v", w)
 	}
 }

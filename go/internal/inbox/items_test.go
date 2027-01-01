@@ -3,6 +3,7 @@ package inbox_test
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -77,23 +78,23 @@ func TestASessionsMessageIsHandedToTheExtensionWhereTheUserLetsItsFolderSend(t *
 	w := newWorld(t, opt{keep: true})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
-	cred := w.takes("ci", []string{"message:deploy", "reply"}, "notes")
+	w.takes("ci", []string{"message:deploy", "reply"}, "notes")
 	text, e := w.sendTool("notes", "a", "extension:ci", "build main", "deploy")
 	if e != nil {
 		t.Fatal(e)
 	}
-	contains(t, text, "delivery: subscribed (it is handed to its extension)")
+	contains(t, text, ": it is handed to its extension.")
 	id := idOf(t, text)
 	if len(w.handed) != 1 || w.state(id) != "read" {
 		t.Fatalf("handed %+v, state %s", w.handed, w.state(id))
 	}
-	got := w.handed[0].Form
+	got := w.handed[0].Item
 	if got.ID != id || got.Kind != "message" || got.From != "box/notes/1" || got.To != "extension:ci" || got.Text != "build main" ||
 		got.Labels[0] != "deploy" {
 		t.Fatalf("the item: %+v", got)
 	}
 	// The extension answers it later; the reply is the asking session's.
-	back, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, ReplyTo: id, Text: "built"})
+	back, e := w.apiSend(sent{From: "ci", ReplyTo: id, Text: "built"})
 	if e != nil || w.read(back.ID).To != "box/notes/1" {
 		t.Fatalf("the answer: %+v %v", back, e)
 	}
@@ -119,8 +120,8 @@ func TestAReplyToAnExtensionsMessageIsHandedToItWhateverItsRowSays(t *testing.T)
 	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "web", "1")
-	cred := w.takes("chat", []string{"reply"}, "notes")
-	asked, e := w.apiSend(inbox.APISendArgs{From: "chat", Credential: cred, To: "web", Text: "which branch?", ID: "q-7"})
+	w.takes("chat", []string{"reply"}, "notes")
+	asked, e := w.apiSend(sent{From: "chat", To: "web", Text: "which branch?", ID: "q-7"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -131,7 +132,7 @@ func TestAReplyToAnExtensionsMessageIsHandedToItWhateverItsRowSays(t *testing.T)
 	if len(w.handed) != 1 {
 		t.Fatalf("handed: %+v", w.handed)
 	}
-	if f := w.handed[0].Form; f.Kind != "reply" || f.Text != "main" || f.ReplyTo != asked.ID || f.SourceMsgID != "q-7" || f.From != "box/web/1" {
+	if f := w.handed[0].Item; f.Kind != "reply" || f.Text != "main" || f.ReplyTo != asked.ID || f.SourceMsgID != "q-7" || f.From != "box/web/1" {
 		t.Fatalf("the reply: %+v", f)
 	}
 }
@@ -179,7 +180,7 @@ func TestAnItemThatFailsTwiceIsFailedCountedAndShownUntilItIsMarked(t *testing.T
 	w.takes("ci", []string{"message"})
 	broken := true
 	w.ends = func(tk handover.Task) extform.Outcome {
-		if broken && tk.Form.Text == "one" {
+		if broken && tk.Item.Text == "one" {
 			return extform.Outcome{End: extform.Fault, Reason: "no token"}
 		}
 		return extform.Outcome{End: extform.Done}
@@ -215,13 +216,13 @@ func TestAnItemThatFailsTwiceIsFailedCountedAndShownUntilItIsMarked(t *testing.T
 	}
 }
 
-func TestAnExtensionIsToldOnceHowItsMessageEnded(t *testing.T) {
+func TestAnExtensionIsToldHowItsMessageStands(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{folders: toFirst})
 	w.open("a", "notes", "1")
-	cred := w.takes("ci", []string{"status"})
+	w.takes("ci", []string{"state"})
 	send := func(id, expires string) string {
-		r, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "notes", Text: "build " + id, ID: id, Expires: expires})
+		r, e := w.apiSend(sent{From: "ci", To: "notes", Text: "build " + id, ID: id, Expires: expires})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -246,19 +247,20 @@ func TestAnExtensionIsToldOnceHowItsMessageEnded(t *testing.T) {
 	w.h.Settle()
 	var got []string
 	for _, h := range w.handed {
-		got = append(got, h.Form.SourceMsgID+" "+h.Form.State)
-		if h.Form.Kind != "status" || h.Form.From != "" || h.Form.Reason == "" || h.Form.ReplyTo == "" {
-			t.Errorf("status: %+v", h.Form)
+		got = append(got, h.Item.SourceMsgID+" "+h.Item.State)
+		if h.Item.Kind != "state" || h.Item.From != "" || h.Item.Reason != "" || h.Item.ReplyTo == "" {
+			t.Errorf("state: %+v", h.Item)
 		}
 	}
-	if strings.Join(got, ", ") != "e expired, m done, d done" {
-		t.Fatalf("told: %s", strings.Join(got, ", "))
+	// Each new state is told, that of the one that was marked unread too.
+	if want := "e expired, m read, m unread, m read, d read, r read"; strings.Join(got, ", ") != want {
+		t.Fatalf("told: %s, want %s", strings.Join(got, ", "), want)
 	}
-	if w.handed[0].Form.ReplyTo != expired || w.handed[2].Form.ReplyTo != done {
-		t.Fatal("a status does not name its message")
+	if w.handed[0].Item.ReplyTo != expired || w.handed[4].Item.ReplyTo != done {
+		t.Fatal("a state does not name its message")
 	}
 	// It is kept as what became of the message, in the words of now.
-	if r := w.read(w.handed[2].ID); r.Kind != "state" || r.Ended == nil || r.Ended.State != "read" {
+	if r := w.read(w.handed[4].ID); r.Kind != "state" || r.Ended == nil || r.Ended.State != "read" {
 		t.Errorf("the item as it is kept: %s, %+v", r.Kind, r.Ended)
 	}
 	// It is no reply to the message.
@@ -360,7 +362,7 @@ func TestThoseBehindAnItemThatIsGoneAreNextAtOnce(t *testing.T) {
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
 	w.ends = func(tk handover.Task) extform.Outcome {
-		if strings.HasPrefix(tk.Form.Text, "stuck") {
+		if strings.HasPrefix(tk.Item.Text, "stuck") {
 			return extform.Outcome{Reason: "offline"}
 		}
 		return extform.Outcome{End: extform.Done}
@@ -425,13 +427,13 @@ func TestAnExtensionIsNotToldOfAMessageThatEndedBeforeItAsked(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
-	cred := w.takes("ci", nil)
-	r, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "notes", Text: "x"})
+	w.takes("ci", nil)
+	r, e := w.apiSend(sent{From: "ci", To: "notes", Text: "x"})
 	if e != nil {
 		t.Fatal(e)
 	}
 	w.mark(r.ID, "read")
-	w.takes("ci", []string{"status"})
+	w.takes("ci", []string{"state"})
 	w.read(r.ID)
 	if _, e := w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: r.ID}); e != nil {
 		t.Fatal(e)
@@ -548,7 +550,7 @@ func TestTheOneBehindAnItemThatFailedIsHandedOver(t *testing.T) {
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
 	w.ends = func(tk handover.Task) extform.Outcome {
-		if tk.Form.Text == "one" {
+		if tk.Item.Text == "one" {
 			return extform.Outcome{End: extform.Fault, Reason: "no token"}
 		}
 		return extform.Outcome{End: extform.Done}
@@ -578,7 +580,7 @@ func TestAnItemThatWasWithItsProgramWhenTheWardenEndedIsHandedOverAgain(t *testi
 	}
 	id := w.mustSend("a", "extension:ci", "one")
 	w.h.Restart()
-	if len(w.handed) != 2 || w.handed[0].ID != id || w.handed[1].ID != id || w.handed[1].Form.ID != id || w.state(id) != "read" {
+	if len(w.handed) != 2 || w.handed[0].ID != id || w.handed[1].ID != id || w.handed[1].Item.ID != id || w.state(id) != "read" {
 		t.Fatalf("handed over: %+v, the message is %s", w.handed, w.state(id))
 	}
 }
@@ -641,7 +643,19 @@ func TestWhatWaitsForAnExtensionIsHandedOverOnceTheVersionInUseCanRunIt(t *testi
 	waits("under 0.5.0")
 	w.h.Restart()
 	waits("at another start of it")
+	const why = "ci cannot be used now: needs nestbox 0.6.0 or newer; this is 0.5.0."
+	if rows, below := w.listed(inbox.ListArgs{}); !slices.Equal(below, []string{why}) {
+		t.Errorf("below the list, which has %d: %q", len(rows), below)
+	}
+	var read inbox.Row
+	w.h.Decode(w.h.Call(coretest.Terminal(), false, inbox.OpRead, inbox.IDArgs{ID: first}), &read)
+	if read.Why != why {
+		t.Errorf("the message read alone says %q", read.Why)
+	}
 	w.h.RestartAs("0.6.0")
+	if rows, below := w.listed(inbox.ListArgs{All: true}); len(below) != 0 {
+		t.Errorf("below the list of %d that were handed over: %q", len(rows), below)
+	}
 	if a, b := w.state(first), w.state(second); a != "read" || b != "read" {
 		t.Errorf("under 0.6.0: %s, %s, next %q", a, b, w.next(first))
 	}

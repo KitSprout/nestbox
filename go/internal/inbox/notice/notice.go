@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/manifest"
 	"nestbox/internal/settings"
+	"nestbox/internal/textfmt"
 )
 
 // The forms of a notice.
@@ -252,11 +253,11 @@ func Next(set *settings.Set, keys []string, k items.Known) (note string, refused
 	var out []string
 	for _, name := range Names {
 		group := groups[name]
-		if !slices.ContainsFunc(keys, func(key string) bool {
-			field, is := strings.CutPrefix(key, group+".")
-			return is && slices.Contains([]string{"way", "show_in", "timing", "repeat"}, field)
-		}) {
-			continue
+		has := func(fields ...string) bool {
+			return slices.ContainsFunc(keys, func(key string) bool {
+				field, is := strings.CutPrefix(key, group+".")
+				return is && slices.Contains(fields, field)
+			})
 		}
 		s := Of(set, name, k.Hosts)
 		if !s.Automatic && !s.Scheduled {
@@ -266,26 +267,56 @@ func Next(set *settings.Set, keys []string, k items.Known) (note string, refused
 		if s.Scheduled {
 			way = items.Scheduled
 		}
+		if has("format", "first") {
+			out = append(out, s.noForm(group))
+		}
+		if !has("way", "show_in", "timing", "repeat") {
+			continue
+		}
 		var says []string
 		if s.showIn == "" {
-			says = append(says, group+".show_in names the session that tells; "+entrySessions(k))
+			says = append(says, "a session that tells you: "+showInBy(group, k))
 		}
 		if s.Untimed {
-			says = append(says, group+`.timing says when, such as {at = "18:00"}`)
+			says = append(says, "a time: set one with nestbox settings set "+group+`.timing '{at = "18:00"}'`)
 		}
 		if len(says) > 0 {
-			return "", fmt.Errorf("%s.way %s needs what is not set: %s", group, way, strings.Join(says, "; "))
+			return "", fmt.Errorf("%s.way %s needs %s", group, way, strings.Join(says, "; and "))
 		}
 		out = append(out, s.cost())
 	}
 	return strings.Join(out, " "), nil
 }
 
-func entrySessions(k items.Known) string {
-	if l := items.SessionsOf(core.EntryFolder, k); l != "" {
-		return "of the entry there is " + l
+// showInBy says how the session that tells is named, by the example of one of the entry where
+// it has one, since it is where nestbox is looked after, else of any that can be named.
+func showInBy(group string, k items.Known) string {
+	set := "set any of yours, such as with nestbox settings set " + group + ".show_in "
+	for _, a := range k.Sessions {
+		if strings.HasPrefix(a, core.EntryFolder+"/") {
+			return set + a
+		}
 	}
-	return "the entry has no session yet"
+	if len(k.Sessions) > 0 {
+		return set + k.Sessions[0]
+	}
+	return "none is there yet; once you have opened one, set its address, such as entry/1, as " + group + ".show_in"
+}
+
+// noForm says of a changed form where it does not count.
+func (s Setting) noForm(group string) string {
+	ways := []string{}
+	if s.Automatic {
+		ways = append(ways, items.Automatic)
+	}
+	if s.Scheduled {
+		ways = append(ways, items.Scheduled)
+	}
+	text := "It has no part in " + textfmt.And(ways) + ", where Claude tells you in a line of its own"
+	if !s.Turn {
+		text += "; it counts once next_turn is among the ways of " + group + ".way"
+	}
+	return text + "."
 }
 
 func checkCode(code string) error {
@@ -358,14 +389,14 @@ func Turns(set *settings.Set, folder string, hosts []string) bool {
 
 // cost is what the turns that a notice begins cost, and where and when it begins them.
 func (s Setting) cost() string {
-	var when []string
-	if s.Automatic {
-		when = append(when, "as soon as there is something to tell")
+	when := "as soon as there is something to tell"
+	switch {
+	case s.Automatic && s.Scheduled:
+		when += ", and " + items.When(s.Timing) + " if there still is"
+	case s.Scheduled:
+		when = items.When(s.Timing) + ", if there is something to tell"
 	}
-	if s.Scheduled {
-		when = append(when, items.When(s.Timing))
-	}
-	return "Nestbox begins a turn in " + s.ShowIn + " " + strings.Join(when, " and ") + ": each one spends usage and reads that session's whole context."
+	return "Nestbox begins a turn in " + s.ShowIn + " " + when + ": each one spends usage and reads that session's whole context."
 }
 
 // Says is what a changed setting of a notice does that its value does not show.

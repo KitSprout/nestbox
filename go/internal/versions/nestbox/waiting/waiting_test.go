@@ -9,6 +9,8 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/placing"
+	"nestbox/internal/releases"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/items"
 )
@@ -43,19 +45,28 @@ func TestTheNoticeOfEachReasonAndHowItStands(t *testing.T) {
 		text, brief, shown string
 	}{
 		"a conversion": {conversion(nil), stops + "run 'nestbox update' to update.", "0.6.0 needs 'nestbox update'", "0.6.0 needs 'nestbox update'"},
-		"with an extension": {conversion(func(w *Of) { w.Extensions = true }), stops + "run 'nestbox update' to update. Extensions that do not run on it rest until they are updated; the command lists them.",
+		"with an extension": {conversion(func(w *Of) { w.Extensions = true }), stops + "run 'nestbox update' to update. Extensions that do not run on it stay stopped until they are updated; the command lists them.",
 			"0.6.0 needs 'nestbox update'", "0.6.0 needs 'nestbox update'"},
 		"for some folders alone": {conversion(func(w *Of) { w.Of = []string{"docs", "web"} }),
 			stops + "run 'nestbox update' to update, or restart the services of docs, web, which still run an older nestbox; the update then needs no stop.",
 			"0.6.0 needs 'nestbox update'", "0.6.0 needs 'nestbox update'"},
 		"another version first": {conversion(func(w *Of) { w.First = "0.5.9" }),
 			"nestbox 0.6.0 is available, needs all services to stop briefly and does not convert this host's data: download nestbox 0.5.9 from https://example.com/0.5.9 and run its 'install' first.",
-			"0.6.0 needs 'nestbox update'", "0.6.0 needs nestbox 0.5.9 first"},
-		"an extension": {Of{Waiting: rests(false, "feeds")}, "nestbox 0.6.0 is available; feeds 1.4.0 does not run on it: run 'nestbox update' to update all the same; nestbox then updates it where a version is out.",
+			"0.6.0 needs nestbox 0.5.9 first", "0.6.0 needs nestbox 0.5.9 first"},
+		"another version first, with its code": {conversion(func(w *Of) { w.First, w.Code, w.Extensions = "0.5.9", choice.DataTooOld, true }),
+			"nestbox 0.6.0 is available, needs all services to stop briefly and does not convert this host's data: download nestbox 0.5.9 from https://example.com/0.5.9 and run its 'install' first. Extensions that do not run on it stay stopped until they are updated; install names them.",
+			"0.6.0 needs nestbox 0.5.9 first", "0.6.0 needs nestbox 0.5.9 first"},
+		"a refused release on the way": {conversion(func(w *Of) { w.First, w.Code = "0.5.9", releases.RefusedHashMismatch }),
+			"nestbox 0.6.0 is available and needs all services to stop briefly, and the way to it goes by a release that was refused (hash mismatch): run 'nestbox install --version 0.5.9' first.",
+			"0.6.0 needs nestbox 0.5.9 first", "0.6.0 needs nestbox 0.5.9 first"},
+		"a refused release on the way, with an extension": {conversion(func(w *Of) { w.First, w.Code, w.Extensions = "0.5.9", releases.RefusedHashMismatch, true }),
+			"nestbox 0.6.0 is available and needs all services to stop briefly, and the way to it goes by a release that was refused (hash mismatch): run 'nestbox install --version 0.5.9' first. Extensions that do not run on it stay stopped until they are updated; install names them.",
+			"0.6.0 needs nestbox 0.5.9 first", "0.6.0 needs nestbox 0.5.9 first"},
+		"an extension": {Of{Waiting: rests(false, "feeds")}, "nestbox 0.6.0 is available; feeds 1.4.0 does not run on it: run 'nestbox update' to update anyway. nestbox then updates it, if a version that fits is out; else it cannot run until it is changed, and the command says how.",
 			"0.6.0 waits for feeds 1.4.0", "0.6.0 waits: feeds 1.4.0 does not run on it"},
-		"two extensions": {Of{Waiting: rests(false, "feeds", "notes")}, "nestbox 0.6.0 is available; feeds 1.4.0, notes 1.4.0 do not run on it: run 'nestbox update' to update all the same; nestbox then updates them where a version is out.",
+		"two extensions": {Of{Waiting: rests(false, "feeds", "notes")}, "nestbox 0.6.0 is available; feeds 1.4.0, notes 1.4.0 do not run on it: run 'nestbox update' to update anyway. nestbox then updates each for which a version that fits is out; the others cannot run until they are changed, and the command says how.",
 			"0.6.0 waits for feeds 1.4.0, notes 1.4.0", "0.6.0 waits: feeds 1.4.0, notes 1.4.0 do not run on it"},
-		"a name": {Of{Waiting: rests(true, "notes")}, "nestbox 0.6.0 is available and has a command of its own named notes, which an installed extension is named: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.",
+		"a name": {Of{Waiting: rests(true, "notes")}, "nestbox 0.6.0 is available, but it has commands with the same name as these extensions (notes): for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.",
 			"0.6.0 waits for notes", "0.6.0 waits: notes has the name of one of its commands"},
 		"a Claude Code, with its updates off": {Of{Waiting: claude}, "nestbox 0.6.0 is available and needs Claude Code 2.1.400 or newer, and update.claude is off: run 'nestbox update' to update both.",
 			"0.6.0 needs Claude Code 2.1.400", "0.6.0 needs Claude Code 2.1.400 or newer"},

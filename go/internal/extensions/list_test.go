@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/coretest/laterpart"
 	"nestbox/internal/decl"
 	"nestbox/internal/extensions"
 	"nestbox/internal/extform"
@@ -82,8 +83,8 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "keep notes")+query+`]}`, extform.Record{})
 		put(t, lay, "broken", `{"interface": 1,`, extform.Record{})
 		put(t, lay, "bare", "", extform.Record{})
-		put(t, lay, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "messages": {"send": "s"}}`, extform.Record{})
-		put(t, lay, "passes", `{"interface": 2, "name": "passes", "version": "1.0.0", "brief": "b", "optional": ["messages"], "messages": {"send": "s"}`+query+`]}`, extform.Record{})
+		put(t, lay, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "messages": {"send": "s"}, `+laterpart.Field+`}`, extform.Record{})
+		put(t, lay, "passes", `{"interface": 2, "name": "passes", "version": "1.0.0", "brief": "b", "optional": ["calendar"], "messages": {"send": "s"}, "calendar": {}`+query+`]}`, extform.Record{})
 		if err := os.RemoveAll(put(t, lay, "moved", "", extform.Record{})); err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +99,7 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 	var names []string
 	for _, x := range rows {
 		names = append(names, x.Name)
-		want := map[string]string{"notes": "ok ", "passes": "ok ", "newer": "problem it asks for messages, which this version of nestbox does not run yet", "bare": "problem there is no nestbox-extension.json in ",
+		want := map[string]string{"notes": "ok ", "passes": "ok ", "newer": "problem " + laterpart.Says, "bare": "problem there is no nestbox-extension.json in ",
 			"broken": "problem nestbox-extension.json", "moved": "problem its folder ", "torn": "problem its record "}[x.Name]
 		if got := x.State + " " + x.Reason; want == "" || !strings.HasPrefix(got, want) {
 			t.Errorf("%s: %q, want %q", x.Name, got, want)
@@ -110,7 +111,7 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 		if known := x.Reads() || x.Name == "newer"; (x.Version == "1.0.0") != known || (x.Description != "") != known {
 			t.Errorf("%s: version %q, %q", x.Name, x.Version, x.Description)
 		}
-		if x.Name == "passes" && !slices.Equal(x.Skipped, []string{"messages"}) {
+		if x.Name == "passes" && !slices.Equal(x.Skipped, []string{"calendar"}) {
 			t.Errorf("passed over: %q", x.Skipped)
 		}
 	}
@@ -209,7 +210,7 @@ func TestTheListSaysWhatTheUserChoseAndHowEachPartStands(t *testing.T) {
 		"commands": [{"name": "add", "kind": "action", "brief": "add", "run": ["sh"], "examples": ["add x"]}, {"name": "drop", "kind": "action", "brief": "drop", "run": ["sh"]}],
 		"service": {"run": ["sh"]}, "report": {"every": "1h", "run": ["sh"]}}`)
 	relay := extdir.Head("relay", "1.0.0", "carry") + `, "messages": {"send": "what people write", "subscribe": [{"kind": "message", "run": ["sh"]}, {"kind": "reply", "run": ["sh"]}]},
-		"inbox": {"kinds": ["person"], "max_text_kb": 16, "sender": ["title"]}}`
+		"inbox": {"schemes": [{"scheme": "person", "names": ["person", "people"]}], "max_text_kb": 16, "sender": ["title"]}}`
 	b := &beside{env: []string{"PATH=/usr/bin:/bin"}}
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
 		put(t, lay, "pinger", text, extform.Record{ServiceAsked: true, Previous: "0.9.0", Settings: map[string]string{"port": "8080", "odd": "007", "lan": "1"},
@@ -221,7 +222,7 @@ func TestTheListSaysWhatTheUserChoseAndHowEachPartStands(t *testing.T) {
 	for what, c := range map[string][2]string{
 		"pinger's choices": {asJSON(pinger.Choices), `{"settings":{"dir":"` + w.Layout.Home + `/x","lan":true,"mode":null,"odd":7,"port":8080,"token":{"set":false}},"sessions":{"add":{"all":false,"folders":["web"]},"drop":{"all":false,"folders":[]}},` +
 			`"messages":null,"service":{"on":true},"health":null,"fetch":null,"report":{"on":true,"every":"live"}}`},
-		"relay's choices":                  {asJSON(carries.Choices), `{"settings":null,"sessions":null,"messages":{"folders":["web"],"handling":"task","task":"find out","senders":{"all":true,"folders":[]},"events":null},"service":null,"health":null,"fetch":null,"report":null}`},
+		"relay's choices":                  {asJSON(carries.Choices), `{"settings":null,"sessions":null,"messages":{"folders":["web"],"deliver":null,"handling":"task","task":"find out","senders":{"all":true,"folders":[]},"events":null},"service":null,"health":null,"fetch":null,"report":null}`},
 		"relay's inbox":                    {asJSON(carries.Inbox), `{"schemes":[{"scheme":"person","targets":3}],"max_text_kb":16,"sender":["title"]}`},
 		"relay's messages":                 {asJSON(carries.Messages), `{"send":"what people write"}`},
 		"the version before, the examples": {pinger.Previous + " " + strings.Join(pinger.Commands[0].Examples, ","), "0.9.0 add x"},
@@ -239,6 +240,20 @@ func TestTheListSaysWhatTheUserChoseAndHowEachPartStands(t *testing.T) {
 	w.Settle()
 	if s := listOf(w, "pinger")[0].Service; s.Restarts != 1 || s.LastEnd == nil || *s.LastEnd.ExitCode != 3 {
 		t.Errorf("after it ended by itself: %s", asJSON(s))
+	}
+}
+
+// An extension of interface 2 that is given items is listed with the kinds of its targets.
+func TestAnInboxExtensionOfInterface2IsListedWithItsSchemes(t *testing.T) {
+	t.Parallel()
+	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
+		put(t, lay, "desk", `{"interface": 2, "name": "desk", "version": "1.0.0", "brief": "b", "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]},
+			"inbox": {"schemes": [{"scheme": "ticket", "names": ["ticket", "tickets"]}, {"scheme": "person", "names": ["person", "people"]}]}}`,
+			extform.Record{Messages: &extform.Sending{Credential: "x", From: extform.Allowed{All: true}}})
+	}}, extensions.New(), &beside{env: []string{"PATH=/usr/bin:/bin"}})
+	desk := listOf(w, "desk")[0]
+	if b, _ := json.Marshal(desk.Inbox); desk.State != "ok" || string(b) != `{"schemes":[{"scheme":"ticket","targets":0},{"scheme":"person","targets":0}],"max_text_kb":null,"sender":[]}` {
+		t.Errorf("%s %s: %s", desk.State, desk.Reason, b)
 	}
 }
 

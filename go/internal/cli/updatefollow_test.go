@@ -102,7 +102,7 @@ func is(state string) func() (api.Response, error) {
 }
 
 func gone() (api.Response, error) {
-	return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+	return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "nestbox's background process is not running."}
 }
 
 // versionsAt is how the versions stand with these two in use, both up to date but for change.
@@ -243,7 +243,7 @@ func TestUpdateRunFollowsAnUpdateToItsEnd(t *testing.T) {
 	}
 	res, _ := o.run(t)
 	want := said + "Downloading nestbox 0.5.0...\nChecking this host for nestbox 0.5.0...\nWaiting for the backup to end.\n" +
-		"Working now and interrupted by the update: web.\nStarting the warden of nestbox 0.5.0...\nTrying nestbox 0.5.0 in one folder first...\n" +
+		"Working now and interrupted by the update: web.\nStarting the background process of nestbox 0.5.0...\nTrying nestbox 0.5.0 in one folder first...\n" +
 		"Changing to nestbox 0.5.0; all services restart...\nStarting nestbox 0.5.0...\nnestbox is updated from 0.4.1 to 0.5.0.\n" + upToDate
 	for _, l := range strings.SplitAfter(want, "\n") {
 		if strings.Count(res.out, l) != 1 && l != "" {
@@ -308,7 +308,7 @@ func TestUpdateRunSaysHowAnUpdateFailed(t *testing.T) {
 		"went back": {withEnd(switchAt(switchlog.KindRolling, rolling...), switchlog.OutcomeReturned, switchlog.CodeStartFailed, "the service of web did not come online."),
 			"nestbox was not updated to 0.5.0: starting it failed (start): the service of web did not come online. nestbox 0.4.1 runs again"},
 		"refused": {withEnd(switchAt(switchlog.KindRolling, rolling[:3]...), switchlog.OutcomeFailed, "file_refused", ""),
-			"nestbox was not updated to 0.5.0: starting its warden failed (warden): file refused. nestbox 0.4.1 runs on"},
+			"nestbox was not updated to 0.5.0: starting its background process failed (warden): file refused. nestbox 0.4.1 runs on"},
 		"never got to the keeper": {withEnd(switchAt(switchlog.KindRolling, rolling[:3]...), switchlog.OutcomeFailed, switchlog.CodeCutOff, "nestbox restarted before it began"),
 			"the update to 0.5.0 was dropped: nestbox restarted before it began"},
 	} {
@@ -381,7 +381,7 @@ func TestUpdateRunSaysHowClaudeCodeStands(t *testing.T) {
 	}{
 		"on its way": {func(v *api.VersionForm) {
 			v.ClaudeCode.Outcome, v.ClaudeCode.Switch = api.OutcomeSwitching, &api.SwitchUnderWay{To: "2.1.400", Stage: "canary", WaitingFor: "idle"}
-		}, "2.1.358", "Claude Code 2.1.358: switching to 2.1.400: canary.", api.ClaudeResult{From: "2.1.358", To: "2.1.400", Outcome: "switching"}, 0},
+		}, "2.1.358", "Claude Code 2.1.358: switching to 2.1.400: trying it in one folder first.", api.ClaudeResult{From: "2.1.358", To: "2.1.400", Outcome: "switching"}, 0},
 		"in use": {nil, "2.1.400", "Claude Code 2.1.400 is up to date.", api.ClaudeResult{From: "2.1.358", To: "2.1.400", Outcome: "done"}, 0},
 		"its check failed": {func(v *api.VersionForm) { v.ClaudeCode.Outcome = api.OutcomeCheckFailed }, "2.1.358", "Claude Code 2.1.358: last check failed.",
 			api.ClaudeResult{From: "2.1.358", Outcome: "check_failed"}, 1},
@@ -754,7 +754,7 @@ func TestUpdateFollowsAClaudeCodeThatCameWithNestbox(t *testing.T) {
 		"held":       {[]api.VersionForm{on("")}, to + " cannot be tried now, since web is held (login_invalid)", nestbox, "Claude Code: 2.1.400 cannot be tried now, since web is held (login_invalid); it goes on by itself once it can", "switching"},
 		"for ever": {[]api.VersionForm{on("")}, "", nestbox + "Waiting until every service runs on Claude Code 2.1.400.\n",
 			"Claude Code 2.1.400: the switch to it has taken 20m by now; 'nestbox version' shows how it stands", "switching"},
-		"one that waits for idle folders": {[]api.VersionForm{on("idle")}, "", nestbox + "Claude Code 2.1.400: switching to 2.1.400: rollout.\n", "", "switching"},
+		"one that waits for idle folders": {[]api.VersionForm{on("idle")}, "", nestbox + "Claude Code 2.1.400: switching to 2.1.400: restarting the others.\n", "", "switching"},
 	} {
 		done := withEnd(switchAt(switchlog.KindRolling, rolling...), switchlog.OutcomeDone, "", "")
 		done.Claude = &switchlog.Claude{From: from, To: to}

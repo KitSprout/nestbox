@@ -10,7 +10,10 @@ import (
 )
 
 // Interface is the manifest's interface number as a manifest holds it.
-const Interface = `"interface": 1`
+const Interface = `"interface": 2`
+
+// Former is that of an interface which is served no more.
+const Former = `"interface": 1`
 
 // Head is what every manifest begins with, up to its brief: the caller adds
 // the rest, from the comma to the closing brace. The three go in as they

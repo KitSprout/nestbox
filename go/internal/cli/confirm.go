@@ -79,7 +79,7 @@ func confirmCommand(r *console.Run, _ console.Command, id string) int {
 	var p proposed
 	if err := resp.DecodeData(&p); err != nil || p.Statement == "" {
 		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
-			Message: "The warden showed the change without its statement."})
+			Message: "nestbox showed the change without its statement."})
 	}
 	p.raw = resp.Data
 	return ask(r, p, false)
@@ -128,8 +128,9 @@ func ask(r *console.Run, p proposed, own bool) int {
 		if own {
 			return cancelOwn(r, p)
 		}
-		r.Say("The change is still pending.")
-		return endedAs(r, p.raw, "The change is still pending.")
+		still := "Not confirmed; the change is still pending. To refuse it: nestbox changes reject " + p.ID
+		r.Say("%s", still)
+		return endedAs(r, p.raw, still)
 	}
 	return sendConfirm(r, p)
 }
@@ -221,7 +222,7 @@ func sendConfirm(r *console.Run, p proposed) int {
 		var e *api.Error
 		if errors.As(err, &e) {
 			exit := r.PrintError(e)
-			r.Say("The confirmation did not reach the warden; change %s is still pending. Run nestbox changes confirm %s.",
+			r.Say("The confirmation did not reach nestbox; change %s is still pending. Run nestbox changes confirm %s.",
 				p.ID, p.ID)
 			return exit
 		}
@@ -234,7 +235,7 @@ func sendConfirm(r *console.Run, p proposed) int {
 	var s stateReply
 	if err := resp.DecodeData(&s); err != nil {
 		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
-			Message: "The warden's answer could not be read."})
+			Message: "nestbox's answer could not be read."})
 	}
 	return finishConfirmed(r, s, resp)
 }

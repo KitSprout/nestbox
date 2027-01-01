@@ -39,7 +39,7 @@ func TestTheUserIsAskedInAnIdleSessionAndTheAnswerBringsTheMessageIn(t *testing.
 		}
 		return string(b)
 	}
-	if text := read("question.txt"); !strings.Contains(text, "entry: 1 message waiting, from nestbox.") || strings.Contains(text, "the build is red") {
+	if text := read("question.txt"); !strings.Contains(text, "1 message from nestbox is waiting.") || strings.Contains(text, "the build is red") {
 		t.Fatalf("the question: %s", text)
 	}
 	if !within(commandTime, func() bool { return strings.Contains(m.command("sessions", "--json").stdout, `"activity":"waiting"`) }) {
@@ -102,14 +102,14 @@ func TestMessagesComeIntoASessionAtWorkAndGoByTheEndOfTheirOwnTurn(t *testing.T)
 	wait("permission.txt", "Bash")
 	fakeclaude.Steer(t, dir, "permission.answer", "deny")
 	wait("saw.jsonl", "the second message")
-	state(first, "broken off (")
+	state(first, "broken off: ")
 	state(second, "read")
 	if out := m.command("inbox", "read", second).stdout; strings.Contains(out, "broken off") {
 		t.Fatalf("the turn after the refused one is broken off too:\n%s", out)
 	}
 	fakeclaude.Steer(t, dir, "turn", "stopfailure rate_limit")
 	third := send("the third message")
-	state(third, "broken off (")
+	state(third, "broken off: ")
 	fourth := send("the fourth message")
 	state(fourth, "unread")
 	if b, _ := os.ReadFile(filepath.Join(dir, "saw.jsonl")); strings.Count(string(b), "the first message") != 1 || strings.Contains(string(b), "the fourth message") {

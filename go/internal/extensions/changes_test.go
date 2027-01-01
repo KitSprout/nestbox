@@ -237,7 +237,7 @@ func TestWhatCannotBeChosenIsRefusedAndNothingIsRecorded(t *testing.T) {
 		`{"messages":{"handling":"task"}}`:                            `The handling task needs messages.task, the user's words on what to do with each message.`,
 		`{"messages":{"task":"x"}}`:                                   `Messages.task goes with the handling task alone.`,
 		`{"report":{"every":"1m"}}`:                                   `Report.every of chat: the shortest interval is 5m.`,
-		`{"sessions":{"put":{"all":true}},"messages":{"deliver":{}}}`: `A change of kind extension_set has no field "deliver"; its fields are`,
+		`{"sessions":{"put":{"all":true}},"messages":{"deliver":{}}}`: `A change of kind extension_set does not take "deliver": change folder.deliver of each folder that the extension sends to, entry.deliver, and defaults.deliver for its messages of no folder, by a change of kind settings of its own.`,
 		`{"sessions":{"put":{"all":true}}}`:                           `Nothing would change; everything is chosen for chat so already.`,
 	} {
 		if _, e := w.propose(extform.KindSet, `{"extension":"chat","choices":`+choices+`}`); e == nil || !strings.HasPrefix(e.Message, want) {
@@ -771,6 +771,31 @@ func TestASetSaysWhatItTakesUpOfAnEditedManifest(t *testing.T) {
 	}
 }
 
+// One that did not send and was agreed to for interface 1 is written for the next in its
+// folder and sends there: a set says that this is new, as for any other.
+func TestASetSaysWhatIsNewOfAnExtensionAgreedToForInterface1(t *testing.T) {
+	t.Parallel()
+	const sends = "\nPermission: Sends messages into the inbox, for the folders you choose below: "
+	for _, number := range []string{extdir.Interface, extdir.Former} {
+		w := newChanging(t, coretest.Options{})
+		if err := coretest.ChangeExtension(w.Layout, "chat", func(r *extform.Row) {
+			r.Messages.Folders = nil
+			r.Manifest = `{` + number + `, "name": "chat", "version": "1.0.0", "brief": "b", "messages": {"subscribe": [` + takesMessages + `]}}`
+		}); err != nil {
+			t.Fatal(err)
+		}
+		core.Extensions(w.c).Changed("chat")
+		w.Settle()
+		p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if !strings.Contains(p.Statement, sends) {
+			t.Errorf("agreed to with %s, the statement:\n%s", number, p.Statement)
+		}
+	}
+}
+
 // Edited while the change is under way, the folder is not taken up by it.
 func TestAnEditDuringAChangeIsTakenUpByNobody(t *testing.T) {
 	t.Parallel()
@@ -821,7 +846,8 @@ func TestWhatIsNotAskedForAnyMoreIsDroppedAndNothingMissingHoldsUpAnother(t *tes
 	w.edit(`{"name": "put", "kind": "action"`, `{"name": "put", "kind": "query"`)
 	w.edit(`"report": {"every": "6h", "run": ["sh"]}, `, "")
 	p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
-	if e != nil || !strings.Contains(p.Statement, "\nDropped: what was chosen for the action \"put\", which it no longer has\n") ||
+	if e != nil || !strings.Contains(p.Statement, "\nDropped: what was chosen for the action \"put\", which is a query now\n") ||
+		!strings.Contains(p.Statement, "\nPermission: Claude can run \"put\" in every conversation; until now it was yours to allow\n") ||
 		!strings.Contains(p.Statement, "\nDropped: what was chosen for its report, which it no longer asks for\n") {
 		t.Fatalf("%+v\n%s", e, p.Statement)
 	}
@@ -883,5 +909,45 @@ func TestSecretsOfNoChangeAreDeleted(t *testing.T) {
 	}})
 	if len(w.waiting()) != 0 || w.secret("token") != "former-secret" {
 		t.Errorf("waiting %v, in force %q", w.waiting(), w.secret("token"))
+	}
+}
+
+// The service alone is switched by a command that shows nothing else: what else its folder has
+// by now is not agreed to by it, and what was chosen stays; undoing puts the choice back.
+func TestTheServiceAloneIsSwitchedWithoutTheEditedManifest(t *testing.T) {
+	t.Parallel()
+	w := newChanging(t, coretest.Options{})
+	w.edit(`{"name": "drop", "kind": "action"`, `{"name": "drop", "kind": "query"`)
+	was := w.row("chat")
+	turn := func(on bool) string {
+		t.Helper()
+		p, e := w.atTerminal(extform.KindSet, extform.SetContent{Extension: "chat", From: w.row("chat").Revision, ServiceAlone: true, Choices: extform.Wanted{Service: &extform.ServiceChoice{On: on}}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		w.yes(p.ID)
+		return p.ID
+	}
+	id := turn(false)
+	if r := w.row("chat"); !r.ServiceOff || r.Manifest != was.Manifest || !r.Allowed["drop"].In("web") || w.Keeper.PIDOf(ipc.Extension("chat")) != 0 {
+		t.Errorf("stopped: %+v", r)
+	}
+	p, e := w.revert(id)
+	if e != nil {
+		t.Fatal(e)
+	}
+	w.yes(p.ID)
+	if r := w.row("chat"); r.ServiceOff || w.Keeper.PIDOf(ipc.Extension("chat")) == 0 {
+		t.Errorf("undone: %+v", r)
+	}
+}
+
+// Only the command says that the service alone is meant: a session's proposal has a statement,
+// which says all that it does.
+func TestASessionDoesNotSayThatTheServiceAloneIsMeant(t *testing.T) {
+	t.Parallel()
+	w := newChanging(t, coretest.Options{})
+	if _, e := w.propose(extform.KindSet, `{"extension":"chat","service_alone":true,"choices":{"service":{"on":false}}}`); e == nil || !strings.Contains(e.Message, "service_alone") {
+		t.Errorf("%+v", e)
 	}
 }

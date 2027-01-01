@@ -11,13 +11,14 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/laterpart"
 	"nestbox/internal/decl"
 	"nestbox/internal/extform"
 	"nestbox/internal/switchlog"
 )
 
 const (
-	notRunning = "error: the nestbox warden is not running\n"
+	notRunning = "error: nestbox's background process is not running\n"
 	later      = "Extensions: shown once nestbox runs."
 )
 
@@ -35,7 +36,7 @@ func TestWithoutTheWardenAnExtensionsCommandsSayWhyAndTheHelpGoesOn(t *testing.T
 		errOut string
 	}{
 		"it does not run":           {wardenDown(""), notRunning},
-		"it is of a version before": {&api.Error{Code: api.CodeUnknownOp, Exit: api.ExitUsage, Message: `nestbox has no operation "extensions_list".`}, "error: the nestbox warden that runs is of an earlier version, which cannot say what extensions there are; try again once the update has ended; 'nestbox version' shows it\n"},
+		"it is of a version before": {&api.Error{Code: api.CodeUnknownOp, Exit: api.ExitUsage, Message: `nestbox has no operation "extensions_list".`}, "error: the nestbox that runs is of an earlier version, which cannot say what extensions there are; try again once the update has ended; 'nestbox version' shows it\n"},
 	} {
 		e := without(c.err)
 		for _, args := range [][]string{{"demo", "list"}, {"demo", "list", "--all", "-q"}, {"demo"}, {"demo", "--help"}, {"extensions"}, {"extensions", "-v"}, {"help", "demo"}, {"help", "demo", "list"}, {"nope"}} {
@@ -130,7 +131,7 @@ func TestTheListHasARowForEachExtensionWhateverIsWrongWithOne(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
 	writeExtension(t, home, "broken", `{"interface": 1,`, nil)
-	writeExtension(t, home, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "messages": {"send": "s"}}`, nil)
+	writeExtension(t, home, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "messages": {"send": "s"}, `+laterpart.Field+`}`, nil)
 	for name, address := range map[string]string{"broken": "broken", "newer": "newer", "moved": "gone", "bare": "."} {
 		if err := coretest.SaveExtension(env.Layout, name, extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(home, address)}}); err != nil {
 			t.Fatal(err)

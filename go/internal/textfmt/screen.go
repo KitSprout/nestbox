@@ -3,9 +3,10 @@ package textfmt
 import (
 	"fmt"
 	"io"
-	"regexp"
 	"slices"
 	"strings"
+
+	"nestbox/internal/pattern"
 )
 
 // LineKind is what one line of a menu is.
@@ -100,7 +101,7 @@ func NewScreenFor(w io.Writer, width int, mode Mode) *Screen {
 }
 
 // sgr is an escape code that sets colour or weight.
-var sgr = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+var sgr = pattern.Late(`\x1b\[[0-9;]*m`)
 
 // Draw replaces what was drawn with lines.
 func (s *Screen) Draw(lines []MenuLine) { s.Show(Page{List: lines}) }
@@ -133,7 +134,7 @@ func (s *Screen) Show(p Page) {
 	for _, l := range lines {
 		text := l.text
 		if !s.styles {
-			text = sgr.ReplaceAllString(text, "")
+			text = sgr().ReplaceAllString(text, "")
 		}
 		b.WriteString(text + "\r\n")
 	}

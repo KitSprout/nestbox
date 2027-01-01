@@ -40,7 +40,7 @@ func samples(t *testing.T, number int) []string {
 func built(t *testing.T) {
 	was := slices.Clone(capabilities)
 	for i := range capabilities {
-		capabilities[i].waits = false
+		capabilities[i].waits = nil
 	}
 	t.Cleanup(func() { copy(capabilities, was) })
 }
@@ -49,8 +49,8 @@ func TestTheSamplesOfEveryServedNumberAreRead(t *testing.T) {
 	built(t)
 	for n := lowestInterface; n <= Interface+1; n++ {
 		names := samples(t, n)
-		if served(n) != (len(names) > 0) {
-			t.Errorf("interface %d: served %v, with %d samples", n, served(n), len(names))
+		if Served(n) != (len(names) > 0) {
+			t.Errorf("interface %d: served %v, with %d samples", n, Served(n), len(names))
 		}
 		for _, name := range names {
 			if m, err := Parse(sample(t, n, name), "0.5.0"); err != nil {
@@ -311,15 +311,15 @@ func TestEveryProblemIsToldAtOnce(t *testing.T) {
 		!strings.Contains(me.Problems[1], "report has no run") || !strings.Contains(me.Problems[2], "fetch needs messages.send") {
 		t.Errorf("%v", err)
 	}
-	if _, err = Parse([]byte(extdir.Head("notes", "1.0.0", "b")+`, "docs": 1}`), "0.5.0"); !errors.As(err, &me) || me.Rests {
-		t.Errorf("interface 1: %+v", me)
-	}
-	for _, more := range []string{`, "zebra": 1`, `, "needs": {"nestbox": "0.6.0"}`} {
-		if _, err = Parse([]byte(extdir.Head("notes", "1.0.0", "b")+more+`}`), "0.5.0"); !errors.As(err, &me) || !me.Rests {
-			t.Errorf("interface 1 for a newer nestbox%s: %+v", more, me)
+	for _, more := range []string{`, "docs": 1`, `, "zebra": 1`, `, "needs": {"nestbox": "0.6.0"}`} {
+		if _, err = Parse([]byte(extdir.Head("notes", "1.0.0", "b")+more+`}`), "0.5.0"); !errors.As(err, &me) || !me.Rests || me.Former {
+			t.Errorf("with%s: %+v", more, me)
 		}
 	}
-	if _, err = Parse([]byte(`{"interface": 7}`), "0.5.0"); !errors.As(err, &me) || !me.Rests {
+	if _, err = Parse([]byte(`{`), "0.5.0"); !errors.As(err, &me) || me.Rests {
+		t.Errorf("one that does not read at all: %+v", me)
+	}
+	if _, err = Parse([]byte(`{"interface": 7}`), "0.5.0"); !errors.As(err, &me) || !me.Rests || me.Former {
 		t.Errorf("one that is not served: %+v", me)
 	}
 }
@@ -398,10 +398,8 @@ func TestACapabilityItCanDoWithoutIsPassedOver(t *testing.T) {
 	}
 }
 
-// What this nestbox reads and does not run yet refuses the extension, or is passed
-// over where the extension can do without it. Commands, settings and an
-// environment run.
-func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
+// Every capability of the contract is run, with its sample as with what can take its place.
+func TestEveryCapabilityOfInterface2IsRun(t *testing.T) {
 	dir := t.TempDir()
 	load := func(text string) (*Manifest, error) {
 		t.Helper()
@@ -410,61 +408,84 @@ func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
 		}
 		return Load(dir, ThisHost("0.5.0"))
 	}
-	if m, err := load(string(sample(t, Interface, "report"))); err != nil || m.Report == nil || len(m.NotRun) > 0 {
-		t.Errorf("a report that a program takes: %v", err)
-	}
 	const channelled = `{"interface": 2, "name": "n1", "version": "1.0.0", "brief": "b", "report": {"every": "1h"}, "service": {"run": ["sh"], "channel": "stdio"}}`
 	if m, err := load(channelled); err != nil || m.Service.Channel != ChannelStdio || m.Service.Window != 1 || len(m.Report.Run) > 0 || len(m.NotRun) > 0 {
 		t.Errorf("a report that a channel takes: %v", err)
 	}
 	for _, c := range Capabilities {
-		text := string(sample(t, Interface, c.Name))
-		m, err := load(text)
-		if runs := []string{ReportCapability.Name, ServiceCapability.Name, HealthCapability.Name, PageCapability.Name}; slices.Contains(runs, c.Name) {
-			if err != nil || len(m.NotRun)+len(m.Skipped) > 0 {
-				t.Errorf("%s: %v, %+v", c.Name, err, m)
-			}
-			continue
-		}
-		var me *ManifestError
-		if !errors.As(err, &me) || !me.Rests || m != nil || !strings.Contains(err.Error(), c.Name) ||
-			!strings.HasPrefix(err.Error(), "it asks for ") || !strings.HasSuffix(err.Error(), ", which this version of nestbox does not run yet") {
+		if m, err := load(string(sample(t, Interface, c.Name))); err != nil || len(m.NotRun)+len(m.Skipped) > 0 {
 			t.Errorf("%s: %v, %+v", c.Name, err, m)
-		}
-		r := Check(dir, ThisHost("0.5.0"))
-		if r.OK() || r.Manifest == nil || r.Manifest.Version == "" || !slices.Contains(r.Problems, err.Error()) {
-			t.Errorf("%s: the check says %+v", c.Name, r)
 		}
 	}
 	if m, err := load(string(sample(t, Interface, "commands"))); err != nil || len(m.Commands) != 2 || m.Commands[0].Disabled != "" {
 		t.Errorf("commands alone: %+v, %v", m, err)
 	}
 	m, err := load(string(sample(t, Interface, "optional")))
-	if err != nil || !slices.Equal(m.Skipped, []string{"calendar", "messages", "fetch"}) || m.Messages != nil || m.Fetch != nil {
+	if err != nil || !slices.Equal(m.Skipped, []string{"calendar"}) || m.Messages == nil || m.Fetch == nil {
 		t.Errorf("with what it can do without: %+v, %v", m, err)
-	}
-	// The same extension on interface 1 is read and run as before.
-	m, err = load(extdir.Head("notes", "1.0.0", "b") + `, "service": {"run": ["sh"]}, "messages": {"send": "s"}, "report": {"every": "1h", "run": ["sh"]}}`)
-	if err != nil || m.Service == nil || m.Messages == nil || m.Report == nil || len(m.NotRun)+len(m.Skipped) > 0 {
-		t.Errorf("interface 1: %+v, %v", m, err)
 	}
 }
 
-func TestInterface1KnowsNothingOfInterface2(t *testing.T) {
-	for _, field := range []string{"optional", "fetch", "health", "page"} {
-		if _, err := Parse([]byte(extdir.Head("notes", "1.0.0", "b")+`, "service": {"run": ["sh"]}, "`+field+`": {}}`), "0.5.0"); err == nil ||
-			err.Error() != `the field "`+field+`" is not known to this version of nestbox; a newer one may know it` {
-			t.Errorf("%s: %v", field, err)
+// Of the messages every entry is served but one for events, with an inbox too; each other part has the
+// whole extension rest, or its messages passed over where it can do without them.
+func TestTheMessagesOfInterface2AreRunHoweverTheirItemsAreTaken(t *testing.T) {
+	const run, inbox = `"run": ["sh"]`, `, "inbox": {"schemes": [{"scheme": "ticket", "names": ["ticket", "tickets"]}]}`
+	entries := func(kinds ...string) string {
+		var out []string
+		for _, k := range kinds {
+			out = append(out, `{"kind": "`+k+`", `+run+`}`)
+		}
+		return `, "messages": {"subscribe": [` + strings.Join(out, ", ") + `]}`
+	}
+	for name, c := range map[string]struct{ text, waits string }{
+		"each kind that is run":            {entries("message", "reply", "state"), ""},
+		"with an inbox":                    {entries("message") + inbox, ""},
+		"beside a service without channel": {entries("message") + `, "service": {"run": ["sh"]}`, ""},
+		"beside one with a channel":        {entries("message") + `, "service": {"run": ["sh"], "channel": "stdio"}`, ""},
+		"an entry without run":             {`, "messages": {"subscribe": [{"kind": "message"}, {"kind": "reply", ` + run + `}]}`, ""},
+		"events":                           {`, "messages": {"subscribe": [{"kind": "event", "code": "folder_down", ` + run + `}]}`, ""},
+		"send":                             {`, "messages": {"send": "news"}`, ""},
+	} {
+		m, err := Parse([]byte(two(c.text)), "0.5.0")
+		if err != nil || m.Messages == nil || strings.Join(m.NotRun, "|") != c.waits {
+			t.Errorf("%s: %+v, %v", name, m, err)
+			continue
+		}
+		takes, in, number := TakenUp(two(c.text))
+		if TakenUpSends(two(c.text)) != (m.Messages.Send != "") {
+			t.Errorf("%s: that it sends", name)
+		}
+		if number != 2 || len(takes) != len(m.Messages.Subscribe) || (in == nil) != (m.Inbox == nil) {
+			t.Errorf("%s, once it was taken up: %+v %+v %d", name, takes, in, number)
+		}
+		m, err = Parse([]byte(two(`, "optional": ["messages", "inbox"], "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`+c.text)), "0.5.0")
+		if err != nil || (m.Messages == nil) != (c.waits != "") || len(m.NotRun) > 0 {
+			t.Errorf("%s, where it can do without: %+v, %v", name, m, err)
+		}
+		if takes, _, _ = TakenUp(two(`, "optional": ["messages", "inbox"]` + c.text)); len(takes) != strings.Count(c.text, `"kind"`) {
+			t.Errorf("%s, passed over and taken up: %+v", name, takes)
 		}
 	}
-	for _, c := range [][2]string{
-		{`"service": {"run": ["sh"], "channel": "stdio"}`, `the field "channel" of service is not known to this version of nestbox; a newer one may know it`},
-		{`"messages": {"subscribe": [{"kind": "event", "code": "folder_down", "run": ["sh"]}]}`, "entry 1 of messages.subscribe takes nestbox's events, which is reserved and not supported"},
-		{`"messages": {"subscribe": [{"kind": "message"}]}`, "entry 1 of messages.subscribe has no run, the list of the program and its first arguments"},
-	} {
-		if _, err := Parse([]byte(extdir.Head("notes", "1.0.0", "b")+`, `+c[0]+`}`), "0.5.0"); err == nil || err.Error() != c[1] {
-			t.Errorf("%s: %v", c[0], err)
+	if takes, _, number := TakenUp(`{"interface": 9, "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}}`); len(takes) != 1 || number != 9 {
+		t.Errorf("of a number that is not served: %+v %d", takes, number)
+	}
+	for text, number := range map[string]int{`{`: 0, two(""): 2} {
+		if takes, in, got := TakenUp(text); takes != nil || in != nil || got != number {
+			t.Errorf("%s: %+v %+v %d", text, takes, in, got)
 		}
+	}
+}
+
+func TestAnEntryOfTheKindStateTakesTheStatesItNames(t *testing.T) {
+	takes := []Take{{Kind: TakesState, State: []string{StateRead, StateExpired}, Run: []string{"a"}}, {Kind: TakesState, State: []string{StateDeleted}, Run: []string{"b"}}, {Kind: TakesReply, Run: []string{"c"}}}
+	for state, want := range map[string]string{StateRead: "a", StateDeleted: "b", StateUnclaimed: ""} {
+		got, ok := TakeFor(takes, Thing{Kind: TakesState, State: state})
+		if ok != (want != "") || ok && got.Run[0] != want {
+			t.Errorf("%s: %+v", state, got)
+		}
+	}
+	if _, ok := TakeFor([]Take{{Kind: TakesState}}, Thing{Kind: TakesState, State: StateUnclaimed}); !ok {
+		t.Error("an entry that names none does not take every state")
 	}
 }
 
@@ -487,5 +508,55 @@ func TestACodeThatNoLongerComesIsTakenWithARemark(t *testing.T) {
 	m, err := Parse([]byte(two(`, "messages": {"subscribe": [{"kind": "event", "code": "kettle_boils"}]}`)), "0.5.0")
 	if err != nil || len(m.Notes) != 1 || !strings.Contains(m.Notes[0], "kettle_boils no longer comes") {
 		t.Errorf("%+v, %v", m, err)
+	}
+}
+
+// What a later version brings is read before it is run: a part of a capability has the whole
+// extension rest, or the capability passed over where the extension can do without it, and
+// with it what cannot be without that. No version need have such a part for the rule to hold.
+func TestAPartThatIsReadAndNotRunYetHasTheExtensionRest(t *testing.T) {
+	was := slices.Clone(capabilities)
+	t.Cleanup(func() { copy(capabilities, was); StandIn = "" })
+	for i := range capabilities {
+		if name := capabilities[i].of.Name; name == "messages" {
+			capabilities[i].waits = func(m *Manifest) []string { return []string{name + ".some", name + ".more"} }
+		} else {
+			capabilities[i].waits = nil
+		}
+	}
+	const sends = `, "messages": {"send": "s"}`
+	const looks = `, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}`
+	const command = `, "commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}]`
+	dir := t.TempDir()
+	load := func(rest string) (*Manifest, error) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, File), []byte(two(rest)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(dir, ThisHost("0.5.0"))
+	}
+	rests := func(rest, says string) {
+		t.Helper()
+		_, err := load(rest)
+		var me *ManifestError
+		if !errors.As(err, &me) || !me.Rests || me.Whole == nil || err.Error() != "it asks for "+says+", which this version of nestbox does not run yet" {
+			t.Errorf("%s: %v", rest, err)
+		}
+		if r := Check(dir, ThisHost("0.5.0")); r.OK() || !slices.Contains(r.Problems, err.Error()) {
+			t.Errorf("%s: the check says %+v", rest, r)
+		}
+	}
+	rests(sends, "messages.some and messages.more")
+	if m, err := load(command + sends + looks + `, "optional": ["messages", "fetch"]`); err != nil || !slices.Equal(m.Skipped, []string{"messages", "fetch"}) || m.Messages != nil || m.Fetch != nil {
+		t.Errorf("where it can do without: %+v, %v", m, err)
+	}
+	capabilities[0].waits = nil
+	if _, err := load(sends + `, "x-later": true`); err != nil {
+		t.Errorf("a field of its author's own: %v", err)
+	}
+	StandIn = "x-later"
+	rests(sends+`, "x-later": true`, "x-later")
+	if _, err := load(sends); err != nil {
+		t.Errorf("without the stand-in's field: %v", err)
 	}
 }

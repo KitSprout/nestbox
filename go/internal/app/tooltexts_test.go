@@ -78,7 +78,7 @@ func withoutHints(text string) string {
 	var out []string
 	for _, l := range strings.Split(text, "\n") {
 		if strings.Contains(l, "nestbox ") && (strings.Contains(l, "un '") || strings.Contains(l, ": nestbox ")) || strings.Contains(l, " with folder ") || strings.Contains(l, " with verbose ") || strings.Contains(l, " with id ") ||
-			strings.HasPrefix(l, "What to do:") || strings.HasPrefix(l, "When done:") {
+			strings.HasPrefix(l, "What to do:") || strings.HasPrefix(l, "When done:") || strings.HasPrefix(l, "When one is done:") {
 			continue
 		}
 		out = append(out, l)

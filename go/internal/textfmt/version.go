@@ -27,9 +27,13 @@ func Version(data json.RawMessage, out decl.Out, zone *time.Location) error {
 	case n.Switch != nil:
 		line += " (" + SwitchText(n.KindVersions, zone) + ")"
 	case lastFailed(n.LastSwitch, v.Version):
-		line += " (the switch to " + n.LastSwitch.To + " failed: " + n.LastSwitch.Stage
-		if n.LastSwitch.Code != "" {
-			line += ", " + n.LastSwitch.Code
+		l := n.LastSwitch
+		line += " (the " + SwitchWord(l.From, l.To) + " to " + l.To + " failed"
+		if l.Stage != "" {
+			line += " " + SwitchFailed(l.Stage, l.From, l.To)
+		}
+		if l.Code != "" {
+			line += ": " + strings.ReplaceAll(l.Code, "_", " ")
 		}
 		line += ")"
 	}
@@ -45,7 +49,11 @@ func Version(data json.RawMessage, out decl.Out, zone *time.Location) error {
 		for _, f := range n.FoldersOnOtherVersion {
 			text := "The service of " + f.Folder + " still runs " + f.Version
 			if f.Hold != "" {
-				text += ", since it is held (" + strings.ReplaceAll(f.Hold, "_", " ") + ")"
+				why, known := StateReasons[f.Hold]
+				if !known {
+					why = strings.ReplaceAll(f.Hold, "_", " ")
+				}
+				text += ", since it cannot restart: " + why
 			}
 			out.Line(2, 2, text+".")
 		}
@@ -61,7 +69,7 @@ func Version(data json.RawMessage, out decl.Out, zone *time.Location) error {
 		out.Line(0, 0, line+", channel "+c.Channel)
 		kindText(c.Version, c.KindVersions, out, zone)
 		for _, m := range c.Missing {
-			out.Line(2, 4, "It lacks "+m.What+"; "+m.Instead+".")
+			out.Line(2, 4, "It lacks "+m.What+", so "+m.Instead+".")
 		}
 	}
 	if len(v.NotRead) > 0 {
@@ -93,10 +101,27 @@ func kindText(inUse string, k api.KindVersions, out decl.Out, zone *time.Locatio
 	if l == nil {
 		return
 	}
-	out.Line(2, 4, "last switch: "+LastSwitchText(l, zone, out.Address))
+	out.Line(2, 4, "last "+SwitchWord(l.From, l.To)+": "+LastSwitchText(l, zone, out.Address))
 	for _, note := range l.Notes {
 		out.Line(4, 4, note)
 	}
+}
+
+// SwitchWord is what a switch between two versions is called: an update, or a switch where
+// it went back or that is not known.
+func SwitchWord(from, to string) string {
+	if from != "" && api.Newer(to, from) {
+		return "update"
+	}
+	return "switch"
+}
+
+// SwitchFailed is where such a switch failed, in words that stand after that one.
+func SwitchFailed(stage, from, to string) string {
+	if stage == "convert" && SwitchWord(from, to) == "update" {
+		return "while converting the stored data"
+	}
+	return api.StageFailed(stage)
 }
 
 // LastSwitchText is how a switch went: between which versions, when, who asked for it, and
@@ -127,10 +152,10 @@ func LastSwitchText(l *api.LastSwitch, zone *time.Location, address func(string)
 		if why == "" {
 			why = strings.ReplaceAll(l.Code, "_", " ")
 		}
-		if l.Stage != "" {
-			why = strings.TrimSuffix(l.Stage+": "+why, ": ")
-		}
 		text += "; it failed"
+		if l.Stage != "" {
+			text += " " + SwitchFailed(l.Stage, l.From, l.To)
+		}
 		if why != "" {
 			text += " (" + why + ")"
 		}

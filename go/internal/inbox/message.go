@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/extform"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/manifest"
 )
 
 // The message format and its layout are the form package's.
@@ -67,17 +68,30 @@ func (m *Module) handling(msg Message, folder string) (how, task string) {
 	return extform.HandlingData, ""
 }
 
-// present is how a message is brought into a session of folder in
-// full: nestbox's header, with the title of the sending session, and note,
-// then the body, cut to max characters. answered is the message a reply
-// answers, when the inbox still holds it.
-func (m *Module) present(msg Message, title, folder string, answered *Message, max int) string {
-	how, task := m.handling(msg, folder)
-	if msg.Source.Type == SourcePerson {
-		title = personTitle(msg)
+// takesAnswer says whether a reply to the message reaches anybody: none does nestbox, nor an
+// extension that takes no replies, for itself or for the people it speaks for.
+func (m *Module) takesAnswer(msg Message) bool {
+	name := msg.Source.ID
+	switch msg.Source.Type {
+	case SourceNestbox:
+		return false
+	case SourcePerson:
+		name = msg.Via
+	case SourceExtension:
+	default:
+		return true
 	}
-	h := messaging.Header{ID: msg.ID, From: core.Address(m.c, form.FromText(msg)), Title: title, Handling: how, Task: task,
-		Extension: msg.Source.Type == SourceExtension || msg.Source.Type == SourcePerson, Reply: msg.Kind == KindReply, ReplyTo: msg.ReplyTo, Named: msg.Title}
+	s, _ := core.Extensions(m.c).Sending(name)
+	return manifest.Takes(s.Subscribe, manifest.TakesReply)
+}
+
+// present is how a message is brought into a session of folder in
+// full: nestbox's header and note, then the body, cut to max characters.
+// answered is the message a reply answers, when the inbox still holds it.
+func (m *Module) present(msg Message, folder string, answered *Message, max int) string {
+	how, task := m.handling(msg, folder)
+	h := messaging.Header{ID: msg.ID, From: core.Address(m.c, form.FromText(msg)), Person: form.PersonTitle(msg), Handling: how, Task: task,
+		Extension: msg.Source.Type == SourceExtension || msg.Source.Type == SourcePerson, Reply: msg.Kind == KindReply, ReplyTo: msg.ReplyTo, Named: msg.Title, Group: msg.Group, NoAnswer: !m.takesAnswer(msg)}
 	if msg.Source.Type == SourceExtension {
 		h.From = "extension " + msg.Source.ID
 	}

@@ -2,8 +2,11 @@ package launch_test
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
+
+	"nestbox/internal/core"
 )
 
 // below is the hook of the service's settings file that shows something below an answer;
@@ -42,19 +45,13 @@ func TestTheHookOfAShownTextIsRegisteredWhileANoticeNeedsIt(t *testing.T) {
 	before := w.serviceFile("web")
 	restarts := len(w.h.Keeper.Sent("restart"))
 	w.below = map[string]bool{"web": true, "docs": true}
-	const says = "Shown below an answer in docs, web only from the next start: until their services start again their sessions show nothing there. Run 'nestbox restart --all' to start again now."
+	const says = "docs and web must restart before the notice is shown below an answer. Run 'nestbox restart --all'; each restarts once it is idle."
 	for _, key := range []string{"inbox.notice.way", "inbox.notice.format", "events.notice.first"} {
 		if got := w.c.SettingSays(key, ""); got != says {
 			t.Errorf("%s: %q", key, got)
 		}
 	}
-	const brings = "You see the messages that come into docs, web only from the next start; until then Claude is given them and you are not shown them. Run 'nestbox restart --all' to start again now."
-	for _, key := range []string{"defaults.deliver", "folder.deliver"} {
-		if got := w.c.SettingSays(key, "web"); got != brings {
-			t.Errorf("%s: %q", key, got)
-		}
-	}
-	for _, key := range []string{"inbox.capacity", "folder.notice.way"} {
+	for _, key := range []string{"inbox.capacity", "folder.notice.way", "defaults.deliver", "folder.deliver"} {
 		if got := w.c.SettingSays(key, ""); got != "" {
 			t.Errorf("%s: %q", key, got)
 		}
@@ -73,12 +70,42 @@ func TestTheHookOfAShownTextIsRegisteredWhileANoticeNeedsIt(t *testing.T) {
 	if exe := w.h.Layout.NestboxExe(w.c.Version()); len(args) != 4 || args[2] != exe || args[3] != "MessageDisplay" || !strings.HasSuffix(args[1].(string), "|| exit 1") {
 		t.Errorf("args %v", args)
 	}
-	if got := w.c.SettingSays("inbox.notice.format", ""); got != "Shown below an answer in docs only from the next start: until its service starts again its sessions show nothing there. Run 'nestbox restart docs' to start again now." {
+	if got := w.c.SettingSays("inbox.notice.format", ""); got != "docs must restart before the notice is shown below an answer. Run 'nestbox restart docs'; it restarts once it is idle." {
 		t.Errorf("one left: %q", got)
 	}
 	w.below = nil
 	w.restartNow("web")
 	if h := w.belowHook("web"); h != nil {
 		t.Errorf("after it was turned off: %v", h)
+	}
+}
+
+// The folders into whose sessions messages come unseen are those that an item brings them into,
+// whose service was started before; a notice makes none.
+func TestAFolderThatMessagesCameToLaterShowsThemFromItsNextStart(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "web", "docs")
+	w.restartNow("web")
+	w.restartNow("docs")
+	u := core.UnshownOf(w.c)
+	all := []string{"docs", "web"}
+	w.below = map[string]bool{"web": true}
+	if got := u.Now(); len(got) != 0 || u.Says(all) != "" {
+		t.Errorf("with a notice alone: %v, %q", got, u.Says(all))
+	}
+	w.below, w.brings = nil, map[string]bool{"web": true, "docs": true}
+	if got := u.Now(); !slices.Equal(got, all) {
+		t.Errorf("unshown: %v", got)
+	}
+	const shown = "messages that come in are shown to you; until then only Claude sees them. Run "
+	if got := u.Says(all); got != "docs and web must restart before "+shown+"'nestbox restart --all'; each restarts once it is idle." {
+		t.Errorf("of both: %q", got)
+	}
+	if got := u.Says([]string{"web"}); got != "web must restart before "+shown+"'nestbox restart web'; it restarts once it is idle." {
+		t.Errorf("of one: %q", got)
+	}
+	w.restartNow("web")
+	if got := u.Now(); w.belowHook("web") == nil || !slices.Equal(got, []string{"docs"}) || u.Says([]string{"web"}) != "" {
+		t.Errorf("once it restarted: %v, %q", got, u.Says([]string{"web"}))
 	}
 }

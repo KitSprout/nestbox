@@ -169,6 +169,7 @@ type Warden struct {
 	hello          helloState
 	impactParts    []ImpactContributor
 	settingParts   []settingPart
+	unshown        Unshown
 	turnTeller     func(folder string, opened bool) bool
 	nextSettings   []func(next *settings.Set, keys []string) (string, error)
 	settingChecks  []func(key, folder, was, now string) error
@@ -372,7 +373,7 @@ func (w *Warden) Start(ctx context.Context) error {
 		return fmt.Errorf("database migration: %w", err)
 	}
 	w.ev, err = events.New(db, events.Options{Host: w.host, Codes: codes, Clock: w.clk, Log: w.log,
-		Tx: w.joinTx, Home: w.o.Layout.Home,
+		Tx: w.joinTx, Home: w.o.Layout.Home, Changed: func() { w.notify(NotifyEventsDue, nil) },
 		Hosts: func(tx *store.Tx) []string { return records.Hosts(w.handleFor(ModuleName), tx) }})
 	if err != nil {
 		return fmt.Errorf("events: %w", err)

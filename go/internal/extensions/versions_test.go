@@ -53,7 +53,7 @@ func newVersionsOn(t *testing.T, version, path string, through int, before func(
 	w = &world{t: t, plugin: "1.0.0", claude: "/opt/claude", path: path, mod: extensions.New()}
 	w.Harness = coretest.New(t, coretest.Options{Version: version, Folders: []string{"web", "docs"}, Before: before, WorkerTakes: func(worker string) time.Duration {
 		if worker != "extensions.change_files" && worker != "extensions.setup" {
-			return 0
+			return w.takes[worker]
 		}
 		if left := w.through; left != nil {
 			if *left--; *left < 0 {
@@ -116,6 +116,7 @@ func (w *world) left(name string) []string {
 	return out
 }
 
+//gate:slow it fetches a repository with git and runs the programs it brings; macOS checks a new file at its first start
 func TestAnExtensionIsAddedInTheEntryAfterAYes(t *testing.T) {
 	t.Parallel()
 	r := newGitRepo(t)
@@ -448,9 +449,6 @@ func TestAnUpdatedExtensionThatSaysItDoesNotWorkStaysAtItsNewVersion(t *testing.
 	tag := func(version, says string) {
 		t.Helper()
 		r.tag(version, `, "commands": [`+goes+`, `+adds+`], "health": {"run": ["sh", "-c", "echo '{`+strings.ReplaceAll(says, `"`, `\"`)+`}'"]}`)
-		files := r.versions[version]
-		files[manifest.File] = strings.Replace(files[manifest.File], extdir.Interface, `"interface": 2`, 1)
-		r.write(version, filepath.Join(r.dir, "v"+version))
 	}
 	tag("1.0.0", `"state": "ok", "message": "connected"`)
 	w, _ := newVersions(t, 1<<30, installedOne(t, r))
@@ -494,7 +492,7 @@ func TestAnUpdateWithoutItsServiceLeavesItOff(t *testing.T) {
 	})
 	r.tag("1.1.0", twoCommands)
 	id := w.must(extform.KindUpdate, `{"extension":"notes","choices":{"service":{"on":false}}}`)
-	if s := w.state(id); s.State != "applied" || s.Outcome != "notes is updated to 1.1.0; its service is off; run 'nestbox extensions set notes' to turn it on." {
+	if s := w.state(id); s.State != "applied" || s.Outcome != "notes is updated to 1.1.0; its service is off; run 'nestbox extensions start notes' to turn it on." {
 		t.Errorf("%+v", s)
 	}
 	if w.listOfHeld("notes") != "off" || w.Keeper.PIDOf(ipc.Extension("notes")) != 0 {
@@ -1064,7 +1062,7 @@ func TestAnExtensionNamedAsACommandOfNestboxsRestsAndIsTold(t *testing.T) {
 		}
 		return out
 	}
-	const says = "nestbox has a command of its own named extensions, which an installed extension is named, so nothing of that extension runs: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."
+	const says = "nestbox now has commands with the same name as these extensions, so they cannot run (extensions): for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."
 	if got := open(); len(got) != 1 || got[0] != says {
 		t.Fatalf("%q", got)
 	}
@@ -1079,9 +1077,6 @@ func TestAnExtensionNamedAsACommandOfNestboxsRestsAndIsTold(t *testing.T) {
 		return []string{"true"}, time.Minute, ""
 	}}, gitEnv); got.End != extform.Later || got.Reason != manifest.NameTaken {
 		t.Errorf("handed to it: %+v", got)
-	}
-	if why := core.Extensions(w.c).Silent(word); why != manifest.NameTaken {
-		t.Errorf("it may send: %q", why)
 	}
 	if id := w.must(extform.KindSet, `{"extension":"`+word+`","choices":{"service":{"on":false}}}`); w.state(id).State != "applied" {
 		t.Errorf("set: %+v", w.state(id))
@@ -1122,5 +1117,134 @@ func TestAnExtensionNamedAsACommandOfNestboxsRestsAndIsTold(t *testing.T) {
 	w.Settle()
 	if got := open(); len(got) != 0 {
 		t.Errorf("open at the start with no such extension: %q", got)
+	}
+}
+
+// A command that was the user's to run, or to allow, and is a query now is asked for: in the
+// entry as a permission, and once agreed to not again.
+func TestACommandThatBecameAQueryIsAskedFor(t *testing.T) {
+	t.Parallel()
+	const service = `"service": {"run": ["sh", "-c", "sleep 1000"]}`
+	command := func(kind string) string {
+		return `, "commands": [` + goes + `, {"name": "wipe", "kind": "` + kind + `", "brief": "delete all notes", "run": ["./go.sh"]}], ` + service
+	}
+	const line = "\nPermission: Claude can run \"wipe\" in every conversation; until now it was yours to allow\n"
+	for kind, drops := range map[string]string{"action": "\nDropped: what was chosen for the action \"wipe\", which is a query now\n", "change": ""} {
+		r := newRepo(t)
+		r.tag("1.0.0", command(kind))
+		w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
+			r.place(lay, "1.0.0")
+			rec := extform.Record{Source: extform.Source{Kind: extform.FromGit, Address: r.address()}, Version: "1.0.0", ServiceAsked: true}
+			if kind == "action" {
+				rec.Allowed = map[string]extform.Allowed{"wipe": {}} // the user said no
+			}
+			save(t, lay, "notes", rec)
+		})
+		r.tag("1.1.0", command("query"))
+		p, e := w.propose(extform.KindUpdate, `{"extension":"notes"}`)
+		if e != nil || !strings.Contains(p.Statement, line) || !strings.Contains(p.Statement, drops) || kind == "change" && strings.Contains(p.Statement, "Dropped") {
+			t.Fatalf("%s: %+v\n%s", kind, e, p.Statement)
+		}
+		w.Confirm("e", p.ID)
+		if row := w.row("notes"); row.Version != "1.1.0" {
+			t.Fatalf("%s: %+v", kind, w.state(p.ID))
+		}
+		r.tag("1.2.0", command("query"))
+		if p, e := w.propose(extform.KindUpdate, `{"extension":"notes"}`); e != nil || strings.Contains(p.Statement, "Permission:") {
+			t.Errorf("%s, the update after it: %+v\n%s", kind, e, p.Statement)
+		}
+	}
+}
+
+// What is taken up is the manifest that was agreed to: one that the preparation, or somebody
+// meanwhile, changed is not, and nothing of it is installed. The same said in another form is
+// the same.
+func TestAManifestThatChangesDuringThePreparationIsNotTakenUp(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		put   func(text string) string // what the preparation puts in the place of the manifest
+		taken bool
+	}{
+		"another": {func(text string) string { return strings.Replace(text, `"brief": "go"`, `"brief": "go on"`, 1) }, false},
+		"the same in another form": {func(text string) string {
+			var says map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(text), &says); err != nil {
+				t.Fatal(err)
+			}
+			b, _ := json.MarshalIndent(says, "", "    ") // its fields sorted by their names
+			return strings.ReplaceAll(string(b), "\n", "\r\n") + "\r\n"
+		}, true},
+		"none": {func(string) string { return "" }, false},
+	} {
+		other := filepath.Join(t.TempDir(), "other")
+		prepares := `, "commands": [` + goes + `], "environment": [{"name": "plain", "setup": ["cp", "` + other + `", "nestbox-extension.json"]}]`
+		put := func(text string) {
+			t.Helper()
+			if err := os.WriteFile(other, []byte(c.put(text)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := newRepo(t)
+		r.tag("1.0.0", prepares)
+		put(r.versions["1.0.0"][manifest.File])
+		w, _ := newVersions(t, 1<<30, nil)
+		id := w.must(extform.KindAdd, `{"source":"`+r.address()+`"}`)
+		if s := w.state(id); c.taken != (s.State == "applied") || !c.taken && s.Reason != "notes was not added: nestbox-extension.json changed since the question; add it again" {
+			t.Errorf("%s, added: %+v", name, s)
+		}
+		if _, err := os.Stat(w.Layout.Extension("notes")); c.taken != (err == nil) || c.taken != (w.row("notes").Revision != 0) || len(w.left("notes")) != 0 {
+			t.Errorf("%s: what is installed: %v, %+v, %v", name, err, w.row("notes"), w.left("notes"))
+		}
+
+		r = newRepo(t)
+		r.tag("1.0.0", twoCommands)
+		w, _ = newVersions(t, 1<<30, installedOne(t, r))
+		r.tag("1.1.0", prepares)
+		put(r.versions["1.1.0"][manifest.File])
+		id = w.must(extform.KindUpdate, `{"extension":"notes"}`)
+		if s, row := w.state(id), w.row("notes"); c.taken != (s.State == "applied") || !c.taken &&
+			(s.Reason != "notes stays at version 1.0.0: nestbox-extension.json changed since the question; update it again" || row.Version != "1.0.0" || row.Previous != "") {
+			t.Errorf("%s, updated: %+v, %+v", name, s, row)
+		}
+
+		dir, text := t.TempDir(), extdir.Head("local", "1.0.0", "b")+prepares+"}"
+		for file, text := range map[string]string{manifest.File: text, "go.sh": "#!/bin/sh\n"} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		put(text)
+		id = w.must(extform.KindAdd, `{"source":"`+dir+`"}`)
+		if s := w.state(id); c.taken != (s.State == "applied") || c.taken != (w.row("local").Revision != 0) {
+			t.Errorf("%s, a folder: %+v", name, s)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "go.sh")); err != nil {
+			t.Errorf("%s: the author's folder: %v", name, err)
+		}
+	}
+}
+
+// A folder that is edited while it is prepared again is not taken up by that.
+func TestAFolderEditedDuringItsUpdateIsNotTakenUp(t *testing.T) {
+	t.Parallel()
+	dir, other := t.TempDir(), filepath.Join(t.TempDir(), "other")
+	write := func(file, text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	text := extdir.Head("local", "1.0.0", "b") + `, "commands": [` + goes + `], "environment": [{"name": "plain", "setup": ["cp", "` + other + `", "nestbox-extension.json"]}]}`
+	write(other, text)
+	write(filepath.Join(dir, manifest.File), text)
+	write(filepath.Join(dir, "go.sh"), "#!/bin/sh\n")
+	w, _ := newVersions(t, 1<<30, nil)
+	w.must(extform.KindAdd, `{"source":"`+dir+`"}`)
+	was := w.row("local")
+	write(other, strings.Replace(text, goes, goes+", "+adds, 1))
+	id := w.must(extform.KindUpdate, `{"extension":"local"}`)
+	if s, row := w.state(id), w.row("local"); s.State != "failed" || s.Reason != "local stays at version 1.0.0: nestbox-extension.json changed since the question; update it again" ||
+		row.Revision != was.Revision || row.Manifest != was.Manifest {
+		t.Errorf("%+v, %+v", s, row)
 	}
 }

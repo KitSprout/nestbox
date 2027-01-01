@@ -20,7 +20,7 @@ func updatingAt(through int) *switchlog.Journal {
 // the update, with the words that following has.
 func TestUpdateTypedBetweenTwoWardensFollowsTheUpdate(t *testing.T) {
 	const already = "Claude Code is not checked (off); nestbox is already being updated to 0.5.0."
-	const warden, rest = "Starting the warden of nestbox 0.5.0...\n", already + "\nRestarting the services on nestbox 0.5.0...\nChanging to nestbox 0.5.0; all services restart...\n" +
+	const warden, rest = "Starting the background process of nestbox 0.5.0...\n", already + "\nRestarting the services on nestbox 0.5.0...\nChanging to nestbox 0.5.0; all services restart...\n" +
 		"Starting nestbox 0.5.0...\nnestbox is updated from 0.4.1 to 0.5.0.\n"
 	const waiting = "Waiting for nestbox to answer.\n"
 	for name, c := range map[string]struct {
@@ -61,7 +61,7 @@ func TestUpdateTypedBetweenTwoWardensSaysHowTheUpdateEnded(t *testing.T) {
 			writes(t, map[int]*switchlog.Journal{4: withEnd(updatingAt(3), switchlog.OutcomeReturned, "no_hello", "it said nothing")})(l, n)
 		}, steps: []func() (api.Response, error){is(`{}`)}}
 	res, u := o.run(t)
-	if res.code != 1 || res.err != "error: nestbox was not updated to 0.5.0: starting its warden failed (warden): it said nothing. nestbox 0.4.1 runs again\n" || u.runs != 4 {
+	if res.code != 1 || res.err != "error: nestbox was not updated to 0.5.0: starting its background process failed (warden): it said nothing. nestbox 0.4.1 runs again\n" || u.runs != 4 {
 		t.Errorf("asked %d times: %+v", u.runs, res)
 	}
 }
@@ -81,7 +81,7 @@ func TestUpdateTypedBetweenTwoWardensDoesNotWaitForEver(t *testing.T) {
 		says    string
 		once    bool
 	}{
-		"an update":  {updatingAt(3), "Starting the warden of nestbox 0.5.0...\nWaiting for nestbox to answer.\n", "nestbox is updating to 0.5.0 (warden)", false},
+		"an update":  {updatingAt(3), "Starting the background process of nestbox 0.5.0...\nWaiting for nestbox to answer.\n", "nestbox is updating to 0.5.0 (warden)", false},
 		"an install": {byInstall, "Waiting for nestbox to answer.\n", "nestbox is updating to 0.5.0 (keeper)", false},
 		"not driven": {undriven, "", "nothing drives it", true},
 		"no switch":  {nil, "", "not running", true},

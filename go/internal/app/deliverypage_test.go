@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/lists"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
@@ -35,6 +36,7 @@ type menuPlace struct {
 	*menuHost
 	sessions []records.SessionRecord
 	modes    map[string]string // by folder
+	late     map[string]bool   // folders whose service was started before messages came in there
 	c        core.Core
 }
 
@@ -59,6 +61,7 @@ func (p *menuPlace) Start(c core.Core) error {
 		return records.FolderRecords{HostNames: []string{"box"}, Known: []records.KnownFolder{{Short: "git", Path: "/x/git"}, {Short: "docs", Path: "/x/docs"}}}, nil
 	}))
 	c.Contribute(core.ModeReader(func(folder string) string { return p.modes[folder] }))
+	c.Contribute(core.UnshownPart(unshownOf(c, func(folder string) bool { return p.late[folder] })))
 	c.Contribute(core.LineTaker(func(string, int, string) bool { return true }, func(string) bool { return true }, nil))
 	for _, s := range p.sessions {
 		c.Publish(facts.SetSession(s.ID, &facts.Session{ID: s.ID, Folder: s.Folder, Address: s.Address}))
@@ -250,6 +253,11 @@ Messages from anyone · Next turn · git/99 | Its messages wait in the inbox: th
 	if got := told(p.ask(t, decl.ListAsk{Key: "defaults.deliver", List: `[{ from = "web", way = "automatic", session = "git/2" }]`})); !strings.HasSuffix(got, "| It needs another session: git/2 is archived.") {
 		t.Errorf("the host's: %s", got)
 	}
+	// The backend has it no more, and nothing says that it was archived.
+	p.sessions[1].State, p.sessions[1].BackendGone = "ended", true
+	if got := told(p.ask(t, decl.ListAsk{Key: "defaults.deliver", List: `[{ from = "web", way = "automatic", session = "git/2" }]`})); !strings.HasSuffix(got, "| It needs another session: git/2 has ended.") {
+		t.Errorf("a session that is gone: %s", got)
+	}
 }
 
 // A session is one that is there: another one is refused where it is typed, with those of
@@ -336,11 +344,10 @@ func TestTheSessionThatTellsIsPickedFromTheOpenOnes(t *testing.T) {
 func (p *menuPlace) sends(t *testing.T, name, to string, n int) {
 	t.Helper()
 	for i := range n {
-		if r := p.Call(coretest.Other(), false, inbox.OpAPISend, inbox.APISendArgs{From: name, Credential: extform.Credential(p.Layout, name), To: to, Text: fmt.Sprint("hello ", i)}); !r.OK {
-			t.Fatalf("%+v", r.Error)
+		if err := p.SendAs(p.c, name, envelope.Send{To: to, Text: fmt.Sprint("hello ", i)}); err != nil {
+			t.Fatal(err)
 		}
 	}
-	p.Settle()
 }
 
 // Before anything is saved the page says how many messages wait and come in by an item, and
@@ -410,9 +417,11 @@ func TestWhatSavingAListDoesIsSaidInFull(t *testing.T) {
 		"a manual item becomes another one": {`{ from = "docs", way = "manual" }`, []decl.ListDo{set(0, "from", "entry"), set(0, "way", "automatic"), set(0, "session", "git/3")},
 			[]string{"Messages from docs no longer have this item: from docs, manual.", "Messages from entry start a turn in git/3 as soon as they arrive.", spends}, ""},
 		"a manual item goes, and the next one begins turns": {`{ from = "docs", way = "manual" }, { way = "automatic", session = "git/3" }`, []decl.ListDo{{What: decl.ListDrop}},
-			[]string{"Messages from docs no longer have this item: from docs, manual.", "By the next item, messages from anyone start a turn in git/3 as soon as they arrive.", spends}, ""},
+			[]string{"Messages from docs no longer have this item: from docs, manual.", "The next item in the list then counts: messages from anyone start a turn in git/3 as soon as they arrive.", spends}, ""},
 		"another item goes, and the next one begins turns": {`{ from = "docs", way = "next_turn", session = "git/1" }, { way = "automatic", session = "git/3" }`, []decl.ListDo{{What: decl.ListDrop}},
-			[]string{"Messages from docs no longer come into git/1 by themselves.", spends}, ""},
+			[]string{"Messages from docs no longer come by themselves into git/1.", spends}, ""},
+		"one that names no session goes": {`{ way = "next_turn" }`, []decl.ListDo{{What: decl.ListDrop}},
+			[]string{"Messages from anyone no longer come by themselves into the session each is for."}, ""},
 		"one that is added takes nothing from those before it": {`{ from = "docs", way = "automatic", session = "git/3" }`, []decl.ListDo{{What: decl.ListAdd}},
 			[]string{"Messages from anyone wait in the inbox until you ask for them."}, "no longer"},
 		"one that never decides": {`{ way = "next_turn" }`, []decl.ListDo{{What: decl.ListAdd}, set(1, "from", "docs"), set(1, "way", "automatic")},

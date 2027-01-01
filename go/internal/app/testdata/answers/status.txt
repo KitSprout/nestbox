@@ -1,13 +1,13 @@
-studio  online  nestbox 1.0.0  Claude Code 2.1.352 -> 2.1.353 (canary 0/3)  login valid  unclaimed 2  failed messages 1  late reports 1  extension problem: notes  zone +00:00
+studio  online  nestbox 1.0.0  Claude Code 2.1.352 -> 2.1.353 (trying it in one folder first; 0 of 3 folders on it)  login valid  inbox 2 unclaimed, 1 failed  1 late report  extension problem: notes  zone +00:00
 
 Host, read 2026-12-31 09:30
   Keeper:                running since 2026-12-31 08:00
   Nestbox updates:       auto; 1.1.0 needs 'nestbox update'; last check 2026-12-31 09:00
-  Last nestbox switch:   0.9.0 to 1.0.0, 2026-12-30 08:00, asked for in entry/1; nestbox version has 1 note on it
+  Last nestbox update:   0.9.0 to 1.0.0, 2026-12-30 08:00, asked for in entry/1; nestbox version has 1 note on it
   Claude Code updates:   auto, channel latest; last check 2026-12-31 09:00
-  Claude Code switch:    switching to 2.1.353: canary, done about 09:33
-  Claude Code lacks:     the time by which your login ends; the day that Claude Code's text gives is used
-  Claude Code lacks:     the lines of a session's debug log about the hooks; a hook of nestbox's that fails in a session is noticed only by its self-test
+  Claude Code switch:    switching to 2.1.353: trying it in one folder first, done about 09:33
+  Claude Code lacks:     the time by which your login ends, so the day that Claude Code's text gives is used
+  Claude Code lacks:     the lines of a session's debug log about the hooks, so a hook of nestbox's that fails in a session is noticed only by its self-test
   Login:                 valid, expiry unknown, account 1f0c2a9b
   Inbox:                 3 unread (docs/1 1, web 2), 2 unclaimed (needs session 1, put off 1); 1 failed; 1 delivery item needs another session
   Blocked content:       1 item, 192 B, oldest 2026-12-30 08:00
@@ -21,9 +21,9 @@ Host, read 2026-12-31 09:30
 Folders, read 2026-12-31 09:30
 FOLDER  LAST RESTART  AFTER  MEMORY  LOGS  SESSIONS  EVENTS  MARKS
 entry  -  -  300 MB  12 MB  0  -  sandbox off
-web  2026-12-31 08:00  a request  unknown  12 MB  1  1  needs action: login invalid, restart needed, other account, held: restart, also served by hand, Claude Code unknown, from Claude Code versions, nestbox 0.9.0, goes to Claude Code 2.1.353, expires 2027-01-31 08:00 (disable), sandbox unknown
+web  2026-12-31 08:00  a request  unknown  12 MB  1  1  needs action: login invalid, restart needed, other account, cannot restart now, also served by hand, Claude Code unknown, from Claude Code versions, nestbox 0.9.0, goes to Claude Code 2.1.353, expires 2027-01-31 08:00 (disable), sandbox unknown
   Memory unknown.
-  Waits: restart since 2026-12-31 09:00, for update, until its hold ends.
+  Waiting since 2026-12-31 09:00: a restart for update, until what keeps it from restarting is gone (login invalid).
   Also served by hand, process 4242 since 2026-12-31 07:00: end that server, or run 'nestbox disable web'.
 old  -  -  0 MB  1 MB  0  -  disabled: expired, expires 2026-12-30 08:00 (disable), sandbox off
 fresh  -  -  -  -  0  -  starting: waiting for the login shell's environment, settings fell back, Claude Code unknown, being added: starting since 2026-12-31 09:29, sandbox off

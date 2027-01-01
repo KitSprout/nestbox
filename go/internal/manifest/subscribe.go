@@ -13,8 +13,7 @@ import (
 const (
 	TakesMessage = "message" // a message a session sent to it
 	TakesReply   = "reply"   // a reply to a message of its own
-	TakesStatus  = "status"  // how a message of its own ended; interface 1 only
-	TakesEvent   = "event"   // an event of nestbox; since interface 2
+	TakesEvent   = "event"   // an event of nestbox
 )
 
 // ItemTimeout ends the run for one item or report when its entry gives no
@@ -33,7 +32,6 @@ type Take struct {
 	Label []string `json:"label,omitempty"`
 	// Code are the events it takes and State which of their ends, open or
 	// closed; for the kind state, State are the states it takes, none: all.
-	// Both are there since interface 2.
 	Code    []string      `json:"code,omitempty"`
 	State   []string      `json:"state,omitempty"`
 	Run     []string      `json:"run"`
@@ -51,19 +49,28 @@ func itemLimit(given time.Duration) time.Duration {
 	return ItemTimeout
 }
 
-// Matches says whether the entry takes an item of kind from a sender with
-// any of the names senders, with labels.
-func (t Take) Matches(kind string, senders, labels []string) bool {
+// Thing is an item as the entries look at it.
+type Thing struct {
+	Kind string
+	// Senders are the names that an entry's from can give its sender by.
+	Senders, Labels []string
+	State           string // the new state, of the kinds state and event
+	Code            string // of the kind event
+}
+
+// Matches says whether the entry takes the item.
+func (t Take) Matches(x Thing) bool {
 	one := func(want, have []string) bool {
 		return len(want) == 0 || slices.ContainsFunc(want, func(w string) bool { return slices.Contains(have, w) })
 	}
-	return t.Kind == kind && one(t.From, senders) && one(t.Label, labels)
+	return t.Kind == x.Kind && one(t.From, x.Senders) && one(t.Label, x.Labels) && (x.State == "" || one(t.State, []string{x.State})) &&
+		(x.Code == "" || one(t.Code, []string{x.Code}))
 }
 
 // TakeFor is the first of takes that matches an item.
-func TakeFor(takes []Take, kind string, senders, labels []string) (Take, bool) {
+func TakeFor(takes []Take, x Thing) (Take, bool) {
 	for _, t := range takes {
-		if t.Matches(kind, senders, labels) {
+		if t.Matches(x) {
 			return t, true
 		}
 	}
@@ -73,6 +80,19 @@ func TakeFor(takes []Take, kind string, senders, labels []string) (Take, bool) {
 // Takes says whether takes has an entry of kind.
 func Takes(takes []Take, kind string) bool {
 	return slices.ContainsFunc(takes, func(t Take) bool { return t.Kind == kind })
+}
+
+// EventsOf are the event codes that takes has entries for, each once, in their order.
+func EventsOf(takes []Take) []string {
+	var out []string
+	for _, t := range takes {
+		for _, c := range t.Code {
+			if t.Kind == TakesEvent && !slices.Contains(out, c) {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
 }
 
 // What says in a few words which messages takes has entries for, for a
@@ -93,37 +113,6 @@ func What(takes []Take) string {
 		out = append(out, s)
 	}
 	return strings.Join(out, ", and ")
-}
-
-// take reads one entry of messages.subscribe.
-func (p *parser) take(raw json.RawMessage, i int) Take {
-	at := fmt.Sprintf("entry %d of messages.subscribe", i+1)
-	n := len(p.problems)
-	f, unknown := p.object(raw, at, "kind", "from", "label", "run", "timeout", "code", "state", "folders")
-	if f == nil {
-		return Take{}
-	}
-	for _, k := range unknown {
-		p.unknown("the field %q of %s", k, at)
-	}
-	t := Take{Kind: p.text(f["kind"], "kind of "+at)}
-	_, code := f["code"]
-	_, state := f["state"]
-	_, folders := f["folders"]
-	switch {
-	case t.Kind == "event" || code || state:
-		p.bad("%s takes nestbox's events, which is reserved and not supported", at)
-	case folders:
-		p.bad("%s takes copies of the folders' messages, which is reserved and not supported", at)
-	case !slices.Contains([]string{TakesMessage, TakesReply, TakesStatus, TakesState}, t.Kind) && len(p.problems) == n:
-		p.bad("the kind of %s is message, reply, status or state, not %q", at, t.Kind)
-	}
-	t.From, t.Label = p.oneOrMore(f["from"], "from of "+at), p.oneOrMore(f["label"], "label of "+at)
-	if (t.Kind == TakesStatus || t.Kind == TakesState) && len(t.From)+len(t.Label) > 0 {
-		p.bad("%s: a change of a message's state has no sender and no label, so from and label do not go with the kind %s", at, t.Kind)
-	}
-	t.Run, t.Timeout = p.program(f, at)
-	return t
 }
 
 // program reads what nestbox runs by itself for an entry of the manifest,

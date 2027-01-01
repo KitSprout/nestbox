@@ -21,6 +21,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
 )
 
 // Claude Code's setting, and the value that lets a line in.
@@ -151,52 +152,86 @@ func isAccept(value json.RawMessage) bool {
 // inboundSays names, once a delivery list or a notice was changed, the folders where the line
 // waits for the service's next start and no hook of nestbox's can wait instead, or the sessions where only they skip permission
 // questions, and says what else comes in with it.
-func (m *Module) inboundSays(key, _ string) string {
+func (m *Module) inboundSays(key, folder string) string {
 	if !slices.Contains(deliveryKeys, key) && !turnsOfNotice(key) {
 		return ""
 	}
-	var wait, open, still []string
+	of := folder // whose list was changed, "" for the host's and a notice
+	if key == "entry.deliver" {
+		of = core.EntryFolder
+	} else if key != "folder.deliver" {
+		of = ""
+	}
+	var wait, restart, open []string // restart are the folders of wait
+	still := ""
 	for _, f := range m.c.Facts().Folders() {
+		if of != "" && f != of {
+			continue
+		}
 		if !m.letsIn(f, "") {
-			if m.stillLetsIn(f) {
-				still = append(still, f)
+			if of != "" && m.stillLetsIn(f) {
+				still = f
 			}
 			continue
 		}
 		if m.startMode(f) == bypassMode {
 			// A new session has a settings file of its own, from its beginning.
 			if open = append(open, f); !m.takesLine(f, 0, "") && !m.wakes(f) && !records.DeliveryOf(m.c, f).NewOnly {
-				wait = append(wait, f)
+				wait, restart = append(wait, f), append(restart, f)
 			}
 			continue
 		}
 		for _, s := range m.skipping(f) {
 			if open = append(open, s); !m.takesLine(f, 0, bypassMode) && !m.wakes(f) {
-				wait = append(wait, s)
+				wait, restart = append(wait, s), append(restart, f)
 			}
 		}
 	}
 	slices.Sort(wait)
+	slices.Sort(restart)
+	restart = slices.Compact(restart)
 	slices.Sort(open)
-	slices.Sort(still)
 	var out []string
-	instead, with := " and messages come in when you next speak there", "With such an item"
-	if turnsOfNotice(key) {
-		instead, with = "", "While nestbox begins turns there"
-	}
 	if len(wait) > 0 {
-		out = append(out, fmt.Sprintf("Permission questions are skipped in %s, so until its service starts again nestbox begins no turn there%s.",
-			strings.Join(wait, ", "), instead))
+		skips, after, instead := "skips", "a restart", "; until then messages come in with your next message there"
+		if len(wait) > 1 {
+			skips = "skip"
+		}
+		if !slices.Equal(wait, restart) { // sessions of theirs
+			after += " of " + inWords(restart)
+		}
+		if turnsOfNotice(key) {
+			instead = ""
+		}
+		out = append(out, fmt.Sprintf("%s %s permission questions, so nestbox can begin turns there only after %s%s.", capital(inWords(wait)), skips, after, instead))
 	}
 	if len(open) > 0 {
-		out = append(out, fmt.Sprintf(with+", messages that other sessions send with Claude Code's own tools come into %s too.",
-			strings.Join(open, ", ")))
+		out = append(out, "Letting nestbox begin turns in "+inWords(open)+" also lets in messages that other sessions send there with Claude Code's own tools.")
 	}
-	if len(still) > 0 {
-		out = append(out, fmt.Sprintf("Until its service starts again, sessions of %s that skip permission questions still take messages that other sessions send "+
-			"with Claude Code's own tools.", strings.Join(still, ", ")))
+	if still != "" {
+		out = append(out, fmt.Sprintf("Until %s is restarted, other sessions can still write into its sessions that skip permission questions, with Claude Code's own "+
+			"tools. To end that, run 'nestbox restart %s'; it restarts once it is idle.", inWords([]string{still}), still))
 	}
 	return strings.Join(out, " ")
+}
+
+// inWords are folders and sessions in a sentence.
+func inWords(names []string) string {
+	out := slices.Clone(names)
+	for i, n := range out {
+		if n == core.EntryFolder {
+			out[i] = "the entry"
+		}
+	}
+	return textfmt.And(out)
+}
+
+// capital begins a sentence with the entry; a folder's name stays as it is written.
+func capital(s string) string {
+	if rest, is := strings.CutPrefix(s, "the "); is {
+		return "The " + rest
+	}
+	return s
 }
 
 // wakes reports whether the folder's service runs with the plugin of this version, whose hook

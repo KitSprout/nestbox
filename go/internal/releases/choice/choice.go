@@ -88,6 +88,25 @@ type Conversion struct {
 // between does.
 const DataTooOld = "data_too_old"
 
+// WayOut says what is done first where a conversion has a Code; page is where First is
+// downloaded. The notice of that release, 'nestbox update' and 'nestbox install --version'
+// say it in these words.
+func (w *Conversion) WayOut(page func(version string) string) string {
+	if w.Code == DataTooOld {
+		return ByHand(w.First, page(w.First))
+	}
+	return ByInstall(w.First)
+}
+
+// ByInstall is the way out where a release on the way was refused: the choice of First
+// reads no release above it, and First is verified.
+func ByInstall(first string) string { return "run 'nestbox install --version " + first + "' first" }
+
+// ByHand is the one where no release converts the data.
+func ByHand(first, page string) string {
+	return "download nestbox " + first + " from " + page + " and run its 'install' first"
+}
+
 // converts says whether this host comes to the release c only by a
 // conversion.
 func (in In) converts(c releases.Contents) bool {
@@ -192,35 +211,62 @@ func (in In) reader() func(context.Context, releases.Release) (releases.Contents
 func byWay(ctx context.Context, in In, read func(context.Context, releases.Release) (releases.Contents, error),
 	list []releases.Release, target releases.Contents) (*Conversion, error) {
 	w := &Conversion{Target: target, Extensions: in.Extensions()}
-	data := in.Running // the data is as this version writes it
-	for releases.ValidVersion(data) && releases.Compare(data, target.Info.ConvertsFrom) < 0 {
+	var versions []string
+	at, known := map[string]releases.Release{}, map[string]releases.Contents{}
+	for _, r := range list {
+		if r.Described() { // one without a release.json converts nothing
+			versions, at[r.Version] = append(versions, r.Version), r
+		}
+	}
+	way, ok, err := Way(in.Running, *target.Info, versions, func(v string) (releases.Info, error) { // the data is as this version writes it
+		c, err := read(ctx, at[v])
+		if err != nil {
+			return releases.Info{}, err
+		}
+		known[v] = c
+		return *c.Info, nil
+	})
+	var ref *releases.RefusedError
+	switch {
+	case errors.As(err, &ref):
+		w.Code, w.First = ref.Reason, target.Info.ConvertsFrom
+	case err != nil:
+		return nil, err
+	case !ok:
+		w.Code, w.First = DataTooOld, target.Info.ConvertsFrom
+	default:
+		for _, v := range way {
+			w.ByWay = append(w.ByWay, known[v])
+		}
+	}
+	return w, nil
+}
+
+// Way are the releases by way of which data as the version data writes it comes to target, in
+// order; none where target converts it itself, and ok is false where there is no way. versions
+// are the releases there are, the highest first, and read is what each declares.
+func Way(data string, target releases.Info, versions []string, read func(version string) (releases.Info, error)) (way []string, ok bool, err error) {
+	for releases.ValidVersion(data) && releases.Compare(data, target.ConvertsFrom) < 0 {
 		next := ""
-		for _, r := range list {
-			// One without a release.json converts nothing.
-			if releases.Compare(r.Version, target.Version) >= 0 || releases.Compare(r.Version, data) <= 0 || !r.Described() {
+		for _, v := range versions {
+			if releases.Compare(v, target.Version) >= 0 || releases.Compare(v, data) <= 0 {
 				continue
 			}
-			c, err := read(ctx, r)
-			var ref *releases.RefusedError
-			if errors.As(err, &ref) {
-				w.Code, w.First, w.ByWay = ref.Reason, target.Info.ConvertsFrom, nil
-				return w, nil
-			}
+			in, err := read(v)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
-			if releases.Compare(c.Info.ConvertsFrom, data) <= 0 {
-				next, w.ByWay = c.Version, append(w.ByWay, c)
+			if releases.Compare(in.ConvertsFrom, data) <= 0 {
+				next = v
 				break
 			}
 		}
 		if next == "" {
-			w.Code, w.First, w.ByWay = DataTooOld, target.Info.ConvertsFrom, nil
-			return w, nil
+			return nil, false, nil
 		}
-		data = next
+		way, data = append(way, next), next
 	}
-	return w, nil
+	return way, true, nil
 }
 
 // RefusedOr is the outcome of a release that failed verification; any other

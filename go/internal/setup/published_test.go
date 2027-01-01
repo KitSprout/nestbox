@@ -182,6 +182,8 @@ func TestInstallBringsAPublishedVersion(t *testing.T) {
 
 // The data goes by way of the releases that convert it, each fetched, whoever drives the
 // switch; the version is switched to once.
+//
+//gate:slow two installs, each fetching and placing two releases and recording its steps
 func TestAPublishedVersionIsComeToByWayOfOthers(t *testing.T) {
 	t.Parallel()
 	for name, answers := range map[string]bool{"by the keeper": true, "by install itself": false} {
@@ -294,7 +296,13 @@ func TestAPublishedVersionThatCannotBeInstalledChangesNothing(t *testing.T) {
 			p.cfg.SetSize = func(context.Context) (int64, error) { return 1000, nil }
 			p.cfg.FreeSpace = func(string) (int64, error) { return 1900, nil }
 		}, "check", "no_space", "free to install", false},
-		"it converts later data only": {"1.1.0", func(p *publishedHost) { p.publishes("1.1.0", "1.0.5", 2) }, "check", "data_too_old", "it does not convert the data of nestbox 1.0.0; install nestbox 1.0.5 first: http", false},
+		"it converts later data only": {"1.1.0", func(p *publishedHost) { p.publishes("1.1.0", "1.0.5", 2) }, "check", "data_too_old", "it does not convert the data of nestbox 1.0.0; download nestbox 1.0.5 from http", false},
+		"one on the way was refused": {"1.1.0", func(p *publishedHost) {
+			p.publishes("1.0.5", "1.0.0", 1)
+			p.publishes("1.0.6", "1.0.0", 1)
+			p.publishes("1.1.0", "1.0.5", 2)
+			p.site.SetAsset("1.0.6", releases.InfoAsset, []byte("{}"))
+		}, "check", releases.RefusedInfo, "install --version 1.0.5' first", false},
 		"no key": {"1.1.0", func(p *publishedHost) {
 			p.cfg.Releases = func() (*releases.Source, error) { return nil, logx.Code(errors.New("no key"), "no_release_key") }
 		}, "fetch", "no_release_key", "no key", false},
@@ -330,6 +338,29 @@ func TestAPublishedVersionThatCannotBeInstalledChangesNothing(t *testing.T) {
 	}
 }
 
+// Where a release on the way was refused, the way out that is named leads to the release that
+// was asked for.
+func TestTheWayRoundARefusedReleaseIsTheOneThatIsNamed(t *testing.T) {
+	t.Parallel()
+	p := withSite(t)
+	p.publishes("1.0.5", "1.0.0", 1)
+	p.publishes("1.0.6", "1.0.0", 1)
+	p.publishes("1.1.0", "1.0.5", 1)
+	p.site.SetAsset("1.0.6", releases.InfoAsset, []byte("{}"))
+	_, err := p.installs("1.1.0")
+	if err == nil {
+		t.Fatal("it went by a refused release")
+	}
+	_, named, _ := strings.Cut(err.Error(), "install --version ")
+	first, _, _ := strings.Cut(named, "'")
+	for _, v := range []string{first, "1.1.0"} {
+		if _, err := p.brings(v); err != nil || linked(p.host) != v {
+			t.Fatalf("install --version %q: %v, the link names %s", v, err, linked(p.host))
+		}
+		p.cfg.Version, p.cfg.Self = v, p.lay.NestboxExe(v) // which is typed next
+	}
+}
+
 // A sweep of the running warden may take a fetched release, which nothing names before the
 // journal does: it is fetched once more.
 func TestAFetchedReleaseThatWasSweptIsFetchedAgain(t *testing.T) {
@@ -359,7 +390,7 @@ func TestTheFetchedProgramChecksTheExtensions(t *testing.T) {
 	if err != nil || len(r.Extensions) != 1 || len(p.journal().Extensions) != 1 {
 		t.Errorf("%v, the report names %v", err, r.Extensions)
 	}
-	contains(t, p.warn.String(), "notes 1.2.0 rests: nestbox 1.1.0 has a command of this name. Run 'nestbox extensions remove notes', then add it again with --as <another name>.\n")
+	contains(t, p.warn.String(), "notes 1.2.0 cannot run: nestbox 1.1.0 has a command of this name. Run 'nestbox extensions remove notes', then add it again with --as <another name>.\n")
 }
 
 // An update that waits for idle folders gives its place to a published version as well.
@@ -505,6 +536,8 @@ func (w sweeps) Call(ctx context.Context, req api.Request) (api.Response, error)
 
 // The way by other releases is known to the program that fetched them alone, so it
 // converts the data also where no system service is set up.
+//
+//gate:slow it fetches three releases and starts the program of each; the time follows the host's load
 func TestAWayByOtherReleasesIsTakenWithoutASystemServiceToo(t *testing.T) {
 	t.Parallel()
 	p := withSite(t)

@@ -216,9 +216,8 @@ echo "== release-build.sh and check-release.sh (one cross-build)"
 out="$tmp/out-1.2.3"
 expect_fail "release-build.sh: no argument" "usage" $rb
 expect_fail "release-build.sh: v1.2.3" "X.Y.Z" $rb v1.2.3 "$out"
-# A release from before minimum_compatible, whose source is not looked at: this
-# one has none.
-git tag v0.4.9 "$(git commit-tree -m "no source" "$(git mktree </dev/null)")"
+# A release from before 0.4.1, whose source is not looked at: this one has none.
+git tag v0.4.0 "$(git commit-tree -m "no source" "$(git mktree </dev/null)")"
 expect_ok "release-build.sh 1.2.3" $rb 1.2.3 "$out"
 [ "$(wc -l <"$out/SHA256SUMS" | tr -d ' ')" = 5 ] && ok "SHA256SUMS has five lines" || bad "SHA256SUMS: $(cat "$out/SHA256SUMS")"
 [ "$(awk 'END { print $2 }' "$out/SHA256SUMS")" = release.json ] && ok "release.json's line follows the executables'" || bad "SHA256SUMS: $(cat "$out/SHA256SUMS")"
@@ -380,13 +379,23 @@ for v in 1.2.1 0.5.0; do
 	expect_fail "check-release.sh: $v, which reads a lower form" "has to be above $v" $chk "$out" 1.2.3 "$head"
 	git tag -d "v$v" >/dev/null
 done
+# From 0.4.1 on each is looked at, for the way of its data, and the real one has one.
+git tag v0.4.2 "$(git commit-tree -m "no source" "$(git mktree </dev/null)")"
+expect_fail "check-release.sh: 0.4.2, whose source is not there" "the source of 0.4.2 cannot be read" $chk "$out" 1.2.3 "$head"
+git tag -d v0.4.2 >/dev/null
+if git fetch -q --no-tags "$src" refs/tags/v0.4.1:refs/tags/v0.4.1 2>"$tmp/err"; then
+	expect_ok "check-release.sh: the real 0.4.1, whose data this release converts" $chk "$out" 1.2.3 "$head"
+	git tag -d v0.4.1 >/dev/null
+else
+	bad "no tag v0.4.1 in $src; get it with 'git fetch --tags'"
+fi
 mkdir "$tmp/noawk"
 printf '#!/bin/sh\ncase "$*" in *number*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v awk)" >"$tmp/noawk/awk"
 chmod 755 "$tmp/noawk/awk"
 expect_fail "check-release.sh: earlier releases that cannot be told" "cannot be told" env PATH="$tmp/noawk:$PATH" $chk "$out" 1.2.3 "$head"
-git tag -d v0.4.9 v1.2.1-rc.1 v1.2.2 v1.3.0 less >/dev/null
+git tag -d v0.4.0 v1.2.1-rc.1 v1.2.2 v1.3.0 less >/dev/null
 expect_fail "check-release.sh: a clone without tags" "no release tags" $chk "$out" 1.2.3 "$head"
-git tag v0.4.9 "$head"
+git tag v0.4.0 "$head"
 echo '// changed after the build' >>go/main.go
 git commit -q -am "a later commit"
 expect_fail "check-release.sh: executables of an earlier commit" "not from this source" $chk "$out" 1.2.3 "$(git rev-parse HEAD)"

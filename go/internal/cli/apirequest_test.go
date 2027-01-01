@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/apicmd"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
@@ -36,7 +37,7 @@ func (w *requestWarden) Call(req api.Request) (api.Response, error) {
 		if w.starts {
 			return api.Fail(&api.Error{Code: api.CodeStarting, Exit: api.ExitError, Message: "nestbox is starting."}), nil
 		}
-		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "nestbox's background process is not running."}
 	}
 	e, refused := envelope.Decode(a.Request)
 	if refused != nil {
@@ -58,8 +59,8 @@ func requestEnv(t *testing.T) (console.Env, *requestWarden) {
 	env.Decls[0].Command(decl.Command{Name: "api config", Synopsis: "nestbox api config [--extension <name>]", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeConfig)})
 	env.Decls[0].Command(decl.Command{Name: "api ack", Synopsis: "nestbox api ack --id <id> --outcome <outcome>", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeAck)})
 	env.Decls[0].Command(decl.Command{Name: "api targets", Synopsis: "nestbox api targets", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeTargets)})
-	env.Decls[0].Command(decl.Command{Name: "api progress", Synopsis: "nestbox api progress", Kind: decl.CommandQuery, JSON: extform.ProgressReply{},
-		Flags: append(flags(envelope.TypeProgress), decl.Flag{Name: "id", Value: "id"}, decl.Flag{Name: "from", Value: "extension"})})
+	env.Decls[0].Command(decl.Command{Name: "api poll", Synopsis: "nestbox api poll", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypePoll)})
+	env.Decls[0].Command(decl.Command{Name: "api progress", Synopsis: "nestbox api progress", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeProgress)})
 	for _, name := range []string{"notes", "mail"} {
 		if _, err := coretest.IssueCredential(env.Layout, name); err != nil {
 			t.Fatal(err)
@@ -100,7 +101,7 @@ func TestARequestIsTheSameByOptionsAndAsOneObject(t *testing.T) {
 	}
 }
 
-func TestTargetsAndProgressAreSaidInWordsAndTheFormerProgressStaysAsItWas(t *testing.T) {
+func TestTargetsAndProgressAreSaidInWords(t *testing.T) {
 	env, w := requestEnv(t)
 	w.answer = func(e envelope.Envelope) *envelope.Answer {
 		if e.Type == "targets" {
@@ -115,17 +116,6 @@ func TestTargetsAndProgressAreSaidInWordsAndTheFormerProgressStaysAsItWas(t *tes
 	code, out, errOut = runDemo(env, "api", "progress", "--extension", "mail", "--message-id", "msg-1", "--state", "unclaimed")
 	if code != 0 || out != "Noted: msg-1 is unclaimed.\n" || errOut != "" {
 		t.Errorf("progress: %d %q %q", code, out, errOut)
-	}
-	// One of interface 1 names the message by --id and itself by --from: another operation, and errors of nestbox's own form.
-	asked := len(w.asked)
-	for _, args := range [][]string{{"--from", "mail", "--id", "msg-1", "--state", "unclaimed"}, {"--id=msg-1", "--colour", "red"}, {"--from", "mail"},
-		{"--from", "mail", "--message-id", "msg-1", "--state", "read"}, {"--extension", "mail", "--id", "msg-1", "--state", "read"}} {
-		code, out, _ := runDemo(env, append([]string{"--json", "api", "progress"}, args...)...)
-		var e struct{ Error console.ErrorForm }
-		if err := json.Unmarshal([]byte(out), &e); err != nil || code != 2 || e.Error.Exit != 2 || len(w.asked) != asked ||
-			slices.ContainsFunc(args, func(a string) bool { return a == "--message-id" || a == "--extension" }) != strings.Contains(e.Error.Message, "do not go together") {
-			t.Errorf("%v: %d %q", args, code, out)
-		}
 	}
 }
 
@@ -149,6 +139,43 @@ func TestTheConfigurationIsShownInWordsAndAsTheEnvelope(t *testing.T) {
 	e, refused := envelope.Decode([]byte(out))
 	if code != 0 || refused != nil || e.Type != "answer" || !strings.HasPrefix(e.ID, "cli-") || strings.Count(out, "\n") != 1 || !strings.Contains(out, `"service":null`) {
 		t.Errorf("as JSON: %d %v\n%s", code, refused, out)
+	}
+}
+
+func TestItemsAreAskedForWithTheirWaitAndShownInWordsAndAsTheEnvelope(t *testing.T) {
+	env, w := requestEnv(t)
+	var items []envelope.Envelope
+	w.answer = func(envelope.Envelope) *envelope.Answer { return &envelope.Answer{Of: &envelope.Polled{Items: items}} }
+	fake := clocktest.New(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
+	env.Clock, env.Stdin = fake, nil
+	code, out, errOut := runDemo(env, "api", "poll", "--extension", "notes", "--wait", "90s", "--limit", "2")
+	if code != 0 || out != "Nothing waits.\n" || errOut != "" {
+		t.Errorf("none: %d %q %q", code, out, errOut)
+	}
+	e, refused := envelope.Decode(w.asked[0].Request)
+	args, _ := json.Marshal(w.asked[0])
+	if p, ok := e.Body.(*envelope.Poll); refused != nil || !ok || time.Duration(*p.Wait) != 90*time.Second || *p.Limit != 2 || !w.asked[0].Began.Equal(fake.Now()) || apicmd.WaitOf(args) != 90*time.Second {
+		t.Errorf("asked %s, %v", w.asked[0].Request, refused)
+	}
+	if req := (api.Request{Op: extform.OpRequest, Args: args}); answerWait(req) != api.AnswerWait+90*time.Second {
+		t.Errorf("the answer is waited for %s", answerWait(req))
+	}
+	if got := apicmd.WaitOf([]byte(`{"request": {"protocol": 2, "type": "config", "id": "r-1"}}`)); got != 0 {
+		t.Errorf("another request waits %s", got)
+	}
+	at := envelope.Time{Time: fake.Now()}
+	items = []envelope.Envelope{{Type: "item", ID: "msg-1", Body: &envelope.Item{Kind: "message", CreatedAt: at, Text: "Lunch?\nAt one.", To: "extension:notes", From: "studio/web/1"}},
+		{Type: "item", ID: "msg-2", Body: &envelope.Item{Kind: "state", CreatedAt: at, ReplyTo: "msg-0", State: "read"}}}
+	if code, out, _ = runDemo(env, "api", "poll", "--extension", "notes"); code != 0 || out != "msg-1  message from studio/web/1\nLunch?\nAt one.\nmsg-2  state: msg-0 is read\n" {
+		t.Errorf("two: %d\n%s", code, out)
+	}
+	if code, out, _ = runDemo(env, "api", "poll", "--extension", "notes", "--json"); code != 0 || !strings.Contains(out, `"items":[{"protocol":2,"type":"item","id":"msg-1"`) {
+		t.Errorf("as JSON: %d\n%s", code, out)
+	}
+	for _, args := range [][]string{{"--wait", "3m"}, {"--limit", "33"}, {"--limit", "0"}, {"--wait", "soon"}} {
+		if code, _, errOut := runDemo(env, append([]string{"api", "poll", "--extension", "notes"}, args...)...); code != 2 {
+			t.Errorf("%v: %d %q", args, code, errOut)
+		}
 	}
 }
 
@@ -219,7 +246,7 @@ func TestAWrongCommandLineIsRefusedAsBadArguments(t *testing.T) {
 
 func TestARequestThatThisVersionDoesNotHaveIsAnUnknownOperation(t *testing.T) {
 	env, _ := requestEnv(t)
-	for _, args := range [][]string{{"poll"}, {"status-of", "--source-msg-id", "mail-1"}, {"dance", "--extension", "notes"}} {
+	for _, args := range [][]string{{"status-of", "--source-msg-id", "mail-1"}, {"dance", "--extension", "notes"}} {
 		if code, out, errOut := runDemo(env, append([]string{"api"}, args...)...); code != 2 || out != "" || !strings.Contains(errOut, `no request "`+args[0]+`"`) {
 			t.Errorf("%v: %d %q %q", args, code, out, errOut)
 		}
@@ -278,6 +305,156 @@ func TestARequestWaitsAMinuteForNestboxAndAllItsTriesAreOne(t *testing.T) {
 			t.Errorf("%s: %s", name, out)
 		} else if why := e.Body.(*envelope.Answer).Error; why != nil && (!why.Retry || !strings.Contains(why.Message, "make the request again later")) {
 			t.Errorf("%s: %+v", name, why)
+		}
+	}
+}
+
+// One that waits for items and is made again, since nestbox was away, waits for what is left.
+func TestAskingAgainWaitsForWhatIsLeft(t *testing.T) {
+	env, w := requestEnv(t)
+	w.away = 3
+	w.answer = func(envelope.Envelope) *envelope.Answer {
+		return &envelope.Answer{Of: &envelope.Polled{Items: []envelope.Envelope{}}}
+	}
+	fake := clocktest.New(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
+	env.Clock, env.Stdin = fake, nil
+	go func() {
+		for range 3 {
+			fake.BlockUntil(2)
+			fake.Advance(2 * time.Second)
+		}
+	}()
+	if code, _, errOut := runDemo(env, "api", "poll", "--extension", "notes", "--wait", "5s"); code != 0 {
+		t.Fatalf("%d %q", code, errOut)
+	}
+	var waits []string
+	ids := map[string]bool{}
+	for _, a := range w.asked {
+		e, _ := envelope.Decode(a.Request)
+		ids[e.ID] = true
+		if left := e.Body.(*envelope.Poll).Wait; left != nil {
+			waits = append(waits, time.Duration(*left).String())
+		} else {
+			waits = append(waits, "none")
+		}
+	}
+	if strings.Join(waits, " ") != "5s 3s 1s none" || len(ids) != 1 {
+		t.Errorf("waited %v, as %d requests", waits, len(ids))
+	}
+}
+
+// sendEnv has the commands about messages too.
+func sendEnv(t *testing.T) (console.Env, *requestWarden) {
+	t.Helper()
+	env, w := requestEnv(t)
+	for _, typ := range []decl.ProtocolType{envelope.TypeSend, envelope.TypeStatusOf, envelope.TypeInboxList, envelope.TypeInboxRead, envelope.TypeInboxClaim, envelope.TypeInboxMark, envelope.TypeInboxReassign, envelope.TypeInboxReply} {
+		name := "api " + strings.ReplaceAll(typ.Name, "_", "-")
+		env.Decls[0].Command(decl.Command{Name: name, Synopsis: "nestbox " + name, Kind: decl.CommandQuery, NoFields: true, Flags: append(envelope.Options(typ), decl.Flag{Name: "extension", Value: "name"})})
+	}
+	return env, w
+}
+
+// The options that a script of before gives are refused with the ones that took their place,
+// and nothing is sent.
+func TestTheOptionsOfASendOfBeforeAreRefusedNamingThoseOfNow(t *testing.T) {
+	env, w := sendEnv(t)
+	for _, c := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"--from", "notes"}, "the extension that sends is named by --extension"},
+		{[]string{"--extension", "notes", "--from=notes"}, "the extension that sends is named by --extension"},
+		{[]string{"--from", "notes", "--id", "run-1"}, "Usage: nestbox api send --extension <name> --source-msg-id <own-id>"},
+		{[]string{"--from", "notes", "--expires", "2d"}, "Usage: nestbox api send --extension <name> --expires-at <time>"},
+	} {
+		code, _, errOut := runDemo(env, append([]string{"api", "send", "--text", "--id"}, c.args...)...)
+		if code != 2 || !strings.Contains(errOut, c.says) || len(w.asked) != 0 {
+			t.Errorf("%v: %d %q, asked %d times", c.args, code, errOut, len(w.asked))
+		}
+	}
+	for object, says := range map[string]string{
+		`{"text": "x", "from": "notes"}`: "the extension that sends is named by --extension",
+		`{"text": "x", "expires": "2d"}`: "expires is no field of a send: when a message ends is expires_at",
+	} {
+		env.Stdin = strings.NewReader(object)
+		if code, _, errOut := runDemo(env, "api", "send", "--extension", "notes"); code != 2 || !strings.Contains(errOut, says) || len(w.asked) != 0 {
+			t.Errorf("%s: %d %q, asked %d times", object, code, errOut, len(w.asked))
+		}
+	}
+	// A text may be such an option's name.
+	w.answer = func(envelope.Envelope) *envelope.Answer {
+		return &envelope.Answer{Of: &envelope.Sent{MessageID: "msg-1", Delivery: "waits"}}
+	}
+	if code, out, errOut := runDemo(env, "api", "send", "--extension", "notes", "--from", "person:amy", "--text", "--id"); code != 0 || errOut != "" || len(w.asked) != 1 {
+		t.Errorf("%d %q %q", code, out, errOut)
+	}
+}
+
+// All tries of one send are one request, with one own id of the message, the caller's or one
+// that the command makes.
+func TestEveryTryOfASendIsTheSameMessage(t *testing.T) {
+	env, w := sendEnv(t)
+	w.answer = func(envelope.Envelope) *envelope.Answer {
+		return &envelope.Answer{Of: &envelope.Sent{MessageID: "msg-1", Delivery: "subscribed", Next: &envelope.Next{Action: "next_turn"}}}
+	}
+	for own, args := range map[string][]string{"run-41": {"--source-msg-id", "run-41"}, "": nil} {
+		w.away, w.asked = 2, nil
+		fake := clocktest.New(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
+		env.Clock, env.Stdin = fake, strings.NewReader("Third floor.\n")
+		go func() {
+			for range 2 {
+				fake.BlockUntil(2)
+				fake.Advance(2 * time.Second)
+			}
+		}()
+		code, out, errOut := runDemo(env, append([]string{"api", "send", "--extension", "notes", "--text", "-", "--label", "it", "--label", "urgent", "--expires-at", "2026-12-24"}, args...)...)
+		if code != 0 || errOut != "" || len(w.asked) != 3 || out != "Message msg-1 was taken; it comes in with the user's next message in its session.\n" {
+			t.Fatalf("%d %q %q, %d tries", code, out, errOut, len(w.asked))
+		}
+		first, _ := envelope.Decode(w.asked[0].Request)
+		b := first.Body.(*envelope.Send)
+		if own == "" {
+			own = first.ID
+		}
+		if b.SourceMsgID != own || own == "" || b.Text != "Third floor." || !slices.Equal(b.Labels, []string{"it", "urgent"}) || b.ExpiresAt.At.IsZero() {
+			t.Errorf("sent: %+v", b)
+		}
+		for _, a := range w.asked {
+			if string(a.Request) != string(w.asked[0].Request) {
+				t.Errorf("another request: %s", a.Request)
+			}
+		}
+	}
+}
+
+func TestTheRequestsAboutMessagesAreAnsweredInWords(t *testing.T) {
+	env, w := sendEnv(t)
+	at := envelope.Time{Time: time.Date(2026, 12, 22, 9, 30, 0, 0, time.UTC)}
+	env.Zone = time.UTC
+	about := envelope.About{ID: "msg-2", Kind: "message", State: "unread", StateChangedAt: at, CreatedAt: at, From: "box/docs/1", To: "extension:notes", Title: "Jam", Labels: []string{"it"}}
+	for _, c := range []struct {
+		args      []string
+		of        any
+		out, note string
+	}{
+		{[]string{"send", "--text", "x"}, &envelope.Sent{MessageID: "msg-1", Delivery: "waits", Duplicate: true}, "Message msg-1 was taken before under this id; it is not sent twice.\n", ""},
+		{[]string{"status-of", "--message-id", "msg-1"}, &envelope.Status{MessageID: "msg-1", State: "unclaimed", Reason: "needs_session", StateChangedAt: at}, "msg-1 is unclaimed (needs session) since 2026-12-22 09:30.\n", ""},
+		{[]string{"status-of", "--source-msg-id", "r"}, &envelope.Status{MessageID: "msg-1", State: "read", ReplyID: "msg-3", StateChangedAt: at}, "msg-1 is read since 2026-12-22 09:30, answered with msg-3.\n", ""},
+		{[]string{"inbox-list", "--all", "--since", "1d"}, &envelope.InboxListed{}, "No messages.\n", ""},
+		{[]string{"inbox-list", "--limit", "1"}, &envelope.InboxListed{Total: 3, Truncated: true, Rows: []envelope.Row{{About: about, Excerpt: "Third floor."}}},
+			"msg-2  unread  2026-12-22 09:30  Jam: Third floor.\n", "2 more; --limit 0 lists all.\n"},
+		{[]string{"inbox-read", "--message-id", "msg-2"}, &envelope.InboxMessage{Message: envelope.Message{About: about, Text: "Third floor.\nAgain."}},
+			"ID  msg-2\nKind  message\nState  unread\nFrom  box/docs/1\nTo  extension:notes\nTitle  Jam\nLabels  it\nReceived  2026-12-22 09:30\n\nThird floor.\nAgain.\n", ""},
+		{[]string{"inbox-mark", "--message-id", "msg-2", "--state", "read"}, &envelope.InboxMarked{MessageID: "msg-2", State: "read"}, "msg-2 is read.\n", ""},
+		{[]string{"inbox-reassign", "--message-id", "msg-2", "--to", "docs"}, &envelope.InboxSent{MessageID: "msg-2", Delivery: "waits"},
+			"Message msg-2 was handed over to docs: it comes in only when the user asks for it in a session.\n", ""},
+		{[]string{"inbox-reply", "--message-id", "msg-2", "--text", "ok"}, &envelope.InboxSent{MessageID: "msg-4", Delivery: "subscribed", Next: &envelope.Next{Action: "automatic"}},
+			"Answer msg-4 to msg-2 was taken; it comes in as soon as its session can take it.\n", ""},
+	} {
+		w.answer = func(envelope.Envelope) *envelope.Answer { return &envelope.Answer{Of: c.of} }
+		code, out, errOut := runDemo(env, append(append([]string{"api"}, c.args...), "--extension", "notes")...)
+		if code != 0 || out != c.out || errOut != c.note {
+			t.Errorf("%v: %d %q\n%s\nwant\n%s", c.args, code, errOut, out, c.out)
 		}
 	}
 }

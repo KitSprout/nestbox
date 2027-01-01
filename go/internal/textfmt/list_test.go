@@ -235,3 +235,27 @@ func TestAListSaysHowManyRowsOfAnotherAccountAreLeftOut(t *testing.T) {
 		}
 	}
 }
+
+func TestTheLineBelowAListNamesNoRowAsTheOneWhereItIsForSeveral(t *testing.T) {
+	id := []decl.HintArg{{Name: "id", Value: "<id>"}}
+	l := &decl.List{Key: "id", Columns: []decl.Column{{Head: "ID", Field: "id"}}, FooterWhen: map[string]string{"state": "open"},
+		Footer:     decl.Hint{Text: "When done: {do}", Command: "events ack", Args: id},
+		FooterMany: decl.Hint{Text: "When one is done: {do}, such as <id>", Command: "events ack", Args: []decl.HintArg{{Name: "id", Value: "<its ID>"}}}}
+	row := func(id, state string) map[string]json.RawMessage {
+		return map[string]json.RawMessage{"id": json.RawMessage(`"` + id + `"`), "state": json.RawMessage(`"` + state + `"`)}
+	}
+	for _, c := range []struct {
+		rows []map[string]json.RawMessage
+		want string
+	}{
+		{[]map[string]json.RawMessage{row("evt-8", "closed"), row("evt-7", "open")}, "ID\nevt-8\nevt-7\n\nWhen done: nestbox events ack evt-7\n"},
+		{[]map[string]json.RawMessage{row("evt-8", "open"), row("evt-7", "open")}, "ID\nevt-8\nevt-7\n\nWhen one is done: nestbox events ack <its ID>, such as evt-8\n"},
+		{[]map[string]json.RawMessage{row("evt-8", "closed")}, "ID\nevt-8\n"},
+	} {
+		var buf bytes.Buffer
+		ListText{Out: New(&buf, Plain, 0), Zone: time.UTC}.Show(l, nil, c.rows, false)
+		if buf.String() != c.want {
+			t.Errorf("%q, want %q", buf.String(), c.want)
+		}
+	}
+}

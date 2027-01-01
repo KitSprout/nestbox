@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"regexp"
 	"strings"
+
+	"nestbox/internal/pattern"
 )
 
 // The file in which a service keeps the computer that its folder is in the app, and which
@@ -23,8 +24,8 @@ const (
 )
 
 var (
-	sessionAtBackend  = regexp.MustCompile(`^(cse|session)_[0-9A-Za-z_]+$`)
-	computerAtBackend = regexp.MustCompile(`^env_[0-9A-Za-z_]+$`)
+	sessionAtBackend  = pattern.Late(`^(cse|session)_[0-9A-Za-z_]+$`)
+	computerAtBackend = pattern.Late(`^env_[0-9A-Za-z_]+$`)
 )
 
 // atBackend is what a session's id has in both of its forms.
@@ -41,7 +42,7 @@ var ErrPointer = errors.New("Claude Code's record of the service does not have t
 // form is not the known one. A session's id has two forms, cse_ and session_ before the
 // same: the file holds the second, from which Claude Code makes the first by itself.
 func NameFirst(content []byte, session string) ([]byte, error) {
-	if !sessionAtBackend.MatchString(session) || !json.Valid(content) {
+	if !sessionAtBackend().MatchString(session) || !json.Valid(content) {
 		return nil, ErrPointer
 	}
 	d := json.NewDecoder(bytes.NewReader(content))
@@ -64,13 +65,13 @@ func NameFirst(content []byte, session string) ([]byte, error) {
 		var value string
 		switch text := json.Unmarshal(raw, &value) == nil && raw[0] == '"'; key {
 		case pointerSession:
-			if !text || value != "" && !sessionAtBackend.MatchString(value) {
+			if !text || value != "" && !sessionAtBackend().MatchString(value) {
 				return nil, ErrPointer
 			}
 			to = int(d.InputOffset())
 			from = to - len(raw)
 		case pointerComputer:
-			if !text || !computerAtBackend.MatchString(value) {
+			if !text || !computerAtBackend().MatchString(value) {
 				return nil, ErrPointer
 			}
 		}

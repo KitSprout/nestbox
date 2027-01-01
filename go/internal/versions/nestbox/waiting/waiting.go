@@ -11,7 +11,9 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/events"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest"
 	"nestbox/internal/placing"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/versions/items"
 )
 
@@ -21,7 +23,9 @@ const (
 	formFolders         = "folders"          // the services of some folders alone make the stop necessary
 	formFirst           = "first"            // nothing converts this host's data
 	formFirstExtensions = "first_extensions" // the same, with an extension
-	formOne             = "extension"        // one extension does not run on it
+	formWay             = "way"              // a release that converts it on the way was refused
+	formWayExtensions   = "way_extensions"
+	formOne             = "extension" // one extension does not run on it
 	formMany            = "extension_many"
 	formName            = "name" // a command of it has the name of an extension
 	formClaudeOff       = "claude_off"
@@ -32,9 +36,15 @@ const (
 	stops     = "nestbox {version} is available and needs all services to stop briefly."
 	update    = "Run 'nestbox update' to update."
 	firstWhat = "nestbox {version} is available, needs all services to stop briefly and does not convert this host's data."
-	firstToDo = "Download nestbox {first} from {address} and run its 'install' first."
-	rest      = " Extensions that do not run on it rest until they are updated"
-	onIt      = " Run 'nestbox update' to update all the same; nestbox then updates "
+	wayWhat   = "nestbox {version} is available and needs all services to stop briefly, and the way to it goes by a release that was refused ({code:words})."
+	rest      = " Extensions that do not run on it stay stopped until they are updated"
+	onIt      = "Run 'nestbox update' to update anyway. nestbox then updates "
+)
+
+// The ways out of the two.
+var (
+	firstToDo = manifest.Capital(choice.ByHand("{first}", "{address}")) + "."
+	wayToDo   = manifest.Capital(choice.ByInstall("{first}")) + "."
 )
 
 // Code is the event.
@@ -44,15 +54,17 @@ var Code = events.Define("nestbox_update_waiting", events.Action, events.Brief("
 	events.Says(formFolders, stops, "Run 'nestbox update' to update, or restart the services of {folders}, which still run an older nestbox; the update then needs no stop."),
 	events.Says(formFirst, firstWhat, firstToDo),
 	events.Says(formFirstExtensions, firstWhat, firstToDo+rest+"; install names them."),
-	events.Says(formOne, "nestbox {version} is available; {extension} does not run on it.", strings.TrimSpace(onIt)+" it where a version is out."),
-	events.Says(formMany, "nestbox {version} is available; {extension} do not run on it.", strings.TrimSpace(onIt)+" them where a version is out."),
-	events.Says(formName, "nestbox {version} is available and has a command of its own named {extension}, which an installed extension is named.",
+	events.Says(formWay, wayWhat, wayToDo),
+	events.Says(formWayExtensions, wayWhat, wayToDo+rest+"; install names them."),
+	events.Says(formOne, "nestbox {version} is available; {extension} does not run on it.", onIt+"it, if a version that fits is out; else it cannot run until it is changed, and the command says how."),
+	events.Says(formMany, "nestbox {version} is available; {extension} do not run on it.", onIt+"each for which a version that fits is out; the others cannot run until they are changed, and the command says how."),
+	events.Says(formName, "nestbox {version} is available, but it has commands with the same name as these extensions ({extension}).",
 		"For each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."),
 	events.Says(formClaudeOff, "nestbox {version} is available and needs Claude Code {claude} or newer, and update.claude is off.", "Run 'nestbox update' to update both."),
 	events.Says(formClaude, "nestbox {version} is available and needs Claude Code {claude} or newer, and none comes along ({why}).", "It is taken once there is one; 'nestbox update' tries at once."),
 	events.Doc("A new nestbox version is there that an update by itself does not take. One is open for the host, for the highest such version. The field `reason` is one of three. "+
 		"`conversion`: it can only be switched to with all services stopped. Where the services of some folders alone are too old for more, the event names these folders. "+
-		"Where neither the new version nor a release between converts this host's data, it names the version to install first. No executable is fetched, and a version below it that needs no stop is still taken meanwhile. "+
+		"Where neither the new version nor a release between converts this host's data, or one between was refused, it says so and names the version to install first. No executable is fetched, and a version below it that needs no stop is still taken meanwhile. "+
 		"`extension`: an installed extension that runs now does not run on it, or has the name of one of its commands, so that a script's 'nestbox <name> ...' never runs another command; one that does not run now either holds nothing up. "+
 		"`claude_minimum`: it needs a newer Claude Code than is used, and none comes along. No executable is fetched. "+
 		"It closes once that version or a newer one runs, once it did not run here, when a later check no longer finds it, or once the reason is gone; the version is then taken with the services running. "+
@@ -95,9 +107,17 @@ func Open(c core.Core, w Of) {
 		}
 		switch {
 		case w.First != "":
-			f["first"], f["address"], form = w.First, w.Page(w.First), formFirst
-			if w.Extensions {
+			f["first"], f["address"], f["waits"] = w.First, w.Page(w.First), "needs nestbox "+w.First+" first"
+			refused := w.Code != "" && w.Code != choice.DataTooOld
+			switch {
+			case refused && w.Extensions:
+				form = formWayExtensions
+			case refused:
+				form = formWay
+			case w.Extensions:
 				form = formFirstExtensions
+			default:
+				form = formFirst
 			}
 		case of != "":
 			f["folders"], form = of, formFolders

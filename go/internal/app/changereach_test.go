@@ -519,9 +519,9 @@ func TestAWayOfANoticeStandsOnlyWithWhatItNeeds(t *testing.T) {
 	}{
 		"both ways with a time":        {[]map[string]any{set("way", `["automatic", "scheduled"]`), set("timing", `{at = "18:00"}`)}, ""},
 		"off, and its session out":     {[]map[string]any{set("way", "off"), out("show_in")}, ""},
-		"without a time":               {[]map[string]any{set("way", "scheduled"), set("repeat", "once")}, "inbox.notice.way scheduled needs what is not set: inbox.notice.timing says when"},
-		"its session out":              {[]map[string]any{set("way", `["next_turn", "automatic"]`), out("show_in")}, "inbox.notice.show_in names the session"},
-		"its session out, by the time": {[]map[string]any{set("timing", `{at = "18:00"}`), out("show_in")}, "inbox.notice.show_in names the session"},
+		"without a time":               {[]map[string]any{set("way", "scheduled"), set("repeat", "once")}, "inbox.notice.way scheduled needs a time: set one with nestbox settings set inbox.notice.timing"},
+		"its session out":              {[]map[string]any{set("way", `["next_turn", "automatic"]`), out("show_in")}, "inbox.notice.way automatic needs a session that tells you: none is there yet; once you have opened one, set its address, such as entry/1, as inbox.notice.show_in"},
+		"its session out, by the time": {[]map[string]any{set("timing", `{at = "18:00"}`), out("show_in")}, "inbox.notice.way automatic needs a session that tells you: none is there yet; once you have opened one, set its address, such as entry/1, as inbox.notice.show_in"},
 	} {
 		raw, _ := json.Marshal(map[string]any{"changes": c.changes})
 		r := s.Tool("entry", "cse_e", coredecl.ToolPropose, change.ProposeArgs{Kind: changes.KindMany, Content: raw})

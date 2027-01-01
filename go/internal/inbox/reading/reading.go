@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/lists"
+	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
@@ -38,8 +39,8 @@ type Options struct {
 	WaitingAfter time.Duration
 	// SenderOnly: the entry is told only from whom a message is.
 	SenderOnly bool
-	// Handing are the messages that are being handed to an extension's program, by it.
-	Handing map[string]string
+	// Handing hands the messages for extensions over, and knows how each goes.
+	Handing *handover.Service
 	// NewSessions is how many new sessions work on their messages at a time, NotBefore, by
 	// folder, when one can be tried there again.
 	NewSessions int
@@ -107,7 +108,7 @@ func Read(o Options, tx *store.Tx, open []reach.State, suppose func(*plan.Input)
 	v.In = plan.Input{Now: now, Zone: time.Local, Account: o.C.Facts().Account(),
 		Waits:   plan.Waits{Ack: coredecl.DeliveryAckWait, Retry: o.Retry, Lost: o.Lost, Limit: LostRetry, PassOver: reach.PassOver, Settle: settle, Resume: coredecl.ResumeWindow},
 		Folders: map[string]plan.Folder{}, WaitingAfter: o.WaitingAfter,
-		Handing: plan.Handing{Running: o.Handing, Parallel: handover.Parallel}}
+		Handing: o.Handing.Handing()}
 	v.In.NewSessions, v.In.Heard = o.NewSessions, o.Heard
 	for _, a := range core.Opened(o.C).BeingOpened() {
 		v.In.Opening = append(v.In.Opening, parties.WithoutHost(a))
@@ -144,13 +145,19 @@ func Read(o Options, tx *store.Tx, open []reach.State, suppose func(*plan.Input)
 	}
 	for _, r := range list {
 		v.Messages[r.ID] = r
-		v.In.Messages = append(v.In.Messages, messageOf(r, addressOf, func(id string) bool { return own[id] }))
+		p := messageOf(r, addressOf, func(id string) bool { return own[id] })
+		if p.Extension != "" {
+			if p.Way, v.In.Handing.Room[p.Extension], err = o.Handing.Way(tx, r, p.Extension, w.Hosts); err != nil {
+				return nil, err
+			}
+		}
+		v.In.Messages = append(v.In.Messages, p)
 	}
 	for _, r := range v.Rows {
 		if r.Kind == plan.KindQuestion && r.Stage == stageAnswered {
 			continue // of an earlier version; what came of it stands with the message
 		}
-		row := plan.Row{Message: r.Message, Session: addressOf(r.Receiver), Kind: r.Kind, Stage: plan.Stage(r.Stage), At: r.At, Next: r.Next, OneLine: r.OneLine, New: r.New, Unseen: r.Unseen}
+		row := plan.Row{Message: r.Message, Session: addressOf(r.Receiver), Kind: r.Kind, Stage: plan.Stage(r.Stage), At: r.At, Next: r.Next, OneLine: r.OneLine, New: r.New, Unseen: r.Unseen, PutOff: r.PutOff}
 		if row.Kind == plan.KindQuestion && r.Stage == "" {
 			row.Stage = plan.Sent
 		}
@@ -261,13 +268,37 @@ func (v *View) Shown(r stored.Record, d plan.Decision) stored.Record {
 	return r
 }
 
+// Rests is why the extension that the message waits for cannot be given it now; "" for one
+// that can, and for a message to somebody else.
+func (v *View) Rests(r stored.Record) string {
+	x := core.Extensions(v.c)
+	name, is := Receiver(r)
+	if x == nil || r.State != form.StateUnread || !is {
+		return ""
+	}
+	if why := x.Unusable(name); why != "" {
+		return fmt.Sprintf("%s cannot be used now: %s.", name, strings.TrimSuffix(why, "."))
+	}
+	return ""
+}
+
 // Why says more of a message's step than the word for it does; "" for nothing.
-func (v *View) Why(d plan.Decision, ok bool) string {
+func (v *View) Why(r stored.Record, d plan.Decision, ok bool) string {
+	if why := v.Rests(r); why != "" {
+		return why
+	}
+	if r.State == form.StateFailed {
+		return messaging.FailedText(r.FailedNote())
+	}
 	switch {
 	case !ok || d.Next == nil && d.Unclaimed != plan.NeedsSession:
 		return ""
 	case d.Next != nil && len(d.Next.Behind) > 0:
 		return fmt.Sprintf(able.Behind, strings.Join(d.Next.Behind, ", "))
+	case d.Next != nil && d.Next.Why == plan.WhyVain && d.Next.Action == plan.NextTurn:
+		return able.Ended
+	case d.Next != nil && d.Next.Why == plan.WhyVain && d.Session != "":
+		return able.Says(v.c, d.Folder(), d.Next.Why) + ". It also comes in with your next message in its session"
 	case d.Next != nil && d.Next.Why != plan.WhyHeld:
 		return able.Says(v.c, d.Folder(), d.Next.Why)
 	}
@@ -327,7 +358,7 @@ func (v *View) AnswerTo(r stored.Record) *extform.Next {
 		x.From = items.Sender{Extension: name}
 	case parties.TargetPerson:
 		person, _, _ := strings.Cut(r.Target.Address, "/") // the answer names the person alone
-		x.From = items.Sender{Extension: r.Via, Target: person}
+		x.From = items.Sender{Extension: r.Target.Via, Target: person}
 	default:
 		x.From = items.Sender{Folder: r.Target.Folder}
 	}
@@ -350,7 +381,7 @@ func Receiver(r stored.Record) (string, bool) {
 	case parties.TargetExtension:
 		return extform.Named(r.Target.Address)
 	case parties.TargetPerson:
-		return r.Via, r.Via != ""
+		return r.Target.Via, r.Target.Via != ""
 	}
 	return "", false
 }

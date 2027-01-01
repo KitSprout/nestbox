@@ -151,6 +151,28 @@ ALTER TABLE inbox_progress_next RENAME TO inbox_progress;
 CREATE TRIGGER inbox_progress_gone AFTER DELETE ON inbox_messages BEGIN DELETE FROM inbox_progress WHERE msg_id = old.id; END;`},
 	// What the user knows a message again by, where its sender gave it.
 	{Version: 5, SQL: `ALTER TABLE inbox_messages ADD COLUMN title TEXT NOT NULL DEFAULT '';`},
+	// The extension that carries a message to a target of its own, apart from the one that
+	// brought it in (via): one can be handed over to a target of another. told is the state
+	// that the extension which wrote a message was told of last; what is not told yet is
+	// looked for each time that something changed. 0.4.1 told of a message that expired or
+	// was marked done or skipped, and not of one that a session had read or claimed: that is
+	// the end of it now, and still to be told.
+	{Version: 6, SQL: `
+ALTER TABLE inbox_messages ADD COLUMN target_via TEXT NOT NULL DEFAULT '';
+UPDATE inbox_messages SET target_via = via WHERE target_type = 'person';
+ALTER TABLE inbox_history ADD COLUMN told TEXT NOT NULL DEFAULT '';
+UPDATE inbox_history SET told = state;
+UPDATE inbox_history SET told = 'unread' WHERE state = 'read' AND msg_id IN (SELECT id FROM inbox_messages WHERE source_type = 'extension')
+	AND CASE WHEN json_valid(steps) THEN (SELECT json_extract(value, '$.state') FROM json_each(steps)
+		WHERE json_extract(value, '$.state') IS NOT NULL ORDER BY key DESC LIMIT 1) END IN ('read', 'in_progress');
+CREATE INDEX inbox_history_untold ON inbox_history (msg_id) WHERE told != state;`},
+	// The request of an extension that wrote a message, by which one that comes again, as
+	// its answer was lost, is known. An extension's own id of a message is looked for
+	// whomever it was from.
+	{Version: 7, SQL: `
+ALTER TABLE inbox_history ADD COLUMN request TEXT NOT NULL DEFAULT '';
+CREATE INDEX inbox_history_request ON inbox_history (request) WHERE request != '';
+CREATE INDEX inbox_messages_own ON inbox_messages (source_msg_id) WHERE source_msg_id != '';`},
 }
 
 // MS is a time as the tables keep it, in milliseconds; 0 for none.
@@ -188,6 +210,10 @@ func FromJSON(s string, v any) {
 	}
 }
 
+// Listed leaves out what no list of the inbox has: what nestbox itself tells an extension, of
+// an event or of a new state of its own message, but for those that failed.
+const Listed = ` AND NOT (m.kind IN ('event', 'state') AND m.target_type = 'extension' AND h.state != 'failed')`
+
 // InStates is the where clause of messages in one of the states.
 func InStates(states ...string) (string, []any) {
 	args := make([]any, len(states))
@@ -197,16 +223,14 @@ func InStates(states ...string) (string, []any) {
 	return "h.state IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(states)), ", ") + ")", args
 }
 
-// BySourceMsg finds a message by its source, the inbox extension that
-// brought it in, and the sender's own id.
-func BySourceMsg(tx *store.Tx, srcType, srcID, via, msgID string) (string, bool, error) {
-	var id string
-	err := tx.QueryRow(`SELECT id FROM inbox_messages WHERE source_type = ? AND source_id = ? AND via = ? AND source_msg_id = ?`,
-		srcType, srcID, via, msgID).Scan(&id)
+// BySourceMsg finds the message of a source that no extension brought in by the sender's own
+// id; "" for none.
+func BySourceMsg(tx *store.Tx, srcType, srcID, msgID string) (id string, err error) {
+	err = tx.QueryRow(`SELECT id FROM inbox_messages WHERE source_type = ? AND source_id = ? AND via = '' AND source_msg_id = ?`, srcType, srcID, msgID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
+		return "", nil
 	}
-	return id, err == nil, err
+	return id, err
 }
 
 // The rows of progress of the kind delivery: a session was given a message, in
@@ -232,6 +256,8 @@ type Row struct {
 	Unseen bool
 	// Shown: the user was shown the message in the session.
 	Shown bool
+	// PutOff: the extension that an item is for could not take it before.
+	PutOff bool
 }
 
 // stageWoken is how the stage of a line that went by the hook is kept.
@@ -242,7 +268,7 @@ const stageSeen = "given_seen"
 
 // Rows are the rows of progress, the earliest begun first.
 func Rows(tx *store.Tx) ([]Row, error) {
-	rows, err := tx.Query(`SELECT msg_id, receiver, kind, result, last_at, next_at, one_line, opened FROM inbox_progress ORDER BY last_at, rowid`)
+	rows, err := tx.Query(`SELECT msg_id, receiver, kind, result, last_at, next_at, one_line, opened, tries > faults FROM inbox_progress ORDER BY last_at, rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +277,7 @@ func Rows(tx *store.Tx) ([]Row, error) {
 	for rows.Next() {
 		var r Row
 		var at, next int64
-		if err := rows.Scan(&r.Message, &r.Receiver, &r.Kind, &r.Stage, &at, &next, &r.OneLine, &r.New); err != nil {
+		if err := rows.Scan(&r.Message, &r.Receiver, &r.Kind, &r.Stage, &at, &next, &r.OneLine, &r.New, &r.PutOff); err != nil {
 			return nil, err
 		}
 		r.At, r.Next = FromMS(at), FromMS(next)
@@ -308,9 +334,14 @@ func Give(tx *store.Tx, id, session string, at time.Time) error {
 	return SetRow(tx, Row{Message: id, Receiver: session, Kind: plan.KindDelivery, Stage: stageGiven, At: at})
 }
 
-// SettleMessage ends that a message was given, whoever has it.
+// SettleMessage ends that a message was given, whoever has it. Where the user was not shown it
+// yet, its row stays until the turn in which it was given has ended.
 func SettleMessage(tx *store.Tx, id string) error {
-	_, err := tx.Exec(`DELETE FROM inbox_progress WHERE kind = ? AND msg_id = ?`, kindDelivery, id)
+	if _, err := tx.Exec(`UPDATE inbox_progress SET result = ? WHERE kind = ? AND msg_id = ? AND result IN (?, ?) AND one_line = 0`,
+		string(plan.Kept), kindDelivery, id, string(plan.Handed), stageGiven); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`DELETE FROM inbox_progress WHERE kind = ? AND msg_id = ? AND result != ?`, kindDelivery, id, string(plan.Kept))
 	return err
 }
 
@@ -440,6 +471,12 @@ func KeepItems(tx *store.Tx, now time.Time, keys []ItemKey) error {
 	return nil
 }
 
+// SetToldState records the state that the extension which wrote a message was told of.
+func SetToldState(tx *store.Tx, id, state string) error {
+	_, err := tx.Exec(`UPDATE inbox_history SET told = ? WHERE msg_id = ?`, state, id)
+	return err
+}
+
 // Count is the number of messages held.
 func Count(tx *store.Tx) (int, error) {
 	var n int
@@ -454,9 +491,20 @@ func CountIn(tx *store.Tx, state string) (int, error) {
 	return n, err
 }
 
-// Accounts is how many messages belong to each account.
+// tellings are the messages by which nestbox itself tells an extension of an event or of a
+// new state of its own message: they take nobody's room.
+const tellings = `kind IN ('event', 'state') AND target_type = 'extension'`
+
+// CountOfTellings is the number of those, of a state or, with "", of all.
+func CountOfTellings(tx *store.Tx, state string) (int, error) {
+	var n int
+	err := tx.QueryRow(`SELECT count(*) FROM inbox_messages WHERE `+tellings+` AND (? = '' OR id IN (SELECT msg_id FROM inbox_history WHERE state = ?))`, state, state).Scan(&n)
+	return n, err
+}
+
+// Accounts is how many messages that take room belong to each account.
 func Accounts(tx *store.Tx) (map[string]int, error) {
-	rows, err := tx.Query(`SELECT organization, count(*) FROM inbox_messages GROUP BY organization`)
+	rows, err := tx.Query(`SELECT organization, count(*) FROM inbox_messages WHERE NOT (` + tellings + `) GROUP BY organization`)
 	if err != nil {
 		return nil, err
 	}
@@ -485,7 +533,7 @@ func DeleteEnded(tx *store.Tx, n int, cutoff time.Time, ended ...string) (int, e
 		q += ` AND ended_at < ?)`
 		args = append(args, MS(cutoff))
 	} else {
-		q += ` ORDER BY ended_at, msg_id LIMIT ?)`
+		q += ` AND msg_id NOT IN (SELECT id FROM inbox_messages WHERE ` + tellings + `) ORDER BY ended_at, msg_id LIMIT ?)`
 		args = append(args, n)
 	}
 	res, err := tx.Exec(q, args...)

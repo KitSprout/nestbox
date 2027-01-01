@@ -1,14 +1,15 @@
 package textfmt
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
+
+	"nestbox/internal/pattern"
 )
 
 var (
-	plainWord  = regexp.MustCompile(`^[\pL\pN\pM_@%+:,./-]+$`)
-	notPlain   = regexp.MustCompile(`[^\pL\pN\pM_@%+:,./-]`)
+	plainWord  = pattern.Late(`^[\pL\pN\pM_@%+:,./-]+$`)
+	notPlain   = pattern.Late(`[^\pL\pN\pM_@%+:,./-]`)
 	homeInWord = "~/"
 )
 
@@ -24,10 +25,10 @@ func ShellPath(p string) string {
 		head, rest = homeInWord, p[len(homeInWord):]
 	}
 	switch {
-	case rest == "" && head != "" || plainWord.MatchString(rest):
+	case rest == "" && head != "" || plainWord().MatchString(rest):
 		return p
 	case rest == "" || strings.ContainsFunc(rest, unicode.IsControl): // no escape writes a line's end
 		return head + ShellQuoted(rest)
 	}
-	return head + notPlain.ReplaceAllString(rest, `\$0`)
+	return head + notPlain().ReplaceAllString(rest, `\$0`)
 }

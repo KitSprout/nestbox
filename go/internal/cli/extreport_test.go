@@ -29,7 +29,7 @@ type reportWarden struct {
 
 func (w *reportWarden) Call(req api.Request) (api.Response, error) {
 	if w.down {
-		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "nestbox's background process is not running."}
 	}
 	switch req.Op {
 	case extform.OpReportTried:

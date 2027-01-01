@@ -748,7 +748,7 @@ func (st *Change) offer(ctx context.Context, j *switchlog.Journal) (taken bool, 
 		}
 		refused := resp.Error
 		if refused == nil {
-			refused = &api.Error{Message: "the warden refused the switch without a reason"}
+			refused = &api.Error{Message: "nestbox refused the switch without a reason"}
 		}
 		if st.over != nil {
 			st.giveBack(j)

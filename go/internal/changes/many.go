@@ -794,7 +794,7 @@ func (m *Module) applyKeys(a *change.Applying, p *many) {
 		a.Refuse(err)
 		return
 	}
-	before := m.c.Settings()
+	before, keep := m.c.Settings(), m.keepUnshown(a)
 	m.copies.ChangeID = a.Change.ID
 	var err error
 	var written []string
@@ -809,6 +809,7 @@ func (m *Module) applyKeys(a *change.Applying, p *many) {
 		did(a, "wrote", written)
 	}
 	m.effects(before, true, a.Change.ID, false)
+	keep()
 	if err != nil {
 		a.Fail(err)
 		return
@@ -935,6 +936,9 @@ func (m *Module) manyOutcome(r confirm.Record) string {
 			out += " for " + row.Folder
 		}
 		out += "."
+		if s := m.followsAgain(stored.Setting{Key: row.Key, Folder: row.Folder}, strings.TrimSuffix(row.New, " (default)")); s != "" {
+			out = s
+		}
 	}
 	if text := restartText(d.Restarts); text != "" {
 		out += " " + text
@@ -969,7 +973,7 @@ func (m *Module) manyOutcome(r confirm.Record) string {
 		}
 		out += s
 	}
-	return out
+	return m.withUnshown(out, r)
 }
 
 // manyWaiting says why a change of several settings is not applied yet, once

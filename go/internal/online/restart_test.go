@@ -1,7 +1,6 @@
 package online
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -398,12 +397,16 @@ func TestARestartThatWaitsForASessionThatIsNotListedSaysSo(t *testing.T) {
 		t.Errorf("for one that is listed: %q", got)
 	}
 	f.w.c.Publish(facts.SetBusyUnshown("a", true))
-	const says = "A session of another account, which is not listed, is busy in a; run 'nestbox restart %s --now' not to wait for it.\n"
-	if got := ask(RestartArgs{Folder: "a"}); got != waits+fmt.Sprintf(says, "a") {
+	const says = "a is busy with a session of another account, which is not listed. To restart it now and interrupt that session: nestbox restart a --now\n"
+	if got := ask(RestartArgs{Folder: "a"}); got != waits+says {
 		t.Errorf("for one that is not: %q", got)
 	}
-	if got := ask(RestartArgs{All: true}); got != "2 folders will restart when idle.\n"+fmt.Sprintf(says, "--all") {
+	if got := ask(RestartArgs{All: true}); got != "2 folders will restart when idle.\n"+says {
 		t.Errorf("every folder: %q", got)
+	}
+	const several = "a and b are busy with sessions of another account, which are not listed. To restart every folder now, which interrupts what runs there: nestbox restart --all --now\n"
+	if got := (RestartReply{All: true, Folders: 3, Unshown: []string{"a", "b"}}).Text(); got != "3 folders will restart when idle.\n"+several {
+		t.Errorf("several: %q", got)
 	}
 }
 
@@ -442,5 +445,36 @@ func TestARestartOfOneFolderWaitsForNoJob(t *testing.T) {
 			t.Errorf("now %v: %+v, the process %d is still there", now, r, before)
 		}
 		f.online("a")
+	}
+}
+
+// A restart at once is said to be one, also where what the service starts with is read again
+// first: it is carried out after that, idle or not.
+func TestARestartAtOnceIsNotSaidToWaitForIdle(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	f.w.busy("a")
+	var read func()
+	f.w.c.Contribute(core.StartInput(func(done func()) bool { read = done; return true }))
+	ask := func(now bool) (r RestartReply) {
+		t.Helper()
+		f.h.Decode(f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a", Now: now}), &r)
+		return r
+	}
+	if r := ask(false); !r.Waiting || r.Text() != "a restarts once it is idle.\n" {
+		t.Errorf("once it is idle: %+v", r)
+	}
+	pid := f.service("a").PID
+	if r := ask(true); r.Waiting || r.Text() != "a is restarting.\n" {
+		t.Errorf("at once: %+v", r)
+	}
+	if read == nil {
+		t.Fatal("nothing was read first")
+	}
+	read()
+	f.h.Settle()
+	if f.service("a").PID == pid {
+		t.Error("it did not restart")
 	}
 }

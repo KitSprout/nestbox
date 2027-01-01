@@ -58,7 +58,7 @@ func (l *live) updateSteps() []step {
 			check: func(l *live, r Result) []string { return l.afterMove(r, says, version(l)) }}
 	}
 	older, newer := func(l *live) string { return l.oldVer }, func(l *live) string { return l.newVer }
-	back, forth := moves("back to the older version", "nestbox is installed. The entry is online", older), moves("and to the new one again", "nestbox is installed. The entry is online", newer)
+	back, forth := moves("back to the older version", "nestbox is installed.", older), moves("and to the new one again", "nestbox is installed.", newer)
 	back.argsNow = func(l *live) []string { return []string{"install", "--version", l.oldVer} }
 	forth.argsNow = func(l *live) []string { return []string{"install", "--version", l.newVer} }
 	back.args, forth.args = []string{"install", "--version", "<older>"}, []string{"install", "--version", "<new>"}

@@ -8,9 +8,11 @@ import (
 
 	"nestbox/internal/core/question"
 	"nestbox/internal/core/records"
+	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/inbox"
 	"nestbox/internal/ipc"
+	"nestbox/internal/manifest/envelope"
 )
 
 // The question in a session, whatever becomes of its box: answered, closed, lost, or still
@@ -165,6 +167,24 @@ func TestABoxStandsOverARestartAndItsAnswerCounts(t *testing.T) {
 			}
 			w.neverAgain(a, 1)
 		})
+	}
+}
+
+// A box in the words of the version before stands over the update: its answer counts.
+func TestABoxInTheWordsOfTheVersionBeforeIsAnswered(t *testing.T) {
+	t.Parallel()
+	for a, state := range map[string]string{"Bring it in": "read", "Later": "put_off", "[No preference]": "put_off"} {
+		w, id := asked(t)
+		w.h.Advance(time.Second)
+		w.box("notes", "n1")
+		w.restart()
+		w.answeredTo("notes: 1 message waiting, from web/1. Bring it in now?", "notes", "n1", a)
+		if got := w.text("notes", "n1", "PostToolUse"); strings.Contains(got, "the build is red") != (state == "read") {
+			t.Errorf("%s brings %q", a, got)
+		}
+		w.h.Call(coretest.HookOf("notes", "n1", "PostToolUse"), false, claudeways.OpDelivered, claudeways.DeliveredArgs{Event: "PostToolUse"})
+		w.turnEnds("notes", "n1")
+		w.want(a, id, state)
 	}
 }
 
@@ -346,6 +366,45 @@ func TestAQuestionInATurnWhoseEndWasLostHoldsNothingUp(t *testing.T) {
 	w.wantLines(2, "once it says idle")
 }
 
+// The box names who wrote as a person reads it, whatever an extension gives as the title.
+func TestTheQuestionNamesTheSendersAsAPersonReadsThem(t *testing.T) {
+	t.Parallel()
+	type writer struct{ Name, Title string }
+	amy := &writer{Name: "amy", Title: "Amy"}
+	for _, c := range []struct {
+		people []*writer
+		want   string
+	}{
+		{[]*writer{amy}, "1 message from Amy is waiting. Bring it in now?"},
+		{[]*writer{amy, amy, amy}, "3 messages from Amy are waiting. Bring them in now?"},
+		{[]*writer{amy, nil, {Name: "bob"}, amy}, "4 messages from Amy, web/1 and bob are waiting. Bring them in now?"},
+		{[]*writer{amy, nil, {Name: "bob"}, {Name: "kim"}}, "4 messages from Amy, web/1, bob and 1 other are waiting. Bring them in now?"},
+		{[]*writer{amy, nil, {Name: "bob"}, {Name: "kim"}, {Name: "lee"}}, "5 messages from Amy, web/1, bob and 2 others are waiting. Bring them in now?"},
+		{[]*writer{{Name: "amy", Title: "A\"my\u202e [here](https://example.com)"}}, "1 message from A'my here is waiting. Bring it in now?"},
+		{[]*writer{{Name: "amy", Title: strings.Repeat("Amy ", 30)}}, "1 message from " + strings.TrimSpace(strings.Repeat("Amy ", 9)) + " Amy… is waiting. Bring it in now?"},
+		{[]*writer{{Name: "amy", Title: "\u202e"}}, "1 message from amy is waiting. Bring it in now?"},
+	} {
+		w := lineWorld(t, "defaults.deliver = [{way = \"ask_first\", session = \"notes/1\"}]\n")
+		w.inboxExt("relay", false, 0)
+		w.status["n1"] = "busy"
+		for _, p := range c.people {
+			if p == nil {
+				w.mustSend("w1", "n1", "hello")
+				continue
+			}
+			if _, e := w.apiSend(sent{From: "relay", To: "notes", Text: "hello", Of: "person:" + p.Name, Sender: &envelope.Sender{Title: p.Title}}); e != nil {
+				t.Fatal(e)
+			}
+		}
+		w.turnEnds("notes", "n1")
+		text := w.lineTaken("notes", "n1")
+		contains(t, text, "the question \""+c.want+"\"")
+		if !question.IsText(c.want) {
+			t.Errorf("not known again: %s", c.want)
+		}
+	}
+}
+
 func TestLaterPutsOffEveryMessageThatTheQuestionNamed(t *testing.T) {
 	t.Parallel()
 	w := lineWorld(t, asksFirst)
@@ -355,11 +414,11 @@ func TestLaterPutsOffEveryMessageThatTheQuestionNamed(t *testing.T) {
 		all = append(all, w.mustSend("w1", "n1", "x"))
 	}
 	w.turnEnds("notes", "n1")
-	contains(t, w.lineTaken("notes", "n1"), `"notes: 3 messages waiting, from web/1 x3. Bring them in now?"`)
+	contains(t, w.lineTaken("notes", "n1"), `"3 messages from web/1 are waiting. Bring them in now?"`)
 	w.h.Advance(time.Second)
 	w.box("notes", "n1")
 	w.h.Signal("notes", "n1", "PostToolUse", map[string]any{"tool_name": "AskUserQuestion",
-		"tool_response": map[string]any{"answers": map[string]string{question.Text("notes", 3, "box/web/1 x3"): "Later"}}})
+		"tool_response": map[string]any{"answers": map[string]string{question.Text(3, "web/1"): "Later"}}})
 	for _, id := range all {
 		w.want("Later", id, "put_off")
 	}

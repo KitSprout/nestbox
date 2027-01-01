@@ -224,6 +224,26 @@ func TestASessionOfBeforeAnUpdateIsArchivedByItsLogAtTheOlderPlace(t *testing.T)
 	}
 }
 
+// A session that was opened beside the service takes no place in it.
+func TestAFullServiceNamesNoSessionThatWasOpenedBesideIt(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.358", nil)
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "SessionStart", nil)
+	w.opens(ownID, 900, "the build")
+	w.Advance(3 * time.Minute)
+	for id, want := range map[string]string{"cse_a": "idle", ownID: "idle"} {
+		if e := w.entry(id); e.Activity != want {
+			t.Fatalf("%s is %q", id, e.Activity)
+		}
+	}
+	w.serviceLog("[ERROR] [bridge:work] At capacity (1/1), cannot spawn new session")
+	w.Advance(5 * time.Second)
+	if evs := w.EventsOf("session_open_failed"); len(evs) != 1 || evs[0].Text() != "Service full, a new session could not open: close idle sessions, such as web/1." {
+		t.Fatalf("events %+v", evs)
+	}
+}
+
 func TestAFullServiceRaisesOneEventNamingTheIdleSessionsThatANewSessionCloses(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.350", nil)
@@ -455,5 +475,37 @@ func TestSignalsThatNobodyMayTakeYetSayWhoseHooksRun(t *testing.T) {
 	}
 	if last := wa.got[len(wa.got)-1]; len(last.Unsignalled) != 1 || last.Unsignalled[0] != "cse_b" {
 		t.Errorf("told %+v", last)
+	}
+}
+
+// A session whose process is known to be gone is idle, whatever its transcript copy showed
+// last: that was read at the Stop, some milliseconds before the turn's end stood in it, and
+// nobody reads it again. While nothing tells of its process it goes on as before.
+func TestASessionWithoutAProcessHoldsUpNoRestart(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.350", nil)
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})
+	w.writeCopy("cse_a", recStart, recUser)
+	w.Signal("web", "cse_a", "Stop", map[string]any{"background_tasks": []any{}})
+	w.Advance(time.Second)
+	if !w.busy("web") {
+		t.Fatal("idle while it runs and its transcript copy shows the turn running")
+	}
+	w.proc.Remove(700)
+	w.Advance(10 * time.Second)
+	if w.busy("web") {
+		t.Error("busy although its process is gone")
+	}
+	w.Restart()
+	w.c = w.v.c
+	w.Advance(20 * time.Second)
+	if w.busy("web") {
+		t.Error("busy after a restart of the warden, its process still gone")
+	}
+	w.sessionProc(701, "cse_a", w.Clock.Now())
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "and now?"})
+	if !w.busy("web") {
+		t.Error("idle although it is open again and at work")
 	}
 }

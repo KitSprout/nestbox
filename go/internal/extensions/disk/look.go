@@ -46,6 +46,16 @@ func known(x *extform.Installed, r extform.Row) {
 	x.Version, x.Brief = cmp.Or(r.Version, x.Version, version), cmp.Or(x.Brief, brief)
 }
 
+// formerFix is what to do about an extension that is written for an interface which is served
+// no more.
+func formerFix(x *extform.Installed) string {
+	update := fmt.Sprintf("run 'nestbox extensions update %s'", x.Name)
+	if x.Record.Source.Kind == extform.FromFolder {
+		return fmt.Sprintf("once it is written for interface %d, %s", manifest.Interface, update)
+	}
+	return update
+}
+
 // look reads the manifest and finds what keeps the extension from running.
 func look(x *extform.Installed, h manifest.Host) {
 	if _, err := os.Stat(x.Dir); err != nil {
@@ -57,6 +67,9 @@ func look(x *extform.Installed, h manifest.Host) {
 		var me *manifest.ManifestError
 		if x.Problem = err.Error(); errors.As(err, &me) {
 			x.Rests, x.Asks, x.Version, x.Brief = me.Rests, me.Whole, me.Version, me.Brief
+			if me.Former {
+				x.Fix = formerFix(x)
+			}
 		}
 		return
 	}

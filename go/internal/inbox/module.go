@@ -40,7 +40,9 @@ import (
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/program"
 	"nestbox/internal/inbox/reading"
+	"nestbox/internal/inbox/refused"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
@@ -58,6 +60,8 @@ type Module struct {
 	// sent are the times of each session's messages in the last
 	// minute, for the rate cap; in memory only.
 	sent map[string][]time.Time
+	// refused counts each sender's refused messages; in memory only.
+	refused *refused.Counts
 	// talks are the turns of the sessions, as their ways tell; in memory only.
 	talks map[string]*talk
 	// noticeIn is where a notice can be shown at the end of a turn; any goroutine reads it.
@@ -85,6 +89,8 @@ type Module struct {
 	// talking are the extensions that are there and have messages.
 	talking map[string]bool
 	runner  handover.Runner
+	// events is when it is tried again to hand out nestbox's events, where that failed.
+	events *core.Timer
 
 	drop string // the test build's folder of messages to write
 }
@@ -124,6 +130,7 @@ func (*Module) Name() string { return Name }
 func (m *Module) Start(c core.Core) error {
 	m.c = c
 	m.sent, m.talks = map[string][]time.Time{}, map[string]*talk{}
+	m.refused = refused.New(c, m.refusedMore)
 	retry, _ := m.waits()
 	m.from, m.again, m.reading, m.opening = c.Now().Add(retry), time.Time{}, false, opening{again: map[string]time.Time{}}
 	m.lists = listdesk.New(listdesk.Options{C: c, Read: func(tx *store.Tx, suppose func(*plan.Input)) (*view, error) { return m.readWith(tx, nil, suppose) },
@@ -139,11 +146,11 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpSubscribe, func(call *core.Call) { m.subscribeOp(call, true) })
 	c.Handle(OpUnsubscribe, func(call *core.Call) { m.subscribeOp(call, false) })
 	c.Handle(lists.OpPage, m.lists.Page)
-	c.Handle(OpAPISend, m.apiSend)
 	m.called = map[string][]string{}
 	c.On(core.OnNotify(installed.NotifyCalled, core.Act, m.onExtensionCalled))
 	messaging.Start(c, inboxSide{m})
 	extapi.Start(c, apiSide{m})
+	program.Start(c, programSide{m})
 	c.Changes().Register(change.Kind{Name: KindDelete, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
 	c.Contribute(core.InboxPart(m))
 	c.Contribute(core.PromptReader(func(session string) bool {
@@ -162,7 +169,7 @@ func (m *Module) Start(c core.Core) error {
 			d.Turns, d.NewOnly = true, false
 		}
 		_, d.Below = notice.In(c.Settings(), folder)
-		d.Below = d.Below || lists.BringsIn(c.Settings(), folder, parties.Hosts(m.c))
+		d.Brings = lists.BringsIn(c.Settings(), folder, parties.Hosts(m.c))
 		return d
 	}))
 	c.Contribute(core.FirstChooser(m.first))
@@ -366,7 +373,7 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	var v *view
 	if err := m.c.Tx(func(tx *store.Tx) (err error) {
 		w, args := tables.InStates(StateFailed, StateUnread)
-		if list, err = stored.Query(tx, w, args...); err != nil {
+		if list, err = stored.Query(tx, w+tables.Listed, args...); err != nil {
 			return err
 		}
 		list = m.ofAccount(list)

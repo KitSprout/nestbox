@@ -226,7 +226,7 @@ func TestAnUpdateThatBringsAServiceAsksAndGoesOnWithoutIt(t *testing.T) {
 	version := func(version, more string) {
 		t.Helper()
 		tagged(t, repo, version, map[string]string{"go": "echo " + version + "\n",
-			manifest.File: strings.Replace(fetchedManifest(version, "", ""), extdir.Interface, `"interface": 2`, 1)[:len(fetchedManifest(version, "", ""))-1] + more + "}"})
+			manifest.File: fetchedManifest(version, "", "")[:len(fetchedManifest(version, "", ""))-1] + more + "}"})
 	}
 	version("1.0.0", "")
 	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "file://"+repo); code != 0 {
@@ -252,7 +252,7 @@ func TestAnUpdateThatBringsAServiceAsksAndGoesOnWithoutIt(t *testing.T) {
 	keys := up + enter + down + enter + down + enter // the service: no; Update
 	code, out, errOut := inMenu(env, keys, "extensions", "update", "fetched")
 	if code != 0 || !strings.HasPrefix(out, "fetched 1.1.0 adds\n  A background service runs all the time and starts with nestbox.\n") || !strings.Contains(out, "Runs its background service:  no\n") ||
-		!strings.HasSuffix(out, "fetched is updated to 1.1.0; its service is off: it does not hear of new notes; run 'nestbox extensions set fetched' to turn it on.\n") {
+		!strings.HasSuffix(out, "fetched is updated to 1.1.0; its service is off: it does not hear of new notes; run 'nestbox extensions start fetched' to turn it on.\n") {
 		t.Fatalf("update: %d %q\n%s", code, errOut, out)
 	}
 	if r := record(); r.Version != "1.1.0" || !r.ServiceOff {

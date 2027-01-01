@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/textfmt"
 )
 
@@ -14,7 +15,8 @@ import (
 // known, and what to do ("" when nothing). {name} parts are filled from the
 // occurrence's fields; {name:time} reads the field as a time (RFC 3339) and
 // writes it as every text writes a time, local and to the minute; {name:path}
-// writes a path under the home folder in its ~ form, as every output does.
+// writes a path under the home folder in its ~ form, as every output does; {name:stage}
+// writes the stage of a switch in words, to stand after "failed", and {name:words} a code.
 // The fields themselves keep the full path.
 //
 // A text says only what its line does not already show: the folder and the
@@ -56,7 +58,7 @@ func (c *Code) Messages() []string {
 	return out
 }
 
-var sayPart = regexp.MustCompile(`\{([a-z0-9_]+)(:time|:path|:address)?\}`)
+var sayPart = regexp.MustCompile(`\{([a-z0-9_]+)(:time|:path|:address|:stage|:words)?\}`)
 
 // Compose fills the form named from fields: what happened and what to do,
 // a path under home written in its ~ form, and an address, or a list of them, without
@@ -96,6 +98,10 @@ func fill(template string, fields map[string]string, home string, hosts []string
 			v = textfmt.HomePath(v, home)
 		case ":address":
 			v = textfmt.AddressList(hosts, v)
+		case ":stage":
+			v = api.StageFailed(v)
+		case ":words":
+			v = strings.ReplaceAll(v, "_", " ")
 		}
 		return v
 	})

@@ -340,12 +340,23 @@ func (s *systemService) stop() error {
 		case <-r.done:
 		default:
 			_ = r.cmd.Process.Signal(syscall.SIGTERM)
-			select {
-			case <-r.done:
-			case <-within(patience):
-				s.t.Error("the keeper did not stop in time; killing its group")
-				_ = syscall.Kill(-r.cmd.Process.Pid, syscall.SIGKILL)
-				<-r.done
+			deadline := within(patience)
+		wait:
+			for {
+				select {
+				case <-r.done:
+					break wait
+				case <-within(100 * time.Millisecond):
+					// Its shutdown grace runs on the clock that stands still (harness.stop).
+					if err := moveClock(s.l, keeperShutdownGrace); err != nil {
+						s.t.Error(err)
+					}
+				case <-deadline:
+					s.t.Error("the keeper did not stop in time; killing its group")
+					_ = syscall.Kill(-r.cmd.Process.Pid, syscall.SIGKILL)
+					<-r.done
+					break wait
+				}
 			}
 			err = r.err
 		}
@@ -405,14 +416,18 @@ func clockFile(l layout.Layout) string { return filepath.Join(l.Home, "clock") }
 // pass moves the clock of the child keeper by d, whole seconds.
 func (h *harness) pass(d time.Duration) {
 	h.t.Helper()
-	f, err := os.OpenFile(clockFile(h.layout), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err == nil {
-		_, err = f.Write(make([]byte, d/time.Second))
-		err = errors.Join(err, f.Close())
-	}
-	if err != nil {
+	if err := moveClock(h.layout, d); err != nil {
 		h.t.Fatal(err)
 	}
+}
+
+func moveClock(l layout.Layout, d time.Duration) error {
+	f, err := os.OpenFile(clockFile(l), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(make([]byte, d/time.Second))
+	return errors.Join(err, f.Close())
 }
 
 // startChildHarness runs the keeper as a child process, started by a system service

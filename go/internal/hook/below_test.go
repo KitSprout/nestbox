@@ -149,7 +149,7 @@ func TestWithoutANoticeInTimeTheAnswerIsShownAsItIs(t *testing.T) {
 func TestTheMessagesThatCameInStandAboveTheText(t *testing.T) {
 	lay := coretest.TempLayout(t)
 	for in, want := range map[string]struct{ shown, piece string }{
-		`"index":0,"final":true`:  {"```nestbox\nInbox\n\n<b>one</b>\n```\n\n`````nestbox\na ````b```` ``` c\n`````\n\n+2 more: nestbox inbox\n\nHi \u2028<x>\n\nx", "only"},
+		`"index":0,"final":true`:  {"```nestbox\nInbox\n\n<b>one</b>\n```\n\n`````nestbox\na ````b```` ``` c\n`````\n\n+2 more: ask Claude to show them, or run nestbox inbox --all\n\nHi \u2028<x>\n\nx", "only"},
 		`"index":0,"final":false`: {"", "first"},
 		`"index":3,"final":true`:  {"", "last"},
 	} {
@@ -162,7 +162,7 @@ func TestTheMessagesThatCameInStandAboveTheText(t *testing.T) {
 			reqs := fakeWarden(t, lay, func(req api.Request) (api.Response, bool) {
 				if req.Op == OpNotice {
 					_ = req.DecodeArgs(&asked)
-					r, _ := api.Reply(map[string]any{"text": "x", "more": "+2 more: nestbox inbox",
+					r, _ := api.Reply(map[string]any{"text": "x", "more": "+2 more: ask Claude to show them, or run nestbox inbox --all",
 						"messages": []string{"Inbox\n\n<b>one</b>", "a ````b```` ``` c"}})
 					return r, true
 				}
@@ -193,12 +193,12 @@ func TestAtTheEndOfATurnTheMessagesStandBeforeTheNotice(t *testing.T) {
 		case OpSignal:
 			return api.Response{V: 1, OK: true, Data: json.RawMessage(`{"tells":true}`)}, true
 		case OpNotice:
-			r, _ := api.Reply(map[string]any{"text": "a notice", "messages": []string{"one\n\ntext", "two"}})
+			r, _ := api.Reply(map[string]any{"text": "a notice", "messages": []string{"one\nmore\n\nTitle: not one\n\nend", "two"}})
 			return r, true
 		}
 		return api.Response{V: 1, OK: true}, true
 	})
-	if r := runHook(t, lay, clocktest.New(t0), "Stop", stopInput); r.stdout != `{"systemMessage":"one\n  \n  text\n\ntwo\n\na notice"}`+"\n" {
+	if r := runHook(t, lay, clocktest.New(t0), "Stop", stopInput); r.stdout != `{"systemMessage":"one\n  more\n    Title: not one\n    \n    end\ntwo\na notice"}`+"\n" {
 		t.Errorf("shown: %s", r.stdout)
 	}
 }

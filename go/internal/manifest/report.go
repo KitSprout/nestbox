@@ -57,21 +57,6 @@ type Reporting struct {
 // Limit is how long the run for one report may take.
 func (r Reporting) Limit() time.Duration { return itemLimit(r.Timeout) }
 
-// report reads the manifest's report.
-func (p *parser) report(raw json.RawMessage) *Reporting {
-	const at = "report"
-	f, unknown := p.object(raw, at, "every", "run", "timeout")
-	if f == nil {
-		return nil
-	}
-	for _, k := range unknown {
-		p.unknown("the field %q of %s", k, at)
-	}
-	r := &Reporting{}
-	r.Run, r.Timeout = p.program(f, at)
-	return p.every(r, f, at)
-}
-
 // every reads the interval of a report into r.
 func (p *parser) every(r *Reporting, f map[string]json.RawMessage, at string) *Reporting {
 	if _, ok := f["every"]; !ok {

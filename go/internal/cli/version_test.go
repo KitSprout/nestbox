@@ -67,19 +67,19 @@ func TestVersionShowsHowTheVersionsStand(t *testing.T) {
 		}), "0.2.2", "nestbox 0.2.2\n  not checked; updates off" + checked + "Claude Code 2.1.350, channel latest\n  not checked: this build has no release key" + checked},
 		"on trial, with updates off": {standing(func(v *api.VersionForm) {
 			v.Nestbox.Mode, v.Nestbox.Outcome, v.Nestbox.Switch = "off", api.OutcomeSwitching, &api.SwitchUnderWay{To: "0.2.3", Stage: "keeper"}
-		}), "0.2.2", "nestbox 0.2.2 (switching to 0.2.3: keeper)\n  switching to 0.2.3: keeper" + checked + claude},
+		}), "0.2.2", "nestbox 0.2.2 (switching to 0.2.3: restarting nestbox on it)\n  switching to 0.2.3: restarting nestbox on it" + checked + claude},
 		"on trial": {standing(func(v *api.VersionForm) {
 			v.Nestbox.Outcome, v.Nestbox.Switch = api.OutcomeSwitching, &api.SwitchUnderWay{To: "0.2.3", Stage: "keeper", EndsAt: "2026-12-19T14:20:00Z"}
-		}), "0.2.2", "nestbox 0.2.2 (switching to 0.2.3: keeper, done about 14:20)\n  switching to 0.2.3: keeper, done about 14:20" + checked + claude},
+		}), "0.2.2", "nestbox 0.2.2 (switching to 0.2.3: restarting nestbox on it, done about 14:20)\n  switching to 0.2.3: restarting nestbox on it, done about 14:20" + checked + claude},
 		"waiting for folders": {standing(func(v *api.VersionForm) {
 			v.Nestbox.Outcome, v.Nestbox.Switch = api.OutcomeSwitching, &api.SwitchUnderWay{To: "0.2.3", Stage: "keeper", WaitingFor: "idle", Folders: []string{"web", "docs"}}
-		}), "0.2.2", "nestbox 0.2.2 (switching to 0.2.3: keeper, waiting for idle folders: web, docs)\n  switching to 0.2.3: keeper, waiting for idle folders: web, docs" + checked + claude},
+		}), "0.2.2", "nestbox 0.2.2 (switching to 0.2.3: restarting nestbox on it, waiting for idle folders: web, docs)\n  switching to 0.2.3: restarting nestbox on it, waiting for idle folders: web, docs" + checked + claude},
 		"waiting for a job": {standing(func(v *api.VersionForm) {
 			v.Nestbox.Outcome, v.Nestbox.Switch = api.OutcomeSwitching, &api.SwitchUnderWay{To: "0.2.3", Stage: "check", WaitingFor: "login_renewal"}
-		}), "0.2.2", "nestbox 0.2.2 (switching to 0.2.3: check, waiting for the login renewal to end)\n  switching to 0.2.3: check, waiting for the login renewal to end" + checked + claude},
+		}), "0.2.2", "nestbox 0.2.2 (switching to 0.2.3: checking this host, waiting for the login renewal to end)\n  switching to 0.2.3: checking this host, waiting for the login renewal to end" + checked + claude},
 		"others still run, and one is held": {standing(func(v *api.VersionForm) {
 			v.Nestbox.FoldersOnOtherVersion = []api.OtherVersion{{Folder: "entry", Version: "0.2.1"}, {Folder: "web", Version: "0.2.0", Hold: "login_invalid"}}
-		}), "0.2.2", "nestbox 0.2.2\n  up to date" + checked + "  The service of entry still runs 0.2.1.\n  The service of web still runs 0.2.0, since it is held (login invalid).\n" + claude},
+		}), "0.2.2", "nestbox 0.2.2\n  up to date" + checked + "  The service of entry still runs 0.2.1.\n  The service of web still runs 0.2.0, since it cannot restart: login invalid.\n" + claude},
 		"what is in use is refused": {standing(func(v *api.VersionForm) {
 			v.Nestbox.Outcome, v.Nestbox.Reason = api.OutcomeRefused, "bad_signature"
 			v.ClaudeCode.Outcome, v.ClaudeCode.Reason = api.OutcomeRefused, api.ReasonBelowMinimum
@@ -92,9 +92,9 @@ func TestVersionShowsHowTheVersionsStand(t *testing.T) {
 			v.ClaudeCode.Outcome, v.ClaudeCode.Reason, v.ClaudeCode.Available = api.OutcomeHeld, "no_hook_signal", "2.1.351"
 			v.ClaudeCode.Missing = []api.Missing{{Capability: "login_end", What: "the end of the login", Instead: "no reminder comes"}}
 		}), "0.2.2", "nestbox 0.2.2\n  last check failed: the disk is full; last check 2026-12-19 14:00; no check has succeeded since 2026-12-18 09:00\n" +
-			"  last switch: 0.2.1 to 0.2.2, 2026-12-10 08:00, asked for in studio/web/2\n    A time is gone.\n" +
+			"  last update: 0.2.1 to 0.2.2, 2026-12-10 08:00, asked for in studio/web/2\n    A time is gone.\n" +
 			"Claude Code 2.1.350, channel latest\n  2.1.351 held: its sessions do not run nestbox's plugin" + checked +
-			"  last switch: 2.1.350 to 2.1.351, 2026-12-11 08:00, by itself; it failed (no hook signal), and 2.1.350 runs again\n  It lacks the end of the login; no reminder comes.\n"},
+			"  last update: 2.1.350 to 2.1.351, 2026-12-11 08:00, by itself; it failed (no hook signal), and 2.1.350 runs again\n  It lacks the end of the login, so no reminder comes.\n"},
 		"the command is not of the version that runs": {standing(func(*api.VersionForm) {}), "0.2.4",
 			"nestbox 0.2.4\n  This command is of 0.2.4; nestbox 0.2.2 runs.\n  up to date" + checked + claude},
 		"a warden of before": {`{"parts":[]}`, "0.2.2", "nestbox 0.2.2\n" + noAnswer},

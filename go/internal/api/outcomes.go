@@ -84,7 +84,7 @@ func (s Standing) Text() string {
 	case OutcomeSwitching:
 		text, before = "switching to "+s.Version, ", "
 		if s.Stage != "" {
-			text += ": " + s.Stage
+			text += ": " + StageDoing(s.Stage)
 		}
 	case OutcomeWaiting:
 		if s.Detail != "" && s.Reason != ReasonExtension {

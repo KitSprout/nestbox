@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extensions/changes"
 	"nestbox/internal/extensions/channel"
+	"nestbox/internal/extensions/fetching"
 	"nestbox/internal/extensions/requests"
 	"nestbox/internal/extensions/tables"
 	"nestbox/internal/extform"
@@ -67,10 +68,10 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Command(decl.Command{Name: "extensions", Brief: "list the installed extensions",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions", Doc: "List the installed extensions and whether each can be used."},
-			{Line: "nestbox extensions -v", Doc: "Add what each extension said of how it stands, and for each background service since when it runs and its last lines, or how it last ended."},
+			{Line: "nestbox extensions -v", Doc: "Add what each extension said of how it stands, and for each background service since when it runs and its last lines, how it last ended, or that it is off."},
 		},
 		Synopsis: "nestbox extensions [-v]",
-		Flags:    []decl.Flag{{Name: "v", Short: true, Doc: "add what each extension said of how it stands, and each background service's last lines, or how it last ended"}},
+		Flags:    []decl.Flag{{Name: "v", Short: true, Doc: "add what each extension said of how it stands, and each background service's last lines, how it last ended, or that it is off"}},
 		Kind:     decl.CommandQuery, Op: extform.OpList, Group: "extensions", JSON: extform.Listing{}, Schema: 3,
 		Verbose: []string{"rows.previous_version", "rows.docs", "rows.skipped", "rows.inbox", "rows.commands.help", "rows.commands.examples", "rows.report.next_at", "rows.fetch.next_at",
 			"rows.service.reason", "rows.service.since", "rows.service.restarts", "rows.service.last_end", "rows.service.memory_mb", "rows.service.logs_mb", "rows.service.log"},
@@ -79,7 +80,7 @@ func (*Module) Declare(d *decl.Decl) {
 			"the columns, or, for a command without `output`, with `text`.",
 		Help: "List the installed extensions: programs of their own that add commands, run as nestbox <name> <command>. " +
 			"nestbox help <name> shows the commands of one.",
-		Details: "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its " +
+		Details: "The state is `problem` when none of its commands can run (it is written for an interface that this nestbox does not serve, its folder or a program it needs is missing, its " +
 			"manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 " +
 			"minutes of its start or does not answer nestbox or writes to it without a pause, when the extension itself says that it does not work, when a " +
 			"message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the " +
@@ -156,6 +157,28 @@ func (*Module) Declare(d *decl.Decl) {
 			"What is saved is one change, listed by `nestbox changes --all`; `nestbox changes revert` puts the choices before back, but for a " +
 			"secret setting, of which no former value is kept. In an entry session Claude can propose such a change too, and asks you; " +
 			"a secret setting is given here alone."})
+	d.Command(decl.Command{Name: "extensions start", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "start an extension's background service",
+		Examples: []decl.Example{
+			{Line: "nestbox extensions start dashboard", Doc: "Have the background service of dashboard run from now on."},
+		},
+		Synopsis: "nestbox extensions start <name>",
+		Kind:     decl.CommandChange, Op: extform.KindSet, Group: "extensions", NoFields: true,
+		Help: "Turn an extension's background service on: it runs whenever nestbox does, also after a crash and a restart of the " +
+			"computer, until 'nestbox extensions stop'. It needs a terminal of your own.",
+		Details: "It is the row `Runs its background service` of `nestbox extensions set` without the menu, and asks nothing more. " +
+			"A service that the folder of an extension gained and that you have not been asked about yet is allowed with " +
+			"`nestbox extensions update`, which shows what it may do.\n\n" +
+			"It is a change, listed by `nestbox changes --all`, and `nestbox changes revert` takes it back."})
+	d.Command(decl.Command{Name: "extensions stop", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "stop an extension's background service",
+		Examples: []decl.Example{
+			{Line: "nestbox extensions stop dashboard", Doc: "Stop the background service of dashboard and keep it stopped."},
+		},
+		Synopsis: "nestbox extensions stop <name>",
+		Kind:     decl.CommandChange, Op: extform.KindSet, Group: "extensions", NoFields: true,
+		Help: "Turn an extension's background service off: it is stopped at once and stays stopped, across restarts and " +
+			"updates, until 'nestbox extensions start'. It needs a terminal of your own.",
+		Details: "The answer says what does not work without it, where the extension says so. Its commands go on working.\n\n" +
+			"It is a change, listed by `nestbox changes --all`, and `nestbox changes revert` takes it back."})
 	d.Command(decl.Command{Name: "extensions remove", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "remove an extension and keep its data", Cancelled: "Not removed.",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions remove notes", Doc: "Remove notes."},
@@ -220,7 +243,10 @@ func (m *Module) Start(c core.Core) error {
 	answers := requests.Start(c, asking{b})
 	b.health = newHealth(c, b)
 	b.channels = channel.New(c, connected{b, answers})
+	// How an extension's messages come in stands in the settings, and its program is told.
+	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { b.channels.ChangedAll() }))
 	m.services = newServices(c, b, b.channels)
+	b.fetches = fetching.New(c, looking{b}) // after what opens an extension that was changed
 	newRuns(c, b, m.services)
 	b.after = changes.Start(c, changeable{b, m.services})
 	return nil
@@ -234,8 +260,10 @@ type changeable struct {
 
 func (x changeable) Changed(name string) { x.book.Changed(name) }
 
-// StopService ends a health check that runs too: nobody waits for its answer any more.
+// StopService ends a health check that runs too, since nobody waits for its answer any more,
+// and a run that looks for messages, which takes place afterwards.
 func (x changeable) StopService(name string, done func(error)) {
 	x.health.stop(name)
+	x.fetches.Stop(name)
 	x.services.StopService(name, done)
 }

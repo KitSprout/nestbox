@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/pattern"
 )
 
 // unraid manages the keeper on Unraid, which has no system service manager. The
@@ -25,12 +25,12 @@ import (
 // and asks the script to start or stop the keeper.
 type unraid struct{ cfg Config }
 
-var pluginName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,63}$`)
+var pluginName = pattern.Late(`^[a-z0-9][a-z0-9.-]{0,63}$`)
 
 // PluginName is the Unraid plugin's name from the environment, or
 // DefaultPlugin when it names none or an invalid one.
 func PluginName(getenv func(string) string) string {
-	if p := getenv(layout.UnraidPluginEnv); pluginName.MatchString(p) {
+	if p := getenv(layout.UnraidPluginEnv); pluginName().MatchString(p) {
 		return p
 	}
 	return DefaultPlugin

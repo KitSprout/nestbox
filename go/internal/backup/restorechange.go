@@ -97,7 +97,7 @@ func (m *Module) findSubject(a RestoreContent, rows []sessionRow) (subject, erro
 			return subject{what: sessionLead + cmp.Or(r.Address, r.ID), row: &rows[i], sel: rowSelection(r)}, nil
 		}
 	}
-	if strings.Contains(name, "/") || !sessionIDShape.MatchString(name) {
+	if strings.Contains(name, "/") || !sessionIDShape().MatchString(name) {
 		return subject{}, refuse(fmt.Sprintf("This host has no session %s; nestbox sessions --all lists those of the account in use.", name))
 	}
 	// A session no record knows: its transcript by its local id.

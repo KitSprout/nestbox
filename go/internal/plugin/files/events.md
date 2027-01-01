@@ -92,9 +92,9 @@ Free disk on the data location's partition is below limits.disk_free_pct; nestbo
 
 ### `extension_name_clash`
 
-The nestbox in use has a top-level word that an installed extension is named, as after an update that the user asked for: nestbox's own command has the word, and the extension rests with its settings and its data. It closes once no installed extension has such a name.
+The nestbox in use has a top-level word that an installed extension is named, as after an update that the user asked for: nestbox's own command has the word, and the extension cannot run; its settings and its data stay. It closes once no installed extension has such a name.
 
-- Message: `nestbox has a command of its own named <extension>, which an installed extension is named, so nothing of that extension runs: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.`
+- Message: `nestbox now has commands with the same name as these extensions, so they cannot run (<extension>): for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.`
 - In status: `nestbox has a command named <extension>`
 - Module: extensions
 
@@ -102,9 +102,9 @@ The nestbox in use has a top-level word that an installed extension is named, as
 
 A folder has not been online for longer than online.down_event_after; nestbox keeps trying, and the event closes once it is online again.
 
-- Message: `Not online since <since> (<how>); nestbox keeps restarting it.`
-- Message: `Not online since <since> (<how>, last output "<output>"); nestbox keeps restarting it.`
-- Message: `Not online since <since> (<how>, no output); nestbox keeps restarting it.`
+- Message: `Not online since <since> (<how>); nestbox keeps restarting it: if it stays so, see 'nestbox logs --folder <folder>'.`
+- Message: `Not online since <since> (<how>, last output "<output>"); nestbox keeps restarting it: if it stays so, see 'nestbox logs --folder <folder>'.`
+- Message: `Not online since <since> (<how>, no output); nestbox keeps restarting it: if it stays so, see 'nestbox logs --folder <folder>'.`
 - Message: `Not online since <since> (no network); nestbox restarts it once the network is back.`
 - In status: `down: <how>`
 - Module: online
@@ -121,12 +121,13 @@ A folder's path does not exist; its service waits and starts again by itself onc
 
 A folder's service needs a person: a cause nestbox cannot clear by itself (login, Remote Control, trust, an expiry that cannot be carried out, an unusable Claude Code). The folder comes back online by itself once the cause is gone, except that a refused trust and a variable in the environment need nestbox restart \<name>; an expiry that cannot be carried out is tried again every minute, so nothing more is needed after fixing its cause; the event's fields name the cause.
 
-- Message: `Needs a person (<reason>).`
+- Message: `The folder needs you (<reason>): see 'nestbox status <folder>'.`
 - Message: `Remote Control is turned off for this account: turn it on for the account, or ask its administrator.`
 - Message: `disableRemoteControl is true in <detail>: remove it from that file or set it to false.`
 - Message: `The Remote Control sign-in was refused (<detail>): run 'nestbox login renew' from a trusted device, or ask the organization's administrator.`
 - Message: `The service did not register; <variable> in its environment is the likely cause: remove <variable>, or add it to env.exclude, then run 'nestbox restart <folder>'.`
 - Message: `The service did not register; <variable>, set in <source>, is the likely cause: remove <variable> there, or add it to env.exclude if the login shell sets it, then run 'nestbox restart <folder>'.`
+- Message: `Claude Code refuses Remote Control for something in the folder's environment or settings, and nestbox finds no variable that does it: look in the folder's Claude Code settings for another way to sign in, such as an apiKeyHelper, and remove it there; the service is tried again every few minutes, or at once with 'nestbox restart <folder>'.`
 - Message: `Claude Code refused the trust nestbox wrote for the folder: run 'claude' in the folder once to accept it, then 'nestbox restart <folder>'.`
 - Message: `Its expiry has passed, but it cannot be <action> (<error>): fix that, or run 'nestbox expire <folder> --cancel'.`
 - Message: `Claude Code <version> cannot run here and its repair is retried: run 'nestbox update' to take a newer version, or wait.`
@@ -153,7 +154,7 @@ A service's hook program does not run; its sessions keep working as plain Claude
 
 The inbox holds inbox.capacity messages and refuses new ones from sessions, so sessions cannot send until room is made; it closes once the inbox holds fewer.
 
-- Message: `The inbox is full (<capacity> messages) and refuses new ones from sessions: run 'nestbox inbox' to handle some, or raise inbox.capacity.`
+- Message: `The inbox is full (<capacity> messages) and refuses new ones from sessions: mark some read or delete them ('nestbox inbox' lists them), or raise inbox.capacity.`
 - In status: `inbox full`
 - Module: inbox
 
@@ -169,7 +170,7 @@ The keeper does not answer the warden's health checks, so nothing restarts the w
 
 A new keeper has waited long for every folder to be idle. Only the update waits, and nothing else stops; the old keeper keeps running and is switched once every folder is idle (or the system service is restarted), which closes it.
 
-- Message: `The new keeper of nestbox <version> has waited since <since> for every folder to be idle: leave them idle a moment, or restart nestbox's system service, which 'nestbox status -v' names.`
+- Message: `The rest of the update to nestbox <version> has waited since <since> for every folder to be idle: leave them idle a moment, or run 'nestbox update' to finish it now, which interrupts running turns.`
 - In status: `keeper update waiting`
 - Module: versions
 
@@ -215,16 +216,18 @@ A nestbox version the host relies on is damaged and could not be repaired yet; n
 
 ### `nestbox_update_waiting`
 
-A new nestbox version is there that an update by itself does not take. One is open for the host, for the highest such version. The field `reason` is one of three. `conversion`: it can only be switched to with all services stopped. Where the services of some folders alone are too old for more, the event names these folders. Where neither the new version nor a release between converts this host's data, it names the version to install first. No executable is fetched, and a version below it that needs no stop is still taken meanwhile. `extension`: an installed extension that runs now does not run on it, or has the name of one of its commands, so that a script's 'nestbox \<name> ...' never runs another command; one that does not run now either holds nothing up. `claude_minimum`: it needs a newer Claude Code than is used, and none comes along. No executable is fetched. It closes once that version or a newer one runs, once it did not run here, when a later check no longer finds it, or once the reason is gone; the version is then taken with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits.
+A new nestbox version is there that an update by itself does not take. One is open for the host, for the highest such version. The field `reason` is one of three. `conversion`: it can only be switched to with all services stopped. Where the services of some folders alone are too old for more, the event names these folders. Where neither the new version nor a release between converts this host's data, or one between was refused, it says so and names the version to install first. No executable is fetched, and a version below it that needs no stop is still taken meanwhile. `extension`: an installed extension that runs now does not run on it, or has the name of one of its commands, so that a script's 'nestbox \<name> ...' never runs another command; one that does not run now either holds nothing up. `claude_minimum`: it needs a newer Claude Code than is used, and none comes along. No executable is fetched. It closes once that version or a newer one runs, once it did not run here, when a later check no longer finds it, or once the reason is gone; the version is then taken with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits.
 
 - Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update' to update.`
-- Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update' to update. Extensions that do not run on it rest until they are updated; the command lists them.`
+- Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update' to update. Extensions that do not run on it stay stopped until they are updated; the command lists them.`
 - Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update' to update, or restart the services of <folders>, which still run an older nestbox; the update then needs no stop.`
 - Message: `nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first.`
-- Message: `nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first. Extensions that do not run on it rest until they are updated; install names them.`
-- Message: `nestbox <version> is available; <extension> does not run on it: run 'nestbox update' to update all the same; nestbox then updates it where a version is out.`
-- Message: `nestbox <version> is available; <extension> do not run on it: run 'nestbox update' to update all the same; nestbox then updates them where a version is out.`
-- Message: `nestbox <version> is available and has a command of its own named <extension>, which an installed extension is named: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.`
+- Message: `nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first. Extensions that do not run on it stay stopped until they are updated; install names them.`
+- Message: `nestbox <version> is available and needs all services to stop briefly, and the way to it goes by a release that was refused (<code>): run 'nestbox install --version <first>' first.`
+- Message: `nestbox <version> is available and needs all services to stop briefly, and the way to it goes by a release that was refused (<code>): run 'nestbox install --version <first>' first. Extensions that do not run on it stay stopped until they are updated; install names them.`
+- Message: `nestbox <version> is available; <extension> does not run on it: run 'nestbox update' to update anyway. nestbox then updates it, if a version that fits is out; else it cannot run until it is changed, and the command says how.`
+- Message: `nestbox <version> is available; <extension> do not run on it: run 'nestbox update' to update anyway. nestbox then updates each for which a version that fits is out; the others cannot run until they are changed, and the command says how.`
+- Message: `nestbox <version> is available, but it has commands with the same name as these extensions (<extension>): for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.`
 - Message: `nestbox <version> is available and needs Claude Code <claude> or newer, and update.claude is off: run 'nestbox update' to update both.`
 - Message: `nestbox <version> is available and needs Claude Code <claude> or newer, and none comes along (<why>): it is taken once there is one; 'nestbox update' tries at once.`
 - In status: `<version> <waits>`
@@ -242,8 +245,8 @@ An inbox rule names a folder that is not listed, so it is skipped; acknowledge i
 
 A new session could not open or failed after starting (service full, cannot start); the text gives the cause, the session's own last error where its debug log has one, else the service's line; the log line is in the event's line field and the debug log in its log field; for a full service the to-do names the longest-idle sessions. The exit of a session the backend archived, such as an earlier one it refused to resume, is not one. nestbox closes no session itself; the event closes once a new session of the folder opens, and none is raised when one opened after the failure.
 
-- Message: `Could not start (<cause>).`
-- Message: `Could not start (workspace not trusted): run 'claude' in the folder once to accept it.`
+- Message: `A new session could not start (<cause>).`
+- Message: `A new session could not start (workspace not trusted): run 'claude' in the folder once to accept it.`
 - Message: `Service full, a new session could not open: close idle sessions, such as <idle>.`
 - Message: `Service full, a new session could not open: close idle sessions in the Claude app.`
 - In status: `<state>`
@@ -281,7 +284,7 @@ A nestbox config file was edited directly with a change that needs confirmation:
 
 A usage read ran a model turn or cost something, so reading stopped; it resumes with a new Claude Code version or once the event is acknowledged.
 
-- Message: `Reading usage spent usage itself (Claude Code <claude_version>), so nestbox stopped reading it: acknowledge this to read again.`
+- Message: `Reading your usage used some of it (Claude Code <claude_version>), so nestbox stopped reading it: acknowledge this to read again.`
 - In status: `usage read spent usage`
 - Module: usage
 
@@ -338,9 +341,9 @@ A request for a nestbox change was refused, for its caller or for its content; t
 A Claude Code version lacks something that nestbox uses. Where the services can do without it, the version is used and the event says what holds instead; nestbox status --verbose lists what the version in use lacks. Where the services need it, a new version is then not used, unless there is no other to go back to, and the services stay on the one they have; it is tried again once the settings no longer need what it lacks, or with another nestbox version; when updates are off, once you run nestbox update. The version in use stays in use, and only a service whose setting needs what is lacking starts without it.
 
 - Message: `Claude Code <version> is not used: it lacks <what>, which <setting> needs.`
-- Message: `Claude Code <version> stays in use, though it lacks <what>, which <setting> needs; <instead>.`
+- Message: `Claude Code <version> stays in use, though it lacks <what>, which <setting> needs, so <instead>.`
 - Message: `Claude Code <version> is not used: it lacks <what>, which <setting> needs; <in_use> is below the minimum, so no service starts: change <setting> so that the services can start.`
-- Message: `Claude Code <version> no longer gives <what>; <instead>.`
+- Message: `Claude Code <version> no longer gives <what>, so <instead>.`
 - Module: capabilities
 
 ### `claude_repaired`
@@ -390,9 +393,11 @@ The logs reached their total cap and the oldest files were deleted; told at most
 
 ### `message_rejected`
 
-A message was refused at the inbox: out of scope, over the rate or size cap, the inbox full, or an unknown target.
+A message was refused at the inbox: out of scope, over the rate or size cap, the inbox full, or an unknown target. Of one sender the first 20 in a minute are recorded one by one, with their text kept for `nestbox blocked`; one more event at its end says how many followed.
 
 - Message: `Message from <sender> to <target> refused (<reason>).`
+- Message: `<more> more messages from <sender> were refused within that minute; they were only counted.`
+- Message: `One more message from <sender> was refused within that minute; it was only counted.`
 - Module: inbox
 
 ### `nestbox_rolled_back`
@@ -400,10 +405,10 @@ A message was refused at the inbox: out of scope, over the rate or size cap, the
 A new nestbox version failed its trial, or the switch to it failed, and the previous one runs again; the stage and the code of the reason are in the event's fields. A switch that was refused before anything stopped is told here too.
 
 - Message: `nestbox <version> failed its trial (<detail>); the previous version runs again.`
-- Message: `The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again.`
-- Message: `The switch to nestbox <version> was cut off at its stage <stage>; the previous version runs again: run 'nestbox update' to try again.`
+- Message: `The switch to nestbox <version> failed <stage> (<code>); the previous version runs again.`
+- Message: `The switch to nestbox <version> was cut off <stage>; the previous version runs again: run 'nestbox update' to try again.`
 - Message: `The switch to nestbox <version> was cut off twice, by the end of the host or of nestbox; the previous version runs again: run 'nestbox update' to try it again.`
-- Message: `The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again: check the disk's free space, then run 'nestbox update' to try again.`
+- Message: `The switch to nestbox <version> failed <stage> (<code>); the previous version runs again: check the disk's free space, then run 'nestbox update' to try again.`
 - Message: `nestbox <version> was not switched to (<detail>); nestbox <from> goes on.`
 - Module: versions
 

@@ -286,7 +286,7 @@ func TestAnActionRunsOnlyWhereTheUserLetIt(t *testing.T) {
 	// Without the warden nothing runs.
 	const query = `{"all": true, "since": "3h"}`
 	for tool, args := range map[string]string{"ext_demo_list": query, "ext_demo_issue_add": `{"n": 1}`} {
-		if text, isError := k.call(tool, args); !isError || !strings.Contains(text, "warden is not running") {
+		if text, isError := k.call(tool, args); !isError || !strings.Contains(text, "background process is not running") {
 			t.Errorf("%s without the warden: %s", tool, text)
 		}
 	}

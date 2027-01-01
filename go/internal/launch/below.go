@@ -25,31 +25,47 @@ func ofNotice(key string) bool {
 	return strings.HasPrefix(key, "inbox"+noticeKeys) || strings.HasPrefix(key, "events"+noticeKeys)
 }
 
-// belowSays names, once a notice or a delivery list was changed, the folders whose sessions
-// show nothing below or above an answer until their service starts again.
+// belowSays names, once a notice was changed, the folders whose sessions show nothing below an
+// answer until their service starts again.
 func (m *Module) belowSays(key, _ string) string {
-	brings := slices.Contains(deliveryKeys, key)
-	if !ofNotice(key) && !brings {
+	if !ofNotice(key) {
 		return ""
 	}
-	var wait []string
+	return mustRestart(m.unshown(func(d records.Delivery) bool { return d.Below }), "the notice is shown below an answer.")
+}
+
+// unshownNow are the folders into whose sessions messages come that the user is not shown.
+func (m *Module) unshownNow() []string {
+	return m.unshown(func(d records.Delivery) bool { return d.Brings })
+}
+
+// unshownSays names those of the folders that still are such.
+func (m *Module) unshownSays(folders []string) string {
+	wait := slices.DeleteFunc(m.unshownNow(), func(f string) bool { return !slices.Contains(folders, f) })
+	return mustRestart(wait, "messages that come in are shown to you; until then only Claude sees them.")
+}
+
+// unshown are the folders that need the hook, by what comes into their sessions, and whose
+// service was started without it.
+func (m *Module) unshown(needs func(records.Delivery) bool) (out []string) {
 	for _, f := range m.c.Facts().Folders() {
-		if st := m.files[f]; records.DeliveryOf(m.c, f).Below && st != nil && st.current != nil && !bytes.Contains(st.current, []byte(`"`+decl.HookMessageDisplay+`"`)) {
-			wait = append(wait, f)
+		enabled, _ := m.c.Facts().Enabled(f) // else its next start has it
+		if st := m.files[f]; enabled && needs(records.DeliveryOf(m.c, f)) && st != nil && st.current != nil && !bytes.Contains(st.current, []byte(`"`+decl.HookMessageDisplay+`"`)) {
+			out = append(out, f)
 		}
 	}
-	if len(wait) == 0 {
+	slices.Sort(out)
+	return out
+}
+
+// mustRestart says before what the folders must restart, and how; "" without a folder.
+func mustRestart(folders []string, before string) string {
+	if len(folders) == 0 {
 		return ""
 	}
-	slices.Sort(wait)
-	its := "its service starts again its sessions show"
-	restart := "nestbox restart " + wait[0]
-	if len(wait) > 1 {
-		its, restart = "their services start again their sessions show", "nestbox restart --all"
+	restart := "'nestbox restart " + folders[0] + "'; it restarts once it is idle."
+	if len(folders) > 1 {
+		restart = "'nestbox restart --all'; each restarts once it is idle."
 	}
-	if brings {
-		return "You see the messages that come into " + strings.Join(wait, ", ") + " only from the next start; until then Claude is given them and you are not shown them. Run '" +
-			restart + "' to start again now."
-	}
-	return "Shown below an answer in " + strings.Join(wait, ", ") + " only from the next start: until " + its + " nothing there. Run '" + restart + "' to start again now."
+	return capital(inWords(folders)) + " must restart before " + before + " Run " + restart
 }

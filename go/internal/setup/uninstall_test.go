@@ -349,7 +349,7 @@ func TestUninstallAcceptsYesInAnyCaseAndPrintsTheListOnce(t *testing.T) {
 		if strings.Contains(out, "Took back") || strings.Contains(out, "forget what install did") {
 			t.Errorf("%q: a result line repeats the list, or the list is unclear:\n%s", answer, out)
 		}
-		contains(t, out, "nestbox is uninstalled. Your data is kept; run 'nestbox uninstall --purge' to delete it.\n")
+		contains(t, out, "nestbox is uninstalled. Your data is kept. To delete it, run: ~/.local/share/nestbox/bin/nestbox uninstall --purge\n")
 	}
 }
 

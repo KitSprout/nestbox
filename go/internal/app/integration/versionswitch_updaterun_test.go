@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/fsx"
 	"nestbox/internal/proc"
@@ -166,7 +167,7 @@ func (o *older) holdBackup() (goOn func()) {
 func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 	scenario(t)
 	o := newOlder(t, "web")
-	ci := addCI(t, o)
+	ci := addCI(t, o, extdir.Interface)
 	o.released("")
 	// Its author's folder has changed since: it is checked as it is now.
 	manifest := filepath.Join(ci.dir, "nestbox-extension.json")
@@ -182,7 +183,7 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 
 	goOn := o.holdBackup()
 	o.steerSwitch("convert/in the database hold")
-	ends := o.updateRun("ci 1.0.0 rests until it is changed: ", "It runs in place from ", "Working now and interrupted by the update: web.")
+	ends := o.updateRun("ci 1.0.0 cannot run until it is changed: ", "Its files are in ", "Working now and interrupted by the update: web.")
 	o.waitLocked()
 	o.sameServices("while the data is saved")
 	j := o.journal()
@@ -200,11 +201,11 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 	o.steerSwitch("")
 
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
-	if out := ends(); !strings.Contains(out, "ci rests: ") || !strings.Contains(out, "change it there.") {
+	if out := ends(); !strings.Contains(out, "ci cannot run: ") || !strings.Contains(out, "change them there.") {
 		t.Errorf("the command does not say what became of the extension:\n%s", out)
 	}
 	o.startedOnceOn(newVersion)
-	if says := o.updateSays(); !strings.Contains(says, "last switch: "+oldVersion+" to "+newVersion+", ") {
+	if says := o.updateSays(); !strings.Contains(says, "last update: "+oldVersion+" to "+newVersion+", ") {
 		t.Errorf("update says %q", says)
 	}
 	if n := len(o.recordedEvents("nestbox_rolled_back")); n != 0 {

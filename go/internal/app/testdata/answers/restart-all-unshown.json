@@ -2,7 +2,7 @@
   "schema": 2,
   "host": "studio",
   "not_read": [],
-  "message": "3 folders will restart when idle. A session of another account, which is not listed, is busy in docs, web; run 'nestbox restart --all --now' not to wait for it.",
+  "message": "3 folders will restart when idle. docs and web are busy with sessions of another account, which are not listed. To restart every folder now, which interrupts what runs there: nestbox restart --all --now",
   "folder": null,
   "all": true,
   "folders": 3,

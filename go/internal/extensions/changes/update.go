@@ -81,7 +81,7 @@ func (m *Module) statedUpdate(r change.PlanRequest, l *looked) (change.Plan, err
 		return change.Plan{}, err
 	}
 	name := x.Name
-	was, _ := manifest.Parse([]byte(now.Manifest), m.c.Version())
+	was := extform.AgreedTo(now.Record, now.Manifest, l.m)
 	g := extform.Gain(x, was, l.m)
 	ch := Chooser{Name: name, M: l.m, Home: m.c.Layout().Home, Folders: m.folders()}
 	first := ch.Kept(g.Record)
@@ -138,8 +138,12 @@ func (m *Module) statedUpdate(r change.PlanRequest, l *looked) (change.Plan, err
 	switch l.what {
 	case updates:
 		d.Older = now.Previous
-		lines = append(lines, "From: "+l.source.Shown()+", tag v"+l.version,
-			"Data: copied first, so that 'nestbox extensions update "+name+" --back' goes back")
+		data := "Data: copied first, so that 'nestbox extensions update " + name + " --back' goes back"
+		if former := manifest.Former(now.Manifest); former != nil {
+			d.NoBack = former.Interface
+			data = "Data: copied first; there is no way back to " + noBack(l.was, d.NoBack)
+		}
+		lines = append(lines, "From: "+l.source.Shown()+", tag v"+l.version, data)
 	case goesBack:
 		lines = append(lines, "Data: as it was before the update to "+l.was+"; that of now is kept for the way forward")
 	case inPlace:
@@ -164,6 +168,11 @@ func (m *Module) statedUpdate(r change.PlanRequest, l *looked) (change.Plan, err
 		p.What = name + ": prepared and taken up again at version " + l.version
 	}
 	return p, nil
+}
+
+// noBack says why there is no way back to the version, which is written for the interface.
+func noBack(version string, number int) string {
+	return fmt.Sprintf("%s, which is written for interface %d", version, number)
 }
 
 func commandsGone(name string, was, m *manifest.Manifest) string {
@@ -200,10 +209,15 @@ func gainsMore(l *looked, x, y *extform.Installed, g extform.Gained) []string {
 	old.Record.ServiceOff = old.Record.ServiceOff || g.Service
 	more := widened(old, y)
 	if was := x.Record.Messages; l.m.Inbox != nil && (was == nil || was.Inbox == nil) {
-		more = append(more, carries)
+		more = append(more, carries(l.m.Inbox))
 	}
-	if was := x.Record.Messages; was != nil && l.m.Messages != nil && slices.ContainsFunc(l.m.Messages.Subscribe, func(t manifest.Take) bool { return !manifest.Takes(was.Subscribe, t.Kind) }) {
+	if was := x.Record.Messages; was != nil && l.m.Messages != nil && slices.ContainsFunc(l.m.Messages.Subscribe, func(t manifest.Take) bool {
+		return t.Kind != manifest.TakesEvent && !manifest.Takes(was.Subscribe, t.Kind)
+	}) {
 		more = append(more, "it gets more of the inbox")
+	}
+	if was := x.Record.Messages; was != nil && len(newEvents(was, y)) > 0 {
+		more = append(more, moreEvents)
 	}
 	return more
 }
@@ -294,14 +308,21 @@ func (m *Module) applyFree(a *change.Applying, c extform.UpdateContent, d detail
 	})
 }
 
-// whole says whether the code that is to run lies in its place with the manifest that the
-// yes was for.
-func (d details) whole(m *Module, name string) bool {
+// whole says why the code that is to run does not lie in its place with the manifest that
+// the yes was for.
+func (d details) whole(m *Module, name string) error {
+	dir := m.c.Layout().ExtensionVersion(name, d.Version)
 	if d.At != nil && d.At.Kind == extform.FromFolder {
-		return true // it may be edited at any time, and what it is then is not taken up
+		dir = d.At.Address
 	}
-	b, err := os.ReadFile(filepath.Join(m.c.Layout().ExtensionVersion(name, d.Version), manifest.File))
-	return err == nil && digest(string(b)) == d.Manifest
+	b, err := os.ReadFile(filepath.Join(dir, manifest.File))
+	switch {
+	case err != nil:
+		return fmt.Errorf("the code of version %s is not there as it was confirmed; update it again", d.Version)
+	case digest(string(b)) != d.Manifest:
+		return fmt.Errorf("%w; update it again", errEdited)
+	}
+	return nil
 }
 
 // dir is where the code of the version that is to run lies before it is placed.
@@ -341,6 +362,7 @@ func (m *Module) stayed(a *change.Applying, name string, d details, why error) {
 // goOn switches the version: from wherever a warden before was ended in it, too.
 func (m *Module) goOn(a *change.Applying, name string, d details) {
 	_, now, there := m.book.Now(name)
+	apart := d.whole(m, name)
 	fail := func(err error) {
 		delete(m.busy, name)
 		a.Fail(logx.Code(err, "file_write"))
@@ -360,8 +382,8 @@ func (m *Module) goOn(a *change.Applying, name string, d details) {
 		m.finish(a, name, d)
 	case now.Revision != d.From:
 		m.stayed(a, name, d, meanwhile(name))
-	case !d.whole(m, name): // nothing is stopped for what cannot be taken up
-		m.stayed(a, name, d, fmt.Errorf("the code of version %s is not there as it was confirmed; update it again", d.Version))
+	case apart != nil: // nothing is stopped for what cannot be taken up
+		m.stayed(a, name, d, apart)
 	case d.What == updates || d.What == goesBack:
 		m.move(a, name, d, fail)
 	default: // the version stays, and with it the data
@@ -584,6 +606,9 @@ func (m *Module) updated(r confirm.Record) string {
 		s = fmt.Sprintf("%s went back from version %s to %s, with its data as it was", name, d.Was, d.Version)
 	case updates:
 		s = fmt.Sprintf("%s was updated from version %s to %s; 'nestbox extensions update %s --back' goes back", name, d.Was, d.Version, name)
+		if d.NoBack > 0 {
+			s = fmt.Sprintf("%s was updated from version %s to %s; there is no way back to %s", name, d.Was, d.Version, noBack(d.Was, d.NoBack))
+		}
 	case again:
 		s = fmt.Sprintf("%s is up to date (version %s)", name, d.Version)
 	default:
@@ -599,7 +624,7 @@ func (m *Module) updated(r confirm.Record) string {
 		if d.Off != "" {
 			s += ": " + d.Off
 		}
-		s += fmt.Sprintf("; run 'nestbox extensions set %s' to turn it on", name)
+		s += fmt.Sprintf("; run 'nestbox extensions start %s' to turn it on", name)
 	}
 	return s + "."
 }
@@ -616,6 +641,8 @@ func (m *Module) revertUpdate(r confirm.Record) (json.RawMessage, error) {
 		return nil, no("%s is no longer installed.", name)
 	case d.What != updates && d.What != goesBack:
 		return nil, no("it changed no version of %s. Run 'nestbox extensions set %s' to change what was chosen.", name, name)
+	case d.NoBack > 0:
+		return nil, no("there is no way back to version %s.", noBack(d.Was, d.NoBack))
 	case now.Version != d.Version || now.Previous != d.Was:
 		return nil, no("%s is at version %s now, and version %s is no longer the one kept beside it.", name, now.Version, d.Was)
 	}

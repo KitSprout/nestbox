@@ -49,6 +49,7 @@ type Row struct {
 type Message struct {
 	About
 	Text    string        `json:"text,omitempty" doc:"its whole text"`
+	Event   *Event        `json:"event,omitempty" doc:"of one of the kind event: the event"`
 	Replies List[ReplyID] `json:"replies" doc:"the answers to it" need:"yes"`
 }
 
@@ -88,7 +89,7 @@ type InboxReassign struct {
 // InboxReply answers a message.
 type InboxReply struct {
 	MessageID string `json:"message_id" doc:"the message it answers, by its id" need:"yes"`
-	Title     string `json:"title,omitempty" doc:"as in send" line:"yes"`
+	Title     string `json:"title,omitempty" doc:"as in send"`
 	Text      string `json:"text" doc:"the answer" need:"yes"`
 }
 

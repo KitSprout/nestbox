@@ -121,10 +121,10 @@ func TestAWayStandsOnlyWithWhatItNeeds(t *testing.T) {
 	}
 	k := items.Known{Hosts: hosts, Folders: []string{"entry"}, Sessions: []string{"entry/1", "entry/4"}}
 	for host, says := range map[string]string{
-		`way = "automatic"`:                              `inbox.notice.way automatic needs what is not set: inbox.notice.show_in names the session that tells; of the entry there is entry/1, entry/4`,
-		`way = ["next_turn", "scheduled"]`:               `inbox.notice.show_in names the session that tells; of the entry there is entry/1, entry/4; inbox.notice.timing says when`,
-		"way = \"scheduled\"\nshow_in = \"entry/1\"":     `needs what is not set: inbox.notice.timing says when`,
-		"way = \"scheduled\"\ntiming = {every = \"6h\"}": `needs what is not set: inbox.notice.show_in names`,
+		`way = "automatic"`:                              `inbox.notice.way automatic needs a session that tells you: set any of yours, such as with nestbox settings set inbox.notice.show_in entry/1`,
+		`way = ["next_turn", "scheduled"]`:               "set inbox.notice.show_in entry/1; and a time: set one with nestbox settings set inbox.notice.timing '{at = \"18:00\"}'",
+		"way = \"scheduled\"\nshow_in = \"entry/1\"":     "needs a time: set one with nestbox settings set inbox.notice.timing '{at = \"18:00\"}'",
+		"way = \"scheduled\"\ntiming = {every = \"6h\"}": `needs a session that tells you: set any of yours, such as with nestbox settings set inbox.notice.show_in entry/1`,
 		"way = \"next_turn\"":                            "", "way = \"automatic\"\nshow_in = \"entry/1\"": "",
 	} {
 		next, _ := read(t, "[inbox.notice]\n"+host+"\n")
@@ -141,9 +141,13 @@ func TestAWayStandsOnlyWithWhatItNeeds(t *testing.T) {
 			t.Errorf("turns in %s: %v", folder, got)
 		}
 	}
-	const says = "Nestbox begins a turn in entry/1 every day at 18:00: each one spends usage and reads that session's whole context."
+	const says = "Nestbox begins a turn in entry/1 every day at 18:00, if there is something to tell: each one spends usage and reads that session's whole context."
 	if got := notice.Says(set, "inbox.notice.way", hosts); got != says {
 		t.Errorf("%q", got)
+	}
+	const noForm = "It has no part in scheduled, where Claude tells you in a line of its own; it counts once next_turn is among the ways of inbox.notice.way."
+	if got := notice.Says(set, "inbox.notice.format", hosts); got != noForm {
+		t.Errorf("a form that does not count: %q", got)
 	}
 	if got := notice.Says(set, "inbox.capacity", hosts); got != "" {
 		t.Errorf("another setting: %q", got)

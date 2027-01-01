@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // below gives the lines under a list of rows, each "state next [reason] [to]".
@@ -39,7 +40,7 @@ func TestEachWordThatNeedsOneHasOneLineBelowTheList(t *testing.T) {
 		"unclaimed - session_gone":      "session gone: its session is archived or has ended. Ask for it in another session.",
 		"unclaimed - put_off":           "put off: you chose Later. Ask for it in its session.",
 		"unclaimed - open_failed":       "open failed: no new session could be opened. Ask for it in any session.",
-		"unclaimed - broken_off":        "broken off: its turn ended early; part of it may be done. Ask in its session, or in another if it is archived.",
+		"unclaimed - broken_off":        "broken off: its turn ended early; part of it may be done. Ask in its session, or in another if it is archived or has ended.",
 		"unclaimed - maybe_received":    "maybe received: it was sent, but its session did not report it. Ask there.",
 		"unread other_account":          "other account: its session belongs to another account. It comes in once that account is in use.",
 		"unread needs_restart":          "needs restart: its folder runs under another account. Run 'nestbox restart git'.",
@@ -80,9 +81,9 @@ func TestEveryReasonAndStepHasItsWord(t *testing.T) {
 			t.Errorf("%s: %q", name, word)
 		}
 	}
-	for name := range reasons {
-		if (Unclaimed{Reason: name}).Text("") != reasons[name].word {
-			t.Errorf("%s is %q to its sender and %q in the list", name, Unclaimed{Reason: name}.Text(""), reasons[name].word)
+	for name, r := range reasons {
+		if u := (Unclaimed{Reason: name}); !strings.HasPrefix(u.Tells("", time.UTC), r.word+": ") || strings.Contains(u.Tells("a/1", time.UTC), "..") {
+			t.Errorf("%s is %q in a read and %q in the list", name, u.Tells("a/1", time.UTC), r.word)
 		}
 	}
 }

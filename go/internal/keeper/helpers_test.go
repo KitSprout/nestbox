@@ -559,6 +559,7 @@ func (h *harness) send(m ipc.Message) {
 	if c == nil {
 		h.t.Fatal("no warden connection")
 	}
+	noteReporting(m.Specs)
 	if err := ipc.WriteMessage(c, m); err != nil {
 		h.t.Fatal(err)
 	}
@@ -625,7 +626,7 @@ func (h *harness) startAll(id string, specs ...ipc.LaunchSpec) []ipc.ServiceProc
 
 // waitState waits for a service_state of folder in state. Events of other
 // folders are kept for later waits: two folders' supervisors report in any
-// order.
+// order. A service of idleTrap that runs can be interrupted then (waitTrap).
 func (h *harness) waitState(folder, state string) ipc.ServiceProc {
 	h.t.Helper()
 	return h.waitStateOf(ipc.Folder(folder), state)
@@ -657,6 +658,13 @@ func (h *harness) waitMsg(typ string) ipc.Message {
 }
 
 func (h *harness) waitFor(what string, match func(ipc.Message) bool) ipc.Message {
+	h.t.Helper()
+	m := h.nextOf(what, match)
+	h.waitTrap(m)
+	return m
+}
+
+func (h *harness) nextOf(what string, match func(ipc.Message) bool) ipc.Message {
 	h.t.Helper()
 	for i, m := range h.pending {
 		if match(m) {
@@ -805,7 +813,7 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 func shSpec(folder, script string) ipc.LaunchSpec {
 	return ipc.LaunchSpec{
 		Service: ipc.Folder(folder), Exe: "/bin/sh", Args: []string{"-c", script}, Cwd: "/",
-		Env: []string{"PATH=/usr/bin:/bin"}, Restart: ipc.DefaultRestart(), StopGrace: ipc.Duration(ipc.StopGrace),
+		Env: []string{"PATH=/usr/bin:/bin", trapsEnv + "=" + trapsDir()}, Restart: ipc.DefaultRestart(), StopGrace: ipc.Duration(ipc.StopGrace),
 	}.WithID()
 }
 
@@ -857,6 +865,7 @@ func readState(t *testing.T, l layout.Layout) statefile.State {
 
 func writeState(t *testing.T, l layout.Layout, st statefile.State) {
 	t.Helper()
+	noteReporting(st.Desired.Specs)
 	putJSON(t, l.KeeperFile(), statefile.ToFile(st))
 }
 
@@ -909,17 +918,68 @@ func writeExecutable(t *testing.T, path string, content []byte, mode os.FileMode
 // command would otherwise outlive, as it ignores SIGINT. The loop ends 20 s
 // after the keeper is gone, for a run of the tests that was killed; the keeper
 // that starts next in a test ends the service long before.
+//
+// Once the trap is set the script says so, by a file with its pid as the name
+// (waitTrap): a shell can pass over a SIGINT that comes before.
 const (
-	idleTrap = "trap 'kill $! 2>/dev/null; exit 0' INT; "
+	idleTrap = "trap 'kill $! 2>/dev/null; exit 0' INT; " + sayTrap
+	sayTrap  = `echo > "$` + trapsEnv + `/$$"; `
 	idle     = "n=0; while [ $n -lt 20 ]; do kill -0 $PPID 2>/dev/null || n=$((n+1)); sleep 1 & wait $!; done"
 )
+
+// trapsEnv names the run's folder in which the services say that their trap is set.
+const trapsEnv = "NBK_TRAPS"
+
+// trapsDir is that folder, made once in a run; removeKeptLayouts removes it.
+var trapsDir = sync.OnceValue(func() string {
+	dir, err := os.MkdirTemp("/tmp", "nbktraps")
+	if err != nil {
+		panic(err)
+	}
+	keptLinks.Lock()
+	keptLinks.dirs = append(keptLinks.dirs, dir)
+	keptLinks.Unlock()
+	return dir
+})
+
+// reporting are the IDs of the specs given to a keeper whose script says that
+// its trap is set.
+var reporting sync.Map // string -> true
+
+func noteReporting(specs []ipc.LaunchSpec) {
+	for _, sp := range specs {
+		if slices.ContainsFunc(sp.Args, func(a string) bool { return strings.Contains(a, sayTrap) }) {
+			reporting.Store(sp.SpecID, true)
+		}
+	}
+}
+
+// waitTrap waits, where m tells of a service that runs and says when its trap is
+// set, until it is set or the service has ended. A stop sent before can be passed
+// over, and the keeper then kills the service only after the stop grace, which
+// never ends on a clock that stands still.
+func (h *harness) waitTrap(m ipc.Message) {
+	h.t.Helper()
+	if m.Type != ipc.TypeServiceState || m.Proc == nil || m.Proc.State != ipc.StateRunning {
+		return
+	}
+	if _, says := reporting.Load(m.Proc.SpecID); !says {
+		return
+	}
+	file := filepath.Join(trapsDir(), itoa(m.Proc.PID))
+	eventually(h.t, "the trap of service "+m.Proc.Name, func() bool {
+		// A file from long before is of another process that had the pid.
+		i, err := os.Stat(file)
+		return err == nil && i.ModTime().After(m.Proc.Start.Add(-time.Second)) || !alive(*m.Proc)
+	})
+}
 
 // sleepy runs until SIGINT, like a service stopped with Ctrl+C.
 const sleepy = idleTrap + idle
 
 // launchLog is a service script that installs its SIGINT trap, then appends its
 // tag to a file, so the file lists every launch in order and a tag in it means
-// the service is ready to be stopped.
+// the service is ready to be stopped, also for a test that heard of no start.
 func launchLog(file, tag string) string {
 	return idleTrap + "echo " + tag + " >> " + file + "; " + idle
 }

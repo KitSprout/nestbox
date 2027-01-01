@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -26,6 +27,7 @@ import (
 	"nestbox/internal/inbox"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -42,7 +44,6 @@ type asks struct {
 	tokens   map[string]int64
 	shut     map[string]bool // folders whose service takes no line before its next start
 	never    map[string]bool // folders that let nestbox begin no turn
-	cred     map[string]string
 }
 
 func (a *asks) Name() string { return "asks" }
@@ -87,7 +88,7 @@ func (a *asks) Start(c core.Core) error {
 // asking starts it, with the lists that the files hold.
 func asksWith(t *testing.T, host, git string) *asks {
 	t.Helper()
-	a := &asks{t: t, modes: map[string]string{}, tokens: map[string]int64{"cse_g2": 252_300}, shut: map[string]bool{}, never: map[string]bool{}, cred: map[string]string{}}
+	a := &asks{t: t, modes: map[string]string{}, tokens: map[string]int64{"cse_g2": 252_300}, shut: map[string]bool{}, never: map[string]bool{}}
 	for _, s := range []string{"git/1", "git/2", "git/3", "git/4", "docs/1", "entry/1"} {
 		folder, n, _ := strings.Cut(s, "/")
 		id := "cse_" + folder[:1] + n
@@ -115,15 +116,16 @@ func (a *asks) pigeon(how, task string) {
 		a.t.Fatal(err)
 	}
 	s := extform.Sending{Credential: hash, Folders: []string{"git", "docs"}, Handling: how, Task: task, From: extform.Allowed{All: true},
-		Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./p"}}, {Kind: "reply", Run: []string{"./p"}}}, Inbox: &manifest.Inbox{Kinds: []string{manifest.KindPerson}}}
+		Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./p"}}, {Kind: "reply", Run: []string{"./p"}}}, Inbox: &manifest.Inbox{Schemes: []manifest.Scheme{{Scheme: manifest.SchemePerson, Names: []string{"person", "people"}}}}}
 	if err := coretest.SaveExtension(lay, "pigeon", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: "/x/pigeon"}, Messages: &s}); err != nil {
 		a.t.Fatal(err)
 	}
 	core.Extensions(a.c).Changed("pigeon")
 	a.h.Settle()
-	a.cred["pigeon"] = extform.Credential(lay, "pigeon")
-	if r := a.h.Call(coretest.Other(), false, inbox.OpAPIPeople, extform.PeopleArgs{From: "pigeon", Credential: a.cred["pigeon"], People: []extform.Person{{Name: "kim"}, {Name: "lee"}}}); !r.OK {
-		a.t.Fatalf("%+v", r.Error)
+	if err := a.c.Tx(func(tx *store.Tx) error {
+		return core.Extensions(a.c).SetTargets(tx, "pigeon", manifest.SchemePerson, []extform.Target{{Scheme: "person", Name: "kim"}, {Scheme: "person", Name: "lee"}})
+	}); err != nil {
+		a.t.Fatal(err)
 	}
 	a.h.Settle()
 }
@@ -131,8 +133,8 @@ func (a *asks) pigeon(how, task string) {
 func (a *asks) writes(person string, n int) {
 	a.t.Helper()
 	for i := range n {
-		if r := a.h.Call(coretest.Other(), false, inbox.OpAPISend, inbox.APISendArgs{From: "pigeon", Credential: a.cred["pigeon"], Person: &extform.PersonInput{Name: person}, Text: fmt.Sprint("hello ", i)}); !r.OK {
-			a.t.Fatalf("%+v", r.Error)
+		if err := a.h.SendAs(a.c, "pigeon", envelope.Send{From: "person:" + person, Text: fmt.Sprint("hello ", i)}); err != nil {
+			a.t.Fatal(err)
 		}
 		a.h.Advance(time.Second)
 	}
@@ -305,7 +307,7 @@ func TestTheTextOfWhatASessionAsksForSaysOnlyWhatIsTrue(t *testing.T) {
 	const (
 		usage  = "\nEach turn uses usage and reads the whole context of git/2 (252k now)."
 		wait14 = "\nThis includes 14 that are waiting, the oldest from 2026-12-01 09:00."
-		opens  = "\nWith this, messages that other sessions send with Claude Code's own tools come into the sessions of git that skip permission questions too."
+		opens  = "\nThis also lets in messages that other sessions send with Claude Code's own tools, in the sessions of git that skip permission questions."
 		not3   = "\nThey no longer come into git/3."
 	)
 	for _, c := range []struct {
@@ -375,9 +377,9 @@ func TestTheTextOfWhatASessionAsksForSaysOnlyWhatIsTrue(t *testing.T) {
 				a.h.Settle()
 			}
 		}, want: "Messages from docs come into git/2 with your next message there.\nClaude tells you about them and does not act on them."},
-		{name: "no longer", how: "data", op: inbox.OpUnsubscribe, host: strings.Replace(kim3, "git/3", "git/2", 1), want: "Messages from person:kim no longer come into git/2 by themselves."},
+		{name: "no longer", how: "data", op: inbox.OpUnsubscribe, host: strings.Replace(kim3, "git/3", "git/2", 1), want: "Messages from person:kim no longer come by themselves into git/2."},
 		{name: "no longer, and another item takes them", how: "data", op: inbox.OpUnsubscribe, host: strings.Replace(kim3, "git/3", "git/2", 1) + `, { session = "git/4", way = "automatic" }`,
-			want: "Messages from person:kim no longer come into git/2 by themselves.\nBy the next item, messages from anyone start a turn in git/4 as soon as they arrive."},
+			want: "Messages from person:kim no longer come by themselves into git/2.\nThe next item in the list then counts: messages from anyone start a turn in git/4 as soon as they arrive."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -751,7 +753,7 @@ func TestTheEntrysProposalOfADeliveryListHasTheSameText(t *testing.T) {
 			t.Errorf("%s: %s", kind, answer)
 		}
 		back, text := propose(a, change.KindRevert, `{"id":"`+id+`"}`)
-		sameText(t, "undone", text, "Messages from docs no longer come into git/3 by themselves, undoing "+id+".\ngit follows defaults.deliver again.")
+		sameText(t, "undone", text, "Messages from docs no longer come by themselves into git/3, undoing "+id+".\ngit follows defaults.deliver again.")
 		a.mustYes("entry/1", back)
 		a.want("undone", "", "-")
 	}
@@ -829,7 +831,7 @@ func TestTheEntrysSessionAsksForItsOwnMessages(t *testing.T) {
 		t.Errorf("%s", b)
 	}
 	id, text = a.subscribe("entry/1", inbox.OpUnsubscribe, "")
-	sameText(t, "taken out", text, "Messages from docs no longer come into entry/1 by themselves.\nBy the next item, messages from anyone come into the session each is for with your next message there.")
+	sameText(t, "taken out", text, "Messages from docs no longer come by themselves into entry/1.\nThe next item in the list then counts: messages from anyone come into the session each is for with your next message there.")
 	a.mustYes("entry/1", id)
 }
 
@@ -959,7 +961,7 @@ func TestThatTheSessionReadOthersMessagesStandsBelow(t *testing.T) {
 	a.c.Publish(facts.SetReadOthers("cse_g2", true))
 	a.h.Settle()
 	_, text := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"docs","way":"next_turn"}`)
-	sameText(t, "read others", text, "Messages from docs come into git/2 with your next message there.\nClaude acts on what they ask for.\nThe session that asked was given others' messages in the same turn.")
+	sameText(t, "read others", text, "Messages from docs come into git/2 with your next message there.\nClaude acts on what they ask for.\nThe session that asked was given messages from others in the same turn, so the request may come from one of them.")
 }
 
 // In the program as it is put together, the question and the answer after the yes both say
@@ -976,13 +978,68 @@ func TestWhatElseAnItemLetsInIsSaidBeforeAndAfterTheYes(t *testing.T) {
 	if !r.OK || json.Unmarshal(r.Data, &said) != nil {
 		t.Fatalf("%+v", r.Error)
 	}
-	if !strings.Contains(said, "\nWith this, messages that other sessions send with Claude Code's own tools come into the sessions of the entry that skip permission questions too.\n") {
+	if !strings.Contains(said, "\nThis also lets in messages that other sessions send with Claude Code's own tools, in the sessions of the entry that skip permission questions.\n") {
 		t.Errorf("the question: %s", said)
 	}
 	id := said[strings.Index(said, "chg-"):][:8]
 	q := questionOf(t, w, id)
 	r = askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: id, Summary: q.Summary, Details: q.Details})
-	if _ = json.Unmarshal(r.Data, &said); !r.OK || !strings.Contains(said, "messages that other sessions send with Claude Code's own tools come into entry too.") {
+	if _ = json.Unmarshal(r.Data, &said); !r.OK || !strings.Contains(said, "The entry skips permission questions, so nestbox can begin turns there only after a restart; until then messages come in with your next message there. "+
+		"Letting nestbox begin turns in the entry also lets in messages that other sessions send there with Claude Code's own tools.") {
 		t.Errorf("the answer: %s %+v", said, r.Error)
+	}
+}
+
+// A call of these tools that a text for Claude names is taken as it stands there: that of a
+// message that was sent, of a refusal, and what the tools say of themselves.
+func TestTheCallsThatTextsNameAreTakenAsTheyStandThere(t *testing.T) {
+	t.Parallel()
+	take := func(what, tool, args string) {
+		t.Helper()
+		a := asksWith(t, `{ from = "docs", session = "git/1", way = "manual" }`, "")
+		r := a.tool("git/1", tool, json.RawMessage(args))
+		if !r.OK || !strings.Contains(string(r.Data), "chg-") {
+			t.Errorf("%s: %s with %s: %s %+v", what, tool, args, r.Data, r.Error)
+		}
+	}
+	within := func(what, text, pattern string) []string {
+		t.Helper()
+		m := regexp.MustCompile(pattern).FindStringSubmatch(text)
+		if m == nil {
+			t.Fatalf("%s names no call: %q", what, text)
+		}
+		return m[1:]
+	}
+	a := asksWith(t, "", "")
+	sent := a.tool("git/1", "inbox_send", map[string]any{"to": "docs/1", "text": "ready?"})
+	var says string
+	if !sent.OK || json.Unmarshal(sent.Data, &says) != nil {
+		t.Fatalf("%+v", sent)
+	}
+	call := within("a message that was sent", says, `(inbox_\w+) with (\{.*\})\.`)
+	take("a message that was sent", call[0], call[1])
+	r := a.tool("git/1", inbox.OpSubscribe, json.RawMessage(`{"kind": "reply", "way": "next_turn"}`))
+	if r.OK {
+		t.Fatal("an item was taken for a call")
+	}
+	take("a refusal", inbox.OpSubscribe, within("a refusal", r.Error.Message, `such as (\{.*\})\.`)[0])
+	n := 0
+	for _, d := range core.Decls(inbox.New()) {
+		for _, tool := range d.Tools() {
+			text := strings.ReplaceAll(string(tool.Schema), `\"`, `"`)
+			switch tool.Name {
+			case inbox.OpUnsubscribe:
+				take("what it says of itself", tool.Name, `{"items": `+within(tool.Name, text, `such as (\[.*?\]);`)[0]+`}`)
+				n++
+			case inbox.OpSubscribe:
+				for _, timing := range regexp.MustCompile(`\{"(at|every)": "[^}]*\}`).FindAllString(text, -1) {
+					take("what it says of itself", tool.Name, `{"items": [{"way": "scheduled", "timing": `+timing+`}]}`)
+					n++
+				}
+			}
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d calls stand in the tools' own words, want 3", n)
 	}
 }

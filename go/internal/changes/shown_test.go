@@ -49,7 +49,7 @@ func TestTheSummaryNamesWhatIsWideAndWhatGoes(t *testing.T) {
 		{changes.KindClaudeSetting, `{"folder":"web","key_path":"permissions","value":{"allow":["Bash(*)"],"defaultMode":"acceptEdits"}}`,
 			"Set permissions in the folder web to 2 values: allow every command, defaultMode acceptEdits, removing deny."},
 		{changes.KindMany, `{"changes":[{"key":"defaults.messaging.scope","value":"folder"},{"key":"usage.interval","value":"30m"},{"folder":"web","key_path":"permissions.allow","add":` + five + `}]}`,
-			"Change 3 settings: defaults.messaging.scope to folder for every folder without its own, permissions.allow of web adds 5 commands (every command, npm run build, npm run lint, npm run test and 1 more) and 1 more."},
+			"Change 3 settings: defaults.messaging.scope to folder for every folder without its own value, permissions.allow of web adds 5 commands (every command, npm run build, npm run lint, npm run test and 1 more) and 1 more."},
 	} {
 		if got := summary(w.byCommand(c.kind, raw(c.content))); got != c.want {
 			t.Errorf("%s\nwant\n%s", got, c.want)

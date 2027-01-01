@@ -1,6 +1,7 @@
 package versions
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"nestbox/internal/download"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/store"
 	"nestbox/internal/versions/claude"
 	"nestbox/internal/versions/nestbox"
 )
@@ -68,5 +70,37 @@ func TestASweepOfNestboxsVersionsThatMeetsACheckIsMadeUpFor(t *testing.T) {
 	}
 	if told != 2 {
 		t.Errorf("passed over twice, told %d times", told)
+	}
+}
+
+// So are those of Claude Code, whose files are checked at the warden's start.
+func TestASweepOfClaudeCodesVersionsThatMeetsACheckIsMadeUpFor(t *testing.T) {
+	t.Parallel()
+	const spare = "2.1.300"
+	h := coretest.New(t, coretest.Options{Version: "0.5.0", Reader: store.Form, Folders: []string{"web"}, Before: func(lay layout.Layout) {
+		formerData(t, lay, `INSERT INTO claudever_state (id, active) VALUES (1, '`+usedV+`')`, `INSERT INTO claudever_versions (version, state) VALUES ('`+usedV+`', 'active')`)
+		convert(t, lay)
+		for _, v := range []string{usedV, spare} {
+			if err := errors.Join(os.MkdirAll(filepath.Dir(lay.ClaudeExe(v)), 0o700), os.WriteFile(lay.ClaudeExe(v), []byte(v), 0o755)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}}, New(Options{
+		Claude:  []claude.Option{claude.WithDist(func(core.Core) (download.Dist, error) { return nil, os.ErrNotExist })},
+		Nestbox: []nestbox.Option{nestbox.WithoutKeys()}}), &sweeper{})
+	h.Settle()
+	told := 0
+	for _, r := range h.Logs.Find("", "versions.sweep", "", "") {
+		if r.Attr("kind") == "claude" && r.Msg == "a check, a repair or an update is under way; the versions are passed over" {
+			told++
+		}
+	}
+	if told != 1 {
+		t.Fatalf("the sweep at the start met no check: told %d times", told)
+	}
+	for v, want := range map[string]bool{usedV: true, spare: false} {
+		if _, err := os.Stat(h.Layout.ClaudeExe(v)); (err == nil) != want {
+			t.Errorf("%s is there %v, want %v", v, err == nil, want)
+		}
 	}
 }

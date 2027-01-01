@@ -232,10 +232,14 @@ func (s *sysManager) powerLoss() {
 	s.m.mu.Lock()
 	pgids := append([]int(nil), s.m.pgids...)
 	s.m.mu.Unlock()
-	for _, g := range pgids {
-		_ = syscall.Kill(-g, syscall.SIGKILL)
-	}
-	if !eventually(func() bool { return !s.runs() && len(s.m.group()) == 0 }) {
+	// A process that is being started just as its group is killed can be missed by that, so
+	// it is done again until nothing is left, as nothing is once the power has gone.
+	if !eventually(func() bool {
+		for _, g := range pgids {
+			_ = syscall.Kill(-g, syscall.SIGKILL)
+		}
+		return !s.runs() && len(s.m.group()) == 0
+	}) {
 		s.m.t.Fatalf("processes still running:%s", s.m.left())
 	}
 }

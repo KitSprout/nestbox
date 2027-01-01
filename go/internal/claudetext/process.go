@@ -2,13 +2,14 @@ package claudetext
 
 import (
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
+
+	"nestbox/internal/pattern"
 )
 
 // backendIDArg is a session's backend id as Claude Code passes it.
-var backendIDArg = regexp.MustCompile(`^cse_[A-Za-z0-9_]+$`)
+var backendIDArg = pattern.Late(`^cse_[A-Za-z0-9_]+$`)
 
 // BackendID returns the backend session id (cse_…) that follows
 // --session-id, as a separate argument, in a Claude Code session
@@ -23,7 +24,7 @@ func BackendID(args []string) string {
 }
 
 // validBackendID tells whether id has the shape of a backend session id.
-func validBackendID(id string) bool { return backendIDArg.MatchString(id) }
+func validBackendID(id string) bool { return backendIDArg().MatchString(id) }
 
 // The folders and packages that tell a Claude Code process.
 const (

@@ -6,7 +6,6 @@ package inbox
 import (
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"nestbox/internal/api"
@@ -14,6 +13,7 @@ import (
 	"nestbox/internal/core/records"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/outgoing"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/reading"
 	"nestbox/internal/inbox/stored"
@@ -119,12 +119,6 @@ func (h inboxSide) SentBy(session string, since time.Time, limit int) (out []mes
 	return out, total, err
 }
 
-// notSupported says whether a message is for another host, which its history has:
-// it is kept and not carried.
-func notSupported(steps []Step) bool {
-	return slices.ContainsFunc(steps, func(s Step) bool { return s.What == stepState && strings.HasPrefix(s.Note, noteOtherHost) })
-}
-
 // entryOf is a record as the messaging tools read it, with the replies
 // linked to it.
 func entryOf(c core.Core, tx *store.Tx, r stored.Record, v *view, decided map[string]plan.Decision) (messaging.Entry, error) {
@@ -145,14 +139,10 @@ func entryOf(c core.Core, tx *store.Tx, r stored.Record, v *view, decided map[st
 	case SourceSession, SourceFolder:
 		e.SenderID = r.Source.ID
 	case SourceExtension, SourcePerson:
-		e.SenderID = r.Source.Address
+		e.SenderID, e.Extension = r.Source.Address, outgoing.Writer(r)
 	}
-	e.NotSupported = notSupported(r.Steps)
-	for _, s := range r.Steps {
-		if r.State == StateFailed && s.What == stepState && s.State == StateFailed {
-			e.Reason = s.Note
-		}
-	}
+	e.NotSupported = form.ForOtherHost(r.Steps)
+	e.Reason = messaging.FailedCode(r.FailedNote())
 	replies, err := stored.Query(tx, "m.reply_to = ? AND m.kind = ?", r.ID, KindReply)
 	for _, rep := range replies {
 		e.Replies = append(e.Replies, rep.ID)

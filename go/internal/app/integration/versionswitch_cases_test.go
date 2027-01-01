@@ -24,7 +24,7 @@ func TestAHostGoesToAVersionThatConvertsItsDataInOneOutage(t *testing.T) {
 	scenario(t)
 	o := newOlder(t, "web", "docs", "off")
 	lay := o.p.layout(o.home)
-	ci := addCI(t, o)
+	ci := addCI(t, o, extdir.Interface)
 	said := o.confirmAtTerminal("disable", "off", "--now")
 	if !eventually(func() bool { _, on := o.running()["off"]; return !on }) {
 		t.Fatalf("the folder turned off still runs: %s\n%s", said, o.logLines(`"off"`, "core.wait", "core.change"))
@@ -83,7 +83,7 @@ func TestAHostGoesToAVersionThatConvertsItsDataInOneOutage(t *testing.T) {
 	if r := o.command("status"); r.code != 4 || !strings.Contains(r.stderr, "nestbox is updating to "+newVersion+" (backup)") {
 		t.Errorf("status meanwhile: %s", r)
 	}
-	if r := o.command("version"); r.code != 0 || !strings.HasPrefix(r.stdout, "nestbox "+oldVersion+" (switching to "+newVersion+": backup)\n") || !strings.Contains(r.stdout, "nestbox did not answer") {
+	if r := o.command("version"); r.code != 0 || !strings.HasPrefix(r.stdout, "nestbox "+oldVersion+" (switching to "+newVersion+": copying the stored data)\n") || !strings.Contains(r.stdout, "nestbox did not answer") {
 		t.Errorf("version meanwhile: %s", r)
 	}
 	// A session that begins now is told by its hook, whose signal waits.
@@ -105,7 +105,7 @@ func TestAHostGoesToAVersionThatConvertsItsDataInOneOutage(t *testing.T) {
 	// What an extension sends now waits for the new version.
 	posted := make(chan result, 1)
 	go func() {
-		posted <- o.command("api", "send", "--from", "ci", "--reply-to", item, "--text", "from outside")
+		posted <- o.command("api", "send", "--extension", "ci", "--reply-to", item, "--text", "from outside")
 	}()
 	if b, _ := os.ReadFile(rules); strings.Contains(string(b), former+"_show") {
 		t.Error("the rule was written while the data can still go back")
@@ -173,14 +173,15 @@ func TestAHostGoesToAVersionThatConvertsItsDataInOneOutage(t *testing.T) {
 // cannot reach the outside.
 type ciExt struct{ dir, away string }
 
-func addCI(t *testing.T, o *older) ciExt {
+// addCI adds it for the interface, which the program of the version before serves.
+func addCI(t *testing.T, o *older, number string) ciExt {
 	t.Helper()
 	c := ciExt{dir: filepath.Join(o.home, "ci"), away: filepath.Join(o.home, "away")}
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
-		"nestbox-extension.json": extdir.Head("ci", "1.0.0", "build and report") + `,
+		"nestbox-extension.json": `{` + number + `, "name": "ci", "version": "1.0.0", "brief": "build and report",
 			"messages": {"subscribe": [{"kind": "message", "run": ["./take.sh"]}]}}`,
 		"take.sh": fmt.Sprintf("#!/bin/sh\n[ -e '%s' ] && { echo 'no network' >&2; exit 6; }\ncat > item.json\n", c.away),
 	} {
@@ -196,15 +197,27 @@ func addCI(t *testing.T, o *older) ciExt {
 	return c
 }
 
+// writtenFor has its author write it for the interface.
+func (c ciExt) writtenFor(t *testing.T, was, number string) {
+	t.Helper()
+	c.edit(t, `{`+was+`, `, `{`+number+`, `)
+}
+
 // needs has the extension ask for that nestbox or a newer one from now on.
 func (c ciExt) needs(t *testing.T, nestbox string) {
+	t.Helper()
+	c.edit(t, `"brief"`, `"needs": {"nestbox": "`+nestbox+`"}, "brief"`)
+}
+
+// edit changes the first old of its manifest.
+func (c ciExt) edit(t *testing.T, old, text string) {
 	t.Helper()
 	manifest := filepath.Join(c.dir, "nestbox-extension.json")
 	b, err := os.ReadFile(manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := strings.Replace(string(b), `"brief"`, `"needs": {"nestbox": "`+nestbox+`"}, "brief"`, 1)
+	text = strings.Replace(string(b), old, text, 1)
 	if err := os.WriteFile(manifest, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}

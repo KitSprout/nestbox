@@ -340,9 +340,11 @@ func (w *Warden) notify(name string, data any) {
 	if len(subs) == 0 {
 		return
 	}
-	w.post(func() {
-		for _, s := range subs {
-			w.handle("core.notify", s.module, func() { s.fn(data) })
-		}
-	})
+	w.post(func() { w.give(subs, data) })
+}
+
+func (w *Warden) give(subs []subscriber[func(any)], data any) {
+	for _, s := range subs {
+		w.handle("core.notify", s.module, func() { s.fn(data) })
+	}
 }

@@ -64,9 +64,12 @@ type SessionRecord struct {
 	Created time.Time
 	Updated time.Time
 	// Ended is when it ended, zero while it runs; Gone says that it does not
-	// come back: it was archived, or its folder was removed.
+	// come back: it was archived, the backend has it no more, or its folder was removed.
 	Ended time.Time
 	Gone  bool
+	// BackendGone says of one that is Gone that it ended and was not archived: the backend
+	// has it no more.
+	BackendGone bool
 	// NoProcess is since when an active session is known to have no process: the last one
 	// ended, or its service did, and nothing has it open again yet. Zero for one that runs.
 	NoProcess time.Time
@@ -108,8 +111,10 @@ type Delivery struct {
 	// NewOnly says that each such turn is one of a new session, and none one of a
 	// session of the folder's service.
 	NewOnly bool
-	// Below says that nestbox shows the user something there below an answer.
+	// Below says that nestbox shows the user a notice there below an answer.
 	Below bool
+	// Brings says that an item brings messages in, which the user is shown above an answer.
+	Brings bool
 }
 
 // DeliveryOf is what is set to come into the sessions of the folder; nothing when no

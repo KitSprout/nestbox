@@ -143,7 +143,7 @@ type Parts struct {
 // readOthers ends the summary of a change that a session asked for which was given
 // others' messages in that turn. It stands there and not in a row, since the
 // summary is what a question shows for sure; but for a text of short sentences.
-const readOthers = " The session that asked was given others' messages in the same turn."
+const readOthers = " The session that asked was given messages from others in the same turn, so the request may come from one of them."
 
 // Statement is what the user is asked to confirm, one text for a terminal and for
 // the question that Claude Code asks: a summary on the first line, with the change

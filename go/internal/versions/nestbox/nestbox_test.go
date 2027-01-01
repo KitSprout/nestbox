@@ -1088,7 +1088,7 @@ func TestTheNoticeOfAVersionThatWaitsForAnExtensionsName(t *testing.T) {
 	e.checkNow()
 	e.Settle()
 	open := slices.DeleteFunc(e.Events(false), func(ev events.Event) bool { return ev.Code != "nestbox_update_waiting" })
-	if len(open) != 1 || open[0].Brief != "1.1.0 waits for notes" || open[0].Text() != "nestbox 1.1.0 is available and has a command of its own named notes, which an installed extension is named: "+
+	if len(open) != 1 || open[0].Brief != "1.1.0 waits for notes" || open[0].Text() != "nestbox 1.1.0 is available, but it has commands with the same name as these extensions (notes): "+
 		"for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>." {
 		t.Fatalf("%+v", open)
 	}

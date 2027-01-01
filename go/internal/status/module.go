@@ -110,9 +110,9 @@ func New() *Module { return &Module{} }
 func (*Module) Name() string { return Name }
 
 // limitNoNotification is the stated limit that nestbox notifies the user
-// through no channel of its own.
-var limitNoNotification = decl.Limit{Name: "no_active_notification",
-	Text: "nestbox has no channel of its own, such as push or mail, that notifies you; you learn by status, " +
+// through no channel of its own. It is listed while no extension is given events.
+var limitNoNotification = decl.Limit{Name: "no_active_notification", AtTimes: true,
+	Text: "nestbox has no channel of its own, such as push or mail, that notifies you, and no installed extension is given its events; you learn by status, " +
 		"events, the inbox and new sessions, and a session may still notify through Claude Code's own push."}
 
 // Declare lists the module's operations, tools, commands and limit.
@@ -167,6 +167,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Flags: []decl.Flag{{Name: "all", Doc: "include closed events and records"}},
 			List: &decl.List{Rows: "events", Limit: coredecl.ListRows, CutWith: []string{"all"}, Key: "id",
 				Empty: "No open events.", Below: belowEvents, Footer: decl.Hint{Text: "When done: {do}", Command: "events ack", Args: []decl.HintArg{{Name: "id", Value: "<id>"}}}, FooterWhen: map[string]string{"kind": "action", "state": "open"},
+				FooterMany: decl.Hint{Text: "When one is done: {do}, such as <id>", Command: "events ack", Args: []decl.HintArg{{Name: "id", Value: "<its ID>"}}},
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "CODE", Field: "code"}, {Head: "FOLDER", Field: "folder", Key: true},
 					{Head: "STATE", Field: "state"},
 					{Head: "CREATED", Field: "created_at", Time: true}}}},

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -249,7 +250,8 @@ func TestAProcessThatIsNotTheOneStartedIsLeftAlone(t *testing.T) {
 	}
 }
 
-// startOf starts sp as a keeper does, in a group of its own.
+// startOf starts sp as a keeper does, in a group of its own, and waits until its command
+// line can be read.
 func startOf(t *testing.T, sp ipc.LaunchSpec) proc.Info {
 	t.Helper()
 	cmd := exec.Command(sp.Exe, sp.Args...)
@@ -260,9 +262,12 @@ func startOf(t *testing.T, sp ipc.LaunchSpec) proc.Info {
 	ended := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(ended) }()
 	t.Cleanup(func() { _ = sysProcs.KillGroup(cmd.Process.Pid, syscall.SIGKILL); <-ended })
-	p, err := sysProcs.Get(cmd.Process.Pid)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The keeper tells it by its command line, which can be read a moment after its start.
+	var p proc.Info
+	eventually(t, "the command line of the program started", func() bool {
+		i, err := sysProcs.Get(cmd.Process.Pid)
+		p = i
+		return err == nil && len(i.Args) > len(sp.Args) && slices.Equal(i.Args[len(i.Args)-len(sp.Args):], sp.Args) // a script's begins with its shell
+	})
 	return p
 }

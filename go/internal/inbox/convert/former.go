@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
 	"nestbox/internal/decl"
+	"nestbox/internal/pattern"
 	"nestbox/internal/settings"
 )
 
@@ -52,7 +52,7 @@ func Former(c decl.Conversion) (settings.Former, []settings.Note, error) {
 	return w, notes, nil
 }
 
-var shortName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,34}$`)
+var shortName = pattern.Late(`^[a-z0-9][a-z0-9-]{0,34}$`)
 
 // senders gives the name that a sender in a list has now: a list could name a session
 // by its id and an extension by its name alone. A name that can be a folder's stays,
@@ -80,7 +80,7 @@ func (x *run) senders() (func(string) string, error) {
 		if _, is := folders[name]; !is && slices.ContainsFunc(records, func(p string) bool { return path.Base(path.Dir(p)) == name }) {
 			return "extension:" + name
 		}
-		if shortName.MatchString(name) {
+		if shortName().MatchString(name) {
 			return name
 		}
 		return ""

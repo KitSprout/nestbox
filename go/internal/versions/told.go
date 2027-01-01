@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/textfmt"
 	"nestbox/internal/versions/items"
 )
 
@@ -86,9 +87,9 @@ func resultLine(s *items.Switch, program, of, why, runs string) string {
 		}
 		return fmt.Sprintf("%s was updated from %s to %s.", program, s.From, s.To)
 	}
-	text := "The update to " + of + s.To + " failed"
+	text := "The " + textfmt.SwitchWord(s.From, s.To) + " to " + of + s.To + " failed"
 	if s.Stage != "" {
-		text += " at " + s.Stage
+		text += " " + textfmt.SwitchFailed(s.Stage, s.From, s.To)
 	}
 	if why = strings.TrimRight(why, ". \n"); why != "" {
 		text += ": " + why

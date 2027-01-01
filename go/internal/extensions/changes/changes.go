@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -152,6 +153,8 @@ type details struct {
 	Secrets []string `json:"secrets,omitempty"`
 	// Edited says that the manifest is another than the one last agreed to.
 	Edited bool `json:"edited,omitempty"`
+	// Alone says that it is, or may be, and that nobody was shown that: it is not agreed to.
+	Alone bool `json:"alone,omitempty"`
 	// Data is where the data of a removed extension is kept, "" without any, and Source
 	// what adds it again.
 	Data   string `json:"data,omitempty"`
@@ -175,6 +178,8 @@ type details struct {
 	// Setup says that it is prepared, and What of an update which one it is.
 	Setup bool   `json:"setup,omitempty"`
 	What  string `json:"what,omitempty"`
+	// NoBack is the interface of Was, where that is served no more: there is no way back then.
+	NoBack int `json:"no_back,omitempty"`
 	// Why is why the version in use stays, once that is so.
 	Why string `json:"why,omitempty"`
 }
@@ -205,8 +210,17 @@ func target(name string) []confirm.Target {
 	return []confirm.Target{{File: "the extension " + name, Key: "extensions." + name}}
 }
 
-// digest is what a manifest is known again by.
+// digest is what a manifest is known again by: by what it says, not by the ends of its lines
+// or the order of its fields.
 func digest(text string) string {
+	d := json.NewDecoder(strings.NewReader(text))
+	d.UseNumber()
+	var says any
+	if d.Decode(&says) == nil && d.Decode(new(any)) == io.EOF {
+		if b, err := json.Marshal(says); err == nil {
+			text = string(b)
+		}
+	}
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:8])
 }

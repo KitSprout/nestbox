@@ -2,6 +2,7 @@ package extask
 
 import (
 	"strings"
+	"time"
 
 	"nestbox/internal/cli/menu"
 	"nestbox/internal/extform"
@@ -42,16 +43,23 @@ func (n *asked) report(name string) {
 	case i == 3:
 		now.On = false
 	default:
-		typed, ok := n.Type(menu.Typing{Title: "How often?", About: "At least every " + textfmt.Span(manifest.ReportFloor) + "; such as 30m, 6h or 1d.",
-			Text: textfmt.Span(now.Every), Hint: "type · Enter done · Esc back", Check: func(t string) string {
-				if _, err := manifest.ParseInterval(t); err != nil {
-					return strings.ToUpper(err.Error()[:1]) + err.Error()[1:] + "."
-				}
-				return ""
-			}})
-		if ok {
-			now.Every, _ = manifest.ParseInterval(typed)
-			now.On, now.Live = true, false
+		if every, ok := n.interval(now.Every); ok {
+			now.On, now.Live, now.Every = true, false, every
 		}
 	}
+}
+
+// interval has an interval typed, now being the one that is chosen.
+func (n *asked) interval(now time.Duration) (every time.Duration, ok bool) {
+	typed, ok := n.Type(menu.Typing{Title: "How often?", About: "At least every " + textfmt.Span(manifest.ReportFloor) + "; such as 30m, 6h or 1d.",
+		Text: textfmt.Span(now), Hint: "type · Enter done · Esc back", Check: func(t string) string {
+			if _, err := manifest.ParseInterval(t); err != nil {
+				return strings.ToUpper(err.Error()[:1]) + err.Error()[1:] + "."
+			}
+			return ""
+		}})
+	if ok {
+		every, _ = manifest.ParseInterval(typed)
+	}
+	return every, ok
 }

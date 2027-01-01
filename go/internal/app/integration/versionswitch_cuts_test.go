@@ -3,7 +3,6 @@ package integration
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,9 +13,11 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/textfmt"
 )
 
 // heldWarden places the new version so that its warden waits, before it is anything but a
@@ -197,16 +198,16 @@ func cutOff(o *older, c cutCase) bool {
 		o.sys.up()
 	}
 	o.steerSwitch("")
-	v, line := newVersion, "last switch: "+oldVersion+" to "+newVersion
+	v, line := newVersion, "last update: "+oldVersion+" to "+newVersion
 	switch {
 	case c.ends == "":
 		o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	case c.stays:
 		o.wantResult(j.ID, switchlog.OutcomeFailed, c.ends, c.code)
-		line = fmt.Sprintf("(the switch to %s failed: %s, %s)", newVersion, c.ends, c.code)
+		line = failedAt(c.ends, c.code)
 	default:
 		o.wantResult(j.ID, switchlog.OutcomeReturned, c.ends, c.code)
-		v, line = oldVersion, fmt.Sprintf("(the switch to %s failed: %s, %s)", newVersion, c.ends, c.code)
+		v, line = oldVersion, failedAt(c.ends, c.code)
 	}
 	o.onlineOn(v)
 	if s := o.command("version"); !strings.Contains(unwrapped(s.stdout), line) {
@@ -283,7 +284,7 @@ func (o *older) leavesAMessage(to string) string {
 func TestAWayBackToACopyIsFinishedWhereverItIsCutOff(t *testing.T) {
 	scenario(t)
 	o := newOlder(t, "web")
-	addCI(t, o)
+	addCI(t, o, extdir.Interface)
 	want := o.onFormOne()
 	lay := o.p.layout(o.home)
 	says(t, "install", <-o.atTerminal(newVersion), 0, saysConverting, saysInstalled)
@@ -400,4 +401,9 @@ func TestAWayBackToACopyIsFinishedWhereverItIsCutOff(t *testing.T) {
 	o.wantResult(o.journal().ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	o.asBefore("begun by an install", want)
 	o.sys.down()
+}
+
+// failedAt is how nestbox version says that the update to the new version failed.
+func failedAt(stage, code string) string {
+	return "(the update to " + newVersion + " failed " + textfmt.SwitchFailed(stage, oldVersion, newVersion) + ": " + strings.ReplaceAll(code, "_", " ") + ")"
 }

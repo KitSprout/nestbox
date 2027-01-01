@@ -26,6 +26,8 @@ type Answers struct {
 	// sends to, with the rows that show that.
 	Sending  *extform.Sending
 	Delivery extform.DeliveryReply
+	// Fetch is what was chosen for the runs that look for messages; nil when it has none.
+	Fetch *manifest.FetchChoice
 	// Report is what was chosen for the report of the host, its beginning
 	// left out; nil when the extension asks for none.
 	Report *manifest.ReportChoice
@@ -97,6 +99,10 @@ func (k Asker) Defaults(m *manifest.Manifest) (a Answers, missing []string) {
 			missing = append(missing, sendsTo) // the folders have no default
 		}
 	}
+	if m.Fetch != nil {
+		c := m.Fetch.Proposed()
+		a.Fetch = &c
+	}
 	if m.Report != nil {
 		c := m.Report.Proposed()
 		a.Report = &c
@@ -114,7 +120,7 @@ func (k Asker) Rows(m *manifest.Manifest, a Answers) [][2]string {
 	for _, c := range k.actions(m) {
 		rows = append(rows, [2]string{"Claude can " + c.Brief, extform.WhoShown(a.Allowed[c.Name])})
 	}
-	return append(append(append(rows, k.shown(messageRows(m, a))...), k.shown(reportRow(m, a))...), append(k.shown(healthRow(m, a)), k.shown(serviceRow(a))...)...)
+	return append(append(append(rows, k.shown(messageRows(m, a))...), append(k.shown(fetchRow(m, a)), k.shown(reportRow(m, a))...)...), append(k.shown(healthRow(m, a)), k.shown(serviceRow(a))...)...)
 }
 
 // runsService is the row of the background service.
@@ -134,6 +140,7 @@ var (
 	sendsTo = manifest.MessagesCapability.Row("messages.folders").Label
 	areWhat = manifest.MessagesCapability.Row("messages.handling").Label
 	canSend = manifest.MessagesCapability.Row("messages.senders").Label
+	isGiven = manifest.MessagesCapability.Row("messages.events").Label
 )
 
 // messageRows are the rows of what was chosen for an extension's messages,
@@ -145,6 +152,9 @@ func messageRows(m *manifest.Manifest, a Answers) [][2]string {
 	var from [][2]string
 	if manifest.Takes(m.Messages.Subscribe, manifest.TakesMessage) {
 		from = [][2]string{{canSend, extform.WhoShown(a.Sending.From)}}
+	}
+	if manifest.Takes(m.Messages.Subscribe, manifest.TakesEvent) {
+		from = append(from, [2]string{isGiven, a.Sending.EventsShown(m.Messages.Subscribe)})
 	}
 	if m.Messages.Send == "" {
 		return from
@@ -190,7 +200,7 @@ func (k Asker) Menu(name string, m *manifest.Manifest, x *extform.Installed) (An
 // Present are the answers of an installed extension as it is.
 func (k Asker) Present(m *manifest.Manifest, x *extform.Installed) Answers {
 	a, _ := k.Defaults(m)
-	a = Answers{Settings: map[string]string{}, Allowed: map[string]extform.Allowed{}, Sending: a.Sending, Report: a.Report, HealthEvery: x.Record.HealthEvery}
+	a = Answers{Settings: map[string]string{}, Allowed: map[string]extform.Allowed{}, Sending: a.Sending, Fetch: a.Fetch, Report: a.Report, HealthEvery: x.Record.HealthEvery}
 	for _, s := range m.Settings {
 		if v, ok := x.Value(s); ok {
 			a.Settings[s.Key] = v
@@ -207,6 +217,13 @@ func (k Asker) Present(m *manifest.Manifest, x *extform.Installed) Answers {
 		s.Credential = ""
 		a.Sending = &s
 		a.Delivery = k.Now
+	}
+	switch now := x.Record.Fetch; {
+	case a.Fetch == nil:
+	case now != nil:
+		a.Fetch = &manifest.FetchChoice{On: now.On, Every: now.Every}
+	default:
+		a.Fetch.On = k.Gains
 	}
 	switch now := x.Record.Report; {
 	case a.Report == nil:
@@ -267,9 +284,10 @@ func (n *asked) main(name string) bool {
 	acts, settings := n.k.actions(n.m), n.k.settings(n.m)
 	plain := len(settings) + len(acts)
 	// The rows of the messages grow or shrink with what is chosen there.
-	var report, health, service, rows int
+	var fetch, report, health, service, rows int
 	bounds := func() {
-		report = plain + len(n.k.shown(messageRows(n.m, n.a)))
+		fetch = plain + len(n.k.shown(messageRows(n.m, n.a)))
+		report = fetch + len(n.k.shown(fetchRow(n.m, n.a)))
 		health = report + len(n.k.shown(reportRow(n.m, n.a)))
 		service = health + len(n.k.shown(healthRow(n.m, n.a)))
 		rows = service + len(n.k.shown(serviceRow(n.a)))
@@ -295,6 +313,9 @@ func (n *asked) main(name string) bool {
 		}
 		for i, row := range n.k.shown(messageRows(n.m, n.a)) {
 			p.List = append(p.List, menu.Row(cur == plain+i, row[0], row[1]))
+		}
+		for _, row := range n.k.shown(fetchRow(n.m, n.a)) {
+			p.List = append(p.List, menu.Row(cur == fetch, row[0], row[1]))
 		}
 		for _, row := range n.k.shown(reportRow(n.m, n.a)) {
 			p.List = append(p.List, menu.Row(cur == report, row[0], row[1]))
@@ -330,8 +351,10 @@ func (n *asked) main(name string) bool {
 				n.setting(settings[cur])
 			case cur < plain:
 				n.claude(acts[cur-len(settings)])
-			case cur < report:
+			case cur < fetch:
 				note = n.messages(name, n.k.shown(messageRows(n.m, n.a))[cur-plain][0])
+			case cur < report:
+				n.fetch(name)
 			case cur < health:
 				n.report(name)
 			case cur < service:
@@ -360,10 +383,15 @@ func (n *asked) main(name string) bool {
 	}
 }
 
-// service chooses whether the background service runs.
+// service chooses whether the background service runs, with what the manifest says does not
+// work while it is off.
 func (n *asked) service() {
+	about := "No stops it and keeps it stopped until yes."
+	if without := n.m.Service.Without; without != "" {
+		about += " While it is off: " + strings.TrimSuffix(without, ".") + "."
+	}
 	cur := map[bool]int{false: 0, true: 1}[*n.a.ServiceOff]
-	if i, ok := n.Pick("Does its background service run?", "No stops it and keeps it stopped until yes.", []string{"Yes", "No"}, cur); ok {
+	if i, ok := n.Pick("Does its background service run?", about, []string{"Yes", "No"}, cur); ok {
 		off := i == 1
 		n.a.ServiceOff = &off
 	}
@@ -487,7 +515,7 @@ func (n *asked) where(question, folders string, now extform.Allowed) (extform.Al
 
 // messages changes one row of the extension's messages: the folders it sends
 // to, whether its messages come into their conversations, how a session takes
-// them, and who may send it messages.
+// them, who may send it messages, and which events of nestbox it is given.
 func (n *asked) messages(name, row string) (note string) {
 	s := n.a.Sending
 	if i := slices.IndexFunc(n.a.Delivery.Rows, func(r decl.ListRow) bool { return r.Label == row }); i >= 0 {
@@ -509,6 +537,16 @@ func (n *asked) messages(name, row string) (note string) {
 	case canSend:
 		if a, ok := n.where("Can Claude send messages to "+name+"?", "In which folders can Claude send messages to "+name+"?", s.From); ok {
 			s.From = extform.Allowed{All: a.All, Folders: a.Folders}
+		}
+	case isGiven:
+		on := s.EventsFor(n.m.Messages.Subscribe)
+		codes := manifest.EventsOf(n.m.Messages.Subscribe)
+		if ticked, ok := n.Tick("Which events of nestbox is "+name+" given?", "", codes,
+			slices.DeleteFunc(slices.Clone(codes), func(c string) bool { return !on[c] }), ""); ok {
+			for _, c := range codes {
+				on[c] = slices.Contains(ticked, c)
+			}
+			s.Events = on
 		}
 	case areWhat:
 		const data, task, request = "Information only", "Handled as I write here", "Requests"

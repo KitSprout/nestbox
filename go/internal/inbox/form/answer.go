@@ -11,7 +11,7 @@ import (
 // address.
 type AnswerRow struct {
 	ID        string           `json:"id" doc:"the message, as nestbox inbox read takes it"`
-	Kind      string           `json:"kind" doc:"message, reply, or state, which tells an extension what became of a message it sent or brought in"`
+	Kind      string           `json:"kind" doc:"message, reply, event, which tells an extension of an event of nestbox, or state, which tells it what became of a message it sent or brought in; the last two are listed once they failed"`
 	State     string           `json:"state" doc:"unread, unclaimed (unread, and nobody has it, as unclaimed says), read, answered (read, and answered), expired or failed"`
 	Unclaimed *Unclaimed       `json:"unclaimed" doc:"why nobody has it; null for any other"`
 	Session   *string          `json:"session" doc:"the session that has it, or that it is for while it is unread, by its address, or its id where none is known"`
@@ -23,6 +23,7 @@ type AnswerRow struct {
 	Excerpt   string           `json:"excerpt" doc:"the first words of its text"`
 	CreatedAt time.Time        `json:"created_at" doc:"when it was written"`
 	Next      *extform.Next    `json:"next" doc:"what nestbox does next with it; null when it has ended, or for the reason in unclaimed"`
+	Why       *string          `json:"why" doc:"more about next in words, such as why the extension that it waits for cannot be used, and what to do; in inbox read also why a failed one failed; null for nothing"`
 	ReplyTo   *string          `json:"reply_to" doc:"the message it answers"`
 	Remote    *Remote          `json:"remote" doc:"for a message to a person, how far it has come as the inbox extension that carries it last said; null for any other"`
 	Labels    []string         `json:"labels" doc:"the sender's labels"`
@@ -131,7 +132,7 @@ func (r Row) ForAnswer() AnswerRow {
 		looked = append(looked, Look{Session: name(l.Session), At: l.At})
 	}
 	out := AnswerRow{ID: r.ID, Kind: r.Kind, State: r.State, Unclaimed: r.Unclaimed, Session: orNull(name(r.Session)), Looked: looked, From: r.From,
-		FromTitle: orNull(r.FromTitle), To: r.To, Title: orNull(r.Title), Excerpt: r.Text, CreatedAt: r.CreatedAt, Next: r.Next, ReplyTo: orNull(r.ReplyTo), Remote: r.Remote,
+		FromTitle: orNull(r.FromTitle), To: r.To, Title: orNull(r.Title), Excerpt: r.Text, CreatedAt: r.CreatedAt, Next: r.Next, Why: orNull(r.Why), ReplyTo: orNull(r.ReplyTo), Remote: r.Remote,
 		Labels: r.Labels, ExpiresAt: r.ExpiresAt, ChangedAt: r.StateChangedAt,
 		Source: AnswerSource{Type: r.Source.Type, ID: orNull(r.Source.ID), Address: orNull(r.Source.Address)},
 		Target: AnswerTarget{Type: r.Target.Type, Address: orNull(r.Target.Address)},

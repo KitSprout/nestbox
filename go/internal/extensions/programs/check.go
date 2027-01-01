@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/extform"
@@ -30,7 +29,6 @@ func Check(ctx context.Context, lay layout.Layout, x *extform.Installed, clk clo
 	if limit == 0 {
 		limit = manifest.QueryTimeout
 	}
-	environ = extrun.FirstInPath(environ, []string{filepath.Dir(lay.Bin())})
 	res, err := Run{Layout: lay, Ext: x, Command: manifest.Command{Run: h.Run}, Caller: ByNestbox, Dir: lay.ExtensionData(x.Name), Environ: environ,
 		Apart: true, Timeout: limit, Clock: clk, LookPath: manifest.LookPathIn(environ)}.Do(ctx)
 	if res.Stopped {

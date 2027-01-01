@@ -165,10 +165,10 @@ func (m *Module) bringOn(name string, x *extform.Installed, row extform.Row, pro
 	again := "Run 'nestbox extensions update " + name + "'."
 	switch {
 	case m.ownWord(name):
-		rests(name+" rests, since nestbox has a command of this name", "Run 'nestbox extensions remove "+name+"', then add it again with --as <another name>.")
+		rests(name+" cannot run, since nestbox has a command of this name", "Run 'nestbox extensions remove "+name+"', then add it again with --as <another name>.")
 		return
 	case row.Source.Kind == extform.FromFolder:
-		rests(name+" rests: "+problem, "It runs in place from "+m.home(row.Source.Address)+"; change it there.")
+		rests(name+" cannot run: "+problem, "Its files are in "+m.home(row.Source.Address)+"; change them there.")
 		return
 	}
 	m.find(lookedFor{x: x, row: row}, nil, func(l *looked, err error) {
@@ -253,37 +253,13 @@ func (m *Module) ownWord(name string) bool {
 // decides is what the version found asks of the user: a choice that is new, and what it may
 // do that it could not before.
 func decides(x *extform.Installed, l *looked) []string {
-	was, err := manifest.Parse([]byte(l.row.Manifest), "")
-	if err != nil { // this nestbox does not read it: what was agreed to stands in the record
-		was = agreed(x.Record, l.m)
+	was := extform.AgreedTo(x.Record, l.row.Manifest, l.m)
+	if was == nil { // this nestbox does not read it: what was agreed to stands in the record
+		was = extform.Agreed(x.Record, l.m)
 	}
 	g := extform.Gain(x, was, l.m)
 	if fresh := slices.Concat(g.Labels, g.Permissions); len(fresh) > 0 {
 		return fresh
 	}
 	return gainsMore(l, x, x.With(l.m, g.Record), g)
-}
-
-// agreed are the capabilities that the record says the user agreed to, as the manifest m of a
-// later version would word them. What fetches messages is not in the record.
-func agreed(r extform.Record, m *manifest.Manifest) *manifest.Manifest {
-	was := &manifest.Manifest{}
-	if s := r.Messages; s != nil && m.Messages != nil {
-		messages := *m.Messages
-		messages.Subscribe = s.Subscribe
-		if len(s.Folders) == 0 {
-			messages.Send = ""
-		}
-		was.Messages, was.Inbox = &messages, s.Inbox
-	}
-	if r.Report != nil {
-		was.Report = m.Report
-	}
-	if r.ServiceAsked {
-		was.Service = m.Service
-	}
-	if r.HealthEvery > 0 {
-		was.Health = m.Health
-	}
-	return was
 }

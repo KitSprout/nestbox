@@ -516,7 +516,7 @@ func TestTheSweepLeavesTheVersionsThatASwitchNames(t *testing.T) {
 func TestTheUpdateListSaysTheStageOfASwitch(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{version: "1.0.0", journal: journalAt(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageKeeper)})
-	if got := e.switchText(); got != "switching to 1.1.0: keeper" {
+	if got := e.switchText(); got != "switching to 1.1.0: restarting nestbox on it" {
 		t.Errorf("%q", got)
 	}
 	if u := e.nestboxUpdate(); u["switching_to"] != "1.1.0" || u["switching_done_at"] != "" {

@@ -118,7 +118,7 @@ func (in Install) StillRunning(ctx context.Context, ps KeeperProcs) ([]string, e
 		left = append(left, "the keeper")
 	}
 	if w := ps.Warden; w != nil && w.alive(in.Procs) {
-		left = append(left, fmt.Sprintf("the warden (pid %d)", w.PID))
+		left = append(left, fmt.Sprintf("nestbox's background process (pid %d)", w.PID))
 	}
 	if len(ps.Services) == 0 {
 		return left, nil

@@ -33,7 +33,7 @@ func (x connected) Config(name string) (*envelope.Config, int, error) {
 	if err := x.c.Tx(func(tx *store.Tx) (err error) { targets, err = x.Targets(tx); return }); err != nil {
 		return nil, 0, logx.Code(err, "db_read")
 	}
-	cfg, err := requests.ConfigOf(name, e.Manifest, listing.ChoicesOf(e), targets[name])
+	cfg, err := requests.ConfigOf(name, e.Manifest, x.delivers(name, e.Manifest, listing.ChoicesOf(e)), targets[name])
 	return cfg, max(e.Manifest.Service.Window, 1), err
 }
 
@@ -92,17 +92,43 @@ func (x connected) Opened(name string) { x.c.Notify(installed.NotifyOpened, name
 // Carry hands something to the extension name over the channel of its background service,
 // where that is what takes it: false where a program is run for it, as while the user keeps
 // the service off.
-func (b *book) Carry(name, id string, form func(number int) (envelope.Envelope, error), limit func(m *manifest.Manifest) time.Duration, done func(extform.Outcome)) bool {
+func (b *book) Carry(name, id string, form func() (envelope.Envelope, error), limit func(m *manifest.Manifest) time.Duration, done func(extform.Outcome)) bool {
 	x := b.of(name)
-	if b.channels == nil || x == nil || x.Problem != "" || x.Manifest == nil || x.Manifest.Service == nil || x.Manifest.Service.Channel != ipc.ChannelStdio ||
-		x.Record.ServiceOff || x.ServiceHeld() {
+	if b.channels == nil || x == nil || x.Problem != "" || !x.OverChannel() {
 		return false
 	}
-	e, err := form(x.Manifest.Interface)
+	e, err := form()
 	if err != nil {
 		done(extform.Outcome{End: extform.Fault, Reason: err.Error()})
 		return true
 	}
 	b.channels.Hand(name, e, limit(x.Manifest), done)
 	return true
+}
+
+// Taking is how the extension name takes the items of the inbox.
+func (b *book) Taking(name string) (t installed.Taking, known bool) {
+	x := b.of(name)
+	if x == nil || x.Problem != "" || x.Manifest == nil || x.Manifest.Messages == nil {
+		return t, false
+	}
+	t.Subscribe, t.Channel = x.Manifest.Messages.Subscribe, x.OverChannel()
+	t.Off = !t.Channel && x.HasChannel()
+	if t.Channel && b.channels != nil { // none are followed while the modules start
+		t.Room = min(b.channels.Room(name), max(x.Manifest.Service.Window, 1))
+	}
+	return t, true
+}
+
+func (b *book) PolledBy(give func(name string, asks installed.Poll, done func([]envelope.Envelope, error))) {
+	b.polled = give
+}
+
+// Polled gives done what the extension name asks for of the inbox.
+func (b *book) Polled(name string, asks installed.Poll, done func([]envelope.Envelope, error)) {
+	if b.polled == nil {
+		done(nil, nil)
+		return
+	}
+	b.polled(name, asks, done)
 }
