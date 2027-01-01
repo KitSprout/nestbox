@@ -36,12 +36,14 @@ func (o *older) atTerminal(v string) <-chan result {
 // inSession has the session of folder run nestbox install of version v as a
 // command of its own, and returns once it has ended. A restart of the system
 // service that it asks for comes only then: a real one ends the session, install
-// in it included, however far install is, so no exit code is sure to be seen.
+// in it included, however far install is, so no exit code is sure to be seen. The switch
+// restarts the session's service too: in a process group of its own install outlives that.
 func (o *older) inSession(t *testing.T, folder, v string) result {
 	t.Helper()
 	name := fmt.Sprintf("run.install-%d", dropSeq.Add(1))
 	out, code := filepath.Join(o.home, name), filepath.Join(o.home, name+".code")
-	line := fmt.Sprintf("PATH='%s':/usr/bin:/bin '%s' install > '%s' 2>&1; echo $? > '%s'\n", o.sys.dir, versioned[v], out, code)
+	line := "exec /bin/bash -c " + shellQuote(fmt.Sprintf("set -m; { PATH=%s:/usr/bin:/bin %s install > %s 2>&1; echo $? > %s; } & wait",
+		shellQuote(o.sys.dir), shellQuote(versioned[v]), shellQuote(out), shellQuote(code))) + "\n"
 	dir := filepath.Join(o.session, fmt.Sprint(o.pids[folder]))
 	if !within(commandTime, func() bool { _, err := os.Stat(dir); return err == nil }) {
 		t.Fatalf("no session of %s", folder)
@@ -313,7 +315,7 @@ func TestAnInstallThatDoesNotStartStaysAndTheHostCanGoBackAndForthAgain(t *testi
 
 	says(t, "install in a session", o.inSession(t, "web", newVersion), 0, saysChecking, saysPlacing, saysHandedOn)
 	j = o.journal()
-	o.waitStage(j.ID, switchlog.StageStart)
+	o.waitStarts(j.ID)
 	o.sys.kill(syscall.SIGKILL)
 	o.sys.up()
 	o.wantResult(j.ID, switchlog.OutcomeDone, "done", "")

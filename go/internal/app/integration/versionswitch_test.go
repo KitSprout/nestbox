@@ -139,11 +139,12 @@ func (o *older) keeperScale(scale string) {
 
 // refusable puts a Claude Code in place that ends at once when it is started
 // with the plugin of the new version and the file refuse is there: a version of
-// nestbox on which no service comes online.
+// nestbox on which no service comes online. While the file of startHold is there it does
+// not get that far.
 func (o *older) refusable(t *testing.T, exe string) {
 	t.Helper()
-	script := fmt.Sprintf("#!/bin/sh\ncase \"$1 $CLAUDE_CODE_PLUGIN_DIRS\" in remote-control*/%s/*) if [ -e '%s' ]; then echo 'it does not start with this plugin'; exit 1; fi ;; esac\nexec '%s' \"$@\"\n",
-		newVersion, o.refuse(), exe)
+	script := fmt.Sprintf("#!/bin/sh\ncase \"$1 $CLAUDE_CODE_PLUGIN_DIRS\" in remote-control*/%s/*) while [ -e '%s' ]; do sleep 0.05; done; if [ -e '%s' ]; then echo 'it does not start with this plugin'; exit 1; fi ;; esac\nexec '%s' \"$@\"\n",
+		newVersion, o.startHold(), o.refuse(), exe)
 	f, err := filepath.Glob(o.data("versions", "claude", "*", "claude"))
 	if err != nil || len(f) != 1 {
 		t.Fatalf("Claude Code: %v %v", f, err)
@@ -154,6 +155,35 @@ func (o *older) refusable(t *testing.T, exe string) {
 }
 
 func (o *older) refuse() string { return filepath.Join(o.home, "refuse") }
+
+func (o *older) startHold() string { return filepath.Join(o.home, "start-hold") }
+
+// holdStart has the services of the new version not start until letStart. The start of a
+// version that an update converted the data for lasts until a first service is online, and so
+// until the scenario cuts it off, however late it comes to that; no longer than the wait for
+// that service. Any other start ends with the warden's hello.
+func (o *older) holdStart() { o.touch(o.startHold()) }
+
+func (o *older) letStart() {
+	o.t.Helper()
+	if err := os.Remove(o.startHold()); err != nil {
+		o.t.Fatal(err)
+	}
+}
+
+// cutAtStart waits until the new version starts, its warden with it, and has cut end it.
+func (o *older) cutAtStart(id string, cut func()) {
+	o.t.Helper()
+	o.waitStage(id, switchlog.StageStart)
+	if !eventually(func() bool { return o.wardenPID() != 0 }) {
+		o.t.Fatalf("no warden of the new version\n%s", o.logLines("switch.", "keeper."))
+	}
+	cut()
+	o.letStart()
+	if j := o.journal(); j.ID != id || j.Stage != switchlog.StageStart || j.Result != nil {
+		o.t.Fatalf("cut off elsewhere than at the start: %+v", j)
+	}
+}
 
 // version is the same host for commands of the numbered build v, run from the
 // file it was downloaded to.
@@ -503,6 +533,18 @@ func (o *older) waitStage(id, stage string) {
 			o.t.Fatalf("the switch was never seen at %s: %+v\n%s", stage, j, o.logLines("switch.", "keeper."))
 		}
 		_ = clock.Sleep(context.Background(), realClock, 2*time.Millisecond)
+	}
+}
+
+// waitStarts waits until the new version starts, for a scenario that ends the keeper then and
+// wants the switch to be done all the same: it may have ended by itself before.
+func (o *older) waitStarts(id string) {
+	o.t.Helper()
+	if !eventually(func() bool {
+		j := o.journal()
+		return j != nil && j.ID == id && (j.Stage == switchlog.StageStart || j.Result != nil)
+	}) {
+		o.t.Fatalf("the new version does not start: %+v\n%s", o.journal(), o.logLines("switch.", "keeper."))
 	}
 }
 

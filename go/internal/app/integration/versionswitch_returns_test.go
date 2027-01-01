@@ -110,17 +110,17 @@ func TestASwitchThatIsCutOffOrFailsGivesTheDataBackByteForByte(t *testing.T) {
 			},
 			after: func() { _ = os.Remove(lay.NestboxExe(newVersion)) }},
 		{name: "the new keeper is killed as it starts", stage: "start", code: "cut_off",
+			before: o.holdStart,
 			cut: func(t *testing.T, j *switchlog.Journal) {
-				o.waitStage(j.ID, switchlog.StageStart)
 				// The new version's warden still runs when the version before
 				// starts: the data goes back only once it is gone.
-				o.sys.kill(syscall.SIGKILL)
+				o.cutAtStart(j.ID, func() { o.sys.kill(syscall.SIGKILL) })
 				o.sys.up()
 			}},
 		{name: "the power goes as the new version starts", stage: "start", code: "cut_off",
+			before: o.holdStart,
 			cut: func(t *testing.T, j *switchlog.Journal) {
-				o.waitStage(j.ID, switchlog.StageStart)
-				o.sys.powerLoss()
+				o.cutAtStart(j.ID, o.sys.powerLoss)
 				o.sys.up()
 			}},
 		{name: "no service comes online on the new version", stage: "start", code: "start_failed", detail: "the service of web did not come online",
@@ -287,7 +287,7 @@ func TestTheVersionBeforeTellsWhyASwitchDidNotSucceed(t *testing.T) {
 		j.Driver = &switchlog.Driver{PID: 1 << 22, Run: "gone"}
 	})
 	o.sys.up()
-	o.waitStage(j.ID, switchlog.StageStart)
+	o.waitStarts(j.ID)
 	o.sys.kill(syscall.SIGKILL)
 	o.sys.up()
 	o.wantResult(j.ID, switchlog.OutcomeDone, "done", "")
