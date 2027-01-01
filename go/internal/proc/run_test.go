@@ -704,6 +704,7 @@ func TestRunAsksTheWholeGroupToEnd(t *testing.T) {
 // own. It notes each signal, and whether the program was reaped before it.
 type watched struct {
 	Proc
+	told  atomic.Bool // the program's end: macOS tells it a moment before its process table shows it
 	list  func() ([]Info, error)
 	kill  func() error // in the place of the group's signal
 	lists int
@@ -722,7 +723,7 @@ func (w *watched) note(what string, pid int, sig syscall.Signal) {
 	state := "running"
 	if i, err := w.Proc.Get(pid); err != nil {
 		state = "reaped"
-	} else if i.Ended {
+	} else if i.Ended || w.told.Load() {
 		state = "ended"
 	}
 	w.sent = append(w.sent, fmt.Sprintf("%s %v %s", what, sig, state))
@@ -761,6 +762,10 @@ func TestRunSignalsTheGroupBeforeTheProgramIsReaped(t *testing.T) {
 		cmd, clk := shell(c.script)
 		w := &watched{Proc: System()}
 		cmd.system.procs, cmd.Limit = w, time.Minute
+		cmd.system.waitExited = func(pid int) error {
+			defer w.told.Store(true)
+			return WaitExited(pid)
+		}
 		cmd.Stdout.Line = func(string) { clk.Advance(time.Minute) }
 		c.change(&cmd)
 		mustRun(t, context.Background(), cmd)
