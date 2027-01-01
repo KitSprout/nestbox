@@ -77,7 +77,9 @@ func olderOf(t *testing.T, before string, plant func(o *older), folders ...strin
 		before: before, folders: folders}
 	m.extraEnv = []string{"NESTBOX_TEST_KEEPER_TIMER_SCALE=" + switchKeeperScale, "NESTBOX_TEST_WARDEN_TIMER_SCALE=" + switchWardenScale,
 		"NESTBOX_TEST_SWITCH_AT=" + o.at}
-	m.cmdEnv = []string{"NESTBOX_TEST_SWITCH_AT=" + o.at}
+	// A command waits its own time, no twentieth: of the last words of a warden that a switch
+	// ends, which name what it interrupts, that left 50 ms.
+	m.cmdEnv = []string{"NESTBOX_TEST_SWITCH_AT=" + o.at, "NESTBOX_TEST_APPLY_FOLLOW_SCALE=1"}
 	m.termDelay = "0.1"
 	bin := m.data("bin", "nestbox")
 	steer(t, m, records, fakeclaude.Control{Service: fakeclaude.Service{Register: true, Session: &fakeclaude.Session{Dir: o.session,
@@ -137,11 +139,12 @@ func (o *older) keeperScale(scale string) {
 
 // refusable puts a Claude Code in place that ends at once when it is started
 // with the plugin of the new version and the file refuse is there: a version of
-// nestbox on which no service comes online.
+// nestbox on which no service comes online. While the file of startHold is there it does
+// not get that far.
 func (o *older) refusable(t *testing.T, exe string) {
 	t.Helper()
-	script := fmt.Sprintf("#!/bin/sh\ncase \"$1 $CLAUDE_CODE_PLUGIN_DIRS\" in remote-control*/%s/*) if [ -e '%s' ]; then echo 'it does not start with this plugin'; exit 1; fi ;; esac\nexec '%s' \"$@\"\n",
-		newVersion, o.refuse(), exe)
+	script := fmt.Sprintf("#!/bin/sh\ncase \"$1 $CLAUDE_CODE_PLUGIN_DIRS\" in remote-control*/%s/*) while [ -e '%s' ]; do sleep 0.05; done; if [ -e '%s' ]; then echo 'it does not start with this plugin'; exit 1; fi ;; esac\nexec '%s' \"$@\"\n",
+		newVersion, o.startHold(), o.refuse(), exe)
 	f, err := filepath.Glob(o.data("versions", "claude", "*", "claude"))
 	if err != nil || len(f) != 1 {
 		t.Fatalf("Claude Code: %v %v", f, err)
@@ -152,6 +155,35 @@ func (o *older) refusable(t *testing.T, exe string) {
 }
 
 func (o *older) refuse() string { return filepath.Join(o.home, "refuse") }
+
+func (o *older) startHold() string { return filepath.Join(o.home, "start-hold") }
+
+// holdStart has the services of the new version not start until letStart. But for an
+// install, whose start ends with the warden's hello, a start lasts until a first service is
+// online, and so until the scenario cuts it off, however late it comes to that; no longer
+// than the wait for that service.
+func (o *older) holdStart() { o.touch(o.startHold()) }
+
+func (o *older) letStart() {
+	o.t.Helper()
+	if err := os.Remove(o.startHold()); err != nil {
+		o.t.Fatal(err)
+	}
+}
+
+// cutAtStart waits until the new version starts, its warden with it, and has cut end it.
+func (o *older) cutAtStart(id string, cut func()) {
+	o.t.Helper()
+	o.waitStage(id, switchlog.StageStart)
+	if !eventually(func() bool { return o.wardenPID() != 0 }) {
+		o.t.Fatalf("no warden of the new version\n%s", o.logLines("switch.", "keeper."))
+	}
+	cut()
+	o.letStart()
+	if j := o.journal(); j.ID != id || j.Stage != switchlog.StageStart || j.Result != nil {
+		o.t.Fatalf("cut off elsewhere than at the start: %+v", j)
+	}
+}
 
 // version is the same host for commands of the numbered build v, run from the
 // file it was downloaded to.

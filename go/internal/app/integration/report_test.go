@@ -222,8 +222,16 @@ done
 	m.termAnswer = ""
 	heard(`"what":"config_changed"`, 1)
 	hellos := strings.Count(read("heard"), `"type":"hello"`)
+	opened := func() int {
+		return strings.Count(m.logLines(`"op":"extensions.channel"`), `"msg":"the channel of a background service is open","extension":"line"`)
+	}
+	before := opened()
 	m.killWarden()
 	heard(`"type":"hello"`, hellos+1)
+	// Only once its answer is read is it told of anything more, its stop too.
+	if !within(commandTime, func() bool { return opened() > before }) {
+		t.Fatalf("its channel does not open again\n%s", m.logLines("extensions."))
+	}
 	if n := strings.Count(read("pids"), "\n"); n != 1 || !strings.Contains(read("heard"), `"loud":true`) {
 		t.Errorf("it was started %d times:\n%s", n, read("heard"))
 	}

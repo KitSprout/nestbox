@@ -84,9 +84,14 @@ func TestAServiceRefusedItsSignInMakesTheLoginReadAndTheEntryNeedsAction(t *test
 	if n := len(m.openEvents("login_invalid")); n != 1 {
 		t.Fatalf("%d login_invalid events open, want 1\n%s", n, m.logLines("login", "online.cause"))
 	}
-	runs := len(m.services(records))
-	if within(5*time.Second, func() bool { return len(m.services(records)) > runs }) {
-		t.Fatalf("a held entry was started again: %d runs, then %d", runs, len(m.services(records)))
+	// As the keeper says it: a run that it began before the hold can write its own record later.
+	starts := func() int { return strings.Count(m.logLines(`"op":"service.start"`), "\n") }
+	runs := starts()
+	if runs == 0 {
+		t.Fatalf("the keeper's log tells of no start\n%s", m.logLines("service."))
+	}
+	if within(5*time.Second, func() bool { return starts() > runs }) {
+		t.Fatalf("a held entry was started again: %d runs, then %d", runs, starts())
 	}
 	m.stopSystemService()
 }

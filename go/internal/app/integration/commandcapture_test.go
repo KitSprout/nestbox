@@ -372,7 +372,8 @@ func capTable() []capForm {
 			term("expire", "notes", "--cancel"),
 			term("expire", "notes", "96h", "remove", "--json"),
 			termExit([]int{exitUsage}, "expire", "notes", "--json")}},
-		{name: "disable", runs: []capRun{term("disable", "docs", "--now"), term("disable", "notes", "--json"),
+		// At once: a session that sends no hook, as these here, makes its folder busy after a while.
+		{name: "disable", runs: []capRun{term("disable", "docs", "--now"), term("disable", "notes", "--now", "--json"),
 			termExit([]int{exitError}, "disable", "nosuch", "--json")}},
 		{name: "enable", runs: []capRun{term("enable", "docs"), term("enable", "notes", "--json"),
 			termExit([]int{exitError}, "enable", "nosuch")}},

@@ -184,9 +184,7 @@ func cutOff(o *older, c cutCase) bool {
 		}
 		switch now := o.journal(); {
 		case now.Result != nil && c.stage == start:
-			o.sys.up()
-			o.sys.down()
-			return false
+			return false // of this host nothing runs any more
 		case now.Result != nil || now.Stage != c.stage:
 			t.Fatalf("cut off elsewhere than in %s: %+v", c.stage, now)
 		}

@@ -250,7 +250,9 @@ func TestAnExtensionOfTheInterfaceBeforeRestsUntilItIsUpdatedAndIsGivenWhatWaite
 	o.look()
 	becomes(later, "done")
 	becomes(answer, "done")
-	if n := runs("1.0.0"); n != had+3 { // later, the reply and the ending
+	// Later, the reply and the ending, which comes once the reply is done.
+	within(2*commandTime, func() bool { return runs("1.0.0") >= had+3 })
+	if n := runs("1.0.0"); n != had+3 {
 		t.Errorf("after the way back it was given %d items, not 3", n-had)
 	}
 	had = runs("1.0.0")

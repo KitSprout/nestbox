@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -72,6 +73,25 @@ func (o *older) updateSays() string {
 	return strings.Join(strings.Fields(o.command(command).stdout), " ")
 }
 
+// interrupts begins the line that names the folders an update interrupts.
+const interrupts = "Working now and interrupted by the update: "
+
+// saidOf is want without that line where all of out lacks it: the background process says it
+// as it ends, and nobody hears it where the command is between two questions then. That it is
+// told where the command waits for an answer is judged by the command's own tests.
+func saidOf(t *testing.T, out string, want []string) []string {
+	if strings.Contains(out, interrupts) {
+		return want
+	}
+	return slices.DeleteFunc(slices.Clone(want), func(w string) bool {
+		lacks := strings.HasPrefix(w, interrupts)
+		if lacks {
+			t.Logf("not heard: %s", w)
+		}
+		return lacks
+	})
+}
+
 // beginTurn begins a turn in a session of the folder's service.
 func (o *older) beginTurn(folder string) {
 	o.t.Helper()
@@ -131,7 +151,7 @@ func (o *older) updateRun(want ...string) (ends func() string) {
 			end = &s
 		}
 		unwrapped, at := strings.Join(strings.Fields(end.out), " "), 0
-		for _, w := range append(want, last) {
+		for _, w := range append(saidOf(o.t, unwrapped, want), last) {
 			i := strings.Index(unwrapped[at:], w)
 			if i < 0 {
 				o.t.Fatalf("the update does not print %q in its place: exit %d\n%s\n%s", w, end.code, end.out, o.logLines("nestbox.", "claude.", "switch.", "keeper."))
@@ -183,7 +203,7 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 
 	goOn := o.holdBackup()
 	o.steerSwitch("convert/in the database hold")
-	ends := o.updateRun("ci 1.0.0 cannot run until it is changed: ", "Its files are in ", "Working now and interrupted by the update: web.")
+	ends := o.updateRun("ci 1.0.0 cannot run until it is changed: ", "Its files are in ", interrupts+"web.")
 	o.waitLocked()
 	o.sameServices("while the data is saved")
 	j := o.journal()
@@ -226,7 +246,7 @@ func TestAVersionThatNeedsANewerClaudeCodeBringsItAlong(t *testing.T) {
 	site.SetChannel("latest", nextClaude)
 
 	goOn := o.holdBackup()
-	ends := o.updateRun("Working now and interrupted by the update: entry.")
+	ends := o.updateRun(interrupts + "entry.")
 	o.waitLocked()
 	o.sameServices("while the data is saved")
 	o.look()
@@ -275,7 +295,7 @@ func (o *older) takesClaudeFirst(site *fakerelease.ClaudeSite, needed string) {
 	site.SetChannel("latest", nextClaude)
 
 	goOn := o.holdBackup()
-	ends := o.updateRun("Updating Claude Code first: nestbox "+newVersion+" needs "+needed+" or newer.", "Working now and interrupted by the update: entry.")
+	ends := o.updateRun("Updating Claude Code first: nestbox "+newVersion+" needs "+needed+" or newer.", interrupts+"entry.")
 	o.waitLocked()
 	o.runsClaude("entry", nextClaude, oldVersion, "as the switch begins")
 	o.look()

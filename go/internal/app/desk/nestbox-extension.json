@@ -1,1 +1,0 @@
-{"interface": 1, "name": "desk", "version": "2.0.0", "brief": "b", "messages": {"subscribe": [{"kind": "reply", "run": ["./more.sh"]}]}}

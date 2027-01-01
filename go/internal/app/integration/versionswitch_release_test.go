@@ -416,9 +416,11 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	asks := []string{"nestbox " + newVersion + " → " + oldVersion, "The data goes back to the copy of ", "Written since then and lost:",
 		"Claude Code goes back to " + activeClaude + ", notes to 1.0.0; the extensions' own data stays as it is.",
 		"Extensions that do not run on " + oldVersion, "ci 1.0.0: " + rests}
+	// A minute after the switch the record of an update of Claude Code may have taken its place.
+	stood := o.journal().ID
 	unasked := c.command("install", "--version", oldVersion)
 	says(t, "without a terminal", result{stdout: unwrapped(unasked.stdout), code: unasked.code}, 3, asks...)
-	if !strings.Contains(unasked.stderr, "needs your yes") || o.journal().ID != j.ID {
+	if !strings.Contains(unasked.stderr, "needs your yes") || o.journal().ID != stood {
 		t.Errorf("without a terminal: %s", unasked)
 	}
 	var form struct {
