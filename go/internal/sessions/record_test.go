@@ -1,20 +1,23 @@
 package sessions_test
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
+	"nestbox/internal/clitest"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/layout"
 	"nestbox/internal/sessions"
+	"nestbox/internal/sessions/history"
 	"nestbox/internal/store"
 )
 
@@ -40,18 +43,76 @@ func (w *world) transcript(name string, lines ...string) string {
 	return p
 }
 
-func (w *world) whoami(session string) sessions.Identity {
+// identity is a session's answer about itself, with what its record holds besides.
+type identity struct {
+	sessions.Identity
+	Context     *history.ContextUse `json:"-"` // as the list has it, which the answer agrees with
+	Turns       int                 `json:"-"`
+	FirstTurnAt *time.Time          `json:"-"`
+}
+
+func (w *world) whoami(session string) identity {
 	w.t.Helper()
 	r := w.Tool("web", session, sessions.ToolWhoami, struct{}{})
 	if !r.OK {
 		w.t.Fatalf("whoami: %+v", r.Error)
 	}
-	var id sessions.Identity
+	var id identity
 	w.Decode(r, &id)
+	err := w.c.Tx(func(tx *store.Tx) error {
+		var track string
+		err := tx.QueryRow(`SELECT track FROM sessions WHERE id = ?`, session).Scan(&track)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var kept struct {
+			Turns       int
+			FirstTurnAt time.Time
+		}
+		if err := json.Unmarshal([]byte(track), &kept); err != nil {
+			return err
+		}
+		if id.Turns = kept.Turns; !kept.FirstTurnAt.IsZero() {
+			id.FirstTurnAt = &kept.FirstTurnAt
+		}
+		return nil
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	for _, e := range w.list(true) {
+		if c := id.Identity.Context; e.ID == session && c != nil {
+			if id.Context = e.Context; e.Context == nil || c.UsedTokens != e.Context.UsedTokens || plain(c.WindowTokens) != plain(e.Context.WindowTokens) || plain(c.Percent) != plain(e.Context.Percent) {
+				w.t.Fatalf("whoami says %+v, the list %+v", c, e.Context)
+			}
+		}
+	}
 	return id
 }
 
-func (w *world) entry(id string) sessions.Entry {
+// A command that a session runs gets the same answer as the session's tool.
+func TestACommandRunByASessionLearnsWhichSessionItIs(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.350", nil)
+	w.Signal("web", "cse_a", "SessionStart", map[string]string{"transcript_path": w.transcript("cse_a", userLine)})
+	command := coretest.Other()
+	command.RunFolder, command.RunSession = "web", "cse_a"
+	var got sessions.Identity
+	w.Decode(w.Call(command, false, sessions.OpWhoami, nil), &got)
+	if want := w.whoami("cse_a"); plain(got.ID) != "cse_a" || plain(got.Folder) != "web" || got.Address == nil || *got.Address != *want.Address {
+		t.Errorf("%+v, want %+v", got, want)
+	}
+	for _, c := range []core.Caller{coretest.Terminal(), coretest.Other()} {
+		if r := w.Call(c, true, sessions.OpWhoami, nil); r.OK || r.Error.Code != api.CodeNotAllowed {
+			t.Errorf("%s outside a session: %+v", c.Class, r)
+		}
+	}
+}
+
+func (w *world) entry(id string) entry {
 	w.t.Helper()
 	for _, e := range w.list(true) {
 		if e.ID == id {
@@ -59,12 +120,12 @@ func (w *world) entry(id string) sessions.Entry {
 		}
 	}
 	w.t.Fatalf("no session %s listed", id)
-	return sessions.Entry{}
+	return entry{}
 }
 
 func TestASessionRecordKeepsItsStartItsFirstTurnAndItsTurnCountWithoutScheduledPrompts(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	tr := w.transcript("cse_a", userLine)
 	w.Signal("web", "cse_a", "SessionStart", map[string]string{"transcript_path": tr})
 	started := w.Clock.Now()
@@ -95,7 +156,7 @@ func TestASessionRecordKeepsItsStartItsFirstTurnAndItsTurnCountWithoutScheduledP
 
 func TestAScheduledPromptTheTranscriptShowsLateIsTakenBackAtTheTurnsEnd(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	tr := w.transcript("cse_a", userLine)
 	stop := map[string]any{"background_tasks": []any{}, "transcript_path": tr}
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello", "transcript_path": tr})
@@ -128,7 +189,7 @@ func TestAPromptIsJudgedByItsRecordHoweverMuchTheTurnWritesAfterIt(t *testing.T)
 		"a local program's line": `{"type":"user","isMeta":true,"promptSource":"system","origin":{"kind":"peer"},"message":{"role":"user",` +
 			`"content":"Another Claude session sent a message:\nrun the scheduled check\n\nThis came from another Claude session."}}`,
 	} {
-		w := newWorld(t, "2.1.330", nil)
+		w := newWorld(t, "2.1.350", nil)
 		tr := w.transcript("cse_a", userLine, `{"type":"assistant"}`)
 		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "run the scheduled check", "transcript_path": tr})
 		appendLines(t, tr, record, `{"type":"assistant","text":"`+strings.Repeat("x", 3<<20)+`"}`)
@@ -141,7 +202,7 @@ func TestAPromptIsJudgedByItsRecordHoweverMuchTheTurnWritesAfterIt(t *testing.T)
 
 func TestAPromptOfTheUsersInTheWordsOfAnEarlierScheduledOneCounts(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	tr := w.transcript("cse_a", scheduledLine, `{"type":"assistant"}`)
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "run the scheduled check", "transcript_path": tr})
 	appendLines(t, tr, `{"type":"user","promptSource":"sdk","message":{"role":"user","content":"run the scheduled check"}}`)
@@ -153,7 +214,7 @@ func TestAPromptOfTheUsersInTheWordsOfAnEarlierScheduledOneCounts(t *testing.T) 
 
 func TestAPromptTypedIntoAScheduledTurnIsTheOneThatCounts(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	tr := w.transcript("cse_a", `{"type":"system"}`)
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "run the scheduled check", "transcript_path": tr})
 	w.Advance(time.Minute)
@@ -168,7 +229,7 @@ func TestAPromptTypedIntoAScheduledTurnIsTheOneThatCounts(t *testing.T) {
 
 func TestAScheduledFirstPromptTakenBackLeavesNoFirstTurn(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	tr := w.transcript("cse_a", `{"type":"system"}`)
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "run the scheduled check", "transcript_path": tr})
 	appendLines(t, tr, scheduledLine)
@@ -180,7 +241,7 @@ func TestAScheduledFirstPromptTakenBackLeavesNoFirstTurn(t *testing.T) {
 
 func TestASessionWithNoTurnYetHasNoFirstTurnTime(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	if id := w.whoami("cse_a"); id.Turns != 0 || id.FirstTurnAt != nil {
 		t.Fatalf("turns %d, first turn %v", id.Turns, id.FirstTurnAt)
@@ -189,7 +250,7 @@ func TestASessionWithNoTurnYetHasNoFirstTurnTime(t *testing.T) {
 
 func TestTheEndTimeIsSetWhenASessionLeavesActiveAndClearedWhenItResumes(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	started := w.entry("cse_a").StartedAt
@@ -199,7 +260,7 @@ func TestTheEndTimeIsSetWhenASessionLeavesActiveAndClearedWhenItResumes(t *testi
 		t.Fatalf("an active session has an end time %v", e.EndedAt)
 	}
 	w.Advance(5 * time.Second)
-	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-cse_a.log"),
+	w.appendLog(filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-cse_a.log"),
 		"[DEBUG] [print.ts] end_session received, reason=archived")
 	w.proc.Remove(700)
 	w.Advance(5 * time.Second)
@@ -226,7 +287,7 @@ func TestTheEndTimeIsSetWhenASessionLeavesActiveAndClearedWhenItResumes(t *testi
 
 func TestARemovedFoldersSessionsGetAnEndTimeAndAnEndedOneKeepsItsOwn(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.Signal("docs", "cse_x", "SessionStart", nil)
 	w.Signal("docs", "cse_y", "SessionStart", nil)
 	w.Signal("docs", "cse_y", "SessionEnd", map[string]string{"reason": "logout"})
@@ -245,7 +306,7 @@ func TestARemovedFoldersSessionsGetAnEndTimeAndAnEndedOneKeepsItsOwn(t *testing.
 
 func TestTheLatestContextIsReadWhenATurnEndsAndKeptAsItWasRead(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	at := w.Clock.Now().Add(-time.Minute)
 	tr := w.transcript("cse_a", userLine,
@@ -277,7 +338,7 @@ func TestTheLatestContextIsReadWhenATurnEndsAndKeptAsItWasRead(t *testing.T) {
 
 func TestTheListHasATurnsContextAtItsStopBeforeTheCopyShowsItsEnd(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	at := w.Clock.Now().Add(-time.Second)
 	tr := w.transcript("cse_a", userLine, replyLine("claude-haiku-4-5", at, 10, 20, 30, ""))
@@ -293,7 +354,7 @@ func TestTheListHasATurnsContextAtItsStopBeforeTheCopyShowsItsEnd(t *testing.T) 
 
 func TestACompletedTurnsContextIsNotReadAgainOnEveryScan(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	at := w.Clock.Now().Add(-time.Minute)
 	tr := w.transcript("cse_a", userLine, replyLine("claude-opus-4-8", at, 1, 1, 1, ""))
@@ -316,12 +377,12 @@ func TestACompletedTurnsContextIsNotReadAgainOnEveryScan(t *testing.T) {
 
 func TestWhoamiGivesTheSessionItsModelContextTranscriptPathAndTheHostsTime(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	at := w.Clock.Now().Add(-time.Minute)
 	tr := w.transcript("cse_a", userLine, replyLine("claude-opus-4-6-20260101", at, 100, 1000, 49000, ""))
 	w.Signal("web", "cse_a", "SessionStart", map[string]string{"transcript_path": tr})
 	id := w.whoami("cse_a")
-	if id.Schema != 1 || id.Host != "box" || id.ID != "cse_a" || id.Address == nil || *id.Address != "box/web/1" || id.Folder != "web" || id.Title == nil || *id.Title != "web/1" {
+	if id.Schema != sessions.IdentitySchema || id.Host != "box" || plain(id.ID) != "cse_a" || id.Address == nil || *id.Address != "box/web/1" || plain(id.Folder) != "web" || id.Title == nil || *id.Title != "web/1" {
 		t.Errorf("identity %+v", id)
 	}
 	if id.Model == nil || *id.Model != "claude-opus-4-6-20260101" {
@@ -337,13 +398,8 @@ func TestWhoamiGivesTheSessionItsModelContextTranscriptPathAndTheHostsTime(t *te
 	if c.WindowTokens == nil || *c.WindowTokens != 200000 || c.Percent == nil || *c.Percent != 25.1 {
 		t.Errorf("window %v percent %v, want the model's 200,000 and 25.1", c.WindowTokens, c.Percent)
 	}
-	now := w.Clock.Now()
-	if id.UTC != now.UTC().Format(time.RFC3339) {
-		t.Errorf("utc %q, want %q", id.UTC, now.UTC().Format(time.RFC3339))
-	}
-	if _, err := time.Parse(time.RFC3339, id.Now); err != nil || id.TimeZone == "" ||
-		!regexp.MustCompile(`^[+-]\d\d:\d\d$`).MatchString(id.UTCOffset) {
-		t.Errorf("host time: now %q zone %q offset %q", id.Now, id.TimeZone, id.UTCOffset)
+	if at, err := time.Parse(time.RFC3339, id.Now); err != nil || !at.Equal(w.Clock.Now().Truncate(time.Second)) || id.TimeZone == "" || id.NotRead == nil {
+		t.Errorf("host time: now %q zone %q, not read %v", id.Now, id.TimeZone, id.NotRead)
 	}
 	// The read is kept in the record, so the list shows it afterwards.
 	if e := w.entry("cse_a"); e.Context == nil || e.Context.UsedTokens != 50100 || e.Model != "claude-opus-4-6-20260101" {
@@ -353,7 +409,7 @@ func TestWhoamiGivesTheSessionItsModelContextTranscriptPathAndTheHostsTime(t *te
 
 func TestWhoamiOfAnUnknownModelGivesNoWindowAndOfASessionWithoutAReplyNoContext(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	tr := w.transcript("cse_a", userLine, replyLine("claude-unheard-9", w.Clock.Now(), 5, 5, 5, ""))
 	w.Signal("web", "cse_a", "SessionStart", map[string]string{"transcript_path": tr})
 	c := w.whoami("cse_a").Context
@@ -372,7 +428,7 @@ func TestWhoamiOfAnUnknownModelGivesNoWindowAndOfASessionWithoutAReplyNoContext(
 
 func TestWhoamiFindsTheTranscriptUnderTheConfigFolderWhenNoSignalNamedIt(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", map[string]string{"session_id": "local-1"})
 	dir := filepath.Join(w.Layout.ConfigDir, "projects", "-srv-web")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -390,7 +446,7 @@ func TestWhoamiFindsTheTranscriptUnderTheConfigFolderWhenNoSignalNamedIt(t *test
 
 func TestEachFolderSessionInTheStatusCarriesItsLastSignalTime(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Advance(time.Minute)
 	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "Bash"})
@@ -409,7 +465,7 @@ func TestEachFolderSessionInTheStatusCarriesItsLastSignalTime(t *testing.T) {
 
 func TestAFoldersNewestSignalTimeIsReadableFromTheRecordsOfItsEndedSessions(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Advance(time.Minute)
 	w.Signal("web", "cse_b", "SessionStart", nil)
@@ -427,28 +483,23 @@ func TestAFoldersNewestSignalTimeIsReadableFromTheRecordsOfItsEndedSessions(t *t
 	}
 }
 
-func TestASessionOpenedByHandKeepsTurnsAnEndTimeAndItsLastSignalTime(t *testing.T) {
+func TestASessionOpenedByHandHasAnEndTimeAndItsLastSignalTimeButNoTurnsAndNoActivity(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
-	hand := func(event string, payload map[string]string) {
-		t.Helper()
-		raw, _ := json.Marshal(payload)
-		if r := w.Call(coretest.HandHookOf("pid:777", event), false, coredecl.OpSignal,
-			coredecl.SignalArgs{Payload: raw}); !r.OK {
-			t.Fatalf("%s: %+v", event, r.Error)
-		}
-		w.Settle()
-	}
+	w := newWorld(t, "2.1.356", nil)
+	hand := handSignals(t, w)
 	base := map[string]string{"cwd": "/srv/web", "session_id": "local-1"}
 	hand("SessionStart", base)
 	w.Advance(time.Minute)
 	hand("UserPromptSubmit", map[string]string{"cwd": "/srv/web", "session_id": "local-1", "prompt": "hi"})
+	if e := w.entry("local-1"); e.State != "active" || e.Entry.Turns != nil || e.Entry.Activity != nil {
+		t.Fatalf("in a turn: %+v", e)
+	}
 	last := w.Clock.Now()
 	w.Advance(time.Minute)
 	hand("SessionEnd", map[string]string{"cwd": "/srv/web", "session_id": "local-1", "reason": "logout"})
 	e := w.entry("local-1")
-	if e.Turns != 1 || e.EndedAt == nil || !e.EndedAt.Equal(w.Clock.Now()) {
-		t.Fatalf("turns %d, end %v", e.Turns, e.EndedAt)
+	if e.Entry.Turns != nil || e.Entry.Activity != nil || e.EndedAt == nil || !e.EndedAt.Equal(w.Clock.Now()) {
+		t.Fatalf("turns %v, activity %v, end %v", e.Entry.Turns, e.Entry.Activity, e.EndedAt)
 	}
 	if !e.LastSignalAt.Equal(w.Clock.Now()) || last.Equal(w.Clock.Now()) {
 		t.Fatalf("last signal %v, want the end's %v", e.LastSignalAt, w.Clock.Now())
@@ -457,7 +508,7 @@ func TestASessionOpenedByHandKeepsTurnsAnEndTimeAndItsLastSignalTime(t *testing.
 
 func TestWhoamiShowsTheWindowFromTheServicesLaunchVariableAndTheListAgrees(t *testing.T) {
 	t.Parallel()
-	w := newWorldFull(t, "2.1.336", "", []string{"PATH=/bin", "CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000"}, nil)
+	w := newWorldFull(t, "2.1.356", "", []string{"PATH=/bin", "CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000"}, nil)
 	tr := w.transcript("cse_a", userLine, replyLine("claude-opus-4-8", w.Clock.Now(), 10, 30000, 60000, ""))
 	w.Signal("web", "cse_a", "SessionStart", map[string]string{"transcript_path": tr})
 	c := w.whoami("cse_a").Context
@@ -471,7 +522,7 @@ func TestWhoamiShowsTheWindowFromTheServicesLaunchVariableAndTheListAgrees(t *te
 
 func TestWhoamiShowsTheWindowOfTheUserSettingsAndMarksARaisedOne(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", func(lay layout.Layout) {
+	w := newWorld(t, "2.1.356", func(lay layout.Layout) {
 		os.MkdirAll(filepath.Dir(lay.UserSettings()), 0o700)
 		os.WriteFile(lay.UserSettings(), []byte(`{"modelSettings":{"claude-opus-4-8":{"autoCompactWindow":250000}}}`), 0o600)
 	})
@@ -499,7 +550,7 @@ func cacheReply(at time.Time, hour, min int64, extra string) string {
 
 func TestTheCacheEndIsTheLastRepliesTimeAndTheLifetimeItsNewestWriteUsed(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.345", nil)
+	w := newWorld(t, "2.1.365", nil)
 	at := w.Clock.Now().Add(-time.Minute)
 	tr := w.transcript("cse_a", userLine,
 		cacheReply(at.Add(-2*time.Minute), 50, 0, ""),
@@ -546,7 +597,7 @@ func TestTheCacheEndIsTheLastRepliesTimeAndTheLifetimeItsNewestWriteUsed(t *test
 // stores it; a session with no reply has none.
 func TestTheListReadsTheCacheOfAnActiveSessionThatHasNoneStored(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.345", nil)
+	w := newWorld(t, "2.1.365", nil)
 	now := w.Clock.Now()
 	// Never read: no turn ended since the hooks named the transcript.
 	trA := w.transcript("cse_a", userLine, cacheReply(now.Add(-time.Minute), 50, 0, ""))
@@ -584,4 +635,40 @@ func TestTheListReadsTheCacheOfAnActiveSessionThatHasNoneStored(t *testing.T) {
 		}
 	}
 	check("second list")
+}
+
+// The list shows the end of the prompt cache as the time left of its last write's
+// lifetime, then cold; a reply that only read the cache begins that lifetime anew, and a
+// session that ended has none.
+func TestTheListShowsTheTimeLeftOfTheCacheThenCold(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.365", nil)
+	turn := func(prompt, tr string) {
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": prompt, "transcript_path": tr})
+		w.Signal("web", "cse_a", "Stop", map[string]any{"background_tasks": []any{}})
+	}
+	cache := func(want string, options ...string) {
+		t.Helper()
+		out := clitest.AtTime(t, core.Decls(w.v, sessions.New()), terminal{w.Harness}, w.Clock, append([]string{"sessions"}, options...)...)
+		_, out, _ = strings.Cut(out, "\n")
+		head, row, _ := strings.Cut(out, "\n")
+		at := strings.Index(head, "CACHE")
+		if at < 0 || len(row) <= at || strings.Fields(row[at:])[0] != want {
+			t.Errorf("CACHE is not %q:\n%s", want, out)
+		}
+	}
+	wrote := cacheReply(w.Clock.Now(), 50, 0, "")
+	turn("hello", w.transcript("cse_a", userLine, wrote))
+	w.Advance(8 * time.Minute)
+	cache("52m")
+	w.Advance(53 * time.Minute)
+	cache("cold")
+	turn("again", w.transcript("cse_a", userLine, wrote, userLine, cacheReply(w.Clock.Now(), 0, 0, "")))
+	w.Advance(20 * time.Minute)
+	cache("40m")
+	w.Signal("web", "cse_a", "SessionEnd", map[string]string{"reason": "other"})
+	cache("-", "--all")
+	if e := w.entry("cse_a"); e.State != "ended" || e.Context == nil || e.Context.CacheUntil != nil || e.Context.CacheTTL != nil {
+		t.Errorf("ended: %s, context %+v", e.State, e.Context)
+	}
 }

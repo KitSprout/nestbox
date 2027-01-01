@@ -13,8 +13,10 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/sessions"
+	"nestbox/internal/switchlog"
 )
 
 // keeperPID is the keeper's pid in the socket world: the parent of every
@@ -26,7 +28,7 @@ const keeperPID = 4900
 func socketWorld(t *testing.T) *world {
 	t.Helper()
 	p := coretest.NewFakeProc()
-	v := &versions{v: map[string]string{"web": "2.1.336", "docs": "2.1.336"}}
+	v := &versions{v: map[string]string{"web": "2.1.356", "docs": "2.1.356"}}
 	h := coretest.New(t, coretest.Options{Folders: []string{"web", "docs"}, Socket: true, KeeperPID: keeperPID},
 		v, sessions.New(sessions.WithProc(p)))
 	w := &world{Harness: h, t: t, proc: p, c: v.c}
@@ -132,19 +134,19 @@ func TestAHookOfANewServiceBeforeItsStateIsHandledIsPlacedOnceItIsAndMakesNoHand
 		w.spoolAs("sig-first", "SessionStart", payload, "cse_new", 600, keeperPID)
 	}
 	for _, e := range w.list(true) {
-		if e.Kind == "manual" {
+		if e.Kind == "by_hand" {
 			t.Fatalf("a hook under the keeper's new service made a session opened by hand: %+v", e)
 		}
 	}
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 600, Start: coretest.Start})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 600, Start: coretest.Start})
 	w.Settle()
-	var got []sessions.Entry
+	var got []entry
 	for _, e := range w.list(true) {
-		if e.ID == "cse_new" || e.ID == "local-9" || e.Kind == "manual" {
+		if e.ID == "cse_new" || e.ID == "local-9" || e.Kind == "by_hand" {
 			got = append(got, e)
 		}
 	}
-	if len(got) != 1 || got[0].ID != "cse_new" || got[0].Folder != "web" || got[0].Kind == "manual" ||
+	if len(got) != 1 || got[0].ID != "cse_new" || got[0].Folder != "web" || got[0].Kind == "by_hand" ||
 		got[0].State != "active" {
 		t.Fatalf("after the service's state was handled: %+v", got)
 	}
@@ -153,24 +155,43 @@ func TestAHookOfANewServiceBeforeItsStateIsHandledIsPlacedOnceItIsAndMakesNoHand
 	}
 }
 
-// A session the user opens by hand in a listed folder, under no service
-// the keeper started, is still recorded as one opened by hand when its hook
-// comes over the socket.
-func TestAHookOfASessionOpenedByHandOverTheSocketIsStillRecordedAsManual(t *testing.T) {
+// After a conversion the spool is read only once the new version has passed: a
+// signal taken before would be lost when the data goes back.
+func TestTheSpoolWaitsUntilANewVersionOnConvertedDataHasPassed(t *testing.T) {
+	t.Parallel()
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.9.0", To: "1.0.0", Driver: &switchlog.Driver{PID: 1}}
+	j.Begin(switchlog.StageStart, coretest.Start)
+	w := newWorld(t, "2.1.350", func(lay layout.Layout) { coretest.PlantJournal(t, lay, j) })
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 600, Start: coretest.Start})
+	w.spoolAs("sig-1", "SessionStart", json.RawMessage(`{"session_id":"local-9","source":"startup"}`), "cse_new", 600, keeperPID)
+	w.Advance(2 * time.Minute)
+	if f := spoolFiles(t, w.Layout); len(f) != 1 || len(w.list(true)) != 0 {
+		t.Fatalf("the spool was read before: %v is left, sessions %+v", f, w.list(true))
+	}
+	j.End(switchlog.OutcomeDone, "", "", w.Clock.Now())
+	w.SwitchGoesTo(j)
+	if got := w.list(true); len(spoolFiles(t, w.Layout)) != 0 || len(got) != 1 || got[0].ID != "cse_new" {
+		t.Errorf("after it: %v is left, sessions %+v", spoolFiles(t, w.Layout), got)
+	}
+}
+
+// A session the user opened by hand in a listed folder while its plugin had
+// hooks, under no service the keeper started, stays one opened by hand when its
+// hook comes over the socket.
+func TestAHookOfASessionOpenedByHandOverTheSocketIsTakenForNoServicesSession(t *testing.T) {
 	t.Parallel()
 	w := socketWorld(t)
+	w.withHooks("local-7", "web")
 	w.hookUnder(610, 1, "", "SessionStart")
 	payload := json.RawMessage(`{"session_id":"local-7","cwd":"/srv/web","hook_event_name":"SessionStart","source":"startup"}`)
 	if r := w.socketSignal(coredecl.SignalArgs{Event: "SessionStart", ID: "sig-hand", Payload: payload}); !r.OK {
 		t.Fatalf("the hand hook: %+v", r.Error)
 	}
-	var got []sessions.Entry
+	var got []entry
 	for _, e := range w.list(true) {
-		if e.ID == "local-7" {
-			got = append(got, e)
-		}
+		got = append(got, e)
 	}
-	if len(got) != 1 || got[0].Kind != "manual" || got[0].Folder != "web" {
+	if len(got) != 1 || got[0].ID != "local-7" || got[0].Kind != "by_hand" || got[0].Folder != "web" || got[0].LastSignalAt.IsZero() {
 		t.Fatalf("listed: %+v", got)
 	}
 }
@@ -183,14 +204,14 @@ func TestAServiceIsKnownToAWardenStartedAfterTheClockWasSet(t *testing.T) {
 	t.Parallel()
 	w := socketWorld(t)
 	w.hookUnder(500, keeperPID, "cse_a", "SessionStart")
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 500, Start: coretest.Start.Add(-3 * time.Hour)})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 500, Start: coretest.Start.Add(-3 * time.Hour)})
 	w.Settle()
 	payload := json.RawMessage(`{"session_id":"local-9","cwd":"/srv/web","hook_event_name":"SessionStart","source":"startup"}`)
 	if r := w.socketSignal(coredecl.SignalArgs{Event: "SessionStart", ID: "sig-a", Payload: payload}); !r.OK {
 		t.Fatalf("the hook was refused: %+v", r.Error)
 	}
 	for _, e := range w.list(true) {
-		if e.ID == "cse_a" && e.Kind != "manual" && e.Folder == "web" {
+		if e.ID == "cse_a" && e.Kind != "by_hand" && e.Folder == "web" {
 			return
 		}
 	}

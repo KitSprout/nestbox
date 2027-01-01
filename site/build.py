@@ -13,7 +13,7 @@ English changed since, or that has no Chinese, is shown in English, and the buil
 beside the pages as they are, llms-full.txt holds all of them in one, and llms.txt lists them for a program that reads
 the site.
 
-The list of extensions (go/internal/extension/available.json, or --list) gives extensions/, whose entries lead to the page
+The list of extensions (go/internal/extform/available.json, or --list) gives extensions/, whose entries lead to the page
 each extension provides: its homepage, else its repository. With an empty list there is no such page and no link to it.
 Only the Python standard library is used."""
 
@@ -46,7 +46,7 @@ PAGES = (
 )
 REFERENCES = tuple(folder for _, folder in PAGES if folder)
 EXTENSIONS = "extensions"  # the folder of the list of extensions
-LIST = ROOT / "go" / "internal" / "extension" / "available.json"
+LIST = ROOT / "go" / "internal" / "extform" / "available.json"
 SITE = "https://kitsprout.github.io/nestbox/"
 README = "https://raw.githubusercontent.com/KitSprout/nestbox/main/README.md"
 # Claude Code's own documentation, by page language; a setting's anchor there is its name in lower case, dots as hyphens.

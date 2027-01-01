@@ -8,7 +8,7 @@ and how it ended comes back as the answer. It is a manifest and one shell script
     nestbox extensions add examples/extensions/jobs    # shows what it sends and gets, asks for its settings
 
 The menu asks where the scripts are and which folders it sends messages to. Choose the folders you will ask it from, and
-set `Its messages come into conversations` to `At the next turn`: then an answer comes into the conversation that asked
+set `Message delivery` to `Next turn`: then an answer comes into the conversation that asked
 when you next speak there. Without that it waits in the inbox, for `nestbox inbox` or until you ask Claude for it.
 `Claude can send it messages` says from which folders it may be asked at all.
 
@@ -22,7 +22,7 @@ when you next speak there. Without that it waits in the inbox, for `nestbox inbo
 
 A script of yours that runs by itself can send with the same extension, for example from cron:
 
-    0 2 * * *  "$HOME/bin/backup" || "$HOME/.local/bin/nestbox" api send --from jobs --text "The backup failed"
+    0 2 * * *  "$HOME/bin/backup" || "$HOME/.local/bin/nestbox" api send --extension jobs --text "The backup failed"
 
 With more than one folder chosen, name one with `--to <folder>`.
 

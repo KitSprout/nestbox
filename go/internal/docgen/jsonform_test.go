@@ -24,14 +24,14 @@ type sampleRow struct {
 func TestAnAnswerIsHeldToItsDocumentedForm(t *testing.T) {
 	c := decl.Command{Name: "sample", JSON: sampleForm{}}
 	good := `{"schema":1,"name":"a","tags":["x"],"end":null,"rows":[{"at":"","size":1},{"at":"2026-12-31T09:30:00Z","size":2}],"more":1}`
-	if err := CheckJSON(c, []byte(good)); err != nil {
+	if err := CheckJSON(c, []byte(good), false); err != nil {
 		t.Errorf("an answer as documented, with a field more: %v", err)
 	}
 	for from, to := range map[string]string{
 		`"schema":1,`: "", `"name":"a"`: `"name":null`, `["x"]`: `[1]`, `"end":null`: `"end":"soon"`, `"size":2`: `"size":"2"`,
 		`"tags":["x"],`: "", `"at":""`: `"at":5`,
 	} {
-		if err := CheckJSON(c, []byte(strings.Replace(good, from, to, 1))); err == nil {
+		if err := CheckJSON(c, []byte(strings.Replace(good, from, to, 1)), false); err == nil {
 			t.Errorf("%s written as %s passes", from, to)
 		}
 	}

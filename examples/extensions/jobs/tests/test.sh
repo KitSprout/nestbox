@@ -58,7 +58,7 @@ same() {
 }
 
 check "a script runs in its folder" msg-1 build 0 "build ended with exit code 0 after * seconds.*built in */scripts"
-same "the answer names the message" "api send --reply-to msg-1 --id msg-1 --text -" "$(cat "$tmp/words")"
+same "the answer names the message" "api send --reply-to msg-1 --source-msg-id msg-1 --text -" "$(cat "$tmp/words")"
 check "a script that fails is an answer" msg-2 backup 0 "backup ended with exit code 4 *no space"
 check "a long output is cut to its end" msg-3 long 0 "long ended *line 2999"
 same "the whole output is kept" 3000 "$(($(wc -l <"$tmp/data/msg-3/output")))"
@@ -78,7 +78,7 @@ same "and the script ran once for it" "run run" "$(echo $(cat "$tmp/runs"))"
 
 mkdir "$tmp/data/msg-5"
 check "one that was cut off is not started again" msg-5 build 0 "build was started before *not started again*"
-same "its answer leaves room for the result" "api send --reply-to msg-5 --id msg-5-again --text -" "$(cat "$tmp/words")"
+same "its answer leaves room for the result" "api send --reply-to msg-5 --source-msg-id msg-5-again --text -" "$(cat "$tmp/words")"
 same "nothing ran" "run run" "$(echo $(cat "$tmp/runs"))"
 
 for text in none ../outside "$tmp/outside" .hidden sub sub/deep notes.txt 'build now' ''; do
@@ -89,7 +89,7 @@ reads
 slow
 wide"
 done
-same "that answer leaves room for the result" "api send --reply-to msg-6 --id msg-6-none --text -" "$(cat "$tmp/words")"
+same "that answer leaves room for the result" "api send --reply-to msg-6 --source-msg-id msg-6-none --text -" "$(cat "$tmp/words")"
 same "nothing ran for those" "run run" "$(echo $(cat "$tmp/runs"))"
 NESTBOX_EXT_SET_DIR=$tmp/none
 check "a folder that is not there" msg-7 build 0 "*in $tmp/none and nothing else.*none; *"

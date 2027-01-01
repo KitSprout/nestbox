@@ -117,10 +117,6 @@ func (s *launchd) install(ctx context.Context, spec Spec) error {
 	return s.load(ctx)
 }
 
-// start loads the LaunchAgent, which runs it; one that is loaded already is
-// kept running by launchd.
-func (s *launchd) start(ctx context.Context) error { return s.load(ctx) }
-
 func (s *launchd) loaded(ctx context.Context) (bool, error) {
 	_, err := s.cfg.Run(ctx, "launchctl", "print", s.target())
 	if err == nil {
@@ -148,14 +144,19 @@ func (s *launchd) load(ctx context.Context) error {
 		return fmt.Errorf("loading the startup entry failed: launchd does not accept the background domain %s; "+
 			"the settings are already written; run install again once the problem is solved. launchctl said: %s", s.domain(), text)
 	}
-	return fmt.Errorf("launchctl bootstrap: %v: %s", err, text)
+	return failed("launchctl bootstrap", out, err)
 }
 
 func (s *launchd) running(ctx context.Context) (bool, error) { return s.loaded(ctx) }
 
+func (s *launchd) holds(ctx context.Context) (bool, error) { return s.loaded(ctx) }
+
+// unregister has nothing to do: without its definition the agent is not loaded again.
+func (s *launchd) unregister(context.Context) error { return nil }
+
 func (s *launchd) restart(ctx context.Context) error {
 	if out, err := s.cfg.Run(ctx, "launchctl", "kickstart", "-k", s.target()); err != nil {
-		return fmt.Errorf("launchctl kickstart: %v: %s", err, outText(out))
+		return failed("launchctl kickstart", out, err)
 	}
 	return nil
 }
@@ -164,12 +165,12 @@ func (s *launchd) restart(ctx context.Context) error {
 // wait for it: the keeper's stop ends the caller before kickstart returns.
 func (s *launchd) restartApart(ctx context.Context) error {
 	if out, err := s.cfg.Apart(ctx, "launchctl", "kickstart", "-k", s.target()); err != nil {
-		return fmt.Errorf("launchctl kickstart: %v: %s", err, outText(out))
+		return failed("launchctl kickstart", out, err)
 	}
 	return nil
 }
 
-func (s *launchd) reload(ctx context.Context) error {
+func (s *launchd) reload(ctx context.Context, _ bool) error {
 	// The loaded service keeps running from launchd's memory, so only a
 	// service that is not loaded needs bootstrapping; bootout would end the
 	// keeper and the warden that is calling.
@@ -184,16 +185,25 @@ func (s *launchd) reload(ctx context.Context) error {
 // (up to ExitTimeOut): bootout returns before that, at once or with
 // "Operation now in progress". The caller waits for the end.
 func (s *launchd) remove(ctx context.Context) error {
-	out, err := s.cfg.Run(ctx, "launchctl", "bootout", s.target())
-	if err != nil && !strings.Contains(string(out), "No such process") && !strings.Contains(string(out), "Could not find") &&
-		!strings.Contains(string(out), "Operation now in progress") {
-		return fmt.Errorf("launchctl bootout: %v: %s", err, outText(out))
+	if err := s.stop(ctx); err != nil {
+		return err
 	}
 	if err := os.Remove(s.agentPath()); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	return nil
 }
+
+func (s *launchd) stop(ctx context.Context) error {
+	out, err := s.cfg.Run(ctx, "launchctl", "bootout", s.target())
+	if err != nil && !strings.Contains(string(out), "No such process") && !strings.Contains(string(out), "Could not find") &&
+		!strings.Contains(string(out), "Operation now in progress") {
+		return failed("launchctl bootout", out, err)
+	}
+	return nil
+}
+
+func (s *launchd) start(ctx context.Context) error { return s.load(ctx) }
 
 func (s *launchd) bootService() bootService { return boot{s} }
 
@@ -216,7 +226,7 @@ func (b boot) install(ctx context.Context, spec Spec) error {
 	} {
 		if _, err := s.cfg.RunTTY(ctx, a[0], a[1:]...); err != nil {
 			if a[1] == "launchctl" && exitedNonZero(err) {
-				continue // already loaded: it runs at the next boot anyway
+				continue // already loaded, or cut off: its file is in place, so it runs at the next boot anyway
 			}
 			return fmt.Errorf("installing the boot system service: %s: %v", strings.Join(a[1:], " "), err)
 		}
@@ -235,3 +245,5 @@ func (b boot) remove(ctx context.Context) error {
 	}
 	return nil
 }
+
+func (s *launchd) bootTodo() string { return "" }

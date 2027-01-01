@@ -24,30 +24,15 @@ func TestAPendingChangeShowsWhenItExpiresAndARevertedOneByWhichChange(t *testing
 	hasField(t, b.String(), "Reverted by", "chg-C")
 }
 
-func TestUpdateRunAnswersInOneLineAndNamesWhereTheOutcomeShows(t *testing.T) {
+func TestTheStateLineOfAConfirmedChangeSaysWhyItIsNotAppliedYet(t *testing.T) {
 	t.Parallel()
-	var out, hints bytes.Buffer
-	o := textfmt.New(&out, textfmt.Plain, 0)
-	o.SetHints(textfmt.New(&hints, textfmt.Plain, 0))
-	err := renderUpdateRun([]byte(`{"parts":[{"text":"Claude Code is being checked on the latest channel."},{"text":"nestbox is not checked (this build has no release key)."}]}`),
-		o, time.UTC)
-	if err != nil || out.String() != "Claude Code is being checked on the latest channel; nestbox is not checked (this build has no release key).\n" ||
-		hints.String() != "\nNext: nestbox update\n" {
-		t.Errorf("%v: %q %q", err, out.String(), hints.String())
-	}
-}
-
-func TestUpdateIsATableOfTheProgramsWithTheSentenceOfAPartWithoutARow(t *testing.T) {
-	t.Parallel()
-	var out bytes.Buffer
-	err := renderUpdate([]byte(`{"parts":[`+
-		`{"text":"x","row":{"program":"Claude Code","version":"2.1.330","channel":"latest","mode":"auto","last_check":"2026-12-16T13:59:00Z","state":"switching to 2.1.348, one folder first"}},`+
-		`{"text":"y","row":{"program":"nestbox","version":"0.2.0","mode":"auto","state":"no checks: this build has no release key"}},`+
-		`{"text":"Something else is up to date."}]}`), textfmt.New(&out, textfmt.Plain, 0), time.UTC)
-	want := "PROGRAM  VERSION  CHANNEL  MODE  LAST CHECK  STATE\n" +
-		"Claude Code  2.1.330  latest  auto  2026-12-16 13:59  switching to 2.1.348, one folder first\n" +
-		"nestbox  0.2.0  -  auto  -  no checks: this build has no release key\n\nSomething else is up to date.\n"
-	if err != nil || out.String() != want {
-		t.Errorf("%v:\n%s\nwant\n%s", err, out.String(), want)
+	for want, s := range map[string]stateReply{
+		"chg-1: confirmed, applying.": {ID: "chg-1", State: "applying"},
+		"chg-1: confirmed, applying. It failed once and is retried. Reason: the file cannot be written.": {ID: "chg-1", State: "applying", Failures: 1, Reason: "the file cannot be written"},
+		"chg-1: confirmed; it waits for chg-2, which is being applied.":                                  {ID: "chg-1", State: "applying", WaitsFor: "chg-2", Reason: "waits for chg-2, which is being applied"},
+	} {
+		if got := stateLine(s, time.UTC); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
 	}
 }

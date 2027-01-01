@@ -40,11 +40,11 @@ func sample(module string) *Decl {
 	d := New(module)
 	d.Key(testKey{"usage.interval", Host})
 	d.Code(testCode{"folder_down"})
-	d.Op(Op{Name: "status", Kind: Query, Reply: statusReply{}, Doc: "The host's status."})
-	d.Tool(Tool{Name: "status", Op: "status", Description: "Show the host's status.", Group: "status",
+	d.Op(Op{Name: "status_show", Kind: Query, Reply: statusReply{}, Doc: "The host's status."})
+	d.Tool(Tool{Name: "status_show", Op: "status_show", Command: "status", Description: "Show the host's status.", Group: "status",
 		Schema: json.RawMessage(`{"type":"object"}`)})
-	d.Command(Command{Name: "status", Synopsis: "nestbox status [--json]", Kind: CommandQuery, Op: "status",
-		Flags: []Flag{{Name: "verbose", Short: false, Doc: "Print more."}}, Examples: []Example{{Line: "nestbox status", Doc: "Show it."}},
+	d.Command(Command{Name: "status", Synopsis: "nestbox status [--json]", Kind: CommandQuery, Op: "status_show",
+		Flags: []Flag{{Name: "wide", Short: false, Doc: "Print more."}}, Examples: []Example{{Line: "nestbox status", Doc: "Show it."}},
 		Render: func(reply json.RawMessage, out Out) error { out.Verbatim(string(reply)); return nil }})
 	d.Table("status_marks")
 	d.Migration(Migration{Version: 1, SQL: "CREATE TABLE status_marks (id INTEGER PRIMARY KEY)"})
@@ -77,8 +77,8 @@ func TestCheckFindsEveryNameDeclaredTwice(t *testing.T) {
 	for _, want := range []string{
 		`settings key "usage.interval" is declared by status and online`,
 		`event code "folder_down" is declared by status and online`,
-		`operation "status" is declared by status and online`,
-		`tool "status" is declared by status and online`,
+		`operation "status_show" is declared by status and online`,
+		`tool "status_show" is declared by status and online`,
 		`command "status" is declared by status and online`,
 		`table "status_marks" is declared by status and online`,
 		`limit "no_boot_service" is declared by status and online`,
@@ -168,12 +168,6 @@ func TestWhoMayCallWhat(t *testing.T) {
 		{Other, Change, true, false},
 		{Other, HookRequest, false, false},
 		{Other, ToolCall, false, false},
-		// An install runs in a terminal, also without a real one, or in a
-		// session; no hook and no tool begins a switch.
-		{Terminal, InstallRequest, false, true},
-		{Other, InstallRequest, false, true},
-		{Hook, InstallRequest, false, false},
-		{ToolProcess, InstallRequest, false, false},
 		// The hook program sends hook signals and asks for its texts; it
 		// makes no tool calls.
 		{Hook, HookRequest, false, true},
@@ -194,19 +188,48 @@ func TestWhoMayCallWhat(t *testing.T) {
 	}
 }
 
+func TestWhoMayCallAnActionWithoutATerminal(t *testing.T) {
+	marked, plain := Op{Name: "a", Kind: Action, Unattended: true}, Op{Name: "b", Kind: Action}
+	for _, c := range []struct {
+		class   Class
+		op      Op
+		allowed bool
+		may     bool
+	}{
+		{Terminal, marked, true, true},
+		{Terminal, marked, false, false},
+		{Terminal, plain, true, false},
+		{Other, marked, true, false}, // a command a session runs
+		{Hook, marked, true, false},
+		{ToolProcess, marked, true, false},
+	} {
+		if got := MayCallUnattended(c.class, c.op, c.allowed); got != c.may {
+			t.Errorf("MayCallUnattended(%v, %s, %v) = %v, want %v", c.class, c.op.Name, c.allowed, got, c.may)
+		}
+	}
+}
+
+func TestCheckRefusesAnythingButAnActionWithoutATerminal(t *testing.T) {
+	d := New("m")
+	d.Op(Op{Name: "one", Kind: Change, Unattended: true}, Op{Name: "two", Kind: Action, Unattended: true})
+	if errs := Check(d); len(errs) != 1 || !strings.Contains(errs[0].Error(), `"one"`) {
+		t.Fatalf("%v", errs)
+	}
+}
+
 func TestCheckRequiresAToolOfAChangeOperationToBeEntryOnly(t *testing.T) {
 	d := New("m")
-	d.Op(Op{Name: "set", Kind: Change}, Op{Name: "show", Kind: Query})
+	d.Op(Op{Name: "values_open", Kind: Change}, Op{Name: "values_entry", Kind: Change}, Op{Name: "values_show", Kind: Query})
 	d.Tool(
-		Tool{Name: "set_open", Op: "set", Description: "Set a value.", Group: "values"},
-		Tool{Name: "set_entry", Op: "set", Description: "Set a value from the entry.", EntryOnly: true, Group: "values"},
-		Tool{Name: "show_open", Op: "show", Description: "Show a value.", Group: "values"},
+		Tool{Name: "values_open", Op: "values_open", Alone: "it is a test", Description: "Set a value.", Group: "values"},
+		Tool{Name: "values_entry", Op: "values_entry", Alone: "it is a test", Description: "Set a value from the entry.", EntryOnly: true, Group: "values"},
+		Tool{Name: "values_show", Op: "values_show", Alone: "it is a test", Description: "Show a value.", Group: "values"},
 	)
 	got := joined(Check(d))
-	if !strings.Contains(got, `tool "set_open": a tool of the change operation "set" must be entry-only`) {
+	if !strings.Contains(got, `tool "values_open": a tool of the change operation "values_open" must be entry-only`) {
 		t.Errorf("the open change tool was accepted:\n%s", got)
 	}
-	for _, name := range []string{"set_entry", "show_open"} {
+	for _, name := range []string{"values_entry", "values_show"} {
 		if strings.Contains(got, `"`+name+`"`) {
 			t.Errorf("%s was refused:\n%s", name, got)
 		}
@@ -252,19 +275,22 @@ func TestCheckFindsCommandOptionsAndListsThatBreakTheSharedRules(t *testing.T) {
 // verbatimOut is an Out that keeps what was written verbatim.
 type verbatimOut struct{ text string }
 
-func (o *verbatimOut) Heading(string)                                 {}
-func (o *verbatimOut) Line(int, int, string)                          {}
-func (o *verbatimOut) Detail(int, int, string)                        {}
-func (o *verbatimOut) Fields([][2]string)                             {}
-func (o *verbatimOut) Grid([]string, [][]string)                      {}
-func (o *verbatimOut) GridKeys([]string, [][]string, ...int)          {}
-func (o *verbatimOut) GridText([]string, [][]string, []int, []int)    {}
-func (o *verbatimOut) GridSentence([]string, [][]string, int, ...int) {}
-func (o *verbatimOut) Entries(int, [][2]string)                       {}
-func (o *verbatimOut) Verbatim(text string)                           { o.text += text }
-func (o *verbatimOut) Blank()                                         {}
-func (o *verbatimOut) Hint(string)                                    {}
-func (o *verbatimOut) Notice(string)                                  {}
+func (o *verbatimOut) Do(Hint)                                                 {}
+func (o *verbatimOut) Address(a string) string                                 { return a }
+func (o *verbatimOut) Heading(string)                                          {}
+func (o *verbatimOut) Line(int, int, string)                                   {}
+func (o *verbatimOut) Detail(int, int, string)                                 {}
+func (o *verbatimOut) Fields([][2]string)                                      {}
+func (o *verbatimOut) Grid([]string, [][]string)                               {}
+func (o *verbatimOut) GridKeys([]string, [][]string, ...int)                   {}
+func (o *verbatimOut) GridText([]string, [][]string, []int, []int)             {}
+func (o *verbatimOut) GridSentence([]string, [][]string, int, ...int)          {}
+func (o *verbatimOut) GridNotes([]string, [][]string, [][]string, int, ...int) {}
+func (o *verbatimOut) Entries(int, [][2]string)                                {}
+func (o *verbatimOut) Verbatim(text string)                                    { o.text += text }
+func (o *verbatimOut) Blank()                                                  {}
+func (o *verbatimOut) Hint(string)                                             {}
+func (o *verbatimOut) Notice(string)                                           {}
 
 func TestCheckWantsAnExampleThatStartsWithTheCommand(t *testing.T) {
 	for name, ex := range map[string][]Example{

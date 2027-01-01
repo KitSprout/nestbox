@@ -1,10 +1,12 @@
 package folders
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"nestbox/internal/core/change"
@@ -18,10 +20,6 @@ const Name = "folders"
 
 // The fixed values of the folder list.
 const (
-	// recheckInterval is how often the warden compares confirmed expiries
-	// with the clock, and how often an expiry action that could not be
-	// prepared is tried again.
-	recheckInterval = 60 * time.Second
 	// expiryTextMax is the longest list of affected items an event carries
 	// in words; a longer one is given as counts.
 	expiryTextMax = 600
@@ -47,9 +45,24 @@ func ListedPaths(s *settings.Set) []string {
 // EntryText is the entry's own CLAUDE.md, which says what the entry is.
 func EntryText() []byte { return []byte(entryNote) }
 
+// entryTexts are the SHA-256 of every text that a release has written there, the
+// one of now last. An entry keeps the text it was made with, so a text that is
+// changed is added here and none goes: a folder with one that is not known counts
+// as the user's.
+var entryTexts = []string{
+	"a5ca4ec09793eb1c44b09c3ddee11ab180c1be569930565064d3859c0443bb55", // since 0.2.0
+	"21751479a95f2fbafe3a963679c8f0e7def4647928bab3845309b4e947bd9315", // since 0.5.0
+}
+
+// IsEntryText says whether b is the entry's text of this version or of an
+// earlier one.
+func IsEntryText(b []byte) bool {
+	return slices.Contains(entryTexts, fmt.Sprintf("%x", sha256.Sum256(b)))
+}
+
 // nameArg says the positional <name> of a folder command fills the
-// argument member short.
-var nameArg = map[string]string{"name": "short"}
+// argument member folder.
+var nameArg = map[string]string{"name": "folder"}
 
 // Settings keys of the folder list.
 var (
@@ -155,17 +168,8 @@ var (
 		events.Doc("The trust nestbox wrote for a removed folder could not be taken back; nestbox tries again at each start, and the error is in the event's error field. What is left is a trust entry in Claude Code's global file, which does no harm. It closes when the entry is taken back or when acknowledged."))
 )
 
-// Operation names.
-const (
-	OpAdd     = "folder_add"
-	OpDisable = "folder_disable"
-	OpEnable  = "folder_enable"
-	OpRemove  = "folder_remove"
-	OpExpire  = "folder_expire"
-)
-
 // The kinds of change the module registers; the entry proposes them by name
-// with propose_change.
+// with changes_propose.
 const (
 	KindAdd    = "folder_add"
 	KindState  = "folder_state"
@@ -173,51 +177,25 @@ const (
 	KindExpiry = "folder_expiry"
 )
 
-// Arguments of the operations. A time is a time with its zone or a duration
-// from now.
-type (
-	AddArgs struct {
-		Path         string `json:"path"`
-		Short        string `json:"short,omitempty"`
-		Expires      string `json:"expires,omitempty"`
-		ExpireAction string `json:"expire_action,omitempty"`
-	}
-	ShortArgs struct {
-		Short string `json:"short"`
-	}
-	DisableArgs struct {
-		Short string `json:"short"`
-		Now   bool   `json:"now,omitempty"`
-	}
-	RemoveArgs struct {
-		Short string `json:"short"`
-		Now   bool   `json:"now,omitempty"`
-	}
-	ExpireArgs struct {
-		Short  string `json:"short"`
-		At     string `json:"at,omitempty"`
-		Action string `json:"action,omitempty"`
-		Cancel bool   `json:"cancel,omitempty"`
-	}
-)
-
 var ops = []decl.Op{
 	{Name: OpList, Kind: decl.Query, Args: ListArgs{}, Reply: ListReply{},
 		Doc: "List the host entry and each listed folder: short name, path, enabled or disabled, and expiry."},
-	{Name: OpAdd, Kind: decl.Change, Args: AddArgs{}, Reply: change.Proposed{},
-		Doc: "Propose adding a folder to the list: its path, a short name and an expiry."},
-	{Name: OpDisable, Kind: decl.Change, Args: DisableArgs{}, Reply: change.Proposed{},
-		Doc: "Propose disabling a folder: its service stops and stays stopped."},
-	{Name: OpEnable, Kind: decl.Change, Args: ShortArgs{}, Reply: change.Proposed{},
-		Doc: "Propose enabling a disabled folder."},
-	{Name: OpRemove, Kind: decl.Change, Args: RemoveArgs{}, Reply: change.Proposed{},
-		Doc: "Propose removing a folder from the list; nothing on disk is deleted. Its service stops when the folder is idle, or at once when now is set."},
-	{Name: OpExpire, Kind: decl.Change, Args: ExpireArgs{}, Reply: change.Proposed{},
-		Doc: "Propose setting, changing or cancelling a folder's expiry."},
+}
+
+// changeKinds are the changes of the folder list.
+var changeKinds = []decl.ChangeKind{
+	{Name: KindAdd, Content: AddContent{}, Session: true, Doc: "Adds a folder to the list and starts its service.",
+		Instead: "`nestbox remove <name>` takes it off the list again"},
+	{Name: KindState, Content: StateContent{}, Session: true, Undone: "the state before",
+		Doc: "Enables a folder, whose service then starts, or disables it, whose service stops and stays stopped."},
+	{Name: KindRemove, Content: RemoveContent{}, Session: true, Doc: "Takes a folder off the list; nothing on disk is deleted.",
+		Instead: "`nestbox add <path>` adds it as a new folder"},
+	{Name: KindExpiry, Content: ExpireContent{}, Session: true, Undone: "the expiry before", Rule: "at with action, or cancel",
+		Doc: "Sets, changes or cancels a folder's expiry."},
 }
 
 var commands = []decl.Command{
-	{Name: "folders", JSON: ListReply{}, Brief: "list folders with path, state, expiry and subscriptions",
+	{Name: "folders", JSON: ListReply{}, Schema: 3, Brief: "list folders with path, state, expiry and delivery list",
 		Examples: []decl.Example{
 			{Line: "nestbox folders", Doc: "List every folder with its path, state and expiry."},
 			{Line: "nestbox folders -q", Doc: "Print only the names, for a script."},
@@ -225,30 +203,35 @@ var commands = []decl.Command{
 		Details:  "This is the list as you set it up; whether a folder's service is online is in `nestbox status`.",
 		Synopsis: "nestbox folders",
 		Kind:     decl.CommandQuery, Op: OpList, Group: "folders",
-		Help: "List the host entry and each listed folder with its path, whether it is enabled, its expiry and its subscriptions.",
-		List: &decl.List{Rows: "folders", Key: "short", Empty: "No folders.",
-			Columns: []decl.Column{{Head: "FOLDER", Field: "short"}, {Head: "PATH", Field: "path", Path: true},
-				{Head: "STATE", Field: "state"}, {Head: "EXPIRES", Field: "expires.at", Time: true},
-				{Head: "ON EXPIRY", Field: "expires.action"}, {Head: "SUBSCRIBE", Field: "subscribe", WordList: true}}}},
-	{Name: "add", Brief: "list a folder and start its service", Cancelled: "Not added.",
+		Help: "List the host entry and each listed folder with its path, whether it is enabled, its expiry and its delivery list.",
+		List: &decl.List{Rows: "folders", Key: "folder", Empty: "No folders.",
+			Columns: []decl.Column{{Head: "FOLDER", Field: "folder"}, {Head: "PATH", Field: "path", Path: true},
+				{Head: "STATE", Field: "enabled", Words: map[string]string{"true": "enabled", "false": "disabled"}}, {Head: "EXPIRES", Field: "expires.at", Time: true},
+				{Head: "ON EXPIRY", Field: "expires.action"}, {Head: "DELIVER", Field: "deliver", WordList: true}}}},
+	{Name: "add", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "list a folder and start its service", Cancelled: "Not added.",
 		Examples: []decl.Example{
 			{Line: "nestbox add ~/git/journal", Doc: "List a folder under its own name.", Output: "add"},
 			{Line: "nestbox add ~/git/site --name web --expires 30d --expire-action disable", Doc: "List a folder under a name you choose and disable it after 30 days."},
+			{Line: "nestbox add ~/git/journal --yes", Doc: "Add a folder without the question, as a setup script in a terminal does."},
 		},
 		Details: "Without `--name` the name comes from the folder's: lowercase letters, digits and hyphens, at most 24 " +
 			"characters, with `-2`, `-3` and so on when it is taken. The name of a removed folder is never given " +
 			"again, and a name cannot be changed later.\n\n" +
-			"Adding trusts the folder, or the whole git repository it belongs to: Claude Code started there runs its " +
-			"hooks and settings without asking. The command waits up to `folders.add_wait` for the service to come " +
+			"Adding trusts the folder, or the whole git repository it belongs to, except git repositories nested in it: " +
+			"sessions there can read, edit and run files, and its hooks, MCP servers, permission rules and helper commands " +
+			"apply without asking. With `--yes` the command does not ask, and the change records that; it needs a " +
+			"terminal of your own all the same, which stops accidents, not a session that poses as you.\n\n" +
+			"The command waits up to `folders.add_wait` for the service to come " +
 			"online; if that takes longer, the folder stays on the list and nestbox keeps trying.",
-		Synopsis: "nestbox add <path> [--name <name>] [--expires <time> --expire-action <action>]",
-		Kind:     decl.CommandChange, Op: OpAdd, Group: "folders",
+		Synopsis: "nestbox add <path> [--name <name>] [--expires <time> --expire-action <action>] [--yes]",
+		Kind:     decl.CommandChange, Op: KindAdd, Group: "folders",
 		Help: "Add a folder to the list; its service starts and comes online.",
 		Flags: []decl.Flag{
-			{Name: "name", Value: "name", Field: "short", Doc: "the name to use instead of the folder's own"},
-			{Name: "expires", Value: "time", Doc: "when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d"},
-			{Name: "expire-action", Value: "action", Doc: "what happens at expiry: disable or remove"}}},
-	{Name: "disable", Brief: "stop a folder's service and keep it listed", Cancelled: "Not disabled.",
+			{Name: "name", Value: "name", Field: "folder", Doc: "the name to use instead of the folder's own"},
+			{Name: "expires", Value: "time", Field: "expires.at", Doc: "when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d"},
+			{Name: "expire-action", Value: "action", Field: "expires.action", Doc: "what happens at expiry: disable or remove"},
+			{Name: "yes", Doc: "add without the question; what is added and trusted is shown all the same"}}},
+	{Name: "disable", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "stop a folder's service and keep it listed", Cancelled: "Not disabled.",
 		Examples: []decl.Example{
 			{Line: "nestbox disable journal", Doc: "Stop a folder's service once the folder is idle.", Output: "disable"},
 			{Line: "nestbox disable journal --now", Doc: "Stop it at once, in the middle of a turn if need be."},
@@ -257,18 +240,18 @@ var commands = []decl.Command{
 			"ends and the " +
 			"folder is disabled later, once it is idle.\n\n" +
 			"The folder's old sessions stay, but after about four hours without the service they cannot be continued.",
-		Synopsis: "nestbox disable <name> [--now]", ArgFields: nameArg, Kind: decl.CommandChange, Op: OpDisable,
+		Synopsis: "nestbox disable <name> [--now]", ArgFields: nameArg, Gives: map[string]any{"state": stateDisabled}, Kind: decl.CommandChange, Op: KindState,
 		Group: "folders", Help: "Disable a folder: its service stops once the folder is idle, or at once with --now.",
 		Flags: []decl.Flag{{Name: "now", Doc: "stop at once, not when the folder is idle"}}},
-	{Name: "enable", Brief: "start a disabled folder's service", Cancelled: "Not enabled.",
+	{Name: "enable", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "start a disabled folder's service", Cancelled: "Not enabled.",
 		Examples: []decl.Example{
 			{Line: "nestbox enable journal", Doc: "Start a disabled folder's service again.", Output: "enable"},
 		},
 		Details: "The command waits up to `folders.add_wait` for the service to come online. An expiry that has passed is " +
 			"cleared.",
-		Synopsis: "nestbox enable <name>", ArgFields: nameArg, Kind: decl.CommandChange, Op: OpEnable,
+		Synopsis: "nestbox enable <name>", ArgFields: nameArg, Gives: map[string]any{"state": stateEnabled}, Kind: decl.CommandChange, Op: KindState,
 		Group: "folders", Help: "Enable a disabled folder: its service starts again."},
-	{Name: "remove", Brief: "take a folder off the list", Cancelled: "Not removed.",
+	{Name: "remove", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "take a folder off the list", Cancelled: "Not removed.",
 		Examples: []decl.Example{
 			{Line: "nestbox remove journal", Doc: "Take a folder off the list once it is idle.", Output: "remove"},
 			{Line: "nestbox remove journal --now", Doc: "Take it off at once, in the middle of a turn if need be."},
@@ -276,10 +259,10 @@ var commands = []decl.Command{
 		Details: "The folder's sessions stay in the Claude app until you archive them there. The trust nestbox wrote for " +
 			"the folder is taken back unless another listed folder uses it. The name is never given to another " +
 			"folder.",
-		Synopsis: "nestbox remove <name> [--now]", ArgFields: nameArg, Kind: decl.CommandChange, Op: OpRemove,
+		Synopsis: "nestbox remove <name> [--now]", ArgFields: nameArg, Kind: decl.CommandChange, Op: KindRemove,
 		Group: "folders", Help: "Remove a folder from the list: its service stops once the folder is idle, or at once with --now; its files on disk stay.",
 		Flags: []decl.Flag{{Name: "now", Doc: "stop at once, not when the folder is idle"}}},
-	{Name: "expire", Brief: "set or cancel a folder's expiry",
+	{Name: "expire", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "set or cancel a folder's expiry",
 		Examples: []decl.Example{
 			{Line: "nestbox expire journal 30d disable", Doc: "Disable a folder in 30 days."},
 			{Line: `nestbox expire journal "2026-12-31 18:00" remove`, Doc: "Take a folder off the list at a set time, in the host's time zone."},
@@ -288,8 +271,8 @@ var commands = []decl.Command{
 		Details: "When the time has come and the folder is idle, it is disabled or removed without asking again; nothing " +
 			"on disk is deleted. A length of time is written in minutes, hours, days or weeks: `90m`, `12h`, `30d`, " +
 			"`2w`.",
-		Synopsis: "nestbox expire <name> [<time> <action>] [--cancel]", ArgFields: map[string]string{"name": "short", "time": "at", "action": "action"}, Kind: decl.CommandChange,
-		Op: OpExpire, Group: "folders",
+		Synopsis: "nestbox expire <name> [<time> <action>] [--cancel]", ArgFields: map[string]string{"name": "folder", "time": "at", "action": "action"}, Kind: decl.CommandChange,
+		Op: KindExpiry, Group: "folders",
 		Help:  "Set or change a folder's expiry, or cancel it.",
 		Flags: []decl.Flag{{Name: "cancel", Doc: "cancel the expiry"}}},
 }
@@ -315,10 +298,14 @@ var limits = []decl.Limit{
 			"is inside its working folder, with a sandbox in effect commands can still write the whole home " +
 			"directory, and its sessions can read the login file and nestbox's stored sensitive content " +
 			"with commands. It is refused where it is the file system root or cannot be listed."},
+	{Name: "folders_protected_by_macos", Environments: []string{"macos"},
+		Text: "A service's sessions cannot read a folder that macOS protects, such as ~/Documents, unless macOS allows " +
+			"their program to: a command there ends with \"Operation not permitted\", and macOS asks nothing. A listed " +
+			"folder in such a place comes online all the same; whether its sessions can read its files was not tried."},
 	{Name: "folders_trust_above_home",
 		Text: "When the home directory, or a folder above it, is the root of the git repository that holds a listed " +
 			"folder, adding that folder may record trust on or above the home directory, which Claude Code then " +
-			"extends to everything under it."},
+			"extends to everything under it except git repositories nested in it."},
 	{Name: "folders_prewritten_answers_refused",
 		Text: "If a Claude Code version stops accepting the trust or consent that nestbox writes ahead of time, the " +
 			"user answers once in a terminal; status marks the folder that needs it."},
@@ -356,6 +343,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Key(keyHostName, keyAddWait, keyMissingCheck, keyShort, keyPath, keyState, keyExpires, keyConfigDir)
 	d.Code(codeFolderMissing, codeFolderExpired, codeTrustRevokeFailed)
 	d.Op(ops...)
+	d.ChangeKind(changeKinds...)
 	d.Command(commands...)
 	d.Table("folders_names", "folders_host_names", "folders_trust")
 	d.Migration(migrations...)

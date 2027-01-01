@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -31,6 +32,11 @@ func startSleeper(t *testing.T, dir string, attr *syscall.SysProcAttr) *exec.Cmd
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
+	})
+	// Its start is over a moment before the system can say with what it was started.
+	eventually(t, "the command line of the program started", func() bool {
+		i, err := System().Get(cmd.Process.Pid)
+		return err == nil && slices.Equal(i.Args, cmd.Args)
 	})
 	return cmd
 }
@@ -230,30 +236,6 @@ func TestSignal(t *testing.T) {
 	}
 }
 
-func TestIsClaude(t *testing.T) {
-	cases := []struct {
-		i    Info
-		want bool
-	}{
-		{Info{Exe: "/Users/a/.local/share/claude/versions/2.1.323", Args: []string{"/Users/a/.local/share/claude/versions/2.1.323"}}, true},
-		{Info{Exe: "/opt/homebrew/bin/claude", Args: []string{"claude", "rc"}}, true},
-		{Info{Exe: "/Users/a/Library/Application Support/nestbox/versions/claude/2.1.327/claude"}, true},
-		{Info{Exe: "/usr/local/bin/node", Args: []string{"node", "/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js"}}, true},
-		{Info{Exe: "/Users/a/.claude/remote/srv/abc/server"}, true},
-		{Info{Exe: "/opt/homebrew/bin/node", Args: []string{"node", "/app/node_modules/@anthropic-ai/claude-agent-sdk/cli.js", "--output-format", "stream-json"}}, true},
-		{Info{Exe: "/opt/homebrew/bin/node", Args: []string{"node", "--no-warnings", "/app/node_modules/@anthropic-ai/claude-agent-sdk/cli.js"}}, true},
-		{Info{Exe: "/bin/sh", Args: []string{"sh", "-c", "echo claude"}}, false},
-		{Info{Exe: "/bin/zsh", Args: []string{"-zsh"}}, false},
-		{Info{Exe: "/Users/a/bin/claudette", Args: []string{"claudette"}}, false},
-		{Info{}, false},
-	}
-	for _, c := range cases {
-		if got := IsClaude(c.i); got != c.want {
-			t.Errorf("IsClaude(%q %q) = %v, want %v", c.i.Exe, c.i.Args, got, c.want)
-		}
-	}
-}
-
 // An ancestor whose command line could not be read may be Claude Code unless
 // it runs as another user.
 func TestMayBeClaude(t *testing.T) {
@@ -275,28 +257,6 @@ func TestMayBeClaude(t *testing.T) {
 		if got := MayBeClaude(c.i, 501); got != c.want {
 			t.Errorf("%s: MayBeClaude = %v, want %v", c.name, got, c.want)
 		}
-	}
-}
-
-func TestBackendID(t *testing.T) {
-	for _, c := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"claude", "--print", "--sdk-url", "https://x/cse_A1", "--session-id", "cse_A1"}, "cse_A1"},
-		{[]string{"claude", "--session-id", "cse_fake0123abc_X", "--more"}, "cse_fake0123abc_X"},
-		{[]string{"claude", "--session-id"}, ""},
-		{[]string{"claude", "--session-id", "not an id"}, ""},
-		{[]string{"claude", "--session-id=cse_A1"}, ""},
-		{[]string{"claude", "remote-control", "--name", "m/f1"}, ""},
-		{nil, ""},
-	} {
-		if got := BackendID(c.args); got != c.want {
-			t.Errorf("ServiceID(%q) = %q, want %q", c.args, got, c.want)
-		}
-	}
-	if !ValidBackendID("cse_A1") || ValidBackendID("cse_") || ValidBackendID("x cse_A1") {
-		t.Error("ValidServiceID")
 	}
 }
 
@@ -351,6 +311,22 @@ func TestCwd(t *testing.T) {
 	}
 	if realPath(t, got) != realPath(t, dir) {
 		t.Fatalf("Cwd = %q, want %q", got, dir)
+	}
+}
+
+// A working folder is told by its name as it is, whatever that holds, also to a
+// service that has no locale.
+func TestCwdOfAnyName(t *testing.T) {
+	t.Setenv("LC_ALL", "C")
+	for _, name := range []string{"a b", "Disk [1]", "caf\u00e9", "cafe\u0301", "\u6587", `back\slash`, `x\x41`, "^A", "two\nlines", "tab\t.", "\x7f", "-n", " end "} {
+		dir := filepath.Join(t.TempDir(), name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Cwd(startSleeper(t, dir, nil).Process.Pid)
+		if want := realPath(t, dir); got != want || err != nil {
+			t.Errorf("%q: %q, %v", name, strings.TrimPrefix(got, filepath.Dir(want)), err)
+		}
 	}
 }
 
@@ -442,6 +418,23 @@ func TestLoginShellEnvironment(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("a value with a newline was not read whole from %d entries", len(env))
+	}
+}
+
+// A program the shell's startup file leaves running holds the output open:
+// the environment is given without waiting for that program's end.
+func TestLoginShellEnvironmentDoesNotWaitForAProgramTheStartupLeavesRunning(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".profile"), []byte("(sleep 4; echo > \"$HOME/ended\") &\nexport NBPROBE=1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	env, err := LoginShellEnv(context.Background(), "/bin/sh")
+	if err != nil || !slices.Contains(env, "NBPROBE=1") {
+		t.Fatalf("%d entries, %v", len(env), err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "ended")); err == nil {
+		t.Fatal("it waited for the program's end")
 	}
 }
 
@@ -540,16 +533,37 @@ func TestAProcessThatEndedAndIsNotNotedSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cmd.Wait()
-	_, _ = io.ReadAll(out) // ends as the process does
-	for range 1000 {
+	_, _ = io.ReadAll(out) // its output closes a moment before it has ended
+	eventually(t, "that the ended process is shown as ended", func() bool {
 		i, err := System().Get(cmd.Process.Pid)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if i.Ended {
-			return
+		return i.Ended
+	})
+}
+
+// Which of two processes started first is told by the time since the boot where both
+// names have it, else by the start times beyond their grain.
+func TestWhichProcessStartedFirst(t *testing.T) {
+	at := time.Date(2027, 3, 2, 14, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		i     Info
+		start time.Time
+		run   string
+		want  bool
+	}{
+		"earlier, the clock set on since": {Info{Start: at.Add(time.Hour), Run: "boot-b:90"}, at, "boot-b:100", true},
+		"later, the clock set back since": {Info{Start: at.Add(-time.Hour), Run: "boot-b:120"}, at, "boot-b:100", false},
+		"the same moment":                 {Info{Start: at, Run: "boot-b:100"}, at, "boot-b:100", false},
+		"another boot, by the time":       {Info{Start: at.Add(-time.Hour), Run: "boot-a:900"}, at, "boot-b:100", true},
+		"no name noted, by the time":      {Info{Start: at.Add(-time.Hour), Run: "boot-b:120"}, at, "", true},
+		"names that are times":            {Info{Start: at.Add(-time.Hour), Run: "1803996000.000000"}, at, "1803999600.000000", true},
+		"within the grain":                {Info{Start: at.Add(-time.Second / 2)}, at, "", false},
+		"no start read":                   {Info{}, at, "", false},
+	} {
+		if got := c.i.Before(c.start, c.run); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
-		runtime.Gosched()
 	}
-	t.Error("the ended process is shown as running")
 }

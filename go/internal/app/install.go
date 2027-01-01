@@ -9,25 +9,36 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
-	"nestbox/internal/claudedist"
 	"nestbox/internal/cli"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
 	"nestbox/internal/folders"
+	"nestbox/internal/launch"
 	"nestbox/internal/plugin"
 	"nestbox/internal/proc"
+	"nestbox/internal/releases"
 	"nestbox/internal/setup"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
+	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/socket"
+	"nestbox/internal/setup/stopping"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
 
 // Install is the role "nestbox install": it runs the install steps of this
-// host and returns 0 when they are finished, 1 when one failed or the
-// run was interrupted, 2 for a usage error. The command line is read like
+// host and returns 0 when nestbox is in place and its warden answers, 1 when a
+// step failed or the run was interrupted, 2 for a usage error, 3 when a first
+// install has no login and no terminal to log in at, 4 when the version is in
+// place and the warden does not answer. The command line is read like
 // every command's; only the steps print their own progress lines.
 func Install(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runCLIWith(stdin, append([]string{"install"}, args...), stdout, stderr)
@@ -35,7 +46,8 @@ func Install(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // Uninstall is the role "nestbox uninstall [--purge]": it removes the whole
 // host after a typed confirmation and returns 0 when it is done or the
-// user cancelled, 1 when a part failed, 2 for a usage error.
+// user cancelled, 1 when a part failed, 2 for a usage error, 4 when a switch to
+// another version was not settled and nothing was removed.
 func Uninstall(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runCLIWith(stdin, append([]string{"uninstall"}, args...), stdout, stderr)
 }
@@ -53,40 +65,51 @@ func setupFor(stdin io.Reader, stdout, stderr io.Writer) func(string, cli.SetupO
 			held = &lastLine{w: errOut}
 			out = held
 		}
-		config := func() (setup.Config, error) {
-			cfg, err := installConfig(stdin, out, errOut, opts)
-			cfg.Terminal = realTerminal(stdin, stdout)
-			return cfg, err
-		}
-		cfg, err := config()
+		cfg, err := installConfig(stdin, out, errOut, opts)
 		if err != nil {
 			return api.ExitError, "", err
 		}
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		cfg.Terminal = realTerminal(stdin, stdout)
+		ctx, stop := stepSignals(name, &cfg)
 		defer stop()
-		if name == "install" {
-			settled, runs, err := setup.SettleForInstall(ctx, cfg)
-			switch {
-			case err != nil:
-				return setupExit(err), "", err
-			case runs != "":
-				result := "nestbox " + runs + " runs now."
-				if held == nil {
-					fmt.Fprintln(out, result)
-				}
-				return api.ExitOK, result, nil
-			case settled: // what the configuration read was the other version's
-				if cfg, err = config(); err != nil {
-					return api.ExitError, "", err
-				}
-			}
-		}
 		code, err := runSetupStep(ctx, cfg, name, opts)
 		if held != nil {
+			if opts.Install != nil && opts.Install.Outcome == outcome.NeedsConfirmation && held.held {
+				fmt.Fprintln(errOut, held.last) // of the list, and no result
+			}
 			return code, held.last, err
 		}
 		return code, "", err
 	}
+}
+
+// stepSignals gives the context of a run of name, which the signals end. What
+// Ctrl+C ends of an install is install's to say: that goes to it by cfg.
+func stepSignals(name string, cfg *config.Config) (ctx context.Context, stop func()) {
+	end := endSignals()
+	if name != "install" || signal.Ignored(syscall.SIGINT) {
+		return signal.NotifyContext(context.Background(), end...)
+	}
+	end = slices.DeleteFunc(end, func(s os.Signal) bool { return s == syscall.SIGINT })
+	keys := make(chan os.Signal, 1)
+	signal.Notify(keys, syscall.SIGINT)
+	cfg.CtrlC = keys
+	ctx, cancel := signal.NotifyContext(context.Background(), end...)
+	return ctx, func() { cancel(); signal.Stop(keys) }
+}
+
+// endSignals are the signals on which a run ends in good order: an install that
+// changes the version puts everything back first. One that was ignored when the
+// run began stays so: a run that is to outlive its terminal, or that a script put
+// into the background.
+func endSignals() []os.Signal {
+	end := []os.Signal{syscall.SIGTERM}
+	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGHUP} {
+		if !signal.Ignored(sig) {
+			end = append(end, sig)
+		}
+	}
+	return end
 }
 
 // setupStream is where the steps' lines go on a stream: on a styled terminal
@@ -100,34 +123,62 @@ func setupStream(w io.Writer, str textfmt.Stream) io.Writer {
 }
 
 // runSetupStep runs install, autostart or uninstall.
-func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.SetupOptions) (int, error) {
+func runSetupStep(ctx context.Context, cfg config.Config, name string, opts cli.SetupOptions) (int, error) {
 	switch name {
 	case "install":
-		if err := setup.Run(ctx, cfg); err != nil {
-			return api.ExitError, err
+		report, err := setup.Run(ctx, cfg)
+		if own := (*outcome.Own)(nil); errors.As(err, &own) {
+			return api.ExitError, goOnWith(own, opts)
 		}
-		return 0, nil
+		if errors.Is(err, outcome.ErrNoNewerData) {
+			return api.ExitOK, nil
+		}
+		if opts.Install != nil {
+			*opts.Install = installForm(report)
+		}
+		return report.Exit, err
 	case "autostart on", "autostart off":
-		if err := setup.Autostart(ctx, cfg, name == "autostart on"); err != nil {
-			return setupExit(err), err
-		}
-		return 0, nil
-	}
-	if err := setup.Uninstall(ctx, cfg, setup.UninstallOptions{Purge: opts.Purge}); err != nil {
+		err := setup.Autostart(ctx, cfg, name == "autostart on")
 		return setupExit(err), err
 	}
-	return 0, nil
+	err := setup.Uninstall(ctx, cfg, config.UninstallOptions{Purge: opts.Purge})
+	return setupExit(err), err
 }
 
-// setupExit is the exit code of a step's error.
+// setupExit is the exit code of a step that ended with err.
 func setupExit(err error) int {
 	switch {
+	case err == nil:
+		return api.ExitOK
 	case errors.Is(err, setup.ErrNoTerminal):
 		return api.ExitNotAllowed
-	case errors.Is(err, setup.ErrNotSettled):
+	case errors.Is(err, hostswitch.ErrNotSettled):
 		return api.ExitWardenDown
 	}
 	return api.ExitError
+}
+
+// installForm is the JSON answer of an install.
+func installForm(r outcome.Report) cli.InstallForm {
+	text := func(s string) *string {
+		if s == "" {
+			return nil
+		}
+		return &s
+	}
+	f := cli.InstallForm{Outcome: r.Outcome, Message: r.Message, Version: r.Version, From: text(r.From), Stage: text(r.Stage),
+		Code: text(r.Code), Detail: text(r.Detail), Log: text(r.Log), Entry: text(r.Entry),
+		Extensions: []console.InstallExtension{}, NotOnline: []console.InstallNotOnline{}}
+	if !r.CopyAt.IsZero() {
+		f.CopyAt = text(r.CopyAt.UTC().Format(time.RFC3339))
+	}
+	for _, e := range r.Extensions {
+		f.Extensions = append(f.Extensions, console.InstallExtension{Name: e.Name, Version: e.Version, Reason: strings.Join(e.Problems, "; ")})
+	}
+	for _, n := range r.NotOnline {
+		f.NotOnline = append(f.NotOnline, console.InstallNotOnline(n))
+	}
+	return f
 }
 
 // lastLine passes what is written on to w, but for the last whole line,
@@ -181,18 +232,18 @@ func (l *lastLine) Write(p []byte) (int, error) {
 // Code's release site, the running executable, the place given for the
 // entry with the listed folders it is checked against, and the entry's own
 // text.
-func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOptions) (setup.Config, error) {
+func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOptions) (config.Config, error) {
 	env, err := sysservice.Environment()
 	if err != nil {
-		return setup.Config{}, err
+		return config.Config{}, err
 	}
 	lay, err := hostLayout()
 	if err != nil {
-		return setup.Config{}, fmt.Errorf("the data location cannot be worked out: %w", err)
+		return config.Config{}, fmt.Errorf("the data location cannot be worked out: %w", err)
 	}
 	self, err := os.Executable()
 	if err != nil {
-		return setup.Config{}, err
+		return config.Config{}, err
 	}
 	if resolved, err := filepath.EvalSymlinks(self); err == nil {
 		self = resolved
@@ -200,25 +251,33 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 	clk := clock.Real()
 	svc, err := sysservice.Here(lay, env)
 	if err != nil {
-		return setup.Config{}, err
+		return config.Config{}, err
 	}
-	dist, err := claudedist.Official(lay, clk, nil)
+	dist, err := installClaudeSite(os.Getenv, isTestBuild(), lay, clk)
 	if err != nil {
-		return setup.Config{}, err
+		return config.Config{}, err
 	}
 	name := ""
 	if u, err := user.Current(); err == nil {
 		name = u.Username
 	}
-	set := settingsOrDefaults(lay, nil)
+	after := takeAfter()
+	set := installSettings(lay)
 	addWait := folders.AddWait(set)
 	hostname, _ := os.Hostname()
-	return setup.Config{
-		HostName: hostName(hostname), Terminal: realTerminal(stdin, stdout), Warden: setup.SocketWarden(lay, clk), AddWait: addWait,
+	return config.Config{
+		HostName: hostName(hostname), Terminal: realTerminal(stdin, stdout), Warden: socket.New(lay, clk), AddWait: addWait,
 		Layout: lay, In: stdin, Out: stdout, Err: stderr, Self: self, Version: version, Reader: readerVersion,
-		Environ: os.Environ(), User: name, Clock: clk, Platform: svc, Dist: dist, WritePlugin: plugin.Write,
+		Environ: os.Environ(), User: name, Clock: clk, Platform: svc, Dist: dist, WritePlugin: plugin.Write, WriteMarket: plugin.WriteMarket,
 		Claude: func(exe string, env []string) (claudecli.Claude, error) { return claudecli.New(exe, env, clk, nil) },
-		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(),
-		TerminalLookPath: proc.TerminalLookPath,
+		Needs:  launch.Needs(set),
+		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(), OwnText: folders.IsEntryText,
+		TerminalLookPath: proc.TerminalLookPath, Forms: installForms(lay), SetSize: installSetSize(lay),
+		After: after, Target: opts.Version, Update: opts.Update, Releases: func() (*releases.Source, error) { return installSite(os.Getenv, isTestBuild(), clk) },
+		FormsFor: installFormsFor(lay), CheckExtensions: checkExtensions(lay, clk),
+		Back: installBack(lay), Declares: func() releases.Info { return releases.Declared(version, claudecli.MinVersion.String()) },
+		KeeperProcs:  func() stopping.KeeperProcs { return keeperProcs(lay) },
+		StopSessions: stopSessions(lay, clk),
+		OpenSessions: openSessions(clk),
 	}, nil
 }

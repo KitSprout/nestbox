@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,10 +81,48 @@ func TestParsePathSplitsOnDotsAndRefusesEmptySegments(t *testing.T) {
 	if len(p) != 2 || p[0] != "permissions" || p[1] != "defaultMode" || p.String() != "permissions.defaultMode" {
 		t.Fatalf("path %v", p)
 	}
-	for _, bad := range []string{"", ".", "a..b", "a."} {
+	for _, bad := range []string{"", ".", "a..b", "a.", `a."b`, `a."b"c`, `a.""`} {
 		if _, err := ParsePath(bad); !errors.Is(err, ErrBadPath) {
 			t.Fatalf("%q: %v", bad, err)
 		}
+	}
+}
+
+func TestAKeyWithADotInItsNameIsWrittenInQuotes(t *testing.T) {
+	for text, want := range map[string]Path{
+		`enabledPlugins."x@my.market"`: {"enabledPlugins", "x@my.market"},
+		`"a.b".c."d.e"`:                {"a.b", "c", "d.e"},
+	} {
+		p := path(t, text)
+		if !slices.Equal(p, want) || p.String() != text {
+			t.Errorf("%s is %q, written %s", text, []string(p), p)
+		}
+	}
+	if p := path(t, `env.A"B`); !slices.Equal(p, Path{"env", `A"B`}) || p.String() != `env.A"B` {
+		t.Errorf("a quote inside a name: %q", []string(p))
+	}
+	if p := path(t, `"a".b`); p.String() != "a.b" {
+		t.Errorf("quotes that are not needed are written: %s", p)
+	}
+}
+
+func TestAKeyThatIsThereIsFoundWithoutTheQuotes(t *testing.T) {
+	c := content(t, User, `{"enabledPlugins":{"x@my.market":true},"a.b":{"c.d":1,"c":{"e":2}},"m":{"n":1},"m.n":2}`)
+	for text, want := range map[string]Path{
+		"enabledPlugins.x@my.market": {"enabledPlugins", "x@my.market"},
+		"a.b.c.d":                    {"a.b", "c.d"},
+		"a.b.c.e":                    {"a.b", "c", "e"},
+		"m.n":                        {"m", "n"}, // as written comes first
+		"enabledPlugins.y@my.market": {"enabledPlugins", "y@my", "market"},
+		"new.key":                    {"new", "key"},
+		"a.b.new.key":                {"a.b", "new", "key"}, // below a key that is there
+	} {
+		if got := c.Find(path(t, text)); !slices.Equal(got, want) {
+			t.Errorf("%s is %q, want %q", text, []string(got), []string(want))
+		}
+	}
+	if got := content(t, User, "\x00missing").Find(path(t, "a.b")); !slices.Equal(got, Path{"a", "b"}) {
+		t.Errorf("in a missing file: %q", []string(got))
 	}
 }
 
@@ -157,7 +196,7 @@ func TestACompactFileStaysCompact(t *testing.T) {
 
 func TestAMissingFileIsCreatedHoldingOnlyThatKey(t *testing.T) {
 	c := content(t, Local, "\x00missing")
-	w := plan(t, c, Change{Path: path(t, "permissions.allow"), Op: OpAddItem, Value: json.RawMessage(`"Read"`)})
+	w := plan(t, c, Change{Path: path(t, "permissions.allow"), Op: OpAddItem, Items: []json.RawMessage{json.RawMessage(`"Read"`)}})
 	if !w.Creates || w.Before.Present {
 		t.Fatalf("plan %+v", w)
 	}
@@ -174,22 +213,22 @@ func TestAMissingFileIsCreatedHoldingOnlyThatKey(t *testing.T) {
 
 func TestAddingAndRemovingAListItem(t *testing.T) {
 	c := content(t, User, userFile)
-	got := apply(t, plan(t, c, Change{Path: path(t, "permissions.allow"), Op: OpAddItem, Value: json.RawMessage(`"Read"`)}))
+	got := apply(t, plan(t, c, Change{Path: path(t, "permissions.allow"), Op: OpAddItem, Items: []json.RawMessage{json.RawMessage(`"Read"`)}}))
 	want := strings.Replace(userFile, "      \"Bash(ls:*)\"\n", "      \"Bash(ls:*)\",\n      \"Read\"\n", 1)
 	if got != want {
 		t.Fatalf("after add\n%s\nwant\n%s", got, want)
 	}
-	got = apply(t, plan(t, mustRead(t, c.File), Change{Path: path(t, "permissions.deny"), Op: OpAddItem, Value: json.RawMessage(`"WebFetch"`)}))
+	got = apply(t, plan(t, mustRead(t, c.File), Change{Path: path(t, "permissions.deny"), Op: OpAddItem, Items: []json.RawMessage{json.RawMessage(`"WebFetch"`)}}))
 	want = strings.Replace(want, "\"deny\": []", "\"deny\": [\n      \"WebFetch\"\n    ]", 1)
 	if got != want {
 		t.Fatalf("after add to an empty list\n%s\nwant\n%s", got, want)
 	}
-	got = apply(t, plan(t, mustRead(t, c.File), Change{Path: path(t, "permissions.allow"), Op: OpRemoveItem, Value: json.RawMessage(`"Bash(ls:*)"`)}))
+	got = apply(t, plan(t, mustRead(t, c.File), Change{Path: path(t, "permissions.allow"), Op: OpRemoveItem, Items: []json.RawMessage{json.RawMessage(`"Bash(ls:*)"`)}}))
 	want = strings.Replace(want, "      \"Bash(ls:*)\",\n", "", 1)
 	if got != want {
 		t.Fatalf("after remove of the first item\n%s\nwant\n%s", got, want)
 	}
-	got = apply(t, plan(t, mustRead(t, c.File), Change{Path: path(t, "permissions.allow"), Op: OpRemoveItem, Value: json.RawMessage(`"Read"`)}))
+	got = apply(t, plan(t, mustRead(t, c.File), Change{Path: path(t, "permissions.allow"), Op: OpRemoveItem, Items: []json.RawMessage{json.RawMessage(`"Read"`)}}))
 	want = strings.Replace(want, "\"allow\": [\n      \"Read\"\n    ]", "\"allow\": []", 1)
 	if got != want {
 		t.Fatalf("after remove of the only item\n%s\nwant\n%s", got, want)
@@ -227,6 +266,31 @@ func TestADuplicatedKeyIsReadAndWrittenAtItsLastOccurrence(t *testing.T) {
 	}
 }
 
+// Several items are one write. One that is there already, or is not there, or is
+// given twice, does nothing and is named.
+func TestSeveralItemsAreOneWriteAndLeaveOutWhatDoesNothing(t *testing.T) {
+	raw := func(items ...string) (out []json.RawMessage) {
+		for _, it := range items {
+			out = append(out, json.RawMessage(it))
+		}
+		return out
+	}
+	texts := func(items []json.RawMessage) string { b, _ := json.Marshal(items); return string(b) }
+	c := content(t, User, `{"permissions": {"allow": ["a", "b"]}}`)
+	w := plan(t, c, Change{Path: path(t, "permissions.allow"), Op: OpAddItem, Items: raw(`"c"`, `"a"`, `"d"`, `"c"`)})
+	if got := apply(t, w); got != `{"permissions": {"allow": ["a", "b", "c", "d"]}}` || texts(w.Items) != `["c","d"]` || texts(w.Left) != `["a"]` {
+		t.Fatalf("%s; %s; %s", got, texts(w.Items), texts(w.Left))
+	}
+	w = plan(t, mustRead(t, c.File), Change{Path: path(t, "permissions.allow"), Op: OpRemoveItem, Items: raw(`"a"`, `"x"`, `"d"`)})
+	if got := apply(t, w); got != `{"permissions": {"allow": ["b", "c"]}}` || texts(w.Items) != `["a","d"]` || texts(w.Left) != `["x"]` {
+		t.Fatalf("%s; %s; %s", got, texts(w.Items), texts(w.Left))
+	}
+	w = plan(t, mustRead(t, c.File), Change{Path: path(t, "permissions.deny"), Op: OpAddItem, Items: raw(`"x"`, `{"b":1,"a":2}`)})
+	if got := apply(t, w); got != `{"permissions": {"allow": ["b", "c"], "deny": ["x", {"b":1,"a":2}]}}` {
+		t.Fatalf("%s", got)
+	}
+}
+
 func TestPlansThatChangeNothingOrCannotApplyAreRefused(t *testing.T) {
 	c := content(t, User, userFile)
 	cases := []struct {
@@ -235,9 +299,11 @@ func TestPlansThatChangeNothingOrCannotApplyAreRefused(t *testing.T) {
 	}{
 		{Change{Path: path(t, "model"), Op: OpSet, Value: json.RawMessage(`"opus"`)}, ErrNoChange},
 		{Change{Path: path(t, "absent"), Op: OpRemove}, ErrNoChange},
-		{Change{Path: path(t, "permissions.allow"), Op: OpAddItem, Value: json.RawMessage(`"Bash(ls:*)"`)}, ErrNoChange},
-		{Change{Path: path(t, "permissions.allow"), Op: OpRemoveItem, Value: json.RawMessage(`"Read"`)}, ErrNoChange},
-		{Change{Path: path(t, "model"), Op: OpAddItem, Value: json.RawMessage(`"x"`)}, ErrNotList},
+		{Change{Path: path(t, "permissions.allow"), Op: OpAddItem, Items: []json.RawMessage{json.RawMessage(`"Bash(ls:*)"`)}}, ErrNoChange},
+		{Change{Path: path(t, "permissions.allow"), Op: OpRemoveItem, Items: []json.RawMessage{json.RawMessage(`"Read"`)}}, ErrNoChange},
+		{Change{Path: path(t, "model"), Op: OpAddItem, Items: []json.RawMessage{json.RawMessage(`"x"`)}}, ErrNotList},
+		{Change{Path: path(t, "model"), Op: OpRemoveItem, Items: []json.RawMessage{json.RawMessage(`"x"`)}}, ErrNotList},
+		{Change{Path: path(t, "permissions.allow"), Op: OpAddItem}, ErrBadValue},
 		{Change{Path: path(t, "model.name"), Op: OpSet, Value: json.RawMessage(`"x"`)}, ErrNotObject},
 		{Change{Path: path(t, "model"), Op: OpSet, Value: json.RawMessage(`{bad`)}, ErrBadValue},
 		{Change{Path: nil, Op: OpSet, Value: json.RawMessage(`1`)}, ErrBadPath},
@@ -463,7 +529,7 @@ func TestRevertShowsBothValuesWhenTheValueChangedSince(t *testing.T) {
 }
 
 func TestBlockedFindsTheBlacklistEntryCoveringAKeyPath(t *testing.T) {
-	list := []string{"permissions.defaultMode", "env"}
+	list := []string{"permissions.defaultMode", "env", "enabledPlugins.x@my.market"}
 	cases := []struct {
 		key  string
 		want string
@@ -473,6 +539,9 @@ func TestBlockedFindsTheBlacklistEntryCoveringAKeyPath(t *testing.T) {
 		{"env.PATH", "env"},
 		{"permissions.allow", ""},
 		{"environment", ""},
+		{`enabledPlugins."x@my.market"`, "enabledPlugins.x@my.market"},
+		{"enabledPlugins", "enabledPlugins.x@my.market"},
+		{`enabledPlugins."y@my.market"`, ""},
 	}
 	for _, tc := range cases {
 		got, ok := Blocked(path(t, tc.key), list)
@@ -502,7 +571,7 @@ func TestStringsWithEscapesAndBracesAndTabIndentationAreHandled(t *testing.T) {
 	if got != want {
 		t.Fatalf("file\n%q\nwant\n%q", got, want)
 	}
-	got = apply(t, plan(t, mustRead(t, c.File), Change{Path: path(t, "hooks.x"), Op: OpAddItem, Value: json.RawMessage(`"z"`)}))
+	got = apply(t, plan(t, mustRead(t, c.File), Change{Path: path(t, "hooks.x"), Op: OpAddItem, Items: []json.RawMessage{json.RawMessage(`"z"`)}}))
 	want = strings.Replace(want, `[1, {"y": "}"}]`, `[1, {"y": "}"}, "z"]`, 1)
 	if got != want {
 		t.Fatalf("file\n%q\nwant\n%q", got, want)

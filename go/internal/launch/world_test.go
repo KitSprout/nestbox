@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -12,13 +13,18 @@ import (
 	"time"
 
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/claudecheck"
+	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/launch"
+	"nestbox/internal/layout"
+	"nestbox/internal/store"
 )
 
 // world is a warden with the launch module, a stand-in for the Claude Code
@@ -31,14 +37,37 @@ type world struct {
 	c       core.Core
 	root    string
 	locator ccsettings.Locator
-	keeps   *bool // what the version module says of the Claude Code in use
+	keeps   claudecheck.Result // whether the Claude Code in use keeps an environment; "" while it is not known
+	options []string           // the start options that its help lists
+
+	before func(layout.Layout) // makes the data location ready
+	start  func(core.Core)     // at each start of the warden
+	opts   []launch.Option     // further options of the module
+	from   time.Time           // the clock at the beginning, zero for the harness's own
 
 	mu       sync.Mutex
 	login    []string
 	loginErr error
 	reads    int
 	busy     map[string]bool
+	// turns are the folders in which nestbox begins turns by itself, as the inbox says.
+	turns map[string]bool
+	// newOnly: each such turn is one of a new session.
+	newOnly bool
+	// chosen are the sessions that are to be open first, by their folder.
+	chosen map[string]string
+	// first is whether Claude Code can be told which session it takes up first.
+	first claudecheck.Result
+	// sessions are those that are recorded.
+	sessions []records.SessionRecord
+	// below are the folders in which a notice stands below an answer.
+	below map[string]bool
+	// brings are those into whose sessions an item brings messages.
+	brings map[string]bool
 }
+
+// claudeV is the Claude Code version of every service.
+const claudeV = "2.1.350"
 
 type standIn struct{ w *world }
 
@@ -48,10 +77,29 @@ func (s standIn) Start(c core.Core) error {
 	s.w.c = c
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 		d.Exe, d.Cwd = "/c/claude", s.w.project(folder)
-		d.KeepsEnvironment = s.w.keeps
+		d.ClaudeVersion = claudeV
+	}))
+	c.Contribute(core.CapabilityReader(func(version, name string) (claudecheck.Finding, bool) {
+		if name == "first_session" {
+			return claudecheck.Finding{Capability: name, Result: s.w.first}, true
+		}
+		if version != claudeV {
+			s.w.t.Errorf("asked for %s of %q", name, version)
+		}
+		if name == "start_options" {
+			return claudecheck.Finding{Capability: name, Result: claudecheck.Yes, By: decl.FoundByHelp, Detail: s.w.options}, true
+		}
+		return claudecheck.Finding{Capability: name, Result: s.w.keeps}, s.w.keeps != ""
+	}))
+	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) { return s.w.sessions, nil }))
+	if s.w.start != nil {
+		s.w.start(c)
+	}
+	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
+		return records.Delivery{Turns: s.w.turns[folder], NewOnly: s.w.newOnly, Below: s.w.below[folder], Brings: s.w.brings[folder]}
 	}))
 	for _, f := range c.Facts().Folders() {
-		c.Publish(facts.SetBusy(facts.BusySessions, f, s.w.busy[f]))
+		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), s.w.busy[f]))
 	}
 	return nil
 }
@@ -78,13 +126,13 @@ func newWorldWith(t *testing.T, folders []string, before func(*world)) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, root: root, busy: map[string]bool{}, login: baseLogin, keeps: new(bool)}
+	w := &world{t: t, root: root, busy: map[string]bool{}, login: baseLogin, keeps: claudecheck.No, options: []string{claudecli.NoFirstSession}}
 	w.locator = ccsettings.Locator{UserSettings: filepath.Join(root, "user", "settings.json"),
 		ManagedDir: filepath.Join(root, "managed")}
 	if before != nil {
 		before(w)
 	}
-	mod := launch.New(
+	mod := launch.New(append([]launch.Option{
 		launch.WithLoginShell(func(ctx context.Context, shell string) ([]string, error) {
 			w.mu.Lock()
 			defer w.mu.Unlock()
@@ -92,8 +140,9 @@ func newWorldWith(t *testing.T, folders []string, before func(*world)) *world {
 			return w.login, w.loginErr
 		}),
 		launch.WithBaseEnv(func() []string { return []string{"PATH=/service/bin", "SHELL=/bin/zsh", "SERVICE=1"} }),
-		launch.WithLocator(w.locator))
-	w.h = coretest.New(t, coretest.Options{Folders: folders}, standIn{w}, mod)
+		launch.WithUnit("0::/", func(string) (string, error) { return "", exec.ErrNotFound }), // wherever the tests run
+		launch.WithLocator(w.locator)}, w.opts...)...)
+	w.h = coretest.New(t, coretest.Options{Folders: folders, Before: w.before, Start: w.from}, standIn{w}, mod)
 	return w
 }
 
@@ -106,7 +155,7 @@ func (w *world) writeSettings(host, foldersToml string) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			w.t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte("schema = 1\n"+text), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte("schema = 2\n"+text), 0o600); err != nil {
 			w.t.Fatal(err)
 		}
 	}
@@ -120,7 +169,7 @@ func (w *world) writeSettings(host, foldersToml string) {
 func (w *world) spec(folder string) ipc.LaunchSpec {
 	w.t.Helper()
 	specs, _, _ := w.h.Keeper.State()
-	s, ok := specs[folder]
+	s, ok := specs[ipc.Folder(folder)]
 	if !ok {
 		w.t.Fatalf("the keeper holds no spec of %s", folder)
 	}
@@ -138,7 +187,7 @@ func (w *world) env(folder string) map[string]string {
 
 func (w *world) file(folder string) map[string]any {
 	w.t.Helper()
-	b, err := os.ReadFile(w.h.Layout.NestSettings(folder))
+	b, err := os.ReadFile(w.h.Layout.ServiceSettings(ipc.Folder(folder).Parts()))
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -161,12 +210,12 @@ func (w *world) denyRules(folder string) []any {
 
 func (w *world) setBusy(folder string, busy bool) {
 	w.busy[folder] = busy
-	w.c.Publish(facts.SetBusy(facts.BusySessions, folder, busy))
+	w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(folder), busy))
 	w.h.Settle()
 }
 
 func (w *world) restartNow(folder string) {
-	w.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: "apply", Now: true})
+	w.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: "apply", Now: true})
 	w.h.Settle()
 }
 
@@ -203,7 +252,7 @@ func argAfter(args []string, a string) (string, bool) {
 func (w *world) service(folder string) ipc.ServiceProc {
 	w.t.Helper()
 	for _, s := range w.h.Keeper.Services() {
-		if s.Folder == folder {
+		if s.Name == folder {
 			return s
 		}
 	}

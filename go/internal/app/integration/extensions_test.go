@@ -1,10 +1,16 @@
 package integration
 
 import (
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"nestbox/internal/api"
+	"nestbox/internal/ipc"
 )
 
 // The user adds the example extension and lets the sessions of one folder
@@ -68,9 +74,56 @@ func TestAnExtensionsActionRunsOnlyInTheFoldersTheUserNamed(t *testing.T) {
 		}
 	}
 	for _, f := range []string{"entry", "web"} {
-		if b, err := os.ReadFile(m.data("run", "nests", f, "settings.json")); err != nil || !strings.Contains(string(b), `"mcp__plugin_nestbox_nestbox__ext_*"`) {
+		if b, err := os.ReadFile(m.data("run", "services", ipc.Folder(f).Kind, f, "settings.json")); err != nil || !strings.Contains(string(b), `"mcp__plugin_nestbox_nestbox__ext_*"`) {
 			t.Errorf("the service settings of %s have no rule for the extensions' tools: %v", f, err)
 		}
 	}
+	// The warden says what the user chose, and a command of the extension runs.
+	var listed struct {
+		Rows []struct {
+			Name    string
+			Choices struct {
+				Settings map[string]any
+				Sessions map[string]struct {
+					All     bool
+					Folders []string
+				}
+			}
+		}
+	}
+	r := m.command("extensions", "--json")
+	if err := json.Unmarshal([]byte(r.stdout), &listed); err != nil || r.code != 0 || len(listed.Rows) != 1 || listed.Rows[0].Name != "notes" ||
+		listed.Rows[0].Choices.Settings["dir"] != filepath.Join(m.home, "my notes") || !slices.Equal(listed.Rows[0].Choices.Sessions["add"].Folders, []string{"web"}) {
+		t.Errorf("the list: exit %d, %v\n%s%s", r.code, err, r.stdout, r.stderr)
+	}
+	if r := m.command("notes", "list", "-q"); r.code != 0 || r.stdout != "venue\n" {
+		t.Errorf("a command of the extension: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	// A session that the user opened by hand: its commands ask, and act in the folder allowed alone.
+	inHand := func(dir, line string) (string, int) {
+		cmd := exec.Command("/bin/sh", "-c", line+"; exit $?") // more than one command, so that the shell stays
+		cmd.Args[0], cmd.Env, cmd.Dir = "claude", append(m.p.env(m.home), "NB="+m.p.executable()), dir
+		out, _ := cmd.CombinedOutput()
+		return string(out), cmd.ProcessState.ExitCode()
+	}
+	if out, code := inHand(m.home, `"$NB" notes list -q`); code != 0 || out != "venue\n" {
+		t.Errorf("a query of a session opened by hand: exit %d\n%s", code, out)
+	}
+	if out, code := inHand(m.home, `"$NB" notes add x --title y`); code != api.ExitNotAllowed || !strings.Contains(out, "opened outside the folders nestbox lists") {
+		t.Errorf("an action of a session opened by hand: exit %d\n%s", code, out)
+	}
+	if out, code := inHand(project, `"$NB" notes add byhand --title y`); code != 0 {
+		t.Errorf("an action of one in the folder: exit %d\n%s", code, out)
+	}
 	m.stopSystemService()
+
+	// Without nestbox running the extension's commands say so, and the help shows the rest.
+	for _, args := range [][]string{{"notes", "list"}, {"help", "notes"}, {"extensions"}} {
+		if r := m.command(args...); r.code != api.ExitWardenDown || r.stdout != "" || !strings.Contains(r.stderr, "background process is not running") {
+			t.Errorf("%q with nestbox stopped: exit %d\n%s%s", args, r.code, r.stdout, r.stderr)
+		}
+	}
+	if r := m.command("help"); r.code != 0 || !strings.Contains(r.stdout, "\nExtensions: shown once nestbox runs.\n") {
+		t.Errorf("the help with nestbox stopped: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
 }

@@ -8,12 +8,12 @@ import (
 )
 
 func TestReleaseInfoIsReadLeniently(t *testing.T) {
-	b, err := json.Marshal(Declared("0.4.1", "2.1.300"))
+	b, err := json.Marshal(Declared("0.5.0", "2.1.300"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	i, err := ParseInfo(b, "0.4.1")
-	if err != nil || !reflect.DeepEqual(i, Declared("0.4.1", "2.1.300")) {
+	i, err := ParseInfo(b, "0.5.0")
+	if err != nil || !reflect.DeepEqual(i, Declared("0.5.0", "2.1.300")) {
 		t.Fatalf("%+v, %v", i, err)
 	}
 	later := `{"schema":1,"version":"0.5.0","minimum_compatible":"0.5.0","converts_from":"0.4.1","reads":{"database":2,"new":7},

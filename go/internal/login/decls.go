@@ -18,19 +18,35 @@ const Name = "login"
 // Fixed values.
 const (
 	// readInterval is the time between two regular reads of the login.
+	//
+	//nestbox:fixed login_read_interval
 	readInterval = time.Hour
-	// recheckInterval is the time between reads after a read failed and
-	// while the login is invalid.
-	recheckInterval = 60 * time.Second
+	// textInterval is the time between two reads of the text that alone gives the
+	// earlier end of the login's window.
+	//
+	//nestbox:fixed login_text_interval
+	textInterval = time.Hour
+	// freshFor: a read of the login younger than this is not asked for again by a
+	// query that goes by the account in use.
+	//
+	//nestbox:fixed login_fresh_for
+	freshFor = 10 * time.Second
+	// queryWait is how long such a query waits at most for the read.
+	//
+	//nestbox:fixed login_query_wait
+	queryWait = 2 * time.Second
 	// renewalCodeWait is how long a started renewal waits for its code.
+	//
+	//nestbox:fixed renewal_code_wait
 	renewalCodeWait = 15 * time.Minute
 	// urlWait bounds the wait for the login URL of a renewal.
 	urlWait = 60 * time.Second
 	// readTimeout bounds one read worker: two short Claude Code commands.
 	readTimeout = 75 * time.Second
-	// codeWorkerTimeout bounds the worker that hands over the code, waits
-	// for the login command's end (90 s inside claudecli) and reads again.
-	codeWorkerTimeout = 3 * time.Minute
+	// codeWorkerTimeout bounds the worker that reads the login where a service was
+	// started meanwhile, hands over the code, waits for the login command's end
+	// (90 s inside claudecli) and reads the login again.
+	codeWorkerTimeout = 4 * time.Minute
 	// usageReadWait bounds how long a renewal's start waits for a usage
 	// read under way to end.
 	usageReadWait = 90 * time.Second
@@ -83,17 +99,20 @@ var (
 	codeAccountChanged = events.Define("account_changed", events.Action, events.Brief("account changed"),
 		events.Says("", "Logged in to a different account; the services use it from their next start.",
 			"If intended, acknowledge this; otherwise run 'nestbox login renew' to log in again."),
-		events.Doc("The logged-in account differs from the one recorded; the services use the new account from their next start, and nothing stops now. Acknowledge it if the change is intended, which records the new account; otherwise run nestbox login renew. It closes when acknowledged or when the recorded account is logged in again."))
+		events.Says("folders", "Logged in to a different account, not yet used in {folders}.",
+			"If intended, acknowledge this and run '{command}'; otherwise run 'nestbox login renew' to log in again."),
+		events.Says("back", "The earlier account is logged in again, but not yet used in {folders}.", "Run '{command}'."),
+		events.Doc("The logged-in account differs from the one recorded; the services use the new account from their next start, and nothing stops now. Acknowledge it if the change is intended, which records the new account; otherwise run nestbox login renew. It closes when acknowledged, or once the recorded account is logged in again and no service runs under another one."))
 )
 
 // Operation names; the two renewal tools have the names of their operations.
 const (
-	OpStatus     = "login_status"
-	OpRenewStart = "renew_login_start"
-	OpRenewCode  = "renew_login_code"
+	OpStatus     = "login_show"
+	OpRenewStart = "login_renew"
+	OpRenewCode  = "login_renew_code"
 	// OpRenewCancel ends the renewal that waits for its code, for a terminal
 	// whose person gave none.
-	OpRenewCancel = "renew_login_cancel"
+	OpRenewCancel = "login_renew_cancel"
 )
 
 // NoArgs are the arguments of the operations that take none.
@@ -108,39 +127,36 @@ type CodeArgs struct {
 // Window is the span in which a login ends, as Claude Code gives it; each end
 // is a time or "unknown".
 type Window struct {
-	Earlier string `json:"earlier" doc:"the earliest time" is:"time or unknown"`
-	Later   string `json:"later" doc:"the latest time" is:"time or unknown"`
+	Earlier string `json:"earlier" doc:"the earliest time" is:"time" unread:"unknown"`
+	Later   string `json:"later" doc:"the latest time" is:"time" unread:"unknown"`
 }
 
 // Entry is one login in use, as status shows it in host.logins.
 type Entry struct {
-	State          string  `json:"state" doc:"valid, invalid or unknown"`
+	State          string  `json:"state" doc:"valid, invalid or unknown" unsure:"unknown"`
 	Expires        Window  `json:"expires" doc:"the span in which it ends"`
 	Source         string  `json:"source" doc:"what told it"`
-	ObservedAt     *string `json:"observed_at" doc:"when it was read" is:"time"`
+	ObservedAt     *string `json:"observed_at" as:"read_at" doc:"when it was read" is:"time"`
 	AccountChanged bool    `json:"account_changed" doc:"whether the account is another one than before"`
 }
 
-// Account is whose a login is.
-type Account struct {
-	Login        string  `json:"login" doc:"its short name, as nestbox usage gives it"`
-	Email        *string `json:"email" doc:"its e-mail address"`
-	Organization *string `json:"organization" doc:"the organisation's name"`
-}
-
 // InUse is one login in use, as the login query gives it: with whose it is,
-// which status leaves out.
+// of which status has the account alone.
 type InUse struct {
+	Account      *string `json:"account" doc:"the id of its account, the same for the same account; null when logged out or not read yet"`
+	Email        *string `json:"email" doc:"the account's e-mail address"`
+	Organization *string `json:"organization" doc:"the name of its organisation"`
 	Entry
-	Account *Account `json:"account" doc:"whose it is; null when logged out or not read yet"`
+	Login string `json:"login" doc:"its name: default for the one that all services share"`
+	// Unread are the names of what could not be read of the account.
+	Unread []string `json:"not_read,omitempty" doc:"-"`
 }
 
 // StatusReply is the login query's answer.
 type StatusReply struct {
-	Schema   int     `json:"schema" doc:"the version of this answer's form"`
-	Host     string  `json:"host" doc:"this host's name"`
-	Logins   []InUse `json:"logins" doc:"the logins in use"`
-	Renewing bool    `json:"renewing" doc:"whether a renewal is under way"`
+	Schema int     `json:"schema" doc:"the version of this answer's form"`
+	Host   string  `json:"host" doc:"this host's name"`
+	Logins []InUse `json:"logins" as:"rows" doc:"the logins in use"`
 }
 
 // StartReply is a started renewal: the URL to log in at and until when its
@@ -212,6 +228,9 @@ CREATE TABLE login_accounts (
 	organization TEXT NOT NULL,
 	read_at INTEGER NOT NULL
 );`},
+	// Which login was read, by its config folder: the one that all services share.
+	{Version: 3, SQL: `
+ALTER TABLE login_reads ADD COLUMN login TEXT NOT NULL DEFAULT 'default';`},
 }
 
 var schemaObject = json.RawMessage(`{"type":"object","properties":{}}`)
@@ -232,14 +251,14 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "End the renewal that waits for its code, when whoever started it gives none; the earlier login stays."},
 	)
 	d.Tool(
-		decl.Tool{Name: OpRenewStart, Op: OpRenewStart, Confirm: decl.NoConfirm, Group: "login", Schema: schemaObject,
+		decl.Tool{Name: OpRenewStart, Op: OpRenewStart, Command: "login renew", Confirm: decl.NoConfirm, Group: "login", Schema: schemaObject,
 			Description: "Start renewing the host's Claude login and get the URL to log in at in a browser."},
-		decl.Tool{Name: OpRenewCode, Op: OpRenewCode, Confirm: decl.NoConfirm, Group: "login",
+		decl.Tool{Name: OpRenewCode, Op: OpRenewCode, Alone: "nestbox login renew asks for the code itself", Confirm: decl.NoConfirm, Group: "login",
 			Description: "Finish renewing the host's Claude login with the code the login page showed.",
 			Schema:      json.RawMessage(`{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}`)},
 	)
 	d.Command(
-		decl.Command{Name: "login", JSON: StatusReply{}, Brief: "show the login state",
+		decl.Command{Name: "login", JSON: StatusReply{}, Schema: 3, Verbose: []string{"rows.login", "rows.source"}, Brief: "show the login state",
 			Examples: []decl.Example{
 				{Line: "nestbox login", Doc: "See whether the login is valid, whose it is and when it ends."},
 			},
@@ -253,7 +272,9 @@ func (*Module) Declare(d *decl.Decl) {
 			},
 			Details: "It works over SSH too: open the URL in a browser on any device. The code has to be given within 15 " +
 				"minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running " +
-				"service restarts once, when it is idle, to use the new login.\n\n" +
+				"service restarts once, when it is idle, to use the new login. A service of another account than the " +
+				"new login's is not restarted, and the renewal names its folder.\n\n" +
+				"While a new nestbox is on trial or being switched to, the renewal begins once that has ended.\n\n" +
 				"If the renewal fails, the earlier login is put back, except where the macOS keychain holds it: there it " +
 				"cannot be copied first.",
 			Synopsis: "nestbox login renew", Kind: decl.CommandAction,
@@ -270,38 +291,40 @@ func (*Module) Declare(d *decl.Decl) {
 func (r StatusReply) Rows() [][2]string {
 	var rows [][2]string
 	for _, e := range r.Logins {
-		expires := StateUnknown
-		if e.Expires.Earlier != StateUnknown && e.Expires.Earlier != "" {
-			expires = "between " + windowTime(e.Expires.Earlier) + " and " + windowTime(e.Expires.Later)
-		}
 		rows = append(rows, [2]string{"Login", e.State})
-		if a := accountText(e.Account, e.AccountChanged); a != "" {
+		if a := accountText(e); a != "" {
 			rows = append(rows, [2]string{"Account", a})
 		}
-		rows = append(rows, [2]string{"Expires", expires})
-	}
-	if r.Renewing {
-		rows = append(rows, [2]string{"Renewal", "under way"})
+		rows = append(rows, [2]string{"Expires", expiresText(e.Expires)})
 	}
 	return rows
 }
 
+// expiresText is the span in which a login ends: "unknown" where neither end could be
+// read, and none ("") for a login that has no end, such as one that is logged out.
+func expiresText(w Window) string {
+	if w.Earlier == w.Later && (w.Earlier == "" || w.Earlier == StateUnknown) {
+		return w.Earlier
+	}
+	return "between " + windowTime(w.Earlier) + " and " + windowTime(w.Later)
+}
+
 // accountText is whose a login is in a line, and that it changed: the address,
 // the organisation unless its name says the address again, as that of a
-// person's own account does, and the short name. "" when there is nothing.
-func accountText(a *Account, changed bool) string {
+// person's own account does, and the account's id. "" when there is nothing.
+func accountText(e InUse) string {
 	s := ""
-	if a != nil {
-		if s = a.Login; a.Email != nil {
-			who := *a.Email
-			if o := a.Organization; o != nil && !strings.Contains(strings.ToLower(*o), strings.ToLower(who)) {
+	if e.Account != nil {
+		if s = *e.Account; e.Email != nil {
+			who := *e.Email
+			if o := e.Organization; o != nil && !strings.Contains(strings.ToLower(*o), strings.ToLower(who)) {
 				who += ", " + *o
 			}
-			s = who + " (" + a.Login + ")"
+			s = who + " (" + *e.Account + ")"
 		}
 	}
 	switch {
-	case !changed:
+	case !e.AccountChanged:
 		return s
 	case s == "":
 		return "changed"
@@ -323,7 +346,7 @@ func (r StartReply) Text() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "The renewal has begun. Open this URL in a browser and log in with the Claude account nestbox's services use:\n%s\n\n", r.URL)
 	fmt.Fprintf(&b, "The page then shows a code: hand it to %s before %s; after that the renewal is cancelled by itself and the earlier login stays. "+
-		"Once renewed, each service restarts once when it is idle; no session is interrupted.", OpRenewCode, r.Until)
+		"Once renewed, each service of the same account restarts once when it is idle; no session is interrupted.", OpRenewCode, r.Until)
 	if r.Note != "" {
 		b.WriteString("\n\n" + r.Note)
 	}
@@ -332,7 +355,7 @@ func (r StartReply) Text() string {
 
 func renderStatus(reply json.RawMessage, out decl.Out) error {
 	var r StatusReply
-	if err := json.Unmarshal(reply, &r); err != nil {
+	if err := decl.ReadAnswer(reply, &r); err != nil {
 		return err
 	}
 	out.Fields(r.Rows())

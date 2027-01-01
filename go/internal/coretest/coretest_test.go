@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/whenidle"
@@ -34,13 +35,13 @@ func (s *sample) Start(c core.Core) error {
 	s.c = c
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe = "/c/claude" }))
 	c.Handle("sample_restart", func(call *core.Call) {
-		c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Restart, Reason: "requested"})
+		c.Services().WhenIdle(ipc.Folder("web"), whenidle.Action{Kind: whenidle.Restart, Reason: "requested"})
 		call.Reply(struct{}{})
 	})
 	var check func()
 	check = func() {
 		s.checks++
-		if srv, ok := c.Facts().Service("web"); ok && srv.State == ipc.StateStopped {
+		if srv, ok := c.Facts().Service(ipc.Folder("web")); ok && srv.State == ipc.StateStopped {
 			c.Emit(codeSample, events.Occurrence{Folder: "web", What: "web is stopped"})
 		} else {
 			c.Resolve(codeSample, "web", "")
@@ -64,13 +65,13 @@ func TestTheHarnessRunsAModuleAgainstTheFakeKeeperAndClock(t *testing.T) {
 	if s.checks != 11 {
 		t.Fatalf("%d checks in five minutes", s.checks)
 	}
-	h.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	h.Advance(30 * time.Second)
 	if ev := h.EventsOf("sample_down"); len(ev) != 1 || ev[0].State != "open" {
 		t.Fatalf("events %+v", ev)
 	}
 	sessions := s.c // the sample stands in for the busy source too
-	sessions.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	sessions.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
 	if r := h.Call(coretest.Terminal(), true, "sample_restart", nil); !r.OK {
 		t.Fatalf("%+v", r)
 	}
@@ -78,9 +79,9 @@ func TestTheHarnessRunsAModuleAgainstTheFakeKeeperAndClock(t *testing.T) {
 		t.Fatal("restarted while busy")
 	}
 	h.Restart()
-	s.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+	s.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), false))
 	h.Settle()
-	if m, ok := h.Keeper.Last(ipc.TypeRestart); !ok || m.Folder != "web" {
+	if m, ok := h.Keeper.Last(ipc.TypeRestart); !ok || m.Name != "web" {
 		t.Fatal("the waiting restart was lost over the warden restart")
 	}
 	h.Advance(30 * time.Second)
@@ -95,7 +96,7 @@ func TestTheFakeKeeperKeepsItsStateAndAnswersLikeTheKeeper(t *testing.T) {
 		t.Fatal("no hello")
 	}
 	specs, _, _ := h.Keeper.State()
-	if _, ok := specs["entry"]; !ok {
+	if _, ok := specs[ipc.Folder("entry")]; !ok {
 		t.Fatalf("specs %v", specs)
 	}
 	h.Advance(30 * time.Second)
@@ -110,11 +111,11 @@ func TestTheFakeKeeperKeepsItsStateAndAnswersLikeTheKeeper(t *testing.T) {
 func TestTheFakeClaudeAndProcAnswerFromTheirFields(t *testing.T) {
 	h := coretest.New(t, coretest.Options{NoKeeper: true})
 	v, err := h.Claude.Version(t.Context())
-	if err != nil || v.String() != "2.1.330" {
+	if err != nil || v.String() != "2.1.350" {
 		t.Fatalf("%v %v", v, err)
 	}
-	h.Claude.SetVersion("2.1.331")
-	if _, err := h.Claude.Verify(t.Context(), v); err == nil {
+	h.Claude.SetVersion("2.1.351")
+	if err := claudecheck.Verify(t.Context(), h.Claude, v, nil); err == nil {
 		t.Fatal("verified the wrong version")
 	}
 	h.Proc.Signal(9, 15)
@@ -127,14 +128,14 @@ func TestTheFakeKeeperAnswersOutputWithWhereEachRunBegins(t *testing.T) {
 	k := coretest.NewFakeKeeper(t)
 	rec := &outputRecorder{}
 	k.Attach(rec)
-	if err := k.Send(ipc.Message{Type: ipc.TypeSetState, Specs: []ipc.LaunchSpec{{Folder: "a", Exe: "/x"}}}); err != nil {
+	if err := k.Send(ipc.Message{Type: ipc.TypeSetState, Specs: []ipc.LaunchSpec{{Service: ipc.Folder("a"), Exe: "/x"}}}); err != nil {
 		t.Fatal(err)
 	}
 	k.Output("a", "first run\n", "")
 	first := k.PID("a")
 	k.Exit("a", 1)
 	k.Output("a", "second run\n", "oops\n")
-	if err := k.Send(ipc.Message{Type: ipc.TypeGetOutput, ID: "o1", Folder: "a"}); err != nil {
+	if err := k.Send(ipc.Message{Type: ipc.TypeGetOutput, ID: "o1", Service: ipc.Folder("a")}); err != nil {
 		t.Fatal(err)
 	}
 	var out *ipc.Message
@@ -154,3 +155,49 @@ func TestTheFakeKeeperAnswersOutputWithWhereEachRunBegins(t *testing.T) {
 type outputRecorder struct{ got []ipc.Message }
 
 func (r *outputRecorder) KeeperMessage(m ipc.Message) { r.got = append(r.got, m) }
+
+// receiver keeps what the keeper says.
+type receiver []ipc.Message
+
+func (r *receiver) KeeperMessage(m ipc.Message) { *r = append(*r, m) }
+
+// Health checks that are the same are read once; whatever differs from the one before, in
+// the check or in its answer, is passed on as it is, and each keeps its own ids.
+func TestAHealthCheckThatDiffersIsPassedOnAsItIs(t *testing.T) {
+	k := coretest.NewFakeKeeper(t)
+	var got receiver
+	k.Attach(&got)
+	ask := func(m ipc.Message) (sent, answer ipc.Message) {
+		t.Helper()
+		m.Type, m.V = ipc.TypeHealth, ipc.ProtocolVersion
+		if err := k.Send(m); err != nil {
+			t.Fatal(err)
+		}
+		sent, _ = k.Last(ipc.TypeHealth)
+		return sent, got[len(got)-1]
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		if sent, answer := ask(ipc.Message{ID: id, CID: "of " + id}); sent.ID != id || answer.Type != ipc.TypeHealthReply || answer.ID != id || answer.CID != "of "+id || len(answer.Services) != 0 {
+			t.Errorf("%s: %+v, answered %+v", id, sent, answer)
+		}
+	}
+	if sent, _ := ask(ipc.Message{ID: "d", Mode: ipc.StopNow}); sent.Mode != ipc.StopNow {
+		t.Errorf("what the check says is lost: %+v", sent)
+	}
+	if sent, _ := ask(ipc.Message{ID: "e"}); sent.Mode != "" {
+		t.Errorf("the next one has it still: %+v", sent)
+	}
+	k.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 7})
+	_, answer := ask(ipc.Message{ID: "f"})
+	if len(answer.Services) != 1 || answer.Services[0].PID != 7 {
+		t.Fatalf("a service that runs since: %+v", answer)
+	}
+	answer.Services[0].PID = 8 // of whoever got it
+	if _, answer = ask(ipc.Message{ID: "g"}); answer.Services[0].PID != 7 {
+		t.Errorf("what one reader changed reaches the next: %+v", answer)
+	}
+	k.Version = "2.0.0"
+	if _, answer = ask(ipc.Message{ID: "h"}); answer.Version != "2.0.0" {
+		t.Errorf("another version: %+v", answer)
+	}
+}

@@ -1,0 +1,189 @@
+{
+  "schema": 3,
+  "host": "studio",
+  "not_read": [],
+  "rows": [
+    {
+      "name": "notes",
+      "version": "1.2.0",
+      "state": "ok",
+      "reason": null,
+      "description": "keep short notes",
+      "source": "https://example.org/notes",
+      "in_place": false,
+      "choices": {
+        "settings": {
+          "dir": "/Users/you/notes",
+          "port": 8765,
+          "open": true,
+          "token": {
+            "set": true
+          },
+          "mode": null
+        },
+        "sessions": {
+          "add": {
+            "all": false,
+            "folders": [
+              "web"
+            ]
+          },
+          "drop": {
+            "all": false,
+            "folders": []
+          }
+        },
+        "messages": null,
+        "service": {
+          "on": true
+        },
+        "health": null,
+        "fetch": null,
+        "report": {
+          "on": true,
+          "every": "1h"
+        }
+      },
+      "commands": [
+        {
+          "name": "list",
+          "kind": "query",
+          "brief": "list the notes",
+          "disabled": null,
+          "args": [],
+          "flags": [
+            {
+              "name": "since",
+              "brief": "only those since then",
+              "type": "text",
+              "choices": []
+            }
+          ],
+          "output": {
+            "format": "tab",
+            "columns": [
+              {
+                "field": "name",
+                "head": "NAME",
+                "as": "text"
+              },
+              {
+                "field": "size",
+                "head": "SIZE",
+                "as": "bytes"
+              }
+            ]
+          }
+        },
+        {
+          "name": "add",
+          "kind": "action",
+          "brief": "add a note",
+          "disabled": null,
+          "args": [
+            {
+              "name": "text",
+              "brief": "what to keep",
+              "type": "text",
+              "choices": [],
+              "optional": false,
+              "many": true
+            }
+          ],
+          "flags": [],
+          "output": null
+        },
+        {
+          "name": "drop",
+          "kind": "action",
+          "brief": "drop a note",
+          "disabled": null,
+          "args": [
+            {
+              "name": "name",
+              "brief": "which",
+              "type": "text",
+              "choices": [],
+              "optional": false,
+              "many": false
+            }
+          ],
+          "flags": [],
+          "output": null
+        }
+      ],
+      "service": {
+        "state": "running",
+        "not_read": []
+      },
+      "health": null,
+      "page": null,
+      "messages": null,
+      "report": {
+        "last_at": "2026-12-01T09:00:00Z",
+        "reason": null
+      },
+      "fetch": null
+    },
+    {
+      "name": "relay",
+      "version": "0.4.0",
+      "state": "problem",
+      "reason": "a message could not be handed to it: no token",
+      "description": "carry messages to people",
+      "source": "/Users/you/relay",
+      "in_place": true,
+      "choices": {
+        "settings": null,
+        "sessions": null,
+        "messages": {
+          "folders": [
+            "web",
+            "docs"
+          ],
+          "deliver": null,
+          "handling": "task",
+          "task": "find out why",
+          "senders": {
+            "all": true,
+            "folders": []
+          },
+          "events": null
+        },
+        "service": null,
+        "health": null,
+        "fetch": null,
+        "report": null
+      },
+      "commands": [],
+      "service": {
+        "state": "held",
+        "not_read": []
+      },
+      "health": null,
+      "page": null,
+      "messages": {
+        "send": "what people write"
+      },
+      "report": null,
+      "fetch": null
+    },
+    {
+      "name": "torn",
+      "version": null,
+      "state": "problem",
+      "reason": "its folder /Users/you/torn is missing",
+      "description": null,
+      "source": "/Users/you/torn",
+      "in_place": true,
+      "choices": null,
+      "commands": [],
+      "service": null,
+      "health": null,
+      "page": null,
+      "messages": null,
+      "report": null,
+      "fetch": null
+    }
+  ]
+}

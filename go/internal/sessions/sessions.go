@@ -8,21 +8,26 @@
 package sessions
 
 import (
-	"nestbox/internal/sessions/files"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/records"
+	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
-	"nestbox/internal/sessions/tokens"
+	"nestbox/internal/sessions/activity"
+	"nestbox/internal/sessions/files"
+	"nestbox/internal/sessions/history"
+	"nestbox/internal/sessions/scan"
 	"nestbox/internal/store"
 )
 
@@ -50,7 +55,9 @@ type Module struct {
 	unregistered map[string]bool
 	// running marks folders with a session process under their service,
 	// as the last process scan saw them.
-	running   map[string]bool
+	running map[string]bool
+	// dead is, by the active session, since when a look at the processes finds none of it.
+	dead      map[string]time.Time
 	spoolBusy bool // a spool read is under way
 	procBusy  bool // a process scan is under way
 	rescan    bool // another scan was asked for while one ran
@@ -67,17 +74,31 @@ type Module struct {
 	// logs follow each running service's debug log; seen holds the
 	// registered sessions' processes as last seen.
 	logs map[string]*files.ServiceLog
-	seen map[string]known
+	seen map[string]scan.Known
+	// noRecord is since when Claude Code keeps no record of a session that runs.
+	noRecord map[string]time.Time
 	// arcChecked holds, for registered sessions never seen running,
 	// the newest signal at the last read of their files; copies what was
 	// read of the transcript copies; started is the module's start.
 	arcChecked map[string]time.Time
+	// askGone are the sessions of services that do not run whose logs are to be read, each
+	// from when on.
+	askGone map[string]time.Time
 	// ending holds the sessions a SessionEnd ended whose process may
 	// still run: an archive from the app runs that hook before the process
 	// ends, so the archive line is read once the process is gone.
-	ending  map[string]*session
-	copies  files.Copies
-	started time.Time
+	ending map[string]*session
+	copies files.Copies
+	// spoolAt is when the last read of the spool that worked began; quiet what was read of
+	// the transcripts of sessions without a signal.
+	spoolAt time.Time
+	// lookedAt is the same of a read whose signals could not be taken yet, and spooled the
+	// sessions that they are of.
+	lookedAt  time.Time
+	spooled   map[string]bool
+	lookAgain *core.Timer
+	quiet     scan.QuietReads
+	started   time.Time
 	// notices are the session processes last notified, by folder.
 	notices map[string]ProcessesNotice
 	// gone, held and deaths judge the process exits of the service log.
@@ -86,19 +107,16 @@ type Module struct {
 	deaths map[string][]time.Time
 	// openedAt is when a session of each folder last registered.
 	openedAt map[string]time.Time
-	// histLast holds each session's last row of the history while it is
-	// of an active session; histTimer is the next look, histBase the time
-	// the interval counts from and histPrev the last look's time.
-	histLast           map[string]histMark
-	histTimer          *core.Timer
-	histBase, histPrev time.Time
-	// tokens counts for the report of the host; it locks itself, for workers.
-	tokens tokens.Reader
+	// owners is the reading of whose the recorded sessions are.
+	owners ownersRead
+	// hist keeps the sessions history and the token count of the report.
+	hist *history.History
 }
 
 // New returns the module.
 func New(opts ...Option) *Module {
 	m := &Module{proc: proc.System()}
+	m.hist = history.New(m.historyConfig())
 	for _, o := range opts {
 		o(m)
 	}
@@ -109,8 +127,9 @@ func New(opts ...Option) *Module {
 func (*Module) Name() string { return Name }
 
 // hookEvents are the hook events the module reads.
-var hookEvents = []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "SubagentStart",
-	"SubagentStop", "Notification", "PreToolUse", "PostToolUse", "SessionEnd", "ConfigChange"}
+var hookEvents = []string{decl.HookSessionStart, decl.HookUserPromptSubmit, decl.HookStop, decl.HookStopFailure,
+	decl.HookInterrupt, decl.HookSubagentStart, decl.HookSubagentStop, decl.HookNotification, decl.HookPreToolUse,
+	decl.HookPostToolUse, decl.HookSessionEnd, decl.HookConfigChange}
 
 // Start loads the active sessions and registers the module's handlers.
 func (m *Module) Start(c core.Core) error {
@@ -120,15 +139,27 @@ func (m *Module) Start(c core.Core) error {
 	m.sessions = map[string]*session{}
 	m.handPIDs = map[string]handProcess{}
 	m.unregistered = map[string]bool{}
-	m.running = map[string]bool{}
-	m.rescan, m.logs, m.seen, m.notices = false, map[string]*files.ServiceLog{}, map[string]known{}, map[string]ProcessesNotice{}
+	m.running, m.dead = map[string]bool{}, map[string]time.Time{}
+	m.rescan, m.logs, m.seen, m.notices = false, map[string]*files.ServiceLog{}, map[string]scan.Known{}, map[string]ProcessesNotice{}
+	m.noRecord = map[string]time.Time{}
 	m.gone, m.held, m.deaths = map[string][]goneSession{}, map[string][]files.OpenLine{}, map[string][]time.Time{}
 	m.openedAt = map[string]time.Time{}
 	m.arcChecked, m.copies, m.started = map[string]time.Time{}, files.Copies{}, c.Now()
-	m.ending = map[string]*session{}
+	m.quiet, m.spoolAt, m.lookedAt, m.spooled, m.lookAgain = scan.QuietReads{}, time.Time{}, time.Time{}, nil, nil
+	m.ending, m.askGone = map[string]*session{}, map[string]time.Time{}
 	err := c.Tx(func(tx *store.Tx) error {
 		cs, err := loadSessions(tx, stateActive)
+		var removed map[string]bool
+		if len(cs) > 0 {
+			removed = m.removedFolders(tx)
+		}
 		for _, cv := range cs {
+			if removed[cv.folder] { // as an earlier version left it
+				if err := markFolderRemoved(tx, cv.folder, c.Now()); err != nil {
+					return err
+				}
+				continue
+			}
 			if cv.kind == kindHand {
 				// A session opened by hand is never live: only its
 				// record is kept, as when it is registered while the warden
@@ -163,18 +194,26 @@ func (m *Module) Start(c core.Core) error {
 		c.On(core.OnHandSignal(ev, core.Observe, m.onHandSignal))
 	}
 	c.On(core.OnFact(facts.FactEnabled, core.Judge, func(facts.Change) { m.judge() }))
-	c.On(core.OnFact(facts.FactService, core.Observe, m.onService))
-	c.On(core.OnFact(facts.FactPluginHealthy, core.Judge, func(facts.Change) { m.judge() }))
+	c.On(core.OnService(facts.FactService, decl.HoldsSessions, core.Observe, m.onService))
+	c.On(core.OnService(facts.FactPluginHealthy, decl.HoldsSessions, core.Judge, func(facts.Change) { m.judge() }))
 	c.On(core.OnFact(facts.FactKeeper, core.Observe, func(facts.Change) { m.readSpool() }))
+	c.On(core.OnFact(facts.FactSwitch, core.Observe, func(facts.Change) { m.readSpool() })) // not read before a new version has passed
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Observe, m.onFolderRemoved))
 	c.Contribute(core.SessionReader(m.readRecords))
 	c.Contribute(core.TalkReader(readTalks))
+	c.Contribute(core.HandReader(m.handSession))
+	c.Contribute(core.SessionBook(book{m}))
+	c.On(core.OnNotify(core.NotifySessionOpened, core.Observe, func(any) { m.readSpool(); m.judge() }))
+	c.On(core.OnNotify(core.NotifySessionGone, core.Observe, m.onSessionGone))
+	c.On(core.OnNotify(core.NotifyOthersGiven, core.Observe, m.onOthersGiven))
+	c.On(core.OnNotify(core.NotifySessionOpening, core.Observe, func(any) { m.judge() }))
+	c.At(c.Now(), core.Observe, "sessions_background", m.endUnknown)
 	c.Handle(OpList, m.list)
 	c.Handle(OpOpened, m.listOpened)
 	c.Handle(OpWhoami, m.whoami)
-	c.Handle(OpHistory, m.history)
+	c.Handle(OpHistory, m.hist.Answer)
 	c.Contribute(core.StatusPart(m.status))
-	c.Contribute(core.TokenCounter(m.countTokens))
+	c.Contribute(core.TokenCounter(m.hist.CountTokens))
 	c.Contribute(core.ImpactPart(m.impact))
 	for _, cv := range m.sessions {
 		m.publish(cv, "")
@@ -184,7 +223,8 @@ func (m *Module) Start(c core.Core) error {
 	m.scanProcesses()
 	c.At(c.Now().Add(spoolScanInterval), core.Observe, "sessions_spool", m.spoolTick)
 	c.At(c.Now().Add(processScanInterval), core.Observe, "sessions_processes", m.processTick)
-	m.startHistory()
+	m.hist.Start(c)
+	m.startOwners()
 	return nil
 }
 
@@ -205,7 +245,7 @@ func (m *Module) onSignal(s core.Signal) {
 		return
 	}
 	now := m.c.Now()
-	sig := readSignal(s.Event, s.At, s.Payload)
+	sig := activity.ReadSignal(s.Event, s.At, s.Payload)
 	var hookTitle string
 	err := m.c.Tx(func(tx *store.Tx) error {
 		if s.ID != "" {
@@ -217,35 +257,59 @@ func (m *Module) onSignal(s core.Signal) {
 		if err != nil {
 			return err
 		}
-		users := hooktext.FromUserAfter(sig.Prompt, cv.tr.Box == boxAnswered || cv.tr.Box == boxShown)
-		cv.tr = apply(cv.tr, sig, now)
-		signalledAfterRun(cv, signalTime(sig, now))
+		if cv == nil || cv.state == stateFolderRemoved {
+			return nil // it is about to be stopped, or has been: its last hooks come after the removal
+		}
+		late := lateSignal(cv, s.Event, activity.SignalTime(sig, now))
+		users := hooktext.FromUserAfter(sig.Prompt, cv.tr.Box == activity.BoxAnswered || cv.tr.Box == activity.BoxShown)
+		cv.tr = activity.Apply(cv.tr, sig, now)
+		runEnded := cv.tr.RunEndedAt
+		signalledAfterRun(cv, activity.SignalTime(sig, now))
+		if activity.SignalTime(sig, now).After(m.dead[cv.id]) { // of a process since
+			delete(m.dead, cv.id)
+		}
 		if sig.SessionID != "" {
 			cv.localID = sig.SessionID
 		}
 		if sig.Transcript != "" {
 			cv.transcript = sig.Transcript
 		}
+		if cv.tr.BackendGone = cv.tr.BackendGone && late; late {
+			cv.tr = activity.Gone(cv.tr, now)
+		}
 		switch {
+		case late:
 		case s.Event == "SessionEnd" && sig.Reason != "clear" && sig.Reason != "resume":
 			cv.state = stateEnded
-			cv.endedAt = signalTime(sig, now)
+			cv.endedAt = activity.SignalTime(sig, now)
+			cv.tr.AtStop = runEnded.IsZero() || endsWithRun(cv, runEnded)
+			m.stopFollows(cv.folder)
 			m.ending[cv.id] = cv
 		case cv.state != stateActive:
 			cv.state = stateActive // a resumed session
 			delete(m.ending, cv.id)
 		}
+		var read int64 // where the transcript ends that the title is read from
+		if s.Event == "SessionStart" || s.Event == "UserPromptSubmit" {
+			read = files.End(cv.transcript)
+		}
 		m.followTitle(cv, s.Event)
+		if titleEvents[s.Event] {
+			followOwner(cv)
+		}
 		if s.Event == "Stop" || s.Event == "StopFailure" {
 			m.stopContext(cv)
 		}
-		hookTitle = m.titles(cv, s.Event, sig, users)
+		if hookTitle = m.titles(cv, s.Event, sig, users); hookTitle != "" {
+			n := &cv.tr.Named
+			n.Gave, n.In, n.From = hookTitle, cv.transcript, read
+		}
 		m.settle(cv)
 		switch s.Event {
 		case "UserPromptSubmit":
 			switch {
 			case users:
-				m.said(cv, sig.Prompt, signalTime(sig, now))
+				m.said(cv, sig.Prompt, activity.SignalTime(sig, now))
 			case hooktext.FromSession(sig.Prompt):
 				m.c.Publish(facts.SetReadOthers(cv.id, true))
 			}
@@ -383,7 +447,7 @@ func (cv *session) recount() {
 // fromUser reports whether a prompt in a session opened by hand is the user
 // speaking. Nothing is kept of such a session between its signals, so one that
 // only a later record would tell stays counted.
-func fromUser(sig hookSignal, transcript string) bool {
+func fromUser(sig activity.HookSignal, transcript string) bool {
 	if !hooktext.FromUser(sig.Prompt) || transcript == "" || sig.Prompt == "" {
 		return hooktext.FromUser(sig.Prompt)
 	}
@@ -391,10 +455,14 @@ func fromUser(sig hookSignal, transcript string) bool {
 	return !system
 }
 
-// session finds the session, registering it when it is new.
+// session finds the session, registering it when it is new; nil for one of a folder that
+// was removed.
 func (m *Module) session(tx *store.Tx, id, folder string, now time.Time) (*session, error) {
 	if cv := m.sessions[id]; cv != nil {
 		return cv, nil
+	}
+	if m.removedFolders(tx)[folder] {
+		return nil, nil
 	}
 	cv, err := loadSession(tx, id)
 	if err != nil || cv != nil {
@@ -405,23 +473,26 @@ func (m *Module) session(tx *store.Tx, id, folder string, now time.Time) (*sessi
 		return nil, err
 	}
 	cv = &session{id: id, folder: folder, seq: seq, kind: kindService, state: stateActive, created: now,
-		address: m.c.Host() + "/" + folder + "/" + strconv.Itoa(seq), tr: track{Activity: Idle}}
+		address: m.c.Host() + "/" + folder + "/" + strconv.Itoa(seq), tr: activity.Track{Activity: activity.Idle}}
 	m.opened(folder)
 	m.c.Log().Info("sessions.register", "a session registered", "session", id, "folder", folder,
 		"address", cv.address)
 	return cv, nil
 }
 
-// titles gives the title for the hook now handled, by Claude Code's
-// version: the short address at session start, the short address and the
-// first words of the message on the user's first prompt; users tells whether
-// the prompt is the user's.
-func (m *Module) titles(cv *session, event string, sig hookSignal, users bool) string {
-	if !m.hookTitles(cv.folder) {
-		return ""
-	}
+// titles gives the title for the hook now handled: the short address at
+// session start, the short address and the first words of the message on the
+// user's first prompt; users tells whether the prompt is the user's. A title of the
+// user's that one of these was written over is given back at each of the two until it
+// stands.
+func (m *Module) titles(cv *session, event string, sig activity.HookSignal, users bool) string {
 	short := cv.folder + "/" + strconv.Itoa(cv.seq)
 	switch {
+	case cv.kind == kindBackground: // it was given its title when it was opened
+		cv.titled = true
+		return ""
+	case cv.tr.Named.Back != "" && (event == "SessionStart" || event == "UserPromptSubmit"):
+		return cv.tr.Named.Back
 	case event == "SessionStart" && !cv.titled:
 		cv.title = short
 		return short
@@ -430,6 +501,7 @@ func (m *Module) titles(cv *session, event string, sig hookSignal, users bool) s
 		if w := firstWords(sig.Prompt, titleFirstWords); w != "" {
 			short += " " + w
 		}
+		cv.tr.Named.Ours = short
 		cv.title = short
 		return short
 	}
@@ -452,68 +524,70 @@ func (m *Module) followTitle(cv *session, event string) {
 	if cv.transcript == "" || !titleEvents[event] {
 		return
 	}
-	t := files.LatestTitle(cv.transcript)
-	if t == "" || m.ownTitle(cv, t) {
+	m.settleTitle(cv)
+	m.keepTitle(cv, files.LatestTitle(cv.transcript))
+}
+
+// settleTitle finds out whether the title that a hook's answer gave last was written over
+// one that the user gave while the hook ran. That one is the session's title then, and
+// goes back into the session with the next hook that can name it.
+func (m *Module) settleTitle(cv *session) {
+	n := &cv.tr.Named
+	if n.Gave == "" {
 		return
 	}
+	own := func(t string) bool { return t == n.Ours || t == n.Over || m.startTitle(cv, t) }
+	users, over := files.GivenBefore(n.In, n.From, n.Gave, own)
+	switch {
+	case !over:
+	case users == "":
+		*n = activity.Named{Ours: n.Ours}
+	default:
+		cv.title, cv.titled = users, true
+		*n = activity.Named{Ours: n.Ours, Back: users, Over: n.Gave}
+	}
+}
+
+// keepTitle takes the newest title of a transcript unless it is nestbox's, and reports
+// whether it was taken.
+func (m *Module) keepTitle(cv *session, t string) bool {
+	n := &cv.tr.Named
+	if t != "" && t == n.Back && n.Gave == "" { // the user gave it again
+		n.Back, n.Over = "", ""
+	}
+	if t == "" || m.ownTitle(cv, t) {
+		return false
+	}
 	cv.title, cv.titled = t, true
+	n.Back, n.Over = "", ""
+	return true
 }
 
 // takeTitle takes a title read from a live session's transcript outside a
 // hook signal by the rule followTitle keeps, saves and publishes it, and
 // reports whether it was taken.
 func (m *Module) takeTitle(cv *session, t string) bool {
-	if t == "" || m.ownTitle(cv, t) {
+	if !m.keepTitle(cv, t) {
 		return false
 	}
-	cv.title, cv.titled = t, true
 	m.save(cv)
 	m.publish(cv, "")
 	return true
 }
 
-// ownTitle reports whether a transcript's title is the session's stored
-// one or one nestbox gave it: its start title, or the service's name or
-// name prefix, which a session the service creates may carry.
+// ownTitle reports whether a transcript's title is the session's stored one or one that
+// nestbox gave it.
 func (m *Module) ownTitle(cv *session, t string) bool {
+	n := cv.tr.Named
+	return t == cv.title || t == n.Ours || t == n.Gave || t == n.Over || m.startTitle(cv, t)
+}
+
+// startTitle reports whether a title is what the session starts with: its short address, or
+// the service's name or name prefix, which a session the service creates may carry.
+func (m *Module) startTitle(cv *session, t string) bool {
 	host := m.c.Host()
-	return t == cv.title || t == cv.folder+"/"+strconv.Itoa(cv.seq) || t == core.ServiceName(host, cv.folder) ||
-		strings.HasPrefix(t, host+"-"+cv.folder)
+	return t == cv.folder+"/"+strconv.Itoa(cv.seq) || t == core.ServiceName(host, cv.folder) || strings.HasPrefix(t, host+"-"+cv.folder)
 }
-
-// hookTitles reports whether the folder's Claude Code takes titles from
-// hooks.
-func (m *Module) hookTitles(folder string) bool {
-	v, err := claudecli.ParseVersion(m.c.Facts().ClaudeVersion(folder))
-	if err != nil {
-		return false
-	}
-	min, _ := claudecli.ParseVersion(hookTitleVersion)
-	return !v.Less(min)
-}
-
-// autoMode reports whether the folder's service starts sessions in auto
-// mode, from the launch specification the keeper holds: only there is a
-// session asked to set its title, as in other modes each change would
-// need the user's approval.
-func (m *Module) autoMode(folder string) bool {
-	sp, ok := m.c.Facts().Spec(folder)
-	if !ok {
-		return false
-	}
-	for i, a := range sp.Args {
-		if a == "--permission-mode" && i+1 < len(sp.Args) {
-			return sp.Args[i+1] == autoPermissionMode
-		}
-		if v, ok := strings.CutPrefix(a, "--permission-mode="); ok {
-			return v == autoPermissionMode
-		}
-	}
-	return false
-}
-
-// autoPermissionMode is the name of Claude Code's auto permission mode.
-const autoPermissionMode = "auto"
 
 // firstWords is the message's first words within max characters, cut at a
 // word's end where it can be.
@@ -530,10 +604,19 @@ func firstWords(msg string, max int) string {
 	return strings.TrimSpace(cut)
 }
 
+// onOthersGiven marks the turn of a session into which nestbox brought others' messages,
+// as one in which the session reads them itself.
+func (m *Module) onOthersGiven(session any) {
+	if id, _ := session.(string); m.sessions[id] != nil {
+		m.c.Publish(facts.SetReadOthers(id, true))
+	}
+}
+
 // readerTools are the tools whose answer carries other sessions' text:
-// nestbox's own by name, and Remote Control's reads of other sessions.
-var readerTools = map[string]bool{"list_sessions": true, "search_sessions": true, "sessions_history": true, "events_list": true,
-	"status": true, "inbox_list": true, "inbox_read": true, "inbox_claim": true, "blocked_read": true}
+// nestbox's own by name, and Remote Control's reads of other sessions. The status is
+// none: of a session it has at most the title of one that waits for the user.
+var readerTools = map[string]bool{"sessions_list": true, "sessions_history": true, "events_list": true,
+	"inbox_list": true, "inbox_read": true, "inbox_claim": true, "blocked_read": true}
 
 // nestboxToolPrefix is the full name's prefix of nestbox's tools.
 const nestboxToolPrefix = "mcp__plugin_nestbox_nestbox__"
@@ -553,18 +636,21 @@ func (m *Module) publish(cv *session, hookTitle string) {
 		return
 	}
 	m.c.Publish(facts.SetSession(cv.id, &facts.Session{ID: cv.id, Folder: cv.folder, Address: cv.address,
-		Title: cv.title, HookTitle: hookTitle, AskTitle: !m.hookTitles(cv.folder) && !cv.titled && m.autoMode(cv.folder)}))
+		Title: cv.title, HookTitle: hookTitle, Background: cv.kind == kindBackground}))
 }
 
 // sessionBusy reports whether a session is busy at now, and when that
 // may change without a signal (zero for never).
 func (m *Module) sessionBusy(cv *session, now time.Time) (bool, time.Time) {
 	t := cv.tr
-	if busyActivity(t.Activity) {
-		if t.boxStands() && len(t.Running()) == 0 {
+	if !m.noProcess(cv.id).IsZero() {
+		return false, time.Time{} // nothing runs in it, and nobody looks at its transcript copy any more
+	}
+	if activity.BusyActivity(t.Activity) {
+		if t.BoxStands() && len(t.Running()) == 0 {
 			return false, time.Time{} // nestbox's own question holds nothing up
 		}
-		if t.Activity == Waiting {
+		if t.Activity == activity.Waiting {
 			return true, time.Time{}
 		}
 		end := t.LastSignalAt
@@ -573,7 +659,7 @@ func (m *Module) sessionBusy(cv *session, now time.Time) (bool, time.Time) {
 		}
 		return true, end.Add(keyTurnTimeout.Get(m.c.Settings()))
 	}
-	if t.Activity == Unknown {
+	if t.Activity == activity.Unknown {
 		return true, time.Time{}
 	}
 	if t.ActivityBy == "Stop" || t.ActivityBy == "StopFailure" {
@@ -606,27 +692,61 @@ func (m *Module) sessionBusy(cv *session, now time.Time) (bool, time.Time) {
 // arms the next check.
 func (m *Module) judge() {
 	now := m.c.Now()
-	busy := map[string]bool{}
+	busy, unshown, opened := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	var next time.Time
 	timeout := keyTurnTimeout.Get(m.c.Settings())
+	for _, a := range core.Opened(m.c).BeingOpened() {
+		if parts := strings.Split(a, "/"); len(parts) == 3 {
+			opened[parts[1]] = true
+		}
+	}
 	for _, cv := range m.sessions {
 		// Until the spool is read a resume may wait there unseen.
 		if m.spoolRead {
+			gone, again := m.goneWithoutService(cv, now)
+			if gone {
+				continue
+			}
 			ended, due := m.pastWindow(cv, now)
 			if ended {
 				continue
+			}
+			if !again.IsZero() && (next.IsZero() || again.Before(next)) {
+				next = again
 			}
 			if !due.IsZero() && (next.IsZero() || due.Before(next)) {
 				next = due
 			}
 		}
-		if m.spoolRead && timedOut(cv.tr, now, timeout) {
-			cv.tr = expire(cv.tr, now)
+		if m.spoolRead && activity.TimedOut(cv.tr, now, timeout) {
+			cv.tr = activity.Expire(cv.tr, now)
 			m.save(cv)
+			m.c.Notify(core.NotifyTurnEnded, cv.id)
+		}
+		if m.spoolRead {
+			tr, due, ended := activity.Unfinished(cv.tr, now, timeout)
+			if ended {
+				cv.tr = tr
+				m.save(cv)
+				m.c.Notify(core.NotifyTurnEnded, cv.id)
+			}
+			if !due.IsZero() && (next.IsZero() || due.Before(next)) {
+				next = due
+			}
 		}
 		b, at := m.sessionBusy(cv, now)
-		if b {
+		switch {
+		case cv.kind == kindBackground: // which no restart of the service touches
+			first := cv.created.Add(coredecl.DeliveryAckWait) // it was opened for a turn, which begins until then
+			if fresh := cv.tr.Prompted().IsZero() && first.After(now); b || fresh {
+				opened[cv.folder] = true
+				if fresh && (next.IsZero() || first.Before(next)) {
+					next = first
+				}
+			}
+		case b:
 			busy[cv.folder] = true
+			unshown[cv.folder] = unshown[cv.folder] || !m.shown(cv)
 		}
 		// A time already past is not armed: it would fire again at once.
 		if at.After(now) && (next.IsZero() || at.Before(next)) {
@@ -637,8 +757,10 @@ func (m *Module) judge() {
 	for _, f := range m.c.Facts().Folders() {
 		// Without a running hook program a session sends no signals, so
 		// one that is there may be in a turn: the folder counts as busy.
-		blind := m.running[f] && !m.c.Facts().PluginHealthy(f)
-		m.c.Publish(facts.SetBusy(facts.BusySessions, f, !ready || busy[f] || m.unregistered[f] || blind))
+		blind := m.running[f] && !m.c.Facts().PluginHealthy(ipc.Folder(f))
+		m.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), !ready || busy[f] || m.unregistered[f] || blind))
+		m.c.Publish(facts.SetBusyUnshown(f, unshown[f]))
+		m.c.Publish(facts.SetBusyOpened(f, opened[f]))
 	}
 	if m.recheck != nil {
 		m.recheck.Stop()
@@ -657,7 +779,7 @@ func (m *Module) judge() {
 func (m *Module) armQuietScan(now time.Time) {
 	var at time.Time
 	for _, cv := range m.sessions {
-		if cv.tr.Activity != Turn && cv.tr.Activity != Waiting {
+		if cv.tr.Activity != activity.Working && cv.tr.Activity != activity.Waiting {
 			continue
 		}
 		q := cv.tr.LastSignalAt.Add(idleDetectBound)
@@ -694,6 +816,9 @@ func (m *Module) save(cv *session) {
 // idle: their processes ended with it.
 func (m *Module) onService(fc facts.Change) {
 	m.serviceChanged(fc, m.c.Now())
+	if at := serviceEnds(fc, m.c.Now()); !at.IsZero() {
+		m.noteAtStop(fc.Service.Name, at)
+	}
 	s, ok := fc.New.(ipc.ServiceProc)
 	if ok && s.State == ipc.StateRunning {
 		// A hook of the new service's session that came before the
@@ -705,19 +830,34 @@ func (m *Module) onService(fc facts.Change) {
 		}
 		return
 	}
-	now := m.c.Now()
+	now, folder := m.c.Now(), fc.Service.Name
 	for _, cv := range m.sessions {
-		if cv.folder == fc.Key && cv.tr.Activity != Idle {
-			cv.tr = gone(cv.tr, now)
+		if cv.folder == folder && cv.kind != kindBackground && cv.tr.Activity != activity.Idle {
+			cv.tr = activity.Gone(cv.tr, now)
 			m.save(cv)
 		}
 	}
-	m.endOfDisabled(fc.Key, now)
-	delete(m.unregistered, fc.Key)
-	delete(m.running, fc.Key)
-	delete(m.logs, fc.Key)
-	m.processesGone(fc.Key)
+	m.askWithoutService(folder)
+	m.endOfDisabled(folder, now)
+	delete(m.unregistered, folder)
+	delete(m.running, folder)
+	delete(m.logs, folder)
+	m.processesGone(folder)
 	m.judge()
+}
+
+// removedFolders are the folders that were removed, by the record of that; none where it
+// cannot be read.
+func (m *Module) removedFolders(tx *store.Tx) map[string]bool {
+	recs, err := records.Folders(m.c, tx)
+	if err != nil && !errors.Is(err, records.ErrNoReader) {
+		m.c.Log().WarnErr("sessions.folder_removed", logx.Code(err, "db_read"), "the removed folders could not be read")
+	}
+	out := map[string]bool{}
+	for _, k := range recs.Known {
+		out[k.Short] = k.Retired
+	}
+	return out
 }
 
 // onFolderRemoved marks the removed folder's sessions.
@@ -729,8 +869,7 @@ func (m *Module) onFolderRemoved(data any) {
 	err := m.c.Tx(func(tx *store.Tx) error { return markFolderRemoved(tx, r.Short, m.c.Now()) })
 	if err != nil {
 		m.c.Log().WarnErr("sessions.folder_removed", logx.Code(err, "session_save_failed"),
-			"the removed folder's sessions could not be marked", "folder", r.Short)
-		return
+			"the removed folder's sessions could not be marked", "folder", r.Short) // the next start marks them
 	}
 	for id, cv := range m.sessions {
 		if cv.folder == r.Short {
@@ -745,7 +884,7 @@ func (m *Module) onFolderRemoved(data any) {
 	delete(m.gone, r.Short)
 	delete(m.held, r.Short)
 	delete(m.openedAt, r.Short)
-	m.c.Publish(facts.SetBusy(facts.BusySessions, r.Short, false))
+	m.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(r.Short), false))
 	m.judge()
 }
 
@@ -758,10 +897,10 @@ func (m *Module) endOfDisabled(folder string, now time.Time) {
 		return
 	}
 	for id, cv := range m.sessions {
-		if cv.folder != folder || cv.kind == kindHand {
+		if cv.folder != folder || cv.kind != kindService {
 			continue
 		}
-		cv.state, cv.endedAt = stateEnded, now
+		cv.state, cv.endedAt, cv.tr.AtStop = stateEnded, now, true
 		m.save(cv)
 		delete(m.sessions, id)
 		m.c.Publish(facts.SetSession(id, nil))

@@ -1,8 +1,13 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"math"
 	"os"
 	"syscall"
 
@@ -10,15 +15,19 @@ import (
 	"nestbox/internal/backup"
 	"nestbox/internal/blocked"
 	"nestbox/internal/bootfile"
+	"nestbox/internal/capabilities"
 	"nestbox/internal/changes"
-	"nestbox/internal/claudever"
+	"nestbox/internal/claudeway"
 	"nestbox/internal/cli"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/extensions"
+	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extensions/tables"
+	"nestbox/internal/extform"
 	"nestbox/internal/folders"
 	"nestbox/internal/inbox"
-	"nestbox/internal/keeper"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/launch"
 	"nestbox/internal/layout"
 	"nestbox/internal/login"
@@ -27,16 +36,19 @@ import (
 	"nestbox/internal/proc"
 	"nestbox/internal/reports"
 	"nestbox/internal/resources"
-	"nestbox/internal/selfupdate"
 	"nestbox/internal/sessions"
 	"nestbox/internal/status"
+	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 	"nestbox/internal/usage"
+	"nestbox/internal/versions"
+	"nestbox/internal/versions/claude"
+	"nestbox/internal/versions/nestbox"
 )
 
 // programDecls is every declaration of the program, which the command line
 // builds its commands from. A new module is added to the core's Decls here.
-func programDecls() []*decl.Decl { return core.Decls(programModules()...) }
+func programDecls() []*decl.Decl { return append(core.Decls(programModules()...), switchDecl()) }
 
 // Declarations is every declaration of the program, for the tests that
 // check the program's commands against what it declares.
@@ -46,13 +58,13 @@ func Declarations() []*decl.Decl { return programDecls() }
 func modules() []core.Module {
 	return []core.Module{
 		status.New(),
-		changes.New(), // before folders: the confirmed copies are in force when it reads the list
+		changes.New(changes.WithNeeds(launch.Needs, launch.Without), changes.WithFormer(formerHost)), // before folders: the confirmed copies are in force when it reads the list
 		folders.New(),
 		bootfile.New(),
 		sessions.New(),
-		claudever.New(),
-		launch.New(), // after claudever: a start option depends on the program file it chose
-		selfupdate.New(),
+		versions.New(versionsOptions()), // before launch: a start option depends on the program file it chooses
+		capabilities.New(capabilities.WithNeeds(launch.Needs)),
+		launch.New(),
 		online.New(),
 		plugin.New(),
 		login.New(),
@@ -60,10 +72,16 @@ func modules() []core.Module {
 		resources.New(),
 		backup.New(),
 		blocked.New(),
+		claudeway.New(), // before the inbox, which reaches the sessions by it
 		inbox.New(),
 		extensions.New(),
 		reports.New(),
 	}
+}
+
+// versionsOptions are the options of the versions, whatever the build.
+func versionsOptions() versions.Options {
+	return versions.Options{Claude: []claude.Option{claude.WithNeeds(launch.Needs)}, Nestbox: []nestbox.Option{nestbox.WithSetSize(dataSetSize)}}
 }
 
 // runCLI runs a terminal command: nestbox <command>.
@@ -82,8 +100,9 @@ func runCLIWith(stdin io.Reader, args []string, stdout, stderr io.Writer) int {
 	return cli.Run(cli.Env{Decls: programDecls(), Client: cli.NewClient(lay), Stdin: stdin, Stdout: stdout,
 		Stderr: stderr, Terminal: realTerminal(stdin, stdout), Setup: setupFor(stdin, stdout, stderr), Layout: lay, Version: version, Reader: readerVersion, TestBuild: isTestBuild(), FollowScale: scaleFrom(os.Getenv(applyFollowScaleEnv), isTestBuild()),
 		Exec: syscall.Exec, Offline: func() (cli.Offline, error) { return offline(lay) },
-		FromClaude: ancestorsHaveClaude, Folders: func() []string { return folderNames(lay) },
-		KeysMode: keysMode(stdin, stdout), Window: window(stdout), Out: streamOf(stdout), Err: streamOf(stderr)}, args)
+		Browse: browse, FromClaude: ancestorsHaveClaude, Folders: func() []string { return folderNames(lay) }, Host: func() string { return hostNameOf(lay) },
+		Installed: func() map[string]string { return extensionNames(lay) },
+		KeysMode:  keysMode(stdin, stdout), Window: window(stdout), Out: streamOf(stdout), Err: streamOf(stderr)}, args)
 }
 
 // keysMode is the call that readies the terminal of stdin for a menu; nil
@@ -106,6 +125,63 @@ func window(stdout io.Writer) func() (columns, rows int) {
 	return func() (int, int) { return textfmt.Window(f.Fd()) }
 }
 
+// anyReader opens a database of whatever later form to read in it what is there, where
+// a program works for another version than its own.
+const anyReader = math.MaxInt32
+
+// installedExtensions are the installed extensions by their names, by the database, and
+// those whose records an earlier version keeps as files.
+func installedExtensions(lay layout.Layout, reader int) (map[string]extform.Row, error) {
+	out := map[string]extform.Row{}
+	for _, name := range disk.FormerNames(lay) {
+		var r extform.Row
+		b, err := os.ReadFile(lay.ExtensionRecord(name))
+		if err == nil {
+			err = json.Unmarshal(b, &r.Record)
+		}
+		if err != nil {
+			r = extform.Row{Unread: "its record cannot be read: " + err.Error()}
+		}
+		out[name] = r
+	}
+	db, err := store.OpenReadOnly(lay.DB(), reader)
+	if errors.Is(err, store.ErrMissing) {
+		return out, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	defer db.Close()
+	err = db.Tx(context.Background(), func(tx *store.Tx) error {
+		if there, err := tables.There(tx.Tx); err != nil || !there {
+			return err
+		}
+		rows, err := tables.LoadAsKept(tx)
+		maps.Copy(out, rows)
+		return err
+	})
+	return out, err
+}
+
+// extensionNames are their names with where each is from.
+func extensionNames(lay layout.Layout) map[string]string {
+	out := map[string]string{}
+	rows, _ := installedExtensions(lay, readerVersion) // without the database, those that are known
+	for name, r := range rows {
+		out[name] = r.Source.Address
+	}
+	return out
+}
+
+// hostNameOf is the host's name by the confirmed settings, "" when they and
+// their defaults cannot be read.
+func hostNameOf(lay layout.Layout) string {
+	if set := settingsOrDefaults(lay, nil); set != nil {
+		return folders.HostName(set)
+	}
+	return ""
+}
+
 // folderNames are the short names of the folders the confirmed settings list,
 // the entry among them.
 func folderNames(lay layout.Layout) []string {
@@ -124,13 +200,13 @@ func folderNames(lay layout.Layout) []string {
 // the keeper's launch specs and the confirmed settings, whose defaults count
 // when they cannot be read.
 func offline(lay layout.Layout) (cli.Offline, error) {
-	specs, err := keeper.ReadSpecs(lay.KeeperState())
+	specs, err := statefile.ReadSpecs(lay)
 	if err != nil {
 		return cli.Offline{}, err
 	}
 	o := cli.Offline{Specs: specs, RemoteControl: true}
 	if set := settingsOrDefaults(lay, nil); set != nil {
-		o.RemoteControl = claudever.RemoteControl(set)
+		o.RemoteControl = claude.RemoteControl(set)
 	}
 	return o, nil
 }
@@ -177,4 +253,10 @@ func realTerminal(in io.Reader, out io.Writer) bool {
 	i, ok1 := in.(*os.File)
 	o, ok2 := out.(*os.File)
 	return ok1 && ok2 && proc.IsTerminal(i.Fd()) && proc.IsTerminal(o.Fd())
+}
+
+// becomes replaces this process by the program exe, run with args: nothing of this one
+// is left to wait for it. env is added to its environment.
+func becomes(exe string, args []string, env ...string) error {
+	return fmt.Errorf("%s could not be started: %w", exe, syscall.Exec(exe, append([]string{exe}, args...), append(os.Environ(), env...)))
 }

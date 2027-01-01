@@ -1,0 +1,97 @@
+package extapi
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"nestbox/internal/core/installed"
+	"nestbox/internal/extform"
+	"nestbox/internal/manifest"
+	"nestbox/internal/store"
+)
+
+// stand is the installed extensions as the inbox asks for them.
+type stand struct {
+	installed.Extensions
+	list    []extform.InboxExtension
+	targets map[string][]extform.Target
+}
+
+func (s stand) Inboxes() []extform.InboxExtension { return slices.Clone(s.list) }
+
+func (s stand) Targets(*store.Tx) (map[string][]extform.Target, error) { return s.targets, nil }
+
+func inboxOf(name string, schemes ...manifest.Scheme) extform.InboxExtension {
+	return extform.InboxExtension{Name: name, Inbox: manifest.Inbox{Schemes: schemes},
+		Sending: extform.Sending{From: extform.Allowed{Folders: []string{"docs"}}, Subscribe: []manifest.Take{{Kind: manifest.TakesMessage}}}}
+}
+
+var known = stand{list: []extform.InboxExtension{
+	inboxOf("desk", manifest.Scheme{Scheme: "ticket", Names: []string{"ticket", "tickets"}}),
+	inboxOf("link", manifest.Scheme{Scheme: "host", Names: []string{"computer", "computers"}, Folders: true}, manifest.Scheme{Scheme: "ticket", Names: []string{"ticket", "tickets"}}),
+	{Name: "relay", Inbox: manifest.Inbox{Schemes: []manifest.Scheme{{Scheme: manifest.SchemePerson, Names: []string{"person", "people"}}}}},
+}, targets: map[string][]extform.Target{
+	"desk":  {{Scheme: "ticket", Name: "42", Title: "The lift", Folders: []string{"of a manifest before"}}, {Scheme: "ticket", Name: "7"}, {Scheme: "gone", Name: "x"}},
+	"link":  {{Scheme: "host", Name: "studio-2", Folders: []string{"docs"}}, {Scheme: "ticket", Name: "7"}},
+	"relay": {{Scheme: "person", Name: "amy", Folders: []string{"notes"}}, {Scheme: "person", Name: "ζωή"}},
+}}
+
+func TestATargetOfAnySchemeIsFoundByItsAddress(t *testing.T) {
+	for to, want := range map[string]string{
+		"ticket:42": "desk ticket:42", "ticket:7@link": "link ticket:7", " host:studio-2/web/3 ": "link host:studio-2/web/3",
+		"person:amy": "relay person:amy", "person:amy@relay": "relay person:amy", "person:ζωη\u0301": "relay person:ζωή",
+	} {
+		at, _ := manifest.TargetOf(to)
+		x, address, _, why := Find(nil, known, at, to)
+		if got := x.Name + " " + address; got != want {
+			t.Errorf("%s: %q, %s", to, got, why)
+		}
+	}
+	for to, want := range map[string][2]string{
+		"ticket:7":         {"target_ambiguous", "Ticket 7 is registered by desk and link; nothing was sent. Write ticket:7@desk"},
+		"ticket:8":         {"target_unknown", "No ticket ticket:8 is registered; call inbox_targets"},
+		"ticket:42@link":   {"target_unknown", "No ticket"},
+		"person:amy@":      {"target_unknown", "No person"},
+		"ticket:42/docs":   {"target_unknown", "A ticket has no folders: write ticket:42."},
+		"person:amy/notes": {"target_unknown", "A person has no folders: write person:amy."},
+		"person:amy smith": {"target_unknown", "No person person:amy smith is registered"},
+		"note:ideas":       {"target_unknown", "This host has no folder or session note:ideas; nothing was sent."},
+	} {
+		at, _ := manifest.TargetOf(to)
+		if _, _, reason, why := Find(nil, known, at, to); reason != want[0] || !strings.HasPrefix(why, want[1]) {
+			t.Errorf("%s: %s, %s", to, reason, why)
+		}
+	}
+}
+
+func TestTheListHasARowForEachTargetAndFolderOfASchemeStillDeclared(t *testing.T) {
+	var got []string
+	for _, x := range known.list {
+		for _, r := range rowsOf(x, known.targets[x.Name]) {
+			title := "-"
+			if r.Title != nil {
+				title = *r.Title
+			}
+			got = append(got, r.Target+" "+*r.Via+" "+title)
+		}
+	}
+	want := []string{"ticket:42 desk The lift", "ticket:7 desk -", "host:studio-2 link -", "host:studio-2/docs link -", "ticket:7 link -", "person:amy relay -", "person:ζωή relay -"}
+	if !slices.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestAnotherHostIsHintedAtOnlyWhereATargetHasFolders(t *testing.T) {
+	if got := Elsewhere(known.list, "studio-2/web"); got != "This host knows no host studio-2; to write to a computer through an inbox extension, write host:studio-2/web. Nothing was sent." {
+		t.Error(got)
+	}
+	for _, c := range []struct {
+		list []extform.InboxExtension
+		to   string
+	}{{known.list[:1], "studio-2/web"}, {known.list[2:], "laptop/notes"}, {nil, "studio-2/web"}, {known.list, "studio-2/web/1"}, {known.list, "web"}} {
+		if got := Elsewhere(c.list, c.to); got != "" {
+			t.Errorf("%s: %s", c.to, got)
+		}
+	}
+}

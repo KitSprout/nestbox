@@ -22,7 +22,7 @@ import (
 func source(t *testing.T, site *fakerelease.NestboxSite) *releases.Source {
 	t.Helper()
 	s, err := releases.New(releases.Config{Repo: fakerelease.NestboxRepo, APIBase: site.URL, DownloadBase: site.URL,
-		Keys: []ed25519.PublicKey{site.Pub}, AllowHTTP: true, Clock: clock.Real()})
+		Keys: []ed25519.PublicKey{site.Pub}, Client: site.Downloads(t, clock.Real())})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,9 +152,26 @@ func TestAnExecutableNotMatchingItsSignedLineIsFetchedOnceMoreThenRefused(t *tes
 	}
 }
 
+func TestAReleaseReplacedAfterItWasReadIsFetchedByWhatItSignsNow(t *testing.T) {
+	site := fakerelease.NewNestbox(t)
+	site.Publish("1.0.0", []byte("before"))
+	src := source(t, site)
+	c, err := read(t, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site.Publish("1.0.0", []byte("after"))
+	dest := filepath.Join(t.TempDir(), "nestbox")
+	sum, err := src.Fetch(context.Background(), c, dest)
+	if b, _ := os.ReadFile(dest); err != nil || sum != shaOf([]byte("after")) || string(b) != "after" {
+		t.Fatalf("%q with the SHA-256 %s, %v", b, sum, err)
+	}
+}
+
+// The release has no release.json, as an installed version's may have none.
 func TestARepairFetchKeepsOnlyTheRecordedBytes(t *testing.T) {
 	site := fakerelease.NewNestbox(t)
-	site.Publish("1.0.0", []byte("good"))
+	site.PublishSigned("1.0.0", map[string][]byte{fakerelease.Asset(): []byte("good")})
 	src := source(t, site)
 	dir := t.TempDir()
 	if err := src.Repair(context.Background(), "1.0.0", filepath.Join(dir, "a"), shaOf([]byte("good"))); err != nil {
@@ -166,28 +183,6 @@ func TestARepairFetchKeepsOnlyTheRecordedBytes(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "b")); !os.IsNotExist(err) {
 		t.Fatal("other bytes were kept")
-	}
-}
-
-func TestPlainHTTPIsRefusedUnlessAllowed(t *testing.T) {
-	site := fakerelease.NewNestbox(t)
-	site.Publish("1.0.0", []byte("a"))
-	s, err := releases.New(releases.Config{Repo: fakerelease.NestboxRepo, APIBase: site.URL, DownloadBase: site.URL,
-		Keys: []ed25519.PublicKey{site.Pub}, Clock: clock.Real()})
-	if err == nil {
-		_, err = s.List(context.Background())
-	}
-	if err == nil {
-		t.Fatal("an http base was used")
-	}
-}
-
-func TestAReleaseGivesTheVerifiedLineOfThisHostsExecutable(t *testing.T) {
-	site := fakerelease.NewNestbox(t)
-	site.Publish("1.0.0", []byte("exe"))
-	c, err := read(t, source(t, site))
-	if err != nil || c.File != fakerelease.Asset() || c.SHA != shaOf([]byte("exe")) || c.Info != nil {
-		t.Fatalf("%+v, %v", c, err)
 	}
 }
 
@@ -251,6 +246,9 @@ func TestAReleaseWhoseDescriptionIsWrongIsRefused(t *testing.T) {
 			f := good(t)
 			s.PublishSigned(v, map[string][]byte{"exe": f["exe"]})
 			s.SetAsset(v, releases.InfoAsset, f[releases.InfoAsset])
+		}},
+		{"none at all", releases.RefusedNoSuchVersion, func(t *testing.T, s *fakerelease.NestboxSite) {
+			s.PublishSigned(v, map[string][]byte{fakerelease.Asset(): []byte("x")})
 		}},
 		{"signed but not there", releases.RefusedMissingAssets, func(t *testing.T, s *fakerelease.NestboxSite) {
 			f := good(t)

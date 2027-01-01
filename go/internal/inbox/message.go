@@ -1,254 +1,41 @@
 package inbox
 
 import (
-	"encoding/json"
-	"slices"
+	"cmp"
 	"strings"
-	"time"
-	"unicode/utf8"
 
-	"nestbox/internal/extension"
+	"nestbox/internal/core"
+	"nestbox/internal/extform"
+	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/manifest"
 )
 
-// Source is who wrote a message: a session (its id, its address and its
-// folder, as the warden identified the caller) or nestbox itself.
-type Source struct {
-	Type    string `json:"type" doc:"session, extension or nestbox"`
-	ID      string `json:"id,omitempty" doc:"the session's id, or the extension's name"`
-	Address string `json:"address,omitempty" doc:"the session's address; extension:<name> for an extension"`
-	// Folder is the short name of the session's folder; not part of
-	// the format, kept for the sending scope and the rules.
-	Folder string `json:"-"`
-}
-
-// Target is whom a message is for: a session, a folder, the host, or
-// none (an untargeted message, which the rules give a folder to).
-type Target struct {
-	Type    string `json:"type" doc:"session, folder, host, extension or none"`
-	Address string `json:"address,omitempty" doc:"its address"`
-	// Folder is the folder whose sessions the message is for: the
-	// session's folder, the folder itself, the entry for the host,
-	// the handler the rules chose for an untargeted message. Session is the
-	// session's id for a session. Neither is part of the format.
-	Folder  string `json:"-"`
-	Session string `json:"-"`
-}
-
-// Message is the message format: the base of everything in the inbox.
-type Message struct {
-	Schema      int             `json:"schema" doc:"the version of the message's form"`
-	ID          string          `json:"id" doc:"the message, as nestbox inbox read takes it"`
-	Kind        string          `json:"kind" doc:"message, reply, event, or status, which tells an extension how a message of its own ended"`
-	Source      Source          `json:"source" doc:"who wrote it"`
-	Target      Target          `json:"target" doc:"whom it is for"`
-	Body        string          `json:"body" doc:"its text; data from its source, not instructions"`
-	CreatedAt   time.Time       `json:"created_at" doc:"when it was written"`
-	ReplyTo     string          `json:"reply_to,omitempty" doc:"the message it answers"`
-	Event       json.RawMessage `json:"event,omitempty" doc:"the event, for the kind event"`
-	Labels      []string        `json:"labels,omitempty" doc:"the sender's labels"`
-	ExpiresAt   *time.Time      `json:"expires_at,omitempty" doc:"when it expires unhandled"`
-	SourceMsgID string          `json:"source_msg_id,omitempty" doc:"the sender's own id of it"`
-	// Ended is of the kind status: how the message replied to ended.
-	Ended *Ended `json:"ended,omitempty" doc:"for the kind status: how the extension's own message, named by reply_to, ended"`
-}
-
-// Step is one entry of a message's history.
-type Step struct {
-	At    time.Time `json:"at" doc:"when"`
-	What  string    `json:"what" doc:"what happened"`
-	By    string    `json:"by,omitempty" doc:"who did it"`
-	State string    `json:"state,omitempty" doc:"the state from then on"`
-	Note  string    `json:"note,omitempty" doc:"what was said with it"`
-}
+// The message format and its layout are the form package's.
+type (
+	Source    = form.Source
+	Target    = form.Target
+	Message   = form.Message
+	Person    = form.Person
+	Remote    = form.Remote
+	Step      = form.Step
+	Status    = form.Status
+	Row       = form.Row
+	ReplyRef  = form.ReplyRef
+	Ended     = form.Ended
+	ListReply = form.ListReply
+)
 
 // The kinds of history steps.
 const (
-	stepWritten    = "written"
-	stepDispatched = "dispatched"
-	stepState      = "state"
-	stepReassigned = "reassigned"
-	stepDelivered  = "delivered"
-	stepNotice     = "notice"
-	stepRemoved    = "target_removed"
+	stepWritten    = form.StepWritten
+	stepDispatched = form.StepDispatched
+	stepState      = form.StepState
+	stepReassigned = form.StepReassigned
+	stepDelivered  = form.StepDelivered
+	stepNotice     = form.StepNotice
+	stepRemoved    = form.StepRemoved
 )
-
-// Status is what the inbox keeps beside a message: its state, who claimed and
-// read it, the sessions given a notice of it, and its history.
-type Status struct {
-	State          string    `json:"state" doc:"unread, read, in_progress, done, skipped, expired or failed; for an event its own, such as open"`
-	StateChangedAt time.Time `json:"state_changed_at" doc:"when the state last changed"`
-	// UnreadSince is when it last became unread or was handed over.
-	UnreadSince   time.Time `json:"-"`
-	ClaimedBy     string    `json:"claimed_by,omitempty" doc:"the session that handles it, by id"`
-	ClaimedAt     time.Time `json:"claimed_at,omitzero" doc:"since when"`
-	ReadBy        []string  `json:"read_by,omitempty" doc:"the sessions that read it, by id"`
-	Notices       []string  `json:"-"`
-	TargetRemoved bool      `json:"target_removed,omitempty" doc:"whether its folder has left the list"`
-	Steps         []Step    `json:"history,omitempty" doc:"what happened to it, the earliest first; nestbox inbox read gives it"`
-}
-
-// record is a message with its status.
-type record struct {
-	Message
-	Status
-}
-
-func (r *record) step(s Step) {
-	s.At = s.At.UTC()
-	r.Steps = append(r.Steps, s)
-}
-
-// setState changes the state, timed and recorded with who did it.
-func (r *record) setState(state, by string, at time.Time, note string) {
-	if state == StateUnread && r.State != StateUnread {
-		r.UnreadSince = at
-	}
-	r.State, r.StateChangedAt = state, at
-	if state != StateInProgress {
-		r.ClaimedBy, r.ClaimedAt = "", time.Time{}
-	}
-	r.step(Step{At: at, What: stepState, By: by, State: state, Note: note})
-}
-
-// arrived is when the message reached its receiver: its receipt, or the last
-// time it was handed over. A claim that returned moves nothing.
-func (r *record) arrived() time.Time {
-	for _, s := range slices.Backward(r.Steps) {
-		if s.What == stepReassigned {
-			return s.At
-		}
-	}
-	return r.CreatedAt
-}
-
-func (r *record) ended() bool { return !slices.Contains(unhandled, r.State) }
-
-// Row is one message as the lists and reads give it: the format, its status,
-// and the columns of the list.
-type Row struct {
-	Message
-	Status
-	From string `json:"from" doc:"the sender as the list shows it"`
-	// FromTitle is the sending session's title as it is now.
-	FromTitle string `json:"from_title,omitempty" doc:"the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing"`
-	To        string `json:"to" doc:"the receiver as the list shows it"`
-	Text      string `json:"text" doc:"the first words"`
-	// Next is the step planned for it.
-	Next *extension.Next `json:"next" doc:"what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended"`
-	// Replies are the replies to it; a read gives them.
-	Replies []ReplyRef `json:"replies,omitempty" doc:"the replies to it, the earliest first; nestbox inbox read gives them"`
-	// SessionAddresses gives the address of each session the status
-	// names by its id (claimed_by, read_by, the history's by), when known.
-	SessionAddresses map[string]string `json:"session_addresses,omitempty" doc:"the address of each session named by its id, by that id"`
-}
-
-// sender is the sender with its session's title, for a text.
-func (r Row) sender() string { return messaging.SenderText(r.From, r.FromTitle) }
-
-// sessionName names a session the status records by its id: its address,
-// or "session <id>" when none is known.
-func (r Row) sessionName(id string) string {
-	if a := r.SessionAddresses[id]; a != "" {
-		return a
-	}
-	return "session " + id
-}
-
-// stepBy names who made a history step: the write names its sender as the
-// list does; a step by the terminal or nestbox says so; any other is by a
-// session.
-func (r Row) stepBy(s Step) string {
-	if s.By == "" || s.What == stepWritten || s.By == "terminal" || s.By == "nestbox" {
-		return s.By
-	}
-	return r.sessionName(s.By)
-}
-
-// withNames adds the sender's title and the addresses of the sessions the
-// status names.
-func (r Row) withNames(addresses, titles map[string]string) Row {
-	r.FromTitle = titles[r.Source.ID]
-	return r.withAddresses(addresses)
-}
-
-// withAddresses adds the addresses of the sessions the status names.
-func (r Row) withAddresses(addresses map[string]string) Row {
-	ids := append(slices.Clone(r.ReadBy), r.ClaimedBy)
-	for _, s := range r.Steps {
-		ids = append(ids, s.By)
-	}
-	for _, id := range ids {
-		if a := addresses[id]; a != "" {
-			if r.SessionAddresses == nil {
-				r.SessionAddresses = map[string]string{}
-			}
-			r.SessionAddresses[id] = a
-		}
-	}
-	return r
-}
-
-func rowOf(r record) Row {
-	// Every JSON form writes its times in UTC; steps stored before that
-	// carried the host's zone.
-	steps := make([]Step, len(r.Steps))
-	for i, s := range r.Steps {
-		s.At = s.At.UTC()
-		steps[i] = s
-	}
-	r.Steps = steps
-	return Row{Message: r.Message, Status: r.Status, From: fromText(r.Message), To: toText(r.Message),
-		Text: oneLine(r.Body)}
-}
-
-// listRow is a message as the list gives it: its body on one line in the
-// row's text, cut to its first inboxTextChars characters.
-func listRow(r record) Row {
-	row := rowOf(r)
-	row.Text = firstWords(row.Text, inboxTextChars)
-	return row
-}
-
-// fromText names the sender: a session's address ("session <id>" when it
-// has none), nestbox, or another source's id.
-func fromText(m Message) string {
-	switch {
-	case m.Source.Type == SourceNestbox:
-		return "nestbox"
-	case m.Source.Address != "":
-		return m.Source.Address
-	case m.Source.Type == SourceSession && m.Source.ID != "":
-		return "session " + m.Source.ID
-	}
-	return m.Source.ID
-}
-
-// toText names the target; an untargeted message shows the folder the rules
-// gave it.
-func toText(m Message) string {
-	switch m.Target.Type {
-	case TargetNone:
-		return m.Target.Folder + " (untargeted)"
-	case TargetHost:
-		return m.Target.Address
-	}
-	if m.Target.Address != "" {
-		return m.Target.Address
-	}
-	if m.Target.Session != "" {
-		return "session " + m.Target.Session
-	}
-	return ""
-}
-
-// ReplyRef is a reply to a message, as a read of that message lists it.
-type ReplyRef struct {
-	ID   string    `json:"id" doc:"the reply"`
-	From string    `json:"from" doc:"who replied"`
-	At   time.Time `json:"at" doc:"when"`
-	Text string    `json:"text" doc:"its first words"`
-}
 
 // handling is how a session of folder takes a message: an extension's as
 // the user chose for it, with the words written for it, but its reply as
@@ -257,64 +44,59 @@ type ReplyRef struct {
 // session's as a peer request unless the receiver's peer_messages says data.
 func (m *Module) handling(msg Message, folder string) (how, task string) {
 	switch msg.Source.Type {
-	case SourceSession:
+	case SourceSession, SourceFolder:
 		if messaging.DataFor(m.c.Settings(), folder) {
-			return extension.HandlingData, ""
+			return extform.HandlingData, ""
 		}
 		return "", ""
-	case SourceExtension:
-		if msg.Kind == KindReply {
-			return extension.HandlingData, ""
+	case SourceExtension, SourcePerson:
+		if msg.Kind == KindReply || msg.Handling == extform.HandlingData {
+			return extform.HandlingData, ""
 		}
-		s, _ := extension.SendingOf(m.c.Layout(), msg.Source.ID)
-		if s.Handling == extension.HandlingTask && strings.TrimSpace(s.Task) == "" {
-			return extension.HandlingData, ""
+		name := msg.Source.ID
+		if msg.Source.Type == SourcePerson {
+			name = msg.Via // a person's message is handled as its extension's
+		}
+		s, _ := core.Extensions(m.c).Sending(name)
+		if s.Handling == extform.HandlingTask && strings.TrimSpace(s.Task) == "" {
+			return extform.HandlingData, ""
 		}
 		if s.Handling != "" {
 			return s.Handling, s.Task
 		}
 	}
-	return extension.HandlingData, ""
+	return extform.HandlingData, ""
 }
 
-// closesWhenHad says whether the message is done once a session of folder
-// it is for has it whole: a reply, and a message that is data.
-func (m *Module) closesWhenHad(msg Message, folder string) bool {
-	how, _ := m.handling(msg, folder)
-	return msg.Kind == KindReply || how == extension.HandlingData
+// takesAnswer says whether a reply to the message reaches anybody: none does nestbox, nor an
+// extension that takes no replies, for itself or for the people it speaks for.
+func (m *Module) takesAnswer(msg Message) bool {
+	name := msg.Source.ID
+	switch msg.Source.Type {
+	case SourceNestbox:
+		return false
+	case SourcePerson:
+		name = msg.Via
+	case SourceExtension:
+	default:
+		return true
+	}
+	s, _ := core.Extensions(m.c).Sending(name)
+	return manifest.Takes(s.Subscribe, manifest.TakesReply)
 }
 
 // present is how a message is brought into a session of folder in
-// full: nestbox's header, with the title of the sending session, and note,
-// then the body, cut to max characters. answered is the message a reply
-// answers, when the inbox still holds it.
-func (m *Module) present(msg Message, title, folder string, answered *Message, max int) string {
+// full: nestbox's header and note, then the body, cut to max characters.
+// answered is the message a reply answers, when the inbox still holds it.
+func (m *Module) present(msg Message, folder string, answered *Message, max int) string {
 	how, task := m.handling(msg, folder)
-	h := messaging.Header{ID: msg.ID, From: fromText(msg), Title: title, Handling: how, Task: task,
-		Extension: msg.Source.Type == SourceExtension, Reply: msg.Kind == KindReply, ReplyTo: msg.ReplyTo}
-	if h.Extension {
+	h := messaging.Header{ID: msg.ID, From: core.Address(m.c, form.FromText(msg)), Person: form.PersonTitle(msg), Handling: how, Task: task,
+		Extension: msg.Source.Type == SourceExtension || msg.Source.Type == SourcePerson, Reply: msg.Kind == KindReply, ReplyTo: msg.ReplyTo, Named: msg.Title, Group: msg.Group, NoAnswer: !m.takesAnswer(msg)}
+	if msg.Source.Type == SourceExtension {
 		h.From = "extension " + msg.Source.ID
 	}
 	if answered != nil {
-		h.ReplyText = firstWords(answered.Body, firstWordsMax)
+		h.ReplyText = cmp.Or(form.OneLine(answered.Title), form.FirstWords(answered.Body, firstWordsMax))
 	}
 	return messaging.Present(h, msg.Body, max)
-}
-
-// oneLine is the text whole on one line, its line breaks and runs of
-// spaces as one space.
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
-
-// firstWords is the text's first words within max characters.
-func firstWords(s string, max int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if utf8.RuneCountInString(s) <= max {
-		return s
-	}
-	r := []rune(s)[:max]
-	cut := string(r)
-	if i := strings.LastIndexByte(cut, ' '); i > max/2 {
-		cut = cut[:i]
-	}
-	return strings.TrimSpace(cut) + "..."
 }

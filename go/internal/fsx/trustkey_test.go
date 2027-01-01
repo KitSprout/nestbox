@@ -35,3 +35,25 @@ func TestTheTrustKeyOfAPlainFolderIsTheFolderAndOfAFolderInARepositoryItsRoot(t 
 		t.Fatal("a missing folder has no trust key")
 	}
 }
+
+// macOS finds a name with an accent in both ways of writing it; the one on the disk
+// is given.
+func TestAnAccentIsSpelledAsOnTheDisk(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for on, typed := range map[string]string{"cafe\u0301": "caf\u00e9", "th\u00e9": "the\u0301"} {
+		dir := filepath.Join(base, on, "Sub")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		other := filepath.Join(base, typed, "sub")
+		if _, err := os.Stat(other); err != nil {
+			t.Skip("the file system tells the two apart")
+		}
+		if got, err := RealPath(other); got != dir || err != nil {
+			t.Errorf("%q is %q, %v; want %q", other, got, err, dir)
+		}
+	}
+}

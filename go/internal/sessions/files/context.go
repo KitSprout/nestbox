@@ -11,35 +11,20 @@ package files
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"nestbox/internal/claudetext"
+	"nestbox/internal/fsx"
 )
 
 // contextReadTail is the most of a transcript's end a context read takes.
+//
+//nestbox:fixed context_read_tail
 const contextReadTail = 1 << 20
-
-type transcriptLine struct {
-	Type        string    `json:"type"`
-	IsSidechain bool      `json:"isSidechain"`
-	Timestamp   time.Time `json:"timestamp"`
-	Message     struct {
-		Model string `json:"model"`
-		Usage *struct {
-			Input         int64 `json:"input_tokens"`
-			CacheCreation int64 `json:"cache_creation_input_tokens"`
-			CacheRead     int64 `json:"cache_read_input_tokens"`
-			// Writes, by the lifetime the request gave the cache.
-			Writes *struct {
-				Hour    int64 `json:"ephemeral_1h_input_tokens"`
-				Minutes int64 `json:"ephemeral_5m_input_tokens"`
-			} `json:"cache_creation"`
-		} `json:"usage"`
-	} `json:"message"`
-}
 
 // Figure is what a transcript's last main-thread model reply says; Model is
 // empty when the read found none.
@@ -51,20 +36,6 @@ type Figure struct {
 	// main-thread reply that wrote cache (one hour if it wrote any one-hour
 	// tokens, else five minutes); 0 when the read found no such reply.
 	CacheTTL time.Duration
-}
-
-// cacheTTL is the cache lifetime a reply's writes used; 0 when it wrote none.
-func (l *transcriptLine) cacheTTL() time.Duration {
-	w := l.Message.Usage.Writes
-	switch {
-	case w == nil:
-		return 0
-	case w.Hour > 0:
-		return time.Hour
-	case w.Minutes > 0:
-		return 5 * time.Minute
-	}
-	return 0
 }
 
 // LastContext reads the end of the transcript at path (at most
@@ -99,22 +70,29 @@ func LastContext(path string) (Figure, error) {
 	lines := bytes.Split(buf, []byte{'\n'})
 	var fig Figure
 	for i := len(lines) - 1; i >= 0; i-- {
-		var l transcriptLine
-		if len(bytes.TrimSpace(lines[i])) == 0 || json.Unmarshal(lines[i], &l) != nil {
-			continue
-		}
-		if l.Type != "assistant" || l.IsSidechain || l.Message.Usage == nil || l.Message.Model == "" || l.Message.Model == "<synthetic>" {
+		r, ok := claudetext.ParseReply(lines[i])
+		if !ok {
 			continue
 		}
 		if fig.Model == "" {
-			u := l.Message.Usage
-			fig = Figure{Used: u.Input + u.CacheCreation + u.CacheRead, Model: l.Message.Model, At: l.Timestamp}
+			fig = Figure{Used: r.Used, Model: r.Model, At: r.At}
 		}
-		if fig.CacheTTL = l.cacheTTL(); fig.CacheTTL > 0 {
+		if fig.CacheTTL = r.CacheTTL; fig.CacheTTL > 0 {
 			break
 		}
 	}
 	return fig, nil
+}
+
+// HasRecords tells whether the end of the transcript at path holds a record in a form
+// known.
+func HasRecords(path string) claudetext.Has {
+	f, err := os.Open(path)
+	if err != nil {
+		return claudetext.HasUntold
+	}
+	defer f.Close()
+	return claudetext.HasRecords(bytes.Split(tailOf(f), []byte{'\n'}))
 }
 
 // findClaudeTranscript is the transcript of a session whose hooks never
@@ -124,11 +102,15 @@ func findClaudeTranscript(configDir, id string) string {
 	if configDir == "" || id == "" || strings.ContainsAny(id, `/\`) || strings.HasPrefix(id, "pid:") {
 		return ""
 	}
-	hits, err := filepath.Glob(filepath.Join(configDir, "projects", "*", id+".jsonl"))
-	if err != nil || len(hits) == 0 {
-		return ""
+	// The file is asked for by its name: a project's folder can hold thousands.
+	projects, _ := fsx.Match(configDir, "projects/*")
+	for _, dir := range projects {
+		p := filepath.Join(dir, id+".jsonl")
+		if _, err := os.Lstat(p); err == nil {
+			return p
+		}
 	}
-	return hits[0]
+	return ""
 }
 
 // TranscriptOf is the path of a session's Claude Code transcript: the

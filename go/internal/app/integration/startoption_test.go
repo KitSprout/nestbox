@@ -54,8 +54,9 @@ func (m *host) waitEntryOnline(what string, cond func(map[string]any) bool) {
 
 // questionPrompt is the end of the yes/no question a terminal change asks, or
 // of a question with a value shown.
-// questionPrompt ends a question, or the key line of a menu.
-var questionPrompt = regexp.MustCompile(`\[y/N\] |\]: $|Esc cancel\x1b\[22m\r*\n$`)
+// questionPrompt ends a question, the prompt for a login's code, or the key
+// line of a menu.
+var questionPrompt = regexp.MustCompile(`\[y/N\] |give none\): $|\]: $|Esc cancel\x1b\[22m\r*\n$`)
 
 // confirmAtTerminal runs a change command on a pseudo-terminal, as a person
 // at the host does, and answers yes to the question it asks. It returns the
@@ -73,6 +74,13 @@ func (m *host) confirmAtTerminal(args ...string) string {
 // judges: it returns the output (standard output and error as the terminal
 // shows them) and the exit status.
 func (m *host) onTerminal(args ...string) (string, int) {
+	m.t.Helper()
+	return m.onTerminalHeld(nil, args...)
+}
+
+// onTerminalHeld is onTerminal for a person who answers the question only once
+// answer is closed; nil: at once.
+func (m *host) onTerminalHeld(answer <-chan struct{}, args ...string) (string, int) {
 	m.t.Helper()
 	limit := commandTime
 	if m.termTime > 0 {
@@ -117,11 +125,14 @@ func (m *host) onTerminal(args ...string) (string, int) {
 			if !typed {
 				if questionPrompt.MatchString(out.String()) {
 					typed = true
-					answer := m.termAnswer
-					if answer == "" {
-						answer = "y"
+					if answer != nil {
+						<-answer
 					}
-					_, _ = tty.Write([]byte(answer + "\n"))
+					text := m.termAnswer
+					if text == "" {
+						text = "y"
+					}
+					_, _ = tty.Write([]byte(text + "\n"))
 				}
 			}
 			if err != nil {
@@ -138,10 +149,9 @@ func (m *host) onTerminal(args ...string) (string, int) {
 	}) {
 		tty.Close()
 		<-done
-		m.t.Fatalf("nestbox %s did not end within %s:\n%s", strings.Join(args, " "), commandTime, out.String())
+		m.t.Fatalf("nestbox %s did not end within %s:\n%s", strings.Join(args, " "), limit, out.String())
 	}
-	tty.Close()
-	<-done
+	<-done // it ends with the terminal's shell; a terminal closed before loses what is still unread
 	n, err := strconv.Atoi(exit)
 	if err != nil {
 		m.t.Fatalf("nestbox %s: exit status %q", strings.Join(args, " "), exit)
@@ -165,13 +175,14 @@ func (m *host) eventsListed(code string, args ...string) []map[string]any {
 	m.t.Helper()
 	r := m.command(args...)
 	var l struct {
-		Events []map[string]any `json:"events"`
+		Events []map[string]any `json:"rows"`
+		Before []map[string]any `json:"events"` // of the release before
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &l) != nil {
 		return nil
 	}
 	var out []map[string]any
-	for _, e := range l.Events {
+	for _, e := range append(l.Events, l.Before...) {
 		if e["code"] == code {
 			out = append(out, e)
 		}
@@ -179,15 +190,12 @@ func (m *host) eventsListed(code string, args ...string) []map[string]any {
 	return out
 }
 
-// steer rewrites the stand-in's control file; later runs follow it.
+// steer rewrites the stand-in's control file with c and a claude.ai login; later
+// runs follow it.
 func steer(t *testing.T, m *host, records string, c fakeclaude.Control) {
 	t.Helper()
-	c.RecordDir = records
 	c.Auth = map[string]any{"loggedIn": true, "authMethod": "claude.ai"}
-	b := m.p.claudeControl(t, c)
-	if err := os.WriteFile(filepath.Join(m.home, "claude", "control.json"), b, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	steerAs(t, m, records, c)
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -251,7 +259,7 @@ func TestAClaudeCodeSettingIsWrittenAndRevertedLeavingAHandEditAlone(t *testing.
 	m := newHost(t, under)
 	m.startSystemService()
 	m.waitStatus()
-	out := m.confirmAtTerminal("settings", "claude-set", "model", `"opus"`, "--user")
+	out := m.confirmAtTerminal("settings", "set", "--claude", "user", "model", `"opus"`)
 	file := filepath.Join(m.home, ".claude", "settings.json")
 	var doc map[string]any
 	read := func() {
@@ -272,7 +280,7 @@ func TestAClaudeCodeSettingIsWrittenAndRevertedLeavingAHandEditAlone(t *testing.
 	if !within(patience, func() bool {
 		r = m.command("changes", "--all", "--json")
 		var l struct {
-			Changes []struct{ ID, Kind, State string }
+			Changes []struct{ ID, Kind, State string } `json:"rows"`
 		}
 		_ = json.Unmarshal([]byte(r.stdout), &l)
 		for _, c := range l.Changes {

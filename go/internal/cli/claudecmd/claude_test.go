@@ -49,7 +49,7 @@ func TestWhatNestboxClaudeAddsToTheArguments(t *testing.T) {
 		{"--remote fix", "--remote fix", false, ""},
 		{"-r1234 hi", "-r1234 hi --remote-control", true, ""},
 	} {
-		p := planClaude(strings.Fields(c.in), true, true)
+		p := planClaude(strings.Fields(c.in), nil, true, true)
 		made := c.session == "<id>"
 		if made && len(p.session) != 36 || !made && p.session != c.session {
 			t.Errorf("%q: session %q, want %q", c.in, p.session, c.session)
@@ -58,10 +58,40 @@ func TestWhatNestboxClaudeAddsToTheArguments(t *testing.T) {
 			t.Errorf("%q: %q listed %v; want %q %v", c.in, got, p.listed, c.want, c.listed)
 		}
 	}
-	if p := planClaude([]string{"-c"}, false, true); !slices.Equal(p.args, []string{"-c"}) || !p.listed {
+	if p := planClaude([]string{"-c"}, nil, false, true); !slices.Equal(p.args, []string{"-c"}) || !p.listed {
 		t.Errorf("remote control off: %+v", p)
 	}
-	if p := planClaude([]string{"hi"}, true, false); !slices.Equal(p.args, []string{"hi"}) || p.listed {
+	if p := planClaude([]string{"hi"}, nil, true, false); !slices.Equal(p.args, []string{"hi"}) || p.listed {
 		t.Errorf("no terminal: %+v", p)
+	}
+}
+
+// The names the warden read in the help count beside the built-in ones.
+func TestACommandOfClaudeCodesOwnOpensNoSession(t *testing.T) {
+	t.Parallel()
+	odd := []string{"frob"}
+	for _, c := range []struct {
+		in      string
+		warden  []string
+		command bool
+	}{
+		{"frob it", odd, true},
+		{"--model opus frob", odd, false},
+		{"frob it", nil, false},
+		{"--model opus frob", nil, false},
+		{"-c mcp list", nil, true},
+		{"--verbose workspace-trust --json", nil, true},
+		{"mcp list", odd, true},
+		{"doctor", odd, true},
+		{"fix the mcp", nil, false},
+		{"fix the frob", odd, false},
+		{"stop 12", nil, true},
+		{"--model opus stop", nil, false},
+	} {
+		in := strings.Fields(c.in)
+		p := planClaude(in, c.warden, true, true)
+		if c.command && (!slices.Equal(p.args, in) || p.listed) || !c.command && (!p.listed || !slices.Contains(p.args, "--remote-control")) {
+			t.Errorf("%q with %q: %q listed %v", c.in, c.warden, p.args, p.listed)
+		}
 	}
 }

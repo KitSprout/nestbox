@@ -30,6 +30,9 @@ func render(t *testing.T, h *coretest.Harness, command string, reply any) string
 		for _, c := range d.Commands() {
 			if c.Name == command {
 				var out bytes.Buffer
+				if c.JSON != nil && c.Shaped() && !c.TextOfReply {
+					b = coretest.AnswerOf(t, d, command, string(b))
+				}
 				must(t, c.Render(b, textfmt.New(&out, textfmt.Plain, 0)))
 				return out.String()
 			}
@@ -44,8 +47,8 @@ func TestCommandTextGivesEachQuotaWithPercentResetAndSource(t *testing.T) {
 	text := render(t, h, "usage", query(t, h))
 	// The only login needs no column; a quota is named as Claude Code's
 	// /usage names it.
-	for _, want := range []string{"QUOTA  USED  RESETS  SEVERITY\n", "Current session  42%  2026-12-01 14:00  ok\n",
-		"\nRead 2026-12-01 09:00 by Claude Code 2.1.330 /usage.\n"} {
+	for _, want := range []string{"QUOTA  USED  RESETS\n", "Current session  42% ok  2026-12-01 14:00\n",
+		"\nRead 2026-12-01 09:00 by Claude Code 2.1.350 /usage.\n"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in\n%s", want, text)
 		}
@@ -84,7 +87,7 @@ func TestTheHistoryCommandIsAListCutAtFiftyWithTheFiltersAsOptions(t *testing.T)
 			for _, f := range c.Flags {
 				names = append(names, f.Name)
 			}
-			if strings.Join(names, " ") != "since until kind login" {
+			if strings.Join(names, " ") != "since until kind v" {
 				t.Fatalf("options %v", names)
 			}
 			return
@@ -123,16 +126,16 @@ func TestEveryCommandNamesAnOperationAndIsAListOrHasARenderer(t *testing.T) {
 func TestAResetTimeBeforeTheReadingIsShownAsPassed(t *testing.T) {
 	_, h := newWorld(t)
 	reply := map[string]any{"schema": 1, "host": "box", "logins": []any{map[string]any{
-		"state": "ok", "read_at": "2026-12-16T11:22:58Z", "source": "claude /usage (2.1.330)",
+		"state": "ok", "read_at": "2026-12-16T11:22:58Z", "source": "claude /usage (2.1.350)",
 		"quotas": []any{
 			map[string]any{"kind": "weekly_all", "percent": 12, "resets_at": "2026-12-01T11:59:59Z", "severity": "normal"},
 			map[string]any{"kind": "weekly_scoped", "scope": "Fable", "percent": 68, "resets_at": "2026-12-22T12:00:00Z", "severity": "normal"},
 			map[string]any{"kind": "session", "percent": 3, "resets_at": "2026-12-16T14:00:00Z", "severity": "warning"}}}}}
 	text := render(t, h, "usage", reply)
 	// Claude Code's /usage marks no severity while it is normal.
-	for _, want := range []string{"Current week (all models)  12%  2026-12-01 11:59  -\n",
-		"Current week (Fable)  68%  2026-12-22 12:00  -\n",
-		"Current session  3%  2026-12-16 14:00  warning\n",
+	for _, want := range []string{"Current week (all models)  12%  2026-12-01 11:59\n",
+		"Current week (Fable)  68%  2026-12-22 12:00\n",
+		"Current session  3% warning  2026-12-16 14:00\n",
 		"warning: the reset time of Current week (all models) has passed; Claude Code gave figures from before it\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in\n%s", want, text)

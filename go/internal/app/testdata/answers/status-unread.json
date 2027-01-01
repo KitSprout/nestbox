@@ -1,0 +1,85 @@
+{
+  "schema": 3,
+  "host": "studio",
+  "observed_at": "2026-12-31T09:30:00Z",
+  "zone": "+08:00",
+  "summary": "online",
+  "nestbox": {
+    "version": "1.0.0",
+    "switch": null,
+    "not_read": []
+  },
+  "claude_code": {
+    "version": null,
+    "state": "unavailable",
+    "switch": null,
+    "not_read": []
+  },
+  "keeper": {
+    "state": "unknown",
+    "not_read": [
+      "state"
+    ]
+  },
+  "logins": [
+    {
+      "state": "invalid",
+      "expires": {
+        "earlier": null,
+        "later": null,
+        "not_read": []
+      },
+      "not_read": []
+    }
+  ],
+  "inbox": {
+    "unclaimed": null,
+    "failed": null,
+    "not_read": [
+      "failed",
+      "unclaimed"
+    ]
+  },
+  "extensions": {
+    "problem": null,
+    "late_reports": null,
+    "not_read": [
+      "late_reports",
+      "problem"
+    ]
+  },
+  "changes": {
+    "pending": null,
+    "not_read": [
+      "pending"
+    ]
+  },
+  "folders": [
+    {
+      "folder": "entry",
+      "state": "unknown",
+      "reason": null,
+      "limited": false,
+      "claude_version": "2.1.352",
+      "pending_version": null,
+      "other_nestbox_version": null,
+      "needs_restart": false,
+      "other_account": false,
+      "pending_action": null,
+      "settings_rolled_back": false,
+      "served_elsewhere": null,
+      "last_restart": null,
+      "expires": null,
+      "memory_mb": 300,
+      "logs_mb": 12,
+      "sessions": [],
+      "not_read": [
+        "state"
+      ]
+    }
+  ],
+  "events": null,
+  "not_read": [
+    "events"
+  ]
+}

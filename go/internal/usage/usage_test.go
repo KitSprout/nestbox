@@ -7,6 +7,7 @@ import (
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
 	"nestbox/internal/usage"
 )
@@ -21,10 +22,10 @@ func TestAUsageQueryWithRecordingOffGivesEachQuotaAndReadsOnce(t *testing.T) {
 	if l.State != "ok" || l.Reused || l.Reason != nil {
 		t.Fatalf("login %+v", l)
 	}
-	if l.Login == nil || *l.Login != "01234567" {
-		t.Fatalf("login id %v: the first eight digits of the account hash are wanted", l.Login)
+	if l.Login != "default" || l.Account == nil || *l.Account != "01234567" {
+		t.Fatalf("login %q, account %v: the first eight digits of the account's hash are wanted", l.Login, l.Account)
 	}
-	if l.Source == nil || *l.Source != "claude /usage (2.1.330)" || l.ReadAt != h.Clock.Now().UTC().Format(time.RFC3339) {
+	if l.Source == nil || *l.Source != "claude /usage (2.1.350)" || l.ReadAt != h.Clock.Now().UTC().Format(time.RFC3339) {
 		t.Fatalf("source %v, read at %s", l.Source, l.ReadAt)
 	}
 	if len(l.Quotas) != 1 {
@@ -82,7 +83,7 @@ func TestARateLimitedReadIsReusedButOtherFailuresAreNot(t *testing.T) {
 	w, h := newWorld(t)
 	w.SetUsage(claudecli.UsageResult{Reason: claudecli.ReasonRateLimited})
 	l := query(t, h).Logins[0]
-	if l.State != "unavailable" || *l.Reason != "rate_limited" {
+	if l.State != "unknown" || *l.Reason != "rate_limited" {
 		t.Fatalf("%+v", l)
 	}
 	h.Advance(5 * time.Second)
@@ -167,11 +168,11 @@ func TestASessionAtItsCapGetsTheLatestReadingAndAnotherStillReads(t *testing.T) 
 func TestAUsageIsNotReadForAMissingClaudeAnInvalidLoginOrARenewal(t *testing.T) {
 	t.Run("no Claude Code", func(t *testing.T) {
 		w := &world{t: t, noExe: true}
-		w.claude.FakeClaude = coretest.NewFakeClaude("2.1.330")
+		w.claude.FakeClaude = coretest.NewFakeClaude("2.1.350")
 		h := coretest.New(t, coretest.Options{Folders: []string{}}, w, usage.New(usage.WithClaude(
 			func(core2 coreCore, exe string, env []string) (claudecli.Claude, error) { return &w.claude, nil })))
 		l := query(t, h).Logins[0]
-		if l.State != "unavailable" || *l.Reason != "claude_unavailable" || w.count() != 0 {
+		if l.State != "unknown" || *l.Reason != "claude_unavailable" || w.count() != 0 {
 			t.Fatalf("%+v reads %d", l, w.count())
 		}
 	})
@@ -216,7 +217,7 @@ func TestAFailureThatClaudeCodeGivesIsNamedByItsReason(t *testing.T) {
 		w, h := newWorld(t)
 		w.SetUsage(claudecli.UsageResult{Reason: reason})
 		l := query(t, h).Logins[0]
-		if l.State != "unavailable" || *l.Reason != reason || len(l.Quotas) != 0 {
+		if l.State != "unknown" || *l.Reason != reason || len(l.Quotas) != 0 {
 			t.Fatalf("%s: %+v", reason, l)
 		}
 	}
@@ -225,7 +226,7 @@ func TestAFailureThatClaudeCodeGivesIsNamedByItsReason(t *testing.T) {
 func TestAReadWorkerThatEndsInAnErrorIsAFailedRead(t *testing.T) {
 	// The claude stand-in cannot be made at all: the read does not start.
 	w := &world{t: t}
-	w.claude.FakeClaude = coretest.NewFakeClaude("2.1.330")
+	w.claude.FakeClaude = coretest.NewFakeClaude("2.1.350")
 	h := coretest.New(t, coretest.Options{Folders: []string{}}, w, usage.New(usage.WithClaude(
 		func(coreCore, string, []string) (claudecli.Claude, error) { return nil, errCannotStart })))
 	l := query(t, h).Logins[0]
@@ -262,5 +263,21 @@ func TestAReadSaysWhenItStartsAndEndsSoALoginRenewalCanWaitForIt(t *testing.T) {
 	query(t, h)
 	if len(w.reads) != 2 || !w.reads[0] || w.reads[1] {
 		t.Fatalf("notifications %v, want a start then an end", w.reads)
+	}
+}
+
+// A read and a login renewal do not run together, whichever process the renewal is in.
+func TestNoReadBeginsDuringALoginRenewal(t *testing.T) {
+	w, h := newWorld(t)
+	w.jobs.Set(jobs.LoginRenewal, true)
+	h.Settle()
+	if l := query(t, h).Logins[0]; w.count() != 0 || l.Reason == nil || *l.Reason != "renewing" {
+		t.Errorf("%d reads, %+v", w.count(), l)
+	}
+	w.jobs.Set(jobs.LoginRenewal, false)
+	w.jobs.Set(jobs.Backup, true)
+	h.Settle()
+	if query(t, h); w.count() != 1 {
+		t.Errorf("%d reads beside a backup", w.count())
 	}
 }

@@ -10,7 +10,6 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/folders"
-	"nestbox/internal/settings"
 )
 
 func commandNamed(t *testing.T, name string) decl.Command {
@@ -30,9 +29,9 @@ func TestTheFolderListShowsTheEntryFirstThenEachFolderWithPathStateAndExpiry(t *
 	w := newWorld(t)
 	web, api := w.dir("web"), w.dir("api")
 	a := w.add(web, "")
-	b := w.do(folders.OpAdd, folders.AddArgs{Path: api, Expires: "48h", ExpireAction: "remove"})
+	b := w.do(folders.KindAdd, folders.AddContent{Path: api, Expires: &folders.ExpiryContent{At: "48h", Action: "remove"}})
 	bShort := w.shortOf(b.ID)
-	w.do(folders.OpDisable, folders.DisableArgs{Short: a, Now: true})
+	w.do(folders.KindState, folders.StateContent{Folder: a, State: "disabled", Now: true})
 
 	r := w.h.Call(coretest.Terminal(), false, folders.OpList, nil)
 	if !r.OK {
@@ -63,14 +62,14 @@ func TestTheFolderListShowsTheEntryFirstThenEachFolderWithPathStateAndExpiry(t *
 
 func TestTheFolderListCommandDeclaresItsColumnsAndKey(t *testing.T) {
 	c := commandNamed(t, "folders")
-	if c.List == nil || c.List.Rows != "folders" || c.List.Key != "short" || c.List.Limit != 0 {
+	if c.List == nil || c.List.Rows != "folders" || c.List.Key != "folder" || c.List.Limit != 0 {
 		t.Fatalf("list %+v", c.List)
 	}
 	var heads []string
 	for _, col := range c.List.Columns {
 		heads = append(heads, col.Head)
 	}
-	if got := strings.Join(heads, " | "); got != "FOLDER | PATH | STATE | EXPIRES | ON EXPIRY | SUBSCRIBE" {
+	if got := strings.Join(heads, " | "); got != "FOLDER | PATH | STATE | EXPIRES | ON EXPIRY | DELIVER" {
 		t.Fatalf("columns %s", got)
 	}
 }
@@ -94,31 +93,17 @@ func TestTheFolderListIsAQueryAndIsNeverCut(t *testing.T) {
 	}
 }
 
-func TestTheFolderListShowsEachFoldersSubscriptionInEffect(t *testing.T) {
+func TestTheFolderListShowsWhatIsSetToComeIntoEachFolder(t *testing.T) {
 	w := newWorld(t)
 	web, api := w.add(w.dir("web"), ""), w.add(w.dir("api"), "")
-	set := func(file settings.File, short, path, value string) {
-		t.Helper()
-		if _, err := w.c.SettingsFiles().Edit(file, func(src []byte) ([]byte, error) {
-			return settings.SetText(src, file, short, path, value)
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	set(settings.HostFile, "", "defaults.subscribe", `["direct"]`)
-	set(settings.FoldersFile, web, "subscribe", `["events", { kind = "event", code = "disk_low", when = "start" }]`)
-	set(settings.HostFile, "", "entry.subscribe", `["messages"]`)
+	w.delivery = map[string][]any{core.EntryFolder: {"messages"}, web: {"events", map[string]any{"kind": "event", "code": "disk_low"}}}
 
 	var got folders.ListReply
 	w.h.Decode(w.h.Call(coretest.Terminal(), false, folders.OpList, nil), &got)
-	want := map[string][]any{
-		core.EntryFolder: {"messages"},
-		web:              {"events", map[string]any{"kind": "event", "code": "disk_low", "when": "start"}},
-		api:              {"direct"}, // the host default
-	}
+	want := map[string][]any{core.EntryFolder: w.delivery[core.EntryFolder], web: w.delivery[web], api: {}}
 	for _, f := range got.Folders {
-		if !reflect.DeepEqual(f.Subscribe, want[f.Short]) {
-			t.Errorf("%s subscribes %v, want %v", f.Short, f.Subscribe, want[f.Short])
+		if !reflect.DeepEqual(f.Deliver, want[f.Short]) {
+			t.Errorf("%s has %v, want %v", f.Short, f.Deliver, want[f.Short])
 		}
 	}
 }

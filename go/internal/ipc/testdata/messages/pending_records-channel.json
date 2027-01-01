@@ -1,0 +1,15 @@
+{
+  "v": 2,
+  "type": "pending_records",
+  "records": [
+    {
+      "at": "2027-03-02T14:10:07Z",
+      "kind": "channel_lost",
+      "service": {
+        "kind": "extension",
+        "name": "lamp"
+      },
+      "detail": "3 lines"
+    }
+  ]
+}

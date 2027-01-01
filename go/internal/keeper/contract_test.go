@@ -21,7 +21,7 @@ type contractStep struct {
 }
 
 // heard is what a keeper answered to one step: its replies in order, and the
-// states each folder's service went through.
+// states each service went through.
 type heard struct {
 	replies []string
 	states  map[string][]string
@@ -51,12 +51,13 @@ func (h heard) count() (replies int, states map[string]int) {
 	return len(h.replies), states
 }
 
-// add files one keeper message: a service state under its folder, anything
+// add files one keeper message: a service state under its service, anything
 // else as a reply in a form that leaves out what differs between two runs
 // (pids, times).
 func (h *heard) add(m ipc.Message) {
-	if m.Type == ipc.TypeServiceState && m.Service != nil {
-		h.states[m.Service.Folder] = append(h.states[m.Service.Folder], m.Service.State)
+	if m.Type == ipc.TypeServiceState && m.Proc != nil {
+		svc := m.Proc.Kind + " " + m.Proc.Name
+		h.states[svc] = append(h.states[svc], m.Proc.State)
 		return
 	}
 	line := m.Type
@@ -71,20 +72,20 @@ func (h *heard) add(m ipc.Message) {
 		if m.OK {
 			line += " ok"
 		} else {
-			line += " error=" + m.Error
+			line += " code=" + m.Code + " error=" + m.Error
 		}
 	case ipc.TypeHello, ipc.TypeHealthReply:
 		var specs, services []string
 		for _, s := range m.Specs {
-			specs = append(specs, s.Folder+":"+s.SpecID[:8])
+			specs = append(specs, s.Kind+" "+s.Name+":"+s.SpecID[:8])
 		}
 		for _, s := range m.Services {
-			services = append(services, s.Folder+":"+s.State)
+			services = append(services, s.Kind+" "+s.Name+":"+s.State)
 		}
-		line += fmt.Sprintf(" program=%s specs=%v services=%v known_good=%v trial=%v", m.Program, specs, services,
-			m.KnownGoodWarden != "", m.KeeperTrial != nil)
+		line += fmt.Sprintf(" program=%s specs=%v services=%v known_good=%v", m.Program, specs, services,
+			m.KnownGoodWarden != "")
 	case ipc.TypeOutput:
-		line += " folder=" + m.Folder
+		line += " service=" + m.Kind + " " + m.Name
 	case ipc.TypePendingRecords:
 		for _, r := range m.Records {
 			line += " " + r.Kind
@@ -115,10 +116,10 @@ func (r *recorder) take() heard {
 
 // The fake keeper the warden's tests run against answers one script of
 // messages as the keeper does: the same replies, and the same states for each
-// folder's service. The script covers holds (one stops no running service, a
+// service. The script covers holds (one stops no running service, a
 // restart of a held service leaves it held, the end of a hold starts it), a
-// changed spec, messages about an unknown folder, health, a second warden's
-// hello, disabling and removing folders.
+// changed spec, messages about an unknown service, an extension with a folder's
+// name, health, a second warden's hello, disabling and removing folders.
 //
 //gate:slow plays a script against real services
 func TestTheFakeKeeperAnswersAScriptAsTheKeeperDoes(t *testing.T) {
@@ -126,21 +127,29 @@ func TestTheFakeKeeperAnswersAScriptAsTheKeeperDoes(t *testing.T) {
 	a := shSpec("a", sleepy)
 	a2 := shSpec("a", sleepy+" # v2")
 	b := shSpec("b", sleepy)
-	holdA := ipc.Hold{Folder: "a", Module: "login", Reason: "login_invalid"}
-	holdB := ipc.Hold{Folder: "b", Module: "online", Reason: "remote_control_off"}
+	extA := a
+	extA.Service = ipc.Extension("a")
+	extA = extA.WithID()
+	holdA := ipc.Hold{Service: ipc.Folder("a"), Module: "login", Reason: "login_invalid"}
+	holdB := ipc.Hold{Service: ipc.Folder("b"), Module: "online", Reason: "remote_control_off"}
 	script := []contractStep{
 		{connect: true},
 		{msg: ipc.Message{Type: ipc.TypeSetState, ID: "s1", CID: "c1", Specs: []ipc.LaunchSpec{a}}},
 		{msg: ipc.Message{Type: ipc.TypeSetState, ID: "s2", Specs: []ipc.LaunchSpec{a}, Holds: []ipc.Hold{holdA}}},
-		{msg: ipc.Message{Type: ipc.TypeRestart, ID: "r1", CID: "c2", Folder: "a"}},
+		{msg: ipc.Message{Type: ipc.TypeRestart, ID: "r1", CID: "c2", Service: ipc.Folder("a")}},
 		{msg: ipc.Message{Type: ipc.TypeSetState, ID: "s3", Specs: []ipc.LaunchSpec{a}}},
 		{msg: ipc.Message{Type: ipc.TypeSetState, ID: "s4", Specs: []ipc.LaunchSpec{a2}}},
-		{msg: ipc.Message{Type: ipc.TypeStop, ID: "x1", Folder: "b", Mode: ipc.StopGraceful}},
-		{msg: ipc.Message{Type: ipc.TypeGetOutput, ID: "o1", Folder: "b"}},
+		{msg: ipc.Message{Type: ipc.TypeStop, ID: "x1", Service: ipc.Folder("b"), Mode: ipc.StopGraceful}},
+		{msg: ipc.Message{Type: ipc.TypeGetOutput, ID: "o1", Service: ipc.Folder("b")}},
 		{msg: ipc.Message{Type: ipc.TypeSetState, ID: "s5", Specs: []ipc.LaunchSpec{a2, b}, Holds: []ipc.Hold{holdB}}},
+		{msg: ipc.Message{Type: ipc.TypeGetOutput, ID: "o2", Service: extA.Service}},
+		{msg: ipc.Message{Type: ipc.TypeSetState, ID: "e1", Specs: []ipc.LaunchSpec{a2, b, extA}, Holds: []ipc.Hold{holdB}}},
+		{msg: ipc.Message{Type: ipc.TypeGetOutput, ID: "o3", Service: extA.Service}},
+		{msg: ipc.Message{Type: ipc.TypeStop, ID: "x2", Service: extA.Service, Mode: ipc.StopGraceful}},
+		{msg: ipc.Message{Type: "set_moon_phase", ID: "m1"}},
 		{msg: ipc.Message{Type: ipc.TypeHealth, ID: "h1", CID: "c3"}},
 		{connect: true},
-		{msg: ipc.Message{Type: ipc.TypeSetState, ID: "s6", Specs: []ipc.LaunchSpec{a2, b}, Disabled: []string{"a"},
+		{msg: ipc.Message{Type: ipc.TypeSetState, ID: "s6", Specs: []ipc.LaunchSpec{a2, b}, Disabled: []ipc.Service{ipc.Folder("a")},
 			Holds: []ipc.Hold{holdB}}},
 		{msg: ipc.Message{Type: ipc.TypeSetState, ID: "s7"}},
 		{msg: ipc.Message{Type: ipc.TypeHealth, ID: "h2"}},
@@ -220,8 +229,10 @@ func (h *harness) collect(want heard, barrier string, first ...ipc.Message) hear
 		}
 		return true
 	}
-	// next takes one message of the keeper, or returns false at until.
-	next := func(until <-chan time.Time) (ipc.Message, bool) {
+	// next takes one message of the keeper, or returns false at until. A service
+	// that it tells of as running can be stopped by the next step.
+	next := func(until <-chan time.Time) (m ipc.Message, ok bool) {
+		defer func() { h.waitTrap(m) }()
 		select {
 		case m := <-h.replys:
 			return m, true

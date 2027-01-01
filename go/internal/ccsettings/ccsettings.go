@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -73,13 +74,71 @@ var (
 // Path is a key path: the keys from the file's top object down.
 type Path []string
 
-// ParsePath splits a dotted key path such as "permissions.defaultMode".
+// ParsePath splits a dotted key path such as permissions.defaultMode. A name
+// with a dot in it is in double quotes: enabledPlugins."x@my.market".
 func ParsePath(s string) (Path, error) {
-	p := Path(strings.Split(s, "."))
-	if err := p.check(); err != nil {
-		return nil, err
+	bad := logx.Code(fmt.Errorf("%s: %w", s, ErrBadPath), codeBadPath)
+	var p Path
+	for rest, more := s, true; more; {
+		var name string
+		if in, quoted := strings.CutPrefix(rest, `"`); quoted {
+			var after string
+			var closed bool
+			name, after, closed = strings.Cut(in, `"`)
+			rest, more = strings.CutPrefix(after, ".")
+			if !closed || !more && after != "" {
+				return nil, bad
+			}
+		} else {
+			name, rest, more = strings.Cut(rest, ".")
+		}
+		if name == "" {
+			return nil, bad
+		}
+		p = append(p, name)
 	}
 	return p, nil
+}
+
+// Find is the path p as the file holds it: names p gives with a dot in them and
+// no quotes round it, such as enabledPlugins.x@my.market, are taken together
+// where a key of that name is there. The part of p that is not there stays as it
+// is, and a path that is there as given is p.
+func (c Content) Find(p Path) Path {
+	d, err := c.doc()
+	if err != nil {
+		return p
+	}
+	best, found := p, 0 // found: how many of p's names the file holds
+	var look func(done, rest Path)
+	look = func(done, rest Path) {
+		if n := len(p) - len(rest); n > found {
+			best, found = append(slices.Clone(done), rest...), n
+		}
+		for n := 1; n <= len(rest); n++ {
+			if at := append(slices.Clone(done), strings.Join(rest[:n], ".")); d.get(at).Present {
+				look(at, rest[n:])
+			}
+		}
+	}
+	look(nil, p)
+	return best
+}
+
+// flat are the keys of Claude Code's that hold members by name, none of them an object.
+var flat = []string{"enabledPlugins", "env", "skillOverrides"}
+
+// WantsQuotes says that p, as Find gives it, goes into a member of a key that holds no
+// objects, where the file has nothing at p: it was written without quotes round a name
+// that has a dot in it. quoted is what was meant.
+func (c Content) WantsQuotes(p Path) (quoted Path, wants bool) {
+	if len(p) < 3 || !slices.Contains(flat, p[0]) {
+		return nil, false
+	}
+	if v, err := c.Get(p); err != nil || v.Present {
+		return nil, false
+	}
+	return Path{p[0], strings.Join(p[1:], ".")}, true
 }
 
 func (p Path) check() error {
@@ -94,7 +153,17 @@ func (p Path) check() error {
 	return nil
 }
 
-func (p Path) String() string { return strings.Join(p, ".") }
+// String writes the path as ParsePath reads it, but for a name with both a dot
+// and a double quote, which has no written form.
+func (p Path) String() string {
+	names := slices.Clone(p)
+	for i, n := range names {
+		if strings.Contains(n, ".") {
+			names[i] = `"` + n + `"`
+		}
+	}
+	return strings.Join(names, ".")
+}
 
 // Value is the value at a key path, or its absence.
 type Value struct {
@@ -237,8 +306,8 @@ type Op int
 const (
 	OpSet        Op = iota + 1 // set the key to Value
 	OpRemove                   // remove the key
-	OpAddItem                  // add Value to the list at the key, creating the list
-	OpRemoveItem               // remove every item equal to Value from the list at the key
+	OpAddItem                  // add Items to the list at the key, creating the list
+	OpRemoveItem               // remove every item equal to one of Items from the list at the key
 )
 
 func (o Op) String() string {
@@ -259,20 +328,24 @@ func (o Op) String() string {
 type Change struct {
 	Path  Path
 	Op    Op
-	Value json.RawMessage // the value set, or the list item; unused for OpRemove
+	Value json.RawMessage   // the value set
+	Items []json.RawMessage // of a list
 }
 
 // Write is a planned change of one settings file: what the confirmation
 // shows and what Apply carries out.
 type Write struct {
-	File    File
-	Path    Path
-	Op      Op
-	Value   json.RawMessage
-	Before  Value // the whole value at the key path before
-	After   Value // and after
-	Creates bool  // the file does not exist and is created
-	Diff    string
+	File  File
+	Path  Path
+	Op    Op
+	Value json.RawMessage
+	// Items are those of the change that do something, each once; Left are the ones
+	// that the list has already, or has not, and that are left out.
+	Items, Left []json.RawMessage
+	Before      Value // the whole value at the key path before
+	After       Value // and after
+	Creates     bool  // the file does not exist and is created
+	Diff        string
 	// NoEffect, when set, says why the value written has no effect in this
 	// file (permissions.defaultMode auto or bypassPermissions outside the
 	// user settings).
@@ -282,7 +355,8 @@ type Write struct {
 // Plan makes the write of one change to the file read as c. It touches no
 // file. Refused: managed settings and any file but the user, local and
 // shared files; a file that does not parse or is not an object; a malformed
-// change; a change that would leave the file as it is.
+// change; a change that would leave the file as it is. Of several items, one that is
+// there already, or not there, is left out.
 func Plan(c Content, ch Change) (Write, error) {
 	switch c.File.Scope {
 	case Managed:
@@ -299,8 +373,22 @@ func Plan(c Content, ch Change) (Write, error) {
 		return Write{}, err
 	}
 	w := Write{File: c.File, Path: ch.Path, Op: ch.Op, Value: ch.Value, Before: d.get(ch.Path), Creates: !c.Exists}
-	if ch.Op == OpAddItem && containsItem(w.Before, ch.Value) {
-		return Write{}, noChange(ch)
+	if ch.Op == OpAddItem || ch.Op == OpRemoveItem {
+		for _, it := range ch.Items {
+			switch {
+			case containsItem(w.Before, it) == (ch.Op == OpAddItem):
+				w.Left = append(w.Left, it)
+			case !hasItem(w.Items, it):
+				w.Items = append(w.Items, it)
+			}
+		}
+		switch {
+		case w.Before.Present && !isList(w.Before): // the edit says so
+		case len(w.Items) == 0:
+			return Write{}, noChange(ch)
+		default:
+			ch.Items = w.Items
+		}
 	}
 	next, err := edit(d, ch)
 	if err != nil {
@@ -327,7 +415,11 @@ func (ch Change) check() error {
 	case OpRemove:
 		return nil
 	case OpSet, OpAddItem, OpRemoveItem:
-		if !json.Valid(ch.Value) {
+		given := []json.RawMessage{ch.Value}
+		if ch.Op != OpSet {
+			given = ch.Items
+		}
+		if len(given) == 0 || slices.ContainsFunc(given, func(raw json.RawMessage) bool { return !json.Valid(raw) }) {
 			return logx.Code(fmt.Errorf("%s: %w", ch.Path, ErrBadValue), codeBadValue)
 		}
 		return nil
@@ -340,15 +432,16 @@ func containsItem(list Value, item json.RawMessage) bool {
 		return false
 	}
 	var items []json.RawMessage
-	if json.Unmarshal(list.Raw, &items) != nil {
-		return false
-	}
-	for _, it := range items {
-		if jsonEqual(it, item) {
-			return true
-		}
-	}
-	return false
+	return json.Unmarshal(list.Raw, &items) == nil && hasItem(items, item)
+}
+
+func isList(v Value) bool {
+	var items []json.RawMessage
+	return json.Unmarshal(v.Raw, &items) == nil && items != nil
+}
+
+func hasItem(items []json.RawMessage, item json.RawMessage) bool {
+	return slices.ContainsFunc(items, func(it json.RawMessage) bool { return jsonEqual(it, item) })
 }
 
 // edit applies a change to a parsed text and returns the new text.
@@ -361,9 +454,9 @@ func edit(d *doc, ch Change) ([]byte, error) {
 	case OpRemove:
 		out = d.remove(ch.Path)
 	case OpAddItem:
-		out, err = d.addItem(ch.Path, ch.Value)
+		out, err = d.each(ch, d.addItem)
 	case OpRemoveItem:
-		out, err = d.removeItem(ch.Path, ch.Value)
+		out, err = d.each(ch, d.removeItem)
 	}
 	switch {
 	case errors.Is(err, ErrNotObject):
@@ -372,6 +465,17 @@ func edit(d *doc, ch Change) ([]byte, error) {
 		return nil, logx.Code(fmt.Errorf("%s: %w", ch.Path, err), codeNotList)
 	}
 	return out, err
+}
+
+// each does one after the other for every item of a change.
+func (d *doc) each(ch Change, do func(Path, []byte) ([]byte, error)) (out []byte, err error) {
+	for _, it := range ch.Items {
+		if out, err = do(ch.Path, it); err != nil {
+			return nil, err
+		}
+		d.b, d.root = out, parse(out)
+	}
+	return out, nil
 }
 
 // noEffect: auto and bypassPermissions as permissions.defaultMode take
@@ -402,7 +506,7 @@ func Apply(ctx context.Context, clk clock.Clock, log *logx.Logger, w Write) erro
 			return err
 		}
 	}
-	ch := Change{Path: w.Path, Op: w.Op, Value: w.Value}
+	ch := Change{Path: w.Path, Op: w.Op, Value: w.Value, Items: w.Items}
 	// already is decided by the last reading of the file, the one whose
 	// result counts.
 	already := false
@@ -482,14 +586,40 @@ func Revert(c Content, r Record) (Reversal, error) {
 	return Reversal{Write: w, Changed: !present.Equal(r.Written), Present: present}, nil
 }
 
+// Did are those of the items given to a write that it did add to the list, or take
+// out of it: the others were there before it already, or were not.
+func (r Record) Did(add bool, given []json.RawMessage) []json.RawMessage {
+	with, without := r.Before, r.Written
+	if add {
+		with, without = without, with
+	}
+	return slices.DeleteFunc(slices.Clone(given), func(it json.RawMessage) bool { return !containsItem(with, it) || containsItem(without, it) })
+}
+
+// RevertItems plans taking back what a recorded write did to a list, and nothing else:
+// the items it added are dropped, or add is set and those it dropped come back. Where
+// the list is as the write left it, the value before is written back, so that each item
+// has its place again and a list that was not there goes.
+func RevertItems(c Content, r Record, add bool, items []json.RawMessage) (Write, error) {
+	op := map[bool]Op{true: OpAddItem, false: OpRemoveItem}[add]
+	rev, err := Revert(c, r)
+	if err != nil && !errors.Is(err, ErrNoChange) {
+		return Write{}, err
+	}
+	if err != nil || rev.Changed {
+		return Plan(c, Change{Path: r.Path, Op: op, Items: items})
+	}
+	return rev.Write, nil
+}
+
 // Blocked returns the entry of a blacklist of key paths that covers p: the
 // entry itself, a key above it, or a key below it (writing a key would
-// replace what is below it).
+// replace what is below it). Quotes round a name count for nothing here.
 func Blocked(p Path, blacklist []string) (string, bool) {
+	key := strings.Join(p, ".") + "."
 	for _, e := range blacklist {
-		ep := strings.Split(e, ".")
-		n := min(len(ep), len(p))
-		if n > 0 && reflect.DeepEqual([]string(p[:n]), ep[:n]) {
+		covers := strings.ReplaceAll(e, `"`, "") + "."
+		if strings.HasPrefix(key, covers) || strings.HasPrefix(covers, key) {
 			return e, true
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 )
 
 var (
@@ -21,7 +22,7 @@ var (
 
 func plantEvents(t *testing.T, lay layout.Layout) {
 	t.Helper()
-	db, err := store.Open(lay, store.Options{Reader: 1, Version: "1.0.0", Clock: clocktest.New(t0)})
+	db, err := store.Open(lay, store.Options{Reader: 2, Version: "1.0.0", Clock: clocktest.New(t0)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,9 +72,24 @@ func TestWithTheWardenDownSessionStartBringsNoEventIntoTheSession(t *testing.T) 
 		t.Fatalf("exit %d", r.code)
 	}
 	if ctx := sessionContext(t, r.stdout); ctx != "" {
-		t.Fatalf("context %q: no subscription can be read while the warden is down, so no event is brought in", ctx)
+		t.Fatalf("context %q: nothing is brought in while the warden is down", ctx)
 	}
 	if sp := spooled(t, lay); len(sp) != 1 {
+		t.Fatalf("spooled %+v", sp)
+	}
+}
+
+// While the stored data is converted no warden answers: the signal waits in the
+// spool, outside of what goes back when the conversion fails.
+func TestDuringASwitchOfVersionsTheSignalWaitsInTheSpool(t *testing.T) {
+	lay := coretest.TempLayout(t)
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.4.1", To: "0.5.0"}
+	j.Begin(switchlog.StageStart, t0)
+	coretest.PlantJournal(t, lay, j)
+	if r := runHook(t, lay, clocktest.New(t0), "Stop", stopInput); r.code != 0 || r.stdout != "" {
+		t.Fatalf("exit %d, stdout %q", r.code, r.stdout)
+	}
+	if sp := spooled(t, lay); len(sp) != 1 || sp[0].Event != "Stop" {
 		t.Fatalf("spooled %+v", sp)
 	}
 }

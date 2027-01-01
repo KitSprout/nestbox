@@ -2,9 +2,7 @@ package setup
 
 import (
 	"context"
-	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -12,15 +10,19 @@ import (
 	"time"
 
 	"nestbox/internal/fsx"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
+	"nestbox/internal/setup/stopping"
 )
 
 // lingering is a service manager that still has the system service for a
 // number of questions after it was asked to remove it, as launchd does while
 // the keeper stops its services.
 type lingering struct {
-	Platform
+	config.Platform
 	mu      sync.Mutex
 	removed bool
 	polls   int // Running answers true this many times after Remove
@@ -56,7 +58,6 @@ type endingProcs struct {
 	mu    sync.Mutex
 	ended bool
 	start time.Time
-	run   string
 }
 
 const (
@@ -73,7 +74,7 @@ func (p *endingProcs) Get(pid int) (proc.Info, error) {
 	if p.ended || pid != wardenPID {
 		return proc.Info{}, proc.ErrNotFound
 	}
-	return proc.Info{PID: pid, Start: p.start, Run: p.run}, nil
+	return proc.Info{PID: pid, Start: p.start}, nil
 }
 
 func (p *endingProcs) List() ([]proc.Info, error) {
@@ -88,44 +89,12 @@ func (p *endingProcs) List() ([]proc.Info, error) {
 func (p *endingProcs) Signal(int, syscall.Signal) error    { return nil }
 func (p *endingProcs) KillGroup(int, syscall.Signal) error { return nil }
 
-// writeKeeperState writes the keeper's state file naming the warden and the
-// entry's service.
-func writeKeeperState(t *testing.T, lay layout.Layout, start time.Time) {
-	t.Helper()
-	ref := func(pid, pgid int) map[string]any { return map[string]any{"pid": pid, "pgid": pgid, "start": start} }
-	b, _ := json.Marshal(map[string]any{"schema": 1, "warden": ref(wardenPID, 4000),
-		"services": map[string]any{"entry": ref(servicePID, servicePID)}})
-	if err := os.WriteFile(lay.KeeperState(), b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// The warden is known as the keeper knows it: by the name of its start where
-// the record and the system have one, since the start time moves with the
-// host's clock on Linux, else by that time.
-func TestUninstallKnowsTheWardenByTheNameOfItsStart(t *testing.T) {
-	start := time.Unix(1_800_000_000, 0)
-	for _, c := range []struct {
-		recorded, live string
-		moved          time.Duration
-		runs           bool
-	}{
-		{"b:5", "b:5", 3 * time.Second, true},
-		{"b:5", "b:6", 0, false},
-		{"", "b:5", 0, true},
-		{"", "b:5", 3 * time.Second, false},
-		{"b:5", "", 0, true},
-		{"b:5", "", 3 * time.Second, false},
-	} {
-		path := filepath.Join(t.TempDir(), "keeper-state.json")
-		b, _ := json.Marshal(map[string]any{"warden": map[string]any{"pid": wardenPID, "pgid": 4000, "start": start, "run": c.recorded}})
-		if err := os.WriteFile(path, b, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		w := readInstallProcs(path).warden
-		if got := w.runs(&endingProcs{start: start.Add(c.moved), run: c.live}); got != c.runs {
-			t.Errorf("recorded %q, runs as %q %s apart: %v, want %v", c.recorded, c.live, c.moved, got, c.runs)
-		}
+// keeperState is what the keeper's state says of the warden and the entry's
+// service.
+func keeperState(start time.Time) func() stopping.KeeperProcs {
+	return func() stopping.KeeperProcs {
+		return stopping.KeeperProcs{Warden: &stopping.ProcRef{PID: wardenPID, PGID: 4000, Start: start},
+			Services: map[ipc.Service]stopping.ProcRef{ipc.Folder("entry"): {PID: servicePID, PGID: servicePID, Start: start}}}
 	}
 }
 
@@ -135,7 +104,7 @@ func TestUninstallDeletesOnlyOnceTheSystemServiceAndEveryProcessOfTheInstallHave
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	start := time.Unix(1_800_000_000, 0)
-	writeKeeperState(t, m.lay, start)
+	m.cfg.KeeperProcs = keeperState(start)
 	procs := &endingProcs{start: start}
 	keeper, err := fsx.TryLock(m.lay.KeeperLock())
 	if err != nil {
@@ -147,7 +116,7 @@ func TestUninstallDeletesOnlyOnceTheSystemServiceAndEveryProcessOfTheInstallHave
 	svc := &lingering{Platform: m.svc, polls: 1}
 	svc.onPoll = func() {
 		polls++
-		if !fileExists(m.lay.Data) {
+		if !hostswitch.FileExists(m.lay.Data) {
 			dataGoneEarly = true
 		}
 		switch polls {
@@ -158,7 +127,7 @@ func TestUninstallDeletesOnlyOnceTheSystemServiceAndEveryProcessOfTheInstallHave
 		}
 	}
 	m.cfg.Platform, m.cfg.Procs = svc, procs
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 	if err != nil {
 		t.Fatalf("uninstall --purge: %v\n%s", err, out)
 	}
@@ -168,7 +137,7 @@ func TestUninstallDeletesOnlyOnceTheSystemServiceAndEveryProcessOfTheInstallHave
 	if polls < 4 {
 		t.Errorf("uninstall looked %d times; it did not wait for the processes to end", polls)
 	}
-	if fileExists(m.lay.Data) {
+	if hostswitch.FileExists(m.lay.Data) {
 		t.Error("the data location is still there")
 	}
 	contains(t, out, "nestbox and its data are deleted.\n")
@@ -180,7 +149,7 @@ func TestUninstallThatOutwaitsItsLimitNamesWhatStillRunsAndDeletesNothing(t *tes
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	start := time.Unix(1_800_000_000, 0)
-	writeKeeperState(t, m.lay, start)
+	m.cfg.KeeperProcs = keeperState(start)
 	keeper, err := fsx.TryLock(m.lay.KeeperLock())
 	if err != nil {
 		t.Fatal(err)
@@ -189,16 +158,16 @@ func TestUninstallThatOutwaitsItsLimitNamesWhatStillRunsAndDeletesNothing(t *tes
 	m.cfg.Platform = &lingering{Platform: m.svc, polls: 1 << 30}
 	m.cfg.Procs = &endingProcs{start: start}
 	m.cfg.StopWait = 1500 * time.Millisecond
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 	if err == nil {
 		t.Fatalf("uninstall finished while the install still ran:\n%s", out)
 	}
 	contains(t, out, "Waiting for nestbox's services to stop (up to 2 seconds).\n")
-	contains(t, out, "nestbox's system service, the keeper, the warden (pid 4100) and the service of entry (pid 4201)")
+	contains(t, out, "nestbox's system service, the keeper, nestbox's background process (pid 4100) and the service of entry (pid 4201)")
 	if strings.Contains(out, "are deleted") {
 		t.Errorf("it says the data is deleted:\n%s", out)
 	}
-	if !fileExists(m.lay.Data) || !m.trusted(m.entryKey()) {
+	if !hostswitch.FileExists(m.lay.Data) || !m.trusted(m.entryKey()) {
 		t.Error("the data location was deleted, or the trust taken back, while the install still ran")
 	}
 	if !strings.Contains(err.Error(), "uninstall --purge") {
@@ -212,8 +181,8 @@ func TestUninstallSaysSoWhenTheDataLocationIsBackAfterItsDelete(t *testing.T) {
 	m.mustRun()
 	// A process outside the install's records writes into the data
 	// location just after it was deleted.
-	m.cfg.afterPurge = func() { _ = os.MkdirAll(m.lay.NestLogs("entry"), 0o700) }
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	m.cfg.AfterPurge = func() { _ = os.MkdirAll(m.lay.ServiceLogs("entry", "entry"), 0o700) }
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 	if err == nil || strings.Contains(out, "are deleted") {
 		t.Fatalf("err %v, out:\n%s", err, out)
 	}

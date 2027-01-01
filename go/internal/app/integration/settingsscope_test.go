@@ -16,7 +16,7 @@ func TestASettingWrittenThroughNestboxStaysAfterNestboxIsStopped(t *testing.T) {
 	m := newHost(t, under)
 	m.startSystemService()
 	m.waitStatus()
-	out := m.confirmAtTerminal("settings", "claude-set", "model", `"opus"`, "--user")
+	out := m.confirmAtTerminal("settings", "set", "--claude", "user", "model", `"opus"`)
 	file := filepath.Join(m.home, ".claude", "settings.json")
 	holds := func() bool {
 		var doc map[string]any
@@ -28,7 +28,7 @@ func TestASettingWrittenThroughNestboxStaysAfterNestboxIsStopped(t *testing.T) {
 	}
 	m.stopSystemService()
 	if !eventually(func() bool { return len(m.group()) == 0 }) {
-		t.Fatalf("still running after the stop: %v", pids(m.group()))
+		t.Fatalf("still running after the stop:%s", m.left())
 	}
 	if !holds() {
 		b, _ := os.ReadFile(file)

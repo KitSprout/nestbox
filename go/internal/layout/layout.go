@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
@@ -215,9 +216,9 @@ func (l Layout) Dirs() []string {
 		l.data("config"), l.Rejected(), l.Removed(),
 		l.data("state"), l.DBBackups(), l.Confirmed(), l.ClaudeLinks(),
 		l.Secrets(), l.Extensions(),
-		l.data("run"), l.data("run", "nests"), l.Spool(), l.UsageDir(), l.Tmp(),
+		l.data("run"), l.data("run", "services"), l.Spool(), l.UsageDir(), l.Tmp(),
 		l.data("versions"), l.ClaudeVersions(), l.NestboxVersions(),
-		l.Logs(), l.data("logs", "nests"), l.HookLogs(),
+		l.Logs(), l.data("logs", "services"), l.HookLogs(),
 	}
 }
 
@@ -245,12 +246,15 @@ func (l Layout) DB() string        { return l.data("state", "nestbox.db") }
 func (l Layout) DBBackups() string { return l.data("state", "backups") }
 func (l Layout) Confirmed() string { return l.data("state", "confirmed") }
 
-// SwitchJournal is the record of a switch of nestbox from one version to
-// another; SwitchLock is held by whoever changes the data during one.
-// BackupSet is the folder of one copy of the data made before a conversion.
-func (l Layout) SwitchJournal() string        { return l.data("state", "switch.json") }
-func (l Layout) SwitchLock() string           { return l.data("state", "switch.lock") }
+// BackupSet is the folder of the copy made before a conversion, by its name.
 func (l Layout) BackupSet(name string) string { return l.data("state", "backups", name) }
+
+// SwitchJournal records the last switch of versions; SwitchLock is held by
+// whoever saves or converts the stored data, or puts it back; SwitchLog holds
+// what a conversion did.
+func (l Layout) SwitchJournal() string { return l.data("state", "switch.json") }
+func (l Layout) SwitchLock() string    { return l.data("state", "switch.lock") }
+func (l Layout) SwitchLog() string     { return l.data("logs", "switch.jsonl") }
 
 // ClaudeLinks holds hard links to the in-use and previous Claude Code
 // executables, outside versions/ so deleting a version folder leaves them.
@@ -265,24 +269,18 @@ func (l Layout) SecretsBlocked() string { return l.data("secrets", "blocked") }
 func (l Layout) SecretsSources() string { return l.data("secrets", "sources") }
 
 // Extensions holds the installed extensions, a folder each, named as it is
-// installed: its record, its lock while it is prepared, the code of each
+// installed: its lock while it is prepared, the code of each
 // version kept (none for one that runs from a folder of the user's), its
 // data, and its data as it was before the last update. Its secret settings
 // are apart, under Secrets.
 func (l Layout) Extensions() string               { return l.data("extensions") }
 func (l Layout) ExtensionsLock() string           { return l.data("extensions", ".lock") }
 func (l Layout) Extension(name string) string     { return l.data("extensions", name) }
-func (l Layout) ExtensionRecord(n string) string  { return l.data("extensions", n, "record.json") }
 func (l Layout) ExtensionLock(name string) string { return l.data("extensions", name, "lock") }
 
-// ExtensionFailure holds why the last item of the inbox could not be handed
-// to the extension.
-func (l Layout) ExtensionFailure(name string) string {
-	return l.data("extensions", name, "failure.json")
-}
-
-// ExtensionReport holds how far the report of the host is with the extension.
-func (l Layout) ExtensionReport(name string) string { return l.data("extensions", name, "report.json") }
+// ExtensionRecord is where an earlier version kept what is in the database now. It stays
+// where it could not be read.
+func (l Layout) ExtensionRecord(name string) string { return l.data("extensions", name, "record.json") }
 
 func (l Layout) ExtensionVersion(name, version string) string {
 	return l.data("extensions", name, "versions", version)
@@ -296,33 +294,85 @@ func (l Layout) ExtensionSecrets(name string) string  { return l.data("secrets",
 func (l Layout) ExtensionsShared() string { return l.data("extensions", ".shared") }
 
 // Run-time files.
-func (l Layout) Socket() string      { return l.data("run", "warden.sock") }
-func (l Layout) KeeperState() string { return l.data("run", "keeper-state.json") }
-func (l Layout) KeeperLock() string  { return l.data("run", "keeper.lock") }
-func (l Layout) RenewLock() string   { return l.data("run", "renew.lock") }
-func (l Layout) Spool() string       { return l.data("run", "spool") }
-func (l Layout) StatusJSON() string  { return l.data("run", "status.json") }
-func (l Layout) UsageDir() string    { return l.data("run", "usage") }
-func (l Layout) Tmp() string         { return l.data("run", "tmp") }
-func (l Layout) LogDebug() string    { return l.data("run", "logdebug.json") }
+func (l Layout) Socket() string { return l.data("run", "warden.sock") }
 
-// Nest is a service's folder of generated files; the service settings file, the
-// next one being prepared and the previous one kept for a fall-back.
-func (l Layout) Nest(short string) string { return l.data("run", "nests", short) }
-func (l Layout) NestSettings(short string) string {
-	return l.data("run", "nests", short, "settings.json")
+// KeeperFile is the keeper's state; KeeperState the same as versions before
+// 0.5.0 wrote it, which is read and never written.
+func (l Layout) KeeperFile() string  { return l.data("run", "keeper.json") }
+func (l Layout) KeeperState() string { return l.data("run", "keeper-state.json") }
+
+// KeeperStarted holds the services' processes as they start, before KeeperFile has them.
+func (l Layout) KeeperStarted() string { return l.data("run", "keeper-started.json") }
+
+func (l Layout) KeeperLock() string { return l.data("run", "keeper.lock") }
+func (l Layout) RenewLock() string  { return l.data("run", "renew.lock") }
+func (l Layout) Spool() string      { return l.data("run", "spool") }
+func (l Layout) StatusJSON() string { return l.data("run", "status.json") }
+func (l Layout) UsageDir() string   { return l.data("run", "usage") }
+func (l Layout) Tmp() string        { return l.data("run", "tmp") }
+func (l Layout) LogDebug() string   { return l.data("run", "logdebug.json") }
+
+// ServiceFiles is the folder of the files generated for a service, which is
+// named by its kind and its name; the service settings file, the next one being
+// prepared and the previous one kept for a fall-back.
+func (l Layout) ServiceFiles(kind, name string) string { return l.data("run", "services", kind, name) }
+func (l Layout) ServiceSettings(kind, name string) string {
+	return filepath.Join(l.ServiceFiles(kind, name), "settings.json")
 }
-func (l Layout) NestSettingsNext(short string) string {
-	return l.data("run", "nests", short, "settings.next.json")
+func (l Layout) ServiceSettingsNext(kind, name string) string {
+	return filepath.Join(l.ServiceFiles(kind, name), "settings.next.json")
 }
-func (l Layout) NestSettingsPrev(short string) string {
-	return l.data("run", "nests", short, "settings.prev.json")
+func (l Layout) ServiceSettingsPrev(kind, name string) string {
+	return filepath.Join(l.ServiceFiles(kind, name), "settings.prev.json")
+}
+
+// SessionsOpening is the folder of what claude --bg prints for each session that
+// nestbox opens, and of the session's own settings file; SessionOutput and
+// SessionSettings are its files, and SessionDebugLog the debug log of such a session, in
+// the folder of its folder's logs.
+func (l Layout) SessionsOpening() string { return l.data("run", "opening") }
+func (l Layout) SessionOutput(short string, seq int) string {
+	return l.data("run", "opening", short+"-"+strconv.Itoa(seq)+".txt")
+}
+func (l Layout) SessionSettings(short string, seq int) string {
+	return l.data("run", "opening", short+"-"+strconv.Itoa(seq)+".json")
+}
+func (l Layout) SessionDebugLog(kind, name string, seq int) string {
+	return filepath.Join(l.ServiceLogs(kind, name), "session-"+strconv.Itoa(seq)+".log")
+}
+
+// OlderServiceFiles is where the versions before 0.5.0 keep those files, each
+// folder's in one of its short name. A way back to such a version uses them.
+func (l Layout) OlderServiceFiles() string { return l.data("run", "nests") }
+
+// IsServiceSettings reports whether path has the form of the settings file that an
+// installation of nestbox gives a service, this one or another, of this version or of
+// one before 0.5.0.
+func IsServiceSettings(path string) bool {
+	dir, file := filepath.Split(filepath.Clean(path))
+	up := func(n int) string {
+		d := filepath.Clean(dir)
+		for range n {
+			d = filepath.Dir(d)
+		}
+		return d
+	}
+	is := func(d, name string) bool { return filepath.Base(d) == name && filepath.Base(filepath.Dir(d)) == "run" }
+	return filepath.IsAbs(path) && file == "settings.json" && (is(up(2), "services") || is(up(1), "nests"))
 }
 
 // Verified Claude Code executables and nestbox versions.
 func (l Layout) ClaudeVersions() string { return l.data("versions", "claude") }
 func (l Layout) ClaudeExe(version string) string {
 	return l.data("versions", "claude", version, "claude")
+}
+
+// ClaudeVersionOf is the version whose executable exe is; "" for another path.
+func (l Layout) ClaudeVersionOf(exe string) string {
+	if dir := filepath.Dir(exe); exe != "" && filepath.Dir(dir) == l.ClaudeVersions() {
+		return filepath.Base(dir)
+	}
+	return ""
 }
 func (l Layout) NestboxVersions() string { return l.data("versions", "nestbox") }
 
@@ -334,6 +384,13 @@ func (l Layout) NestboxDir(version string) string { return l.data("versions", "n
 func (l Layout) NestboxExe(version string) string {
 	return l.data("versions", "nestbox", version, "nestbox")
 }
+
+// PluginMarket is the fixed path of nestbox's local Claude Code marketplace,
+// a link to the folder of the version in use, which holds the marketplace's
+// file and the plugin: sessions opened by hand load the plugin from it when
+// the user turns that on.
+func (l Layout) PluginMarket() string { return l.data("plugin-market") }
+
 func (l Layout) NestboxPlugin(version string) string {
 	return l.data("versions", "nestbox", version, "plugin")
 }
@@ -345,14 +402,32 @@ func (l Layout) NestboxInstalledSum(version string) string {
 }
 
 // Logs.
-func (l Layout) Logs() string                     { return l.data("logs") }
-func (l Layout) WardenLog() string                { return l.data("logs", "warden.jsonl") }
-func (l Layout) KeeperLog() string                { return l.data("logs", "keeper.jsonl") }
-func (l Layout) InstallLog() string               { return l.data("logs", "install.jsonl") }
-func (l Layout) NestLogs(short string) string     { return l.data("logs", "nests", short) }
-func (l Layout) NestDebugLog(short string) string { return l.data("logs", "nests", short, "debug.log") }
-func (l Layout) ServiceLog(short string) string   { return l.data("logs", "nests", short, "service.log") }
-func (l Layout) HookLogs() string                 { return l.data("logs", "hooks") }
+func (l Layout) Logs() string       { return l.data("logs") }
+func (l Layout) WardenLog() string  { return l.data("logs", "warden.jsonl") }
+func (l Layout) KeeperLog() string  { return l.data("logs", "keeper.jsonl") }
+func (l Layout) InstallLog() string { return l.data("logs", "install.jsonl") }
+func (l Layout) HookLogs() string   { return l.data("logs", "hooks") }
+
+// SetupLog is what the preparation of an extension printed that ran for the change.
+func (l Layout) SetupLog(change string) string { return l.data("logs", "setup", change+".log") }
+
+// ServiceLogs is the folder of a service's logs, which is named by its kind and
+// its name: what its runs printed (ServiceLog) and, of one that runs Claude Code,
+// its debug log (ServiceDebugLog) and those of its sessions.
+func (l Layout) ServiceLogs(kind, name string) string { return l.data("logs", "services", kind, name) }
+func (l Layout) ServiceLog(kind, name string) string {
+	return filepath.Join(l.ServiceLogs(kind, name), "service.log")
+}
+func (l Layout) ServiceDebugLog(kind, name string) string {
+	return filepath.Join(l.ServiceLogs(kind, name), "debug.log")
+}
+
+// OlderServiceLogs is where the versions before 0.5.0 keep those logs, each
+// folder's in one of its short name. They stay there until the sweep deletes them.
+func (l Layout) OlderServiceLogs(short string) string { return l.data("logs", "nests", short) }
+func (l Layout) OlderServiceDebugLog(short string) string {
+	return l.data("logs", "nests", short, "debug.log")
+}
 
 // HookTrace and ToolTrace are the day's trace files of the hook program and
 // the tool process. The day is the UTC day, like the records' times.
@@ -405,6 +480,9 @@ func (l Layout) ClaudeProjectDir(folder string) string {
 	}
 	return filepath.Join(l.ConfigDir, "projects", string(b))
 }
+
+// Unfinished ends the name of the file beside one of BridgePointers that takes its place.
+const Unfinished = ".nestbox"
 
 // BridgePointers are the files a service reads to register back as the same
 // computer: one for a service that starts with a session, and one for a

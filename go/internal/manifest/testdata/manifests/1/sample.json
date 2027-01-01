@@ -1,0 +1,78 @@
+{
+  "interface": 1,
+  "name": "sample",
+  "version": "1.0.0",
+  "brief": "keep dated entries",
+  "docs": "./docs/commands.md",
+  "environment": [
+    { "name": "uv", "needs": ["uv"], "setup": ["uv", "sync", "--locked", "--no-dev", "--inexact", "--compile-bytecode"], "path": [".venv/bin"] },
+    { "name": "pip", "needs": ["python3"], "setup": ["sh", "-c", "test -d .venv || python3 -m venv .venv; .venv/bin/python -m pip install --cache-dir \"$XDG_CACHE_HOME/pip\" -r requirements.txt"], "path": [".venv/bin"] }
+  ],
+  "needs": {
+    "nestbox": "0.3.0",
+    "platforms": ["linux", "macos"]
+  },
+  "x-author": "Your Name <you@example.com>",
+  "settings": [
+    { "key": "dir", "ask": "Where to keep the entries", "type": "path", "default": "~/sample" },
+    { "key": "keep", "ask": "How many entries to show at most", "type": "number", "default": 20 },
+    { "key": "sort", "ask": "Newest or oldest first", "choices": ["newest", "oldest"], "default": "newest" },
+    { "key": "sign", "ask": "Write your name in each entry", "type": "switch", "default": true },
+    { "key": "owner", "ask": "Your name, shown with each entry", "optional": true },
+    { "key": "token", "ask": "The token of the service to send entries to", "secret": true, "optional": true }
+  ],
+  "commands": [
+    {
+      "name": "list",
+      "kind": "query",
+      "brief": "list entries",
+      "help": "Lists the entries, newest first unless the setting sort says otherwise.",
+      "flags": [
+        { "name": "since", "brief": "only entries from this date on, as 2026-12-01" },
+        { "name": "all", "brief": "every entry, not only the last ones", "type": "switch" }
+      ],
+      "examples": ["list", "list --since 2026-12-01", "list --all"],
+      "run": ["python", "./src/main.py", "list"],
+      "timeout": "30s",
+      "output": {
+        "format": "json",
+        "rows": "entries",
+        "columns": [
+          "name",
+          { "field": "size", "as": "bytes" },
+          { "field": "age", "head": "AGE", "as": "seconds" },
+          { "field": "modified", "as": "time" }
+        ]
+      }
+    },
+    {
+      "name": "show",
+      "kind": "query",
+      "brief": "show an entry",
+      "args": [
+        { "name": "name", "brief": "the entry's name" },
+        { "name": "lines", "brief": "how many lines to show", "type": "number", "optional": true }
+      ],
+      "examples": ["show 20261221-0930", "show 20261221-0930 5"],
+      "run": ["python", "./src/main.py", "show"]
+    },
+    {
+      "name": "add",
+      "kind": "action",
+      "brief": "add an entry",
+      "args": [{ "name": "text", "brief": "what to write", "optional": true, "many": true }],
+      "flags": [
+        { "name": "kind", "brief": "the kind of entry", "choices": ["note", "todo"] },
+        { "name": "file", "brief": "take the text from this file", "type": "path" }
+      ],
+      "examples": ["add call the venue", "add --kind todo buy paper", "add --file ./note.txt"],
+      "run": ["python", "./src/main.py", "add"]
+    },
+    {
+      "name": "clear",
+      "kind": "change",
+      "brief": "delete every entry",
+      "run": ["python", "./src/main.py", "clear"]
+    }
+  ]
+}

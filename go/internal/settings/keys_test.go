@@ -353,3 +353,26 @@ func TestAnExampleIsTheCommandLineThatSetsTheKey(t *testing.T) {
 		t.Errorf("%+v, want %+v", got, want)
 	}
 }
+
+func TestOneTextOrAListOfThem(t *testing.T) {
+	way := settings.Texts("test.way", []string{"off"}, decl.Host, settings.OneOf("off", "turn"))
+	of := settings.Texts("test.of", nil, decl.Host, settings.DefaultText("unset"))
+	for _, c := range []struct {
+		key         decl.Key
+		typed, want string // "" for one that is refused
+	}{
+		{way, "turn", `"turn"`}, {way, `["turn"]`, `"turn"`}, {way, `["off", "turn"]`, `["off", "turn"]`}, {way, "other", ""}, {way, "3", ""},
+		{of, "git", `"git"`}, {of, "git, docs", `["git", "docs"]`}, {of, "[]", "[]"},
+	} {
+		got, err := settings.ParseTyped(c.key, c.typed)
+		if (err != nil) != (c.want == "") || err == nil && got != c.want {
+			t.Errorf("%s = %s: %q %v, want %q", c.key.Name(), c.typed, got, err, c.want)
+		}
+	}
+	if form, choices := way.Form(); form != settings.FormChoice || len(choices) != 2 {
+		t.Errorf("a menu shows %s %q", form, choices)
+	}
+	if form, _ := of.Form(); form != settings.FormList || of.Values() != "a text or a list of texts" || way.Default() != `"off"` {
+		t.Errorf("%s, %s, %s", form, of.Values(), way.Default())
+	}
+}

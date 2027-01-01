@@ -14,22 +14,29 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
-	"nestbox/internal/claudedist"
 	"nestbox/internal/clocktest"
+	"nestbox/internal/download"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
+	"nestbox/internal/setup/reach"
+	"nestbox/internal/setup/records"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
 )
 
 func TestMain(m *testing.M) {
-	fakeclaude.RunIfAsked()
+	fakeclaude.RunIfAsked(targetEnv, installEnv)
+	runTargetIfAsked()
+	runInstallIfAsked()
 	os.Exit(m.Run())
 }
 
-const claudeVersion = "2.1.327"
+const claudeVersion = "2.1.347"
 
 // shell stands for the system service manager's commands: it records them and
 // answers like a manager that has the system service loaded once it was enabled or
@@ -40,6 +47,10 @@ type shell struct {
 	loaded bool
 	fail   map[string]error // by command-line prefix
 	sysDir string
+	// lingerDir is where systemd keeps the accounts that linger.
+	lingerDir string
+	// runDir is there on a host that systemd started.
+	runDir string
 	// onLoad runs when the system service is loaded, that is started.
 	onLoad func()
 	// onStop runs when it is stopped.
@@ -71,17 +82,23 @@ func (s *shell) run(_ context.Context, name string, args ...string) ([]byte, err
 		if s.loaded {
 			return []byte("FragmentPath=" + s.loadedFrom + "\n"), nil
 		}
-	case strings.HasPrefix(line, "systemctl --user start") && s.loaded: // it runs already
-	case strings.Contains(line, "enable --now"), strings.HasPrefix(line, "systemctl --user start"), strings.HasPrefix(line, "systemctl --user restart"), strings.HasPrefix(line, "launchctl bootstrap gui"), strings.HasPrefix(line, "launchctl bootstrap user"):
+	case strings.Contains(line, "enable --now"), strings.HasPrefix(line, "launchctl bootstrap gui"), strings.HasPrefix(line, "launchctl bootstrap user"):
 		s.loaded = true
 		if s.onLoad != nil {
 			s.onLoad()
 		}
-	case strings.Contains(line, "disable --now"), strings.HasPrefix(line, "launchctl bootout user"):
+	case strings.HasPrefix(line, "systemctl --user start"):
+		s.loaded = true
+		if s.onLoad != nil {
+			s.onLoad()
+		}
+	case strings.Contains(line, "disable --now"), strings.HasPrefix(line, "systemctl --user stop"), strings.HasPrefix(line, "launchctl bootout user"):
 		s.loaded = false
 		if s.onStop != nil {
 			s.onStop()
 		}
+	case strings.HasPrefix(line, "loginctl enable-linger"):
+		return nil, os.WriteFile(filepath.Join(s.lingerDir, args[1]), nil, 0o600)
 	case strings.HasPrefix(line, "sudo rm -f"):
 		_ = os.Remove(args[len(args)-1])
 	case strings.HasPrefix(line, "sudo /usr/bin/install"):
@@ -107,25 +124,62 @@ func (s *shell) count(prefix string) int {
 	return n
 }
 
-// stubClaude is a Claude Code whose answers the test scripts. Verify and the
-// rest accept anything unless set.
+// stubClaude is a Claude Code whose answers the test scripts. The check of it
+// and the rest accept anything unless set.
 type stubClaude struct {
 	claudecli.Claude
-	exe      string
-	verify   error
-	statuses []claudecli.Auth // answers of AuthStatus in turn; the last repeats
-	authErr  error
-	session  *stubLogin
-	asked    int
-	onVerify func()
+	exe        string
+	verify     error
+	verifyOnce error            // the answer of the first check alone
+	statuses   []claudecli.Auth // answers of AuthStatus in turn; the last repeats
+	authErr    error
+	session    *stubLogin
+	asked      int
+	onVerify   func()
+	// plugins are the claude plugin commands run, each as one line; settings,
+	// when set, is the user settings file they write as Claude Code does.
+	plugins   []string
+	settings  string
+	pluginErr error // the answer of every plugin command
+	onPlugin  func(args ...string)
+}
+
+// Plugin stands in for `claude plugin`: it records the command and does what Claude
+// Code's own commands do to the user settings.
+func (c *stubClaude) Plugin(ctx context.Context, args ...string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	c.plugins = append(c.plugins, strings.Join(args, " "))
+	if c.pluginErr != nil {
+		return c.pluginErr
+	}
+	if c.settings == "" {
+		return nil
+	}
+	if c.onPlugin != nil {
+		c.onPlugin(args...)
+	}
+	return fakeclaude.Plugin(c.settings, args...)
 }
 
 func (c *stubClaude) Exe() string { return c.exe }
-func (c *stubClaude) Verify(_ context.Context, v claudecli.Version) (claudecli.Verified, error) {
+
+// Version is that of the folder the executable was placed in.
+func (c *stubClaude) Version(context.Context) (claudecli.Version, error) {
 	if c.onVerify != nil {
 		c.onVerify()
 	}
-	return claudecli.Verified{Version: v}, c.verify
+	return claudecli.ParseVersion(filepath.Base(filepath.Dir(c.exe)))
+}
+
+// Short prints what a good Claude Code does, unless verify is set.
+func (c *stubClaude) Short(_ context.Context, args ...string) (claudecli.Printed, error) {
+	if err := c.verifyOnce; err != nil {
+		c.verifyOnce = nil
+		return claudecli.Printed{}, err
+	}
+	return claudecli.Printed{Stdout: fakeclaude.CheckOutput(args...)}, c.verify
 }
 func (c *stubClaude) AuthStatus(context.Context) (claudecli.Auth, error) {
 	if c.authErr != nil {
@@ -176,7 +230,7 @@ type host struct {
 	in     *bytes.Buffer
 	claude *stubClaude
 	warden *fakeWarden
-	cfg    Config
+	cfg    config.Config
 }
 
 // goosOf is the system of an installation of env.
@@ -190,7 +244,8 @@ func goosOf(env layout.Env) string {
 func newHost(t *testing.T, env layout.Env) *host {
 	t.Helper()
 	// a short path: the socket path of the data location has a length limit
-	home, err := os.MkdirTemp("/tmp", "nbset")
+	// and a name that a pattern would read as another one
+	home, err := os.MkdirTemp("/tmp", "nb[1]set")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,20 +272,21 @@ func newHost(t *testing.T, env layout.Env) *host {
 	site := fakerelease.NewClaude(t)
 	site.SetChannel("latest", claudeVersion)
 	site.AddVersion(t, claudeVersion, "linux-x64", []byte("#!/bin/sh\necho stand-in\n"))
-	dist, err := claudedist.New(site.Config(t, lay, "linux-x64", clk, nil))
+	dist, err := download.New(site.Config(t, lay, "linux-x64", clk, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := &host{t: t, home: home, lay: lay, clk: clk, site: site, out: &bytes.Buffer{}, warn: &bytes.Buffer{}, in: &bytes.Buffer{}}
-	m.sh = &shell{sysDir: t.TempDir(), fail: map[string]error{}}
-	m.svc, err = sysservice.New(sysservice.Config{Layout: lay, Env: env, Run: m.sh.run, RunTTY: m.sh.run, UID: 501, SystemDir: m.sh.sysDir, AccountHome: home})
+	m.sh = &shell{sysDir: t.TempDir(), lingerDir: t.TempDir(), runDir: filepath.Join(t.TempDir(), "systemd"), fail: map[string]error{}}
+	m.svc, err = sysservice.New(sysservice.Config{Layout: lay, Env: env, Run: m.sh.run, RunTTY: m.sh.run, UID: 501, SystemDir: m.sh.sysDir, AccountHome: home,
+		User: "tester", LingerDir: m.sh.lingerDir, SystemdDir: m.sh.runDir})
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.self = filepath.Join(t.TempDir(), "nestbox-self")
 	m.setSelf("nestbox program, build 1")
 	m.claude = &stubClaude{statuses: []claudecli.Auth{loggedIn}}
-	m.cfg = Config{
+	m.cfg = config.Config{
 		Layout: lay, Out: m.out, Err: m.warn, Self: m.self, Version: "1.0.0", Reader: 1,
 		Environ: []string{"PATH=/usr/bin:/bin:" + filepath.Join(home, "bin"), "HOME=" + home},
 		User:    "tester", GOOS: goosOf(env), AddWait: 3 * time.Minute, Clock: clk, Platform: m.svc, Dist: dist,
@@ -241,8 +297,38 @@ func newHost(t *testing.T, env layout.Env) *host {
 	}
 	m.cfg.In = m.in
 	m.warden = &fakeWarden{states: []string{"online"}}
+	m.warden.begin = m.keeperTakes
 	m.cfg.Warden = m.warden
+	m.sh.onLoad = func() { _ = m.keeperTakes() }
 	return m
+}
+
+// keeperTakes stands for the keeper of either version: it takes a switch that
+// nobody drives, if there is one, and carries it to its end at once.
+func (m *host) keeperTakes() *api.Error {
+	j, err := switchlog.Read(m.lay.SwitchJournal())
+	if err != nil || !j.UnderWay() || j.Driver != nil {
+		return nil
+	}
+	for _, s := range []string{switchlog.StageKeeper, switchlog.StageStart, switchlog.StageDone} {
+		j.Begin(s, m.clk.Now())
+	}
+	m.point(j.To)
+	j.End(switchlog.OutcomeDone, "", "", m.clk.Now())
+	if err := switchlog.Write(m.lay.SwitchJournal(), j); err != nil {
+		m.t.Error(err)
+	}
+	m.warden.runs(j.To)
+	return nil
+}
+
+// point makes bin/nestbox name version.
+func (m *host) point(version string) {
+	m.t.Helper()
+	_ = os.Remove(m.lay.Bin())
+	if err := os.Symlink(m.lay.NestboxExe(version), m.lay.Bin()); err != nil {
+		m.t.Fatal(err)
+	}
 }
 
 func (m *host) setSelf(content string) {
@@ -257,7 +343,8 @@ func (m *host) run() error {
 	m.t.Helper()
 	m.out.Reset()
 	m.warn.Reset()
-	return Run(context.Background(), m.cfg)
+	_, err := Run(context.Background(), m.cfg)
+	return err
 }
 
 func (m *host) mustRun() {
@@ -275,10 +362,10 @@ func (m *host) rows(prefix string) map[string]string {
 		m.t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.Migrate(Module()); err != nil {
+	if err := db.Migrate(records.Module()); err != nil {
 		m.t.Fatal(err)
 	}
-	got, err := records{db: db, clk: m.clk}.list(context.Background(), prefix)
+	got, err := records.Table{DB: db, Clk: m.clk}.List(context.Background(), prefix)
 	if err != nil {
 		m.t.Fatal(err)
 	}
@@ -308,7 +395,23 @@ type fakeWarden struct {
 	states []string
 	reason string
 	calls  int
-	seen   chan struct{} // a value for each request, for a test that moves the clock
+	// version is the nestbox version the warden says it runs; "": none said.
+	version string
+	// former is a warden of 0.4, which knows the status by its former name.
+	former bool
+	// begin answers the request that hands a switch to the keeper; nil: the
+	// warden does not know the request.
+	begin func() *api.Error
+	seen  chan struct{} // a value for each request, for a test that moves the clock
+}
+
+// runs says from now on that the warden runs version, where it said one.
+func (w *fakeWarden) runs(version string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.version != "" {
+		w.version = version
+	}
 }
 
 func (w *fakeWarden) looked() <-chan struct{} { return w.channel() }
@@ -323,8 +426,20 @@ func (w *fakeWarden) channel() chan struct{} {
 }
 
 func (w *fakeWarden) Call(_ context.Context, req api.Request) (api.Response, error) {
+	if req.Op == hostswitch.OpSwitchBegin {
+		if w.begin == nil {
+			return api.Fail(&api.Error{Code: api.CodeUnknownOp, Message: "unknown operation switch_begin"}), nil
+		}
+		if e := w.begin(); e != nil {
+			return api.Fail(e), nil
+		}
+		return api.Reply(nil)
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if knows := map[bool]string{true: reach.OpStatusFormer, false: reach.OpStatus}[w.former]; req.Op != knows {
+		return api.Fail(&api.Error{Code: api.CodeUnknownOp, Message: "nestbox has no operation " + req.Op}), nil
+	}
 	i := min(w.calls, len(w.states)-1)
 	w.calls++
 	if w.seen != nil {
@@ -341,8 +456,11 @@ func (w *fakeWarden) Call(_ context.Context, req api.Request) (api.Response, err
 	if !own {
 		reason = w.reason
 	}
-	return api.Reply(map[string]any{"folders": []map[string]any{
-		{"short": "entry", "state": state, "reason": reason}}})
+	host, name := map[string]any{"nestbox": map[string]any{"version": w.version}}, "folder"
+	if w.former {
+		host, name = map[string]any{"nestbox_version": w.version}, "short"
+	}
+	return api.Reply(map[string]any{"host": host, "folders": []map[string]any{{name: "entry", "state": state, "reason": reason}}})
 }
 
 func (w *fakeWarden) asked() int {

@@ -1,0 +1,6 @@
+{"schema":1,"host":"studio","truncated":true,"total":7,"of_other_accounts":4,"records":[
+ {"id":7,"trigger":"record","login":"default","account":"01234567","state":"ok","reason":null,"read_at":"2026-12-31T09:30:00Z","reused":false,"reuse_reason":null,"source":"claude /usage (2.1.352)","plan":"Claude Max",
+  "quotas":[{"kind":"session","scope":null,"percent":92.5,"resets_at":"2026-12-31T12:00:00Z","severity":"warning","raw":{"kind":"session"},"not_read":[]},
+   {"kind":"weekly_all","scope":null,"percent":12,"resets_at":"2027-01-02T12:00:00Z","severity":"normal","raw":{"kind":"weekly_all"},"not_read":[]}],"answer":{"note":""}},
+ {"id":6,"trigger":"direct","login":"default","account":null,"state":"unknown","reason":"timeout","read_at":"2026-12-31T09:00:00Z","reused":false,"reuse_reason":null,"source":null,"plan":null,"quotas":[],"answer":null}],
+ "recording":{"on":true,"interval":"1h","retention":"90d"}}

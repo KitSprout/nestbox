@@ -36,7 +36,7 @@ func TestTheBackupTheExpiryAndTheSessionsRecordInAWholeRun(t *testing.T) {
 	}
 	order := []string{"nestbox add " + l.p.Work, "nestbox add " + l.p.Expire + " --expires 3m --expire-action remove",
 		"nestbox folders --json", "nestbox folders", "nestbox status -v",
-		"nestbox settings set backup.destination " + l.p.Backup, "nestbox backup --json", "nestbox backup run", "nestbox backup --json",
+		"nestbox settings set backup.destination " + l.p.Backup, "nestbox backup --json --verbose", "nestbox backup run", "nestbox backup --json --verbose",
 		"nestbox backup restore --folder work --to " + l.p.Restored, "nestbox changes --all --json",
 		"nestbox disable work", "nestbox usage", "nestbox events --all --json", "nestbox install",
 		"nestbox sessions --all --limit 0 --json", "nestbox remove work", "nestbox uninstall --purge"}
@@ -100,7 +100,7 @@ func TestExpiryProblems(t *testing.T) {
 	if p := expiryProblems(folderRow{Short: expireName}, r, 3*time.Minute); len(p) != 1 || !strings.Contains(p[0], "no expiry") {
 		t.Errorf("none: %v", p)
 	}
-	plain := "FOLDER    PATH  STATE    EXPIRES           ON EXPIRY  SUBSCRIBE\nexpiring  /tmp/x  enabled  2026-12-18 09:03  remove\n"
+	plain := "FOLDER    PATH  STATE    EXPIRES           ON EXPIRY  DELIVER\nexpiring  /tmp/x  enabled  2026-12-18 09:03  remove\n"
 	if p := rowWith(plain, expireName, "remove", "folders"); p != nil {
 		t.Errorf("the row: %v", p)
 	}
@@ -170,7 +170,7 @@ func TestManifestProblems(t *testing.T) {
 	}
 }
 
-// With --turns the mail folder is added and subscribed before turn 1,
+// With --turns the mail folder is added and given its delivery list before turn 1,
 // turn 5 sends to it from the work folder's session, turn 6 finds the
 // message delivered to a session of it, and it is removed before the backup.
 func TestTheMailFolderAndItsTurns(t *testing.T) {
@@ -178,9 +178,9 @@ func TestTheMailFolderAndItsTurns(t *testing.T) {
 	if code := l.Run(context.Background()); code != 0 {
 		t.Fatalf("exit %d; failed: %v", code, l.failed)
 	}
-	order := []string{"nestbox add " + l.p.Mail, "nestbox settings set folder.subscribe ['messages'] --folder mail",
-		"nestbox folders --json", "nestbox sessions --folder entry --json", "nestbox sessions --folder work --json",
-		"nestbox inbox --folder mail --json", "nestbox sessions --folder mail --json", "nestbox inbox --all --json",
+	order := []string{"nestbox add " + l.p.Mail, "nestbox settings set folder.deliver [{way = 'next_turn'}] --folder mail",
+		"nestbox folders --json", "nestbox sessions --folder entry --verbose --json", "nestbox sessions --folder work --verbose --json",
+		"nestbox inbox --folder mail --all --verbose --json", "nestbox sessions --folder mail --verbose --json", "nestbox inbox --all --verbose --json",
 		"nestbox remove mail --now", "nestbox settings set backup.destination", "nestbox disable work"}
 	if at := inOrder(w.calls, order); at != "" {
 		t.Fatalf("out of order at %q:\n%s", at, strings.Join(w.calls, "\n"))
@@ -206,8 +206,8 @@ func TestAMessageNotDeliveredFails(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	failed := strings.Join(l.failed, "\n")
-	for _, want := range []string{"turn 6: a session of mail gets the message at its turn's start: the message msg-01JF61MAIL is unread, not read",
-		"has no delivered step by cse_mail1 after the message was written", "the session's transcript was not found"} {
+	for _, want := range []string{"turn 6: the session mail/1 gets the message at its turn's start: the message msg-01JF61MAIL is unread, not read",
+		"was read by none, not the session nb-live/mail/1", "the session's transcript was not found"} {
 		if !strings.Contains(failed, want) {
 			t.Errorf("no failure saying %q:\n%s", want, failed)
 		}
@@ -217,26 +217,25 @@ func TestAMessageNotDeliveredFails(t *testing.T) {
 // The delivery's checks on sample records.
 func TestDeliveredTo(t *testing.T) {
 	pause := time.Date(2026, 12, 18, 9, 10, 0, 0, time.UTC)
-	all := `{"messages":[{"id":"msg-03","kind":"message","state":"read","from":"nb-live/work/1","to":"nb-live/mail",` +
-		`"text":"live-check-mail","read_by":["cse_m"],"history":[{"at":"2026-12-18T09:09:00Z","what":"written","by":"nb-live/work/1"},` +
-		`{"at":"2026-12-18T09:10:02Z","what":"delivered","by":"cse_m"},{"at":"2026-12-18T09:10:03Z","what":"state","by":"cse_m","state":"read"}]}]}`
+	all := `{"schema":3,"rows":[{"id":"msg-03","kind":"message","state":"read","from":"nb-live/work/1","to":"nb-live/mail",` +
+		`"excerpt":"live-check-mail","session":"nb-live/mail/1","created_at":"2026-12-18T09:09:00Z","state_changed_at":"2026-12-18T09:10:02Z"}]}`
 	d, err := parseInbox(all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := deliveredTo(d, "msg-03", "cse_m", pause); p != nil {
+	if p := deliveredTo(d, "msg-03", "nb-live/mail/1", pause); p != nil {
 		t.Errorf("delivered: %v", p)
 	}
-	if p := deliveredTo(d, "", "cse_m", pause); p != nil {
+	if p := deliveredTo(d, "", "nb-live/mail/1", pause); p != nil {
 		t.Errorf("found by its text: %v", p)
 	}
-	if p := deliveredTo(d, "msg-03", "cse_m", pause.Add(time.Minute)); len(p) != 1 {
+	if p := deliveredTo(d, "msg-03", "nb-live/mail/1", pause.Add(time.Minute)); len(p) != 1 {
 		t.Errorf("delivered before the pause: %v", p)
 	}
-	if p := deliveredTo(d, "msg-03", "cse_other", pause); len(p) != 2 {
+	if p := deliveredTo(d, "msg-03", "nb-live/mail/2", pause); len(p) != 1 {
 		t.Errorf("another session: %v", p)
 	}
-	if p := deliveredTo(d, "msg-04", "cse_m", pause); len(p) != 1 || !strings.Contains(p[0], "does not list") {
+	if p := deliveredTo(d, "msg-04", "nb-live/mail/1", pause); len(p) != 1 || !strings.Contains(p[0], "does not list") {
 		t.Errorf("absent: %v", p)
 	}
 }

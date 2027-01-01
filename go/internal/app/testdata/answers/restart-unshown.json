@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "not_read": [],
+  "message": "web restarts once it is idle. web is busy with a session of another account, which is not listed. To restart it now and interrupt that session: nestbox restart web --now",
+  "folder": "web",
+  "all": false,
+  "folders": null,
+  "now": false,
+  "waiting": true,
+  "ends_job": false
+}

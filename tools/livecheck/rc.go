@@ -8,7 +8,8 @@ package main
 //     which for a session of a service is the backend id Claude Code was
 //     started with (--session-id cse_...), with its address, title, folder
 //     and state;
-//   - each folder's service logs under <data>/logs/nests/<folder>/: the
+//   - each folder's service logs under <data>/logs/services/<kind>/<folder>/,
+//     and those of a version before 0.5.0 under <data>/logs/nests/<folder>/: the
 //     service's debug log says "Registered, server environmentId=<id>" at
 //     each start, and each session's own debug log is named
 //     debug-cse_<id>.log beside it;
@@ -242,8 +243,8 @@ func (l *live) gatherRC(ctx context.Context) []string {
 	} else {
 		l.rc.addList(d)
 	}
-	logs := filepath.Join(l.p.Data, "logs", "nests")
-	if ents, err := os.ReadDir(logs); err == nil {
+	for _, logs := range serviceLogs(l.p.Data) {
+		ents, _ := os.ReadDir(logs)
 		for _, e := range ents {
 			if e.IsDir() {
 				l.rc.addLogs(e.Name(), filepath.Join(logs, e.Name()))
@@ -263,6 +264,12 @@ func (l *live) gatherRC(ctx context.Context) []string {
 	}
 	l.printf("(the Claude app names a session session_<id>, nestbox and Claude Code's process cse_<id>, the <id> the same)\n")
 	return out
+}
+
+// serviceLogs are the folders that hold a folder of logs for each folder's service.
+func serviceLogs(data string) []string {
+	logs := filepath.Join(data, "logs")
+	return []string{filepath.Join(logs, "services", "entry"), filepath.Join(logs, "services", "folder"), filepath.Join(logs, "nests")}
 }
 
 // copyPrefix and copySuffix form the name of a session's transcript copy in

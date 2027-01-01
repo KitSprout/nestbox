@@ -10,7 +10,7 @@ import (
 )
 
 func spend(w *world) {
-	w.SetUsage(claudecli.UsageResult{Reason: claudecli.ReasonSpentUsage, Source: "2.1.330"})
+	w.SetUsage(claudecli.UsageResult{Reason: claudecli.ReasonSpentUsage, Source: "2.1.350"})
 }
 
 func openSpent(h interface{ EventsOf(string) []events.Event }) []events.Event {
@@ -27,7 +27,7 @@ func TestAReadThatSpentUsageFailsOpensAnEventAndStopsReading(t *testing.T) {
 	w, h := newWorld(t)
 	spend(w)
 	l := query(t, h).Logins[0]
-	if l.State != "unavailable" || *l.Reason != "spent_usage" || w.count() != 1 {
+	if l.State != "unknown" || *l.Reason != "spent_usage" || w.count() != 1 {
 		t.Fatalf("%+v", l)
 	}
 	open := openSpent(h)
@@ -69,7 +69,7 @@ func TestReadingResumesWithANewClaudeCodeAndTheEventCloses(t *testing.T) {
 	spend(w)
 	query(t, h)
 	w.SetUsage(good(10))
-	w.useExe("/opt/claude/2.1.331/claude")
+	w.useExe("/opt/claude/2.1.351/claude")
 	h.Settle()
 	if len(openSpent(h)) != 0 {
 		t.Fatalf("the event closes with the new version: %+v", h.EventsOf("usage_read_spent"))

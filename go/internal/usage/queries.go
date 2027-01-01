@@ -2,12 +2,12 @@ package usage
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -24,40 +24,11 @@ func (m *Module) usageReply(r reading, why string) UsageReply {
 // text or with --json, a tool call gets text carrying the same fields.
 func (m *Module) answer(call *core.Call, r reading, why string) {
 	rep := m.usageReply(r, why)
-	if asksText(call) {
-		call.Reply(usageText(rep, time.Local))
-		return
-	}
 	call.Reply(rep)
 }
 
-// asksText says whether a call is to be answered in text: every tool call
-// is, and a command prints the structure itself.
-func asksText(call *core.Call) bool { return call.Tool != "" }
-
 func badArgs(call *core.Call, format string, a ...any) {
 	call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: fmt.Sprintf(format, a...)})
-}
-
-// when reads a time of the history filters: RFC 3339, a date, or a duration
-// back from now ("24h", "7d").
-func when(s string, now time.Time) (time.Time, error) {
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t, nil
-	}
-	if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil {
-		return t, nil
-	}
-	if days, ok := strings.CutSuffix(s, "d"); ok {
-		var n int
-		if _, err := fmt.Sscanf(days, "%d", &n); err == nil && n >= 0 && fmt.Sprint(n) == days {
-			return now.Add(-time.Duration(n) * 24 * time.Hour), nil
-		}
-	}
-	if d, err := time.ParseDuration(s); err == nil && d >= 0 {
-		return now.Add(-d), nil
-	}
-	return time.Time{}, fmt.Errorf("%q is not a time (RFC 3339 or a date) or a duration such as 24h or 7d", s)
 }
 
 // historyOp answers the recorded usage.
@@ -68,45 +39,51 @@ func (m *Module) historyOp(call *core.Call) {
 		return
 	}
 	now := m.c.Now()
-	q := historyQuery{Kind: a.Kind, Login: strings.ToLower(a.Login), Limit: a.Limit}
+	q := historyQuery{Kind: a.Kind, Limit: a.Limit}
 	var err error
 	if a.Since != "" {
-		if q.Since, err = when(a.Since, now); err != nil {
+		if q.Since, err = textfmt.ReadTime(a.Since, now, nil); err != nil {
 			badArgs(call, "since: %v", err)
 			return
 		}
 	}
 	if a.Until != "" {
-		if q.Until, err = when(a.Until, now); err != nil {
+		if q.Until, err = textfmt.ReadTime(a.Until, now, nil); err != nil {
 			badArgs(call, "until: %v", err)
 			return
 		}
 	}
-	// A session's tool call is cut at the default. A command's limit is
-	// the cut its command line sends (0: every row), so a long record never
-	// travels whole. Only a tool's limit is bounded by the largest value.
-	switch {
-	case q.Limit == 0 && call.Tool != "":
-		q.Limit = historyRows
-	case q.Limit < 0 || call.Tool != "" && q.Limit > historyMaxRows:
-		badArgs(call, "limit: must be from 1 to %d", historyMaxRows)
+	// The limit is the cut that is asked for, 0 for every row, so a long record
+	// never travels whole.
+	if q.Limit < 0 {
+		badArgs(call, "limit: must be 0 or more")
 		return
 	}
+	records.WithLogin(m.c, call, func() { m.answerHistory(call, q) })
+}
+
+// answerHistory answers with the readings that q selects of the account in use now.
+func (m *Module) answerHistory(call *core.Call, q historyQuery) {
 	var got []storedRead
-	var total int
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { got, total, err = queryReads(tx, q); return }); err != nil {
+	var total, others int
+	err := m.c.Tx(func(tx *store.Tx) (err error) {
+		if q.Others, err = m.otherAccounts(tx); err != nil {
+			return err
+		}
+		if others, err = countOthers(tx, q); err == nil {
+			got, total, err = queryReads(tx, q)
+		}
+		return err
+	})
+	if err != nil {
 		call.FailErr(err)
 		return
 	}
-	rep := HistoryReply{Schema: schema, Host: m.c.Host(), Truncated: total > len(got), Total: total, Records: []Record{},
+	rep := HistoryReply{Schema: schema, Host: m.c.Host(), Truncated: total > len(got), Total: total, OfOtherAccounts: others, Records: []Record{},
 		Recording: m.recording()}
 	for _, s := range got {
 		l := loginOut(s.reading, "")
-		rep.Records = append(rep.Records, Record{ID: s.ID, Trigger: s.Trigger, Summary: summary(l), LoginOut: l, Answer: s.Answer})
-	}
-	if asksText(call) {
-		call.Reply(historyText(rep, time.Local))
-		return
+		rep.Records = append(rep.Records, Record{ID: s.ID, Trigger: s.Trigger, LoginOut: l, Answer: s.Answer})
 	}
 	call.Reply(rep)
 }
@@ -114,13 +91,9 @@ func (m *Module) historyOp(call *core.Call) {
 // recording is the recording's settings as a reply states them.
 func (m *Module) recording() Recording {
 	s := m.c.Settings()
-	r := Recording{On: keyRecord.Get(s), Interval: textfmt.Duration(m.interval()), Retention: "off",
-		SessionReadsPerHour: "off"}
+	r := Recording{On: keyRecord.Get(s), Interval: textfmt.Duration(m.interval()), Retention: "off"}
 	if ret := keyRetention.Get(s); !ret.Off {
 		r.Retention = textfmt.Duration(ret.V)
-	}
-	if l := keyReadsPerHour.Get(s); !l.Off {
-		r.SessionReadsPerHour = l.V
 	}
 	return r
 }
@@ -128,22 +101,20 @@ func (m *Module) recording() Recording {
 // timeOp answers the host's date, time and zone.
 func (m *Module) timeOp(call *core.Call) {
 	now := m.c.Now().In(time.Local)
-	_, off := now.Zone()
-	rep := TimeReply{Schema: schema, Host: m.c.Host(), Now: now.Format(time.RFC3339), UTC: utc(now),
-		TimeZone: clock.ZoneName(now), UTCOffset: clock.OffsetText(off)}
-	if asksText(call) {
-		call.Reply(timeText(rep))
-		return
-	}
+	rep := TimeReply{Schema: schema, Host: m.c.Host(), Now: now.Format(time.RFC3339), TimeZone: clock.ZoneName(now)}
 	call.Reply(rep)
 }
 
-// statusPart gives the host field the module owns.
+// statusPart gives host.usage.
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	var last any
 	if !m.lastRecordAt.IsZero() {
 		last = m.lastRecordAt.UTC()
 	}
-	b.Host("usage_recording", map[string]any{"on": keyRecord.Get(m.c.Settings()),
-		"interval": textfmt.Duration(m.interval()), "last_record_at": last}, "usage settings and recorded readings")
+	unread := []string{}
+	if last == nil && m.unloaded {
+		unread = append(unread, "last_record_at")
+	}
+	b.Host("usage.recording", map[string]any{"on": keyRecord.Get(m.c.Settings()),
+		"interval": textfmt.Duration(m.interval()), "last_record_at": last, "not_read": unread}, "usage settings and recorded readings")
 }

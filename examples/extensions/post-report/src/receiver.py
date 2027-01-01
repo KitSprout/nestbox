@@ -17,7 +17,7 @@ import sqlite3
 import sys
 
 # The key of a row, by the part it is in. An hour of tokens is one: all its rows go together.
-KEYS = {'logins': ('login',), 'usage': ('login', 'read_at'), 'tokens': ('hour',), 'folder_days': ('folder', 'day')}
+KEYS = {'accounts': ('account',), 'usage': ('account', 'read_at'), 'tokens': ('hour',), 'folder_days': ('folder', 'day')}
 LIMIT = 32 << 20  # bytes of one report; a week of a busy computer is under 100 KB
 
 
@@ -29,10 +29,22 @@ def open_file(path):
     return db
 
 
-def keep(db, report):
-    """Keeps one report, whole or not at all."""
+def current(report):
+    """A report in the form of now: the envelope that an extension is given, or what `nestbox report --json` prints. One of
+    a computer whose nestbox is older names an account by its login, and is read as well."""
+    if report.get('type') == 'report' and report.get('protocol') == 2 or report.get('schema') == 2:
+        return report
     if report.get('kind') != 'report' or report.get('schema') != 1:
         raise ValueError('not a report in the form this receiver knows')
+    report = dict(report, accounts=report['logins'])
+    for part in ('accounts', 'usage', 'tokens'):
+        report[part] = dict(report[part], rows=[dict(row, account=row['login']) for row in report[part]['rows']])
+    return report
+
+
+def keep(db, report):
+    """Keeps one report, whole or not at all."""
+    report = current(report)
     host = report['host']['id']
     with db:
         db.execute('INSERT INTO hosts VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET until = excluded.until, host = excluded.host '
@@ -47,20 +59,30 @@ def keep(db, report):
                 db.executemany('INSERT INTO kept VALUES (?, ?, ?, ?)', [(host, part, key, json.dumps(line)) for line in lines])
 
 
+def account(row):
+    return row['account'] if 'account' in row else row['login']
+
+
 def totals(db):
-    """The calls and tokens by computer, account and model."""
+    """The calls, the tokens, the estimate of their cost and the calls in rows without one, by computer, account and model."""
     hosts = {h: json.loads(doc)['name'] for h, doc in db.execute('SELECT id, host FROM hosts')}
     emails = {}
-    for (line,) in db.execute("SELECT line FROM kept WHERE part = 'logins'"):
+    # A file of an earlier receiver has the accounts under 'logins', and names each by its login.
+    for (line,) in db.execute("SELECT line FROM kept WHERE part IN ('logins', 'accounts') ORDER BY part DESC"):
         row = json.loads(line)
-        emails[row['login']] = row['email'] or row['login']
+        emails[account(row)] = row['email'] or account(row)
     out = {}
     for host, line in db.execute("SELECT host, line FROM kept WHERE part = 'tokens'"):
         row = json.loads(line)
-        key = (hosts[host], emails.get(row['login'], row['login'] or 'unknown'), row['model'])
-        have = out.setdefault(key, [0] * 5)
+        key = (hosts[host], emails.get(account(row), account(row) or 'unknown'), row['model'])
+        have = out.setdefault(key, [0] * 7)
         for i, n in enumerate((row['calls'], row['input'], row['output'], row['cache_write_5m'] + row['cache_write_1h'], row['cache_read'])):
             have[i] += n
+        cost = row.get('cost_usd')  # null where a price was not known; a report of an older nestbox has none
+        if cost is None:
+            have[6] += row['calls']
+        else:
+            have[5] += cost
     return sorted(out.items())
 
 
@@ -107,13 +129,14 @@ def main(argv):
     serve.add_argument('--port', type=int, default=8765)
     serve.add_argument('--listen', default='127.0.0.1', help='the address to listen on; only this computer without it')
     serve.add_argument('--token-file', help='a file with the token every report has to come with')
-    show = sub.add_parser('totals', help='show the tokens by computer, account and model')
+    show = sub.add_parser('totals', help='show the tokens and their cost by computer, account and model')
     for s in (serve, show):
         s.add_argument('--file', default='reports.db')
     a = p.parse_args(argv)
     if a.command == 'totals':
         for (host, account, model), n in totals(open_file(a.file)):
-            print('%s  %s  %s  %d calls, %d input, %d output, %d cache write, %d cache read' % (host, account, model, *n))
+            cost = 'about %.2f USD' % n[5] + (', %d calls without a cost' % n[6] if n[6] else '')
+            print('%s  %s  %s  %d calls, %d input, %d output, %d cache write, %d cache read, %s' % (host, account, model, *n[:5], cost))
         return
     token = ''
     if a.token_file:

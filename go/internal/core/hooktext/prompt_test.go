@@ -14,6 +14,7 @@ func TestAPromptIsTheUsersUnlessItBeginsWithAWrapperOfClaudeCodes(t *testing.T) 
 		{"typed", "look at the build", true},
 		{"none given", "", true},
 		{"nestbox's own line", question.Line(2, "k3x"), false},
+		{"nestbox's delivery line", question.DeliveryLine(2, "k3x"), false},
 		{"the user on that line", "why does it say " + question.Line(2, "k3x"), true},
 		{"a subagent's report", "<agent-message from=\"a1\">\n[Subagent hand-back] done\n</agent-message>", false},
 		{"the end of background work", "<task-notification>\n<task-id>b1</task-id>\n</task-notification>", false},

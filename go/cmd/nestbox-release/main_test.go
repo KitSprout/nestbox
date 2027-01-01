@@ -209,17 +209,17 @@ func TestInfoRefusesExistingOut(t *testing.T) {
 // by them.
 func TestInfoOfThisVersionStatesTheseValues(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "release.json")
-	if code, _, e := call(t, nil, noKeys, "info", "--version", "0.4.1", "--out", out); code != 0 {
+	if code, _, e := call(t, nil, noKeys, "info", "--version", "0.5.0", "--out", out); code != 0 {
 		t.Fatalf("exit %d: %s", code, e)
 	}
 	b, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"schema":1,"version":"0.4.1","minimum_compatible":"0.4.0","converts_from":"0.4.1",` +
-		`"reads":{"backup_set":1,"database":1,"session_backup":1,"settings":1,"spool":1,"switch":1},` +
-		`"files":{"darwin-amd64":"nestbox-darwin-amd64","darwin-arm64":"nestbox-darwin-arm64",` +
-		`"linux-amd64":"nestbox-linux-amd64","linux-arm64":"nestbox-linux-arm64"},"claude_minimum":"` +
+	want := `{"schema":1,"version":"0.5.0","minimum_compatible":"0.5.0","converts_from":"0.4.1",` +
+		`"reads":{"backup_set":1,"database":2,"session_backup":1,"settings":2,"spool":1,"switch":1},` +
+		`"files":{"darwin-amd64":"nestbox_0.5.0_darwin_amd64","darwin-arm64":"nestbox_0.5.0_darwin_arm64",` +
+		`"linux-amd64":"nestbox_0.5.0_linux_amd64","linux-arm64":"nestbox_0.5.0_linux_arm64"},"claude_minimum":"` +
 		claudecli.MinVersion.String() + `"}`
 	var got bytes.Buffer
 	if err := json.Compact(&got, b); err != nil || got.String() != want {
@@ -249,7 +249,7 @@ func releaseFolder(t *testing.T) string {
 	t.Cleanup(func() { platformOf = real })
 	dir := t.TempDir()
 	for _, p := range releases.Platforms {
-		if err := os.WriteFile(filepath.Join(dir, "nestbox-"+p), []byte(p), 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, releases.AssetName("1.2.3", p)), []byte(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -288,24 +288,24 @@ func TestCheckInfo(t *testing.T) {
 		{name: "as written", version: "1.2.3"},
 		{name: "no file", version: "1.2.3", change: remove("release.json"), want: "release.json"},
 		{name: "another version", version: "1.2.4", want: `is of version "1.2.3", not 1.2.4`},
-		{name: "an executable is missing", version: "1.2.3", change: remove("nestbox-linux-arm64"),
-			want: "names nestbox-linux-arm64, which is not there"},
+		{name: "an executable is missing", version: "1.2.3", change: remove("nestbox_1.2.3_linux_arm64"),
+			want: "names nestbox_1.2.3_linux_arm64, which is not there"},
 		{name: "an executable it does not name", version: "1.2.3", change: func(t *testing.T, dir string) {
-			if err := os.WriteFile(filepath.Join(dir, "nestbox-linux-riscv64"), []byte("x"), 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "nestbox_1.2.3_linux_riscv64"), []byte("x"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-		}, want: "does not name nestbox-linux-riscv64"},
+		}, want: "does not name nestbox_1.2.3_linux_riscv64"},
 		{name: "one file for two platforms", version: "1.2.3",
-			change: rewrite(`"nestbox-linux-arm64"`, `"nestbox-linux-amd64"`), want: "does not name nestbox-linux-arm64"},
+			change: rewrite(`"nestbox_1.2.3_linux_arm64"`, `"nestbox_1.2.3_linux_amd64"`), want: "does not name nestbox_1.2.3_linux_arm64"},
 		{name: "an executable of another platform", version: "1.2.3", change: func(t *testing.T, dir string) {
-			if err := os.WriteFile(filepath.Join(dir, "nestbox-linux-arm64"), []byte("linux-amd64"), 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "nestbox_1.2.3_linux_arm64"), []byte("linux-amd64"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-		}, want: "names nestbox-linux-arm64 for linux-arm64, and it was built for linux-amd64"},
+		}, want: "names nestbox_1.2.3_linux_arm64 for linux-arm64, and it was built for linux-amd64"},
 		{name: "a minimum above the release", version: "1.2.3",
 			change: rewrite(`"minimum_compatible": "`, `"minimum_compatible": "9`), want: "above 1.2.3 itself"},
 		{name: "not what the program declares", version: "1.2.3",
-			change: rewrite(`"database": 1`, `"database": 2`), want: "not what the program at this commit declares"},
+			change: rewrite(`"database": 2`, `"database": 1`), want: "not what the program at this commit declares"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := releaseFolder(t)
@@ -317,5 +317,101 @@ func TestCheckInfo(t *testing.T) {
 				t.Errorf("exit %d, %q; want %q", code, e, c.want)
 			}
 		})
+	}
+}
+
+// Nestbox 0.4.0 finds its executable by the former name alone and would take a
+// release that does not convert its data.
+func TestAReleaseUnderTheExecutablesFormerNamesIsRefused(t *testing.T) {
+	for _, all := range []bool{true, false} {
+		dir := releaseFolder(t)
+		info := filepath.Join(dir, "release.json")
+		b, err := os.ReadFile(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range releases.Platforms {
+			if !all && p != "linux-arm64" {
+				continue
+			}
+			now, former := releases.AssetName("1.2.3", p), releases.FormerAsset(p)
+			if err := os.Rename(filepath.Join(dir, now), filepath.Join(dir, former)); err != nil {
+				t.Fatal(err)
+			}
+			b = bytes.Replace(b, []byte(now), []byte(former), 1)
+		}
+		if err := os.WriteFile(info, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code, _, e := call(t, nil, noKeys, "check-info", "--version", "1.2.3", "--dir", dir)
+		if code != 1 || !strings.Contains(e, "a name of the releases before 0.5.0") || !strings.Contains(e, "nestbox_1.2.3_<os>_<arch>") {
+			t.Errorf("all: %v: exit %d, %q", all, code, e)
+		}
+	}
+}
+
+// A host goes back to an earlier release on the data as it is, so each one from
+// which it comes with its services running must read every stored form.
+func TestAStoredFormThatAnEarlierReleaseCannotReadIsRefused(t *testing.T) {
+	now := releases.Declared("1.2.3", "")
+	if now.MinimumCompatible != "0.5.0" || now.Reads["database"] < 2 {
+		t.Fatalf("this test counts on another release.json: %+v", now)
+	}
+	for _, c := range []struct {
+		name, version string
+		change        func(map[string]int)
+		want          string // in the refusal; "" when accepted
+	}{
+		{name: "the same forms", version: "1.2.2"},
+		{name: "a lower form", version: "1.2.2", change: func(r map[string]int) { r["database"]-- },
+			want: "minimum_compatible is 0.5.0 and has to be above 1.2.2"},
+		{name: "a lower form in the oldest of them", version: "0.5.0", change: func(r map[string]int) { r["settings"]-- },
+			want: "of settings and 0.5.0 only 1"},
+		{name: "a lower form before them", version: "0.4.9", change: func(r map[string]int) { r["database"]-- }},
+		{name: "a lower form in a later one", version: "1.2.4", change: func(r map[string]int) { r["database"]-- }},
+		{name: "a higher form", version: "1.2.2", change: func(r map[string]int) { r["database"]++ }},
+		{name: "a format it does not use", version: "1.2.2", change: func(r map[string]int) { delete(r, "spool") }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			was := releases.Declared(c.version, "")
+			if c.change != nil {
+				c.change(was.Reads)
+			}
+			b, err := json.Marshal(was)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, c.version+".json"), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			code, _, e := call(t, nil, noKeys, "check-info", "--version", "1.2.3", "--dir", releaseFolder(t), "--earlier", dir)
+			if c.want == "" && code != 0 || c.want != "" && (code != 1 || !strings.Contains(e, c.want)) {
+				t.Errorf("exit %d, %q; want %q", code, e, c.want)
+			}
+		})
+	}
+}
+
+// Of several that read a lower form the highest is named: hosts of the ones above
+// it need not stop their services.
+func TestTheRefusalNamesTheHighestReleaseThatReadsALowerForm(t *testing.T) {
+	dir := t.TempDir()
+	for _, v := range []string{"0.5.0", "0.9.0", "0.10.0", "1.0.0"} {
+		was := releases.Declared(v, "")
+		if v != "1.0.0" {
+			was.Reads["database"]--
+		}
+		b, err := json.Marshal(was)
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, v+".json"), b, 0o644)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, _, e := call(t, nil, noKeys, "check-info", "--version", "1.2.3", "--dir", releaseFolder(t), "--earlier", dir)
+	if code != 1 || !strings.Contains(e, "has to be above 0.10.0\n") {
+		t.Errorf("exit %d, %q", code, e)
 	}
 }

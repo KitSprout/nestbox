@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -81,10 +82,11 @@ type Set struct {
 	User     File
 }
 
-// Ordered lists the files by precedence, highest first; managed files keep
-// their merge order and an empty Service is left out.
+// Ordered lists the files by precedence, highest first; of the managed files
+// the last merged is the highest, and an empty Service is left out.
 func (s Set) Ordered() []File {
-	out := append([]File(nil), s.Managed...)
+	out := slices.Clone(s.Managed)
+	slices.Reverse(out)
 	if s.Service.Path != "" {
 		out = append(out, s.Service)
 	}

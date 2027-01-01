@@ -3,57 +3,68 @@ package keeper
 import (
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/channel"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 )
 
-// outputRunsKept is how many recent runs of a service the output reply marks.
-const outputRunsKept = 4
-
 // groupGoneWait bounds the wait for a killed process group to be gone, and
 // outputDrainWait the wait for an ended service's last output to be copied:
-// both are waits on the operating system, measured on the real clock.
+// they are waits on the operating system, measured on the real clock.
 const (
 	groupGoneWait   = 5 * time.Second
 	outputDrainWait = time.Second
 	osPoll          = 10 * time.Millisecond
+	// channelStopWait bounds the wait of a graceful stop for the lines taken
+	// before it to be in the program's input.
+	channelStopWait = time.Second
 )
 
-// supervisor owns one folder's service process: it starts it from the launch
+// supervisor owns one service's process: it starts it from the launch
 // spec, restarts it with the one restart rule, stops it gracefully or at
-// once, and never lets two processes of one folder run together. All its
+// once, and never lets two processes of one service run together. All its
 // fields are touched only by its own goroutine.
 type supervisor struct {
-	folder string
+	svc    ipc.Service
 	clk    clock.Clock // the keeper's clock: start delays, restart delays, the stop grace
 	os     clock.Clock // the real clock: waits on the operating system
 	procs  proc.Proc
 	scale  float64 // Config.TimerScale: start delay, restart delays, stop grace
 	log    *logx.Logger
-	out    chan<- serviceEvent
+	out    chan<- ipc.ServiceProc
 	cmds   chan supCmd
 	done   chan struct{}
 	stdout *Ring
 	stderr *Ring
+	groups *serviceGroups
+	noted  *statefile.Started
+	lines  *channel.Hub // the services' channels
 
-	spec         *ipc.LaunchSpec
-	state        string
-	held         bool
-	disabled     bool
-	removing     bool
-	p            *running
-	restarts     int // index into the restart delays since the last stable run
-	total        int // restarts reported to the warden
-	startTimer   clock.Timer
-	graceTimer   clock.Timer
+	spec       *ipc.LaunchSpec
+	state      string
+	held       bool
+	disabled   bool
+	removing   bool
+	p          *running
+	restarts   int // index into the restart delays since the last stable run
+	total      int // restarts reported to the warden
+	startTimer clock.Timer
+	graceTimer clock.Timer
+	// A graceful stop of a service with a channel interrupts it once written is
+	// closed, or once written's timer has passed (beginStop).
+	written      <-chan struct{}
+	writtenTimer clock.Timer
 	stopping     bool
 	pendingStart bool
 	exitCode     *int
@@ -61,15 +72,8 @@ type supervisor struct {
 	asked        bool // the last run ended because the keeper was asked to end it
 	// runs marks where each recent run's output begins in stdout and stderr
 	// (the rings' Written before its start), oldest first, at most
-	// outputRunsKept: the output reply names them (ipc.OutputRun).
+	// ipc.OutputRunsKept: the output reply names them (ipc.OutputRun).
 	runs []runMark
-}
-
-// serviceEvent is a service's state as the loop gets it: what the warden is
-// told, and the name of the process's start for the state file.
-type serviceEvent struct {
-	ipc.ServiceProc
-	run string
 }
 
 // runMark is where one run's output begins in the rings.
@@ -83,16 +87,64 @@ type running struct {
 	cmd       *exec.Cmd
 	pid, pgid int
 	osStart   time.Time // the process start time the system reports
-	run       string    // the name of its start (ProcRef.Run)
+	osRun     string    // the name of that start; "" when it could not be read
 	startedAt time.Time // the keeper's clock, for the stable-run rule
 	exited    chan exitInfo
 	copied    chan struct{} // closed once its output is copied to the end
+	channel   *channel.Run  // nil without one
 }
 
 type exitInfo struct {
 	code     *int
 	signal   string
 	unreaped bool // the process ended and is not reaped yet: onExit reaps it
+}
+
+// serviceGroups are the process groups of the services that run. A group is in
+// it only while its service is not reaped, so none is another program's.
+type serviceGroups struct {
+	mu   sync.Mutex
+	ids  map[int]bool
+	over bool
+}
+
+// add notes a group; false once every service has been ended.
+func (g *serviceGroups) add(pgid int) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.over {
+		return false
+	}
+	if g.ids == nil {
+		g.ids = map[int]bool{}
+	}
+	g.ids[pgid] = true
+	return true
+}
+
+func (g *serviceGroups) remove(pgid int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.ids, pgid)
+}
+
+func (g *serviceGroups) ended() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.over
+}
+
+// end calls kill for every group, whatever the keeper's loop does, and lets no
+// service start any more. It returns the groups.
+func (g *serviceGroups) end(kill func(pgid int)) []int {
+	g.mu.Lock()
+	defer g.mu.Unlock() // so that none is reaped, and its id free, before it is killed
+	g.over = true
+	ids := slices.Collect(maps.Keys(g.ids))
+	for _, id := range ids {
+		kill(id)
+	}
+	return ids
 }
 
 type supCmd struct {
@@ -110,25 +162,37 @@ type supReply struct {
 }
 
 type supConfig struct {
-	folder   string
+	svc      ipc.Service
+	groups   *serviceGroups
+	noted    *statefile.Started
+	lines    *channel.Hub
 	clk, os  clock.Clock
 	procs    proc.Proc
 	scale    float64
 	log      *logx.Logger
-	out      chan<- serviceEvent
+	out      chan<- ipc.ServiceProc
 	held     bool
 	disabled bool
 }
 
 func newSupervisor(c supConfig) *supervisor {
 	s := &supervisor{
-		folder: c.folder, clk: c.clk, os: c.os, procs: c.procs, scale: c.scale, log: c.log.WithFolder(c.folder), out: c.out,
+		svc: c.svc, groups: c.groups, noted: c.noted, lines: c.lines, clk: c.clk, os: c.os, procs: c.procs, scale: c.scale, log: ofService(c.log, c.svc), out: c.out,
 		cmds: make(chan supCmd, 16), done: make(chan struct{}),
 		stdout: NewRing(keeperOutputBuffer), stderr: NewRing(keeperOutputBuffer),
 		state: ipc.StateStopped, held: c.held, disabled: c.disabled,
 	}
 	go s.loop()
 	return s
+}
+
+// ofService is log for the records of the service svc: a folder's carry the
+// folder, any other's their kind and name.
+func ofService(log *logx.Logger, svc ipc.Service) *logx.Logger {
+	if short, ok := svc.Folder(); ok {
+		return log.WithFolder(short)
+	}
+	return log.With("kind", svc.Kind, "name", svc.Name)
 }
 
 func (s *supervisor) send(c supCmd) {
@@ -185,19 +249,15 @@ func (s *supervisor) snapshot() supReply {
 }
 
 func (s *supervisor) emit() {
-	sp := ipc.ServiceProc{Folder: s.folder, State: s.state, Restarts: s.total, Since: s.clk.Now(), ExitCode: s.exitCode, Signal: s.signal,
+	sp := ipc.ServiceProc{Service: s.svc, State: s.state, Restarts: s.total, Since: s.clk.Now(), ExitCode: s.exitCode, Signal: s.signal,
 		Asked: s.asked}
 	if s.spec != nil {
 		sp.SpecID = s.spec.SpecID
 	}
 	if s.p != nil {
-		sp.PID, sp.PGID, sp.Start = s.p.pid, s.p.pgid, s.p.osStart
+		sp.PID, sp.PGID, sp.Start, sp.Run = s.p.pid, s.p.pgid, s.p.osStart, s.p.osRun
 	}
-	ev := serviceEvent{ServiceProc: sp}
-	if s.p != nil {
-		ev.run = s.p.run
-	}
-	s.out <- ev
+	s.out <- sp
 }
 
 func (s *supervisor) setState(st string) {
@@ -234,6 +294,10 @@ func (s *supervisor) loop() {
 		case <-timerChan(s.startTimer):
 			s.startTimer = nil
 			s.launch()
+		case <-s.written:
+			s.interrupt()
+		case <-timerChan(s.writtenTimer):
+			s.interrupt()
 		case <-timerChan(s.graceTimer):
 			s.graceTimer = nil
 			if s.p != nil {
@@ -271,7 +335,7 @@ func (s *supervisor) handle(c supCmd) bool {
 	case "spec":
 		old := s.spec
 		s.spec = c.spec
-		if c.spec == nil { // the folder left the list: stop it, keep the goroutine
+		if c.spec == nil { // the service left the list: stop it, keep the goroutine
 			s.pendingStart = false
 			s.cancelStartTimer()
 			if s.p != nil {
@@ -403,7 +467,37 @@ func (s *supervisor) beginStop(mode string) {
 	}
 	s.stopping = true
 	if mode == ipc.StopNow {
+		s.dropWritten()
 		_ = s.procs.KillGroup(s.p.pgid, syscall.SIGKILL)
+		return
+	}
+	if s.graceTimer == nil {
+		s.graceTimer = s.clk.NewTimer(s.graceTime())
+	}
+	// What the program was told before the stop is in its input before the
+	// interrupt, as far as it reads.
+	if s.p.channel != nil {
+		if s.written = s.lines.InputWritten(s.p.channel); s.written != nil {
+			s.writtenTimer = s.os.NewTimer(channelStopWait)
+			return
+		}
+	}
+	s.interrupt()
+}
+
+// dropWritten ends the wait before an interrupt.
+func (s *supervisor) dropWritten() {
+	s.written = nil
+	if s.writtenTimer != nil {
+		s.writtenTimer.Stop()
+		s.writtenTimer = nil
+	}
+}
+
+// interrupt is the graceful stop's signal.
+func (s *supervisor) interrupt() {
+	s.dropWritten()
+	if s.p == nil {
 		return
 	}
 	// The documented way to stop a service is Ctrl+C; it ends its
@@ -411,15 +505,12 @@ func (s *supervisor) beginStop(mode string) {
 	// which signals nothing once it is reaped; and the supervisor reaps it
 	// only in onExit, after this.
 	_ = s.p.cmd.Process.Signal(syscall.SIGINT)
-	if s.graceTimer == nil {
-		s.graceTimer = s.clk.NewTimer(s.graceTime())
-	}
 }
 
 // launch starts the service process now: in a process group of its own, with
 // its output in the rings, on a pseudo-terminal when the spec asks for one.
 func (s *supervisor) launch() {
-	if !s.mayRun() || s.p != nil {
+	if !s.mayRun() || s.p != nil || s.groups.ended() {
 		return
 	}
 	spec := s.spec
@@ -428,8 +519,19 @@ func (s *supervisor) launch() {
 	cmd.Env = spec.Env
 	s.exitCode, s.signal, s.asked = nil, "", false
 	mark := runMark{out: s.stdout.Written(), err: s.stderr.Written()}
-	readers, err := s.startCmd(cmd, spec.TTY)
+	var readers []outputReader
+	var in, out *os.File
+	// The next keeper finds the service of one that is killed from here on: first by its
+	// start, as far as endStarting can tell it, then by its process.
+	err := s.noted.Begin(spec, s.os.Now())
+	s.noteFailed(err)
+	if spec.Channel == ipc.ChannelStdio {
+		readers, in, out, err = s.startWithChannel(cmd)
+	} else {
+		readers, err = s.startCmd(cmd, spec.TTY)
+	}
 	if err != nil {
+		s.noteFailed(s.noted.Failed(s.svc))
 		s.log.WarnErr("service.start", logx.Code(err, "start_refused"), "The service could not be started.")
 		code := ipc.ExitStartRefused
 		s.exitCode = &code
@@ -440,26 +542,35 @@ func (s *supervisor) launch() {
 	}
 	r := &running{cmd: cmd, pid: cmd.Process.Pid, pgid: cmd.Process.Pid, startedAt: s.clk.Now(), exited: make(chan exitInfo, 1),
 		copied: make(chan struct{})}
+	if !s.groups.add(r.pgid) { // the keeper is ending: the service with it
+		_ = s.procs.KillGroup(r.pgid, syscall.SIGKILL)
+	}
+	r.osStart = s.os.Now()
+	if info, err := s.procs.Get(r.pid); err == nil {
+		r.osStart, r.osRun = info.Start, info.Run
+	}
+	if r.osRun != "" { // without it the start under way still tells the process
+		s.noteFailed(s.noted.Runs(s.svc, statefile.Process{PID: r.pid, Run: r.osRun, PGID: r.pgid}))
+	}
+	if in != nil {
+		r.channel = s.lines.Start(s.svc, r.pid, in, out, s.log)
+	}
 	var wg sync.WaitGroup
 	for _, rd := range readers {
 		wg.Add(1)
 		go func() { copyInto(rd.ring, rd.f); wg.Done() }()
 	}
 	go func() { wg.Wait(); close(r.copied) }()
-	r.osStart = s.os.Now()
-	if info, err := s.procs.Get(r.pid); err == nil {
-		r.osStart, r.run = info.Start, info.Run
-	}
 	mark.pid, mark.start = r.pid, r.osStart
 	s.runs = append(s.runs, mark)
-	if len(s.runs) > outputRunsKept {
-		s.runs = s.runs[len(s.runs)-outputRunsKept:]
+	if len(s.runs) > ipc.OutputRunsKept {
+		s.runs = s.runs[len(s.runs)-ipc.OutputRunsKept:]
 	}
-	// The end is noticed without reaping the process (waitExited): onExit
+	// The end is noticed without reaping the process (proc.WaitExited): onExit
 	// ends its group while its pid, and so the group's id, still cannot be
 	// another process's, then reaps it.
 	go func() {
-		if err := waitExited(r.pid); err != nil {
+		if err := proc.WaitExited(r.pid); err != nil {
 			err := cmd.Wait()
 			r.exited <- toExitInfo(cmd, err)
 			return
@@ -469,6 +580,12 @@ func (s *supervisor) launch() {
 	s.p = r
 	s.log.Info("service.start", "The service started.", "pid", r.pid, "spec_id", spec.SpecID, "tty", spec.TTY)
 	s.setState(ipc.StateRunning)
+}
+
+func (s *supervisor) noteFailed(err error) {
+	if err != nil {
+		s.log.WarnErr("service.start", logx.Code(err, "state_write_failed"), "Writing down the start failed.")
+	}
 }
 
 // outputReader is one stream of a service's output and the ring it goes to.
@@ -518,6 +635,38 @@ func (s *supervisor) startCmd(cmd *exec.Cmd, tty bool) ([]outputReader, error) {
 	return []outputReader{{outR, s.stdout}, {errR, s.stderr}}, nil
 }
 
+// startWithChannel starts cmd as startCmd does without a terminal, but its
+// standard input and output are pipes for its channel, whose ends here it returns.
+func (s *supervisor) startWithChannel(cmd *exec.Cmd) (readers []outputReader, in, out *os.File, err error) {
+	cmd.SysProcAttr = proc.NewGroup(nil)
+	var ours, theirs []*os.File
+	for range 3 {
+		r, w, perr := os.Pipe() // closed in every other program, as each os.Pipe is
+		if err = perr; err != nil {
+			break
+		}
+		if len(ours) == 0 {
+			ours, theirs = append(ours, w), append(theirs, r)
+		} else {
+			ours, theirs = append(ours, r), append(theirs, w)
+		}
+	}
+	if err == nil {
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = theirs[0], theirs[1], theirs[2]
+		err = cmd.Start()
+	}
+	for _, f := range theirs {
+		f.Close()
+	}
+	if err != nil {
+		for _, f := range ours {
+			f.Close()
+		}
+		return nil, nil, nil, err
+	}
+	return []outputReader{{ours[2], s.stderr}}, ours[0], ours[1], nil
+}
+
 func copyInto(r *Ring, f *os.File) {
 	_, _ = io.Copy(r, f)
 	f.Close()
@@ -548,6 +697,7 @@ func (s *supervisor) onExit(ex exitInfo) bool {
 	// group's id cannot be another's), then reap it and wait until the group
 	// is gone.
 	_ = s.procs.KillGroup(r.pgid, syscall.SIGKILL)
+	s.groups.remove(r.pgid)
 	if ex.unreaped {
 		err := r.cmd.Wait()
 		ex = toExitInfo(r.cmd, err)
@@ -555,12 +705,19 @@ func (s *supervisor) onExit(ex exitInfo) bool {
 	waitGroupGone(s.os, r.pgid, groupGoneWait)
 	// Its last output is copied before anything else may start: the next
 	// run's output then begins after it (runs).
-	drain := s.os.NewTimer(outputDrainWait)
+	left := outputDrainWait
+	if r.channel != nil {
+		began := s.os.Now()
+		s.lines.End(r.channel, outputDrainWait)
+		left = max(osPoll, left-s.os.Now().Sub(began)) // one wait for both
+	}
+	drain := s.os.NewTimer(left)
 	select {
 	case <-r.copied:
 	case <-drain.C():
 	}
 	drain.Stop()
+	s.dropWritten()
 	s.p = nil
 	if s.graceTimer != nil {
 		s.graceTimer.Stop()

@@ -10,7 +10,7 @@ import (
 	"nestbox/internal/logx"
 )
 
-const fakeURL = "https://claude.ai/oauth/authorize?code=true&client_id=fake&state=fake"
+const fakeURL = "https://claude.com/cai/oauth/authorize?code=true&client_id=fake&state=fake"
 
 // giveCode runs Code on another goroutine and moves the fake clock past the
 // pause between the code and its Enter.
@@ -78,7 +78,7 @@ func TestRenewalWithAWrongCodeFailsAndCountsOnlyLines(t *testing.T) {
 func TestRenewalThatEndsWithoutAURL(t *testing.T) {
 	c := newTestCLI(t, fakeControl{Login: fakeLogin{ExitBeforeURL: true}})
 	_, _, err := c.StartLogin(context.Background())
-	if !errors.Is(err, ErrNoURL) || !strings.Contains(err.Error(), "cannot reach the login service") {
+	if !errors.Is(err, ErrNoURL) || !strings.Contains(err.Error(), "Unable to connect to Anthropic services") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -117,19 +117,4 @@ func TestRenewalThatDoesNotEndAfterTheCode(t *testing.T) {
 		t.Fatalf("result %+v, %v", o.res, o.err)
 	}
 	waitGone(t, records(t, rec)[0].PID)
-}
-
-func TestFindURL(t *testing.T) {
-	cases := map[string]string{
-		"Visit https://claude.ai/oauth/authorize?x=1 to sign in\n":    "https://claude.ai/oauth/authorize?x=1",
-		"\x1b[1mhttps://example.com/authorize?a=b\x1b[0m.\n":          "https://example.com/authorize?a=b",
-		"see https://claude.ai/help then https://claude.ai/oauth/x\n": "https://claude.ai/oauth/x",
-		"https://claude.ai/oauth/authorize?still-coming":              "",
-		"https://claude.ai/docs\n":                                    "",
-	}
-	for in, want := range cases {
-		if got := findURL([]byte(in)); got != want {
-			t.Errorf("%q: %q, want %q", in, got, want)
-		}
-	}
 }

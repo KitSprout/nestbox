@@ -53,13 +53,27 @@ func (m *host) waitState(folder, id, state string) map[string]string {
 	return states
 }
 
+// waitSession waits until the session with the address, such as entry/1, is known: one
+// that a service starts by itself is so a little after the service is online, and only
+// then can a setting name it.
+func (m *host) waitSession(address string) {
+	m.t.Helper()
+	var r result
+	if !within(onlinePatience, func() bool {
+		r = m.command("sessions", "--json")
+		return strings.Contains(r.stdout, "/"+address+`"`)
+	}) {
+		m.t.Fatalf("there is no session %s: %s\n%s", address, r, m.systemServiceOutput())
+	}
+}
+
 // noEventOpen fails when any event is open but those of the computer the test
 // runs on, whose disk and memory are not the test's.
 func (m *host) noEventOpen() {
 	m.t.Helper()
 	r := m.command("events", "--json")
 	var l struct {
-		Events []map[string]any `json:"events"`
+		Events []map[string]any `json:"rows"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &l) != nil {
 		m.t.Fatalf("events: %s", r)
@@ -98,7 +112,7 @@ func (m *host) sessionStates(folder string) map[string]string {
 	m.t.Helper()
 	r := m.command("sessions", "--all", "--json")
 	var l struct {
-		Sessions []struct{ ID, Folder, State string } `json:"sessions"`
+		Sessions []struct{ ID, Folder, State string } `json:"rows"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &l) != nil {
 		m.t.Fatalf("sessions: %s", r)
@@ -228,7 +242,7 @@ func (m *host) addressOf(id string) string {
 	m.t.Helper()
 	r := m.command("sessions", "--all", "--json")
 	var l struct {
-		Sessions []struct{ ID, Address string } `json:"sessions"`
+		Sessions []struct{ ID, Address string } `json:"rows"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &l) != nil {
 		m.t.Fatalf("sessions: %s", r)

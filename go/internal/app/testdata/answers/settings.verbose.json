@@ -1,0 +1,101 @@
+{
+  "schema": 3,
+  "host": "studio",
+  "not_read": [],
+  "folder": null,
+  "nestbox": [
+    {
+      "key": "backup.destination",
+      "value": "/Users/you/backups",
+      "level": "host"
+    },
+    {
+      "key": "host_name",
+      "value": "studio",
+      "level": "default"
+    },
+    {
+      "key": "login.remind_days",
+      "value": [
+        14,
+        7,
+        1
+      ],
+      "level": "default"
+    },
+    {
+      "key": "update.nestbox",
+      "value": "auto",
+      "level": "host"
+    },
+    {
+      "key": "usage.interval",
+      "value": "30m",
+      "level": "host"
+    },
+    {
+      "key": "usage.record",
+      "value": true,
+      "level": "default"
+    },
+    {
+      "key": "defaults.start.mode",
+      "value": null,
+      "level": "default"
+    },
+    {
+      "key": "plugin.by_hand",
+      "value": "on",
+      "level": "user"
+    },
+    {
+      "key": "autostart",
+      "value": "off",
+      "level": null
+    }
+  ],
+  "no_effect": [
+    {
+      "key": "update.nestbox",
+      "reason": "not in effect: this build has no release key"
+    }
+  ],
+  "folders": [
+    {
+      "folder": "entry",
+      "permission_mode": "default",
+      "sandbox": "off",
+      "model": null,
+      "deliver": [],
+      "messaging": "host",
+      "inbound": null,
+      "not_read": []
+    },
+    {
+      "folder": "web",
+      "permission_mode": null,
+      "sandbox": "on",
+      "model": "opus",
+      "deliver": [
+        {
+          "from": "extension:notes",
+          "way": "automatic",
+          "session": "web/1"
+        },
+        {
+          "way": "next_turn"
+        }
+      ],
+      "messaging": "folder",
+      "inbound": null,
+      "not_read": [
+        "permission_mode",
+        "inbound"
+      ]
+    }
+  ],
+  "warnings": [
+    "~/git/web/.claude/settings.json: the rule \"mcp__plugin_nestbox_nestbox__send\" names a nestbox tool that does not exist; its name now is inbox_send"
+  ],
+  "claude_code": null
+}

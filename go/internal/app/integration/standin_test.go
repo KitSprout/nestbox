@@ -19,7 +19,9 @@ import (
 // outlive a service killed alone.
 
 // steerAs rewrites the stand-in's control file with c as it is, its login
-// included; later runs, and the running services, follow it.
+// included; later runs, and the running services, follow it. The file is replaced
+// in one step: a run that starts meanwhile and read half of it would do nothing
+// of what it says, and go on running.
 func steerAs(t *testing.T, m *host, records string, c fakeclaude.Control) {
 	t.Helper()
 	c.RecordDir = records
@@ -44,7 +46,7 @@ func (m *host) waitLoginRead() {
 	m.t.Helper()
 	if !eventually(func() bool {
 		doc, _, ok := m.statusJSON()
-		logins, _ := path(doc, "host", "logins").([]any)
+		logins, _ := path(doc, "logins").([]any)
 		return ok && len(logins) == 1 && path(logins[0], "state") == "valid"
 	}) {
 		m.t.Fatalf("the login was never read valid\n%s", m.logLines("login"))
@@ -72,16 +74,24 @@ func TestAServiceRefusedItsSignInMakesTheLoginReadAndTheEntryNeedsAction(t *test
 	m.waitLoginRead()
 	c.Auth = map[string]any{"loggedIn": false, "authMethod": "none"}
 	c.Service.AuthFailed = true
+	since := realClock.Now()
 	steerAs(t, m, records, c)
 	m.waitEntryOnline("needing action for the login", func(e map[string]any) bool {
 		return e["state"] == "needs_action" && e["reason"] == "login_invalid"
 	})
+	m.toldAs(t, fault{since: since, folder: "entry", logged: []string{`"op":"core.hold"`, `"reason":"login_invalid"`}, state: "needs_action", reason: "login_invalid"})
+	m.toldAs(t, fault{since: since, logged: []string{`"op":"login.state"`, `"to":"invalid"`}, event: "login_invalid", says: "it is logged out"})
 	if n := len(m.openEvents("login_invalid")); n != 1 {
 		t.Fatalf("%d login_invalid events open, want 1\n%s", n, m.logLines("login", "online.cause"))
 	}
-	runs := len(m.services(records))
-	if within(5*time.Second, func() bool { return len(m.services(records)) > runs }) {
-		t.Fatalf("a held entry was started again: %d runs, then %d", runs, len(m.services(records)))
+	// As the keeper says it: a run that it began before the hold can write its own record later.
+	starts := func() int { return strings.Count(m.logLines(`"op":"service.start"`), "\n") }
+	runs := starts()
+	if runs == 0 {
+		t.Fatalf("the keeper's log tells of no start\n%s", m.logLines("service."))
+	}
+	if within(5*time.Second, func() bool { return starts() > runs }) {
+		t.Fatalf("a held entry was started again: %d runs, then %d", runs, starts())
 	}
 	m.stopSystemService()
 }

@@ -1,0 +1,8 @@
+{
+  "interface": 2,
+  "name": "mail",
+  "version": "1.0.0",
+  "brief": "bring in the mails of a mailbox",
+  "messages": { "send": "each new mail" },
+  "fetch": { "timing": { "every": "30m", "catch_up": false }, "run": ["./src/mail.py", "new"], "timeout": "1m" }
+}

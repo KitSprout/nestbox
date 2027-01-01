@@ -5,9 +5,24 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/claudetext"
 )
 
 var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+// The beginnings of the debug logs' lines, as Claude Code writes them.
+const (
+	patRegistered    = "[bridge:init] Registered, server environmentId="
+	patServiceFailed = "[bridge:heartbeat] Failed"
+	patAuthFailed    = "Poll: Authentication failed (401)"
+	patWatch         = "[bridge:watch] "
+	patHeartbeat     = "CCRClient: Heartbeat sent"
+	patHeartFailed   = "CCRClient: Heartbeat failed"
+	patNoResponse    = "SSETransport: No response within"
+	patConnError     = "SSETransport: Connection error"
+)
 
 func stamp(at time.Time, level, msg string) string {
 	return at.UTC().Format("2006-01-02T15:04:05.000Z") + " [" + level + "] " + msg + "\n"
@@ -15,7 +30,7 @@ func stamp(at time.Time, level, msg string) string {
 
 func TestTheVerdictFollowsTheOnlineRule(t *testing.T) {
 	t.Parallel()
-	conn := StatusLine{Kind: KindConnected, Text: "Connected · box/a"}
+	conn := claudetext.StatusLine{Kind: claudetext.KindConnected, Text: "Connected · box/a"}
 	now := t0.Add(10 * time.Minute)
 	cases := []struct {
 		name string
@@ -28,9 +43,9 @@ func TestTheVerdictFollowsTheOnlineRule(t *testing.T) {
 			Debug: debugSignals{Readable: true, Registered: true}}, judgement{State: StateOnline, Registered: true}},
 		{"probe failing", inputs{Now: now, Started: t0, Probe: probeFailed, Line: conn, HasLine: true},
 			judgement{State: StateDown, Reason: reasonUnreachable, Registered: true}},
-		{"reconnecting", inputs{Now: now, Started: t0, Probe: probeOK, Line: StatusLine{Kind: KindReconnecting}, HasLine: true,
+		{"reconnecting", inputs{Now: now, Started: t0, Probe: probeOK, Line: claudetext.StatusLine{Kind: claudetext.KindReconnecting}, HasLine: true,
 			Debug: debugSignals{Registered: true}}, judgement{State: StateDown, Reason: reasonUnreachable, Registered: true}},
-		{"gave up", inputs{Now: now, Started: t0, Probe: probeOK, Line: StatusLine{Kind: KindGaveUp}, HasLine: true,
+		{"gave up", inputs{Now: now, Started: t0, Probe: probeOK, Line: claudetext.StatusLine{Kind: claudetext.KindGaveUp}, HasLine: true,
 			Debug: debugSignals{Registered: true}}, judgement{State: StateDown, Reason: reasonUnreachable, Registered: true}},
 		{"a recent failure line", inputs{Now: now, Started: t0, Probe: probeOK, Line: conn, HasLine: true,
 			Debug: debugSignals{LastFailure: now.Add(-time.Minute)}}, judgement{State: StateDown, Reason: reasonUnreachable, Registered: true}},
@@ -45,9 +60,9 @@ func TestTheVerdictFollowsTheOnlineRule(t *testing.T) {
 			judgement{State: StateOnline, Registered: true}},
 		{"not registered yet", inputs{Now: t0.Add(time.Minute), Started: t0, Probe: probeOK, Debug: debugSignals{Readable: true}},
 			judgement{State: StateStarting}},
-		{"not registered within the wait", inputs{Now: t0.Add(onlineWait), Started: t0, Probe: probeOK, Debug: debugSignals{Readable: true}},
+		{"not registered within the wait", inputs{Now: t0.Add(api.OnlineWait), Started: t0, Probe: probeOK, Debug: debugSignals{Readable: true}},
 			judgement{State: StateDown, Reason: reasonNotOnline}},
-		{"nothing readable, probe fine", inputs{Now: t0.Add(onlineWait), Started: t0, Probe: probeOK},
+		{"nothing readable, probe fine", inputs{Now: t0.Add(api.OnlineWait), Started: t0, Probe: probeOK},
 			judgement{State: StateOnline, Limited: true}},
 	}
 	for _, c := range cases {
@@ -77,8 +92,8 @@ func TestTheDebugLogsGiveRegistrationFailuresHeartbeatsAndCauses(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "debug-cse_abc.log"), []byte(session), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := readDebug(service, start, now)
-	want := debugSignals{Readable: true, Registered: true, EnvID: "env_abc", LastFailure: start.Add(6 * time.Minute),
+	s := readDebug([]string{service}, start, now, nil)
+	want := debugSignals{Readable: true, Written: true, Told: true, Registered: true, EnvID: "env_abc", LastFailure: start.Add(6 * time.Minute),
 		LastHeartbeat: start.Add(5 * time.Minute), Owing: true}
 	if s != want {
 		t.Fatalf("got %+v\nwant %+v", s, want)
@@ -88,33 +103,11 @@ func TestTheDebugLogsGiveRegistrationFailuresHeartbeatsAndCauses(t *testing.T) {
 	if err := os.WriteFile(service, []byte(auth), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if s := readDebug(service, start, now); s.Reason != reasonLoginInvalid {
+	if s := readDebug([]string{service}, start, now, nil); s.Reason != reasonLoginInvalid {
 		t.Fatalf("reason %q", s.Reason)
 	}
-	if s := readDebug(filepath.Join(dir, "absent", "debug.log"), start, now); s.Readable {
+	if s := readDebug([]string{filepath.Join(dir, "absent", "debug.log")}, start, now, nil); s.Readable {
 		t.Fatal("an absent log reads as readable")
-	}
-}
-
-// How long a Reconnecting line says the service has been disconnected
-// (Claude Code 2.1.345's lines), and lines that say nothing of it.
-func TestTheDisconnectedTimeIsReadFromAReconnectingLine(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		text string
-		want time.Duration
-		ok   bool
-	}{
-		{"Reconnecting · retrying in 36.9s · disconnected 9m 29s", 9*time.Minute + 29*time.Second, true},
-		{"Reconnecting · retrying in 412ms · disconnected 0s", 0, true},
-		{"Reconnecting · retrying in 2.3s · disconnected 1h 2m 3s", time.Hour + 2*time.Minute + 3*time.Second, true},
-		{"Reconnecting · retrying in 2.3s", 0, false},
-		{"Reconnecting · disconnected soon", 0, false},
-	}
-	for _, c := range cases {
-		if d, ok := disconnectedFor(c.text); ok != c.ok || d != c.want {
-			t.Errorf("%q: %s %v, want %s %v", c.text, d, ok, c.want, c.ok)
-		}
 	}
 }
 
@@ -132,12 +125,12 @@ func TestTheDebugLogTellsWhenTheConnectionWasCut(t *testing.T) {
 		stamp(at(6), "DEBUG", patWatch+"connecting -> backoff after network") +
 		stamp(at(7), "DEBUG", patWatch+"poll (fallback): unreachable")
 	var s debugSignals
-	scanServiceLog([]byte(log), t0, &s)
+	scanServiceLog([]byte(log), t0, &s, nil, false)
 	if !s.CutSince.Equal(at(5)) {
 		t.Fatalf("cut since %s, want %s", s.CutSince, at(5))
 	}
 	s = debugSignals{}
-	scanServiceLog([]byte(log+stamp(at(8), "DEBUG", patWatch+"connecting -> connected")), t0, &s)
+	scanServiceLog([]byte(log+stamp(at(8), "DEBUG", patWatch+"connecting -> connected")), t0, &s, nil, false)
 	if !s.CutSince.IsZero() {
 		t.Fatalf("cut since %s after the reconnect", s.CutSince)
 	}
@@ -149,14 +142,14 @@ func TestAConnectedStatusLineWinsOverAFailureLine(t *testing.T) {
 	t.Parallel()
 	now := t0.Add(10 * time.Minute)
 	dbg := debugSignals{LastFailure: now.Add(-time.Minute)}
-	conn := StatusLine{Kind: KindConnected, Text: "Connected · box/a"}
+	conn := claudetext.StatusLine{Kind: claudetext.KindConnected, Text: "Connected · box/a"}
 	if cut, _ := cutOff(inputs{Now: now, Line: conn, HasLine: true, Debug: dbg}); cut {
 		t.Fatal("cut off while the status line says Connected")
 	}
 	if cut, _ := cutOff(inputs{Now: now, Debug: dbg}); !cut {
 		t.Fatal("not cut off by a recent failure line without a status line")
 	}
-	rec := StatusLine{Kind: KindReconnecting, Text: "Reconnecting · retrying in 2.3s"}
+	rec := claudetext.StatusLine{Kind: claudetext.KindReconnecting, Text: "Reconnecting · retrying in 2.3s"}
 	if cut, _ := cutOff(inputs{Now: now, Line: rec, HasLine: true}); !cut {
 		t.Fatal("not cut off by a Reconnecting line")
 	}
@@ -194,12 +187,24 @@ func TestAFailureLineCountsOnlyUntilTheSameThingWorksAgain(t *testing.T) {
 	}
 	for _, c := range cases {
 		var s debugSignals
-		scanServiceLog([]byte(c.service), t0, &s)
+		scanServiceLog([]byte(c.service), t0, &s, nil, false)
 		for _, l := range c.sessions {
-			scanSessionLog([]byte(l), t0, at(8), &s)
+			scanSessionLog([]byte(l), t0, at(8), &s, nil, "", false)
 		}
 		if !s.LastFailure.Equal(c.want) {
 			t.Errorf("%s: last failure %s, want %s", c.name, s.LastFailure, c.want)
 		}
+	}
+}
+
+// A cause that only a person can fix, told in the service's log; and a change
+// between two states that are not connected, which begins no cut.
+func TestTheServicesLogGivesACauseAndNoCutWithoutAConnection(t *testing.T) {
+	t.Parallel()
+	var s debugSignals
+	scanServiceLog([]byte(stamp(t0, "ERROR", "Error: Workspace not trusted. Please run `claude` first.")+
+		stamp(t0, "DEBUG", patWatch+"backoff -> connecting")), t0, &s, nil, false)
+	if s.Reason != reasonTrustRefused || !s.CutSince.IsZero() {
+		t.Fatalf("%+v", s)
 	}
 }

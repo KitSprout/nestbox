@@ -10,7 +10,9 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/status"
 	"nestbox/internal/store"
@@ -41,7 +43,7 @@ func TestAnEventIsListedOnceWhileOpenAndOnceMoreAfterItsCauseClearsAndReturns(t 
 	// It states the host, the folder, what happened, that the user must
 	// act and what to do.
 	e := got[0]
-	if e.Host != "box" || e.Folder != "web" || e.What == "" || e.ToDo == "" || !e.NeedsYou || e.Kind != "action" ||
+	if e.Host != "box" || e.Folder != "web" || e.What == "" || e.ToDo == "" || e.Kind != "action" ||
 		!e.Known || e.State != "open" || e.Ended != nil {
 		t.Fatalf("event %+v", e)
 	}
@@ -53,17 +55,12 @@ func TestAnEventIsListedOnceWhileOpenAndOnceMoreAfterItsCauseClearsAndReturns(t 
 	ev.c.Emit(codeDown, eventOf("web"))
 	h.Settle()
 	all := listed(t, h, true)
-	if len(all) != 2 || all[0].State != "open" || all[1].State != "resolved" ||
-		!all[0].NeedsYou || all[1].NeedsYou {
+	if len(all) != 2 || all[0].State != "open" || all[1].State != "closed" {
 		t.Fatalf("all events %+v", all)
-	}
-	if open, ended := status.EventLine(all[0], time.UTC), status.EventLine(all[1], time.UTC); !strings.Contains(open, " needs you (") ||
-		!strings.Contains(ended, " needed you (") {
-		t.Fatalf("their lines: %q, %q", open, ended)
 	}
 }
 
-func TestOnlyActionEventsAreInTheStatusAndRecordsAreOnQueryWithNoState(t *testing.T) {
+func TestOnlyActionEventsAreInTheStatusAndRecordsAreOnQueryAsRecords(t *testing.T) {
 	h, ev := start(t, coretest.Options{Folders: []string{"web"}})
 	ev.c.Emit(codeDown, eventOf("web"))
 	ev.c.Emit(codeDone, events.Occurrence{What: "Setup is complete."})
@@ -80,7 +77,7 @@ func TestOnlyActionEventsAreInTheStatusAndRecordsAreOnQueryWithNoState(t *testin
 	var all []string
 	for _, e := range listed(t, h, true) {
 		all = append(all, e.Code)
-		if e.Kind == "record" && (e.State != "" || e.NeedsYou) {
+		if e.Kind == "record" && e.State != "record" {
 			t.Errorf("a record has a state or needs the user: %+v", e)
 		}
 	}
@@ -90,10 +87,8 @@ func TestOnlyActionEventsAreInTheStatusAndRecordsAreOnQueryWithNoState(t *testin
 	if open := listed(t, h, false); len(open) != 1 {
 		t.Fatalf("open events: %+v", open)
 	}
-	text := status.Text(d, time.UTC, 0)
-	if !strings.Contains(text, "\nID  CODE  FOLDER  STATE  CREATED  MESSAGE\n") ||
-		!strings.Contains(text, "\nevt-1  folder_down  web  open  2026-12-01 09:00  The folder has been down") ||
-		strings.Contains(text, "setup_done") {
+	text := status.Text(d, time.UTC)
+	if !strings.Contains(text, "\n1 open event; run 'nestbox events' to list it.\n") || strings.Contains(text, "folder_down") || strings.Contains(text, "setup_done") {
 		t.Fatalf("text:\n%s", text)
 	}
 }
@@ -110,8 +105,8 @@ func TestTheEventsOfAllAreNewestFirstAndRecordsShowNoClosingMark(t *testing.T) {
 	if len(all) != 3 || all[0].Code != "note_taken" || all[2].Code != "setup_done" {
 		t.Fatalf("order: %+v", all)
 	}
-	text := status.EventsText(all, time.UTC)
-	if strings.Contains(text, "[ ") || strings.Contains(text, "resolved") {
+	text := toolText(t, h, "events_list", map[string]bool{"all": true})
+	if strings.Contains(text, "[ ") || strings.Contains(text, "closed") {
 		t.Errorf("a record carries a state mark:\n%s", text)
 	}
 }
@@ -162,16 +157,16 @@ func TestAnOpenEventIsMarkedHandledByTheTerminalOrByASessionAndWhoIsRecorded(t *
 
 func TestTheEventsToolListsOpenEventsAsText(t *testing.T) {
 	h, ev := start(t, coretest.Options{Folders: []string{"web"}})
-	if got := toolText(t, h, status.ToolEvents, nil); got != "No events.\n" {
+	if got := toolText(t, h, status.ToolEvents, nil); got != "No open events.\n" {
 		t.Fatalf("%q", got)
 	}
 	ev.c.Emit(codeDown, eventOf("web"))
 	h.Settle()
 	got := toolText(t, h, status.ToolEvents, map[string]bool{"all": true})
-	if !strings.HasSuffix(got, "Acknowledge an event with the tool event_ack and its id.\n") {
+	if !strings.HasSuffix(got, "\n\nWhen done: events_ack with id evt-1\n") {
 		t.Fatalf("the list does not end with how to acknowledge: %q", got)
 	}
-	if !strings.HasPrefix(got, "evt-1 needs you (folder_down, box/web, since ") || !strings.Contains(got, "10 minutes: look at its log") {
+	if !strings.HasPrefix(got, "ID  CODE  FOLDER  STATE  CREATED\nevt-1  folder_down  web  open  ") || !strings.Contains(got, "10 minutes: look at its log") {
 		t.Fatalf("%q", got)
 	}
 }
@@ -192,24 +187,14 @@ func TestAnEventOfACodeANewerVersionStoredIsShownGenerically(t *testing.T) {
 	if len(got) != 1 || got[0].Known || got[0].Code != "future_thing" || got[0].What != "Something new happened." {
 		t.Fatalf("events %+v", got)
 	}
-	text := status.Text(getStatus(t, h), time.UTC, 0)
-	if !strings.Contains(text, "\nevt-1  future_thing  web  open  2026-12-01 09:00  Something new happened: look at it.\n") {
+	text := status.Text(getStatus(t, h), time.UTC)
+	if !strings.Contains(text, "\n1 open event; ") {
 		t.Fatalf("status text:\n%s", text)
 	}
 	// It can be marked handled like any other.
 	if r := h.Call(coretest.Terminal(), true, status.OpEventAck, status.AckArgs{ID: 1}); !r.OK {
 		t.Fatalf("%+v", r)
 	}
-}
-
-func TestTimesInTextAreInTheZoneGiven(t *testing.T) {
-	e := status.EventItem{ID: 3, Code: "folder_down", Kind: "action", Known: true, Host: "box", Folder: "web",
-		What: "Down.", Started: time.Date(2026, 12, 1, 22, 30, 0, 0, time.UTC), State: "open"}
-	got := status.EventLine(e, time.FixedZone("x", -5*3600))
-	if !strings.Contains(got, "since 2026-12-01 17:30)") {
-		t.Fatal(got)
-	}
-	_ = core.EntryFolder
 }
 
 func TestMarkingAnEventHandledTellsTheModulesWhichEventItWas(t *testing.T) {
@@ -229,24 +214,24 @@ func TestMarkingAnEventHandledTellsTheModulesWhichEventItWas(t *testing.T) {
 	}
 }
 
-func TestTheEventsToolWithAllShowsThirtyRowsUnlessALimitSaysOtherwise(t *testing.T) {
+func TestTheEventsToolWithAllShowsFiftyRowsUnlessALimitSaysOtherwise(t *testing.T) {
 	h, ev := start(t, coretest.Options{Folders: []string{"web"}})
-	for i := 0; i < 35; i++ {
+	for i := 0; i < 55; i++ {
 		o := eventOf("web")
 		o.Key = fmt.Sprint("k", i)
 		ev.c.Emit(codeDown, o)
 	}
 	h.Settle()
 	got := toolText(t, h, status.ToolEvents, map[string]any{"all": true})
-	if n := strings.Count(got, "needs you ("); n != 30 || !strings.Contains(got, "5 more") {
+	if n := strings.Count(got, "  folder_down  "); n != 50 || !strings.Contains(got, "5 more") {
 		t.Fatalf("%d rows:\n%s", n, got)
 	}
-	got = toolText(t, h, status.ToolEvents, map[string]any{"all": true, "limit": 33})
-	if n := strings.Count(got, "needs you ("); n != 33 {
-		t.Fatalf("limit 33 gave %d rows", n)
+	got = toolText(t, h, status.ToolEvents, map[string]any{"all": true, "limit": 53})
+	if n := strings.Count(got, "  folder_down  "); n != 53 {
+		t.Fatalf("limit 53 gave %d rows", n)
 	}
 	got = toolText(t, h, status.ToolEvents, map[string]any{"all": true, "limit": 100})
-	if n := strings.Count(got, "needs you ("); n != 35 {
+	if n := strings.Count(got, "  folder_down  "); n != 55 {
 		t.Fatalf("limit 100 gave %d rows", n)
 	}
 	for _, bad := range []int{0, -3} {
@@ -264,7 +249,7 @@ func TestAnEventIsAckedByItsEvtNameOrItsNumberAndTheListEndsWithTheAckLineOnlyFo
 	h, ev := start(t, coretest.Options{Folders: []string{"web"}})
 	ev.c.Emit(codeDown, eventOf("web"))
 	h.Settle()
-	if got := toolText(t, h, status.ToolEvents, nil); !strings.Contains(got, "evt-1 ") || !strings.HasSuffix(got, "and its id.\n") {
+	if got := toolText(t, h, status.ToolEvents, nil); !strings.Contains(got, "evt-1 ") || !strings.HasSuffix(got, "\nWhen done: events_ack with id evt-1\n") {
 		t.Fatalf("open: %q", got)
 	}
 	for _, id := range []string{"evt-1", "1"} {
@@ -276,7 +261,7 @@ func TestAnEventIsAckedByItsEvtNameOrItsNumberAndTheListEndsWithTheAckLineOnlyFo
 	if r := h.Call(coretest.Terminal(), true, status.OpEventAck, status.AckArgs{ID: 1}); !r.OK {
 		t.Fatalf("ack: %+v", r)
 	}
-	if got := toolText(t, h, status.ToolEvents, map[string]bool{"all": true}); strings.Contains(got, "Acknowledge") {
+	if got := toolText(t, h, status.ToolEvents, map[string]bool{"all": true}); strings.Contains(got, "When done") {
 		t.Errorf("nothing is open, yet: %q", got)
 	}
 	r := h.Call(coretest.Terminal(), true, status.OpEventAck, status.AckArgs{ID: 99})
@@ -319,8 +304,8 @@ func TestTheStatusDocumentListsItsOpenEventsNewestFirst(t *testing.T) {
 
 func TestAnEventMarkedHandledByASessionNamesItByItsAddress(t *testing.T) {
 	sessions := &feature{name: "sessions", begin: func(c core.Core) {
-		c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
-			return []core.SessionRecord{{ID: "abc", Address: "box/web/1", Folder: "web"}}, nil
+		c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
+			return []records.SessionRecord{{ID: "abc", Address: "box/web/1", Folder: "web"}}, nil
 		}))
 	}}
 	h, ev := start(t, coretest.Options{Folders: []string{"web"}}, sessions)
@@ -331,12 +316,38 @@ func TestAnEventMarkedHandledByASessionNamesItByItsAddress(t *testing.T) {
 	if len(all) != 1 || all[0].MarkedBy != "session abc in web" || all[0].MarkedByAddress != "box/web/1" {
 		t.Fatalf("events %+v", all)
 	}
-	if text := status.EventsText(all, time.UTC); !strings.Contains(text, " by box/web/1]") {
-		t.Errorf("text:\n%s", text)
+	var got struct {
+		Rows []struct {
+			MarkedBy string `json:"marked_by"`
+		}
 	}
-	// Without a known address the recorded name stays.
-	all[0].MarkedByAddress = ""
-	if text := status.EventsText(all, time.UTC); !strings.Contains(text, " by session abc in web]") {
-		t.Errorf("text:\n%s", text)
+	if err := json.Unmarshal(h.Public(status.OpEvents, status.EventsArgs{All: true}, false), &got); err != nil || got.Rows[0].MarkedBy != "box/web/1" {
+		t.Errorf("%v %+v", err, got)
 	}
+}
+
+// The inbox is told which session of a service was given the list, for its notice of events.
+func TestASessionThatListsTheEventsIsNamed(t *testing.T) {
+	var got []any
+	seen := &listener{on: func(v any) { got = append(got, v) }}
+	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, status.New(), seen)
+	h.Settle()
+	h.Call(coretest.Terminal(), false, status.OpEvents, status.EventsArgs{})
+	toolText(t, h, "events_list", map[string]bool{})
+	command := coretest.Terminal()
+	command.RunFolder, command.RunSession = "web", "cse_2"
+	h.Call(command, false, status.OpEvents, status.EventsArgs{})
+	h.Settle()
+	if len(got) != 2 || got[0] == "" || got[1] != "cse_2" {
+		t.Errorf("%q", got)
+	}
+}
+
+type listener struct{ on func(any) }
+
+func (*listener) Name() string       { return "listener" }
+func (*listener) Declare(*decl.Decl) {}
+func (l *listener) Start(c core.Core) error {
+	c.On(core.OnNotify(core.NotifyEventsListed, core.Observe, l.on))
+	return nil
 }

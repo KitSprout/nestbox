@@ -80,7 +80,7 @@ func (l *Link) Send(m ipc.Message, done func(ipc.Message)) error {
 	if err := l.to.Send(m); err != nil {
 		delete(l.pending, m.ID)
 		if done != nil {
-			done(ipc.Message{Type: ipc.TypeAck, ID: m.ID, Error: err.Error()})
+			done(ipc.Message{Type: ipc.TypeAck, ID: m.ID, Code: ipc.CodeNotSent, Error: err.Error()})
 		}
 		return err
 	}
@@ -100,7 +100,7 @@ func (l *Link) Answer(m ipc.Message) bool {
 }
 
 // Health is the state of the health check: a request still unanswered at
-// the next one makes the keeper unresponsive; once every folder is idle it
+// the next one makes the keeper unresponsive; once the folders are idle it
 // is sent SIGTERM, once.
 type Health struct {
 	out          bool // a health request is unanswered
@@ -131,7 +131,7 @@ func (h *Health) Responsive() (wasUnresponsive bool) {
 func (h *Health) HealthAnswered() { h.out = false }
 
 // Terminate reports whether to send SIGTERM now: the keeper is unresponsive,
-// every folder idle, and none was sent since it stopped answering.
+// the folders whose services end with it idle, and none was sent since it stopped answering.
 func (h *Health) Terminate(allIdle bool) bool {
 	if h.unresponsive && !h.termSent && allIdle {
 		h.termSent = true
@@ -144,13 +144,13 @@ func (h *Health) Terminate(allIdle bool) bool {
 func (h *Health) Unresponsive() bool { return h.unresponsive }
 
 // SameState reports whether two set_state messages say the same: the same
-// specs by id, the same disabled folders and holds.
+// specs by id, the same services turned off, the same holds.
 func SameState(a, b ipc.Message) bool {
 	if len(a.Specs) != len(b.Specs) || !slices.Equal(a.Disabled, b.Disabled) || !slices.Equal(a.Holds, b.Holds) {
 		return false
 	}
 	for i := range a.Specs {
-		if a.Specs[i].SpecID != b.Specs[i].SpecID || a.Specs[i].Folder != b.Specs[i].Folder {
+		if a.Specs[i].SpecID != b.Specs[i].SpecID || a.Specs[i].Service != b.Specs[i].Service {
 			return false
 		}
 	}
@@ -176,4 +176,42 @@ func SortedEnv(env []string) []string {
 		return strings.Compare(an, bn)
 	})
 	return out
+}
+
+// Lines gathers the lines of channels that come one after the other for the loop, which
+// takes them as one message: no more of them come than the warden's word allows
+// (ipc.ExtChannelWindow). Any other message between them keeps its place.
+type Lines struct {
+	mu   sync.Mutex
+	open *Batch
+}
+
+// Batch are lines that came one after the other.
+type Batch struct{ list []ipc.Message }
+
+// Add takes m into account. The batch, where there is one, is a new one that is to be
+// brought to the loop.
+func (l *Lines) Add(m ipc.Message) *Batch {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	switch {
+	case m.Type != ipc.TypeChannelOut:
+		l.open = nil
+		return nil
+	case l.open != nil:
+		l.open.list = append(l.open.list, m)
+		return nil
+	}
+	l.open = &Batch{list: []ipc.Message{m}}
+	return l.open
+}
+
+// Take is what is in the batch; what comes from then on goes into another.
+func (l *Lines) Take(b *Batch) []ipc.Message {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.open == b {
+		l.open = nil
+	}
+	return b.list
 }

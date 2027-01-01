@@ -9,8 +9,8 @@ import (
 // service. It keeps the calls made and the state a real one would have.
 type Fake struct {
 	mu     sync.Mutex
-	Calls  []string // "install", "start", "remove", "running", "restart" in order
-	Loaded bool     // what Running reports; Install and Start set it, Remove clears it
+	Calls  []string // "install", "remove", "running", "restart" in order
+	Loaded bool     // what Running reports; Install sets it, Remove clears it
 	Err    error    // returned by every call when set
 }
 
@@ -25,16 +25,6 @@ func (f *Fake) call(name string) error {
 
 func (f *Fake) Install(context.Context, Spec) error {
 	if err := f.call("install"); err != nil {
-		return err
-	}
-	f.mu.Lock()
-	f.Loaded = true
-	f.mu.Unlock()
-	return nil
-}
-
-func (f *Fake) Start(context.Context) error {
-	if err := f.call("start"); err != nil {
 		return err
 	}
 	f.mu.Lock()
@@ -63,3 +53,7 @@ func (f *Fake) Running(context.Context) (bool, error) {
 }
 
 func (f *Fake) Restart(context.Context) error { return f.call("restart") }
+
+func (f *Fake) StartsAtBoot() (string, bool) { return "the system service", true }
+
+func (f *Fake) OwnFiles(Spec) []File { return nil }

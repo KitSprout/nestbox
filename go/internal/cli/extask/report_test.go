@@ -1,19 +1,22 @@
 package extask
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"nestbox/internal/extension"
+	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/extform"
+	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
-const reporting = `{"interface": 1, "name": "notes", "version": "1.0.0", "brief": "keep notes", "report": {"every": "1h", "run": ["sh"]}`
+var reporting = extdir.Head("notes", "1.0.0", "keep notes") + `, "report": {"every": "1h", "run": ["sh"]}`
 
-func reporter(t *testing.T, more string) *extension.Manifest {
+func reporter(t *testing.T, more string) *manifest.Manifest {
 	t.Helper()
-	m, err := extension.Parse([]byte(reporting+more+"}"), "")
+	m, err := manifest.Parse([]byte(reporting+more+"}"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,11 +59,11 @@ func TestAReportComesAtItsIntervalAnotherWithEachReadingOrNotAtAll(t *testing.T)
 
 func TestSetShowsWhatWasChosenForTheReportAndNoWhereNothingWas(t *testing.T) {
 	m := reporter(t, "")
-	x := &extension.Installed{Name: "notes", Manifest: m}
+	x := &extform.Installed{Name: "notes", Manifest: m}
 	if a, _, last, _ := show(t, m, x, esc); a.Report.On || !strings.Contains(last, "❯ Gets a report of this host  no\n") {
 		t.Errorf("a manifest in place that gained it: %+v\n%s", a.Report, last)
 	}
-	x.Record.Report = &extension.ReportChoice{On: true, Live: true, Every: 6 * time.Hour}
+	x.Record.Report = &manifest.ReportChoice{On: true, Live: true, Every: 6 * time.Hour}
 	if a, _, last, _ := show(t, m, x, esc); !a.Report.Live || !strings.Contains(last, "live, with each usage reading\n") {
 		t.Errorf("chosen before: %+v\n%s", a.Report, last)
 	}
@@ -72,27 +75,27 @@ func TestSetShowsWhatWasChosenForTheReportAndNoWhereNothingWas(t *testing.T) {
 }
 
 func TestAVersionThatGainsTheReportAsks(t *testing.T) {
-	x := &extension.Installed{Name: "notes", Manifest: &extension.Manifest{}}
-	rec, _, now, missing, asks := Carry(x, reporter(t, ""))
-	if !asks || missing != "" || now.Report == nil || !now.Report.On || now.Report.Every != time.Hour || rec.Report != nil {
-		t.Errorf("gained: asks %v, missing %q, %+v, the record %+v", asks, missing, now.Report, rec.Report)
+	x := &extform.Installed{Name: "notes", Manifest: &manifest.Manifest{}}
+	g := extform.Gain(x, x.Manifest, reporter(t, ""))
+	if !slices.Contains(g.Labels, "Gets a report of this host") || g.Record.Report == nil || !g.Record.Report.On || g.Record.Report.Every != time.Hour {
+		t.Errorf("gained: %+v", g)
 	}
-	x.Record.Report = &extension.ReportChoice{Every: time.Hour}
-	if _, _, now, _, asks = Carry(x, reporter(t, "")); asks || now.Report == nil || now.Report.On {
-		t.Errorf("chosen before: asks %v, %+v", asks, now.Report)
+	x.Record.Report = &manifest.ReportChoice{Every: time.Hour}
+	if g := extform.Gain(x, x.Manifest, reporter(t, "")); len(g.Labels) != 0 || g.Record.Report.On {
+		t.Errorf("chosen before: %+v", g)
 	}
 }
 
 func TestThePermissionsNameEverythingTheReportHolds(t *testing.T) {
 	var b strings.Builder
 	o := textfmt.New(&b, textfmt.Plain, 0)
-	Describe(o, "notes", extension.Source{Kind: extension.FromFolder}, reporter(t, ""), nil, "~/notes", "", nil)
+	Describe(o, "notes", extform.Source{Kind: extform.FromFolder}, reporter(t, ""), nil, "~/notes", "", nil)
 	got := strings.Join(strings.Fields(b.String()), " ")
 	if strings.Contains(got, "none needed") {
 		t.Errorf("described as needing nothing:\n%s", b.String())
 	}
 	for _, w := range []string{"every 1h", "where it likes", "this computer's name, system and time zone", "an id of this installation", "your user name", "e-mail address", "organisation",
-		"plan", "end of the sign-in", "versions", "usage", "by hour and model", "each folder's name", "restarts", "time offline or asleep", "Nothing of your conversations", "last seven days", "nestbox report"} {
+		"plan", "end of the sign-in", "versions", "usage", "by hour and model", "estimate of their cost", "each folder's name", "restarts", "time offline or asleep", "Nothing of your conversations", "last seven days", "nestbox report"} {
 		if !strings.Contains(got, w) {
 			t.Errorf("it does not say %q:\n%s", w, b.String())
 		}

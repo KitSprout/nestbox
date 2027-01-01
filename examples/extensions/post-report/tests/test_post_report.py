@@ -19,9 +19,9 @@ sys.path.insert(0, SRC)
 import receiver  # noqa: E402
 
 
-def tokens(hour, login, calls):
-    return {'hour': hour, 'login': login, 'model': 'large', 'calls': calls, 'input': 1, 'output': 10 * calls, 'cache_write_5m': 1,
-            'cache_write_1h': 2, 'cache_read': 100}
+def tokens(hour, account, calls):
+    return {'hour': hour, 'account': account, 'model': 'large', 'calls': calls, 'input': 1, 'output': 10 * calls, 'cache_write_5m': 1,
+            'cache_write_1h': 2, 'cache_read': 100, 'cost_usd': 0.25 * calls}
 
 
 def ok(rows):
@@ -29,11 +29,11 @@ def ok(rows):
 
 
 REPORT = {
-    'schema': 1, 'kind': 'report', 'since': '2026-12-01T09:00:00Z', 'until': '2026-12-01T11:12:00Z', 'every': '1h', 'time_zone': 'UTC',
-    'host': {'id': 'a1', 'name': 'laptop', 'system': 'macos', 'user': 'dana', 'nestbox': '0.4.0', 'claude_code': '2.1.352',
-             'login': {'id': 'aaaa1111', 'state': 'valid', 'expires': {'earlier': 'unknown', 'later': 'unknown'}}},
-    'logins': ok([{'login': 'aaaa1111', 'email': 'dana@example.com', 'organization': None, 'plan': 'Claude Max'}]),
-    'usage': ok([{'login': 'aaaa1111', 'plan': 'Claude Max', 'read_at': '2026-12-01T09:10:00Z', 'state': 'ok', 'reason': None, 'quotas': []}]),
+    'protocol': 2, 'type': 'report', 'id': 'rep-1', 'since': '2026-12-01T09:00:00Z', 'until': '2026-12-01T11:12:00Z', 'every': '1h', 'time_zone': 'UTC',
+    'host': {'id': 'a1', 'name': 'laptop', 'system': 'macos', 'user': 'dana', 'nestbox': '0.5.0', 'claude_code': '2.1.352',
+             'login': {'login': 'default', 'account': 'aaaa1111', 'state': 'valid', 'expires': {'earlier': None, 'later': None}}},
+    'accounts': ok([{'account': 'aaaa1111', 'email': 'dana@example.com', 'organization': None, 'plan': 'Claude Max'}]),
+    'usage': ok([{'account': 'aaaa1111', 'login': 'default', 'plan': 'Claude Max', 'read_at': '2026-12-01T09:10:00Z', 'state': 'ok', 'reason': None, 'quotas': []}]),
     'tokens': ok([tokens('2026-12-01T09:00:00Z', 'aaaa1111', 2), tokens('2026-12-01T10:00:00Z', None, 3)]),
     'folder_days': ok([]),
 }
@@ -76,7 +76,7 @@ class PostReport(unittest.TestCase):
         self.assertEqual(self.calls(), {('laptop', 'dana@example.com'): 2, ('laptop', 'unknown'): 3})
         # Given again once the account is known, the hour stands under it alone.
         again = copy.deepcopy(REPORT)
-        again['tokens']['rows'][1]['login'] = 'aaaa1111'
+        again['tokens']['rows'][1]['account'] = 'aaaa1111'
         self.assertEqual(self.send(url, again).returncode, 0)
         self.assertEqual(self.calls(), {('laptop', 'dana@example.com'): 5})
 
@@ -84,13 +84,44 @@ class PostReport(unittest.TestCase):
         url = self.serve()
         self.send(url, REPORT)
         later = copy.deepcopy(REPORT)
-        later['tokens'] = {'state': 'unavailable', 'reason': 'form_unknown', 'rows': []}
+        later['tokens'] = {'state': 'unknown', 'reason': 'form_unknown', 'rows': []}
         self.assertEqual(self.send(url, later).returncode, 0)
         other = copy.deepcopy(REPORT)
         other['host'].update(id='b2', name='desktop')
         self.assertEqual(self.send(url, other).returncode, 0)
         self.assertEqual(self.calls(), {('laptop', 'dana@example.com'): 2, ('laptop', 'unknown'): 3,
                                         ('desktop', 'dana@example.com'): 2, ('desktop', 'unknown'): 3})
+
+    def test_the_report_of_an_older_nestbox_counts_with_the_others(self):
+        def older(report):
+            old = copy.deepcopy(report)
+            for k in ('protocol', 'type', 'id'):
+                del old[k]
+            old.update(schema=1, kind='report', logins=old.pop('accounts'))
+            for part in ('logins', 'usage', 'tokens'):
+                for row in old[part]['rows']:
+                    row['login'] = row.pop('account')
+            return old
+        url = self.serve()
+        self.assertEqual(self.send(url, older(REPORT)).returncode, 0)
+        both = {('laptop', 'dana@example.com'): 2, ('laptop', 'unknown'): 3}
+        self.assertEqual(self.calls(), both)
+        # The same hours again from the updated computer take their place.
+        self.assertEqual(self.send(url, REPORT).returncode, 0)
+        self.assertEqual(self.calls(), both)
+        # What an earlier receiver kept as it came is read.
+        db = receiver.open_file(self.file)
+        with db:
+            db.execute('DELETE FROM kept')
+            for part, key in (('logins', ''), ('tokens', '')):
+                db.executemany('INSERT INTO kept VALUES (?, ?, ?, ?)', [('a1', part, key, json.dumps(r)) for r in older(REPORT)[part]['rows']])
+        db.close()
+        self.assertEqual(self.calls(), both)
+
+    def test_what_nestbox_report_prints_can_be_posted_by_hand(self):
+        printed = {k: v for k, v in REPORT.items() if k not in ('protocol', 'type', 'id')}
+        self.assertEqual(self.send(self.serve(), dict(printed, schema=2)).returncode, 0)
+        self.assertEqual(self.calls()[('laptop', 'dana@example.com')], 2)
 
     def test_what_is_not_taken_ends_with_a_code_other_than_0_and_the_reason(self):
         url = self.serve('secret')
@@ -106,7 +137,19 @@ class PostReport(unittest.TestCase):
         self.send(self.serve(), REPORT)
         db = receiver.open_file(self.file)
         self.addCleanup(db.close)
-        self.assertEqual(dict(receiver.totals(db))[('laptop', 'dana@example.com', 'large')], [2, 1, 20, 3, 100])
+        self.assertEqual(dict(receiver.totals(db))[('laptop', 'dana@example.com', 'large')], [2, 1, 20, 3, 100, 0.5, 0])
+
+    def test_the_calls_without_a_cost_are_told_beside_the_sum_of_the_rest(self):
+        report = copy.deepcopy(REPORT)
+        rows = report['tokens']['rows']
+        rows += [dict(rows[0], model='small'), dict(rows[1], model='small', account='aaaa1111')]
+        rows[1]['cost_usd'] = None
+        del rows[2]['cost_usd']  # as an older nestbox gives it
+        self.send(self.serve(), report)
+        db = receiver.open_file(self.file)
+        self.addCleanup(db.close)
+        self.assertEqual({k[1:]: n[5:] for k, n in receiver.totals(db)},
+                         {('dana@example.com', 'large'): [0.5, 0], ('dana@example.com', 'small'): [0.75, 2], ('unknown', 'large'): [0, 3]})
 
     def test_the_receiver_starts_without_asking_for_the_name_of_its_address(self):
         # Where nothing answers for it, that takes half a minute.

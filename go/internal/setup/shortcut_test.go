@@ -11,6 +11,9 @@ import (
 
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
+	"nestbox/internal/setup/shortcut"
 )
 
 func TestTheShortcutLinksToTheExecutableLinkAndSaysHowToRunItWhenItsFolderIsOffPath(t *testing.T) {
@@ -65,7 +68,7 @@ func pathHint(t *testing.T, shell, found string, err error) (hint, asked string)
 		if name != "nestbox" || !slices.Contains(env, "PATH=/usr/bin:/bin") {
 			t.Errorf("asked for %q with %v", name, env)
 		}
-		if dl, ok := ctx.Deadline(); !ok || dl.Sub(m.clk.Now()) != terminalLookTimeout {
+		if dl, ok := ctx.Deadline(); !ok || dl.Sub(m.clk.Now()) != shortcut.LookTimeout {
 			t.Errorf("the shell's time limit is %v, %v", dl.Sub(m.clk.Now()), ok)
 		}
 		return strings.ReplaceAll(found, "<link>", m.lay.Shortcut()), err
@@ -130,27 +133,6 @@ func TestWithoutSHELLTheShIsAskedAndNoAnswerInTimeCountsAsNotFound(t *testing.T)
 		offPathBlock("~/.profile", `export PATH="$HOME/.local/bin:$PATH"`), "/bin/sh")
 }
 
-func TestEachKindOfShellHasItsStartupFileAndPathLine(t *testing.T) {
-	t.Parallel()
-	export := `export PATH="$HOME/.local/bin:$PATH"`
-	for _, c := range []struct{ shell, goos, file, line string }{
-		{"/bin/zsh", "darwin", "~/.zshrc", export},
-		{"/usr/bin/zsh", "linux", "~/.zshrc", export},
-		{"/bin/bash", "linux", "~/.bashrc", export},
-		{"/opt/homebrew/bin/bash", "darwin", "~/.bash_profile", export},
-		{"/usr/bin/fish", "linux", "~/.config/fish/config.fish", "set -gx PATH $HOME/.local/bin $PATH"},
-		{"/bin/sh", "linux", "~/.profile", export},
-		{"/usr/bin/dash", "linux", "~/.profile", export},
-		{"-ksh", "linux", "~/.profile", export},
-		{"/bin/tcsh", "darwin", "your shell's startup file", export},
-	} {
-		k := shellOf(c.shell, c.goos)
-		if k.startupFile != c.file || k.pathLine("$HOME/.local/bin") != c.line {
-			t.Errorf("%s on %s: %q, %q", c.shell, c.goos, k.startupFile, k.pathLine("$HOME/.local/bin"))
-		}
-	}
-}
-
 func TestAnExistingFileOfTheShortcutNameIsNeverOverwritten(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
@@ -182,5 +164,33 @@ func TestAnotherLinkOfTheShortcutNameIsLeftAlone(t *testing.T) {
 	m.mustRun()
 	if link, _ := os.Readlink(m.lay.Shortcut()); link != "/somewhere/else" {
 		t.Errorf("the link was changed: %q", link)
+	}
+}
+
+// The path of the program is shown as it can be typed: on macOS it has a space.
+func TestTheProgramsPathIsShownAsItIsTyped(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.MacOS)
+	if err := os.MkdirAll(filepath.Dir(m.lay.Shortcut()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m.write(m.lay.Shortcut(), "another program")
+	m.mustRun()
+	typed := strings.NewReplacer(" ", `\ `, "[", `\[`, "]", `\]`).Replace(m.lay.Bin())
+	contains(t, m.warn.String(), "; run nestbox as "+typed+", or remove that file")
+}
+
+// So it is where another program is run by the name.
+func TestACommandToRunAgainIsShownAsItIsTyped(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.lay.Data = filepath.Join(m.home, "Disk (1)", "it's", "nestbox")
+	if err := os.MkdirAll(filepath.Dir(m.lay.Bin()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.write(m.lay.Bin(), "nestbox")
+	st := &state{Change: hostswitch.Change{Cfg: config.Config{Layout: m.lay}}}
+	if got, want := st.typed(), `~/Disk\ \(1\)/it\'s/nestbox/bin/nestbox`; got != want {
+		t.Errorf("shown as %s, want %s", got, want)
 	}
 }

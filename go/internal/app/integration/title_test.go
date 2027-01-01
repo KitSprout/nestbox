@@ -17,7 +17,7 @@ func (m *host) sessionTitles() map[string]string {
 	m.t.Helper()
 	r := m.command("sessions", "--json")
 	var l struct {
-		Sessions []struct{ ID, Title string } `json:"sessions"`
+		Sessions []struct{ ID, Title string } `json:"rows"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &l) != nil {
 		m.t.Fatalf("sessions: %s", r)
@@ -40,7 +40,7 @@ func TestARenamedSessionIsListedWithItsNewNameAndNestboxSendsNoTitleOverIt(t *te
 	}, func(m *host) {
 		// A Claude Code that takes titles from hooks.
 		// The stand-in the verified install's wrapper runs.
-		w, err := os.ReadFile(build.layout(m.home).ClaudeExe("2.1.330"))
+		w, err := os.ReadFile(build.layout(m.home).ClaudeExe("2.1.350"))
 		_, exe, _ := strings.Cut(string(w), "exec '")
 		exe, _, _ = strings.Cut(exe, "'")
 		if err != nil || exe == "" {
@@ -62,9 +62,14 @@ func TestARenamedSessionIsListedWithItsNewNameAndNestboxSendsNoTitleOverIt(t *te
 	}) {
 		t.Fatalf("no session titled from its first prompt: %v", m.sessionTitles())
 	}
-	// The app's rename: the stand-in writes it to the transcript.
+	// The app's rename: the stand-in writes it to the transcript. It looks for
+	// requests all the time, so it is given a whole one.
 	dir := filepath.Join(session, strconv.Itoa(pid))
-	if err := os.WriteFile(filepath.Join(dir, "rename.app.in"), []byte("renamed by hand"), 0o600); err != nil {
+	in := filepath.Join(dir, "rename.app.in")
+	if err := os.WriteFile(in+".tmp", []byte("renamed by hand"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(in+".tmp", in); err != nil {
 		t.Fatal(err)
 	}
 	if !within(commandTime, func() bool { _, err := os.Stat(filepath.Join(dir, "rename.app.out")); return err == nil }) {

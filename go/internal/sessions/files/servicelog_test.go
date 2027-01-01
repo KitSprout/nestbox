@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nestbox/internal/claudetext"
 )
 
 // The lines below are as a real service (2.1.345) and a resumed session
@@ -29,7 +31,9 @@ func TestAnExitTheServiceNamesCarriesItsSessionAndWhatItsOwnDebugLogSays(t *test
 		"2026-12-17T02:08:01.396Z [ERROR] CCRClient: Epoch mismatch (409, reason=session_not_active), shutting down")
 	write(filepath.Join(dir, "debug-cse_new.log"),
 		"2026-12-16T08:41:30.000Z [ERROR] Error: an error of the day before",
-		"2026-12-17T02:09:00.100Z [ERROR] Error: Workspace not trusted.")
+		"2026-12-17T02:09:00.100Z [ERROR] Error: Workspace not trusted.",
+		`2026-12-17T02:09:00.110Z [ERROR] "Hook SessionStart:resume (SessionStart) error: status code 2\nstderr:\nnestbox: a line"`, // of a hook that woke it
+		"2026-12-17T02:09:00.120Z [ERROR] Hook UserPromptSubmit (UserPromptSubmit) error: status code 137")
 	write(service,
 		"2026-12-17T02:08:01.412Z [DEBUG] [bridge:session] sessionId=[REDACTED] failed exit_code=1 pid=17506",
 		"2026-12-17T02:08:01.413Z [DEBUG] [bridge:session] sessionId=[REDACTED] workId=cse_old exited status=failed duration=2s",
@@ -67,11 +71,12 @@ func TestAnExitLineWithADurationOfSeveralPartsPlacesTheProcessStartByTheWholeDur
 		"1m 27s":     time.Minute + 27*time.Second,
 		"6h 28m 37s": 6*time.Hour + 28*time.Minute + 37*time.Second,
 	} {
-		l, ok := parseDebugLine(at + " [DEBUG] [bridge:session] sessionId=[REDACTED] workId=cse_1 exited status=interrupted duration=" + text)
+		l, ok := claudetext.ParseDebugLine(at + " [DEBUG] [bridge:session] sessionId=[REDACTED] workId=cse_1 exited status=interrupted duration=" + text)
 		if !ok {
 			t.Fatal("the line does not parse")
 		}
-		e, ok := parseExit(l)
+		v, ok := l.OfProcesses().(claudetext.ProcessEnded)
+		e := exitOf(l.At, v)
 		if !ok || e.session != "cse_1" {
 			t.Fatalf("%s: %+v %v", text, e, ok)
 		}

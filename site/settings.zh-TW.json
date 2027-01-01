@@ -3,6 +3,18 @@
     "en": "Settings of the host that belong to no larger group.",
     "to": "主機的設定中，不屬於其他較大分組的項目。"
   },
+  "actions.unattended/doc": {
+    "en": "On: programs on this host may restart a folder, install updates and run a backup without a terminal.",
+    "to": "開啟後，這台主機上的程式不需要終端機，就能重啟資料夾、安裝更新和執行備份。"
+  },
+  "actions.unattended/details/1": {
+    "en": "For a scheduled job or a home automation: `nestbox restart` with one folder, `nestbox update` and `nestbox backup run`, and nothing else. A command that a session runs stays refused, but one it leaves running in the background, whose parent has ended, counts as a program of the host.",
+    "to": "供排程工作或家庭自動化使用：只限指定一個資料夾的 `nestbox restart`、`nestbox update` 和 `nestbox backup run`，其他都不行。對話執行的指令仍會被拒絕，但對話留在背景執行、上層程式已經結束的指令，會被當成主機上的程式。"
+  },
+  "actions.unattended/examples/1": {
+    "en": "Let a scheduled job restart a folder.",
+    "to": "讓排程工作重啟資料夾。"
+  },
   "changes.expiry/doc": {
     "en": "A pending change expires after this.",
     "to": "等候中的變更超過這段時間就會過期。"
@@ -95,6 +107,30 @@
     "en": "Be reminded two weeks, one week and one day before.",
     "to": "在到期前兩週、一週與一天提醒。"
   },
+  "plugin.by_hand/doc": {
+    "en": "Whether Claude Code sessions you open yourself have nestbox's tools.",
+    "to": "你自己開啟的 Claude Code 對話是否有 Nestbox 的工具。"
+  },
+  "plugin.by_hand/details/1": {
+    "en": "Such a session has nestbox's tools and nothing else of it: no message comes in by itself, and `nestbox sessions` lists it only when `nestbox claude` opened it. In a listed folder, or below one, it acts as that folder, by the folder it is in at the time, but it changes no settings, the entry's folder included; what it sends comes from the folder, and an answer goes there. Outside the folders nestbox lists it can query only: anything else, sending a message among it, is refused, saying to open it in a listed folder or to list the folder.",
+    "to": "這種對話只有 Nestbox 的工具，沒有其他功能：訊息不會自動帶入，只有用 `nestbox claude` 開啟的對話才會列在 `nestbox sessions`。在列出的資料夾或其下層資料夾中，它以該資料夾的身分操作，依對話當時所在的資料夾判定；但它不能變更設定，在 entry 的資料夾中也一樣。它送出的訊息以該資料夾為寄件者，回覆也送到該資料夾。在 Nestbox 列出的資料夾以外，它只能查詢：其他任何操作（包括傳送訊息）都會被拒絕，並說明要在列出的資料夾中開啟，或把該資料夾加入清單。"
+  },
+  "plugin.by_hand/details/2": {
+    "en": "The value is kept in your Claude Code user settings, not in nestbox's files, and read from there: turned off in Claude Code's `/plugin`, it is off. nestbox changes it by Claude Code's own `claude plugin` commands, which the confirmation lists. Two installs of nestbox under one Claude Code configuration share these settings: while they lead to the other one, the value is off here, and turning it on replaces the other's. Claude Code loads the files of the nestbox version in use, also after an update. The sessions of nestbox's services always have a plugin of their own.",
+    "to": "這個值存放在你的 Claude Code 使用者設定，不在 Nestbox 的檔案中，並從那裡讀取：在 Claude Code 的 `/plugin` 關閉後，值就是關閉。Nestbox 用 Claude Code 自己的 `claude plugin` 指令變更它，確認時會列出這些指令。同一份 Claude Code 設定下的兩個 Nestbox 共用這些設定：設定指向另一個 Nestbox 時，這裡的值是關閉；在這裡開啟會取代另一個。Claude Code 載入使用中 Nestbox 版本的檔案，更新後也一樣。Nestbox 服務的對話一律有自己的外掛程式。"
+  },
+  "values/`on` or `off`": {
+    "en": "`on` or `off`",
+    "to": "`on` 或 `off`"
+  },
+  "plugin.by_hand/examples/1": {
+    "en": "Give the sessions you open with claude nestbox's tools.",
+    "to": "讓你用 claude 開啟的對話有 Nestbox 的工具。"
+  },
+  "plugin.by_hand/examples/2": {
+    "en": "Leave nestbox out of the sessions you open yourself.",
+    "to": "讓你自己開啟的對話沒有 Nestbox。"
+  },
   "protect.files/doc": {
     "en": "On: every service's settings file keeps file tools from reading the login data and from changing files in the data location. Off: it carries no such rule.",
     "to": "開啟時，每個服務的設定檔都會阻止檔案工具讀取登入資料，也阻止它們更改資料位置裡的檔案。關閉時不加入這條規則。"
@@ -130,6 +166,10 @@
   "system_service.restore/details/1": {
     "en": "The file is what starts nestbox with the host. The event `boot_file_changed` says what was found, whether the file is put back or not.",
     "to": "這個檔案讓 Nestbox 隨主機啟動。不論有沒有放回，事件 `boot_file_changed` 都會說明發現了什麼。"
+  },
+  "system_service.restore/details/2": {
+    "en": "After an update nestbox also writes the file of the new version where it differs; off: the earlier one stays until the next `nestbox install`.",
+    "to": "更新之後，新版的檔案如果不同，Nestbox 也會寫入新版的檔案；關閉時，會保留先前的檔案，直到下次執行 `nestbox install`。"
   },
   "system_service.restore/examples/1": {
     "en": "Only be told when the file changes.",
@@ -216,8 +256,8 @@
     "to": "Nestbox 一律不寫入的 Claude Code 設定；手動編輯 Claude Code 的檔案不受影響。"
   },
   "blacklist.settings/details/1": {
-    "en": "Write a key as `nestbox settings claude-set` takes it, such as `permissions.defaultMode`; it also covers the keys under it. A change of such a key is refused, whoever asks for it.",
-    "to": "設定名稱的寫法與 `nestbox settings claude-set` 相同，例如 `permissions.defaultMode`；也包含它底下的所有設定。不論由誰提出，更改這些設定都會被拒絕。"
+    "en": "Write a key as `nestbox settings set --claude` takes it, such as `permissions.defaultMode`; it also covers the keys under it. A change of such a key is refused, whoever asks for it.",
+    "to": "設定名稱的寫法與 `nestbox settings set --claude` 相同，例如 `permissions.defaultMode`；也包含它底下的所有設定。不論由誰提出，更改這些設定都會被拒絕。"
   },
   "blacklist.settings/examples/1": {
     "en": "Keep nestbox from ever writing the default permission mode.",
@@ -228,8 +268,8 @@
     "to": "Nestbox 一律不傳給服務的啟動選項。"
   },
   "blacklist.flags/details/1": {
-    "en": "An option named here is refused in `folder.service.extra_flags` and `entry.extra_flags`, and left out at each service's next start; no restart is arranged. The change is refused while one of those two keys uses the option.",
-    "to": "列在這裡的選項，不能寫入 `folder.service.extra_flags` 與 `entry.extra_flags`，服務下次啟動時也不會帶入；Nestbox 不會為此安排重啟。這兩項設定正在使用某個選項時，不能把它列在這裡。"
+    "en": "An option named here is refused in `folder.service.extra_flags` and `entry.service.extra_flags`. One that a hand edit put there all the same is left out of the service's start, and a change of this list that has the service start otherwise restarts it when it is idle. The change is refused while one of those two keys uses the option.",
+    "to": "列在這裡的選項，不能寫入 `folder.service.extra_flags` 與 `entry.service.extra_flags`。以手動編輯寫入的，服務啟動時不會帶入；更動這份清單而使服務的啟動方式改變時，該服務會在閒置時重啟。這兩項設定正在使用某個選項時，不能把它列在這裡。"
   },
   "blacklist.flags/examples/1": {
     "en": "Never pass this option to a service.",
@@ -267,6 +307,10 @@
     "en": "a length of time, at least 1h, or `off`",
     "to": "時間長度，至少是 1h，或 `off`"
   },
+  "values/a length of time, at least 1m, or `off`": {
+    "en": "a length of time, at least 1m, or `off`",
+    "to": "時間長度，至少是 1m，或 `off`"
+  },
   "blocked.retention/examples/1": {
     "en": "Keep refused messages for a week.",
     "to": "遭拒的訊息保留一週。"
@@ -275,21 +319,9 @@
     "en": "The values a folder and the entry have when they set none of their own.",
     "to": "資料夾與入口沒有自己的設定時使用的值。"
   },
-  "defaults.subscribe/doc": {
-    "en": "The host default of folder.subscribe: what is brought into sessions. Empty: nothing.",
-    "to": "folder.subscribe 的主機預設值：哪些內容會送進對話。空白表示都不送。"
-  },
-  "defaults.subscribe/details/1": {
-    "en": "It counts for the entry and for every folder without a value of its own. `folder.subscribe` says what a list may hold.",
-    "to": "適用於入口，以及沒有自行設定的每個資料夾。清單可以包含的內容，請看 `folder.subscribe` 的說明。"
-  },
   "values/a list of words or tables": {
     "en": "a list of words or tables",
     "to": "單字或表格的清單"
-  },
-  "defaults.subscribe/examples/1": {
-    "en": "Bring messages into the sessions of every folder.",
-    "to": "讓訊息送進每個資料夾的對話。"
   },
   "defaults.capacity/doc": {
     "en": "The host default of --capacity, the most sessions a service runs at once; unset: Claude Code's own.",
@@ -320,12 +352,12 @@
     "to": "每個資料夾的新對話都有自己的 git worktree。"
   },
   "defaults.messaging.scope/doc": {
-    "en": "The host default of folder.messaging.scope; the entry's sessions send under it.",
-    "to": "folder.messaging.scope 的主機預設值；入口的對話寄送訊息時也以它為準。"
+    "en": "The host default of folder.messaging.scope and entry.messaging.scope.",
+    "to": "folder.messaging.scope 與 entry.messaging.scope 的主機預設值。"
   },
   "defaults.messaging.scope/details/1": {
-    "en": "It counts for every folder without a value of its own, and for the entry. `folder.messaging.scope` says what each value allows.",
-    "to": "適用於沒有自行設定的每個資料夾，以及入口。每個值允許的範圍，請看 `folder.messaging.scope` 的說明。"
+    "en": "It counts for every folder, and for the entry, without a value of its own. `folder.messaging.scope` says what each value allows.",
+    "to": "適用於沒有自行設定的每個資料夾，以及沒有自行設定的入口。每個值允許的範圍，請看 `folder.messaging.scope` 的說明。"
   },
   "values/`host` or `folder`": {
     "en": "`host` or `folder`",
@@ -336,8 +368,8 @@
     "to": "讓對話只能寄給自己的資料夾與入口。"
   },
   "defaults.messaging.scope_pairs/doc": {
-    "en": "The host default of folder.messaging.scope_pairs.",
-    "to": "folder.messaging.scope_pairs 的主機預設值。"
+    "en": "The host default of folder.messaging.scope_pairs and entry.messaging.scope_pairs.",
+    "to": "folder.messaging.scope_pairs 與 entry.messaging.scope_pairs 的主機預設值。"
   },
   "defaults.messaging.scope_pairs/details/1": {
     "en": "Each item is a table with `to`, the folder that may be written to, and `from`, the folder that may write. Without `from` it holds for every folder. The pairs count only where the scope is `folder`.",
@@ -351,17 +383,13 @@
     "en": "The entry's own values: the session from which you set up folders in the Claude app.",
     "to": "入口自己的值；入口是你在 Claude App 裡設定資料夾的對話。"
   },
-  "entry.subscribe/doc": {
-    "en": "The entry's subscriptions, as folder.subscribe.",
-    "to": "入口的訂閱，寫法與 folder.subscribe 相同。"
+  "entry.backup.exclude/doc": {
+    "en": "As folder.backup.exclude, for the entry.",
+    "to": "與 folder.backup.exclude 相同，適用於入口。"
   },
-  "entry.subscribe/details/1": {
-    "en": "`folder.subscribe` says what a list may hold.",
-    "to": "清單可以包含的內容，請看 `folder.subscribe` 的說明。"
-  },
-  "entry.subscribe/examples/1": {
-    "en": "Bring the entry's messages into it, and tell a new session of open events.",
-    "to": "把入口的訊息送進對話，並讓新對話知道有哪些未關閉的事件。"
+  "entry.backup.exclude/examples/1": {
+    "en": "Leave the entry's sessions out of the backups.",
+    "to": "備份時排除入口的對話。"
   },
   "entry.permission_mode/doc": {
     "en": "The entry's permission mode, as folder.permission_mode.",
@@ -412,28 +440,28 @@
     "to": "關閉時，第一個對話由你在 Claude App 裡開啟；在那裡開啟的對話，重啟後仍會保留。開啟時，一啟動就有一個對話；封存它之後，下次重啟會再出現新的。`spawn` 設為 `session` 時，服務一律帶著它唯一的對話啟動。"
   },
   "entry.create_session/details/2": {
-    "en": "When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A Claude Code version that cannot keep sessions this way starts the entry with a session.",
-    "to": "更改生效時，約需五分鐘，Claude Code 才會重新接受入口。之後入口在 App 裡會顯示為另一台電腦，看不到先前的對話；改回來就會回到原本那台電腦。無法這樣保留對話的 Claude Code 版本，會以帶有一個對話的方式啟動入口。"
+    "en": "When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A new Claude Code version that cannot keep sessions this way is not used; where the one in use cannot, the entry starts with a session.",
+    "to": "更改生效時，約需五分鐘，Claude Code 才會重新接受入口。之後入口在 App 裡會顯示為另一台電腦，看不到先前的對話；改回來就會回到原本那台電腦。無法這樣保留對話的新 Claude Code 版本不會被採用；如果使用中的版本就做不到，入口會帶著一個對話啟動。"
   },
   "entry.create_session/examples/1": {
     "en": "Have a session in the entry from its start.",
     "to": "讓入口一啟動就有一個對話。"
   },
-  "entry.extra_flags/doc": {
+  "entry.service.extra_flags/doc": {
     "en": "The entry's other start options, as folder.service.extra_flags.",
     "to": "入口的其他啟動選項，寫法與 folder.service.extra_flags 相同。"
   },
-  "entry.extra_flags/details/1": {
+  "entry.service.extra_flags/details/1": {
     "en": "See `folder.service.extra_flags`.",
     "to": "請看 `folder.service.extra_flags`。"
   },
-  "entry.extra_flags/examples/1": {
+  "entry.service.extra_flags/examples/1": {
     "en": "Start the entry's service with one more option.",
     "to": "啟動入口的服務時，多加一個選項。"
   },
   "entry.sender_only/doc": {
-    "en": "On: what the entry's subscriptions bring in from other sessions is given as senders and counts; content only when asked.",
-    "to": "開啟時，入口訂閱收到的其他對話內容，只提供寄件者與數量；要求時才提供內容。"
+    "en": "On: what comes into the entry by itself is given as senders and counts; content only when asked.",
+    "to": "開啟時，自行送進入口的內容只提供寄件者與數量；要求時才提供內容。"
   },
   "entry.sender_only/details/1": {
     "en": "The entry can change the setup, so this keeps the text of other sessions out of it until it is asked for.",
@@ -455,37 +483,125 @@
     "en": "Have the entry treat messages as information only.",
     "to": "讓入口只把訊息當成參考資訊。"
   },
+  "events/about": {
+    "en": "Whether nestbox shows you its open events in your sessions, and how.",
+    "to": "Nestbox 是否在你的對話裡顯示未結束的事件，以及如何顯示。"
+  },
+  "events.notice.way/doc": {
+    "en": "Whether nestbox tells you of open events that need you: with your next turn in any session, or in a turn of its own in one session, which spends usage; or not at all.",
+    "to": "Nestbox 是否告訴你需要你處理的未結束事件：隨著你在任何對話的下一個回合顯示；或在指定的一個對話開始專用的回合告知，會使用用量；或完全不告知。"
+  },
+  "events.notice.way/details/1": {
+    "en": "As `inbox.notice.way`, for the events that `nestbox events` lists as open. With `next_turn` Claude is not given it and it spends no usage; it is left out in a turn in which the session listed the events. Each notice of `automatic` and `scheduled` is a turn of its own, which spends usage.",
+    "to": "與 `inbox.notice.way` 相同，對象是 `nestbox events` 列為未結束的事件。設為 `next_turn` 時，Claude 不會收到這些內容，也不使用用量；對話在該回合列出過事件時不顯示。`automatic` 與 `scheduled` 的每次提醒都是一個專用的回合，會使用用量。"
+  },
+  "events.notice.way/details/2": {
+    "en": "nestbox begins a turn by a hook of its own that waits in the session. Where none waits it writes a line to the session, which one that skips permission questions takes only with Claude Code's setting `crossSessionInbound` at `accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too. With `hold` or `refuse` there, nestbox begins no turn.",
+    "to": "Nestbox 用自己在對話裡等待的 hook 開始回合。沒有 hook 在等待時，它改寫一行文字給對話；略過權限詢問的對話，只有在 Claude Code 的設定 `crossSessionInbound` 是 `accept` 時才會收下。若你沒有自行設定，Nestbox 會從該對話的服務下次啟動起設定它。其他對話以 Claude Code 自己的工具傳送的訊息，之後也會進入同樣略過這些詢問的對話。設定是 `hold` 或 `refuse` 時，Nestbox 不會開始回合。"
+  },
+  "values/`off`, `next_turn`, `automatic` or `scheduled`": {
+    "en": "`off`, `next_turn`, `automatic` or `scheduled`",
+    "to": "`off`、`next_turn`、`automatic` 或 `scheduled`"
+  },
+  "events.notice.way/examples/1": {
+    "en": "Be shown in your turns what needs you.",
+    "to": "在你的回合裡顯示需要你處理的事件。"
+  },
+  "events.notice.format/doc": {
+    "en": "How the notice of events looks, as inbox.notice.format.",
+    "to": "事件提醒的樣式，與 inbox.notice.format 相同。"
+  },
+  "events.notice.format/details/1": {
+    "en": "The event's code stands where a message has its sender, and the folder with what happened where it has its first words.",
+    "to": "訊息顯示寄件者的位置改為事件代碼，顯示開頭文字的位置改為資料夾與發生的情況。"
+  },
+  "values/`folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}`": {
+    "en": "`folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}`",
+    "to": "`folded`、`folded_line`、`table`、`quote`、`plain`、`count`，或一行含有 `{count}`、`{senders}` 或 `{excerpt}` 的文字"
+  },
+  "events.notice.format/examples/1": {
+    "en": "Show one line below the answer.",
+    "to": "在回覆下方顯示一行。"
+  },
+  "events.notice.first/doc": {
+    "en": "Another form of the notice for the first time a session shows an event; unset: as events.notice.format.",
+    "to": "對話第一次顯示某個事件時使用的另一種樣式；未設定時與 events.notice.format 相同。"
+  },
+  "events.notice.first/examples/1": {
+    "en": "Show a new event in a table, and later ones as events.notice.format says.",
+    "to": "新事件以表格顯示，之後依 events.notice.format 的設定。"
+  },
+  "events.notice.repeat/doc": {
+    "en": "When the notice of events comes again while nothing is new, as inbox.notice.repeat.",
+    "to": "沒有新事件時，事件提醒何時再次出現，與 inbox.notice.repeat 相同。"
+  },
+  "values/`always`, `once` or a length of time": {
+    "en": "`always`, `once` or a length of time",
+    "to": "`always`、`once` 或時間長度"
+  },
+  "events.notice.repeat/examples/1": {
+    "en": "Be shown the notice again only when there is a new event.",
+    "to": "只在有新事件時再次顯示提醒。"
+  },
+  "events.notice.codes/doc": {
+    "en": "Only events of these codes are told of; unset: of all that need you.",
+    "to": "只顯示這些代碼的事件；未設定時顯示所有需要你處理的事件。"
+  },
+  "values/an event's code or a list of them": {
+    "en": "an event's code or a list of them",
+    "to": "一個事件代碼，或事件代碼的清單"
+  },
+  "events.notice.codes/examples/1": {
+    "en": "Be told of a full disk alone.",
+    "to": "只顯示磁碟空間不足。"
+  },
+  "events.notice.folders/doc": {
+    "en": "The folders, the entry among them, in whose sessions the notice of events is shown; unset: in all.",
+    "to": "在哪些資料夾（可包含入口）的對話顯示事件提醒；未設定時全部顯示。"
+  },
+  "values/a folder's short name or `entry`, or a list of them": {
+    "en": "a folder's short name or `entry`, or a list of them",
+    "to": "一個資料夾的短名稱或 `entry`，或它們的清單"
+  },
+  "events.notice.folders/examples/1": {
+    "en": "Show it in the entry and in one folder alone.",
+    "to": "只在入口與一個資料夾顯示。"
+  },
+  "events.notice.timing/doc": {
+    "en": "When the notice of events is told with the way scheduled, which needs it.",
+    "to": "以 scheduled 方式告知時，事件提醒的時間；scheduled 必須設定這一項。"
+  },
+  "values/a table with `at` and `days`, or `every`, such as `{at = \"18:00\"}`": {
+    "en": "a table with `at` and `days`, or `every`, such as `{at = \"18:00\"}`",
+    "to": "含有 `at` 與 `days`，或 `every` 的表格，例如 `{at = \"18:00\"}`"
+  },
+  "events.notice.timing/examples/1": {
+    "en": "Be told at six in the evening.",
+    "to": "每天傍晚六點告知。"
+  },
+  "events.notice.timing/examples/2": {
+    "en": "Be told twice on two days of the week.",
+    "to": "每週其中兩天，各告知兩次。"
+  },
+  "events.notice.show_in/doc": {
+    "en": "The session that tells of events with the ways automatic and scheduled, which need it.",
+    "to": "以 automatic 與 scheduled 方式告知事件的對話；這兩種方式必須設定這一項。"
+  },
+  "events.notice.show_in/details/1": {
+    "en": "As `inbox.notice.show_in`: each notice is a turn there, which spends usage.",
+    "to": "與 `inbox.notice.show_in` 相同：每次提醒都是該對話的一個回合，會使用用量。"
+  },
+  "values/a session's address, such as `entry/1`": {
+    "en": "a session's address, such as `entry/1`",
+    "to": "對話的地址，例如 `entry/1`"
+  },
+  "events.notice.show_in/examples/1": {
+    "en": "Be told in a session of the entry.",
+    "to": "在入口的一個對話告知。"
+  },
   "folder/about": {
     "en": "One folder's own values. Set them with `--folder <name>`.",
     "to": "單一資料夾自己的值。用 `--folder <name>` 設定。"
-  },
-  "folder.subscribe/doc": {
-    "en": "A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, at, when and do.",
-    "to": "資料夾的訂閱：用單字 direct、messages 與 events，或含有 kind、from、label、code、at、when 與 do 的表格。"
-  },
-  "folder.subscribe/details/1": {
-    "en": "`direct` brings in the messages sent to the session itself, `messages` also those sent to its folder, in full at your next turn there. A turn that a subagent's report or another session's message starts brings nothing in. `events` tells a new session in one line which events are open. What is brought in takes room in the session's context.",
-    "to": "`direct` 送進直接寄給對話的訊息，`messages` 還包括寄給所屬資料夾的訊息，全文在你下次在那裡說話時送進去。由 subagent 的回報或其他對話的訊息開始的回合，不會送進任何訊息。`events` 用一行告訴新對話有哪些未關閉的事件。送進去的內容會占用對話的上下文。"
-  },
-  "folder.subscribe/details/2": {
-    "en": "A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default) or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).",
-    "to": "用表格可以選得更細。`kind`（message、reply 或 event）、`from`（資料夾或對話）、`label` 與 `code`（事件的代碼）用來縮小範圍。`when` 是 `turn`（你下次說話時，預設值）或 `start`（新對話開始時）。`do` 是 `deliver`（全文，預設值）或 `notice`（一行通知）。"
-  },
-  "folder.subscribe/details/3": {
-    "en": "`at`, a time of day or a list of them in this host's local time, holds a message until the next of them after it arrives. It comes in at your next turn after that (with `when` `start`, in the next new session). The time itself starts nothing. Where several items match a message, the latest of their times counts.",
-    "to": "`at` 是一天中的時刻，或時刻的清單，以這台主機的當地時間計算：訊息到達後，等到下一個時刻才送。在那之後你下次在那裡說話時送進去（`when` 是 `start` 時，送進下一個新對話）。時刻到的當下不會有任何動作。同一則訊息符合好幾項時，以最晚的時刻為準。"
-  },
-  "folder.subscribe/examples/1": {
-    "en": "Bring the messages for a folder and its sessions into them.",
-    "to": "把寄給資料夾與其中對話的訊息送進對話。"
-  },
-  "folder.subscribe/examples/2": {
-    "en": "Bring a folder's messages in, those from docs only after 18:00.",
-    "to": "把寄給資料夾的訊息送進對話，來自 docs 的要等到 18:00 之後。"
-  },
-  "folder.subscribe/examples/3": {
-    "en": "Give each new session the text of one event while it is open.",
-    "to": "某個事件未關閉時，把它的內容提供給每個新對話。"
   },
   "folder.short/doc": {
     "en": "The folder's short name, fixed once chosen; a direct edit never changes it.",
@@ -584,8 +700,8 @@
     "to": "關閉時，第一個對話由你在 Claude App 裡開啟；在那裡開啟的對話，重啟後仍會保留。開啟時，一啟動就有一個對話；封存它之後，下次重啟會再出現新的。`spawn` 設為 `session` 時，服務一律帶著它唯一的對話啟動。"
   },
   "folder.create_session/details/2": {
-    "en": "When the change is applied, it is about five minutes until Claude Code accepts the folder again. The folder then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A Claude Code version that cannot keep sessions this way starts the folder with a session.",
-    "to": "更改生效時，約需五分鐘，Claude Code 才會重新接受資料夾。之後資料夾在 App 裡會顯示為另一台電腦，看不到先前的對話；改回來就會回到原本那台電腦。無法這樣保留對話的 Claude Code 版本，會以帶有一個對話的方式啟動資料夾。"
+    "en": "When the change is applied, it is about five minutes until Claude Code accepts the folder again. The folder then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A new Claude Code version that cannot keep sessions this way is not used; where the one in use cannot, the folder starts with a session.",
+    "to": "更改生效時，約需五分鐘，Claude Code 才會重新接受資料夾。之後資料夾在 App 裡會顯示為另一台電腦，看不到先前的對話；改回來就會回到原本那台電腦。無法這樣保留對話的新 Claude Code 版本不會被採用；如果使用中的版本就做不到，資料夾會帶著一個對話啟動。"
   },
   "folder.create_session/examples/1": {
     "en": "Have a session in a folder from its start.",
@@ -606,6 +722,10 @@
   "folder.backup.exclude/doc": {
     "en": "Leave the folder out of backups and summaries; its sessions are still listed.",
     "to": "備份與摘要不包含這個資料夾；它的對話仍然會列出。"
+  },
+  "folder.backup.exclude/details/1": {
+    "en": "It holds for all that ran at the folder's path, also once the folder is removed, until one is added there again.",
+    "to": "適用於在這個資料夾路徑執行過的所有內容，資料夾移除後依然有效，直到同一路徑再次加入資料夾為止。"
   },
   "folder.backup.exclude/examples/1": {
     "en": "Leave a folder out of the backups.",
@@ -704,8 +824,8 @@
     "to": "兩種紀錄都保留一年。"
   },
   "inbox/about": {
-    "en": "How much the host's inbox holds, and when status counts a message that is left lying.",
-    "to": "主機的收件夾可以容納多少訊息，以及訊息擱置多久會計入狀態。"
+    "en": "How much the host's inbox holds, when status counts a message that is left lying, and whether nestbox shows you in your sessions what nobody has.",
+    "to": "主機的收件夾可以容納多少訊息、訊息擱置多久會計入狀態，以及 Nestbox 是否在你的對話裡顯示無人認領的訊息。"
   },
   "inbox.capacity/doc": {
     "en": "The number of messages the inbox holds before it refuses writes from sessions.",
@@ -720,8 +840,8 @@
     "to": "讓收件夾可以容納兩倍的訊息。"
   },
   "inbox.finished_retention/doc": {
-    "en": "Handled, skipped, expired and failed messages are deleted after this.",
-    "to": "已處理、略過、過期與失敗的訊息超過這段時間後刪除。"
+    "en": "Read, expired and failed messages are deleted after this.",
+    "to": "已讀、過期與失敗的訊息超過這段時間後刪除。"
   },
   "values/a length of time, at least 1h": {
     "en": "a length of time, at least 1h",
@@ -731,49 +851,145 @@
     "en": "Delete ended messages after a week.",
     "to": "已結束的訊息在一週後刪除。"
   },
-  "inbox.claim_warn_after/doc": {
-    "en": "A message claimed and unfinished this long is counted in status.",
-    "to": "訊息被認領後這麼久仍未完成，就計入狀態。"
-  },
-  "inbox.claim_warn_after/details/1": {
-    "en": "A session claims a message to work on it, so the count shows work that was taken up and not finished. `nestbox status` shows it.",
-    "to": "對話會先認領訊息再處理，所以這個數字代表已經開始、但還沒完成的工作。`nestbox status` 會顯示它。"
-  },
-  "inbox.claim_warn_after/examples/1": {
-    "en": "Count a claimed message after six hours.",
-    "to": "訊息認領超過六小時就計入。"
-  },
   "inbox.unread_warn_after/doc": {
-    "en": "A message unread this long is counted in status, without its sender or content.",
-    "to": "訊息這麼久沒有讀，就計入狀態，不顯示寄件者與內容。"
+    "en": "A message that has waited this long for its session counts as unclaimed, in the list and in status.",
+    "to": "訊息等它的對話超過這段時間，就在清單與狀態裡算作 unclaimed。"
   },
   "inbox.unread_warn_after/details/1": {
-    "en": "`nestbox status` shows the count.",
-    "to": "`nestbox status` 會顯示這個數字。"
+    "en": "It still comes in as its delivery item says. A message that no session is certain for counts at once. `nestbox status` shows the count, without sender or content.",
+    "to": "它仍然會依送達項目送進對話。沒有確定對話的訊息立即計入。`nestbox status` 會顯示數量，不含寄件者與內容。"
   },
   "inbox.unread_warn_after/examples/1": {
-    "en": "Count an unread message only after three days.",
-    "to": "訊息超過三天沒讀才計入。"
+    "en": "Count such a message only after three days.",
+    "to": "這種訊息超過三天才計入。"
   },
-  "inbox.waiting_notice_after/doc": {
-    "en": "When a subscribed message waits and you have not spoken there for this long, an open conversation asks whether to bring it in; off: never.",
-    "to": "有訂閱的訊息在等、而你已經這麼久沒有在那裡說話時，由一個開著的對話詢問是否要送進來；off 表示不詢問。"
+  "inbox.notice.way/doc": {
+    "en": "Whether nestbox tells you of the inbox's unclaimed messages: with your next turn in any session, or in a turn of its own in one session, which spends usage; or not at all.",
+    "to": "Nestbox 是否告訴你收件夾裡無人認領的訊息：隨著你在任何對話的下一個回合顯示；或在指定的一個對話開始專用的回合告知，會使用用量；或完全不告知。"
   },
-  "inbox.waiting_notice_after/details/1": {
-    "en": "An idle conversation shows a question with the number of messages, their senders and how long you have been silent, never their text, and does nothing before you answer. `Bring it in` brings them into that conversation, where they are handled. `Later` leaves them for your next turn, and you are not asked about them again. The question goes to the conversation the message is for, otherwise to the idle one of the folder with the smallest context, one question for a folder at a time. With no conversation open nothing is asked.",
-    "to": "閒置的對話會顯示一個問題，內容是訊息數量、寄件者，以及你多久沒有說話，不含訊息內文；你回答之前不做任何事。`Bring it in` 把訊息送進那個對話並在那裡處理。`Later` 留到你下次說話時，而且不再詢問同一批訊息。問題會出現在訊息指定的對話；沒有指定時，出現在該資料夾閒置且上下文最小的對話，一個資料夾一次只問一個。沒有對話開著就不詢問。"
+  "inbox.notice.way/details/1": {
+    "en": "With `next_turn` nestbox itself shows how many there are, with their senders and first words, in each turn that you begin. Claude is not given it and it spends no usage. The messages stay as they are: ask a session for them, or run `nestbox inbox --unclaimed`. It is left out in a turn in which the session listed or read the inbox, and in sessions you opened by hand.",
+    "to": "設為 `next_turn` 時，由 Nestbox 在你開始的每個回合顯示訊息數量、寄件者與開頭文字。Claude 不會收到這些內容，也不使用用量。訊息維持原狀：請某個對話處理，或執行 `nestbox inbox --unclaimed`。對話在該回合列出或讀取過收件夾時不顯示；你自行開啟的對話也不顯示。"
   },
-  "inbox.waiting_notice_after/details/2": {
-    "en": "It asks only about messages that `folder.subscribe` or `entry.subscribe` brings in in full at your next turn. A message held by `at` counts from its time on: with `1h` you are asked at 18:00 if you have not spoken in that folder for an hour. The setting counts for every folder that subscribes, day and night. Each question costs a turn that usually reads the conversation's whole context anew.",
-    "to": "只詢問 `folder.subscribe` 或 `entry.subscribe` 會在你下次說話時送進全文的訊息。用 `at` 保留的訊息從指定的時刻起算：設為 `1h` 時，如果你已經一小時沒有在該資料夾說話，18:00 就會詢問。這項設定適用於每個有訂閱的資料夾，不分日夜。每次詢問會用掉一個回合，通常要重新讀取該對話的全部上下文。"
+  "inbox.notice.way/details/2": {
+    "en": "`automatic` tells of them as soon as one is unclaimed, `scheduled` at the times of `inbox.notice.timing`: nestbox begins a turn in the session of `inbox.notice.show_in`, once it is idle, and Claude says in one line how many there are and from whom. Each such turn spends usage and reads that session's whole context. None begins while a usage limit is met. `automatic` tells of what you put off with `Later` only after a day.",
+    "to": "`automatic` 在出現無人認領的訊息時立即告知，`scheduled` 在 `inbox.notice.timing` 的時間告知：`inbox.notice.show_in` 的對話閒置後，Nestbox 在其中開始一個回合，由 Claude 以一行說明數量與寄件者。每個這樣的回合都會使用用量，並讀取該對話的完整內容。達到用量上限期間不會開始。以 `Later` 延後的訊息，`automatic` 在一天後才告知。"
   },
-  "inbox.waiting_notice_after/details/3": {
-    "en": "In a folder whose permission mode is `bypassPermissions` Claude Code takes nestbox's line only with its setting `crossSessionInbound` at `accept`. nestbox sets that for such a service from its next start, as long as you have not set it yourself; messages that other sessions send there with Claude Code's own tools are then delivered too.",
-    "to": "資料夾的權限模式是 `bypassPermissions` 時，Claude Code 的設定 `crossSessionInbound` 必須是 `accept`，才會接受 Nestbox 送入的那一行。只要你沒有自行設定，Nestbox 會從這種服務下次啟動起設定它；其他對話用 Claude Code 自己的工具寄到那裡的訊息，從此也會送達。"
+  "inbox.notice.way/details/3": {
+    "en": "nestbox begins a turn by a hook of its own that waits in the session. Where none waits it writes a line to the session, which one that skips permission questions takes only with Claude Code's setting `crossSessionInbound` at `accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too. With `hold` or `refuse` there, nestbox begins no turn.",
+    "to": "Nestbox 用自己在對話裡等待的 hook 開始回合。沒有 hook 在等待時，它改寫一行文字給對話；略過權限詢問的對話，只有在 Claude Code 的設定 `crossSessionInbound` 是 `accept` 時才會收下。若你沒有自行設定，Nestbox 會從該對話的服務下次啟動起設定它。其他對話以 Claude Code 自己的工具傳送的訊息，之後也會進入同樣略過這些詢問的對話。設定是 `hold` 或 `refuse` 時，Nestbox 不會開始回合。"
   },
-  "inbox.waiting_notice_after/examples/1": {
-    "en": "Be asked about messages that wait once you have been silent for twelve hours.",
-    "to": "你十二小時沒有說話後，詢問是否處理等待中的訊息。"
+  "inbox.notice.way/details/4": {
+    "en": "Several ways are written as a list.",
+    "to": "使用多種方式時，以清單填寫。"
+  },
+  "inbox.notice.way/examples/1": {
+    "en": "Be shown in your turns what nobody has.",
+    "to": "在你的回合裡顯示無人認領的訊息。"
+  },
+  "inbox.notice.way/examples/2": {
+    "en": "Be told of it at once as well, in the session of inbox.notice.show_in.",
+    "to": "同時也在 inbox.notice.show_in 的對話立即告知。"
+  },
+  "inbox.notice.format/doc": {
+    "en": "How the notice of unclaimed messages looks: a folded row at the end of the turn, or a table, a quote or a line below the answer.",
+    "to": "無人認領訊息的提醒樣式：回合結束時的一列摺疊內容，或回覆下方的表格、引用或一行文字。"
+  },
+  "inbox.notice.format/details/1": {
+    "en": "`folded` is a row at the end of the turn with a line for each message, and `folded_line` one with a single line; an app may show either unfolded. `table`, `quote` and `plain` stand below the first text of the turn, `count` there as the number alone.",
+    "to": "`folded` 是回合結束時的一列，每則訊息一行；`folded_line` 則只有一行；App 可能不摺疊而直接顯示。`table`、`quote` 與 `plain` 顯示在該回合第一段回覆的下方，`count` 在同一位置只顯示數量。"
+  },
+  "inbox.notice.format/details/2": {
+    "en": "A line of your own stands there too: `{count}` is the number, `{senders}` who wrote, `{excerpt}` the first words of the newest. Markdown in it counts.",
+    "to": "自訂的一行也顯示在該處：`{count}` 是數量，`{senders}` 是寄件者，`{excerpt}` 是最新一則的開頭文字。其中的 Markdown 有效。"
+  },
+  "inbox.notice.format/details/3": {
+    "en": "What stands below an answer needs a hook in the service's settings, so a folder shows it from its service's next start. A session that nestbox opened by itself shows it as `folded_line`. In a session that others can read on claude.ai it looks like Claude's own words.",
+    "to": "顯示在回覆下方的樣式需要服務設定中的 hook，因此資料夾從其服務下次啟動起才會顯示。由 Nestbox 自行開啟的對話改以 `folded_line` 顯示。對話若開放他人在 claude.ai 閱讀，這些文字看起來會像是 Claude 所寫。"
+  },
+  "inbox.notice.format/examples/1": {
+    "en": "Show a table below the answer.",
+    "to": "在回覆下方顯示表格。"
+  },
+  "inbox.notice.format/examples/2": {
+    "en": "Show a line of your own below the answer.",
+    "to": "在回覆下方顯示自訂的一行。"
+  },
+  "inbox.notice.first/doc": {
+    "en": "Another form of the notice for the first time a session shows a message; unset: as inbox.notice.format.",
+    "to": "對話第一次顯示某則訊息時使用的另一種樣式；未設定時與 inbox.notice.format 相同。"
+  },
+  "inbox.notice.first/examples/1": {
+    "en": "Show a new message in a table, and later ones as inbox.notice.format says.",
+    "to": "新訊息以表格顯示，之後依 inbox.notice.format 的設定。"
+  },
+  "inbox.notice.repeat/doc": {
+    "en": "When the notice comes again while nothing is new: always, after a length of time, or once, not at all; unset: always with next_turn, else after a day.",
+    "to": "沒有新訊息時，提醒何時再次出現：always，每次都出現；經過一段時間後；或 once，不再出現。未設定時，next_turn 為 always，其他方式為一天後。"
+  },
+  "inbox.notice.repeat/details/1": {
+    "en": "`always` is at each of your turns and at each time of `scheduled`; `automatic`, which would begin one turn after another, takes it as a day, and never comes again within the hour. A new message brings the whole notice back, with those that it has told of before.",
+    "to": "`always` 是在你的每個回合，以及 `scheduled` 的每個時間；`automatic` 若照此執行會不斷開始新的回合，因此視為一天一次，且一小時內不會重複。有新訊息時，整則提醒會再次出現，包含先前告知過的訊息。"
+  },
+  "inbox.notice.repeat/examples/1": {
+    "en": "Be shown the notice again only when there is something new.",
+    "to": "只在有新訊息時再次顯示提醒。"
+  },
+  "inbox.notice.repeat/examples/2": {
+    "en": "Be shown it again after four hours, or when there is something new.",
+    "to": "四小時後，或有新訊息時，再次顯示。"
+  },
+  "inbox.notice.from/doc": {
+    "en": "Only messages of these senders are told of; unset: of all.",
+    "to": "只顯示這些寄件者的訊息；未設定時顯示全部。"
+  },
+  "inbox.notice.from/details/1": {
+    "en": "A sender is written as in `folder.deliver`: a folder, a session such as `notes/3`, `extension:<name>`, or a target's address such as `person:<name>`.",
+    "to": "寄件者的寫法與 `folder.deliver` 相同：資料夾、對話（例如 `notes/3`）、`extension:<name>`，或擴充功能對象的地址（例如 `person:<name>`）。"
+  },
+  "values/a sender or a list of them": {
+    "en": "a sender or a list of them",
+    "to": "一個寄件者，或寄件者的清單"
+  },
+  "inbox.notice.from/examples/1": {
+    "en": "Be told of the messages of two senders alone.",
+    "to": "只顯示兩個寄件者的訊息。"
+  },
+  "inbox.notice.folders/doc": {
+    "en": "The folders, the entry among them, in whose sessions the notice of unclaimed messages is shown; unset: in all.",
+    "to": "在哪些資料夾（可包含入口）的對話顯示無人認領訊息的提醒；未設定時全部顯示。"
+  },
+  "inbox.notice.folders/examples/1": {
+    "en": "Show it in the entry and in one folder alone.",
+    "to": "只在入口與一個資料夾顯示。"
+  },
+  "inbox.notice.timing/doc": {
+    "en": "When the notice of unclaimed messages is told with the way scheduled, which needs it.",
+    "to": "以 scheduled 方式告知時，無人認領訊息的提醒的時間；scheduled 必須設定這一項。"
+  },
+  "inbox.notice.timing/details/1": {
+    "en": "With nothing to tell no turn begins. A time at which the session could not be reached has passed, and the next one tells; while it is at work the notice waits until it is idle. Of two times a day the second tells only what is new, unless `inbox.notice.repeat` is `always`.",
+    "to": "沒有需要告知的內容時，不會開始回合。無法聯絡該對話的時間視為已過，由下一個時間告知；對話正在工作時，提醒會等到它閒置。一天設定兩個時間時，第二次只告知新的內容，除非 `inbox.notice.repeat` 為 `always`。"
+  },
+  "inbox.notice.timing/examples/1": {
+    "en": "Be told at six in the evening.",
+    "to": "每天傍晚六點告知。"
+  },
+  "inbox.notice.timing/examples/2": {
+    "en": "Be told twice on two days of the week.",
+    "to": "每週其中兩天，各告知兩次。"
+  },
+  "inbox.notice.show_in/doc": {
+    "en": "The session that tells of unclaimed messages with the ways automatic and scheduled, which need it.",
+    "to": "以 automatic 與 scheduled 方式告知無人認領的訊息的對話；這兩種方式必須設定這一項。"
+  },
+  "inbox.notice.show_in/details/1": {
+    "en": "Each notice is a turn there, which spends usage and reads the session's whole context, so a session with little in it costs least. While that session is archived, gone or of another account than the one in use, the notice is shown with your next turn instead, with a line that says so.",
+    "to": "每次提醒都是該對話的一個回合，會使用用量並讀取該對話的完整內容，因此內容少的對話花費最少。該對話已封存、不存在或屬於目前未使用的帳號時，改在你的下一個回合顯示提醒，並附上一行說明。"
+  },
+  "inbox.notice.show_in/examples/1": {
+    "en": "Be told in a session of the entry.",
+    "to": "在入口的一個對話告知。"
   },
   "limits/about": {
     "en": "The caps on nestbox's own logs, and the free disk and memory below which you are told.",
@@ -1040,8 +1256,8 @@
     "to": "檢查 Claude Code 與 Nestbox 更新的間隔。"
   },
   "update.check_interval/details/1": {
-    "en": "`nestbox update run` checks at once, whatever the interval.",
-    "to": "不論間隔多久，`nestbox update run` 都會立刻檢查。"
+    "en": "`nestbox update` checks at once, whatever the interval.",
+    "to": "不論間隔多久，`nestbox update` 都會立刻檢查。"
   },
   "update.check_interval/examples/1": {
     "en": "Check four times a day.",
@@ -1064,8 +1280,8 @@
     "to": "Claude Code 或 Nestbox 更新後，服務在閒置時重啟（idle），或立刻逐一重啟（now）。"
   },
   "update.restart/details/1": {
-    "en": "`now` does not wait for a turn in progress. A new nestbox that needs all services stopped does not go by this setting: once you have asked for it, they all stop together, at once.",
-    "to": "`now` 不會等待進行中的工作。需要停止所有服務的新版 Nestbox 不受這項設定影響：你要求更新後，所有服務會立刻一起停止。"
+    "en": "`now` does not wait for a turn in progress. An update that you ask for does not go by this setting: it waits for no turn, and restarts the services together once one of them has tried the new version. A new nestbox that needs all services stopped does not go by this setting: once you have asked for it, they all stop together, at once.",
+    "to": "`now` 不會等待進行中的回合。你自己要求的更新不受這項設定影響：不等任何回合，由一個服務先試用新版本，再一起重新啟動所有服務。需要停止所有服務的新版 Nestbox 也不受這項設定影響：你要求更新後，所有服務會立刻一起停止。"
   },
   "values/`idle` or `now`": {
     "en": "`idle` or `now`",
@@ -1080,8 +1296,8 @@
     "to": "新版 Nestbox 要正常執行多久才取代舊版；0 表示不等待。"
   },
   "update.trial/details/1": {
-    "en": "An update that keeps the services running has two such waits, for the background process and then for the program that keeps the services running; one that needs them all stopped has none. The earlier version comes back when the new one fails within its time. At 0 a version that does not start still goes back, and a failure after its start does not. A change counts from the next trial.",
-    "to": "服務照常執行的更新有兩段這樣的等待：先是背景程序，再來是維持服務執行的程式；需要停止所有服務的更新則沒有。新版在這段時間內失敗，就換回先前的版本。設為 0 時，無法啟動的版本仍會換回，啟動後才發生的失敗則不會。變更從下一次試用期開始生效。"
+    "en": "An update by itself that keeps the services running has two such waits, for the background process and then for the program that keeps them running; one that needs them all stopped, or that you ask for, has none. The earlier version comes back when the new one fails within its time. At 0 a version that does not start still goes back, and a failure after its start does not. A change counts from the next trial.",
+    "to": "服務照常執行的自動更新有兩段這樣的等待：先是背景程序，再來是維持服務執行的程式；需要停止所有服務的更新，以及你自己要求的更新則沒有。新版在這段時間內失敗，就換回先前的版本。設為 0 時，無法啟動的版本仍會換回，啟動後才發生的失敗則不會。變更從下一次試用期開始生效。"
   },
   "update.trial/examples/1": {
     "en": "Take a new version after about two minutes.",
@@ -1116,20 +1332,36 @@
     "to": "`auto` 或 `off`"
   },
   "update.claude/examples/1": {
-    "en": "Update Claude Code only when you run nestbox update run.",
-    "to": "只在你執行 `nestbox update run` 時更新 Claude Code。"
+    "en": "Update Claude Code only when you run nestbox update.",
+    "to": "只在你執行 `nestbox update` 時更新 Claude Code。"
+  },
+  "update.idle_limit/doc": {
+    "en": "How long an update by itself waits for idle folders; then it goes on as with update.restart at now. off: without end.",
+    "to": "自動更新最多等待資料夾閒置多久；之後就如同 update.restart 設為 now 一樣繼續。off：沒有期限。"
+  },
+  "update.idle_limit/details/1": {
+    "en": "The time counts from the moment the update of Claude Code or of nestbox begins to wait, over all folders and also over a restart of nestbox. Until then each service restarts once its folder is idle; after that the update is finished at once, and turns in progress are interrupted. A backup, a login renewal and a usage reading are still waited for.",
+    "to": "時間從 Claude Code 或 Nestbox 的更新開始等待時算起，所有資料夾合併計算，Nestbox 重新啟動後也繼續計算。在這之前，每個服務會在資料夾閒置後重新啟動；超過之後會立刻完成更新，進行中的回合會被中斷。備份、登入更新與用量讀取仍會等到結束。"
+  },
+  "update.idle_limit/examples/1": {
+    "en": "Let an update cut into a folder that has been busy for two hours.",
+    "to": "讓更新可以中斷已經忙碌兩小時的資料夾。"
+  },
+  "update.idle_limit/examples/2": {
+    "en": "Wait for idle folders without end.",
+    "to": "一直等到資料夾閒置，沒有期限。"
   },
   "update.nestbox/doc": {
-    "en": "nestbox's own update mode: auto checks and updates by itself; off only on update run.",
-    "to": "Nestbox 自己的更新模式：auto 會自己檢查並更新；off 只在執行 `nestbox update run` 時更新。"
+    "en": "nestbox's own update mode: auto checks and updates by itself; off only on nestbox update.",
+    "to": "Nestbox 自己的更新模式：auto 會自己檢查並更新；off 只在執行 `nestbox update` 時更新。"
   },
   "update.nestbox/details/1": {
-    "en": "A new version runs on trial first, and the earlier one comes back when the trial fails. One that can only be switched to with all services stopped is never taken by itself: an event says so, and `nestbox update run` takes it.",
-    "to": "新版本會先試用，沒有通過時就恢復先前的版本。必須停止所有服務才能切換的版本不會自動採用：會有事件通知，執行 `nestbox update run` 才會採用。"
+    "en": "A new version runs on trial first, and the earlier one comes back when the trial fails. One that can only be switched to with all services stopped is never taken by itself: an event says so, and `nestbox update` takes it.",
+    "to": "新版本會先試用，沒有通過時就恢復先前的版本。必須停止所有服務才能切換的版本不會自動採用：會有事件通知，執行 `nestbox update` 才會採用。"
   },
   "update.nestbox/examples/1": {
-    "en": "Update nestbox only when you run nestbox update run.",
-    "to": "只在你執行 `nestbox update run` 時更新 Nestbox。"
+    "en": "Update nestbox only when you run nestbox update.",
+    "to": "只在你執行 `nestbox update` 時更新 Nestbox。"
   },
   "usage/about": {
     "en": "The record of the account's usage.",
@@ -1176,8 +1408,8 @@
     "to": "讓一個對話每小時最多讀取六次。"
   },
   "Claude Code/about": {
-    "en": "nestbox leaves these in Claude Code's own files, where they also count for the sessions you start by hand. `nestbox settings claude-set` writes one after showing you the lines that change; editing the file by hand does the same. `--user` writes your user settings, `--folder` a folder's local ones.",
-    "to": "Nestbox 把這些設定留在 Claude Code 自己的檔案裡，你自己啟動的對話也會套用。`nestbox settings claude-set` 會先顯示要改的內容再寫入，和手動編輯檔案的結果相同。`--user` 寫入你的使用者設定，`--folder` 寫入資料夾的本機設定。"
+    "en": "nestbox leaves these in Claude Code's own files, where they also count for the sessions you start by hand. `nestbox settings set --claude` writes one after showing you the file and what changes in it; editing the file by hand does the same. `user` names your user settings, `local` with `--folder` a folder's local ones.",
+    "to": "Nestbox 把這些設定留在 Claude Code 自己的檔案裡，你自己啟動的對話也會套用。`nestbox settings set --claude` 會先顯示檔案與要改的內容再寫入，和手動編輯檔案的結果相同。`user` 指你的使用者設定，`local` 搭配 `--folder` 指資料夾的本機設定。"
   },
   "model/doc": {
     "en": "The model new sessions start with: a short name such as `sonnet` or a full model name. You can still switch in a session.",
@@ -1214,5 +1446,117 @@
   "disableRemoteControl/doc": {
     "en": "While this is `true`, no folder it covers can come online, and the event `folder_needs_action` names the file. The example removes it from your user settings.",
     "to": "設為 `true` 時，受影響的資料夾都無法上線，事件 `folder_needs_action` 會指出是哪個檔案。下方的範例指令會把它從使用者設定移除。"
+  },
+  "defaults.deliver/doc": {
+    "en": "The host default of folder.deliver, and the list for messages that belong to no folder. Empty: nothing comes in by itself.",
+    "to": "folder.deliver 的主機預設值，也是不屬於任何資料夾的訊息所用的清單。空白表示不會自行送進任何訊息。"
+  },
+  "defaults.deliver/details/1": {
+    "en": "It counts for the entry and for every folder without a list of its own. `folder.deliver` says what a list may hold.",
+    "to": "適用於入口，以及沒有自己清單的每個資料夾。清單可以包含的內容，請看 `folder.deliver` 的說明。"
+  },
+  "values/a list of tables with from, to, kind, label, way, content, timing and session": {
+    "en": "a list of tables with from, to, kind, label, way, content, timing and session",
+    "to": "表格清單，欄位有 from、to、kind、label、way、content、timing 與 session"
+  },
+  "defaults.deliver/examples/1": {
+    "en": "Bring messages sent to a session into it when you next speak there.",
+    "to": "你下次在對話裡說話時，把寄給那個對話的訊息送進去。"
+  },
+  "defaults.deliver/examples/2": {
+    "en": "Bring an extension's messages into one session as they arrive, those for no folder too.",
+    "to": "擴充功能的訊息一到就送進同一個對話，不屬於任何資料夾的也一樣。"
+  },
+  "entry.deliver/doc": {
+    "en": "The entry's delivery list, as folder.deliver.",
+    "to": "入口的送達清單，寫法與 folder.deliver 相同。"
+  },
+  "entry.deliver/details/1": {
+    "en": "`folder.deliver` says what a list may hold.",
+    "to": "清單可以包含的內容，請看 `folder.deliver` 的說明。"
+  },
+  "entry.deliver/examples/1": {
+    "en": "Bring the messages sent to a session of the entry into it.",
+    "to": "把寄給入口某個對話的訊息送進那個對話。"
+  },
+  "folder.deliver/doc": {
+    "en": "A folder's delivery list: which messages come into which session, how and when; the first item that matches a message decides.",
+    "to": "資料夾的送達清單：哪些訊息送進哪個對話、怎麼送、什麼時候送；由第一個符合訊息的項目決定。"
+  },
+  "folder.deliver/details/1": {
+    "en": "A message comes only into a session that is certain for it: the one it was sent to, for a reply the one that asked, else the one that the item names with `session`, such as `notes/3`. Any other waits in the inbox until a session is asked to read it.",
+    "to": "訊息只會送進確定的對話：它寄去的那個對話；回覆則是提問的對話；其他情況是項目用 `session` 指定的對話，例如 `notes/3`。沒有確定對話的訊息在收件夾裡等著，直到你請某個對話去讀。"
+  },
+  "folder.deliver/details/2": {
+    "en": "`from` (a folder, a session, `extension:<name>` or a target's address such as `person:<name>`), `to` (`me` or `group:<name>`), `kind` (`message` or `reply`) and `label` say which messages an item is for, each one value or a list; what is left out matches all. An item with `session` is for that session's messages and for those of no certain session. With `automatic` and `scheduled` it can be a new one, `notes/new`, or `new` for one in the message's own folder: Nestbox opens a session in Claude Code's background for each message, or for all that have gathered by the time, with no service needed. An answer goes to the session that asked. The Claude app shows such a session under the computer, without a folder, so its title begins with its address. It goes on until you archive it, Claude Code ends it or its folder is removed. `inbox.new_sessions` says how many work at a time, and each spends usage, about 48,000 tokens or more in its first turn.",
+    "to": "`from`（資料夾、對話、`extension:<name>`，或目標的位址，例如 `person:<name>`）、`to`（`me` 或 `group:<name>`）、`kind`（`message` 或 `reply`）與 `label` 說明項目適用於哪些訊息，每個都可以是一個值或一份清單；沒有寫的表示全部符合。有 `session` 的項目適用於寄給那個對話的訊息，以及沒有確定對話的訊息。使用 `automatic` 與 `scheduled` 時，它也可以是新的對話：`notes/new`，或以 `new` 表示訊息所屬的資料夾。Nestbox 會為每則訊息，或為到時間時累積的所有訊息，在 Claude Code 的背景開啟一個對話，不需要服務。回覆會送回提問的對話。Claude App 把這樣的對話列在電腦底下，不帶資料夾，所以標題以它的位址開頭。它會持續到你封存它、Claude Code 結束它，或它的資料夾被移除。`inbox.new_sessions` 決定同時有幾個在工作；每個都會用掉用量，第一個回合約 48,000 個 token 以上。"
+  },
+  "folder.deliver/details/3": {
+    "en": "`way` is `manual` (they wait until they are asked for, the default), `next_turn` (when you next speak there), `automatic` (as they arrive: a session that is idle begins a turn with them, one at work takes them at its next step and goes on with its work), `scheduled` (all together at the time of `timing`, `{at = \"18:00\"}`, with `days` where wanted, or `{every = \"30m\"}`) or `ask_first` (the session asks you as soon as it is idle). `automatic` and `scheduled` act without you, and each turn spends usage and reads the session's whole context; while a usage limit is met they wait for its reset. `content = \"one_line\"` gives one line with the number and the senders.",
+    "to": "`way` 可以是 `manual`（等到有人要求，預設值）、`next_turn`（你下次在那裡說話時）、`automatic`（一到就送：閒置的對話會以此開始一個回合，工作中的對話在下一個步驟接收，並繼續原本的工作）、`scheduled`（到 `timing` 的時間一起送：`{at = \"18:00\"}`，需要時加上 `days`，或 `{every = \"30m\"}`），或 `ask_first`（對話一閒置就詢問你）。`automatic` 與 `scheduled` 不需要你就會執行，每個回合都會用掉用量，並讀取對話的整個上下文；達到用量上限時，會等到上限重設。`content = \"one_line\"` 只給一行，含數量與寄件者。"
+  },
+  "folder.deliver/details/4": {
+    "en": "After its service restarts, a session that messages for `automatic`, `scheduled` or `ask_first` wait for is open again without you, where Claude Code allows it: one for each folder, the one with the longest waiting message, else the first that an item names. The others are open again once you open them.",
+    "to": "服務重新啟動後，有 `automatic`、`scheduled` 或 `ask_first` 的訊息在等的對話，在 Claude Code 允許時會自己重新開啟，不需要你操作：每個資料夾一個，是訊息等得最久的那個，沒有等待的訊息時則是項目指定的第一個。其他對話在你打開之後才會重新開啟。"
+  },
+  "folder.deliver/details/5": {
+    "en": "nestbox begins a turn by a hook of its own that waits in the session. Where none waits it writes a line to the session, which one that skips permission questions takes only with Claude Code's setting `crossSessionInbound` at `accept`. nestbox sets it for a service, from its next start on, while an item with `automatic`, `scheduled` or `ask_first` counts there and you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too. With `hold` or `refuse` there, nestbox begins no turn.",
+    "to": "Nestbox 用自己在對話裡等待的 hook 開始回合。沒有 hook 在等待時，它改寫一行文字給對話；略過權限詢問的對話，只有在 Claude Code 的設定 `crossSessionInbound` 是 `accept` 時才會收下。只要有 `automatic`、`scheduled` 或 `ask_first` 的項目適用於該服務，而你自己沒有設定它，Nestbox 就會從服務下次啟動起設定它。其他對話以 Claude Code 自己的工具傳送的訊息，之後也會進入同樣略過這些詢問的對話。設定是 `hold` 或 `refuse` 時，Nestbox 不會開始回合。"
+  },
+  "folder.deliver/details/6": {
+    "en": "In the menu of `nestbox settings set` each list has a page, `How messages come in`: its items in words and in order, each to open, move up or down, or remove, with what it does, how many messages it brings in, and why where it never can.",
+    "to": "`nestbox settings set` 的選單裡，每份清單都有一頁 `How messages come in`：依順序用文字列出每個項目，可以開啟、上下移動或移除，並說明它的作用、會送進幾則訊息，以及永遠不會生效的原因。"
+  },
+  "folder.deliver/examples/1": {
+    "en": "Bring each message into the session it was sent to when you next speak there.",
+    "to": "你下次在對話裡說話時，把寄給那個對話的每則訊息送進去。"
+  },
+  "folder.deliver/examples/2": {
+    "en": "Bring a folder's messages into one session as they arrive.",
+    "to": "某個資料夾的訊息一到就送進同一個對話。"
+  },
+  "folder.deliver/examples/3": {
+    "en": "Open a new session in the folder for each message of an extension.",
+    "to": "為擴充功能的每則訊息，在這個資料夾開啟新的對話。"
+  },
+  "folder.deliver/examples/4": {
+    "en": "Gather an extension's messages until six in the evening.",
+    "to": "把擴充功能的訊息累積到晚上六點。"
+  },
+  "inbox.new_sessions/doc": {
+    "en": "How many new sessions opened for messages work on them at a time, on the whole host; off: no bound.",
+    "to": "整台主機上，為訊息開啟的新對話同時最多有幾個在工作；off 表示不限制。"
+  },
+  "inbox.new_sessions/details/1": {
+    "en": "A delivery item with a `session` such as `notes/new` has Nestbox open one. Further messages wait until one of these sessions has ended its turn.",
+    "to": "`session` 為 `notes/new` 這類值的送達項目，會讓 Nestbox 開啟一個新對話。之後的訊息要等其中一個對話結束回合。"
+  },
+  "inbox.new_sessions/examples/1": {
+    "en": "Have messages handled one after the other.",
+    "to": "讓訊息一則接一則處理。"
+  },
+  "entry.messaging.scope/doc": {
+    "en": "Where the entry's sessions may send: host, anywhere on this host; folder, only to the entry itself and its scope pairs.",
+    "to": "入口的對話可以寄到哪裡：host 是這台主機上的任何地方；folder 只能寄給入口自己與 scope_pairs 列出的對象。"
+  },
+  "entry.messaging.scope/details/1": {
+    "en": "What folders may send to the entry does not depend on it.",
+    "to": "資料夾可以寄什麼給入口，不受這個設定影響。"
+  },
+  "entry.messaging.scope/examples/1": {
+    "en": "Let the entry's sessions write only to the folders you name in the pairs.",
+    "to": "讓入口的對話只能寄給你在配對裡列出的資料夾。"
+  },
+  "entry.messaging.scope_pairs/doc": {
+    "en": "The folders that an entry restricted to itself may also send to, as {from, to} pairs.",
+    "to": "範圍限制在自己的入口另外可以寄往的資料夾，寫成 {from, to} 配對。"
+  },
+  "entry.messaging.scope_pairs/details/1": {
+    "en": "Each item is a table with `to`, the folder that the entry may also write to. The pairs count only where `entry.messaging.scope` is `folder`.",
+    "to": "每個項目是一個表格，`to` 是入口另外可以寄往的資料夾。只有 `entry.messaging.scope` 是 `folder` 時，這些配對才有作用。"
+  },
+  "entry.messaging.scope_pairs/examples/1": {
+    "en": "Let a restricted entry also write to docs.",
+    "to": "讓範圍受限的入口也能寄給 docs。"
   }
 }

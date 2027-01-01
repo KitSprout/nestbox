@@ -3,11 +3,13 @@ package usage_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
@@ -29,18 +31,17 @@ func TestARecordedReadComesEveryIntervalAndAFailureKeepsItsReason(t *testing.T) 
 		t.Fatalf("one read per interval: %d", w.count())
 	}
 	rec := history(t, h, usage.HistoryArgs{})
-	if len(rec.Records) != 3 || !rec.Recording.On || rec.Recording.Interval != "10m" || rec.Recording.Retention != "2160h" ||
-		rec.Recording.SessionReadsPerHour != "off" {
+	if len(rec.Records) != 3 || !rec.Recording.On || rec.Recording.Interval != "10m" || rec.Recording.Retention != "2160h" {
 		t.Fatalf("%+v", rec)
 	}
 	newest, middle := rec.Records[0], rec.Records[1]
 	if newest.Trigger != "record" || newest.State != "ok" || *newest.Quotas[0].Percent != 50 {
 		t.Fatalf("newest first: %+v", newest)
 	}
-	if middle.State != "unavailable" || *middle.Reason != "timeout" || len(middle.Quotas) != 0 {
+	if middle.State != "unknown" || *middle.Reason != "timeout" || len(middle.Quotas) != 0 {
 		t.Fatalf("a failure is recorded with its reason: %+v", middle)
 	}
-	if newest.Login == nil || *newest.Login != "01234567" {
+	if newest.Account == nil || *newest.Account != "01234567" || newest.Login != "default" {
 		t.Fatalf("login %v", newest.Login)
 	}
 }
@@ -84,7 +85,7 @@ func TestARecordingIntervalBelowTheFloorIsRefused(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	must(t, os.WriteFile(path, []byte("schema = 1\n[usage]\ninterval = \"4m\"\n"), 0o600))
+	must(t, os.WriteFile(path, []byte("schema = 2\n[usage]\ninterval = \"4m\"\n"), 0o600))
 	if _, err := w.c.SettingsFiles().Reload(); err == nil || !strings.Contains(err.Error(), "usage.interval") {
 		t.Fatalf("a recording interval under five minutes is refused: %v", err)
 	}
@@ -346,5 +347,28 @@ func TestAClockSetBackHoldsUpNoReading(t *testing.T) {
 	h.Advance(time.Hour)
 	if r := history(t, h, usage.HistoryArgs{Limit: 50}); len(r.Records) != 7 {
 		t.Fatalf("%d readings, want the first and six in the hour after the clock was set back", len(r.Records))
+	}
+}
+
+// A read tells whether the version gives the usage in the form known, and nothing
+// where the answer does not say.
+func TestAReadShowsWhetherTheVersionGivesTheUsage(t *testing.T) {
+	t.Parallel()
+	for has, want := range map[claudetext.Has][]core.CapabilitySeen{
+		claudetext.HasUntold: nil,
+		claudetext.HasIt:     {{Version: "2.1.360", Capability: "usage_request", There: true}},
+		claudetext.HasNot:    {{Version: "2.1.360", Capability: "usage_request"}},
+	} {
+		w, h := newWorldOf(t, "2.1.360", "[usage]\nrecord = false\n", coretest.Options{})
+		var seen []core.CapabilitySeen
+		w.c.On(core.OnNotify(core.NotifyCapabilitySeen, core.Report, func(data any) { seen = append(seen, data.(core.CapabilitySeen)) }))
+		res := good(42)
+		res.Has = has
+		w.claude.FakeClaude.SetUsage(res)
+		h.Call(coretest.Terminal(), false, usage.OpUsage, nil)
+		h.Settle()
+		if !slices.Equal(seen, want) {
+			t.Errorf("%d: told %+v, want %+v", has, seen, want)
+		}
 	}
 }

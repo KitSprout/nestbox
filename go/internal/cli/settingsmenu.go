@@ -16,19 +16,22 @@ import (
 
 // The operations of the settings menu.
 const (
-	opSettingSet   = "setting_set"
+	opSetting      = "setting"
 	opSettingsMenu = "settings_menu"
-	opSettingsSave = "settings_save"
+	opSettingsLook = "settings_look"
+	opSettings     = "settings"
 )
 
 // settingsMenu is settings set without a key: the menu of the settings, and
 // one change of what was changed in it, whose list in the menu is the question
 // the confirmation answers.
 func settingsMenu(r *console.Run, c console.Command, p console.Parsed) int {
-	_, now := p.Flags["now"]
+	for _, f := range c.Flags {
+		if _, given := p.Flags[f.Name]; given && f.Name != "folder" {
+			return r.Usage(&c, "option --%s goes with a key", f.Name)
+		}
+	}
 	switch {
-	case now:
-		return r.Usage(&c, "option --now goes with a key")
 	case r.JSON || !r.Env.Terminal:
 		return r.Usage(&c, "missing <%s>", c.Pos[0].Name)
 	}
@@ -45,7 +48,7 @@ func settingsMenu(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	var d setmenu.Data
 	if err := resp.DecodeData(&d); err != nil {
-		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "The warden's answer could not be read."})
+		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "nestbox's answer could not be read."})
 	}
 	folder := ""
 	if f := p.Flags["folder"]; len(f) > 0 {
@@ -66,6 +69,8 @@ func settingsMenu(r *console.Run, c console.Command, p console.Parsed) int {
 	plan := setmenu.Run(menu.New(r.Keys(), screen), d, folder, h)
 	restore()
 	switch {
+	case plan != nil && plan.Applied:
+		return appliedAtOnce(r, h.made)
 	case plan != nil:
 		return sendConfirm(r, h.made)
 	case h.made.ID != "": // it could not be taken back in the menu
@@ -94,22 +99,50 @@ func (h *menuHost) Parse(key, typed string) (string, error) {
 	return "", errors.New("this nestbox has no setting " + key)
 }
 
+func (h *menuHost) List(op string, a decl.ListAsk) (decl.ListShown, error) {
+	var out decl.ListShown
+	resp, err := h.ask(op, a)
+	if err == nil && resp.DecodeData(&out) != nil {
+		err = errors.New("nestbox's answer could not be read")
+	}
+	return out, err
+}
+
+func (h *menuHost) Look(e setmenu.Edits) (setmenu.Plan, error) {
+	var plan setmenu.Plan
+	resp, err := h.ask(opSettingsLook, e)
+	if err == nil && resp.DecodeData(&plan) != nil {
+		err = errors.New("nestbox's answer could not be read")
+	}
+	return plan, err
+}
+
 func (h *menuHost) Propose(e setmenu.Edits) (setmenu.Plan, error) {
 	var plan setmenu.Plan
-	resp, err := h.r.Call(opSettingsSave, e)
+	resp, err := h.ask(opSettings, e)
 	if err != nil {
 		return plan, err
 	}
-	if !resp.OK {
-		if resp.Error == nil {
-			return plan, errors.New("the warden refused the change and gave no reason")
-		}
-		return plan, resp.Error
-	}
 	if err := errors.Join(resp.DecodeData(&h.made), resp.DecodeData(&plan)); err != nil {
-		return plan, errors.New("the warden's answer could not be read")
+		return plan, errors.New("nestbox's answer could not be read")
 	}
+	h.made.raw = resp.Data
+	plan.Applied = !h.made.NeedsConfirm
 	return plan, nil
+}
+
+// ask gives the answer to an operation; the error says why it is refused.
+func (h *menuHost) ask(op string, e any) (api.Response, error) {
+	resp, err := h.r.Call(op, e)
+	switch {
+	case err != nil:
+		return resp, err
+	case !resp.OK && resp.Error != nil:
+		return resp, resp.Error
+	case !resp.OK:
+		return resp, errors.New("nestbox refused the change and gave no reason")
+	}
+	return resp, nil
 }
 
 // Drop takes the change back; one that was decided elsewhere meanwhile stays

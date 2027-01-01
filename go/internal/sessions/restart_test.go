@@ -22,7 +22,7 @@ const (
 
 // serviceRun reports web's service running as pid, started now.
 func (w *world) serviceRun(pid int) {
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: pid, Start: w.Clock.Now()})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: pid, Start: w.Clock.Now()})
 	w.Settle()
 }
 
@@ -36,7 +36,7 @@ func (w *world) sessionProcUnder(service, pid int, id string) {
 // write when the service resumes the session id and the backend refuses
 // it; the process lives too briefly for a scan to see it.
 func (w *world) resumeRefused(id string) {
-	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-"+id+".log"), lineRefused)
+	w.appendLog(filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-"+id+".log"), lineRefused)
 	w.serviceLog(strings.Replace(lineExitStatus, "%s", id, 1), lineExitError)
 }
 
@@ -52,7 +52,7 @@ func (w *world) states() map[string]string {
 // whole system service does.
 func (w *world) stopAll(pid int) {
 	w.proc.Remove(pid)
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	w.Settle()
 }
 
@@ -64,7 +64,7 @@ func (w *world) stopAll(pid int) {
 // not start.
 func TestASessionTheBackendRefusesToResumeAfterAFullStopIsArchivedAndRaisesNoEvent(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_old", coretest.Start)
 	w.Signal("web", "cse_old", "SessionStart", nil)
 	w.Advance(5 * time.Second)
@@ -95,7 +95,7 @@ func TestASessionTheBackendRefusesToResumeAfterAFullStopIsArchivedAndRaisesNoEve
 // own and resumes the earlier session, which the backend refuses.
 func TestASessionTheBackendRefusesToResumeAfterAServiceRestartIsArchivedAndRaisesNoEvent(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_old", coretest.Start)
 	w.Signal("web", "cse_old", "SessionStart", nil)
 	w.Advance(5 * time.Second)
@@ -119,7 +119,7 @@ func TestASessionTheBackendRefusesToResumeAfterAServiceRestartIsArchivedAndRaise
 // leaves the session active and raises nothing.
 func TestAWardenRestartAloneKeepsARunningSessionActive(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Advance(5 * time.Second)
@@ -139,7 +139,7 @@ func TestAWardenRestartAloneKeepsARunningSessionActive(t *testing.T) {
 // new session that could not start.
 func TestARegisteredSessionsResumeThatFailsForAnotherReasonIsItsDeathNotAFailedOpen(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_old", coretest.Start)
 	w.Signal("web", "cse_old", "SessionStart", nil)
 	w.Advance(5 * time.Second)
@@ -147,7 +147,7 @@ func TestARegisteredSessionsResumeThatFailsForAnotherReasonIsItsDeathNotAFailedO
 	w.Advance(time.Minute)
 	w.serviceRun(600)
 	w.Advance(12 * time.Second)
-	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-cse_old.log"), "[ERROR] something else broke")
+	w.appendLog(filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-cse_old.log"), "[ERROR] something else broke")
 	w.serviceLog(strings.Replace(lineExitStatus, "%s", "cse_old", 1), lineExitError)
 	w.Advance(30 * time.Second)
 	if got := w.states(); got["cse_old"] != "active" {
@@ -163,7 +163,7 @@ func TestARegisteredSessionsResumeThatFailsForAnotherReasonIsItsDeathNotAFailedO
 // exit already meets the event's own closing rule.
 func TestAnExitFollowedByANewSessionRaisesNoEventAndOneWithoutStillDoes(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.serviceLog(lineExitError)
 	w.Advance(time.Second)
 	w.sessionProc(701, "cse_new", w.Clock.Now())
@@ -184,8 +184,8 @@ func TestAnExitFollowedByANewSessionRaisesNoEventAndOneWithoutStillDoes(t *testi
 // command that shows that log.
 func TestAFailedNewSessionsEventGivesTheCauseFromItsOwnDebugLog(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
-	debug := filepath.Join(w.Layout.NestLogs("web"), "debug-cse_new.log")
+	w := newWorld(t, "2.1.350", nil)
+	debug := filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-cse_new.log")
 	w.appendLog(debug, "[DEBUG] starting", "[ERROR] Error: Workspace not trusted.")
 	w.serviceLog(strings.Replace(lineExitStatus, "%s", "cse_new", 1), lineExitError)
 	w.Advance(30 * time.Second)
@@ -194,7 +194,7 @@ func TestAFailedNewSessionsEventGivesTheCauseFromItsOwnDebugLog(t *testing.T) {
 		t.Fatalf("events %+v: want one", evs)
 	}
 	// The cause has a known remedy, which is the to-do.
-	if e := evs[0]; e.Text() != "Could not start (workspace not trusted): run 'claude' in the folder once to accept it." {
+	if e := evs[0]; e.Text() != "A new session could not start (workspace not trusted): run 'claude' in the folder once to accept it." {
 		t.Errorf("text: %q", e.Text())
 	}
 }
@@ -204,22 +204,22 @@ func TestAFailedNewSessionsEventGivesTheCauseFromItsOwnDebugLog(t *testing.T) {
 // the cause, and the debug log stays in the event's fields.
 func TestAFailedNewSessionWithoutACauseOfItsOwnGivesTheServicesLine(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
-	debug := filepath.Join(w.Layout.NestLogs("web"), "debug-cse_new.log")
+	w := newWorld(t, "2.1.350", nil)
+	debug := filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-cse_new.log")
 	w.appendLog(debug, "[DEBUG] starting", "[ERROR] Error: The model is overloaded.")
 	w.serviceLog(strings.Replace(lineExitStatus, "%s", "cse_new", 1), lineExitError)
 	w.Advance(30 * time.Second)
 	evs := w.EventsOf("session_open_failed")
-	if len(evs) != 1 || evs[0].Text() != "Could not start (The model is overloaded)." {
+	if len(evs) != 1 || evs[0].Text() != "A new session could not start (The model is overloaded)." {
 		t.Fatalf("events %+v", evs)
 	}
-	w2 := newWorld(t, "2.1.330", nil)
-	debug2 := filepath.Join(w2.Layout.NestLogs("web"), "debug-cse_new.log")
+	w2 := newWorld(t, "2.1.350", nil)
+	debug2 := filepath.Join(w2.Layout.ServiceLogs("folder", "web"), "debug-cse_new.log")
 	w2.appendLog(debug2, "[DEBUG] starting")
 	w2.serviceLog(strings.Replace(lineExitStatus, "%s", "cse_new", 1), lineExitError)
 	w2.Advance(30 * time.Second)
 	evs = w2.EventsOf("session_open_failed")
-	if want := "Could not start (Bridge session failed: Process exited with error)."; len(evs) != 1 || evs[0].Text() != want ||
+	if want := "A new session could not start (Bridge session failed: Process exited with error)."; len(evs) != 1 || evs[0].Text() != want ||
 		evs[0].Fields["log"] != debug2 {
 		t.Fatalf("events %+v, want the text %q and the debug log in its fields", evs, want)
 	}
@@ -229,14 +229,14 @@ func TestAFailedNewSessionWithoutACauseOfItsOwnGivesTheServicesLine(t *testing.T
 // cause.
 func TestAFailedOpenWithNoSessionNamedGivesTheServicesLineAsItsCause(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.serviceLog("[ERROR] Bridge session failed: working folder not found")
 	w.Advance(30 * time.Second)
 	evs := w.EventsOf("session_open_failed")
 	if len(evs) != 1 {
 		t.Fatalf("events %+v: want one", evs)
 	}
-	if e := evs[0]; e.Text() != "Could not start (Bridge session failed: working folder not found)." {
+	if e := evs[0]; e.Text() != "A new session could not start (Bridge session failed: working folder not found)." {
 		t.Fatalf("text %q", e.Text())
 	}
 }
@@ -248,10 +248,10 @@ func TestAFailedOpenWithNoSessionNamedGivesTheServicesLineAsItsCause(t *testing.
 // folder opens, as its rule says.
 func TestAtTheNextStartASessionWhoseRefusalIsInItsDebugLogIsArchived(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.Signal("web", "cse_old", "SessionStart", nil)
 	w.Advance(time.Hour)
-	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-cse_old.log"), lineRefused)
+	w.appendLog(filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-cse_old.log"), lineRefused)
 	// An exit no session explains stands for the one the earlier
 	// build raised for the refused resume.
 	w.serviceLog(lineExitError)

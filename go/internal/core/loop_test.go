@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
 )
 
 type pingArgs struct {
@@ -56,15 +57,12 @@ func TestDeclarationsHoldTheCoreAndEveryModule(t *testing.T) {
 		tools[tl.Name] = tl
 	}
 	for _, n := range []string{coredecl.ToolPropose, coredecl.ToolConfirm, coredecl.ToolReject} {
-		if !tools[n].EntryOnly {
-			t.Errorf("%s is not entry only", n)
+		if tools[n].EntryOnly != (n == coredecl.ToolPropose) || tools[n].OwnOnly == tools[n].EntryOnly {
+			t.Errorf("%s: %+v", n, tools[n])
 		}
 	}
 	if tools[coredecl.ToolConfirm].Confirm != decl.Asks || tools[coredecl.ToolPropose].Confirm != decl.Propose {
-		t.Error("confirm_change must always ask, propose_change confirms what it proposes")
-	}
-	if tools[coredecl.ToolCheckUpdate].EntryOnly {
-		t.Error("check_update is for every session")
+		t.Error("changes_confirm must always ask, changes_propose confirms what it proposes")
 	}
 }
 
@@ -202,10 +200,10 @@ func TestAFactHasOneWriter(t *testing.T) {
 	a := &testModule{name: "online"}
 	b := &testModule{name: "intruder"}
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, a, b)
-	a.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
-	b.c.Publish(facts.SetOnline("web", facts.Verdict{State: "down"}))
+	a.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "online"}))
+	b.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "down"}))
 	h.Settle()
-	if got := h.W.Facts().Online("web"); got.State != "online" {
+	if got := h.W.Facts().Online(ipc.Folder("web")); got.State != "online" {
 		t.Fatalf("verdict %+v", got)
 	}
 	if len(h.Logs.Find("core", "core.fact", "fact_writer", "")) != 1 {
@@ -261,19 +259,19 @@ func TestBusyIsTheOrOfItsSources(t *testing.T) {
 	m := &testModule{name: "sessions"}
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, m)
 	f := h.W.Facts()
-	if !f.Busy("web") {
+	if !f.Busy(ipc.Folder("web")) {
 		t.Fatal("with no source a folder counts as busy")
 	}
-	m.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
-	if f.Busy("web") {
+	m.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), false))
+	if f.Busy(ipc.Folder("web")) {
 		t.Fatal("the only source says idle")
 	}
-	m.c.Publish(facts.SetBusy(facts.BusyRuns, "web", true))
-	if !f.Busy("web") {
+	m.c.Publish(facts.SetBusy(facts.BusyRuns, ipc.Folder("web"), true))
+	if !f.Busy(ipc.Folder("web")) {
 		t.Fatal("a second source is busy")
 	}
-	m.c.Publish(facts.SetBusy(facts.BusyRuns, "web", false))
-	if f.Busy("web") || !f.Busy("other") {
+	m.c.Publish(facts.SetBusy(facts.BusyRuns, ipc.Folder("web"), false))
+	if f.Busy(ipc.Folder("web")) || !f.Busy(ipc.Folder("other")) {
 		t.Fatal("busy is per folder")
 	}
 }

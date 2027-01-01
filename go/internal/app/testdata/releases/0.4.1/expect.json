@@ -1,0 +1,2308 @@
+{
+  "note": "Counts and rows of the data that 0.4.1 left, and what the converters of this version make of them. Forms that no converter takes yet stay as they are; a later step changes the entry of its table or file.",
+  "tables": {
+    "backup_runs": {
+      "before": 1,
+      "after": 1,
+      "where": "trigger_kind = 'request'",
+      "row": {
+        "at": "1798387207150",
+        "bytes": "0",
+        "copied": "0",
+        "destination": "'/Users/you/backups'",
+        "files": "0",
+        "id": "1",
+        "manifest_sha256": "'2379cfed20f5d946f5b562e325c51186776aef30d852d3ae5ad0526cf3c43fe2'",
+        "message": "''",
+        "result": "'ok'",
+        "run_dir": "'studio/20261227T160007Z'",
+        "trigger_kind": "'request'"
+      }
+    },
+    "blocked_entries": {
+      "before": 1,
+      "after": 1,
+      "where": "reason = 'target_unknown'",
+      "row": {
+        "at": "1798387187430",
+        "bytes": "216",
+        "fact": "''",
+        "file": "'blk-562dc64b.json'",
+        "id": "'blk-562dc64b'",
+        "kind": "'message'",
+        "reason": "'target_unknown'",
+        "sender": "'nestbox'",
+        "size": "20",
+        "target": "'studio/nowhere'",
+        "truncated": "0"
+      }
+    },
+    "capabilities_had": {
+      "added": true,
+      "before": 0,
+      "after": 0
+    },
+    "capabilities_texts": {
+      "added": true,
+      "before": 0,
+      "after": 0
+    },
+    "changes": {
+      "before": 35,
+      "after": 35,
+      "where": "kind = 'direct_edit' AND state = 'pending'",
+      "row": {
+        "applied_at": "0",
+        "asked_by": "'unknown(0) (pid 0)'",
+        "confirmed_by": "''",
+        "content": "'{\"content\":\"schema = 1\\n# folders.toml: the folders nestbox keeps served, one [[folder]] entry each. A key left out takes its default; nestbox settings keys lists them.\\n\\n[[folder]]\\nshort = \\\"notes\\\"\\npath = \\\"/Users/you/notes\\\"\\n\\n[[folder]]\\nshort = \\\"web\\\"\\npath = \\\"/Users/you/web\\\"\\nsubscribe = [\\\"direct\\\", { do = \\\"deliver\\\", when = \\\"turn\\\" }]\\n\\n[[folder]]\\nshort = \\\"docs\\\"\\npath = \\\"/Users/you/docs\\\"\\n\\n[[folder]]\\nshort = \\\"api\\\"\\npath = \\\"/Users/you/api\\\"\\nsubscribe = [\\\"messages\\\", { kind = \\\"reply\\\" }, { do = \\\"notice\\\", from = \\\"web\\\", when = \\\"start\\\" }]\\n\\n[[folder]]\\nshort = \\\"mobile\\\"\\npath = \\\"/Users/you/mobile\\\"\\n\\n[[folder]]\\nshort = \\\"infra\\\"\\npath = \\\"/Users/you/infra\\\"\\n\\n[[folder]]\\nshort = \\\"data\\\"\\ncapacity = 3\\npath = \\\"/Users/you/data\\\"\\n\\n[[folder]]\\nshort = \\\"ops\\\"\\npath = \\\"/Users/you/ops\\\"\\n\\n[[folder]]\\nshort = \\\"blog\\\"\\npath = \\\"/Users/you/blog\\\"\\n\\n[[folder]]\\nshort = \\\"lab\\\"\\npath = \\\"/Users/you/lab\\\"\\nstate = \\\"disabled\\\"\\n\",\"file\":\"folders.toml\",\"hash\":\"aa628aa855ae9448\"}'",
+        "created_at": "1798387218310",
+        "decided_at": "0",
+        "description": "'Change chg-9CYD\nTarget: nestbox''s folders.toml\nChange: folders.toml: folder data: capacity: (absent) -\u003e 3\nSource: a direct edit\nTakes effect: at the service''s next restart, which nestbox arranges when the folder is idle\nRejecting restores the file; the edit is saved in /Users/you/Library/Application Support/nestbox/config/rejected.\n'",
+        "description_hash": "'b75a62644b6589299fdf292a9e5027cf3ac803634da6ea9f718d7e3cf6c23d31'",
+        "details": "'{\"changes\":[\"folders.toml: folder data: capacity: (absent) -\\u003e 3\"],\"keys\":[{\"folder\":\"data\",\"path\":\"capacity\",\"name\":\"folder.capacity\",\"old\":\"\",\"new\":\"3\"}],\"list\":{}}'",
+        "expires_at": "0",
+        "failures": "0",
+        "id": "'chg-9CYD'",
+        "kind": "'direct_edit'",
+        "lock": "'direct_edit:folders.toml'",
+        "needs_confirm": "1",
+        "new_value": "'3'",
+        "next_try_at": "0",
+        "old_value": "''",
+        "progress": "''",
+        "reason": "''",
+        "revert_of": "''",
+        "source": "'a direct edit'",
+        "state": "'pending'",
+        "statement": "'Keep your edit of nestbox''s folders.toml: folders.toml: folder data: capacity: (absent) -\u003e 3; it takes effect at the service''s next restart, which nestbox arranges when the folder is idle.\nAnswering no restores the file; the edit is saved in /Users/you/Library/Application Support/nestbox/config/rejected.'",
+        "target": "'nestbox''s folders.toml'"
+      },
+      "becomes": {
+        "content": "'{\"file\":\"folders.toml\",\"content\":\"schema = 2\\n# folders.toml: the folders nestbox keeps served, one [[folder]] entry each. A key left out takes its default; nestbox settings keys lists them.\\n\\n[[folder]]\\nshort = \\\"notes\\\"\\npath = \\\"/Users/you/notes\\\"\\n\\n[[folder]]\\nshort = \\\"web\\\"\\npath = \\\"/Users/you/web\\\"\\ndeliver = [{ from = \\\"docs\\\", kind = \\\"message\\\", session = \\\"web/1\\\", way = \\\"ask_first\\\" }, { way = \\\"ask_first\\\" }]\\n\\n[[folder]]\\nshort = \\\"docs\\\"\\npath = \\\"/Users/you/docs\\\"\\n\\n[[folder]]\\nshort = \\\"api\\\"\\npath = \\\"/Users/you/api\\\"\\ndeliver = [{ session = \\\"api/1\\\", way = \\\"ask_first\\\" }, { kind = \\\"reply\\\", way = \\\"ask_first\\\" }, { way = \\\"ask_first\\\" }]\\n\\n[[folder]]\\nshort = \\\"mobile\\\"\\npath = \\\"/Users/you/mobile\\\"\\n\\n[[folder]]\\nshort = \\\"infra\\\"\\npath = \\\"/Users/you/infra\\\"\\n\\n[[folder]]\\nshort = \\\"data\\\"\\ncapacity = 3\\npath = \\\"/Users/you/data\\\"\\n\\n[[folder]]\\nshort = \\\"ops\\\"\\npath = \\\"/Users/you/ops\\\"\\n\\n[[folder]]\\nshort = \\\"blog\\\"\\npath = \\\"/Users/you/blog\\\"\\n\\n[[folder]]\\nshort = \\\"lab\\\"\\npath = \\\"/Users/you/lab\\\"\\nstate = \\\"disabled\\\"\\n\",\"hash\":\"eec97e69f9cb863d\"}'",
+        "lock": "'[{\"file\":\"folders.toml\"}]'",
+        "folder": "''",
+        "what": "'folders.toml: folder data: capacity: (absent) -\u003e 3'",
+        "statement_hash": "'1fc4871a21bbf0ff6cd8135aee3c4cb7ab8bddef8999786f899655c507bba687'"
+      },
+      "also": [
+        {
+          "where": "lock = 'setting:host.toml::entry.extra_flags'",
+          "row": {
+            "applied_at": "1798387140283",
+            "asked_by": "'terminal (pid 35229)'",
+            "confirmed_by": "'terminal (pid 35229)'",
+            "content": "'{\"key\":\"entry.extra_flags\",\"value\":\"[\\\"--verbose\\\"]\"}'",
+            "created_at": "1798387140255",
+            "decided_at": "1798387140256",
+            "description": "'Change chg-94C3\nTarget: the entry\nChange: entry.extra_flags: add --verbose\nSource: terminal\nTakes effect: at the service''s next restart, which nestbox arranges when the folder is idle\n'",
+            "description_hash": "'a388650bbdc107322ba740257a55bd2729895bd63b03da556576521820212f7a'",
+            "details": "'{}'",
+            "expires_at": "1798473540255",
+            "failures": "0",
+            "id": "'chg-94C3'",
+            "kind": "'setting'",
+            "lock": "'setting:host.toml::entry.extra_flags'",
+            "needs_confirm": "1",
+            "new_value": "'[\"--verbose\"]'",
+            "next_try_at": "0",
+            "old_value": "'[]'",
+            "progress": "''",
+            "reason": "''",
+            "revert_of": "''",
+            "source": "'terminal'",
+            "state": "'applied'",
+            "statement": "'Set entry.extra_flags to [--verbose] at the service''s next restart, which nestbox arranges when the folder is idle (currently [])?'",
+            "target": "'the entry'"
+          },
+          "becomes": {
+            "content": "'{\"key\":\"entry.service.extra_flags\",\"value\":\"[\\\"--verbose\\\"]\"}'",
+            "lock": "'[{\"file\":\"host.toml\",\"key\":\"entry.service.extra_flags\"}]'",
+            "folder": "'entry'",
+            "what": "'entry.extra_flags: add --verbose'",
+            "statement_hash": "'4c96bf05afcf174fdf964fcddb2c878239d487b1a136c20124b3bda55ad67776'"
+          },
+          "where_after": "id = 'chg-94C3'",
+          "gone": [
+            "description",
+            "description_hash"
+          ]
+        },
+        {
+          "where": "lock = 'setting:host.toml::backup.schedule'",
+          "row": {
+            "applied_at": "1798387206903",
+            "asked_by": "'terminal (pid 49241)'",
+            "confirmed_by": "''",
+            "content": "'{\"key\":\"backup.schedule\",\"value\":\"\\\"+3:30\\\"\"}'",
+            "created_at": "1798387206872",
+            "decided_at": "1798387206872",
+            "description": "'Change chg-EVQP\nTarget: the host\nChange: backup.schedule: 03:30 -\u003e +3:30\nSource: terminal\nTakes effect: now\n'",
+            "description_hash": "'b1003a71e04b23e3838ff50a3761865b52941466bed534cb488de5cf6cd7efc2'",
+            "details": "'{}'",
+            "expires_at": "0",
+            "failures": "0",
+            "id": "'chg-EVQP'",
+            "kind": "'setting'",
+            "lock": "'setting:host.toml::backup.schedule'",
+            "needs_confirm": "0",
+            "new_value": "'\"+3:30\"'",
+            "next_try_at": "0",
+            "old_value": "'\"03:30\"'",
+            "progress": "''",
+            "reason": "''",
+            "revert_of": "''",
+            "source": "'terminal'",
+            "state": "'applied'",
+            "statement": "'Set backup.schedule to +3:30 now (currently 03:30)?'",
+            "target": "'the host'"
+          },
+          "becomes": {
+            "content": "'{\"key\":\"backup.schedule\",\"value\":\"\\\"03:30\\\"\"}'",
+            "new_value": "'\"03:30\"'",
+            "lock": "'[{\"file\":\"host.toml\",\"key\":\"backup.schedule\"}]'",
+            "folder": "''",
+            "what": "'backup.schedule: 03:30 -\u003e +3:30'",
+            "statement_hash": "'44339fd30424d0d698f711f0f52013e155067a59d498629265fb3ea93a4feeae'"
+          },
+          "where_after": "id = 'chg-EVQP'",
+          "gone": [
+            "description",
+            "description_hash"
+          ]
+        },
+        {
+          "where": "id = 'chg-DN4G'",
+          "row": {
+            "description": "'Change chg-DN4G\nTarget: the host\nChange: defaults.capacity: - -\u003e 3\nSource: studio/entry/2\nTakes effect: at the service''s next restart, which nestbox arranges when the folder is idle\nRead other sessions'' messages in the turn that asked: no\n'",
+            "description_hash": "'3590530df696351f8f20944c088e85096f745df5b8d3afdf974f3ad224581417'",
+            "statement": "'Set defaults.capacity from unset to 3 for the host at the service''s next restart, which nestbox arranges when the folder is idle.'",
+            "state": "'pending'",
+            "source": "'studio/entry/2'"
+          },
+          "becomes": {
+            "what": "'defaults.capacity: - -\u003e 3'",
+            "statement": "'Change chg-DN4G\nTarget: the host\nChange: defaults.capacity: - -\u003e 3\nSource: studio/entry/2\nTakes effect: at the service''s next restart, which nestbox arranges when the folder is idle\nRead other sessions'' messages in the turn that asked: no'",
+            "statement_hash": "'abe316eb7e1dd05eaa02abc2c01b0d22c1213b685c7507e441393f5cd2f556cd'"
+          },
+          "gone": [
+            "description",
+            "description_hash"
+          ]
+        }
+      ],
+      "gone": [
+        "description",
+        "description_hash"
+      ]
+    },
+    "changes_applies": {
+      "before": 0,
+      "after": 0
+    },
+    "changes_fallen": {
+      "before": 0,
+      "after": 0
+    },
+    "changes_snapshots": {
+      "before": 26,
+      "after": 26,
+      "where": "rowid = (SELECT max(rowid) FROM changes_snapshots WHERE file = 'host.toml')",
+      "row": {
+        "change_id": "'chg-63VM'",
+        "confirmed_at": "'2026-12-27T16:00:13.294661Z'",
+        "content": "'schema = 1\n# host.toml: this host''s nestbox settings and the host entry''s start options. A key left out takes its default; nestbox settings keys lists them.\n\n# my host\n[entry]\nextra_flags = [\"--verbose\"]\nsubscribe = [\"messages\", { at = \"18:00\", from = \"notes\" }, { when = \"start\" }, { do = \"notice\" }, { code = \"disk_low\", kind = \"event\", when = \"start\" }]\n\n[defaults]\nsubscribe = [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }]\n\n[inbox]\nwaiting_notice_after = \"12h\" # twice a day\nclaim_warn_after = \"6h\"\n\n[log]\ndebug = [\"claudever\", \"selfupdate\", \"folder:web\"]\n\n[backup]\ndestination = \"/Users/you/backups\"\nschedule = \"+3:30\"\n'",
+        "file": "'host.toml'"
+      },
+      "becomes": {
+        "content": "'schema = 2\n# host.toml: this host''s nestbox settings and the host entry''s start options. A key left out takes its default; nestbox settings keys lists them.\n\n# my host\n[entry]\nservice.extra_flags = [\"--verbose\"]\ndeliver = [{ from = \"notes\", way = \"ask_first\" }, { way = \"ask_first\" }]\n\n[defaults]\ndeliver = [{ from = \"docs\", kind = \"message\", label = \"build\", way = \"ask_first\" }, { way = \"ask_first\" }]\n\n[inbox]\n# waiting_notice_after = \"12h\" # twice a day\n# claim_warn_after = \"6h\"\n\n[log]\ndebug = [\"versions\", \"folder:web\"]\n\n[backup]\ndestination = \"/Users/you/backups\"\nschedule = \"03:30\"\n'"
+      }
+    },
+    "claudever_state": {
+      "removed": true,
+      "before": 1,
+      "after": 0,
+      "where": "id = 1",
+      "row": {
+        "active": "'2.1.330'",
+        "channel": "'latest'",
+        "failing_since": "0",
+        "id": "1",
+        "last_check_at": "1798387227048",
+        "last_found": "'2.1.330'",
+        "last_outcome": "'up_to_date'",
+        "last_success_at": "1798387227048",
+        "previous": "'2.1.329'",
+        "rollout": "'{\"version\":\"2.1.332\",\"previous\":\"2.1.330\",\"stage\":\"canary\",\"waiting\":\"0001-01-01T00:00:00Z\",\"started_at\":\"2026-12-27T16:00:28Z\"}'"
+      }
+    },
+    "claudever_versions": {
+      "removed": true,
+      "before": 6,
+      "after": 0,
+      "where": "version = '2.1.332'",
+      "row": {
+        "asked": "0",
+        "asked_now": "0",
+        "held_by": "''",
+        "ran_here": "1",
+        "reason": "''",
+        "sha256": "'bb32'",
+        "state": "'canary'",
+        "verified_at": "1798387228567",
+        "version": "'2.1.332'"
+      }
+    },
+    "events": {
+      "before": 14,
+      "after": 14,
+      "where": "id = 10",
+      "row": {
+        "code": "'account_changed'",
+        "content_key": "''",
+        "dedupe_key": "'[\"account_changed\",\"studio\",\"\",\"\"]'",
+        "ended_at": "-62135596800000",
+        "fields": "'{\"host\":\"studio\"}'",
+        "folder": "''",
+        "held": "0",
+        "host": "'studio'",
+        "id": "10",
+        "kind": "'action'",
+        "marked_by": "''",
+        "shown": "0",
+        "started_at": "1798387224499",
+        "state": "'open'",
+        "todo": "'If intended, acknowledge this; otherwise run ''nestbox login renew'' to log in again.'",
+        "updated_at": "1798387228375",
+        "what": "'Logged in to a different account; the services use it from their next start.'"
+      },
+      "becomes": {
+        "end_handed_out": "0",
+        "opening_handed_out": "1"
+      },
+      "gone": [
+        "shown"
+      ],
+      "also": [
+        {
+          "where": "id = 1",
+          "row": {
+            "code": "'nestbox_damaged'",
+            "content_key": "'0.4.1'",
+            "dedupe_key": "'[\"nestbox_damaged\",\"studio\",\"\",\"0.4.1\"]'",
+            "ended_at": "1798387138172",
+            "fields": "'{\"version\":\"0.4.1\",\"why\":\"missing, and no SHA-256 is recorded to fetch it again\"}'",
+            "folder": "''",
+            "held": "0",
+            "host": "'studio'",
+            "id": "1",
+            "kind": "'action'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387138037",
+            "state": "'resolved'",
+            "todo": "'If this stays, download nestbox again and run its ''install''.'",
+            "updated_at": "1798387138037",
+            "what": "'nestbox 0.4.1''s executable is damaged (missing, and no SHA-256 is recorded to fetch it again) and its repair is retried.'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'closed'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 5",
+          "row": {
+            "code": "'unconfirmed_change_detected'",
+            "content_key": "'direct_edit:folders.toml'",
+            "dedupe_key": "'[\"unconfirmed_change_detected\",\"studio\",\"\",\"direct_edit:folders.toml\"]'",
+            "ended_at": "1798387214001",
+            "fields": "'{\"change\":\"chg-XYMG\",\"file\":\"folders.toml\"}'",
+            "folder": "''",
+            "held": "0",
+            "host": "'studio'",
+            "id": "5",
+            "kind": "'action'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387213306",
+            "state": "'resolved'",
+            "todo": "'Run ''nestbox changes confirm chg-XYMG'' to keep the edit, or ''nestbox changes reject chg-XYMG'' to put the file back.'",
+            "updated_at": "1798387213306",
+            "what": "'folders.toml was edited by hand and waits as chg-XYMG.'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'closed'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 8",
+          "row": {
+            "code": "'hook_broken'",
+            "content_key": "''",
+            "dedupe_key": "'[\"hook_broken\",\"studio\",\"web\",\"\"]'",
+            "ended_at": "1798387224096",
+            "fields": "''",
+            "folder": "'web'",
+            "held": "1",
+            "host": "'studio'",
+            "id": "8",
+            "kind": "'action'",
+            "marked_by": "'terminal'",
+            "shown": "0",
+            "started_at": "1798387223412",
+            "state": "'acknowledged'",
+            "todo": "''",
+            "updated_at": "1798387223412",
+            "what": "'The hook program of web does not answer.'"
+          },
+          "becomes": {
+            "end_handed_out": "0",
+            "opening_handed_out": "1"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 3",
+          "row": {
+            "code": "'message_rejected'",
+            "content_key": "'01MAW3NFQ69F560XHJ1DC1SNVZ'",
+            "dedupe_key": "'[\"message_rejected\",\"studio\",\"\",\"01MAW3NFQ69F560XHJ1DC1SNVZ\"]'",
+            "ended_at": "1798387187454",
+            "fields": "'{\"content_id\":\"blk-562dc64b\",\"reason\":\"target_unknown\",\"sender\":\"nestbox\",\"size\":\"20\",\"target\":\"studio/nowhere\",\"time\":\"2026-12-27T15:59:47Z\"}'",
+            "folder": "''",
+            "held": "0",
+            "host": "'studio'",
+            "id": "3",
+            "kind": "'record'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387187454",
+            "state": "'resolved'",
+            "todo": "''",
+            "updated_at": "1798387187454",
+            "what": "'Message from nestbox to studio/nowhere refused (target_unknown).'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'record'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 4",
+          "row": {
+            "code": "'change_refused'",
+            "content_key": "''",
+            "dedupe_key": "'[\"change_refused\",\"studio\",\"entry\",\"\"]'",
+            "ended_at": "1798387208738",
+            "fields": "'{\"caller\":\"tool\",\"kind\":\"restore\",\"message\":\"A restore is proposed with nestbox backup restore, which finds the backed-up files first.\",\"reason\":\"restore_unplanned\",\"session\":\"cse_fake35245_1798387140307229000\",\"subject\":\"A change of kind restore\"}'",
+            "folder": "'entry'",
+            "held": "0",
+            "host": "'studio'",
+            "id": "4",
+            "kind": "'record'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387208738",
+            "state": "'resolved'",
+            "todo": "''",
+            "updated_at": "1798387208738",
+            "what": "'A change of kind restore refused for session cse_fake35245_1798387140307229000 (restore_unplanned).'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'record'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 9",
+          "row": {
+            "code": "'folder_recovered'",
+            "content_key": "''",
+            "dedupe_key": "'[\"folder_recovered\",\"studio\",\"notes\",\"\"]'",
+            "ended_at": "1798387223415",
+            "fields": "''",
+            "folder": "'notes'",
+            "held": "0",
+            "host": "'studio'",
+            "id": "9",
+            "kind": "'record'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387223415",
+            "state": "'resolved'",
+            "todo": "''",
+            "updated_at": "1798387223415",
+            "what": "'notes is online again.'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'record'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 11",
+          "row": {
+            "code": "'nestbox_rolled_back'",
+            "content_key": "'sw-20261227T160027Z-0.5.0'",
+            "dedupe_key": "'[\"nestbox_rolled_back\",\"studio\",\"\",\"sw-20261227T160027Z-0.5.0\"]'",
+            "ended_at": "1798387228305",
+            "fields": "'{\"detail\":\"convert: no space left on device\",\"from\":\"0.4.1\",\"version\":\"0.5.0\"}'",
+            "folder": "''",
+            "held": "0",
+            "host": "'studio'",
+            "id": "11",
+            "kind": "'record'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387228305",
+            "state": "'resolved'",
+            "todo": "''",
+            "updated_at": "1798387228305",
+            "what": "'nestbox 0.5.0 could not take over (convert: no space left on device); nestbox 0.4.1 runs again.'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'record'"
+          },
+          "gone": [
+            "shown"
+          ]
+        }
+      ]
+    },
+    "extensions_installed": {
+      "added": true,
+      "before": 0,
+      "after": 5,
+      "where": "name = 'relay'",
+      "row": {
+        "name": "'relay'",
+        "revision": "1",
+        "built_from": "0",
+        "source_kind": "'folder'",
+        "source": "'/Users/you/src/relay'",
+        "version": "''",
+        "previous_version": "''",
+        "environment": "''",
+        "previous_environment": "''",
+        "added_at": "1798387195050",
+        "manifest": "'{\"interface\":1,\"messages\":{\"subscribe\":[{\"kind\":\"message\",\"run\":[\"./src/take.sh\"],\"timeout\":\"1m0s\"},{\"kind\":\"reply\",\"run\":[\"./src/take.sh\"]},{\"kind\":\"status\",\"run\":[\"./src/take.sh\"]}]}}'",
+        "credential": "'a8ae6e6ee929abea3afcfc5258c8ccd6f85273e0d4626d26c7279f3250f77c8e'",
+        "choices": "'{\"settings\":{\"dir\":\"/Users/you/relay\"},\"sessions\":{},\"messages\":{\"folders\":[\"entry\",\"notes\",\"web\"],\"handling\":\"data\",\"senders\":{\"all\":true,\"folders\":[]},\"events\":{}},\"service\":null,\"health\":{\"every\":\"look\"},\"report\":{\"on\":true,\"every\":\"1h\"}}'",
+        "failure": "'the script cannot take it'",
+        "unread": "''",
+        "unsettled": "''"
+      },
+      "also": [
+        {
+          "where": "name = 'mail'",
+          "row": {
+            "name": "'mail'",
+            "revision": "1",
+            "built_from": "0",
+            "source_kind": "'git'",
+            "source": "'https://git.example/nestbox-mail'",
+            "version": "'1.1.0'",
+            "previous_version": "'1.0.0'",
+            "environment": "'pip'",
+            "previous_environment": "'uv'",
+            "added_at": "1798383600000",
+            "manifest": "'{\"interface\": 1, \"name\": \"mail\", \"version\": \"1.1.0\", \"brief\": \"look into a mailbox\", \"settings\": [{\"key\": \"box\", \"ask\": \"Mailbox\"}], \"environment\": [{\"name\": \"uv\", \"needs\": [\"uv\"]}, {\"name\": \"pip\"}], \"commands\": [{\"name\": \"fetch\", \"kind\": \"action\", \"brief\": \"fetch the mail\", \"run\": [\"sh\", \"./mail.sh\"]}, {\"name\": \"drop\", \"kind\": \"action\", \"brief\": \"drop a mail\", \"run\": [\"sh\", \"./mail.sh\"]}], \"report\": {\"every\": \"live\", \"run\": [\"sh\", \"./mail.sh\"]}}\n'",
+            "credential": "''",
+            "choices": "'{\"settings\":{\"box\":\"in\"},\"sessions\":{\"drop\":{\"all\":true,\"folders\":[]},\"fetch\":{\"all\":false,\"folders\":[\"web\"]}},\"service\":null,\"health\":{\"every\":\"look\"},\"report\":{\"on\":true,\"every\":\"live\"}}'",
+            "failure": "''",
+            "unread": "''",
+            "unsettled": "''"
+          }
+        },
+        {
+          "where": "name = 'desk'",
+          "row": {
+            "name": "'desk'",
+            "revision": "1",
+            "built_from": "0",
+            "source_kind": "'folder'",
+            "source": "'/Users/you/src/desk'",
+            "version": "''",
+            "previous_version": "''",
+            "environment": "''",
+            "previous_environment": "''",
+            "added_at": "1798384200000",
+            "manifest": "'{\"interface\":1,\"messages\":{\"subscribe\":[{\"kind\":\"message\",\"label\":[\"desk\"],\"run\":[\"./take.sh\"]}]}}'",
+            "credential": "''",
+            "choices": "'{\"settings\":{},\"sessions\":{},\"messages\":{\"folders\":[\"docs\"],\"handling\":\"task\",\"task\":\"Sort it into the list.\",\"senders\":{\"all\":false,\"folders\":[\"docs\",\"web\"]},\"events\":{}},\"service\":null,\"health\":{\"every\":\"look\"}}'",
+            "failure": "''",
+            "unread": "''",
+            "unsettled": "''"
+          }
+        },
+        {
+          "where": "name = 'undone'",
+          "row": {
+            "name": "'undone'",
+            "revision": "1",
+            "built_from": "0",
+            "source_kind": "'git'",
+            "source": "'https://git.example/nestbox-undone'",
+            "version": "'2.0.0'",
+            "previous_version": "'1.9.0'",
+            "environment": "''",
+            "previous_environment": "''",
+            "added_at": "1798384800000",
+            "manifest": "''",
+            "credential": "''",
+            "choices": "'{\"settings\":{},\"sessions\":{},\"service\":null,\"health\":{\"every\":\"look\"}}'",
+            "failure": "''",
+            "unread": "''",
+            "unsettled": "'before'"
+          }
+        },
+        {
+          "where": "name = 'torn'",
+          "row": {
+            "name": "'torn'",
+            "revision": "1",
+            "built_from": "0",
+            "source_kind": "''",
+            "source": "''",
+            "version": "''",
+            "previous_version": "''",
+            "environment": "''",
+            "previous_environment": "''",
+            "added_at": "0",
+            "manifest": "''",
+            "credential": "''",
+            "choices": "'{\"settings\":{},\"sessions\":{},\"service\":null,\"health\":{\"every\":\"look\"}}'",
+            "failure": "''",
+            "unsettled": "''"
+          }
+        }
+      ]
+    },
+    "extensions_targets": {
+      "added": true,
+      "before": 0,
+      "after": 0
+    },
+    "folders_host_names": {
+      "before": 1,
+      "after": 1,
+      "where": "current = 1",
+      "row": {
+        "current": "1",
+        "name": "'studio'",
+        "since": "1798387137984"
+      }
+    },
+    "folders_names": {
+      "before": 11,
+      "after": 11,
+      "where": "short = 'web'",
+      "row": {
+        "path": "'/Users/you/web'",
+        "short": "'web'",
+        "since": "1798387144777",
+        "state": "'used'"
+      }
+    },
+    "folders_trust": {
+      "before": 10,
+      "after": 10,
+      "where": "key LIKE '%/web'",
+      "row": {
+        "covers_home": "0",
+        "folders": "'[\"web\"]'",
+        "key": "'/Users/you/web'",
+        "predates": "0",
+        "revoke_failed": "0",
+        "since": "1798387144814"
+      }
+    },
+    "holds": {
+      "before": 1,
+      "after": 1,
+      "where": "folder = 'infra'",
+      "row": {
+        "folder": "'infra'",
+        "module": "'claudever'",
+        "reason": "'claude_unavailable'",
+        "since": "1798387228567"
+      },
+      "becomes": {
+        "module": "'versions'",
+        "service_kind": "'folder'",
+        "service_name": "'infra'"
+      },
+      "where_after": "service_kind = 'folder' AND service_name = 'infra'",
+      "gone": [
+        "folder"
+      ]
+    },
+    "inbox_history": {
+      "before": 16,
+      "after": 16,
+      "where": "msg_id = (SELECT id FROM inbox_messages WHERE body = 'retry')",
+      "row": {
+        "claimed_at": "0",
+        "claimed_by": "''",
+        "msg_id": "'msg-01MAW3NQENEZM40J2XTMZEFRAR'",
+        "notices": "''",
+        "read_by": "''",
+        "state": "'unread'",
+        "state_changed_at": "1798387195349",
+        "steps": "'[{\"at\":\"2026-12-27T15:59:55.349963Z\",\"what\":\"written\",\"by\":\"studio/web/1\",\"state\":\"unread\"}]'",
+        "target_removed": "0",
+        "unread_since": "1798387195349"
+      },
+      "becomes": {
+        "answered": "0",
+        "ended_at": "0",
+        "looked": "''",
+        "remote": "''",
+        "session": "''",
+        "told": "'unread'",
+        "unclaimed": "''",
+        "unclaimed_session": "''",
+        "unclaimed_since": "0"
+      },
+      "gone": [
+        "claimed_at",
+        "claimed_by",
+        "read_by"
+      ]
+    },
+    "inbox_items": {
+      "added": true,
+      "before": 0,
+      "after": 0
+    },
+    "inbox_messages": {
+      "before": 16,
+      "after": 16,
+      "where": "body = 'retry'",
+      "row": {
+        "body": "'retry'",
+        "created_at": "1798387195349",
+        "ended": "''",
+        "event": "''",
+        "expires_at": "1798991995349",
+        "id": "'msg-01MAW3NQENEZM40J2XTMZEFRAR'",
+        "kind": "'message'",
+        "labels": "''",
+        "reply_to": "''",
+        "schema": "1",
+        "source_address": "'studio/web/1'",
+        "source_folder": "'web'",
+        "source_id": "'cse_fake36469_1798387144842183000'",
+        "source_msg_id": "''",
+        "source_type": "'session'",
+        "target_address": "'extension:relay'",
+        "target_folder": "''",
+        "target_session": "''",
+        "target_type": "'extension'"
+      },
+      "becomes": {
+        "group_name": "''",
+        "handling": "''",
+        "organization": "''",
+        "sender": "''",
+        "target_via": "''",
+        "title": "''",
+        "via": "''"
+      }
+    },
+    "inbox_progress": {
+      "before": 1,
+      "after": 1,
+      "where": "receiver = 'extension:relay'",
+      "row": {
+        "faults": "0",
+        "kind": "'item'",
+        "last_at": "1798387195364",
+        "msg_id": "'msg-01MAW3NQENEZM40J2XTMZEFRAR'",
+        "next_at": "1798387255364",
+        "receiver": "'extension:relay'",
+        "result": "'not now'",
+        "tries": "1"
+      },
+      "becomes": {
+        "one_line": "0",
+        "opened": "0"
+      }
+    },
+    "inbox_subscriptions": {
+      "removed": true,
+      "before": 10,
+      "after": 0,
+      "where": "session = (SELECT id FROM sessions WHERE address = 'studio/web/1') AND pos = 1",
+      "row": {
+        "item": "'{\"from\":\"docs\",\"kind\":\"message\"}'",
+        "pos": "1",
+        "session": "'cse_fake36469_1798387144842183000'"
+      }
+    },
+    "inbox_told": {
+      "added": true,
+      "before": 0,
+      "after": 0
+    },
+    "launch_files": {
+      "before": 11,
+      "after": 11,
+      "where": "folder = 'web'",
+      "row": {
+        "content": "X'7B0A20202264697361626C65416C6C486F6F6B73223A2066616C73652C0A202022656E61626C6564506C7567696E73223A207B0A20202020226E657374626F7840696E6C696E65223A20747275650A20207D2C0A202022656E76223A207B0A2020202022434C415544455F434F44455F504C5547494E5F44495253223A20222F55736572732F796F752F4C6962726172792F4170706C69636174696F6E20537570706F72742F6E657374626F782F76657273696F6E732F6E657374626F782F302E342E312F706C7567696E222C0A202020202244495341424C455F4155544F55504441544552223A202231222C0A202020202244495341424C455F55504441544553223A202231222C0A2020202022464F5243455F4155544F5550444154455F504C5547494E53223A202231222C0A20202020224E455354424F585F524F4C45223A2022666F6C646572220A20207D2C0A2020227065726D697373696F6E73223A207B0A2020202022616C6C6F77223A205B0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F6261636B75705F6E6F77222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F626C6F636B65645F6C697374222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F636865636B5F757064617465222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F6576656E745F61636B222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F6576656E74735F6C697374222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F6578745F2A222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F666F6C646572735F686973746F7279222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F696E626F785F636C61696D222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F696E626F785F6C697374222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F696E626F785F6D61726B222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F696E626F785F72656164222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F696E626F785F726561737369676E222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F696E626F785F737562736372696265222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F696E626F785F756E737562736372696265222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F6C6973745F73657373696F6E73222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F70726F706F73655F6368616E6765222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F72656A6563745F6368616E6765222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F72656E65775F6C6F67696E5F636F6465222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F72656E65775F6C6F67696E5F7374617274222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F7265706C79222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F726573746172745F666F6C646572222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F7365617263685F73657373696F6E73222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F73656E64222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F73656E745F737461747573222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F73657373696F6E735F686973746F7279222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F73686F775F73657474696E6773222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F737461747573222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F7573616765222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F75736167655F686973746F7279222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F77686F616D69220A202020205D2C0A202020202264656E79223A205B0A2020202020202252656164282F2F55736572732F796F752F2E636C617564652F2E63726564656E7469616C732E6A736F6E29222C0A2020202020202252656164282F2F55736572732F796F752F4C6962726172792F4170706C69636174696F6E20537570706F72742F6E657374626F782F736563726574732F2A2A29222C0A2020202020202245646974282F2F55736572732F796F752F4C6962726172792F4170706C69636174696F6E20537570706F72742F6E657374626F782F2A2A29220A202020205D0A20207D0A7D0A'",
+        "folder": "'web'"
+      },
+      "becomes": {
+        "service_kind": "'folder'",
+        "service_name": "'web'"
+      },
+      "where_after": "service_kind = 'folder' AND service_name = 'web'",
+      "gone": [
+        "folder"
+      ]
+    },
+    "login_accounts": {
+      "before": 2,
+      "after": 2,
+      "where": "email = 'sam@example.com'",
+      "row": {
+        "account": "'e302c5cbbdd7dd2e48f45fffa8b85a5f78797f68b64a0a2e65bb1ed979f85ba2'",
+        "email": "'sam@example.com'",
+        "organization": "''",
+        "read_at": "1798387228375"
+      }
+    },
+    "login_reads": {
+      "before": 2,
+      "after": 2,
+      "where": "id = 2",
+      "row": {
+        "account_changed": "1",
+        "earlier": "0",
+        "email_hash": "'cd25a6171969f2a3c6e35c7667e3908ef1bd2424241db04411a0eec454ca6c16'",
+        "id": "2",
+        "later": "0",
+        "method": "'claude.ai'",
+        "org_hash": "'c24787a75cb363e4bc33871cff23a407c2dc0db631898c35b4604a833bfab5f8'",
+        "read_at": "1798387228375",
+        "state": "'valid'"
+      },
+      "becomes": {
+        "login": "'default'"
+      }
+    },
+    "online_daily": {
+      "before": 11,
+      "after": 11,
+      "where": "folder = 'web'",
+      "row": {
+        "day": "'2026-12-27'",
+        "day_end": "1798416000000",
+        "day_start": "1798329600000",
+        "flushed_at": "1798387228355",
+        "folder": "'web'",
+        "offline_ms": "2031",
+        "restarts": "1",
+        "unobserved_ms": "2019",
+        "unplanned": "1",
+        "versions": "'[\"2.1.330\"]'"
+      }
+    },
+    "online_runtime": {
+      "before": 11,
+      "after": 11,
+      "where": "folder = 'web'",
+      "row": {
+        "cut_from": "0",
+        "env_id": "'env_fake'",
+        "first_enable_done": "0",
+        "folder": "'web'",
+        "last_restart_at": "1798387224448",
+        "last_restart_by": "''",
+        "last_restart_reason": "'exited'",
+        "limited": "0",
+        "new_computer": "0",
+        "pending": "''",
+        "pending_by": "''",
+        "pid": "51961",
+        "reason": "''",
+        "seen": "1798387225690",
+        "state": "'online'",
+        "version": "'2.1.330'"
+      },
+      "becomes": {
+        "account_waits": "0",
+        "organization": "''"
+      }
+    },
+    "online_states": {
+      "before": 57,
+      "after": 57,
+      "where": "id = (SELECT min(id) FROM online_states WHERE folder = 'web')",
+      "row": {
+        "at": "1798387144842",
+        "folder": "'web'",
+        "id": "8",
+        "reason": "'stopped'",
+        "state": "'down'"
+      }
+    },
+    "reports_host": {
+      "before": 1,
+      "after": 1,
+      "where": "1 = 1",
+      "row": {
+        "id": "'44ee388f6e036bbaf2606bd5485d55de'"
+      }
+    },
+    "reports_progress": {
+      "before": 1,
+      "after": 1,
+      "where": "extension = 'relay'",
+      "row": {
+        "began": "1797782395050",
+        "due": "0",
+        "extension": "'relay'",
+        "next": "1798387255202",
+        "reason": "'the receiver does not answer'",
+        "taken": "0",
+        "tokens": "1797778800000",
+        "tries": "1",
+        "until": "1797782395000"
+      }
+    },
+    "schema": {
+      "before": 17,
+      "after": 18,
+      "where": "module = 'inbox'",
+      "row": {
+        "min_reader": "1",
+        "module": "'inbox'",
+        "version": "2",
+        "written_by": "'0.4.0'"
+      },
+      "becomes": {
+        "min_reader": "2",
+        "version": "7",
+        "written_by": "'0.5.0'"
+      }
+    },
+    "selfupdate_state": {
+      "removed": true,
+      "before": 1,
+      "after": 0,
+      "where": "id = 1",
+      "row": {
+        "failing_since": "0",
+        "forced": "'0.5.0'",
+        "forced_by": "'{\"type\":\"session\",\"folder\":\"entry\",\"session\":\"cse_fake34760_1798387139529262000\",\"address\":\"studio/entry/1\",\"before\":{\"forced\":\"0.4.1\",\"opts\":{\"now\":true,\"no_trial\":true}}}'",
+        "forced_no_trial": "0",
+        "forced_now": "1",
+        "id": "1",
+        "keeper_wait_since": "0",
+        "last_check_at": "1798387227",
+        "last_found": "'0.5.0'",
+        "last_outcome": "'waiting'",
+        "last_success_at": "1798387227",
+        "prev_warden": "'0.4.0'",
+        "previous_bin": "''",
+        "switch_told": "'sw-20261227T160027Z-0.5.0'",
+        "updated_at": "0",
+        "waiting": "'0.5.0 0.5.0'",
+        "warden_version": "'0.4.1'"
+      }
+    },
+    "selfupdate_versions": {
+      "removed": true,
+      "before": 4,
+      "after": 0,
+      "where": "version = '0.4.1'",
+      "row": {
+        "placed_at": "1798387138",
+        "reason": "''",
+        "sha256": "'58c8dd5afb37639d75aaeb1149a8d4b1c9c02225804e319f4ff81367ec3e2249'",
+        "state": "'placed'",
+        "version": "'0.4.1'"
+      }
+    },
+    "services": {
+      "added": true,
+      "before": 0,
+      "after": 0
+    },
+    "sessions": {
+      "before": 16,
+      "after": 16,
+      "where": "address = 'studio/web/1'",
+      "row": {
+        "activity": "'idle'",
+        "address": "'studio/web/1'",
+        "created": "1798387144857",
+        "ended": "0",
+        "folder": "'web'",
+        "id": "'cse_fake36469_1798387144842183000'",
+        "kind": "'service'",
+        "last_signal": "'Stop'",
+        "last_signal_at": "1798387195431",
+        "local_id": "'a1ec10ce-05bc-8143-53be-b04bad1e637b'",
+        "model": "''",
+        "seq": "1",
+        "state": "'active'",
+        "title": "''",
+        "titled": "0",
+        "track": "'{\"Activity\":\"idle\",\"Since\":\"2026-12-27T15:59:55.431365Z\",\"LastSignal\":\"Stop\",\"LastSignalAt\":\"2026-12-27T15:59:55.431365Z\",\"Tasks\":null,\"Turns\":8,\"FirstTurnAt\":\"2026-12-27T15:59:43.884429Z\",\"Context\":null,\"ContextFor\":\"2026-12-27T15:59:55.416382Z\",\"ActivityAt\":\"2026-12-27T15:59:55.431365Z\",\"ActivityBy\":\"Stop\",\"PromptAt\":\"2026-12-27T15:59:55.416382Z\",\"RunEndedAt\":\"2026-12-27T16:00:24.448041Z\",\"SaidAt\":\"2026-12-27T15:59:55.416382Z\",\"HeardAt\":\"2026-12-27T15:59:55.416382Z\"}'",
+        "transcript": "''",
+        "updated": "1798387224657"
+      },
+      "becomes": {
+        "organization": "''"
+      },
+      "also": [
+        {
+          "where": "address = 'studio/web/2'",
+          "row": {
+            "activity": "'turn'",
+            "address": "'studio/web/2'",
+            "created": "1798387225606",
+            "ended": "0",
+            "folder": "'web'",
+            "id": "'cse_fake51961_1798387224484988000'",
+            "kind": "'service'",
+            "last_signal": "'UserPromptSubmit'",
+            "last_signal_at": "1798387225676",
+            "local_id": "'local-web-2'",
+            "model": "''",
+            "seq": "2",
+            "state": "'active'",
+            "title": "''",
+            "titled": "0",
+            "track": "'{\"Activity\":\"turn\",\"Since\":\"2026-12-27T16:00:25.676826Z\",\"LastSignal\":\"UserPromptSubmit\",\"LastSignalAt\":\"2026-12-27T16:00:25.676826Z\",\"Tasks\":null,\"Turns\":1,\"FirstTurnAt\":\"2026-12-27T16:00:25.676826Z\",\"Context\":null,\"ContextFor\":\"0001-01-01T00:00:00Z\",\"ActivityAt\":\"2026-12-27T16:00:25.676826Z\",\"ActivityBy\":\"UserPromptSubmit\",\"PromptAt\":\"2026-12-27T16:00:25.676826Z\",\"SaidAt\":\"2026-12-27T16:00:25.676826Z\",\"HeardAt\":\"2026-12-27T16:00:25.676826Z\"}'",
+            "transcript": "''",
+            "updated": "1798387225676"
+          },
+          "becomes": {
+            "activity": "'working'",
+            "organization": "''",
+            "track": "'{\"Activity\":\"working\",\"Since\":\"2026-12-27T16:00:25.676826Z\",\"LastSignal\":\"UserPromptSubmit\",\"LastSignalAt\":\"2026-12-27T16:00:25.676826Z\",\"Tasks\":null,\"Turns\":1,\"FirstTurnAt\":\"2026-12-27T16:00:25.676826Z\",\"Context\":null,\"ContextFor\":\"0001-01-01T00:00:00Z\",\"ActivityAt\":\"2026-12-27T16:00:25.676826Z\",\"ActivityBy\":\"UserPromptSubmit\",\"PromptAt\":\"2026-12-27T16:00:25.676826Z\",\"SaidAt\":\"2026-12-27T16:00:25.676826Z\",\"HeardAt\":\"2026-12-27T16:00:25.676826Z\"}'"
+          }
+        },
+        {
+          "where": "id = 'd7eaceef-954c-4e87-a283-5f0aa153dfd8'",
+          "row": {
+            "activity": "'idle'",
+            "address": "''",
+            "created": "1798387178662",
+            "ended": "1798387183272",
+            "folder": "'infra'",
+            "id": "'d7eaceef-954c-4e87-a283-5f0aa153dfd8'",
+            "kind": "'manual'",
+            "last_signal": "''",
+            "last_signal_at": "0",
+            "local_id": "'d7eaceef-954c-4e87-a283-5f0aa153dfd8'",
+            "model": "''",
+            "seq": "0",
+            "state": "'ended'",
+            "title": "''",
+            "titled": "0",
+            "track": "'{\"Activity\":\"idle\",\"Since\":\"0001-01-01T00:00:00Z\",\"LastSignal\":\"\",\"LastSignalAt\":\"0001-01-01T00:00:00Z\",\"Tasks\":null,\"Turns\":0,\"FirstTurnAt\":\"0001-01-01T00:00:00Z\",\"HandPID\":45073,\"HandRun\":\"1798387178.655122\",\"HandClaude\":\"2.1.330\",\"Context\":null,\"ContextFor\":\"0001-01-01T00:00:00Z\",\"ActivityAt\":\"0001-01-01T00:00:00Z\",\"ActivityBy\":\"\",\"PromptAt\":\"0001-01-01T00:00:00Z\"}'",
+            "transcript": "''",
+            "updated": "1798387183272"
+          },
+          "becomes": {
+            "kind": "'by_hand'",
+            "organization": "''"
+          }
+        }
+      ]
+    },
+    "sessions_history": {
+      "before": 27,
+      "after": 27,
+      "where": "id = (SELECT min(id) FROM sessions_history)",
+      "row": {
+        "activity": "'turn'",
+        "address": "'studio/entry/2'",
+        "at": "1798376424273",
+        "cache_ttl": "300",
+        "folder": "'entry'",
+        "id": "1",
+        "model": "'a-model'",
+        "response_at": "1798376424273",
+        "session": "'cse_fake35245_1798387140307229000'",
+        "state": "'active'",
+        "title": "''",
+        "turns": "0",
+        "used": "20000",
+        "window": "200000",
+        "window_source": "'model'"
+      },
+      "becomes": {
+        "activity": "'working'"
+      }
+    },
+    "sessions_seq": {
+      "before": 11,
+      "after": 11,
+      "where": "short = 'web'",
+      "row": {
+        "next": "3",
+        "short": "'web'"
+      }
+    },
+    "sessions_signals": {
+      "before": 92,
+      "after": 92,
+      "where": "rowid = (SELECT min(rowid) FROM sessions_signals)",
+      "row": {
+        "at": "1798387139812",
+        "id": "'01MAW3M173W4XDXMJXMZNZR6R5'"
+      }
+    },
+    "setup_steps": {
+      "before": 1,
+      "after": 1,
+      "where": "name = 'claude:info'",
+      "row": {
+        "at": "0",
+        "name": "'claude:info'",
+        "value": "'{\"version\":\"2.1.330\",\"exe\":\"/Users/you/Library/Application Support/nestbox/versions/claude/2.1.330/claude\"}'"
+      }
+    },
+    "usage_quotas": {
+      "before": 2,
+      "after": 2,
+      "where": "read_id = 1",
+      "row": {
+        "kind": "'weekly_all'",
+        "percent": "12.0",
+        "pos": "0",
+        "raw": "'{\"kind\":\"weekly_all\",\"percent\":12,\"resets_at\":\"2026-12-01T11:59:59Z\",\"scope\":null,\"severity\":\"normal\"}'",
+        "read_id": "1",
+        "resets_at": "1796126399000",
+        "scope": "''",
+        "severity": "'normal'"
+      }
+    },
+    "usage_reads": {
+      "before": 2,
+      "after": 2,
+      "where": "id = 1",
+      "row": {
+        "answer": "'{\"behaviors\":null,\"rate_limits\":{\"limits\":[{\"kind\":\"weekly_all\",\"percent\":12,\"resets_at\":\"2026-12-01T11:59:59Z\",\"scope\":null,\"severity\":\"normal\"}]},\"rate_limits_available\":true,\"session\":{\"model_usage\":{},\"total_cost_usd\":0}}'",
+        "cached_at": "0",
+        "id": "1",
+        "login": "'1b45388be83a4516fe9f4f7dc78cf5330e35f45f628df0e91512ecae82ab69de'",
+        "ok": "1",
+        "plan": "'Claude Max'",
+        "read_at": "1798387139540",
+        "reason": "''",
+        "source": "'2.1.345'",
+        "trigger_kind": "'record'"
+      },
+      "becomes": {
+        "account": "'1b45388be83a4516fe9f4f7dc78cf5330e35f45f628df0e91512ecae82ab69de'",
+        "login": "'default'"
+      },
+      "gone": [
+        "cached_at"
+      ],
+      "also": [
+        {
+          "where": "id = 2",
+          "row": {
+            "answer": "''",
+            "cached_at": "0",
+            "id": "2",
+            "login": "'1b45388be83a4516fe9f4f7dc78cf5330e35f45f628df0e91512ecae82ab69de'",
+            "ok": "1",
+            "plan": "'Claude Max'",
+            "read_at": "1798387207236",
+            "reason": "''",
+            "source": "'2.1.345'",
+            "trigger_kind": "'direct'"
+          },
+          "becomes": {
+            "account": "'1b45388be83a4516fe9f4f7dc78cf5330e35f45f628df0e91512ecae82ab69de'",
+            "login": "'default'"
+          },
+          "gone": [
+            "cached_at"
+          ]
+        }
+      ]
+    },
+    "versions_capabilities": {
+      "added": true,
+      "before": 0,
+      "after": 0
+    },
+    "versions_checks": {
+      "added": true,
+      "before": 0,
+      "after": 2,
+      "where": "kind = 'claude'",
+      "row": {
+        "channel": "'latest'",
+        "failing_since": "0",
+        "in_use": "'2.1.330'",
+        "in_use_since": "0",
+        "kind": "'claude'",
+        "last_check_at": "1798387227048",
+        "last_found": "'2.1.330'",
+        "last_outcome": "'up_to_date'",
+        "last_reason": "''",
+        "last_success_at": "1798387227048",
+        "last_switch": "''",
+        "name": "'claude'",
+        "previous": "'2.1.329'",
+        "rollout": "''",
+        "waiting_since": "0",
+        "waits": "''"
+      },
+      "also": [
+        {
+          "where": "kind = 'nestbox'",
+          "row": {
+            "channel": "''",
+            "failing_since": "0",
+            "in_use": "'0.4.1'",
+            "in_use_since": "0",
+            "kind": "'nestbox'",
+            "last_check_at": "1798387227000",
+            "last_found": "'0.5.0'",
+            "last_outcome": "'waiting'",
+            "last_reason": "'conversion'",
+            "last_success_at": "1798387227000",
+            "last_switch": "''",
+            "name": "'nestbox'",
+            "previous": "''",
+            "rollout": "''",
+            "waiting_since": "0",
+            "waits": "'{\"version\":\"0.5.0\",\"minimum\":\"0.5.0\",\"reason\":\"conversion\"}'"
+          }
+        }
+      ]
+    },
+    "versions_items": {
+      "added": true,
+      "before": 0,
+      "after": 9,
+      "where": "kind = 'claude' AND version = '2.1.330'",
+      "row": {
+        "asked": "''",
+        "held_by": "''",
+        "kind": "'claude'",
+        "name": "'claude'",
+        "placed_at": "0",
+        "ran_here": "1",
+        "reason": "''",
+        "sha256": "''",
+        "state": "'in_use'",
+        "verified_at": "1798387138145",
+        "version": "'2.1.330'"
+      },
+      "also": [
+        {
+          "where": "kind = 'claude' AND version = '2.1.331'",
+          "row": {
+            "asked": "''",
+            "held_by": "''",
+            "kind": "'claude'",
+            "name": "'claude'",
+            "placed_at": "0",
+            "ran_here": "1",
+            "reason": "''",
+            "sha256": "'aa31'",
+            "state": "'verified'",
+            "verified_at": "1798387228567",
+            "version": "'2.1.331'"
+          }
+        },
+        {
+          "where": "kind = 'claude' AND version = '2.1.332'",
+          "row": {
+            "asked": "''",
+            "held_by": "''",
+            "kind": "'claude'",
+            "name": "'claude'",
+            "placed_at": "0",
+            "ran_here": "1",
+            "reason": "''",
+            "sha256": "'bb32'",
+            "state": "'verified'",
+            "verified_at": "1798387228567",
+            "version": "'2.1.332'"
+          }
+        },
+        {
+          "where": "kind = 'claude' AND version = '2.1.329'",
+          "row": {
+            "asked": "''",
+            "held_by": "''",
+            "kind": "'claude'",
+            "name": "'claude'",
+            "placed_at": "0",
+            "ran_here": "1",
+            "reason": "'it did not start'",
+            "sha256": "'cc29'",
+            "state": "'bad'",
+            "verified_at": "1798387228567",
+            "version": "'2.1.329'"
+          }
+        },
+        {
+          "where": "kind = 'claude' AND version = '2.1.328'",
+          "row": {
+            "asked": "''",
+            "held_by": "'a person'",
+            "kind": "'claude'",
+            "name": "'claude'",
+            "placed_at": "0",
+            "ran_here": "1",
+            "reason": "''",
+            "sha256": "'dd28'",
+            "state": "'held'",
+            "verified_at": "1798387228567",
+            "version": "'2.1.328'"
+          }
+        },
+        {
+          "where": "kind = 'nestbox' AND version = '0.4.1'",
+          "row": {
+            "asked": "''",
+            "held_by": "''",
+            "kind": "'nestbox'",
+            "name": "'nestbox'",
+            "placed_at": "1798387138000",
+            "ran_here": "0",
+            "reason": "''",
+            "sha256": "'58c8dd5afb37639d75aaeb1149a8d4b1c9c02225804e319f4ff81367ec3e2249'",
+            "state": "'in_use'",
+            "verified_at": "0",
+            "version": "'0.4.1'"
+          }
+        },
+        {
+          "where": "kind = 'nestbox' AND version = '0.4.0'",
+          "row": {
+            "asked": "''",
+            "held_by": "''",
+            "kind": "'nestbox'",
+            "name": "'nestbox'",
+            "placed_at": "1798387228000",
+            "ran_here": "0",
+            "reason": "''",
+            "sha256": "'fc59179abef9b0cddc7f237671c8780d9ccfa757fd9db8768d525b58eb9123ae'",
+            "state": "'verified'",
+            "verified_at": "0",
+            "version": "'0.4.0'"
+          }
+        },
+        {
+          "where": "kind = 'nestbox' AND version = '0.3.9'",
+          "row": {
+            "asked": "''",
+            "held_by": "''",
+            "kind": "'nestbox'",
+            "name": "'nestbox'",
+            "placed_at": "1798387228000",
+            "ran_here": "0",
+            "reason": "'it did not start'",
+            "sha256": "'ee39'",
+            "state": "'bad'",
+            "verified_at": "0",
+            "version": "'0.3.9'"
+          }
+        },
+        {
+          "where": "kind = 'nestbox' AND version = '0.4.9'",
+          "row": {
+            "asked": "''",
+            "held_by": "''",
+            "kind": "'nestbox'",
+            "name": "'nestbox'",
+            "placed_at": "1798387228000",
+            "ran_here": "0",
+            "reason": "'its signature is wrong'",
+            "sha256": "'ff41'",
+            "state": "'refused'",
+            "verified_at": "0",
+            "version": "'0.4.9'"
+          }
+        }
+      ]
+    },
+    "waits": {
+      "before": 1,
+      "after": 1,
+      "where": "folder = 'web'",
+      "row": {
+        "data": "'{\"change\":\"chg-NFKE\",\"previous\":{\"folder.service.extra_flags\":\"[]\"}}'",
+        "folder": "'web'",
+        "kind": "'apply'",
+        "module": "'changes'",
+        "name": "'applied'",
+        "reason": "'apply'",
+        "since": "1798387226335"
+      },
+      "becomes": {
+        "on_purpose": "1",
+        "service_kind": "'folder'",
+        "service_name": "'web'"
+      },
+      "where_after": "service_kind = 'folder' AND service_name = 'web'",
+      "gone": [
+        "folder"
+      ]
+    }
+  },
+  "changes": {
+    "chg-94C3": {
+      "kind": "setting",
+      "folder": "entry",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "entry.service.extra_flags"
+        }
+      ],
+      "content": {
+        "key": "entry.service.extra_flags",
+        "value": "[\"--verbose\"]"
+      },
+      "what": "entry.extra_flags: add --verbose"
+    },
+    "chg-XTDG": {
+      "kind": "folder_add",
+      "folder": "notes",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/notes"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/notes",
+        "folder": "notes"
+      },
+      "details": {
+        "folder": "notes",
+        "path": "/Users/you/notes",
+        "trust_key": "/Users/you/notes"
+      },
+      "what": "add ~/notes"
+    },
+    "chg-G9FJ": {
+      "kind": "folder_add",
+      "folder": "web",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/web"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/web",
+        "folder": "web"
+      },
+      "details": {
+        "folder": "web",
+        "path": "/Users/you/web",
+        "trust_key": "/Users/you/web"
+      },
+      "what": "add ~/web"
+    },
+    "chg-HGHP": {
+      "kind": "folder_add",
+      "folder": "docs",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/docs"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/docs",
+        "folder": "docs"
+      },
+      "details": {
+        "folder": "docs",
+        "path": "/Users/you/docs",
+        "trust_key": "/Users/you/docs"
+      },
+      "what": "add ~/docs"
+    },
+    "chg-CXRN": {
+      "kind": "folder_add",
+      "folder": "api",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/api"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/api",
+        "folder": "api"
+      },
+      "details": {
+        "folder": "api",
+        "path": "/Users/you/api",
+        "trust_key": "/Users/you/api"
+      },
+      "what": "add ~/api"
+    },
+    "chg-F66C": {
+      "kind": "folder_add",
+      "folder": "mobile",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/mobile"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/mobile",
+        "folder": "mobile"
+      },
+      "details": {
+        "folder": "mobile",
+        "path": "/Users/you/mobile",
+        "trust_key": "/Users/you/mobile"
+      },
+      "what": "add ~/mobile"
+    },
+    "chg-V9AE": {
+      "kind": "folder_add",
+      "folder": "infra",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/infra"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/infra",
+        "folder": "infra"
+      },
+      "details": {
+        "folder": "infra",
+        "path": "/Users/you/infra",
+        "trust_key": "/Users/you/infra"
+      },
+      "what": "add ~/infra"
+    },
+    "chg-YV7M": {
+      "kind": "folder_add",
+      "folder": "data",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/data"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/data",
+        "folder": "data"
+      },
+      "details": {
+        "folder": "data",
+        "path": "/Users/you/data",
+        "trust_key": "/Users/you/data"
+      },
+      "what": "add ~/data"
+    },
+    "chg-64MJ": {
+      "kind": "folder_add",
+      "folder": "ops",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/ops"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/ops",
+        "folder": "ops"
+      },
+      "details": {
+        "folder": "ops",
+        "path": "/Users/you/ops",
+        "trust_key": "/Users/you/ops"
+      },
+      "what": "add ~/ops"
+    },
+    "chg-4R3Q": {
+      "kind": "folder_add",
+      "folder": "blog",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/blog"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/blog",
+        "folder": "blog"
+      },
+      "details": {
+        "folder": "blog",
+        "path": "/Users/you/blog",
+        "trust_key": "/Users/you/blog"
+      },
+      "what": "add ~/blog"
+    },
+    "chg-7YY3": {
+      "kind": "folder_add",
+      "folder": "lab",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/lab"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/lab",
+        "folder": "lab"
+      },
+      "details": {
+        "folder": "lab",
+        "path": "/Users/you/lab",
+        "trust_key": "/Users/you/lab"
+      },
+      "what": "add ~/lab"
+    },
+    "chg-QRA9": {
+      "kind": "setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "defaults.deliver"
+        }
+      ],
+      "content": {
+        "key": "defaults.deliver",
+        "value": "[{ from = \"docs\", kind = \"message\", label = \"build\", way = \"ask_first\" }, { way = \"ask_first\" }]"
+      },
+      "what": "defaults.subscribe: [] -\u003e [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }]"
+    },
+    "chg-9DNW": {
+      "kind": "setting",
+      "folder": "entry",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "entry.deliver"
+        }
+      ],
+      "content": {
+        "key": "entry.deliver",
+        "value": "[{ from = \"notes\", way = \"ask_first\" }, { way = \"ask_first\" }]"
+      },
+      "what": "entry.subscribe: [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }] -\u003e [\"messages\", { at = \"18:00\", from = \"notes\" }, { when = \"start\" }, { do = \"notice\" }, { code = \"disk_low\", kind = \"event\", when = \"start\" }]"
+    },
+    "chg-EVWE": {
+      "kind": "setting",
+      "folder": "web",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "folder": "web",
+          "key": "deliver"
+        }
+      ],
+      "content": {
+        "key": "folder.deliver",
+        "folder": "web",
+        "value": "[{ way = \"ask_first\" }]"
+      },
+      "what": "folder.subscribe: [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }] -\u003e [\"direct\", { do = \"deliver\", when = \"turn\" }]"
+    },
+    "chg-XGQJ": {
+      "kind": "setting",
+      "folder": "api",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "folder": "api",
+          "key": "deliver"
+        }
+      ],
+      "content": {
+        "key": "folder.deliver",
+        "folder": "api",
+        "value": "[{ kind = \"reply\", way = \"ask_first\" }, { way = \"ask_first\" }]"
+      },
+      "what": "folder.subscribe: [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }] -\u003e [\"messages\", { kind = \"reply\" }, { do = \"notice\", from = \"web\", when = \"start\" }]"
+    },
+    "chg-VA43": {
+      "kind": "setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "inbox.waiting_notice_after"
+        }
+      ],
+      "content": {
+        "key": "inbox.waiting_notice_after",
+        "value": "12h"
+      },
+      "what": "inbox.waiting_notice_after: off -\u003e 12h"
+    },
+    "chg-C3XC": {
+      "kind": "setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "inbox.claim_warn_after"
+        }
+      ],
+      "content": {
+        "key": "inbox.claim_warn_after",
+        "value": "6h"
+      },
+      "what": "inbox.claim_warn_after: 1d -\u003e 6h"
+    },
+    "chg-CCMW": {
+      "kind": "setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "log.debug"
+        }
+      ],
+      "content": {
+        "key": "log.debug",
+        "value": "[\"versions\", \"folder:web\"]"
+      },
+      "what": "log.debug: add claudever, selfupdate, folder:web"
+    },
+    "chg-UUWY": {
+      "kind": "claude_setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "/Users/you/.claude/settings.json",
+          "key": "cleanupPeriodDays"
+        }
+      ],
+      "content": {
+        "target": "user",
+        "key_path": "cleanupPeriodDays",
+        "value": 60
+      },
+      "what": "set cleanupPeriodDays to 60"
+    },
+    "chg-9DW7": {
+      "kind": "folder_state",
+      "folder": "lab",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "folder": "lab"
+        },
+        {
+          "file": "folders.toml",
+          "folder": "lab",
+          "key": "state"
+        }
+      ],
+      "content": {
+        "folder": "lab",
+        "state": "disabled",
+        "now": true
+      },
+      "what": "disable"
+    },
+    "chg-MJPY": {
+      "kind": "setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "backup.destination"
+        }
+      ],
+      "content": {
+        "key": "backup.destination",
+        "value": "\"/Users/you/backups\""
+      },
+      "what": "backup.destination: - -\u003e ~/backups"
+    },
+    "chg-EVQP": {
+      "kind": "setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "backup.schedule"
+        }
+      ],
+      "content": {
+        "key": "backup.schedule",
+        "value": "\"03:30\""
+      },
+      "what": "backup.schedule: 03:30 -\u003e +3:30"
+    },
+    "chg-DN4G": {
+      "kind": "setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "defaults.capacity"
+        }
+      ],
+      "content": {
+        "key": "defaults.capacity",
+        "value": "3"
+      },
+      "what": "defaults.capacity: - -\u003e 3",
+      "shown": true
+    },
+    "chg-9AFF": {
+      "kind": "claude_setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "/Users/you/.claude/settings.json",
+          "key": "theme"
+        }
+      ],
+      "content": {
+        "target": "user",
+        "key_path": "theme",
+        "value": "dark"
+      },
+      "what": "set theme to \"dark\"",
+      "shown": true
+    },
+    "chg-TT3N": {
+      "kind": "settings",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "defaults.messaging.scope"
+        },
+        {
+          "file": "/Users/you/Library/Application Support/nestbox-entry/.claude/settings.json",
+          "key": "includeCoAuthoredBy"
+        }
+      ],
+      "content": {
+        "changes": [
+          {
+            "key": "defaults.messaging.scope",
+            "value": "\"folder\""
+          },
+          {
+            "target": "entry",
+            "key_path": "includeCoAuthoredBy",
+            "value": false,
+            "old": null
+          }
+        ]
+      },
+      "what": "2 settings: defaults.messaging.scope: host -\u003e folder, now; entry: includeCoAuthoredBy: - -\u003e false, now",
+      "shown": true
+    },
+    "chg-EX9H": {
+      "kind": "folder_add",
+      "folder": "extra",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/extra"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/extra",
+        "folder": "extra"
+      },
+      "details": {
+        "folder": "extra",
+        "path": "/Users/you/extra",
+        "trust_key": "/Users/you/extra"
+      },
+      "what": "add ~/extra",
+      "shown": true
+    },
+    "chg-3APT": {
+      "kind": "folder_state",
+      "folder": "blog",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "folder": "blog"
+        },
+        {
+          "file": "folders.toml",
+          "folder": "blog",
+          "key": "state"
+        }
+      ],
+      "content": {
+        "folder": "blog",
+        "state": "disabled"
+      },
+      "what": "disable",
+      "shown": true
+    },
+    "chg-UVXQ": {
+      "kind": "folder_remove",
+      "folder": "mobile",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "folder": "mobile"
+        }
+      ],
+      "content": {
+        "folder": "mobile"
+      },
+      "what": "remove ~/mobile",
+      "shown": true
+    },
+    "chg-D63W": {
+      "kind": "folder_expiry",
+      "folder": "api",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "folder": "api"
+        },
+        {
+          "file": "folders.toml",
+          "folder": "api",
+          "key": "expires"
+        }
+      ],
+      "content": {
+        "folder": "api",
+        "action": "disable",
+        "at": "30d"
+      },
+      "what": "expiry: disable at 2027-01-26 16:00",
+      "shown": true
+    },
+    "chg-X7UT": {
+      "kind": "inbox_delete",
+      "folder": "",
+      "targets": [
+        {
+          "file": "inbox/msg-01MAW3NGQDSQ3C1W70VHTM4ZNR"
+        }
+      ],
+      "content": {
+        "id": "msg-01MAW3NGQDSQ3C1W70VHTM4ZNR"
+      },
+      "what": "delete msg-01MAW3NGQDSQ3C1W70VHTM4ZNR",
+      "shown": true
+    },
+    "chg-XGTN": {
+      "kind": "blocked_delete",
+      "folder": "",
+      "targets": [
+        {
+          "file": "blocked/blk-562dc64b"
+        }
+      ],
+      "content": {
+        "id": "blk-562dc64b"
+      },
+      "what": "delete the content of blk-562dc64b (20 B)",
+      "shown": true
+    },
+    "chg-63VM": {
+      "kind": "direct_edit",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml"
+        }
+      ],
+      "what": "no setting changes (comments or layout only)"
+    },
+    "chg-XYMG": {
+      "kind": "direct_edit",
+      "folder": "",
+      "targets": [
+        {
+          "file": "folders.toml"
+        }
+      ],
+      "what": "folders.toml: folder ops: capacity: (absent) -\u003e 2"
+    },
+    "chg-9CYD": {
+      "kind": "direct_edit",
+      "folder": "",
+      "targets": [
+        {
+          "file": "folders.toml"
+        }
+      ],
+      "what": "folders.toml: folder data: capacity: (absent) -\u003e 3"
+    },
+    "chg-NFKE": {
+      "kind": "setting",
+      "folder": "web",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "folder": "web",
+          "key": "service.extra_flags"
+        }
+      ],
+      "content": {
+        "key": "folder.service.extra_flags",
+        "folder": "web",
+        "value": "[\"--verbose\"]"
+      },
+      "what": "folder.service.extra_flags: add --verbose"
+    }
+  },
+  "files": {
+    "config/folders.toml": {
+      "values": {
+        "folder": [
+          {
+            "path": "/Users/you/notes",
+            "short": "notes"
+          },
+          {
+            "path": "/Users/you/web",
+            "service": {
+              "extra_flags": [
+                "--verbose"
+              ]
+            },
+            "short": "web",
+            "deliver": [
+              {
+                "from": "docs",
+                "kind": "message",
+                "session": "web/1",
+                "way": "ask_first"
+              },
+              {
+                "way": "ask_first"
+              }
+            ]
+          },
+          {
+            "path": "/Users/you/docs",
+            "short": "docs"
+          },
+          {
+            "path": "/Users/you/api",
+            "short": "api",
+            "deliver": [
+              {
+                "session": "api/1",
+                "way": "ask_first"
+              },
+              {
+                "kind": "reply",
+                "way": "ask_first"
+              },
+              {
+                "way": "ask_first"
+              }
+            ]
+          },
+          {
+            "path": "/Users/you/mobile",
+            "short": "mobile"
+          },
+          {
+            "path": "/Users/you/infra",
+            "short": "infra"
+          },
+          {
+            "capacity": 3,
+            "path": "/Users/you/data",
+            "short": "data"
+          },
+          {
+            "path": "/Users/you/ops",
+            "short": "ops"
+          },
+          {
+            "path": "/Users/you/blog",
+            "short": "blog"
+          },
+          {
+            "path": "/Users/you/lab",
+            "short": "lab",
+            "state": "disabled"
+          }
+        ],
+        "schema": 2
+      }
+    },
+    "config/host.toml": {
+      "values": {
+        "backup": {
+          "destination": "/Users/you/backups",
+          "schedule": "03:30"
+        },
+        "defaults": {
+          "deliver": [
+            {
+              "from": "docs",
+              "kind": "message",
+              "label": "build",
+              "way": "ask_first"
+            },
+            {
+              "way": "ask_first"
+            }
+          ]
+        },
+        "entry": {
+          "service": {
+            "extra_flags": [
+              "--verbose"
+            ]
+          },
+          "deliver": [
+            {
+              "from": "notes",
+              "way": "ask_first"
+            },
+            {
+              "way": "ask_first"
+            }
+          ]
+        },
+        "inbox": {},
+        "log": {
+          "debug": [
+            "versions",
+            "folder:web"
+          ]
+        },
+        "schema": 2,
+        "events": {
+          "notice": {
+            "way": "next_turn",
+            "repeat": "once",
+            "folders": [
+              "entry",
+              "notes",
+              "web",
+              "docs",
+              "api",
+              "mobile",
+              "infra",
+              "data",
+              "ops",
+              "blog",
+              "lab"
+            ]
+          }
+        }
+      }
+    },
+    "config/rules.toml": {
+      "values": {
+        "schema": 2
+      }
+    },
+    "state/confirmed/folders.toml": {
+      "values": {
+        "folder": [
+          {
+            "path": "/Users/you/notes",
+            "short": "notes"
+          },
+          {
+            "path": "/Users/you/web",
+            "service": {
+              "extra_flags": [
+                "--verbose"
+              ]
+            },
+            "short": "web",
+            "deliver": [
+              {
+                "from": "docs",
+                "kind": "message",
+                "session": "web/1",
+                "way": "ask_first"
+              },
+              {
+                "way": "ask_first"
+              }
+            ]
+          },
+          {
+            "path": "/Users/you/docs",
+            "short": "docs"
+          },
+          {
+            "path": "/Users/you/api",
+            "short": "api",
+            "deliver": [
+              {
+                "session": "api/1",
+                "way": "ask_first"
+              },
+              {
+                "kind": "reply",
+                "way": "ask_first"
+              },
+              {
+                "way": "ask_first"
+              }
+            ]
+          },
+          {
+            "path": "/Users/you/mobile",
+            "short": "mobile"
+          },
+          {
+            "path": "/Users/you/infra",
+            "short": "infra"
+          },
+          {
+            "path": "/Users/you/data",
+            "short": "data"
+          },
+          {
+            "path": "/Users/you/ops",
+            "short": "ops"
+          },
+          {
+            "path": "/Users/you/blog",
+            "short": "blog"
+          },
+          {
+            "path": "/Users/you/lab",
+            "short": "lab",
+            "state": "disabled"
+          }
+        ],
+        "schema": 2
+      }
+    },
+    "state/confirmed/host.toml": {
+      "values": {
+        "backup": {
+          "destination": "/Users/you/backups",
+          "schedule": "03:30"
+        },
+        "defaults": {
+          "deliver": [
+            {
+              "from": "docs",
+              "kind": "message",
+              "label": "build",
+              "way": "ask_first"
+            },
+            {
+              "way": "ask_first"
+            }
+          ]
+        },
+        "entry": {
+          "service": {
+            "extra_flags": [
+              "--verbose"
+            ]
+          },
+          "deliver": [
+            {
+              "from": "notes",
+              "way": "ask_first"
+            },
+            {
+              "way": "ask_first"
+            }
+          ]
+        },
+        "inbox": {},
+        "log": {
+          "debug": [
+            "versions",
+            "folder:web"
+          ]
+        },
+        "schema": 2,
+        "events": {
+          "notice": {
+            "way": "next_turn",
+            "repeat": "once",
+            "folders": [
+              "entry",
+              "notes",
+              "web",
+              "docs",
+              "api",
+              "mobile",
+              "infra",
+              "data",
+              "ops",
+              "blog",
+              "lab"
+            ]
+          }
+        }
+      }
+    },
+    "state/confirmed/rules.toml": {
+      "values": {
+        "schema": 2
+      }
+    }
+  },
+  "new": [
+    "logs/switch.jsonl"
+  ],
+  "dropped": [
+    "extensions/desk/record.json",
+    "extensions/mail/record.json",
+    "extensions/relay/failure.json",
+    "extensions/relay/record.json",
+    "extensions/relay/report.json",
+    "extensions/undone/record.json"
+  ],
+  "copies": {
+    "config/rejected/*-unreadable-rules.toml": "config/rules.toml",
+    "state/confirmed/folders.toml.form-1": "state/confirmed/folders.toml",
+    "state/confirmed/host.toml.form-1": "state/confirmed/host.toml",
+    "state/confirmed/rules.toml.form-1": "state/confirmed/rules.toml"
+  }
+}

@@ -7,7 +7,8 @@
 //
 // Install records what the check needs as rows of the setup_steps table: the
 // digest of each file and the whole system service Spec the definitions were made
-// from. The module reads those rows; it does not import the installer.
+// from. The module reads those rows, and records the digest of a definition it
+// writes anew after an update; it does not import the installer.
 package bootfile
 
 import (
@@ -31,6 +32,8 @@ const Name = "bootfile"
 
 // checkInterval is how often the files are compared after the check at
 // warden start.
+//
+//nestbox:fixed boot_file_check_interval
 const checkInterval = time.Hour
 
 // checkTimeout bounds one check: reading a few files and, when one is put
@@ -51,7 +54,9 @@ var keyRestore = settings.Bool("system_service.restore", true, decl.Host,
 	settings.Confirm(decl.AtOnce), settings.Effect(decl.Now),
 	settings.Doc("Put back a missing or changed start-at-boot file; off: only record an event."),
 	settings.Details("The file is what starts nestbox with the host. The event `boot_file_changed` says what was found, "+
-		"whether the file is put back or not."),
+		"whether the file is put back or not.\n\n"+
+		"After an update nestbox also writes the file of the new version where it differs; off: the earlier one stays "+
+		"until the next `nestbox install`."),
 	settings.Example("false", "Only be told when the file changes."))
 
 // Checker is what the module needs of the system service manager; *service.Manager
@@ -68,6 +73,17 @@ type Checker interface {
 	// it installed, nothing starts nestbox after a reboot until nestbox
 	// autostart on or nestbox install is run.
 	HasBootService() bool
+	// BootTodo is the command that makes the system service start with the
+	// host where it has no separate boot system service, "" when it does.
+	BootTodo() string
+	// Enabled asks whether the system service manager starts nestbox by the definition
+	// that it has.
+	Enabled(ctx context.Context) (bool, error)
+	// StartsAtBoot is what starts nestbox with the host, own where that is
+	// nestbox's own system service, by the files the check is of.
+	StartsAtBoot() (by string, own bool)
+	// Withdraw removes those files where it is not.
+	Withdraw(ctx context.Context, spec sysservice.Spec, rec sysservice.Recorded) (removed, left []string, err error)
 }
 
 var _ Checker = (*sysservice.Manager)(nil)
@@ -130,6 +146,8 @@ type lastCheck struct {
 	state string // "", or the worst outcome of the files
 	files int
 	when  string // "boot": starts at boot; "none": nothing starts it after a reboot; "" unknown
+	todo  string // for "none": the command that changes it
+	by    string // who starts it at boot, where that is not nestbox's own system service
 }
 
 // fileResult is what one check found and did for one file.
@@ -139,6 +157,9 @@ type fileResult struct {
 	State   sysservice.State
 	Outcome string
 	Err     string
+	// Digest is that of a definition written anew for this version, to be
+	// recorded.
+	Digest string
 	// Name and Other are the system service's name and the other install's
 	// definition file, for the outcome other_install.
 	Name, Other string
@@ -159,6 +180,7 @@ func (m *Module) Start(c core.Core) error {
 		}
 	}
 	c.Contribute(core.StatusPart(m.statusPart))
+	c.Contribute(core.BootReader(m.starts))
 	m.tick()
 	return nil
 }
@@ -170,6 +192,10 @@ func (m *Module) tick() {
 		return
 	}
 	spec, rec, ok := m.recorded()
+	if by, own := m.chk.StartsAtBoot(); !own {
+		m.withdraw(by, spec, rec, ok)
+		return
+	}
 	if !ok {
 		return
 	}
@@ -178,6 +204,44 @@ func (m *Module) tick() {
 	core.Go(m.c, "boot_file_check", checkTimeout, struct{}{}, func(ctx context.Context, _ struct{}) ([]fileResult, error) {
 		return m.check(ctx, spec, rec, restore)
 	}, m.checked)
+}
+
+// withdraw gives up the start-at-boot files where another starts nestbox with the
+// host: nestbox's own are removed and checked no longer. What install recorded of them
+// stays, by which they are put back once they are nestbox's again; without a record
+// (known is false) there is nothing to remove. A file that is left would start nestbox
+// too: the status says so, and the log once.
+func (m *Module) withdraw(by string, spec sysservice.Spec, rec sysservice.Recorded, known bool) {
+	m.running = true
+	type files struct{ removed, left []string }
+	core.Go(m.c, "boot_file_check", checkTimeout, struct{}{}, func(ctx context.Context, _ struct{}) (files, error) {
+		if !known {
+			return files{}, nil
+		}
+		removed, left, err := m.chk.Withdraw(ctx, spec, rec)
+		return files{removed, left}, err
+	}, func(f files, err error) {
+		m.running = false
+		for _, path := range f.removed {
+			m.c.Log().Info("bootfile.withdraw", "a start-at-boot file of nestbox's was removed, since another starts it with the host", "file", path, "by", by)
+		}
+		if err != nil {
+			m.c.Log().WarnErr("bootfile.withdraw", logx.Code(err, "remove_failed"), "the start-at-boot files could not be removed")
+			return
+		}
+		state := outcomeOK
+		for _, path := range f.left {
+			state = outcomeLeft
+			if m.last.by != by || m.last.state != outcomeLeft {
+				m.c.Log().Warn("bootfile.withdraw", "file_left", "a start-at-boot file was left though another starts nestbox with the host: it was changed, or needs administrator rights",
+					"file", path, "by", by)
+			}
+		}
+		for path := range rec {
+			m.c.Resolve(codeBootFileChanged, "", path)
+		}
+		m.last = lastCheck{at: m.c.Now(), state: state, when: "boot", by: by}
+	})
 }
 
 // recorded reads what install recorded: the Spec and the digests. ok is false
@@ -241,6 +305,17 @@ func (m *Module) check(ctx context.Context, spec sysservice.Spec, rec sysservice
 		r := fileResult{Path: f.File.Path, Boot: !f.File.Restorable, State: f.State, Outcome: outcomeOK}
 		switch {
 		case f.State == sysservice.Match:
+		case f.State == sysservice.Outdated:
+			// An update brings no install, so the check brings the definition of
+			// this version. The one before starts nestbox too: no event.
+			if !restore {
+				break
+			}
+			if err := m.chk.Restore(ctx, f); err != nil {
+				r.Err = err.Error()
+			} else {
+				r.Digest = sysservice.Hash(f.File.Content)
+			}
 		case !f.File.Restorable:
 			r.Outcome = outcomeNeedsInstall
 		case !restore:
@@ -271,6 +346,15 @@ func (m *Module) checked(results []fileResult, err error) {
 			if rank[r.Outcome] > rank[worst] {
 				worst = r.Outcome
 			}
+			if r.Digest != "" {
+				if _, err := tx.Exec(`UPDATE setup_steps SET value = ? WHERE name = ?`, r.Digest, sysservice.BootFileRow(r.Path)); err != nil {
+					return err
+				}
+				m.c.Log().Info("bootfile.check", "the system service's definition was written anew for this version", "file", r.Path)
+			} else if r.State == sysservice.Outdated {
+				m.c.Log().Warn("bootfile.check", "definition_outdated", "the system service's definition is that of an earlier version "+
+					"(system_service.restore is off, or it could not be written)", "file", r.Path, "error", r.Err)
+			}
 			if r.Outcome == outcomeOK {
 				m.c.Resolve(codeBootFileChanged, "", r.Path)
 				continue
@@ -286,28 +370,81 @@ func (m *Module) checked(results []fileResult, err error) {
 	if txErr != nil {
 		m.c.Log().WarnErr("bootfile.check", logx.Code(txErr, "db_write"), "the start-at-boot events could not be recorded")
 	}
-	m.last = lastCheck{at: m.c.Now(), state: worst, files: len(results), when: m.startsAt(results)}
+	m.last = lastCheck{at: m.c.Now(), state: worst, files: len(results)}
+	m.last.when, m.last.todo = m.startsAt(results)
 }
 
 // startsAt says whether the system service starts at boot, from a check's
-// results: at boot where it comes with the system service; where a separate
+// results, and the command to run when it does not: at boot where it comes with
+// the system service, on Linux once the account lingers; where a separate
 // boot system service exists (macOS), at boot only while its file, recorded
 // by nestbox autostart on, is in place as written. Without it, "none": nothing
 // starts nestbox after a reboot until nestbox autostart on or nestbox install
 // is run.
-func (m *Module) startsAt(results []fileResult) string {
+func (m *Module) startsAt(results []fileResult) (when, todo string) {
 	if !m.chk.HasBootService() {
-		return "boot"
+		if todo := m.chk.BootTodo(); todo != "" {
+			return "none", todo
+		}
+		return "boot", ""
 	}
 	for _, r := range results {
 		if r.Outcome == outcomeOtherInstall {
-			return ""
+			return "", ""
 		}
-		if r.Boot && r.State == sysservice.Match {
-			return "boot"
+		if r.Boot && (r.State == sysservice.Match || r.State == sysservice.Outdated) { // the one before starts nestbox too
+			return "boot", ""
 		}
 	}
-	return "none"
+	return "none", "nestbox autostart on"
+}
+
+// lookTimeout bounds the look at the system service that a query waits for.
+const lookTimeout = 5 * time.Second
+
+// starts looks now whether nestbox starts with the host, putting nothing back: "on",
+// "off", or "unknown" where that cannot be told, as beside another install's system
+// service.
+func (m *Module) starts(answer func(string)) {
+	if m.chk == nil {
+		answer("unknown")
+		return
+	}
+	if _, own := m.chk.StartsAtBoot(); !own {
+		answer("on")
+		return
+	}
+	spec, rec, ok := m.recorded()
+	if !ok {
+		answer("unknown")
+		return
+	}
+	core.Go(m.c, "boot_file_look", lookTimeout, struct{}{}, func(ctx context.Context, _ struct{}) (string, error) {
+		other, err := m.chk.OtherInstall(ctx)
+		if err != nil || other != nil {
+			return "", err
+		}
+		findings, err := m.chk.Check(spec, rec)
+		if err != nil {
+			return "", err
+		}
+		if on, err := m.chk.Enabled(ctx); err != nil {
+			return "", err
+		} else if !on {
+			return "none", nil
+		}
+		var results []fileResult
+		for _, f := range findings {
+			if f.File.Restorable && f.State == sysservice.Missing && !m.chk.HasBootService() {
+				return "none", nil // on macOS the other file alone counts
+			}
+			results = append(results, fileResult{Boot: !f.File.Restorable, State: f.State})
+		}
+		when, _ := m.startsAt(results)
+		return when, nil
+	}, func(when string, err error) {
+		answer(map[bool]string{true: "unknown", false: map[string]string{"boot": "on", "none": "off"}[when]}[err != nil || when == ""])
+	})
 }
 
 // Wordings of a file that could not be put back: install puts back the
@@ -345,7 +482,7 @@ func occurrence(r fileResult) events.Occurrence {
 // statusPart gives the host fields the module owns.
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	lay := m.c.Layout()
-	b.Host("link", map[string]any{"path": lay.Shortcut(), "state": fsx.ShortcutState(lay.Shortcut(), lay.Bin())},
+	b.Host("install.link", map[string]any{"path": lay.Shortcut(), "state": fsx.ShortcutState(lay.Shortcut(), lay.Bin())},
 		"the nestbox command's link")
 	state := "not_checked"
 	var at, when any
@@ -356,10 +493,17 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 		}
 	}
 	// when: "boot", it starts at boot; "none", nothing starts it after a
-	// reboot until nestbox autostart on or nestbox install is run; null unknown.
-	b.Host("start_at_boot", map[string]any{"state": state, "checked_at": at, "when": when}, "the start-at-boot check")
-	if m.chk != nil {
-		name, file := m.chk.Definition()
-		b.Host("system_service", map[string]any{"name": name, "definition": file}, "the system service manager")
+	// reboot until the command in todo is run; null unknown.
+	var by any // null where nestbox's own system service does
+	if m.last.by != "" {
+		by = m.last.by
 	}
+	b.Host("install.start_at_boot", map[string]any{"state": state, "checked_at": at, "when": when, "todo": m.last.todo, "by": by},
+		"the start-at-boot check")
+	var service any // none where another starts nestbox
+	if m.chk != nil && m.last.by == "" {
+		name, file := m.chk.Definition()
+		service = map[string]any{"name": name, "definition": file}
+	}
+	b.Host("install.system_service", service, "the system service manager")
 }

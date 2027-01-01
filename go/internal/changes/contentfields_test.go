@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/view"
 	"nestbox/internal/coretest"
 )
 
@@ -18,7 +19,7 @@ func TestTheProposingToolNamesTheFieldsOfEachKindOfSetting(t *testing.T) {
 // only takes the default is not.
 func TestSettingsSayWhetherAFileSetsTheValueNotWhetherItDiffersFromTheDefault(t *testing.T) {
 	interval := func(w *world) (value string, set bool) {
-		for _, v := range w.show(coretest.Other(), changes.ShowArgs{}).Nestbox {
+		for _, v := range w.show(coretest.Other(), view.ShowArgs{}).Nestbox {
 			if v.Key == "usage.interval" {
 				return v.Value, v.Set
 			}

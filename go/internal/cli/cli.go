@@ -11,18 +11,21 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/apicmd"
 	"nestbox/internal/cli/claudecmd"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extcmd"
 	"nestbox/internal/cli/logcmd"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
+	"nestbox/internal/switchlog"
 )
 
 // What the program gives a run of the command line, as package console names
@@ -32,6 +35,7 @@ type (
 	Client       = console.Client
 	Offline      = console.Offline
 	SetupOptions = console.SetupOptions
+	InstallForm  = console.InstallForm
 )
 
 // Run runs the command named by args (the words after nestbox) and returns
@@ -78,11 +82,20 @@ func dispatchWith(r *console.Run, args, shared []string) int {
 		case words > 0:
 			// A command line that names no command still answers in the form asked for.
 			r.JSON = slices.Contains(args, "--json") || slices.Contains(shared, "--json")
-			if x := extcmd.Find(r, args[0]); x != nil {
-				return dispatchExtension(r, x, args, shared)
+			if words > 1 && apicmd.Group(args[0]) {
+				return apicmd.Unknown(r, args[1])
 			}
 			if group := r.Table.Under(args[:words]); len(group) > 0 {
 				return groupUsage(r, args[:words], group)
+			}
+			if len(r.Table.Under(args[:1])) > 0 { // a word of nestbox's own is no extension's
+				return r.Usage(nil, "unknown command %q", strings.Join(args[:words], " "))
+			}
+			switch x, e := extcmd.Find(r, args[0]); {
+			case e != nil:
+				return r.PrintError(extcmd.Unknown(args[0], e))
+			case x != nil:
+				return dispatchExtension(r, x, args, shared)
 			}
 			return r.Usage(nil, "unknown command %q", strings.Join(args[:words], " "))
 		}
@@ -119,14 +132,14 @@ func groupUsage(r *console.Run, words []string, group []console.Command) int {
 
 // dispatchExtension runs a command line whose first word is an installed
 // extension's name.
-func dispatchExtension(r *console.Run, x *extension.Installed, args, shared []string) int {
+func dispatchExtension(r *console.Run, x *extform.Listed, args, shared []string) int {
 	all := append(append([]string{}, shared...), args...)
 	r.JSON = hasOption(all, "--json")
 	if c, rest, ok := r.Table.Find(args); ok {
 		r.JSON = false
 		return runCommand(r, c, append(shared, rest...))
 	}
-	if x.Manifest == nil {
+	if !x.Reads() {
 		return extcmd.Problem(r, x)
 	}
 	if len(args) == 1 || strings.HasPrefix(args[1], "-") {
@@ -155,7 +168,7 @@ func hasOption(args []string, name string) bool {
 
 // listOptions are the shared options of output and lists, which filter
 // nothing.
-var listOptions = []string{"json", "plain", "fields", "limit", "q", "help", "all"}
+var listOptions = []string{"json", "verbose", "plain", "fields", "limit", "q", "v", "help", "all"}
 
 func runCommand(r *console.Run, c console.Command, rest []string) int {
 	r.Cmd = c
@@ -164,6 +177,9 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 		// The error is the JSON error object when --json is among the words,
 		// also when the parse stopped before it.
 		r.JSON = r.JSON || slices.Contains(rest, "--json")
+		if apicmd.Is(c) {
+			return apicmd.Wrong(r, c, err)
+		}
 		return r.Usage(&c, "%v", err)
 	}
 	if p.Help {
@@ -180,6 +196,15 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 	if len(r.Fields) > 0 && !r.JSON {
 		return r.Usage(&c, "--fields goes with --json")
 	}
+	if r.Verbose && !r.JSON && shortFlag(c, "v") == nil {
+		return r.Usage(&c, "--verbose goes with --json")
+	}
+	if c.JSON != nil && !c.JSONLines {
+		r.Verbose = r.Verbose || r.JSON && namesOne(c, p)
+		if err := pick(r, c); err != nil {
+			return r.Usage(&c, "%v", err)
+		}
+	}
 	if r.Quiet && r.JSON {
 		return r.Usage(&c, "-q and --json cannot be used together")
 	}
@@ -194,16 +219,18 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 	if c.Ext != nil {
 		return extcmd.Run(r, c, p)
 	}
-	if h, ok := locals[c.Name]; ok {
-		if _, purge := p.Flags["purge"]; heldBack[c.Name] != nil && !purge {
-			held := heldBack[c.Name]
-			if s := held(r.Env); s != "" {
-				return r.PrintError(&api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: s + "."})
-			}
+	if stores(c.Command) {
+		switch j, err := switchlog.Risk(r.Env.Layout.SwitchJournal()); {
+		case err != nil:
+			return r.PrintError(&api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "nothing is changed: " + err.Error()})
+		case j != nil:
+			return r.PrintError(console.Updating(j))
 		}
+	}
+	if h, ok := locals[c.Name]; ok {
 		return h(r, c, p)
 	}
-	if c.Op == opSettingSet && len(p.Args) == 0 {
+	if c.Op == opSetting && len(p.Args) == 0 {
 		return settingsMenu(r, c, p)
 	}
 	if c.Op == "" {
@@ -246,29 +273,51 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 			return codeFollow(r, c, op, resp.Data, f)
 		}
 	}
-	if op.Name == opUpdateNow {
-		return updateRun(r, c, op, resp.Data)
-	}
 	// An option that selects a change operation (settings set) makes the
 	// command a change.
 	if c.Kind == decl.CommandChange || op.Name != c.Op && op.Kind == decl.Change {
 		var pr proposed
 		if json.Unmarshal(resp.Data, &pr) == nil && pr.ID != "" {
-			switch {
-			case pr.NeedsConfirm:
+			pr.raw = resp.Data
+			if pr.NeedsConfirm {
 				return created(r, pr)
-			case !r.JSON:
-				return appliedAtOnce(r, pr)
 			}
+			return appliedAtOnce(r, pr)
 		}
 	}
 	return show(r, c, op, resp.Data)
+}
+
+// namesOne says whether a list is asked for one item, which is given whole.
+func namesOne(c console.Command, p console.Parsed) bool {
+	at := slices.IndexFunc(c.Pos, func(x console.Positional) bool { return x.Name == c.WholeWith })
+	return c.WholeWith != "" && at >= 0 && len(p.Args) > at
+}
+
+// pick reads what --fields and --verbose ask of an answer whose form is
+// documented.
+func pick(r *console.Run, c console.Command) error {
+	p, err := c.Pick(r.Fields, r.Verbose)
+	r.Pick = p
+	return err
+}
+
+// stores says whether a command writes what nestbox stores without the warden:
+// each that does something and has no operation of the warden, but for those
+// named here, which take care of a switch themselves or write nothing.
+func stores(c decl.Command) bool {
+	switch c.Name {
+	case "install", "uninstall", "claude":
+		return false
+	}
+	return c.Op == "" && (c.Kind == decl.CommandAction || c.Kind == decl.CommandChange || c.Kind == decl.CommandInstall)
 }
 
 // locals are the commands the command line runs itself, reading the data
 // location without the warden.
 var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"version":       runVersion,
+	"update":        updateRun,
 	"install":       runSetup,
 	"uninstall":     runSetup,
 	"autostart on":  runSetup,
@@ -282,25 +331,25 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"extensions available": extcmd.Available,
 	"extensions update":    extcmd.Update,
 	"extensions set":       extcmd.Set,
+	"extensions start":     extcmd.Start,
+	"extensions stop":      extcmd.Stop,
 	"extensions remove":    extcmd.Remove,
 	"extensions check":     extcmd.Check,
-	"api send":             extcmd.APISend,
+	"api send":             apicmd.Run,
+	"api progress":         apicmd.Run,
+	"api targets":          apicmd.Run,
+	"api config":           apicmd.Run,
+	"api ack":              apicmd.Run,
+	"api poll":             apicmd.Run,
+	"api status-of":        apicmd.Run,
+	"api inbox-list":       apicmd.Run,
+	"api inbox-read":       apicmd.Run,
+	"api inbox-claim":      apicmd.Run,
+	"api inbox-mark":       apicmd.Run,
+	"api inbox-reassign":   apicmd.Run,
+	"api inbox-reply":      apicmd.Run,
 	"report":               extcmd.Report,
 	"report send":          extcmd.ReportSend,
-}
-
-// heldBack are the commands of locals that write stored data, without the
-// warden, each with what says that a switch keeps it from that now. An
-// uninstall --purge is not held back.
-var heldBack = map[string]func(console.Env) string{
-	"extensions add":    console.Converting,
-	"extensions update": console.Converting,
-	"extensions set":    console.Converting,
-	"extensions remove": console.Converting,
-	"autostart on":      console.Converting,
-	"autostart off":     console.Converting,
-	"uninstall":         console.Driven,
-	"install":           console.Driven,
 }
 
 // show prints a successful reply: as JSON with --json, else as the
@@ -310,10 +359,20 @@ func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) i
 		return r.ShowList(c, data)
 	}
 	if r.JSON {
-		if op.Name == "update" || op.Name == opUpdateNow {
-			data = updateFields(data)
+		if (c.JSON == nil || op.Kind == decl.Change) && op.Kind != decl.Query && c.Render != nil {
+			// What was done is told by the line a person reads, beside the change or,
+			// where the command has no form of its own, the members of the reply.
+			var b bytes.Buffer
+			if err := c.Render(data, r.Out.Plain(&b)); err == nil {
+				return r.Changed(strings.TrimSpace(b.String()), data)
+			}
 		}
-		return r.PrintJSON(data)
+		return r.Answer(c, data)
+	}
+	data, err := r.ForText(c, data)
+	if err != nil {
+		r.Errf("The reply could not be shown: %v.", err)
+		return api.ExitError
 	}
 	if text, ok := builtin[op.Name]; ok {
 		if err := text(data, r.Out, r.Zone); err != nil {

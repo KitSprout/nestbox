@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -16,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/clock"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
@@ -43,6 +43,9 @@ const (
 	// program reading its input in raw mode may take a code and its Enter in
 	// one read for pasted text.
 	enterDelay = 300 * time.Millisecond
+	// drainWait bounds the wait for the end of what the terminal holds once
+	// auth login has ended: a process it left could keep the terminal open.
+	drainWait = 2 * time.Second
 )
 
 // The terminal auth login gets: wide enough that a login URL (a few hundred
@@ -156,7 +159,7 @@ func (l *Login) read() {
 					l.out = append([]byte(nil), l.out[len(l.out)-loginKept:]...)
 				}
 				if l.url == "" {
-					if u := findURL(l.out); u != "" {
+					if u := claudetext.LoginURL(l.out); u != "" {
 						l.url = u
 						close(l.found)
 					}
@@ -189,7 +192,7 @@ func (l *Login) waitRead() {
 func (l *Login) tail() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	t := emailLike.ReplaceAll(plain(l.out), []byte("<email>"))
+	t := claudetext.WithoutAddresses(claudetext.Plain(l.out))
 	if len(t) > 300 {
 		t = t[len(t)-300:]
 	}
@@ -305,38 +308,10 @@ func (l *Login) Close() {
 	})
 }
 
-// The terminal's escape sequences taken out of the output before the URL is
-// looked for: CSI (colours, cursor moves), OSC ended by BEL or ST (a
-// hyperlink's target is kept as text), and the two-character ones; an
-// unfinished CSI or OSC is left, its ESC ending any URL before it.
-var (
-	csiSeq = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
-	oscSeq = regexp.MustCompile(`\x1b\]([^\x07\x1b]*)(?:\x07|\x1b\\)`)
-	escSeq = regexp.MustCompile(`\x1b[ -/]*[0-Z\\^-~]`)
-	urlRe  = regexp.MustCompile(`https://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+`)
-)
-
-// plain is out without the terminal's escape sequences.
-func plain(out []byte) []byte {
-	t := oscSeq.ReplaceAll(out, []byte(" $1 "))
-	t = csiSeq.ReplaceAll(t, nil)
-	return escSeq.ReplaceAll(t, nil)
-}
-
-// findURL returns the login URL in out: the first https URL that names an
-// OAuth authorization ("oauth" or "authorize" in it) and is complete (some
-// other character follows it, so the next read cannot make it longer),
-// without punctuation that only ends a sentence; "" when there is none yet.
-func findURL(out []byte) string {
-	t := plain(out)
-	for _, loc := range urlRe.FindAllIndex(t, -1) {
-		if loc[1] >= len(t) {
-			continue // it may go on in the next read
-		}
-		u := strings.TrimRight(string(t[loc[0]:loc[1]]), ".,;:!?'\")]")
-		if l := strings.ToLower(u); strings.Contains(l, "oauth") || strings.Contains(l, "authorize") {
-			return u
+func closeAll(files ...*os.File) {
+	for _, f := range files {
+		if f != nil {
+			_ = f.Close()
 		}
 	}
-	return ""
 }

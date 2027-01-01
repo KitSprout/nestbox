@@ -2,6 +2,7 @@ package changes_test
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,7 +63,7 @@ func TestRevertingAHandEditKeepsAFolderAddedLater(t *testing.T) {
 func TestRevertingAHandEditLeavesAPendingHandEditPending(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	writeFile(t, w.Layout.HostSettings(), "schema = 1\n\n[usage]\ninterval = \"20m\"\n")
+	writeFile(t, w.Layout.HostSettings(), "schema = 2\n\n[usage]\ninterval = \"20m\"\n")
 	w.Advance(6 * time.Second)
 	if keyInterval.Get(w.o.c.Settings()) != 20*time.Minute {
 		t.Fatal("the first hand edit was not applied")
@@ -71,7 +72,7 @@ func TestRevertingAHandEditLeavesAPendingHandEditPending(t *testing.T) {
 	w.Decode(w.Call(coretest.Other(), false, coredecl.OpList, map[string]bool{"all": true}), &l)
 	first := l.Changes[0].ID
 	writeFile(t, w.Layout.HostSettings(),
-		"schema = 1\n\n[usage]\ninterval = \"20m\"\n\n[entry]\npermission_mode = \"plan\"\n")
+		"schema = 2\n\n[usage]\ninterval = \"20m\"\n\n[entry]\npermission_mode = \"plan\"\n")
 	w.Advance(6 * time.Second)
 	pend, ok := w.pendingEdit()
 	if !ok {
@@ -115,7 +116,7 @@ func TestRevertingAHandAddedFolderGoesThroughTheFoldersRemoval(t *testing.T) {
 	w.Advance(6 * time.Second)
 	id := w.confirmPendingEdit()
 	p := w.revert(id)
-	if len(w.o.listed) != 2 || !strings.Contains(w.o.listed[1], `"short":"api"`) ||
+	if len(w.o.listed) != 2 || !strings.Contains(w.o.listed[1], `"folder":"api"`) ||
 		!strings.Contains(w.o.listed[1], `"source":"direct_edit:`+p.ID+`"`) {
 		t.Fatalf("the folders removal was not asked for: %v", w.o.listed)
 	}
@@ -124,15 +125,15 @@ func TestRevertingAHandAddedFolderGoesThroughTheFoldersRemoval(t *testing.T) {
 func TestRevertingAValueChangedSinceShowsBothValues(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	writeFile(t, w.Layout.HostSettings(), "schema = 1\n\n[usage]\ninterval = \"20m\"\n")
+	writeFile(t, w.Layout.HostSettings(), "schema = 2\n\n[usage]\ninterval = \"20m\"\n")
 	w.Advance(6 * time.Second)
 	var l change.ListReply
 	w.Decode(w.Call(coretest.Other(), false, coredecl.OpList, map[string]bool{"all": true}), &l)
 	first := l.Changes[0].ID
-	w.proposed(w.Call(coretest.Terminal(), true, "setting_set", map[string]string{"key": "usage.interval", "value": "30m"}))
+	w.proposed(w.Call(coretest.Terminal(), true, "setting", map[string]string{"key": "usage.interval", "value": "30m"}))
 	p := w.revert(first)
-	if !strings.Contains(p.Description, `"30m"`) || !strings.Contains(p.Description, `"20m"`) {
-		t.Fatalf("the description does not show both values:\n%s", p.Description)
+	if !strings.Contains(p.Statement, "usage.interval: from 30m to not set (changed since; the edit set it to 20m)") || !strings.Contains(p.Statement, "which changes 1 setting; 1 setting was changed again since, undoing "+first+".\n\n") {
+		t.Fatalf("the description does not show both values:\n%s", p.Statement)
 	}
 }
 
@@ -176,5 +177,40 @@ func TestRevertingAHandEditRecordedWithoutItsKeysIsRefusedAndNamesTheFile(t *tes
 	if r.OK || r.Error == nil || r.Error.Code != "not_revertible" ||
 		!strings.Contains(r.Error.Message, "recorded without its keys") || !strings.Contains(r.Error.Message, "folders.toml") {
 		t.Fatalf("the revert of a record with no keys: %+v", r)
+	}
+}
+
+// A hand edit that changed no setting, a comment, has nothing to put back: its revert
+// is refused as that of any change that changed nothing, and is not told as applied.
+func TestRevertingAHandEditOfACommentIsRefused(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	rows := func() []string {
+		var l change.ListReply
+		w.Decode(w.Call(coretest.Other(), false, coredecl.OpList, map[string]bool{"all": true}), &l)
+		var ids []string
+		for _, c := range l.Changes {
+			ids = append(ids, c.ID)
+		}
+		return ids
+	}
+	edited := readFile(t, w.Layout.HostSettings()) + "# mine\n"
+	before := len(rows())
+	writeFile(t, w.Layout.HostSettings(), edited)
+	w.Advance(6 * time.Second)
+	had := rows()
+	if len(had) != before+1 {
+		t.Fatalf("the edit has no row of its own: %q", had)
+	}
+	r := w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: had[0]})
+	if r.OK || r.Error == nil || r.Error.Code != "not_revertible" ||
+		r.Error.Message != "Change "+had[0]+" changed nothing, so there is nothing to undo." {
+		t.Errorf("the revert of an edit that changed no setting: %+v", r)
+	}
+	if now := rows(); !slices.Equal(now, had) {
+		t.Errorf("the rows are %q, were %q", now, had)
+	}
+	if got := readFile(t, w.Layout.HostSettings()); got != edited {
+		t.Errorf("the file has changed:\n%s", got)
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +15,7 @@ import (
 
 	"nestbox/internal/clocktest"
 	"nestbox/internal/decl"
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
@@ -44,8 +47,10 @@ func newEnv(t *testing.T) *env {
 	return &env{lay: lay, clk: clocktest.New(t0), sink: &logtest.Sink{}}
 }
 
+// opts has the migrations make the tables, which is what this package tests: it takes
+// no ready database but in the tests of those.
 func (e *env) opts(reader int, version string) store.Options {
-	return store.Options{Reader: reader, Version: version, Clock: e.clk,
+	return store.Options{Reader: reader, Version: version, Clock: e.clk, OwnTables: true,
 		Log: logx.New(e.sink, e.clk, nil, "store")}
 }
 
@@ -305,7 +310,7 @@ func TestADatabaseWrittenForANewerReaderIsNeitherReadNorWritten(t *testing.T) {
 func TestAnAddedFormKeepsOlderReaders(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	d := e.open(t, 2, "0.10.0")
+	d := e.open(t, 1, "0.10.0")
 	if err := d.Migrate(itemsV2); err != nil {
 		t.Fatal(err)
 	}
@@ -473,6 +478,24 @@ func TestDamagedPagesAreRestored(t *testing.T) {
 	}
 }
 
+// Of two copies of one second the daily one was made later: the other is made
+// before the tables change, on a new installation while they are empty.
+func TestOfTwoCopiesOfOneSecondTheDailyOneIsTheNewer(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	writeCopy(t, e, "conversion-20261210-080000.db", 1, "before")
+	writeCopy(t, e, "daily-20261210-080000.db", 1, "after")
+	if got := query(t, e.open(t, 1, "0.9.1"), "SELECT name FROM items_list"); !slices.Equal(got, []string{"after"}) {
+		t.Errorf("rows %q", got)
+	}
+	e = newEnv(t)
+	writeCopy(t, e, "daily-20261210-080000.db", 1, "before")
+	writeCopy(t, e, "conversion-20261210-080001.db", 1, "after")
+	if got := query(t, e.open(t, 1, "0.9.1"), "SELECT name FROM items_list"); !slices.Equal(got, []string{"after"}) {
+		t.Errorf("a second later: rows %q", got)
+	}
+}
+
 func TestAMissingDatabaseIsRestoredUnlessThisIsTheFirstStart(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -489,7 +512,7 @@ func TestAMissingDatabaseIsRestoredUnlessThisIsTheFirstStart(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(e.lay.FolderSettings()), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(e.lay.FolderSettings(), []byte("schema = 1\n"), 0o600); err != nil {
+	if err := os.WriteFile(e.lay.FolderSettings(), []byte("schema = 2\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	d = e.open(t, 1, "0.9.1")
@@ -501,6 +524,209 @@ func TestAMissingDatabaseIsRestoredUnlessThisIsTheFirstStart(t *testing.T) {
 	d = e.open(t, 1, "0.9.1")
 	if rec := d.Recovery(); rec.Kind != store.NotRecovered {
 		t.Errorf("a first start: %+v", rec)
+	}
+}
+
+// The copies are found, and the older ones go, in a data location whose name means
+// something in a pattern.
+func TestALostDatabaseComesBackInADataLocationOfAnyName(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"Disk [1]", "[a", "what?", "a*b", `back\slash`} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.lay.Data = filepath.Join(t.TempDir(), name, "nestbox")
+			d := e.open(t, 1, "0.9.1")
+			if err := d.Migrate(items); err != nil {
+				t.Fatal(err)
+			}
+			for day := range 4 {
+				exec(t, d, "INSERT INTO items_list (name) VALUES (?)", fmt.Sprintf("day %d", day))
+				for range 2 { // the day's second one is not due
+					if err := d.BackupIfDue(); err != nil {
+						t.Fatal(err)
+					}
+					e.clk.Advance(12 * time.Hour)
+				}
+			}
+			d.Close()
+			days := map[string]bool{}
+			copies, err := os.ReadDir(e.lay.DBBackups())
+			for _, c := range copies {
+				days[c.Name()[:len("daily-20261210")]] = true
+			}
+			if err != nil || len(copies) != 3 || len(days) != 3 {
+				t.Errorf("copies %v, %v", copies, err)
+			}
+			for _, suffix := range []string{"", "-wal", "-shm"} {
+				if err := os.Remove(e.lay.DB() + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					t.Fatal(err)
+				}
+			}
+			d = e.open(t, 1, "0.9.1")
+			if rec := d.Recovery(); rec.Kind != store.Restored || rec.Cause != store.Missing {
+				t.Errorf("%+v", rec)
+			}
+			if got := query(t, d, "SELECT name FROM items_list ORDER BY name"); !slices.Equal(got, []string{"day 0", "day 1", "day 2", "day 3"}) {
+				t.Errorf("rows %q", got)
+			}
+		})
+	}
+}
+
+// hidden are the ways in which the copies are there and cannot be read. Each gives
+// what undoes it. The folder is one that a link leads to, so that opening the
+// database cannot allow it by itself.
+func hidden(t *testing.T, how string, e *env) (undo func()) {
+	t.Helper()
+	if os.Getuid() == 0 && how != "away" {
+		t.Skip("root reads everything")
+	}
+	vault := filepath.Join(t.TempDir(), "vault")
+	to := filepath.Join(vault, "backups")
+	if err := errors.Join(os.Mkdir(vault, 0o700), os.Rename(e.lay.DBBackups(), to), os.Symlink(to, e.lay.DBBackups())); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	switch how {
+	case "folder":
+		err, undo = os.Chmod(vault, 0), func() { _ = os.Chmod(vault, 0o700) }
+	case "files":
+		copies, _ := fsx.Match(to, "*.db")
+		undo = func() { _ = os.Chmod(copies[0], 0o600) }
+		if err = os.Chmod(copies[0], 0); len(copies) != 1 {
+			t.Fatalf("copies %q", copies)
+		}
+	case "away":
+		err, undo = os.Rename(vault, vault+".away"), func() { _ = os.Rename(vault+".away", vault) }
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(undo)
+	return undo
+}
+
+// Where the database is lost and its copies are there but cannot be read, nothing
+// is begun anew, whoever opens it; once they can, the newest takes its place.
+func TestALostDatabaseWaitsForCopiesThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+	for name, lose := range map[string]func(path string) error{
+		"missing": os.Remove,
+		"empty":   func(path string) error { return os.Truncate(path, 0) },
+		"damaged": func(path string) error { return os.WriteFile(path, []byte("no database"), 0o600) },
+	} {
+		for how, todo := range map[string]string{"folder": "chmod -R u+rwX '", "files": "chmod -R u+rwX '", "away": ", which that folder is a link to, or remove the link"} {
+			t.Run(name+", "+how, func(t *testing.T) {
+				t.Parallel()
+				e := newEnv(t)
+				d := e.open(t, 1, "0.9.1")
+				if err := d.Migrate(items); err != nil {
+					t.Fatal(err)
+				}
+				exec(t, d, "INSERT INTO items_list (name) VALUES ('kept')")
+				if err := d.BackupIfDue(); err != nil {
+					t.Fatal(err)
+				}
+				d.Close()
+				undo := hidden(t, how, e)
+				whole := e.open(t, 1, "0.9.1") // the copies matter only where it is lost
+				whole.Close()
+				if store.CopiesUnread(e.lay) != nil {
+					t.Error("a whole database waits for its copies")
+				}
+				if err := lose(e.lay.DB()); err != nil {
+					t.Fatal(err)
+				}
+				before, _ := os.ReadFile(e.lay.DB())
+				for _, o := range []store.Options{{Reader: 1}, {Reader: 1, AcceptOlder: true}, {Reader: 1, SettingsMayPrecede: true}} {
+					var why *store.OlderError
+					if _, err := store.Open(e.lay, o); !errors.As(err, &why) || why.Copies != e.lay.DBBackups() || why.Code() != "copies_unreadable" ||
+						!strings.Contains(err.Error(), e.lay.DBBackups()) || !strings.Contains(err.Error(), todo) {
+						t.Errorf("%+v: %v", o, err)
+					}
+				}
+				if _, err := store.TakeNewestCopy(e.lay, store.Form); err == nil {
+					t.Error("a conversion goes on without the copies")
+				}
+				if store.CopiesUnread(e.lay) == nil || store.NothingLeft(e.lay) {
+					t.Error("the copies count as absent")
+				}
+				if after, _ := os.ReadFile(e.lay.DB()); !bytes.Equal(before, after) {
+					t.Errorf("the database was changed: %q", after)
+				}
+				undo()
+				d = e.open(t, 1, "0.9.1")
+				if got := query(t, d, "SELECT name FROM items_list"); !slices.Equal(got, []string{"kept"}) {
+					t.Errorf("rows %q", got)
+				}
+			})
+		}
+	}
+}
+
+// SQLite takes an empty file for a new database, so what it held would be
+// gone without a word.
+func TestAnEmptyDatabaseFileIsRestoredLikeAMissingOne(t *testing.T) {
+	t.Parallel()
+	emptied := func(t *testing.T, e *env) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(e.lay.DB()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(e.lay.DB(), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := newEnv(t)
+	writeCopy(t, e, "daily-20261210-080000.db", 1, "from the copy")
+	emptied(t, e)
+	d := e.open(t, 1, "0.9.1")
+	if rec := d.Recovery(); rec.Kind != store.Restored || rec.Cause != store.Missing {
+		t.Errorf("with a copy: %+v", rec)
+	}
+	if got := query(t, d, "SELECT name FROM items_list"); !slices.Equal(got, []string{"from the copy"}) {
+		t.Errorf("rows %v", got)
+	}
+
+	e = newEnv(t)
+	if err := os.MkdirAll(filepath.Dir(e.lay.FolderSettings()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.lay.FolderSettings(), []byte("schema = 2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	emptied(t, e)
+	d = e.open(t, 1, "0.9.1")
+	if rec := d.Recovery(); rec.Kind != store.StartedEmpty || rec.Cause != store.Missing {
+		t.Errorf("with settings files only: %+v", rec)
+	}
+
+	// A first start that was cut off can leave an empty file: nothing is lost.
+	e = newEnv(t)
+	emptied(t, e)
+	d = e.open(t, 1, "0.9.1")
+	if rec := d.Recovery(); rec.Kind != store.NotRecovered {
+		t.Errorf("a first start: %+v", rec)
+	}
+}
+
+func TestAnEmptyCopyIsNotPutInPlaceAndAnEmptyFileReadsAsMissing(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	writeCopy(t, e, "daily-20261209-080000.db", 1, "from the copy")
+	if err := os.WriteFile(filepath.Join(e.lay.DBBackups(), "daily-20261210-080000.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.open(t, 1, "0.9.1").Recovery(); rec.Kind != store.Restored || rec.From != "daily-20261209-080000.db" {
+		t.Errorf("an empty newest copy: %+v", rec)
+	}
+	p := filepath.Join(t.TempDir(), "empty.db")
+	if err := os.WriteFile(p, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.OpenReadOnly(p, 1); !errors.Is(err, store.ErrMissing) {
+		t.Errorf("read-only: %v", err)
 	}
 }
 
@@ -536,6 +762,7 @@ func TestAFileThatCannotBeOpenedIsNotTakenForDamage(t *testing.T) {
 func TestTheDamagedFilesSideFilesAreKeptBesideIt(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
+	e.lay.Data = filepath.Join(t.TempDir(), "Disk [1]")
 	garbage(t, e.lay.DB())
 	_ = os.WriteFile(e.lay.DB()+"-wal", []byte("wal"), 0o600)
 	_ = os.WriteFile(e.lay.DB()+"-shm", []byte("shm"), 0o600)
@@ -559,8 +786,7 @@ func TestTheDamagedFilesSideFilesAreKeptBesideIt(t *testing.T) {
 	if _, err := os.Stat(kept + "-shm"); err != nil {
 		t.Errorf("-shm not kept: %v", err)
 	}
-	m, _ := filepath.Glob(e.lay.DB() + ".corrupt-*")
-	slices.Sort(m)
+	m, _ := fsx.Match(filepath.Dir(e.lay.DB()), "nestbox.db.corrupt-*")
 	var got []string
 	for _, f := range m {
 		got = append(got, strings.TrimPrefix(f, e.lay.DB()+".corrupt-"))
@@ -570,7 +796,7 @@ func TestTheDamagedFilesSideFilesAreKeptBesideIt(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("kept %v", got)
 	}
-	if m, _ := filepath.Glob(e.lay.DB() + ".open-*"); len(m) != 0 {
+	if m, _ := fsx.Match(filepath.Dir(e.lay.DB()), "nestbox.db.open-*"); len(m) != 0 {
 		t.Errorf("links left: %v", m)
 	}
 }
@@ -724,9 +950,13 @@ func TestADatabaseOfAnEarlierBuildIsRefusedWithWhatToDo(t *testing.T) {
 	if !errors.As(err, &older) || older.WrittenBy != "0.1.0" {
 		t.Fatalf("error %v", err)
 	}
-	if want := "run 'nestbox uninstall --purge', then 'nestbox install'"; !strings.HasSuffix(err.Error(), want) ||
-		strings.Contains(err.Error(), "\n") {
-		t.Errorf("the error is not one line ending in what to do: %q", err)
+	for _, want := range []string{"0.1.0", "no release converts", "stays as it is", "move " + e.lay.Data + " away", "'nestbox install'"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error does not say %q: %v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "\n") || strings.Contains(err.Error(), "purge") || older.Code() != "data_too_old" {
+		t.Errorf("not one line, or it proposes to delete the data: %v (%s)", err, older.Code())
 	}
 	if after, _ := os.ReadFile(e.lay.DB()); !bytes.Equal(before, after) {
 		t.Error("the earlier build's database was changed")
@@ -758,7 +988,7 @@ func TestUninstallReadsAnEarlierBuildsDatabaseWithoutConvertingIt(t *testing.T) 
 	}
 }
 
-func TestACopyOfAnEarlierBuildIsNotPutInPlace(t *testing.T) {
+func TestADatabaseThatIsGoneWithACopyOfAnEarlierBuildIsRefusedToo(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	o := newEnv(t)
@@ -776,9 +1006,9 @@ func TestACopyOfAnEarlierBuildIsNotPutInPlace(t *testing.T) {
 	if err := os.WriteFile(e.lay.DB(), []byte("not a database"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d := e.open(t, 1, "0.2.0")
-	if d.Recovery().Kind != store.StartedEmpty {
-		t.Errorf("recovery %+v", d.Recovery())
+	var older *store.OlderError
+	if _, err := store.Open(e.lay, e.opts(1, "0.2.0")); !errors.As(err, &older) || older.Form != 0 {
+		t.Errorf("error %v", err)
 	}
 }
 
@@ -800,5 +1030,112 @@ func TestSettingsFilesAloneMarkNoEarlierStartWhenTheyMayPrecedeTheDatabase(t *te
 	defer d.Close()
 	if rec := d.Recovery(); rec.Kind != store.NotRecovered {
 		t.Errorf("a first start with a prepared settings file: %+v", rec)
+	}
+}
+
+// linkedAway moves the database, which must not be open, to a folder elsewhere
+// and leaves a link to it, whose target it returns.
+func (e *env) linkedAway(t *testing.T) string {
+	t.Helper()
+	to := filepath.Join(t.TempDir(), "elsewhere.db")
+	if err := errors.Join(os.Rename(e.lay.DB(), to), os.Symlink(to, e.lay.DB())); err != nil {
+		t.Fatal(err)
+	}
+	return to
+}
+
+// Where the database is a link, SQLite keeps its files beside the one it leads
+// to: a damaged one is set aside there with them, the link stays, and a log that
+// was left there does not join the copy that takes the place.
+func TestADatabaseThatIsALinkIsRestoredWhereItLeads(t *testing.T) {
+	t.Parallel()
+	for name, damaged := range map[string]bool{"damaged": true, "missing": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			d := e.open(t, 1, "0.9.1")
+			if err := d.Migrate(items); err != nil {
+				t.Fatal(err)
+			}
+			exec(t, d, "INSERT INTO items_list (name) VALUES ('backed up')")
+			if err := d.BackupIfDue(); err != nil {
+				t.Fatal(err)
+			}
+			exec(t, d, "INSERT INTO items_list (name) VALUES ('only in the log')")
+			log, err := os.ReadFile(e.lay.DB() + "-wal")
+			if err != nil || len(log) == 0 {
+				t.Fatalf("write-ahead log: %d bytes, %v", len(log), err)
+			}
+			d.Close()
+			to := e.linkedAway(t)
+			if err := errors.Join(os.Remove(to), os.WriteFile(to+"-wal", log, 0o600)); err != nil {
+				t.Fatal(err)
+			}
+			if damaged {
+				garbage(t, to)
+			}
+			r := e.open(t, 1, "0.9.1")
+			if rec := r.Recovery(); rec.Kind != store.Restored {
+				t.Fatalf("recovery %+v", rec)
+			}
+			if got := query(t, r, "SELECT name FROM items_list"); !slices.Equal(got, []string{"backed up"}) {
+				t.Errorf("rows %v: a stale log joined the restored copy", got)
+			}
+			if now, err := os.Readlink(e.lay.DB()); err != nil || now != to {
+				t.Errorf("the link: %q, %v", now, err)
+			}
+			if damaged {
+				if b, err := os.ReadFile(to + ".corrupt-20261212-080000-wal"); err != nil || !bytes.Equal(b, log) {
+					t.Errorf("the log of the damaged one was not kept with it: %d bytes, %v", len(b), err)
+				}
+			}
+		})
+	}
+}
+
+func TestAFolderInThePlaceOfTheDatabaseIsNamed(t *testing.T) {
+	t.Parallel()
+	for _, linked := range []bool{false, true} {
+		e := newEnv(t)
+		e.open(t, 1, "0.9.1").Close()
+		folder, want := t.TempDir(), e.lay.DB()+" is a folder, where nestbox keeps the database's file; move it away"
+		err := os.Remove(e.lay.DB())
+		if linked {
+			want = e.lay.DB() + " is a link to the folder " + folder
+			err = errors.Join(err, os.Symlink(folder, e.lay.DB()))
+		} else {
+			err = errors.Join(err, os.Mkdir(e.lay.DB(), 0o700))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Open(e.lay, e.opts(1, "0.9.1")); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("linked %v: %v", linked, err)
+		}
+	}
+}
+
+// A whole database is opened though the folder of its copies cannot be used, but not
+// a damaged one, whose copy may lie there.
+func TestADatabaseWithoutTheFolderOfItsCopies(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.open(t, 1, "0.9.1").Close()
+	away := filepath.Join(t.TempDir(), "away")
+	if err := errors.Join(os.RemoveAll(e.lay.DBBackups()), os.Symlink(away, e.lay.DBBackups())); err != nil {
+		t.Fatal(err)
+	}
+	e.open(t, 1, "0.9.1").Close()
+	o := e.opts(1, "0.9.1")
+	o.AcceptOlder = true
+	d, err := store.Open(e.lay, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	garbage(t, e.lay.DB())
+	was := file(t, e.lay.DB())
+	if _, err := store.Open(e.lay, o); err == nil || !strings.Contains(err.Error(), e.lay.DBBackups()) || !bytes.Equal(file(t, e.lay.DB()), was) {
+		t.Errorf("a damaged one: %v", err)
 	}
 }

@@ -4,45 +4,33 @@ import (
 	"testing"
 
 	"nestbox/internal/decl"
+	"nestbox/internal/sessions/activity"
 )
 
-// The sessions table writes the activity in words a person reads: a turn in
-// progress is "working", not the record's "turn".
-func TestTheSessionsTableWritesTheActivityInWords(t *testing.T) {
+// What a session does has one word everywhere: the table writes what the answer has. Only
+// an active session without an activity, one opened by hand, has an empty cell.
+func TestTheSessionsTableWritesTheWordsOfTheAnswer(t *testing.T) {
 	t.Parallel()
 	d := decl.New(Name)
 	New().Declare(d)
+	n := 0
 	for _, c := range d.Commands() {
-		if c.Name != "sessions" {
-			continue
-		}
 		for _, col := range c.List.Columns {
-			if col.Head == "STATE" && col.Words[Turn] == "working" && col.Words[Waiting] == "waiting for you" {
-				return
+			if col.Head != "STATE" {
+				continue
 			}
-		}
-	}
-	t.Fatal("the activity column writes no words")
-}
-
-// An active session whose activity is not known, as while its folder's
-// service is not running, reads "unknown" in STATE, never an empty cell.
-func TestAnActiveSessionWithoutAnActivityReadsUnknownInTheTable(t *testing.T) {
-	t.Parallel()
-	d := decl.New(Name)
-	New().Declare(d)
-	for _, c := range d.Commands() {
-		if c.Name != "sessions" {
-			continue
-		}
-		for _, col := range c.List.Columns {
-			if col.Head == "STATE" {
-				if col.Else != "state" || col.Words[stateActive] != Unknown {
-					t.Errorf("an active session without an activity reads %q", col.Words[stateActive])
+			n++
+			for _, does := range []string{activity.Working, activity.Waiting, activity.Background, activity.Idle, activity.Unknown, stateEnded, stateArchived, stateFolderRemoved} {
+				if w, ok := col.Words[does]; ok {
+					t.Errorf("nestbox %s writes %s as %q", c.Name, does, w)
 				}
-				return
+			}
+			if w, ok := col.Words[stateActive]; col.Else != "state" || c.Name == "sessions" && (!ok || w != "") {
+				t.Errorf("nestbox %s: an active session without an activity reads %q", c.Name, w)
 			}
 		}
 	}
-	t.Fatal("no STATE column")
+	if n != 2 {
+		t.Errorf("%d STATE columns", n)
+	}
 }

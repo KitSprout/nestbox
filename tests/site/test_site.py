@@ -93,12 +93,12 @@ class Built(unittest.TestCase):
             page = self.pages[lang + "mcp/"]
             tools = (ROOT / "docs" / "mcp.md").read_text(encoding="utf-8").count("\n### `")
             self.assertEqual(page.count('<article class="entry"'), tools, lang)
-            propose = re.search(r'<article class="entry" id="propose_change".*?</article>', page, re.S)[0]
+            propose = re.search(r'<article class="entry" id="changes_propose".*?</article>', page, re.S)[0]
             for word in words[:3]:
                 self.assertIn(word, propose, lang)
             self.assertIn("<code>kind</code>", propose)
             self.assertIn("<dt>blocked_delete</dt>", propose)
-            backup = re.search(r'<article class="entry" id="backup_now".*?</article>', page, re.S)[0]
+            backup = re.search(r'<article class="entry" id="backup_run".*?</article>', page, re.S)[0]
             self.assertIn(words[3], backup, lang)
         self.assertIn("mcp/", (self.out / "index.html").read_text(encoding="utf-8"))
 
@@ -164,7 +164,7 @@ class Changed(unittest.TestCase):
         self.root, self.out = Path(folder.name) / "repository", Path(folder.name) / "site"
         for name in ("site", "docs", "brand"):
             shutil.copytree(ROOT / name, self.root / name)
-        self.listed = self.root / "go" / "internal" / "extension" / "available.json"
+        self.listed = self.root / "go" / "internal" / "extform" / "available.json"
         self.listed.parent.mkdir(parents=True)
         write_list(self.listed, [])
 

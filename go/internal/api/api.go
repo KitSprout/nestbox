@@ -20,16 +20,26 @@ const Version = 1
 // PluginProtocol is the plugin protocol version the hook program and the tool
 // process of this build speak. The warden also serves the protocols before it
 // back to pluginProtocolsBack, so a service on an older plugin keeps working
-// until its next idle restart.
-const PluginProtocol = 1
+// until its next idle restart. In 2 the tools and the operations have the names
+// of their commands.
+const PluginProtocol = 2
+
+// pluginProtocolOldest is the oldest plugin protocol served, whatever
+// pluginProtocolsBack allows: a tool process of 1 knows the tools by names that
+// are gone.
+const pluginProtocolOldest = 2
 
 // pluginProtocolsBack is the number of older plugin protocols the warden
 // serves beside the current one.
+//
+//nestbox:fixed plugin_protocols_back
 const pluginProtocolsBack = 2
 
 // MaxMessage bounds one message; a larger length is refused before
 // allocating. The largest answers are whole records, such as every usage
 // reading of the 90 days they are kept.
+//
+//nestbox:fixed message_max
 const MaxMessage = 32 << 20
 
 // Exit codes of the terminal commands. An error's Exit carries the one its
@@ -52,6 +62,7 @@ const (
 	CodeBadArgs        = "bad_arguments"
 	CodeNotFound       = "not_found"
 	CodeInternal       = "internal"
+	CodeNewerData      = "database_newer"   // the answer to every request while the database is for a newer reader
 	CodeTooLarge       = "answer_too_large" // the answer is over MaxMessage
 	// CodeStarting: the warden cannot place the caller yet (it has just
 	// started, or the caller's service has just been started); a hook spools its signal as when no warden answers, a tool call
@@ -69,6 +80,17 @@ type Request struct {
 	PV   int             `json:"pv,omitempty"`
 	TTY  bool            `json:"tty,omitempty"`
 	Args json.RawMessage `json:"args,omitempty"`
+	// Want asks for the answer in the public form of the operation's command;
+	// nil gets the operation's reply as its module writes it.
+	Want *Want `json:"want,omitempty"`
+}
+
+// Want is how much of a public form a request asks for.
+type Want struct {
+	Verbose bool `json:"verbose,omitempty"` // the fields of --verbose too
+	Limit   int  `json:"limit,omitempty"`   // at most so many rows of a list; 0 for all
+	// Fields are the names of --fields, by their paths; none for all of the level.
+	Fields []string `json:"fields,omitempty"`
 }
 
 // NewRequest makes a request of op with correlation id cid; args, when not
@@ -124,17 +146,28 @@ func (e *Error) Error() string {
 	return e.Message + " " + e.Where
 }
 
-// Response is the answer: Data when OK, else Error. Notices are conditions
-// the user must know now, printed first, one line each.
+// Response is the answer: Data when OK, else Error. Host is the name of the
+// host that answers. Notices are conditions the user must know now, printed
+// first, one line each.
 type Response struct {
-	V       int             `json:"v"`
+	V    int    `json:"v"`
+	Host string `json:"host,omitempty"`
+	// HostWas are the earlier names of the host, which recorded addresses can have: a
+	// text shows none of them. A warden of before leaves them out.
+	HostWas []string        `json:"host_was,omitempty"`
 	OK      bool            `json:"ok"`
 	Data    json.RawMessage `json:"data,omitempty"`
 	Error   *Error          `json:"error,omitempty"`
 	Notices []string        `json:"notices,omitempty"`
-	// WaitingFor, with OK and no Data, is what the operation waits for: it
-	// was not carried out, and the caller sends it again.
+	// Public says that Data is the public form that the request asked for; a
+	// warden that does not know such a request leaves it out.
+	Public bool `json:"public,omitempty"`
+	// WaitingFor names a job that may not be cut short, in the answer to a
+	// request that is to be sent again when the job has ended.
 	WaitingFor string `json:"waiting_for,omitempty"`
+	// Reply is the module's own reply that the text in Data was laid out from,
+	// for the process that made it: it does not go over the socket.
+	Reply any `json:"-"`
 }
 
 // Reply is a successful response carrying data.
@@ -159,7 +192,7 @@ func (r Response) DecodeData(v any) error {
 		if r.Error != nil {
 			return r.Error
 		}
-		return errors.New("the warden answered with an error and no reason")
+		return errors.New("nestbox answered with an error and no reason")
 	}
 	if len(r.Data) == 0 {
 		return nil
@@ -175,7 +208,7 @@ func CheckVersion(v int) *Error {
 		return &Error{Code: CodeVersion, Message: "The request has no protocol version.", Exit: ExitError}
 	case v > Version:
 		return &Error{Code: CodeVersion, Exit: ExitError, Message: fmt.Sprintf(
-			"The request's protocol version %d is newer than this warden's %d; update nestbox.", v, Version)}
+			"The request's protocol version %d is newer than the running nestbox's %d; update nestbox.", v, Version)}
 	}
 	return nil
 }
@@ -188,10 +221,10 @@ func CheckPluginAgainst(current, pv int) *Error {
 		return &Error{Code: CodePluginProtocol, Message: "The plugin request has no protocol version.", Exit: ExitError}
 	case pv > current:
 		return &Error{Code: CodePluginProtocol, Exit: ExitError, Message: fmt.Sprintf(
-			"The plugin's protocol %d is newer than this warden's %d.", pv, current)}
-	case pv < current-pluginProtocolsBack:
+			"The plugin's protocol %d is newer than the running nestbox's %d.", pv, current)}
+	case pv < max(current-pluginProtocolsBack, pluginProtocolOldest):
 		return &Error{Code: CodePluginProtocol, Exit: ExitError, Message: fmt.Sprintf(
-			"The plugin's protocol %d is no longer served; signals and tools pause until the service's next restart.", pv)}
+			"The plugin's protocol %d is no longer served; signals and tools pause until the session starts again (a service's session at the service's next restart).", pv)}
 	}
 	return nil
 }

@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
+	"nestbox/internal/manifest/envelope"
 )
 
 // capture collects what the scenario ran, for the file the capture variable
@@ -23,10 +24,12 @@ type capture struct {
 	mu    sync.Mutex
 	text  strings.Builder
 	lines int
+	// offset is the staged host's zone.
+	offset string
 }
 
-func newCapture(t *testing.T, m *host) *capture {
-	c := &capture{t: t, m: m}
+func newCapture(t *testing.T, m *host, offset string) *capture {
+	c := &capture{t: t, m: m, offset: offset}
 	fmt.Fprintf(&c.text, "nestbox output capture: every command form the program declares, run on one staged host\n"+
 		"(a temporary home, the stand-in Claude Code, open events of the program's own codes and texts, folders web and docs,\n"+
 		"sessions, messages, a refused message, pending changes, a backup). Lines starting '$ nestbox' are command lines\n"+
@@ -140,14 +143,14 @@ var views = map[string]string{
 // viewTime is a time as a view writes it.
 var viewTime = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2} \d{2}:\d{2}\b`)
 
-// viewReading is a line of a folder's memory or log use in the full status,
-// and viewHidden its count of values not shown.
+// viewReading are a folder's memory and log use in the full status, with the numbers of
+// its sessions and events behind them, and viewHidden the count of values not shown.
 var (
-	viewReading     = regexp.MustCompile(`(?m)^  (memory_mb|logs_mb): .*\n`)
-	viewHidden      = regexp.MustCompile(`(?m)^(  )\d+ values at their normal state are not shown\.`)
+	viewReading     = regexp.MustCompile(`(?m)  (?:\d+ MB|-|unknown)  (?:\d+ MB|-|unknown)  (\d+  (?:\d+|-)  .*)$`)
+	viewHidden      = regexp.MustCompile(`\b\d+ values at their normal state`)
 	viewLimits      = regexp.MustCompile(`\b\d+ limits apply`)
 	viewEvent       = regexp.MustCompile(`evt-\d+`)
-	viewBlockedSize = regexp.MustCompile(`(?m)^(  blocked: +\d+ items?, )\d+ [KMG]?B(, )`)
+	viewBlockedSize = regexp.MustCompile(`(?m)^(  Blocked content: +\d+ items?, )\d+ [KMG]?B(, )`)
 	viewSysService  = regexp.MustCompile(`, system service \S+`)
 )
 
@@ -169,14 +172,8 @@ func (c *capture) expectView(args []string, term bool, r result) {
 	// A folder's memory and log use are readings of the live host, taken
 	// every minute: whether one is there yet, and its value, depend on the
 	// host and its load, and with them how many values are not shown.
-	blocks := strings.Split(got, "\n\n")
-	for i, b := range blocks {
-		if viewReading.MatchString(b) || i > 0 && !strings.HasPrefix(b, "Host") && viewHidden.MatchString(b) {
-			b = viewReading.ReplaceAllString(b, "")
-			blocks[i] = viewHidden.ReplaceAllString(b, "${1}<n> values at their normal state are not shown.")
-		}
-	}
-	got = strings.Join(blocks, "\n\n")
+	got = regexp.MustCompile(`(?m)^  (Memory|Logs) unknown, from .*\n`).ReplaceAllString(got, "")
+	got = viewHidden.ReplaceAllString(viewReading.ReplaceAllString(got, "  <mb>  <mb>  $1"), "<n> values at their normal state")
 	// The size of kept blocked content holds the message as stored, whose
 	// length follows the run's temporary paths and names.
 	got = viewBlockedSize.ReplaceAllString(got, "${1}<size>${2}")
@@ -187,6 +184,8 @@ func (c *capture) expectView(args []string, term bool, r result) {
 	got = viewLimits.ReplaceAllString(got, "<n> limits apply")
 	// The computer's own disk or memory can take the first of the numbers.
 	got = viewEvent.ReplaceAllString(got, "evt-<n>")
+	// The staged host's own zone, as the expected files name it.
+	got = strings.ReplaceAll(got, "  zone "+c.offset+"\n", "  zone "+viewOffset+"\n")
 	path := filepath.Join(viewsDir, file)
 	if os.Getenv("NESTBOX_WRITE_VIEWS") != "" {
 		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
@@ -232,6 +231,10 @@ func (s *capStage) runChecked(cp *capture, c *decl.Command, r capRun) {
 		s.m.termAnswer = r.answer
 		defer func() { s.m.termAnswer = old }()
 	}
+	warden := 0
+	if r.settle {
+		warden = s.m.wardenPID()
+	}
 	var res result
 	if r.term {
 		out, code := s.m.onTerminal(args...)
@@ -241,6 +244,10 @@ func (s *capStage) runChecked(cp *capture, c *decl.Command, r capRun) {
 	}
 	cp.add(args, r.term, res)
 	if r.settle {
+		// The one that answered ends a moment later; until then it still answers some requests.
+		if !eventually(func() bool { w := s.m.wardenPID(); return w != 0 && w != warden }) {
+			t.Fatalf("nestbox %s: the same warden runs on", strings.Join(args, " "))
+		}
 		s.m.waitStatus()
 	}
 	s.checkOutput(cp, c, args, r, res)
@@ -259,6 +266,8 @@ var (
 // checkOutput holds one output to the rules that hold for every output. Each
 // rule is stated where it is checked; a failure names the command line.
 func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r capRun, res result) {
+	full := slices.Contains(args, "-v") || slices.Contains(args, "--verbose")
+	c = withColumnsShown(c, full)
 	t := s.m.t
 	t.Helper()
 	line := "nestbox " + strings.Join(args, " ")
@@ -319,7 +328,25 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 				}
 			}
 		}
-		if res.code != 0 && out != "" {
+		// The check of an extension keeps the form of its answer in every
+		// version, also where the extension cannot be installed.
+		var checked struct {
+			OK       *bool    `json:"ok"`
+			Problems []string `json:"problems"`
+		}
+		found := len(args) > 1 && args[0] == "extensions" && args[1] == "check" && res.code == 1 &&
+			json.Unmarshal([]byte(out), &checked) == nil && checked.OK != nil && !*checked.OK && len(checked.Problems) > 0
+		// A request of the contract with extensions is answered by its envelope, which
+		// says by its error which exit code goes with it.
+		if len(args) > 1 && args[0] == "api" && args[1] != "people" && (args[1] != "progress" || slices.Contains(args, "--message-id")) &&
+			(args[1] != "send" || slices.Contains(args, "--extension")) {
+			got, refused := envelope.Decode([]byte(out))
+			if a, ok := got.Body.(*envelope.Answer); refused != nil || !ok || a.Error.Exit() != res.code {
+				bad("a request with --json is not answered by the envelope of exit %d", res.code)
+			}
+			found = true
+		}
+		if res.code != 0 && out != "" && !found {
 			var e struct {
 				Error *struct {
 					Message string `json:"message"`
@@ -336,7 +363,7 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 		chosen := slices.ContainsFunc(args, func(a string) bool { return a == "--fields" || strings.HasPrefix(a, "--fields=") })
 		if c != nil && c.JSONLines && res.code == 0 && out != "" && !chosen && !slices.Contains(args, "--debug") {
 			for _, l := range strings.Split(out, "\n") {
-				if err := docgen.CheckJSON(*c, []byte(l)); err != nil {
+				if err := docgen.CheckJSON(*c, []byte(l), false); err != nil {
 					bad("a line not as docs/json.md says: %v", err)
 					break
 				}
@@ -349,7 +376,7 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 				bad("the JSON has no schema")
 			}
 			if c != nil && c.JSON != nil {
-				if err := docgen.CheckJSON(*c, []byte(out)); err != nil {
+				if err := docgen.CheckJSON(*c, []byte(out), full || c.WholeWith != "" && len(args) > 1 && !strings.HasPrefix(args[1], "-")); err != nil {
 					bad("not as docs/json.md says: %v", err)
 				}
 			}
@@ -417,10 +444,12 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 	}
 
 	// Rule: the STATE of a session is its activity while it is active,
-	// else ended, archived or folder_removed; never "-".
+	// else ended, archived or folder_removed; "-" only for one opened by hand,
+	// which has no address.
 	if len(args) > 0 && args[0] == "sessions" && !isJSON && !slices.Contains(args, "-q") {
-		for _, cell := range columnCells(text, "ADDRESS", "STATE") {
-			if cell == "-" || cell == "" {
+		addresses := columnCells(text, "ADDRESS", "ADDRESS")
+		for i, cell := range columnCells(text, "ADDRESS", "STATE") {
+			if (cell == "-" || cell == "") && addresses[i] != "-" {
 				bad("a session's STATE is %q", cell)
 			}
 		}
@@ -455,7 +484,7 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 			s.heads = map[string]string{}
 		}
 		for first, h := range tableHeads(c.List, text) {
-			k := c.Name + "\x00" + first
+			k := fmt.Sprintf("%s\x00%v\x00%s", c.Name, full, first)
 			if was, ok := s.heads[k]; ok && was != h {
 				bad("the table's header is %q, another run of %s printed %q", h, c.Name, was)
 			}
@@ -547,7 +576,7 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 			bad("%s", b)
 		}
 	}
-	if isJSON && len(args) > 0 && args[0] == "status" && res.code == 0 {
+	if isJSON && len(args) > 0 && args[0] == "status" && res.code == 0 && slices.Contains(args, "-v") {
 		for _, b := range statusMembers(jsonText) {
 			bad("%s", b)
 		}
@@ -655,6 +684,18 @@ func cutColumns(l *decl.List, text string) []cutCell {
 		return out
 	}
 	return nil
+}
+
+// withColumnsShown is the command with the columns alone that its list shows, in the short
+// text or in the full one.
+func withColumnsShown(c *decl.Command, full bool) *decl.Command {
+	if c == nil || c.List == nil {
+		return c
+	}
+	cp, l := *c, *c.List
+	l.Columns = l.Shown(full)
+	cp.List = &l
+	return &cp
 }
 
 // tableDepartures holds a table printed at a terminal by a command that

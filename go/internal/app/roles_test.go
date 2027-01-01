@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -14,8 +15,13 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
+	"nestbox/internal/core"
+	"nestbox/internal/download"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/versions"
+	"nestbox/internal/versions/claude"
+	"nestbox/internal/versions/nestbox"
 )
 
 func TestTheProcessesEnvironmentKeepsOnlyWhatNestboxAndTheServicesNeed(t *testing.T) {
@@ -126,6 +132,20 @@ func fakeKeeperEnd(t *testing.T, c net.Conn) (<-chan []string, <-chan struct{}) 
 	return got, hello
 }
 
+// offlineModules are the program's modules for a warden that runs in a test's own
+// process: none of them asks an official release site, let alone fetches from it.
+func offlineModules() []core.Module {
+	mods := programModules()
+	for i, m := range mods {
+		switch m.(type) {
+		case *versions.Module:
+			mods[i] = versions.New(versions.Options{Nestbox: []nestbox.Option{nestbox.WithoutKeys()}, Claude: []claude.Option{
+				claude.WithDist(func(core.Core) (download.Dist, error) { return nil, errors.New("no release site in a test") })}})
+		}
+	}
+	return mods
+}
+
 func TestTheWardenServesTheSocketAndEndsWhenTheKeeperConnectionCloses(t *testing.T) {
 	t.Setenv("SHELL", "") // the warden would run the user's login shell for the services' environment
 	lay := tempLayout(t)
@@ -136,11 +156,11 @@ func TestTheWardenServesTheSocketAndEndsWhenTheKeeperConnectionCloses(t *testing
 	got, hello := fakeKeeperEnd(t, keeperEnd)
 	done := make(chan error, 1)
 	go func() {
-		done <- runWarden(context.Background(), wardenSetup{lay: lay, keeper: wardenEnd, clk: clock.Real()})
+		done <- runWarden(context.Background(), wardenSetup{lay: lay, keeper: wardenEnd, clk: clock.Real(), modules: offlineModules})
 	}()
 
 	// The warden answers a status query on its socket, from the module list.
-	resp := callSocket(t, lay.Socket(), "status")
+	resp := callSocket(t, lay.Socket(), "status_show")
 	if !resp.OK {
 		t.Fatalf("status: %+v", resp.Error)
 	}
@@ -164,6 +184,36 @@ func TestTheWardenServesTheSocketAndEndsWhenTheKeeperConnectionCloses(t *testing
 	}
 }
 
+// Every folder of the data location is needed for a start, that of the database's
+// copies too, where a switch keeps what it goes back to: the error names the one that
+// is away. Copies that another account's folder holds are no reason to end: the
+// opening of the database says what that means.
+func TestAStartWithoutAFolderNamesIt(t *testing.T) {
+	for _, of := range []func(layout.Layout) string{layout.Layout.UsageDir, layout.Layout.DBBackups} {
+		lay := tempLayout(t)
+		if err := prepare(lay); err != nil {
+			t.Fatal(err)
+		}
+		link, away := of(lay), filepath.Join(t.TempDir(), "volume")
+		if err := errors.Join(os.Remove(link), os.Symlink(away, link)); err != nil {
+			t.Fatal(err)
+		}
+		if err := prepare(lay); err == nil || !strings.Contains(err.Error(), link+" is a link to "+away+", which is not there") {
+			t.Errorf("%v", err)
+		}
+	}
+	if os.Getuid() == 0 {
+		t.Skip("root owns every folder")
+	}
+	lay := tempLayout(t)
+	if err := errors.Join(prepare(lay), os.Remove(lay.DBBackups()), os.Symlink("/usr", lay.DBBackups())); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepare(lay); err != nil {
+		t.Errorf("with copies in a folder of another account: %v", err)
+	}
+}
+
 func TestTheWardenEndsOnItsContext(t *testing.T) {
 	t.Setenv("SHELL", "") // the warden would run the user's login shell for the services' environment
 	lay := tempLayout(t)
@@ -175,8 +225,10 @@ func TestTheWardenEndsOnItsContext(t *testing.T) {
 	_, _ = fakeKeeperEnd(t, keeperEnd)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- runWarden(ctx, wardenSetup{lay: lay, keeper: wardenEnd, clk: clock.Real()}) }()
-	callSocket(t, lay.Socket(), "status")
+	go func() {
+		done <- runWarden(ctx, wardenSetup{lay: lay, keeper: wardenEnd, clk: clock.Real(), modules: offlineModules})
+	}()
+	callSocket(t, lay.Socket(), "status_show")
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("the warden ended with %v", err)

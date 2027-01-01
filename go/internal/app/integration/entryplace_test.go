@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"nestbox/internal/setup"
+	"nestbox/internal/setup/records"
 	"nestbox/internal/store"
 )
 
@@ -18,12 +18,12 @@ func plantEntryPlace(t *testing.T, m *host, dir string) {
 	if err := os.MkdirAll(filepath.Dir(lay.DB()), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(lay, store.Options{Reader: 1, Version: "planted"})
+	db, err := store.Open(lay, store.Options{Reader: store.Form, Version: "planted"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.Migrate(setup.Module()); err != nil {
+	if err := db.Migrate(records.Module()); err != nil {
 		t.Fatal(err)
 	}
 	err = db.Tx(context.Background(), func(tx *store.Tx) error {
@@ -54,16 +54,16 @@ func TestTheEntryIsWhereInstallRecordedItForTheWardenAndTheCommandLine(t *testin
 	r := m.command("folders", "--json")
 	var listed struct {
 		Folders []struct {
-			Short string `json:"short"`
-			Path  string `json:"path"`
-		} `json:"folders"`
+			Folder string `json:"folder"`
+			Path   string `json:"path"`
+		} `json:"rows"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &listed) != nil {
 		t.Fatalf("folders --json:\n%s", r)
 	}
 	found := false
 	for _, f := range listed.Folders {
-		if f.Short == "entry" {
+		if f.Folder == "entry" {
 			found = true
 			if f.Path != dir {
 				t.Errorf("the entry is listed at %s, want %s", f.Path, dir)

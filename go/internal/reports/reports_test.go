@@ -1,13 +1,20 @@
 package reports_test
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/core/reportdoc"
+	"nestbox/internal/core"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/extform"
+	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/envelope"
+	"nestbox/internal/store"
 )
 
 const day = 24 * time.Hour
@@ -18,22 +25,22 @@ func TestTheFirstReportComesAtOnceWithTheWeekBeforeAndThenOneEveryInterval(t *te
 	begin := w.Clock.Now() // nine o'clock
 	w.choose("ship", true, time.Hour)
 	r := w.last("ship")
-	if len(w.given["ship"]) != 1 || r.Schema != 1 || r.Kind != "report" || r.Since != at(begin.Add(-7*day)) || r.Until != at(begin) || *r.Every != "1h" {
+	if len(w.given["ship"]) != 1 || r.Since != at(begin.Add(-7*day)) || r.Until != at(begin) || *r.Every != "1h" {
 		t.Fatalf("the first: %d, %+v", len(w.given["ship"]), r)
 	}
-	if h := r.Host; len(h.ID) < 16 || h.Name != "box" || h.System == "" || h.User == "" || h.Nestbox == "" || *h.ClaudeCode != "2.1.352" || *h.Login.ID != "home" {
+	if h := r.Host; len(h.ID) < 16 || h.Name != "box" || h.System == "" || h.User == "" || h.Nestbox == "" || *h.ClaudeCode != "2.1.352" || *h.Login.Account != "home" {
 		t.Fatalf("the host: %+v", h)
 	}
 	// The logins are those the other parts and the host name.
-	if len(r.Logins.Rows) != 2 || r.Logins.Rows[0].Login != "home" || r.Logins.Rows[1].Login != "work" {
-		t.Fatalf("the logins: %+v", r.Logins)
+	if len(r.Accounts.Rows) != 2 || r.Accounts.Rows[0].Account != "home" || r.Accounts.Rows[1].Account != "work" {
+		t.Fatalf("the logins: %+v", r.Accounts)
 	}
-	if p := r.Logins.Rows; p[0].Plan == nil || *p[0].Plan != "Claude Ultra" || p[1].Plan != nil {
+	if p := r.Accounts.Rows; p[0].Plan == nil || *p[0].Plan != "Claude Ultra" || p[1].Plan != nil {
 		t.Fatalf("their plans, from the readings: %+v", p)
 	}
 	// The hour that ended at nine is not over for long enough.
 	tk := r.Tokens.Rows
-	if len(tk) != 7*24-1 || tk[0].Hour != at(begin.Add(-7*day)) || *tk[0].Login != "work" || tk[len(tk)-1].Hour != at(begin.Add(-2*time.Hour)) {
+	if len(tk) != 7*24-1 || tk[0].Hour != at(begin.Add(-7*day)) || *tk[0].Account != "work" || tk[len(tk)-1].Hour != at(begin.Add(-2*time.Hour)) {
 		t.Fatalf("%d rows of tokens, from %s to %s", len(tk), tk[0].Hour, tk[len(tk)-1].Hour)
 	}
 	w.Advance(30 * time.Minute)
@@ -63,7 +70,7 @@ func TestTheFirstReportComesAtOnceWithTheWeekBeforeAndThenOneEveryInterval(t *te
 			t.Errorf("the hour %s was given %d times", h, n)
 		}
 	}
-	if n := w.note("ship"); n.TakenAt == nil || n.NextAt == nil || !n.NextAt.Equal(begin.Add(4*time.Hour)) || w.state("ship") != "ok " {
+	if n := w.note("ship"); n.LastAt == nil || n.NextAt == nil || !n.NextAt.Equal(begin.Add(4*time.Hour)) || w.state("ship") != "ok " {
 		t.Fatalf("the list: %+v, %s", n, w.state("ship"))
 	}
 }
@@ -92,21 +99,77 @@ func TestAReportNotTakenIsTriedAgainAndTheNextCoversAllSince(t *testing.T) {
 	// A week later status has long marked it, and one report brings it all.
 	w.Clock.Sleep(6 * day)
 	w.Advance(3 * time.Hour)
-	if l := w.late(); l["count"] != 1 {
+	if l := w.late(); !slices.Equal(l, []string{"ship"}) {
 		t.Fatalf("status: %v", l)
 	}
-	w.ends = func(string) extension.Outcome { return extension.Outcome{End: extension.Done} }
+	// The record of another that does not read leaves what is known of this one.
+	if err := coretest.ChangeExtension(w.Layout, "torn", func(r *extform.Row) { r.Unread = "its record x cannot be read" }); err != nil {
+		t.Fatal(err)
+	}
+	core.Extensions(w.c).Changed("torn")
+	w.Settle()
+	if l := w.late(); !slices.Equal(l, []string{"ship"}) {
+		t.Fatalf("beside one whose record does not read: %v", l)
+	}
+	w.ends = func(string) extform.Outcome { return extform.Outcome{End: extform.Done} }
 	n := len(w.given["ship"])
 	w.changed("ship") // an address corrected with set: tried at once
 	if r := w.last("ship"); len(w.given["ship"]) != n+1 || r.Since != taken {
 		t.Fatalf("after a week: %d more, from %s, want from %s", len(w.given["ship"])-n, r.Since, taken)
 	}
-	if w.late()["count"] != 0 || w.state("ship") != "ok " {
+	if len(w.late()) != 0 || w.state("ship") != "ok " {
 		t.Fatalf("after it was taken: %v %s", w.late(), w.state("ship"))
 	}
 	// The interval goes on as if none had failed: on the full hour.
 	if n := w.note("ship"); n.NextAt.Minute() != 0 || n.NextAt.Sub(w.Clock.Now()) > time.Hour {
 		t.Fatalf("the next one: %s, now %s", n.NextAt, w.Clock.Now())
+	}
+}
+
+func TestAReportCountsAsLateOnceItIsADayOverdue(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.choose("ship", true, time.Hour)
+	w.ends = away
+	w.Advance(time.Hour) // it is due
+	w.Advance(day - time.Minute)
+	if l := w.late(); len(l) != 0 {
+		t.Errorf("overdue for less than a day: %v", l)
+	}
+	w.Advance(2 * time.Minute)
+	if l := w.late(); !slices.Equal(l, []string{"ship"}) {
+		t.Errorf("overdue for a day: %v", l)
+	}
+}
+
+// One whose manifest gains a report in place hands nothing over until that is chosen.
+func TestAnExtensionThatGainsAReportIsGivenNoneUntilItIsChosen(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	dir := filepath.Join(w.Layout.Home, "log")
+	write := func(report string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(extdir.Head("log", "1.0.0", "b")+`,
+			"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}]`+report+`}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w.changed("log")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := coretest.SaveExtension(w.Layout, "log", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir}}); err != nil {
+		t.Fatal(err)
+	}
+	write("")
+	write(`, "report": {"every": "1h", "run": ["sh"]}`)
+	w.Advance(2 * day)
+	if n := len(w.given["log"]); n != 0 || len(w.late()) != 0 {
+		t.Errorf("%d given, late %v", n, w.late())
+	}
+	w.choose("log", true, time.Hour)
+	if n := len(w.given["log"]); n != 1 {
+		t.Errorf("%d given once it was chosen", n)
 	}
 }
 
@@ -146,23 +209,23 @@ func TestTokensThatCouldNotBeCountedComeLaterAndThoseOfACountTurnedOffDoNot(t *t
 	w.Advance(10 * time.Minute) // ten past nine
 	w.countErr = errForm
 	w.Advance(2 * time.Hour)
-	if p := w.last("ship").Tokens; p.State != reportdoc.Unavailable || *p.Reason != "form_unknown" || len(p.Rows) != 0 {
+	if p := w.last("ship").Tokens; p.State != "unknown" || *p.Reason != "form_unknown" || len(p.Rows) != 0 {
 		t.Fatalf("in another form: %+v", p)
 	}
 	w.countErr = nil
 	w.Advance(time.Hour) // the report of twelve: the hours from eight to ten
-	if p := w.last("ship").Tokens; p.State != reportdoc.OK || len(p.Rows) != 3 {
+	if p := w.last("ship").Tokens; p.State != "ok" || len(p.Rows) != 3 {
 		t.Fatalf("read again: %+v", p)
 	}
 	w.settings("[report]\ntokens = false\n")
 	n := len(w.counts)
 	w.Advance(3 * time.Hour)
-	if p := w.last("ship").Tokens; p.State != reportdoc.Off || len(p.Rows) != 0 || len(w.counts) != n {
+	if p := w.last("ship").Tokens; p.State != "off" || len(p.Rows) != 0 || len(w.counts) != n {
 		t.Fatalf("turned off: %+v, counted %d times", p, len(w.counts)-n)
 	}
 	w.settings("[report]\ntokens = true\n")
 	w.Advance(time.Hour)
-	if p := w.last("ship").Tokens; p.State != reportdoc.OK || len(p.Rows) != 1 {
+	if p := w.last("ship").Tokens; p.State != "ok" || len(p.Rows) != 1 {
 		t.Fatalf("turned on again: %+v", p)
 	}
 }
@@ -176,28 +239,126 @@ func TestTurnedOffNoProgramRunsAndTurnedOnAgainItBeginsAWeekBack(t *testing.T) {
 	w.choose("ship", false, time.Hour)
 	n := len(w.given["ship"])
 	w.Advance(3 * day)
-	if len(w.given["ship"]) != n || w.state("ship") != "ok " || w.late()["count"] != 0 {
+	if len(w.given["ship"]) != n || w.state("ship") != "ok " || len(w.late()) != 0 {
 		t.Fatalf("turned off: %d more, %s, %v", len(w.given["ship"])-n, w.state("ship"), w.late())
 	}
-	w.ends = func(string) extension.Outcome { return extension.Outcome{End: extension.Done} }
+	w.ends = func(string) extform.Outcome { return extform.Outcome{End: extform.Done} }
 	w.choose("ship", true, 6*time.Hour)
 	if r := w.last("ship"); len(w.given["ship"]) != n+1 || r.Since != at(w.Clock.Now().Add(-7*day)) || *r.Every != "6h" {
 		t.Fatalf("turned on again: %+v", r)
 	}
 }
 
-func TestAnotherIntervalCountsFromTheLastTimeOneWasDue(t *testing.T) {
+// local is a time of the day the tests begin on, or of a later one, by the host's clock.
+func local(w *world, days, hour, minute int) time.Time {
+	y, m, d := w.Clock.Now().In(time.Local).Date()
+	return time.Date(y, m, d+days, hour, minute, 0, 0, time.Local)
+}
+
+// untils are when the reports given since were made, by the host's clock.
+func (w *world) untils(since int) (out []string) {
+	for _, r := range w.given["ship"][since:] {
+		t, err := time.Parse(time.RFC3339, r.Until)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		out = append(out, t.In(time.Local).Format("02 15:04"))
+	}
+	return out
+}
+
+func TestAnIntervalThatDividesADayComesAtItsMultiplesFromMidnight(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
+	w.AdvanceTo(local(w, 1, 9, 17))
 	w.choose("ship", true, 6*time.Hour)
-	w.Advance(2 * time.Hour)
-	w.choose("ship", true, 3*time.Hour)
-	if len(w.given["ship"]) != 1 {
-		t.Fatal("a change of the interval gave a report")
+	w.AdvanceTo(local(w, 1, 1, 0))
+	if got, want := w.untils(0), []string{"02 09:17", "02 12:00", "02 18:00", "03 00:00"}; !slices.Equal(got, want) {
+		t.Fatalf("every six hours: %v, want %v", got, want)
 	}
-	w.Advance(time.Hour)
-	if len(w.given["ship"]) != 2 {
-		t.Fatalf("%d three hours after the first", len(w.given["ship"]))
+	// One that was not taken moves none of the next.
+	w.ends = away
+	w.AdvanceTo(local(w, 0, 6, 3))
+	n := len(w.given["ship"])
+	w.ends = func(string) extform.Outcome { return extform.Outcome{End: extform.Done} }
+	w.AdvanceTo(local(w, 0, 13, 0))
+	if got, want := w.untils(n), []string{"03 06:06", "03 12:00"}; !slices.Equal(got, want) {
+		t.Fatalf("after one that was not taken: %v, want %v", got, want)
+	}
+	// Missed ones are made up by one, and the next comes at its time.
+	n = len(w.given["ship"])
+	w.Clock.Sleep(27 * time.Hour)
+	w.AdvanceTo(local(w, 0, 18, 30))
+	if got := w.untils(n); len(got) != 2 || got[1] != "04 18:00" {
+		t.Fatalf("after a sleep of a day: %v", got)
+	}
+	w.Restart()
+	w.AdvanceTo(local(w, 1, 0, 30))
+	if got := w.untils(n + 2); !slices.Equal(got, []string{"05 00:00"}) {
+		t.Fatalf("after a restart: %v", got)
+	}
+}
+
+// Seven hours are no part of a day: they are counted from the last time one was due, also
+// where that one was taken later.
+func TestAnIntervalThatDividesNoDayCountsFromTheLastOne(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.AdvanceTo(local(w, 1, 9, 17))
+	w.choose("ship", true, 7*time.Hour)
+	w.ends = away
+	w.AdvanceTo(local(w, 0, 16, 17).Add(30 * time.Second))
+	w.ends = func(string) extform.Outcome { return extform.Outcome{End: extform.Done} }
+	n := len(w.given["ship"])
+	w.AdvanceTo(local(w, 1, 7, 0))
+	if got, want := w.untils(n), []string{"02 16:18", "02 23:17", "03 06:17"}; !slices.Equal(got, want) {
+		t.Fatalf("%v, want %v", got, want)
+	}
+}
+
+func TestAnotherIntervalCountsFromTheChangeOn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.AdvanceTo(local(w, 1, 9, 17))
+	w.choose("ship", true, day)
+	w.AdvanceTo(local(w, 0, 14, 30))
+	w.choose("ship", true, 2*time.Hour) // ten, twelve and two have passed
+	w.AdvanceTo(local(w, 0, 15, 0))
+	w.Restart()
+	w.AdvanceTo(local(w, 0, 16, 30))
+	w.choose("ship", true, 5*time.Hour)
+	w.AdvanceTo(local(w, 0, 22, 0))
+	if got, want := w.untils(0), []string{"02 09:17", "02 16:00", "02 21:30"}; !slices.Equal(got, want) {
+		t.Fatalf("%v, want %v", got, want)
+	}
+}
+
+// An installation that comes from 0.4.1 has counted an hour from the last report: the next
+// is at the full hour, from where the last one ended.
+func TestAReportGoesOnFromTheProgressOfAnEarlierVersion(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.AdvanceTo(local(w, 1, 9, 17))
+	w.choose("ship", true, time.Hour)
+	first := w.last("ship").Until
+	// As that version kept it once the one of 10:17 was taken.
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`UPDATE reports_progress SET due = ?, until = ?, tokens = ?, tries = 0`,
+			local(w, 0, 10, 17).UnixMilli(), local(w, 0, 10, 17).UnixMilli(), local(w, 0, 10, 0).UnixMilli())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.AdvanceTo(local(w, 0, 9, 40))
+	w.Clock.Sleep(45 * time.Minute)
+	w.Restart()
+	w.AdvanceTo(local(w, 0, 12, 30))
+	given := w.given["ship"][1:]
+	if got, want := w.untils(1), []string{"02 11:00", "02 12:00"}; !slices.Equal(got, want) {
+		t.Fatalf("%v, want %v", got, want)
+	}
+	if given[0].Since != at(local(w, 0, 10, 17)) || given[1].Since != given[0].Until || first >= given[0].Since {
+		t.Fatalf("from %s and %s", given[0].Since, given[1].Since)
 	}
 }
 
@@ -206,7 +367,7 @@ func TestAnAccountNotKnownYetIsAskedForOnce(t *testing.T) {
 	w := newWorld(t)
 	w.orgs = nil
 	w.choose("ship", true, time.Hour)
-	if r := w.last("ship"); w.loginAsk != 1 || r.Tokens.State != reportdoc.OK || r.Tokens.Rows[0].Login != nil {
+	if r := w.last("ship"); w.loginAsk != 1 || r.Tokens.State != "ok" || r.Tokens.Rows[0].Account != nil {
 		t.Fatalf("asked %d times, %+v", w.loginAsk, r.Tokens.Rows[0])
 	}
 }
@@ -216,15 +377,16 @@ func TestTheReportCanBeSeenAndSentAgainWithoutMovingAnything(t *testing.T) {
 	w := newWorld(t)
 	w.choose("ship", true, time.Hour)
 	next := w.note("ship").NextAt
-	var r reportdoc.Report
-	w.Decode(w.Call(coretest.Terminal(), true, extension.OpReport, extension.ReportArgs{}), &r)
+	var shown envelope.Report
+	w.Decode(w.Call(coretest.Terminal(), true, extform.OpReport, extform.ReportArgs{}), &shown)
+	r := reportOf(&shown)
 	if len(w.given["ship"]) != 1 || r.Every != nil || r.Since != at(w.Clock.Now().Add(-day)) || len(r.Tokens.Rows) != 23 {
 		t.Fatalf("shown: %d given, since %s, %d hours", len(w.given["ship"]), r.Since, len(r.Tokens.Rows))
 	}
 	since := at(w.Clock.Now().Add(-3 * day))
 	w.ends = away
-	var tried extension.ReportTried
-	w.Decode(w.Call(coretest.Terminal(), true, extension.OpReportSend, extension.ReportSendArgs{Extension: "ship", Since: since}), &tried)
+	var tried extform.ReportTried
+	w.Decode(w.Call(coretest.Terminal(), true, extform.OpReportSend, extform.ReportSendArgs{Extension: "ship", Since: since}), &tried)
 	if tried.Taken || tried.Reason != "no route" || w.last("ship").Since != since || *w.last("ship").Every != "1h" {
 		t.Fatalf("sent: %+v, %+v", tried, w.last("ship"))
 	}
@@ -233,11 +395,11 @@ func TestTheReportCanBeSeenAndSentAgainWithoutMovingAnything(t *testing.T) {
 	}
 	w.choose("ship", false, time.Hour)
 	for _, name := range []string{"ship", "nobody"} {
-		if r := w.Call(coretest.Terminal(), true, extension.OpReportSend, extension.ReportSendArgs{Extension: name}); r.OK || r.Error.Exit != api.ExitError {
+		if r := w.Call(coretest.Terminal(), true, extform.OpReportSend, extform.ReportSendArgs{Extension: name}); r.OK || r.Error.Exit != api.ExitError {
 			t.Fatalf("%s, whose report is not on: %+v", name, r)
 		}
 	}
-	if r := w.Call(coretest.Terminal(), true, extension.OpReport, extension.ReportArgs{Since: "soon"}); r.OK || r.Error.Exit != api.ExitUsage {
+	if r := w.Call(coretest.Terminal(), true, extform.OpReport, extform.ReportArgs{Since: "soon"}); r.OK || r.Error.Exit != api.ExitUsage {
 		t.Fatalf("a time that is none: %+v", r)
 	}
 }
@@ -247,16 +409,16 @@ func TestTheOutcomeOfTheTryAfterAChangeIsAnswered(t *testing.T) {
 	w := newWorld(t)
 	w.ends = away
 	w.choose("ship", true, time.Hour)
-	var tried extension.ReportTried
+	var tried extform.ReportTried
 	ask := func() {
-		w.Decode(w.Call(coretest.Terminal(), true, extension.OpReportTried, extension.ReportTriedArgs{Extension: "ship"}), &tried)
+		w.Decode(w.Call(coretest.Terminal(), true, extform.OpReportTried, extform.ReportTriedArgs{Extension: "ship"}), &tried)
 	}
 	if ask(); tried.Taken || tried.Reason != "no route" || !tried.NextAt.Equal(w.Clock.Now().Add(time.Minute).Round(0)) {
 		t.Fatalf("not taken: %+v", tried)
 	}
-	w.ends = func(string) extension.Outcome { return extension.Outcome{End: extension.Done} }
+	w.ends = func(string) extform.Outcome { return extform.Outcome{End: extform.Done} }
 	w.changed("ship")
-	if tried = (extension.ReportTried{}); true {
+	if tried = (extform.ReportTried{}); true {
 		ask()
 	}
 	if !tried.Taken || tried.Reason != "" {
@@ -264,11 +426,33 @@ func TestTheOutcomeOfTheTryAfterAChangeIsAnswered(t *testing.T) {
 	}
 }
 
+// Nobody tells of a change by hand: the next report and one asked for go by the files.
+func TestAnExtensionRemovedOrTurnedOffByHandIsGivenNothing(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.choose("ship", true, time.Hour)
+	w.choose("log", true, time.Hour)
+	if err := coretest.RemoveExtension(w.Layout, "ship"); err != nil {
+		t.Fatal(err)
+	}
+	if err := coretest.SaveExtension(w.Layout, "log", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(w.Layout.Home, "log")},
+		Report: &manifest.ReportChoice{Every: time.Hour}}); err != nil {
+		t.Fatal(err)
+	}
+	if r := w.Call(coretest.Terminal(), true, extform.OpReportSend, extform.ReportSendArgs{Extension: "log"}); r.OK || r.Error.Code != "report_off" {
+		t.Errorf("one asked for after it was turned off: %+v", r)
+	}
+	w.Advance(3 * time.Hour)
+	if len(w.given["ship"]) != 1 || len(w.given["log"]) != 1 {
+		t.Errorf("%d and %d given", len(w.given["ship"]), len(w.given["log"]))
+	}
+}
+
 func TestARemovedExtensionIsForgotten(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.choose("ship", true, time.Hour)
-	if err := extension.Remove(w.Layout, "ship"); err != nil {
+	if err := coretest.RemoveExtension(w.Layout, "ship"); err != nil {
 		t.Fatal(err)
 	}
 	w.changed("ship")
@@ -295,7 +479,7 @@ func TestAClockThatRanAheadHoldsUpNoReportAndLosesNoHour(t *testing.T) {
 	w.Clock.SetBack(20 * day)
 	w.Advance(2 * time.Hour)
 	r := w.last("ship")
-	if len(w.given["ship"]) != 3 || r.Until > at(real.Add(3*time.Hour)) || r.Since > at(real) || w.late()["count"] != 0 {
+	if len(w.given["ship"]) != 3 || r.Until > at(real.Add(3*time.Hour)) || r.Since > at(real) || len(w.late()) != 0 {
 		t.Fatalf("%d given, the last from %s to %s", len(w.given["ship"]), r.Since, r.Until)
 	}
 	if h := r.Tokens.Rows[0].Hour; h > at(real) {
@@ -312,14 +496,14 @@ func TestAnExtensionWhoseManifestAsksForNoReportAnyMoreIsNoProblem(t *testing.T)
 	w := newWorld(t)
 	w.choose("ship", true, time.Hour)
 	first := w.last("ship")
-	w.ends = func(string) extension.Outcome {
-		return extension.Outcome{End: extension.Refused, Reason: "none asked for"}
+	w.ends = func(string) extform.Outcome {
+		return extform.Outcome{End: extform.Refused, Reason: "none asked for"}
 	}
 	w.Advance(2 * day)
-	if n := len(w.given["ship"]); w.state("ship") != "ok " || w.late()["count"] != 0 || n > 50 {
+	if n := len(w.given["ship"]); w.state("ship") != "ok " || len(w.late()) != 0 || n > 50 {
 		t.Fatalf("%s, %v, tried %d times", w.state("ship"), w.late(), n)
 	}
-	w.ends = func(string) extension.Outcome { return extension.Outcome{End: extension.Done} }
+	w.ends = func(string) extform.Outcome { return extform.Outcome{End: extform.Done} }
 	w.Advance(time.Hour)
 	if r := w.last("ship"); r.Since != first.Until {
 		t.Fatalf("asked for again: from %s, want %s", r.Since, first.Until)
@@ -331,13 +515,13 @@ func TestAccountsThatCouldNotBeReadDoNotPassForNone(t *testing.T) {
 	w := newWorld(t)
 	w.accountsErr = "db_read"
 	w.choose("ship", true, time.Hour)
-	if r := w.last("ship"); r.Logins.State != reportdoc.Unavailable || *r.Logins.Reason != "db_read" || r.Tokens.State != reportdoc.Unavailable {
-		t.Fatalf("logins %+v, tokens %+v", r.Logins, r.Tokens)
+	if r := w.last("ship"); r.Accounts.State != "unknown" || *r.Accounts.Reason != "db_read" || r.Tokens.State != "unknown" {
+		t.Fatalf("logins %+v, tokens %+v", r.Accounts, r.Tokens)
 	}
 	w.accountsErr = ""
 	w.Advance(time.Hour)
-	if r := w.last("ship"); r.Logins.State != reportdoc.OK || len(r.Tokens.Rows) != 7*24 {
-		t.Fatalf("read again: %s, %d rows of tokens", r.Logins.State, len(r.Tokens.Rows))
+	if r := w.last("ship"); r.Accounts.State != "ok" || len(r.Tokens.Rows) != 7*24 {
+		t.Fatalf("read again: %s, %d rows of tokens", r.Accounts.State, len(r.Tokens.Rows))
 	}
 }
 
@@ -397,7 +581,7 @@ func TestAReadingTriesALiveReportThatWasNotTakenAndLeavesOneAtAnIntervalAlone(t 
 	w.read()
 	w.Advance(30 * time.Minute) // the waits have grown to an hour
 	n, slow := len(w.given["ship"]), len(w.given["slow"])
-	w.ends = func(string) extension.Outcome { return extension.Outcome{End: extension.Done} }
+	w.ends = func(string) extform.Outcome { return extform.Outcome{End: extform.Done} }
 	w.read()
 	if len(w.given["ship"]) != n+1 || len(w.given["slow"]) != slow || w.state("ship") != "ok " {
 		t.Fatalf("ship %d more, slow %d more, %s", len(w.given["ship"])-n, len(w.given["slow"])-slow, w.state("ship"))
@@ -412,7 +596,7 @@ func TestReadingsAskedForOneAfterAnotherBringALiveReportEveryFiveMinutesAtMost(t
 		w.choose("ship", true, time.Hour)
 		w.Advance(20 * time.Minute)
 		if away {
-			w.ends = func(string) extension.Outcome { return extension.Outcome{End: extension.Later, Reason: "no route"} }
+			w.ends = func(string) extform.Outcome { return extform.Outcome{End: extform.Later, Reason: "no route"} }
 		}
 		n := len(w.given["ship"])
 		for range 40 { // twenty minutes

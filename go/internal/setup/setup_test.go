@@ -11,13 +11,16 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
-	"nestbox/internal/claudedist"
 	"nestbox/internal/clock"
+	"nestbox/internal/download"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
 )
 
@@ -45,14 +48,14 @@ func TestFreshInstallPlacesTheProgramTheSystemServiceClaudeCodeAndTheShortcut(t 
 	if m.sh.count("systemctl --user enable --now") != 1 {
 		t.Errorf("system service calls: %v", m.sh.calls)
 	}
-	if !fileExists(m.lay.ClaudeExe(claudeVersion)) {
+	if !hostswitch.FileExists(m.lay.ClaudeExe(claudeVersion)) {
 		t.Error("Claude Code is not in the versions folder")
 	}
 	if link, _ := os.Readlink(m.lay.Shortcut()); link != m.lay.Bin() {
 		t.Errorf("shortcut -> %q", link)
 	}
 	rows := m.rows("")
-	for _, name := range []string{stepCopy, stepSystemService, stepClaude, stepLogin, stepShortcut} {
+	for _, name := range []string{hostswitch.StepCopy, stepSystemService, stepClaude, stepLogin, stepShortcut} {
 		if rows[name] != "done" {
 			t.Errorf("step %s is not recorded: %v", name, rows)
 		}
@@ -66,8 +69,8 @@ func TestEachStepReportsItsResultInOneLineAndARerunSaysOnlyThatNestboxIsInstalle
 	first := m.out.String() + m.warn.String()
 	// The result on standard output; the progress and the next step on
 	// standard error.
-	contains(t, m.out.String(), "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
-	for _, want := range []string{"Downloading Claude Code 2.1.327...\n", "Next: ~/.local/bin/nestbox add <path>\n"} {
+	contains(t, m.out.String(), "nestbox is installed. Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, ")
+	for _, want := range []string{"Downloading Claude Code 2.1.347...\n", "Next: ~/.local/bin/nestbox add <path>\n"} {
 		contains(t, m.warn.String(), want)
 	}
 	// A step that went as expected prints nothing of its own.
@@ -132,8 +135,8 @@ func TestTheHashOfEachStartAtBootFileIsRecorded(t *testing.T) {
 }
 
 func (m *host) systemServiceSpecForTest() sysservice.Spec {
-	st := &state{cfg: m.cfg}
-	return st.systemServiceSpec()
+	st := &state{Change: hostswitch.Change{Cfg: m.cfg}}
+	return st.SystemServiceSpec()
 }
 
 func TestARerunSkipsFinishedStepsAndPrintsNothingForThem(t *testing.T) {
@@ -173,12 +176,12 @@ func TestAnInterruptedInstallResumesAtTheStepThatFailed(t *testing.T) {
 		t.Fatal("install passed without a readable channel")
 	}
 	contains(t, err.Error(), "downloading and verifying Claude Code")
-	contains(t, err.Error(), "run nestbox install again")
+	contains(t, err.Error(), "run ~/.local/share/nestbox/bin/nestbox install again")
 	if _, err := os.Lstat(m.lay.Shortcut()); err == nil {
 		t.Error("a step after the failed one ran")
 	}
 	rows := m.rows("")
-	if rows[stepCopy] != "done" || rows[stepAnswers] != "done" || rows[stepClaude] != "" || rows[stepSystemService] != "" {
+	if rows[hostswitch.StepCopy] != "done" || rows[stepAnswers] != "done" || rows[stepClaude] != "" || rows[stepSystemService] != "" {
 		t.Errorf("rows after the failure: %v", rows)
 	}
 
@@ -196,7 +199,7 @@ func TestAnInterruptedInstallResumesAtTheStepThatFailed(t *testing.T) {
 	if n := m.sh.count("systemctl --user enable --now"); n != 1 {
 		t.Errorf("the system service was started %d times", n)
 	}
-	if !fileExists(m.lay.ClaudeExe(claudeVersion)) || fileExists(m.lay.ClaudeExe(claudeVersion)+".partial") {
+	if !hostswitch.FileExists(m.lay.ClaudeExe(claudeVersion)) || hostswitch.FileExists(m.lay.ClaudeExe(claudeVersion)+".partial") {
 		t.Error("Claude Code is not in place")
 	}
 	if m.rows("")[stepClaude] != "done" {
@@ -204,7 +207,7 @@ func TestAnInterruptedInstallResumesAtTheStepThatFailed(t *testing.T) {
 	}
 }
 
-func TestARerunWithAChangedProgramRestartsTheRunningSystemService(t *testing.T) {
+func TestAnInstallOfTheVersionInPlaceWithAnotherFileIsASwitch(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.mustRun()
@@ -217,14 +220,20 @@ func TestARerunWithAChangedProgramRestartsTheRunningSystemService(t *testing.T) 
 	if b, _ := os.ReadFile(m.lay.NestboxInstalledSum("1.0.0")); string(b) != hex.EncodeToString(sum[:]) {
 		t.Errorf("the recorded SHA-256 is not the new copy's: %q", b)
 	}
-	if n := m.sh.count("systemctl --user restart"); n != 1 {
-		t.Errorf("restarts = %d, calls %v", n, m.sh.calls)
+	if j := m.journal(); j.From != "1.0.0" || j.To != "1.0.0" || j.Result == nil || j.Result.Outcome != switchlog.OutcomeDone {
+		t.Errorf("the journal is %+v", j)
 	}
-	contains(t, m.out.String(), "Restarting the system service")
+	if n := m.sh.count("systemctl --user restart"); n != 0 {
+		t.Errorf("install restarted the system service beside the keeper: %v", m.sh.calls)
+	}
+	if len((&state{Change: hostswitch.Change{Cfg: m.cfg}}).Program().KeptOf("1.0.0")) > 0 {
+		t.Error("the program before is still kept")
+	}
+	contains(t, m.warn.String(), "Changing to nestbox 1.0.0; all services restart...")
 }
 
 //gate:slow two or three installs in one test, each recording and fsyncing its steps; the time follows the host's load
-func TestASystemServiceThatWasNotRunningIsNotRestartedForAChangedProgram(t *testing.T) {
+func TestASystemServiceThatWasNotRunningIsStartedOnAChangedProgram(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.mustRun()
@@ -234,8 +243,8 @@ func TestASystemServiceThatWasNotRunningIsNotRestartedForAChangedProgram(t *test
 	if n := m.sh.count("systemctl --user restart"); n != 0 {
 		t.Errorf("restarts = %d", n)
 	}
-	if n := m.sh.count("systemctl --user enable --now"); n != 2 {
-		t.Errorf("the system service was not started again: %v", m.sh.calls)
+	if n := m.sh.count("systemctl --user start"); n != 1 {
+		t.Errorf("the system service was started %d times: %v", n, m.sh.calls)
 	}
 }
 
@@ -283,8 +292,8 @@ func TestARerunPlacesAnExecutableLinkThatPointsElsewhere(t *testing.T) {
 	if link, _ := os.Readlink(m.lay.Bin()); link != m.lay.NestboxExe("1.0.0") {
 		t.Errorf("bin/nestbox -> %q", link)
 	}
-	if m.sh.count("systemctl --user restart") != 1 {
-		t.Error("the changed executable did not restart the system service")
+	if j := m.journal(); j.From != "" || j.To != "1.0.0" || j.Result == nil {
+		t.Errorf("the changed executable is no switch: %+v", j)
 	}
 }
 
@@ -300,7 +309,7 @@ func TestClaudeCodeFollowsTheChannelOfTheUserSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.mustRun()
-	if !fileExists(m.lay.ClaudeExe(claudeVersion)) || fileExists(m.lay.ClaudeExe("2.9.9")) {
+	if !hostswitch.FileExists(m.lay.ClaudeExe(claudeVersion)) || hostswitch.FileExists(m.lay.ClaudeExe("2.9.9")) {
 		t.Error("the stable channel was not followed")
 	}
 	contains(t, m.rows(stepClaude + ":")["info"], `"channel":"stable"`)
@@ -332,13 +341,33 @@ func TestAChannelThatCannotBeReadStopsTheStep(t *testing.T) {
 func TestAClaudeCodeThatFailsVerificationIsNotRecorded(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
-	m.claude.verify = errors.Join(claudecli.ErrUnverified, errors.New("no service options"))
+	m.claude.verify = claudecli.ErrNoAnswer
+	if err := m.run(); err == nil || !strings.Contains(err.Error(), "did not answer in time") {
+		t.Fatalf("without an answer: %v", err)
+	}
+	m.claude.verify = errors.New("no service options")
 	err := m.run()
 	if err == nil {
 		t.Fatal("install went on")
 	}
 	contains(t, err.Error(), "failed verification")
 	if rows := m.rows(""); rows[stepClaude] != "" || rows[stepClaude+":info"] != "" {
+		t.Errorf("recorded: %v", rows)
+	}
+}
+
+// A version that lacks what the settings need is not taken, and the user is told
+// which setting needs it.
+func TestAClaudeCodeThatLacksWhatASettingNeedsIsNotTaken(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.cfg.Needs = []claudecheck.Need{{Capability: "permission_mode", Item: "wild", Key: "entry.permission_mode"}}
+	err := m.run()
+	if err == nil {
+		t.Fatal("install went on")
+	}
+	contains(t, err.Error(), "is not used: it lacks the permission mode wild, which entry.permission_mode needs")
+	if rows := m.rows(""); rows[stepClaude] != "" {
 		t.Errorf("recorded: %v", rows)
 	}
 }
@@ -351,7 +380,7 @@ func TestAManifestOfAnotherSignerIsRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("install went on with an unsigned manifest")
 	}
-	if fileExists(m.lay.ClaudeExe(claudeVersion)) {
+	if hostswitch.FileExists(m.lay.ClaudeExe(claudeVersion)) {
 		t.Error("an executable of an unverified manifest was placed")
 	}
 }
@@ -365,7 +394,7 @@ func TestInstallWithNoUsableDataLocationFails(t *testing.T) {
 	if err := os.WriteFile(m.lay.Data, []byte("a file"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := Run(context.Background(), m.cfg)
+	_, err := Run(context.Background(), m.cfg)
 	if err == nil {
 		t.Fatal("install went on")
 	}
@@ -507,7 +536,7 @@ func TestInstallWritesALogOfItsSteps(t *testing.T) {
 			steps[r.Attr("step")] = r.Attr("result")
 		}
 	}
-	for _, name := range []string{stepCopy, stepSystemService, stepClaude, stepLogin, stepShortcut} {
+	for _, name := range []string{hostswitch.StepCopy, stepSystemService, stepClaude, stepLogin, stepShortcut} {
 		if steps[name] != "done" {
 			t.Errorf("step %s logged as %q; log %v", name, steps[name], steps)
 		}
@@ -584,7 +613,7 @@ func TestADatabaseMissingAtInstallIsSaidToBeMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	copies, _ := filepath.Glob(filepath.Join(m.lay.DBBackups(), "daily-*"))
+	copies, _ := fsx.Match(m.lay.DBBackups(), "daily-*")
 	if len(copies) != 1 {
 		t.Fatalf("copies %v", copies)
 	}
@@ -635,13 +664,13 @@ func TestTheClaudeStepHoldsTheInstallLockUntilItRecordedTheVersion(t *testing.T)
 	m := newHost(t, layout.Linux)
 	held := false
 	m.claude.onVerify = func() {
-		held = errors.Is(claudedist.Locked(m.lay, func() error { return nil }), claudedist.ErrBusy)
+		held = errors.Is(download.Locked(m.lay, func() error { return nil }), download.ErrBusy)
 	}
 	m.mustRun()
 	if !held {
 		t.Error("the version was verified without the install lock")
 	}
-	if err := claudedist.Locked(m.lay, func() error { return nil }); err != nil {
+	if err := download.Locked(m.lay, func() error { return nil }); err != nil {
 		t.Fatalf("the install lock after install: %v", err)
 	}
 	if _, ok := m.rows("")[sysservice.ClaudeRow]; !ok {
@@ -666,9 +695,9 @@ func TestTheCopyStepWaitsForASweepsShortHoldOfTheVersionsLock(t *testing.T) {
 }
 
 // An install run from a session of one of this host's services lives in
-// the system service's process tree: the restart that a new program needs
-// ends it. Every step and the end are recorded first; the restart is then
-// asked for apart from the caller and is not waited for where it can be.
+// the system service's process tree: the restart that a new version needs
+// ends it. Where the warden does not take the switch, it stays in the journal
+// without a driver, and the restart is asked for last, apart from the caller.
 //
 //gate:slow four installs in one test, each recording and fsyncing its steps; the time follows the host's load
 func TestAnInstallInsideTheSystemServiceRestartsItLastAndApart(t *testing.T) {
@@ -678,6 +707,7 @@ func TestAnInstallInsideTheSystemServiceRestartsItLastAndApart(t *testing.T) {
 		m.mustRun()
 		m.setSelf("nestbox program, build 2")
 		m.cfg.Environ = append(m.cfg.Environ, "NESTBOX_ROLE=folder")
+		m.warden.begin = nil
 		m.mustRun()
 		last := m.sh.calls[len(m.sh.calls)-1]
 		want := map[layout.Env]string{layout.Linux: "systemctl --user restart --no-block ", layout.MacOS: "launchctl kickstart -k "}[env]
@@ -685,11 +715,13 @@ func TestAnInstallInsideTheSystemServiceRestartsItLastAndApart(t *testing.T) {
 			t.Errorf("%v: the last call is %q, want the one restart %q; calls %v", env, last, want, m.sh.calls)
 		}
 		log, _ := os.ReadFile(m.lay.InstallLog())
-		end, restart := strings.LastIndex(string(log), `"install.end"`), strings.LastIndex(string(log), `"install.restart"`)
-		if end < 0 || restart < end || strings.Contains(string(log), `"lvl":"error"`) {
-			t.Errorf("%v: the log does not record the end before the restart:\n%s", env, log)
+		if !strings.Contains(string(log), `"install.restart"`) || strings.Contains(string(log), `"lvl":"error"`) {
+			t.Errorf("%v: the log does not record the restart:\n%s", env, log)
 		}
-		contains(t, m.warn.String()+m.out.String(), "once install has finished")
+		if j := m.journal(); j.Driver != nil || j.Result != nil || j.Stage != switchlog.StageKeeper || j.AskedBy.Type != switchlog.AskedBySession {
+			t.Errorf("%v: the switch is not left to the keeper: %+v", env, j)
+		}
+		contains(t, m.out.String(), "The services restart now; 'nestbox version' shows the result.")
 	}
 }
 
@@ -718,6 +750,7 @@ func TestARestartRequestEndedWithTheSystemServiceIsNoFailure(t *testing.T) {
 		}
 		m.cfg.Platform = svc
 		m.setSelf("nestbox program, build 2")
+		m.warden.begin = nil
 		m.cfg.Environ = append(m.cfg.Environ, "NESTBOX_ROLE=folder")
 		if err := m.run(); err != nil {
 			t.Errorf("%v: install failed: %v", env, err)

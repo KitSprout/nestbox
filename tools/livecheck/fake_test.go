@@ -78,6 +78,9 @@ type world struct {
 	// noExpiry keeps a passed expiry from being carried out.
 	noExpiry bool
 	ext      extFake
+	answers  answersFake
+	// up plays the update of a run with --from.
+	up updateFake
 }
 
 // fakeFolder is one listed folder of the world.
@@ -85,8 +88,7 @@ type fakeFolder struct {
 	path      string
 	expiresAt time.Time
 	action    string
-	subscribe []string
-	items     []any // the subscription's tables
+	items     []any // the delivery list
 }
 
 // Under lists the processes running from the run folder: none, unless a
@@ -94,10 +96,13 @@ type fakeFolder struct {
 func (w *world) Under(_ context.Context, roots []string) ([]string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if ps := w.up.processes(w, roots); ps != nil {
+		return ps, nil
+	}
 	if !w.late || !w.uninstalled {
 		return nil, nil
 	}
-	_ = os.MkdirAll(filepath.Join(w.l.p.Data, "logs", "nests", entryName), 0o700)
+	_ = os.MkdirAll(filepath.Join(w.l.p.Data, "logs", "services", "entry", entryName), 0o700)
 	return []string{"84113 " + filepath.Join(w.l.p.Data, "versions", "claude", "2.1.345", "claude") + " remote-control"}, nil
 }
 
@@ -164,13 +169,18 @@ func (w *world) Bootstrap(_ context.Context, domain, plist string) error {
 	for short := range w.listed {
 		w.states[short] = "online"
 	}
+	w.up.booted(w)
 	return nil
 }
 
 // serviceLogs writes a folder's service log and one session's log, as a
 // service does at its start.
 func (w *world) serviceLogs(short string) {
-	dir := filepath.Join(w.l.p.Data, "logs", "nests", short)
+	kind := "folder"
+	if short == entryName {
+		kind = "entry"
+	}
+	dir := filepath.Join(w.l.p.Data, "logs", "services", kind, short)
 	must(w.t, os.MkdirAll(dir, 0o700))
 	line := "2027-01-15T08:00:00.000Z [DEBUG] " + registeredLine + "env_" + short + "1\n"
 	must(w.t, os.WriteFile(filepath.Join(dir, "debug.log"), []byte(line), 0o600))
@@ -191,13 +201,13 @@ func (w *world) tickExpiry() {
 		delete(w.listed, short)
 		delete(w.states, short)
 		w.events = append(w.events, map[string]any{"id": "evt-9", "code": "folder_expired", "kind": "record", "folder": short,
-			"state": "", "text": "Expired and removed; nothing on disk was deleted."})
+			"state": "record", "what": "Expired and removed; nothing on disk was deleted."})
 	}
 }
 
 // listJSON is folders --json.
 func (w *world) listJSON() string {
-	rows := []any{map[string]any{"short": entryName, "path": w.l.p.Entry, "state": "enabled", "expires": nil, "subscribe": []any{}}}
+	rows := []any{map[string]any{"folder": entryName, "path": w.l.p.Entry, "enabled": true, "expires": nil, "deliver": []any{}}}
 	for _, short := range w.added {
 		f, ok := w.listed[short]
 		if !ok {
@@ -207,14 +217,10 @@ func (w *world) listJSON() string {
 		if !f.expiresAt.IsZero() {
 			exp = map[string]any{"at": f.expiresAt, "action": f.action}
 		}
-		sub := []any{}
-		for _, x := range f.subscribe {
-			sub = append(sub, x)
-		}
-		sub = append(sub, f.items...)
-		rows = append(rows, map[string]any{"short": short, "path": f.path, "state": "enabled", "expires": exp, "subscribe": sub})
+		list := append([]any{}, f.items...)
+		rows = append(rows, map[string]any{"folder": short, "path": f.path, "enabled": true, "expires": exp, "deliver": list})
 	}
-	b, _ := json.Marshal(map[string]any{"schema": 1, "host": w.l.cfg.HostName, "folders": rows})
+	b, _ := json.Marshal(map[string]any{"schema": 3, "host": w.l.cfg.HostName, "rows": rows})
 	return string(b)
 }
 
@@ -260,7 +266,7 @@ func (w *world) restore(to string) {
 		must(w.t, os.MkdirAll(filepath.Dir(dst), 0o700))
 		must(w.t, os.WriteFile(dst, data, 0o600))
 	}
-	w.changes = append(w.changes, changeRow{ID: "r7q2", Kind: "restore", State: "applied", ConfirmedBy: "terminal (pid 4711)"})
+	w.changes = append(w.changes, changeRow{ID: "r7q2", Kind: "backup_restore", State: "applied", ConfirmedBy: "terminal"})
 }
 
 // trust sets or removes a folder's key in the global file, as the program
@@ -289,6 +295,14 @@ func (w *world) trust(dir string, on bool) {
 }
 
 func (w *world) Run(_ context.Context, c Cmd) Result {
+	if w.l.cfg.From != "" {
+		return w.up.run(w, c)
+	}
+	return w.play(c)
+}
+
+// play answers a command as the build under test does.
+func (w *world) play(c Cmd) Result {
 	r := Result{Started: time.Unix(1_800_000_000, 0)}
 	line := strings.Join(c.Args[1:], " ")
 	if filepath.Base(c.Args[0]) == "claude" {
@@ -327,10 +341,14 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		er.Started = r.Started
 		return er
 	}
+	if er, ok := w.answer(line, c); ok {
+		er.Started = r.Started
+		return er
+	}
 	switch {
 	case strings.HasPrefix(line, "install"):
 		_, err := os.Stat(p.Bin)
-		if want := map[bool]string{false: w.l.cfg.Exe, true: p.Bin}[err == nil]; c.Args[0] != want {
+		if want := map[bool]string{false: w.l.exe(true), true: p.Bin}[err == nil]; c.Args[0] != want {
 			w.t.Errorf("install ran %s, not %s", c.Args[0], want)
 		}
 		again := err == nil
@@ -356,17 +374,17 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 			r.Stdout = "nestbox is installed. The entry is online as nb-live/entry in the Claude app.\n"
 			r.Stderr = "warning: ~/.local/bin/nestbox is another file (or cannot be read), so it was left as it is\n"
 		}
-	case line == "status --json":
+	case line == "status --verbose --json":
 		if !w.loaded[p.Label] {
 			r.Code, r.Stderr = 1, "error: the warden does not answer\n"
 			return r
 		}
-		doc := map[string]any{"host": map[string]any{"name": w.l.cfg.HostName,
-			"system_service": map[string]any{"name": p.Label, "definition": p.Plist}}}
+		doc := map[string]any{"schema": 3, "host": w.l.cfg.HostName,
+			"install": map[string]any{"system_service": map[string]any{"name": p.Label, "definition": p.Plist}}}
 		w.tickExpiry()
 		var folders []any
 		for short, st := range w.states {
-			row := map[string]any{"short": short, "state": st, "expires": nil}
+			row := map[string]any{"folder": short, "state": st, "expires": nil, "last_restart": w.answers.lastRestart(short, w.l.clk.Now())}
 			if f := w.listed[short]; f != nil && !f.expiresAt.IsZero() {
 				row["expires"] = map[string]any{"at": f.expiresAt, "action": f.action}
 			}
@@ -375,16 +393,33 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		doc["folders"] = folders
 		events := []any{}
 		if w.openEvent != "" {
-			events = append(events, map[string]any{"id": "evt-1", "code": w.openEvent, "state": "open", "folder": workName, "text": "Something."})
+			events = append(events, map[string]any{"id": "evt-1", "code": w.openEvent, "folder": workName, "what": "Something."})
 		}
 		doc["events"] = events
 		b, _ := json.Marshal(doc)
 		r.Stdout = string(b)
 	case strings.HasPrefix(line, "add "):
-		r.Answered = 1
 		args := c.Args[2:]
+		short := filepath.Base(args[0])
+		by := "terminal"
+		until, expires := "", ""
+		if len(args) > 1 {
+			until, expires = " until 2027-01-15 16:03", "Expires: removed when idle at 2027-01-15 16:03; nothing on disk is deleted\r\n"
+		}
+		r.Stdout = "Add " + args[0] + " as " + short + until + ", start its service\r\n  and trust everything under it.\r\n\r\n" +
+			"Trust: the folder and everything under it, except git repositories nested in it.\r\n" + expires
+		if n := len(args) - 1; args[n] == "--yes" && !w.answers.asksAnyway {
+			args, by = args[:n], w.answers.yesBy
+			if by == "" {
+				by = "terminal, by --yes"
+			}
+		} else {
+			r.Answered = 1
+			r.Stdout += "Continue? [y/N] y\r\n"
+		}
+		w.changes = append(w.changes, changeRow{ID: "chg-" + short, Kind: "folder_add", Folder: short, State: "applied",
+			AskedBy: "terminal", ConfirmedBy: by})
 		path := args[0]
-		short := filepath.Base(path)
 		f := &fakeFolder{path: realPath(path)}
 		for i := 1; i+1 < len(args); i += 2 {
 			switch args[i] {
@@ -406,11 +441,17 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		w.mu.Unlock()
 		w.trust(path, true)
 		w.mu.Lock()
-		r.Stdout = "Add the folder " + short + "?  [y/N] y\r\n" + short + " added; it is online.\r\n"
+		r.Stdout += short + " is online in the Claude app.\r\n"
 	case strings.HasPrefix(line, "disable "):
 		r.Answered, w.states[workName] = 1, "disabled"
 	case strings.HasPrefix(line, "enable "), strings.HasPrefix(line, "restart "):
 		r.Answered, w.states[workName] = 1, "online"
+		switch now := w.l.clk.Now(); {
+		case strings.HasPrefix(line, "enable "): // it is online with its new process alone
+			w.answers.restarts = append(w.answers.restarts, now)
+		case !w.answers.deaf:
+			w.answers.restart(now)
+		}
 	case strings.HasPrefix(line, "remove "):
 		r.Answered = 1
 		short := c.Args[2]
@@ -426,14 +467,15 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		w.tickExpiry()
 		r.Stdout = w.listJSON()
 	case line == "folders":
-		r.Stdout = "FOLDER    PATH  STATE    EXPIRES           ON EXPIRY  SUBSCRIBE\n"
+		r.Stdout = "FOLDER    PATH  STATE    EXPIRES           ON EXPIRY  DELIVER\n" +
+			entryName + "  " + p.Entry + "  enabled  -  -  -\n"
 		for _, short := range w.added {
 			if f, ok := w.listed[short]; ok {
 				exp, act := "-", "-"
 				if !f.expiresAt.IsZero() {
 					exp, act = f.expiresAt.Format("2006-01-02 15:04"), f.action
 				}
-				r.Stdout += short + "  " + f.path + "  enabled  " + exp + "  " + act + "  " + strings.Join(f.subscribe, ",") + "\n"
+				r.Stdout += short + "  " + f.path + "  enabled  " + exp + "  " + act + "  " + fmt.Sprint(len(f.items), " items") + "\n"
 			}
 		}
 	case line == "status -v":
@@ -443,23 +485,36 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		}
 	case line == "events --all --json":
 		w.tickExpiry()
-		b, _ := json.Marshal(map[string]any{"events": append([]map[string]any{}, w.events...)})
+		b, _ := json.Marshal(map[string]any{"schema": 3, "rows": append([]map[string]any{}, w.events...)})
 		r.Stdout = string(b)
-	case strings.HasPrefix(line, "settings set folder.subscribe "):
-		if f := w.listed[c.Args[len(c.Args)-1]]; f != nil {
-			f.subscribe = []string{"messages"}
+	case line == "update":
+		r.Stdout = "Checking for updates of nestbox and Claude Code.\r\nnestbox 0.5.0 is up to date.\r\nClaude Code 2.1.360 is up to date.\r\n"
+	case strings.HasPrefix(line, "settings set folder.deliver "):
+		f := w.listed[c.Args[len(c.Args)-1]]
+		switch value := c.Args[4]; {
+		case f == nil:
+		case value == "--remove":
+			f.items = nil
+		case strings.Contains(value, `way = "automatic", session = "work/1"`):
+			f.items = []any{map[string]any{"from": extAddress, "way": "automatic", "session": "work/1"}}
+		default:
+			f.items = append(f.items, map[string]any{"way": "next_turn"})
 		}
-		r.Stdout = "folder.subscribe is [messages] for mail.\n"
+		r.Stdout = "folder.deliver is [{ way = \"next_turn\" }] for mail.\n"
 	case strings.HasPrefix(line, "settings set backup.destination "):
 		r.Answered, w.dest = 1, c.Args[4]
 		r.Stdout = "Set backup.destination to " + w.dest + "? [y/N] y\r\nbackup.destination is " + w.dest + ".\r\n"
 	case line == "backup run":
 		r.Stdout = w.backupRun()
-	case line == "backup --json":
-		st := map[string]any{"destination": w.dest, "schedule": "03:30"}
+	case line == "backup --json", line == "backup --json --verbose":
+		st, last := map[string]any{"destination": w.dest}, map[string]any{"result": "ok"}
+		if strings.HasSuffix(line, "--verbose") {
+			st["schedule"] = "03:30"
+			last["trigger"], last["destination"], last["run_dir"] = "request", w.dest, w.lastRun
+			last["files"], last["copied"] = w.runFiles, w.runFiles
+		}
 		if w.lastRun != "" {
-			st["last"] = map[string]any{"trigger": "request", "destination": w.dest, "run_dir": w.lastRun, "files": w.runFiles,
-				"copied": w.runFiles, "result": "ok"}
+			st["last"] = last
 		}
 		b, _ := json.Marshal(st)
 		r.Stdout = string(b)
@@ -468,7 +523,7 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		w.restore(c.Args[len(c.Args)-1])
 		r.Stdout = "Restore folder work? [y/N] y\r\nwork is restored to " + c.Args[len(c.Args)-1] + ".\r\n"
 	case line == "changes --all --json":
-		b, _ := json.Marshal(map[string]any{"changes": append([]changeRow{}, w.changes...)})
+		b, _ := json.Marshal(map[string]any{"schema": 3, "rows": append([]changeRow{}, w.changes...)})
 		r.Stdout = string(b)
 	case line == "sessions --all --limit 0 --json":
 		var rows []map[string]any
@@ -476,7 +531,7 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 			rows = append(rows, map[string]any{"id": "cse_" + short + "0", "address": w.l.cfg.HostName + "/" + short + "/1",
 				"title": nil, "folder": short, "state": "active"})
 		}
-		b, _ := json.Marshal(map[string]any{"schema": 1, "sessions": rows})
+		b, _ := json.Marshal(map[string]any{"schema": 3, "rows": rows})
 		r.Stdout = string(b)
 	case strings.HasPrefix(line, "uninstall"):
 		r.Answered = 1

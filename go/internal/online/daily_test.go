@@ -11,7 +11,9 @@ import (
 	_ "time/tzdata" // the daylight-saving tests need the zone rules on every host
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -66,7 +68,7 @@ func newDayOn(t *testing.T, o coretest.Options, loc *time.Location, disabled ...
 	t.Helper()
 	w := &world{}
 	n := &netState{}
-	m := New(WithProbe(n.probe), WithLocation(loc))
+	m := New(noProcesses(), WithProbe(n.probe), WithLocation(loc))
 	sw := &switcher{enabled: map[string]bool{core.EntryFolder: true, "a": !slices.Contains(disabled, "a")}}
 	h := coretest.New(t, o, w, sw, m)
 	w.idle(core.EntryFolder, "a")
@@ -151,6 +153,36 @@ func TestARestartOnRequestAndALaterCrashAreBothCountedWithTheTimeNotOnline(t *te
 	}
 }
 
+// Claude Code refuses a folder for some minutes after a planned restart that
+// changed the way it starts: the runs that end meanwhile are no fault of the
+// service. One that ends by itself later is.
+func TestTheRunsClaudeCodeRefusesAfterAPlannedRestartAreNotUnplanned(t *testing.T) {
+	t.Parallel()
+	f := newDay(t, time.UTC)
+	f.online("a")
+	f.h.Advance(minutes(5))
+	if r := f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a", Now: true}); !r.OK {
+		t.Fatalf("restart %+v", r.Error)
+	}
+	f.h.Settle()
+	for range 3 {
+		f.h.Keeper.Output("a", alreadyServed, "")
+		f.h.Advance(signalInterval)
+		f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
+		f.h.Settle()
+	}
+	f.online("a")
+	if row := f.mustRow("a", "2026-12-01"); row.Restarts != 4 || row.UnplannedRestarts != 0 {
+		t.Fatalf("restarts %d, unplanned %d; want 4 and 0", row.Restarts, row.UnplannedRestarts)
+	}
+	f.h.Keeper.Exit("a", 1)
+	f.h.Settle()
+	f.online("a")
+	if row := f.mustRow("a", "2026-12-01"); row.Restarts != 5 || row.UnplannedRestarts != 1 {
+		t.Fatalf("after a crash: restarts %d, unplanned %d; want 5 and 1", row.Restarts, row.UnplannedRestarts)
+	}
+}
+
 // A long network loss: the time held counts as offline; the trial starts
 // that end without the network (exit 69) are no restart and each starts the
 // service once; the start once the network is back is one planned restart.
@@ -165,7 +197,7 @@ func TestAHoldForALongNetworkLossCountsAsOfflineWithOnePlannedRestart(t *testing
 		f.h.Advance(time.Minute)
 		if p := f.service("a"); p.State == ipc.StateRunning && i > 9 {
 			runs[p.PID] = true
-			f.h.Keeper.Exit("a", exitCannotRegister)
+			f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
 			f.h.Settle()
 			if p := f.service("a"); p.State != ipc.StateHeld {
 				t.Fatalf("not held after a trial: %+v", p)
@@ -289,14 +321,14 @@ func TestTheTimeTheHostSleptIsUnobserved(t *testing.T) {
 func TestTheClaudeCodeVersionsOfTheDayAreListed(t *testing.T) {
 	t.Parallel()
 	f := newDay(t, time.UTC)
-	f.w.c.Publish(facts.SetClaudeVersion("a", "2.1.330"))
+	f.w.c.Publish(facts.SetClaudeVersion(ipc.Folder("a"), "2.1.350"))
 	f.h.Settle()
 	f.h.Advance(minutes(10))
-	f.w.c.Publish(facts.SetClaudeVersion("a", "2.1.331"))
+	f.w.c.Publish(facts.SetClaudeVersion(ipc.Folder("a"), "2.1.351"))
 	f.h.Settle()
 	f.h.Advance(minutes(10))
 	row := f.mustRow("a", "2026-12-01")
-	if !slices.Equal(row.Versions, []string{"2.1.330", "2.1.331"}) {
+	if !slices.Equal(row.Versions, []string{"2.1.350", "2.1.351"}) {
 		t.Fatalf("versions %v", row.Versions)
 	}
 }
@@ -337,7 +369,8 @@ func TestWithTheRecordSwitchedOffNoRowIsAddedOrChangedAndEarlierRowsAreStillQuer
 	}
 }
 
-func TestTurningTheRecordBackOnDoesNotCountTheTimeItWasOffAsUnobserved(t *testing.T) {
+// Nobody watched while the record was off, as folders states says too.
+func TestTheTimeTheRecordWasOffIsUnobserved(t *testing.T) {
 	t.Parallel()
 	f := newDay(t, time.UTC)
 	f.online("a")
@@ -346,8 +379,10 @@ func TestTurningTheRecordBackOnDoesNotCountTheTimeItWasOffAsUnobserved(t *testin
 	f.h.Settle()
 	f.writeSettings("[folders]\nhistory = true\n")
 	f.h.Advance(minutes(5))
-	if r := f.mustRow("a", "2026-12-01"); r.UnobservedSeconds != 0 {
-		t.Fatalf("unobserved %d", r.UnobservedSeconds)
+	r := f.mustRow("a", "2026-12-01")
+	near(t, "unobserved", r.UnobservedSeconds, 3*time.Hour, time.Minute)
+	if r.OfflineSeconds > 60 {
+		t.Fatalf("offline %d", r.OfflineSeconds)
 	}
 }
 
@@ -392,7 +427,7 @@ func TestTheDefaultsAndBoundsOfTheRecordSettings(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("schema = 1\n[folders]\nhistory_retention = \"1h\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("schema = 2\n[folders]\nhistory_retention = \"1h\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.w.c.SettingsFiles().Reload(); err == nil || !strings.Contains(err.Error(), "at least 24h") {
@@ -429,15 +464,13 @@ func TestAToolCallGetsFiftyRowsByDefaultAndACommandGetsEveryRow(t *testing.T) {
 	}
 	var text string
 	f.h.Decode(f.h.Tool(core.EntryFolder, "c1", ToolHistory, map[string]any{"folder": "seed"}), &text)
-	if n := strings.Count(text, "seed"); n != fixedHistoryRows || !strings.Contains(text, "... 10 more (raise limit, up to 500)") {
+	if n := strings.Count(text, "seed"); n != coredecl.ListRows || !strings.Contains(text, "... 10 more (limit takes up to 500)") {
 		t.Fatalf("a tool call: %d rows\n%s", n, text)
 	}
 	if strings.Contains(text, "limit 0") {
 		t.Fatalf("a tool is not told to give a limit of 0:\n%s", text)
 	}
-	if !strings.Contains(text, "Recording is") {
-		t.Fatalf("the tool's text carries the recording state:\n%s", text)
-	}
+
 	if rep := f.history(HistoryArgs{Folder: "seed", Limit: ptr(5)}); len(rep.Days) != 5 || !rep.Truncated || rep.Total != 60 {
 		t.Fatalf("limit 5: %d rows, truncated %v, total %d", len(rep.Days), rep.Truncated, rep.Total)
 	}
@@ -449,7 +482,7 @@ func TestAToolCallGetsFiftyRowsByDefaultAndACommandGetsEveryRow(t *testing.T) {
 func TestALimitOutsideOneToFiveHundredIsRefusedForATool(t *testing.T) {
 	t.Parallel()
 	f := newDay(t, time.UTC)
-	for _, n := range []int{0, -1, fixedHistoryMaxRows + 1} {
+	for _, n := range []int{0, -1, coredecl.ListMaxRows + 1} {
 		r := f.h.Tool(core.EntryFolder, "c1", ToolHistory, map[string]any{"limit": n})
 		if r.OK || r.Error.Code != api.CodeBadArgs {
 			t.Fatalf("limit %d: %+v", n, r)
@@ -555,7 +588,7 @@ func TestTheRecordIsDeclaredWithItsKeysTableToolAndCommand(t *testing.T) {
 	}
 }
 
-func TestDaysAreSplitAtLocalMidnightAcrossTheSpringForwardAndFallBack(t *testing.T) {
+func TestDaysEndAtLocalMidnightAcrossTheSpringForwardAndFallBack(t *testing.T) {
 	t.Parallel()
 	ny, err := time.LoadLocation("America/New_York")
 	if err != nil {
@@ -568,26 +601,24 @@ func TestDaysAreSplitAtLocalMidnightAcrossTheSpringForwardAndFallBack(t *testing
 		lengths  []time.Duration
 	}{
 		{"spring forward (23-hour day)", time.Date(2027, 3, 13, 12, 0, 0, 0, ny), time.Date(2027, 3, 15, 12, 0, 0, 0, ny),
-			[]string{"2027-03-13", "2027-03-14", "2027-03-15"}, []time.Duration{12 * time.Hour, 23 * time.Hour, 12 * time.Hour}},
+			[]string{"2027-03-13", "2027-03-14", "2027-03-15"}, []time.Duration{24 * time.Hour, 23 * time.Hour, 24 * time.Hour}},
 		{"fall back (25-hour day)", time.Date(2027, 11, 6, 12, 0, 0, 0, ny), time.Date(2027, 11, 8, 12, 0, 0, 0, ny),
-			[]string{"2027-11-06", "2027-11-07", "2027-11-08"}, []time.Duration{12 * time.Hour, 25 * time.Hour, 12 * time.Hour}},
+			[]string{"2027-11-06", "2027-11-07", "2027-11-08"}, []time.Duration{24 * time.Hour, 25 * time.Hour, 24 * time.Hour}},
 	} {
 		spans := daySpans(c.from, c.to, ny)
 		if len(spans) != len(c.days) {
 			t.Fatalf("%s: %d spans", c.name, len(spans))
 		}
-		var total time.Duration
 		for i, s := range spans {
 			if s.Day != c.days[i] {
 				t.Errorf("%s: day %d is %s, want %s", c.name, i, s.Day, c.days[i])
 			}
-			total += s.To.Sub(s.From)
-			if s.To.Sub(s.From) != c.lengths[i] {
-				t.Errorf("%s: day %s lasts %s, want %s", c.name, s.Day, s.To.Sub(s.From), c.lengths[i])
+			if s.End.Sub(s.Start) != c.lengths[i] {
+				t.Errorf("%s: day %s lasts %s, want %s", c.name, s.Day, s.End.Sub(s.Start), c.lengths[i])
 			}
-		}
-		if total != c.to.Sub(c.from) {
-			t.Errorf("%s: the spans add up to %s, want %s", c.name, total, c.to.Sub(c.from))
+			if i > 0 && !s.Start.Equal(spans[i-1].End) {
+				t.Errorf("%s: day %s starts %s, the one before ends %s", c.name, s.Day, s.Start, spans[i-1].End)
+			}
 		}
 	}
 }
@@ -606,18 +637,22 @@ func TestADayThatLosesAnHourToTheClockChangeEndsAtTheNextLocalMidnight(t *testin
 
 func TestAnOutageAcrossTheSpringForwardNightIsCountedByTheClockNotTheDate(t *testing.T) {
 	t.Parallel()
-	// Rows are written through the same function the module uses: an outage
-	// from 22:00 on the 13th to 06:00 on the 14th (local) lasts 7 hours,
-	// 2 in the first day and 5 in the second.
+	// An outage from 22:00 on the 7th to 06:00 on the 8th (local) lasts 7
+	// hours, 2 in the first day and 5 in the second.
 	ny, _ := time.LoadLocation("America/New_York")
-	from, to := time.Date(2027, 3, 13, 22, 0, 0, 0, ny), time.Date(2027, 3, 14, 6, 0, 0, 0, ny)
-	var got []time.Duration
-	for _, s := range daySpans(from, to, ny) {
-		got = append(got, s.To.Sub(s.From))
-	}
-	if !slices.Equal(got, []time.Duration{2 * time.Hour, 5 * time.Hour}) {
-		t.Fatalf("spans %v", got)
-	}
+	from, to := time.Date(2026, 3, 7, 22, 0, 0, 0, ny), time.Date(2026, 3, 8, 6, 0, 0, 0, ny)
+	f := newDay(t, ny)
+	f.tx(func(tx *store.Tx) error {
+		for _, d := range daySpans(from, to, ny) {
+			if err := putDay(tx, "x", d.Start, ny, dayTime{}); err != nil {
+				return err
+			}
+		}
+		return writeStates(tx, "x", []stateChange{{from.Add(-time.Hour), stateKept{State: StateOnline}},
+			{from, stateKept{StateDown, reasonUnreachable}}, {to, stateKept{State: StateOnline}}})
+	})
+	f.want("x", "2026-03-07", 2*time.Hour, 0)
+	f.want("x", "2026-03-08", 5*time.Hour, 0)
 }
 
 func TestTheRolloverTimerFiresAtTheNextLocalMidnightOfTheZone(t *testing.T) {
@@ -636,7 +671,7 @@ func TestTheRolloverTimerFiresAtTheNextLocalMidnightOfTheZone(t *testing.T) {
 // writeSettings writes host.toml and has the warden read it.
 func (f *dayFixture) writeSettings(text string) {
 	f.t.Helper()
-	writeHostSettings(f.t, f.h, f.w.c, "schema = 1\n"+text)
+	writeHostSettings(f.t, f.h, f.w.c, "schema = 2\n"+text)
 }
 
 // sweepAt sends the log sweep's notification as of a time.
@@ -704,12 +739,9 @@ func TestDaysInAZoneWhoseClockJumpsAtMidnightStartAtTheirFirstInstant(t *testing
 		if len(spans) != 2 {
 			t.Fatalf("%s: %d spans across the jump", c.zone, len(spans))
 		}
-		var total time.Duration
-		for _, s := range spans {
-			total += s.To.Sub(s.From)
-		}
-		if total != to.Sub(from) || spans[0].Day != c.day || spans[1].Day != c.next {
-			t.Errorf("%s: spans %+v add up to %s", c.zone, spans, total)
+		if spans[0].Day != c.day || spans[1].Day != c.next || !spans[0].End.Equal(spans[1].Start) ||
+			spans[0].End.Sub(spans[0].Start) != c.dayLength || spans[1].End.Sub(spans[1].Start) != c.nextLength {
+			t.Errorf("%s: %+v", c.zone, spans)
 		}
 	}
 }
@@ -717,17 +749,17 @@ func TestDaysInAZoneWhoseClockJumpsAtMidnightStartAtTheirFirstInstant(t *testing
 func TestAVersionOfAServiceThatIsNotRunningIsNotListedForTheDay(t *testing.T) {
 	t.Parallel()
 	f := newDay(t, time.UTC)
-	f.w.c.Publish(facts.SetClaudeVersion("a", "2.1.330"))
+	f.w.c.Publish(facts.SetClaudeVersion(ipc.Folder("a"), "2.1.350"))
 	f.h.Settle()
 	f.h.Advance(minutes(10))
 	// The service stops; the version fact keeps its last value.
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateStopped, SpecID: f.service("a").SpecID})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateStopped, SpecID: f.service("a").SpecID})
 	f.h.Settle()
-	f.w.c.Publish(facts.SetClaudeVersion("a", "2.1.331"))
+	f.w.c.Publish(facts.SetClaudeVersion(ipc.Folder("a"), "2.1.351"))
 	f.h.Settle()
 	f.h.Advance(minutes(10))
 	row := f.mustRow("a", "2026-12-01")
-	if !slices.Equal(row.Versions, []string{"2.1.330"}) {
+	if !slices.Equal(row.Versions, []string{"2.1.350"}) {
 		t.Fatalf("versions %v: a version the service did not run is listed", row.Versions)
 	}
 }
@@ -768,10 +800,10 @@ func TestAToolAnswersTextAndOnlyItsLimitIsBounded(t *testing.T) {
 			}
 		}
 	}
-	if r := f.h.Tool(core.EntryFolder, "c1", ToolHistory, map[string]any{"limit": fixedHistoryMaxRows + 1}); r.OK {
+	if r := f.h.Tool(core.EntryFolder, "c1", ToolHistory, map[string]any{"limit": coredecl.ListMaxRows + 1}); r.OK {
 		t.Error("a tool's limit above the largest is refused")
 	}
-	if r := f.h.Call(coretest.Terminal(), false, OpHistory, HistoryArgs{Limit: ptr(fixedHistoryMaxRows + 1)}); !r.OK {
+	if r := f.h.Call(coretest.Terminal(), false, OpHistory, HistoryArgs{Limit: ptr(coredecl.ListMaxRows + 1)}); !r.OK {
 		t.Errorf("a command's limit above the largest is taken: %+v", r.Error)
 	}
 }

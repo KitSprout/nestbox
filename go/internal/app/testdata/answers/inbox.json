@@ -1,0 +1,95 @@
+{
+  "schema": 3,
+  "host": "studio",
+  "total": 4,
+  "truncated": false,
+  "not_read": [],
+  "rows": [
+    {
+      "id": "msg-4",
+      "kind": "message",
+      "state": "read",
+      "unclaimed": null,
+      "session": null,
+      "looked": [],
+      "from": "studio/web/1",
+      "from_title": null,
+      "to": "person:amy/docs",
+      "title": "Monday",
+      "excerpt": "Lunch?",
+      "created_at": "2026-12-31T09:30:00Z",
+      "next": null,
+      "why": null,
+      "reply_to": null,
+      "remote": {
+        "state": "delivered",
+        "note": "on her phone"
+      }
+    },
+    {
+      "id": "msg-3",
+      "kind": "message",
+      "state": "unclaimed",
+      "unclaimed": {
+        "reason": "put_off",
+        "session": "studio/docs/1"
+      },
+      "session": "studio/docs/1",
+      "looked": [],
+      "from": "person:amy",
+      "from_title": "Amy (via relay, laptop)",
+      "to": "studio/docs",
+      "title": null,
+      "excerpt": "The report is ready.",
+      "created_at": "2026-12-31T09:20:00Z",
+      "next": null,
+      "why": null,
+      "reply_to": null,
+      "remote": null
+    },
+    {
+      "id": "msg-2",
+      "kind": "reply",
+      "state": "unread",
+      "unclaimed": null,
+      "session": null,
+      "looked": [],
+      "from": "extension:notes",
+      "from_title": null,
+      "to": "studio/web/1",
+      "title": null,
+      "excerpt": "Done.",
+      "created_at": "2026-12-31T09:10:00Z",
+      "next": {
+        "action": "scheduled",
+        "at": "2026-12-31T12:00:00Z"
+      },
+      "why": null,
+      "reply_to": "msg-1",
+      "remote": null
+    },
+    {
+      "id": "msg-1",
+      "kind": "message",
+      "state": "answered",
+      "unclaimed": null,
+      "session": "studio/web/1",
+      "looked": [
+        {
+          "session": "cse_gone",
+          "at": "2026-12-31T09:01:00Z"
+        }
+      ],
+      "from": "studio/entry/1",
+      "from_title": "setup",
+      "to": "studio/web",
+      "title": null,
+      "excerpt": "Build it again. All of it, please....",
+      "created_at": "2026-12-31T09:00:00Z",
+      "next": null,
+      "why": null,
+      "reply_to": null,
+      "remote": null
+    }
+  ]
+}

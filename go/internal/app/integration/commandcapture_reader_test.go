@@ -161,9 +161,9 @@ var reChangeID = regexp.MustCompile(`\bchg-[0-9A-Za-z<>]+`)
 // statementRules checks the statement a terminal change shows before its
 // question: it ends in [y/N], has no "Source: the terminal" line, not the id
 // of the change asked about (the one the result line names; a revert names
-// the change it undoes), and at most three lines (a line wrapped at the
-// window continues indented), but for a write of a Claude Code setting with
-// its changed lines.
+// the change it undoes), and below its summary, after an empty line, at most
+// eight rows (one wrapped at the window continues indented), none of them in the
+// manner of a difference.
 func statementRules(args []string, term bool, shown string) []string {
 	if !term {
 		return nil
@@ -191,12 +191,24 @@ func statementRules(args []string, term bool, shown string) []string {
 	if id := reChangeID.FindString(shown[i:]); id != "" && strings.Contains(before, id) {
 		bad = append(bad, "the statement names the change id "+id+" before the answer")
 	}
-	claudeSet := len(args) > 1 && args[0] == "settings" && args[1] == "claude-set"
 	// An extension is shown whole, and its settings are asked, before the
 	// one yes or no.
 	extension := len(args) > 1 && args[0] == "extensions" && (args[1] == "add" || args[1] == "set")
-	if len(lines) > 3 && !claudeSet && !extension {
+	if extension {
+		return bad
+	}
+	if len(lines) > 10 {
 		bad = append(bad, fmt.Sprintf("the statement takes %d lines", len(lines)))
+	}
+	// The commands that ask about a change; install and uninstall ask in words of their own.
+	change := len(args) > 0 && slices.Contains([]string{"add", "remove", "enable", "disable", "expire", "settings", "changes", "inbox", "blocked", "backup"}, args[0])
+	if change && len(lines) > 1 && lines[1] != "" && !strings.HasPrefix(lines[1], "Asked by ") {
+		bad = append(bad, "the statement's summary does not stand alone")
+	}
+	for _, l := range lines {
+		if l != "" && strings.Contains("+-{}", l[:1]) {
+			bad = append(bad, "the statement shows a changed line: "+l)
+		}
 	}
 	return bad
 }
@@ -204,10 +216,10 @@ func statementRules(args []string, term bool, shown string) []string {
 // TestTheReaderRulesCatchWhatTheyAreMadeFor holds each rule above to a good
 // and a bad sample.
 func TestTheReaderRulesCatchWhatTheyAreMadeFor(t *testing.T) {
-	ops := []string{"change_display"}
-	if len(internalNames(ops, []string{"events"}, "The change request change_display was refused")) != 1 ||
+	ops := []string{"changes_statement"}
+	if len(internalNames(ops, []string{"events"}, "The change request changes_statement was refused")) != 1 ||
 		len(internalNames(ops, []string{"events"}, "nestbox changes confirm was refused")) != 0 ||
-		len(internalNames(ops, []string{"logs"}, "op=change_display")) != 0 {
+		len(internalNames(ops, []string{"logs"}, "op=changes_statement")) != 0 {
 		t.Error("the internal name rule")
 	}
 	ok := result{stdout: "Enable docs: its service starts again now. [y/N] y\nApplied change chg-AB12: docs is enabled and online.\n"}
@@ -226,10 +238,10 @@ func TestTheReaderRulesCatchWhatTheyAreMadeFor(t *testing.T) {
 	}
 	if len(statementRules([]string{"enable", "docs"}, true, "Enable docs: its service starts again now. [y/N] y\n")) != 0 ||
 		len(statementRules([]string{"enable", "docs"}, true, "Change chg-AB12\nTarget: folder docs\nSource: the terminal\nTakes effect: at once\n[y/N] y\nApplied: change chg-AB12.")) != 3 ||
-		len(statementRules([]string{"changes", "revert"}, true, "Set x.\nIt undoes change chg-AAAA. [y/N] y\nApplied: change chg-BBBB.")) != 0 ||
-		len(statementRules([]string{"add", "x"}, true, "Add a long\n  wrapped line.\nTrusts x.\nExpires y. [y/N] ")) != 0 ||
+		len(statementRules([]string{"changes", "revert"}, true, "Set x, undoing chg-AAAA.\n\nValue now: y\nContinue? [y/N] y\nApplied: change chg-BBBB.")) != 0 ||
+		len(statementRules([]string{"add", "x"}, true, "Add a long\n  wrapped line.\n\nTrust: x\nExpires: y\nContinue? [y/N] ")) != 0 ||
 		len(statementRules([]string{"enable", "docs"}, true, "Type AB12 to confirm (press Enter to cancel): ")) != 1 ||
-		len(statementRules([]string{"settings", "claude-set"}, true, "Set x in f.\n+{\n+ a\n+}\n[y/N] ")) != 0 {
+		len(statementRules([]string{"settings", "claude-set"}, true, "Set x in f.\n+{\n+ a\n+}\n[y/N] ")) != 4 {
 		t.Error("the statement rule")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"sort"
 )
 
@@ -133,6 +134,27 @@ func (e Effective) ManagedUnknown() bool {
 		}
 	}
 	return false
+}
+
+// CheckedWith is the Claude Code version whose rules the combination follows: the one
+// that was current when they were last checked.
+const CheckedWith = "2.1.358"
+
+// LeftOut are the files that are there and are not in the combination: one that is no
+// JSON object, one that could not be read, and the managed folder that could not be
+// listed.
+func (e Effective) LeftOut() []File {
+	var out []File
+	var at *fs.PathError
+	if errors.As(e.managedErr, &at) {
+		out = append(out, File{Scope: Managed, Path: at.Path})
+	}
+	for _, l := range e.Levels {
+		if l.State == LevelUnparsable || l.State == LevelUnknown {
+			out = append(out, l.File)
+		}
+	}
+	return out
 }
 
 // UnreadAbove names the level that may override a value coming from level
@@ -315,9 +337,9 @@ func flatten(prefix string, obj map[string]json.RawMessage, leaf func(path strin
 	sort.Strings(keys)
 	for _, k := range keys {
 		v := bytes.TrimSpace(obj[k])
-		path := k
+		path := Path{k}.String()
 		if prefix != "" {
-			path = prefix + "." + k
+			path = prefix + "." + path
 		}
 		switch {
 		case len(v) == 0 || string(v) == "null":

@@ -1,0 +1,39 @@
+{
+  "schema": 3,
+  "host": "studio",
+  "not_read": [],
+  "extensions": [
+    {
+      "name": "relay",
+      "state": "ok",
+      "service": "running"
+    }
+  ],
+  "rows": [
+    {
+      "target": "entry",
+      "via": null,
+      "title": null
+    },
+    {
+      "target": "web",
+      "via": null,
+      "title": null
+    },
+    {
+      "target": "person:amy",
+      "via": "relay",
+      "title": "Amy"
+    },
+    {
+      "target": "person:amy/docs",
+      "via": "relay",
+      "title": "Amy"
+    },
+    {
+      "target": "person:bob",
+      "via": "relay",
+      "title": null
+    }
+  ]
+}

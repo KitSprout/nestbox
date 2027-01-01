@@ -1,13 +1,16 @@
 package launch_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
@@ -20,7 +23,7 @@ func TestAServiceStartsWithItsCommandLineAndItsSettingsFile(t *testing.T) {
 	s := w.spec("alpha")
 	l := w.h.Layout
 	want := []string{"remote-control", "--name", "box/alpha", "--remote-control-session-name-prefix", "box-alpha",
-		"--settings", l.NestSettings("alpha"), "--debug-file", l.NestDebugLog("alpha")}
+		"--settings", l.ServiceSettings(ipc.Folder("alpha").Parts()), "--debug-file", l.ServiceDebugLog("folder", "alpha")}
 	if strings.Join(s.Args, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("args %q\nwant %q", s.Args, want)
 	}
@@ -33,7 +36,7 @@ func TestAServiceStartsWithItsCommandLineAndItsSettingsFile(t *testing.T) {
 	if hasArg(s.Args, "--permission-mode") || hasArg(s.Args, "--capacity") || hasArg(s.Args, "--spawn") {
 		t.Error("options nobody set are not passed")
 	}
-	if _, err := os.Stat(l.NestSettings("alpha")); err != nil {
+	if _, err := os.Stat(l.ServiceSettings(ipc.Folder("alpha").Parts())); err != nil {
 		t.Fatal("the settings file is there before the service starts")
 	}
 	if s := w.service("alpha"); s.State != ipc.StateRunning {
@@ -83,8 +86,8 @@ func TestTheDataLocationRuleCoversTheServiceSettingsFiles(t *testing.T) {
 		}
 	}
 	dir := strings.TrimSuffix(edit, "**")
-	if !strings.HasPrefix(w.h.Layout.NestSettings("alpha"), dir) || !strings.HasSuffix(edit, "/**") {
-		t.Fatalf("rule %q does not cover %s", edit, w.h.Layout.NestSettings("alpha"))
+	if !strings.HasPrefix(w.h.Layout.ServiceSettings(ipc.Folder("alpha").Parts()), dir) || !strings.HasSuffix(edit, "/**") {
+		t.Fatalf("rule %q does not cover %s", edit, w.h.Layout.ServiceSettings(ipc.Folder("alpha").Parts()))
 	}
 }
 
@@ -104,7 +107,7 @@ func TestTheFileProtectionsSetOffReachAServiceAtItsNextStart(t *testing.T) {
 	if len(w.denyRules("alpha")) == 0 {
 		t.Fatal("the running service's settings file is never edited")
 	}
-	next := w.fileText(w.h.Layout.NestSettingsNext("alpha"))
+	next := w.fileText(w.h.Layout.ServiceSettingsNext(ipc.Folder("alpha").Parts()))
 	if next == "" || strings.Contains(next, "deny") {
 		t.Fatalf("the next file waits beside it, without deny rules:\n%s", next)
 	}
@@ -115,10 +118,10 @@ func TestTheFileProtectionsSetOffReachAServiceAtItsNextStart(t *testing.T) {
 	if len(w.denyRules("alpha")) != 0 {
 		t.Fatal("the next start has no deny rules")
 	}
-	if !strings.Contains(w.fileText(w.h.Layout.NestSettingsPrev("alpha")), "deny") {
+	if !strings.Contains(w.fileText(w.h.Layout.ServiceSettingsPrev(ipc.Folder("alpha").Parts())), "deny") {
 		t.Fatal("the file before is kept as settings.prev.json")
 	}
-	if _, err := os.Stat(w.h.Layout.NestSettingsNext("alpha")); err == nil {
+	if _, err := os.Stat(w.h.Layout.ServiceSettingsNext(ipc.Folder("alpha").Parts())); err == nil {
 		t.Fatal("the next file was swapped in")
 	}
 	if s := w.service("alpha"); s.PID == pid || s.State != ipc.StateRunning {
@@ -260,15 +263,106 @@ func TestTheLoginShellIsReadAgainBeforeAStartOnlyAfterTheReusePeriod(t *testing.
 	if w.reads != first {
 		t.Fatalf("a read of less than a minute ago is reused (%d reads)", w.reads)
 	}
-	w.login = append([]string{"NEWVAR=1"}, baseLogin...)
 	w.h.Clock.Advance(2 * time.Minute)
 	w.restartNow("alpha")
 	if w.reads == first {
 		t.Fatal("an old read is not reused for a start")
 	}
-	w.restartNow("alpha")
+}
+
+// profile changes the user's profile once the last read of it is too old to be
+// reused.
+func (w *world) profile() {
+	w.h.Clock.Advance(2 * time.Minute)
+	w.h.Settle()
+	w.mu.Lock()
+	w.login = append([]string{"NEWVAR=1"}, baseLogin...)
+	w.mu.Unlock()
+}
+
+// wantOneStartWithTheNewProfile checks that the folder's service has started
+// once since it ran as pid, with the profile's new variable.
+func (w *world) wantOneStartWithTheNewProfile(when string, pid int) {
+	w.t.Helper()
+	s := w.service("alpha")
+	if s.State != ipc.StateRunning || s.PID == pid {
+		w.t.Fatalf("%s: the service did not start: %+v", when, s)
+	}
 	if w.env("alpha")["NEWVAR"] != "1" {
-		t.Fatalf("the new profile reaches the service: %v", w.env("alpha"))
+		w.t.Fatalf("%s: the service started with the profile of before: %v", when, w.env("alpha"))
+	}
+	w.h.Advance(2 * time.Minute)
+	if again := w.service("alpha"); again.PID != s.PID {
+		w.t.Fatalf("%s: the service started twice", when)
+	}
+}
+
+func TestARestartStartsTheServiceWithTheProfileOfNow(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	pid := w.service("alpha").PID
+	w.profile()
+	w.restartNow("alpha")
+	w.wantOneStartWithTheNewProfile("a restart at once", pid)
+}
+
+func TestARestartThatWaitedForIdleStartsTheServiceWithTheProfileOfThen(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	pid := w.service("alpha").PID
+	w.setBusy("alpha", true)
+	w.c.Services().WhenIdle(ipc.Folder("alpha"), whenidle.Action{Kind: whenidle.Restart, Reason: "apply"})
+	w.h.Settle()
+	w.profile()
+	w.setBusy("alpha", false)
+	w.wantOneStartWithTheNewProfile("a restart at idle", pid)
+}
+
+func TestAFolderEnabledAgainStartsWithTheProfileOfNow(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	pid := w.service("alpha").PID
+	w.h.SetEnabled("alpha", false)
+	w.h.Settle()
+	w.profile()
+	w.h.SetEnabled("alpha", true)
+	w.h.Settle()
+	w.wantOneStartWithTheNewProfile("a folder enabled again", pid)
+}
+
+func TestAnAddedFolderStartsWithTheProfileOfNow(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "beta")
+	w.profile()
+	w.h.SetEnabled("alpha", true)
+	w.wantOneStartWithTheNewProfile("an added folder", 0)
+}
+
+func TestAFolderNoLongerHeldStartsWithTheProfileOfNow(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	pid := w.service("alpha").PID
+	w.c.Services().Hold(ipc.Folder("alpha"), "login_invalid")
+	w.h.Settle()
+	w.h.Keeper.Exit("alpha", 1)
+	w.h.Settle()
+	w.profile()
+	w.c.Services().Release(ipc.Folder("alpha"), "login_invalid")
+	w.h.Settle()
+	w.wantOneStartWithTheNewProfile("a hold that ended", pid)
+}
+
+func TestARestartGoesOnWhenTheProfileCannotBeRead(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	pid := w.service("alpha").PID
+	w.profile()
+	w.mu.Lock()
+	w.loginErr = errShell
+	w.mu.Unlock()
+	w.restartNow("alpha")
+	if s := w.service("alpha"); s.State != ipc.StateRunning || s.PID == pid {
+		t.Fatalf("the service was not restarted: %+v", s)
 	}
 }
 
@@ -290,7 +384,7 @@ func TestAServiceKeepsRunningWhileTheLoginShellIsReadAgain(t *testing.T) {
 func TestAChangedServiceFileIsPutBackAndRecorded(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "alpha")
-	path := w.h.Layout.NestSettings("alpha")
+	path := w.h.Layout.ServiceSettings(ipc.Folder("alpha").Parts())
 	good := w.fileText(path)
 	pid := w.service("alpha").PID
 	if err := os.WriteFile(path, []byte("{\"permissions\":{\"deny\":[]}}"), 0o600); err != nil {
@@ -328,7 +422,7 @@ func TestAChangedFileOfABusyFolderRestartsItWhenItGoesIdle(t *testing.T) {
 	w := newWorld(t, "alpha")
 	w.setBusy("alpha", true)
 	pid := w.service("alpha").PID
-	if err := os.WriteFile(w.h.Layout.NestSettings("alpha"), []byte("{}"), 0o600); err != nil {
+	if err := os.WriteFile(w.h.Layout.ServiceSettings(ipc.Folder("alpha").Parts()), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	w.advance(time.Minute)
@@ -345,7 +439,7 @@ func TestAChangedFileOfABusyFolderRestartsItWhenItGoesIdle(t *testing.T) {
 func TestTheWardenKnowsAfterARestartWhatToPutBack(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "alpha")
-	path := w.h.Layout.NestSettings("alpha")
+	path := w.h.Layout.ServiceSettings(ipc.Folder("alpha").Parts())
 	good := w.fileText(path)
 	w.h.Restart()
 	if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
@@ -360,12 +454,12 @@ func TestTheWardenKnowsAfterARestartWhatToPutBack(t *testing.T) {
 func TestARemovedFoldersFilesAreTakenAway(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "alpha")
-	if _, err := os.Stat(w.h.Layout.Nest("alpha")); err != nil {
+	if _, err := os.Stat(w.h.Layout.ServiceFiles(ipc.Folder("alpha").Parts())); err != nil {
 		t.Fatal(err)
 	}
 	w.c.Notify(core.NotifyFolderRemoved, core.FolderRemoved{Short: "alpha", Path: "/p/alpha"})
 	w.h.Settle()
-	if _, err := os.Stat(w.h.Layout.Nest("alpha")); err == nil {
+	if _, err := os.Stat(w.h.Layout.ServiceFiles(ipc.Folder("alpha").Parts())); err == nil {
 		t.Fatal("the folder's generated files remain")
 	}
 }
@@ -375,7 +469,7 @@ func TestAFailedWriteKeepsTheSpecAndIsTriedAgain(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "alpha")
 	before := w.spec("alpha")
-	prev := w.h.Layout.NestSettingsPrev("alpha")
+	prev := w.h.Layout.ServiceSettingsPrev(ipc.Folder("alpha").Parts())
 	w.writeSettings("[protect]\nfiles = false\n", "")
 	// A folder where the previous file belongs makes the step fail.
 	if err := os.MkdirAll(filepath.Join(prev, "x"), 0o700); err != nil {
@@ -391,6 +485,172 @@ func TestAFailedWriteKeepsTheSpecAndIsTriedAgain(t *testing.T) {
 	w.advance(time.Minute)
 	if len(w.denyRules("alpha")) != 0 {
 		t.Fatal("the step is tried again and the file put in place")
+	}
+}
+
+// stepWaits are the times between the tries of a file step that keeps failing.
+var stepWaits = []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 5 * time.Minute,
+	5 * time.Minute, 5 * time.Minute}
+
+// wantStepWaits checks these times in a world for each number of failures: the
+// step fails while a folder stands at path, first at fail; once the folder is
+// gone, the next try does it, not a second before its time.
+func wantStepWaits(t *testing.T, path func(*world) string, fail func(*world), done func(*world) bool) {
+	t.Helper()
+	for i, wait := range stepWaits {
+		t.Run(fmt.Sprintf("after failure %d", i+1), func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, "alpha")
+			w.block(path(w))
+			fail(w)
+			for _, earlier := range stepWaits[:i] {
+				w.advance(earlier)
+			}
+			w.unblock(path(w))
+			w.advance(wait - time.Second)
+			if done(w) {
+				t.Fatalf("tried again within %v", wait-time.Second)
+			}
+			w.advance(time.Second)
+			if !done(w) {
+				t.Fatalf("not tried again after %v", wait)
+			}
+		})
+	}
+}
+
+// block has a write of the file at path fail: a folder with something in it
+// stands there.
+func (w *world) block(path string) {
+	w.t.Helper()
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *world) unblock(path string) {
+	w.t.Helper()
+	if err := os.RemoveAll(path); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+//gate:slow seven whole wardens, each with its database, a fake keeper and several fsynced file writes
+func TestAWaitingFileThatCannotBeWrittenIsTriedLessAndLessOften(t *testing.T) {
+	t.Parallel()
+	next := func(w *world) string { return w.h.Layout.ServiceSettingsNext(ipc.Folder("alpha").Parts()) }
+	wantStepWaits(t, next, func(w *world) { w.writeSettings("[protect]\nfiles = false\n", "") },
+		func(w *world) bool { return w.fileText(next(w)) != "" })
+}
+
+// protectionsOff changes the service settings file of alpha, which waits for
+// the next restart, and restarts at once.
+func (w *world) protectionsOff() {
+	w.writeSettings("[protect]\nfiles = false\n", "")
+	w.restartNow("alpha")
+}
+
+func prevFile(w *world) string { return w.h.Layout.ServiceSettingsPrev(ipc.Folder("alpha").Parts()) }
+
+//gate:slow seven whole wardens, each with its database, a fake keeper and several fsynced file writes
+func TestARestartWhoseFileCannotBePutInPlaceIsTriedLessAndLessOften(t *testing.T) {
+	t.Parallel()
+	wantStepWaits(t, prevFile, (*world).protectionsOff, func(w *world) bool { return len(w.denyRules("alpha")) == 0 })
+}
+
+// writeFailures counts the warnings that a run of failures began.
+func (w *world) writeFailures() int {
+	n := 0
+	for _, r := range w.h.Logs.Records() {
+		if r.Op == "launch.file" && strings.Contains(r.Msg, "could not be written") {
+			n++
+		}
+	}
+	return n
+}
+
+// runsEnded are the failures of each run that the log says has ended.
+func (w *world) runsEnded() []string {
+	var out []string
+	for _, r := range w.h.Logs.Records() {
+		if r.Op == "launch.file" && strings.Contains(r.Msg, "after tries that failed") {
+			out = append(out, r.Folder+" "+r.Attr("failures"))
+		}
+	}
+	return out
+}
+
+//gate:slow a whole warden with its database, a fake keeper and several fsynced file writes, run beside other tests
+func TestTheEndOfARunOfFailuresIsLoggedOnceWithTheirNumber(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	next := w.h.Layout.ServiceSettingsNext(ipc.Folder("alpha").Parts())
+	w.block(next)
+	w.writeSettings("[protect]\nfiles = false\n", "") // a file that waits for its restart
+	w.advance(stepWaits[0])
+	w.advance(stepWaits[1])
+	w.unblock(next)
+	if n := w.runsEnded(); len(n) != 0 {
+		t.Fatalf("a run that goes on is logged as ended: %v", n)
+	}
+	w.advance(stepWaits[2])
+	if w.fileText(next) == "" {
+		t.Fatal("the file waits now")
+	}
+	if n := w.runsEnded(); !slices.Equal(n, []string{"alpha 3"}) {
+		t.Fatalf("runs ended after %v failures, want one after 3", n)
+	}
+
+	w.block(prevFile(w))
+	w.restartNow("alpha") // the file cannot be put in place
+	w.unblock(prevFile(w))
+	w.advance(stepWaits[0])
+	w.restartNow("alpha") // and steps that did not fail say nothing
+	w.advance(10 * time.Minute)
+	if n := w.runsEnded(); !slices.Equal(n, []string{"alpha 3", "alpha 1"}) {
+		t.Fatalf("runs ended after %v failures, want 3 and 1", n)
+	}
+}
+
+//gate:slow a whole warden with its database, a fake keeper and several fsynced file writes, run beside other tests
+func TestARunOfFailuresIsLoggedOnceAndEndsWithTheRestartThatSucceeds(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	w.block(prevFile(w))
+	w.protectionsOff()
+	for _, wait := range stepWaits[:4] {
+		w.advance(wait)
+	}
+	w.advance(time.Minute)
+	w.restartNow("alpha") // tried at once, and it changes no later try
+	if n := w.writeFailures(); n != 1 {
+		t.Fatalf("%d warnings for one run of failures", n)
+	}
+	w.unblock(prevFile(w))
+	w.restartNow("alpha")
+	if len(w.denyRules("alpha")) != 0 {
+		t.Fatal("a restart asked for now tries the step at once")
+	}
+	pid := w.service("alpha").PID
+	w.advance(10 * time.Minute)
+	if got := w.service("alpha").PID; got != pid {
+		t.Fatal("the service restarted again for a step that had succeeded")
+	}
+
+	// The next failure is another run: logged, and tried again after 30 seconds.
+	if err := os.Remove(prevFile(w)); err != nil {
+		t.Fatal(err)
+	}
+	w.block(prevFile(w))
+	w.writeSettings("", "")
+	w.restartNow("alpha")
+	if n := w.writeFailures(); n != 2 {
+		t.Fatalf("%d warnings for two runs of failures", n)
+	}
+	w.unblock(prevFile(w))
+	w.advance(stepWaits[0])
+	if len(w.denyRules("alpha")) == 0 {
+		t.Fatal("a new run of failures begins with the first wait")
 	}
 }
 
@@ -415,15 +675,15 @@ func TestTheModulesDeclarationsAreValidAndTheKeysHaveTheirDefaults(t *testing.T)
 			t.Errorf("%s: %q, want %q", key, got[key], want)
 		}
 	}
-	if len(d.Limits()) == 0 || len(d.Tables()) != 1 {
-		t.Error("limits and the table are declared")
+	if len(d.Limits()) == 0 || len(d.Tables()) != 2 {
+		t.Error("limits and the tables are declared")
 	}
 }
 
 func TestTheEntryUsesItsOwnKeysAndNotAFoldersOrTheHostsPermissionMode(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "alpha")
-	w.writeSettings("[entry]\npermission_mode = \"dontAsk\"\nextra_flags = [\"--verbose\"]\n",
+	w.writeSettings("[entry]\npermission_mode = \"dontAsk\"\nservice.extra_flags = [\"--verbose\"]\n",
 		"[[folder]]\nshort = \"alpha\"\npath = \"/p/alpha\"\n")
 	w.restartNow(core.EntryFolder)
 	w.restartNow("alpha")

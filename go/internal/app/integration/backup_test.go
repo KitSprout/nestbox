@@ -14,7 +14,7 @@ import (
 	"nestbox/internal/fakeclaude"
 )
 
-// backupState is nestbox backup --json.
+// backupState is nestbox backup --json --verbose.
 type backupState struct {
 	Destination string `json:"destination"`
 	Last        *struct {
@@ -27,10 +27,10 @@ type backupState struct {
 
 func (m *host) backupState() backupState {
 	m.t.Helper()
-	r := m.command("backup", "--json")
+	r := m.command("backup", "--json", "--verbose")
 	var s backupState
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &s) != nil {
-		m.t.Fatalf("backup --json: %s", r)
+		m.t.Fatalf("backup --json --verbose: %s", r)
 	}
 	return s
 }
@@ -100,14 +100,14 @@ func (m *host) waitBackup(result string) backupState {
 }
 
 // No destination: the schedule passes (every slot is past, so one would be
-// due), no backup runs, status shows "not set" and no event is recorded.
-func TestWithNoDestinationNoBackupRunsAndStatusShowsNotSet(t *testing.T) {
+// due), no backup runs, status has none and no event is recorded.
+func TestWithNoDestinationNoBackupRunsAndStatusHasNone(t *testing.T) {
 	scenario(t)
 	m := newHost(t, under)
 	m.startSystemService()
-	doc := m.waitStatus()
-	if got := path(doc, "host", "backup", "destination"); got != "not set" {
-		t.Fatalf("host.backup.destination = %v", got)
+	m.waitStatus()
+	if got := path(m.statusFile(), "backup", "destination"); got != nil {
+		t.Fatalf("backup.destination = %v", got)
 	}
 	if s := m.backupState(); s.Last != nil {
 		t.Fatalf("a backup ran: %+v", s)
@@ -207,7 +207,7 @@ func TestADeletedRecordIsRestoredAndARestoreElsewhereLeavesTheOriginal(t *testin
 	out = m.confirmAtTerminal("backup", "restore", "c1", "--to", to)
 	// The question and the result name the place alike, the home folder
 	// written ~; the question is wider than the terminal, so it is wrapped.
-	if !strings.Contains(out, "[y/N] ") || !strings.Contains(unwrapped(out), " to ~/restored/") || strings.Contains(out, m.home) ||
+	if !strings.Contains(out, "[y/N] ") || !strings.Contains(unwrapped(out), " ~/restored/") || strings.Contains(out, m.home) ||
 		!strings.Contains(out, "c1 is restored to ~/restored.") {
 		t.Fatalf("no confirmation naming the place:\n%s", out)
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/progtest"
 )
 
 // hookLogger writes a script that appends each hook call (its event and its
@@ -20,18 +21,15 @@ func hookLogger(t *testing.T, status int) (script, log string) {
 	t.Helper()
 	dir := t.TempDir()
 	script, log = filepath.Join(dir, "hook.sh"), filepath.Join(dir, "hooks.log")
-	body := "#!/bin/sh\necho \"$1 $2 $(cat)\" >> " + log + "\nexit " + strconv.Itoa(status) + "\n"
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, script, `echo "$1 $2 $(cat)" >> `+log+"\nexit "+strconv.Itoa(status))
 	return script, log
 }
 
 // startService starts the stand-in as a service in cwd with its debug log in
 // logs; stop kills what is left of its group.
-func startService(t *testing.T, exe string, env []string, cwd, logs string) (cmd *exec.Cmd, stop func()) {
+func startService(t *testing.T, exe string, env []string, cwd, logs string, args ...string) (cmd *exec.Cmd, stop func()) {
 	t.Helper()
-	cmd = exec.Command(exe, "remote-control", "--name", "box", "--debug-file", filepath.Join(logs, "debug.log"))
+	cmd = exec.Command(exe, append([]string{"remote-control", "--name", "box", "--debug-file", filepath.Join(logs, "debug.log")}, args...)...)
 	cmd.Env, cmd.Dir = env, cwd
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
@@ -53,7 +51,7 @@ func TestASessionRunsItsOwnHooksAndAGracefulStopEndsItWith143AndTheServiceWith0(
 	dir, logs, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	script, log := hookLogger(t, 0)
 	exe, env := Setup(t, Control{Service: Service{Register: true, Session: &Session{
-		Dir: dir, Command: []string{script}, IDs: true, Hooks: true}}})
+		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Registered: everyHook}}})
 	cmd, stop := startService(t, exe, env, cwd, logs)
 	defer stop()
 	id := strings.TrimSpace(string(waitFor(t, filepath.Join(dir, strconv.Itoa(cmd.Process.Pid), "session-id"))))
@@ -70,7 +68,7 @@ func TestASessionRunsItsOwnHooksAndAGracefulStopEndsItWith143AndTheServiceWith0(
 		t.Fatalf("the service did not exit 0: %v", err)
 	}
 	waitForAll(t, log, "hook SessionEnd", `"reason":"other"`)
-	waitForAll(t, filepath.Join(logs, "debug-"+id+".log"), "SessionEnd:other [command hook 1] completed with status 0")
+	waitForAll(t, filepath.Join(logs, "debug-"+id+".log"), "SessionEnd:other [command hook] completed with status 0")
 	waitForAll(t, filepath.Join(logs, "debug.log"), "SIGINT received", "interrupted signal=null exit_code=143",
 		"workId="+id+" exited status=interrupted duration=", "Skipping archive+deregister")
 }
@@ -113,7 +111,7 @@ func TestAnOpenBeyondTheCapacityWaitsForAPlaceThatAnArchiveFrees(t *testing.T) {
 	dir, logs, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	script, log := hookLogger(t, 0)
 	exe, env := Setup(t, Control{Service: Service{Register: true, Session: &Session{
-		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Capacity: 2}}})
+		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Registered: everyHook, Capacity: 2}}})
 	cmd, stop := startService(t, exe, env, cwd, logs)
 	defer stop()
 	mine := filepath.Join(dir, strconv.Itoa(cmd.Process.Pid))
@@ -250,7 +248,7 @@ func TestATurnWritesItsRecordsToTheTranscriptCopyAndRunsItsHooksAroundTheAnswer(
 	dir, logs, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	script, log := hookLogger(t, 0)
 	exe, env := Setup(t, Control{Service: Service{Register: true, Session: &Session{
-		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Turns: true}}})
+		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Registered: everyHook, Turns: true}}})
 	cmd, stop := startService(t, exe, env, cwd, logs)
 	defer stop()
 	mine := filepath.Join(dir, strconv.Itoa(cmd.Process.Pid))
@@ -499,14 +497,12 @@ func TestATitleFromAHookAndALaterRenameAreWrittenToTheSessionsTranscript(t *test
 	dir, logs, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	hooks := filepath.Join(t.TempDir(), "hooks.log")
 	script := filepath.Join(t.TempDir(), "hook.sh")
-	body := "#!/bin/sh\necho \"$1 $2 $(cat)\" >> " + hooks + "\n" +
+	body := "echo \"$1 $2 $(cat)\" >> " + hooks + "\n" +
 		"[ \"$2\" = SessionStart ] && echo '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"sessionTitle\":\"web/1\"}}'\n" +
 		"exit 0\n"
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, script, body)
 	exe, env := Setup(t, Control{Service: Service{Register: true, Session: &Session{
-		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Turns: true, Transcript: true}}})
+		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Registered: everyHook, Turns: true, Transcript: true}}})
 	cmd, stop := startService(t, exe, env, cwd, logs)
 	defer stop()
 	mine := filepath.Join(dir, strconv.Itoa(cmd.Process.Pid))
@@ -520,7 +516,26 @@ func TestATitleFromAHookAndALaterRenameAreWrittenToTheSessionsTranscript(t *test
 		t.Fatalf("the hook named no transcript of the session: %s", started)
 	}
 	waitForAll(t, transcript, `"customTitle":"web/1"`, `"agentName":"web/1"`)
-	if err := writeRequest(filepath.Join(mine, "rename.a.in"), []byte("my name\n")); err != nil {
+	// A request seen before its text is there is not taken for a rename to
+	// nothing: requests are looked at by name, so the turn comes after it.
+	rename := filepath.Join(mine, "rename.a.in")
+	if err := os.WriteFile(rename, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeRequest(filepath.Join(mine, "turn.in"), []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, filepath.Join(mine, "turn.out"))
+	if _, err := os.Stat(filepath.Join(mine, "rename.a.out")); err == nil {
+		t.Fatal("a rename without its text was taken")
+	}
+	// The turn's last records come after its answer; the end of the next one is
+	// told by a Stop of its own.
+	waitForAll(t, hooks, "hook Stop")
+	if err := os.Truncate(hooks, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rename, []byte("my name\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, filepath.Join(mine, "rename.a.out"))

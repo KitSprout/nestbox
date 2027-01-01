@@ -39,9 +39,12 @@ func TestImportRules(t *testing.T) {
 		{in("folders"), in("core"), false, true},
 		{in("folders"), in("core/confirm"), false, true},
 		{in("folders"), in("online"), false, false},
-		{in("claudever"), in("claudever/rollout"), false, true},
-		{in("claudever/repair"), in("claudever/rollout"), false, true},
-		{in("claudever/repair"), in("online"), false, false},
+		{in("versions/claude"), in("versions/claude/rollout"), false, true},
+		{in("versions/claude/repair"), in("versions/claude/rollout"), false, true},
+		{in("versions/claude/repair"), in("online"), false, false},
+		// the two parts of the updates never import each other
+		{in("versions/claude"), in("versions/nestbox"), false, false},
+		{in("versions/nestbox/x"), in("versions/claude/repair"), false, false},
 		{in("folders"), in("cli"), false, false},
 		// front ends: the foundation only
 		{in("cli"), in("store"), false, true},
@@ -137,7 +140,7 @@ func TestImportsStepFindsPlantedViolations(t *testing.T) {
 	wantFailure(t, &r, "nestbox/internal/logx", "nestbox/internal/events") // upward, linux-only file
 	wantFailure(t, &r, "nestbox/internal/folders", "nestbox/internal/online")
 	wantFailure(t, &r, "nestbox/internal/folders", "nestbox/internal/cli", "test")
-	wantFailure(t, &r, "nestbox/internal/mystery", "not in the layer table", "tools/gate/imports.go")
+	wantFailure(t, &r, "nestbox/internal/mystery", "not in the layer table", "tools/gate/table.go")
 	wantFailure(t, &r, "nestbox/internal/store", "5002 lines")
 	if len(r.failures) != 5 {
 		t.Errorf("got %d failures, want 5: %q", len(r.failures), r.failures)

@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
+	"nestbox/internal/extform"
 )
 
 // recorder is a client that answers every request with an empty object and
@@ -15,6 +16,9 @@ import (
 type recorder struct{ reqs []api.Request }
 
 func (r *recorder) Call(req api.Request) (api.Response, error) {
+	if req.Op == extform.OpList { // whether a word is an extension's; there is none
+		return api.Reply(extform.Listing{Rows: []extform.Listed{}})
+	}
 	r.reqs = append(r.reqs, req)
 	return api.Reply(map[string]any{})
 }
@@ -224,7 +228,7 @@ func TestHelpAllListsTheCommandsOutsideTheEverydayListAndACommandsHelpHasTheOneS
 func TestACommandWithNoOperationNeedsNoWarden(t *testing.T) {
 	t.Parallel()
 	w := newWarden(t)
-	w.down = &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+	w.down = &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "nestbox's background process is not running."}
 	res := w.run(false, nil, "sample", "hello")
 	if res.code != 0 || !strings.Contains(res.out, "hello from the sample module") || len(w.calls) != 0 {
 		t.Errorf("%+v, %d calls", res, len(w.calls))
@@ -251,12 +255,12 @@ func TestNoticesComeFirstAndLeaveJSONClean(t *testing.T) {
 	t.Parallel()
 	c := clientFunc(func(req api.Request) (api.Response, error) {
 		r, _ := api.Reply(map[string]any{"changes": []any{}})
-		r.Notices = []string{"Claude Code is older than 2.1.321; services were not started."}
+		r.Notices = []string{"Claude Code is older than 2.1.339; services were not started."}
 		return r, nil
 	})
 	decls := coreLikeDecls()
 	res := runWith(t, c, decls, true, nil, nil, "changes")
-	if !strings.HasPrefix(res.err, "warning: Claude Code is older than 2.1.321; services were not started\n") || strings.Contains(res.out, "Claude Code is older") {
+	if !strings.HasPrefix(res.err, "warning: Claude Code is older than 2.1.339; services were not started\n") || strings.Contains(res.out, "Claude Code is older") {
 		t.Errorf("standard error %q does not start with the warning, or the notice is on standard output", res.err)
 	}
 	res = runWith(t, c, decls, true, nil, nil, "changes", "--json")
@@ -275,8 +279,8 @@ func (f clientFunc) Call(r api.Request) (api.Response, error) { return f(r) }
 // operation names, for the tests that need no warden.
 func coreLikeDecls() []*decl.Decl {
 	d := decl.New("core")
-	d.Op(decl.Op{Name: "change_list", Kind: decl.Query, Args: struct{}{}, Reply: struct{}{}})
-	d.Command(decl.Command{Name: "changes", Synopsis: "nestbox changes", Kind: decl.CommandQuery, Op: "change_list",
+	d.Op(decl.Op{Name: "changes_list", Kind: decl.Query, Args: struct{}{}, Reply: struct{}{}})
+	d.Command(decl.Command{Name: "changes", Synopsis: "nestbox changes", Kind: decl.CommandQuery, Op: "changes_list",
 		List: &decl.List{Rows: "changes", Columns: []decl.Column{{Head: "ID", Field: "id"}}}})
 	return []*decl.Decl{d}
 }
@@ -309,13 +313,13 @@ func TestNoWardenIsExitFourWithWhatToDo(t *testing.T) {
 	t.Parallel()
 	down := clientFunc(func(req api.Request) (api.Response, error) {
 		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-			Message: "The nestbox warden is not running.", Where: "The keeper starts it again by itself."}
+			Message: "nestbox's background process is not running.", Where: "The keeper starts it again by itself."}
 	})
 	res := runWith(t, down, coreLikeDecls(), true, nil, nil, "changes")
 	if res.code != api.ExitWardenDown {
 		t.Errorf("exit %d, want 4", res.code)
 	}
-	contains(t, "message", res.err, "error: the nestbox warden is not running; the keeper starts it again")
+	contains(t, "message", res.err, "error: nestbox's background process is not running; the keeper starts it again")
 }
 
 func TestAReplyThatCannotBeUnderstoodIsAnErrorNotAPanic(t *testing.T) {
@@ -439,7 +443,7 @@ func TestAUsageErrorTheWardenFindsKeepsOnlyWhatHappenedBeforeTheUsageLine(t *tes
 	}
 	res = runWith(t, c, []*decl.Decl{d}, true, nil, nil, "put", "x", "--json")
 	var e struct{ Error api.Error }
-	if json.Unmarshal([]byte(res.out), &e) != nil || e.Error.Message != "nestbox has no setting x" || e.Error.Usage != "nestbox put <key>" {
+	if json.Unmarshal([]byte(res.out), &e) != nil || e.Error.Message != "nestbox has no setting x; usage: nestbox put <key>" || e.Error.Exit != api.ExitUsage {
 		t.Errorf("JSON %q", res.out)
 	}
 }

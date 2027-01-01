@@ -19,33 +19,42 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
+	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 )
 
-// A service that keeps failing is restarted after the delays of its restart
-// policy, each measured on the keeper's clock.
+// A service that keeps failing, of whatever kind, is restarted after the delays of
+// its restart policy, each measured on the keeper's clock.
 //
 //gate:slow runs a real service through eight starts
 func TestRestartDelays(t *testing.T) {
 	t.Parallel()
-	h := startHarness(t, newLayout(t))
-	h.hello()
-	h.setState("1", []ipc.LaunchSpec{shSpec("a", "exit 1")}, nil)
-	t0 := h.clk.Now()
-	want := []time.Duration{0, 0, 10 * time.Second, 30 * time.Second, 60 * time.Second, 120 * time.Second, 300 * time.Second, 300 * time.Second}
-	elapsed := time.Duration(0)
-	for i, d := range want {
-		if d > 0 {
-			h.waitState("a", ipc.StateBackoff)
-			h.clk.Advance(d)
-			elapsed += d
-		}
-		got := h.waitState("a", ipc.StateRunning)
-		if !got.Since.Equal(t0.Add(elapsed)) {
-			t.Fatalf("start %d at %v, want %v", i, got.Since.Sub(t0), elapsed)
-		}
+	for _, of := range []ipc.Service{ipc.Folder("a"), ipc.Extension("a")} {
+		t.Run(of.Kind, func(t *testing.T) {
+			t.Parallel()
+			h := startHarness(t, newLayout(t))
+			h.hello()
+			spec := shSpec("", "exit 1")
+			spec.Service = of
+			h.setState("1", []ipc.LaunchSpec{spec.WithID()}, nil)
+			t0 := h.clk.Now()
+			want := []time.Duration{0, 0, 10 * time.Second, 30 * time.Second, 60 * time.Second, 120 * time.Second, 300 * time.Second, 300 * time.Second}
+			elapsed := time.Duration(0)
+			for i, d := range want {
+				if d > 0 {
+					h.waitStateOf(of, ipc.StateBackoff)
+					h.clk.Advance(d)
+					elapsed += d
+				}
+				got := h.waitStateOf(of, ipc.StateRunning)
+				if !got.Since.Equal(t0.Add(elapsed)) {
+					t.Fatalf("start %d at %v, want %v", i, got.Since.Sub(t0), elapsed)
+				}
+			}
+		})
 	}
 }
 
@@ -56,7 +65,7 @@ func TestStableRunResetsBackoff(t *testing.T) {
 	h := startHarness(t, l)
 	h.hello()
 	// Runs until the flag file appears, then exits.
-	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ]; do sleep 0.02; done; rm -f "+flag+"; exit 1")}, nil)
+	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; rm -f "+flag+"; exit 1")}, nil)
 	first := h.waitState("a", ipc.StateRunning)
 	// A quick exit first: the second start is immediate (delay 0), the third
 	// would wait 10 s.
@@ -80,10 +89,10 @@ func TestHoldInDesiredState(t *testing.T) {
 	flag := l.Home + "/exit-now"
 	h := startHarness(t, l)
 	h.hello()
-	a := shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ]; do sleep 0.02; done; rm -f "+flag+"; exit 1")
+	a := shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; rm -f "+flag+"; exit 1")
 	h.setState("1", []ipc.LaunchSpec{a}, nil)
 	h.waitState("a", ipc.StateRunning)
-	hold := ipc.Hold{Folder: "a", Module: "online", Reason: "remote_control_off"}
+	hold := ipc.Hold{Service: ipc.Folder("a"), Module: "online", Reason: "remote_control_off"}
 	if r := h.request(ipc.Message{Type: ipc.TypeSetState, ID: "2", Specs: []ipc.LaunchSpec{a}, Holds: []ipc.Hold{hold}}); !r.OK {
 		t.Fatalf("set_state with a hold refused: %s", r.Error)
 	}
@@ -112,7 +121,7 @@ func TestHoldSurvivesKeeperRestart(t *testing.T) {
 	l := newLayout(t)
 	h := startHarness(t, l)
 	h.hello()
-	h.setState("1", []ipc.LaunchSpec{shSpec("a", sleepy), shSpec("b", sleepy)}, nil, ipc.Hold{Folder: "a", Module: "login", Reason: "login_invalid"})
+	h.setState("1", []ipc.LaunchSpec{shSpec("a", sleepy), shSpec("b", sleepy)}, nil, ipc.Hold{Service: ipc.Folder("a"), Module: "login", Reason: "login_invalid"})
 	h.waitState("a", ipc.StateHeld)
 	h.waitState("b", ipc.StateRunning)
 	h.stop()
@@ -157,10 +166,13 @@ func TestOneProcessPerFolder(t *testing.T) {
 	h.hello()
 	// The script reports readiness after its trap is in place, so the restart's
 	// SIGINT cannot reach a shell that has not ignored it yet.
-	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap '' INT; echo r >> "+ready+"; while :; do sleep 0.05; done")}, nil)
+	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap '' INT; echo r >> "+ready+"; while kill -0 $PPID 2>/dev/null; do sleep 0.05; done")}, nil)
 	old := h.waitState("a", ipc.StateRunning)
 	waitLaunches(t, ready, 1)
-	h.send(ipc.Message{Type: ipc.TypeRestart, ID: "2", Folder: "a", Mode: ipc.StopGraceful})
+	if i, err := sysProcs.Get(old.PID); err != nil || i.Run == "" || old.Run != i.Run || !old.Start.Equal(i.Start) {
+		t.Fatalf("the service is told with the start %s %q; the system says %+v, %v", old.Start, old.Run, i, err)
+	}
+	h.send(ipc.Message{Type: ipc.TypeRestart, ID: "2", Service: ipc.Folder("a"), Mode: ipc.StopGraceful})
 	h.clk.BlockUntil(1) // the stop grace timer
 	pause(50 * time.Millisecond)
 	if !alive(old) {
@@ -175,7 +187,7 @@ func TestOneProcessPerFolder(t *testing.T) {
 		t.Fatal("same pid reported for the new service")
 	}
 	// It ignores SIGINT too: end it at once so the keeper stops quickly.
-	if r := h.request(ipc.Message{Type: ipc.TypeStop, ID: "3", Folder: "a", Mode: ipc.StopNow}); !r.OK {
+	if r := h.request(ipc.Message{Type: ipc.TypeStop, ID: "3", Service: ipc.Folder("a"), Mode: ipc.StopNow}); !r.OK {
 		t.Fatalf("stop now refused: %s", r.Error)
 	}
 	h.waitState("a", ipc.StateStopped)
@@ -203,7 +215,7 @@ func detached(t *testing.T) proc.Info {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if proc.Alive(sysProcs, info.PID, info.Start) {
+		if stillRuns(info.PID, info.Start, info.Run) {
 			_ = syscall.Kill(info.PID, syscall.SIGKILL)
 		}
 	})
@@ -218,144 +230,23 @@ func TestKillsLeftoversOnlyWhenStartMatches(t *testing.T) {
 	l := newLayout(t)
 	info := detached(t)
 	// Same pid, different start time: a pid the system gave to another program.
-	writeState(t, l, State{Services: map[string]ProcRef{"a": {PID: info.PID, PGID: info.PGID, Start: info.Start.Add(-time.Hour)}}})
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{ipc.Folder("a"): {PID: info.PID, PGID: info.PGID, Start: info.Start.Add(-time.Hour)}}})
 	h := startHarness(t, l)
 	h.hello() // the keeper ends leftovers before it starts the warden
-	if !proc.Alive(sysProcs, info.PID, info.Start) {
+	if !stillRuns(info.PID, info.Start, info.Run) {
 		t.Fatal("killed a process whose start time did not match")
 	}
 	h.stop()
 
 	// Matching start time: it is our leftover, killed with its group.
-	writeState(t, l, State{Services: map[string]ProcRef{"a": {PID: info.PID, PGID: info.PGID, Start: info.Start}}})
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{ipc.Folder("a"): {PID: info.PID, PGID: info.PGID, Start: info.Start}}})
 	h2 := startHarness(t, l)
 	h2.hello()
-	if proc.Alive(sysProcs, info.PID, info.Start) {
+	if stillRuns(info.PID, info.Start, info.Run) {
 		t.Fatal("leftover service survived")
 	}
 	if len(h2.findRecords("keeper.leftover", attrs("what", "service", "pgid", itoa(info.PGID)))) != 1 {
 		t.Fatalf("no record of the leftover ended with its group; log:\n%s", h2.logText())
-	}
-}
-
-// movedStarts is the process table with the start time of pid told by apart
-// from the true one, as Linux does after the host's clock was set.
-type movedStarts struct {
-	proc.Proc
-	pid int
-	by  time.Duration
-	// unnamed leaves out the name of its start.
-	unnamed bool
-}
-
-func (m movedStarts) Get(pid int) (proc.Info, error) {
-	i, err := m.Proc.Get(pid)
-	if err == nil && pid == m.pid {
-		i.Start = i.Start.Add(m.by)
-		if m.unnamed {
-			i.Run = ""
-		}
-	}
-	return i, err
-}
-
-// What a killed keeper left is known by its pid and the name of its start,
-// which stays the same when the host's clock is set and with it the start
-// time. A record without that name, as an earlier keeper wrote it, goes by the
-// start time.
-func TestALeftoverIsKnownByTheNameOfItsStart(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		name  string
-		moved time.Duration
-		run   func(string) string
-		live  bool // the system names the start now
-		ended bool
-	}{
-		{"the clock was set", 3 * time.Second, func(r string) string { return r }, true, true},
-		{"another process at the same second", 0, func(r string) string { return r + "0" }, true, false},
-		{"no name, the same start", 0, func(string) string { return "" }, true, true},
-		{"no name, another start", 3 * time.Second, func(string) string { return "" }, true, false},
-		{"no name now, the same start", 0, func(r string) string { return r }, false, true},
-		{"no name now, another start", 3 * time.Second, func(r string) string { return r }, false, false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			l := newLayout(t)
-			// One left alone and one with its group, the warden's way and a service's.
-			w, s, other := detached(t), detached(t), detached(t)
-			if w.Run == "" {
-				t.Fatal("the system names no start")
-			}
-			writeState(t, l, State{Warden: &ProcRef{PID: w.PID, PGID: other.PGID, Start: w.Start, Run: c.run(w.Run)},
-				Services: map[string]ProcRef{"a": {PID: s.PID, PGID: s.PGID, Start: s.Start, Run: c.run(s.Run)}}})
-			h := startHarnessWith(t, l, func(cfg *Config) {
-				cfg.Procs = movedStarts{movedStarts{sysProcs, w.PID, c.moved, !c.live}, s.PID, c.moved, !c.live}
-			})
-			h.hello() // the keeper ends leftovers before it starts the warden
-			for what, p := range map[string]proc.Info{"the warden": w, "the service": s} {
-				if now, err := sysProcs.Get(p.PID); (err != nil || now.Run != p.Run) != c.ended {
-					t.Errorf("%s: %+v, %v; want ended %v", what, now, err, c.ended)
-				}
-			}
-		})
-	}
-}
-
-// countedGets is the process table that counts how often it is asked.
-type countedGets struct {
-	proc.Proc
-	n int
-}
-
-func (c *countedGets) Get(pid int) (proc.Info, error) { c.n++; return c.Proc.Get(pid) }
-
-// The wait for a process to be gone knows it by the name of its start too.
-func TestTheWaitForAProcessKnowsItByTheNameOfItsStart(t *testing.T) {
-	t.Parallel()
-	p := detached(t)
-	for run, waits := range map[string]bool{p.Run: true, p.Run + "0": false} {
-		procs := &countedGets{Proc: movedStarts{Proc: sysProcs, pid: p.PID, by: 3 * time.Second}}
-		k := newKeeper(Config{Layout: newLayout(t), Procs: procs})
-		k.waitPidGone(ProcRef{PID: p.PID, PGID: p.PGID, Start: p.Start, Run: run}, 5*osPoll)
-		if (procs.n > 1) != waits {
-			t.Errorf("recorded as %q, runs as %q: asked %d times, want a wait %v", run, p.Run, procs.n, waits)
-		}
-	}
-}
-
-// Both kinds of process are recorded with the name of their start, which a
-// program that does not know the field passes over.
-func TestTheStateFileNamesTheStartOfEachProcess(t *testing.T) {
-	t.Parallel()
-	l := newLayout(t)
-	h := startHarness(t, l)
-	h.hello()
-	a := h.startAll("1", shSpec("a", sleepy))[0]
-	st := waitStateFile(t, l, "service a", func(st State) bool { return st.Services["a"].PID == a.PID })
-	for what, r := range map[string]ProcRef{"the service": st.Services["a"], "the warden": *st.Warden} {
-		if now, err := sysProcs.Get(r.PID); err != nil || r.Run == "" || r.Run != now.Run {
-			t.Errorf("%s is recorded as %+v, runs as %+v (%v)", what, r, now, err)
-		}
-	}
-	b, err := os.ReadFile(l.KeeperState())
-	if err != nil {
-		t.Fatal(err)
-	}
-	type ref struct { // the form before the field
-		PID   int       `json:"pid"`
-		PGID  int       `json:"pgid"`
-		Start time.Time `json:"start"`
-	}
-	var before struct {
-		Warden   *ref           `json:"warden"`
-		Services map[string]ref `json:"services"`
-	}
-	if err := json.Unmarshal(b, &before); err != nil {
-		t.Fatal(err)
-	}
-	if r := before.Services["a"]; r.PID != a.PID || r.PGID != a.PGID || !r.Start.Equal(a.Start) || before.Warden == nil || before.Warden.PID != st.Warden.PID {
-		t.Errorf("read without the field: %+v, warden %+v", before.Services, before.Warden)
 	}
 }
 
@@ -366,11 +257,11 @@ func TestLeftoverGroupMustMatchLiveGroup(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	left, other := detached(t), detached(t)
-	writeState(t, l, State{Services: map[string]ProcRef{"a": {PID: left.PID, PGID: other.PGID, Start: left.Start}}})
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{ipc.Folder("a"): {PID: left.PID, PGID: other.PGID, Start: left.Start}}})
 	h := startHarness(t, l)
 	h.hello() // the keeper ends leftovers before it starts the warden
-	eventually(t, "the leftover's end", func() bool { return !proc.Alive(sysProcs, left.PID, left.Start) })
-	if !proc.Alive(sysProcs, other.PID, other.Start) {
+	eventually(t, "the leftover's end", func() bool { return !stillRuns(left.PID, left.Start, left.Run) })
+	if !stillRuns(other.PID, other.Start, other.Run) {
 		t.Fatal("the process in the recorded group, which the leftover is not in, was killed")
 	}
 }
@@ -392,7 +283,7 @@ func TestLeftoverTarget(t *testing.T) {
 		{"no group recorded", 0, 700, 700, false},
 		{"group 1", 1, 1, 700, false},
 	} {
-		pid, group := leftoverTarget(ProcRef{PID: 700, PGID: tc.rec}, proc.Info{PID: 700, PGID: tc.live}, own)
+		pid, group := leftoverTarget(statefile.ProcRef{PID: 700, PGID: tc.rec}, proc.Info{PID: 700, PGID: tc.live}, own)
 		if pid != tc.pid || group != tc.group {
 			t.Errorf("%s: (%d, %v), want (%d, %v)", tc.name, pid, group, tc.pid, tc.group)
 		}
@@ -404,11 +295,11 @@ func TestLeftoverTarget(t *testing.T) {
 // of the user, pid 1 launchd or init). Tested on the decision itself.
 func TestLeftoverCandidateNeverAPidOfOneOrLess(t *testing.T) {
 	for _, pid := range []int{-1, 0, 1} {
-		if leftoverCandidate(ProcRef{PID: pid, PGID: pid}) {
+		if leftoverCandidate(statefile.ProcRef{PID: pid, PGID: pid}) {
 			t.Errorf("pid %d counts as a leftover to end", pid)
 		}
 	}
-	if !leftoverCandidate(ProcRef{PID: os.Getpid()}) {
+	if !leftoverCandidate(statefile.ProcRef{PID: os.Getpid()}) {
 		t.Error("an ordinary pid does not count")
 	}
 }
@@ -416,7 +307,7 @@ func TestLeftoverCandidateNeverAPidOfOneOrLess(t *testing.T) {
 func TestCorruptStateFile(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
-	_ = os.WriteFile(l.KeeperState(), []byte("{not json"), 0o600)
+	_ = os.WriteFile(l.KeeperFile(), []byte("{not json"), 0o600)
 	h := startHarness(t, l)
 	h.hello() // the warden still starts
 	if len(h.sink.Find("keeper", "keeper.state", "state_unreadable", "")) != 1 {
@@ -435,7 +326,9 @@ func TestWardenWaitFallback(t *testing.T) {
 	l := newLayout(t)
 	h := startHarness(t, l)
 	h.hello()
-	h.startAll("1", shSpec("a", sleepy), shSpec("b", sleepy))
+	up := filepath.Join(l.Home, "b-is-up") // once its trap is set: a shell can pass over a SIGINT before
+	h.startAll("1", shSpec("a", sleepy), shSpec("b", launchLog(up, "up")))
+	waitLaunches(t, up, 1)
 	h.stop()
 
 	h2 := startHarness(t, l)
@@ -448,14 +341,11 @@ func TestWardenWaitFallback(t *testing.T) {
 	h2.waitState("b", ipc.StateStarting)
 	h2.clk.Advance(keeperStartSpacing)
 	h2.waitState("b", ipc.StateRunning)
+	waitLaunches(t, up, 2)
 	// The warden then sends a spec that differs only for b: a keeps running.
-	h2.drainEvents()
 	b2 := shSpec("b", sleepy+" #2")
 	h2.setState("2", []ipc.LaunchSpec{shSpec("a", sleepy), b2}, nil)
-	nb := h2.waitState("b", ipc.StateRunning)
-	if nb.SpecID != b2.SpecID {
-		t.Fatalf("b runs spec %s, want %s", nb.SpecID, b2.SpecID)
-	}
+	h2.waitRun(b2)
 	if !alive(a) {
 		t.Fatal("unchanged folder a was restarted")
 	}
@@ -503,7 +393,7 @@ func TestGroupKilledOnCrash(t *testing.T) {
 	pidFile := l.Home + "/child.pid"
 	// The service starts a child in its group, then dies; the child must not
 	// outlive it (force-ended services leave their sessions).
-	h.setState("1", []ipc.LaunchSpec{shSpec("a", "sleep 30 & echo $! > "+pidFile+"; while [ ! -f "+pidFile+".go ]; do sleep 0.02; done; kill -9 $$")}, nil)
+	h.setState("1", []ipc.LaunchSpec{shSpec("a", "sleep 30 & echo $! > "+pidFile+"; while [ ! -f "+pidFile+".go ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; kill -9 $$")}, nil)
 	h.waitState("a", ipc.StateRunning)
 	var child int
 	eventually(t, "the child's pid", func() bool {
@@ -534,10 +424,10 @@ func TestRingOutput(t *testing.T) {
 	h.waitState("a", ipc.StateRunning)
 	var r ipc.Message
 	eventually(t, "the service's output", func() bool {
-		r = h.request(ipc.Message{Type: ipc.TypeGetOutput, ID: "o", Folder: "a"})
+		r = h.request(ipc.Message{Type: ipc.TypeGetOutput, ID: "o", Service: ipc.Folder("a")})
 		return strings.Contains(string(r.Stdout), "out-line") && strings.Contains(string(r.Stderr), "err-line")
 	})
-	if r := h.request(ipc.Message{Type: ipc.TypeGetOutput, ID: "x", Folder: "nope"}); r.Type != ipc.TypeAck || r.OK {
+	if r := h.request(ipc.Message{Type: ipc.TypeGetOutput, ID: "x", Service: ipc.Folder("nope")}); r.Type != ipc.TypeAck || r.OK {
 		t.Fatalf("output of an unknown folder: %+v, want an ack with an error", r)
 	}
 }
@@ -555,7 +445,7 @@ func TestServiceOnTerminal(t *testing.T) {
 	p := h.waitState("a", ipc.StateRunning)
 	var r ipc.Message
 	eventually(t, "the service's terminal output", func() bool {
-		r = h.request(ipc.Message{Type: ipc.TypeGetOutput, ID: "o", Folder: "a"})
+		r = h.request(ipc.Message{Type: ipc.TypeGetOutput, ID: "o", Service: ipc.Folder("a")})
 		return strings.Contains(string(r.Stdout), "terminal")
 	})
 	if !strings.Contains(string(r.Stdout), "on-a-terminal") {
@@ -598,7 +488,7 @@ func TestHelloNamesTheHeldSpecsAndRepeatingThemRestartsNothing(t *testing.T) {
 	h.drainEvents()
 	h.endWarden()
 	kh := h.hello()
-	if len(kh.Specs) != 1 || kh.Specs[0].Folder != "a" || kh.Specs[0].SpecID != spec.SpecID {
+	if len(kh.Specs) != 1 || kh.Specs[0].Name != "a" || kh.Specs[0].SpecID != spec.SpecID {
 		t.Fatalf("the keeper's hello names the specs %+v, want a's %s", kh.Specs, spec.SpecID)
 	}
 	if len(kh.Services) != 1 || kh.Services[0].PID != a.PID || kh.Services[0].State != ipc.StateRunning {
@@ -639,12 +529,12 @@ func TestAcksCarryIDAndCorrelation(t *testing.T) {
 	if r.Type != ipc.TypeAck || !r.OK || r.ID != "s1" || r.CID != "cid-1" {
 		t.Fatalf("ack %+v", r)
 	}
-	r = h.request(ipc.Message{Type: ipc.TypeStop, ID: "s2", CID: "cid-2", Folder: "nope"})
-	if r.Type != ipc.TypeAck || r.OK || !strings.Contains(r.Error, "unknown folder") || r.CID != "cid-2" {
-		t.Fatalf("ack for an unknown folder %+v", r)
+	r = h.request(ipc.Message{Type: ipc.TypeStop, ID: "s2", CID: "cid-2", Service: ipc.Folder("nope")})
+	if r.Type != ipc.TypeAck || r.OK || r.Code != ipc.CodeUnknownService || r.CID != "cid-2" {
+		t.Fatalf("ack for an unknown service %+v", r)
 	}
 	r = h.request(ipc.Message{Type: "set_moon_phase", ID: "s3"})
-	if r.Type != ipc.TypeAck || r.OK || !strings.Contains(r.Error, "unknown message type") {
+	if r.Type != ipc.TypeAck || r.OK || r.Code != ipc.CodeUnknownMessage {
 		t.Fatalf("ack for an unknown type %+v", r)
 	}
 }
@@ -725,7 +615,7 @@ func TestResentStateAfterStopLaunchesOnlyNewSpec(t *testing.T) {
 	h.setState("1", []ipc.LaunchSpec{shSpec("a", launchLog(file, "v1"))}, nil)
 	h.waitState("a", ipc.StateRunning)
 	waitLaunches(t, file, 1)
-	if r := h.request(ipc.Message{Type: ipc.TypeStop, ID: "2", Folder: "a", Mode: ipc.StopGraceful}); !r.OK {
+	if r := h.request(ipc.Message{Type: ipc.TypeStop, ID: "2", Service: ipc.Folder("a"), Mode: ipc.StopGraceful}); !r.OK {
 		t.Fatalf("stop refused: %s", r.Error)
 	}
 	h.waitState("a", ipc.StateStopped)
@@ -751,7 +641,7 @@ func TestDisabledChangeStartsOnlyOnEnable(t *testing.T) {
 	v1, v2 := shSpec("a", launchLog(file, "v1")), shSpec("a", launchLog(file, "v2"))
 	h.setState("1", []ipc.LaunchSpec{v1}, []string{"a"})
 	h.setState("2", []ipc.LaunchSpec{v1}, []string{"a"})
-	if r := h.request(ipc.Message{Type: ipc.TypeSetState, ID: "3", Specs: []ipc.LaunchSpec{v2}, Disabled: []string{"a"}}); !r.OK {
+	if r := h.request(ipc.Message{Type: ipc.TypeSetState, ID: "3", Specs: []ipc.LaunchSpec{v2}, Disabled: []ipc.Service{ipc.Folder("a")}}); !r.OK {
 		t.Fatal(r.Error)
 	}
 	h.noState("a", ipc.StateRunning, 100*time.Millisecond)
@@ -778,7 +668,7 @@ func TestNoHoldEndWithoutHoldStartsNothing(t *testing.T) {
 	h.setState("1", []ipc.LaunchSpec{a}, nil)
 	h.waitState("a", ipc.StateRunning)
 	waitLaunches(t, file, 1)
-	h.request(ipc.Message{Type: ipc.TypeStop, ID: "2", Folder: "a", Mode: ipc.StopGraceful})
+	h.request(ipc.Message{Type: ipc.TypeStop, ID: "2", Service: ipc.Folder("a"), Mode: ipc.StopGraceful})
 	h.waitState("a", ipc.StateStopped)
 	if r := h.request(ipc.Message{Type: ipc.TypeSetState, ID: "3", Specs: []ipc.LaunchSpec{a}}); !r.OK {
 		t.Fatalf("set_state refused: %s", r.Error)
@@ -798,12 +688,12 @@ func TestAHoldStopsNoRunningServiceAndKeepsAFolderFromStarting(t *testing.T) {
 	flag := l.Home + "/exit-now"
 	h := startHarness(t, l)
 	h.hello()
-	a := shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ]; do sleep 0.02; done; exit 1")
+	a := shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; exit 1")
 	run := h.startAll("1", a)[0]
-	hold := ipc.Hold{Folder: "a", Module: "online", Reason: "login_invalid"}
+	hold := ipc.Hold{Service: ipc.Folder("a"), Module: "online", Reason: "login_invalid"}
 	b := shSpec("b", sleepy)
 	if r := h.request(ipc.Message{Type: ipc.TypeSetState, ID: "2", Specs: []ipc.LaunchSpec{a, b}, Holds: []ipc.Hold{hold,
-		{Folder: "b", Module: "online", Reason: "login_invalid"}}}); !r.OK {
+		{Service: ipc.Folder("b"), Module: "online", Reason: "login_invalid"}}}); !r.OK {
 		t.Fatalf("set_state refused: %s", r.Error)
 	}
 	h.waitState("b", ipc.StateHeld)
@@ -826,10 +716,10 @@ func TestARestartOfAHeldRunningServiceLeavesItHeld(t *testing.T) {
 	a := shSpec("a", sleepy)
 	run := h.startAll("1", a)[0]
 	if r := h.request(ipc.Message{Type: ipc.TypeSetState, ID: "2", Specs: []ipc.LaunchSpec{a},
-		Holds: []ipc.Hold{{Folder: "a", Module: "online", Reason: "login_invalid"}}}); !r.OK {
+		Holds: []ipc.Hold{{Service: ipc.Folder("a"), Module: "online", Reason: "login_invalid"}}}); !r.OK {
 		t.Fatalf("set_state refused: %s", r.Error)
 	}
-	if r := h.request(ipc.Message{Type: ipc.TypeRestart, ID: "3", Folder: "a"}); !r.OK {
+	if r := h.request(ipc.Message{Type: ipc.TypeRestart, ID: "3", Service: ipc.Folder("a")}); !r.OK {
 		t.Fatalf("restart refused: %s", r.Error)
 	}
 	h.waitState("a", ipc.StateExited)
@@ -848,7 +738,7 @@ func TestEnableWithChangedSpecLaunchesOnlyNewSpec(t *testing.T) {
 	file := l.Home + "/launches"
 	h := startHarness(t, l)
 	h.hello()
-	h.request(ipc.Message{Type: ipc.TypeSetState, ID: "1", Specs: []ipc.LaunchSpec{shSpec("a", launchLog(file, "v1"))}, Disabled: []string{"a"}})
+	h.request(ipc.Message{Type: ipc.TypeSetState, ID: "1", Specs: []ipc.LaunchSpec{shSpec("a", launchLog(file, "v1"))}, Disabled: []ipc.Service{ipc.Folder("a")}})
 	h.setState("2", []ipc.LaunchSpec{shSpec("a", launchLog(file, "v2"))}, nil)
 	h.waitState("a", ipc.StateRunning)
 	waitLaunches(t, file, 1)
@@ -871,7 +761,7 @@ func TestEnableDuringDisableStopStartsAfterExit(t *testing.T) {
 	h.hello()
 	// On SIGINT it waits for the gate file before it exits, so the enable
 	// arrives while the stop is under way.
-	sp := shSpec("a", "trap 'while [ ! -f "+gate+" ]; do sleep 0.02; done; exit 0' INT; echo v >> "+file+"; while :; do sleep 0.05; done")
+	sp := shSpec("a", "trap 'while [ ! -f "+gate+" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; exit 0' INT; echo v >> "+file+"; while kill -0 $PPID 2>/dev/null; do sleep 0.05; done")
 	h.setState("1", []ipc.LaunchSpec{sp}, nil)
 	first := h.waitState("a", ipc.StateRunning)
 	waitLaunches(t, file, 1)
@@ -896,7 +786,7 @@ func TestOutputRuns(t *testing.T) {
 	first := h.waitState("a", ipc.StateRunning)
 	second := h.waitState("a", ipc.StateRunning) // the first restart has no delay
 	h.waitState("a", ipc.StateBackoff)           // the second waits 10 s
-	r := h.request(ipc.Message{Type: ipc.TypeGetOutput, ID: "o", Folder: "a"})
+	r := h.request(ipc.Message{Type: ipc.TypeGetOutput, ID: "o", Service: ipc.Folder("a")})
 	if len(r.Runs) != 2 {
 		t.Fatalf("runs %+v, want 2", r.Runs)
 	}
@@ -949,7 +839,7 @@ func TestSecondKeeperExitsAndKillsNothing(t *testing.T) {
 		}
 	case <-within(patience):
 		cancel()
-		<-done
+		clocktest.Receive(t, "the end of the second keeper", done)
 		t.Fatal("the second keeper ran")
 	}
 	if len(sink.Find("keeper", "keeper.lock", "keeper_running", "")) != 1 {
@@ -963,10 +853,10 @@ func TestSecondKeeperExitsAndKillsNothing(t *testing.T) {
 	}
 }
 
-// A lock held only for a moment does not stop a keeper: a process forked by
-// anything in the same process (a service being started) shares the lock's
-// open file until its exec, so a keeper started right after another one ended
-// can find the lock briefly held. The keeper waits for it and then starts
+// A lock held only for a moment does not stop a keeper: a process that a keeper
+// forked (a service being started) shares the lock's open file until its exec,
+// so a keeper started right after another one was killed can find the lock
+// briefly held. The keeper waits for it and then starts
 // normally.
 func TestKeeperWaitsForABrieflyHeldLock(t *testing.T) {
 	t.Parallel()
@@ -984,7 +874,7 @@ func TestKeeperWaitsForABrieflyHeldLock(t *testing.T) {
 	h.cancel = cancel
 	exe := selfLink(t)
 	go func() {
-		h.done <- Run(ctx, Config{Layout: l, Clock: h.clk, WardenExe: exe, WardenArgs: []string{"-test.run=^TestHelperRelay$"},
+		h.done <- Run(ctx, Config{Layout: l, Clock: h.clk, WardenExe: exe, WardenArgs: []string{relayArg},
 			WardenEnv: []string{"NESTBOX_HELPER_RELAY=" + h.ln.Addr().String(), "PATH=/usr/bin:/bin"}, Version: harnessVersion,
 			Log: logx.New(h.sink, h.clk, nil, "keeper")})
 	}()
@@ -1031,10 +921,10 @@ func TestServiceEndWhileNoWardenIsRecorded(t *testing.T) {
 	flag := l.Home + "/exit-now"
 	h := startHarness(t, l)
 	h.hello()
-	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ]; do sleep 0.02; done; rm -f "+flag+"; exit 4")}, nil)
+	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; rm -f "+flag+"; exit 4")}, nil)
 	h.waitState("a", ipc.StateRunning)
 	h.stop()
-	writeState(t, l, func() State { st := readState(t, l); st.Services = nil; return st }())
+	writeState(t, l, func() statefile.State { st := readState(t, l); st.Services = nil; return st }())
 
 	h2 := startHarness(t, l)
 	h2.keeperHello()
@@ -1048,16 +938,20 @@ func TestServiceEndWhileNoWardenIsRecorded(t *testing.T) {
 	h2.endWarden()
 	h2.clk.BlockUntil(1)
 	eventually(t, "no warden", func() bool { return readState(t, l).Warden == nil })
+	ran := readState(t, l).Services[ipc.Folder("a")]
 	_ = os.WriteFile(flag, nil, 0o600)
-	waitStateFile(t, l, "a's end noted", func(st State) bool {
+	waitStateFile(t, l, "a's end noted", func(st statefile.State) bool {
 		return len(st.PendingRecords) == 1 && st.PendingRecords[0].Kind == ipc.RecordServiceExited && st.PendingRecords[0].Detail == "a exit 4"
 	})
 	h2.clk.Advance(10 * time.Second)
 	h2.hello()
 	if m := h2.waitMsg(ipc.TypePendingRecords); len(m.Records) != 1 || m.Records[0].Detail != "a exit 4" {
 		t.Fatalf("records %+v", m.Records)
+	} else if p := m.Records[0].Proc; p == nil || p.State != ipc.StateExited || p.PID != ran.PID || !p.Start.Equal(ran.Start) ||
+		*p.ExitCode != 4 || p.Restarts != 0 || p.Since.IsZero() || m.Records[0].Earlier {
+		t.Fatalf("the record of the end %+v, its run %+v; it ran as %+v", m.Records[0], p, ran)
 	}
-	waitStateFile(t, l, "no records after their delivery", func(st State) bool { return len(st.PendingRecords) == 0 })
+	waitStateFile(t, l, "no records after their delivery", func(st statefile.State) bool { return len(st.PendingRecords) == 0 })
 }
 
 // The state file holds the desired state as the warden last sent it.
@@ -1067,31 +961,19 @@ func TestDesiredStateStored(t *testing.T) {
 	h := startHarness(t, l)
 	h.hello()
 	a, b := shSpec("a", sleepy), shSpec("b", sleepy)
-	hold := ipc.Hold{Folder: "b", Module: "claudever", Reason: "no_usable_claude"}
-	if r := h.request(ipc.Message{Type: ipc.TypeSetState, ID: "1", Specs: []ipc.LaunchSpec{a, b}, Disabled: []string{"a"}, Holds: []ipc.Hold{hold}}); !r.OK {
+	hold := ipc.Hold{Service: ipc.Folder("b"), Module: "claudever", Reason: "no_usable_claude"}
+	if r := h.request(ipc.Message{Type: ipc.TypeSetState, ID: "1", Specs: []ipc.LaunchSpec{a, b}, Disabled: []ipc.Service{ipc.Folder("a")}, Holds: []ipc.Hold{hold}}); !r.OK {
 		t.Fatal(r.Error)
 	}
 	st := readState(t, l)
 	got, _ := json.Marshal(st.Desired)
-	want, _ := json.Marshal(Desired{Specs: []ipc.LaunchSpec{a, b}, Disabled: []string{"a"}, Holds: []ipc.Hold{hold}})
+	want, _ := json.Marshal(statefile.Desired{Specs: []ipc.LaunchSpec{a, b}, Disabled: []ipc.Service{ipc.Folder("a")}, Holds: []ipc.Hold{hold}})
 	if string(got) != string(want) {
 		t.Fatalf("desired state stored\n%s\nwant\n%s", got, want)
 	}
-	if fi, err := os.Stat(l.KeeperState()); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(l.KeeperFile()); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("state file mode: %v %v", fi.Mode().Perm(), err)
 	}
-}
-
-// startStubborn starts service a, which ignores SIGINT from here on and whose
-// own stop grace never passes.
-func (h *harness) startStubborn() ipc.ServiceProc {
-	h.t.Helper()
-	ready := filepath.Join(h.layout.Home, "ready-a")
-	s := shSpec("a", "trap '' INT; echo x > "+ready+"; while :; do sleep 1; done")
-	s.StopGrace = ipc.Duration(time.Hour)
-	a := h.startAll("1", s.WithID())[0]
-	waitLaunches(h.t, ready, 1)
-	return a
 }
 
 // The keeper's own stop kills a service that ignores SIGINT once its shutdown
@@ -1099,14 +981,34 @@ func (h *harness) startStubborn() ipc.ServiceProc {
 // outlives it (a new keeper would start a second service for the folder).
 func TestTheKeepersStopKillsWhatOutlivesItsShutdownGrace(t *testing.T) {
 	t.Parallel()
-	h := startHarness(t, newLayout(t))
+	l := newLayout(t)
+	h := startHarness(t, l)
 	h.hello()
-	a := h.startStubborn()
+	stubborn, deaf := stubbornSpec(l, "a")
+	a := h.startAll("1", stubborn)[0]
+	eventually(t, "the trap", deaf)
 	h.stop()
-	h.waitRecord("keeper.stop", func(r logx.Record) bool { return r.Code == "shutdown_grace_passed" })
+	h.wasKilled()
 	if alive(a) {
 		_ = syscall.Kill(-a.PGID, syscall.SIGKILL)
 		t.Fatal("a service that ignores SIGINT outlived the keeper's stop")
+	}
+}
+
+// stubbornSpec is a service that no SIGINT ends; deaf says that it is past the
+// moment in which one still would.
+func stubbornSpec(l layout.Layout, folder string) (sp ipc.LaunchSpec, deaf func() bool) {
+	file := filepath.Join(l.Home, folder+"-deaf")
+	sp = shSpec(folder, "trap '' INT; : > "+file+"; while kill -0 $PPID 2>/dev/null; do sleep 1; done")
+	sp.StopGrace = ipc.Duration(time.Hour)
+	return sp.WithID(), func() bool { _, err := os.Stat(file); return err == nil }
+}
+
+// wasKilled fails if everything ended within the shutdown grace.
+func (h *harness) wasKilled() {
+	h.t.Helper()
+	if len(h.findRecords("keeper.stop", func(r logx.Record) bool { return r.Code == "shutdown_grace_passed" })) == 0 {
+		h.t.Fatalf("nothing had to be killed; log:\n%s", h.logText())
 	}
 }
 
@@ -1126,11 +1028,14 @@ func (p slowKill) KillGroup(pgid int, sig syscall.Signal) error {
 // program that takes this one's place, would find it still there.
 func TestTheKeepersStopWaitsForWhatItKilled(t *testing.T) {
 	t.Parallel()
-	h := startHarnessWith(t, newLayout(t), func(c *Config) { c.Procs = slowKill{proc.System(), clock.Real()} })
+	l := newLayout(t)
+	h := startHarnessWith(t, l, func(c *Config) { c.Procs = slowKill{proc.System(), clock.Real()} })
 	h.hello()
-	a := h.startStubborn()
+	stubborn, deaf := stubbornSpec(l, "a")
+	a := h.startAll("1", stubborn)[0]
+	eventually(t, "the trap", deaf)
 	h.stop()
-	h.waitRecord("keeper.stop", func(r logx.Record) bool { return r.Code == "shutdown_grace_passed" })
+	h.wasKilled()
 	if alive(a) {
 		_ = syscall.Kill(-a.PGID, syscall.SIGKILL)
 		t.Fatal("the keeper ended before the service it killed")
@@ -1146,7 +1051,7 @@ func TestTheEndOfARunSaysWhetherItWasAskedFor(t *testing.T) {
 	h.hello()
 	h.setState("1", []ipc.LaunchSpec{shSpec("a", sleepy)}, nil)
 	h.waitState("a", ipc.StateRunning)
-	if r := h.request(ipc.Message{Type: ipc.TypeRestart, ID: "2", Folder: "a"}); !r.OK {
+	if r := h.request(ipc.Message{Type: ipc.TypeRestart, ID: "2", Service: ipc.Folder("a")}); !r.OK {
 		t.Fatalf("restart refused: %s", r.Error)
 	}
 	if got := h.waitState("a", ipc.StateExited); !got.Asked {
@@ -1178,19 +1083,19 @@ func TestARestartDuringAStopInterruptsTheServiceOnce(t *testing.T) {
 	h.hello()
 	// Each interrupt is counted and the script goes on until the gate file
 	// exists; a beat after every pause shows the shell has run any trap due.
-	sp := shSpec("a", "trap 'echo i >> "+ints+"' INT; echo v >> "+file+"; while [ ! -f "+gate+" ]; do sleep 0.01; echo b >> "+beats+"; done; rm -f "+gate+"; exit 0")
+	sp := shSpec("a", "trap 'echo i >> "+ints+"' INT; echo v >> "+file+"; while [ ! -f "+gate+" ] && kill -0 $PPID 2>/dev/null; do sleep 0.01; echo b >> "+beats+"; done; rm -f "+gate+"; exit 0")
 	h.setState("1", []ipc.LaunchSpec{sp}, nil)
 	first := h.waitState("a", ipc.StateRunning)
 	waitLaunches(t, file, 1)
-	if r := h.request(ipc.Message{Type: ipc.TypeRestart, ID: "2", Folder: "a"}); !r.OK {
+	if r := h.request(ipc.Message{Type: ipc.TypeRestart, ID: "2", Service: ipc.Folder("a")}); !r.OK {
 		t.Fatal(r.Error)
 	}
 	eventually(t, "the first interrupt", func() bool { return len(readLaunches(t, ints)) >= 1 })
-	if r := h.request(ipc.Message{Type: ipc.TypeRestart, ID: "3", Folder: "a"}); !r.OK {
+	if r := h.request(ipc.Message{Type: ipc.TypeRestart, ID: "3", Service: ipc.Folder("a")}); !r.OK {
 		t.Fatal(r.Error)
 	}
 	// The output request is handled after the restart, in order.
-	h.request(ipc.Message{Type: ipc.TypeGetOutput, ID: "o", Folder: "a"})
+	h.request(ipc.Message{Type: ipc.TypeGetOutput, ID: "o", Service: ipc.Folder("a")})
 	n := len(readLaunches(t, beats))
 	eventually(t, "two more beats", func() bool { return len(readLaunches(t, beats)) >= n+2 })
 	if got := len(readLaunches(t, ints)); got != 1 {
@@ -1228,5 +1133,52 @@ func TestWardenThatAskedToEndStartsAgainAtOnceAndIsNotCounted(t *testing.T) {
 	h.sayHello("warden", "test")
 	if log := h.logText(); strings.Contains(log, "warden.restart") || strings.Contains(log, "failed") {
 		t.Fatalf("an asked end is no failure and has no back-off; log:\n%s", log)
+	}
+}
+
+// A folder and an extension of one name are two services: what is asked for one,
+// a stop, a hold, being turned off or its output, never reaches the other.
+//
+//gate:slow starts and stops real services
+func TestAFolderAndAnExtensionOfOneNameAreTwoServices(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	h := startHarness(t, l)
+	h.hello()
+	folder, ext := shSpec("notes", "echo the folder; "+sleepy), shSpec("", "echo the extension; "+sleepy)
+	ext.Service = ipc.Extension("notes")
+	ext = ext.WithID()
+	both := []ipc.LaunchSpec{folder, ext}
+	ran := h.startAll("1", both...)
+	if ran[0].PID == ran[1].PID || folder.SpecID == ext.SpecID {
+		t.Fatalf("they run as %+v", ran)
+	}
+	eventually(t, "both outputs", func() bool {
+		a, b := h.request(ipc.Message{Type: ipc.TypeGetOutput, ID: "o1", Service: folder.Service}), h.request(ipc.Message{Type: ipc.TypeGetOutput, ID: "o2", Service: ext.Service})
+		return a.Service == folder.Service && string(a.Stdout) == "the folder\n" && b.Service == ext.Service && string(b.Stdout) == "the extension\n"
+	})
+	st := readState(t, l)
+	if st.Services[folder.Service].PID != ran[0].PID || st.Services[ext.Service].PID != ran[1].PID {
+		t.Errorf("the state names the processes %+v", st.Services)
+	}
+
+	h.request(ipc.Message{Type: ipc.TypeStop, ID: "2", Service: ext.Service, Mode: ipc.StopNow})
+	h.waitStateOf(ext.Service, ipc.StateStopped)
+	mustAlive(t, "the extension's stop", ran[0])
+
+	h.request(ipc.Message{Type: ipc.TypeSetState, ID: "3", Specs: both, Holds: []ipc.Hold{{Service: ext.Service, Module: "m", Reason: "r"}}})
+	h.waitStateOf(ext.Service, ipc.StateHeld)
+	h.request(ipc.Message{Type: ipc.TypeRestart, ID: "4", Service: folder.Service, Mode: ipc.StopNow})
+	h.waitState("notes", ipc.StateExited)
+	again := h.waitState("notes", ipc.StateRunning)
+
+	h.request(ipc.Message{Type: ipc.TypeSetState, ID: "5", Specs: both, Disabled: []ipc.Service{folder.Service}})
+	h.waitState("notes", ipc.StateStopped)
+	if alive(again) {
+		t.Error("the folder turned off runs on")
+	}
+	mustAlive(t, "the folder turned off", h.waitStateOf(ext.Service, ipc.StateRunning))
+	if r := h.request(ipc.Message{Type: ipc.TypeStart, ID: "6", Service: ipc.Service{Kind: "run", Name: "notes"}}); r.Code != ipc.CodeUnknownService {
+		t.Errorf("a service of another kind: %+v", r)
 	}
 }

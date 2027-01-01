@@ -8,6 +8,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/reportdoc"
+	"nestbox/internal/manifest/envelope"
 )
 
 func TestTheReportHasEachFoldersDaysThePeriodTouches(t *testing.T) {
@@ -59,15 +60,19 @@ func TestTodayInTheReportIsUpToDateAndSaysWhatTheFoldersHistorySays(t *testing.T
 	}
 }
 
-// The report's rows are the history's, member by member.
+// The report's rows are the history's, member by member, and an extension is given them by the
+// names that the history's have as JSON.
 func TestAFoldersDayInTheReportIsTheHistorysRow(t *testing.T) {
-	a, b := reflect.TypeFor[DayRow](), reflect.TypeFor[reportdoc.FolderDay]()
-	if a.NumField() != b.NumField() {
-		t.Fatalf("%d members, %d in the report", a.NumField(), b.NumField())
+	a, b, c := reflect.TypeFor[DayRow](), reflect.TypeFor[reportdoc.FolderDay](), reflect.TypeFor[envelope.FolderDay]()
+	if a.NumField() != b.NumField() || a.NumField() != c.NumField() {
+		t.Fatalf("%d members, %d in the report, %d as it is given", a.NumField(), b.NumField(), c.NumField())
 	}
 	for i := range a.NumField() {
-		if x, y := a.Field(i), b.Field(i); x.Name != y.Name || x.Type != y.Type || x.Tag != y.Tag {
-			t.Errorf("%s %s %s, in the report %s %s %s", x.Name, x.Type, x.Tag, y.Name, y.Type, y.Tag)
+		if x, y := a.Field(i), b.Field(i); x.Name != y.Name || x.Type != y.Type {
+			t.Errorf("%s %s, in the report %s %s", x.Name, x.Type, y.Name, y.Type)
+		}
+		if x, y := a.Field(i), c.Field(i); x.Name != y.Name || x.Tag.Get("json") != y.Tag.Get("json") {
+			t.Errorf("%s is %s as JSON, and as it is given %s is %s", x.Name, x.Tag.Get("json"), y.Name, y.Tag.Get("json"))
 		}
 	}
 }

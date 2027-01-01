@@ -10,12 +10,14 @@ import (
 
 // The words nestbox's own text does not use. A quoted part of a line (text
 // in double quotes, or after "said: ", which is how the program quotes
-// another program's words) and the phrase "machine-readable" are not read.
+// another program's words) is not read, nor are the phrase "machine-readable"
+// and the servers Claude Code itself has: "MCP servers", also where a terminal
+// wraps between the two, and their count beside a key of its settings.
 var (
 	bannedWord  = regexp.MustCompile(`(?i)\b(machines?|servers?)\b`)
 	quotedPart  = regexp.MustCompile(`"[^"]*"|“[^”]*”`)
 	saidPart    = regexp.MustCompile(`(?i)\bsaid: .*$`)
-	allowPhrase = regexp.MustCompile(`(?i)\bmachine-readable\b`)
+	allowPhrase = regexp.MustCompile(`(?i:\bmachine-readable\b)|\bMCP(\s+)servers\b|\b(?:mcp|(?:en|dis)abledMcpjson)Servers +\d+ servers?\b`)
 	escapeCode  = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]|\x1b\\][^\x07]*\x07")
 )
 
@@ -27,11 +29,12 @@ func stripEscapes(s string) string {
 // wordProblems finds the banned words in a command's output.
 func wordProblems(stream, text string) []string {
 	var out []string
-	for i, l := range strings.Split(stripEscapes(text), "\n") {
-		read := allowPhrase.ReplaceAllString(l, "")
+	text = stripEscapes(text)
+	lines := strings.Split(text, "\n")
+	for i, read := range strings.Split(allowPhrase.ReplaceAllString(text, "$1"), "\n") { // $1 keeps a line's end
 		read = saidPart.ReplaceAllString(quotedPart.ReplaceAllString(read, ""), "")
 		if w := bannedWord.FindAllString(read, -1); len(w) > 0 {
-			out = append(out, fmt.Sprintf("%s line %d uses %q: %s", stream, i+1, strings.Join(w, ", "), l))
+			out = append(out, fmt.Sprintf("%s line %d uses %q: %s", stream, i+1, strings.Join(w, ", "), lines[i]))
 		}
 	}
 	return out
@@ -76,35 +79,52 @@ func exitProblem(r Result, want int) []string {
 	return nil
 }
 
-// statusDoc is the part of status --json the run reads.
+// statusDoc is the part of status --json the run reads; the system service
+// comes with --verbose.
 type statusDoc struct {
-	Host struct {
-		Name          string `json:"name"`
-		SystemService struct {
-			Name       string `json:"name"`
-			Definition string `json:"definition"`
-		} `json:"system_service"`
-	} `json:"host"`
-	Folders []map[string]any `json:"folders"`
-	Events  []struct {
-		ID     any    `json:"id"`
-		Code   string `json:"code"`
-		Folder string `json:"folder"`
-		State  string `json:"state"`
-		Text   string `json:"text"`
-	} `json:"events"`
+	Schema        int
+	Version       string // of the nestbox that runs
+	Host          string
+	SystemService systemService
+	Folders       []map[string]any
+	Events        []eventRow
+}
+
+type systemService struct {
+	Name       string `json:"name"`
+	Definition string `json:"definition"`
+}
+
+// eventRow is one event as status --json and events --json give it.
+type eventRow struct {
+	ID     string `json:"id"`
+	Code   string `json:"code"`
+	Folder string `json:"folder"`
+	State  string `json:"state"`
+	What   string `json:"what"`
 }
 
 func parseStatus(s string) (statusDoc, error) {
-	var d statusDoc
-	err := json.Unmarshal([]byte(s), &d)
-	return d, err
+	var a struct {
+		Schema  int    `json:"schema"`
+		Host    string `json:"host"`
+		Nestbox struct {
+			Version string `json:"version"`
+		} `json:"nestbox"`
+		Install struct {
+			SystemService systemService `json:"system_service"`
+		} `json:"install"`
+		Folders []map[string]any `json:"folders"`
+		Events  []eventRow       `json:"events"`
+	}
+	err := json.Unmarshal([]byte(s), &a)
+	return statusDoc{a.Schema, a.Nestbox.Version, a.Host, a.Install.SystemService, a.Folders, a.Events}, err
 }
 
 // folderState is a folder's state, "" when it is not listed.
 func (d statusDoc) folderState(short string) string {
 	for _, f := range d.Folders {
-		if f["short"] == short {
+		if f["folder"] == short {
 			s, _ := f["state"].(string)
 			if s == "" {
 				return "unknown"
@@ -115,7 +135,8 @@ func (d statusDoc) folderState(short string) string {
 	return ""
 }
 
-// unexpectedEvents lists the open events whose code is not allowed.
+// unexpectedEvents lists the open events whose code is not allowed. The status
+// holds open events alone; one that says a state is an earlier version's.
 func (d statusDoc) unexpectedEvents(allowed []string) []string {
 	ok := map[string]bool{}
 	for _, c := range allowed {
@@ -123,8 +144,8 @@ func (d statusDoc) unexpectedEvents(allowed []string) []string {
 	}
 	var out []string
 	for _, e := range d.Events {
-		if e.State == "open" && !ok[e.Code] {
-			out = append(out, fmt.Sprintf("open event %v %s (folder %s): %s", e.ID, e.Code, orNone(e.Folder), e.Text))
+		if (e.State == "open" || e.State == "") && !ok[e.Code] {
+			out = append(out, fmt.Sprintf("open event %s %s (folder %s): %s", e.ID, e.Code, orNone(e.Folder), e.What))
 		}
 	}
 	return out

@@ -9,7 +9,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extcmd"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 )
 
 // aboutNestbox is the line at the head of the program's help.
@@ -37,14 +37,17 @@ func help(r *console.Run, args []string) int {
 		return api.ExitOK
 	}
 	asked := args[:words]
-	if _, _, own := r.Table.Find(asked); !own && len(r.Table.Under(asked)) == 0 {
-		if x := extcmd.Find(r, asked[0]); x != nil && x.Manifest == nil {
-			return extcmd.Problem(r, x)
-		}
-	}
 	if len(asked) == 1 && asked[0] == "all" {
 		allList(r)
 		return api.ExitOK
+	}
+	if _, _, own := r.Table.Find(asked); !own && len(r.Table.Under(asked[:1])) == 0 {
+		switch x, e := extcmd.Find(r, asked[0]); {
+		case e != nil:
+			return r.PrintError(extcmd.Unknown(asked[0], e))
+		case x != nil && !x.Reads():
+			return extcmd.Problem(r, x)
+		}
 	}
 	if c, rest, ok := r.Table.Find(asked); ok && len(rest) == 0 {
 		return commandHelp(r, c)
@@ -102,7 +105,11 @@ func everyday(r *console.Run) {
 		r.Out.Verbatim(l)
 	}
 	o := r.Out
-	if list := extcmd.All(r); len(list) > 0 {
+	list, known := extcmd.All(r)
+	if !known {
+		o.Blank()
+		o.Verbatim(extensionsLater)
+	} else if len(list) > 0 {
 		o.Blank()
 		o.Verbatim("Extensions:")
 		for _, row := range extensionRows(list) {
@@ -116,6 +123,10 @@ func everyday(r *console.Run) {
 	o.Line(0, 0, "Run 'nestbox help <command>' for more about a command.")
 	o.Verbatim(onTheWeb)
 }
+
+// extensionsLater stands in the help for the extensions while the warden does not
+// say which there are.
+const extensionsLater = "Extensions: shown once nestbox runs."
 
 // otherWords are the first words of the commands help all lists, in its
 // order, without those the program's help shows already.
@@ -160,12 +171,16 @@ func allList(r *console.Run) {
 		rows = append(rows, [2]string{console.ShortForm(c), c.Brief})
 	}
 	o.Entries(2, rows)
-	for _, x := range extcmd.All(r) {
+	list, known := extcmd.All(r)
+	if !known {
 		o.Blank()
-		row := extensionRows([]*extension.Installed{x})[0]
+		o.Verbatim(extensionsLater)
+	}
+	for _, row := range extensionRows(list) {
+		o.Blank()
 		o.Heading("Extension " + row[0] + ": " + row[1])
-		if x.Manifest != nil {
-			o.Entries(2, commandRows(r.Table.Under([]string{x.Name}), ""))
+		if group := r.Table.Under([]string{row[0]}); len(group) > 0 {
+			o.Entries(2, commandRows(group, ""))
 		}
 	}
 	o.Blank()
@@ -198,8 +213,8 @@ func nounHelp(r *console.Run, name string, group []console.Command) {
 	o.Heading("Commands:")
 	o.Entries(2, commandRows(group, ""))
 	o.Blank()
-	if len(group) > 0 && group[0].Ext != nil && group[0].Ext.Docs() != "" {
-		o.Verbatim("Documentation: " + r.Home(group[0].Ext.Docs()))
+	if len(group) > 0 && group[0].Ext != nil && group[0].Ext.Docs != "" {
+		o.Verbatim("Documentation: " + r.Home(group[0].Ext.Docs))
 		o.Blank()
 	}
 	o.Line(0, 0, "Run 'nestbox help <command>' for more about a command.")
@@ -259,13 +274,15 @@ var argDocs = map[string]string{
 	"<value>":                  "the new value",
 	"<time>":                   "when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d",
 	"<action>":                 "what happens at expiry: disable or remove",
-	"<address-or-id>":          "a session's address or id",
+	"<address-or-id>":          "a session's address, such as web/3, or its id",
 	"<argument>":               "an argument for Claude Code, passed on as it is",
-	"<state>":                  "done, skipped or unread",
+	"<state>":                  "read or unread",
 	"<key_path>":               "a Claude Code setting's key path, such as permissions.allow",
 	"extensions add <source>":  "the extension's folder (./notes), its repository's address, or a name 'nestbox extensions available' lists",
 	"extensions update <name>": "the extension's name, as 'nestbox extensions' shows it; every one when left out",
 	"extensions set <name>":    "the extension's name, as 'nestbox extensions' shows it",
+	"extensions start <name>":  "the extension's name, as 'nestbox extensions' shows it",
+	"extensions stop <name>":   "the extension's name, as 'nestbox extensions' shows it",
 	"extensions remove <name>": "the extension's name, as 'nestbox extensions' shows it",
 	"extensions check <path>":  "the extension's folder",
 	"report send <extension>":  "the extension's name, as 'nestbox extensions' shows it",
@@ -317,6 +334,9 @@ func commandHelp(r *console.Run, c console.Command) int {
 		if f.Short {
 			name = "-" + f.Name
 		}
+		if f.Short && f.Name == "v" && takesVerbose(c.Command) {
+			name += ", --verbose"
+		}
 		if f.Value != "" {
 			name += " <" + f.Value + ">"
 		}
@@ -330,6 +350,9 @@ func commandHelp(r *console.Run, c console.Command) int {
 	}
 	if takesFields(c.Command) {
 		opts = append(opts, [2]string{"--fields <a,b,c>", "only these fields; with --json"})
+	}
+	if takesVerbose(c.Command) && len(c.Command.Verbose) > 0 && shortFlag(c, "v") == nil {
+		opts = append(opts, [2]string{"--verbose", "every field; with --json"})
 	}
 	if c.PassArgs {
 		opts = append(opts, [2]string{"-h, --help", "usage and examples, as the first argument"})
@@ -359,13 +382,17 @@ func takesFields(c decl.Command) bool {
 	return !c.NoFields && (c.Kind == decl.CommandQuery || c.Kind == decl.CommandRead)
 }
 
+// takesVerbose says whether a command takes --verbose: every query whose
+// form is documented.
+func takesVerbose(c decl.Command) bool { return c.JSON != nil && !c.JSONLines && takesFields(c) }
+
 // extensionRows are the lines of the help's list of extensions.
-func extensionRows(list []*extension.Installed) [][2]string {
+func extensionRows(list []extform.Listed) [][2]string {
 	var rows [][2]string
 	for _, x := range list {
 		brief := "problem; run 'nestbox extensions' to see it"
-		if x.Manifest != nil {
-			brief = x.Manifest.Brief
+		if x.Reads() {
+			brief = x.Description
 		}
 		rows = append(rows, [2]string{x.Name, brief})
 	}

@@ -7,15 +7,14 @@ package sessions
 
 import (
 	"encoding/json"
-	"math"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/files"
-	"nestbox/internal/textfmt"
+	"nestbox/internal/sessions/history"
 )
 
 // What the window of a context is worked out from. Each can be switched off
@@ -26,41 +25,6 @@ const (
 	// readFolderSettings: the settings in effect for the folder.
 	readFolderSettings = true
 )
-
-// ContextUse is a session's context at its last model reply. The window
-// is null with the source "unknown" when the model is not in the table.
-type ContextUse struct {
-	UsedTokens   int64     `json:"used_tokens" doc:"the tokens in use at the last reply"`
-	WindowTokens *int64    `json:"window_tokens" doc:"the size of the window it is compacted at; null when not known"`
-	WindowSource string    `json:"window_source" doc:"where that size comes from: env, model_setting, setting, default, raised or unknown"`
-	Percent      *float64  `json:"percent" doc:"used_tokens as a percentage of the window; above 100 when more is in use than the window set"`
-	ResponseAt   time.Time `json:"response_at" doc:"when the last reply came"`
-	// CacheUntil is when the prompt cache runs out, estimated from the
-	// local records: the last reply's time and the lifetime in use
-	// (CacheTTL, in seconds). Null when the lifetime is unknown or the
-	// session is not active.
-	CacheUntil *time.Time `json:"cache_until" doc:"when the prompt cache runs out, estimated"`
-	CacheTTL   *int64     `json:"cache_ttl" doc:"the cache's lifetime in seconds"`
-}
-
-// contextText is the context as the sessions tables write it: the tokens in
-// use and, when the window is known, their share of it (102k (51.1%)).
-func contextText(u *ContextUse) string {
-	s := textfmt.Count(u.UsedTokens)
-	if u.Percent != nil {
-		s += " (" + strconv.FormatFloat(*u.Percent, 'f', -1, 64) + "%)"
-	}
-	return s
-}
-
-// withCache adds the cache's end for a lifetime ttl; 0 leaves it unknown.
-func (u *ContextUse) withCache(ttl time.Duration) *ContextUse {
-	if ttl > 0 {
-		until, secs := u.ResponseAt.Add(ttl), int64(ttl/time.Second)
-		u.CacheUntil, u.CacheTTL = &until, &secs
-	}
-	return u
-}
 
 // windowConf is what a folder's windows are resolved from: the variable in
 // its service's launch environment and the settings in effect for it.
@@ -79,7 +43,7 @@ func (m *Module) confOf(cache windowConfs, folder string) windowConf {
 		return c
 	}
 	var c windowConf
-	if sp, ok := m.c.Facts().Spec(folder); ok {
+	if sp, ok := m.c.Servers().Spec(folder); ok {
 		if readLaunchEnv {
 			c.env = envValue(sp.Env, ccsettings.WindowEnvVar)
 		}
@@ -126,32 +90,18 @@ func envValue(env []string, name string) string {
 // contextUse shows tokens used at a reply of model against the window in
 // effect. The window is null with the source "unknown" when none can be
 // resolved.
-func contextUse(c windowConf, model string, used int64, at time.Time) *ContextUse {
-	u := &ContextUse{UsedTokens: used, ResponseAt: at.UTC()}
+func contextUse(c windowConf, model string, used int64, at time.Time) *history.ContextUse {
 	w := ccsettings.ResolveAutoCompactWindow(ccsettings.WindowInput{Env: c.env, Settings: c.settings, Model: model, Used: used})
-	u.WindowSource = w.Source
-	if w.Source != ccsettings.WindowUnknown && w.Tokens > 0 {
-		tokens := w.Tokens
-		p := math.Round(float64(used)*1000/float64(tokens)) / 10
-		u.WindowTokens, u.Percent = &tokens, &p
+	if w.Source == ccsettings.WindowUnknown {
+		w.Tokens = 0
 	}
-	return u
-}
-
-// contextRecord is the latest context as the session's record keeps it:
-// raw, with no window resolved.
-type contextRecord struct {
-	Used  int64
-	Model string
-	At    time.Time
-	// TTL is the prompt cache's lifetime last seen in use; 0 unknown.
-	TTL time.Duration `json:",omitempty"`
+	return history.Use(used, at, w.Tokens, w.Source)
 }
 
 // recordOf is the record of a figure just read; a read that found no
 // lifetime keeps the one old had.
-func recordOf(fig files.Figure, old *contextRecord) *contextRecord {
-	r := &contextRecord{Used: fig.Used, Model: fig.Model, At: fig.At.UTC(), TTL: fig.CacheTTL}
+func recordOf(fig files.Figure, old *activity.ContextRecord) *activity.ContextRecord {
+	r := &activity.ContextRecord{Used: fig.Used, Model: fig.Model, At: fig.At.UTC(), TTL: fig.CacheTTL}
 	if r.TTL == 0 && old != nil {
 		r.TTL = old.TTL
 	}

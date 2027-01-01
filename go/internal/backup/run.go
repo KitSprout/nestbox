@@ -19,7 +19,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +26,7 @@ import (
 	"time"
 
 	"nestbox/internal/fsx"
+	"nestbox/internal/pattern"
 )
 
 const (
@@ -37,6 +37,8 @@ const (
 	manifestSchema = 1
 	// recheckTries is how many times a file that changed while it was
 	// copied is copied.
+	//
+	//nestbox:fixed backup_copy_tries
 	recheckTries = 3
 	// runDirLayout is the UTC time a run folder is named after.
 	runDirLayout = "20060102T150405Z"
@@ -121,7 +123,7 @@ func unusable(err error) error { return unusableError{err} }
 
 // runDirPattern is a run folder's name: the UTC time, with a counter when two
 // runs start in the same second.
-var runDirPattern = regexp.MustCompile(`^\d{8}T\d{6}Z(-\d+)?$`)
+var runDirPattern = pattern.Late(`^\d{8}T\d{6}Z(-\d+)?$`)
 
 // checkDestination says whether the destination is a folder that can be
 // used. A missing destination is a share that is not mounted: it is never
@@ -314,7 +316,7 @@ func copyHashed(src, dst string) (sum string, n int64, err error) {
 	h := sha256.New()
 	n, err = io.Copy(io.MultiWriter(destWriter{out}, h), in)
 	if err == nil {
-		if e := out.Sync(); e != nil {
+		if e := fsx.Flush(out); e != nil {
 			err = unusable(e)
 		}
 	}
@@ -374,7 +376,7 @@ func takeSnapshot(dest string, names []string) snapshot {
 			continue
 		}
 		for _, e := range ents {
-			if !e.IsDir() || !runDirPattern.MatchString(e.Name()) {
+			if !e.IsDir() || !runDirPattern().MatchString(e.Name()) {
 				continue
 			}
 			dir := name + "/" + e.Name()
@@ -493,37 +495,4 @@ func prune(dest, dir string, needed map[string]bool) error {
 		_ = os.Remove(d) // only an empty folder goes
 	}
 	return errors.Join(errs...)
-}
-
-// parseSchedule reads a daily time "HH:MM".
-func parseSchedule(s string) (hour, minute int, err error) {
-	h, m, ok := strings.Cut(s, ":")
-	hour, err1 := strconv.Atoi(h)
-	minute, err2 := strconv.Atoi(m)
-	if !ok || err1 != nil || err2 != nil || len(h) != 2 || len(m) != 2 || hour < 0 || hour > 23 || minute < 0 || minute > 59 {
-		return 0, 0, fmt.Errorf("%q is not a time of day HH:MM", s)
-	}
-	return hour, minute, nil
-}
-
-// lastSlot is the latest scheduled time at or before now, in now's zone.
-func lastSlot(now time.Time, hour, minute int) time.Time {
-	slot := time.Date(now.Year(), now.Month(), now.Day(), hour, minute, 0, 0, now.Location())
-	if now.Before(slot) {
-		slot = time.Date(now.Year(), now.Month(), now.Day()-1, hour, minute, 0, 0, now.Location())
-	}
-	return slot
-}
-
-// nextSlot is the first scheduled time after now.
-func nextSlot(now time.Time, hour, minute int) time.Time {
-	s := lastSlot(now, hour, minute)
-	return time.Date(s.Year(), s.Month(), s.Day()+1, hour, minute, 0, 0, s.Location())
-}
-
-// due says whether the scheduled backup is due: the latest scheduled time
-// at or before now has no run at or after it. A host that was off at the
-// time catches up.
-func due(now, last time.Time, hour, minute int) bool {
-	return last.Before(lastSlot(now, hour, minute))
 }

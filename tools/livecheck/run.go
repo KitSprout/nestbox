@@ -27,6 +27,10 @@ type live struct {
 	// What the run itself started, so the clean-up acts on nothing else.
 	madeRoot, installStarted bool
 	failed                   []string
+	// skip is why the current step could not look at what it is for, though nothing is
+	// wrong; notLooked are those steps, with why.
+	skip      string
+	notLooked []string
 
 	// ctx is the run's context, for the waits of the steps.
 	ctx context.Context
@@ -46,6 +50,12 @@ type live struct {
 	// giveTurn, when set, gives the turn itself; a test sets it. In a run
 	// the prompt is given by whoever runs the tool.
 	giveTurn func(turn int)
+	// openMail, when set, opens a session of the mail folder; a test sets it. In a run
+	// whoever runs the tool does, in the Claude app.
+	openMail func()
+	// lastRestart is the work folder's last restart before the one ordered now, as
+	// the status gives it; "" for none.
+	lastRestart string
 	// workSession is the address of the work folder's session of turn 4,
 	// which sends to the mail folder in turn 5; mailID that message.
 	workSession, mailID string
@@ -54,6 +64,13 @@ type live struct {
 	expireAt, expireAdded time.Time
 	// probeRel is the name the backup gave the probe file under its run.
 	probeRel string
+	// oldVer and newVer are the two versions of a run with --from, site the release site
+	// that serves them, openBefore the events open before the update and kept the rows, by
+	// list.
+	site           *releaseSite
+	oldVer, newVer string
+	openBefore     []string
+	kept           map[string][]string
 	// rc gathers the Remote Control sessions and environments the run made.
 	rc rcRecord
 }
@@ -88,46 +105,57 @@ func (l *live) env(terminal bool) []string {
 		out = append(out, kv)
 	}
 	out = append(out, dataHomeVar+"="+l.p.DataHome)
+	if l.site != nil {
+		out = append(out, l.site.variables()...)
+	}
 	if terminal {
 		out = append(out, fmt.Sprintf("COLUMNS=%d", l.cfg.Columns))
 	}
 	return out
 }
 
-// exe is the nestbox the step runs: the executable under test for the
-// first install, the installed copy for everything after.
+// exe is the nestbox the step runs: for the first install the executable
+// under test, or the older one of --from; the installed copy for everything
+// after.
 func (l *live) exe(first bool) string {
-	if first {
+	switch {
+	case first && l.cfg.From != "":
+		return l.cfg.From
+	case first:
 		return l.cfg.Exe
 	}
 	return l.p.Bin
 }
 
 // commandLine is a nestbox call as the capture writes it.
-func (l *live) commandLine(s step) string {
-	line := dataHomeVar + "=" + l.p.DataHome + " " + l.exe(s.first) + " " + join(s.args)
+func (l *live) commandLine(s step) string { return l.lineOf(l.exe(s.first), s) }
+
+// lineOf is commandLine for a named executable.
+func (l *live) lineOf(exe string, s step) string {
+	line := dataHomeVar + "=" + l.p.DataHome + " " + exe + " " + join(s.args)
 	if s.terminal {
 		line += fmt.Sprintf("  [terminal, %d columns, yes typed at each [y/N]]", l.cfg.Columns)
 	}
-	if s.keys != "" {
-		line += fmt.Sprintf("  [typed into its menu: %q]", s.keys)
+	if len(s.menu) > 0 {
+		line += "  [in its menu: " + choices(s.menu) + "]"
 	}
 	return line
 }
 
 // nestbox runs one nestbox call, detached, and returns its result.
 func (l *live) nestbox(ctx context.Context, first, terminal, long bool, args ...string) Result {
-	return l.typed(ctx, first, terminal, long, "", args...)
+	return l.runExe(ctx, l.exe(first), step{args: args, terminal: terminal, long: long})
 }
 
-// typed is nestbox with keys typed into the menu it shows.
-func (l *live) typed(ctx context.Context, first, terminal, long bool, keys string, args ...string) Result {
+// runExe runs a step's command with the executable exe, its choices made in
+// the menu it shows.
+func (l *live) runExe(ctx context.Context, exe string, s step) Result {
 	wait := l.cfg.StepWait
-	if long {
+	if s.long {
 		wait = l.cfg.InstallWait
 	}
-	return l.run.Run(ctx, Cmd{Args: append([]string{l.exe(first)}, args...), Env: l.env(terminal), Dir: l.p.Root,
-		Terminal: terminal, Detached: true, Columns: l.cfg.Columns, Timeout: wait, Keys: keys})
+	return l.run.Run(ctx, Cmd{Args: append([]string{exe}, s.args...), Env: l.env(s.terminal), Dir: l.p.Root,
+		Terminal: s.terminal, Detached: true, Columns: l.cfg.Columns, Timeout: wait, Menu: s.menu})
 }
 
 // accountLine is the line of nestbox login that says whose the login is; email
@@ -165,6 +193,14 @@ func (l *live) record(line string, r Result) {
 
 // checked writes the checks of a step and keeps the failures.
 func (l *live) checked(name string, problems []string) bool {
+	skip := l.skip
+	l.skip = ""
+	if len(problems) == 0 && skip != "" {
+		l.printf("not looked at: %s\n\n", skip)
+		fmt.Fprintf(l.tell, "----  %s: not looked at\n", name)
+		l.notLooked = append(l.notLooked, name+": "+skip)
+		return true
+	}
 	if len(problems) == 0 {
 		l.printf("checks: all passed\n\n")
 		fmt.Fprintf(l.tell, "ok    %s\n", name)
@@ -183,6 +219,11 @@ func (l *live) checked(name string, problems []string) bool {
 // check passed, 1 a check failed, 2 a pre-check refused the run.
 func (l *live) Run(ctx context.Context) int {
 	l.ctx = ctx
+	defer func() {
+		if l.site != nil {
+			l.site.close()
+		}
+	}()
 	l.printf("nestbox live check, %s\n\n", l.clk.Now().Format("2006-01-02 15:04:05 -0700"))
 	for _, d := range l.cfg.describe(l.p) {
 		l.printf("%s\n", d)
@@ -234,7 +275,15 @@ func (l *live) doStep(ctx context.Context, s step) bool {
 	if s.name == "install" {
 		l.installStarted = true
 	}
-	r := l.typed(ctx, s.first, s.terminal, s.long, s.keys, s.args...)
+	if s.before != nil {
+		if problems := s.before(l); problems != nil {
+			return l.checked(s.name, problems)
+		}
+	}
+	if s.argsNow != nil {
+		s.args = s.argsNow(l)
+	}
+	r := l.runExe(ctx, l.exe(s.first), s)
 	l.record(l.commandLine(s), r)
 	problems := l.outputProblems(r, s.terminal, 0)
 	if s.check != nil && r.Problem == "" && r.Code == 0 {
@@ -259,8 +308,9 @@ func (l *live) outputProblems(r Result, terminal bool, want int) []string {
 func (l *live) precheck(ctx context.Context) []string {
 	var out []string
 	c, p := l.cfg, l.p
-	if fi, err := os.Stat(c.Exe); !filepath.IsAbs(c.Exe) || err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 {
-		out = append(out, fmt.Sprintf("the executable under test %q is not an executable file given by its full path", c.Exe))
+	out = append(out, exeProblem("the executable under test", c.Exe)...)
+	if c.From != "" {
+		out = append(out, exeProblem("the older executable", c.From)...)
 	}
 	if realPath(c.Home) != realPath(c.AccountHome) {
 		out = append(out, fmt.Sprintf("HOME %s is not the account's home %s; the run uses the owner's real home", c.Home, c.AccountHome))
@@ -321,6 +371,13 @@ func (l *live) precheck(ctx context.Context) []string {
 	return out
 }
 
+func exeProblem(what, path string) []string {
+	if fi, err := os.Stat(path); !filepath.IsAbs(path) || err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 {
+		return []string{fmt.Sprintf("%s %q is not an executable file given by its full path", what, path)}
+	}
+	return nil
+}
+
 var validHost = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
 
 // runKeys are the trust keys the run's folders may get, every spelling.
@@ -345,7 +402,7 @@ func (l *live) prepare() []string {
 		}
 		l.printf("made %s\n", d)
 	}
-	text := fmt.Sprintf("host_name = %q\n", l.cfg.HostName)
+	text := l.cfg.hostText()
 	if err := os.WriteFile(l.p.HostTOML, []byte(text), 0o600); err != nil {
 		return []string{"writing " + l.p.HostTOML + ": " + err.Error()}
 	}
@@ -363,9 +420,9 @@ func (l *live) madeDirs() []string {
 	return d
 }
 
-// status reads status --json; ok is false when it did not answer.
+// status reads status --verbose --json; ok is false when it did not answer.
 func (l *live) status(ctx context.Context) (statusDoc, Result, bool) {
-	r := l.nestbox(ctx, false, false, false, "status", "--json")
+	r := l.nestbox(ctx, false, false, false, "status", "--verbose", "--json")
 	if r.Problem != "" || r.Code != 0 {
 		return statusDoc{}, r, false
 	}
@@ -421,11 +478,11 @@ func (l *live) afterInstall(r Result) []string {
 	case !ok:
 		out = append(out, "status --json did not answer after install")
 	default:
-		if d.Host.SystemService.Name != l.p.Label {
-			out = append(out, fmt.Sprintf("the status names the system service %q, not %s", d.Host.SystemService.Name, l.p.Label))
+		if d.SystemService.Name != l.p.Label {
+			out = append(out, fmt.Sprintf("the status names the system service %q, not %s", d.SystemService.Name, l.p.Label))
 		}
-		if d.Host.Name != l.cfg.HostName {
-			out = append(out, fmt.Sprintf("the status names the host %q, not %s", d.Host.Name, l.cfg.HostName))
+		if d.Host != l.cfg.HostName {
+			out = append(out, fmt.Sprintf("the status names the host %q, not %s", d.Host, l.cfg.HostName))
 		}
 	}
 	if _, err := os.Stat(l.p.Plist); err != nil {
@@ -440,10 +497,10 @@ func (l *live) afterInstall(r Result) []string {
 	return out
 }
 
-// afterRestart: the folder is online again and no open event the run did
+// afterRestart: the folder's new process is online and no open event the run did
 // not cause is shown.
 func (l *live) afterRestart(Result) []string {
-	if w := l.waitState(workName, "online"); w != nil {
+	if w := l.restarted(); w != nil {
 		return w
 	}
 	d, _, ok := l.status(context.Background())
@@ -467,6 +524,24 @@ func (l *live) afterRerun(r Result) []string {
 // from its definition, the data location kept.
 func (l *live) stopAndStart() []string {
 	ctx := context.Background()
+	if p := l.stopService(ctx); p != nil {
+		return p
+	}
+	if p := l.startService(ctx); p != nil {
+		return p
+	}
+	var out []string
+	out = append(out, l.waitState(entryName, "online")...)
+	out = append(out, l.waitState(workName, "online")...)
+	if now := snapshotOwner(ctx, l.cfg, l.p, l.ld); !now.running() || now.ServicePID != l.before.ServicePID {
+		out = append(out, "the owner's system service changed: before "+l.before.service()+", now "+now.service())
+	}
+	return out
+}
+
+// stopService boots the instance's system service out and waits until it is
+// gone; its definition stays.
+func (l *live) stopService(ctx context.Context) []string {
 	target := l.cfg.target(l.p.Label)
 	if err := l.ld.Bootout(ctx, target); err != nil {
 		return []string{err.Error()}
@@ -478,6 +553,11 @@ func (l *live) stopAndStart() []string {
 	if _, err := os.Stat(l.p.Plist); err != nil {
 		return []string{"the definition file is gone after bootout"}
 	}
+	return nil
+}
+
+// startService starts it again from its definition.
+func (l *live) startService(ctx context.Context) []string {
 	if err := l.ld.Bootstrap(ctx, l.cfg.domain(), l.p.Plist); err != nil {
 		return []string{err.Error()}
 	}
@@ -485,13 +565,7 @@ func (l *live) stopAndStart() []string {
 	if !l.waitLoaded(ctx, true, bootstrapWait) {
 		return []string{fmt.Sprintf("%s was not loaded %s after bootstrap", l.p.Label, bootstrapWait)}
 	}
-	var out []string
-	out = append(out, l.waitState(entryName, "online")...)
-	out = append(out, l.waitState(workName, "online")...)
-	if now := snapshotOwner(ctx, l.cfg, l.p, l.ld); !now.running() || now.ServicePID != l.before.ServicePID {
-		out = append(out, "the owner's system service changed: before "+l.before.service()+", now "+now.service())
-	}
-	return out
+	return nil
 }
 
 // The waits on launchd. launchd keeps a booted-out service, printed as
@@ -726,6 +800,19 @@ func (l *live) summary() {
 		}
 	}
 	l.printf("== result\n")
+	if n := len(l.notLooked); n > 0 {
+		l.printf("not looked at: %d\n", n)
+		fmt.Fprintf(l.tell, "not looked at: %d\n", n)
+		for _, s := range l.notLooked {
+			l.printf("- %s\n", s)
+			fmt.Fprintf(l.tell, "  %s\n", s)
+		}
+		if len(l.failed) == 0 {
+			l.printf("every other check passed\n")
+			fmt.Fprintf(l.tell, "every other check passed\n")
+			return
+		}
+	}
 	if len(l.failed) == 0 {
 		l.printf("every check passed\n")
 		fmt.Fprintf(l.tell, "every check passed\n")

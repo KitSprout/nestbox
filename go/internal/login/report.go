@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -25,14 +26,13 @@ func (m *Module) saveOwner(tx *store.Tx) error {
 	return err
 }
 
-// inUse is whose the login in use is; nil when logged out or not read yet.
-func (m *Module) inUse() *Account {
-	name := claudecli.ShortName(m.auth.Account())
-	// After a restart a logout has the account recorded before it.
-	if name == "" || !m.auth.LoggedIn {
-		return nil
+// inUse is the login in use with whose it is: nobody's when logged out or not read
+// yet.
+func (m *Module) inUse() InUse {
+	out := m.shown()
+	if out.Account == nil {
+		return out
 	}
-	out := &Account{Login: name}
 	err := m.c.Tx(func(tx *store.Tx) error {
 		var email, org string
 		err := tx.QueryRow(`SELECT email, organization FROM login_accounts WHERE account = ?`, m.auth.Account()).Scan(&email, &org)
@@ -44,6 +44,20 @@ func (m *Module) inUse() *Account {
 	})
 	if err != nil {
 		m.c.Log().WarnErr("login.account", logx.Code(err, "db_read"), "the account in use could not be read")
+		out.Unread = []string{"email", "organization"}
+	}
+	return out
+}
+
+// shown is the login in use with its account's id alone, which needs no reading.
+func (m *Module) shown() InUse {
+	out := InUse{Entry: m.entry(), Login: coredecl.SharedLogin}
+	if m.state == StateInvalid && m.auth.Earlier == nil && m.auth.Later == nil {
+		out.Expires = Window{} // it has none, such as one that is logged out
+	}
+	// After a restart a logout has the account recorded before it.
+	if name := claudecli.ShortName(m.auth.Account()); name != "" && m.auth.LoggedIn {
+		out.Account = &name
 	}
 	return out
 }
@@ -112,7 +126,8 @@ func owners(tx *store.Tx) ([]reportdoc.Login, error) {
 // pastAccounts are the accounts the login was read as, oldest first. A
 // read's time moves on while the same is read again.
 func pastAccounts(tx *store.Tx) ([]owned, error) {
-	rows, err := tx.Query(`SELECT read_at, email_hash, org_hash FROM login_reads WHERE org_hash != '' ORDER BY id`)
+	rows, err := tx.Query(`SELECT read_at, email_hash, org_hash FROM login_reads
+		WHERE login = ? AND org_hash != '' ORDER BY id`, coredecl.SharedLogin)
 	if err != nil {
 		return nil, err
 	}

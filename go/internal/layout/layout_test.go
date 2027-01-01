@@ -121,59 +121,63 @@ func TestPathsOfTheDataLocation(t *testing.T) {
 	l := Layout{Data: "/d", Entry: "/e", ConfigDir: "/home/u/.claude", Home: "/home/u"}
 	day := time.Date(2026, 12, 12, 23, 30, 0, 0, time.FixedZone("x", 2*3600)) // 21:30 UTC
 	want := map[string]string{
-		l.Bin():                             "/d/bin/nestbox",
-		l.HostSettings():                    "/d/config/host.toml",
-		l.FolderSettings():                  "/d/config/folders.toml",
-		l.RulesSettings():                   "/d/config/rules.toml",
-		l.Rejected():                        "/d/config/rejected",
-		l.Removed():                         "/d/config/removed",
-		l.DB():                              "/d/state/nestbox.db",
-		l.DBBackups():                       "/d/state/backups",
-		l.Confirmed():                       "/d/state/confirmed",
-		l.ClaudeLinks():                     "/d/state/claude-links",
-		l.ClaudeLink("2.1.5"):               "/d/state/claude-links/2.1.5",
-		l.Secrets():                         "/d/secrets",
-		l.SecretsBlocked():                  "/d/secrets/blocked",
-		l.SecretsSources():                  "/d/secrets/sources",
-		l.Socket():                          "/d/run/warden.sock",
-		l.KeeperState():                     "/d/run/keeper-state.json",
-		l.KeeperLock():                      "/d/run/keeper.lock",
-		l.RenewLock():                       "/d/run/renew.lock",
-		l.Nest("web"):                       "/d/run/nests/web",
-		l.NestSettings("web"):               "/d/run/nests/web/settings.json",
-		l.NestSettingsNext("web"):           "/d/run/nests/web/settings.next.json",
-		l.NestSettingsPrev("web"):           "/d/run/nests/web/settings.prev.json",
-		l.Spool():                           "/d/run/spool",
-		l.StatusJSON():                      "/d/run/status.json",
-		l.UsageDir():                        "/d/run/usage",
-		l.Tmp():                             "/d/run/tmp",
-		l.LogDebug():                        "/d/run/logdebug.json",
-		l.ClaudeVersions():                  "/d/versions/claude",
-		l.ClaudeExe("2.1.5"):                "/d/versions/claude/2.1.5/claude",
-		l.NestboxVersions():                 "/d/versions/nestbox",
-		l.NestboxDir("1.0.0"):               "/d/versions/nestbox/1.0.0",
-		l.NestboxExe("1.0.0"):               "/d/versions/nestbox/1.0.0/nestbox",
-		l.NestboxPlugin("1.0.0"):            "/d/versions/nestbox/1.0.0/plugin",
-		l.NestboxInstalledSum("1.0.0"):      "/d/versions/nestbox/1.0.0/installed.sha256",
-		l.Logs():                            "/d/logs",
-		l.WardenLog():                       "/d/logs/warden.jsonl",
-		l.KeeperLog():                       "/d/logs/keeper.jsonl",
-		l.InstallLog():                      "/d/logs/install.jsonl",
-		l.NestLogs("web"):                   "/d/logs/nests/web",
-		l.NestDebugLog("web"):               "/d/logs/nests/web/debug.log",
-		l.ServiceLog("web"):                 "/d/logs/nests/web/service.log",
-		l.HookLogs():                        "/d/logs/hooks",
-		l.HookTrace(day):                    "/d/logs/hooks/hooks-20261212.jsonl",
-		l.ToolTrace(day):                    "/d/logs/hooks/tools-20261212.jsonl",
-		l.UserSettings():                    "/home/u/.claude/settings.json",
-		l.GlobalConfig():                    "/home/u/.claude.json",
-		l.ClaudeBridgeSpawn():               "/home/u/.claude/bridge-spawn",
-		l.ClaudeChildLogs():                 "/home/u/.claude/child-logs",
-		l.Shortcut():                        "/home/u/.local/bin/nestbox",
-		l.EntryProjectSettings():            "/e/.claude/settings.json",
-		l.ClaudeProjectDir("/a/b.c d"):      "/home/u/.claude/projects/-a-b-c-d",
-		l.BridgePointers("/srv/web_app")[0]: "/home/u/.claude/projects/-srv-web-app/bridge-pointer.json",
-		l.BridgePointers("/srv/web_app")[1]: "/home/u/.claude/projects/-srv-web-app/bridge-pointer.host.json",
+		l.Bin():                                "/d/bin/nestbox",
+		l.HostSettings():                       "/d/config/host.toml",
+		l.FolderSettings():                     "/d/config/folders.toml",
+		l.RulesSettings():                      "/d/config/rules.toml",
+		l.Rejected():                           "/d/config/rejected",
+		l.Removed():                            "/d/config/removed",
+		l.DB():                                 "/d/state/nestbox.db",
+		l.DBBackups():                          "/d/state/backups",
+		l.Confirmed():                          "/d/state/confirmed",
+		l.ClaudeLinks():                        "/d/state/claude-links",
+		l.ClaudeLink("2.1.5"):                  "/d/state/claude-links/2.1.5",
+		l.Secrets():                            "/d/secrets",
+		l.SecretsBlocked():                     "/d/secrets/blocked",
+		l.SecretsSources():                     "/d/secrets/sources",
+		l.Socket():                             "/d/run/warden.sock",
+		l.KeeperFile():                         "/d/run/keeper.json",
+		l.KeeperState():                        "/d/run/keeper-state.json",
+		l.KeeperStarted():                      "/d/run/keeper-started.json",
+		l.KeeperLock():                         "/d/run/keeper.lock",
+		l.RenewLock():                          "/d/run/renew.lock",
+		l.ServiceFiles("folder", "web"):        "/d/run/services/folder/web",
+		l.ServiceSettings("folder", "web"):     "/d/run/services/folder/web/settings.json",
+		l.ServiceSettingsNext("folder", "web"): "/d/run/services/folder/web/settings.next.json",
+		l.ServiceSettingsPrev("folder", "web"): "/d/run/services/folder/web/settings.prev.json",
+		l.OlderServiceFiles():                  "/d/run/nests",
+		l.Spool():                              "/d/run/spool",
+		l.StatusJSON():                         "/d/run/status.json",
+		l.UsageDir():                           "/d/run/usage",
+		l.Tmp():                                "/d/run/tmp",
+		l.LogDebug():                           "/d/run/logdebug.json",
+		l.ClaudeVersions():                     "/d/versions/claude",
+		l.ClaudeExe("2.1.5"):                   "/d/versions/claude/2.1.5/claude",
+		l.NestboxVersions():                    "/d/versions/nestbox",
+		l.NestboxDir("1.0.0"):                  "/d/versions/nestbox/1.0.0",
+		l.NestboxExe("1.0.0"):                  "/d/versions/nestbox/1.0.0/nestbox",
+		l.NestboxPlugin("1.0.0"):               "/d/versions/nestbox/1.0.0/plugin",
+		l.NestboxInstalledSum("1.0.0"):         "/d/versions/nestbox/1.0.0/installed.sha256",
+		l.Logs():                               "/d/logs",
+		l.WardenLog():                          "/d/logs/warden.jsonl",
+		l.KeeperLog():                          "/d/logs/keeper.jsonl",
+		l.InstallLog():                         "/d/logs/install.jsonl",
+		l.ServiceLogs("folder", "web"):         "/d/logs/services/folder/web",
+		l.ServiceDebugLog("folder", "web"):     "/d/logs/services/folder/web/debug.log",
+		l.ServiceLog("folder", "web"):          "/d/logs/services/folder/web/service.log",
+		l.OlderServiceLogs("web"):              "/d/logs/nests/web",
+		l.HookLogs():                           "/d/logs/hooks",
+		l.HookTrace(day):                       "/d/logs/hooks/hooks-20261212.jsonl",
+		l.ToolTrace(day):                       "/d/logs/hooks/tools-20261212.jsonl",
+		l.UserSettings():                       "/home/u/.claude/settings.json",
+		l.GlobalConfig():                       "/home/u/.claude.json",
+		l.ClaudeBridgeSpawn():                  "/home/u/.claude/bridge-spawn",
+		l.ClaudeChildLogs():                    "/home/u/.claude/child-logs",
+		l.Shortcut():                           "/home/u/.local/bin/nestbox",
+		l.EntryProjectSettings():               "/e/.claude/settings.json",
+		l.ClaudeProjectDir("/a/b.c d"):         "/home/u/.claude/projects/-a-b-c-d",
+		l.BridgePointers("/srv/web_app")[0]:    "/home/u/.claude/projects/-srv-web-app/bridge-pointer.json",
+		l.BridgePointers("/srv/web_app")[1]:    "/home/u/.claude/projects/-srv-web-app/bridge-pointer.host.json",
 	}
 	for got, w := range want {
 		if got != w {
@@ -203,9 +207,9 @@ func TestDirsCoverEveryDirectoryOfTheLayout(t *testing.T) {
 	// directory named after a folder or a version is made by its owner, so the
 	// files below take the fixed directory that holds those.
 	for _, f := range []string{l.Bin(), l.HostSettings(), l.Rejected() + "/x", l.Removed() + "/x", l.DB(),
-		l.DBBackups() + "/x", l.Confirmed() + "/x", l.ClaudeLink("v"), l.Secrets() + "/x", l.Socket(), l.Nest("web"),
+		l.DBBackups() + "/x", l.Confirmed() + "/x", l.ClaudeLink("v"), l.Secrets() + "/x", l.Socket(), l.ServiceFiles("folder", ""),
 		l.Spool() + "/x", l.UsageDir() + "/x", l.Tmp() + "/x", l.ClaudeVersions() + "/v", l.NestboxDir("v"),
-		l.WardenLog(), l.NestLogs("web"), l.HookTrace(time.Time{})} {
+		l.WardenLog(), l.ServiceLogs("folder", ""), l.HookTrace(time.Time{})} {
 		for parent := filepath.Dir(f); parent != l.Data; parent = filepath.Dir(parent) {
 			if !dirs[parent] {
 				t.Errorf("%q, holding %q, is not in Dirs", parent, f)
@@ -299,5 +303,26 @@ func TestTheSessionCopiesLieUnderTheHomeWhereverTheConfigFolderIs(t *testing.T) 
 	}
 	if got := l.ClaudeBridgeSpawn(); got != "/cfg/claude/bridge-spawn" {
 		t.Errorf("working folders in %s", got)
+	}
+}
+
+func TestTheSettingsFileOfAServiceOfAnyInstallationIsKnownByItsForm(t *testing.T) {
+	l := Layout{Data: "/d"}
+	for path, want := range map[string]bool{
+		l.ServiceSettings("folder", "web"):                                true,
+		"/home/sam/Library/nestbox/run/services/folder/web/settings.json": true,
+		filepath.Join(l.OlderServiceFiles(), "web", "settings.json"):      true,
+		"/d/run/services/web/settings.json":                               false,
+		"/d/run/services/folder/web/settings.next.json":                   false,
+		"/srv/services/folder/web/settings.json":                          false,
+		"/srv/nests/web/settings.json":                                    false,
+		"run/nests/web/settings.json":                                     false,
+		"/home/sam/.claude/settings.json":                                 false,
+		"/settings.json":                                                  false,
+		"":                                                                false,
+	} {
+		if got := IsServiceSettings(path); got != want {
+			t.Errorf("IsServiceSettings(%q) = %v", path, got)
+		}
 	}
 }

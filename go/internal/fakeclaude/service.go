@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/clock"
 )
 
@@ -41,6 +42,10 @@ type Service struct {
 	// environment, env_fake<pid> (EnvID is not used). A normal stop keeps
 	// the file. A start while Offline cannot register: it prints the
 	// resolver's error and exits 69, leaving the file as it is.
+	// A service that starts with no session keeps bridge-pointer.host.json instead, and
+	// takes up the session that it names in the form session_<...>, as cse_<...>; the name
+	// stays there while the service runs and after its stop (measured, 2.1.358). Another
+	// form was not tried, so none is taken here.
 	Pointer bool `json:"pointer,omitempty"`
 	// ExitAfterMS: it exits with ExitCode this many milliseconds after it
 	// started; 0 runs until it is stopped.
@@ -93,7 +98,8 @@ type Service struct {
 // <Dir>/<service pid>/open.<name>: the service starts one with a new id and
 // writes the id to open.<name>.id; that session's folder, for its
 // requests, is <Dir>/<service pid>/<id>. A file named archive in a
-// session's folder archives it as from the app.
+// session's folder archives it as from the app; one named not-found has it
+// end as one that the backend has no more.
 type Session struct {
 	// Dir holds one folder per service, named by the service's process id.
 	Dir string `json:"dir"`
@@ -124,8 +130,12 @@ type Session struct {
 	// Hooks: each session runs its own SessionStart hook (source
 	// startup) when it starts, and its SessionEnd hook (reason other) when
 	// it ends on SIGTERM, then exits 143, or is archived, then exits 0; it
-	// writes the end of each to its debug log in Claude Code's two forms.
-	Hooks bool `json:"hooks,omitempty"`
+	// writes the end of each to its debug log in Claude Code's two forms. Like
+	// all of a session's hooks they run only where they are registered: by the
+	// --settings file and the plugins it is started with, or, where neither names
+	// a hook, by Registered.
+	Hooks      bool     `json:"hooks,omitempty"`
+	Registered []HookOn `json:"registered,omitempty"`
 	// Capacity is the most sessions the service runs at once; 0 is no
 	// limit. An open beyond it writes the real "At capacity" line and waits
 	// for a place.
@@ -153,47 +163,15 @@ type Session struct {
 	// Lines: a session with an id keeps the record of itself that Claude Code
 	// keeps (sessions/<pid>.json under the config folder: its hooks' id, its
 	// status and its socket) and takes a line written to the socket as a prompt
-	// (session.line).
+	// (session.take).
 	Lines bool `json:"lines,omitempty"`
+	// LateRecord: a session of claude --bg has its record only once its
+	// SessionStart hook has ended, later than the real one was seen to.
+	LateRecord bool `json:"late_record,omitempty"`
+	// Script is the script of a turn (see turn.go) that has no file "turn" of
+	// its own in its session's folder.
+	Script string `json:"script,omitempty"`
 }
-
-// Lines a real service and session write (as Claude Code 2.1.345 wrote
-// them; the capacity and archive lines as earlier versions did).
-const (
-	lineRefused         = "[ERROR] CCRClient: Epoch mismatch (409, reason=session_not_active), shutting down"
-	lineExitStatus      = "[DEBUG] [bridge:session] sessionId=[REDACTED] workId=%s exited status=%s duration=%s"
-	lineExitError       = "[ERROR] Bridge session failed: Process exited with error"
-	lineAdopted         = "[DEBUG] [bridge:init] Adopted session %s re-queued via bridge/reconnect"
-	lineAtCapacity      = "[DEBUG] [bridge:work] At capacity (%d/%d), cannot spawn new session for workId=%s"
-	lineShutdown        = "[DEBUG] [bridge:shutdown] SIGINT received, shutting down"
-	lineInterrupted     = "[DEBUG] [bridge:session] sessionId=[REDACTED] interrupted signal=null exit_code=%d pid=%d"
-	lineSkipArchive     = "[DEBUG] [bridge:shutdown] Skipping archive+deregister to allow resume (env %s, spawnMode same-dir)"
-	lineArchived        = "[DEBUG] [print.ts] end_session received, reason=archived"
-	lineHookFirstForm   = "[DEBUG] Hooks: %s [command hook 1] (plugin nestbox@inline) finished with status %d (%dms)"
-	lineHookSecondForm  = "[DEBUG] %s [command hook 1] completed with status %d"
-	textUntrusted       = "Error: Workspace not trusted. Please run `claude` in %s first to review and accept the workspace trust dialog."
-	lineTranscriptLog   = "[DEBUG] [bridge:session] Transcript log: %s"
-	lineHeartbeat       = "[DEBUG] CCRClient: Heartbeat sent"
-	lineHeartbeatFailed = "[ERROR] CCRClient: Heartbeat failed"
-	lineAuthFailed      = "[ERROR] Poll: Authentication failed (401)"
-	// The status lines a service prints while the network is gone, and
-	// when it is back or gives up (captured 2.1.323 to 2.1.328).
-	textReconnecting = "·|· Reconnecting · retrying in 2.3s · disconnected %s"
-	textReconnected  = "[%s] Reconnected after %ds"
-	textGaveUp       = "[%s] Error: Server unreachable for %d minutes, giving up.\nEnvironment preserved. Restart `claude remote-control` to reconnect existing sessions."
-	// The give-up that drops the environment, and what a start without the
-	// network prints before it exits 69 (2.1.345, 2026-12-18).
-	textGaveUpDrops  = "[%s] Error: Persistent errors for %d minutes, giving up.\n[%s] Shutting down %d active session…"
-	textNoNetwork    = "Error: getaddrinfo ENOTFOUND api.anthropic.com"
-	lineDeregister   = "[DEBUG] [bridge:api] DELETE /v1/environments/bridge/%s"
-	linePointerClear = "[DEBUG] [bridge:pointer] cleared %s"
-	linePointerReuse = "[DEBUG] [bridge:init] Found prior environment %s in pointer (ageMs=%d); requesting reuse on registration"
-	// textAccountChanged holds the phrase of a service stopped by an account
-	// change (2.1.340), in Claude Code's own words as its changelog and
-	// errors page give them ("on this machine" is Claude Code's wording,
-	// not nestbox's); the words around it are not known.
-	textAccountChanged = "Error: The signed-in claude.ai account or organization changed on this machine."
-)
 
 // sessionIDs is the file of the sessions of the services of one
 // working folder.
@@ -235,9 +213,14 @@ func preCreated(c Session) (id string, earlier []string, adopted bool) {
 func refuse(debugFile string, ids []string, after time.Duration) {
 	_ = clock.Sleep(context.Background(), clock.Real(), after)
 	for _, id := range ids {
-		appendLines(filepath.Join(filepath.Dir(debugFile), "debug-"+id+".log"), lineRefused)
-		appendLines(debugFile, fmt.Sprintf(lineExitStatus, id, "failed", "1s"), lineExitError)
+		appendLines(filepath.Join(filepath.Dir(debugFile), "debug-"+id+".log"), fill("epoch_mismatch/archived"))
+		appendLines(debugFile, exitStatus(id, "failed", "1s"), fill("session_cannot_start/exited"))
 	}
+}
+
+// exitStatus is the service's line for a session's process that ended.
+func exitStatus(id, status, ran string) string {
+	return fill("session_process_ended", "id", id, "status", status, "duration", ran)
 }
 
 // appendLines appends lines stamped now, as Claude Code's debug logs are.
@@ -274,6 +257,8 @@ type service struct {
 	envID     string
 	pointer   string // the pointer file, "" without Pointer
 	dir       string // <Dir>/<pid>, "" without sessions
+	settings  string // its --settings, which its sessions have too
+	mode      string // its --permission-mode, in which its sessions start
 
 	mu       sync.Mutex
 	sessions []*running
@@ -300,10 +285,11 @@ func (s *service) startSession(dir, id string, resume bool) {
 			argv = append(argv, "--debug-file", filepath.Join(filepath.Dir(s.debugFile), "debug-"+id+".log"))
 		}
 		if s.session.Turns {
-			appendLines(s.debugFile, fmt.Sprintf(lineTranscriptLog, copyPath(id)))
+			appendLines(s.debugFile, fill("transcript_copy_named", "path", copyPath(id)))
 		}
 	}
-	p, err := os.StartProcess(exe, argv, &os.ProcAttr{Files: []*os.File{nil, os.Stdout, os.Stderr}})
+	p, err := os.StartProcess(exe, argv, &os.ProcAttr{Files: []*os.File{nil, os.Stdout, os.Stderr},
+		Env: append(os.Environ(), envSettings+"="+s.settings, envMode+"="+s.mode)})
 	if err != nil {
 		return
 	}
@@ -330,9 +316,15 @@ func (s *service) startSession(dir, id string, resume bool) {
 			}
 		}
 		s.mu.Unlock()
+		if code == exitNotFound && id != "" {
+			appendLines(s.debugFile, exitStatus(id, "failed", duration(clock.Real().Now().Sub(r.start))), fill("session_cannot_start/exited"))
+		}
 		r.done <- code
 	}()
 }
+
+// exitNotFound is the exit code of a session that the backend has no more.
+const exitNotFound = 1
 
 // live is the number of the service's sessions running.
 func (s *service) live() int {
@@ -364,7 +356,8 @@ func (s *service) opens() {
 			if c := s.session.Capacity; c > 0 && s.live() >= c {
 				if !told[n] {
 					told[n] = true
-					appendLines(s.debugFile, fmt.Sprintf(lineAtCapacity, c, c, id))
+					appendLines(s.debugFile, fill("service_at_capacity",
+						"live", strconv.Itoa(c), "max", strconv.Itoa(c), "work", id))
 				}
 				continue
 			}
@@ -380,9 +373,9 @@ func (s *service) opens() {
 // stop is the graceful stop on SIGINT: each session gets SIGTERM and
 // its end is written as a real service writes it; then the service exits 0.
 func (s *service) stop() {
-	appendLines(s.debugFile, lineShutdown)
+	appendLines(s.debugFile, fill("debug_line/service"))
 	s.endSessions()
-	appendLines(s.debugFile, fmt.Sprintf(lineSkipArchive, s.envID))
+	appendLines(s.debugFile, fill("archive_skipped", "env", s.envID))
 	os.Exit(0)
 }
 
@@ -390,12 +383,13 @@ func (s *service) stop() {
 // the environment is deregistered and the pointer removed; exit 4.
 func (s *service) giveUpDrops(gone time.Duration) {
 	now := clock.Real().Now().Format("15:04:05")
-	fmt.Printf(textGaveUpDrops+"\n", now, int(gone.Minutes()), now, s.live())
+	fmt.Println(fill("status_gave_up/persistent", "time", now, "minutes", strconv.Itoa(int(gone.Minutes())),
+		"live", strconv.Itoa(s.live())))
 	s.endSessions()
-	appendLines(s.debugFile, fmt.Sprintf(lineDeregister, s.envID))
+	appendLines(s.debugFile, fill("deregistered", "env", s.envID))
 	if s.pointer != "" {
 		_ = os.Remove(s.pointer)
-		appendLines(s.debugFile, fmt.Sprintf(linePointerClear, s.pointer))
+		appendLines(s.debugFile, fill("pointer_cleared", "path", s.pointer))
 	}
 	os.Exit(4)
 }
@@ -415,8 +409,9 @@ func (s *service) endSessions() {
 		select {
 		case code := <-r.done:
 			if r.id != "" {
-				appendLines(s.debugFile, fmt.Sprintf(lineInterrupted, code, r.pid),
-					fmt.Sprintf(lineExitStatus, r.id, "interrupted", duration(clock.Real().Now().Sub(r.start))))
+				appendLines(s.debugFile,
+					fill("session_interrupted", "code", strconv.Itoa(code), "pid", strconv.Itoa(r.pid)),
+					exitStatus(r.id, "interrupted", duration(clock.Real().Now().Sub(r.start))))
 			}
 		case <-limit.C():
 		}
@@ -476,16 +471,26 @@ func trusted() bool {
 
 // pointerFile is the service's pointer file: bridge-pointer.json in the
 // working folder's project folder.
-func pointerFile() string { return filepath.Join(projectDir(), "bridge-pointer.json") }
+func pointerFile(args []string) string {
+	if contains(args, noFirstSession) {
+		return filepath.Join(projectDir(), claudetext.HostPointer)
+	}
+	return filepath.Join(projectDir(), "bridge-pointer.json")
+}
+
+// configDir is Claude Code's configuration folder.
+func configDir() string {
+	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+		return d
+	}
+	return filepath.Join(os.Getenv("HOME"), ".claude")
+}
 
 // projectDir is the working folder's project folder: the config folder's
 // projects/<the working folder's real path, each character not a letter or
 // digit a dash>.
 func projectDir() string {
-	config := filepath.Join(os.Getenv("HOME"), ".claude")
-	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
-		config = d
-	}
+	config := configDir()
 	wd, _ := os.Getwd()
 	if dir, err := filepath.EvalSymlinks(wd); err == nil {
 		wd = dir
@@ -501,29 +506,31 @@ func projectDir() string {
 
 // pointer is what the pointer file holds (a real one holds more).
 type pointer struct {
+	SessionID     string `json:"sessionId"`
 	EnvironmentID string `json:"environmentId"`
 }
 
-// readPointer reads the environment id of a pointer file and its age.
-func readPointer(path string) (string, time.Duration, bool) {
+// pointerCounts is how old a pointer file may be for the session that it names to be taken
+// up; its environment is taken up all the same. Measured with 2.1.352: 4 h 10 min is too
+// old, and a file just written is not. That the limit is four hours, as long as a session
+// that ended is taken up again, is assumed.
+const pointerCounts = 4 * time.Hour
+
+// readPointer reads a pointer file and its age.
+func readPointer(path string) (p pointer, age time.Duration, ok bool) {
 	b, err := os.ReadFile(path)
-	if err != nil {
-		return "", 0, false
+	if err != nil || json.Unmarshal(b, &p) != nil || p.EnvironmentID == "" {
+		return pointer{}, 0, false
 	}
-	var p pointer
-	if json.Unmarshal(b, &p) != nil || p.EnvironmentID == "" {
-		return "", 0, false
-	}
-	var age time.Duration
 	if st, err := os.Stat(path); err == nil {
 		age = clock.Real().Now().Sub(st.ModTime())
 	}
-	return p.EnvironmentID, age, true
+	return p, age, true
 }
 
-// writePointer writes the pointer file of the environment id.
-func writePointer(path, id string) {
-	b, _ := json.Marshal(pointer{EnvironmentID: id})
+// writePointer writes the pointer file.
+func writePointer(path string, p pointer) {
+	b, _ := json.Marshal(p)
 	if os.MkdirAll(filepath.Dir(path), 0o700) == nil && os.WriteFile(path+".tmp", b, 0o600) == nil {
 		_ = os.Rename(path+".tmp", path)
 	}
@@ -539,40 +546,44 @@ func serve(c Control, args []string) {
 	}
 	if sc.Trust && !trusted() {
 		wd, _ := os.Getwd()
-		fmt.Printf(textUntrusted+"\n", wd)
+		fmt.Println(fill("needs_person/untrusted", "folder", wd))
 		os.Exit(1)
 	}
 	if sc.AuthFailed {
-		appendLines(flag(args, "--debug-file"), lineAuthFailed)
+		appendLines(flag(args, "--debug-file"), fill("poll_login_refused"))
 		os.Exit(1)
 	}
-	s := &service{session: sc.Session, debugFile: flag(args, "--debug-file"), envID: sc.EnvID}
+	s := &service{session: sc.Session, debugFile: flag(args, "--debug-file"), envID: sc.EnvID, settings: flag(args, "--settings"), mode: flag(args, "--permission-mode")}
 	if s.envID == "" {
 		s.envID = "env_fake"
 	}
+	first := "" // the session that the pointer names
 	if sc.Pointer {
 		if sc.Offline {
-			fmt.Println(textNoNetwork)
+			fmt.Println(fill("start_no_network"))
 			os.Exit(69)
 		}
-		s.pointer = pointerFile()
-		if id, age, ok := readPointer(s.pointer); ok {
-			appendLines(s.debugFile, fmt.Sprintf(linePointerReuse, id, age.Milliseconds()))
-			s.envID = id
+		s.pointer = pointerFile(args)
+		if p, age, ok := readPointer(s.pointer); ok {
+			appendLines(s.debugFile, fill("pointer_reused", "env", p.EnvironmentID, "age", strconv.FormatInt(age.Milliseconds(), 10)))
+			s.envID = p.EnvironmentID
+			if age < pointerCounts {
+				first = p.SessionID
+			}
 		} else {
 			s.envID = "env_fake" + strconv.Itoa(os.Getpid())
 		}
-		writePointer(s.pointer, s.envID)
+		writePointer(s.pointer, pointer{SessionID: first, EnvironmentID: s.envID})
 	}
 	if sc.Print != "" {
 		fmt.Println(sc.Print)
 	}
 	if sc.Register {
-		appendLines(s.debugFile, "[DEBUG] [bridge:init] Registered, server environmentId="+s.envID)
-		fmt.Printf("·✔︎· Connected · %s\n", flag(args, "--name"))
+		appendLines(s.debugFile, fill("bridge_registered", "env", s.envID))
+		fmt.Println(fill("status_connected/connected", "name", flag(args, "--name")))
 	}
 	if sc.Unregistered {
-		appendLines(s.debugFile, "[DEBUG] starting")
+		appendLines(s.debugFile, fill("log_start", "ms", "8"))
 	}
 	if cv := s.session; cv != nil {
 		s.dir = filepath.Join(cv.Dir, strconv.Itoa(os.Getpid()))
@@ -581,11 +592,15 @@ func serve(c Control, args []string) {
 		if cv.IDs && !contains(args, noFirstSession) {
 			id, earlier, adopted = preCreated(*cv)
 			if adopted {
-				appendLines(s.debugFile, fmt.Sprintf(lineAdopted, id))
+				appendLines(s.debugFile, fill("session_adopted", "id", id))
 			}
 		}
 		if !contains(args, noFirstSession) {
 			s.startSession(s.dir, id, adopted)
+		} else if id, named := strings.CutPrefix(first, "session_"); named {
+			first = "cse_" + id
+			appendLines(s.debugFile, fill("session_adopted", "id", first))
+			s.startSession(filepath.Join(s.dir, first), first, true)
 		}
 		if s.debugFile != "" && cv.RefuseEarlier && len(earlier) > 0 {
 			go refuse(s.debugFile, earlier, time.Duration(cv.ResumeAfterMS)*time.Millisecond)
@@ -622,11 +637,11 @@ func (s *service) watch(started Control) {
 		c := loadControl()
 		sc, now := c.Service, clock.Real().Now()
 		if sc.AuthFailed {
-			appendLines(s.debugFile, lineAuthFailed)
+			appendLines(s.debugFile, fill("poll_login_refused"))
 			os.Exit(1)
 		}
 		if e := authEmail(c); email != "" && e != "" && e != email && !olderThan(started.Version, accountStopsFrom) {
-			fmt.Println(textAccountChanged)
+			fmt.Println(fill("needs_person/account_changed"))
 			os.Exit(1)
 		}
 		switch {
@@ -639,15 +654,17 @@ func (s *service) watch(started Control) {
 				if sc.GiveUpDrops {
 					s.giveUpDrops(gone)
 				}
-				fmt.Printf(textGaveUp+"\n", now.Format("15:04:05"), int(gone.Minutes()))
+				fmt.Println(fill("status_gave_up/unreachable",
+					"time", now.Format("15:04:05"), "minutes", strconv.Itoa(int(gone.Minutes()))))
 				os.Exit(1)
 			}
 			if now.Sub(told) >= time.Second {
 				told = now
-				fmt.Printf(textReconnecting+"\n", duration(gone))
+				fmt.Println(fill("status_reconnecting", "retry", "2.3s", "gone", duration(gone)))
 			}
 		case !offline.IsZero():
-			fmt.Printf(textReconnected+"\n", now.Format("15:04:05"), max(1, int(now.Sub(offline).Round(time.Second).Seconds())))
+			after := max(1, int(now.Sub(offline).Round(time.Second).Seconds()))
+			fmt.Println(fill("status_reconnected", "time", now.Format("15:04:05"), "after", strconv.Itoa(after)+"s"))
 			offline, told = time.Time{}, time.Time{}
 		}
 	}

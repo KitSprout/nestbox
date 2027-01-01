@@ -8,13 +8,9 @@ import (
 	"strings"
 )
 
-const (
-	// InfoAsset is the name of the file in which a release says what it needs
-	// and what it holds.
-	InfoAsset = "release.json"
-	// capInfo is that file's size cap.
-	capInfo = 64 << 10
-)
+// InfoAsset is the name of the file in which a release says what it needs and
+// what it holds.
+const InfoAsset = "release.json"
 
 // Info is a release's release.json. Every version reads it, so it only
 // grows: a field this version does not know is passed over.
@@ -37,14 +33,16 @@ type Info struct {
 }
 
 // The oldest version that comes to this one with its services running, and the
-// oldest whose data this one reads; and the stored formats with the highest
-// form this version reads.
+// oldest whose data this one converts; and the stored formats with the highest
+// form this version reads. The formats are declared beside what is stored,
+// where the release tool does not reach: a test of the program holds the last
+// two equal to those declarations.
 const (
-	minimumCompatible = "0.4.0"
+	minimumCompatible = "0.5.0"
 	convertsFrom      = "0.4.1"
 )
 
-var reads = map[string]int{"database": 1, "settings": 1, "switch": 1, "backup_set": 1, "spool": 1, "session_backup": 1}
+var reads = map[string]int{"database": 2, "settings": 2, "switch": 1, "backup_set": 1, "spool": 1, "session_backup": 1}
 
 // Platforms are the platforms a release has an executable for.
 var Platforms = []string{"darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64"}
@@ -58,10 +56,22 @@ func Declared(version, claudeMinimum string) Info {
 		i.Reads[name] = form
 	}
 	for _, p := range Platforms {
-		i.Files[p] = "nestbox-" + p
+		i.Files[p] = AssetName(version, p)
 	}
 	return i
 }
+
+// AssetName is the name of version's executable for a platform (<os>-<arch>).
+// Only a release is made by it: who fetches one takes the name from its
+// release.json.
+func AssetName(version, platform string) string {
+	return "nestbox_" + version + "_" + strings.ReplaceAll(platform, "-", "_")
+}
+
+// FormerAsset is the name of the executable for a platform (<os>-<arch>) in a
+// release before 0.5.0. Nestbox 0.4.0 finds it by this name alone, and so does
+// a repair in a release without a release.json.
+func FormerAsset(platform string) string { return "nestbox-" + platform }
 
 // ParseInfo reads the release.json of the release version and checks what it
 // states.

@@ -1,0 +1,5 @@
+QUOTA  USED  RESETS
+Current session  92.5% warning  2026-12-31 12:00
+Current week (Opus)  unknown  unknown
+
+Read 2026-12-31 09:30 by Claude Code 2.1.352 /usage, plan Claude Max.

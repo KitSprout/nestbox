@@ -2,11 +2,10 @@ package sessions
 
 import (
 	"context"
-	"encoding/json"
+	"maps"
+	"nestbox/internal/sessions/scan"
 	"os"
-	"path/filepath"
-	"sort"
-	"strings"
+	"slices"
 	"time"
 
 	"nestbox/internal/core"
@@ -15,74 +14,27 @@ import (
 	"nestbox/internal/store"
 )
 
-// spooled is one spool file as the hook program writes it,
-// run/spool/<id>.json.
-type spooled struct {
-	V         int             `json:"v"`
-	ID        string          `json:"id"`
-	Event     string          `json:"event"`
-	T         time.Time       `json:"t"`
-	Payload   json.RawMessage `json:"payload,omitempty"`
-	Ancestors []struct {
-		PID       int       `json:"pid"`
-		PPID      int       `json:"ppid"`
-		Start     time.Time `json:"start"`
-		BackendID string    `json:"backend_id,omitempty"`
-	} `json:"ancestors,omitempty"`
-}
-
-// spoolFile is one file read from the spool; bad when it cannot be read as
-// a signal.
-type spoolFile struct {
-	path string
-	s    spooled
-	bad  bool
-}
-
-// readSpoolDir reads every signal file of the spool, oldest signal first.
-// It runs in a worker: files only.
-func readSpoolDir(dir string) ([]spoolFile, error) {
-	ents, err := os.ReadDir(dir)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var out []spoolFile
-	for _, e := range ents {
-		n := e.Name()
-		if e.IsDir() || strings.HasPrefix(n, ".") || !strings.HasSuffix(n, ".json") {
-			continue
-		}
-		f := spoolFile{path: filepath.Join(dir, n)}
-		b, err := os.ReadFile(f.path)
-		if err != nil || json.Unmarshal(b, &f.s) != nil || f.s.Event == "" {
-			f.bad = true
-		}
-		out = append(out, f)
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].s.T.Before(out[j].s.T) })
-	return out, nil
-}
-
 // readSpool reads the spool in a worker and takes its signals in the loop.
 func (m *Module) readSpool() {
 	if m.spoolBusy {
 		return
 	}
 	m.spoolBusy = true
-	dir := m.c.Layout().Spool()
-	core.Go(m.c, "sessions_spool", 0, dir, func(_ context.Context, dir string) ([]spoolFile, error) {
-		return readSpoolDir(dir)
-	}, func(files []spoolFile, err error) {
+	dir, began := m.c.Layout().Spool(), m.c.Now()
+	core.Go(m.c, "sessions_spool", 0, dir, func(_ context.Context, dir string) ([]scan.SpoolFile, error) {
+		return scan.ReadSpoolDir(dir)
+	}, func(files []scan.SpoolFile, err error) {
 		m.spoolBusy = false
 		if err != nil {
 			m.c.Log().WarnErr("sessions.spool", logx.Code(err, "spool_unreadable"), "the spool could not be read")
 			m.spoolFailed()
 			return
 		}
-		m.takeSpool(files)
+		if m.takeSpool(files) {
+			m.spoolAt = began
+		} else {
+			m.lookAtSpool(files, began)
+		}
 	})
 }
 
@@ -100,51 +52,54 @@ func (m *Module) spoolFailed() {
 
 // takeSpool hands each spooled signal to the core and deletes what was
 // taken, dropped or too old. Until the keeper has said which services it
-// holds, nothing is placed and the spool is read again later.
-func (m *Module) takeSpool(files []spoolFile) {
+// holds, or while a new version has not passed, nothing is placed and the spool is read
+// again later: false then.
+func (m *Module) takeSpool(files []scan.SpoolFile) (taken bool) {
 	now := m.c.Now()
 	var done []string
 	counts := map[string]int{}
 	for _, f := range files {
-		if f.bad {
+		if f.Bad {
 			counts["unreadable"]++
-			done = append(done, f.path)
+			done = append(done, f.Path)
 			continue
 		}
-		if now.Sub(f.s.T) > spoolMaxAge {
+		if now.Sub(f.Signal.T) > spoolMaxAge {
 			counts["old"]++
-			done = append(done, f.path)
+			done = append(done, f.Path)
 			continue
 		}
 		seen := false
-		if f.s.ID != "" {
-			if err := m.c.Tx(func(tx *store.Tx) (err error) { seen, err = signalSeen(tx, f.s.ID); return }); err != nil {
+		if f.Signal.ID != "" {
+			if err := m.c.Tx(func(tx *store.Tx) (err error) { seen, err = signalSeen(tx, f.Signal.ID); return }); err != nil {
 				m.c.Log().WarnErr("sessions.spool", logx.Code(err, "spool_ids_unreadable"), "the taken ids could not be read")
 				m.spoolFailed()
-				return
+				return true
 			}
 		}
 		if seen {
 			counts["repeated"]++
-			done = append(done, f.path)
+			done = append(done, f.Path)
 			continue
 		}
-		switch m.c.ReplaySignal(f.s.toCore()) {
+		switch m.c.ReplaySignal(spooledToCore(f.Signal)) {
 		case core.ReplayNotReady:
 			m.deleteFiles(done)
-			return
+			return false
+		case core.ReplayLater:
+			continue
 		case core.ReplayPlaced:
 			counts["placed"]++
 		case core.ReplayRepeated:
 			counts["repeated"]++
 		case core.ReplayUnplaced:
-			if m.placeGone(f.s) {
+			if m.placeGone(f.Signal) {
 				counts["placed"]++
 			} else {
 				counts["unplaced"]++
 			}
 		}
-		done = append(done, f.path)
+		done = append(done, f.Path)
 	}
 	if len(files) > 0 {
 		m.c.Log().Info("sessions.spool", "the spool was read", "placed", counts["placed"], "repeated",
@@ -159,22 +114,48 @@ func (m *Module) takeSpool(files []spoolFile) {
 		m.spoolRead = true
 		m.judge()
 	}
+	return true
+}
+
+// lookAtSpool notes whose signals lie in the spool that cannot be taken yet, and tells the
+// folders whose hooks run by that. It is read again soon.
+func (m *Module) lookAtSpool(files []scan.SpoolFile, began time.Time) {
+	m.lookedAt, m.spooled = began, map[string]bool{}
+	folders := map[string]bool{}
+	for _, f := range files {
+		if f.Bad {
+			continue
+		}
+		if folder, session := m.c.SpooledIn(spooledToCore(f.Signal)); folder != "" {
+			folders[folder], m.spooled[session] = true, true
+		}
+	}
+	for _, folder := range slices.Sorted(maps.Keys(folders)) {
+		m.c.Notify(core.NotifyHooksRan, core.HooksRan{Folder: folder})
+	}
+	if m.lookAgain == nil {
+		m.lookAgain = m.c.At(m.c.Now().Add(processScanInterval), core.Observe, "sessions_spool", func() {
+			m.lookAgain = nil
+			m.readSpool()
+		})
+	}
 }
 
 // placeGone places a SessionEnd spooled under a service that no longer runs,
 // so the core could not place it: at a full stop the keeper ends the warden
 // before the services, and every session's SessionEnd is spooled then.
 // It goes to the session nestbox knows by the backend id among its
-// ancestors, when that session is still active and sent nothing newer
+// ancestors, that of the nearest Claude Code, when that session is still active and sent nothing newer
 // (a later service may have taken it up again). It reports whether it was
 // placed; a session nestbox does not know is never registered by it.
-func (m *Module) placeGone(s spooled) bool {
+func (m *Module) placeGone(s scan.Spooled) bool {
 	if s.Event != "SessionEnd" {
 		return false
 	}
 	id := ""
-	for i := 0; i+1 < len(s.Ancestors); i++ {
-		if a := s.Ancestors[i]; a.BackendID != "" && a.PPID == s.Ancestors[i+1].PID {
+	anc := spooledToCore(s).Ancestors
+	for i := 0; i+1 < len(anc); i++ {
+		if a := anc[i]; a.BackendID != "" && a.PPID == anc[i+1].PID && socket.MayBeSession(anc, i) {
 			id = a.BackendID
 			break
 		}
@@ -195,11 +176,11 @@ func (m *Module) placeGone(s spooled) bool {
 	return true
 }
 
-func (s spooled) toCore() socket.Spooled {
+func spooledToCore(s scan.Spooled) socket.Spooled {
 	out := socket.Spooled{Event: s.Event, ID: s.ID, At: s.T, Payload: s.Payload}
 	for _, a := range s.Ancestors {
 		out.Ancestors = append(out.Ancestors, socket.SpooledAncestor{PID: a.PID, PPID: a.PPID, Start: a.Start,
-			BackendID: a.BackendID})
+			Run: a.Run, BackendID: a.BackendID, Claude: a.Claude})
 	}
 	return out
 }

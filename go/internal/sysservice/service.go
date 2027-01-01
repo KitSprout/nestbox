@@ -14,12 +14,16 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
+	"os/user"
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/layout"
+	"nestbox/internal/pattern"
+	"nestbox/internal/proc"
 )
 
 // Fixed values.
@@ -36,6 +40,8 @@ const (
 	// LaunchdExitTimeoutSeconds is how long launchd waits after SIGTERM
 	// before SIGKILL: the keeper stops every service gracefully and gives up
 	// waiting after 15 s.
+	//
+	//nestbox:fixed launchd_exit_timeout
 	LaunchdExitTimeoutSeconds = 30
 	// DefaultPlugin is the Unraid plugin's name when the environment names none.
 	DefaultPlugin = "nestbox"
@@ -49,9 +55,6 @@ const (
 // ErrUnsupported is returned for an installation kind that has no service
 // manager handled here.
 var ErrUnsupported = errors.New("system service: no start at boot is built for this installation")
-
-// ErrNotDefined is returned for a start of a service that has no definition.
-var ErrNotDefined = errors.New("the system service has no definition")
 
 // Environment is the installation this process runs in, read from its
 // platform, its environment and the files that mark Unraid.
@@ -71,9 +74,6 @@ type Service interface {
 	// at every boot. Calling it again rewrites the definition and keeps the
 	// service loaded.
 	Install(ctx context.Context, spec Spec) error
-	// Start starts the service by the definition that is there, unchanged;
-	// ErrNotDefined when there is none. One that runs goes on.
-	Start(ctx context.Context) error
 	// Remove unloads the service and deletes its definition. It may return
 	// while the keeper still stops its services; Running reports the
 	// service until the manager has let it go.
@@ -84,6 +84,11 @@ type Service interface {
 	// Restart restarts the loaded service in place, so the keeper runs the
 	// executable the bin link names now.
 	Restart(ctx context.Context) error
+	// StartsAtBoot is what starts nestbox with the host; own says that it is
+	// this service, by nestbox's own files.
+	StartsAtBoot() (by string, own bool)
+	// OwnFiles are nestbox's own start-at-boot files, whoever starts it.
+	OwnFiles(spec Spec) []File
 }
 
 // Spec is what a definition is made from.
@@ -93,29 +98,70 @@ type Spec struct {
 	User string            `json:"user,omitempty"` // account name, for systemd's linger; may be empty
 }
 
-// ExitError is a command that ran and exited with a status other than 0. A
-// command that could not be started is any other error.
+// ExitError is a command that ran and exited with a status other than 0, which
+// can be its answer. One that could not be started, or that RealRunner saw cut off
+// before it answered, is any other error.
 type ExitError struct {
 	Code int
 	Out  []byte
 }
 
 func (e *ExitError) Error() string {
-	return fmt.Sprintf("exit status %d: %s", e.Code, strings.TrimSpace(string(e.Out)))
+	s := fmt.Sprintf("exit status %d", e.Code)
+	if out := outText(e.Out); out != "" {
+		s += ": " + out
+	}
+	return s
+}
+
+// failed is the error of a command: what it was, how it ended and, where that
+// does not say it already, what it printed.
+func failed(what string, out []byte, err error) error {
+	if text := outText(out); text != "" && !strings.Contains(err.Error(), text) {
+		return fmt.Errorf("%s: %w: %s", what, err, text)
+	}
+	return fmt.Errorf("%s: %w", what, err)
 }
 
 // Runner runs a system service manager's command and returns its combined output. A
 // non-zero exit is an *ExitError.
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
-// RealRunner runs the command for real, without a terminal.
+// RealRunner runs the command for real, without a terminal. One that is
+// cancelled ends with whatever it started. One that ends by ctx or by a signal
+// has not answered: its error is that of ctx or names the signal.
 func RealRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
-	return out, wrapExit(out, err)
+	return runReal(ctx, 0, name, args...)
+}
+
+// runReal is RealRunner with the time for which an output that stayed open is
+// read; 0 is proc.Run's own.
+func runReal(ctx context.Context, outputWait time.Duration, name string, args ...string) ([]byte, error) {
+	c := proc.Command{Path: name, Args: args, Stdout: proc.Output{Keep: proc.All}, Joined: true, OutputWait: outputWait, Clock: clock.Real()}
+	if name == "loginctl" {
+		// It may ask for a password at the terminal. For any other, Ctrl+C there is
+		// for the caller, not for a stop or a start that is under way.
+		c.Group = proc.CallersGroup
+	}
+	e, err := proc.Run(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	// Ended.OutputErr is no failure: something the command started keeps its
+	// output open. Ended.KillErr has no place here: there is no log, and that the
+	// command was cut off is told.
+	switch {
+	case e.Why != proc.ByItself:
+		return e.Stdout, ctx.Err()
+	case e.Signal != 0:
+		return e.Stdout, e.Err()
+	}
+	return e.Stdout, wrapExit(e.Stdout, e.Err())
 }
 
 // TerminalRunner runs the command for real attached to the user's terminal,
-// for a command that asks for the administrator password.
+// for a command that asks for the administrator password. An end by a signal is
+// an *ExitError here too.
 func TerminalRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -179,6 +225,16 @@ type Config struct {
 	// AccountHome is the home of the account in the user database, which
 	// the default data location is worked out from; empty: the real one.
 	AccountHome string
+	// User is the account whose lingering starts a systemd user service with
+	// the host; empty: the one this process runs as. LingerDir is where
+	// systemd keeps who has it; empty: /var/lib/systemd/linger.
+	User, LingerDir string
+	// SystemdDir is the folder that is there where systemd started the host;
+	// empty: /run/systemd/system.
+	SystemdDir string
+	// Starter starts nestbox with the host in the place of nestbox's own files; nil:
+	// nobody does. Tests give a stand-in.
+	Starter Starter
 
 	names Names // worked out by New
 }
@@ -196,16 +252,19 @@ type File struct {
 type backend interface {
 	files(spec Spec) []File
 	install(ctx context.Context, spec Spec) error
-	// start starts the service by its definition, which is there.
-	start(ctx context.Context) error
 	remove(ctx context.Context) error
 	running(ctx context.Context) (bool, error)
 	restart(ctx context.Context) error
+	// stop unloads the service and leaves its definition; start loads it by
+	// the definition that is there.
+	stop(ctx context.Context) error
+	start(ctx context.Context) error
 	// restartApart asks for a restart that ends the caller, apart from it
 	// and without waiting: an error only when it could not be asked for.
 	restartApart(ctx context.Context) error
-	// reload makes the system service manager know a file that was put back.
-	reload(ctx context.Context) error
+	// reload makes the system service manager know a file that was written;
+	// back says that it was put back, so what install set for it is set again.
+	reload(ctx context.Context, back bool) error
 	// bootService is the administrator-level part, nil where there is none.
 	bootService() bootService
 	// definition is the system service's name and its definition file.
@@ -214,6 +273,9 @@ type backend interface {
 	// for a loaded system service of this name; "" when none is loaded or
 	// the manager names none.
 	loadedFrom(ctx context.Context) (string, error)
+	// bootTodo is the command that makes the system service start with the
+	// host, "" when it does or bootService is for it.
+	bootTodo() string
 }
 
 // bootService is the macOS boot system service: install and remove need
@@ -265,18 +327,35 @@ func New(cfg Config) (*Manager, error) {
 	if cfg.AccountHome == "" {
 		cfg.AccountHome = accountHome()
 	}
+	if cfg.User == "" {
+		if u, err := user.Current(); err == nil {
+			cfg.User = u.Username
+		}
+	}
+	if cfg.LingerDir == "" {
+		cfg.LingerDir = "/var/lib/systemd/linger"
+	}
+	if cfg.SystemdDir == "" {
+		cfg.SystemdDir = "/run/systemd/system"
+	}
 	cfg.names = namesFor(cfg)
+	m := &Manager{cfg: cfg, names: cfg.names}
 	switch cfg.Env {
 	case layout.HAAddon:
-		return &Manager{b: &s6{cfg: cfg}, cfg: cfg, names: cfg.names}, nil
+		m.b = &s6{cfg: cfg}
 	case layout.Unraid:
-		return &Manager{b: &unraid{cfg: cfg}, cfg: cfg, names: cfg.names}, nil
+		m.b = &unraid{cfg: cfg}
 	case layout.MacOS:
-		return &Manager{b: &launchd{cfg: cfg}, cfg: cfg, names: cfg.names}, nil
+		m.b = &launchd{cfg: cfg}
 	case layout.Linux:
-		return &Manager{b: &systemd{cfg: cfg}, cfg: cfg, names: cfg.names}, nil
+		m.b = &systemd{cfg: cfg}
+	default:
+		return nil, fmt.Errorf("%w (%v)", ErrUnsupported, cfg.Env)
 	}
-	return nil, fmt.Errorf("%w (%v)", ErrUnsupported, cfg.Env)
+	if by := starterOf(cfg); by != nil {
+		m.b = &taken{yielding: m.b.(yielding), by: by}
+	}
+	return m, nil
 }
 
 func (m *Manager) Install(ctx context.Context, spec Spec) error { return m.b.install(ctx, spec) }
@@ -284,15 +363,27 @@ func (m *Manager) Remove(ctx context.Context) error             { return m.b.rem
 func (m *Manager) Running(ctx context.Context) (bool, error)    { return m.b.running(ctx) }
 func (m *Manager) Restart(ctx context.Context) error            { return m.b.restart(ctx) }
 
-// Start starts the service by the definition that is there.
-func (m *Manager) Start(ctx context.Context) error {
-	if _, file := m.b.definition(); file != "" {
-		if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("%w: %s is not there", ErrNotDefined, file)
-		}
+// Stop unloads the system service and leaves its definition, so that Start
+// loads it again as it was. It may return while the keeper still stops its
+// services, as Remove does.
+func (m *Manager) Stop(ctx context.Context) error { return m.b.stop(ctx) }
+
+// Start loads the system service by the definition that is there.
+func (m *Manager) Start(ctx context.Context) error { return m.b.start(ctx) }
+
+// Reachable is why the system service manager of this host does not answer the user,
+// nil where it does or where nestbox does not run by it: the user's systemd is not
+// there for a shell without a login session.
+func (m *Manager) Reachable(ctx context.Context) error {
+	if s, ok := m.b.(*systemd); ok {
+		return s.reachable(ctx)
 	}
-	return m.b.start(ctx)
+	return nil
 }
+
+// Supervised says that a package's own supervisor starts nestbox after the
+// package ran install, so that install does not start it where it did not run.
+func (m *Manager) Supervised() bool { return m.cfg.Env == layout.HAAddon }
 
 // RestartApart restarts the system service from a process inside it, such as
 // a command in one of its sessions: the request is made so that the restart,
@@ -302,6 +393,22 @@ func (m *Manager) RestartApart(ctx context.Context) error { return m.b.restartAp
 // Files returns the start-at-boot files of spec: the keeper's definition and,
 // on macOS, the boot system service's definition.
 func (m *Manager) Files(spec Spec) []File { return m.b.files(spec) }
+
+// Enabled asks the system service manager whether it starts nestbox by the definition it
+// has. One where that cannot be turned off beside the definition says yes.
+func (m *Manager) Enabled(ctx context.Context) (bool, error) {
+	if b, ok := m.b.(interface {
+		enabled(context.Context) (bool, error)
+	}); ok {
+		return b.enabled(ctx)
+	}
+	return true, nil
+}
+
+// BootTodo is the command a person has to run for the system service to start
+// with the host and outlive their login, "" when nothing is left to do or the
+// boot system service is for it (HasBootService).
+func (m *Manager) BootTodo() string { return m.b.bootTodo() }
 
 // HasBootService reports whether this platform has an administrator-level
 // boot system service to offer (macOS).
@@ -335,13 +442,13 @@ func Hash(content []byte) string {
 // shQuote quotes s for a POSIX shell: inside single quotes, each ' as '\”.
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var envName = pattern.Late(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // checkEnv refuses an environment a shell file cannot hold: a name that is not
 // a shell variable name, or a value with a line break or a NUL.
 func checkEnv(env map[string]string) error {
 	for k, v := range env {
-		if !envName.MatchString(k) || strings.ContainsAny(v, "\n\x00") {
+		if !envName().MatchString(k) || strings.ContainsAny(v, "\n\x00") {
 			return fmt.Errorf("the environment variable %q cannot be written into a shell file", k)
 		}
 	}

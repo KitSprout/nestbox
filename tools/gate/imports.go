@@ -10,27 +10,8 @@ import (
 	"strings"
 )
 
-// The program's packages, by the part of the architecture they belong to.
-// Every package of the module must be in this table; a new one is added here
-// with its place.
-var (
-	// foundationLevel: a foundation package imports only lower levels.
-	foundationLevel = map[string]int{
-		"clock": 1, "layout": 1, "decl": 1, "ipc": 1, "api": 1,
-		"logx": 2, "docgen": 2,
-		"fsx": 3, "proc": 3,
-		"settings": 4, "store": 4, "ccsettings": 4, "sysservice": 4, "sysinfo": 4,
-		"claudecli": 4, "claudedist": 4, "releases": 4, "textfmt": 4, "switching": 4,
-		"events": 5, "extension": 5,
-	}
-	featureModules = set("folders", "online", "launch", "changes", "sessions", "plugin", "status",
-		"bootfile", "claudever", "selfupdate", "login", "usage", "resources", "backup", "inbox", "blocked",
-		"extensions", "reports", "runs", "triggers", "sources", "summaries")
-	frontEnds   = set("cli", "hook", "mcp", "setup")
-	testSupport = set("coretest", "clitest", "clocktest", "logtest", "fakerelease", "fakeclaude")
-	// keeperDenied: the keeper touches no database.
-	keeperDenied = set("store", "events")
-)
+// keeperDenied: the keeper touches no database.
+var keeperDenied = set("store", "events")
 
 func set(names ...string) map[string]bool {
 	m := map[string]bool{}
@@ -56,14 +37,17 @@ const (
 )
 
 // unit is a package's place: its kind, the top-level name under internal/
-// (or under cmd/), and whether it is a sub-package of that name.
+// (or "cmd/<name>"), whether it is a sub-package of that name, or below one, and which.
 type unit struct {
-	kind kind
-	name string
-	sub  bool
+	kind    kind
+	name    string
+	sub     bool
+	subName string
 }
 
-func classify(module, path string) unit {
+func classify(module, path string) unit { return classifyIn(defaultTable, module, path) }
+
+func classifyIn(tbl *packageTable, module, path string) unit {
 	if path == module {
 		return unit{kind: kindMain}
 	}
@@ -71,44 +55,41 @@ func classify(module, path string) unit {
 	if !ok {
 		return unit{}
 	}
-	if cmd, ok := strings.CutPrefix(rest, "cmd/"); ok {
-		switch cmd {
-		case "nestbox-release":
-			return unit{kindReleaseTool, cmd, false}
-		case "fakeclaude":
-			return unit{kindTestSupport, cmd, false}
+	var name, subName string
+	var sub bool
+	if strings.HasPrefix(rest, "cmd/") {
+		name = rest
+	} else {
+		in, ok := strings.CutPrefix(rest, "internal/")
+		if !ok {
+			return unit{}
 		}
-		return unit{}
+		var below string
+		name, below, sub = strings.Cut(in, "/")
+		subName, _, _ = strings.Cut(below, "/")
 	}
-	in, ok := strings.CutPrefix(rest, "internal/")
+	_, row, ok := tbl.lookup(name)
 	if !ok {
 		return unit{}
 	}
-	name, _, sub := strings.Cut(in, "/")
-	u := unit{name: name, sub: sub}
-	switch {
-	case name == "app":
-		u.kind = kindApp
-	case name == "core":
-		u.kind = kindCore
-	case name == "keeper":
-		u.kind = kindKeeper
-	case foundationLevel[name] > 0:
-		u.kind = kindFoundation
-	case featureModules[name]:
-		u.kind = kindFeature
-	case frontEnds[name]:
-		u.kind = kindFrontEnd
-	case testSupport[name]:
-		u.kind = kindTestSupport
-	}
-	return u
+	return unit{kind: row.kind, name: name, sub: sub, subName: subName}
 }
 
 // importProblem says why package from may not import package to, or returns
 // "" when it may. test is true for an import made by the package's test files,
 // which may also import the test-support packages and the package itself.
 func importProblem(module, from, to string, test bool) string {
+	return importProblemIn(defaultTable, module, from, to, test)
+}
+
+func importProblemIn(tbl *packageTable, module, from, to string, test bool) string {
+	classify := func(module, path string) unit { return classifyIn(tbl, module, path) }
+	level := func(name string) int {
+		if _, row, ok := tbl.lookup(name); ok {
+			return row.level
+		}
+		return 0
+	}
 	f := classify(module, from)
 	if f.kind == kindUnknown {
 		return fmt.Sprintf("%s is not in the layer table", from)
@@ -136,6 +117,9 @@ func importProblem(module, from, to string, test bool) string {
 		if f.kind == kindCore && f.sub && !t.sub {
 			return "a core sub-package never imports the core root"
 		}
+		if f.kind == kindFeature && f.sub && t.sub && f.subName != t.subName && tbl.apart(f.name, f.subName, t.subName) {
+			return fmt.Sprintf("the sub-packages %s and %s of %s never import each other", f.subName, t.subName, f.name)
+		}
 		return ""
 	}
 	switch f.kind {
@@ -147,7 +131,7 @@ func importProblem(module, from, to string, test bool) string {
 	case kindApp, kindTestSupport:
 		return ""
 	case kindFoundation:
-		if t.kind == kindFoundation && foundationLevel[t.name] < foundationLevel[f.name] {
+		if t.kind == kindFoundation && level(t.name) < level(f.name) {
 			return ""
 		}
 		return "a foundation package imports only lower foundation levels"
@@ -268,7 +252,8 @@ func countLines(dir string) (int, error) {
 
 // stepImports checks that no code is hidden from go list (a build tag other
 // than a platform's, a nested module), every import of the program's
-// packages against the layer rules, and every package's size.
+// packages against the layer rules, who starts programs, and every package's
+// size.
 func stepImports(e *env, r *report) {
 	for _, p := range treeProblems(e) {
 		r.fail("%s", p)
@@ -283,6 +268,14 @@ func stepImports(e *env, r *report) {
 		paths = append(paths, p)
 	}
 	sort.Strings(paths)
+	if !e.partial {
+		for _, p := range tableProblems(defaultTable, module, paths) {
+			r.fail("%s", p)
+		}
+	}
+	checkStarts(e, r, module)
+	checkPatterns(e, r, module)
+	checkClaude(e, r, module)
 	largest, largestLines := "", 0
 	for _, path := range paths {
 		p := pkgs[path]
@@ -290,7 +283,7 @@ func stepImports(e *env, r *report) {
 			r.fail("%s: %s", path, p.Error.Err)
 		}
 		if classify(module, path).kind == kindUnknown {
-			r.fail("%s is not in the layer table; place it in the table at the top of tools/gate/imports.go", path)
+			r.fail("%s is not in the layer table; place it in the table of tools/gate/table.go", path)
 		} else {
 			problems := map[string]bool{}
 			check := func(to string, test bool) {

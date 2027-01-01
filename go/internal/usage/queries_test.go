@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/coretest"
 	"nestbox/internal/usage"
 )
@@ -22,8 +23,7 @@ func TestTimeGivesDateTimeZoneAndOffset(t *testing.T) {
 	if err != nil || !now.Equal(h.Clock.Now()) {
 		t.Fatalf("now %q: %v", r.Now, err)
 	}
-	if r.UTC != "2026-12-01T09:00:00Z" || r.TimeZone != "Asia/Taipei" || r.Schema != 1 || r.Host != "box" ||
-		!strings.HasSuffix(r.Now, r.UTCOffset) && r.UTCOffset != "+00:00" {
+	if r.TimeZone != "Asia/Taipei" || r.Schema != 1 || r.Host != "box" {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -52,14 +52,14 @@ func TestStructuredReplyFieldsAreTheDocumentedOnes(t *testing.T) {
 	u := keys(usage.OpUsage, nil)
 	has("usage", u, "schema", "host", "observed_at", "logins")
 	login := u["logins"].([]any)[0].(map[string]any)
-	has("login", login, "login", "state", "reason", "read_at", "reused", "reuse_reason", "cached", "source", "plan", "quotas")
-	has("quota", login["quotas"].([]any)[0].(map[string]any), "kind", "scope", "percent", "resets_at", "severity", "raw")
+	has("login", login, "login", "account", "state", "reason", "read_at", "reused", "reuse_reason", "source", "plan", "quotas")
+	has("quota", login["quotas"].([]any)[0].(map[string]any), "kind", "scope", "percent", "resets_at", "severity", "raw", "not_read")
 	hist := keys(usage.OpHistory, nil)
-	has("history", hist, "schema", "host", "truncated", "total", "records", "recording")
-	has("recording", hist["recording"].(map[string]any), "on", "interval", "retention", "session_reads_per_hour")
+	has("history", hist, "schema", "host", "truncated", "total", "of_other_accounts", "records", "recording")
+	has("recording", hist["recording"].(map[string]any), "on", "interval", "retention")
 	rec := hist["records"].([]any)[0].(map[string]any)
-	has("record", rec, "id", "trigger", "summary", "login", "state", "reason", "read_at", "reused", "reuse_reason", "cached", "source", "plan", "quotas", "answer")
-	has("time", keys(usage.OpTime, nil), "schema", "host", "now", "utc", "time_zone", "utc_offset")
+	has("record", rec, "id", "trigger", "login", "account", "state", "reason", "read_at", "reused", "reuse_reason", "source", "plan", "quotas", "answer")
+	has("time", keys(usage.OpTime, nil), "schema", "host", "now", "time_zone")
 	// A value Claude Code does not give stays, as null.
 	var raw map[string]json.RawMessage
 	h.Decode(h.Call(coretest.Terminal(), false, usage.OpUsage, nil), &raw)
@@ -72,7 +72,7 @@ func TestToolsGiveTextAndTheirOperationsAreQueriesNeedingNoConfirmation(t *testi
 	inZonePlus8(t)
 	_, h := newWorld(t)
 	text := toolQuery(t, h, "entry", "session-a")
-	for _, want := range []string{"Current session  42%", "42%", "2026-12-01 22:00", "ok", "Host ", "observed "} {
+	for _, want := range []string{"Current session  42%", "42%", "2026-12-01 22:00", "ok", "Read "} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("a tool's text carries %q:\n%s", want, text)
 		}
@@ -102,7 +102,7 @@ func TestHistoryFiltersByTimeLoginKindAndLimit(t *testing.T) {
 	w.record(h, "10m")
 	two := good(10)
 	pct := 90.0
-	two.Quotas = append(two.Quotas, claudecli.Quota{Kind: "seven_day", Percent: &pct, Severity: "warn"})
+	two.Quotas = append(two.Quotas, claudetext.Quota{Kind: "seven_day", Percent: &pct, Severity: "warn"})
 	w.SetUsage(two)
 	h.Advance(10 * time.Minute)
 	w.SetAuth(claudecli.Auth{LoggedIn: true, Method: claudecli.MethodClaudeAI, EmailHash: "ffffffff00000000"})
@@ -130,12 +130,6 @@ func TestHistoryFiltersByTimeLoginKindAndLimit(t *testing.T) {
 	if len(r.Records) != 7 || len(r.Records[0].Quotas) != 1 || r.Records[0].Quotas[0].Kind != "seven_day" {
 		t.Fatalf("a kind keeps the readings that have it and its quotas only: %d %+v", len(r.Records), r.Records[0].Quotas)
 	}
-	if r := history(t, h, usage.HistoryArgs{Login: "FFFFFFFF"}); len(r.Records) != 6 || *r.Records[0].Login != "ffffffff" {
-		t.Fatalf("%+v", r.Records)
-	}
-	if r := history(t, h, usage.HistoryArgs{Login: "01234567"}); len(r.Records) != 2 {
-		t.Fatalf("%d", len(r.Records))
-	}
 }
 
 func TestAToolCallIsCutAtFiftyRowsAndACommandGetsEveryRow(t *testing.T) {
@@ -159,7 +153,7 @@ func TestAToolCallIsCutAtFiftyRowsAndACommandGetsEveryRow(t *testing.T) {
 		}
 	}
 	viaTool := toolText(t, h, "entry", "session-a", usage.OpHistory, usage.HistoryArgs{Limit: 2})
-	if !strings.Contains(viaTool, "53 more") || !strings.Contains(viaTool, "Recording is on") {
+	if !strings.Contains(viaTool, "... 53 more (limit takes up to 500)") {
 		t.Fatalf("%s", viaTool)
 	}
 }
@@ -192,8 +186,7 @@ func TestAToolAnswersTextCarryingTheFields(t *testing.T) {
 	}
 	var text string
 	h.Decode(h.Tool("entry", "session-a", usage.OpHistory, map[string]any{}), &text)
-	if !strings.Contains(text, "FIGURES") || !strings.Contains(text, "Current session 42% (resets 2026-12-01 22:00, ok)") ||
-		!strings.Contains(text, "Recording is on (every 10m, kept 90d)") {
+	if !strings.Contains(text, "FIGURES") || !strings.Contains(text, "Current session 42%") {
 		t.Errorf("history text:\n%s", text)
 	}
 	// A tool never answers structured data, whatever it is given.

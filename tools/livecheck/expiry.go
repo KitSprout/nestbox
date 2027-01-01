@@ -7,6 +7,7 @@ package main
 // disk.
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -20,10 +21,10 @@ const expiryRecheck = time.Minute
 // the add asked for, beyond the add's own duration.
 const expiryMargin = 5 * time.Second
 
-// addExpiring adds the expiring folder.
+// addExpiring adds the expiring folder, without the question.
 func (l *live) addExpiring() step {
 	return step{name: "add " + expireName + " with an expiry",
-		args:     []string{"add", l.p.Expire, "--expires", spanArg(l.cfg.ExpireIn), "--expire-action", "remove"},
+		args:     []string{"add", l.p.Expire, "--expires", spanArg(l.cfg.ExpireIn), "--expire-action", "remove", "--yes"},
 		terminal: true, long: true, check: (*live).afterExpiringAdd}
 }
 
@@ -35,12 +36,19 @@ func spanArg(d time.Duration) string {
 	return d.String()
 }
 
-// afterExpiringAdd: the folder is online, and the folder list and the
-// status give its expiry, a removal at the time the add asked for.
+// afterExpiringAdd: nothing was asked and the change says so, the folder is
+// online, and the folder list and the status give its expiry, a removal at the
+// time the add asked for.
 func (l *live) afterExpiringAdd(r Result) []string {
 	l.expireAdded = r.Started.Add(r.Took)
-	out := l.waitState(expireName, "online")
-	res, p := l.call(false, "folders", "--json")
+	out := unaskedProblems(r)
+	out = append(out, l.waitState(expireName, "online")...)
+	res, p := l.call(false, "changes", "--all", "--json")
+	if out = append(out, p...); ended(res) {
+		d, _ := parseChanges(res.Stdout)
+		out = append(out, addedByYes(d)...)
+	}
+	res, p = l.call(false, "folders", "--json")
 	if out = append(out, p...); ended(res) {
 		d, err := parseFolders(res.Stdout)
 		f, ok := d.find(expireName)
@@ -74,6 +82,37 @@ func (l *live) afterExpiringAdd(r Result) []string {
 	return out
 }
 
+// unaskedProblems: an add with --yes asks nothing and says all the same what
+// it adds and trusts.
+func unaskedProblems(r Result) []string {
+	var out []string
+	text := strings.Join(strings.Fields(stripEscapes(r.Stdout)), " ")
+	if r.Answered > 0 || strings.Contains(text, "[y/N]") {
+		out = append(out, "add --yes asked a question")
+	}
+	for _, want := range []string{" as " + expireName + " until ", ", start its service and trust everything under it.", "Expires: removed when idle at "} {
+		if !strings.Contains(text, want) {
+			out = append(out, fmt.Sprintf("add --yes does not print %q", want))
+		}
+	}
+	return out
+}
+
+// addedByYes: the add's change is applied, and confirmed by --yes at the
+// terminal.
+func addedByYes(d changesDoc) []string {
+	for _, c := range d.Changes {
+		if c.Kind != "folder_add" || c.Folder != expireName {
+			continue
+		}
+		if c.State != "applied" || !strings.HasPrefix(c.ConfirmedBy, "terminal") || !strings.Contains(c.ConfirmedBy, "--yes") {
+			return []string{fmt.Sprintf("the add of %s is %s, confirmed by %s; expected applied, by --yes at the terminal", expireName, c.State, orNone(c.ConfirmedBy))}
+		}
+		return nil
+	}
+	return []string{"changes --all --json records no add of " + expireName}
+}
+
 // expiryProblems: the folder's expiry is a removal at the time the add
 // asked for (its duration counted from some moment while the add ran).
 func expiryProblems(f folderRow, r Result, in time.Duration) []string {
@@ -95,7 +134,7 @@ func expiryProblems(f folderRow, r Result, in time.Duration) []string {
 // statusExpiry is a folder's expires member in status --json.
 func statusExpiry(d statusDoc, short string) map[string]any {
 	for _, f := range d.Folders {
-		if f["short"] == short {
+		if f["folder"] == short {
 			m, _ := f["expires"].(map[string]any)
 			return m
 		}
@@ -120,7 +159,7 @@ func rowWith(plain, name, word, what string) []string {
 func (l *live) expiryStep() step {
 	return step{name: "the expiry of " + expireName + " passes", action: (*live).expiryPassed,
 		plan: []string{
-			fmt.Sprintf("wait until %s status --json no longer lists %s: up to the expiry, plus %s (the warden's", l.p.Bin, expireName, expiryRecheck),
+			fmt.Sprintf("wait until %s status --verbose --json no longer lists %s: up to the expiry, plus %s (the warden's", l.p.Bin, expireName, expiryRecheck),
 			"  check of expiries), plus the online wait (it acts once the folder is idle and its service has stopped)",
 			"check: " + l.p.Bin + " events --all --json holds folder_expired for " + expireName,
 			"check: " + l.p.Bin + " folders --json no longer lists it; " + l.p.Expire + " is still on disk",
@@ -161,10 +200,12 @@ func (l *live) expiryPassed() []string {
 	var out []string
 	r, p := l.call(false, "events", "--all", "--json")
 	if out = append(out, p...); ended(r) {
-		d, err := parseStatus(r.Stdout)
-		if err != nil {
+		var d struct {
+			Rows []eventRow `json:"rows"`
+		}
+		if err := json.Unmarshal([]byte(r.Stdout), &d); err != nil {
 			out = append(out, "events --all --json did not read: "+err.Error())
-		} else if !hasEvent(d, "folder_expired", expireName) {
+		} else if !hasEvent(d.Rows, "folder_expired", expireName) {
 			out = append(out, "events --all --json holds no folder_expired for "+expireName)
 		}
 	}
@@ -182,8 +223,8 @@ func (l *live) expiryPassed() []string {
 	return out
 }
 
-func hasEvent(d statusDoc, code, folder string) bool {
-	for _, e := range d.Events {
+func hasEvent(events []eventRow, code, folder string) bool {
+	for _, e := range events {
 		if e.Code == code && e.Folder == folder {
 			return true
 		}

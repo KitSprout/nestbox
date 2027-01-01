@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/serverholder"
 	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
@@ -57,7 +58,7 @@ func (h *handle) Limits() []decl.Limit {
 	var out []decl.Limit
 	for _, d := range h.w.decls {
 		for _, l := range d.Limits() {
-			if l.AsRoot && !h.w.asRoot() {
+			if l.AsRoot && !h.w.asRoot() || l.AtTimes {
 				continue
 			}
 			if len(l.Environments) == 0 || slices.Contains(l.Environments, h.w.env.String()) {
@@ -71,14 +72,14 @@ func (h *handle) Declarations() []*decl.Decl { return h.w.decls }
 func (h *handle) Facts() *facts.Facts        { return &h.w.facts.Facts }
 func (h *handle) Events() *events.Store      { return h.w.ev }
 
-func (h *handle) Handle(op string, fn Handler) {
-	if _, ok := h.w.ops[op]; !ok {
-		panic(fmt.Sprintf("module %s handles operation %q, which no module declares", h.module, op))
-	}
-	if _, dup := h.w.routes[op]; dup {
-		panic(fmt.Sprintf("operation %q has two handlers", op))
-	}
-	h.w.routes[op] = fn
+func (h *handle) Servers() *serverholder.Servers { return &h.w.servers.Servers }
+
+func (h *handle) Handle(op string, fn Handler) { h.serve(op, fn) }
+
+// serve is Handle for the core itself, which serves the operation of each kind of
+// change by the kind.
+func (h *handle) serve(op string, fn Handler) {
+	h.w.router.Serve(h.module, op, fn)
 }
 
 func (h *handle) Notify(name string, data any) { h.w.notify(name, data) }
@@ -87,8 +88,8 @@ func (h *handle) Notify(name string, data any) { h.w.notify(name, data) }
 // it again with the services untouched.
 func (h *handle) Exit() { h.w.exit() }
 
-// On registers a subscription made by OnSignal, OnFact, OnNotify, OnKeeper,
-// OnUpdate or OnIdle.
+// On registers a subscription made by OnSignal, OnFact, OnService, OnNotify,
+// OnKeeper or OnIdle.
 func (h *handle) On(s Subscription) {
 	if s.add != nil {
 		s.add(h)
@@ -99,7 +100,7 @@ func (h *handle) On(s Subscription) {
 // functions of this package and registered with Core.On.
 type Subscription struct{ add func(h *handle) }
 
-// OnSignal subscribes to a hook event ("SessionStart", "Stop", ...).
+// OnSignal subscribes to a hook event that the plugin declares (decl.HookStop, ...).
 func OnSignal(event string, p Phase, f func(Signal)) Subscription {
 	return Subscription{func(h *handle) {
 		h.w.seq++
@@ -118,11 +119,35 @@ func OnHandSignal(event string, p Phase, f func(Signal)) Subscription {
 	}}
 }
 
-// OnFact subscribes to changes of a fact.
+// OnFact subscribes to changes of a fact that is about no service.
 func OnFact(f facts.Fact, p Phase, fn func(facts.Change)) Subscription {
+	if f.OfService() {
+		panic(fmt.Sprintf("the fact %s is about services: OnService says of which kinds", f))
+	}
+	return onFact(f, p, fn)
+}
+
+func onFact(f facts.Fact, p Phase, fn func(facts.Change)) Subscription {
 	return Subscription{func(h *handle) {
 		h.w.seq++
 		h.w.factSubs[f] = append(h.w.factSubs[f], subscriber[func(facts.Change)]{p, h.w.seq, h.module, fn})
+	}}
+}
+
+// OnService subscribes to changes of a fact about services, those of the kinds
+// for which the question "of" is answered with yes (decl.JudgedOnline, ...). Every kind of service has the facts, so a
+// subscriber says which it means; of any other it hears nothing.
+func OnService(f facts.ServiceFact, of func(decl.ServiceKind) bool, p Phase, fn func(facts.Change)) Subscription {
+	return Subscription{func(h *handle) {
+		h.On(onFact(facts.Fact(f), p, func(c facts.Change) {
+			if !h.w.kinds.Is(c.Service.Kind, of) {
+				return
+			}
+			if h.w.o.Told != nil {
+				h.w.o.Told(h.module, c)
+			}
+			fn(c)
+		}))
 	}}
 }
 
@@ -141,20 +166,20 @@ func OnKeeper(fn func(ipc.Message)) Subscription {
 	return Subscription{func(h *handle) { h.w.keeperSubs = append(h.w.keeperSubs, fn) }}
 }
 
-// OnUpdate answers the update request that spans modules: the state query,
-// and "update now" when r.Now is set.
-func OnUpdate(fn func(r *UpdateRequest)) Subscription {
+// OnIdle registers the named callback that the module's waiting actions of
+// kind Callback and Apply run.
+func OnIdle(name string, fn func(of ipc.Service, data json.RawMessage)) Subscription {
 	return Subscription{func(h *handle) {
-		h.w.seq++
-		h.w.updateSubs = append(h.w.updateSubs, subscriber[func(*UpdateRequest)]{Act, h.w.seq, h.module, fn})
+		h.w.holds.OnIdle(h.module+"."+name, func(of ipc.Service, data []byte) { fn(of, data) })
 	}}
 }
 
-// OnIdle registers the named callback that the module's waiting actions of
-// kind Callback and Apply run.
-func OnIdle(name string, fn func(folder string, data json.RawMessage)) Subscription {
+// OnIdleOfAll is OnIdle for what ends the folder's sessions that nestbox opened as well:
+// it waits until these are idle too.
+func OnIdleOfAll(name string, fn func(of ipc.Service, data json.RawMessage)) Subscription {
 	return Subscription{func(h *handle) {
-		h.w.idleFns[h.module+"."+name] = func(folder string, data []byte) { fn(folder, data) }
+		OnIdle(name, fn).add(h)
+		h.w.holds.OfAll(h.module + "." + name)
 	}}
 }
 
@@ -182,20 +207,20 @@ func (h *handle) writes(f facts.Fact) bool {
 	return true
 }
 
-// Publish writes a fact this module owns. Busy and the restart block have no one writer: it is the
+// Publish writes a fact this module owns. Busy has no one writer: it is the
 // "or" of its sources, and a change of it runs the actions waiting for idle.
 // A folder's enabled fact, or its removal, changes the keeper's desired
 // state; a removal also drops the folder's holds.
 func (h *handle) Publish(u facts.Update) {
 	f := u.Fact()
-	if f == 0 || f != facts.FactBusy && f != facts.FactRestartBlock && !h.writes(f) {
+	if f == 0 || f != facts.Fact(facts.FactBusy) && !h.writes(f) {
 		return
 	}
 	c := h.w.facts.Apply(u)
 	h.w.changed(c)
 	if f == facts.FactEnabled && (c != nil || u.Removes()) {
 		if u.Removes() {
-			h.w.dropHolds(u.Key())
+			h.w.holds.Drop(ipc.Folder(u.Key()))
 		}
 		h.w.stateDirty = true
 	}
@@ -233,10 +258,16 @@ func (h *handle) SettingsFiles() SettingsFiles { return SettingsFiles{h} }
 // copies does); the settings notification follows.
 func (s SettingsFiles) Replace(set *settings.Set) {
 	if set != nil {
-		s.h.w.set = set
+		s.h.w.set, s.h.w.read = set, true
+		s.h.w.stateDirty = s.h.w.stateDirty || s.h.w.unread
+		s.h.w.unread = false
 		s.h.w.notify(NotifySettings, set)
 	}
 }
+
+// InForce reports whether the settings are the user's: false while the files gave
+// no reading since the start, and the settings are the defaults for that.
+func (s SettingsFiles) InForce() bool { return !s.h.w.unread }
 
 // Reload reads the files again (the confirmed copies, with a keeper) and
 // makes the reading the one in force. A file that does not parse leaves the
@@ -252,6 +283,7 @@ func (s SettingsFiles) Edit(f settings.File, edit func(src []byte) ([]byte, erro
 
 func (s SettingsFiles) adopt(set *settings.Set, err error) (*settings.Set, error) {
 	if err != nil {
+		s.h.w.unread = !s.h.w.read // no reading was ever in force: the defaults are not the user's
 		return nil, err
 	}
 	s.Replace(set)
@@ -274,11 +306,21 @@ func (w *Warden) changed(c *facts.Change) {
 	if c == nil {
 		return
 	}
-	if c.Fact == facts.FactBusy && c.New == false || c.Fact == facts.FactService && len(w.waits[c.Key]) > 0 {
-		// Idle, or a held service ended: the waiting actions may run.
-		w.post(func() { w.folderIdle(c.Key) })
+	if c.Fact == facts.FactEnabled && c.Old == false && c.New == true {
+		w.book.OnPurpose(ipc.Folder(c.Key)) // only the user enables a folder
 	}
-	if c.Fact == facts.FactService {
+	process := c.Fact == facts.Fact(facts.FactService)
+	if c.Fact == facts.Fact(facts.FactBusy) && c.New == false || process && w.holds.Waiting(c.Service) {
+		// Idle, or a held service ended: the waiting actions may run.
+		w.post(func() { w.holds.Idle(c.Service) })
+	}
+	if c.Fact == facts.FactBusyOpened && c.New == false {
+		w.holds.CheckIdle(ipc.Folder(c.Key))
+	}
+	if c.Fact == facts.FactSwitch {
+		w.holds.CheckAll() // what waited for the end of the switch
+	}
+	if process && !w.kinds[c.Service.Kind].SpecAtOnce {
 		w.stateDirty = true // a spec held aside goes once the service is not running
 	}
 	subs := w.factSubs[c.Fact]
@@ -298,9 +340,11 @@ func (w *Warden) notify(name string, data any) {
 	if len(subs) == 0 {
 		return
 	}
-	w.post(func() {
-		for _, s := range subs {
-			w.handle("core.notify", s.module, func() { s.fn(data) })
-		}
-	})
+	w.post(func() { w.give(subs, data) })
+}
+
+func (w *Warden) give(subs []subscriber[func(any)], data any) {
+	for _, s := range subs {
+		w.handle("core.notify", s.module, func() { s.fn(data) })
+	}
 }

@@ -20,7 +20,7 @@ var CodeChangeRefused = Define("change_refused", Record, Shared(), Brief("change
 // that cannot be carried out. Each cause is its own matter, told apart by its
 // key, and closes when the cause is gone.
 var CodeFolderNeedsAction = Define("folder_needs_action", Action, Shared(), PerFolder(), Brief("{reason}"),
-	Says("", "Needs a person ({reason}).", ""),
+	Says("", "The folder needs you ({reason}).", "See 'nestbox status {folder}'."),
 	Says("remote_control_disabled", "Remote Control is turned off for this account.",
 		"Turn it on for the account, or ask its administrator."),
 	Says(NeedsRemoteControlSetting, "disableRemoteControl is true in {detail:path}.",
@@ -31,12 +31,14 @@ var CodeFolderNeedsAction = Define("folder_needs_action", Action, Shared(), PerF
 		"Remove {variable}, or add it to env.exclude, then run 'nestbox restart {folder}'."),
 	Says(NeedsRemoteControlEnvSource, "The service did not register; {variable}, set in {source:path}, is the likely cause.",
 		"Remove {variable} there, or add it to env.exclude if the login shell sets it, then run 'nestbox restart {folder}'."),
+	Says(NeedsRemoteControlEnvUnknown, "Claude Code refuses Remote Control for something in the folder's environment or settings, and nestbox finds no variable that does it.",
+		"Look in the folder's Claude Code settings for another way to sign in, such as an apiKeyHelper, and remove it there; the service is tried again every few minutes, or at once with 'nestbox restart {folder}'."),
 	Says("trust_refused", "Claude Code refused the trust nestbox wrote for the folder.",
 		"Run 'claude' in the folder once to accept it, then 'nestbox restart {folder}'."),
 	Says("expiry_blocked", "Its expiry has passed, but it cannot be {action} ({error}).",
 		"Fix that, or run 'nestbox expire {folder} --cancel'."),
 	Says("claude_unavailable", "Claude Code {version} cannot run here and its repair is retried.",
-		"Run 'nestbox update run' to take a newer version, or wait."),
+		"Run 'nestbox update' to take a newer version, or wait."),
 	Doc("A folder's service needs a person: a cause nestbox cannot clear by itself (login, Remote Control, trust, an expiry that cannot be carried out, an unusable Claude Code). The folder comes back online by itself once the cause is gone, except that a refused trust and a variable in the environment need nestbox restart <name>; an expiry that cannot be carried out is tried again every minute, so nothing more is needed after fixing its cause; the event's fields name the cause."))
 
 // CodeUnconfirmedChangeDetected is a change nobody confirmed: a direct edit
@@ -49,11 +51,12 @@ var CodeUnconfirmedChangeDetected = Define("unconfirmed_change_detected", Action
 	Doc("A nestbox config file was edited directly with a change that needs confirmation: it is not applied and waits as a change, which closes when confirmed or rejected. The event closes with it, when acknowledged, or when the file is put back by hand."))
 
 // Wordings of folder_needs_action whose name is not a reason code: Remote
-// Control turned off by a settings file, and a variable named with the file
-// that sets it.
+// Control turned off by a settings file, a variable named with the file
+// that sets it, and a refusal for which no variable is found.
 const (
-	NeedsRemoteControlSetting   = "remote_control_disabled_setting"
-	NeedsRemoteControlEnvSource = "remote_control_env_source"
+	NeedsRemoteControlSetting    = "remote_control_disabled_setting"
+	NeedsRemoteControlEnvSource  = "remote_control_env_source"
+	NeedsRemoteControlEnvUnknown = "remote_control_env_unknown"
 )
 
 // Wordings of change_refused, by the caller: a session, a terminal of

@@ -1,7 +1,9 @@
 // Package hook is the program Claude Code runs for nestbox's hook events,
 // "nestbox hook <event>". It reads the hook's input from standard input,
 // sends it as a signal to the warden over the local socket, brings back the
-// text where the event has one (a start, a turn, an answered question), and appends one
+// text where the event has one (a start, a turn, an answered question), puts the text of a
+// change into the question of its confirmation, has the user shown what a notice of
+// nestbox's tells at the end of a turn or below an answer, and appends one
 // trace line (a passed self-test leaves none). When the warden cannot be reached, is starting, or answers too
 // late, the signal is spooled to run/spool/ for the warden to read later.
 // It never decides or blocks anything: it exits 0, or 1 when it failed, and
@@ -9,11 +11,13 @@
 package hook
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"nestbox/internal/api"
@@ -23,23 +27,15 @@ import (
 	"nestbox/internal/proc"
 )
 
-// Claude Code's limits on a hook entry, which the plugin's hook entries set.
-const (
-	hookTimeout             = 5 * time.Second
-	hookTimeoutSessionStart = 10 * time.Second
-)
-
 // ownDeadlineMargin keeps the program's own deadline below Claude Code's
 // limit, so it ends by itself (exit 1) before Claude Code would kill it.
+//
+//nestbox:fixed hook_deadline_margin
 const ownDeadlineMargin = time.Second
 
 // spoolReserve is the part of the own deadline kept back from the warden's
 // answer for spooling the signal when the answer does not come.
 const spoolReserve = time.Second
-
-// turnTextMax bounds the text a hook returns to the model; Claude Code saves
-// larger output to a file and shows only a preview.
-const turnTextMax = 9000
 
 // maxInput bounds the hook input sent to the warden; a larger input is sent
 // without its payload. It is well within one socket message (api.MaxMessage).
@@ -54,17 +50,27 @@ const maxInput = 8<<20 - 64<<10
 // are written; a spooled signal gets no text request.
 const (
 	OpSignal           = "hook_signal"
-	OpSessionStartText = "hook_session_start_text"
-	OpTurnText         = "hook_turn_text"
-	OpAnswerText       = "hook_answer_text"
+	OpSessionStartText = "hook_session_start"
+	OpTurnText         = "hook_turn"
+	OpAnswerText       = "hook_answer"
+	// OpQuestion gives the text of a change for the question of its confirmation.
+	OpQuestion = "hook_confirm"
 	// OpDelivered reports, on the same connection, that the text was written
 	// for Claude Code: what the text carried counts as delivered only then.
-	OpDelivered = "hook_text_delivered"
+	OpDelivered = "hook_delivered"
+	// OpNotice gives what the user, and not the model, is shown at the end of a turn, or
+	// above and below a text of an answer.
+	OpNotice = "hook_notice"
 )
 
 // SelfTestEvent is the event the warden runs the hook program with to check
 // that it starts and answers; it contacts nothing.
 const SelfTestEvent = "SelfTest"
+
+// ConfirmEvent is the word the hook program is run with before the tool that
+// confirms a change: Claude Code runs it for PreToolUse, beside the entry that every
+// tool has, which sends the signal.
+const ConfirmEvent = "ChangesConfirm"
 
 // Reason codes of the trace lines, beside the warden's own.
 const (
@@ -78,8 +84,15 @@ const (
 	codeInputFailed   = "input_unreadable"
 	codeDeadline      = "deadline"
 	codePanic         = "panic"
-	codeDatabaseNewer = "database_newer" // the warden's answer while it runs on a newer database
+	// The warden's answers while it does not read the data it found.
+	codeDatabaseNewer = "database_newer"
+	codeDatabaseOlder = "database_older"
+	codeDataTooOld    = "data_too_old"
+	codeCopiesUnread  = "copies_unreadable"
 )
+
+// later are the refusals of a warden that takes a request at another time.
+var later = []string{api.CodeStarting, codeDatabaseNewer, codeDatabaseOlder, codeDataTooOld, codeCopiesUnread}
 
 // Options are what one run is given.
 type Options struct {
@@ -98,11 +111,21 @@ type Options struct {
 // Deadline is the program's own deadline for event, below Claude Code's
 // limit for that event.
 func Deadline(event string) time.Duration {
-	if event == "SessionStart" {
-		return hookTimeoutSessionStart - ownDeadlineMargin
+	switch event {
+	case "SessionStart":
+		return api.HookTimeoutSessionStart - ownDeadlineMargin
+	case displayEvent:
+		return api.DisplayHookWait - displayMargin
 	}
-	return hookTimeout - ownDeadlineMargin
+	return api.HookTimeout - ownDeadlineMargin
 }
+
+// displayEvent is the event of a text of Claude's that is about to be shown, and
+// displayMargin what is kept of its shorter limit for the program's own start and end.
+const (
+	displayEvent  = "MessageDisplay"
+	displayMargin = 250 * time.Millisecond
+)
 
 // callBudget is the time the warden is given to answer within deadline d.
 func callBudget(d time.Duration) time.Duration { return d - spoolReserve }
@@ -113,6 +136,7 @@ func callBudget(d time.Duration) time.Duration { return d - spoolReserve }
 type signalArgs struct {
 	Event   string          `json:"event"`
 	ID      string          `json:"id"`
+	T       time.Time       `json:"t"` // when this program began: two hooks can reach the warden in the other order
 	Payload json.RawMessage `json:"payload,omitempty"`
 }
 
@@ -120,6 +144,7 @@ type signalArgs struct {
 type textReply struct {
 	Context string `json:"context"`
 	Title   string `json:"title,omitempty"`
+	Shown   string `json:"shown,omitempty"`
 }
 
 // textArgs are the text requests' arguments.
@@ -175,7 +200,13 @@ func Run(parent context.Context, event string, o Options) (code int) {
 	}
 	in := parseInput(input)
 	tr.Session = in.localSession
-	args := signalArgs{Event: event, ID: tr.CID, Payload: in.payload}
+	switch event {
+	case ConfirmEvent:
+		return putQuestion(ctx, d, o, in, &tr)
+	case displayEvent:
+		return showAround(ctx, o, in, &tr)
+	}
+	args := signalArgs{Event: event, ID: tr.CID, T: start, Payload: in.payload}
 	tr.Code = in.code
 
 	callCtx, cancelCall := clock.WithTimeout(ctx, clk, callBudget(d))
@@ -190,7 +221,7 @@ func Run(parent context.Context, event string, o Options) (code int) {
 		tr.Code = code2
 	case resp.OK:
 		tr.Outcome = logx.Sent
-	case resp.Error != nil && (resp.Error.Code == api.CodeStarting || resp.Error.Code == codeDatabaseNewer):
+	case resp.Error != nil && slices.Contains(later, resp.Error.Code):
 		tr.Code = resp.Error.Code
 	case resp.Error != nil && (resp.Error.Code == api.CodeNotAllowed || resp.Error.Code == api.CodePluginProtocol):
 		tr.Outcome, tr.Code = logx.Refused, resp.Error.Code
@@ -201,7 +232,16 @@ func Run(parent context.Context, event string, o Options) (code int) {
 	}
 
 	var text textReply
+	shown := false
 	if tr.Outcome == logx.Sent {
+		var said struct{ Tells bool }
+		if event == "Stop" && resp.DecodeData(&said) == nil && said.Tells {
+			if t := w.notice(callCtx, event, tr.CID, "").atEnd(); t != "" {
+				shown = writeJSON(o.Stdout, struct {
+					Message string `json:"systemMessage"`
+				}{cutRunes(t, api.TurnTextMax)}) == nil
+			}
+		}
 		if op := textOp(event); op != "" {
 			text = w.text(callCtx, op, tr.CID, textArgs{Event: event, ID: tr.CID, LocalSession: in.localSession})
 		}
@@ -218,7 +258,7 @@ func Run(parent context.Context, event string, o Options) (code int) {
 		tr.Code = codeDeadline
 		return 1
 	}
-	if writeOutput(o.Stdout, event, text) && text.Context != "" {
+	if shown || writeOutput(o.Stdout, event, text) && (text.Context != "" || text.Shown != "") {
 		// Best effort: without the report the warden counts the text as not
 		// delivered and brings it again later.
 		_, _ = w.call(callCtx, OpDelivered, tr.CID, textArgs{Event: event, ID: tr.CID, LocalSession: in.localSession})
@@ -359,11 +399,67 @@ func (w *warden) text(ctx context.Context, op, cid string, args textArgs) textRe
 	return t
 }
 
+// askReason is the reason given to Claude Code for its question.
+const askReason = "nestbox asks before it changes anything."
+
+// putQuestion writes the text of the change that a session wants to confirm into the
+// question that Claude Code asks about it, whatever the session gave beside the id.
+// Without an answer of the warden's it writes nothing: the question then has the
+// session's words alone, and the warden refuses the call. Nothing is spooled, since the
+// text is of no use later.
+func putQuestion(ctx context.Context, d time.Duration, o Options, in input, tr *logx.Trace) int {
+	tr.Outcome, tr.Code = logx.Failed, cmp.Or(in.code, codeInputInvalid)
+	var call struct {
+		Input struct {
+			ID string `json:"id"`
+		} `json:"tool_input"`
+	}
+	if json.Unmarshal(in.payload, &call) != nil || call.Input.ID == "" {
+		return 0
+	}
+	ctx, cancel := clock.WithTimeout(ctx, o.Clock, callBudget(d))
+	defer cancel()
+	w := dialWarden(ctx, o.Layout)
+	defer w.close()
+	resp, code := w.call(ctx, OpQuestion, tr.CID, map[string]string{"id": call.Input.ID})
+	// The question shows the fields in the order in which they are written, or by
+	// their names (the app on a phone): the summary comes first in both.
+	var text struct {
+		Summary string `json:"change"`
+		Details string `json:"details,omitempty"`
+		ID      string `json:"id"`
+	}
+	switch {
+	case code != "":
+		tr.Code = code
+		return 0
+	case !resp.OK:
+		tr.Outcome, tr.Code = logx.Refused, errCode(resp)
+		return 0
+	case resp.DecodeData(&text) != nil || text.Summary == "":
+		tr.Code = codeReplyLost
+		return 0
+	}
+	text.ID = call.Input.ID
+	b, err := json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PreToolUse",
+		"permissionDecision": "ask", "permissionDecisionReason": askReason,
+		"updatedInput": text}})
+	if err == nil {
+		_, err = o.Stdout.Write(append(b, '\n'))
+	}
+	if err != nil {
+		tr.Code = codeReplyLost
+		return 1
+	}
+	tr.Outcome, tr.Code = logx.Sent, ""
+	return 0
+}
+
 // writeOutput writes what Claude Code reads from a hook that exits 0: the
-// event's text for the model, and a session title where one is given;
-// nothing for an event without either. It reports whether it wrote.
+// event's text for the model, what the user is shown, and a session title where one is given;
+// nothing for an event without any. It reports whether it wrote.
 func writeOutput(w io.Writer, event string, t textReply) bool {
-	if t.Context == "" && t.Title == "" {
+	if t.Context == "" && t.Title == "" && t.Shown == "" {
 		return false
 	}
 	type specific struct {
@@ -372,14 +468,18 @@ func writeOutput(w io.Writer, event string, t textReply) bool {
 		Title   string `json:"sessionTitle,omitempty"`
 	}
 	out := struct {
+		Message  string   `json:"systemMessage,omitempty"`
 		Specific specific `json:"hookSpecificOutput"`
-	}{specific{Name: event, Context: cutRunes(t.Context, turnTextMax), Title: t.Title}}
-	b, err := json.Marshal(out)
-	if err != nil {
-		return false
+	}{cutRunes(t.Shown, api.TurnTextMax), specific{Name: event, Context: cutRunes(t.Context, api.TurnTextMax), Title: t.Title}}
+	return writeJSON(w, out) == nil
+}
+
+func writeJSON(w io.Writer, v any) error {
+	b, err := json.Marshal(v)
+	if err == nil {
+		_, err = w.Write(append(b, '\n'))
 	}
-	_, err = w.Write(append(b, '\n'))
-	return err == nil
+	return err
 }
 
 func cutRunes(s string, n int) string {

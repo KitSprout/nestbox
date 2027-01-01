@@ -73,7 +73,7 @@ func TestARenamedHostKeepsItsEarlierNamesAndTheStatusKeepsTheNameInUseUntilTheNe
 		first = n
 	}
 	os.MkdirAll(filepath.Dir(w.h.Layout.HostSettings()), 0o700)
-	if err := os.WriteFile(w.h.Layout.HostSettings(), []byte("schema = 1\nhost_name = \"studio\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(w.h.Layout.HostSettings(), []byte("schema = 2\nhost_name = \"studio\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.c.SettingsFiles().Reload(); err != nil {
@@ -86,11 +86,11 @@ func TestARenamedHostKeepsItsEarlierNamesAndTheStatusKeepsTheNameInUseUntilTheNe
 	}
 	// The warden names the host in its addresses as it did at its start;
 	// the status shows that name, not the setting just edited.
-	if got := w.c.Status().Host["name"].Value; got != w.c.Host() || got == "studio" {
+	if got := w.c.Status().Host["host"].Value; got != w.c.Host() || got == "studio" {
 		t.Fatalf("host %v, in use %q", got, w.c.Host())
 	}
 	// A name that is not valid is not taken up.
-	os.WriteFile(w.h.Layout.HostSettings(), []byte("schema = 1\nhost_name = \"Not Valid\"\n"), 0o600)
+	os.WriteFile(w.h.Layout.HostSettings(), []byte("schema = 2\nhost_name = \"Not Valid\"\n"), 0o600)
 	if _, err := w.c.SettingsFiles().Reload(); err == nil {
 		t.Fatal("an invalid host name was read")
 	}
@@ -120,8 +120,8 @@ func TestTrustRefusedOnceIsWrittenAgainAndTwiceNeedsAPerson(t *testing.T) {
 		t.Fatalf("holds %v", holds)
 	}
 	// Disabling and enabling the folder tries its service again.
-	w.do(folders.OpDisable, folders.DisableArgs{Short: web, Now: true})
-	w.do(folders.OpEnable, folders.ShortArgs{Short: web})
+	w.do(folders.KindState, folders.StateContent{Folder: web, State: "disabled", Now: true})
+	w.do(folders.KindState, folders.StateContent{Folder: web, State: "enabled"})
 	if _, _, holds := w.h.Keeper.State(); len(holds) != 0 || !w.running(web) {
 		t.Fatalf("holds %v, running %v", holds, w.running(web))
 	}
@@ -192,7 +192,7 @@ func TestARestartAskedForOnAFolderHeldForARefusedTrustReleasesItForOneStartAndAR
 func TestAWardenRestartedInTheMiddleOfAnAddFinishesItWithoutRepeatingSteps(t *testing.T) {
 	w := newWorld(t)
 	dir := w.dir("web")
-	p, _ := w.propose(folders.OpAdd, folders.AddArgs{Path: dir})
+	p, _ := w.propose(folders.KindAdd, folders.AddContent{Path: dir})
 	w.writeGlobal("not json")
 	w.confirm(p)
 	if w.state(p.ID) != "applying" {
@@ -207,7 +207,7 @@ func TestAWardenRestartedInTheMiddleOfAnAddFinishesItWithoutRepeatingSteps(t *te
 		t.Fatalf("%d entries", n)
 	}
 	for _, s := range w.h.Keeper.Services() {
-		if s.Folder == "web" && s.State != ipc.StateRunning {
+		if s.Name == "web" && s.State != ipc.StateRunning {
 			t.Fatalf("service %+v", s)
 		}
 	}
@@ -216,7 +216,7 @@ func TestAWardenRestartedInTheMiddleOfAnAddFinishesItWithoutRepeatingSteps(t *te
 func TestADirectlyEditedListIsReadAtStartAndAnUnreadableOneKeepsTheWardenUp(t *testing.T) {
 	w := newWorld(t)
 	dir := w.dir("hand")
-	toml := "schema = 1\n\n[[folder]]\nshort = \"hand\"\npath = \"" + dir + "\"\n\n[[folder]]\nshort = \"off\"\npath = \"" +
+	toml := "schema = 2\n\n[[folder]]\nshort = \"hand\"\npath = \"" + dir + "\"\n\n[[folder]]\nshort = \"off\"\npath = \"" +
 		w.dir("off") + "\"\nstate = \"disabled\"\n"
 	os.MkdirAll(filepath.Dir(w.h.Layout.FolderSettings()), 0o700)
 	os.WriteFile(w.h.Layout.FolderSettings(), []byte(toml), 0o600)

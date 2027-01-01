@@ -1,0 +1,8 @@
+nestbox 1.0.0
+  1.1.0 needs 'nestbox update'; last check 2026-12-31 09:00
+  last update: 0.9.0 to 1.0.0, 2026-12-30 08:00, asked for in entry/1
+    The time of a scheduled delivery is gone.
+  The service of web still runs 0.9.0, since it cannot restart: login invalid.
+Claude Code 2.1.352, channel latest
+  switching to 2.1.353: trying it in one folder first, done about 09:33; last check 2026-12-31 09:00
+  It lacks the time by which your login ends, so the day that Claude Code's text gives is used.

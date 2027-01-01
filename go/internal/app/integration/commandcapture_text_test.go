@@ -38,7 +38,7 @@ var (
 // specColumns are the columns each list must show, by command: each is in
 // the table's header.
 var specColumns = map[string][]string{
-	"inbox":   {"ID", "STATE", "FROM", "TO", "RECEIVED", "CLAIMED BY", "TEXT"},
+	"inbox":   {"ID", "STATE", "FROM", "TO", "RECEIVED", "SESSION", "TEXT"},
 	"blocked": {"ID", "FROM", "TO", "TIME", "REASON", "SIZE"},
 	"status":  {"FOLDER", "STATE", "SESSIONS", "LAST ACTIVE", "EVENTS", "REASON"},
 }
@@ -47,13 +47,12 @@ var specColumns = map[string][]string{
 // reference lists for each folder (the entry included) and for each of its
 // sessions; statusHostMembers those of the host.
 var (
-	statusFolderMembers = []string{"short", "state", "reason", "version", "pending_version", "sessions", "last_restart",
+	statusFolderMembers = []string{"folder", "state", "reason", "claude_version", "pending_version", "sessions", "last_restart",
 		"memory_mb", "logs_mb", "sandbox", "can_bypass_confirmation", "expires", "expiry_blocked", "hook_broken",
-		"needs_restart", "limited", "pending_action", "settings_rolled_back", "adding", "new_computer", "observed_at"}
+		"needs_restart", "other_account", "other_nestbox_version", "limited", "pending_action", "settings_rolled_back", "served_elsewhere", "adding", "new_computer", "not_read"}
 	statusSessionMembers = []string{"id", "address", "title", "activity", "last_signal_at"}
-	statusHostMembers    = []string{"schema", "name", "observed_at", "summary", "nestbox_version", "entry_sender_only",
-		"claude_update", "nestbox_update", "claude_code", "logins", "keeper", "backup", "long_claimed_messages",
-		"unread_messages", "blocked", "usage_recording", "link", "start_at_boot", "limits", "claude_logs_outside"}
+	statusHostMembers    = []string{"schema", "host", "observed_at", "zone", "summary", "nestbox", "claude_code", "keeper", "logins", "inbox", "extensions",
+		"changes", "folders", "events", "not_read", "usage", "backup", "install", "resources", "limits", "sources"}
 )
 
 // textRules holds a text output (not --json) to the rules above. term says
@@ -83,7 +82,8 @@ func textRules(c *decl.Command, args []string, term, wide bool, shown string) []
 			bad = append(bad, cutTimeHeads(c.List, shown)...)
 		}
 	}
-	if len(args) > 0 && (!term || wide) && !slices.Contains(args, "-q") {
+	full := len(args) > 0 && args[0] == "status" && slices.Contains(args, "-v") // which has another table
+	if len(args) > 0 && !full && (!term || wide) && !slices.Contains(args, "-q") {
 		name := args[0]
 		if heads, ok := specColumns[name]; ok && (len(args) == 1 || strings.HasPrefix(args[1], "-") || name == "status") {
 			bad = append(bad, missingHeads(heads, c, shown)...)
@@ -96,7 +96,7 @@ func textRules(c *decl.Command, args []string, term, wide bool, shown string) []
 // line, which is a hint line when it ends in a hint ("51 more keys at their
 // defaults; run ..."). A result line that ends in a hint stays a result line.
 var (
-	reHintLine  = regexp.MustCompile(`^(Next|What to do|When done|To answer one): `)
+	reHintLine  = regexp.MustCompile(`^(Next|What to do|When done|When one is done|To answer one): \S`)
 	reCountLine = regexp.MustCompile(`^(\d+|\.\.\. \d+) `)
 )
 
@@ -263,24 +263,24 @@ func missingHeads(heads []string, c *decl.Command, text string) []string {
 }
 
 // statusMembers lists the members the status reference names that a
-// status --json document lacks; a member there with its empty value counts.
+// status -v --json answer lacks; a member there with its empty value counts.
 func statusMembers(doc string) []string {
+	var host map[string]json.RawMessage
 	var d struct {
-		Host    map[string]json.RawMessage   `json:"host"`
 		Folders []map[string]json.RawMessage `json:"folders"`
 	}
-	if json.Unmarshal([]byte(doc), &d) != nil {
+	if json.Unmarshal([]byte(doc), &d) != nil || json.Unmarshal([]byte(doc), &host) != nil {
 		return []string{"the status JSON does not read"}
 	}
 	var bad []string
 	for _, m := range statusHostMembers {
-		if _, ok := d.Host[m]; !ok {
+		if _, ok := host[m]; !ok {
 			bad = append(bad, "the host has no member "+m)
 		}
 	}
 	for _, f := range d.Folders {
 		var short string
-		_ = json.Unmarshal(f["short"], &short)
+		_ = json.Unmarshal(f["folder"], &short)
 		for _, m := range statusFolderMembers {
 			if _, ok := f[m]; !ok {
 				bad = append(bad, fmt.Sprintf("folder %s has no member %s", short, m))
@@ -311,7 +311,7 @@ func TestTheTextRulesCatchWhatTheyAreMadeFor(t *testing.T) {
 	if got := leftovers("Set a to [\"x\"] for the host (now []) now.\nv: <nil>\n"); len(got) != 2 {
 		t.Errorf("the leftovers were not both found: %v", got)
 	}
-	if got := leftovers("  folder.subscribe = []\nSet a for the host from [] to [\"x\"] now.\nblacklist.flags: [] -> [\"--beta\"]\nweb  -  []  x\n"); len(got) != 0 {
+	if got := leftovers("  folder.deliver = []\nSet a for the host from [] to [\"x\"] now.\nblacklist.flags: [] -> [\"--beta\"]\nweb  -  []  x\n"); len(got) != 0 {
 		t.Errorf("an empty list as a value was found: %v", got)
 	}
 	if got := glued("Set x in f (a new file).\n+{\n+  \"x\": 1\n+} [y/N] y\n"); len(got) != 1 {
@@ -335,7 +335,7 @@ func TestTheTextRulesCatchWhatTheyAreMadeFor(t *testing.T) {
 		t.Errorf("a cut time header was not found: %v", got)
 	}
 	if got := missingHeads(specColumns["inbox"], nil, "ID  STATE  FROM  TO  RECEIVED  TEXT\nmsg-1  unread  a  b  c  d\n"); len(got) != 1 {
-		t.Errorf("the missing CLAIMED BY was not found: %v", got)
+		t.Errorf("the missing SESSION was not found: %v", got)
 	}
 	if !reMoreLine.MatchString("a\nmore: nestbox x --all\n") || reMoreLine.MatchString("no more: here\n") {
 		t.Errorf("the more: line rule")
@@ -362,7 +362,7 @@ func TestTheTextRulesCatchWhatTheyAreMadeFor(t *testing.T) {
 	if h := tableHeads(&decl.List{Columns: []decl.Column{{Head: "ID"}, {Head: "CODE"}}}, "ID  CODE\nevt-1  x\n"); h["ID"] != "ID  CODE" {
 		t.Errorf("the table header was not found: %v", h)
 	}
-	if got := statusMembers(`{"host":{},"folders":[{"short":"web","sessions":[{"id":"x"}]}]}`); len(got) < 3 {
+	if got := statusMembers(`{"host":"m","folders":[{"folder":"web","sessions":[{"id":"x"}]}]}`); len(got) < 3 {
 		t.Errorf("the missing status members were not found: %v", got)
 	}
 }

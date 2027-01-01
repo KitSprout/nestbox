@@ -8,29 +8,33 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/services"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
+	"nestbox/internal/proc"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
 
-const testExe = "/opt/claude/2.1.330/claude"
+const testExe = "/opt/claude/2.1.350/claude"
 
 // world stands in for what the online module meets: install's rows (the
 // setup_steps table), a busy source, extra environment for the launch spec,
 // and a listener for the trust refusals sent on.
 type world struct {
-	c            core.Core
-	setupDone    bool
-	noClaude     bool
-	env          []string
-	cwd          string
-	trustRefused []string
-	loginChecks  []core.LoginCheck
-	restartHeld  []string // folders a restart was asked for while held
-	runLogs      []core.ServiceRunLog
+	jobs          coretest.Jobs // those of the other modules
+	c             core.Core
+	setupDone     bool
+	noClaude      bool
+	env           []string
+	cwd           string
+	trustRefused  []string
+	loginChecks   []core.LoginCheck
+	accountChecks []string // the folders whose start asked for a login read
+	restartHeld   []string // folders a restart was asked for while held
+	runLogs       []services.RunLog
 }
 
 func (w *world) Name() string { return "world" }
@@ -41,10 +45,11 @@ func (w *world) Declare(d *decl.Decl) {
 }
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	_ = w.jobs.Start(c)
 	err := c.Tx(func(tx *store.Tx) error {
 		if !w.noClaude {
 			if _, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps VALUES (?, ?, 0)`, sysservice.ClaudeRow,
-				`{"version":"2.1.330","exe":"`+testExe+`"}`); err != nil {
+				`{"version":"2.1.350","exe":"`+testExe+`"}`); err != nil {
 				return err
 			}
 		}
@@ -65,13 +70,17 @@ func (w *world) Start(c core.Core) error {
 		}
 	}))
 	c.On(core.OnNotify(core.NotifyLoginCheck, core.Act, func(data any) {
-		w.loginChecks = append(w.loginChecks, data.(core.LoginCheck))
+		if lc := data.(core.LoginCheck); lc.Reason != core.ServiceStarted {
+			w.loginChecks = append(w.loginChecks, lc)
+		} else {
+			w.accountChecks = append(w.accountChecks, lc.Folder)
+		}
 	}))
 	c.On(core.OnNotify(core.NotifyRestartHeld, core.Act, func(data any) {
 		w.restartHeld = append(w.restartHeld, data.(string))
 	}))
-	c.On(core.OnNotify(core.NotifyServiceRunLog, core.Act, func(data any) {
-		w.runLogs = append(w.runLogs, data.(core.ServiceRunLog))
+	c.On(core.OnNotify(services.NotifyRunLog, core.Act, func(data any) {
+		w.runLogs = append(w.runLogs, data.(services.RunLog))
 	}))
 	c.On(core.OnNotify(core.NotifyTrustRefused, core.Act, func(data any) {
 		w.trustRefused = append(w.trustRefused, data.(string))
@@ -82,11 +91,13 @@ func (w *world) Start(c core.Core) error {
 // idle says every folder is idle (or busy) from the sessions source.
 func (w *world) idle(folders ...string) {
 	for _, f := range folders {
-		w.c.Publish(facts.SetBusy(facts.BusySessions, f, false))
+		w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), false))
 	}
 }
 
-func (w *world) busy(folder string) { w.c.Publish(facts.SetBusy(facts.BusySessions, folder, true)) }
+func (w *world) busy(folder string) {
+	w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(folder), true))
+}
 
 // netState is the probe's answer; proxy is the proxy the last probe was
 // given.
@@ -124,7 +135,7 @@ func newFixtureNet(t *testing.T, w *world, n *netState, extra ...Option) *fixtur
 	if w == nil {
 		w = &world{}
 	}
-	m := New(append([]Option{WithProbe(n.probe)}, extra...)...)
+	m := New(append([]Option{WithProbe(n.probe), noProcesses()}, extra...)...)
 	h := coretest.New(t, coretest.Options{Folders: []string{"a"}}, w, m)
 	w.idle(core.EntryFolder, "a")
 	h.Settle()
@@ -136,7 +147,9 @@ func (f *fixture) connect(folder string) {
 	f.h.Keeper.Output(folder, "·✔︎· Connected · box/"+folder+"\n", "")
 }
 
-func (f *fixture) verdict(folder string) facts.Verdict { return f.h.W.Facts().Online(folder) }
+func (f *fixture) verdict(folder string) facts.Verdict {
+	return f.h.W.Facts().Online(ipc.Folder(folder))
+}
 
 func (f *fixture) wantState(folder, state, reason string) {
 	f.t.Helper()
@@ -154,7 +167,7 @@ func (f *fixture) online(folder string) {
 }
 
 func (f *fixture) service(folder string) ipc.ServiceProc {
-	p, _ := f.h.W.Facts().Service(folder)
+	p, _ := f.h.W.Facts().Service(ipc.Folder(folder))
 	return p
 }
 
@@ -162,7 +175,7 @@ func (f *fixture) service(folder string) ipc.ServiceProc {
 func (f *fixture) sentFor(typ, folder string) []ipc.Message {
 	var out []ipc.Message
 	for _, m := range f.h.Keeper.Sent(typ) {
-		if m.Folder == folder {
+		if m.Service == ipc.Folder(folder) {
 			out = append(out, m)
 		}
 	}
@@ -182,12 +195,17 @@ func (f *fixture) open(code, folder string) []events.Event {
 func minutes(n int) time.Duration { return time.Duration(n) * time.Minute }
 
 // runLogsOf lists the debug-log reports of one folder.
-func (w *world) runLogsOf(folder string) []core.ServiceRunLog {
-	var out []core.ServiceRunLog
+func (w *world) runLogsOf(folder string) []services.RunLog {
+	var out []services.RunLog
 	for _, r := range w.runLogs {
 		if r.Folder == folder {
 			out = append(out, r)
 		}
 	}
 	return out
+}
+
+// noProcesses is a host without processes, so that a test reads none of the real one.
+func noProcesses() Option {
+	return WithProcesses(Processes{Proc: coretest.NewFakeProc(), Cwd: func(int) (string, error) { return "", proc.ErrNotFound }})
 }

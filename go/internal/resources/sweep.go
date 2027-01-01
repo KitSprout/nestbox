@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,9 +33,10 @@ type sweepIn struct {
 	TotalBytes int64
 	TotalPct   int
 	Retention  time.Duration
-	// Running are the folders whose service runs: its debug log stays open
+	// Held are the debug logs of the services that run or may run and of the sessions
+	// that nestbox opened: each stays open
 	// however long it was quiet.
-	Running map[string]bool
+	Held map[string]bool
 	// KeeperPID is the keeper's process, 0 without one.
 	KeeperPID int
 }
@@ -79,11 +81,20 @@ func (m *Module) sweep() {
 	if c := keyLogRetention.Get(set); !c.Off {
 		in.Retention = c.V
 	}
-	in.Running = map[string]bool{}
+	in.Held = map[string]bool{}
+	greeted := m.c.Facts().Keeper().Version != "" // the keeper has said what runs
 	for _, f := range append([]string{core.EntryFolder}, m.c.Facts().Folders()...) {
-		if sp, ok := m.c.Facts().Service(f); ok && sp.State == ipc.StateRunning {
-			in.Running[f] = true
+		switch sp, ok := m.c.Servers().State(f); {
+		case !ok && !greeted: // whether it runs is not known, nor with which launch spec
+			in.Held[in.Layout.ServiceDebugLog(ipc.Folder(f).Parts())] = true
+			in.Held[in.Layout.OlderServiceDebugLog(f)] = true
+		case ok && sp.State == ipc.StateRunning:
+			in.Held[m.c.Services().DebugLog(f)] = true
 		}
+	}
+	for _, s := range core.Opened(m.c).All() {
+		kind, name := ipc.Folder(s.Folder).Parts()
+		in.Held[in.Layout.SessionDebugLog(kind, name, s.Seq)] = true
 	}
 	m.pruneRecords(in.Retention)
 	m.sweeping = true
@@ -143,12 +154,19 @@ func ownSink(lay layout.Layout, path string) bool {
 	return path == lay.WardenLog() || path == lay.KeeperLog()
 }
 
+// logFiles are the files the caps are for: all under logs/ but the log of the
+// switches, which its own writer keeps to the last two conversions.
+func logFiles(lay layout.Layout) ([]logx.File, error) {
+	files, err := logx.ListFiles(lay.Logs())
+	return slices.DeleteFunc(files, func(f logx.File) bool { return f.Path == lay.SwitchLog() }), err
+}
+
 // rotateAndTrim keeps the log files within their caps: a file over the size
 // is rotated by copy and truncate (a process may keep it open), then the old
 // files go, then the oldest until the total is under its cap.
 func (o *sweepOut) rotateAndTrim(ctx context.Context, in sweepIn) {
 	lay := in.Layout
-	files, err := logx.ListFiles(lay.Logs())
+	files, err := logFiles(lay)
 	if err != nil {
 		o.Errors = append(o.Errors, err.Error())
 		return
@@ -167,14 +185,14 @@ func (o *sweepOut) rotateAndTrim(ctx context.Context, in sweepIn) {
 			rotated = true
 		}
 		if rotated {
-			if files, err = logx.ListFiles(lay.Logs()); err != nil {
+			if files, err = logFiles(lay); err != nil {
 				o.Errors = append(o.Errors, err.Error())
 				return
 			}
 		}
 	}
 	for i := range files {
-		files[i].Open = isOpen(lay, files[i], in.Now, in.Running)
+		files[i].Open = isOpen(lay, files[i], in.Now, in.Held)
 	}
 	lim := logx.Limits{Retention: in.Retention, TotalBytes: in.TotalBytes, PartitionPct: in.TotalPct}
 	if in.TotalPct > 0 {
@@ -183,61 +201,67 @@ func (o *sweepOut) rotateAndTrim(ctx context.Context, in sweepIn) {
 		}
 	}
 	plan := logx.PlanSweep(files, lim, in.Now)
-	sizes := map[string]int64{}
-	mods := map[string]time.Time{}
-	for _, f := range files {
-		sizes[f.Path], mods[f.Path] = f.Size, f.ModTime
-	}
-	for _, p := range plan.Delete {
+	for _, f := range plan.Delete {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := os.Remove(p); err != nil {
-			if !errors.Is(err, fs.ErrNotExist) {
-				o.Errors = append(o.Errors, err.Error())
-			}
-			continue
+		removed, err := logx.Remove(f)
+		if err != nil {
+			o.Errors = append(o.Errors, err.Error())
 		}
-		o.Deleted++
-		o.FreedBytes += sizes[p]
+		if removed {
+			o.Deleted++
+			o.FreedBytes += f.Size
+		}
 	}
-	for _, p := range plan.Empty {
-		if err := os.Truncate(p, 0); err != nil {
+	for _, f := range plan.Empty {
+		if err := logx.Empty(f); err != nil {
 			o.Errors = append(o.Errors, err.Error())
 			continue
 		}
-		// Emptying it is no write of its writer's: its time stays, so its
-		// age still says when the writer last wrote.
-		_ = os.Chtimes(p, mods[p], mods[p])
 		o.Emptied++
-		o.FreedBytes += sizes[p]
+		o.FreedBytes += f.Size
 	}
 	o.CapReached = plan.CapReached
+	removeEmptyFolders(lay.OlderServiceLogs(""))
+}
+
+// removeEmptyFolders deletes dir and the folders in it that hold nothing any more.
+// It goes through no link.
+func removeEmptyFolders(dir string) {
+	if fi, err := os.Lstat(filepath.Dir(dir)); err != nil || !fi.IsDir() {
+		return
+	}
+	var folders []string
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			folders = append(folders, p)
+		}
+		return nil
+	})
+	for _, p := range slices.Backward(folders) {
+		_ = os.Remove(p) // which fails for one that holds something
+	}
 }
 
 // isOpen says whether a process keeps the file open: nestbox's own live logs,
-// the debug logs under the services' folders written to a short while ago, and
+// the logs in the services' folders written to a short while ago, and
 // the debug log of every running service.
-func isOpen(lay layout.Layout, f logx.File, now time.Time, running map[string]bool) bool {
+func isOpen(lay layout.Layout, f logx.File, now time.Time, held map[string]bool) bool {
 	if ownSink(lay, f.Path) {
 		return true
 	}
-	if logx.IsRotated(f.Path) {
+	// What the runs of a service printed is written by nestbox, which keeps no such
+	// file open.
+	if logx.IsRotated(f.Path) || filepath.Base(f.Path) == filepath.Base(lay.ServiceLog("", "")) {
 		return false
 	}
-	if !strings.HasPrefix(f.Path, filepath.Join(lay.Logs(), "nests")+string(os.PathSeparator)) {
+	in := func(dir string) bool { return strings.HasPrefix(f.Path, dir+string(os.PathSeparator)) }
+	if !in(lay.ServiceLogs("", "")) && !in(lay.OlderServiceLogs("")) {
 		return false
-	}
-	if now.Sub(f.ModTime) < recentlyWritten {
-		return true
 	}
 	// A service's own debug log stays open as long as the service runs.
-	for folder := range running {
-		if f.Path == lay.NestDebugLog(folder) {
-			return true
-		}
-	}
-	return false
+	return now.Sub(f.ModTime) < recentlyWritten || held[f.Path]
 }
 
 // cleanFolder deletes the entries of dir, directly in it, whose own time is

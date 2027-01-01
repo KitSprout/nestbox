@@ -6,14 +6,17 @@
 package socket
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,7 +25,9 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
+	"nestbox/internal/core/opened"
 	"nestbox/internal/decl"
+	"nestbox/internal/fsx"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 )
@@ -43,11 +48,42 @@ type Caller struct {
 	// Why says, for a process that looks like a hook or a tool process
 	// but was not taken for one, which check it failed.
 	Why string
-	// Hand marks a hook of a session the user opened by hand: a
-	// Claude Code session above it, of this user, whose parent is no
-	// service the keeper holds and no process the keeper started. Its class stays other; Session and Event are
-	// set. Only its signals are taken, by their own subscribers.
+	// Partial: not all of its ancestors could be read, so a Claude Code among
+	// them may have been missed.
+	Partial bool
+	// Hand marks a hook or a tool process of a session the user opened by
+	// hand: a Claude Code session above it, of this user, whose parent is no
+	// service the keeper holds and no process the keeper started. Its class
+	// stays other; Session (and a hook's Event) are set. Only a hook's
+	// signals are taken, by their own subscribers, and a tool process's
+	// calls as the warden places the session, by Dir.
 	Hand bool
+	// Dir is the folder that the Claude Code process of a session opened by
+	// hand runs in as its tool process or a command it runs asks: Claude Code takes the process
+	// along when the session changes its folder. "" when it could not be read;
+	// Why says the reason then.
+	Dir string
+	// RunFolder and RunSession name, for a command that a session of a service
+	// runs, that service's folder and the session. They say who asks and give
+	// the command no right: its class stays other.
+	RunFolder, RunSession string
+	// RunHand names, for a command that a session opened by hand runs, that session
+	// as Session does for its tool process. RunUnknown says that the warden does not
+	// know yet whether a service is above it.
+	RunHand    string
+	RunUnknown bool
+	// Background marks a hook or a tool process of a session that nestbox opened in
+	// Claude Code's background: it is the folder's, but none of its service's.
+	Background bool
+}
+
+// Within is the session of a service that asks, by its tool or by a command that it runs; ""
+// for any other caller.
+func (c Caller) Within() string {
+	if c.Class == decl.ToolProcess && !c.Hand {
+		return c.Session
+	}
+	return c.RunSession
 }
 
 // String names the caller for logs and records.
@@ -59,9 +95,10 @@ func (c Caller) String() string {
 	return fmt.Sprintf("%s (pid %d)", c.Class, c.PID)
 }
 
-// Held tells whether the process pid that started at start is a service the
-// keeper holds, and its folder's short name.
-type Held func(pid int, start time.Time) (folder string, ok bool)
+// Held tells whether the process pid that started at start, a start named run
+// (proc.Info.Run; "" when not known), is a service the keeper holds, and its
+// folder's short name.
+type Held func(pid int, start time.Time, run string) (folder string, ok bool)
 
 // Classify decides a caller's class from its process and its ancestors
 // (self first) as seen by the warden running as uid:
@@ -71,24 +108,42 @@ type Held func(pid int, start time.Time) (folder string, ok bool)
 //     is a service the keeper holds;
 //   - a hook runs such a nestbox as "nestbox hook <event>"; above it, within
 //     the plugin's shell, a session whose parent is a held service;
+//   - the nearest Claude Code above either is its session, alone: one that a
+//     session of a service starts, as by a hook of the user's, is a session of
+//     its own;
 //   - a terminal command has no Claude Code process among its ancestors (an
 //     ancestor of the same user whose command line cannot be read may be
 //     Claude Code);
 //   - anything else is other, a nestbox command run by a session
 //     included.
 //
-// keeper is the keeper's pid (0: not known). A would-be hook or tool process
-// whose session's parent is a child of the keeper that the warden does
-// not hold yet (a service just started, its state not handled yet) gets
+// holder says of a pid whether it is the process that starts the services (nil: not
+// known), the keeper as a rule. A would-be hook or tool process
+// whose session's parent is a child of it that the warden does
+// not know yet (a service just started, its state not handled yet) gets
 // WhyServicesUnknown, as before the keeper's first message: it is asked to
 // come back, never taken for a session opened by hand.
 //
 // Every process a hook or a tool process is recognised by runs as uid, so a
 // process of another user can never pose as one.
-func Classify(chain []proc.Info, uid int, data string, held Held, keeper int) Caller {
-	c := Caller{Class: decl.Other}
+func Classify(chain []proc.Info, uid int, data string, held Held, holder func(pid int) bool) Caller {
+	c, _ := classify(chain, uid, data, above{held: held, holder: holder})
+	return c
+}
+
+// above is what is asked of the processes above a caller: whether one is a service
+// that is held or its holder, as for Classify, or a session that nestbox opened.
+type above struct {
+	held   Held
+	holder func(pid int) bool
+	opened *opened.Table
+}
+
+// classify is Classify, with the Claude Code process of the session opened by hand.
+func classify(chain []proc.Info, uid int, data string, up above) (c Caller, by proc.Info) {
+	c = Caller{Class: decl.Other}
 	if len(chain) == 0 {
-		return c
+		return c, by
 	}
 	self := chain[0]
 	c.PID, c.UID = self.PID, self.UID
@@ -98,10 +153,10 @@ func Classify(chain []proc.Info, uid int, data string, held Held, keeper int) Ca
 			limit = 3 // the hook: the plugin's shell may stand between
 			c.Event = event
 		}
-		folder, session, why := underService(chain, uid, limit, held, keeper)
-		if why == whyNoService && role == "hook" && session != "" {
+		folder, session, by, why := up.service(chain, uid, limit, true)
+		if why == whyNoService && session != "" {
 			c.Session, c.Hand, c.Why = session, true, why
-			return c
+			return c, by
 		}
 		if why == "" {
 			c.Folder, c.Session = folder, session
@@ -109,20 +164,28 @@ func Classify(chain []proc.Info, uid int, data string, held Held, keeper int) Ca
 			if role == "hook" {
 				c.Class = decl.Hook
 			}
-			return c
+			_, c.Background = up.opened.Of(by.PID, by.Start, by.Run)
+			return c, by
 		}
 		c.Why = why
 		c.Event = ""
 	}
 	for _, a := range chain[1:] {
 		if proc.MayBeClaude(a, uid) {
-			return c
+			f, session, by, why := up.service(chain, uid, len(chain), false)
+			switch {
+			case why == "":
+				c.RunFolder, c.RunSession = f, session
+			case by.PID != 0:
+				c.RunHand, c.RunUnknown = sessionID(by), why == WhyServicesUnknown
+			}
+			return c, by
 		}
 	}
 	if c.Why == "" {
 		c.Class = decl.Terminal
 	}
-	return c
+	return c, by
 }
 
 // nestboxRole returns "hook" with its event, or "mcp", when the process runs
@@ -132,7 +195,9 @@ func nestboxRole(p proc.Info, data string) (role, event string) {
 		return "", ""
 	}
 	versions := filepath.Join(data, "versions", "nestbox") + string(filepath.Separator)
-	exe := p.Exe
+	// Linux marks a file deleted since: a session can outlive the version that
+	// it was opened with.
+	exe := strings.TrimSuffix(p.Exe, " (deleted)")
 	if r, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = r
 	}
@@ -151,32 +216,38 @@ func nestboxRole(p proc.Info, data string) (role, event string) {
 	return "", ""
 }
 
-// underService finds, within limit levels above the caller, a Claude Code
+// service finds, within limit levels above the caller, a Claude Code
 // session whose parent is a held service, every process on the way
 // running as uid and each the parent of the one before it. When it finds a
-// session but no held service above it, it returns the session
+// session but no held service above it, it returns the session and its process
 // with whyNoService: one opened by hand; or with WhyServicesUnknown when the
-// session's parent is a child of the keeper (pid keeper, when not 0)
-// that is not held yet.
-func underService(chain []proc.Info, uid, limit int, held Held, keeper int) (folder, session, why string) {
+// session's parent is a child of the process that starts the services (holder)
+// that is not held yet. A session that nestbox opened has no service above it and is
+// known by its process, whatever that is a child of.
+//
+// With nearest the first Claude Code above the caller decides alone. Claude Code runs
+// its hooks and its tool servers, a subagent's too, from the session's own process, so
+// that no other one of the session's stands between. Without it, for a command, one that a
+// session started counts as part of what the session does.
+func (up above) service(chain []proc.Info, uid, limit int, nearest bool) (folder, session string, by proc.Info, why string) {
 	hand := ""
-	for i := 1; i < len(chain) && i <= limit; i++ {
+	for i := 1; i < len(chain) && i <= limit && !(nearest && hand != ""); i++ {
 		p := chain[i]
 		if p.UID != uid {
-			return "", "", "an ancestor runs as another user"
+			return "", "", by, "an ancestor runs as another user"
 		}
 		if chain[i-1].PPID != p.PID {
-			return "", "", "an ancestor is not the parent of the process below it"
+			return "", "", by, "an ancestor is not the parent of the process below it"
 		}
 		if !proc.IsClaude(p) {
 			continue
 		}
-		id := proc.BackendID(p.Args)
-		if id == "" {
-			id = "pid:" + strconv.Itoa(p.PID)
-		}
+		id := sessionID(p)
 		if hand == "" {
-			hand = id
+			hand, by = id, p
+		}
+		if s, ok := up.opened.Of(p.PID, p.Start, p.Run); ok {
+			return s.Folder, s.ID, p, ""
 		}
 		if i+1 >= len(chain) {
 			continue
@@ -185,16 +256,24 @@ func underService(chain []proc.Info, uid, limit int, held Held, keeper int) (fol
 		if srv.UID != uid || p.PPID != srv.PID {
 			continue
 		}
-		if held != nil {
-			if f, ok := held(srv.PID, srv.Start); ok {
-				return f, id, ""
+		if up.held != nil {
+			if f, ok := up.held(srv.PID, srv.Start, srv.Run); ok {
+				return f, id, p, ""
 			}
 		}
-		if keeper > 0 && srv.PPID == keeper {
-			return "", id, WhyServicesUnknown
+		if up.holder != nil && up.holder(srv.PPID) {
+			return "", id, p, WhyServicesUnknown
 		}
 	}
-	return "", hand, whyNoService
+	return "", hand, by, whyNoService
+}
+
+// sessionID is how the session of a Claude Code process is named.
+func sessionID(p proc.Info) string {
+	if id := proc.BackendID(p.Args); id != "" {
+		return id
+	}
+	return "pid:" + strconv.Itoa(p.PID)
 }
 
 // whyNoService: a would-be hook or tool process with no service the warden
@@ -208,21 +287,92 @@ const whyNoService = "no held service above its session"
 const WhyServicesUnknown = "the warden does not know the keeper's services yet"
 
 // Identify reads the caller's process and ancestors and classifies them
-// (keeper as for Classify).
+// (holder as for Classify).
 // ready, when not nil, says whether the warden knows the keeper's services; a
 // would-be hook or tool process found under none while it does not gets
-// WhyServicesUnknown.
-func Identify(p proc.Proc, pid, uid int, data string, held Held, keeper int, ready func() bool) Caller {
+// WhyServicesUnknown. cwd reads the folder a process runs in.
+func Identify(p proc.Proc, pid, uid int, data string, held Held, holder func(pid int) bool, ready func() bool, cwd func(pid int) (string, error)) Caller {
+	c, _ := identify(p, pid, uid, data, above{held: held, holder: holder}, ready, cwd)
+	return c
+}
+
+// identify is Identify, with the Claude Code process of the session opened by hand.
+func identify(p proc.Proc, pid, uid int, data string, up above, ready func() bool, cwd func(pid int) (string, error)) (Caller, proc.Info) {
 	self, err := p.Get(pid)
 	if err != nil {
-		return Caller{Class: decl.Other, PID: pid, UID: uid, Why: "its process could not be read"}
+		return Caller{Class: decl.Other, PID: pid, UID: uid, Why: "its process could not be read"}, proc.Info{}
 	}
-	anc, _ := proc.Ancestors(p, pid)
-	c := Classify(append([]proc.Info{self}, anc...), uid, data, held, keeper)
+	anc, err := proc.Ancestors(p, pid)
+	c, by := classify(append([]proc.Info{self}, anc...), uid, data, up)
+	c.Partial = err != nil
 	if c.Why == whyNoService && ready != nil && !ready() {
 		c.Why = WhyServicesUnknown
 	}
-	return c
+	c.RunUnknown = c.RunUnknown || c.RunHand != "" && ready != nil && !ready()
+	if c.Hand && c.Event == "" && c.Why == whyNoService || c.RunHand != "" && !c.RunUnknown {
+		if c.Dir, err = folderOf(p, by, cwd); err != nil {
+			c.Dir, c.Why = "", "the folder its session runs in could not be read: "+err.Error()
+		}
+	}
+	return c, by
+}
+
+// openingWait is how long a request is held while nestbox opens a session that the
+// caller may be of: as long as the hook of a session's start waits for its answer.
+// Who gives up before hears nothing; the signal of a hook is then read from the spool.
+const openingWait = api.HookTimeoutSessionStart - 2*time.Second
+
+// identify identifies who sent a request. The first hooks of a session that nestbox is
+// opening, and its tool process, can come before the session is known. What may be one of
+// these is held here, on its own connection, and not taken for a session opened by
+// hand; past openingWait it is asked to come back.
+func (s *Server) identify(pid, uid int) Caller {
+	up := above{held: s.o.Held, holder: s.o.Holder, opened: s.o.Opened}
+	var limit clock.Timer
+	for {
+		opening, changed := s.o.Opened.Opening("")
+		c, by := identify(s.o.Proc, pid, uid, s.o.Data, up, s.o.Ready, s.o.Cwd)
+		if !opening || !c.Hand || c.Why == WhyServicesUnknown {
+			return c
+		}
+		if dir, err := folderOf(s.o.Proc, by, s.o.Cwd); err == nil {
+			if real, err := fsx.RealPath(dir); err == nil {
+				dir = real
+			}
+			// Where the table is another one by now, c is of the one before: look again.
+			if here, now := s.o.Opened.Opening(dir); !here && now == changed {
+				return c
+			}
+		}
+		if limit == nil {
+			limit = s.o.Clock.NewTimer(openingWait)
+			defer limit.Stop()
+		}
+		select {
+		case <-changed:
+		case <-limit.C():
+			c.Hand, c.Why = false, WhyServicesUnknown
+			return c
+		case <-s.stop:
+			return c
+		}
+	}
+}
+
+// folderOf is the folder the process i runs in. One that is deleted counts as
+// not read, and so does that of a process that has i's id since.
+func folderOf(p proc.Proc, i proc.Info, cwd func(pid int) (string, error)) (string, error) {
+	dir, err := cwd(i.PID)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return "", errors.New("it is no longer there")
+	}
+	if now, err := p.Get(i.PID); err != nil || now.Ended || !now.Is(i.Start, i.Run) {
+		return "", errors.New("the session has ended")
+	}
+	return dir, nil
 }
 
 // Handler takes one request; it calls reply exactly once, maybe later and
@@ -237,9 +387,11 @@ type Options struct {
 	// Held is read on the connections' goroutines; it must be safe for
 	// concurrent use.
 	Held Held
-	// Keeper is the keeper's pid, the parent of every service it starts; 0:
-	// not known.
-	Keeper int
+	// Holder says of a pid whether it is a process that starts the services, the
+	// parent of each; nil: not known. Read like Held.
+	Holder func(pid int) bool
+	// Opened are the sessions that nestbox opened; nil: none.
+	Opened *opened.Table
 	// Ready says whether the warden knows the keeper's services yet (see
 	// Identify); nil: always. Read like Held.
 	Ready func() bool
@@ -251,17 +403,29 @@ type Options struct {
 	// Peer identifies the process at the other end of a connection; nil
 	// uses the operating system (tests give their own).
 	Peer func(c net.Conn) (pid, uid int, err error)
+	// Cwd reads the folder a process runs in, on the connection's goroutine;
+	// nil uses the operating system.
+	Cwd func(pid int) (string, error)
+	// Public gives an answer the form its request asks for, on the connection's
+	// goroutine; nil: it is written as given.
+	Public func(api.Request, api.Response) api.Response
 }
 
 // Server is the listening socket.
 type Server struct {
 	o    Options
 	ln   net.Listener
+	path string
+	file os.FileInfo // the socket's own file at path, by which it is known at the end
 	wg   sync.WaitGroup
 	mu   sync.Mutex
 	open map[net.Conn]bool
 	stop chan struct{}
 	once sync.Once
+	// unwritten counts the answers given and not written yet; written is
+	// closed when there are none, for who waits (Written).
+	unwritten int
+	written   chan struct{}
 }
 
 // Listen opens the socket at path, readable and writable by its owner only;
@@ -270,21 +434,30 @@ func Listen(path string, o Options) (*Server, error) {
 	if o.Peer == nil {
 		o.Peer = peerCred
 	}
+	if o.Cwd == nil {
+		o.Cwd = proc.Cwd
+	}
 	if o.Clock == nil {
 		o.Clock = clock.Real()
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	ln, err := net.Listen("unix", path)
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
+	file, err := os.Lstat(path)
+	if err == nil {
+		err = os.Chmod(path, 0o600)
+	}
+	if err != nil {
 		ln.Close()
 		return nil, err
 	}
-	return &Server{o: o, ln: ln, open: map[net.Conn]bool{}, stop: make(chan struct{})}, nil
+	// By itself it would delete whatever is at path when it closes; Close does.
+	ln.SetUnlinkOnClose(false)
+	return &Server{o: o, ln: ln, path: path, file: file, open: map[net.Conn]bool{}, stop: make(chan struct{})}, nil
 }
 
 func peerCred(c net.Conn) (int, int, error) {
@@ -357,9 +530,17 @@ func acceptFailure(err error) string {
 	return fmt.Sprintf("%T", err)
 }
 
-// Close stops listening and ends the open connections.
+// Close stops listening and ends the open connections. The socket's file goes
+// with it, unless another warden has put its own in its place: one can end
+// after the next has begun. It is looked at while this one still listens, as
+// nothing else gets its file's number until then.
 func (s *Server) Close() error {
-	s.once.Do(func() { close(s.stop) })
+	s.once.Do(func() {
+		close(s.stop)
+		if now, err := os.Lstat(s.path); err == nil && os.SameFile(now, s.file) {
+			_ = os.Remove(s.path)
+		}
+	})
 	err := s.ln.Close()
 	s.mu.Lock()
 	for c := range s.open {
@@ -394,33 +575,124 @@ func (s *Server) serveConn(conn net.Conn, h Handler) {
 			Message: "nestbox answers only its own user."}))
 		return
 	}
+	in := bufio.NewReader(conn)
 	for {
 		var req api.Request
-		if err := api.ReadMessage(conn, &req); err != nil {
+		if err := api.ReadMessage(in, &req); err != nil {
 			if !errors.Is(err, io.EOF) {
 				api.WriteMessage(conn, api.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage,
 					Message: "The request could not be read."}))
 			}
 			return
 		}
-		caller := Identify(s.o.Proc, pid, uid, s.o.Data, s.o.Held, s.o.Keeper, s.o.Ready)
-		done := make(chan api.Response, 1)
-		h(caller, req, func(r api.Response) { done <- r })
+		caller := s.identify(pid, uid)
+		a := &answer{s: s, given: make(chan api.Response, 1)}
+		h(caller, req, a.give)
+		// A caller that goes before its answer comes, which can be days for a request that is
+		// held, takes the connection along. It sends nothing more until then, so what is read
+		// here is the beginning of its next request.
+		ended := make(chan error, 1)
+		go func() { _, err := in.Peek(1); ended <- err }()
+		var err error
 		select {
-		case r := <-done:
-			err := api.WriteMessage(conn, r)
-			if errors.Is(err, api.ErrTooLarge) { // nothing was written yet
-				s.o.Log.WarnErr("core.socket", logx.Code(err, api.CodeTooLarge), "an answer was too large to send", "op", req.Op)
-				err = api.WriteMessage(conn, api.Fail(&api.Error{Code: api.CodeTooLarge, Exit: api.ExitError,
-					Message: fmt.Sprintf("The answer is over the %d MiB nestbox gives at once.", api.MaxMessage>>20),
-					Where:   "Ask for less of it, with --since or --limit where the command has them."}))
-			}
-			if err != nil {
+		case r := <-a.given:
+			if s.write(conn, req, r) != nil {
 				return
+			}
+			select {
+			case err = <-ended:
+			case <-s.stop:
+				return
+			}
+		case err = <-ended:
+			if err == nil { // it did not wait for the answer to begin the next request
+				select {
+				case r := <-a.given:
+					err = s.write(conn, req, r)
+				case <-s.stop:
+					return
+				}
 			}
 		case <-s.stop:
 			return
 		}
+		if err != nil {
+			a.drop()
+			return
+		}
+	}
+}
+
+// answer is the answer to one request, until the caller is gone.
+type answer struct {
+	s     *Server
+	mu    sync.Mutex
+	gone  bool
+	given chan api.Response
+}
+
+func (a *answer) give(r api.Response) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.gone {
+		a.s.given(1)
+		a.given <- r
+	}
+}
+
+// drop has an answer that comes from now on, or that nobody wrote, not be waited for.
+func (a *answer) drop() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.gone = true
+	select {
+	case <-a.given:
+		a.s.given(-1)
+	default:
+	}
+}
+
+// write writes the answer r to req, or that it is too large.
+func (s *Server) write(conn net.Conn, req api.Request, r api.Response) error {
+	defer s.given(-1)
+	if s.o.Public != nil {
+		r = s.o.Public(req, r)
+	}
+	err := api.WriteMessage(conn, r)
+	if errors.Is(err, api.ErrTooLarge) { // nothing was written yet
+		s.o.Log.WarnErr("core.socket", logx.Code(err, api.CodeTooLarge), "an answer was too large to send", "op", req.Op)
+		err = api.WriteMessage(conn, api.Fail(&api.Error{Code: api.CodeTooLarge, Exit: api.ExitError,
+			Message: fmt.Sprintf("The answer is over the %d MiB nestbox gives at once.", api.MaxMessage>>20),
+			Where:   "Ask for less of it, with --since or --limit where the command has them."}))
+	}
+	return err
+}
+
+// given counts an answer given (1) or written (-1).
+func (s *Server) given(d int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unwritten += d; s.unwritten == 0 && s.written != nil {
+		close(s.written)
+		s.written = nil
+	}
+}
+
+// Written waits until every answer given so far is written, or ctx ends.
+func (s *Server) Written(ctx context.Context) {
+	s.mu.Lock()
+	if s.unwritten == 0 {
+		s.mu.Unlock()
+		return
+	}
+	if s.written == nil {
+		s.written = make(chan struct{})
+	}
+	written := s.written
+	s.mu.Unlock()
+	select {
+	case <-written:
+	case <-ctx.Done():
 	}
 }
 
@@ -430,7 +702,9 @@ type SpooledAncestor struct {
 	PID       int
 	PPID      int
 	Start     time.Time
+	Run       string // the name of the start (proc.Info.Run); "" where none was recorded
 	BackendID string
+	Claude    bool // it is Claude Code; no ancestor says so in the spool of an earlier version
 }
 
 // Spooled is a hook signal read back from the spool.
@@ -442,16 +716,24 @@ type Spooled struct {
 	Ancestors []SpooledAncestor
 }
 
+// MayBeSession reports whether the hook that recorded these ancestors can have run in the
+// i-th: the nearest Claude Code alone; any, where none is marked as one, as an earlier
+// version recorded them.
+func MayBeSession(anc []SpooledAncestor, i int) bool {
+	nearest := slices.IndexFunc(anc, func(a SpooledAncestor) bool { return a.Claude })
+	return nearest < 0 || i == nearest
+}
+
 // PlaceSpooled finds the session among a spooled signal's recorded
 // ancestors whose parent is a held service, as the caller check does for a
 // live hook; "" when there is none.
 func PlaceSpooled(anc []SpooledAncestor, held Held) (folder, session string) {
 	for i := 0; i+1 < len(anc); i++ {
 		c, srv := anc[i], anc[i+1]
-		if c.PPID != srv.PID {
+		if !MayBeSession(anc, i) || c.PPID != srv.PID {
 			continue
 		}
-		f, ok := held(srv.PID, srv.Start)
+		f, ok := held(srv.PID, srv.Start, srv.Run)
 		if !ok {
 			continue
 		}
@@ -462,6 +744,17 @@ func PlaceSpooled(anc []SpooledAncestor, held Held) (folder, session string) {
 		return f, id
 	}
 	return "", ""
+}
+
+// PlaceOpened is PlaceSpooled for a session that nestbox opened, which has no service
+// above it: the nearest of the recorded ancestors that is the process of one.
+func PlaceOpened(anc []SpooledAncestor, t *opened.Table) (s opened.Session, ok bool) {
+	for i, a := range anc {
+		if s, ok = t.Of(a.PID, a.Start, ""); ok && MayBeSession(anc, i) {
+			return s, true
+		}
+	}
+	return opened.Session{}, false
 }
 
 // SignalIDs are the ids of the latest hook signals taken, oldest first, to

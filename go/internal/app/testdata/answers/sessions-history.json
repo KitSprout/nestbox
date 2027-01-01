@@ -1,0 +1,45 @@
+{
+  "schema": 3,
+  "host": "studio",
+  "total": 2,
+  "truncated": false,
+  "not_read": [],
+  "of_other_accounts": 1,
+  "rows": [
+    {
+      "read_at": "2026-12-31T09:30:00Z",
+      "address": "studio/web/1",
+      "title": null,
+      "state": "active",
+      "activity": "working",
+      "model": "claude-opus-5",
+      "context": {
+        "used_tokens": 102000,
+        "percent": 51,
+        "cache_expires_at": "2026-12-31T10:29:00Z",
+        "not_read": []
+      },
+      "not_read": []
+    },
+    {
+      "read_at": "2026-12-31T09:20:00Z",
+      "address": "studio/web/2",
+      "title": "web/2 hello",
+      "state": "ended",
+      "activity": null,
+      "model": "a-new-model",
+      "context": {
+        "used_tokens": 45000,
+        "percent": null,
+        "cache_expires_at": null,
+        "not_read": [
+          "percent"
+        ]
+      },
+      "not_read": []
+    }
+  ],
+  "recording": {
+    "on": true
+  }
+}

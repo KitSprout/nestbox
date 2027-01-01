@@ -12,11 +12,11 @@ import (
 	"nestbox/internal/coretest"
 )
 
-func TestASettingFromASessionIsStatedWithItsOldAndNewValueTargetAndTiming(t *testing.T) {
+func TestASettingFromASessionIsStatedAsAtATerminal(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting, map[string]string{"key": "update.claude", "value": "off"}))
-	if p.Statement != "Set update.claude from auto to off for the host now." {
+	if p.Statement != "Set update.claude to off now (currently auto)?" {
 		t.Errorf("statement %q", p.Statement)
 	}
 	rec := w.record(p.ID)
@@ -49,7 +49,7 @@ func TestASettingSetAtTheTerminalIsAQuestionOfOneLineAndItsResultSaysTheNewValue
 	if st := w.confirmByCode(p); st.Outcome != "blacklist.flags is [--beta]." {
 		t.Errorf("outcome %q", st.Outcome)
 	}
-	a := w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "1d"}))
+	a := w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "usage.interval", Value: "1d"}))
 	if !a.AppliedAtOnce || a.Outcome != "usage.interval is 1d." {
 		t.Errorf("applied at once: %+v", a)
 	}
@@ -84,7 +84,7 @@ func TestTheAnswerToAChangedSettingEndsWithWhatItsModuleSaysOfIt(t *testing.T) {
 		}
 		return map[string]string{"usage.interval": "Read once a day.", "folder.peer_messages web": "Its messages are data."}[strings.TrimSpace(key+" "+folder)]
 	}
-	a := w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "1d"}))
+	a := w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "usage.interval", Value: "1d"}))
 	if a.Outcome != "usage.interval is 1d. Read once a day." {
 		t.Errorf("one setting: %q", a.Outcome)
 	}
@@ -93,7 +93,7 @@ func TestTheAnswerToAChangedSettingEndsWithWhatItsModuleSaysOfIt(t *testing.T) {
 func TestTheModulesAreAskedOfTheEntrysSettingWhenTheEntryIsNamedAsAFolder(t *testing.T) {
 	w := newWorld(t, "")
 	w.o.says = func(key, folder string) string { return "Asked of " + strings.TrimSpace(key+" "+folder) + "." }
-	a := w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "folder.peer_messages", Folder: core.EntryFolder, Value: "off"}))
+	a := w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "folder.peer_messages", Folder: core.EntryFolder, Value: "off"}))
 	if !a.AppliedAtOnce {
 		a.Outcome = w.confirmByCode(a).Outcome
 	}
@@ -108,7 +108,7 @@ func TestWhatTheModulesSayOfSeveralSettingsNamesTheFolders(t *testing.T) {
 		return map[string]string{"usage.interval": "Read often.", "folder.peer_messages web": "Its messages are data.",
 			"entry.peer_messages": "Its messages are data."}[strings.TrimSpace(key+" "+folder)]
 	}
-	r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "usage.interval", Value: "20m", Old: was("")},
+	r, p := w.save(edits{Keys: []keyEdit{{Key: "usage.interval", Value: "20m", Old: was("")},
 		{Key: "folder.peer_messages", Folder: "web", Value: "off", Old: was("")},
 		{Key: "entry.peer_messages", Value: "off", Old: was("")}}})
 	if !r.OK {

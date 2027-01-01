@@ -44,6 +44,7 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 	var dry bool
 	var allow listFlag
 	fs.StringVar(&c.Exe, "nestbox", "", "the nestbox executable under test, by its full path (required)")
+	fs.StringVar(&c.From, "from", "", "an older nestbox executable, by its full path: it is installed first and updated to the one under test")
 	fs.StringVar(&c.Root, "root", "", "the run's new folder, /tmp/nblive-<letters and digits> (default: a new random name)")
 	fs.StringVar(&c.HostName, "host", "nb-live", "the instance's host name")
 	fs.StringVar(&c.Capture, "capture", "", "the capture file (default: livecheck-<time>.txt in the current folder)")

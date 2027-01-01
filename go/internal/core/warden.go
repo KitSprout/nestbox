@@ -1,11 +1,15 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"runtime"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -13,9 +17,20 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/holds"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/installed"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/keeperlink"
+	"nestbox/internal/core/launchspec"
+	"nestbox/internal/core/loop"
+	"nestbox/internal/core/opened"
+	"nestbox/internal/core/reach"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/reportdoc"
+	"nestbox/internal/core/requests"
+	"nestbox/internal/core/serverholder"
+	"nestbox/internal/core/services"
 	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/core/socket"
 	"nestbox/internal/core/statusdoc"
@@ -48,14 +63,30 @@ type Options struct {
 	// keeper (KeeperPID); nil uses the system's.
 	Proc      proc.Proc
 	KeeperPID int
+	// ServerHolder holds the servers of some folders in the keeper's place; nil: of
+	// none.
+	ServerHolder serverholder.Other
 	// Socket serves the local socket at the layout's path.
 	Socket bool
+	// Passed is called when the stored data can no longer go back to what it was
+	// before a conversion: the new version has passed, or the switch has ended.
+	// It may be called more than once.
+	Passed func()
+	// WaysOut says what the user can do about a database that a later version wrote; nil:
+	// nothing is said.
+	WaysOut func(*store.NewerError) string
+	// BeforeSocket is called once with the settings in force, before the first
+	// answer to anybody: the stored data stays as it is by then.
+	BeforeSocket func(*settings.Set)
 	// UID is the user the warden runs as; callers of another user are
 	// refused.
 	UID int
 	// InlineWorkers runs workers as messages of the loop, for component
 	// tests that run the loop until it is quiet.
 	InlineWorkers bool
+	// InlineTakes, with InlineWorkers, is how long the worker of a name takes on
+	// the warden's clock; nil, or 0, is no time.
+	InlineTakes func(name string) time.Duration
 	// PluginProtocol is the current plugin protocol the warden serves; zero
 	// takes the program's own (tests set a later one to see requests of an
 	// older plugin).
@@ -77,6 +108,9 @@ type Options struct {
 	// request to the keeper, and the wait before a silent keeper is ended);
 	// zero or less means 1. Only a test build sets it.
 	TimerScale float64
+	// Told, when set, hears of each change of a service's fact that a
+	// subscriber is given, with the module that subscribed, for the tests.
+	Told func(module string, c facts.Change)
 }
 
 // KeeperLink sends messages to the keeper.
@@ -86,41 +120,39 @@ type KeeperLink interface {
 
 // Warden is the warden's core: its loop and everything the loop owns.
 type Warden struct {
-	o      Options
-	clk    clock.Clock
-	log    *logx.Logger
-	mods   []Module
-	decls  []*decl.Decl
-	reg    *settings.Registry
-	inline bool
-	env    layout.Env
-	plugin int    // the current plugin protocol
-	host   string // the host's name, read once at the start
+	o     Options
+	clk   clock.Clock
+	log   *logx.Logger
+	mods  []Module
+	decls []*decl.Decl
+	reg   *settings.Registry
+	env   layout.Env
+	host  string // the host's name, read once at the start
 
-	q *queue
+	loop *loop.Loop
 	// exiting is set when a module asked the warden to end; exitCh wakes
 	// Run. Only the loop writes exiting.
 	exiting bool
 	exitCh  chan struct{}
-	// timers are the armed timers in no order: they are a few dozen, and which
-	// comes first changes when the host sleeps, a time only some of them count.
-	timers     []*Timer
-	clockTimer clock.Timer
-	seq        uint64
-	started    bool
-	closed     bool
+	seq     uint64 // of the subscriptions
+	started bool
+	closed  bool
 
-	db        *store.DB
-	ev        *events.Store
-	newer     *store.NewerError // set: the database is for a newer reader; nothing is managed
-	older     *store.OlderError // set: an earlier build wrote the database under other names; nothing is managed
-	set       *settings.Set
-	files     settingsfile.Files // nestbox's settings files, read against reg
-	facts     *facts.Table
-	factOwner map[facts.Fact]string // the module that writes each fact
-	ops       map[string]decl.Op
-	tools     map[string]decl.Tool
-	routes    map[string]Handler
+	db      *store.DB
+	ev      *events.Store
+	newer   *store.NewerError // set: the database is for a newer reader; nothing is managed
+	waysOut string            // beside newer: what the user can do
+	older   *store.OlderError // set: the stored data is of an earlier form, or lost with copies that cannot be read; nothing is managed
+	set     *settings.Set
+	// read: the settings files gave a reading at some time; unread: they gave none
+	// since the start, so set is the defaults and nothing is changed by them.
+	read, unread bool
+	files        settingsfile.Files // nestbox's settings files, read against reg
+	facts        *facts.Table
+	factOwner    map[facts.Fact]string      // the module that writes each fact
+	changeKinds  map[string]decl.ChangeKind // by name
+	forms        map[string]decl.Command    // the commands whose answers have a public form, by operation
+	router       *requests.Router
 
 	signalSubs     map[string][]subscriber[func(Signal)]
 	handSubs       map[string][]subscriber[func(Signal)] // signals of sessions opened by hand
@@ -128,30 +160,40 @@ type Warden struct {
 	factSubs       map[facts.Fact][]subscriber[func(facts.Change)]
 	notifySubs     map[string][]subscriber[func(any)]
 	keeperSubs     []func(ipc.Message)
-	updateSubs     []subscriber[func(*UpdateRequest)]
-	idleFns        map[string]func(string, []byte)
-	specParts      []SpecContributor
+	specs          launchspec.Builder
+	startInputs    []func(done func()) bool
+	jobs           jobs.Book
 	statusParts    []statusdoc.Part
 	textParts      []hooktext.Contributor
 	gates          []helloGate
 	hello          helloState
 	impactParts    []ImpactContributor
-	settingParts   []func(key, folder string) string
+	settingParts   []settingPart
+	unshown        Unshown
+	turnTeller     func(folder string, opened bool) bool
+	nextSettings   []func(next *settings.Set, keys []string) (string, error)
+	settingChecks  []func(key, folder, was, now string) error
+	lists          change.Lists
+	listsBy        string // the module that contributed it
 	keepSink       KeepSink
-	sessionReader  func(tx *store.Tx) ([]SessionRecord, error)
-	folderReader   func(tx *store.Tx) (FolderRecords, error)
-	accountReader  func(tx *store.Tx) ([]AccountRead, error)
+	between        []betweenPart   // whether a restart has something to do while the service is stopped
+	readers        records.Readers // of what one module keeps and others need
+	extensions     installed.Extensions
+	ways           []reach.Way // into the sessions, and the inbox that goes by them
+	inbox          reach.Inbox
 	reportParts    []reportdoc.Contributor
 	reportAccounts func() reportdoc.Accounts
-	tokenCounter   func(from, to time.Time) Count
+	tokenCounter   func(from, to time.Time) reportdoc.Count
 
-	subscriptionReader func(tx *store.Tx, session string) ([]any, error)
-	talkReader         func(tx *store.Tx, folder string) ([]Talk, error)
-	lineTaker          func(folder, mode string) bool
-
-	holds  map[string]map[holdKey]time.Time // folder -> holds
-	waits  map[string][]whenidle.Wait       // folder -> waiting actions
+	kinds  decl.ServiceKinds
+	holds  *holds.Desk // and what waits for a service to be idle
 	keeper keeperState
+	lines  keeperlink.Lines // of the channels, on their way to the loop
+	// servers is who holds the folders' servers, and how they are asked.
+	servers *serverholder.Desk
+	book    *services.Book // the record of each service
+	// serviceLogs writes the log of each service.
+	serviceLogs *services.Log
 
 	changes *change.Service
 
@@ -165,10 +207,14 @@ type Warden struct {
 	// held is the services the keeper holds by pid, kept current by the loop
 	// and read by the socket's connections and the spool's replay.
 	held atomic.Pointer[map[int]heldService]
+	// opened are the sessions that nestbox opened in Claude Code's background, which
+	// the same two read; the module that opens them writes it.
+	opened     *opened.Table
+	opener     func(opened.Request, func(opened.Session, error))
+	openedBook opened.Book
 
 	sock       *socket.Server
 	sockCancel context.CancelFunc
-	refusals   map[string]time.Time // op|reason -> last logged
 	stateDirty bool
 }
 
@@ -180,17 +226,14 @@ func New(o Options, mods ...Module) (*Warden, error) {
 	if o.Proc == nil {
 		o.Proc = proc.System()
 	}
-	w := &Warden{o: o, clk: o.Clock, log: o.Log.WithComp("core"), mods: mods, inline: o.InlineWorkers,
-		q: newQueue(), exitCh: make(chan struct{}), facts: facts.NewTable(), ops: map[string]decl.Op{}, tools: map[string]decl.Tool{},
-		routes: map[string]Handler{}, signalSubs: map[string][]subscriber[func(Signal)]{},
-		handSubs: map[string][]subscriber[func(Signal)]{},
-		factSubs: map[facts.Fact][]subscriber[func(facts.Change)]{}, factOwner: map[facts.Fact]string{}, notifySubs: map[string][]subscriber[func(any)]{},
-		idleFns: map[string]func(string, []byte){}, holds: map[string]map[holdKey]time.Time{},
-		waits: map[string][]whenidle.Wait{}, refusals: map[string]time.Time{}, signalIDs: socket.NewSignalIDs(signalIDsKept)}
-	w.plugin = o.PluginProtocol
-	if w.plugin == 0 {
-		w.plugin = api.PluginProtocol
-	}
+	w := &Warden{o: o, clk: o.Clock, log: o.Log.WithComp("core"), mods: mods,
+		exitCh: make(chan struct{}), facts: facts.NewTable(), changeKinds: map[string]decl.ChangeKind{},
+		signalSubs: map[string][]subscriber[func(Signal)]{},
+		handSubs:   map[string][]subscriber[func(Signal)]{},
+		factSubs:   map[facts.Fact][]subscriber[func(facts.Change)]{}, factOwner: map[facts.Fact]string{}, notifySubs: map[string][]subscriber[func(any)]{},
+		signalIDs: socket.NewSignalIDs(signalIDsKept), opened: opened.NewTable()}
+	w.loop = loop.New(loop.Options{Clock: o.Clock, Log: w.log, Inline: o.InlineWorkers, InlineTakes: o.InlineTakes, After: w.afterIteration})
+	w.holds = holds.New(holdsWarden{w})
 	w.env = o.Env
 	if w.env == 0 {
 		w.env, _ = layout.ForGOOS(runtime.GOOS)
@@ -200,13 +243,12 @@ func New(o Options, mods ...Module) (*Warden, error) {
 		return nil, fmt.Errorf("declarations: %w", errors.Join(errs...))
 	}
 	var keys []decl.Key
+	w.forms = decl.PublicForms(w.decls)
+	w.kinds = decl.ServiceKindsOf(w.decls)
 	for _, d := range w.decls {
 		keys = append(keys, d.Keys()...)
-		for _, op := range d.Ops() {
-			w.ops[op.Name] = op
-		}
-		for _, t := range d.Tools() {
-			w.tools[t.Name] = t
+		for _, k := range d.ChangeKinds() {
+			w.changeKinds[k.Name] = k
 		}
 	}
 	reg, err := settings.NewRegistry(keys...)
@@ -215,7 +257,7 @@ func New(o Options, mods ...Module) (*Warden, error) {
 	}
 	w.reg = reg
 	w.files = settingsfile.Files{Layout: o.Layout, Registry: reg, Log: w.log, Unknown: o.UnknownKeys}
-	w.set = o.Settings
+	w.set, w.read = o.Settings, o.Settings != nil
 	if w.set == nil {
 		set, rep := reg.Parse(nil)
 		if set == nil {
@@ -224,7 +266,32 @@ func New(o Options, mods ...Module) (*Warden, error) {
 		w.set = set
 	}
 	w.host = hostName(o.Host, keys, w.set)
+	w.router = requests.New(requests.Options{Decls: w.decls, Host: w.host, Home: o.Layout.Home, Plugin: cmp.Or(o.PluginProtocol, api.PluginProtocol)}, routerWarden{w})
 	w.changes = change.New(changeWarden{w})
+	w.servers = serverholder.New(serverholder.Options{Facts: &w.facts.Facts, Other: o.ServerHolder,
+		Keeper: serverholder.Keeper{Send: w.sendKeeper, PID: o.KeeperPID, Before: w.beforeStart},
+		Held:   w.holds.Held,
+		First:  func() bool { return w.keeper.first != (ipc.Service{}) },
+		Post:   func(f func()) { w.post(func() { w.handle("core.server", "output", f) }) }})
+	w.book = services.NewBook(services.Options{Now: w.clk.Now,
+		At: func(t time.Time, f func()) func() {
+			tm := w.at(t, Observe, "service_steady", f)
+			return func() { tm.Stop() }
+		},
+		Write: func(of ipc.Service, fn func(*store.Tx) error, after func()) {
+			w.write("core.service", "a service's record could not be written", fn, after, of)
+		},
+		Listed: func(of ipc.Service) bool { return slices.Contains(w.services(), of) },
+		Ended:  func(e services.End) { w.serviceLogs.Ended(e) }})
+	w.serviceLogs = services.NewLog(services.LogOptions{Clock: w.clk,
+		Path:   func(of ipc.Service) string { return o.Layout.ServiceLog(of.Parts()) },
+		Output: w.servers.OutputOf,
+		Work: func(fn func() error, done func(error)) {
+			w.work("service_log", 0, func(context.Context) (any, error) { return nil, fn() }, func(_ any, err error) { done(err) })
+		},
+		Failed: func(of ipc.Service, err error) {
+			w.logOf(of).WarnErr("core.service_log", err, "a service's output could not be kept")
+		}})
 	return w, nil
 }
 
@@ -253,6 +320,7 @@ func (w *Warden) Start(ctx context.Context) error {
 		return errStarted
 	}
 	w.started = true
+	w.readSwitch(nil, "")
 	db, err := store.Open(w.o.Layout, store.Options{Reader: w.o.Reader, Version: w.o.Version, Clock: w.clk,
 		Log: w.log})
 	var newer *store.NewerError
@@ -260,15 +328,27 @@ func (w *Warden) Start(ctx context.Context) error {
 	switch {
 	case errors.As(err, &older):
 		w.older = older
-		w.log.Warn("core.start", "database_older", "the database was written by an earlier build under other names; managing nothing",
-			"written_by", older.WrittenBy)
+		if older.Copies != "" {
+			w.endsOnce("copies_unread", func() bool { return store.CopiesUnread(w.o.Layout) == nil })
+		}
+		w.log.Warn("core.start", older.Code(), "the stored data is not converted, nor begun anew, at a start; managing nothing",
+			"written_by", older.WrittenBy, "form", older.Form, "reader", older.Reader)
 		w.connect()
+		w.unreadableIsNoStart(older.Code())
 		return nil
 	case errors.As(err, &newer):
 		w.newer = newer
 		w.log.Warn("core.start", "database_newer", "the database was written for a newer nestbox; managing nothing",
 			"written_by", newer.WrittenBy, "min_reader", newer.MinReader, "reader", newer.Reader)
 		w.connect()
+		if w.o.WaysOut != nil { // it looks at the disk, and the keeper has its hello by now
+			w.waysOut = w.o.WaysOut(newer)
+		}
+		w.endsOnce("database_moved", func() bool {
+			_, err := os.Stat(w.o.Layout.DB())
+			return errors.Is(err, fs.ErrNotExist)
+		})
+		w.unreadableIsNoStart(api.CodeNewerData)
 		return nil
 	case err != nil:
 		return fmt.Errorf("database: %w", err)
@@ -293,7 +373,8 @@ func (w *Warden) Start(ctx context.Context) error {
 		return fmt.Errorf("database migration: %w", err)
 	}
 	w.ev, err = events.New(db, events.Options{Host: w.host, Codes: codes, Clock: w.clk, Log: w.log,
-		Tx: w.joinTx, Home: w.o.Layout.Home})
+		Tx: w.joinTx, Home: w.o.Layout.Home, Changed: func() { w.notify(NotifyEventsDue, nil) },
+		Hosts: func(tx *store.Tx) []string { return records.Hosts(w.handleFor(ModuleName), tx) }})
 	if err != nil {
 		return fmt.Errorf("events: %w", err)
 	}
@@ -305,13 +386,21 @@ func (w *Warden) Start(ctx context.Context) error {
 		w.emitRestored(rec)
 	}
 	w.backupDaily()
-	if err := w.loadHolds(); err != nil {
+	if err := w.holds.Load(); err != nil {
 		return err
 	}
-	if err := w.loadWaits(); err != nil {
+	if err := w.tx(w.book.Load); err != nil {
 		return err
 	}
 	w.registerOwn()
+	if err := w.changes.Load(); err != nil { // a module can propose one in its start
+		return err
+	}
+	for _, m := range w.mods {
+		if a, ok := m.(Answering); ok {
+			a.Answer(w.handleFor(m.Name()))
+		}
+	}
 	for _, m := range w.mods {
 		if err := m.Start(w.handleFor(m.Name())); err != nil {
 			return fmt.Errorf("module %s: %w", m.Name(), err)
@@ -329,10 +418,7 @@ func (w *Warden) Start(ctx context.Context) error {
 	for _, s := range w.factSubs {
 		sortSubs(s)
 	}
-	sortSubs(w.updateSubs)
-	if err := w.changes.Load(); err != nil {
-		return err
-	}
+	w.changes.Begin()
 	started = true
 	w.stateDirty = true
 	w.connect()
@@ -380,15 +466,12 @@ func (w *Warden) connect() {
 			})
 		})
 	}
+	w.connectServers()
 	if w.o.KeeperLink != nil {
 		w.sayHelloAfterGates()
 		w.at(w.clk.Now().Add(w.scaled(healthInterval)), Observe, "keeper_health", w.healthCheck)
 	}
-	if w.o.Socket {
-		if err := w.serveSocket(); err != nil {
-			w.log.Error("core.socket", logx.Code(err, "socket_failed"), "the local socket could not be opened")
-		}
-	}
+	w.openSocket()
 }
 
 // Close stops the socket and closes the database.
@@ -403,14 +486,16 @@ func (w *Warden) Close() error {
 	if w.sock != nil {
 		w.sock.Close()
 	}
-	if w.clockTimer != nil {
-		w.clockTimer.Stop()
-	}
+	w.loop.Stop()
 	if w.db != nil {
 		return w.db.Close()
 	}
 	return nil
 }
+
+// Holds lists the service's holds, Waits its waiting actions, oldest first.
+func (w *Warden) Holds(of ipc.Service) []Hold          { return w.holds.Of(of) }
+func (w *Warden) Waits(of ipc.Service) []whenidle.Wait { return w.holds.Waits(of) }
 
 // Facts reads the facts.
 func (w *Warden) Facts() *facts.Facts { return &w.facts.Facts }
@@ -424,9 +509,23 @@ func (w *Warden) Declarations() []*decl.Decl { return w.decls }
 // Newer is the reason the warden manages nothing, or nil.
 func (w *Warden) Newer() *store.NewerError { return w.newer }
 
-// dbRefused says the database is not read: written for a newer reader, or
-// by an earlier build under other names.
+// dbRefused says the database is not read: written for a newer reader, of an
+// earlier form, or lost.
 func (w *Warden) dbRefused() bool { return w.newer != nil || w.older != nil }
+
+// endsOnce ends a warden without its database once done says that the next one can go on:
+// the copies can be read, or the user has moved a database away that a later version wrote.
+func (w *Warden) endsOnce(name string, done func() bool) {
+	w.at(w.clk.Now().Add(w.scaled(healthInterval)), Observe, name, func() {
+		w.work(name, 0, func(context.Context) (any, error) { return done(), nil }, func(can any, _ error) {
+			if can == true {
+				w.exit()
+			} else {
+				w.endsOnce(name, done)
+			}
+		})
+	})
+}
 
 // tx runs fn in the transaction the loop has open, or in one of its own,
 // which stays the loop's open transaction while fn runs: every write of the
@@ -452,20 +551,20 @@ func (w *Warden) joinTx(ctx context.Context, fn func(*store.Tx) error) error {
 	})
 }
 
-// write runs one write of the core through tx and applies after, its change
+// write runs one write of the core about one service through tx and applies after, its change
 // of the core's memory, once that is committed: with the caller's transaction
 // at its commit (never on a rollback), else at once. A failed write is logged
 // and applied all the same, so the keeper and the loop still follow it.
-func (w *Warden) write(op, what string, fn func(*store.Tx) error, after func(), kv ...any) {
+func (w *Warden) write(op, what string, fn func(*store.Tx) error, after func(), of ipc.Service) {
 	if tx := w.openTx.Load(); tx != nil {
 		if err := fn(tx); err != nil {
-			w.log.WarnErr(op, logx.Code(err, "db_write"), what, kv...)
+			w.logOf(of).WarnErr(op, logx.Code(err, "db_write"), what)
 		}
 		tx.AfterCommit(after)
 		return
 	}
 	if err := w.tx(fn); err != nil {
-		w.log.WarnErr(op, logx.Code(err, "db_write"), what, kv...)
+		w.logOf(of).WarnErr(op, logx.Code(err, "db_write"), what)
 	}
 	after()
 }
@@ -479,6 +578,8 @@ func (w *Warden) Emit(code *events.Code, o events.Occurrence) {
 	if _, err := w.ev.Emit(context.Background(), code, o); err != nil {
 		w.log.WarnErr("core.event", logx.Code(err, "event_failed"), "an event could not be recorded",
 			"code", code.Name())
+	} else if code.Kind() == events.Action {
+		w.notify(NotifyEventOpened, nil)
 	}
 }
 

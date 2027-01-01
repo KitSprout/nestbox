@@ -2,7 +2,9 @@ package integration
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/app"
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
@@ -40,9 +43,10 @@ func (b program) executable() string { return b.exe }
 // variables that place its data location there.
 func (b program) env(home string) []string {
 	// The probe of the backend answers at once in a test build: the
-	// scenarios do not depend on the network.
+	// scenarios do not depend on the network. Nor does git: the release before has it
+	// name the user, and without an address of theirs it asks for the computer's name.
 	return []string{"HOME=" + home, "PATH=/usr/bin:/bin", "XDG_DATA_HOME=" + filepath.Join(home, "data"),
-		"LANG=C", "NESTBOX_TEST_PROBE=ok"}
+		"LANG=C", "NESTBOX_TEST_PROBE=ok", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com"}
 }
 
 func (b program) layout(home string) layout.Layout {
@@ -79,7 +83,7 @@ func plantHost() string {
 // know, as a newer version would have, in the stopped host's data.
 func (b program) plantForeignEvent(t *testing.T, home, code, what string) {
 	t.Helper()
-	db, err := store.Open(b.layout(home), store.Options{Reader: 1, Version: "planted"})
+	db, err := store.Open(b.layout(home), store.Options{Reader: store.Form, Version: "planted"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +119,7 @@ func (b program) plantEvent(t *testing.T, home, code string, o events.Occurrence
 	if c == nil {
 		t.Fatalf("the program declares no event code %s", code)
 	}
-	db, err := store.Open(b.layout(home), store.Options{Reader: 1, Version: "planted"})
+	db, err := store.Open(b.layout(home), store.Options{Reader: store.Form, Version: "planted"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +155,7 @@ type historyRow struct {
 // as the warden's looks write them over an hour, without waiting for them.
 func (b program) plantHistory(t *testing.T, home string, rows []historyRow) {
 	t.Helper()
-	db, err := store.Open(b.layout(home), store.Options{Reader: 1, Version: "planted"})
+	db, err := store.Open(b.layout(home), store.Options{Reader: store.Form, Version: "planted"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,13 +187,14 @@ func (b program) plantHistory(t *testing.T, home string, rows []historyRow) {
 // in the stopped host's data, which a warden has opened once.
 func (b program) plantVerifiedClaude(t *testing.T, home, exe string) {
 	t.Helper()
-	b.plantClaude(t, home, exe, "2.1.330")
+	b.plantClaude(t, home, exe, activeClaude)
 }
 
 // plantClaude records exe as the verified Claude Code install of version.
 func (b program) plantClaude(t *testing.T, home, exe, version string) {
 	t.Helper()
-	db, err := store.Open(b.layout(home), store.Options{Reader: 1, Version: "planted"})
+	// Not by the store of this version, which refuses the data of an earlier one (tools/perf).
+	db, err := sql.Open("sqlite", "file:"+b.layout(home).DB()+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,28 +210,9 @@ func (b program) plantClaude(t *testing.T, home, exe, version string) {
 	if err := os.WriteFile(placed, content, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	err = db.Tx(context.Background(), func(tx *store.Tx) error {
-		_, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps (name, value, at) VALUES ('claude:info', ?, 0)`,
-			`{"version":"`+version+`","exe":"`+placed+`"}`)
-		return err
-	})
+	_, err = db.Exec(`INSERT OR REPLACE INTO setup_steps (name, value, at) VALUES ('claude:info', ?, 0)`,
+		`{"version":"`+version+`","exe":"`+placed+`"}`)
 	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-// plantStep records a finished step of install in the stopped host's data.
-func (m *host) plantStep(t *testing.T, name, value string) {
-	t.Helper()
-	db, err := store.Open(m.p.layout(m.home), store.Options{Reader: 1, Version: "planted"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Tx(context.Background(), func(tx *store.Tx) error {
-		_, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps (name, value, at) VALUES (?, ?, 0)`, name, value)
-		return err
-	}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -250,7 +236,7 @@ func (b program) claudeRecords(t *testing.T, dir string) []fakeclaude.Record {
 
 // keeperRunning says whether a status document shows the keeper running.
 func (b program) keeperRunning(doc map[string]any) bool {
-	return path(doc, "host", "keeper", "state") == "running"
+	return path(doc, "keeper", "state") == "running"
 }
 
 // Waits of the scenarios, on the real clock: processes start and end in
@@ -278,8 +264,8 @@ type host struct {
 	// termDelay, when set, is the seconds a command on a terminal waits
 	// before it asks (0.5 when empty).
 	termDelay string
-	// termTime, when set, is the longest a command on a terminal may run;
-	// commandTime when not.
+	// termTime, when set, is the longest a command on a terminal may run, and one
+	// without where it is longer than commandTime; commandTime when not.
 	termTime time.Duration
 	// termEnv is added to the environment of a command on a terminal.
 	termEnv []string
@@ -291,6 +277,12 @@ type host struct {
 	// termDir is the folder a command on a terminal runs in; the home when
 	// empty.
 	termDir string
+	// runScript, when set, is what a package's supervisor runs to start the system
+	// service, in place of the program.
+	runScript string
+	// manager starts the system service again when it ends by itself; nil where
+	// the scenario starts and stops it alone.
+	manager *sysManager
 
 	mu            sync.Mutex
 	systemService *exec.Cmd
@@ -414,12 +406,12 @@ func (m *host) startSystemService() {
 	// another scenario of this process started a process (on Linux, "text
 	// file busy" for that moment).
 	if m.siteEnv == nil {
-		m.siteEnv = quietClaudeSite(m.t)
+		m.siteEnv = quietClaudeSite(m.t, activeClaude)
 	}
 	site := m.siteEnv
 	var cmd *exec.Cmd
 	err = proc.RetryBusy(context.Background(), realClock, func() error {
-		cmd = exec.Command(m.p.executable(), m.p.systemServiceArgs()...)
+		cmd = exec.Command(cmp.Or(m.runScript, m.p.executable()), m.p.systemServiceArgs()...)
 		cmd.Env = append(append(m.p.env(m.home), site...), m.extraEnv...)
 		cmd.Dir = m.home
 		cmd.Stdout, cmd.Stderr = out, out
@@ -457,26 +449,21 @@ func (m *host) systemServicePID() int {
 func (m *host) signalSystemService(sig syscall.Signal) error {
 	m.t.Helper()
 	m.mu.Lock()
-	cmd := m.systemService
+	cmd, exited := m.systemService, m.exited
 	m.mu.Unlock()
 	if err := cmd.Process.Signal(sig); err != nil {
 		m.t.Fatal(err)
 	}
-	return m.waitSystemServiceEnd()
-}
-
-// waitSystemServiceEnd waits for the system service process to exit and
-// returns how it did.
-func (m *host) waitSystemServiceEnd() error {
-	m.t.Helper()
-	m.mu.Lock()
-	exited := m.exited
-	m.mu.Unlock()
 	select {
 	case <-exited:
 	case <-realClock.NewTimer(patience).C():
-		m.t.Fatalf("the system service process did not exit within %s of its signal", patience)
+		m.t.Fatalf("the system service process did not exit within %s of %v", patience, sig)
 	}
+	return m.endedWith()
+}
+
+// endedWith is how the system service process exited last.
+func (m *host) endedWith() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.exitErr
@@ -543,7 +530,7 @@ func (m *host) cleanUp() {
 	}
 	// A process that has just exited is listed until it is reaped.
 	if stopped && !eventually(func() bool { return len(m.group()) == 0 }) {
-		m.t.Errorf("processes left after the system service stopped: %v", pids(m.group()))
+		m.t.Errorf("processes left after the system service stopped:%s", m.left())
 	}
 	for _, g := range pgids {
 		_ = syscall.Kill(-g, syscall.SIGKILL)
@@ -556,16 +543,61 @@ func (m *host) cleanUp() {
 		}
 	}
 	if !eventually(func() bool { return len(m.group()) == 0 }) {
-		m.t.Errorf("processes still running at the end: %v", pids(m.group()))
+		m.t.Errorf("processes still running at the end:%s", m.left())
 	}
 }
 
-func pids(ps []proc.Info) []int {
-	var out []int
-	for _, p := range ps {
-		out = append(out, p.PID)
+// left is what a failure says of processes that are left: each by its command, its parent,
+// its group and its age, those of the host's that are in no group known, and the end of what
+// the keeper wrote.
+func (m *host) left() string {
+	group := m.group()
+	var b strings.Builder
+	all, _ := proc.System().List()
+	say := func(p proc.Info, what string) {
+		info, err := proc.System().Get(p.PID)
+		if err != nil {
+			fmt.Fprintf(&b, "\n  %d %s: gone by now (%v)", p.PID, what, err)
+			return
+		}
+		parent := "gone"
+		if up, err := proc.System().Get(info.PPID); err == nil {
+			parent = cut(commandOf(up), 120)
+		}
+		fmt.Fprintf(&b, "\n  %d %s, group %d, %s old: %s\n    its parent %d: %s", info.PID, what, info.PGID,
+			realClock.Now().Sub(info.Start).Round(time.Millisecond), cut(commandOf(info), 400), info.PPID, parent)
 	}
-	return out
+	for _, p := range group {
+		say(p, "left")
+	}
+	in := func(pid int) bool { return slices.ContainsFunc(group, func(p proc.Info) bool { return p.PID == pid }) }
+	for _, p := range all {
+		if p.UID == os.Getuid() && !in(p.PID) && !zombie(p.PID) {
+			if info, err := proc.System().Get(p.PID); err == nil && strings.Contains(commandOf(info), m.home+string(filepath.Separator)) {
+				say(p, "in no group known")
+			}
+		}
+	}
+	m.mu.Lock()
+	fmt.Fprintf(&b, "\n  the groups known: %v; now %s", m.pgids, realClock.Now().UTC().Format("15:04:05.000"))
+	m.mu.Unlock()
+	raw, _ := os.ReadFile(m.data("logs", "keeper.jsonl"))
+	fmt.Fprintf(&b, "\nthe end of the keeper's log:\n%s\nand of its output:\n%s", lastLines(string(raw), 60), lastLines(m.systemServiceOutput(), 30))
+	return b.String()
+}
+
+func commandOf(p proc.Info) string { return p.Exe + " | " + strings.Join(p.Args, " ") }
+
+func cut(s string, most int) string {
+	if len(s) > most {
+		return s[:most] + "..."
+	}
+	return s
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }
 
 // wardenPID is the pid of the warden the system service process runs, or 0.
@@ -597,7 +629,8 @@ func (r result) String() string {
 // plus extra variables.
 func (m *host) run(stdin string, extra []string, args ...string) result {
 	m.t.Helper()
-	ctx, cancel := clock.WithTimeout(context.Background(), realClock, commandTime)
+	limit := max(commandTime, m.termTime)
+	ctx, cancel := clock.WithTimeout(context.Background(), realClock, limit)
 	defer cancel()
 	var out, errOut bytes.Buffer
 	err := proc.RetryBusy(ctx, realClock, func() error {
@@ -622,7 +655,7 @@ func (m *host) run(stdin string, extra []string, args ...string) result {
 		m.t.Fatalf("nestbox %s: %v", strings.Join(args, " "), err)
 	}
 	if ctx.Err() != nil {
-		m.t.Fatalf("nestbox %s did not end within %s", strings.Join(args, " "), commandTime)
+		m.t.Fatalf("nestbox %s did not end within %s", strings.Join(args, " "), limit)
 	}
 	return r
 }
@@ -644,7 +677,52 @@ func (m *host) statusJSON() (doc map[string]any, r result, ok bool) {
 	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil {
 		m.t.Fatalf("status --json is not JSON: %v\n%s", err, r)
 	}
+	asNow(doc)
 	return doc, r, true
+}
+
+// answer is the warden's own answer to a request on its socket.
+func (m *host) answer(req api.Request) api.Response {
+	m.t.Helper()
+	conn, err := api.Dial(context.Background(), m.p.layout(m.home).Socket())
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	defer conn.Close()
+	r, err := api.Call(conn, req)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	return r
+}
+
+// asNow gives a status document of the release before the names it has now, of
+// what the scenarios read of it.
+func asNow(doc map[string]any) {
+	host, ok := doc["host"].(map[string]any)
+	if !ok || doc["nestbox"] != nil {
+		return
+	}
+	doc["nestbox"], doc["keeper"] = map[string]any{"version": host["nestbox_version"]}, host["keeper"]
+	folders, _ := doc["folders"].([]any)
+	for _, f := range folders {
+		if f, ok := f.(map[string]any); ok {
+			f["folder"] = f["short"]
+		}
+	}
+}
+
+// statusFile waits for run/status.json, the answer of status --json
+// --verbose, and reads it.
+func (m *host) statusFile() (doc map[string]any) {
+	m.t.Helper()
+	if !eventually(func() bool {
+		b, err := os.ReadFile(m.data("run", "status.json"))
+		return err == nil && json.Unmarshal(b, &doc) == nil
+	}) {
+		m.t.Fatal("no status file")
+	}
+	return doc
 }
 
 // waitStatus waits until status --json answers with the keeper running and
@@ -727,4 +805,13 @@ func path(v any, keys ...string) any {
 		v = m[k]
 	}
 	return v
+}
+
+// processArgs are the arguments of the process pid, nil when it is gone.
+func processArgs(pid int) []string {
+	info, err := proc.System().Get(pid)
+	if err != nil {
+		return nil
+	}
+	return info.Args
 }

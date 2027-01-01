@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/textfmt"
 )
 
@@ -14,7 +15,8 @@ import (
 // known, and what to do ("" when nothing). {name} parts are filled from the
 // occurrence's fields; {name:time} reads the field as a time (RFC 3339) and
 // writes it as every text writes a time, local and to the minute; {name:path}
-// writes a path under the home folder in its ~ form, as every output does.
+// writes a path under the home folder in its ~ form, as every output does; {name:stage}
+// writes the stage of a switch in words, to stand after "failed", and {name:words} a code.
 // The fields themselves keep the full path.
 //
 // A text says only what its line does not already show: the folder and the
@@ -56,18 +58,19 @@ func (c *Code) Messages() []string {
 	return out
 }
 
-var sayPart = regexp.MustCompile(`\{([a-z0-9_]+)(:time|:path)?\}`)
+var sayPart = regexp.MustCompile(`\{([a-z0-9_]+)(:time|:path|:address|:stage|:words)?\}`)
 
 // Compose fills the form named from fields: what happened and what to do,
-// a path under home written in its ~ form. An unknown form or a part whose
+// a path under home written in its ~ form, and an address, or a list of them, without
+// the names of this host, which are hosts. An unknown form or a part whose
 // field is missing is an error of the program that emits it.
-func (c *Code) Compose(form string, fields map[string]string, home string) (what, todo string, err error) {
+func (c *Code) Compose(form string, fields map[string]string, home string, hosts ...string) (what, todo string, err error) {
 	for _, f := range c.forms {
 		if f.Name != form {
 			continue
 		}
-		if what, err = fill(f.What, fields, home); err == nil {
-			todo, err = fill(f.ToDo, fields, home)
+		if what, err = fill(f.What, fields, home, hosts); err == nil {
+			todo, err = fill(f.ToDo, fields, home, hosts)
 		}
 		if err != nil {
 			return "", "", fmt.Errorf("event %s, form %q: %w", c.name, form, err)
@@ -77,7 +80,7 @@ func (c *Code) Compose(form string, fields map[string]string, home string) (what
 	return "", "", fmt.Errorf("event %s: no form %q", c.name, form)
 }
 
-func fill(template string, fields map[string]string, home string) (string, error) {
+func fill(template string, fields map[string]string, home string, hosts []string) (string, error) {
 	var missing []string
 	out := sayPart.ReplaceAllStringFunc(template, func(m string) string {
 		p := sayPart.FindStringSubmatch(m)
@@ -93,6 +96,12 @@ func fill(template string, fields map[string]string, home string) (string, error
 			}
 		case ":path":
 			v = textfmt.HomePath(v, home)
+		case ":address":
+			v = textfmt.AddressList(hosts, v)
+		case ":stage":
+			v = api.StageFailed(v)
+		case ":words":
+			v = strings.ReplaceAll(v, "_", " ")
 		}
 		return v
 	})

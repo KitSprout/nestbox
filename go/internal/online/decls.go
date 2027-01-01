@@ -3,8 +3,10 @@ package online
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
@@ -59,13 +61,16 @@ const (
 	formNetwork  = "network"
 )
 
+// seeLog is where to look when a folder stays down.
+const seeLog = "If it stays so, see 'nestbox logs --folder {folder}'."
+
 // Event codes of keeping folders online. folder_needs_action is shared and
 // defined by the events package.
 var (
 	codeFolderDown = events.Define("folder_down", events.Action, events.PerFolder(), events.Brief("down: {how}"),
-		events.Says("", "Not online since {since:time} ({how}); nestbox keeps restarting it.", ""),
-		events.Says(formOutput, "Not online since {since:time} ({how}, last output \"{output}\"); nestbox keeps restarting it.", ""),
-		events.Says(formNoOutput, "Not online since {since:time} ({how}, no output); nestbox keeps restarting it.", ""),
+		events.Says("", "Not online since {since:time} ({how}); nestbox keeps restarting it.", seeLog),
+		events.Says(formOutput, "Not online since {since:time} ({how}, last output \"{output}\"); nestbox keeps restarting it.", seeLog),
+		events.Says(formNoOutput, "Not online since {since:time} ({how}, no output); nestbox keeps restarting it.", seeLog),
 		events.Says(formNetwork, "Not online since {since:time} (no network); nestbox restarts it once the network is back.", ""),
 		events.Doc("A folder has not been online for longer than online.down_event_after; nestbox keeps trying, and the event closes once it is online again."))
 	codeFolderRecovered = events.Define("folder_recovered", events.Record, events.PerFolder(), events.Brief("back online"),
@@ -81,10 +86,10 @@ var (
 )
 
 // OpRestart is the operation that restarts a folder's service.
-const OpRestart = "restart"
+const OpRestart = "folder_restart"
 
 // ToolRestart is the session tool of OpRestart.
-const ToolRestart = "restart_folder"
+const ToolRestart = "folder_restart"
 
 // RestartArgs are the arguments of OpRestart. A session's tool call
 // without a short name restarts its own folder.
@@ -101,8 +106,11 @@ type RestartReply struct {
 	Short   string `json:"short"`
 	Now     bool   `json:"now"`
 	Waiting bool   `json:"waiting"` // the restart waits for the folder to be idle
-	All     bool   `json:"all,omitempty"`
-	Folders int    `json:"folders,omitempty"` // with All: the folders whose services restart
+	// Unshown are the folders, of those that wait, that a session keeps busy which
+	// no list shows, since it is of another account than the one in use.
+	Unshown []string `json:"unshown,omitempty"`
+	All     bool     `json:"all,omitempty"`
+	Folders int      `json:"folders,omitempty"` // with All: the folders whose services restart
 	// EndsJob is set with All when a login renewal waiting for its code or a
 	// running backup is under way: the warden's restart ends it.
 	EndsJob bool `json:"ends_job,omitempty"`
@@ -115,15 +123,52 @@ func (r RestartReply) Text() string {
 		if !r.Now {
 			text = fmt.Sprintf("%d %s will restart when idle.\n", r.Folders, plural(r.Folders, "folder", "folders"))
 		}
+		if len(r.Unshown) > 0 {
+			text += r.unshown() + "\n"
+		}
 		if r.EndsJob {
-			text += "A login renewal waiting for its code or a running backup is under way; restarting nestbox's background process ends it.\n"
+			text += "A login renewal or a backup is under way; restarting nestbox's background process ends it.\n"
 		}
 		return text
 	}
 	if r.Waiting {
-		return fmt.Sprintf("%s restarts once it is idle.\n", r.Short)
+		text := fmt.Sprintf("%s restarts once it is idle.\n", r.Short)
+		if len(r.Unshown) > 0 {
+			text += r.unshown() + "\n"
+		}
+		return text
 	}
 	return fmt.Sprintf("%s is restarting.\n", r.Short)
+}
+
+// unshown says what no list shows of a restart that waits, and the way round it.
+func (r RestartReply) unshown() string {
+	if len(r.Unshown) == 1 {
+		return fmt.Sprintf("%s is busy with a session of another account, which is not listed. To restart it now and interrupt that session: nestbox restart %[1]s --now", r.Unshown[0])
+	}
+	return textfmt.And(r.Unshown) + " are busy with sessions of another account, which are not listed. To restart every folder now, which interrupts what runs there: nestbox restart --all --now"
+}
+
+// restartForm is the answer of nestbox restart --json.
+type restartForm struct {
+	Message string `json:"message" doc:"what is true now, as a person reads it"`
+	Folder  string `json:"folder" doc:"the folder whose service restarts; null for all of them" is:"text or null"`
+	All     bool   `json:"all" doc:"whether every folder's service restarts"`
+	Folders *int   `json:"folders" doc:"with all, how many restart; null for one folder"`
+	Now     bool   `json:"now" doc:"whether it was asked for at once"`
+	Waiting bool   `json:"waiting" doc:"whether it waits for the folder, or with all for each of them, to be idle"`
+	EndsJob bool   `json:"ends_job" doc:"whether a login renewal or a backup under way ends with it"`
+}
+
+func answerRestart(reply json.RawMessage, _ bool) (any, error) {
+	var r RestartReply
+	err := json.Unmarshal(reply, &r)
+	folder, waiting := r.Short, r.Waiting
+	var folders *int
+	if r.All {
+		folder, waiting, folders = "", !r.Now, &r.Folders
+	}
+	return restartForm{strings.Join(strings.Fields(r.Text()), " "), folder, r.All, folders, r.Now, waiting, r.EndsJob}, err
 }
 
 func renderRestart(reply json.RawMessage, out decl.Out) error {
@@ -178,7 +223,9 @@ ALTER TABLE online_runtime ADD COLUMN pid INTEGER NOT NULL DEFAULT 0;`},
 	// The daily record: per folder and local day, with the day's bounds so a
 	// query and the retention need no time zone, and the time up to which a
 	// folder was last accounted (0 while it is closed: disabled, or the
-	// record is off).
+	// record is off). offline_ms and unobserved_ms are of the versions that
+	// added the times up here; they are read for the days before the state
+	// record and written no more.
 	{Version: 4, SQL: `
 CREATE TABLE online_daily (
 	folder TEXT NOT NULL,
@@ -209,18 +256,29 @@ CREATE TABLE online_states (
 	reason TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX online_states_folder ON online_states (folder, id);`},
+	// A day's times are worked out from the state record, which is read for
+	// those days alone.
+	{Version: 7, SQL: `
+CREATE INDEX online_states_at ON online_states (folder, at);`},
+	// The account that the recorded run was started under, as the hash of its
+	// organisation; empty while it is not known. account_waits: the read of the
+	// login that tells it is still to come. A run of before these columns has
+	// neither, and its account is never known.
+	{Version: 8, SQL: `
+ALTER TABLE online_runtime ADD COLUMN organization TEXT NOT NULL DEFAULT '';
+ALTER TABLE online_runtime ADD COLUMN account_waits INTEGER NOT NULL DEFAULT 0;`},
 }
 
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
 	d.Key(keyRestartAfter, keyProbeInterval, keyRecoveryGrace, keyDownEventAfter, keyHistory, keyHistoryRetention)
 	d.Code(codeFolderDown, codeFolderRecovered, codeFolderNewComputer, codeFirstEnableDone)
-	d.Op(decl.Op{Name: OpRestart, Kind: decl.Action, Args: RestartArgs{}, Reply: RestartReply{},
+	d.Op(decl.Op{Name: OpRestart, Kind: decl.Action, Unattended: true, Args: RestartArgs{}, Reply: RestartReply{},
 		Doc: "Restart a folder's service once the folder is idle, or at once; recorded with the time and who asked. With all, the warden restarts first, which stops no service, then every enabled folder's service. A session's tool call gets the answer as text."})
-	d.Tool(decl.Tool{Name: ToolRestart, Op: OpRestart, Confirm: decl.NoConfirm, Group: "folders",
+	d.Tool(decl.Tool{Name: ToolRestart, Op: OpRestart, Command: "restart", Confirm: decl.NoConfirm, Group: "folders",
 		Description: "Restart a folder's service, by default this session's folder, once it is idle or at once with now; with all, restarts the warden, then every folder's service, this session's folder last.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},"now":{"type":"boolean"},"all":{"type":"boolean"}}}`)})
-	d.Command(decl.Command{Name: "restart", Brief: "restart a folder's service",
+	d.Command(decl.Command{Name: "restart", JSON: restartForm{}, Schema: 2, Answer: answerRestart, TextOfReply: true, Brief: "restart a folder's service",
 		Examples: []decl.Example{
 			{Line: "nestbox restart journal", Doc: "Restart a folder's service once the folder is idle.", Output: "restart"},
 			{Line: "nestbox restart journal --now", Doc: "Restart it at once, in the middle of a turn if need be."},
@@ -237,27 +295,27 @@ func (*Module) Declare(d *decl.Decl) {
 			{Name: "now", Doc: "restart at once, not when the folder is idle"}}})
 	d.Op(decl.Op{Name: OpHistory, Kind: decl.Query, Args: HistoryArgs{}, Reply: HistoryReply{},
 		Doc: "List the daily record per folder, newest first: restarts, those not planned, time not online, time not observed and Claude Code versions."})
-	d.Tool(decl.Tool{Name: ToolHistory, Op: OpHistory, Confirm: decl.NoConfirm, Group: "folders",
+	d.Tool(decl.Tool{Name: ToolHistory, Op: OpHistory, Command: "folders history", Confirm: decl.NoConfirm, Group: "folders",
 		Description: "List the daily record per folder, newest first, optionally by folder, since, until and limit.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},"since":{"type":"string"},` +
 			`"until":{"type":"string"},"limit":{"type":"integer"}}}`)})
-	d.Command(decl.Command{Name: "folders history", JSON: HistoryReply{}, Brief: "list the daily record per folder",
+	d.Command(decl.Command{Name: "folders history", JSON: HistoryReply{}, Schema: 3, Brief: "list the daily record per folder",
 		Examples: []decl.Example{
 			{Line: "nestbox folders history --folder journal --since 7d", Doc: "See how a folder did in the last seven days."},
 			{Line: "nestbox folders history --since 2026-12-01 --limit 0", Doc: "List every day since a date, for every folder."},
 		},
-		Details: "UNPLANNED counts the restarts after the service ended by itself or could not be reached. OFFLINE is the " +
-			"time the folder was not online; UNOBSERVED is the time nestbox or the host was not running, counted " +
-			"apart from it.\n\n" +
+		Details: "UNPLANNED counts the restarts after the service ended by itself or could not be reached, but not those while Claude Code refused the folder for some minutes, as it does after a change of how the service starts. OFFLINE is the " +
+			"time the folder was not online; UNOBSERVED is the time nestbox or the host was not running, " +
+			"or the record was off, counted apart from it.\n\n" +
 			"A day is kept for `folders.history_retention`, and `folders.history` turns the record off.",
 		Kind: decl.CommandQuery, Op: OpHistory, Group: "folders",
 		Synopsis: "nestbox folders history [--folder <name>] [--since <time>] [--until <time>]",
-		Help:     "List the daily record per folder, newest first; 50 rows unless --limit says otherwise.",
+		Help:     "List the daily record per folder, newest first; " + coredecl.RowsText + " rows unless --limit says otherwise.",
 		Flags: []decl.Flag{
 			{Name: "folder", Value: "name", Doc: "only this folder"},
 			{Name: "since", Value: "time", Doc: "only days from this time or this long ago"},
 			{Name: "until", Value: "time", Doc: "only days up to this time or this long ago"}},
-		List: &decl.List{Rows: "days", Limit: fixedHistoryRows, LimitArg: true, Key: "folder", Empty: "No daily record matches.",
+		List: &decl.List{Rows: "days", Limit: coredecl.ListRows, LimitArg: true, Key: "folder", Empty: "No daily record matches.",
 			Columns: []decl.Column{{Head: "DAY", Field: "day"}, {Head: "FOLDER", Field: "folder", Key: true},
 				{Head: "RESTARTS", Field: "restarts"}, {Head: "UNPLANNED", Field: "unplanned_restarts"},
 				{Head: "OFFLINE", Field: "offline_seconds", Seconds: true},
@@ -265,7 +323,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Head: "VERSIONS", Field: "versions"}}}})
 	d.Op(decl.Op{Name: OpStates, Kind: decl.Query, Args: StatesArgs{}, Reply: StatesReply{},
 		Doc: "List when each folder's state changed, newest first: the state, its reason, from when and until when; a time nobody watched is listed as unobserved."})
-	d.Command(decl.Command{Name: "folders states", JSON: StatesReply{}, Brief: "list when folders came online or went offline",
+	d.Command(decl.Command{Name: "folders states", JSON: StatesReply{}, Schema: 3, Brief: "list when folders came online or went offline",
 		Examples: []decl.Example{
 			{Line: "nestbox folders states --folder journal --since 7d", Doc: "See when a folder was offline in the last seven days, and why."},
 			{Line: "nestbox folders states --since 2026-12-01 --limit 0 --json", Doc: "Give a program every change since a date."},
@@ -276,13 +334,13 @@ func (*Module) Declare(d *decl.Decl) {
 			"The record is kept with the daily one: for `folders.history_retention`, and while `folders.history` is on.",
 		Kind: decl.CommandQuery, Op: OpStates, Group: "folders",
 		Synopsis: "nestbox folders states [--folder <name>] [--since <time>] [--until <time>]",
-		Help:     "List when each folder came online, went offline or changed otherwise, newest first; 50 rows unless --limit says otherwise.",
+		Help:     "List when each folder came online, went offline or changed otherwise, newest first; " + coredecl.RowsText + " rows unless --limit says otherwise.",
 		Flags: []decl.Flag{
 			{Name: "folder", Value: "name", Doc: "only this folder"},
 			{Name: "since", Value: "time", Doc: "only states that lasted into this time or this long ago"},
 			{Name: "until", Value: "time", Doc: "only states that began up to this time or this long ago"}},
-		List: &decl.List{Rows: "states", Limit: fixedStatesRows, LimitArg: true, Key: "folder", Empty: "No state record matches.",
-			Columns: []decl.Column{{Head: "FROM", Field: "from", Time: true}, {Head: "UNTIL", Field: "until", Time: true},
+		List: &decl.List{Rows: "states", Limit: coredecl.ListRows, LimitArg: true, Key: "folder", Empty: "No state record matches.",
+			Columns: []decl.Column{{Head: "FROM", Field: "since", Time: true}, {Head: "UNTIL", Field: "until", Time: true},
 				{Head: "FOLDER", Field: "folder", Key: true}, {Head: "STATE", Field: "state"},
 				{Head: "REASON", Field: "reason", Words: textfmt.StateReasons}}}})
 	d.Table("online_runtime", "online_daily", "online_states")

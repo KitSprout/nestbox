@@ -12,19 +12,22 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/stored"
+	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
+	"nestbox/internal/ipc"
 )
 
 func was(s string) *string { return &s }
 
 // save proposes several settings as one change, from a terminal.
-func (w *world) save(a changes.SaveArgs) (api.Response, changes.SaveReply) {
+func (w *world) save(a edits) (api.Response, changes.SaveReply) {
 	w.T.Helper()
-	r := w.Call(coretest.Terminal(), true, changes.OpSave, a)
+	r := w.Call(coretest.Terminal(), true, changes.KindMany, a.content())
 	var out changes.SaveReply
 	if r.OK {
 		w.Decode(r, &out)
@@ -34,12 +37,12 @@ func (w *world) save(a changes.SaveArgs) (api.Response, changes.SaveReply) {
 
 // five is a change of five settings: one of the host, two start options of
 // web and two of Claude Code's own for it.
-func five() changes.SaveArgs {
-	return changes.SaveArgs{
-		Keys: []changes.KeyEdit{{Key: "usage.interval", Value: "20m", Old: was("")},
+func five() edits {
+	return edits{
+		Keys: []keyEdit{{Key: "usage.interval", Value: "20m", Old: was("")},
 			{Key: "folder.capacity", Folder: "web", Value: "8", Old: was("")},
 			{Key: "folder.permission_mode", Folder: "web", Value: "plan", Old: was("")}},
-		Claude: []changes.ClaudeEdit{{Folder: "web", Path: "model", Value: json.RawMessage(`"opus"`)},
+		Claude: []claudeEdit{{Folder: "web", Path: "model", Value: json.RawMessage(`"opus"`)},
 			{Folder: "web", Path: "sandbox.enabled", Value: json.RawMessage(`true`)}},
 	}
 }
@@ -47,7 +50,9 @@ func five() changes.SaveArgs {
 // carriedOut confirms a change and gives its state once its files are written.
 func (w *world) carriedOut(p change.Proposed) change.StateReply {
 	w.T.Helper()
-	w.confirmByCode(p)
+	if p.NeedsConfirm {
+		w.confirmByCode(p)
+	}
 	w.Settle()
 	var st change.StateReply
 	w.Decode(w.Call(coretest.Terminal(), true, coredecl.OpStatus, change.IDArgs{ID: p.ID}), &st)
@@ -64,7 +69,7 @@ func TestSeveralSettingsAreOneChangeOneConfirmationAndOneRestart(t *testing.T) {
 	if !r.OK || p.State != "pending" || !p.NeedsConfirm || !p.Ask {
 		t.Fatalf("%+v %+v", r.Error, p)
 	}
-	want := []changes.SaveRow{
+	want := []stored.Row{
 		{Key: "usage.interval", Old: "10m", New: "20m", When: "now"},
 		{Folder: "web", Key: "folder.capacity", Old: "-", New: "8", When: "restarts web when idle"},
 		{Folder: "web", Key: "folder.permission_mode", Old: "-", New: "plan", When: "restarts web when idle"},
@@ -74,10 +79,10 @@ func TestSeveralSettingsAreOneChangeOneConfirmationAndOneRestart(t *testing.T) {
 	if !reflect.DeepEqual(p.Rows, want) {
 		t.Errorf("rows\n%+v\nwant\n%+v", p.Rows, want)
 	}
-	if len(p.Notes) != 2 || !strings.Contains(p.Notes[0], "sessions created afterwards") || !strings.Contains(p.Notes[1], "settings.local.json, which sessions you start by hand read too") {
+	if len(p.Notes) != 2 || !strings.Contains(p.Notes[0], "sessions created afterwards") || !strings.Contains(p.Notes[1], "settings.local.json (new), which sessions you start by hand read too") {
 		t.Errorf("notes %q", p.Notes)
 	}
-	for _, s := range []string{"Change 5 settings.", "usage.interval: 10m -> 20m, now", "web: folder.capacity: - -> 8, restarts web when idle", "web: model: - -> opus, in new sessions"} {
+	for _, s := range []string{"Change 5 settings: usage.interval, folder.capacity of web and 3 more.\n\n", "\nusage.interval: from 10m to 20m, now\n", "\nfolder.capacity of web: from unset to 8, restarts web when idle\n", "\nmodel of web: from unset to opus, in new sessions\n"} {
 		if !strings.Contains(p.Statement, s) {
 			t.Errorf("the statement lacks %q:\n%s", s, p.Statement)
 		}
@@ -109,6 +114,66 @@ func TestSeveralSettingsAreOneChangeOneConfirmationAndOneRestart(t *testing.T) {
 	}
 }
 
+// A default for folders restarts the services it reaches: one with a value of
+// its own keeps it, and is not said to restart.
+func TestAChangedDefaultRestartsOnlyTheServicesWithoutAValueOfTheirOwn(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	was := was("")
+	for _, c := range []struct {
+		own                  string // the folder that is given a value of its own first
+		value, when, outcome string
+	}{
+		{"", "worktree", "restarts entry and web when idle", " entry and web restart when they are idle."},
+		{"web", "same-dir", "restarts entry when idle", " entry restarts when it is idle."},
+		{core.EntryFolder, "worktree", "now", ""},
+	} {
+		if c.own != "" {
+			none := ""
+			r, p := w.save(edits{Keys: []keyEdit{{Key: "folder.spawn", Folder: c.own, Value: "session", Old: &none}}})
+			if !r.OK {
+				t.Fatalf("%+v", r.Error)
+			}
+			w.carriedOut(p.Proposed)
+		}
+		r, p := w.save(edits{Keys: []keyEdit{{Key: "defaults.spawn", Value: c.value, Old: was}}})
+		if !r.OK {
+			t.Fatalf("%+v", r.Error)
+		}
+		if len(p.Rows) != 1 || p.Rows[0].When != c.when {
+			t.Errorf("own value for %q: rows %+v, want %q", c.own, p.Rows, c.when)
+		}
+		if st := w.carriedOut(p.Proposed); st.Outcome != "defaults.spawn is "+c.value+"."+c.outcome {
+			t.Errorf("own value for %q: outcome %q", c.own, st.Outcome)
+		}
+		now := `"` + c.value + `"`
+		was = &now
+	}
+}
+
+func TestAChangedDefaultDoesNotSayThatADisabledFolderRestarts(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	// Messages come into docs since the change, and into the entry, which restarts for it.
+	w.o.c.Contribute(core.UnshownPart(core.Unshown{Says: func(folders []string) string { return strings.Join(folders, " ") }, Now: func() []string {
+		if keyAllSpawn.Get(w.o.c.Settings()).V == "worktree" {
+			return []string{"docs", core.EntryFolder}
+		}
+		return nil
+	}}))
+	w.SetEnabled("web", false)
+	r, p := w.save(edits{Keys: []keyEdit{{Key: "defaults.spawn", Value: "worktree", Old: was("")}}})
+	if !r.OK {
+		t.Fatalf("%+v", r.Error)
+	}
+	if len(p.Rows) != 1 || p.Rows[0].When != "restarts entry when idle" {
+		t.Errorf("rows %+v", p.Rows)
+	}
+	if st := w.carriedOut(p.Proposed); st.Outcome != "defaults.spawn is worktree. entry restarts when it is idle. docs" {
+		t.Errorf("outcome %q", st.Outcome)
+	}
+}
+
 func TestSeveralSettingsAreRevertedTogether(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "[usage]\ninterval = \"30m\"\n")
@@ -121,7 +186,7 @@ func TestSeveralSettingsAreRevertedTogether(t *testing.T) {
 	}
 	w.carriedOut(p.Proposed)
 	back := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
-	if !strings.Contains(back.Statement, "Change 5 settings, undoing "+p.ID+".") || !strings.Contains(back.Statement, "usage.interval: 20m -> 30m") {
+	if !strings.Contains(back.Statement, " and 3 more, undoing "+p.ID+".") || !strings.Contains(back.Statement, "usage.interval: from 20m to 30m") {
 		t.Errorf("statement:\n%s", back.Statement)
 	}
 	if st := w.carriedOut(back); st.State != "applied" {
@@ -144,11 +209,11 @@ func TestARevertSaysWhatWasChangedSince(t *testing.T) {
 	w := newWorld(t, "")
 	_, p := w.save(five())
 	w.carriedOut(p.Proposed)
-	w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "15m"}))
+	w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "usage.interval", Value: "15m"}))
 	writeFile(t, w.local(), `{"model": "haiku", "sandbox": {"enabled": true}}`)
 	back := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
-	for _, s := range []string{"usage.interval: 15m (changed since; it was set to 20m) -> 10m", "web: model: haiku (changed since; it was set to opus) -> -",
-		"web: sandbox.enabled: true -> -"} {
+	for _, s := range []string{"usage.interval: from 15m (changed since; it was set to 20m) to 10m", "model of web: from haiku (changed since; it was set to opus) to unset",
+		"sandbox.enabled of web: from true to unset"} {
 		if !strings.Contains(back.Statement, s) {
 			t.Errorf("no %q in\n%s", s, back.Statement)
 		}
@@ -161,7 +226,7 @@ func TestARevertSaysWhatWasChangedSince(t *testing.T) {
 func TestSeveralSettingsRefuseWhenOneWasChangedMeanwhile(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "15m"}))
+	w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "usage.interval", Value: "15m"}))
 	r, _ := w.save(five())
 	if r.OK || r.Error.Code != "changed_since" || !strings.Contains(r.Error.Message, "usage.interval was changed meanwhile and is 15m now") {
 		t.Fatalf("%+v", r.Error)
@@ -190,28 +255,28 @@ func TestSeveralSettingsRefuseWhenOneWasChangedMeanwhile(t *testing.T) {
 func TestOneValueThatDoesNotFitRefusesTheWholeChange(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.o.c.Publish(facts.SetClaudeVersion("web", "2.1.331")) // its help is read, which names the modes
+	w.o.c.Publish(facts.SetClaudeInUse("2.1.351")) // its help is read, which names the modes
 	w.Settle()
 	for name, c := range map[string]struct {
-		edit changes.KeyEdit
+		edit keyEdit
 		says string
 	}{
-		"a wrong value":     {changes.KeyEdit{Key: "usage.interval", Value: "often"}, "usage.interval"},
-		"an unknown key":    {changes.KeyEdit{Key: "usage.often", Value: "1"}, "nestbox has no setting usage.often"},
-		"an unknown folder": {changes.KeyEdit{Key: "folder.capacity", Folder: "gone", Value: "1"}, "no listed folder gone"},
-		"a mode that is no mode": {changes.KeyEdit{Key: "folder.permission_mode", Folder: "web", Value: "maybe"},
+		"a wrong value":     {keyEdit{Key: "usage.interval", Value: "often"}, "usage.interval"},
+		"an unknown key":    {keyEdit{Key: "usage.often", Value: "1"}, "nestbox has no setting usage.often"},
+		"an unknown folder": {keyEdit{Key: "folder.capacity", Folder: "gone", Value: "1"}, "no listed folder gone"},
+		"a mode that is no mode": {keyEdit{Key: "folder.permission_mode", Folder: "web", Value: "maybe"},
 			"maybe"},
 	} {
-		a := changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "update.claude", Value: "off"}, c.edit}}
+		a := edits{Keys: []keyEdit{{Key: "update.claude", Value: "off"}, c.edit}}
 		if r, _ := w.save(a); r.OK || !strings.Contains(r.Error.Message, c.says) {
 			t.Errorf("%s: %+v", name, r.Error)
 		}
 	}
-	twice := changes.KeyEdit{Key: "update.claude", Value: "off"}
-	if r, _ := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{twice, twice}}); r.OK || !strings.Contains(r.Error.Message, "twice") {
+	twice := keyEdit{Key: "update.claude", Value: "off"}
+	if r, _ := w.save(edits{Keys: []keyEdit{twice, twice}}); r.OK || !strings.Contains(r.Error.Message, "twice") {
 		t.Errorf("twice: %+v", r.Error)
 	}
-	if r, _ := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "update.claude", Value: ""}}}); r.OK || !strings.Contains(r.Error.Message, "Nothing") {
+	if r, _ := w.save(edits{Keys: []keyEdit{{Key: "update.claude", Value: ""}}}); r.OK || !strings.Contains(r.Error.Message, "Nothing") {
 		t.Errorf("nothing changed: %+v", r.Error)
 	}
 	if got := keyUpdate.Get(w.o.c.Settings()); got != "auto" {
@@ -225,11 +290,11 @@ func TestSeveralSettingsAreJudgedByHowTheyEnd(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	w.setInEntry(false, [2]string{"folder.service.extra_flags", `["--verbose"]`})
-	black := changes.KeyEdit{Key: "blacklist.flags", Value: `["--verbose"]`}
-	if r, _ := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{black}}); r.OK || r.Error.Code != "blacklisted" {
+	black := keyEdit{Key: "blacklist.flags", Value: `["--verbose"]`}
+	if r, _ := w.save(edits{Keys: []keyEdit{black}}); r.OK || r.Error.Code != "blacklisted" {
 		t.Fatalf("%+v", r.Error)
 	}
-	r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{black, {Key: "folder.service.extra_flags", Folder: "web"}}})
+	r, p := w.save(edits{Keys: []keyEdit{black, {Key: "folder.service.extra_flags", Folder: "web"}}})
 	if !r.OK {
 		t.Fatalf("%+v", r.Error)
 	}
@@ -241,7 +306,7 @@ func TestSeveralSettingsAreJudgedByHowTheyEnd(t *testing.T) {
 func TestAValueCanBePinnedToTheDefaultAndTakenOutAgain(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "update.claude", Value: "auto"}}})
+	r, p := w.save(edits{Keys: []keyEdit{{Key: "update.claude", Value: "auto"}}})
 	if !r.OK || p.Rows[0].Old != "auto (default)" || p.Rows[0].New != "auto" {
 		t.Fatalf("%+v %+v", r.Error, p.Rows)
 	}
@@ -249,7 +314,7 @@ func TestAValueCanBePinnedToTheDefaultAndTakenOutAgain(t *testing.T) {
 	if !strings.Contains(readFile(t, w.Layout.HostSettings()), `claude = "auto"`) {
 		t.Fatalf("not written: %s", readFile(t, w.Layout.HostSettings()))
 	}
-	if _, p = w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "update.claude", Old: was(`"auto"`)}}}); p.Rows[0].Old != "auto" || p.Rows[0].New != "auto (default)" {
+	if _, p = w.save(edits{Keys: []keyEdit{{Key: "update.claude", Old: was(`"auto"`)}}}); p.Rows[0].Old != "auto" || p.Rows[0].New != "auto (default)" {
 		t.Fatalf("%+v", p.Rows)
 	}
 	if st := w.carriedOut(p.Proposed); st.Outcome != "update.claude is auto." || strings.Contains(readFile(t, w.Layout.HostSettings()), "claude =") {
@@ -273,9 +338,9 @@ func TestStartOptionsChangedTogetherFallBackTogether(t *testing.T) {
 func TestAFileThatCannotBeWrittenIsTriedAgainAndTheRestFollows(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
 	a := five()
-	a.Claude = append([]changes.ClaudeEdit{{Folder: "entry", Path: "model", Value: json.RawMessage(`"sonnet"`)}}, a.Claude...)
+	a.Claude = append([]claudeEdit{{Folder: "entry", Path: "model", Value: json.RawMessage(`"sonnet"`)}}, a.Claude...)
 	r, p := w.save(a)
 	if !r.OK {
 		t.Fatalf("%+v", r.Error)
@@ -313,9 +378,9 @@ func TestAFileThatCannotBeWrittenIsTriedAgainAndTheRestFollows(t *testing.T) {
 func TestAFoldersStartOptionIsChangedWhateverTheEntrysAre(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "[entry]\npermission_mode = \"gone\"\n")
-	w.o.c.Publish(facts.SetClaudeVersion("entry", "2.1.331")) // its help is read, which does not name the mode
+	w.o.c.Publish(facts.SetClaudeVersion(ipc.Folder("entry"), "2.1.351")) // its help is read, which does not name the mode
 	w.Settle()
-	if r, _ := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "folder.capacity", Folder: "web", Value: "3"}}}); !r.OK {
+	if r, _ := w.save(edits{Keys: []keyEdit{{Key: "folder.capacity", Folder: "web", Value: "3"}}}); !r.OK {
 		t.Errorf("%+v", r.Error)
 	}
 }
@@ -325,8 +390,15 @@ func TestAFoldersStartOptionIsChangedWhateverTheEntrysAre(t *testing.T) {
 func TestAnOwnFileThatCannotBeWrittenIsTriedAgain(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", true)) // no restart, which would not come online here
-	r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "update.claude", Value: "off", Old: was("")},
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true)) // no restart, which would not come online here
+	// Messages come into docs and web since the first file.
+	w.o.c.Contribute(core.UnshownPart(core.Unshown{Says: func(folders []string) string { return strings.Join(folders, " ") }, Now: func() []string {
+		if keyUpdate.Get(w.o.c.Settings()) == "off" {
+			return []string{"docs", "web"}
+		}
+		return nil
+	}}))
+	r, p := w.save(edits{Keys: []keyEdit{{Key: "update.claude", Value: "off", Old: was("")},
 		{Key: "folder.capacity", Folder: "web", Value: "8", Old: was("")}}})
 	if !r.OK {
 		t.Fatalf("%+v", r.Error)
@@ -349,6 +421,9 @@ func TestAnOwnFileThatCannotBeWrittenIsTriedAgain(t *testing.T) {
 	if st.State != "applied" || keyCapacity.For(w.o.c.Settings(), "web").V != 8 {
 		t.Fatalf("%+v", st)
 	}
+	if st.Unshown != "docs web" || !strings.HasSuffix(st.Outcome, " docs web") {
+		t.Errorf("what the first try brought about: %q, %q", st.Unshown, st.Outcome)
+	}
 }
 
 // Two folders of one repository write one file, which holds one value.
@@ -362,8 +437,8 @@ func TestFoldersThatShareAFileAreGivenOneValue(t *testing.T) {
 	if _, err := w.o.c.SettingsFiles().Edit(settingsFolders(), appendFolder("api", sub)); err != nil {
 		t.Fatal(err)
 	}
-	both := func(a, b string) changes.SaveArgs {
-		return changes.SaveArgs{Claude: []changes.ClaudeEdit{{Folder: "web", Path: "model", Value: json.RawMessage(a)}, {Folder: "api", Path: "model", Value: json.RawMessage(b)}}}
+	both := func(a, b string) edits {
+		return edits{Claude: []claudeEdit{{Folder: "web", Path: "model", Value: json.RawMessage(a)}, {Folder: "api", Path: "model", Value: json.RawMessage(b)}}}
 	}
 	if r, _ := w.save(both(`"opus"`, `"sonnet"`)); r.OK || !strings.Contains(r.Error.Message, "web and api share") {
 		t.Fatalf("%+v", r)
@@ -386,18 +461,30 @@ func TestFoldersThatShareAFileAreGivenOneValue(t *testing.T) {
 func TestAClaudeCodeSettingAndItsBlacklistEntryChangeTogether(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	model := changes.ClaudeEdit{Folder: "web", Path: "model", Value: json.RawMessage(`"haiku"`)}
-	r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "blacklist.settings", Value: `["model"]`}}, Claude: []changes.ClaudeEdit{model}})
+	model := claudeEdit{Folder: "web", Path: "model", Value: json.RawMessage(`"haiku"`)}
+	r, p := w.save(edits{Keys: []keyEdit{{Key: "blacklist.settings", Value: `["model"]`}}, Claude: []claudeEdit{model}})
 	if !r.OK {
 		t.Fatalf("%+v", r.Error)
 	}
 	w.carriedOut(p.Proposed)
 	model.Value, model.Old = json.RawMessage(`"opus"`), json.RawMessage(`"haiku"`)
-	if r, _ = w.save(changes.SaveArgs{Claude: []changes.ClaudeEdit{model}}); r.OK || r.Error.Code != "blacklisted" {
+	if r, _ = w.save(edits{Claude: []claudeEdit{model}}); r.OK || r.Error.Code != "blacklisted" {
 		t.Fatalf("%+v", r)
 	}
 	back := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
 	if st := w.carriedOut(back); st.State != "applied" || strings.Contains(readFile(t, w.local()), "haiku") {
 		t.Fatalf("%+v", st)
+	}
+}
+
+// The menu says below its rows which waiting change the new one takes the place of,
+// as the change's text does.
+func TestTheMenusListSaysWhatTheChangeReplaces(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	_, first := w.save(five())
+	_, second := w.save(five())
+	if want := "Replaces: " + first.ID; len(second.Notes) != 3 || second.Notes[2] != want || !strings.HasSuffix(second.Statement, "\n"+want) {
+		t.Errorf("notes %q, the text\n%s", second.Notes, second.Statement)
 	}
 }

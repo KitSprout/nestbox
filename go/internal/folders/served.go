@@ -4,32 +4,19 @@ import (
 	"nestbox/internal/proc"
 )
 
-// serving finds out whether a Claude Code service (a "remote-control" run)
-// already has the folder as its working folder.
+// serving finds out whether a Remote Control server of Claude Code already has the
+// folder as its working folder.
 func serving(p proc.Proc) func(string) bool {
 	return func(path string) bool {
-		list, err := p.List()
+		servers, err := proc.RemoteControls(p, func(proc.Info) bool { return false })
 		if err != nil {
 			return false
 		}
-		for _, i := range list {
-			full, err := p.Get(i.PID)
-			if err != nil || !proc.IsClaude(full) || !hasArg(full.Args, "remote-control") {
-				continue
-			}
-			if cwd, err := proc.Cwd(i.PID); err == nil && resolveLoose(cwd) == path {
+		for _, i := range servers {
+			if cwd, err := proc.Cwd(i.PID); err == nil && sameFolder(cwd, path) {
 				return true
 			}
 		}
 		return false
 	}
-}
-
-func hasArg(args []string, want string) bool {
-	for _, a := range args {
-		if a == want {
-			return true
-		}
-	}
-	return false
 }

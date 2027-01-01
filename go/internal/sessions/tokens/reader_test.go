@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nestbox/internal/claudetext"
 )
 
 // write puts text into a transcript, as a time after nine o'clock wrote it.
@@ -31,12 +33,13 @@ func write(t *testing.T, path, text string, flag int, when time.Duration) {
 // same has r count what a reader that knows nothing yet counts.
 func same(t *testing.T, r *Reader, root, when string, from, to time.Duration) []Row {
 	t.Helper()
-	got, own, err := r.Count(context.Background(), root, nine.Add(from), nine.Add(to))
-	fresh, freshOwn, freshErr := new(Reader).Count(context.Background(), root, nine.Add(from), nine.Add(to))
-	if !reflect.DeepEqual(got, fresh) || own != freshOwn || errors.Is(err, ErrForm) != errors.Is(freshErr, ErrForm) || (err == nil) != (freshErr == nil) {
-		t.Fatalf("%s:\n%+v %v %v\nfrom the beginning\n%+v %v %v", when, got, own, err, fresh, freshOwn, freshErr)
+	p := Period{From: nine.Add(from), To: nine.Add(to), GiveUp: nine.Add(from + time.Hour)} // the first hour is given up
+	got, err := r.Count(context.Background(), root, p, nil)
+	fresh, freshErr := new(Reader).Count(context.Background(), root, p, nil)
+	if !reflect.DeepEqual(got, fresh) || errors.Is(err, ErrForm) != errors.Is(freshErr, ErrForm) || (err == nil) != (freshErr == nil) {
+		t.Fatalf("%s:\n%+v %v\nfrom the beginning\n%+v %v", when, got, err, fresh, freshErr)
 	}
-	return got
+	return got.Rows
 }
 
 func TestASecondCountReadsOnlyWhatIsNew(t *testing.T) {
@@ -89,7 +92,7 @@ func TestALineInAnotherFormFailsTheCountsOfItsHourAlone(t *testing.T) {
 	bad := strings.Replace(answer("m2", "s1", at(2*time.Minute), "large", 0, 1, 0, 0, 0), `"output_tokens":1,`, ``, 1)
 	write(t, path, bad+"\n", os.O_APPEND, 3*time.Minute)
 	for range 2 {
-		if _, _, err := r.Count(context.Background(), root, nine, nine.Add(time.Hour)); !errors.Is(err, ErrForm) {
+		if _, err := r.Count(context.Background(), root, Period{From: nine, To: nine.Add(time.Hour)}, nil); !errors.Is(err, ErrForm) {
 			t.Fatalf("%v", err)
 		}
 	}
@@ -100,49 +103,65 @@ func TestALineInAnotherFormFailsTheCountsOfItsHourAlone(t *testing.T) {
 }
 
 // Whatever is written and in whatever order it is counted, a reader that
-// remembers counts what one that reads from the beginning does.
+// remembers counts what one that reads from the beginning does. Ten seeds find
+// what is known to break it; before a release all forty run, with
+// NESTBOX_ALL_SEEDS=1.
+//
+//gate:slow it writes and reads hundreds of transcripts for each seed
 func TestAReaderThatRemembersCountsAsOneThatDoesNot(t *testing.T) {
-	for seed := range uint64(40) {
-		rnd := rand.New(rand.NewPCG(seed, 1))
-		root := projects(t, map[string][]string{"p/s0.jsonl": {ownerLine("s0", "acme")}})
-		r := &Reader{}
-		now, n := time.Duration(0), 0
-		for step := range 25 {
-			now += time.Duration(rnd.IntN(25)) * time.Minute
-			for range rnd.IntN(4) {
-				s := rnd.IntN(4)
-				path := filepath.Join(root, "p", fmt.Sprintf("s%d.jsonl", s))
-				var b strings.Builder
-				for range 1 + rnd.IntN(4) {
-					if rnd.IntN(3) > 0 {
-						n++
-					}
-					switch model := "large"; rnd.IntN(12) {
-					case 0:
-						b.WriteString(ownerLine(fmt.Sprintf("s%d", s), "home") + "\n")
-					case 1:
-						b.WriteString(`{"type":"assistant"` + "\n")
-					case 2:
-						model = synthetic
-						fallthrough
-					default:
-						// A line can be carried along from an earlier session.
-						b.WriteString(answer(fmt.Sprintf("m%d", n), fmt.Sprintf("s%d", rnd.IntN(4)), at(now-time.Duration(rnd.IntN(600))*time.Second), model, 1, rnd.IntN(50), 1, 1, 1) + "\n")
-					}
+	seeds := uint64(10)
+	if os.Getenv("NESTBOX_ALL_SEEDS") == "1" {
+		seeds = 40
+	}
+	for seed := range seeds {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) { t.Parallel(); remembersAsOneThatDoesNot(t, seed) })
+	}
+}
+
+func remembersAsOneThatDoesNot(t *testing.T, seed uint64) {
+	rnd := rand.New(rand.NewPCG(seed, 1))
+	root := projects(t, map[string][]string{"p/s0.jsonl": {ownerLine("s0", "acme")}})
+	r := &Reader{}
+	now, n := time.Duration(0), 0
+	for step := range 25 {
+		now += time.Duration(rnd.IntN(25)) * time.Minute
+		for range rnd.IntN(4) {
+			s := rnd.IntN(4)
+			path := filepath.Join(root, "p", fmt.Sprintf("s%d.jsonl", s))
+			var b strings.Builder
+			for range 1 + rnd.IntN(4) {
+				if rnd.IntN(3) > 0 {
+					n++
 				}
-				text, flag := b.String(), os.O_APPEND
-				if rnd.IntN(8) == 0 {
-					flag = os.O_TRUNC
-				} else if rnd.IntN(6) == 0 {
-					text = text[:len(text)-1-rnd.IntN(20)]
+				switch model := "large"; rnd.IntN(14) {
+				case 0:
+					b.WriteString(ownerLine(fmt.Sprintf("s%d", s), "home") + "\n")
+				case 1:
+					b.WriteString(`{"type":"assistant"` + "\n")
+				case 12:
+					b.WriteString(`{"type":"assistant","message":{}}` + "\n")
+				case 13:
+					b.WriteString(`{"type":"assistant","timestamp":"` + at(now) + `"}` + "\n")
+				case 2:
+					model = claudetext.Synthetic
+					fallthrough
+				default:
+					// A line can be carried along from an earlier session.
+					b.WriteString(answer(fmt.Sprintf("m%d", n), fmt.Sprintf("s%d", rnd.IntN(4)), at(now-time.Duration(rnd.IntN(600))*time.Second), model, 1, rnd.IntN(50), 1, 1, 1) + "\n")
 				}
-				write(t, path, text, flag, now)
 			}
-			from := now.Truncate(time.Hour) - time.Duration(rnd.IntN(3)/2)*time.Hour
-			if rnd.IntN(10) == 0 {
-				from = 0
+			text, flag := b.String(), os.O_APPEND
+			if rnd.IntN(8) == 0 {
+				flag = os.O_TRUNC
+			} else if rnd.IntN(6) == 0 {
+				text = text[:len(text)-1-rnd.IntN(20)]
 			}
-			same(t, r, root, fmt.Sprintf("seed %d, step %d", seed, step), from, max(now, from+time.Minute))
+			write(t, path, text, flag, now)
 		}
+		from := now.Truncate(time.Hour) - time.Duration(rnd.IntN(3)/2)*time.Hour
+		if rnd.IntN(10) == 0 {
+			from = 0
+		}
+		same(t, r, root, fmt.Sprintf("seed %d, step %d", seed, step), from, max(now, from+time.Minute))
 	}
 }

@@ -15,17 +15,20 @@ const Name = "resources"
 
 // Fixed values of this module.
 const (
-	// recheckInterval is how often free disk, free memory and the figures of
-	// each folder are read.
-	recheckInterval = 60 * time.Second
 	// sweepInterval is the time between sweeps of the logs and what is
 	// cleaned with them; one more runs at warden start.
+	//
+	//nestbox:fixed log_sweep_interval
 	sweepInterval = time.Hour
 	// tmpFileAge is the age from which an entry of the temporary folder is
 	// deleted.
+	//
+	//nestbox:fixed tmp_file_age
 	tmpFileAge = time.Hour
 	// capEventInterval is the shortest time between two log_cap_reached
 	// events.
+	//
+	//nestbox:fixed log_cap_event_interval
 	capEventInterval = 24 * time.Hour
 )
 
@@ -109,7 +112,7 @@ var (
 )
 
 // OpLogs is the operation behind the debug switch of nestbox logs.
-const OpLogs = "logs"
+const OpLogs = "logs_debug"
 
 // DebugArgs turn debug records on: for the selector (a component,
 // folder:<name> or *) and for a time, such as "10m".
@@ -181,11 +184,11 @@ var commands = []decl.Command{
 			"(`limits.log_retention`). A request is what a command, a tool or a hook asks nestbox; the time is nestbox's own, " +
 			"without the start of the program that asked. `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as " +
 			"`2026-12-12 14:00`.",
-		Kind: decl.CommandQuery, Group: "diag", Synopsis: "nestbox diag perf [--since <duration>] [--op <name>]",
+		Kind: decl.CommandQuery, Group: "diag", Synopsis: "nestbox diag perf [--since <time>] [--op <name>]",
 		Help: "Show, from the timing records of the logs, how often nestbox answered each kind of request, how often it " +
 			"failed, and the p50, p95, p99 and maximum time the answer took, the kind with the highest p95 first.",
-		Flags: []decl.Flag{{Name: "since", Value: "duration", Doc: "only records from this long ago, or from a time"},
-			{Name: "op", Value: "name", Doc: "only this kind of request, as the first column names it, such as status"}}},
+		Flags: []decl.Flag{{Name: "since", Value: "time", Doc: "only records from this time or this long ago"},
+			{Name: "op", Value: "name", Doc: "only this kind of request, as the first column names it, such as status_show"}}},
 	{Name: "diag bundle", Brief: "write a report archive",
 		Examples: []decl.Example{
 			{Line: "nestbox diag bundle", Doc: "Write the archive for a bug report into the current folder."},
@@ -196,17 +199,17 @@ var commands = []decl.Command{
 		Kind: decl.CommandQuery, Group: "diag", Synopsis: "nestbox diag bundle",
 		Help: "Write one archive to the current folder for a bug report: the recent logs, the status, the versions, " +
 			"the events, the settings with secrets masked and the keeper's state."},
-	{Name: "settings keys", JSON: decl.KeysForm{}, Brief: "list every settings key",
+	{Name: "settings keys", JSON: decl.KeysForm{}, Schema: 3, Verbose: []string{"rows.reserved"}, Brief: "list every settings key",
 		Examples: []decl.Example{
 			{Line: "nestbox settings keys", Doc: "Find the key to set, with its default and meaning."},
 			{Line: "nestbox settings keys -q", Doc: "Print only the keys, for a search."},
 		},
 		Kind: decl.CommandQuery, Group: "settings", Synopsis: "nestbox settings keys",
 		Help: "List every nestbox settings key with its default, scope, confirmation, effect and meaning.",
-		List: &decl.List{Rows: "keys", Key: "name", Columns: []decl.Column{{Head: "KEY", Field: "name"},
+		List: &decl.List{Rows: "keys", Key: "key", Columns: []decl.Column{{Head: "KEY", Field: "key"},
 			{Head: "DEFAULT", Field: "default", Key: true, Setting: true}, {Head: "SCOPE", Field: "scope"},
-			{Head: "CONFIRM", Field: "confirmation", Words: confirmWords}, {Head: "EFFECT", Field: "effect", Words: effectWords},
-			{Head: "MEANING", Field: "description", Sentence: true, Note: "reserved", NoteLabel: "Reserved"}}}},
+			{Head: "CONFIRM", Field: "confirm", Words: confirmWords}, {Head: "EFFECT", Field: "effect", Words: effectWords},
+			{Head: "MEANING", Field: "what", Sentence: true, Note: "reserved", NoteLabel: "Reserved"}}}},
 }
 
 // confirmWords and effectWords write the codes of the CONFIRM and EFFECT
@@ -215,6 +218,6 @@ var commands = []decl.Command{
 // at the service's next restart, which nestbox arranges when the folder is
 // idle; at each service's next start; when the folder is idle).
 var (
-	confirmWords = map[string]string{"C": "yes", "A": "no"}
+	confirmWords = map[string]string{"true": "yes", "false": "no"}
 	effectWords  = map[string]string{"now": "now", "r": "restart", "s": "next start", "i": "when idle"}
 )

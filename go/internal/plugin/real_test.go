@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 )
 
-// realWorld starts a warden whose own version's executable is a link to the
-// test runner with the given body, so the warden's own self-test, before its
+// realWorld starts a warden whose own version's executable is a
+// script with the given body, so the warden's own self-test, before its
 // hello, runs the real hook line through the real shell.
 func realWorld(t *testing.T, body string) *coretest.Harness {
 	t.Helper()
@@ -20,12 +21,7 @@ func realWorld(t *testing.T, body string) *coretest.Harness {
 		if err := os.MkdirAll(filepath.Dir(exe), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(runnerPath, exe); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(filepath.Dir(exe), "body"), []byte(body+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		progtest.Script(t, exe, body)
 	}}, New())
 }
 

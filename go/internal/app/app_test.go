@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/outcome"
 	"nestbox/internal/store"
 )
 
@@ -26,14 +28,15 @@ func TestVersionPrintsTheVersion(t *testing.T) {
 	if code := Main([]string{"version"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d, want 0 (stderr %q)", code, errOut.String())
 	}
-	if got, want := out.String(), "nestbox "+version+"\n"; got != want {
+	if got, want := out.String(), "nestbox "+version+"\n"; !strings.HasPrefix(got, want) {
 		t.Errorf("output %q, want %q", got, want)
 	}
 }
 
 func TestVersionWorksAsEveryCommandDoes(t *testing.T) {
+	withoutNestbox(t)
 	var out, errOut bytes.Buffer
-	if code := Main([]string{"version", "--plain"}, &out, &errOut); code != 0 || out.String() != "nestbox "+version+"\n" {
+	if code := Main([]string{"version", "--plain"}, &out, &errOut); code != 0 || out.String() != "nestbox "+version+"\nnestbox did not answer, so no more is known.\n" {
 		t.Errorf("version --plain: exit %d, %q (stderr %q)", code, out.String(), errOut.String())
 	}
 	for _, args := range [][]string{{"version", "--help"}, {"version", "-h"}, {"help", "version"}} {
@@ -46,7 +49,7 @@ func TestVersionWorksAsEveryCommandDoes(t *testing.T) {
 	out.Reset()
 	errOut.Reset()
 	if code := Main([]string{"version", "extra"}, &out, &errOut); code != 2 ||
-		!strings.HasPrefix(errOut.String(), "error: ") || !strings.Contains(errOut.String(), "Usage: nestbox version [--json]") {
+		!strings.HasPrefix(errOut.String(), "error: ") || !strings.Contains(errOut.String(), "Usage: nestbox version [--check] [--json]") {
 		t.Errorf("version extra: exit %d, stderr %q", code, errOut.String())
 	}
 }
@@ -72,6 +75,7 @@ func TestVersionJSONSaysWhetherThisIsTheTestsOwnBuild(t *testing.T) {
 }
 
 func TestUnknownArgumentsAreAUsageError(t *testing.T) {
+	withoutNestbox(t)
 	for _, args := range [][]string{{"nope"}, {"version", "extra"}, {"version", "--json", "x"}} {
 		var out, errOut bytes.Buffer
 		if code := Main(args, &out, &errOut); code != 2 {
@@ -108,7 +112,11 @@ func tempLayout(t *testing.T) layout.Layout {
 	return lay
 }
 
-func TestACommandWithNoWardenToAnswerEndsWithExitFour(t *testing.T) {
+// withoutNestbox gives a test that runs the program a home folder where nestbox is
+// not installed: a word it does not know, and the help, ask the warden for the
+// extensions, and a test asks no nestbox of the host it runs on.
+func withoutNestbox(t *testing.T) {
+	t.Helper()
 	home, err := os.MkdirTemp("/tmp", "nbapp")
 	if err != nil {
 		t.Fatal(err)
@@ -117,6 +125,11 @@ func TestACommandWithNoWardenToAnswerEndsWithExitFour(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv(layout.DataHomeEnv, "")
+}
+
+func TestACommandWithNoWardenToAnswerEndsWithExitFour(t *testing.T) {
+	withoutNestbox(t)
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"changes"}, &out, &errOut); code != 4 {
 		t.Fatalf("exit code %d, want 4 (stderr %q)", code, errOut.String())
@@ -127,6 +140,7 @@ func TestACommandWithNoWardenToAnswerEndsWithExitFour(t *testing.T) {
 }
 
 func TestTheCommandLineKnowsTheCoresCommandsAndHelpListsThem(t *testing.T) {
+	withoutNestbox(t)
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"help", "all"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d (stderr %q)", code, errOut.String())
@@ -143,7 +157,7 @@ func TestTheCommandLineKnowsTheCoresCommandsAndHelpListsThem(t *testing.T) {
 	}
 	// A command's help lists the commands it heads; a word that heads
 	// several and is none itself lists them.
-	for noun, want := range map[string]string{"changes": "changes confirm <id>", "update": "update run", "events": "events ack <id>",
+	for noun, want := range map[string]string{"changes": "changes confirm <id>", "events": "events ack <id>",
 		"settings": "settings keys", "backup": "backup restore", "folders": "folders history", "diag": "diag bundle"} {
 		var o, e bytes.Buffer
 		if code := Main([]string{"help", noun}, &o, &e); code != 0 || !strings.Contains(o.String(), want) {
@@ -153,6 +167,7 @@ func TestTheCommandLineKnowsTheCoresCommandsAndHelpListsThem(t *testing.T) {
 }
 
 func TestHelpAllNamesNoOptionAndVersionOnce(t *testing.T) {
+	withoutNestbox(t)
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"help", "all"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d (stderr %q)", code, errOut.String())
@@ -180,7 +195,7 @@ func TestEveryDeclaredCommandIsRunnableFromTheCommandLine(t *testing.T) {
 func TestTheHookRoleRunsTheHookProgram(t *testing.T) {
 	lay := tempLayout(t)
 	var out bytes.Buffer
-	code := Hook([]string{"Stop"}, strings.NewReader(`{"session_id":"s"}`), &out, testEnv{lay})
+	code := Hook([]string{"Stop"}, strings.NewReader(`{"session_id":"s"}`), &out, io.Discard, testEnv{lay})
 	if code != 0 || out.Len() != 0 {
 		t.Fatalf("exit %d, stdout %q", code, out.String())
 	}
@@ -193,7 +208,7 @@ func TestTheHookRoleRunsTheHookProgram(t *testing.T) {
 func TestTheHookRoleNeverExitsTwo(t *testing.T) {
 	for _, args := range [][]string{nil, {""}, {"Stop", "extra"}, {"--bad-flag"}} {
 		var out bytes.Buffer
-		code := Hook(args, strings.NewReader(""), &out, testEnv{tempLayout(t)})
+		code := Hook(args, strings.NewReader(""), &out, io.Discard, testEnv{tempLayout(t)})
 		if args != nil && len(args) == 1 && args[0] == "--bad-flag" {
 			if code != 0 { // an unknown event is sent like any other
 				t.Errorf("Hook(%q) exit %d", args, code)
@@ -228,13 +243,14 @@ func TestTheToolRoleListsToolsByTheRoleOfTheServiceAndNeverFails(t *testing.T) {
 			t.Fatalf("role %q: exit %d", role, code)
 		}
 		s := out.String()
-		if !strings.Contains(s, `"check_update"`) || strings.Contains(s, `"propose_change"`) == !wantChange {
+		if strings.Contains(s, `"update_run"`) == (role == "") || !strings.Contains(s, `"status_show"`) || strings.Contains(s, `"changes_propose"`) == !wantChange {
 			t.Errorf("role %q: %s", role, s)
 		}
 	}
 }
 
 func TestMainChoosesTheToolRole(t *testing.T) {
+	withoutNestbox(t)
 	// An argument after mcp is no tool process: it falls to the command line.
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"mcp", "extra"}, &out, &errOut); code != 2 {
@@ -296,6 +312,7 @@ func TestEveryCommandsHelpListsJSON(t *testing.T) {
 // line explains ("at most n rows"); --fields, which picks the members of
 // a query's JSON, is offered only by the queries and reads.
 func TestEveryPlaceholderIsAWordAndOnlyQueriesOfferFields(t *testing.T) {
+	withoutNestbox(t)
 	letter := regexp.MustCompile(`<[a-mo-z]>`)
 	for _, d := range programDecls() {
 		for _, c := range d.Commands() {
@@ -335,11 +352,27 @@ func TestTheInstallCommandsJSONFormIsItsResultAsOneObject(t *testing.T) {
 			}}, args)
 		return got, out.String(), errOut.String()
 	}
-	code, out, _ := run(0, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.", nil, "install", "--json")
-	var doc map[string]string
-	if code != 0 || json.Unmarshal([]byte(out), &doc) != nil || len(doc) != 1 ||
-		doc["message"] != "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry." {
+	code, out, _ := run(0, "nestbox is installed. Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, nestbox-entry.", nil, "install", "--json")
+	var doc map[string]any
+	if code != 0 || json.Unmarshal([]byte(out), &doc) != nil || len(doc) != 3 || doc["schema"] != 1.0 || doc["host"] != nil ||
+		doc["message"] != "nestbox is installed. Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, nestbox-entry." {
 		t.Errorf("install --json: exit %d, stdout %q", code, out)
+	}
+	// An install that ran gives its whole answer, also when it failed, with
+	// the exit code that says how.
+	report := outcome.Report{Outcome: outcome.Failed, Message: "it failed", Version: "1.1.0", From: "1.0.0", Stage: "start",
+		Code: "start_failed", NotOnline: []outcome.NotOnline{{Folder: "web", Reason: "exit 1"}}}
+	var filled, errOut bytes.Buffer
+	code = cli.Run(cli.Env{Decls: programDecls(), Client: &recordingClient{}, Stdout: &filled, Stderr: &errOut, Zone: time.UTC,
+		Host: func() string { return "studio" }, Setup: func(_ string, o cli.SetupOptions) (int, string, error) {
+			*o.Install = installForm(report)
+			return api.ExitWardenDown, "", errors.New("it failed")
+		}}, []string{"install", "--json"})
+	want := `{"outcome":"failed","version":"1.1.0","from":"1.0.0","stage":"start","code":"start_failed","detail":null,"log":null,` +
+		`"extensions":[],"not_online":[{"folder":"web","reason":"exit 1"}],"copy_at":null,"entry":null,"message":"it failed",` +
+		`"host":"studio","schema":1}`
+	if got := filled.String(); code != api.ExitWardenDown || compactJSON(t, got) != want {
+		t.Errorf("a failed install --json: exit %d\n%s", code, got)
 	}
 	code, out, _ = run(api.ExitNotAllowed, "", errors.New("not from a terminal of your own"), "uninstall", "--json")
 	var e struct{ Error api.Error }
@@ -348,7 +381,17 @@ func TestTheInstallCommandsJSONFormIsItsResultAsOneObject(t *testing.T) {
 	}
 }
 
+func compactJSON(t *testing.T, text string) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := json.Compact(&b, []byte(text)); err != nil {
+		t.Fatalf("%v: %s", err, text)
+	}
+	return b.String()
+}
+
 func TestAutostartIsACommandOfInstallWithOnAndOffAndNothingElse(t *testing.T) {
+	withoutNestbox(t)
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"help", "autostart"}, &out, &errOut); code != 0 ||
 		!strings.Contains(out.String(), "autostart on") || !strings.Contains(out.String(), "autostart off") {
@@ -375,6 +418,7 @@ func TestAutostartIsACommandOfInstallWithOnAndOffAndNothingElse(t *testing.T) {
 }
 
 func TestHelpListsInstallAndHasHelpForIt(t *testing.T) {
+	withoutNestbox(t)
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"help", "all"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d (stderr %q)", code, errOut.String())
@@ -424,7 +468,8 @@ func TestTheKeyListHoldsTheFormatVersionAndTheReservedKeys(t *testing.T) {
 	if !all["rules.schema"] || reserved["rules.schema"] {
 		t.Error("rules.schema is not in the key list as a built key")
 	}
-	for _, name := range []string{"folder.config_dir", "runs.timeout", "runs.max_cost_usd", "runs.per_folder", "rules.schedule"} {
+	for _, name := range []string{"folder.config_dir", "runs.timeout", "runs.max_cost_usd", "runs.per_folder", "rules.schedule",
+		"summaries.when", "summaries.max_cost_usd", "provider.start_at_boot"} {
 		if !reserved[name] {
 			t.Errorf("%s is not declared as reserved", name)
 		}

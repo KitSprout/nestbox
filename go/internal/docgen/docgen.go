@@ -125,7 +125,7 @@ func confirmation(k decl.Key) string {
 
 func settings(decls []*decl.Decl) string {
 	b := head("Settings", "Every settings key with its default, values, scope, confirmation and meaning, grouped by the first word of "+
-		"its name. In the confirmation column C needs the user's confirmation and A is applied at once and recorded; a suffix "+
+		"its name. In the confirmation column C needs the user's confirmation and A is applied at once and recorded, but asked for in a session it is confirmed too; a suffix "+
 		"says when it takes effect: r at the service's next restart, s at each service's next start, i when the folder is idle "+
 		"or at once on request; no suffix, at once.")
 	for _, g := range settingGroups(decls) {
@@ -168,16 +168,19 @@ var settingAbout = map[string]string{
 	"blacklist":     "What nestbox must never write or pass on, whoever asks for it.",
 	"blocked":       "How much is kept of the messages nestbox refused, and for how long. `nestbox blocked` lists them.",
 	"defaults":      "The values a folder and the entry have when they set none of their own.",
+	"events":        "Whether nestbox shows you its open events in your sessions, and how.",
 	"entry":         "The entry's own values: the session from which you set up folders in the Claude app.",
 	"folder":        "One folder's own values. Set them with `--folder <name>`.",
 	"folders":       "How nestbox looks after the list of folders, and the daily record it keeps of them.",
-	"inbox":         "How much the host's inbox holds, and when status counts a message that is left lying.",
+	"inbox":         "How much the host's inbox holds, when status counts a message that is left lying, and whether nestbox shows you in your sessions what nobody has.",
 	"limits":        "The caps on nestbox's own logs, and the free disk and memory below which you are told.",
 	"messaging":     "How much one session may send to others.",
 	"online":        "How soon a folder that is not online is restarted, and when you are told.",
+	"provider":      "A key reserved for what Claude Code may come to do itself in place of nestbox.",
 	"rules":         "Which folder gets a message sent without a target. They are in `rules.toml`.",
 	"runs":          "Keys reserved for one-shot runs, which nestbox does not have.",
 	"sessions":      "When a silent turn counts as ended, and the history kept of the sessions.",
+	"summaries":     "Keys reserved for summaries of sessions, which nestbox does not make.",
 	"update":        "How new versions of Claude Code and nestbox are checked for and taken.",
 	"usage":         "The record of the account's usage.",
 }
@@ -288,7 +291,7 @@ func eventGroups(decls []*decl.Decl) []eventGroup {
 func eventCodes(decls []*decl.Decl) string {
 	b := head("Events", "Every event code: what it means, the messages it can show, with what to do after the colon, and the few "+
 		"words `nestbox status` has for it while it is open. `<name>` stands for a value of the event. In a session the tool "+
-		"`events_list` lists the open events and `event_ack` acknowledges one. "+partsSentence)
+		"`events_list` lists the open events and `events_ack` acknowledges one. "+partsSentence)
 	for _, g := range eventGroups(decls) {
 		fmt.Fprintf(b, "## %s\n\n%s\n\n", g.name, g.about)
 		for _, c := range g.codes {
@@ -319,7 +322,7 @@ const mcpIntro = "MCP (Model Context Protocol) is how Claude Code calls tools ou
 // the introduction, in the same block.
 const mcpConfirmations = "Each tool has one of three confirmations:\n" +
 	"- none: nestbox allows the tool in the sessions it starts, so a call does not ask.\n" +
-	"- propose: allowed as none is, and only what the tool proposes waits for your confirmation.\n" +
+	"- propose: allowed as none is, and what the tool proposes waits for your confirmation.\n" +
 	"- asks: Claude Code asks before every call. An allow rule does not skip it, and dontAsk mode or a `-p` run denies " +
 	"it (the limit `dontask_entry_confirms_by_terminal`)."
 
@@ -394,7 +397,7 @@ func mcpTools(decls []*decl.Decl) (string, error) {
 	for _, g := range names {
 		fmt.Fprintf(b, "## %s\n\n", g)
 		for _, t := range byGroup[g] {
-			ps, err := params(t.Schema)
+			ps, err := params(t.SchemaIn(decls))
 			if err != nil {
 				return "", fmt.Errorf("tool %q: %w", t.Name, err)
 			}
@@ -415,11 +418,11 @@ func mcpTools(decls []*decl.Decl) (string, error) {
 				list = strings.Join(shown, ", ")
 			}
 			fmt.Fprintf(b, "- Parameters: %s\n\n", list)
-			if len(t.Kinds) > 0 {
+			if t.Proposes {
 				fmt.Fprintf(b, "%s\n\n", toolKindsSentence)
 				var rows [][]string
-				for _, k := range t.Kinds {
-					rows = append(rows, []string{mono(k.Name), cell(k.Fields)})
+				for _, k := range decl.ProposedKinds(decls) {
+					rows = append(rows, []string{mono(k.Name), cell(fieldsText(k))})
 				}
 				table(b, []string{"Kind", "Fields"}, rows)
 			}
@@ -432,7 +435,8 @@ func mcpTools(decls []*decl.Decl) (string, error) {
 const kindsSentence = "A command's kind says where it runs. A query runs anywhere: in a terminal, a script or a Claude Code " +
 	"session. The others need a terminal of your own: a read shows kept content, an action acts at once, a change says what " +
 	"it will do and asks where a confirmation is needed, a confirm answers a waiting change, and an install sets up or " +
-	"removes nestbox itself."
+	"removes nestbox itself. `nestbox inbox mark` runs anywhere too. With `actions.unattended` on, programs of the host may restart a folder, " +
+	"update and back up without a terminal."
 
 func commands(decls []*decl.Decl, read Expected) (string, error) {
 	b := head("Terminal commands", "Every terminal command, grouped as the help groups them. Every command takes `--help`, and all but `nestbox claude` take `--json`. "+
@@ -454,7 +458,7 @@ func commands(decls []*decl.Decl, read Expected) (string, error) {
 			if len(c.Flags) > 0 {
 				var rows [][]string
 				for _, f := range c.Flags {
-					rows = append(rows, []string{mono(optionForm(f)), cell(prose(f.Doc))})
+					rows = append(rows, []string{mono(optionForm(c, f)), cell(prose(f.Doc))})
 				}
 				table(b, []string{"Option", "Does"}, rows)
 			}
@@ -509,11 +513,15 @@ func commandGroups(decls []*decl.Decl) []group {
 	return out
 }
 
-// optionForm is an option as it is typed: --name <value>, or -v.
-func optionForm(f decl.Flag) string {
+// optionForm is an option as it is typed: --name <value>, or -v, which a query
+// whose JSON is documented takes as --verbose too.
+func optionForm(c decl.Command, f decl.Flag) string {
 	name := "--" + f.Name
 	if f.Short {
 		name = "-" + f.Name
+	}
+	if f.Short && f.Name == "v" && c.JSON != nil {
+		name += ", --verbose"
 	}
 	if f.Value != "" {
 		name += " <" + f.Value + ">"
@@ -523,9 +531,13 @@ func optionForm(f decl.Flag) string {
 
 // listLine says what a command that prints a list takes of the shared options.
 func listLine(l *decl.List) string {
-	var cols []string
+	var cols, more []string
 	for _, c := range l.Columns {
-		cols = append(cols, c.Head)
+		if c.Full {
+			more = append(more, c.Head)
+		} else {
+			cols = append(cols, c.Head)
+		}
 	}
 	key := l.Columns[0]
 	for _, c := range l.Columns {
@@ -537,7 +549,11 @@ func listLine(l *decl.List) string {
 	if strings.HasSuffix(key.Head, "S") {
 		noun = strings.ToLower(key.Head) + "es" // addresses
 	}
-	s := "A list with the columns " + strings.Join(cols, ", ") + "; `-q` prints only the " + noun + ", one per line."
+	full := ""
+	if len(more) > 0 {
+		full = ", and with `-v` " + strings.Join(more, ", ")
+	}
+	s := "A list with the columns " + strings.Join(cols, ", ") + full + "; `-q` prints only the " + noun + ", one per line."
 	if l.Limit > 0 && len(l.CutWith) > 0 {
 		opts := make([]string, len(l.CutWith))
 		for i, o := range l.CutWith {
@@ -561,7 +577,100 @@ func operations(decls []*decl.Decl) string {
 		}
 	}
 	table(b, []string{"Operation", "Kind", "Module", "Does"}, rows)
+	if kinds := changeKinds(decls); len(kinds) > 0 {
+		b.WriteString("\n## Kinds of change\n\nWhat nestbox changes for good is a change of one of these kinds, whoever asks for it: a command, " +
+			"the settings menu, a session of the entry or a hand edit. Each but the hand edit has the operation of its name.\n\n")
+		table(b, []string{"Kind", "Does", "Asked for by", "Confirmed", "Undone by a revert"}, kinds)
+	}
+	if kinds := versionKinds(decls); len(kinds) > 0 {
+		b.WriteString("\n## Kinds of version\n\nWhat has versions on the host is one of these kinds. All of them stand in the same states, and one set of " +
+			"words says how the updates of each stand.\n\n")
+		table(b, []string{"Kind", "Versions", "Looked for by itself", "Tried first", "Goes back to"}, kinds)
+	}
 	return b.String()
+}
+
+// changeKinds are the rows of the kinds of change.
+func changeKinds(decls []*decl.Decl) [][]string {
+	var rows [][]string
+	for _, k := range decl.ChangeKindsOf(decls) {
+		if k.Reserved != "" {
+			continue
+		}
+		var by []string
+		for _, d := range decls {
+			for _, c := range d.Commands() {
+				if !c.Asks(k.Name) {
+					continue
+				}
+				form := "nestbox " + c.Name
+				if i := slices.IndexFunc(c.Flags, func(f decl.Flag) bool { return f.Op == k.Name }); i >= 0 {
+					form += " --" + c.Flags[i].Name
+				}
+				by = append(by, mono(form))
+			}
+		}
+		if k.Also != "" {
+			by = append(by, k.Also)
+		}
+		if k.Session {
+			by = append(by, "a session of the entry")
+		}
+		confirmed, undone := "always", k.Undone
+		if k.Confirmed != "" {
+			confirmed = k.Confirmed
+		}
+		if undone == "" {
+			undone = "no; " + k.Instead
+		}
+		rows = append(rows, []string{mono(k.Name), cell(k.Doc), strings.Join(by, ", "), cell(confirmed), cell(undone)})
+	}
+	return rows
+}
+
+// fieldsText are a kind's fields in words, each with what it is, and the rule of
+// which go together.
+func versionKinds(decls []*decl.Decl) [][]string {
+	var rows [][]string
+	for _, d := range decls {
+		for _, k := range d.VersionKinds() {
+			by, trial := "no", "no"
+			if k.Scheduled {
+				by = "yes"
+			}
+			if k.Trial != "" {
+				trial = "yes, the " + k.Trial
+			}
+			rows = append(rows, []string{mono(k.Name), cell(k.Doc), by, trial, cell(k.Back)})
+		}
+	}
+	return rows
+}
+
+func fieldsText(k decl.ChangeKind) string {
+	text := fieldsInWords(k.Fields(), ". ") + "."
+	if k.Rule != "" {
+		text += " Give " + k.Rule + "."
+	}
+	return text
+}
+
+func fieldsInWords(fields []decl.ChangeField, between string) string {
+	out := make([]string, len(fields))
+	for i, f := range fields {
+		out[i] = mono(f.Name)
+		if f.Optional {
+			out[i] += " (optional)"
+		}
+		out[i] += ": " + f.Doc
+		if f.Is != "" {
+			out[i] += " (" + f.Is + ")"
+		}
+		if len(f.Fields) > 0 {
+			out[i] += ", with " + fieldsInWords(f.Fields, ", and ")
+		}
+	}
+	return strings.Join(out, between)
 }
 
 func limits(decls []*decl.Decl) string {
@@ -581,11 +690,10 @@ func limits(decls []*decl.Decl) string {
 					where += ", only while running as root"
 				}
 			}
-			text := l.Text
-			if l.ClaudeBelow != "" {
-				text += " (Claude Code below " + l.ClaudeBelow + ".)"
+			if l.AtTimes {
+				where += ", while the status lists it"
 			}
-			rows = append(rows, []string{mono(l.Name), where, cell(text)})
+			rows = append(rows, []string{mono(l.Name), where, cell(l.Text)})
 		}
 	}
 	table(b, []string{"Limit", "Where", "Text"}, rows)

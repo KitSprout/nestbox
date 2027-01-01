@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "source": {
+    "kind": "git",
+    "address": "https://git.example/nestbox-mail"
+  },
+  "version": "1.1.0",
+  "previous": "1.0.0",
+  "environment": "pip",
+  "previous_environment": "uv",
+  "settings": {
+    "box": "in"
+  },
+  "allowed": {
+    "drop": {
+      "all": true,
+      "by_hand": true
+    },
+    "fetch": {
+      "folders": [
+        "web"
+      ],
+      "by_hand": true
+    }
+  },
+  "report": {
+    "on": true,
+    "live": true,
+    "every": 3600000000000,
+    "from": "2026-12-20T15:00:00Z"
+  },
+  "added": "2026-12-27T15:00:00Z"
+}

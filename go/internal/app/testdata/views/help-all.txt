@@ -4,7 +4,7 @@ The commands outside the everyday list.
 Usage: nestbox <command> [options]
 
 Commands:
-  folders  list folders with path, state, expiry and subscriptions
+  folders  list folders with path, state, expiry and delivery list
   folders history  list the daily record per folder
   folders states  list when folders came online or went offline
   expire <name> [<time> <action>]  set or cancel a folder's expiry
@@ -14,10 +14,8 @@ Commands:
   changes confirm <id>  confirm a pending change
   changes reject <id>  reject a pending change, or end a stalled one
   changes revert <id>  undo a recorded change
-  settings claude-set <key path> [<value>]  write one Claude Code setting
   settings keys  list every settings key
-  update  show versions, channel and update state
-  update run  check and update Claude Code and nestbox now
+  update  update Claude Code and nestbox now
   login  show the login state
   login renew  renew the login in this terminal
   usage  show the account's usage
@@ -29,10 +27,11 @@ Commands:
   backup  show the backup state
   backup run  back up now
   backup restore <address-or-id>  restore a backup
-  inbox  list unhandled messages
+  inbox  list waiting messages
   inbox read <id>  show one message
-  inbox mark <id> <state>  mark a message done, skipped or unread
+  inbox mark <id> <state>  mark a message read or unread
   inbox delete <id>  delete a message
+  inbox targets  list whom a session can write to
   blocked  list kept blocked content
   blocked read <id>  show one kept blocked item
   blocked delete <id>  delete kept blocked content
@@ -41,16 +40,30 @@ Commands:
   extensions available  list the extensions that can be added by name
   extensions update [<name>]  update extensions to their latest version, or take one back
   extensions set <name>  change an extension's settings and what Claude may run
+  extensions start <name>  start an extension's background service
+  extensions stop <name>  stop an extension's background service
   extensions remove <name>  remove an extension and keep its data
   extensions check <path>  check an extension you are writing
   report  show the report of this host
   report send <extension>  give an extension a report again
-  api send  send a message from an extension
+  api send --text <text>  send a message from an extension
+  api progress --message-id <id> --state <state>  say how far a message to a target has come
+  api status-of  say how a message of an extension stands
+  api inbox-list  list the messages for an extension
+  api inbox-read --message-id <id>  read a message for an extension
+  api inbox-claim --message-id <id>  take a message for an extension
+  api inbox-mark --message-id <id> --state <read|unread>  mark a message for an extension
+  api inbox-reassign --message-id <id> --to <target>  give a message for an extension to a folder
+  api inbox-reply --message-id <id> --text <text>  answer a message for an extension
+  api config  show an extension's program what you chose for it
+  api targets --scheme <scheme> --targets <json>  register whom an inbox extension reaches
+  api poll  give an extension's program the items that wait for it
+  api ack --id <id> --outcome <done|later|failed>  say what became of what an extension was handed
   install  set up nestbox on this host
   uninstall  remove nestbox from this host
   autostart on  start nestbox at boot
   autostart off  stop starting nestbox at boot
-  version  show nestbox's version
+  version  show the versions of nestbox and Claude Code
 
 Run 'nestbox help' for the everyday commands.
 Run 'nestbox help <command>' for more about a command.

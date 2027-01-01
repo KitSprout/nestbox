@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -119,7 +121,7 @@ func TestWithNoWardenTheSignalIsSpooledAndTheSessionGoesOn(t *testing.T) {
 	}
 	tr := traces(t, lay, t0)
 	if len(tr) != 1 || tr[0]["outcome"] != logx.Spooled || tr[0]["event"] != "Stop" || tr[0]["session"] != "sess-1" ||
-		tr[0]["cid"] != s.ID || tr[0]["input_bytes"] != float64(len(stopInput)) || tr[0]["pv"] != float64(1) {
+		tr[0]["cid"] != s.ID || tr[0]["input_bytes"] != float64(len(stopInput)) || tr[0]["pv"] != float64(api.PluginProtocol) {
 		t.Fatalf("trace %v", tr)
 	}
 	if strings.Contains(fileText(t, lay.HookTrace(t0)), "transcript_path") {
@@ -169,7 +171,7 @@ func hookChainTB(t testing.TB, h *coretest.Harness, service int, event string) {
 	if err := os.WriteFile(exe, nil, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	claude := filepath.Join(h.Layout.Data, "versions", "claude", "2.1.330", "claude")
+	claude := filepath.Join(h.Layout.Data, "versions", "claude", "2.1.350", "claude")
 	uid := os.Getuid()
 	h.Proc.Add(proc.Info{PID: os.Getpid(), PPID: 7000, UID: uid, Exe: exe, Args: []string{"nestbox", "hook", event}},
 		proc.Info{PID: 7000, PPID: 7001, UID: uid, Exe: "/bin/sh", Args: []string{"/bin/sh", "-c", "x"}},
@@ -273,7 +275,7 @@ func TestAWardenThatIsStartingGetsTheSignalLater(t *testing.T) {
 		t.Fatalf("request %+v", req)
 	}
 	var a signalArgs
-	if err := req.DecodeArgs(&a); err != nil || a.Event != "Stop" || a.ID != req.CID || string(a.Payload) != stopInput {
+	if err := req.DecodeArgs(&a); err != nil || a.Event != "Stop" || a.ID != req.CID || !a.T.Equal(t0) || string(a.Payload) != stopInput {
 		t.Fatalf("arguments %+v, %v", a, err)
 	}
 	sp := spooled(t, lay)
@@ -285,14 +287,16 @@ func TestAWardenThatIsStartingGetsTheSignalLater(t *testing.T) {
 	}
 }
 
-func TestAWardenOnANewerDatabaseGetsTheSignalLater(t *testing.T) {
-	lay := coretest.TempLayout(t)
-	fakeWarden(t, lay, failWith("database_newer"))
-	if r := runHook(t, lay, clocktest.New(t0), "Stop", stopInput); r.code != 0 {
-		t.Fatalf("exit %d", r.code)
-	}
-	if sp := spooled(t, lay); len(sp) != 1 {
-		t.Fatalf("spooled %+v", sp)
+func TestAWardenThatDoesNotReadItsDatabaseGetsTheSignalLater(t *testing.T) {
+	for _, code := range []string{"database_newer", "database_older", "data_too_old", "copies_unreadable"} {
+		lay := coretest.TempLayout(t)
+		fakeWarden(t, lay, failWith(code))
+		if r := runHook(t, lay, clocktest.New(t0), "Stop", stopInput); r.code != 0 {
+			t.Fatalf("%s: exit %d", code, r.code)
+		}
+		if sp := spooled(t, lay); len(sp) != 1 {
+			t.Fatalf("%s: spooled %+v", code, sp)
+		}
 	}
 }
 
@@ -331,7 +335,7 @@ func TestPastItsOwnDeadlineTheHookExitsOne(t *testing.T) {
 	if code := <-done; code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
-	if Deadline("Stop") >= hookTimeout || Deadline("SessionStart") >= hookTimeoutSessionStart {
+	if Deadline("Stop") >= api.HookTimeout || Deadline("SessionStart") >= api.HookTimeoutSessionStart {
 		t.Fatal("the hook's own deadline is not below Claude Code's limit")
 	}
 }
@@ -422,7 +426,7 @@ func TestInputTooLargeIsSentWithoutPayload(t *testing.T) {
 
 func TestSessionStartBringsTheWardensTextAndTitle(t *testing.T) {
 	lay := coretest.TempLayout(t)
-	long := strings.Repeat("e", turnTextMax+100)
+	long := strings.Repeat("e", api.TurnTextMax+100)
 	reqs := fakeWarden(t, lay, func(req api.Request) (api.Response, bool) {
 		if req.Op == OpSessionStartText {
 			r, _ := api.Reply(textReply{Context: long, Title: "box/web 1"})
@@ -451,7 +455,7 @@ func TestSessionStartBringsTheWardensTextAndTitle(t *testing.T) {
 	if err := json.Unmarshal([]byte(r.stdout), &out); err != nil {
 		t.Fatalf("stdout %q: %v", r.stdout, err)
 	}
-	if out.Specific.Name != "SessionStart" || len([]rune(out.Specific.Context)) != turnTextMax ||
+	if out.Specific.Name != "SessionStart" || len([]rune(out.Specific.Context)) != api.TurnTextMax ||
 		out.Specific.Title != "box/web 1" {
 		t.Fatalf("output %+v", out.Specific)
 	}
@@ -566,20 +570,26 @@ type panicWriter struct{}
 func (panicWriter) Write([]byte) (int, error) { panic("boom") }
 
 func TestAfterWritingATurnsTextTheHookReportsItDeliveredAndWithoutTextItDoesNot(t *testing.T) {
-	for _, c := range []struct{ text, want string }{
-		{"1 new message", OpSignal + "," + OpTurnText + "," + OpDelivered},
-		{"", OpSignal + "," + OpTurnText},
+	for _, c := range []struct{ text, shown, out, want string }{
+		{"1 new message", "", `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"1 new message"}}`, OpSignal + "," + OpTurnText + "," + OpDelivered},
+		{"for Claude", "for the user\nand more", `{"systemMessage":"for the user\nand more","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"for Claude"}}`,
+			OpSignal + "," + OpTurnText + "," + OpDelivered},
+		{"", "for the user", `{"systemMessage":"for the user","hookSpecificOutput":{"hookEventName":"UserPromptSubmit"}}`, OpSignal + "," + OpTurnText + "," + OpDelivered},
+		{"", "", "", OpSignal + "," + OpTurnText},
 	} {
 		lay := coretest.TempLayout(t)
 		text := c.text
 		reqs := fakeWarden(t, lay, func(req api.Request) (api.Response, bool) {
 			if req.Op == OpTurnText {
-				r, _ := api.Reply(textReply{Context: text})
+				r, _ := api.Reply(textReply{Context: text, Shown: c.shown})
 				return r, true
 			}
 			return api.Response{V: 1, OK: true}, true
 		})
 		r := runHook(t, lay, clocktest.New(t0), "UserPromptSubmit", `{"session_id":"s","prompt":"hi"}`)
+		if strings.TrimSpace(r.stdout) != c.out {
+			t.Errorf("text %q, shown %q: written %s", c.text, c.shown, r.stdout)
+		}
 		var got []string
 		for len(reqs) > 0 {
 			got = append(got, (<-reqs).Op)
@@ -587,5 +597,64 @@ func TestAfterWritingATurnsTextTheHookReportsItDeliveredAndWithoutTextItDoesNot(
 		if r.code != 0 || strings.Join(got, ",") != c.want {
 			t.Fatalf("text %q: exit %d, requests %v", c.text, r.code, got)
 		}
+	}
+}
+
+// A spooled signal names the starts of its ancestors, so that the service is known again
+// after the host's clock was set.
+func TestASpooledSignalNamesTheStartsOfItsAncestors(t *testing.T) {
+	procs := coretest.NewFakeProc()
+	procs.Add(proc.Info{PID: 9, PPID: 8, Run: "boot-b:300"}, proc.Info{PID: 8, PPID: 7, Run: "boot-b:200"},
+		proc.Info{PID: 7, PPID: 0, Run: "boot-b:100"})
+	b, err := json.Marshal(ancestors(procs, 9))
+	if err != nil || !strings.Contains(string(b), `"run":"boot-b:200"`) || !strings.Contains(string(b), `"run":"boot-b:100"`) {
+		t.Errorf("%s, %v", b, err)
+	}
+}
+
+// It records as far up as the warden looks for a session above a hook and the service
+// above that, and which of them are Claude Code. The version before reads it as its own.
+func TestASpooledSignalNamesTheClaudeCodeAboveIt(t *testing.T) {
+	procs := coretest.NewFakeProc()
+	claude := func(pid, ppid int) proc.Info {
+		return proc.Info{PID: pid, PPID: ppid, Exe: "/c/claude", Args: []string{"claude"}}
+	}
+	shell := func(pid, ppid int) proc.Info {
+		return proc.Info{PID: pid, PPID: ppid, Exe: "/bin/sh", Args: []string{"sh"}}
+	}
+	procs.Add(shell(9, 8), shell(8, 7), shell(7, 6), claude(6, 5), claude(5, 4), shell(4, 0))
+	b, err := json.Marshal(Spooled{V: spoolFormat, Ancestors: ancestors(procs, 9)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before struct {
+		V         int
+		Ancestors []struct {
+			PID, PPID int
+			Start     time.Time
+			Run       string
+			BackendID string `json:"backend_id"`
+		}
+	}
+	var now Spooled
+	if err := errors.Join(json.Unmarshal(b, &before), json.Unmarshal(b, &now)); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for i, a := range now.Ancestors {
+		got = append(got, fmt.Sprint(a.PID, a.Claude))
+		if before.Ancestors[i].PID != a.PID || before.Ancestors[i].PPID != a.PPID {
+			t.Errorf("read by the version before: %+v", before)
+		}
+	}
+	if s := strings.Join(got, ", "); s != "8 false, 7 false, 6 true, 5 true" || before.V != 1 {
+		t.Errorf("%s: %s", s, b)
+	}
+	// Nothing above the parent of the nearest one: the version before would go on from there
+	// to the session that started it.
+	procs.Add(shell(4, 3), claude(3, 2), claude(2, 1), claude(1, 0))
+	procs.Add(shell(20, 19), shell(19, 3))
+	if a := ancestors(procs, 20); len(a) != 3 || a[2].PID != 2 {
+		t.Errorf("recorded: %+v", a)
 	}
 }

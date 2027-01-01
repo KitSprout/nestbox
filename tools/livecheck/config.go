@@ -28,6 +28,9 @@ const (
 type Config struct {
 	// Exe is the nestbox executable under test, an absolute path.
 	Exe string
+	// From, when set, is an older nestbox executable, an absolute path: the
+	// instance is installed with it and then updated to Exe.
+	From string
 	// Root is the run's own new folder under /tmp; everything the instance
 	// keeps of its own is inside it.
 	Root string
@@ -66,13 +69,14 @@ type Paths struct {
 	Data     string // the data location
 	Entry    string // the entry's working folder (install creates it)
 	Work     string // the folder the run adds
-	Mail     string // the folder with a subscription the turn steps add
+	Mail     string // the folder with a delivery list the turn steps add
 	Expire   string // the folder the run adds with an expiry
 	Backup   string // the backup destination
 	Restored string // where the restore writes
 	Ext      string // the run's own extension, added from there
 	Items    string // where its program keeps what it is given
 	Away     string // while this file is there its program says that the outside is away
+	Tried    string // where its program notes what it was given meanwhile
 	// Memory is the memory folder the work folder's own settings name, and
 	// Probe the file the run writes into it before the backup.
 	Memory, Probe string
@@ -80,6 +84,7 @@ type Paths struct {
 	HostTOML      string // the host settings file written before install
 	Bin           string // the installed copy of nestbox
 	Socket        string // the warden's socket
+	Versions      string // the folder with a folder for each version of nestbox
 
 	Label     string // the launchd label of the instance's system service
 	BootLabel string // the label of its start-at-boot service (never installed)
@@ -101,7 +106,7 @@ type Paths struct {
 // workName is the short name of the folder the run adds.
 const workName = "work"
 
-// mailName is the short name of the folder that subscribes to messages
+// mailName is the short name of the folder whose sessions get their messages
 // (with the turn steps); expireName the one added with an expiry.
 const (
 	mailName   = "mail"
@@ -125,12 +130,13 @@ func PathsOf(c Config) Paths {
 	p.Restored = filepath.Join(c.Root, "restored")
 	p.Ext = filepath.Join(c.Root, "extension")
 	p.Items = filepath.Join(c.Root, "items")
-	p.Away = filepath.Join(p.Items, "away")
+	p.Away, p.Tried = filepath.Join(p.Items, "away"), filepath.Join(p.Items, "tried")
 	p.Memory = filepath.Join(p.Work, ".livecheck-memory")
 	p.Probe = filepath.Join(p.Memory, "livecheck-probe.md")
 	p.HostTOML = filepath.Join(p.Data, "config", "host.toml")
 	p.Bin = filepath.Join(p.Data, "bin", "nestbox")
 	p.Socket = filepath.Join(p.Data, "run", "warden.sock")
+	p.Versions = filepath.Join(p.Data, "versions", "nestbox")
 	p.DefaultData = filepath.Join(c.AccountHome, "Library", "Application Support", "nestbox")
 	keeper, boot := namesFor(p.Data, p.DefaultData)
 	p.Label, p.BootLabel = keeper, boot
@@ -219,6 +225,7 @@ func (c Config) target(label string) string { return c.domain() + "/" + label }
 func (c Config) describe(p Paths) []string {
 	return []string{
 		"executable under test: " + c.Exe,
+		"installed first:       " + c.fromText(),
 		"run folder:            " + p.Root,
 		dataHomeVar + ":     " + p.DataHome,
 		"data location:         " + p.Data,
@@ -237,12 +244,19 @@ func (c Config) describe(p Paths) []string {
 	}
 }
 
+func (c Config) fromText() string {
+	if c.From == "" {
+		return "the same (--from installs an older one first and updates it)"
+	}
+	return c.From + ", an older nestbox, which is then updated, taken back and updated again"
+}
+
 func (c Config) turnsText() string {
 	if !c.Turns {
 		return "off (--turns adds them; they spend usage)"
 	}
 	return fmt.Sprintf("on, %d turns, each may take %s; the folder %s (%s) is added for them", len(turnPrompts), c.TurnWait,
-		mailName, "subscribing to messages")
+		mailName, "whose sessions get their messages at their next turn")
 }
 
 func (c Config) modelText() string {

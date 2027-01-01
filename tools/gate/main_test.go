@@ -7,7 +7,7 @@ import (
 )
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{nil, {"nope"}, {"build", "extra"}, {"auto", "a", "b"}, {"tests", "--linux"}, {"all", "--frobnicate"}} {
+	for _, args := range [][]string{nil, {"nope"}, {"build", "extra"}, {"fixed", "extra"}, {"goargs"}, {"goargs", "nope"}, {"goargs", "race", "extra"}, {"auto", "a", "b"}, {"tests", "--linux"}, {"tests", "--no-race"}, {"auto", "--no-race"}, {"all", "--frobnicate"}} {
 		var out, errOut bytes.Buffer
 		if code := run(args, &out, &errOut); code != 2 {
 			t.Errorf("run(%q) = %d, want 2", args, code)
@@ -38,8 +38,8 @@ func TestStepsRunInOrderAndAllRunToTheEnd(t *testing.T) {
 			}
 		}}
 	}
-	if runSteps(e, []step{mk("one", false), mk("two", true), mk("three", false)}) {
-		t.Error("a failing step passed the gate")
+	if code := runSteps(e, []step{mk("one", false), mk("two", true), mk("three", false)}); code != exitFailed {
+		t.Errorf("a failing step gives %d", code)
 	}
 	if strings.Join(ran, " ") != "one two three" {
 		t.Errorf("ran %q; every step must run", ran)

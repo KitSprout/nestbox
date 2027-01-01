@@ -52,7 +52,7 @@ func (w *logWorld) bundle(args ...string) (result, map[string]string) {
 	dir := w.t.TempDir()
 	var out, errOut safeBuffer
 	code := Run(console.Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Zone: nil, Clock: w.clk, Layout: w.lay, Version: "1.2.3",
-		Reader: 1, OutDir: dir}, append([]string{"diag", "bundle"}, args...))
+		Reader: 2, OutDir: dir}, append([]string{"diag", "bundle"}, args...))
 	res := result{code, out.String(), errOut.String()}
 	m := regexp.MustCompile(`^(\S+) is written \(`).FindStringSubmatch(res.out)
 	if m == nil {
@@ -70,8 +70,9 @@ func TestBundleHoldsLogsStatusVersionsSettingsAndTheKeeperState(t *testing.T) {
 	w.seed()
 	for path, text := range map[string]string{
 		w.lay.StatusJSON():     `{"state":"ok"}`,
+		w.lay.KeeperFile():     `{"desired":[]}`,
 		w.lay.KeeperState():    `{"desired":[]}`,
-		w.lay.HostSettings():   "schema = 1\n[update]\ncheck_interval = \"24h\"\napi_token = \"abc123\"\n",
+		w.lay.HostSettings():   "schema = 2\n[update]\ncheck_interval = \"24h\"\napi_token = \"abc123\"\n",
 		w.lay.FolderSettings(): "[[folder]]\nshort = \"web\"\n[folder.env]\nGITHUB_TOKEN = \"ghp_x\"\nsecrets = [\n  \"one\",\n  \"two\",\n]\nkeep = 1\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -86,7 +87,7 @@ func TestBundleHoldsLogsStatusVersionsSettingsAndTheKeeperState(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 	for _, name := range []string{"logs/warden.jsonl", "logs/keeper.jsonl", "logs/warden-20261212T100000.000Z.jsonl", "status.json",
-		"keeper-state.json", "versions.json", "settings/host.toml", "settings/folders.toml"} {
+		"keeper.json", "keeper-state.json", "versions.json", "settings/host.toml", "settings/folders.toml"} {
 		if _, ok := files[name]; !ok {
 			t.Errorf("no %s among %v", name, keysOf(files))
 		}
@@ -127,7 +128,7 @@ func TestBundleKeepsTheEndOfALongLogFromALineStart(t *testing.T) {
 func TestBundleIncludesTheEventsFromTheDatabaseWithoutTheWarden(t *testing.T) {
 	t.Parallel()
 	w := newLogWorld(t)
-	db, err := store.Open(w.lay, store.Options{Reader: 1, Version: "1.2.3", Clock: w.clk})
+	db, err := store.Open(w.lay, store.Options{Reader: 2, Version: "1.2.3", Clock: w.clk})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,20 +170,24 @@ func TestBundleMasksTheServicesEnvironmentInTheKeeperState(t *testing.T) {
 	t.Parallel()
 	w := newLogWorld(t)
 	w.seed()
-	state := `{"desired":{"specs":[{"folder":"web","exe":"/x/claude","env":["GITHUB_TOKEN=ghp_secret","PATH=/usr/bin:/bin","EMPTY="]}]},"services":{}}`
-	if err := os.MkdirAll(filepath.Dir(w.lay.KeeperState()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(w.lay.KeeperState(), []byte(state), 0o600); err != nil {
-		t.Fatal(err)
+	state := `{"desired":{"specs":[{"kind":"folder","name":"web","exe":"/x/claude","env":["GITHUB_TOKEN=ghp_secret","PATH=/usr/bin:/bin","EMPTY="]}]},"services":[]}`
+	for _, path := range []string{w.lay.KeeperFile(), w.lay.KeeperState()} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(state), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	res, files := w.bundle()
 	if res.code != 0 || files == nil {
 		t.Fatalf("%+v", res)
 	}
-	ks := files["keeper-state.json"]
-	contains(t, "keeper state", ks, `GITHUB_TOKEN=[masked]`, `PATH=[masked]`, `EMPTY=`, `"folder": "web"`, `"exe": "/x/claude"`)
-	lacks(t, "keeper state", ks, "ghp_secret", "/usr/bin")
+	for _, name := range []string{"keeper.json", "keeper-state.json"} {
+		ks := files[name]
+		contains(t, name, ks, `GITHUB_TOKEN=[masked]`, `PATH=[masked]`, `EMPTY=`, `"name": "web"`, `"exe": "/x/claude"`)
+		lacks(t, name, ks, "ghp_secret", "/usr/bin")
+	}
 }
 
 func TestASecondBundleInTheSameSecondIsWrittenBesideTheFirstNotOverIt(t *testing.T) {
@@ -194,7 +199,7 @@ func TestASecondBundleInTheSameSecondIsWrittenBesideTheFirstNotOverIt(t *testing
 	for range 3 {
 		var out, errOut safeBuffer
 		code := Run(console.Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Clock: w.clk, Layout: w.lay, Version: "1.2.3",
-			Reader: 1, OutDir: dir}, []string{"diag", "bundle"})
+			Reader: 2, OutDir: dir}, []string{"diag", "bundle"})
 		m := regexp.MustCompile(`^(\S+) is written \(`).FindStringSubmatch(out.String())
 		if code != 0 || m == nil {
 			t.Fatalf("run %d: exit %d\n%s%s", len(paths)+1, code, out.String(), errOut.String())

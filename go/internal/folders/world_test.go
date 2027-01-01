@@ -1,7 +1,9 @@
 package folders_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,10 +11,12 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -25,6 +29,7 @@ import (
 // (which says a service is online once its process runs) and a stand-in for
 // the modules that hold things aimed at a folder.
 type world struct {
+	version  string // the Claude Code version the services run, from the data location
 	t        *testing.T
 	h        *coretest.Harness
 	mod      *folders.Module
@@ -34,6 +39,7 @@ type world struct {
 	removed  []core.FolderRemoved
 	busy     map[string]bool
 	noOnline bool
+	delivery map[string][]any // what is set to come into each folder's sessions, as the inbox says
 	c        core.Core
 }
 
@@ -47,7 +53,15 @@ var codeOther = events.Define("other_trouble", events.Action, events.Doc("Someth
 
 func (s standIn) Start(c core.Core) error {
 	s.w.c = c
-	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe, d.Args = "/c/claude", []string{"remote-control"} }))
+	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
+		d.Exe, d.Args = "/c/claude", []string{"remote-control"}
+		if s.w.version != "" {
+			d.Exe = c.Layout().ClaudeExe(s.w.version)
+		}
+	}))
+	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
+		return records.Delivery{Items: append([]any{}, s.w.delivery[folder]...)}
+	}))
 	c.Contribute(core.ImpactPart(func(folder string, k core.ImpactKind) []string {
 		switch k {
 		case core.ImpactRemove:
@@ -58,11 +72,11 @@ func (s standIn) Start(c core.Core) error {
 		return nil
 	}))
 	for _, f := range c.Facts().Folders() {
-		c.Publish(facts.SetBusy(facts.BusySessions, f, s.w.busy[f]))
+		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), s.w.busy[f]))
 	}
 	c.On(core.OnFact(facts.FactEnabled, core.Observe, func(ch facts.Change) {
 		if _, ok := ch.New.(bool); ok {
-			c.Publish(facts.SetBusy(facts.BusySessions, ch.Key, s.w.busy[ch.Key]))
+			c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(ch.Key), s.w.busy[ch.Key]))
 		}
 	}))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, func(d any) { s.w.removed = append(s.w.removed, d.(core.FolderRemoved)) }))
@@ -77,12 +91,12 @@ func (o onlineModule) Name() string       { return "online" }
 func (o onlineModule) Declare(*decl.Decl) {}
 func (o onlineModule) Start(c core.Core) error {
 	c.On(core.OnKeeper(func(m ipc.Message) {
-		if m.Type == ipc.TypeServiceState && m.Service != nil && !o.w.noOnline {
+		if m.Type == ipc.TypeServiceState && m.Proc != nil && !o.w.noOnline {
 			state := ""
-			if m.Service.State == ipc.StateRunning {
+			if m.Proc.State == ipc.StateRunning {
 				state = "online"
 			}
-			c.Publish(facts.SetOnline(m.Service.Folder, facts.Verdict{State: state}))
+			c.Publish(facts.SetOnline(ipc.Folder(m.Proc.Name), facts.Verdict{State: state}))
 		}
 	}))
 	return nil
@@ -90,12 +104,27 @@ func (o onlineModule) Start(c core.Core) error {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	return newWorldAsking(t, func(context.Context, string, []string, string) (claudetext.Trust, error) {
+		return claudetext.Trust{}, errors.New("unknown command")
+	})
+}
+
+// newWorldAsking is newWorld with ask in Claude Code's place for the question
+// about its trust in a folder.
+func newWorldAsking(t *testing.T, ask folders.TrustQuery) *world {
+	t.Helper()
+	return newWorldOf(t, "", ask)
+}
+
+// newWorldOf is newWorldAsking with the services on a version of the data location.
+func newWorldOf(t *testing.T, version string, ask folders.TrustQuery) *world {
+	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, projects: root, served: map[string]bool{}, impact: map[string][]string{}, busy: map[string]bool{}}
-	w.mod = folders.New(folders.WithServed(func(p string) bool { return w.served[p] }))
+	w := &world{t: t, version: version, projects: root, served: map[string]bool{}, impact: map[string][]string{}, busy: map[string]bool{}}
+	w.mod = folders.New(folders.WithServed(func(p string) bool { return w.served[p] }), folders.WithTrustQuery(ask))
 	w.h = coretest.New(t, coretest.Options{}, w.mod, standIn{w}, onlineModule{w})
 	return w
 }
@@ -165,7 +194,7 @@ func (w *world) do(op string, args any) change.Proposed {
 // add adds a folder and confirms; it returns the short name.
 func (w *world) add(path string, short string) string {
 	w.t.Helper()
-	p := w.do(folders.OpAdd, folders.AddArgs{Path: path, Short: short})
+	p := w.do(folders.KindAdd, folders.AddContent{Path: path, Folder: short})
 	return w.shortOf(p.ID)
 }
 
@@ -195,7 +224,7 @@ func (w *world) stateOf(short string) string {
 	case !f.PathPresent(short):
 		return "missing"
 	}
-	return f.Online(short).State
+	return f.Online(ipc.Folder(short)).State
 }
 
 func (w *world) errCode(r api.Response) string {
@@ -208,13 +237,16 @@ func (w *world) errCode(r api.Response) string {
 
 func (w *world) keeperSpec(short string) (ipc.LaunchSpec, bool) {
 	specs, _, _ := w.h.Keeper.State()
-	s, ok := specs[short]
+	s, ok := specs[ipc.Folder(short)]
 	return s, ok
 }
 
-func (w *world) disabled() []string {
-	_, d, _ := w.h.Keeper.State()
-	return d
+func (w *world) disabled() (out []string) {
+	_, off, _ := w.h.Keeper.State()
+	for _, svc := range off {
+		out = append(out, svc.Name)
+	}
+	return out
 }
 
 func (w *world) advance(d time.Duration) { w.h.Advance(d) }
@@ -244,7 +276,7 @@ func coretestTerminal() core.Caller { return coretest.Terminal() }
 // setBusy says whether a folder has a turn running.
 func (w *world) setBusy(folder string, busy bool) {
 	w.busy[folder] = busy
-	w.c.Publish(facts.SetBusy(facts.BusySessions, folder, busy))
+	w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(folder), busy))
 	w.h.Settle()
 }
 

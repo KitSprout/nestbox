@@ -13,24 +13,26 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
+	"nestbox/internal/settings"
 	"nestbox/internal/textfmt"
 )
 
 // ExpiryContent is an expiry in the content of a change: a time with its
 // zone, or a duration from now, and what happens then.
 type ExpiryContent struct {
-	At     string `json:"at"`
-	Action string `json:"action"`
+	At     string `json:"at" doc:"when it expires" is:"a time with its zone, or a length from now such as 30d"`
+	Action string `json:"action" doc:"what happens then" is:"disable or remove"`
 }
 
 // AddContent is the content of the change that adds a folder.
 type AddContent struct {
-	Path  string `json:"path"`
-	Short string `json:"short,omitempty"`
-	// Name is Short as the command's --name calls it.
-	Name    string         `json:"name,omitempty"`
-	Expires *ExpiryContent `json:"expires,omitempty"`
+	Path    string         `json:"path" doc:"the folder's path"`
+	Folder  string         `json:"folder,omitempty" doc:"the short name it gets, else one made of the folder's own name"`
+	Expires *ExpiryContent `json:"expires,omitempty" doc:"when it is disabled or removed by itself"`
+	// Yes: the command states the add and does not ask.
+	Yes bool `json:"yes,omitempty" set:"command"`
 	// Source is set by the warden only, for an add that carries out a
 	// confirmed direct edit of folders.toml.
 	Source string `json:"source,omitempty" set:"nestbox"`
@@ -39,7 +41,7 @@ type AddContent struct {
 // addDetails is what the plan decided and the apply follows: the resolved
 // path, the short name reserved, the trust key and the expiry as a time.
 type addDetails struct {
-	Short      string  `json:"short"`
+	Short      string  `json:"folder"`
 	Path       string  `json:"path"`
 	TrustKey   string  `json:"trust_key"`
 	CoversHome bool    `json:"covers_home,omitempty"`
@@ -90,11 +92,8 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	if err := json.Unmarshal(r.Content, &ac); err != nil || ac.Path == "" {
 		return change.Plan{}, refuse("bad_content", "Adding a folder needs its path.")
 	}
-	switch {
-	case ac.Short == "":
-		ac.Short = ac.Name
-	case ac.Name != "" && ac.Name != ac.Short:
-		return change.Plan{}, refuse("bad_content", "name and short are the same field of an add; give one of them.")
+	if x := ac.Expires; x != nil && r.Caller.Class == decl.Terminal && (x.At == "" || x.Action == "") {
+		return change.Plan{}, usage("--expires and --expire-action go together.")
 	}
 	exp, err := m.resolveExpiry(ac.Expires)
 	if err != nil {
@@ -106,8 +105,17 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	}
 	if real, err := realPath(abs); err == nil {
 		for _, e := range m.list() {
-			if _, adding := m.adding[e.Short]; adding && resolveLoose(e.Path) == real {
+			if !sameFolder(e.Path, real) {
+				continue
+			}
+			if _, adding := m.adding[e.Short]; adding {
 				return m.resumePlan(e), nil
+			}
+			// A confirmed direct edit whose content is in force already:
+			// settings that could not be used before it are put right.
+			_, served := m.c.Facts().Enabled(e.Short)
+			if _, edit := m.directEditOrigin(r); edit && !served && e.Short == ac.Folder {
+				return m.resumePlan(e), m.usableName(e)
 			}
 		}
 	}
@@ -115,7 +123,7 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	if err != nil {
 		return change.Plan{}, err
 	}
-	key, err := trustKey(real)
+	key, err := m.trustKey(real)
 	if err != nil {
 		return change.Plan{}, refuse("trust_key", "The trust key of %s cannot be worked out: %v.", real, err)
 	}
@@ -127,15 +135,26 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 		if err != nil {
 			return err
 		}
-		isTaken := func(s string) bool { return taken[s] }
-		if ac.Short != "" {
-			if err := checkShort(ac.Short, isTaken); err != nil {
-				refusal = refuse("bad_short", "%v. The first usable name is %q.", err, suggestShort(ac.Short, isTaken))
+		// A folder a confirmed direct edit puts back on the list, as after
+		// its entry could not be used, has its own name still.
+		back := false
+		if _, edit := m.directEditOrigin(r); edit && ac.Folder != "" {
+			if back, err = nameOf(tx, ac.Folder, real); err != nil {
+				return err
+			}
+		}
+		isTaken := func(s string) bool { return taken[s] && !(back && s == ac.Folder) }
+		if ac.Folder != "" {
+			if err := checkShort(ac.Folder, isTaken); err != nil {
+				refusal = refuse("bad_short", "%v. The first usable name is %q.", err, suggestShort(ac.Folder, isTaken))
 				return nil
 			}
-			d.Short = ac.Short
+			d.Short = ac.Folder
 		} else {
 			d.Short = shortFrom(filepath.Base(real), isTaken)
+		}
+		if back {
+			return nil
 		}
 		return reserveName(tx, d.Short, real, now)
 	}); err != nil {
@@ -144,113 +163,122 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	if refusal != nil {
 		return change.Plan{}, refusal
 	}
-	// The command waits for the service; a session's tools answer at once.
-	timing := fmt.Sprintf("now; waits up to %s for the service to come online", shortDuration(keyAddWait.Get(m.c.Settings())))
-	if r.Caller.Class == decl.ToolProcess {
-		timing = "now; confirm_change does not wait for the service to come online, 'nestbox status' shows when it is"
-	}
-	notes := m.addNotes(d, key, real)
 	shown := m.homeShort(real)
-	sentence := fmt.Sprintf("Add %s as %s and start its service; this trusts %s.", shown, d.Short, m.trustReach(d, key, real))
-	lines := notes[1:]
+	trusts, trust := m.trustText(d, key, real)
+	lines := []string{trust}
+	until := ""
 	if x := d.Expires; x != nil {
-		// The expiry is said in the statement's own line; its note is
-		// for the description.
-		lines = lines[:len(lines)-1]
-		sentence += fmt.Sprintf(" It is %s when idle at %s", map[string]string{actionDisable: "disabled", actionRemove: "removed"}[x.Action],
-			whenText(x.At))
+		until = " until " + whenText(x.At)
+		expires := "Expires: " + map[string]string{actionDisable: "disabled", actionRemove: "removed"}[x.Action] + " when idle at " + whenText(x.At)
 		if x.Action == actionRemove {
-			sentence += "; nothing on disk is deleted"
+			expires += "; nothing on disk is deleted"
 		}
-		sentence += "."
+		lines = append(lines, expires)
 	}
 	p := change.Plan{
-		Target:   "folder " + d.Short,
-		Change:   "add " + shown,
-		Timing:   timing,
-		Affected: nil,
-		Notes:    notes,
-		Sentence: sentence,
-		// What else the add does, before the question.
+		Target:       "folder " + d.Short,
+		What:         "add " + shown,
+		Sentence:     fmt.Sprintf("Add %s as %s%s, start its service%s.", shown, d.Short, until, trusts),
 		Lines:        lines,
-		Lock:         "folder-add:" + real,
+		Targets:      addTargets(real),
+		Folder:       d.Short,
 		NeedsConfirm: true,
+		Yes:          ac.Yes,
 		Details:      d,
 	}
+	ac.Yes = false // what the command was told, and no part of the change
+	p.Content = ac
 	if id, ok := m.directEditOrigin(r); ok {
 		p.NeedsConfirm, p.Source = false, "the direct edit confirmed as change "+id
 	}
 	return p, nil
 }
 
+// addTargets are what an add writes: the entry of the folder at path, which has
+// no name of its own before.
+func addTargets(path string) []confirm.Target {
+	return []confirm.Target{{File: settings.FoldersFile.Name(), Key: path}}
+}
+
+// folderTargets are what a change of a listed folder writes: the folder's own
+// entry, so that of two that wait the newer one counts, and in it the keys.
+func folderTargets(short string, keys ...string) []confirm.Target {
+	out := []confirm.Target{{File: settings.FoldersFile.Name(), Folder: short}}
+	for _, k := range keys {
+		out = append(out, confirm.Target{File: settings.FoldersFile.Name(), Folder: short, Key: k})
+	}
+	return out
+}
+
+// usableName refuses the short name of a listed folder that is new and whose
+// name an add would refuse.
+func (m *Module) usableName(e entry) error {
+	var refusal error
+	err := m.c.Tx(func(tx txn) error {
+		own, err := nameOf(tx, e.Short, e.Path)
+		if err != nil || own {
+			return err
+		}
+		taken, err := takenNames(tx)
+		if err != nil {
+			return err
+		}
+		if err := checkShort(e.Short, func(s string) bool { return taken[s] }); err != nil {
+			refusal = refuse("bad_short", "%v.", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return refusal
+}
+
 // resumePlan is the plan of an add asked for again while the folder is on
 // the list with its add unfinished: it needs no new confirmation, since the
 // first one stands, and carries on from the first step not done.
 func (m *Module) resumePlan(e entry) change.Plan {
-	key, _ := trustKey(e.Path)
+	key, _ := m.trustKeyOf(e.Short, resolveLoose(e.Path))
 	return change.Plan{
 		Target:   "folder " + e.Short,
-		Change:   fmt.Sprintf("finish adding %s from the first step not done", e.Path),
-		Sentence: fmt.Sprintf("Finish adding %s as %s from the first step not done, now.", e.Path, e.Short),
-		Timing:   "now", Lock: "folder-add:" + resolveLoose(e.Path), NeedsConfirm: false,
+		What:     fmt.Sprintf("finish adding %s from the first step not done", m.homeShort(e.Path)),
+		Sentence: fmt.Sprintf("Finish adding %s as %s from the first step not done, now.", m.homeShort(e.Path), e.Short),
+		Targets:  addTargets(resolveLoose(e.Path)), Folder: e.Short, NeedsConfirm: false,
 		Details: addDetails{Short: e.Short, Path: e.Path, TrustKey: key, CoversHome: coversHome(key, m.home()),
 			Expires: e.Expires, Resume: true},
 	}
 }
 
-// addNotes are the lines the add confirmation states beside the target and
-// the change.
-func (m *Module) addNotes(d addDetails, key, real string) []string {
-	trust := fmt.Sprintf("Trusts %s and everything under it", real)
+// trustText says how far the trust of an added folder reaches: at the end of the
+// sentence, and in a row with what it means, as Claude Code's own question says it.
+// Where the home directory is covered both say so.
+func (m *Module) trustText(d addDetails, key, real string) (sentence, row string) {
+	short, what := "everything under it", "the folder and everything under it"
 	if key != real {
-		trust = fmt.Sprintf("Trusts the whole git repository at %s, every folder inside it", key)
+		what = "the whole git repository at " + m.homeShort(key)
+		short = what
 	}
-	if d.CoversHome {
-		trust += ", the home directory included"
+	switch {
+	case real == m.home():
+		short += ", which is your home directory,"
+	case d.CoversHome:
+		short += ", your home directory among it,"
 	}
+	short = strings.TrimSuffix(short, ",")
+	sentence, row = " and trust "+short, "Trust: "
 	if was, err := m.global().trusted(key); err == nil && was {
-		trust += " (already trusted; kept at removal)"
+		sentence, row = "; Claude Code already trusts "+short, "Trust: there already, of "
 	}
-	// One clause says what trust means: what Claude Code then does there
-	// without asking.
-	notes := []string{trust + ": Claude Code started there asks no trust question and runs the folder's hooks and settings."}
+	row += what + ", except git repositories nested in it. Sessions there can read, edit and run files; its hooks, MCP servers, " +
+		"permission rules and helper commands apply without asking"
 	if real == m.home() {
-		notes = append(notes, "This is the home directory: everything under it, nestbox's own data included, is inside this folder's working folder.")
+		row += ". Nestbox's own data is among it"
 	}
-	if d.Expires != nil {
-		notes = append(notes, expiryNote(*d.Expires, nil))
-	}
-	return notes
-}
-
-// trustReach says how far an add's trust reaches, in the clause of its
-// statement.
-func (m *Module) trustReach(d addDetails, key, real string) string {
-	s := "the folder and everything under it"
-	if key != real {
-		s = "the whole git repository at " + m.homeShort(key) + ", every folder inside it"
-	}
-	if d.CoversHome {
-		s += ", the home directory included"
-	}
-	if was, err := m.global().trusted(key); err == nil && was {
-		s += " (already trusted; kept at removal)"
-	}
-	return s
+	return sentence, row
 }
 
 // homeShort writes a path under the home folder with ~.
 func (m *Module) homeShort(p string) string { return textfmt.HomePath(p, m.home()) }
-
-// expiryNote says what an expiry does.
-func expiryNote(x expiry, affected []string) string {
-	s := fmt.Sprintf("Expires at %s: then %s when idle, without asking again; nothing on disk is deleted.",
-		whenText(x.At), map[string]string{actionDisable: "disabled", actionRemove: "removed"}[x.Action])
-	if len(affected) > 0 {
-		s += " Affected now: " + joinItems(affected) + "."
-	}
-	return s
-}
 
 // endedAdd gives back the short name a pending add reserved.
 func (m *Module) endedAdd(r confirm.Record) {
@@ -270,7 +298,7 @@ func (m *Module) addOutcome(r confirm.Record) string {
 	if json.Unmarshal([]byte(r.Details), &d) != nil || d.Short == "" {
 		return ""
 	}
-	if m.c.Facts().Online(d.Short).State == stateOnline {
+	if m.c.Facts().Online(ipc.Folder(d.Short)).State == stateOnline {
 		// A folder starts with no session, so the app shows it only as a folder
 		// of this computer.
 		return fmt.Sprintf("%s is online in the Claude app: Code, Devices, this computer, %s.", d.Short, filepath.Base(d.Path))
@@ -314,7 +342,7 @@ func (m *Module) applyAdd(a *change.Applying) {
 			done(nil)
 		}},
 		{stepStart, func(done func(error)) {
-			m.c.Services().Release(d.Short, holdAdding)
+			m.c.Services().Release(ipc.Folder(d.Short), holdAdding)
 			done(nil)
 		}},
 	}
@@ -331,7 +359,7 @@ func (m *Module) addToList(d addDetails) error {
 	if err := m.c.Tx(func(tx txn) error { return useName(tx, d.Short, d.Path, m.c.Now()) }); err != nil {
 		return err
 	}
-	m.c.Services().Hold(d.Short, holdAdding)
+	m.c.Services().Hold(ipc.Folder(d.Short), holdAdding)
 	m.c.Publish(facts.SetEnabled(d.Short, true))
 	m.c.Publish(facts.SetPathPresent(d.Short, true))
 	return nil
@@ -341,7 +369,7 @@ func (m *Module) addToList(d addDetails) error {
 // or after folders.add_wait: the change is applied either way, and the
 // online module goes on judging the folder.
 func (m *Module) waitOnline(a *change.Applying, short string) {
-	if m.c.Facts().Online(short).State == stateOnline {
+	if m.c.Facts().Online(ipc.Folder(short)).State == stateOnline {
 		m.finishAdd(a, short)
 		return
 	}
@@ -353,6 +381,7 @@ func (m *Module) waitOnline(a *change.Applying, short string) {
 		}
 	})
 	m.onlineWait[short] = onlineWait{a: a, timer: t}
+	a.Rest()
 }
 
 func (m *Module) finishAdd(a *change.Applying, short string) {
@@ -373,14 +402,16 @@ func (m *Module) onFactOnline(ch facts.Change) {
 	if !ok || v.State != stateOnline {
 		return
 	}
-	if m.trustRetried[ch.Key] {
+	short := ch.Service.Name
+	if m.trustRetried[short] {
 		// The service runs with the trust nestbox wrote: the matter is over.
-		delete(m.trustRetried, ch.Key)
-		m.c.Services().Release(ch.Key, holdTrust)
-		m.c.Resolve(events.CodeFolderNeedsAction, ch.Key, holdTrust)
+		delete(m.trustRetried, short)
+		delete(m.trustMoved, short)
+		m.c.Services().Release(ch.Service, holdTrust)
+		m.c.Resolve(events.CodeFolderNeedsAction, short, holdTrust)
 	}
-	if w, ok := m.onlineWait[ch.Key]; ok {
-		m.finishAdd(w.a, ch.Key)
+	if w, ok := m.onlineWait[short]; ok {
+		m.finishAdd(w.a, short)
 	}
 }
 

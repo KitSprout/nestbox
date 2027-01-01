@@ -126,8 +126,12 @@ func TestTheLoginQuerySaysWhoseTheLoginInUseIsAndNothingElseDoes(t *testing.T) {
 	check := func(when string) {
 		t.Helper()
 		l := f.status().Logins
-		if len(l) != 1 || l[0].Account == nil || l[0].Account.Login != claudecli.ShortName(work.Account()) ||
-			text(l[0].Account.Email) != "dana@example.com" || text(l[0].Account.Organization) != "acme Inc" {
+		rows, _ := f.w.c.Status().Host["logins"].Value.([]map[string]any)
+		if len(rows) != 1 || len(l) == 1 && *rows[0]["account"].(*string) != *l[0].Account {
+			t.Errorf("host.logins %+v, the login %+v", rows, l)
+		}
+		if len(l) != 1 || l[0].Account == nil || *l[0].Account != claudecli.ShortName(work.Account()) ||
+			text(l[0].Email) != "dana@example.com" || text(l[0].Organization) != "acme Inc" {
 			t.Fatalf("%s: %+v", when, l)
 		}
 	}
@@ -144,7 +148,7 @@ func TestTheLoginQuerySaysWhoseTheLoginInUseIsAndNothingElseDoes(t *testing.T) {
 		}
 	}
 	f.use(claudecli.Auth{Method: "none"}, nil)
-	if l := f.status().Logins; l[0].State != "invalid" || l[0].Account != nil {
+	if l := f.status().Logins; l[0].State != "invalid" || l[0].Account != nil || l[0].Email != nil || l[0].Organization != nil || l[0].Login != "default" {
 		t.Fatalf("logged out: %+v", l)
 	}
 }
@@ -152,16 +156,16 @@ func TestTheLoginQuerySaysWhoseTheLoginInUseIsAndNothingElseDoes(t *testing.T) {
 func TestALogoutNamesNoAccountAfterARestartEither(t *testing.T) {
 	t.Parallel()
 	dana := account("dana@example.com", "acme")
-	f := &fixture{t: t, w: &world{}, cl: &claude{FakeClaude: coretest.NewFakeClaude("2.1.330"), keychain: &dana}}
+	f := &fixture{t: t, w: &world{}, cl: &claude{FakeClaude: coretest.NewFakeClaude("2.1.350"), keychain: &dana}}
 	f.h = coretest.New(t, coretest.Options{}, f.w, &fresh{cl: f.cl})
 	f.h.Settle()
-	if a := f.status().Logins[0].Account; a == nil || text(a.Email) != "dana@example.com" {
+	if a := f.status().Logins[0]; a.Account == nil || text(a.Email) != "dana@example.com" {
 		t.Fatalf("logged in: %+v", a)
 	}
 	f.use(claudecli.Auth{Method: "none"}, nil)
 	f.use(claudecli.Auth{Method: "none"}, errors.New("timed out"))
 	f.h.Restart()
-	if l := f.status().Logins; l[0].State != "invalid" || l[0].Account != nil {
-		t.Fatalf("before any read: %+v %+v", l[0].Entry, l[0].Account)
+	if l := f.status().Logins; l[0].State != "invalid" || l[0].Account != nil || l[0].Email != nil || l[0].Organization != nil || l[0].Login != "default" {
+		t.Fatalf("before any read: %+v", l)
 	}
 }

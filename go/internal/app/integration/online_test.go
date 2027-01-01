@@ -2,14 +2,21 @@ package integration
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"nestbox/internal/app"
+	"nestbox/internal/docgen"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/status"
 )
@@ -17,7 +24,8 @@ import (
 // claudeHost is a host whose verified Claude Code is the stand-in,
 // steered by c: the system service is started once so the warden makes its
 // database, stopped, the stand-in recorded as the verified version, and
-// started again. The host entry's service then runs the stand-in.
+// started again. The host entry's service then runs the stand-in, and the warden
+// answers commands.
 func claudeHost(t *testing.T, c fakeclaude.Control, extraEnv ...string) (*host, string) {
 	t.Helper()
 	m, records, exe := claudeFiles(t, c, extraEnv...)
@@ -26,6 +34,7 @@ func claudeHost(t *testing.T, c fakeclaude.Control, extraEnv ...string) (*host, 
 	m.stopSystemService()
 	under.plantVerifiedClaude(t, m.home, exe)
 	m.startSystemService()
+	m.waitStatus()
 	return m, records
 }
 
@@ -107,7 +116,7 @@ func entry(doc map[string]any) map[string]any { return folderStatus(doc, "entry"
 func folderStatus(doc map[string]any, short string) map[string]any {
 	folders, _ := doc["folders"].([]any)
 	for _, f := range folders {
-		if m, ok := f.(map[string]any); ok && m["short"] == short {
+		if m, ok := f.(map[string]any); ok && m["folder"] == short {
 			return m
 		}
 	}
@@ -198,12 +207,14 @@ func TestServicesStayUpWhileTheWardenRestarts(t *testing.T) {
 // at once, and the entry is down with the exit code as its reason.
 func TestACrashLoopIsRetriedWithGrowingDelays(t *testing.T) {
 	scenario(t)
+	since := realClock.Now()
 	m, records := claudeHost(t, fakeclaude.Control{Service: fakeclaude.Service{ExitAfterMS: 50, ExitCode: 1}},
 		"NESTBOX_TEST_KEEPER_TIMER_SCALE=0.01")
 	m.waitEntry("down with its exit code", func(e map[string]any) bool { return e["state"] == "down" && e["reason"] == "exit 1" })
 	if !eventually(func() bool { return len(m.services(records)) >= 4 }) {
 		t.Fatalf("the keeper retried %d times", len(m.services(records)))
 	}
+	m.toldAs(t, fault{since: since, folder: "entry", logged: []string{`"op":"service.exit"`, `"exit":"exit 1"`}, state: "down", reason: "exit 1"})
 	// Delays of 0, 0.1, 0.3, 0.6, 1.2 and 3 s: from the fourth run on, the
 	// next 3 s hold at most the fifth and the sixth (about 0.7 and 1.3 s
 	// later) and perhaps the seventh. Without delays a run of 50 ms would
@@ -221,12 +232,67 @@ func TestACrashLoopIsRetriedWithGrowingDelays(t *testing.T) {
 			t.Errorf("an earlier service run %d still runs", r.PID)
 		}
 	}
+	// The record of the entry's service counts each start after the first once, also
+	// those of the time in which one warden was killed and the next came up. While the
+	// keeper waits for a start, that one is counted already.
+	warden := m.wardenPID()
+	if err := syscall.Kill(warden, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	var restarts, short, exit int
+	var due bool
+	if !eventually(func() bool {
+		if w := m.wardenPID(); w == 0 || w == warden || len(m.services(records)) < len(runs)+1 {
+			return false
+		}
+		before := len(m.services(records))
+		restarts, short, exit, due = serviceRecord(t, m, "entry", "entry")
+		return restarts >= before-1 && restarts <= len(m.services(records))
+	}) {
+		t.Fatalf("the record says %d restarts of %d runs", restarts, len(m.services(records)))
+	}
+	// The keeper tells the end of a run first and counts the restart for it then: in between
+	// the record has that run as a short one, and says that its restart is due.
+	counted := restarts
+	if due {
+		counted++
+	}
+	if counted-short < 0 || counted-short > 1 || exit != 1 {
+		t.Errorf("%d restarts, one more due: %v, %d short runs in a row, exit code %d", restarts, due, short, exit)
+	}
+	// The service's log has each run once, those included that ended under the warden
+	// that was killed.
+	text, err := os.ReadFile(under.layout(m.home).ServiceLog("entry", "entry"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range m.services(records) {
+		n := strings.Count(string(text), fmt.Sprintf(" pid %d ended (exit 1)\n", r.PID))
+		if n > 1 || n == 0 && i < len(runs)-1 {
+			t.Errorf("run %d is in the service's log %d times", i, n)
+		}
+	}
 	m.stopSystemService()
+}
+
+// serviceRecord is what the record of a service says of its runs.
+func serviceRecord(t *testing.T, m *host, kind, name string) (restarts, short, exit int, due bool) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+under.layout(m.home).DB()+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.QueryRow(`SELECT restarts, short_ends, coalesce(exit_code, 0), next_start = 'due' FROM services WHERE service_kind = ? AND service_name = ?`,
+		kind, name).Scan(&restarts, &short, &exit, &due); err != nil {
+		t.Fatal(err)
+	}
+	return restarts, short, exit, due
 }
 
 // alive reports whether pid is a live process, not one waiting to be
 // reaped.
-func alive(pid int) bool { return !zombie(pid) }
+func alive(pid int) bool { return syscall.Kill(pid, 0) == nil && !zombie(pid) }
 
 // A fresh install starts the system service first and verifies Claude Code after it:
 // the entry comes online without the system service being restarted.
@@ -243,25 +309,71 @@ func TestTheEntryComesOnlineWhenClaudeCodeIsVerifiedAfterTheSystemServiceStarted
 	m.stopSystemService()
 }
 
-// Every field a module writes into the status document has a place in the
-// default text.
-func TestEveryStatusFieldHasAPlaceInTheDefaultText(t *testing.T) {
+// Each field of the status has a place in the default text, and each is given by the
+// module it belongs to: one that is left out would read as none, or as no.
+func TestEveryStatusFieldIsGivenAndHasAPlaceInTheDefaultText(t *testing.T) {
 	scenario(t)
 	m, _ := claudeHost(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}})
 	m.waitEntry("online", isOnline)
-	doc, _, ok := m.statusJSON()
-	if !ok {
-		t.Fatal("no status")
+	var reply struct {
+		Host    map[string]any
+		Folders []map[string]any
+		Sources map[string]status.Source
 	}
-	check := func(section string, fields map[string]any) {
-		for f := range fields {
-			if _, ok := status.PlacementOf(section, f); !ok {
-				t.Errorf("the %s field %q has no place in the default text", section, f)
+	req, err := api.NewRequest("status_show", "test", map[string]bool{"verbose": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.answer(req).DecodeData(&reply); err != nil {
+		t.Fatal(err)
+	}
+	r := m.command("status", "--json", "--verbose")
+	var answer map[string]any
+	if err := json.Unmarshal([]byte(r.stdout), &answer); r.code != 0 || err != nil {
+		t.Fatalf("%v: %s", err, r)
+	}
+	if out := status.Unplaced(answer); len(out) > 0 {
+		t.Errorf("fields with no place in the default text: %q", out)
+	}
+	for _, d := range app.Declarations() {
+		for _, c := range d.Commands() {
+			if c.Name == "status" {
+				if err := docgen.CheckJSON(c, []byte(r.stdout), true); err != nil {
+					t.Error(err)
+				}
 			}
 		}
 	}
-	check("host", doc["host"].(map[string]any))
-	for _, f := range doc["folders"].([]any) {
-		check("folder", f.(map[string]any))
+	made := map[string]bool{"schema": true, "sources": true, "events": true, "folders": true}
+	for field, v := range answer {
+		given, there := reply.Host[field]
+		if !there && !made[field] {
+			t.Errorf("no module gives %s", field)
+		}
+		of, isObject := v.(map[string]any)
+		if in, _ := given.(map[string]any); isObject && !made[field] {
+			for member := range of {
+				if _, there := in[member]; !there && (member != "not_read" || field != "keeper") {
+					t.Errorf("no module gives %s.%s", field, member)
+				}
+				_, own := reply.Sources[field+"."+member]
+				if _, whole := reply.Sources[field]; !own && !whole && member != "not_read" {
+					t.Errorf("%s.%s has no source", field, member)
+				}
+			}
+		} else if _, has := reply.Sources[field]; !has && field != "schema" && field != "sources" && field != "folders" && field != "not_read" {
+			t.Errorf("%s has no source", field)
+		}
+	}
+	for i, f := range answer["folders"].([]any) {
+		for field := range f.(map[string]any) {
+			if _, there := reply.Folders[i][field]; !there {
+				t.Errorf("no module gives %s of the folder %v", field, reply.Folders[i]["folder"])
+			}
+		}
+	}
+	// The file has the same, whole.
+	if out := status.Unplaced(m.statusFile()); len(out) > 0 {
+		t.Errorf("in the file: %q", out)
 	}
 }

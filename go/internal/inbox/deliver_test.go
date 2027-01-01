@@ -7,36 +7,73 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/core/hooktext"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/claudeways"
 	"nestbox/internal/events"
-	"nestbox/internal/extension"
 	"nestbox/internal/inbox"
-	"nestbox/internal/store"
-	"nestbox/internal/textfmt"
+	"nestbox/internal/ipc"
 )
 
-const subscribeMessages = "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [\"messages\"]\n" +
-	"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
+const (
+	nextTurn = `{way = "next_turn"}`
+	webs     = "[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
+)
 
-func TestAFolderMessageGoesInFullToTheFirstSessionToStartATurnAndIsNotClaimed(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{folders: subscribeMessages})
+// notes is folders.toml with the delivery items of the folder notes, and web without a
+// list of its own.
+func notes(items ...string) string {
+	return folderOf("notes", items...) + webs
+}
+
+// toFirst are the folders notes and web, each with what comes in at the user's next turn:
+// what names no session into the folder's first.
+var toFirst = folderOf("notes", firstOf("notes"), nextTurn) + folderOf("web", firstOf("web"), nextTurn)
+
+func firstOf(folder string) string { return `{way = "next_turn", session = "` + folder + `/1"}` }
+
+// folderOf is a folder's entry in folders.toml with its delivery items.
+func folderOf(short string, items ...string) string {
+	return "[[folder]]\nshort = \"" + short + "\"\npath = \"/" + short[:1] + "\"\ndeliver = [" + strings.Join(items, ", ") + "]\n"
+}
+
+// talking has the sessions a and b of notes and s of web open, and what notes' list
+// holds.
+func talking(t *testing.T, items ...string) *world {
+	t.Helper()
+	w := newWorld(t, opt{folders: notes(items...)})
 	w.open("a", "notes", "1")
 	w.open("b", "notes", "2")
 	w.open("s", "web", "1")
-	r, err := w.send("s", "notes", "build the docs")
-	if err != nil || r.Delivery != inbox.DeliverySubscribed {
+	return w
+}
+
+// why is the reason for which nobody gets a message by itself; "" for none.
+func (w *world) why(id string) string {
+	w.t.Helper()
+	if u := w.read(id).Unclaimed; u != nil {
+		return u.Reason
+	}
+	return ""
+}
+
+func TestAMessageComesIntoTheSessionItWasSentToAndIntoNoOther(t *testing.T) {
+	t.Parallel()
+	w := talking(t, nextTurn)
+	r, err := w.send("s", "box/notes/1", "build the docs")
+	if err != nil || r.Delivery != inbox.DeliverySubscribed || w.next(r.ID) != "next_turn" {
 		t.Fatalf("answer: %+v %v", r, err)
 	}
-	got := w.turn("notes", "a")
-	contains(t, got, "[nestbox message "+r.ID+" from box/web/1 · type: request from a peer session]")
-	contains(t, got, "build the docs")
-	if other := w.turn("notes", "b"); other != "" {
-		t.Fatalf("the second session got %q", other)
+	if got := w.turn("notes", "b"); got != "" {
+		t.Fatalf("another session got %q", got)
 	}
+	got := w.turn("notes", "a")
+	contains(t, got, "[nestbox message "+r.ID+" from web/1 · type: request from a peer session]")
+	contains(t, got, "build the docs")
+	contains(t, got, "Where it asks nothing, no answer is needed; where it does, answer with inbox_reply "+r.ID+" (ToolSearch finds it): only that reaches the sender as the answer.")
 	w.ack("notes", "a")
-	row := w.read(r.ID)
-	if row.State != "read" || row.ClaimedBy != "" || len(row.ReadBy) != 1 || row.ReadBy[0] != "a" {
+	if row := w.read(r.ID); row.State != "read" || row.Session != "a" || len(row.Looked) != 0 || row.Next != nil {
 		t.Fatalf("after delivery: %+v", row)
 	}
 	if w.turn("notes", "a") != "" || w.turn("notes", "b") != "" {
@@ -44,13 +81,31 @@ func TestAFolderMessageGoesInFullToTheFirstSessionToStartATurnAndIsNotClaimed(t 
 	}
 }
 
-func TestWithoutASubscriptionNothingIsBroughtInAndTheSenderIsToldItWaits(t *testing.T) {
+func TestAMessageWithoutACertainSessionWaitsUnclaimedUntilAnItemNamesOne(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{})
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	r, err := w.send("s", "notes", "hello")
-	if err != nil || r.Delivery != inbox.DeliveryWaits {
+	w := talking(t, nextTurn)
+	r, err := w.send("s", "notes", "for anybody")
+	if err != nil || r.Delivery != inbox.DeliveryWaits || r.Next != nil {
+		t.Fatalf("answer: %+v %v", r, err)
+	}
+	if got := w.turn("notes", "a") + w.turn("notes", "b"); got != "" {
+		t.Fatalf("brought in: %q", got)
+	}
+	if row := w.read(r.ID); row.State != "unclaimed" || row.Unclaimed.Reason != "needs_session" || row.Session != "" {
+		t.Fatalf("%+v", row)
+	}
+	w.settings(w.h.Layout.FolderSettings, notes(`{way = "next_turn", session = "notes/2"}`))
+	if got := w.turn("notes", "a"); got != "" {
+		t.Fatalf("a session that no item names got %q", got)
+	}
+	contains(t, w.turn("notes", "b"), "for anybody")
+}
+
+func TestWithoutAnItemNothingIsBroughtIn(t *testing.T) {
+	t.Parallel()
+	w := talking(t)
+	r, err := w.send("s", "a", "hello")
+	if err != nil || r.Delivery != inbox.DeliveryWaits || w.next(r.ID) != "manual" {
 		t.Fatalf("answer: %+v %v", r, err)
 	}
 	if got := w.turn("notes", "a") + w.text("notes", "a", "SessionStart"); got != "" {
@@ -61,153 +116,237 @@ func TestWithoutASubscriptionNothingIsBroughtInAndTheSenderIsToldItWaits(t *test
 	}
 }
 
-func TestAMessageTheHookDoesNotReportDeliveredIsUnreadAgainAfterTheWait(t *testing.T) {
+func TestTheFirstItemThatMatchesDecidesAndNoOtherHasASay(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: subscribeMessages})
+	w := newWorld(t, opt{folders: notes(`{from = "web", label = "later", way = "manual"}`, `{kind = "webhook", way = "next_turn"}`,
+		`{from = "docs", way = "sometimes"}`, `{from = "web", way = "next_turn", content = "one_line"}`, nextTurn) + "[[folder]]\nshort = \"docs\"\npath = \"/d\"\n"})
 	w.open("a", "notes", "1")
-	w.open("b", "notes", "2")
 	w.open("s", "web", "1")
-	id := w.mustSend("s", "notes", "x")
+	w.open("d", "docs", "1")
+	w.open("e", "entry", "1")
+	later := w.mustSend("s", "a", "with the label", func(d *inbox.Draft) { d.Labels = []string{"later"} })
+	line := w.mustSend("s", "a", "as a line")
+	held := w.mustSend("d", "a", "held by a way of another version")
+	full := w.mustSend("e", "a", "in full")
+	got := w.turn("notes", "a")
+	for id, in := range map[string]bool{later: false, line: false, held: false, full: true} {
+		if strings.Contains(got, id) != in {
+			t.Errorf("%s: in the text %v, want %v", id, !in, in)
+		}
+	}
+	contains(t, got, "nestbox inbox: 1 unread message for this session, from web/1;")
+	if w.next(later) != "manual" || w.next(held) != "manual" {
+		t.Errorf("next: %s, %s", w.next(later), w.next(held))
+	}
+}
+
+func TestAMessageTheHookDoesNotReportDeliveredIsNotGivenAgainByItself(t *testing.T) {
+	t.Parallel()
+	w := talking(t, nextTurn)
+	id := w.mustSend("s", "a", "x")
 	contains(t, w.turn("notes", "a"), id)
 	w.h.Advance(29 * time.Second)
-	if w.turn("notes", "b") != "" {
-		t.Fatal("given twice while waiting for the report")
+	if got := w.turn("notes", "a"); got != "" || w.why(id) != "" {
+		t.Fatalf("while waiting for the report: %q, %s", got, w.why(id))
 	}
 	w.h.Advance(2 * time.Second)
-	if w.state(id) != "unread" {
-		t.Fatal("not unread")
+	if w.state(id) != "unclaimed" || w.why(id) != "maybe_received" {
+		t.Fatalf("%s, %s", w.state(id), w.why(id))
 	}
-	contains(t, w.turn("notes", "b"), id)
-	w.ack("notes", "b")
-	if w.read(id).ReadBy[0] != "b" {
-		t.Fatal("not read by b")
+	if got := w.turn("notes", "a"); got != "" {
+		t.Fatalf("given again: %q", got)
+	}
+	w.ack("notes", "a") // too late: nobody knows of which text
+	if w.state(id) != "unclaimed" {
+		t.Fatalf("after a late report: %s", w.state(id))
 	}
 }
 
-func TestADirectSubscriptionTakesOnlyWhatIsSentToTheSessionItself(t *testing.T) {
+func TestOneLineIsGivenOncePerMessageWhichStaysUnread(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [\"direct\"]\n" +
-		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
-	w.open("a", "notes", "1")
-	w.open("b", "notes", "2")
-	w.open("s", "web", "1")
-	toA := w.mustSend("s", "box/notes/1", "for a")
-	toB := w.mustSend("s", "b", "for b")
-	folder := w.mustSend("s", "notes", "for the folder")
+	w := talking(t, `{way = "next_turn", content = "one_line"}`)
+	id := w.mustSend("s", "a", "the secret plan")
+	w.mustSend("s", "a", "and more")
 	got := w.turn("notes", "a")
-	contains(t, got, toA)
-	lacks(t, got, toB)
-	lacks(t, got, folder)
-	contains(t, w.turn("notes", "b"), toB)
-}
-
-func TestANoticeIsOneLineWithCountAndSendersOnceAndLeavesTheMessageUnread(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"message\", do = \"notice\" }]\n" +
-		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	id := w.mustSend("s", "notes", "the secret plan")
-	w.mustSend("s", "notes", "and more")
-	got := w.turn("notes", "a")
-	contains(t, got, "2 unread messages")
-	contains(t, got, "box/web/1 x2")
+	contains(t, got, "2 unread messages for this session, from web/1 x2")
 	lacks(t, got, "secret")
 	if strings.Count(got, "\n") != 0 {
 		t.Fatalf("more than one line: %q", got)
 	}
 	w.ack("notes", "a")
-	if w.state(id) != "unread" {
-		t.Fatal("a notice marked it read")
+	if w.state(id) != "unread" || w.next(id) != "manual" {
+		t.Fatalf("the line made it %s, next %s", w.state(id), w.next(id))
 	}
+	w.turnEnds("notes", "a")
 	if again := w.turn("notes", "a"); again != "" {
-		t.Fatalf("the notice came again: %q", again)
+		t.Fatalf("the line came again: %q", again)
+	}
+	w.mustSend("s", "a", "a third")
+	contains(t, w.turn("notes", "a"), "1 unread message for this session")
+}
+
+func TestTheEntrySeesSendersAloneUntilTheUserAsksByWhateverWay(t *testing.T) {
+	t.Parallel()
+	for _, way := range []string{"next_turn", "automatic", "ask_first"} {
+		w := newWorld(t, opt{settings: "[entry]\nsender_only = true\ndeliver = [{way = \"" + way + "\"}]\n"})
+		w.idle("e", "entry", "1", 0)
+		w.open("s", "web", "1")
+		w.h.Advance(2 * time.Minute)
+		id := w.mustSend("s", "e", "XYZZY payload")
+		w.h.Settle()
+		var got string
+		switch way {
+		case "next_turn":
+			got = w.turn("entry", "e")
+		case "automatic":
+			got = w.lineTaken("entry", "e")
+		default:
+			got = w.lineTaken("entry", "e")
+			contains(t, got, `"Claude is told only that there is one and from whom."`)
+			w.box("entry", "e")
+			got += w.answer("entry", "e", "Bring it in")
+		}
+		contains(t, got, "1 unread message for this session, from web/1")
+		lacks(t, got, "XYZZY")
+		if w.state(id) != "unread" {
+			t.Fatalf("%s: %s", way, w.state(id))
+		}
+		text, e := w.tool("entry", "e", inbox.OpRead, inbox.IDArgs{ID: id})
+		if e != nil {
+			t.Fatal(e)
+		}
+		contains(t, text, "XYZZY payload")
+	}
+	w := newWorld(t, opt{settings: "[entry]\ndeliver = [" + nextTurn + "]\n"})
+	w.open("e", "entry", "1")
+	w.open("s", "web", "1")
+	w.mustSend("s", "e", "XYZZY payload")
+	contains(t, w.turn("entry", "e"), "XYZZY payload")
+}
+
+// A session that was given what others wrote is told of, whoever they are and whatever
+// brought it in: a turn of the user's, nestbox's own line, the answer to its question. Who
+// is told only how many messages there are and from whom was given nothing of theirs.
+func TestASessionThatIsGivenOthersMessagesIsToldOf(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, item, from string
+		entry            string
+		given            bool
+	}{
+		{name: "at the user's turn", item: `{way = "next_turn"}`, from: "s", given: true},
+		{name: "by a line", item: `{way = "automatic"}`, from: "s", given: true},
+		{name: "by a line, nestbox's own message", item: `{way = "automatic"}`, from: "nestbox", given: true},
+		{name: "after the answer", item: `{way = "ask_first"}`, from: "s", given: true},
+		{name: "one line", item: `{way = "next_turn", content = "one_line"}`, from: "s"},
+		{name: "one line, by a line", item: `{way = "automatic", content = "one_line"}`, from: "s"},
+		{name: "senders alone", item: `{way = "automatic"}`, from: "s", entry: "sender_only = true\n"},
+		{name: "kept", item: `{way = "manual"}`, from: "s"},
+	} {
+		w := newWorld(t, opt{settings: "[entry]\n" + c.entry + "deliver = [" + c.item + "]\n"})
+		w.idle("e", "entry", "1", 0)
+		w.open("s", "web", "1")
+		w.h.Advance(2 * time.Minute)
+		w.mustSend(c.from, "box/entry/1", "XYZZY payload")
+		var got string
+		switch {
+		case len(w.lines) == 0:
+			got = w.prompt("entry", "e", "hello")
+		case strings.Contains(c.item, "ask_first"):
+			w.lineTaken("entry", "e")
+			w.box("entry", "e")
+			if len(w.others) != 0 {
+				t.Errorf("%s: told of before the answer", c.name)
+			}
+			got = w.answer("entry", "e", "Bring it in")
+		default:
+			got = w.lineTaken("entry", "e")
+		}
+		w.h.Settle()
+		if strings.Contains(got, "XYZZY") != c.given || (len(w.others) == 1 && w.others[0] == "e") != c.given || len(w.others) > 1 {
+			t.Errorf("%s: told of %v, given %q", c.name, w.others, got)
+		}
 	}
 }
 
-func TestASubscriptionAtStartBringsMessagesIntoANewSessionOnly(t *testing.T) {
+func TestOneMessageAloneComesInWholeAndOfSeveralEachIsCutAndSaysHowMuchIsMissing(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"message\", when = \"start\" }]\n" +
-		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	id := w.mustSend("s", "notes", "x")
-	if w.turn("notes", "a") != "" {
-		t.Fatal("brought in at a turn")
-	}
-	contains(t, w.text("notes", "a", "SessionStart"), id)
-}
-
-func TestFromAndLabelNarrowATableAndAnEventCodeTakesNoMessage(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n" +
-		"subscribe = [{ from = \"web\", label = \"urgent\" }, { code = \"disk_low\" }]\n" +
-		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n[[folder]]\nshort = \"docs\"\npath = \"/d\"\n"})
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	w.open("d", "docs", "1")
-	urgent := func(d *inbox.Draft) { d.Labels = []string{"urgent"} }
-	yes := w.mustSend("s", "notes", "1", urgent)
-	noLabel := w.mustSend("s", "notes", "2")
-	otherSender := w.mustSend("d", "notes", "3", urgent)
+	w := talking(t, nextTurn)
+	w.mustSend("s", "a", strings.Repeat("x", 4000))
 	got := w.turn("notes", "a")
-	contains(t, got, yes)
-	lacks(t, got, noLabel)
-	lacks(t, got, otherSender)
+	contains(t, got, strings.Repeat("x", 4000))
+	lacks(t, got, "[cut")
+	w.ack("notes", "a")
+	w.turnEnds("notes", "a")
+
+	var three []string
+	for range 3 {
+		three = append(three, w.mustSend("s", "a", strings.Repeat("y", 4000)))
+	}
+	got = w.turn("notes", "a")
+	for _, id := range three {
+		contains(t, got, "[cut: 2500 of its 4000 characters are missing; read it whole first, with inbox_read "+id+" (ToolSearch finds it)]")
+	}
+	w.ack("notes", "a")
+	if w.state(three[2]) != "read" {
+		t.Fatalf("one that was cut is %s", w.state(three[2]))
+	}
+	w.turnEnds("notes", "a")
+
+	w.mustSend("s", "a", strings.Repeat("z", 12000))
+	if got = w.turn("notes", "a"); len([]rune(got)) > 9000 || strings.Count(got, "[cut: ") != 1 || strings.Count(got, "z") < 8000 {
+		t.Fatalf("%d characters, %d of the message", len([]rune(got)), strings.Count(got, "z"))
+	}
 }
 
-func TestEachMessageIsCutAndTheTurnsTextBoundedTheRestCountedAndWaiting(t *testing.T) {
+func TestWhatDoesNotFitIsCountedAndComesInLater(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: subscribeMessages})
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
+	w := talking(t, nextTurn)
 	var sent []string
-	for i := 0; i < 8; i++ {
-		sent = append(sent, w.mustSend("s", "notes", fmt.Sprintf("m%d ", i)+strings.Repeat("x", 3000)))
+	for i := range 8 {
+		sent = append(sent, w.mustSend("s", "a", fmt.Sprintf("m%d ", i)+strings.Repeat("x", 3000)))
+		w.h.Clock.Advance(time.Millisecond)
 	}
 	got := w.turn("notes", "a")
 	if n := len([]rune(got)); n > 9000 {
 		t.Fatalf("%d characters", n)
 	}
-	contains(t, got, "[cut; inbox_read")
-	contains(t, got, " more message")
+	contains(t, got, " more messages for this session wait in the inbox")
 	w.ack("notes", "a")
 	if w.state(sent[0]) != "read" || w.state(sent[7]) != "unread" {
 		t.Fatalf("states %s %s", w.state(sent[0]), w.state(sent[7]))
 	}
+	w.turnEnds("notes", "a")
 	contains(t, w.turn("notes", "a"), sent[7])
 }
 
-func TestTheEntryWithSenderOnlySeesSendersAndCountsUntilTheUserAsksAndOffTheMessage(t *testing.T) {
+// The inbox takes the room that the others leave, so nothing it counts as given is cut
+// off by the whole's bound.
+func TestATextAtTheLimitStaysWithinItBesideAnotherPart(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [\"messages\"]\n[entry]\nsender_only = true\n"})
-	w.open("e", "entry", "1")
-	w.open("s", "web", "1")
-	id := w.mustSend("s", "entry", "XYZZY payload")
-	got := w.turn("entry", "e")
-	contains(t, got, "1 message, from box/web/1")
-	lacks(t, got, "XYZZY")
-	if w.state(id) != "unread" {
-		t.Fatal("not unread")
+	w := talking(t, nextTurn)
+	w.beside = strings.Repeat("o", 3000)
+	id := w.mustSend("s", "a", strings.Repeat("x", 9000))
+	got := w.turn("notes", "a")
+	if n := len([]rune(got)); n > 9000 || !strings.HasPrefix(got, w.beside+"\n[nestbox message ") {
+		t.Fatalf("%d characters: %.60s", n, got)
 	}
-	if w.host("entry_sender_only") != true {
-		t.Fatal("status does not show sender_only")
+	contains(t, got, "read it whole first, with inbox_read "+id)
+	w.beside = strings.Repeat("o", 9000)
+	w.h.Advance(time.Hour)
+	second := w.mustSend("s", "b", "no room for this")
+	if got := w.turn("notes", "b"); got != w.beside {
+		t.Fatalf("with no room left: %d characters", len([]rune(got)))
 	}
-	text, e := w.tool("entry", "e", inbox.OpRead, inbox.IDArgs{ID: id})
-	if e != nil {
-		t.Fatal(e)
+	w.ack("notes", "b")
+	if w.state(second) != "unread" {
+		t.Fatalf("a message that had no room is %s", w.state(second))
 	}
-	contains(t, text, "XYZZY payload")
-
-	w.settings(w.h.Layout.HostSettings, "[defaults]\nsubscribe = [\"messages\"]\n")
-	id2 := w.mustSend("s", "entry", "second content")
-	contains(t, w.turn("entry", "e"), "second content")
-	_ = id2
 }
 
-func TestTheEntryGetsMessagesForTheHostAndUntargetedOnesThatFallToIt(t *testing.T) {
+func TestTheEntryGetsMessagesForTheHostOnceAnItemNamesASession(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{settings: "[entry]\nsubscribe = [\"messages\"]\n"})
+	w := newWorld(t, opt{settings: "[entry]\ndeliver = [{way = \"next_turn\", session = \"entry/1\"}]\n"})
 	w.open("e", "entry", "1")
 	w.open("s", "web", "1")
 	m1 := w.mustSend("s", "box", "for the host")
@@ -217,275 +356,39 @@ func TestTheEntryGetsMessagesForTheHostAndUntargetedOnesThatFallToIt(t *testing.
 	contains(t, got, m2)
 }
 
+// What an item of the folder brings in at the user's next turn comes into its session of
+// nestbox's, and into none opened by hand: not one of its own, nor that conversation itself.
 func TestNoTextIsBroughtIntoASessionOpenedByHand(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: subscribeMessages})
-	w.open("s", "web", "1")
-	w.mustSend("s", "notes", "x")
-	if got := w.text("", "pid:99", "UserPromptSubmit"); got != "" {
-		t.Fatalf("brought in: %q", got)
+	w := talking(t, firstOf("notes"))
+	id := w.mustSend("s", "notes", "x")
+	for _, session := range []string{"pid:99", "a"} {
+		if got := w.text("", session, "UserPromptSubmit"); got != "" {
+			t.Errorf("brought into %s: %q", session, got)
+		}
 	}
+	if s := w.state(id); s != "unread" {
+		t.Errorf("the message is %s", s)
+	}
+	contains(t, w.turn("notes", "a"), id)
 }
 
-func TestAnEventSubscriptionAtATurnBringsAnOpenActionEventOnceAndNotAClosedOne(t *testing.T) {
+// An open event stands in no list of the inbox and comes into no session.
+func TestEventsAreNotInTheInbox(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"event\", code = \"test_action\" }]\n" +
-		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
-	w.open("a", "notes", "1")
-	if w.turn("notes", "a") != "" {
-		t.Fatal("text without an event")
-	}
+	w := talking(t, nextTurn)
 	w.c.Emit(codeAction, events.Occurrence{What: "Something needs you.", ToDo: "Look at it."})
 	w.h.Settle()
-	got := w.turn("notes", "a")
-	contains(t, got, "Something needs you: look at it.")
-	if w.turn("notes", "a") != "" {
-		t.Fatal("the event came twice")
+	if len(w.h.EventsOf("test_action")) != 1 {
+		t.Fatal("the event is not open")
 	}
-	w.open("b", "notes", "2")
-	w.c.Resolve(codeAction, "", "")
-	w.h.Settle()
-	if got := w.turn("notes", "b"); got != "" {
-		t.Fatalf("a closed event: %q", got)
+	if got := w.turn("notes", "a") + w.text("notes", "a", "SessionStart"); got != "" {
+		t.Errorf("brought in: %q", got)
 	}
-}
-
-func TestAnEventThatDidNotFitAtATurnIsStillBroughtInAtALaterTurn(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n" +
-		"subscribe = [{ kind = \"event\", code = \"test_action\" }, { kind = \"message\", do = \"notice\" }]\n" +
-		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	// The event alone almost fills the turn's text; with the notice line it does not fit.
-	w.c.Emit(codeAction, events.Occurrence{What: strings.Repeat("e", 8900), ToDo: "Look."})
-	w.h.Settle()
-	w.mustSend("s", "notes", "x")
-	first := w.turn("notes", "a")
-	contains(t, first, "nestbox inbox: 1 unread")
-	lacks(t, first, "eeeeeeeeee")
-	contains(t, w.turn("notes", "a"), "eeeeeeeeee")
-}
-
-func TestASessionsOwnSubscriptionAddsToItsFolderAndEndsWithIt(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{})
-	w.open("a", "notes", "1")
-	w.open("b", "notes", "2")
-	w.open("s", "web", "1")
-	text, e := w.tool("notes", "a", inbox.OpSubscribe, inbox.SubscribeArgs{Items: []any{"direct"}})
-	if e != nil {
-		t.Fatal(e)
-	}
-	contains(t, text, `["direct"]`)
-	if err := w.c.Tx(func(tx *store.Tx) error {
-		items, err := core.OwnSubscriptions(w.c, tx, "a")
-		if len(items) != 1 || items[0] != "direct" {
-			t.Errorf("the other modules read %v", items)
+	for _, all := range []bool{false, true} {
+		if l := w.list(inbox.ListArgs{All: all}); len(l.Messages) != 0 || l.Total != 0 {
+			t.Errorf("all %v: %+v", all, l)
 		}
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	r, _ := w.send("s", "a", "to a")
-	if r.Delivery != inbox.DeliverySubscribed {
-		t.Fatalf("delivery %s", r.Delivery)
-	}
-	contains(t, w.turn("notes", "a"), r.ID)
-	r2, _ := w.send("s", "b", "to b")
-	if w.turn("notes", "b") != "" || r2.Delivery != inbox.DeliveryWaits {
-		t.Fatal("b got a's subscription")
-	}
-	w.end("a")
-	w.open("a2", "notes", "3")
-	text, e = w.tool("notes", "a2", inbox.OpUnsubscribe, inbox.SubscribeArgs{})
-	if e != nil || !strings.Contains(text, "[]") {
-		t.Fatalf("%q %v", text, e)
-	}
-	r3, _ := w.send("s", "box/notes/1", "after the end")
-	if r3.Delivery != inbox.DeliveryWaits {
-		t.Fatal("the ended session's subscription still acts")
-	}
-	if _, e := w.tool("notes", "a2", inbox.OpSubscribe, inbox.SubscribeArgs{Items: []any{map[string]any{"to": "host"}}}); e == nil {
-		t.Fatal("a reserved field was accepted")
-	}
-}
-
-// A stop and start of the service ends the session and resumes it: what
-// it subscribed to itself still acts.
-func TestASessionsOwnSubscriptionOutlivesARestartOfItsService(t *testing.T) {
-	t.Parallel()
-	w := ownSubscriber(t)
-	w.stop("a")
-	if r, _ := w.send("s", "box/notes/1", "while it is stopped"); r.Delivery != inbox.DeliveryWaits {
-		t.Fatalf("to a session that does not run: %s", r.Delivery)
-	}
-	w.h.Advance(3*time.Hour + 59*time.Minute)
-	w.resume("a")
-	r, _ := w.send("s", "a", "after the restart")
-	if r.Delivery != inbox.DeliverySubscribed {
-		t.Fatalf("delivery %s", r.Delivery)
-	}
-	text := w.turn("notes", "a")
-	contains(t, text, r.ID)
-	contains(t, text, "while it is stopped")
-}
-
-// Each session's items end by its own end: that of one leaves those of a
-// running one and of one that ended later.
-func TestTheEndOfOneSessionLeavesTheOwnSubscriptionsOfOthers(t *testing.T) {
-	t.Parallel()
-	w := ownSubscriber(t)
-	for _, id := range []string{"b", "c"} {
-		w.open(id, "notes", id)
-		if _, e := w.tool("notes", id, inbox.OpSubscribe, inbox.SubscribeArgs{Items: []any{"direct"}}); e != nil {
-			t.Fatal(e)
-		}
-	}
-	w.stop("b")
-	w.h.Advance(2 * time.Hour)
-	w.stop("c")
-	w.h.Advance(2 * time.Hour)
-	w.resume("b")
-	w.resume("c")
-	for id, want := range map[string]string{"a": inbox.DeliverySubscribed, "b": inbox.DeliveryWaits, "c": inbox.DeliverySubscribed} {
-		if r, err := w.send("s", id, "to "+id); err != nil || r.Delivery != want {
-			t.Errorf("%s: %s %v, want %s", id, r.Delivery, err, want)
-		}
-	}
-	w.stop("c")
-	w.h.Advance(4 * time.Hour)
-	w.resume("c")
-	if r, _ := w.send("s", "c", "to c later"); r.Delivery != inbox.DeliveryWaits {
-		t.Errorf("c after four hours: %s", r.Delivery)
-	}
-}
-
-func TestASessionsOwnSubscriptionEndsWhenTheSessionCannotComeBack(t *testing.T) {
-	t.Parallel()
-	for name, over := range map[string]func(w *world){
-		"four hours after its end": func(w *world) { w.stop("a"); w.h.Advance(4 * time.Hour) },
-		"archived after its end":   func(w *world) { w.stop("a"); w.end("a") },
-		"its folder removed after its end": func(w *world) {
-			w.stop("a")
-			w.c.Notify(core.NotifyFolderRemoved, core.FolderRemoved{Short: "notes"})
-			w.h.Settle()
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := ownSubscriber(t)
-			over(w)
-			w.resume("a")
-			if r, _ := w.send("s", "a", "x"); r.Delivery != inbox.DeliveryWaits {
-				t.Fatalf("delivery %s", r.Delivery)
-			}
-		})
-	}
-}
-
-// The warden judges by the session's record what ended while it was down.
-func TestTheWardenKeepsAtItsStartOnlyTheOwnSubscriptionsOfSessionsThatCanComeBack(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		ago  time.Duration
-		gone bool
-		want string
-	}{
-		{time.Hour, false, inbox.DeliverySubscribed},
-		{5 * time.Hour, false, inbox.DeliveryWaits},
-		{time.Hour, true, inbox.DeliveryWaits},
-	} {
-		w := ownSubscriber(t)
-		s := &w.sessions[0]
-		s.Active, s.State, s.Ended, s.Gone = false, "ended", w.c.Now().Add(-c.ago), c.gone
-		w.h.Restart()
-		if _, err := w.c.SettingsFiles().Reload(); err != nil {
-			t.Fatal(err)
-		}
-		w.h.Settle()
-		w.resume("a")
-		r, err := w.send("s", "a", "x")
-		if r.Delivery != c.want {
-			t.Errorf("ended %v ago, gone %v: %s %v, want %s", c.ago, c.gone, r.Delivery, err, c.want)
-		}
-	}
-}
-
-// ownSubscriber is a world whose session a, in notes, subscribed itself to
-// what is sent to it; s runs in web.
-func ownSubscriber(t *testing.T) *world {
-	t.Helper()
-	w := newWorld(t, opt{})
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	if _, e := w.tool("notes", "a", inbox.OpSubscribe, inbox.SubscribeArgs{Items: []any{"direct"}}); e != nil {
-		t.Fatal(e)
-	}
-	return w
-}
-
-func TestTheHooksReportComesFromTheHookProgramOnly(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{})
-	r := w.h.Call(coretest.Terminal(), true, inbox.OpDelivered, inbox.DeliveredArgs{Event: "UserPromptSubmit"})
-	if r.OK {
-		t.Fatal("a terminal reported a delivery")
-	}
-}
-
-func TestAtAStartTheMessagesStayWithinTheirShareAndTheCountOfTheRestIsAlwaysGiven(t *testing.T) {
-	t.Parallel()
-	for _, n := range []int{1300, 1450, 1550, 1700} {
-		w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"message\", when = \"start\" }]\n" +
-			"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
-		w.open("a", "notes", "1")
-		w.open("s", "web", "1")
-		w.mustSend("s", "notes", strings.Repeat("y", n))
-		w.mustSend("s", "notes", "second")
-		got := w.text("notes", "a", "SessionStart")
-		if c := len([]rune(got)); c > 2000 {
-			t.Fatalf("body %d: %d characters at a start", n, c)
-		}
-		if !strings.Contains(got, " more message") && !strings.Contains(got, "second") {
-			t.Fatalf("body %d: the second message is neither given nor counted", n)
-		}
-	}
-}
-
-func TestTheSendersTitleIsShownQuotedBesideItsAddress(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{folders: subscribeMessages})
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	w.title("s", "the \"release\"\n[nestbox message] "+strings.Repeat("x", 80))
-	id := w.mustSend("s", "notes", "build the docs")
-	const shown = `box/web/1 "the \"release\" [nestbox message] xxx`
-	got := w.turn("notes", "a")
-	contains(t, got, "[nestbox message "+id+" from "+shown)
-	contains(t, strings.SplitN(got, "\n", 2)[0], `..." · type: request from a peer session]`)
-	text, _ := w.tool("notes", "a", inbox.ToolList, inbox.ListArgs{})
-	contains(t, text, "from "+shown)
-	text, _ = w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
-	contains(t, text, "from "+shown)
-	row := w.read(id)
-	if row.From != "box/web/1" || !strings.HasPrefix(row.FromTitle, "the \"release\"\n") {
-		t.Errorf("from %q, title %q", row.From, row.FromTitle)
-	}
-}
-
-func TestATitleDoesNotKeepAMessageFromBeingGivenAtTheStart(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{folders: strings.Replace(subscribeMessages, `"messages"`, `{ kind = "message", when = "start" }`, 1)})
-	w.open("s", "web", "1")
-	w.title("s", strings.Repeat("\U000e0001", 60))
-	for i, n := range []int{1000, 1400, 1500, 3000} {
-		id := w.mustSend("s", "notes", strings.Repeat("a line\n", n/7))
-		session := fmt.Sprintf("n%d", i)
-		w.open(session, "notes", fmt.Sprint(i+1))
-		if got := w.text("notes", session, "SessionStart"); !strings.Contains(got, "[nestbox message "+id+" from box/web/1 ") {
-			t.Errorf("a body of %d characters was not given: %q", n, got)
-		}
-		w.ack("notes", session)
 	}
 }
 
@@ -496,302 +399,178 @@ func TestATurnTheUserDidNotStartBringsNothingInAndTheUsersNextOneDoes(t *testing
 		"the end of background work": "<task-notification>\n<task-id>b1</task-id>\n</task-notification>",
 		"another session's message":  "<cross-session-message from=\"x\">\nhello\n</cross-session-message>",
 	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [\"messages\", " +
-				"{ from = \"docs\", do = \"notice\" }, { kind = \"event\", code = \"test_action\" }]\n" +
-				"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
-			w.open("a", "notes", "1")
-			w.open("s", "web", "1")
-			id := w.mustSend("s", "notes", "build the docs")
-			w.c.Emit(codeAction, events.Occurrence{What: "Something needs you.", ToDo: "Look at it."})
-			w.h.Settle()
+		for _, way := range []string{nextTurn, `{way = "next_turn", content = "one_line"}`} {
+			w := talking(t, way)
+			id := w.mustSend("s", "a", "build the docs")
 			if got := w.prompt("notes", "a", prompt); got != "" {
-				t.Fatalf("brought in with nobody there: %q", got)
+				t.Fatalf("%s: brought in with nobody there: %q", name, got)
 			}
 			if w.state(id) != "unread" {
-				t.Fatalf("the message is %s", w.state(id))
+				t.Fatalf("%s: the message is %s", name, w.state(id))
 			}
-			got := w.prompt("notes", "a", "go on")
-			contains(t, got, "build the docs")
-			contains(t, got, "Something needs you: look at it.")
-		})
+			if got := w.prompt("notes", "b", "go on"); got != "" {
+				t.Fatalf("%s: into another session: %q", name, got)
+			}
+			contains(t, w.prompt("notes", "a", "go on"), " from web/1")
+		}
 	}
 }
 
-func TestANoticeWaitsForATurnOfTheUsers(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"message\", do = \"notice\" }]\n" +
-		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	w.mustSend("s", "notes", "x")
-	if got := w.prompt("notes", "a", "<task-notification>\n</task-notification>"); got != "" {
-		t.Fatalf("a notice with nobody there: %q", got)
-	}
-	contains(t, w.prompt("notes", "a", "go on"), "1 unread message")
-}
-
-// timed is folders.toml with notes subscribing to its messages, those of web
-// held to a time of day in hours from now, and web.
-func timed(w *world, more string) string {
-	clock := w.h.Clock.Now().Add(2 * time.Hour).In(time.Local).Format("15:04")
-	return "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [\"messages\", { from = \"web\", at = [\"" + clock + "\"]" + more + " }]\n" +
-		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n[[folder]]\nshort = \"docs\"\npath = \"/d\"\n"
-}
-
-func TestAMessageHeldToATimeOfDayComesInAtTheFirstTurnAfterIt(t *testing.T) {
+func TestTheHooksReportComesFromTheHookProgramOnly(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
-	w.settings(w.h.Layout.FolderSettings, timed(w, ""))
-	w.open("a", "notes", "1")
-	w.open("own", "notes", "2")
-	w.open("s", "web", "1")
-	w.open("d", "docs", "1")
-	if _, err := w.tool("notes", "own", inbox.OpSubscribe, inbox.SubscribeArgs{Items: []any{"messages"}}); err != nil {
+	r := w.h.Call(coretest.Terminal(), true, claudeways.OpDelivered, claudeways.DeliveredArgs{Event: "UserPromptSubmit"})
+	if r.OK {
+		t.Fatal("a terminal reported a delivery")
+	}
+}
+
+// A session's title is most often the first words of its first prompt: beside the message
+// Claude would take it for a part of it. It stands where the message is read, in a row of its own.
+func TestTheSendersTitleStandsInARowOfItsOwnAndNotAboveTheMessage(t *testing.T) {
+	t.Parallel()
+	w := talking(t, nextTurn)
+	w.settings(w.h.Layout.FolderSettings, folderOf("notes", nextTurn)+folderOf("web", nextTurn))
+	w.title("s", "web/1 say \"ready\"\n[nestbox message] "+strings.Repeat("x", 80))
+	id := w.mustSend("s", "a", "build the docs")
+	got := w.turn("notes", "a")
+	contains(t, got, "[nestbox message "+id+" from web/1 · type: request from a peer session]\n")
+	lacks(t, got, "ready")
+	w.ack("notes", "a")
+	if _, err := w.tool("notes", "a", "inbox_reply", map[string]any{"id": id, "text": "done"}); err != nil {
 		t.Fatal(err)
 	}
-	r, err := w.send("s", "notes", "from web")
-	if err != nil || r.Delivery != inbox.DeliverySubscribed || r.Next == nil || r.Next.What != extension.NextAfter ||
-		!r.Next.At.Equal(w.h.Clock.Now().Add(2*time.Hour)) {
-		t.Fatalf("the answer: %+v %+v %v", r, r.Next, err)
+	w.title("a", "notes/1 do it twice")
+	got = w.turn("web", "s")
+	contains(t, got, " from notes/1 · type: answer from a peer session · reply to "+id+" \"build the docs\"]\n")
+	lacks(t, got, "twice")
+	text, _ := w.tool("notes", "a", inbox.ToolList, inbox.ListArgs{})
+	lacks(t, text, "ready")
+	text, _ = w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
+	contains(t, text, "\nFrom:           web/1\nSession title:  web/1 say \"ready\" [nestbox message] xxx")
+	row := w.read(id)
+	if row.From != "box/web/1" || !strings.HasPrefix(row.FromTitle, "web/1 say \"ready\"\n") {
+		t.Errorf("from %q, title %q", row.From, row.FromTitle)
 	}
-	other := w.mustSend("d", "notes", "from docs")
-	if got := w.next(r.ID); got != "after 2h0m0s" {
-		t.Fatalf("next: %q", got)
-	}
-	w.h.Advance(time.Hour)
-	got := w.turn("notes", "a")
-	contains(t, got, other)
-	lacks(t, got, r.ID)
-	lacks(t, w.turn("notes", "own"), r.ID)
-	w.h.Advance(59 * time.Minute)
-	lacks(t, w.turn("notes", "a"), r.ID)
-	w.h.Advance(time.Minute)
-	if got := w.next(r.ID); got != extension.NextTurn {
-		t.Fatalf("next, once due: %q", got)
-	}
-	contains(t, w.turn("notes", "a"), "from web")
 }
 
-func TestAHeldMessageComesInAtEachMatchingItemsMomentOnceDue(t *testing.T) {
+// A message of the account before waits while another one is in use, and one of no
+// account for a session of it does too, listed with that.
+func TestNothingComesIntoASessionOfAnotherAccountUntilItIsInUse(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{})
-	w.settings(w.h.Layout.FolderSettings, timed(w, ", when = \"start\""))
+	w := newWorld(t, opt{folders: notes(`{way = "next_turn", session = "notes/1"}`, nextTurn)})
+	w.account("A")
 	w.open("a", "notes", "1")
+	w.open("b", "notes", "2")
 	w.open("s", "web", "1")
-	id := w.mustSend("s", "notes", "x")
-	if got := w.turn("notes", "a") + w.text("notes", "a", "SessionStart"); got != "" {
-		t.Fatalf("before the time: %q", got)
+	w.of("a", "A")
+	w.of("b", "B")
+	w.of("s", "A")
+	theirs := w.mustSend("s", "a", "of account A")
+	w.account("B")
+	if got := w.turn("notes", "a"); got != "" {
+		t.Fatalf("a message of another account: %q", got)
 	}
-	w.h.Advance(2 * time.Hour)
-	contains(t, w.text("notes", "a", "SessionStart"), id)
-	w.h.Advance(time.Minute) // the hook did not report it
+	none := w.mustSend("nestbox", "notes", "of no account")
+	if got := w.turn("notes", "a") + w.turn("notes", "b"); got != "" || w.next(none) != "other_account" {
+		t.Fatalf("brought in %q, next %s", got, w.next(none))
+	}
+	if l := w.list(inbox.ListArgs{}); len(ids(l)) != 1 || ids(l)[0] != none || l.Messages[0].Session != "a" {
+		t.Fatalf("listed: %+v", l.Messages)
+	}
+	w.account("A")
+	got := w.turn("notes", "a")
+	contains(t, got, theirs)
+	contains(t, got, none)
+}
+
+func TestNothingComesInWhereTheFolderStillRunsUnderAnotherAccount(t *testing.T) {
+	t.Parallel()
+	w := talking(t, nextTurn)
+	w.account("B")
+	w.c.Publish(facts.SetStartedUnder(ipc.Folder("notes"), "A"))
+	w.h.Settle()
+	id := w.mustSend("nestbox", "a", "x")
+	if got := w.turn("notes", "a"); got != "" || w.next(id) != "needs_restart" {
+		t.Fatalf("%q, next %s", got, w.next(id))
+	}
+	w.c.Publish(facts.SetStartedUnder(ipc.Folder("notes"), "B"))
 	contains(t, w.turn("notes", "a"), id)
 }
 
-func TestAMessageWhoseValidityEndsBeforeItsTimeExpiresAndTheListSaysSo(t *testing.T) {
+// The login is read before a text that brings something in, and for no other.
+func TestTheLoginIsReadOnlyWhereSomethingIsToComeIn(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{})
-	w.settings(w.h.Layout.FolderSettings, timed(w, ""))
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	soon := w.h.Clock.Now().Add(time.Hour)
-	id := w.mustSend("s", "notes", "x", func(d *inbox.Draft) { d.ExpiresAt = soon })
-	if got := w.next(id); got != "expires 1h0m0s" {
-		t.Fatalf("next: %q", got)
+	w := talking(t, nextTurn)
+	ask := func() hooktext.Piece {
+		return w.c.Text(hooktext.Request{Event: "UserPromptSubmit", Folder: "notes", Session: "a"})
 	}
-	s, err := w.tool("notes", "a", "inbox_list", inbox.ListArgs{})
-	if err != nil {
-		t.Fatal(err)
+	if p := ask(); p.Login || p.Context != "" {
+		t.Fatalf("with nothing due: %+v", p)
 	}
-	contains(t, s, "next: held back, and expires at "+textfmt.Time(soon, time.Local))
-	w.h.Advance(time.Hour)
-	if w.state(id) != "expired" {
-		t.Fatalf("the message is %s", w.state(id))
+	id := w.mustSend("s", "a", "x")
+	if p := ask(); !p.Login || p.Context != "" {
+		t.Fatalf("with a message due: %+v", p)
 	}
+	if w.next(id) != "next_turn" {
+		t.Fatal("asking for the login gave the message already")
+	}
+	contains(t, w.turn("notes", "a"), id)
 }
 
-func TestAMessageHandedOverWaitsForTheTimeAfterTheHandOver(t *testing.T) {
+// A person's message for a session of the account that is away is listed so and comes into
+// no other by itself; handed over to one of the account in use, it comes in there.
+func TestAMessageForASessionOfAnotherAccountIsHandedOverToOneOfTheAccountInUse(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{})
-	w.settings(w.h.Layout.FolderSettings, timed(w, ""))
+	w := newWorld(t, opt{settings: "defaults.deliver = [{from = \"person:kim\", way = \"next_turn\", session = \"notes/1\"}, " + nextTurn + "]\n"})
 	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	id := w.mustSend("s", "docs", "x")
-	w.h.Advance(3 * time.Hour)
-	r := w.h.Call(coretest.Terminal(), true, inbox.OpReassign, inbox.ReassignArgs{ID: id, To: "notes"})
-	var out inbox.WriteReply
-	w.h.Decode(r, &out)
-	if out.Next == nil || out.Next.What != extension.NextAfter || !out.Next.At.Equal(w.h.Clock.Now().Add(23*time.Hour)) {
-		t.Fatalf("handed over after today's time: %+v %+v", out, out.Next)
+	w.of("a", "A")
+	w.open("b", "notes", "5")
+	w.of("b", "B")
+	w.account("B")
+	w.inboxExt("pigeon", false, 0)
+	got, e := w.apiSend(sent{From: "pigeon", Text: "hello", Of: "person:kim"})
+	if e != nil {
+		t.Fatal(e)
 	}
-	if got := w.turn("notes", "a"); got != "" {
-		t.Fatalf("brought in: %q", got)
+	if next := w.next(got.ID); next != "other_account" {
+		t.Errorf("next: %s", next)
 	}
-	// A claim that returns is no new arrival.
-	if _, err := w.tool("notes", "a", inbox.OpClaim, inbox.IDArgs{ID: id}); err != nil {
-		t.Fatal(err)
+	if text := w.turn("notes", "a") + w.turn("notes", "b"); text != "" {
+		t.Errorf("before it is handed over: %q", text)
 	}
-	w.h.Advance(24 * time.Hour)
-	w.end("a")
-	w.open("b", "notes", "2")
-	contains(t, w.turn("notes", "b"), id)
+	if r := w.h.Call(coretest.Terminal(), true, inbox.OpReassign, inbox.ReassignArgs{ID: got.ID, To: "notes/5"}); !r.OK {
+		t.Fatal(r.Error)
+	}
+	if text := w.turn("notes", "a"); text != "" {
+		t.Errorf("into the first session: %q", text)
+	}
+	contains(t, w.turn("notes", "b"), got.ID)
 }
 
-func TestTheAnswerToAHandOverSaysUntilWhenTheMessageIsHeld(t *testing.T) {
+// Of two items for an extension the one that names a group takes what was sent to that
+// group, as the extension says; what is for the user alone goes by the next.
+func TestAMessageToAGroupWaitsForItsTimeAndOneToTheUserComesInAtOnce(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{})
-	w.settings(w.h.Layout.FolderSettings, timed(w, ""))
-	w.open("s", "web", "1")
-	id := w.mustSend("s", "web", "x")
-	s, err := w.tool("web", "s", inbox.OpReassign, inbox.ReassignArgs{ID: id, To: "notes"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	contains(t, s, "next: held back until "+textfmt.Time(w.h.Clock.Now().Add(2*time.Hour), time.Local))
-}
-
-func TestTheStepShownIsOfASessionThatIsOpen(t *testing.T) {
-	t.Parallel()
-	const web = "[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
-	notes := func(items string) string {
-		return "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = " + items + "\n" + web
-	}
-	clock := func(w *world) string { return w.h.Clock.Now().Add(2 * time.Hour).In(time.Local).Format("15:04") }
-	own := func(w *world, item any) {
-		t.Helper()
-		if _, err := w.tool("notes", "a", inbox.OpSubscribe, inbox.SubscribeArgs{Items: []any{item}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The folder's list alone would bring it in at a turn, but its one open
-	// session holds it.
-	w := newWorld(t, opt{})
-	w.settings(w.h.Layout.FolderSettings, notes(`["messages"]`))
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	own(w, map[string]any{"from": "web", "at": clock(w)})
-	id := w.mustSend("s", "notes", "x")
-	if got := w.next(id); got != "after 2h0m0s" {
-		t.Errorf("one open session, which holds it: %q", got)
-	}
-	w.open("b", "notes", "2")
-	if got := w.next(id); got != extension.NextTurn {
-		t.Errorf("a second session, which does not: %q", got)
-	}
-	w.end("a")
-	w.end("b")
-	if got := w.next(id); got != extension.NextTurn {
-		t.Errorf("no session open: %q", got)
-	}
-
-	// The folder's own time is sooner, but no open session goes by it alone.
-	w = newWorld(t, opt{})
-	w.settings(w.h.Layout.FolderSettings, notes(`[{ kind = "message", at = "`+w.h.Clock.Now().Add(time.Hour).In(time.Local).Format("15:04")+`" }]`))
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	own(w, map[string]any{"from": "web", "at": clock(w)})
-	if got := w.next(w.mustSend("s", "notes", "x")); got != "after 2h0m0s" {
-		t.Errorf("two times: %q", got)
-	}
-
-	// A new session would take it at its start, before the time.
-	w = newWorld(t, opt{})
-	w.settings(w.h.Layout.FolderSettings, notes(`[{ kind = "message", when = "start" }]`))
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	own(w, map[string]any{"from": "web", "at": clock(w)})
-	id = w.mustSend("s", "notes", "x")
-	if got := w.next(id); got != extension.NextSession {
-		t.Errorf("held in the open session, taken by a new one: %q", got)
-	}
-	own(w, "messages")
-	if _, err := w.tool("notes", "a", inbox.OpUnsubscribe, inbox.SubscribeArgs{Items: []any{map[string]any{"from": "web", "at": clock(w)}}}); err != nil {
-		t.Fatal(err)
-	}
-	if got := w.next(id); got != extension.NextTurn {
-		t.Errorf("a session's own item brings it in sooner: %q", got)
-	}
-}
-
-func TestAnEventIsHeldAtATurnByAnItemForAStartToo(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{})
-	clock := w.h.Clock.Now().Add(2 * time.Hour).In(time.Local).Format("15:04")
-	w.settings(w.h.Layout.FolderSettings, "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"event\" }, "+
-		"{ kind = \"event\", when = \"start\", at = \""+clock+"\" }]\n")
-	w.open("a", "notes", "1")
-	w.c.Emit(codeAction, events.Occurrence{What: "Something needs you.", ToDo: "Look at it."})
+	w := lineWorld(t, "")
+	x := w.sender("pigeon", people, "message", "reply")
+	group := x.sends("r-1", `{"text": "to the group", "from": "person:kim", "group": "frontend"}`).MessageID
+	mine := x.sends("r-2", `{"text": "to you alone", "from": "person:kim"}`).MessageID
+	w.settings(w.h.Layout.HostSettings, `defaults.deliver = [{from = "extension:pigeon", to = "group:frontend", way = "scheduled", timing = {at = "18:00"}, session = "notes/1"},
+		{from = "extension:pigeon", to = "me", way = "automatic", session = "notes/1"}]`+"\n")
+	w.c.Notify(core.NotifySettings, nil)
 	w.h.Settle()
-	if got := w.turn("notes", "a"); got != "" {
-		t.Fatalf("before the time: %q", got)
+	w.wantLines(1, "at once")
+	if next := w.read(group).Next; next == nil || next.What != "scheduled" || next.At == nil || next.At.In(time.Local).Format("15:04") != "18:00" {
+		t.Fatalf("the group's: %+v", next)
 	}
-	w.h.Advance(2 * time.Hour)
-	contains(t, w.turn("notes", "a"), "Something needs you")
-}
-
-func TestAnEventAtATurnWaitsForItsTimeOfDay(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{})
-	clock := w.h.Clock.Now().Add(2 * time.Hour).In(time.Local).Format("15:04")
-	w.settings(w.h.Layout.FolderSettings, "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"event\", at = \""+clock+"\" }]\n")
-	w.open("a", "notes", "1")
-	w.c.Emit(codeAction, events.Occurrence{What: "Something needs you.", ToDo: "Look at it."})
-	w.h.Settle()
-	if got := w.turn("notes", "a"); got != "" {
-		t.Fatalf("before the time: %q", got)
-	}
-	w.h.Advance(2 * time.Hour)
-	contains(t, w.turn("notes", "a"), "Something needs you")
-}
-
-func TestTheAnswerToATimedSubscriptionSaysWhenItsMessagesComeIn(t *testing.T) {
-	t.Parallel()
-	list := func(items string) string {
-		return "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = " + items + "\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
-	}
-	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [{ at = \"07:00\" }]\n"})
-	for _, c := range []struct{ items, want string }{
-		{`["messages"]`, ""},
-		{`["messages", { from = "web", at = "18:00" }]`, "With at: held until 18:00, then brought in at your next turn there. Nothing asks at 18:00: inbox.waiting_notice_after is off."},
-		{`[{ at = ["18:00", "09:00"] }]`, "With at: held until the next of 09:00 and 18:00, then brought in at your next turn there. Nothing asks then: inbox.waiting_notice_after is off."},
-		{`[{ at = "18:00", when = "start" }]`, "With at: held until 18:00, then brought in at the start of the next new session."},
-		{`[{ from = "web", at = "18:00" }, { from = "docs", at = "09:00" }]`,
-			"With at: held until the item's time, then brought in at your next turn there. Nothing asks then: inbox.waiting_notice_after is off."},
-		{`["messages", { from = "web", at = "18:00", when = "start" }]`,
-			"With at: held until 18:00, then brought in at your next turn there or at the start of the next new session, whichever is first. Nothing asks at 18:00: inbox.waiting_notice_after is off."},
-		{`["events", { from = "web", at = "18:00" }]`, "With at: held until 18:00, then brought in at your next turn there. Nothing asks at 18:00: inbox.waiting_notice_after is off."},
-		{`[{ kind = "message", at = "18:00" }, { kind = "event", when = "start", at = "18:00" }]`,
-			"With at: held until 18:00, then brought in at your next turn there or at the start of the next new session, as its item says. Nothing asks at 18:00: inbox.waiting_notice_after is off."},
-	} {
-		w.settings(w.h.Layout.FolderSettings, list(c.items))
-		if got := w.c.SettingSays("folder.subscribe", "notes"); got != c.want {
-			t.Errorf("%s: %q, want %q", c.items, got, c.want)
-		}
-	}
-	if got := w.c.SettingSays("defaults.subscribe", ""); !strings.Contains(got, "until 07:00") {
-		t.Errorf("the host default: %q", got)
-	}
-	if got := w.c.SettingSays("inbox.capacity", ""); got != "" {
-		t.Errorf("another setting: %q", got)
-	}
-	w.open("a", "notes", "1")
-	if s, err := w.tool("notes", "a", inbox.OpSubscribe, inbox.SubscribeArgs{Items: []any{map[string]any{"from": "web", "at": "18:00"}}}); err != nil ||
-		!strings.HasSuffix(s, "held until 18:00, then brought in at the user's next turn. Nothing asks at 18:00: inbox.waiting_notice_after is off.") {
-		t.Errorf("a session's own item: %q %v", s, err)
-	}
-	restart := inbox.SubscribeArgs{Items: []any{map[string]any{"from": "web", "at": "18:00", "when": "start"}}}
-	if s, err := w.tool("notes", "a", inbox.OpUnsubscribe, inbox.SubscribeArgs{}); err != nil {
-		t.Fatal(s, err)
-	}
-	w.settings(w.h.Layout.FolderSettings, list(`[]`))
-	if s, err := w.tool("notes", "a", inbox.OpSubscribe, restart); err != nil ||
-		!strings.HasSuffix(s, "held until 18:00, then brought in when this session starts again.") {
-		t.Errorf("a session's own item at a start: %q %v", s, err)
-	}
-	w.settings(w.h.Layout.FolderSettings, list(`["messages"]`))
-	if s, err := w.tool("notes", "a", inbox.OpSubscribe, restart); err != nil ||
-		!strings.HasSuffix(s, "held until 18:00, then brought in at the user's next turn or when this session starts again, whichever is first. Nothing asks at 18:00: inbox.waiting_notice_after is off.") {
-		t.Errorf("a session's own item beside its folder's: %q %v", s, err)
-	}
+	at := *w.read(group).Next.At
+	text := w.delivered("notes", "n1")
+	contains(t, text, mine)
+	lacks(t, text, group)
+	w.h.AdvanceTo(at.Add(-time.Minute))
+	w.wantLines(1, "before 18:00")
+	w.h.AdvanceTo(at)
+	w.wantLines(2, "at 18:00")
+	contains(t, w.delivered("notes", "n1"), group)
 }

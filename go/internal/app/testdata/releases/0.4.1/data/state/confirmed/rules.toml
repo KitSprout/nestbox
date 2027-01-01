@@ -1,0 +1,2 @@
+schema = 1
+# rules.toml: the inbox rules. A key left out takes its default; nestbox settings keys lists them.

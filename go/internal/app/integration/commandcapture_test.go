@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"nestbox/internal/app"
-	"nestbox/internal/claudedist"
 	"nestbox/internal/decl"
+	"nestbox/internal/download"
 	"nestbox/internal/events"
 	"nestbox/internal/fakerelease"
 )
@@ -38,7 +38,7 @@ type capRun struct {
 	exit []int
 	// empty says the run may print nothing.
 	empty bool
-	// settle waits, after the run, until the warden answers again (a run that
+	// settle waits, after the run, until the next warden answers (a run that
 	// restarts it).
 	settle bool
 	// columns, when set, is the width of the terminal window of this run.
@@ -83,6 +83,11 @@ func exampleDir() string {
 // both is a read-only run in the plain form and in its --json form.
 func both(args ...string) []capRun {
 	return []capRun{plain(args...), plain(append(slices.Clone(args), "--json")...)}
+}
+
+// levels is both, and the --json form with the fields of --verbose too.
+func levels(args ...string) []capRun {
+	return append(both(args...), plain(append(slices.Clone(args), "--json", "--verbose")...))
 }
 
 func lazy(f func(s *capStage) []string, opts ...func(*capRun)) capRun {
@@ -151,17 +156,18 @@ func capTable() []capForm {
 		// Read-only forms first, on the host as staged.
 		{name: "status", runs: join(
 			both("status"), both("status", "-v"), both("status", "web"),
-			[]capRun{plain("status", "--plain"), failing([]int{exitError}, "status", "nosuch"),
+			[]capRun{plain("status", "--plain"), plain("status", "--json", "--fields", "folders.folder,folders.state,keeper"), failing([]int{exitError}, "status", "nosuch"),
 				failing([]int{exitError}, "status", "nosuch", "--json")}, atWidths("status", "-v"))},
-		{name: "events", runs: join(both("events"), both("events", "--all"), []capRun{plain("events", "-q"),
+		{name: "events", runs: join(both("events"), levels("events", "--all"), []capRun{plain("events", "-q"),
 			failing([]int{exitUsage}, "events", "-q", "--json")}, atWidths("events"), atWidths("events", "--all"))},
 		{name: "folders", runs: join(both("folders"), []capRun{plain("folders", "-q")})},
-		{name: "folders history", runs: join(both("folders", "history"),
+		{name: "folders history", runs: join(levels("folders", "history"), []capRun{plain("folders", "history", "--json", "--fields", "folder,restarts")},
 			both("folders", "history", "--folder", "web", "--since", "7d", "--until", "1h"))},
 		{name: "folders states", runs: join(both("folders", "states"),
 			both("folders", "states", "--folder", "web", "--since", "7d", "--until", "1m"))},
 		{name: "sessions", runs: join(both("sessions"), both("sessions", "--folder", "web"),
-			both("sessions", "--all"), both("sessions", "--since", "1d", "--until", "1h", "--title", "hi", "--state", "active"),
+			levels("sessions", "--all"), both("sessions", "--all", "-v"), []capRun{plain("sessions", "--json", "--fields", "address,context.percent"), failing([]int{exitUsage}, "sessions", "--json", "--fields", "nosuch")},
+			both("sessions", "--since", "1d", "--until", "1h", "--title", "hi", "--state", "active"),
 			[]capRun{lazy(func(s *capStage) []string { return []string{"sessions", s.entryAddr} }),
 				lazy(func(s *capStage) []string { return []string{"sessions", s.entryAddr, "--json"} }),
 				plain("sessions", "-q")})},
@@ -169,15 +175,16 @@ func capTable() []capForm {
 		// its own opens one.
 		{name: "claude", runs: []capRun{failing([]int{exitError}, "claude"), failing([]int{exitError}, "--json", "claude"),
 			plain("claude", "--help")}},
-		{name: "sessions history", runs: join(both("sessions", "history"),
+		{name: "sessions history", runs: join(levels("sessions", "history"), both("sessions", "history", "-v"),
 			both("sessions", "history", "--folder", "web", "--since", "1d", "--until", "1m"),
 			[]capRun{lazy(func(s *capStage) []string { return []string{"sessions", "history", s.entryAddr} }),
 				lazy(func(s *capStage) []string { return []string{"sessions", "history", s.entryAddr, "--json"} }),
 				plain("sessions", "history", "-q"), plain("sessions", "history", "--limit", "2")},
 			atWidths("sessions", "history"))},
-		{name: "inbox", runs: join(both("inbox"), both("inbox", "--all"),
-			both("inbox", "--folder", "web", "--state", "unread"),
-			both("inbox", "--since", "1d", "--until", "1h"), []capRun{plain("inbox", "-q")})},
+		{name: "inbox", runs: join(both("inbox"), levels("inbox", "--all"),
+			both("inbox", "--folder", "web", "--state", "unread"), both("inbox", "--unclaimed"),
+			both("inbox", "--since", "1d", "--until", "1h"), both("inbox", "--from", "person:amy"), []capRun{plain("inbox", "-q")})},
+		{name: "inbox targets", runs: join(both("inbox", "targets"), []capRun{plain("inbox", "targets", "--json", "--fields", "target,via")})},
 		{name: "inbox read", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"inbox", "read", s.msgRead} }),
 			lazy(func(s *capStage) []string { return []string{"inbox", "read", s.msgRead, "--json"} }),
@@ -185,19 +192,48 @@ func capTable() []capForm {
 		{name: "blocked", runs: join(both("blocked"), both("blocked", "--since", "1d", "--until", "1h"))},
 		// No extension of the staged host sends messages, so each is refused.
 		{name: "api send", runs: []capRun{
-			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--to", "entry",
-				"--reply-to", "none", "--id", "build-1", "--label", "ci", "--expires", "1h"),
-			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--json")}},
-		{name: "changes", runs: join(both("changes"), both("changes", "--all"), []capRun{plain("changes", "-q"), plain("changes", "--limit", "1")})},
+			failing([]int{exitNotHere}, "api", "send", "--extension", "notes", "--text", "the build failed", "--to", "entry",
+				"--title", "The build", "--label", "ci", "--handling", "data"),
+			failing([]int{exitUsage}, "api", "send", "--from", "notes", "--text", "the build failed"),
+			failing([]int{exitNotHere}, "api", "send", "--extension", "notes", "--text", "hi", "--source-msg-id", "build-1", "--expires-at", "1h", "--from", "person:amy",
+				"--sender", `{"title": "Amy"}`, "--group", "team"),
+			failing([]int{exitNotHere}, "api", "send", "--extension", "notes", "--text", "hi", "--reply-to", "none", "--json")}},
+		{name: "api status-of", runs: []capRun{failing([]int{exitNotHere}, "api", "status-of", "--message-id", "msg-nosuch", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "status-of", "--source-msg-id", "build-1", "--extension", "notes", "--json")}},
+		{name: "api inbox-list", runs: []capRun{failing([]int{exitNotHere}, "api", "inbox-list", "--state", "unread", "--from", "web", "--all", "--since", "1d", "--until", "1h", "--limit", "5", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "inbox-list", "--state", "unread", "--from", "web", "--all", "--since", "1d", "--until", "1h", "--limit", "5", "--extension", "notes", "--json")}},
+		{name: "api inbox-read", runs: []capRun{failing([]int{exitNotHere}, "api", "inbox-read", "--message-id", "msg-nosuch", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "inbox-read", "--message-id", "msg-nosuch", "--extension", "notes", "--json")}},
+		{name: "api inbox-claim", runs: []capRun{failing([]int{exitNotHere}, "api", "inbox-claim", "--message-id", "msg-nosuch", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "inbox-claim", "--message-id", "msg-nosuch", "--extension", "notes", "--json")}},
+		{name: "api inbox-mark", runs: []capRun{failing([]int{exitNotHere}, "api", "inbox-mark", "--message-id", "msg-nosuch", "--state", "read", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "inbox-mark", "--message-id", "msg-nosuch", "--state", "read", "--extension", "notes", "--json")}},
+		{name: "api inbox-reassign", runs: []capRun{failing([]int{exitNotHere}, "api", "inbox-reassign", "--message-id", "msg-nosuch", "--to", "web", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "inbox-reassign", "--message-id", "msg-nosuch", "--to", "web", "--extension", "notes", "--json")}},
+		{name: "api inbox-reply", runs: []capRun{failing([]int{exitNotHere}, "api", "inbox-reply", "--message-id", "msg-nosuch", "--title", "Re", "--text", "ok", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "inbox-reply", "--message-id", "msg-nosuch", "--title", "Re", "--text", "ok", "--extension", "notes", "--json")}},
+		{name: "api config", runs: []capRun{failing([]int{exitNotHere}, "api", "config", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "config", "--extension", "notes", "--json"), failing([]int{exitUsage}, "api", "config", "--colour")}},
+		{name: "api ack", runs: []capRun{failing([]int{exitNotHere}, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "later", "--reason", "no route"),
+			failing([]int{exitNotHere}, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "done", "--json"),
+			failing([]int{exitUsage}, "api", "ack", "--extension", "notes", "--id", "rep-1")}},
+		{name: "api poll", runs: []capRun{failing([]int{exitNotHere}, "api", "poll", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "poll", "--extension", "notes", "--wait", "1s", "--limit", "2", "--json"), failing([]int{exitUsage}, "api", "poll", "--limit", "33")}},
+		{name: "api targets", runs: []capRun{failing([]int{exitNotHere}, "api", "targets", "--extension", "notes", "--scheme", "person", "--targets", "[]"),
+			failing([]int{exitNotHere}, "api", "targets", "--extension", "notes", "--scheme", "person", "--targets", "[]", "--json")}},
+		{name: "api progress", runs: []capRun{
+			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "delivered", "--note", "seen"),
+			failing([]int{exitNotHere}, "api", "progress", "--extension", "notes", "--message-id", "msg-nosuch", "--state", "read", "--json")}},
+		{name: "changes", runs: join(both("changes"), levels("changes", "--all"), []capRun{plain("changes", "-q"), plain("changes", "--limit", "1")})},
 		{name: "changes show", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"changes", "show", s.chgShow} }),
 			lazy(func(s *capStage) []string { return []string{"changes", "show", s.chgShow, "--json"} }),
 			failing([]int{exitError}, "changes", "show", "chg-nosuch")}},
-		{name: "settings", runs: join(both("settings"), both("settings", "--folder", "web"),
-			both("settings", "--folder", "entry"), both("settings", "--effective"),
-			both("settings", "--folder", "entry", "--effective"), atWidths("settings"),
+		{name: "settings", runs: join(levels("settings"), levels("settings", "--folder", "web"),
+			both("settings", "-v"), both("settings", "--folder", "web", "-v"), both("settings", "--folder", "entry"), both("settings", "--effective"),
+			levels("settings", "--folder", "entry", "--effective"), atWidths("settings"),
 			atWidths("settings", "--folder", "web"), atWidths("settings", "--folder", "entry"))},
-		{name: "settings keys", runs: join(both("settings", "keys"), []capRun{plain("settings", "keys", "-q")})},
+		{name: "settings keys", runs: join(levels("settings", "keys"), []capRun{plain("settings", "keys", "-q")})},
 		{name: "logs", runs: join(both("logs", "--limit", "20"),
 			both("logs", "--comp", "warden", "--level", "info", "--since", "1h", "--limit", "5"),
 			both("logs", "--folder", "web", "--limit", "5"),
@@ -208,17 +244,14 @@ func capTable() []capForm {
 			lazy(func(s *capStage) []string { return []string{"diag", "perf", "--op", s.perfOp, "--json"} })})},
 		{name: "diag bundle", runs: []capRun{plain("diag", "bundle"),
 			plain("diag", "bundle", "--json")}},
-		{name: "login", runs: both("login")},
+		{name: "login", runs: levels("login")},
 		{name: "login renew", runs: []capRun{failing([]int{exitNotHere}, "login", "renew"),
 			failing([]int{exitNotHere}, "login", "renew", "--json")}},
 		{name: "time", runs: both("time")},
-		{name: "usage", runs: both("usage")},
-		{name: "usage history", runs: join(both("usage", "history"),
-			both("usage", "history", "--since", "1d", "--until", "1h", "--kind", "five_hour", "--login", "ab"))},
-		{name: "update", runs: both("update")},
-		{name: "update run", runs: []capRun{term("update", "run"), term("update", "run", "--json"),
-			term("update", "run", "--now", "--no-trial"),
-			failing([]int{exitNotHere}, "update", "run")}},
+		{name: "usage", runs: levels("usage")},
+		{name: "usage history", runs: join(levels("usage", "history"), both("usage", "history", "-v"),
+			both("usage", "history", "--since", "1d", "--until", "1h", "--kind", "five_hour"))},
+		{name: "update", runs: []capRun{term("update"), term("update", "--json"), failing([]int{exitNotHere}, "update")}},
 		{name: "extensions add", runs: []capRun{
 			lazy(fixed("extensions", "add", exampleDir()), onTerm, answers("")), // the defaults: Enter on Add
 			lazy(fixed("extensions", "add", exampleDir(), "--as", "work-notes"), onTerm,
@@ -234,7 +267,7 @@ func capTable() []capForm {
 		{name: "report send", runs: []capRun{termExit([]int{exitError}, "report", "send", "notes", "--since", "1d"),
 			termExit([]int{exitError}, "report", "send", "notes", "--json"),
 			failing([]int{exitNotHere}, "report", "send", "notes")}},
-		{name: "extensions", runs: join(both("extensions"), []capRun{plain("extensions", "-q"), plain("notes", "list"),
+		{name: "extensions", runs: join(levels("extensions"), []capRun{plain("extensions", "-q"), plain("extensions", "-v"), plain("notes", "list"),
 			plain("notes", "list", "--json"), plain("help"),
 			failing([]int{exitNotHere}, "notes", "add", "x"), term("notes", "add", "x", "--title", "one"),
 			plain("notes", "show", "one", "--json"), failing([]int{exitError}, "notes", "show", "two"),
@@ -247,14 +280,21 @@ func capTable() []capForm {
 			lazy(fixed("extensions", "set", "notes"), onTerm, answers(menuDown, menuDown, menuDown+" "+menuDown+" ", menuDown)),
 			failing([]int{exitNotHere}, "extensions", "set", "notes", "--json"),
 			termExit([]int{exitError}, "extensions", "set", "nosuch")}},
+		{name: "extensions start", runs: []capRun{termExit([]int{exitError}, "extensions", "start", "notes"),
+			termExit([]int{exitError}, "extensions", "start", "notes", "--json"),
+			failing([]int{exitNotHere}, "extensions", "start", "notes")}},
+		{name: "extensions stop", runs: []capRun{termExit([]int{exitError}, "extensions", "stop", "notes"),
+			termExit([]int{exitError}, "extensions", "stop", "nosuch"),
+			termExit([]int{exitError}, "extensions", "stop", "notes", "--json"),
+			failing([]int{exitNotHere}, "extensions", "stop", "notes")}},
 		{name: "extensions remove", runs: []capRun{term("extensions", "remove", "notes"),
 			term("extensions", "remove", "work-notes", "--json"),
 			failing([]int{exitNotHere}, "extensions", "remove", "notes")}},
 		{name: "extensions check", runs: join(both("extensions", "check", exampleDir()), []capRun{
 			failing([]int{1}, "extensions", "check", "."), failing([]int{1}, "extensions", "check", ".", "--json"),
 			failing([]int{2}, "extensions", "check")})},
-		{name: "version", runs: join(both("version"))},
-		{name: "backup", runs: both("backup")},
+		{name: "version", runs: append(levels("version"), plain("version", "--check"))},
+		{name: "backup", runs: levels("backup")},
 
 		// Forms that change the host, in an order that keeps each one's
 		// subject there until it is used. A change, and a command that
@@ -266,9 +306,9 @@ func capTable() []capForm {
 			termExit([]int{exitError}, "events", "ack", "evt-999"),
 			termExit([]int{exitError}, "events", "ack", "evt-999", "--json")}},
 		{name: "inbox mark", runs: []capRun{
-			lazy(func(s *capStage) []string { return []string{"inbox", "mark", s.msgMark, "done"} }),
+			lazy(func(s *capStage) []string { return []string{"inbox", "mark", s.msgMark, "read"} }),
 			lazy(func(s *capStage) []string { return []string{"inbox", "mark", s.msgMark, "unread", "--json"} }),
-			failing([]int{exitError}, "inbox", "mark", "msg-nosuch", "done")}},
+			failing([]int{exitError}, "inbox", "mark", "msg-nosuch", "read")}},
 		{name: "blocked read", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"blocked", "read", s.blk} }, onTerm),
 			lazy(func(s *capStage) []string { return []string{"blocked", "read", s.blk, "--json"} }, onTerm),
@@ -276,17 +316,22 @@ func capTable() []capForm {
 		{name: "settings set", runs: []capRun{
 			term("settings", "set", "usage.interval", "25m"),
 			term("settings", "set", "usage.interval", "30m", "--json"),
-			term("settings", "set", "folder.subscribe", `["messages"]`, "--folder", "docs"),
+			term("settings", "set", "folder.deliver", `[{way = "next_turn"}]`, "--folder", "docs"),
 			failing([]int{exitNotHere}, "settings", "set", "usage.interval", "20m"),
 			failing([]int{exitNotHere}, "settings", "set", "usage.interval", "20m", "--json"),
-			termExit([]int{exitError, exitUsage}, "settings", "set", "no.such.key", "1", "--json")}},
-		{name: "settings claude-set", runs: []capRun{
-			term("settings", "claude-set", "cleanupPeriodDays", "30", "--user"),
-			term("settings", "claude-set", "permissions.allow", "--add", `"Bash(ls)"`, "--folder", "web", "--shared"),
-			term("settings", "claude-set", "permissions.allow", "--drop", `"Bash(ls)"`, "--folder", "web", "--shared"),
-			term("settings", "claude-set", "outputStyle", `"concise"`, "--entry"),
-			term("settings", "claude-set", "cleanupPeriodDays", "--remove", "--user", "--json"),
-			failing([]int{exitNotHere}, "settings", "claude-set", "model", `"opus"`, "--user")}},
+			termExit([]int{exitError, exitUsage}, "settings", "set", "no.such.key", "1", "--json"),
+			term("settings", "set", "env.exclude", "--add", "FOO"),
+			term("settings", "set", "env.exclude", "--drop", "FOO", "--json"),
+			term("settings", "set", "usage.interval", "--remove"),
+			term("settings", "set", "--claude", "user", "cleanupPeriodDays", "30"),
+			term("settings", "set", "--claude", "shared", "--folder", "web", "permissions.allow", "--add", `"Bash(ls)"`),
+			term("settings", "set", "--claude", "shared", "--folder", "web", "permissions.allow", "--drop", `"Bash(ls)"`),
+			term("settings", "set", "--claude", "entry", "outputStyle", `"concise"`),
+			term("settings", "set", "--claude", "user", "cleanupPeriodDays", "--remove", "--json"),
+			term("settings", "set", "plugin.by_hand", "on"),
+			termExit([]int{exitUsage}, "settings", "set", "plugin.by_hand", "on"),
+			term("settings", "set", "plugin.by_hand", "off", "--json"),
+			failing([]int{exitNotHere}, "settings", "set", "--claude", "user", "model", `"opus"`)}},
 		{name: "changes confirm", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"changes", "confirm", s.chgConfirm} }, onTerm),
 			lazy(func(s *capStage) []string { return []string{"changes", "confirm", s.chgShow} }, exits(exitNotHere)),
@@ -320,13 +365,15 @@ func capTable() []capForm {
 				return []string{"add", s.notesDir, "--name", "notes", "--expires", "48h", "--expire-action", "remove"}
 			}, onTerm),
 			lazy(func(s *capStage) []string { return []string{"add", s.notesDir, "--json"} }, exits(exitNotHere)),
+			lazy(func(s *capStage) []string { return []string{"add", s.notesDir, "--yes"} }, exits(exitNotHere)), // a terminal all the same
 			termExit([]int{exitError, exitUsage}, "add", "/nonexistent/folder", "--json")}},
 		{name: "expire", runs: []capRun{
 			term("expire", "notes", "72h", "disable"),
 			term("expire", "notes", "--cancel"),
 			term("expire", "notes", "96h", "remove", "--json"),
 			termExit([]int{exitUsage}, "expire", "notes", "--json")}},
-		{name: "disable", runs: []capRun{term("disable", "docs", "--now"), term("disable", "notes", "--json"),
+		// At once: a session that sends no hook, as these here, makes its folder busy after a while.
+		{name: "disable", runs: []capRun{term("disable", "docs", "--now"), term("disable", "notes", "--now", "--json"),
 			termExit([]int{exitError}, "disable", "nosuch", "--json")}},
 		{name: "enable", runs: []capRun{term("enable", "docs"), term("enable", "notes", "--json"),
 			termExit([]int{exitError}, "enable", "nosuch")}},
@@ -386,7 +433,7 @@ func TestEveryDeclaredCommandFormIsRunAndItsOutputKeepsTheRulesOfAllOutputs(t *t
 	began := realClock.Now()
 	s := stageCapture(t)
 	staged := realClock.Now()
-	cap := newCapture(t, s.m)
+	cap := newCapture(t, s.m, s.offset)
 	defer func() {
 		t.Logf("staged in %.1fs, %d command lines run in %.1fs", staged.Sub(began).Seconds(), cap.lines,
 			realClock.Now().Sub(staged).Seconds())
@@ -523,6 +570,8 @@ func setupTestExists(t *testing.T, name string) bool {
 // was staged on it.
 type capStage struct {
 	m *host
+	// offset is that of its zone.
+	offset string
 
 	webDir, docsDir, notesDir string
 	restoreDir, transcript    string
@@ -582,20 +631,20 @@ func stageCapture(t *testing.T) *capStage {
 			t.Fatal(err)
 		}
 	}
-	m, records, session := sessionHostWith(t, plant, noNewClaude(t)...)
-	m.cmdEnv = []string{stagedZone}
+	zone, offset := stagedZone(realClock.Now())
+	m, records, session := sessionHostWith(t, plant, noNewClaude(t, zone)...)
+	m.cmdEnv = []string{"TZ=" + zone}
 	m.waitEntryOnline("online", isOnline)
 	// The first update check is done before any form runs, so every view
 	// shows its outcome.
 	if !eventually(func() bool {
-		doc, _, ok := m.statusJSON()
-		hostDoc, _ := doc["host"].(map[string]any)
-		upd, _ := hostDoc["claude_update"].(map[string]any)
-		return ok && upd["last_check_at"] != nil && upd["last_check_at"] != ""
+		r := m.command("version", "--json", "--fields", "claude_code.last_check_at")
+		var doc map[string]any
+		return r.code == 0 && json.Unmarshal([]byte(r.stdout), &doc) == nil && path(doc, "claude_code", "last_check_at") != nil
 	}) {
 		t.Fatalf("the first update check of Claude Code did not end\n%s", m.systemServiceOutput())
 	}
-	s := &capStage{m: m}
+	s := &capStage{m: m, offset: offset}
 	m.termDelay = "0.1"
 	// A window of 120 columns, as a person's terminal often is.
 	m.termEnv = []string{"COLUMNS=120"}
@@ -620,7 +669,7 @@ func stageCapture(t *testing.T) *capStage {
 	hookAs(t, session, docsPID, "SessionStart", "s-docs")
 	s.entryAddr = addressOf(t, session, entryPID, "who-entry")
 	s.webAddr = addressOf(t, session, webPID, "who-web")
-	m.confirmAtTerminal("settings", "set", "entry.subscribe", `["messages"]`)
+	m.confirmAtTerminal("settings", "set", "entry.deliver", `[{way = "next_turn"}]`)
 
 	send := func(pid int, name string, args map[string]any, tool string) string {
 		text, isErr := toolText(t, ask(t, session, pid, name, call(1, tool, args))[1])
@@ -629,11 +678,11 @@ func stageCapture(t *testing.T) *capStage {
 		}
 		return reMsg.FindString(text)
 	}
-	first := send(webPID, "send-1", map[string]any{"to": s.entryAddr, "body": "please look at the logs of the web build"}, "send")
+	first := send(webPID, "send-1", map[string]any{"to": s.entryAddr, "text": "please look at the logs of the web build"}, "inbox_send")
 	hookAs(t, session, entryPID, "UserPromptSubmit", "s-entry")
-	send(entryPID, "reply-1", map[string]any{"id": first, "body": "the logs are clean"}, "reply")
-	send(docsPID, "send-2", map[string]any{"to": s.webAddr, "body": "a second message, for the inbox"}, "send")
-	send(docsPID, "send-3", map[string]any{"to": s.webAddr, "body": "a third message, to delete"}, "send")
+	send(entryPID, "reply-1", map[string]any{"id": first, "text": "the logs are clean"}, "inbox_reply")
+	send(docsPID, "send-2", map[string]any{"to": s.webAddr, "text": "a second message, for the inbox"}, "inbox_send")
+	send(docsPID, "send-3", map[string]any{"to": s.webAddr, "text": "a third message, to delete"}, "inbox_send")
 
 	// Claude Code settings at several levels, which the settings screens
 	// combine: the user settings, web's local and shared files (a mode
@@ -671,7 +720,7 @@ func stageCapture(t *testing.T) *capStage {
 
 	// A message the scope refuses: a record, and its content kept.
 	m.confirmAtTerminal("settings", "set", "folder.messaging.scope", `"folder"`, "--folder", "web")
-	text, isErr := toolText(t, ask(t, session, webPID, "send-4", call(1, "send", map[string]any{"to": "docs", "body": "hello docs"}))[1])
+	text, isErr := toolText(t, ask(t, session, webPID, "send-4", call(1, "inbox_send", map[string]any{"to": "docs", "text": "hello docs"}))[1])
 	if !isErr {
 		t.Fatalf("the scope did not refuse the message: %q", text)
 	}
@@ -691,12 +740,10 @@ func stageCapture(t *testing.T) *capStage {
 	propose := func(name, key, value string) string {
 		var content any
 		_ = json.Unmarshal([]byte(fmt.Sprintf(`{"key":%q,"value":%q}`, key, value)), &content)
-		text, isErr := toolText(t, ask(t, session, entryPID, name, call(1, "propose_change", map[string]any{"kind": "setting", "content": content}))[1])
-		var p struct {
-			ID string `json:"id"`
-		}
-		if isErr || json.Unmarshal([]byte(text), &p) != nil || p.ID == "" {
-			t.Fatalf("propose_change: %q (error %v)", text, isErr)
+		text, isErr := toolText(t, ask(t, session, entryPID, name, call(1, "changes_propose", map[string]any{"kind": "setting", "content": content}))[1])
+		p := readProposal(text)
+		if isErr || p.ID == "" {
+			t.Fatalf("changes_propose: %q (error %v)", text, isErr)
 		}
 		return p.ID
 	}
@@ -729,7 +776,7 @@ func stageCapture(t *testing.T) *capStage {
 		}
 	}
 	if s.perfOp == "" {
-		s.perfOp = "status"
+		s.perfOp = "status_show"
 	}
 	return s
 }
@@ -746,10 +793,10 @@ func stageEvents(t *testing.T, s *capStage) (hostEvent, folderEvent string) {
 		Fields: map[string]string{"reason": "cannot_start", "line": "Bridge session failed: Process exited with error",
 			"cause": "Bridge session failed: Process exited with error",
 			"idle":  "", "state": "cannot start a session",
-			"log": filepath.Join(lay.NestLogs("web"), "debug-cse_01ABCDEFGHJKMNPQRSTVWXYZ.log")}})
+			"log": filepath.Join(lay.ServiceLogs("folder", "web"), "debug-cse_01ABCDEFGHJKMNPQRSTVWXYZ.log")}})
 	folderEvent = b.plantEvent(t, s.m.home, "folder_down", events.Occurrence{Folder: "docs", Form: "output",
 		Fields: map[string]string{"state": "starting", "reason": "", "how": "exit 1",
-			"since": now.Add(-20 * time.Minute).Format(time.RFC3339), "log": lay.ServiceLog("docs"),
+			"since": now.Add(-20 * time.Minute).Format(time.RFC3339), "log": lay.ServiceLog("folder", "docs"),
 			"output": "Error: Remote Control could not reach the service host"}})
 	// A to-do that names a command, which a wrap keeps on one line.
 	b.plantEvent(t, s.m.home, "hook_broken", events.Occurrence{Folder: "docs",
@@ -770,7 +817,7 @@ func stageEvents(t *testing.T, s *capStage) (hostEvent, folderEvent string) {
 func stageHistory(t *testing.T, s *capStage) {
 	t.Helper()
 	var list struct {
-		Sessions []struct{ ID, Address, Folder string }
+		Sessions []struct{ ID, Address, Folder string } `json:"rows"`
 	}
 	if err := json.Unmarshal([]byte(s.m.command("sessions", "--json").stdout), &list); err != nil {
 		t.Fatal(err)
@@ -778,7 +825,7 @@ func stageHistory(t *testing.T, s *capStage) {
 	now := realClock.Now().Truncate(time.Minute)
 	var rows []historyRow
 	for _, e := range list.Sessions {
-		if e.Address != s.entryAddr && e.Address != s.webAddr {
+		if !strings.HasSuffix(e.Address, "/"+s.entryAddr) && !strings.HasSuffix(e.Address, "/"+s.webAddr) {
 			continue
 		}
 		title := e.Folder + " build notes"
@@ -813,25 +860,24 @@ func (s *capStage) settleRemovals(removed ...string) {
 	}
 }
 
-// noNewClaude is quietClaudeSite and the zone of the host the expected
-// files are written in.
-func noNewClaude(t *testing.T) []string {
+// noNewClaude is quietClaudeSite and the staged host's zone.
+func noNewClaude(t *testing.T, zone string) []string {
 	t.Helper()
-	if _, err := claudedist.Platform(); err != nil {
+	if _, err := download.Platform(); err != nil {
 		t.Skipf("no Claude Code release for this platform: %v", err)
 	}
-	return append([]string{stagedZone}, quietClaudeSite(t)...)
+	return append([]string{"TZ=" + zone}, quietClaudeSite(t, activeClaude)...)
 }
 
 // quietClaudeSite is the environment of a stand-in Claude Code release site
-// whose latest version is the one in use: an update check finds nothing new,
+// whose latest version is inUse: an update check finds nothing new,
 // the same on every host, and nothing is fetched from the network. Every
 // host's system service gets one unless its scenario gives its own; without it the
 // test build reaches the real site, and a real Claude Code taken up mid-scenario
 // is logged out in the temporary home. Empty on a platform with no release.
-func quietClaudeSite(t *testing.T) []string {
+func quietClaudeSite(t *testing.T, inUse string) []string {
 	t.Helper()
-	plat, err := claudedist.Platform()
+	plat, err := download.Platform()
 	if err != nil {
 		return []string{}
 	}
@@ -840,9 +886,9 @@ func quietClaudeSite(t *testing.T) []string {
 		t.Fatal(err)
 	}
 	site := fakerelease.NewClaude(t)
-	site.AddVersion(t, activeClaude, plat, exe)
-	site.SetChannel("latest", activeClaude)
-	site.SetChannel("stable", activeClaude)
+	site.AddVersion(t, inUse, plat, exe)
+	site.SetChannel("latest", inUse)
+	site.SetChannel("stable", inUse)
 	keyFile := filepath.Join(t.TempDir(), "claude-key.asc")
 	if err := os.WriteFile(keyFile, fakerelease.ArmoredPublicKey(t, site.Key), 0o600); err != nil {
 		t.Fatal(err)
@@ -851,6 +897,36 @@ func quietClaudeSite(t *testing.T) []string {
 		"NESTBOX_TEST_CLAUDE_FINGERPRINT=" + fakerelease.Fingerprint(site.Key)}
 }
 
-// stagedZone is the zone of the host the expected files are written in,
-// given to the system service and to every command.
-const stagedZone = "TZ=Asia/Taipei"
+// The staged host's zone, given to the system service and to every command. The expected
+// files are written in viewZone; the other one lies twelve hours away.
+const (
+	viewZone   = "Asia/Taipei"
+	viewOffset = "+08:00"
+	farZone    = "Etc/GMT+4"
+	farOffset  = "-04:00"
+)
+
+// stagedZone is the one of the two zones in which it is day at now, and its offset: what
+// is done by the hour, the daily backup and the change of the day, then lies hours away
+// from the run.
+func stagedZone(now time.Time) (zone, offset string) {
+	if h := now.UTC().Add(8 * time.Hour).Hour(); h < 6 || h >= 18 {
+		return farZone, farOffset
+	}
+	return viewZone, viewOffset
+}
+
+func TestTheStagedHostRunsByDay(t *testing.T) {
+	at := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	for end := at.Add(24 * time.Hour); at.Before(end); at = at.Add(time.Minute) {
+		zone, offset := stagedZone(at)
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		local := at.In(loc)
+		if h := local.Hour(); h < 6 || h >= 18 || local.Format("-07:00") != offset {
+			t.Fatalf("at %s: %s, offset %s", at.Format(time.RFC3339), local, offset)
+		}
+	}
+}

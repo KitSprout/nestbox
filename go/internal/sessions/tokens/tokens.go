@@ -15,7 +15,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +28,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 )
 
 // Row is what the calls of one hour, organisation and model used, in tokens.
@@ -40,22 +40,36 @@ type Row struct {
 	Calls, Input, Output       int64
 	CacheWrite5m, CacheWrite1h int64
 	CacheRead                  int64
+	// CostUSD is what the calls would cost at the prices given; nil when one's
+	// is not known.
+	CostUSD *float64
 }
 
 // ErrForm says an answer of the hours asked for stands in a form this program
 // does not read, or one without a readable time. A count
-// that left it out would look whole, so there is none.
+// that left it out would look whole, so there is none until its hour is given up.
 var ErrForm = errors.New("a transcript has a form that is not known")
-
-// synthetic is the model of an answer Claude Code wrote itself.
-const synthetic = "<synthetic>"
 
 // Count counts the calls made from the hour from up to to, from the
 // transcripts under projects, the folder of that name in a config folder. A
 // call counts once, in the hour of its first line, with the figures of its last.
 func Count(ctx context.Context, projects string, from, to time.Time) ([]Row, error) {
-	rows, _, err := new(Reader).Count(ctx, projects, from, to)
-	return rows, err
+	c, err := new(Reader).Count(ctx, projects, Period{From: from, To: to}, nil)
+	return c.Rows, err
+}
+
+// Period is what is counted: from the hour From up to To. An hour that ended by GiveUp
+// and has an answer that does not read is left out; the zero time gives up none.
+type Period struct{ From, To, GiveUp time.Time }
+
+// Counted is what a count found.
+type Counted struct {
+	Rows []Row
+	// Own says that Claude Code itself answered in the period, for which no model was
+	// called.
+	Own bool
+	// Left are the hours that were given up, by their start in UTC, with why.
+	Left map[time.Time]error
 }
 
 // Reader counts again and again. It remembers how far it read each transcript
@@ -83,12 +97,27 @@ type file struct {
 	owners map[string]string // session id: its organisation's hash
 	own    []time.Time       // when Claude Code itself answered
 	bad    []badLine
+	last   time.Time // of the last answer read that has one
 }
 
-// badLine is an answer in a form not known; at is zero when it has no time.
+// badLine is an answer in a form not known. One without a time was written between the
+// answers before and after it: from is zero where there is none before, and to where none
+// came after it yet.
 type badLine struct {
-	at  time.Time
-	err error
+	from, to time.Time
+	err      error
+}
+
+// span is when the answer can have been written, in a transcript written to last at
+// written.
+func (b badLine) span(written time.Time) (from, to time.Time) {
+	if from, to = b.from, b.to; to.IsZero() {
+		to = written
+	}
+	if from.IsZero() || from.After(to) { // carried along from an earlier session
+		from = to
+	}
+	return from, to
 }
 
 const (
@@ -103,12 +132,16 @@ const (
 type call struct {
 	first, last    time.Time // of its lines
 	session, model string
-	used           Row // the figures of its last line
+	// The figures of its last line.
+	used     Row
+	speed    string // "" when it is said in a form not known
+	searches int64  // on the web
 }
 
-// Count is Count, and says whether Claude Code itself answered in the period,
-// for which no model was called.
-func (r *Reader) Count(ctx context.Context, projects string, from, to time.Time) (counted []Row, own bool, err error) {
+// Count is Count with the calls' cost at the prices, which are those of this
+// count alone.
+func (r *Reader) Count(ctx context.Context, projects string, p Period, prices Prices) (out Counted, err error) {
+	from, to := p.From, p.To
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.files == nil {
@@ -134,25 +167,36 @@ func (r *Reader) Count(ctx context.Context, projects string, from, to time.Time)
 		return nil
 	})
 	if err != nil {
-		return nil, false, err
+		return Counted{}, err
 	}
 	for path := range changed {
 		f, err := r.bring(ctx, path, changed[path], from)
 		if err != nil {
-			return nil, false, err
+			return Counted{}, err
 		}
 		changed[path] = f
 	}
 	r.files = changed
 	in := func(t time.Time) bool { return !t.Before(from) && t.Before(to) }
 	calls, owners := map[string]*call{}, map[string]string{}
-	for _, f := range changed {
+	out.Left = map[time.Time]error{}
+	for _, path := range slices.Sorted(maps.Keys(changed)) {
+		f := changed[path]
 		for _, b := range f.bad {
-			if b.at.IsZero() || in(b.at) {
-				return nil, false, b.err
+			since, until := b.span(f.info.ModTime())
+			for h := since.UTC().Truncate(time.Hour); !h.After(until); h = h.Add(time.Hour) {
+				if begin, end := latest(h, from, since), earliest(h.Add(time.Hour), to); !begin.Before(end) || until.Before(begin) {
+					continue
+				}
+				if h.Add(time.Hour).After(p.GiveUp) {
+					return Counted{}, b.err
+				}
+				if out.Left[h] == nil {
+					out.Left[h] = b.err
+				}
 			}
 		}
-		own = own || slices.ContainsFunc(f.own, in)
+		out.Own = out.Own || slices.ContainsFunc(f.own, in)
 		maps.Copy(owners, f.owners)
 		for id, k := range f.calls {
 			have := calls[id]
@@ -166,20 +210,21 @@ func (r *Reader) Count(ctx context.Context, projects string, from, to time.Time)
 	}
 	rows := map[Row]*Row{}
 	for _, k := range calls {
-		if !in(k.first) {
+		hour := k.first.UTC().Truncate(time.Hour)
+		if !in(k.first) || out.Left[hour] != nil {
 			continue
 		}
 		org, ok := owners[k.session]
 		if !ok {
 			if org, err = r.owner(ctx, k.session, paths[k.session]); err != nil {
-				return nil, false, err
+				return Counted{}, err
 			}
 			owners[k.session] = org
 		}
-		key := Row{Hour: k.first.UTC().Truncate(time.Hour), Organization: org, Model: k.model}
+		key := Row{Hour: hour, Organization: org, Model: k.model}
 		row := rows[key]
 		if row == nil {
-			row = &Row{Hour: key.Hour, Organization: org, Model: k.model}
+			row = &Row{Hour: key.Hour, Organization: org, Model: k.model, CostUSD: new(float64)}
 			rows[key] = row
 		}
 		row.Calls++
@@ -188,18 +233,31 @@ func (r *Reader) Count(ctx context.Context, projects string, from, to time.Time)
 		row.CacheWrite5m += k.used.CacheWrite5m
 		row.CacheWrite1h += k.used.CacheWrite1h
 		row.CacheRead += k.used.CacheRead
+		if usd, known := prices.cost(k); !known {
+			row.CostUSD = nil
+		} else if row.CostUSD != nil {
+			*row.CostUSD += usd
+		}
 	}
 	for _, f := range changed {
 		f.forget(from.Add(-lineSpan))
 	}
-	out := make([]Row, 0, len(rows))
+	out.Rows = make([]Row, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, *row)
+		out.Rows = append(out.Rows, *row)
 	}
-	slices.SortFunc(out, func(a, b Row) int {
+	slices.SortFunc(out.Rows, func(a, b Row) int {
 		return cmp.Or(a.Hour.Compare(b.Hour), cmp.Compare(a.Organization, b.Organization), cmp.Compare(a.Model, b.Model))
 	})
-	return out, own, nil
+	return out, nil
+}
+
+func latest(a, b, c time.Time) time.Time {
+	return slices.MaxFunc([]time.Time{a, b, c}, time.Time.Compare)
+}
+
+func earliest(a, b time.Time) time.Time {
+	return slices.MinFunc([]time.Time{a, b}, time.Time.Compare)
 }
 
 // add takes in what another transcript, or a later line, has of the call.
@@ -208,7 +266,7 @@ func (k *call) add(o call) {
 		k.first, k.session, k.model = o.first, o.session, o.model
 	}
 	if o.last.After(k.last) || o.last.Equal(k.last) && o.used.Output >= k.used.Output {
-		k.last, k.used = o.last, o.used
+		k.last, k.used, k.speed, k.searches = o.last, o.used, o.speed, o.searches
 	}
 }
 
@@ -216,36 +274,8 @@ func (k *call) add(o call) {
 func (f *file) forget(before time.Time) {
 	maps.DeleteFunc(f.calls, func(_ string, k *call) bool { return k.last.Before(before) })
 	f.own = slices.DeleteFunc(f.own, func(t time.Time) bool { return t.Before(before) })
-	f.bad = slices.DeleteFunc(f.bad, func(b badLine) bool { return !b.at.IsZero() && b.at.Before(before) })
+	f.bad = slices.DeleteFunc(f.bad, func(b badLine) bool { return !b.to.IsZero() && b.to.Before(before) })
 }
-
-// line is what is read of a transcript's line. A pointer tells a figure that
-// is not there from a zero.
-type line struct {
-	Type         string `json:"type"`
-	SessionID    string `json:"sessionId"`
-	Organization string `json:"organizationUuid"`
-	Timestamp    string `json:"timestamp"`
-	Message      struct {
-		ID    string `json:"id"`
-		Model string `json:"model"`
-		Usage struct {
-			Input  *int64 `json:"input_tokens"`
-			Output *int64 `json:"output_tokens"`
-			Read   *int64 `json:"cache_read_input_tokens"`
-			Write  *int64 `json:"cache_creation_input_tokens"`
-			// Writes parts Write by how long the cache keeps it.
-			Writes struct {
-				Hour int64 `json:"ephemeral_1h_input_tokens"`
-			} `json:"cache_creation"`
-		} `json:"usage"`
-	} `json:"message"`
-}
-
-const (
-	typeAnswer = "assistant"
-	typeOwner  = "session-owner"
-)
 
 // bring reads what was written to a transcript since f was read, or all of it
 // when f is nil, has forgotten what the period from from needs, or the
@@ -272,9 +302,7 @@ func (r *Reader) bring(ctx context.Context, path string, f *file, from time.Time
 	err = r.lines(ctx, src, func(b []byte) {
 		f.offset += int64(len(b))
 		f.tail = append(f.tail[:0:0], b[max(len(b)-tailMax, 0):]...)
-		if l, bad, ok := parse(b); ok {
-			f.take(l, bad)
-		}
+		f.take(claudetext.ParseCountLine(b))
 	})
 	if err != nil {
 		return nil, err
@@ -313,60 +341,45 @@ func (r *Reader) lines(ctx context.Context, src io.Reader, take func([]byte)) er
 	}
 }
 
-// parse reads a line that may be an answer or say whose a session is; bad
-// says a field of it has another type than is known.
-func parse(b []byte) (l line, bad error, ok bool) {
-	if !bytes.Contains(b, []byte(typeAnswer)) && !bytes.Contains(b, []byte(typeOwner)) {
-		return l, nil, false
+// take keeps what a line says.
+func (f *file) take(said any) {
+	switch l := said.(type) {
+	case claudetext.SessionOwner:
+		f.owners[l.Session] = claudecli.HashID(l.Organization)
+	case claudetext.OwnAnswer:
+		f.at(l.At)
+		if !l.At.IsZero() {
+			f.own = append(f.own, l.At)
+		}
+	case claudetext.UnknownAnswer:
+		f.at(l.At)
+		b := badLine{l.At, l.At, fmt.Errorf("%w: %s", ErrForm, l.Why)}
+		if l.At.IsZero() {
+			b.from = f.last
+		}
+		f.bad = append(f.bad, b)
+	case claudetext.Call:
+		f.at(l.At)
+		now := call{first: l.At, last: l.At, session: l.Session, model: l.Model, speed: l.Speed, searches: l.Searches,
+			used: Row{Input: l.Input, Output: l.Output, CacheRead: l.CacheRead,
+				CacheWrite1h: l.CacheWrite1h, CacheWrite5m: l.CacheWrite - l.CacheWrite1h}}
+		if k := f.calls[l.ID]; k != nil {
+			k.add(now)
+			return
+		}
+		f.calls[l.ID] = &now
 	}
-	err := json.Unmarshal(b, &l)
-	var form *json.UnmarshalTypeError
-	if err != nil && !errors.As(err, &form) {
-		return l, nil, false // not a whole record
-	}
-	return l, err, true
 }
 
-// take keeps one line.
-func (f *file) take(l line, bad error) {
-	switch l.Type {
-	case typeOwner:
-		f.owners[l.SessionID] = claudecli.HashID(l.Organization)
-		return
-	case typeAnswer:
-	default:
+// at takes the time of an answer: those before it that have none were written by then.
+func (f *file) at(t time.Time) {
+	if t.IsZero() {
 		return
 	}
-	u := l.Message.Usage
-	at, err := time.Parse(time.RFC3339Nano, l.Timestamp)
-	if l.Message.Model == synthetic {
-		if err == nil {
-			f.own = append(f.own, at)
-		}
-		return
+	f.last = t
+	for i := len(f.bad) - 1; i >= 0 && f.bad[i].to.IsZero(); i-- {
+		f.bad[i].to = t
 	}
-	switch {
-	case bad != nil:
-		err = fmt.Errorf("%w: %v", ErrForm, bad)
-	case err != nil:
-		at, err = time.Time{}, fmt.Errorf("%w: an answer without a time", ErrForm)
-	case l.Message.ID == "" || l.SessionID == "" || l.Message.Model == "":
-		err = fmt.Errorf("%w: an answer without its id, session or model", ErrForm)
-	case u.Input == nil || u.Output == nil || u.Read == nil || u.Write == nil:
-		err = fmt.Errorf("%w: an answer without a figure", ErrForm)
-	}
-	if err != nil {
-		f.bad = append(f.bad, badLine{at, err})
-		return
-	}
-	hour := min(u.Writes.Hour, *u.Write)
-	now := call{first: at, last: at, session: l.SessionID, model: l.Message.Model,
-		used: Row{Input: *u.Input, Output: *u.Output, CacheRead: *u.Read, CacheWrite1h: hour, CacheWrite5m: *u.Write - hour}}
-	if k := f.calls[l.Message.ID]; k != nil {
-		k.add(now)
-		return
-	}
-	f.calls[l.Message.ID] = &now
 }
 
 // owner is the hash of the organisation a session is of, from its own
@@ -389,7 +402,7 @@ func (r *Reader) owner(ctx context.Context, session, path string) (string, error
 	defer src.Close()
 	org := ""
 	err = r.lines(ctx, src, func(b []byte) {
-		if l, _, ok := parse(b); ok && l.Type == typeOwner && l.SessionID == session {
+		if l, ok := claudetext.ParseCountLine(b).(claudetext.SessionOwner); ok && l.Session == session {
 			org = claudecli.HashID(l.Organization)
 		}
 	})

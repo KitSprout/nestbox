@@ -18,7 +18,6 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/plugin"
 	"nestbox/internal/settings"
-	"nestbox/internal/store"
 )
 
 var (
@@ -49,7 +48,6 @@ func (s *standIn) Start(c core.Core) error {
 		d.Exe, d.Cwd = "/c/claude", "/srv/"+folder
 		d.Env = []string{"CLAUDE_CODE_PLUGIN_DIRS=" + c.Layout().NestboxPlugin(s.w.versionOf(folder))}
 	}))
-	c.Contribute(core.SubscriptionReader(func(_ *store.Tx, session string) ([]any, error) { return s.w.own[session], nil }))
 	c.Contribute(core.TextPart(func(r hooktext.Request) hooktext.Piece {
 		s.w.mu.Lock()
 		defer s.w.mu.Unlock()
@@ -72,7 +70,6 @@ type world struct {
 	asked    []hooktext.Request
 	piece    map[string]hooktext.Piece // event -> what the stand-in contributes
 	folders  []string
-	own      map[string][]any // session -> the items it subscribed to itself
 }
 
 func (w *world) versionOf(folder string) string {
@@ -164,7 +161,7 @@ func (w *world) open(code string) []events.Event {
 // debugLog appends lines to a session's debug log of a folder.
 func (w *world) debugLog(folder, name string, lines ...string) {
 	w.t.Helper()
-	dir := w.h.Layout.NestLogs(folder)
+	dir := w.h.Layout.ServiceLogs(ipc.Folder(folder).Parts())
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		w.t.Fatal(err)
 	}

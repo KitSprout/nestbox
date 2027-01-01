@@ -1,0 +1,196 @@
+{
+  "schema": 3,
+  "host": "studio",
+  "not_read": [],
+  "folder": "web",
+  "nestbox": [
+    {
+      "key": "backup.destination",
+      "value": null,
+      "level": "default"
+    },
+    {
+      "key": "backup.schedule",
+      "value": "03:30",
+      "level": "default"
+    },
+    {
+      "key": "folder.path",
+      "value": "/Users/you/git/web",
+      "level": "folder"
+    },
+    {
+      "key": "folder.permission_mode",
+      "value": null,
+      "level": "default"
+    },
+    {
+      "key": "folder.deliver",
+      "value": [
+        {
+          "from": "extension:notes",
+          "session": "web/1",
+          "way": "automatic"
+        },
+        {
+          "way": "next_turn"
+        }
+      ],
+      "level": "host"
+    },
+    {
+      "key": "usage.interval",
+      "value": "30m",
+      "level": "host"
+    }
+  ],
+  "no_effect": [],
+  "folders": [],
+  "warnings": [
+    "web restarts when idle"
+  ],
+  "claude_code": {
+    "claude_version": "2.1.352",
+    "path": "/Users/you/git/web",
+    "rows": [
+      {
+        "key": "permissions.defaultMode",
+        "value": null,
+        "count": null,
+        "levels": [
+          "managed"
+        ],
+        "not_read": [
+          "value"
+        ]
+      },
+      {
+        "key": "permissions.deny",
+        "value": null,
+        "count": 1,
+        "levels": [
+          "user"
+        ],
+        "not_read": []
+      },
+      {
+        "key": "model",
+        "value": "opus",
+        "count": null,
+        "levels": [
+          "shared"
+        ],
+        "not_read": []
+      },
+      {
+        "key": "crossSessionInbound",
+        "value": null,
+        "count": null,
+        "levels": [],
+        "not_read": []
+      },
+      {
+        "key": "folder.deliver",
+        "value": null,
+        "count": 2,
+        "levels": [
+          "folder"
+        ],
+        "not_read": []
+      },
+      {
+        "key": "folder.messaging.scope",
+        "value": null,
+        "count": null,
+        "levels": [
+          "folder"
+        ],
+        "not_read": [
+          "value"
+        ]
+      },
+      {
+        "key": "outputStyle",
+        "value": null,
+        "count": null,
+        "levels": [
+          "user"
+        ],
+        "not_read": []
+      }
+    ],
+    "other_keys": 2,
+    "denied_tools": [],
+    "notes": [],
+    "restart": {
+      "waits_for": [
+        "apply since 2026-12-31 09:00"
+      ],
+      "new_start_options": true,
+      "until_then": [
+        "--verbose"
+      ]
+    },
+    "effective": {
+      "settings": [
+        {
+          "key": "model",
+          "value": "opus",
+          "file": "/Users/you/git/web/.claude/settings.json"
+        }
+      ],
+      "deny": [
+        {
+          "value": "Bash(rm *)",
+          "file": "/Users/you/.claude/settings.json"
+        }
+      ],
+      "ask": [],
+      "allow": [],
+      "mode": null,
+      "mode_source": null,
+      "mode_file": null,
+      "ignored_mode": null,
+      "unread_files": [],
+      "sandbox": {
+        "in_effect": null,
+        "source": null,
+        "can_bypass_confirmation": null,
+        "not_read": [
+          "in_effect",
+          "can_bypass_confirmation"
+        ]
+      },
+      "checked_with": "2.1.355",
+      "not_read": [
+        "mode",
+        "mode_source",
+        "mode_file"
+      ]
+    },
+    "files": [
+      {
+        "path": "/Users/you/git/web/.claude/settings.json",
+        "level": "shared",
+        "state": "read",
+        "settings": [
+          {
+            "key": "model",
+            "value": "opus"
+          }
+        ]
+      },
+      {
+        "path": "/Users/you/.claude/settings.json",
+        "level": "user",
+        "state": "absent",
+        "settings": []
+      }
+    ],
+    "args": [
+      "remote-control",
+      "--name",
+      "studio/web"
+    ]
+  }
+}

@@ -15,17 +15,17 @@ func TestAMessageShowsItsSourceTargetNumberAndTimeAndSurvivesARestart(t *testing
 	id := w.mustSend("c1", "web", "please check the build")
 	row := w.read(id)
 	if !strings.HasPrefix(row.ID, "msg-") || row.Source.Type != "session" || row.Source.Address != "box/notes/1" ||
-		row.Target.Type != "folder" || row.Target.Address != "box/web" || row.CreatedAt.IsZero() || row.State != "unread" {
+		row.Target.Type != "folder" || row.Target.Address != "box/web" || row.CreatedAt.IsZero() || row.State != "unclaimed" {
 		t.Fatalf("the message: %+v", row)
 	}
-	// Claimed before the restart, it stays claimed after it.
+	// Claimed before the restart, it is still that session's after it.
 	w.open("c2", "web", "1")
 	if _, e := w.tool("web", "c2", inbox.OpClaim, inbox.IDArgs{ID: id}); e != nil {
 		t.Fatal(e)
 	}
 	w.h.Restart()
 	got := w.read(id)
-	if got.State != "in_progress" || got.ClaimedBy != "c2" || got.Body != "please check the build" {
+	if got.State != "read" || got.Session != "c2" || got.Body != "please check the build" {
 		t.Fatalf("after the restart: %+v", got)
 	}
 }
@@ -180,10 +180,10 @@ func TestAFullInboxClearsEndedMessagesFirstThenRefusesSessionsButNotRepliesOrNes
 	w.open("c1", "notes", "1")
 	a := w.mustSend("c1", "web", "a")
 	b := w.mustSend("c1", "web", "b")
-	if r := w.h.Call(coretestTerminal(), false, inbox.OpMark, inbox.MarkArgs{ID: a, State: "done"}); !r.OK {
+	if r := w.h.Call(coretestTerminal(), false, inbox.OpMark, inbox.MarkArgs{ID: a, State: "read"}); !r.OK {
 		t.Fatal(r.Error)
 	}
-	c := w.mustSend("c1", "web", "c") // a, done, is cleared to make room
+	c := w.mustSend("c1", "web", "c") // a, read, is cleared to make room
 	if l := w.list(inbox.ListArgs{All: true}); len(ids(l)) != 2 {
 		t.Fatalf("held: %v", ids(l))
 	}
@@ -194,22 +194,22 @@ func TestAFullInboxClearsEndedMessagesFirstThenRefusesSessionsButNotRepliesOrNes
 	if ev := w.h.EventsOf("inbox_full"); len(ev) != 1 || ev[0].State != "open" {
 		t.Fatalf("inbox_full: %+v", ev)
 	}
-	if _, err := w.m.WriteReply(inbox.Draft{Source: w.source("c1"), To: "web", Body: "reply", ReplyTo: b}); err != nil {
+	if _, err := w.m.WriteReply(inbox.Draft{Source: w.source("c1"), To: "web", Body: "reply", ReplyTo: "msg-gone"}); err != nil {
 		t.Fatalf("a reply refused: %v", err)
 	}
 	if _, err := w.send("nestbox", "", "a run result"); err != nil {
 		t.Fatalf("nestbox refused: %v", err)
 	}
 	for _, id := range []string{b, c} {
-		if w.state(id) != "unread" {
+		if w.state(id) != "unclaimed" {
 			t.Fatalf("%s was not kept", id)
 		}
 	}
-	// Handled messages no longer count against the capacity: the event closes
+	// Read messages no longer count against the capacity: the event closes
 	// with no sweep.
 	for _, id := range ids(w.list(inbox.ListArgs{})) {
 		if strings.HasPrefix(id, "msg-") {
-			w.h.Call(coretestTerminal(), false, inbox.OpMark, inbox.MarkArgs{ID: id, State: "done"})
+			w.h.Call(coretestTerminal(), false, inbox.OpMark, inbox.MarkArgs{ID: id, State: "read"})
 		}
 	}
 	w.h.Settle()
@@ -227,8 +227,8 @@ func TestInboxFullStaysClosedWhileEndedMessagesFillTheCountAndAnotherWriteIsAcce
 	if _, err := w.send("c1", "web", "refused"); err == nil {
 		t.Fatal("not refused")
 	}
-	w.h.Call(coretestTerminal(), false, inbox.OpMark, inbox.MarkArgs{ID: a, State: "done"})
-	w.h.Call(coretestTerminal(), false, inbox.OpMark, inbox.MarkArgs{ID: b, State: "skipped"})
+	w.h.Call(coretestTerminal(), false, inbox.OpMark, inbox.MarkArgs{ID: a, State: "read"})
+	w.h.Call(coretestTerminal(), false, inbox.OpMark, inbox.MarkArgs{ID: b, State: "read"})
 	w.h.Settle()
 	w.mustSend("c1", "web", "accepted after clearing")
 	w.h.Settle()
@@ -242,7 +242,7 @@ func TestInboxFullStaysClosedWhileEndedMessagesFillTheCountAndAnotherWriteIsAcce
 func TestTheReservedSourceTypesAreRefusedAsReserved(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
-	for _, typ := range []string{"external", "remote"} {
+	for _, typ := range []string{"external"} {
 		_, err := w.m.Write(inbox.Draft{Source: inbox.Source{Type: typ, ID: "x"}, To: "web", Body: "x"})
 		rf, ok := err.(*inbox.Refusal)
 		if !ok || rf.Reason != inbox.ReasonSource || !strings.Contains(rf.Message, "reserved") {

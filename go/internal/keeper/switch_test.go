@@ -1,727 +1,513 @@
 package keeper
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
-	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
-	"nestbox/internal/layout"
-	"nestbox/internal/logx"
-	"nestbox/internal/proc"
-	"nestbox/internal/switching"
+	"nestbox/internal/keeper/channel"
+	"nestbox/internal/keeper/statefile"
+	"nestbox/internal/switchlog"
 )
 
-// execCall is what the keeper left at the moment it handed its process on.
-type execCall struct {
-	argv, env []string
-	st        State
-	journal   *switching.Journal
-	bin       string
-	left      []string // services and wardens of the state that still ran
-}
-
-// switchKeeper starts an in-process keeper of the old version on l, whose
-// exec is noted and returns execErr.
-func switchKeeper(t *testing.T, l layout.Layout, execErr error) (*harness, chan execCall) {
-	t.Helper()
-	calls := make(chan execCall, 4)
-	h := startHarnessWith(t, l, func(c *Config) {
-		c.Version, c.WardenExe = oldVersion, l.NestboxExe(oldVersion)
-		c.Exec = func(argv0 string, argv, env []string) error {
-			if argv0 != argv[0] {
-				t.Errorf("exec of %s as %q", argv0, argv)
-			}
-			cl := execCall{argv: argv, env: env}
-			cl.st, _ = loadState(l.KeeperState())
-			cl.journal, _ = switching.Read(l.SwitchJournal())
-			cl.bin, _ = os.Readlink(l.Bin())
-			calls <- cl
-			return execErr
-		}
-	})
-	ended := make(chan struct{})
-	t.Cleanup(func() { close(ended) })
-	go h.passSwitchLock(ended)
-	return h, calls
-}
-
-func (h *harness) askSwitch(id string) ipc.Message {
-	h.t.Helper()
-	return h.request(ipc.Message{Type: ipc.TypeSwitch, ID: id, Journal: h.layout.SwitchJournal()})
-}
-
-func (h *harness) mustSwitch() {
-	h.t.Helper()
-	if r := h.askSwitch("sw"); r.Type != ipc.TypeAck || !r.OK || r.Code != "" {
-		h.t.Fatalf("the switch: %+v", r)
-	}
-}
-
-// handedOn waits for the exec and Run's return, and checks what was executed.
-func (h *harness) handedOn(calls chan execCall) execCall {
-	h.t.Helper()
-	if err := h.runReturned(); err != nil {
-		h.t.Fatalf("Run after the exec: %v; log:\n%s", err, h.logText())
-	}
-	select {
-	case cl := <-calls:
-		exe := h.layout.NestboxExe(newVersion)
-		if !reflect.DeepEqual(cl.argv, []string{exe, "keeper"}) || !reflect.DeepEqual(cl.env, os.Environ()) {
-			h.t.Fatalf("exec of %q (environment the keeper's: %v)", cl.argv, reflect.DeepEqual(cl.env, os.Environ()))
-		}
-		if len(cl.st.Services) != 0 || cl.st.Warden != nil {
-			h.t.Fatalf("the state at the exec names services %v and the warden %+v", cl.st.Services, cl.st.Warden)
-		}
-		return cl
-	default:
-		h.t.Fatalf("no exec; log:\n%s", h.logText())
-	}
-	return execCall{}
-}
-
-// The whole of the keeper's part: the warden ends, the target copies and the
-// release on the way and the target convert, each called as the two versions
-// have agreed, while the services run on with their pids; one that ends
-// meanwhile is noted for the next warden. Then everything stops and the
-// process goes to the target's keeper, with the journal as both versions keep
-// it.
-func TestASwitchConvertsWhileTheServicesRunAndHandsTheProcessOn(t *testing.T) {
+// A conversion up to the hand-over: the warden ends, the other versions save
+// and convert the data in turn while the services run on, then the services
+// stop, and this process becomes the other version's keeper.
+func TestASwitchConvertsWhileTheServicesRun(t *testing.T) {
 	t.Parallel()
-	l := switchLayout(t)
-	placeTarget(t, l, viaVersion)
-	tell(t, l, newVersion, "backup", "hold")
-	tell(t, l, viaVersion, "convert", "hold")
-	h, calls := switchKeeper(t, l, nil)
+	l := switchHost(t)
+	placeWarden(t, l, "0.5.1")
+	h, execs := switchKeeper(t, l, harnessVersion, "")
 	h.hello()
-	end := filepath.Join(l.Home, "end-b")
-	s := h.startAll("1", shSpec("a", sleepy), shSpec("b", idleTrap+"while [ ! -e "+end+" ]; do sleep 0.02; done; rm "+end+"; exit 3"))
-	a, b := s[0], s[1]
-	w := *readState(t, l).Warden
-	at := time.Date(2027, 3, 2, 14, 10, 7, 0, time.UTC)
-	h.clk.AdvanceTo(at)
-	writeJournal(t, l, switching.StageBackup, func(j *switching.Journal) { j.ByWay = []string{viaVersion} })
-
-	h.mustSwitch()
-	waitHeld(t, l, newVersion, "backup")
-	if proc.Alive(sysProcs, w.PID, w.Start) {
-		t.Error("the warden still runs while the data is copied")
+	a := h.startAll("1", shSpec("a", sleepy))[0]
+	tellStandIn(t, l, switchTo, "convert hang")
+	st := readState(t, l)
+	old := st.Warden
+	if old.Run == "" || st.Services[ipc.Folder("a")].Run == "" {
+		t.Errorf("the state names no start: %+v, %+v", old, st.Services)
 	}
-	mustAlive(t, "during backup", a, b)
-	h.clk.AdvanceTo(at.Add(5 * time.Second))
-	letGo(t, l, newVersion, "backup")
-	waitHeld(t, l, viaVersion, "convert")
-	mustAlive(t, "during convert", a, b)
-	mustPut(t, end, "")
-	waitStateFile(t, l, "b's end and its next run", func(st State) bool {
-		return len(st.PendingRecords) == 1 && st.PendingRecords[0].Detail == "b exit 3" && st.Services["b"].PID != 0 && st.Services["b"].PID != b.PID
-	})
-	h.clk.AdvanceTo(at.Add(8 * time.Second))
-	mustAlive(t, "until the services stop", a)
-	letGo(t, l, viaVersion, "convert")
 
-	cl := h.handedOn(calls)
+	h.mustSwitch(aSwitch(func(j *switchlog.Journal) { j.ByWay = []string{"0.5.1"} }))
+	if st := h.waitSwitchState(switchlog.StageBackup, false); st.To != switchTo || st.Since.IsZero() {
+		t.Errorf("the warden was told %+v", st)
+	}
+	eventually(t, "the last conversion", func() bool { _, err := os.Stat(filepath.Join(l.Home, "hangs")); return err == nil })
+	if stillRuns(old.PID, old.Start, old.Run) {
+		t.Error("the warden still runs while the data is converted")
+	}
+	h.noWarden("during the conversion")
+	mustAlive(t, "during the conversion", a)
+	if j := readJournal(t, l); j.Stage != switchlog.StageConvert || !reflect.DeepEqual(j.Driver, ownDriver()) || j.Since[switchlog.StageBackup].IsZero() {
+		t.Errorf("the journal during the conversion: %+v", j)
+	}
+	calls := standInCalls(t, l)
+	var got []string
+	for _, c := range calls {
+		got = append(got, c.Version+" "+strings.Join(c.Args, " "))
+		if c.Dir != resolved(t, l.Data) {
+			t.Errorf("%v ran in %s", c.Args, c.Dir)
+		}
+		if c.Env != driverEnvValue || c.PGID != c.PID || !c.StdinIsPipe || c.WardenInTheState {
+			t.Errorf("a command ran as %+v", c)
+		}
+	}
+	at := " --journal " + l.SwitchJournal()
+	if want := []string{switchTo + " switch backup" + at, "0.5.1 switch convert" + at, switchTo + " switch convert" + at}; !slices.Equal(got, want) {
+		t.Fatalf("the commands run:\n%q\nwant\n%q", got, want)
+	}
+
+	// The last one does not end: it is killed at its limit, and the data goes
+	// back. Then the same again, and this time it is done.
+	h.clk.Advance(switchlog.ConvertLimit - time.Second)
+	h.noWarden("before the limit")
+	if _, err := sysProcs.Get(calls[len(calls)-1].PID); err != nil {
+		t.Errorf("the command ended before its limit: %v", err)
+	}
+	h.clk.Advance(time.Second)
+	h.hello()
+	h.waitResult(switchlog.OutcomeReturned, switchlog.StageConvert, switchlog.CodeConvertFailed)
+	if _, err := sysProcs.Get(calls[len(calls)-1].PID); err == nil {
+		t.Error("the command still runs")
+	}
+	wantData(t, l, dataBefore)
+	mustAlive(t, "after the conversion failed", a)
+
+	tellStandIn(t, l, switchTo, "")
+	h.mustSwitch(aSwitch(nil))
+	c := h.waitExec(execs, l.NestboxExe(switchTo))
 	if alive(a) {
-		t.Error("service a runs after the hand-over")
+		t.Error("the service still runs when the process is handed on")
 	}
-	if len(cl.st.PendingRecords) != 1 || len(cl.st.Desired.Specs) != 2 {
-		t.Errorf("the state at the exec: records %+v, %d specs", cl.st.PendingRecords, len(cl.st.Desired.Specs))
+	if c.journal.Stage != switchlog.StageKeeper || c.journal.Result != nil || !reflect.DeepEqual(c.journal.Driver, ownDriver()) {
+		t.Errorf("the journal at the hand-over: %+v", c.journal)
 	}
-	if cl.bin != l.NestboxExe(oldVersion) {
-		t.Errorf("bin/nestbox moved to %s in an update", cl.bin)
+	if len(c.state.Services) != 0 || c.state.Warden != nil || len(c.state.Desired.Specs) != 1 {
+		t.Errorf("the state at the hand-over: %+v", c.state)
 	}
-	// The journal is the sample but for the driver, this process, and the
-	// release on the way.
-	self, err := switching.Self(sysProcs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var want switching.Journal
-	if err := json.Unmarshal(sampleFile(t, "switch.json"), &want); err != nil {
-		t.Fatal(err)
-	}
-	want.Driver, want.ByWay = &self, []string{viaVersion}
-	got, _ := json.Marshal(cl.journal)
-	wanted, _ := json.Marshal(want)
-	if string(got) != string(wanted) {
-		t.Errorf("the journal at the exec\n%s\nwant\n%s", got, wanted)
-	}
-	var argvs [][]string
-	for _, c := range switchCalls(t, l) {
-		argvs = append(argvs, c.Argv)
-		if resolved(t, c.Dir) != resolved(t, l.Data) || c.PGID != c.PID || !reflect.DeepEqual(c.Env, os.Environ()) {
-			t.Errorf("%q ran in %s, in the group %d of %d, with the keeper's environment: %v", c.Argv, c.Dir, c.PGID, c.PID, reflect.DeepEqual(c.Env, os.Environ()))
-		}
-	}
-	if want := [][]string{
-		{l.NestboxExe(newVersion), "switch", "backup", "--journal", l.SwitchJournal()},
-		{l.NestboxExe(viaVersion), "switch", "convert", "--journal", l.SwitchJournal()},
-		{l.NestboxExe(newVersion), "switch", "convert", "--journal", l.SwitchJournal()},
-	}; !reflect.DeepEqual(argvs, want) {
-		t.Errorf("the commands\n%q\nwant\n%q", argvs, want)
-	}
-	h.waitRecord("keeper.switch.output", attrs("line", "convert begins", "stream", "stdout", "version", viaVersion))
-}
-
-// An install that converts nothing begins at the hand-over: no command runs,
-// the warden and the services stop, and bin/nestbox moves before the exec.
-func TestAnInstallThatConvertsNothingMovesTheLinkAndHandsOn(t *testing.T) {
-	t.Parallel()
-	l := switchLayout(t)
-	h, calls := switchKeeper(t, l, nil)
-	h.hello()
-	a := h.startAll("1", shSpec("a", sleepy))[0]
-	writeJournal(t, l, switching.StageKeeper, func(j *switching.Journal) {
-		j.Caller, j.Kind, j.Set = switching.CallerInstall, switching.KindRolling, ""
-	})
-	h.mustSwitch()
-	cl := h.handedOn(calls)
-	if alive(a) || cl.bin != l.NestboxExe(newVersion) || cl.journal.Stage != switching.StageKeeper || cl.journal.Driver == nil || cl.journal.Ended() {
-		t.Errorf("service a alive: %v, bin/nestbox at %s, journal %+v", alive(a), cl.bin, cl.journal)
-	}
-	if c := switchCalls(t, l); len(c) != 0 {
-		t.Errorf("commands ran: %+v", c)
+	wantData(t, l, map[string]string{"state/nestbox.db": "old db, " + switchTo, "config/host.toml": "host of " + switchTo, "config/rules.toml": "rules of " + switchTo})
+	setThere(t, l, setName, true)
+	if got := resolved(t, l.Bin()); got != ownExe(t) {
+		t.Errorf("an update moved bin/nestbox to %s before its end", got)
 	}
 }
 
-// Each refusal has its code, stops nothing and leaves the journal as it was.
-func TestASwitchIsRefusedWithACode(t *testing.T) {
+// A stage that fails before the services stop: the data is as before, the
+// result is written before the warden before starts, the services never stop.
+func TestAFailureBeforeTheServicesStop(t *testing.T) {
 	t.Parallel()
-	l := switchLayout(t)
-	placeTarget(t, l, viaVersion)
-	open := linkKeeper(t, l, "0.5.1")
-	if err := os.Rename(open, open+".kept"); err != nil {
-		t.Fatal(err)
-	}
-	writeExecutable(t, open, []byte("#!/bin/sh\n"), 0o722)
-	h, _ := switchKeeper(t, l, nil)
-	h.hello()
-	a := h.startAll("1", shSpec("a", sleepy))[0]
-	pid := readState(t, l).Warden.PID
-	for i, c := range []struct {
-		what, code, says string
-		stage            string
-		edit             func(*switching.Journal)
-		path             string
-		prepare          func()
+	const via = "0.5.1"
+	for name, tc := range map[string]struct {
+		mode, stage, code, detail string
+		change                    func(*switchlog.Journal)
+		of                        string // whose stand-in the mode is for, the target's when empty
 	}{
-		{what: "another path", code: switching.CodeNotRecorded, says: "is not", path: filepath.Join(l.Home, "switch.json")},
-		{what: "no journal", code: switching.CodeNotRecorded, says: "there is no journal", prepare: func() { os.Remove(l.SwitchJournal()) }},
-		{what: "an unreadable one", code: switching.CodeNotRecorded, says: "not a journal", prepare: func() { mustPut(t, l.SwitchJournal(), "{") }},
-		{what: "one that has ended", code: switching.CodeNotRecorded, says: "under way", edit: func(j *switching.Journal) { j.End(switching.OutcomeFailed, "", "", h.clk.Now()) }},
-		{what: "one of Claude Code alone", code: switching.CodeNotRecorded, says: "under way", edit: func(j *switching.Journal) { j.Kind = switching.KindClaude }},
-		{what: "a stage before the keeper's", code: switching.CodeNotRecorded, says: "cannot begin with", stage: switching.StageCheck},
-		{what: "a stage it does not know", code: switching.CodeNotRecorded, says: "cannot begin with", stage: "polish"},
-		{what: "a kind it does not know", code: switching.CodeNotRecorded, says: "cannot begin with", edit: func(j *switching.Journal) { j.Kind = "sideways" }},
-		{what: "a set without a name", code: switching.CodeNotRecorded, says: "not the name of a backup set", edit: func(j *switching.Journal) { j.Set = "" }},
-		{what: "one that has a driver", code: switching.CodeSwitchRunning, says: "has a driver", edit: func(j *switching.Journal) { j.Driver = &switching.Driver{PID: 1} }},
-		{what: "a target that is not placed", code: switching.CodeFileRefused, says: "missing", edit: func(j *switching.Journal) { j.To = "0.6.0" }},
-		{what: "a target outside", code: switching.CodeFileRefused, says: "not_version_path", edit: func(j *switching.Journal) { j.To = "../../../bin" }},
-		{what: "a target others may write", code: switching.CodeFileRefused, says: "writable", edit: func(j *switching.Journal) { j.To = "0.5.1" }},
-		{what: "a release on the way not placed", code: switching.CodeFileRefused, says: "0.4.7", edit: func(j *switching.Journal) { j.ByWay = []string{viaVersion, "0.4.7"} }},
+		"the copy": {mode: "backup fail write x: no space left on device", stage: switchlog.StageBackup, code: switchlog.CodeNoSpace,
+			detail: "write x: no space left on device"},
+		"the conversion":              {mode: "convert fail row 7 of events", stage: switchlog.StageConvert, code: switchlog.CodeConvertFailed, detail: "row 7 of events", change: byInstall},
+		"the conversion of an update": {mode: "convert fail row 7 of events", stage: switchlog.StageConvert, code: switchlog.CodeConvertFailed, detail: "row 7 of events"},
+		"a signal, as from a host that shuts down": {mode: "convert kill", stage: switchlog.StageConvert, code: switchlog.CodeCutOff,
+			detail: "nestbox switch convert was ended by a signal: signal: killed"},
+		"the conversion by a release on the way": {mode: "convert fail no such\ttable", stage: switchlog.StageConvert, code: switchlog.CodeConvertFailed,
+			detail: "no such table", of: via},
+		"a target that is gone before it converts": {mode: "backup gone", stage: switchlog.StageConvert, code: switchlog.CodeFileRefused,
+			detail: "the executable of version " + switchTo + " is refused: missing: "},
 	} {
-		stage := c.stage
-		if stage == "" {
-			stage = switching.StageBackup
-		}
-		writeJournal(t, l, stage, c.edit)
-		if c.prepare != nil {
-			c.prepare()
-		}
-		before, _ := os.ReadFile(l.SwitchJournal())
-		path := c.path
-		if path == "" {
-			path = l.SwitchJournal()
-		}
-		r := h.request(ipc.Message{Type: ipc.TypeSwitch, ID: "r" + itoa(i), Journal: path})
-		if r.Type != ipc.TypeAck || r.OK || r.Code != c.code || !strings.Contains(r.Error, c.says) {
-			t.Errorf("%s: %+v, want %s with %q", c.what, r, c.code, c.says)
-		}
-		if after, _ := os.ReadFile(l.SwitchJournal()); string(after) != string(before) {
-			t.Errorf("%s: the journal was changed to %s", c.what, after)
-		}
-	}
-	if os.Getuid() != 0 { // a journal that cannot be written: read, but not replaced
-		writeJournal(t, l, switching.StageBackup, nil)
-		state := filepath.Dir(l.SwitchJournal())
-		if err := os.Chmod(state, 0o500); err != nil {
-			t.Fatal(err)
-		}
-		r := h.askSwitch("w")
-		_ = os.Chmod(state, 0o700)
-		if r.OK || r.Code != switching.CodeNotRecorded || readJournal(t, l).Driver != nil {
-			t.Errorf("a journal that cannot be written: %+v", r)
-		}
-	}
-	if r := h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h"}); r.Type != ipc.TypeHealthReply || r.Code != "" {
-		t.Errorf("health after the refusals: %+v", r)
-	}
-	if now := readState(t, l).Warden; now == nil || now.PID != pid || !alive(a) {
-		t.Errorf("after the refusals: warden %+v (was %d), service a alive: %v", now, pid, alive(a))
-	}
-}
-
-// While a switch runs, a second one and the trials of a new warden or keeper
-// are refused; and during such a trial a switch is. The warden that is being
-// ended for the switch is told nothing more.
-func TestASwitchAndATrialRefuseEachOther(t *testing.T) {
-	t.Parallel()
-	l := switchLayout(t)
-	tell(t, l, newVersion, "backup", "hold")
-	calls := make(chan execCall, 1)
-	h := startHarnessWith(t, l, func(c *Config) {
-		c.Version, c.WardenExe = oldVersion, l.NestboxExe(oldVersion)
-		c.WardenEnv = append(c.WardenEnv, "NESTBOX_HELPER_IGNORE_TERM=1") // it can still ask while it is ended
-		c.Exec = func(string, []string, []string) error { calls <- execCall{}; return nil }
-	})
-	h.hello()
-	end := filepath.Join(l.Home, "end-a")
-	h.startAll("1", shSpec("a", idleTrap+"while [ ! -e "+end+" ]; do sleep 0.02; done; rm "+end+"; exit 3"))
-	writeJournal(t, l, switching.StageBackup, nil)
-	h.mustSwitch()
-	mustPut(t, end, "") // what happens while the warden is being ended is kept for the next one
-	waitStateFile(t, l, "the end of service a", func(st State) bool {
-		return len(st.PendingRecords) == 1 && st.PendingRecords[0].Detail == "a exit 3"
-	})
-	if r := h.askSwitch("2"); r.OK || r.Code != switching.CodeSwitchRunning || !strings.Contains(r.Error, newVersion) {
-		t.Errorf("a second switch: %+v", r)
-	}
-	if r := h.upgrade("3", l.NestboxExe(newVersion), newVersion); r.OK || !strings.Contains(r.Error, "under way") {
-		t.Errorf("a new warden: %+v", r)
-	}
-	if r := h.upgradeKeeper("4", l.NestboxExe(newVersion), newVersion); r.OK || !strings.Contains(r.Error, "under way") {
-		t.Errorf("a new keeper: %+v", r)
-	}
-	h.clk.Advance(ipc.StopGrace) // the warden that ignores its end is killed
-	waitHeld(t, l, newVersion, "backup")
-	letGo(t, l, newVersion, "backup")
-	if err := h.runReturned(); err != nil || len(calls) != 1 {
-		t.Fatalf("the first switch: %v, %d execs", err, len(calls))
-	}
-
-	l = switchLayout(t)
-	h, _ = switchKeeper(t, l, nil)
-	h.hello()
-	writeJournal(t, l, switching.StageBackup, nil)
-	if r := h.upgrade("u", l.NestboxExe(newVersion), newVersion); !r.OK {
-		t.Fatalf("a new warden: %+v", r)
-	}
-	h.waitTrialStart(1)
-	h.keeperHello()
-	if r := h.askSwitch("5"); r.OK || r.Code != switching.CodeSwitchRunning {
-		t.Errorf("a switch before the hello of a warden on trial: %+v", r)
-	}
-	h.sayHello("warden", newVersion)
-	h.waitTrialHello(newVersion, 1)
-	if r := h.askSwitch("6"); r.OK || r.Code != switching.CodeSwitchRunning {
-		t.Errorf("a switch during the trial of a new warden: %+v", r)
-	}
-
-	l = switchLayout(t)
-	writeState(t, l, State{KeeperTrial: &KeeperTrial{Exe: l.NestboxExe(newVersion), Version: newVersion, From: oldVersion, Attempts: 1}})
-	h = trialKeeper(t, l, l.NestboxExe(newVersion), newVersion, 1)
-	h.hello()
-	writeJournal(t, l, switching.StageBackup, func(j *switching.Journal) { j.To = oldVersion })
-	if r := h.askSwitch("7"); r.OK || r.Code != switching.CodeSwitchRunning {
-		t.Errorf("a switch asked of a keeper on trial: %+v", r)
-	}
-}
-
-// Whatever fails before the services stop, the data is byte for byte as it
-// was, the result says what failed, the known-good warden runs again and the
-// services never stopped.
-func TestAFailedStagePutsTheDataBack(t *testing.T) {
-	t.Parallel()
-	full := "write state/x: " + syscall.ENOSPC.Error()
-	spoil := func(what string) func(*testing.T, *harness, layout.Layout) {
-		return func(t *testing.T, h *harness, l layout.Layout) {
-			waitHeld(t, l, newVersion, what)
-			if err := os.Rename(l.NestboxExe(newVersion), l.NestboxExe(newVersion)+".kept"); err != nil {
-				t.Fatal(err)
-			}
-			letGo(t, l, newVersion, what)
-		}
-	}
-	for _, c := range []struct {
-		name                string
-		ver, what, do       string
-		during              func(t *testing.T, h *harness, l layout.Layout)
-		stage, code, detail string
-	}{
-		{name: "backup", ver: newVersion, what: "backup", do: "fail the database\tis damaged",
-			stage: switching.StageBackup, code: switching.CodeConvertFailed, detail: "the database is damaged"},
-		{name: "backup on a full disk", ver: newVersion, what: "backup", do: "fail " + full,
-			stage: switching.StageBackup, code: switching.CodeNoSpace, detail: full},
-		{name: "convert", ver: newVersion, what: "convert", do: "fail folder a cannot be converted",
-			stage: switching.StageConvert, code: switching.CodeConvertFailed, detail: "folder a cannot be converted"},
-		{name: "convert of a release on the way", ver: viaVersion, what: "convert", do: "fail no such table",
-			stage: switching.StageConvert, code: switching.CodeConvertFailed, detail: "no such table"},
-		{name: "no end", ver: newVersion, what: "convert", do: "hang", during: func(t *testing.T, h *harness, l layout.Layout) {
-			other := heldPID(t, l, newVersion, "convert")
-			h.clk.Advance(switchConvertLimit - time.Second)
-			pause(20 * time.Millisecond)
-			c := switchCalls(t, l)
-			pid := c[len(c)-1].PID
-			if _, err := sysProcs.Get(pid); err != nil {
-				t.Errorf("the command ended before its limit: %v", err)
-			}
-			h.clk.Advance(time.Second)
-			eventually(t, "the end of the command and its group", func() bool {
-				_, err1 := sysProcs.Get(pid)
-				_, err2 := sysProcs.Get(other)
-				return err1 != nil && err2 != nil
-			})
-		}, stage: switching.StageConvert, code: switching.CodeConvertFailed, detail: "did not end within 15 minutes: still working"},
-		{name: "a target spoiled before it converts", ver: newVersion, what: "backup", do: "hold", during: spoil("backup"),
-			stage: switching.StageConvert, code: switching.CodeFileRefused, detail: "missing: "},
-		{name: "a target spoiled before the hand-over", ver: newVersion, what: "convert", do: "hold", during: spoil("convert"),
-			stage: switching.StageKeeper, code: switching.CodeFileRefused, detail: "missing: "},
-	} {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			l := switchLayout(t)
-			placeTarget(t, l, viaVersion)
-			tell(t, l, c.ver, c.what, c.do)
-			want := dataNow(t, l)
-			h, _ := switchKeeper(t, l, nil)
+			l := switchHost(t)
+			change := tc.change
+			if tc.of != "" {
+				placeWarden(t, l, tc.of)
+				tellStandIn(t, l, tc.of, tc.mode)
+				change = func(j *switchlog.Journal) { j.ByWay = []string{tc.of} }
+			} else {
+				tellStandIn(t, l, switchTo, tc.mode)
+			}
+			h, _ := switchKeeper(t, l, harnessVersion, "")
 			h.hello()
 			a := h.startAll("1", shSpec("a", sleepy))[0]
-			writeJournal(t, l, switching.StageBackup, func(j *switching.Journal) { j.ByWay = []string{viaVersion} })
-			h.mustSwitch()
-			if c.during != nil {
-				c.during(t, h, l)
+			j := aSwitch(change)
+			h.mustSwitch(j)
+			h.keeperHello()
+			// The switch has ended by the time the warden of before starts.
+			got := readJournal(t, l)
+			if got.Result == nil || got.Result.Detail != tc.detail && (tc.code != switchlog.CodeFileRefused || !strings.HasPrefix(got.Result.Detail, tc.detail)) {
+				t.Fatalf("the result when the warden starts: %+v", got.Result)
 			}
-			h.hello() // the known-good warden's, after the result was written
-			checkResult(t, l, switching.OutcomeReturned, c.stage, c.code, c.detail)
-			checkData(t, l, want)
-			if s := h.waitState("a", ipc.StateRunning); s.PID != a.PID || !alive(a) {
-				t.Errorf("service a runs as %d, was %d", s.PID, a.PID)
+			h.waitResult(switchlog.OutcomeReturned, tc.stage, tc.code)
+			wantData(t, l, dataBefore)
+			setThere(t, l, setName, false)
+			h.sayHello("warden", harnessVersion)
+			if st := h.waitSwitchState(tc.stage, true); st.Result.Code != tc.code || st.Result.Detail != got.Result.Detail {
+				t.Errorf("the warden was told %+v", st.Result)
 			}
-			if kg := knownGood(readState(t, l)); kg.Version != oldVersion {
-				t.Errorf("the known-good warden is %+v", kg)
+			mustAlive(t, "after the failure", a)
+
+			if tc.stage != switchlog.StageBackup {
+				return
 			}
-			// The switch is over for the keeper: another one may begin.
-			writeJournal(t, l, "polish", nil)
-			if r := h.askSwitch("next"); r.Code != switching.CodeNotRecorded {
-				t.Errorf("the next switch: %+v", r)
+			// Told once: the next hello brings no word of it.
+			h.endWarden()
+			h.hello()
+			h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h"})
+			for _, m := range append(h.pending, drained(h)...) {
+				if m.Type == ipc.TypeSwitchState && m.Switch.Result != nil {
+					t.Errorf("told again: %+v", m.Switch)
+				}
 			}
 		})
 	}
 }
 
-// A stage that cannot be written into the journal is not begun, and the way
-// back does not need the journal: the data goes back and the warden runs
-// although no result can be written either.
-func TestAStageThatCannotBeWrittenIsNotBegun(t *testing.T) {
-	t.Parallel()
-	l := switchLayout(t)
-	tell(t, l, newVersion, "backup", "bury-journal")
-	want := dataNow(t, l)
-	h, _ := switchKeeper(t, l, nil)
-	h.hello()
-	h.setState("1", nil, nil) // ends the wait for the warden's desired state
-	writeJournal(t, l, switching.StageBackup, nil)
-	h.mustSwitch()
-	h.hello()
-	checkData(t, l, want)
-	if c := switchCalls(t, l); len(c) != 1 {
-		t.Errorf("%d commands ran, want the copy alone", len(c))
+func drained(h *harness) (out []ipc.Message) {
+	for {
+		select {
+		case m := <-h.events:
+			out = append(out, m)
+		default:
+			return out
+		}
 	}
-	h.waitRecord("keeper.switch.fail", func(r logx.Record) bool { return r.Code == switching.CodeNotRecorded })
-	h.waitRecord("keeper.switch.result", func(r logx.Record) bool { return r.Code == switching.CodeNotRecorded })
-	// The result is written later, although nothing else happens. The try that
-	// follows at once is over first: it must not find the journal away.
-	h.waitWaiters(1, "the next try")
+}
+
+// A stage that cannot be written down is not begun: the data goes back although
+// nothing can be recorded, the warden starts, and the result is written once
+// that is possible again.
+func TestAStageThatCannotBeWrittenDown(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	tellStandIn(t, l, switchTo, "convert block")
+	h, _ := switchKeeper(t, l, harnessVersion, "")
+	h.hello()
+	h.mustSwitch(aSwitch(nil))
+	h.hello()
+	h.waitSwitchState(switchlog.StageConvert, true)
+	wantData(t, l, dataBefore)
+	h.waitRecord("switch.fail", func(r record) bool { return r.Code == switchlog.CodeNotRecorded })
 	if err := os.RemoveAll(l.SwitchJournal()); err != nil {
 		t.Fatal(err)
 	}
-	writeJournal(t, l, switching.StageBackup, nil)
-	h.clk.Advance(5 * time.Minute)
-	eventually(t, "the result", func() bool { return readJournal(t, l).Ended() })
-	checkResult(t, l, switching.OutcomeReturned, switching.StageConvert, switching.CodeNotRecorded, "journal")
+	h.waitWaiters(2, "the keeper's waits") // the wait for the desired state, and the next try
+	h.clk.Advance(h.retry(1))
+	j := h.waitResult(switchlog.OutcomeReturned, switchlog.StageConvert, switchlog.CodeNotRecorded)
+	if j.Set != setName {
+		t.Errorf("the journal written afterwards: %+v", j)
+	}
+	h.waitSwitchState(switchlog.StageConvert, true) // the warden finds it in the journal now
 }
 
-// The late result goes only into the journal of its own switch: a journal that
-// cannot be read or used is left as it is and looked at again, and another
-// switch's ends the tries.
-func TestALateResultIsWrittenIntoItsOwnJournalAlone(t *testing.T) {
+// What is no switch this keeper can carry out is refused with a code, and
+// nothing stops.
+func TestASwitchIsRefused(t *testing.T) {
 	t.Parallel()
-	l := switchLayout(t)
-	clk := clocktest.New(time.Unix(0, 0))
-	k := newKeeper(Config{Layout: l, Clock: clk})
-	late := func(id string) *switching.Journal {
-		j := writeJournal(t, l, switching.StageConvert, func(j *switching.Journal) { j.ID = id })
-		j.End(switching.OutcomeReturned, switching.CodeCutOff, "", clk.Now())
-		return j
+	l := switchHost(t)
+	fw := placeWarden(t, l, "0.6.0")
+	fw.private(t)
+	if err := os.Chmod(fw.exe, 0o722); err != nil {
+		t.Fatal(err)
 	}
-	k.untold = late("sw-1")
-	const later = `{"schema": 2, "id": "sw-2", "to": "0.6.0"}`
-	mustPut(t, l.SwitchJournal(), later)
-	for range 3 {
-		k.tellResult()
-		next := k.tellTimer
-		k.tellResult() // as at a save of the state in between
-		if b, _ := os.ReadFile(l.SwitchJournal()); string(b) != later || k.untold == nil || next == nil || k.tellTimer != next {
-			t.Fatalf("a journal of a later form: %s, still to tell %v, timers %v, %v", b, k.untold != nil, next, k.tellTimer)
-		}
-		k.tellTimer = nil // as the loop does when it has fired
-	}
-	writeJournal(t, l, switching.StageConvert, func(j *switching.Journal) { j.ID = "sw-2" })
-	k.tellResult()
-	if j := readJournal(t, l); j.Ended() || k.untold != nil {
-		t.Errorf("another switch's journal: %+v, still to tell %v", j, k.untold)
-	}
-	k.untold = late("sw-3")
-	k.tellResult()
-	if j := readJournal(t, l); !j.Ended() || k.untold != nil || k.tellTimer != nil {
-		t.Errorf("its own journal: %+v, still to tell %v", j, k.untold)
-	}
-}
-
-// A stage of an install that puts a set back is written again until it is; of
-// any other switch it has failed.
-func TestAStageOfAnInstallThatPutsASetBackIsWrittenAgain(t *testing.T) {
-	t.Parallel()
-	k := newKeeper(Config{Layout: newLayout(t), Clock: clocktest.New(time.Unix(0, 0))})
-	for kind, want := range map[string]int{switching.KindRestore: 2, switching.KindConversion: 1} {
-		tries := 0
-		err := k.begin(context.Background(), &switching.Journal{Kind: kind}, func() error {
-			if tries++; tries == 1 { // the first delay is none
-				return errors.New("no luck")
-			}
-			return nil
-		})
-		var failed *stageError
-		if tries != want || (err == nil) != (want == 2) || err != nil && (!errors.As(err, &failed) || failed.code != switching.CodeNotRecorded) {
-			t.Errorf("%s: %d tries, %v", kind, tries, err)
-		}
-	}
-}
-
-// A keeper that is healthy in its trial takes a switch as soon as bin/nestbox
-// names it, also before a health request has told it so.
-func TestASwitchIsTakenOnceTheLinkNamesTheKeeperOnTrial(t *testing.T) {
-	t.Parallel()
-	l := switchLayout(t)
-	repoint(t, l.Bin(), selfLink(t))
-	writeState(t, l, State{KeeperTrial: &KeeperTrial{Exe: l.NestboxExe(oldVersion), Version: oldVersion, From: "0.4.0", Attempts: 1, Stable: true}})
-	h, calls := switchKeeper(t, l, nil)
-	h.hello()
-	writeJournal(t, l, switching.StageBackup, nil)
-	if r := h.askSwitch("1"); r.OK || r.Code != switching.CodeSwitchRunning {
-		t.Errorf("before the link moved: %+v", r)
-	}
-	repoint(t, l.Bin(), l.NestboxExe(oldVersion))
-	h.mustSwitch()
-	if cl := h.handedOn(calls); cl.st.KeeperTrial != nil {
-		t.Errorf("the state at the exec names the trial %+v", cl.st.KeeperTrial)
-	}
-}
-
-// The result's detail is one line that can be shown.
-func TestTheDetailOfAResultIsOneShortLine(t *testing.T) {
-	if got := oneLine("a\n b\tc "); got != "a b c" {
-		t.Errorf("%q", got)
-	}
-	if got := oneLine(strings.Repeat("é", 1000)); len([]rune(got)) != switchDetailChars || !strings.HasSuffix(got, "é...") {
-		t.Errorf("%d characters: %q", len([]rune(got)), got)
-	}
-}
-
-// A command that was ended by a signal which is not the keeper's: with the
-// keeper's own stop, which reaches both, nothing is written; alone, the switch
-// was cut off, and the conversion has not failed.
-func TestACommandEndedBySomebodyElsesSignal(t *testing.T) {
-	t.Parallel()
-	for _, stop := range []bool{true, false} {
-		t.Run(fmt.Sprintf("the keeper stops too %v", stop), func(t *testing.T) {
-			t.Parallel()
-			l := switchLayout(t)
-			want := dataNow(t, l)
-			tell(t, l, newVersion, "convert", "live-on")
-			h, _ := switchKeeper(t, l, nil)
-			h.hello()
-			h.setState("1", nil, nil) // ends the wait for the warden's desired state
-			writeJournal(t, l, switching.StageBackup, nil)
-			h.mustSwitch()
-			waitHeld(t, l, newVersion, "convert")
-			c := switchCalls(t, l)
-			if err := syscall.Kill(c[len(c)-1].PID, syscall.SIGTERM); err != nil {
-				t.Fatal(err)
-			}
-			h.waitWaiters(2, "the command's limit and the wait for the keeper's own stop")
-			if stop {
-				h.stop()
-				if j := readJournal(t, l); j.Ended() || j.Stage != switching.StageConvert {
-					t.Errorf("the journal after the stop: %+v", j)
-				}
-				return
-			}
-			h.clk.Advance(switchStopWait)
-			h.hello()
-			checkResult(t, l, switching.OutcomeReturned, switching.StageConvert, switching.CodeCutOff, "signal: terminated: still working")
-			checkData(t, l, want)
-		})
-	}
-}
-
-// A process that a command left behind with its output open does not hold the
-// switch up.
-//
-//gate:slow the wait for the output of a command that has ended is real time
-func TestACommandThatLeavesItsOutputOpenIsNotWaitedFor(t *testing.T) {
-	t.Parallel()
-	l := switchLayout(t)
-	tell(t, l, newVersion, "convert", "leave-behind")
-	h, calls := switchKeeper(t, l, nil)
-	h.hello()
-	writeJournal(t, l, switching.StageConvert, nil)
-	h.mustSwitch()
-	other := heldPID(t, l, newVersion, "convert")
-	defer func() { _ = syscall.Kill(other, syscall.SIGKILL) }()
-	h.handedOn(calls)
-	if _, err := sysProcs.Get(other); err != nil {
-		t.Errorf("the process left behind has ended: %v", err)
-	}
-}
-
-// slowKills is the process table in which the end of a group takes a while.
-type slowKills struct{ proc.Proc }
-
-func (s slowKills) KillGroup(pgid int, sig syscall.Signal) error {
-	pause(200 * time.Millisecond)
-	return s.Proc.KillGroup(pgid, sig)
-}
-
-// The keeper has not ended before the command of its switch has.
-func TestAStoppingKeeperWaitsForTheCommandsEnd(t *testing.T) {
-	t.Parallel()
-	l := switchLayout(t)
-	tell(t, l, newVersion, "convert", "live-on")
-	h := startHarnessWith(t, l, func(c *Config) {
-		c.Version, c.WardenExe, c.Procs = oldVersion, l.NestboxExe(oldVersion), slowKills{sysProcs}
-	})
-	h.hello()
-	writeJournal(t, l, switching.StageConvert, nil)
-	h.mustSwitch()
-	waitHeld(t, l, newVersion, "convert")
-	h.cancel()
-	if err := h.runReturned(); err != nil {
-		t.Errorf("Run at a stop: %v", err)
-	}
-	if _, err := sysProcs.Get(switchCalls(t, l)[0].PID); err == nil {
-		t.Error("the command still runs after the keeper")
-	}
-}
-
-// The loop may take the end of a stopped switch before it sees the stop
-// itself; the stop does not wait for that end a second time.
-func TestAStopAfterTheEndOfTheSwitchWasTakenGoesOn(t *testing.T) {
-	t.Parallel()
-	l := switchLayout(t)
-	k := newKeeper(Config{Layout: l, Version: oldVersion})
-	k.sw = &switchRun{to: newVersion, j: writeJournal(t, l, switching.StageBackup, nil)}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	k.switchStep(ctx)
-	end := <-k.switchDone()
-	_, _ = k.onSwitchEnd(ctx, end)
-	stopped := make(chan struct{})
-	go func() { k.stopSwitch(); close(stopped) }()
-	select {
-	case <-stopped:
-	case <-within(5 * time.Second):
-		t.Fatalf("the stop waits for ever after the end %v was taken", end)
-	}
-}
-
-// A stop while the services end for the hand-over wins: nothing is executed,
-// and the journal stays for the next keeper.
-func TestAStopDuringTheHandOverWins(t *testing.T) {
-	t.Parallel()
-	l := switchLayout(t)
-	h, calls := switchKeeper(t, l, nil)
-	h.hello()
-	asked, end := filepath.Join(l.Home, "asked"), filepath.Join(l.Home, "end")
-	ready := filepath.Join(l.Home, "ready")
-	h.startAll("1", shSpec("a", "trap 'echo x > "+asked+"' INT; echo x > "+ready+"; while [ ! -e "+end+" ]; do sleep 0.02; done"))
-	waitLaunches(t, ready, 1)
-	writeJournal(t, l, switching.StageKeeper, func(j *switching.Journal) {
-		j.Caller, j.Kind, j.Set = switching.CallerInstall, switching.KindRolling, ""
-	})
-	h.mustSwitch()
-	waitLaunches(t, asked, 1)
-	h.cancel()
-	mustPut(t, end, "")
-	if err := h.runReturned(); err != nil {
-		t.Errorf("Run at a stop: %v", err)
-	}
-	bin, _ := os.Readlink(l.Bin())
-	if j := readJournal(t, l); len(calls) != 0 || j.Ended() || j.Stage != switching.StageKeeper || bin != l.NestboxExe(oldVersion) {
-		t.Errorf("after the stop: %d execs, bin/nestbox at %s, journal %+v", len(calls), bin, j)
-	}
-}
-
-// Data that cannot be put back whole: no warden starts on it and no result is
-// written until a later try, after the restart delays, has done it.
-func TestDataThatCannotBePutBackIsTriedAgainBeforeAWardenStarts(t *testing.T) {
-	t.Parallel()
-	l := switchLayout(t)
-	tell(t, l, newVersion, "convert", "wedge")
-	want := dataNow(t, l)
-	h, _ := switchKeeper(t, l, nil)
+	h, _ := switchKeeper(t, l, harnessVersion, "")
 	h.hello()
 	a := h.startAll("1", shSpec("a", sleepy))[0]
-	writeJournal(t, l, switching.StageBackup, nil)
-	h.mustSwitch()
-	h.waitRecord("keeper.switch.back", attrs("delay", "10s"))
-	h.waitWaiters(1, "the next try")
-	if j := readJournal(t, l); j.Ended() || j.Stage != switching.StageConvert {
-		t.Errorf("the journal while the data is half back: %+v", j)
+	warden := *readState(t, l).Warden
+	for name, tc := range map[string]struct {
+		change func(*switchlog.Journal)
+		code   string
+	}{
+		"ended":               {func(j *switchlog.Journal) { j.End(switchlog.OutcomeDone, "", "", h.clk.Now()) }, switchlog.CodeNotRecorded},
+		"of Claude Code":      {func(j *switchlog.Journal) { j.Kind = switchlog.KindClaude }, switchlog.CodeNotRecorded},
+		"driven by a process": {func(j *switchlog.Journal) { j.Driver = ownDriver() }, switchlog.CodeRunning},
+		"before its check":    {func(j *switchlog.Journal) { j.Stage = switchlog.StageCheck }, switchlog.CodeNotRecorded},
+		"a start":             {func(j *switchlog.Journal) { j.Stage = switchlog.StageStart }, switchlog.CodeNotRecorded},
+		"at a later stage":    {func(j *switchlog.Journal) { j.Stage = "polish" }, switchlog.CodeNotRecorded},
+		"of a later kind":     {func(j *switchlog.Journal) { j.Kind = "sideways" }, switchlog.CodeNotRecorded},
+		"an install's new warden": {func(j *switchlog.Journal) {
+			byInstall(j)
+			j.Kind, j.Stage = switchlog.KindRolling, switchlog.StageWarden
+		}, switchlog.CodeNotRecorded},
+		"without a set": {func(j *switchlog.Journal) { j.Set = "" }, switchlog.CodeNotRecorded},
+		"a set that is not there, to be put back": {func(j *switchlog.Journal) { j.Kind = switchlog.KindRestore },
+			switchlog.CodeNotRecorded},
+		"no such version":                  {func(j *switchlog.Journal) { j.To = "0.7.0" }, switchlog.CodeFileRefused},
+		"a version elsewhere":              {func(j *switchlog.Journal) { j.To = "../x" }, switchlog.CodeFileRefused},
+		"a file that others may write":     {func(j *switchlog.Journal) { j.To = "0.6.0" }, switchlog.CodeFileRefused},
+		"by way of one that others change": {func(j *switchlog.Journal) { j.ByWay = []string{"0.6.0"} }, switchlog.CodeFileRefused},
+	} {
+		j := aSwitch(tc.change)
+		if r := h.sendSwitch(j); r.OK || r.Code != tc.code || r.Error == "" {
+			t.Errorf("%s: %+v, want %s", name, r, tc.code)
+		}
+		if got := readJournal(t, l); !reflect.DeepEqual(got.Driver, j.Driver) || got.Stage != j.Stage {
+			t.Errorf("%s: a refused journal was changed to %+v", name, got)
+		}
 	}
-	if st := readState(t, l); st.Warden != nil {
-		t.Errorf("a warden runs on data that is half back: %+v", st.Warden)
+	send := func(path string) ipc.Message {
+		return h.request(ipc.Message{Type: ipc.TypeSwitch, ID: "p", Journal: path})
 	}
-	mustAlive(t, "while the data is put back", a)
+	writeJournal(t, l, aSwitch(nil))
+	if r := send("state/switch.json"); r.Code != switchlog.CodeNotRecorded {
+		t.Errorf("a path that is not the journal's: %+v", r)
+	}
+	if err := os.WriteFile(l.SwitchJournal(), []byte(`{"schema": 9}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := send(l.SwitchJournal()); r.Code != switchlog.CodeNotRecorded {
+		t.Errorf("a newer form: %+v", r)
+	}
+	if err := os.Remove(l.SwitchJournal()); err != nil {
+		t.Fatal(err)
+	}
+	if r := send(l.SwitchJournal()); r.OK || r.Code != switchlog.CodeNotRecorded {
+		t.Errorf("without a journal: %+v", r)
+	}
+	if os.Getuid() != 0 { // a journal that can be read and not written
+		writeJournal(t, l, aSwitch(nil))
+		if err := os.Chmod(filepath.Dir(l.SwitchJournal()), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		r := send(l.SwitchJournal())
+		if err := os.Chmod(filepath.Dir(l.SwitchJournal()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if r.OK || r.Code != switchlog.CodeNotRecorded || readJournal(t, l).Driver != nil {
+			t.Errorf("a journal that cannot be written: %+v", r)
+		}
+	}
+	// A lock that can never be taken would keep every warden away.
+	if err := os.MkdirAll(l.SwitchLock(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.sendSwitch(aSwitch(nil)); r.OK || r.Code != switchlog.CodeNotRecorded || !strings.Contains(r.Error, l.SwitchLock()) {
+		t.Errorf("a lock that cannot be opened: %+v", r)
+	}
+	if err := os.Remove(l.SwitchLock()); err != nil {
+		t.Fatal(err)
+	}
+	if now := readState(t, l).Warden; now == nil || now.PID != warden.PID || !alive(a) {
+		t.Errorf("after the refusals: the warden %+v, was %+v; the service runs: %v", now, warden, alive(a))
+	}
+}
+
+// While a switch is under way, here in its start check, nothing else begins.
+func TestNothingElseBeginsDuringASwitch(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { j.Stage, j.Driver = switchlog.StageKeeper, ownDriver() }))
+	h, _ := nextKeeper(t, l)
+	h.keeperHello()
+	h.sayHello("warden", switchTo)
+	h.waitSwitchState(switchlog.StageStart, false)
+	for _, typ := range []string{ipc.TypeSwitch} {
+		r := h.request(ipc.Message{Type: typ, ID: typ, Journal: l.SwitchJournal()})
+		if r.OK || r.Code != switchlog.CodeRunning {
+			t.Errorf("%s during a switch: %+v", typ, r)
+		}
+	}
+}
+
+// A service that ends while the warden ends for the switch, or before the new
+// version's warden has said its hello, is told to the next one that does: the
+// one that is there may never hear of it.
+func TestTheEndOfAServiceIsKeptForTheNextWarden(t *testing.T) {
+	t.Parallel()
+	t.Run("while the warden ends", func(t *testing.T) {
+		t.Parallel()
+		l := switchHost(t)
+		h, execs := switchKeeper(t, l, harnessVersion, "", func(c *Config) {
+			c.WardenEnv = append(c.WardenEnv, "NESTBOX_HELPER_IGNORE_TERM=1") // it is still there when the service ends
+		})
+		h.hello()
+		end := filepath.Join(l.Home, "end")
+		h.startAll("1", shSpec("a", idleTrap+"while [ ! -e "+end+" ]; do sleep 0.02; done; rm "+end+"; exit 3"))
+		h.mustSwitch(aSwitch(nil))
+		if err := putFile(end, ""); err != nil {
+			t.Fatal(err)
+		}
+		waitStateFile(t, l, "the end of the service", func(st statefile.State) bool {
+			return len(st.PendingRecords) == 1 && st.PendingRecords[0].Detail == "a exit 3"
+		})
+		h.waitStarts(2)              // it was started again, and ends with the keeper
+		h.clk.Advance(ipc.StopGrace) // the warden is killed
+		if c := h.waitExec(execs, l.NestboxExe(switchTo)); len(c.state.PendingRecords) != 1 {
+			t.Errorf("at the hand-over: %+v", c.state.PendingRecords)
+		}
+	})
+	t.Run("before the new one's hello", func(t *testing.T) {
+		t.Parallel()
+		l := switchHost(t)
+		writeJournal(t, l, aSwitch(handedOver))
+		k, _ := quietKeeper(l)
+		k.cfg.Version = switchTo
+		k.sw.now = k.newSwitching(aSwitch(func(j *switchlog.Journal) { j.Stage = switchlog.StageStart }))
+		here, there := net.Pipe()
+		defer there.Close()
+		defer here.Close()
+		k.conn = &channel.Link{}
+		if k.wardenListens() {
+			t.Error("a warden that has not said its hello is told of the services")
+		}
+		if k.sw.now.hello = true; !k.wardenListens() {
+			t.Error("after its hello it is not")
+		}
+	})
+}
+
+// What follows a failure once the services have stopped. Where a set was put
+// back the data of the version before is gone, whatever the journal says.
+func TestWhoGoesBackAfterAFailure(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		j    switchlog.Journal
+		want bool
+	}{
+		{switchlog.Journal{Caller: switchlog.CallerUpdate, OnFailure: switchlog.OnFailureReturn}, true},
+		{switchlog.Journal{Caller: switchlog.CallerInstall, OnFailure: switchlog.OnFailureReport}, false},
+		{switchlog.Journal{Caller: switchlog.CallerUpdate}, true},
+		{switchlog.Journal{Caller: switchlog.CallerInstall}, false},
+		{switchlog.Journal{Kind: switchlog.KindRestore, OnFailure: switchlog.OnFailureReturn}, false},
+	} {
+		if got := returns(&tc.j); got != tc.want {
+			t.Errorf("%+v goes back: %v", tc.j, got)
+		}
+	}
+}
+
+// A keeper asked to stop during a conversion ends the command and leaves the
+// journal as it is, for the keeper that starts next.
+func TestAStopDuringAConversion(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	tellStandIn(t, l, switchTo, "convert hang")
+	h, _ := switchKeeper(t, l, harnessVersion, "")
+	h.hello()
+	h.mustSwitch(aSwitch(nil))
+	eventually(t, "the conversion", func() bool { _, err := os.Stat(filepath.Join(l.Home, "hangs")); return err == nil })
+	calls := standInCalls(t, l)
+	last := calls[len(calls)-1]
+	h.stop()
+	if _, err := sysProcs.Get(last.PID); err == nil {
+		t.Error("the command outlived the keeper")
+	}
+	j := readJournal(t, l)
+	if j.Stage != switchlog.StageConvert || j.Result != nil {
+		t.Fatalf("the journal after the stop: %+v", j)
+	}
+}
+
+// An install without a conversion: the services stop while the warden still
+// runs, then the warden, the links move, and the process is handed on.
+func TestAnInstallThatConvertsNothing(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	h, execs := switchKeeper(t, l, harnessVersion, "")
+	h.hello()
+	// It takes longer to end than the warden does.
+	ready := filepath.Join(l.Home, "ready")
+	a := h.startAll("1", shSpec("a", "trap 'sleep 0.1; exit 0' INT; echo a >> "+ready+"; while kill -0 $PPID 2>/dev/null; do sleep 0.02; done"))[0]
+	waitLaunches(t, ready, 1)
+	h.mustSwitch(aSwitch(func(j *switchlog.Journal) {
+		byInstall(j)
+		j.Kind, j.Stage = switchlog.KindRolling, switchlog.StageKeeper
+	}))
+	c := h.waitExec(execs, l.NestboxExe(switchTo))
+	if c.journal.Stage != switchlog.StageKeeper || c.journal.Result != nil || alive(a) || c.state.Warden != nil {
+		t.Errorf("at the hand-over: %+v, %+v", c.journal, c.state)
+	}
+	if got, _ := os.Readlink(l.Bin()); got != l.NestboxExe(switchTo) {
+		t.Errorf("bin/nestbox names %s", got)
+	}
+	var ends []string
+	for _, r := range h.records() {
+		if r.Op == "service.exit" || r.Op == "warden.exit" {
+			ends = append(ends, r.Op)
+		}
+	}
+	if want := []string{"service.exit", "warden.exit"}; !slices.Equal(ends, want) {
+		t.Errorf("the ends: %q, want %q", ends, want)
+	}
+	wantData(t, l, dataBefore)
+	if len(standInCalls(t, l)) != 0 {
+		t.Error("a command of the other version ran")
+	}
+}
+
+// A command in a session ends with what follows, and its session ends with the
+// services: so these are left a moment, whatever else happens meanwhile.
+func TestTheServicesOutliveTheCommandOfASessionThatAsked(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	h, execs := switchKeeper(t, l, harnessVersion, "")
+	h.hello()
+	a := h.startAll("1", shSpec("a", sleepy))[0]
+	h.mustSwitch(aSwitch(func(j *switchlog.Journal) {
+		byInstall(j)
+		j.Kind, j.Stage, j.AskedBy = switchlog.KindRolling, switchlog.StageKeeper, &switchlog.Asker{Type: switchlog.AskedBySession, Folder: "a"}
+	}))
+	h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h1"}) // the wait has begun: the acknowledgement comes just before
+	h.clk.Advance(switchAskerEnds - time.Millisecond)
+	h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h2"}) // the keeper has seen the time pass
+	mustAlive(t, "right after the acknowledgement", a)
+	if len(h.findRecords("keeper.stop", nil)) != 0 {
+		t.Error("the services are stopped already")
+	}
+	h.clk.Advance(time.Millisecond)
+	h.waitExec(execs, l.NestboxExe(switchTo))
+	if alive(a) {
+		t.Error("the service runs at the hand-over")
+	}
+}
+
+// An install that puts a set back: only the warden ends, the set is moved to
+// its place, the links move, and the older version's keeper takes the process
+// over. The moves are tried again when one fails, with no warden in between.
+func TestASwitchBackToASet(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	restore := func(j *switchlog.Journal) { byInstall(j); j.Kind = switchlog.KindRestore }
+	if err := saveSet(l, aSwitch(nil), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := convertData(l, "0.6.0", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(l.HostSettings()); err != nil {
+		t.Fatal(err)
+	}
+	blocked := filepath.Join(l.HostSettings(), "in the way")
+	if err := putFile(blocked, ""); err != nil {
+		t.Fatal(err)
+	}
+	h, execs := switchKeeper(t, l, harnessVersion, "")
+	h.hello()
+	a := h.startAll("1", shSpec("a", sleepy))[0]
+	h.mustSwitch(aSwitch(restore))
+	h.waitRecords("switch.put_back", 2) // tried again at once, then after a wait
+	h.waitWaiters(1, "the keeper's waits")
+	h.noWarden("with the set half put back")
+	mustAlive(t, "with the set half put back", a)
+	if j := readJournal(t, l); j.Stage != switchlog.StageConvert || j.Result != nil {
+		t.Errorf("the journal with the set half put back: %+v", j)
+	}
 	if err := os.RemoveAll(l.HostSettings()); err != nil {
 		t.Fatal(err)
 	}
-	h.clk.Advance(10 * time.Second)
-	h.hello()
-	checkResult(t, l, switching.OutcomeReturned, switching.StageConvert, switching.CodeConvertFailed, "it broke")
-	checkData(t, l, want)
-}
-
-// A set put back by an install takes the place of the copy and the conversion:
-// no command runs.
-func TestASwitchThatPutsASetBackRunsNoCommand(t *testing.T) {
-	t.Parallel()
-	l := switchLayout(t)
-	want := dataNow(t, l)
-	if err := standInBackup(l, sampleFile(t, switching.ListName)); err != nil {
-		t.Fatal(err)
+	h.clk.Advance(h.retry(1))
+	h.waitExec(execs, l.NestboxExe(switchTo))
+	wantData(t, l, dataBefore)
+	setThere(t, l, setName, false)
+	if len(standInCalls(t, l)) != 0 {
+		t.Error("a command of the other version ran")
 	}
-	if err := standInConvert(l, oldVersion); err != nil {
-		t.Fatal(err)
+	if got, _ := os.Readlink(l.Bin()); got != l.NestboxExe(switchTo) {
+		t.Errorf("bin/nestbox names %s", got)
 	}
-	h, calls := switchKeeper(t, l, nil)
-	h.hello()
-	writeJournal(t, l, switching.StageBackup, func(j *switching.Journal) {
-		j.Caller, j.Kind, j.OnFailure = switching.CallerInstall, switching.KindRestore, switching.OnFailureReport
-	})
-	h.mustSwitch()
-	cl := h.handedOn(calls)
-	if c := switchCalls(t, l); len(c) != 0 || cl.journal.Stage != switching.StageKeeper {
-		t.Errorf("%d commands ran; the journal at the exec: %+v", len(c), cl.journal)
+	if got, _ := os.Readlink(l.PluginMarket()); got != l.NestboxDir(switchTo) {
+		t.Errorf("the marketplace's link names %s", got)
 	}
-	checkData(t, l, want)
 }

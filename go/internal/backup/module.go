@@ -5,10 +5,11 @@
 // A backup runs daily at backup.schedule in the host's local time and on
 // request; a scheduled time missed while the destination was in force (the
 // host was off or the warden stopped) is caught up, while a time that
-// passed before the destination or the schedule was set is not. It runs in
-// a worker of the core, one at a time and never beside a retention pass of
-// the sweep, and the loop records its result. With no destination nothing
-// runs and nothing is recorded.
+// passed before the destination or the schedule was set is not; when that was
+// is stored, so it does not begin anew with the warden. It runs in a worker of
+// the core, one at a time and never beside a retention pass of the sweep, and
+// the loop records its result. With no destination nothing runs and nothing is
+// recorded.
 package backup
 
 import (
@@ -17,19 +18,23 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
-	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/events"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/pattern"
+	"nestbox/internal/schedule"
+	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 )
@@ -55,21 +60,24 @@ type Module struct {
 	c core.Core
 
 	running   bool         // a backup is under way
+	restoring bool         // a restore writes
+	jobSince  time.Time    // since when either is
 	retaining bool         // a retention pass of the sweep is under way
 	requested bool         // a session asked for a backup during a retention pass
 	waiters   []*core.Call // terminal requests waiting for the next backup's result
-	lastAt    time.Time    // when the newest recorded run started
-	lastDest  string       // the destination of the newest recorded run
+	lastAt    time.Time    // when the run recorded last started
 	retainAt  time.Time    // when retention last ran, in a backup or a pass
-	// since is when the destination and schedule in force (sinceKey) were
-	// first seen: a scheduled time before it was not missed.
-	since    time.Time
-	sinceKey string
-	timer    *core.Timer
+	// since is when the target in force was set: a scheduled time up to it was not
+	// missed. Both are stored, so a start of the warden leaves them.
+	target  target
+	since   time.Time
+	timer   *core.Timer
+	reached time.Time // a scheduled time that has come and whose backup has not begun
 	// afterRead is a test hook run after each file copy; beforeRetain one
 	// run in the sweep's retention worker.
 	afterRead    func(path string, attempt int)
 	beforeRetain func()
+	atRestore    func(point string) // a test hook of applyRestore, run in its worker
 }
 
 // New returns the module.
@@ -89,50 +97,76 @@ func (m *Module) Start(c core.Core) error {
 	m.c = c
 	c.Handle(OpBackup, m.stateOp)
 	c.Handle(OpBackupNow, m.nowOp)
-	c.Handle(OpRestore, m.restoreOp)
-	c.Changes().Register(change.Kind{Name: KindRestore, Plan: m.planRestore, Apply: m.applyRestore, Outcome: m.restoredOutcome})
+	c.Changes().Register(change.Kind{Name: KindRestore, Prepare: m.prepareRestore, Plan: m.planRestore, Apply: m.applyRestore,
+		Outcome: m.restoredOutcome, Waiting: m.restoreWaiting, Instead: m.restoreInstead, Replaces: restoreReplaces})
 	c.Contribute(core.StatusPart(m.statusPart))
+	c.Contribute(core.JobsUnderWay(m.jobs))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { m.arm() }))
+	c.On(core.OnNotify(jobs.Notify, core.Act, func(any) { m.goOn() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
-	err := c.Tx(func(tx *store.Tx) error {
-		r, ok, err := lastRun(tx)
-		if ok {
-			m.lastAt, m.lastDest = r.At, r.Destination
+	var last runRecord
+	err := c.Tx(func(tx *store.Tx) (err error) {
+		if last, _, err = lastRun(tx); err == nil {
+			m.target, m.since, err = readTarget(tx)
 		}
 		return err
 	})
-	m.sinceKey, m.since = "", time.Time{}
-	if dest := m.destination(); dest != "" && dest == m.lastDest {
-		// The destination was in force at the last run: the times since
-		// then were missed while the warden was stopped.
-		m.sinceKey = m.armKey()
-	}
 	if err != nil {
 		c.Log().WarnErr("backup.start", logx.Code(err, "db_read"), "the last backup run could not be read")
 	}
-	m.arm()
+	m.lastAt = last.At
+	if t := m.inForce(); m.target == (target{}) && t != m.target && t.destination == last.Destination {
+		// A version before stored no target. This one was set by the last run.
+		m.setTarget(t, last.At)
+	}
+	// Once every module has started: one of them says whether a switch is under way.
+	c.At(c.Now(), core.Act, "backup.start", m.arm)
 	return nil
+}
+
+// jobs is the backup, or the restore, that is under way.
+func (m *Module) jobs() []jobs.Job {
+	if !m.running && !m.restoring {
+		return nil
+	}
+	return []jobs.Job{{Name: jobs.Backup, Since: m.jobSince}}
+}
+
+func (m *Module) jobBegins() {
+	m.jobSince = m.c.Now()
+	core.JobsChanged(m.c)
 }
 
 // destination is the destination in force; "" when not set.
 func (m *Module) destination() string { return strings.TrimSpace(keyDestination.Get(m.c.Settings())) }
 
-// schedule is the daily time; a value that does not read falls back to the
-// default, which the settings check reports.
-func (m *Module) schedule() (int, int) {
-	h, mi, err := parseSchedule(keySchedule.Get(m.c.Settings()))
-	if err != nil {
-		h, mi, _ = parseSchedule(keySchedule.Default())
-	}
-	return h, mi
+// schedule is the daily time. The key gives none but one that reads: it checks
+// its value, and one that it refuses counts as not set.
+func (m *Module) schedule() schedule.Schedule {
+	minute, _ := schedule.ReadTime(keySchedule.Get(m.c.Settings()))
+	return daily(minute)
 }
 
-// local is the time now in the host's zone.
-func (m *Module) local() time.Time { return m.c.Now().In(time.Local) }
+// daily is the schedule of a time of day, in minutes after midnight; one missed
+// is caught up.
+func daily(minute int) schedule.Schedule {
+	return schedule.Schedule{At: []int{minute}, CatchUp: true}
+}
 
-// armKey is the destination and schedule in force.
-func (m *Module) armKey() string {
-	return m.destination() + "\x00" + keySchedule.Get(m.c.Settings())
+// inForce is the target that the settings name.
+func (m *Module) inForce() target {
+	if m.destination() == "" {
+		return target{}
+	}
+	return target{m.destination(), keySchedule.Get(m.c.Settings())}
+}
+
+// setTarget takes the target as set at since and stores it.
+func (m *Module) setTarget(t target, since time.Time) {
+	m.target, m.since = t, since
+	if err := m.c.Tx(func(tx *store.Tx) error { return writeTarget(tx, t, since) }); err != nil {
+		m.c.Log().WarnErr("backup.target", logx.Code(err, "db_write"), "when the backup destination was set could not be stored")
+	}
 }
 
 // scheduleRetry is how soon a due scheduled backup that could not start
@@ -141,21 +175,27 @@ const scheduleRetry = 10 * time.Minute
 
 // arm sets the timer of the next scheduled run, or starts the run when one
 // is due; nothing with no destination. A due run waits for a backup or
-// retention pass under way, whose end arms again.
+// retention pass under way or a switch of versions, whose end arms again.
 func (m *Module) arm() {
 	m.timer.Stop()
 	m.timer = nil
-	if m.destination() == "" {
-		m.sinceKey = ""
+	now := clock.Calendar(m.c.Now())
+	if t := m.inForce(); t != m.target {
+		m.reached = time.Time{}
+		m.setTarget(t, now)
+	}
+	if m.target == (target{}) {
 		return
 	}
-	if k := m.armKey(); k != m.sinceKey {
-		m.sinceKey, m.since = k, m.c.Now()
+	if m.since.After(now) { // the clock was set back
+		m.setTarget(m.target, now)
 	}
-	h, mi := m.schedule()
-	now := m.local()
-	if due(now, m.lastAt, h, mi) && !lastSlot(now, h, mi).Before(m.since) {
-		if m.busy() {
+	due, next := m.schedule().Due(m.since, m.lastAt, now, time.Local)
+	if m.reached.IsZero() {
+		m.reached = due
+	}
+	if !m.reached.IsZero() {
+		if m.busy() || core.JobRuns(m.c, jobs.Switch) {
 			return
 		}
 		if !m.begin(triggerSchedule, nil) {
@@ -163,7 +203,18 @@ func (m *Module) arm() {
 		}
 		return
 	}
-	m.timer = m.c.At(nextSlot(now, h, mi), core.Act, "backup.schedule", m.arm)
+	m.timer = m.c.At(next, core.Act, "backup.schedule", func() { m.reach(next) })
+}
+
+// reach begins the backup of the scheduled time that the timer has run for. After
+// a clock set back the timer runs before that time, once the host has been awake
+// for as long as was left: the backup is due then too, and only the seconds of a
+// small correction are waited for.
+func (m *Module) reach(slot time.Time) {
+	if early := slot.Sub(m.c.Now()); early <= 0 || early > time.Minute {
+		m.reached = slot
+	}
+	m.arm()
 }
 
 // busy: a backup or a retention pass is under way.
@@ -189,13 +240,14 @@ type runOut struct {
 func (m *Module) gather() (runIn, error) {
 	set := m.c.Settings()
 	var rows []sessionRow
-	var recs core.FolderRecords
+	var recs records.FolderRecords
 	names := []string{}
 	if err := m.c.Tx(func(tx *store.Tx) (err error) { rows, err = m.readSessions(tx); return }); err != nil {
 		return runIn{}, err
 	}
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { recs, err = core.Folders(m.c, tx); return }); err != nil {
-		m.c.Log().WarnErr("backup.folders", logx.Code(err, "db_read"), "the folders' paths and the host's earlier names could not be read")
+	// Without the folders it is not known what is left out, so there is no backup then.
+	if err := m.c.Tx(func(tx *store.Tx) (err error) { recs, err = records.Folders(m.c, tx); return }); err != nil {
+		return runIn{}, err
 	}
 	names = append(names, recs.HostNames...)
 	var hadRuns bool
@@ -205,18 +257,7 @@ func (m *Module) gather() (runIn, error) {
 	if !slices.Contains(names, m.c.Host()) {
 		names = append(names, m.c.Host())
 	}
-	listed := map[string]bool{}
-	for _, s := range set.Folders() {
-		listed[s] = true
-	}
-	folders := []folder{{Short: core.EntryFolder, Path: m.c.Layout().Entry}}
-	for _, k := range recs.Known {
-		f := folder{Short: k.Short, Path: k.Path, Removed: !listed[k.Short]}
-		if listed[k.Short] {
-			f.Exclude = keyExclude.For(set, k.Short)
-		}
-		folders = append(folders, f)
-	}
+	folders := append([]folder{{Short: core.EntryFolder, Path: m.c.Layout().Entry, Exclude: keyEntryExclude.Get(set)}}, m.foldersOf(recs)...)
 	refs := make([]sessionRef, 0, len(rows))
 	for _, r := range rows {
 		refs = append(refs, sessionRef{Folder: r.Folder, Transcript: r.Transcript})
@@ -235,13 +276,33 @@ func (m *Module) gather() (runIn, error) {
 	return in, nil
 }
 
+// foldersOf are the listed folders and the removed ones, the oldest first, each with what
+// is set for it, or was when it was removed.
+func (m *Module) foldersOf(recs records.FolderRecords) []folder {
+	set := m.c.Settings()
+	var out []folder
+	for _, k := range recs.Known {
+		f := folder{Short: k.Short, Path: k.Path, Removed: !set.HasFolder(k.Short)}
+		if !f.Removed {
+			f.Exclude = keyExclude.For(set, k.Short)
+		} else if was, err := settings.RemovedFolder(m.c.Layout(), k.Short); err != nil {
+			m.c.Log().WithFolder(k.Short).WarnErr("backup.folders", logx.Code(err, "file_unreadable"),
+				"what was set for a removed folder could not be read, so it is backed up")
+		} else if was != nil {
+			f.Exclude = keyExclude.For(was, k.Short)
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
 // begin starts a backup and says whether it started; call, when set, is a
 // terminal request answered with its result. The waiting requests are
 // answered with the failure when it cannot start.
 func (m *Module) begin(trigger string, call *core.Call) bool {
 	in, err := m.gather()
 	if err != nil {
-		m.c.Log().WarnErr("backup.run", logx.Code(err, "db_read"), "no backup was made: the sessions' records could not be read")
+		m.c.Log().WarnErr("backup.run", logx.Code(err, "db_read"), "no backup was made: the records of the sessions and the folders could not be read")
 		if call != nil {
 			call.FailErr(err)
 		}
@@ -252,7 +313,8 @@ func (m *Module) begin(trigger string, call *core.Call) bool {
 		return false
 	}
 	m.running = true
-	m.c.Publish(facts.SetRestartBlock(Name, true))
+	m.jobBegins()
+	m.reached = time.Time{}
 	if call != nil {
 		call.Later()
 		m.waiters = append(m.waiters, call)
@@ -296,7 +358,7 @@ func repaired(dest string, open []string) []string {
 // waiting requests.
 func (m *Module) ended(trigger string, in runIn, out runOut, err error) {
 	m.running = false
-	m.c.Publish(facts.SetRestartBlock(Name, false))
+	core.JobsChanged(m.c)
 	dest := in.opts.Destination
 	rec := runRecord{At: in.opts.Now.UTC(), Trigger: trigger, Destination: dest, RunDir: out.res.Dir, Files: out.res.Files,
 		Copied: out.res.Copied, Bytes: out.res.Bytes, ManifestSHA256: out.res.ManifestSHA256, Result: resultOK}
@@ -318,7 +380,7 @@ func (m *Module) ended(trigger string, in runIn, out runOut, err error) {
 	if err := m.c.Tx(func(tx *store.Tx) error { return insertRun(tx, rec) }); err != nil {
 		m.c.Log().WarnErr("backup.run", logx.Code(err, "db_write"), "the backup run could not be recorded")
 	}
-	m.lastAt, m.lastDest = rec.At, dest
+	m.lastAt = rec.At
 	if err == nil {
 		m.retainAt = rec.At
 	}
@@ -391,24 +453,28 @@ func (m *Module) sweep(data any) {
 			m.retainAt = in.opts.Now
 			m.retentionEvents(in.opts.Destination, out.res.Retention, out.repaired)
 		}
-		if len(m.waiters) > 0 || m.requested {
-			m.requested = false
-			if !m.begin(triggerRequest, nil) {
-				m.arm()
-			}
+		m.goOn()
+	})
+}
+
+// goOn begins the backup that was asked for while something stood before it, or
+// arms the schedule again.
+func (m *Module) goOn() {
+	if m.busy() {
+		return
+	}
+	if (len(m.waiters) > 0 || m.requested) && !core.JobRuns(m.c, jobs.Switch) {
+		m.requested = false
+		if m.begin(triggerRequest, nil) {
 			return
 		}
-		m.arm()
-	})
+	}
+	m.arm()
 }
 
 // statusPart gives host.backup.
 func (m *Module) statusPart(b *statusdoc.Builder) {
-	dest := m.destination()
-	if dest == "" {
-		dest = notSet
-	}
-	b.Host("backup", map[string]any{"destination": dest}, "backup settings")
+	b.Host("backup.destination", m.destination(), "backup settings")
 }
 
 // stateOp answers nestbox backup.
@@ -442,6 +508,8 @@ func (m *Module) nowOp(call *core.Call) {
 		return
 	}
 	switch {
+	case core.JobRuns(m.c, jobs.Switch): // the end of this warden would cut it off
+		call.Wait(jobs.Switch)
 	case call.Tool != "" && m.running:
 		call.Reply(RunReply{State: "busy", Message: "A backup is already under way; nestbox backup shows its result once it ends."})
 	case call.Tool != "" && m.retaining:
@@ -459,4 +527,4 @@ func (m *Module) nowOp(call *core.Call) {
 }
 
 // sessionIDShape is what a session id or local id looks like.
-var sessionIDShape = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+var sessionIDShape = pattern.Late(`^[A-Za-z0-9_-]{1,128}$`)

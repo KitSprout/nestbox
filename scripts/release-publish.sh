@@ -15,8 +15,6 @@
 # touched.
 set -eu
 
-files="nestbox-darwin-amd64 nestbox-darwin-arm64 nestbox-linux-amd64 nestbox-linux-arm64 release.json SHA256SUMS SHA256SUMS.sig"
-
 fail() {
 	echo "release-publish.sh: $*" >&2
 	exit 1
@@ -32,6 +30,7 @@ title="Nestbox $tag"
 printf '%s\n' "$ver" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || fail "the version must be a bare X.Y.Z, got \"$ver\""
 printf '%s\n' "$commit" | grep -Eq '^[0-9a-f]{40}$' || fail "the commit must be a full 40-character hash, got \"$commit\""
 [ -n "${GH_REPO:-}" ] || fail "GH_REPO is not set"
+files="nestbox_${ver}_darwin_amd64 nestbox_${ver}_darwin_arm64 nestbox_${ver}_linux_amd64 nestbox_${ver}_linux_arm64 release.json SHA256SUMS SHA256SUMS.sig"
 paths=
 for f in $files; do
 	[ -f "$dir/$f" ] || fail "$dir/$f is missing"
@@ -59,7 +58,15 @@ fi
 gh release upload "$tag" $paths --clobber
 gh release edit "$tag" --draft=false --latest
 
-got=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha) || fail "cannot read the published tag $tag"
+# Read again when a read fails: the release is out, and a rerun is refused as
+# published already, so one failed read would leave the page and install.sh
+# on the version before. RELEASE_TAG_WAIT is the seconds between two reads.
+tries=6
+until got=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha); do
+	tries=$((tries - 1))
+	[ "$tries" -gt 0 ] || fail "$tag is published, but its tag cannot be read to check it"
+	sleep "${RELEASE_TAG_WAIT:-10}"
+done
 if [ "$got" != "$commit" ]; then
 	echo "release-publish.sh: ERROR: the published tag $tag points at $got, which does not point at the built commit $commit." >&2
 	echo "release-publish.sh: delete this release on GitHub and publish the next version." >&2

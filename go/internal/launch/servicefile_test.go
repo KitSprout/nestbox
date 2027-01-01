@@ -14,8 +14,8 @@ import (
 func testInput(t *testing.T) fileInput {
 	t.Helper()
 	return fileInput{lay: lay(t, layout.Linux, nil), protect: true,
-		tools: []decl.Tool{{Name: "whoami", Confirm: decl.NoConfirm}, {Name: "propose_change", Confirm: decl.Propose},
-			{Name: "renew_login_code", Confirm: decl.Asks}},
+		tools: []decl.Tool{{Name: "whoami", Confirm: decl.NoConfirm}, {Name: "changes_propose", Confirm: decl.Propose},
+			{Name: "login_renew_code", Confirm: decl.Asks}},
 		block: map[string]string{"NESTBOX_ROLE": "folder"}}
 }
 
@@ -41,7 +41,7 @@ func TestTheServiceFileHoldsOnlyWhatNestboxNeeds(t *testing.T) {
 	if m["disableAllHooks"] != false {
 		t.Error("hooks are on")
 	}
-	if p := m["enabledPlugins"].(map[string]any); p["nestbox@inline"] != true || len(p) != 1 {
+	if p := m["enabledPlugins"].(map[string]any); p["nestbox@inline"] != true || p["nestbox@nestbox-local"] != false || len(p) != 2 {
 		t.Errorf("plugins %v", p)
 	}
 	perms := m["permissions"].(map[string]any)
@@ -59,7 +59,7 @@ func TestOnlyToolsThatNeedNoPromptGetAnAllowRuleByFullName(t *testing.T) {
 	t.Parallel()
 	perms := parsed(t, buildServiceFile(testInput(t)))["permissions"].(map[string]any)
 	got := perms["allow"].([]any)
-	if len(got) != 3 || got[0] != "mcp__plugin_nestbox_nestbox__ext_*" || got[1] != "mcp__plugin_nestbox_nestbox__propose_change" ||
+	if len(got) != 3 || got[0] != "mcp__plugin_nestbox_nestbox__changes_propose" || got[1] != "mcp__plugin_nestbox_nestbox__ext_*" ||
 		got[2] != "mcp__plugin_nestbox_nestbox__whoami" {
 		t.Fatalf("allow %v", got)
 	}
@@ -83,6 +83,27 @@ func TestTheFileProtectionsDenyTheLoginDataAndTheDataLocation(t *testing.T) {
 	in.protect = false
 	if _, ok := parsed(t, buildServiceFile(in))["permissions"].(map[string]any)["deny"]; ok {
 		t.Error("with the protections off the file has no deny rules")
+	}
+}
+
+// A sign of a pattern in the path of a folder stands for itself in a rule, which
+// else denies nothing there; the "**" that nestbox puts at the end stays a sign.
+func TestTheFileProtectionsHoldInFoldersOfAnyName(t *testing.T) {
+	t.Parallel()
+	for name, written := range map[string]string{"Disk [1]": `Disk \[1\]`, "a*b?": `a\*b\?`, `back\slash`: `back\\slash`,
+		"a b (2)": "a b (2)", "\u6587 #1!": "\u6587 #1!"} {
+		in := testInput(t)
+		in.lay = lay(t, layout.Linux, map[string]string{"XDG_DATA_HOME": "/x/" + name, "CLAUDE_CONFIG_DIR": "/c/" + name})
+		var file struct {
+			Permissions struct{ Deny []string }
+		}
+		if err := json.Unmarshal(buildServiceFile(in), &file); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"Read(//c/" + written + "/.credentials.json)", "Read(//x/" + written + "/nestbox/secrets/**)",
+			"Edit(//x/" + written + "/nestbox/**)"}; !slices.Equal(file.Permissions.Deny, want) {
+			t.Errorf("%s: %q, want %q", name, file.Permissions.Deny, want)
+		}
 	}
 }
 
@@ -112,7 +133,7 @@ func TestTheSameInputsGiveTheSameBytes(t *testing.T) {
 func TestTheFileProtectionsCoverTheFolderOfKeptBlockedContent(t *testing.T) {
 	t.Parallel()
 	l := lay(t, layout.Linux, nil)
-	rule := "Read(" + absolute(filepath.Join(l.Secrets(), "**")) + ")"
+	rule := "Read(" + absolute(l.Secrets()) + "/**)"
 	if !slices.Contains(denyRules(l), rule) {
 		t.Fatalf("no deny rule %s in %v", rule, denyRules(l))
 	}

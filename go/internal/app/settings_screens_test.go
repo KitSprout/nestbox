@@ -9,8 +9,11 @@ import (
 	"nestbox/internal/clitest"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/inbox/lists"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 )
 
@@ -39,8 +42,12 @@ func (programKeys) Declare(d *decl.Decl) {
 }
 
 func (p programKeys) Start(c core.Core) error {
+	c.Contribute(core.BootReader(func(answer func(string)) { answer("on") }))
+	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
+		return records.Delivery{Items: lists.Effective(c.Settings(), folder)}
+	}))
 	for f, v := range p.versions {
-		c.Publish(facts.SetClaudeVersion(f, v))
+		c.Publish(facts.SetClaudeVersion(ipc.Folder(f), v))
 	}
 	return nil
 }
@@ -66,9 +73,9 @@ func TestTheSettingsScreensPrintTheirExpectedTexts(t *testing.T) {
 	h := coretest.New(t, coretest.Options{Folders: []string{"journal"}, Before: func(l layout.Layout) {
 		home = filepath.Dir(l.ConfigDir)
 		journal = filepath.Join(home, "git", "journal")
-		writeText(t, l.HostSettings(), "schema = 1\nhost_name = \"studio\"\n")
-		writeText(t, l.FolderSettings(), "schema = 1\n\n[[folder]]\nshort = \"journal\"\npath = \""+journal+
-			"\"\nsubscribe = [\"messages\"]\n\n  [folder.messaging]\n  scope = \"folder\"\n")
+		writeText(t, l.HostSettings(), "schema = 2\nhost_name = \"studio\"\n")
+		writeText(t, l.FolderSettings(), "schema = 2\n\n[[folder]]\nshort = \"journal\"\npath = \""+journal+
+			"\"\ndeliver = [{way = \"next_turn\"}]\n\n  [folder.messaging]\n  scope = \"folder\"\n")
 		// The user settings as a real one holds them: beside the keys the
 		// screens show, keys of no kind they are for (the theme, the status
 		// line, notifications, the update channel), which they only count.
@@ -85,9 +92,9 @@ func TestTheSettingsScreensPrintTheirExpectedTexts(t *testing.T) {
 		// plugin, hooks switch and variables are its own; its deny rules
 		// are the file protections.
 		for _, f := range []string{core.EntryFolder, "journal"} {
-			writeText(t, l.NestSettings(f), `{"disableAllHooks":false,"enabledPlugins":{"nestbox@inline":true},
+			writeText(t, l.ServiceSettings(ipc.Folder(f).Parts()), `{"disableAllHooks":false,"enabledPlugins":{"nestbox@inline":true},
   "env":{"NESTBOX_FOLDER":"`+f+`"},
-  "permissions":{"allow":["mcp__plugin_nestbox_nestbox__status"],"deny":["Read(//c/.credentials.json)","Edit(//d/**)"]}}`)
+  "permissions":{"allow":["mcp__plugin_nestbox_nestbox__status_show"],"deny":["Read(//c/.credentials.json)","Edit(//d/**)"]}}`)
 		}
 		writeText(t, filepath.Join(journal, ".claude", "settings.json"),
 			`{"model":"sonnet","crossSessionInbound":"accept","permissions":{"deny":["Bash(rm *)"]}}`)

@@ -3,603 +3,391 @@ package setup
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/clock"
-	"nestbox/internal/coretest"
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
-	"nestbox/internal/proc"
-	"nestbox/internal/store"
-	"nestbox/internal/switching"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
+	"nestbox/internal/setup/outcome"
+	"nestbox/internal/switchlog"
+	"nestbox/internal/sysservice"
 )
 
-// cutOff leaves a switch in the host's data at stage, driven by driver.
-func (m *host) cutOff(stage string, driver *switching.Driver) *switching.Journal {
-	m.t.Helper()
-	j := &switching.Journal{ID: "sw-1", Caller: switching.CallerUpdate, Kind: switching.KindConversion, From: "1.0.0", To: "1.1.0", Driver: driver}
-	j.Begin(stage, m.clk.Now())
-	m.writeSwitch(j)
-	return j
-}
-
-func (m *host) writeSwitch(j *switching.Journal) {
-	m.t.Helper()
-	if err := os.MkdirAll(filepath.Dir(m.lay.SwitchJournal()), 0o700); err != nil {
-		m.t.Fatal(err)
-	}
-	if err := switching.Write(m.lay.SwitchJournal(), j); err != nil {
-		m.t.Fatal(err)
-	}
-}
-
-// settle runs SettleForInstall and returns what it printed too.
-func (m *host) settle() (settled bool, runs, out string, err error) {
-	m.t.Helper()
-	m.out.Reset()
-	m.warn.Reset()
-	settled, runs, err = SettleForInstall(context.Background(), m.cfg)
-	return settled, runs, m.out.String() + m.warn.String(), err
-}
-
-func (m *host) calls() []string {
-	m.sh.mu.Lock()
-	defer m.sh.mu.Unlock()
-	return slices.Clone(m.sh.calls)
-}
-
-// binNames makes bin/nestbox name the version v.
-func (m *host) binNames(v string) {
-	m.t.Helper()
-	_ = os.Remove(m.lay.Bin())
-	if err := errors.Join(os.MkdirAll(filepath.Dir(m.lay.Bin()), 0o755), os.Symlink(m.lay.NestboxExe(v), m.lay.Bin())); err != nil {
-		m.t.Fatal(err)
-	}
-}
-
-const settling = "Settling the switch to 1.1.0 that was cut off.\n"
-
-// With the system service stopped, a switch that nothing drives is settled by
-// the keeper that install has started, by the definition that is there. The
-// database is not opened for it.
-func TestASwitchThatNothingDrivesIsSettledByTheKeeper(t *testing.T) {
-	t.Parallel()
-	gone := &switching.Driver{PID: 812, Run: "a"}
-	for name, c := range map[string]struct {
-		env     layout.Env
-		driver  *switching.Driver
-		defined bool
-		start   string
-	}{
-		"systemd":                  {layout.Linux, gone, true, "systemctl --user start nestbox.service"},
-		"launchd":                  {layout.MacOS, gone, true, "launchctl bootstrap user/501"},
-		"no driver":                {layout.Linux, nil, true, "systemctl --user start nestbox.service"},
-		"no definition any more":   {layout.Linux, gone, false, "systemctl --user enable --now nestbox.service"},
-		"the pid is another's now": {layout.Linux, &switching.Driver{PID: 900, Run: "a"}, true, "systemctl --user start nestbox.service"},
-	} {
-		m := newHost(t, c.env)
-		procs := coretest.NewFakeProc()
-		procs.Add(proc.Info{PID: 900, UID: 1, Run: "b"})
-		m.cfg.Procs = procs
-		if c.defined {
-			if err := m.svc.Install(context.Background(), (&state{cfg: m.cfg}).systemServiceSpec()); err != nil {
-				t.Fatal(err)
-			}
-			m.sh.loaded = false
-		}
-		before := len(m.calls())
-		j := m.cutOff(switching.StageConvert, c.driver)
-		m.binNames("1.0.0")
-		m.sh.onLoad = func() {
-			j.End(switching.OutcomeReturned, switching.CodeCutOff, "", m.clk.Now())
-			m.writeSwitch(j)
-		}
-		settled, runs, out, err := m.settle()
-		if !settled || runs != "" || err != nil || out != settling {
-			t.Errorf("%s: settled %v, %q runs, %v, printed %q", name, settled, runs, err, out)
-		}
-		if calls := m.calls()[before:]; !slices.ContainsFunc(calls, func(s string) bool { return strings.HasPrefix(s, c.start) }) {
-			t.Errorf("%s: no %q in %q", name, c.start, calls)
-		}
-		if _, err := os.Stat(m.lay.DB()); err == nil {
-			t.Errorf("%s: the database was opened", name)
-		}
-	}
-}
-
-// A keeper looks for a switch only when it starts: where the system service
-// runs and leaves one that was handed on alone, it is started again, once. One
-// that takes it up meanwhile, or that was only just started, is not disturbed,
-// nor is the one that this command runs inside.
-//
-//gate:slow waits on the real clock for a keeper to take the switch up
-func TestASwitchThatARunningKeeperLeavesAloneIsSettledByItsRestart(t *testing.T) {
-	t.Parallel()
-	for name, c := range map[string]struct {
-		loaded, taken, inside, settles bool
-		restarts                       int
-	}{
-		"left alone":        {loaded: true, settles: true, restarts: 1},
-		"left alone again":  {loaded: true, restarts: 1},
-		"taken up":          {loaded: true, taken: true, settles: true},
-		"only just started": {},
-		"inside of it":      {loaded: true, inside: true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			m := newHost(t, layout.Linux)
-			procs := coretest.NewFakeProc()
-			procs.Add(proc.Info{PID: 700, UID: 1, Run: "k"})
-			m.cfg.Procs = procs
-			if c.inside {
-				m.cfg.Environ = append(m.cfg.Environ, "NESTBOX_ROLE=folder")
-			}
-			if err := m.svc.Install(context.Background(), (&state{cfg: m.cfg}).systemServiceSpec()); err != nil {
-				t.Fatal(err)
-			}
-			m.sh.loaded = c.loaded
-			before := len(m.calls())
-			j := m.cutOff(switching.StageBackup, nil)
-			m.binNames("1.0.0")
-			end := func() {
-				j.End(switching.OutcomeReturned, switching.CodeCutOff, "", m.clk.Now())
-				m.writeSwitch(j)
-			}
-			m.cfg.SettleWait = 1200 * time.Millisecond // 50 ms for a keeper that runs
-			switch {
-			case c.taken:
-				m.cfg.SettleWait = 12 * time.Second // 0.5 s
-				clock.Real().AfterFunc(50*time.Millisecond, func() {
-					m.cutOff(switching.StageBackup, &switching.Driver{PID: 700, Run: "k"})
-					clock.Real().AfterFunc(700*time.Millisecond, end)
-				})
-			case c.settles:
-				m.sh.onLoad = end
-			}
-			_, runs, out, err := m.settle()
-			restarts := 0
-			for _, s := range m.calls()[before:] {
-				if strings.HasPrefix(s, "systemctl --user restart nestbox.service") {
-					restarts++
-				}
-			}
-			if runs != "" || (err == nil) != c.settles || out != settling || restarts != c.restarts {
-				t.Errorf("%q runs, %v, %d restarts, printed %q", runs, err, restarts, out)
-			}
-		})
-	}
-}
-
-// A keeper has a limited time to take the switch up; one that drives it is
-// waited for, however long it takes.
-//
-//gate:slow waits past its own limit twice on the real clock
-func TestTheKeeperThatSettlesASwitchIsWaitedForWhileItDrives(t *testing.T) {
-	t.Parallel()
-	m := newHost(t, layout.Linux)
-	m.cfg.SettleWait = 150 * time.Millisecond
-	procs := coretest.NewFakeProc()
-	m.cfg.Procs = procs
-	m.cutOff(switching.StageBackup, nil)
-	settled, _, out, err := m.settle()
-	want := "the switch was not settled (to 1.1.0, backup): no keeper took it up within 150ms; nestbox's system service runs now; see ~/.local/share/nestbox/logs/keeper.jsonl"
-	if settled || !errors.Is(err, ErrNotSettled) || err.Error() != want || out != settling {
-		t.Errorf("settled %v, %v, printed %q", settled, err, out)
-	}
-	m.sh.fail["systemctl --user start"] = errors.New("no bus")
-	if _, _, _, err := m.settle(); !errors.Is(err, ErrNotSettled) || !strings.Contains(err.Error(), "no bus") {
-		t.Errorf("a system service that does not start: %v", err)
-	}
-	delete(m.sh.fail, "systemctl --user start")
-
-	m.sh.onLoad = func() { // the keeper takes it up and ends it well past the limit
-		procs.Add(proc.Info{PID: 700, UID: 1, Run: "k"})
-		j := m.cutOff(switching.StageConvert, &switching.Driver{PID: 700, Run: "k"})
-		clock.Real().AfterFunc(450*time.Millisecond, func() {
-			j.End(switching.OutcomeReturned, switching.CodeCutOff, "", m.clk.Now())
-			m.writeSwitch(j)
-		})
-	}
-	if settled, _, _, err := m.settle(); !settled || err != nil {
-		t.Errorf("while a keeper drives it: settled %v, %v", settled, err)
-	}
-}
-
-// A switch that was handed on can end at the later version.
-func TestASwitchThatEndsAtTheLaterVersionLeavesNothingToInstallOrUninstall(t *testing.T) {
-	t.Parallel()
-	m := newHost(t, layout.Linux)
-	finish := func() {
-		j := m.cutOff(switching.StageDone, nil)
-		j.End(switching.OutcomeDone, "", "", m.clk.Now())
-		m.writeSwitch(j)
-		m.binNames("1.1.0")
-	}
-	m.sh.onLoad = finish
-	m.cutOff(switching.StageBackup, nil)
-	if _, runs, _, err := m.settle(); runs != "1.1.0" || err != nil {
-		t.Errorf("install: %q runs, %v", runs, err)
-	}
-	for _, purge := range []bool{false, true} {
-		m.sh.loaded = false
-		m.cutOff(switching.StageBackup, nil)
-		before := len(m.calls())
-		out, err := m.uninstall(UninstallOptions{Purge: purge}, "y")
-		again := "nestbox uninstall"
-		if purge {
-			again += " --purge"
-		}
-		if err == nil || err.Error() != "nestbox 1.1.0 runs now. Run '"+again+"' again to uninstall it" || !strings.HasSuffix(out, settling) {
-			t.Errorf("%v\n%s", err, out)
-		}
-		if n := m.sh.count("systemctl --user disable"); n != 0 || !fileExists(m.lay.Data) {
-			t.Errorf("something was removed: %q", m.calls()[before:])
-		}
-	}
-}
-
-// The question of an uninstall reads the records from the copy the switch made
-// where the database is another version's by now.
-func TestTheRecordsAreReadFromTheCopyWhereTheDatabaseIsConverted(t *testing.T) {
-	t.Parallel()
-	m := newHost(t, layout.Linux)
-	place := filepath.Join(m.home, "mine")
-	if err := os.Mkdir(place, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	m.cfg.Entry = place
-	m.mustRun()
-	m.sh.loaded = false
-	db, err := os.ReadFile(m.lay.DB())
-	if err != nil {
-		t.Fatal(err)
-	}
-	j := m.cutOff(switching.StageConvert, nil)
-	j.Set = "set-20261212T090000Z-1.0.0"
-	m.writeSwitch(j)
-	set := m.lay.BackupSet(j.Set)
-	list := `{"schema":1,"id":"` + j.Set + `","files":[{"path":"state/nestbox.db","stored":"files/nestbox.db","mode":"0600"}],"absent":[]}`
-	if err := errors.Join(os.MkdirAll(filepath.Join(set, "files"), 0o700), os.WriteFile(filepath.Join(set, "files", "nestbox.db"), db, 0o600),
-		os.WriteFile(filepath.Join(set, switching.ListName), []byte(list), 0o600), os.WriteFile(m.lay.DB(), []byte("another version's"), 0o600)); err != nil {
-		t.Fatal(err)
-	}
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "n")
-	if err != nil || !strings.Contains(out, "Kept: the entry folder ~/mine (not created by nestbox)") {
-		t.Errorf("%v\n%s", err, out)
-	}
-	if left, _ := os.ReadDir(set); len(left) != 2 {
-		t.Errorf("the copy now holds %v", left)
-	}
-}
-
-func TestNothingIsStartedWhereNoSwitchIsToBeSettled(t *testing.T) {
-	t.Parallel()
-	m := newHost(t, layout.Linux)
-	procs := coretest.NewFakeProc()
-	procs.Add(proc.Info{PID: 700, UID: 1, Run: "k"})
-	m.cfg.Procs = procs
-	check := func(what string) {
-		t.Helper()
-		if settled, _, out, err := m.settle(); settled || out != "" || err != nil || len(m.calls()) != 0 {
-			t.Errorf("%s: settled %v, %v, %q, %q", what, settled, err, out, m.calls())
-		}
-	}
-	check("no journal")
-	m.cutOff(switching.StageCheck, nil)
-	check("nothing was changed yet")
-	m.cutOff(switching.StageConvert, &switching.Driver{PID: 700, Run: "k"})
-	if _, _, out, err := m.settle(); !errors.Is(err, ErrNotSettled) || err.Error() != "nestbox is updating to 1.1.0 (convert)" || out != "" || len(m.calls()) != 0 {
-		t.Errorf("it is driven: %v, %q, %q", err, out, m.calls())
-	}
-	j := m.cutOff(switching.StageConvert, nil)
-	j.End(switching.OutcomeReturned, switching.CodeCutOff, "", m.clk.Now())
-	m.writeSwitch(j)
-	check("it has ended")
-	if err := os.WriteFile(m.lay.SwitchJournal(), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	check("a damaged journal, which the keeper sets aside")
-	m.cutOff(switching.StageConvert, nil)
-	m.heldByOther("/home/other/.config/systemd/user/nestbox.service")
-	if _, _, _, err := m.settle(); err == nil || m.sh.count("systemctl --user start") != 0 {
-		t.Errorf("another install's system service: %v, %q", err, m.calls())
-	}
-}
-
-// uninstall asks first and starts the system service only after a yes. What it
-// asks is read from the copy made of the records where the switch has changed
-// them already.
-//
-//gate:slow installs three times, and waits past a limit on the real clock
-func TestUninstallSettlesASwitchAfterItsQuestion(t *testing.T) {
-	t.Parallel()
-	installed := func() (m *host, settled *bool) {
-		m = newHost(t, layout.Linux)
-		m.mustRun()
-		m.sh.loaded = false
-		j := m.cutOff(switching.StageConvert, nil)
-		db, err := os.ReadFile(m.lay.DB())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(m.lay.DB(), []byte("another version's"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		settled = new(bool)
-		m.sh.onLoad = func() {
-			*settled = true
-			j.End(switching.OutcomeReturned, switching.CodeCutOff, "", m.clk.Now())
-			if err := os.WriteFile(m.lay.DB(), db, 0o600); err != nil {
-				t.Error(err)
-			}
-			m.writeSwitch(j)
-		}
-		return m, settled
-	}
-	m, settled := installed()
-	if out, err := m.uninstall(UninstallOptions{}, "n"); err != nil || *settled || !strings.HasSuffix(out, "Not uninstalled.\n") {
-		t.Fatalf("after a no: %v, settled %v\n%s", err, *settled, out)
-	}
-	out, err := m.uninstall(UninstallOptions{}, "y")
-	if err != nil || !*settled || strings.Count(out, "Continue?") != 1 || !strings.Contains(out, "nestbox is uninstalled.") || !strings.Contains(out, settling) {
-		t.Errorf("after a yes: %v, settled %v\n%s", err, *settled, out)
-	}
-	if m.sh.count("systemctl --user disable --now") == 0 {
-		t.Errorf("the system service was not removed: %q", m.calls())
-	}
-
-	m, _ = installed()
-	m.sh.onLoad, m.cfg.SettleWait = nil, 100*time.Millisecond
-	if _, err := m.uninstall(UninstallOptions{}, "y"); !errors.Is(err, ErrNotSettled) || !fileExists(m.lay.Data) {
-		t.Errorf("no keeper settles it: %v", err)
-	}
-	out, err = m.uninstall(UninstallOptions{Purge: true}, "y")
-	if err != nil || fileExists(m.lay.Data) || !strings.Contains(out, "warning: the switch was not settled") || !strings.Contains(out, "; nestbox is stopped and its data deleted all the same\n") {
-		t.Errorf("--purge: %v\n%s", err, out)
-	}
-}
-
-// unreadable is a host with the switch stage under way, whose records nothing
-// can read: neither the database nor a copy of it.
-func unreadable(t *testing.T, env layout.Env, driver *switching.Driver) *host {
+// killed is a host on which an install of 1.1.0 that drove the switch was
+// killed in stage: the system service is stopped, and the journal names a
+// process that no longer runs. Later stages left what the earlier ones did.
+func killed(t *testing.T, stage string, change func(m *host, j *switchlog.Journal)) *host {
 	t.Helper()
-	m := newHost(t, env)
-	m.cfg.EntryText = []byte("what the entry is\n")
-	m.mustRun()
+	m := placed(t, layout.Linux)
 	m.sh.loaded = false
-	m.cutOff(switching.StageConvert, driver)
-	if err := os.WriteFile(m.lay.DB(), []byte("another version's"), 0o600); err != nil {
+	m.converts(targetOK)
+	b, _ := os.ReadFile(m.self)
+	if err := fsx.EnsureDir(m.lay.NestboxDir("1.1.0")); err != nil {
+		t.Fatal(err)
+	}
+	m.write(m.lay.NestboxExe("1.1.0"), string(b))
+	j := &switchlog.Journal{ID: "sw-20261212T080000Z-1.1.0", Caller: switchlog.CallerInstall, Kind: switchlog.KindConversion,
+		From: "1.0.0", To: "1.1.0", OnFailure: switchlog.OnFailureReport, Set: "set-20261212T080000Z-1.0.0",
+		Driver: &switchlog.Driver{PID: 1 << 30, Run: "gone"}}
+	j.Begin(stage, m.clk.Now().Add(-time.Hour))
+	if change != nil {
+		change(m, j)
+	}
+	if err := switchlog.Write(m.lay.SwitchJournal(), j); err != nil {
 		t.Fatal(err)
 	}
 	return m
 }
 
-// A keeper that works at one stage without an end is not waited for for ever;
-// each new stage has its own time.
-//
-//gate:slow waits past its own limits on the real clock
-func TestADriverThatDoesNotGetOnIsNotWaitedForWithoutEnd(t *testing.T) {
-	t.Parallel()
-	m := newHost(t, layout.Linux)
-	m.cfg.StageWait, m.cfg.SettleWait = time.Second, 100*time.Millisecond
-	procs := coretest.NewFakeProc()
-	procs.Add(proc.Info{PID: 700, UID: 1, Run: "k"})
-	m.cfg.Procs = procs
-	keeper := &switching.Driver{PID: 700, Run: "k"}
-	m.sh.onLoad = func() {
-		m.cutOff(switching.StageBackup, keeper)
-		clock.Real().AfterFunc(200*time.Millisecond, func() { m.cutOff(switching.StageConvert, keeper) })
+// saved writes the copy of the stored data that the switch j made, complete or
+// not, and converted the conversion that followed it.
+func (m *host) saved(j *switchlog.Journal, complete bool) {
+	m.t.Helper()
+	dir := m.lay.BackupSet(j.Set)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		m.t.Fatal(err)
 	}
-	m.cutOff(switching.StageBackup, nil)
-	began := clock.Real().Now()
-	_, _, _, err := m.settle()
-	want := "the switch was not settled (to 1.1.0, convert): it did not get on within 1 second; nestbox's system service runs now; see ~/.local/share/nestbox/logs/keeper.jsonl"
-	if !errors.Is(err, ErrNotSettled) || err.Error() != want {
-		t.Errorf("%v", err)
+	m.write(filepath.Join(dir, "host.toml"), dataBefore)
+	if !complete {
+		return
 	}
-	if took := clock.Real().Now().Sub(began); took < 1150*time.Millisecond {
-		t.Errorf("given up after %v, in the time of the first stage", took)
+	if err := switchlog.WriteList(dir, &switchlog.List{ID: j.Set, Files: []switchlog.File{{Path: "config/host.toml", Stored: "host.toml",
+		Mode: "0600"}}, Absent: []string{addedFile}}); err != nil {
+		m.t.Fatal(err)
 	}
 }
 
-// uninstall --purge is the way out where a keeper tries for ever: it waits for
-// a while, says so and removes everything.
-//
-//gate:slow installs twice, and waits past a limit on the real clock
-func TestPurgeIsNotRefusedForASwitchThatNeverEnds(t *testing.T) {
-	t.Parallel()
-	keeper := &switching.Driver{PID: 700, Run: "k"}
-	run := func(opt UninstallOptions) (*host, string, error) {
-		m := unreadable(t, layout.Linux, keeper)
-		procs := coretest.NewFakeProc()
-		procs.Add(proc.Info{PID: 700, UID: 1, Run: "k"})
-		m.cfg.Procs, m.cfg.SettleWait = procs, 100*time.Millisecond
-		m.sh.loaded = true
-		m.sh.onStop = func() { procs.Remove(700) }
-		out, err := m.uninstall(opt, "y")
-		return m, out, err
-	}
-	m, out, err := run(UninstallOptions{})
-	if err == nil || err.Error() != "nestbox is updating to 1.1.0 (convert)" || out != "" || !errors.Is(err, ErrNotSettled) {
-		t.Errorf("without --purge: %v\n%s", err, out)
-	}
-	m, out, err = run(UninstallOptions{Purge: true})
-	if err != nil || fileExists(m.lay.Data) || m.sh.count("systemctl --user disable --now") == 0 {
-		t.Errorf("--purge: %v\n%s", err, out)
-	}
-	for _, want := range []string{"Continue?", "Waiting for the switch to 1.1.0 to end.\n",
-		"warning: the switch was not settled (to 1.1.0, convert): it did not end within 100ms; see", "warning: the records of what install wrote cannot be read"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("no %q in\n%s", want, out)
-		}
-	}
-	if m.sh.count("systemctl --user start") != 0 {
-		t.Error("the system service was started beside the driver")
-	}
+func (m *host) converted() {
+	m.write(m.lay.HostSettings(), dataConverted)
+	m.write(filepath.Join(m.lay.Data, addedFile), "")
 }
 
-// Without records a purge says what may remain, finds start at boot by its
-// file, and deletes the entry's folder only where it shows that it is
-// nestbox's.
+// Whatever stage an install that drove the switch was killed in, the next one
+// finds the stored data whole and brings the host to its version.
 //
-//gate:slow installs three times
-func TestAPurgeWithoutRecordsDeletesOnlyWhatIsNestboxs(t *testing.T) {
+//gate:slow installs in every case, each recording its steps
+func TestTheNextInstallSettlesASwitchThatWasCutOffInAnyStage(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		text  string // the CLAUDE.md of the default entry
-		boot  bool
-		stays bool
+		stage  string
+		change func(m *host, j *switchlog.Journal)
+		says   string // what install says of it, "" for nothing
+		goesOn bool   // the switch goes on under its own name
 	}{
-		"nestbox's own entry":         {"what the entry is\n", true, false},
-		"a folder that is the user's": {"my own notes\n", false, true},
+		"check":                  {stage: switchlog.StageCheck},
+		"backup, nothing copied": {stage: switchlog.StageBackup},
+		"backup, half copied": {stage: switchlog.StageBackup, change: func(m *host, j *switchlog.Journal) { m.saved(j, false) },
+			says: "the stored data is as it was before it"},
+		"convert": {stage: switchlog.StageConvert, change: func(m *host, j *switchlog.Journal) { m.saved(j, true); m.converted() },
+			says: "the stored data is as it was before it"},
+		"keeper, the link not moved": {stage: switchlog.StageKeeper, change: func(m *host, j *switchlog.Journal) { m.saved(j, true); m.converted() },
+			says: "the stored data is as it was before it"},
+		"keeper, the link moved": {stage: switchlog.StageKeeper, goesOn: true,
+			change: func(m *host, j *switchlog.Journal) { m.saved(j, true); m.converted(); m.point("1.1.0") }},
+		"keeper, handed on": {stage: switchlog.StageKeeper, goesOn: true,
+			change: func(m *host, j *switchlog.Journal) { m.saved(j, true); m.converted(); m.point("1.1.0"); j.Driver = nil }},
+		"keeper, nothing converted": {stage: switchlog.StageKeeper,
+			change: func(m *host, j *switchlog.Journal) { j.Kind, j.Set = switchlog.KindRolling, "" }},
 	} {
-		m := unreadable(t, layout.MacOS, nil)
-		m.cfg.SettleWait = 100 * time.Millisecond
-		boot := ""
-		for _, f := range m.svc.Files((&state{cfg: m.cfg}).systemServiceSpec()) {
-			if !f.Restorable {
-				boot = f.Path
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := killed(t, c.stage, c.change)
+			st, ended, err := m.changing(context.Background())
+			if ended || err != nil {
+				t.Fatal(ended, err)
 			}
-		}
-		if err := os.MkdirAll(m.lay.Entry, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(m.lay.Entry, "CLAUDE.md"), []byte(c.text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if c.boot {
-			if err := os.WriteFile(boot, []byte("x"), 0o600); err != nil {
+			if c.goesOn {
+				// A rerun: the step of the system service starts the keeper.
+				if st.Pending != "sw-20261212T080000Z-1.1.0" || m.journal().Driver != nil || m.journal().Result != nil {
+					t.Fatalf("pending %q, the journal %+v", st.Pending, m.journal())
+				}
+				_ = m.keeperTakes()
+				if err := afterSystemService(context.Background(), st); err != nil {
+					t.Fatal(err)
+				}
+			} else if id := m.journal().ID; id != "sw-20261212T090000Z-1.1.0" {
+				t.Errorf("the journal is that of %s", id)
+			}
+			m.wantResult(switchlog.OutcomeDone, switchlog.StageDone, "")
+			m.wantLink("1.1.0")
+			m.wantData(dataConverted)
+			if c.says == "" && strings.Contains(m.warn.String(), "cut off") || !strings.Contains(m.warn.String(), c.says) {
+				t.Errorf("install says\n%s", m.warn)
+			}
+		})
+	}
+}
+
+// The command that a person types is the version before's: it takes the switch
+// to its end instead of undoing it.
+func TestARerunOfTheVersionBeforeGoesOnWithACutOffSwitchThatConvertsNothing(t *testing.T) {
+	t.Parallel()
+	m := killed(t, switchlog.StageKeeper, func(_ *host, j *switchlog.Journal) { j.Kind, j.Set = switchlog.KindRolling, "" })
+	m.cfg.Version, m.cfg.Self = "1.0.0", m.lay.NestboxExe("1.0.0")
+	st, ended, err := m.changing(context.Background())
+	if !ended || err != nil {
+		t.Fatal(ended, err)
+	}
+	m.wantLink("1.1.0")
+	m.wantResult(switchlog.OutcomeDone, switchlog.StageDone, "")
+	if st.Report.Version != "1.1.0" || m.out.String() != "nestbox 1.1.0 is installed.\n" {
+		t.Errorf("%+v\n%s", st.Report, m.out)
+	}
+}
+
+func TestASwitchCutOffAtItsEndIsEnded(t *testing.T) {
+	t.Parallel()
+	m := killed(t, switchlog.StageDone, func(m *host, j *switchlog.Journal) { m.saved(j, true); m.converted() })
+	m.cfg.Version = "1.1.0"
+	if _, err := m.change(); err != nil {
+		t.Fatal(err)
+	}
+	m.wantLink("1.1.0")
+	m.wantResult(switchlog.OutcomeDone, switchlog.StageDone, "")
+	m.wantData(dataConverted)
+}
+
+// self is this test process as another process sees it.
+func runningDriver(t *testing.T) (*switchlog.Driver, func()) {
+	t.Helper()
+	cmd := exec.Command("sleep", "60")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }
+	t.Cleanup(stop)
+	return &switchlog.Driver{PID: cmd.Process.Pid}, stop
+}
+
+func TestAnInstallIsRefusedWhileAnotherSwitchRuns(t *testing.T) {
+	t.Parallel()
+	d, _ := runningDriver(t)
+	m := killed(t, switchlog.StageConvert, func(m *host, j *switchlog.Journal) { m.saved(j, true); m.converted(); j.Driver = d })
+	_, err := m.change()
+	if e := switchError(t, err); e.Code != switchlog.CodeRunning || e.Reason != "a switch to nestbox 1.1.0 is under way (convert)" {
+		t.Errorf("the error is %+v", e)
+	}
+	m.wantData(dataConverted)
+}
+
+// An update of the warden's that is still fetched, or waits in its check for a job, has
+// changed nothing: an install takes its place. One of another install does not give way.
+func TestAnInstallTakesThePlaceOfAnUpdateThatHasChangedNothing(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{switchlog.StageFetch, switchlog.StageCheck} {
+		for _, caller := range []string{switchlog.CallerAutomatic, switchlog.CallerUpdate, switchlog.CallerInstall} {
+			m := placed(t, layout.Linux)
+			j := &switchlog.Journal{ID: "sw-warden", Caller: caller, Kind: switchlog.KindRolling, From: "1.0.0", To: "1.0.5",
+				OnFailure: switchlog.OnFailureReturn, Driver: keeperDriver()}
+			j.Begin(stage, m.clk.Now())
+			if err := switchlog.Write(m.lay.SwitchJournal(), j); err != nil {
 				t.Fatal(err)
 			}
-		}
-		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
-		if err != nil || fileExists(m.lay.Data) || fileExists(m.lay.Entry) != c.stays || fileExists(boot) {
-			t.Errorf("%s: %v, the entry stays %v, start at boot stays %v\n%s", name, err, fileExists(m.lay.Entry), fileExists(boot), out)
-		}
-		if strings.Contains(out, "turns off start at boot") != c.boot || strings.Contains(out, "nestbox-entry (nothing says that nestbox created it)") != c.stays ||
-			!strings.Contains(out, ": the Remote Control consent and the entry folder's trust\n") {
-			t.Errorf("%s: it says\n%s", name, out)
+			m.keeperWorks()
+			_, err := m.change()
+			got, _ := switchlog.Read(m.lay.SwitchJournal())
+			if caller == switchlog.CallerInstall {
+				if e := switchError(t, err); e.Code != switchlog.CodeRunning || got.ID != j.ID {
+					t.Errorf("beside another install at %s: %+v, the journal of %s", stage, e, got.ID)
+				}
+				continue
+			}
+			if err != nil || got == nil || got.ID == j.ID || got.Result == nil || got.Result.Outcome != switchlog.OutcomeDone {
+				t.Errorf("beside one %s at %s: %v, the journal %+v", caller, stage, err, got)
+			}
 		}
 	}
 }
 
-// onQuestion is the input of a command whose question something happens at.
-type onQuestion struct {
-	answers *strings.Reader
-	first   func()
-}
+// handsOver writes to where install tells its steps, and does something once it puts the
+// program in its place.
+type handsOver struct{ do func() }
 
-func (q *onQuestion) Read(p []byte) (int, error) {
-	if q.first != nil {
-		q.first()
-		q.first = nil
+func (h *handsOver) Write(b []byte) (int, error) {
+	if h.do != nil && strings.HasPrefix(string(b), "Placing") {
+		h.do()
+		h.do = nil
 	}
-	return q.answers.Read(p)
+	return len(b), nil
 }
 
-// A switch can begin while the question stands. The records are then not those
-// that the question was asked by, and what they say now is asked again where it
-// differs.
-//
-//gate:slow installs three times
-func TestUninstallLooksForASwitchAgainAfterItsQuestion(t *testing.T) {
+// The warden hands its update to the keeper while an install puts its program in place:
+// from then on the journal is the keeper's, and the install is refused.
+func TestAnInstallThatMeetsTheHandOverOfAnUpdateIsRefused(t *testing.T) {
 	t.Parallel()
-	m := newHost(t, layout.Linux)
-	m.mustRun()
-	var said bytes.Buffer
-	cfg := m.cfg
-	cfg.Terminal, cfg.Out, cfg.Err = true, &said, &said
-	cfg.In = &onQuestion{strings.NewReader("y\nn\n"), func() { // cut off at once; settled with another entry in the records
-		m.sh.loaded = false
-		j := m.cutOff(switching.StageConvert, nil)
-		m.sh.onLoad = func() {
-			j.End(switching.OutcomeReturned, switching.CodeCutOff, "", m.clk.Now())
-			m.record(rowEntryDir, `{"path":"`+filepath.Join(m.home, "mine")+`","created":false}`)
-			m.writeSwitch(j)
-		}
+	m := placed(t, layout.Linux)
+	j := &switchlog.Journal{ID: "sw-warden", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "1.0.0", To: "1.0.5",
+		Set: "set-20261212T080000Z-1.0.0", OnFailure: switchlog.OnFailureReturn, Driver: keeperDriver()}
+	j.Begin(switchlog.StageCheck, m.clk.Now())
+	m.putJournal(j)
+	m.keeperWorks()
+	h := &handsOver{do: func() {
+		n := j.Clone()
+		n.Begin(switchlog.StageConvert, m.clk.Now())
+		m.putJournal(n)
 	}}
-	err := Uninstall(context.Background(), cfg, UninstallOptions{Purge: true})
-	out := said.String()
-	if err != nil || strings.Count(out, "Continue?") != 2 || !strings.Contains(out, settling) || !strings.Contains(out, "~/mine (not created by nestbox)") ||
-		!strings.HasSuffix(out, "Not uninstalled.\n") || !fileExists(m.lay.Data) {
-		t.Errorf("settled: %v\n%s", err, out)
+	st := &state{Change: hostswitch.Change{Cfg: m.cfg, Out: m.out, Warn: h, Report: outcome.Report{Version: m.cfg.Version}}}
+	defer st.Program().DropOwn()
+	_, err := st.ChangeVersion(context.Background())
+	if e := switchError(t, err); h.do != nil || e.Code != switchlog.CodeRunning {
+		t.Fatalf("the hand-over came: %v; %+v", h.do == nil, e)
 	}
-
-	m = newHost(t, layout.Linux)
-	m.mustRun()
-	procs := coretest.NewFakeProc()
-	procs.Add(proc.Info{PID: 700, UID: 1, Run: "k"})
-	m.cfg.Procs = procs
-	cfg = m.cfg
-	cfg.Terminal = true
-	cfg.In = &onQuestion{strings.NewReader("y\n"), func() { m.cutOff(switching.StageBackup, &switching.Driver{PID: 700, Run: "k"}) }}
-	before := m.sh.count("systemctl --user disable")
-	if err := Uninstall(context.Background(), cfg, UninstallOptions{}); err == nil || err.Error() != "nestbox is updating to 1.1.0 (backup)" {
-		t.Errorf("driven: %v", err)
-	}
-	if m.sh.count("systemctl --user disable") != before {
-		t.Error("the system service was removed during a switch")
+	if got, _ := switchlog.Read(m.lay.SwitchJournal()); got == nil || got.ID != j.ID || got.Stage != switchlog.StageConvert || got.Result != nil {
+		t.Errorf("the journal is %+v", got)
 	}
 }
 
-// record writes a row of install's records.
-func (m *host) record(name, value string) {
-	m.t.Helper()
-	db, err := store.Open(m.lay, store.Options{Reader: 1, Version: "1.0.0", Clock: m.clk})
-	if err != nil {
-		m.t.Fatal(err)
-	}
-	defer db.Close()
-	if err := (records{db: db, clk: m.clk}).put(context.Background(), name, value); err != nil {
-		m.t.Fatal(err)
-	}
-}
-
-// interrupted is a system service manager whose command is ended by a Ctrl+C.
-type interrupted struct {
-	Platform
-	cancel  context.CancelFunc
-	restart bool // the second start, of one that runs
-}
-
-func (i interrupted) Start(ctx context.Context) error {
-	if i.restart {
-		return nil
-	}
-	i.cancel()
-	return errors.New("signal: killed")
-}
-
-func (i interrupted) Restart(context.Context) error {
-	i.cancel()
-	return errors.New("signal: killed")
-}
-
-// Ctrl+C while the system service is started for a cut-off switch ends the
-// command: a purge does not take it for a switch that never ends.
-//
-//gate:slow installs twice
-func TestCtrlCWhileASwitchIsSettledEndsAPurge(t *testing.T) {
+// A set that cannot be put back whole: no warden is started on the half of it,
+// and the journal has no result, so that a later start tries again.
+func TestDataThatCannotBePutBackWholeStartsNothingOfAVersionThatDoesNotReadTheJournal(t *testing.T) {
 	t.Parallel()
-	for name, restart := range map[string]bool{"at the start": false, "at the start again": true} {
-		m := unreadable(t, layout.Linux, nil)
-		m.sh.loaded = true
-		ctx, cancel := context.WithCancel(context.Background())
-		var out bytes.Buffer
-		cfg := m.cfg
-		cfg.Terminal, cfg.In, cfg.Out, cfg.Err = true, strings.NewReader("y\n"), &out, &out
-		cfg.Platform, cfg.SettleWait = interrupted{cfg.Platform, cancel, restart}, 480*time.Millisecond
-		err := Uninstall(ctx, cfg, UninstallOptions{Purge: true})
-		if !errors.Is(err, context.Canceled) || strings.Contains(out.String(), "all the same") || !fileExists(m.lay.Data) || !fileExists(m.lay.Bin()) {
-			t.Errorf("%s: %v\n%s", name, err, out.String())
+	for from, starts := range map[string]bool{"0.4.0": false, "1.0.0": true} {
+		m := placed(t, layout.Linux)
+		m.sh.onLoad = nil
+		j := &switchlog.Journal{ID: "sw-1", Kind: switchlog.KindConversion, From: from, To: "1.1.0", Set: "set-1"}
+		j.Begin(switchlog.StageConvert, m.clk.Now())
+		m.saved(j, true)
+		// A folder that is not empty stands where the file goes.
+		if err := errors.Join(os.Remove(m.lay.HostSettings()), os.MkdirAll(filepath.Join(m.lay.HostSettings(), "x"), 0o700)); err != nil {
+			t.Fatal(err)
 		}
-		if m.sh.count("systemctl --user disable --now") != 0 {
-			t.Errorf("%s: the system service was removed", name)
+		m.sh.loaded = false
+		st := &state{Change: hostswitch.Change{Cfg: m.cfg, Out: m.out, Warn: m.warn, WasUp: true}}
+		err := st.GoBack(context.Background(), j, switchlog.CodeConvertFailed, errors.New("it failed"))
+		if e := switchError(t, err); !e.Half || e.InPlace {
+			t.Errorf("%s: the error is %+v", from, e)
+		}
+		if j.Result != nil || m.sh.loaded != starts {
+			t.Errorf("%s: result %v, started %v", from, j.Result, m.sh.loaded)
+		}
+	}
+}
+
+// installEnv makes this test binary an install of its own, killed by a test:
+// the JSON of its layout and the program it installs.
+const installEnv = "NBSET_INSTALL"
+
+type killedInstall struct {
+	Layout layout.Layout
+	Self   string
+}
+
+func runInstallIfAsked() {
+	b := os.Getenv(installEnv)
+	if b == "" {
+		return
+	}
+	var k killedInstall
+	if err := json.Unmarshal([]byte(b), &k); err != nil {
+		panic(err)
+	}
+	st := &state{Change: hostswitch.Change{Out: os.Stdout, Warn: os.Stderr, Cfg: config.Config{Layout: k.Layout, Self: k.Self, Version: "1.1.0", Clock: clock.Real(),
+		Platform: fakePlatform{&sysservice.Fake{}}, Forms: func(context.Context) (config.DataForms, error) { return config.DataForms{State: config.DataOlder}, nil }}}}
+	_, err := st.ChangeVersion(context.Background())
+	panic(err)
+}
+
+// An install killed while the new version's program converts: the program ends
+// with it, and the next install puts the stored data back and goes on.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
+func TestAKilledInstallTakesItsConvertingProgramWithIt(t *testing.T) {
+	t.Parallel()
+	m := placed(t, layout.Linux)
+	m.sh.loaded = false
+	m.converts(targetHangs)
+	b, _ := json.Marshal(killedInstall{m.lay, m.self})
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe)
+	cmd.Env = append(os.Environ(), installEnv+"="+string(b))
+	var said bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &said, &said
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if !m.untilConverted() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("the install did not come to its conversion:\n%s", said.String())
+	}
+	if _, err := fsx.TryLock(m.lay.SwitchLock()); !errors.Is(err, fsx.ErrLocked) {
+		t.Errorf("the converting program does not hold the lock: %v", err)
+	}
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+	// The next install waits for the lock on its own clock.
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				m.clk.Advance(time.Millisecond)
+				_ = clock.Sleep(context.Background(), clock.Real(), time.Millisecond)
+			}
+		}
+	}()
+	m.converts(targetOK)
+	if _, err := m.change(); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, m.warn.String(), "A switch to nestbox 1.1.0 was cut off; the stored data is as it was before it.")
+	m.wantResult(switchlog.OutcomeDone, switchlog.StageDone, "")
+	if b, _ := os.ReadFile(filepath.Join(m.lay.BackupSet(m.journal().Set), "files", "config", "host.toml")); string(b) != dataBefore {
+		t.Errorf("the copy was made of %q", b)
+	}
+}
+
+// A journal that cannot be read for the moment says nothing of the data: install
+// changes nothing, and the journal stays.
+func TestAJournalThatCannotBeReadForTheMomentStopsInstall(t *testing.T) {
+	t.Parallel()
+	m := killed(t, switchlog.StageConvert, func(m *host, j *switchlog.Journal) { m.saved(j, true) })
+	path := m.lay.SwitchJournal()
+	if err := errors.Join(os.Remove(path), os.Symlink(path, path)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.change(); err == nil || !strings.Contains(err.Error(), "nothing was changed: the journal of the last switch of versions cannot be read for now: ") {
+		t.Fatalf("install: %v", err)
+	}
+	m.wantLink("1.0.0")
+	if to, err := os.Readlink(path); err != nil || to != path {
+		t.Errorf("the journal is moved: %q, %v", to, err)
+	}
+}
+
+// A journal that cannot be read, damaged or of a later version, keeps no
+// install from its work: it is moved aside, and the copies stay.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
+func TestAJournalThatCannotBeReadIsMovedAside(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{`{"schema":1,`, `{"schema":2,"stage":"convert"}`} {
+		m := killed(t, switchlog.StageConvert, func(m *host, j *switchlog.Journal) { m.saved(j, true) })
+		m.write(m.lay.SwitchJournal(), text)
+		if _, err := m.change(); err != nil {
+			t.Fatalf("%s: %v", text, err)
+		}
+		m.wantLink("1.1.0")
+		if b, err := os.ReadFile(m.lay.SwitchJournal() + ".unreadable"); string(b) != text {
+			t.Errorf("%s is kept as %q, %v", text, b, err)
+		}
+		if !hostswitch.FileExists(m.lay.BackupSet("set-20261212T080000Z-1.0.0")) {
+			t.Errorf("%s: the copy is gone", text)
 		}
 	}
 }

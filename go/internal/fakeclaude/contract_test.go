@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/progtest"
 )
 
 // The captured help defines the options a service is started with; an
@@ -34,12 +35,12 @@ func TestRemoteControlAcceptsOnlyTheOptionsItsHelpDefines(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--remote-control-service-name-prefix", "x"}, "error: unknown option '--remote-control-service-name-prefix'"},
-		{[]string{"--host-id", "x"}, "error: unknown option '--host-id'"},
-		{[]string{"--channels", "x"}, "error: unknown option '--channels'"},
-		{[]string{"--name"}, "error: option '--name' argument missing"},
-		{[]string{"--spawn", "service"}, "argument 'service' is invalid"},
-		{[]string{"--permission-mode", "skip"}, "argument 'skip' is invalid"},
+		{[]string{"--remote-control-service-name-prefix", "x"}, "Error: Unknown argument: --remote-control-service-name-prefix"},
+		{[]string{"--host-id", "x"}, "Error: Unknown argument: --host-id"},
+		{[]string{"--channels", "x"}, "Error: Unknown argument: --channels"},
+		{[]string{"--name"}, "Error: --name requires a value"},
+		{[]string{"--spawn", "service"}, "Error: --spawn requires one of: "},
+		{[]string{"--permission-mode", "skip"}, "Error: --permission-mode requires one of: "},
 	} {
 		if why := checkOptions(help, c.args); !strings.Contains(why, c.want) {
 			t.Errorf("%q: %q, want %q", c.args, why, c.want)
@@ -56,7 +57,7 @@ func TestRemoteControlAcceptsOnlyTheOptionsItsHelpDefines(t *testing.T) {
 	// An option the control file leaves out of the help, as an older version
 	// lacks it, is refused too.
 	older := effectiveHelp(Control{HelpOmit: []string{"--spawn"}})
-	if why := checkOptions(older, []string{"--spawn", "session"}); why != "error: unknown option '--spawn'" {
+	if why := checkOptions(older, []string{"--spawn", "session"}); why != "Error: Unknown argument: --spawn" {
 		t.Errorf("an option the help lacks: %q", why)
 	}
 }
@@ -68,7 +69,7 @@ func TestTheStandInRefusesAnUnknownOptionAtStart(t *testing.T) {
 	cmd := exec.Command(exe, "remote-control", "--name", "box", "--remote-control-service-name-prefix", "box")
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
-	if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.Contains(string(out), "error: unknown option '--remote-control-service-name-prefix'") {
+	if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.Contains(string(out), "Error: Unknown argument: --remote-control-service-name-prefix") {
 		t.Fatalf("exit %d (%v), output %q", code, err, out)
 	}
 	if strings.Contains(string(out), "Connected") {
@@ -130,6 +131,7 @@ func TestHookOutputIsReadAsClaudeCodeReadsIt(t *testing.T) {
 		{"Stop", ``},
 		{"Stop", "plain text"},
 		{"SessionEnd", `{"systemMessage":"bye","suppressOutput":true}`},
+		{"MessageDisplay", `{"hookSpecificOutput":{"hookEventName":"MessageDisplay","displayContent":"x"}}`},
 	} {
 		if why := checkHookOutput(c.event, []byte(c.out)); why != "" {
 			t.Errorf("%s %s refused: %s", c.event, c.out, why)
@@ -140,6 +142,7 @@ func TestHookOutputIsReadAsClaudeCodeReadsIt(t *testing.T) {
 		{"SessionStart", `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"x"}}`, "hookEventName is UserPromptSubmit"},
 		{"SessionStart", `{"hookSpecificOutput":{"hookEventName":"SessionStart","additional_context":"x"}}`, "hookSpecificOutput.additional_context"},
 		{"Stop", `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"x"}}`, "hookSpecificOutput.additionalContext"},
+		{"MessageDisplay", `{"hookSpecificOutput":{"hookEventName":"MessageDisplay","display_content":"x"}}`, "hookSpecificOutput.display_content"},
 		{"SessionStart", `{"continue":"yes"}`, "continue is string, want boolean"},
 		{"SessionStart", `{"hookSpecificOutput":`, "does not parse"},
 	} {
@@ -156,11 +159,9 @@ func TestHookOutputIsReadAsClaudeCodeReadsIt(t *testing.T) {
 func TestASessionRefusesAToolProcessAndRecordsAHookAsClaudeCodeWould(t *testing.T) {
 	dir, records := t.TempDir(), t.TempDir()
 	script := filepath.Join(t.TempDir(), "tool")
-	body := "#!/bin/sh\nif [ \"$1\" = hook ]; then echo '{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"x\"}}'; exit 0; fi\n" +
+	body := "if [ \"$1\" = hook ]; then echo '{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"x\"}}'; exit 0; fi\n" +
 		"echo '{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"serviceInfo\":{\"name\":\"n\",\"version\":\"1\"}}}'\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	progtest.Script(t, script, body)
 	exe, env := Setup(t, Control{RecordDir: records, Service: Service{Register: true, Session: &Session{Dir: dir, Command: []string{script}}}})
 	cmd := exec.Command(exe, "remote-control", "--name", "box")
 	cmd.Env = env

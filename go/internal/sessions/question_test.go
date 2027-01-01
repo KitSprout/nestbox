@@ -1,24 +1,22 @@
 package sessions_test
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
-	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/question"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/store"
 )
 
 // talk is what the module tells of a session as a conversation.
-func (w *world) talk(session string) core.Talk {
+func (w *world) talk(session string) records.Talk {
 	w.t.Helper()
-	var out core.Talk
+	var out records.Talk
 	err := w.c.Tx(func(tx *store.Tx) error {
-		ts, err := core.Talks(w.c, tx, "web")
+		ts, err := records.Talks(w.c, tx, "web")
 		for _, t := range ts {
 			if t.ID == session {
 				out = t
@@ -57,9 +55,16 @@ func used(t *testing.T) *world {
 
 func TestTheTurnOfNestboxsQuestionIsNotTheUsersAndItsBoxHoldsNothingUp(t *testing.T) {
 	t.Parallel()
+	for name, line := range map[string]string{"the line": question.Line(2, "k1"), "in a hook's words": coretest.Woken(question.Line(2, "k1"))} {
+		t.Run(name, func(t *testing.T) { t.Parallel(); nestboxAsks(t, line) })
+	}
+}
+
+func nestboxAsks(t *testing.T, line string) {
+	t.Helper()
 	w := used(t)
 	said, title := w.talk("cse_a").Said, w.entry("cse_a").Title
-	w.prompt("cse_a", question.Line(2, "k1"))
+	w.prompt("cse_a", line)
 	if !w.busy("web") {
 		t.Fatal("not busy in the turn before the box")
 	}
@@ -74,7 +79,7 @@ func TestTheTurnOfNestboxsQuestionIsNotTheUsersAndItsBoxHoldsNothingUp(t *testin
 	w.Advance(time.Hour)
 	answered := w.Clock.Now()
 	w.tool("cse_a", "PostToolUse", question.Tool)
-	if e := w.entry("cse_a"); e.Activity != "turn" || !w.busy("web") {
+	if e := w.entry("cse_a"); e.Activity != "working" || !w.busy("web") {
 		t.Fatalf("answered: %s, busy %v", e.Activity, w.busy("web"))
 	}
 	if e := w.entry("cse_a"); e.Turns != 1 || e.Title != title {
@@ -96,7 +101,7 @@ func TestABoxLastsOverARestartOfTheServiceAndTheEmptyPromptAfterItsAnswerIsNotTh
 	w.prompt("cse_a", question.Line(1, "k1"))
 	w.tool("cse_a", "PreToolUse", question.Tool)
 	w.Signal("web", "cse_a", "SessionEnd", map[string]string{"reason": "other"})
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	w.Settle()
 	w.Restart()
 	w.c = w.v.c
@@ -223,11 +228,7 @@ func TestNestboxsOwnLineIsNoPromptThatTheSilenceCountsFrom(t *testing.T) {
 func TestAWordInASessionOpenedByHandCountsForItsFolder(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.352", nil)
-	if r := w.Call(coretest.HandHookOf("pid:777", "UserPromptSubmit"), false, coredecl.OpSignal,
-		coredecl.SignalArgs{Event: "UserPromptSubmit", Payload: json.RawMessage(`{"cwd":"/srv/web","session_id":"hand-1","prompt":"hello"}`)}); !r.OK {
-		t.Fatal(r.Error)
-	}
-	w.Settle()
+	handSignals(t, w)("UserPromptSubmit", map[string]string{"cwd": "/srv/web", "session_id": "hand-1", "prompt": "hello"})
 	if tk := w.talk("hand-1"); !tk.Said.Equal(w.Clock.Now()) || tk.Open {
 		t.Fatalf("%+v", tk)
 	}

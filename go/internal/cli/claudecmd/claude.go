@@ -14,17 +14,24 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/cli/console"
+	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
+	"nestbox/internal/switchlog"
+	"nestbox/internal/textfmt"
 )
 
-// The operations of nestbox claude, and how long it waits for the answer to
-// one: a warden that takes longer is gone round, for Claude Code is also
-// what repairs nestbox.
+// The operations of nestbox claude.
 const (
-	opClaudeHere  = "claude_here"
-	opOpened      = "session_opened"
+	opClaudeHere = "claude_here"
+	opOpened     = "sessions_open"
+	// claudeTimeout is how long nestbox claude waits for the answer to one: a
+	// warden that takes longer is gone round, for Claude Code is also what
+	// repairs nestbox.
+	//
+	//nestbox:fixed claude_ask_timeout
 	claudeTimeout = 5 * time.Second
 )
 
@@ -34,11 +41,12 @@ const entryFolder = "entry"
 // claudeHere is where nestbox claude was run and what it opens there, as the
 // warden's query gives it.
 type claudeHere struct {
-	Folder        string `json:"folder"`
-	Version       string `json:"version"`
-	Exe           string `json:"exe"`
-	ConfigDir     string `json:"config_dir"`
-	RemoteControl bool   `json:"remote_control"`
+	Folder        string   `json:"folder"`
+	Version       string   `json:"version"`
+	Exe           string   `json:"exe"`
+	ConfigDir     string   `json:"config_dir"`
+	RemoteControl bool     `json:"remote_control"`
+	Commands      []string `json:"commands"`
 }
 
 // Open opens Claude Code in the current folder, when a listed folder
@@ -60,19 +68,19 @@ func Open(r *console.Run, args []string) int {
 	if here.Folder == "" {
 		return r.PrintError(&api.Error{Code: api.CodeNotFound, Exit: api.ExitError,
 			Message: dir + " is not in a folder nestbox lists.",
-			Where:   "Run 'nestbox add " + console.ShellWord(dir) + "' to list it, then 'nestbox claude' again."})
+			Where:   "Run 'nestbox add " + textfmt.ShellPath(dir) + "' to list it, then 'nestbox claude' again."})
 	}
 	if e := usableClaude(here, up); e != nil {
 		return r.PrintError(e)
 	}
 	if !up {
-		why := console.Updating(r.Env.Layout, r.Env.Proc)
-		if why == "" {
-			why = "nestbox is not running or does not answer"
+		why := "nestbox is not running or does not answer"
+		if away := switchlog.Away(r.Env.Layout.SwitchJournal()); away != "" {
+			why = away
 		}
 		r.ErrOut.Diagnostic("warning", why+"; Claude Code opens without it.")
 	}
-	plan := planClaude(args, here.RemoteControl, r.Env.Terminal)
+	plan := planClaude(args, here.Commands, here.RemoteControl, r.Env.Terminal)
 	if plan.listed && up {
 		// A refusal (run by a session, no terminal of its own) does not stop
 		// the opening: the session is then not in the list.
@@ -110,24 +118,28 @@ func askHere(r *console.Run, dir string) (here claudeHere, up bool, err error) {
 	if offErr != nil || len(off.Specs) == 0 {
 		return claudeHere{}, false, err
 	}
-	return offlineHere(off, dir), false, nil
+	return offlineHere(off, decl.ServiceKindsOf(r.Env.Decls).Are(decl.JudgedOnline), dir), false, nil
 }
 
 // offlineHere is what the specs say of dir: the folder that holds it, with the entry's
-// executable, as every service's version but one on trial is the entry's.
-func offlineHere(o console.Offline, dir string) claudeHere {
+// executable, as every service's version but one on trial is the entry's. "of" says
+// for a kind whether its services are folders' Remote Control servers.
+func offlineHere(o console.Offline, of func(kind string) bool, dir string) claudeHere {
 	dirs := []string{dir}
 	if real, err := fsx.RealPath(dir); err == nil {
 		dirs = append(dirs, real)
 	}
-	sp, ok := ipc.SpecAt(o.Specs, dirs...)
+	sp, ok := ipc.SpecAt(o.Specs, of, dirs...)
+	if !ok {
+		sp, ok = ipc.SpecAt(ipc.Respelled(o.Specs, fsx.RealPath), of, dirs...)
+	}
 	if !ok {
 		return claudeHere{}
 	}
-	if i := slices.IndexFunc(o.Specs, func(s ipc.LaunchSpec) bool { return s.Folder == entryFolder && s.Exe != "" }); i >= 0 {
+	if i := slices.IndexFunc(o.Specs, func(s ipc.LaunchSpec) bool { return s.Service == ipc.Folder(entryFolder) && s.Exe != "" }); i >= 0 {
 		sp.Exe, sp.Env = o.Specs[i].Exe, o.Specs[i].Env
 	}
-	h := claudeHere{Folder: sp.Folder, Exe: sp.Exe, RemoteControl: o.RemoteControl}
+	h := claudeHere{Folder: sp.Name, Exe: sp.Exe, RemoteControl: o.RemoteControl}
 	for _, kv := range sp.Env {
 		if v, ok := strings.CutPrefix(kv, "CLAUDE_CONFIG_DIR="); ok {
 			h.ConfigDir = v
@@ -141,7 +153,7 @@ func usableClaude(h claudeHere, up bool) *api.Error {
 	e := &api.Error{Code: "claude_unavailable", Exit: api.ExitNoClaude, Message: "nestbox has no usable Claude Code.",
 		Where: "Run 'nestbox install' to get one."}
 	if up {
-		e.Where = "Run 'nestbox update run' to get one."
+		e.Where = "Run 'nestbox update' to get one."
 	}
 	if h.Exe == "" {
 		return e
@@ -171,15 +183,9 @@ func askClaude(r *console.Run, op string, args any) (api.Response, error) {
 		return a.resp, a.err
 	case <-t.C():
 		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-			Message: fmt.Sprintf("The nestbox warden did not answer within %s.", claudeTimeout)}
+			Message: fmt.Sprintf("nestbox did not answer within %s.", claudeTimeout)}
 	}
 }
-
-// claudeCommands are Claude Code's own commands: with one of them as the
-// first word no session opens.
-var claudeCommands = []string{"accept-program", "agents", "attach", "auth", "auto-mode", "bridge", "daemon", "doctor", "gateway", "import",
-	"install", "kill", "logs", "mcp", "plugin", "plugins", "project", "purge", "rc", "remote", "remote-control",
-	"respawn", "rm", "sandbox", "self-hosted-runner", "setup-token", "stop", "sync", "ultrareview", "update", "upgrade"}
 
 // Claude Code's options that open no session in this terminal, and those
 // that say which session opens.
@@ -199,10 +205,11 @@ type claudePlan struct {
 
 // planClaude adds to the user's arguments, which all stay as they are,
 // --remote-control and the id of a new session. Nothing is added, and nothing
-// is listed, when no session opens in this terminal.
-func planClaude(user []string, remoteControl, terminal bool) claudePlan {
+// is listed, when no session opens in this terminal. warden are the names of
+// commands that the warden read, which count beside the built-in ones.
+func planClaude(user, warden []string, remoteControl, terminal bool) claudePlan {
 	plain := claudePlan{args: user}
-	if !terminal || len(user) > 0 && slices.Contains(claudeCommands, user[0]) {
+	if !terminal || claudetext.RunsCommand(user, slices.Concat(claudetext.CommandNames, warden)) {
 		return plain
 	}
 	end := len(user) // the options end at a "--"

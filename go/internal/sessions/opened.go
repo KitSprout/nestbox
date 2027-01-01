@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"nestbox/internal/sessions/activity"
 	"strconv"
 	"strings"
 
@@ -12,7 +13,7 @@ import (
 
 // OpOpened is the operation nestbox claude sends before it becomes Claude
 // Code.
-const OpOpened = "session_opened"
+const OpOpened = "sessions_open"
 
 // OpenedArgs says what nestbox claude is about to open: where, with which
 // session id when it knows one, and which Claude Code version. The process is
@@ -71,7 +72,7 @@ func (m *Module) listOpened(call *core.Call) {
 		if cv == nil {
 			cv = &session{id: id, created: now}
 		}
-		cv.folder, cv.kind, cv.state, cv.tr.Activity = folder, kindHand, stateActive, Idle
+		cv.folder, cv.kind, cv.state, cv.tr.Activity = folder, kindHand, stateActive, activity.Idle
 		if id != byProcess {
 			cv.localID = id
 		}

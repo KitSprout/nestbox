@@ -9,22 +9,28 @@ package coretest
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
+	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
 	"nestbox/internal/settings"
+	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 )
 
 // startOf is the fake clock's first reading of a harness.
@@ -52,9 +58,14 @@ type Options struct {
 	// harness that stands in for the folder list (and so owns the enabled
 	// fact).
 	Folders []string
+	// Disabled are those of Folders that are turned off.
+	Disabled []string
 	// PluginProtocol is the warden's current plugin protocol; default the
 	// program's own.
 	PluginProtocol int
+	// WaysOut is what the user can do about a database that a later version wrote; nil:
+	// nothing is said.
+	WaysOut func(*store.NewerError) string
 	// Env is the kind of installation; default the platform's own.
 	Env layout.Env
 	// AsRoot makes the core take nestbox as running as root.
@@ -73,11 +84,51 @@ type Options struct {
 	TimerScale float64
 	// Socket serves the local socket; Serve answers its requests.
 	Socket bool
+	// Passed is core.Options.Passed.
+	Passed func()
+	// BeforeSocket is core.Options.BeforeSocket.
+	BeforeSocket func(*settings.Set)
+	// WorkerTakes is core.Options.InlineTakes.
+	WorkerTakes func(name string) time.Duration
 	// KeeperPID is the keeper's pid the warden signals when it hangs.
 	KeeperPID int
+	// Holder holds the servers of its folders in the keeper's place.
+	Holder *FakeHolder
+	// At is the data location; nil is a fresh one.
+	At *layout.Layout
 	// Before runs on the data location before the warden starts: to plant
 	// a damaged database, say.
 	Before func(layout.Layout)
+}
+
+// PlantJournal writes the journal of a switch of versions, as its driver does.
+func PlantJournal(t testing.TB, lay layout.Layout, j *switchlog.Journal) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(lay.SwitchJournal()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := switchlog.Write(lay.SwitchJournal(), j); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// PlantUnreadableJournal puts a journal in its place that no user can read: a
+// link to itself.
+func PlantUnreadableJournal(t testing.TB, lay layout.Layout) {
+	t.Helper()
+	path := lay.SwitchJournal()
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.RemoveAll(path), os.Symlink(path, path)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// SwitchGoesTo writes the journal j and tells the warden of it, as the keeper
+// does when a stage begins and when the switch ends.
+func (h *Harness) SwitchGoesTo(j *switchlog.Journal) {
+	h.T.Helper()
+	PlantJournal(h.T, h.Layout, j)
+	h.Keeper.TellSwitch(j)
+	h.Settle()
 }
 
 // TempLayout is a data location in a fresh temporary folder, removed when
@@ -103,6 +154,9 @@ func TempLayout(t testing.TB) layout.Layout {
 
 // Harness is one warden under test.
 type Harness struct {
+	// CID names the requests of Call; "" has each named by itself.
+	CID string
+
 	T      testing.TB
 	list   *folderList
 	Clock  *clocktest.Fake
@@ -115,13 +169,20 @@ type Harness struct {
 
 	o    Options
 	mods []core.Module
+	ext  *extensionModule
+	told []string // what was told of extensions' services: the module and the fact
 }
 
 // New starts a warden over the modules on a fresh temporary data location
 // and settles it.
 func New(t testing.TB, o Options, mods ...core.Module) *Harness {
 	t.Helper()
-	lay := TempLayout(t)
+	var lay layout.Layout
+	if o.At != nil {
+		lay = *o.At
+	} else {
+		lay = TempLayout(t)
+	}
 	if o.Before != nil {
 		o.Before(lay)
 	}
@@ -129,7 +190,7 @@ func New(t testing.TB, o Options, mods ...core.Module) *Harness {
 		o.Version = "1.0.0"
 	}
 	if o.Reader == 0 {
-		o.Reader = 1
+		o.Reader = store.Form
 	}
 	if o.Host == "" {
 		o.Host = "box"
@@ -139,7 +200,7 @@ func New(t testing.TB, o Options, mods ...core.Module) *Harness {
 		newClock = clocktest.NewHost
 	}
 	h := &Harness{T: t, Clock: newClock(startOf(o)), Layout: lay, Logs: &logtest.Sink{}, Proc: NewFakeProc(),
-		Claude: NewFakeClaude("2.1.330"), o: o, mods: mods}
+		Claude: NewFakeClaude("2.1.350"), o: o, mods: mods}
 	if !o.NoKeeper {
 		h.Keeper = NewFakeKeeper(t)
 	}
@@ -151,15 +212,28 @@ func (h *Harness) start() {
 	h.T.Helper()
 	mods := h.mods
 	if h.o.Folders != nil {
-		h.list = &folderList{folders: append([]string{core.EntryFolder}, h.o.Folders...)}
+		h.list = &folderList{folders: append([]string{core.EntryFolder}, h.o.Folders...), off: h.o.Disabled}
 		mods = append([]core.Module{h.list},
 			mods...)
 	}
-	opts := core.Options{Layout: h.Layout, Version: h.o.Version, Reader: h.o.Reader, Host: h.o.Host, Env: h.o.Env, AsRoot: func() bool { return h.o.AsRoot }, PluginProtocol: h.o.PluginProtocol,
-		Clock: h.Clock, Log: logx.New(h.Logs, h.Clock, nil, "warden"), Proc: h.Proc, InlineWorkers: true,
-		KeeperPID: h.o.KeeperPID, Socket: h.o.Socket, UID: os.Getuid(), Settings: h.o.Settings, TimerScale: h.o.TimerScale}
+	h.ext = nil
+	if !slices.ContainsFunc(mods, func(m core.Module) bool { return m.Name() == extensionName }) {
+		h.ext = &extensionModule{}
+		mods = append(slices.Clone(mods), h.ext)
+	}
+	opts := core.Options{Layout: h.Layout, Version: h.o.Version, Reader: h.o.Reader, Host: h.o.Host, Env: h.o.Env, AsRoot: func() bool { return h.o.AsRoot }, PluginProtocol: h.o.PluginProtocol, WaysOut: h.o.WaysOut,
+		Clock: h.Clock, Log: logx.New(h.Logs, h.Clock, nil, "warden"), Proc: h.Proc, InlineWorkers: true, InlineTakes: h.o.WorkerTakes,
+		KeeperPID: h.o.KeeperPID, Socket: h.o.Socket, Passed: h.o.Passed, BeforeSocket: h.o.BeforeSocket, UID: os.Getuid(), Settings: h.o.Settings, TimerScale: h.o.TimerScale,
+		Told: func(module string, c facts.Change) {
+			if c.Service.Kind == ipc.KindExtension {
+				h.told = append(h.told, module+": "+c.Fact.String())
+			}
+		}}
 	if h.Keeper != nil {
 		opts.KeeperLink = h.Keeper
+	}
+	if h.o.Holder != nil {
+		opts.ServerHolder = h.o.Holder
 	}
 	w, err := core.New(opts, mods...)
 	if err != nil {
@@ -183,6 +257,24 @@ func (h *Harness) start() {
 func (h *Harness) Restart() {
 	h.T.Helper()
 	h.W.Close()
+	h.start()
+}
+
+// RestartAs is Restart with a warden of another version, as in an update that runs the
+// services on.
+func (h *Harness) RestartAs(version string) {
+	h.T.Helper()
+	h.o.Version = version
+	h.Restart()
+}
+
+// RestartKeeper ends the warden and the keeper and starts both again, as after
+// a reboot or once the keeper has replaced itself: no service runs, and the
+// keeper holds the specs of before.
+func (h *Harness) RestartKeeper() {
+	h.T.Helper()
+	h.W.Close()
+	h.Keeper.StartAgain()
 	h.start()
 }
 
@@ -226,11 +318,11 @@ func (h *Harness) AdvanceTo(end time.Time) {
 // Call sends a request as caller and settles; it returns the response.
 func (h *Harness) Call(c core.Caller, tty bool, op string, args any) api.Response {
 	h.T.Helper()
-	req, err := api.NewRequest(op, "", args)
+	req, err := api.NewRequest(op, h.CID, args)
 	if err != nil {
 		h.T.Fatal(err)
 	}
-	if c.Class == decl.Hook || c.Class == decl.ToolProcess {
+	if c.Class == decl.Hook || c.Class == decl.ToolProcess || c.Hand {
 		req.PV = api.PluginProtocol
 	}
 	req.TTY = tty
@@ -249,6 +341,23 @@ func (h *Harness) Call(c core.Caller, tty bool, op string, args any) api.Respons
 
 // Terminal is a terminal command's caller.
 func Terminal() core.Caller { return core.Caller{Class: decl.Terminal, PID: 4000, UID: os.Getuid()} }
+
+// AllowUnattended turns actions.unattended on, as a hand edit of the host's
+// settings file read by the module of c would.
+func (h *Harness) AllowUnattended(c core.Core) {
+	h.T.Helper()
+	path := h.Layout.HostSettings()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		h.T.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("schema = 2\n[actions]\nunattended = true\n"), 0o600); err != nil {
+		h.T.Fatal(err)
+	}
+	if _, err := c.SettingsFiles().Reload(); err != nil {
+		h.T.Fatal(err)
+	}
+	h.Settle()
+}
 
 // Other is a command run by a session, or anything else.
 func Other() core.Caller { return core.Caller{Class: decl.Other, PID: 4001, UID: os.Getuid()} }
@@ -269,6 +378,13 @@ func HandHookOf(session, event string) core.Caller {
 	return core.Caller{Class: decl.Other, PID: 4004, UID: os.Getuid(), Session: session, Event: event, Hand: true}
 }
 
+// HandToolOf is the tool process of the session named session that the user
+// opened by hand, whose Claude Code process runs in dir; "" when that could not
+// be read.
+func HandToolOf(session, dir string) core.Caller {
+	return core.Caller{Class: decl.Other, PID: 4005, UID: os.Getuid(), Session: session, Dir: dir, Hand: true}
+}
+
 // Tool calls a session tool as the tool process of a session in
 // folder.
 func (h *Harness) Tool(folder, session, tool string, args any) api.Response {
@@ -278,6 +394,19 @@ func (h *Harness) Tool(folder, session, tool string, args any) api.Response {
 		h.T.Fatal(err)
 	}
 	return h.Call(ToolOf(folder, session), false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: tool, Args: raw})
+}
+
+// Confirm confirms a change as a session of the entry does: the hook puts the change's
+// text into the call, the user says yes, and the call runs with it.
+func (h *Harness) Confirm(session, id string) api.Response {
+	h.T.Helper()
+	args := change.ConfirmArgs{ID: id}
+	if r := h.Call(HookOf(core.EntryFolder, session, "ChangesConfirm"), false, coredecl.OpQuestion, change.IDArgs{ID: id}); r.OK {
+		var q change.QuestionReply
+		h.Decode(r, &q)
+		args.Summary, args.Details = q.Summary, q.Details
+	}
+	return h.Tool(core.EntryFolder, session, coredecl.ToolConfirm, args)
 }
 
 // Signal sends a hook signal from a session in folder.
@@ -301,6 +430,13 @@ func (h *Harness) Signal(folder, session, event string, payload any) {
 // error response.
 func (h *Harness) Decode(r api.Response, v any) {
 	h.T.Helper()
+	if _, text := v.(*string); r.Reply != nil && !text { // a tool's text: the reply it was laid out from
+		b, err := json.Marshal(r.Reply)
+		if err != nil {
+			h.T.Fatal(err)
+		}
+		r.Data = b
+	}
 	if err := r.DecodeData(v); err != nil {
 		h.T.Fatalf("response: %v", err)
 	}
@@ -331,6 +467,7 @@ func (h *Harness) EventsOf(code string) []events.Event {
 // folders known and enabled, as the folders module will.
 type folderList struct {
 	folders []string
+	off     []string
 	c       core.Core
 }
 
@@ -339,7 +476,7 @@ func (f *folderList) Declare(d *decl.Decl) {}
 func (f *folderList) Start(c core.Core) error {
 	f.c = c
 	for _, folder := range f.folders {
-		c.Publish(facts.SetEnabled(folder, true))
+		c.Publish(facts.SetEnabled(folder, !slices.Contains(f.off, folder)))
 	}
 	return nil
 }
@@ -347,5 +484,11 @@ func (f *folderList) Start(c core.Core) error {
 // SetEnabled makes a folder enabled or disabled, as the folders module does.
 func (h *Harness) SetEnabled(folder string, enabled bool) {
 	h.list.c.Publish(facts.SetEnabled(folder, enabled))
+	h.Settle()
+}
+
+// RemoveFolder takes a folder off the list, as the folders module does.
+func (h *Harness) RemoveFolder(folder string) {
+	h.list.c.Publish(facts.RemoveFolder(folder))
 	h.Settle()
 }

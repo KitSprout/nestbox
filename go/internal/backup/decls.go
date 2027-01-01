@@ -7,17 +7,12 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/schedule"
 	"nestbox/internal/settings"
 )
 
 // Name is the module's name; its tables are prefixed with it.
 const Name = "backup"
-
-// Fixed values.
-const (
-	// notSet is what status shows for a destination that is not set.
-	notSet = "not set"
-)
 
 // Settings keys.
 var (
@@ -33,7 +28,7 @@ var (
 		settings.Example(`""`, "Stop making backups."))
 	keySchedule = settings.String("backup.schedule", "03:30", decl.Host,
 		settings.Confirm(decl.AtOnce),
-		settings.Valid(func(s string) error { _, _, err := parseSchedule(s); return err }),
+		settings.Valid(func(s string) error { _, err := schedule.ReadTime(s); return err }),
 		settings.Doc("The daily backup time, HH:MM in the host's local time."),
 		settings.Takes("a time of day, HH:MM"),
 		settings.Details("A run missed while the host was off is made up for."),
@@ -52,7 +47,12 @@ var (
 	keyExclude = settings.Bool("folder.backup.exclude", false, decl.Folder,
 		settings.Confirm(decl.AtOnce),
 		settings.Doc("Leave the folder out of backups and summaries; its sessions are still listed."),
+		settings.Details("It holds for all that ran at the folder's path, also once the folder is removed, until one is added there again."),
 		settings.Example("true", "Leave a folder out of the backups."))
+	keyEntryExclude = settings.Bool("entry.backup.exclude", false, decl.Entry,
+		settings.Confirm(decl.AtOnce),
+		settings.Doc("As folder.backup.exclude, for the entry."),
+		settings.Example("true", "Leave the entry's sessions out of the backups."))
 )
 
 // Event codes.
@@ -68,23 +68,14 @@ var (
 
 // Operation names; the tools have the same names.
 const (
-	OpBackup    = "backup"
-	OpBackupNow = "backup_now"
-	OpRestore   = "restore"
+	OpBackup    = "backup_show"
+	OpBackupNow = "backup_run"
 	// KindRestore is the change kind of a restore.
-	KindRestore = "restore"
+	KindRestore = "backup_restore"
 )
 
 // NoArgs are the arguments of the operations that take none.
 type NoArgs struct{}
-
-// RestoreArgs name what is restored: one session by address or id, or
-// one folder by short name; To restores under another path.
-type RestoreArgs struct {
-	AddressOrID string `json:"address_or_id,omitempty"`
-	Folder      string `json:"folder,omitempty"`
-	To          string `json:"to,omitempty"`
-}
 
 var migrations = []decl.Migration{
 	{Version: 1, SQL: `
@@ -102,6 +93,13 @@ CREATE TABLE backup_runs (
 	message TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX backup_runs_at ON backup_runs (at);`},
+	{Version: 2, SQL: `
+CREATE TABLE backup_state (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	destination TEXT NOT NULL,
+	schedule TEXT NOT NULL,
+	set_at INTEGER NOT NULL
+);`},
 }
 
 var limits = []decl.Limit{
@@ -114,58 +112,63 @@ var limits = []decl.Limit{
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("backup", "Backups of sessions and folders.")
-	d.Key(keyDestination, keySchedule, keyKeepCount, keyKeepAge, keyExclude)
+	d.Key(keyDestination, keySchedule, keyKeepCount, keyKeepAge, keyExclude, keyEntryExclude)
 	d.Code(codeUnusable, codeRetentionFailed)
+	d.Format(decl.Format{Name: "session_backup", Label: "the backups of session records", Where: "the manifests under the folder that backup.destination names",
+		Writes: manifestSchema, Reads: manifestSchema})
+	d.ChangeKind(decl.ChangeKind{Name: KindRestore, Content: RestoreContent{}, Rule: "one of session and folder", Session: true,
+		Doc:     "Restores a session or a folder from the backups, to its place or under another path.",
+		Instead: "a file that was replaced is kept beside the restored one"})
 	d.Op(
 		decl.Op{Name: OpBackup, Kind: decl.Query, Args: NoArgs{}, Reply: StateReply{},
 			Doc: "Show the backup destination, schedule, retention and the last run."},
-		decl.Op{Name: OpBackupNow, Kind: decl.Action, Args: NoArgs{}, Reply: RunReply{},
+		decl.Op{Name: OpBackupNow, Kind: decl.Action, Unattended: true, Args: NoArgs{}, Reply: RunReply{},
 			Doc: "Run a backup now, without confirmation; a session's call answers once it started."},
-		decl.Op{Name: OpRestore, Kind: decl.Change, Args: RestoreArgs{}, Reply: change.Proposed{},
-			Doc: "Propose restoring a session or a folder from the backups, to its place or under another path."},
 	)
 	d.Tool(
-		decl.Tool{Name: OpBackupNow, Op: OpBackupNow, Confirm: decl.NoConfirm, Group: "backup",
+		decl.Tool{Name: OpBackupNow, Op: OpBackupNow, Command: "backup run", Confirm: decl.NoConfirm, Group: "backup",
 			Schema:      json.RawMessage(`{"type":"object","properties":{}}`),
 			Description: "Run a backup of the sessions' records now; nestbox backup shows its result."},
 	)
 	d.Command(
-		decl.Command{Name: "backup", JSON: StateReply{}, Brief: "show the backup state",
+		decl.Command{Name: "backup", JSON: StateReply{}, Schema: 3, Verbose: stateVerbose, Brief: "show the backup state",
 			Examples: []decl.Example{
 				{Line: "nestbox backup", Doc: "See where backups go, when the next one runs and how the last one went."},
 			},
 			Details: "A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files " +
 				"of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run " +
-				"missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out.\n\n" +
+				"missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out, `entry.backup.exclude` the entry.\n\n" +
 				"A run copies what changed and refers to earlier runs for the rest, so leave the run folders to nestbox: " +
 				"it deletes the old ones itself.",
 			Synopsis: "nestbox backup", Kind: decl.CommandQuery, Op: OpBackup,
 			Group: "backup", Render: renderState,
 			Help: "Show the backup state: the destination, the schedule, the retention and the last run."},
-		decl.Command{Name: "backup run", Brief: "back up now",
+		decl.Command{Name: "backup run", JSON: RunReply{}, Schema: 2, TextOfReply: true, Brief: "back up now",
 			Examples: []decl.Example{
 				{Line: "nestbox backup run", Doc: "Back up now, outside the daily schedule."},
 			},
+			Details:  "While a new nestbox is on trial or being switched to, the backup begins once that has ended.",
 			Synopsis: "nestbox backup run", Kind: decl.CommandAction, Op: OpBackupNow,
-			Group: "backup", Render: renderState,
+			Group: "backup", Render: renderRun,
 			Help: "Run a backup now, without confirmation; nestbox backup shows its result."},
-		decl.Command{Name: "backup restore", Brief: "restore a backup",
+		decl.Command{Name: "backup restore", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "restore a backup",
 			Examples: []decl.Example{
-				{Line: "nestbox backup restore studio/notes/3", Doc: "Put one session's transcript back in its original place."},
+				{Line: "nestbox backup restore notes/3", Doc: "Put one session's transcript back in its original place."},
 				{Line: "nestbox backup restore --folder notes --to ~/restored", Doc: "Write a folder's sessions and memory under another path and leave the originals alone."},
 			},
-			Details: "The newest intact copy of each file is used, and the question says how many files are written and how " +
-				"many of them replace one. A session in progress is not restored in place; use `--to` for it.\n\n" +
+			Details: "The newest intact copy of each file is used, and the question says how many files are written and names " +
+				"those that are replaced, ten of them at most. One that changes before the yes is not written over: nothing is " +
+				"restored then. A session in progress is not restored in place; use `--to` for it.\n\n" +
 				"`nestbox changes revert` does not undo a restore; the renamed files are the way back.",
 			Synopsis: "nestbox backup restore <address-or-id> | --folder <name> [--to <path>]",
-			Kind:     decl.CommandChange, Op: OpRestore, Group: "backup",
+			Kind:     decl.CommandChange, Op: KindRestore, Group: "backup", ArgFields: map[string]string{"address-or-id": "session"},
 			Help: "Restore a session, or with --folder a folder, from the backups after confirmation; files in " +
 				"the way keep their content under their name with .pre-restore-<time> added, never overwritten.",
 			Flags: []decl.Flag{
 				{Name: "folder", Value: "name", Doc: "restore this folder's sessions and memory"},
 				{Name: "to", Value: "path", Doc: "restore under this absolute path instead of the original place"}}},
 	)
-	d.Table("backup_runs")
+	d.Table("backup_runs", "backup_state")
 	d.Migration(migrations...)
 	d.Limit(limits...)
 }

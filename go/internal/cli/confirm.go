@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -17,9 +19,14 @@ import (
 // unless the answer is yes.
 func created(r *console.Run, p proposed) int {
 	if !p.Ask {
-		describe(r, p)
-		r.Say("To confirm it, run: nestbox changes confirm %s", p.ID)
-		return api.ExitOK
+		r.State(p.Statement)
+		line := "To confirm it, run: nestbox changes confirm " + p.ID
+		r.Say("%s", line)
+		return endedAs(r, p.raw, line)
+	}
+	if p.Yes {
+		r.State(p.Statement)
+		return sendConfirm(r, p)
 	}
 	return ask(r, p, true)
 }
@@ -27,11 +34,14 @@ func created(r *console.Run, p proposed) int {
 // appliedAtOnce tells a change that needed no confirmation in one line:
 // what is true now, as its kind says it.
 func appliedAtOnce(r *console.Run, p proposed) int {
-	if p.State == "applied" {
-		r.Say("%s", appliedLine(p.Outcome))
-		return api.ExitOK
+	line := appliedLine(p.Outcome)
+	if p.State != "applied" && p.Outcome == "" {
+		line = fmt.Sprintf("%s is %s; run 'nestbox changes show %s' to follow it.", p.ID, p.State, p.ID)
 	}
-	r.Say("%s is %s; run 'nestbox changes show %s' to follow it.", p.ID, p.State, p.ID)
+	if r.JSON {
+		return r.Changed(line, p.raw)
+	}
+	r.Say("%s", line)
 	return api.ExitOK
 }
 
@@ -50,13 +60,8 @@ type idArgs struct {
 }
 
 type confirmArgs struct {
-	ID string `json:"id"`
-}
-
-// describe prints a change's description; a line wrapped at the window
-// continues under its own text, two cells in.
-func describe(r *console.Run, p proposed) {
-	r.Prose().Line(0, 2, strings.TrimRight(p.Description, "\n"))
+	ID  string `json:"id"`
+	Yes bool   `json:"yes,omitempty"`
 }
 
 // confirmCommand is nestbox changes confirm <id>: the warden shows the
@@ -74,8 +79,9 @@ func confirmCommand(r *console.Run, _ console.Command, id string) int {
 	var p proposed
 	if err := resp.DecodeData(&p); err != nil || p.Statement == "" {
 		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
-			Message: "The warden showed the change without its statement."})
+			Message: "nestbox showed the change without its statement."})
 	}
+	p.raw = resp.Data
 	return ask(r, p, false)
 }
 
@@ -89,7 +95,7 @@ func ask(r *console.Run, p proposed, own bool) int {
 	r.Hear()
 	lines := strings.Split(strings.TrimRight(p.Statement, "\n"), "\n")
 	if !own && p.Source != "" {
-		source := p.Source
+		source := r.Out.Address(p.Source)
 		if source == "terminal" {
 			source = "the terminal"
 		}
@@ -106,11 +112,12 @@ func ask(r *console.Run, p proposed, own bool) int {
 		// A statement that is itself a question of one line is asked as it is.
 		r.Prose().Question(lines[0])
 	} else {
-		// A statement of several lines (a diff, a note), or one that is not
-		// a question, is read first; the question is a line of its own.
-		for _, l := range lines {
-			r.Prose().Line(0, 2, l)
+		// A statement of several lines, or one that is not a question, is read
+		// first; the question is a line of its own.
+		if s, asks := strings.CutSuffix(lines[0], "?"); asks {
+			lines[0] = s + "."
 		}
+		r.State(strings.Join(lines, "\n"))
 		r.Prose().Question(textfmt.Continue)
 	}
 	line, ok := r.ReadLine()
@@ -121,11 +128,40 @@ func ask(r *console.Run, p proposed, own bool) int {
 		if own {
 			return cancelOwn(r, p)
 		}
-		r.Say("The change is still pending.")
-		return api.ExitOK
+		still := "Not confirmed; the change is still pending. To refuse it: nestbox changes reject " + p.ID
+		r.Say("%s", still)
+		return endedAs(r, p.raw, still)
 	}
 	return sendConfirm(r, p)
 }
+
+// endedAs gives --json its answer for a change that was not applied and did not
+// fail; the line was told already.
+func endedAs(r *console.Run, reply json.RawMessage, line string) int {
+	if !r.JSON {
+		return api.ExitOK
+	}
+	return r.Changed(line, reply)
+}
+
+// notSo tells that a change did not become what was asked, or that it is not
+// known: lines on standard error, and the error object with --json.
+func notSo(r *console.Run, code string, lines ...string) int {
+	for _, l := range lines {
+		r.Say("%s", l)
+	}
+	if r.JSON {
+		r.EmitError(&api.Error{Code: code, Exit: api.ExitError, Message: strings.Join(lines, "\n")})
+	}
+	return api.ExitError
+}
+
+// The codes of a change's end that was not the one asked for.
+const (
+	codeChangeStays = "change_not_cancelled"
+	codeNotApplied  = "change_not_applied"
+	codeNotKnown    = "change_outcome_unknown"
+)
 
 // cancelOwn rejects the change the command made. It is told as cancelled
 // only once it is sure: the rejection answered, or its reply lost and the
@@ -154,40 +190,39 @@ func cancelOwn(r *console.Run, p proposed) int {
 	var s stateReply
 	_ = resp.DecodeData(&s)
 	if s.State != "rejected" {
-		r.Say("Change %s was not cancelled.", p.ID)
-		r.Say("%s", stateLine(s, r.Zone))
-		return api.ExitError
+		return notSo(r, codeChangeStays, "Change "+p.ID+" was not cancelled.", stateLine(s, r.Zone))
 	}
-	r.Say("%s", r.Cancelled())
-	return api.ExitOK
+	return nowCancelled(r, resp.Data)
+}
+
+func nowCancelled(r *console.Run, reply json.RawMessage) int {
+	line := r.Cancelled()
+	r.Say("%s", line)
+	return endedAs(r, reply, line)
 }
 
 // cancelUnknown follows a rejection whose reply was lost: the change's
 // state, read only.
 func cancelUnknown(r *console.Run, p proposed) int {
-	s, ok := lookup(r, p.ID)
+	s, resp, ok := lookup(r, p.ID)
 	switch {
 	case ok && s.State == "rejected":
-		r.Say("%s", r.Cancelled())
-		return api.ExitOK
+		return nowCancelled(r, resp.Data)
 	case !ok || s.State == "pending":
-		r.Say("Not known whether %s was cancelled; run 'nestbox changes show %s' to see its state.", p.ID, p.ID)
-		return api.ExitError
+		return notSo(r, codeNotKnown, fmt.Sprintf("Not known whether %s was cancelled; run 'nestbox changes show %s' to see its state.", p.ID, p.ID))
 	}
-	r.Say("Change %s was not cancelled.", p.ID)
-	r.Say("%s", stateLine(s, r.Zone))
-	return api.ExitError
+	return notSo(r, codeChangeStays, "Change "+p.ID+" was not cancelled.", stateLine(s, r.Zone))
 }
 
 // sendConfirm sends the confirmation once the answer was yes and waits for
 // the warden's answer.
 func sendConfirm(r *console.Run, p proposed) int {
-	resp, err := r.Call(opConfirm, confirmArgs{ID: p.ID})
+	resp, err := r.Call(opConfirm, confirmArgs{ID: p.ID, Yes: p.Yes})
 	if err != nil {
 		var e *api.Error
 		if errors.As(err, &e) {
 			exit := r.PrintError(e)
-			r.Say("The confirmation did not reach the warden; change %s is still pending. Run nestbox changes confirm %s.",
+			r.Say("The confirmation did not reach nestbox; change %s is still pending. Run nestbox changes confirm %s.",
 				p.ID, p.ID)
 			return exit
 		}
@@ -200,7 +235,7 @@ func sendConfirm(r *console.Run, p proposed) int {
 	var s stateReply
 	if err := resp.DecodeData(&s); err != nil {
 		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
-			Message: "The warden's answer could not be read."})
+			Message: "nestbox's answer could not be read."})
 	}
 	return finishConfirmed(r, s, resp)
 }
@@ -210,29 +245,29 @@ func sendConfirm(r *console.Run, p proposed) int {
 // or the wait is over; one still applying then is not a failure: the line
 // says how to look.
 func finishConfirmed(r *console.Run, s stateReply, resp api.Response) int {
-	if s.State == "applying" {
+	if s.State == "applying" && !s.Stuck {
 		s, resp = followApply(r, s, resp)
 	}
 	code := api.ExitError
 	if s.State == "applied" || s.State == "applying" {
 		code = api.ExitOK
 	}
-	if r.JSON {
-		if r.PrintJSON(resp.Data) != api.ExitOK {
-			return api.ExitError
-		}
-		return code
-	}
+	line := stateLine(s, r.Zone)
 	switch {
 	case s.State == "applied":
-		r.Say("%s", appliedLine(s.Outcome))
+		line = appliedLine(s.Outcome)
 	case s.State == "applying" && s.Outcome != "":
-		r.Say("%s", s.Outcome)
+		line = s.Outcome
 	case s.State == "applying":
-		r.Say("%s is still being applied; run 'nestbox changes show %s' to follow it.", s.ID, s.ID)
-	default:
-		r.Say("%s", stateLine(s, r.Zone))
+		line = fmt.Sprintf("%s is still being applied; run 'nestbox changes show %s' to follow it.", s.ID, s.ID)
 	}
+	switch {
+	case code != api.ExitOK:
+		return notSo(r, codeNotApplied, line)
+	case r.JSON:
+		return r.Changed(strings.ReplaceAll(line, "\n", " "), resp.Data)
+	}
+	r.Say("%s", line)
 	return code
 }
 
@@ -247,8 +282,8 @@ func appliedLine(outcome string) string {
 }
 
 // followApply reads a confirmed change's state, read only and printing
-// nothing, until it is no longer applying or applyFollowWait has passed; it
-// returns the last state read.
+// nothing, until it is no longer applying, waits for a change that only the user
+// can end, or applyFollowWait has passed; it returns the last state read.
 func followApply(r *console.Run, s stateReply, resp api.Response) (stateReply, api.Response) {
 	wait := applyFollowWait
 	if r.Env.FollowScale > 0 {
@@ -257,12 +292,12 @@ func followApply(r *console.Run, s stateReply, resp api.Response) (stateReply, a
 	ctx, cancel := clock.WithTimeout(context.Background(), r.Env.Clock, wait)
 	defer cancel()
 	for clock.Sleep(ctx, r.Env.Clock, applyFollowPoll) == nil {
-		next, nresp, ok := lookupResp(r, s.ID)
+		next, nresp, ok := lookup(r, s.ID)
 		if !ok {
 			continue
 		}
 		s, resp = next, nresp
-		if s.State != "applying" {
+		if s.State != "applying" || s.Stuck {
 			break
 		}
 	}
@@ -274,27 +309,21 @@ func followApply(r *console.Run, s stateReply, resp api.Response) (stateReply, a
 // may be the confirmation still on its way, so it and no answer are an
 // unknown result.
 func confirmUnknown(r *console.Run, p proposed) int {
-	s, ok := lookup(r, p.ID)
+	s, resp, ok := lookup(r, p.ID)
 	if !ok || s.State == "pending" {
-		r.Say("Not known whether %s was applied; run 'nestbox changes show %s' to see its state.", p.ID, p.ID)
-		return api.ExitError
+		return notSo(r, codeNotKnown, fmt.Sprintf("Not known whether %s was applied; run 'nestbox changes show %s' to see its state.", p.ID, p.ID))
 	}
-	r.Say("%s", stateLine(s, r.Zone))
-	if s.State == "applied" {
-		return api.ExitOK
+	line := stateLine(s, r.Zone)
+	if s.State != "applied" {
+		return notSo(r, codeNotApplied, line)
 	}
-	return api.ExitError
+	r.Say("%s", line)
+	return endedAs(r, resp.Data, line)
 }
 
-// lookup reads a change's state, printing nothing; false when it could not
-// be read.
-func lookup(r *console.Run, id string) (stateReply, bool) {
-	s, _, ok := lookupResp(r, id)
-	return s, ok
-}
-
-// lookupResp is lookup with the warden's answer as well.
-func lookupResp(r *console.Run, id string) (stateReply, api.Response, bool) {
+// lookup reads a change's state, printing nothing, and gives the warden's answer as
+// well; false when it could not be read.
+func lookup(r *console.Run, id string) (stateReply, api.Response, bool) {
 	resp, err := r.Call(opStatus, idArgs{ID: id})
 	var s stateReply
 	if err != nil || !resp.OK || resp.DecodeData(&s) != nil || s.State == "" {

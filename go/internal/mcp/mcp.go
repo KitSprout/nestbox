@@ -1,8 +1,8 @@
 // Package mcp is `nestbox mcp`, the tool process Claude Code starts under a
 // service's session: a JSON-RPC 2.0 server on standard input and output,
-// written by hand. It lists the session tools from the declarations
-// compiled into the executable, by the session's role, and relays each
-// call to the warden on the local socket.
+// written by hand. It lists the session tools the warden gives it, or while
+// there is none those of the declarations compiled into the executable, by the
+// session's role, and relays each call to the warden on the local socket.
 //
 // Claude Code does not retry a tool process that failed for 15 minutes, in
 // any session of the same configuration folder, so this process never
@@ -26,7 +26,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extrun"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 )
@@ -35,16 +35,13 @@ import (
 type Env struct {
 	Decls   []*decl.Decl // every declaration of the program
 	Layout  layout.Layout
-	Role    string // NESTBOX_ROLE: RoleEntry or RoleFolder
+	Role    string // NESTBOX_ROLE: RoleEntry, RoleFolder, or RoleHand where it is not set
 	Version string // nestbox's version, for the handshake
 	Clock   clock.Clock
 	Stdin   io.Reader
 	Stdout  io.Writer
 	Stderr  io.Writer // nil: discarded
 	PID     int       // this process, for the trace
-	// Folders are the short names of the listed folders, for the commands of
-	// extensions that take one; nil: not known.
-	Folders func() []string
 }
 
 // protocolVersions are the MCP versions this server knows, oldest first: the
@@ -91,11 +88,21 @@ func Run(ctx context.Context, env Env) (code int) {
 		}
 		code = 0
 	}()
-	s := &server{env: env, errw: errw, relay: relay{lay: env.Layout, clk: env.Clock}, tools: toolsFor(env.Decls, env.Role),
+	s := &server{env: env, errw: errw, relay: relay{lay: env.Layout, clk: env.Clock}, tools: decl.ToolsAt(env.Decls, placeOf(env.Role)),
 		running: map[string]context.CancelFunc{}}
 	watching, stop := context.WithCancel(ctx)
 	defer stop()
-	go s.watch(watching)
+	first := make(chan struct{})
+	go s.follow(watching, first)
+	t := env.Clock.NewTimer(firstListWait)
+	select {
+	case <-first:
+	case <-t.C():
+	}
+	t.Stop()
+	s.toolsMu.Lock()
+	s.given = true
+	s.toolsMu.Unlock()
 
 	lines := make(chan []byte)
 	ended := make(chan struct{})
@@ -105,7 +112,7 @@ func Run(ctx context.Context, env Env) (code int) {
 		select {
 		case line, ok := <-lines:
 			if !ok {
-				t := s.env.Clock.AfterFunc(extension.StopGrace, s.endAll)
+				t := s.env.Clock.AfterFunc(extrun.StopGrace, s.endAll)
 				defer t.Stop()
 				s.wg.Wait()
 				return 0
@@ -117,7 +124,7 @@ func Run(ctx context.Context, env Env) (code int) {
 			s.endAll()
 			done := make(chan struct{})
 			go func() { s.wg.Wait(); close(done) }()
-			t := s.env.Clock.NewTimer(2 * extension.StopGrace)
+			t := s.env.Clock.NewTimer(2 * extrun.StopGrace)
 			defer t.Stop()
 			select {
 			case <-done:
@@ -132,7 +139,10 @@ type server struct {
 	env   Env
 	errw  io.Writer
 	relay relay
-	tools []listed
+
+	toolsMu sync.Mutex
+	given   bool              // Claude Code may have a list: it is told of another
+	tools   []decl.ListedTool // the warden's last list, before the first the declarations'
 
 	outMu sync.Mutex // replies go out one at a time
 	wg    sync.WaitGroup
@@ -263,7 +273,9 @@ func (s *server) handle(ctx context.Context, line []byte) {
 	case "ping":
 		s.reply(m.ID, struct{}{})
 	case "tools/list":
-		tools, _ := s.list()
+		s.toolsMu.Lock()
+		tools := s.tools
+		s.toolsMu.Unlock()
 		s.reply(m.ID, map[string]any{"tools": tools})
 	case "tools/call":
 		s.wg.Add(1)
@@ -276,8 +288,9 @@ func (s *server) handle(ctx context.Context, line []byte) {
 	}
 }
 
-// call relays one tools/call and answers with the result as text, and with
-// its structured form when the tool has one.
+// call relays one tools/call and answers with the result as text alone: Claude is
+// given the structured form in its place where there is one, at several times the
+// size.
 func (s *server) call(ctx context.Context, m message) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -309,9 +322,6 @@ func (s *server) call(ctx context.Context, m message) {
 		res = s.relay.call(ctx, cid, p.Name, p.Arguments)
 	}
 	out := map[string]any{"content": []map[string]string{{"type": "text", "text": res.text}}, "isError": res.isError}
-	if len(res.structured) > 0 && !res.isError {
-		out["structuredContent"] = res.structured
-	}
 	s.reply(m.ID, out)
 	s.trace(start, cid, p.Name, res)
 }

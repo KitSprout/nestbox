@@ -28,7 +28,7 @@ func TestANewHostIsOneInstallAndOneLoginWithNoFolderDesignated(t *testing.T) {
 	if _, ok := m.rows("")[rowSetupComplete]; !ok {
 		t.Fatalf("setup is not complete: %v", m.rows(""))
 	}
-	contains(t, m.out.String(), "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
+	contains(t, m.out.String(), "nestbox is installed. Its own folder, the entry, is online in the Claude app: Code, Devices, this computer, ")
 	if b, err := os.ReadFile(m.lay.FolderSettings()); err == nil && strings.Contains(string(b), "[[folder]]") {
 		t.Fatalf("install designated a folder:\n%s", b)
 	}
@@ -80,8 +80,13 @@ func TestInstallRunsTheSameStepsInEveryEnvironmentAndReachesItOnlyThroughTheSyst
 // administrator-level boot service.
 type fakePlatform struct{ *sysservice.Fake }
 
+func (p fakePlatform) Stop(ctx context.Context) error                          { return p.Remove(ctx) }
+func (p fakePlatform) Start(ctx context.Context) error                         { return p.Install(ctx, sysservice.Spec{}) }
+func (fakePlatform) Reachable(context.Context) error                           { return nil }
+func (fakePlatform) Supervised() bool                                          { return false }
 func (fakePlatform) Files(sysservice.Spec) []sysservice.File                   { return nil }
 func (fakePlatform) HasBootService() bool                                      { return false }
+func (fakePlatform) BootTodo() string                                          { return "" }
 func (fakePlatform) InstallBootService(context.Context, sysservice.Spec) error { return nil }
 func (fakePlatform) RemoveBootService(context.Context) error                   { return nil }
 func (p fakePlatform) RestartApart(ctx context.Context) error                  { return p.Restart(ctx) }

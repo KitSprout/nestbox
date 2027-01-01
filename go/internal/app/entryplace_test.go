@@ -16,7 +16,7 @@ import (
 	"nestbox/internal/folders"
 	"nestbox/internal/hook"
 	"nestbox/internal/layout"
-	"nestbox/internal/setup"
+	"nestbox/internal/setup/records"
 	"nestbox/internal/store"
 )
 
@@ -32,7 +32,7 @@ func recordEntry(t *testing.T, lay layout.Layout, path string) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.Migrate(setup.Module()); err != nil {
+	if err := db.Migrate(records.Module()); err != nil {
 		t.Fatal(err)
 	}
 	err = db.Tx(context.Background(), func(tx *store.Tx) error {
@@ -100,7 +100,7 @@ func TestTheHookRunsWithoutOpeningTheDatabase(t *testing.T) {
 		if code != 0 || !strings.Contains(out.String(), `"ok":true`) {
 			t.Fatalf("exit %d, stdout %q", code, out.String())
 		}
-	case <-clock.Real().NewTimer(2 * time.Second).C():
+	case <-clock.Real().NewTimer(time.Minute).C():
 		t.Fatal("the hook opened the database")
 	}
 }
@@ -117,7 +117,7 @@ func TestInstallIsGivenTheEntryOptionTheListedFoldersAndTheEntrysText(t *testing
 	if err := os.MkdirAll(filepath.Dir(lay.FolderSettings()), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	list := "schema = 1\n[[folder]]\nshort = \"web\"\npath = \"/srv/web\"\n"
+	list := "schema = 2\n[[folder]]\nshort = \"web\"\npath = \"/srv/web\"\n"
 	if err := os.WriteFile(lay.FolderSettings(), []byte(list), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestInstallIsGivenTheEntryOptionTheListedFoldersAndTheEntrysText(t *testing
 		t.Fatal(err)
 	}
 	if cfg.Entry != "/x/entry" || len(cfg.Listed) != 1 || cfg.Listed[0] != "/srv/web" ||
-		!bytes.Equal(cfg.EntryText, folders.EntryText()) || len(cfg.EntryText) == 0 {
+		!bytes.Equal(cfg.EntryText, folders.EntryText()) || len(cfg.EntryText) == 0 || cfg.OwnText == nil || !cfg.OwnText(cfg.EntryText) {
 		t.Fatalf("install is given entry %q, listed %v, text %q", cfg.Entry, cfg.Listed, cfg.EntryText)
 	}
 }

@@ -76,7 +76,7 @@ func listDecls() []*decl.Decl {
 			Help: "A short view, or the full reply.", JSONArg: "verbose", NoFields: true,
 			Flags: []decl.Flag{{Name: "v", Short: true, Field: "verbose", Doc: "the full reply"}}},
 		decl.Command{Name: "keys", Synopsis: "nestbox keys", Kind: decl.CommandQuery, Op: "things", Group: "t",
-			Help: "An unbounded list.", List: &decl.List{Rows: "things", Columns: cols[:2], Footer: "Close a thing with nestbox things run."}},
+			Help: "An unbounded list.", List: &decl.List{Rows: "things", Columns: cols[:2], Footer: decl.Hint{Text: "Close a thing with {do}.", Command: "things run"}}},
 	)
 	return []*decl.Decl{d}
 }
@@ -256,14 +256,18 @@ func TestARemovedFormAnswersAnErrorAndTheUsageLineOfTheNewFormAndSendsNothing(t 
 		"settings show web":                "nestbox settings [--folder <name>]",
 		"settings --keys":                  "nestbox settings keys",
 		"set backup.keep_count 3":          "nestbox settings set <key> <value>",
-		"claude-set permissions.deny x":    "nestbox settings claude-set",
-		"update --now":                     "nestbox update run",
+		"claude-set permissions.deny x":    "nestbox settings set --claude user|entry|local|shared [--folder <name>] <key path> <operation>",
+		"settings claude-set model sonnet": "nestbox settings set --claude user|entry|local|shared [--folder <name>] <key path> <operation>",
+		"settings set model sonnet --user": "nestbox settings set --claude user <key path> <operation>",
+		"settings set --entry model x":     "nestbox settings set --claude entry <key path> <operation>",
+		"settings set a --shared --json":   "nestbox settings set --claude shared --folder <name> <key path> <operation>",
+		"update --now":                     "nestbox update",
 		"update --mode off":                "nestbox settings set update.claude auto|off",
 		"backup --now":                     "nestbox backup run",
 		"restore chg-1":                    "nestbox backup restore",
 		"login status":                     "nestbox login",
 		"context cse_a --json":             "nestbox sessions <address-or-id>",
-		"update --json --now":              "nestbox update run",
+		"update --json --now":              "nestbox update",
 		"changes list --json":              "nestbox changes",
 		"settings show --effective --json": "nestbox settings [--folder <name>]",
 	} {
@@ -271,10 +275,10 @@ func TestARemovedFormAnswersAnErrorAndTheUsageLineOfTheNewFormAndSendsNothing(t 
 		if strings.Contains(args, "--json") {
 			// With --json the one line is the JSON error object.
 			var e struct {
-				Error struct{ Message, Usage string }
+				Error struct{ Message string }
 			}
 			if err := json.Unmarshal([]byte(res.out), &e); err != nil || res.code != api.ExitUsage || res.err != "" ||
-				!strings.Contains(e.Error.Message, "is no longer a command") || !strings.HasPrefix(e.Error.Usage, want) || len(c.reqs) != 0 {
+				!strings.Contains(e.Error.Message, "is no longer a command; usage: "+want) || len(c.reqs) != 0 {
 				t.Errorf("%s: %+v, %d requests", args, res, len(c.reqs))
 			}
 			continue
@@ -288,7 +292,7 @@ func TestARemovedFormAnswersAnErrorAndTheUsageLineOfTheNewFormAndSendsNothing(t 
 		}
 	}
 	// The new forms are not caught by the table.
-	for _, args := range []string{"changes", "update run", "update", "backup run", "settings keys", "logs --folder web"} {
+	for _, args := range []string{"changes", "update", "backup run", "settings keys", "logs --folder web", "settings set --claude user model sonnet", "settings set a -- --user", "settings set a --add --shared"} {
 		if f, ok := movedTo(strings.Fields(args)); ok {
 			t.Errorf("%q is a current form but the table answers %+v", args, f)
 		}

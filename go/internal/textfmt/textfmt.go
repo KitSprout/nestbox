@@ -9,9 +9,11 @@ package textfmt
 
 import (
 	"io"
-	"regexp"
 	"slices"
 	"strings"
+
+	"nestbox/internal/decl"
+	"nestbox/internal/pattern"
 )
 
 // Mode is how text is laid out. The zero value is Plain.
@@ -29,8 +31,12 @@ const (
 const (
 	// DefaultWidth is the width of styled text when neither the terminal nor
 	// COLUMNS gives one.
+	//
+	//nestbox:fixed text_width_default
 	DefaultWidth = 80
 	// WrapMax is the widest line styled prose is wrapped to.
+	//
+	//nestbox:fixed text_wrap_max
 	WrapMax = 100
 	// entryNameMax is the widest name of an entry that keeps its description
 	// on the same line.
@@ -53,6 +59,10 @@ type Out struct {
 	// hints is the stream hint and notice lines go to (standard error);
 	// nil writes them here.
 	hints *Out
+	// toolOf names the tool of a command, for a session; nil at a terminal.
+	toolOf func(command string) string
+	// hosts are the names that this host has and had.
+	hosts []string
 	// wrote says this stream has printed a line; hinted that a hint line
 	// followed it.
 	wrote, hinted bool
@@ -81,6 +91,23 @@ func (o *Out) Hint(text string) {
 	}
 	o.hinted = true
 	h.prose("", 0, 2, text)
+}
+
+// ForSession makes the declared hints name tools: toolOf gives the one that does
+// what a command does, "" for none.
+func (o *Out) ForSession(toolOf func(command string) string) { o.toolOf = toolOf }
+
+// Do writes a declared hint for the reader at hand.
+func (o *Out) Do(h decl.Hint) {
+	line := ""
+	for at := &h; at != nil; at = at.Or {
+		tool := ""
+		if o.toolOf != nil {
+			tool = o.toolOf(at.Command)
+		}
+		line += at.Line(tool)
+	}
+	o.Hint(line)
 }
 
 // Notice writes a line that is not the answer, such as an empty list's
@@ -135,12 +162,12 @@ func (o *Out) Line(indent, hang int, text string) { o.prose("", indent, hang, te
 
 // endsInHint is a sentence's last part naming a command to run for a
 // purpose.
-var endsInHint = regexp.MustCompile(`(^|; )[Rr]un '[^']+' to [^;']*$`)
+var endsInHint = pattern.Late(`(^|; )[Rr]un '[^']+' to [^;']*$`)
 
 // EndsInHint says whether a line ends in a hint: its last part, after "; ",
 // is "run '<command>' to <purpose>".
 func EndsInHint(line string) bool {
-	return !strings.Contains(line, "\n") && endsInHint.MatchString(strings.TrimSpace(line))
+	return !strings.Contains(line, "\n") && endsInHint().MatchString(strings.TrimSpace(line))
 }
 
 // Detail is Line in dim.
@@ -192,6 +219,10 @@ func (o *Out) emphasisedAt(style, pad, text string) {
 // Verbatim writes text that must be read in full (a JSON document, a log
 // line): never wrapped, never cut.
 func (o *Out) Verbatim(text string) {
+	if o.toolOf != nil { // a session takes it on as it is
+		o.raw(strings.TrimSuffix(text, "\n"))
+		return
+	}
 	for _, l := range lines(text) {
 		o.raw(l)
 	}
@@ -274,14 +305,35 @@ func (o *Out) GridSentence(header []string, rows [][]string, sentence int, keys 
 // stays one line. The other columns are laid out as GridWhole does, the
 // sentence columns taking only their heading's width while they do.
 func (o *Out) GridSentences(header []string, rows [][]string, keys, texts, whole, sentences []int) {
+	o.grid(header, rows, nil, keys, texts, whole, sentences)
+}
+
+// GridNotes is GridSentence with sentences below each row, those of notes at its index.
+func (o *Out) GridNotes(header []string, rows, notes [][]string, sentence int, keys ...int) {
+	o.grid(header, rows, notes, keys, nil, nil, []int{sentence})
+}
+
+func (o *Out) grid(header []string, rows, notes [][]string, keys, texts, whole, sentences []int) {
+	below := func(n int) { // of the nth line of the table, the header being the first
+		if n > 0 && n <= len(notes) {
+			for _, s := range notes[n-1] {
+				if o.mode == Styled { // wrapped at the window, a quoted command whole
+					o.hangingAt(sentenceIndent, sentenceIndent+sentenceHang, s)
+				} else {
+					o.Line(sentenceIndent, sentenceIndent+sentenceHang, s)
+				}
+			}
+		}
+	}
 	all := make([][]string, 0, len(rows)+1)
 	all = append(all, cells(header, false))
 	for _, r := range rows {
 		all = append(all, cells(r, true))
 	}
 	if o.mode != Styled {
-		for _, r := range all {
+		for n, r := range all {
 			o.raw(strings.TrimRight(strings.Join(r, gap), " "))
+			below(n)
 		}
 		return
 	}
@@ -332,6 +384,7 @@ func (o *Out) GridSentences(header []string, rows [][]string, keys, texts, whole
 	for n, r := range all {
 		if len(under[n]) == 0 {
 			o.gridRow(n == 0, r, widths)
+			below(n)
 			continue
 		}
 		row := slices.Clone(r)
@@ -342,6 +395,7 @@ func (o *Out) GridSentences(header []string, rows [][]string, keys, texts, whole
 		for _, i := range under[n] {
 			o.hangingAt(sentenceIndent, sentenceIndent+sentenceHang, r[i])
 		}
+		below(n)
 	}
 }
 

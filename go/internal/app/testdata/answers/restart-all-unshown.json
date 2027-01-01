@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "not_read": [],
+  "message": "3 folders will restart when idle. docs and web are busy with sessions of another account, which are not listed. To restart every folder now, which interrupts what runs there: nestbox restart --all --now",
+  "folder": null,
+  "all": true,
+  "folders": 3,
+  "now": false,
+  "waiting": true,
+  "ends_job": false
+}

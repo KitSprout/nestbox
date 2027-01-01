@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"nestbox/internal/setup/records"
 	"nestbox/internal/store"
 )
 
@@ -42,10 +43,10 @@ func (m *host) putRow(name, value string) {
 		m.t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.Migrate(Module()); err != nil {
+	if err := db.Migrate(records.Module()); err != nil {
 		m.t.Fatal(err)
 	}
-	if err := (records{db: db, clk: m.clk}).put(context.Background(), name, value); err != nil {
+	if err := (records.Table{DB: db, Clk: m.clk}).Put(context.Background(), name, value); err != nil {
 		m.t.Fatal(err)
 	}
 }

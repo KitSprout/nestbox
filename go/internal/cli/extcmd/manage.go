@@ -2,7 +2,6 @@ package extcmd
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,8 +9,10 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
-	"nestbox/internal/extension"
-	"nestbox/internal/logx"
+	"nestbox/internal/extform"
+	"nestbox/internal/ipc"
+	"nestbox/internal/manifest"
+	"nestbox/internal/textfmt"
 )
 
 // List lists the installed extensions.
@@ -19,32 +20,107 @@ func List(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
 		return r.Usage(&c, "unknown command %q", c.Name+" "+p.Args[0])
 	}
-	data, err := json.Marshal(extension.ListAll(r.Env.Layout, host(r)))
+	resp, err := r.Call(extform.OpList, extform.ListArgs{Look: true})
 	if err != nil {
-		return failed(r, "The extensions cannot be shown", err)
+		return r.CallFailed(err)
 	}
-	return r.ShowList(c, data)
+	r.Notices(resp)
+	if !resp.OK {
+		if resp.Error != nil {
+			resp.Error = listRefused(resp.Error)
+		}
+		return r.Refused(resp)
+	}
+	code := r.ShowList(c, resp.Data)
+	if r.Verbose && code == api.ExitOK && !r.JSON && !r.Quiet {
+		var l extform.Listing
+		if err := json.Unmarshal(resp.Data, &l); err != nil {
+			return failed(r, "The extensions cannot be shown", err)
+		}
+		services(r, l)
+	}
+	return code
+}
+
+// services shows, under the list, how each background service stands: since
+// when it runs and its last lines, or how its last run ended.
+func services(r *console.Run, l extform.Listing) {
+	o := r.Prose()
+	for _, e := range l.Rows {
+		if e.Inbox != nil && len(e.Inbox.Sender) > 0 {
+			o.Blank()
+			whom := "people elsewhere"
+			if s := e.Inbox.Schemes; len(s) != 1 || s[0].Scheme != manifest.SchemePerson {
+				whom = "targets of its own"
+			}
+			o.Line(0, 0, fmt.Sprintf("%s carries messages to %s and says of each sender: %s", e.Name, whom, manifest.SenderText(e.Inbox.Sender)))
+		}
+		if why := manifest.SkippedText(e.Skipped); why != "" {
+			o.Blank()
+			o.Line(0, 0, e.Name+" goes without "+why)
+		}
+		if h := e.Health; h != nil {
+			o.Blank()
+			said := e.Name + " is being checked"
+			if h.At != nil {
+				said = fmt.Sprintf("%s said at %s: %s", e.Name, textfmt.Time(*h.At, nil), h.State)
+				if h.Message != "" {
+					said += ", " + h.Message
+				}
+			}
+			o.Line(0, 0, said)
+		}
+		s := e.Service
+		if s == nil {
+			continue
+		}
+		o.Blank()
+		switch {
+		case s.State == ipc.StateHeld && s.Reason == extform.HoldNotAllowed:
+			o.Heading(fmt.Sprintf("%s: its background service is held until you allow it; run 'nestbox extensions update %s', which asks", e.Name, e.Name))
+			continue
+		case s.State == ipc.HoldOff: // how it ended is no fault, and what it printed before tells nothing now
+			until := ""
+			if s.LastEnd != nil && !s.LastEnd.Refused() {
+				until = " and ran last until " + textfmt.Time(s.LastEnd.At, nil)
+			}
+			o.Heading(fmt.Sprintf("%s: its background service is off%s; 'nestbox extensions start %s' starts it", e.Name, until, e.Name))
+			continue
+		case s.State == ipc.StateRunning && s.Since != nil:
+			o.Heading(fmt.Sprintf("%s: its background service runs since %s", e.Name, textfmt.Time(*s.Since, nil)))
+		case s.LastEnd != nil:
+			how := "by a signal"
+			switch c := s.LastEnd.ExitCode; {
+			case s.LastEnd.Refused():
+				how = "as its program could not be started"
+			case c != nil:
+				how = fmt.Sprintf("with exit code %d", *c)
+			}
+			o.Heading(fmt.Sprintf("%s: its background service ended at %s %s", e.Name, textfmt.Time(s.LastEnd.At, nil), how))
+		default:
+			state := s.State
+			if why := textfmt.StateReasons[s.Reason]; why != "" {
+				state += ", " + why
+			}
+			o.Heading(fmt.Sprintf("%s: its background service is %s", e.Name, state))
+		}
+		var got extform.ServiceLines
+		if ask(r, extform.OpServiceLines, extform.ServiceArgs{Extension: e.Name}, &got) == nil {
+			for _, line := range got.Lines {
+				o.Line(2, 2, line)
+			}
+		}
+	}
 }
 
 func failed(r *console.Run, what string, err error) int {
 	return r.PrintError(failure("%s: %v.", what, err))
 }
 
-// record records a change of the extensions.
-func record(r *console.Run, op, message, name string, attrs ...any) {
-	const fileBytes = 10 << 20
-	sink, err := logx.OpenFile(r.Env.Layout.InstallLog(), r.Env.Clock, fileBytes)
-	if err != nil {
-		return // the change is made; only its record is missing
-	}
-	defer sink.Close()
-	logx.New(sink, r.Env.Clock, logx.NewLevels(), "extensions").Info(op, message, append([]any{"extension", name}, attrs...)...)
-}
-
 // Add adds an extension: it shows what it is, then the menu of
 // its settings and of what Claude may run, which adds it from its row. A
 // terminal that cannot show the menu asks one yes or no with the defaults.
-// Nothing is written before.
+// Nothing of it is run before.
 func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	if code, ok := r.OneArgument(c, p); !ok {
 		return code
@@ -56,48 +132,42 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	if err != nil {
 		return failed(r, "The current folder cannot be read", err)
 	}
-	src, ok := extension.SourceOf(p.Args[0], r.Env.Layout.Home, dir)
-	if !ok {
-		return r.PrintError(notListed(p.Args[0]))
-	}
-	_, byName := extension.ListAvailable().Find(p.Args[0])
-	var f *extension.Fetched
-	var rep extension.Report
-	if src.Kind == extension.FromGit {
-		if f, rep = fetch(r, src.Address, ""); f == nil {
-			return notInstallable(r, src.Shown(), rep)
-		}
-		defer f.Discard()
-	} else {
-		rep = extension.Check(src.Address, host(r))
-	}
-	if !rep.OK() {
-		return notInstallable(r, r.Home(src.Shown()), rep)
-	}
-	m := rep.Manifest
-	if byName && m.Name != p.Args[0] {
-		return r.PrintError(unusable("%s cannot be installed: the list names it %q and its manifest %q", src.Shown(), p.Args[0], m.Name))
-	}
-	name := m.Name
-	if as := p.Flags["as"]; len(as) > 0 {
-		name = as[len(as)-1]
-		if err := extension.CheckName(name); err != nil {
+	as := last(p, "as")
+	if as != "" {
+		if err := manifest.CheckName(as); err != nil {
 			return r.Usage(&c, "option --as: %v", err)
 		}
 	}
-	if why := nameTaken(r, name); why != "" {
-		return r.PrintError(&api.Error{Code: "name_taken", Exit: api.ExitError,
-			Message: why + "; run 'nestbox extensions add " + console.TypedPath(p.Args[0]) + " --as <name>' to give it another name"})
+	l, e := look(r, extform.LookArgs{Source: api.Text(p.Args[0]), Name: as, Dir: api.Text(dir), Words: r.OwnWords})
+	switch {
+	case e != nil && e.Code == codeTaken:
+		return r.PrintError(&api.Error{Code: e.Code, Exit: e.Exit, Message: strings.ToLower(e.Message[:1]) + strings.TrimSuffix(e.Message[1:], ".") +
+			"; run 'nestbox extensions add " + console.TypedPath(p.Args[0]) + " --as <name>' to give it another name"})
+	case e != nil:
+		return r.PrintError(notMade(e, "nothing was added"))
+	case len(l.Problems) > 0:
+		return notInstallable(r, l.Title, l.Problems)
 	}
+	made := false
+	defer func() {
+		if !made {
+			leave(r, l)
+		}
+	}()
+	m, e := l.manifest(r)
+	if e != nil {
+		return r.PrintError(e)
+	}
+	name := l.Name
 	ask := asker(r, dir)
 	if m.Messages != nil {
-		d, e := messagesReady(r, name, "added")
-		if e != nil {
+		if e := messagesReady(r, &ask, name, nil, "added"); e != nil {
 			return r.PrintError(e)
 		}
-		ask.Covered = d.Covered
 	}
-	describe(r, name, src, rep)
+	x := &extform.Listed{Name: name}
+	extask.Describe(r.Prose(), name, l.Source, m, m.Env(l.Environment), r.Home(l.Source.Shown()), l.Data,
+		func(c manifest.Command) string { return console.ShortForm(commandOf(x, extform.ListedOf(c))) })
 	a, ok, shown := menu(r, ask, name, m, nil)
 	if !shown {
 		var missing []string
@@ -118,43 +188,107 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
-	now := r.Env.Clock.Now().UTC()
-	rec := extension.Record{Source: src, Settings: a.Settings, Allowed: a.Allowed, Report: chosen(a, nil, now), Added: now}
-	taken := ""
-	err = steps(r).Install(name, rec, m, f, func() error {
-		if taken = nameTaken(r, name); taken != "" { // added by another terminal meanwhile
-			return errors.New(taken)
+	was := extform.Told(r.Env.Layout.Home, r.Env.Version, name, extform.Row{Record: extform.Defaults(m, r.Env.Layout.Home, dir)}, l.New, nil)
+	to, typed, secrets := chosenIn(was.Record, m, a)
+	content := extform.AddContent{Source: l.Source.Address, Name: name, Choices: extform.Between(was, to), Look: l.Look, Secrets: secrets}
+	var in lists
+	sends := a.Sending != nil && m.Messages.Send != ""
+	if sends {
+		if in, e = listsFor(r, name, nil, a, "added"); e != nil {
+			return r.PrintError(e)
 		}
-		return nil
-	})
-	var np *extension.NotPrepared
-	if e := notWritten(err, name, "added"); e != nil {
+	}
+	made = true
+	s, e := change(r, extform.KindAdd, content, give(r, typed))
+	if e != nil {
 		return r.PrintError(e)
 	}
-	switch {
-	case taken != "":
-		return r.PrintError(&api.Error{Code: "name_taken", Exit: api.ExitError, Message: taken})
-	case errors.As(err, &np):
-		return r.PrintError(unusable("%s cannot be installed: %v", name, err))
-	case err != nil:
-		return failed(r, name+" was not added", err)
+	if s.State != "applied" {
+		s.also(in.waiting())
+		return finish(r, name, "", s)
 	}
-	record(r, "extension.add", "an extension was added", name, "source", src.Shown(), "version", m.Version)
-	left := setUpMessages(r, name, m, a, nil)
-	if m.Messages != nil || m.Report != nil {
-		tellWarden(r, name)
-	}
-	if left != "" {
-		return r.PrintError(failure("%s was added, but %s", name, left))
+	if sends {
+		said, e := in.write(r)
+		if e != nil {
+			return r.PrintError(failure("%s was added. %s", name, strings.TrimSuffix(e.Error(), ".")))
+		}
+		s.also(said)
 	}
 	first := ""
-	if rec.Report != nil && rec.Report.On {
+	if a.Report != nil && a.Report.On {
 		first = "first report"
 	}
-	if len(m.Commands) == 0 {
-		return finish(r, name, first, name+" was added.")
+	return finish(r, name, first, s)
+}
+
+const codeTaken = "name_taken"
+
+// looked is what the warden found for a menu.
+type looked struct{ extform.LookReply }
+
+// look asks for what a menu shows. For an add and an update the version is fetched and
+// checked first, with this command's environment.
+func look(r *console.Run, a extform.LookArgs) (l looked, e *api.Error) {
+	if a.Extension == "" || a.Update || a.Back {
+		for _, kv := range r.Env.Environ() {
+			a.Environ = append(a.Environ, api.Text(kv))
+		}
 	}
-	return finish(r, name, first, fmt.Sprintf("%s was added; run 'nestbox help %s' to see its commands.", name, name))
+	e = ask(r, extform.OpLook, a, &l.LookReply)
+	return l, e
+}
+
+// leave says that no change is made of what was found.
+func leave(r *console.Run, l looked) {
+	if l.Look != "" {
+		_ = ask(r, extform.OpLookEnd, extform.LookEndArgs{Look: l.Look}, nil)
+	}
+}
+
+// manifest is the one of the version that is to run.
+func (l looked) manifest(r *console.Run) (*manifest.Manifest, *api.Error) {
+	m, err := manifest.Parse([]byte(l.New), r.Env.Version)
+	if err != nil { // the warden is of another version than this command
+		return nil, unusable("%s cannot be read by this command: %v", l.Name, err)
+	}
+	return m, nil
+}
+
+// installed is the extension as the warden tells of it.
+func (l looked) installed(r *console.Run) *extform.Installed {
+	x := extform.Told(r.Env.Layout.Home, r.Env.Version, l.Name, l.Row, l.Manifest, l.Secrets)
+	x.Problem, x.Fix, x.Rests, x.Dir = l.Problem, l.Fix, l.Rests, l.Row.Source.Address
+	x.Stand.Report.Reason = l.ReportReason
+	return x
+}
+
+// chosenIn is the record rec with what a menu's answers choose, and beside it the secret
+// settings that were typed, by their keys.
+func chosenIn(rec extform.Record, m *manifest.Manifest, a extask.Answers) (to extform.Record, typed map[string]string, keys []string) {
+	to, typed = rec, map[string]string{}
+	to.Settings, to.Allowed, to.Fetch, to.Report, to.HealthEvery = a.Settings, a.Allowed, a.Fetch, chosen(a), a.HealthEvery
+	if a.ServiceOff != nil {
+		to.ServiceOff, to.ServiceAsked = *a.ServiceOff, true
+	}
+	if a.Sending != nil {
+		to.Messages = a.Sending
+	}
+	for _, s := range m.Settings {
+		if v, given := a.Settings[s.Key]; s.Secret && given && v != extform.KeptSecret {
+			typed[s.Key], keys = v, append(keys, s.Key)
+		}
+	}
+	return to, typed, keys
+}
+
+// give sends the secret settings typed for a change beside it.
+func give(r *console.Run, typed map[string]string) func(id string) *api.Error {
+	if len(typed) == 0 {
+		return nil
+	}
+	return func(id string) *api.Error {
+		return ask(r, extform.OpSecrets, extform.SecretsArgs{ID: id, Values: typed}, nil)
+	}
 }
 
 // Available lists the extensions that can be added by name.
@@ -162,66 +296,43 @@ func Available(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
 		return r.Usage(&c, "unexpected argument %q", p.Args[0])
 	}
-	data, err := json.Marshal(extension.ListAvailable())
+	data, err := json.Marshal(extform.ListAvailable())
 	if err != nil {
 		return failed(r, "The extensions cannot be shown", err)
 	}
 	return r.ShowList(c, data)
 }
 
-// notListed is the error of a name that is not on the list of extensions.
-func notListed(name string) *api.Error {
-	msg := fmt.Sprintf("no extension named %q is listed", name)
-	if names := extension.ListAvailable().Names(); len(names) > 0 {
-		msg += " (listed: " + strings.Join(names, ", ") + ")"
-	}
-	return &api.Error{Code: "not_listed", Exit: api.ExitError,
-		Message: msg + "; one that is not listed is added by its repository's address or its folder (./" + name + ")"}
-}
-
 // notInstallable says why an extension cannot be added.
-func notInstallable(r *console.Run, what string, rep extension.Report) int {
-	if rep.Manifest != nil {
-		what = rep.Manifest.Name + " " + rep.Manifest.Version
-	}
-	if len(rep.Problems) > 1 && !r.JSON {
-		r.Say("%s has %d problems:", what, len(rep.Problems))
-		for _, s := range rep.Problems {
+func notInstallable(r *console.Run, what string, problems []string) int {
+	if len(problems) > 1 && !r.JSON {
+		r.Say("%s has %d problems:", what, len(problems))
+		for _, s := range problems {
 			r.Out.Line(2, 4, s)
 		}
 		r.Errf("%s cannot be installed", what)
 		return api.ExitError
 	}
-	return r.PrintError(unusable("%s cannot be installed: %s", what, strings.Join(rep.Problems, "; ")))
+	return r.PrintError(unusable("%s cannot be installed: %s", what, strings.Join(problems, "; ")))
 }
 
-// nameTaken says why an extension cannot have the name; "" when it can.
-func nameTaken(r *console.Run, name string) string {
-	if extension.Reserved(name, r.OwnWords) {
+// ownWord says that the name is a word of nestbox's own; "" when it is none.
+func ownWord(r *console.Run, name string) string {
+	if manifest.Reserved(name, r.OwnWords) {
 		return fmt.Sprintf("%q is a word of nestbox's own", name)
-	}
-	if _, err := extension.Open(r.Env.Layout, host(r), name); !errors.Is(err, extension.ErrNotInstalled) {
-		return fmt.Sprintf("an extension named %q is already installed", name)
 	}
 	return ""
 }
 
-// describe shows what an extension is before anything is asked.
-func describe(r *console.Run, name string, src extension.Source, rep extension.Report) {
-	data := ""
-	if extension.Data(r.Env.Layout, name) {
-		data = r.Home(r.Env.Layout.ExtensionData(name))
-	}
-	x := &extension.Installed{Name: name, Manifest: rep.Manifest}
-	extask.Describe(r.Prose(), name, src, rep.Manifest, rep.Environment, r.Home(src.Shown()), data,
-		func(c extension.Command) string { return console.ShortForm(commandOf(x, c)) })
+func alreadyInstalled(name string) string {
+	return fmt.Sprintf("an extension named %q is already installed", name)
 }
 
 // menu shows the menu of an extension's settings and of what
 // Claude may run, when the terminal can show it, and prints what was chosen;
 // x is the installed extension, nil when it is added. shown: false when the
 // terminal cannot show it.
-func menu(r *console.Run, ask extask.Asker, name string, m *extension.Manifest, x *extension.Installed) (a extask.Answers, ok, shown bool) {
+func menu(r *console.Run, ask extask.Asker, name string, m *manifest.Manifest, x *extform.Installed) (a extask.Answers, ok, shown bool) {
 	screen, restore, ok := r.MenuScreen()
 	if !ok {
 		return a, false, false
@@ -252,14 +363,22 @@ func asker(r *console.Run, dir string) extask.Asker {
 	return k
 }
 
-// open opens the extension a command names, or says there is none.
-func open(r *console.Run, name string) (*extension.Installed, *api.Error) {
-	x, err := extension.Open(r.Env.Layout, host(r), name)
-	if err != nil {
-		return nil, &api.Error{Code: api.CodeNotFound, Exit: api.ExitError,
-			Message: fmt.Sprintf("no extension named %q; run 'nestbox extensions' to list them", name)}
+// open asks for the extension a command names, or says there is none.
+func open(r *console.Run, name string) (*extform.Installed, looked, *api.Error) {
+	l, e := look(r, extform.LookArgs{Extension: name})
+	if e != nil {
+		return nil, l, noneOf(e, name)
 	}
-	return x, nil
+	return l.installed(r), l, nil
+}
+
+// noneOf is e, or that no extension has the name.
+func noneOf(e *api.Error, name string) *api.Error {
+	if e.Code != api.CodeNotFound && e.Code != console.CodeNotInstalled {
+		return e
+	}
+	return &api.Error{Code: api.CodeNotFound, Exit: api.ExitError,
+		Message: fmt.Sprintf("no extension named %q; run 'nestbox extensions' to list them", name)}
 }
 
 // Set shows the menu of an installed extension's settings and
@@ -272,34 +391,38 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	if e := OwnTerminal(r); e != nil {
 		return r.PrintError(e)
 	}
-	x, e := open(r, p.Args[0])
+	x, _, e := open(r, p.Args[0])
 	switch {
 	case e != nil:
 		return r.PrintError(e)
 	case x.Manifest == nil:
-		return Problem(r, x)
+		return cannotBeUsed(r, x.Name, x.Unusable())
 	}
 	dir, err := r.Env.Getwd()
 	if err != nil {
 		return failed(r, "The current folder cannot be read", err)
 	}
 	m := x.Manifest
-	if len(m.Settings) == 0 && m.Messages == nil && m.Report == nil && !slices.ContainsFunc(m.Commands, func(c extension.Command) bool { return c.Kind == extension.Action && c.Disabled == "" }) {
+	if len(m.Settings) == 0 && m.Messages == nil && m.Report == nil && m.Service == nil && m.Health == nil && !slices.ContainsFunc(m.Commands, func(c manifest.Command) bool { return c.Kind == manifest.Action && c.Disabled == "" }) {
 		return r.Result("%s has nothing to set.", x.Name)
 	}
 	asks := asker(r, dir)
-	if m.Messages != nil {
-		d, e := messagesReady(r, x.Name, "changed")
-		if e != nil {
-			return r.PrintError(e)
-		}
-		asks.Into, asks.Covered = d.Into, d.Covered
-	}
+	asks.Service = m.Service != nil
 	r.Prose().Heading(x.Name + ": " + m.Brief)
+	if c := x.Record.Fetch; m.Fetch != nil && (c == nil || !c.On) {
+		every := m.Fetch.Timing.Every
+		if c != nil {
+			every = c.Every
+		}
+		r.Prose().Line(2, 4, extform.FetchText(every))
+	}
 	if had := x.Record.Report; m.Report != nil && had == nil {
 		sayReport(r, m.Report.Proposed())
 	} else if m.Report != nil && !had.On {
 		sayReport(r, *had)
+	}
+	if x.ServiceHeld() {
+		r.Prose().Line(2, 4, manifest.ServiceCapability.Permission[0])
 	}
 	// A folder no longer listed is left out of what is shown and kept.
 	if r.Env.Folders != nil {
@@ -315,6 +438,12 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		x.Record.Messages.Folders = slices.DeleteFunc(slices.Clone(x.Record.Messages.Folders), gone)
 		x.Record.Messages.From.Folders = slices.DeleteFunc(slices.Clone(x.Record.Messages.From.Folders), gone)
 	}
+	had := slices.Clone(x.Record.Sending().Folders)
+	if m.Messages != nil {
+		if e := messagesReady(r, &asks, x.Name, had, "changed"); e != nil {
+			return r.PrintError(e)
+		}
+	}
 	a, ok, shown := menu(r, asks, x.Name, m, x)
 	switch {
 	case !shown:
@@ -323,73 +452,46 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
-	first, code := set(r, x, m, a)
-	if code != nil {
-		return *code
+	var in lists
+	sends := a.Sending != nil && m.Messages.Send != "" // else nobody was asked where its messages come in
+	if sends {
+		if in, e = listsFor(r, x.Name, had, a, "changed"); e != nil {
+			return r.PrintError(e)
+		}
 	}
-	if a.Sending != nil && m.Messages.Send != "" { // else nobody was asked where its messages come in
-		e = deliver(r, x.Name, into(a))
-	}
-	// Once the locks are let go: a program is not run while they are held.
-	if a.Sending != nil || a.Report != nil {
-		tellWarden(r, x.Name)
-	}
+	first, made, e := set(r, x, m, a)
 	if e != nil {
-		return r.PrintError(failure("%s was changed, but the folders' subscriptions were not: %s; run 'nestbox extensions set %s' again",
-			x.Name, strings.TrimSuffix(e.Error(), "."), x.Name))
+		return r.PrintError(e)
 	}
-	return finish(r, x.Name, first, x.Name+" was changed.")
+	if made.State != "applied" { // nestbox goes on with it by itself
+		made.also(in.waiting())
+		return finish(r, x.Name, "", made)
+	}
+	if sends {
+		said, e := in.write(r)
+		if e != nil {
+			return r.PrintError(failure("%s was changed. %s", x.Name, strings.TrimSuffix(e.Error(), ".")))
+		}
+		made.also(said)
+	}
+	return finish(r, x.Name, first, made)
 }
 
-// set writes the answers of an installed extension's menu into its record. It
-// gives what of its report is tried next, "" when there is nothing to wait
-// for; the exit code says it was not written.
-func set(r *console.Run, x *extension.Installed, m *extension.Manifest, a extask.Answers) (first string, code *int) {
-	stop := func(n int) (string, *int) { return "", &n }
-	unlock, err := extension.TryLockExtension(r.Env.Layout, x.Name) // an update being prepared would write over it
-	if err != nil {
-		return stop(r.PrintError(failure("%v", err)))
-	}
-	defer unlock()
-	release, err := extension.Lock(r.Env.Layout, r.Env.Clock)
-	if err != nil {
-		return stop(failed(r, x.Name+" was not changed", err))
-	}
-	defer release()
-	if e := notWritten(switchBegan(r), x.Name, "changed"); e != nil {
-		return stop(r.PrintError(e))
-	}
-	now, e := open(r, x.Name)
-	if e != nil {
-		return stop(r.PrintError(e))
-	}
-	if now.Manifest == nil || now.Record.Version != x.Record.Version {
-		// The answers were given for the version the menu showed.
-		return stop(r.PrintError(failure("%s was updated meanwhile and is not changed; run 'nestbox extensions set %s' again", x.Name, x.Name)))
-	}
-	rec := now.Record
-	rec.Settings, rec.Allowed = a.Settings, a.Allowed
-	if a.Sending != nil {
-		s, err := sendingOf(r, x.Name, m, a, rec.Messages)
-		if err != nil {
-			return stop(failed(r, x.Name+" was not changed", err))
-		}
-		rec.Messages = &s
-	}
-	old := rec.Report
-	rec.Report = chosen(a, old, r.Env.Clock.Now())
-	switch {
-	case rec.Report == nil || !rec.Report.On:
+// set has what the menu changed made as a change, the secrets typed beside it. It gives
+// what of its report is tried next, "" when there is nothing to wait for, and how the
+// change stands.
+func set(r *console.Run, x *extform.Installed, m *manifest.Manifest, a extask.Answers) (first string, made standing, e *api.Error) {
+	to, typed, secrets := chosenIn(x.Record, m, a)
+	c := extform.SetContent{Extension: x.Name, Choices: extform.Between(x, to), From: x.Revision, Secrets: secrets}
+	switch old := x.Record.Report; {
+	case to.Report == nil || !to.Report.On:
 	case old == nil || !old.On:
 		first = "first report"
-	case now.NotTaken() != "":
+	case x.NotTaken() != "":
 		first = "report"
 	}
-	if err := extension.SaveWith(r.Env.Layout, x.Name, rec, m); err != nil {
-		return stop(failed(r, x.Name+" was not changed", err))
-	}
-	record(r, "extension.set", "an extension's settings were changed", x.Name)
-	return first, nil
+	made, e = change(r, extform.KindSet, c, give(r, typed))
+	return first, made, e
 }
 
 // Remove takes an extension away after a yes; its data stays.
@@ -400,55 +502,24 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 	if e := OwnTerminal(r); e != nil {
 		return r.PrintError(e)
 	}
-	x, e := open(r, p.Args[0])
+	x, _, e := open(r, p.Args[0])
 	if e != nil {
 		return r.PrintError(e)
 	}
-	kept := ""
-	if extension.Data(r.Env.Layout, x.Name) {
-		kept = "its data is kept in " + r.Home(r.Env.Layout.ExtensionData(x.Name))
+	made, e := propose(r, extform.KindRemove, extform.RemoveContent{Extension: x.Name, From: x.Revision})
+	if e != nil {
+		return r.PrintError(e)
 	}
-	ask := fmt.Sprintf("Remove %s?", x.Name)
-	if kept != "" {
-		ask += " " + strings.ToUpper(kept[:1]) + kept[1:] + "."
-	}
+	r.State(made.Statement)
 	r.Hear()
-	if !asker(r, "").Yes(ask) {
+	if !asker(r, "").Yes(fmt.Sprintf("Remove %s?", x.Name)) {
+		_ = ask(r, opReject, changeID{ID: made.ID}, nil) // else it expires
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
-	unlock, err := extension.TryLockExtension(r.Env.Layout, x.Name)
-	if err != nil {
-		return r.PrintError(failure("%v", err))
-	}
-	defer unlock()
-	if x.Record.Messages != nil {
-		// The folders' subscriptions that name it go first: nestbox writes them.
-		if _, e := messagesReady(r, x.Name, "removed"); e != nil {
-			return r.PrintError(e)
-		}
-		if e := deliver(r, x.Name, nil); e != nil {
-			return r.PrintError(failure("%s was not removed: the folders' subscriptions that name it were not changed: %s",
-				x.Name, strings.TrimSuffix(e.Error(), ".")))
-		}
-	}
-	release, err := extension.Lock(r.Env.Layout, r.Env.Clock)
-	if err != nil {
-		return failed(r, x.Name+" was not removed", err)
-	}
-	defer release()
-	if e := notWritten(switchBegan(r), x.Name, "removed"); e != nil {
+	s, e := confirmed(r, made, nil)
+	if e != nil {
 		return r.PrintError(e)
 	}
-	if err := extension.Remove(r.Env.Layout, x.Name); err != nil {
-		return failed(r, x.Name+" was not removed whole", err)
-	}
-	record(r, "extension.remove", "an extension was removed", x.Name)
-	if x.Record.Messages != nil || x.Record.Report != nil {
-		tellWarden(r, x.Name)
-	}
-	if kept != "" {
-		return r.Result("%s was removed; %s.", x.Name, kept)
-	}
-	return r.Result("%s was removed.", x.Name)
+	return finish(r, x.Name, "", s)
 }

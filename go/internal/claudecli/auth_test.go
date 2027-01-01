@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nestbox/internal/claudetext"
 )
 
 // loggedIn is the shape Claude Code's auth status --json has for a claude.ai
@@ -146,32 +148,6 @@ func TestAuthStatusPastItsLimit(t *testing.T) {
 	}
 }
 
-func TestParseWindowForms(t *testing.T) {
-	loc := time.FixedZone("test", 8*3600)
-	at := func(y int, m time.Month, d, h, min int) time.Time { return time.Date(y, m, d, h, min, 0, 0, loc).UTC() }
-	cases := []struct {
-		text         string
-		earlier, end time.Time
-	}{
-		{"Sign-in ends: between 2026-12-20T08:00:00+08:00 and 2026-12-21T08:00:00+08:00", at(2026, 12, 20, 8, 0), at(2026, 12, 21, 8, 0)},
-		{"  sign-in ends: between 2026-12-20 08:00 and 2026-12-21 09:30.", at(2026, 12, 20, 8, 0), at(2026, 12, 21, 9, 30)},
-		{"Sign-in ends: between Dec 20, 2026, 8:00 AM and Dec 21, 2026, 9:30 PM", at(2026, 12, 20, 8, 0), at(2026, 12, 21, 21, 30)},
-		{"Sign-in ends: between Dec 20, 2026 and Dec 22, 2026", at(2026, 12, 20, 0, 0), at(2026, 12, 23, 0, 0)},
-		{"Sign-in ends: between 2026-12-20 and 2026-12-20", at(2026, 12, 20, 0, 0), at(2026, 12, 21, 0, 0)},
-	}
-	for _, c := range cases {
-		e, l := parseWindow("Logged in\n"+c.text+"\n", loc)
-		if e == nil || l == nil || !e.Equal(c.earlier) || !l.Equal(c.end) {
-			t.Errorf("%q: %v, %v; want %v, %v", c.text, e, l, c.earlier, c.end)
-		}
-	}
-	for _, text := range []string{"Sign-in ends: 2026-12-20", "Sign-in ends: between 2026-12-22 and 2026-12-20"} {
-		if e, l := parseWindow(text, loc); e != nil || l != nil {
-			t.Errorf("%q gave %v, %v", text, e, l)
-		}
-	}
-}
-
 // measuredText is the window line as Claude Code prints it: two dates and the
 // exact later end in brackets.
 const measuredText = "Logged in with claude.ai\nSign-in ends: between 2027-01-03 and 2027-01-06 (2027-01-06T11:15:16.796Z)\n"
@@ -213,14 +189,6 @@ func TestAuthStatusKeepsTheJSONLaterEndWhenTheTextLineIsUnreadable(t *testing.T)
 	}
 }
 
-func TestParseWindowReadsTheBracketedExactLaterEnd(t *testing.T) {
-	e, l := parseWindow(measuredText, time.UTC)
-	if e == nil || l == nil || !e.Equal(time.Date(2027, 1, 3, 0, 0, 0, 0, time.UTC)) ||
-		!l.Equal(time.Date(2027, 1, 6, 11, 15, 16, 796000000, time.UTC)) {
-		t.Errorf("window %v, %v", e, l)
-	}
-}
-
 func TestAnAccountsNameIsMadeOfItsAddressAndItsOrganisation(t *testing.T) {
 	own, company := Auth{EmailHash: "a", OrgHash: "b"}, Auth{EmailHash: "a", OrgHash: "c"}
 	if own.Account() == company.Account() || own.Account() != own.Account() || len(own.Account()) != 64 {
@@ -241,6 +209,32 @@ func TestAShortNameIsTheFirstEightDigitsOfAnAccountsHash(t *testing.T) {
 		"": "", "0123": "", "not a hash": ""} {
 		if got := ShortName(in); got != want {
 			t.Errorf("%q: %q", in, got)
+		}
+	}
+}
+
+// What the two answers show of the version: the text only once it was read, and an
+// error in its place or a login of another kind nothing.
+func TestTheLoginSaysWhatTheVersionGives(t *testing.T) {
+	const early = "Login method: Claude Max account\nSign-in ends: between 2026-12-20 and 2026-12-22\n"
+	for name, c := range map[string]struct {
+		auth        map[string]any
+		text        string
+		ends, first claudetext.Has
+	}{
+		"both":               {map[string]any{"loggedIn": true, "authMethod": "claude.ai", "loginExpiresAt": "2026-12-22T10:00:00Z"}, early, claudetext.HasIt, claudetext.HasIt},
+		"no early day":       {map[string]any{"loggedIn": true, "authMethod": "claude.ai", "loginExpiresAt": "2026-12-22T10:00:00Z"}, "Login method: Claude Max account\n", claudetext.HasIt, claudetext.HasNot},
+		"an error":           {map[string]any{"loggedIn": true, "authMethod": "claude.ai", "loginExpiresAt": "2026-12-22T10:00:00Z"}, "Error: busy\n", claudetext.HasIt, claudetext.HasUntold},
+		"no field":           {map[string]any{"loggedIn": true, "authMethod": "claude.ai"}, early, claudetext.HasNot, claudetext.HasIt},
+		"a login by a token": {map[string]any{"loggedIn": true, "authMethod": "oauth_token", "loginExpiresAt": "2026-12-22T10:00:00Z"}, "Login method: token\n", claudetext.HasUntold, claudetext.HasUntold},
+	} {
+		cli := newTestCLI(t, fakeControl{Auth: c.auth, AuthText: c.text})
+		a, err := cli.Login(context.Background())
+		if err != nil || a.HasEnds != c.ends || a.HasEarly != claudetext.HasUntold {
+			t.Errorf("%s: the answer: %+v %v", name, a, err)
+		}
+		if a, err = cli.LoginWindow(context.Background(), a); err != nil || a.HasEarly != c.first {
+			t.Errorf("%s: the text: %+v %v, want %d", name, a, err, c.first)
 		}
 	}
 }

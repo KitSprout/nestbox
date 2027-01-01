@@ -1,0 +1,114 @@
+{
+  "v": 2,
+  "type": "hello",
+  "program": "keeper",
+  "version": "0.5.0",
+  "versions": [
+    2
+  ],
+  "specs": [
+    {
+      "kind": "entry",
+      "name": "entry",
+      "exe": "/home/you/claude",
+      "args": [
+        "remote-control"
+      ],
+      "cwd": "/home/you/nestbox-entry",
+      "env": [
+        "HOME=/home/you"
+      ],
+      "tty": true,
+      "restart": {
+        "delays": [
+          "0s",
+          "10s"
+        ],
+        "stable_after": "10m0s"
+      },
+      "stop_grace": "30s",
+      "start_delay": "2s",
+      "spec_id": "1f0e"
+    },
+    {
+      "kind": "folder",
+      "name": "notes",
+      "exe": "/home/you/claude",
+      "args": [
+        "remote-control"
+      ],
+      "cwd": "/home/you/notes",
+      "env": [
+        "HOME=/home/you"
+      ],
+      "tty": true,
+      "restart": {
+        "delays": [
+          "0s",
+          "10s"
+        ],
+        "stable_after": "10m0s"
+      },
+      "stop_grace": "30s",
+      "start_delay": "2s",
+      "spec_id": "2a7c"
+    },
+    {
+      "kind": "extension",
+      "name": "notes",
+      "exe": "/home/you/bin/notes",
+      "args": [
+        "serve"
+      ],
+      "cwd": "/home/you/data",
+      "env": [
+        "HOME=/home/you"
+      ],
+      "tty": false,
+      "restart": {
+        "delays": [
+          "0s",
+          "10s"
+        ],
+        "stable_after": "10m0s"
+      },
+      "stop_grace": "30s",
+      "start_delay": "2s",
+      "spec_id": "3b91"
+    }
+  ],
+  "services": [
+    {
+      "kind": "entry",
+      "name": "entry",
+      "state": "stopped",
+      "signal": "interrupt",
+      "restarts": 0,
+      "since": "2027-03-02T14:10:07Z",
+      "spec_id": "1f0e",
+      "asked": true
+    },
+    {
+      "kind": "extension",
+      "name": "notes",
+      "state": "exited",
+      "exit_code": 1,
+      "restarts": 2,
+      "since": "2027-03-02T14:10:07Z",
+      "spec_id": "3b91"
+    },
+    {
+      "kind": "folder",
+      "name": "notes",
+      "state": "running",
+      "pid": 822,
+      "pgid": 822,
+      "start": "2027-03-02T14:10:07Z",
+      "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2714",
+      "restarts": 0,
+      "since": "2027-03-02T14:10:07Z",
+      "spec_id": "2a7c"
+    }
+  ],
+  "known_good_warden": "0.5.0"
+}

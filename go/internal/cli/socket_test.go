@@ -14,13 +14,11 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
-	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
-	switchfiles "nestbox/internal/switching"
 	"nestbox/internal/textfmt"
 )
 
@@ -86,10 +84,27 @@ func TestWithNoWardenTheUserIsToldWhatIsMissing(t *testing.T) {
 	if !strings.HasPrefix(keeperLog, "~/") {
 		t.Fatalf("the test's layout has its data outside its home: %s", lay.KeeperLog())
 	}
-	contains(t, "message", res.err, "error: the nestbox warden is not running; try again in a minute; if it is still not running, see "+keeperLog+"\n")
+	contains(t, "message", res.err, "error: nestbox's background process is not running; try again in a minute; if it is still not running, see "+keeperLog+"\n")
 	lacks(t, "message", res.err, "not installed", "by itself", lay.KeeperLog())
 	res = runWith(t, NewClient(lay), d, false, nil, nil, "changes", "--json")
 	contains(t, "JSON", res.out, `"code":"warden_down"`, `"exit":4`)
+}
+
+// A folder of the data location on a volume that is away keeps the warden from
+// starting: a command names it, not only the log.
+func TestAFolderOfTheDataLocationThatIsAwayIsNamed(t *testing.T) {
+	t.Parallel()
+	for _, of := range []func(layout.Layout) string{layout.Layout.Logs, layout.Layout.DBBackups, func(l layout.Layout) string { return l.Data }} {
+		lay := coretest.TempLayout(t)
+		link, away := of(lay), filepath.Join(t.TempDir(), "volume")
+		if err := errors.Join(os.MkdirAll(filepath.Dir(link), 0o700), os.Symlink(away, link)); err != nil {
+			t.Fatal(err)
+		}
+		res := runWith(t, NewClient(lay), coreLikeDecls(), false, nil, nil, "changes", "--json")
+		if res.code != api.ExitWardenDown || !strings.Contains(res.out, link+" is a link to "+away+", which is not there") {
+			t.Errorf("exit %d: %s", res.code, res.out)
+		}
+	}
 }
 
 func TestASocketOfAnotherUserIsExitThree(t *testing.T) {
@@ -196,12 +211,7 @@ func silentWarden(t *testing.T, lay layout.Layout) (accepted chan struct{}) {
 
 func callAfterSilence(t *testing.T, op string, wait time.Duration) (api.Response, error) {
 	t.Helper()
-	return callSilent(t, coretest.TempLayout(t), op, wait)
-}
-
-// callSilent is callAfterSilence on the data location of lay.
-func callSilent(t *testing.T, lay layout.Layout, op string, wait time.Duration) (api.Response, error) {
-	t.Helper()
+	lay := coretest.TempLayout(t)
 	accepted := silentWarden(t, lay)
 	clk := clocktest.New(time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC))
 	c := socketClient{lay: lay, clk: clk}
@@ -233,7 +243,7 @@ func callSilent(t *testing.T, lay layout.Layout, op string, wait time.Duration) 
 
 func TestACommandDoesNotWaitForEverForAWardenThatNeverAnswers(t *testing.T) {
 	t.Parallel()
-	_, err := callAfterSilence(t, "status", answerTimeout)
+	_, err := callAfterSilence(t, "status", api.AnswerWait)
 	var e *api.Error
 	if !errors.As(err, &e) || e.Exit != api.ExitWardenDown {
 		t.Fatalf("error %v, want the warden-down exit", err)
@@ -252,10 +262,9 @@ func TestAConfirmationWaitsLongerAndEndsAsAnUnknownResult(t *testing.T) {
 	}
 }
 
-// leavingWarden listens on the socket of lay, takes each request and goes
-// away without an answer.
-func leavingWarden(t *testing.T, lay layout.Layout) {
-	t.Helper()
+func TestAWardenThatGoesAwayWhileAnsweringIsTheWardenNotRunningWithWhatToDo(t *testing.T) {
+	t.Parallel()
+	lay := coretest.TempLayout(t)
 	if err := os.MkdirAll(filepath.Dir(lay.Socket()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +272,7 @@ func leavingWarden(t *testing.T, lay layout.Layout) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { ln.Close() })
+	defer ln.Close()
 	go func() {
 		for {
 			conn, err := ln.Accept()
@@ -275,158 +284,12 @@ func leavingWarden(t *testing.T, lay layout.Layout) {
 			conn.Close()
 		}
 	}()
-}
-
-func TestAWardenThatGoesAwayWhileAnsweringIsTheWardenNotRunningWithWhatToDo(t *testing.T) {
-	t.Parallel()
-	lay := coretest.TempLayout(t)
-	leavingWarden(t, lay)
 	res := runWith(t, NewClient(lay), coreLikeDecls(), false, nil, nil, "changes")
 	if res.code != api.ExitWardenDown {
 		t.Errorf("exit %d, want 4: %s", res.code, res.err)
 	}
-	contains(t, "message", res.err, "error: the nestbox warden stopped while it was answering", "again")
+	contains(t, "message", res.err, "error: nestbox's background process stopped while it was answering", "again")
 	lacks(t, "message", res.err, "EOF")
 	res = runWith(t, NewClient(lay), coreLikeDecls(), false, nil, nil, "changes", "--json")
 	contains(t, "JSON", res.out, `"code":"warden_down"`, `"exit":4`)
-}
-
-// writeJournal leaves a journal of a switch to 0.5.0 at the stage convert in
-// lay, changed by change.
-func writeJournal(t *testing.T, lay layout.Layout, change func(*switchfiles.Journal)) {
-	t.Helper()
-	at := time.Date(2027, 3, 2, 14, 10, 7, 0, time.UTC)
-	j := &switchfiles.Journal{ID: switchfiles.NewID(at, "0.5.0"), Caller: switchfiles.CallerUpdate,
-		Kind: switchfiles.KindConversion, From: "0.4.1", To: "0.5.0"}
-	j.Begin(switchfiles.StageConvert, at)
-	if change != nil {
-		change(j)
-	}
-	if err := os.MkdirAll(filepath.Dir(lay.SwitchJournal()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := switchfiles.Write(lay.SwitchJournal(), j); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestWhileNestboxUpdatesACommandSaysSoInPlaceOfTheMissingWarden(t *testing.T) {
-	t.Parallel()
-	const updating = "nestbox is updating to 0.5.0 (convert)"
-	// Each way a command finds no warden, with the text it has of its own.
-	places := []struct {
-		name, own string
-		call      func(*testing.T, layout.Layout) error
-	}{
-		{"not running", "The nestbox warden is not running.", func(t *testing.T, lay layout.Layout) error {
-			if err := os.MkdirAll(lay.Data, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			req, err := api.NewRequest("status", "cid", nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = NewClient(lay).Call(req)
-			return err
-		}},
-		{"does not answer", "The nestbox warden accepted the request but did not answer within 30s.",
-			func(t *testing.T, lay layout.Layout) error {
-				_, err := callSilent(t, lay, "status", answerTimeout)
-				return err
-			}},
-		{"stopped while answering", "The nestbox warden stopped while it was answering; it is probably restarting.",
-			func(t *testing.T, lay layout.Layout) error {
-				leavingWarden(t, lay)
-				req, err := api.NewRequest("status", "cid", nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				_, err = NewClient(lay).Call(req)
-				return err
-			}},
-	}
-	places = append(places, struct {
-		name, own string
-		call      func(*testing.T, layout.Layout) error
-	}{"cannot be reached", "The nestbox warden cannot be reached: too many open files.", func(_ *testing.T, lay layout.Layout) error {
-		return socketClient{lay: lay, clk: clock.Real()}.dialError(errors.New("too many open files"))
-	}})
-	journals := []struct {
-		name  string
-		write func(*testing.T, layout.Layout)
-		says  string // "" for no word of a switch
-	}{
-		{"none", func(*testing.T, layout.Layout) {}, ""},
-		{"a conversion under way", func(t *testing.T, lay layout.Layout) {
-			writeJournal(t, lay, func(j *switchfiles.Journal) { j.Driver = &switchfiles.Driver{PID: os.Getpid()} })
-		}, updating + "."},
-		{"a conversion that nothing drives", func(t *testing.T, lay layout.Layout) { writeJournal(t, lay, nil) },
-			updating + ", and nothing drives it: run 'nestbox install' to settle it."},
-		{"one at its check", func(t *testing.T, lay layout.Layout) {
-			writeJournal(t, lay, func(j *switchfiles.Journal) {
-				j.Stage, j.Driver = switchfiles.StageCheck, &switchfiles.Driver{PID: os.Getpid()}
-			})
-		}, "nestbox is updating to 0.5.0 (check)."},
-		{"one left at its check", func(t *testing.T, lay layout.Layout) {
-			writeJournal(t, lay, func(j *switchfiles.Journal) {
-				j.Stage, j.Driver = switchfiles.StageCheck, &switchfiles.Driver{PID: -1}
-			})
-		}, ""},
-		{"one at its check without a driver", func(t *testing.T, lay layout.Layout) {
-			writeJournal(t, lay, func(j *switchfiles.Journal) { j.Stage = switchfiles.StageCheck })
-		}, ""},
-		{"one with a result", func(t *testing.T, lay layout.Layout) {
-			writeJournal(t, lay, func(j *switchfiles.Journal) {
-				j.End(switchfiles.OutcomeReturned, switchfiles.CodeConvertFailed, "", time.Date(2027, 3, 2, 14, 11, 0, 0, time.UTC))
-			})
-		}, ""},
-		{"one of Claude Code alone", func(t *testing.T, lay layout.Layout) {
-			writeJournal(t, lay, func(j *switchfiles.Journal) { j.Kind = switchfiles.KindClaude })
-		}, ""},
-		{"one that cannot be read", func(t *testing.T, lay layout.Layout) {
-			writeJournal(t, lay, nil)
-			if err := os.WriteFile(lay.SwitchJournal(), []byte("{"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}, ""},
-	}
-	for _, p := range places {
-		for _, j := range journals {
-			t.Run(p.name+"/"+j.name, func(t *testing.T) {
-				lay := coretest.TempLayout(t)
-				j.write(t, lay)
-				err := p.call(t, lay)
-				var e *api.Error
-				if !errors.As(err, &e) || e.Code != console.CodeWardenDown || e.Exit != api.ExitWardenDown {
-					t.Fatalf("error %v, want warden_down with exit 4", err)
-				}
-				if j.says != "" && (e.Message != j.says || e.Where != "") {
-					t.Errorf("message %q, where %q; want %q alone", e.Message, e.Where, j.says)
-				}
-				if j.says == "" && e.Message != p.own {
-					t.Errorf("message %q, want %q", e.Message, p.own)
-				}
-			})
-		}
-	}
-}
-
-func TestASocketOfAnotherUserKeepsItsOwnErrorDuringASwitch(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("root reads any socket")
-	}
-	lay := coretest.TempLayout(t)
-	writeJournal(t, lay, nil)
-	if err := os.MkdirAll(filepath.Dir(lay.Socket()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(filepath.Dir(lay.Socket()), 0o000); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(filepath.Dir(lay.Socket()), 0o700) })
-	res := runWith(t, NewClient(lay), coreLikeDecls(), false, nil, nil, "changes")
-	if res.code != api.ExitNotAllowed {
-		t.Errorf("exit %d, want 3: %s", res.code, res.err)
-	}
-	contains(t, "message", res.err, "another user")
 }

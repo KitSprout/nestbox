@@ -1,0 +1,1 @@
+3 folders will restart when idle.

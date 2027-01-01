@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/store"
 )
 
@@ -44,6 +44,16 @@ func nameState(tx *store.Tx, short string) (string, error) {
 		return "", nil
 	}
 	return st, err
+}
+
+// nameOf reports whether the short name is in use by the folder at path.
+func nameOf(tx *store.Tx, short, path string) (bool, error) {
+	var of string
+	err := tx.QueryRow(`SELECT path FROM folders_names WHERE short = ? AND state = ?`, short, nameUsed).Scan(&of)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && (of == path || sameFolder(of, path)), err
 }
 
 // reserveName holds a short name for a pending add.
@@ -224,17 +234,17 @@ func b2i(b bool) int {
 }
 
 // readRecords reads every short name with a path and every name the host
-// has had, oldest first, for the other modules, as the core's folder reader.
-func readRecords(tx *store.Tx) (core.FolderRecords, error) {
-	var out core.FolderRecords
-	rows, err := tx.Query(`SELECT short, path FROM folders_names WHERE path <> '' AND state <> ? ORDER BY short`, nameReserved)
+// has had, each oldest first, for the other modules, as the core's folder reader.
+func readRecords(tx *store.Tx) (records.FolderRecords, error) {
+	var out records.FolderRecords
+	rows, err := tx.Query(`SELECT short, path, state = ? FROM folders_names WHERE path <> '' AND state <> ? ORDER BY since, rowid`, nameRetired, nameReserved)
 	if err != nil {
 		return out, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var k core.KnownFolder
-		if err := rows.Scan(&k.Short, &k.Path); err != nil {
+		var k records.KnownFolder
+		if err := rows.Scan(&k.Short, &k.Path, &k.Retired); err != nil {
 			return out, err
 		}
 		out.Known = append(out.Known, k)

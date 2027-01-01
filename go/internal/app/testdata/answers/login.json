@@ -1,0 +1,54 @@
+{
+  "schema": 3,
+  "host": "studio",
+  "not_read": [],
+  "rows": [
+    {
+      "account": "01234567",
+      "email": "you@example.com",
+      "organization": "Example Org",
+      "state": "valid",
+      "expires": {
+        "earlier": "2026-12-31T09:00:00Z",
+        "later": "2027-01-01T09:00:00Z",
+        "not_read": []
+      },
+      "read_at": "2026-12-24T09:00:00Z",
+      "account_changed": false,
+      "not_read": []
+    },
+    {
+      "account": null,
+      "email": null,
+      "organization": null,
+      "state": "unknown",
+      "expires": {
+        "earlier": null,
+        "later": null,
+        "not_read": [
+          "earlier",
+          "later"
+        ]
+      },
+      "read_at": null,
+      "account_changed": false,
+      "not_read": [
+        "state"
+      ]
+    },
+    {
+      "account": null,
+      "email": null,
+      "organization": null,
+      "state": "invalid",
+      "expires": {
+        "earlier": null,
+        "later": null,
+        "not_read": []
+      },
+      "read_at": "2026-12-24T09:00:00Z",
+      "account_changed": false,
+      "not_read": []
+    }
+  ]
+}

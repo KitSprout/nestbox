@@ -6,7 +6,7 @@ manifest and one shell script with `curl`, and beside them a small receiver in P
 
     examples/extensions/post-report/src/receiver.py serve    # in one terminal: receives until Ctrl+C
     nestbox extensions add examples/extensions/post-report   # in another: shows what goes out, asks for the address
-    examples/extensions/post-report/src/receiver.py totals   # the tokens by computer, account and model
+    examples/extensions/post-report/src/receiver.py totals   # the tokens and their cost, by computer, account and model
 
 The first report comes at once and covers the last seven days. The menu also offers a fixed interval instead. `nestbox report` shows what is in one, `nestbox
 extensions` whether the last one was taken, and `nestbox report send post-report --since 7d` gives a period again.

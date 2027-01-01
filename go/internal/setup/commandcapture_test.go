@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/textfmt"
 )
 
 // captureEnv names a file the integration layer's command scenario writes
@@ -56,7 +58,7 @@ func uninstallRules(t *testing.T, out string, bootOn, purge, yes bool) {
 	if !yes {
 		return
 	}
-	if !purge && !strings.Contains(out, "Your data is kept; run 'nestbox uninstall --purge' to delete it.") {
+	if !purge && !strings.Contains(out, "Your data is kept. To delete it, run: ~/Library/Application\\ Support/nestbox/bin/nestbox uninstall --purge") {
 		t.Errorf("uninstall's last line does not say the data stays\n%s", out)
 	}
 	if strings.Contains(out, "data deleted") && !purge {
@@ -185,7 +187,7 @@ func (c *setupCapture) record(t *testing.T, m *host, line string, out string, er
 	}
 	// Rule: no output holds a temporary path of the test, other than under
 	// the host's own home and a value the test gave.
-	for _, p := range setupTempPath.FindAllString(out, -1) {
+	for _, p := range setupTempPath.FindAllString(strings.ReplaceAll(out, textfmt.ShellPath(m.home), "~"), -1) {
 		p = strings.TrimPrefix(p, "/private")
 		ok := strings.HasPrefix(p, strings.TrimPrefix(m.home, "/private"))
 		for _, g := range given {
@@ -251,21 +253,21 @@ func TestEveryInstallCommandIsRunAndItsOutputCaptured(t *testing.T) {
 	}
 	out, err := m.autostart(true)
 	c.ran(t, m, "autostart on", out, err)
-	out, err = m.uninstall(UninstallOptions{}, "n")
+	out, err = m.uninstall(config.UninstallOptions{}, "n")
 	c.ran(t, m, "uninstall  (start at boot on; answered no)", answered(out, "n"), err)
 	uninstallRules(t, out, true, false, false)
 	out, err = m.autostart(false)
 	c.ran(t, m, "autostart off", out, err)
-	out, err = m.uninstall(UninstallOptions{}, "n")
+	out, err = m.uninstall(config.UninstallOptions{}, "n")
 	c.ran(t, m, "uninstall  (answered no)", answered(out, "n"), err)
 	uninstallRules(t, out, false, false, false)
-	out, err = m.uninstall(UninstallOptions{}, "y")
+	out, err = m.uninstall(config.UninstallOptions{}, "y")
 	c.ran(t, m, "uninstall  (answered yes)", answered(out, "y"), err)
 	uninstallRules(t, out, false, false, true)
 
 	p := captureHost(t, layout.MacOS)
 	c.ran(t, p, "install", installShown(t, p), nil, p.self)
-	out, err = p.uninstall(UninstallOptions{Purge: true}, "y")
+	out, err = p.uninstall(config.UninstallOptions{Purge: true}, "y")
 	c.ran(t, p, "uninstall --purge  (answered yes)", answered(out, "y"), err)
 
 	// --entry: a folder with files of its own and a CLAUDE.md, answered no;
@@ -280,7 +282,7 @@ func TestEveryInstallCommandIsRunAndItsOutputCaptured(t *testing.T) {
 	e.cfg.Entry = other
 	err = e.run()
 	c.refused(t, e, "install --entry "+other+"  (run again with another place)", e.out.String()+e.warn.String(), err, e.self, dir, other)
-	out, err = e.uninstall(UninstallOptions{Purge: true}, "y")
+	out, err = e.uninstall(config.UninstallOptions{Purge: true}, "y")
 	c.ran(t, e, "uninstall --purge  (an entry folder nestbox did not create; answered yes)", answered(out, "y"), err, dir)
 	y := captureHost(t, layout.MacOS)
 	ydir := place(t, map[string]string{"CLAUDE.md": "mine\n"})

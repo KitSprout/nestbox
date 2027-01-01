@@ -25,6 +25,7 @@ Requirements: Go, the version `go/go.mod` names; Docker for the Linux run.
     cd go && go build -o ../build/nestbox .     # the program
     cd tools/gate && go run . auto              # every check, with only the tests the change selects
     cd tools/gate && go run . all               # every check and every test, the integration layer included
+    cd tools/gate && go run . all --no-race     # the same without the tests with race, which GitHub Actions runs
     cd tools/gate && go run . all --linux       # the same again in a Linux container
 
 The gate is the judge of a change: it exits 0 only when every step passed. Its steps (build and vet for macOS and
@@ -39,10 +40,12 @@ Other checks, when their part changes:
 | --- | --- |
 | `scripts/` (release and install scripts) | `sh tests/release/test-release.sh` and `sh tests/release/test-install.sh` |
 | `site/`, or the form of `docs/commands.md`, `events.md`, `settings.md` or `mcp.md` | `python3 tests/site/test_site.py`; build the site and open both languages, as [docs/development.md](docs/development.md#the-product-page) says |
+| how it is found out what a Claude Code version can do (`go/internal/claudecheck`), where a folder's trust is recorded (`go/internal/claudecli/trust.go`, `go/internal/claudetext/trust.go`, `go/internal/fsx/trustkey.go`), or a new Claude Code version | `cd go && NESTBOX_REAL_CLAUDE=<full path of claude> go test -count=1 ./internal/claudecli ./internal/claudecheck -run RealClaude`; several paths are divided by colons; it uses a home of its own and needs no login |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
 | `tools/perf/` | `cd tools/perf && go test ./...` |
 | `tools/report/` | `cd tools/report && go test ./...` |
-| `examples/extensions/` | `sh tests/test.sh` in `notes/` and in `jobs/`; `python3 tests/test_post_report.py` in `post-report/`; `uv run python -m unittest discover tests` in `sample/`, or without uv `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m unittest discover tests` |
+| `.github/workflows/rerun-unstarted.yml` | `sh tests/ci/test-rerun.sh` |
+| `examples/extensions/` | `sh tests/test.sh` in `notes/` and in `jobs/`; `python3 tests/test_post_report.py` in `post-report/`; `python3 tests/test_relay.py` in `relay/`; `uv run python -m unittest discover tests` in `sample/`, or without uv `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m unittest discover tests` |
 
 `tools/livecheck/` is also a live check on a Mac against the real Claude Code and launchd, run by hand; it is not
 needed for a pull request. `cd tools/perf && go run .` compares the program's speed with the last release in about a
@@ -56,7 +59,9 @@ On every pull request into `main` or a `feat/<version>` branch and every push to
 live check's own tests and the example extensions' tests on Linux, and on macOS too for a pull request into `main` and a push to `main`, unless every changed file is a root document (README, CONTRIBUTING,
 SECURITY, LICENSE), under `brand/` or `site/`, or the pull request template; and, on Linux under the same condition, the release and install
 scripts' tests. The time budgets of the gate's `tests` step are not judged there, since
-they are set for a development machine, and the Linux container run is left to the gate. `govulncheck` checks the
+they are set for a development machine, and the Linux container run is left to the gate. The arguments of the race run
+and of the integration layer come from the gate (in `tools/gate`: `go run . goargs race`, `go run . goargs integration`). A macOS job for which GitHub
+had no machine is run again by itself, up to three attempts in all. `govulncheck` checks the
 program's module every week.
 
 ## What a change updates
@@ -65,7 +70,8 @@ Update everything the change reaches in the same pull request:
 
 - **Tests.** A change of behaviour comes with the test that shows it. Tests take a clock instead of the real time
   (the gate's `time` step), and a test that starts processes uses the stand-in Claude Code (`go/internal/fakeclaude`,
-  `go/cmd/fakeclaude`), never a real one.
+  `go/cmd/fakeclaude`), never a real one. One test does ask a real one, and is skipped unless you name it: where Claude
+  Code records a folder's trust (the table above).
 - **The help**, when a command is added, renamed, removed or takes another option. `nestbox help all` and a command's
   own help follow its declaration; written by hand in `go/internal/cli/help.go` are the everyday list, the order of
   `help all` (`allOrder`) and the meanings of the arguments (`argDocs`). `TestTheHelpFollowsEveryDeclaredCommand`, which
@@ -78,7 +84,8 @@ Update everything the change reaches in the same pull request:
 
   Without `NESTBOX_WRITE_DOCS=1` the same test fails when the documents and the declarations differ.
 - **The expected outputs** in `go/internal/app/testdata/`: `everyday/` is written by hand and changes with the
-  command's output; `views/` is rewritten from a run with `NESTBOX_WRITE_VIEWS=1`. Both are described in
+  command's output; `views/` is rewritten from a run with `NESTBOX_WRITE_VIEWS=1`, and `answers/`, the queries' JSON, with
+  `NESTBOX_WRITE_ANSWERS=1`. All are described in
   [docs/development.md](docs/development.md#expected-outputs).
 - **The READMEs and the product page.** `README.md` and `README.zh-TW.md` change together, at the same place, with the
   same commands, options and paths; so do the page's `site/content.json` and `site/content.zh-TW.json`. The

@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/changes"
 	"nestbox/internal/clitest"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/fakeclaude"
 )
@@ -40,7 +41,7 @@ func TestTheEverydayChangeCommandsPrintTheirExpectedTexts(t *testing.T) {
 	// UTC+08:00.
 	// The Claude Code of the example takes --beta.
 	help := fakeclaude.DefaultHelp() + "  --beta                           Try the features in beta\n"
-	w := newWorldAt(t, "", &others{help: help, sessions: []core.SessionRecord{{ID: "cse_e", Address: "studio/entry/1", Folder: core.EntryFolder}}}, time.Date(2026, 12, 16, 12, 57, 0, 0, time.UTC))
+	w := newWorldAt(t, "", &others{help: help, sessions: []records.SessionRecord{{ID: "cse_e", Address: "box/entry/1", Folder: core.EntryFolder}}}, time.Date(2026, 12, 16, 12, 57, 0, 0, time.UTC))
 	clitest.Expected(t, "changes-none.txt", w.atTerminal(t, "", "changes"), nil)
 	// The list is newest first.
 	flags := w.proposed(w.propose(w.entry(), changes.KindSetting,

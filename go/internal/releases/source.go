@@ -10,16 +10,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"maps"
 	"net/http"
-	"net/url"
-	"os"
 	"runtime"
 	"slices"
 	"strings"
-	"time"
 
-	"nestbox/internal/clock"
 	"nestbox/internal/logx"
 )
 
@@ -30,23 +26,14 @@ const (
 	OfficialDownloadBase = "https://github.com"
 )
 
-// The limits of a release download.
-const (
-	// downloadSmallTimeout is the limit for a small file: the list, the
-	// sums, the signature.
-	downloadSmallTimeout = 60 * time.Second
-	// downloadFirstByte is the executable's limit until its answer starts.
-	downloadFirstByte = 60 * time.Second
-	// downloadStall abandons an executable that receives no data this long.
-	downloadStall = 2 * time.Minute
-	// downloadRedirectsMax is the most redirects a download follows.
-	downloadRedirectsMax = 10
-)
-
-// The size caps of what the site serves.
+// The size caps of what the site serves: the list, the sums, release.json, the
+// signature and the executable.
+//
+//nestbox:fixed release_size_caps
 const (
 	capList       = 4 << 20
 	capSums       = 64 << 10
+	capInfo       = 64 << 10
 	capSig        = 4 << 10
 	capExecutable = 256 << 20
 )
@@ -58,12 +45,13 @@ const (
 
 // Why a release was refused, as nestbox_update_refused names it.
 const (
-	RefusedMissingAssets = "missing_assets" // no SHA256SUMS, signature or executable for this host
-	RefusedInfo          = "release_info"   // its release.json is not the signed one or does not describe it
-	RefusedUnsigned      = "unsigned"       // no signature line by a trusted key
-	RefusedBadSignature  = "bad_signature"  // a trusted key's line does not verify
-	RefusedHashMismatch  = "hash_mismatch"  // the executable differs from its signed line, twice
-	RefusedUnreadable    = "unreadable"     // the executable does not say its version
+	RefusedMissingAssets = "missing_assets"  // no SHA256SUMS, signature or executable for this host
+	RefusedInfo          = "release_info"    // its release.json is not the signed one or does not describe it
+	RefusedNoSuchVersion = "no_such_version" // it has no release.json: it is older than any version that is come to by one
+	RefusedUnsigned      = "unsigned"        // no signature line by a trusted key
+	RefusedBadSignature  = "bad_signature"   // a trusted key's line does not verify
+	RefusedHashMismatch  = "hash_mismatch"   // the executable differs from its signed line, or is too large, twice
+	RefusedUnreadable    = "unreadable"      // the executable does not say its version
 )
 
 var (
@@ -78,6 +66,8 @@ type RefusedError struct {
 	ID      int64
 	Version string
 	Reason  string
+	// Mark tells what the site had for the release, as Source.Mark does.
+	Mark string
 }
 
 func (e *RefusedError) Error() string {
@@ -93,24 +83,56 @@ const (
 	Local   Kind = "local"   // a fault of this host
 )
 
-type localError struct{ err error }
-
-func (e *localError) Error() string { return e.err.Error() }
-func (e *localError) Unwrap() error { return e.err }
-
 // KindOf tells what a failed call was.
 func KindOf(err error) Kind {
 	var ref *RefusedError
-	var le *localError
 	switch {
 	case err == nil:
 		return ""
-	case errors.As(err, &ref):
+	case errors.As(err, &ref), errors.Is(err, errList):
 		return Content
-	case errors.As(err, &le):
-		return Local
+	case errors.Is(err, ErrNoRelease):
+		return Network
 	}
-	return Network
+	switch faultOf(err) {
+	case faultNetwork, faultMissing:
+		return Network
+	case faultTooLarge, faultDiffers:
+		return Content
+	}
+	return Local
+}
+
+// Client downloads for a Source: over HTTPS, within limits of time and size.
+// An error of its own has the method Fault, which gives one of the faults
+// below, and carries a reason code.
+type Client interface {
+	// Small reads the small file at url, at most limit bytes. header, which may
+	// be nil, is sent with the request.
+	Small(ctx context.Context, url string, header http.Header, limit int64) ([]byte, error)
+	// File downloads an executable of at most limit bytes to dest, a new file,
+	// and keeps it only when it has the SHA-256 that from gives with its
+	// address. One that is not the one asked for is fetched once more: from is
+	// asked again then, with what was wrong.
+	File(ctx context.Context, dest string, limit int64,
+		from func(ctx context.Context, wrong error) (url, sha256 string, err error)) error
+}
+
+// The faults of a Client's errors.
+const (
+	faultNetwork  = "network"   // the site was not reached or did not serve
+	faultMissing  = "missing"   // the site has no such file
+	faultTooLarge = "too_large" // the file is larger than its limit
+	faultDiffers  = "differs"   // the file has another SHA-256
+)
+
+// faultOf is the fault of a Client's error, "" for any other.
+func faultOf(err error) string {
+	var f interface{ Fault() string }
+	if errors.As(err, &f) {
+		return f.Fault()
+	}
+	return ""
 }
 
 // Release is one published release.
@@ -119,6 +141,7 @@ type Release struct {
 	Version string
 
 	assets map[string]int64 // the sizes of its files by their names; nil when not known
+	mark   string           // of what was read of it, for its refusal
 }
 
 // lacks says whether the release is known to have no file of this name.
@@ -130,13 +153,27 @@ func (r Release) has(name string) bool { _, ok := r.assets[name]; return ok }
 func (r Release) Described() bool { return r.has(InfoAsset) }
 
 func (r Release) refused(reason string) *RefusedError {
-	return &RefusedError{ID: r.ID, Version: r.Version, Reason: reason}
+	if r.mark == "" {
+		r.mark = r.markOf(nil, nil)
+	}
+	return &RefusedError{ID: r.ID, Version: r.Version, Reason: reason, Mark: r.mark}
+}
+
+// markOf tells what the site lists and signs for the release from another state of
+// it: the SHA-256 of its files' names and sizes, of SHA256SUMS and of its signature.
+func (r Release) markOf(sums, sig []byte) string {
+	h := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(r.assets)) {
+		fmt.Fprintf(h, "%q %d\n", name, r.assets[name])
+	}
+	fmt.Fprintf(h, "%x\n%x\n", sums, sig)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // Contents is what a release signs about itself.
 type Contents struct {
 	Release
-	// Info is its release.json; nil when it has none.
+	// Info is its release.json.
 	Info *Info
 	// File is the name of this host's executable, SHA its signed SHA-256.
 	File, SHA string
@@ -144,27 +181,25 @@ type Contents struct {
 	Size int64
 }
 
-// Config says where releases come from. Zero Repo and bases mean the
-// official ones; AllowHTTP permits http:// (a local test site only).
+// Unreadable refuses the release whose executable does not say its version.
+func (c Contents) Unreadable() *RefusedError { return c.refused(RefusedUnreadable) }
+
+// Config says where releases come from and what downloads them. Zero Repo and
+// bases mean the official ones.
 type Config struct {
 	Repo, APIBase, DownloadBase string
 	Keys                        []ed25519.PublicKey
-	HTTP                        *http.Client // its transport is used when set
-	AllowHTTP                   bool
-	Clock                       clock.Clock
+	Client                      Client
 	Log                         *logx.Logger
 }
 
 // Source is one release repository with its trusted keys.
-type Source struct {
-	cfg  Config
-	http *http.Client
-}
+type Source struct{ cfg Config }
 
 // New returns the source cfg describes.
 func New(cfg Config) (*Source, error) {
-	if cfg.Clock == nil {
-		return nil, errors.New("no clock")
+	if cfg.Client == nil {
+		return nil, errors.New("no client to download with")
 	}
 	if cfg.Repo == "" {
 		cfg.Repo = OfficialRepo
@@ -176,90 +211,28 @@ func New(cfg Config) (*Source, error) {
 		cfg.DownloadBase = OfficialDownloadBase
 	}
 	cfg.APIBase, cfg.DownloadBase = strings.TrimRight(cfg.APIBase, "/"), strings.TrimRight(cfg.DownloadBase, "/")
-	for _, b := range []string{cfg.APIBase, cfg.DownloadBase} {
-		u, err := url.Parse(b)
-		if err != nil || !(u.Scheme == "https" || cfg.AllowHTTP && u.Scheme == "http") {
-			return nil, fmt.Errorf("release site %q is not an https address", b)
-		}
-	}
 	cfg.Log = cfg.Log.WithComp("releases")
-	s := &Source{cfg: cfg}
-	var tr http.RoundTripper
-	if cfg.HTTP != nil && cfg.HTTP.Transport != nil {
-		tr = cfg.HTTP.Transport
-	} else {
-		t := http.DefaultTransport.(*http.Transport).Clone()
-		t.Proxy = http.ProxyFromEnvironment // the warden's own proxy variables
-		tr = t
-	}
-	s.http = &http.Client{Transport: tr, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= downloadRedirectsMax {
-			return fmt.Errorf("more than %d redirects", downloadRedirectsMax)
-		}
-		if req.URL.Scheme != "https" && !(cfg.AllowHTTP && req.URL.Scheme == "http") {
-			return fmt.Errorf("a redirect to %s:// is refused", req.URL.Scheme)
-		}
-		return nil
-	}}
-	return s, nil
+	return &Source{cfg: cfg}, nil
 }
 
 // platform is this host's as a release.json names it.
 const platform = runtime.GOOS + "-" + runtime.GOARCH
 
 // Asset is this host's executable's name in a release without a
-// release.json; one that has it names its files itself.
-func Asset() string { return "nestbox-" + platform }
+// release.json, which only a repair fetches; one that has it names its files
+// itself.
+func Asset() string { return FormerAsset(platform) }
 
-// errNotFound: the site has no such file. errOverCap: a file is larger than
-// one of its kind may be.
-var (
-	errNotFound = errors.New("not on the site")
-	errOverCap  = errors.New("over its cap")
-)
-
-func (s *Source) get(ctx context.Context, u string, api bool) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "nestbox")
-	if api {
-		req.Header.Set("Accept", "application/vnd.github+json")
-		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	}
-	resp, err := s.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		if resp.StatusCode == http.StatusNotFound {
-			return nil, fmt.Errorf("GET %s: HTTP %d: %w", u, resp.StatusCode, errNotFound)
-		}
-		return nil, fmt.Errorf("GET %s: HTTP %d", u, resp.StatusCode)
-	}
-	return resp, nil
+// small reads one small file of a release.
+func (s *Source) small(ctx context.Context, version, name string, limit int64) ([]byte, error) {
+	return s.cfg.Client.Small(ctx, s.assetURL(version, name), nil, limit)
 }
 
-// small reads one small answer whole within downloadSmallTimeout and limit.
-func (s *Source) small(ctx context.Context, u string, api bool, limit int64) ([]byte, error) {
-	ctx, cancel := clock.WithTimeout(ctx, s.cfg.Clock, downloadSmallTimeout)
-	defer cancel()
-	resp, err := s.get(ctx, u, api)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(b)) > limit {
-		return nil, fmt.Errorf("GET %s: %w of %d bytes", u, errOverCap, limit)
-	}
-	return b, nil
-}
+// apiHeader is what the releases API is asked with.
+var apiHeader = http.Header{"Accept": {"application/vnd.github+json"}, "X-Github-Api-Version": {"2022-11-28"}}
+
+// errList: the site's list of releases cannot be read.
+var errList = errors.New("the release list is not readable")
 
 type listed struct {
 	ID         int64  `json:"id"`
@@ -276,13 +249,13 @@ type listed struct {
 // pre-release, tagged v<X.Y.Z>, compared by number (never the site's "latest"
 // marker). Whether a release can be used, Read says.
 func (s *Source) List(ctx context.Context) ([]Release, error) {
-	body, err := s.small(ctx, s.cfg.APIBase+"/repos/"+s.cfg.Repo+"/releases?per_page=100", true, capList)
+	body, err := s.cfg.Client.Small(ctx, s.cfg.APIBase+"/repos/"+s.cfg.Repo+"/releases?per_page=100", apiHeader, capList)
 	if err != nil {
 		return nil, err
 	}
 	var list []listed
 	if err := json.Unmarshal(body, &list); err != nil {
-		return nil, fmt.Errorf("the release list is not readable: %w", err)
+		return nil, fmt.Errorf("%w: %w", errList, err)
 	}
 	var out []Release
 	for _, l := range list {
@@ -307,6 +280,11 @@ func (s *Source) assetURL(version, name string) string {
 	return s.cfg.DownloadBase + "/" + s.cfg.Repo + "/releases/download/v" + version + "/" + name
 }
 
+// Page is the address of version's page on the site, where a user downloads it.
+func (s *Source) Page(version string) string {
+	return s.cfg.DownloadBase + "/" + s.cfg.Repo + "/releases/tag/v" + version
+}
+
 // errMismatch and errInfo are a file that is not its signed line, and a
 // release.json that cannot be used: the set is read once more before the
 // release is refused, since a site may serve two states of it for a moment.
@@ -316,10 +294,10 @@ var (
 )
 
 // Read reads what r signs about itself: SHA256SUMS and its signature, the
-// signature verified before any line is read, then its release.json where it
-// has one, whose SHA-256 must equal its signed line, and by it the line of
-// this host's executable. No executable is fetched. A release that lacks one
-// of these files, or whose content is wrong, is a RefusedError.
+// signature verified before any line is read, then its release.json, whose
+// SHA-256 must equal its signed line, and by it the line of this host's
+// executable. No executable is fetched. A release that lacks one of these
+// files, or whose content is wrong, is a RefusedError.
 func (s *Source) Read(ctx context.Context, r Release) (Contents, error) {
 	if !ValidVersion(r.Version) {
 		return Contents{}, fmt.Errorf("%q is not a release version", r.Version)
@@ -328,74 +306,93 @@ func (s *Source) Read(ctx context.Context, r Release) (Contents, error) {
 		c, err := s.readOnce(ctx, r)
 		reason := ""
 		switch {
+		case err == nil:
+			return c, nil
 		case errors.Is(err, errMismatch):
 			reason = RefusedHashMismatch
 		case errors.Is(err, errInfo):
 			reason = RefusedInfo
 		default:
-			return c, err
+			return Contents{}, err
 		}
 		s.cfg.Log.Warn("releases.read", reason, "a release's files do not match what it signs",
 			"version", r.Version, "error", err.Error())
 		if again {
-			return Contents{}, r.refused(reason)
+			return Contents{}, c.refused(reason)
 		}
 	}
 }
 
-func (s *Source) readOnce(ctx context.Context, r Release) (Contents, error) {
+// signed reads SHA256SUMS and its signature; none of a release that lacks one.
+func (s *Source) signed(ctx context.Context, r Release) (sums, sig []byte, err error) {
 	if r.lacks(sumsAsset) || r.lacks(sigAsset) {
-		return Contents{}, r.refused(RefusedMissingAssets)
+		return nil, nil, r.refused(RefusedMissingAssets)
 	}
-	sums, err := s.small(ctx, s.assetURL(r.Version, sumsAsset), false, capSums)
+	if sums, err = s.small(ctx, r.Version, sumsAsset, capSums); err != nil {
+		return nil, nil, err
+	}
+	sig, err = s.small(ctx, r.Version, sigAsset, capSig)
+	return sums, sig, err
+}
+
+// Mark tells one state of what the site has for r from another, without judging it:
+// a release refused with this Mark is still as it was then.
+func (s *Source) Mark(ctx context.Context, r Release) (string, error) {
+	sums, sig, err := s.signed(ctx, r)
+	var ref *RefusedError
+	switch {
+	case errors.As(err, &ref):
+		return ref.Mark, nil
+	case err != nil:
+		return "", err
+	}
+	return r.markOf(sums, sig), nil
+}
+
+// readOnce is one try of Read; with an error of the content its Release tells what was
+// read.
+func (s *Source) readOnce(ctx context.Context, r Release) (Contents, error) {
+	sums, sig, err := s.signed(ctx, r)
 	if err != nil {
 		return Contents{}, err
 	}
-	sig, err := s.small(ctx, s.assetURL(r.Version, sigAsset), false, capSig)
-	if err != nil {
-		return Contents{}, err
-	}
+	r.mark = r.markOf(sums, sig)
 	switch err := Verify(sig, r.Version, sums, s.cfg.Keys); {
 	case errors.Is(err, ErrUnsigned):
 		return Contents{}, r.refused(RefusedUnsigned)
 	case err != nil:
 		return Contents{}, r.refused(RefusedBadSignature)
 	}
-	c := Contents{Release: r, File: Asset()}
+	c := Contents{Release: r}
 	if c.Info, err = s.info(ctx, r, sums); err != nil {
-		return Contents{}, err
+		return c, err
 	}
-	if c.Info != nil {
-		if c.File = c.Info.Files[platform]; c.File == "" {
-			return Contents{}, r.refused(RefusedMissingAssets)
-		}
-	}
-	if r.lacks(c.File) {
+	if c.File = c.Info.Files[platform]; c.File == "" || r.lacks(c.File) {
 		return Contents{}, r.refused(RefusedMissingAssets)
 	}
 	c.Size = r.assets[c.File]
 	ok := false
 	if c.SHA, ok = sumOf(sums, c.File); !ok {
-		return Contents{}, fmt.Errorf("%w: SHA256SUMS has no line for %s", errMismatch, c.File)
+		return c, fmt.Errorf("%w: SHA256SUMS has no line for %s", errMismatch, c.File)
 	}
 	return c, nil
 }
 
-// info reads the release.json of r, whose verified SHA256SUMS is sums; nil
-// when r has none. One that is signed and not there is a missing file: a
-// release is never taken for one without it.
+// info reads the release.json of r, whose verified SHA256SUMS is sums. A
+// release without one is refused; one that is signed and not there is a
+// missing file.
 func (s *Source) info(ctx context.Context, r Release, sums []byte) (*Info, error) {
 	want, signed := sumOf(sums, InfoAsset)
 	switch {
 	case signed && r.lacks(InfoAsset):
 		return nil, r.refused(RefusedMissingAssets)
 	case !signed && !r.Described():
-		return nil, nil
+		return nil, r.refused(RefusedNoSuchVersion)
 	case !signed:
 		return nil, fmt.Errorf("%w: SHA256SUMS has no line for it", errInfo)
 	}
-	b, err := s.small(ctx, s.assetURL(r.Version, InfoAsset), false, capInfo)
-	if errors.Is(err, errOverCap) {
+	b, err := s.small(ctx, r.Version, InfoAsset, capInfo)
+	if faultOf(err) == faultTooLarge {
 		return nil, fmt.Errorf("%w: %w", errInfo, err)
 	}
 	if err != nil {
@@ -416,24 +413,25 @@ func (s *Source) info(ctx context.Context, r Release, sums []byte) (*Info, error
 // and fetches the whole set once more; a second one refuses the release. It
 // returns the SHA-256.
 func (s *Source) Fetch(ctx context.Context, c Contents, dest string) (string, error) {
-	for again := false; ; again = true {
-		got, err := s.download(ctx, c.Version, c.File, dest, "")
-		if err != nil {
-			return "", err
+	err := s.cfg.Client.File(ctx, dest, capExecutable, func(ctx context.Context, wrong error) (string, string, error) {
+		if wrong != nil {
+			s.cfg.Log.Warn("releases.fetch", "mismatch", "the executable does not match its signed line; fetching once more",
+				"version", c.Version, "error", wrong.Error())
+			again, err := s.Read(ctx, c.Release)
+			if err != nil {
+				return "", "", err
+			}
+			c = again
 		}
-		if got == c.SHA {
-			return got, nil
-		}
-		_ = os.Remove(dest)
-		if again {
-			return "", c.refused(RefusedHashMismatch)
-		}
-		s.cfg.Log.Warn("releases.fetch", "mismatch", "the executable does not match its signed line; fetching once more",
-			"version", c.Version, "sha256", got, "signed", c.SHA)
-		if c, err = s.Read(ctx, c.Release); err != nil {
-			return "", err
-		}
+		return s.assetURL(c.Version, c.File), c.SHA, nil
+	})
+	if fault := faultOf(err); fault == faultDiffers || fault == faultTooLarge {
+		return "", c.refused(RefusedHashMismatch)
 	}
+	if err != nil {
+		return "", err
+	}
+	return c.SHA, nil
 }
 
 // sumOf finds name's line in a SHA256SUMS file ("<hex>  <name>").
@@ -457,84 +455,25 @@ func (s *Source) Repair(ctx context.Context, version, dest, want string) error {
 	if !ValidVersion(version) {
 		return fmt.Errorf("%q is not a release version", version)
 	}
-	_, err := s.download(ctx, version, Asset(), dest, want)
-	if !errors.Is(err, errNotFound) {
+	err := s.fetchAgain(ctx, version, Asset(), dest, want)
+	if faultOf(err) != faultMissing {
 		return err
 	}
 	c, err := s.Read(ctx, Release{Version: version})
 	if err != nil {
 		return err
 	}
-	_, err = s.download(ctx, version, c.File, dest, want)
+	return s.fetchAgain(ctx, version, c.File, dest, want)
+}
+
+// fetchAgain writes file, an executable of version, to dest when it has the
+// recorded SHA-256 want.
+func (s *Source) fetchAgain(ctx context.Context, version, file, dest, want string) error {
+	err := s.cfg.Client.File(ctx, dest, capExecutable, func(context.Context, error) (string, string, error) {
+		return s.assetURL(version, file), want, nil
+	})
+	if faultOf(err) == faultDiffers {
+		return fmt.Errorf("%w: %w", ErrDiffers, err)
+	}
 	return err
-}
-
-// stallReader reads r and pushes the stall limit back after every read
-// that got data.
-type stallReader struct {
-	r     io.Reader
-	reset func()
-}
-
-func (i stallReader) Read(p []byte) (int, error) {
-	n, err := i.r.Read(p)
-	if n > 0 {
-		i.reset()
-	}
-	return n, err
-}
-
-// download writes file, an executable of version, to dest (new, 0755,
-// synced) and returns its SHA-256; with want set, other bytes are not kept.
-// No total time limit: downloadFirstByte until the answer starts, then
-// downloadStall without data. A failed download leaves no file.
-func (s *Source) download(ctx context.Context, version, file, dest, want string) (string, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	timer := s.cfg.Clock.AfterFunc(downloadFirstByte, cancel)
-	defer timer.Stop()
-	resp, err := s.get(ctx, s.assetURL(version, file), false)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	timer.Reset(downloadStall)
-	f, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755)
-	if err != nil {
-		return "", &localError{err}
-	}
-	fail := func(e error) (string, error) {
-		f.Close()
-		_ = os.Remove(dest)
-		return "", e
-	}
-	h := sha256.New()
-	body := stallReader{r: io.LimitReader(resp.Body, capExecutable+1), reset: func() { timer.Reset(downloadStall) }}
-	n, err := io.Copy(io.MultiWriter(f, h), body)
-	var pe *os.PathError
-	switch {
-	case err != nil && errors.As(err, &pe):
-		return fail(&localError{err})
-	case err != nil:
-		return fail(fmt.Errorf("download of %s v%s broke or stalled: %w", file, version, err))
-	case n > capExecutable:
-		return fail(fmt.Errorf("%s v%s is over its cap of %d bytes", file, version, capExecutable))
-	case n == 0:
-		return fail(fmt.Errorf("%s v%s is empty", file, version))
-	}
-	sum := hex.EncodeToString(h.Sum(nil))
-	if want != "" && sum != want {
-		return fail(fmt.Errorf("%w: %s, recorded %s", ErrDiffers, sum, want))
-	}
-	if err := f.Chmod(0o755); err != nil { // the umask may have taken bits off
-		return fail(&localError{err})
-	}
-	if err := f.Sync(); err != nil {
-		return fail(&localError{err})
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(dest)
-		return "", &localError{err}
-	}
-	return sum, nil
 }

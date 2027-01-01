@@ -1,0 +1,15 @@
+{
+  "interface": 2,
+  "name": "backups",
+  "version": "1.0.0",
+  "brief": "tell of each backup, and start one when asked",
+  "messages": {
+    "send": "the result of each backup",
+    "subscribe": [
+      { "kind": "event", "code": ["folder_down", "login_expiring"], "state": ["open", "closed"], "run": ["./src/notify.sh"] },
+      { "kind": "message", "from": ["docs", "website"], "label": "backup", "run": ["./src/backup.sh"], "timeout": "30s" },
+      { "kind": "reply", "run": ["./src/notify.sh"] },
+      { "kind": "state", "state": ["unclaimed", "expired"], "run": ["./src/notify.sh"] }
+    ]
+  }
+}

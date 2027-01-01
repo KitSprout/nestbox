@@ -20,15 +20,15 @@ func TestTheReminderStageIsTheFewestDaysWhoseMomentHasPassed(t *testing.T) {
 		{end.Add(time.Hour), 1, time.Time{}},
 	}
 	for _, c := range cases {
-		stage, next := reminder(&end, c.now, days)
+		stage, next := dueReminder(&end, c.now, days)
 		if stage != c.stage || !next.Equal(c.next) {
 			t.Errorf("at %s: stage %d next %s, want %d %s", c.now, stage, next, c.stage, c.next)
 		}
 	}
-	if stage, next := reminder(nil, end, days); stage != -1 || !next.IsZero() {
+	if stage, next := dueReminder(nil, end, days); stage != -1 || !next.IsZero() {
 		t.Errorf("an unknown end gives stage %d next %s", stage, next)
 	}
-	if stage, _ := reminder(&end, end, nil); stage != -1 {
+	if stage, _ := dueReminder(&end, end, nil); stage != -1 {
 		t.Errorf("no remind days give stage %d", stage)
 	}
 }

@@ -1,9 +1,10 @@
 $ nestbox inbox read msg-<id>
 ID:        msg-<id>
+From:      docs/1
 State:     unread
-From:      studio/docs/1
-To:        studio/web/1
+To:        web/1
 Received:  <time>
+Next:      it comes in only when you ask for it in a session
 
 a third message, to delete
 [exit 0]

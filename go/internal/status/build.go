@@ -2,49 +2,86 @@ package status
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
-	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
+	"nestbox/internal/textfmt"
 )
 
 // Sources of the values the core's own facts give.
 const (
-	sourceFolderList = "folder list"
-	sourceOnline     = "online verdict"
-	sourceWaits      = "waiting actions"
-	sourceClaude     = "Claude Code versions"
-	sourcePlugin     = "plugin requests"
-	sourceKeeper     = "keeper"
-	sourceProgram    = "this program"
-	sourceDeclared   = "declared limits"
-	sourceStatus     = "status"
+	sourceFolderList   = "folder list"
+	sourceOnline       = "online verdict"
+	sourceWaits        = "waiting actions"
+	sourceClaude       = "Claude Code versions"
+	sourcePlugin       = "plugin requests"
+	sourceKeeper       = "keeper"
+	sourceProgram      = "this program"
+	sourceDeclared     = "declared limits"
+	sourceStatus       = "status"
+	sourceClock        = "the host's clock"
+	sourceEvents       = "the events"
+	sourceRecord       = "service record"
+	sourceDataLocation = "data location"
 )
 
-// section is one object of the document under construction: the host's or
-// a folder's.
+// section is one object of the document under construction: the host's, a folder's or
+// the row of a service.
 type section struct {
-	prefix string // "host" or "folders.<name>"
+	prefix string // of the paths: "", "folders.<name>." or "extensions.services.<name>."
 	fields map[string]any
 	doc    *Doc
 }
 
-// put adds a field unless a contributor gave it already.
-func (s *section) put(name string, v any, source string, at time.Time) {
-	if _, ok := s.fields[name]; ok {
-		return
-	}
-	s.set(name, v, source, at)
+func (d *Doc) section(prefix string) *section {
+	return &section{prefix: prefix, fields: map[string]any{decl.NotRead: []string{}}, doc: d}
 }
 
-func (s *section) set(name string, v any, source string, at time.Time) {
-	s.fields[name] = v
-	s.doc.Sources[s.prefix+"."+name] = Source{Source: source, ReadAt: at.UTC()}
+// put adds a field unless a contributor gave it already.
+func (s *section) put(name string, v any, source string, at time.Time) {
+	if _, ok := s.fields[name]; !ok {
+		s.set(name, statusdoc.Value{Value: v, Source: source, At: at})
+	}
+}
+
+// set puts a value at its path: a field, or a member of one that is an object, which is
+// made where there is none yet.
+func (s *section) set(path string, v statusdoc.Value) {
+	s.doc.Sources[s.prefix+path] = Source{Source: v.Source, ReadAt: v.At.UTC()}
+	in, name := s.fields, path
+	if object, member, deeper := strings.Cut(path, "."); deeper {
+		m := obj(jsonShape(s.fields[object]))
+		if m == nil {
+			m = map[string]any{}
+		}
+		if _, has := m[decl.NotRead]; !has {
+			m[decl.NotRead] = []string{}
+		}
+		s.fields[object], in, name = m, m, member
+	}
+	in[name] = v.Value
+	if v.Unread {
+		in[name], in[decl.NotRead] = nil, append(notRead(in), name)
+	}
+}
+
+// take puts in what contributors gave, an object before the members that others give of
+// it.
+func (s *section) take(given statusdoc.Fields) {
+	for _, path := range slices.Sorted(maps.Keys(given)) {
+		s.set(path, given[path])
+	}
 }
 
 // Build makes the status document from the contributors and the core's facts.
@@ -52,25 +89,23 @@ func (s *section) set(name string, v any, source string, at time.Time) {
 func Build(c core.Core) Doc {
 	now := c.Now().UTC()
 	given := c.Status()
-	doc := Doc{Schema: SchemaVersion, Host: map[string]any{}, Sources: map[string]Source{}, Folders: []map[string]any{}}
+	doc := Doc{Sources: map[string]Source{}, Folders: []map[string]any{}, CheckFailedAfter: coredecl.KeyCheckFailedAfter.Get(c.Settings())}
 
 	for _, folder := range folderNames(c, given) {
-		s := &section{prefix: "folders." + folder, fields: map[string]any{}, doc: &doc}
-		for name, v := range given.Folders[folder] {
-			s.set(name, v.Value, v.Source, v.At)
-		}
+		s := doc.section("folders." + folder + ".")
+		s.take(given.Folders[folder])
 		folderDefaults(c, s, folder, now)
 		doc.Folders = append(doc.Folders, s.fields)
 	}
 
-	m := &section{prefix: "host", fields: map[string]any{}, doc: &doc}
-	for name, v := range given.Host {
-		m.set(name, v.Value, v.Source, v.At)
-	}
-	hostDefaults(c, m, doc.Folders, now)
+	m := doc.section("")
+	m.take(given.Host)
+	serviceRows(c, m, given.Services, now)
+	hostDefaults(c, m, doc.Folders, given.Limits, now)
 	doc.Host = m.fields
 
-	doc.Events = openEvents(c)
+	doc.Events, doc.EventsUnread = openEvents(c)
+	doc.Sources["events"] = Source{Source: sourceEvents, ReadAt: now}
 	return doc
 }
 
@@ -97,15 +132,19 @@ func folderNames(c core.Core, given *statusdoc.Doc) []string {
 	return out
 }
 
+// waitsForUnshown is what an action waits for while a session that is not shown, since it
+// is of another account than the one in use, keeps the folder busy.
+const waitsForUnshown = "other_account_session"
+
 // folderDefaults fills the fields of a folder that the core's facts, holds
 // and waiting actions answer, where no contributor gave them.
 func folderDefaults(c core.Core, s *section, folder string, now time.Time) {
 	f := c.Facts()
-	s.put("short", folder, sourceFolderList, now)
+	s.put("folder", folder, sourceFolderList, now)
 
 	state, reason, source := StateUnknown, "", sourceOnline
 	enabled, known := f.Enabled(folder)
-	switch v := f.Online(folder); {
+	switch v := f.Online(ipc.Folder(folder)); {
 	case known && !enabled:
 		state, source = StateDisabled, sourceFolderList
 	case known && !f.PathPresent(folder):
@@ -113,7 +152,7 @@ func folderDefaults(c core.Core, s *section, folder string, now time.Time) {
 	case v.State != "":
 		state, reason = v.State, v.Reason
 	}
-	holds := c.Services().Holds(folder)
+	holds := c.Services().Holds(ipc.Folder(folder))
 	if state == StateNeedsAction && reason == "" && len(holds) > 0 {
 		reason = holds[0].Reason
 	}
@@ -124,17 +163,28 @@ func folderDefaults(c core.Core, s *section, folder string, now time.Time) {
 		s.put("reason", reason, source, now)
 	}
 
-	if v := f.ClaudeVersion(folder); v != "" {
-		s.put("version", v, sourceClaude, now)
-	} else {
-		s.put("version", Unknown, sourceClaude, now)
+	if _, given := s.fields["claude_version"]; !given {
+		v := statusdoc.Value{Source: sourceClaude, At: now}
+		if of := f.ClaudeVersion(ipc.Folder(folder)); of != "" {
+			v.Value = of
+		} else {
+			// A folder without a running service has none; of one that runs, or of which the
+			// keeper has not said it, it is not known.
+			p, reported := c.Servers().State(folder)
+			runs := !reported || p.State == ipc.StateRunning || p.State == ipc.StateStarting
+			v.Unread = runs && state != StateDisabled && state != StateMissing
+		}
+		s.set("claude_version", v)
 	}
 
-	if waits := c.Services().Waits(folder); len(waits) > 0 {
+	if waits := c.Services().Waits(ipc.Folder(folder)); len(waits) > 0 {
 		w := waits[0]
 		waiting := "idle"
-		if len(holds) > 0 && (w.Kind == whenidle.Restart || w.Kind == whenidle.Apply) {
+		switch {
+		case len(holds) > 0 && (w.Kind == whenidle.Restart || w.Kind == whenidle.Apply):
 			waiting = "hold"
+		case f.BusyUnshown(folder):
+			waiting = waitsForUnshown
 		}
 		s.put("pending_action", map[string]any{"action": string(w.Kind), "reason": w.Reason,
 			"waiting_for": waiting, "since": w.Since.UTC()}, sourceWaits, now)
@@ -142,25 +192,25 @@ func folderDefaults(c core.Core, s *section, folder string, now time.Time) {
 		s.put("pending_action", nil, sourceWaits, now)
 	}
 
-	s.put("needs_restart", f.PluginBehind(folder), sourcePlugin, now)
-	s.put("observed_at", now, sourceStatus, now)
+	s.put("needs_restart", f.PluginBehind(ipc.Folder(folder)), sourcePlugin, now)
 }
 
-// hostDefaults fills the host's fields: the schema, the name, the
-// version, the keeper, the limits, the time and the summary of the folders'
-// states.
-func hostDefaults(c core.Core, s *section, folders []map[string]any, now time.Time) {
-	s.put("schema", SchemaVersion, sourceStatus, now)
-	s.put("name", c.Host(), sourceProgram, now)
-	s.put("nestbox_version", c.Version(), sourceProgram, now)
+// hostDefaults fills the host's fields: the name, the zone, the
+// version, the keeper, the limits, the time and the summary: the host's own
+// state, which is the entry's. A folder that needs something says so itself.
+func hostDefaults(c core.Core, s *section, folders []map[string]any, held []statusdoc.Limit, now time.Time) {
+	s.put("host", c.Host(), sourceProgram, now)
+	s.put("nestbox", map[string]any{"version": c.Version(), decl.NotRead: []string{}}, sourceProgram, now)
 	s.put("observed_at", now, sourceStatus, now)
+	s.put("zone", textfmt.Zone(now, time.Local), sourceClock, now)
 
-	var states []string
+	summary := StateUnknown
 	for _, f := range folders {
-		st, _ := f["state"].(string)
-		states = append(states, st)
+		if st, _ := f["state"].(string); f["folder"] == core.EntryFolder && st != "" {
+			summary = st
+		}
 	}
-	s.put("summary", Summary(states), sourceStatus, now)
+	s.put("summary", summary, sourceStatus, now)
 
 	k := c.Facts().Keeper()
 	keeper := map[string]any{"state": k.State, "since": nil}
@@ -169,58 +219,52 @@ func hostDefaults(c core.Core, s *section, folders []map[string]any, now time.Ti
 	}
 	s.put("keeper", keeper, sourceKeeper, now)
 
-	s.put("limits", limits(c), sourceDeclared, now)
+	s.put("limits", limits(c, held), sourceDeclared, now)
 }
 
 // limit is one stated limit that holds on this host.
 type limit struct {
-	Name string `json:"name"`
-	Text string `json:"text"`
+	Name string `json:"name" doc:"its name; docs/limits.md lists them all"`
+	Text string `json:"text" doc:"the rule and what holds instead"`
 }
 
-// limits lists the declared limits that hold here: those of this
-// environment, and for one tied to Claude Code versions below some version,
-// only when a folder runs such a version or a folder's version is not known.
-func limits(c core.Core) []limit {
+// limits lists the declared limits that hold in this environment, and those that
+// the modules say hold now.
+func limits(c core.Core, held []statusdoc.Limit) []limit {
 	out := []limit{}
-	for _, l := range c.Limits() {
-		if l.ClaudeBelow == "" || claudeBelow(c, l.ClaudeBelow) {
-			out = append(out, limit{Name: l.Name, Text: l.Text})
-		}
+	for _, l := range held {
+		out = append(out, limit(l))
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	if !eventsGiven(core.Extensions(c)) {
+		out = append(out, limit{Name: limitNoNotification.Name, Text: limitNoNotification.Text})
+	}
+	for _, l := range c.Limits() {
+		out = append(out, limit{Name: l.Name, Text: l.Text})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
-func claudeBelow(c core.Core, below string) bool {
-	bar, err := claudecli.ParseVersion(below)
-	if err != nil {
-		return true
-	}
-	folders := c.Facts().Folders()
-	for _, f := range folders {
-		v := c.Facts().ClaudeVersion(f)
-		if v == "" {
-			return true
-		}
-		if have, err := claudecli.ParseVersion(v); err != nil || have.Less(bar) {
-			return true
-		}
-	}
-	return len(folders) == 0
+// eventsGiven says whether an installed extension is given any of nestbox's events.
+func eventsGiven(x installed.Known) bool {
+	return x != nil && slices.ContainsFunc(x.Versions(), func(v installed.Versions) bool {
+		s, ok := x.Sending(v.Name)
+		return ok && s.EventsOn()
+	})
 }
 
 // openEvents lists the open events the user sees in status, which are the
-// events that need the user. Records are seen only on query.
-func openEvents(c core.Core) []EventItem {
+// events that need the user, and says whether they could not be read. Records
+// are seen only on query.
+func openEvents(c core.Core) (items []EventItem, unread bool) {
 	out := []EventItem{}
 	if c.Events() == nil {
-		return out
+		return out, false
 	}
 	evs, err := c.Events().Open(context.Background())
 	if err != nil {
 		c.Log().WarnErr("status.events", err, "the open events could not be read for the status")
-		return out
+		return out, true
 	}
 	var actions []events.Event
 	for _, e := range evs {
@@ -228,13 +272,13 @@ func openEvents(c core.Core) []EventItem {
 			actions = append(actions, e)
 		}
 	}
-	return itemsNewestFirst(actions)
+	return itemsNewestFirst(actions), false
 }
 
 // hasFolder tells whether the document has the folder.
 func hasFolder(d Doc, short string) bool {
 	for _, f := range d.Folders {
-		if f["short"] == short {
+		if f["folder"] == short {
 			return true
 		}
 	}
@@ -248,9 +292,10 @@ func onlyFolder(d Doc, short string) Doc {
 	if short == "" {
 		return d
 	}
-	out := Doc{Schema: d.Schema, Host: d.Host, Folders: []map[string]any{}, Events: []EventItem{}, Sources: map[string]Source{}}
+	out := Doc{Host: d.Host, Folders: []map[string]any{}, Events: []EventItem{}, Sources: map[string]Source{},
+		EventsUnread: d.EventsUnread, CheckFailedAfter: d.CheckFailedAfter}
 	for _, f := range d.Folders {
-		if f["short"] == short {
+		if f["folder"] == short {
 			out.Folders = append(out.Folders, f)
 		}
 	}

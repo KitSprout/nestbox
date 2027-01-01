@@ -3,13 +3,17 @@ package backup
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/settings"
+	"nestbox/internal/textfmt"
 )
 
 var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
@@ -207,6 +211,36 @@ func TestTheBackupSetHoldsTranscriptsAndMemoryButNoLoginOrSecretsOrExcludedFolde
 	}
 }
 
+// A folder is its path, whatever name it had and however the path is written.
+func TestTheFolderThatIsAtAPathDecidesForAllThatWereThere(t *testing.T) {
+	l := testLayout(t)
+	at, link := filepath.Join(l.Home, "web"), filepath.Join(l.Home, "link")
+	must(t, os.MkdirAll(at, 0o700))
+	must(t, os.Symlink(at, link))
+	was := func(short, path string, exclude bool) folder {
+		return folder{Short: short, Path: path, Exclude: exclude, Removed: true}
+	}
+	is := func(short, path string, exclude bool) folder {
+		return folder{Short: short, Path: path, Exclude: exclude}
+	}
+	for name, c := range map[string]struct {
+		folders []folder
+		want    string
+	}{
+		"listed, before it one excluded": {[]folder{was("a", at, true), is("b", at, false)}, ""},
+		"listed and excluded":            {[]folder{was("a", at, false), is("b", at, true)}, "a b"},
+		"by a link":                      {[]folder{was("a", link, false), is("b", at, true)}, "a b"},
+		"two listed, one now a link":     {[]folder{is("a", link, true), is("b", at, false)}, "a"},
+		"none listed, the last excluded": {[]folder{was("a", at, false), was("b", at, true)}, "a b"},
+		"none listed, the last not":      {[]folder{was("a", at, true), was("b", at, false)}, ""},
+		"another path":                   {[]folder{was("a", filepath.Join(l.Home, "gone"), true), is("b", at, false)}, "a"},
+	} {
+		if got := strings.Join(slices.Sorted(maps.Keys(leftOut(c.folders))), " "); got != c.want {
+			t.Errorf("%s: left out %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 // backedUp makes one run of a session's transcript and returns the
 // destination, the transcript and its selection.
 func backedUp(t *testing.T, l layout.Layout) (string, string, selection) {
@@ -228,7 +262,7 @@ func TestARestoreRenamesTheFileInTheWayAndWritesTheBackedUpCopy(t *testing.T) {
 	if err != nil || len(p.Items) != 1 || !p.Items[0].Exists || p.Items[0].Same {
 		t.Fatalf("plan %+v %v", p, err)
 	}
-	out, err := applyRestore(context.Background(), l, d, "", p.Items, t0)
+	out, err := applyRestore(context.Background(), l, d, "", p.Items, stampOf(t0), nil)
 	if err != nil || len(out.Written) != 1 || len(out.Renamed) != 1 {
 		t.Fatalf("outcome %+v %v", out, err)
 	}
@@ -250,7 +284,7 @@ func TestARestoreToAnotherPlaceLeavesTheOriginalFilesUnchanged(t *testing.T) {
 	if err != nil || len(p.Items) != 1 {
 		t.Fatalf("plan %+v %v", p, err)
 	}
-	if _, err := applyRestore(context.Background(), l, d, to, p.Items, t0); err != nil {
+	if _, err := applyRestore(context.Background(), l, d, to, p.Items, stampOf(t0), nil); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(tr); string(b) != "newer\n" {
@@ -291,7 +325,7 @@ func TestARestoreWithADamagedCopyWritesNothing(t *testing.T) {
 	put(t, copyPathOf(d, p.Items[0].Run, p.Items[0].Rel), "tampered\n")
 	put(t, tr, "current\n")
 	var me *mismatchError
-	if _, err := applyRestore(context.Background(), l, d, "", p.Items, t0); !errors.As(err, &me) {
+	if _, err := applyRestore(context.Background(), l, d, "", p.Items, stampOf(t0), nil); !errors.As(err, &me) {
 		t.Fatalf("error %v", err)
 	}
 	if b, _ := os.ReadFile(tr); string(b) != "current\n" {
@@ -301,27 +335,33 @@ func TestARestoreWithADamagedCopyWritesNothing(t *testing.T) {
 
 func TestTheScheduleIsDueOnceADayAndCatchesUp(t *testing.T) {
 	now := time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC)
-	if !due(now, time.Time{}, 3, 30) || due(now, now.Add(-10*time.Minute), 3, 30) || !due(now, now.Add(-25*time.Hour), 3, 30) {
+	isDue := func(last time.Time) bool {
+		due, next := daily(3*60+30).Due(time.Time{}, last, now, time.UTC)
+		if !next.Equal(time.Date(2026, 12, 3, 3, 30, 0, 0, time.UTC)) {
+			t.Errorf("next %s", next)
+		}
+		return !due.IsZero()
+	}
+	if !isDue(time.Time{}) || isDue(now.Add(-10*time.Minute)) || !isDue(now.Add(-25*time.Hour)) {
 		t.Fatal("due")
 	}
-	if n := nextSlot(now, 3, 30); !n.Equal(time.Date(2026, 12, 3, 3, 30, 0, 0, time.UTC)) {
-		t.Fatalf("next %s", n)
-	}
-	if _, _, err := parseSchedule("3:30"); err == nil {
-		t.Fatal("3:30 was read")
+	for _, at := range []string{"3:30", "+3:30", "03:+5", "24:00"} {
+		if _, err := settings.ParseText(keySchedule, at); err == nil {
+			t.Errorf("%s was taken", at)
+		}
 	}
 }
 
 func TestTheBackupStateIsLabelValueLinesWithTimesWithTheirYearAndDurationsInDays(t *testing.T) {
 	at := time.Date(2026, 12, 17, 3, 30, 0, 0, time.UTC)
-	text := stateText(StateReply{Destination: "/h/u/backups", Schedule: "03:30", KeepCount: 14, KeepAge: "2160h", Next: at}, "/h/u")
+	text := stateLines(StateReply{Destination: "/h/u/backups", Schedule: "03:30", KeepCount: 14, KeepAge: "2160h", Next: at}, "/h/u")
 	local := at.Local().Format("2006-01-02 15:04")
 	want := "Destination:  ~/backups\nSchedule:     daily at 03:30\nKeeps:        the newest 14 runs and any younger than 90d\n" +
 		"Next run:     " + local + "\nLast run:     -\n"
 	if text != want {
 		t.Errorf("got\n%s\nwant\n%s", text, want)
 	}
-	text = stateText(StateReply{Destination: "/d", Schedule: "03:30", KeepCount: 14, KeepAge: "2160h",
+	text = stateLines(StateReply{Destination: "/d", Schedule: "03:30", KeepCount: 14, KeepAge: "2160h",
 		Last: &runRecord{At: at, Trigger: "request", Destination: "/d", Result: resultOK, Files: 1, Copied: 1, Bytes: 46, RunDir: "m/20261217T033000Z"}}, "/h/u")
 	if !strings.Contains(text, "Last run:     "+local+": backup 20261217T033000Z is in /d/m: 1 file, 1 copied (46 B).\n") {
 		t.Errorf("the last run:\n%s", text)
@@ -341,5 +381,92 @@ func TestTheStateWithNoDestinationNamesTheKeyInWords(t *testing.T) {
 	rows := stateRows(StateReply{}, "/home/u")
 	if len(rows) != 1 || rows[0][1] != "not set in backup.destination; nothing is backed up" {
 		t.Errorf("rows %v", rows)
+	}
+}
+
+func stateLines(r StateReply, home string) string {
+	var b strings.Builder
+	textfmt.New(&b, textfmt.Plain, 0).Fields(stateRows(r, home))
+	return b.String()
+}
+
+// A restore cut off once a file has its second name, and one cut off where the file
+// was renamed, leave it as it was.
+func TestWhatWasNotYetReplacedIsAsBeforeAfterACut(t *testing.T) {
+	for name, keep := range map[string]func(from, to string) error{"both names": os.Link, "renamed": os.Rename} {
+		l := testLayout(t)
+		d, tr, sel := backedUp(t, l)
+		put(t, tr, "newer\n")
+		p, err := makePlan(l, d, []string{"box"}, sel, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := keep(tr, tr+stampOf(t0)); err != nil {
+			t.Fatal(err)
+		}
+		out := standing(p.Items, stampOf(t0))
+		b, _ := os.ReadFile(tr)
+		if _, err := os.Lstat(tr + stampOf(t0)); err == nil || string(b) != "newer\n" || len(out.Written)+len(out.Renamed) > 0 {
+			t.Errorf("%s: %q, %+v", name, b, out)
+		}
+	}
+}
+
+// A file is known again by its size and its time, each.
+func TestAFileOfAnotherSizeOrTimeIsAnotherOne(t *testing.T) {
+	l := testLayout(t)
+	d, tr, sel := backedUp(t, l)
+	put(t, tr, "newer\n")
+	at := t0.Add(-time.Hour)
+	set := func(text string, at time.Time) {
+		put(t, tr, text)
+		if err := os.Chtimes(tr, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("newer\n", at)
+	p, err := makePlan(l, d, []string{"box"}, sel, "")
+	if err != nil || !p.Items[0].asPlanned() {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if set("newest\n", at); p.Items[0].asPlanned() {
+		t.Error("another size")
+	}
+	if set("NEWER\n", at.Add(time.Second)); p.Items[0].asPlanned() {
+		t.Error("another time")
+	}
+}
+
+// Folders made for files that are then not written go again; others stay.
+func TestARestoreThatFailsLeavesNoFolders(t *testing.T) {
+	l := testLayout(t)
+	d, tr, sel := backedUp(t, l)
+	if err := os.RemoveAll(filepath.Join(l.ConfigDir, "projects")); err != nil {
+		t.Fatal(err)
+	}
+	p, err := makePlan(l, d, []string{"box"}, sel, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := applyRestore(context.Background(), l, d, "", p.Items, stampOf(t0), func(point string) {
+		if point == "staged" {
+			_ = os.Mkdir(tr, 0o700)
+		}
+	}); err == nil {
+		t.Fatal("it was written")
+	}
+	_ = os.Remove(tr)
+	if _, err := os.Lstat(filepath.Dir(tr)); err != nil {
+		t.Error("a folder with something of another's in it was removed")
+	}
+	_ = os.RemoveAll(filepath.Join(l.ConfigDir, "projects"))
+	put(t, filepath.Join(l.Home, "file"), "x")
+	below := p.Items[0]
+	below.Target = filepath.Join(l.Home, "file", "c1.jsonl")
+	if _, err := applyRestore(context.Background(), l, d, "", append(p.Items, below), stampOf(t0), nil); err == nil {
+		t.Fatal("it was written")
+	}
+	if _, err := os.Lstat(filepath.Join(l.ConfigDir, "projects")); err == nil {
+		t.Error("the folders stay")
 	}
 }

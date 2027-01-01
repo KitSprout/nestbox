@@ -2,101 +2,153 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
-	"nestbox/internal/extension"
 	"nestbox/internal/releases"
+	"nestbox/internal/switchlog"
+	"nestbox/internal/textfmt"
 )
 
-// VersionForm is the answer of nestbox version --json. The release's check
-// reads its first two members in this order.
-type VersionForm struct {
-	Version string `json:"version" doc:"the version of the nestbox command"`
-	Test    bool   `json:"test" doc:"whether it is a build for tests"`
-	// Words let a nestbox that would switch to this one check them against
-	// the installed extensions' names first.
-	Words []string `json:"words" doc:"the first words of its own commands, the earlier ones included"`
-	api.SwitchForm
-	Schema int `json:"schema" doc:"the version of this answer's form"`
-}
-
-// runVersion prints this program's version, or with --json the version and
-// whether this is the tests' own build, with the switch that is under way, by
-// its journal or else by the warden, or the last one that failed. The line
-// begins with the program's name and its version, by which v0.4.0 and the
-// release's check read it.
+// runVersion prints this program's version and, asked of the warden, how the versions of
+// nestbox and of Claude Code stand; with --check once both were looked for. Without a
+// warden that answers it says so, and the record of the last switch says how that stands.
+// The first line begins with the program's name and its version.
 func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
 		return r.Usage(&c, "unexpected argument %q", p.Args[0])
 	}
-	to, words := console.SwitchOf(r.Env)
-	done := ""
-	if to == "" { // none by the journal; one that the warden names comes before the last that failed
-		if to, done = switching(r); to != "" {
-			words = ""
-		}
+	_, check := p.Flags["check"]
+	v, answered, err := versions(r, check)
+	if check && err != nil {
+		return r.CallFailed(err)
 	}
-	if r.JSON {
-		return r.EmitJSON(VersionForm{Version: r.Env.Version, Test: r.Env.TestBuild, Words: r.OwnWords,
-			SwitchForm: api.SwitchForm{SwitchingTo: to, SwitchingDoneAt: done}, Schema: console.Schema})
+	if !answered {
+		v, answered = afterConversion(r, func() (api.VersionForm, bool) { v, ok, _ := versions(r, false); return v, ok })
 	}
-	line := "nestbox " + r.Env.Version
-	switch {
-	case words != "":
-		line += " (" + words + ")"
-	case to != "":
-		line += " (" + to + " switching, "
-		if at, err := time.Parse(time.RFC3339, done); err == nil {
-			line += "done about " + at.In(r.Zone).Format("15:04") + ")"
+	v.Version, v.Test, v.Words = r.Env.Version, r.Env.TestBuild, r.OwnWords
+	path := r.Env.Layout.SwitchJournal()
+	unread := ownSwitch(r, &v, answered)
+	m := map[string]any{}
+	data, _ := json.Marshal(v)
+	_ = json.Unmarshal(data, &m)
+	var missing []string
+	if !answered {
+		if missing = []string{"claude_code"}; v.Nestbox == nil {
+			missing = append(missing, "nestbox")
 		} else {
-			line += "waiting for idle folders)"
+			own := m["nestbox"].(map[string]any)
+			own["not_read"] = []string{"version", "outcome", "reason", "detail", "available", "mode", "last_check_at", "check_failed_since", "last_try", "updated_by", "folders_on_other_version"}
+			if own["last_switch"] == nil {
+				own["not_read"] = append(own["not_read"].([]string), "last_switch")
+			}
 		}
 	}
-	r.Out.Line(0, 0, line)
+	m["not_read"] = missing
+	data, _ = json.Marshal(m)
+	if r.JSON {
+		return r.Answer(c, data)
+	}
+	if err := textfmt.Version(data, r.Out, r.Zone); err != nil {
+		return r.CallFailed(err)
+	}
+	if switchlog.ForNow(unread) {
+		r.Out.Line(2, 2, "The record of the last switch, "+path+", could not be read: "+unread.Error()+".")
+	}
 	return api.ExitOK
 }
 
 // versionAskTimeout is how long the version command waits for the warden to
-// say whether a switch is under way.
+// say how the versions stand.
+//
+//nestbox:fixed version_ask_timeout
 const versionAskTimeout = time.Second
 
-// switching asks the warden which newer version this host is switching to
-// and when that should be done, as update reports them; "" when none, when
-// the warden does not answer in time, or when this program is that version.
-func switching(r *console.Run) (to, done string) {
-	if r.Env.Client == nil || !releases.ValidVersion(r.Env.Version) {
-		return "", ""
+// versions asks the warden how the versions stand; false when there is none, or none
+// that answers in time. With check it waits for the checks to end.
+func versions(r *console.Run, check bool) (v api.VersionForm, answered bool, err error) {
+	if r.Env.Client == nil {
+		return v, false, &api.Error{Code: "warden_down", Exit: api.ExitWardenDown, Message: "nestbox does not run, so nothing can be checked."}
 	}
-	type answer struct{ To, Done string }
-	got := make(chan answer, 1)
+	type reply struct {
+		v   api.VersionForm
+		err error
+	}
+	got := make(chan reply, 1)
+	ask := *r                   // an answer after the timeout writes to this run alone
+	ask.Cmd = console.Command{} // the reply as it is: the answer is made here, with what this command knows itself
 	go func() {
-		var a answer
+		var a reply
 		defer func() { got <- a }()
-		resp, err := r.Call("update", struct{}{})
-		if err != nil || !resp.OK {
+		resp, err := ask.Call(opVersionShow, map[string]bool{"check": check})
+		if a.err = err; err != nil {
 			return
 		}
-		var parts map[string]struct {
-			To   string `json:"switching_to"`
-			Done string `json:"switching_done_at"`
+		if !resp.OK {
+			a.err = resp.Error
+			return
 		}
-		if json.Unmarshal(updateFields(resp.Data), &parts) == nil {
-			a = answer{parts["nestbox"].To, parts["nestbox"].Done}
-		}
+		a.err = json.Unmarshal(resp.Data, &a.v)
 	}()
+	if check {
+		r.Note("Checking for new versions...")
+		a := <-got
+		return a.v, a.err == nil && a.v.Nestbox != nil, a.err
+	}
 	t := r.Env.Clock.NewTimer(versionAskTimeout)
 	defer t.Stop()
 	select {
-	case a := <-got:
-		if releases.ValidVersion(a.To) && releases.Compare(a.To, r.Env.Version) > 0 {
-			return a.To, a.Done
-		}
+	case a := <-got: // a warden of before answers in another form, without these
+		return a.v, a.err == nil && a.v.Nestbox != nil, a.err
 	case <-t.C():
 	}
-	return "", ""
+	return v, false, nil
+}
+
+// notesWait is how long a command waits for the notes of a conversion that has just ended.
+const notesWait = 5 * time.Second
+
+// afterConversion asks, where a switch that converted the data has just ended, until the
+// warden answers, for as long as notesWait: before it does it adds to the notes what became
+// of Claude Code's permission rules.
+func afterConversion(r *console.Run, ask func() (api.VersionForm, bool)) (v api.VersionForm, answered bool) {
+	j, err := switchlog.Read(r.Env.Layout.SwitchJournal())
+	if err != nil || j == nil || j.Result == nil || !j.Converts() || j.Result.Outcome == switchlog.OutcomeReturned {
+		return v, false
+	}
+	clk := r.Env.Clock
+	began := clk.Now()
+	if ago := began.Sub(j.Result.At.Truncate(time.Second)); ago < 0 || ago >= notesWait {
+		return v, false
+	}
+	for {
+		if v, answered = ask(); answered || clk.Now().Sub(began) >= notesWait {
+			return v, answered
+		}
+		<-clk.NewTimer(notesWait / 50).C()
+	}
+}
+
+// ownSwitch puts into v what the record of the last switch of nestbox says: a switch
+// under way counts whatever the warden knows of it, the last one where it says none. The
+// error says that the record cannot be read.
+func ownSwitch(r *console.Run, v *api.VersionForm, answered bool) error {
+	path := r.Env.Layout.SwitchJournal()
+	j, err := switchlog.Read(path)
+	underWay := switchlog.Current(path)
+	if underWay == nil && (answered && v.Nestbox.LastSwitch != nil || j == nil || j.Result == nil || j.Kind == switchlog.KindClaude) {
+		return err
+	}
+	if v.Nestbox == nil {
+		v.Nestbox = &api.NestboxVersions{}
+	}
+	if underWay != nil {
+		v.Nestbox.Switch = underWay.Form()
+		return err
+	}
+	v.Nestbox.LastSwitch = j.EndedForm(r.Env.Layout)
+	return err
 }
 
 // runSetup runs install or uninstall through the program's setup steps.
@@ -111,31 +163,41 @@ func runSetup(r *console.Run, c console.Command, p console.Parsed) int {
 			return r.Usage(&c, "--entry needs a path")
 		}
 	}
+	if v := p.Flags["version"]; len(v) > 0 {
+		if opts.Version = v[len(v)-1]; !releases.ValidVersion(opts.Version) {
+			return r.Usage(&c, "--version needs a version, such as 0.5.0, not %q", opts.Version)
+		}
+	}
 	if r.Env.Setup == nil {
 		r.Errf("%s is not available here.", c.Name)
 		return api.ExitError
 	}
 	opts.JSON = r.JSON
-	if names := extension.Clashes(r.Env.Layout, r.OwnWords); c.Name == "install" && len(names) > 0 {
-		return r.PrintError(&api.Error{Code: "extension_name_clash", Exit: api.ExitError, Message: fmt.Sprintf("nestbox %s has a command "+
-			"of its own named %s, which an installed extension is named; run 'nestbox extensions remove %[2]s', then add it again with "+
-			"--as <name>, before installing it", r.Env.Version, names[0])})
+	if r.JSON && c.Name == "install" {
+		opts.Install = &console.InstallForm{}
 	}
 	code, result, err := r.Env.Setup(c.Name, opts)
+	if f := opts.Install; f != nil && f.Outcome != "" {
+		f.Schema = console.Schema
+		if r.Env.Host != nil {
+			f.Host = r.Env.Host()
+		}
+		if shown := r.EmitJSON(f); shown != api.ExitOK {
+			return shown
+		}
+		return code
+	}
 	switch {
 	case err != nil && r.JSON:
 		e := api.Error{Code: api.CodeInternal, Exit: code, Message: err.Error()}
-		switch code {
-		case api.ExitNotAllowed:
+		if code == api.ExitNotAllowed {
 			e.Code = api.CodeNotAllowed
-		case api.ExitWardenDown:
-			e.Code = console.CodeWardenDown
 		}
 		return r.PrintError(&e)
 	case err != nil:
 		r.Errf("%v", err)
 	case r.JSON:
-		return r.EmitJSON(map[string]string{"message": result})
+		return r.EmitResult(result, nil)
 	}
 	return code
 }

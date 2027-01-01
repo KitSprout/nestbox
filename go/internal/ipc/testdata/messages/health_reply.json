@@ -1,0 +1,30 @@
+{
+  "v": 2,
+  "type": "health_reply",
+  "id": "w7",
+  "version": "0.5.0",
+  "services": [
+    {
+      "kind": "folder",
+      "name": "notes",
+      "state": "running",
+      "pid": 822,
+      "pgid": 822,
+      "start": "2027-03-02T14:10:07Z",
+      "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2714",
+      "restarts": 0,
+      "since": "2027-03-02T14:10:07Z",
+      "spec_id": "2a7c"
+    },
+    {
+      "kind": "extension",
+      "name": "notes",
+      "state": "exited",
+      "exit_code": 1,
+      "restarts": 2,
+      "since": "2027-03-02T14:10:07Z",
+      "spec_id": "3b91"
+    }
+  ],
+  "known_good_warden": "0.5.0"
+}

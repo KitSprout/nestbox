@@ -32,6 +32,9 @@ func TestARunsResultCountsItsTestsAndNamesEachPackagesBudget(t *testing.T) {
 	if got := resultOf("race", run, classes); got.Budget != 0 || got.Packages[0].Budget != componentRaceBudget || got.Packages[1].Budget != unitRaceBudget {
 		t.Errorf("with race: %+v", got)
 	}
+	if plain, race := packageBudget("program", false), packageBudget("program", true); plain != programBudget || race != programRaceBudget {
+		t.Errorf("the whole program: %g and %g", plain, race)
+	}
 	if got := resultOf("integration", run, classes); got.Budget != integrationBudget || got.Packages != nil {
 		t.Errorf("the integration layer: %+v", got)
 	}

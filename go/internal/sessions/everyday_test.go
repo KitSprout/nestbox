@@ -37,7 +37,7 @@ func TestTheSessionsListPrintsItsExpectedText(t *testing.T) {
 	mods := []core.Module{v, sessions.New(sessions.WithProc(coretest.NewFakeProc()))}
 	h := coretest.New(t, coretest.Options{Host: "studio", Folders: []string{"journal"}, Start: start}, mods...)
 	for i, f := range []string{core.EntryFolder, "journal"} {
-		h.Keeper.Report(ipc.ServiceProc{Folder: f, State: ipc.StateRunning, PID: 500 + i, Start: start.Add(-time.Hour)})
+		h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder(f), State: ipc.StateRunning, PID: 500 + i, Start: start.Add(-time.Hour)})
 	}
 	h.Settle()
 	w := &world{Harness: h, t: t, c: v.c}
@@ -54,7 +54,7 @@ func TestTheSessionsListPrintsItsExpectedText(t *testing.T) {
 	h.Signal(core.EntryFolder, "cse_e", "UserPromptSubmit", map[string]string{"prompt": "and then", "transcript_path": tr})
 	clitest.Expected(t, "sessions.txt", clitest.AtTerminal(t, core.Decls(mods...), terminal{h}, "", "sessions"), nil)
 	// -q prints the column a later command takes back: the addresses.
-	if got := clitest.AtTerminal(t, core.Decls(mods...), terminal{h}, "", "sessions", "-q"); got != "$ nestbox sessions -q\nstudio/entry/1\nstudio/journal/1\n" {
+	if got := clitest.AtTerminal(t, core.Decls(mods...), terminal{h}, "", "sessions", "-q"); got != "$ nestbox sessions -q\nentry/1\njournal/1\n" {
 		t.Errorf("sessions -q prints\n%s", got)
 	}
 }

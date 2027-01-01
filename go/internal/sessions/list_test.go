@@ -12,16 +12,17 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/sessions"
+	"nestbox/internal/store"
 )
 
 // query asks the list or the search as a terminal command does.
-func (w *world) query(a sessions.ListArgs) sessions.ListReply {
+func (w *world) query(a sessions.ListArgs) listing {
 	w.t.Helper()
 	r := w.Call(coretest.Terminal(), true, sessions.OpList, a)
 	if !r.OK {
 		w.t.Fatalf("query %+v: %+v", a, r.Error)
 	}
-	var rep sessions.ListReply
+	var rep listing
 	w.Decode(r, &rep)
 	return rep
 }
@@ -39,7 +40,7 @@ func (w *world) toolOf(tool string, a sessions.ListArgs) (string, error) {
 	return s, nil
 }
 
-func ids(es []sessions.Entry) string {
+func ids(es []entry) string {
 	var out []string
 	for _, e := range es {
 		out = append(out, e.ID)
@@ -51,7 +52,7 @@ func ids(es []sessions.Entry) string {
 // an hour ago, cse_c active) and one of docs, whose folder is then removed.
 func worldWithHistory(t *testing.T) *world {
 	t.Helper()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("docs", "cse_d", "SessionStart", nil)
 	w.Advance(time.Hour)
 	w.Signal("web", "cse_b", "SessionStart", nil)
@@ -79,14 +80,14 @@ func TestTheListGivesTheActiveSessionsOnlyAndAFolderFiltersThem(t *testing.T) {
 		t.Fatalf("folder web: %+v", rep.Sessions)
 	}
 	text, err := w.toolOf(sessions.ToolList, sessions.ListArgs{})
-	if err != nil || !strings.Contains(text, "box/web/2") || !strings.Contains(text, "box/web/3") || strings.Contains(text, "box/web/1 ") {
+	if err != nil || !strings.Contains(text, "\nweb/2 ") || !strings.Contains(text, "\nweb/3 ") || strings.Contains(text, "web/1 ") {
 		t.Fatalf("the tool's list (%v):\n%s", err, text)
 	}
 }
 
 func TestTheListIsNeverTruncated(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	for i := 0; i < 34; i++ {
 		w.Signal("web", fmt.Sprintf("cse_x%02d", i), "SessionStart", nil)
@@ -95,7 +96,7 @@ func TestTheListIsNeverTruncated(t *testing.T) {
 		t.Fatalf("%d sessions, truncated %v", len(rep.Sessions), rep.Truncated)
 	}
 	text, err := w.toolOf(sessions.ToolList, sessions.ListArgs{})
-	if err != nil || strings.Count(text, "\n") != 35 || strings.Contains(text, "shown") {
+	if err != nil || strings.Count(text, "\n") != 36 || strings.Contains(text, " more ") {
 		t.Fatalf("the tool's list is cut (%v):\n%s", err, text)
 	}
 }
@@ -119,7 +120,7 @@ func TestAnAddressOrAnIDReturnsThatOneSessionAndNothingElseMatches(t *testing.T)
 
 func TestAQueryOfOneSessionReadsItsTranscriptWhileTheListShowsTheStoredFigure(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	at := w.Clock.Now()
 	// The first reply wrote one-hour cache: with a lifetime stored, the list
 	// does not read the transcript again.
@@ -191,7 +192,7 @@ func TestTheSearchFiltersByTheTimeOfTheLastSignal(t *testing.T) {
 
 func TestTheSearchTakesTitleWordsFromTheRecordAndFromAnUntitledSessionsTranscript(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil) // title "web/1"
 	tr := w.transcript("local-1", `{"type":"ai-title","aiTitle":"Fix the login page"}`, userLine,
 		`{"type":"custom-title","customTitle":"Fix the Login page for Ünicode"}`)
@@ -215,13 +216,13 @@ func TestTheSearchTakesTitleWordsFromTheRecordAndFromAnUntitledSessionsTranscrip
 
 func TestASessionOpenedByHandIsListedWithTheTitleItsTranscriptsHeadGives(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	tr := w.transcript("local-1", userLine, `{"type":"ai-title","aiTitle":"Fix the login page"}`)
 	hand := handSignals(t, w)
 	hand("SessionStart", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-1", "transcript_path": tr})
 	hand("SessionStart", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-2"})
 	rep := w.query(sessions.ListArgs{})
-	got := map[string]sessions.Entry{}
+	got := map[string]entry{}
 	for _, e := range rep.Sessions {
 		got[e.ID] = e
 	}
@@ -233,58 +234,82 @@ func TestASessionOpenedByHandIsListedWithTheTitleItsTranscriptsHeadGives(t *test
 func TestTheSearchIsCutAtItsLimitAndTellsTheTotal(t *testing.T) {
 	t.Parallel()
 	w := worldWithHistory(t)
-	text, err := w.toolOf(sessions.ToolSearch, sessions.ListArgs{Limit: 2})
-	if err != nil || strings.Count(text, "\n") != 3 || !strings.Contains(text, "2 of 4 shown") {
+	text, err := w.toolOf(sessions.ToolList, sessions.ListArgs{All: true, Limit: 2})
+	if err != nil || strings.Count(text, "\n") != 4 || !strings.Contains(text, "... 2 more (limit takes up to 500)") {
 		t.Fatalf("limit 2 (%v):\n%s", err, text)
 	}
-	text, err = w.toolOf(sessions.ToolSearch, sessions.ListArgs{Limit: 4})
-	if err != nil || strings.Contains(text, "shown") || strings.Count(text, "\n") != 4 {
+	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{All: true, Limit: 4})
+	if err != nil || strings.Contains(text, " more ") || strings.Count(text, "\n") != 5 {
 		t.Fatalf("limit 4 (%v):\n%s", err, text)
 	}
-	text, err = w.toolOf(sessions.ToolSearch, sessions.ListArgs{})
-	if err != nil || strings.Contains(text, "shown") || !strings.Contains(text, "box/docs/1") || !strings.Contains(text, "folder_removed") {
+	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{All: true})
+	if err != nil || strings.Contains(text, " more ") || !strings.Contains(text, "\ndocs/1 ") || !strings.Contains(text, "folder_removed") {
 		t.Fatalf("default limit (%v):\n%s", err, text)
 	}
+	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{Limit: 1})
+	if err != nil || strings.Count(text, "\n") != 3 || !strings.Contains(text, "... 1 more ") {
+		t.Fatalf("limit 1 of the active ones (%v):\n%s", err, text)
+	}
 	for _, limit := range []int{-1, 501} {
-		if _, err := w.toolOf(sessions.ToolSearch, sessions.ListArgs{Limit: limit}); err == nil {
-			t.Errorf("limit %d was taken", limit)
+		for _, all := range []bool{true, false} {
+			if _, err := w.toolOf(sessions.ToolList, sessions.ListArgs{All: all, Limit: limit}); err == nil {
+				t.Errorf("limit %d was taken", limit)
+			}
 		}
 	}
 }
 
-func TestTheSearchWithoutALimitGivesThirtyRowsAndAFullSetByTheLimit(t *testing.T) {
+func TestTheSearchWithoutALimitGivesFiftyRowsAndAFullSetByTheLimit(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
-	for i := 0; i < 33; i++ {
+	w := newWorld(t, "2.1.356", nil)
+	for i := 0; i < 53; i++ {
 		w.Signal("web", fmt.Sprintf("cse_x%02d", i), "SessionStart", nil)
 	}
-	text, err := w.toolOf(sessions.ToolSearch, sessions.ListArgs{})
-	if err != nil || strings.Count(text, "\n") != 31 || !strings.Contains(text, "30 of 33 shown") {
+	text, err := w.toolOf(sessions.ToolList, sessions.ListArgs{All: true})
+	if err != nil || strings.Count(text, "\n") != 52 || !strings.Contains(text, "... 3 more (limit takes up to 500)") {
 		t.Fatalf("default cut (%v):\n%s", err, text)
 	}
-	text, err = w.toolOf(sessions.ToolSearch, sessions.ListArgs{Limit: 100})
-	if err != nil || strings.Count(text, "\n") != 33 {
+	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{All: true, Limit: 100})
+	if err != nil || strings.Count(text, "\n") != 54 {
 		t.Fatalf("a larger limit (%v):\n%s", err, text)
 	}
 }
 
-func TestTheListToolIgnoresSearchFiltersAndASearchToolNeverListsOnlyActiveOnes(t *testing.T) {
+func TestTheListToolSearchesWithAFilterAloneAsTheCommandDoes(t *testing.T) {
 	t.Parallel()
 	w := worldWithHistory(t)
-	text, _ := w.toolOf(sessions.ToolList, sessions.ListArgs{State: []string{"ended"}, Title: "zzz"})
-	if strings.Contains(text, "box/web/1 ") || !strings.Contains(text, "box/web/2") {
-		t.Errorf("the list tool searched:\n%s", text)
+	text, _ := w.toolOf(sessions.ToolList, sessions.ListArgs{})
+	if strings.Contains(text, "web/1 ") || !strings.Contains(text, "\nweb/2 ") {
+		t.Errorf("without a filter it gave more than the active ones:\n%s", text)
 	}
-	text, _ = w.toolOf(sessions.ToolSearch, sessions.ListArgs{})
-	if !strings.Contains(text, "box/web/1") {
-		t.Errorf("the search tool gave only active ones:\n%s", text)
+	text, _ = w.toolOf(sessions.ToolList, sessions.ListArgs{All: true})
+	if !strings.Contains(text, "\nweb/1 ") {
+		t.Errorf("with all it gave only the active ones:\n%s", text)
 	}
 }
 
-// handSignals sends signals as a session opened by hand does.
+// withHooks records the session id, opened by hand in folder while the plugin of
+// such sessions had hooks, as the version of then left it.
+func (w *world) withHooks(id, folder string) {
+	w.t.Helper()
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`INSERT OR IGNORE INTO sessions (id, local_id, folder, kind, state, activity, track, created, updated)
+			VALUES (?, ?, ?, 'by_hand', 'active', 'idle', '{"Activity":"idle","HandPID":777}', ?, 1)`, id, id, folder, w.Clock.Now().UnixMilli())
+		return err
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// handSignals sends signals as a session opened by hand does whose plugin had
+// hooks; one in a folder of the list was recorded then.
 func handSignals(t *testing.T, w *world) func(event string, payload map[string]string) {
 	return func(event string, payload map[string]string) {
 		t.Helper()
+		if in, ok := strings.CutPrefix(payload["cwd"], "/srv/"); ok {
+			folder, _, _ := strings.Cut(in, "/")
+			w.withHooks(payload["session_id"], folder)
+		}
 		raw, _ := json.Marshal(payload)
 		if r := w.Call(coretest.HandHookOf("pid:777", event), false, coredecl.OpSignal,
 			coredecl.SignalArgs{Payload: raw}); !r.OK {
@@ -307,7 +332,7 @@ func appendTo(t *testing.T, path string, line string) {
 
 func TestAnUnknownValueInTheListIsNullNotLeftOut(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	hand := handSignals(t, w)
 	hand("SessionStart", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-2"})
 	rep := w.query(sessions.ListArgs{})

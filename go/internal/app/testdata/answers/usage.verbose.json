@@ -1,0 +1,47 @@
+{
+  "schema": 3,
+  "host": "studio",
+  "not_read": [],
+  "observed_at": "2026-12-31T09:30:10Z",
+  "rows": [
+    {
+      "login": "default",
+      "account": "01234567",
+      "state": "ok",
+      "reason": null,
+      "read_at": "2026-12-31T09:30:00Z",
+      "reused": true,
+      "reuse_reason": "short",
+      "source": "claude /usage (2.1.352)",
+      "plan": "Claude Max",
+      "quotas": [
+        {
+          "kind": "session",
+          "scope": null,
+          "percent": 92.5,
+          "resets_at": "2026-12-31T12:00:00Z",
+          "severity": "warning",
+          "raw": {
+            "kind": "session",
+            "utilization": 92.5
+          },
+          "not_read": []
+        },
+        {
+          "kind": "weekly_scoped",
+          "scope": "Opus",
+          "percent": null,
+          "resets_at": null,
+          "severity": null,
+          "raw": null,
+          "not_read": [
+            "percent",
+            "resets_at",
+            "severity"
+          ]
+        }
+      ],
+      "not_read": []
+    }
+  ]
+}

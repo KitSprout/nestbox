@@ -51,19 +51,27 @@ func sample() []*decl.Decl {
 		key{"folder.config_dir", ``, "Config.", "not built", decl.Folder, decl.Confirmed, decl.WhenIdle, false})
 	a.Code(code{"thing_down", "A thing is down.", decl.ActionEvent, false})
 	a.Op(decl.Op{Name: "thing", Kind: decl.Query, Doc: "Reads a thing."}, decl.Op{Name: "thing_set", Kind: decl.Change, Doc: "Sets a thing."})
-	a.Tool(decl.Tool{Name: "show_thing", Op: "thing", Description: "Show the thing.", Schema: json.RawMessage(`{}`), Confirm: decl.NoConfirm,
+	a.Tool(decl.Tool{Name: "show_thing", Op: "thing", Description: "Show the thing.", Schema: json.RawMessage(`{"type":"object","properties":{"at":{"type":"string"}}}`), Confirm: decl.NoConfirm,
 		Group: "things"})
 	a.Tool(decl.Tool{Name: "set_thing", Op: "thing_set", Description: "Set the thing.", Confirm: decl.Propose, EntryOnly: true,
-		Group: "things", Kinds: []decl.ToolKind{{Name: "a", Fields: "x, y (optional)"}},
-		Schema: json.RawMessage(`{"type":"object","properties":{"kind":{"type":"string"},"content":{"type":"object"},` +
-			`"at":{"type":"string"}},"required":["kind","content"]}`)})
+		Group: "things", Proposes: true,
+	})
+	a.ChangeKind(decl.ChangeKind{Name: "a", Session: true, Doc: "Sets a.", Undone: "a", Content: struct {
+		X string `json:"x" doc:"the x" is:"a text"`
+		Y bool   `json:"y,omitempty" doc:"the y"`
+	}{}}, decl.ChangeKind{Name: "b", Also: "nobody", Doc: "Sets b.", Instead: "c", Content: struct {
+		Z string `json:"z" doc:"the z"`
+	}{}}, decl.ChangeKind{Name: "c", Reserved: "it is not there", Doc: "Sets c."})
+	a.VersionKind(decl.VersionKind{Name: "tool", Program: "Tool", Doc: "From its site.", Trial: "canary", Scheduled: true, Back: "the one before"},
+		decl.VersionKind{Name: "part", Program: "Part", Doc: "From a file.", Back: "nothing"})
 	a.Command(decl.Command{Name: "thing", Synopsis: "nestbox thing [--json]", Kind: decl.CommandQuery, Op: "thing", Group: "things",
 		Help: "Show the thing.", Flags: []decl.Flag{{Name: "json", Doc: "As JSON."}}})
 	a.Command(decl.Command{Name: "things", Synopsis: "nestbox things", Kind: decl.CommandQuery, Op: "thing", Group: "things",
 		Help: "List the things.", List: &decl.List{Rows: "things", Limit: 30, Key: "id",
 			Columns: []decl.Column{{Head: "NAME", Field: "name"}, {Head: "ID", Field: "id"}}}})
 	a.Limit(decl.Limit{Name: "no_boot", Text: "Starts only at login.", Environments: []string{"macos", "linux"}},
-		decl.Limit{Name: "root_only", Text: "Holds as root.", AsRoot: true})
+		decl.Limit{Name: "root_only", Text: "Holds as root.", AsRoot: true},
+		decl.Limit{Name: "now_and_then", Text: "Holds at times.", AtTimes: true})
 	b := decl.New("beta")
 	b.Code(code{"shared_code", "Shared.", decl.RecordEvent, true})
 	b.Noun("beta", "Beta things.")
@@ -123,13 +131,16 @@ func TestEventsToolsCommandsOperationsAndLimits(t *testing.T) {
 	for file, wants := range map[string][]string{
 		"events.md": {"## action\n", "### `thing_down`\n\nA thing is down.\n\n- Message: `<n> things are down: look.`\n- In status: `<n> down`\n- Module: alpha\n",
 			"## record\n", "### `shared_code`\n\nShared.\n\n- Message: `<n> things are down: look.`\n- Module: shared (beta)\n"},
-		"mcp.md": {"# MCP tools\n", "## things\n\n### `show_thing`\n\nShow the thing.\n\n- Confirmation: none\n- Operation: `thing`\n- Parameters: none\n\n",
+		"mcp.md": {"# MCP tools\n", "## things\n\n### `show_thing`\n\nShow the thing.\n\n- Confirmation: none\n- Operation: `thing`\n- Parameters: `at`\n\n",
 			"### `set_thing`\n\nSet the thing.\n\n- Confirmation: propose\n- Where: entry only\n- Operation: `thing_set`\n" +
-				"- Parameters: `kind` (required), `content` (required), `at`\n\n" +
-				"Each kind takes these fields in `content`; another field is refused.\n\n| Kind | Fields |\n| --- | --- |\n| `a` | x, y (optional) |\n"},
-		"commands.md":   {"## things", "A list with the columns NAME, ID; `-q` prints only the ids, one per line. It keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise", "`nestbox thing [--json]`", "query", "Show the thing.", "`--json`"},
-		"operations.md": {"| `thing` | query | alpha | Reads a thing. |", "| `thing_set` | change | alpha | Sets a thing. |"},
-		"limits.md":     {"| `no_boot` | macos, linux | Starts only at login. |", "| `root_only` | only while running as root | Holds as root. |"},
+				"- Parameters: `kind` (required), `content` (required)\n\n" +
+				"Each kind takes these fields in `content`; another field is refused.\n\n| Kind | Fields |\n| --- | --- |\n| `a` | `x`: the x (a text). `y` (optional): the y. |\n"},
+		"commands.md": {"## things", "A list with the columns NAME, ID; `-q` prints only the ids, one per line. It keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise", "`nestbox thing [--json]`", "query", "Show the thing.", "`--json`"},
+		"operations.md": {"| `thing` | query | alpha | Reads a thing. |", "| `thing_set` | change | alpha | Sets a thing. |", "| `a` | change | alpha | Sets a. |",
+			"| `a` | Sets a. | a session of the entry | always | a |\n| `b` | Sets b. | nobody | always | no; c |\n",
+			"| `tool` | From its site. | yes | yes, the canary | the one before |\n| `part` | From a file. | no | no | nothing |\n"},
+		"limits.md": {"| `no_boot` | macos, linux | Starts only at login. |", "| `root_only` | only while running as root | Holds as root. |",
+			"| `now_and_then` | everywhere, while the status lists it | Holds at times. |"},
 	} {
 		for _, w := range wants {
 			if !strings.Contains(files[file], w) {

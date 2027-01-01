@@ -1,0 +1,1 @@
+{"protocol":2,"type":"send","id":"r-3","text":"Is the report ready?","source_msg_id":"mail-4711","expires_at":"2026-12-31T18:00:00Z","from":"person:amy","sender":{"title":"Amy","account_id":"u-17","mail":"amy@example.com","device":"laptop","host":"amys-laptop","sent_at":"2026-12-31T09:29:00Z"},"group":"team"}

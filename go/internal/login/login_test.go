@@ -3,6 +3,7 @@ package login_test
 import (
 	"errors"
 	"fmt"
+	"nestbox/internal/core/records"
 	"nestbox/internal/logx"
 	"nestbox/internal/textfmt"
 	"os"
@@ -15,12 +16,14 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/login"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 )
 
 const theCode = "c0de-SECRET-4711"
@@ -37,9 +40,15 @@ func TestStatusListsTheOneLoginWithBothEndsOfItsWindow(t *testing.T) {
 		e.ObservedAt == nil || e.AccountChanged {
 		t.Fatalf("entry %+v", e)
 	}
-	doc := f.w.c.Status()
-	if _, ok := doc.Host["logins"]; !ok {
-		t.Fatal("status has no host.logins")
+	inStatus := func() map[string]any {
+		rows, _ := f.w.c.Status().Host["logins"].Value.([]map[string]any)
+		if len(rows) != 1 {
+			t.Fatalf("host.logins %+v", f.w.c.Status().Host["logins"])
+		}
+		return rows[0]
+	}
+	if r := inStatus(); r["login"] != "default" || r["state"] != login.StateValid {
+		t.Fatalf("host.logins %+v", r)
 	}
 	// An unreadable window is unknown, and the login is judged by whether
 	// it works.
@@ -94,6 +103,42 @@ func TestOneReminderOpensAndIsUpdatedAtEachRemindDayAndClosesWhenRenewed(t *test
 	}
 }
 
+func TestWhereAnotherRemindsOfTheLoginsEndNestboxDoesNot(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.reminder = "Claude Code"
+	f.jump(earlier.Add(-7 * 24 * time.Hour))
+	f.jump(earlier.Add(-3 * 24 * time.Hour))
+	if n := len(f.h.EventsOf("login_expiring")); n != 0 {
+		t.Fatalf("%d reminders beside the other's", n)
+	}
+	if r := f.status(); len(r.Logins) != 1 || r.Logins[0].State != login.StateValid || r.Logins[0].Expires.Earlier != rfc(earlier) {
+		t.Errorf("the login is known no longer: %+v", r)
+	}
+	f.reminder = ""
+	f.h.Advance(time.Hour)
+	if ev := f.open("login_expiring"); len(ev) != 1 || ev[0].Fields["days"] != "3" {
+		t.Fatalf("nestbox's own again: %+v", ev)
+	}
+	f.reminder = "Claude Code"
+	f.h.Advance(time.Hour)
+	if n := len(f.open("login_expiring")); n != 0 {
+		t.Errorf("%d reminders open that the other gives now", n)
+	}
+	f.reminder = ""
+	f.h.Advance(time.Hour)
+	if n := len(f.open("login_expiring")); n != 1 {
+		t.Fatalf("%d reminders open on the same day once they are nestbox's again", n)
+	}
+	// A warden that did not give the reminder itself closes it too, whatever the login is.
+	f.writeLogin(credFile{LoggedIn: false})
+	f.reminder = "Claude Code"
+	f.h.Restart()
+	if n := len(f.open("login_expiring")); n != 0 {
+		t.Errorf("%d reminders open after a restart", n)
+	}
+}
+
 func TestAnUnreadableEndGivesNoReminderAndAnEventOnlyWhenTheLoginFails(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -125,7 +170,7 @@ func (f *fixture) renew(onCode func(string) error) (start, end string) {
 func TestARenewalInASessionMovesTheEndLaterAndRestartsServicesOnlyWhenIdle(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")
-	f.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", true)) // a session is running in a
+	f.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true)) // a session is running in a
 	pidA := f.service("a").PID
 	if pidA == 0 {
 		t.Fatal("folder a's service does not run")
@@ -152,11 +197,11 @@ func TestARenewalInASessionMovesTheEndLaterAndRestartsServicesOnlyWhenIdle(t *te
 	if f.service("a").PID != pidA {
 		t.Fatal("the busy folder's service was restarted")
 	}
-	waits := f.h.W.Waits("a")
+	waits := f.h.W.Waits(ipc.Folder("a"))
 	if len(waits) != 1 || waits[0].Kind != whenidle.Restart || waits[0].Reason != "renewal" {
 		t.Fatalf("waits %+v", waits)
 	}
-	f.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", false))
+	f.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), false))
 	f.h.Settle()
 	if f.service("a").PID == pidA {
 		t.Fatal("the folder was not restarted once idle")
@@ -191,7 +236,7 @@ func TestAWrongCodeFailsAndTheOldLoginStaysInUse(t *testing.T) {
 	if valid, known := f.h.W.Facts().Login(); !valid || !known {
 		t.Fatal("the login fact is not valid after a failed renewal")
 	}
-	if len(f.loginHolds()) != 0 || len(f.h.W.Waits("a")) != 0 || f.service("a").PID != pid {
+	if len(f.loginHolds()) != 0 || len(f.h.W.Waits(ipc.Folder("a"))) != 0 || f.service("a").PID != pid {
 		t.Fatal("a failed renewal touched the services")
 	}
 	// One log line says how the login command ended: exit code, seconds from
@@ -241,14 +286,14 @@ func TestOnlyTheSessionThatStartedARenewalGivesItsCodeAndOneRunsAtATime(t *testi
 		t.Fatal(r.Error)
 	}
 	if r := f.h.Tool("a", "session-2", login.OpRenewStart, map[string]any{}); r.OK || r.Error.Code != "renewal_in_progress" ||
-		!strings.Contains(r.Error.Message, "begun by box/a/1 at") {
+		!strings.Contains(r.Error.Message, "begun by a/1 at") {
 		t.Fatalf("a second renewal: %+v", r)
 	}
 	if r := f.h.Call(coretest.Terminal(), true, login.OpRenewStart, nil); r.OK {
 		t.Fatal("a terminal's renewal started beside a session's")
 	}
 	if r := f.h.Tool("a", "session-2", login.OpRenewCode, map[string]any{"code": theCode}); r.OK || r.Error.Code != "not_yours" ||
-		!strings.Contains(r.Error.Message, "begun by box/a/1,") {
+		!strings.Contains(r.Error.Message, "begun by a/1,") {
 		t.Fatalf("another session's code: %+v", r)
 	}
 	// Another process cannot take the lock meanwhile; a usage read sees it.
@@ -268,15 +313,15 @@ func TestOnlyTheSessionThatStartedARenewalGivesItsCodeAndOneRunsAtATime(t *testi
 func TestARenewalWaitingForItsCodeKeepsServicesFromRestartingAtOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")
-	if f.h.W.Facts().RestartBlocked() {
+	if core.JobRuns(f.w.c, jobs.LoginRenewal) {
 		t.Fatal("blocked before any renewal")
 	}
 	f.h.Tool("a", "session-1", login.OpRenewStart, map[string]any{})
-	if !f.h.W.Facts().RestartBlocked() {
+	if !core.JobRuns(f.w.c, jobs.LoginRenewal) {
 		t.Fatal("a renewal waiting for its code does not block")
 	}
 	f.h.Advance(15 * time.Minute)
-	if f.h.W.Facts().RestartBlocked() {
+	if core.JobRuns(f.w.c, jobs.LoginRenewal) {
 		t.Fatal("still blocked after the renewal ended")
 	}
 }
@@ -290,8 +335,8 @@ func TestARenewalWithNoCodeIsCancelledAfterTheWaitAndKeepsTheOldLogin(t *testing
 		t.Fatalf("copies: %v", left)
 	}
 	f.h.Advance(15 * time.Minute)
-	if f.status().Renewing || f.cl.closed != 1 {
-		t.Fatalf("renewing %v, closed %d", f.status().Renewing, f.cl.closed)
+	if f.renewing() || f.cl.closed != 1 {
+		t.Fatalf("renewing %v, closed %d", f.renewing(), f.cl.closed)
 	}
 	if left, _ := filepath.Glob(filepath.Join(f.h.Layout.Secrets(), "login-backup-*")); len(left) != 0 {
 		t.Fatalf("copies left: %v", left)
@@ -307,7 +352,7 @@ func TestARenewalWithNoCodeIsCancelledAfterTheWaitAndKeepsTheOldLogin(t *testing
 func TestARenewalStartWaitsForAUsageReadUnderWay(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")
-	f.w.c.Notify(core.NotifyUsageRead, true)
+	f.w.jobs.Set(jobs.UsageRead, true)
 	f.h.Settle()
 	// The tool call is answered only once the read ended.
 	resp := f.callAsync(coretest.ToolOf("a", "session-1"), login.OpRenewStart)
@@ -317,10 +362,37 @@ func TestARenewalStartWaitsForAUsageReadUnderWay(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(f.h.Layout.Secrets(), "login-backup-*")); len(left) != 0 {
 		t.Fatal("the login was copied while a usage read ran")
 	}
-	f.w.c.Notify(core.NotifyUsageRead, false)
+	f.w.jobs.Set(jobs.UsageRead, false)
 	f.h.Settle()
 	if !resp.got || !resp.r.OK {
 		t.Fatalf("after the read: %+v", resp.r)
+	}
+}
+
+func TestARenewalAskedForDuringASwitchWaitsForItsEnd(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindRolling, From: "0.9.0", To: "1.0.0"}
+	j.Begin(switchlog.StageStart, f.h.Clock.Now())
+	f.w.jobs.Set(jobs.UsageRead, true)
+	f.h.Settle()
+	before := f.callAsync(coretest.ToolOf("a", "session-1"), login.OpRenewStart) // it waits for the usage read
+	f.h.SwitchGoesTo(j)
+	f.w.jobs.Set(jobs.UsageRead, false)
+	f.h.Settle()
+	if !before.got || before.r.WaitingFor != "switch" {
+		t.Errorf("one that waited for a usage read: %+v", before.r)
+	}
+	if r := f.h.Tool("a", "session-1", login.OpRenewStart, map[string]any{}); !r.OK || r.WaitingFor != "switch" {
+		t.Errorf("during the switch: %+v", r)
+	}
+	if left, _ := filepath.Glob(filepath.Join(f.h.Layout.Secrets(), "login-backup-*")); len(left) != 0 {
+		t.Error("a renewal began during the switch")
+	}
+	j.End(switchlog.OutcomeDone, "", "", f.h.Clock.Now())
+	f.h.SwitchGoesTo(j)
+	if r := f.h.Tool("a", "session-1", login.OpRenewStart, map[string]any{}); !r.OK || r.WaitingFor != "" {
+		t.Errorf("after it: %+v", r)
 	}
 }
 
@@ -536,7 +608,7 @@ func TestAWardenRestartDuringARenewalPutsTheOldLoginBackWhenItWasOverwritten(t *
 	if left, _ := filepath.Glob(filepath.Join(f.h.Layout.Secrets(), "login-backup-*")); len(left) != 0 {
 		t.Fatalf("copies left: %v", left)
 	}
-	if f.status().Logins[0].State != login.StateValid || len(f.loginHolds()) != 0 || f.status().Renewing {
+	if f.status().Logins[0].State != login.StateValid || len(f.loginHolds()) != 0 {
 		t.Fatal("the login is not valid after the restart")
 	}
 	// A renewal that left a valid login (a successful one) is left alone.
@@ -615,8 +687,8 @@ func TestACodeNotGivenEndsATerminalRenewalAtOnceAndFreesTheLock(t *testing.T) {
 	if r := f.h.Call(coretest.Terminal(), true, login.OpRenewCancel, nil); !r.OK {
 		t.Fatalf("cancel refused: %+v", r)
 	}
-	if f.status().Renewing || f.cl.closed != 1 {
-		t.Fatalf("renewing %v, closed %d", f.status().Renewing, f.cl.closed)
+	if f.renewing() || f.cl.closed != 1 {
+		t.Fatalf("renewing %v, closed %d", f.renewing(), f.cl.closed)
 	}
 	if now, _ := os.ReadFile(f.cl.creds); string(now) != string(before) {
 		t.Fatal("the login changed")
@@ -626,18 +698,35 @@ func TestACodeNotGivenEndsATerminalRenewalAtOnceAndFreesTheLock(t *testing.T) {
 	}
 }
 
-func TestARenewalWhoseEarlierEndDidNotMoveIsNotJudgedRenewed(t *testing.T) {
+func TestARenewalThatMovedNeitherEndOfTheLoginLaterIsNotJudgedRenewed(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")
 	_, end := f.renew(func(string) error {
-		// A valid login again, but its earlier end is where it was: a token
-		// refresh, not a renewal.
-		f.writeLogin(credFile{LoggedIn: true, Method: claudecli.MethodClaudeAI, Earlier: rfc(earlier), Later: rfc(earlier.Add(time.Hour)),
+		// A valid login again, but it ends when it did: a token refresh, not a
+		// renewal.
+		f.writeLogin(credFile{LoggedIn: true, Method: claudecli.MethodClaudeAI, Earlier: rfc(earlier), Later: rfc(earlier.Add(48 * time.Hour)),
 			Email: "acct1", Token: "t2"})
 		return nil
 	})
-	if strings.Contains(end, "Renewal done") || len(f.h.W.Waits("a")) != 0 {
-		t.Fatalf("end reply %q waits %+v", end, f.h.W.Waits("a"))
+	if strings.Contains(end, "Renewal done") || len(f.h.W.Waits(ipc.Folder("a"))) != 0 {
+		t.Fatalf("end reply %q waits %+v", end, f.h.W.Waits(ipc.Folder("a")))
+	}
+}
+
+// Claude Code gives the earlier end to the day, so a second renewal on one
+// day moves only the later end.
+func TestARenewalThatMovedOnlyTheLaterEndOfTheLoginIsJudgedRenewed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	pid := f.service("a").PID
+	_, end := f.renew(func(string) error {
+		f.writeLogin(credFile{LoggedIn: true, Method: claudecli.MethodClaudeAI, Earlier: rfc(earlier), Later: rfc(earlier.Add(49 * time.Hour)),
+			Email: "acct1", Token: "t2"})
+		return nil
+	})
+	f.h.Settle()
+	if !strings.Contains(end, "Renewal done") || f.service("a").PID == pid {
+		t.Fatalf("end reply %q; the service is %d, was %d", end, f.service("a").PID, pid)
 	}
 }
 
@@ -709,11 +798,36 @@ func TestTheAccountsTheLoginWasReadAsAreKnownToOtherModules(t *testing.T) {
 		f.w.c.Notify(core.NotifyLoginCheck, core.LoginCheck{Folder: "a", Reason: "test"})
 		f.h.Settle()
 	}
-	var got []core.AccountRead
-	if err := f.w.c.Tx(func(tx *store.Tx) (err error) { got, err = core.Accounts(f.w.c, tx); return }); err != nil {
+	var got []records.AccountRead
+	if err := f.w.c.Tx(func(tx *store.Tx) (err error) { got, err = records.Accounts(f.w.c, tx); return }); err != nil {
 		t.Fatal(err)
 	}
-	if want := []core.AccountRead{{EmailHash: "acct1"}, {EmailHash: "acct2", OrgHash: "org1"}, {EmailHash: "acct2", OrgHash: "org2"}}; !slices.Equal(got, want) {
+	if want := []records.AccountRead{{EmailHash: "acct1"}, {EmailHash: "acct2", OrgHash: "org1"}, {EmailHash: "acct2", OrgHash: "org2"}}; !slices.Equal(got, want) {
 		t.Fatalf("%+v, want %+v", got, want)
+	}
+}
+
+func TestARenewalIsAJobWhoseBeginningAndEndAreTold(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	var told []bool
+	f.w.c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { told = append(told, core.JobRuns(f.w.c, jobs.LoginRenewal)) }))
+	f.h.Tool("a", "session-1", login.OpRenewStart, map[string]any{})
+	f.h.Advance(15 * time.Minute)
+	if !slices.Equal(told, []bool{true, false}) {
+		t.Errorf("told %v", told)
+	}
+}
+
+// Who is logged out has no account and no end, neither of which is one that could not be
+// read.
+func TestALoginThatIsNoneHasNoAccountAndNoEndInTheStatus(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.writeLogin(credFile{LoggedIn: false})
+	f.h.Advance(time.Hour)
+	rows, _ := f.w.c.Status().Host["logins"].Value.([]map[string]any)
+	if len(rows) != 1 || rows[0]["state"] != login.StateInvalid || rows[0]["account"].(*string) != nil || rows[0]["expires"] != (login.Window{}) {
+		t.Errorf("host.logins %+v", rows)
 	}
 }

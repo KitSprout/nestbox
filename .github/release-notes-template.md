@@ -24,7 +24,7 @@ Nestbox keeps Claude Code Remote Control running for your folders on macOS and o
 ## Upgrading
 <!-- Always. "Nothing to do beyond the update." is valid. -->
 
-A host in the default update mode takes this release at its next daily check. To take it now, run `nestbox update run`.
+A host in the default update mode takes this release at its next daily check. To take it now, run `nestbox update`.
 
 ## Known limits
 <!-- What this release does not do or guarantee, said plainly; carried forward while still true; no plans. -->
@@ -37,14 +37,14 @@ Run it in a terminal. To install by hand, see [Installing by hand](https://githu
 
 ## Checksums and signature
 
-`SHA256SUMS` holds the SHA-256 of each `nestbox-<os>-<arch>` file of this release and of `release.json`, which says
+`SHA256SUMS` holds the SHA-256 of each `nestbox_X.Y.Z_<os>_<arch>` file of this release and of `release.json`, which says
 from which versions a host can update to it; `SHA256SUMS.sig` is its signature with the release key. The installer checks the file it
 downloads against `SHA256SUMS`, and Nestbox checks the signature and the hash itself before every update.
 
 To check a downloaded file by hand:
 
-    awk '$2 == "nestbox-<os>-<arch>"' SHA256SUMS     # must print the same hash as the next line
-    shasum -a 256 nestbox-<os>-<arch>                # or sha256sum
+    awk '$2 == "nestbox_X.Y.Z_<os>_<arch>"' SHA256SUMS     # must print the same hash as the next line
+    shasum -a 256 nestbox_X.Y.Z_<os>_<arch>                # or sha256sum
 
 To check the signature by hand, with Go installed, against the public keys built into the release's own commit:
 

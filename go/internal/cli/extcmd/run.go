@@ -13,20 +13,20 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extrun"
+	"nestbox/internal/manifest"
 	"nestbox/internal/proc"
 	"nestbox/internal/textfmt"
 )
 
-// Run runs an extension's command for a person at a terminal, a
-// script or a session's command.
+// Run runs an extension's command for a person at a terminal, a script or a
+// session's command. The warden says whether that may be, and what is run.
 func Run(r *console.Run, c console.Command, p console.Parsed) int {
-	x, name := c.Ext, "'nestbox "+c.Name+"'"
-	switch {
-	case x.Problem != "":
-		return Problem(r, x)
-	case c.ExtCommand.Disabled != "":
-		return r.PrintError(unusable("%s is turned off: %s", name, c.ExtCommand.Disabled))
+	if opens(c.Ext, c.ExtCommand) {
+		if len(p.Args) > 0 {
+			return r.Usage(&c, "unexpected argument %q", p.Args[0])
+		}
+		return openPage(r, c.Ext)
 	}
 	flags := map[string]string{}
 	for f, v := range p.Flags {
@@ -34,7 +34,7 @@ func Run(r *console.Run, c console.Command, p console.Parsed) int {
 			return r.Usage(&c, "option --%s is given twice", f)
 		}
 		if flags[f] = v[0]; console.FlagValue(c, f) == "" {
-			flags[f] = extension.On
+			flags[f] = manifest.On
 		}
 	}
 	dir, err := r.Env.Getwd()
@@ -42,36 +42,19 @@ func Run(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
 			Message: "The current folder cannot be read: " + err.Error() + "."})
 	}
-	at := extension.Places{Dir: dir, Home: r.Env.Layout.Home, Now: r.Env.Clock.Now(), Zone: r.Zone}
-	if _, ok := flags["folder"]; ok && r.Env.Folders != nil {
-		at.Folders = append([]string{}, r.Env.Folders()...)
-	}
-	values, err := c.ExtCommand.Bind(flags, p.Args, at)
-	if err != nil {
-		return r.Usage(&c, "%v", err)
-	}
-	session := r.Env.FromClaude != nil && r.Env.FromClaude()
-	if e := mayRun(r, c, session); e != nil {
+	args := extrun.RunArgs{Extension: c.Ext.Name, Command: c.ExtCommand.Name}.Given(flags, p.Args).
+		From(dir, r.Env.Environ(), r.Env.Clock.Now(), r.Zone)
+	var run extrun.RunReply
+	switch e := ask(r, extrun.OpRun, args, &run); {
+	case e != nil && e.Code == api.CodeBadArgs:
+		return r.Usage(&c, "%s", e.Message)
+	case e != nil:
 		return r.PrintError(e)
 	}
-	return start(r, c, values, dir, session)
-}
-
-// mayRun is who may run an extension's command from the command line: a
-// query anyone; an action a person at a terminal, and a session where the
-// user allowed it; a change only a person at a terminal.
-func mayRun(r *console.Run, c console.Command, session bool) *api.Error {
-	kind := c.ExtCommand.Kind
-	switch {
-	case kind == extension.Query:
-		return nil
-	case session && kind == extension.Action:
-		if c.Ext.Record.Allowed[c.ExtCommand.Name].ByHand {
-			return nil
-		}
-		return &api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed, Message: extension.NotAllowed(c.Ext.Name, c.ExtCommand.Name)}
-	}
-	return OwnTerminal(r)
+	// It is shown as it is declared now, which the list may have been too early for.
+	now := c.ExtCommand
+	now.Kind, now.Output = run.Kind, run.Rows()
+	return start(r, commandOf(c.Ext, now), run)
 }
 
 // OwnTerminal refuses a command that asks a person: run by a session, from a
@@ -84,17 +67,14 @@ func OwnTerminal(r *console.Run) *api.Error {
 		Message: "N" + decl.NotOwnTerminal[1:] + "; run it in your own terminal on the host."}
 }
 
-func start(r *console.Run, c console.Command, values extension.Values, dir string, session bool) int {
-	do := extension.Run{Ext: c.Ext, Command: c.ExtCommand, Values: values, Caller: extension.ByUser, Dir: dir, Environ: r.Env.Environ(),
-		Stdin: r.Env.Stdin, Stderr: r.Env.Stderr, Timeout: c.ExtCommand.Limit(), Clock: r.Env.Clock,
-		Apart: c.ExtCommand.Kind == extension.Query || !r.Env.Terminal}
-	if session {
-		do.Caller = extension.BySession
-	}
+func start(r *console.Run, c console.Command, run extrun.RunReply) int {
+	do := run.Start(r.Env.Environ())
+	do.Stdin, do.Stderr, do.Clock = r.Env.Stdin, r.Env.Stderr, r.Env.Clock
+	do.Apart = run.Kind == manifest.Query || !r.Env.Terminal
 	if f, ok := r.Env.Stdin.(*os.File); ok && do.Apart && proc.IsTerminal(f.Fd()) {
 		do.Stdin = nil // a program outside the terminal's group would stop at reading it
 	}
-	asText := r.JSON && c.List == nil && c.ExtCommand.Kind != extension.Change
+	asText := r.JSON && c.List == nil && run.Kind != manifest.Change
 	told := &toldWriter{w: r.Env.Stderr}
 	switch {
 	case c.List == nil && !asText:
@@ -144,7 +124,7 @@ func start(r *console.Run, c console.Command, values extension.Values, dir strin
 		}
 		return res.Code
 	case asText:
-		return r.EmitJSON(map[string]any{"schema": console.Schema, "text": string(res.Stdout)})
+		return r.EmitOwn(map[string]any{"text": string(res.Stdout)})
 	case c.List == nil:
 		return api.ExitOK
 	}
@@ -161,12 +141,12 @@ func start(r *console.Run, c console.Command, values extension.Values, dir strin
 
 // emitFailure is the JSON error object of a program that failed, with what it
 // said on standard error.
-func emitFailure(r *console.Run, res extension.Result, name string) int {
+func emitFailure(r *console.Run, res extrun.Result, name string) int {
 	e := &api.Error{Code: codeExtension, Exit: res.Code, Message: res.Reason()}
 	if e.Message == "" {
 		e.Message = name + " failed and gave no reason"
 	}
-	r.EmitJSON(map[string]*api.Error{"error": e})
+	r.EmitError(e)
 	return res.Code
 }
 

@@ -1,0 +1,62 @@
+{
+  "v": 2,
+  "type": "pending_records",
+  "records": [
+    {
+      "at": "2027-03-02T14:10:07Z",
+      "kind": "service_exited",
+      "service": {
+        "kind": "extension",
+        "name": "notes"
+      },
+      "detail": "notes exit 1",
+      "proc": {
+        "kind": "extension",
+        "name": "notes",
+        "state": "exited",
+        "pid": 823,
+        "pgid": 823,
+        "start": "2027-03-02T14:10:07Z",
+        "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2915",
+        "exit_code": 1,
+        "restarts": 2,
+        "since": "2027-03-02T14:10:07Z",
+        "spec_id": "3b91"
+      },
+      "earlier": true
+    },
+    {
+      "at": "2027-03-02T14:10:07Z",
+      "kind": "service_exited",
+      "service": {
+        "kind": "entry",
+        "name": "entry"
+      },
+      "detail": "entry signal interrupt",
+      "proc": {
+        "kind": "entry",
+        "name": "entry",
+        "state": "exited",
+        "pid": 821,
+        "pgid": 821,
+        "start": "2027-03-02T14:10:07Z",
+        "signal": "interrupt",
+        "restarts": 0,
+        "since": "2027-03-02T14:10:07Z",
+        "spec_id": "1f0e",
+        "asked": true
+      }
+    },
+    {
+      "at": "2027-03-02T14:10:07Z",
+      "kind": "nestbox_rolled_back",
+      "detail": "warden",
+      "version": "0.5.1"
+    },
+    {
+      "at": "2027-03-02T14:10:07Z",
+      "kind": "warden_file_refused",
+      "detail": "writable"
+    }
+  ]
+}

@@ -34,7 +34,7 @@ func (w *world) callIn(session string, at time.Time) {
 
 func TestTheTokensOfAnHourComeFromTheServicesTranscripts(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	hour := w.Clock.Now().UTC().Truncate(time.Hour)
 	w.callIn("s1", hour.Add(20*time.Minute))
 	rows, err := core.CountTokens(w.c, hour, hour.Add(time.Hour))(context.Background())
@@ -50,7 +50,7 @@ func TestTheTokensOfAnHourComeFromTheServicesTranscripts(t *testing.T) {
 
 func TestTurnsWithoutAnyCallAreACountThatFailedAndNotNothingUsed(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	hour := w.Clock.Now().UTC().Truncate(time.Hour) // the clock starts on the hour
 	count := func(from, to time.Duration) (int, string) {
 		rows, err := core.CountTokens(w.c, hour.Add(from), hour.Add(to))(context.Background())
@@ -86,7 +86,7 @@ func TestTurnsWithoutAnyCallAreACountThatFailedAndNotNothingUsed(t *testing.T) {
 
 func TestATurnClaudeCodeAnsweredItselfUsedNothing(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	hour := w.Clock.Now().UTC().Truncate(time.Hour)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Advance(20 * time.Minute)
@@ -111,7 +111,7 @@ func TestATurnClaudeCodeAnsweredItselfUsedNothing(t *testing.T) {
 
 func TestACountInAFormNotKnownSaysSo(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	hour := w.Clock.Now().UTC().Truncate(time.Hour)
 	path := filepath.Join(w.Layout.ConfigDir, "projects", "-srv-web", "s1.jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -125,5 +125,94 @@ func TestACountInAFormNotKnownSaysSo(t *testing.T) {
 	}
 	if _, err := core.CountTokens(w.c, hour, hour.Add(time.Hour))(context.Background()); logx.CodeOf(err) != "form_unknown" {
 		t.Fatalf("%v", err)
+	}
+}
+
+// One line that no version reads keeps the hours since unknown for a week and not for good:
+// then every hour but that one is given, and the log names it once.
+func TestAnHourThatNoVersionReadsIsGivenUpAfterAWeek(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.356", nil)
+	hour := w.Clock.Now().UTC().Truncate(time.Hour)
+	w.Signal("web", "cse_a", "SessionStart", nil)
+	w.Advance(20 * time.Minute)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]any{"prompt": "x"})
+	w.Signal("web", "cse_a", "Stop", nil)
+	w.callIn("s1", hour.Add(20*time.Minute))
+	w.callIn("s2", hour.Add(80*time.Minute))
+	bad := filepath.Join(w.Layout.ConfigDir, "projects", "-srv-web", "s3.jsonl")
+	if err := os.WriteFile(bad, []byte(`{"type":"assistant","timestamp":"`+hour.Add(25*time.Minute).Format(time.RFC3339)+`","message":{}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(bad, hour.Add(25*time.Minute), hour.Add(25*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	count := func(to time.Duration) (hours []string, code string) {
+		rows, err := core.CountTokens(w.c, hour, hour.Add(to))(context.Background())
+		for _, r := range rows {
+			hours = append(hours, r.Hour)
+		}
+		return hours, logx.CodeOf(err)
+	}
+	said := func() int { return len(w.Logs.Find("", "sessions.tokens", "", "")) }
+	w.Clock.Sleep(7*24*time.Hour + 39*time.Minute) // a minute less than the hour is over for a week
+	w.Settle()
+	if hours, code := count(3 * time.Hour); len(hours) != 0 || code != "form_unknown" || said() != 0 {
+		t.Fatalf("within the week: %v %q, %d lines in the log", hours, code, said())
+	}
+	w.Clock.Sleep(time.Minute)
+	w.Settle()
+	for range 2 {
+		if hours, code := count(3 * time.Hour); len(hours) != 1 || hours[0] != hour.Add(time.Hour).Format(time.RFC3339) || code != "" || said() != 1 {
+			t.Fatalf("after it: %v %q, %d lines in the log", hours, code, said())
+		}
+	}
+	// That the hour had turns is no reason to find no count.
+	if hours, code := count(time.Hour); len(hours) != 0 || code != "" {
+		t.Fatalf("the hour alone: %v %q", hours, code)
+	}
+}
+
+func TestTheCostIsAtThePricesClaudeCodeKeepsAndWithoutThemTheTokensAreGivenAllTheSame(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.356", nil)
+	hour := w.Clock.Now().UTC().Truncate(time.Hour)
+	path := filepath.Join(w.Layout.ConfigDir, "projects", "-srv-web", "s1.jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"type":"assistant","sessionId":"s1","timestamp":"`+hour.Add(20*time.Minute).Format(time.RFC3339)+
+		`","message":{"id":"m1","model":"large","usage":{"speed":"standard","input_tokens":1000,"output_tokens":2000,"cache_read_input_tokens":0,`+
+		`"cache_creation_input_tokens":0}}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, hour, hour); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range []struct {
+		file string
+		want float64 // 0: not known
+		logs int     // so far
+	}{
+		{"", 0, 1},
+		{`{"additionalModelCostsCache":{"large":{"inputTokens":100,"outputTokens":200}}}`, 0.5, 1},
+		{`{"additionalModelCostsCache":{"large":{"inputTokens":200,"outputTokens":400}}}`, 1, 1},
+		{`{"additionalModelCostsCache":{"small":{"inputTokens":200,"outputTokens":400}}}`, 0, 1},
+		{`{"additionalModelCostsCache":"later"}`, 0, 2},
+		{`{"additionalMod`, 0, 3},
+	} {
+		if c.file != "" {
+			if err := os.WriteFile(w.Layout.GlobalConfig(), []byte(c.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows, err := core.CountTokens(w.c, hour, hour.Add(time.Hour))(context.Background())
+		if err != nil || len(rows) != 1 || rows[0].Output != 2000 || (rows[0].CostUSD != nil) != (c.want != 0) ||
+			c.want != 0 && *rows[0].CostUSD != c.want {
+			t.Errorf("%d: %+v %v", i, rows, err)
+		}
+		if n := len(w.Logs.Find("", "sessions.prices", "", "")); n != c.logs {
+			t.Errorf("%d: %d lines in the log, want %d", i, n, c.logs)
+		}
 	}
 }

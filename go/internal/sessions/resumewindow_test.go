@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
+	"nestbox/internal/store"
 )
 
 // resumeWindow is how long after its service run ended Claude Code still
@@ -59,7 +61,7 @@ func (w *world) detachKeeper() { w.Keeper.Attach(nil) }
 // all, its signal makes it active again.
 func TestAnEarlierRunsSessionWithNoSignalEndsOnlyOnceTheWindowHasPassedSinceTheRunEnded(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	end := w.oldRun()
 	w.Advance(time.Minute)
 	w.serviceRun(600)
@@ -107,7 +109,7 @@ func TestAnEarlierRunsSessionWithNoSignalEndsOnlyOnceTheWindowHasPassedSinceTheR
 // of the current run whose process ended while its service runs on.
 func TestSessionsThatSignalledOrRanInTheNewRunAndThoseOfTheCurrentRunStay(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(702, "cse_signals", coretest.Start)
 	w.Signal("web", "cse_signals", "SessionStart", nil)
 	w.sessionProc(703, "cse_runs", coretest.Start)
@@ -147,7 +149,7 @@ func TestSessionsThatSignalledOrRanInTheNewRunAndThoseOfTheCurrentRunStay(t *tes
 // window counts from there.
 func TestAnEarlierRunWhoseEndNobodySawCountsFromTheNewServicesStart(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_old", coretest.Start)
 	w.Signal("web", "cse_old", "SessionStart", nil)
 	w.jumpTo(w.Clock.Now().Add(time.Hour))
@@ -155,7 +157,7 @@ func TestAnEarlierRunWhoseEndNobodySawCountsFromTheNewServicesStart(t *testing.T
 	w.proc.Remove(700)
 	w.jumpTo(w.Clock.Now().Add(2 * time.Hour))
 	start := w.Clock.Now()
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 600, Start: start})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 600, Start: start})
 	w.Advance(time.Minute)
 	w.Restart()
 	w.Advance(time.Minute)
@@ -175,13 +177,13 @@ func TestAnEarlierRunWhoseEndNobodySawCountsFromTheNewServicesStart(t *testing.T
 // is known to be over from that first look.
 func TestAnEarlierRunWhoseServiceIsStillDownCountsFromTheWardensFirstLook(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_old", coretest.Start)
 	w.Signal("web", "cse_old", "SessionStart", nil)
 	w.jumpTo(w.Clock.Now().Add(time.Hour))
 	w.detachKeeper()
 	w.proc.Remove(700)
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	w.jumpTo(w.Clock.Now().Add(2 * time.Hour))
 	w.Restart()
 	look := w.Clock.Now()
@@ -194,4 +196,52 @@ func TestAnEarlierRunWhoseServiceIsStillDownCountsFromTheWardensFirstLook(t *tes
 	if _, s, _ := w.recordOf("cse_old"); s != "ended" {
 		t.Fatalf("state %q once the window passed from the first look, want ended", s)
 	}
+}
+
+// A session whose process was killed stays idle and active, since a message of the user's has
+// it open again; the other modules are told that it has no process until then. The same holds
+// for one that a restart of its service did not open.
+func TestTheOtherModulesLearnThatASessionHasNoProcess(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.350", nil)
+	none := func(when string, want bool) {
+		t.Helper()
+		err := w.v.c.Tx(func(tx *store.Tx) error {
+			all, err := records.Sessions(w.v.c, tx)
+			for _, s := range all {
+				if s.ID == "cse_a" && (!s.Active || s.NoProcess.IsZero() == want) {
+					t.Errorf("%s: active %v, without a process since %v", when, s.Active, s.NoProcess)
+				}
+			}
+			if len(all) != 1 {
+				t.Errorf("%s: %d sessions", when, len(all))
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "SessionStart", nil)
+	none("at its first signal", false)
+	w.Advance(10 * time.Second)
+	none("while it runs", false)
+	w.proc.Remove(700)
+	w.Advance(10 * time.Second)
+	none("killed", true)
+	w.Restart()
+	w.Advance(10 * time.Second)
+	none("after a restart of the warden", true)
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
+	w.Settle()
+	w.serviceRun(600)
+	none("its service started again", true)
+	w.Advance(time.Minute)
+	none("which did not open it", true)
+	w.sessionProcUnder(600, 701, "cse_a")
+	w.Signal("web", "cse_a", "SessionStart", map[string]string{"source": "resume"})
+	none("open again", false)
+	w.Advance(time.Minute)
+	none("which it stays", false)
 }

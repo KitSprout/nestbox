@@ -52,7 +52,8 @@ func TestTheLoginIsReadOnEveryRun(t *testing.T) {
 	if m.claude.asked <= first {
 		t.Errorf("the login was not read again (%d reads)", m.claude.asked)
 	}
-	// a login that was lost since asks again
+	// a login that was lost since asks again where nestbox does not run
+	m.sh.loaded = false
 	m.claude.statuses = []claudecli.Auth{loggedOut, loggedIn}
 	m.claude.asked = 0
 	m.claude.session = &stubLogin{url: "https://claude.ai/login"}
@@ -118,7 +119,7 @@ func TestAnEndOfInputWithoutACodeStopsInstall(t *testing.T) {
 	if err == nil {
 		t.Fatal("install went on")
 	}
-	contains(t, err.Error(), "no login code was entered")
+	contains(t, err.Error(), "no code was entered")
 	if len(m.claude.session.codes) != 0 || !m.claude.session.closed {
 		t.Error("the login was not abandoned")
 	}

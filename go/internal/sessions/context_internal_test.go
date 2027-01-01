@@ -61,7 +61,7 @@ func TestTheSessionsTableGainsItsEndTimeAndLastSignalColumnsFilledFromTheRowsAlr
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Migrate(store.Module{Name: Name, Migrations: migrations}); err != nil {
+	if err := db.Migrate(store.Module{Name: Name, Migrations: migrations[:3]}); err != nil {
 		t.Fatal(err)
 	}
 	got := map[string][3]any{}
@@ -115,8 +115,20 @@ func TestAContextPercentIsRoundedOnceAndShownAsComputed(t *testing.T) {
 	if u.Percent == nil || *u.Percent != 18.3 {
 		t.Fatalf("73,291 of 400,000: %+v", u)
 	}
-	text := listText(ListReply{Sessions: []Entry{{Address: "box/entry/1", Context: u}}})
-	if !strings.Contains(text, "context 73k (18.3%)") {
-		t.Errorf("tool text:\n%s", text)
+}
+
+func TestTheFirstWordsOfAMessageAreCutAtAWordWithinTheLimit(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"short":                                       "short",
+		"  spaced   out\nwords ":                      "spaced out words",
+		"abcdefghij abcdefghij abcdefghij abc":        "abcdefghij abcdefghij abcdefghij abc",
+		"abcdefghij abcdefghij abcdefghij abcdefghij": "abcdefghij abcdefghij abcdefghij",
+	}
+	cases[strings.Repeat("\u00e9", 45)] = strings.Repeat("\u00e9", 40) // counted in characters, not bytes
+	for in, want := range cases {
+		if got := firstWords(in, titleFirstWords); got != want {
+			t.Errorf("firstWords(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

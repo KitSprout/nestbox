@@ -32,28 +32,31 @@ commit=$(git rev-parse HEAD)
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 
-sha256() {
+# line prints the SHA256SUMS line of a file in <folder>.
+line() {
 	if command -v sha256sum >/dev/null 2>&1; then
-		sha256sum | cut -d' ' -f1
+		hash=$(sha256sum <"$out/$1")
 	else
-		shasum -a 256 | cut -d' ' -f1
-	fi
+		hash=$(shasum -a 256 <"$out/$1")
+	fi || fail "the SHA-256 of $1 could not be computed"
+	hash=${hash%% *}
+	printf '%s\n' "$hash" | grep -Eqx '[0-9a-f]{64}' || fail "the SHA-256 of $1 could not be computed: got \"$hash\""
+	printf '%s  %s\n' "$hash" "$1"
 }
 
 for t in $targets; do
 	os=${t%/*}
 	arch=${t#*/}
 	(cd go && CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=true \
-		-ldflags "-s -w -X nestbox/internal/app.version=$ver" -o "$out/nestbox-$os-$arch" .) ||
+		-ldflags "-s -w -X nestbox/internal/app.version=$ver" -o "$out/nestbox_${ver}_${os}_$arch" .) ||
 		fail "building $os/$arch failed"
-	chmod 755 "$out/nestbox-$os-$arch"
+	chmod 755 "$out/nestbox_${ver}_${os}_$arch"
 done
 (cd go && go run ./cmd/nestbox-release info --version "$ver" --out "$out/release.json") || fail "writing release.json failed"
 sh scripts/check-release.sh "$out" "$ver" "$commit"
 : >"$out/SHA256SUMS"
 for t in $targets; do
-	n=nestbox-${t%/*}-${t#*/}
-	printf '%s  %s\n' "$(sha256 <"$out/$n")" "$n" >>"$out/SHA256SUMS"
+	line "nestbox_${ver}_${t%/*}_${t#*/}" >>"$out/SHA256SUMS"
 done
-printf '%s  release.json\n' "$(sha256 <"$out/release.json")" >>"$out/SHA256SUMS"
+line release.json >>"$out/SHA256SUMS"
 echo "release-build.sh: built $ver from $commit into $out" >&2

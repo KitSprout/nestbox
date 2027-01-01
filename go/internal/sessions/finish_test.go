@@ -39,7 +39,7 @@ func defaultsOf(t *testing.T, w *world) (specs []ipc.LaunchSpec, files map[strin
 
 func TestAModelOrModeChangedInOneSessionChangesNoFolderOrHostDefault(t *testing.T) {
 	t.Parallel()
-	w := newWorldIn(t, "2.1.330", "acceptEdits", nil)
+	w := newWorldIn(t, "2.1.350", "acceptEdits", nil)
 	specs, files := defaultsOf(t, w)
 	if len(specs) == 0 || !strings.Contains(strings.Join(specs[0].Args, " "), "--permission-mode acceptEdits") {
 		t.Fatalf("the folder's default mode is not in its launch specification: %+v", specs)
@@ -70,7 +70,7 @@ func TestAModelOrModeChangedInOneSessionChangesNoFolderOrHostDefault(t *testing.
 
 func TestATitleChangeKeepsTheSessionsAddressAndIDEverywhere(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Signal("web", "cse_b", "SessionStart", nil)
 	before := w.whoami("cse_a")
@@ -83,7 +83,7 @@ func TestATitleChangeKeepsTheSessionsAddressAndIDEverywhere(t *testing.T) {
 	if after.Title == nil || *after.Title == "web/1" || !strings.HasPrefix(*after.Title, "web/1 Fix") {
 		t.Fatalf("the title did not change: %+v", after)
 	}
-	if after.ID != "cse_a" || *after.Address != "box/web/1" {
+	if plain(after.ID) != "cse_a" || *after.Address != "box/web/1" {
 		t.Fatalf("the title change moved the identity: %+v", after)
 	}
 	// The list, the status and a later session use the same address.
@@ -116,7 +116,7 @@ func TestATitleChangeKeepsTheSessionsAddressAndIDEverywhere(t *testing.T) {
 func pluginAheadWorld(t *testing.T) *world {
 	t.Helper()
 	p := coretest.NewFakeProc()
-	v := &versions{v: map[string]string{"web": "2.1.330", "docs": "2.1.330"}}
+	v := &versions{v: map[string]string{"web": "2.1.350", "docs": "2.1.350"}}
 	h := coretest.New(t, coretest.Options{Folders: []string{"web", "docs"}, PluginProtocol: api.PluginProtocol + 5,
 		Before: func(layout.Layout) {}}, v, sessions.New(sessions.WithProc(p)))
 	w := &world{Harness: h, t: t, proc: p, c: v.c}
@@ -138,7 +138,7 @@ func TestOnAnOlderPluginSignalsAndToolsPauseAndTheFolderIsJudgedFromItsTranscrip
 	if got := w.list(true); len(got) != 0 {
 		t.Fatalf("a refused signal registered a session: %+v", got)
 	}
-	if !w.W.Facts().PluginBehind("web") {
+	if !w.W.Facts().PluginBehind(ipc.Folder("web")) {
 		t.Fatal("the folder is not marked as needing a restart")
 	}
 	// Its session process runs a turn: busy while the copy shows the
@@ -161,7 +161,7 @@ func TestOnAnOlderPluginSignalsAndToolsPauseAndTheFolderIsJudgedFromItsTranscrip
 	var got *api.Response
 	w.W.Request(coretest.HookOf("web", "cse_q", "SessionStart"), req, func(r api.Response) { got = &r })
 	w.Settle()
-	if got == nil || !got.OK || w.W.Facts().PluginBehind("web") {
+	if got == nil || !got.OK || w.W.Facts().PluginBehind(ipc.Folder("web")) {
 		t.Fatalf("after the restart: %+v", got)
 	}
 }

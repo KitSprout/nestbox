@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"math"
 	"os"
 	"os/user"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/reportdoc"
+	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
@@ -21,7 +23,7 @@ import (
 // wanted is a report to make.
 type wanted struct {
 	period reportdoc.Period
-	every  string    // as extension.ReportChoice.EveryText; "": it was asked for
+	every  string    // as manifest.ReportChoice.EveryText; "": it was asked for
 	live   bool      // with the hour under way
 	tokens time.Time // the first hour of tokens
 }
@@ -52,7 +54,7 @@ func (m *Module) make(w wanted, done func(reportdoc.Report)) {
 		return
 	}
 	core.Go(m.c, "reports.tokens", countTimeout, core.CountTokens(m.c, from, to),
-		func(ctx context.Context, count core.Count) ([]reportdoc.Counted, error) { return count(ctx) },
+		func(ctx context.Context, count reportdoc.Count) ([]reportdoc.Counted, error) { return count(ctx) },
 		func(rows []reportdoc.Counted, err error) {
 			if err != nil {
 				reason := logx.CodeOf(err)
@@ -143,14 +145,37 @@ func (m *Module) named(rows []reportdoc.Counted) reportdoc.Part[reportdoc.Tokens
 		t.CacheWrite5m += r.CacheWrite5m
 		t.CacheWrite1h += r.CacheWrite1h
 		t.CacheRead += r.CacheRead
+		t.CostUSD = together(t.CostUSD, r.CostUSD)
+	}
+	for i := range out {
+		out[i].CostUSD = rounded(out[i].CostUSD)
 	}
 	return reportdoc.Given(out)
+}
+
+// together is the cost of two; not known when one's is not.
+func together(a, b *float64) *float64 {
+	if a == nil || b == nil {
+		return nil
+	}
+	sum := *a + *b
+	return &sum
+}
+
+// rounded is a cost to the millionth of a dollar, the smallest JSON writes
+// without an exponent.
+func rounded(usd *float64) *float64 {
+	if usd == nil {
+		return nil
+	}
+	r := math.Round(*usd*1e6) / 1e6
+	return &r
 }
 
 // whole is the report with its tokens.
 func (m *Module) whole(w wanted, tokens reportdoc.Part[reportdoc.Tokens]) reportdoc.Report {
 	parts, accounts := core.ReportParts(m.c, w.period), core.AccountsOfReport(m.c)
-	r := reportdoc.Report{Schema: reportdoc.Schema, Kind: reportdoc.Kind, Since: utc(w.period.Since), Until: utc(w.period.Until),
+	r := reportdoc.Report{Since: utc(w.period.Since), Until: utc(w.period.Until),
 		TimeZone: clock.ZoneName(m.c.Now().In(time.Local)), Host: m.host(accounts.InUse), Usage: parts.Usage, Tokens: tokens, FolderDays: parts.FolderDays}
 	if w.every != "" {
 		r.Every = &w.every
@@ -193,7 +218,7 @@ func (m *Module) host(login *reportdoc.HostLogin) reportdoc.Host {
 	h := reportdoc.Host{ID: m.id, Name: m.c.Host(), System: m.c.Environment(), User: userName(), Nestbox: m.c.Version(), Login: login}
 	f := m.c.Facts()
 	for _, folder := range append([]string{core.EntryFolder}, f.Folders()...) {
-		if v := f.ClaudeVersion(folder); v != "" {
+		if v := f.ClaudeVersion(ipc.Folder(folder)); v != "" {
 			h.ClaudeCode = &v
 			break
 		}

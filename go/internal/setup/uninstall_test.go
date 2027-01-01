@@ -3,24 +3,33 @@ package setup
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/answers"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/sysservice"
 )
 
 // uninstall runs uninstall on the host with the lines as the user's input.
-func (m *host) uninstall(opt UninstallOptions, lines ...string) (string, error) {
+func (m *host) uninstall(opt config.UninstallOptions, lines ...string) (string, error) {
+	m.t.Helper()
+	return m.uninstallIn(context.Background(), opt, lines...)
+}
+
+func (m *host) uninstallIn(ctx context.Context, opt config.UninstallOptions, lines ...string) (string, error) {
 	m.t.Helper()
 	cfg := m.cfg
 	cfg.Terminal = true
 	cfg.In = strings.NewReader(strings.Join(lines, "\n") + "\n")
 	var out, warn bytes.Buffer
 	cfg.Out, cfg.Err = &out, &warn
-	err := Uninstall(context.Background(), cfg, opt)
+	err := Uninstall(ctx, cfg, opt)
 	return out.String() + warn.String(), err
 }
 
@@ -32,7 +41,7 @@ func TestUninstallTakesBackOnlyTheConsentAndTrustInstallWroteAndTheSystemService
 	stableSite(m)
 	writeJSON(t, m.lay.UserSettings(), map[string]any{"autoUpdatesChannel": "stable"}) // a setting the user confirmed: it stays
 	m.mustRun()
-	out, err := m.uninstall(UninstallOptions{}, "y")
+	out, err := m.uninstall(config.UninstallOptions{}, "y")
 	if err != nil {
 		t.Fatalf("uninstall: %v\n%s", err, out)
 	}
@@ -49,10 +58,10 @@ func TestUninstallTakesBackOnlyTheConsentAndTrustInstallWroteAndTheSystemService
 	if doc := m.userSettings(); doc["autoUpdatesChannel"] != "stable" {
 		t.Errorf("an accepted suggestion was taken back: %v", doc)
 	}
-	if !fileExists(m.lay.Data) || !fileExists(m.lay.Entry) {
+	if !hostswitch.FileExists(m.lay.Data) || !hostswitch.FileExists(m.lay.Entry) {
 		t.Error("the data location or the entry's folder is gone without --purge")
 	}
-	for _, name := range []string{sysservice.SpecRow, writtenConsent, writtenEntryTrst, stepSystemService} {
+	for _, name := range []string{sysservice.SpecRow, answers.WrittenConsent, answers.WrittenEntryTrust, stepSystemService} {
 		if _, ok := m.rows("")[name]; ok {
 			t.Errorf("the row %s is still recorded after uninstall", name)
 		}
@@ -69,7 +78,7 @@ func TestUninstallLeavesAShortcutNameThatIsAnotherProgramsLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.mustRun()
-	if out, err := m.uninstall(UninstallOptions{}, "y"); err != nil {
+	if out, err := m.uninstall(config.UninstallOptions{}, "y"); err != nil {
 		t.Fatalf("uninstall: %v\n%s", err, out)
 	}
 	if link, err := os.Readlink(m.lay.Shortcut()); err != nil || link != "/somewhere/else" {
@@ -85,7 +94,7 @@ func TestUninstallLeavesWhatWasThereBeforeAndWhatTheUserConfirmed(t *testing.T) 
 	}
 	m.writeGlobal(`{"remoteDialogSeen": true, "projects": {"` + m.entryKey() + `": {"hasTrustDialogAccepted": true}}}` + "\n")
 	m.mustRun()
-	if out, err := m.uninstall(UninstallOptions{}, "y"); err != nil {
+	if out, err := m.uninstall(config.UninstallOptions{}, "y"); err != nil {
 		t.Fatalf("uninstall: %v\n%s", err, out)
 	}
 	if m.globalDoc()["remoteDialogSeen"] != true || !m.trusted(m.entryKey()) {
@@ -98,7 +107,7 @@ func TestUninstallLeavesAFolderTrustAndOtherKeysOfTheGlobalFile(t *testing.T) {
 	m := newHost(t, layout.Linux)
 	m.writeGlobal(`{"projects": {"/work/app": {"hasTrustDialogAccepted": true}}, "numStartups": 3}` + "\n")
 	m.mustRun()
-	if out, err := m.uninstall(UninstallOptions{}, "y"); err != nil {
+	if out, err := m.uninstall(config.UninstallOptions{}, "y"); err != nil {
 		t.Fatalf("uninstall: %v\n%s", err, out)
 	}
 	if !m.trusted("/work/app") || m.globalDoc()["numStartups"] != float64(3) {
@@ -113,7 +122,7 @@ func TestUninstallLeavesAConsentValueThatIsNoLongerTrue(t *testing.T) {
 	// the value was changed since install wrote it: it is not install's to
 	// take back any more
 	m.writeGlobal(`{"remoteDialogSeen": "yes"}` + "\n")
-	if out, err := m.uninstall(UninstallOptions{}, "y"); err != nil {
+	if out, err := m.uninstall(config.UninstallOptions{}, "y"); err != nil {
 		t.Fatalf("uninstall: %v\n%s", err, out)
 	}
 	if m.globalDoc()["remoteDialogSeen"] != "yes" {
@@ -126,7 +135,7 @@ func TestUninstallListsWhatItWillDoAndAnythingButYesCancels(t *testing.T) {
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	calls := len(m.sh.calls)
-	out, err := m.uninstall(UninstallOptions{}, "uninstall")
+	out, err := m.uninstall(config.UninstallOptions{}, "uninstall")
 	if err != nil {
 		t.Fatalf("a cancelled uninstall is not an error: %v", err)
 	}
@@ -155,7 +164,7 @@ func TestUninstallWithoutAnAnswerCancels(t *testing.T) {
 	cfg.Terminal, cfg.In = true, strings.NewReader("")
 	var out bytes.Buffer
 	cfg.Out = &out
-	if err := Uninstall(context.Background(), cfg, UninstallOptions{}); err != nil {
+	if err := Uninstall(context.Background(), cfg, config.UninstallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	contains(t, out.String(), "Not uninstalled.\n")
@@ -170,7 +179,7 @@ func TestUninstallNeedsARealTerminal(t *testing.T) {
 	m.mustRun()
 	cfg := m.cfg
 	cfg.Terminal, cfg.In = false, strings.NewReader("y"+"\n")
-	if err := Uninstall(context.Background(), cfg, UninstallOptions{}); err != ErrNoTerminal {
+	if err := Uninstall(context.Background(), cfg, config.UninstallOptions{}); !errors.Is(err, ErrNoTerminal) {
 		t.Fatalf("err = %v, want ErrNoTerminal", err)
 	}
 	if m.globalDoc()["remoteDialogSeen"] != true {
@@ -182,14 +191,14 @@ func TestPurgeDeletesTheDataLocationAndTheEntryFolderButNotTheLoginOrClaudeSetti
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.mustRun()
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 	if err != nil {
 		t.Fatalf("uninstall --purge: %v\n%s", err, out)
 	}
-	if fileExists(m.lay.Data) || fileExists(m.lay.Entry) {
+	if hostswitch.FileExists(m.lay.Data) || hostswitch.FileExists(m.lay.Entry) {
 		t.Error("the data location or the entry's folder is still there after --purge")
 	}
-	if !fileExists(m.lay.GlobalConfig()) {
+	if !hostswitch.FileExists(m.lay.GlobalConfig()) {
 		t.Error("Claude Code's global file was deleted")
 	}
 	contains(t, out, "Uninstall nestbox and delete its data: stops 1 service, removes ")
@@ -198,8 +207,9 @@ func TestPurgeDeletesTheDataLocationAndTheEntryFolderButNotTheLoginOrClaudeSetti
 	contains(t, out, "nestbox and its data are deleted.\n")
 }
 
-// A purge that could not delete everything has deleted its records: run again,
-// it does not take a folder at the default place for one it created.
+// A purge that could not delete everything may leave a data location without its
+// records: run again, it does not take a folder at the default place for one that
+// nestbox created.
 func TestAPurgeRunAgainKeepsAFolderThatNoRecordNames(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -212,16 +222,13 @@ func TestAPurgeRunAgainKeepsAFolderThatNoRecordNames(t *testing.T) {
 		m := newHost(t, layout.Linux)
 		m.cfg.EntryText = []byte("what the entry is\n")
 		m.mustRun()
-		if err := os.WriteFile(filepath.Join(m.lay.Entry, "CLAUDE.md"), []byte(c.text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		// What the first purge left: the data location without its database.
+		m.write(filepath.Join(m.lay.Entry, "CLAUDE.md"), c.text)
 		if err := os.RemoveAll(filepath.Dir(m.lay.DB())); err != nil {
 			t.Fatal(err)
 		}
-		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
-		if err != nil || fileExists(m.lay.Data) || fileExists(m.lay.Entry) != c.stays {
-			t.Errorf("%s: %v, the folder stays %v\n%s", name, err, fileExists(m.lay.Entry), out)
+		out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
+		if err != nil || hostswitch.FileExists(m.lay.Data) || hostswitch.FileExists(m.lay.Entry) != c.stays {
+			t.Errorf("%s: %v, the folder stays %v\n%s", name, err, hostswitch.FileExists(m.lay.Entry), out)
 		}
 		if b, _ := os.ReadFile(filepath.Join(m.lay.Entry, "CLAUDE.md")); c.stays && string(b) != c.text {
 			t.Errorf("%s: the folder that stays has lost its CLAUDE.md: %q", name, b)
@@ -235,7 +242,7 @@ func TestAPurgeRunAgainKeepsAFolderThatNoRecordNames(t *testing.T) {
 func TestUninstallOnAHostWithoutNestboxDoesNothing(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
-	out, err := m.uninstall(UninstallOptions{}, "y")
+	out, err := m.uninstall(config.UninstallOptions{}, "y")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +253,7 @@ func TestUninstallOnAHostWithoutNestboxDoesNothing(t *testing.T) {
 }
 
 // removeFails is a system service manager that cannot remove the system service.
-type removeFails struct{ Platform }
+type removeFails struct{ config.Platform }
 
 func (removeFails) Remove(context.Context) error { return os.ErrPermission }
 
@@ -261,7 +268,7 @@ func TestAFailingPartDoesNotStopTheRestAndIsReported(t *testing.T) {
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	m.cfg.Platform = removedAnyway{removeFails{m.svc}}
-	out, err := m.uninstall(UninstallOptions{}, "y")
+	out, err := m.uninstall(config.UninstallOptions{}, "y")
 	if err == nil || !strings.Contains(err.Error(), "remove nestbox's system service") {
 		t.Fatalf("err = %v\n%s", err, out)
 	}
@@ -270,20 +277,21 @@ func TestAFailingPartDoesNotStopTheRestAndIsReported(t *testing.T) {
 	}
 }
 
-func TestAFailedStopLeavesWhatWaitsForItAndDoesTheRest(t *testing.T) {
+// The link stays too: the command is needed to finish it.
+func TestAFailedStopLeavesWhatWaitsForIt(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	m.cfg.Platform = removeFails{m.svc}
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 	if err == nil || !strings.Contains(err.Error(), "nothing was deleted") {
 		t.Fatalf("err = %v\n%s", err, out)
 	}
-	if !m.trusted(m.entryKey()) || !fileExists(m.lay.Data) {
+	if !m.trusted(m.entryKey()) || !hostswitch.FileExists(m.lay.Data) {
 		t.Error("the trust was taken back, or the data deleted, while the system service still runs")
 	}
-	if _, err := os.Lstat(m.lay.Shortcut()); !os.IsNotExist(err) {
-		t.Error("the link, which does not wait for the stop, was not removed")
+	if _, err := os.Lstat(m.lay.Shortcut()); err != nil {
+		t.Error("the link was removed")
 	}
 }
 
@@ -302,7 +310,7 @@ func TestTheBootServiceIsRemovedOnMacOSOnlyWhenItIsOn(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			out, err := m.uninstall(UninstallOptions{}, "y")
+			out, err := m.uninstall(config.UninstallOptions{}, "y")
 			if err != nil {
 				t.Fatalf("uninstall: %v\n%s", err, out)
 			}
@@ -324,7 +332,7 @@ func TestUninstallAcceptsYesInAnyCaseAndPrintsTheListOnce(t *testing.T) {
 	for _, answer := range []string{"y", "Y", "yes", " YES "} {
 		m := newHost(t, layout.Linux)
 		m.mustRun()
-		out, err := m.uninstall(UninstallOptions{}, answer)
+		out, err := m.uninstall(config.UninstallOptions{}, answer)
 		if err != nil {
 			t.Fatalf("%q: %v\n%s", answer, err, out)
 		}
@@ -341,7 +349,7 @@ func TestUninstallAcceptsYesInAnyCaseAndPrintsTheListOnce(t *testing.T) {
 		if strings.Contains(out, "Took back") || strings.Contains(out, "forget what install did") {
 			t.Errorf("%q: a result line repeats the list, or the list is unclear:\n%s", answer, out)
 		}
-		contains(t, out, "nestbox is uninstalled. Your data is kept; run 'nestbox uninstall --purge' to delete it.\n")
+		contains(t, out, "nestbox is uninstalled. Your data is kept. To delete it, run: ~/.local/share/nestbox/bin/nestbox uninstall --purge\n")
 	}
 }
 
@@ -355,7 +363,7 @@ func TestAnAnswerWithoutEnterIsFollowedByANewLine(t *testing.T) {
 	cfg.Terminal, cfg.In = true, strings.NewReader("n")
 	var out bytes.Buffer
 	cfg.Out = &out
-	if err := Uninstall(context.Background(), cfg, UninstallOptions{}); err != nil {
+	if err := Uninstall(context.Background(), cfg, config.UninstallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasSuffix(out.String(), "Continue? [y/N] \nNot uninstalled.\n") {
@@ -381,7 +389,7 @@ func TestTheAnswersEnterIsToldToAnOutputThatLaysOutLines(t *testing.T) {
 	cfg.Terminal, cfg.In = true, strings.NewReader("n\n")
 	out := &endedOutput{}
 	cfg.Out = out
-	if err := Uninstall(context.Background(), cfg, UninstallOptions{}); err != nil {
+	if err := Uninstall(context.Background(), cfg, config.UninstallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if out.ended != 1 {

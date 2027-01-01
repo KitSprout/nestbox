@@ -1,18 +1,28 @@
 package app
 
 import (
+	"context"
+	"crypto/ed25519"
+	"fmt"
 	"os"
+	"slices"
+	"strings"
+	"syscall"
 	"time"
 
 	"nestbox/internal/bootfile"
-	"nestbox/internal/claudedist"
-	"nestbox/internal/claudever"
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
+	"nestbox/internal/download"
 	"nestbox/internal/inbox"
-	"nestbox/internal/inbox/asking"
+	"nestbox/internal/launch"
 	"nestbox/internal/online"
+	"nestbox/internal/proc"
 	"nestbox/internal/releases"
-	"nestbox/internal/selfupdate"
+	"nestbox/internal/versions"
+	"nestbox/internal/versions/claude"
+	"nestbox/internal/versions/items"
+	"nestbox/internal/versions/nestbox"
 )
 
 // The test build's release sites: read only when testBuild is set, so a
@@ -43,14 +53,56 @@ const unraidRootEnv = "NESTBOX_TEST_UNRAID_ROOT"
 // in the test build.
 const inboxDropEnv = "NESTBOX_TEST_INBOX_DROP"
 
-// questionQuickEnv is a length of time that stands for inbox.waiting_notice_after
-// while that is on: a scenario cannot wait an hour. Read only in the test
+// openSessionsEnv is a folder in which sessions are asked for that the warden opens in
+// Claude Code's background (launch.WithRequests), since nothing in the program asks for
+// one yet. Read only in the test build.
+const openSessionsEnv = "NESTBOX_TEST_OPEN_SESSIONS"
+
+// questionQuickEnv is a length of time that stands for the times after which the
+// inbox looks at a session again: a scenario cannot wait an hour. Read only in the test
 // build.
 const questionQuickEnv = "NESTBOX_TEST_QUESTION_AFTER"
 
+// switchAtEnv names a file that steers "nestbox switch" while it works. A line
+// "<command>/<point> hold" has it write the file <name>.here at that point and
+// wait until the line is gone; "<command>/<point> full" has the disk be full
+// there. Read only in the test build.
+const switchAtEnv = "NESTBOX_TEST_SWITCH_AT"
+
+// switchHoldPoll is the time between two looks at that file.
+const switchHoldPoll = 20 * time.Millisecond
+
+// steeredPoints is switching.at of a run of command in the test build, nil when
+// nothing steers it.
+func steeredPoints(getenv func(string) string, test bool, command string) func(point string) error {
+	file := getenv(switchAtEnv)
+	if !test || file == "" {
+		return nil
+	}
+	has := func(line string) bool {
+		b, _ := os.ReadFile(file)
+		return slices.Contains(strings.Split(string(b), "\n"), line)
+	}
+	return func(point string) error {
+		at := command + "/" + point
+		if has(at + " full") {
+			return fmt.Errorf("%s: %w", point, syscall.ENOSPC)
+		}
+		for held := false; has(at + " hold"); held = true {
+			if !held {
+				if err := os.WriteFile(file+".here", []byte(at), 0o600); err != nil {
+					return err
+				}
+			}
+			_ = clock.Sleep(context.Background(), clock.Real(), switchHoldPoll)
+		}
+		return nil
+	}
+}
+
 // wardenModules are the warden's modules, with the test build's stand-in
 // release sites when test is set and the variables name them; standIns names
-// the modules given one.
+// the modules given one, and of the versions the kinds.
 func wardenModules(getenv func(string) string, test bool) (mods []core.Module, standIns []string) {
 	mods = programModules()
 	if !test {
@@ -58,15 +110,10 @@ func wardenModules(getenv func(string) string, test bool) (mods []core.Module, s
 	}
 	for i, m := range mods {
 		switch m.(type) {
-		case *selfupdate.Module:
-			if o, ok := nestboxSite(getenv); ok {
-				mods[i] = selfupdate.New(o)
-				standIns = append(standIns, selfupdate.Name)
-			} else {
-				// no stand-in: the built-in keys are not used, so the
-				// tests never reach the official site
-				mods[i] = selfupdate.New(selfupdate.WithoutKeys())
-			}
+		case *versions.Module:
+			o, given := versionsSeams(getenv)
+			mods[i] = versions.New(o)
+			standIns = append(standIns, given...)
 		case *bootfile.Module:
 			if root := getenv(unraidRootEnv); root != "" {
 				mods[i] = bootfile.New(bootfile.WithRoot(root))
@@ -77,52 +124,86 @@ func wardenModules(getenv func(string) string, test bool) (mods []core.Module, s
 				mods[i] = online.New(online.WithTimerScale(sc))
 				standIns = append(standIns, online.Name)
 			}
+		case *launch.Module:
+			if dir := getenv(openSessionsEnv); dir != "" {
+				mods[i] = launch.New(launch.WithRequests(dir), launch.WithUnit("0::/", proc.LookPath)) // in no service, wherever the tests run
+				standIns = append(standIns, launch.Name)
+			}
 		case *inbox.Module:
 			if dir := getenv(inboxDropEnv); dir != "" {
 				quick, _ := time.ParseDuration(getenv(questionQuickEnv))
-				mods[i] = inbox.New(inbox.WithDrop(dir), inbox.WithHost(asking.Host{Quick: quick}))
+				mods[i] = inbox.New(inbox.WithDrop(dir), inbox.WithQuick(quick))
 				standIns = append(standIns, inbox.Name)
-			}
-		case *claudever.Module:
-			var opts []claudever.Option
-			if o, ok := claudeSite(getenv); ok {
-				opts = append(opts, o)
-				standIns = append(standIns, claudever.Name)
-			}
-			if sc := wardenScale(getenv, true); sc != 1 {
-				opts = append(opts, claudever.WithTimerScale(sc))
-				if len(opts) == 1 {
-					standIns = append(standIns, claudever.Name)
-				}
-			}
-			if len(opts) > 0 {
-				mods[i] = claudever.New(opts...)
 			}
 		}
 	}
 	return mods, standIns
 }
 
-func nestboxSite(getenv func(string) string) (selfupdate.Option, bool) {
-	base, repo := getenv(releaseSiteEnv), getenv(releaseRepoEnv)
-	key, err := releases.ParseKey(getenv(releaseKeyEnv))
-	if base == "" || repo == "" || err != nil {
-		return nil, false
+// versionsSeams are the options of the versions in the test build; given names the
+// kinds that have a stand-in.
+func versionsSeams(getenv func(string) string) (o versions.Options, given []string) {
+	o = versionsOptions()
+	scale := wardenScale(getenv, true)
+	own, ok := nestboxSite(getenv)
+	if ok {
+		o.Nestbox = append(o.Nestbox, own)
+	} else {
+		// no stand-in: the built-in keys are not used, so the tests never reach
+		// the official site
+		o.Nestbox = append(o.Nestbox, nestbox.WithoutKeys())
 	}
-	return selfupdate.WithSite(base, repo, key, nil), true
+	if scale != 1 {
+		o.Nestbox = append(o.Nestbox, nestbox.WithTimerScale(scale))
+	}
+	if ok || scale != 1 {
+		given = append(given, items.Nestbox)
+	}
+	site, ok := claudeSite(getenv)
+	if ok {
+		o.Claude = append(o.Claude, site)
+	}
+	if scale != 1 {
+		o.Claude = append(o.Claude, claude.WithTimerScale(scale))
+	}
+	if ok || scale != 1 {
+		given = append(given, items.Claude)
+	}
+	return o, given
 }
 
-func claudeSite(getenv func(string) string) (claudever.Option, bool) {
+func nestboxSite(getenv func(string) string) (nestbox.Option, bool) {
+	base, repo, key, ok := nestboxSiteOf(getenv)
+	if !ok {
+		return nil, false
+	}
+	return nestbox.WithSite(base, repo, key, nil), true
+}
+
+// nestboxSiteOf is the stand-in for nestbox's release site that the variables name.
+func nestboxSiteOf(getenv func(string) string) (base, repo string, key ed25519.PublicKey, ok bool) {
+	base, repo = getenv(releaseSiteEnv), getenv(releaseRepoEnv)
+	key, err := releases.ParseKey(getenv(releaseKeyEnv))
+	return base, repo, key, base != "" && repo != "" && err == nil
+}
+
+// claudeSite is the stand-in for Claude Code's release site that the variables name.
+func claudeSite(getenv func(string) string) (claude.Option, bool) {
+	cfg, ok := claudeSiteOf(getenv)
+	if !ok {
+		return nil, false
+	}
+	return claude.WithDist(func(c core.Core) (download.Dist, error) {
+		cfg.Layout, cfg.Clock, cfg.Log = c.Layout(), c.Clock(), c.Log()
+		return download.New(cfg)
+	}), true
+}
+
+func claudeSiteOf(getenv func(string) string) (download.Config, bool) {
 	base, file, pin := getenv(claudeSiteEnv), getenv(claudeKeyEnv), getenv(claudeFingerprintEnv)
 	if base == "" || file == "" || pin == "" {
-		return nil, false
+		return download.Config{}, false
 	}
 	key, err := os.ReadFile(file)
-	if err != nil {
-		return nil, false
-	}
-	return claudever.WithDist(func(c core.Core) (claudedist.Dist, error) {
-		return claudedist.New(claudedist.Config{BaseURL: base, Key: key, Fingerprint: pin, Layout: c.Layout(),
-			Clock: c.Clock(), Log: c.Log()})
-	}), true
+	return download.Config{BaseURL: base, Key: key, Fingerprint: pin, AllowHTTP: true}, err == nil
 }

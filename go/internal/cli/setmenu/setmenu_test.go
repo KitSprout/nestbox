@@ -1,14 +1,17 @@
 package setmenu
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"nestbox/internal/cli/menu"
+	"nestbox/internal/decl"
 	"nestbox/internal/textfmt"
 )
 
@@ -26,7 +29,7 @@ func data() Data {
 			{Key: prefix + "permission_mode", Form: "choice", Choices: []string{"default", "plan"}, Value: "default", From: "default", Under: "default", UnderFrom: "default", About: "The mode.", Nothing: "Claude Code's own"},
 			{Key: "model", Form: "text", Claude: true, Value: "opus", From: "user settings", Under: "opus", UnderFrom: "user settings", About: "The model.", Nothing: "Claude Code's own"},
 			{Key: "sandbox.enabled", Form: "switch", Claude: true, Value: "false", From: "default", Under: "false", UnderFrom: "default", About: "The sandbox."},
-			{Key: prefix + "subscribe", Parent: "defaults.subscribe", Form: "words", Choices: []string{"direct", "messages", "events"}, Value: "messages", From: from, Under: "messages", UnderFrom: from, About: "What is brought in."},
+			{Key: prefix + "deliver", Label: "How messages come in", Page: "the_page", Parent: "defaults.deliver", Form: "items", Value: "0 items", From: from, Under: "0 items", UnderFrom: from, About: "What is brought in."},
 			{Key: prefix + "messaging.scope_pairs", Form: "table", From: "default", UnderFrom: "default", About: "Pairs."},
 			{Key: prefix + "capacity", Form: "text", Own: "4", Value: "4", Under: "8", UnderFrom: from, About: "The most sessions.", Nothing: "Claude Code's own"},
 		}
@@ -46,20 +49,80 @@ func data() Data {
 type host struct {
 	asked   []Edits
 	refuse  string
+	looked  int
+	quiet   string
 	dropped []string
+	lists   []decl.ListAsk
+	away    bool // nobody answers for a list
 }
 
 func (h *host) Parse(key, typed string) (string, error) {
 	if strings.Contains(typed, "wrong") {
 		return "", errors.New(key + ": \"" + typed + "\" does not fit")
 	}
-	if strings.HasSuffix(key, "subscribe") { // a list, as the settings files write it
-		if typed == "" {
-			return "[]", nil
-		}
-		return `["` + strings.ReplaceAll(typed, ", ", `", "`) + `"]`, nil
-	}
 	return `"` + typed + `"`, nil
+}
+
+// List is a list of texts, each an item with one field, its name; "bad" is refused.
+func (h *host) List(op string, a decl.ListAsk) (decl.ListShown, error) {
+	h.lists = append(h.lists, a)
+	if op != "the_page" || h.away {
+		return decl.ListShown{}, errors.New("nobody answers")
+	}
+	from := a.List
+	if from == "" {
+		from = a.Host
+	}
+	var items []string
+	json.Unmarshal([]byte(from), &items)
+	out := decl.ListShown{List: a.List, About: "The first decides."}
+	if d := a.Do; d != nil {
+		switch d.What {
+		case decl.ListAdd:
+			items = append(items, "new")
+		case decl.ListDrop:
+			items = slices.Delete(items, d.Item, d.Item+1)
+		case decl.ListMove:
+			it := items[d.Item]
+			items = slices.Insert(slices.Delete(items, d.Item, d.Item+1), d.To, it)
+		case decl.ListSet:
+			v := strings.Join(d.Values, "+")
+			if strings.Contains(v, "bad") {
+				out.Refused = "This is bad."
+			} else {
+				items[d.Item] = v
+			}
+		}
+		b, _ := json.Marshal(items)
+		out.List = string(b)
+	}
+	if out.List != "" {
+		out.Says = []string{"It does more."}
+	}
+	for _, it := range items {
+		out.Items = append(out.Items, decl.ListItem{Name: it, Tail: " · tail", Says: []string{"About " + it + "."}, Rows: []decl.ListRow{
+			{Field: "one", Label: "One of", Value: it, Chosen: []string{it}, Choices: []decl.ListChoice{{Value: "a", Label: "The a"}, {Value: "b", Label: "The b", About: "It spends."},
+				{Value: "c", Label: "Typed", Typed: &decl.ListTyped{Label: "Which c?"}}}},
+			{Field: "many", Label: "Some of", Value: it, Many: true, Chosen: []string{it}, Choices: []decl.ListChoice{{Value: "a", Label: "a"}, {Value: "b", Label: "b"}},
+				Typed: &decl.ListTyped{Label: "Another"}},
+			{Field: "text", Label: "Text", Value: it, Typed: &decl.ListTyped{Label: "What?", Text: it, Empty: "none"}},
+		}})
+	}
+	return out, nil
+}
+
+// Look says that a yes is needed, but for the setting quiet.
+func (h *host) Look(e Edits) (Plan, error) {
+	h.looked++
+	p := Plan{}
+	for _, c := range e.Changes {
+		p.Asks = p.Asks || c.Key != h.quiet
+		p.Rows = append(p.Rows, Row{Folder: c.Folder, Key: c.Key, When: "now"})
+	}
+	if h.refuse != "" {
+		return p, errors.New(h.refuse)
+	}
+	return p, nil
 }
 
 func (h *host) Propose(e Edits) (Plan, error) {
@@ -68,11 +131,12 @@ func (h *host) Propose(e Edits) (Plan, error) {
 		return Plan{}, errors.New(h.refuse)
 	}
 	p := Plan{ID: "chg-1", Notes: []string{"Writes ~/a/.claude/settings.json."}}
-	for _, k := range e.Keys {
-		p.Rows = append(p.Rows, Row{Folder: k.Folder, Key: k.Key, When: "now"})
-	}
-	for _, c := range e.Claude {
-		p.Rows = append(p.Rows, Row{Folder: c.Folder, Key: c.Path, When: "in new sessions"})
+	for _, c := range e.Changes {
+		row := Row{Folder: c.Folder, Key: c.Key, When: "now"}
+		if c.Path != "" {
+			row.Key, row.When = c.Path, "in new sessions"
+		}
+		p.Rows = append(p.Rows, row)
 	}
 	return p, nil
 }
@@ -172,8 +236,9 @@ func TestSeveralChangesAreSavedTogetherAfterTheyAreShown(t *testing.T) {
 	if p == nil || p.ID != "chg-1" || len(h.dropped) != 0 {
 		t.Fatalf("%+v\n%s", p, last)
 	}
-	want := Edits{Keys: []KeyEdit{{Key: "update.claude", Value: `"off"`}, {Key: "usage.record", Value: "false"}},
-		Claude: []ClaudeEdit{{Folder: "journal", Path: "model", Value: []byte(`"haiku"`)}, {Folder: "journal", Path: "sandbox.enabled", Value: []byte("true")}}}
+	nothing, none := []byte(`""`), []byte("null")
+	want := Edits{Changes: []Edit{{Key: "update.claude", Value: inJSON(`"off"`), Old: nothing}, {Key: "usage.record", Value: inJSON("false"), Old: nothing},
+		{Folder: "journal", Path: "model", Value: []byte(`"haiku"`), Old: none}, {Folder: "journal", Path: "sandbox.enabled", Value: []byte("true"), Old: none}}}
 	if len(h.asked) != 1 || !reflect.DeepEqual(h.asked[0], want) {
 		t.Errorf("asked %+v", h.asked)
 	}
@@ -221,6 +286,18 @@ func TestBackFromTheChangesAndDiscardingThem(t *testing.T) {
 	}
 }
 
+// A setting that needs no yes is listed by Esc without a proposal, so that nothing is to
+// be taken back; the list's Save proposes it.
+func TestEscListsWithoutProposingWhatNeedsNoYes(t *testing.T) {
+	turned := down + down + enter + esc
+	for keys, asked := range map[string]int{esc + "\x03": 0, down + down + enter: 0, down + enter + up + up + enter: 0, enter: 1} {
+		h := &host{quiet: "usage.record"}
+		if p, _, all := run(t, h, "", turned+keys); len(h.asked) != asked || len(h.dropped) != 0 || (p != nil) != (asked == 1) || !strings.Contains(all, "Save these changes?") {
+			t.Errorf("%q: %+v, asked %d, dropped %v", keys, p, len(h.asked), h.dropped)
+		}
+	}
+}
+
 func TestAChangeTurnedBackIsNone(t *testing.T) {
 	h := &host{}
 	_, last, _ := run(t, h, "", down+down+enter+enter+esc)
@@ -232,7 +309,7 @@ func TestAChangeTurnedBackIsNone(t *testing.T) {
 func TestARefusalIsShownAndTheChangesStay(t *testing.T) {
 	h := &host{refuse: "backup.schedule was changed meanwhile and is 04:00 now; nothing was changed."}
 	_, last, _ := run(t, h, "", down+down+enter+esc+"\x03")
-	if len(h.asked) != 1 || !strings.Contains(last, "is 04:00 now; nothing was changed.") || !strings.Contains(last, "true → false") {
+	if h.looked != 1 || len(h.asked) != 0 || !strings.Contains(last, "is 04:00 now; nothing was changed.") || !strings.Contains(last, "true → false") {
 		t.Errorf("%+v\n%s", h.asked, last)
 	}
 }
@@ -288,7 +365,7 @@ func TestAChoiceBeginsWithWhatCountsWithoutIt(t *testing.T) {
 	// Picking the default's own value writes it.
 	h := &host{}
 	run(t, h, "", down+enter+down+enter+esc+enter)
-	if len(h.asked) != 1 || h.asked[0].Keys[0].Value != `"auto"` {
+	if len(h.asked) != 1 || string(h.asked[0].Changes[0].Value) != string(inJSON(`"auto"`)) {
 		t.Errorf("%+v", h.asked)
 	}
 }
@@ -301,29 +378,11 @@ func TestATypedValueIsCheckedAndEmptyTakesTheDefault(t *testing.T) {
 	}
 	h = &host{}
 	_, _, all = run(t, h, "journal", up+up+up+enter+back+enter+esc+enter)
-	if len(h.asked) != 1 || !reflect.DeepEqual(h.asked[0].Keys, []KeyEdit{{Key: "folder.capacity", Folder: "journal", Old: "4"}}) {
+	if len(h.asked) != 1 || !reflect.DeepEqual(h.asked[0].Changes, []Edit{{Key: "folder.capacity", Folder: "journal", Remove: true, Old: inJSON("4")}}) {
 		t.Errorf("%+v", h.asked)
 	}
 	if !strings.Contains(all, "4 → 8") || !strings.Contains(all, "(host default)") {
 		t.Errorf("%s", all)
-	}
-}
-
-func TestWordsAreTickedAndTheSameAsTheDefaultIsNoValue(t *testing.T) {
-	h := &host{}
-	run(t, h, "journal", down+down+down+enter+" "+enter+esc+enter)
-	if len(h.asked) != 1 || h.asked[0].Keys[0].Value != `["direct", "messages"]` {
-		t.Errorf("%+v", h.asked)
-	}
-	h = &host{}
-	run(t, h, "journal", down+down+down+enter+down+" "+enter+enter+down+" "+enter+esc)
-	if len(h.asked) != 0 {
-		t.Errorf("%+v", h.asked)
-	}
-	h = &host{}
-	run(t, h, "journal", down+down+down+enter+down+" "+enter+esc+enter)
-	if len(h.asked) != 1 || h.asked[0].Keys[0].Value != "[]" {
-		t.Errorf("none ticked: %+v", h.asked)
 	}
 }
 
@@ -345,7 +404,7 @@ func TestATableIsShownWithTheCommandThatSetsIt(t *testing.T) {
 func TestAFolderOpenedAtOnceSavesFromItsOwnPage(t *testing.T) {
 	h := &host{}
 	p, _, all := run(t, h, "journal", down+down+enter+up+up+up+up+enter+enter)
-	if p == nil || len(h.asked) != 1 || h.asked[0].Claude[0].Path != "sandbox.enabled" {
+	if p == nil || len(h.asked) != 1 || h.asked[0].Changes[0].Path != "sandbox.enabled" {
 		t.Errorf("%+v %+v\n%s", p, h.asked, all)
 	}
 	if !strings.HasPrefix(strings.TrimLeft(all, "\r"), "Settings of journal\n\n❯ permission_mode") {
@@ -353,36 +412,131 @@ func TestAFolderOpenedAtOnceSavesFromItsOwnPage(t *testing.T) {
 	}
 }
 
-func TestAListLookedAtIsNoChange(t *testing.T) {
-	h := &host{}
-	// Direct is added; then the list is looked at again, and then put back.
-	run(t, h, "journal", down+down+down+enter+" "+enter+enter+enter+esc+"\x03")
-	if len(h.asked) != 1 || h.asked[0].Keys[0].Value != `["direct", "messages"]` {
-		t.Errorf("%+v", h.asked)
-	}
+// lists is data with the host's list and journal's own; "" for none.
+func lists(host, own string) Data {
 	d := data()
-	d.Folders[1].Settings[3].Own, d.Folders[1].Settings[3].Value, d.Folders[1].Settings[3].From = `["messages", "direct"]`, "messages, direct", ""
-	h = &host{}
-	runOn(t, h, d, "journal", down+down+down+enter+enter+esc)
-	if len(h.asked) != 0 {
-		t.Errorf("a list in another order: %+v", h.asked)
+	n := func(text string) string {
+		var l []string
+		json.Unmarshal([]byte(text), &l)
+		return counted(len(l))
+	}
+	d.Settings = append(d.Settings, Setting{Key: "defaults.deliver", Label: "How messages come in", Page: "the_page", Group: "Messages", Form: "items", Own: host, Value: n(host), UnderFrom: "default", About: "What folders take in."})
+	it := &d.Folders[1].Settings[3]
+	it.Value, it.Under = n(host), n(host)
+	if own != "" {
+		it.Own, it.Value, it.From = own, n(own), ""
+	}
+	return d
+}
+
+const toList = down + down + down + enter // from the top of a folder's page
+
+// changesOf gives what the menu asked to save, a line each.
+func changesOf(h *host) (out []string) {
+	for _, e := range h.asked {
+		for _, c := range e.Changes {
+			var v, old string
+			json.Unmarshal(c.Value, &v)
+			json.Unmarshal(c.Old, &old)
+			if c.Remove {
+				v = "removed"
+			}
+			out = append(out, c.Folder+" "+c.Key+": "+old+" → "+v)
+		}
+	}
+	return out
+}
+
+func TestAListIsChangedOnItsPage(t *testing.T) {
+	const own = `["a","b","c"]`
+	for name, c := range map[string]struct{ keys, want string }{
+		"looked at":                          {down + enter + down + enter + esc + esc + esc, ""},
+		"carried":                            {" " + down + " " + esc + esc, `["b","a","c"]`},
+		"carried and back":                   {" " + down + " " + " " + up + " " + esc + esc, ""},
+		"taken out":                          {down + "x" + esc + esc, `["a","c"]`},
+		"every one taken out":                {"xxx" + esc + esc, `[]`},
+		"taken out on its own page":          {enter + up + enter + esc + esc, `["b","c"]`},
+		"picked":                             {enter + enter + down + enter + esc + esc + esc, `["b","b","c"]`},
+		"picked as it is":                    {enter + enter + enter + esc + esc + esc, ""},
+		"picked and typed":                   {enter + enter + down + down + enter + "x" + enter + esc + esc + esc, `["c+x","b","c"]`},
+		"what is typed is refused, then not": {enter + enter + down + down + enter + "bad" + enter + back + back + back + "y" + enter + esc + esc + esc, `["c+y","b","c"]`},
+		"ticked":                             {enter + down + enter + down + " " + enter + esc + esc + esc, `["a+b","b","c"]`},
+		"ticked, one typed":                  {enter + down + enter + up + enter + "z" + enter + enter + esc + esc + esc, `["a+z","b","c"]`},
+		"a text":                             {enter + down + down + enter + back + "q" + enter + esc + esc + esc, `["q","b","c"]`},
+		"added and left as it is":            {up + up + enter + esc + esc + esc, ""},
+		"added":                              {up + up + enter + enter + enter + esc + esc + esc, `["a","b","c","a"]`},
+	} {
+		h := &host{}
+		runOn(t, h, lists("", own), "journal", toList+c.keys+"\x03")
+		want := []string(nil)
+		if c.want != "" {
+			want = []string{"journal folder.deliver: " + own + " → " + c.want}
+		}
+		if got := changesOf(h); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
 	}
 }
 
-func TestAFolderFollowsAHostDefaultChangedInTheSameMenu(t *testing.T) {
-	toDefault := "defaults.sub" + enter + " " + down + " " + enter + esc // direct in place of messages
-	h, d := &host{}, data()
-	d.Settings = append(d.Settings, Setting{Key: "defaults.subscribe", Group: "Messages", Form: "words", Choices: []string{"direct", "messages", "events"}, Own: `["messages"]`, Value: "messages", UnderFrom: "default", About: "What folders take in."})
-	// journal keeps messages: the ticks are those of the host default as it was.
-	_, _, all := runOn(t, h, d, "", toDefault+"journal"+enter+down+down+down+enter+" "+down+" "+enter+esc+esc+esc+"\x03")
-	if !strings.Contains(all, "subscribe              direct   (host default)") {
-		t.Errorf("the page does not follow the default:\n%s", all)
+func TestCtrlCOnAListSavesNothing(t *testing.T) {
+	for name, keys := range map[string]string{"on the page": "x\x03", "carrying": " " + down + "\x03", "on an item": "x" + enter + "\x03", "picking": "x" + enter + enter + down + "\x03",
+		"typing": "x" + enter + down + down + enter + "q\x03", "the end of the keys": "x"} {
+		h := &host{}
+		if p, _, _ := runOn(t, h, lists("", `["a","b"]`), "journal", toList+keys); p != nil || len(h.asked) != 0 {
+			t.Errorf("%s: %q", name, changesOf(h))
+		}
 	}
-	if !strings.Contains(all, "journal  subscribe  messages (host default) → messages  now") {
-		t.Errorf("the list does not say what changes:\n%s", all)
+}
+
+func TestAFolderOnTheHostsListGetsItsOwnByTheFirstChange(t *testing.T) {
+	h := &host{}
+	_, _, all := runOn(t, h, lists(`["a","b"]`, ""), "journal", toList+" "+down+" "+esc+esc+"\x03")
+	if got := changesOf(h); !reflect.DeepEqual(got, []string{`journal folder.deliver:  → ["b","a"]`}) {
+		t.Errorf("%q", got)
 	}
-	if len(h.asked) != 1 || len(h.asked[0].Keys) != 2 || h.asked[0].Keys[1].Value != `["messages"]` {
-		t.Errorf("%+v", h.asked)
+	for _, want := range []string{"How messages come in  host default", "journal  How messages come in  host default → 2 items", "It does more."} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no %q in\n%s", want, all)
+		}
+	}
+	// It takes its own list out again, or never had one.
+	h = &host{}
+	runOn(t, h, lists(`["a","b"]`, ""), "journal", toList+"x"+up+enter+esc+esc+"\x03")
+	if len(h.asked) != 0 {
+		t.Errorf("taken back: %q", changesOf(h))
+	}
+	h = &host{}
+	_, _, all = runOn(t, h, lists(`["a","b"]`, `["c"]`), "journal", toList+up+enter+esc+esc+"\x03")
+	if got := changesOf(h); !reflect.DeepEqual(got, []string{`journal folder.deliver: ["c"] → removed`}) || !strings.Contains(all, "1 item → host default") {
+		t.Errorf("%q\n%s", got, all)
+	}
+}
+
+func TestAFolderFollowsAHostListChangedInTheSameMenu(t *testing.T) {
+	h := &host{}
+	_, _, all := runOn(t, h, lists(`["a"]`, ""), "", "defaults.del"+enter+down+enter+enter+down+enter+esc+esc+esc+ // b is added
+		"journal"+enter+toList+esc+esc+esc+esc+"\x03")
+	i := slices.IndexFunc(h.lists, func(a decl.ListAsk) bool { return a.Folder == "journal" })
+	if last := h.lists[max(i, 0)]; last.Folder != "journal" || last.List != "" || last.Host != `["a","b"]` {
+		t.Errorf("the page of journal asks for %+v", last)
+	}
+	if got := changesOf(h); !reflect.DeepEqual(got, []string{` defaults.deliver: ["a"] → ["a","b"]`}) || !strings.Contains(all, "1 item → 2 items") {
+		t.Errorf("%q\n%s", got, all)
+	}
+}
+
+func TestAListOfAsManyItemsSaysThatItChanged(t *testing.T) {
+	_, _, all := runOn(t, &host{}, lists("", `["a","b"]`), "journal", toList+" "+down+" "+esc+esc+"\x03")
+	if !strings.Contains(all, "How messages come in  2 items, changed") {
+		t.Errorf("%s", all)
+	}
+}
+
+func TestAListThatNobodyAnswersForIsNotChanged(t *testing.T) {
+	h := &host{away: true}
+	_, _, all := runOn(t, h, lists("", `["a"]`), "journal", toList+esc+esc+"\x03")
+	if !strings.Contains(all, "Nobody answers.") || len(h.asked) != 0 {
+		t.Errorf("%s", all)
 	}
 }
 
@@ -391,5 +545,25 @@ func TestASpaceBelongsToTheSearch(t *testing.T) {
 	_, last, _ := run(t, h, "", "keep read\x03")
 	if !strings.Contains(last, "keep read▏") || !strings.Contains(last, "❯ usage.record  true") {
 		t.Errorf("%s", last)
+	}
+}
+
+// A switch whose two values have words of their own turns over between these; turned
+// back it is no change.
+func TestASwitchOfTwoWordsTurnsOver(t *testing.T) {
+	d := data()
+	d.Settings = append([]Setting{{Key: "plugin.by_hand", Form: "switch", Choices: []string{"off", "on"}, Value: "off", From: "default", Under: "off", UnderFrom: "default"}}, d.Settings...)
+	h := &host{}
+	p, _, all := runOn(t, h, d, "", enter+esc+enter)
+	if p == nil || len(h.asked) != 1 || !reflect.DeepEqual(h.asked[0].Changes, []Edit{{Key: "plugin.by_hand", Value: inJSON(`"on"`), Old: []byte(`""`)}}) || !strings.Contains(all, "off → on") {
+		t.Errorf("%+v %+v\n%s", p, h.asked, all)
+	}
+	h = &host{}
+	if p, _, _ := runOn(t, h, d, "", enter+enter+esc); p != nil || len(h.asked) != 0 {
+		t.Errorf("turned back: %+v", h.asked)
+	}
+	d.Settings[0].Own, d.Settings[0].Value, d.Settings[0].From = `"on"`, "on", ""
+	if _, _, _ = runOn(t, h, d, "", enter+esc+enter); len(h.asked) != 1 || string(h.asked[0].Changes[0].Value) != string(inJSON(`"off"`)) {
+		t.Errorf("turned off: %+v", h.asked)
 	}
 }

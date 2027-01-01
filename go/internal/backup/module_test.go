@@ -3,6 +3,7 @@ package backup_test
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ import (
 	"nestbox/internal/textfmt"
 )
 
-func TestWithNoDestinationNoBackupRunsStatusShowsNotSetAndNoEventIsRecorded(t *testing.T) {
+func TestWithNoDestinationNoBackupRunsStatusHasNoneAndNoEventIsRecorded(t *testing.T) {
 	w, h := newWorld(t)
 	w.settings(h, `[backup]
 schedule = "`+localClock(h, time.Hour)+`"
@@ -24,7 +25,7 @@ schedule = "`+localClock(h, time.Hour)+`"
 	if s := state(t, h); s.Last != nil || s.Destination != "" {
 		t.Fatalf("a backup ran without a destination: %+v", s)
 	}
-	if got := w.hostBackup()["destination"]; got != "not set" {
+	if got := w.destination(); got != "" {
 		t.Fatalf("host.backup.destination = %v, want not set", got)
 	}
 	if evs := h.Events(true); len(evs) != 0 {
@@ -140,6 +141,36 @@ exclude = true
 	}
 }
 
+// The entry is left out by its own key, its sessions wherever they are recorded among
+// them, and it alone; without the key it is backed up.
+func TestAnExcludedEntryIsNotInTheBackup(t *testing.T) {
+	for _, excluded := range []bool{false, true} {
+		w, h := newWorld(t)
+		d := dest(t, h)
+		web, worktree := filepath.Join(h.Layout.Home, "web"), filepath.Join(h.Layout.Home, "elsewhere")
+		w.folder("web", web)
+		t1 := transcript(t, h, web, "w1", "{}\n")
+		t2 := transcript(t, h, h.Layout.Entry, "e1", "{}\n")
+		t3 := transcript(t, h, worktree, "e2", "{}\n")
+		write(t, filepath.Join(h.Layout.ClaudeProjectDir(h.Layout.Entry), "memory", "MEMORY.md"), "notes\n")
+		w.session("w1", "box/web/1", "web", "", "ended", t1, h.Clock.Now())
+		w.session("e1", "box/entry/1", "entry", "", "ended", t2, h.Clock.Now())
+		w.session("e2", "box/entry/2", "entry", "", "ended", t3, h.Clock.Now())
+		w.settings(h, "[backup]\ndestination = \""+d+"\"\n\n[entry.backup]\nexclude = "+strconv.FormatBool(excluded)+"\n",
+			"[[folder]]\nshort = \"web\"\npath = \""+web+"\"\n")
+		if r := h.Call(coretest.Terminal(), true, backup.OpBackupNow, nil); !r.OK {
+			t.Fatalf("backup now: %+v", r.Error)
+		}
+		b, err := os.ReadFile(filepath.Join(d, "box", runDirs(t, d)[0], "manifest.json"))
+		must(t, err)
+		for name, want := range map[string]bool{"w1.jsonl": true, "e1.jsonl": !excluded, "e2.jsonl": !excluded, "MEMORY.md": !excluded} {
+			if strings.Contains(string(b), name) != want {
+				t.Errorf("excluded %v: %s in the backup: %v", excluded, name, !want)
+			}
+		}
+	}
+}
+
 func TestARestoreIsProposedWithTheFilesItWritesAndAppliedOnlyOnceConfirmed(t *testing.T) {
 	w, h := newWorld(t)
 	d := dest(t, h)
@@ -154,22 +185,16 @@ destination = "`+d+`"
 		t.Fatalf("backup now: %+v", r.Error)
 	}
 	must(t, os.Remove(tr))
-	r := h.Call(coretest.Terminal(), true, backup.OpRestore, backup.RestoreArgs{AddressOrID: "box/web/1"})
+	r := h.Call(coretest.Terminal(), true, backup.KindRestore, backup.RestoreContent{Session: "box/web/1"})
 	if !r.OK {
 		t.Fatalf("restore: %+v", r.Error)
 	}
 	var p change.Proposed
 	h.Decode(r, &p)
 	home := func(p string) string { return textfmt.HomePath(p, h.Layout.Home) }
-	if p.State != "pending" || !p.NeedsConfirm || !strings.Contains(p.Description, tr) ||
-		p.Statement != "Restore session box/web/1 (1 file) from "+home(d)+" to "+home(tr)+" (no file there now)?" {
+	if p.State != "pending" || !p.NeedsConfirm || p.What != "restore session web/1 (1 file) to its original place" ||
+		p.Statement != "Restore session web/1 (1 file) to its original place.\n\nFrom: "+home(d)+"\nFile: "+home(tr)+" (no file there now)" {
 		t.Fatalf("proposal: %+v", p)
-	}
-	// Before the code nothing is written: the description says what
-	// confirming writes, in the future.
-	if !strings.Contains(p.Description, "Writes: "+tr) || strings.Contains(p.Description, "written") ||
-		!strings.Contains(p.Description, "Change: restore session box/web/1 (1 file) to its original place\n") || !strings.Contains(p.Description, "Takes effect: now\n") {
-		t.Errorf("the description:\n%s", p.Description)
 	}
 	if _, err := os.Stat(tr); err == nil {
 		t.Fatal("the restore wrote before it was confirmed")
@@ -204,16 +229,16 @@ destination = "`+d+`"
 	}
 	// A name the backups do not hold is answered with the names they do
 	// hold, in the form restore takes: no command lists them.
-	if e := failure(t, h.Call(coretest.Terminal(), true, backup.OpRestore, backup.RestoreArgs{AddressOrID: "nosuch"})); e.Message !=
-		"The backups hold no session nosuch; give one of: box/web/1." {
+	if e := failure(t, h.Call(coretest.Terminal(), true, backup.KindRestore, backup.RestoreContent{Session: "nosuch"})); e.Message !=
+		"The backups hold no session nosuch; give one of: web/1." {
 		t.Errorf("a refusal that does not name what can be restored: %+v", e)
 	}
-	e := failure(t, h.Call(coretest.Terminal(), true, backup.OpRestore, backup.RestoreArgs{AddressOrID: "c1"}))
+	e := failure(t, h.Call(coretest.Terminal(), true, backup.KindRestore, backup.RestoreContent{Session: "c1"}))
 	if !strings.Contains(e.Message, "in progress") {
 		t.Fatalf("refusal: %+v", e)
 	}
 	to := filepath.Join(h.Layout.Home, "elsewhere")
-	if r := h.Call(coretest.Terminal(), true, backup.OpRestore, backup.RestoreArgs{AddressOrID: "c1", To: to}); !r.OK {
+	if r := h.Call(coretest.Terminal(), true, backup.KindRestore, backup.RestoreContent{Session: "c1", To: to}); !r.OK {
 		t.Fatalf("restore elsewhere: %+v", r.Error)
 	}
 }
@@ -248,5 +273,23 @@ func TestTheKeptAgeIsWrittenInTheFormTheSettingsUse(t *testing.T) {
 	_, h := newWorld(t)
 	if s := state(t, h); s.KeepAge != "2160h" {
 		t.Fatalf("keep_age %q, want 2160h", s.KeepAge)
+	}
+}
+
+// Without a destination nothing is planned: the answer says so with null, and holds
+// by default no more than what one looks at.
+func TestTheAnswerOfABackupThatIsOffSaysNoneOfWhatThereIsNot(t *testing.T) {
+	w, h := newWorld(t)
+	w.settings(h, "[backup]\nschedule = \"03:30\"\n", "")
+	for _, x := range []struct {
+		verbose bool
+		want    string
+	}{
+		{false, `{"schema":3,"host":"box","not_read":[],"destination":null,"running":false,"next_at":null,"last":null}`},
+		{true, `{"schema":3,"host":"box","not_read":[],"destination":null,"schedule":"03:30","keep_count":14,"keep_age":"2160h","running":false,"next_at":null,"last":null}`},
+	} {
+		if got := string(h.Public(backup.OpBackup, nil, x.verbose)); got != x.want {
+			t.Errorf("verbose %v:\n got  %s\n want %s", x.verbose, got, x.want)
+		}
 	}
 }

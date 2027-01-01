@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 )
 
@@ -28,7 +29,7 @@ func (l *live) plan(w io.Writer) {
 	say("")
 	say("Pre-checks (the run stops before anything if one fails):")
 	for _, s := range []string{
-		"the executable under test is an executable file given by its full path",
+		"the executable under test, and with --from the older one, is an executable file given by its full path",
 		"HOME is the account's home, and CLAUDE_CONFIG_DIR is not set",
 		"the run folder is new, of the form /tmp/nblive-<letters and digits>",
 		"the data location " + realPath(p.Data) + " is not the account's default data location " + p.DefaultData + ", inside it or around it",
@@ -46,6 +47,9 @@ func (l *live) plan(w io.Writer) {
 	say("")
 	say("Created or written outside the run folder:")
 	say("  %s (install writes it; uninstall removes it)", p.Plist)
+	if c.From != "" {
+		say("    it holds the variables of the run's release site for the moment in which the service is loaded with them")
+	}
 	say("  the launchd service %s in %s (install loads it; uninstall boots it out)", p.Label, c.domain())
 	say("  keys under projects in %s for %s (install, add; Claude Code adds its own fields there)", p.ClaudeJSON, realPath(p.Entry))
 	say("    and %s, %s%s; the clean-up removes those absent before", realPath(p.Work), realPath(p.Expire), mailKey(c, p))
@@ -62,12 +66,15 @@ func (l *live) plan(w io.Writer) {
 	}
 	say("")
 	say("Created inside the run folder:")
-	made := []string{p.Root, p.DataHome, p.HostTOML + " (host_name = \"" + c.HostName + "\")", p.Work, p.Expire,
+	made := []string{p.Root, p.DataHome, p.HostTOML + " (" + strings.Join(strings.Fields(c.hostText()), " ") + ")", p.Work, p.Expire,
 		p.Backup + " (the backup destination; the backup writes under it)", p.Restored + " (by the restore)",
 		p.Ext + " (the run's own extension, written before install)", p.Items + " (by its program)",
 		p.IO + " (each command's output files)", p.Data + " (by install)", p.Entry + entryMaker(c)}
 	if c.Turns {
 		made = append(made, p.Mail)
+	}
+	if c.From != "" {
+		made = append(made, filepath.Join(p.Versions, "<new>")+" (the build under test, by the update)")
 	}
 	for _, d := range made {
 		say("  %s", d)

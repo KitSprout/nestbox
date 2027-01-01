@@ -1,6 +1,7 @@
 // Package proc reads and controls processes: who is at the other end of a
 // local socket, a process's facts and ancestors, whether one of them is
-// Claude Code, process groups and signals, running a command on a
+// Claude Code, process groups and signals, running a program to its end (Run,
+// the one runner of nestbox's outside programs), running a command on a
 // pseudo-terminal, reading the login shell's environment, and asking a new
 // terminal's shell where a command is.
 package proc
@@ -10,12 +11,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"path/filepath"
-	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"nestbox/internal/claudetext"
+	"nestbox/internal/clock"
 )
 
 // Info describes one process. When its command line cannot be read (the
@@ -26,9 +29,13 @@ import (
 // read.
 type Info struct {
 	PID, PPID, PGID, UID int
-	Start                time.Time
-	// Run names this start of the process, also after the host's clock was
-	// set, which moves Start on Linux; "" when it cannot be read.
+	// Start is what the host's clock said when the process started. On Linux
+	// it is worked out when this program first sees the process, so one that
+	// started before the clock was set, and is first seen after, is off by as
+	// much. Zero when it cannot be read.
+	Start time.Time
+	// Run names this start of the process, the same to every program and
+	// also after the host's clock was set; "" when it cannot be read.
 	Run string
 	// Ended marks a process that has ended and whose parent has not taken
 	// note of it yet: it keeps its pid and does nothing any more.
@@ -146,12 +153,53 @@ func Alive(p Proc, pid int, start time.Time) bool {
 
 // Is reports whether i, the process that has a recorded pid now, is the one
 // that was recorded with start and run: by the name of its start where both
-// have one, else by the start time, which moves with the clock on Linux.
+// have one, else by the start time, which two programs can read differently
+// on Linux once the host's clock was set.
 func (i Info) Is(start time.Time, run string) bool {
 	if run != "" && i.Run != "" {
 		return run == i.Run
 	}
 	return SameStart(i.Start, start)
+}
+
+// StartedAs reports whether i is the process whose start another program wrote down as text: on
+// Linux the ticks since the boot, which no change of the host's clock touches, elsewhere the
+// time as ps prints it. sure is false where text does not decide it: it has another form, or
+// is another time, whose zone is not known.
+func (i Info) StartedAs(text string) (is, sure bool) {
+	if ticks, err := strconv.ParseInt(text, 10, 64); err == nil {
+		_, at, ok := sinceBootOf(i.Run)
+		return ok && at == ticks, ok
+	}
+	for _, zone := range []*time.Location{time.UTC, time.Local} {
+		if at, err := time.ParseInLocation(time.ANSIC, text, zone); err == nil && at.Equal(i.Start.Truncate(time.Second)) {
+			return true, true
+		}
+	}
+	return false, false
+}
+
+// Before reports whether i started before a process that was recorded with
+// start and run: by the time since the boot where both names of a start hold
+// it, as on Linux, else by the start times, beyond their grain.
+func (i Info) Before(start time.Time, run string) bool {
+	boot, at, ok := sinceBootOf(i.Run)
+	boot2, at2, ok2 := sinceBootOf(run)
+	if ok && ok2 && boot == boot2 {
+		return at < at2
+	}
+	return !i.Start.IsZero() && i.Start.Before(start) && !SameStart(i.Start, start)
+}
+
+// sinceBootOf reads the name of a start that holds the host's boot and the
+// time since it.
+func sinceBootOf(run string) (boot string, at int64, ok bool) {
+	boot, ticks, ok := strings.Cut(run, ":")
+	if !ok {
+		return "", 0, false
+	}
+	at, err := strconv.ParseInt(ticks, 10, 64)
+	return boot, at, err == nil
 }
 
 // SameStart reports whether two start times name the same process start; the
@@ -161,55 +209,33 @@ func SameStart(a, b time.Time) bool {
 	return d > -time.Second && d < time.Second
 }
 
-// serviceIDArg is a session's backend id as Claude Code passes it.
-var backendIDArg = regexp.MustCompile(`^cse_[A-Za-z0-9_]+$`)
+// BackendID returns the backend session id (cse_…) in a Claude Code session
+// process's command line, or "" when there is none.
+func BackendID(args []string) string { return claudetext.BackendID(args) }
 
-// ServiceID returns the backend session id (cse_…) that follows
-// --session-id, as a separate argument, in a Claude Code session
-// process's command line, or "" when there is none of that shape.
-func BackendID(args []string) string {
-	for i, a := range args {
-		if a == "--session-id" && i+1 < len(args) && ValidBackendID(args[i+1]) {
-			return args[i+1]
-		}
+// IsClaude reports whether the process is Claude Code, by its executable and its
+// arguments.
+func IsClaude(i Info) bool { return claudetext.IsClaude(i.Exe, i.Args) }
+
+// RemoteControls lists the processes that run a Remote Control server of Claude
+// Code, with Exe and Args: the one search for them. Those of which skip says so are
+// left out, by what List gives of them, before anything more of a process is read. One
+// whose command line cannot be read is not among them, nor one that has ended.
+func RemoteControls(p Proc, skip func(Info) bool) ([]Info, error) {
+	all, err := p.List()
+	if err != nil {
+		return nil, err
 	}
-	return ""
-}
-
-// ValidServiceID tells whether id has the shape of a backend
-// session id.
-func ValidBackendID(id string) bool { return backendIDArg.MatchString(id) }
-
-// IsClaude reports whether the process is Claude Code: its executable is
-// named claude, lies under a Claude Code versions folder or Claude's remote
-// service folder, or it is node running the npm package or the CLI the Agent
-// SDK bundles.
-func IsClaude(i Info) bool {
-	names := []string{i.Exe}
-	if len(i.Args) > 0 {
-		names = append(names, i.Args[0])
-	}
-	for _, n := range names {
-		if n == "" {
+	var out []Info
+	for _, i := range all {
+		if i.Ended || skip(i) {
 			continue
 		}
-		if b := filepath.Base(n); b == "claude" || b == "claude.exe" {
-			return true
-		}
-		if strings.Contains(n, "/claude/versions/") || strings.Contains(n, "/versions/claude/") ||
-			strings.Contains(n, "/.claude/remote/") {
-			return true
+		if full, err := p.Get(i.PID); err == nil && claudetext.IsServer(full.Exe, full.Args) {
+			out = append(out, full)
 		}
 	}
-	for idx, a := range i.Args {
-		if idx > 2 {
-			break
-		}
-		if strings.Contains(a, "@anthropic-ai/claude-code") || strings.Contains(a, "@anthropic-ai/claude-agent-sdk") {
-			return true
-		}
-	}
-	return false
+	return out, nil
 }
 
 // MayBeClaude is IsClaude for deciding whether a caller runs under Claude
@@ -225,6 +251,11 @@ func MayBeClaude(p Info, uid int) bool {
 	return p.UID < 0 || p.UID == uid
 }
 
+// shellOutputWait bounds the wait for a shell's output once the shell has
+// ended or been stopped: a program its startup files left running may hold
+// the output open.
+const shellOutputWait = 500 * time.Millisecond
+
 // loginShellCommand prints the environment, NUL-separated so values may hold
 // newlines.
 const loginShellCommand = "env -0"
@@ -236,26 +267,25 @@ func LoginShellEnv(ctx context.Context, shell string) ([]string, error) {
 	if shell == "" {
 		return nil, errors.New("no login shell")
 	}
-	cmd := exec.CommandContext(ctx, shell, "-l", "-c", loginShellCommand)
-	cmd.SysProcAttr = NewGroup(nil)
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	out, err := cmd.Output()
+	ran, err := Run(ctx, Command{Path: shell, Args: []string{"-l", "-c", loginShellCommand},
+		Stdout: Output{Keep: All}, OutputWait: shellOutputWait, Clock: clock.Real()})
+	if err == nil {
+		err = ran.Err() // an output still held open is no fault: the shell itself ended well
+	}
+	if err == nil && ran.Why != ByItself {
+		err = ctx.Err()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("login shell %s: %w", shell, err)
 	}
 	var env []string
-	for _, e := range bytes.Split(out, []byte{0}) {
+	for _, e := range bytes.Split(ran.Stdout, []byte{0}) {
 		if i := bytes.IndexByte(e, '='); i > 0 {
 			env = append(env, string(e))
 		}
 	}
 	return env, nil
 }
-
-// terminalLookWait bounds the wait for the shell's output once the shell has
-// ended or been stopped: a program its startup files left running may hold
-// the output open.
-const terminalLookWait = 500 * time.Millisecond
 
 // TerminalLookPath runs shell as a log-in or a macOS terminal starts it,
 // a login and interactive shell (`-l -i`, which bash, zsh, fish and the
@@ -268,24 +298,26 @@ func TerminalLookPath(ctx context.Context, shell string, env []string, name stri
 	if shell == "" {
 		return "", errors.New("no shell")
 	}
-	cmd := exec.CommandContext(ctx, shell, "-l", "-i", "-c", "command -v "+name)
-	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = terminalLookWait
-	out, err := cmd.Output()
+	ran, err := Run(ctx, Command{Path: shell, Args: []string{"-l", "-i", "-c", "command -v " + name}, Env: env, Group: OwnSession,
+		Stdout: Output{Keep: All}, OutputWait: shellOutputWait, Clock: clock.Real()})
 	if ctx.Err() != nil {
 		return "", fmt.Errorf("shell %s: %w", shell, ctx.Err())
 	}
 	// the last line that is a path to the name: startup files may print
 	// before it, paths of their own too
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	lines := strings.Split(strings.TrimSpace(string(ran.Stdout)), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		if l := strings.TrimSpace(lines[i]); filepath.IsAbs(l) && filepath.Base(l) == name {
 			return l, nil
 		}
 	}
-	if err == nil {
+	switch {
+	case err != nil: // it did not start
+	case ran.Err() != nil:
+		err = ran.Err()
+	case ran.OutputErr != nil:
+		err = ran.OutputErr
+	default:
 		err = errors.New("no path was given")
 	}
 	return "", fmt.Errorf("shell %s: %w", shell, err)

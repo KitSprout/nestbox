@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
+	"nestbox/internal/store"
 )
 
 // Name is the module's name; its table is prefixed with it.
@@ -17,21 +18,16 @@ const Name = "launch"
 
 // The fixed values of starting a service.
 const (
-	// recheckInterval is how often a service's settings file is compared with
-	// the one nestbox wrote.
-	recheckInterval = 60 * time.Second
 	// loginShellTimeout bounds one read of the login shell's environment.
+	//
+	//nestbox:fixed login_shell_timeout
 	loginShellTimeout = 10 * time.Second
 	// loginShellReuse is how long a read of the login shell's environment is
 	// used before a service start reads it again.
+	//
+	//nestbox:fixed login_shell_reuse
 	loginShellReuse = 60 * time.Second
-	// retryMax is the longest wait between tries of a file step that fails.
-	retryMax = 5 * time.Minute
 )
-
-// retryBackoff are the waits between tries of a failing file step, then
-// retryMax each time.
-var retryBackoff = []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute}
 
 // Claude Code's values that nestbox names.
 const (
@@ -87,10 +83,10 @@ var (
 			"archive it. With the spawn mode `session` the service always starts with its one session.\n\n"+
 			"When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry "+
 			"then shows as another computer in the app, with none of the sessions of before; changed back, it is the "+
-			"earlier computer again. A Claude Code version that cannot keep sessions this way starts the entry with a "+
-			"session."),
+			"earlier computer again. A new Claude Code version that cannot keep sessions this way is not used; where "+
+			"the one in use cannot, the entry starts with a session."),
 		settings.Example("true", "Have a session in the entry from its start."))
-	keyEntryFlags = settings.Strings("entry.extra_flags", []string{}, decl.Entry,
+	keyEntryFlags = settings.Strings("entry.service.extra_flags", []string{}, decl.Entry,
 		settings.Confirm(decl.Confirmed), settings.Effect(decl.AtRestart), settings.Valid(validFlagsEntry),
 		settings.Doc("The entry's other start options, as folder.service.extra_flags."),
 		settings.Details("See `folder.service.extra_flags`."),
@@ -128,8 +124,8 @@ var (
 			"archive it. With the spawn mode `session` the service always starts with its one session.\n\n"+
 			"When the change is applied, it is about five minutes until Claude Code accepts the folder again. The folder "+
 			"then shows as another computer in the app, with none of the sessions of before; changed back, it is the "+
-			"earlier computer again. A Claude Code version that cannot keep sessions this way starts the folder with a "+
-			"session."),
+			"earlier computer again. A new Claude Code version that cannot keep sessions this way is not used; where "+
+			"the one in use cannot, the folder starts with a session."),
 		settings.Example("true", "Have a session in a folder from its start."))
 	keyFolderFlags = settings.Strings("folder.service.extra_flags", []string{}, decl.Folder,
 		settings.Confirm(decl.Confirmed), settings.Effect(decl.AtRestart), settings.Valid(validFlagsFolder),
@@ -156,9 +152,10 @@ var (
 	keyBlacklistFlags = settings.Strings("blacklist.flags", []string{}, decl.Host,
 		settings.Confirm(decl.Confirmed),
 		settings.Doc("Start options nestbox never passes to a service."),
-		settings.Details("An option named here is refused in `folder.service.extra_flags` and `entry.extra_flags`, and left "+
-			"out at each service's next start; no restart is arranged. The change is refused while one of those "+
-			"two keys uses the option."),
+		settings.Details("An option named here is refused in `folder.service.extra_flags` and `entry.service.extra_flags`. One "+
+			"that a hand edit put there all the same is left out of the service's start, and a change of this list "+
+			"that has the service start otherwise restarts it when it is idle. The change is refused while one of "+
+			"those two keys uses the option."),
 		settings.Example(`'["--verbose"]'`, "Never pass this option to a service."))
 )
 
@@ -212,7 +209,50 @@ CREATE TABLE launch_files (
 	folder TEXT PRIMARY KEY,
 	content BLOB NOT NULL
 )`},
+	// A service is named by its kind and its name; before, only the entry and
+	// the folders had rows, by the folder's name.
+	{Version: 2, MinReader: 2, SQL: `
+CREATE TABLE launch_files_next (
+	service_kind TEXT NOT NULL,
+	service_name TEXT NOT NULL,
+	content BLOB NOT NULL,
+	PRIMARY KEY (service_kind, service_name)
+);
+INSERT INTO launch_files_next SELECT CASE folder WHEN 'entry' THEN 'entry' ELSE 'folder' END, folder, content FROM launch_files ORDER BY rowid;
+DROP TABLE launch_files;
+ALTER TABLE launch_files_next RENAME TO launch_files;`},
+	// The sessions that nestbox opened in Claude Code's background.
+	{Version: 3, SQL: `
+CREATE TABLE launch_sessions (
+	address TEXT PRIMARY KEY,
+	folder TEXT NOT NULL,
+	seq INTEGER NOT NULL,
+	title TEXT NOT NULL,
+	claude TEXT NOT NULL,
+	nestbox TEXT NOT NULL,
+	began INTEGER NOT NULL,
+	job TEXT NOT NULL DEFAULT '',
+	session TEXT NOT NULL DEFAULT '',
+	pid INTEGER NOT NULL DEFAULT 0,
+	start INTEGER NOT NULL DEFAULT 0,
+	run TEXT NOT NULL DEFAULT '',
+	bridged INTEGER NOT NULL DEFAULT 0,
+	archived INTEGER NOT NULL DEFAULT 0,
+	stop INTEGER NOT NULL DEFAULT 0
+)`},
 }
+
+// convertFiles only counts the recorded files: the table's own migration names
+// their services by kind and name, and their content stays as it is.
+var convertFiles = decl.Converter{Format: store.FormatName, From: 1, Converts: []string{"launch_files"},
+	Run: func(c decl.Conversion) error {
+		var n int
+		if err := c.Tx().QueryRow(`SELECT count(*) FROM launch_files`).Scan(&n); err != nil {
+			return fmt.Errorf("launch_files: %w", err)
+		}
+		c.Count("launch_files", n)
+		return nil
+	}}
 
 // codeSettingsRestored records a service settings file that a command changed
 // and nestbox put back; nothing is left for the user to do.
@@ -226,8 +266,9 @@ func (*Module) Declare(d *decl.Decl) {
 		keyFolderMode, keyFolderCapacity, keyFolderSpawn, keyFolderCreate, keyFolderFlags, keyProtectFiles, keyEnvExclude,
 		keyBlacklistFlags)
 	d.Code(codeSettingsRestored)
-	d.Table("launch_files")
+	d.Table("launch_files", "launch_sessions")
 	d.Migration(migrations...)
+	d.Converter(convertFiles)
 	d.Limit(limits...)
 }
 

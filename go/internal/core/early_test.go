@@ -18,11 +18,11 @@ func TestNothingGoesToTheKeeperBeforeTheHello(t *testing.T) {
 	waiting := -1
 	m := &testModule{name: "sessions", start: func(c core.Core) error {
 		c.Contribute(core.BeforeHello("self", func(context.Context) error { return nil }, func(error) {
-			waiting = len(c.Services().Waits("web"))
+			waiting = len(c.Services().Waits(ipc.Folder("web")))
 		}))
-		c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Folder: "notes"}, nil)
-		c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Restart, Reason: "update"})
-		c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+		c.Servers().Stop("notes")
+		c.Services().WhenIdle(ipc.Folder("web"), whenidle.Action{Kind: whenidle.Restart, Reason: "update"})
+		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), false))
 		return nil
 	}}
 	h := coretest.New(t, coretest.Options{Folders: []string{"web", "notes"}}, m)

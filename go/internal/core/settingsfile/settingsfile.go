@@ -11,11 +11,13 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strings"
 
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/settings"
+	"nestbox/internal/textfmt"
 )
 
 // Keeper is the module that keeps the last confirmed copy of each of
@@ -111,20 +113,64 @@ func (s *Files) confirmedRaw() (map[settings.File][]byte, error) {
 	return raw, nil
 }
 
+// inForce is the content of the confirmed copies alone.
+func (s *Files) inForce() map[settings.File][]byte {
+	raw := map[settings.File][]byte{}
+	if s.Keeper == nil {
+		return raw
+	}
+	for _, f := range []settings.File{settings.HostFile, settings.FoldersFile, settings.RulesFile} {
+		if b, ok := s.Keeper.Confirmed(f); ok {
+			raw[f] = b
+		}
+	}
+	return raw
+}
+
 // Read reads the three files again, the confirmed copies where the keeper
-// has them, so a direct edit waiting for confirmation is left out. A file
-// that does not parse is the error.
+// has them, so a direct edit waiting for confirmation is left out. A value
+// of a confirmed copy this version cannot use counts as not set and the rest
+// applies (settings.Registry.ParseOver); a file that does not parse otherwise
+// is the error.
 func (s *Files) Read() (*settings.Set, error) {
 	raw, err := s.confirmedRaw()
 	if err != nil {
 		return nil, err
 	}
-	set, rep := s.Registry.Parse(raw)
+	set, rep := s.Registry.ParseOver(s.inForce(), raw)
 	if set == nil {
 		return nil, fmt.Errorf("the settings files do not read: %v", rep.Problems)
 	}
 	s.Unknown.Note(s.Log, rep)
 	return set, nil
+}
+
+// Unreadable says why the settings file of that name does not read as it stands, with
+// its path and, where it is known, the line; "" when it does, or when no settings file
+// has the name. A file that the system does not give now says nothing of what it holds.
+func (s *Files) Unreadable(name string) string {
+	for _, f := range []settings.File{settings.HostFile, settings.FoldersFile, settings.RulesFile} {
+		if f.Name() != name {
+			continue
+		}
+		var why []string
+		now, ok, err := s.read(f)
+		raw, errConfirmed := s.confirmedRaw()
+		if ok && err == nil && errConfirmed == nil {
+			raw[f] = now
+			_, rep := s.Registry.ParseOver(s.inForce(), raw)
+			for _, p := range rep.Problems {
+				if p.File == f {
+					why = append(why, strings.TrimPrefix(p.String(), name+": "))
+				}
+			}
+		}
+		if len(why) == 0 {
+			return ""
+		}
+		return textfmt.HomePath(Path(s.Layout, f), s.Layout.Home) + " cannot be read (" + strings.Join(why, "; ") + ")"
+	}
+	return ""
 }
 
 // Edit is the one write of nestbox's settings files by a module, for a
@@ -158,7 +204,7 @@ func (s *Files) Edit(f settings.File, edit func(src []byte) ([]byte, error)) (*s
 		return nil, err
 	}
 	raw[f] = conf
-	set, rep := s.Registry.Parse(raw)
+	set, rep := s.Registry.ParseOver(s.inForce(), raw)
 	if set == nil {
 		return nil, fmt.Errorf("the settings would not read after this change: %v", rep.Problems)
 	}

@@ -1,6 +1,7 @@
 package sessions_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,8 +10,8 @@ import (
 	"time"
 
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/question"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -21,7 +22,7 @@ import (
 
 func TestSessionsGetRisingAddressesThatAreNeverReusedAndKeepThemAcrossARestart(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	for _, id := range []string{"cse_a", "cse_b", "cse_c"} {
 		w.Signal("web", id, "SessionStart", map[string]string{"source": "startup"})
 	}
@@ -58,7 +59,7 @@ func TestSessionsGetRisingAddressesThatAreNeverReusedAndKeepThemAcrossARestart(t
 
 func TestAFolderIsBusyDuringATurnAndAWaitAndIdleWithinTheBoundAfterItsTurnEnds(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	if w.busy("web") {
 		t.Fatal("a folder with no session is busy once the spool is read and the processes checked")
 	}
@@ -84,7 +85,7 @@ func TestAFolderIsBusyDuringATurnAndAWaitAndIdleWithinTheBoundAfterItsTurnEnds(t
 
 func TestATurnWithNoSignalForTheTurnTimeoutCountsAsEnded(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "Bash"})
 	w.Advance(time.Minute + 50*time.Second)
@@ -99,7 +100,7 @@ func TestATurnWithNoSignalForTheTurnTimeoutCountsAsEnded(t *testing.T) {
 
 func TestASessionWhoseProcessOrServiceEndedIsIdle(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Signal("web", "cse_a", "UserPromptSubmit", nil)
 	w.proc.Remove(700)
@@ -109,7 +110,7 @@ func TestASessionWhoseProcessOrServiceEndedIsIdle(t *testing.T) {
 	}
 	w.sessionProc(701, "cse_b", coretest.Start)
 	w.Signal("web", "cse_b", "UserPromptSubmit", nil)
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	w.Settle()
 	if w.busy("web") {
 		t.Fatal("a session of a stopped service keeps its folder busy")
@@ -118,7 +119,7 @@ func TestASessionWhoseProcessOrServiceEndedIsIdle(t *testing.T) {
 
 func TestASessionProcessThatNeverSentASignalKeepsItsFolderBusy(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_quiet", coretest.Start)
 	w.Advance(10 * time.Second)
 	if w.busy("web") {
@@ -137,7 +138,7 @@ func TestASessionProcessThatNeverSentASignalKeepsItsFolderBusy(t *testing.T) {
 
 func TestSpooledSignalsArePlacedDuplicatesDroppedAcrossARestartAndFilesDeleted(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start.Add(-time.Hour))
 	at := coretest.Start.Add(-time.Minute)
 	writeSpool(t, w.Layout, "s1", "UserPromptSubmit", at, "cse_a", map[string]string{"prompt": "hi"})
@@ -147,7 +148,7 @@ func TestSpooledSignalsArePlacedDuplicatesDroppedAcrossARestartAndFilesDeleted(t
 	os.WriteFile(filepath.Join(w.Layout.Spool(), "bad.json"), []byte("{"), 0o600)
 	w.Restart() // the keeper's hello names web's running service
 	es := w.list(false)
-	if len(es) != 2 || es[0].Address != "box/web/1" || es[0].Activity != "turn" || es[1].ID != "cse_x" {
+	if len(es) != 2 || es[0].Address != "box/web/1" || es[0].Activity != "working" || es[1].ID != "cse_x" {
 		t.Fatalf("list %+v", es)
 	}
 	if f := spoolFiles(t, w.Layout); len(f) != 0 {
@@ -180,11 +181,33 @@ func TestSpooledSignalsArePlacedDuplicatesDroppedAcrossARestartAndFilesDeleted(t
 	}
 }
 
+// The service above a spooled signal is known by the name of its start, which the
+// signal's own time of it, read after the host's clock was set, does not tell.
+func TestASpooledSignalIsPlacedWhateverTheClockWasSetTo(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.350", nil)
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: servicePID,
+		Start: coretest.Start.Add(-28 * time.Hour), Run: "boot-b:100"})
+	w.Settle()
+	at := coretest.Start.Add(-time.Minute)
+	writeSpool(t, w.Layout, "s1", "SessionStart", at, "cse_a", nil)
+	path := filepath.Join(w.Layout.Spool(), "s1.json")
+	b, _ := os.ReadFile(path)
+	b = bytes.Replace(b, []byte(`"ppid":1,`), []byte(`"ppid":1,"run":"boot-b:100",`), 1)
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.Restart()
+	if es := w.list(false); len(es) != 1 || es[0].ID != "cse_a" {
+		t.Errorf("list %+v", es)
+	}
+}
+
 func TestEveryFolderIsBusyAfterAStartUntilTheSpoolIsRead(t *testing.T) {
 	t.Parallel()
 	// The spool path is a file at the start, so its first read fails for
 	// any user, root included; then it becomes a readable folder.
-	w := newWorld(t, "2.1.330", func(lay layout.Layout) {
+	w := newWorld(t, "2.1.350", func(lay layout.Layout) {
 		if err := os.MkdirAll(filepath.Dir(lay.Spool()), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -211,7 +234,7 @@ func TestEveryFolderIsBusyAfterAStartUntilTheSpoolIsRead(t *testing.T) {
 func TestASpoolThatCannotBeReadDoesNotKeepFoldersBusyAndTheTurnTimeoutStillApplies(t *testing.T) {
 	t.Parallel()
 	// The spool path is a file: it cannot be listed.
-	w := newWorld(t, "2.1.330", func(lay layout.Layout) {
+	w := newWorld(t, "2.1.350", func(lay layout.Layout) {
 		os.MkdirAll(filepath.Dir(lay.Spool()), 0o700)
 		if err := os.WriteFile(lay.Spool(), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
@@ -234,14 +257,14 @@ func TestASpoolThatCannotBeReadDoesNotKeepFoldersBusyAndTheTurnTimeoutStillAppli
 
 func TestAFolderWhoseHookProgramIsBrokenIsBusyWhileItHasASessionProcess(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Signal("web", "cse_a", "Stop", map[string]any{"background_tasks": []any{}})
 	w.Advance(30 * time.Second)
 	if w.busy("web") {
 		t.Fatal("an idle session keeps its folder busy")
 	}
-	w.c.Publish(facts.SetPluginHealthy("web", false))
+	w.c.Publish(facts.SetPluginHealthy(ipc.Folder("web"), false))
 	w.Settle()
 	if !w.busy("web") {
 		t.Fatal("with the hook program broken, a session that may be in a turn leaves the folder idle")
@@ -249,18 +272,18 @@ func TestAFolderWhoseHookProgramIsBrokenIsBusyWhileItHasASessionProcess(t *testi
 	if w.busy("docs") {
 		t.Fatal("a folder with no session process is busy")
 	}
-	w.c.Publish(facts.SetPluginHealthy("web", true))
+	w.c.Publish(facts.SetPluginHealthy(ipc.Folder("web"), true))
 	w.Settle()
 	if w.busy("web") {
 		t.Fatal("still busy after the hook program works again")
 	}
 }
 
-func TestHookTitlesFromTheVersionThatTakesThemAndAnAskBelowIt(t *testing.T) {
+func TestASessionGetsItsTitleFromItsStartAndItsFirstPrompt(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
-	if c, _ := w.c.Facts().Session("cse_a"); c.HookTitle != "web/1" || c.AskTitle || c.Address != "box/web/1" {
+	if c, _ := w.c.Facts().Session("cse_a"); c.HookTitle != "web/1" || c.Address != "box/web/1" {
 		t.Fatalf("session start %+v", c)
 	}
 	w.Signal("web", "cse_a", "UserPromptSubmit",
@@ -273,18 +296,6 @@ func TestHookTitlesFromTheVersionThatTakesThemAndAnAskBelowIt(t *testing.T) {
 	if c, _ := w.c.Facts().Session("cse_a"); c.HookTitle != "" || c.Title != "web/1 Please look at the failing build on the" {
 		t.Fatalf("second prompt %+v", c)
 	}
-	old := newWorldIn(t, "2.1.335", "auto", nil)
-	old.Signal("web", "cse_b", "SessionStart", nil)
-	if c, _ := old.c.Facts().Session("cse_b"); c.HookTitle != "" || !c.AskTitle || c.Address != "box/web/1" {
-		t.Fatalf("an older version in auto mode %+v", c)
-	}
-	for _, mode := range []string{"", "plan", "acceptEdits"} {
-		other := newWorldIn(t, "2.1.335", mode, nil)
-		other.Signal("web", "cse_b", "SessionStart", nil)
-		if c, _ := other.c.Facts().Session("cse_b"); c.AskTitle {
-			t.Fatalf("an older version in mode %q is asked to set a title: each change would need an approval", mode)
-		}
-	}
 }
 
 func TestAFirstPromptThatIsNotTheUsersGivesNoTitleAndTheUsersFirstOneDoes(t *testing.T) {
@@ -293,7 +304,7 @@ func TestAFirstPromptThatIsNotTheUsersGivesNoTitleAndTheUsersFirstOneDoes(t *tes
 		"from a terminal":     "<cross-session-message from=\"uds:1\" from-name=\"x\" from-mode=\"default\">\nLook at the build\n</cross-session-message>",
 		"over Remote Control": "<cross-session-message from-session=\"s1\">\nThe following was sent by another Claude session.\n\nLook at the build\n</cross-session-message>",
 	} {
-		w := newWorld(t, "2.1.336", nil)
+		w := newWorld(t, "2.1.356", nil)
 		w.Signal("web", "cse_a", "SessionStart", nil)
 		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": prompt})
 		if c, _ := w.c.Facts().Session("cse_a"); c.HookTitle != "" || c.Title != "web/1" {
@@ -308,16 +319,16 @@ func TestAFirstPromptThatIsNotTheUsersGivesNoTitleAndTheUsersFirstOneDoes(t *tes
 
 func TestASessionLooksUpItsIdentityAndListsTheActiveSessions(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Signal("web", "cse_b", "SessionStart", nil)
 	w.Signal("web", "cse_b", "SessionEnd", map[string]string{"reason": "other"})
 	who := w.whoami("cse_a")
-	if who.ID != "cse_a" || who.Address == nil || *who.Address != "box/web/1" || who.Title == nil || *who.Title != "web/1" || who.Host != "box" || who.Folder != "web" {
+	if plain(who.ID) != "cse_a" || who.Address == nil || *who.Address != "box/web/1" || who.Title == nil || *who.Title != "web/1" || who.Host != "box" || plain(who.Folder) != "web" {
 		t.Errorf("whoami: %+v", who)
 	}
 	all := w.toolText("cse_a", sessions.ToolList)
-	if !strings.Contains(all, "box/web/1") || strings.Contains(all, "box/web/2 ") {
+	if !strings.Contains(all, "\nweb/1 ") || strings.Contains(all, "web/2 ") {
 		t.Fatalf("the list is not the active sessions:\n%s", all)
 	}
 	if r := w.Call(coretest.Terminal(), true, sessions.OpWhoami, nil); r.OK {
@@ -327,13 +338,13 @@ func TestASessionLooksUpItsIdentityAndListsTheActiveSessions(t *testing.T) {
 
 func TestATurnThatReadOtherSessionsIsMarkedUntilTheUserSpeaks(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.Signal("web", "cse_a", "UserPromptSubmit", nil)
 	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "Read"})
 	if w.c.Facts().ReadOthers("cse_a") {
 		t.Fatal("an ordinary tool marks the turn")
 	}
-	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "mcp__plugin_nestbox_nestbox__list_sessions"})
+	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "mcp__plugin_nestbox_nestbox__sessions_list"})
 	if !w.c.Facts().ReadOthers("cse_a") {
 		t.Fatal("reading other sessions' titles is not marked")
 	}
@@ -350,7 +361,7 @@ func TestATurnThatReadOtherSessionsIsMarkedUntilTheUserSpeaks(t *testing.T) {
 
 func TestARemovedFoldersSessionsAreMarkedAndStillListed(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.Signal("docs", "cse_a", "UserPromptSubmit", nil)
 	w.c.Notify(core.NotifyFolderRemoved, core.FolderRemoved{Short: "docs", Path: "/x/docs"})
 	w.Settle()
@@ -365,14 +376,14 @@ func TestARemovedFoldersSessionsAreMarkedAndStillListed(t *testing.T) {
 
 func TestTheStatusShowsEachFoldersSessionsWithTheSameAddressAndTitle(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	f := w.c.Status().Folders["web"]["sessions"]
 	b, _ := json.Marshal(f.Value)
 	if !strings.Contains(string(b), `"address":"box/web/1"`) || !strings.Contains(string(b), `"title":"web/1"`) {
 		t.Fatalf("status %s", b)
 	}
-	if lines := w.c.Impact("web", core.ImpactRemove); len(lines) != 1 || !strings.Contains(lines[0], "box/web/1") {
+	if lines := w.c.Impact("web", core.ImpactRemove); len(lines) != 1 || !strings.Contains(lines[0], "1 session ends (web/1)") {
 		t.Fatalf("impact %v", lines)
 	}
 }
@@ -383,45 +394,37 @@ func TestTheStatusShowsEachFoldersSessionsWithTheSameAddressAndTitle(t *testing.
 // them.
 func TestARemovalSaysItsSessionsStayInTheClaudeApp(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	if lines := w.c.Impact("web", core.ImpactRemove); len(lines) != 1 ||
-		lines[0] != "1 session ends (box/web/1); it stays in the Claude app, where it can be archived by hand" {
+		lines[0] != "1 session ends (web/1); it stays in the Claude app, where it can be archived by hand" {
 		t.Fatalf("removal %q", lines)
 	}
 	w.Signal("web", "cse_b", "SessionStart", nil)
 	if lines := w.c.Impact("web", core.ImpactRemove); len(lines) != 1 ||
-		lines[0] != "2 sessions end (box/web/1, box/web/2); they stay in the Claude app, where they can be archived by hand" {
+		lines[0] != "2 sessions end (web/1, web/2); they stay in the Claude app, where they can be archived by hand" {
 		t.Fatalf("removal %q", lines)
 	}
-	if lines := w.c.Impact("web", core.ImpactDisable); len(lines) != 1 || lines[0] != "2 sessions end (box/web/1, box/web/2)" {
+	if lines := w.c.Impact("web", core.ImpactDisable); len(lines) != 1 || lines[0] != "2 sessions end (web/1, web/2)" {
 		t.Fatalf("disabling %q", lines)
 	}
 }
 
 func TestASessionOpenedByHandInAListedFolderIsListedWithoutAddressAndNeverBusy(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
-	hand := func(event string, payload map[string]string) {
-		t.Helper()
-		raw, _ := json.Marshal(payload)
-		if r := w.Call(coretest.HandHookOf("pid:777", event), false, coredecl.OpSignal,
-			coredecl.SignalArgs{Payload: raw}); !r.OK {
-			t.Fatalf("%s: %+v", event, r.Error)
-		}
-		w.Settle()
-	}
+	w := newWorld(t, "2.1.356", nil)
+	hand := handSignals(t, w)
 	hand("SessionStart", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-1"})
 	hand("UserPromptSubmit", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-1", "prompt": "hi"})
 	hand("SessionStart", map[string]string{"cwd": "/elsewhere", "session_id": "local-2"})
-	var got []sessions.Entry
+	var got []entry
 	for _, e := range w.list(true) {
 		if e.ID == "local-1" || e.ID == "local-2" {
 			got = append(got, e)
 		}
 	}
 	if len(got) != 1 || got[0].ID != "local-1" || got[0].Address != "" || got[0].Folder != "web" ||
-		got[0].State != "active" || got[0].Kind != "manual" {
+		got[0].State != "active" || got[0].Kind != "by_hand" {
 		t.Fatalf("listed: %+v", got)
 	}
 	if w.busy("web") {
@@ -437,9 +440,9 @@ func TestASessionOpenedByHandInAListedFolderIsListedWithoutAddressAndNeverBusy(t
 
 func TestTheIndexOfEveryFoldersSessionsMarksTheTurn(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.Signal("web", "cse_a", "UserPromptSubmit", nil)
-	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "mcp__plugin_nestbox_nestbox__search_sessions"})
+	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "mcp__plugin_nestbox_nestbox__sessions_list"})
 	if !w.c.Facts().ReadOthers("cse_a") {
 		t.Fatal("reading the index of other sessions' titles is not marked")
 	}
@@ -447,7 +450,7 @@ func TestTheIndexOfEveryFoldersSessionsMarksTheTurn(t *testing.T) {
 
 func TestAPromptTheTranscriptMarksAsScheduledIsNotTheUserSpeaking(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.339", nil)
+	w := newWorld(t, "2.1.359", nil)
 	tr := filepath.Join(t.TempDir(), "local.jsonl")
 	write := func(lines ...string) {
 		t.Helper()
@@ -481,7 +484,7 @@ func TestAPromptClaudeCodeWrapsIsNotTheUserSpeakingEvenBeforeTheTranscriptHoldsI
 		"<task-notification>\n<task-id>b1</task-id>\n</task-notification>",
 		"<cross-session-message from=\"x\">\nhello\n</cross-session-message>",
 	} {
-		w := newWorld(t, "2.1.339", nil)
+		w := newWorld(t, "2.1.359", nil)
 		// The transcript is written after the hook ran: it holds the user's
 		// prompt and not yet the newest one.
 		tr := w.transcript("cse_a", userLine)
@@ -499,7 +502,7 @@ func TestAPromptClaudeCodeWrapsIsNotTheUserSpeakingEvenBeforeTheTranscriptHoldsI
 
 func TestTheReadMarkIsBackAtTheFirstToolCallWhenThePromptWasAScheduledOne(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.339", nil)
+	w := newWorld(t, "2.1.359", nil)
 	tr := w.transcript("cse_a", userLine)
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello", "transcript_path": tr})
 	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "mcp__claude-code-remote__get_event"})
@@ -514,7 +517,7 @@ func TestTheReadMarkIsBackAtTheFirstToolCallWhenThePromptWasAScheduledOne(t *tes
 
 func TestATurnThatAnotherSessionsMessageStartsHasReadItsText(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.339", nil)
+	w := newWorld(t, "2.1.359", nil)
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "<agent-message from=\"a1\">\ndone"})
 	if w.c.Facts().ReadOthers("cse_a") {
@@ -530,9 +533,38 @@ func TestATurnThatAnotherSessionsMessageStartsHasReadItsText(t *testing.T) {
 	}
 }
 
+// What nestbox itself brings into a turn marks it as what the session reads does, until the
+// user speaks again.
+func TestATurnThatNestboxBringsOthersMessagesIntoIsMarkedUntilTheUserSpeaks(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.359", nil)
+	for _, prompt := range []string{"hello", question.DeliveryLine(1, "d1")} {
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": prompt})
+		if w.c.Facts().ReadOthers("cse_a") {
+			t.Fatalf("%q marks the turn by itself", prompt)
+		}
+		w.c.Notify(core.NotifyOthersGiven, "cse_a")
+		w.Settle()
+		w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "Read"})
+		if !w.c.Facts().ReadOthers("cse_a") {
+			t.Fatalf("%q: the turn is not marked", prompt)
+		}
+		w.Signal("web", "cse_a", "Stop", nil)
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "thanks"})
+		if w.c.Facts().ReadOthers("cse_a") {
+			t.Fatal("the user's prompt did not end the mark")
+		}
+	}
+	w.c.Notify(core.NotifyOthersGiven, "cse_gone")
+	w.Settle()
+	if w.c.Facts().ReadOthers("cse_gone") {
+		t.Error("a session that is not there is marked")
+	}
+}
+
 func TestAPromptCountsAsTheUserWhenTheTranscriptCannotBeRead(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.339", nil)
+	w := newWorld(t, "2.1.359", nil)
 	w.Signal("web", "cse_a", "UserPromptSubmit", nil)
 	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "mcp__claude-code-remote__get_event"})
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "Reply FIRED.",
@@ -544,7 +576,7 @@ func TestAPromptCountsAsTheUserWhenTheTranscriptCannotBeRead(t *testing.T) {
 
 func TestWhoamiGivesNullForAnAddressAndATitleNotKnown(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	// A session that nestbox has not registered has neither.
 	r := w.Tool("web", "cse_unknown", sessions.ToolWhoami, struct{}{})
 	if !r.OK {
@@ -561,7 +593,7 @@ func TestWhoamiGivesNullForAnAddressAndATitleNotKnown(t *testing.T) {
 
 func TestTheStatusGivesAnEmptyListForAFolderWithNoSessions(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	f, ok := w.c.Status().Folders["web"]["sessions"]
 	if !ok {
 		t.Fatal("no sessions field for a folder without sessions")
@@ -573,7 +605,7 @@ func TestTheStatusGivesAnEmptyListForAFolderWithNoSessions(t *testing.T) {
 
 func TestASessionOpenedByHandInADisabledFolderIsRecordedToo(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.c.Publish(facts.SetEnabled("docs", false))
 	w.Settle()
 	handSignals(t, w)("SessionStart", map[string]string{"cwd": "/srv/docs/sub", "session_id": "local-d"})
@@ -587,7 +619,7 @@ func TestASessionOpenedByHandInADisabledFolderIsRecordedToo(t *testing.T) {
 
 func TestASessionOpenedByHandWhoseProcessDiedWithoutAnEndSignalIsEnded(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.proc.Add(proc.Info{PID: 777, PPID: 1, Start: coretest.Start, Exe: "/usr/local/bin/claude", Args: []string{"claude"}})
 	handSignals(t, w)("SessionStart", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-p"})
 	state := func() string {
@@ -611,7 +643,7 @@ func TestASessionOpenedByHandWhoseProcessDiedWithoutAnEndSignalIsEnded(t *testin
 
 func TestAHandSessionEndedByTheProcessCheckAfterARestartIsNotShownActiveAnywhere(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.proc.Add(proc.Info{PID: 777, PPID: 1, Start: coretest.Start, Exe: "/usr/local/bin/claude", Args: []string{"claude"}})
 	handSignals(t, w)("SessionStart", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-p"})
 	w.Restart()
@@ -635,7 +667,7 @@ func TestAHandSessionEndedByTheProcessCheckAfterARestartIsNotShownActiveAnywhere
 
 func TestTheSessionsOfADisabledFolderEndWhenItsServiceStops(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	if n := len(w.list(false)); n != 1 {
@@ -643,15 +675,15 @@ func TestTheSessionsOfADisabledFolderEndWhenItsServiceStops(t *testing.T) {
 	}
 	// A service that stops while its folder is enabled keeps the session
 	// (it is resumed with the service).
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	w.Settle()
 	if n := len(w.list(false)); n != 1 {
 		t.Fatalf("%d active sessions after a stop, want 1", n)
 	}
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 600, Start: coretest.Start})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 600, Start: coretest.Start})
 	w.Settle()
 	w.SetEnabled("web", false)
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	w.Settle()
 	if n := len(w.list(false)); n != 0 {
 		t.Fatalf("%d active sessions of a disabled folder whose service stopped, want 0", n)
@@ -687,6 +719,30 @@ func writeSpoolUnder(t *testing.T, lay layout.Layout, id, event string, at time.
 	}
 }
 
+// The end of a Claude Code that a hook of a session started, spooled at a full stop, is
+// not that session's end.
+func TestTheSpooledEndOfAClaudeCodeBelowASessionEndsNoSession(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.350", nil)
+	w.Signal("web", "cse_a", "SessionStart", map[string]string{"source": "startup"})
+	at := w.c.Now().Add(time.Second).Format(time.RFC3339Nano)
+	b := `{"v":1,"id":"e1","event":"SessionEnd","t":"` + at + `","payload":{"reason":"other"},"ancestors":[{"pid":702,"ppid":701,"claude":true},` +
+		`{"pid":701,"ppid":499,"backend_id":"cse_a","claude":true},{"pid":499,"ppid":1,"claude":true}]}`
+	if err := os.MkdirAll(w.Layout.Spool(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(w.Layout.Spool(), "e1.json"), []byte(b), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.Advance(time.Minute)
+	if left := spoolFiles(t, w.Layout); len(left) != 0 {
+		t.Errorf("spool %v", left)
+	}
+	if _, ok := w.c.Facts().Session("cse_a"); !ok {
+		t.Error("the session was ended")
+	}
+}
+
 // At a full stop the keeper ends the warden before the services, so each
 // session's SessionEnd is spooled under a service that is gone at the
 // next start. It is placed on the session nestbox knows by its id, which
@@ -695,7 +751,7 @@ func writeSpoolUnder(t *testing.T, lay layout.Layout, id, event string, at time.
 // nestbox never knew is dropped and registers nothing.
 func TestASessionEndSpooledUnderAServiceGoneAtTheNextStartEndsTheSessionItNames(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	for _, id := range []string{"cse_a", "cse_b"} {
 		w.Signal("web", id, "SessionStart", map[string]string{"source": "startup"})
 	}

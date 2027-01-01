@@ -6,13 +6,13 @@ Nestbox, see the [README](../README.md).
 ## Installing by hand
 
 1. From the [latest release](https://github.com/KitSprout/nestbox/releases/latest), download
-   `nestbox-<os>-<arch>` for this host (`darwin-arm64`, `darwin-amd64`, `linux-arm64` or `linux-amd64`) and
+   `nestbox_<version>_<os>_<arch>` for this host (`darwin_arm64`, `darwin_amd64`, `linux_arm64` or `linux_amd64`) and
    `SHA256SUMS`.
-2. Check the binary: `awk '$2 == "nestbox-<os>-<arch>"' SHA256SUMS` must print the same hash as
-   `shasum -a 256 nestbox-<os>-<arch>` (or `sha256sum`).
-3. `chmod +x nestbox-<os>-<arch>`. On macOS, a file downloaded with a browser carries a quarantine mark that
-   Gatekeeper refuses for an unsigned binary: remove it with `xattr -d com.apple.quarantine nestbox-<os>-<arch>`.
-4. Run `./nestbox-<os>-<arch> install` once, in a real terminal. The downloaded file may be deleted afterwards.
+2. Check the binary: `awk '$2 == "nestbox_<version>_<os>_<arch>"' SHA256SUMS` must print the same hash as
+   `shasum -a 256 nestbox_<version>_<os>_<arch>` (or `sha256sum`).
+3. `chmod +x nestbox_<version>_<os>_<arch>`. On macOS, a file downloaded with a browser carries a quarantine mark that
+   Gatekeeper refuses for an unsigned binary: remove it with `xattr -d com.apple.quarantine nestbox_<version>_<os>_<arch>`.
+4. Run `./nestbox_<version>_<os>_<arch> install` once, in a real terminal. The downloaded file may be deleted afterwards.
 
 ## Building and checking
 
@@ -35,7 +35,14 @@ regenerate:
 
 `docs/json.md` is what other programs rely on: each query's `JSON` names the type of its answer, whose fields carry a
 `doc` tag each. A listed field keeps its name, type and meaning while the answer's `schema` stays the same; a change
-that breaks one raises that number. The integration layer holds every command's real answer to the document.
+that breaks one raises that number (`Schema` in the command's declaration). The integration layer holds every command's
+real answer to the document.
+
+A module's reply keeps its members' names, and the warden makes the public answer of it, once for every reader: the command
+line prints that answer, and `run/status.json` is one. A field of an answer that is named otherwise than the reply's member has the
+tag `as`, a word that differs the tag `words`, and a member only the text uses `doc:"-"`; `Verbose` in the declaration
+lists the fields that come only with `--verbose`, and `Answer` makes the value where more differs (`go/internal/decl/form.go`
+describes the tags). `Command.Public` lays the answer out: every field of the level asked for, an empty text as null.
 
 A command's declaration holds its one-sentence `Help`, which `--help` prints, and what only the documents and the page
 show: a description of each example and, where the sentence is not enough, `Details`. An example whose `Output` names a
@@ -59,6 +66,65 @@ them: the command line, the output with standard error's lines marked `2>`, and 
     cd go && NESTBOX_INTEGRATION=1 NESTBOX_WRITE_VIEWS=1 go test -count=1 ./internal/app/integration \
       -run TestEveryDeclaredCommandFormIsRunAndItsOutputKeepsTheRulesOfAllOutputs
 
+`go/internal/app/testdata/answers/` holds, for each query whose `--json` answer is laid out, a made-up reply
+of its module and the answers made of it, by default and with `--verbose`, and the text. To write the answers after a change, then
+review the diff:
+
+    cd go && NESTBOX_WRITE_ANSWERS=1 go test -count=1 ./internal/app -run TestEveryQuerysAnswer
+
+## Stored data
+
+A form of stored data that another version of Nestbox finds is declared once, with its number (`decl.Format`): the database, the
+settings files and a few more. What only adds to it leaves the number, and the warden makes it at its start. What changes or
+removes something raises the number and comes with a converter (`decl.Converter`), declared by the module that owns it and run
+only by a switch of versions: `nestbox switch backup` saves the data first, `nestbox switch convert` converts it.
+A settings key that gets another name, or whose values are written in another way, needs no converter of its own: it is a
+line of `formerKeys` in `go/internal/settings/former.go`, by which the settings files, their copies and the stored changes
+are converted.
+
+`go/internal/app/testdata/releases/` holds what a test of this needs. `keeps.txt` names every table, column and file that a
+conversion leaves as it is; the test fails for one that neither it nor a converter names. A folder `<version>/data/` is the whole
+data location of a stopped host as that version left it, made with made-up names; the test finds it by itself. `plugin.json` beside
+it holds what the plugin of that version sends, as sessions go on doing that were open during an update.
+
+`declared.json` holds what that version declared, written by itself: its settings keys, the forms of its answers with their
+numbers, its stored formats, operations, events and tools. The test compares it with what the program declares now and names
+what is gone or changed and carried over by nothing: a key without its line in `former.go`, a field that went while the
+number of its answer stayed, a format raised without a converter, a code whose events stay in the data, a tool without its
+line in `coredecl.FormerTools`, a key whose default changed. What went on purpose is a line of `changed.txt` with the
+reason. For a new release both are made in its own source, `changed.txt` without a line:
+
+    cd go && RELEASES_WRITE_DECLARED=<version> go test -count=1 ./internal/app -run TestWriteWhatAReleaseDeclared
+
+## Messages between the keeper and the warden
+
+The keeper is replaced rarely, so a warden meets the keeper of an earlier version: message types and fields are only added, and
+a refusal carries a code of `go/internal/ipc/refusals.go`, since nothing may decide by its text. `go/internal/ipc/testdata/messages/`
+holds one of each message. After something was added, write them anew and review the diff, which then only adds:
+
+    cd go && NESTBOX_WRITE_SAMPLES=1 go test -count=1 ./internal/ipc -run TestTheMessagesKeepTheirForm
+
+A service whose launch spec has a channel (`"channel": "stdio"`) gets lines of the warden's by `channel_in` on its standard
+input, and what it writes on its standard output goes to the warden by `channel_out`, a whole line at a time;
+`go/internal/keeper/channel` says in which order, how much is kept while no warden is there, and how a line that could not be
+passed on whole is told. The warden says with `channel_taken` how many lines it has dealt with, and of
+a run that goes on no more than `ExtChannelWindow` are on their way without that word: a program that writes without pause waits,
+and nothing else does. The lines before the word of a run's end go at once, since they are no more than is kept.
+
+What crosses between nestbox and an extension keeps its form in the same way. `go/internal/manifest/testdata/manifests/`
+holds manifests of the interface that is served, one for each capability, and in `1/` some of the one before, from which
+nestbox still reads what the user agreed to;
+`go/internal/manifest/envelope/testdata/envelopes/` a sample of every envelope, and `examples/envelopes/` the same files
+for the authors of extensions. They change only by what is added to the contract. The envelopes are written with:
+
+    cd go && NESTBOX_WRITE_SAMPLES=1 go test -count=1 ./internal/manifest/envelope -run TestTheEnvelopesKeepTheirForm
+
+A module does not ask the keeper for the Remote Control server of a folder. It asks `Core.Servers()`
+(`go/internal/core/serverholder`): its state and process, its launch spec, start, stop, restart, output, whoever holds it. Today the
+keeper holds every one; a stand-in in `go/internal/coretest/holder.go` shows what another holder would be asked. What
+belongs to the keeper alone, such as a switch of versions, is sent to it, and the gate has the list of who does
+([tools/gate/README.md](../tools/gate/README.md)).
+
 ## The product page
 
 `site/` builds the product page and its reference pages (commands, events, settings, MCP tools) and the page of the
@@ -72,7 +138,7 @@ listed extensions in English and Traditional Chinese with Python 3's standard li
   the documents, and stops the build at a part of a form it does not know, so change it together with the generator
   (`go/internal/docgen`). `assets/reference.css` and `assets/reference.js`
   (the filter) belong to these pages alone.
-- `extensions.html.tmpl` is the page of the listed extensions, made from `go/internal/extension/available.json`, the
+- `extensions.html.tmpl` is the page of the listed extensions, made from `go/internal/extform/available.json`, the
   file the program is built with. Each entry leads to the page the extension provides, its `homepage` or else its
   `repository`; the build makes none for it and fetches nothing. With an empty list there is no such page and no link
   to it. `--list <file>` takes another list, as the site's tests do.
@@ -112,7 +178,7 @@ then open `http://127.0.0.1:8765/` and `http://127.0.0.1:8765/zh-TW/`, and `comm
   `install.sh` on GitHub Pages.
 - `docs/`: the generated reference documents, this file, `extensions.md`, the guide for writing an extension, and
   `extension-design.md`, the choices around it.
-- `examples/extensions/`: extensions to start from, `notes` (a shell script), `sample` (Python with a package), `post-report` (sends the report of the computer, with a small receiver) and `jobs` (runs a script when a session sends it a message, and answers).
+- `examples/extensions/`: extensions to start from, `notes` (a shell script), `sample` (Python with a package), `post-report` (sends the report of the computer, with a small receiver), `jobs` (runs a script when a session sends it a message, and answers) and `relay` (carries messages to people and back, by a service with a channel and a shared folder).
 - `site/`: the product page and its reference pages.
 - `brand/`: the logo in its light, dark and scheme-following forms, the square mark and the web icons, used by the
   READMEs and the product page.
@@ -146,11 +212,15 @@ The workflow checks that the version is greater than every `v*` tag and every re
 commit is on `main`; builds the four binaries with the Go version `go/go.mod` names; writes `release.json`, what the
 program declares of the release (the oldest version that updates to it with the services running, the oldest whose
 data it converts, the forms of the stored files it reads, the executables' names and the lowest Claude Code it runs),
-and checks the build against it; writes `SHA256SUMS`, with a line for each binary and one for `release.json`; signs it
-with the release key kept as a secret of the `release` environment and verifies the signature with the public keys
-built into that commit; then creates a draft release titled "Nestbox vX.Y.Z", uploads the binaries, `release.json`,
-`SHA256SUMS` and `SHA256SUMS.sig`, publishes it as the latest release and checks that the tag points at the commit.
-Its last job publishes the product page and `install.sh`.
+and checks the build against it. Refused there are executables named `nestbox-<os>-<arch>`, since Nestbox 0.4.0 would
+take such a release, which does not convert its data; a stored form that an earlier release cannot read, where
+`minimum_compatible` lets a host come from that release with its services running (its tag tells what it reads); and a
+release to which the data of an earlier one, from 0.4.1 on, has no way: it does not convert that data, and no release
+between them leads to it. The workflow then writes `SHA256SUMS`, with a line for each binary and one for `release.json`; signs it with the release
+key kept as a secret of the `release` environment and verifies the signature with the public keys built into that
+commit; then creates a draft release titled "Nestbox vX.Y.Z", uploads the binaries, `release.json`, `SHA256SUMS` and
+`SHA256SUMS.sig`, publishes it as the latest release and checks that the tag points at the commit. Its last job
+publishes the product page and `install.sh`.
 
 If the release job fails before publishing, at most a draft is left, which no host sees: fix the problem on `main`
 and run the workflow again (it reuses the draft), or delete the draft. If only the page job fails, the release is out

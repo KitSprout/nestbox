@@ -2,173 +2,16 @@ package sessions
 
 import (
 	"context"
+	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/files"
-	"path/filepath"
+	"nestbox/internal/sessions/scan"
 	"slices"
-	"strconv"
 	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/ipc"
-	"nestbox/internal/layout"
 	"nestbox/internal/logx"
-	"nestbox/internal/proc"
 )
-
-// child is one session process under a held service.
-type child struct {
-	folder string
-	id     string // its backend id, or "pid:<n>"
-	start  time.Time
-	// transcript is its transcript copy, "" when none can be told.
-	transcript string
-	// noTurn and noTurnKnown: what the copy says of a turn under way, read
-	// only for a process that never sent a signal.
-	noTurn, noTurnKnown bool
-	// copyEnded and copyKnown: what the copy says of the newest turn, read
-	// for a registered session; readAt is when the read began.
-	copyEnded, copyKnown bool
-	readAt               time.Time
-	// ctx is the transcript's latest context, read when the copy shows the
-	// turn that began at ctxFor has ended; ctxRead tells a read was made
-	// (ctx.Model is empty when the transcript had no reply).
-	ctx     files.Figure
-	ctxFor  time.Time
-	ctxRead bool
-}
-
-// ctxJob is a registered session whose turn has not been read for its
-// context yet.
-type ctxJob struct {
-	transcript, localID, id string
-	turn                    time.Time
-}
-
-// known is a registered session as the module last saw its process.
-type known struct {
-	folder, transcript string
-	start              time.Time
-}
-
-// scanIn is what a process scan needs.
-type scanIn struct {
-	p          proc.Proc
-	lay        layout.Layout
-	services   map[int]string // the running services by pid
-	registered map[string]bool
-	ctxJobs    map[string]ctxJob // by session id
-	configDir  string
-	seen       map[string]known             // the registered sessions' processes as last seen
-	ending     map[string]known             // sessions a SessionEnd ended, start being when
-	logs       map[string]*files.ServiceLog // by folder; used by this worker only
-	copies     files.Copies                 // used by this worker only
-	now        func() time.Time
-}
-
-// scanOut is what a process scan found.
-type scanOut struct {
-	kids     []child
-	archived map[string]bool // registered sessions whose process is gone: archived or not
-	// endArchived: sessions a SessionEnd ended whose process is gone,
-	// archived or not by the archive line of that end.
-	endArchived map[string]bool
-	opens       map[string][]files.OpenLine // by folder, the lines saying a session could not open
-}
-
-// places are where a session's transcript copy may lie when the
-// service's debug log names none: beside the service's debug log (up to
-// 2.1.328) and under the home's .claude/child-logs (from 2.1.332).
-func places(lay layout.Layout, folder, id string) []string {
-	return []string{filepath.Join(lay.NestLogs(folder), files.TranscriptName(id)),
-		filepath.Join(lay.ClaudeChildLogs(), files.TranscriptName(id))}
-}
-
-// sessionDebugLog is a session's own debug log, beside the service's.
-func sessionDebugLog(lay layout.Layout, folder, id string) string {
-	return filepath.Join(lay.NestLogs(folder), "debug-"+id+".log")
-}
-
-// scan finds the Claude Code processes whose parent is a running service
-// and reads what their files say. It runs in a worker.
-func scan(in scanIn) (scanOut, error) {
-	out := scanOut{archived: map[string]bool{}, endArchived: map[string]bool{}, opens: map[string][]files.OpenLine{}}
-	all, err := in.p.List()
-	if err != nil {
-		return out, err
-	}
-	served := map[string]bool{}
-	for _, f := range in.services {
-		served[f] = true
-		if lg := in.logs[f]; lg != nil {
-			if lines, err := lg.Update(); err == nil {
-				out.opens[f] = lines
-			}
-		}
-	}
-	running := map[string]bool{}
-	for _, i := range all {
-		folder, ok := in.services[i.PPID]
-		if !ok {
-			continue
-		}
-		full, err := in.p.Get(i.PID)
-		if err != nil || !proc.IsClaude(full) {
-			continue
-		}
-		id := proc.BackendID(full.Args)
-		if id == "" {
-			id = "pid:" + strconv.Itoa(i.PID)
-		}
-		k := child{folder: folder, id: id, start: full.Start}
-		var named string
-		if lg := in.logs[folder]; lg != nil {
-			named = lg.Named(id)
-		}
-		k.transcript = files.FindTranscript(named, places(in.lay, folder, id), k.start)
-		if k.transcript != "" {
-			k.readAt = in.now()
-			if t, size, err := in.copies.Turns(k.transcript); err == nil {
-				if in.registered[id] {
-					k.copyEnded, k.copyKnown = t.Ended(), t.Known()
-					if job, ok := in.ctxJobs[id]; ok && k.copyKnown && k.copyEnded {
-						path := files.TranscriptOf(job.transcript, job.localID, job.id, in.configDir)
-						k.ctxFor, k.ctxRead = job.turn, true
-						if path != "" {
-							if fig, err := files.LastContext(path); err == nil {
-								k.ctx = fig
-							}
-						}
-					}
-				} else {
-					k.noTurn, k.noTurnKnown = files.NoTurnUnderWay(t, size)
-				}
-			}
-		}
-		running[id] = true
-		out.kids = append(out.kids, k)
-	}
-	in.copies.Prune()
-	for id, s := range in.seen {
-		if served[s.folder] && !running[id] {
-			tr := s.transcript
-			if tr == "" {
-				var named string
-				if lg := in.logs[s.folder]; lg != nil {
-					named = lg.Named(id)
-				}
-				tr = files.FindTranscript(named, places(in.lay, s.folder, id), s.start)
-			}
-			out.archived[id] = files.Archived(sessionDebugLog(in.lay, s.folder, id), tr, s.start)
-		}
-	}
-	for id, e := range in.ending {
-		if served[e.folder] && !running[id] {
-			out.endArchived[id] = files.ArchivedAt(sessionDebugLog(in.lay, e.folder, id), e.start.Add(-exitNear),
-				e.start.Add(exitNear))
-		}
-	}
-	return out, nil
-}
 
 // scanProcesses looks at the session processes under the running
 // services and at their files: a registered session whose process is
@@ -181,58 +24,67 @@ func (m *Module) scanProcesses() {
 		m.rescan = true
 		return
 	}
-	in := scanIn{p: m.proc, lay: m.c.Layout(), services: map[int]string{}, registered: map[string]bool{},
-		ctxJobs: map[string]ctxJob{}, configDir: m.c.Layout().ConfigDir, seen: map[string]known{}, logs: map[string]*files.ServiceLog{}, copies: m.copies, now: m.c.Now,
-		ending: map[string]known{}}
+	in := scan.In{Proc: m.proc, Lay: m.c.Layout(), Services: map[int]string{}, Began: map[int]time.Time{}, Registered: map[string]bool{},
+		CtxJobs: map[string]scan.CtxJob{}, ConfigDir: m.c.Layout().ConfigDir, Seen: map[string]scan.Known{}, Logs: map[string]*files.ServiceLog{}, Copies: m.copies, Now: m.c.Now,
+		Ending: map[string]scan.Known{}, Quiet: map[string]scan.QuietJob{}, Read: m.quiet}
 	for id, cv := range m.ending {
-		in.ending[id] = known{folder: cv.folder, start: cv.endedAt}
+		in.Ending[id] = scan.Known{Folder: cv.folder, Start: cv.endedAt}
 	}
 	fs := m.c.Facts()
 	for _, f := range fs.Folders() {
-		if s, ok := fs.Service(f); ok && s.State == ipc.StateRunning && s.PID > 0 {
-			in.services[s.PID] = f
+		if s, ok := m.c.Servers().State(f); ok && s.State == ipc.StateRunning && s.PID > 0 {
+			in.Services[s.PID], in.Began[s.PID] = f, s.Start
+			log := m.c.Services().DebugLog(f)
 			if m.logs[f] == nil {
 				since := m.started
 				if s.Start.After(since) {
 					since = s.Start
 				}
-				m.logs[f] = &files.ServiceLog{Path: m.c.Layout().NestDebugLog(f), Since: since}
+				m.logs[f] = &files.ServiceLog{Path: log, Since: since}
 			}
-			in.logs[f] = m.logs[f]
+			in.Logs[f] = m.logs[f]
 		}
 	}
 	for id, cv := range m.sessions {
-		in.registered[id] = true
+		if cv.kind == kindBackground { // the module that opened it follows its process
+			continue
+		}
+		in.Registered[id] = true
+		in.Quiet[id] = scan.QuietJob{Transcript: cv.transcript, LocalID: cv.localID, Signal: cv.tr.LastSignalAt}
 		// A turn under way whose copy still shows the one before is no end.
 		if !inTurn(cv.tr, m.c.Now()) && !cv.tr.ContextFor.Equal(cv.tr.PromptAt) {
-			in.ctxJobs[id] = ctxJob{transcript: cv.transcript, localID: cv.localID, id: cv.id, turn: cv.tr.PromptAt}
+			in.CtxJobs[id] = scan.CtxJob{Transcript: cv.transcript, LocalID: cv.localID, ID: cv.id, Turn: cv.tr.PromptAt}
 		}
 		if s, ok := m.seen[id]; ok {
-			in.seen[id] = s
+			in.Seen[id] = s
 		} else if m.unchecked(cv) {
 			// A session whose process this module never saw: one that
 			// lived less than a scan, or ended while the warden was away.
 			// Its files are read once for each new signal.
-			in.seen[id] = known{folder: cv.folder, start: cv.tr.LastSignalAt.Add(-exitNear)}
+			in.Seen[id] = scan.Known{Folder: cv.folder, Start: cv.tr.LastSignalAt.Add(-scan.ExitNear)}
 		}
 	}
-	if len(in.services) == 0 {
+	if len(in.Services) == 0 {
 		m.unregistered, m.running = map[string]bool{}, map[string]bool{}
 		m.noticeProcesses(nil)
 		m.checkedNow()
 		return
 	}
+	in.Look = m.unseen(in.Services)
 	m.procBusy = true
-	core.Go(m.c, "sessions_processes", idleDetectBound, in, func(_ context.Context, in scanIn) (scanOut, error) {
-		return scan(in)
-	}, func(out scanOut, err error) {
+	began := m.c.Now()
+	core.Go(m.c, "sessions_processes", idleDetectBound, in, func(_ context.Context, in scan.In) (scan.Out, error) {
+		return scan.Run(in)
+	}, func(out scan.Out, err error) {
 		m.procBusy = false
 		if err != nil {
 			m.c.Log().WarnErr("sessions.processes", logx.Code(err, "process_list_failed"),
 				"the session processes could not be listed")
 			m.checkedNow()
 		} else {
-			m.takeScan(in.services, out)
+			m.noteDead(in.Services, out, began) // first: the scan is judged by it
+			m.takeScan(in.Services, out)
+			m.tellSeen(in.Services, out)
 		}
 		if m.rescan {
 			m.rescan = false
@@ -248,7 +100,7 @@ func (m *Module) unchecked(cv *session) bool {
 	return !ok || !at.Equal(cv.tr.LastSignalAt)
 }
 
-func (m *Module) takeScan(services map[int]string, out scanOut) {
+func (m *Module) takeScan(services map[int]string, out scan.Out) {
 	now := m.c.Now()
 	running := map[string]bool{}
 	m.unregistered, m.running = map[string]bool{}, map[string]bool{}
@@ -258,46 +110,60 @@ func (m *Module) takeScan(services map[int]string, out scanOut) {
 		procs[f] = &ProcessesNotice{Folder: f}
 		served[f] = true
 	}
-	for _, k := range out.kids {
-		running[k.id] = true
-		m.running[k.folder] = true
-		n := procs[k.folder]
-		n.Running = append(n.Running, k.id)
-		cv, registered := m.sessions[k.id]
+	for _, k := range out.Kids {
+		running[k.ID] = true
+		m.running[k.Folder] = true
+		n := procs[k.Folder]
+		n.Running = append(n.Running, k.ID)
+		cv, registered := m.sessions[k.ID]
 		if !registered {
-			if now.Sub(k.start) >= unregisteredProcessAge {
-				n.Unsignalled = append(n.Unsignalled, k.id)
-				if !(k.noTurnKnown && k.noTurn) {
-					m.unregistered[k.folder] = true
+			if now.Sub(k.Start) >= unregisteredProcessAge {
+				if m.noSignalOf(k.ID, k.Start.Add(unregisteredProcessAge)) {
+					n.Unsignalled = append(n.Unsignalled, k.ID)
+				}
+				if !(k.NoTurnKnown && k.NoTurn) {
+					m.unregistered[k.Folder] = true
 				}
 			}
 			continue
 		}
-		m.seen[k.id] = known{folder: k.folder, transcript: k.transcript, start: k.start}
-		cv.copyAt, cv.copyKnown, cv.copyEnded = k.readAt, k.copyKnown, k.copyEnded
+		if k.Worked && now.Sub(k.Start) >= unregisteredProcessAge && scan.QuietSince(k.Start, cv.tr.LastSignalAt) {
+			// No signal says when its turn ends either.
+			if !(k.CopyKnown && k.CopyEnded) {
+				m.unregistered[k.Folder] = true
+			}
+			if m.noSignalOf(k.ID, k.Start.Add(unregisteredProcessAge)) {
+				n.Unsignalled = append(n.Unsignalled, k.ID)
+			}
+		}
+		m.seen[k.ID] = scan.Known{Folder: k.Folder, Transcript: k.Transcript, Start: k.Start}
+		cv.copyAt, cv.copyKnown, cv.copyEnded = k.ReadAt, k.CopyKnown, k.CopyEnded
 		changed := false
-		if k.ctxRead {
+		if k.CtxRead {
 			// The turn's end is judged: its latest context is kept as read.
-			cv.tr.ContextFor, cv.ctxRead = k.ctxFor, true
-			if k.ctx.Model != "" {
-				cv.tr.Context = recordOf(k.ctx, cv.tr.Context)
+			cv.tr.ContextFor, cv.ctxRead = k.CtxFor, true
+			if k.Ctx.Model != "" {
+				cv.tr.Context = recordOf(k.Ctx, cv.tr.Context)
 			}
 			changed = true
 		}
-		if k.copyKnown && k.copyEnded && interrupted(cv.tr, now) && !cv.tr.boxStands() {
+		if k.CopyKnown && k.CopyEnded && interrupted(cv.tr, now) && !cv.tr.BoxStands() {
 			// An interrupted turn fires no Stop: its end shows only in the
 			// copy.
-			cv.tr = endTurn(cv.tr, now)
+			cv.tr = activity.EndTurn(cv.tr, now)
 			changed = true
+			m.c.Notify(core.NotifyTurnEnded, cv.id)
 		}
 		if changed {
 			m.save(cv)
 		}
 	}
+	again := map[string]bool{} // whose files are read once more
 	for _, cv := range m.sessions {
-		if served[cv.folder] && !running[cv.id] {
-			if cv.tr.Activity != Idle {
-				cv.tr = gone(cv.tr, now)
+		if cv.kind == kindService && served[cv.folder] && !running[cv.id] {
+			said, isGone := out.Gone[cv.id]
+			if cv.tr.Activity != activity.Idle {
+				cv.tr = activity.Gone(cv.tr, now)
 				m.save(cv)
 			}
 			_, was := m.seen[cv.id]
@@ -308,10 +174,13 @@ func (m *Module) takeScan(services map[int]string, out scanOut) {
 				was = now.Sub(cv.tr.LastSignalAt) <= goneKeep
 			}
 			if was {
-				m.noteGone(cv.folder, cv.id, now, out.archived[cv.id])
+				m.noteGone(cv.folder, cv.id, now, out.Archived[cv.id] || isGone)
 			}
-			if out.archived[cv.id] {
+			switch {
+			case out.Archived[cv.id]:
 				m.archive(cv)
+			case isGone && !m.judgeGone(cv, said):
+				again[cv.id] = true
 			}
 		}
 	}
@@ -322,33 +191,84 @@ func (m *Module) takeScan(services map[int]string, out scanOut) {
 				delete(m.ending, id)
 			}
 			continue
-		case out.endArchived[id] && cv.state == stateEnded:
+		case out.EndArchived[id] && cv.state == stateEnded:
 			m.archive(cv)
 		}
 		delete(m.ending, id)
 	}
 	for id, s := range m.seen {
-		if served[s.folder] && !running[id] {
+		if served[s.Folder] && !running[id] && !again[id] {
 			delete(m.seen, id)
 		}
 	}
 	m.scanRuns(services, running)
-	m.takeOpens(out.opens)
+	m.takeOpens(out.Opens)
 	m.noticeProcesses(procs)
 	m.checkedNow()
+}
+
+// noteDead keeps which active sessions of the running services had no process as the look began,
+// and since when that is known. One that showed itself since is not judged by it.
+func (m *Module) noteDead(services map[int]string, out scan.Out, began time.Time) {
+	served, running, dead := map[string]bool{}, map[string]bool{}, map[string]time.Time{}
+	for _, f := range services {
+		served[f] = true
+	}
+	for _, k := range out.Kids {
+		running[k.ID] = true
+	}
+	for id, cv := range m.sessions {
+		since, was := m.dead[id]
+		switch {
+		case cv.kind != kindService || running[id]:
+		case was:
+			dead[id] = since
+		case served[cv.folder] && lastActive(cv).Before(began):
+			dead[id] = began
+		}
+	}
+	m.dead = dead
+}
+
+// noProcess is since when the session, which counts as active, is known to have no process: the
+// run of its service that it was in ended, or a look at the processes did not find it. Zero for
+// one that runs, or of which nothing tells.
+func (m *Module) noProcess(id string) time.Time {
+	cv := m.sessions[id]
+	if cv == nil || cv.kind != kindService {
+		return time.Time{}
+	}
+	if !cv.tr.RunEndedAt.IsZero() {
+		return cv.tr.RunEndedAt
+	}
+	return m.dead[id]
+}
+
+// noSignalOf says whether the spool was read at that time or later, so that no signal of the
+// session of before lies in it unseen; else it is read now, and the next look at the
+// processes finds it so. A signal that is there and cannot be taken yet is one.
+func (m *Module) noSignalOf(session string, at time.Time) bool {
+	switch {
+	case !m.spoolAt.Before(at):
+		return true
+	case !m.lookedAt.Before(at):
+		return !m.spooled[session]
+	}
+	m.readSpool()
+	return false
 }
 
 // interrupted reports whether a session is in a turn or a wait with no
 // hook signal for idleDetectBound: a turn whose transcript copy then shows
 // its end ended without a Stop. A turn still sending signals, or one just
 // started whose start the copy may not show yet, is left to its hooks.
-func interrupted(t track, now time.Time) bool {
-	return (t.Activity == Turn || t.Activity == Waiting) && now.Sub(t.LastSignalAt) >= idleDetectBound
+func interrupted(t activity.Track, now time.Time) bool {
+	return (t.Activity == activity.Working || t.Activity == activity.Waiting) && now.Sub(t.LastSignalAt) >= idleDetectBound
 }
 
 // inTurn reports a turn under way: one whose end is not judged yet.
-func inTurn(t track, now time.Time) bool {
-	return (t.Activity == Turn || t.Activity == Waiting) && !interrupted(t, now)
+func inTurn(t activity.Track, now time.Time) bool {
+	return (t.Activity == activity.Working || t.Activity == activity.Waiting) && !interrupted(t, now)
 }
 
 // NotifyProcesses and ProcessesNotice are the core's notification of the

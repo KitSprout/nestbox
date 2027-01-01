@@ -6,23 +6,25 @@ import (
 	"testing"
 
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/view"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 )
 
-func (w *world) menu() changes.Menu {
+func (w *world) menu() view.Menu {
 	w.T.Helper()
 	r := w.Call(coretest.Terminal(), true, changes.OpMenu, struct{}{})
 	if !r.OK {
 		w.T.Fatalf("%+v", r.Error)
 	}
-	var m changes.Menu
+	var m view.Menu
 	w.Decode(r, &m)
 	return m
 }
 
 // setting is one setting of the menu: the host's, or the folder's.
-func settingIn(t *testing.T, m changes.Menu, folder, key string) changes.MenuSetting {
+func settingIn(t *testing.T, m view.Menu, folder, key string) view.MenuSetting {
 	t.Helper()
 	list := m.Settings
 	for _, f := range m.Folders {
@@ -36,7 +38,7 @@ func settingIn(t *testing.T, m changes.Menu, folder, key string) changes.MenuSet
 		}
 	}
 	t.Fatalf("no %s for %q in the menu", key, folder)
-	return changes.MenuSetting{}
+	return view.MenuSetting{}
 }
 
 func TestTheMenuSaysEachValueAndWhereItComesFrom(t *testing.T) {
@@ -44,7 +46,7 @@ func TestTheMenuSaysEachValueAndWhereItComesFrom(t *testing.T) {
 	w := newWorld(t, "[usage]\ninterval = \"24h\"\n[defaults.messaging]\nscope = \"folder\"\n")
 	writeFile(t, w.Layout.UserSettings(), `{"model": "opus", "permissions": {"defaultMode": "plan"}}`)
 	writeFile(t, w.local(), `{"sandbox": {"enabled": true}, "model": "sonnet"}`)
-	w.o.c.Publish(facts.SetClaudeVersion("web", "2.1.331"))
+	w.o.c.Publish(facts.SetClaudeInUse("2.1.351"))
 	w.Settle()
 	m := w.menu()
 	for _, c := range []struct {
@@ -125,5 +127,19 @@ func TestTheMenuOnlyShowsWhatItCannotChange(t *testing.T) {
 	s := settingIn(t, w.menu(), "web", "model")
 	if !strings.Contains(s.Fixed, "not valid JSON") {
 		t.Errorf("%+v", s)
+	}
+}
+
+// The session that tells of a notice is picked from the open ones.
+func TestTheMenuOffersTheOpenSessionsForANotice(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{sessions: []records.SessionRecord{{ID: "b", Address: "box/web/2", Folder: "web", Active: true},
+		{ID: "a", Address: "box/entry/1", Folder: "entry", Active: true}, {ID: "c", Address: "box/web/1", Folder: "web"}, {ID: "d", Folder: "web", Active: true}}})
+	s := settingIn(t, w.menu(), "", "inbox.notice.show_in")
+	if s.Form != "choice" || !reflect.DeepEqual(s.Choices, []string{"entry/1", "web/2"}) {
+		t.Errorf("%+v", s)
+	}
+	if s := settingIn(t, newWorld(t, "").menu(), "", "inbox.notice.show_in"); s.Form != "text" {
+		t.Errorf("with none open: %+v", s)
 	}
 }

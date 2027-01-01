@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,10 +22,12 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/switchlog"
 )
 
 // Real time in these tests is only ever a bound for a test that would never
@@ -73,10 +76,26 @@ func within(d time.Duration) <-chan time.Time { return realClock.NewTimer(d).C()
 
 var sysProcs = proc.System()
 
-func alive(p ipc.ServiceProc) bool { return proc.Alive(sysProcs, p.PID, p.Start) }
+// alive says whether the process of a service, as the keeper told of it, runs still.
+func alive(p ipc.ServiceProc) bool { return stillRuns(p.PID, p.Start, p.Run) }
 
-// TestHelperRelay is not a test: the keeper starts the test binary with
-// -test.run=^TestHelperRelay$ as its warden. The helper relays frames between
+// stillRuns says whether the process that a keeper recorded with start and run is there still:
+// by the name of its start, as the keeper itself goes. The keeper that worked the start time
+// out can be another process than this one, and the two differ where the host's clock was
+// set in between.
+func stillRuns(pid int, start time.Time, run string) bool {
+	if pid <= 0 {
+		return false
+	}
+	i, err := sysProcs.Get(pid)
+	return err == nil && i.Is(start, run)
+}
+
+// TestHelperRelay is not a test: it holds the name that the keeper starts this
+// binary by as its warden (relayArg, runPlaced).
+func TestHelperRelay(*testing.T) {}
+
+// runRelay is the warden of these tests, a process of its own. It relays frames between
 // the keeper (file descriptor 3) and the test, which listens on
 // NESTBOX_HELPER_RELAY and plays the warden over that connection.
 //
@@ -85,11 +104,8 @@ func alive(p ipc.ServiceProc) bool { return proc.Alive(sysProcs, p.PID, p.Start)
 // they are in the socket already: the relay forwards what it holds, reads what
 // is left without waiting, and ends. With NESTBOX_HELPER_IGNORE_TERM set it
 // ignores SIGTERM, like a warden that hangs while it ends.
-func TestHelperRelay(t *testing.T) {
+func runRelay() {
 	sock := os.Getenv("NESTBOX_HELPER_RELAY")
-	if sock == "" {
-		return
-	}
 	ignoreTerm := os.Getenv("NESTBOX_HELPER_IGNORE_TERM") != ""
 	term := make(chan os.Signal, 1)
 	signal.Notify(term, syscall.SIGTERM)
@@ -199,6 +215,9 @@ type harness struct {
 	pending []ipc.Message    // events seen while waiting for another one
 	replys  chan ipc.Message // replies to requests (ack, output, health_reply)
 	hellos  chan ipc.Message
+
+	nextID int        // of the lines given (channel_test.go)
+	deaf   sync.Mutex // held while the warden reads nothing (deafen)
 }
 
 func newLayout(t *testing.T) layout.Layout {
@@ -336,7 +355,7 @@ func startHarnessWith(t *testing.T, l layout.Layout, tweak func(*Config)) *harne
 	h.cancel = cancel
 	cfg := Config{
 		Layout: l, Clock: h.clk, WardenExe: selfLink(t),
-		WardenArgs: []string{"-test.run=^TestHelperRelay$"},
+		WardenArgs: []string{relayArg},
 		WardenEnv:  []string{"NESTBOX_HELPER_RELAY=" + h.ln.Addr().String(), "HOME=" + l.Home, "PATH=/usr/bin:/bin", raceEnv},
 		Version:    harnessVersion, Log: logx.New(h.sink, h.clk, h.levels, "keeper"), Levels: h.levels,
 		// A real exec would replace the test process: an in-process keeper
@@ -345,7 +364,7 @@ func startHarnessWith(t *testing.T, l layout.Layout, tweak func(*Config)) *harne
 			t.Errorf("the keeper tried to exec %s %q; this test does not expect it", argv0, argv)
 			return errors.New("exec is not expected in this test")
 		},
-		// Likewise an exit (the keeper trial's watchdog).
+		// Likewise an exit (the watch on a new keeper's health).
 		Exit: func(code int) { t.Errorf("the keeper tried to exit with %d; this test does not expect it", code) },
 	}
 	if tweak != nil {
@@ -364,7 +383,7 @@ func startHarnessWith(t *testing.T, l layout.Layout, tweak func(*Config)) *harne
 //
 // It moves the clock only to a timer due within lockRetryAtMost, the lock
 // wait's own retry: a keeper that took its lock between this loop's check of
-// the log and its move has armed only longer timers (the trial watchdog, the
+// the log and its move has armed only longer timers (the watch on health, the
 // wait for the warden), and moving the clock then would shift every deadline
 // a test measures from the keeper's start.
 func (h *harness) passLock() {
@@ -375,28 +394,6 @@ func (h *harness) passLock() {
 		pause(time.Millisecond)
 	}
 }
-
-// passSwitchLock moves the fake clock while the keeper waits for the lock over
-// the data, as passLock does for its own: that lock too can stay held for a
-// moment by a child that has not yet started its program.
-func (h *harness) passSwitchLock(ended <-chan struct{}) {
-	for {
-		select {
-		case <-ended:
-			return
-		case <-within(5 * time.Millisecond):
-		}
-		if len(h.findRecords("keeper.switch.lock", nil)) == 0 {
-			continue
-		}
-		if next, ok := h.clk.Next(); ok && next.Sub(h.clk.Now()) <= switchLockLook {
-			h.clk.AdvanceTo(next)
-		}
-	}
-}
-
-// switchLockLook is the wait between two looks at the lock over the data.
-const switchLockLook = 100 * time.Millisecond
 
 // lockRetryAtMost bounds the wait between two tries of the keeper's lock.
 const lockRetryAtMost = 10 * time.Millisecond
@@ -452,6 +449,8 @@ func (h *harness) acceptLoop() {
 
 func (h *harness) readLoop(c net.Conn) {
 	for {
+		h.deaf.Lock()
+		h.deaf.Unlock() //nolint:staticcheck // passed only while the warden reads
 		m, err := ipc.ReadMessage(c)
 		if err != nil {
 			return
@@ -462,9 +461,26 @@ func (h *harness) readLoop(c net.Conn) {
 		case ipc.TypeAck, ipc.TypeOutput, ipc.TypeHealthReply:
 			h.replys <- m
 		default:
+			if m.Type == ipc.TypeChannelOut { // as the warden says it, to a keeper that may be gone
+				_ = ipc.WriteMessage(c, ipc.Message{Type: ipc.TypeChannelTaken, Service: m.Service, Lines: 1})
+			}
 			h.events <- m
 		}
 	}
+}
+
+// deafen makes the warden read nothing until the returned function is called.
+func (h *harness) deafen() (hear func()) {
+	h.deaf.Lock()
+	return h.deaf.Unlock
+}
+
+// waitNewWarden ends the warden and does do before the next one says its hello.
+func (h *harness) waitNewWarden(do func()) {
+	h.t.Helper()
+	h.endWarden()
+	h.waitRecord("warden.exit", nil)
+	do()
 }
 
 // stop stops the keeper. Its shutdown grace runs on the fake clock, so the
@@ -497,10 +513,20 @@ func (h *harness) stop() {
 	})
 }
 
+// stopAfter is stop for a test that needs what a process of the keeper does at its end:
+// it writes mark then, and no time passes for the keeper before. Under stop the
+// shutdown grace is over within moments, and a slow process is killed on the way.
+func (h *harness) stopAfter(mark string) {
+	h.t.Helper()
+	h.cancel()
+	eventually(h.t, filepath.Base(mark)+", written at the stop,", func() bool { _, err := os.Stat(mark); return err == nil })
+	h.stop()
+}
+
 // killLeftoversOf ends whatever the state file says still runs, by the
 // keeper's own leftover rule.
 func killLeftoversOf(l layout.Layout) {
-	if st, err := loadState(l.KeeperState()); err == nil {
+	if st, err := statefile.Load(l.KeeperFile()); err == nil {
 		k := newKeeper(Config{Layout: l})
 		k.st = st
 		k.killLeftovers()
@@ -533,9 +559,17 @@ func (h *harness) send(m ipc.Message) {
 	if c == nil {
 		h.t.Fatal("no warden connection")
 	}
+	noteReporting(m.Specs)
 	if err := ipc.WriteMessage(c, m); err != nil {
 		h.t.Fatal(err)
 	}
+}
+
+// declared says whether a refusal may have the code: one of ipc's, or one that a
+// refused switch has.
+func declared(code string) bool {
+	return ipc.Refusal(code) || slices.Contains([]string{switchlog.CodeRunning, switchlog.CodeNotRecorded, switchlog.CodeFileRefused,
+		switchlog.CodeNoSpace}, code)
 }
 
 func (h *harness) request(m ipc.Message) ipc.Message {
@@ -548,6 +582,9 @@ func (h *harness) request(m ipc.Message) ipc.Message {
 			if r.ID != m.ID { // an earlier request's ack (set_state is sent without waiting)
 				continue
 			}
+			if r.Refused() && !declared(r.Code) {
+				h.t.Errorf("%s is refused with the code %q, which is not declared: %s", m.Type, r.Code, r.Error)
+			}
 			return r
 		case <-deadline:
 			h.t.Fatalf("no reply to %s; log:\n%s", m.Type, h.logText())
@@ -555,10 +592,15 @@ func (h *harness) request(m ipc.Message) ipc.Message {
 	}
 }
 
-// setState sends the desired state without waiting for its ack.
+// setState sends the desired state, with the folders disabled, without waiting
+// for its ack.
 func (h *harness) setState(id string, specs []ipc.LaunchSpec, disabled []string, holds ...ipc.Hold) {
 	h.t.Helper()
-	h.send(ipc.Message{Type: ipc.TypeSetState, ID: id, Specs: specs, Disabled: disabled, Holds: holds})
+	var off []ipc.Service
+	for _, short := range disabled {
+		off = append(off, ipc.Folder(short))
+	}
+	h.send(ipc.Message{Type: ipc.TypeSetState, ID: id, Specs: specs, Disabled: off, Holds: holds})
 }
 
 // startAll sends specs of folders new to the keeper and waits until each
@@ -567,26 +609,46 @@ func (h *harness) setState(id string, specs []ipc.LaunchSpec, disabled []string,
 func (h *harness) startAll(id string, specs ...ipc.LaunchSpec) []ipc.ServiceProc {
 	h.t.Helper()
 	h.setState(id, specs, nil)
+	// Each service sets its own timer: the clock moves once all are set, since one set
+	// later would count from the time that it was moved to.
+	for _, sp := range specs[1:] {
+		h.waitStateOf(sp.Service, ipc.StateStarting)
+	}
 	var out []ipc.ServiceProc
 	for i, sp := range specs {
 		if i > 0 {
-			h.waitState(sp.Folder, ipc.StateStarting)
 			h.clk.Advance(keeperStartSpacing)
 		}
-		out = append(out, h.waitState(sp.Folder, ipc.StateRunning))
+		out = append(out, h.waitStateOf(sp.Service, ipc.StateRunning))
 	}
 	return out
 }
 
 // waitState waits for a service_state of folder in state. Events of other
 // folders are kept for later waits: two folders' supervisors report in any
-// order.
+// order. A service of idleTrap that runs can be interrupted then (waitTrap).
 func (h *harness) waitState(folder, state string) ipc.ServiceProc {
 	h.t.Helper()
-	m := h.waitFor(folder+"/"+state+" state", func(m ipc.Message) bool {
-		return m.Type == ipc.TypeServiceState && m.Service != nil && m.Service.Folder == folder && m.Service.State == state
+	return h.waitStateOf(ipc.Folder(folder), state)
+}
+
+// waitStateOf is waitState for the service svc.
+func (h *harness) waitStateOf(svc ipc.Service, state string) ipc.ServiceProc {
+	h.t.Helper()
+	m := h.waitFor(svc.Kind+" "+svc.Name+"/"+state+" state", func(m ipc.Message) bool {
+		return m.Type == ipc.TypeServiceState && m.Proc != nil && m.Proc.Service == svc && m.Proc.State == state
 	})
-	return *m.Service
+	return *m.Proc
+}
+
+// waitRun waits until the service of sp runs with the spec sp. Another state `running`
+// of it can come before: the keeper answers a warden's hello with all that runs, so
+// what started before it took the hello is told twice.
+func (h *harness) waitRun(sp ipc.LaunchSpec) {
+	h.t.Helper()
+	h.waitFor(sp.Service.Kind+" "+sp.Service.Name+" running with the spec "+sp.SpecID, func(m ipc.Message) bool {
+		return m.Type == ipc.TypeServiceState && m.Proc != nil && m.Proc.Service == sp.Service && m.Proc.State == ipc.StateRunning && m.Proc.SpecID == sp.SpecID
+	})
 }
 
 // waitMsg waits for a message of type typ; others are kept for later waits.
@@ -596,6 +658,13 @@ func (h *harness) waitMsg(typ string) ipc.Message {
 }
 
 func (h *harness) waitFor(what string, match func(ipc.Message) bool) ipc.Message {
+	h.t.Helper()
+	m := h.nextOf(what, match)
+	h.waitTrap(m)
+	return m
+}
+
+func (h *harness) nextOf(what string, match func(ipc.Message) bool) ipc.Message {
 	h.t.Helper()
 	for i, m := range h.pending {
 		if match(m) {
@@ -642,7 +711,7 @@ func (h *harness) noState(folder, state string, d time.Duration) {
 func (h *harness) countStates(folder, state string, d time.Duration) int {
 	n := 0
 	for i := 0; i < len(h.pending); i++ {
-		if m := h.pending[i]; m.Type == ipc.TypeServiceState && m.Service.Folder == folder && m.Service.State == state {
+		if m := h.pending[i]; m.Type == ipc.TypeServiceState && m.Proc.Service == ipc.Folder(folder) && m.Proc.State == state {
 			n++
 			h.pending = append(h.pending[:i], h.pending[i+1:]...)
 			i--
@@ -652,7 +721,7 @@ func (h *harness) countStates(folder, state string, d time.Duration) int {
 	for {
 		select {
 		case m := <-h.events:
-			if m.Type == ipc.TypeServiceState && m.Service != nil && m.Service.Folder == folder && m.Service.State == state {
+			if m.Type == ipc.TypeServiceState && m.Proc != nil && m.Proc.Service == ipc.Folder(folder) && m.Proc.State == state {
 				n++
 			} else {
 				h.pending = append(h.pending, m)
@@ -739,48 +808,34 @@ func attrs(kv ...string) func(logx.Record) bool {
 	}
 }
 
-// waitTrialStart waits for start n of the warden on trial. A start that could
-// not be made (the system refused it, or the file failed its check) logs a
-// failure of start n and no start: the test then fails at once with its
-// reason, instead of waiting for a start that will not come (the next one
-// waits on the fake clock).
-func (h *harness) waitTrialStart(n int) logx.Record {
-	h.t.Helper()
-	for deadline := realClock.Now().Add(patience); ; sleepOS(realClock, 5*time.Millisecond) {
-		if s := h.findRecords("warden.trial.start", attrs("start", itoa(n))); len(s) > 0 {
-			return s[0]
-		}
-		if f := h.findRecords("warden.trial.fail", attrs("start", itoa(n))); len(f) > 0 {
-			h.t.Fatalf("start %d of the warden on trial failed instead of starting (%s, %s); log:\n%s", n, f[0].Code,
-				f[0].Attr("why"), h.logText())
-		}
-		if !realClock.Now().Before(deadline) {
-			h.t.Fatalf("no start %d of the warden on trial; log:\n%s", n, h.logText())
-		}
-	}
-}
-
-// waitTrialHello waits for the counted hello of start n of version.
-func (h *harness) waitTrialHello(version string, n int) {
-	h.t.Helper()
-	h.waitRecord("warden.trial.hello", func(r logx.Record) bool {
-		return r.Level == logx.Info && r.Attr("version") == version && r.Attr("start") == itoa(n)
-	})
-}
-
-// waitTrialFail waits for the failure of start n, with its reason code.
-func (h *harness) waitTrialFail(n int, code string) logx.Record {
-	h.t.Helper()
-	return h.waitRecord("warden.trial.fail", func(r logx.Record) bool { return r.Attr("start") == itoa(n) && r.Code == code })
-}
-
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 func shSpec(folder, script string) ipc.LaunchSpec {
 	return ipc.LaunchSpec{
-		Folder: folder, Exe: "/bin/sh", Args: []string{"-c", script}, Cwd: "/",
-		Env: []string{"PATH=/usr/bin:/bin"}, Restart: ipc.DefaultRestart(), StopGrace: ipc.Duration(ipc.StopGrace),
+		Service: ipc.Folder(folder), Exe: "/bin/sh", Args: []string{"-c", script}, Cwd: "/",
+		Env: []string{"PATH=/usr/bin:/bin", trapsEnv + "=" + trapsDir()}, Restart: ipc.DefaultRestart(), StopGrace: ipc.Duration(ipc.StopGrace),
 	}.WithID()
+}
+
+// putJSON writes what a test finds on the disk, without the flush to the disk
+// of the program's own writes, which takes longer than most of a test.
+func putJSON(t *testing.T, path string, v any) {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err == nil {
+		err = putFile(path, string(b))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// putFile writes text to path, with its folder.
+func putFile(path, text string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(text), 0o600)
 }
 
 // resolved is path with its links resolved, as the keeper records it.
@@ -799,35 +854,34 @@ func resolved(t *testing.T, path string) string {
 // ownExe is the harness keeper's own executable, resolved.
 func ownExe(t *testing.T) string { t.Helper(); return resolved(t, selfLink(t)) }
 
-func readState(t *testing.T, l layout.Layout) State {
+func readState(t *testing.T, l layout.Layout) statefile.State {
 	t.Helper()
-	st, err := loadState(l.KeeperState())
+	st, err := statefile.Load(l.KeeperFile())
 	if err != nil {
 		t.Fatal(err)
 	}
 	return st
 }
 
-func writeState(t *testing.T, l layout.Layout, st State) {
+func writeState(t *testing.T, l layout.Layout, st statefile.State) {
 	t.Helper()
-	if err := saveState(l.KeeperState(), st); err != nil {
-		t.Fatal(err)
-	}
+	noteReporting(st.Desired.Specs)
+	putJSON(t, l.KeeperFile(), statefile.ToFile(st))
 }
 
 // waitStateFile waits until the keeper's state file satisfies ok.
-func waitStateFile(t *testing.T, l layout.Layout, what string, ok func(State) bool) State {
+func waitStateFile(t *testing.T, l layout.Layout, what string, ok func(statefile.State) bool) statefile.State {
 	t.Helper()
-	var st State
+	var st statefile.State
 	for deadline := realClock.Now().Add(patience); realClock.Now().Before(deadline); sleepOS(realClock, 5*time.Millisecond) {
-		if s, err := loadState(l.KeeperState()); err == nil {
+		if s, err := statefile.Load(l.KeeperFile()); err == nil {
 			st = s
 			if ok(st) {
 				return st
 			}
 		}
 	}
-	b, _ := json.MarshalIndent(st, "", "  ")
+	b, _ := json.MarshalIndent(statefile.ToFile(st), "", "  ")
 	t.Fatalf("state file never had %s:\n%s", what, b)
 	return st
 }
@@ -836,7 +890,7 @@ func mustAlive(t *testing.T, what string, ps ...ipc.ServiceProc) {
 	t.Helper()
 	for _, p := range ps {
 		if !alive(p) {
-			t.Fatalf("%s: service %s (pid %d) is gone", what, p.Folder, p.PID)
+			t.Fatalf("%s: service %s (pid %d) is gone", what, p.Name, p.PID)
 		}
 	}
 }
@@ -861,18 +915,71 @@ func writeExecutable(t *testing.T, path string, content []byte, mode os.FileMode
 // waits for, so SIGINT runs the trap at once while the script starts a process
 // only once a second (many services run at a time, and the host is shared
 // with other tests). The trap ends the sleep, which a shell's background
-// command would otherwise outlive, as it ignores SIGINT.
+// command would otherwise outlive, as it ignores SIGINT. The loop ends 20 s
+// after the keeper is gone, for a run of the tests that was killed; the keeper
+// that starts next in a test ends the service long before.
+//
+// Once the trap is set the script says so, by a file with its pid as the name
+// (waitTrap): a shell can pass over a SIGINT that comes before.
 const (
-	idleTrap = "trap 'kill $! 2>/dev/null; exit 0' INT; "
-	idle     = "while :; do sleep 1 & wait $!; done"
+	idleTrap = "trap 'kill $! 2>/dev/null; exit 0' INT; " + sayTrap
+	sayTrap  = `echo > "$` + trapsEnv + `/$$"; `
+	idle     = "n=0; while [ $n -lt 20 ]; do kill -0 $PPID 2>/dev/null || n=$((n+1)); sleep 1 & wait $!; done"
 )
+
+// trapsEnv names the run's folder in which the services say that their trap is set.
+const trapsEnv = "NBK_TRAPS"
+
+// trapsDir is that folder, made once in a run; removeKeptLayouts removes it.
+var trapsDir = sync.OnceValue(func() string {
+	dir, err := os.MkdirTemp("/tmp", "nbktraps")
+	if err != nil {
+		panic(err)
+	}
+	keptLinks.Lock()
+	keptLinks.dirs = append(keptLinks.dirs, dir)
+	keptLinks.Unlock()
+	return dir
+})
+
+// reporting are the IDs of the specs given to a keeper whose script says that
+// its trap is set.
+var reporting sync.Map // string -> true
+
+func noteReporting(specs []ipc.LaunchSpec) {
+	for _, sp := range specs {
+		if slices.ContainsFunc(sp.Args, func(a string) bool { return strings.Contains(a, sayTrap) }) {
+			reporting.Store(sp.SpecID, true)
+		}
+	}
+}
+
+// waitTrap waits, where m tells of a service that runs and says when its trap is
+// set, until it is set or the service has ended. A stop sent before can be passed
+// over, and the keeper then kills the service only after the stop grace, which
+// never ends on a clock that stands still.
+func (h *harness) waitTrap(m ipc.Message) {
+	h.t.Helper()
+	if m.Type != ipc.TypeServiceState || m.Proc == nil || m.Proc.State != ipc.StateRunning {
+		return
+	}
+	if _, says := reporting.Load(m.Proc.SpecID); !says {
+		return
+	}
+	file := filepath.Join(trapsDir(), itoa(m.Proc.PID))
+	eventually(h.t, "the trap of service "+m.Proc.Name, func() bool {
+		// A file from long before is of another process that had the pid.
+		i, err := os.Stat(file)
+		return err == nil && i.ModTime().After(m.Proc.Start.Add(-time.Second)) || !alive(*m.Proc)
+	})
+}
 
 // sleepy runs until SIGINT, like a service stopped with Ctrl+C.
 const sleepy = idleTrap + idle
 
 // launchLog is a service script that installs its SIGINT trap, then appends its
 // tag to a file, so the file lists every launch in order and a tag in it means
-// the service is ready to be stopped.
+// the service is ready to be stopped, also for a test that heard of no start.
 func launchLog(file, tag string) string {
 	return idleTrap + "echo " + tag + " >> " + file + "; " + idle
 }

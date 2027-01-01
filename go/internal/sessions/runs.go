@@ -3,13 +3,14 @@ package sessions
 import (
 	"time"
 
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/ipc"
 	"nestbox/internal/proc"
 )
 
 // The sessions of an earlier service run. Claude Code resumes such a
-// session for resumeWindow after its run ended; one that has neither
+// session for coredecl.ResumeWindow after its run ended; one that has neither
 // signalled nor run under a later service by then is ended. When the run
 // ended is noted once on the session (RunEndedAt), so a warden restart
 // does not move it:
@@ -48,7 +49,7 @@ func before(cv *session, start time.Time) bool {
 // for which of holds (all with nil) ended at at, where no end is noted yet.
 func (m *Module) runEnded(folder string, at time.Time, of func(*session) bool) {
 	for _, cv := range m.sessions {
-		if cv.folder != folder || cv.kind == kindHand || !cv.tr.RunEndedAt.IsZero() || (of != nil && !of(cv)) {
+		if cv.folder != folder || cv.kind != kindService || !cv.tr.RunEndedAt.IsZero() || (of != nil && !of(cv)) {
 			continue
 		}
 		cv.tr.RunEndedAt = at
@@ -67,7 +68,7 @@ func (m *Module) serviceChanged(fc facts.Change, now time.Time) {
 		if at.IsZero() || at.After(now) {
 			at = now
 		}
-		m.runEnded(fc.Key, at, nil)
+		m.runEnded(fc.Service.Name, at, nil)
 		return
 	}
 	old, _ := fc.Old.(ipc.ServiceProc)
@@ -78,13 +79,13 @@ func (m *Module) serviceChanged(fc facts.Change, now time.Time) {
 	if at.IsZero() || at.After(now) {
 		at = now
 	}
-	m.runEnded(fc.Key, at, func(cv *session) bool { return before(cv, at) })
+	m.runEnded(fc.Service.Name, at, func(cv *session) bool { return before(cv, at) })
 }
 
 // currentService is the folder's running service's start when its process is
 // pid.
 func (m *Module) currentService(folder string, pid int) (time.Time, bool) {
-	s, ok := m.c.Facts().Service(folder)
+	s, ok := m.c.Servers().State(folder)
 	if !ok || s.State != ipc.StateRunning || s.PID != pid {
 		return time.Time{}, false
 	}
@@ -102,7 +103,7 @@ func (m *Module) scanRuns(services map[int]string, running map[string]bool) {
 			continue
 		}
 		for id, cv := range m.sessions {
-			if cv.folder != folder {
+			if cv.folder != folder || cv.kind != kindService {
 				continue
 			}
 			if running[id] {
@@ -129,18 +130,20 @@ func signalledAfterRun(cv *session, at time.Time) {
 	}
 }
 
-// pastWindow ends an active session whose run ended resumeWindow ago
+// pastWindow ends an active session whose run ended coredecl.ResumeWindow ago
 // or more; it reports whether it did, else when it will (zero for never).
 // The end time is the run's end, when its process last ran.
 func (m *Module) pastWindow(cv *session, now time.Time) (bool, time.Time) {
-	if cv.tr.RunEndedAt.IsZero() || cv.kind == kindHand {
+	if cv.tr.RunEndedAt.IsZero() || cv.kind != kindService {
 		return false, time.Time{}
 	}
-	due := cv.tr.RunEndedAt.Add(resumeWindow)
+	due := cv.tr.RunEndedAt.Add(coredecl.ResumeWindow)
 	if now.Before(due) {
 		return false, due
 	}
 	cv.state, cv.endedAt = stateEnded, cv.tr.RunEndedAt
+	run, ran := m.c.Services().Record(ipc.Folder(cv.folder))
+	cv.tr.AtStop = !ran || !run.Started.After(cv.tr.RunEndedAt)
 	m.save(cv)
 	delete(m.sessions, cv.id)
 	m.c.Publish(facts.SetSession(cv.id, nil))

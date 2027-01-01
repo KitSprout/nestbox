@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
@@ -19,7 +21,7 @@ import (
 func TestALimitedVerdictIsStillLimitedAfterAWardenRestart(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	f.h.Advance(onlineWait + signalInterval)
+	f.h.Advance(api.OnlineWait + signalInterval)
 	if !f.verdict("a").Limited {
 		t.Fatalf("not limited: %+v", f.verdict("a"))
 	}
@@ -47,7 +49,7 @@ func TestDisableRemoteControlInASettingsFileHoldsTheFolderUntilItIsRemoved(t *te
 	f.online("a")
 	shared := filepath.Join(w.cwd, ".claude", "settings.json")
 	writeSettings(t, shared, `{"disableRemoteControl": true}`)
-	f.h.Advance(recheckInterval)
+	f.h.Advance(coredecl.RecheckInterval)
 	f.wantState("a", StateNeedsAction, reasonRCDisabled)
 	ev := f.open(events.CodeFolderNeedsAction.Name(), "a")
 	if len(ev) != 1 || ev[0].Fields["detail"] != shared {
@@ -57,14 +59,14 @@ func TestDisableRemoteControlInASettingsFileHoldsTheFolderUntilItIsRemoved(t *te
 		t.Fatal("the held service was not stopped")
 	}
 	// No trial start while the setting stays.
-	f.h.Advance(trialStartInterval + recheckInterval)
+	f.h.Advance(trialStartInterval + coredecl.RecheckInterval)
 	if f.service("a").State == ipc.StateRunning {
 		t.Fatal("a trial start while the setting holds")
 	}
 	writeSettings(t, shared, `{}`)
-	f.h.Advance(recheckInterval)
-	if len(f.h.W.Holds("a")) != 0 {
-		t.Fatalf("holds %+v", f.h.W.Holds("a"))
+	f.h.Advance(coredecl.RecheckInterval)
+	if len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
+		t.Fatalf("holds %+v", f.h.W.Holds(ipc.Folder("a")))
 	}
 	f.h.Advance(signalInterval)
 	f.online("a")
@@ -92,8 +94,8 @@ func TestAConfigChangeSignalReReadsTheSettingAtOnce(t *testing.T) {
 	writeSettings(t, f.h.Layout.UserSettings(), `{"disableRemoteControl": false}`)
 	f.h.Signal("a", "c1", "ConfigChange", map[string]any{})
 	f.h.Settle()
-	if len(f.h.W.Holds("a")) != 0 {
-		t.Fatalf("holds %+v", f.h.W.Holds("a"))
+	if len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
+		t.Fatalf("holds %+v", f.h.W.Holds(ipc.Folder("a")))
 	}
 }
 
@@ -103,7 +105,7 @@ func TestASettingHoldIsNotTrialStartedAfterAWardenRestart(t *testing.T) {
 	f := newFixture(t, w)
 	f.online("a")
 	writeSettings(t, filepath.Join(w.cwd, ".claude", "settings.local.json"), `{"disableRemoteControl": true}`)
-	f.h.Advance(recheckInterval)
+	f.h.Advance(coredecl.RecheckInterval)
 	f.wantState("a", StateNeedsAction, reasonRCDisabled)
 	f.h.Restart()
 	f.w.idle(core.EntryFolder, "a")
@@ -118,7 +120,7 @@ func TestAServiceOfAFolderHeldForARefusedTrustIsStopped(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
 	f.h.Advance(signalInterval)
-	f.w.c.Services().Hold("a", reasonTrustRefused)
+	f.w.c.Services().Hold(ipc.Folder("a"), reasonTrustRefused)
 	f.h.Advance(signalInterval)
 	f.wantState("a", StateNeedsAction, reasonTrustRefused)
 	if len(f.sentFor(ipc.TypeStop, "a")) != 1 {
@@ -136,7 +138,7 @@ func TestARestartWaitingForIdleKeepsWhoAskedAcrossAWardenRestart(t *testing.T) {
 	f.online("a")
 	f.w.busy("a")
 	f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a"})
-	want := f.m.state("a").pendingBy
+	want, asked := f.m.state("a").pendingBy, f.h.Clock.Now()
 	if want == "" {
 		t.Fatal("no asker recorded")
 	}
@@ -146,6 +148,36 @@ func TestARestartWaitingForIdleKeepsWhoAskedAcrossAWardenRestart(t *testing.T) {
 	lr := f.m.state("a").lastRestart
 	if lr.Reason != restartRequested || lr.By != want {
 		t.Fatalf("last restart %+v, want requested by %q", lr, want)
+	}
+	shown, _ := f.m.c.Status().Folders["a"]["last_restart"].Value.(map[string]string)
+	if shown["reason"] != restartRequested || shown["at"] != lr.At.UTC().Format(time.RFC3339) || lr.At.Before(asked) {
+		t.Errorf("the status says %v of the restart asked for at %s", shown, asked)
+	}
+}
+
+func TestAProgramOfTheHostRestartsOneFolderButNeverAll(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	f.w.busy("a")
+	if r := f.h.Call(coretest.Terminal(), false, OpRestart, RestartArgs{Folder: "a"}); r.OK {
+		t.Fatal("restarted without a terminal while actions.unattended is off")
+	}
+	f.h.AllowUnattended(f.w.c)
+	for _, a := range []RestartArgs{{All: true}, {Folder: restartAllName}} {
+		r := f.h.Call(coretest.Terminal(), false, OpRestart, a)
+		if r.OK || r.Error.Code != api.CodeNotAllowed || r.Error.Message != "Restarting everything needs a terminal of your own." {
+			t.Fatalf("%+v: %+v", a, r.Error)
+		}
+	}
+	if r := f.h.Call(coretest.Terminal(), false, OpRestart, RestartArgs{Folder: "a"}); !r.OK {
+		t.Fatalf("%+v", r.Error)
+	}
+	if by := f.m.state("a").pendingBy; by != "a program" {
+		t.Fatalf("asked by %q", by)
+	}
+	if f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a"}); f.m.state("a").pendingBy != "terminal" {
+		t.Fatalf("a terminal is recorded as %q", f.m.state("a").pendingBy)
 	}
 }
 
@@ -157,7 +189,7 @@ func TestAnExitNestboxDidNotArrangeAppendsTheRunsOutputToTheServiceLog(t *testin
 	f.h.Keeper.Output("a", "\x1b[31mpanic: something broke\x1b[0m\n", "")
 	f.h.Keeper.Exit("a", 2)
 	f.h.Settle()
-	b, err := os.ReadFile(f.h.Layout.ServiceLog("a"))
+	b, err := os.ReadFile(f.h.Layout.ServiceLog("folder", "a"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +205,7 @@ func TestAnExitNestboxDidNotArrangeAppendsTheRunsOutputToTheServiceLog(t *testin
 	// A stop nestbox asked for adds nothing.
 	f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a", Now: true})
 	f.h.Settle()
-	if b2, _ := os.ReadFile(f.h.Layout.ServiceLog("a")); len(b2) != len(b) {
+	if b2, _ := os.ReadFile(f.h.Layout.ServiceLog("folder", "a")); len(b2) != len(b) {
 		t.Fatalf("an arranged restart was logged:\n%s", b2)
 	}
 }
@@ -182,7 +214,7 @@ func TestARestartAnotherModuleOrderedIsRecordedWithItsReason(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
 	f.online("a")
-	f.w.c.Services().WhenIdle("a", whenidle.Action{Kind: whenidle.Restart, Reason: "apply"})
+	f.w.c.Services().WhenIdle(ipc.Folder("a"), whenidle.Action{Kind: whenidle.Restart, Reason: "apply"})
 	f.h.Settle()
 	if lr := f.m.state("a").lastRestart; lr.Reason != "apply" || lr.By != "world" {
 		t.Fatalf("last restart %+v", lr)
@@ -205,7 +237,7 @@ func TestARecordedVerdictIsNotTakenUpForARunThatStartedWhileNoWardenWasThere(t *
 	pid := f.service("a").PID
 	f.h.W.Close()
 	f.h.Keeper.Attach(nobody{})
-	if err := f.h.Keeper.Send(ipc.Message{Type: ipc.TypeRestart, Folder: "a"}); err != nil {
+	if err := f.h.Keeper.Send(ipc.Message{Type: ipc.TypeRestart, Service: ipc.Folder("a")}); err != nil {
 		t.Fatal(err)
 	}
 	f.h.Restart()
@@ -225,7 +257,7 @@ func TestARestartAskedForAndAnotherModulesDueTogetherAreRecordedAsAskedFor(t *te
 	f.online("a")
 	pid := f.service("a").PID
 	f.w.busy("a")
-	f.w.c.Services().WhenIdle("a", whenidle.Action{Kind: whenidle.Restart, Reason: "renewal"})
+	f.w.c.Services().WhenIdle(ipc.Folder("a"), whenidle.Action{Kind: whenidle.Restart, Reason: "renewal"})
 	f.h.Advance(time.Second)
 	f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a"})
 	by := f.m.state("a").pendingBy
@@ -247,13 +279,13 @@ func TestAnApplyThatReplacesTheServiceIsRecordedWithItsReason(t *testing.T) {
 	w := &world{}
 	f := newFixture(t, w)
 	f.online("a")
-	w.c.On(core.OnIdle("swap", func(string, json.RawMessage) { w.env = append(w.env, "NEW=1") }))
-	w.c.Services().WhenIdle("a", whenidle.Action{Kind: whenidle.Apply, Name: "swap", Reason: "version_switch"})
+	w.c.On(core.OnIdle("swap", func(ipc.Service, json.RawMessage) { w.env = append(w.env, "NEW=1") }))
+	w.c.Services().WhenIdle(ipc.Folder("a"), whenidle.Action{Kind: whenidle.Apply, Name: "swap", Reason: "version_switch"})
 	f.h.Settle()
 	if lr := f.m.state("a").lastRestart; lr.Reason != "version_switch" || lr.By != "world" {
 		t.Fatalf("last restart %+v", lr)
 	}
-	if b, _ := os.ReadFile(f.h.Layout.ServiceLog("a")); len(b) != 0 {
+	if b, _ := os.ReadFile(f.h.Layout.ServiceLog("folder", "a")); len(b) != 0 {
 		t.Fatalf("the replaced run was logged as an exit nobody arranged:\n%s", b)
 	}
 }
@@ -270,7 +302,7 @@ func TestACrashWhileARestartWaitsIsLogged(t *testing.T) {
 	f.h.Keeper.Output("a", "panic: crashed while waiting\n", "")
 	f.h.Keeper.Exit("a", 2)
 	f.h.Settle()
-	b, _ := os.ReadFile(f.h.Layout.ServiceLog("a"))
+	b, _ := os.ReadFile(f.h.Layout.ServiceLog("folder", "a"))
 	if !strings.Contains(string(b), fmt.Sprintf("pid %d", pid)) {
 		t.Fatalf("the crash is not in the service log:\n%s", b)
 	}
@@ -286,16 +318,16 @@ func TestTwoRunsEndingBeforeTheOutputArrivesAreBothLogged(t *testing.T) {
 	f.h.Keeper.Silent = true
 	before := len(f.h.Keeper.Sent(ipc.TypeGetOutput))
 	two := 2
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateExited, ExitCode: &two})
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateRunning, PID: 9001})
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateExited, ExitCode: &two})
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateRunning, PID: 9002})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateExited, ExitCode: &two})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateRunning, PID: 9001})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateExited, ExitCode: &two})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateRunning, PID: 9002})
 	f.h.Settle()
 	for _, m := range f.h.Keeper.Sent(ipc.TypeGetOutput)[before:] {
-		f.h.W.KeeperMessage(ipc.Message{Type: ipc.TypeOutput, ID: m.ID, CID: m.CID, Folder: "a", V: ipc.ProtocolVersion})
+		f.h.W.KeeperMessage(ipc.Message{Type: ipc.TypeOutput, ID: m.ID, CID: m.CID, Service: ipc.Folder("a"), V: ipc.ProtocolVersion})
 	}
 	f.h.Settle()
-	b, _ := os.ReadFile(f.h.Layout.ServiceLog("a"))
+	b, _ := os.ReadFile(f.h.Layout.ServiceLog("folder", "a"))
 	for _, pid := range []int{first, 9001} {
 		if !strings.Contains(string(b), fmt.Sprintf("pid %d ", pid)) {
 			t.Fatalf("the end of run %d is not in the service log:\n%s", pid, b)

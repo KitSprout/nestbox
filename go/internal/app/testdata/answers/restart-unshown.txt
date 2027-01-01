@@ -1,0 +1,2 @@
+web restarts once it is idle.
+web is busy with a session of another account, which is not listed. To restart it now and interrupt that session: nestbox restart web --now

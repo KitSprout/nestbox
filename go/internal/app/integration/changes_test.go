@@ -18,7 +18,7 @@ func (m *host) pendingDirectEdits() []string {
 		return nil
 	}
 	var l struct {
-		Changes []struct{ ID, Kind, State string }
+		Changes []struct{ ID, Kind, State string } `json:"rows"`
 	}
 	if err := json.Unmarshal([]byte(r.stdout), &l); err != nil {
 		m.t.Fatalf("changes --json: %v\n%s", err, r)
@@ -45,7 +45,7 @@ func TestAPendingDirectEditOutlivesAWardenRestart(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(file, []byte("schema = 1\n\n[entry]\ncapacity = 3\n"), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte("schema = 2\n\n[entry]\ncapacity = 3\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var first []string

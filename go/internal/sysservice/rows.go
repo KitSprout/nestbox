@@ -2,7 +2,12 @@ package sysservice
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
+	"strconv"
 	"strings"
+
+	"nestbox/internal/pattern"
 )
 
 // The names of the rows install records for the start-at-boot check, in the
@@ -44,3 +49,37 @@ func DecodeSpec(text string) (Spec, error) {
 	err := json.Unmarshal([]byte(text), &spec)
 	return spec, err
 }
+
+// KnownSpec says whether text is a value of the Spec row that a version up to this one
+// writes. Another is of a later nestbox, which runs in a way of its own; found names
+// it then, by the word it has for the way, else by what this version does not know of
+// it. Nothing else of the record is shown, since its environment can hold a secret.
+func KnownSpec(text string) (found string, known bool) {
+	const unread = "its parts cannot be read"
+	var doc map[string]json.RawMessage
+	if json.Unmarshal([]byte(text), &doc) != nil {
+		return unread, false
+	}
+	var way string
+	if json.Unmarshal(doc["run"], &way) == nil && wayWord().MatchString(way) {
+		return strconv.Quote(way), false
+	}
+	for _, name := range slices.Sorted(maps.Keys(doc)) {
+		if name != "exe" && name != "env" && name != "user" {
+			if !wayWord().MatchString(name) {
+				return unread, false
+			}
+			return strconv.Quote(name), false
+		}
+	}
+	switch spec, err := DecodeSpec(text); {
+	case err != nil:
+		return unread, false
+	case spec.Exe == "":
+		return "it names no program", false
+	}
+	return "", true
+}
+
+// wayWord is a word as a record of nestbox's names a thing by.
+var wayWord = pattern.Late(`^[a-z][a-z0-9_-]{0,31}$`)

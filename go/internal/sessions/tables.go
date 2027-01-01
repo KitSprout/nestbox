@@ -4,15 +4,21 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
+	"testing"
 	"time"
 
-	"nestbox/internal/core"
+	"nestbox/internal/core/opened"
+	"nestbox/internal/core/records"
+	"nestbox/internal/sessions/activity"
 	"nestbox/internal/store"
 )
 
 // Kinds and states of a session.
 const (
-	kindService = "service"
+	kindService    = "service"
+	kindBackground = opened.Kind // opened by nestbox for a message
 
 	stateActive        = "active"
 	stateEnded         = "ended"
@@ -23,10 +29,13 @@ const (
 // session is one session as the module keeps it.
 type session struct {
 	id, localID, address, folder, title, kind, state, transcript string
-	seq                                                          int
-	titled                                                       bool
-	tr                                                           track
-	created                                                      time.Time
+	// organization is the account it was begun under, as the hash of its organisation;
+	// "" while that is not known. Once recorded it stays, whoever goes on with it.
+	organization string
+	seq          int
+	titled       bool
+	tr           activity.Track
+	created      time.Time
 	// endedAt is when the session last left active; zero while active.
 	endedAt time.Time
 	// copyAt, copyKnown and copyEnded: what the transcript copy said of the
@@ -41,7 +50,7 @@ type session struct {
 	spoken *spoken
 }
 
-const sessionColumns = `id, local_id, address, folder, seq, title, titled, kind, state, track, transcript, created, ended`
+const sessionColumns = `id, local_id, address, folder, seq, title, titled, kind, state, track, transcript, created, ended, organization`
 
 func scanSession(sc interface{ Scan(...any) error }) (*session, error) {
 	var c session
@@ -49,7 +58,7 @@ func scanSession(sc interface{ Scan(...any) error }) (*session, error) {
 	var titled int
 	var created, ended int64
 	if err := sc.Scan(&c.id, &c.localID, &c.address, &c.folder, &c.seq, &c.title, &titled, &c.kind, &c.state,
-		&tr, &c.transcript, &created, &ended); err != nil {
+		&tr, &c.transcript, &created, &ended, &c.organization); err != nil {
 		return nil, err
 	}
 	c.titled = titled != 0
@@ -58,8 +67,17 @@ func scanSession(sc interface{ Scan(...any) error }) (*session, error) {
 		c.endedAt = time.UnixMilli(ended)
 	}
 	_ = json.Unmarshal([]byte(tr), &c.tr)
+	if !activity.Known(c.tr.Activity) || !slices.Contains([]string{kindService, kindBackground, kindHand}, c.kind) {
+		if testing.Testing() {
+			return nil, fmt.Errorf("session %s of the kind %q does %q: no word that nestbox has", c.id, c.kind, c.tr.Activity)
+		}
+		// Busy, as one whose end is not known, but no longer than a silent turn.
+		if !activity.Known(c.tr.Activity) {
+			c.tr.Activity = activity.Working
+		}
+	}
 	if c.tr.Activity == "" {
-		c.tr.Activity = Idle
+		c.tr.Activity = activity.Idle
 	}
 	return &c, nil
 }
@@ -140,14 +158,15 @@ func saveSession(tx *store.Tx, c *session, now time.Time) error {
 		model = c.tr.Context.Model
 	}
 	_, err := tx.Exec(`INSERT INTO sessions (`+sessionColumns+`, activity, model, last_signal, last_signal_at, updated)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET local_id = excluded.local_id, title = excluded.title,
 			titled = excluded.titled, state = excluded.state, track = excluded.track,
 			transcript = excluded.transcript, ended = excluded.ended, activity = excluded.activity,
 			model = excluded.model, last_signal = excluded.last_signal,
-			last_signal_at = excluded.last_signal_at, updated = excluded.updated`,
+			last_signal_at = excluded.last_signal_at, updated = excluded.updated,
+			organization = CASE organization WHEN '' THEN excluded.organization ELSE organization END`,
 		c.id, c.localID, c.address, c.folder, c.seq, c.title, titled, c.kind, c.state, string(tr), c.transcript,
-		c.created.UnixMilli(), ended, c.tr.Activity, model, c.tr.LastSignal, signalAt, now.UnixMilli())
+		c.created.UnixMilli(), ended, c.organization, c.tr.Activity, model, c.tr.LastSignal, signalAt, now.UnixMilli())
 	return err
 }
 
@@ -181,24 +200,34 @@ func pruneSignals(tx *store.Tx) error {
 
 // readRecords reads every recorded session for the other modules, as
 // the core's session reader.
-func (m *Module) readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
+func (m *Module) readRecords(tx *store.Tx) ([]records.SessionRecord, error) {
 	rows, err := tx.Query(`SELECT id, local_id, address, folder, title, kind, state, transcript,
-		COALESCE(json_extract(track, '$.HandClaude'), ''), created, updated, ended FROM sessions`)
+		COALESCE(json_extract(track, '$.HandClaude'), ''), COALESCE(json_extract(track, '$.Mode'), ''), created, updated, ended,
+		organization, COALESCE(json_extract(track, '$.Ran'), ''), COALESCE(json_extract(track, '$.AtStop'), 0),
+		COALESCE(json_extract(track, '$.BackendGone'), 0) FROM sessions`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []core.SessionRecord
+	var out []records.SessionRecord
 	for rows.Next() {
-		var r core.SessionRecord
+		var r records.SessionRecord
 		var c, u, e int64
-		if err := rows.Scan(&r.ID, &r.LocalID, &r.Address, &r.Folder, &r.Title, &r.Kind, &r.State, &r.Transcript, &r.Claude, &c, &u, &e); err != nil {
+		var list string
+		if err := rows.Scan(&r.ID, &r.LocalID, &r.Address, &r.Folder, &r.Title, &r.Kind, &r.State, &r.Transcript, &r.Claude, &r.Mode, &c, &u, &e,
+			&r.Organization, &list, &r.OpenAtStop, &r.BackendGone); err != nil {
 			return nil, err
 		}
-		r.Active, r.Gone = r.State == stateActive, r.State == stateArchived || r.State == stateFolderRemoved
-		if _, runs := m.handPIDs[r.ID]; !runs {
+		if list != "" {
+			_ = json.Unmarshal([]byte(list), &r.Turns)
+		}
+		r.OpenAtStop = r.OpenAtStop || r.State == stateActive
+		r.BackendGone = r.BackendGone && r.State == stateEnded
+		r.Active, r.Gone = r.State == stateActive, r.State == stateArchived || r.State == stateFolderRemoved || r.BackendGone
+		if _, runs := m.handPIDs[r.ID]; !runs && !(r.Kind == kindBackground && r.Active) {
 			r.Claude = ""
 		}
+		r.NoProcess = m.noProcess(r.ID)
 		r.Created, r.Updated = time.UnixMilli(c).UTC(), time.UnixMilli(u).UTC()
 		if e != 0 {
 			r.Ended = time.UnixMilli(e).UTC()
@@ -210,21 +239,21 @@ func (m *Module) readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
 
 // readTalks reads a folder's sessions as conversations, as the core's reader
 // of them.
-func readTalks(tx *store.Tx, folder string) ([]core.Talk, error) {
+func readTalks(tx *store.Tx, folder string) ([]records.Talk, error) {
 	rows, err := tx.Query(`SELECT `+sessionColumns+` FROM sessions WHERE folder = ? AND state <> ?`, folder, stateFolderRemoved)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []core.Talk
+	var out []records.Talk
 	for rows.Next() {
 		cv, err := scanSession(rows)
 		if err != nil {
 			return nil, err
 		}
-		t := core.Talk{ID: cv.id, LocalID: cv.localID, Open: cv.state == stateActive && cv.kind == kindService,
-			Idle: cv.tr.Activity == Idle, Said: cv.tr.SaidAt, Prompted: cv.tr.prompted(), Started: cv.created, Mode: cv.tr.Mode,
-			Signalled: cv.tr.LastSignalAt, Ended: cv.endedAt, Archived: cv.state == stateArchived}
+		t := records.Talk{ID: cv.id, LocalID: cv.localID, Open: cv.state == stateActive && cv.kind != kindHand,
+			Idle: cv.tr.Activity == activity.Idle, Waits: cv.tr.Activity == activity.Waiting, Said: cv.tr.SaidAt, Prompted: cv.tr.Prompted(), Started: cv.created, Mode: cv.tr.Mode, Turns: cv.tr.Ran,
+			Signalled: cv.tr.LastSignalAt, Ended: cv.endedAt, Archived: cv.state == stateArchived || cv.gone()}
 		if cv.tr.AnsweredAt.After(t.Said) {
 			t.Said = cv.tr.AnsweredAt
 		}

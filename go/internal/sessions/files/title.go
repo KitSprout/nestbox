@@ -9,23 +9,25 @@ package files
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"os"
+
+	"nestbox/internal/claudetext"
 )
 
+// How much of a transcript a title read takes.
+//
+//nestbox:fixed sessions_title_read
 const (
-	// titleRead is how much of a transcript's head a title read takes when
-	// the end holds none.
-	titleRead = 2 << 20
-	// titleTail is how much of a transcript's end a title read takes:
-	// the newest title is well within it, unless very long records were
-	// written after it.
+	// titleTail is what it takes of the end: the newest title is well within
+	// it, unless very long records were written after it.
 	titleTail = 256 << 10
-	// titleLineMax is the longest line decoded as a title record, which is
-	// short.
-	titleLineMax = 64 << 10
+	// titleRead is what it takes of the head when the end holds none.
+	titleRead = 2 << 20
 )
+
+// titleLineMax is the longest line decoded as a title record, which is short.
+const titleLineMax = 64 << 10
 
 // TitleOf is the newest title the transcript at path records: read from
 // its end, else from its head. "" when the file cannot be read or records
@@ -58,26 +60,80 @@ func LatestTitle(path string) string {
 	return tailTitle(f)
 }
 
-func tailTitle(f *os.File) string {
+// End is where the transcript at path ends now; 0 when it cannot be read.
+func End(path string) int64 {
+	st, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return st.Size()
+}
+
+// GivenBefore looks in the transcript at path, from the offset on, for the first record of
+// the title gave, and tells the last title before it that a hook or the user gave and that
+// is not own. over says that the look is done: gave was found, or as much was written since
+// as a read of the head takes.
+func GivenBefore(path string, from int64, gave string, own func(string) bool) (title string, over bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	buf, err := io.ReadAll(io.NewSectionReader(f, from, titleRead))
+	if err != nil {
+		return "", false
+	}
+	full := len(buf) == titleRead
+	for len(buf) > 0 {
+		var line []byte
+		line, buf = cutLine(buf)
+		if len(line) > titleLineMax {
+			continue
+		}
+		t, ok := claudetext.ParseTitle(line)
+		switch {
+		case !ok || !t.Given:
+		case t.Text == gave:
+			return title, true
+		case !own(t.Text):
+			title = t.Text
+		}
+	}
+	return title, full
+}
+
+// cutLine is the first line of buf, and what follows it.
+func cutLine(buf []byte) (line, rest []byte) {
+	if i := bytes.IndexByte(buf, '\n'); i >= 0 {
+		return buf[:i], buf[i+1:]
+	}
+	return buf, nil
+}
+
+func tailTitle(f *os.File) string { return titleIn(tailOf(f)) }
+
+// tailOf is the whole lines among the last titleTail bytes of a file; nil when it cannot
+// be read.
+func tailOf(f *os.File) []byte {
 	st, err := f.Stat()
 	if err != nil {
-		return ""
+		return nil
 	}
 	start := max(0, st.Size()-titleTail)
 	buf := make([]byte, st.Size()-start)
 	n, err := f.ReadAt(buf, start)
 	if err != nil && err != io.EOF {
-		return ""
+		return nil
 	}
 	buf = buf[:n]
 	if start > 0 { // the first line is cut: drop it
 		i := bytes.IndexByte(buf, '\n')
 		if i < 0 {
-			return ""
+			return nil
 		}
 		buf = buf[i+1:]
 	}
-	return titleIn(buf)
+	return buf
 }
 
 // titleIn finds the title in a part of a transcript: a title the user or a
@@ -86,28 +142,16 @@ func tailTitle(f *os.File) string {
 func titleIn(buf []byte) string {
 	var custom, ai string
 	for len(buf) > 0 {
-		line := buf
-		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
-			line, buf = buf[:i], buf[i+1:]
-		} else {
-			buf = nil
-		}
-		if len(line) > titleLineMax || !bytes.Contains(line, []byte(`-title"`)) {
+		var line []byte
+		line, buf = cutLine(buf)
+		if len(line) > titleLineMax {
 			continue
 		}
-		var rec struct {
-			Type        string `json:"type"`
-			CustomTitle string `json:"customTitle"`
-			AITitle     string `json:"aiTitle"`
-		}
-		if json.Unmarshal(line, &rec) != nil {
-			continue
-		}
-		switch {
-		case rec.Type == "custom-title" && rec.CustomTitle != "":
-			custom = rec.CustomTitle
-		case rec.Type == "ai-title" && rec.AITitle != "":
-			ai = rec.AITitle
+		switch t, ok := claudetext.ParseTitle(line); {
+		case ok && t.Given:
+			custom = t.Text
+		case ok:
+			ai = t.Text
 		}
 	}
 	if custom != "" {

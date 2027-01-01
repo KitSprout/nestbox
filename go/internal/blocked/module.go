@@ -14,11 +14,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -26,7 +23,6 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/events"
 	"nestbox/internal/fsx"
-	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
 
@@ -39,6 +35,14 @@ const (
 // Module is the blocked module.
 type Module struct {
 	c core.Core
+	// held is what is kept; the rows are added up once, and followed from then on.
+	held held
+	// newest is the last item that was kept, which the total cap leaves.
+	newest string
+	// trimming: the oldest are being deleted for the total cap, capped of them so far;
+	// sweeping: a sweep of the items goes on.
+	trimming, sweeping bool
+	capped             int
 	// lastCap is when the event of the total cap was last recorded; zero
 	// before the first. It lives in memory: a restarted warden may record the
 	// event once more, which costs one more line of a record-only event.
@@ -70,8 +74,7 @@ func (m *Module) Start(c core.Core) error {
 	m.c = c
 	c.Handle(OpList, m.listOp)
 	c.Handle(OpRead, m.readOp)
-	c.Handle(OpDelete, m.deleteOp)
-	c.Changes().Register(change.Kind{Name: KindDelete, Content: deleteContent{}, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
+	c.Changes().Register(change.Kind{Name: KindDelete, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
 	c.Contribute(core.KeepPart(m.keep))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
@@ -126,8 +129,11 @@ func (m *Module) keep(r core.Refused) core.KeptRef {
 	return kept
 }
 
-// write stores one item: its file, then its row, then the total cap.
+// write stores one item: its file, then its row; the total cap follows.
 func (m *Module) write(tx *store.Tx, r core.Refused, at time.Time, content []byte, truncated bool) core.KeptRef {
+	if err := m.addUp(tx); err != nil {
+		return core.KeptRef{NotRecorded: notRecordedDB}
+	}
 	id, err := newID(tx)
 	if err != nil {
 		return core.KeptRef{NotRecorded: notRecordedDB}
@@ -149,99 +155,20 @@ func (m *Module) write(tx *store.Tx, r core.Refused, at time.Time, content []byt
 		_ = os.Remove(m.path(e))
 		return core.KeptRef{NotRecorded: notRecordedDB}
 	}
-	if err := m.enforceTotal(tx, id); err != nil {
-		m.c.Log().WarnErr("blocked.cap", logx.Code(err, notRecordedDB), "the total cap could not be applied")
-	}
+	tx.AfterCommit(func() {
+		m.held.count, m.held.bytes, m.newest = m.held.count+1, m.held.bytes+e.Bytes, id
+		m.trim()
+	})
 	return core.KeptRef{ID: id}
 }
 
-// enforceTotal deletes the oldest items other than keep while the files
-// together are over blocked.total_mb, and records the event of the cap at
-// most once per capEventInterval.
-func (m *Module) enforceTotal(tx *store.Tx, keep string) error {
-	cap := keyTotalMB.Get(m.c.Settings())
-	if cap.Off {
-		return nil
-	}
-	_, total, _, err := totals(tx)
-	if err != nil || total <= cap.V*bytesPerMB {
-		return err
-	}
-	rows, err := allRows(tx)
-	if err != nil {
-		return err
-	}
-	dropped := 0
-	for _, r := range rows {
-		if total <= cap.V*bytesPerMB {
-			break
-		}
-		if r.ID == keep {
-			continue
-		}
-		if err := m.remove(tx, r); err != nil {
-			return err
-		}
-		total -= r.Bytes
-		dropped++
-	}
-	now := m.c.Now()
-	if dropped > 0 && (m.lastCap.IsZero() || now.Sub(m.lastCap) >= capEventInterval) {
-		m.lastCap = now
-		m.c.Emit(codeCapReached, events.Occurrence{
-			Fields: map[string]string{"cap_mb": strconv.Itoa(cap.V), "dropped": strconv.Itoa(dropped)}})
-	}
-	return nil
-}
-
-// remove deletes an item's row and file; a file already gone is no error.
+// remove deletes an item's row and file.
 func (m *Module) remove(tx *store.Tx, r row) error {
 	if err := deleteRow(tx, r.ID); err != nil {
 		return err
 	}
-	if err := os.Remove(m.path(r)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		m.c.Log().WarnErr("blocked.remove", logx.Code(err, "file_remove"), "a kept file could not be deleted")
-	}
+	tx.AfterCommit(func() { m.gone([]dropped{{r.File, r.Bytes}}) })
 	return nil
-}
-
-// sweep deletes the items past blocked.retention, the rows whose file is
-// gone and the files no row names, in the pass of the sweep that sent the
-// notification.
-func (m *Module) sweep(data any) {
-	s, ok := data.(core.Sweep)
-	if !ok {
-		return
-	}
-	err := m.c.Tx(func(tx *store.Tx) error {
-		rows, err := allRows(tx)
-		if err != nil {
-			return err
-		}
-		ret := keyRetention.Get(m.c.Settings())
-		known := map[string]bool{}
-		for _, r := range rows {
-			_, statErr := os.Stat(m.path(r))
-			switch {
-			case !ret.Off && r.At.Before(s.At.Add(-ret.V)), errors.Is(statErr, os.ErrNotExist):
-				if err := m.remove(tx, r); err != nil {
-					return err
-				}
-			default:
-				known[r.File] = true
-			}
-		}
-		entries, _ := os.ReadDir(m.dir())
-		for _, e := range entries {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") && !known[e.Name()] {
-				_ = os.Remove(filepath.Join(m.dir(), e.Name()))
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		m.c.Log().WarnErr("blocked.sweep", logx.Code(err, "db_write"), "old kept content could not be deleted")
-	}
 }
 
 // readRefused records a read of kept content that came from where a read

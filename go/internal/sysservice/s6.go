@@ -52,13 +52,6 @@ func (s *s6) install(ctx context.Context, spec Spec) error {
 	return s.start(ctx)
 }
 
-func (s *s6) start(ctx context.Context) error {
-	if out, err := s.cfg.Run(ctx, "s6-svc", "-u", s.cfg.S6Dir); err != nil {
-		return fmt.Errorf("s6-svc -u %s: %v: %s", s.cfg.S6Dir, err, outText(out))
-	}
-	return nil
-}
-
 // running reports whether s6 has the longrun up and wanted up.
 func (s *s6) running(ctx context.Context) (bool, error) {
 	out, err := s.cfg.Run(ctx, "s6-svstat", "-o", "up,wantedup", s.cfg.S6Dir)
@@ -71,9 +64,14 @@ func (s *s6) running(ctx context.Context) (bool, error) {
 	return strings.Join(strings.Fields(string(out)), " ") == "true true", nil
 }
 
-func (s *s6) restart(ctx context.Context) error {
-	if out, err := s.cfg.Run(ctx, "s6-svc", "-r", s.cfg.S6Dir); err != nil {
-		return fmt.Errorf("s6-svc -r %s: %v: %s", s.cfg.S6Dir, err, outText(out))
+func (s *s6) restart(ctx context.Context) error { return s.svc(ctx, "-r") }
+func (s *s6) stop(ctx context.Context) error    { return s.svc(ctx, "-d") }
+func (s *s6) start(ctx context.Context) error   { return s.svc(ctx, "-u") }
+
+// svc sends the longrun one of s6-svc's requests.
+func (s *s6) svc(ctx context.Context, request string) error {
+	if out, err := s.cfg.Run(ctx, "s6-svc", request, s.cfg.S6Dir); err != nil {
+		return failed("s6-svc "+request+" "+s.cfg.S6Dir, out, err)
 	}
 	return nil
 }
@@ -82,7 +80,7 @@ func (s *s6) restart(ctx context.Context) error {
 func (s *s6) restartApart(ctx context.Context) error { return s.restart(ctx) }
 
 // reload has nothing to do: the run script reads the file when it starts.
-func (s *s6) reload(context.Context) error { return nil }
+func (s *s6) reload(context.Context, bool) error { return nil }
 
 func (s *s6) remove(ctx context.Context) error {
 	_, _ = s.cfg.Run(ctx, "s6-svc", "-d", s.cfg.S6Dir)
@@ -98,3 +96,5 @@ func (s *s6) definition() (string, string) { return filepath.Base(s.cfg.S6Dir), 
 
 // loadedFrom: one container holds one install.
 func (s *s6) loadedFrom(context.Context) (string, error) { return "", nil }
+
+func (s *s6) bootTodo() string { return "" }

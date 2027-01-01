@@ -37,7 +37,7 @@ func TestTheExampleOfTheMessagesRunsAScriptAndAnswersTheSession(t *testing.T) {
 	// From the row that adds up to the folders it sends to; the entry is the
 	// first of them, web the second. Then its messages come in at the next
 	// turn.
-	m.termAnswer = strings.Repeat(menuUp, 4) + "\r" + menuDown + " \r" + menuDown + "\r" + menuDown + "\r" + strings.Repeat(menuDown, 3) + "\r"
+	m.termAnswer = strings.Repeat(menuUp, 4) + "\r" + menuDown + " \r" + menuDown + "\r" + menuDown + "\r" + strings.Repeat(menuDown, 4) + "\r"
 	out, code := m.onTerminal("extensions", "add", dir)
 	m.termAnswer = ""
 	if code != 0 || !strings.Contains(out, "jobs was added") {
@@ -48,12 +48,12 @@ func TestTheExampleOfTheMessagesRunsAScriptAndAnswersTheSession(t *testing.T) {
 	ask1 := func(body string) string {
 		t.Helper()
 		text, isErr := toolText(t, ask(t, session, pids["web"], fmt.Sprintf("web-send-%d", dropSeq.Add(1)),
-			call(1, "send", map[string]any{"to": "extension:jobs", "body": body}))[1])
+			call(1, "inbox_send", map[string]any{"to": "extension:jobs", "text": body}))[1])
 		if isErr {
 			t.Fatalf("send: %s", text)
 		}
 		id := reMsg.FindString(text)
-		if !within(commandTime, func() bool { return m.inboxState(id) == "done" }) {
+		if !within(commandTime, func() bool { return m.inboxState(id) == "answered" }) {
 			t.Fatalf("the message is %s\n%s", m.inboxState(id), m.logLines("inbox.handover"))
 		}
 		return hookAs(t, session, pids["web"], "UserPromptSubmit", "local-web")
@@ -68,7 +68,7 @@ func TestTheExampleOfTheMessagesRunsAScriptAndAnswersTheSession(t *testing.T) {
 		t.Errorf("the script ran %q %v", b, err)
 	}
 
-	if r := m.command("api", "send", "--from", "jobs", "--text", "Backup failed: the disk is full"); r.code != 0 {
+	if r := m.command("api", "send", "--extension", "jobs", "--to", "web/1", "--text", "Backup failed: the disk is full"); r.code != 0 {
 		t.Fatalf("api send: %s", r)
 	}
 	if in := hookAs(t, session, pids["web"], "UserPromptSubmit", "local-web"); !strings.Contains(in, "Backup failed: the disk is full") {

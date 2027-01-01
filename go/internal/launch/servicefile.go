@@ -7,10 +7,15 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"sort"
+	"strings"
+	"time"
 
+	"nestbox/internal/api"
+	"nestbox/internal/ccsettings"
+	"nestbox/internal/core/hooktext"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 // fileInput is what a service's settings file is made from. Nothing else
@@ -22,20 +27,23 @@ type fileInput struct {
 	block   map[string]string // nestbox's variables, for the env block
 	protect bool              // protect.files
 	bypass  bool              // the start mode is bypassPermissions
-	accept  bool              // lines from outside are let in, for nestbox's question
+	accept  bool              // lines from outside are let in, for those of nestbox's
+	below   string            // nestbox's executable, where something is shown below an answer; "" for nothing
 }
 
 // buildServiceFile is the service settings file's content: nestbox's plugin
-// and hooks on (above the folder's and the user's files, so they cannot turn
-// either off), an allow rule for each of nestbox's tools that needs no
+// and hooks on and the plugin of sessions opened by hand off (above the
+// folder's and the user's files, so they cannot change either), an allow rule for each of nestbox's tools that needs no
 // confirmation, nestbox's variables, the file protections while on, and the
-// skip of the warning prompt while the start mode is bypassPermissions, there
-// also the setting that lets nestbox's question in while it is wanted. The
+// skip of the warning prompt while the start mode is bypassPermissions, and the
+// setting that lets nestbox's own line in while an item writes one. The one hook
+// it registers itself is that for each text of Claude's, only while a notice
+// stands below an answer: every other is the plugin's. The
 // keys are sorted, so the same inputs give the same bytes.
 func buildServiceFile(in fileInput) []byte {
 	doc := map[string]any{
 		"disableAllHooks": false,
-		"enabledPlugins":  map[string]any{pluginID: true},
+		"enabledPlugins":  map[string]any{pluginID: true, ccsettings.HandPluginID: false},
 	}
 	perms := map[string]any{"allow": allowRules(in.tools)}
 	if in.protect {
@@ -50,6 +58,11 @@ func buildServiceFile(in fileInput) []byte {
 	}
 	if in.accept {
 		doc[inboundKey] = inboundAccept
+	}
+	if in.below != "" {
+		doc["hooks"] = map[string]any{decl.HookMessageDisplay: []any{map[string]any{"hooks": []any{map[string]any{
+			"type": "command", "command": hooktext.Shell, "args": hooktext.EntryArgs(in.below, decl.HookMessageDisplay),
+			"timeout": int(api.DisplayHookWait / time.Second)}}}}}
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -71,7 +84,7 @@ func allowRules(tools []decl.Tool) []string {
 	}
 	// One rule for the tools of every extension, so that adding one changes no
 	// settings file: whether an action may run, nestbox checks at each call.
-	out = append(out, toolPrefix+extension.ToolPrefix+"*")
+	out = append(out, toolPrefix+manifest.ToolPrefix+"*")
 	sort.Strings(out)
 	return out
 }
@@ -84,13 +97,18 @@ func allowRules(tools []decl.Tool) []string {
 func denyRules(l layout.Layout) []string {
 	return []string{
 		"Read(" + absolute(filepath.Join(l.ConfigDir, credentialsFile)) + ")",
-		"Read(" + absolute(filepath.Join(l.Secrets(), "**")) + ")",
-		"Edit(" + absolute(filepath.Join(l.Data, "**")) + ")",
+		"Read(" + absolute(l.Secrets()) + "/**)",
+		"Edit(" + absolute(l.Data) + "/**)",
 	}
 }
 
-// absolute writes an absolute path as a permission rule does.
-func absolute(p string) string { return "/" + filepath.Clean(p) }
+// absolute writes an absolute path as a permission rule does, whose pattern has the
+// syntax of a .gitignore file: a sign of it in the name of a folder is escaped. A
+// rule with a bare bracket was seen to deny nothing, and with the bracket escaped to
+// hold (Claude Code 2.1.358); the other signs follow from the syntax.
+func absolute(p string) string { return "/" + patternSigns.Replace(filepath.Clean(p)) }
+
+var patternSigns = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "*", `\*`, "?", `\?`)
 
 // digest is a short name of a file's content, for the spec.
 func digest(b []byte) string {

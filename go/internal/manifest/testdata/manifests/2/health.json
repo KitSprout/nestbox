@@ -1,0 +1,8 @@
+{
+  "interface": 2,
+  "name": "share",
+  "version": "1.0.0",
+  "brief": "put files on a share",
+  "commands": [{ "name": "put", "kind": "action", "brief": "put a file on the share", "run": ["./src/share.sh", "put"] }],
+  "health": { "run": ["./src/share.sh", "health"], "timeout": "10s" }
+}

@@ -45,7 +45,8 @@ func TestTheEntryIsStartedAsAFullClaudeCodeAndNothingIsTakenAwayFromIt(t *testin
 				t.Errorf("%s: the settings file holds %q", folder, k)
 			}
 		}
-		if len(doc["enabledPlugins"].(map[string]any)) != 1 {
+		// No plugin of the user's is turned off, but nestbox's own for sessions opened by hand.
+		if p := doc["enabledPlugins"].(map[string]any); len(p) != 2 || p["nestbox@inline"] != true || p["nestbox@nestbox-local"] != false {
 			t.Errorf("%s: plugins %v", folder, doc["enabledPlugins"])
 		}
 		for _, r := range w.denyRules(folder) {

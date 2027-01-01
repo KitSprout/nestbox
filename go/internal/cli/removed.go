@@ -14,8 +14,13 @@ type Removed struct {
 	// Words are the command words the old form starts with.
 	Words []string
 	// Flag, when set, makes the old form the words plus this option
-	// (update --now); the command named by Words alone still exists.
+	// (backup --now); the command named by Words alone still exists.
 	Flag string
+	// Anywhere says that the option makes it the old form after the arguments too.
+	Anywhere bool
+	// Valued are options of the command that take the next word as their value, which is
+	// then no old option.
+	Valued []string
 	// Arg, when set, makes the old form the command with a positional
 	// argument, which the command no longer takes (logs <name>).
 	Arg bool
@@ -31,15 +36,29 @@ var removedForms = []Removed{
 	{Words: []string{"settings", "show"}, Now: "nestbox settings [--folder <name>]"},
 	{Words: []string{"settings"}, Flag: "keys", Now: "nestbox settings keys"},
 	{Words: []string{"set"}, Now: "nestbox settings set <key> <value>"},
-	{Words: []string{"claude-set"}, Now: "nestbox settings claude-set <target> <key path> <operation>"},
-	{Words: []string{"update"}, Flag: "now", Now: "nestbox update run"},
+	{Words: []string{"claude-set"}, Now: claudeSet},
+	{Words: []string{"settings", "claude-set"}, Now: claudeSet},
+	{Words: []string{"settings", "set"}, Flag: "user", Anywhere: true, Valued: setValued, Now: "nestbox settings set --claude user <key path> <operation>"},
+	{Words: []string{"settings", "set"}, Flag: "entry", Anywhere: true, Valued: setValued, Now: "nestbox settings set --claude entry <key path> <operation>"},
+	{Words: []string{"settings", "set"}, Flag: "shared", Anywhere: true, Valued: setValued, Now: "nestbox settings set --claude shared --folder <name> <key path> <operation>"},
+	{Words: []string{"update", "run"}, Now: "nestbox update"},
+	{Words: []string{"update"}, Flag: "now", Now: "nestbox update"},
 	{Words: []string{"update"}, Flag: "mode", Now: "nestbox settings set update.claude auto|off"},
 	{Words: []string{"backup"}, Flag: "now", Now: "nestbox backup run"},
 	{Words: []string{"restore"}, Now: "nestbox backup restore <address-or-id> | --folder <name> [--to <path>]"},
 	{Words: []string{"login", "status"}, Now: "nestbox login"},
 	{Words: []string{"context"}, Now: "nestbox sessions <address-or-id>"},
+	{Words: []string{"api", "send"}, Flag: "id", Anywhere: true, Valued: sendValued, Now: "nestbox api send --extension <name> --source-msg-id <own-id>"},
+	{Words: []string{"api", "send"}, Flag: "expires", Anywhere: true, Valued: sendValued, Now: "nestbox api send --extension <name> --expires-at <time>"},
 	{Words: []string{"logs"}, Arg: true, Now: "nestbox logs --folder <name>"},
 }
+
+// claudeSet is how one setting of Claude Code's is written.
+const claudeSet = "nestbox settings set --claude user|entry|local|shared [--folder <name>] <key path> <operation>"
+
+var setValued = []string{"--claude", "--folder", "--add", "--drop"}
+
+var sendValued = []string{"--text", "--title", "--to", "--reply-to", "--label", "--from", "--group", "--extension"}
 
 // RemovedForms gives the table, for a test that every new form exists.
 func RemovedForms() []Removed { return append([]Removed(nil), removedForms...) }
@@ -59,10 +78,17 @@ func movedTo(args []string) (Removed, bool) {
 		if f.Flag == "" {
 			return f, true
 		}
-		if words != len(f.Words) {
-			continue // update run --now is not the old form
+		if words != len(f.Words) && !f.Anywhere {
+			continue // the option of another command
 		}
-		for _, a := range args[words:] {
+		rest := args[len(f.Words):]
+		for i, a := range rest {
+			if a == "--" {
+				break
+			}
+			if i > 0 && slices.Contains(f.Valued, rest[i-1]) {
+				continue
+			}
 			if a == "--"+f.Flag || strings.HasPrefix(a, "--"+f.Flag+"=") {
 				return f, true
 			}

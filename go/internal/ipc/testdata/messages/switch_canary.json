@@ -1,0 +1,11 @@
+{
+  "v": 2,
+  "type": "switch_canary",
+  "id": "w13",
+  "canary": {
+    "folder": "notes",
+    "ok": false,
+    "claude_ok": true,
+    "reason": "not_online"
+  }
+}

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
@@ -27,55 +29,102 @@ import (
 
 // TestMain lets this test binary run as a keeper when it is started the way
 // the system service definition starts nestbox, "<exe> keeper", with helperKeeperEnv
-// set (runHelperKeeper): the keeper's trial of a new keeper replaces the
-// keeper process by exec, so those tests run the keeper as a child process.
-// A process with helperKeeperEnv set but other arguments (a keeper that
-// executed a new keeper wrongly) exits at once: it must never run the test
-// suite itself, whose services would outlive it.
+// set (runHelperKeeper): a switch of versions replaces the
+// keeper process by exec, so its tests run the keeper as a child process.
+// A test only ever starts this binary by a link named nestbox, and a process
+// named so has a role or exits at once (runPlaced): it must never run the test
+// suite itself, which would start the next one.
 //
-// The test binary is the first known-good warden and the keeper on trial (as
+// The test binary is the known-good warden and the new version's keeper (as
 // hard links, keptLinks), and the keeper refuses an executable writable by group or
 // others: its mode is set here, so a umask of 002 at build time does not make
-// the trials fail.
-//
-// Started as `<exe> switch <command> ...` it is the target of a switch
-// (switchStandIn).
+// the switches fail.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == "switch" {
-		os.Exit(switchStandIn())
+	if isPlaced() {
+		os.Exit(runPlaced())
 	}
-	placedWarden()
-	if os.Getenv(helperKeeperEnv) != "" {
-		if len(os.Args) == 2 && os.Args[1] == "keeper" {
-			os.Exit(runHelperKeeper())
-		}
-		fmt.Fprintf(os.Stderr, "helper keeper started with %q, not \"keeper\": not running the tests\n", os.Args[1:])
-		os.Exit(3)
-	}
-	if os.Getenv("NESTBOX_HELPER_RELAY") == "" {
-		if fi, err := os.Stat(os.Args[0]); err == nil && fi.Mode().Perm()&0o022 != 0 {
-			if err := os.Chmod(os.Args[0], fi.Mode().Perm()&^0o022); err != nil {
-				fmt.Fprintf(os.Stderr, "making the test binary writable by its owner only: %v\n", err)
-				os.Exit(2)
-			}
-		}
-		// Made before any test runs: from here on only links start it.
-		if _, err := selfLinkPath(); err != nil {
-			fmt.Fprintf(os.Stderr, "linking the test binary: %v\n", err)
+	if fi, err := os.Stat(os.Args[0]); err == nil && fi.Mode().Perm()&0o022 != 0 {
+		if err := os.Chmod(os.Args[0], fi.Mode().Perm()&^0o022); err != nil {
+			fmt.Fprintf(os.Stderr, "making the test binary writable by its owner only: %v\n", err)
 			os.Exit(2)
 		}
 	}
+	// Made before any test runs: from here on only links start it.
+	if _, err := selfLinkPath(); err != nil {
+		fmt.Fprintf(os.Stderr, "linking the test binary: %v\n", err)
+		os.Exit(2)
+	}
+	keepGivenFiles()
 	limitParallel()
 	code := m.Run()
 	removeKeptLayouts()
 	os.Exit(code)
 }
 
+// keepGivenFiles has no program that a test starts inherit what this process was given
+// open beside its three files: whoever runs the tests, a build host's runner for one,
+// can have left a file open to them, and the tests judge what the keeper leaves open.
+func keepGivenFiles() {
+	fds, err := os.ReadDir("/dev/fd")
+	if err != nil {
+		return
+	}
+	for _, f := range fds {
+		if fd, err := strconv.Atoi(f.Name()); err == nil && fd > 2 {
+			syscall.CloseOnExec(fd)
+		}
+	}
+}
+
+// isPlaced says whether this process was started by a link that a test placed,
+// by the name it was called by or by the file it runs.
+func isPlaced() bool {
+	exe, _ := os.Executable()
+	return filepath.Base(os.Args[0]) == "nestbox" || filepath.Base(exe) == "nestbox"
+}
+
+// runPlaced is a process that a test started, in the role its arguments and its
+// environment give it: the relay as a warden, the helper keeper, or another
+// version's `nestbox switch`. With any others it says what they were and exits
+// with status 3. It ends when the test that started it is gone.
+func runPlaced() int {
+	endWithParent()
+	placedWarden()
+	args := os.Args[1:]
+	switch {
+	case slices.Equal(args, []string{relayArg}) && os.Getenv("NESTBOX_HELPER_RELAY") != "":
+		runRelay()
+		return 0
+	case slices.Equal(args, []string{"keeper"}) && os.Getenv(helperKeeperEnv) != "":
+		return runHelperKeeper()
+	case len(args) > 0 && args[0] == "switch":
+		return standIn()
+	}
+	fmt.Fprintf(os.Stderr, "%s was started with the arguments %q and no role in its environment: not running the tests\n", os.Args[0], args)
+	return 3
+}
+
+// endWithParent ends this process once the one that started it is gone, which a
+// test binary that was killed or timed out is: a keeper first stops what it
+// runs. A keeper that replaces its program keeps its parent.
+func endWithParent() {
+	const look, grace = 200 * time.Millisecond, 10 * time.Second
+	parent := os.Getppid()
+	go func() {
+		for parent > 1 && os.Getppid() == parent {
+			sleepOS(realClock, look)
+		}
+		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		sleepOS(realClock, grace)
+		os.Exit(4)
+	}()
+}
+
 // testParallel is how many of these tests run at once unless -test.parallel
 // says otherwise. They mostly wait for processes, but each starts many, and
 // the other packages' tests run on the same host at the same time: more at
 // once makes this package little faster and the others slower.
-const testParallel = 4
+const testParallel = 6
 
 func limitParallel() {
 	flag.Parse()
@@ -91,8 +140,7 @@ func limitParallel() {
 // so macOS, which checks a newly written executable at its first run, has
 // nothing new to check). The run's own link (selfLink) is named nestbox too:
 // with no mode file beside it, it goes on as the relay or the helper keeper. It notes each start in launches beside it, then does
-// what the mode file beside it says: "hang" ignores SIGTERM and never
-// connects, "exit" exits at once (status 7); anything else goes on as the
+// what the mode file beside it says: "exit" exits at once (status 7); anything else goes on as the
 // test relay or the helper keeper, as the arguments say.
 func placedWarden() {
 	if filepath.Base(os.Args[0]) != "nestbox" {
@@ -101,40 +149,34 @@ func placedWarden() {
 	d := filepath.Dir(os.Args[0])
 	mode, _ := os.ReadFile(filepath.Join(d, "mode"))
 	m := strings.TrimSpace(string(mode))
-	if m == "hang" {
-		// The start is noted only once SIGTERM is ignored, so a noted start
-		// can be signalled at once.
-		signal.Ignore(syscall.SIGTERM)
-	}
 	if f, err := os.OpenFile(filepath.Join(d, "launches"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
 		fmt.Fprintln(f, filepath.Base(d))
 		f.Close()
 	}
-	switch m {
-	case "hang":
-		for {
-			<-realClock.NewTimer(time.Hour).C()
-		}
-	case "exit":
+	if m == "exit" {
 		os.Exit(7)
 	}
 }
 
 const helperKeeperEnv = "NESTBOX_HELPER_KEEPER"
 
+// relayArg is the one argument a keeper starts the test's relay with, its
+// warden; TestHelperRelay is that relay's place among the tests.
+const relayArg = "-test.run=^TestHelperRelay$"
+
 // helperKeeperConf is a child keeper's setup, as JSON in helperKeeperEnv. The
 // keeper's exec keeps its environment, so a new keeper is set up the same way.
 type helperKeeperConf struct {
 	Data, Entry, Home, ConfigDir string
-	Relay                        string  // the test's relay socket, for the warden (TestHelperRelay)
-	Version                      string  // the keeper's version, unless its path names one (versionOfPath)
-	Scale                        float64 // Config.TimerScale
-	Starts                       string  // each keeper start appends "<pid> <version>" here
+	Relay                        string // the test's relay socket, for the warden (TestHelperRelay)
+	Version                      string // the keeper's version, unless its path names one (versionOfPath)
+	Clock                        string // the file that moves its clock (steeredClock); "" for the real one
+	Starts                       string // each keeper start appends "<pid> <version>" here
 }
 
 // runHelperKeeper is the keeper role (its own executable as the warden, Run
 // until SIGTERM or SIGINT, exit 1 on an error), with the test relay as the
-// warden, the real clock and its records in keeper.jsonl.
+// warden, the clock that its setup names and its records in keeper.jsonl.
 func runHelperKeeper() int {
 	var c helperKeeperConf
 	if err := json.Unmarshal([]byte(os.Getenv(helperKeeperEnv)), &c); err != nil {
@@ -163,9 +205,13 @@ func runHelperKeeper() int {
 	defer sink.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	err = Run(ctx, Config{Layout: l, Clock: clock.Real(), WardenExe: exe, WardenArgs: []string{"-test.run=^TestHelperRelay$"},
+	clk := realClock
+	if c.Clock != "" {
+		clk = steeredClock(c.Clock)
+	}
+	err = Run(ctx, Config{Layout: l, Clock: clk, WardenExe: exe, WardenArgs: []string{relayArg},
 		WardenEnv: []string{"NESTBOX_HELPER_RELAY=" + c.Relay, "HOME=" + c.Home, "PATH=/usr/bin:/bin", raceEnv},
-		Version:   ver, Log: logx.New(sink, clock.Real(), nil, "keeper"), TimerScale: c.Scale})
+		Version:   ver, Log: logx.New(sink, clock.Real(), nil, "keeper")})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "helper keeper: %v\n", err)
 		return 1
@@ -294,12 +340,23 @@ func (s *systemService) stop() error {
 		case <-r.done:
 		default:
 			_ = r.cmd.Process.Signal(syscall.SIGTERM)
-			select {
-			case <-r.done:
-			case <-within(patience):
-				s.t.Error("the keeper did not stop in time; killing its group")
-				_ = syscall.Kill(-r.cmd.Process.Pid, syscall.SIGKILL)
-				<-r.done
+			deadline := within(patience)
+		wait:
+			for {
+				select {
+				case <-r.done:
+					break wait
+				case <-within(100 * time.Millisecond):
+					// Its shutdown grace runs on the clock that stands still (harness.stop).
+					if err := moveClock(s.l, keeperShutdownGrace); err != nil {
+						s.t.Error(err)
+					}
+				case <-deadline:
+					s.t.Error("the keeper did not stop in time; killing its group")
+					_ = syscall.Kill(-r.cmd.Process.Pid, syscall.SIGKILL)
+					<-r.done
+					break wait
+				}
 			}
 			err = r.err
 		}
@@ -321,42 +378,75 @@ func exitCode(err error) int {
 	return 0
 }
 
-// childScale is the child keepers' timer scale: a new keeper's ten minutes to
-// become healthy are 6 s and its watchdog's five minutes 3 s (a test answers a
-// new keeper's first health at once, inside that), and the warden wait is
-// short, so the services start from the state file soon after a keeper starts
-// when the test sends no desired state. At load 28 a new keeper took 0.89 s
-// from its start to its warden's hello, so a watchdog of 0.9 s ended it before
-// the test's first health reached it.
-const childScale = 0.01
+// steeredClock is a child keeper's clock. It stands still, so that no wait of the keeper ends
+// because the test, which plays its warden, or the host is slow; it goes on by what the test
+// passes (harness.pass), a second for each byte of the file at path. The keeper that takes the
+// place of this one starts where this one stands, or later. Only a wait of up to shortWait, for
+// a lock or a busy file to be tried again, ends by itself.
+func steeredClock(path string) clock.Clock {
+	passed := func() time.Duration {
+		fi, err := os.Stat(path)
+		if err != nil {
+			return 0
+		}
+		return time.Duration(fi.Size()) * time.Second
+	}
+	before := passed()
+	clk := clocktest.New(realClock.Now().Add(before))
+	go func() {
+		for {
+			sleepOS(realClock, time.Millisecond)
+			if next, ok := clk.Next(); ok && next.Sub(clk.Now()) <= shortWait {
+				clk.AdvanceTo(next)
+			}
+			if now := passed(); now > before {
+				clk.Advance(now - before)
+				before = now
+			}
+		}
+	}()
+	return clk
+}
+
+const shortWait = 100 * time.Millisecond
+
+// clockFile moves the clocks of the child keepers on l.
+func clockFile(l layout.Layout) string { return filepath.Join(l.Home, "clock") }
+
+// pass moves the clock of the child keeper by d, whole seconds.
+func (h *harness) pass(d time.Duration) {
+	h.t.Helper()
+	if err := moveClock(h.layout, d); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func moveClock(l layout.Layout, d time.Duration) error {
+	f, err := os.OpenFile(clockFile(l), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(make([]byte, d/time.Second))
+	return errors.Join(err, f.Close())
+}
 
 // startChildHarness runs the keeper as a child process, started by a system service
 // stand-in through bin/nestbox, a link to this test binary: the known-good
-// keeper, version harnessVersion, or the one the test has made. The test plays its warden through the relay,
-// as with startHarness; the harness has no fake clock (the child keeper runs
-// on the real clock, its waits scaled) and reads the keeper's records from its
-// log file.
+// keeper, version harnessVersion. The test plays its warden through the relay,
+// as with startHarness; the harness has no fake clock of its own (the child keeper's
+// goes on by pass) and reads the keeper's records from its log file.
 func startChildHarness(t *testing.T, l layout.Layout) (*harness, *systemService) {
-	t.Helper()
-	return startChildHarnessScaled(t, l, childScale)
-}
-
-// startChildHarnessScaled is startChildHarness with the child keepers' timer
-// scale given.
-func startChildHarnessScaled(t *testing.T, l layout.Layout, scale float64) (*harness, *systemService) {
 	t.Helper()
 	h := newHarness(t, l)
 	h.records = func() []logx.Record { return readLogFile(l.KeeperLog()) }
 	if err := os.MkdirAll(filepath.Dir(l.Bin()), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(l.Bin()); err != nil { // unless the test has placed its own
-		if err := os.Symlink(selfLink(t), l.Bin()); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Symlink(selfLink(t), l.Bin()); err != nil {
+		t.Fatal(err)
 	}
 	b, err := json.Marshal(helperKeeperConf{Data: l.Data, Entry: l.Entry, Home: l.Home, ConfigDir: l.ConfigDir, Relay: h.ln.Addr().String(),
-		Version: harnessVersion, Scale: scale, Starts: keeperStartsFile(l)})
+		Version: harnessVersion, Clock: clockFile(l), Starts: keeperStartsFile(l)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,26 +486,4 @@ func keeperStarts(t *testing.T, l layout.Layout) []string {
 		t.Fatal(err)
 	}
 	return strings.Split(strings.TrimSpace(string(b)), "\n")
-}
-
-// linkKeeper places this test binary as a new keeper's executable at
-// versions/nestbox/<ver>/nestbox, as a hard link (keptLinks; a copy where the
-// two are on different file systems); run as "<it> keeper" it is a keeper of
-// version ver (runHelperKeeper). A link, not a copy: macOS checks a newly
-// written executable at its first run, which can take seconds.
-func linkKeeper(t *testing.T, l layout.Layout, ver string) string {
-	t.Helper()
-	p := l.NestboxExe(ver)
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := linkTestBinary(p); err == nil {
-		return p
-	}
-	b, err := os.ReadFile(os.Args[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeExecutable(t, p, b, 0o700)
-	return p
 }

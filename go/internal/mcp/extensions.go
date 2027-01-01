@@ -5,110 +5,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
-	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/extension"
+	"nestbox/internal/extrun"
+	"nestbox/internal/manifest"
 )
 
-// extensionsRecheck is how often the tool process looks whether the
-// installed extensions, and so its tools, have changed.
-const extensionsRecheck = 5 * time.Second
-
-// Reason codes of an extension's tool call, for the trace.
-const (
-	codeExtensionFailed = "extension_failed"
-	codeExtensionBroken = "extension_unusable"
-)
-
-// extensionTools are the tools of the installed extensions as they are now.
-// What a program needs of the host is not looked at: a tool whose extension
-// cannot run says why when it is called.
-func (s *server) extensionTools() []extension.Tool {
-	var out []extension.Tool
-	for _, x := range s.installed() {
-		out = append(out, x.Tools()...)
-	}
-	return out
-}
-
-func (s *server) installed() []*extension.Installed {
-	host := extension.ThisHost(s.env.Version)
-	host.LookPath = func(name string) (string, error) { return name, nil }
-	return extension.List(s.env.Layout, host)
-}
-
-// sendTool is the tool that sends a message, whose description names the
-// extensions that take messages.
-const sendTool = "send"
-
-// receivers is what the send tool's description says of the extensions that
-// take messages; "" when none does.
-func receivers(list []*extension.Installed) string {
-	var out []string
-	for _, x := range list {
-		if x.Manifest == nil || !extension.Takes(x.Record.Sending().Subscribe, extension.TakesMessage) {
-			continue
-		}
-		if from := x.Record.Sending().From; from.All || len(from.Folders) > 0 {
-			out = append(out, fmt.Sprintf("%s (%s)", extension.Address(x.Name), x.Manifest.Brief))
-		}
-	}
-	if len(out) == 0 {
-		return ""
-	}
-	return " Extensions that take messages, as to: " + strings.Join(out, "; ") + "."
-}
-
-// list is the tools as tools/list shows them now, and its form to compare
-// with the next.
-func (s *server) list() ([]listed, string) {
-	var ext []extension.Tool
-	list := s.installed()
-	for _, x := range list {
-		ext = append(ext, x.Tools()...)
-	}
-	to := receivers(list)
-	b, _ := json.Marshal(ext)
-	out := slices.Clone(s.tools)
-	for i := range out {
-		if out[i].Name == sendTool {
-			out[i].Description += to
-		}
-	}
-	for _, t := range ext {
-		out = append(out, listed{Name: t.Name, Description: t.Description, InputSchema: t.Schema})
-	}
-	return out, string(b) + to
-}
-
-// watch tells Claude Code when the extensions' tools change, so that an open
-// session takes up an extension that was added and loses one that was removed.
-func (s *server) watch(ctx context.Context) {
-	defer func() { // a panic here would end the whole server
-		if r := recover(); r != nil {
-			fmt.Fprintf(s.errw, "nestbox mcp: internal error: %v\n", r)
-		}
-	}()
-	_, last := s.list()
-	t := s.env.Clock.NewTicker(extensionsRecheck)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C():
-			if _, now := s.list(); now != last {
-				last = now
-				s.outMu.Lock()
-				_, _ = s.env.Stdout.Write([]byte(`{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}` + "\n"))
-				s.outMu.Unlock()
-			}
-		}
-	}
-}
+// codeExtensionFailed is the reason code of an extension's program that failed, for
+// the trace.
+const codeExtensionFailed = extrun.CodeFailed
 
 // begin gives an extension's call a context of its own, which ends when
 // Claude Code cancels the call or the session ends.
@@ -154,60 +60,44 @@ func (s *server) endAll() {
 	}
 }
 
-// callExtension runs the extension's command a tool stands for and answers
-// as its --json does. A query runs whatever the warden says; an action only
-// where the user let this session's folder run it.
-func (s *server) callExtension(ctx context.Context, cid, tool string, args json.RawMessage) result {
-	var found extension.Tool
-	for _, t := range s.extensionTools() {
-		if t.Name == tool {
-			found = t
-		}
-	}
-	x, err := extension.Open(s.env.Layout, extension.ThisHost(s.env.Version), found.Extension)
-	if found.Name == "" || err != nil {
-		return failed(api.CodeNotFound, fmt.Sprintf("There is no tool %q: the extension it belonged to was removed or changed.", tool))
-	}
-	name := fmt.Sprintf("'nestbox %s %s'", x.Name, found.Command)
-	if x.Problem != "" {
-		text := fmt.Sprintf("%s cannot be used: %s", x.Name, x.Problem)
-		if x.Fix != "" {
-			text += "; " + x.Fix + " in a terminal on the host"
-		}
-		return failed(codeExtensionBroken, text+".")
-	}
-	c, _ := x.Manifest.Command(found.Command)
-	dir, _ := os.Getwd()
-	flags, words, err := c.FromJSON(args)
-	var values extension.Values
-	if err == nil {
-		at := extension.Places{Dir: dir, Home: s.env.Layout.Home, Now: s.env.Clock.Now()}
-		if _, ok := flags["folder"]; ok && s.env.Folders != nil {
-			at.Folders = append([]string{}, s.env.Folders()...)
-		}
-		values, err = c.Bind(flags, words, at)
-	}
-	if err != nil {
-		return failed(api.CodeBadArgs, fmt.Sprintf("%s: %v.", name, err))
-	}
+// commandOf is the extension and its command that a tool stands for, by the tool's
+// name: an extension's has no underscore, and a command's words have none either.
+func commandOf(tool string) (name, command string) {
+	name, command, _ = strings.Cut(strings.TrimPrefix(tool, manifest.ToolPrefix), "_")
+	return name, strings.ReplaceAll(command, "_", " ")
+}
 
-	var who extension.CallerReply
-	asked := s.relay.ask(ctx, extension.OpCaller, cid, extension.CallerArgs{Extension: x.Name, Command: c.Name}, &who)
-	if c.Kind != extension.Query {
-		if asked.isError {
-			return asked
-		}
-		if !who.Allowed {
-			return failed(api.CodeNotAllowed, extension.NotAllowed(x.Name, c.Name)+".")
-		}
+// callExtension runs the extension's command a tool stands for and answers
+// as its --json does. The warden says whether the session may run it and what is
+// run; while it does not answer nothing is.
+func (s *server) callExtension(ctx context.Context, cid, tool string, args json.RawMessage) result {
+	x, command := commandOf(tool)
+	name := fmt.Sprintf("'nestbox %s %s'", x, command)
+	dir, _ := os.Getwd()
+	environ := os.Environ()
+	var run extrun.RunReply
+	asked := s.relay.ask(ctx, extrun.OpRun, cid, extrun.RunArgs{Extension: x, Command: command, Input: args}.From(dir, environ, s.env.Clock.Now(), nil), &run)
+	over := func() {
+		s.relay.ask(context.WithoutCancel(ctx), extrun.OpRunEnded, cid, extrun.RunEndedArgs{Extension: x, Run: cid}, new(struct{}))
 	}
-	res, err := extension.Run{Ext: x, Command: c, Values: values, Caller: extension.BySession, Folder: who.Folder, Session: who.Session,
-		Dir: dir, Environ: os.Environ(), Apart: true, Timeout: c.Limit(), Clock: s.env.Clock}.Do(ctx)
+	if asked.isError && (ctx.Err() != nil || asked.code == codeTimeout) {
+		over() // it may be noted all the same
+	}
+	switch {
+	case asked.code == api.CodeNotFound:
+		return failed(api.CodeNotFound, fmt.Sprintf("There is no tool %q: the extension it belonged to was removed or changed.", tool))
+	case asked.isError:
+		return asked
+	}
+	do := run.Start(environ)
+	do.Apart, do.Clock = true, s.env.Clock
+	res, err := do.Do(ctx)
+	over()
 	switch {
 	case err != nil:
 		return failed(codeExtensionFailed, fmt.Sprintf("%s failed: %v.", name, err))
 	case res.TimedOut:
-		return failed(codeExtensionFailed, fmt.Sprintf("%s did not end within %s and was stopped.", name, c.Limit()))
+		return failed(codeExtensionFailed, fmt.Sprintf("%s did not end within %s and was stopped.", name, do.Timeout))
 	case res.Stopped:
 		return failed(codeExtensionFailed, name+" was stopped.")
 	case res.Code != 0:
@@ -217,7 +107,7 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 		}
 		return failed(codeExtensionFailed, why)
 	}
-	answer, err := c.Answer(res.Stdout)
+	answer, err := manifest.Command{Output: run.Rows()}.Answer(res.Stdout)
 	if err != nil {
 		return failed(codeExtensionFailed, fmt.Sprintf("%s printed what its extension does not declare: %v.", name, err))
 	}
@@ -229,4 +119,4 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 }
 
 // isExtensionTool says whether a tool's name is one of an extension's.
-func isExtensionTool(name string) bool { return strings.HasPrefix(name, extension.ToolPrefix) }
+func isExtensionTool(name string) bool { return strings.HasPrefix(name, manifest.ToolPrefix) }

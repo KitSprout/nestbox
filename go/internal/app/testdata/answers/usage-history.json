@@ -1,0 +1,47 @@
+{
+  "schema": 3,
+  "host": "studio",
+  "total": 7,
+  "truncated": true,
+  "not_read": [],
+  "of_other_accounts": 4,
+  "rows": [
+    {
+      "state": "ok",
+      "reason": null,
+      "read_at": "2026-12-31T09:30:00Z",
+      "quotas": [
+        {
+          "kind": "session",
+          "scope": null,
+          "percent": 92.5,
+          "resets_at": "2026-12-31T12:00:00Z",
+          "severity": "warning",
+          "not_read": []
+        },
+        {
+          "kind": "weekly_all",
+          "scope": null,
+          "percent": 12,
+          "resets_at": "2027-01-02T12:00:00Z",
+          "severity": "normal",
+          "not_read": []
+        }
+      ],
+      "not_read": []
+    },
+    {
+      "state": "unknown",
+      "reason": "timeout",
+      "read_at": "2026-12-31T09:00:00Z",
+      "quotas": [],
+      "not_read": [
+        "state"
+      ]
+    }
+  ],
+  "recording": {
+    "on": true,
+    "interval": "1h"
+  }
+}

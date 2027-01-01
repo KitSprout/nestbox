@@ -3,7 +3,9 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -44,6 +46,11 @@ func parse(r *console.Run, c console.Command, rest []string) (console.Parsed, er
 			r.JSON = true
 		case a == "--plain":
 			// read before the command is found, by streams
+		case a == "--verbose" && takesVerbose(c.Command):
+			r.Verbose = true
+			if shortFlag(c, "v") != nil {
+				p.Flags["v"] = append(p.Flags["v"], "")
+			}
 		case a == "-q" && c.List != nil:
 			r.Quiet = true
 		case name == "fields" && takesFields(c.Command):
@@ -64,6 +71,7 @@ func parse(r *console.Run, c console.Command, rest []string) (console.Parsed, er
 			r.Limit = n
 		case len(a) == 2 && a[0] == '-' && a[1] != '-' && shortFlag(c, a[1:]) != nil:
 			p.Flags[a[1:]] = append(p.Flags[a[1:]], "")
+			r.Verbose = r.Verbose || a == "-v" && takesVerbose(c.Command)
 		case name != "":
 			f, ok := byName[name]
 			if !ok || f.Short {
@@ -102,7 +110,7 @@ func shortFlag(c console.Command, letter string) *decl.Flag {
 
 // request chooses the operation of a command and builds its arguments from
 // the command line: a switch or a flag that names an operation (update
-// --now, operation update_now) goes to that operation; other flags and the
+// --now, operation update_run) goes to that operation; other flags and the
 // arguments of the synopsis fill the operation's arguments by their names.
 func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any, error) {
 	op := r.Table.Ops[c.Op]
@@ -118,25 +126,52 @@ func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any,
 	if chosen != "" {
 		op = r.Table.Ops[c.Op+"_"+console.JSONName(chosen)]
 	}
+	about := "" // the option that makes the command one about something else
+	for _, f := range c.Flags {
+		if v, given := p.Flags[f.Name]; given && f.Op != "" {
+			if v[len(v)-1] == "" {
+				return op, nil, fmt.Errorf("option --%s needs a value: --%s <%s>", f.Name, f.Name, f.Value)
+			}
+			op, c.ArgFields, about = r.Table.Ops[f.Op], f.ArgFields, f.Name
+		}
+	}
 	have := fieldsOf(op.Args)
 	vals := map[string]any{}
+	for name, v := range c.Gives {
+		vals[name] = v
+	}
 	put := func(f field, texts []string, slice bool) error {
+		if f.typ == itemsType { // the option is given once for each
+			items := make([]any, len(texts))
+			for i, text := range texts {
+				items[i], _ = value(field{typ: rawType}, text)
+			}
+			setIn(vals, f.name, items)
+			return nil
+		}
 		if slice || f.typ.Kind() == reflect.Slice && f.typ != rawType {
-			vals[f.name] = append([]string(nil), texts...)
+			setIn(vals, f.name, append([]string(nil), texts...))
 			return nil
 		}
 		v, err := value(f, texts[len(texts)-1])
 		if err != nil {
 			return err
 		}
-		vals[f.name] = v
+		setIn(vals, f.name, v)
 		return nil
 	}
-	for name, texts := range p.Flags {
+	for _, name := range slices.Sorted(maps.Keys(p.Flags)) {
+		if fullList(c, name) {
+			continue
+		}
+		texts := p.Flags[name]
 		f, ok := have[argName(c, name)]
 		if !ok {
 			if name == chosen {
 				continue
+			}
+			if about != "" {
+				return op, nil, fmt.Errorf("option --%s does not go with --%s", name, about)
 			}
 			return op, nil, fmt.Errorf("this nestbox does not serve option --%s", name)
 		}
@@ -195,6 +230,12 @@ func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any,
 	return op, vals, nil
 }
 
+// fullList says that an option is the -v of a list whose full text has more columns:
+// it is for the text alone, and nothing is asked of the operation.
+func fullList(c console.Command, option string) bool {
+	return option == "v" && c.List != nil && c.List.HasFull()
+}
+
 // posField is the member of an operation's arguments a positional argument
 // fills: the one its declaration names, else its own name.
 func posField(c console.Command, name string) string {
@@ -215,6 +256,22 @@ func argName(c console.Command, name string) string {
 	return console.JSONName(name)
 }
 
+// setIn sets a member by its name, one inside another by both names with a dot
+// between them.
+func setIn(vals map[string]any, name string, v any) {
+	outer, inner, inside := strings.Cut(name, ".")
+	if !inside {
+		vals[name] = v
+		return
+	}
+	in, ok := vals[outer].(map[string]any)
+	if !ok {
+		in = map[string]any{}
+		vals[outer] = in
+	}
+	setIn(in, inner, v)
+}
+
 // field is one member of an operation's arguments type.
 type field struct {
 	name string
@@ -222,7 +279,7 @@ type field struct {
 }
 
 // fieldsOf reads the members of an operation's arguments type by their JSON
-// names.
+// names; those of an object in it stand beside it, after its name and a dot.
 func fieldsOf(args any) map[string]field {
 	out := map[string]field{}
 	t := reflect.TypeOf(args)
@@ -245,10 +302,16 @@ func fieldsOf(args any) map[string]field {
 			name = strings.ToLower(f.Name)
 		}
 		out[name] = field{name: name, typ: f.Type}
+		if inner := f.Type; inner.Kind() == reflect.Pointer && inner.Elem().Kind() == reflect.Struct && !inner.Implements(unmarshalerType) {
+			for n, x := range fieldsOf(reflect.Zero(inner.Elem()).Interface()) {
+				out[name+"."+n] = field{name: name + "." + n, typ: x.typ}
+			}
+		}
 	}
 	return out
 }
 
+var itemsType = reflect.TypeOf(decl.Items(nil))
 var rawType = reflect.TypeOf(json.RawMessage(nil))
 var unmarshalerType = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
 
@@ -314,17 +377,36 @@ func Check(decls []*decl.Decl) []error {
 			continue
 		}
 		have := fieldsOf(op.Args)
+		for _, f := range c.Flags {
+			if f.Op == "" {
+				continue
+			}
+			other, with := fieldsOf(t.Ops[f.Op].Args), c
+			with.ArgFields = f.ArgFields
+			for _, p := range c.Pos {
+				if _, ok := other[posField(with, p.Name)]; !ok {
+					errs = append(errs, fmt.Errorf("command %q: with --%s argument <%s> is not a member of the arguments of %s", c.Name, f.Name, p.Name, f.Op))
+				}
+			}
+			maps.Copy(other, have)
+			have = other
+		}
 		for _, p := range c.Pos {
 			if _, ok := have[posField(c, p.Name)]; !ok {
 				errs = append(errs, fmt.Errorf("command %q: argument <%s> is not a member of the arguments of %s",
 					c.Name, p.Name, op.Name))
 			}
 		}
+		for name := range c.Gives {
+			if _, ok := have[name]; !ok {
+				errs = append(errs, fmt.Errorf("command %q: it gives %s, which is not a member of the arguments of %s", c.Name, name, op.Name))
+			}
+		}
 		for _, f := range c.Flags {
 			if _, ok := t.Ops[c.Op+"_"+console.JSONName(f.Name)]; ok {
 				continue
 			}
-			if _, ok := have[argName(c, f.Name)]; !ok && f.Name != "json" {
+			if _, ok := have[argName(c, f.Name)]; !ok && f.Name != "json" && !fullList(c, f.Name) {
 				errs = append(errs, fmt.Errorf("command %q: flag --%s selects no operation and is not a member of the arguments of %s",
 					c.Name, f.Name, op.Name))
 			}

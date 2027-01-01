@@ -22,6 +22,8 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/records"
+	"nestbox/internal/core/serverholder"
 	"nestbox/internal/core/socket"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
@@ -46,34 +48,13 @@ type Module interface {
 	Start(c Core) error
 }
 
-// Phase orders the work of different modules that falls on the same moment:
-// subscribers of one notification and timers due at the same time run in
-// phase order, then in the order they were registered.
-type Phase int
-
-const (
-	Observe Phase = iota + 1 // read the world: process states, files, signals
-	Judge                    // decide from what was observed: online, idle
-	Act                      // carry out: restarts, rollouts, applies
-	Report                   // tell: status, events
-)
-
 // Caller is who sent a socket request, as the warden identified it from the
 // operating system; nothing the caller says about itself counts.
 type Caller = socket.Caller
 
-// EntryFolder is the short name of the host entry, whose sessions are
-// the only ones that may ask for nestbox changes.
-const EntryFolder = "entry"
-
 // ServiceName is the name a folder's service registers under, which the Claude
 // app shows: the host's name and the folder's short name.
 func ServiceName(host, short string) string { return host + "/" + short }
-
-// Handler answers one operation. It runs in the loop and must not block:
-// slow work goes to a worker (Go), and the call is answered from the
-// worker's result after Later.
-type Handler func(c *Call)
 
 // Core is what a module's Start receives. Each module gets its own handle, so
 // the core knows which module holds a reason, waits for idle or writes a
@@ -107,8 +88,8 @@ type Core interface {
 
 	// Handle registers the handler of a declared operation.
 	Handle(op string, h Handler)
-	// On registers a subscription: OnSignal, OnFact, OnNotify, OnKeeper,
-	// OnUpdate or OnIdle. Notify sends a notification by name, handled
+	// On registers a subscription: OnSignal, OnFact, OnService, OnNotify, OnKeeper,
+	// OnIdle. Notify sends a notification by name, handled
 	// after the current message.
 	On(s Subscription)
 	Notify(name string, data any)
@@ -121,7 +102,7 @@ type Core interface {
 	// awake, so a process gets the time meant for it whatever the host does; a
 	// time by the calendar (clock.Calendar, a date, a time read from the
 	// database) also passes while the host sleeps, and is then acted on within
-	// calendarLook. A handler that asks whether something is due has to count
+	// a minute. A handler that asks whether something is due has to count
 	// as its timer does.
 	At(t time.Time, p Phase, name string, f func()) *Timer
 
@@ -132,17 +113,22 @@ type Core interface {
 	Facts() *facts.Facts
 	Publish(u facts.Update)
 
-	// Services controls the folders' services: holds, actions waiting for
+	// Servers is how the server of a folder is asked about and ordered, whoever
+	// holds it.
+	Servers() *serverholder.Servers
+	// Services controls the services: holds, actions waiting for
 	// idle, the launch specs and messages to the keeper.
 	Services() Services
 
 	// Contribute adds one of the module's contributors: StatusPart,
-	// TextPart, SpecPart, ImpactPart, SettingPart, KeepPart, BeforeHello,
-	// SessionReader, FolderReader, SubscriptionReader, TalkReader, LineTaker,
-	// AccountReader, ReportPart, ReportAccounts or TokenCounter. Status, Text,
-	// Impact and SettingSays ask every contributor of their kind, in the order
-	// they were added.
+	// TextPart, SpecPart, ImpactPart, SettingPart, SettingCheck, UnshownPart, ListKeeper, KeepPart, BeforeHello,
+	// SessionReader, FolderReader, DeliveryReader, TalkReader, PromptReader, LineTaker,
+	// ModeReader, CapabilityReader, HandReader, AccountReader, LoginReader, BootReader, OnlineReader, ExtensionReader, ReportPart,
+	// ReportAccounts or TokenCounter. Status, Text, Impact and SettingSays ask every contributor
+	// of their kind, in the order they were added.
 	Contribute(p Part)
+	// Records are the readers among them, for the package records.
+	Records() *records.Readers
 	Status() *statusdoc.Doc
 	Text(r hooktext.Request) hooktext.Piece
 	Impact(folder string, kind ImpactKind) []string
@@ -175,6 +161,9 @@ type Core interface {
 	// subscribers of its event, placed by its recorded ancestors and checked
 	// against the ids already taken, as a live signal would be.
 	ReplaySignal(s socket.Spooled) ReplayResult
+	// SpooledIn is the folder and the session that such a signal comes from, "" for none:
+	// it is taken by nobody.
+	SpooledIn(s socket.Spooled) (folder, session string)
 
 	// work is the worker service behind Go.
 	work(name string, timeout time.Duration, fn func(ctx context.Context) (any, error), done func(any, error))

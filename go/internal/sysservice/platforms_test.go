@@ -283,50 +283,100 @@ func TestPluginNameFromTheEnvironment(t *testing.T) {
 	}
 }
 
-// Start starts what install defined, by its definition as it is, and says so
-// where there is none.
-func TestStartUsesTheDefinitionThatIsThere(t *testing.T) {
-	ctx := context.Background()
-	for _, c := range []struct {
-		env  layout.Env
-		call string // the one command, "" for the control script's
-	}{
-		{layout.HAAddon, "s6-svc -u /run/service/nestbox"},
-		{layout.Unraid, ""},
-		{layout.Linux, "systemctl --user start nestbox"},
-		{layout.MacOS, "launchctl bootstrap"},
+// A command that says nothing leaves no empty place in the error, and what it
+// said stands there once.
+func TestAFailedCommandIsToldOnce(t *testing.T) {
+	m, run, _, _ := newPlatform(t, layout.Linux, "")
+	for out, want := range map[string]string{
+		"":             "systemctl --user stop " + SystemdUnit + ": exit status 5",
+		"no bus found": "systemctl --user stop " + SystemdUnit + ": exit status 5: no bus found",
 	} {
-		m, run, _, root := newPlatform(t, c.env, "nestbox")
-		installControlScript(t, root, "nestbox")
-		if c.call == "" {
-			c.call = unraidCtl(root, "nestbox") + " start"
+		run.reply["systemctl --user stop"], run.out["systemctl --user stop"] = &ExitError{Code: 5, Out: []byte(out)}, out
+		err := m.Stop(context.Background())
+		if err == nil || strings.Replace(err.Error(), m.names.Unit, SystemdUnit, 1) != want {
+			t.Errorf("the error is %q, want %q", err, want)
 		}
-		if err := m.Start(ctx); !errors.Is(err, ErrNotDefined) || len(run.calls) != 0 {
-			t.Errorf("%v: without a definition: %v, %v", c.env, err, run.calls)
-		}
+	}
+}
+
+// Stop and Start leave the definition as it is, so a stop that nothing follows
+// is undone by the next start of the host or of the package; on Unraid only by
+// a start (TestAStoppedUnraidServiceIsNotEnabledUntilItsStart).
+func TestStopAndStartOfTheSystemServiceKeepItsDefinition(t *testing.T) {
+	for _, c := range []struct {
+		env         layout.Env
+		stop, start string
+	}{
+		{layout.MacOS, "launchctl bootout user/", "launchctl bootstrap user/"},
+		{layout.Linux, "systemctl --user stop nestbox", "systemctl --user start nestbox"},
+		{layout.HAAddon, "s6-svc -d /run/service/nestbox", "s6-svc -u /run/service/nestbox"},
+	} {
+		m, run, _, _ := newPlatform(t, c.env, "")
+		ctx := context.Background()
 		if err := m.Install(ctx, spec); err != nil {
 			t.Fatal(err)
 		}
-		_, enabled := unraidFiles(root, "nestbox")
-		_ = os.Remove(enabled)
-		file := m.Files(spec)[0]
-		mine := append(file.Content, '\n')
-		if err := os.WriteFile(file.Path, mine, 0o600); err != nil {
+		_, file := m.b.definition()
+		want, err := os.ReadFile(file)
+		if err != nil {
 			t.Fatal(err)
 		}
 		run.calls = nil
-		if err := m.Start(ctx); err != nil || len(run.calls) != 1 || !run.has(c.call) {
-			t.Errorf("%v: %v, %v", c.env, err, run.calls)
+		if err := errors.Join(m.Stop(ctx), m.Start(ctx)); err != nil {
+			t.Fatalf("%v: %v", c.env, err)
 		}
-		if b, _ := os.ReadFile(file.Path); string(b) != string(mine) {
-			t.Errorf("%v: the definition was written again", c.env)
+		if len(run.calls) != 2 || !strings.HasPrefix(run.calls[0], c.stop) || !strings.HasPrefix(run.calls[1], c.start) {
+			t.Errorf("%v: calls %v", c.env, run.calls)
 		}
-		if _, err := os.Stat(enabled); c.env == layout.Unraid && err != nil {
-			t.Errorf("not enabled: %v", err)
+		if got, err := os.ReadFile(file); err != nil || string(got) != string(want) {
+			t.Errorf("%v: the definition changed: %v", c.env, err)
 		}
-		run.reply[c.call] = &ExitError{Code: 1}
-		if err := m.Start(ctx); err == nil && c.env != layout.MacOS { // launchd has it loaded already
-			t.Errorf("%v: a failed start is no error", c.env)
+		if m.Supervised() != (c.env == layout.HAAddon) {
+			t.Errorf("%v: supervised is %v", c.env, m.Supervised())
 		}
+	}
+}
+
+// Unraid's control script starts an enabled keeper once a minute, so a
+// stopped one is not enabled until it is started again.
+func TestAStoppedUnraidServiceIsNotEnabledUntilItsStart(t *testing.T) {
+	m, run, _, root := newPlatform(t, layout.Unraid, "nestbox")
+	ctl := unraidCtl(root, "nestbox")
+	if err := os.MkdirAll(filepath.Dir(ctl), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ctl, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := m.Install(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	env, enabled := unraidFiles(root, "nestbox")
+	if err := m.Stop(ctx); err != nil || !run.has(ctl+" stop") {
+		t.Fatalf("%v, calls %v", err, run.calls)
+	}
+	if _, err := os.Stat(enabled); !os.IsNotExist(err) {
+		t.Error("the stopped service is still enabled")
+	}
+	if _, err := os.Stat(env); err != nil {
+		t.Errorf("the definition is gone: %v", err)
+	}
+	if err := m.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(enabled); err != nil {
+		t.Errorf("the started service is not enabled: %v", err)
+	}
+	// Without the plugin a start says what is missing and changes nothing.
+	if err := errors.Join(m.Stop(ctx), os.Remove(ctl)); err != nil {
+		t.Fatal(err)
+	}
+	run.calls = nil
+	if err := m.Start(ctx); err == nil || !strings.Contains(err.Error(), "install the plugin first") || len(run.calls) != 0 {
+		t.Errorf("without the control script: %v, calls %v", err, run.calls)
+	}
+	if _, err := os.Stat(enabled); !os.IsNotExist(err) {
+		t.Error("a service that cannot be started was enabled")
 	}
 }

@@ -35,7 +35,7 @@ func (l *live) backupSteps() []step {
 	}
 }
 
-// backupState is the part of backup --json the run reads.
+// backupState is the part of backup --json --verbose the run reads.
 type backupState struct {
 	Destination string `json:"destination"`
 	Last        *struct {
@@ -44,12 +44,12 @@ type backupState struct {
 		Files   int    `json:"files"`
 		Copied  int    `json:"copied"`
 		Result  string `json:"result"`
-		Message string `json:"message"`
+		What    string `json:"what"`
 	} `json:"last"`
 }
 
 func (l *live) readBackup() (backupState, []string) {
-	r, out := l.call(false, "backup", "--json")
+	r, out := l.call(false, "backup", "--json", "--verbose")
 	if !ended(r) {
 		return backupState{}, out
 	}
@@ -98,7 +98,7 @@ func (l *live) afterBackup(Result) []string {
 	case b.Last == nil:
 		return []string{"backup --json gives no last run"}
 	case b.Last.Result != "ok":
-		return []string{fmt.Sprintf("the last backup's result is %q: %s", b.Last.Result, b.Last.Message)}
+		return []string{fmt.Sprintf("the last backup's result is %q: %s", b.Last.Result, b.Last.What)}
 	case b.Last.Files < 1 || b.Last.RunDir == "":
 		return []string{fmt.Sprintf("the last backup holds %d files in %q", b.Last.Files, b.Last.RunDir)}
 	}
@@ -185,7 +185,7 @@ func (l *live) afterRestore(r Result) []string {
 	res, p := l.call(false, "changes", "--all", "--json")
 	if out = append(out, p...); ended(res) {
 		d, _ := parseChanges(res.Stdout)
-		if !hasApplied(d, "restore") {
+		if !hasApplied(d, "backup_restore") {
 			out = append(out, "changes --all --json records no applied restore")
 		}
 	}

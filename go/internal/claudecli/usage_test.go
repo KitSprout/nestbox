@@ -7,15 +7,17 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"nestbox/internal/claudetext"
 )
 
 func TestUsageReadStartsAFreshClaudeCodeWithTheUsageFlags(t *testing.T) {
 	rec := t.TempDir()
-	c := newTestCLI(t, fakeControl{Version: "2.1.330", RecordDir: rec})
+	c := newTestCLI(t, fakeControl{Version: "2.1.350", RecordDir: rec})
 	c.env = append(c.env, "CLAUDE_CODE_PLUGIN_DIRS=/plugin", "DISABLE_UPDATES=0", "CLAUDE_CONFIG_DIR=/config")
 	dir := filepath.Join(t.TempDir(), "run", "usage")
 	res := c.Usage(context.Background(), dir)
-	if !res.OK || res.Source != "2.1.330" || len(res.Quotas) != 1 || res.Quotas[0].Kind != "weekly_all" || !res.ReadAt.Equal(testStart) {
+	if !res.OK || res.Source != "2.1.350" || len(res.Quotas) != 1 || res.Quotas[0].Kind != "weekly_all" || !res.ReadAt.Equal(testStart) {
 		t.Fatalf("result %+v", res)
 	}
 	if res.Plan != "Claude Max" || !strings.Contains(string(res.Answer), `"rate_limits_available":true`) {
@@ -25,7 +27,7 @@ func TestUsageReadStartsAFreshClaudeCodeWithTheUsageFlags(t *testing.T) {
 	if !reflect.DeepEqual(r.Args, UsageFlags) {
 		t.Errorf("arguments %q", r.Args)
 	}
-	if r.Input != strings.TrimSpace(usageRequests) {
+	if r.Input != strings.TrimSpace(claudetext.UsageRequests) {
 		t.Errorf("input %q", r.Input)
 	}
 	if !strings.Contains(r.Input, `"subtype":"get_usage","skip_behaviors":true`) || strings.Contains(r.Input, `"type":"user"`) {
@@ -91,7 +93,7 @@ func TestUsageReadReplacesALinkAtItsFolder(t *testing.T) {
 
 func TestUsageReadOutcomes(t *testing.T) {
 	abs := func(name string) string {
-		p, _ := filepath.Abs(filepath.Join("testdata", name))
+		p, _ := filepath.Abs(filepath.Join("..", "claudetext", "testdata", name))
 		return p
 	}
 	empty := filepath.Join(t.TempDir(), "empty.jsonl")
@@ -129,7 +131,7 @@ func TestUsageReadPastItsLimitEndsTheGroup(t *testing.T) {
 	go func() { done <- c.Usage(context.Background(), t.TempDir()) }()
 	waitForRecords(t, rec, 1)
 	c.clk.BlockUntil(1)
-	c.clk.Advance(usageReadTimeout)
+	c.clk.Advance(UsageReadTimeout)
 	res := <-done
 	if res.Reason != ReasonTimeout {
 		t.Fatalf("result %+v", res)

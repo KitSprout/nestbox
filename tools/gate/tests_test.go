@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -57,7 +59,7 @@ func TestBudgets(t *testing.T) {
 		"u/fast":   mk(1900, map[string]int{"TestA": 900}),
 		"u/slow":   mk(2100, nil),
 		"c/ok":     mk(9500, map[string]int{"TestMarked": 3000, "TestQuick": 200}),
-		"c/over":   mk(10500, map[string]int{"TestLong": 1200}),
+		"c/over":   mk(10500, map[string]int{"TestLong": 1700}),
 		"u/racing": mk(5900, nil),
 	}}
 	classes := map[string]string{"u/fast": "unit", "u/slow": "unit", "c/ok": "component", "c/over": "component", "u/racing": "unit"}
@@ -65,7 +67,7 @@ func TestBudgets(t *testing.T) {
 
 	got := strings.Join(budgetProblems(run, classes, slow, false), "\n")
 	for _, want := range []string{"u/slow took 2.1s; the unit budget is 2s", "c/over took 10.5s; the component budget is 10s",
-		"c/over TestLong took 1.2s", "u/racing took 5.9s"} {
+		"c/over TestLong took 1.7s", "u/racing took 5.9s"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
@@ -87,12 +89,12 @@ func TestBudgets(t *testing.T) {
 func TestTotalBudgetCountsOnlyTheTestsTime(t *testing.T) {
 	run := &testRun{pkgs: map[string]*pkgResult{}}
 	classes := map[string]string{}
-	for i := range 10 {
+	for i := range 13 {
 		path := fmt.Sprintf("c/p%d", i)
 		run.pkgs[path] = &pkgResult{elapsed: 9.5, tests: map[string]*testResult{}}
 		classes[path] = "component"
 	}
-	if got, want := strings.Join(budgetProblems(run, classes, nil, false), "\n"), "the tests took 95.0s together; the budget is 90s"; got != want {
+	if got, want := strings.Join(budgetProblems(run, classes, nil, false), "\n"), "the tests took 123.5s together; the budget is 120s"; got != want {
 		t.Errorf("problems %q, want %q", got, want)
 	}
 	if got := budgetProblems(run, classes, nil, true); len(got) != 0 {
@@ -100,7 +102,7 @@ func TestTotalBudgetCountsOnlyTheTestsTime(t *testing.T) {
 	}
 	delete(run.pkgs, "c/p0")
 	if got := budgetProblems(run, classes, nil, false); len(got) != 0 {
-		t.Errorf("85.5s together: %q, want nothing", got)
+		t.Errorf("114s together: %q, want nothing", got)
 	}
 }
 
@@ -148,7 +150,7 @@ func TestPackageClass(t *testing.T) {
 		m + "/internal/cli":      "unit",
 		m + "/internal/core":     "component",
 		m + "/internal/folders":  "component",
-		m + "/internal/app":      "component",
+		m + "/internal/app":      "program",
 		m + "/internal/settings": "unit",
 		m + "/internal/keeper":   "component",
 	} {
@@ -170,7 +172,7 @@ func TestPackageClass(t *testing.T) {
 	if got := packageClass(m, &listedPackage{ImportPath: m + "/internal/fakeclaude"}); got != "component" {
 		t.Errorf("the stand-in's own package: %s, want component", got)
 	}
-	p = &listedPackage{ImportPath: m + "/internal/claudedist", TestImports: []string{m + "/internal/fakerelease"}}
+	p = &listedPackage{ImportPath: m + "/internal/download", TestImports: []string{m + "/internal/fakerelease"}}
 	if got := packageClass(m, p); got != "unit" {
 		t.Errorf("a package whose tests use other test support: %s, want unit", got)
 	}
@@ -191,7 +193,7 @@ func TestTestsStepOnAPlantedModule(t *testing.T) {
 		"go/internal/logx/x.go": "package logx\n",
 		// A test over the one-second limit for a single test.
 		"go/internal/logx/x_test.go": "package logx\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\n" +
-			"func TestSlow(t *testing.T) { time.Sleep(1200 * time.Millisecond) }\n",
+			"func TestSlow(t *testing.T) { time.Sleep(1700 * time.Millisecond) }\n",
 	}
 	e := fixture(t, files)
 	var r report
@@ -283,5 +285,61 @@ func TestTheIntegrationBudgetIsTheLayersOwnTime(t *testing.T) {
 	run.pkgs["nestbox/internal/app/integration"].elapsed = 299
 	if p := integrationBudgetProblem(run); p != "" {
 		t.Errorf("problem %q under the budget", p)
+	}
+}
+
+// A test binary that goes down gives its panic to the test that wrote last, which
+// never ends, and one that hung is not known from it.
+func TestAPackageThatHungIsShownWithTheTestsThatRanThen(t *testing.T) {
+	out := func(pkg, test, text string) string {
+		return fmt.Sprintf(`{"Action":"output","Package":%q,"Test":%q,"Output":%q}`, pkg, test, text)
+	}
+	const hung, crashed = "nestbox/internal/hung", "nestbox/internal/crashed"
+	run := parseTestEvents(strings.NewReader(jsonLines(
+		`{"Action":"run","Package":"nestbox/internal/hung","Test":"TestWritesOfAPanic"}`,
+		out(hung, "TestWritesOfAPanic", "panic: is only a word here\n"),
+		`{"Action":"pass","Package":"nestbox/internal/hung","Test":"TestWritesOfAPanic","Elapsed":0.1}`,
+		`{"Action":"run","Package":"nestbox/internal/hung","Test":"TestFails"}`,
+		out(hung, "TestFails", "    a_test.go:9: boom\n"),
+		`{"Action":"fail","Package":"nestbox/internal/hung","Test":"TestFails","Elapsed":0.1}`,
+		`{"Action":"run","Package":"nestbox/internal/hung","Test":"TestHangs"}`,
+		`{"Action":"run","Package":"nestbox/internal/hung","Test":"TestWroteLast"}`,
+		out(hung, "TestWroteLast", "panic: test timed out after 10m0s\n"),
+		out(hung, "TestWroteLast", "\trunning tests:\n"),
+		out(hung, "TestWroteLast", "\t\tTestHangs (10m0s)\n"),
+		out(hung, "TestWroteLast", strings.Repeat("goroutine 7 [running]:\n", 100)),
+		out(hung, "TestWroteLast", "os.ReadFile(...)\n"),
+		out(hung, "", "FAIL\tnestbox/internal/hung\t600.1s\n"),
+		`{"Action":"fail","Package":"nestbox/internal/hung","Elapsed":600.1}`,
+		`{"Action":"run","Package":"nestbox/internal/crashed","Test":"TestPanics"}`,
+		out(crashed, "TestPanics", "panic: a nil map\n"),
+		`{"Action":"fail","Package":"nestbox/internal/crashed","Test":"TestPanics","Elapsed":0.1}`,
+		`{"Action":"fail","Package":"nestbox/internal/crashed","Elapsed":0.2}`,
+	)))
+	e, r := &env{root: t.TempDir()}, &report{}
+	if !e.reportFailures(r, run, "without race") {
+		t.Fatal("no failure reported")
+	}
+	if len(r.failures) != 3 {
+		t.Fatalf("%d failures, want the crash, the failed test and the hang:\n%s", len(r.failures), strings.Join(r.failures, "\n"))
+	}
+	if got := r.failures[0]; !strings.Contains(got, "TestPanics failed without race") || !strings.Contains(got, "a nil map") {
+		t.Errorf("a test that panicked: %s", got)
+	}
+	if got := r.failures[1]; !strings.Contains(got, "TestFails failed without race") {
+		t.Errorf("the failed test: %s", got)
+	}
+	got := r.failures[2]
+	for _, want := range []string{hung + " went down without race", "test timed out after 10m0s", "TestHangs (10m0s)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "only a word") || strings.Count(got, "\n") > 20 {
+		t.Errorf("more than the beginning of the panic: %s", got)
+	}
+	kept, err := os.ReadFile(filepath.Join(e.root, "build", "gate", "nestbox-internal-hung-without-race.txt"))
+	if err != nil || !strings.HasPrefix(string(kept), "panic: test timed out") || !strings.Contains(string(kept), "os.ReadFile") {
+		t.Errorf("the whole of it: %q, %v", kept, err)
 	}
 }

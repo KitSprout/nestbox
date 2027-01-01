@@ -14,20 +14,24 @@ import (
 
 // StateReply is nestbox backup: where, when and how the last run went.
 type StateReply struct {
-	Destination string     `json:"destination" doc:"the folder the backups go to; empty when backups are off"`
+	Destination string     `json:"destination" doc:"the folder the backups go to; null when backups are off" is:"text or null"`
 	Schedule    string     `json:"schedule" doc:"the time of day they run, in the host's zone"`
 	KeepCount   int        `json:"keep_count" doc:"how many of the newest runs are kept whatever their age"`
 	KeepAge     string     `json:"keep_age" doc:"how old a run beside those may get"`
 	Running     bool       `json:"running" doc:"whether one runs now"`
 	Next        time.Time  `json:"next_at,omitzero" doc:"when the next one runs"`
-	Last        *runRecord `json:"last,omitempty" doc:"the last run; absent before the first"`
+	Last        *runRecord `json:"last,omitempty" doc:"the last run; null before the first"`
 }
 
-// RunReply is the answer of backup_now.
+// stateVerbose are its fields that come only with --verbose.
+var stateVerbose = []string{"schedule", "keep_count", "keep_age", "last.trigger", "last.destination", "last.run_dir", "last.files",
+	"last.copied", "last.copied_bytes", "last.manifest_sha256"}
+
+// RunReply is the answer of backup_run.
 type RunReply struct {
-	State   string     `json:"state"` // ok, started, busy
-	Message string     `json:"message"`
-	Run     *runRecord `json:"run,omitempty"`
+	State   string     `json:"state" doc:"ok, started or busy"`
+	Message string     `json:"message" doc:"what became of it, in one line"`
+	Run     *runRecord `json:"run,omitempty" doc:"the run; null while it goes on"`
 }
 
 // runText is a backup run's result in one line: where the backup is now,
@@ -42,13 +46,6 @@ func runText(r runRecord, home string) string {
 		return "The backup destination cannot be used, so the backup was skipped: " + r.Message
 	}
 	return "The backup did not finish: " + r.Message
-}
-
-// stateText is nestbox backup as plain text.
-func stateText(r StateReply, home string) string {
-	var b strings.Builder
-	textfmt.New(&b, textfmt.Plain, 0).Fields(stateRows(r, home))
-	return b.String()
 }
 
 // stateRows are nestbox backup's Label: value lines.
@@ -82,21 +79,22 @@ func lowerFirst(s string) string {
 	return strings.ToLower(s[:1]) + s[1:]
 }
 
-func renderState(reply json.RawMessage, out decl.Out) error {
+func renderState(answer json.RawMessage, out decl.Out) error {
 	home, _ := os.UserHomeDir()
 	var r StateReply
-	if err := json.Unmarshal(reply, &r); err != nil || r.Schedule == "" {
-		// backup run answers with a run.
-		var run RunReply
-		if err2 := json.Unmarshal(reply, &run); err2 == nil && run.State != "" {
-			out.Line(0, 2, run.Message)
-			return nil
-		}
-		if err != nil {
-			return err
-		}
+	if err := decl.ReadAnswer(answer, &r); err != nil {
+		return err
 	}
 	out.Fields(stateRows(r, home))
+	return nil
+}
+
+func renderRun(reply json.RawMessage, out decl.Out) error {
+	var r RunReply
+	if err := json.Unmarshal(reply, &r); err != nil {
+		return err
+	}
+	out.Line(0, 2, r.Message)
 	return nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
@@ -28,16 +29,20 @@ var (
 		events.Says("damaged", "Database damaged, started empty.", restoredToDo),
 		events.Says("damaged_reason", "Database damaged ({reason}), started empty.", restoredToDo),
 		events.Says("restored", "Database {cause}, restored from the copy {from}.", restoredToDo),
-		events.Doc("The database was damaged or missing at start; nestbox went on with the newest copy it could read, or with an empty one. Folders, settings changes or events recorded since that copy (all of them with an empty one) may be missing, so the folder list and recent changes are worth a look; it closes when acknowledged."))
+		events.Doc("The database was damaged, empty or missing at start; nestbox went on with the newest copy it could read, or with an empty one. Folders, settings changes or events recorded since that copy (all of them with an empty one) may be missing, so the folder list and recent changes are worth a look; it closes when acknowledged."))
 )
 
 // Declare adds the core's own declarations: the change commands and tools,
 // the update command and tool, the plugin requests, its tables, its keys and
-// limits (coredecl), the settings files' format version, and its event codes.
+// limits (coredecl), the settings files' format version, its event codes, and the
+// kinds of service of the entry and the folders.
 func Declare(d *decl.Decl) {
 	coredecl.Declare(d)
 	d.Key(settings.Keys()...)
 	d.Code(codeKeeperUnresponsive, codeStateRestored, change.CodeApplyStalled)
+	d.ServiceKind(
+		decl.ServiceKind{Name: ipc.KindEntry, Doc: "The entry's Remote Control server.", Sessions: true, Online: true, Idle: true, ClaudeCode: true},
+		decl.ServiceKind{Name: ipc.KindFolder, Doc: "A folder's Remote Control server.", Sessions: true, Online: true, Idle: true, ClaudeCode: true})
 }
 
 // Decls builds every declaration of the program: the store's, the events

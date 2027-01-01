@@ -25,19 +25,19 @@ var logsNow = time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
 // logsDecls is what the resources module declares for the log commands.
 func logsDecls() []*decl.Decl {
 	d := decl.New("logs")
-	d.Op(decl.Op{Name: "logs", Kind: decl.Query, Args: struct {
+	d.Op(decl.Op{Name: "logs_debug", Kind: decl.Query, Args: struct {
 		Selector string `json:"selector"`
 		For      string `json:"for"`
 	}{}})
 	d.Command(
-		decl.Command{Name: "logs", Kind: decl.CommandQuery, Op: "logs", Group: "diagnostics",
+		decl.Command{Name: "logs", Kind: decl.CommandQuery, Op: "logs_debug", Group: "diagnostics",
 			Synopsis: "nestbox logs [--comp <name>] [--folder <name>] [--level <level>] [--since <time>] [--cid <id>] [--json] [--debug <selector> --for <duration>]",
 			Help:     "Read the logs.",
 			Flags: []decl.Flag{{Name: "comp", Value: "name"}, {Name: "folder", Value: "short"}, {Name: "level", Value: "level"},
 				{Name: "since", Value: "time"}, {Name: "limit", Value: "n"}, {Name: "cid", Value: "id"}, {Name: "debug", Value: "selector"}, {Name: "for", Value: "duration"}}},
-		decl.Command{Name: "diag perf", Kind: decl.CommandQuery, Group: "diagnostics", Synopsis: "nestbox diag perf [--since <duration>] [--op <name>]",
+		decl.Command{Name: "diag perf", Kind: decl.CommandQuery, Group: "diagnostics", Synopsis: "nestbox diag perf [--since <time>] [--op <name>]",
 			Help:  "Timings.",
-			Flags: []decl.Flag{{Name: "since", Value: "duration"}, {Name: "op", Value: "name"}}},
+			Flags: []decl.Flag{{Name: "since", Value: "time"}, {Name: "op", Value: "name"}}},
 		decl.Command{Name: "diag bundle", Kind: decl.CommandQuery, Group: "diagnostics", Synopsis: "nestbox diag bundle", Help: "Archive."},
 	)
 	return []*decl.Decl{d}
@@ -229,7 +229,7 @@ func TestLogsDebugAsksTheWardenForTheSwitch(t *testing.T) {
 		return api.Response{V: 1, OK: true, Data: json.RawMessage(`{"selector":"online","until":"2026-12-12T12:10:00Z","active":[{"selector":"online","until":"2026-12-12T12:10:00Z"}]}`)}, nil
 	})
 	res := w.run(c, "logs", "--debug", "online", "--for", "10m")
-	if res.code != 0 || got.Op != "logs" {
+	if res.code != 0 || got.Op != "logs_debug" {
 		t.Fatalf("%+v %+v", res, got)
 	}
 	var a map[string]string
@@ -287,13 +287,19 @@ func TestDiagPerfSummarisesEachKindOfRequestTheSlowestFirst(t *testing.T) {
 	contains(t, "the one asked for", one.out, "usage")
 	lacks(t, "another one", one.out, "status")
 	js := w.run(nil, "diag", "perf", "--json", "--since", "2h")
-	var got []logx.PerfRow
-	if err := json.Unmarshal([]byte(js.out), &got); err != nil || len(got) != 2 || got[1].Op != "status" ||
+	var answer struct {
+		Schema int
+		Host   string
+		Rows   []logx.PerfRow
+	}
+	err := json.Unmarshal([]byte(js.out), &answer)
+	got := answer.Rows
+	if err != nil || answer.Schema != 1 || len(got) != 2 || got[1].Op != "status" ||
 		got[1].Count != 100 || got[1].Failures != 10 || got[1].P50Ms != 5 {
 		t.Fatalf("%v %+v", err, got)
 	}
 	chosen := w.run(nil, "diag", "perf", "--json", "--since", "2h", "--fields", "op,count")
-	if strings.TrimSpace(chosen.out) != `[{"count":1,"op":"usage"},{"count":100,"op":"status"}]` {
+	if strings.TrimSpace(chosen.out) != `{"host":null,"not_read":[],"rows":[{"count":1,"op":"usage"},{"count":100,"op":"status"}],"schema":1}` {
 		t.Errorf("--fields chooses in each row: %q", chosen.out)
 	}
 }

@@ -2,10 +2,13 @@ package plugin_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
@@ -53,7 +56,7 @@ func TestOneOrTwoFailedSelfTestsAreOnlyLoggedAndTheThirdMarksEveryServiceOnThatV
 	w.fail("1.0.0", errNoHook)
 	w.round()
 	w.round()
-	if hookBroken(w, "web") || !w.h.W.Facts().PluginHealthy("web") {
+	if hookBroken(w, "web") || !w.h.W.Facts().PluginHealthy(ipc.Folder("web")) {
 		t.Fatal("marked after two failures")
 	}
 	if n := len(w.h.Logs.Find("plugin", "plugin.self_test", "self_test_failed", "")); n != 2 {
@@ -61,7 +64,7 @@ func TestOneOrTwoFailedSelfTestsAreOnlyLoggedAndTheThirdMarksEveryServiceOnThatV
 	}
 	w.round()
 	for _, f := range []string{"web", "docs", "entry"} { // the entry's service is one too
-		if !hookBroken(w, f) || w.h.W.Facts().PluginHealthy(f) || statusBroken(w, f) != true {
+		if !hookBroken(w, f) || w.h.W.Facts().PluginHealthy(ipc.Folder(f)) || statusBroken(w, f) != true {
 			t.Fatalf("%s is not marked", f)
 		}
 	}
@@ -73,6 +76,10 @@ func TestOneOrTwoFailedSelfTestsAreOnlyLoggedAndTheThirdMarksEveryServiceOnThatV
 		!strings.Contains(ev[0].What, "do not reach its sessions") || ev[0].Fields["error"] == "" ||
 		strings.Contains(ev[0].What, ev[0].Fields["error"]) {
 		t.Fatalf("%+v", ev)
+	}
+	// The log has each failure at its time, the last one that of the events.
+	if l := w.h.Logs.Find("plugin", "plugin.self_test", "self_test_failed", ""); len(l) != 3 || !l[2].T.Equal(ev[0].Started) || !l[1].T.Before(l[2].T) {
+		t.Errorf("the log of the failures: %+v, the event is of %s", l, ev[0].Started)
 	}
 	// The folder is beside the text in every view, so the text does not
 	// name it.
@@ -112,7 +119,7 @@ func TestASelfTestMarkClearsWhenTheSelfTestPassesAndRecoveryIsRecorded(t *testin
 	}
 	w.fail("1.0.0", nil)
 	w.round()
-	if hookBroken(w, "web") || !w.h.W.Facts().PluginHealthy("web") || statusBroken(w, "web") != false {
+	if hookBroken(w, "web") || !w.h.W.Facts().PluginHealthy(ipc.Folder("web")) || statusBroken(w, "web") != false {
 		t.Fatal("not cleared")
 	}
 	rec := recovered(w, "web")
@@ -146,7 +153,7 @@ func TestAMarkFromTheLogsClearsWhenASessionOfTheServiceSendsASignalAfterIt(t *te
 	w := newWorld(t, nil, "web")
 	w.debugLog("web", "debug-cse_1.log", failedLine(w.h.Clock.Now().Add(time.Second)))
 	w.round()
-	if !hookBroken(w, "web") || w.h.W.Facts().PluginHealthy("web") {
+	if !hookBroken(w, "web") || w.h.W.Facts().PluginHealthy(ipc.Folder("web")) {
 		t.Fatal("not marked by the log line")
 	}
 	if ev := w.open("hook_broken"); !strings.Contains(ev[0].What, "UserPromptSubmit") ||
@@ -158,8 +165,15 @@ func TestAMarkFromTheLogsClearsWhenASessionOfTheServiceSendsASignalAfterIt(t *te
 	if !hookBroken(w, "web") {
 		t.Fatal("the self-test cleared a mark of the logs")
 	}
+	// One of a session that nestbox opened says nothing of the service's.
+	of := coretest.HookOf("web", "b1", "Stop")
+	of.Background = true
+	w.h.Call(of, false, coredecl.OpSignal, coredecl.SignalArgs{Event: "Stop"})
+	if !hookBroken(w, "web") {
+		t.Fatal("cleared by a session that is none of the service's")
+	}
 	w.h.Signal("web", "c1", "Stop", nil)
-	if hookBroken(w, "web") || !w.h.W.Facts().PluginHealthy("web") {
+	if hookBroken(w, "web") || !w.h.W.Facts().PluginHealthy(ipc.Folder("web")) {
 		t.Fatal("not cleared by the signal")
 	}
 	if rec := recovered(w, "web"); len(rec) != 1 || !strings.Contains(rec[0].What, "send hook signals again") {
@@ -205,6 +219,21 @@ func TestALogLineOlderThanTheServicesNewestSignalOrItsStartIsNotAFailure(t *test
 	}
 }
 
+func TestAHookThatFailedIsFoundInALogAtTheOlderPlace(t *testing.T) {
+	w := newWorld(t, nil, "web")
+	log := filepath.Join(w.h.Layout.OlderServiceLogs("web"), "debug-cse_1.log")
+	if err := os.MkdirAll(filepath.Dir(log), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(log, []byte(failedLine(w.h.Clock.Now().Add(time.Second))+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.round()
+	if !hookBroken(w, "web") {
+		t.Fatal("not marked by the log line")
+	}
+}
+
 func TestEachLogLineIsReadOnce(t *testing.T) {
 	w := newWorld(t, nil, "web")
 	w.debugLog("web", "debug-cse_1.log", failedLine(w.h.Clock.Now().Add(time.Second)))
@@ -246,12 +275,12 @@ func TestAMarkOutlivesAWardenRestartAndClearsWhenTheSelfTestPasses(t *testing.T)
 		w.round()
 	}
 	w.h.Restart()
-	if !hookBroken(w, "web") || w.h.W.Facts().PluginHealthy("web") {
+	if !hookBroken(w, "web") || w.h.W.Facts().PluginHealthy(ipc.Folder("web")) {
 		t.Fatal("the mark is lost with the warden")
 	}
 	w.fail("1.0.0", nil)
 	w.round()
-	if hookBroken(w, "web") || !w.h.W.Facts().PluginHealthy("web") {
+	if hookBroken(w, "web") || !w.h.W.Facts().PluginHealthy(ipc.Folder("web")) {
 		t.Fatal("not cleared after the restart")
 	}
 }

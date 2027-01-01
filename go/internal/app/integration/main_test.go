@@ -9,13 +9,16 @@
 package integration
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -39,23 +42,15 @@ var fakeClaude string
 // version.
 var versioned = map[string]string{}
 
-// oldVersion is the first one whose keeper carries out a switch to a version
-// that all services stop for.
+// The two are the last release of form 1 of the stored data and the first of
+// form 2, by which a switch between them tells the files of each apart. Both are
+// this program: only what the scenarios plant makes the first the earlier one.
 const (
 	oldVersion = "0.4.1"
 	newVersion = "0.5.0"
 )
 
-// The release before the first that carries out such a switch, and its own
-// program, built from its tag in this clone; noTagged says why there is none.
-const taggedVersion = "0.4.0"
-
-var tagged, noTagged string
-
 func TestMain(m *testing.M) {
-	if runsAsTarget() { // the newer version of the switch scenarios
-		os.Exit(target())
-	}
 	if os.Getenv(switchEnv) != "1" {
 		os.Exit(m.Run())
 	}
@@ -68,92 +63,118 @@ func TestMain(m *testing.M) {
 		os.Exit(2)
 	}
 	buildDir = dir
+	build := func(out string, args ...string) {
+		cmd := exec.Command("go", append([]string{"build", "-o", out}, args...)...)
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		if err := errors.Join(cmd.Run(), writableByOwnerAlone(out)); err != nil {
+			fmt.Fprintf(os.Stderr, "building %s: %v\n", filepath.Base(out), err)
+			os.RemoveAll(dir)
+			os.Exit(2)
+		}
+	}
 	exe := filepath.Join(dir, "nestbox")
 	// The tests' own build: the link-time switch on, as the release never has it.
-	build := exec.Command("go", "build", "-o", exe, "-ldflags", "-X nestbox/internal/app.testBuild=1", "nestbox")
-	build.Stdout, build.Stderr = os.Stderr, os.Stderr
-	if err := build.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "building nestbox: %v\n", err)
-		os.RemoveAll(dir)
-		os.Exit(2)
-	}
+	build(exe, "-ldflags", "-X nestbox/internal/app.testBuild=1", "nestbox")
 	fakeClaude = filepath.Join(dir, "fakeclaude")
-	build = exec.Command("go", "build", "-o", fakeClaude, "nestbox/cmd/fakeclaude")
-	build.Stdout, build.Stderr = os.Stderr, os.Stderr
-	if err := build.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "building fakeclaude: %v\n", err)
-		os.RemoveAll(dir)
-		os.Exit(2)
-	}
+	build(fakeClaude, "nestbox/cmd/fakeclaude")
 	// Two numbered versions of the tests' own build, for the self-update
 	// scenarios: the one installed and the one released.
 	for _, v := range []string{oldVersion, newVersion} {
 		out := filepath.Join(dir, "nestbox-"+v)
-		build = exec.Command("go", "build", "-o", out, "-ldflags",
-			"-X nestbox/internal/app.testBuild=1 -X nestbox/internal/app.version="+v, "nestbox")
-		build.Stdout, build.Stderr = os.Stderr, os.Stderr
-		if err := build.Run(); err != nil {
-			fmt.Fprintf(os.Stderr, "building nestbox %s: %v\n", v, err)
-			os.RemoveAll(dir)
-			os.Exit(2)
-		}
+		build(out, "-ldflags", "-X nestbox/internal/app.testBuild=1 -X nestbox/internal/app.version="+v, "nestbox")
 		versioned[v] = out
 	}
-	if err := buildTagged(dir); err != nil {
-		noTagged = err.Error()
-	}
 	under = program{exe: exe}
+	if err := askForGit(dir); err != nil {
+		fmt.Fprintf(os.Stderr, "git, as the scenarios find it: %v\n", err)
+		os.RemoveAll(dir)
+		os.Exit(2)
+	}
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
 }
 
-// buildTagged builds the program of the tag of taggedVersion as the tests'
-// own build, in dir.
-func buildTagged(dir string) error {
+// askForGit runs git once as the scenarios' programs find it, before any of them waits
+// for it. On a Mac /usr/bin/git is a program of Apple's that asks Xcode for the real one
+// and keeps the answer: on a busy host with a full Xcode the first answer takes longer
+// than a command may, and those after it no time.
+func askForGit(home string) error {
+	cmd := exec.Command("/usr/bin/git", "--version")
+	cmd.Env = under.env(home)
+	out, err := cmd.CombinedOutput()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // the scenarios that need it say so
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, out)
+	}
+	return nil
+}
+
+// writableByOwnerAlone gives a program that go build wrote the mode the keeper
+// asks of any it starts, whatever the umask: under 002 its group could write it.
+// A hard link to it has the same mode.
+func writableByOwnerAlone(exe string) error { return os.Chmod(exe, 0o755) }
+
+// releaseProgram is the program of the release before, oldVersion, as the tests'
+// own build of its tag, made when the first scenario asks for it; "" where the
+// layer is switched off. A scenario asks before it goes on beside the others.
+func releaseProgram(t *testing.T) string {
+	t.Helper()
+	if under.exe == "" {
+		return ""
+	}
+	exe, err := buildRelease()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return exe
+}
+
+// builtAs is the tests' own build as version v, made for the scenario that asks for it.
+func builtAs(t *testing.T, v string) string {
+	t.Helper()
+	exe := filepath.Join(t.TempDir(), "nestbox-"+v)
+	out, err := exec.Command("go", "build", "-o", exe, "-ldflags", "-X nestbox/internal/app.testBuild=1 -X nestbox/internal/app.version="+v, "nestbox").CombinedOutput()
+	if err := errors.Join(err, writableByOwnerAlone(exe)); err != nil {
+		t.Fatalf("building %s: %v\n%s", v, err, out)
+	}
+	return exe
+}
+
+var buildRelease = sync.OnceValues(func() (string, error) {
+	const tag = "v" + oldVersion
 	run := func(in, name string, args ...string) error {
 		cmd := exec.Command(name, args...)
 		cmd.Dir = in
 		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("%s %s: %w\n%s", name, args[0], err, out)
+			return fmt.Errorf("the program of %s: %s %s: %w\n%s", tag, name, args[0], err, out)
 		}
 		return nil
 	}
-	src, tar := filepath.Join(dir, "tagged"), filepath.Join(dir, "tagged.tar")
-	if err := os.Mkdir(src, 0o700); err != nil {
-		return err
+	if out, err := exec.Command("git", "rev-parse", "-q", "--verify", "refs/tags/"+tag+"^{commit}").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("this scenario runs the program of the release before, and this clone has no tag %s; get it with 'git fetch --tags' (%w) %s", tag, err, out)
 	}
-	if err := run("", "git", "rev-parse", "-q", "--verify", "refs/tags/v"+taggedVersion+"^{commit}"); err != nil {
-		return fmt.Errorf("the tag v%s is not in this clone (git fetch --tags): %w", taggedVersion, err)
+	src, tar := filepath.Join(buildDir, "release"), filepath.Join(buildDir, "release.tar")
+	if err := os.Mkdir(src, 0o700); err != nil {
+		return "", err
 	}
 	// From the top of the repository: elsewhere git archives the part below.
-	if err := run("../../../..", "git", "archive", "-o", tar, "v"+taggedVersion, "go"); err != nil {
-		return err
+	if err := run("../../../..", "git", "archive", "-o", tar, tag, "go"); err != nil {
+		return "", err
 	}
 	if err := run("", "tar", "-xf", tar, "-C", src); err != nil {
-		return err
+		return "", err
 	}
-	out := filepath.Join(dir, "nestbox-"+taggedVersion)
-	if err := run(filepath.Join(src, "go"), "go", "build", "-o", out, "-ldflags",
-		"-X nestbox/internal/app.testBuild=1 -X nestbox/internal/app.version="+taggedVersion, "nestbox"); err != nil {
-		return err
+	exe := filepath.Join(buildDir, "nestbox-release-"+oldVersion)
+	// Without the folder in it, which is another one each time, what was compiled is found again.
+	if err := run(filepath.Join(src, "go"), "go", "build", "-trimpath", "-o", exe, "-ldflags",
+		"-X nestbox/internal/app.testBuild=1 -X nestbox/internal/app.version="+oldVersion, "nestbox"); err != nil {
+		return "", err
 	}
-	tagged = out
-	return nil
-}
-
-// needTagged skips a scenario that needs the program of taggedVersion where the
-// clone has no such tag; in GitHub Actions it has to be there.
-func needTagged(t *testing.T) {
-	t.Helper()
-	switch {
-	case tagged != "":
-	case os.Getenv("CI") != "":
-		t.Fatal(noTagged)
-	default:
-		t.Skip(noTagged)
-	}
-}
+	return exe, writableByOwnerAlone(exe)
+})
 
 // scenario marks a test as one of the integration layer: it skips unless
 // the layer is switched on, and runs beside the other scenarios.

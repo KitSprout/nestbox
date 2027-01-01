@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 
+	"nestbox/internal/clock"
+	"nestbox/internal/download"
 	"nestbox/internal/releases"
 )
 
@@ -24,9 +26,9 @@ import (
 const NestboxRepo = "test/nestbox"
 
 // NestboxSite is nestbox's own release site on a local test server: the
-// releases API's list and each release's assets (executables, a release.json
-// where the test gives one, SHA256SUMS and its signature by a throwaway key),
-// under one base for both hosts.
+// releases API's list and each release's assets (executables, a release.json,
+// SHA256SUMS and its signature by a throwaway key), under one base for both
+// hosts.
 type NestboxSite struct {
 	*httptest.Server
 	Pub  ed25519.PublicKey
@@ -36,6 +38,7 @@ type NestboxSite struct {
 	releases map[string]*nestboxRelease
 	nextID   int64
 	hits     map[string]int
+	hold     map[string]chan struct{}
 }
 
 type nestboxRelease struct {
@@ -51,10 +54,20 @@ func NewNestbox(t testing.TB) *NestboxSite {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &NestboxSite{Pub: pub, Priv: priv, releases: map[string]*nestboxRelease{}, nextID: 100, hits: map[string]int{}}
+	s := &NestboxSite{Pub: pub, Priv: priv, releases: map[string]*nestboxRelease{}, nextID: 100, hits: map[string]int{}, hold: map[string]chan struct{}{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
+}
+
+// Downloads is the client that reads this site, plain http included.
+func (s *NestboxSite) Downloads(t testing.TB, clk clock.Clock) *download.Client {
+	t.Helper()
+	c, err := download.NewClient(download.ClientConfig{HTTP: s.Client(), AllowHTTP: true, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
 // KeyBase64 is the site's public key in the form the release tool prints.
@@ -67,16 +80,16 @@ func Asset() string { return "nestbox-" + platform }
 // platform is this host's as a release.json names it.
 const platform = runtime.GOOS + "-" + runtime.GOARCH
 
-// Named is an asset name for this host's executable of version that only a
-// release.json tells.
-func Named(version string) string {
-	return "nestbox_" + version + "_" + runtime.GOOS + "_" + runtime.GOARCH
-}
+// Named is the asset name of this host's executable in a release made of this
+// program as version, which only its release.json tells.
+func Named(version string) string { return releases.AssetName(version, platform) }
 
-// Publish publishes version with exe as this host's executable, its
-// SHA256SUMS and a signature by the site's key, without a release.json.
+// Publish publishes version with exe as this host's executable under Asset's
+// name, and a release.json by which every version comes to it with its
+// services running.
 func (s *NestboxSite) Publish(version string, exe []byte) {
-	s.PublishSigned(version, map[string][]byte{Asset(): exe})
+	s.PublishInfo(releases.Info{Version: version, MinimumCompatible: "0.0.0", ConvertsFrom: "0.0.0",
+		Reads: map[string]int{"database": 1}, Files: map[string]string{platform: Asset()}}, exe)
 }
 
 // PublishInfo publishes info.Version with a release.json that says info and
@@ -165,6 +178,21 @@ func (s *NestboxSite) Hits(version, name string) int {
 	return s.hits[version+"/"+name]
 }
 
+// Hold makes the requests for an asset of version wait, counted and before any answer, until
+// release is called or the request ends.
+func (s *NestboxSite) Hold(version, name string) (release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ch := make(chan struct{})
+	s.hold[version+"/"+name] = ch
+	return sync.OnceFunc(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.hold, version+"/"+name)
+		close(ch)
+	})
+}
+
 func (s *NestboxSite) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -196,6 +224,14 @@ func (s *NestboxSite) serve(w http.ResponseWriter, r *http.Request) {
 		rest := strings.TrimPrefix(p, "/"+NestboxRepo+"/releases/download/v")
 		v, name, _ := strings.Cut(rest, "/")
 		s.hits[v+"/"+name]++
+		if ch := s.hold[v+"/"+name]; ch != nil {
+			s.mu.Unlock()
+			select {
+			case <-ch:
+			case <-r.Context().Done():
+			}
+			s.mu.Lock()
+		}
 		x := s.releases[v]
 		if x == nil || x.assets[name] == nil {
 			http.NotFound(w, r)

@@ -1,0 +1,7 @@
+ID  STATE  NEXT  FROM  TO  RECEIVED  SESSION  TEXT
+msg-4  read  -  web/1  person:amy/docs  2026-12-31 09:30  -  Monday: Lunch?
+msg-3  unclaimed  put off  person:amy  docs  2026-12-31 09:20  docs/1  The report is ready.
+msg-2  unread  at 2026-12-31 12:00  extension:notes  web/1  2026-12-31 09:10  -  Done.
+msg-1  answered  -  entry/1  web  2026-12-31 09:00  web/1  Build it again. All of it, please....
+
+put off: you chose Later. Ask for it in its session.

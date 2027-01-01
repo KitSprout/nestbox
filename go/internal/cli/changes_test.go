@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -25,7 +27,7 @@ func TestChangesListsAsTextAndAsJSON(t *testing.T) {
 		t.Fatalf("exit %d: %s", res.code, res.err)
 	}
 	want := "ID  STATE  FOLDER  DESCRIPTION  FROM\n" + id + "  pending  -  value 1  terminal\n"
-	if res.out != want || res.err != "\nTo answer one: nestbox changes confirm "+id+"\n" {
+	if res.out != want || res.err != "\nTo answer one: nestbox changes confirm "+id+", or to refuse it: nestbox changes reject "+id+"\n" {
 		t.Errorf("list %q, want %q", res.out, want)
 	}
 	if res = w.run(false, nil, "changes", "-q"); res.out != id+"\n" {
@@ -35,7 +37,7 @@ func TestChangesListsAsTextAndAsJSON(t *testing.T) {
 	var l struct {
 		Changes []struct {
 			ID string `json:"id"`
-		} `json:"changes"`
+		} `json:"rows"`
 	}
 	if err := json.Unmarshal([]byte(res.out), &l); err != nil || len(l.Changes) != 1 || l.Changes[0].ID != id {
 		t.Errorf("--json list: %q %v", res.out, err)
@@ -71,7 +73,7 @@ func TestChangesShowPrintsTheRecordedStateAndNothingMore(t *testing.T) {
 	res := w.run(false, nil, "changes", "show", id)
 	hasField(t, res.out, "State", "pending")
 	contains(t, "pending", res.out)
-	if w.callsOf("change_display") != 0 {
+	if w.callsOf("changes_statement") != 0 {
 		t.Error("show asked for a display")
 	}
 	res = w.run(true, nil, "changes", "reject", id)
@@ -109,7 +111,7 @@ func TestStateLinesNameEveryRecordedState(t *testing.T) {
 		"chg-1: applied.":                                            {ID: "chg-1", State: "applied"},
 		"chg-1: failed: the file is locked":                          {ID: "chg-1", State: "failed", Reason: "the file is locked"},
 		"chg-1: confirmed, applying. It failed once and is retried.": {ID: "chg-1", State: "applying", Failures: 1},
-		"chg-1: confirmed, applying. It failed 3 times and is retried.: it is slow": {ID: "chg-1", State: "applying",
+		"chg-1: confirmed, applying. It failed 3 times and is retried. Reason: it is slow.": {ID: "chg-1", State: "applying",
 			Failures: 3, Reason: "it\nis slow"},
 		"chg-1: a_new_state": {ID: "chg-1", State: "a_new_state"},
 		"chg-1: pending, does not expire. To confirm: nestbox changes confirm chg-1; to reject: nestbox changes reject chg-1.": {ID: "chg-1", State: "pending"},
@@ -121,42 +123,24 @@ func TestStateLinesNameEveryRecordedState(t *testing.T) {
 	}
 }
 
-func TestARejectionThatEndsAStalledChangeNamesTheStepsAlreadyMade(t *testing.T) {
-	t.Parallel()
-	var out strings.Builder
-	data := []byte(`{"id":"chg-1","state":"rejected","stopped":true,"steps":"written"}`)
-	if err := renderRejected(data, textfmt.New(&out, textfmt.Plain, 0), time.UTC); err != nil {
-		t.Fatal(err)
-	}
-	if want := "Stopped: change chg-1; steps already made: written.\n"; out.String() != want {
-		t.Fatalf("got %q, want %q", out.String(), want)
-	}
-	out.Reset()
-	if err := renderRejected([]byte(`{"id":"chg-2","state":"rejected","stopped":true}`), textfmt.New(&out, textfmt.Plain, 0), time.UTC); err != nil ||
-		out.String() != "Stopped: change chg-2; steps already made: none.\n" {
-		t.Fatalf("got %q, %v", out.String(), err)
-	}
-}
-
-func TestUpdateShowsTheStateAndUpdateRunNeedsATerminal(t *testing.T) {
+func TestUpdateNeedsATerminal(t *testing.T) {
 	t.Parallel()
 	w := newWarden(t)
-	res := w.run(false, nil, "update")
-	if res.code != 0 || res.out != "Nothing to report.\n" || w.callsOf("update_now") != 0 {
-		t.Errorf("update: %+v", res)
+	res := w.run(true, nil, "update")
+	if res.code != 0 || w.callsOf("update_run") != 1 {
+		t.Errorf("with a terminal: %+v; update_run %d", res, w.callsOf("update_run"))
 	}
-	res = w.run(true, nil, "update", "run")
-	if res.code != 0 || w.callsOf("update_now") != 1 {
-		t.Errorf("update run with a terminal: %+v; update_now %d", res, w.callsOf("update_now"))
-	}
-	res = w.run(false, nil, "update", "run")
+	res = w.run(false, nil, "update")
 	if res.code != api.ExitNotAllowed {
-		t.Errorf("update run without a terminal exits %d, want 3", res.code)
+		t.Errorf("without a terminal it exits %d, want 3", res.code)
 	}
-	contains(t, "message", res.err, "error: not from a terminal of your own; run it in your own terminal on the host; in a session nestbox started the tool check_update does it\n")
-	w.asSession()
-	if res = w.run(false, nil, "update"); res.code != 0 {
-		t.Errorf("a query run by a session exits %d: %s", res.code, res.err)
+	contains(t, "message", res.err, "error: not from a terminal of your own; run it in your own terminal on the host, or turn on actions.unattended to let programs on this host do it\n")
+	// The form of before is answered with the one of now, and asks for nothing.
+	n := w.callsOf("update_run")
+	for _, args := range [][]string{{"update", "run"}, {"update", "run", "--now", "--no-trial"}, {"update", "--now"}} {
+		if res = w.run(true, nil, args...); res.code != api.ExitUsage || !strings.Contains(res.err, "nestbox update") || w.callsOf("update_run") != n {
+			t.Errorf("%q: %+v", args, res)
+		}
 	}
 }
 
@@ -190,7 +174,7 @@ func TestAChangeThatNeedsNoConfirmationIsAppliedAtOnce(t *testing.T) {
 	// One line: what is true now; no source or id.
 	contains(t, "output", res.out, "The change is applied.")
 	lacks(t, "output", res.out, "chg-")
-	lacks(t, "output", res.out, "Type ", "Target: ", "Source: ")
+	lacks(t, "output", res.out, "Type ")
 	if n := strings.Count(strings.TrimSpace(res.out), "\n"); n != 0 {
 		t.Errorf("%d lines:\n%s", n+1, res.out)
 	}
@@ -198,11 +182,8 @@ func TestAChangeThatNeedsNoConfirmationIsAppliedAtOnce(t *testing.T) {
 		t.Error("the value was not applied")
 	}
 	res = w.run(true, nil, "sample", "set", "web", "three", "--now", "--json")
-	var p struct {
-		State         string `json:"state"`
-		AppliedAtOnce bool   `json:"applied_at_once"`
-	}
-	if err := json.Unmarshal([]byte(res.out), &p); err != nil || p.State != "applied" || !p.AppliedAtOnce {
+	var p struct{ State, What, Old, New, Message string }
+	if err := json.Unmarshal([]byte(res.out), &p); err != nil || p.State != "applied" || p.What != "value three" || p.Old != "two" || p.New != "three" || p.Message != "The change is applied." {
 		t.Errorf("--json: %q %v", res.out, err)
 	}
 }
@@ -253,7 +234,7 @@ func TestTheClockOfTheHarnessIsTheOneTimesAreShownIn(t *testing.T) {
 func showText(t *testing.T, js string) string {
 	t.Helper()
 	var out strings.Builder
-	if err := renderRecord([]byte(js), textfmt.New(&out, textfmt.Plain, 0), time.UTC); err != nil {
+	if err := renderRecord(coretest.CoreAnswerOf(t, "changes show", js), textfmt.New(&out, textfmt.Plain, 0), time.UTC); err != nil {
 		t.Fatal(err)
 	}
 	return out.String()
@@ -261,79 +242,56 @@ func showText(t *testing.T, js string) string {
 
 func TestAShownRejectedChangeIsNotSaidToBeConfirmedAndATerminalReadsTerminal(t *testing.T) {
 	t.Parallel()
-	got := showText(t, `{"id":"chg-1","description":"Change chg-1\nChange: a: 1 -> 2","state":"rejected","confirmed_by":"terminal (pid 7)"}`)
+	got := showText(t, `{"id":"chg-1","what":"a: 1 -> 2","statement":"Set a from 1 to 2 now.","state":"rejected","confirmed_by":"terminal (pid 7)"}`)
 	if strings.Contains(got, "Confirmed by") {
 		t.Errorf("rejected: %q", got)
 	}
 	hasField(t, got, "Rejected by", "terminal")
-	got = showText(t, `{"id":"chg-1","description":"Change chg-1","state":"applied","confirmed_by":"terminal (pid 7)"}`)
+	got = showText(t, `{"id":"chg-1","statement":"Set a.","state":"applied","confirmed_by":"terminal (pid 7)"}`)
 	hasField(t, got, "Confirmed by", "terminal")
 }
 
 func TestAShownChangeNamesTheSessionThatDecidedByItsAddress(t *testing.T) {
 	t.Parallel()
-	got := showText(t, `{"id":"chg-1","description":"Change chg-1","state":"applied",`+
+	got := showText(t, `{"id":"chg-1","statement":"Set a.","state":"applied",`+
 		`"confirmed_by":"tool of session cse_0198J in entry","confirmed_by_address":"box/entry/1"}`)
 	hasField(t, got, "Confirmed by", "box/entry/1")
-	// Without a known address the session is named by its id and folder.
-	got = showText(t, `{"id":"chg-1","description":"Change chg-1","state":"applied",`+
+	// Without a known address the session is named by its id.
+	got = showText(t, `{"id":"chg-1","statement":"Set a.","state":"applied",`+
 		`"confirmed_by":"tool of session cse_0198J in entry"}`)
-	hasField(t, got, "Confirmed by", "session cse_0198J in entry")
+	hasField(t, got, "Confirmed by", "session cse_0198J")
 	// An older record without a source names who asked the same way.
-	got = showText(t, `{"id":"chg-1","description":"Change chg-1","state":"pending","asked_by":"tool of session cse_0198J in web"}`)
-	hasField(t, got, "From", "session cse_0198J in web")
+	got = showText(t, `{"id":"chg-1","statement":"Set a.","state":"pending","asked_by":"tool of session cse_0198J in web"}`)
+	hasField(t, got, "From", "session cse_0198J")
 }
 
-func TestAShownChangeIsItsListsColumnsAndWhatItsConfirmationSaysAsAlignedLines(t *testing.T) {
+func TestAShownChangeIsItsListsColumnsAsAlignedLinesAndTheTextAYesIsAskedFor(t *testing.T) {
 	t.Parallel()
 	got := showText(t, `{"id":"chg-7K3M","state":"pending","expires_at":"2026-12-17T12:59:00Z","created_at":"2026-12-16T12:59:00Z",`+
 		`"what":"defaults.messaging.scope: host -> folder","source":"studio/entry/1","asked_by":"tool of session pid:1 in entry",`+
-		`"description":"Change chg-7K3M\nTarget: the host\nChange: defaults.messaging.scope: host -> folder\nSource: studio/entry/1\n`+
-		`Takes effect: now\nRead other sessions' messages in the turn that asked: no\n"}`)
-	want := "ID:                   chg-7K3M\n" +
-		"State:                pending\n" +
-		"Expires:              2026-12-17 12:59\n" +
-		"Folder:               -\n" +
-		"Description:          defaults.messaging.scope: host -> folder\n" +
-		"Takes effect:         now\n" +
-		"From:                 studio/entry/1\n" +
-		"Created:              2026-12-16 12:59\n" +
-		"Other messages read:  no\n"
+		`"statement":"Set defaults.messaging.scope to folder now.\n\nReplaces: chg-9ABC","diff":"-a\n+b\n"}`)
+	want := "ID:           chg-7K3M\n" +
+		"State:        pending\n" +
+		"Expires:      2026-12-17 12:59\n" +
+		"Folder:       -\n" +
+		"Description:  defaults.messaging.scope: host -> folder\n" +
+		"From:         studio/entry/1\n" +
+		"Created:      2026-12-16 12:59\n" +
+		"\n" +
+		"Set defaults.messaging.scope to folder now.\n\n" +
+		"Replaces: chg-9ABC\n\n-a\n+b\n"
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
 
-func TestAShownChangeKeepsTheValuesItsDescriptionDoesNotSay(t *testing.T) {
+// A confirmed change that waits for another says which and what to do about it.
+func TestAShownChangeSaysWhatItWaitsFor(t *testing.T) {
 	t.Parallel()
-	got := showText(t, `{"id":"chg-1","description":"Change chg-1\nSource: session x\nChange: a: 1 -> 2","state":"pending",`+
-		`"asked_by":"tool of x","old":"1","new":"2"}`)
-	for _, s := range []string{"Old value", "New value"} {
-		if strings.Contains(got, s) {
-			t.Errorf("%s is repeated: %q", s, got)
-		}
-	}
-	got = showText(t, `{"id":"chg-1","description":"Change chg-1","state":"failed","reason":"disk full","folder":"web","old":"1","new":"2"}`)
-	for label, v := range map[string]string{"Reason": "disk full", "Folder": "web", "Old value": "1", "New value": "2"} {
-		hasField(t, got, label, v)
-	}
-}
-
-func TestTheUpdateJSONGivesEachModulesFieldsNotItsSentences(t *testing.T) {
-	t.Parallel()
-	data := []byte(`{"parts":[{"module":"claudever","text":"Claude Code 2.1.330 in use.","key":"claude","state":{"mode":"auto","in_use":"2.1.330"}},` +
-		`{"module":"selfupdate","text":"nestbox 1.0.0, update mode auto","key":"nestbox","state":{"mode":"auto","version":"1.0.0"}},` +
-		`{"module":"other","text":"checking now"}]}`)
-	var got map[string]map[string]any
-	if err := json.Unmarshal(updateFields(data), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got["claude"]["in_use"] != "2.1.330" || got["nestbox"]["version"] != "1.0.0" || got["other"]["message"] != "checking now" {
-		t.Errorf("%+v", got)
-	}
-	if strings.Contains(string(updateFields(data)), "in use.") {
-		t.Error("a sentence is in the JSON form")
-	}
+	got := showText(t, `{"id":"chg-1","state":"applying","what":"a: 1 -> 2","waits_for":"chg-2","folder":"web",`+
+		`"reason":"waits for chg-2, which failed to apply 3 times; 'nestbox changes reject chg-2' ends it"}`)
+	hasField(t, got, "State", "applying")
+	hasField(t, got, "Reason", "waits for chg-2, which failed to apply 3 times; 'nestbox changes reject chg-2' ends it")
 }
 
 // hasField says whether a view of one item has the line "Label: value", the
@@ -342,5 +300,29 @@ func hasField(t *testing.T, text, label, value string) {
 	t.Helper()
 	if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(label) + `: +` + regexp.QuoteMeta(value) + `$`).MatchString(text) {
 		t.Errorf("no line %s: %s in\n%s", label, value, text)
+	}
+}
+
+// The files that a restore replaces are listed below its text where that names the
+// first ones alone, and not again where it names each.
+func TestAShownRestoreListsTheFilesThatItsTextDoesNotName(t *testing.T) {
+	shown := func(text string, files ...string) string {
+		b, _ := json.Marshal(record{ID: "chg-1", State: "applied", Statement: text, Replaces: files})
+		var out strings.Builder
+		if err := renderRecord(b, textfmt.New(&out, textfmt.Plain, 0), time.UTC); err != nil {
+			t.Fatal(err)
+		}
+		_, after, _ := strings.Cut(out.String(), "\n\n")
+		return after
+	}
+	home, _ := os.UserHomeDir()
+	a, b := filepath.Join(home, "a"), filepath.Join(home, "a.md")
+	text := "Restore.\n\nFile replaced: ~/a (a link)\nFile replaced: ~/a.md"
+	if got := shown(text, a, b); got != text+"\n" {
+		t.Errorf("each is named: %q", got)
+	}
+	text = "Restore.\n\nFile replaced: ~/a.md\nFile replaced: 1 more; 'nestbox changes show chg-1' lists them all"
+	if got := shown(text, a, b); got != text+"\n\nAll 2 files replaced:\n  ~/a\n  ~/a.md\n" {
+		t.Errorf("one is not: %q", got)
 	}
 }

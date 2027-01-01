@@ -1,11 +1,11 @@
 package console
 
 import (
-	"regexp"
 	"strings"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
+	"nestbox/internal/pattern"
 )
 
 // Command is a declared terminal command with what the command line reads
@@ -16,8 +16,8 @@ type Command struct {
 	Pos   []Positional
 	// Ext is set for a command of an installed extension: the extension, the
 	// command as its manifest declares it, and what each argument is.
-	Ext        *extension.Installed
-	ExtCommand extension.Command
+	Ext        *extform.Listed
+	ExtCommand extform.ListedCommand
 	ArgDocs    map[string]string
 }
 
@@ -130,7 +130,7 @@ func Positionals(c decl.Command) []Positional {
 			// An argument with an alternative after it ("<id> | --folder <s>")
 			// may be left out when the alternative is given.
 			alt := i+1 < len(toks) && toks[i+1] == "|" || strings.HasSuffix(tok, "|")
-			out = append(out, Positional{Name: name, Optional: depth > 0 || alt, Rest: strings.HasSuffix(bare, "..."), With: inside})
+			out = append(out, Positional{Name: name, Optional: depth > 0 || alt, Rest: strings.HasSuffix(bare, "..."), With: inside && open == 0})
 			inside = depth > 0
 		}
 		if depth -= strings.Count(tok, "]"); depth == 0 {
@@ -197,19 +197,19 @@ func ShortForm(c Command) string {
 			}
 		}
 	}
-	form := altOption.ReplaceAllString(strings.Join(strings.Fields(b.String()), " "), "")
+	form := altOption().ReplaceAllString(strings.Join(strings.Fields(b.String()), " "), "")
 	return ShownForm(form)
 }
 
 // altOption is an alternative of a form that is an option ("| --folder
 // <name>"), which help all leaves out with the other options.
-var altOption = regexp.MustCompile(` \| --[a-z-]+( <[^>]+>)?`)
+var altOption = pattern.Late(` \| --[a-z-]+( <[^>]+>)?`)
 
 // argWord is an argument's name written with an underscore.
-var argWord = regexp.MustCompile(`<[a-z]+(_[a-z]+)+>`)
+var argWord = pattern.Late(`<[a-z]+(_[a-z]+)+>`)
 
 // ShownForm is a command's form as a person reads it: an argument's name
 // in words (<key path>, not <key_path>).
 func ShownForm(s string) string {
-	return argWord.ReplaceAllStringFunc(s, func(a string) string { return strings.ReplaceAll(a, "_", " ") })
+	return argWord().ReplaceAllStringFunc(s, func(a string) string { return strings.ReplaceAll(a, "_", " ") })
 }

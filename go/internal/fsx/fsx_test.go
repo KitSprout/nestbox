@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -72,6 +73,82 @@ func TestWriteFileThroughASymlinkRewritesTheTarget(t *testing.T) {
 	}
 	if read(t, target) != "new" {
 		t.Fatalf("target %q", read(t, target))
+	}
+}
+
+// A relative link leads on from where its folder really is.
+func TestARelativeLinkInAFolderThatIsALink(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	real := filepath.Join(dir, "volume", "config")
+	target := filepath.Join(dir, "volume", "shared.toml")
+	path := filepath.Join(dir, "data", "config", "host.toml")
+	if err := errors.Join(os.MkdirAll(real, 0o700), os.Mkdir(filepath.Join(dir, "data"), 0o700), os.WriteFile(target, []byte("old"), 0o600),
+		os.Symlink(real, filepath.Dir(path)), os.Symlink("../shared.toml", filepath.Join(real, "host.toml"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFile(path, []byte("new"), 0o600); err != nil || read(t, target) != "new" {
+		t.Errorf("written: %v, the file holds %q", err, read(t, target))
+	}
+	src := filepath.Join(dir, "copy")
+	if err := os.WriteFile(src, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := MoveOver(src, path, 0o600); err != nil || read(t, target) != "before" {
+		t.Errorf("moved: %v, the file holds %q", err, read(t, target))
+	}
+}
+
+// A ".." in a link leads up from where the folder before it really is, as for
+// every other program, and not from where its name stands.
+func TestALinkThatLeadsUpAgainIsFollowedAsTheSystemDoes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(path, text string) {
+		t.Helper()
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(text), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := filepath.Join(dir, "state")
+	put(filepath.Join(dir, "volume", "in", "x"), "")
+	put(filepath.Join(dir, "volume", "own.db"), "the real one")
+	put(filepath.Join(state, "own.db"), "another")
+	if err := os.Symlink(filepath.Join(dir, "volume", "in"), filepath.Join(state, "disk")); err != nil {
+		t.Fatal(err)
+	}
+	for i, to := range []string{"disk/../own.db", "./disk//../own.db", filepath.Join(state, "disk") + "/../own.db", "../volume/own.db"} {
+		link := filepath.Join(state, "link"+string(rune('a'+i)))
+		if err := os.Symlink(to, link); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Resolve(link); err != nil || got != filepath.Join(dir, "volume", "own.db") {
+			t.Errorf("%s leads to %s, %v", to, got, err)
+		}
+	}
+	// To a file that is not there yet, in a folder that is and in one that is not.
+	for to, want := range map[string]string{"disk/../new.db": "volume/new.db", "../away/new.db": "away/new.db", "away/new.db": "state/away/new.db"} {
+		link := filepath.Join(state, "new")
+		if err := os.Symlink(to, link); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Resolve(link); err != nil || got != filepath.Join(dir, want) {
+			t.Errorf("%s leads to %s, %v", to, got, err)
+		}
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Up again from a folder that is not there it leads nowhere.
+	if err := os.Symlink("away/../own.db", filepath.Join(state, "nowhere")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Resolve(filepath.Join(state, "nowhere")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("through a folder that is not there: %s, %v", got, err)
 	}
 }
 
@@ -391,7 +468,56 @@ func TestTheGiveUpErrorDoesNotClaimNothingWasWritten(t *testing.T) {
 	}
 }
 
-func TestMoveFileGivesTheModeAndCopiesWhereItCannotMove(t *testing.T) {
+// This binary does not wait for the disk; with the wait on, as in every built
+// program, a file and its folder are written the same.
+func TestWritesThatWaitForTheDisk(t *testing.T) {
+	if Flushes() {
+		t.Fatal("a test binary waits for the disk")
+	}
+	noFlush = false
+	defer func() { noFlush = true }()
+	path := filepath.Join(t.TempDir(), "f")
+	if err := WriteFile(path, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "x" {
+		t.Errorf("%q, %v", b, err)
+	}
+}
+
+// A program started while the lock is held has the lock's file open until it
+// runs; the lock goes all the same when it is let go.
+func TestALockGoesAlthoughItsFileIsOpenElsewhere(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	release, err := TryLock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fds []int
+	for fd := 3; fd < 256; fd++ { // the lock's file, as a fork would hold it
+		var a, b syscall.Stat_t
+		if syscall.Fstat(fd, &a) == nil && syscall.Stat(path, &b) == nil && a.Ino == b.Ino && a.Dev == b.Dev {
+			if d, err := syscall.Dup(fd); err == nil {
+				fds = append(fds, d)
+				defer syscall.Close(d)
+			}
+			break
+		}
+	}
+	if len(fds) == 0 {
+		t.Fatal("the lock's file is not among the open ones")
+	}
+	release()
+	again, err := TryLock(path)
+	if err != nil {
+		t.Fatalf("after it was let go: %v", err)
+	}
+	again()
+}
+
+// A file moved to its place has the mode asked for and leaves nothing behind,
+// also where it has to be copied, as to another file system.
+func TestMoveOverGivesTheModeAndCopiesWhereItCannotMove(t *testing.T) {
 	dir := t.TempDir()
 	from, to := filepath.Join(dir, "from"), filepath.Join(dir, "to")
 	put := func(path, text string) {
@@ -401,7 +527,7 @@ func TestMoveFileGivesTheModeAndCopiesWhereItCannotMove(t *testing.T) {
 		}
 	}
 	for what, move := range map[string]func() error{
-		"moved":  func() error { return MoveFile(from, to, 0o600) },
+		"moved":  func() error { return MoveOver(from, to, 0o600) },
 		"copied": func() error { return copyOver(from, to, 0o600) },
 	} {
 		put(from, "new")

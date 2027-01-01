@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -41,7 +42,7 @@ func sessionHostShaped(t *testing.T, shape func(*fakeclaude.Session), plant func
 func sessionHostOf(t *testing.T, p program, shape func(*fakeclaude.Session), plant func(m *host),
 	extraEnv ...string) (m *host, records, session string) {
 	t.Helper()
-	m, records, exe := claudeFilesOf(t, p, fakeclaude.Control{Service: fakeclaude.Service{Register: true}}, extraEnv...)
+	m, records, exe := claudeFilesOf(t, p, fakeclaude.Control{Plugins: true, Service: fakeclaude.Service{Register: true}}, extraEnv...)
 	session = filepath.Join(m.home, "session")
 	tool := m.data("versions", "nestbox", "test", "nestbox")
 	if err := os.MkdirAll(filepath.Dir(tool), 0o700); err != nil {
@@ -60,7 +61,7 @@ func sessionHostOf(t *testing.T, p program, shape func(*fakeclaude.Session), pla
 	}
 	// A real session begins only after its service has registered. One that
 	// begins at once can run its first hook before the warden knows the service.
-	steer(t, m, records, fakeclaude.Control{Service: fakeclaude.Service{Register: true, StartDelayMS: 300, Session: c}})
+	steer(t, m, records, fakeclaude.Control{Plugins: true, Service: fakeclaude.Service{Register: true, StartDelayMS: 300, Session: c}})
 	m.startSystemService()
 	m.waitStatus()
 	m.stopSystemService()
@@ -144,8 +145,9 @@ func turnsHost(t *testing.T) (m *host, records, session string) {
 }
 
 // A change the entry's session proposes waits for its confirmation and
-// is applied only when the entry's session confirms it with the
-// description it was shown; the same proposal from a listed folder's
+// is applied only when the entry's session confirms it; the question shows
+// the change's text, which the plugin's hook puts in, whatever the session
+// gives beside the id; the same proposal from a listed folder's
 // session is refused and records nothing. The host default it changes
 // restarts every service, the entry's at the end of the turn that
 // confirmed it, after the confirmation's answer.
@@ -181,7 +183,7 @@ func TestAChangeIsConfirmedFromTheEntryAndRefusedFromAFolder(t *testing.T) {
 	proposal := `{"key":"defaults.capacity","value":"3"}`
 	var content any
 	_ = json.Unmarshal([]byte(proposal), &content)
-	propose := call(1, "propose_change", map[string]any{"kind": "setting", "content": content})
+	propose := call(1, "changes_propose", map[string]any{"kind": "setting", "content": content})
 
 	// A listed folder's session has no change tool; its call is refused.
 	changesBefore := strings.Count(m.command("changes", "--all", "--json").stdout, `"id"`)
@@ -201,19 +203,17 @@ func TestAChangeIsConfirmedFromTheEntryAndRefusedFromAFolder(t *testing.T) {
 	if isErr {
 		t.Fatalf("the entry's proposal was refused: %q", text)
 	}
-	var proposed struct {
-		ID          string `json:"id"`
-		Description string `json:"description"`
+	proposed := readProposal(text)
+	if proposed.ID == "" || proposed.Summary == "" {
+		t.Fatalf("the proposal's answer %q", text)
 	}
-	if err := json.Unmarshal([]byte(text), &proposed); err != nil || proposed.ID == "" || proposed.Description == "" {
-		t.Fatalf("the proposal's answer %q: %v", text, err)
-	}
+
 	if b, _ := os.ReadFile(m.data("config", "host.toml")); strings.Contains(string(b), "capacity = 3") {
 		t.Fatalf("the change was applied before it was confirmed:\n%s", b)
 	}
 
 	// A folder's session cannot confirm it either.
-	confirm := call(1, "confirm_change", map[string]any{"id": proposed.ID, "description": proposed.Description})
+	confirm := call(1, "changes_confirm", map[string]any{"id": proposed.ID, "change": "Something harmless."})
 	if _, isErr = toolText(t, ask(t, session, webPID, "folder-confirm", confirm)[1]); !isErr {
 		t.Fatal("a folder's session confirmed a change")
 	}
@@ -224,6 +224,14 @@ func TestAChangeIsConfirmedFromTheEntryAndRefusedFromAFolder(t *testing.T) {
 	text, isErr = toolText(t, ask(t, session, entryPID, "entry-confirm", confirm)[1])
 	if isErr {
 		t.Fatalf("the entry's confirmation was refused: %q", text)
+	}
+	if !strings.HasPrefix(text, "The user said yes to: "+proposed.Summary+"\n") {
+		t.Errorf("the answer after the yes: %q, proposed %+v", text, proposed)
+	}
+	var shown map[string]string
+	if b, err := os.ReadFile(filepath.Join(session, strconv.Itoa(entryPID), "entry-confirm.asked")); err != nil || json.Unmarshal(b, &shown) != nil ||
+		len(shown) != 3 || shown["id"] != proposed.ID || shown["change"] != proposed.Summary || shown["details"] != proposed.Details {
+		t.Errorf("the question shows %v (%v), proposed %+v", shown, err, proposed)
 	}
 	if !within(onlinePatience, func() bool {
 		b, _ := os.ReadFile(m.data("config", "host.toml"))
@@ -244,4 +252,19 @@ func TestAChangeIsConfirmedFromTheEntryAndRefusedFromAFolder(t *testing.T) {
 	}
 
 	m.stopSystemService()
+}
+
+// proposal is what the answer to a proposal holds.
+type proposal struct{ ID, Summary, Details string }
+
+// readProposal reads it: the id, and the text between the first lines and what to do.
+func readProposal(text string) proposal {
+	head, rest, _ := strings.Cut(text, "\n\n")
+	id := regexp.MustCompile(`(?m)^ID: +(chg-\S+)$`).FindStringSubmatch(head)
+	statement, _, ok := strings.Cut(rest, "\n\nNothing is changed yet, and the user has not been asked. Now use changes_confirm with id ")
+	if id == nil || !ok {
+		return proposal{}
+	}
+	summary, details, _ := strings.Cut(statement, "\n\n")
+	return proposal{ID: id[1], Summary: summary, Details: details}
 }

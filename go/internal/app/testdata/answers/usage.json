@@ -1,0 +1,37 @@
+{
+  "schema": 3,
+  "host": "studio",
+  "not_read": [],
+  "observed_at": "2026-12-31T09:30:10Z",
+  "rows": [
+    {
+      "state": "ok",
+      "reason": null,
+      "read_at": "2026-12-31T09:30:00Z",
+      "plan": "Claude Max",
+      "quotas": [
+        {
+          "kind": "session",
+          "scope": null,
+          "percent": 92.5,
+          "resets_at": "2026-12-31T12:00:00Z",
+          "severity": "warning",
+          "not_read": []
+        },
+        {
+          "kind": "weekly_scoped",
+          "scope": "Opus",
+          "percent": null,
+          "resets_at": null,
+          "severity": null,
+          "not_read": [
+            "percent",
+            "resets_at",
+            "severity"
+          ]
+        }
+      ],
+      "not_read": []
+    }
+  ]
+}

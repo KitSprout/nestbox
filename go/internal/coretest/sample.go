@@ -15,9 +15,9 @@ import (
 // SampleContent is the content of the sample module's change kind: one
 // value of one named target, applied at once or after a confirmation.
 type SampleContent struct {
-	Target string `json:"target"`
-	Value  string `json:"value"`
-	Now    bool   `json:"now,omitempty"`
+	Target string `json:"target" doc:"what is changed"`
+	Value  string `json:"value" doc:"its new value"`
+	Now    bool   `json:"now,omitempty" doc:"without a confirmation"`
 }
 
 // SampleArgs are the arguments of the sample module's operations.
@@ -25,6 +25,7 @@ type SampleArgs struct {
 	Target string `json:"target"`
 	Value  string `json:"value"`
 	Now    bool   `json:"now"`
+	Yes    bool   `json:"yes"`
 }
 
 // Sample is a feature module standing in for a real one in front-end tests:
@@ -55,14 +56,15 @@ func (s *Sample) Values() map[string]string {
 func (s *Sample) Name() string { return "sample" }
 
 func (s *Sample) Declare(d *decl.Decl) {
+	d.ChangeKind(decl.ChangeKind{Name: "sample", Content: SampleContent{}, Session: true, Doc: "Sets a value of the sample module.", Undone: "the value before"})
 	d.Op(decl.Op{Name: "sample_set", Kind: decl.Change, Args: SampleArgs{}, Reply: change.Proposed{},
 		Doc: "Propose a value of the sample module."},
 		decl.Op{Name: "sample_get", Kind: decl.Query, Args: SampleArgs{}, Reply: map[string]string{},
 			Doc: "Read the values of the sample module."})
 	d.Command(
-		decl.Command{Name: "sample set", Examples: []decl.Example{{Line: "nestbox sample set one 1", Doc: "Set a value."}}, Synopsis: "nestbox sample set <target> <value> [--now]",
-			Kind: decl.CommandChange, Op: "sample_set", Group: "sample", Help: "Set one value of the sample module.",
-			Flags: []decl.Flag{{Name: "now", Doc: "apply without a confirmation"}}},
+		decl.Command{Name: "sample set", Examples: []decl.Example{{Line: "nestbox sample set one 1", Doc: "Set a value."}}, Synopsis: "nestbox sample set <target> <value> [--now] [--yes]",
+			Kind: decl.CommandChange, JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Op: "sample_set", Group: "sample", Help: "Set one value of the sample module.",
+			Flags: []decl.Flag{{Name: "now", Doc: "apply without a confirmation"}, {Name: "yes", Doc: "apply without the question"}}},
 		decl.Command{Name: "sample show", Examples: []decl.Example{{Line: "nestbox sample show", Doc: "Show the values."}}, Synopsis: "nestbox sample show [<target>]", Kind: decl.CommandQuery,
 			Op: "sample_get", Group: "sample", Help: "Show the values of the sample module.",
 			Render: func(reply json.RawMessage, out decl.Out) error {
@@ -101,8 +103,8 @@ func (s *Sample) Start(c core.Core) error {
 			s.mu.Lock()
 			old := s.values[sc.Target]
 			s.mu.Unlock()
-			return change.Plan{Target: "sample " + sc.Target, Change: "value " + sc.Value, Timing: "now",
-				Lock: "sample:" + sc.Target, NeedsConfirm: !sc.Now, Old: old, New: sc.Value}, nil
+			return change.Plan{Target: "sample " + sc.Target, What: "value " + sc.Value, Timing: "now",
+				Targets: []confirm.Target{{File: "sample:" + sc.Target}}, NeedsConfirm: !sc.Now, Old: old, New: sc.Value}, nil
 		},
 		Apply: func(a *change.Applying) {
 			var sc SampleContent
@@ -128,7 +130,7 @@ func (s *Sample) Start(c core.Core) error {
 			return
 		}
 		content, _ := json.Marshal(SampleContent{Target: a.Target, Value: a.Value, Now: a.Now})
-		p, err := c.Changes().Propose(change.Proposal{Kind: "sample", Content: content, Caller: call.Caller, TTY: call.TTY})
+		p, err := c.Changes().Propose(change.Proposal{Kind: "sample", Content: content, Caller: call.Caller, TTY: call.TTY, Yes: a.Yes})
 		if err != nil {
 			call.FailErr(err)
 			return

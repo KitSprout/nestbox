@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
 )
 
 // Claude Code settings written through nestbox live in Claude Code's own
@@ -25,7 +26,7 @@ func TestUninstallLeavesTheClaudeCodeSettingsNestboxWrote(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if out, err := m.uninstall(UninstallOptions{}, "y"); err != nil {
+	if out, err := m.uninstall(config.UninstallOptions{}, "y"); err != nil {
 		t.Fatalf("uninstall: %v\n%s", err, out)
 	}
 	for path, want := range map[string]string{m.lay.UserSettings(): user, m.lay.EntryProjectSettings(): entry} {

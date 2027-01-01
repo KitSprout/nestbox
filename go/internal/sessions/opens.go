@@ -4,7 +4,12 @@ package sessions
 // archiving, read from a session's own files.
 
 import (
+	"context"
+	"maps"
+	"nestbox/internal/claudetext"
+	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/files"
+	"nestbox/internal/sessions/scan"
 	"sort"
 	"strings"
 	"time"
@@ -16,40 +21,40 @@ import (
 )
 
 var codeOpenFailed = events.Define("session_open_failed", events.Action, events.PerFolder(), events.Brief("{state}"),
-	events.Says("", "Could not start ({cause}).", ""),
-	events.Says(formTrust, "Could not start (workspace not trusted).", "Run 'claude' in the folder once to accept it."),
-	events.Says(files.ReasonFull, "Service full, a new session could not open.", "Close idle sessions, such as {idle}."),
+	events.Says("", "A new session could not start ({cause}).", ""),
+	events.Says(formTrust, "A new session could not start (workspace not trusted).", "Run 'claude' in the folder once to accept it."),
+	events.Says(files.ReasonFull, "Service full, a new session could not open.", "Close idle sessions, such as {idle:address}."),
 	events.Says(formFullNoneIdle, "Service full, a new session could not open.", "Close idle sessions in the Claude app."),
 	events.Doc("A new session could not open or failed after starting (service full, cannot start); the text gives the cause, the session's own last error where its debug log has one, else the service's line; the log line is in the event's line field and the debug log in its log field; for a full service the to-do names the longest-idle sessions. The exit of a session the backend archived, such as an earlier one it refused to resume, is not one. nestbox closes no session itself; the event closes once a new session of the folder opens, and none is raised when one opened after the failure."))
 
 // sessionCrashLimit: a registered session that dies this often
 // within crashWindow counts as one that cannot start; fewer deaths are
 // restarted on its next message and are not reported.
+//
+//nestbox:fixed session_crash_limit
 const (
 	sessionCrashLimit = 3
 	crashWindow       = time.Hour
 )
-
-// exitNear is how close to a registered session's process ending a
-// process exit line must be to be that session's death.
-const exitNear = 10 * time.Second
 
 // goneKeep is how long a registered session's end is kept to explain
 // an exit line read later.
 const goneKeep = 5 * time.Minute
 
 // idleListed is how many of the longest-idle sessions the event names.
+//
+//nestbox:fixed open_failed_listed
 const idleListed = 3
 
 type goneSession struct {
-	id       string
-	at       time.Time
-	archived bool // its files say it was archived: its exit is no failure
+	id   string
+	at   time.Time
+	over bool // its files say that it was archived, or that the backend has it no more: its exit is no failure
 }
 
 // noteGone keeps a registered session's process end for a while.
-func (m *Module) noteGone(folder, id string, at time.Time, archived bool) {
-	m.gone[folder] = append(m.gone[folder], goneSession{id: id, at: at, archived: archived})
+func (m *Module) noteGone(folder, id string, at time.Time, over bool) {
+	m.gone[folder] = append(m.gone[folder], goneSession{id: id, at: at, over: over})
 }
 
 // takeOpens raises session_open_failed for the lines that say a session
@@ -73,8 +78,8 @@ func (m *Module) takeOpens(opens map[string][]files.OpenLine) {
 				continue
 			}
 			switch g, ok := m.diedNear(folder, l.At); {
-			case ok && g.archived:
-				m.c.Log().Info("sessions.open", "an archived session's process exited", "folder", folder, "session", g.id)
+			case ok && g.over:
+				m.c.Log().Info("sessions.open", "the process of a session that is archived or gone exited", "folder", folder, "session", g.id)
 			case ok:
 				id := g.id
 				if m.died(folder, id, l.At) {
@@ -83,7 +88,7 @@ func (m *Module) takeOpens(opens map[string][]files.OpenLine) {
 					m.c.Log().Info("sessions.open", "a registered session's process exited; it restarts on its next message",
 						"folder", folder, "session", id)
 				}
-			case now.Sub(l.At) < exitNear && !l.At.IsZero():
+			case now.Sub(l.At) < scan.ExitNear && !l.At.IsZero():
 				keep = append(keep, l)
 			default:
 				m.openFailed(folder, l)
@@ -118,6 +123,15 @@ func (m *Module) exitOf(folder string, l files.OpenLine) {
 		if cv != nil {
 			m.archive(cv)
 		}
+	case !l.Gone.IsZero() && (cv != nil || m.recorded(l.Session)):
+		m.c.Log().Info("sessions.open", "the process of a session that the backend has no more exited", "folder", folder,
+			"session", l.Session)
+		switch {
+		case cv == nil:
+			m.judgeEndedGone(l.Session, l.Gone)
+		case !m.noProcess(cv.id).IsZero():
+			m.judgeGone(cv, l.Gone)
+		}
 	case cv != nil || m.recorded(l.Session):
 		if m.died(folder, l.Session, l.At) {
 			m.openFailed(folder, l)
@@ -143,15 +157,15 @@ func (m *Module) recorded(id string) bool {
 }
 
 // diedNear finds the registered session whose end lies nearest the
-// exit, within exitNear.
+// exit, within scan.ExitNear.
 func (m *Module) diedNear(folder string, at time.Time) (goneSession, bool) {
-	best, found := exitNear+1, goneSession{}
+	best, found := scan.ExitNear+1, goneSession{}
 	for _, g := range m.gone[folder] {
 		d := g.at.Sub(at)
 		if d < 0 {
 			d = -d
 		}
-		if d <= exitNear && d < best {
+		if d <= scan.ExitNear && d < best {
 			best, found = d, g
 		}
 	}
@@ -187,7 +201,7 @@ func (m *Module) openFailed(folder string, l files.OpenLine) {
 		return
 	}
 	idle := m.longestIdle(folder)
-	fields := map[string]string{"reason": l.Reason, "line": l.Detail, "idle": strings.Join(idle, ", "),
+	fields := map[string]string{"reason": l.Reason, "line": l.Detail, fieldIdle: strings.Join(idle, ", "),
 		"state": "cannot start a session", "log": l.DebugLog}
 	// The cause is the session's own last error, else the service's
 	// line.
@@ -195,19 +209,16 @@ func (m *Module) openFailed(folder string, l files.OpenLine) {
 	if cause == "" {
 		cause = l.Detail
 	}
-	cause = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(cause), "Error: "), ".")
+	cause = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(cause), claudetext.ErrorLead), ".")
 	if cause == "" {
-		cause = lineProcessExited
+		cause = claudetext.ProcessExited
 	}
 	form := ""
 	switch {
 	case l.Reason == files.ReasonFull:
 		fields["state"] = "service full"
-		form = files.ReasonFull
-		if len(idle) == 0 {
-			form = formFullNoneIdle
-		}
-	case strings.Contains(cause, causeUntrusted):
+		form = formFull(idle)
+	case claudetext.SaysUntrusted(cause):
 		form = formTrust
 	}
 	fields["cause"] = cause
@@ -222,19 +233,44 @@ const (
 	formFullNoneIdle = "at_capacity_none_idle"
 )
 
-// causeUntrusted is how Claude Code says a folder's workspace trust was not
-// accepted; running claude there once asks for it.
-const causeUntrusted = "Workspace not trusted"
+// fieldIdle is the field of session_open_failed that names the longest-idle sessions.
+const fieldIdle = "idle"
 
-// lineProcessExited is the service's line for a session process that
-// ended with an error: the cause when the line read is empty.
-const lineProcessExited = "Process exited with error"
+// formFull is the wording for a full service, whose text names the sessions that idle has.
+func formFull(idle []string) string {
+	if len(idle) == 0 {
+		return formFullNoneIdle
+	}
+	return files.ReasonFull
+}
 
-// longestIdle names the folder's idle sessions, longest idle first.
+// renameIdle has the open events name the sessions that are shown now that another
+// account is in use, and none that is not.
+func (m *Module) renameIdle() {
+	open, err := m.c.Events().Open(context.Background())
+	if err != nil {
+		m.c.Log().WarnErr("sessions.open", logx.Code(err, "db_read"), "the open events could not be read for another account")
+		return
+	}
+	for _, e := range open {
+		if e.Code != codeOpenFailed.Name() || e.Fields["reason"] != files.ReasonFull {
+			continue
+		}
+		idle := m.longestIdle(e.Folder)
+		if names := strings.Join(idle, ", "); names != e.Fields[fieldIdle] {
+			fields := maps.Clone(e.Fields)
+			fields[fieldIdle] = names
+			m.c.Emit(codeOpenFailed, events.Occurrence{Folder: e.Folder, Key: e.Key, Form: formFull(idle), Fields: fields})
+		}
+	}
+}
+
+// longestIdle names the idle sessions of the folder's service that are shown, longest idle
+// first. One that was opened beside the service takes no place in it.
 func (m *Module) longestIdle(folder string) []string {
 	var cs []*session
 	for _, cv := range m.sessions {
-		if cv.folder == folder && cv.tr.Activity == Idle {
+		if cv.folder == folder && cv.kind == kindService && cv.tr.Activity == activity.Idle && m.shown(cv) {
 			cs = append(cs, cv)
 		}
 	}

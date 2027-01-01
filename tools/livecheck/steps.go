@@ -10,10 +10,12 @@ import (
 type step struct {
 	name string
 	// args are nestbox's arguments; nil for an action.
-	args     []string
+	args []string
+	// argsNow gives them at the step, where they are known only then.
+	argsNow  func(l *live) []string
 	terminal bool
-	// keys are typed into the menu the command shows, once it is there.
-	keys string
+	// menu are the choices made in the menu that the command shows.
+	menu []choice
 	// first: run with the executable under test (nothing is installed yet);
 	// otherwise with the installed copy.
 	first bool
@@ -26,6 +28,8 @@ type step struct {
 	// action is a step that is not a nestbox command; plan says what it does.
 	action func(l *live) []string
 	plan   []string
+	// before runs before the command, which a problem it finds keeps from running.
+	before func(l *live) []string
 	// check runs after the command, with its result.
 	check func(l *live, r Result) []string
 }
@@ -36,28 +40,40 @@ var queries = [][]string{
 	{"sessions"}, {"changes"}, {"changes", "--all"}, {"settings"}, {"settings", "--folder", entryName},
 	{"settings", "keys"}, {"folders"}, {"folders", "history"}, {"login"}, {"usage", "history"},
 	{"time"}, {"logs", "--limit", "20"}, {"diag", "perf"}, {"backup"}, {"inbox"}, {"blocked"},
-	{"update"}, {"version"}, {"help"}, {"help", "all"},
+	{"version"}, {"help"}, {"help", "all"},
 }
 
 // steps is the run, in order.
 func (l *live) steps() []step {
 	p := l.p
 	var s []step
-	s = append(s, step{name: "install", args: []string{"install", "--entry", p.Entry}, terminal: true, first: true, long: true, stop: true,
-		check: (*live).afterInstall})
+	install := step{name: "install", args: []string{"install", "--entry", p.Entry}, terminal: true, first: true, long: true, stop: true,
+		check: (*live).afterInstall}
+	add := step{name: "add", args: []string{"add", p.Work}, terminal: true, long: true, stop: true,
+		check: func(l *live, _ Result) []string { return l.waitState(workName, "online") }}
+	if l.cfg.From != "" {
+		s = append(s, l.versionsStep(), install, add)
+		s = append(s, l.extensionStart()...)
+		s = append(s, l.updateSteps()...)
+	} else {
+		s = append(s, install)
+	}
 	for _, q := range queries {
 		s = append(s, step{name: "query " + join(q), args: q})
 	}
+	if l.cfg.From == "" {
+		s = append(s, add)
+	}
 	s = append(s,
-		step{name: "add", args: []string{"add", p.Work}, terminal: true, long: true, stop: true,
-			check: func(l *live, _ Result) []string { return l.waitState(workName, "online") }},
 		l.addExpiring(),
 		step{name: "status after add", args: []string{"status"}},
+		l.settingsStep(),
 	)
 	s = append(s, l.extensionSteps()...)
 	if l.cfg.Turns {
 		s = append(s, l.mailSteps()...)
 		s = append(s, l.turnSteps()...)
+		s = append(s, l.arriveStep())
 		s = append(s, l.removeMail())
 	}
 	s = append(s, l.removeExtension())
@@ -68,8 +84,15 @@ func (l *live) steps() []step {
 		step{name: "enable", args: []string{"enable", workName}, terminal: true, long: true, stop: true,
 			check: func(l *live, _ Result) []string { return l.waitState(workName, "online") }},
 		step{name: "restart", args: []string{"restart", workName, "--now"}, terminal: true, long: true, stop: true,
-			check: (*live).afterRestart},
+			before: (*live).beforeRestart, check: (*live).afterRestart},
+	)
+	if l.cfg.From == "" {
+		s = append(s, l.updateStep())
+	}
+	s = append(s,
+		l.unattendedStep(),
 		step{name: "usage", args: []string{"usage"}, long: true},
+		l.reportStep(),
 		l.expiryStep(),
 		step{name: "install again", args: []string{"install"}, terminal: true, long: true, stop: true,
 			check: (*live).afterRerun},
@@ -84,7 +107,7 @@ func (l *live) steps() []step {
 		step{name: "record the Remote Control sessions", action: (*live).recordRC,
 			plan: []string{
 				l.p.Bin + " sessions --all --limit 0 --json (ids, addresses, titles, folders)",
-				"read " + filepath.Join(p.Data, "logs", "nests") + "/<folder>/debug*.log (environment ids) and the names debug-cse_<id>.log",
+				"read " + filepath.Join(p.Data, "logs", "services") + "/<kind>/<folder>/debug*.log (environment ids) and the names debug-cse_<id>.log",
 				"read " + p.ProjectsDir + "/<each run folder>/bridge-pointer.json and bridge-pointer.host.json (environmentId, sessionId)",
 				"the list goes into the capture and, at the end, to standard output; none found is a failure",
 			}},

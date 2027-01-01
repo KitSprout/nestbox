@@ -1,0 +1,32 @@
+{
+  "schema": 3,
+  "host": "studio",
+  "not_read": [],
+  "rows": [
+    {
+      "folder": "entry",
+      "path": "/Users/you/nestbox-entry",
+      "enabled": true,
+      "expires": null,
+      "deliver": [
+        {
+          "from": "docs",
+          "way": "next_turn"
+        },
+        {
+          "way": "manual"
+        }
+      ]
+    },
+    {
+      "folder": "web",
+      "path": "/Users/you/git/web",
+      "enabled": false,
+      "expires": {
+        "at": "2026-12-31T18:00:00Z",
+        "action": "remove"
+      },
+      "deliver": []
+    }
+  ]
+}

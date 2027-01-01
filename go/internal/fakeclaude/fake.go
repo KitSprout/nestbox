@@ -1,7 +1,8 @@
 // Package fakeclaude is the stand-in for the Claude Code executable in
-// nestbox's tests. It imitates the parts nestbox runs: --version,
+// nestbox's tests. It imitates the parts nestbox runs: --version, --help,
 // remote-control --help, remote-control as a service, auth status (--json and
-// --text), auth login on a terminal, and print mode with stream-json input
+// --text), auth login on a terminal, plugin commands (recorded only), and
+// print mode with stream-json input
 // answering a usage read, and a session opened in a terminal as a process that only
 // stays. Tests
 // that need more of Claude Code add keys to Control and modes here.
@@ -18,6 +19,7 @@
 package fakeclaude
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -25,25 +27,54 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/clock"
 )
 
-//go:embed help-2.1.323.txt
+//go:embed help-2.1.358.txt
 var helpText string
 
+// claudeHelpText is what claude --help of DefaultVersion prints.
+//
+//go:embed claude-help-2.1.358.txt
+var claudeHelpText string
+
 // DefaultHelp is the remote-control --help text the stand-in prints unless
-// the control file replaces it. It is the help of 2.1.323, the newest one
-// captured: the help of DefaultVersion has not been read.
+// the control file replaces it: the help of DefaultVersion.
 func DefaultHelp() string { return helpText }
+
+// CheckOutput is what a good, logged-in Claude Code prints for the commands of
+// its check, for a test's Claude Code that runs nothing.
+func CheckOutput(args ...string) []byte {
+	switch strings.Join(args, " ") {
+	case "remote-control --help":
+		return []byte(helpText)
+	case "--help":
+		return []byte(claudeHelpText)
+	case "daemon --help":
+		return []byte(fill("daemon_help") + "\n")
+	case "plugin --help":
+		return []byte(fill("plugin_help") + "\n")
+	case "workspace-trust --json --trust-only":
+		return []byte(fill("trust_answer", "dir", "/srv/web"))
+	case "auth status --text":
+		return []byte(fill("login_text", "method", "Claude Max account") + "\n" + fill("login_window", "earlier", "2027-01-28", "later", "2027-01-30",
+			"exact", "2027-01-30T10:00:00.000Z") + "\n")
+	case "auth status --json":
+		return []byte(fill("login_method"))
+	}
+	return nil
+}
 
 // DefaultVersion is the version the stand-in reports unless the control
 // file or its folder names another: the Claude Code version in use when
 // the stand-in was last compared with the real program.
-const DefaultVersion = "2.1.345"
+const DefaultVersion = "2.1.358"
 
 // EnvControl names the variable that holds the control file's path; EnvRun,
 // set to 1, makes a test binary that calls RunIfAsked act as the stand-in.
@@ -68,6 +99,9 @@ type Control struct {
 	HelpOmit []string `json:"help_omit,omitempty"`
 	// HelpText replaces the remote-control --help text when set.
 	HelpText string `json:"help_text,omitempty"`
+	// ClaudeHelpText replaces the claude --help text when set. A command that
+	// it lists and the stand-in does nothing for ends at once.
+	ClaudeHelpText string `json:"claude_help_text,omitempty"`
 	// Auth is printed as auth status --json; AuthRaw replaces it with text
 	// as it is. AuthExit is the exit code of both forms.
 	Auth    map[string]any `json:"auth,omitempty"`
@@ -79,6 +113,18 @@ type Control struct {
 	Login Login `json:"login,omitempty"`
 	// Usage shapes print mode with stream-json input.
 	Usage Usage `json:"usage,omitempty"`
+	// Trust is what `workspace-trust --json` prints; empty: the stand-in is a
+	// version without that command.
+	Trust string `json:"trust,omitempty"`
+	// TrustRefused: `workspace-trust --json` is refused as by a real version
+	// without the question.
+	TrustRefused bool `json:"trust_refused,omitempty"`
+	// PluginExit is the exit code of `plugin ...`, which otherwise ends with 0
+	// and changes nothing; PluginError is then its line on standard error.
+	PluginExit  int    `json:"plugin_exit,omitempty"`
+	PluginError string `json:"plugin_error,omitempty"`
+	// Plugins has the plugin commands change the user settings, as Plugin does.
+	Plugins bool `json:"plugins,omitempty"`
 	// Hang names the commands that never answer: "version", "help",
 	// "auth", "login", "usage". The fake waits until it is killed.
 	Hang []string `json:"hang,omitempty"`
@@ -89,6 +135,10 @@ type Control struct {
 	// "login", "usage") answer only this many milliseconds after they
 	// started, as a loaded host makes them.
 	DelayMS map[string]int `json:"delay_ms,omitempty"`
+	// HoldUntil has each command it names ("background" among them) go no further than its
+	// record in RecordDir until the file is there: a test finds it at work for as long as
+	// it needs, however busy the host is.
+	HoldUntil map[string]string `json:"hold_until,omitempty"`
 	// Service shapes remote-control run as a service.
 	Service Service `json:"service,omitempty"`
 	// Versions replaces Service for a copy whose folder is named by a version
@@ -98,6 +148,16 @@ type Control struct {
 	// OpenWhile is a file: a session opened in a terminal stays while it
 	// exists; empty ends it at once.
 	OpenWhile string `json:"open_while,omitempty"`
+	// Background shapes the sessions that `claude --bg` opens, as a Session
+	// shapes those of a service: Dir holds a folder for each, <Dir>/bg/<short id>.
+	// It needs Lines and Command, and Hooks for their hooks.
+	Background *Session `json:"background,omitempty"`
+	// StopWithinMS is how long `claude stop` waits for the session to end before
+	// it gives up with exit 1; default 10 s.
+	StopWithinMS int `json:"stop_within_ms,omitempty"`
+	// Test is the process that the stand-in ends with; a control file written by
+	// a test names the test's own.
+	Test *TestProcess `json:"test,omitempty"`
 	// RecordDir: each run writes <command>-<pid>.json there (a Record).
 	RecordDir string `json:"record_dir,omitempty"`
 }
@@ -177,7 +237,7 @@ func loadControl() Control {
 		c.Login.Code = "good"
 	}
 	if c.Login.URL == "" {
-		c.Login.URL = "https://claude.ai/oauth/authorize?code=true&client_id=fake&state=fake"
+		c.Login.URL = fill("login_address", "client", "fake", "state", "fake")
 	}
 	return c
 }
@@ -186,10 +246,19 @@ func loadControl() Control {
 const childArg = "__fakeclaude_child"
 
 // RunIfAsked runs the stand-in, and exits, when EnvRun is 1; a test binary
-// calls it first in its TestMain.
-func RunIfAsked() {
+// calls it first in its TestMain. A test binary started with a command but
+// without its mark ends here: it would run all its tests, which would start it
+// again, without end. One started with no argument, or with an option first,
+// still runs its tests, as go test and a person start it. others are the
+// variables that mark what else the binary stands in for.
+func RunIfAsked(others ...string) {
 	if os.Getenv(EnvRun) == "1" {
 		Main()
+	}
+	marked := slices.ContainsFunc(others, func(name string) bool { return os.Getenv(name) != "" })
+	if !marked && len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		fmt.Fprintf(os.Stderr, "fakeclaude: started with %q without %s in the environment\n", os.Args[1:], EnvRun)
+		os.Exit(2)
 	}
 }
 
@@ -200,12 +269,16 @@ func Main() {
 		fmt.Fprintln(os.Stderr, "fakeclaude: no arguments")
 		os.Exit(2)
 	}
+	c := loadControl()
+	endWith(c.Test)
 	if args[0] == childArg {
 		waitForever()
 	}
-	c := loadControl()
 	if args[0] == sessionArg && len(args) >= 2 {
 		converse(c, args[1:])
+	}
+	if held, ok := heldSession(args); ok {
+		holdBackground(c, args, held)
 	}
 	switch {
 	case len(args) == 1 && args[0] == "--version":
@@ -213,11 +286,17 @@ func Main() {
 		if c.VersionOutput != "" {
 			fmt.Print(c.VersionOutput)
 		} else {
-			fmt.Printf("%s (Claude Code)\n", c.Version)
+			fmt.Println(fill("version_answer", "version", c.Version))
 		}
+	case len(args) == 1 && args[0] == "--help":
+		begin(c, "claude-help", args, "")
+		fmt.Print(claudeHelp(c))
 	case args[0] == "remote-control" && has(args, "--help"):
 		begin(c, "help", args, "")
 		printHelp(c)
+	case args[0] == "daemon" && has(args, "--help"):
+		begin(c, "daemon-help", args, "")
+		fmt.Println(fill("daemon_help"))
 	case len(args) >= 2 && args[0] == "auth" && args[1] == "status":
 		begin(c, "auth", args, "")
 		refuseOptions(checkAuthStatus(args))
@@ -227,10 +306,36 @@ func Main() {
 		authLogin(c)
 	case (has(args, "-p") || has(args, "--print")) && flag(args, "--input-format") == "stream-json":
 		usageMode(c, args)
+	case args[0] == "workspace-trust" && c.TrustRefused:
+		begin(c, "workspace-trust", args, "")
+		fmt.Fprintln(os.Stderr, fill("option_refused", "option", "--json"))
+		os.Exit(1)
+	case args[0] == "workspace-trust" && c.Trust != "":
+		begin(c, "workspace-trust", args, "")
+		fmt.Println(c.Trust)
+	case args[0] == "plugin" && has(args, "--help"):
+		begin(c, "plugin-help", args, "")
+		fmt.Println(fill("plugin_help"))
+	case args[0] == "plugin":
+		begin(c, "plugin", args, "")
+		if c.PluginExit != 0 {
+			fmt.Fprintln(os.Stderr, c.PluginError)
+			os.Exit(c.PluginExit)
+		}
+		if c.Plugins {
+			if err := Plugin(filepath.Join(configDir(), "settings.json"), args[1:]...); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+		}
 	case args[0] == "remote-control":
 		begin(c, "service", args, "")
 		refuseOptions(checkOptions(effectiveHelp(c), args[1:]))
 		serve(c, args)
+	case (has(args, "--bg") || has(args, "--background")) && c.Background != nil:
+		background(c, args)
+	case args[0] == "stop" && c.Background != nil:
+		stopBackground(c, args)
 	case has(args, "--remote-control") || has(args, "--session-id"):
 		begin(c, "interactive", args, "")
 		for c.OpenWhile != "" {
@@ -239,6 +344,8 @@ func Main() {
 			}
 			_ = clock.Sleep(context.Background(), clock.Real(), 20*time.Millisecond)
 		}
+	case slices.Contains(claudetext.ParseCommands(c.ClaudeHelpText), args[0]):
+		begin(c, "command", args, "")
 	default:
 		fmt.Fprintf(os.Stderr, "fakeclaude: unsupported arguments %q\n", args)
 		os.Exit(2)
@@ -246,8 +353,8 @@ func Main() {
 	os.Exit(0)
 }
 
-// begin records the run, leaves a child in the group and waits forever when
-// the control file says so for this command.
+// begin records the run, leaves a child in the group and waits, forever or for a file,
+// when the control file says so for this command.
 func begin(c Control, cmd string, args []string, input string) {
 	child := 0
 	if has(c.Child, cmd) {
@@ -272,6 +379,12 @@ func begin(c Control, cmd string, args []string, input string) {
 	}
 	if has(c.Hang, cmd) {
 		waitForever()
+	}
+	for file := c.HoldUntil[cmd]; file != ""; {
+		if _, err := os.Stat(file); err == nil {
+			break
+		}
+		_ = clock.Sleep(context.Background(), clock.Real(), 20*time.Millisecond)
 	}
 	if d := c.DelayMS[cmd]; d > 0 {
 		_ = clock.Sleep(context.Background(), clock.Real(), time.Duration(d)*time.Millisecond)
@@ -343,6 +456,9 @@ func effectiveHelp(c Control) string {
 	return b.String()
 }
 
+// claudeHelp is the claude --help text this copy has.
+func claudeHelp(c Control) string { return cmp.Or(c.ClaudeHelpText, claudeHelpText) }
+
 func printHelp(c Control) { fmt.Print(effectiveHelp(c)) }
 
 // refuseOptions ends the run as the real program ends a command whose
@@ -363,12 +479,12 @@ func authStatus(c Control, args []string) {
 	if c.AuthRaw != "" {
 		fmt.Print(c.AuthRaw)
 	} else {
-		auth := c.Auth
-		if auth == nil {
-			auth = map[string]any{"loggedIn": false, "authMethod": "none"}
+		if c.Auth == nil {
+			fmt.Println(fill("login_status/logged_out"))
+		} else {
+			b, _ := json.Marshal(c.Auth)
+			fmt.Println(string(b))
 		}
-		b, _ := json.Marshal(auth)
-		fmt.Println(string(b))
 	}
 	os.Exit(c.AuthExit)
 }
