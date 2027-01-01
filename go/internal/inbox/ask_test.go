@@ -446,6 +446,32 @@ func TestScheduledMessagesGatherAndComeInTogetherAtTheItemsTime(t *testing.T) {
 	w.wantLines(1, "with nothing waiting")
 }
 
+// A host's timer can fire a moment before the calendar has its time, and the time then comes
+// while the plan is made.
+func TestATimeThatComesWhileThePlanIsMadeIsNotPassedOver(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{hostClock: true, settings: "defaults.deliver = [{way = \"scheduled\", timing = {every = \"30m\"}, session = \"notes/1\"}]\n"})
+	w.idle("n1", "notes", "1", 13*time.Hour)
+	w.idle("w1", "web", "1", 0)
+	w.h.Advance(2 * time.Minute)
+	now := w.h.Clock.Now().In(time.Local)
+	due := now.Truncate(time.Minute).Add(time.Duration(30-now.Minute()%30) * time.Minute)
+	w.mustSend("w1", "notes", "first")
+	w.h.Clock.SetBack(time.Millisecond) // the timer stands, and fires that much before the time
+	crossed := false
+	w.reading = func() {
+		if left := due.Sub(w.h.Clock.Now().Round(0)); left > 0 && left <= time.Millisecond {
+			w.h.Clock.Sleep(2 * time.Millisecond)
+			crossed = true
+		}
+	}
+	w.h.Advance(due.Sub(w.h.Clock.Now().Round(0)) + time.Second)
+	if !crossed {
+		t.Fatal("no plan was made at the moment before the time")
+	}
+	w.wantLines(1, "a second after the time")
+}
+
 func TestATimePastWhileTheWardenWasDownBringsTheMessagesInOnce(t *testing.T) {
 	t.Parallel()
 	w := lineWorld(t, "defaults.deliver = [{way = \"scheduled\", timing = {every = \"30m\"}}]\n")

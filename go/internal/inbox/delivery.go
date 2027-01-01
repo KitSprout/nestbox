@@ -354,7 +354,7 @@ func (m *Module) plan(open []reach.State) plan.Plan {
 	})
 	m.planning = false
 	now := m.c.Now()
-	if m.stale {
+	if m.stale || !p.Look.IsZero() && !p.Look.After(now) { // the time to look came while the plan was made
 		next = now
 	}
 	if err != nil {
