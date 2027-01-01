@@ -201,7 +201,7 @@ func TestAConversionDropsAndTakesUpNothingTheUserDidNotSee(t *testing.T) {
 	t.Parallel()
 	lay := releaseLocation(t, "0.4.1")
 	putFile(t, lay.ExtensionRecord("later"), `{"v": 2, "source": {"kind": "git", "address": "x"}, "version": "1.0.0"}`)
-	desk := filepath.Join(lay.Home, "desk")
+	desk := filepath.Join(t.TempDir(), "desk")
 	putFile(t, filepath.Join(desk, manifest.File), `{"interface": 1, "name": "desk", "version": "2.0.0", "brief": "b", "messages": {"subscribe": [{"kind": "reply", "run": ["./more.sh"]}]}}`)
 	b, err := os.ReadFile(lay.ExtensionRecord("desk"))
 	if err != nil {
