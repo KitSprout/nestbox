@@ -403,7 +403,7 @@ func (m *Part) restartInTurn() {
 	if m.moving != "" {
 		s, ok := m.c.Servers().State(m.moving)
 		en, _ := f.Enabled(m.moving)
-		back := ok && s.State == ipc.StateRunning && s.PID != m.movingPID && f.Online(ipc.Folder(m.moving)).State == "online"
+		back := ok && s.State == ipc.StateRunning && s.PID != m.movingPID && m.onlineSince(m.moving, m.movingPID)
 		due := m.movingAt.Add(api.OnlineWait)
 		early := m.c.Now().Before(due)
 		if en && !back && (early || f.Online(ipc.Folder(m.moving)).Reason == facts.ReasonAlreadyServed) {

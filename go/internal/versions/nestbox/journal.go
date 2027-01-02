@@ -420,7 +420,7 @@ func (m *Part) comesBack(folder string) bool {
 	if was == 0 || s.PID == was {
 		return false
 	}
-	if s.State == ipc.StateRunning && m.c.Facts().Online(ipc.Folder(folder)).State == "online" {
+	if s.State == ipc.StateRunning && m.onlineSince(folder, was) {
 		return false
 	}
 	ended, ok := m.endedAt[folder]

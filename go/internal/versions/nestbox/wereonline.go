@@ -97,6 +97,13 @@ func (m *Part) wentDown(folder string) bool {
 	return m.brought() && v.State != "" && v.State != "online" && !m.away()
 }
 
+// onlineSince says whether the folder's service is online by another process than pid, which
+// was replaced: what is known can still be the verdict on that one.
+func (m *Part) onlineSince(folder string, pid int) bool {
+	v := m.c.Facts().Online(ipc.Folder(folder))
+	return v.State == "online" && v.Run.PID != pid
+}
+
 // brought says whether the services come over to this version in the switch under way.
 func (m *Part) brought() bool {
 	j := m.c.Facts().Switching()

@@ -235,6 +235,36 @@ func TestOneFolderGoesFirstWhateverTheUpdateWaitsFor(t *testing.T) {
 	e.wantRestarts("asked for", "api", "api")
 }
 
+// The keeper's word that the process before has ended and that the next one runs can come
+// at once, and the verdict still be that on the one before: it says nothing of the new version.
+func TestTheVerdictOnTheProcessBeforePassesNoService(t *testing.T) {
+	t.Parallel()
+	for name, at := range map[string]func(stage string) *switchlog.Journal{
+		"by itself": func(stage string) *switchlog.Journal {
+			return map[string]*switchlog.Journal{switchlog.StageWarden: atWarden(), switchlog.StageServices: atFirst()}[stage]
+		},
+		"asked for": func(stage string) *switchlog.Journal { return askedAt(stage, "") },
+	} {
+		both := []string{"api", "docs"}
+		e := updated(t, setup{folders: both, journal: at(switchlog.StageWarden), were: both})
+		p, _ := e.w.c.Servers().State("api")
+		before := facts.RunOf(p)
+		e.w.c.Publish(facts.SetOnline(ipc.Folder("api"), facts.Verdict{State: "online", Run: before}))
+		e.Settle()
+		e.SwitchGoesTo(at(switchlog.StageServices))
+		e.Advance(specLook)
+		e.wantRestarts(name, "api")
+		if now, _ := e.w.c.Servers().State("api"); facts.RunOf(now) == before {
+			t.Fatalf("%s: the process before still runs", name)
+		}
+		e.wantJudged(name + ", by the process before")
+		now, _ := e.w.c.Servers().State("api")
+		e.w.c.Publish(facts.SetOnline(ipc.Folder("api"), facts.Verdict{State: "online", Run: facts.RunOf(now)}))
+		e.Settle()
+		e.wantJudged(name+", by its own", ipc.SwitchCanary{Folder: "api", OK: true})
+	}
+}
+
 // What a folder was before the update counts: one that was down then says nothing, one
 // that came online since does, and where the new version's warden has all of them go down
 // one is tried all the same.
