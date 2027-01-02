@@ -922,6 +922,8 @@ func TestTheSecondTryThatIsHeldGivesItsPlaceToAnotherFolder(t *testing.T) {
 
 // While no folder is idle none tries the new version, and each that is at work past its
 // time is named all the same.
+//
+//gate:slow a week passes, with every check of the files in it
 func TestFoldersThatKeepAnUpdateByItselfWaitingAreNamed(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)

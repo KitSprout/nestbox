@@ -271,6 +271,8 @@ func TestAnUpdateThatBringsAServiceAsksAndGoesOnWithoutIt(t *testing.T) {
 
 // A service that is off at first is said to be so before the question and in the result, has no
 // row in the menu of an add, and has no there in the menu of an update that brings it.
+//
+//gate:slow adds an extension five times and updates three from repositories of their own
 func TestAServiceThatIsOffAtFirstIsToldOfAtAnAddAndAnUpdate(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
