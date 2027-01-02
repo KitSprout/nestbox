@@ -1,0 +1,9 @@
+{
+  "interface": 2,
+  "name": "watch",
+  "version": "1.0.0",
+  "brief": "watch a folder for new files",
+  "needs": { "nestbox": "0.5.1" },
+  "commands": [{ "name": "list", "kind": "query", "brief": "list the new files", "run": ["./src/watch.sh", "list"] }],
+  "service": { "run": ["./src/watch.sh"], "without": "new files are found only when you list them", "on": false }
+}

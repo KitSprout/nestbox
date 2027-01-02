@@ -459,7 +459,7 @@ In the menu the user chooses:
 | `Gets these events` | `messages`, with an entry of `kind` `event` | each code of the manifest, on or off | all on |
 | `Looks for messages` | `fetch` | an interval, or `No` | the manifest's `timing` |
 | `Gets a report of this host` | `report` | `Live, with each usage reading`, an interval, or `No` | the manifest's `every` |
-| `Runs its background service` | `service`, in `nestbox extensions set`, and in an update that brings the service | yes or no | yes |
+| `Runs its background service` | `service`, in `nestbox extensions set`, and in an update that brings the service | yes or no | yes; no where the manifest has `on` `false` |
 | `Checks that it works` | `health` | `When it is looked at`, or an interval | `When it is looked at` |
 
 <!-- end: capabilities -->
@@ -730,6 +730,7 @@ Nestbox keeps its program running all the time in the background.
 | `channel` | `"stdio"` | it exchanges envelopes on its standard input and output, one JSON object to a line |
 | `window` | a whole number | for a channel: how many items it may have at once, 1 without it, at most 32 |
 | `without` | a text of one line | what does not work while the user keeps the service off, such as `messages from the server do not arrive` |
+| `on` | `true` or `false` | whether the service is on when the extension is added, or an update brings the service; `true` without it. Then the user's choice counts. A manifest with it needs `nestbox` `0.5.1` |
 
 ```json
 {

@@ -50,7 +50,7 @@ var (
 		Name:       "service",
 		Doc:        "Nestbox keeps its program running all the time in the background.",
 		Permission: []string{"A background service runs all the time and starts with nestbox."},
-		Rows: []decl.ExtensionRow{{Label: "Runs its background service", Takes: "yes or no", Default: "yes", Writes: "service.on",
+		Rows: []decl.ExtensionRow{{Label: "Runs its background service", Takes: "yes or no", Default: "yes; no where the manifest has `on` `false`", Writes: "service.on",
 			When: "in `nestbox extensions set`, and in an update that brings the service"}}}
 	HealthCapability = decl.ExtensionCapability{
 		Name: "health",
@@ -260,6 +260,7 @@ var Parts = []decl.ManifestPart{
 		{Name: "channel", Holds: "`\"stdio\"`", Doc: "it exchanges envelopes on its standard input and output, one JSON object to a line"},
 		{Name: "window", Holds: "a whole number", Doc: "for a channel: how many items it may have at once, 1 without it, at most " + strconv.Itoa(WindowMax)},
 		{Name: "without", Holds: oneLine, Doc: "what does not work while the user keeps the service off, such as `messages from the server do not arrive`"},
+		{Name: "on", Holds: "`true` or `false`", Doc: "whether the service is on when the extension is added, or an update brings the service; `true` without it. Then the user's choice counts. A manifest with it needs `nestbox` `0.5.1`"},
 	}},
 	{Name: "health", Doc: HealthCapability.Doc + " A service with a channel says it there instead.", Fields: []decl.ManifestField{
 		{Name: "run", Holds: aProgram, Required: true, Doc: ofRun + ". It prints `{\"state\": \"ok\", \"message\": \"...\"}`, `state` `ok` or `problem`, `message` one line"},
