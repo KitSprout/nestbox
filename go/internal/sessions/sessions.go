@@ -662,14 +662,14 @@ func (m *Module) sessionBusy(cv *session, now time.Time) (bool, time.Time) {
 	if t.Activity == activity.Unknown {
 		return true, time.Time{}
 	}
-	if t.ActivityBy == "Stop" || t.ActivityBy == "StopFailure" {
+	if stopped(t) {
 		// The transcript copy decides once a look after the Stop read it:
 		// idle when it shows the turn's end, busy while it does not. When
 		// it cannot be read, idle a while after the last signal. A copy
 		// that never shows the end holds the turn only up to the turn
 		// timeout, counted like a turn's from the newest signal.
 		if cv.copyKnown && !cv.copyAt.Before(t.ActivityAt) {
-			if cv.copyEnded {
+			if cv.copyOver {
 				return false, time.Time{}
 			}
 			end := t.LastSignalAt
@@ -687,6 +687,9 @@ func (m *Module) sessionBusy(cv *session, now time.Time) (bool, time.Time) {
 	}
 	return false, time.Time{}
 }
+
+// stopped says that the session's hooks have said that its turn is over.
+func stopped(t activity.Track) bool { return t.ActivityBy == "Stop" || t.ActivityBy == "StopFailure" }
 
 // judge applies the turn timeout, writes every folder's busy source and
 // arms the next check.

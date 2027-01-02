@@ -186,7 +186,7 @@ func loginOf(s string) any {
 
 func init() {
 	// The other debug-log patterns are read by the readers of a log line.
-	for _, name := range []string{"bridge_registered", "bridge_heartbeat_failed", "bridge_watch", "poll_login_refused",
+	for _, name := range []string{"bridge_registered", "bridge_heartbeat_failed", "bridge_heartbeat_answered", "bridge_watch", "poll_login_refused",
 		"session_heartbeat_sent", "session_heartbeat_failed", "stream_connected", "stream_failed", "archive_end",
 		"archive_end_stale", "epoch_mismatch", "session_not_found", "transcript_copy_named", "service_at_capacity", "session_cannot_start",
 		"session_process_ended", "hook_ended"} {
@@ -220,6 +220,7 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"bridge_registered": log("DEBUG", logLine{Connection: Registered{Env: "env_1"}}, "env", "env_1"),
 		"bridge_heartbeat_failed": log("DEBUG", logLine{Connection: HeartbeatFailed{}},
 			"id", "cse_a", "work", "cse_a", "why", "refused"),
+		"bridge_heartbeat_answered": log("DEBUG", logLine{Connection: HeartbeatAnswered{}}, "id", "cse_a"),
 		"bridge_watch": log("DEBUG", logLine{Connection: Watch{From: "connecting", To: "connected"}},
 			"from", "connecting", "to", "connected"),
 		"bridge_watch/lost":              log("DEBUG", logLine{Connection: Watch{From: "connected", To: "backoff after silent"}}),
@@ -356,6 +357,9 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 			"time", "2026-12-28T10:00:00Z"}, want: CopyRecord{Kind: CopyNewProcess}},
 		"transcript_copy/user": {with: []string{"text", "hi", "session", "cse_a", "time", "2026-12-28T10:00:00Z"},
 			want: CopyRecord{Kind: CopyTurnStart}},
+		"transcript_copy/init":            {with: []string{"session", "cse_a"}, want: CopyRecord{Kind: CopyInit}},
+		"transcript_copy/thinking_tokens": {with: []string{"session", "cse_a"}, want: CopyRecord{Kind: CopyWork}},
+		"transcript_copy/assistant":       {with: []string{"session", "cse_a"}, want: CopyRecord{Kind: CopyWork}},
 		"transcript_copy/result": {with: []string{"session", "cse_a", "time", "2026-12-28T10:00:00Z"},
 			want: CopyRecord{Kind: CopyTurnEnd}},
 		"transcript_copy/result_interrupted": {with: []string{"session", "cse_a", "time", "2026-12-28T10:00:00Z"},

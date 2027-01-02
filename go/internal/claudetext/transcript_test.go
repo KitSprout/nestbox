@@ -119,15 +119,16 @@ func TestPricesInAnotherFormAreLeftOut(t *testing.T) {
 func TestARecordOfATranscriptCopyHasItsKind(t *testing.T) {
 	t.Parallel()
 	for line, want := range map[string]CopyRecord{
-		`{"type":"user"}`:                    {Kind: CopyTurnStart},
-		`{"type":"system","subtype":"init"}`: {Kind: CopyTurnStart},
-		`{"type":"result"}`:                  {Kind: CopyTurnEnd},
+		`{"type":"user"}`:                               {Kind: CopyTurnStart},
+		`{"type":"system","subtype":"init"}`:            {Kind: CopyInit},
+		`{"type":"system","subtype":"thinking_tokens"}`: {Kind: CopyWork},
+		`{"type":"result"}`:                             {Kind: CopyTurnEnd},
 		`{"type":"system","subtype":"hook_response","hook_name":"SessionStart:startup"}`:     {Kind: CopyNewProcess},
 		`{"type":"system","subtype":"hook_started","hook_name":"SessionStart:resume"}`:       {Kind: CopyNewProcess, Resumed: true},
 		`{"type":"system","subtype":"hook_started","hook_name":"Stop"}`:                      {},
 		`{"type":"control_request","request":{"subtype":"end_session","reason":"archived"}}`: {Kind: CopyEndSession, Archived: true},
 		`{"type":"control_request","request":{"subtype":"end_session","reason":"other"}}`:    {Kind: CopyEndSession},
-		`{"type":"assistant"}`: {},
+		`{"type":"assistant"}`: {Kind: CopyWork},
 		`{"type":"system","subtype":"other","hook_name":"SessionStart:startup"}`: {},
 	} {
 		if got, ok := ParseCopyRecord([]byte(line)); !ok || got != want {

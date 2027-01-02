@@ -34,9 +34,10 @@ type Child struct {
 	// only for a process that never sent a signal.
 	NoTurn, NoTurnKnown bool
 	// CopyEnded and CopyKnown: what the copy says of the newest turn, read
-	// for a registered session; ReadAt is when the read began.
-	CopyEnded, CopyKnown bool
-	ReadAt               time.Time
+	// for a registered session, CopyOver the same where its hooks have said that the
+	// turn is over (files.Turns); ReadAt is when the read began.
+	CopyEnded, CopyOver, CopyKnown bool
+	ReadAt                         time.Time
 	// Ctx is the transcript's latest context, read when the copy shows the
 	// turn that began at CtxFor has ended; CtxRead tells a read was made
 	// (Ctx.Model is empty when the transcript had no reply).
@@ -53,6 +54,7 @@ type Child struct {
 type CtxJob struct {
 	Transcript, LocalID, ID string
 	Turn                    time.Time
+	Stopped                 bool // its hooks have said that the turn is over
 }
 
 // QuietJob is where the transcript of a registered session is found, and when its newest
@@ -248,8 +250,8 @@ func Run(in In) (Out, error) {
 			k.ReadAt = in.Now()
 			if t, size, err := in.Copies.Turns(k.Transcript); err == nil {
 				if in.Registered[id] {
-					k.CopyEnded, k.CopyKnown = t.Ended(), t.Known()
-					if job, ok := in.CtxJobs[id]; ok && k.CopyKnown && k.CopyEnded {
+					k.CopyEnded, k.CopyOver, k.CopyKnown = t.Ended(), t.Over(), t.Known()
+					if job, ok := in.CtxJobs[id]; ok && k.CopyKnown && (k.CopyEnded || job.Stopped && k.CopyOver) {
 						path := files.TranscriptOf(job.Transcript, job.LocalID, job.ID, in.ConfigDir)
 						k.CtxFor, k.CtxRead = job.Turn, true
 						if path != "" {

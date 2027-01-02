@@ -38,10 +38,10 @@ type session struct {
 	created      time.Time
 	// endedAt is when the session last left active; zero while active.
 	endedAt time.Time
-	// copyAt, copyKnown and copyEnded: what the transcript copy said of the
+	// copyAt, copyKnown and copyOver: what the transcript copy said of the
 	// newest turn at the last look (not stored; read again after a start).
-	copyAt               time.Time
-	copyKnown, copyEnded bool
+	copyAt              time.Time
+	copyKnown, copyOver bool
 	// ctxRead: the context was read from the transcript since this start
 	// (not stored).
 	ctxRead bool
