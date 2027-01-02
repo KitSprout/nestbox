@@ -135,13 +135,13 @@ func cutOff(in inputs) (bool, time.Time) {
 // judge applies the online rule to a running service: online when it
 // registered, the probe succeeds, its status line is neither reconnecting
 // nor given up, no failure line still standing (debugSignals.LastFailure) is
-// younger than failureLineWindow, and, while the heartbeats are stale, none is
-// newer than every heartbeat. Stale heartbeats alone never make it offline. A run that has
+// younger than failureLineWindow, and, while the heartbeats are stale, none of a
+// session is newer than every heartbeat. Stale heartbeats alone never make it offline. A run that has
 // not registered is starting for api.OnlineWait, then down; unless nothing of its
 // text can be read while the probe answers, when it is online and limited.
 func judge(in inputs) judgement {
 	registered := in.Debug.Registered || in.Connected || (in.HasLine && in.Line.Kind == claudetext.KindConnected) ||
-		!in.Debug.LastHeartbeat.IsZero()
+		in.Debug.Beaten
 	readable := in.HasLine || in.Debug.Readable
 	wait := in.Wait
 	if wait <= 0 {
@@ -167,7 +167,7 @@ func judge(in inputs) judgement {
 	switch {
 	case in.HasLine && (in.Line.Kind == claudetext.KindReconnecting || in.Line.Kind == claudetext.KindGaveUp),
 		!in.Debug.LastFailure.IsZero() && in.Now.Sub(in.Debug.LastFailure) < failureLineWindow,
-		stale && in.Debug.LastFailure.After(in.Debug.LastHeartbeat):
+		stale && in.Debug.SessionFailure.After(in.Debug.LastHeartbeat):
 		j.State, j.Reason = StateDown, reasonUnreachable
 	default:
 		j.State = StateOnline

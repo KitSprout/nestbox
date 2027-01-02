@@ -74,10 +74,10 @@ func (m *Module) readOutput(folder string, ended int, since time.Time, p ipc.Ser
 		}
 		text := out.Run(s.pid)
 		in := debugInput{Logs: m.debugLogs(folder), Since: s.started, Now: m.c.Now()}
-		in.Texts = m.textsFor(folder)
+		in.Texts, in.Running = m.textsFor(folder), s.running()
 		pid := s.pid
 		core.Go(m.c, "online.debug_log", 0, in, func(_ context.Context, in debugInput) (debugSignals, error) {
-			return readDebug(in.Logs, in.Since, in.Now, in.Texts), nil
+			return readDebug(in.Logs, in.Since, in.Now, in.Running, in.Texts), nil
 		}, func(dbg debugSignals, _ error) {
 			if s.pid != pid {
 				return
@@ -97,7 +97,21 @@ func (m *Module) debugLogs(folder string) []string {
 type debugInput struct {
 	Logs       []string
 	Since, Now time.Time
-	Texts      *texts // takes the texts of a run that goes on
+	Running    map[string]bool // the logs of the sessions whose processes run; nil when not known
+	Texts      *texts          // takes the texts of a run that goes on
+}
+
+// running names the logs of the sessions whose processes run; nil while nobody has
+// looked at them, or one of them does not tell its session.
+func (s *folderState) running() map[string]bool {
+	if s.sessions == nil || s.unnamed {
+		return nil
+	}
+	out := make(map[string]bool, len(s.sessions))
+	for name := range s.sessions {
+		out[name] = true
+	}
+	return out
 }
 
 // noteRunLog tells once per run whether its debug log has a line of the run:
@@ -123,7 +137,7 @@ func (m *Module) noteEndedRunLog(folder string, s *folderState, pid int, since t
 	}
 	in := debugInput{Logs: m.debugLogs(folder), Since: since, Now: m.c.Now()}
 	core.Go(m.c, "online.debug_log", 0, in, func(_ context.Context, in debugInput) (debugSignals, error) {
-		return readDebug(in.Logs, in.Since, in.Now, nil), nil
+		return readDebug(in.Logs, in.Since, in.Now, nil, nil), nil
 	}, func(dbg debugSignals, _ error) {
 		if s.logRead == pid || s.logTold == pid {
 			return

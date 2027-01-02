@@ -18,6 +18,7 @@ const (
 	patServiceFailed = "[bridge:heartbeat] Failed"
 	patAuthFailed    = "Poll: Authentication failed (401)"
 	patWatch         = "[bridge:watch] "
+	patAnswered      = "[bridge:api] POST .../work/cse_a/heartbeat -> 200 lease_extended=true state=active"
 	patHeartbeat     = "CCRClient: Heartbeat sent"
 	patHeartFailed   = "CCRClient: Heartbeat failed"
 	patNoResponse    = "SSETransport: No response within"
@@ -53,8 +54,13 @@ func TestTheVerdictFollowsTheOnlineRule(t *testing.T) {
 			Debug: debugSignals{LastFailure: now.Add(-5 * time.Minute), LastHeartbeat: now.Add(-time.Minute), Owing: true}},
 			judgement{State: StateOnline, Registered: true}},
 		{"an old failure line newer than every stale heartbeat", inputs{Now: now, Started: t0, Probe: probeOK, Line: conn, HasLine: true,
-			Debug: debugSignals{LastFailure: now.Add(-5 * time.Minute), LastHeartbeat: now.Add(-8 * time.Minute), Owing: true}},
+			Debug: debugSignals{LastFailure: now.Add(-5 * time.Minute), SessionFailure: now.Add(-5 * time.Minute), LastHeartbeat: now.Add(-8 * time.Minute), Owing: true}},
 			judgement{State: StateDown, Reason: reasonUnreachable, Registered: true}},
+		{"an old failure of the service's own while the heartbeats are stale", inputs{Now: now, Started: t0, Probe: probeOK, Line: conn, HasLine: true,
+			Debug: debugSignals{LastFailure: now.Add(-5 * time.Minute), LastHeartbeat: now.Add(-8 * time.Minute), Owing: true}},
+			judgement{State: StateOnline, Registered: true}},
+		{"registered by the heartbeats of a session that has ended", inputs{Now: now, Started: t0, Probe: probeOK, Debug: debugSignals{Readable: true, Beaten: true}},
+			judgement{State: StateOnline, Registered: true}},
 		{"stale heartbeats alone", inputs{Now: now, Started: t0, Probe: probeOK, Line: conn, HasLine: true,
 			Debug: debugSignals{LastHeartbeat: now.Add(-20 * time.Minute), Owing: true}},
 			judgement{State: StateOnline, Registered: true}},
@@ -92,9 +98,9 @@ func TestTheDebugLogsGiveRegistrationFailuresHeartbeatsAndCauses(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "debug-cse_abc.log"), []byte(session), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := readDebug([]string{service}, start, now, nil)
+	s := readDebug([]string{service}, start, now, nil, nil)
 	want := debugSignals{Readable: true, Written: true, Told: true, Registered: true, EnvID: "env_abc", LastFailure: start.Add(6 * time.Minute),
-		LastHeartbeat: start.Add(5 * time.Minute), Owing: true}
+		SessionFailure: start.Add(6 * time.Minute), LastHeartbeat: start.Add(5 * time.Minute), Beaten: true, Owing: true}
 	if s != want {
 		t.Fatalf("got %+v\nwant %+v", s, want)
 	}
@@ -103,10 +109,10 @@ func TestTheDebugLogsGiveRegistrationFailuresHeartbeatsAndCauses(t *testing.T) {
 	if err := os.WriteFile(service, []byte(auth), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if s := readDebug([]string{service}, start, now, nil); s.Reason != reasonLoginInvalid {
+	if s := readDebug([]string{service}, start, now, nil, nil); s.Reason != reasonLoginInvalid {
 		t.Fatalf("reason %q", s.Reason)
 	}
-	if s := readDebug([]string{filepath.Join(dir, "absent", "debug.log")}, start, now, nil); s.Readable {
+	if s := readDebug([]string{filepath.Join(dir, "absent", "debug.log")}, start, now, nil, nil); s.Readable {
 		t.Fatal("an absent log reads as readable")
 	}
 }
@@ -180,16 +186,23 @@ func TestAFailureLineCountsOnlyUntilTheSameThingWorksAgain(t *testing.T) {
 			stamp(at(6), "DEBUG", "SSETransport: Connected")}, at(5)},
 		{"another session's heartbeats", "", []string{spawned + stamp(at(5), "ERROR", patHeartFailed),
 			spawned + stamp(at(6), "DEBUG", patHeartbeat)}, at(5)},
-		{"the service connected again", stamp(at(5), "DEBUG", patServiceFailed+" for sessionId=x") +
-			stamp(at(6), "DEBUG", patWatch+"connecting -> connected"), nil, time.Time{}},
-		{"the service failing after it connected", stamp(at(5), "DEBUG", patWatch+"connecting -> connected") +
-			stamp(at(6), "DEBUG", patServiceFailed+" for sessionId=x"), nil, at(6)},
+		{"one failed heartbeat of the service", stamp(at(5), "DEBUG", patServiceFailed+" for sessionId=x"), nil, time.Time{}},
+		{"the service's heartbeats failing for less than the window", stamp(at(4), "DEBUG", patServiceFailed+" for sessionId=x") +
+			stamp(at(7), "DEBUG", patServiceFailed+" for sessionId=x"), nil, time.Time{}},
+		{"the service's heartbeats failing for longer", stamp(at(3), "DEBUG", patServiceFailed+" for sessionId=x") +
+			stamp(at(5), "DEBUG", patServiceFailed+" for sessionId=y") + stamp(at(7), "DEBUG", patServiceFailed+" for sessionId=x"), nil, at(7)},
+		{"one of them answered between", stamp(at(3), "DEBUG", patServiceFailed+" for sessionId=x") +
+			stamp(at(5), "DEBUG", patAnswered) + stamp(at(7), "DEBUG", patServiceFailed+" for sessionId=x"), nil, time.Time{}},
+		{"answered again after all", stamp(at(3), "DEBUG", patServiceFailed+" for sessionId=x") +
+			stamp(at(7), "DEBUG", patServiceFailed+" for sessionId=x") + stamp(at(8), "DEBUG", patAnswered), nil, time.Time{}},
+		{"the service connected again", stamp(at(2), "DEBUG", patServiceFailed+" for sessionId=x") + stamp(at(6), "DEBUG", patServiceFailed+" for sessionId=x") +
+			stamp(at(7), "DEBUG", patWatch+"connecting -> connected"), nil, time.Time{}},
 	}
 	for _, c := range cases {
 		var s debugSignals
 		scanServiceLog([]byte(c.service), t0, &s, nil, false)
 		for _, l := range c.sessions {
-			scanSessionLog([]byte(l), t0, at(8), &s, nil, "", false)
+			scanSessionLog([]byte(l), t0, at(8), life{runs: true}, &s, nil, "", false)
 		}
 		if !s.LastFailure.Equal(c.want) {
 			t.Errorf("%s: last failure %s, want %s", c.name, s.LastFailure, c.want)

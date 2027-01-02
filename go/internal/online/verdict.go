@@ -123,7 +123,7 @@ func (m *Module) ended(folder string, pid int, since time.Time, p ipc.ServicePro
 		// refused, which ends it) is read from the run's own lines.
 		in := debugInput{Logs: m.debugLogs(folder), Since: since, Now: m.c.Now()}
 		core.Go(m.c, "online.debug_log", 0, in, func(_ context.Context, in debugInput) (debugSignals, error) {
-			return readDebug(in.Logs, in.Since, in.Now, nil), nil
+			return readDebug(in.Logs, in.Since, in.Now, nil, nil), nil
 		}, func(dbg debugSignals, _ error) {
 			if dbg.Reason != "" {
 				m.cause(folder, pid, dbg.Reason)
