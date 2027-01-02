@@ -85,6 +85,10 @@ func (s Services) InvalidateSpecs() { s.h.w.stateDirty = true }
 // its next restart: a restart now would start the service with it.
 func (s Services) SpecWaits(of ipc.Service) bool { return s.h.w.specWaits(of) }
 
+// SpecReady reports whether the service's launch spec can be built now: one that starts
+// while it cannot does so with the spec of before, if at all.
+func (s Services) SpecReady(of ipc.Service) bool { return s.h.w.buildSpec(of).Ready() }
+
 // OnPurpose says that the user has the service start: it was added, set, updated,
 // turned on or restarted. Its record begins anew with that start. For a restart
 // that waits it is said with the action (whenidle.Action).
@@ -186,7 +190,8 @@ func (h holdsWarden) KeeperTakes() bool                     { return h.w.o.Keepe
 func (h holdsWarden) InJob(module, name string) bool        { return h.w.jobs.Holds(module, name) }
 func (h holdsWarden) SpecSoon(of ipc.Service) bool          { return h.w.specSoon(of) }
 func (h holdsWarden) SpecWaits(of ipc.Service) bool         { return h.w.specWaits(of) }
-func (h holdsWarden) SwapSpec(of ipc.Service)               { h.w.swapSpec(of) }
+func (h holdsWarden) SpecReady(of ipc.Service) bool         { return h.w.buildSpec(of).Ready() }
+func (h holdsWarden) SwapSpec(of ipc.Service, start bool)   { h.w.swapSpec(of, start) }
 func (h holdsWarden) ReadFirst(then func()) bool            { return h.w.readFirst(then) }
 func (h holdsWarden) StopFirst(of ipc.Service) bool         { return h.w.stopFirst(of) }
 func (h holdsWarden) Stop(of ipc.Service)                   { h.w.servers.StopOf(of) }

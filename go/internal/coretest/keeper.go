@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/channel"
@@ -40,7 +41,8 @@ type Receiver interface {
 //
 // A service's process is a pid of its own and nothing else: a stop ends it at
 // once (or with EndStopped, when Lingers is set), so the stop mode, the stop grace, the restart delays after a crash
-// and the spacing of first starts are not modelled. Its output is what a test
+// and the spacing of first starts are not modelled; with Delays set a service that ended
+// by itself waits for its next start until Again. Its output is what a test
 // gives with Output, kept per service across runs with a mark where each of
 // the last four runs begins, as the keeper's output buffers are.
 type FakeKeeper struct {
@@ -52,6 +54,13 @@ type FakeKeeper struct {
 	Silent  bool          // answer nothing: a hung keeper
 	Lingers bool          // a service that is stopped runs on until EndStopped
 	Refuse  *ipc.Message  // answer every message but hello with this one's code and error (a warden on trial before its hello)
+	// Delays has a service that ends by itself wait for its next start until Again, a
+	// restart or the end of a hold, as the keeper's later restarts do; RefusesStarts has the system
+	// refuse every start, after which the service waits so too.
+	Delays        bool
+	RefusesStarts bool
+	// Clock, when set, tells when a run started and a state began, as the keeper does.
+	Clock func() time.Time
 	// Refusals are the errors, with their codes, that messages of a type are
 	// answered with; Taken runs once a switch was acknowledged.
 	Refusals map[string]*ipc.Message
@@ -91,6 +100,7 @@ type fakeSup struct {
 	held     bool
 	disabled bool
 	pid      int
+	start    time.Time // of the run
 	state    string
 	total    int
 	asked    bool // the last run ended because the keeper was asked to end it
@@ -426,7 +436,8 @@ func (k *FakeKeeper) Exit(folder string, code int) { k.ExitOf(ipc.Folder(folder)
 
 // ExitOf ends the service svc by itself with code, as a crash or a service
 // that gives up: a held one is then held, a disabled or unlisted one stopped,
-// any other started again at once (the keeper's first restart has no delay).
+// any other started again at once (the keeper's first restart has no delay), or with
+// Delays once its wait is over.
 func (k *FakeKeeper) ExitOf(svc ipc.Service, code int) {
 	k.mu.Lock()
 	if s := k.sups[svc]; s != nil && s.pid != 0 {
@@ -439,11 +450,29 @@ func (k *FakeKeeper) ExitOf(svc ipc.Service, code int) {
 			k.emit(s, ipc.StateHeld, &code)
 		default:
 			s.total++
-			k.launch(s)
+			if k.Delays {
+				k.emit(s, ipc.StateBackoff, &code)
+			} else {
+				k.launch(s)
+			}
 		}
 	}
 	k.mu.Unlock()
 	k.flush()
+}
+
+// Again ends the wait of the folder's service for its next start, and reports whether it
+// waited for one.
+func (k *FakeKeeper) Again(folder string) bool {
+	k.mu.Lock()
+	s := k.sups[ipc.Folder(folder)]
+	waited := s != nil && s.state == ipc.StateBackoff
+	if waited {
+		k.launch(s)
+	}
+	k.mu.Unlock()
+	k.flush()
+	return waited
 }
 
 // setState applies a desired state as the keeper does; the lock is held.
@@ -523,6 +552,8 @@ func (k *FakeKeeper) setSpec(s *fakeSup, spec *ipc.LaunchSpec) {
 		// A changed spec replaces the running service; a held or disabled
 		// one is stopped and not started.
 		k.stopped(s, !s.disabled && !s.held)
+	case s.state == ipc.StateBackoff:
+		// It keeps waiting; the new spec is used at the next start.
 	case s.mayRun():
 		k.launch(s)
 	case s.held && !s.disabled && s.state != ipc.StateHeld:
@@ -603,6 +634,16 @@ func (k *FakeKeeper) EndStopped() {
 
 func (k *FakeKeeper) launch(s *fakeSup) {
 	s.asked = false
+	if k.RefusesStarts {
+		code := ipc.ExitStartRefused
+		k.emit(s, ipc.StateExited, &code)
+		s.total++
+		k.emit(s, ipc.StateBackoff, &code)
+		return
+	}
+	if k.Clock != nil {
+		s.start = k.Clock()
+	}
 	k.nextPID++
 	s.pid, s.channel = k.nextPID, s.spec.Channel != ""
 	o := k.output(s.svc)
@@ -620,6 +661,12 @@ func (k *FakeKeeper) emit(s *fakeSup, state string, code *int) {
 		Asked: s.asked}
 	if s.spec != nil {
 		p.SpecID = s.spec.SpecID
+	}
+	if k.Clock != nil {
+		p.Since = k.Clock()
+		if s.pid != 0 {
+			p.Start = s.start
+		}
 	}
 	k.services[s.svc] = p
 	k.queue(ipc.Message{Type: ipc.TypeServiceState, Proc: &p})
