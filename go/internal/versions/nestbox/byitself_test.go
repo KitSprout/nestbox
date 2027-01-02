@@ -265,6 +265,90 @@ func TestTheVerdictOnTheProcessBeforePassesNoService(t *testing.T) {
 	}
 }
 
+// says publishes a verdict on a run of the folder's service.
+func (e *env) says(folder string, v facts.Verdict, of facts.Run) {
+	e.T.Helper()
+	v.Run = of
+	e.w.c.Publish(facts.SetOnline(ipc.Folder(folder), v))
+	e.Settle()
+}
+
+func (e *env) runOf(folder string) facts.Run {
+	p, _ := e.w.c.Servers().State(folder)
+	return facts.RunOf(p)
+}
+
+// A cause that a person has to clear can be read in the last words of the process before,
+// and holds the next one: it says nothing against the version.
+func TestACauseReadFromTheProcessBeforeFailsNoVersion(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{folders: []string{"api"}, journal: askedAt(switchlog.StageWarden, ""), were: []string{"api"}})
+	before := e.runOf("api")
+	e.w.judges = true
+	e.SwitchGoesTo(askedAt(switchlog.StageServices, ""))
+	e.Advance(specLook)
+	e.says("api", facts.Verdict{State: "needs_action", Reason: "remote_control_disabled"}, before)
+	e.wantJudged("held for a person", ipc.SwitchCanary{Folder: "api", OK: true, Reason: "remote_control_disabled"})
+}
+
+// Nor does a service whose process was over before it was chosen pass by what is known of it.
+func TestTheVerdictOnAProcessThatIsOverPassesNoService(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{folders: []string{"api"}, journal: atWarden(), were: []string{"api"}})
+	before := e.runOf("api")
+	e.w.plugin = "1.1.0"
+	e.Keeper.Exit("api", 1)
+	e.says("api", facts.Verdict{State: "online"}, before)
+	e.SwitchGoesTo(atFirst())
+	e.Advance(specLook)
+	if e.runOf("api") == before {
+		t.Fatal("the process before still runs")
+	}
+	e.wantJudged("by a process that is over")
+}
+
+// The others wait for each other, and the keepers' change for all of them, by their new
+// processes alone.
+func TestTheOthersCountAsBackByTheirNewProcesses(t *testing.T) {
+	t.Parallel()
+	all := []string{"api", "docs", "web"}
+	for _, now := range []bool{true, false} {
+		s := setup{folders: all, journal: atWarden(), were: all}
+		if now {
+			s.update = "restart = \"now\"\n"
+		}
+		e := updated(t, s)
+		were := map[string]facts.Run{}
+		for _, f := range all {
+			were[f] = e.runOf(f)
+			e.says(f, facts.Verdict{State: "online"}, were[f])
+		}
+		e.SwitchGoesTo(atServices())
+		e.Advance(specLook)
+		restarted := len(e.w.restarts)
+		for _, f := range all {
+			e.says(f, facts.Verdict{State: "online"}, were[f])
+		}
+		e.Advance(specLook)
+		if now { // none is waited for before the keepers change
+			if restarted != 1 || len(e.w.restarts) != 1 {
+				t.Errorf("one after the other: %q", e.w.restarts)
+			}
+			continue
+		}
+		e.wantProceeds("by the processes before", 0)
+		for range all {
+			for _, f := range append([]string{"entry"}, all...) {
+				if run := e.runOf(f); run != were[f] {
+					e.says(f, facts.Verdict{State: "online"}, run)
+				}
+			}
+			e.Advance(specLook)
+		}
+		e.wantProceeds("by their own", 1)
+	}
+}
+
 // What a folder was before the update counts: one that was down then says nothing, one
 // that came online since does, and where the new version's warden has all of them go down
 // one is tried all the same.

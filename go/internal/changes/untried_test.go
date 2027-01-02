@@ -238,3 +238,22 @@ func TestStartOptionsAreNotJudgedWhileTheServiceCannotStartWithThem(t *testing.T
 	w.Advance(aWait)
 	w.capacity("a full wait after the first start with them", false)
 }
+
+// The service that new start options replace can still be found online while it ends: that
+// says nothing of them.
+func TestTheServiceBeforeComingOnlineKeepsNoStartOptions(t *testing.T) {
+	t.Parallel()
+	w := untried(t)
+	w.Keeper.Lingers = true
+	p, _ := w.W.Facts().Service(ipc.Folder("web"))
+	w.confirmCapacity()
+	w.Settle()
+	w.o.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "online", Run: facts.RunOf(p)}))
+	w.Settle()
+	w.Keeper.EndStopped()
+	w.Settle()
+	w.with("8")
+	w.o.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "starting"}))
+	w.Advance(aWait)
+	w.capacity("never online with them", false)
+}

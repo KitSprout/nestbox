@@ -375,8 +375,12 @@ func (m *Part) lookAtFirst() {
 			s.ran, s.by = true, now.Add(m.scaled(api.OnlineWait))
 		}
 		v := f.Online(ipc.Folder(s.folder))
-		if s.pid != 0 && (!s.ran || v.Run.PID == s.pid) {
-			v = facts.Verdict{} // on the process before, also where the next one is known to run already
+		switch {
+		case s.pid != 0 && !s.ran: // on the version before
+			v = facts.Verdict{}
+		case v.State == "needs_action": // a cause read from the process before holds the next one too
+		case s.pid != 0 && v.Run.PID == s.pid, v.State == "online" && v.Run.PID != 0 && v.Run.PID != p.PID:
+			v = facts.Verdict{} // on a process that is over, though the next one is known to run already
 		}
 		if patient && v.State != "online" && m.cannotTell(s.folder, v) { // another one can
 			if m.triedBefore() != "" {

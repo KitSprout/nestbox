@@ -928,14 +928,18 @@ func (m *Module) unreachable(folder string) bool {
 	return m.c.Facts().Online(ipc.Folder(folder)).Reason == "unreachable"
 }
 
-// onOnline ends the watch when the service came online with its new options.
+// onOnline ends the watch when the service came online with its new options; the one that
+// they replace can still be found online before it has ended.
 func (m *Module) onOnline(ch facts.Change) {
 	v, ok := ch.New.(facts.Verdict)
 	if !ok || v.State != "online" {
 		return
 	}
+	if sp, _ := m.c.Facts().Service(ch.Service); v.Run.PID != 0 && v.Run.PID != sp.PID {
+		return // on a run that is over
+	}
 	m.ran[ch.Service.Name] = m.c.Facts().ClaudeVersion(ch.Service)
-	if ap, ok := m.applies[ch.Service.Name]; ok {
+	if ap, ok := m.applies[ch.Service.Name]; ok && ap.begun {
 		m.endWatch(ch.Service.Name, ap)
 	}
 }
