@@ -374,11 +374,9 @@ func (h Host) Plan(ctx context.Context) (Plan, error) {
 		services = max(services, folders)
 	}
 	if h.ExtensionServices != nil && h.Rec.DB != nil {
-		of, err := h.ExtensionServices(ctx, h.Rec.DB)
-		if err != nil {
-			return Plan{}, err
+		if of, err := h.ExtensionServices(ctx, h.Rec.DB); err == nil { // a number alone holds up no uninstall
+			services += of
 		}
-		services += of
 	}
 	sessions := 0
 	if h.OpenSessions != nil && h.Rec.DB != nil {

@@ -161,6 +161,80 @@ func TestByItselfAFirstServiceThatNeedsAPersonGivesItsPlaceToAnother(t *testing.
 	e.wantJudged("by the other", ipc.SwitchCanary{Folder: "docs", OK: true})
 }
 
+// One whose folder goes meanwhile, as with its disk, gives its place too, whether its
+// process still runs or not and also in its second start.
+func TestByItselfAFirstServiceWhosePathGoesGivesItsPlaceToAnother(t *testing.T) {
+	t.Parallel()
+	for _, again := range []bool{false, true} {
+		e := comingOver(t, []string{"api", "docs"}, []string{"api", "docs"})
+		want := []string{"api", "docs"}
+		if again {
+			e.Advance(api.OnlineWait)
+			want = []string{"api", "api", "docs"}
+		}
+		e.w.c.Services().Hold(ipc.Folder("api"), "path_missing")
+		e.w.c.Publish(facts.SetPathPresent("api", false))
+		e.online("api", "down", "path_missing")
+		e.Advance(specLook)
+		e.wantJudged("for one whose path is gone")
+		e.wantRestarts("another", want...)
+	}
+}
+
+// The warden ends while the first service is judged: the next one goes on with that folder,
+// also where one that was down before runs the new version by now, and takes the process
+// before, which still ends, for no sign of the new version.
+func TestByItselfTheNextWardenGoesOnWithTheFirstService(t *testing.T) {
+	t.Parallel()
+	e := comingOver(t, []string{"api", "docs", "web"}, []string{"docs", "web"})
+	e.wantRestarts("the first one", "docs")
+	e.w.c.Services().WhenIdle(ipc.Folder("api"), whenidle.Action{Kind: whenidle.Restart, Reason: "requested", Now: true})
+	e.Settle()
+	e.w.restarts = nil
+	e.Restart()
+	for _, f := range []string{"api", "docs"} {
+		e.online(f, "starting", "")
+	}
+	e.Advance(specLook)
+	e.wantRestarts("after a restart of the warden")
+	e.wantJudged("after a restart of the warden")
+	e.online("docs", "online", "")
+	e.wantJudged("once it is online", ipc.SwitchCanary{Folder: "docs", OK: true})
+
+	both := []string{"api", "docs"}
+	e = updated(t, setup{folders: both, journal: atWarden(), were: both})
+	e.Keeper.Lingers = true
+	e.SwitchGoesTo(atFirst())
+	e.Advance(specLook)
+	e.Restart()
+	e.online("api", "online", "") // the process before, which still ends
+	e.Advance(specLook)
+	e.wantJudged("by the process before")
+}
+
+// Where nothing waits for idle folders one is tried first all the same, and so where the
+// user asks to finish the update; a second start that waits for its folder is made then.
+func TestOneFolderGoesFirstWhateverTheUpdateWaitsFor(t *testing.T) {
+	t.Parallel()
+	both := []string{"api", "docs"}
+	e := updated(t, setup{folders: both, journal: atWarden(), were: both, update: "restart = \"now\"\n"})
+	e.w.judges = true
+	e.busy(true, both...)
+	e.SwitchGoesTo(atFirst())
+	e.Advance(specLook)
+	e.wantRestarts("without waiting", "api")
+	e.online("api", "online", "")
+	e.wantJudged("without waiting", ipc.SwitchCanary{Folder: "api", OK: true})
+
+	e = comingOver(t, both, both)
+	e.busy(true, both...)
+	e.Advance(api.OnlineWait + time.Second)
+	e.wantRestarts("its second start waits", "api")
+	e.updateNow()
+	e.Advance(specLook)
+	e.wantRestarts("asked for", "api", "api")
+}
+
 // What a folder was before the update counts: one that was down then says nothing, one
 // that came online since does, and where the new version's warden has all of them go down
 // one is tried all the same.

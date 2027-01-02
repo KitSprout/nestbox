@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/download"
+	"nestbox/internal/events"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -896,6 +897,55 @@ func TestTheSecondTryByItselfCutsNoTurn(t *testing.T) {
 	p.wantRuns("after it", map[string][]string{"a": {before, both, ownNew}})
 	if c := p.canary(j); c == nil || !c.OK || ok(c.ClaudeOK) != "fails" {
 		t.Errorf("told the keeper %+v", c)
+	}
+}
+
+// A first service that is held in its second try, as by a login that has ended, gives its
+// place to another, with the new Claude Code untried.
+func TestTheSecondTryThatIsHeldGivesItsPlaceToAnotherFolder(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.works = func(f, n, _ string) bool { return f != "a" || n == wasN }
+	j := p.byItself("a")
+	p.Advance(api.OnlineWait + time.Second)
+	p.wantRuns("the second try", map[string][]string{"a": {before, both, ownNew}, "b": {before}})
+	p.c.Services().Hold(ipc.Folder("a"), "login_invalid")
+	p.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "needs_action", Reason: "login_invalid"}))
+	p.setBusy("b", false)
+	p.Advance(time.Minute)
+	p.Signal("b", "c2", decl.HookSessionStart, nil)
+	p.Settle()
+	if c := p.canary(j); c == nil || !c.OK || c.Folder != "b" {
+		t.Errorf("told the keeper %+v; ran %q", c, p.starts)
+	}
+}
+
+// While no folder is idle none tries the new version, and each that is at work past its
+// time is named all the same.
+func TestFoldersThatKeepAnUpdateByItselfWaitingAreNamed(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.site.SetChannel("latest", wasC)
+	p.byItself()
+	p.Advance(6 * 24 * time.Hour)
+	if n := len(p.EventsOf("version_switch_delayed")); n != 0 {
+		t.Fatalf("%d folders are named too soon", n)
+	}
+	p.Advance(26 * time.Hour)
+	var of []string
+	for _, e := range p.EventsOf("version_switch_delayed") {
+		of = append(of, e.Folder)
+	}
+	slices.Sort(of)
+	if !slices.Equal(of, []string{"a", "b", "c", "entry"}) {
+		t.Errorf("named are %q", of)
+	}
+	p.setBusy("a", false)
+	p.Advance(time.Minute)
+	for _, e := range p.EventsOf("version_switch_delayed") {
+		if open := e.State == events.Open; open != (e.Folder != "a") {
+			t.Errorf("once a has come over, that of %s is open: %v", e.Folder, open)
+		}
 	}
 }
 

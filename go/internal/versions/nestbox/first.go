@@ -50,6 +50,7 @@ type judged struct {
 	ran    bool      // it was seen running, and by counts from then
 	came   bool      // it was seen online, and its sessions' hooks have until by (judgeForGood)
 	again  bool      // it was started once more on the new version (startOnceMore)
+	atOnce bool      // that start was ordered anew, without waiting for its folder to be idle
 	// claude says that it tries a new Claude Code too, failed why it did not come online
 	// with that and was started once more with the one before, claudeOK how that one did.
 	claude   bool
@@ -225,12 +226,10 @@ func (m *Part) chooseBrought(j *switchlog.Journal) {
 	if j.Caller == switchlog.CallerUpdate {
 		folder = m.moved(asker)
 	} else if patient && !m.claude.Tries() {
-		if folder = m.moved(""); !m.online[folder] {
-			folder = ""
-		}
+		folder = m.moved("")
 	}
 	if folder == "" {
-		from := preferred(slices.DeleteFunc(m.wereOnline(), func(c candidate) bool { return c.held }))
+		from := preferred(slices.DeleteFunc(m.wereOnline(), func(c candidate) bool { return c.held || m.gaveWay[c.name] }))
 		if patient && !m.claude.Tries() && !m.starting() {
 			from = m.cannotStart(from)
 		}
@@ -264,20 +263,26 @@ func (m *Part) chooseBrought(j *switchlog.Journal) {
 		pid, lent = 0, false // it cannot be moved: how it does as it is says something too
 	}
 	m.c.Log().Info("nestbox.first", "one service is restarted onto the new version first", "folder", folder, "claude", lent)
-	m.first = &firstService{of: []*judged{{folder: folder, pid: pid, claude: lent, by: m.c.Now().Add(m.scaled(api.OnlineWait))}}}
+	s := &judged{folder: folder, pid: pid, claude: lent, by: m.c.Now().Add(m.scaled(api.OnlineWait))}
+	if pid == 0 && m.beingReplaced(folder) { // a warden before this one had it restarted, and the process before still ends
+		p, _ := m.c.Servers().State(folder)
+		s.pid = p.PID
+	}
+	m.first = &firstService{of: []*judged{s}}
 	if pid != 0 {
 		m.restartFirst(folder, pid, now)
 	}
 	m.lookAtFirst()
 }
 
-// moved is a folder whose service is to run this version already, "" for none: the one that
-// a warden before this one had restarted, whether or not it has come online since. That of
+// moved is a folder whose service was online when the switch began and is to run this
+// version already, "" for none: the one that a warden before this one had restarted, whether or not it has come online since. That of
 // the folder that asked counts only where no other has.
 func (m *Part) moved(asked string) string {
 	last := ""
 	for _, folder := range m.c.Facts().Folders() {
-		if en, _ := m.c.Facts().Enabled(folder); !en || !m.c.Servers().OfKeeper(folder) || m.heldFirst(folder) {
+		if en, _ := m.c.Facts().Enabled(folder); !en || !m.online[folder] || m.gaveWay[folder] || !m.c.Facts().PathPresent(folder) ||
+			!m.c.Servers().OfKeeper(folder) || m.heldFirst(folder) {
 			continue
 		}
 		if sp, ok := m.c.Servers().Spec(folder); ok && pluginVersion(m.c.Layout().NestboxVersions(), sp.Env) == m.c.Version() {
@@ -348,6 +353,12 @@ func (m *Part) lookAtFirst() {
 	for _, s := range m.first.of {
 		p, _ := m.c.Servers().State(s.folder)
 		running := p.State == ipc.StateRunning && p.PID != s.pid
+		if m.waitsIdle(s, p) && s.again && m.atOnce() && !s.atOnce { // the user asked to finish it meanwhile
+			s.atOnce = true
+			m.c.Services().CancelWait(ipc.Folder(s.folder), whenidle.Restart, "")
+			m.restartFirst(s.folder, p.PID, true)
+			p, _ = m.c.Servers().State(s.folder)
+		}
 		if m.waitsIdle(s, p) {
 			if m.cannotWait(s) {
 				m.c.Services().CancelWait(ipc.Folder(s.folder), whenidle.Restart, "")
@@ -367,10 +378,14 @@ func (m *Part) lookAtFirst() {
 		if s.pid != 0 && !s.ran {
 			v = facts.Verdict{} // of the version before
 		}
-		if patient && v.State == "needs_action" && m.heldFirst(s.folder) { // another one can tell more
-			if m.claude.Lent() != "" {
+		if patient && v.State != "online" && m.cannotTell(s.folder, v) { // another one can
+			if m.triedBefore() != "" {
 				m.claude.TakeBack()
 			}
+			if m.gaveWay == nil {
+				m.gaveWay = map[string]bool{}
+			}
+			m.gaveWay[s.folder] = true
 			m.endFirst()
 			m.chooseFirst()
 			return

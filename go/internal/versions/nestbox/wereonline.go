@@ -26,7 +26,7 @@ func (m *Part) noteOnline() {
 	}
 	first := false
 	if m.onlineOf != j.ID {
-		m.onlineOf, m.online = j.ID, map[string]bool{}
+		m.onlineOf, m.online, m.gaveWay = j.ID, map[string]bool{}, nil
 		known, err := m.loadOnline(j.ID)
 		if err != nil {
 			m.c.Log().WarnErr("nestbox.online", err, "which services were online when the switch began could not be read")
@@ -145,6 +145,13 @@ func (m *Part) startOnceMore(s *judged, p ipc.ServiceProc) {
 // built, which a restart would start as before.
 func (m *Part) cannotStart(from []candidate) []candidate {
 	return slices.DeleteFunc(slices.Clone(from), func(c candidate) bool { return m.staleService(c.name) != 0 && !m.newSpecReady(c.name) })
+}
+
+// cannotTell says whether the first service of an update by itself is kept from running by
+// what is no fault of a version and can last: a hold, a path that is gone, or a cause that a
+// person has to clear.
+func (m *Part) cannotTell(folder string, v facts.Verdict) bool {
+	return m.heldFirst(folder) || !m.c.Facts().PathPresent(folder) || v.State == "needs_action"
 }
 
 // servedElsewhere says whether Claude Code refuses the service for now, whatever it runs.

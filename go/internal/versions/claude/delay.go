@@ -2,12 +2,14 @@ package claude
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
+	"nestbox/internal/switchlog"
 )
 
 // reasonPluginUpdate is the restart reason of a service waiting to move to
@@ -26,8 +28,18 @@ const (
 const formNotRestarted = "not_restarted"
 
 // pluginWaitSince is when the folder's restart onto a new nestbox plugin
-// began to wait; zero when none waits.
+// began to wait; zero when none waits. In an update by itself no restart is ordered before
+// one folder has shown that the new version works: until then a folder at work on the version
+// before waits since the services began to come over.
 func (m *Part) pluginWaitSince(folder string) time.Time {
+	j := m.c.Facts().Switching()
+	if j != nil && j.Stage == switchlog.StageServices && j.Caller == switchlog.CallerAutomatic && (j.Canary == nil || !j.Canary.OK) && m.c.Facts().Busy(ipc.Folder(folder)) {
+		plugin := m.c.Layout().NestboxPlugin(m.c.Version())
+		sp, held := m.c.Servers().Spec(folder)
+		if en, _ := m.c.Facts().Enabled(folder); en && held && !slices.ContainsFunc(sp.Env, func(v string) bool { return strings.HasSuffix(v, "="+plugin) }) {
+			return j.Since[j.Stage].Time
+		}
+	}
 	for _, w := range m.c.Services().Waits(ipc.Folder(folder)) {
 		if w.Kind == whenidle.Restart && w.Reason == reasonPluginUpdate {
 			return w.Since
