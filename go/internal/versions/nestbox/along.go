@@ -129,7 +129,7 @@ func (m *Part) restartFirst(folder string, pid int, now bool) {
 // started once more waits, since only it tells whose fault it is.
 func (m *Part) cannotWait(s *judged) bool {
 	of := ipc.Folder(s.folder)
-	return s.failed == "" && (len(m.c.Services().Holds(of)) > 0 || !m.atOnce() && m.c.Facts().Busy(of))
+	return s.failed == "" && !s.again && (len(m.c.Services().Holds(of)) > 0 || !m.atOnce() && m.c.Facts().Busy(of))
 }
 
 // judgeClaude goes on with a first service that is judged for a new Claude Code too, by

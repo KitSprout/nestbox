@@ -44,6 +44,9 @@
 == bridge_heartbeat_failed 2.1.358 2026-12-28 program
 [DEBUG] [bridge:heartbeat] Failed for sessionId={{id}} workId={{work}}: {{why}}
 
+== bridge_heartbeat_answered 2.1.358 2026-12-27 run
+[DEBUG] [bridge:api] POST .../work/{{id}}/heartbeat -> 200 lease_extended=true state=active
+
 == bridge_watch 2.1.358 2026-12-27 run
 [DEBUG] [bridge:watch] {{from}} -> {{to}}
 
@@ -503,6 +506,15 @@ bridge-transcript-{{id}}.jsonl
 
 == transcript_copy/user 2.1.358 2026-12-28 program
 {"type":"user","message":{"role":"user","content":"{{text}}"},"session_id":"{{session}}","timestamp":"{{time}}"}
+
+== transcript_copy/init 2.1.352 2027-01-02 run
+{"type":"system","subtype":"init","session_id":"{{session}}"}
+
+== transcript_copy/thinking_tokens 2.1.352 2027-01-02 run
+{"type":"system","subtype":"thinking_tokens","session_id":"{{session}}"}
+
+== transcript_copy/assistant 2.1.352 2027-01-02 run
+{"type":"assistant","message":{"role":"assistant"},"session_id":"{{session}}"}
 
 == transcript_copy/result 2.1.358 2026-12-28 program
 {"type":"result","subtype":"success","is_error":false,"session_id":"{{session}}","timestamp":"{{time}}"}

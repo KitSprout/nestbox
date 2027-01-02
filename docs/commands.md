@@ -621,7 +621,7 @@ List the installed extensions: programs of their own that add commands, run as n
 
 The state is `problem` when none of its commands can run (it is written for an interface that this nestbox does not serve, its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 minutes of its start or does not answer nestbox or writes to it without a pause, when the extension itself says that it does not work, when a message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the first hold up nothing else. The reason is the first of these that holds.
 
-The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), `stopped`, `off` (you turned it off or refused it), `held` (the folder it runs in gained it, and `nestbox extensions update` asks you about it), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.
+The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), `stopped`, `off` (you turned it off or refused it, or it is off at first), `held` (the folder it runs in gained it, and `nestbox extensions update` asks you about it), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.
 
 An extension with a health check is asked first how it stands, at most once a minute, unless you chose an interval for that. This waits at most 5 seconds, then the last answer is shown.
 
@@ -646,6 +646,8 @@ $ nestbox extensions -v
 Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its highest version tag (v1.2.0); a name alone is one that nestbox extensions available lists.
 
 An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. Claude can always run its queries, and its actions in every conversation unless you choose no, or only some folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with the defaults.
+
+Its background service, where it has one, runs from then on, unless it is off at first: that is shown before, and the answer says how to turn it on.
 
 An extension that prepares an environment does so after your yes, and what that prints is shown as it comes; it is also in the file that `nestbox changes show` names. Ctrl+C ends the preparation and adds nothing; a terminal that is closed leaves it to nestbox. In an entry session Claude can propose an extension too, and asks you before anything of it is run.
 
@@ -1583,7 +1585,7 @@ Where a later nestbox wrote the stored data and the one that runs does not read 
 
 Before the switch the command waits for a login renewal, a backup or a usage reading, and until a new Claude Code is there too, which comes with the same switch. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.
 
-With `update.claude` and `update.nestbox` on auto, a new version is also checked for every `update.check_interval` and taken by itself, as `update.restart` says. Set to off, a program changes only by this command or the tool. How the versions stand, `nestbox version` shows. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.
+With `update.claude` and `update.nestbox` on auto, a new version is also checked for every `update.check_interval` and taken by itself, as `update.restart` says. One folder takes it first there too, and where its service does not come online on it, the earlier version is used again and no other folder was touched. Set to off, a program changes only by this command or the tool. How the versions stand, `nestbox version` shows. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.
 
 Kind: action.
 

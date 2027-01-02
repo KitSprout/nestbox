@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/download"
+	"nestbox/internal/events"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -527,6 +528,11 @@ func TestARolloutThatWaitsGoesOnWithTheNewNestbox(t *testing.T) {
 	j := p.given()
 	p.stage(j, switchlog.StageWarden)
 	p.stage(j, switchlog.StageServices)
+	p.wantRuns("one first", map[string][]string{"a": {before, first, both}, "b": {before}, "c": {before, first}})
+	if c := p.canary(j); c == nil || !c.OK || c.Folder != "a" {
+		t.Fatalf("told the keeper %+v", c)
+	}
+	p.writes(j)
 	p.Advance(5 * time.Minute)
 	p.wantRuns("in services", map[string][]string{"a": {before, first, both}, "b": {before}, "c": {before, first, both}})
 	p.setBusy("b", false)
@@ -716,7 +722,8 @@ func (r *slowRead) Start(c core.Core) error {
 }
 
 // A new Claude Code found while the services come over is tried at once in a folder that has
-// come over already; whatever else happens meanwhile, it is not judged before it has run.
+// come over already; whatever else happens meanwhile, it is not judged before it has run. The
+// keeper was told of the first service before that, which ran the new nestbox alone.
 func TestAClaudeCodeFoundWhileTheServicesComeOverIsReallyTried(t *testing.T) {
 	t.Parallel()
 	p := newPair(t, &slowRead{})
@@ -736,7 +743,7 @@ func TestAClaudeCodeFoundWhileTheServicesComeOverIsReallyTried(t *testing.T) {
 	if got := p.starts["a"]; !slices.Equal(got, []string{before, ownNew, both}) || p.state(nowC) == "bad" {
 		t.Fatalf("a ran %q, the version is %s", got, p.state(nowC))
 	}
-	if c := p.canary(j); c == nil || ok(c.ClaudeOK) != "works" {
+	if c := p.canary(j); c == nil || !c.OK || c.Folder != "a" || c.ClaudeOK != nil {
 		t.Errorf("told the keeper %+v", c)
 	}
 }
@@ -890,6 +897,57 @@ func TestTheSecondTryByItselfCutsNoTurn(t *testing.T) {
 	p.wantRuns("after it", map[string][]string{"a": {before, both, ownNew}})
 	if c := p.canary(j); c == nil || !c.OK || ok(c.ClaudeOK) != "fails" {
 		t.Errorf("told the keeper %+v", c)
+	}
+}
+
+// A first service that is held in its second try, as by a login that has ended, gives its
+// place to another, with the new Claude Code untried.
+func TestTheSecondTryThatIsHeldGivesItsPlaceToAnotherFolder(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.works = func(f, n, _ string) bool { return f != "a" || n == wasN }
+	j := p.byItself("a")
+	p.Advance(api.OnlineWait + time.Second)
+	p.wantRuns("the second try", map[string][]string{"a": {before, both, ownNew}, "b": {before}})
+	p.c.Services().Hold(ipc.Folder("a"), "login_invalid")
+	p.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "needs_action", Reason: "login_invalid"}))
+	p.setBusy("b", false)
+	p.Advance(time.Minute)
+	p.Signal("b", "c2", decl.HookSessionStart, nil)
+	p.Settle()
+	if c := p.canary(j); c == nil || !c.OK || c.Folder != "b" {
+		t.Errorf("told the keeper %+v; ran %q", c, p.starts)
+	}
+}
+
+// While no folder is idle none tries the new version, and each that is at work past its
+// time is named all the same.
+//
+//gate:slow a week passes, with every check of the files in it
+func TestFoldersThatKeepAnUpdateByItselfWaitingAreNamed(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.site.SetChannel("latest", wasC)
+	p.byItself()
+	p.Advance(6 * 24 * time.Hour)
+	if n := len(p.EventsOf("version_switch_delayed")); n != 0 {
+		t.Fatalf("%d folders are named too soon", n)
+	}
+	p.Advance(26 * time.Hour)
+	var of []string
+	for _, e := range p.EventsOf("version_switch_delayed") {
+		of = append(of, e.Folder)
+	}
+	slices.Sort(of)
+	if !slices.Equal(of, []string{"a", "b", "c", "entry"}) {
+		t.Errorf("named are %q", of)
+	}
+	p.setBusy("a", false)
+	p.Advance(time.Minute)
+	for _, e := range p.EventsOf("version_switch_delayed") {
+		if open := e.State == events.Open; open != (e.Folder != "a") {
+			t.Errorf("once a has come over, that of %s is open: %v", e.Folder, open)
+		}
 	}
 }
 

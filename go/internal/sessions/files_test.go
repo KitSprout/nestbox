@@ -21,6 +21,10 @@ import (
 const (
 	recUser   = `{"type":"user","message":{"role":"user","content":"hi"}}`
 	recResult = `{"type":"result","subtype":"success"}`
+	recInit   = `{"type":"system","subtype":"init"}`
+	recMode   = `{"type":"system","subtype":"status","status":null,"permissionMode":"acceptEdits"}`
+	recAnswer = `{"type":"assistant","message":{"role":"assistant"}}`
+	recThinks = `{"type":"system","subtype":"thinking_tokens"}`
 	recStart  = `{"type":"system","subtype":"hook_response","hook_name":"SessionStart:startup"}`
 )
 
@@ -104,6 +108,54 @@ func TestAnInterruptedTurnWithNoStopEndsWhenItsTranscriptCopyShowsItsEnd(t *test
 	w.Advance(10 * time.Second)
 	if w.busy("web") {
 		t.Fatal("an interrupted turn whose copy shows its end keeps its folder busy")
+	}
+}
+
+// Claude Code writes an init record when the mode of a session is switched in the app,
+// without a turn.
+func TestASwitchOfTheModeAfterATurnKeepsNoFolderBusy(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.350", nil)
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})
+	w.writeCopy("cse_a", recStart, recInit, recUser, recAnswer, recResult)
+	w.Signal("web", "cse_a", "Stop", map[string]any{"background_tasks": []any{}})
+	w.Advance(12 * time.Second)
+	if w.busy("web") {
+		t.Fatal("busy after the turn's end")
+	}
+	w.writeCopy("cse_a", recStart, recInit, recUser, recAnswer, recResult, recMode, recInit)
+	w.Advance(30 * time.Second)
+	if w.busy("web") {
+		t.Fatal("a switch of the mode counts as a turn")
+	}
+	w.writeCopy("cse_a", recStart, recInit, recUser, recAnswer, recResult, recMode, recInit, recThinks)
+	w.Advance(12 * time.Second)
+	if !w.busy("web") {
+		t.Fatal("a turn that the copy shows at work leaves its folder idle")
+	}
+}
+
+// A session begins a turn by itself, and Claude's first output takes long: the copy has
+// the end of the turn before and an init record alone.
+func TestATurnThatTheSessionBeganIsNotEndedByTheTurnBefore(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.350", nil)
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})
+	w.writeCopy("cse_a", recStart, recInit, recUser, recAnswer, recResult)
+	w.Signal("web", "cse_a", "Stop", map[string]any{"background_tasks": []any{}})
+	w.Advance(12 * time.Second)
+	w.writeCopy("cse_a", recStart, recInit, recUser, recAnswer, recResult, recInit)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "<task-notification>done</task-notification>"})
+	w.Advance(30 * time.Second)
+	if !w.busy("web") {
+		t.Fatal("a turn under way was ended by the record of the one before")
+	}
+	w.writeCopy("cse_a", recStart, recInit, recUser, recAnswer, recResult, recInit, recAnswer, recResult)
+	w.Advance(12 * time.Second)
+	if w.busy("web") {
+		t.Fatal("busy after that turn's end")
 	}
 }
 

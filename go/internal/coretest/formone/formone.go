@@ -86,6 +86,7 @@ ALTER TABLE inbox_messages DROP COLUMN target_via;
 DROP INDEX inbox_history_untold;
 ALTER TABLE inbox_history DROP COLUMN told;
 UPDATE inbox_messages SET kind = 'status' WHERE kind = 'state';
+DROP TABLE versions_online;
 UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 'launch' THEN 1 WHEN 'events' THEN 4 WHEN 'usage' THEN 2 WHEN 'sessions' THEN 5 WHEN 'inbox' THEN 3 WHEN 'versions' THEN 1 ELSE version END;
 ` + versionsWereMade() + `
 COMMIT;`

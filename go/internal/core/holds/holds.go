@@ -39,11 +39,13 @@ type Warden interface {
 	// InJob reports whether a job runs that the module's action may not cut short.
 	InJob(module, name string) bool
 	// SpecSoon reports whether the service's launch spec cannot be built yet and is
-	// still waited for, SpecWaits whether a newly built one waits for the next restart,
-	// which SwapSpec carries out with it.
+	// still waited for, SpecReady whether it can be, SpecWaits whether a newly built one
+	// waits for the next restart, which SwapSpec carries out with it: it replaces a service
+	// that runs, and with start it starts one that waits out its restart delay.
 	SpecSoon(of ipc.Service) bool
+	SpecReady(of ipc.Service) bool
 	SpecWaits(of ipc.Service) bool
-	SwapSpec(of ipc.Service)
+	SwapSpec(of ipc.Service, start bool)
 	// ReadFirst reports whether an input of the launch specs is too old for a start and
 	// is read again now; then runs, in a message of its own, once every such input was.
 	ReadFirst(then func()) bool
@@ -444,14 +446,19 @@ func (d *Desk) callback(of ipc.Service, a whenidle.Action) bool {
 // it: every apply's callback first, then the newly built spec goes to
 // the keeper, which replaces the service, or, with no new spec, a restart
 // does. An apply alone whose callbacks leave the spec as it is restarts
-// nothing. Just before, NotifyRestart names every action the restart carries
+// nothing, but for one that the user asked for of a service that ended by itself and
+// waits for its next start: the keeper has the new spec by then, and the wait ends.
+// Just before, NotifyRestart names every action the restart carries
 // out, when it starts a run: the service runs, or it may start. A restart
 // asked for at once (now) takes along the service's waiting restarts and
 // applies, of every module, so the service does not restart again at idle.
 func (d *Desk) restart(of ipc.Service, acts []whenidle.Action, now bool) {
 	done, restart := d.prepare(of, acts)
 	s, reported := d.w.Facts().Service(of)
-	running := reported && s.State == ipc.StateRunning
+	running, delayed := reported && s.State == ipc.StateRunning, reported && s.State == ipc.StateBackoff
+	enabled, _ := d.w.Facts().Enabled(of.Name)
+	restart = restart || delayed && enabled && !d.Held(of) && slices.ContainsFunc(done, func(a whenidle.Action) bool { return a.OnPurpose }) &&
+		d.w.SpecReady(of)
 	if now && len(done) > 0 && (restart || running && d.w.SpecWaits(of)) {
 		var along []whenidle.Action
 		var keep []whenidle.Wait
@@ -474,7 +481,6 @@ func (d *Desk) restart(of ipc.Service, acts []whenidle.Action, now bool) {
 	if (restart || swap) && slices.ContainsFunc(done, func(a whenidle.Action) bool { return a.OnPurpose }) {
 		d.w.OnPurpose(of)
 	}
-	enabled, _ := d.w.Facts().Enabled(of.Name)
 	if running && (restart || swap) || restart && len(d.holds[of]) == 0 && enabled {
 		n := whenidle.Restarting{Service: of, Module: done[0].Module, Reason: done[0].Reason}
 		for _, a := range done[1:] {
@@ -485,7 +491,7 @@ func (d *Desk) restart(of ipc.Service, acts []whenidle.Action, now bool) {
 	switch {
 	case running && (restart || swap) && d.w.StopFirst(of):
 	case swap:
-		d.w.SwapSpec(of) // the keeper replaces the service with the new spec
+		d.w.SwapSpec(of, restart && delayed) // the keeper replaces the service with the new spec
 	case restart:
 		d.w.Restart(of)
 	}

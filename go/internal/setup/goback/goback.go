@@ -319,7 +319,7 @@ func (w *Way) leavesByHand() bool {
 	return releases.ValidVersion(w.To) && releases.Compare(w.To, byHandSince) < 0
 }
 
-// versions is the line on Claude Code and the extensions, "" where all stay.
+// versions is what is said of Claude Code and the extensions, "" where all stay.
 func (w *Way) versions() string {
 	var parts []string
 	for _, m := range append([]Moved{w.Claude}, w.Extensions...) {
@@ -338,7 +338,11 @@ func (w *Way) versions() string {
 	if len(w.Extensions) > 0 {
 		line += "; the extensions' own data stays as it is"
 	}
-	return line + ".\n"
+	line += ".\n"
+	if w.Claude != (Moved{}) { // nothing holds the one that is left
+		line += "After that Claude Code may be updated again by itself, as update.claude says.\n"
+	}
+	return line
 }
 
 // span writes the time since the copy, " of 3 days", in whole units, rounded up, so

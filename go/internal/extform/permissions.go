@@ -55,6 +55,13 @@ func Permissions(m *manifest.Manifest) []string {
 	return out
 }
 
+// BeginsLabel and BeginsOff are the line after the permissions on a background service that
+// does not run once the extension is added.
+const (
+	BeginsLabel = "Its background service"
+	BeginsOff   = "off at first"
+)
+
 // TargetsText names what the targets of schemes are.
 func TargetsText(schemes []manifest.Scheme) string {
 	var out []string

@@ -10,9 +10,14 @@ type CopyKind int
 
 // The records of a transcript copy that nestbox reads.
 const (
-	// CopyTurnStart: a user message, or the start of a turn that the session
-	// begins by itself.
+	// CopyTurnStart: a user message.
 	CopyTurnStart CopyKind = iota + 1
+	// CopyInit: what Claude Code writes at the start of a turn, one that the session
+	// begins by itself included, but also without a turn, as after a switch of the
+	// permission mode in the app.
+	CopyInit
+	// CopyWork: Claude thinks or answers.
+	CopyWork
 	// CopyTurnEnd: every turn's end leaves one, an interrupted turn's included.
 	CopyTurnEnd
 	// CopyNewProcess: the record of the SessionStart hook, which each process
@@ -46,8 +51,12 @@ func ParseCopyRecord(line []byte) (rec CopyRecord, ok bool) {
 		return CopyRecord{}, false
 	}
 	switch {
-	case r.Type == "user", r.Type == "system" && r.Subtype == "init":
+	case r.Type == "user":
 		rec.Kind = CopyTurnStart
+	case r.Type == "system" && r.Subtype == "init":
+		rec.Kind = CopyInit
+	case r.Type == "assistant", r.Type == "system" && r.Subtype == "thinking_tokens":
+		rec.Kind = CopyWork
 	case r.Type == "result":
 		rec.Kind = CopyTurnEnd
 	case r.Type == "system" && (r.Subtype == "hook_response" || r.Subtype == "hook_started") &&

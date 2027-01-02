@@ -88,7 +88,11 @@ func (l DebugLine) Text() string {
 const (
 	patRegistered    = "[bridge:init] Registered, server environmentId="
 	patServiceFailed = "[bridge:heartbeat] Failed"
-	patAuthFailed    = "Poll: Authentication failed (401)"
+	// The service's request for a session's heartbeat, answered:
+	// "[bridge:api] POST .../work/<id>/heartbeat -> 200 lease_extended=true" (2.1.352).
+	patServicePost     = "[bridge:api] POST "
+	patServiceAnswered = "/heartbeat -> 200"
+	patAuthFailed      = "Poll: Authentication failed (401)"
 	// patWatch: the service's connection to the backend changing state,
 	// "[bridge:watch] connected -> backoff after network" (2.1.345).
 	patWatch = "[bridge:watch] "
@@ -101,6 +105,8 @@ type (
 	Registered struct{ Env string }
 	// HeartbeatFailed: a heartbeat of the service, or of the session, failed.
 	HeartbeatFailed struct{}
+	// HeartbeatAnswered: a heartbeat of the service went through.
+	HeartbeatAnswered struct{}
 	// LoginRefused: the backend refused the login.
 	LoginRefused struct{}
 	// Watch: the service's connection changed its state.
@@ -118,8 +124,8 @@ func (w Watch) Left() bool { return w.From == watchConnected }
 func (w Watch) Back() bool { return strings.HasPrefix(w.To, watchConnected) }
 
 // OfConnection is what a line of a service's debug log says of the service's
-// own connection: Registered, HeartbeatFailed, LoginRefused, Watch or
-// NeedsPerson; nil when nothing.
+// own connection: Registered, HeartbeatFailed, HeartbeatAnswered, LoginRefused, Watch
+// or NeedsPerson; nil when nothing.
 func (l DebugLine) OfConnection() any {
 	switch {
 	case l.says(patRegistered):
@@ -130,6 +136,8 @@ func (l DebugLine) OfConnection() any {
 		return Registered{Env: id}
 	case l.says(patServiceFailed):
 		return HeartbeatFailed{}
+	case l.says(patServicePost) && strings.Contains(l.Msg, patServiceAnswered):
+		return HeartbeatAnswered{}
 	case l.says(patAuthFailed):
 		return LoginRefused{}
 	case l.says(patWatch):

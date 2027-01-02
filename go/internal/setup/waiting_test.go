@@ -282,6 +282,8 @@ func TestAnUpdateThatWaitsNoLongerIsLookedAtAnew(t *testing.T) {
 // Without an answer of the warden install sees to it itself: the journal of the update that
 // waits stands until its keeper has ended, and is that of the install before anything else is
 // done. A stop that fails leaves the update to wait on, or starts nestbox again.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestWithoutTheWardenTheUpdateGivesWayOnceItsKeeperHasEnded(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ refused, hangs, converts bool }{"it stops": {}, "a conversion": {converts: true},

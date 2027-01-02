@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,7 +54,7 @@ func TestTheSamplesOfEveryServedNumberAreRead(t *testing.T) {
 			t.Errorf("interface %d: served %v, with %d samples", n, Served(n), len(names))
 		}
 		for _, name := range names {
-			if m, err := Parse(sample(t, n, name), "0.5.0"); err != nil {
+			if m, err := Parse(sample(t, n, name), "0.5.1"); err != nil {
 				t.Errorf("%d/%s: %v", n, name, err)
 			} else if m.Interface != n || len(m.Notes) > 0 {
 				t.Errorf("%d/%s: read as interface %d, with the notes %q", n, name, m.Interface, m.Notes)
@@ -73,7 +74,7 @@ func TestEveryCapabilityAndEveryFieldHasASample(t *testing.T) {
 		if capabilities[i].of.Name != c.Name {
 			t.Errorf("%s is read in the place of %s", capabilities[i].of.Name, c.Name)
 		}
-		m, err := Parse(sample(t, Interface, c.Name), "0.5.0")
+		m, err := Parse(sample(t, Interface, c.Name), "0.5.1")
 		if err != nil || !capabilities[i].has(m) {
 			t.Errorf("the sample %s.json has no %s: %v", c.Name, c.Name, err)
 		}
@@ -150,7 +151,7 @@ func TestEveryFieldMissingWrongOrUnknownIsTold(t *testing.T) {
 				t.Fatal("nothing was changed")
 			}
 			b, _ := json.Marshal(v)
-			m, err := Parse(b, "0.5.0")
+			m, err := Parse(b, "0.5.1")
 			if err != nil {
 				return err.Error()
 			}
@@ -245,6 +246,9 @@ func TestWhatInterface2Refuses(t *testing.T) {
 		{"half a window", `, "service": {"run": ["sh"], "channel": "stdio", "window": 1.5}`, "from 1 to 32"},
 		{"without in two lines", `, "service": {"run": ["sh"], "without": "a\nb"}`, "without of service must be one line"},
 		{"without empty", `, "service": {"run": ["sh"], "without": " "}`, "without of service must not be empty"},
+		{"on as a word", `, "service": {"run": ["sh"], "on": "no"}`, "on of service must be true or false"},
+		{"on as a number", `, "service": {"run": ["sh"], "on": 0}`, "on of service must be true or false"},
+		{"on of null", `, "service": {"run": ["sh"], "on": null}`, "on of service must be true or false"},
 		{"a placeholder in run", `, "service": {"run": ["sh", "{settings.port}"]}`, "{settings.port} in run of service is not known"},
 		{"another address", command + `, "page": {"url": "file:///etc/x"}`, "is not an address"},
 		{"an address of no host", command + `, "page": {"url": "http://:{settings.port}/"}, "settings": [{"key": "port", "ask": "P"}]`, "is not an address"},
@@ -338,6 +342,9 @@ func TestWhatInterface2Takes(t *testing.T) {
 		{"the widest window", `, "service": {"run": ["sh"], "channel": "stdio", "window": 32}`, func(m *Manifest) bool { return m.Service.Window == 32 }},
 		{"a window alone is only a remark", `, "service": {"run": ["sh"], "window": 3}`,
 			func(m *Manifest) bool { return m.Service.Window == 0 && len(m.Notes) == 1 }},
+		{"a service is on at first", `, "service": {"run": ["sh"]}`, func(m *Manifest) bool { return !m.Service.OffAtFirst }},
+		{"a service that says so", `, "service": {"run": ["sh"], "on": true}`, func(m *Manifest) bool { return !m.Service.OffAtFirst }},
+		{"a service that is off at first", `, "service": {"run": ["sh"], "on": false}`, func(m *Manifest) bool { return m.Service.OffAtFirst }},
 		{"a run missed is made up for", `, "messages": {"send": "s"}, "fetch": {"timing": {"every": "5m", "x-why": "often"}, "run": ["sh"]}`,
 			func(m *Manifest) bool { return m.Fetch.Timing.CatchUp && m.Fetch.Timing.Every == ReportFloor }},
 		{"a command open without a page", `, "commands": [{"name": "open", "kind": "change", "brief": "b", "run": ["sh"]}]`,
@@ -558,5 +565,23 @@ func TestAPartThatIsReadAndNotRunYetHasTheExtensionRest(t *testing.T) {
 	rests(sends+`, "x-later": true`, "x-later")
 	if _, err := load(sends); err != nil {
 		t.Errorf("without the stand-in's field: %v", err)
+	}
+}
+
+// A sample says whether its service is on at first, and is for a nestbox that reads that: the
+// one before refuses it with the version it needs, and reads the sample without it as ever.
+func TestANestboxBeforeTheFieldOnSaysWhichOneItNeeds(t *testing.T) {
+	m, err := Parse(sample(t, Interface, "service-off"), "0.5.1")
+	if err != nil || !m.Service.OffAtFirst || m.Service.Without == "" {
+		t.Fatalf("%+v, %v", m, err)
+	}
+	if _, err := Parse(sample(t, Interface, "service-off"), "0.5.0"); err == nil || err.Error() != "needs nestbox 0.5.1 or newer; this is 0.5.0" {
+		t.Errorf("by 0.5.0: %v", err)
+	}
+	for _, version := range []string{"0.5.0", "0.5.1"} {
+		m, err := Parse(sample(t, Interface, "service"), version)
+		if want := (Service{Run: []string{"./src/serve.py"}, Channel: ChannelStdio, Window: 4, Without: "messages from the server do not arrive"}); err != nil || !reflect.DeepEqual(*m.Service, want) {
+			t.Errorf("without the field, by %s: %+v, %v", version, m, err)
+		}
 	}
 }

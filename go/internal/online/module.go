@@ -145,6 +145,7 @@ type folderState struct {
 	restored     facts.Verdict        // the verdict an earlier warden recorded, until this warden judges
 	restoredPID  int                  // the run that verdict was judged for
 	sessions     map[string]time.Time // the logs of the sessions whose processes run, with when each was first seen
+	unnamed      bool                 // one of these processes does not tell its session
 	takenUp      int                  // the run that was there before this warden and whose start is not known
 	loginAsked   int                  // the pid whose login error was sent on to the login's module
 	logTold      int                  // the pid whose empty debug log was reported

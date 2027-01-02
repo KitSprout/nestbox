@@ -94,9 +94,11 @@ func (m *Module) sessionsRun(data any) {
 		return
 	}
 	s, now := m.state(p.Folder), map[string]time.Time{}
+	s.unnamed = false
 	for _, id := range p.Running {
 		name := claudetext.SessionLogName(id)
 		if !claudetext.IsSessionLog(name) {
+			s.unnamed = true
 			continue // not known by its id yet
 		}
 		if now[name] = s.sessions[name]; now[name].IsZero() {

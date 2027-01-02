@@ -117,7 +117,7 @@ func copyVersions(tx *store.Tx, from *sql.DB) error {
 	if _, err := tx.Exec(strings.ReplaceAll(d.Migrations()[0].SQL, "CREATE TABLE", "CREATE TEMP TABLE")); err != nil {
 		return err
 	}
-	for _, table := range d.Tables() {
+	for _, table := range []string{"versions_items", "versions_checks"} {
 		cols, err := texts(from, `SELECT name FROM pragma_table_info(?)`, table)
 		if err != nil {
 			return err

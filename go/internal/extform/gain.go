@@ -17,7 +17,8 @@ var Everywhere = Allowed{All: true}
 // without choosing anything. A setting's default counts by itself; only a relative path
 // is kept, which starts at the folder dir that it was added from.
 func Defaults(m *manifest.Manifest, home, dir string) Record {
-	r := Record{Settings: map[string]string{}, Allowed: map[string]Allowed{}, ServiceAsked: m.Service != nil}
+	r := Record{Settings: map[string]string{}, Allowed: map[string]Allowed{}, ServiceAsked: m.Service != nil,
+		ServiceOff: m.Service != nil && m.Service.OffAtFirst}
 	for _, s := range m.Settings {
 		if s.Default != nil && s.Type == manifest.TypePath && !filepath.IsAbs(*s.Default) && !strings.HasPrefix(*s.Default, "~") {
 			r.Settings[s.Key] = s.Full(*s.Default, home, dir)
@@ -96,7 +97,7 @@ func Gain(x *Installed, was, m *manifest.Manifest) Gained {
 		label(manifest.HealthCapability, "health.every")
 	}
 	if g.Service = m.Service != nil && !r.ServiceAsked; g.Service {
-		r.ServiceAsked = true
+		r.ServiceAsked, r.ServiceOff = true, m.Service.OffAtFirst
 		label(manifest.ServiceCapability, "service.on")
 	}
 	y := x.With(m, *r)

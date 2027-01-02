@@ -97,7 +97,7 @@ func TestAFolderThatMessagesCameToLaterShowsThemFromItsNextStart(t *testing.T) {
 	if got := u.Now(); !slices.Equal(got, all) {
 		t.Errorf("unshown: %v", got)
 	}
-	const shown = "messages that come in are shown to you; until then only Claude sees them. Run "
+	const shown = "messages that come in are shown above Claude's answer; until then they are listed below it. Run "
 	if got := u.Says(all); got != "docs and web must restart before "+shown+"'nestbox restart --all'; each restarts once it is idle." {
 		t.Errorf("of both: %q", got)
 	}
