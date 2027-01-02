@@ -18,7 +18,7 @@ const rowsField = "services"
 // serviceForm is the row of a service that is no folder's.
 type serviceForm struct {
 	Name     string     `json:"name" doc:"its name: the extension's"`
-	State    string     `json:"state" doc:"starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (it waits to be allowed), off (you turned it off) or unknown" unsure:"unknown"`
+	State    string     `json:"state" doc:"starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (it waits to be allowed), off (you turned it off, or it is off at first) or unknown" unsure:"unknown"`
 	Reason   *string    `json:"reason" doc:"why, as a code such as waiting_environment or not_allowed, or as exit 1"`
 	Since    *time.Time `json:"since" doc:"since when it is in this state"`
 	Restarts int        `json:"restarts" doc:"how often it was started again after it had ended by itself, since you last added, set, updated or restarted it"`

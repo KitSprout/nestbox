@@ -86,7 +86,7 @@ func (*Module) Declare(d *decl.Decl) {
 			"message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the " +
 			"first hold up nothing else. The reason is the first of these that holds.\n\n" +
 			"The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), " +
-			"`stopped`, `off` (you turned it off or refused it), `held` (the folder it runs in gained it, and `nestbox extensions " +
+			"`stopped`, `off` (you turned it off or refused it, or it is off at first), `held` (the folder it runs in gained it, and `nestbox extensions " +
 			"update` asks you about it), or `-` for an extension without a background service. A background service starts " +
 			"with nestbox and is started again whenever it ends.\n\n" +
 			"An extension with a health check is asked first how it stands, at most once a minute, unless you chose an interval for that. " +
@@ -112,6 +112,8 @@ func (*Module) Declare(d *decl.Decl) {
 			"Claude can always run its queries, and its actions in every conversation unless you choose no, or only some " +
 			"folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with " +
 			"the defaults.\n\n" +
+			"Its background service, where it has one, runs from then on, unless it is off at first: that is shown before, and the answer " +
+			"says how to turn it on.\n\n" +
 			"An extension that prepares an environment does so after your yes, and what that prints is shown as it comes; it is also in " +
 			"the file that `nestbox changes show` names. Ctrl+C ends the preparation and adds nothing; a terminal that is closed leaves it " +
 			"to nestbox. In an entry session Claude can propose an extension too, and asks you before anything of it is run."})

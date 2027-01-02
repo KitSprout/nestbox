@@ -339,7 +339,7 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows[].commands[].output.columns[].as` | text | by default | text, number, bytes, seconds or time |
 | `rows[].commands[].examples` | list of text | `--verbose` | examples of it, without nestbox and the extension's name |
 | `rows[].service` | object or null | by default | its background service; null when it has none |
-| `rows[].service.state` | text | by default | starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (the folder it runs in gained it, and nobody has been asked about it yet, or nestbox runs nothing of the extension) or off (you turned it off or refused it) |
+| `rows[].service.state` | text | by default | starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (the folder it runs in gained it, and nobody has been asked about it yet, or nestbox runs nothing of the extension) or off (you turned it off or refused it, or it is off at first) |
 | `rows[].service.reason` | text or null | `--verbose` | why it does not run: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; not_allowed, nobody has been asked about it; not_run, nestbox runs nothing of the extension; start_refused, the system could not start its program; or how its last run ended, as exit 1 or signal killed; null for none of these |
 | `rows[].service.since` | time or null | `--verbose` | since when it is in this state; null when that is not known |
 | `rows[].service.restarts` | number | `--verbose` | how often it was started again after it had ended by itself, since you last added, set or updated it |
@@ -1157,7 +1157,7 @@ What belongs to one part of nestbox stands in one object. With `--verbose` it is
 | `extensions.late_reports` | list of text or null | by default | the names of those that did not get their report in time |
 | `extensions.services` | list or null | `--verbose` | a row for each extension with a background service |
 | `extensions.services[].name` | text | `--verbose` | its name: the extension's |
-| `extensions.services[].state` | text | `--verbose` | starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (it waits to be allowed), off (you turned it off) or unknown |
+| `extensions.services[].state` | text | `--verbose` | starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (it waits to be allowed), off (you turned it off, or it is off at first) or unknown |
 | `extensions.services[].reason` | text or null | `--verbose` | why, as a code such as waiting_environment or not_allowed, or as exit 1 |
 | `extensions.services[].since` | time or null | `--verbose` | since when it is in this state |
 | `extensions.services[].restarts` | number | `--verbose` | how often it was started again after it had ended by itself, since you last added, set, updated or restarted it |
