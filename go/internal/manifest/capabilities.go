@@ -212,6 +212,9 @@ func (p *parser) capability(name string, raw json.RawMessage, m *Manifest) {
 	case "service":
 		m.Service = &Service{Without: p.filled(f, "without", name)}
 		m.Service.Run, _ = p.program(f, name)
+		if raw, ok := f["on"]; ok {
+			m.Service.OffAtFirst = !p.flag(raw, "on of "+name)
+		}
 		p.channel(m, f)
 	case "health":
 		m.Health = &Health{}

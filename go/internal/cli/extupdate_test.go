@@ -269,6 +269,79 @@ func TestAnUpdateThatBringsAServiceAsksAndGoesOnWithoutIt(t *testing.T) {
 	}
 }
 
+// A service that is off at first is said to be so before the question and in the result, has no
+// row in the menu of an add, and has no there in the menu of an update that brings it.
+func TestAServiceThatIsOffAtFirstIsToldOfAtAnAddAndAnUpdate(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	env.Environ = func() []string { return testGitEnv(home) }
+	const (
+		off   = `"run": ["sh", "-c", "sleep 1000"], "on": false`
+		tells = "\nPermissions\n  A background service runs all the time and starts with nestbox.\nIts background service: off at first\n"
+		more  = " Its background service is off: no new files are found; run 'nestbox extensions start watch' to turn it on.\n"
+	)
+	watch := func(version, service string) string {
+		return extdir.Head("watch", version, "watch a folder") + `, "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]` + service + `}`
+	}
+	writeExtension(t, home, "watch", watch("1.0.0", `, "service": {`+off+`, "without": "no new files are found"}`), nil)
+	code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "./watch")
+	if code != 0 || !strings.Contains(out, tells) || strings.Contains(out, "Runs its background service") ||
+		!strings.HasSuffix(out, "watch was added; run 'nestbox help watch' to see its commands."+more) {
+		t.Fatalf("add: %d\n%s%s", code, out, errOut)
+	}
+	if code, out, _ := runDemo(env, "extensions", "-v"); code != 0 || !strings.Contains(out, "\nwatch  1.0.0  ok  off  -  watch a folder\n") ||
+		!strings.Contains(out, "\nwatch: its background service is off; 'nestbox extensions start watch' starts it\n") {
+		t.Errorf("the list: %d\n%s", code, out)
+	}
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "remove", "watch"); code != 0 {
+		t.Fatalf("remove: %d\n%s%s", code, out, errOut)
+	}
+	// In the menu, which has no row for it; and with a manifest that does not say what is missing.
+	writeExtension(t, home, "watch", watch("1.0.0", `, "service": {`+off+`}`), nil)
+	code, out, errOut = inMenu(env, enter, "extensions", "add", "./watch")
+	if code != 0 || !strings.Contains(out, tells) || strings.Contains(out, "Runs its background service") ||
+		!strings.HasSuffix(out, "watch was added; run 'nestbox help watch' to see its commands. Its background service is off; run 'nestbox extensions start watch' to turn it on.\n") {
+		t.Errorf("add in a menu: %d\n%s%s", code, out, errOut)
+	}
+	if code, out, errOut := manage(env, nil, "extensions", "start", "watch"); code != 0 || !strings.HasPrefix(out, "watch's background service is ") {
+		t.Errorf("start: %d %q %q", code, out, errOut)
+	}
+	if x, err := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "watch"); err != nil || x.Record.ServiceOff {
+		t.Errorf("started: %+v %v", x.Record, err)
+	}
+
+	for name, c := range map[string]struct {
+		keys string // "" for a terminal that shows no menu
+		off  bool
+	}{"no menu": {"", true}, "left as it is": {enter, true}, "chosen": {up + enter + up + enter + down + enter, false}} {
+		repo := filepath.Join(home, "repo "+name)
+		tagged(t, repo, "1.0.0", map[string]string{manifest.File: watch("1.0.0", "")})
+		if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "file://"+repo, "--as", "later"); code != 0 {
+			t.Fatalf("add: %d\n%s%s", code, out, errOut)
+		}
+		tagged(t, repo, "1.1.0", map[string]string{manifest.File: watch("1.1.0", `, "service": {`+off+`, "without": "no new files are found"}`)})
+		row, ends := "no", "later is updated to 1.1.0; its service is off: no new files are found; run 'nestbox extensions start later' to turn it on.\n"
+		if !c.off {
+			row, ends = "yes", "later was updated from version 1.0.0 to 1.1.0; 'nestbox extensions update later --back' goes back.\n"
+		}
+		if c.keys == "" {
+			code, out, errOut = manage(env, []string{"y"}, "extensions", "update", "later")
+		} else {
+			code, out, errOut = inMenu(env, c.keys, "extensions", "update", "later")
+		}
+		if code != 0 || !strings.HasPrefix(out, "later 1.1.0 adds\n  A background service runs all the time and starts with nestbox.\n") ||
+			!strings.Contains(out, "Runs its background service:  "+row+"\n") || !strings.HasSuffix(out, ends) {
+			t.Errorf("update, %s: %d %q\n%s", name, code, errOut, out)
+		}
+		if x, err := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "later"); err != nil || x.Record.ServiceOff != c.off {
+			t.Errorf("%s: %+v %v", name, x.Record, err)
+		}
+		if code, out, errOut := manage(env, []string{"y"}, "extensions", "remove", "later"); code != 0 {
+			t.Fatalf("remove: %d\n%s%s", code, out, errOut)
+		}
+	}
+}
+
 func TestAnUpdateNeverStepsBackToAnEarlierTag(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home

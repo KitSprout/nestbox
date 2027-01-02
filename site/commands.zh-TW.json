@@ -1260,8 +1260,8 @@
     "to": "擴充功能的所有指令都不能執行時（它是為這一版 Nestbox 不支援的介面寫的、它的資料夾或需要的程式不見了、說明檔讀不了、某個設定沒有值）、它的背景服務連續 3 次在啟動後 10 分鐘內結束、不回應 Nestbox 或不停地對它輸出時、擴充功能自己回報不能運作時、有訊息或報告沒能交給它時，或某個指令因為需要較新的 Nestbox 而關閉時，狀態是 `problem`。除了第一種，其他都不影響其餘部分。原因欄顯示其中最先成立的一項。"
   },
   "extensions/details/2": {
-    "en": "The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), `stopped`, `off` (you turned it off or refused it), `held` (the folder it runs in gained it, and `nestbox extensions update` asks you about it), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.",
-    "to": "SERVICE 欄是 `running`、`starting`、`exited` 或 `backoff`（自己結束了，會再啟動）、`stopped`、`off`（你關閉或拒絕了它）、`held`（它所在的資料夾後來才有背景服務，`nestbox extensions update` 會問你），沒有背景服務的擴充功能則是 `-`。背景服務隨 Nestbox 啟動，每次結束後都會再啟動。"
+    "en": "The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), `stopped`, `off` (you turned it off or refused it, or it is off at first), `held` (the folder it runs in gained it, and `nestbox extensions update` asks you about it), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.",
+    "to": "SERVICE 欄是 `running`、`starting`、`exited` 或 `backoff`（自己結束了，會再啟動）、`stopped`、`off`（你關閉或拒絕了它，或它一開始就是關閉的）、`held`（它所在的資料夾後來才有背景服務，`nestbox extensions update` 會問你），沒有背景服務的擴充功能則是 `-`。背景服務隨 Nestbox 啟動，每次結束後都會再啟動。"
   },
   "extensions/details/3": {
     "en": "An extension with a health check is asked first how it stands, at most once a minute, unless you chose an interval for that. This waits at most 5 seconds, then the last answer is shown.",
@@ -1292,6 +1292,10 @@
     "to": "擴充功能以你的使用者身分執行，Nestbox 只檢查它的說明檔，不檢查其他內容：只加入你信任的。Claude 隨時可以執行它的查詢；它的動作則在每個對話都能執行，除非你在選單裡選「否」或「只在某些資料夾」。這個指令要在你自己的終端機執行；無法顯示選單的終端機，會帶著預設值問一次 yes 或 no。"
   },
   "extensions add/details/2": {
+    "en": "Its background service, where it has one, runs from then on, unless it is off at first: that is shown before, and the answer says how to turn it on.",
+    "to": "有背景服務的擴充功能，加入後服務就會開始執行，除非它一開始是關閉的：加入前會先顯示這一點，完成的訊息也會說明如何開啟。"
+  },
+  "extensions add/details/3": {
     "en": "An extension that prepares an environment does so after your yes, and what that prints is shown as it comes; it is also in the file that `nestbox changes show` names. Ctrl+C ends the preparation and adds nothing; a terminal that is closed leaves it to nestbox. In an entry session Claude can propose an extension too, and asks you before anything of it is run.",
     "to": "需要準備環境的擴充功能，在你同意後才準備，準備時印出的內容會即時顯示，也會寫進 `nestbox changes show` 列出的檔案。按 Ctrl+C 會結束準備，什麼都不加入；關掉終端機則由 Nestbox 繼續完成。在入口的對話裡，Claude 也可以提出加入擴充功能，並且在執行它的任何程式之前先問你。"
   },
