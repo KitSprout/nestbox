@@ -473,6 +473,49 @@ func TestASessionHasTheModeThatIsToldOfWhereNoneIsSet(t *testing.T) {
 	}
 }
 
+// A session that nestbox opens edits the folder's own files, as one of its service does. Claude
+// Code would give it a worktree and a branch of its own, which it pushes without asking. Where
+// the folder's sessions have worktrees, or the user's settings of Claude Code say which, it stays so.
+func TestAnOpenedSessionEditsTheFolderItselfUnlessTheSettingsSayOtherwise(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		folder          string
+		host, user, own string // nestbox's settings of the host, Claude Code's of the user and of the folder
+		want            string // in the session's file, "" for nothing
+	}{
+		"nothing set":                 {"alpha", "", "", "", "none"},
+		"of the entry":                {core.EntryFolder, "", "", "", "none"},
+		"same-dir":                    {"alpha", "[defaults]\nspawn = \"same-dir\"\n", "", "", "none"},
+		"worktrees for every folder":  {"alpha", "[defaults]\nspawn = \"worktree\"\n", "", "", ""},
+		"said in the user's settings": {"alpha", "", `{"worktree":{"bgIsolation":"worktree"}}`, "", ""},
+		"said in the folder's own":    {"alpha", "", "", `{"worktree":{"bgIsolation":"worktree"}}`, ""},
+		"another key of the same":     {"alpha", "", `{"worktree":{"baseRef":"head"}}`, "", "none"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRoom(t, fakeclaude.Control{}, "alpha")
+			if c.host != "" {
+				r.writeSettings(c.host, "[[folder]]\nshort = \"alpha\"\npath = \"/p/alpha\"\n")
+			}
+			if c.user != "" {
+				r.userSettings(c.user)
+			}
+			if c.own != "" {
+				writeRaw(t, filepath.Join(r.project(c.folder), ".claude", "settings.json"), c.own)
+			}
+			if err := os.MkdirAll(r.h.Layout.Entry, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			s := r.open(c.folder, "the build is red")
+			var doc struct{ Worktree map[string]string }
+			b, err := os.ReadFile(r.h.Layout.SessionSettings(c.folder, s.Seq))
+			if err != nil || json.Unmarshal(b, &doc) != nil || doc.Worktree["bgIsolation"] != c.want {
+				t.Errorf("its settings file: %s %v", b, err)
+			}
+		})
+	}
+}
+
 // What is not read yet is not removed: a start that knows of no folder ends no session.
 func TestAStartThatDoesNotKnowTheFoldersYetEndsNoSession(t *testing.T) {
 	t.Parallel()

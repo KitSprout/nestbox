@@ -680,8 +680,8 @@
     "to": "服務的 --spawn，也就是新對話的工作位置。"
   },
   "folder.spawn/details/1": {
-    "en": "It says where a new session works. With `same-dir` all sessions share the folder's files, so their edits can meet. With `worktree` each has a git worktree of its own, which needs a git repository. With `session` the service holds one session only.",
-    "to": "決定新對話在哪裡工作。`same-dir` 讓所有對話共用資料夾的檔案，所以編輯可能互相影響。`worktree` 讓每個對話都有自己的 git worktree，資料夾必須是 git 儲存庫。`session` 讓服務只有一個對話。"
+    "en": "It says where a new session works. With `same-dir` all sessions share the folder's files, so their edits can meet. With `worktree` each has a git worktree of its own, which needs a git repository. With `session` the service holds one session only. A session that Nestbox opens for a message works in the folder itself too, unless this is `worktree` or your Claude Code settings set `worktree.bgIsolation`.",
+    "to": "決定新對話在哪裡工作。`same-dir` 讓所有對話共用資料夾的檔案，所以編輯可能互相影響。`worktree` 讓每個對話都有自己的 git worktree，資料夾必須是 git 儲存庫。`session` 讓服務只有一個對話。Nestbox 為訊息開啟的對話也在資料夾本身工作，除非這裡設為 `worktree`，或你的 Claude Code 設定指定了 `worktree.bgIsolation`。"
   },
   "folder.spawn/details/2": {
     "en": "Changed to or from `session`, the folder becomes another computer in the app once, as with `folder.create_session`.",

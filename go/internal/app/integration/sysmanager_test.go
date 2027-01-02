@@ -212,14 +212,23 @@ func (s *sysManager) waits(args []string) bool {
 	return err != nil || fi.Size() == 0
 }
 
-// kill ends the system service's process alone by sig and leaves it down until
-// the test starts it again.
+// kill ends the system service's process by sig, the services apart, and leaves it down
+// until the test starts it again.
 func (s *sysManager) kill(sig syscall.Signal) {
 	s.m.t.Helper()
 	s.mu.Lock()
 	s.throttle = true
 	s.mu.Unlock()
+	s.m.mu.Lock()
+	group := s.m.systemService.Process.Pid
+	s.m.mu.Unlock()
 	_ = s.m.signalSystemService(sig)
+	// What is left of its group goes with it, as launchd and systemd see to: the warden. One that
+	// the keeper had not written down yet would else go on starting, and could take the socket of
+	// the next keeper's warden away.
+	if sig == syscall.SIGKILL {
+		_ = syscall.Kill(-group, syscall.SIGKILL)
+	}
 }
 
 // powerLoss ends every process of the host at once.

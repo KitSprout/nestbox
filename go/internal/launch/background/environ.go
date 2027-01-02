@@ -34,9 +34,15 @@ func Environ(env []string) (call []string, rest map[string]string) {
 	return call, rest
 }
 
+// IsolationKey is Claude Code's setting of where a background session edits in a git
+// repository: in a worktree and on a branch of its own, which it pushes, or, with "none",
+// in the folder itself as a session of a service does.
+const IsolationKey = "worktree.bgIsolation"
+
 // Settings is the settings file of one session: file, that of its folder's service, with
-// rest in its env beside what stands there, which goes first.
-func Settings(file []byte, rest map[string]string) ([]byte, error) {
+// rest in its env beside what stands there, which goes first. With shared the session
+// edits the folder's own files.
+func Settings(file []byte, rest map[string]string, shared bool) ([]byte, error) {
 	var doc map[string]any
 	if err := json.Unmarshal(file, &doc); err != nil {
 		return nil, err
@@ -49,6 +55,10 @@ func Settings(file []byte, rest map[string]string) ([]byte, error) {
 		maps.Copy(env, has)
 	}
 	doc["env"] = env
+	if shared {
+		of, name, _ := strings.Cut(IsolationKey, ".")
+		doc[of] = map[string]any{name: "none"}
+	}
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
