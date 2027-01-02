@@ -114,9 +114,11 @@ func (m *Part) mayProceed() bool { return !m.off() || m.forced() }
 // advance orders the idle plugin restarts, in off mode too, resolves a refused
 // warden file once the new warden is known-good, hands on an update that waited,
 // and lets the keepers change once that can be without cutting a turn. During a
-// switch it does so only in the stage in which the services come over.
+// switch it does so only in the stage in which the services come over, and restarts one
+// first (first.go).
 func (m *Part) advance() {
 	f := m.c.Facts()
+	m.noteOnline()
 	m.lookAtFirst()
 	m.lookAtServices()
 	j := m.brings()
@@ -138,11 +140,14 @@ func (m *Part) advance() {
 		m.proceed(j) // at once: the keepers' change restarts every service together
 		return
 	}
-	now := m.immediate()
-	if now {
+	now, others := m.immediate(), j == nil || firstPassed(j) // no other before the first one has
+	if now && others {
 		m.restartInTurn()
 	}
 	for _, folder := range f.Folders() {
+		if !others {
+			break
+		}
 		// An update cuts no turn in a server that the keeper does not hold.
 		if (!now || !m.c.Servers().OfKeeper(folder)) && !m.together(j, folder) {
 			if pid := m.staleService(folder); pid != 0 && m.ordered[folder] != pid && m.newSpecReady(folder) {

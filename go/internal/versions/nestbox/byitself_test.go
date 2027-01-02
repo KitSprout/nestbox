@@ -1,0 +1,253 @@
+package nestbox
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/core/whenidle"
+	"nestbox/internal/ipc"
+	"nestbox/internal/switchlog"
+)
+
+// An update by itself that converts nothing, in which the services come over.
+
+// comingOver is a warden of the new version whose services run the version before, those of
+// online being online when the switch began.
+func comingOver(t *testing.T, folders, online []string, more ...func(*setup)) *env {
+	t.Helper()
+	s := setup{folders: folders, journal: atWarden(), were: online}
+	for _, f := range more {
+		f(&s)
+	}
+	if s.were == nil {
+		s.were = []string{}
+	}
+	e := updated(t, s)
+	e.w.judges = true
+	for _, f := range folders {
+		e.online(f, map[bool]string{true: "online", false: "down"}[slices.Contains(online, f)], "")
+	}
+	e.SwitchGoesTo(atFirst())
+	e.Advance(specLook)
+	return e
+}
+
+func atWarden() *switchlog.Journal {
+	j := journalAt(switchlog.KindRolling, switchlog.CallerAutomatic, switchlog.StageWarden)
+	j.Trial = &switchlog.Trial{Seconds: 120}
+	return j
+}
+
+// passes has the keeper write down that the first service passed.
+func (e *env) passes(folder string) {
+	e.T.Helper()
+	j := atServices()
+	j.Canary.Folder = folder
+	e.SwitchGoesTo(j)
+	e.Advance(specLook)
+}
+
+// network says whether the host reaches the backend.
+func (e *env) network(there bool) {
+	e.T.Helper()
+	e.w.c.Publish(facts.SetNetwork(there))
+	e.Settle()
+}
+
+func (e *env) wantJudged(when string, want ...ipc.SwitchCanary) {
+	e.T.Helper()
+	if got := e.judged(); !slices.Equal(got, want) {
+		e.T.Fatalf("%s: told the keeper %+v, want %+v", when, got, want)
+	}
+}
+
+func TestByItselfOneIdleServiceComesOverFirstAndTheOthersAfterIt(t *testing.T) {
+	t.Parallel()
+	all := []string{"api", "docs", "web"}
+	e := comingOver(t, all, all)
+	e.wantRestarts("at first", "api")
+	e.Advance(api.OnlineWait / 2)
+	e.online("api", "online", "")
+	e.wantJudged("once it is online", ipc.SwitchCanary{Folder: "api", OK: true})
+	e.wantRestarts("until the keeper has it", "api")
+	e.passes("api")
+	e.wantRestarts("after it", "api", "docs", "entry", "web")
+}
+
+// A version on which nothing comes online takes one folder down and no other.
+func TestByItselfAVersionOnWhichTheFirstServiceStaysDownTwiceFails(t *testing.T) {
+	t.Parallel()
+	all := []string{"api", "docs", "web"}
+	e := comingOver(t, all, all)
+	e.online("api", "down", "exit 1")
+	e.Advance(api.OnlineWait)
+	e.wantJudged("after the first start")
+	e.wantRestarts("once more", "api", "api")
+	e.Advance(api.OnlineWait - 2*time.Second)
+	e.wantJudged("within the second wait")
+	e.Advance(4 * time.Second)
+	e.wantJudged("after both", ipc.SwitchCanary{Folder: "api", Reason: reasonNotOnline})
+	e.wantRestarts("after both", "api", "api")
+	e.wantProceeds("after both", 0)
+}
+
+func TestByItselfTheSecondStartPassesToo(t *testing.T) {
+	t.Parallel()
+	e := comingOver(t, []string{"api", "docs"}, []string{"api", "docs"})
+	e.online("api", "down", "not_online_after_start")
+	e.Advance(api.OnlineWait)
+	e.online("api", "online", "")
+	e.wantJudged("after the second", ipc.SwitchCanary{Folder: "api", OK: true})
+}
+
+// The other ways in which a first service says nothing against a version do not pass it
+// either, since nobody waits for this update.
+func TestByItselfTheFirstServiceWaitsForTheNetwork(t *testing.T) {
+	t.Parallel()
+	e := comingOver(t, []string{"api", "docs"}, []string{"api", "docs"})
+	e.online("api", "down", "unreachable")
+	e.network(false)
+	e.Advance(3 * api.OnlineWait)
+	e.wantJudged("without a network")
+	e.wantRestarts("without a network", "api")
+	e.network(true)
+	e.Advance(api.OnlineWait - time.Second)
+	e.wantRestarts("its time begins again", "api")
+	e.Advance(2 * time.Second)
+	e.wantRestarts("after its time", "api", "api")
+
+	e = comingOver(t, []string{"api"}, []string{"api"})
+	e.online("api", "starting", facts.ReasonAlreadyServed)
+	e.Advance(2 * api.OnlineWait)
+	e.wantJudged("while it is served elsewhere")
+	e.online("api", "online", "")
+	e.wantJudged("once it is not", ipc.SwitchCanary{Folder: "api", OK: true})
+}
+
+func TestByItselfNoServiceIsTriedWithoutANetwork(t *testing.T) {
+	t.Parallel()
+	all := []string{"api", "docs"}
+	s := setup{folders: all, journal: atWarden(), were: all}
+	e := updated(t, s)
+	e.w.judges = true
+	e.network(false)
+	for _, f := range all {
+		e.online(f, "down", "unreachable")
+	}
+	e.SwitchGoesTo(atFirst())
+	e.Advance(time.Hour)
+	e.wantRestarts("without a network")
+	e.wantJudged("without a network")
+	e.network(true)
+	for _, f := range all {
+		e.online(f, "online", "")
+	}
+	e.Advance(specLook)
+	e.wantRestarts("with one", "api")
+}
+
+func TestByItselfAFirstServiceThatNeedsAPersonGivesItsPlaceToAnother(t *testing.T) {
+	t.Parallel()
+	e := comingOver(t, []string{"api", "docs"}, []string{"api", "docs"})
+	e.w.c.Services().Hold(ipc.Folder("api"), "test")
+	e.online("api", "needs_action", "trust_refused")
+	e.Advance(specLook)
+	e.wantJudged("for one that needs a person")
+	e.wantRestarts("another", "api", "docs")
+	e.online("docs", "online", "")
+	e.wantJudged("by the other", ipc.SwitchCanary{Folder: "docs", OK: true})
+}
+
+// What a folder was before the update counts: one that was down then says nothing, one
+// that came online since does, and where the new version's warden has all of them go down
+// one is tried all the same.
+func TestByWhichServicesAnUpdateByItselfIsJudged(t *testing.T) {
+	t.Parallel()
+	e := comingOver(t, []string{"api", "docs"}, []string{"docs"})
+	e.wantRestarts("one was down before", "docs")
+
+	e = comingOver(t, []string{"api"}, nil)
+	e.wantJudged("the only one was down before", ipc.SwitchCanary{OK: true})
+	e.passes("")
+	e.wantRestarts("it comes over without", "api", "entry")
+
+	s := setup{folders: []string{"api"}, journal: atWarden(), were: []string{}}
+	e = updated(t, s)
+	e.w.judges = true
+	e.online("api", "down", "")
+	e.online("api", "online", "") // as after a wake
+	e.SwitchGoesTo(atFirst())
+	e.Advance(specLook)
+	e.wantRestarts("it came online since", "api")
+	e.wantJudged("it came online since")
+
+	both := []string{"api", "docs"}
+	e = updated(t, setup{folders: both, journal: atWarden(), were: both})
+	e.w.judges = true
+	e.online("docs", "online", "")
+	e.online("api", "down", "exit 1")
+	e.SwitchGoesTo(atFirst())
+	e.Advance(specLook)
+	e.wantRestarts("one went down since", "docs")
+
+	e = updated(t, setup{folders: both, journal: atWarden(), were: both})
+	e.w.judges = true
+	e.online("docs", "down", "exit 1")
+	e.online("api", "down", "exit 1")
+	e.SwitchGoesTo(atFirst())
+	e.Advance(specLook)
+	e.wantRestarts("both went down since", "api")
+	e.wantJudged("both went down since")
+}
+
+func TestByItselfAFolderWithOptionsToBeTriedIsNotTheFirst(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{folders: []string{"api", "docs"}, journal: atWarden(), were: []string{"api", "docs"}})
+	e.busy(true, "api")
+	e.w.c.Services().WhenIdle(ipc.Folder("api"), whenidle.Action{Kind: whenidle.Apply, Name: "x", Reason: "apply"})
+	e.Settle()
+	if !e.m.untried("api") || e.m.untried("docs") {
+		t.Error("options that wait for the next restart are not seen")
+	}
+	good, waits, down := candidate{name: "a"}, candidate{name: "b", untried: true}, candidate{name: "c", down: true}
+	for _, c := range []struct{ from, want []candidate }{
+		{[]candidate{down, waits, good}, []candidate{good}},
+		{[]candidate{down, waits}, []candidate{waits}},
+		{[]candidate{down}, []candidate{down}},
+		{nil, nil},
+	} {
+		if got := preferred(c.from); !slices.Equal(got, c.want) {
+			t.Errorf("of %+v: %+v", c.from, got)
+		}
+	}
+}
+
+// Every service was online on the version before and is down by now: the next warden, in
+// the stage in which everything starts anew, still knows by which it is judged.
+func TestWhichServicesWereOnlineOutlastsTheWardens(t *testing.T) {
+	t.Parallel()
+	both := []string{"api", "docs"}
+	e := comingOver(t, both, both)
+	e.online("api", "online", "")
+	e.passes("api")
+	for _, f := range both {
+		e.online(f, "down", "exit 1")
+	}
+	e.w.were = nil // as the last warden has them
+	j := journalAt(switchlog.KindRolling, switchlog.CallerAutomatic, switchlog.StageStart)
+	j.Canary = &switchlog.Canary{Folder: "api", OK: true}
+	e.SwitchGoesTo(j)
+	e.Restart()
+	before := len(e.judged())
+	e.Advance(specLook)
+	if got := e.judged()[before:]; len(got) != 0 {
+		t.Fatalf("passed by none: %+v", got)
+	}
+	e.Advance(api.OnlineWait + time.Second)
+	if got := e.judged()[before:]; len(got) != 1 || got[0].OK {
+		t.Errorf("told the keeper %+v", got)
+	}
+}

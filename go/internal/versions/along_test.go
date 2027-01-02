@@ -527,6 +527,11 @@ func TestARolloutThatWaitsGoesOnWithTheNewNestbox(t *testing.T) {
 	j := p.given()
 	p.stage(j, switchlog.StageWarden)
 	p.stage(j, switchlog.StageServices)
+	p.wantRuns("one first", map[string][]string{"a": {before, first, both}, "b": {before}, "c": {before, first}})
+	if c := p.canary(j); c == nil || !c.OK || c.Folder != "a" {
+		t.Fatalf("told the keeper %+v", c)
+	}
+	p.writes(j)
 	p.Advance(5 * time.Minute)
 	p.wantRuns("in services", map[string][]string{"a": {before, first, both}, "b": {before}, "c": {before, first, both}})
 	p.setBusy("b", false)
@@ -716,7 +721,8 @@ func (r *slowRead) Start(c core.Core) error {
 }
 
 // A new Claude Code found while the services come over is tried at once in a folder that has
-// come over already; whatever else happens meanwhile, it is not judged before it has run.
+// come over already; whatever else happens meanwhile, it is not judged before it has run. The
+// keeper was told of the first service before that, which ran the new nestbox alone.
 func TestAClaudeCodeFoundWhileTheServicesComeOverIsReallyTried(t *testing.T) {
 	t.Parallel()
 	p := newPair(t, &slowRead{})
@@ -736,7 +742,7 @@ func TestAClaudeCodeFoundWhileTheServicesComeOverIsReallyTried(t *testing.T) {
 	if got := p.starts["a"]; !slices.Equal(got, []string{before, ownNew, both}) || p.state(nowC) == "bad" {
 		t.Fatalf("a ran %q, the version is %s", got, p.state(nowC))
 	}
-	if c := p.canary(j); c == nil || ok(c.ClaudeOK) != "works" {
+	if c := p.canary(j); c == nil || !c.OK || c.Folder != "a" || c.ClaudeOK != nil {
 		t.Errorf("told the keeper %+v", c)
 	}
 }

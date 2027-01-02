@@ -86,7 +86,7 @@ func TestAnUpdateAskedForTriesOneServiceWhileTheOthersRunOn(t *testing.T) {
 func TestTheServiceThatWasTriedIsTakenUpAgainByTheNextWarden(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{folders: []string{"docs", "web"}, journal: askedAt(switchlog.StageWarden, ""), were: []string{"docs", "web"}})
-	e.online("docs", "starting", "")
+	e.w.judges = true
 	e.SwitchGoesTo(askedAt(switchlog.StageServices, ""))
 	e.Advance(specLook)
 	e.wantRestarts("the first one", "docs")

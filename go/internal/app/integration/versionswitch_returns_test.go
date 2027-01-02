@@ -298,3 +298,35 @@ func TestTheVersionBeforeTellsWhyASwitchDidNotSucceed(t *testing.T) {
 	}
 	o.sys.down()
 }
+
+// An update by itself to a version on which no service comes online, while every folder is
+// idle: one folder tries it, twice, and the version before runs again. The others never stop.
+func TestAnUpdateByItselfToAVersionOnWhichNothingComesOnlineGoesBack(t *testing.T) {
+	scenario(t)
+	o := newOlder(t, "web", "docs")
+	o.touch(o.refuse())
+	o.sys.down()
+	o.hurry()
+	o.sys.up()
+	o.onlineOn(oldVersion)
+	o.look()
+	j := o.prepare(func(j *switchlog.Journal) {
+		j.Caller, j.Kind, j.Set, j.AskedBy = switchlog.CallerAutomatic, switchlog.KindRolling, "", nil
+		j.Begin(switchlog.StageWarden, realClock.Now())
+	})
+	o.handOver()
+	if r := o.waitResult(j.ID); r.Outcome != switchlog.OutcomeReturned || r.Stage != switchlog.StageServices {
+		t.Fatalf("the version on which nothing runs: %+v, %s", r, o.command("status"))
+	}
+	first := o.journal().Canary
+	if first == nil || first.OK || first.Folder == "" {
+		t.Fatalf("the first service: %+v", first)
+	}
+	for f, pid := range o.pids {
+		if f != first.Folder && !alive(pid) {
+			t.Errorf("the service of %s was stopped as well\n%s", f, o.logLines("switch.", "service."))
+		}
+	}
+	_ = os.Remove(o.refuse())
+	o.onlineOn(oldVersion)
+}

@@ -24,8 +24,15 @@ import (
 )
 
 // atServices is the journal of an update by itself in the stage in which the services
-// come over, once its keeper waits for idle folders.
+// come over, once its keeper waits for idle folders and the first service has passed.
 func atServices() *switchlog.Journal {
+	j := atFirst()
+	j.Canary = &switchlog.Canary{OK: true}
+	return j
+}
+
+// atFirst is the same before the first service is judged.
+func atFirst() *switchlog.Journal {
 	j := journalAt(switchlog.KindRolling, switchlog.CallerAutomatic, switchlog.StageServices)
 	j.Trial = &switchlog.Trial{Seconds: 120}
 	j.WaitingFor = &switchlog.Waiting{What: switchlog.WaitIdle}
