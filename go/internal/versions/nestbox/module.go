@@ -291,6 +291,11 @@ type Part struct {
 	started   time.Time
 	specTimer *core.Timer
 	specAt    time.Time // when that is due
+	// online are the services that were online when the switch onlineOf began (noteOnline).
+	online   map[string]bool
+	onlineOf string
+	// gaveWay are those of them that gave their place as the first one to another.
+	gaveWay map[string]bool
 	// first is the service judged for a version that is being started, nil when
 	// there is none; scale is WithTimerScale.
 	first   *firstService
@@ -388,6 +393,7 @@ func (m *Part) source(cfg releases.Config) (*releases.Source, error) {
 func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error {
 	m.c, m.rows, m.claude, m.started = c, rows, claude, c.Now()
 	m.first, m.jobTold = nil, false
+	m.online, m.onlineOf, m.gaveWay = nil, "", nil
 	m.next, m.up, m.proceeded, m.toldFirst, m.toPutBack = "", nil, "", "", nil
 	m.run, m.followers, m.taking, m.dropped, m.unsent, m.unsentOut = nil, nil, nil, "", 0, false
 	if err := m.load(); err != nil {

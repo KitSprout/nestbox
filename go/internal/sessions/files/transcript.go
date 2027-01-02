@@ -97,21 +97,30 @@ func records(path string) ([]claudetext.CopyRecord, []int64, error) {
 }
 
 // Turns is what the end of a transcript copy says of its turns: the offsets
-// of its newest turn start and newest result, -1 for none in the part read.
+// of its newest turn start, newest init record and newest result, -1 for none in the
+// part read. An init record counts as a start once Claude's work follows it; until then
+// it may be one without a turn.
 // recognised tells whether the part read held any record of a known kind,
 // so that a copy saying nothing (empty, or in a format not known) is not
 // taken for one with no turn.
 type Turns struct {
-	start, result int64
-	recognised    bool
+	start, init, result int64
+	recognised          bool
 }
 
-func (t Turns) Known() bool { return t.start >= 0 || t.result >= 0 }
-func (t Turns) Ended() bool { return t.result > t.start }
+func (t Turns) Known() bool { return t.start >= 0 || t.init >= 0 || t.result >= 0 }
+
+// Ended says that the newest turn has ended, an init record alone taken for the start of
+// one: a turn that the session began by itself is not ended by the one before.
+func (t Turns) Ended() bool { return t.result > max(t.start, t.init) }
+
+// Over is Ended for a session whose hooks have said that its turn is over: an init record
+// alone is no new one.
+func (t Turns) Over() bool { return t.result > t.start }
 
 // turnsOf reads the turns at the end of a transcript copy.
 func turnsOf(path string) (Turns, error) {
-	t := Turns{start: -1, result: -1}
+	t := Turns{start: -1, init: -1, result: -1}
 	recs, offs, err := records(path)
 	if err != nil {
 		return t, err
@@ -120,6 +129,13 @@ func turnsOf(path string) (Turns, error) {
 		switch r.Kind {
 		case claudetext.CopyTurnStart:
 			t.start = offs[i]
+		case claudetext.CopyInit:
+			t.init = offs[i]
+		case claudetext.CopyWork:
+			if t.init > t.result {
+				t.start = max(t.start, t.init)
+			}
+			continue
 		case claudetext.CopyTurnEnd:
 			t.result = offs[i]
 		case claudetext.CopyNewProcess, claudetext.CopyEndSession:
@@ -148,7 +164,7 @@ type copyRead struct {
 func (c Copies) Turns(path string) (Turns, int64, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return Turns{start: -1, result: -1}, 0, err
+		return Turns{start: -1, init: -1, result: -1}, 0, err
 	}
 	if r, ok := c[path]; ok && r.size == info.Size() && r.mod.Equal(info.ModTime()) {
 		r.used = true
@@ -259,7 +275,7 @@ func Archived(debugLogs []string, transcript string, since time.Time) bool {
 			end, resumed = false, r.Resumed
 		case claudetext.CopyEndSession:
 			end = r.Archived && !resumed
-		case claudetext.CopyTurnStart:
+		case claudetext.CopyTurnStart, claudetext.CopyInit:
 			end = false
 		}
 	}

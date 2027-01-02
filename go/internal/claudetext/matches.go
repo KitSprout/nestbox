@@ -21,6 +21,8 @@ func ServiceText(said any) string {
 		return "bridge_registered"
 	case HeartbeatFailed:
 		return "bridge_heartbeat_failed"
+	case HeartbeatAnswered:
+		return "bridge_heartbeat_answered"
 	case LoginRefused:
 		return "poll_login_refused"
 	case Watch:

@@ -53,7 +53,7 @@ func (m *Module) scanProcesses() {
 		in.Quiet[id] = scan.QuietJob{Transcript: cv.transcript, LocalID: cv.localID, Signal: cv.tr.LastSignalAt}
 		// A turn under way whose copy still shows the one before is no end.
 		if !inTurn(cv.tr, m.c.Now()) && !cv.tr.ContextFor.Equal(cv.tr.PromptAt) {
-			in.CtxJobs[id] = scan.CtxJob{Transcript: cv.transcript, LocalID: cv.localID, ID: cv.id, Turn: cv.tr.PromptAt}
+			in.CtxJobs[id] = scan.CtxJob{Transcript: cv.transcript, LocalID: cv.localID, ID: cv.id, Turn: cv.tr.PromptAt, Stopped: stopped(cv.tr)}
 		}
 		if s, ok := m.seen[id]; ok {
 			in.Seen[id] = s
@@ -137,7 +137,7 @@ func (m *Module) takeScan(services map[int]string, out scan.Out) {
 			}
 		}
 		m.seen[k.ID] = scan.Known{Folder: k.Folder, Transcript: k.Transcript, Start: k.Start}
-		cv.copyAt, cv.copyKnown, cv.copyEnded = k.ReadAt, k.CopyKnown, k.CopyEnded
+		cv.copyAt, cv.copyKnown, cv.copyOver = k.ReadAt, k.CopyKnown, k.CopyOver
 		changed := false
 		if k.CtxRead {
 			// The turn's end is judged: its latest context is kept as read.

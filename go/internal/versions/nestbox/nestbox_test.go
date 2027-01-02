@@ -42,6 +42,7 @@ import (
 // world stands in for the modules that own the busy fact and read the
 // settings files.
 type world struct {
+	judges   bool          // a service that is restarted is no longer online
 	jobs     coretest.Jobs // those of the other modules
 	jobsTold int           // how often jobs were told to have changed
 	c        core.Core
@@ -179,6 +180,9 @@ func (w *world) Start(c core.Core) error {
 	c.On(core.OnNotify(whenidle.NotifyRestart, core.Observe, func(d any) {
 		r := d.(whenidle.Restarting)
 		w.restarts = append(w.restarts, r.Service.Name+" "+r.Reason)
+		if w.judges {
+			c.Publish(facts.SetOnline(r.Service, facts.Verdict{State: "starting"}))
+		}
 	}))
 	for _, f := range c.Facts().Folders() {
 		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), w.busy))
@@ -496,7 +500,9 @@ func updated(t *testing.T, s setup) *env {
 	s.version, s.plugin = "1.1.0", "1.0.0"
 	e := newEnv(t, s)
 	for _, f := range e.w.c.Facts().Folders() {
-		e.w.c.Publish(facts.SetOnline(ipc.Folder(f), facts.Verdict{State: "online"}))
+		if s.were == nil || slices.Contains(s.were, f) {
+			e.w.c.Publish(facts.SetOnline(ipc.Folder(f), facts.Verdict{State: "online"}))
+		}
 	}
 	e.Settle()
 	if len(e.w.restarts) != 0 {

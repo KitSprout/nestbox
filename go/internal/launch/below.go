@@ -42,7 +42,7 @@ func (m *Module) unshownNow() []string {
 // unshownSays names those of the folders that still are such.
 func (m *Module) unshownSays(folders []string) string {
 	wait := slices.DeleteFunc(m.unshownNow(), func(f string) bool { return !slices.Contains(folders, f) })
-	return mustRestart(wait, "messages that come in are shown to you; until then only Claude sees them.")
+	return mustRestart(wait, "messages that come in are shown above Claude's answer; until then they are listed below it.")
 }
 
 // unshown are the folders that need the hook, by what comes into their sessions, and whose

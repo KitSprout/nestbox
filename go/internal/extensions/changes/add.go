@@ -132,6 +132,9 @@ func (m *Module) statedAdd(r change.PlanRequest, l *looked) (change.Plan, error)
 	if len(permissions) == 0 {
 		add("Permissions", "none needed")
 	}
+	if rec.ServiceOff {
+		add(extform.BeginsLabel, extform.BeginsOff)
+	}
 	add("Passed over", manifest.SkippedText(l.m.Skipped))
 	d := details{Manifest: digest(l.text), Look: l.token, Copy: l.copy, Version: l.version, At: &l.source, Secrets: c.Secrets,
 		After: kept(open(rec, l.m)), Setup: len(l.m.Environment) > 0}
@@ -499,6 +502,15 @@ func (m *Module) takeUpNew(a *change.Applying, c extform.AddContent, d details) 
 	})
 }
 
+// offWithout goes on from a service that is off: what does not work without it, "" where its
+// manifest does not say it, and what turns it on.
+func offWithout(name, without string) string {
+	if without = strings.TrimSuffix(without, "."); without != "" {
+		without = ": " + without
+	}
+	return fmt.Sprintf("%s; run 'nestbox extensions start %s' to turn it on.", without, name)
+}
+
 func (m *Module) added(r confirm.Record) string {
 	name := nameIn(r)
 	x, _, ok := m.book.Now(name)
@@ -509,6 +521,9 @@ func (m *Module) added(r confirm.Record) string {
 		}
 		if x.Problem != "" {
 			s += " It cannot be used yet: " + strings.TrimSuffix(x.Unusable(), ".") + "."
+		}
+		if x.Manifest.Service != nil && x.Record.ServiceOff {
+			s += " Its background service is off" + offWithout(name, x.Manifest.Service.Without)
 		}
 		return s
 	}

@@ -226,6 +226,7 @@ func TestTheQuestionBeforeTheDataGoesBack(t *testing.T) {
 The data goes back to the copy of 2027-03-02 19:55. Written since then and lost:
   settings, messages, events and usage records of 3 days.
 Claude Code goes back to 2.1.340, notes to 1.0.0; the extensions' own data stays as it is.
+After that Claude Code may be updated again by itself, as update.claude says.
 Extensions that do not run on 0.5.2 (kept, with their settings and data):
   feeds 1.4.0: needs interface 2
 
@@ -258,7 +259,7 @@ func TestTheQuestionNamesOnlyWhatChanges(t *testing.T) {
 		{name: "the same versions", to: "0.5.2", then: switchlog.Versions{ClaudeCode: "2.1.340", Extensions: ext("notes", "1.0.0")},
 			now: switchlog.Versions{ClaudeCode: "2.1.340", Extensions: ext("notes", "1.0.0")}, want: back},
 		{name: "Claude Code", to: "0.5.2", then: switchlog.Versions{ClaudeCode: "2.1.340"}, now: switchlog.Versions{ClaudeCode: "2.1.358"},
-			want: back + "Claude Code goes back to 2.1.340.\n"},
+			want: back + "Claude Code goes back to 2.1.340.\nAfter that Claude Code may be updated again by itself, as update.claude says.\n"},
 		{name: "a copy that names no Claude Code", to: "0.5.2", now: switchlog.Versions{ClaudeCode: "2.1.358"}, want: back},
 		{name: "extensions, by name", to: "0.5.2", then: switchlog.Versions{Extensions: ext("notes", "1.0.0", "feeds", "1.3.0")},
 			now: switchlog.Versions{Extensions: ext("notes", "1.2.0", "feeds", "1.4.0")}, want: back + "feeds goes back to 1.3.0, notes to 1.0.0; the extensions' own data stays as it is.\n"},

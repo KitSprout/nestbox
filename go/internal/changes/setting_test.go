@@ -141,7 +141,7 @@ func TestAChangeCommandWithoutARealTerminalIsRefusedWithExitThree(t *testing.T) 
 
 func TestAStartOptionThatKeepsTheServiceDownFallsBack(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "")
+	w := newWorldWith(t, "", &others{spec: true})
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
 		map[string]any{"key": "folder.capacity", "value": "8", "folder": "web"}))
 	w.confirmInEntry(p)
@@ -167,7 +167,7 @@ func TestAStartOptionThatKeepsTheServiceDownFallsBack(t *testing.T) {
 
 func TestAStartOptionWatchSurvivesAWardenRestart(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "")
+	w := newWorldWith(t, "", &others{spec: true})
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
 		map[string]any{"key": "folder.capacity", "value": "8", "folder": "web"}))
 	w.confirmInEntry(p)
@@ -299,7 +299,7 @@ func TestStartOptionsFallBackAfterThreeFailedStarts(t *testing.T) {
 
 func TestAStartOptionChangedByAConfirmedHandEditFallsBack(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "")
+	w := newWorldWith(t, "", &others{spec: true})
 	writeFile(t, w.Layout.FolderSettings(), w.folder+"capacity = 3\n")
 	w.Advance(6 * time.Second)
 	rec, _ := w.pendingEdit()
@@ -320,7 +320,7 @@ func TestAFallBackNamesTheEditByHandThatItWritesOver(t *testing.T) {
 	t.Parallel()
 	for edit, want := range map[string]string{"capacity = 9\n": "folder.capacity = 9", "capacity = \"nine\"\n": `folder.capacity = "nine"`,
 		"capacity = 9\nspawn = \"nowhere\"\n": "folder.capacity = 9", "capacity = 8\nmodel = \"opus\"\n": ""} {
-		w := newWorld(t, "")
+		w := newWorldWith(t, "", &others{spec: true})
 		w.confirmCapacity()
 		before := readFile(t, w.Layout.FolderSettings())
 		if !strings.Contains(before, "capacity = 8\n") {
@@ -341,7 +341,7 @@ func TestAFallBackNamesTheEditByHandThatItWritesOver(t *testing.T) {
 
 func TestTheRolledBackStatusIsRebuiltAtAWardenRestart(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "")
+	w := newWorldWith(t, "", &others{spec: true})
 	w.confirmCapacity()
 	w.Advance(3*time.Minute + time.Second)
 	w.Restart()
@@ -488,7 +488,7 @@ func TestTheUpdateModeIsTheSettingUpdateClaude(t *testing.T) {
 
 func TestTheRolledBackMarkClearsWhenNewStartOptionsComeOnlineAndStaysCleared(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "")
+	w := newWorldWith(t, "", &others{spec: true})
 	w.confirmCapacity()
 	w.Advance(3*time.Minute + time.Second)
 	if v := w.o.c.Status().Folders["web"]["settings_rolled_back"]; v.Value != true {
@@ -578,7 +578,7 @@ func TestStartOptionsAreNotJudgedWhileTheirFolderIsDisabled(t *testing.T) {
 			t.Errorf("disabled before the change %v: the option went while the folder was disabled", before)
 		}
 		w.SetEnabled("web", true)
-		if w.Advance(3 * time.Minute); !has() {
+		if w.Advance(3*time.Minute - time.Second); !has() {
 			t.Errorf("disabled before the change %v: the option was judged before a full wait", before)
 		}
 		if w.Advance(4 * time.Minute); has() {

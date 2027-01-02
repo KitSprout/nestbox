@@ -80,9 +80,11 @@ type Host struct {
 	StopSessions func(ctx context.Context, db *store.DB, claude string, env []string) error
 	// OpenSessions is how many of them run; nil: none.
 	OpenSessions func(ctx context.Context, db *store.DB) (int, error)
-	ClaudeEnv    []string
-	Contents     func(layout.Layout) error // deletes the data location
-	AfterPurge   func()                    // for a test; nil: nothing
+	// ExtensionServices is how many background services of extensions are on; nil: none.
+	ExtensionServices func(ctx context.Context, db *store.DB) (int, error)
+	ClaudeEnv         []string
+	Contents          func(layout.Layout) error // deletes the data location
+	AfterPurge        func()                    // for a test; nil: nothing
 
 	Out, Warn io.Writer
 	Tilde     func(path string) string // a path as a person types it
@@ -370,6 +372,11 @@ func (h Host) Plan(ctx context.Context) (Plan, error) {
 			}
 		}
 		services = max(services, folders)
+	}
+	if h.ExtensionServices != nil && h.Rec.DB != nil {
+		if of, err := h.ExtensionServices(ctx, h.Rec.DB); err == nil { // a number alone holds up no uninstall
+			services += of
+		}
 	}
 	sessions := 0
 	if h.OpenSessions != nil && h.Rec.DB != nil {

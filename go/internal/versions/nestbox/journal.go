@@ -352,6 +352,10 @@ func (m *Part) brings() *switchlog.Journal {
 	return j
 }
 
+// firstPassed says whether the first service of j was judged and nothing stands against
+// the version.
+func firstPassed(j *switchlog.Journal) bool { return j.Canary != nil && j.Canary.OK }
+
 // proceed tells the keeper that the stage `services` of j is over: every folder is
 // idle, no service is on its way to this version, no job runs that may not be cut
 // short, and the update goes on by itself. With restarts at once none of them is
@@ -360,7 +364,7 @@ func (m *Part) proceed(j *switchlog.Journal) {
 	if m.proceeded == j.ID {
 		return
 	}
-	if m.first != nil || m.jobBefore() != "" || !m.immediate() && (!m.c.Servers().KeeperIdle() || m.comingOver()) {
+	if !firstPassed(j) || m.first != nil || m.jobBefore() != "" || !m.immediate() && (!m.c.Servers().KeeperIdle() || m.comingOver()) {
 		m.keeperWaits(j.To, j.Since[j.Stage].Time)
 		return
 	}
@@ -416,7 +420,7 @@ func (m *Part) comesBack(folder string) bool {
 	if was == 0 || s.PID == was {
 		return false
 	}
-	if s.State == ipc.StateRunning && m.c.Facts().Online(ipc.Folder(folder)).State == "online" {
+	if s.State == ipc.StateRunning && m.onlineSince(folder, was) {
 		return false
 	}
 	ended, ok := m.endedAt[folder]

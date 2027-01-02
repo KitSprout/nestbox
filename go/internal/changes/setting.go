@@ -815,22 +815,56 @@ func undone(k decl.Key, sc stored.Setting, old, now string) (stored.Setting, boo
 
 // apply is a start-option change whose service is watched after its restart.
 type apply struct {
-	Change    string
-	Previous  map[string]string
+	Change   string
+	Previous map[string]string
+	// Restarted is when the service first started with the options, from which the wait
+	// and the tries count; until it has (begun), when they were applied.
 	Restarted time.Time
 	Tries     int
-	// started is set once a run of the service began after the watch did:
-	// the end of the run the new options replaced is not a failed try, and
-	// one failed run counts once (its exit, not the backoff that follows).
-	started bool
-	// off: the folder was disabled when the wait was over last, so that nothing could
-	// come online; the wait runs in full once more after that.
-	off   bool
+	// begun: the service was started with the options, a start that the system refused
+	// included. Nothing is judged before, as while it is held, disabled or waits for its
+	// launch spec.
+	begun bool
+	// runs is set while such a run is under way: the end of the run the new options
+	// replaced is not a failed try, and one failed run counts once (its exit, not the
+	// backoff that follows).
+	runs bool
+	// left: an earlier warden left the watch, and this one has not heard of the service yet.
+	left  bool
 	timer *core.Timer
 }
 
+// startSlack is by how much the start of a run can seem to lie before the change that it
+// follows: the system tells it by a coarser clock, and the warden hears of it later.
+const startSlack = 5 * time.Second
+
+// startedWith reports whether a start of the folder's service was one with the options of
+// ap: any since they were applied, as long as its launch spec could be built. Of one that
+// this warden did not see, its time at tells, zero where that is not known.
+func (m *Module) startedWith(folder string, ap apply, at time.Time) bool {
+	if ap.left {
+		return at.IsZero() || !at.Before(ap.Restarted.Add(-startSlack))
+	}
+	return m.c.Services().SpecReady(ipc.Folder(folder))
+}
+
+// begin has the wait count from the first start with the options: from now, or from the time
+// at of one that this warden did not see.
+func (m *Module) begin(folder string, ap apply, at time.Time) apply {
+	if now := m.c.Now(); !ap.left || at.After(now) {
+		ap.Restarted = now
+	} else if at.After(ap.Restarted) {
+		ap.Restarted = at
+	}
+	ap.begun, ap.left = true, false
+	m.saveApply(folder, ap)
+	m.watch(folder, ap)
+	return m.applies[folder]
+}
+
 // onApplied runs when the folder is idle and its new spec is about to go
-// out: the fall-back watch starts.
+// out: the fall-back watch starts. It counts from the start that follows, or from now
+// where the service runs with that spec already.
 func (m *Module) onApplied(of ipc.Service, data json.RawMessage) {
 	folder := of.Name
 	var d stored.Applied
@@ -842,13 +876,24 @@ func (m *Module) onApplied(of ipc.Service, data json.RawMessage) {
 		maps.Copy(d.Previous, watched.Previous)
 	}
 	ap := apply{Change: d.Change, Previous: d.Previous, Restarted: m.c.Now()}
+	p, _ := m.c.Servers().State(folder)
+	if p.State == ipc.StateRunning && p.SpecID == m.c.Servers().SpecID(folder) && !m.c.Services().SpecWaits(of) && m.c.Services().SpecReady(of) {
+		ap.runs = true
+		m.begin(folder, ap, time.Time{})
+		return
+	}
 	m.saveApply(folder, ap)
 	m.watch(folder, ap)
 }
 
+// watch keeps ap as what is watched of the folder, and judges it once its wait is over.
 func (m *Module) watch(folder string, ap apply) {
 	if old, ok := m.applies[folder]; ok && old.timer != nil {
 		old.timer.Stop()
+	}
+	if ap.timer = nil; !ap.begun {
+		m.applies[folder] = ap
+		return
 	}
 	ap.timer = m.c.At(ap.Restarted.Add(api.OnlineWait), core.Judge, "changes_online_wait", func() {
 		if cur, ok := m.applies[folder]; ok && cur.Change == ap.Change {
@@ -857,9 +902,10 @@ func (m *Module) watch(folder string, ap apply) {
 				return
 			}
 			enabled, _ := m.c.Facts().Enabled(folder)
-			off := cur.off
-			cur.off = !enabled
-			if off || !enabled || m.alreadyServed(folder) || cur.Change == "" && m.unreachable(folder) {
+			if !enabled {
+				cur.begun, cur.Tries = false, 0 // the wait runs again in full from its next start
+			}
+			if !enabled || m.alreadyServed(folder) || cur.Change == "" && m.unreachable(folder) {
 				cur.Restarted = m.c.Now() // the wait runs again in full once the folder is let go
 				m.saveApply(folder, cur)
 				m.watch(folder, cur)
@@ -882,19 +928,23 @@ func (m *Module) unreachable(folder string) bool {
 	return m.c.Facts().Online(ipc.Folder(folder)).Reason == "unreachable"
 }
 
-// onOnline ends the watch when the service came online with its new options.
+// onOnline ends the watch when the service came online with its new options; the one that
+// they replace can still be found online before it has ended.
 func (m *Module) onOnline(ch facts.Change) {
 	v, ok := ch.New.(facts.Verdict)
 	if !ok || v.State != "online" {
 		return
 	}
+	if sp, _ := m.c.Servers().State(ch.Service.Name); v.Run.PID != 0 && v.Run.PID != sp.PID {
+		return // on a run that is over
+	}
 	m.ran[ch.Service.Name] = m.c.Facts().ClaudeVersion(ch.Service)
-	if ap, ok := m.applies[ch.Service.Name]; ok {
+	if ap, ok := m.applies[ch.Service.Name]; ok && ap.begun {
 		m.endWatch(ch.Service.Name, ap)
 	}
 }
 
-// onService counts failed starts of a watched service.
+// onService notes the first start of a watched service and counts its failed ones.
 func (m *Module) onService(ch facts.Change) {
 	sp, ok := ch.New.(ipc.ServiceProc)
 	if !ok {
@@ -911,15 +961,26 @@ func (m *Module) onService(ch facts.Change) {
 	if !ok {
 		return
 	}
+	refused := sp.State == ipc.StateExited && sp.EndReason() == ipc.ReasonStartRefused
 	switch {
-	case sp.State == ipc.StateRunning:
-		ap.started = true
-		m.applies[folder] = ap
+	case sp.State == ipc.StateRunning && !ap.begun && m.startedWith(folder, ap, sp.Start):
+		ap.runs = true
+		m.begin(folder, ap, sp.Start)
 		return
-	case sp.State != ipc.StateExited || !ap.started:
+	case sp.State == ipc.StateRunning:
+		ap.runs = ap.begun
+	case ap.left && !ap.begun && sp.State == ipc.StateBackoff && sp.Since.After(ap.Restarted):
+		m.begin(folder, ap, sp.Since) // a run that no warden saw has ended by itself since
+		return
+	case refused && !ap.begun && m.startedWith(folder, ap, sp.Since):
+		ap = m.begin(folder, ap, sp.Since)
+	}
+	ap.left = false
+	m.applies[folder] = ap
+	if sp.State != ipc.StateExited || !ap.begun || !ap.runs && !refused {
 		return
 	}
-	ap.started = false
+	ap.runs = false
 	m.applies[folder] = ap
 	if !failedRun(sp) {
 		return // a run the keeper was asked to end, for a restart another module asked for
@@ -961,7 +1022,7 @@ func (m *Module) watchLacking(folder string) (apply, bool) {
 	if len(previous) == 0 {
 		return apply{}, false
 	}
-	m.watch(folder, apply{Previous: previous, Restarted: m.c.Now(), started: true})
+	m.watch(folder, apply{Previous: previous, Restarted: m.c.Now(), begun: true, runs: true})
 	return m.applies[folder], true
 }
 
@@ -1132,9 +1193,9 @@ func (m *Module) loadApplies() error {
 			if err := q.Scan(&folder, &id, &prev, &at, &tries); err != nil {
 				return err
 			}
-			// After a warden restart the replaced run ended long since; the
-			// run going now is the new options'.
-			ap := apply{Change: id, Tries: tries, started: true}
+			// Whether the service was started with the options its state tells, once
+			// its holder gives that; a failed start says so already.
+			ap := apply{Change: id, Tries: tries, begun: tries > 0, left: true}
 			_ = json.Unmarshal([]byte(prev), &ap.Previous)
 			ap.Restarted, _ = time.Parse(time.RFC3339Nano, at)
 			rows = append(rows, struct {

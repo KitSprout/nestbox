@@ -141,12 +141,13 @@ type Switch struct {
 // Declare adds the tables of the rows to the module's declarations.
 func Declare(d *decl.Decl) {
 	d.VersionKind(OfClaude, OfNestbox, OfExtension)
-	d.Table("versions_items", "versions_checks")
+	d.Table("versions_items", "versions_checks", "versions_online")
 	d.Migration(migrations...)
 }
 
 // migrations make the tables. The second takes the former ones away, after the
-// converter has carried their rows over.
+// converter has carried their rows over; the third holds the services that were online
+// when a switch of nestbox began (package versions/nestbox).
 var migrations = []decl.Migration{{Version: 1, SQL: `
 CREATE TABLE versions_items (
 	kind TEXT NOT NULL,
@@ -186,7 +187,13 @@ DROP TABLE IF EXISTS claudever_versions;
 DROP TABLE IF EXISTS claudever_state;
 DROP TABLE IF EXISTS selfupdate_versions;
 DROP TABLE IF EXISTS selfupdate_state;
-DELETE FROM schema WHERE module IN ('claudever', 'selfupdate');`}}
+DELETE FROM schema WHERE module IN ('claudever', 'selfupdate');`},
+	{Version: 3, SQL: `
+CREATE TABLE versions_online (
+	switch TEXT NOT NULL,
+	folder TEXT NOT NULL,
+	PRIMARY KEY (switch, folder)
+);`}}
 
 // Rows reads and writes the rows of one kind, each call within the
 // transaction it is given.

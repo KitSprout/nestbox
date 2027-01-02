@@ -620,11 +620,7 @@ func (m *Module) updated(r confirm.Record) string {
 	if after := (extform.Record{}); tables.FromChoices(d.After, &after) == nil && after.ServiceOff && slices.ContainsFunc(d.Rows, func(w row) bool {
 		return w.Label == manifest.ServiceCapability.Row("service.on").Label
 	}) {
-		s = fmt.Sprintf("%s is updated to %s; its service is off", name, d.Version)
-		if d.Off != "" {
-			s += ": " + d.Off
-		}
-		s += fmt.Sprintf("; run 'nestbox extensions start %s' to turn it on", name)
+		return fmt.Sprintf("%s is updated to %s; its service is off", name, d.Version) + offWithout(name, d.Off)
 	}
 	return s + "."
 }

@@ -247,7 +247,7 @@ func TestAnExtensionOfTheContractBringsInAndAnswersForItsTargets(t *testing.T) {
 	m.termAnswer = "\r\r" + menuDown + " \r" + menuDown + "\r" + menuDown + "\r" + strings.Repeat(menuDown, 4) + "\r"
 	out, code := m.onTerminal("extensions", "add", dir)
 	if said := strings.Join(strings.Fields(out), " "); code != 0 || !strings.Contains(said, "desk was added. The delivery list of the host was changed; messages of desk for web and no folder go by it. "+
-		"The entry and web must restart before messages that come in are shown to you; until then only Claude sees them.") {
+		"The entry and web must restart before messages that come in are shown above Claude's answer; until then they are listed below it.") {
 		t.Fatalf("add: exit %d\n%s", code, out)
 	}
 	m.termAnswer = ""

@@ -11,4 +11,7 @@ type Service struct {
 	Window  int    `json:"window,omitempty"`
 	// Without is what does not work while it is off, in one line.
 	Without string `json:"without,omitempty"`
+	// OffAtFirst says that it does not run until the user turns it on. It is asked for
+	// where the extension gets its service; then the user's choice counts.
+	OffAtFirst bool `json:"off_at_first,omitempty"`
 }

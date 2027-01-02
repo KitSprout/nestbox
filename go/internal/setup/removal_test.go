@@ -657,6 +657,8 @@ func TestAPurgeThatWasCutOffIsRunAgain(t *testing.T) {
 // An install finds a keeper that runs and does not take a switch up, as after an
 // install that was killed while it asked: it leaves it to the keeper for a
 // while, then stops it and settles the switch itself.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestInstallSettlesASwitchThatTheKeeperDoesNotTake(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {

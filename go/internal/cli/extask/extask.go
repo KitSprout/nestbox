@@ -657,4 +657,7 @@ func Describe(o *textfmt.Out, name string, src extform.Source, m *manifest.Manif
 	for _, l := range lines {
 		o.Line(2, 4, l)
 	}
+	if m.Service != nil && m.Service.OffAtFirst {
+		o.Line(0, 2, extform.BeginsLabel+": "+extform.BeginsOff)
+	}
 }

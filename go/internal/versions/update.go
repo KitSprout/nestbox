@@ -44,7 +44,8 @@ func declareUpdate(d *decl.Decl) {
 			"too, which comes with the same switch. While the switch is under way, `install` is refused with exit code 1, and " +
 			"`autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.\n\n" +
 			"With `update.claude` and `update.nestbox` on auto, a new version is also checked for every `update.check_interval` and " +
-			"taken by itself, as `update.restart` says. Set to off, a program changes only by this command or the tool. How the " +
+			"taken by itself, as `update.restart` says. One folder takes it first there too, and where its service does not come " +
+			"online on it, the earlier version is used again and no other folder was touched. Set to off, a program changes only by this command or the tool. How the " +
 			"versions stand, `nestbox version` shows. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.",
 		Synopsis: "nestbox update", Kind: decl.CommandAction, Op: asked.OpUpdate, Group: "update",
 		Render: renderUpdate, Help: "Update Claude Code and nestbox to their latest versions now, whatever the update mode."})

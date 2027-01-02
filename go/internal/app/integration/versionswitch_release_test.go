@@ -415,6 +415,7 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	c.termTime = 2 * patience
 	asks := []string{"nestbox " + newVersion + " → " + oldVersion, "The data goes back to the copy of ", "Written since then and lost:",
 		"Claude Code goes back to " + activeClaude + ", notes to 1.0.0; the extensions' own data stays as it is.",
+		"After that Claude Code may be updated again by itself, as update.claude says.",
 		"Extensions that do not run on " + oldVersion, "ci 1.0.0: " + rests}
 	// A minute after the switch the record of an update of Claude Code may have taken its place.
 	stood := o.journal().ID

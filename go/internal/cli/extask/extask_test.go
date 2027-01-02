@@ -190,6 +190,16 @@ func TestSetTurnsTheBackgroundServiceOffAndAddNamesIt(t *testing.T) {
 		strings.Contains(out.String(), "none needed") {
 		t.Errorf("add shows:\n%s", out.String())
 	}
+	if strings.Contains(out.String(), "off at first") {
+		t.Errorf("of one that is on, add shows:\n%s", out.String())
+	}
+	out.Reset()
+	m.Service.OffAtFirst = true
+	Describe(textfmt.New(&out, textfmt.Plain, 100), "pinger", extform.Source{Kind: extform.FromFolder}, m, nil, "~/pinger", "",
+		func(manifest.Command) string { return "" })
+	if !strings.HasSuffix(out.String(), "\nPermissions\n  A background service runs all the time and starts with nestbox.\nIts background service: off at first\n") {
+		t.Errorf("of one that is off at first, add shows:\n%s", out.String())
+	}
 }
 
 // The menu of an update has the rows alone that it brings, with what adding gives.

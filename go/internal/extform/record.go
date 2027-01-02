@@ -69,7 +69,8 @@ type Record struct {
 	Fetch *manifest.FetchChoice `json:"fetch,omitempty"`
 	// HealthEvery is how often its health check runs by itself, 0 for when it is looked at.
 	HealthEvery time.Duration `json:"health_every,omitempty"`
-	// ServiceOff says the user turned its background service off.
+	// ServiceOff says its background service is off: the user turned it off, or its manifest
+	// has it so at first.
 	ServiceOff bool `json:"service_off,omitempty"`
 	// ServiceAsked says the user was asked about its background service, at
 	// the add or in nestbox extensions set: one that its folder gains later
