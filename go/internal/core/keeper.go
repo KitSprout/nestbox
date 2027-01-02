@@ -51,6 +51,9 @@ type keeperState struct {
 	// with the next desired state although they run: a restart or
 	// an apply is being carried out for them.
 	swap map[ipc.Service]bool
+	// start are those of them that wait out their restart delay, which a changed spec does
+	// not end: they are started once the keeper has it.
+	start []ipc.Service
 	// between are the services that a restart has stopped and not started again yet.
 	between map[ipc.Service]betweenRuns
 	// firstBy is when the first desired state goes to the keeper at the
@@ -579,13 +582,29 @@ func (w *Warden) specWaits(of ipc.Service) bool {
 }
 
 // swapSpec sends the service's newly built spec with the next desired state
-// even though the service runs, which makes the keeper replace the service.
-func (w *Warden) swapSpec(of ipc.Service) {
+// even though the service runs, which makes the keeper replace the service. With start
+// one that waits for its next start is started with it.
+func (w *Warden) swapSpec(of ipc.Service, start bool) {
 	if w.keeper.swap == nil {
 		w.keeper.swap = map[ipc.Service]bool{}
 	}
 	w.keeper.swap[of] = true
+	if start && w.servers.KeeperHolds(of) { // another holder starts it for the spec itself
+		w.keeper.start = append(w.keeper.start, of)
+	}
 	w.stateDirty = true
+}
+
+// startSwapped starts the services that waited out their restart delay, now that the
+// keeper has their new specs.
+func (w *Warden) startSwapped() {
+	start := w.keeper.start
+	w.keeper.start = nil
+	for _, of := range start {
+		if p, _ := w.facts.Service(of); p.State == ipc.StateBackoff { // else it has begun by now
+			w.servers.RestartOf(of) // the keeper starts none that is held or disabled
+		}
+	}
 }
 
 // pushState sends the desired state (a spec for every service the keeper is to hold, the
@@ -640,6 +659,7 @@ func (w *Warden) pushState() {
 		}
 	}
 	w.keeper.swap = nil
+	defer w.startSwapped()
 	w.wantServers(others)
 	m := ipc.Message{Type: ipc.TypeSetState, Specs: specs, Disabled: disabled, Holds: slices.Concat(w.holds.All(w.servers.KeeperHolds), w.waitForFirst(specs), w.heldBetween(specs))}
 	if last := w.keeper.lastState; last != nil && keeperlink.SameState(*last, m) {
