@@ -935,7 +935,7 @@ func (m *Module) onOnline(ch facts.Change) {
 	if !ok || v.State != "online" {
 		return
 	}
-	if sp, _ := m.c.Facts().Service(ch.Service); v.Run.PID != 0 && v.Run.PID != sp.PID {
+	if sp, _ := m.c.Servers().State(ch.Service.Name); v.Run.PID != 0 && v.Run.PID != sp.PID {
 		return // on a run that is over
 	}
 	m.ran[ch.Service.Name] = m.c.Facts().ClaudeVersion(ch.Service)
