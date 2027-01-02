@@ -180,6 +180,8 @@ type Config struct {
 	StopSessions func(ctx context.Context, db *store.DB, newest string, env []string) error
 	// OpenSessions is how many of them run. nil: none.
 	OpenSessions func(ctx context.Context, db *store.DB) (int, error)
+	// ExtensionServices is how many background services of extensions are on. nil: none.
+	ExtensionServices func(ctx context.Context, db *store.DB) (int, error)
 	// Procs is the process table install and uninstall read to see that this
 	// install's warden and services have ended, and who drives a switch of
 	// versions; nil: the system's.

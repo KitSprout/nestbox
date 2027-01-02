@@ -38,6 +38,22 @@ func TestUninstallEndsTheSessionsThatNestboxOpened(t *testing.T) {
 	}
 }
 
+// The services of extensions that are on are stopped too, and are counted.
+func TestUninstallCountsTheServicesOfExtensions(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	m.cfg.ExtensionServices = func(_ context.Context, db *store.DB) (int, error) {
+		if db == nil {
+			t.Error("asked without the records")
+		}
+		return 2, nil
+	}
+	if out, err := m.uninstall(config.UninstallOptions{}, "n"); err != nil || !strings.Contains(out, "stops 3 services") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
 // Of one that does not end nothing is taken away that a second try needs, and it is
 // named.
 func TestASessionThatDoesNotEndKeepsTheDataOfAPurge(t *testing.T) {

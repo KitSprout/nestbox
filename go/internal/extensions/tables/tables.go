@@ -247,6 +247,23 @@ func LoadAsKept(tx *store.Tx) (map[string]extform.Row, error) {
 	return load(tx, from)
 }
 
+// ServicesOn is how many extensions have a background service that is on; 0 in a database
+// of a form without these rows.
+func ServicesOn(tx *store.Tx) (on int, err error) {
+	var there int
+	err = tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'extensions_installed'`).Scan(&there)
+	if err != nil || there == 0 {
+		return 0, err
+	}
+	rows, err := LoadAsKept(tx)
+	for _, r := range rows {
+		if m, _ := manifest.Parse([]byte(r.Manifest), ""); m != nil && m.Service != nil && r.ServiceAsked && !r.ServiceOff {
+			on++
+		}
+	}
+	return on, err
+}
+
 // columns are those of extensions_installed, as load reads them.
 var columns = []string{"name", "revision", "built_from", "source_kind", "source", "version", "previous_version", "environment", "previous_environment",
 	"added_at", "manifest", "credential", "choices", "failure", "unread", "unsettled", "moving", "says", "fetched"}

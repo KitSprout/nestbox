@@ -6,10 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/extensions/tables"
 	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/store"
 )
 
 // runsBeside is an extension with a background service; on is the field of that name, "" where its
@@ -30,6 +32,16 @@ func (w *world) serves(when string, on bool) {
 	state, pid := w.listOfHeld("notes"), w.Keeper.PIDOf(ipc.Extension("notes"))
 	if want := map[bool]string{true: ipc.StateRunning, false: ipc.HoldOff}[on]; state != want || (pid != 0) != on {
 		w.t.Errorf("%s: its service is %s, as the process %d", when, state, pid)
+	}
+	// What an uninstall says that it stops.
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		n, err := tables.ServicesOn(tx)
+		if (n == 1) != on || n > 1 {
+			w.t.Errorf("%s: %d services are counted", when, n)
+		}
+		return err
+	}); err != nil {
+		w.t.Error(err)
 	}
 }
 

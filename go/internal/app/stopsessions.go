@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/extensions/tables"
 	"nestbox/internal/launch/background"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
@@ -16,6 +17,15 @@ func openSessions(clk clock.Clock) func(context.Context, *store.DB) (int, error)
 	return func(ctx context.Context, db *store.DB) (int, error) {
 		return background.Running(ctx, db, proc.System(), clk.Now())
 	}
+}
+
+// extensionServices counts, for the same statement, the services of extensions that are on.
+func extensionServices(ctx context.Context, db *store.DB) (n int, err error) {
+	err = db.Tx(ctx, func(tx *store.Tx) error {
+		n, err = tables.ServicesOn(tx)
+		return err
+	})
+	return n, err
 }
 
 // stopSessions ends, for an uninstall, the sessions that nestbox opened.
