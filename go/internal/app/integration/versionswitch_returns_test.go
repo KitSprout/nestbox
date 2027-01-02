@@ -316,7 +316,7 @@ func TestAnUpdateByItselfToAVersionOnWhichNothingComesOnlineGoesBack(t *testing.
 	})
 	o.handOver()
 	if r := o.waitResult(j.ID); r.Outcome != switchlog.OutcomeReturned || r.Stage != switchlog.StageServices {
-		t.Fatalf("the version on which nothing runs: %+v, %s", r, o.command("status"))
+		t.Fatalf("the version on which nothing runs: %+v\n%s", r, o.logLines("nestbox.first", "switch.", "service.", "online.", "hold", "claude."))
 	}
 	first := o.journal().Canary
 	if first == nil || first.OK || first.Folder == "" {
